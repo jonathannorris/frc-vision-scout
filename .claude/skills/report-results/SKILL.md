@@ -35,7 +35,7 @@ before writing, and match its tone.
 ## Privacy
 
 No host names, IP or MAC addresses, home-directory paths, account or bucket ids, keys, tokens or email addresses.
-Refer to machines as "the Mac", "the GPU PC" (a Linux PC with an AMD GPU) and "the NAS". The TBA key is never
+Refer to machines as "the Mac", "the GPU PC" (a Linux PC with an AMD Radeon RX 9070 XT) and "the NAS". The TBA key is never
 quoted. No personal names beyond what `LICENSE` states.
 
 ## Steps

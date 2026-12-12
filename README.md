@@ -110,8 +110,10 @@ As of 12 Dec 2026:
   Offseason events were removed from the data and the site.
 - Every published match has a team in all six slots, read by software; 330 matches are flagged for an identity
   check. No published identity has been confirmed by a person.
-- Processing on a Linux PC with an AMD GPU takes about 80 to 90 s per match as batch throughput (about three matches
+- Processing on a Linux PC with an AMD Radeon RX 9070 XT takes about 80 to 90 s per match as batch throughput (about three matches
   in flight); one match alone takes about 180 s end to end. The target is about one match length (roughly 160 s).
+- Training runs on that same single GPU (16 GB): the bumper reader's adapter and the same-robot matcher experiments.
+  The robot detector was trained on a Mac.
 
 Honest limits:
 

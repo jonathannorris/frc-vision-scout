@@ -132,7 +132,7 @@ Parallax, an open-source project in the same space; nothing from it was copied o
 The matcher is an appearance embedding (DINOv2-base fine-tuned at 196 px) that says whether two robot crops show the
 same robot, so identity can come from what a robot looks like rather than from reading bumper digits. It picks which
 of an alliance's three robots a crop shows by comparing it with the event's library photos from other matches. All
-headline tests paint the bumper digits out of the crops.
+headline tests paint the bumper digits out of the crops. It is trained on a single AMD Radeon RX 9070 XT (16 GB).
 
 Training labels come from the pipeline's own identities where a confident read on the same track within 2 s backs
 them (round one: 75,163 crops from 561 matches); nobody checked those labels. The tests hold out whole matches and,

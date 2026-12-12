@@ -94,7 +94,7 @@ how well the camera is fitted.
 
 ## Machines and data flow
 
-Four places share the work. The Mac directs it, a Linux PC with an AMD GPU does the heavy computing, a NAS holds the
+Four places share the work. The Mac directs it, a Linux PC with an AMD Radeon RX 9070 XT does the heavy computing and the GPU training, a NAS holds the
 videos and bulky files, and Cloudflare serves the public site.
 
 ```mermaid
@@ -103,7 +103,7 @@ flowchart TD
     code["Code, TBA key, TBA cache"]
     dash[("data/dashboard")]
   end
-  subgraph pc["Linux PC, AMD GPU"]
+  subgraph pc["Linux PC, Radeon RX 9070 XT"]
     batch["Batch runner"]
     pcdash[("Full outputs and exports")]
   end
@@ -123,7 +123,7 @@ flowchart TD
 - **Mac**: the source of truth for the code; holds The Blue Alliance key (in the git-ignored `.tba_key`), the TBA
   and Statbotics caches, the published copy of every match's site data, and the deploy tools. Detector version 3
   was trained here.
-- **Linux PC with an AMD GPU**: runs the batch (`frc_vision_scout.batch`): detection and bumper reading in one GPU
+- **Linux PC with an AMD Radeon RX 9070 XT (16 GB)**: runs the batch (`frc_vision_scout.batch`): detection and bumper reading in one GPU
   process, the CPU stages in a pool of workers. It never needs the TBA key: it works from a copy of the cache. Full
   per-match outputs stay there; experiments that train models (bumper-reader adapter, scored-fuel detector,
   same-robot matcher) also run there.
