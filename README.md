@@ -73,7 +73,7 @@ Statbotics EPA ratings.
 Each match video goes through the same stages; a batch runner takes a whole event through them unattended.
 
 ```mermaid
-flowchart LR
+flowchart TD
   v["Broadcast video"] --> sb["Score bar"]
   v --> cal["Camera fit"]
   cal --> det["Robot detector"]

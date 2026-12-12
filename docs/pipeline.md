@@ -300,7 +300,7 @@ How one `batch run` is organised: CPU stages run in a pool of worker processes, 
 when it is on) runs in one long-lived GPU process that keeps the models loaded.
 
 ```mermaid
-flowchart LR
+flowchart TD
   subgraph cpu1["CPU workers, before the GPU"]
     pre["precheck"] --> ov["overlay"] --> cal["calibration"]
   end

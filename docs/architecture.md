@@ -98,7 +98,7 @@ Four places share the work. The Mac directs it, a Linux PC with an AMD GPU does 
 videos and bulky files, and Cloudflare serves the public site.
 
 ```mermaid
-flowchart LR
+flowchart TD
   subgraph mac["Mac"]
     code["Code, TBA key, TBA cache"]
     dash[("data/dashboard")]
@@ -165,7 +165,7 @@ The site is live at <https://frc.jonathannorris.ca> (first deployed 4 Dec 2026).
 are in [hosting/README.md](../hosting/README.md).
 
 ```mermaid
-flowchart LR
+flowchart TD
   b["Browser"] -- "page, scripts" --> assets["Static assets"]
   b -- "/data/*" --> w["Worker: worker.js"]
   w -- "request from another site" --> deny["403"]

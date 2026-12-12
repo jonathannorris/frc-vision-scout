@@ -139,7 +139,7 @@ them (round one: 75,163 crops from 561 matches); nobody checked those labels. Th
 from round two on, whole teams:
 
 ```mermaid
-flowchart LR
+flowchart TD
   teams["119 teams"] --> train["Training teams"]
   teams --> held["Held-out teams, never seen"]
   train --> model["Fine-tune DINOv2-base"]
