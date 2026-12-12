@@ -17,10 +17,23 @@ a field view synced to the video, a 3D replay and season-wide team rankings.
 [3D replay explainer](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w). The two explainer pages are the living,
 illustrated versions, updated after each run; the Markdown in [`docs/`](docs/) is the in-repo summary.
 
-![The 3D replay of a Waterloo qualification match, broadcast view](experiments/replay3d/screenshots/01_desktop_broadcast_overview.jpg)
+<p align="center">
+  <img src="docs/images/replay.gif" width="640" alt="Animation: six seconds of teleop in the 3D replay, broadcast view, with robots driving and balls flying into the blue hub while the score bar counts up">
+</p>
+<p align="center">
+  <img src="docs/images/site-match-phone.jpg" width="240" alt="The match page on a phone: header, final score, the broadcast video paused mid-match and the 3D field view under it">
+  <img src="docs/images/site-auto-phone.jpg" width="240" alt="The Auto tab on a phone: each robot's autonomous path on the 2D field map, with start points, shooting marks and a key">
+</p>
+<p align="center">
+  <img src="docs/images/3d-red2-station-teleop.jpg" width="32%" alt="3D replay from the Red 2 driver station during teleop, balls arcing into the red hub">
+  <img src="docs/images/3d-broadcast-robot-selected.jpg" width="32%" alt="3D replay from the broadcast angle with one blue robot selected and its card showing model, speed and estimated fuel scored">
+  <img src="docs/images/3d-topdown-auto.jpg" width="32%" alt="3D replay seen top-down during autonomous, robots collecting balls from the neutral zone">
+</p>
 
-*The 3D replay. Robot positions, launches and the score bar are measured from the video; headings and robot types
-are inferred; the balls are simulated. Team numbers here were read by the software and not checked by hand.*
+*Qualification 75, Ontario Provincial Championship (Technology division): the 3D replay during teleop; the match page
+and the Auto tab on a phone; the 3D view from a driver station, from the broadcast angle with a robot selected, and
+top-down during autonomous. Robot positions, launches and the score bar are measured from the video; headings and robot
+types are inferred; the balls are simulated. Team numbers here were read by the software and not checked by hand.*
 
 ## Why
 
