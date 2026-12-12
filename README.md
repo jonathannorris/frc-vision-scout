@@ -4,6 +4,8 @@
 > This project is very much a work in progress: results, data formats and code change often, and nothing here is
 > stable. So far it has only been built and measured on the 2026 game (REBUILT), and it will probably be tested
 > against other seasons' games.
+>
+> All of the code in this repository is 100% AI generated.
 
 Scouting data from FIRST Robotics Competition broadcast video. The software watches the "Full Field" match videos of
 the 2026 game, REBUILT, and works out where each of the six robots went, which team each robot is, when it launched
