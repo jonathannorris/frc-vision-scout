@@ -17,6 +17,10 @@ export const LAYERS = [
 ]; // [key, label, shortcut, video overlay only]
 const PHASE_NAME = { pre: "PRE-MATCH", auto: "AUTO", transition: "AUTO → TELEOP", teleop: "TELEOP", post: "MATCH OVER" };
 const SRC_LABEL = { youtube: "YouTube", local: "Local file" };
+// desktop divider between the video and the field view (Playback, > 1100 px): its column width (px; style.css
+// .pv-split), the default split (the video column's share of the width, as the old 1.75fr / 1fr columns) and the
+// narrowest each side may get (the video: YouTube's player needs 200 px high, 360 x 202 at 16:9)
+const SPLIT_W = 12, SPLIT_DEFAULT = 1.75 / 2.75, SPLIT_MIN_V = 360, SPLIT_MIN_SIDE = 320;
 
 // Phones and other stacked layouts: pressing play brings the video to the top of the screen, where it stays pinned, so
 // the video, the score line and the field are in view together. It only ever scrolls down, and only when the video
@@ -106,6 +110,7 @@ export class Playback {
     this.player = new Player({ wrap: $("videoWrap"), video: $("video"), ytBox: $("ytBox"), msg: $("videoMsg"),
       onFrame: (f) => this.onFrame(f), onState: () => this.onState() });
     this.buildControls();
+    this.initSplit();
     const ro = new ResizeObserver(() => this.layout());
     for (const el of [$("videoWrap"), this.mapC, $("timelineWrap")]) ro.observe(el);
   }
@@ -190,6 +195,116 @@ export class Playback {
     if (!this.m) return;
     this.mapStatic = null; this.tlStatic = null;
     this.render(true);
+    this.fitDesktop(); // after render: the score strip is empty (not shown) until the first render fills it
+  }
+
+  // ------------------------------------------------------------------ desktop two-column layout (> 1100 px)
+  // The video column's width is the visitor's split (the divider between the columns), but never wider than the
+  // height left in the window allows: the video (16:9), the score strip and the transport under it, and on the right
+  // the field view (3D or 2D, as tall as the video, edges lined up) with its switch row and the robot buttons under
+  // it, all fit the window without scrolling. Sets --pv-vw (video column) and --pv-fh (field view height) on
+  // #view-play with .pv-fit; nothing is set in the one-column layouts (phones, tablets), which are left as they are.
+  initSplit() {
+    const grid = document.querySelector("#view-play .play-grid"), side = grid && grid.querySelector(".side-col");
+    if (!side) return;
+    const sp = document.createElement("div");
+    sp.className = "pv-split"; sp.id = "pvSplit"; sp.tabIndex = 0;
+    sp.setAttribute("role", "separator"); sp.setAttribute("aria-orientation", "vertical");
+    sp.setAttribute("aria-controls", "videoWrap"); sp.setAttribute("aria-label", "Width of the video and the field view");
+    sp.title = "Drag to give the video or the field view more room (arrow keys too); double-click to reset";
+    grid.insertBefore(sp, side);
+    this.split = { el: sp, grid, frac: this.loadSplit(), w: 0, inner: 0, maxW: 0, drag: null, raf: 0 };
+    const S = this.split;
+    const inner = () => S.inner || Math.max(1, grid.clientWidth - SPLIT_W);
+    const end = (e) => {
+      if (!S.drag) return;
+      S.drag = null; document.body.classList.remove("pv-dragging");
+      try { if (e && sp.hasPointerCapture(e.pointerId)) sp.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+      this.saveSplit();
+    };
+    sp.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      // pointer capture keeps the drag on the divider while the pointer is over the YouTube frame or the 3D canvas;
+      // .pv-dragging also turns their pointer events off for the drag (a frame would otherwise swallow them)
+      try { sp.setPointerCapture(e.pointerId); } catch { /* not supported: the window listeners below still follow */ }
+      S.drag = { id: e.pointerId }; document.body.classList.add("pv-dragging");
+      sp.focus({ preventScroll: true });
+    });
+    sp.addEventListener("pointermove", (e) => {
+      if (!S.drag) return;
+      const x = e.clientX - grid.getBoundingClientRect().left - SPLIT_W / 2;
+      this.setSplitWidth(x);
+    });
+    sp.addEventListener("pointerup", end); sp.addEventListener("pointercancel", end); sp.addEventListener("lostpointercapture", end);
+    window.addEventListener("pointerup", end); window.addEventListener("blur", () => end(null));
+    sp.addEventListener("dblclick", () => { S.frac = SPLIT_DEFAULT; this.saveSplit(); this.fitDesktop(); });
+    sp.addEventListener("keydown", (e) => {
+      const step = (e.shiftKey ? 0.1 : 0.025) * inner();
+      let w = null;
+      if (e.key === "ArrowLeft") w = S.w - step;
+      else if (e.key === "ArrowRight") w = S.w + step;
+      else if (e.key === "Home") w = SPLIT_MIN_V;
+      else if (e.key === "End") w = S.maxW;
+      else if (e.key === "Enter") { S.frac = SPLIT_DEFAULT; this.saveSplit(); this.fitDesktop(); }
+      else return;
+      e.preventDefault(); e.stopPropagation(); // the page's own arrow keys step frames: not while the divider has them
+      if (w !== null) { this.setSplitWidth(w); this.saveSplit(); }
+    });
+    // the window's height matters too (the video is limited by it), which no element's ResizeObserver sees
+    window.addEventListener("resize", () => {
+      if (S.raf) return;
+      S.raf = requestAnimationFrame(() => { S.raf = 0; this.fitDesktop(); });
+    });
+  }
+  loadSplit() { const f = Number(loadPref("playSplit", SPLIT_DEFAULT)); return f > 0.05 && f < 0.95 ? f : SPLIT_DEFAULT; }
+  saveSplit() { savePref("playSplit", Math.round(this.split.frac * 1000) / 1000); }
+  // the divider moved to video width w (px): kept between the minimum and the most the window's height allows
+  setSplitWidth(w) {
+    const S = this.split;
+    if (!S || !S.inner) return;
+    w = Math.max(SPLIT_MIN_V, Math.min(S.maxW, w));
+    S.frac = w / S.inner;
+    this.fitDesktop();
+  }
+  fitDesktop() {
+    const S = this.split, view = $("view-play");
+    if (!S) return;
+    const desk = window.matchMedia("(min-width: 1101px)").matches;
+    if (!desk) {
+      if (view.classList.contains("pv-fit")) { view.classList.remove("pv-fit"); view.style.removeProperty("--pv-vw"); view.style.removeProperty("--pv-fh"); S.w = 0; }
+      return;
+    }
+    if (this.app.view !== "play" || view.classList.contains("hidden")) return;
+    const grid = S.grid, wrap = $("videoWrap"), f3 = $("field3d");
+    for (let pass = 0; pass < 3; pass++) {
+      const inner = grid.clientWidth - SPLIT_W;
+      if (!(inner > 0)) return;
+      const g = grid.getBoundingClientRect(), top = g.top + window.scrollY;
+      const noVideo = wrap.classList.contains("none") || !wrap.offsetWidth;
+      const ratio = noVideo ? 9 / 16 : wrap.offsetHeight / wrap.offsetWidth || 9 / 16;
+      const vH = noVideo ? 0 : wrap.offsetHeight;
+      const fieldEl = f3 && !f3.classList.contains("hidden") ? f3 : $("mapWrap");
+      // what is under the video (score strip, transport) and under the field view (switch row, map key, robot buttons)
+      const leftBelow = $("transport").getBoundingClientRect().bottom - g.top - vH;
+      const rightBelow = $("robotPick").getBoundingClientRect().bottom - g.top - fieldEl.offsetHeight;
+      const availH = document.documentElement.clientHeight - top - Math.max(leftBelow, rightBelow) - 12;
+      const byHeight = Math.floor(availH / ratio);
+      const maxW = Math.max(SPLIT_MIN_V, Math.min(inner - SPLIT_MIN_SIDE, byHeight));
+      const w = Math.round(Math.max(SPLIT_MIN_V, Math.min(maxW, S.frac * inner)));
+      const fh = Math.round(w * ratio);
+      S.inner = inner; S.maxW = maxW;
+      const same = view.classList.contains("pv-fit") && Math.abs(w - S.w) < 1 && Math.abs(fh - (S.fh || 0)) < 1;
+      if (!same) {
+        S.w = w; S.fh = fh;
+        view.style.setProperty("--pv-vw", `${w}px`); view.style.setProperty("--pv-fh", `${fh}px`);
+        view.classList.add("pv-fit");
+      }
+      const pct = (x) => String(Math.round((x / inner) * 100));
+      S.el.setAttribute("aria-valuemin", pct(SPLIT_MIN_V)); S.el.setAttribute("aria-valuemax", pct(maxW));
+      S.el.setAttribute("aria-valuenow", pct(w)); S.el.setAttribute("aria-valuetext", `Video ${pct(w)}% of the width`);
+      if (same) break; // the rows under the video may wrap at the new width: measure again until nothing changes
+    }
   }
   render(force = false) {
     if (!this.m || this.app.view !== "play") return;
@@ -210,7 +325,10 @@ export class Playback {
     this.renderPickState();
   }
   renderPickState() {
-    for (const b of $("robotPick").querySelectorAll("[data-pick]")) { const on = b.dataset.pick === (this.selected || "") && !!this.selected; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    for (const b of $("robotPick").querySelectorAll("[data-pick]")) {
+      if (b.dataset.pick === "") { b.disabled = !this.selected; continue; } // clear (✕): only when a robot is selected
+      const on = b.dataset.pick === this.selected; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+    }
   }
 
   // ------------------------------------------------------------------ video overlay (local file only, when switched on)

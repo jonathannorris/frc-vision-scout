@@ -291,7 +291,15 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
   phone the match header, the video and the whole map fit on the first screen with the transport below them.
 - Wide screens (> 1100 px): two columns, the video on the left with the score strip, transport, fuel boxes and
   official result under it, the field on the right next to the video with the switch, the robot buttons and the selected
-  robot's detail under it; then the timeline and the robot cards across the full width.
+  robot's detail under it; then the timeline and the robot cards across the full width. The match header is one
+  compact row there (breadcrumb, title, previous/next, both alliances and scores). The video is sized from the window
+  height as well as the column width, so the video, the score strip and the transport are all on screen without
+  scrolling, and the field view (3D or 2D) is exactly as tall as the video; the 3D/2D switch sits under the view.
+  A draggable divider between the two columns gives more width to one or the other: drag it, or focus it and use the
+  arrow keys (Shift for bigger steps, Home/End for the limits); double-click or Enter resets it. The split is kept in
+  this browser (`localStorage` key `frcdash.playSplit`, every access in try/catch). Phones and portrait tablets have
+  no divider and keep their own layout.
+- The robot buttons' clear button (✕, and "Clear" on the Auto tab) is disabled while no robot is selected.
 - The video (YouTube, untouched; or the local file, see above). With the local file and "Overlay on video" on
   (field camera only, or the full frame with the hub views and score bar: `V`), a canvas overlay locked to the
   displayed frame: detection box (alliance colour), marker at the tracked position (shape per

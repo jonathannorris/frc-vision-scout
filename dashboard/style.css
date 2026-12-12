@@ -124,6 +124,9 @@ main { padding: 12px 16px 40px; max-width: 1800px; margin: 0 auto; }
 #robotPick .pick.on { background: var(--text); color: #111; opacity: 1; } /* the outline keeps the alliance colour */
 #robotPick .pick.clear { flex: none; border-width: 1px; padding: 3px 10px; font-weight: 400; color: var(--text-2); background: var(--surface); }
 #robotPick.f3d .pk-shape { display: none; }
+/* clear (✕ in Playback, "Clear" in Auto): disabled while no robot is selected (js/playback.js / autoview.js renderPickState) */
+.robot-pick .pick.clear:disabled { opacity: 0.35; cursor: default; }
+.robot-pick .pick.clear:disabled:hover { filter: none; }
 
 .side-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .map-wrap { width: 100%; aspect-ratio: 17.44 / 8.96; background: #d8d8d8; border-radius: var(--radius); overflow: hidden; }
@@ -717,6 +720,59 @@ a.pn:hover { border-color: var(--text-3); }
 @media (max-width: 1100px) {
   .field3d { max-height: 62svh; aspect-ratio: 16 / 9; min-height: 200px; } /* stacked layouts: a shorter box, the broadcast view is wide */
   #fieldHead, #field3d, #aFieldHead, #aField3d { order: 3; } /* with the 2D map's place (.map-wrap, order 3), before it in the page */
+}
+
+/* Desktop (> 1100 px, two columns) and landscape screens of the one-column layout (701-1100 px wide, at least 521 px
+   tall, wider than tall: e.g. 1024 x 768), match page only; phones and portrait tablets are not touched.
+   Header: breadcrumb, title, previous / next and the official score box on one row (the breadcrumb's last item is the
+   title beside it), the score box's red and blue rows side by side, then the sub-tabs. */
+.pv-split { display: none; } /* the divider exists only in the desktop two-column layout */
+@media (min-width: 1101px), (min-width: 701px) and (min-height: 521px) and (orientation: landscape) {
+  #matchHead { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; }
+  #matchHead .crumbs { margin: 0; flex: none; }
+  #matchHead .crumbs > span:last-child { display: none; }
+  #matchHead .mh-grid { flex: 1 1 auto; min-width: 0; gap: 4px 16px; }
+  #matchHead .mh-title { flex: 0 1 auto; gap: 4px 12px; }
+  #matchHead .mh-title h1 { font-size: 20px; line-height: 1.2; }
+  #matchHead .pn { padding: 3px 10px; }
+  #matchHead .scorebox { flex: 0 1 auto; margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 3px; }
+  #matchHead .sb-row { margin: 0; padding: 1px 8px; }
+  #matchHead .sb-score { font-size: 16px; min-width: 2.2em; }
+  #matchHead .sb-foot { padding: 0 6px 0 2px; white-space: nowrap; }
+  #matchHead .subtabs { flex: 1 1 100%; margin: 4px 0 8px; }
+  #matchHead .subtabs .st { padding: 6px 14px; }
+}
+/* one column on a landscape screen (e.g. 1024 x 768): the pinned video is limited by the window's height, so the
+   header, the video, the score strip under it and the docked transport fit the first screen (as on phones in
+   landscape, max-height 520, which keep their own rule) */
+@media (min-width: 701px) and (max-width: 1100px) and (min-height: 521px) and (orientation: landscape) {
+  #view-play .player-pin .video-wrap.yt, #view-play .player-pin .video-wrap.local:not(.crop) {
+    width: min(100%, calc((100svh - 240px) * 16 / 9)); margin-inline: auto; }
+}
+@media (min-width: 1101px) {
+  /* Playback: video column | divider | field column. js/playback.js fitDesktop sets --pv-vw (the video column: the
+     visitor's split, but never wider than the window's height allows, so the video, score strip and transport fit)
+     and --pv-fh (the field view's height = the video's), with .pv-fit. The field view comes first in its column so
+     its top and bottom edges line up with the video's; its switch row and the robot buttons go under it. */
+  #view-play .play-grid { grid-template-columns: var(--pv-vw, minmax(0, 1.75fr)) 12px minmax(300px, 1fr); column-gap: 0; }
+  #view-play .side-col > #field3d, #view-play .side-col > #mapWrap { order: 0; }
+  #view-play .side-col > #fieldHead { order: 1; }
+  #view-play .side-col > #mapTools { order: 2; }
+  #view-play .side-col > #robotPick { order: 3; }
+  #view-play .side-col > #robotDetail { order: 4; }
+  #view-play.pv-fit .field3d, #view-play.pv-fit .map-wrap { aspect-ratio: auto; height: var(--pv-fh); min-height: 0; }
+  #view-play .live-strip { margin-top: 4px; }
+  #view-play #transport { padding: 6px 0 2px; }
+  /* the divider: a thin line in the gap between the columns, as tall as the video; drag, arrow keys, double-click resets */
+  .pv-split { display: block; position: relative; align-self: start; height: var(--pv-fh, 100%); cursor: col-resize; touch-action: none; border-radius: 4px; }
+  .pv-split::before { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 1px; background: var(--border); }
+  .pv-split::after { content: ""; position: absolute; top: 50%; left: 3px; width: 6px; height: 36px; margin-top: -18px; border-radius: 3px;
+    background: var(--surface-2); border: 1px solid var(--text-3); }
+  .pv-split:hover::before, .pv-split:focus-visible::before, body.pv-dragging .pv-split::before { background: var(--focus); }
+  .pv-split:hover::after, body.pv-dragging .pv-split::after { border-color: var(--focus); }
+  .pv-split:focus-visible { outline-offset: 0; }
+  body.pv-dragging { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+  body.pv-dragging iframe, body.pv-dragging #field3d, body.pv-dragging #map { pointer-events: none; }
 }
 
 /* Playback: under the field map only the key stays (detected, estimated, shooting). The layer chips are hidden;

@@ -416,9 +416,13 @@ export class AutoView {
     const m = this.m;
     $("aRobotPick").innerHTML = SLOTS.map((s) => `<button type="button" class="pick" data-pick="${s}" title="Select ${esc(teamText(m.meta, s))} (key ${SLOTS.indexOf(s) + 1})"><svg width="14" height="14" aria-hidden="true">${shapeSvg(s, 7, 7, 5.5)}</svg>${esc(teamShort(m.meta, s))}</button>`).join("") +
       `<button type="button" class="pick clear" data-pick="" title="Clear the selection (Esc)">Clear</button>`;
+    this.renderPickState();
   }
   renderPickState() {
-    for (const b of $("aRobotPick").querySelectorAll("[data-pick]")) { const on = !!this.selected && b.dataset.pick === this.selected; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+    for (const b of $("aRobotPick").querySelectorAll("[data-pick]")) {
+      if (b.dataset.pick === "") { b.disabled = !this.selected; continue; } // Clear: only when a robot is selected
+      const on = b.dataset.pick === this.selected; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+    }
   }
 
   // ------------------------------------------------------------------ clock (js/player.js), limited to the auto period
