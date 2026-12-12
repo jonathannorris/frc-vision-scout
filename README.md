@@ -23,6 +23,7 @@ illustrated versions, updated after each run; the Markdown in [`docs/`](docs/) i
 <p align="center">
   <img src="docs/images/site-match-phone.jpg" width="240" alt="The match page on a phone: header, final score, the broadcast video paused mid-match and the 3D field view under it">
   <img src="docs/images/site-auto-phone.jpg" width="240" alt="The Auto tab on a phone: each robot's autonomous path on the 2D field map, with start points, shooting marks and a key">
+  <img src="docs/images/site-robot-610-phone.jpg" width="240" alt="Team 610's card on the Robots tab: estimated fuel scored with its range, distance, speed, estimated fuel by period, time by zone and a heat map of where the robot spent the match">
 </p>
 <p align="center">
   <img src="docs/images/3d-red2-station-teleop.jpg" width="32%" alt="3D replay from the Red 2 driver station during teleop, balls arcing into the red hub">
@@ -30,8 +31,8 @@ illustrated versions, updated after each run; the Markdown in [`docs/`](docs/) i
   <img src="docs/images/3d-topdown-auto.jpg" width="32%" alt="3D replay seen top-down during autonomous, robots collecting balls from the neutral zone">
 </p>
 
-*Qualification 75, Ontario Provincial Championship (Technology division): the 3D replay during teleop; the match page
-and the Auto tab on a phone; the 3D view from a driver station, from the broadcast angle with a robot selected, and
+*Qualification 75, Ontario Provincial Championship (Technology division): the 3D replay during teleop; the match page,
+the Auto tab and one robot's card (team 610: estimated fuel by period and a position heat map) on a phone; the 3D view from a driver station, from the broadcast angle with a robot selected, and
 top-down during autonomous. Robot positions, launches and the score bar are measured from the video; headings and robot
 types are inferred; the balls are simulated. Team numbers here were read by the software and not checked by hand.*
 
