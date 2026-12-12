@@ -1,10 +1,10 @@
 """Statbotics (statbotics.io) EPA ratings for the dashboard's home page: fetched on this Mac, shipped as data files.
 
-    uv run python -m frc_tracker.statbotics fetch                  # every event in data/dashboard/index.json
-    uv run python -m frc_tracker.statbotics fetch 2026onham2       # just these events (the season file is rebuilt
-                                                                   # for the teams of every event already fetched)
-    uv run python -m frc_tracker.statbotics fetch --force          # ignore the one-day cache
-    uv run python -m frc_tracker.statbotics show 2026onwel         # print a stored event file's teams, no network
+    uv run python -m frc_vision_scout.statbotics fetch                  # every event in data/dashboard/index.json
+    uv run python -m frc_vision_scout.statbotics fetch 2026onham2       # just these events (the season file is rebuilt
+                                                                        # for the teams of every event already fetched)
+    uv run python -m frc_vision_scout.statbotics fetch --force          # ignore the one-day cache
+    uv run python -m frc_vision_scout.statbotics show 2026onwel         # print a stored event file's teams, no network
 
 Run it explicitly (never by the exporter): the page cannot fetch from statbotics.io (the site's Content-Security-Policy
 allows only its own files), and write_index() / build_season() must never touch the network. After a fetch, rebuild

@@ -1,7 +1,7 @@
 """Team identities for tracker slots (see track.py).
 
 Evidence file data/out/<match>/bumper_reads.json (an INPUT made by a person reading bumper numbers
-on enlarged crops, see `python -m frc_tracker.track_identity --match <id> --crops`):
+on enlarged crops, see `python -m frc_vision_scout.track_identity --match <id> --crops`):
     {"_doc": "...", "reads": [{"frame": 1000, "u": 790, "v": 360, "team": 1114, "note": "..."}, ...]}
 (u, v) is the image point of the robot the number was read on. The tracker attaches each read to a
 tracklet and uses it as a hard constraint when stitching (track_milp.py); here the final slots are

@@ -143,7 +143,7 @@ export class EventView {
     const body = $("eventBody");
     if (tab === "matches") body.innerHTML = this.matches(ek, rows, figs);
     else if (tab === "teams") body.innerHTML = this.teams(ek, season);
-    else if (!season) body.innerHTML = `<p class="error">Season numbers not available. Build them with <code>uv run python -m frc_tracker.dashboard_season</code>.</p>`;
+    else if (!season) body.innerHTML = `<p class="error">Season numbers not available. Build them with <code>uv run python -m frc_vision_scout.dashboard_season</code>.</p>`;
     else if (tab === "numbers") {
       body.innerHTML = season.events[ek] ? `<h2>This event in numbers <span class="est-tag">tracked</span></h2><div class="home-tiles">${seasonTiles(season.events[ek])}</div>
         <p class="note small">Tracked numbers are estimates from match video, over the ${int(season.events[ek].matches)} tracked matches; official figures are marked ${offTag("TBA")}.</p>`

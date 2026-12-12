@@ -1,8 +1,8 @@
 """Automatic team reads from bumper numbers (OPT-IN; inference only, a pretrained model, no training).
 
-    FRC_IDENTITY_AUTO=1 uv run frc-tracker run <match>        # identify runs before track, track uses the reads
-    uv run frc-tracker identify <match> [--force]             # this stage alone (needs `transformers`, see below)
-    uv run python -m frc_tracker.identity --match <match> [--step 10] [--windows all|few5|few4|band] ...
+    FRC_IDENTITY_AUTO=1 uv run frc-vision-scout run <match>        # identify runs before track, track uses the reads
+    uv run frc-vision-scout identify <match> [--force]             # this stage alone (needs `transformers`, see below)
+    uv run python -m frc_vision_scout.identity --match <match> [--step 10] [--windows all|few5|few4|band] ...
 
 Off by default: without FRC_IDENTITY_AUTO the pipeline never imports this module's model code and `run` /
 `track` behave exactly as before (bumper_reads.json, typed by a person, is the only identity source).
@@ -538,10 +538,10 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     if s.get("endview"):
         st.update(read_margin=min(float(s["read_margin"]), float(s["end_margin"])),
                   field_read_margin=float(s["read_margin"]), end_read_margin=float(s["end_margin"]))
-    doc = {"_doc": ("AUTOMATIC team reads made by frc_tracker.identity (pretrained text recogniser, closed set of "
+    doc = {"_doc": ("AUTOMATIC team reads made by frc_vision_scout.identity (pretrained text recogniser, closed set of "
                     "the match's six team numbers), NOT by a person. Used by the tracker only when "
                     "FRC_IDENTITY_AUTO=1; hand reads in bumper_reads.json always take precedence. Do not edit; "
-                    "re-run `frc-tracker identify <match> --force`. margin = log-probability gap (nats) between the "
+                    "re-run `frc-vision-scout identify <match> --force`. margin = log-probability gap (nats) between the "
                     "read team and the alliance's next best; reads are the crops with margin >= read_margin; every "
                     f"scored crop is in {SCORES_FILE}."),
            "automatic": True, "model": s["model"], "teams": teams, "settings": st,

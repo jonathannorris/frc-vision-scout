@@ -2,12 +2,12 @@
 
 Procedure (repeat per event/camera; run from the project root):
 
-1. Background:  `python -m frc_tracker.detect_train background --match qm31`
+1. Background:  `python -m frc_vision_scout.detect_train background --match qm31`
    Temporal median of ~280 frames over the match -> data/work/<match>/detect/bg_full.png.
    Used to paint out "ignore" regions in training images and by the classical fallback detector.
 
 2. Hand labels: render gridded crops of frames that are NOT in the evaluation set
-   (`python -m frc_tracker.detect_viz FRAME x0 y0 x1 y1 scale step` or the batch renderer used for
+   (`python -m frc_vision_scout.detect_viz FRAME x0 y0 x1 y1 scale step` or the batch renderer used for
    qm31, frames 262 + 125k) and write robots into data/work/<match>/detect/train_labels_src.py as
    (alliance, x0, y0, x1, y1, bx, by, flag) in full-frame px. (bx,by) = bumper-ring centre.
    flag "" / "occ" / "blur" / "noall" -> trained as a robot of the given alliance;
@@ -16,7 +16,7 @@ Procedure (repeat per event/camera; run from the project root):
    precision on the eval set, too noisy to use as pseudo-labels, so all labels are hand-marked
    (33 frames, ~170 robots).
 
-3. Dataset:     `python -m frc_tracker.detect_train dataset --match qm31`
+3. Dataset:     `python -m frc_vision_scout.detect_train dataset --match qm31`
    Each labelled frame f contributes frames f-2, f, f+2 with the same labels (robots move a few
    px in 2 frames), giving extra blur/ball/person variation. The field-view band
    y in [CROP_Y0, CROP_Y1) is cut into 4 overlapping 640x320 tiles at native resolution (training
@@ -25,21 +25,21 @@ Procedure (repeat per event/camera; run from the project root):
    (0 red, 1 blue), 1 keypoint (bumper centre; visibility 0 if it lies outside the tile).
    -> data/work/<match>/detect/yolo/
 
-4. Train:       `python -m frc_tracker.detect_train train --match qm31 [--epochs 100] [--device cpu|mps]`
+4. Train:       `python -m frc_vision_scout.detect_train train --match qm31 [--epochs 100] [--device cpu|mps]`
    Fine-tunes yolo11n-pose.pt (COCO weights, downloaded once into data/work/models/) on the CPU
    (~25 s/epoch on the M4; MPS training hung / crawled under memory pressure here), imgsz 640, with
    hue augmentation nearly off (alliance colour is the class) and left-right flips.
    Best weights copied to data/work/models/robot_pose_<match>.pt; detect.py loads
    data/work/models/robot_pose.pt (copy/symlink the one to use).
 
-Steps 3-4 together: `python -m frc_tracker.detect_train all --match qm31`.
+Steps 3-4 together: `python -m frc_vision_scout.detect_train all --match qm31`.
 
 Combined training over several matches (what the installed v2 detector is; README "Detector"):
 
-    python -m frc_tracker.detect_train dataset --match qm31,qm27 --name detect
-    python -m frc_tracker.detect_train train --match qm31,qm27 --name detect \
+    python -m frc_vision_scout.detect_train dataset --match qm31,qm27 --name detect
+    python -m frc_vision_scout.detect_train train --match qm31,qm27 --name detect \
         --base data/work/models/robot_pose_v1.pt --epochs 40 --close-mosaic 10 --no-install
-    python -m frc_tracker.detect_eval --match qm27 --labels eval_labels_ext.json \
+    python -m frc_vision_scout.detect_eval --match qm27 --labels eval_labels_ext.json \
         --compare data/work/models/robot_pose.pt data/work/models/robot_pose_detect.pt
 
 `dataset` with several matches refuses to build (check_eval_separation) if any training frame, with its

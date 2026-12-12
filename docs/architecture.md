@@ -21,7 +21,7 @@ alliance's fuel counter, which is the one ground truth per alliance the project 
 ## The broadcast frame
 
 Everything is read from the "Full Field" broadcast video. Its layout is fixed (rectangles in
-`src/frc_tracker/config.py`):
+`src/frc_vision_scout/config.py`):
 
 ```mermaid
 flowchart TB
@@ -123,7 +123,7 @@ flowchart LR
 - **Mac**: the source of truth for the code; holds The Blue Alliance key (in the git-ignored `.tba_key`), the TBA
   and Statbotics caches, the published copy of every match's site data, and the deploy tools. Detector version 3
   was trained here.
-- **Linux PC with an AMD GPU**: runs the batch (`frc_tracker.batch`): detection and bumper reading in one GPU
+- **Linux PC with an AMD GPU**: runs the batch (`frc_vision_scout.batch`): detection and bumper reading in one GPU
   process, the CPU stages in a pool of workers. It never needs the TBA key: it works from a copy of the cache. Full
   per-match outputs stay there; experiments that train models (bumper-reader adapter, scored-fuel detector,
   same-robot matcher) also run there.

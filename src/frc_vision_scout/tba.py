@@ -2,10 +2,10 @@
 
 Used at export time only (dashboard_export.py); the browser never talks to TBA and never sees the key.
 
-    uv run python -m frc_tracker.tba fetch 2026onham2              # fill / revalidate the cache for an event
-    uv run python -m frc_tracker.tba fetch 2026onham2 --refresh    # revalidate everything now
-    uv run python -m frc_tracker.tba match-input 2026onham2 qm27   # write data/out/qm27/match.json from TBA
-                                                                   # (an existing file is compared, never overwritten)
+    uv run python -m frc_vision_scout.tba fetch 2026onham2              # fill / revalidate the cache for an event
+    uv run python -m frc_vision_scout.tba fetch 2026onham2 --refresh    # revalidate everything now
+    uv run python -m frc_vision_scout.tba match-input 2026onham2 qm27   # write data/out/qm27/match.json from TBA
+                                                                        # (an existing file is compared, never overwritten)
 
 Key: the read key is read from .tba_key in the project root (git-ignored, mode 600), or --tba-key PATH. It is sent
 only in the X-TBA-Auth-Key header of HTTPS requests to www.thebluealliance.com (never on a redirect: redirects are
@@ -41,7 +41,7 @@ API = "https://www.thebluealliance.com/api/v3"
 SITE = "https://www.thebluealliance.com"
 KEY_FILE = PROJECT_ROOT / ".tba_key"
 CACHE_DIR = DATA_DIR / "tba"
-USER_AGENT = "frc-match-tracker/0.1 (local scouting tool; Python urllib)"
+USER_AGENT = "frc-vision-scout/0.1 (local scouting tool; Python urllib)"
 DEFAULT_MAX_AGE_S = 6 * 3600
 MIN_INTERVAL_S = 0.6
 MAX_REQUESTS = 60            # per process: a safety stop, far above the 5 per event used
@@ -481,7 +481,7 @@ def print_log(client: Client) -> None:
 
 
 MATCH_JSON_DOC = ("Per-match input (see README 'Running a new match'). Written from The Blue Alliance by "
-                  "`python -m frc_tracker.tba match-input`. teams: station order from TBA. official: hub fuel counts "
+                  "`python -m frc_vision_scout.tba match-input`. teams: station order from TBA. official: hub fuel counts "
                   "(TBA score_breakdown hubScore autoCount / teleopCount). event_key: TBA event; the TBA match key is "
                   "<event_key>_<this folder name>. Add calibration_from (and slot_teams if needed) by hand.")
 EVENT_KEY_DOC = ("TBA event key (thebluealliance.com); the TBA match key is <event_key>_<match folder name> unless "

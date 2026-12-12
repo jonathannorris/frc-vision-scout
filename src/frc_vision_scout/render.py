@@ -1,9 +1,9 @@
 """Review outputs from the tracks: an annotated review video plus top-down path, heatmap and zone figures.
 
-    uv run python -m frc_tracker.render --match qm31                 # video + figures
-    uv run python -m frc_tracker.render --match qm31 --no-video      # figures only
-    uv run python -m frc_tracker.render --match qm31 --preview 10    # first 10 s of the video only
-    uv run python -m frc_tracker.render --match qm31 --start 2000 --end 2600
+    uv run python -m frc_vision_scout.render --match qm31                 # video + figures
+    uv run python -m frc_vision_scout.render --match qm31 --no-video      # figures only
+    uv run python -m frc_vision_scout.render --match qm31 --preview 10    # first 10 s of the video only
+    uv run python -m frc_vision_scout.render --match qm31 --start 2000 --end 2600
 
 Inputs:  data/out/<match>/tracks.csv (override with --tracks), overlay.csv / overlay_summary.json,
          the match video. (The calibration is not needed: tracks already carry u_px, v_px.)
@@ -111,7 +111,7 @@ def default_tracks_path(match_id: str) -> Path:
 def load_tracks(path: Path) -> pd.DataFrame:
     path = Path(path)
     if not path.exists():
-        raise FileNotFoundError(f"{path} missing; run the tracker first (uv run python -m frc_tracker.track --match <id>)"
+        raise FileNotFoundError(f"{path} missing; run the tracker first (uv run python -m frc_vision_scout.track --match <id>)"
                                 " or pass --tracks")
     df = pd.read_csv(path)
     df["status"] = df["status"].fillna("coasted")

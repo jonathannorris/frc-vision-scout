@@ -1,7 +1,7 @@
 // Season data and the pieces the list pages share: season.json and season_matches.json loading, the season / event
 // number tiles, the sortable team rankings table (RankTable: Teams page = all events, event page = one event), and the
 // Events home page (#/, #/events). Reads only index.json (already loaded), the TBA event files (already loaded),
-// season.json and season_matches.json (both written by frc_tracker.dashboard_season); never a match's meta.json or
+// season.json and season_matches.json (both written by frc_vision_scout.dashboard_season); never a match's meta.json or
 // frames.json.
 import { loadJSON, esc, toFt } from "./data.js";
 import { TBA, teamLink, nickSpan, fmtDates, offTag } from "./tba.js";
@@ -87,7 +87,7 @@ const COLS = [
   { id: "orank", label: "Rank", title: "official qualification rank (The Blue Alliance); all events: the best rank", get: (r) => (r.o.best ? r.o.best.rank : null), grp: "off", asc: true },
   { id: "orec", label: "W–L–T", title: "official qualification record (The Blue Alliance); all events: summed", get: (r) => (r.o.events ? (r.o.w + 0.5 * r.o.t) / Math.max(1, r.o.w + r.o.l + r.o.t) : null), grp: "off" },
   { id: "oopr", label: "Fuel OPR", title: "official component OPR for fuel (The Blue Alliance): fuel per match solved from alliance totals over all the team's matches at the event; one event only", get: (r) => r.o.opr, grp: "off", evOnly: true },
-  // Statbotics EPA (statbotics.io; fetched at build time by frc_tracker.statbotics, carried in season.json as "sb"):
+  // Statbotics EPA (statbotics.io; fetched at build time by frc_vision_scout.statbotics, carried in season.json as "sb"):
   // one event = the team's EPA at the end of that event; all events = its season EPA (after its last match of the year)
   { id: "sepa", label: "EPA", title: "Statbotics total EPA: points per match the team adds to its alliance's official score (includes tower / climb points, which have no column here). One event: EPA at the end of that event; all events: the team's season EPA after its last match of the year", get: (r) => sbv(r, "epa"), grp: "sb" },
   { id: "srank", label: "EPA rank", title: "rank by Statbotics total EPA. One event: among the event's teams in Statbotics (1 = highest); all events: world rank of the season EPA (tooltip on the number: Ontario district rank)", get: (r) => sbv(r, r.ek ? "rank" : "rank_w"), grp: "sb", asc: true },
@@ -131,7 +131,7 @@ export class EventsView {
     const index = this.app.index, body = $("eventsBody");
     let season;
     try { season = await loadSeason(index); } catch (e) {
-      body.innerHTML = `<p class="error">Season numbers not available (${esc(e.message)}). Build them with <code>uv run python -m frc_tracker.dashboard_season</code>.</p>`;
+      body.innerHTML = `<p class="error">Season numbers not available (${esc(e.message)}). Build them with <code>uv run python -m frc_vision_scout.dashboard_season</code>.</p>`;
       return;
     }
     const all = season.season, t = all.totals || {};

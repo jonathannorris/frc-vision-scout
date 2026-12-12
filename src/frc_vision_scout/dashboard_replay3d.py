@@ -1,8 +1,8 @@
 """Season robot types for the match page's 3D field view -> data/dashboard/replay3d/team_types.json.
 
-    uv run python -m frc_tracker.dashboard_replay3d            # check, write the file, then rebuild index.json
-    uv run python -m frc_tracker.dashboard_replay3d --check    # check and print; write nothing
-    uv run python -m frc_tracker.dashboard_replay3d --no-index # write the file only (index.json keeps its old entry)
+    uv run python -m frc_vision_scout.dashboard_replay3d            # check, write the file, then rebuild index.json
+    uv run python -m frc_vision_scout.dashboard_replay3d --check    # check and print; write nothing
+    uv run python -m frc_vision_scout.dashboard_replay3d --no-index # write the file only (index.json keeps its old entry)
 
 The 3D replay (experiments/replay3d/, copied into dashboard/js/replay3d/ by dashboard/copy_replay3d.py) draws each
 robot as "tall" or "low" (fits under the trench). Which teams are low is inferred over the whole season by the

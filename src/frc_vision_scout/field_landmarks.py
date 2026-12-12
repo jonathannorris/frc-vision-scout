@@ -1,11 +1,11 @@
 """Build the reference image and landmark pixel picks for field calibration.
 
-    uv run python -m frc_tracker.field_landmarks --match qm31
+    uv run python -m frc_vision_scout.field_landmarks --match qm31
 
 Writes (into data/out/<match>/):
   reference_field.png      temporal median of the field view over the whole video (step 30)
   reference_prematch.png   median of the first ~10 s (floor clear of scattered FUEL)
-  landmarks.json           pixel picks -> field landmarks, consumed by `python -m frc_tracker.field`
+  landmarks.json           pixel picks -> field landmarks, consumed by `python -m frc_vision_scout.field`
 
 Landmarks come from three sources:
   * AprilTag corners decoded with OpenCV's aruco (36h11) on 3-4x upscaled frames, median over the

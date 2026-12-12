@@ -1,6 +1,6 @@
 """Render annotated frames: hand labels (thin white/yellow) and detections (colour boxes + bumper dot).
 
-usage: python -m frc_tracker.detect_render [--match qm31] [--csv path] [--labels] FRAME [FRAME ...]
+usage: python -m frc_vision_scout.detect_render [--match qm31] [--csv path] [--labels] FRAME [FRAME ...]
 Writes data/work/<match>/detect/render/r<frame>.png (field view, full width, 1920x540).
 """
 from __future__ import annotations

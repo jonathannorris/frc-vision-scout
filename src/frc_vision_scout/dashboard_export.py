@@ -1,8 +1,8 @@
 """Export each match's pipeline outputs into compact JSON for the local dashboard (dashboard/).
 
-    uv run python -m frc_tracker.dashboard_export                 # every match with outputs
-    uv run python -m frc_tracker.dashboard_export --match qm27    # one match
-    uv run python -m frc_tracker.dashboard_export --retries 12 --wait 10
+    uv run python -m frc_vision_scout.dashboard_export                 # every match with outputs
+    uv run python -m frc_vision_scout.dashboard_export --match qm27    # one match
+    uv run python -m frc_vision_scout.dashboard_export --retries 12 --wait 10
 
 Reads (data/out/<match>/, read-only): tracks.csv and overlay.csv (required); shooting.csv, launches.csv,
 fuel_timeline.csv, fuel_alliance_timeline.csv, robot_fuel.csv, alliance_fuel.csv, robot_summary.csv,

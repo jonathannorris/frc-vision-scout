@@ -20,7 +20,7 @@ or the `frc-dashboard` entry in `.claude/launch.json` (same command, port 8765).
 sends. Restart it after changing `server.py`.
 
 The page needs exported data in `data/dashboard/`. To refresh it from `data/out/`:
-`uv run python -m frc_tracker.dashboard_export [--match <id>]`. Never hand-edit files under `data/dashboard/`.
+`uv run python -m frc_vision_scout.dashboard_export [--match <id>]`. Never hand-edit files under `data/dashboard/`.
 
 ## Phone width first
 
@@ -51,7 +51,7 @@ port 8790). Its hostile host page, `/embed-test/`, has a self-test (`/embed-test
 button); it should report 0 failed.
 
 Season robot types for the 3D view are an export, never edited by hand:
-`uv run python -m frc_tracker.dashboard_replay3d` (`--check` to inspect).
+`uv run python -m frc_vision_scout.dashboard_replay3d` (`--check` to inspect).
 
 ## Rules
 

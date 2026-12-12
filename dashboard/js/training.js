@@ -1,6 +1,6 @@
 // "Training data: robot photos" (#/training[/<event>]): the robot photo library, shown so people can check it.
 // Reached only from the small link in the footer; not in the top bar.
-// Data (written by src/frc_tracker/dashboard_library.py, never by hand): data/library/index.json (asked for with
+// Data (written by src/frc_vision_scout/dashboard_library.py, never by hand): data/library/index.json (asked for with
 // ?v=<version> from index.json "library"), one data/library/<event>.json per event (?v= from library/index.json) and
 // the JPEGs data/library/<event>/<team>/<match>_f<frame>.jpg (?v=<hash of the file>). Metres in the data, feet here.
 // Review marks (looks right / wrong robot / unclear) stay in this browser (localStorage, every access guarded); the

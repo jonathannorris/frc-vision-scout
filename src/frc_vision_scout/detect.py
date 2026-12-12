@@ -1,8 +1,8 @@
 """Per-frame robot detector for the wide-angle field view.
 
-    python -m frc_tracker.detect --match qm31            # -> data/out/qm31/detections.csv
-    python -m frc_tracker.detect --match qm31 --method classical   # colour/background fallback
-    python -m frc_tracker.detect --match a,b,c --device 0          # several matches, one process, model loaded once
+    python -m frc_vision_scout.detect --match qm31            # -> data/out/qm31/detections.csv
+    python -m frc_vision_scout.detect --match qm31 --method classical   # colour/background fallback
+    python -m frc_vision_scout.detect --match a,b,c --device 0          # several matches, one process, model loaded once
 
 Output: one row per detection, columns
     frame, x0, y0, x1, y1, alliance, conf, bx, by

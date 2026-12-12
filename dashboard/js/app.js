@@ -40,10 +40,10 @@ class App {
       [this.index, this.field] = await Promise.all([loadIndex(), loadField()]);
     } catch (e) {
       return this.fail(`Could not load data/index.json or data/field.json (${e.message}). Run the exporter first:\n` +
-        "uv run python -m frc_tracker.dashboard_export");
+        "uv run python -m frc_vision_scout.dashboard_export");
     }
     setStyle(this.field);
-    if (!this.index.matches.length) return this.fail("No exported matches. Run: uv run python -m frc_tracker.dashboard_export");
+    if (!this.index.matches.length) return this.fail("No exported matches. Run: uv run python -m frc_vision_scout.dashboard_export");
     this.matchById = new Map(this.index.matches.map((m) => [m.id, m]));
     await loadTba(this.index); // TBA data written by the exporter (our own server); missing files are tolerated
     for (const h of document.querySelectorAll("[data-help]")) h.onclick = () => $("help").showModal();
@@ -175,7 +175,7 @@ class App {
     const b = $("warnBtn");
     b.classList.toggle("hidden", !items.length);
     b.textContent = `${items.length} data warning${items.length === 1 ? "" : "s"}`;
-    $("warnPanel").innerHTML = items.length ? `<ul>${items.join("")}</ul><p class="note small">From the exporter's checks of data/out. Re-run the pipeline stages, then <code>uv run python -m frc_tracker.dashboard_export</code> and reload.</p>` : "";
+    $("warnPanel").innerHTML = items.length ? `<ul>${items.join("")}</ul><p class="note small">From the exporter's checks of data/out. Re-run the pipeline stages, then <code>uv run python -m frc_vision_scout.dashboard_export</code> and reload.</p>` : "";
     if (!items.length) $("warnPanel").classList.add("hidden");
   }
 

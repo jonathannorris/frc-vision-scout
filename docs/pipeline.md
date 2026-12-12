@@ -1,6 +1,6 @@
 # Running the pipeline: detailed reference
 
-This is the running reference for the `frc_tracker` package: commands, per-match inputs, output files, the
+This is the running reference for the `frc_vision_scout` package: commands, per-match inputs, output files, the
 detector, the shots and fuel method, the batch runner for whole events, and the known limits. For what the project
 is, start at the [README](../README.md); for how the parts fit together, see [architecture.md](architecture.md);
 for robot identity, see [identity.md](identity.md).
@@ -14,12 +14,12 @@ accuracy" are from those two matches unless a section says otherwise.
 The pipeline reads FRC "Full Field" broadcast videos at 1920x1080 (frame rate read per match from the file; `qm31`
 is 30 fps, `qm27` 29.97 fps): a wide field camera in rows 0-539, the two end-camera hub close-ups below it, and
 the score bar drawn over the bottom half (diagram in [architecture.md](architecture.md#the-broadcast-frame)).
-Rectangles are in `src/frc_tracker/config.py`. The batch runner's `precheck` stage refuses videos that do not have
+Rectangles are in `src/frc_vision_scout/config.py`. The batch runner's `precheck` stage refuses videos that do not have
 this split layout or a score bar (verdicts `layout_unsupported`, `no_bar`).
 
 ## Setup
 
-- Python 3.12 with [uv](https://docs.astral.sh/uv/): `uv sync` installs the `frc-tracker` command.
+- Python 3.12 with [uv](https://docs.astral.sh/uv/): `uv sync` installs the `frc-vision-scout` command.
 - `ffmpeg` on the `PATH` for `render` (review videos). `ffprobe`, if present, is used by the dashboard export to
   read a video's frame rate from its header.
 - Automatic team identification needs the optional `transformers` dependency (`uv sync --extra identity`), the
@@ -27,25 +27,25 @@ this split layout or a score bar (verdicts `layout_unsupported`, `no_bar`).
   ROCm GPU.
 - The detector weights are not in the repository: `detect` loads `data/work/models/robot_pose.pt`.
 - The Blue Alliance read key goes in `.tba_key` in the project root (git-ignored). It is only needed by
-  `frc_tracker.tba` and the dashboard export; the batch runner works from the cached TBA files in `data/tba/`.
+  `frc_vision_scout.tba` and the dashboard export; the batch runner works from the cached TBA files in `data/tba/`.
 
 ## Running one match
 
 ```sh
-uv sync                                    # installs the frc-tracker command
-uv run frc-tracker run qm31                # all stages; stages whose outputs exist are skipped
-uv run frc-tracker render qm31 --force     # re-render review.mp4 and figures
-uv run frc-tracker render qm31 --force --no-video          # figures only
-uv run frc-tracker render qm31 --start 3150 --preview 10   # 10 s preview -> review_preview.mp4
-uv run frc-tracker fuel qm31 --force       # per-robot fuel estimates (CSVs only, a few seconds)
-uv run frc-tracker --help
+uv sync                                         # installs the frc-vision-scout command
+uv run frc-vision-scout run qm31                # all stages; stages whose outputs exist are skipped
+uv run frc-vision-scout render qm31 --force     # re-render review.mp4 and figures
+uv run frc-vision-scout render qm31 --force --no-video          # figures only
+uv run frc-vision-scout render qm31 --start 3150 --preview 10   # 10 s preview -> review_preview.mp4
+uv run frc-vision-scout fuel qm31 --force       # per-robot fuel estimates (CSVs only, a few seconds)
+uv run frc-vision-scout --help
 ```
 
 `run <match>` executes overlay, detect, track, shots, fuel, render (with `FRC_IDENTITY_AUTO=1` or `--auto-identity`,
 `identify` runs between detect and track). A stage whose outputs all exist is skipped unless `--force`; once a stage
-has run, every later stage runs too. Each stage can also be run alone (`frc-tracker
+has run, every later stage runs too. Each stage can also be run alone (`frc-vision-scout
 overlay|detect|identify|track|shots|fuel|render <match> [--force]`) or as a module
-(`uv run python -m frc_tracker.<module> --match <match>`).
+(`uv run python -m frc_vision_scout.<module> --match <match>`).
 
 Stage skipping looks only at whether a stage's outputs exist: after re-running one stage with `--force`, re-run the
 later stages with `--force` too.
@@ -73,7 +73,7 @@ message.
 
 Display units: everything people read (review video, figure titles, `scouting_summary.md`, the dashboard) shows
 speeds in ft/s and distances in feet; data files, the tracker and the field model stay in metres (conversion in
-`src/frc_tracker/units.py` and `dashboard/js/data.js` only).
+`src/frc_vision_scout/units.py` and `dashboard/js/data.js` only).
 
 Field coordinates are the WPILib blue-origin frame: x = 0 at the blue alliance wall, +x toward red (54.3 ft,
 16.541 m), y = 0 at the far guardrail (scoring-table side), 26.5 ft (8.069 m) at the near guardrail. Top-down
@@ -85,7 +85,7 @@ Each match folder `data/out/<match>/` can hold a `match.json`. The batch runner 
 single match it can come from The Blue Alliance:
 
 ```sh
-uv run python -m frc_tracker.tba match-input <event_key> <short match key>   # e.g. 2026onwat qm27
+uv run python -m frc_vision_scout.tba match-input <event_key> <short match key>   # e.g. 2026onwat qm27
 ```
 
 This writes `event_key`, `teams` and `official` (an existing file is only compared with TBA and given missing keys,
@@ -114,9 +114,9 @@ with known 3D positions (hub AprilTag corners, wall tags, tower uprights, guardr
 centre line). Pixel picks live in `data/out/<match>/landmarks.json`.
 
 - Hand fit of a new camera position: pick landmarks into `landmarks.json` (`field_landmarks.py`), then
-  `uv run python -m frc_tracker.field --match <id>`, and look at `calibration_overlay.png`.
+  `uv run python -m frc_vision_scout.field --match <id>`, and look at `calibration_overlay.png`.
 - Reuse for the same camera: `calibration_from` in `match.json`, or
-  `uv run python -m frc_tracker.field --match <id> --reuse-from <match>`.
+  `uv run python -m frc_vision_scout.field --match <id> --reuse-from <match>`.
 - Automatic fits are made by the batch runner (below).
 
 Measured on `qm31` (hand fit): 171 landmark constraints (26 points, 145 line samples); held-out (leave-one-out)
@@ -167,10 +167,10 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
    (near side, occlusion, crowds, wrong alliance, people). Pseudo-label them from `tracks.csv` matched boxes, then
    check every frame on gridded crops and fix boxes, alliances and missing robots
    (`data/work/<match>/detect/train_labels_src.py`). Do not train on unchecked pseudo-labels.
-4. `uv run python -m frc_tracker.detect_train background --match <match>` (if there is no `bg_full.png`), then
+4. `uv run python -m frc_vision_scout.detect_train background --match <match>` (if there is no `bg_full.png`), then
    `dataset` and `train` with `--base data/work/models/robot_pose.pt --no-install` (commands in the
    `detect_train.py` docstring).
-5. `uv run python -m frc_tracker.detect_eval --compare old.pt new.pt` on every match's evaluation labels; install
+5. `uv run python -m frc_vision_scout.detect_eval --compare old.pt new.pt` on every match's evaluation labels; install
    only if no match is worse.
 6. Re-run `detect` and later stages with `--force` and re-check identities. The appearance cache
    (`data/work/<match>/track/appearance.npz`) is rebuilt automatically when it no longer matches the detections.
@@ -240,9 +240,9 @@ are byte-identical to the manual-reads path. Every match on the site was run wit
 [identity.md](identity.md) for the method and its measured accuracy.
 
 ```sh
-FRC_IDENTITY_AUTO=1 uv run frc-tracker run <match>         # identify runs before track; track uses the reads
-uv run frc-tracker identify <match> [--force]              # the reading stage alone -> auto_reads.json
-uv run frc-tracker track <match> --force --auto-identity   # same as FRC_IDENTITY_AUTO=1 for this command
+FRC_IDENTITY_AUTO=1 uv run frc-vision-scout run <match>         # identify runs before track; track uses the reads
+uv run frc-vision-scout identify <match> [--force]              # the reading stage alone -> auto_reads.json
+uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_IDENTITY_AUTO=1 for this command
 ```
 
 - `identify`: crops of every detection with confidence at least 0.3 on every 10th match frame, windows of the
@@ -260,7 +260,7 @@ uv run frc-tracker track <match> --force --auto-identity   # same as FRC_IDENTIT
 - Settings: `FRC_IDENTITY_WINDOWS` (`all` = band + 8 windows; `few4` = 4 windows, about 44% of the GPU work,
   the batch default), `FRC_IDENTITY_STEP` (10), `FRC_IDENTITY_MARGIN` (10), `FRC_IDENTITY_FILL_MARGIN` (4),
   `FRC_IDENTITY_MIN_BOX_W`, `FRC_IDENTITY_MAX_OVERLAP`, `FRC_IDENTITY_DEVICE`, `FRC_IDENTITY_BATCH` (48),
-  `FRC_IDENTITY_MODEL`; the same names as flags of `python -m frc_tracker.identity`.
+  `FRC_IDENTITY_MODEL`; the same names as flags of `python -m frc_vision_scout.identity`.
 - Speed: `FRC_IDENTITY_FAST=1` shares each image's encoder states among the six candidates (same reads up to FP16
   rounding; ten McMaster matches 873 s to 647 s). The batch runner turns it on by default. `FRC_IDENTITY_CASCADE`
   is faster still but loses reads exactly where robots are hard to read and is not recommended.
@@ -280,17 +280,17 @@ uv run frc-tracker track <match> --force --auto-identity   # same as FRC_IDENTIT
 
 ## Running a whole event
 
-`frc_tracker/batch.py` runs every stage over many matches, unattended and resumable, without review videos.
+`frc_vision_scout/batch.py` runs every stage over many matches, unattended and resumable, without review videos.
 
 ```sh
-uv run python -m frc_tracker.batch prepare 2026onham --quals-only    # match.json per video (fills missing keys only)
-uv run python -m frc_tracker.batch run 2026onham --quals-only        # all stages; re-run to resume or retry
-uv run python -m frc_tracker.batch run 2026onham --identity          # with automatic team identification
-uv run python -m frc_tracker.batch status 2026onham                  # verdicts and timings
-uv run python -m frc_tracker.batch approve-calibration 2026onham_qm40 --by "<who checked the fit>"
+uv run python -m frc_vision_scout.batch prepare 2026onham --quals-only    # match.json per video (fills missing keys only)
+uv run python -m frc_vision_scout.batch run 2026onham --quals-only        # all stages; re-run to resume or retry
+uv run python -m frc_vision_scout.batch run 2026onham --identity          # with automatic team identification
+uv run python -m frc_vision_scout.batch status 2026onham                  # verdicts and timings
+uv run python -m frc_vision_scout.batch approve-calibration 2026onham_qm40 --by "<who checked the fit>"
 ```
 
-(`uv run frc-tracker batch ...` is the same.) Videos are read in place from the NAS archive
+(`uv run frc-vision-scout batch ...` is the same.) Videos are read in place from the NAS archive
 (`<nas>/<event_key> - <name>/<tba_match_key>.<ext>`; `--nas` or `FRC_NAS_DIR`). Nothing is written to the NAS.
 Teams and official fuel come from the cached files in `data/tba/`; the batch makes no network requests and needs no
 TBA key. Offseason events (TBA event type) are skipped by `prepare`, `run`, the export and the season totals;
@@ -377,7 +377,7 @@ matches:
   venue needs a check.
 - **Team identities**: automatic reads (above), with `identity.json` saying which alliances need a check.
   Manual reads can be added to `data/out/<match>/bumper_reads.json` (crops:
-  `uv run python -m frc_tracker.track_identity --match <id> --crops`), then re-run `track` and later stages with
+  `uv run python -m frc_vision_scout.track_identity --match <id> --crops`), then re-run `track` and later stages with
   `--force`.
 - **Shots**: colour thresholds, the human-player and hub-exit hypotheses and outpost positions were tuned on
   `qm31`. Labelled one-second clips in `data/work/<match>/shots/truth.json` let `shots_report.json` measure

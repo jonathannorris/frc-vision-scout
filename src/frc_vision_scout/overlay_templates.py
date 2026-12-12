@@ -7,7 +7,7 @@ digits each kind still lacks. Glyphs are segmented with the same code the reader
 when the number of segmented glyphs equals the label length, so a bad label or a segmentation
 problem is skipped and reported instead of poisoning the templates.
 
-Run:  uv run python -m frc_tracker.overlay_templates
+Run:  uv run python -m frc_vision_scout.overlay_templates
 """
 from __future__ import annotations
 

@@ -189,7 +189,7 @@ def collect(hold_unchecked: bool) -> tuple[dict[str, bytes], list[str]]:
             sys.exit(f"error: index.json lists {entry['file']} but it is missing")
         if json.loads(files[entry["file"]]).get("version") != entry.get("version"):
             sys.exit(f"error: {entry['file']} is not the version index.json names; rebuild the index "
-                     "(frc_tracker.dashboard_export.write_index) and run this again")
+                     "(frc_vision_scout.dashboard_export.write_index) and run this again")
 
     # the photo library: every event file at the version its index names, every photo it lists present and unchanged
     lib = index.get("library") or {}

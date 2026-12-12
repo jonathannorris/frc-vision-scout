@@ -1,4 +1,4 @@
-// Loading and decoding of the exported match data (data/dashboard/, written by frc_tracker.dashboard_export).
+// Loading and decoding of the exported match data (data/dashboard/, written by frc_vision_scout.dashboard_export).
 export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 export const PERIODS = ["auto", "shift1", "shift2", "shift3", "shift4", "shift5", "shift6", "post"];
 export const PERIOD_LABEL = { auto: "Auto", shift1: "S1", shift2: "S2", shift3: "S3", shift4: "S4", shift5: "S5",

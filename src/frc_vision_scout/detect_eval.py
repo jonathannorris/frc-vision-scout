@@ -10,9 +10,9 @@ Matching (per frame, Hungarian on bumper-point distance):
   Unmatched predictions are false positives unless they fall on a "hidden" GT robot.
 Precision is reported both for all rows and for rows with conf >= --conf.
 
-usage: python -m frc_tracker.detect_eval [--match qm31] [--csv path] [--conf 0.3] [-v] [--labels f.json]
-       python -m frc_tracker.detect_eval --run yolo [--weights w.pt]   # detect eval frames only
-       python -m frc_tracker.detect_eval --compare old.pt new.pt [--labels f.json] [--out cmp.json]
+usage: python -m frc_vision_scout.detect_eval [--match qm31] [--csv path] [--conf 0.3] [-v] [--labels f.json]
+       python -m frc_vision_scout.detect_eval --run yolo [--weights w.pt]   # detect eval frames only
+       python -m frc_vision_scout.detect_eval --compare old.pt new.pt [--labels f.json] [--out cmp.json]
            runs every model on the eval frames in ONE pass over the video (same device, same
            thresholds) and reports, at conf >= 0.01 and >= 0.3: recall/precision, recall by near/far
            half and clear/occluded, alliance-class errors, off-field false positives (bumper point

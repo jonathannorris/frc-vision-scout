@@ -1,7 +1,7 @@
 """Shot detection: which robots launch fuel, when, at what rate, and toward what (own hub or a pass).
 
-    uv run python -m frc_tracker.shots --match qm31
-    uv run python -m frc_tracker.shots --match qm31 --start 400 --stop 560   # a range, for development
+    uv run python -m frc_vision_scout.shots --match qm31
+    uv run python -m frc_vision_scout.shots --match qm31 --start 400 --stop 560   # a range, for development
 
 Writes into data/out/<match>/:
   launches.csv        one row per detected ball flight leaving a robot

@@ -11,9 +11,9 @@ For each event key it:
      data/dashboard with rsync over ssh. Read only on the PC. The PC is woken with the steammachine skill's
      `wake` script if it does not answer.
   2. writes data/dashboard/tba/<event>.json from The Blue Alliance with the project's own client
-     (frc_tracker.tba.Client: the key stays in .tba_key on this Mac and is sent only to TBA, never printed).
+     (frc_vision_scout.tba.Client: the key stays in .tba_key on this Mac and is sent only to TBA, never printed).
      The PC has no key, so its copy of that file lacks teams, rankings and component ratings.
-  3. fetches the events' public Statbotics ratings (frc_tracker.statbotics fetch) into data/dashboard/statbotics/.
+  3. fetches the events' public Statbotics ratings (frc_vision_scout.statbotics fetch) into data/dashboard/statbotics/.
   4. rebuilds data/dashboard/index.json (and season.json) with the project's write_index().
 
 Nothing is uploaded here. An event key matches only its own folders: 2026oncmp does not pick up 2026oncmp1_*.
@@ -76,8 +76,8 @@ def check_folders(eks: list[str], dash: Path) -> dict[str, int]:
 
 
 def write_event_files(eks: list[str], offline: bool) -> None:
-    from frc_tracker import tba as TBA
-    from frc_tracker.dashboard_export import TBA_DASH_DIR, write_json
+    from frc_vision_scout import tba as TBA
+    from frc_vision_scout.dashboard_export import TBA_DASH_DIR, write_json
 
     client = TBA.Client(offline=offline)
     TBA_DASH_DIR.mkdir(parents=True, exist_ok=True)
@@ -116,7 +116,7 @@ def main(argv=None) -> int:
         if not re.match(r"^\d{4}[a-z0-9]{2,12}_[a-z0-9]+$", mid):
             sys.exit(f"error: not a match id: {mid!r}")
 
-    from frc_tracker.dashboard_export import DASH_DIR, write_index
+    from frc_vision_scout.dashboard_export import DASH_DIR, write_index
 
     if not a.no_copy:
         copy_events(a.events, DASH_DIR, a.skip)
@@ -130,7 +130,7 @@ def main(argv=None) -> int:
         # public ratings for the home page (no key; cached a day in data/statbotics/). A failure is not fatal: the
         # season build reads whatever files exist and the page shows a dash for teams without ratings.
         try:
-            from frc_tracker import statbotics
+            from frc_vision_scout import statbotics
             rc = statbotics.fetch(list(a.events))
             if rc:
                 print(f"Statbotics fetch reported problems (exit {rc}); carrying on without the missing ratings")

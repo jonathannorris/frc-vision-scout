@@ -15,7 +15,7 @@ Method (deterministic, no OCR library):
 Then a temporal cleaning pass removes isolated misreads (``*_raw`` columns keep the raw
 per-frame values) and phases are derived from the timer.
 
-Run:  uv run python -m frc_tracker.overlay --match qm31
+Run:  uv run python -m frc_vision_scout.overlay --match qm31
 API:  load_overlay(match_id) -> DataFrame,  load_summary(match_id) -> dict
 """
 from __future__ import annotations

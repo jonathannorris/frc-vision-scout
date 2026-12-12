@@ -1,11 +1,11 @@
 """Batch runner: the whole pipeline over many matches, unattended, resumable.
 
-    uv run python -m frc_tracker.batch prepare 2026onham --quals-only     # match.json for every NAS video of the event
-    uv run python -m frc_tracker.batch run 2026onham --quals-only         # all stages, no review videos
-    uv run python -m frc_tracker.batch run --matches 2026onham_qm5 2026onham_qm6 --until calibration
-    uv run python -m frc_tracker.batch status 2026onham                   # verdicts and timings
-    uv run python -m frc_tracker.batch approve-calibration 2026onham_qm40 # a person looked at a new camera position
-    (same as: uv run frc-tracker batch ...)
+    uv run python -m frc_vision_scout.batch prepare 2026onham --quals-only     # match.json for every NAS video of the event
+    uv run python -m frc_vision_scout.batch run 2026onham --quals-only         # all stages, no review videos
+    uv run python -m frc_vision_scout.batch run --matches 2026onham_qm5 2026onham_qm6 --until calibration
+    uv run python -m frc_vision_scout.batch status 2026onham                   # verdicts and timings
+    uv run python -m frc_vision_scout.batch approve-calibration 2026onham_qm40 # a person looked at a new camera position
+    (same as: uv run frc-vision-scout batch ...)
 Offseason events (TBA event type in the cache data/tba) are skipped by prepare and run: config.event_excluded;
 FRC_INCLUDE_OFFSEASON=1 includes them again.
 
@@ -28,7 +28,7 @@ Stages per match (status in data/out/<match>/status.json, one record per stage):
                right after the match's detect; FRC_IDENTITY_WINDOWS defaults to few4 and FRC_IDENTITY_FAST to 1
                (shared cross-attention, ~1.35x, same tracks); track then uses the reads
                (identity.json). Needs `transformers` and the TrOCR model in the Hugging Face cache (HF_HOME; offline)
-  track, shots, fuel   as `frc-tracker run`
+  track, shots, fuel   as `frc-vision-scout run`
   figures      render.py figures only (no review.mp4)
   export       dashboard JSON (dashboard_export.export_match; TBA cache and YouTube title cache only, offline)
   trim         shrink files a batch does not need (--trim; appearance.npz is always kept)
@@ -174,7 +174,7 @@ def tba_event_matches(ek: str) -> dict[str, dict]:
     return {m["key"]: m for m in (c.get("data") or []) if isinstance(m, dict) and m.get("key")}
 
 
-BATCH_DOC = ("Per-match input written by frc_tracker.batch prepare: teams (station order) and official (TBA hubScore "
+BATCH_DOC = ("Per-match input written by frc_vision_scout.batch prepare: teams (station order) and official (TBA hubScore "
              "autoCount / teleopCount) from the TBA cache data/tba/event__<event>__matches.json; youtube_id and "
              "source_video from the NAS manifest_all.csv. Existing values are never changed by prepare. "
              "calibration_from is set by the batch run after each calibration decision to the match whose "
@@ -1305,7 +1305,7 @@ def set_calibration_from(m: str, src: str | None) -> None:
     (src; the same as calibration.json `reused_from`), and is absent when m got its own fit (src None). A different
     earlier value (a hand-written hint or an older decision) moves to `calibration_from_before`, so nothing is lost.
     Until 2026-12-05 the key was only added when missing, so after a re-decision it could name an old root; it is also
-    the first reuse candidate on a later --redo-calibration and the source `frc-tracker run` reuses when
+    the first reuse candidate on a later --redo-calibration and the source `frc-vision-scout run` reuses when
     calibration.json is missing (field.ensure_calibration), so a stale value misled both."""
     from .tba import dump_match_json
 
@@ -1630,7 +1630,7 @@ def approve_calibration(matches: list[str], by: str = "person") -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="frc_tracker.batch", description=__doc__.split("\n")[0],
+    ap = argparse.ArgumentParser(prog="frc_vision_scout.batch", description=__doc__.split("\n")[0],
                                  epilog=__doc__.split("\n", 2)[2], formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 

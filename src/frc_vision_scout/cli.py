@@ -1,28 +1,28 @@
-"""frc-tracker: command-line entry point for the match-video pipeline.
+"""frc-vision-scout: command-line entry point for the match-video pipeline.
 
-    uv run frc-tracker run qm31                  # overlay -> detect -> track -> shots -> fuel -> render, skipping done stages
-    uv run frc-tracker run qm31 --force          # re-run every stage (detect runs the neural network!)
-    uv run frc-tracker overlay qm31 [--force]    # one stage
-    uv run frc-tracker detect qm31 [--force] [--method yolo|classical]
-    uv run frc-tracker track qm31 [--force]
-    uv run frc-tracker shots qm31 [--force]      # shot detection (~150 s, streams the video once)
-    uv run frc-tracker fuel qm31 [--force]       # per-robot fuel estimates from shots + score bar (~3 s)
-    uv run frc-tracker render qm31 [--force] [--no-video] [--preview N] [--start F] [--end F] [--tracks CSV]
-    uv run frc-tracker batch {prepare,run,status,...} ...   # many matches unattended (batch.py; README "Running a whole event")
-    uv run frc-tracker identify qm31 [--force]  # OPT-IN automatic team reads -> auto_reads.json (identity.py; needs
-                                                # the optional `transformers`, a GPU in practice)
-    FRC_IDENTITY_AUTO=1 uv run frc-tracker run qm31   # (or run/track --auto-identity) identify runs before track and
-                                                # track uses the automatic reads; unset = everything as before
+    uv run frc-vision-scout run qm31                  # overlay -> detect -> track -> shots -> fuel -> render, skipping done stages
+    uv run frc-vision-scout run qm31 --force          # re-run every stage (detect runs the neural network!)
+    uv run frc-vision-scout overlay qm31 [--force]    # one stage
+    uv run frc-vision-scout detect qm31 [--force] [--method yolo|classical]
+    uv run frc-vision-scout track qm31 [--force]
+    uv run frc-vision-scout shots qm31 [--force]      # shot detection (~150 s, streams the video once)
+    uv run frc-vision-scout fuel qm31 [--force]       # per-robot fuel estimates from shots + score bar (~3 s)
+    uv run frc-vision-scout render qm31 [--force] [--no-video] [--preview N] [--start F] [--end F] [--tracks CSV]
+    uv run frc-vision-scout batch {prepare,run,status,...} ...   # many matches unattended (batch.py; README "Running a whole event")
+    uv run frc-vision-scout identify qm31 [--force]  # OPT-IN automatic team reads -> auto_reads.json (identity.py; needs
+                                                     # the optional `transformers`, a GPU in practice)
+    FRC_IDENTITY_AUTO=1 uv run frc-vision-scout run qm31   # (or run/track --auto-identity) identify runs before track and
+                                                     # track uses the automatic reads; unset = everything as before
 
 Each stage calls its module's own entry function and writes into data/out/<match_id>/. A stage is
 skipped when all of its outputs exist, unless --force is given. In `run`, once a stage has been
 executed every later stage is executed too (its outputs would otherwise be stale).
 
 Calibration is a per-camera-position step. Fitting it is NOT part of `run`:
-    uv run python -m frc_tracker.field --match <id>    (needs data/out/<id>/landmarks.json)
+    uv run python -m frc_vision_scout.field --match <id>    (needs data/out/<id>/landmarks.json)
 For another match with the same fixed camera, data/out/<id>/match.json {"calibration_from": "<match>"} makes
 `run` (and track/shots) reuse that calibration after checking it on this video (hub AprilTags, image shift);
-or explicitly: uv run python -m frc_tracker.field --match <id> --reuse-from <match>.
+or explicitly: uv run python -m frc_vision_scout.field --match <id> --reuse-from <match>.
 `run` and `track` stop with a message when there is no calibration.
 `render` with --preview, --start, --end or --tracks always runs (no skip check).
 """
@@ -69,7 +69,7 @@ def stage_inputs(stage: str, match_id: str) -> list[tuple[Path, str]]:
     """(path, how to make it) the stage needs before it can run."""
     od = _od(match_id)
     vid = (video_path(match_id), f"put the match video at {video_path(match_id)}")
-    cal = (od / "calibration.json", f"calibrate this camera position first: uv run python -m frc_tracker.field "
+    cal = (od / "calibration.json", f"calibrate this camera position first: uv run python -m frc_vision_scout.field "
                                     f"--match {match_id} (needs {od / 'landmarks.json'}; see README)")
     if stage == "overlay":
         return [vid]
@@ -78,24 +78,24 @@ def stage_inputs(stage: str, match_id: str) -> list[tuple[Path, str]]:
 
         return [vid, (DEFAULT_WEIGHTS, "train the detector first (see detect_train.py and README)")]
     if stage == "track":
-        return [vid, cal, (od / "overlay_summary.json", f"frc-tracker overlay {match_id}"),
-                (od / "detections.csv", f"frc-tracker detect {match_id}")]
+        return [vid, cal, (od / "overlay_summary.json", f"frc-vision-scout overlay {match_id}"),
+                (od / "detections.csv", f"frc-vision-scout detect {match_id}")]
     if stage == "shots":
-        return [vid, cal, (od / "overlay_summary.json", f"frc-tracker overlay {match_id}"),
-                (od / "tracks.csv", f"frc-tracker track {match_id}")]
+        return [vid, cal, (od / "overlay_summary.json", f"frc-vision-scout overlay {match_id}"),
+                (od / "tracks.csv", f"frc-vision-scout track {match_id}")]
     if stage == "fuel":
-        return [(od / "overlay.csv", f"frc-tracker overlay {match_id}"),
-                (od / "overlay_summary.json", f"frc-tracker overlay {match_id}"),
-                (od / "tracks.csv", f"frc-tracker track {match_id}"),
-                (od / "robot_summary.csv", f"frc-tracker track {match_id}"),
-                (od / "launches.csv", f"frc-tracker shots {match_id}"),
-                (od / "shooting.csv", f"frc-tracker shots {match_id}")]
+        return [(od / "overlay.csv", f"frc-vision-scout overlay {match_id}"),
+                (od / "overlay_summary.json", f"frc-vision-scout overlay {match_id}"),
+                (od / "tracks.csv", f"frc-vision-scout track {match_id}"),
+                (od / "robot_summary.csv", f"frc-vision-scout track {match_id}"),
+                (od / "launches.csv", f"frc-vision-scout shots {match_id}"),
+                (od / "shooting.csv", f"frc-vision-scout shots {match_id}")]
     if stage == "render":
-        return [vid, (od / "overlay.csv", f"frc-tracker overlay {match_id}"),
-                (od / "overlay_summary.json", f"frc-tracker overlay {match_id}")]
+        return [vid, (od / "overlay.csv", f"frc-vision-scout overlay {match_id}"),
+                (od / "overlay_summary.json", f"frc-vision-scout overlay {match_id}")]
     if stage == "identify":
-        return [vid, (od / "overlay_summary.json", f"frc-tracker overlay {match_id}"),
-                (od / "detections.csv", f"frc-tracker detect {match_id}")]
+        return [vid, (od / "overlay_summary.json", f"frc-vision-scout overlay {match_id}"),
+                (od / "detections.csv", f"frc-vision-scout detect {match_id}")]
     raise ValueError(stage)
 
 
@@ -106,18 +106,18 @@ def check_inputs(stage: str, match_id: str, tracks: Path | None = None) -> None:
         ensure_calibration(match_id)
     need = list(stage_inputs(stage, match_id))
     if stage == "render":
-        need.append((Path(tracks) if tracks else _od(match_id) / "tracks.csv", f"frc-tracker track {match_id}"))
+        need.append((Path(tracks) if tracks else _od(match_id) / "tracks.csv", f"frc-vision-scout track {match_id}"))
     missing = [(p, how) for p, how in need if not Path(p).exists()]
     if missing:
         lines = "\n".join(f"  missing {p}\n    -> {how}" for p, how in missing)
-        sys.exit(f"frc-tracker {stage} {match_id}: cannot run.\n{lines}")
+        sys.exit(f"frc-vision-scout {stage} {match_id}: cannot run.\n{lines}")
     if stage in ("track", "shots", "fuel", "identify"):
         from .overlay import MissingMatchEvents, require_events
 
         try:
             require_events(match_id)
         except MissingMatchEvents as e:
-            sys.exit(f"frc-tracker {stage} {match_id}: cannot run.\n  {e}")
+            sys.exit(f"frc-vision-scout {stage} {match_id}: cannot run.\n  {e}")
 
 
 def run_stage(stage: str, match_id: str, force: bool = False, **kw) -> bool:
@@ -172,12 +172,12 @@ def cmd_run(a) -> None:
 
         ensure_calibration(a.match_id)  # reuse + check calibration_from of match.json when calibration.json is missing
     if not (od / "calibration.json").exists():
-        sys.exit(f"frc-tracker run {a.match_id}: {od / 'calibration.json'} is missing.\n"
+        sys.exit(f"frc-vision-scout run {a.match_id}: {od / 'calibration.json'} is missing.\n"
                  f"Same fixed camera as a calibrated match: put \"calibration_from\": \"<match>\" in "
                  f"{od / 'match.json'} (checked automatically).\nNew camera position: pick landmarks and run\n"
-                 f"  uv run python -m frc_tracker.field --match {a.match_id}\n(see README).")
+                 f"  uv run python -m frc_vision_scout.field --match {a.match_id}\n(see README).")
     if not video_path(a.match_id).exists():
-        sys.exit(f"frc-tracker run {a.match_id}: video {video_path(a.match_id)} not found.")
+        sys.exit(f"frc-vision-scout run {a.match_id}: video {video_path(a.match_id)} not found.")
     t0, ran = time.time(), False
     from .identity import enabled
 
@@ -188,7 +188,7 @@ def cmd_run(a) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="frc-tracker", description=__doc__.split("\n")[0],
+    ap = argparse.ArgumentParser(prog="frc-vision-scout", description=__doc__.split("\n")[0],
                                  epilog=__doc__.split("\n", 2)[2], formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True,
                             metavar="{run,overlay,detect,identify,track,shots,fuel,render,batch}")
@@ -223,7 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--preview", type=float, default=None, metavar="N",
                    help="render N seconds of video to review_preview.mp4 only (always runs)")
     sub.add_parser("batch", help="run whole events unattended (prepare / run / status ...); "
-                                 "see: frc-tracker batch --help", add_help=False)
+                                 "see: frc-vision-scout batch --help", add_help=False)
     return ap
 
 

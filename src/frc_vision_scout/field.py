@@ -27,7 +27,7 @@ API
   draw_field(ax) -> draws the field top-down, red end on the left, far side (y=0) at the top
 
 CLI
-  uv run python -m frc_tracker.field --match qm31     # fit + write calibration.json and images
+  uv run python -m frc_vision_scout.field --match qm31     # fit + write calibration.json and images
 """
 from __future__ import annotations
 
@@ -178,7 +178,7 @@ def calibration_path(match_id: str = DEFAULT_MATCH_ID) -> Path:
 def load_calibration(match_id: str = DEFAULT_MATCH_ID) -> Calibration:
     p = calibration_path(match_id)
     if not p.exists():
-        raise FileNotFoundError(f"{p} missing; run: uv run python -m frc_tracker.field --match {match_id}")
+        raise FileNotFoundError(f"{p} missing; run: uv run python -m frc_vision_scout.field --match {match_id}")
     d = json.loads(p.read_text())
     return Calibration(match_id, Camera.from_dict(d["camera"]), d)
 
@@ -1076,7 +1076,7 @@ def reuse_apply(match_id: str, meas: dict, check: dict) -> dict:
         (od / "calibration_reuse_check.json").write_text(json.dumps(check, indent=1))
         raise RuntimeError(f"calibration of {from_match} does not fit {match_id} (see {od / 'calibration_reuse_check.json'}"
                            f" and calibration_overlay.png); calibrate this camera position: pick landmarks, then "
-                           f"uv run python -m frc_tracker.field --match {match_id}")
+                           f"uv run python -m frc_vision_scout.field --match {match_id}")
     d = json.loads(calibration_path(from_match).read_text())
     d["reused_from"] = from_match
     d["reuse_check"] = check

@@ -157,7 +157,7 @@ def load_match_info(match_id: str) -> dict:
                       slot-keyed hand inputs (shots/truth.json, fuel/eye_checks.json) exist.
       event_key       TBA event key, e.g. "2026onham2" (optional; read only by dashboard_export / tba.py): TBA
                       links and official results. The TBA match key is <event_key>_<match id> unless
-                      tba_match_key gives it. `python -m frc_tracker.tba match-input <event> <match>` writes
+                      tba_match_key gives it. `python -m frc_vision_scout.tba match-input <event> <match>` writes
                       teams / official / event_key from TBA.
     """
     p = match_info_path(match_id)

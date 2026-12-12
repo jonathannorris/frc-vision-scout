@@ -1,7 +1,7 @@
 """Season aggregate for the dashboard's home page: one small file instead of every match.
 
-    uv run python -m frc_tracker.dashboard_season            # rebuild data/dashboard/season.json now
-    uv run python -m frc_tracker.dashboard_season --check    # print the summary, write nothing
+    uv run python -m frc_vision_scout.dashboard_season            # rebuild data/dashboard/season.json now
+    uv run python -m frc_vision_scout.dashboard_season --check    # print the summary, write nothing
 
 Reads every data/dashboard/<match>/meta.json (the same folders write_index() lists: not starting with ".", with a
 meta.json, not of an offseason event: config.event_excluded) and writes data/dashboard/season.json (written to a temporary file and renamed, so a reader never sees
@@ -36,12 +36,12 @@ STATS (per team, over the matches where it was named in a slot; per-match values
   sb        (only when the cached Statbotics files have the team; added keys, older pages ignore them)
             per event: {epa, auto, tele, fuel, rank, of, n} from data/dashboard/statbotics/<event>.json
             season:    {epa, auto, tele, fuel, rank_w, of_w, rank_d, of_d, district, n} from statbotics/season_<year>.json
-            (see frc_tracker.statbotics for the definitions; EPA = Statbotics rating from official scores)
+            (see frc_vision_scout.statbotics for the definitions; EPA = Statbotics rating from official scores)
 statbotics  (top level, only when any Statbotics file exists) {source, events{event_key: {ok, status, fetched}},
             season{year, ok, status, fetched}}; fetched = date only, so the version changes with the data, not hourly.
-These files are only read here, never fetched: run `python -m frc_tracker.statbotics fetch` to refresh them.
+These files are only read here, never fetched: run `python -m frc_vision_scout.statbotics fetch` to refresh them.
 
-Extras (added keys, from data/analysis/robot_match_extras_v1.csv, see frc_tracker.dashboard_extras; joined on match
+Extras (added keys, from data/analysis/robot_match_extras_v1.csv, see frc_vision_scout.dashboard_extras; joined on match
 id + slot, so the site's own team, events and matches decide who gets them; a slot whose alliance differs from the
 file's is not joined). Without the file, or for matches it does not cover, the values are null / 0:
   STATS     pass_own        mean per match of passes toward its own alliance zone (broad count), over extras_n
@@ -272,7 +272,7 @@ def _read_json(p: Path):
 
 
 def load_statbotics(dash_dir: Path, event_keys: list[str]) -> tuple[dict, dict, dict]:
-    """the cached Statbotics files (frc_tracker.statbotics fetch; never fetched here): (summary for season.json
+    """the cached Statbotics files (frc_vision_scout.statbotics fetch; never fetched here): (summary for season.json
     "statbotics", {team: season sb}, {event_key: {team: event sb}}). Missing or unreadable files: no figures."""
     sdir = dash_dir / "statbotics"
     summary: dict = {"source": "statbotics.io", "events": {}, "season": None}

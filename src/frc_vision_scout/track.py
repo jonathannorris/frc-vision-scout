@@ -1,6 +1,6 @@
 """Robot tracker: per-frame detections -> six continuous robot tracks in field metres.
 
-    uv run python -m frc_tracker.track --match qm31
+    uv run python -m frc_vision_scout.track --match qm31
 
 Writes into data/out/<match>/:
   tracks.csv          six rows per frame (R1,R2,R3,B1,B2,B3) from match start to the end frame
@@ -745,7 +745,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
 
         auto = load_auto(match_id)
         if auto is None:
-            print(f"automatic identity on but no auto_reads.json (run `frc-tracker identify {match_id}`); hand "
+            print(f"automatic identity on but no auto_reads.json (run `frc-vision-scout identify {match_id}`); hand "
                   f"reads only", flush=True)
             log["auto_reads"] = {"missing": "auto_reads.json not found (identify stage not run)"}
         else:

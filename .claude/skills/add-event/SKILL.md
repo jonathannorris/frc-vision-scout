@@ -7,13 +7,13 @@ description: Bring a new official FRC event into the project end to end, from Bl
 
 References: `docs/pipeline.md` ("Running a whole event", "Running a match or event at a new venue"),
 `hosting/README.md` ("Add a finished event from the batch PC"), and the `process-match` and `publish-site` skills.
-Commands were checked against `src/frc_tracker/tba.py`, `src/frc_tracker/batch.py` and `hosting/add_event.py`.
+Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_scout/batch.py` and `hosting/add_event.py`.
 
 ## Rules
 
 - Official in-season events only. Check the event type in The Blue Alliance before starting; offseason events are
   skipped by the batch, the export and the season totals (`config.event_excluded`). Do not override that.
-- The TBA key lives only in the git-ignored `.tba_key` on the Mac and is read by `frc_tracker.tba.Client`. Never
+- The TBA key lives only in the git-ignored `.tba_key` on the Mac and is read by `frc_vision_scout.tba.Client`. Never
   print it, copy it to the PC, or put it in a file, message or command line.
 - The GPU PC is shared: check its GPU is idle and ask before starting the batch (an event of 60 to 110 matches
   runs for hours).
@@ -24,7 +24,7 @@ Commands were checked against `src/frc_tracker/tba.py`, `src/frc_tracker/batch.p
 1. **Schedule and results (Mac).**
 
    ```sh
-   uv run python -m frc_tracker.tba fetch <event>          # fills data/tba/ (5 requests per event)
+   uv run python -m frc_vision_scout.tba fetch <event>     # fills data/tba/ (5 requests per event)
    ```
 
    Confirm the event key, that it is an official in-season event, and how many matches TBA lists.
@@ -40,22 +40,22 @@ Commands were checked against `src/frc_tracker/tba.py`, `src/frc_tracker/batch.p
 4. **Camera decisions (PC, CPU only).**
 
    ```sh
-   uv run python -m frc_tracker.batch prepare <event>
-   uv run python -m frc_tracker.batch run <event> --until calibration
-   uv run python -m frc_tracker.batch status <event> --long
+   uv run python -m frc_vision_scout.batch prepare <event>
+   uv run python -m frc_vision_scout.batch run <event> --until calibration
+   uv run python -m frc_vision_scout.batch status <event> --long
    ```
 
    For each `needs_calibration_review`, look at `data/out/<match>/calibration_overlay.png` and approve with
    `approve-calibration <match> --by "<who looked>"`. A first fit at a venue with no trusted fit can look right and
    be wrong: compare it with other fits of the same event. `needs_calibration` means hand-picked landmarks
-   (`landmarks.json`, then `uv run python -m frc_tracker.field --match <id>`). `layout_unsupported` and `no_bar`
+   (`landmarks.json`, then `uv run python -m frc_vision_scout.field --match <id>`). `layout_unsupported` and `no_bar`
    videos are set aside; count and report them.
 
 5. **Full run (PC, GPU).** With the site's identity settings (see the `process-match` skill):
 
    ```sh
-   uv run python -m frc_tracker.batch run <event> --identity
-   uv run python -m frc_tracker.batch status <event> --long
+   uv run python -m frc_vision_scout.batch run <event> --identity
+   uv run python -m frc_vision_scout.batch status <event> --long
    ```
 
    Re-run once to clear `failed:` or `interrupted:` matches. Count verdicts, identity flags and timings.
@@ -74,7 +74,7 @@ Commands were checked against `src/frc_tracker/tba.py`, `src/frc_tracker/batch.p
 
 7. **Passes and dead time.** The site's pass and dead-time columns come from analyses kept outside the repository
    (`dashboard_extras.py` reads their outputs from `data/work/`). Until they are re-run for the new event and
-   `uv run python -m frc_tracker.dashboard_extras build --force` is run, the event's teams show a dash there. Say
+   `uv run python -m frc_vision_scout.dashboard_extras build --force` is run, the event's teams show a dash there. Say
    so in the report rather than filling the gap.
 
 8. **Publish** with the `publish-site` skill (dry run first).

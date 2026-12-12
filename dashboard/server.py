@@ -5,7 +5,7 @@
 
 Standard library only (any Python >= 3.9). Binds to 127.0.0.1 only.
   /                 dashboard/index.html (and the other files in dashboard/)
-  /data/<path>      data/dashboard/<path>      (written by: uv run python -m frc_tracker.dashboard_export)
+  /data/<path>      data/dashboard/<path>      (written by: uv run python -m frc_vision_scout.dashboard_export)
   /video/<file>     data/videos/<file>         (served in place, never copied; Range requests -> 206)
 Every response is "Cache-Control: no-cache", so a re-export shows up on reload. A Content-Security-Policy
 header limits the page to this origin, plus YouTube's player API script and its embedded player (privacy-enhanced
@@ -179,7 +179,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     Handler.verbose = a.verbose
     if not (DATA_DIR / "index.json").exists():
-        print(f"note: {DATA_DIR / 'index.json'} missing; run: uv run python -m frc_tracker.dashboard_export",
+        print(f"note: {DATA_DIR / 'index.json'} missing; run: uv run python -m frc_vision_scout.dashboard_export",
               flush=True)
     httpd = Server(("127.0.0.1", a.port), Handler)
     print(f"FRC match dashboard on http://127.0.0.1:{a.port}/  (Ctrl+C to stop)", flush=True)

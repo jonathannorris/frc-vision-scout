@@ -474,7 +474,7 @@ wheels = [
 ]
 
 [[package]]
-name = "frc-tracker"
+name = "frc-vision-scout"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

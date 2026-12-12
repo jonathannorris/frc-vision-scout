@@ -73,7 +73,7 @@ No photo has been approved by a person, and the page says so.
 - Images: `loading="lazy"` with width and height; a photo the server does not have is replaced by "Photo file not
   available here".
 
-Data: `src/frc_tracker/dashboard_library.py` (see its docstring) writes `data/dashboard/library/`: `index.json`
+Data: `src/frc_vision_scout/dashboard_library.py` (see its docstring) writes `data/dashboard/library/`: `index.json`
 (counts, per-event summary and versions), one `<event>.json` per event and the JPEGs
 `<event>/<team>/<match>_f<frame>.jpg` (quality 85, never upscaled; 2,449 photos, 16.6 MB for experiment 16).
 Its input is a library folder (`index.csv` + PNGs), an optional approvals CSV
@@ -86,9 +86,9 @@ event files with `?v=` from that file and each photo with `?v=<hash of the JPEG>
 
 ```sh
 E=data/work/exp16_library_20261211
-uv run python -m frc_tracker.dashboard_library $E/library --exclude $E/tables/audit_claude.csv \
+uv run python -m frc_vision_scout.dashboard_library $E/library --exclude $E/tables/audit_claude.csv \
     --exclude-map $E/tables/audit_teams.csv --coverage $E/tables/lib_coverage.csv [--approvals approvals.csv]
-uv run python -c "from frc_tracker.dashboard_export import write_index; write_index()"
+uv run python -c "from frc_vision_scout.dashboard_export import write_index; write_index()"
 ```
 
 Hosted copy: published. `hosting/sync.py` uploads the library JSON and the photos under
@@ -169,11 +169,11 @@ Season robot types (a designed export, never by hand):
 
 ```sh
 python3 experiments/replay3d/build_data.py --team-types <any match id>   # optional: rescan all matches (~15 s)
-uv run python -m frc_tracker.dashboard_replay3d                          # -> data/dashboard/replay3d/team_types.json
+uv run python -m frc_vision_scout.dashboard_replay3d                     # -> data/dashboard/replay3d/team_types.json
                                                                          #    + write_index(); --check, --no-index
 ```
 
-`src/frc_tracker/dashboard_replay3d.py` checks the replay's `experiments/replay3d/data/team_types.json` (every team
+`src/frc_vision_scout/dashboard_replay3d.py` checks the replay's `experiments/replay3d/data/team_types.json` (every team
 `tall` or `low`), adds `version` (12 hex digits of SHA-1 over the sorted content, as for `season.json`) and
 `generated_at`, and writes `data/dashboard/replay3d/team_types.json` (9 kB, 120 teams) with a temporary file and a
 rename. `write_index()` then adds `"team_types": {"file": "replay3d/team_types.json", "version"}` to `index.json`; an
@@ -220,16 +220,16 @@ Links can point at a moment: `#/match/qm31/play/2034` and `#/match/qm31/auto/400
 ## Run it
 
 ```sh
-uv run python -m frc_tracker.dashboard_export   # (re-)export every match in data/out -> data/dashboard
+uv run python -m frc_vision_scout.dashboard_export   # (re-)export every match in data/out -> data/dashboard
 python3 dashboard/server.py                      # then open http://127.0.0.1:8765/
 ```
 
-- Re-export after the pipeline has rewritten `data/out/<match>/` (e.g. `frc-tracker run qm27 --force`), then
+- Re-export after the pipeline has rewritten `data/out/<match>/` (e.g. `frc-vision-scout run qm27 --force`), then
   reload the page. `--match qm27` exports one match. A new match appears on its event page automatically once
   it has `tracks.csv` and `overlay.csv` in `data/out/<match>/` (the video, YouTube or `data/videos/<match>.webm`,
   is optional).
 - `season.json` and `season_matches.json` (the list pages' aggregates) are rebuilt by the exporter every time it
-  writes `index.json`. To rebuild them alone: `uv run python -m frc_tracker.dashboard_season` (`--check` prints the
+  writes `index.json`. To rebuild them alone: `uv run python -m frc_vision_scout.dashboard_season` (`--check` prints the
   summary and writes nothing). Their versions in `index.json` change only at the next export (or `write_index()`):
   until then the page uses the old `?v=` (harmless locally, where `server.py` ignores it; on a host that caches by
   URL, re-export before publishing), and asks for `season_matches.json` without a version while `index.json` has no
@@ -338,7 +338,7 @@ team's page and the detail panel keep a small labelled "The Blue Alliance" / "TB
 
 **Team identities**: wherever a robot is named, the page shows its team number, not R1-R3 / B1-B3. Labels on the
 map, timeline, buttons and tooltips show the number alone, with no "?" for any team. In headings and tables, a team
-that was not entered by hand (automatic bumper read from `identity.json`, `frc-tracker track --auto-identity`;
+that was not entered by hand (automatic bumper read from `identity.json`, `frc-vision-scout track --auto-identity`;
 elimination; vote fill; or an alliance the identity flag marks for a check) gets a small grey "A" whose tooltip says
 how it was named. A slot with no team shows the slot label in italics with
 "team unknown"; the page never guesses a team. The exporter copies `identity.json`'s per-slot confident reads
@@ -378,22 +378,22 @@ is always an estimate. Without TBA data (no key, no network and no cache, `--no-
 need only `event_key` in `match.json`) and the official parts say they are unavailable.
 
 ```sh
-uv run python -m frc_tracker.dashboard_export --tba-refresh   # revalidate cached TBA data now (else after 6 h)
-uv run python -m frc_tracker.dashboard_export --tba-offline   # TBA cache only;  --no-tba: no TBA at all
-uv run python -m frc_tracker.tba fetch 2026onham2             # just fill / refresh the cache (data/tba/)
+uv run python -m frc_vision_scout.dashboard_export --tba-refresh   # revalidate cached TBA data now (else after 6 h)
+uv run python -m frc_vision_scout.dashboard_export --tba-offline   # TBA cache only;  --no-tba: no TBA at all
+uv run python -m frc_vision_scout.tba fetch 2026onham2             # just fill / refresh the cache (data/tba/)
 ```
 
 **Statbotics** (EPA ratings, fetched on this Mac by an explicit command, never by the exporter or the page): EPA is
 Statbotics' rating of a team's contribution to its alliance's official score, computed from official match results,
-not from this project's video. `src/frc_tracker/statbotics.py` asks the public API (`https://api.statbotics.io/v3`,
+not from this project's video. `src/frc_vision_scout/statbotics.py` asks the public API (`https://api.statbotics.io/v3`,
 no key; generic User-Agent, 1 s between requests, 20 s timeout, about 2 requests per event plus 1-3 for the season)
 and caches the raw answers in `data/statbotics/` (not published) for a day.
 
 ```sh
-uv run python -m frc_tracker.statbotics fetch              # every event in index.json (cached answers < 1 day reused)
-uv run python -m frc_tracker.statbotics fetch 2026onxyz    # one new event (the season file keeps every fetched event's teams)
-uv run python -m frc_tracker.statbotics fetch --force      # ask again now
-uv run python -m frc_tracker.statbotics show 2026onwel     # print a stored event file, no network
+uv run python -m frc_vision_scout.statbotics fetch              # every event in index.json (cached answers < 1 day reused)
+uv run python -m frc_vision_scout.statbotics fetch 2026onxyz    # one new event (the season file keeps every fetched event's teams)
+uv run python -m frc_vision_scout.statbotics fetch --force      # ask again now
+uv run python -m frc_vision_scout.statbotics show 2026onwel     # print a stored event file, no network
 ```
 
 - **When to run it:** after adding a new event's matches (or once a day while events are running), *before* the
@@ -437,7 +437,7 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
 
 ## How it works
 
-- `src/frc_tracker/dashboard_export.py` reads `data/out/<match>/` (read-only) and writes
+- `src/frc_vision_scout/dashboard_export.py` reads `data/out/<match>/` (read-only) and writes
   `data/dashboard/<match>/meta.json` (stats tables, heat grids, 10 Hz paths, events; ~0.2 MB) and
   `frames.json` (per-frame tracks, boxes, status, zone, shooting flags, fuel estimates, score bar as change
   points, launches; ~1.9 MB), plus `field.json` (geometry from `field_geometry.py`, colours parsed from
@@ -490,7 +490,7 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   `index.json` and `field.json` are asked for without a version and re-checked on every load. `season.json` is asked
   for as `season.json?v=<version>` from `index.json` `"season": {"file", "version"}`, where the version is a hash of
   the file's content (not a time), so an unchanged aggregate keeps its URL; without that entry, without a version.
-- Season aggregate: `src/frc_tracker/dashboard_season.py` (standard library only) reads every
+- Season aggregate: `src/frc_vision_scout/dashboard_season.py` (standard library only) reads every
   `data/dashboard/<match>/meta.json` (the folders `write_index()` lists) and writes `data/dashboard/season.json`
   (temporary file + rename; about 34 kB for 75 matches / 46 teams). `write_index()` calls it just before writing
   `index.json`, inside a try/except, so a failure there only means the index has no `"season"` entry. Shape:
@@ -515,10 +515,10 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   so the event and team pages join it to the TBA match rows through `index.json`'s match id and slot, never through a
   TBA team list. `version` is a hash of the content; `write_index()` adds `"season_matches": {"file", "version"}` to
   `index.json` (an added key; `season.json` and its version are unchanged by this file).
-- Passes and dead time (added keys): `src/frc_tracker/dashboard_extras.py` writes `data/analysis/robot_match_extras_v1.csv`
+- Passes and dead time (added keys): `src/frc_vision_scout/dashboard_extras.py` writes `data/analysis/robot_match_extras_v1.csv`
   (one row per robot-match: `pass_own`, `pass_own_land`, `dead_s`) from the finished analyses in
   `data/work/zone_transfers_20261206/` and `data/work/dead_defence_20261206/`
-  (`uv run python -m frc_tracker.dashboard_extras build`, `check`). The season build joins it on match id + slot
+  (`uv run python -m frc_vision_scout.dashboard_extras build`, `check`). The season build joins it on match id + slot
   (a slot whose alliance differs is not joined), so the site's own team, events and matches apply; each team's stats
   get `pass_own`, `pass_own_land`, `dead_s` (means over the matches that have them, else null) and `extras_n`, each
   `season` / `events[...]` group gets `extras {matches, robot_slots, passes_own, passes_own_land, dead_s}`, and the
@@ -548,15 +548,15 @@ dashboard/js/training.js              Training data: robot photos (#/training), 
 dashboard/js/field3d.js               Playback's field switch (3D | 2D) and the 3D replay's mount, clock sync, fall back
 dashboard/js/replay3d/*.js            the 3D replay: copies of experiments/replay3d/js/ (never edit; copy_replay3d.py)
 dashboard/copy_replay3d.py            copies the replay's nine modules into dashboard/js/replay3d/
-src/frc_tracker/dashboard_replay3d.py season robot types -> data/dashboard/replay3d/team_types.json (3D view)
-src/frc_tracker/dashboard_library.py  robot photo library -> data/dashboard/library/ (JSON + JPEG)
-src/frc_tracker/tba.py                TBA API client (key, cache, refresh), reduction to data/dashboard/tba/<event>.json,
+src/frc_vision_scout/dashboard_replay3d.py season robot types -> data/dashboard/replay3d/team_types.json (3D view)
+src/frc_vision_scout/dashboard_library.py  robot photo library -> data/dashboard/library/ (JSON + JPEG)
+src/frc_vision_scout/tba.py                TBA API client (key, cache, refresh), reduction to data/dashboard/tba/<event>.json,
                                       match-input helper
 dashboard/server.py                   local server
-src/frc_tracker/dashboard_export.py   exporter
-src/frc_tracker/dashboard_season.py   season aggregate and per-match figures for the list pages
+src/frc_vision_scout/dashboard_export.py   exporter
+src/frc_vision_scout/dashboard_season.py   season aggregate and per-match figures for the list pages
                                       (data/dashboard/season.json, data/dashboard/season_matches.json)
-src/frc_tracker/statbotics.py         Statbotics EPA fetch (explicit command) -> data/dashboard/statbotics/*.json
+src/frc_vision_scout/statbotics.py         Statbotics EPA fetch (explicit command) -> data/dashboard/statbotics/*.json
 data/dashboard/                       exported data (re-generated by the exporter)
 data/youtube/oembed.json              cached YouTube titles (oEmbed) used for the "Full Field" rule
 ```

@@ -1,7 +1,7 @@
 """Per robot-match extras for the dashboard's team rankings: passes toward the own zone and dead time.
 
-    uv run python -m frc_tracker.dashboard_extras build     # write data/analysis/robot_match_extras_v1.csv
-    uv run python -m frc_tracker.dashboard_extras check     # read it back and print a summary, write nothing
+    uv run python -m frc_vision_scout.dashboard_extras build     # write data/analysis/robot_match_extras_v1.csv
+    uv run python -m frc_vision_scout.dashboard_extras check     # read it back and print a summary, write nothing
 
 `build` reads two finished analyses (read only, never changed) and writes one small, stable file that
 dashboard_season.py joins on (match id, slot) when it builds season.json. The season build uses the site's own

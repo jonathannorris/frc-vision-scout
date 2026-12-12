@@ -7,7 +7,7 @@ description: Export the dashboard data and publish it, and deploy the site code,
 
 Reference: `hosting/README.md` (deploy, sync, caching, rollback) and `dashboard/README.md` (export). Commands were
 checked against `hosting/sync.py`, `hosting/build.py`, `hosting/wrangler.jsonc` and
-`src/frc_tracker/dashboard_export.py`. Live site: https://frc.jonathannorris.ca
+`src/frc_vision_scout/dashboard_export.py`. Live site: https://frc.jonathannorris.ca
 
 ## Safety rules
 
@@ -24,9 +24,9 @@ checked against `hosting/sync.py`, `hosting/build.py`, `hosting/wrangler.jsonc` 
 ## 1. Export (Mac)
 
 ```sh
-uv run python -m frc_tracker.statbotics fetch                 # optional: refresh ratings first (one-day cache)
-uv run python -m frc_tracker.dashboard_export                 # every match in data/out; or --match <id> (repeatable)
-uv run python -m frc_tracker.dashboard_season --check         # print the season summary, write nothing
+uv run python -m frc_vision_scout.statbotics fetch                 # optional: refresh ratings first (one-day cache)
+uv run python -m frc_vision_scout.dashboard_export                 # every match in data/out; or --match <id> (repeatable)
+uv run python -m frc_vision_scout.dashboard_season --check         # print the season summary, write nothing
 ```
 
 For an event that came from the GPU PC, `hosting/add_event.py` has already written the match folders, event files

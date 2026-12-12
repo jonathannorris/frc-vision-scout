@@ -1,6 +1,6 @@
 """Per-robot fuel estimates: split each alliance's counted fuel among its robots from the shot detector's evidence.
 
-    uv run python -m frc_tracker.fuel --match qm31
+    uv run python -m frc_vision_scout.fuel --match qm31
 
 Inputs (data/out/<match>/): overlay.csv / overlay_summary.json (alliance fuel counters, hub arrows, phases),
 launches.csv / shooting.csv / shots_report.json (shot detector), tracks.csv, robot_summary.csv.

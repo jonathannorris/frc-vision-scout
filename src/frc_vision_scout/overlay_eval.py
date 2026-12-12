@@ -1,6 +1,6 @@
 """Compare overlay.csv against hand-read ground truth (data/work/<match>/overlay/ground_truth.json).
 
-Run:  uv run python -m frc_tracker.overlay_eval --match qm31
+Run:  uv run python -m frc_vision_scout.overlay_eval --match qm31
 """
 from __future__ import annotations
 

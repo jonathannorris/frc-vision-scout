@@ -1,7 +1,7 @@
 """Faster, equivalent versions of the shots stage's hot spots (opt-in; numpy on the CPU, optionally torch on a GPU).
 
 Off by default: the shots stage runs exactly the original code unless FRC_SHOTS_FAST is set
-(or `frc-tracker shots --fast`, `python -m frc_tracker.shots --fast`):
+(or `frc-vision-scout shots --fast`, `python -m frc_vision_scout.shots --fast`):
     FRC_SHOTS_FAST=1 (or "all")   every fast path below except blobs (fit, batch, link, prefetch, cc)
     FRC_SHOTS_FAST=fit,link       a comma list of: fit, batch, link, prefetch, cc, blobs
     FRC_SHOTS_DEVICE=cuda         torch device for the batched fits and the blob masks (unset: numpy on the CPU;

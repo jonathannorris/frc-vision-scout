@@ -6,7 +6,7 @@ description: Run the FRC tracking pipeline on one match video or a whole event (
 # Process a match or an event
 
 Reference: `docs/pipeline.md` (commands, inputs, outputs, switches) and `docs/architecture.md` (what each stage
-does). Commands below were checked against `src/frc_tracker/cli.py` and `src/frc_tracker/batch.py`.
+does). Commands below were checked against `src/frc_vision_scout/cli.py` and `src/frc_vision_scout/batch.py`.
 
 ## Before you start
 
@@ -24,17 +24,17 @@ Per-match inputs in `data/out/<match>/`:
 
 - the video at `data/videos/<match>.webm|.mp4|.mkv|.mov`, or, for a full TBA key like `2026onwat_qm27`, in the
   archive named by `FRC_NAS_DIR`;
-- `match.json`: `uv run python -m frc_tracker.tba match-input <event_key> <short key> [--match-id <folder>]`
+- `match.json`: `uv run python -m frc_vision_scout.tba match-input <event_key> <short key> [--match-id <folder>]`
   (needs the TBA key in `.tba_key`; never print or copy it), plus `calibration_from` by hand;
 - `calibration.json`, or `calibration_from` naming a match with the same camera; a new camera needs
-  `landmarks.json` and `uv run python -m frc_tracker.field --match <id>`;
+  `landmarks.json` and `uv run python -m frc_vision_scout.field --match <id>`;
 - detector weights at `data/work/models/robot_pose.pt`.
 
 ```sh
-uv run frc-tracker run <match>                       # overlay, detect, track, shots, fuel, render; skips done stages
-FRC_IDENTITY_AUTO=1 uv run frc-tracker run <match>   # adds identify before track (needs `uv sync --extra identity`)
-uv run frc-tracker <stage> <match> --force           # one stage: overlay|detect|identify|track|shots|fuel|render
-uv run frc-tracker run <match> --no-video            # figures but no review.mp4
+uv run frc-vision-scout run <match>                       # overlay, detect, track, shots, fuel, render; skips done stages
+FRC_IDENTITY_AUTO=1 uv run frc-vision-scout run <match>   # adds identify before track (needs `uv sync --extra identity`)
+uv run frc-vision-scout <stage> <match> --force           # one stage: overlay|detect|identify|track|shots|fuel|render
+uv run frc-vision-scout run <match> --no-video            # figures but no review.mp4
 ```
 
 Skipping looks only at whether outputs exist: after forcing one stage, force the later stages too.
@@ -42,12 +42,12 @@ Skipping looks only at whether outputs exist: after forcing one stage, force the
 ## A whole event (on the GPU PC)
 
 ```sh
-uv run python -m frc_tracker.batch prepare <event> [--quals-only]       # match.json from data/tba cache + NAS list
-uv run python -m frc_tracker.batch run <event> --until calibration      # CPU only: score bar and camera decisions
-uv run python -m frc_tracker.batch status <event> --long                # verdicts, flags, timings
-uv run python -m frc_tracker.batch approve-calibration <match> --by "Claude agent (delegated)"   # after looking
-uv run python -m frc_tracker.batch run <event> --identity               # the rest; re-run to resume
-uv run python -m frc_tracker.batch run <event> --dry-run                # what would run
+uv run python -m frc_vision_scout.batch prepare <event> [--quals-only]       # match.json from data/tba cache + NAS list
+uv run python -m frc_vision_scout.batch run <event> --until calibration      # CPU only: score bar and camera decisions
+uv run python -m frc_vision_scout.batch status <event> --long                # verdicts, flags, timings
+uv run python -m frc_vision_scout.batch approve-calibration <match> --by "Claude agent (delegated)"   # after looking
+uv run python -m frc_vision_scout.batch run <event> --identity               # the rest; re-run to resume
+uv run python -m frc_vision_scout.batch run <event> --dry-run                # what would run
 ```
 
 - Look at every new camera fit's `data/out/<match>/calibration_overlay.png` before approving it. Record who

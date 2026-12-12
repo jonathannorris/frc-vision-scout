@@ -1,15 +1,15 @@
 """Export the robot photo library to the dashboard's "Training data: robot photos" page (#/training).
 
-    uv run python -m frc_tracker.dashboard_library LIBRARY [--approvals CSV] [--exclude CSV --exclude-map CSV]
+    uv run python -m frc_vision_scout.dashboard_library LIBRARY [--approvals CSV] [--exclude CSV --exclude-map CSV]
                                                     [--coverage CSV] [--out DIR] [--check]
 
     # experiment 16's library, as published on 2026-12-11 (converted on the PC, which has every PNG):
-    uv run python -m frc_tracker.dashboard_library data/work/exp16_library_20261211/library \\
+    uv run python -m frc_vision_scout.dashboard_library data/work/exp16_library_20261211/library \\
         --exclude data/work/exp16_library_20261211/tables/audit_claude.csv \\
         --exclude-map data/work/exp16_library_20261211/tables/audit_teams.csv \\
         --coverage data/work/exp16_library_20261211/tables/lib_coverage.csv
     # then rebuild the index so the page asks for the new version: write_index() (or any full export)
-    uv run python -c "from frc_tracker.dashboard_export import write_index; write_index()"
+    uv run python -c "from frc_vision_scout.dashboard_export import write_index; write_index()"
 
 The library (LIBRARY, a folder) is the reference a vision model compares against when the tracker may have swapped
 two robots: up to 12 clear field-view crops of each team at each event. Its photos were chosen by the software's
