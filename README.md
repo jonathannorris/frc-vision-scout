@@ -128,7 +128,7 @@ Honest limits:
 - **Per-robot fuel** is an estimate with a range. It agrees with Statbotics fuel ratings at 0.94 over 334
   team-events, but squeezes teams together (weak teams credited a few balls too many, strong teams a few too few).
   There are no labelled shots away from the development matches to check it against.
-- **Coverage**: 15 matches of one event have no tracked positions, and most videos of another event use broadcast
+- **Coverage**: 11 matches of one event have no tracked positions and are not published, and most videos of another event use broadcast
   layouts the software does not read.
 - **Game-specific parts**: the detector, the field model and camera fit, the score-bar reader, and the launch and
   fuel logic are all built for REBUILT. These are the parts that would need redoing for another season's game.

@@ -239,7 +239,7 @@ sequenceDiagram
 The replay is mounted with `clock: "host"` and its own score bar, timeline and team chips hidden until full screen.
 All simulation work happens once at mount (about 0.7 s on a desktop browser), so playing, jumping or scrubbing back
 all show the same state. The view falls back to the 2D map when WebGL or the three.js file is unavailable, or when a
-match has no robot positions (15 matches of the Humber event).
+match has no robot positions.
 
 ## Lessons learned
 
@@ -273,7 +273,7 @@ As of 12 Dec 2026:
   removed from the data, the site and the season totals.
 - Every published match has a team number in all six slots, read by software; 330 matches are flagged for an
   identity check. No published identity has been confirmed by a person.
-- 15 matches of the Humber event have no tracked robot positions. At the Durham event 52 of 71 videos use broadcast
+- 11 matches of the Humber event have no tracked robot positions and are not on the site. At the Durham event 52 of 71 videos use broadcast
   layouts the software does not read, so 19 are on the site.
 - Experiments not in the live pipeline: the same-robot matcher and photo library ([identity.md](identity.md)), a
   scored-fuel detector watching the hub, and changes to launch attribution and the fuel split.
