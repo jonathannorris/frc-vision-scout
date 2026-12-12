@@ -1,0 +1,66 @@
+---
+name: report-results
+description: Write up a pipeline run, a fix or an experiment for the FRC scouting project in its house style (counts, what was not measured, who checked what, feet and ft/s), then update docs/ and commit. Use when asked to "write up the run", "report the results", "summarise the experiment", "update the docs with the results", or "log this run".
+---
+
+# Report results
+
+The docs are `docs/architecture.md`, `docs/pipeline.md` and `docs/identity.md`; the living run log is the `RUNS`
+array in `docs/architecture/index.html` (the source of the public architecture explainer). Read the relevant page
+before writing, and match its tone.
+
+## How to state results
+
+- **Counts, not adjectives.** "243 of 249 readable moments right", not "very accurate". Give n with every
+  percentage. Never round a result up into a claim.
+- **Say what was not measured.** If a check was skipped, a sample is small, a rule was chosen after looking at the
+  test data, or a result rests on one seed, say so in the same paragraph.
+- **Launches and passes.** Write "the software does not see every launch" (or "every pass"). Never write that
+  launches or passes "are missed".
+- **Units.** Speeds in ft/s and distances in feet; metres may follow in brackets. Times in seconds.
+- **Identity tests.** Quote the digits-painted-out figures as the headline (that is what the matcher must do on a
+  robot it cannot read); give digits-visible figures only beside them. Say whether the test teams were seen in
+  training.
+- **Who checked what.** Truth labels, eye checks, photo approvals, camera-fit approvals and judge verdicts made by
+  Claude agents are written as "judged by a Claude agent" (or similar). Never describe them as confirmed, approved
+  or checked by the owner or by a person. Only two things were person-checked: one alliance's autonomous line-up in
+  `2026oncmp2_qm75`, and 38 robots labelled on the site's Robot Label Check page; the pipeline does not use those
+  labels.
+- **Live or experiment.** Say plainly whether a change is in the live pipeline and on the site, behind a switch, or
+  experiment only.
+- **Dates.** Put "as of <date>" on anything that will change (match counts, flags, timings).
+- **Scope.** Official in-season events only. Climb level is out of scope; do not list it as planned work.
+- **Timing.** Give per-match time against the target of about one match length (roughly 160 s) per match.
+
+## Privacy
+
+No host names, IP or MAC addresses, home-directory paths, account or bucket ids, keys, tokens or email addresses.
+Refer to machines as "the Mac", "the GPU PC" (a Linux PC with an AMD GPU) and "the NAS". The TBA key is never
+quoted. No personal names beyond what `LICENSE` states.
+
+## Steps
+
+1. Collect the numbers from the run's own outputs (`batch status <event> --long`, `status.csv`, reports under
+   `data/work/`), not from memory.
+2. Write the entry: what was done, the result with counts, the comparison with before, the limits, and whether it
+   is live. Short paragraphs; a table where results are compared.
+3. Update the docs it affects:
+   - a new run or experiment: add an entry to `RUNS` in `docs/architecture/index.html` (fields `when`, `tag`,
+     `title`, `text`, `chips`), and update "Where things stand" in `docs/architecture.md`;
+   - identity work: `docs/identity.md` (keep its "live against experiment" table true);
+   - a changed command, switch or output: `docs/pipeline.md`;
+   - a changed headline number in the README's "Status and limits": `README.md`.
+   Keep relative links working.
+4. If the architecture explainer is republished from `docs/architecture/index.html`, do that after the file is
+   updated, so the Markdown and the page agree.
+5. Re-read what you wrote for: numbers that do not match the outputs, missing n, "missed", metres without feet,
+   agent checks described as a person's, and any privacy item above.
+6. Commit with a conventional-commit message, for example:
+
+   ```sh
+   git add docs/ README.md
+   git commit -m "docs: record the Waterloo rerun with the fine-tuned bumper reader"
+   ```
+
+   Use `docs:` for write-ups, `feat:` / `fix:` with a scope (`feat(identity): ...`) when code changed in the same
+   commit. Commit only the files you changed; never `data/`, `.tba_key` or anything git-ignored.

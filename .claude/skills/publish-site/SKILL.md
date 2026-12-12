@@ -1,0 +1,80 @@
+---
+name: publish-site
+description: Export the dashboard data and publish it, and deploy the site code, to the Cloudflare-hosted FRC scouting site, then verify the live site at phone width. Use when asked to "publish", "deploy the site", "sync the data", "push to the live site", or "update frc.jonathannorris.ca".
+---
+
+# Publish the site
+
+Reference: `hosting/README.md` (deploy, sync, caching, rollback) and `dashboard/README.md` (export). Commands were
+checked against `hosting/sync.py`, `hosting/build.py`, `hosting/wrangler.jsonc` and
+`src/frc_tracker/dashboard_export.py`. Live site: https://frc.jonathannorris.ca
+
+## Safety rules
+
+- Never prune or delete in the bucket: no `sync.py --prune`, no `wrangler r2 object delete`, no `wrangler delete`.
+  If something must come off the site, ask the owner first.
+- Files under `data/dashboard/` change only through the project's commands (`dashboard_export`,
+  `dashboard_library`, `dashboard_replay3d`, `dashboard_season`, `add_event.py`). Never hand-edit them.
+- The security headers must stay as they are. The Content-Security-Policy comes from `dashboard/server.py` (`CSP`)
+  and allows only the site's own files, YouTube's player, and one pinned outside script:
+  `https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js`. Add no new outside script hosts.
+- Never skip the privacy check (`sync.py` runs it first; any hit stops the run). Never print or copy the TBA key.
+- `--hold-unchecked` exists but is off by default; use it only if the owner asks.
+
+## 1. Export (Mac)
+
+```sh
+uv run python -m frc_tracker.statbotics fetch                 # optional: refresh ratings first (one-day cache)
+uv run python -m frc_tracker.dashboard_export                 # every match in data/out; or --match <id> (repeatable)
+uv run python -m frc_tracker.dashboard_season --check         # print the season summary, write nothing
+```
+
+For an event that came from the GPU PC, `hosting/add_event.py` has already written the match folders, event files
+and index (see the `add-event` skill). `index.json`, `season.json` and `season_matches.json` must come from the same
+`write_index()` run; `sync.py` stops if their versions disagree.
+
+## 2. Publish data
+
+```sh
+python3 hosting/sync.py --dry-run                 # privacy check, list what would go up
+python3 hosting/sync.py --verify                  # upload new and changed files, index.json last, then compare every
+                                                  # file fetched through the site with data/dashboard
+python3 hosting/sync.py --changed-only --verify   # small correction: only files that differ from the last upload
+```
+
+Read the dry-run list before the real run: the number of match files should match what you exported. A full run
+reads about 1.5 GB and takes about 25 minutes.
+
+## 3. Deploy site code (only after `dashboard/` changed)
+
+```sh
+cd hosting
+wrangler deploy --dry-run        # shows what would go up
+wrangler deploy                  # runs build.py: copies index.html, style.css, js/**.js and writes public/_headers
+```
+
+Rollback: `wrangler rollback` (site code); the previous `index.json` is kept in the bucket's history folder (steps in
+`hosting/README.md`).
+
+## 4. Verify on the live site
+
+1. Headers unchanged:
+
+   ```sh
+   python3 -c "import sys; sys.path.insert(0, 'dashboard'); from server import CSP; print(CSP)"
+   curl -sI https://frc.jonathannorris.ca/ | grep -i -E "content-security-policy|x-content-type-options|referrer-policy|x-robots-tag"
+   curl -sI https://frc.jonathannorris.ca/data/index.json | grep -i -E "x-data-source|cross-origin-resource-policy"
+   ```
+
+   The live policy must equal `CSP`, character for character.
+2. At phone width first (375 px wide; the Browser pane's mobile preset): open the events page, the new or changed
+   event, one match page (3D view loads, or falls back to the 2D map with a note), a team page and the rankings.
+   No sideways page scrolling; the video, score strip and field fit the first screen; units are ft and ft/s.
+3. Then once at desktop width.
+4. A match file fetched by hand needs its `?v=` from `index.json`; without it the cache can show the previous export
+   for up to 5 minutes.
+
+## Report
+
+What was exported and published (match and file counts), what `--verify` reported, whether the site code was
+deployed, the header check result, and what was checked at phone and desktop width.

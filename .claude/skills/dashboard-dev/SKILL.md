@@ -1,0 +1,75 @@
+---
+name: dashboard-dev
+description: Work on the FRC scouting website in dashboard/ (pages, styles, the match player, the 2D map and the embedded 3D replay), preview it locally and check it at phone width first. Use when asked to "change the site", "fix the dashboard", "work on the match page", "update the 3D replay on the site", or "preview the site locally".
+---
+
+# Work on the dashboard
+
+Reference: `dashboard/README.md` (pages, routes, data files, the 3D/2D switch, keys, phone layout) and
+`docs/architecture.md` ("The website", "The 3D replay"). Commands were checked against `dashboard/server.py`,
+`dashboard/copy_replay3d.py` and `.claude/launch.json`.
+
+## Start the local server
+
+```sh
+python3 dashboard/server.py              # http://127.0.0.1:8765/ (127.0.0.1 only; --port N, --verbose)
+```
+
+or the `frc-dashboard` entry in `.claude/launch.json` (same command, port 8765). It serves `dashboard/` at `/`,
+`data/dashboard/` at `/data/` and local videos at `/video/`, with the same Content-Security-Policy the hosted site
+sends. Restart it after changing `server.py`.
+
+The page needs exported data in `data/dashboard/`. To refresh it from `data/out/`:
+`uv run python -m frc_tracker.dashboard_export [--match <id>]`. Never hand-edit files under `data/dashboard/`.
+
+## Phone width first
+
+The match page is designed and checked at phone width before desktop.
+
+1. Check at 375 x 812 (the Browser pane's mobile preset): no sideways page scrolling anywhere; on a match page the
+   header, the video, the score strip and the field fit the first screen with the transport docked at the bottom;
+   tables scroll inside their own box; touch targets at least 44 px.
+2. Then a landscape phone, a tablet (up to 1100 px, one column) and desktop (over 1100 px, two columns).
+3. Reset the viewport to desktop when done.
+
+## The 3D replay
+
+The replay is developed in `experiments/replay3d/`. The files in `dashboard/js/replay3d/` are byte-for-byte copies:
+never edit them; change `experiments/replay3d/js/` and copy:
+
+```sh
+python3 dashboard/copy_replay3d.py --dry-run   # what would change
+python3 dashboard/copy_replay3d.py             # copy the nine modules into dashboard/js/replay3d/
+```
+
+The copy refuses (copies nothing) if a source file is missing or a module imports an outside address that
+`server.py`'s `script-src` does not allow. Do not widen the policy to get past it: the only outside script is the
+pinned three.js 0.170.0 file on jsDelivr.
+
+To work on the replay alone, use the `replay3d` entry in `.claude/launch.json` (serves `experiments/replay3d/` on
+port 8790). Its hostile host page, `/embed-test/`, has a self-test (`/embed-test/?run=selftest`, or its Self-test
+button); it should report 0 failed.
+
+Season robot types for the 3D view are an export, never edited by hand:
+`uv run python -m frc_tracker.dashboard_replay3d` (`--check` to inspect).
+
+## Rules
+
+- Speeds in ft/s and distances in feet on the page; exported data stays in metres (convert only in `js/data.js`).
+- The page never contacts The Blue Alliance or Statbotics; their data arrives through the export.
+- No new outside hosts for scripts, styles or data. YouTube's player and the one three.js file are the only ones.
+- Keep text honest: the 3D view's balls are simulated, the software does not see every launch or every pass, and
+  team numbers named by software keep their grey "A".
+- Do not store anything that must persist in `localStorage`; it is only for per-visitor conveniences, inside
+  try/catch.
+
+## Before calling a change done
+
+- No errors in the browser console on the events page, an event page, a match page (Playback, Robots, Auto), a team
+  page and the training page.
+- The 3D view loads on a normal match and falls back to the 2D map with a note on a match with no tracks (for
+  example `2026ontor_qm19`); the 3D | 2D switch is remembered.
+- Video, score strip, timeline, map and 3D view stay in step when playing, seeking and stepping frames.
+- Checked at 375 px first, then desktop, as above.
+- Old links still redirect (see the route table in `dashboard/README.md`).
+- To put it live, use the `publish-site` skill (`wrangler deploy` runs `hosting/build.py`).

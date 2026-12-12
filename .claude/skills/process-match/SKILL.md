@@ -1,0 +1,94 @@
+---
+name: process-match
+description: Run the FRC tracking pipeline on one match video or a whole event (score bar, calibration, detection, bumper reading, tracking, shots, fuel, export) and check the results. Use when asked to "process a match", "run the pipeline", "run the batch", "re-run tracking", or "process an event".
+---
+
+# Process a match or an event
+
+Reference: `docs/pipeline.md` (commands, inputs, outputs, switches) and `docs/architecture.md` (what each stage
+does). Commands below were checked against `src/frc_tracker/cli.py` and `src/frc_tracker/batch.py`.
+
+## Before you start
+
+- Heavy work (detection, bumper reading, whole events) runs on the GPU PC, not on a 16 GB laptop. On the laptop do
+  not decode whole videos or load models; use `--until calibration` or single stages that read existing outputs.
+- The GPU PC is shared. Check the GPU is idle (no other job using it) and ask before long or heavy jobs.
+- Never delete outputs to force a re-run: use `--force` or `--from STAGE`. If something must go, move it into a
+  dated backup folder (for example `data/work/archive_<what>_<yyyymmdd>/`) and ask first.
+- Official in-season events only. Offseason events are skipped automatically (`config.event_excluded`); do not set
+  `FRC_INCLUDE_OFFSEASON=1` unless the owner asks.
+
+## One match
+
+Per-match inputs in `data/out/<match>/`:
+
+- the video at `data/videos/<match>.webm|.mp4|.mkv|.mov`, or, for a full TBA key like `2026onwat_qm27`, in the
+  archive named by `FRC_NAS_DIR`;
+- `match.json`: `uv run python -m frc_tracker.tba match-input <event_key> <short key> [--match-id <folder>]`
+  (needs the TBA key in `.tba_key`; never print or copy it), plus `calibration_from` by hand;
+- `calibration.json`, or `calibration_from` naming a match with the same camera; a new camera needs
+  `landmarks.json` and `uv run python -m frc_tracker.field --match <id>`;
+- detector weights at `data/work/models/robot_pose.pt`.
+
+```sh
+uv run frc-tracker run <match>                       # overlay, detect, track, shots, fuel, render; skips done stages
+FRC_IDENTITY_AUTO=1 uv run frc-tracker run <match>   # adds identify before track (needs `uv sync --extra identity`)
+uv run frc-tracker <stage> <match> --force           # one stage: overlay|detect|identify|track|shots|fuel|render
+uv run frc-tracker run <match> --no-video            # figures but no review.mp4
+```
+
+Skipping looks only at whether outputs exist: after forcing one stage, force the later stages too.
+
+## A whole event (on the GPU PC)
+
+```sh
+uv run python -m frc_tracker.batch prepare <event> [--quals-only]       # match.json from data/tba cache + NAS list
+uv run python -m frc_tracker.batch run <event> --until calibration      # CPU only: score bar and camera decisions
+uv run python -m frc_tracker.batch status <event> --long                # verdicts, flags, timings
+uv run python -m frc_tracker.batch approve-calibration <match> --by "Claude agent (delegated)"   # after looking
+uv run python -m frc_tracker.batch run <event> --identity               # the rest; re-run to resume
+uv run python -m frc_tracker.batch run <event> --dry-run                # what would run
+```
+
+- Look at every new camera fit's `data/out/<match>/calibration_overlay.png` before approving it. Record who
+  looked with `--by`; never record an agent's check as the owner's.
+- Re-runs: `--from STAGE` or `--force`, `--matches a b c` for a list, `--redo-calibration` to re-decide fits.
+- Workers: `--workers 3` (default) on the PC, `--workers 1` on a laptop.
+
+## Environment switches that matter
+
+| Switch | Effect |
+|---|---|
+| `FRC_NAS_DIR` | Read-only video archive (`<event_key> - <name>/<match_key>.<ext>`); nothing is written there |
+| `FRC_IDENTITY_AUTO=1` | Automatic team reads (same as `run --identity` / `--auto-identity`) |
+| `FRC_IDENTITY_ADAPTER=<checkpoint>` | Fine-tuned reader adapter (the site's reader; a model file outside the repo) |
+| `FRC_IDENTITY_ENDVIEW=1` | Also read the two end-camera views (the site's setting) |
+| `FRC_IDENTITY_FAST` | Batch default 1; the site rerun used 0 |
+| `FRC_SHOTS_FAST=1`, `FRC_SHOTS_DEVICE=cuda` | Faster shots stage, byte-identical outputs |
+| `FRC_OVERLAY_FAST=1` | Faster score-bar reading, identical outputs |
+| `FRC_OUT_DIR`, `FRC_WORK_DIR`, `FRC_DASH_DIR` | Stage a trial without touching `data/out` or `data/dashboard` |
+
+The site's identity settings ("version C") are listed in `docs/pipeline.md#automatic-team-identification`.
+
+## Where outputs land
+
+- Per match: `data/out/<match>/` (stage files, `status.json`), scratch in `data/work/<match>/`.
+- Per event: `data/work/batch/events/<event>/` (`status.csv`, `status.jsonl`, `cameras.json`, `batch.log`).
+- Site data: `data/dashboard/<match>/meta.json` and `frames.json` on the machine that ran the batch.
+
+## Checks afterwards
+
+1. `batch status <event> --long`: count verdicts. Anything `failed:<stage>` or `interrupted:<stage>`: read
+   `data/work/<match>/batch/log.txt`, then re-run (GPU errors after the PC slept mid-run clear in a fresh process).
+2. `needs_calibration_review`: look at the overlay before approving; `needs_calibration`: needs landmarks.
+3. `needs_identity_check`: read the reasons in `data/out/<match>/identity.json`; count them per event.
+4. Fuel: `fuel_report.json` must show robots + human player + unattributed = counter; compare score-bar fuel
+   with the official fuel in `match.json`.
+5. Tracks: detected share per robot in `robot_summary.csv`. Implausible top speeds or positions off the field point
+   at a bad camera fit (wrong fits at Waterloo gave false top speeds near 29 ft/s).
+
+## Time budget
+
+Target: about one match length (roughly 160 s) per match. Measured on the PC: about 80 to 90 s per match as batch
+throughput with about three matches in flight; one match alone about 180 s end to end. Report stage timings from
+`status.csv`, and say when a run is far off this budget.
