@@ -1,7 +1,7 @@
 // FRC match tracker dashboard on Cloudflare: static site + a small Worker that serves /data/* from a private R2
 // bucket. See README.md in this folder.
 {
-  "name": "frc-match-tracker",
+  "name": "frc-vision-scout",
   "main": "src/worker.js",
   "compatibility_date": "2026-10-01",
 

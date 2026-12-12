@@ -5,13 +5,18 @@ account. Public: anyone with the address can open it. It asks search engines not
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| Page, styles, scripts | Worker `frc-match-tracker`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. |
+| Page, styles, scripts | Worker `frc-vision-scout`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. |
 | Match data (`/data/*`) | R2 bucket `frc-match-tracker-data` (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
 | Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). The only files served that are not JSON. Published 2026-12-11. |
 | Video | YouTube's embedded player | Never stored on Cloudflare. |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
 There is no `*.workers.dev` address and no preview address; the custom domain is the only way in.
+
+The Worker was called `frc-match-tracker` until 2026-12-12. It was renamed by deploying the same site under the new
+name, which moved the custom domain to it. The old Worker still exists in the account with no address, so nothing
+reaches it; deleting it is the owner's call. The bucket keeps its name, `frc-match-tracker-data`. Version history
+(`wrangler versions list`, `wrangler rollback`) starts again from the rename.
 
 ## What "private bucket" does and does not do
 
