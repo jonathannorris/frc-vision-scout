@@ -111,7 +111,9 @@ As of 12 Dec 2026:
 - Every published match has a team in all six slots, read by software; 330 matches are flagged for an identity
   check. No published identity has been confirmed by a person.
 - Processing on a Linux PC with an AMD Radeon RX 9070 XT takes about 80 to 90 s per match as batch throughput (about three matches
-  in flight); one match alone takes about 180 s end to end. The target is about one match length (roughly 160 s).
+  in flight); one match alone takes about 180 s end to end. Both figures are for the first all-events run, without
+  end-view reads; the 9 to 10 Dec identity reruns, with end-view reads and slower settings, took a median 356 s of
+  stages per match. The target is about one match length (roughly 160 s).
 - Training runs on that same single GPU (16 GB): the bumper reader's adapter and the same-robot matcher experiments.
   The robot detector was trained on a Mac.
 
@@ -119,7 +121,8 @@ Honest limits:
 
 - **Identity** is the weakest part. Robots that are never read are named by elimination, and alliance partners can
   swap tracks where their paths cross. On a nine-match truth set labelled by a Claude agent, 243 of 249 readable
-  moments were right. A same-robot appearance matcher is being tested as the next step; it is not in the pipeline.
+  moments were right. A same-robot appearance matcher was tested in four rounds, finished 12 Dec 2026; it is not in
+  the pipeline ([docs/identity.md](docs/identity.md)).
 - **Launches**: the software does not see every launch or every pass. On ten labelled matches it saw 31 of 49
   launches; 84 of 99 hub launches it reported were real.
 - **Per-robot fuel** is an estimate with a range. It agrees with Statbotics fuel ratings at 0.94 over 334

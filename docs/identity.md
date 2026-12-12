@@ -127,12 +127,13 @@ robot went from 89 right and 0 wrong to 56 right and 8 wrong: most of the line-u
 model reading numbers. That led to a trained matcher. (The line-up idea came from reading the source of Team 2102's
 Parallax, an open-source project in the same space; nothing from it was copied or run.)
 
-### The same-robot matcher (11 to 12 Dec 2026, work in progress)
+### The same-robot matcher (experiment, four rounds, 11 to 12 Dec 2026, finished)
 
 The matcher is an appearance embedding (DINOv2-base fine-tuned at 196 px) that says whether two robot crops show the
 same robot, so identity can come from what a robot looks like rather than from reading bumper digits. It picks which
 of an alliance's three robots a crop shows by comparing it with the event's library photos from other matches. All
 headline tests paint the bumper digits out of the crops. It is trained on a single AMD Radeon RX 9070 XT (16 GB).
+The four rounds ended on 12 Dec 2026. Nothing from the matcher is in the live pipeline or on the site.
 
 Training labels come from the pipeline's own identities where a confident read on the same track within 2 s backs
 them (round one: 75,163 crops from 561 matches); nobody checked those labels. The tests hold out whole matches and,
@@ -149,18 +150,79 @@ flowchart TD
   test --> pick
 ```
 
-Round two held out 24 of the 119 teams; round three used five folds so every team is held out once.
+Round two held out 24 of the 119 teams. Round three split the teams into five groups and trained five models, each
+with one group held out, so every team is held out once; results from the five are pooled. "Per tracked robot" below
+means all crops of one short unbroken piece of a robot's track decided together. "Hard crops" are crops with no
+confident number read nearby.
 
 | Test | Result |
 |---|---|
 | Round one, teams seen in training (other matches), digits painted out | 99.3% right; this measures recognising a known robot, not a new one |
 | Round two, robots never seen (24 of 119 teams held out), per crop, n 1,484 | 94.9% right first time; 98.5% right when it answers the most confident 80% |
 | Same crops, controls | colour alone 68%; an untrained DINOv2 47% |
-| Round three, five folds, every team held out once, pooled, per crop, n 6,957 | 93.8% right first time; 98.6% right at 80% answered; by fold 91.8% to 95.1% |
+| Round three, five groups, every team held out once, pooled, per crop, n 6,957 | 93.8% right first time; 98.6% right at 80% answered; by group 91.8% to 95.1% |
+| Round three, hard crops, n 4,547 | 91.6% right first time |
 | Round three, per tracked robot, n 2,779 | 96.0% right first time; 1.1% wrong at 90% answered |
 | Round three with digits visible | 96.0% per crop, 97.9% per tracked robot |
 
-Round three misses the targets set beforehand (at least 97% per crop, and at least 99% right at 80% answered).
+The targets set before round three were at least 97% per crop and at least 99% right at 80% answered. Pooled over
+the five groups both were missed (93.8% and 98.6%).
+
+#### Round three: how the recipe was chosen and how stable it is
+
+Seven training settings were tried on the first group of held-out teams and the winner was chosen on validation crops
+only: DINOv2-base at 196 px, six matches per training batch, the first three of its twelve layers frozen, 2,500
+training steps (9.3 GiB of GPU memory at peak). The same recipe was then trained three times with different random
+seeds, and once on shuffled labels as a control. First group of held-out teams, digits painted out:
+
+| Model | Per crop, n 1,679 | Hard, n 1,164 | Per tracked robot, n 687 |
+|---|---|---|---|
+| Seed 1 | 94.8% | 92.4% | 96.7% |
+| Seed 2 | 95.2% | 92.4% | 97.1% |
+| Seed 3 | 95.1% | 92.3% | 97.1% |
+| Three seeds combined | 95.8% | 93.0% | 97.5% |
+| Shuffled labels (chance 33%) | 58.2% | 56.4% | 62.6% |
+
+The validation score that picks a model moved by about 0.01 from seed to seed, so differences between settings
+smaller than that are noise. The three seeds combined reached 99.5% right at 80% answered on this group, but 95.8%
+per crop, still short of 97%.
+
+Pooled over all five groups (n 6,957 crops, 4,547 hard, 2,779 tracked robots):
+
+| Model | Per crop | Hard | Per tracked robot |
+|---|---|---|---|
+| Round-three recipe | 93.8% | 91.6% | 96.0% |
+| Round-two recipe, retrained the same way | 92.4% | 90.0% | 94.8% |
+| Both combined | 94.0% | 92.3% | 96.2% |
+
+GPU memory: until the morning of 12 Dec training was limited to 10 GiB of the card. The search that chose the recipe
+and the five-group training ran under that limit. The seed repeats, the shuffled control and the round-two recipe ran
+after it was lifted; the winning recipe needs only 9.3 GiB, so the limit did not affect it. With the full 16 GB, four
+larger settings were trained on the first group: a larger batch (10 matches), larger batches with six layers frozen
+instead of three (14 matches at 196 px, 11 matches at 224 px), and the larger DINOv2-large model. None beat the
+winner on validation by more than the seed-to-seed spread. DINOv2-large scored highest on validation (0.959 against 0.954) and tied on the test
+(94.8% per crop, 92.4% hard, 96.2% per tracked robot, against seed 1's 94.8%, 92.4% and 96.7%). Two DINOv2-large
+settings (more layers trained, or 224 px) ran out of GPU memory in short sizing runs, and a batch of 16 matches fit
+on the GPU but exhausted the PC's system memory and was stopped. None of the larger settings was run on all five
+groups.
+
+#### Round four: against the pipeline, speed, and learning a new event
+
+**Where the pipeline lacks identity.** A stock-take of every processed match covered 829 matches in 12 event codes.
+That is more than the site's 727 matches in 11 events because it also includes the offseason Mary Ward event (29
+matches, not on the site) and 73 matches at site events that are not published: 70 with no tracks (a broadcast layout
+the software does not read, no score bar, or detection not finished) and three McMaster matches (qm15, qm17, qm18)
+whose camera fits await review, which have tracks but no identities. Of the 829, 758 have tracks and 755 have
+identities. Their 4,530 slots were named 4,273 by number reads, 221 by elimination, 24 by vote fill and 12 by hand
+reads entered by a Claude agent; 353 matches are flagged for an identity check.
+
+**The rule was fixed first.** The decision rule was written to a file before any matcher output existed for the test
+matches. It decides each alliance's three robots jointly over each stretch of track between breaks, and answers only
+when the best assignment beats the second best by a margin set on 16 validation matches. On 334 validation
+alliance-moments (labels from confident reads) it made no mistake at any margin, so the margin came out at zero:
+always answer. The combination uses the majority read where a stretch has a confident read, else the matcher, else
+the pipeline's name. These tests used the model trained on all teams, with digits visible, so every team at these
+events was known to it from other matches.
 
 Against the pipeline, on robot-moments judged afresh by Claude agents:
 
@@ -170,14 +232,97 @@ Against the pipeline, on robot-moments judged afresh by Claude agents:
 | 401 moments in 32 matches where the pipeline lacks or doubts identity | 350, 7, 44 | 363, 6, 32 | 388, 7, 6 (96.8% right) |
 
 Where the number reader already names robots, the matcher adds nothing. In the 32 harder matches all of the gain is
-in three matches that had no identity at all (38 of 42 right, 0 wrong there). The middle column is the matcher with
-the number reader switched off entirely, naming robots from the photo library alone.
+in the three McMaster matches above that had no identity at all (38 of 42 moments right, 0 wrong there); in the 29
+flagged matches the combination scores the same as the pipeline (350 right, 7 wrong of 359). In those three
+matches 2,605 of 2,749 robot-seconds gain a name. Of the matcher's 6 wrong moments, 4 are one robot in one match on a
+slot the pipeline had named by vote fill; in one other case a wrong read overrode a correct matcher name. The review
+list (stretches where the matcher disagrees with the reads, or with the pipeline where there is no read) holds 953
+robot-seconds in 28 matches. One, two or five crops per robot per second gave identical counts.
 
-Speed: the matcher's pass over a match takes about 10 s at one crop per robot per second (about 28 s at five, with
-the same accuracy).
+The middle column is the matcher with the number reader switched off entirely, naming robots from library photos
+alone. Restricting the library to photos from other events only, which is what a new event would have before any of
+its matches is read, changed little:
 
-The direction being tested, if it reaches the pipeline, would put the matcher beside the reader rather than replace
-it:
+| Number reader off | 401 moments | 181 moments |
+|---|---|---|
+| Library photos, this and other events | 363, 6, 32 | 169, 4, 8 |
+| Library photos from other events only | 360, 9, 32 | 170, 3, 8 |
+| Pipeline, for comparison | 350, 7, 44 | 177, 4, 0 |
+
+These figures are right, wrong, no answer. The teams at these events were in training from other matches, and the
+tracks were still built with the reader's help.
+
+**Library photo quality.** Round three's check of whether a box clearly holds a robot passes 2,328 of the 2,422
+library photos these tests use (96.1%). Keeping only passing photos, or only each team's best 2, 4, 8 or 16, did not
+help: for robots never seen in training, 93.8% per crop with all photos, 93.7% with passing photos only, 92.0% with
+the best two; for known robots 98.9% to 99.0% either way. The verdict is to keep all photos. 12 of the 112 teams
+have fewer than four photos.
+
+**Speed.** The matcher's pass over a match, measured on 20 matches, takes a median 10.3 s at one crop per robot per
+second (worst 11.5 s) and 28.0 s at five (worst 32.5 s). The pipeline's own times needed reconciling:
+
+- The "80 to 90 s per match" figure is batch throughput from the first all-events run (4 to 6 Dec): three CPU
+  workers and one GPU process, so about three matches in flight, with the fast launch finder and no end-view reads.
+  For example Windsor took 6,631 s for 80 matches (83 s each); five events ran at 78 to 90 s per match.
+- One match alone with those settings takes about 180 s end to end.
+- The 9 to 10 Dec reruns that produced the site's current identities added end-view reads, used the slower launch
+  finder and ran two matches at a time: a median 356 s of stages per match over 718 matches (worst 1,399 s, a
+  detection stall).
+
+| Stage, median | First run | 9 to 10 Dec reruns |
+|---|---|---|
+| Bumper reading | 62 s | 171.5 s |
+| Shots | 40 s | 113 s |
+| Tracking | 18 s | 14.9 s |
+
+Other stages in the reruns (median): detection 19.4 s, score-bar overlay 18.2 s, precheck 1.4 s, calibration 0.2 s,
+fuel 2.1 s, figures 1.1 s, export 1.3 s. The experiment's view that overlapping the GPU and CPU stages could bring one
+match to about the 160 s target is an estimate; overlapped runs were not measured.
+
+**Learning a new event as its matches arrive.** For two events, Windsor and Georgian, a base model was trained with
+the winning recipe on everything else: none of the event's matches, and none of the first group's teams anywhere.
+The event's qualification matches were then fed in schedule order. After 0, 5, 10, 20 and 40 matches, each of 3,000
+crops from the event's matches 41 onward (26 matches at Windsor, 23 at Georgian), digits painted out, picked among its
+alliance's three robots. Reference photos grow with crops from the matches seen so far that lie near a confident
+number read. Two ways were compared: photos only (the base model unchanged), and updated (the base model fine-tuned
+for 300 steps on those crops, starting from the base each time). An update took 1.2 to 1.5 minutes of training plus
+about 31 s to re-embed about 9,200 crops, so about 2 minutes. Test labels are the pipeline's identities, not checked
+by a person.
+
+All the event's robots, reference photos from other events plus this event's matches (n 3,000 crops per event):
+
+| Matches seen | Windsor, photos only | Windsor, updated | Georgian, photos only | Georgian, updated |
+|---|---|---|---|---|
+| 0 | 90.4% | | 78.5% | |
+| 5 | 94.6% | 94.8% | 91.0% | 88.5% |
+| 10 | 97.5% | 97.6% | 92.1% | 92.3% |
+| 20 | 97.7% | 98.6% | 96.4% | 97.8% |
+| 40 | 97.8% | 98.8% | 98.5% | 99.3% |
+
+The strictest case: robots never seen in training (11 teams at each event; 906 crops at Windsor, 1,079 at Georgian),
+with reference photos from this event's matches only:
+
+| Matches seen | Windsor, photos only | Windsor, updated | Georgian, photos only | Georgian, updated |
+|---|---|---|---|---|
+| 0 | 0% | | 0% | |
+| 5 | 84.7% | 87.8% | 73.0% | 70.8% |
+| 10 | 96.5% | 97.0% | 80.4% | 82.6% |
+| 20 | 97.1% | 98.6% | 92.0% | 95.7% |
+| 40 | 98.2% | 99.0% | 98.1% | 99.4% |
+
+A crop whose team has no reference photo yet counts as wrong, so early scores are capped by coverage: after 10
+matches only 86% of Georgian's crops of never-seen teams had any reference photo. Updating gained about 1 point at 20
+and 40 matches; at 5 matches it gained 0.2 points at Windsor and lost 2.5 at Georgian. The experiment's
+recommendation, if this reaches the pipeline: photos alone for an event's first 10 to 20 matches, then an update about
+every 10 matches. Even in the strictest case the event's reference photos come from confident number reads.
+
+**What carries over to a new season.** The training recipe, the robot-in-box check, deciding an alliance's three
+robots jointly with a margin set on validation matches, the rule for combining with reads and the review list, the
+per-event update loop, the library-building rules and the matcher pass itself. Tied to this season: field calibration
+and the score-bar layout, the shot and fuel stages, the detector's training frames, and this season's robot photos and
+library (the trained weights may transfer; not tested).
+
+If it reaches the pipeline, the matcher would sit beside the reader rather than replace it:
 
 ```mermaid
 flowchart TD
@@ -193,11 +338,16 @@ flowchart TD
 
 Caveats:
 
-- Truth labels were read by Claude agent judges, not checked by a person.
+- Truth labels were read by Claude agent judges, and library photos were approved by a Claude agent; none was
+  checked by a person. Training and per-event test labels come from the pipeline's own reads.
 - Tracks were built with the number reader's help, so the matcher was tested on tracks that already benefit from it.
-- The library photos come from reads and agent approvals; teams with no photo at an event cannot be matched.
-- Nothing from the matcher is in the live pipeline or on the site yet.
-- A per-event update test (how fast it learns an event's new robots) is still running.
+- In the reader-off tests the teams had been seen in training from other matches.
+- Teams with no photo at an event cannot be matched.
+- The targets set before round three (at least 97% per crop, at least 99% right at 80% answered) were missed per
+  crop.
+- Not measured: pipeline runs with GPU and CPU stages overlapped, and the update between matches at a live event end
+  to end.
+- Nothing from the matcher is in the live pipeline or on the site.
 
 ## Summary: live against experiment
 
@@ -209,4 +359,4 @@ Caveats:
 | Vision-model line-ups at match start | Experiment |
 | Risky-join rule | Experiment |
 | Robot photo library | Built and shown on the site's training page; used only by experiments |
-| Same-robot matcher | Experiment, work in progress |
+| Same-robot matcher | Experiment, four rounds finished 12 Dec 2026; not in the pipeline |
