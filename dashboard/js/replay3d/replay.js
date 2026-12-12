@@ -1,0 +1,1278 @@
+// 3D replay of one FRC 2026 REBUILT match from the match tracker's data: the embeddable component.
+//
+//   import { mount } from "./replay.js";
+//   const replay = await mount(rootEl, { matchId, siteData: { frames, meta }, field, teamTypes, ... });
+//
+// Importing this module has no side effects. mount() builds everything inside a shadow root on a child element of
+// rootEl (no ids or styles reach the host page, no host styles reach in) and returns a handle; handle.destroy() stops
+// the render loop, frees the WebGL context and every listener and leaves rootEl empty. See mount() below for the
+// options and the handle, and the About panel for what is measured, inferred and simulated.
+import * as THREE from "./three.js";
+import { ballAt } from "./physics.js";
+import { SLOTS, BALL_R, TOTAL_FUEL, makeGeo, decode, simulate, poseAt } from "./sim.js";
+import { buildField } from "./field.js";
+import { buildRobot, hopperSlots } from "./robots.js";
+import { OrbitCam } from "./controls.js";
+import { buildFromSite } from "./sitedata.js";
+import { CSS } from "./replay-css.js";
+
+const FT = 3.28084;
+const MAXB = 1600;
+const SPEEDS = [0.5, 1, 2, 4];
+// containers below these sizes get the compact layout (class "tiny"): height < TINY_H, or width < TINY_W with height
+// < TINY_W_H (so a phone's portrait full screen, 375 x 700+, keeps the normal phone layout)
+const TINY_H = 360, TINY_W = 420, TINY_W_H = 480;
+const CAMS = ["overview", "broadcast", "top", "red", "blue", "ds_R1", "ds_R2", "ds_R3", "ds_B1", "ds_B2", "ds_B3", "follow"];
+
+function fmtClock(s) {
+  if (s === null || s === undefined || !Number.isFinite(+s)) return "–:––";
+  s = Math.max(0, Math.floor(s));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// a URL (string or URL) is fetched as JSON; anything else is taken as the already parsed object
+async function load(v, what, signal) {
+  if (v === null || v === undefined) throw new Error(`no ${what} given`);
+  if (typeof v === "string" || v instanceof URL) {
+    const r = await fetch(v, { signal });
+    if (!r.ok) throw new Error(`${what}: HTTP ${r.status}`);
+    return r.json();
+  }
+  return v;
+}
+
+const TEMPLATE = `
+<canvas class="view" aria-label="3D view of the field" tabindex="-1"></canvas>
+<header class="hud">
+  <div class="title"><div class="mname">REBUILT replay</div><div class="mevent"></div></div>
+  <div class="score">
+    <div class="al red"><div class="pts rs">0</div><div class="sub"><span class="rf">0</span> fuel</div><div class="hub rh">HUB</div></div>
+    <div class="clock"><div class="phase">–</div><div class="time">–:––</div><div class="shift"></div></div>
+    <div class="al blue"><div class="pts bs">0</div><div class="sub"><span class="bf">0</span> fuel</div><div class="hub bh">HUB</div></div>
+  </div>
+  <div class="topbtns">
+    <button type="button" class="aboutBtn" title="About this view" aria-label="About this view">?</button>
+    <button type="button" class="fsBtn" title="Full screen" aria-label="Full screen" aria-pressed="false">⛶</button>
+  </div>
+</header>
+<div class="note">Measured: positions and launches. Inferred: heading, robot type. Simulated: the balls. <button type="button" class="noteMore">More</button></div>
+<div class="msg" role="status" hidden></div>
+<section class="card" hidden>
+  <div class="cinfo">
+    <div class="cId"><span class="cTeam">–</span> <small class="cSlot"></small></div>
+    <dl>
+      <div class="cdType"><dt>Model</dt><dd class="cType">–</dd></div>
+      <div class="cdSpeed"><dt>Speed</dt><dd class="cSpeed">–</dd></div>
+      <div class="cdFuel" title="Fuel scored: the pipeline's estimate"><dt>Fuel scored (est.)</dt><dd class="cFuel"><span class="cFuelA">≈</span><span class="cFuelN">–</span><span class="cFuelR"></span><span class="cFuelU"> fuel</span></dd></div>
+      <div class="cdTrack"><dt>Position</dt><dd class="cTrack">–</dd></div>
+    </dl>
+    <div class="cShoot" hidden>LAUNCHING</div>
+  </div>
+  <div class="cbtns"><button type="button" class="cardFollow">Follow</button><button type="button" class="cardClose" aria-label="Close">✕</button></div>
+</section>
+<footer class="bar">
+  <div class="row row1">
+    <button type="button" class="play" aria-label="Play">▶</button>
+    <div class="scrub" role="slider" aria-label="Match timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><canvas class="scrubc"></canvas><div class="headpos"></div></div>
+    <span class="vt">0:00</span>
+  </div>
+  <div class="row row2">
+    <button type="button" class="speed" title="Playback speed">1×</button>
+    <select class="cam" aria-label="Camera">
+      <option value="overview">Overview</option>
+      <option value="broadcast">Broadcast</option>
+      <option value="top">Top-down</option>
+      <option value="red">Behind red wall</option>
+      <option value="blue">Behind blue wall</option>
+      <optgroup label="Driver stations">
+        <option value="ds_R1">Red 1 station</option>
+        <option value="ds_R2">Red 2 station</option>
+        <option value="ds_R3">Red 3 station</option>
+        <option value="ds_B1">Blue 1 station</option>
+        <option value="ds_B2">Blue 2 station</option>
+        <option value="ds_B3">Blue 3 station</option>
+      </optgroup>
+      <option value="follow">Follow robot</option>
+      <option value="free" disabled>Free camera</option>
+    </select>
+    <div class="chips"></div>
+    <button type="button" class="labels" title="Team labels above robots">#</button>
+  </div>
+</footer>
+<div class="about" hidden>
+  <div class="panel" role="dialog" aria-label="About this view">
+    <div class="phead"><h2>About this view</h2><button type="button" class="aboutClose" aria-label="Close">✕</button></div>
+    <div class="pbody">
+    <p class="aboutSum"><b>Measured:</b> positions and launches. <b>Inferred:</b> heading, robot type. <b>Simulated:</b> the balls.</p>
+    <p>A prototype 3D replay of one match, rebuilt from what the match tracker measures in the broadcast video. The robots are generic models.</p>
+    <h3>Measured from the video</h3>
+    <ul>
+      <li>Each robot's position, frame by frame. A faded robot is at an estimated position.</li>
+      <li>Each detected launch: who launched, when, and where it came down. The software does not see every launch.</li>
+      <li>The score bar: clock, shifts, scores and fuel counts. Each counted fuel flashes its hub.</li>
+      <li>Bumper contacts (white rings) and each robot's fuel estimate.</li>
+    </ul>
+    <h3>Inferred from the measurements</h3>
+    <ul>
+      <li><b>Heading.</b> Robots face the way they drive, and turn to their target while launching.</li>
+      <li><b>Shot or pass.</b> A launch from outside the robot's own alliance zone is drawn as a pass, because hub shots are only allowed from inside it (rule G407).</li>
+      <li><b>Miss.</b> A hub shot with no matching score-bar count comes off the rim.</li>
+      <li><b>Unseen shots.</b> Counted fuel with no detected launch is drawn from a robot of that alliance in its own zone.</li>
+      <li><b>Tall or low.</b> A team is low (fits under the trench) when its track passes under a trench in at least 2 matches and 10% of its matches.</li>
+    </ul>
+    <h3>Simulated (the balls are not tracked)</h3>
+    <ul>
+      <li><b>All 504 balls.</b> They start in the official layout and are always on the carpet, in a robot, in the air, in a hub or in an outpost.</li>
+      <li><b>Pick-ups.</b> A collecting robot takes in the balls its intake drives over. Hopper size and intake speed are assumed.</li>
+      <li><b>Physics.</b> Bumpers shove balls; launched balls bounce, roll and settle against the field pieces. Arc heights and where a shot enters the hub are made up.</li>
+      <li><b>Gaps.</b> A robot launching with an empty hopper pulls in a nearby floor ball. With none nearby, the launch is drawn faint and vanishes.</li>
+    </ul>
+    <p class="aboutCount"></p>
+    <p class="aboutStats"></p>
+    <p class="aboutTeams"></p>
+    <p class="aboutMatch"></p>
+    <p class="fine">Climbing is not shown. The field follows the official 2026 drawings; some shapes are approximate. Teams are put in driver stations in score-bar order (assumed).</p>
+    <h3>Controls</h3>
+    <p>Drag to orbit, pinch or scroll to zoom (ctrl + scroll when embedded in a page), two fingers or right-drag to pan. Tap a team to select it. Keys (after clicking the view): space, ← →, 1–6, Esc.</p>
+    <p class="touchHelp">On a touch screen in a page, swiping up or down scrolls the page: drag sideways to turn, pinch to zoom, and move two fingers up or down together to tilt. In full screen one finger orbits.</p>
+    </div>
+  </div>
+</div>
+<button type="button" class="fsClose" hidden>✕ Close full screen</button>
+<div class="loading">Loading match…</div>
+`;
+
+/**
+ * Mount the replay into rootEl (an empty element the host sizes; see the host notes at the end of this comment).
+ *
+ * opts (all optional except field and one data source):
+ *   matchId       string, e.g. "2026onwat_qm27" (labels; taken from the data when missing)
+ *   data          { match }: the prebuilt compact file (URL or parsed object)
+ *   siteData      { frames, meta }: the site's frames.json and meta.json for the match (URLs or parsed objects);
+ *                 converted in the browser exactly like build_data.py. Used when data is not given.
+ *   field         field.json (URL or object; the site's data/dashboard/field.json or our data/field.json)
+ *   teamTypes     team_types.json (URL or object); only read with siteData (robots are "tall" without it)
+ *   time          start time, seconds from match start (default: the first tracked frame)
+ *   autoplay      start playing (default true)
+ *   rate          playback rate, 0.1-16 (default 1)
+ *   camera        "overview" | "broadcast" | "top" | "red" | "blue" | "ds_R1".."ds_B3" | "follow" (default by shape).
+ *                 The driver-station views use a wide, human-like lens (105 degrees across, at most 110 degrees
+ *                 tall); every other preset the usual one. A drag, pinch or wheel from a station view keeps its lens
+ *                 until another preset is chosen
+ *   look          [tx, ty, tz, radius, az, pol]: a free camera (field metres, radians) with the usual lens; overrides
+ *                 camera
+ *   select        "R1".."B3": robot selected at start
+ *   ui            { scoreBar, timeline, chips, camera, labels }: each true (default) | false | "fullscreen" (hidden
+ *                 while embedded, shown in full screen, real or fallback). Hides our score bar / our play-scrub-speed
+ *                 row / our team chips / our camera menu / our labels (#) button, e.g. when the host drives time and
+ *                 has its own robot picker and camera menu. The About and full-screen buttons always stay. With the
+ *                 timeline and the chips hidden, a shown camera menu and labels button sit as small overlay controls at
+ *                 the bottom left of the view; with all four hidden nothing is at the bottom. With the score bar hidden
+ *                 the robot card is one line in the top bar, left of the About and full-screen buttons
+ *   clock         "own" (default): the replay keeps time itself, as before. "host": it never advances time by itself;
+ *                 the host sets the time with seek(sec) (cheap enough for every frame) and the transport state with
+ *                 play() / pause() / setRate(x), which only change what our controls show. Our own controls (play
+ *                 button, scrub bar, speed button, keys) then do nothing themselves but call onRequestPlay(),
+ *                 onRequestPause(), onRequestSeek(sec), onRequestRate(x); while the visitor drags the scrub bar it shows
+ *                 the dragged time and ignores seek() until the drag ends. onTime is never called in "host" mode, and
+ *                 onState only for full-screen changes. autoplay defaults to false in "host" mode
+ *   touch         "auto" (default): on a touch screen a mostly-vertical one-finger swipe scrolls the host page while
+ *                 embedded and not in full screen; one-finger sideways drags turn the camera, two fingers pinch / pan,
+ *                 two fingers up or down together tilt. One-finger orbit everywhere else (full screen, stand-alone).
+ *                 "orbit": always one-finger orbit (round 5 behaviour). "scroll-y": always let vertical swipes through.
+ *                 The mouse is never affected
+ *   wheel         "always": the mouse wheel always zooms. Default: only on the stand-alone page, in full screen or with
+ *                 ctrl / cmd held, so a plain wheel keeps scrolling the host page
+ *   keyboard      "focus" (default: keys act when the replay has focus) | "global" (window; stand-alone page) | "none"
+ *   onTime(sec, state)  called when the replay time changes: on seek, play / pause, the end, and while playing at most
+ *                 every 100 ms. sec = seconds from match start; state = { playing, rate }
+ *   onState(state)      called when playing, rate or full screen change: { playing, rate, fullscreen }; with the host
+ *                 clock only when full screen changes
+ *   onSelect(slot)      the selected robot changed from inside the replay ("R1".."B3" or null): chips, keys, the card's
+ *                 close, Follow with nothing selected; also when handle.setCamera("follow") has to pick a robot. Not
+ *                 called for handle.select()
+ *   onCamera(id)        the camera changed from inside the replay: the menu, the card's Follow, a drag / pinch / wheel
+ *                 that leaves a preset ("free"), the automatic re-pick of the default on a change of shape, and the
+ *                 switch back to "broadcast" when the followed robot is deselected (also by handle.select(null)). Once
+ *                 per change. Not called for handle.setCamera()
+ *   onLabels(on)        the labels (#) button was toggled inside the replay (true | false); not called for setLabels()
+ *   onRequestPlay(), onRequestPause(), onRequestSeek(sec), onRequestRate(x)   "host" clock only, see clock
+ *   fullscreenFallback  true forces the fill-the-window full screen even where element full screen exists (testing)
+ *   standalone    true on our own page: safe-area insets always on, document title set
+ *   perf          true logs simulation time and frame-time stats to the console
+ *   signal        AbortSignal: aborting while loading cleans up and rejects with an AbortError
+ *
+ * Resolves with the handle (also for a match the replay cannot show in full: see handle.status):
+ *   status        { ok, level, tracks: n of 6 robots with a measured track, launches: detected launches shown, reason,
+ *                   matchId, simulateMs, convertMs (siteData only) } — ok is false when the match cannot be replayed in full (no or partial
+ *                   tracks, no launches, or the data failed to load; then reason says why and the view shows it);
+ *                   level: "full" (six tracks and launches) | "partial" (robots shown, something missing) | "none" (no
+ *                   robot can be shown, or the data failed to load)
+ *   destroy()     stop, free the WebGL context, remove every listener, empty rootEl; the handle is dead afterwards
+ *   play() / pause() / isPlaying()
+ *   seek(sec)     seconds from match start, clamped to the tracked range
+ *   getTime()     seconds from match start
+ *   range         { start, end }: the tracked range in seconds from match start (start can be negative: pre-match)
+ *   setRate(x) / getRate()   playback rate (1 = real time)
+ *   cameras       [{ id, label }] in menu order (overview .. ds_B3, follow): the ids setCamera() accepts and the menu's
+ *                 labels (the driver-station labels carry the team number); follow has disabled: true when no robot
+ *                 can be shown
+ *   setCamera(id) / getCamera()   getCamera() returns the id, "follow", or "free" after a drag / pinch / wheel or
+ *                 opts.look. setCamera() never calls onCamera; setCamera("follow") with nothing selected selects the
+ *                 first robot shown, like the menu, and calls onSelect for it
+ *   select(slot | null) / getSelected()   the selected robot (does not call onSelect)
+ *   setLabels(on) / getLabels()   team labels above the robots (does not call onLabels)
+ *   debugInput()  { pointers, gesture, touchAction, touchScroll, camera, az, pol, radius, fov, aspect }: for tests
+ *   debugSight(id, points, rays)   for tests: for the preset `id` at the current size, whether each [x, y, z] is in
+ *                 the frame and (rays true) reachable from the eye past the field's opaque pieces
+ *   enterFullscreen() / exitFullscreen() / isFullscreen()   element full screen of the replay where the browser has
+ *                 it (call from a user gesture), else the fill-the-window mode with a close button
+ *                 (also used when the browser refuses the request or has not answered it within 1.5 s)
+ *
+ * Host page: give rootEl a size (a height or an aspect-ratio; it is filled, min-height 200 px) and keep it empty. Full
+ * screen needs nothing inline; inside an iframe the iframe needs allow="fullscreen", or the fill-the-window mode is
+ * used. The fill-the-window mode is position: fixed, so no ancestor of rootEl may have a transform, filter or contain.
+ */
+export async function mount(rootEl, opts = {}) {
+  if (!rootEl || !rootEl.appendChild) throw new Error("mount: rootEl must be an element");
+  const ac = new AbortController();            // every listener is registered with this signal
+  const sig = { signal: ac.signal };
+  const userSignal = opts.signal;
+  const throwIfAborted = () => { if (userSignal && userSignal.aborted) { const e = new Error("mount aborted"); e.name = "AbortError"; throw e; } };
+
+  // ------------------------------------------------------------------ DOM: a child host element with a shadow root
+  const host = document.createElement("div");
+  host.className = "r3d-host";
+  const HOST_CSS = "display:block!important;position:relative!important;width:100%!important;height:100%!important;" +
+    "min-height:200px!important;margin:0!important;padding:0!important;border:0!important;box-sizing:border-box!important;" +
+    "overflow:hidden!important;background:#0b0e13!important;outline:none!important;";
+  host.style.cssText = HOST_CSS;
+  host.tabIndex = 0;
+  rootEl.appendChild(host);
+  const shadow = host.attachShadow({ mode: "open" });
+  const style = document.createElement("style");
+  style.textContent = CSS;
+  const app = document.createElement("div");
+  app.className = "r3d";
+  app.innerHTML = TEMPLATE;
+  shadow.append(style, app);
+  const $ = (cls) => app.querySelector("." + cls);
+  if (opts.standalone) app.classList.add("sa");
+  const ui = Object.assign({ scoreBar: true, timeline: true, chips: true, camera: true, labels: true }, opts.ui || {});
+  const hostClock = opts.clock === "host";
+  const touchOpt = opts.touch === "orbit" || opts.touch === "scroll-y" ? opts.touch : "auto";
+  // a host callback (missing ones are skipped; errors in them are logged, never thrown into our handlers)
+  const call = (name, ...args) => {
+    const f = opts[name];
+    if (typeof f !== "function") return;
+    try { f(...args); } catch (e) { console.error(e); }
+  };
+
+  // teardown list (filled as things are made); destroy() runs it once
+  const cleanups = [];
+  let dead = false, raf = 0;
+  const status = { ok: false, level: "none", tracks: 0, launches: 0, reason: "loading", matchId: opts.matchId || null, simulateMs: null };
+
+  // ------------------------------------------------------------------ full screen (works before the data is loaded)
+  const fsb = $("fsBtn"), fsClose = $("fsClose");
+  const nativeFs = !opts.fullscreenFallback && !!(host.requestFullscreen || host.webkitRequestFullscreen);
+  let fallbackOn = false, saved = null;
+  const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+  const isFullscreen = () => fallbackOn || fsElement() === host;
+  const shown_ = (v) => (v === "fullscreen" ? isFullscreen() : v !== false);
+  const touchScroll = () => touchOpt === "scroll-y" || (touchOpt === "auto" && !opts.standalone && !isFullscreen());
+  // classes that follow the mode: our score bar / timeline (ui), the view's touch-action (touch)
+  // ovl: no timeline and no chips, so a shown camera menu / labels button are overlay controls; nobot: nothing at the
+  // bottom at all. cardDirty: the one-line card (score bar hidden) needs its place and compression worked out again
+  let cardDirty = true;
+  function applyModes() {
+    const time = shown_(ui.timeline), chips = shown_(ui.chips), cam = shown_(ui.camera), labels = shown_(ui.labels);
+    app.classList.toggle("noscore", !shown_(ui.scoreBar));
+    app.classList.toggle("notime", !time);
+    app.classList.toggle("nochips", !chips);
+    app.classList.toggle("nocam", !cam);
+    app.classList.toggle("nolabels", !labels);
+    app.classList.toggle("ovl", !time && !chips && (cam || labels));
+    app.classList.toggle("nobot", !time && !chips && !cam && !labels);
+    app.classList.toggle("tscroll", touchScroll());
+    cardDirty = true;
+  }
+  applyModes();
+  let onResizeHook = null;
+  let fsWas = false;
+  function fsChanged() {
+    if (fallbackOn && fsElement() === host) exitFallback();   // a late real full screen replaces the fallback
+    const on = isFullscreen();
+    fsb.setAttribute("aria-pressed", String(on));
+    fsb.title = on ? "Exit full screen" : "Full screen";
+    fsb.setAttribute("aria-label", fsb.title);
+    fsClose.hidden = !fallbackOn;
+    app.classList.toggle("fb", fallbackOn);
+    app.classList.toggle("sa", !!opts.standalone || on);
+    applyModes();
+    if (onResizeHook) onResizeHook();
+    if (on !== fsWas) { fsWas = on; emitState(true); }
+  }
+  function enterFallback() {
+    if (fallbackOn) return;
+    const de = document.documentElement, b = document.body;
+    saved = { host: host.style.cssText, de: de.style.overflow, body: b ? b.style.overflow : "" };
+    host.style.cssText = HOST_CSS + "position:fixed!important;inset:0!important;left:0!important;top:0!important;" +
+      "width:100vw!important;height:100vh!important;height:100dvh!important;max-width:none!important;max-height:none!important;" +
+      "z-index:2147483000!important;min-height:0!important;";
+    de.style.overflow = "hidden";
+    if (b) b.style.overflow = "hidden";
+    fallbackOn = true;
+    fsChanged();
+    host.focus({ preventScroll: true });
+  }
+  function exitFallback() {
+    if (!fallbackOn) return;
+    host.style.cssText = saved.host;
+    document.documentElement.style.overflow = saved.de;
+    if (document.body) document.body.style.overflow = saved.body;
+    fallbackOn = false;
+    fsChanged();
+  }
+  function enterFullscreen() {
+    if (dead || isFullscreen()) return;
+    if (!nativeFs) { enterFallback(); return; }
+    // Refused (no user gesture, an iframe without allow="fullscreen") or never answered (some embedded browser views
+    // leave the request pending): use the fill-the-window mode instead
+    let settled = false;
+    const timer = setTimeout(() => { if (!settled && !dead && fsElement() !== host) enterFallback(); }, 1500);
+    cleanups.push(() => clearTimeout(timer));
+    try {
+      const p = (host.requestFullscreen || host.webkitRequestFullscreen).call(host);
+      if (p && p.then) p.then(() => { settled = true; }, () => { settled = true; clearTimeout(timer); if (!dead) enterFallback(); });
+      else settled = true;                                    // old webkit: no promise, fullscreenchange follows
+    } catch (_) { clearTimeout(timer); enterFallback(); }
+  }
+  function exitFullscreen() {
+    if (fallbackOn) { exitFallback(); return; }
+    if (fsElement() === host) {
+      try {
+        const p = (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+        if (p && p.catch) p.catch(() => {});
+      } catch (_) { /* already out */ }
+    }
+  }
+  fsb.addEventListener("click", () => (isFullscreen() ? exitFullscreen() : enterFullscreen()), sig);
+  fsClose.addEventListener("click", exitFullscreen, sig);
+  document.addEventListener("fullscreenchange", fsChanged, sig);
+  document.addEventListener("webkitfullscreenchange", fsChanged, sig);
+  // Esc leaves the fill-the-window mode (the browser handles it for real full screen)
+  document.addEventListener("keydown", (e) => { if (fallbackOn && e.key === "Escape") { exitFallback(); e.stopPropagation(); } }, { signal: ac.signal, capture: true });
+
+  // state callbacks (set once the clock exists)
+  let getState = () => ({ playing: false, rate: 1 });
+  function emitState(fsChange) {
+    if (dead || !opts.onState || (hostClock && !fsChange)) return;   // host clock: only full-screen changes
+    try { opts.onState({ ...getState(), fullscreen: isFullscreen() }); } catch (e) { console.error(e); }
+  }
+
+  // ------------------------------------------------------------------ the scene objects (for destroy)
+  let renderer = null, scene = null, ctl = null, ro = null;
+  function disposeScene() {
+    if (!scene) return;
+    const seen = new Set();
+    const freeMat = (m) => {
+      if (!m || seen.has(m)) return;
+      seen.add(m);
+      for (const v of Object.values(m)) if (v && v.isTexture && !seen.has(v)) { seen.add(v); v.dispose(); }
+      m.dispose();
+    };
+    scene.traverse((o) => {
+      if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); }
+      if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(freeMat);
+      if (o.isLight && o.shadow && o.shadow.map) o.shadow.map.dispose();
+    });
+    scene.clear();
+    scene = null;
+  }
+  function destroy() {
+    if (dead) return;
+    dead = true;
+    cancelAnimationFrame(raf);
+    if (fallbackOn) exitFallback();
+    else if (fsElement() === host) exitFullscreen();
+    ac.abort();
+    if (ro) ro.disconnect();
+    for (const f of cleanups.splice(0)) { try { f(); } catch (e) { console.error(e); } }
+    disposeScene();
+    if (renderer) {
+      renderer.renderLists.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      renderer = null;
+    }
+    app.innerHTML = "";
+    host.remove();
+  }
+  if (userSignal) userSignal.addEventListener("abort", destroy, sig);
+
+  const handle = {
+    status, destroy,
+    play: () => {}, pause: () => {}, isPlaying: () => false, seek: () => {}, getTime: () => 0, range: { start: 0, end: 0 },
+    setRate: () => {}, getRate: () => 1, setCamera: () => {}, getCamera: () => null, cameras: [], select: () => {}, getSelected: () => null,
+    setLabels: () => {}, getLabels: () => true, debugInput: () => null, debugSight: () => null,
+    enterFullscreen, exitFullscreen, isFullscreen,
+    get destroyed() { return dead; },
+  };
+  const fail = (msg) => {
+    status.ok = false; status.level = "none"; status.reason = msg;
+    const el = $("loading");
+    if (el) { el.hidden = false; el.textContent = `Could not load the replay: ${msg}`; }
+    return handle;
+  };
+
+  // ------------------------------------------------------------------ data
+  let field, m;
+  try {
+    const sg = userSignal || undefined;
+    field = await load(opts.field, "field", sg);
+    throwIfAborted();
+    if (opts.data && opts.data.match) {
+      m = await load(opts.data.match, "match data", sg);
+    } else if (opts.siteData) {
+      const [fr, me, tt] = await Promise.all([load(opts.siteData.frames, "frames.json", sg), load(opts.siteData.meta, "meta.json", sg),
+        opts.teamTypes ? load(opts.teamTypes, "team types", sg) : null]);
+      throwIfAborted();
+      const t0 = performance.now();
+      m = buildFromSite(fr, me, field, tt, opts.matchId || null);
+      status.convertMs = +(performance.now() - t0).toFixed(1);
+    } else throw new Error("no match data given (opts.data.match or opts.siteData)");
+  } catch (e) {
+    if (e && e.name === "AbortError") { destroy(); throw e; }
+    console.error(e);
+    return fail(e.message || String(e));
+  }
+  throwIfAborted();
+  if (dead) return handle;
+  if (!m || !Number.isFinite(m.fps) || !Number.isFinite(m.frames) || !Number.isFinite(m.f0) || !m.tracks) return fail("the match data is not a replay file");
+
+  let geo, D, S, simMs;
+  try {
+    geo = makeGeo(field);
+    D = decode(m, geo);
+    const tSim0 = performance.now();
+    S = simulate(D);
+    simMs = performance.now() - tSim0;
+  } catch (e) {
+    console.error(e);
+    return fail(`the match data could not be read (${e.message})`);
+  }
+  if (dead) return handle;
+  status.matchId = D.id || opts.matchId || null;
+  status.simulateMs = Math.round(simMs);
+  const absent = D.absent || {};
+  const present = SLOTS.filter((s) => !absent[s]);
+  const tracked = present.length;
+  const shown = D.launches.filter((q) => q.lf >= D.f0 && q.lf <= D.f1).length;
+  status.tracks = tracked; status.launches = shown;
+  status.ok = tracked === 6 && shown > 0;
+  status.level = status.ok ? "full" : tracked > 0 ? "partial" : "none";
+  status.reason = tracked === 0 ? "no robot positions were measured for this match"
+    : tracked < 6 ? `robot positions were measured for ${tracked} of 6 robots`
+    : shown === 0 ? "no launches were detected in this match" : null;
+  if (!status.ok) {
+    const el = $("msg");
+    el.hidden = false;
+    // the long text normally; in tiny boxes only the first sentence (CSS), so the middle of the field stays clear
+    const [first, rest] = tracked === 0 ? ["No robot positions were measured for this match.", "Shown: the field, the score bar and human player throws."]
+      : tracked < 6 ? [`Robot positions were measured for ${tracked} of 6 robots.`, "The others are not shown."]
+      : ["No launches were detected in this match.", "Robots drive; the score bar's counted fuel is drawn as shots."];
+    const a = document.createElement("span"), b = document.createElement("span");
+    a.textContent = first; b.textContent = " " + rest; b.className = "msgMore";
+    el.append(a, b);
+  }
+
+  const { L, W } = geo;
+  const rect0 = host.getBoundingClientRect();
+  const small = Math.min(rect0.width || 800, rect0.height || 600) < 600;
+
+  // ------------------------------------------------------------------ renderer, scene, lights
+  const canvas = $("view");
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+  } catch (e) {
+    console.error(e);
+    return fail("WebGL is not available in this browser");
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0e13);
+  scene.fog = new THREE.Fog(0x0b0e13, 30, 70);
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
+  camera.up.set(0, 0, 1);
+  scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x30343a, 1.1));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+  sun.position.set(L / 2 - 3, W + 6, 16);
+  sun.target.position.set(L / 2, W / 2, 0);
+  sun.castShadow = true;
+  const sm = small ? 1024 : 2048;
+  sun.shadow.mapSize.set(sm, sm);
+  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 8, bottom: -8, near: 2, far: 40 });
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.02;
+  scene.add(sun, sun.target);
+  const fill = new THREE.DirectionalLight(0xbfd2ff, 0.55);
+  fill.position.set(L / 2 + 4, -6, 10);
+  scene.add(fill);
+
+  const { root: fieldRoot, refs } = buildField(geo);
+  scene.add(fieldRoot);
+
+  // ------------------------------------------------------------------ robots
+  const robots = {};
+  for (const s of SLOTS) {
+    const r = D.robots[s];
+    robots[s] = buildRobot(s, r.team, r.alliance, r.type);
+    robots[s].root.visible = !absent[s];
+    scene.add(robots[s].root);
+  }
+  const slotsBy = { tall: hopperSlots("tall"), low: hopperSlots("low") };
+
+  // ------------------------------------------------------------------ fuel (instanced)
+  const ballGeo = new THREE.SphereGeometry(BALL_R, small ? 10 : 14, small ? 7 : 10);
+  const ballMat = new THREE.MeshStandardMaterial({ color: 0xf5c518, roughness: 0.55, emissive: 0x3a2a00, emissiveIntensity: 0.25 });
+  const balls = new THREE.InstancedMesh(ballGeo, ballMat, MAXB);
+  balls.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  balls.frustumCulled = false;
+  balls.castShadow = !small;
+  scene.add(balls);
+  const BA = balls.instanceMatrix.array;
+  // unsourced launches (the simulation had no ball for them): faint, they vanish when they come down
+  const MAXG = 64;
+  const ghosts = new THREE.InstancedMesh(ballGeo, new THREE.MeshBasicMaterial({ color: 0xf5e7a8, transparent: true, opacity: 0.3, depthWrite: false }), MAXG);
+  ghosts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  ghosts.frustumCulled = false;
+  scene.add(ghosts);
+  const GA = ghosts.instanceMatrix.array;
+
+  // contact sparks (pooled)
+  const sparks = [];
+  for (let k = 0; k < 4; k++) {
+    const sp = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.28, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    sp.visible = false;
+    scene.add(sp);
+    sparks.push(sp);
+  }
+
+  // last score-bar fuel increment per frame (hub flash)
+  const lastInc = {};
+  for (const al of ["red", "blue"]) {
+    const a = new Int32Array(D.N).fill(-1e6);
+    let j = 0;
+    const inc = S.hubFlash[al];
+    for (let f = 0; f < D.N; f++) { while (j < inc.length && inc[j] <= f) j++; a[f] = j ? inc[j - 1] : -1e6; }
+    lastInc[al] = a;
+  }
+
+  // ------------------------------------------------------------------ camera
+  ctl = new OrbitCam(camera, canvas, { bounds: [-3, L + 3, -3, W + 3], signal: ac.signal });
+  let camMode = "broadcast";
+  let selected = null;
+  const hud = $("hud"), bar = $("bar"), camSel = $("cam");
+  // lenses (vertical angle in degrees, as three.js wants it). The usual lens: 40 degrees, 52 when portrait. The
+  // driver-station views have a human-like lens: DS_HFOV degrees across, turned into the vertical angle for the box's
+  // shape, at most DS_VCAP degrees so a tall portrait box does not stretch into a near-fisheye
+  const DS_HFOV = 105, DS_VCAP = 110;
+  // the station eye: metres behind the alliance wall's field face (a driver box allows about 1). Further back than about
+  // 0.7 m, station 3's view of the far corner on the depot side passes through the solid TOWER WALL next to it
+  const DS_BACK = 0.65;
+  const baseFov = (asp) => (asp < 0.9 ? 52 : 40);
+  const dsFov = (asp) => Math.min(DS_VCAP, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(DS_HFOV / 2)) / asp)));
+  const isDs = (name) => /^ds_[RB][123]$/.test(name);
+  // lensWide: the station lens is on (a station view, or the free camera reached from one by a drag, pinch or wheel)
+  let lensWide = false;
+  const boxAsp = () => (canvas.clientWidth || 1) / (canvas.clientHeight || 1);
+  const lensFov = () => (lensWide ? dsFov(boxAsp()) : baseFov(boxAsp()));
+  // a preset as { target, radius, az, pol, fov }; no side effects (also used by debugSight)
+  function view(name) {
+    const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1, asp = w / h;
+    // keep the field clear of the score bar on top and the controls at the bottom
+    const hTop = shown_(ui.scoreBar) ? hud.getBoundingClientRect().height * 0.75 : 30, hBot = bar.getBoundingClientRect().height + 10;
+    const useH = Math.max(0.3 * h, h - hTop - hBot), lift = (hBot - hTop) / 2;
+    const fov = isDs(name) ? dsFov(asp) : baseFov(asp);
+    const tv0 = Math.tan(THREE.MathUtils.degToRad(fov / 2)), th = tv0 * asp, tv = tv0 * (useH / h);
+    const portrait = asp < 0.9;
+    const v = view0(name);
+    if (v) v.fov = fov;
+    return v;
+    function view0(name) {
+    if (name === "broadcast") {
+      const r = Math.min(42, Math.max(9, ((L / 2 + 0.8) / th) * (asp > 1.9 ? 1.0 : 0.93)));
+      return { target: [L / 2, W / 2 + (portrait ? 0 : 0.4), 0], radius: r, az: Math.PI / 2, pol: portrait ? 0.72 : 0.98 };
+    }
+    if (name === "overview") {
+      // a raised 3D view that fills the view: along the field when portrait, else like the broadcast view
+      if (!portrait) return view0("broadcast");
+      const pol = 0.62, r = Math.min(40, Math.max((W / 2 + 0.6) / th, ((L / 2) * Math.cos(pol) + 1.2) / tv));
+      const d = (lift / h) * 2 * r * tv0;
+      return { target: [L / 2 - 0.6 - d, W / 2, 0], radius: r, az: Math.PI, pol };
+    }
+    if (name === "top") {
+      const r = portrait ? Math.max((W / 2 + 0.5) / th, (L / 2 + 0.6) / tv) : Math.max((L / 2 + 0.6) / th, (W / 2 + 0.6) / tv);
+      const d = (lift / h) * 2 * r * tv0; // world metres to move the field centre up by `lift` pixels
+      if (portrait) return { target: [L / 2 - d, W / 2, 0], radius: r, az: Math.PI, pol: 0.001 };
+      return { target: [L / 2, W / 2 + d, 0], radius: r, az: Math.PI / 2, pol: 0.001 };
+    }
+    if (name === "red" || name === "blue") {
+      const o = name === "red" ? 1 : -1;
+      const r = Math.min(30, Math.max(8, ((W / 2 + 0.6) / th) * 0.95));
+      return { target: [L / 2 + o * (portrait ? 1.0 : 1.6), W / 2, 0], radius: r * 1.22, az: name === "red" ? 0 : Math.PI, pol: 1.06 };
+    }
+    const ds = /^ds_([RB])([123])$/.exec(name);
+    if (ds) {
+      // a driver's eye view through the alliance wall's clear sheet, from the centre of the official station span
+      // (geo.stations: manual 5.9 Figure 5-14, FE-2026 sheets 3 and 7). Station 1 is at the DEPOT end, 3 next to the
+      // OUTPOST, the TOWER WALL between 2 and 3. Eye: a standing driver DS_BACK behind the wall's field face (behind the
+      // 12.25 in shelf, in front of the drivers' silhouettes), 1.65 m up (both est.), so the station's posts, top rail
+      // and diamond plate frame the view as they would. Aim: halfway (in direction) between the two far corners of the
+      // own alliance zone, at the zone's field-side line, so both sides of the zone are in view; the end stations look
+      // inward. Nothing is lifted clear of the wall, the hub or the tower.
+      const blue = ds[1] === "B", n = +ds[2], o = blue ? -1 : 1, xw = blue ? 0 : L;
+      const yc = geo.stations[blue ? "blue" : "red"][n].yc;
+      const E = [xw + o * DS_BACK, yc, 1.65];
+      const zx = blue ? geo.zb.blue_alliance_zone[1] : geo.zb.red_alliance_zone[0];   // the zone's field-side line
+      const u = [0.55, W - 0.55].map((y) => { const dx = zx - E[0], dy = y - E[1], k = Math.hypot(dx, dy); return [dx / k, dy / k]; });
+      const ax = u[0][0] + u[1][0], ay = u[0][1] + u[1][1], ak = Math.hypot(ax, ay);
+      const reach = (zx - E[0]) / (ax / ak);                                              // along the aim to the zone line
+      const T = [E[0] + (ax / ak) * reach, E[1] + (ay / ak) * reach, 0.6];
+      const dx = E[0] - T[0], dy = E[1] - T[1], dz = E[2] - T[2], r = Math.hypot(dx, dy, dz);
+      return { target: T, radius: r, az: Math.atan2(dy, dx), pol: Math.acos(dz / r) };
+    }
+    return null;
+    }
+  }
+  // for tests: where the preset `name` puts the eye for the current box shape, whether each point [x, y, z] is inside
+  // the frame, and (rays) whether a straight line from the eye reaches it without passing through a solid field piece
+  // (glass, nets and other see-through materials, robots and balls do not count)
+  function debugSight(name, pts, rays = false) {
+    const v = view(name);
+    if (!v) return null;
+    const cam = new THREE.PerspectiveCamera(v.fov, boxAsp(), 0.1, 200);
+    const T = new THREE.Vector3(...v.target), sp = Math.sin(v.pol);
+    cam.position.set(T.x + Math.cos(v.az) * sp * v.radius, T.y + Math.sin(v.az) * sp * v.radius, T.z + Math.cos(v.pol) * v.radius);
+    cam.up.set(0, 0, 1); cam.lookAt(T); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    let solid = null;
+    if (rays) {
+      solid = [];
+      fieldRoot.updateMatrixWorld(true);
+      fieldRoot.traverse((o) => { if (o.isMesh && !(o.material && o.material.transparent) && o.visible) solid.push(o); });
+    }
+    const rc = new THREE.Raycaster();
+    const out = pts.map(([x, y, z]) => {
+      const P = new THREE.Vector3(x, y, z), q = P.clone().project(cam);
+      const inFrame = q.z < 1 && q.z > -1 && Math.abs(q.x) <= 1 && Math.abs(q.y) <= 1;
+      let clear = null;
+      if (rays) {
+        const d = P.clone().sub(cam.position), dist = d.length();
+        rc.set(cam.position, d.normalize()); rc.near = 0; rc.far = dist - 0.03;
+        clear = !rc.intersectObjects(solid, false).some((hit) => hit.point.z > 0.02);
+      }
+      return { inFrame, clear };
+    });
+    return { fov: v.fov, view: [canvas.clientWidth, canvas.clientHeight], eye: cam.position.toArray().map((k) => +k.toFixed(3)), target: v.target.map((k) => +k.toFixed(3)), points: out };
+  }
+  // camAuto: no camera chosen yet by the visitor or the host, so a change of shape (e.g. entering full screen on a
+  // phone) picks the default for the new shape: overview when portrait, else broadcast
+  let camAuto = true, ready = false;
+  const shapeCam = () => (host.clientWidth / Math.max(1, host.clientHeight) < 0.9 ? "overview" : "broadcast");
+  // src: "user" (the visitor, inside the replay), "host" (a handle call or an option: no onCamera), "side" (a side
+  // effect of something else, e.g. the followed robot deselected), "auto" (the default re-picked for a new shape).
+  // onCamera fires once per change of id, for every source but "host"
+  function setCam(name, dur = 0.9, src = "auto") {
+    if (src === "user" || src === "host") camAuto = false;
+    if (name === "follow" && !present.length) name = "broadcast";
+    const prev = camMode;
+    camMode = name;
+    camSel.value = name;
+    lensWide = isDs(name);   // every preset sets the lens it needs: the station lens, or back to the usual one
+    if (name === "follow") {
+      if (!selected) select(present[0], "side");
+      const s = selected;
+      const p = poseAt(D, s, t);
+      ctl.goTo({ target: [p.x, p.y, 0.3], radius: small ? 7 : 6, az: Math.PI / 2, pol: 0.92, fov: lensFov() }, dur); // from the audience side, high: never behind a wall
+      ctl.setFollow(() => { const q = poseAt(D, s, t); return new THREE.Vector3(q.x, q.y, 0.3); });
+    } else {
+      ctl.follow = null;
+      const v = view(name);
+      if (v) ctl.goTo(v, dur);
+    }
+    if (ready && src !== "host" && name !== prev) call("onCamera", name);
+  }
+  // the wheel zooms on the stand-alone page and in full screen; embedded in a page it needs ctrl / cmd (opts.wheel)
+  ctl.wheelNeedsModifier = () => !(opts.standalone || opts.wheel === "always" || isFullscreen());
+  ctl.onUser = () => {
+    camAuto = false;
+    if (camMode !== "follow" && camMode !== "free") { camMode = "free"; camSel.value = "free"; if (ready) call("onCamera", "free"); }
+  };
+  ctl.touchScroll = touchScroll;
+
+  // ------------------------------------------------------------------ time
+  const fps = D.fps, tStart = D.f0, tEnd = D.f1;
+  const ev = D.events || {};
+  const mStart = Number.isFinite(ev.match_start) ? ev.match_start : tStart;
+  let t = tStart, playing = false, speed = 1;
+  const toSec = (f) => (f - mStart) / fps;
+  const toFrame = (sec) => Math.max(tStart, Math.min(tEnd, mStart + sec * fps));
+  getState = () => ({ playing, rate: speed });
+  let lastEmit = -1, lastEmitT = NaN;
+  function emitTime(force) {
+    if (dead || !opts.onTime || hostClock) return;
+    const now = performance.now();
+    if (!force && (t === lastEmitT || now - lastEmit < 100)) return;
+    lastEmit = now; lastEmitT = t;
+    try { opts.onTime(toSec(t), { playing, rate: speed }); } catch (e) { console.error(e); }
+  }
+
+  // ------------------------------------------------------------------ HUD + controls
+  $("mname").textContent = `${D.label || ""}`;
+  $("mevent").textContent = `${D.event || ""}`;
+  if (opts.standalone) document.title = `${D.label} ${D.event || ""} · REBUILT 3D replay (prototype)`;
+  const chips = $("chips");
+  for (const s of SLOTS) {
+    const r = D.robots[s];
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `chip ${r.alliance}`;
+    b.textContent = r.team || s;
+    b.title = `${r.team ? "Team " + r.team : s} (${s})${absent[s] ? ": no measured position" : ""}`;
+    b.dataset.slot = s;
+    b.disabled = !!absent[s];
+    b.addEventListener("click", () => select(selected === s ? null : s, "user"), sig);
+    chips.appendChild(b);
+  }
+  for (const s of SLOTS) {
+    const op = camSel.querySelector(`option[value="ds_${s}"]`), r = D.robots[s];
+    if (op) op.textContent = `${r.alliance === "red" ? "Red" : "Blue"} ${s[1]} station${r.team ? " · " + r.team : ""}`;
+  }
+  if (!present.length) camSel.querySelector('option[value="follow"]').disabled = true;
+  // the camera menu's entries for the host (handle.cameras): same ids as setCamera(), same labels as the menu
+  const cameras = Object.freeze([...camSel.querySelectorAll("option")].filter((o) => o.value !== "free")
+    .map((o) => Object.freeze(o.disabled ? { id: o.value, label: o.textContent, disabled: true } : { id: o.value, label: o.textContent })));
+  // team signs on the driver stations: the team number in the alliance colour (slot order taken as station order)
+  for (const s of SLOTS) {
+    const r = D.robots[s], mat = refs.dsSign && refs.dsSign[r.alliance] && refs.dsSign[r.alliance][+s[1]];
+    if (!mat) continue;
+    const c = document.createElement("canvas");
+    c.width = 256; c.height = 96;
+    const g2 = c.getContext("2d");
+    g2.fillStyle = "#0b0b0d"; g2.fillRect(0, 0, 256, 96);
+    g2.fillStyle = r.alliance === "red" ? "#ff3b3b" : "#3b8bff";
+    g2.font = "bold 72px system-ui, sans-serif"; g2.textAlign = "center"; g2.textBaseline = "middle";
+    g2.fillText(String(r.team || s), 128, 52);
+    const tx = new THREE.CanvasTexture(c);
+    tx.colorSpace = THREE.SRGBColorSpace;
+    mat.map = tx; mat.color.set(0xffffff); mat.needsUpdate = true;
+  }
+  const about = $("about"), card = $("card");
+  let hudKey = "";
+  // chips that do not all fit scroll sideways: fade the right edge until the end is reached
+  function chipsMore() {
+    const more = chips.scrollWidth > chips.clientWidth + 1;
+    chips.classList.toggle("more", more);
+    chips.classList.toggle("end", more && chips.scrollLeft + chips.clientWidth >= chips.scrollWidth - 2);
+  }
+  chips.addEventListener("scroll", chipsMore, { passive: true, signal: ac.signal });
+  // src: "user" (the visitor, inside the replay) or "side" (a side effect, e.g. Follow with nothing selected) call
+  // onSelect when the selection changes; "host" (handle.select, opts.select) does not
+  function select(s, src = "host") {
+    if (s && (absent[s] || !SLOTS.includes(s))) s = null;
+    const before = selected;
+    selected = s || null;
+    for (const b of chips.children) b.classList.toggle("on", b.dataset.slot === selected);
+    for (const k of SLOTS) robots[k].ring.visible = k === selected;
+    card.hidden = !selected;
+    if (!selected && camMode === "follow") setCam("broadcast", 0.9, "side");
+    else if (selected && camMode === "follow") setCam("follow", 0.6, "side");
+    hudKey = ""; cardDirty = true;
+    if (src !== "host" && selected !== before) call("onSelect", selected);
+  }
+  $("cardClose").addEventListener("click", () => select(null, "user"), sig);
+  $("cardFollow").addEventListener("click", () => setCam("follow", 0.9, "user"), sig);
+  camSel.addEventListener("change", (e) => { if (e.target.value !== "free") setCam(e.target.value, 0.9, "user"); }, sig);
+  const speedBtn = $("speed"), playBtn = $("play");
+  // host clock: these only change what our controls show, and emit nothing
+  function setSpeed(v) {
+    v = Math.min(16, Math.max(0.1, +v || 1));
+    if (v === speed) return;
+    speed = v;
+    speedBtn.textContent = `${v}×`;
+    emitState(); emitTime(true);
+  }
+  speedBtn.addEventListener("click", () => {
+    const k = SPEEDS.indexOf(speed);
+    const next = SPEEDS[k < 0 ? 1 : (k + 1) % SPEEDS.length];
+    if (hostClock) call("onRequestRate", next);
+    else setSpeed(next);
+  }, sig);
+  function setPlaying(p) {
+    p = !!p;
+    if (p && t >= tEnd - 1 && !hostClock) t = tStart;
+    const changed = p !== playing;
+    playing = p;
+    playBtn.textContent = p ? "❚❚" : "▶";
+    playBtn.setAttribute("aria-label", p ? "Pause" : "Play");
+    if (changed) { emitState(); emitTime(true); }
+  }
+  const togglePlay = () => {
+    if (hostClock) call(playing ? "onRequestPause" : "onRequestPlay");
+    else setPlaying(!playing);
+  };
+  playBtn.addEventListener("click", togglePlay, sig);
+  let labelsOn = true;
+  const labelsBtn = $("labels");
+  function setLabelsOn(v, src) {
+    v = !!v;
+    if (v === labelsOn) return;
+    labelsOn = v;
+    labelsBtn.classList.toggle("on", v);
+    if (src === "user") call("onLabels", v);
+  }
+  labelsBtn.addEventListener("click", () => setLabelsOn(!labelsOn, "user"), sig);
+  labelsBtn.classList.add("on");
+  const openAbout = () => { about.hidden = false; hudKey = ""; app.classList.add("aboutSeen"); cardDirty = true; };
+  $("aboutBtn").addEventListener("click", openAbout, sig);
+  $("noteMore").addEventListener("click", openAbout, sig);
+  $("aboutClose").addEventListener("click", () => { about.hidden = true; }, sig);
+  about.addEventListener("click", (e) => { if (e.target === about) about.hidden = true; }, sig);
+  // a click on the view gives the replay the keyboard focus (keyboard: "focus")
+  const kb = opts.keyboard || "focus";
+  canvas.addEventListener("pointerdown", () => { if (kb === "focus" && document.activeElement !== host) host.focus({ preventScroll: true }); }, sig);
+  function onKey(e) {
+    const tgt = (e.composedPath && e.composedPath()[0]) || e.target;
+    if (tgt && (tgt.tagName === "SELECT" || tgt.tagName === "INPUT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === " " || e.key === "k") { togglePlay(); e.preventDefault(); }
+    else if (e.key === "ArrowRight") { userSeek(t + fps * (e.shiftKey ? 1 : 5)); e.preventDefault(); }
+    else if (e.key === "ArrowLeft") { userSeek(t - fps * (e.shiftKey ? 1 : 5)); e.preventDefault(); }
+    else if (e.key >= "1" && e.key <= "6") select(SLOTS[+e.key - 1], "user");
+    else if (e.key === "Escape" || e.key === "0") { if (!about.hidden) about.hidden = true; else select(null, "user"); }
+  }
+  if (kb === "global") window.addEventListener("keydown", onKey, sig);
+  else if (kb === "focus") host.addEventListener("keydown", onKey, sig);
+
+  // about panel: match facts
+  const off = m.official || {};
+  const ids = SLOTS.map((s) => D.robots[s].id);
+  $("aboutMatch").textContent = `${D.label}, ${D.event || ""}. Official result: red ${off.red?.score ?? "–"}, blue ${off.blue?.score ?? "–"}; hub fuel red ${off.red?.fuel ?? "–"}, blue ${off.blue?.fuel ?? "–"}.`;
+  const hand = ids.filter((v) => v === "bumper_read" || v === "override").length;
+  const teamsEl = $("aboutTeams");
+  teamsEl.textContent = hand === 6 ? "Team numbers: read from the bumpers and entered by hand."
+    : hand === 0 ? "Team numbers: read from the bumpers by the software, not checked by hand."
+    : `Team numbers: read from the bumpers, ${hand} of 6 entered by hand, the rest by the software (not checked by hand).`;
+  if (SLOTS.some((s) => D.robots[s].check)) teamsEl.textContent += " An alliance here is flagged for an identity check.";
+  const st = S.stats;
+  $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") +
+    `This match: ${shown} detected launches. ${st.converted} hub shots drawn as passes, ${st.misses} as misses. ` +
+    `${st.unseen} counted fuel with no detected launch. ${st.far} launches pulled in a floor ball, ${st.ghost + st.ghostHP} are drawn faint.`;
+  const typeText = (s) => {
+    const r = D.robots[s], [k, n] = r.type_ev || [0, 0];
+    return `${D.robots[s].team || s} ${r.type === "low" ? "low" : "tall"} (${k}/${n})`;
+  };
+  teamsEl.textContent += " Robot type (trench passes / matches): " + SLOTS.map(typeText).join(", ") + ".";
+
+  // ------------------------------------------------------------------ scrub bar
+  const scrub = $("scrub"), sc = $("scrubc"), headpos = $("headpos");
+  const phaseSegs = [];
+  {
+    const ph = D.ov.phase || [], sn = D.ov.shift_num || [], ra = D.ov.red_arrow || [], ba = D.ov.blue_arrow || [];
+    let cur = null, a = tStart;
+    const key = (f) => {
+      const p = ph[f];
+      if (p === "auto") return "AUTO";
+      if (p === "teleop") { const k = sn[f]; return k === 1 ? "T" : k >= 2 && k <= 5 ? `S${k - 1}` : k === 6 ? "END" : "T"; }
+      if (p === "transition") return "pause";
+      return p || "–";
+    };
+    for (let f = tStart; f <= tEnd + 1; f++) {
+      const k = f <= tEnd ? key(f) : null;
+      if (k !== cur) {
+        if (cur !== null) {
+          const mid = Math.floor((a + f) / 2);
+          phaseSegs.push({ a, b: f, k: cur, red: ra[mid] === 1, blue: ba[mid] === 1 });
+        }
+        cur = k; a = f;
+      }
+    }
+  }
+  function drawScrub() {
+    const dpr = window.devicePixelRatio || 1, w = scrub.clientWidth, h = scrub.clientHeight;
+    if (!w || !h) return;
+    sc.width = Math.round(w * dpr); sc.height = Math.round(h * dpr);
+    const g = sc.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const X = (f) => ((f - tStart) / Math.max(1, tEnd - tStart)) * w;
+    for (const s of phaseSegs) {
+      const x0 = X(s.a), x1 = X(s.b);
+      let c = "#2a2f38";
+      if (s.k === "AUTO") c = "#8a6d12";
+      else if (s.k === "pause") c = "#1b1f26";
+      else if (s.k === "T" || s.k === "END") c = "#5b4a8c";
+      else if (s.k.startsWith("S")) c = s.red && !s.blue ? "#8e2430" : s.blue && !s.red ? "#2346a0" : "#5b4a8c";
+      g.fillStyle = c; g.fillRect(x0, 0, x1 - x0, h);
+      g.fillStyle = "rgba(0,0,0,0.55)"; g.fillRect(x1 - 1, 0, 1, h);
+      const lab = s.k === "pause" || s.k === "–" ? "" : s.k;
+      if (lab && x1 - x0 > 18) {
+        g.fillStyle = "rgba(255,255,255,0.85)"; g.font = "600 10px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "top";
+        g.fillText(lab, (x0 + x1) / 2, 2);
+      }
+    }
+    // launch ticks: red on top, blue at the bottom
+    for (const q of D.launches) {
+      if (q.lf < tStart || q.lf > tEnd) continue;
+      const x = X(q.lf);
+      g.fillStyle = q.al === "red" ? "rgba(255,150,150,0.55)" : "rgba(160,190,255,0.55)";
+      if (q.al === "red") g.fillRect(x, h * 0.42, 1, h * 0.2); else g.fillRect(x, h * 0.68, 1, h * 0.2);
+    }
+  }
+  let scrubbing = false, lastReq = NaN;
+  function seekFrame(f) { t = Math.max(tStart, Math.min(tEnd, f)); emitTime(true); }
+  // a seek the visitor asked for with our controls: done here (own clock) or requested from the host (host clock; the
+  // scrub bar shows the dragged time meanwhile)
+  function userSeek(f) {
+    f = Math.max(tStart, Math.min(tEnd, f));
+    if (!hostClock) { seekFrame(f); return; }
+    if (scrubbing) t = f;
+    const sec = toSec(f);
+    if (Math.abs(sec - lastReq) < 0.5 / fps) return;
+    lastReq = sec;
+    call("onRequestSeek", sec);
+  }
+  const seekFromEvent = (e) => {
+    const r = scrub.getBoundingClientRect();
+    const u = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    userSeek(tStart + u * (tEnd - tStart));
+  };
+  scrub.addEventListener("pointerdown", (e) => {
+    scrubbing = true; lastReq = NaN;
+    try { scrub.setPointerCapture(e.pointerId); } catch (_) { /* not an active pointer (synthetic) */ }
+    seekFromEvent(e);
+  }, sig);
+  scrub.addEventListener("pointermove", (e) => { if (scrubbing) seekFromEvent(e); }, sig);
+  scrub.addEventListener("pointerup", () => { scrubbing = false; }, sig);
+  scrub.addEventListener("pointercancel", () => { scrubbing = false; }, sig);
+
+  // ------------------------------------------------------------------ resize (the container, not the window)
+  function resize() {
+    if (dead) return;
+    const w = host.clientWidth, h = host.clientHeight;
+    if (!w || !h) return;
+    app.classList.toggle("narrow", w <= 700);
+    app.classList.toggle("short", h <= 480 && w > 480);
+    // small boxes (a phone page under a pinned video): compact controls, the measured / inferred / simulated note
+    // moves into the About panel
+    app.classList.toggle("tiny", h < TINY_H || (w < TINY_W && h < TINY_W_H));
+    cardDirty = true;
+    chipsMore();
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.fov = lensFov();     // the free camera keeps the lens it had (station or usual); presets re-aim below
+    camera.updateProjectionMatrix();
+    drawScrub();
+  }
+  let lastSize = "";
+  const onResize = () => {
+    const key = `${host.clientWidth}x${host.clientHeight}`;
+    if (key === lastSize) return;
+    lastSize = key;
+    resize();
+    if (camAuto && camMode !== "follow") setCam(shapeCam(), 0.3, "auto");
+    else if (camMode !== "free" && camMode !== "follow") setCam(camMode, 0.3, "auto");
+  };
+  onResizeHook = () => requestAnimationFrame(() => { if (dead) return; onResize(); drawScrub(); chipsMore(); });
+  ro = new ResizeObserver(onResize);
+  ro.observe(host);
+  resize();
+  lastSize = `${host.clientWidth}x${host.clientHeight}`;
+  setCam(shapeCam(), 0.01);
+
+  // ------------------------------------------------------------------ per-frame scene update
+  function setBall(k, x, y, z, s = 1, A = BA) {
+    const o = k * 16;
+    A[o] = s; A[o + 1] = 0; A[o + 2] = 0; A[o + 3] = 0;
+    A[o + 4] = 0; A[o + 5] = s; A[o + 6] = 0; A[o + 7] = 0;
+    A[o + 8] = 0; A[o + 9] = 0; A[o + 10] = s; A[o + 11] = 0;
+    A[o + 12] = x; A[o + 13] = y; A[o + 14] = z; A[o + 15] = 1;
+  }
+  const poses = {};
+  const bp = [0, 0, 0];
+  function updateScene(tt) {
+    const fi = Math.max(0, Math.min(D.N - 1, Math.floor(tt)));
+    // robots
+    for (const s of SLOTS) {
+      const p = poseAt(D, s, tt), R = robots[s];
+      poses[s] = p;
+      if (absent[s]) { p.shooting = false; p.carry = 0; continue; }
+      const c = Math.cos(p.h), sn = Math.sin(p.h);
+      const zc = geo.groundZ(p.x, p.y);
+      const zf = geo.groundZ(p.x + c * 0.36, p.y + sn * 0.36), zb = geo.groundZ(p.x - c * 0.36, p.y - sn * 0.36);
+      const zl = geo.groundZ(p.x - sn * 0.36, p.y + c * 0.36), zr = geo.groundZ(p.x + sn * 0.36, p.y - c * 0.36);
+      R.root.position.set(p.x, p.y, 0);
+      R.root.rotation.z = p.h;
+      R.body.position.z = Math.max(zc, (zf + zb) / 2, (zl + zr) / 2);
+      R.body.rotation.y = -Math.atan2(zf - zb, 0.72);
+      R.body.rotation.x = Math.atan2(zl - zr, 0.72);
+      R.setFaded(p.est);
+      const shooting = D.shoot[s][fi] === 1;
+      R.flyMat.emissiveIntensity = shooting ? 1.6 : 0;
+      R.fly.rotation.y += shooting ? 0.9 : 0;
+      R.roller.rotation.y += p.sp > 0.3 ? 0.5 : 0;
+      R.label.visible = labelsOn;
+      p.shooting = shooting;
+    }
+    // flashes on launches
+    for (const s of SLOTS) robots[s].flash.material.opacity = 0;
+    let k = 0, kg = 0;
+    // flights
+    for (const F of S.flights) {
+      if (F.lf > tt) break;
+      if (tt >= F.lf + F.T) continue;
+      const u = (tt - F.lf) / F.T, tau = u * F.Ts;
+      const z = F.z0 + F.vz * tau - 4.905 * tau * tau;
+      if (F.ghost) { if (kg < MAXG) setBall(kg++, F.x0 + (F.x1 - F.x0) * u, F.y0 + (F.y1 - F.y0) * u, z, 1, GA); }
+      else if (k < MAXB) setBall(k++, F.x0 + (F.x1 - F.x0) * u, F.y0 + (F.y1 - F.y0) * u, z);
+      if (!F.hp && F.kind !== "x" && tt - F.lf < 4) robots[F.src].flash.material.opacity = 0.9 * (1 - (tt - F.lf) / 4);
+    }
+    // floor fuel (simulated)
+    // loose balls: positions from the physics keyframes (computed once at load, so any time t gives the same state)
+    for (const l of S.lives) {
+      if (l.t0 > tt) break;
+      if (tt < l.t1) {
+        ballAt(l, tt, bp);
+        if (k < MAXB) setBall(k++, bp[0], bp[1], bp[2]);
+      } else if (l.end === 1 && tt < l.t1 + (l.far ? Math.max(7, (l.far / 6) * fps) : 7)) {
+        // being taken in: move into the robot's intake (from up to 5 m away when it launched with an empty hopper)
+        const dur = l.far ? Math.max(7, (l.far / 6) * fps) : 7;
+        const p = poses[SLOTS[l.by]], u = (tt - l.t1) / dur;
+        const ix = p.x + Math.cos(p.h) * 0.4, iy = p.y + Math.sin(p.h) * 0.4;
+        if (k < MAXB) setBall(k++, l.x + (ix - l.x) * u, l.y + (iy - l.y) * u, BALL_R + 0.12 * u, 1 - 0.5 * u);
+      } else if (l.end === 3 && tt < l.t1 + 15) {
+        // back into an outpost through its floor opening
+        const u = (tt - l.t1) / 15;
+        if (k < MAXB) setBall(k++, l.x + (l.ox - l.x) * u, l.y + (l.oy - l.y) * u, BALL_R, 1 - 0.4 * u);
+      }
+    }
+    // carried (simulated count)
+    for (const s of SLOTS) {
+      if (absent[s]) continue;
+      const slots = slotsBy[D.robots[s].type];
+      const p = poses[s], n = Math.min(slots.length, S.hop[s][p.i] || 0);
+      const c = Math.cos(p.h), sn = Math.sin(p.h), z0 = robots[s].body.position.z;
+      for (let j = 0; j < n && k < MAXB; j++) {
+        const [lx, ly, lz] = slots[j];
+        setBall(k++, p.x + lx * c - ly * sn, p.y + lx * sn + ly * c, z0 + lz);
+      }
+      p.carry = S.hop[s][p.i] || 0;
+    }
+    // chutes (human player stock)
+    for (const al of ["red", "blue"]) {
+      const ch = refs.chute[al], n = Math.min(30, S.chute[al][fi]);
+      for (let j = 0; j < n && k < MAXB; j++) {
+        const col = j % 5, row = Math.floor(j / 5), d = 0.09 + row * 0.155;
+        setBall(k++, ch.x + ch.out * (0.07 + d * Math.cos(ch.ang)), ch.y + (col - 2) * 0.153, ch.z0 + BALL_R + d * Math.sin(ch.ang));
+      }
+    }
+    balls.count = k;
+    balls.instanceMatrix.needsUpdate = true;
+    ghosts.count = kg;
+    ghosts.instanceMatrix.needsUpdate = true;
+    // hubs: counting state from the score bar arrows, flash on every counted fuel
+    const live = ["auto", "teleop"].includes((D.ov.phase || [])[fi]);
+    for (const al of ["red", "blue"]) {
+      const on = live && (D.ov[`${al}_arrow`] || [])[fi] === 1;
+      const since = tt - lastInc[al][fi];
+      const flash = since >= 0 && since < 10 ? 1 - since / 10 : 0;
+      refs.hubRim[al].emissiveIntensity = (on ? 1.4 : 0.05) + flash * 2.5;
+      refs.hubGlow[al].opacity = (on ? 0.22 : 0) + flash * 0.4;
+      refs.hubPanels[al].emissive.setHex(on ? (al === "red" ? 0x400008 : 0x081a50) : 0x000000);
+    }
+    // contacts (from measured positions)
+    let si = 0;
+    for (const c of S.contacts) {
+      if (c.f > tt) break;
+      const age = tt - c.f;
+      if (age > 12 || si >= sparks.length) continue;
+      const sp = sparks[si++];
+      sp.visible = true;
+      sp.position.set(c.x, c.y, 0.12);
+      sp.scale.setScalar(1 + age / 6);
+      sp.material.opacity = 0.9 * (1 - age / 12);
+    }
+    for (; si < sparks.length; si++) sparks[si].visible = false;
+  }
+
+  // ------------------------------------------------------------------ HUD text
+  const PH = { pre: "PRE-MATCH", auto: "AUTO", transition: "AUTO OVER", teleop: "TELEOP", post: "MATCH OVER" };
+  const E = Object.fromEntries(["phase", "time", "shift", "rs", "bs", "rf", "bf", "rh", "bh", "vt", "aboutCount", "cTeam", "cSlot",
+    "cSpeed", "cFuelN", "cFuelR", "cTrack", "cType", "cShoot"].map((k) => [k, $(k)]));
+  // the robot card as one line in the top bar (score bar hidden): its place from the About / full-screen buttons, and
+  // how far to compress it from the width left of them. Measured with the widest values this robot can show, so the
+  // choice (and the card's width) holds while the numbers change; k1 drops the fuel range, k2 the labels (then "≈ n fuel"), k3 the alliance text, k4 tightens
+  // the spacing, k5 drops the fuel figure
+  const topBtns = $("topbtns"), aboutBtn = $("aboutBtn");
+  const KS = ["k1", "k2", "k3", "k4", "k5"];
+  function layoutCard() {
+    cardDirty = false;
+    const line = app.classList.contains("noscore");
+    card.classList.toggle("line", line);
+    card.classList.remove(...KS);
+    card.style.width = "";
+    if (!line || card.hidden) return;
+    const ar = app.getBoundingClientRect(), tb = topBtns.getBoundingClientRect(), ab = aboutBtn.getBoundingClientRect();
+    const left = parseFloat(getComputedStyle(hud).paddingLeft) || 10;
+    const avail = Math.max(0, Math.floor(tb.left - ar.left - left - 6));
+    const st = app.style;
+    st.setProperty("--cT", `${ab.top - ar.top}px`); st.setProperty("--cL", `${left}px`); st.setProperty("--cH", `${ab.height}px`);
+    st.setProperty("--cAv", `${avail}px`); st.setProperty("--cFs", getComputedStyle(fsb).fontSize);
+    const keep = [E.cSpeed.textContent, E.cFuelN.textContent, E.cFuelR.textContent];
+    // widest values: speed with two digits before the point; fuel figures as wide as this robot's largest in the match
+    let fmax = 0;
+    for (const fu of D.fuel[selected]) if (fu) fmax = Math.max(fmax, fu[0], fu[1], fu[2]);
+    const f8 = "8".repeat(String(fmax).length);
+    E.cSpeed.textContent = "88.8 ft/s"; E.cFuelN.textContent = f8; E.cFuelR.textContent = ` (${f8}–${f8})`;
+    let k = 0, w = card.scrollWidth;
+    while (w > avail && k < KS.length) { card.classList.add(KS[k++]); w = card.scrollWidth; }
+    card.style.width = `${Math.min(w, avail)}px`;
+    [E.cSpeed.textContent, E.cFuelN.textContent, E.cFuelR.textContent] = keep;
+  }
+  function updateHUD(tt) {
+    const fi = Math.max(0, Math.min(D.N - 1, Math.floor(tt)));
+    const ov = D.ov;
+    const ph = (ov.phase || [])[fi], sn = (ov.shift_num || [])[fi];
+    let phase = PH[ph] || "";
+    if (ph === "teleop") phase = sn === 1 ? "TRANSITION SHIFT" : sn >= 2 && sn <= 5 ? `SHIFT ${sn - 1}` : sn === 6 ? "END GAME" : "TELEOP";
+    const timer = (ov.timer_s || [])[fi];
+    const stt = (ov.shift_timer_s || [])[fi];
+    const rs = (ov.red_score || [])[fi], bs = (ov.blue_score || [])[fi];
+    const rf = (ov.red_fuel || [])[fi], bf = (ov.blue_fuel || [])[fi];
+    const ra = (ov.red_arrow || [])[fi] === 1 && (ph === "auto" || ph === "teleop"), ba = (ov.blue_arrow || [])[fi] === 1 && (ph === "auto" || ph === "teleop");
+    let cardKey = "";
+    if (selected) {
+      const p = poses[selected];
+      const fu = D.fuel[selected][fi];
+      cardKey = `${selected}|${(p.sp * FT).toFixed(1)}|${fu ? fu.join(",") : ""}|${p.est}|${p.shooting}`;
+    }
+    const key = [phase, timer, stt, rs, bs, rf, bf, ra, ba, cardKey, Math.floor(tt / 3), about.hidden].join("|");
+    if (key === hudKey && !cardDirty) return;
+    hudKey = key;
+    E.phase.textContent = phase;
+    E.time.textContent = ph === "post" ? "0:00" : fmtClock(timer);
+    E.shift.textContent = ph === "teleop" && sn >= 1 && sn <= 6 && Number.isFinite(+stt) ? `shift ${fmtClock(stt)}` : ph === "post" ? `official ${off.red?.score ?? "–"}–${off.blue?.score ?? "–"}` : "";
+    E.rs.textContent = rs ?? "–"; E.bs.textContent = bs ?? "–";
+    E.rf.textContent = rf ?? "–"; E.bf.textContent = bf ?? "–";
+    E.rh.classList.toggle("on", ra); E.bh.classList.toggle("on", ba);
+    E.rh.textContent = ra ? "HUB ACTIVE" : "HUB OFF"; E.bh.textContent = ba ? "HUB ACTIVE" : "HUB OFF";
+    E.vt.textContent = fmtClock(toSec(tt));
+    if (!about.hidden) {
+      const c = S.count;
+      E.aboutCount.textContent = `Fuel now: ${c.floor[fi]} on the field, ${c.robots[fi]} in robots, ${c.air[fi]} in the air, ` +
+        `${c.hub[fi]} in hubs, ${c.outposts[fi]} in outposts = ${c.total[fi]} of ${TOTAL_FUEL}.`;
+    }
+    if (selected) {
+      const p = poses[selected], r = D.robots[selected];
+      const fu = D.fuel[selected][fi];
+      E.cTeam.textContent = r.team || selected;
+      card.classList.toggle("red", r.alliance === "red");
+      card.classList.toggle("blue", r.alliance !== "red");
+      E.cSlot.textContent = `${r.alliance} ${selected[1]}`;
+      if (cardDirty) layoutCard();
+      E.cSpeed.textContent = `${(p.sp * FT).toFixed(1)} ft/s`;
+      E.cFuelN.textContent = fu ? `${fu[0]}` : "–";
+      E.cFuelR.textContent = fu ? ` (${fu[1]}–${fu[2]})` : "";
+      E.cTrack.textContent = p.est ? "estimated" : "detected";
+      E.cType.textContent = r.type === "low" ? "low (fits under trench)" : "tall";
+      E.cTrack.className = p.est ? "cTrack est" : "cTrack";
+      E.cShoot.hidden = !p.shooting;
+    } else if (cardDirty) layoutCard();
+  }
+
+  // ------------------------------------------------------------------ start state
+  $("loading").hidden = true;
+  if (Number.isFinite(+opts.rate)) setSpeed(+opts.rate);
+  if (opts.time !== undefined && opts.time !== null && Number.isFinite(+opts.time)) t = toFrame(+opts.time);
+  setPlaying(hostClock ? opts.autoplay === true : opts.autoplay !== false);
+  if (opts.select && SLOTS.includes(opts.select)) select(opts.select, "host");
+  if (opts.camera && CAMS.includes(opts.camera)) setCam(opts.camera, 0.01, "host");
+  if (Array.isArray(opts.look) && opts.look.length === 6 && opts.look.every((v) => Number.isFinite(+v))) {
+    const [tx, ty, tz, r, az, pol] = opts.look.map(Number);
+    camMode = "free"; camSel.value = "free"; ctl.follow = null; camAuto = false; lensWide = false;
+    ctl.goTo({ target: [tx, ty, tz], radius: r, az, pol, fov: lensFov() }, 0.01);
+  }
+
+  // ------------------------------------------------------------------ loop
+  let last = performance.now(), lastPct = -1;
+  // perf: log the simulation time at load and, every 5 s, the mean interval between frames and the JS + WebGL
+  // submit time of one frame (scene update + render call)
+  const PERF = !!opts.perf;
+  const pf = { n: 0, work: 0, gap: 0, max: 0, t0: performance.now() };
+  if (PERF) console.log(`[perf] ${status.convertMs != null ? `convert ${status.convertMs} ms, ` : ""}simulate ${simMs.toFixed(0)} ms` + (S.mem ? `, ball keyframes ${S.mem.keyframes} (${(S.mem.bytes / 1e6).toFixed(2)} MB)` : ""));
+  function loop(now) {
+    if (dead) return;
+    const dt = Math.min(0.1, (now - last) / 1000);
+    if (PERF) { pf.gap += now - last; pf.n++; }
+    last = now;
+    const w0 = PERF ? performance.now() : 0;
+    if (playing && !scrubbing && !hostClock) {
+      t += dt * fps * speed;
+      if (t >= tEnd) { t = tEnd; setPlaying(false); }
+      emitTime(false);
+    }
+    updateScene(t);
+    ctl.update(dt);
+    renderer.render(scene, camera);
+    updateHUD(t);
+    if (PERF) {
+      const w = performance.now() - w0;
+      pf.work += w; pf.max = Math.max(pf.max, w);
+      if (now - pf.t0 > 5000) {
+        console.log(`[perf] ${canvas.clientWidth}x${canvas.clientHeight}: frame interval ${(pf.gap / pf.n).toFixed(1)} ms, work ${(pf.work / pf.n).toFixed(2)} ms mean, ${pf.max.toFixed(1)} ms max, ${balls.count} balls drawn`);
+        Object.assign(pf, { n: 0, work: 0, gap: 0, max: 0, t0: now });
+      }
+    }
+    const pct = ((t - tStart) / Math.max(1, tEnd - tStart)) * 100;
+    headpos.style.left = `${pct}%`;
+    if (Math.round(pct) !== lastPct) { lastPct = Math.round(pct); scrub.setAttribute("aria-valuenow", lastPct); }
+    raf = requestAnimationFrame(loop);
+  }
+  raf = requestAnimationFrame(loop);
+
+  Object.assign(handle, {
+    play: () => setPlaying(true),
+    pause: () => setPlaying(false),
+    isPlaying: () => playing,
+    // host clock: called every frame; sets the time the next frame draws (no events, no layout, no allocation)
+    seek: hostClock
+      ? (sec) => { if (!scrubbing && sec === +sec && sec - sec === 0) t = toFrame(sec); }
+      : (sec) => { if (Number.isFinite(+sec)) seekFrame(toFrame(+sec)); },
+    getTime: () => toSec(t),
+    range: { start: toSec(tStart), end: toSec(tEnd) },
+    setRate: (x) => setSpeed(x),
+    getRate: () => speed,
+    cameras,
+    setCamera: (name) => { if (CAMS.includes(name)) setCam(name, 0.9, "host"); },
+    getCamera: () => camMode,
+    select: (s) => select(s || null, "host"),
+    getSelected: () => selected,
+    setLabels: (on) => setLabelsOn(on, "host"),
+    getLabels: () => labelsOn,
+    debugSight,
+    debugInput: () => ({
+      pointers: ctl.pointers.size, gesture: ctl.gesture, touchAction: getComputedStyle(canvas).touchAction,
+      touchScroll: touchScroll(), camera: camMode, az: ctl.az, pol: ctl.pol, radius: ctl.radius, fov: camera.fov, aspect: camera.aspect,
+    }),
+  });
+  ready = true;
+  emitState();
+  emitTime(true);
+  return handle;
+}

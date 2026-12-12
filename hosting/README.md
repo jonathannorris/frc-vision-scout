@@ -1,0 +1,178 @@
+# Hosting
+
+The dashboard is live at **https://frc.jonathannorris.ca** (first deployed 2026-12-04), in the owner's Cloudflare
+account. Public: anyone with the address can open it. It asks search engines not to index it.
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| Page, styles, scripts | Worker `frc-match-tracker`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. |
+| Match data (`/data/*`) | R2 bucket `frc-match-tracker-data` (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
+| Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). The only files served that are not JSON. Published 2026-12-11. |
+| Video | YouTube's embedded player | Never stored on Cloudflare. |
+| 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
+
+There is no `*.workers.dev` address and no preview address; the custom domain is the only way in.
+
+## What "private bucket" does and does not do
+
+The data is served on the site's own hostname, with no `Access-Control-*` headers and
+`Cross-Origin-Resource-Policy: same-origin`, and the Worker answers 403 when `Sec-Fetch-Site`, `Origin` or `Referer`
+says the request comes from another site.
+
+- Stops: another website's scripts reading the data, other sites embedding or hotlinking it, anyone listing or
+  reading the bucket directly.
+- Does not stop: someone fetching `https://frc.jonathannorris.ca/data/...` directly (curl, or the address bar). The
+  site is public, so its data is too. Only a login in front of the site (Cloudflare Access) would stop that.
+
+## Caching
+
+The Worker keeps answers in Cloudflare's cache (Cache API), so R2 is read only when the cache at that location
+does not have the file. The answer header `X-Data-Source` says `cache` or `r2`.
+
+| Request | Lifetime | Why |
+| --- | --- | --- |
+| `/data/index.json` | 60 s | Lists the matches; a publish shows up within a minute. |
+| `/data/<file>?v=<export time>` | 1 year, immutable | The page adds `?v=` from `index.json` (`exported_at` per match, `generated_at` for event files), so a re-export is a new URL. |
+| `/data/season.json?v=<content hash>` | 1 year, immutable | The home page's season numbers; the hash comes from `index.json` (`season.version`), so a rebuild is a new URL. |
+| `/data/season_matches.json?v=<content hash>` | 1 year, immutable | Per-match numbers for the event and team pages; the hash comes from `index.json` (`season_matches.version`). |
+| `/data/library/index.json?v=<content hash>` | 1 year, immutable | The photo library's list of events; the hash comes from `index.json` (`library.version`). |
+| `/data/library/<event>.json?v=<content hash>` | 1 year, immutable | One event's photos and their review status; the hash comes from `library/index.json`. |
+| `/data/library/<event>/<team>/<name>.jpg?v=<hash of the photo>` | 1 year, immutable | A robot photo; `v` (the start of the file's SHA-1) comes from the event's library file. Always answered as `image/jpeg`. |
+| `/data/replay3d/team_types.json?v=<content hash>` | 1 year, immutable | Robot types (low or tall) for the 3D field view; the hash comes from `index.json` (`team_types.version`). |
+| any other `/data/` file | 5 min | `field.json`, or a match file asked for without a version. |
+| a file that does not exist | 60 s | |
+
+Page, styles and scripts are re-checked by the browser on every load (Cloudflare's default for static assets), so a
+deploy shows up at once.
+
+## Deploy the site (after changing `dashboard/`)
+
+```sh
+cd hosting
+wrangler deploy
+```
+
+`wrangler deploy` runs `build.py` first, which copies `index.html`, `style.css` and every script under `js/`
+(sub-folders included, such as `js/replay3d/`) into `public/` and writes `public/_headers` (the
+Content-Security-Policy is taken from `dashboard/server.py`, so local and hosted match; to change the policy, change
+it there). Nothing else in `dashboard/` is published: no Python files, no README. `wrangler deploy --dry-run` shows what would go up.
+
+Wrangler uses the login from `wrangler login` (a browser sign-in; no token is kept in this project).
+
+## Publish data (after an export)
+
+```sh
+python3 hosting/sync.py --dry-run     # check, and list what would be uploaded
+python3 hosting/sync.py               # check, then upload new and changed files; index.json last
+python3 hosting/sync.py --verify      # same, then fetch every file through the site and compare with data/dashboard
+```
+
+- Only `data/dashboard/**/*.json` and the robot photos `data/dashboard/library/<event>/<team>/*.jpg` are uploaded.
+  The Worker serves a `.jpg` only at that depth under `library/`; a `.jpg` anywhere else is refused (404).
+- **Photos.** Each one must be a plain JPEG with no metadata block (no EXIF, comment or other text); one that is not
+  stops the run like any other privacy hit. Photos go up first, 250 at a time through `wrangler r2 bulk put` (about
+  200 a minute: 2,449 photos in 12 minutes), and the bucket's record is saved after every batch, so a run that stops
+  can simply be started again. The sync also stops if a library file lists a photo that is missing or whose `?v=`
+  does not match the file.
+- After a review pass on the photos (only library JSON changes, perhaps a few new photos):
+  `python3 hosting/sync.py --changed-only --verify`.
+- **Privacy check first.** Every file is scanned for The Blue Alliance key (compared with `.tba_key`, never
+  printed), email addresses, private IP addresses, MAC addresses and home or local paths. One hit stops the run
+  before anything is uploaded. `--check-only` runs just this; `--show-matches` prints what matched.
+- `--verify` asks for each file the way the page does (`?v=` taken from the new index) and fails if the site
+  serves anything else. To check a match file by hand, add its `?v=<exported_at>` from `index.json`: the same
+  address without `?v=` is cached for 5 minutes, so it can show the previous export for that long after a sync.
+  The page never asks for a match file without `?v=`.
+- Nothing is deleted unless `--prune` is given (it lists the files and asks).
+- `--hold-unchecked` leaves out matches where a team was named by software alone (automatic read, elimination,
+  fill) or an alliance is flagged for a check, and uploads an index without them. Off by default: such matches are
+  published; the dashboard gives those teams a small grey "A" mark in headings and tables.
+  With matches held back, `season.json` is left out too (it was built from every match), and the home page says
+  the season numbers are not available. The photo library is left out as well, for the same reason.
+- `season.json`, `season_matches.json` and `index.json` must be written together (`write_index()` does all three);
+  the sync stops if either season file, `library/index.json` or `replay3d/team_types.json` is not the version the
+  index names. A rebuild that changes nothing keeps the
+  version, so the page keeps the copy it has; `--verify` reports that as ok ("same content and version").
+- `--force` uploads everything again.
+- `--changed-only` privacy-checks and verifies only the files that differ from the last upload (the bucket's own
+  record, `_sync/manifest.json`), plus `index.json`. A one-match correction takes about half a minute this way; a
+  full run reads and re-fetches all 1.5 GB and takes about 25 minutes. Every file already in the bucket passed the
+  check when it went up. Use the full run after a change to the check itself, or when in doubt.
+- The bucket's `_sync/manifest.json` records what was uploaded (hashes); the Worker never serves names starting
+  with `_`.
+- Each JSON file is one `wrangler r2 object put` (2-3 s). Fine for tens of files; for an event of hundreds, an
+  S3-compatible tool with a token limited to this bucket would be faster (not set up). Photos use
+  `wrangler r2 bulk put` instead, with the same `wrangler login` and no token.
+
+## Add a finished event from the batch PC
+
+The all-events batch runs on the SteamOS PC and writes its exports to that PC's `data/dashboard`. To bring an event
+to this Mac and publish it (only after the batch session says the event is finished):
+
+```sh
+.venv/bin/python hosting/add_event.py 2026onwel 2026oncmp   # copy from the PC, event files, index
+python3 hosting/sync.py --dry-run                           # privacy check, list
+python3 hosting/sync.py --verify                            # upload, then compare every file through the site
+```
+
+- `--skip <match id>...` leaves those match folders uncopied (a match held for review, or a live export that must
+  not be replaced by the PC's older copy). A skipped folder already on the Mac stays in the index; one that is not
+  here stays out.
+- `add_event.py` copies only `<event>_<match>/frames.json` and `meta.json` (rsync over ssh, read only on the PC,
+  about 2 MB a match), wakes the PC if it is asleep, and never matches another event's folders (`2026oncmp` does not
+  pick up `2026oncmp1_*`).
+- It then writes `data/dashboard/tba/<event>.json` on the Mac with the project's own Blue Alliance client (the key
+  stays in `.tba_key` here; the PC has none, so its copy of that file has no teams, rankings or ratings) and rebuilds
+  `index.json` with the project's `write_index()`, which lists every match folder in `data/dashboard`.
+- It also fetches the events' public Statbotics ratings into `data/dashboard/statbotics/` (no key; `--no-statbotics`
+  skips it; a failed fetch is reported and does not stop the run). The season file is built from those files, and
+  they are published with everything else.
+- The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
+  At about 2 MB a match that is 1.4 GB for 727 matches and roughly 2 GB for 1,000.
+- Uploads take 2-3 s a file: Niagara (69 matches, 138 files) took about 6 minutes.
+
+## Roll back
+
+- **Site code:** `cd hosting && wrangler rollback` (previous version), or `wrangler versions list` and
+  `wrangler rollback <version-id>`.
+- **Match list:** each sync keeps the index it replaces as `_history/index.<time>.json` in the bucket. To put one
+  back: `wrangler r2 object get frc-match-tracker-data/_history/index.<time>.json --file old.json --remote`, then
+  `wrangler r2 object put frc-match-tracker-data/index.json --file old.json --content-type application/json --remote`.
+- **Match files** are replaced in place (the exporter does not write hash-named files yet), so the bucket holds no
+  older copy. Roll back by re-exporting from `data/out` and running `sync.py`.
+- **Take the site offline:** `cd hosting && wrangler delete` removes the Worker and its address; the bucket and its
+  data stay.
+
+## Cost, alerts and the spend cap
+
+At today's size (727 matches, 1,460 MB, 4,501 published files on 2026-12-11, of which 3,008 are robot photos totalling 20 MB, plus 64 unlisted offseason files still stored; about 2 MB a match) everything is inside Cloudflare's free allowances: R2 gives 10 GB
+stored, 1 million writes and 10 million reads a month; static assets are free. A first visit makes 4 Worker
+requests plus one per event (index, field, one file per event, and the match's two files); later matches make 2
+each. The Teams view fetches one small file per match the team played (21 for a team with 21 matches).
+
+- **Budget alerts** (email only, they do not stop anything): $10 and $50 per billing period. Cloudflare dashboard,
+  Manage Account, Billing, Billable Usage.
+- **Spend cap:** Manage Account, Billing, Spend limits can put a hard cap on Workers. R2 has no hard cap; the
+  alerts are its only control.
+- On the Workers Free plan the Worker stops answering after 100,000 requests in a day (the page still loads; data
+  requests fail until the next day), which also bounds R2 reads.
+
+## Not done / to know
+
+- The dashboard footer links to two Claude artifacts (pipeline architecture, hosting plan) that are private;
+  visitors cannot open them until they are shared.
+- YouTube's embedded-player rules and The Blue Alliance's terms for republishing results have not been checked
+  (see the hosting plan).
+- To put a login in front of the site later: Cloudflare Zero Trust, Access, add an application for
+  `frc.jonathannorris.ca`.
+
+## Files
+
+```
+hosting/wrangler.jsonc   Worker name, address, assets folder, bucket binding
+hosting/src/worker.js    serves /data/* from the bucket: other-site refusal, cache, lifetimes
+hosting/build.py         dashboard/ -> public/ (allowlist) and public/_headers
+hosting/sync.py          privacy check and upload of data/dashboard/
+hosting/add_event.py     copy a finished event from the batch PC, write its event file, rebuild the index
+hosting/public/          build output (generated; do not edit)
+```

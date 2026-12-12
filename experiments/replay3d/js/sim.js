@@ -1,0 +1,704 @@
+// Match data (measured) and everything derived from it here (inferred heading, simulated fuel).
+//
+// MEASURED (from the video, via the replay file): robot positions per frame and whether each frame was detected or
+// estimated, launch bursts, each detected launch (when, from which robot or human player, hub / pass / unknown, fitted
+// landing point), the broadcast score bar (clock, phase, shifts, scores, fuel counters, which hub counts) and the
+// per-robot running fuel estimate.
+// INFERRED here: heading (direction of travel, smoothed, held when slow; turned toward the target while launching);
+// robot type (tall / low, from the team's measured trench passes over all its matches, see build_data.py); a launch
+// the software classed as a hub shot is drawn as a pass when the robot was outside its own ALLIANCE ZONE (G407).
+// SIMULATED here: fuel on the floor, pick-ups, how much each robot carries, the outpost stock, fuel leaving the hubs,
+// and the ball physics (bounces, rolling, bumpers shoving balls; see physics.js).
+// The simulation conserves fuel: 504 balls all match, none created, none lost.
+import { createFloor } from "./physics.js";
+
+export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
+export const IN = 0.0254;
+export const G = 9.81;
+export const BALL_R = (5.91 * IN) / 2;           // FUEL: 5.91 in foam ball [manual 5.10.1]
+// generic robot: 27 x 27 in frame (perimeter 108 in <= 110 in, R104) + 3.5 in bumpers (<= 4 in, R403)
+export const ROBOT_FRAME = 27 * IN;
+export const BUMPER_T = 3.5 * IN;
+export const ROBOT_HALF = ROBOT_FRAME / 2 + BUMPER_T; // 0.432 m: half of the outer bumper square
+export const PRELOAD = 8;                         // at most 8 FUEL per robot at the start (G303-I); assumed full
+// Two generic robot types (assumed numbers, not measured): a tall robot near the 30 in height limit (R107) and a low
+// robot under the 22.25 in TRENCH clearance [manual 5.6; drawing FE-2026 sheet 4]. Capacity = what the model's hopper
+// holds; intake rate = balls per second it can take in while collecting.
+export const ROBOT_TYPES = {
+  tall: { cap: 48, rate: 18, height: 29.5 * IN, shooterZ: 0.72 },
+  low: { cap: 24, rate: 14, height: 21.5 * IN, shooterZ: 0.50 },
+};
+export const TOTAL_FUEL = 504;                    // [6.3.4]
+export const CHUTE_START = 24;                    // FUEL in each OUTPOST chute at the start [6.3.4 B]
+export const DEPOT_START = 24;                    // FUEL in each DEPOT [6.3.4 A]
+export const NEUTRAL_START = 360;                 // remainder in the NEUTRAL ZONE with full preloads [6.3.4 D]
+export const HUB_TOP_Z = 72 * IN;                 // top of the HUB opening [manual 5.4; GE-26300 sheet 4: 72.000]
+export const HUB_EXIT_Z = 35 * IN;                // centre of the four exit openings (est. from GE-26300 sheet 4)
+
+// ---------------------------------------------------------------------------------------------- helpers
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+
+// change points [[frame, value], ...] -> array over frames 0..N-1
+export function expand(cp, N, fill = null) {
+  const out = new Array(N).fill(fill);
+  if (!cp) return out;
+  for (let k = 0; k < cp.length; k++) {
+    const [f, v] = cp[k];
+    const end = k + 1 < cp.length ? cp[k + 1][0] : N;
+    for (let i = Math.max(0, f); i < end && i < N; i++) out[i] = v;
+  }
+  return out;
+}
+
+export const allianceOf = (src) => (src.startsWith("HP_") ? src.slice(3) : src[0] === "R" ? "red" : "blue");
+
+// ---------------------------------------------------------------------------------------------- geometry
+export function makeGeo(field) {
+  const L = field.length, W = field.width;
+  const bumps = field.elements.filter((e) => e.kind === "bump").map((e) => {
+    const xs = e.poly.map((p) => p[0]), ys = e.poly.map((p) => p[1]);
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), alliance: e.alliance };
+  });
+  const box = (name) => {
+    const e = field.elements.find((q) => q.name === name);
+    const xs = e.poly.map((p) => p[0]), ys = e.poly.map((p) => p[1]);
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  };
+  const BUMP_H = 6.513 * IN, BUMP_RUN = 20 * IN; // height [manual 5.5]; ramp run estimated (15 deg ramps)
+  const zb = field.zone_bounds;
+  const geo = {
+    L, W, cx: field.center_x, cy: W / 2, field,
+    hub: { red: field.hub.red, blue: field.hub.blue }, HUB_HALF: (47 * IN) / 2,
+    hubBox: { red: box("red_hub"), blue: box("blue_hub") },
+    towerBox: { red: box("red_tower"), blue: box("blue_tower") },
+    depotBox: { red: box("red_depot"), blue: box("blue_depot") },
+    outpost: field.outpost, bumps, BUMP_H, BUMP_RUN,
+    zb, ownZone: { blue: zb.blue_alliance_zone, red: zb.red_alliance_zone },
+    // +1: toward higher x. The HUB's back (net, exits) faces the NEUTRAL ZONE.
+    toNeutral: { blue: 1, red: -1 },
+  };
+  geo.groundZ = (x, y) => {
+    let z = 0;
+    for (const b of bumps) {
+      if (x <= b.x0 || x >= b.x1 || y <= b.y0 || y >= b.y1) continue;
+      const d = Math.min(x - b.x0, b.x1 - x);
+      z = Math.max(z, BUMP_H * Math.min(1, d / BUMP_RUN));
+    }
+    return z;
+  };
+  geo.inHub = (x, y, m = 0) => {
+    for (const al of ["red", "blue"]) {
+      const b = geo.hubBox[al];
+      if (x > b.x0 - m && x < b.x1 + m && y > b.y0 - m && y < b.y1 + m) return al;
+    }
+    return null;
+  };
+  // G407: a robot may only launch into its HUB while its BUMPERS are partially or fully within its ALLIANCE ZONE
+  geo.inOwnZone = (al, x) => (al === "blue" ? x - ROBOT_HALF < zb.blue_alliance_zone[1] : x + ROBOT_HALF > zb.red_alliance_zone[0]);
+  geo.wallX = (al) => (al === "blue" ? 0 : L);
+  // DRIVER STATIONS along each ALLIANCE WALL [manual 5.9, Figure 5-14; drawing FE-2026 rev B sheets 3 and 7]. From the
+  // guardrail at the OUTPOST end: the OUTPOST up to the first driver station support (49.84 in), DRIVER STATION 3, the
+  // TOWER WALL (49.25 in [5.8], centred 26.22 + 121.25 = 147.47 in from that guardrail, sheet 3; its edges are
+  // 5.13 in beyond the 39.0 in TOWER BASE, sheet 7), DRIVER STATION 2, DRIVER STATION 1 at the DEPOT end. The drawings
+  // give no edge between stations 1 and 2: the 145.59 in from the TOWER WALL to the far guardrail is split equally
+  // (est.). Station 3 comes out 73.01 in wide, stations 1 and 2 72.80 in.
+  {
+    const OUT = 49.84 * IN, TWC = 147.47 * IN, TWW = 49.25 * IN, t0 = TWC - TWW / 2, t1 = TWC + TWW / 2, mid = (t1 + W) / 2;
+    geo.stations = {};
+    for (const al of ["red", "blue"]) {
+      const dir = field.outpost[al].y < W / 2 ? 1 : -1, e = dir > 0 ? 0 : W;
+      const span = (a, b) => { const p = e + dir * a, q = e + dir * b; return { y0: Math.min(p, q), y1: Math.max(p, q), yc: (p + q) / 2 }; };
+      geo.stations[al] = { 1: span(mid, W), 2: span(t1, mid), 3: span(OUT, t0), tower: span(t0, t1), outpost: span(0, OUT) };
+    }
+  }
+  return geo;
+}
+
+// ---------------------------------------------------------------------------------------------- decode
+export function decode(m, geo) {
+  const fps = m.fps, f0 = m.f0, N = m.frames;
+  // robots are copied: decode never changes the object it is given (the same data can be mounted twice)
+  const robots = {};
+  for (const s of SLOTS) {
+    const r = { ...((m.robots || {})[s] || {}) };
+    r.alliance = r.alliance || (s[0] === "R" ? "red" : "blue");
+    r.type = r.type === "low" ? "low" : "tall"; r.spec = ROBOT_TYPES[r.type];
+    robots[s] = r;
+  }
+  const D = { id: m.id, label: m.label, event: m.event, fps, f0, N, raw: m, geo, robots, events: m.events || {} };
+  // A robot with no measured track (the site has matches where none was tracked) is parked 3 m behind its own driver
+  // station, out of everything, and left out of the view, the launches and the shots given to robots (D.absent).
+  const tracksIn = m.tracks || {};
+  const nMax = Math.max(0, ...SLOTS.map((s) => (tracksIn[s] && tracksIn[s].n) || 0));
+  D.n = nMax > 0 ? nMax : Math.max(1, N - f0);
+  D.f1 = f0 + D.n - 1;
+  D.absent = {};
+  D.tracks = {};
+  for (const s of SLOTS) {
+    const t = tracksIn[s];
+    if (!t || !t.n) {
+      const n = D.n, al = robots[s].alliance, x = new Float32Array(n), y = new Float32Array(n);
+      x.fill(al === "blue" ? -3 : geo.L + 3);
+      y.fill(geo.stations[al][+s[1]].yc);
+      D.tracks[s] = { x, y, est: new Uint8Array(n).fill(1), sp: new Float32Array(Math.ceil(n / 3)), n };
+      D.absent[s] = true;
+      continue;
+    }
+    const n = t.n;
+    const x = new Float32Array(n), y = new Float32Array(n);
+    let ax = 0, ay = 0;
+    for (let i = 0; i < n; i++) { ax += t.x[i]; ay += t.y[i]; x[i] = ax / 100; y[i] = ay / 100; }
+    const est = new Uint8Array(n);
+    for (const [a, b] of t.est) for (let f = a; f < b; f++) if (f - f0 >= 0 && f - f0 < n) est[f - f0] = 1;
+    const sp = Float32Array.from(t.sp, (v) => v / 100);
+    D.tracks[s] = { x, y, est, sp, n };
+  }
+  D.shoot = {};
+  D.shootRuns = {};
+  for (const s of SLOTS) {
+    const a = new Uint8Array(N);
+    for (const [p, q] of (m.shooting && m.shooting[s]) || []) for (let f = p; f < q && f < N; f++) a[f] = 1;
+    D.shoot[s] = a;
+    D.shootRuns[s] = (m.shooting && m.shooting[s]) || [];
+  }
+  const F = (m.launches && m.launches.fields) || [];
+  D.launches = ((m.launches && m.launches.rows) || []).map((r) => {
+    const o = {};
+    F.forEach((k, i) => (o[k] = r[i]));
+    const cm = (v) => (v === null || v === undefined ? null : v / 100);
+    return { lf: o.launch_frame, ef: o.end_frame, src: o.src, att: !!o.attributed, tgt: o.target,
+      lx: cm(o.launch_x_cm), ly: cm(o.launch_y_cm), dx: cm(o.land_x_cm), dy: cm(o.land_y_cm), conf: o.conf,
+      al: allianceOf(o.src), hp: o.src.startsWith("HP_") };
+  }).filter((L) => L.hp || (SLOTS.includes(L.src) && !D.absent[L.src]));
+  classifyLaunches(D);
+  const ov = {};
+  for (const k of Object.keys(m.overlay || {})) {
+    ov[k] = expand(m.overlay[k], N);
+    // the score bar disappears after the match: keep showing the last scores
+    if (/_(score|fuel)$/.test(k)) { let last = null; for (let i = 0; i < N; i++) { if (ov[k][i] === null) ov[k][i] = last; else last = ov[k][i]; } }
+  }
+  D.ov = ov;
+  D.fuel = {};
+  for (const s of SLOTS) {
+    const cp = (m.fuel && m.fuel[s]) || [];
+    D.fuel[s] = expand(cp.map((r) => [r[0], r[1] === null ? null : [r[1], r[2], r[3]]]), N);
+  }
+  computeHeadings(D);
+  return D;
+}
+
+// Decide what each launch is in the view and where it comes down.
+//   kind "h": into the own HUB. Only from a robot inside its own ALLIANCE ZONE (G407) or a human player throw the
+//             software classed as a hub shot.
+//   kind "p" / "u": comes down on the carpet at (tx, ty). A robot hub shot from outside its own zone becomes a pass
+//             (conv = true): it lands at the fitted landing point when that is plausible (on the carpet, clear of
+//             both hubs, on the robot's own half), otherwise in the robot's own alliance zone beyond its hub.
+function classifyLaunches(D) {
+  const g = D.geo, rng = mulberry32(27);
+  const plausible = (L, own) => {
+    if (L.dx === null || L.dy === null) return false;
+    if (L.dx < 0.15 || L.dx > g.L - 0.15 || L.dy < 0.15 || L.dy > g.W - 0.15) return false;
+    if (g.inHub(L.dx, L.dy, 0.3)) return false;
+    return !own || (L.al === "blue" ? L.dx < g.cx : L.dx > g.cx);
+  };
+  for (const L of D.launches) {
+    L.kind = L.tgt === "h" ? "h" : L.tgt === "p" ? "p" : "u";
+    L.conv = false;
+    if (!L.hp) {
+      const T = D.tracks[L.src], i = clamp(L.lf - D.f0, 0, T.n - 1);
+      L.rx = T.x[i]; L.ry = T.y[i];
+      if (L.kind === "h" && !g.inOwnZone(L.al, T.x[i])) { L.kind = "p"; L.conv = true; }
+    }
+    if (L.kind === "h") { [L.tx, L.ty] = g.hub[L.al]; continue; }
+    if (plausible(L, L.conv)) { L.tx = L.dx; L.ty = L.dy; L.fitLand = true; continue; }
+    if (L.conv || L.kind === "p") {
+      // toward the own alliance zone: past the own hub, inside the zone
+      const [hx, hy] = g.hub[L.al], z = g.ownZone[L.al], sx = L.al === "blue" ? -1 : 1;
+      const ox = L.hp ? g.wallX(L.al) : L.rx, oy = L.hp ? g.outpost[L.al].y : L.ry;
+      let dx = hx - ox, dy = hy - oy;
+      const dl = Math.hypot(dx, dy) || 1;
+      dx /= dl; dy /= dl;
+      if (dx * sx < 0.3) { dx = 0.3 * sx; }
+      const r = g.HUB_HALF + 1.0 + rng() * 1.8;
+      L.tx = clamp(hx + dx * r, Math.min(...z) + 0.5, Math.max(...z) - 0.5);
+      L.ty = clamp(hy + dy * r + (rng() - 0.5) * 1.2, 0.4, g.W - 0.4);
+      continue;
+    }
+    // unknown without a usable landing point: 3 m ahead of the robot (heading is not known yet: toward the target hub)
+    const [hx, hy] = g.hub[L.al], ox = L.hp ? g.wallX(L.al) : L.rx, oy = L.hp ? g.outpost[L.al].y : L.ry;
+    const a = Math.atan2(hy - oy, hx - ox);
+    L.tx = clamp(ox + Math.cos(a) * 3, 0.2, g.L - 0.2); L.ty = clamp(oy + Math.sin(a) * 3, 0.2, g.W - 0.2);
+    if (g.inHub(L.tx, L.ty, 0.3)) { L.tx = ox + Math.cos(a) * 1.5; L.ty = oy + Math.sin(a) * 1.5; }
+  }
+}
+
+// robot pose at fractional frame t (absolute video frame)
+export function poseAt(D, s, t) {
+  const T = D.tracks[s];
+  let i = t - D.f0;
+  if (i < 0) i = 0;
+  if (i > T.n - 1) i = T.n - 1;
+  const i0 = Math.floor(i), i1 = Math.min(T.n - 1, i0 + 1), u = i - i0;
+  const h = T.head[i0] + (T.head[i1] - T.head[i0]) * u;
+  const si = i / 3, s0 = Math.min(T.sp.length - 1, Math.floor(si)), s1 = Math.min(T.sp.length - 1, s0 + 1);
+  return {
+    x: T.x[i0] + (T.x[i1] - T.x[i0]) * u, y: T.y[i0] + (T.y[i1] - T.y[i0]) * u, h,
+    est: T.est[i0] === 1, sp: T.sp[s0] + (T.sp[s1] - T.sp[s0]) * (si - s0), i: i0,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------- heading (inferred)
+const targetPoint = (D, L) => [L.tx, L.ty];
+
+function computeHeadings(D) {
+  const fps = D.fps, f0 = D.f0, K = 4, SMOOTH = 7;
+  for (const s of SLOTS) {
+    const T = D.tracks[s], n = T.n, al = D.robots[s].alliance;
+    const aim = new Float32Array(n).fill(NaN);
+    const mine = D.launches.filter((L) => L.src === s);
+    // while in a launch burst: face the target of the nearest launch of this robot (own hub if none)
+    for (const [a, b] of D.shootRuns[s]) {
+      const near = mine.filter((L) => L.lf >= a - 10 && L.lf <= b + 10);
+      for (let f = a; f < b; f++) {
+        const i = f - f0;
+        if (i < 0 || i >= n) continue;
+        let best = null, bd = 1e9;
+        for (const L of near) { const d = Math.abs(L.lf - f); if (d < bd) { bd = d; best = L; } }
+        const p = best ? targetPoint(D, best) : D.geo.hub[al];
+        aim[i] = Math.atan2(p[1] - T.y[i], p[0] - T.x[i]);
+      }
+    }
+    for (const L of mine) {
+      const p = targetPoint(D, L);
+      for (let f = L.lf - 15; f <= L.lf + 5; f++) {
+        const i = f - f0;
+        if (i < 0 || i >= n) continue;
+        aim[i] = Math.atan2(p[1] - T.y[i], p[0] - T.x[i]);
+      }
+    }
+    const tgt = new Float32Array(n);
+    let prev = NaN;
+    for (let i = 0; i < n; i++) {
+      let d = aim[i];
+      if (Number.isNaN(d)) {
+        const a = Math.max(0, i - K), b = Math.min(n - 1, i + K);
+        const dt = (b - a) / fps;
+        const vx = (T.x[b] - T.x[a]) / dt, vy = (T.y[b] - T.y[a]) / dt;
+        if (Math.hypot(vx, vy) > 0.35) d = Math.atan2(vy, vx);
+      }
+      tgt[i] = Number.isNaN(d) ? prev : d;
+      if (!Number.isNaN(d)) prev = d;
+    }
+    // before the first known direction: face away from the own alliance wall
+    const firstOk = tgt.findIndex((v) => !Number.isNaN(v));
+    const start = firstOk >= 0 ? tgt[firstOk] : al === "red" ? Math.PI : 0;
+    for (let i = 0; i < n && Number.isNaN(tgt[i]); i++) tgt[i] = start;
+    // unwrap, then a centred moving average (no lag, no change of position)
+    const u = new Float64Array(n);
+    u[0] = tgt[0];
+    for (let i = 1; i < n; i++) u[i] = u[i - 1] + wrap(tgt[i] - u[i - 1]);
+    const c = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) c[i + 1] = c[i] + u[i];
+    const head = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - SMOOTH), b = Math.min(n - 1, i + SMOOTH);
+      head[i] = (c[b + 1] - c[a]) / (b - a + 1);
+    }
+    T.head = head;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- simulation
+// Everything below is a simulation kept consistent with the measured launches and score bar, and with the fuel count:
+// every ball is on the carpet, in a robot, in the air, inside a hub or in an outpost (chute / corral) at all times.
+//
+// Rules used (the manual where it says so, otherwise assumptions):
+//  - start: 8 preloaded per robot, 24 per depot, 24 per outpost chute, 360 in the neutral zone [6.3.4]
+//  - a robot takes in a ball it drives over on its intake side while it is collecting: it collects when it has fewer
+//    balls than it will launch in the next LOOKAHEAD seconds (its detected launches plus score-bar fuel given to it)
+//    plus 3, up to its type's capacity, at its type's intake rate. The intake test runs first each frame; any ball
+//    the robot does not take is a solid obstacle its bumpers shove (physics.js)
+//  - a robot at its own outpost is fed from the chute (G425 A) while it is collecting
+//  - a ball that ends up in the outpost's floor opening goes to that outpost's stock (G405 exception, G427)
+//  - a launch takes one carried ball. With none carried: the nearest ball on the carpet within TAKE_R (it rolls in);
+//    with none there either, the launch is drawn faint ("unsourced") and vanishes: it adds nothing anywhere
+//  - a human-player throw takes one ball from the outpost stock; with none there, the nearest ball on the carpet within
+//    HP_BACK_R of the outpost (pushed back in through the floor opening), else one from an own robot parked at the
+//    outpost (it fed the corral); otherwise it is drawn faint like an unsourced launch
+//  - a ball that goes into a hub leaves it after 0.7-1.5 s through one of four exits on the neutral-zone side [5.4]
+//  - a detected hub shot that no score-bar count matches, arriving while its hub counts, is a miss: off the rim
+//  - passes, misses and hub exits come down with their arrival speed and then bounce, roll and rest (physics.js)
+//  - score-bar fuel no detected launch accounts for: one ball from a robot of that alliance inside its own alliance
+//    zone (one that is launching first, else the nearest to the hub); if none has a ball, the count only flashes
+export const LOOKAHEAD_S = 40;
+export const TAKE_R = 5.0;
+export const INTAKE_REACH = 0.35;                 // how far ahead of the bumper the intake grabs (assumed)
+export const HP_BACK_R = 4.0;                     // a ball this close to an empty outpost is taken back in (assumed)
+export const OUTPOST_FEED_RATE = 6;               // balls per second through the chute door (assumed)
+
+export function simulate(D) {
+  const g = D.geo, fps = D.fps, f0 = D.f0, n = D.n, N = D.N;
+  const rng = mulberry32(2026);
+  const fEnd = f0 + n - 1;
+  const S = { lives: [], flights: [], contacts: [], hop: {}, chute: { red: new Int16Array(N), blue: new Int16Array(N) },
+    hubFlash: { red: [], blue: [] }, stats: {}, count: {} };
+  const cnt = { floor: new Int16Array(N), air: new Int16Array(N), hub: new Int16Array(N), robots: new Int16Array(N), outposts: new Int16Array(N) };
+  S.count = cnt;
+
+  // ---- flight geometry
+  const hubXY = (al) => g.hub[al];
+  const nearHubPath = (x0, y0, x1, y1) => {
+    for (const al of ["red", "blue"]) {
+      const [hx, hy] = g.hub[al];
+      const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy || 1;
+      const u = clamp(((hx - x0) * dx + (hy - y0) * dy) / l2, 0, 1);
+      if (Math.hypot(x0 + u * dx - hx, y0 + u * dy - hy) < g.HUB_HALF + 0.6) return true;
+    }
+    return false;
+  };
+  function makeFlight(src, al, hp, lf, kind, tx, ty, obsT) {
+    let x0, y0, z0;
+    if (hp) {
+      const o = g.outpost[al];
+      x0 = al === "red" ? g.L + 0.35 : -0.35; y0 = o.y; z0 = 1.9; // behind the alliance wall at the outpost
+    } else {
+      const p = poseAt(D, src, lf);
+      const sz = D.robots[src].spec.shooterZ;
+      x0 = p.x - Math.cos(p.h) * 0.08; y0 = p.y - Math.sin(p.h) * 0.08; z0 = sz + g.groundZ(p.x, p.y);
+    }
+    let x1 = tx, y1 = ty, z1;
+    if (kind === "h" || kind === "m") z1 = HUB_TOP_Z + BALL_R;   // ends as it drops through the opening (or hits the rim)
+    else {
+      x1 = clamp(x1, 0.12, g.L - 0.12); y1 = clamp(y1, 0.12, g.W - 0.12);
+      z1 = BALL_R + g.groundZ(x1, y1);
+    }
+    const d = Math.hypot(x1 - x0, y1 - y0);
+    const atHub = kind === "h" || kind === "m";
+    let H = atHub ? clamp(2.5 + 0.1 * d, 2.6, 3.8) : clamp(1.6 + 0.18 * d, 2.0, 5.0);
+    if (!atHub && nearHubPath(x0, y0, x1, y1)) H = Math.max(H, 3.7); // over the hub and its 120 in net
+    const apex = Math.max(H, z0 + 0.3, z1 + 0.3);
+    const vzH = Math.sqrt(2 * G * (apex - z0));
+    const TH = (vzH + Math.sqrt(Math.max(0, vzH * vzH - 2 * G * (z1 - z0)))) / G;
+    const Ts = obsT ? clamp(obsT, TH * 0.9, TH * 1.25) : TH;
+    const vz = (z1 - z0 + 0.5 * G * Ts * Ts) / Ts;
+    return { lf, T: Ts * fps, Ts, x0, y0, z0, x1, y1, z1, vz, kind, al, src, hp };
+  }
+
+  // Scoring shots do not all drop through the centre of the opening: each one ends at its own point inside the
+  // hexagon (simulated; nothing measures where a ball enters). The spread is wider along the shot than across it and
+  // stays 0.40 m from the centre, so the ball clears the rim (41.93 in across the flats). It has its own seed and only
+  // moves the drawn end point: flight times, the pairing with the score bar and the ball physics are unchanged.
+  const rngHub = mulberry32(72);
+  const bell = () => rngHub() + rngHub() + rngHub() - 1.5;   // roughly normal, sd 0.5
+  function scatterHub(F) {
+    let ux = F.x1 - F.x0, uy = F.y1 - F.y0;
+    const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+    let a = bell() * 0.42, b = bell() * 0.30;                  // along the shot, across it (m)
+    const r = Math.hypot(a, b);
+    if (r > 0.40) { a *= 0.40 / r; b *= 0.40 / r; }
+    F.x1 += ux * a - uy * b; F.y1 += uy * a + ux * b;
+    return F;
+  }
+
+  // ---- 1. detected launches
+  const launches = [];
+  for (const L of D.launches) {
+    if (L.lf < f0 || L.lf >= fEnd) continue;
+    const F = makeFlight(L.src, L.al, L.hp, L.lf, L.kind, L.tx, L.ty, (L.ef - L.lf) / fps);
+    F.L = L; F.conv = L.conv;
+    if (F.kind === "h") scatterHub(F);
+    launches.push(F);
+  }
+  launches.sort((a, b) => a.lf - b.lf);
+
+  // ---- 2. score-bar fuel: match each counted ball to a detected hub arrival; the rest is given to a robot in its zone
+  const unseen = [];
+  for (const al of ["red", "blue"]) {
+    const arr = launches.filter((F) => F.kind === "h" && F.al === al).map((F) => ({ f: F.lf + F.T, used: false, F })).sort((a, b) => a.f - b.f);
+    const cp = (D.raw.overlay && D.raw.overlay[`${al}_fuel`]) || [];
+    let last = 0;
+    for (const [f, v] of cp) {
+      if (v === null) continue;
+      for (let k = 0; k < v - last; k++) {
+        S.hubFlash[al].push(f);
+        // the earliest unused detected arrival from 1.5 s after to 2.5 s before the count (keeps the order of a burst)
+        let best = null;
+        for (const a of arr) { if (a.used) continue; const dd = f - a.f; if (dd >= -45 && dd <= 75) { best = a; break; } }
+        if (best) best.used = true; else unseen.push({ f, al });
+      }
+      if (v > last) last = v;
+    }
+    // a detected hub shot no score-bar count matches, arriving while its hub counts, is drawn as a miss: it hits the
+    // rim and drops to the carpet (decided by the measured score bar, never by the physics)
+    for (const a of arr) {
+      if (a.used) continue;
+      const fa = clamp(Math.round(a.f), 0, N - 1), ph = (D.ov.phase || [])[fa], arrow = D.ov[`${al}_arrow`];
+      const counting = (ph === "auto" || ph === "teleop") && (!arrow || arrow[fa] === 1);
+      if (!counting) { S.stats.inactiveIn = (S.stats.inactiveIn || 0) + 1; continue; }
+      const F = a.F, [hx, hy] = g.hub[al];
+      let ux = hx - F.x0, uy = hy - F.y0;
+      const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+      const nearSide = rng() < 0.65;
+      const th = Math.atan2(nearSide ? -uy : uy, nearSide ? -ux : ux) + (rng() - 0.5) * 1.2;
+      const c = Math.cos(th), sn = Math.sin(th);
+      const rf = (41.93 * IN) / Math.sqrt(3);
+      const r = Math.max(rf + BALL_R + 0.01, (g.HUB_HALF + BALL_R + 0.01) / Math.max(Math.abs(c), Math.abs(sn)));
+      const M = makeFlight(F.src, al, F.hp, F.lf, "m", hx + c * r, hy + sn * r, F.L ? (F.L.ef - F.L.lf) / fps : null);
+      Object.assign(F, M, { L: F.L, conv: F.conv, miss: true, rimN: [c, sn], near: nearSide });
+    }
+  }
+  // who most likely launched it: in its own zone, launching, else nearest to the hub (decided now for the look-ahead)
+  const inZoneRobots = (al, f) => SLOTS.filter((s) => D.robots[s].alliance === al && !D.absent[s]).map((s) => {
+    const p = poseAt(D, s, f), [hx, hy] = hubXY(al);
+    return { s, p, ok: f >= f0 && f <= fEnd && g.inOwnZone(al, p.x), shooting: D.shoot[s][clamp(f, 0, N - 1)] === 1 || D.shoot[s][clamp(f - 20, 0, N - 1)] === 1, d: Math.hypot(p.x - hx, p.y - hy) };
+  }).filter((q) => q.ok).sort((a, b) => (b.shooting - a.shooting) || (a.d - b.d));
+  for (const u of unseen) {
+    u.lf = Math.round(u.f - 1.1 * fps);       // launched ~1.1 s before it was counted
+    const c = inZoneRobots(u.al, u.lf);
+    u.pre = c.length ? c[0].s : null;
+  }
+
+  // ---- demand per robot (look-ahead for collecting)
+  const needs = {};
+  SLOTS.forEach((s) => (needs[s] = []));
+  for (const F of launches) if (!F.hp) needs[F.src].push(F.lf);
+  for (const u of unseen) if (u.pre) needs[u.pre].push(u.lf);
+  const needCum = {};
+  for (const s of SLOTS) {
+    const a = new Int32Array(N + 1);
+    for (const f of needs[s]) if (f >= 0 && f < N) a[f + 1]++;
+    for (let f = 0; f < N; f++) a[f + 1] += a[f];
+    needCum[s] = a;
+  }
+  const LOOK = Math.round(LOOKAHEAD_S * fps);
+  const demand = (s, f) => needCum[s][Math.min(N, f + LOOK)] - needCum[s][Math.min(N, f)];
+
+  // ---- 3. the floor (ball physics, physics.js) and the frame-by-frame simulation
+  const floor = createFloor(g, { R: BALL_R, robotHalf: ROBOT_HALF, fps });
+  let floorN = 0, airN = 0;
+  const hubN = { red: 0, blue: 0 };
+  const stock = { red: CHUTE_START, blue: CHUTE_START };
+  let corralIn = 0;
+  // a ball in the outpost's floor opening (32 in wide) goes to that alliance's outpost (corral)
+  const inOutpostOpening = (x, y) => {
+    for (const al of ["red", "blue"]) {
+      const o = g.outpost[al];
+      if (Math.abs(x - o.x) < 0.16 && Math.abs(y - o.y) < 16 * IN) return al;
+    }
+    return null;
+  };
+  const spawn = (f, x, y, z, vx, vy, vz, extra) => {
+    const op = inOutpostOpening(x, y);
+    if (op && f > f0 && (z === undefined || z < 0.25)) { stock[op]++; corralIn++; return null; }
+    floorN++;
+    return floor.spawn(f, x, y, z, vx, vy, vz, extra);
+  };
+  const endLife = (life, f, end, by) => { floor.end(life, f, end, by); floorN--; };
+
+  // neutral zone: box 206 in (across) x 72 in (along the field) at the centre [6.3.4.1], 360 FUEL
+  const bx = 72 * IN, by = 206 * IN, nx = 12, ny = 30;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+    const x = g.cx - bx / 2 + (i + 0.5) * (bx / nx) + (rng() - 0.5) * 0.002;
+    const y = g.cy - by / 2 + (j + 0.5) * (by / ny) + (rng() - 0.5) * 0.02;
+    spawn(f0, x, y);
+  }
+  // depots: 24 each [6.3.4 A]
+  for (const al of ["red", "blue"]) {
+    const b = g.depotBox[al], m = 3.2 * IN;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 6; j++) {
+      const x = b.x0 + m + (i + 0.5) * ((b.x1 - b.x0 - 2 * m) / 4);
+      const y = b.y0 + m + (j + 0.5) * ((b.y1 - b.y0 - 2 * m) / 6);
+      spawn(f0, x, y);
+    }
+  }
+  // events per frame (more are added while running: arrivals, landings, exits)
+  const ev = new Map();
+  const at = (f, e) => { f = Math.max(0, Math.round(f)); (ev.get(f) || ev.set(f, []).get(f)).push(e); };
+  for (const F of launches) at(F.lf, { k: "launch", F });
+  for (const u of unseen) at(u.lf, { k: "unseen", u });
+
+  const spec = Object.fromEntries(SLOTS.map((s) => [s, D.robots[s].spec]));
+  const hop = {}, tokens = {}, hopArr = {}, feedT = {};
+  SLOTS.forEach((s) => { hop[s] = PRELOAD; tokens[s] = 0; feedT[s] = 0; hopArr[s] = new Int16Array(n); });
+  const st = { ghost: 0, ghostHP: 0, far: 0, unseenFromRobot: 0, unseenFlashOnly: 0, pickups: 0,
+    outpostFeeds: 0, robotToHP: 0, hpFromFloor: 0, corralIn: 0, missOff: 0, converted: launches.filter((F) => F.conv).length,
+    convertedFitLand: launches.filter((F) => F.conv && F.L.fitLand).length, misses: launches.filter((F) => F.miss).length,
+    inactiveIn: S.stats.inactiveIn || 0, absorbed: 0 };
+  const hw = ROBOT_HALF + 0.02;
+  const slotIdx = Object.fromEntries(SLOTS.map((s, i) => [s, i]));
+  const wants = (s, f) => hop[s] < Math.min(spec[s].cap, demand(s, f) + 3);
+
+  const nearestFloor = (x, y, R) => floor.nearest(x, y, R);
+  // a ball leaves the hopper (or the outpost) into the air; it arrives / lands later
+  const fly = (F, f) => {
+    airN++;
+    S.flights.push(F);
+    at(F.lf + F.T, { k: F.kind === "h" ? "arrive" : F.kind === "x" ? "feed" : F.kind === "m" ? "rim" : "land", F });
+  };
+
+  for (let f = 0; f < N; f++) {
+    const evs = ev.get(f);
+    if (evs) for (let q = 0; q < evs.length; q++) {
+      const e = evs[q];
+      if (e.k === "launch") {
+        const F = e.F;
+        if (F.hp) {
+          if (stock[F.al] > 0) { stock[F.al]--; fly(F, f); continue; }
+          // the human player has nothing: a ball near the outpost was pushed back in through the floor opening
+          const o = g.outpost[F.al];
+          const back = nearestFloor(o.x + (F.al === "red" ? -0.2 : 0.2), o.y, HP_BACK_R);
+          if (back) { endLife(back, f, 3, -1); back.ox = o.x; back.oy = o.y; st.hpFromFloor++; fly(F, f); continue; }
+          // or an own robot parked at the outpost fed the corral
+          const feeder = SLOTS.find((s) => D.robots[s].alliance === F.al && hop[s] > 0 && f >= f0 && f <= fEnd &&
+            Math.hypot(D.tracks[s].x[f - f0] - o.x, D.tracks[s].y[f - f0] - o.y) < 1.5);
+          if (feeder) { hop[feeder]--; st.robotToHP++; fly(F, f); continue; }
+          F.ghost = true; st.ghostHP++; S.flights.push(F);
+          continue;
+        }
+        if (hop[F.src] > 0) { hop[F.src]--; fly(F, f); continue; }
+        const i = clamp(f - f0, 0, n - 1), T = D.tracks[F.src];
+        const life = nearestFloor(T.x[i], T.y[i], TAKE_R);
+        if (life) { endLife(life, f, 1, slotIdx[F.src]); life.far = Math.hypot(life.x - T.x[i], life.y - T.y[i]); st.far++; fly(F, f); continue; }
+        F.ghost = true; st.ghost++; S.flights.push(F);
+      } else if (e.k === "unseen") {
+        const u = e.u;
+        let src = u.pre && hop[u.pre] > 0 && g.inOwnZone(u.al, poseAt(D, u.pre, f).x) ? u.pre : null;
+        if (!src) { const c = inZoneRobots(u.al, f).filter((q) => hop[q.s] > 0); src = c.length ? c[0].s : null; }
+        if (!src) { st.unseenFlashOnly++; continue; }
+        hop[src]--; st.unseenFromRobot++;
+        const F = scatterHub(makeFlight(src, u.al, false, f, "h", ...g.hub[u.al], null));
+        F.inferred = true;
+        fly(F, f);
+      } else if (e.k === "arrive") {
+        if (e.F.ghost) continue;
+        airN--; hubN[e.F.al]++;
+        at(f + 20 + rng() * 25, { k: "exit", al: e.F.al });
+      } else if (e.k === "land") {
+        // a pass / unknown launch comes down at its landing point with the speed it arrives with, then bounces
+        if (e.F.ghost) continue;
+        airN--;
+        const F = e.F;
+        spawn(f, F.x1, F.y1, F.z1, (F.x1 - F.x0) / F.Ts, (F.y1 - F.y0) / F.Ts, F.vz - G * F.Ts, { launched: true });
+      } else if (e.k === "rim") {
+        // a miss: off the rim, away from the opening, then down past the hub body
+        if (e.F.ghost) continue;
+        airN--;
+        const F = e.F, [nx, ny] = F.rimN, vx = (F.x1 - F.x0) / F.Ts, vy = (F.y1 - F.y0) / F.Ts, vz = F.vz - G * F.Ts;
+        const vr = Math.max(0.6, Math.abs(vx * nx + vy * ny) * 0.45) * (0.8 + 0.4 * rng()), vt = (-vx * ny + vy * nx) * 0.5;
+        spawn(f, F.x1, F.y1, F.z1, nx * vr - ny * vt, ny * vr + nx * vt, Math.max(0.8, -vz * 0.35), { launched: true, miss: true });
+        st.missOff = (st.missOff || 0) + 1;
+      } else if (e.k === "feed") {
+        airN--; hop[e.F.src]++;
+      } else if (e.k === "exit") {
+        // processed FUEL leaves the HUB through one of four exits into the NEUTRAL ZONE [5.4] (exit layout est.)
+        hubN[e.al]--;
+        const [hx, hy] = g.hub[e.al], sg = g.toNeutral[e.al];
+        const k = Math.floor(rng() * 4), ey = hy + (k - 1.5) * 10.5 * IN;
+        const ex = hx + sg * (g.HUB_HALF + BALL_R + 0.01);
+        spawn(f, ex, ey, HUB_EXIT_Z, sg * (0.8 + rng() * 1.2), (rng() - 0.5) * 0.8, 0, { exit: true });
+      }
+    }
+    // robots: collect (intake side, wanting balls, rate permitting), get fed at the outpost, or push aside
+    if (f >= f0 && f <= fEnd) {
+      const i = f - f0;
+      for (const s of SLOTS) {
+        const T = D.tracks[s], x = T.x[i], y = T.y[i], h = T.head[i], al = D.robots[s].alliance;
+        const c = Math.cos(h), sn = Math.sin(h);
+        tokens[s] = Math.min(3, tokens[s] + spec[s].rate / fps);
+        const want = wants(s, f);
+        // outpost chute: the human player releases fuel through the chute door to a robot at the outpost (G425 A)
+        const o = g.outpost[al];
+        feedT[s] = Math.max(0, feedT[s] - 1);
+        if (want && stock[al] > 0 && feedT[s] === 0 && Math.abs(x - o.x) < ROBOT_HALF + 0.3 && Math.abs(y - o.y) < 0.6) {
+          stock[al]--; st.outpostFeeds++; feedT[s] = Math.round(fps / OUTPOST_FEED_RATE);
+          const out = al === "red" ? 1 : -1;
+          const F = { lf: f, T: 10, Ts: 10 / fps, x0: o.x + out * 0.05, y0: o.y, z0: 28.1 * IN + BALL_R, x1: x + c * 0.3, y1: y + sn * 0.3, z1: 0.25, vz: 0, kind: "x", al, src: s, hp: false };
+          F.vz = (F.z1 - F.z0 + 0.5 * G * F.Ts * F.Ts) / F.Ts;
+          fly(F, f);
+        }
+        // intake first: a ball in the intake zone (the front bumper and 0.35 m ahead of it, full width) is taken in when
+        // the robot is collecting and its intake rate allows; every other ball it meets is shoved by the bumpers in the
+        // physics step below
+        if (want && hop[s] < spec[s].cap && tokens[s] >= 1) {
+          const cand = floor.near(x + c * 0.3, y + sn * 0.3, hw + INTAKE_REACH).filter((b) => {
+            const dx = b.x - x, dy = b.y - y, lx = dx * c + dy * sn, ly = -dx * sn + dy * c;
+            b._lx = lx;
+            return lx > -0.05 && lx < hw + INTAKE_REACH && Math.abs(ly) < hw + 0.04;
+          }).sort((p, q) => p._lx - q._lx || p.id - q.id);
+          for (const life of cand) {
+            if (tokens[s] < 1 || hop[s] >= spec[s].cap) break;
+            tokens[s] -= 1; hop[s]++; st.pickups++;
+            endLife(life, f, 1, slotIdx[s]);
+          }
+        }
+        hopArr[s][i] = hop[s];
+      }
+    }
+    // ball physics from f to f + 1 with the robots as moving boxes
+    if (f >= f0 && f < fEnd) {
+      const i = f - f0;
+      const rob = SLOTS.map((s, k) => {
+        const T = D.tracks[s];
+        return { slot: k, x0: T.x[i], y0: T.y[i], h0: T.head[i], x1: T.x[i + 1], y1: T.y[i + 1], h1: T.head[i + 1], zTop: spec[s].height };
+      });
+      const moved = floor.step(f, rob);
+      for (const b of moved) {
+        if (b.t1 !== Infinity) continue;
+        const op = inOutpostOpening(b.x, b.y);
+        if (op && b.z < 0.25) { endLife(b, f + 1, 4, -1); stock[op]++; corralIn++; st.absorbed++; }
+      }
+    } else floor.step(f, []);
+    S.chute.red[f] = stock.red; S.chute.blue[f] = stock.blue;
+    let hs = 0;
+    for (const s of SLOTS) hs += hop[s];
+    cnt.floor[f] = floorN; cnt.air[f] = airN; cnt.hub[f] = hubN.red + hubN.blue; cnt.robots[f] = hs;
+    cnt.outposts[f] = stock.red + stock.blue;
+  }
+  S.hop = hopArr;
+  st.corralIn = corralIn;
+  // conservation check over the whole match
+  let lo = 1e9, hi = -1e9;
+  const total = new Int16Array(N);
+  for (let f = 0; f < N; f++) {
+    total[f] = cnt.floor[f] + cnt.air[f] + cnt.hub[f] + cnt.robots[f] + cnt.outposts[f];
+    if (f >= f0) { lo = Math.min(lo, total[f]); hi = Math.max(hi, total[f]); }
+  }
+  cnt.total = total;
+  // per-robot share of the match spent at capacity
+  st.atCap = {};
+  for (const s of SLOTS) { let k = 0; for (let i = 0; i < n; i++) if (hopArr[s][i] >= spec[s].cap) k++; st.atCap[s] = +(k / n).toFixed(3); }
+  S.stats = { ...st, totalMin: lo, totalMax: hi, totalEnd: total[N - 1], unseen: unseen.length,
+    unseenByAlliance: { red: unseen.filter((u) => u.al === "red").length, blue: unseen.filter((u) => u.al === "blue").length } };
+
+  // ---- 4. contacts between robots (from the measured positions): bumpers touching and closing in
+  const lastContact = new Map();
+  for (let i = 1; i < n; i++) {
+    for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) {
+      const A = D.tracks[SLOTS[a]], B = D.tracks[SLOTS[b]];
+      const d = Math.hypot(A.x[i] - B.x[i], A.y[i] - B.y[i]);
+      const dp = Math.hypot(A.x[i - 1] - B.x[i - 1], A.y[i - 1] - B.y[i - 1]);
+      if (d < 2 * ROBOT_HALF + 0.03 && dp >= 2 * ROBOT_HALF + 0.03 && (dp - d) * fps > 0.3) {
+        const key = a * 6 + b;
+        if (i - (lastContact.get(key) ?? -1e9) < fps) continue;
+        lastContact.set(key, i);
+        S.contacts.push({ f: i + f0, x: (A.x[i] + B.x[i]) / 2, y: (A.y[i] + B.y[i]) / 2, a: SLOTS[a], b: SLOTS[b] });
+      }
+    }
+  }
+  S.flights.sort((a, b) => a.lf - b.lf);
+  S.mem = floor.finish();
+  S.lives = floor.lives.slice().sort((p, q) => p.t0 - q.t0 || p.id - q.id);
+  const ps = floor.stats;
+  Object.assign(S.stats, { shoves: ps.shoves, launchedBounced: ps.bounced, bounces: ps.bounces, clampWall: ps.clampWall,
+    clampFloor: ps.clampFloor, clampAt: ps.clampAt, ballHits: ps.ballHits, keyframes: ps.keyframes, maxAwake: ps.maxAwake });
+  return S;
+}

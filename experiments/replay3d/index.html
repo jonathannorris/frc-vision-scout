@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>REBUILT 3D match replay (prototype)</title>
+<meta name="claude:search" content="A 3D replay of one FRC 2026 REBUILT match, rebuilt from the robot positions and launches the match tracker measures in the broadcast video. Generic tall and low robots with their team numbers drive a field built from the official drawings, score fuel into the hubs from their alliance zones and pass it across the field. Robot heading, robot type, fuel on the floor, pick-ups and simple ball physics are inferred or simulated, keeping all 504 balls accounted for.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0e13">
+<style>
+  /* the stand-alone page only: the replay itself is styled inside its own shadow root (js/replay-css.js) */
+  html, body { margin: 0; height: 100%; background: #0b0e13; color: #9aa5b4; overflow: hidden; font-family: system-ui, sans-serif; }
+  #app { position: fixed; inset: 0; height: 100dvh; }
+</style>
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<div id="app"></div>
+</body>
+</html>

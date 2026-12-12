@@ -1,0 +1,196 @@
+"""Local server for the match dashboard: static app + exported data + match videos, with HTTP Range support.
+
+    python3 dashboard/server.py              # http://127.0.0.1:8765/
+    python3 dashboard/server.py --port 9000 --verbose
+
+Standard library only (any Python >= 3.9). Binds to 127.0.0.1 only.
+  /                 dashboard/index.html (and the other files in dashboard/)
+  /data/<path>      data/dashboard/<path>      (written by: uv run python -m frc_tracker.dashboard_export)
+  /video/<file>     data/videos/<file>         (served in place, never copied; Range requests -> 206)
+Every response is "Cache-Control: no-cache", so a re-export shows up on reload. A Content-Security-Policy
+header limits the page to this origin, plus YouTube's player API script and its embedded player (privacy-enhanced
+host www.youtube-nocookie.com) and the one pinned three.js file the 3D field view imports from cdn.jsdelivr.net.
+"""
+from __future__ import annotations
+
+import argparse
+import email.utils
+import mimetypes
+import os
+import re
+import sys
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parent.parent
+APP_DIR = ROOT / "dashboard"
+DATA_DIR = (ROOT / "data" / "dashboard")
+VIDEO_DIR = (ROOT / "data" / "videos")
+CHUNK = 256 * 1024
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+         ".css": "text/css; charset=utf-8", ".json": "application/json", ".webm": "video/webm",
+         ".mp4": "video/mp4", ".mkv": "video/x-matroska", ".mov": "video/quicktime", ".svg": "image/svg+xml",
+         ".png": "image/png", ".ico": "image/x-icon", ".md": "text/plain; charset=utf-8"}
+# YouTube's embedded player: its API script (www.youtube.com/iframe_api, which loads
+# www.youtube.com/s/player/<version>/www-widgetapi...js) and its iframe on the privacy-enhanced host. Nothing else
+# outside this origin; the page itself still talks only to this server.
+YT_SCRIPTS = "https://www.youtube.com/iframe_api https://www.youtube.com/s/player/"
+YT_FRAME = "https://www.youtube-nocookie.com"
+# The match page's 3D field view (js/field3d.js -> js/replay3d/three.js): this one pinned three.js file, imported as
+# a module only when the 3D view is shown. The exact file, not the host (dashboard/copy_replay3d.py checks that the
+# copied modules import nothing else from outside).
+THREE_JS = "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"
+CSP = ("default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
+       f"script-src 'self' {YT_SCRIPTS} {THREE_JS}; frame-src {YT_FRAME}; connect-src 'self'; font-src 'self'; "
+       "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
+
+def resolve(base: Path, rel: str) -> Path | None:
+    """base/rel if it stays inside base (after resolving symlinks such as data -> data.nosync)."""
+    base = base.resolve()
+    p = (base / rel).resolve()
+    try:
+        p.relative_to(base)
+    except ValueError:
+        return None
+    return p if p.is_file() else None
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "frc-dashboard/1"
+    protocol_version = "HTTP/1.1"  # keep-alive; every response carries Content-Length
+    verbose = False
+
+    def log_message(self, fmt, *args):
+        if self.verbose:
+            sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    # ------------------------------------------------------------------ routing
+    def target(self) -> Path | None:
+        path = unquote(urlsplit(self.path).path)
+        if "\x00" in path:
+            return None
+        if path in ("", "/"):
+            return resolve(APP_DIR, "index.html")
+        if path.startswith("/data/"):
+            return resolve(DATA_DIR, path[len("/data/"):])
+        if path.startswith("/video/"):
+            name = path[len("/video/"):]
+            if "/" in name or name.startswith("."):
+                return None
+            return resolve(VIDEO_DIR, name)
+        rel = path.lstrip("/")
+        if rel.endswith(".py") or any(part.startswith(".") for part in rel.split("/")):
+            return None
+        return resolve(APP_DIR, rel)
+
+    def do_HEAD(self):
+        self.serve(head=True)
+
+    def do_GET(self):
+        self.serve(head=False)
+
+    # ------------------------------------------------------------------ response
+    def common_headers(self, p: Path, st: os.stat_result):
+        self.send_header("Content-Type", TYPES.get(p.suffix.lower()) or mimetypes.guess_type(p.name)[0]
+                         or "application/octet-stream")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Last-Modified", email.utils.formatdate(st.st_mtime, usegmt=True))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", CSP)
+
+    def serve(self, head: bool):
+        p = self.target()
+        if p is None:
+            self.send_error(HTTPStatus.NOT_FOUND, "not found")
+            return
+        try:
+            f = open(p, "rb")
+        except OSError:
+            self.send_error(HTTPStatus.NOT_FOUND, "not found")
+            return
+        with f:
+            st = os.fstat(f.fileno())
+            size = st.st_size
+            start, end, status = 0, size - 1, HTTPStatus.OK
+            rng = self.headers.get("Range")
+            if rng:
+                m = RANGE_RE.match(rng.strip())
+                ok = False
+                if m and (m.group(1) or m.group(2)):  # single range only; multi-range -> 416 below
+                    a, b = m.group(1), m.group(2)
+                    if a:
+                        start = int(a)
+                        end = min(int(b), size - 1) if b else size - 1
+                        ok = start < size and start <= end
+                    else:  # suffix: last N bytes
+                        nlast = int(b)
+                        ok = nlast > 0 and size > 0
+                        start, end = max(0, size - nlast), size - 1
+                if not ok:
+                    self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                status = HTTPStatus.PARTIAL_CONTENT
+            length = end - start + 1 if size else 0
+            self.send_response(status)
+            self.common_headers(p, st)
+            if status == HTTPStatus.PARTIAL_CONTENT:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Content-Length", str(length))
+            self.end_headers()
+            if head or length == 0:
+                return
+            f.seek(start)
+            left = length
+            try:
+                while left > 0:
+                    buf = f.read(min(CHUNK, left))
+                    if not buf:
+                        break
+                    self.wfile.write(buf)
+                    left -= len(buf)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass  # the browser cancels range requests whenever the video seeks
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def server_bind(self):
+        # HTTPServer.server_bind() calls socket.getfqdn(), a reverse DNS lookup that can hang for
+        # minutes on macOS (mDNS). The name is never used here, so bind without it.
+        import socketserver
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="FRC match dashboard server (127.0.0.1 only)")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8765)))
+    ap.add_argument("--verbose", action="store_true", help="log every request")
+    a = ap.parse_args(argv)
+    Handler.verbose = a.verbose
+    if not (DATA_DIR / "index.json").exists():
+        print(f"note: {DATA_DIR / 'index.json'} missing; run: uv run python -m frc_tracker.dashboard_export",
+              flush=True)
+    httpd = Server(("127.0.0.1", a.port), Handler)
+    print(f"FRC match dashboard on http://127.0.0.1:{a.port}/  (Ctrl+C to stop)", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

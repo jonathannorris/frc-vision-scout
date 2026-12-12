@@ -1,0 +1,690 @@
+"""Automatic team reads from bumper numbers (OPT-IN; inference only, a pretrained model, no training).
+
+    FRC_IDENTITY_AUTO=1 uv run frc-tracker run <match>        # identify runs before track, track uses the reads
+    uv run frc-tracker identify <match> [--force]             # this stage alone (needs `transformers`, see below)
+    uv run python -m frc_tracker.identity --match <match> [--step 10] [--windows all|few5|few4|band] ...
+
+Off by default: without FRC_IDENTITY_AUTO the pipeline never imports this module's model code and `run` /
+`track` behave exactly as before (bumper_reads.json, typed by a person, is the only identity source).
+
+What it does (method of the identity prototype, data/work/identity/, made a pipeline stage):
+  1. Crops: every detection with conf >= min_conf (0.3) on every `step`-th match frame ((frame - match_start) %
+     step == 0, match_start..match_end), box padded by 15 %. Optional skips (off by default): boxes narrower
+     than min_box_w px, boxes overlapping another detection of the frame with IoU > max_overlap.
+  2. Windows of the bumper band (lower part of the box: from 45 % of its height to 8 % below it, 5 % wider each
+     side), each upscaled 3x: "all" = the band + 5 windows of 45 % width (x = 0, .12, .24, .36, .48) + 3 of 65 %
+     (x = 0, .12, .24) = 9 images per crop; "few5" = the band + 45 % at 0/.24/.48 + 65 % at .12; "few4" = few5
+     without the band (the prototype's CPU set); "band" = the band alone.
+  3. Closed-set scoring with microsoft/trocr-large-str (scene-text recogniser, FP16 on a CUDA/ROCm GPU): for each
+     window, log P(team number + end-of-text | image) for each of the match's six team numbers (teacher forcing).
+     Per team number, its median over every window of the match is subtracted (removes the recogniser's prior
+     for that string: PMI). Per crop, best over its windows; the crop's alliance gives its three candidates;
+     margin = best - second best (nats).
+  4. Reads: crops with margin >= read_margin (10) become AUTOMATIC reads (frame, u, v = bumper point, team,
+     margin), written to data/out/<match>/auto_reads.json, never to bumper_reads.json. Every scored crop goes to
+     auto_read_scores.csv (the tracker's vote fill uses it); raw per-window scores to
+     data/work/<match>/identity/window_scores.npz (re-thresholding / cheaper-variant studies without the GPU).
+The tracker (track.py, track_identity.py) uses the reads only when FRC_IDENTITY_AUTO is set; hand reads win where
+both exist, a "vote fill" names slots still unnamed, and identity.json records how each slot was named and whether
+the alliance needs a person (flag rule in track_identity.py).
+
+Measured on the home matches (prototype, 2026-12-04): reads with margin >= 10 were wrong 1 of 289; the end-to-end
+worst-robot agreement with the hand-read tracks was 0.91 (qm27) and 0.944 (qm31). See README "Automatic team
+identification".
+
+Settings (CLI flag > environment > default): FRC_IDENTITY_STEP (10), FRC_IDENTITY_WINDOWS (all),
+FRC_IDENTITY_MIN_CONF (0.3), FRC_IDENTITY_MIN_BOX_W (0 = off), FRC_IDENTITY_MAX_OVERLAP (1 = off),
+FRC_IDENTITY_MARGIN (10, read threshold; the tracker applies it too), FRC_IDENTITY_FILL_MARGIN (4, crops voting in
+the fill), FRC_IDENTITY_DEVICE (auto: cuda if available, else cpu; mps is not tried), FRC_IDENTITY_BATCH (48),
+FRC_IDENTITY_MODEL (microsoft/trocr-large-str), FRC_IDENTITY_THREADS (CPU threads for preprocessing; 4).
+Speed settings (off by default; see README "Automatic team identification", speed study 2026-12-04):
+FRC_IDENTITY_FAST=1 shares each image's encoder states among its candidates in the decoder's cross-attention
+(same reads; ~1.4x); FRC_IDENTITY_CASCADE=P:T reads every P-th frame first (P a multiple of step) and then only
+the step-frames' crops next to a pass-1 crop with margin >= T (same alliance, box IoU >= FRC_IDENTITY_CASCADE_IOU,
+default 0.2, in the nearest pass-1 frame before or after); e.g. 30:4.
+The model comes from the Hugging Face cache (HF_HOME); `transformers` is an optional dependency
+(`uv sync --extra identity`, or a venv that has it) and is imported only when a match is read.
+
+Reader "version C" switches (added 2026-12-09; all off by default = everything above, unchanged; experiments 4/10,
+data/work/exp4_reader_20261208 and exp10_teams_610_2056_20261208). Same pattern as config.FRC_INCLUDE_OFFSEASON:
+  FRC_IDENTITY_ADAPTER=<file>  low-rank adapter weights for the recogniser (a training checkpoint of experiment 4:
+                               {"config": {"lora": {...}}, "trainable": {...}}), e.g.
+                               data/work/identity_models/ft_legible_r8_ckpt_step003200.pt; '' = the pretrained model.
+  FRC_IDENTITY_ENDVIEW=1       also read the broadcast's two end-camera views (identity_endview.py): robots detected in
+                               the bottom half, scored like the field crops (per-match medians of their own), tied to
+                               a tracked robot by the end camera's pose; confident reads (margin >= FRC_IDENTITY_END_MARGIN,
+                               default the read margin) are added to auto_reads.json at that robot's field position.
+                               The tie needs a previous run's tracks: FRC_IDENTITY_ENDVIEW_TRACKS=<out root> holding
+                               <match>/tracks.csv[.gz] (default: the match's own data/out tracks.csv, before track
+                               re-runs); without tracks the end views are skipped (recorded in auto_reads.json).
+Version C as measured in experiment 10 = both on, FRC_IDENTITY_MARGIN 10, windows few4, FRC_IDENTITY_FAST=0.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import queue
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import config as cfg
+from .config import out_dir, work_dir
+
+ENV_ENABLE = "FRC_IDENTITY_AUTO"
+MODEL = "microsoft/trocr-large-str"
+READS_FILE = "auto_reads.json"
+SCORES_FILE = "auto_read_scores.csv"
+OUTPUTS = (READS_FILE, SCORES_FILE)
+DEFAULTS = {"step": 10, "windows": "all", "min_conf": 0.3, "min_box_w": 0.0, "max_overlap": 1.0,
+            "read_margin": 10.0, "fill_margin": 4.0, "device": "auto", "batch": 48, "model": MODEL, "threads": 4,
+            "fast": 0, "cascade": "", "cascade_iou": 0.2,
+            "adapter": "", "endview": 0, "end_margin": None, "endview_tracks": ""}
+
+
+def _flag(v: str) -> int:
+    """'1/true/yes/on' -> 1, anything else -> 0 (as config.include_offseason)."""
+    return int(str(v).strip().lower() in ("1", "true", "yes", "on"))
+
+
+_ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDVIEW", _flag),
+        "end_margin": ("FRC_IDENTITY_END_MARGIN", float), "endview_tracks": ("FRC_IDENTITY_ENDVIEW_TRACKS", str),
+"step": ("FRC_IDENTITY_STEP", int), "windows": ("FRC_IDENTITY_WINDOWS", str),
+        "min_conf": ("FRC_IDENTITY_MIN_CONF", float), "min_box_w": ("FRC_IDENTITY_MIN_BOX_W", float),
+        "max_overlap": ("FRC_IDENTITY_MAX_OVERLAP", float), "read_margin": ("FRC_IDENTITY_MARGIN", float),
+        "fill_margin": ("FRC_IDENTITY_FILL_MARGIN", float), "device": ("FRC_IDENTITY_DEVICE", str),
+        "batch": ("FRC_IDENTITY_BATCH", int), "model": ("FRC_IDENTITY_MODEL", str),
+        "threads": ("FRC_IDENTITY_THREADS", int), "fast": ("FRC_IDENTITY_FAST", int),
+        "cascade": ("FRC_IDENTITY_CASCADE", str), "cascade_iou": ("FRC_IDENTITY_CASCADE_IOU", float)}
+# window sets: name -> list of (window name, width fraction or None for the whole band, x start fraction)
+_W45 = [round(x, 2) for x in np.arange(0, 1 - 0.45 + 1e-6, 0.12)]   # 0, .12, .24, .36, .48
+_W65 = [round(x, 2) for x in np.arange(0, 1 - 0.65 + 1e-6, 0.12)]   # 0, .12, .24
+WINDOW_SETS = {
+    "all": [("band", None, 0.0)] + [(f"w0.45_{x:.2f}", 0.45, x) for x in _W45] + [(f"w0.65_{x:.2f}", 0.65, x) for x in _W65],
+    "few5": [("band", None, 0.0), ("w0.45_0.00", 0.45, 0.0), ("w0.45_0.24", 0.45, 0.24), ("w0.45_0.48", 0.45, 0.48),
+             ("w0.65_0.12", 0.65, 0.12)],
+    "few4": [("w0.45_0.00", 0.45, 0.0), ("w0.45_0.24", 0.45, 0.24), ("w0.45_0.48", 0.45, 0.48),
+             ("w0.65_0.12", 0.65, 0.12)],
+    "band": [("band", None, 0.0)],
+}
+
+
+def enabled() -> bool:
+    """True when FRC_IDENTITY_AUTO is set to 1/true/yes/on (the whole feature is off otherwise)."""
+    return os.environ.get(ENV_ENABLE, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def settings(**over) -> dict:
+    """DEFAULTS, overridden by the FRC_IDENTITY_* variables, overridden by non-None keyword arguments."""
+    s = dict(DEFAULTS)
+    for k, (var, typ) in _ENV.items():
+        v = os.environ.get(var)
+        if v not in (None, ""):
+            s[k] = typ(v)
+    s.update({k: v for k, v in over.items() if v is not None})
+    if s["windows"] not in WINDOW_SETS:
+        raise ValueError(f"windows must be one of {sorted(WINDOW_SETS)}, not {s['windows']!r}")
+    if s["cascade"]:
+        ps, t = cascade_params(s)
+        if ps % int(s["step"]) or ps <= int(s["step"]):
+            raise ValueError(f"FRC_IDENTITY_CASCADE pass-1 step {ps} must be a multiple of step {s['step']} and larger")
+    if s["end_margin"] is None:
+        s["end_margin"] = s["read_margin"]
+    if s["adapter"] and not Path(s["adapter"]).is_file():
+        raise RuntimeError(f"FRC_IDENTITY_ADAPTER: no such file {s['adapter']}")
+    return s
+
+
+def cascade_params(s: dict) -> tuple[int, float]:
+    """FRC_IDENTITY_CASCADE 'P:T' -> (pass-1 frame step P, pass-1 margin threshold T)."""
+    a, b = str(s["cascade"]).split(":")
+    return int(a), float(b)
+
+
+def cascade_select(d: pd.DataFrame, off: np.ndarray, p1: pd.DataFrame, t: float, ps: int, iou_min: float) -> np.ndarray:
+    """Crops to read in the cascade (bool per row of d): the pass-1 crops ((frame - start) % ps == 0) and every other
+    crop of the same alliance that overlaps (IoU >= iou_min) a pass-1 crop with margin >= t in the nearest pass-1
+    frame before or after it. p1 = summarise() of pass 1."""
+    k1 = (off % ps) == 0
+    keep = k1.copy()
+    good = p1[p1.margin >= t]
+    if not len(good):
+        return keep
+    B = d[["x0", "y0", "x1", "y1"]].to_numpy(float)
+    gb = {f: g[["x0", "y0", "x1", "y1"]].to_numpy(float) for f, g in good.groupby(["frame", "alliance"])}
+    fr, al = d.frame.to_numpy(), d.alliance.to_numpy()
+    for i in np.where(~k1)[0]:
+        o = off[i] % ps
+        for ff in (fr[i] - o, fr[i] - o + ps):
+            bb = gb.get((ff, al[i]))
+            if bb is None:
+                continue
+            b = B[i]
+            ix = np.clip(np.minimum(bb[:, 2], b[2]) - np.maximum(bb[:, 0], b[0]), 0, None)
+            iy = np.clip(np.minimum(bb[:, 3], b[3]) - np.maximum(bb[:, 1], b[1]), 0, None)
+            inter = ix * iy
+            iou = inter / ((bb[:, 2] - bb[:, 0]) * (bb[:, 3] - bb[:, 1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter)
+            if (iou >= iou_min).any():
+                keep[i] = True
+                break
+    return keep
+
+
+def match_teams(match_id: str) -> dict:
+    """{"red": [3 ints], "blue": [3 ints]}: the teams the tracker uses (overlay_summary.json "teams", which is the
+    schedule from match.json when given, else the score-bar read); match.json "teams" when the summary is missing."""
+    p = out_dir(match_id) / "overlay_summary.json"
+    t = json.loads(p.read_text()).get("teams") if p.exists() else None
+    if not t:
+        t = cfg.load_match_info(match_id).get("teams")
+    if not t or any(len(t.get(al) or []) != 3 for al in ("red", "blue")):
+        raise RuntimeError(f"{match_id}: no team numbers (overlay_summary.json / match.json 'teams'); automatic "
+                           f"reading needs the six teams of the match")
+    return {al: [int(x) for x in t[al]] for al in ("red", "blue")}
+
+
+# ============================================================================ crops
+def select_crops(match_id: str, s: dict) -> tuple[pd.DataFrame, dict]:
+    """Detections to read (see module doc, step 1). Returns the rows (with 'overlap' = largest IoU with another
+    detection of the frame at conf >= min_conf) and counts of what was skipped."""
+    from .detect import load_detections
+
+    ev = json.loads((out_dir(match_id) / "overlay_summary.json").read_text())["events"]
+    a, b = ev.get("match_start"), ev.get("match_end")
+    if a is None or b is None:
+        raise RuntimeError(f"{match_id}: the score bar gave no match period; nothing to read")
+    d = load_detections(match_id)
+    d = d[(d.frame >= a) & (d.frame <= b) & (d.conf >= s["min_conf"])]
+    d = d[((d.frame - a) % int(s["step"])) == 0].reset_index(drop=True)
+    ov = np.zeros(len(d))
+    B = d[["x0", "y0", "x1", "y1"]].to_numpy(float)
+    for _, idx in d.groupby("frame").indices.items():
+        if len(idx) < 2:
+            continue
+        bb = B[idx]
+        ix = np.clip(np.minimum(bb[:, None, 2], bb[None, :, 2]) - np.maximum(bb[:, None, 0], bb[None, :, 0]), 0, None)
+        iy = np.clip(np.minimum(bb[:, None, 3], bb[None, :, 3]) - np.maximum(bb[:, None, 1], bb[None, :, 1]), 0, None)
+        inter = ix * iy
+        ar = (bb[:, 2] - bb[:, 0]) * (bb[:, 3] - bb[:, 1])
+        iou = inter / np.maximum(1e-6, ar[:, None] + ar[None, :] - inter)
+        np.fill_diagonal(iou, 0)
+        ov[idx] = iou.max(1)
+    d["overlap"] = ov.round(3)
+    n0 = len(d)
+    tiny = (d.x1 - d.x0) < float(s["min_box_w"])
+    over = d.overlap > float(s["max_overlap"])
+    d = d[~tiny & ~over].reset_index(drop=True)
+    return d, {"candidates": n0, "skipped_tiny": int(tiny.sum()), "skipped_overlap": int((over & ~tiny).sum()),
+               "match_start": int(a), "match_end": int(b)}
+
+
+def cut_crops(match_id: str, d: pd.DataFrame) -> list[np.ndarray]:
+    """Box padded by 15 % (clipped to the field view), native pixels, BGR; one sequential decode of the match.
+    Adds columns cx0, cy0 (crop origin) to d."""
+    from .video import iter_frames
+
+    crops: list = [None] * len(d)
+    if not len(d):
+        return crops
+    byf = d.groupby("frame").indices
+    want = sorted(byf)
+    X0, Y0, X1, Y1 = (d[c].to_numpy(float) for c in ("x0", "y0", "x1", "y1"))
+    cx0 = np.zeros(len(d), int)
+    cy0 = np.zeros(len(d), int)
+    W, H = cfg.FIELD_VIEW[2], cfg.FIELD_VIEW[3]
+    for fi, fr in iter_frames(match_id, start=want[0], stop=want[-1] + 1):
+        if fi not in byf:
+            continue
+        for j in byf[fi]:
+            w, h = X1[j] - X0[j], Y1[j] - Y0[j]
+            xa, xb = int(max(0, X0[j] - .15 * w)), int(min(W, X1[j] + .15 * w))
+            ya, yb = int(max(0, Y0[j] - .15 * h)), int(min(H, Y1[j] + .15 * h))
+            crops[j] = fr[ya:yb, xa:xb].copy()
+            cx0[j], cy0[j] = xa, ya
+    d["cx0"], d["cy0"] = cx0, cy0
+    return crops
+
+
+def window_images(c: np.ndarray, r, wset: list) -> list[tuple[str, np.ndarray]]:
+    """The bumper-band windows of one crop (module doc, step 2), 3x upscaled, RGB."""
+    import cv2
+
+    bx0, by0 = int(r.x0 - r.cx0), int(r.y0 - r.cy0)
+    bx1, by1 = int(r.x1 - r.cx0), int(r.y1 - r.cy0)
+    h, w = by1 - by0, bx1 - bx0
+    band = c[max(0, by0 + int(0.45 * h)):min(c.shape[0], by1 + int(0.08 * h)), max(0, bx0 - int(.05 * w)):bx1 + int(.05 * w)]
+    BW = band.shape[1]
+    out = []
+    for name, wf, x in wset:
+        v = band if wf is None else band[:, int(x * BW):int((x + wf) * BW)]
+        if v.shape[0] >= 4 and v.shape[1] >= 4:
+            out.append((name, cv2.cvtColor(cv2.resize(v, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC),
+                                           cv2.COLOR_BGR2RGB)))
+    return out
+
+
+# ============================================================================ recogniser
+class Reader:
+    """trocr closed-set scorer: log P(candidate + EOS | image) for a fixed list of team numbers."""
+
+    def __init__(self, model: str = MODEL, device: str = "auto", threads: int = 4, fast: bool = False,
+                 adapter: str = ""):
+        try:
+            import torch
+            from transformers import TrOCRProcessor, VisionEncoderDecoderModel
+        except ImportError as e:  # optional dependency
+            raise RuntimeError("automatic team reading needs the optional dependency `transformers` "
+                               "(uv sync --extra identity, or a venv that has it): " + str(e)) from e
+        torch.set_num_threads(max(1, int(threads)))
+        if device == "auto":
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.torch, self.device = torch, device
+        self.dtype = torch.float16 if device.startswith("cuda") else torch.float32
+        if device.startswith("cuda"):
+            torch.backends.cudnn.enabled = True
+        t = time.time()
+        self.proc = TrOCRProcessor.from_pretrained(model)
+        self.adapter, self.adapter_info = adapter or "", None
+        if adapter:   # FRC_IDENTITY_ADAPTER: low-rank adapters added and loaded before the move to the device
+            m = VisionEncoderDecoderModel.from_pretrained(model, dtype=self.dtype)
+            self.adapter_info = load_adapter(m, adapter)
+            self.model = m.to(device).eval()
+        else:
+            self.model = VisionEncoderDecoderModel.from_pretrained(model, dtype=self.dtype).to(device).eval()
+        self.load_s = round(time.time() - t, 1)
+        tok, gc = self.proc.tokenizer, self.model.generation_config
+        start = gc.decoder_start_token_id
+        if start is None:
+            start = getattr(self.model.config.decoder, "decoder_start_token_id", None)
+        if start is None:
+            start = tok.cls_token_id if tok.cls_token_id is not None else tok.bos_token_id
+        eos = gc.eos_token_id if gc.eos_token_id is not None else tok.eos_token_id
+        self.start, self.eos = start, (eos[0] if isinstance(eos, list) else eos)
+        self.pad = gc.pad_token_id if gc.pad_token_id is not None else tok.pad_token_id
+        self.tok, self.model_name = tok, model
+        self.candidates: list[int] = []
+        self.fast = bool(fast)
+        if self.fast:
+            self._share_cross_attention()
+
+    def _share_cross_attention(self) -> None:
+        """FRC_IDENTITY_FAST=1: the decoder's cross-attention reads each image's encoder states once for all its
+        candidates (the candidates' queries are stacked along the sequence; attention over the encoder has no mask,
+        so every query sees exactly what it saw before) instead of the states being repeated per candidate. Same
+        weights and maths; differences are FP16 rounding only (see README for the check)."""
+        import types
+
+        F = self.torch.nn.functional
+        dec = self.model.decoder
+        layers = dec.model.decoder.layers if hasattr(dec, "model") else dec.layers
+
+        def fwd(att, hidden_states, key_value_states=None, attention_mask=None, **kw):
+            nK, L, D = hidden_states.shape
+            kv = key_value_states
+            n, H, hd = kv.shape[0], att.num_heads, att.head_dim
+            q = (att.q_proj(hidden_states) * att.scaling).reshape(n, (nK // n) * L, H, hd).transpose(1, 2)
+            k = att.k_proj(kv).view(n, -1, H, hd).transpose(1, 2)
+            v = att.v_proj(kv).view(n, -1, H, hd).transpose(1, 2)
+            o = F.scaled_dot_product_attention(q, k, v, scale=1.0)   # q is already scaled, as in TrOCRAttention
+            return att.out_proj(o.transpose(1, 2).reshape(nK, L, D)), None
+
+        for layer in layers:
+            layer.encoder_attn.forward = types.MethodType(fwd, layer.encoder_attn)
+
+    def set_candidates(self, teams: list[int]) -> None:
+        torch = self.torch
+        ids = [self.tok(str(t), add_special_tokens=False).input_ids for t in teams]
+        L = max(len(x) for x in ids) + 1
+        dec_in = torch.full((len(teams), L), self.pad, dtype=torch.long)
+        tgt = torch.full((len(teams), L), -100, dtype=torch.long)
+        for k, x in enumerate(ids):
+            seq, t = [self.start] + x, x + [self.eos]
+            dec_in[k, :len(seq)] = torch.tensor(seq)
+            tgt[k, :len(t)] = torch.tensor(t)
+        self.dec_in, self.tgt = dec_in.to(self.device), tgt.to(self.device)
+        self.dec_mask = (self.tgt != -100).long()
+        self.L, self.candidates = L, list(teams)
+
+    def pixels(self, images: list[np.ndarray]):
+        from PIL import Image
+
+        return self.proc(images=[Image.fromarray(x) for x in images], return_tensors="pt").pixel_values
+
+    def score(self, pv) -> np.ndarray:
+        """(n, K) log P of each candidate for a batch of preprocessed images."""
+        torch, dev = self.torch, self.device
+        with torch.no_grad():
+            pv = pv.to(dev, self.dtype)
+            enc = self.model.encoder(pixel_values=pv).last_hidden_state
+            if getattr(self.model, "enc_to_dec_proj", None) is not None:
+                enc = self.model.enc_to_dec_proj(enc)
+            n, K = enc.shape[0], len(self.candidates)
+            di, tg, dm = self.dec_in.repeat(n, 1), self.tgt.repeat(n, 1), self.dec_mask.repeat(n, 1)
+            am = (di != self.pad).long() | (torch.arange(self.L, device=dev)[None] == 0).long()
+            if self.fast:   # encoder states once per image (see _share_cross_attention)
+                out = self.model.decoder(input_ids=di, attention_mask=am, encoder_hidden_states=enc, use_cache=False)
+            else:
+                e2 = enc.repeat_interleave(K, 0)
+                out = self.model.decoder(input_ids=di, attention_mask=am, encoder_hidden_states=e2)
+            lp = out.logits.float().log_softmax(-1)
+            g = lp.gather(-1, tg.clamp(min=0)[..., None])[..., 0] * dm
+            return g.sum(-1).view(n, K).cpu().numpy()
+
+
+def load_adapter(model, path: str) -> dict:
+    """FRC_IDENTITY_ADAPTER: wrap the q/v projections named by the checkpoint's LoRA config (experiment 4,
+    exp4lib.lora_targets / add_lora) in low-rank adapters and load the trained weights (exp4lib.load_model)."""
+    import hashlib
+    import math
+    import re
+
+    import torch
+    import torch.nn as nn
+
+    class LoRALinear(nn.Module):   # = exp4lib.LoRALinear
+        def __init__(self, base: nn.Linear, r: int = 8, alpha: float = 16.0, dropout: float = 0.05):
+            super().__init__()
+            self.base, self.r, self.scale = base, r, alpha / r
+            self.A = nn.Parameter(torch.zeros(r, base.in_features))
+            self.B = nn.Parameter(torch.zeros(base.out_features, r))
+            nn.init.kaiming_uniform_(self.A, a=math.sqrt(5))
+            self.drop = nn.Dropout(dropout)
+
+        def forward(self, x):
+            return self.base(x) + (self.drop(x) @ self.A.t().to(x.dtype) @ self.B.t().to(x.dtype)) * self.scale
+
+    st = torch.load(path, map_location="cpu", weights_only=False)   # the project's own training checkpoint
+    lora = (st.get("config") or {}).get("lora")
+    if not lora:
+        raise RuntimeError(f"FRC_IDENTITY_ADAPTER {path}: no LoRA config in the checkpoint")
+    ne, nd = model.encoder.config.num_hidden_layers, model.decoder.config.decoder_layers
+    targets = []
+    for n, mod in model.named_modules():
+        if not isinstance(mod, nn.Linear):
+            continue
+        a = re.match(r"encoder\.layers\.(\d+)\.attention\.(q_proj|v_proj)$", n)
+        if a and int(a.group(1)) >= ne - lora["enc_layers"]:
+            targets.append(n)
+        b = re.match(r"decoder\.model\.decoder\.layers\.(\d+)\.(self_attn|encoder_attn)\.(q_proj|v_proj)$", n)
+        if b and int(b.group(1)) >= nd - lora["dec_layers"]:
+            targets.append(n)
+    for n in targets:
+        parent = model.get_submodule(n.rsplit(".", 1)[0])
+        leaf = n.rsplit(".", 1)[1]
+        setattr(parent, leaf, LoRALinear(getattr(parent, leaf), lora["r"], lora["alpha"], lora.get("dropout", 0.0)))
+    res = model.load_state_dict(st["trainable"], strict=False)
+    bad = [k for k in st["trainable"] if k in res.unexpected_keys]
+    if bad:
+        raise RuntimeError(f"FRC_IDENTITY_ADAPTER {path}: checkpoint keys not in the model: {bad[:5]}")
+    return {"file": str(path), "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(), "step": st.get("step"),
+            "lora": {k: lora.get(k) for k in ("r", "alpha", "enc_layers", "dec_layers")}, "targets": len(targets),
+            "loaded_tensors": len(st["trainable"])}
+
+
+_READER: Reader | None = None
+
+
+def get_reader(s: dict) -> Reader:
+    """One model per process (the batch runner can call run() for many matches)."""
+    global _READER
+    if (_READER is None or _READER.model_name != s["model"] or _READER.fast != bool(s["fast"])
+            or _READER.adapter != (s.get("adapter") or "")):
+        _READER = Reader(s["model"], s["device"], s["threads"], fast=bool(s["fast"]), adapter=s.get("adapter") or "")
+    return _READER
+
+
+def score_windows(reader: Reader, d: pd.DataFrame, crops: list, wset: list, batch: int) -> tuple[np.ndarray, list, dict]:
+    """Raw scores for every window of every crop. Returns (scores (N, 6), [(crop row, window name)], timing).
+    Preprocessing (cropping, resizing, the processor) runs in a background thread while the GPU scores."""
+    items = []
+    q: queue.Queue = queue.Queue(maxsize=3)
+    t_prep = [0.0]
+
+    def producer():
+        buf, keys = [], []
+        for j, r in enumerate(d.itertuples()):
+            t = time.time()
+            for name, im in window_images(crops[j], r, wset):
+                buf.append(im)
+                keys.append((j, name))
+                if len(buf) == batch:
+                    q.put((reader.pixels(buf), keys))
+                    buf, keys = [], []
+            t_prep[0] += time.time() - t
+        if buf:
+            t = time.time()
+            q.put((reader.pixels(buf), keys))
+            t_prep[0] += time.time() - t
+        q.put(None)
+
+    th = threading.Thread(target=producer, daemon=True)
+    t0 = time.time()
+    th.start()
+    out, t_gpu = [], 0.0
+    while True:
+        x = q.get()
+        if x is None:
+            break
+        pv, keys = x
+        t = time.time()
+        out.append(reader.score(pv))
+        if reader.device.startswith("cuda"):
+            reader.torch.cuda.synchronize()
+        t_gpu += time.time() - t
+        items += keys
+    th.join()
+    S = np.concatenate(out) if out else np.zeros((0, len(reader.candidates)))
+    return S, items, {"score_wall_s": round(time.time() - t0, 1), "model_calls_s": round(t_gpu, 1),
+                      "preprocess_thread_s": round(t_prep[0], 1)}
+
+
+def summarise(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, window_names: list | None = None) -> pd.DataFrame:
+    """Per crop: PMI scores (raw minus the per-team median over all windows used), best over windows, the
+    alliance's three candidates, pred / margin. window_names restricts to a subset of windows (studies)."""
+    six = teams["red"] + teams["blue"]
+    W = pd.DataFrame(S, columns=[f"s{t}" for t in six])
+    W["i"] = [j for j, _ in items]
+    W["window"] = [w for _, w in items]
+    if window_names is not None:
+        W = W[W.window.isin(window_names)]
+    cols = [f"s{t}" for t in six]
+    W[cols] = W[cols] - W[cols].median()
+    best = W.groupby("i")[cols].max()
+    out = d.loc[best.index].copy()
+    out["n_windows"] = W.groupby("i").size().loc[best.index].to_numpy()
+    red = (out.alliance == "red").to_numpy()
+    Sc = np.where(red[:, None], best[[f"s{t}" for t in teams["red"]]].to_numpy(),
+                  best[[f"s{t}" for t in teams["blue"]]].to_numpy())
+    order = np.argsort(-Sc, 1)
+    cand = np.where(red[:, None], np.array(teams["red"])[None], np.array(teams["blue"])[None])
+    out["pred"] = cand[np.arange(len(out)), order[:, 0]]
+    out["second"] = cand[np.arange(len(out)), order[:, 1]]
+    out["margin"] = (Sc[np.arange(len(out)), order[:, 0]] - Sc[np.arange(len(out)), order[:, 1]]).round(3)
+    for k in range(3):
+        out[f"cand{k + 1}_score"] = Sc[:, k].round(3)
+    for t in six:
+        out[f"s{t}"] = best[f"s{t}"].round(3).to_numpy()
+    return out
+
+
+def reads_from_scores(sc: pd.DataFrame, read_margin: float) -> list[dict]:
+    s = sc[sc.margin >= read_margin]
+    return [{"frame": int(r.frame), "u": round(float(r.bx), 1), "v": round(float(r.by), 1), "team": int(r.pred),
+             "margin": round(float(r.margin), 2), "alliance": r.alliance, "det_conf": round(float(r.conf), 3),
+             "box": [round(float(r.x0), 1), round(float(r.y0), 1), round(float(r.x1), 1), round(float(r.y1), 1)],
+             "source": "automatic"} for r in s.itertuples()]
+
+
+SCORE_COLS = ["frame", "alliance", "conf", "x0", "y0", "x1", "y1", "bx", "by", "overlap", "n_windows", "pred",
+              "second", "margin", "cand1_score", "cand2_score", "cand3_score"]
+
+
+def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: dict,
+                  end_reads: list | None = None) -> dict:
+    """end_reads (FRC_IDENTITY_ENDVIEW): end-camera reads, appended after the field reads; the settings then give
+    read_margin = the lower of the two margins (load_auto filters by it) plus field_read_margin / end_read_margin."""
+    od = out_dir(match_id)
+    reads = reads_from_scores(sc, s["read_margin"])
+    if end_reads is not None:
+        reads = reads + end_reads
+    cols = SCORE_COLS + [c for c in sc.columns if c.startswith("s") and c[1:].isdigit()]
+    sc[cols].to_csv(od / SCORES_FILE, index=False)
+    per_team = {str(t): int(sum(r["team"] == t for r in reads)) for al in ("red", "blue") for t in teams[al]}
+    st = {k: s[k] for k in ("step", "windows", "min_conf", "min_box_w", "max_overlap", "read_margin", "fill_margin")}
+    if s.get("endview"):
+        st.update(read_margin=min(float(s["read_margin"]), float(s["end_margin"])),
+                  field_read_margin=float(s["read_margin"]), end_read_margin=float(s["end_margin"]))
+    doc = {"_doc": ("AUTOMATIC team reads made by frc_tracker.identity (pretrained text recogniser, closed set of "
+                    "the match's six team numbers), NOT by a person. Used by the tracker only when "
+                    "FRC_IDENTITY_AUTO=1; hand reads in bumper_reads.json always take precedence. Do not edit; "
+                    "re-run `frc-tracker identify <match> --force`. margin = log-probability gap (nats) between the "
+                    "read team and the alliance's next best; reads are the crops with margin >= read_margin; every "
+                    f"scored crop is in {SCORES_FILE}."),
+           "automatic": True, "model": s["model"], "teams": teams, "settings": st,
+           **meta, "n_reads": len(reads), "reads_per_team": per_team, "reads": reads}
+    (od / READS_FILE).write_text(json.dumps(doc, indent=1))
+    return doc
+
+
+def run(match_id: str, force: bool = False, **over) -> dict:
+    """Read one match; writes data/out/<match>/auto_reads.json + auto_read_scores.csv and
+    data/work/<match>/identity/window_scores.npz. Returns the auto_reads.json content (without the read list)."""
+    cfg.use_match(match_id)
+    s = settings(**over)
+    od = out_dir(match_id)
+    if not force and all((od / f).exists() for f in OUTPUTS):
+        print(f"[identify] skipped: {READS_FILE} exists (use --force)", flush=True)
+        return json.loads((od / READS_FILE).read_text())
+    t0 = time.time()
+    teams = match_teams(match_id)
+    d, sel = select_crops(match_id, s)
+    reader = get_reader(s)   # first: fails fast when transformers / the model is missing
+    t = time.time()
+    crops = cut_crops(match_id, d)
+    t_crop = time.time() - t
+    reader.set_candidates(teams["red"] + teams["blue"])
+    wset = WINDOW_SETS[s["windows"]]
+    casc = None
+    if s["cascade"]:   # pass 1 on every P-th frame, pass 2 only next to promising pass-1 crops (cascade_select)
+        ps, ct = cascade_params(s)
+        off = (d.frame - sel["match_start"]).to_numpy()
+        i1 = np.where((off % ps) == 0)[0]
+        S1, it1, tm1 = score_windows(reader, d.iloc[i1], [crops[i] for i in i1], wset, int(s["batch"]))
+        it1 = [(int(i1[j]), w) for j, w in it1]
+        p1 = summarise(d, S1, it1, teams) if len(it1) else d.iloc[:0].assign(margin=[], pred=[])
+        keep = cascade_select(d, off, p1, ct, ps, float(s["cascade_iou"]))
+        i2 = np.where(keep & ((off % ps) != 0))[0]
+        S2, it2, tm2 = score_windows(reader, d.iloc[i2], [crops[i] for i in i2], wset, int(s["batch"]))
+        it2 = [(int(i2[j]), w) for j, w in it2]
+        S, items = np.concatenate([S1, S2]), it1 + it2
+        timing = {k: round(tm1[k] + tm2[k], 1) for k in tm1}
+        casc = {"pass1_step": ps, "pass1_margin": ct, "iou": float(s["cascade_iou"]), "pass1_crops": int(len(i1)),
+                "pass2_crops": int(len(i2)), "skipped_crops": int(len(d) - len(i1) - len(i2))}
+    else:
+        S, items, timing = score_windows(reader, d, crops, wset, int(s["batch"]))
+    np.savez_compressed(work_dir(match_id, "identity") / "window_scores.npz", scores=S.astype(np.float32),
+                        crop=np.array([j for j, _ in items], np.int32), window=np.array([w for _, w in items]),
+                        teams=np.array(teams["red"] + teams["blue"]), frame=d.frame.to_numpy(),
+                        box=d[["x0", "y0", "x1", "y1"]].to_numpy(float), bpt=d[["bx", "by"]].to_numpy(float),
+                        alliance=d.alliance.to_numpy().astype(str), conf=d.conf.to_numpy(float), overlap=d.overlap.to_numpy(float))
+    sc = summarise(d, S, items, teams) if len(items) else d.iloc[:0].assign(pred=[], second=[], margin=[])
+    end_reads, end_meta = None, None
+    if s["endview"]:   # FRC_IDENTITY_ENDVIEW: end-camera reads, same reader (candidates already set)
+        from . import identity_endview
+
+        end_reads, end_meta = identity_endview.run(match_id, reader, teams, s, sel)
+    vram = None
+    if reader.device.startswith("cuda"):
+        vram = round(reader.torch.cuda.max_memory_allocated() / 2 ** 30, 2)
+    meta = {"created": time.strftime("%Y-%m-%d %H:%M:%S"), "device": reader.device,
+            "dtype": str(reader.dtype).replace("torch.", ""), "crops": int(len(d)), "windows_scored": int(len(items)),
+            "selection": sel, **({"cascade": casc} if casc else {}), **({"fast": True} if s["fast"] else {}),
+            **({"adapter": reader.adapter_info} if reader.adapter_info else {}),
+            **({"end_view": end_meta} if end_meta is not None else {}),
+            "timing_s": {"total": round(time.time() - t0, 1), "decode_and_crop": round(t_crop, 1),
+                                           "model_load_first_match": reader.load_s, **timing},
+            "peak_vram_gib": vram}
+    doc = write_outputs(match_id, sc, teams, s, meta, end_reads=end_reads)
+    nread = f" ({casc['pass1_crops'] + casc['pass2_crops']} read, cascade)" if casc else ""
+    if end_meta is not None:
+        nread += f" (+ {end_meta.get('end_reads', 0)} end-view reads)"
+    print(f"[identify] {match_id}: {len(d)} crops{nread}, {len(items)} windows, {doc['n_reads']} reads >= margin "
+          f"{s['read_margin']:g} {doc['reads_per_team']} ({meta['timing_s']['total']:.0f} s, model "
+          f"{timing['model_calls_s']:.0f} s)", flush=True)
+    return {k: v for k, v in doc.items() if k != "reads"}
+
+
+# ============================================================================ used by the tracker
+def load_auto(match_id: str, read_margin: float | None = None) -> dict | None:
+    """The automatic reads for the tracker: {"reads": [...], "scores": DataFrame | None, "settings", "file"};
+    None when auto_reads.json is missing. read_margin (default: FRC_IDENTITY_MARGIN, else the file's) filters
+    the reads (from the scores file when it is lower than the file's threshold)."""
+    od = out_dir(match_id)
+    p = od / READS_FILE
+    if not p.exists():
+        return None
+    doc = json.loads(p.read_text())
+    st = dict(doc.get("settings") or {})
+    if read_margin is None:
+        v = os.environ.get("FRC_IDENTITY_MARGIN")
+        read_margin = float(v) if v not in (None, "") else float(st.get("read_margin", DEFAULTS["read_margin"]))
+    v = os.environ.get("FRC_IDENTITY_FILL_MARGIN")
+    st["fill_margin"] = float(v) if v not in (None, "") else float(st.get("fill_margin", DEFAULTS["fill_margin"]))
+    scores = pd.read_csv(od / SCORES_FILE) if (od / SCORES_FILE).exists() else None
+    if read_margin < float(st.get("read_margin", read_margin)) and scores is not None:
+        reads = reads_from_scores(scores, read_margin)
+    else:
+        reads = [r for r in doc["reads"] if r["margin"] >= read_margin]
+    st["read_margin_used"] = read_margin
+    return {"reads": reads, "scores": scores, "settings": st, "file": str(p), "model": doc.get("model")}
+
+
+def chain_votes(scores: pd.DataFrame, tr: pd.DataFrame, min_margin: float, iou_min: float = 0.6) -> dict:
+    """Votes of scored crops along each slot: a crop with margin >= min_margin votes for its team on the slot
+    whose assigned detection box (status detected) overlaps it best (IoU >= iou_min, same alliance).
+    Returns {slot: {team: votes}}."""
+    from collections import Counter
+
+    votes = {s: Counter() for s in tr.slot.unique()}
+    if scores is None or not len(scores):
+        return votes
+    sc = scores[scores.margin >= min_margin]
+    trd = tr[tr.status == "detected"]
+    g = trd.groupby("frame")
+    for r in sc.itertuples():
+        if r.frame not in g.groups:
+            continue
+        s = g.get_group(r.frame)
+        ix = np.clip(np.minimum(s.x1, r.x1) - np.maximum(s.x0, r.x0), 0, None) * \
+            np.clip(np.minimum(s.y1, r.y1) - np.maximum(s.y0, r.y0), 0, None)
+        iou = (ix / ((s.x1 - s.x0) * (s.y1 - s.y0) + (r.x1 - r.x0) * (r.y1 - r.y0) - ix)).to_numpy(float)
+        k = int(np.argmax(iou))
+        if iou[k] < iou_min:
+            continue
+        slot = s.slot.iloc[k]
+        if (slot[0] == "R") != (r.alliance == "red"):
+            continue
+        votes[slot][int(r.pred)] += 1
+    return votes
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--match", required=True, help="match id, or several separated by commas (one model load)")
+    ap.add_argument("--force", action="store_true")
+    for k in ("step", "windows", "min_conf", "min_box_w", "max_overlap", "read_margin", "device", "batch", "model",
+              "threads"):
+        ap.add_argument("--" + k.replace("_", "-"), dest=k, type=type(DEFAULTS[k]), default=None)
+    a = ap.parse_args()
+    over = {k: getattr(a, k) for k in ("step", "windows", "min_conf", "min_box_w", "max_overlap", "read_margin",
+                                       "device", "batch", "model", "threads")}
+    for m in a.match.split(","):
+        run(m, force=a.force, **over)
+
+
+if __name__ == "__main__":
+    main()

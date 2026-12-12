@@ -1,0 +1,267 @@
+"""End-camera reads for automatic team identification (OPT-IN: FRC_IDENTITY_ENDVIEW=1; called by identity.run after
+the field reads, in the same process with the same reader). Method of experiments 3E/4/10 (data/work/
+exp4_reader_20261208/scripts/endview.py and e2e_reads.py), made part of the identify stage on 2026-12-09.
+
+The bottom half of the "Full Field" frame shows two end cameras (red end lower left, blue end lower right):
+  1. One sequential decode of the match period (match_start..match_end):
+     - pose: 24 evenly spaced frames; AprilTags (field_landmarks.detect_tags, scales 2 and 3) in each view; 3D corners
+       from field_geometry.tag_corners; cv2.calibrateCamera on the view (focal free, k1/k2 free, principal point at
+       the view centre, square pixels), best of starting focals 350..1300 px; ok when rms < 6 px and >= 3 tags.
+     - detection: the production detector (fast path, conf >= 0.3) on the bottom half (1920 x 540 padded to 544 rows)
+       of every 10th frame from match_start; boxes crossing the split between the views (x 956-964) or centred in the
+       score-bar overlay are dropped; crop = box padded by 15 %.
+  2. Scoring: identity's few-window reader on each crop (identity.window_images / score_windows), per-team medians
+     over the match's END-VIEW windows (identity.summarise), so field and end views are normalised separately.
+  3. Assignment: each crop's bumper point is compared with the same-alliance robots of a previous run's tracks
+     (FRC_IDENTITY_ENDVIEW_TRACKS=<out root>, else this match's data/out tracks.csv) projected into the view at
+     bumper height (0.10 m); the nearest wins if within max(25 px, 0.6 box width) and the second is at least twice as
+     far + 15 px ("ok").
+  4. Reads: assigned crops with margin >= end margin become automatic reads at the tracked robot's field-view
+     position at that frame (u_px, v_px, its detection box), source "automatic", like the field reads.
+Work files: data/work/<match>/identity/end_pose.json, end_crops.csv, end_scores.npz, end_scored.csv.gz.
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import config as cfg
+from .config import out_dir, work_dir
+
+VIEWS = {"red": (0, 540, 956, 1080), "blue": (964, 540, 1920, 1080)}   # x0, y0, x1, y1 in the 1920x1080 frame
+SPLIT = (956, 964)
+OVERLAY = (450, 905, 1470, 1080)   # score bar region (x0, y0, x1, y1)
+POSE_FRAMES = 24
+STEP = 10
+MIN_CONF = 0.3
+_DET = None
+
+
+def tracks_path(match_id: str, s: dict) -> Path | None:
+    root = s.get("endview_tracks") or ""
+    p = (Path(root) / match_id / "tracks.csv") if root else (out_dir(match_id) / "tracks.csv")
+    for q in (p, p.with_name(p.name + ".gz")):
+        if q.exists():
+            return q
+    return None
+
+
+def detector():
+    global _DET
+    if _DET is None:
+        from .detect import YoloRobotDetector
+
+        _DET = YoloRobotDetector(conf=0.01, device="cuda:0", fast=True)
+    return _DET
+
+
+# ------------------------------------------------------------------------------------------------ pose
+def solve_view(tags: dict, size=(956, 540)) -> dict:
+    import cv2
+
+    from . import field_geometry as G
+
+    obj, img, used = [], [], []
+    for tid, t in tags.items():
+        if tid not in G.TAGS or t["n_detections"] < 3:
+            continue
+        c3 = G.tag_corners(tid)
+        for k in ("tl", "tr", "br", "bl"):
+            obj.append(c3[k])
+            img.append(t[k])
+        used.append(tid)
+    if len(used) < 3:
+        return {"ok": False, "why": f"{len(used)} tags", "tags": used}
+    obj = np.array(obj, np.float32)
+    img = np.array(img, np.float32)
+    best = None
+    flags = (cv2.CALIB_USE_INTRINSIC_GUESS | cv2.CALIB_FIX_PRINCIPAL_POINT | cv2.CALIB_FIX_ASPECT_RATIO |
+             cv2.CALIB_ZERO_TANGENT_DIST | cv2.CALIB_FIX_K3)
+    for f0 in (350, 500, 700, 950, 1300):
+        K = np.array([[f0, 0, size[0] / 2], [0, f0, size[1] / 2], [0, 0, 1]], np.float64)
+        try:
+            rms, K2, dist, rv, tv = cv2.calibrateCamera([obj], [img], size, K, np.zeros(5), flags=flags)
+        except cv2.error:
+            continue
+        if best is None or rms < best[0]:
+            best = (rms, K2, dist, rv[0], tv[0])
+    if best is None:
+        return {"ok": False, "why": "calibrateCamera failed", "tags": used}
+    rms, K, dist, rv, tv = best
+    R, _ = cv2.Rodrigues(rv)
+    cam = (-R.T @ tv).ravel()
+    return {"ok": bool(rms < 6), "rms_px": round(float(rms), 2), "K": K.tolist(), "dist": dist.ravel().tolist(),
+            "rvec": rv.ravel().tolist(), "tvec": tv.ravel().tolist(), "camera_xyz_m": cam.round(2).tolist(),
+            "focal_px": round(float(K[0, 0]), 1), "tags": used, "n_points": int(len(obj))}
+
+
+def project(po: dict, xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Image points (view pixels) and in-front mask."""
+    import cv2
+
+    K, dist = np.array(po["K"]), np.array(po["dist"])
+    rv, tv = np.array(po["rvec"]), np.array(po["tvec"])
+    R, _ = cv2.Rodrigues(rv)
+    zc = (R @ xyz.T + tv.reshape(3, 1))[2]
+    uv, _ = cv2.projectPoints(xyz.astype(np.float64), rv, tv, K, dist)
+    return uv.reshape(-1, 2), zc > 0.3
+
+
+# ------------------------------------------------------------------------------------------------ decode: pose + detect
+def detect_and_pose(match_id: str, s0: int, e0: int) -> tuple[pd.DataFrame, list, dict, dict]:
+    from .detect import NAMES, _prefetched
+    from .field_landmarks import detect_tags
+    from .video import iter_frames
+
+    det = detector()
+    want = set(np.linspace(s0, e0, POSE_FRAMES).astype(int).tolist())
+    frames = {v: [] for v in VIEWS}
+    rows, crops, buf_i, buf_f = [], [], [], []
+    t0 = time.time()
+
+    def flush():
+        res = det._detect_batch_fast(buf_f)
+        for (fi, full), arr in zip(buf_i, res):
+            for r in arr:
+                x0, y0, x1, y1, cf, cl, kx, ky = [float(x) for x in r]
+                if cf < MIN_CONF:
+                    continue
+                y0 += 540; y1 += 540; ky += 540
+                if x0 < SPLIT[1] and x1 > SPLIT[0]:
+                    continue
+                cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+                if OVERLAY[0] <= cx <= OVERLAY[2] and cy >= OVERLAY[1]:
+                    continue
+                view = "red" if cx < SPLIT[0] else "blue"
+                bx = float(np.clip(kx, x0, x1)) if kx > 0 else cx
+                by = float(np.clip(ky, y0, y1)) if kx > 0 else y1 - 0.3 * (x1 - x0)
+                w, h = x1 - x0, y1 - y0
+                xa, ya = int(max(0, x0 - .15 * w)), int(max(0, y0 - .15 * h))
+                xb, yb = int(min(1920, x1 + .15 * w)), int(min(1080, y1 + .15 * h))
+                rows.append({"frame": fi, "view": view, "x0": x0, "y0": y0, "x1": x1, "y1": y1, "conf": cf,
+                             "alliance": NAMES[int(cl)], "bx": bx, "by": by, "cx0": xa, "cy0": ya, "overlap": 0.0})
+                crops.append(full[ya:yb, xa:xb].copy())
+        buf_i.clear()
+        buf_f.clear()
+
+    for fi, fr in _prefetched(iter_frames(match_id, start=s0, stop=e0 + 1)):
+        if fi in want:
+            for v, (x0, y0, x1, y1) in VIEWS.items():
+                frames[v].append(fr[y0:y1, x0:x1])
+        if (fi - s0) % STEP:
+            continue
+        buf_i.append((fi, fr))
+        buf_f.append(np.vstack([fr[540:1080], np.zeros((4, 1920, 3), np.uint8)]))
+        if len(buf_f) == 16:
+            flush()
+    if buf_f:
+        flush()
+    t_det = time.time() - t0
+    t1 = time.time()
+    pose = {}
+    for v in VIEWS:
+        tags = detect_tags(np.array(frames[v]), scales=(2, 3))
+        pose[v] = solve_view(tags)
+        pose[v]["tags_seen"] = {str(k): t["n_detections"] for k, t in tags.items()}
+    cols = ["frame", "view", "x0", "y0", "x1", "y1", "conf", "alliance", "bx", "by", "cx0", "cy0", "overlap"]
+    return pd.DataFrame(rows, columns=cols), crops, pose, {"decode_and_detect": round(t_det, 1),
+                                                         "pose": round(time.time() - t1, 1)}
+
+
+# ------------------------------------------------------------------------------------------------ assignment and reads
+def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
+    trf = {f: g for f, g in tr.groupby("frame")}
+    slot, team, d1s, d2s, amb = [], [], [], [], []
+    for r in sc.itertuples():
+        g = trf.get(int(r.frame))
+        p = pose.get(r.view, {})
+        if g is None or not p.get("ok"):
+            slot.append(""); team.append(-1); d1s.append(np.nan); d2s.append(np.nan); amb.append("no_pose")
+            continue
+        g = g[g.alliance == r.alliance]
+        uv, front = project(p, np.c_[g.x_m.to_numpy(), g.y_m.to_numpy(), np.full(len(g), 0.10)])
+        x0v, y0v = VIEWS[r.view][0], VIEWS[r.view][1]
+        dd = np.hypot(uv[:, 0] + x0v - r.bx, uv[:, 1] + y0v - r.by)
+        dd[~front] = np.inf
+        o = np.argsort(dd)
+        dm, ds = dd[o[0]], (dd[o[1]] if len(o) > 1 else np.inf)
+        w = r.x1 - r.x0
+        ok = dm <= max(25, 0.6 * w) and ds >= 2 * dm + 15
+        slot.append(g.slot.iloc[o[0]] if ok else "")
+        team.append(int(g.team.iloc[o[0]]) if ok and pd.notna(g.team.iloc[o[0]]) else -1)
+        d1s.append(dm); d2s.append(ds)
+        amb.append("ok" if ok else ("far" if dm > max(25, 0.6 * w) else "ambiguous"))
+    sc = sc.copy()
+    sc["slot"], sc["slot_team"], sc["d1"], sc["d2"], sc["assign"] = slot, team, d1s, d2s, amb
+    return sc
+
+
+def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
+    A = A[(A.margin >= margin) & (A["assign"] == "ok")]
+    tr = tr[tr.status == "detected"].set_index(["frame", "slot"])
+    out = []
+    for r in A.itertuples():
+        k = (int(r.frame), r.slot)
+        if k not in tr.index:
+            continue
+        t = tr.loc[k]
+        out.append({"frame": int(r.frame), "u": round(float(t.u_px), 1), "v": round(float(t.v_px), 1),
+                    "team": int(r.pred), "margin": round(float(r.margin), 2), "alliance": r.alliance,
+                    "det_conf": round(float(t.det_conf), 3),
+                    "box": [round(float(t.x0), 1), round(float(t.y0), 1), round(float(t.x1), 1), round(float(t.y1), 1)],
+                    "source": "automatic"})
+    return out
+
+
+def run(match_id: str, reader, teams: dict, s: dict, sel: dict) -> tuple[list, dict]:
+    """End-view reads for one match: (reads, meta for auto_reads.json "end_view")."""
+    from . import identity as I
+
+    t0 = time.time()
+    tp = tracks_path(match_id, s)
+    meta: dict = {"tracks_for_assignment": str(tp) if tp else None, "end_margin": float(s["end_margin"])}
+    if tp is None:
+        meta.update(skipped="no previous tracks.csv to tie end-view reads to robots", end_reads=0)
+        return [], meta
+    tr = pd.read_csv(tp)
+    if not (tr.status == "detected").any():
+        meta.update(skipped="previous tracks have no detected rows", end_reads=0)
+        return [], meta
+    cfg.use_match(match_id)
+    d, crops, pose, tm = detect_and_pose(match_id, int(sel["match_start"]), int(sel["match_end"]))
+    wd = work_dir(match_id, "identity")
+    (wd / "end_pose.json").write_text(json.dumps(pose, indent=1))
+    d.to_csv(wd / "end_crops.csv", index=False)
+    wset = I.WINDOW_SETS[s["windows"]]
+    if not any(p.get("ok") for p in pose.values()):   # no view can tie a read to a robot: nothing to score
+        meta.update({"crops": int(len(d)), "windows_scored": 0, "assigned_ok": 0, "end_reads": 0,
+                     "skipped": "no end-camera pose (both views)",
+                     "pose": {v: {k: p.get(k) for k in ("ok", "rms_px", "camera_xyz_m", "why")} for v, p in pose.items()},
+                     "timing_s": {"total": round(time.time() - t0, 1), **tm}})
+        return [], meta
+    if len(d):
+        S, items, timing = I.score_windows(reader, d, crops, wset, int(s["batch"]))
+    else:
+        S, items, timing = np.zeros((0, 6)), [], {"model_calls_s": 0.0}
+    np.savez_compressed(wd / "end_scores.npz", scores=S.astype(np.float32),
+                        crop=np.array([j for j, _ in items], np.int32), window=np.array([w for _, w in items]),
+                        teams=np.array(teams["red"] + teams["blue"]))
+    reads: list = []
+    n_ok = 0
+    if items:
+        sc = I.summarise(d, S, items, teams).reset_index(drop=True)
+        sc = assign(sc, pose, tr)
+        sc["match"] = match_id
+        sc.to_csv(wd / "end_scored.csv.gz", index=False)
+        n_ok = int((sc["assign"] == "ok").sum())
+        reads = end_reads(sc, tr, float(s["end_margin"]))
+    meta.update({"crops": int(len(d)), "windows_scored": int(len(items)), "assigned_ok": n_ok,
+                 "end_reads": len(reads),
+                 "pose": {v: {k: p.get(k) for k in ("ok", "rms_px", "camera_xyz_m", "why")} for v, p in pose.items()},
+                 "timing_s": {"total": round(time.time() - t0, 1), **tm,
+                              "model_calls_s": timing.get("model_calls_s")}})
+    return reads, meta

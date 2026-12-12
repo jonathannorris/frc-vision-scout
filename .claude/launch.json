@@ -1,0 +1,29 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "frc-dashboard",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "dashboard/server.py",
+        "--port",
+        "8765"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "replay3d",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8790",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "experiments/replay3d"
+      ],
+      "port": 8790
+    }
+  ]
+}

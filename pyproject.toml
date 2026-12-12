@@ -1,0 +1,28 @@
+[project]
+name = "frc-tracker"
+version = "0.1.0"
+description = "Track robots in FRC match broadcast video for scouting"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "opencv-python>=5.1.0.95",
+    "pandas>=3.1.2",
+    "scipy>=1.18.1",
+    "supervision>=0.32.3",
+    "torch>=2.15.0",
+    "torchvision>=0.29.2",
+    "ultralytics>=8.4.224",
+]
+
+[project.optional-dependencies]
+# opt-in automatic team identification (frc_tracker/identity.py, FRC_IDENTITY_AUTO): `uv sync --extra identity`
+identity = ["transformers>=5.0"]
+
+[project.scripts]
+frc-tracker = "frc_tracker.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"

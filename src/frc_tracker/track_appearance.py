@@ -1,0 +1,203 @@
+"""Appearance features and image crops for the robot tracker (see track.py).
+
+Appearance feature of a detection: a colour histogram of the part of the box ABOVE the bumper band
+(robot body, mechanisms), with the yellow game pieces (FUEL) and the grey carpet masked out:
+18 hue bins weighted by saturation for coloured pixels + 6 value bins for unsaturated pixels,
+L1-normalised. Compared with the Hellinger distance. Computed once in a single sequential decode
+pass (no video kept in memory) and cached in data/work/<match>/track/appearance.npz.
+"""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+import pandas as pd
+
+from .config import out_dir, work_dir
+from . import config as cfg
+from .detect import load_detections
+from .video import iter_frames
+
+APP_CONF = 0.15
+APP_STEP = 2
+
+
+FEATURE_VERSION = 2
+
+
+def _hsv(frame, xa, ya, xb, yb):
+    c = frame[max(0, ya):yb, max(0, xa):xb]
+    if c.size == 0:
+        return None
+    return cv2.cvtColor(c, cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(np.float32)
+
+
+def crop_feature(frame: np.ndarray, x0, y0, x1, y1) -> np.ndarray | None:
+    """42-dim colour descriptor: 0.65 x body histogram (upper 62% of the box; 18 saturation-weighted
+    hue bins + 6 value bins for grey pixels; FUEL yellow and carpet grey removed) and 0.35 x bumper
+    histogram (lower 38%: value x saturation of bumper-coloured pixels, 6 x 3 bins; separates e.g. a
+    navy bumper from a bright blue one)."""
+    x0, y0, x1, y1 = int(x0), int(y0), int(x1), int(y1)
+    w, h = x1 - x0, y1 - y0
+    if w < 12 or h < 12:
+        return None
+    xa, xb = x0 + int(0.1 * w), x1 - int(0.1 * w)
+    up = _hsv(frame, xa, y0, xb, y0 + int(0.62 * h))
+    lo = _hsv(frame, xa, y0 + int(0.62 * h), xb, y1)
+    if up is None or lo is None:
+        return None
+    H, S, V = up[:, 0], up[:, 1], up[:, 2]
+    yellow = (H >= 18) & (H <= 38) & (S > 90) & (V > 90)
+    carpet = (S < 45) & (V > 40) & (V < 110)
+    keep = ~(yellow | carpet)
+    if keep.sum() < 20:
+        return None
+    H, S, V = H[keep], S[keep], V[keep]
+    col = S >= 60
+    hh = np.histogram(H[col], bins=18, range=(0, 180), weights=S[col] / 255.0)[0]
+    vv = np.histogram(V[~col], bins=6, range=(0, 256))[0] * 0.5
+    fu = np.r_[hh, vv].astype(np.float32)
+    H, S, V = lo[:, 0], lo[:, 1], lo[:, 2]
+    bump = (S >= 70) & ((H <= 10) | (H >= 165) | ((H >= 95) & (H <= 135)))
+    if bump.sum() >= 10:
+        fl = np.histogram2d(V[bump], S[bump], bins=[6, 3], range=[[0, 256], [70, 256]])[0].ravel().astype(np.float32)
+    else:
+        fl = np.full(18, 1.0, np.float32)
+    if fu.sum() <= 0:
+        return None
+    return np.r_[0.65 * fu / fu.sum(), 0.35 * fl / fl.sum()].astype(np.float32)
+
+
+def load_or_compute_features(match_id: str, d: pd.DataFrame, f_lo: int, f_hi: int) -> dict[int, np.ndarray]:
+    """Features for prepared detections d (keyed by d.det_id)."""
+    path = work_dir(match_id, "track") / "appearance.npz"
+    if path.exists():
+        z = np.load(path)
+        keys, F = z["keys"], z["feat"]
+        if ("range" not in z or z["range"][0] > f_lo or z["range"][1] < f_hi
+                or "version" not in z or int(z["version"]) != FEATURE_VERSION):
+            keys = None
+    else:
+        keys = None
+    if keys is None:
+        raw = load_detections(match_id)
+        raw = raw[(raw.conf >= APP_CONF) & (raw.frame >= f_lo) & (raw.frame <= f_hi)]
+        raw = raw[(raw.frame - f_lo) % APP_STEP == 0]
+        byf = raw.groupby("frame").indices
+        R = raw[["x0", "y0", "x1", "y1", "bx", "by"]].to_numpy(float)
+        Fr = raw.frame.to_numpy()
+        out_k, out_f = [], []
+        print(f"appearance: decoding frames {f_lo}..{f_hi} for {len(raw)} detections", flush=True)
+        for i, fr in iter_frames(match_id, start=f_lo, stop=f_hi + 1):
+            idx = byf.get(i)
+            if idx is None:
+                continue
+            for j in idx:
+                ft = crop_feature(fr, *R[j, :4])
+                if ft is not None:
+                    out_k.append([Fr[j], round(R[j, 4] * 10), round(R[j, 5] * 10)])
+                    out_f.append(ft)
+        keys = np.array(out_k, np.int64)
+        F = np.array(out_f, np.float32)
+        np.savez_compressed(path, keys=keys, feat=F, range=np.array([f_lo, f_hi]), version=FEATURE_VERSION)
+    lut = {tuple(k): n for n, k in enumerate(keys.tolist())}
+    # the cache is keyed by (frame, bumper point): if detections.csv was regenerated (e.g. new detector
+    # weights) most keys no longer match, so recompute instead of silently running without appearance
+    s = d[(d.conf >= APP_CONF) & ((d.frame - f_lo) % APP_STEP == 0)]
+    if len(s) and path.exists() and keys is not None and len(keys):
+        hit = sum((int(r.frame), int(round(r.bx * 10)), int(round(r.by * 10))) in lut
+                  for r in s[["frame", "bx", "by"]].itertuples(index=False))
+        if hit < 0.8 * len(s):
+            print(f"appearance cache matches {hit}/{len(s)} detections (stale): recomputing", flush=True)
+            path.unlink()
+            return load_or_compute_features(match_id, d, f_lo, f_hi)
+    feats = {}
+    for r in d[["det_id", "frame", "bx", "by"]].itertuples(index=False):
+        n = lut.get((int(r.frame), int(round(r.bx * 10)), int(round(r.by * 10))))
+        if n is not None:
+            feats[int(r.det_id)] = F[n]
+    return feats
+
+
+# ============================================================================ crops
+def grab_frames(match_id: str, frames) -> dict[int, np.ndarray]:
+    """Decode the requested frames (top half only) in one sequential pass."""
+    want = sorted(set(int(f) for f in frames))
+    out = {}
+    if not want:
+        return out
+    k = 0
+    for i, fr in iter_frames(match_id, start=want[0], stop=want[-1] + 1):
+        if i == want[k]:
+            out[i] = fr[:540].copy()
+            k += 1
+            if k == len(want):
+                break
+    return out
+
+
+def crop_box(img, x0, y0, x1, y1, pad=0.25, scale=3, out_hw=(270, 330)):
+    w, h = x1 - x0, y1 - y0
+    xa, xb = int(max(0, x0 - pad * w)), int(min(img.shape[1], x1 + pad * w))
+    ya, yb = int(max(0, y0 - pad * h)), int(min(img.shape[0], y1 + pad * h))
+    c = img[ya:yb, xa:xb]
+    c = cv2.resize(c, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    H, W = out_hw
+    s = min(H / c.shape[0], W / c.shape[1], 1.0)
+    if s < 1.0:
+        c = cv2.resize(c, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    canvas = np.full((H, W, 3), 30, np.uint8)
+    oy, ox = (H - c.shape[0]) // 2, (W - c.shape[1]) // 2
+    canvas[oy:oy + c.shape[0], ox:ox + c.shape[1]] = c
+    return canvas
+
+
+def pick_sheet_frames(tr: pd.DataFrame, slot: str, n: int = 10, min_sep_m: float = 1.5,
+                      min_conf: float = 0.5) -> list[int]:
+    """n frames spread across the match where the slot is confidently detected and isolated."""
+    s = tr[tr.slot == slot].set_index("frame")
+    pos = tr.pivot(index="frame", columns="slot", values=["x_m", "y_m"])
+    others = [o for o in tr.slot.unique() if o != slot]
+    dx = np.stack([pos["x_m"][o] - pos["x_m"][slot] for o in others], 1)
+    dy = np.stack([pos["y_m"][o] - pos["y_m"][slot] for o in others], 1)
+    nearest = pd.Series(np.sqrt(dx ** 2 + dy ** 2).min(1), index=pos.index)
+    ok = s[(s.status == "detected") & (s.det_conf >= min_conf) & (nearest.reindex(s.index) >= min_sep_m)]
+    if len(ok) < n:
+        ok = s[(s.status == "detected")].copy()
+    if not len(ok):
+        return []
+    f0, f1 = s.index.min(), s.index.max()
+    edges = np.linspace(f0, f1 + 1, n + 1)
+    out = []
+    for a, b in zip(edges[:-1], edges[1:]):
+        c = ok[(ok.index >= a) & (ok.index < b)]
+        if len(c):
+            # prefer large (near-side) boxes with high confidence
+            score = c.det_conf + 0.004 * (c.x1 - c.x0)
+            out.append(int(score.idxmax()))
+    return out
+
+
+def identity_sheet(match_id: str, tr: pd.DataFrame, ident: dict, n: int = 10):
+    slots = ["R1", "R2", "R3", "B1", "B2", "B3"]
+    picks = {s: pick_sheet_frames(tr, s, n) for s in slots}
+    imgs = grab_frames(match_id, [f for v in picks.values() for f in v])
+    CH, CW = 270, 330
+    LW = 170
+    sheet = np.full((len(slots) * (CH + 24), LW + n * CW, 3), 255, np.uint8)
+    t = tr.set_index(["frame", "slot"])
+    for r, s in enumerate(slots):
+        y = r * (CH + 24)
+        team = ident[s]["team"]
+        col = (40, 40, 200) if s[0] == "R" else (200, 80, 30)
+        cv2.putText(sheet, s, (10, y + 60), cv2.FONT_HERSHEY_SIMPLEX, 1.6, col, 3)
+        cv2.putText(sheet, str(team) if team else "team ?", (10, y + 110), cv2.FONT_HERSHEY_SIMPLEX, 0.9, col, 2)
+        cv2.putText(sheet, ident[s]["method"], (10, y + 145), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (60, 60, 60), 1)
+        for c, f in enumerate(picks[s]):
+            row = t.loc[(f, s)]
+            cr = crop_box(imgs[f], row.x0, row.y0, row.x1, row.y1, out_hw=(CH, CW))
+            x = LW + c * CW
+            sheet[y:y + CH, x:x + CW - 4] = cr[:, :CW - 4]
+            lab = f"{s} f{f} t={f / cfg.FPS:.0f}s c={row.det_conf:.2f}"
+            cv2.putText(sheet, lab, (x + 2, y + CH + 17), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 0, 0), 1)
+    cv2.imwrite(str(out_dir(match_id) / "identity_sheet.png"), sheet)
+    return picks

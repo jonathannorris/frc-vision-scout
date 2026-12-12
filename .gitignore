@@ -1,0 +1,40 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local, not synced to iCloud
+.venv.nosync/
+data.nosync/
+data
+*.pt
+.tba_key
+
+# Tool caches and local state
+.ruff_cache/
+.wrangler/
+.DS_Store
+node_modules/
+.claude/settings.local.json
+
+# Secrets and local environment files
+.env
+.env.*
+.dev.vars
+*.pem
+*.key
+
+# Model weights and media (kept on the NAS or the training PC)
+weights/
+*.onnx
+*.safetensors
+*.ckpt
+*.mp4
+*.mkv
+*.mov

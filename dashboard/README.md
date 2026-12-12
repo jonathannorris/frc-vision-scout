@@ -1,0 +1,563 @@
+# Match dashboard
+
+A web app to browse a season's events, matches and teams (laid out like The Blue Alliance: events, an event's
+match table, a team's season) and to replay a match beside its broadcast video (YouTube's full-field upload, or the
+local file with the pipeline's outputs drawn over it), on a 3D field (default) or the 2D map. Static HTML/CSS/JS plus
+exported JSON (no build step); the only outside requests are YouTube's embedded player and, only while the 3D field
+is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server serves it locally.
+
+## Site structure
+
+Top bar on every page: the site title (links home), **Events**, **Teams**, a search box (team number or nickname,
+event name; Enter opens the first result, arrow keys move through the list; it searches `index.json` and the TBA
+event files already loaded, no extra request), the data-warnings chip when there are warnings, and `?` (help).
+
+| Route | Page | Loads (besides `index.json`, `field.json` and the TBA event files, which every page has) |
+| --- | --- | --- |
+| `#/` (or no hash), `#/events` | Events: season headline numbers, one card per event by date (matches tracked of official, teams, progress bar), "More season numbers" folded | `season.json` |
+| `#/event/<event>[/<tab>]` | Event: tabs **Matches** (default), **Rankings**, **Teams**, **Numbers** | `season.json`, `season_matches.json` |
+| `#/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
+| `#/teams` | Teams: searchable list of every team with tracked matches, then the season ranking table (event selector) | `season.json` |
+| `#/team/<n>[/compare\|auto]` | Team: tabs **Matches** (default), **Compare matches**, **Auto routines** | Matches: `season.json`, `season_matches.json`; the other two: every `meta.json` of the team's matches |
+| `#/training[/<event>]` | Training data: robot photos (linked only from the footer, "Settings / training"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
+
+Old links redirect (with `location.replace`, so Back does not loop): `#/home` -> `#/`, `#/home/<event>` ->
+`#/event/<event>`, `#/play/<id>[/<frame>]` -> `#/match/<id>[/play/<frame>]`, `#/robots/<id>` ->
+`#/match/<id>/robots`, `#/auto/<id>[/<frame>]` -> `#/match/<id>/auto[/<frame>]`, `#/autoteam/<n>` ->
+`#/team/<n>/auto`; `#/team/<n>` keeps its address and now opens the team's season page (the old side-by-side cards
+are its Compare matches tab). A frame link: `#/match/qm31/play/2034`, `#/match/qm31/auto/400`.
+
+- **Event > Matches**: The Blue Alliance's layout: Qualifications, then Playoffs, every official match in the event's
+  TBA file plus any tracked match TBA does not list. Each row: match name, red and blue teams, official scores (winner
+  bold), the score-bar fuel per alliance, and a replay link. A match with no replay is greyed with the reason ("not
+  played", "no video" when TBA lists no video, else "not tracked"). Desktop and tablets (> 760 px): one row per match
+  in a grid; phones: red over blue, with the match name and replay link on the left; no sideways scrolling.
+- **Event > Rankings**: the ranking table (below, "Team rankings") for this event only; **Teams**: every team at the
+  event (TBA list, else tracked teams) linking to its team page; **Numbers**: the event's tiles.
+- **Match header**: breadcrumb (Events › event › match), the match's long name, ‹ › previous / next match of the same
+  event (tracked matches only), a compact score box (teams with links, official scores, WIN) and the official result
+  line with a TBA link (hidden on phones), then the sub-tabs.
+- **Team > Matches**: header (number, nickname, location, TBA and Statbotics links), season tiles (matches tracked of
+  official, official record and best qualification rank, fuel per match estimate with range and auto, passes and how
+  many were seen landing, dead time, distance and top speed, Statbotics EPA with world and district rank), then one
+  section per event by date (TBA rank and record) with the event's match rows for this team: its own number outlined,
+  and for tracked matches its W/L, fuel estimate with grade, passes, dead time (s) and distance (ft) from
+  `season_matches.json`. Untracked matches are greyed as on the event page. Desktop (> 1000 px) one row per match,
+  narrower screens stacked. A team with no tracked match still gets a page from the TBA files (Compare and Auto tabs
+  disabled).
+
+## Training data: robot photos (`#/training`)
+
+A low-key page (footer link "Settings / training: training data: robot photos"; `js/training.js`) showing the robot
+photo library: up to 12 clear field-view crops of each team at each event, the reference a vision model compares
+against when the tracker may have swapped two robots. Photos were chosen by the software's bumper reads; a Claude
+agent may approve one (bumper number clearly visible, or very clearly matches an approved photo of the same robot).
+No photo has been approved by a person, and the page says so.
+
+- Per event (picker, and a table of every event: photos, teams with 4 or more / 1 to 3 / no photo, approved, not
+  checked, rejected) and per team (all teams of the event, teams with no photo as empty rows): each photo with a
+  bumper-colour border, match (link to the replay at that frame when the match is on the site) and time into the
+  match, speed (ft/s) and nearest other robot (ft and m), status ("Approved by a Claude agent: number visible",
+  "... matches an approved photo" with a "See the photo it matches" fold, "Not checked yet", "Rejected"; who checked
+  it and when in the tooltip) and source ("Chosen by the software's bumper reads" or "Read by a vision model"). The
+  check's note is shown as one plain sentence per rule ("Bumper number read as this team by a Claude agent.",
+  "Number not clearly legible; matched by a Claude agent to an approved photo of this team."); other notes are shown
+  without internal experiment or step names. The data keep the full note.
+  Filters: event, team (number or nickname), status, my marks (and source, when the library has more than one).
+- Review without a server: three buttons per photo (Looks right, Wrong robot, Unclear; pressing the lit one again
+  clears it). Marks are kept only in this browser (`localStorage` key `frc.training.review.v1`, every access in
+  try/catch; with storage blocked the page still works and says the marks last only until the page is left). The
+  count is shown with "Copy my review" / "Download my review" (CSV `file,event,team,mark,marked_at`, mark =
+  `looks_right|wrong_robot|unclear`; `file` is the library's own photo path, the same key as the approvals file) and
+  "Clear my marks". Nothing is sent anywhere.
+- Images: `loading="lazy"` with width and height; a photo the server does not have is replaced by "Photo file not
+  available here".
+
+Data: `src/frc_tracker/dashboard_library.py` (see its docstring) writes `data/dashboard/library/`: `index.json`
+(counts, per-event summary and versions), one `<event>.json` per event and the JPEGs
+`<event>/<team>/<match>_f<frame>.jpg` (quality 85, never upscaled; 2,449 photos, 16.6 MB for experiment 16).
+Its input is a library folder (`index.csv` + PNGs), an optional approvals CSV
+(`file,status,rule,ref_file,checked_by,checked_on,note`; status `approved|rejected|unchecked`, rule
+`number_visible|matches_photo|` empty), optional photos to leave out (`--exclude`, `--exclude-map`) and an optional
+coverage table (teams with no photo). Re-running reuses the earlier JPEGs when the PNGs are missing (the Mac has only
+some of them), so an approvals file can be applied here; `--backup DIR` keeps the replaced export. `write_index()`
+then adds `"library": {"file", "version"}` to `index.json`; the page asks for `library/index.json?v=<version>`, the
+event files with `?v=` from that file and each photo with `?v=<hash of the JPEG>`.
+
+```sh
+E=data/work/exp16_library_20261211
+uv run python -m frc_tracker.dashboard_library $E/library --exclude $E/tables/audit_claude.csv \
+    --exclude-map $E/tables/audit_teams.csv --coverage $E/tables/lib_coverage.csv [--approvals approvals.csv]
+uv run python -c "from frc_tracker.dashboard_export import write_index; write_index()"
+```
+
+Hosted copy: not published yet. `hosting/sync.py` uploads only `*.json` and the Worker serves only `.json` keys, so
+the JPEGs need a sync and Worker change first (see the hosting notes); without them the page shows its text and the
+"not available" placeholders.
+
+## Field: 3D or 2D (Playback)
+
+Playback's field, beside the video (one column: directly under it), is the **3D replay** by default. A two-state
+switch above it, **Field 3D | 2D**, brings back the 2D map (the map, its key and everything drawn on it are unchanged
+and behave exactly as before). The choice is kept in this browser (`localStorage` key `frcdash.fieldView`, `"3d"` or
+`"2d"`, every access in try/catch; without storage the page starts in 3D each time). `js/field3d.js` holds the glue.
+
+- The replay is the component developed in `experiments/replay3d/` (not part of the dashboard; see its
+  `docs/index.html`). Its nine modules are copied unchanged into `dashboard/js/replay3d/` by
+  `python3 dashboard/copy_replay3d.py` (below). The page imports `js/replay3d/replay.js` with a dynamic `import()` only
+  when the 3D field is shown, so the 2D view never loads it or three.js.
+- Data: the match's `frames.json` and `meta.json` the page has already loaded (passed as objects; the replay copies
+  what it needs and changes nothing; `js/data.js` keeps only the last loaded `frames.json`, for any other match the
+  replay gets the file's versioned URL), `field.json`, and `replay3d/team_types.json?v=<version>` (season robot types,
+  tall or low; below). Without the team types every robot is drawn tall.
+- The page drives time. The replay is mounted with `clock: "host"` (it never advances time itself, and no call the
+  page makes on it fires a callback, so nothing echoes), `keyboard: "none"` (the page's keys work everywhere, also in
+  full screen) and `ui: {scoreBar: "fullscreen", timeline: "fullscreen", chips: "fullscreen"}`: its own score bar,
+  play / scrub / speed row and team chips are hidden in the page (which has its own score strip, transport, timeline
+  and robot buttons) and shown in its full screen. With the timeline and chips hidden the replay puts its camera menu
+  and labels button as small controls at the bottom left of the view.
+  - Page to replay, on every render of Playback (each frame change, and each play / pause / speed change of the
+    page's player, which re-renders): `seek(sec)` to the frame shown, in seconds from the match start (`meta.json`
+    `events.match_start`, else the first tracked frame, as the replay counts), and `play()` / `pause()` / `setRate(x)`
+    when the player's state differs from what was last given, so its full-screen controls show the truth.
+  - Replay to page: its controls only ask. `onRequestPlay` / `onRequestPause` play or pause the page's player;
+    `onRequestSeek(sec)` seeks the page to that frame (light "scrub" seeks while asked repeatedly, one full seek
+    200 ms after the last, then the frame is sent back, because the replay ignores `seek()` while its bar is dragged);
+    `onRequestRate(x)` sets the player's nearest speed (asking above the player's fastest wraps to the speed nearest
+    0.5, as the replay's 0.5 / 1 / 2 / 4 button cycles) and reports the speed actually set with `setRate`.
+  - Robot selection both ways: the page's selection (robot buttons, map, cards, keys 1-6) calls `handle.select(slot)`,
+    which fires no callback; a team chosen in the replay (its chips in full screen, Follow, the card's close) arrives
+    through `onSelect` and goes through the page's own select, so the detail panel, timeline and cards follow it.
+  - One team picker: the page's robot buttons under the field (`#robotPick`, `js/playback.js` `pickHtml`) are the only
+    ones shown while the replay is embedded: red 1-3 then blue 1-3, each outlined in its alliance colour (the replay's
+    chip look: radius 8, weight 800, tabular figures), the team number in bold, the selected one white (outline kept), a
+    robot with no measured position in the match dimmed (still selectable), then ✕ (clear). One row on a 375 px phone (two at most:
+    the red three, then the blue three). Each button's small shape (the 2D map's marker key) shows only with the 2D
+    map: `js/field3d.js` sets `.f3d` on `#robotPick` while the 3D view is shown.
+- Kept from the replay: drag to turn (on a touch screen embedded in the page, sideways; a vertical one-finger swipe
+  scrolls the page; one-finger orbit in full screen), pinch or ctrl + scroll to zoom, the camera menu, team chips (full screen only; select, follow),
+  labels, its **About** panel (what is measured, inferred and simulated; the balls are simulated and the software does
+  not see every launch) and its **⛶ full screen** button: the browser's full screen of the replay, or where that is
+  missing or refused (iPhone Safari; or no answer in 1.5 s) a fill-the-window mode with "Close full screen". That mode
+  is `position: fixed`; no ancestor of the view has a transform, filter, contain or will-change. The view's box has
+  `isolation: isolate` (keeps the replay's About layer under the pinned video and the docked transport while the page
+  scrolls), lifted while the replay reports full screen (`.fs`).
+- Size: 4:3, at least 240 px high; one column (<= 1100 px) at most 62% of the screen height. While it loads the box
+  says "Loading the 3D view…" (then the replay's own "Loading match…"; its simulation takes about a second).
+- Falls back to the 2D map with a short note above it when WebGL 2 is not available, when the replay's code or its
+  three.js file cannot be loaded (offline, blocked, or not published), when mounting fails, or when the replay reports
+  `status.level` `"none"` with its reason (no robot can be shown, or its data or WebGL failed: the 15 Toronto matches
+  with no tracked robot positions, `2026ontor_qm19`, `qm23`, `qm24`, `qm26`, `qm28`, `qm31`-`qm40`). `"partial"`
+  (some robots or the launches missing; no such match today) keeps the 3D view and puts the reason in the note line,
+  e.g. "3D view: robot positions were measured for 5 of 6 robots." The visitor's choice stays 3D; pressing 3D tries
+  again. The replay is destroyed when the visitor switches to 2D, opens another match or leaves Playback (another tab
+  or page); a mount still loading is aborted.
+
+Copy step (re-run after the replay changes; never edit the copies by hand):
+
+```sh
+python3 dashboard/copy_replay3d.py --dry-run   # what would change
+python3 dashboard/copy_replay3d.py             # copy replay.js, replay-css.js, sitedata.js, sim.js, physics.js,
+                                               # field.js, robots.js, controls.js, three.js -> dashboard/js/replay3d/
+```
+
+It refuses (copies nothing) when a source file is missing or when a copied module imports an outside address that
+`server.py`'s script-src does not allow, prints new / changed / unchanged per file, writes each through a temporary
+file and leaves other files in the folder alone.
+
+Season robot types (a designed export, never by hand):
+
+```sh
+python3 experiments/replay3d/build_data.py --team-types <any match id>   # optional: rescan all matches (~15 s)
+uv run python -m frc_tracker.dashboard_replay3d                          # -> data/dashboard/replay3d/team_types.json
+                                                                         #    + write_index(); --check, --no-index
+```
+
+`src/frc_tracker/dashboard_replay3d.py` checks the replay's `experiments/replay3d/data/team_types.json` (every team
+`tall` or `low`), adds `version` (12 hex digits of SHA-1 over the sorted content, as for `season.json`) and
+`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (9 kB, 120 teams) with a temporary file and a
+rename. `write_index()` then adds `"team_types": {"file": "replay3d/team_types.json", "version"}` to `index.json`; an
+unchanged source keeps its version and URL.
+
+Security policy: `server.py` allows exactly one more script, `https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js`
+(the file, not the host); everything else is as before (style-src keeps `'unsafe-inline'`, which the replay's
+shadow-root stylesheet needs). Restart the server after changing it.
+
+Hosted copy: not published yet. `hosting/build.py` copies only `js/*.js` (not the `js/replay3d/` folder) and takes the
+policy from `server.py`; `replay3d/team_types.json` is uploaded by `hosting/sync.py` like any other `*.json`. Until the
+build copies the folder, the hosted page falls back to the 2D map with the "could not be loaded" note.
+
+## Video: picked automatically
+
+Playback and Auto pick the video by themselves; there is no source switch (a source remembered by an older version
+of the page is ignored):
+
+1. the match's **YouTube full-field video** when the exporter found one (embedded player on
+   `www.youtube-nocookie.com`). Nothing is drawn over the YouTube player and nothing is cropped: the robots are shown
+   on the field map, timeline and cards, all following YouTube's clock;
+2. else the **local file** when the server has it (only `server.py`, never the hosted site);
+3. else a **virtual clock**, with the message "No video for this match (...). The map, timeline and cards play on a
+   virtual clock."
+
+If YouTube fails to play, the page switches to the local file (or the virtual clock) and says why; if the local file
+fails, to YouTube. The local-file-only controls (Overlay on video, Boxes / Flights, Field camera / Full frame) are
+shown only while the local file plays. The code for both sources stays (`js/player.js`).
+
+- **YouTube**: which video is chosen by the exporter (see "How it works"). Play/pause, the step buttons, the keys,
+  the timeline and the Auto scrubber drive YouTube's player; YouTube's own controls work too (the page follows
+  any seek or speed change made there). Speeds are YouTube's (0.25-2x). Frame steps (`←`/`→`, `⟨` `⟩`) pause and
+  seek to the middle of the next/previous frame; YouTube shows that frame exactly when paused (measured below).
+  Keys go to YouTube's player once you click inside it; click the page outside the player to get them back.
+  A muted YouTube player may show auto-generated captions: turn them off with its CC button.
+- **Local file** (`data/videos/<match>.webm`, served only by `server.py`, so not on a static host): exact frame
+  sync (`requestVideoFrameCallback`) and the optional drawing on the video ("Overlay on video", key `O`, off by
+  default; then the Boxes and Flights layers, and Field camera / Full frame, key `V`).
+- **Neither** (no YouTube video known and no local file, or both fail): the map, timeline and cards play on a
+  virtual clock and the page says why.
+
+Links can point at a moment: `#/match/qm31/play/2034` and `#/match/qm31/auto/400` open at that video frame (the old
+`#/play/qm31/2034` and `#/auto/qm31/400` redirect there).
+
+## Run it
+
+```sh
+uv run python -m frc_tracker.dashboard_export   # (re-)export every match in data/out -> data/dashboard
+python3 dashboard/server.py                      # then open http://127.0.0.1:8765/
+```
+
+- Re-export after the pipeline has rewritten `data/out/<match>/` (e.g. `frc-tracker run qm27 --force`), then
+  reload the page. `--match qm27` exports one match. A new match appears on its event page automatically once
+  it has `tracks.csv` and `overlay.csv` in `data/out/<match>/` (the video, YouTube or `data/videos/<match>.webm`,
+  is optional).
+- `season.json` and `season_matches.json` (the list pages' aggregates) are rebuilt by the exporter every time it
+  writes `index.json`. To rebuild them alone: `uv run python -m frc_tracker.dashboard_season` (`--check` prints the
+  summary and writes nothing). Their versions in `index.json` change only at the next export (or `write_index()`):
+  until then the page uses the old `?v=` (harmless locally, where `server.py` ignores it; on a host that caches by
+  URL, re-export before publishing), and asks for `season_matches.json` without a version while `index.json` has no
+  `season_matches` entry.
+- `server.py` is standard-library only (Python >= 3.9), listens on 127.0.0.1 only, `--port N` to change the
+  port. `.claude/launch.json` (project folder) has a `frc-dashboard` entry for the same command.
+- YouTube mode works in any current browser, phones included. The local file (AV1 WebM) needs
+  Chrome/Chromium/Edge/Firefox; Safari plays AV1 only on Macs with hardware AV1 decode (M3 and later). If the
+  local file cannot play, the page falls back to YouTube (or the virtual clock) and says so.
+
+## What it shows
+
+**Events, event Numbers and rankings** (`#/`, `#/event/<event>/numbers`, `#/event/<event>/rankings`, `#/teams`;
+`js/home.js`, pages in `js/pages.js`)
+- Event list: one card per event (name, dates, matches tracked of official with quals / playoffs, teams), by start
+  date; each opens `#/event/<event>`.
+- Numbers for the season (Events page: four headline tiles, the rest under "More season numbers") or the event
+  (event Numbers tab): events, matches tracked, teams seen, robot fuel (estimate, with range), fuel on
+  the score bar and the official (TBA) fuel for the same matches, distance driven, hub launches / shooting time,
+  passes to the own zone (with how many were seen landing there), dead time (minutes, and seconds per robot per
+  match), and how many robot slots were named by software, flagged for a check or have no team.
+- Team rankings, season-wide on the Teams page (an event selector there opens that event's Rankings tab) or per
+  event on the event's Rankings tab, sorted by any column (click the
+  heading, again to reverse; team column pinned while the table scrolls sideways). Tracked columns (per match, all
+  estimates from the video): fuel scored with low-high range, auto, teleop, hub launches, passes, seconds shooting,
+  dead time (s), distance (ft), top speed (ft/s: each match's 95th-percentile speed, then the median over the team's matches),
+  share of time in its own alliance zone / neutral zone / opponents' zone, detected share, share of matches whose fuel
+  grade is A or B. Identity columns: matches where the team was named by software (grey "A") and matches where its
+  alliance is flagged for an identity check. Official columns (TBA, shaded): qualification rank (all events: best
+  rank) and W-L-T (all events: summed), and per event the fuel component OPR. No climb / tower figures.
+  Statbotics columns (shaded violet, heading links to statbotics.io; see "Statbotics" below): EPA, EPA rank, Fuel EPA,
+  Auto fuel, Teleop fuel. One event: the team's EPA at the end of that event and its rank among that event's teams;
+  all events: its season EPA (after its last match of the year) and world rank (tooltip: district rank). A dash where
+  Statbotics has no record (e.g. `2026onham2`: Statbotics answers HTTP 500 for it).
+  **Passes** = fuel the robot launched toward its own alliance zone from the neutral zone or the opponents' side, per
+  match (not aimed at a hub, need not be seen landing; tooltip on a number: how many were seen landing inside the
+  zone). **Dead s** = seconds per match it sat still for no visible reason (not while launching, not at its tower in
+  the endgame; the auto-teleop pause and frozen-video stretches left out). Both count only what the software saw (it
+  does not see every launch). They come from per robot-match analyses, not from `meta.json`: a dash where a team's
+  matches have not been analysed, and `*` (tooltip "from k of n tracked matches") where only some have. The older
+  shot-detector count "launches classed as passes" (`pass` in `season.json`) is no longer shown.
+- Minimum-matches rule: a team with fewer than 3 tracked matches (in the chosen scope) is marked "few", gets no
+  position number and is listed after every team with 3 or more, whatever the sort; a checkbox hides them. Slots
+  without a team number (R1-B3 "team unknown") cannot be ranked; they are counted in the event numbers and the note
+  under the table says how many were left out.
+- These list pages load only `index.json`, the TBA event files, `season.json` (which carries the Statbotics figures)
+  and, on the event and team pages, `season_matches.json`: never a match's `meta.json` or `frames.json`. If the season
+  file and the index list different matches (one rebuilt before the other, or matches left out of a publish), a line
+  under the title says so.
+
+**Playback** (`#/match/<match>`, the match page's default tab)
+- Order of the blocks, phones and tablets (<= 1100 px, one column): match header; the video (pinned at the top while
+  the page scrolls) with the **score strip** directly under it (pinned with it); the local-file controls (only while
+  the local file plays); the Field 3D | 2D switch and the **field (3D view, or the 2D map and its key)**; the robot
+  buttons; the fuel boxes (Red fuel, Blue fuel); the selected robot's detail; the timeline; the robot cards; the
+  official result.
+  The transport (step buttons, play, time, speed, Loop, sound) is docked at the bottom of the screen as one compact
+  block (when the window is at least 521 px tall; on shorter, landscape phones it follows the map). On a 375 x 812
+  phone the match header, the video and the whole map fit on the first screen with the transport below them.
+- Wide screens (> 1100 px): two columns, the video on the left with the score strip, transport, fuel boxes and
+  official result under it, the field on the right next to the video with the switch, the robot buttons and the selected
+  robot's detail under it; then the timeline and the robot cards across the full width.
+- The video (YouTube, untouched; or the local file, see above). With the local file and "Overlay on video" on
+  (field camera only, or the full frame with the hub views and score bar: `V`), a canvas overlay locked to the
+  displayed frame: detection box (alliance colour), marker at the tracked position (shape per
+  robot number: 1 circle, 2 square, 3 triangle; shade per robot, as in `review.mp4`), team label, 2 s trail.
+  Coasted (estimated) positions are hollow with a dashed ring, dashed label border and dashed trail.
+  Yellow rays while a robot is inside a detected launch burst (grey for robots whose launches the fuel
+  estimate treats as false). Optional "Flights" layer: each detected launch as a straight line from its launch
+  point to the end of its detected flight (not the real arc), with a dot moving along it.
+- Top-down field map in the camera's orientation (red end left, far side on top), same markers and trails; the
+  selected robot's whole path so far is drawn faintly.
+- Score strip (`#liveStrip`, `js/playback.js` `liveAt` / `liveStripHtml`), one line under the video: red score, match
+  clock, period (with the shift and its countdown in teleop, e.g. `TELEOP · Shift 3/6 · 0:18`), blue score, each score
+  on its alliance colour; **HUB** is filled white on the alliance whose hub is counting now, faint when it is not and
+  hidden outside the match. All values are the score bar read from the video at the frame shown (`ovAt`), updated
+  with the other readouts (at most every 120 ms while playing, at once on a seek). Tabular figures and fixed-width
+  numbers, so it does not jitter; worst case about 342 px wide by a character-width estimate, so one line on a 375 px phone (below 360 px the phase
+  name is dropped while a shift is shown). Fuel boxes (`#fuelDetail`, `fuelDetailHtml`): what the strip does not say,
+  fuel counted so far out of the total, and the estimated split of the alliance counter (robots / HP / unattributed)
+  when there is one. The old clock row and large Red / Blue cards are gone; nothing they showed was dropped.
+- Timeline (click or drag to seek, hover for values; on a touch screen tap to seek and see the values, drag
+  sideways to scrub, swipe up/down to scroll the page, tap a lane's left edge to select that robot): phases and shifts, red/blue hub counting, one lane per
+  robot (shooting intervals as bars; baseline solid where detected, dotted where estimated), the two alliance
+  fuel counters, and for the selected robot its running fuel estimate with its low-high band. Time axis is
+  video time.
+- Robot cards (live zone, speed, detected/estimated, shooting, running fuel estimate with range, grade; "hide"
+  removes the robot from video, map and timeline) and a detail panel for the selected robot.
+
+> 2026-12-07, Playback trims: under the field map only the key is shown (detected, estimated, shooting). The
+> Trails / Names / Shooting chips are hidden in Playback by `#view-play #layerToggles { display: none; }` in `style.css`
+> (layers stay on; keys T, N and S still switch them; the Auto tab keeps its own chips). The fuel boxes say
+> "HP" for human player. The robot detail box is hidden until a robot is selected (no "Select a robot" hint).
+
+**Robots** (`#/match/<match>/robots`): per robot: fuel estimate with range, grade and share of alliance fuel;
+distance, shooting seconds, detected share, speed; fuel by period (bars = estimate, whiskers = low-high,
+strip = own hub counting); seconds by zone (auto and teleop, same scale); heatmap or path on the field. Below:
+the scouting table, fuel by period per robot, and the alliance split per period.
+
+**Compare matches** (`#/team/<team>/compare`, a tab of the team page): the same card for every match the team
+played, side by side on shared scales, and a metrics x matches table, with the team's TBA event panel. Every team number or nickname shown anywhere (robot cards, detail panel, tables,
+official results, partners/opponents, Auto and Teams views) is a link to that team's page here (`<a href="#/team/N">`,
+so keyboard, middle-click and Back work; clicking it inside a robot card does not select the card). A team that has
+no page (not in any analysed match, i.e. not in `index.json` `teams`) keeps its link to The Blue Alliance instead; the
+team's page and the detail panel keep a small labelled "The Blue Alliance" / "TBA" link.
+
+**Team identities**: wherever a robot is named, the page shows its team number, not R1-R3 / B1-B3. Labels on the
+map, timeline, buttons and tooltips show the number alone, with no "?" for any team. In headings and tables, a team
+that was not entered by hand (automatic bumper read from `identity.json`, `frc-tracker track --auto-identity`;
+elimination; vote fill; or an alliance the identity flag marks for a check) gets a small grey "A" whose tooltip says
+how it was named. A slot with no team shows the slot label in italics with
+"team unknown"; the page never guesses a team. The exporter copies `identity.json`'s per-slot confident reads
+(`robots[slot].identity_reads`) and per-alliance flag (`identity_check`) into `meta.json`.
+
+**Auto** (`#/match/<match>/auto`, the match page's Auto tab, = "By match"; `#/team/<team>/auto`, the team page's
+Auto routines tab, = "By team"; the old switch between the two is gone): the autonomous period only. Its block order
+follows Playback (video, map, map toggles, then the rest; transport docked at the bottom on phones and tablets). Its frame range is the score bar's AUTO phase (`overlay.csv` `phase == auto`, e.g. qm31 frames 163-761).
+- By match: the auto video (YouTube or the local file with the optional overlay, as in Playback), played and
+  scrubbed over the auto period only (Loop toggle; stops at the end of auto; ±1 s and previous/next 5 s mark buttons), synced to a field map with all six auto paths (detected = solid, estimated =
+  dashed and thinner; faint = still to come, bold = driven so far; arrowheads for direction, white dots every 5 s,
+  start = marker in a white/black ring (hollow when the start position was estimated), end = cross, yellow rays where
+  shooting bursts were detected). A scrubber in seconds of auto shows per robot the zone strip, detected/estimated
+  baseline, shooting bars and launch ticks. One card per robot: a generated one-line description, tracking quality
+  ("well tracked" >= 80% detected and no gap > 2.5 s; "partly estimated" >= 50%; "uncertain" otherwise, in which case
+  the description lists only where the robot was seen), start lane, zones in order, distance, shooting bursts (time,
+  where, distance from the hub, hub launches) and the auto fuel estimate with range and grade.
+- By team: every auto the team played in one "own-alliance" frame. The REBUILT field is point-symmetric: the red and
+  blue towers (y 4.32 / 3.75 m), depots (2.11 / 5.96 m) and outposts (7.40 / 0.67 m) and the AprilTags map onto each
+  other under a 180-degree rotation about the field centre, (x, y) -> (L - x, W - y), not under a mirror (which would
+  swap the depot and outpost sides). Blue runs are rotated into the red frame: own wall on the left, outpost at the
+  bottom, depot at the top. One overlay field (one colour per match; click a match to hide it, Shift+click or
+  "Only" to show only it, "All" to show all again, hover or tap a match card to highlight it), auto fuel per match (estimate + range + grade), a short routine summary (start lanes,
+  leaves the zone, first shot), small multiples (one field per match) and a table.
+
+**The Blue Alliance** (official data, fetched by the exporter, never by the page): team numbers, match names and
+the event link out to thebluealliance.com (small ↗; plain links, the page itself never contacts TBA; team numbers
+link to the dashboard's own team page when the team has one). Event pages: match list, scores, ranks and records
+from the event file. Match header: official scores and winner. Playback and Robots: the official result (scores, winner, fuel auto + teleop, score-bar fuel and
+its difference, tower and foul points, fouls committed, RP and bonus RPs). Robots: official hub fuel per period
+beside the score bar's count for the same period (bar shift 1 = transition, 2-5 = shifts 1-4, 6 = endgame) and the
+fuel stage's launch-time split. Auto: official auto fuel per alliance. Team page and Compare matches: nickname, event rank and record, TBA
+ranking averages, component OPR for fuel vs the pipeline's per-match estimate, and every match the team has at the
+event (partners, opponents, score, result, RP) with the analysed ones marked and a Replay button. Nicknames appear
+next to team numbers. Official numbers are tagged OFFICIAL · TBA; TBA has alliance totals only, so per-robot fuel
+is always an estimate. Without TBA data (no key, no network and no cache, `--no-tba`) the links still work (they
+need only `event_key` in `match.json`) and the official parts say they are unavailable.
+
+```sh
+uv run python -m frc_tracker.dashboard_export --tba-refresh   # revalidate cached TBA data now (else after 6 h)
+uv run python -m frc_tracker.dashboard_export --tba-offline   # TBA cache only;  --no-tba: no TBA at all
+uv run python -m frc_tracker.tba fetch 2026onham2             # just fill / refresh the cache (data/tba/)
+```
+
+**Statbotics** (EPA ratings, fetched on this Mac by an explicit command, never by the exporter or the page): EPA is
+Statbotics' rating of a team's contribution to its alliance's official score, computed from official match results,
+not from this project's video. `src/frc_tracker/statbotics.py` asks the public API (`https://api.statbotics.io/v3`,
+no key; generic User-Agent, 1 s between requests, 20 s timeout, about 2 requests per event plus 1-3 for the season)
+and caches the raw answers in `data/statbotics/` (not published) for a day.
+
+```sh
+uv run python -m frc_tracker.statbotics fetch              # every event in index.json (cached answers < 1 day reused)
+uv run python -m frc_tracker.statbotics fetch 2026onxyz    # one new event (the season file keeps every fetched event's teams)
+uv run python -m frc_tracker.statbotics fetch --force      # ask again now
+uv run python -m frc_tracker.statbotics show 2026onwel     # print a stored event file, no network
+```
+
+- **When to run it:** after adding a new event's matches (or once a day while events are running), *before* the
+  index is rebuilt: fetch, then run the exporter (or `write_index()`), which folds the files into `season.json` and
+  gives it a new version. `write_index()` / `build_season()` only read these files; without them the columns show dashes.
+- Written (published with the site; rating data only): `data/dashboard/statbotics/<event>.json` (`ok`, `status`,
+  `fetched_at`, `teams{team: {epa, auto, tele, fuel, rank, of, n}}`; `ok: false` with the reason when Statbotics has no
+  such event, e.g. off-season `2026onham2` answered HTTP 500) and `statbotics/season_<year>.json` (`teams{team: {epa,
+  auto, tele, fuel, rank_w, of_w, rank_d, of_d, district, n}}`, from `team_years?district=ont` plus `team_year/<team>`
+  for visiting teams). About 0.2-3 kB per event and 10 kB for the season.
+- Fields: `epa` = `epa.total_points` (includes tower points; no tower column on purpose); `auto` / `tele` / `fuel` =
+  `epa.breakdown.auto_fuel` / `teleop_fuel` (transition, shifts and the endgame period) / `total_fuel`; per event
+  `rank` / `of` = position by `epa` among the event's teams (computed here, not a Statbotics field); season `rank_w` /
+  `rank_d` = Statbotics' world / district rank (`epa.ranks`); `n` = matches Statbotics counted.
+- `2026oncmp` in Statbotics holds only the 6 teams of the provincial finals (the divisions are `2026oncmp1` / `2026oncmp2`).
+
+Units: speeds are shown in ft/s and distances in feet everywhere in the page; the exported data stay in metres
+(conversion only in `js/data.js`).
+
+### Keys
+
+Space/K play-pause · ←/→ or ,/. one frame · Shift+←/→ 1 s · J/L 5 s · PgUp/PgDn previous/next phase or shift
+start · Home/End match start/end (Auto view: auto start/end; PgUp/PgDn: previous/next 5 s mark) · [ ] speed · 1-6 select the robots in button order (red 1-3, blue 1-3) · Esc/0 clear · T N S layers
+(trails, names, shooting) · M sound · ? help. Local file only: O overlay on the video, B F its boxes and flights
+layers, V field camera / full frame.
+
+Everything has a touch path: the transport buttons (⏮ −5 s ⟨ ▶ ⟩ +5 s ⏭ = previous phase, 5 s, one frame,
+play, ...), the robot buttons under the map (select / clear), tapping a robot on the map, its card or its timeline
+lane, and tapping anything that shows a tooltip with a mouse (chart bars, table headers, tags).
+
+### Phones and tablets
+
+Portrait phones (375-430 px): top bar in two rows (title, Events / Teams, ?; then the search box full width), no
+sideways page scrolling anywhere; event and team match lists stacked (red over blue), tables scroll sideways inside
+their own box, the team list in one column, controls at least 44 px on touch screens. Match page: breadcrumb shows
+the event only, ‹ › without labels, the official result line hidden (it is at the end of Playback); the video is
+pinned at the top of Playback and Auto while the rest scrolls under it, the map sized to the width directly under it,
+the transport docked at the bottom (see Playback for the full order). Phones in landscape: the player is pinned on
+the left and the rest scrolls on the right (the transport then sits in the right column). Tablets (<= 1100 px): one
+column like phones. YouTube's player needs at least 200x200 px, so on phones it runs edge to edge.
+
+## How it works
+
+- `src/frc_tracker/dashboard_export.py` reads `data/out/<match>/` (read-only) and writes
+  `data/dashboard/<match>/meta.json` (stats tables, heat grids, 10 Hz paths, events; ~0.2 MB) and
+  `frames.json` (per-frame tracks, boxes, status, zone, shooting flags, fuel estimates, score bar as change
+  points, launches; ~1.9 MB), plus `field.json` (geometry from `field_geometry.py`, colours parsed from
+  `render.py`/`field.py` without importing them) and `index.json` (matches and team -> matches).
+  It accepts a CSV only if it did not change while being read, ends with a newline and has consistent rows
+  (six robots per frame for tracks); otherwise it retries (`--retries`, `--wait`). Each match is written to a
+  temporary folder and swapped in, so a failed or interrupted export leaves the previous one. Files older than
+  their inputs (e.g. `fuel_timeline.csv` older than `tracks.csv`) are flagged; the page shows them as
+  "data warnings".
+- Frame rate: from the video header (ffprobe, container only) cross-checked against `overlay.csv`'s `t`
+  column (qm31 30/1, qm27 30000/1001). Both videos are constant-rate with every packet within 0.5 ms of
+  k/fps, so data frame k is the browser's frame at time k/fps.
+- Which YouTube video: the exporter takes the match's videos from TBA (`data/tba/`), looks up each one's
+  title once through YouTube's oEmbed endpoint (no key; cached in `data/youtube/oembed.json`, failures retried
+  after a day) and picks the one whose title contains "Full Field" (case and spacing ignored). It warns, and
+  picks none, when there are several or none. Overrides, strongest first: `youtube_id` in the match's
+  `match.json`; an 11-character id in brackets in `match.json` `source_video` (the analysed file's name; a
+  warning is printed if it differs from the title rule). `youtube_offset_s` in `match.json` (default 0) shifts
+  the clock when the upload is not the same cut as the local file. `--youtube-offline` uses the cache only,
+  `--no-youtube` skips YouTube. Match folders in `data/out/` without `tracks.csv` or `overlay.csv` (still being
+  processed) are skipped and listed, never exported half-done.
+- Sync, local file: `requestVideoFrameCallback` gives the presented frame (`round(mediaTime * fps)`); without
+  it the page polls `currentTime` each animation frame. Seeks go to the middle of the target frame
+  (`(f + 0.5) / fps`). The overlay canvas is sized to the video box (ResizeObserver) and scaled by
+  width / 1920, so it stays aligned at any size and in both crop modes.
+- Sync, YouTube (`js/player.js`): YouTube time = local file time + `youtube_offset_s`; data frame k is shown at
+  YouTube time `(k + 0.5) / fps + offset`. The page reads `getCurrentTime()` on every animation frame (and on
+  a 20 ms timer when the browser throttles animation frames while the cross-origin player plays), extrapolates
+  between reports with the playback rate, eases towards each new report and re-anchors on play, pause, seek,
+  rate change and buffering. After a seek it holds the requested time until YouTube reports it. Pausing
+  re-seeks to the middle of the frame being shown, so a paused picture and the data always agree.
+- Measured (Chrome in the Claude desktop app, both matches, 30 fps and 29.97 fps): paused after a seek, the
+  burned-in score-bar clock changed exactly at the data's clock-change frame at all 8 checked ticks (offset 0
+  for both uploads); frame steps landed on the expected frame. Playing at 1x, the page's frame was within
+  about 1-2 frames (30-70 ms) of the picture at the observed ticks, at most ~3 frames; `getCurrentTime()` vs
+  the shown frame: median 0.7 frame behind, worst 5 frames when the throttled timer was late. At a fast
+  robot's 12-15 ft/s, 2 frames is under 1 ft on the map.
+- `server.py` serves `dashboard/` at `/`, `data/dashboard/` at `/data/`, `data/videos/` at `/video/` (videos
+  are never copied), with single-range `Range` support (206 / 416), HEAD, keep-alive, `Cache-Control:
+  no-cache` and a Content-Security-Policy that allows only the page's own files plus YouTube's player script
+  (`https://www.youtube.com/iframe_api`, `https://www.youtube.com/s/player/`), player frame
+  (`https://www.youtube-nocookie.com`) and the 3D field's one three.js file
+  (`https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js`).
+- Hosted copy: https://frc.jonathannorris.ca (Cloudflare; see `hosting/README.md` for deploy, data sync and roll
+  back). `dashboard/` plus `data/dashboard/` as `/data/` is the whole app. The local file is unavailable there (the
+  page detects that and uses YouTube). The CSP header is copied from `server.py` at deploy time. `meta.json`
+  `video` holds the local file's relative path, size and URL (harmless, but unused when hosted).
+- Data URLs: `js/data.js` asks for match and event files as `...json?v=<export time>` (from `index.json`), so the
+  hosted site can cache each export for good and a re-export is a new URL. `server.py` ignores the query.
+  `index.json` and `field.json` are asked for without a version and re-checked on every load. `season.json` is asked
+  for as `season.json?v=<version>` from `index.json` `"season": {"file", "version"}`, where the version is a hash of
+  the file's content (not a time), so an unchanged aggregate keeps its URL; without that entry, without a version.
+- Season aggregate: `src/frc_tracker/dashboard_season.py` (standard library only) reads every
+  `data/dashboard/<match>/meta.json` (the folders `write_index()` lists) and writes `data/dashboard/season.json`
+  (temporary file + rename; about 34 kB for 75 matches / 46 teams). `write_index()` calls it just before writing
+  `index.json`, inside a try/except, so a failure there only means the index has no `"season"` entry. Shape:
+  `season` and `events[event_key]` hold matches, quals / playoffs, teams, robot slots, slots without a team,
+  matches with such a slot, totals (robot fuel estimate and range, score-bar fuel, official fuel and in how many
+  matches, distance, hub launches, passes, shooting seconds) and identity counts (hand / software / flagged);
+  `teams[team]` holds `season` and `events[event_key]` stats: `n`, mean per match of the scouting summary's
+  `total_fuel_est` / `_low` / `_high`, `auto_fuel_est`, `teleop_fuel_est`, `hub_launches_detected`,
+  `seconds_shooting`, shots summary `launches_pass` (summed over periods), robot summary `distance_m`,
+  `detected_frac`, zone shares from `s_<zone>` (own / opponent by the team's alliance), the median of
+  `p95_speed_mps`, the count of fuel grades, and identity counts (`id_hand`, `id_soft`, `id_flag`, as the grey "A"
+  in `js/data.js` `identityOf`). Metres and m/s, like every exported file; the page converts. `build_season(exclude=...)`
+  leaves matches out (e.g. ones not published). When `data/dashboard/statbotics/` has files, each team's `season` and
+  `events[event_key]` entry also gets `sb` (the Statbotics figures above) and the file a top-level `statbotics`
+  summary (per event `ok`, `status`, fetch date); these are added keys only, so an older page ignores them, and they
+  are part of the content hash, so new ratings give a new `?v=` (about 44 kB with them for 75 matches / 46 teams).
+- Per-match figures for the list pages: the same build also writes `data/dashboard/season_matches.json` (temporary
+  file + rename; about 175 kB raw / 55 kB gzipped for 757 matches): `{generated_at, version, slots, fields, matches{id:
+  {bar: [red, blue] score-bar fuel, s: [R1..B3 rows]}}}` where each slot row follows `fields` = `fuel`, `fuel_lo`,
+  `fuel_hi`, `auto` (fuel estimates, whole numbers), `pass_own`, `pass_own_land` (whole numbers), `dead_s`, `dist_m`
+  (one decimal), `grade` (A-D or null); null where the match has no such figure. Slots are the site's own (meta.json),
+  so the event and team pages join it to the TBA match rows through `index.json`'s match id and slot, never through a
+  TBA team list. `version` is a hash of the content; `write_index()` adds `"season_matches": {"file", "version"}` to
+  `index.json` (an added key; `season.json` and its version are unchanged by this file).
+- Passes and dead time (added keys): `src/frc_tracker/dashboard_extras.py` writes `data/analysis/robot_match_extras_v1.csv`
+  (one row per robot-match: `pass_own`, `pass_own_land`, `dead_s`) from the finished analyses in
+  `data/work/zone_transfers_20261206/` and `data/work/dead_defence_20261206/`
+  (`uv run python -m frc_tracker.dashboard_extras build`, `check`). The season build joins it on match id + slot
+  (a slot whose alliance differs is not joined), so the site's own team, events and matches apply; each team's stats
+  get `pass_own`, `pass_own_land`, `dead_s` (means over the matches that have them, else null) and `extras_n`, each
+  `season` / `events[...]` group gets `extras {matches, robot_slots, passes_own, passes_own_land, dead_s}`, and the
+  file a top-level `extras {file, rows, matches}`. No file: nulls and zero counts, no error. `FRC_DASH_EXTRAS`
+  overrides the path (empty = off). Matches published later are covered once the analyses are re-run for them and
+  the file rebuilt (`build --force`).
+
+## Files
+
+```
+dashboard/index.html, style.css      page and styles (dark theme)
+dashboard/js/app.js                   routing (and old-link redirects), selection, keyboard, detail panel, Robots and
+                                      Compare matches views
+dashboard/js/home.js                  season.json / season_matches.json loading, Events page, season / event number
+                                      tiles, team ranking table
+dashboard/js/pages.js                 event page, match header, team page, Teams page, top-bar search
+dashboard/js/player.js                the clock: YouTube player / local file / virtual clock, automatic source choice
+dashboard/js/touch.js                 timeline pointer handling (mouse and touch), tap-to-show tooltips
+dashboard/js/playback.js              Playback view: video controls (shared with Auto), overlay (drawVideoOverlay,
+                                      shared with Auto), field map, timeline, live cards
+dashboard/js/autoview.js              Auto view (one match; one team across matches, own-alliance frame)
+dashboard/js/stats.js                 robot cards, charts, mini field (heatmap/path), tables
+dashboard/js/draw.js                  field drawing, markers, trails, labels
+dashboard/js/data.js                  loading and decoding of the exported JSON; display units (m -> ft)
+dashboard/js/tba.js                   TBA links, official result / per-period tables, team event panel and match list
+dashboard/js/training.js              Training data: robot photos (#/training), review marks kept in the browser
+dashboard/js/field3d.js               Playback's field switch (3D | 2D) and the 3D replay's mount, clock sync, fall back
+dashboard/js/replay3d/*.js            the 3D replay: copies of experiments/replay3d/js/ (never edit; copy_replay3d.py)
+dashboard/copy_replay3d.py            copies the replay's nine modules into dashboard/js/replay3d/
+src/frc_tracker/dashboard_replay3d.py season robot types -> data/dashboard/replay3d/team_types.json (3D view)
+src/frc_tracker/dashboard_library.py  robot photo library -> data/dashboard/library/ (JSON + JPEG)
+src/frc_tracker/tba.py                TBA API client (key, cache, refresh), reduction to data/dashboard/tba/<event>.json,
+                                      match-input helper
+dashboard/server.py                   local server
+src/frc_tracker/dashboard_export.py   exporter
+src/frc_tracker/dashboard_season.py   season aggregate and per-match figures for the list pages
+                                      (data/dashboard/season.json, data/dashboard/season_matches.json)
+src/frc_tracker/statbotics.py         Statbotics EPA fetch (explicit command) -> data/dashboard/statbotics/*.json
+data/dashboard/                       exported data (re-generated by the exporter)
+data/youtube/oembed.json              cached YouTube titles (oEmbed) used for the "Full Field" rule
+```

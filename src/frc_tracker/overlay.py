@@ -1,0 +1,743 @@
+"""Scoreboard overlay reader for the FRC 2026 "Full Field" broadcast layout.
+
+Reads, for every frame of a match video, the values drawn in the score bar at the bottom
+of the frame: match timer, alliance scores, per-alliance fuel counters (``N / target``),
+the teleop "shift" indicator (``k / 6`` plus a ``:SS`` countdown), the yellow arrow boxes
+next to each fuel counter, and (sparsely) the six team numbers.
+
+Method (deterministic, no OCR library):
+  * fixed pixel rectangles per element (measured on qm31, 1920x1080);
+  * a text mask per rectangle (white-on-colour or dark-on-white);
+  * glyph segmentation by column projection of the mask;
+  * each glyph is normalised to 14x22 and classified by nearest neighbour against
+    templates cut from this video's own frames (see ``overlay_templates.py``);
+  * a glyph whose best distance is above a threshold makes the whole field unreadable (NaN).
+Then a temporal cleaning pass removes isolated misreads (``*_raw`` columns keep the raw
+per-frame values) and phases are derived from the timer.
+
+Run:  uv run python -m frc_tracker.overlay --match qm31
+API:  load_overlay(match_id) -> DataFrame,  load_summary(match_id) -> dict
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pandas as pd
+
+from .config import DEFAULT_MATCH_ID, out_dir
+from . import config as cfg
+from .video import iter_frames
+
+# ----------------------------------------------------------------------------- geometry
+# (x0, y0, x1, y1), x1/y1 exclusive. mode "w" = light text on coloured box, "d" = dark text on light box.
+REGIONS: dict[str, tuple[tuple[int, int, int, int], str, str]] = {
+    # name: (rect, mode, template kind)
+    "red_fuel": ((84, 972, 226, 1010), "w", "fuel"),
+    "blue_fuel": ((1740, 972, 1878, 1010), "w", "fuel"),
+    "red_score": ((781, 962, 897, 1024), "w", "score"),
+    "blue_score": ((1023, 962, 1138, 1024), "w", "score"),
+    "timer": ((906, 976, 1017, 1018), "d", "timer"),
+    "shift": ((906, 1035, 1017, 1063), "d", "shift"),
+}
+TEAM_SLOTS = {
+    "red": [(490, 978, 562, 1016), (604, 978, 664, 1016), (718, 978, 776, 1016)],
+    "blue": [(1182, 978, 1256, 1016), (1294, 978, 1362, 1016), (1408, 978, 1466, 1016)],
+}
+ARROW_BOXES = {"red": (304, 966, 346, 1012), "blue": (1574, 966, 1616, 1012)}
+# solid-colour patches used to decide whether the score bar is on screen
+BAR_PATCHES = {
+    "timer_bg": ((906, 962, 1016, 975), "white"),
+    "red_bg": ((781, 962, 897, 975), "red"),
+    "blue_bg": ((1023, 962, 1138, 975), "blue"),
+}
+
+GLYPH_W, GLYPH_H = 20, 30
+TEMPLATE_PATH = Path(__file__).with_name("overlay_templates.npz")
+REJECT_DIST = 0.30  # max allowed nearest-template distance for a glyph (tuned on qm31)
+
+COLUMNS = [
+    "frame", "t", "timer_s", "red_score", "blue_score", "red_fuel", "red_fuel_target",
+    "blue_fuel", "blue_fuel_target", "shift_num", "shift_total", "shift_timer_s",
+    "red_arrow", "blue_arrow", "phase",
+]
+VALUE_COLS = [
+    "timer_s", "red_score", "blue_score", "red_fuel", "red_fuel_target", "blue_fuel",
+    "blue_fuel_target", "shift_num", "shift_total", "shift_timer_s",
+]
+
+
+# ----------------------------------------------------------------------------- glyphs
+def text_mask(img: np.ndarray, mode: str) -> np.ndarray:
+    """Soft text mask in [0,1]."""
+    img = img.astype(np.float32)
+    if mode == "w":
+        v = img.min(axis=2)  # white text: all channels high; red/blue box: some channel low
+        m = np.clip((v - 90.0) / 130.0, 0, 1)
+    else:
+        v = img.max(axis=2)  # dark text: all channels low
+        m = np.clip((170.0 - v) / 110.0, 0, 1)
+    return m
+
+
+def segment(mask: np.ndarray, min_mass: float = 6.0) -> list[np.ndarray]:
+    """Split a soft mask into glyph crops (left to right) using column projection."""
+    hard = (mask > 0.5).astype(np.uint8)
+    # drop specks
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(hard, connectivity=8)
+    keep = np.zeros(n, bool)
+    keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= 4
+    hard = keep[lab].astype(np.uint8)
+    cols = hard.sum(axis=0) > 0
+    glyphs = []
+    x = 0
+    W = len(cols)
+    while x < W:
+        if not cols[x]:
+            x += 1
+            continue
+        x0 = x
+        while x < W and cols[x]:
+            x += 1
+        for a, b in _split_touching(mask, hard, x0, x):
+            sub = hard[:, a:b]
+            rows = np.nonzero(sub.sum(axis=1))[0]
+            if len(rows) == 0:
+                continue
+            g = mask[rows[0]:rows[-1] + 1, a:b]
+            if g.sum() >= min_mass:
+                glyphs.append((a, b, rows[0], rows[-1] + 1, g))
+    return glyphs
+
+
+def _split_touching(mask: np.ndarray, hard: np.ndarray, a: int, b: int) -> list[tuple[int, int]]:
+    """Digits that touch (e.g. "44" in the small fuel font) form one wide run. Every digit is
+    narrower than ~0.7x its height, so a run wider than its height is split at the weakest
+    column of the soft mask in its middle part, recursively."""
+    rows = np.nonzero(hard[:, a:b].sum(axis=1))[0]
+    if len(rows) == 0:
+        return [(a, b)]
+    h = rows[-1] - rows[0] + 1
+    w = b - a
+    if w <= 1.0 * h or w < 6:
+        return [(a, b)]
+    prof = mask[:, a:b].sum(axis=0)
+    lo, hi = int(w * 0.3), int(w * 0.7) + 1
+    cut = a + lo + int(np.argmin(prof[lo:hi]))
+    return _split_touching(mask, hard, a, cut) + _split_touching(mask, hard, cut, b)
+
+
+def glyph_feature(g: tuple, region_h: int) -> np.ndarray:
+    x0, x1, y0, y1, m = g
+    h, w = m.shape
+    img = cv2.resize(m.astype(np.float32), (GLYPH_W, GLYPH_H), interpolation=cv2.INTER_AREA)
+    # shape descriptors: aspect, relative height, vertical centre (":" and "/" differ from digits)
+    extra = np.array([w / h, h / region_h, (y0 + y1) / 2 / region_h], np.float32)
+    return np.concatenate([img.ravel(), extra])
+
+
+def feature_distance(feats: np.ndarray, tmpl: np.ndarray) -> np.ndarray:
+    n = GLYPH_W * GLYPH_H
+    d_img = np.abs(feats[:, None, :n] - tmpl[None, :, :n]).mean(axis=2)
+    d_ext = np.abs(feats[:, None, n:] - tmpl[None, :, n:]).sum(axis=2)
+    return d_img + 0.5 * d_ext
+
+
+class GlyphClassifier:
+    def __init__(self, path: Path = TEMPLATE_PATH):
+        z = np.load(path, allow_pickle=False)
+        self.kinds: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        for k in z.files:
+            if k.endswith("_X"):
+                kind = k[:-2]
+                self.kinds[kind] = (z[k], z[kind + "_y"])
+        self.memo_on = os.environ.get("FRC_OVERLAY_FAST", "").strip().lower() not in ("", "0", "no", "off", "false")
+        self.memo: dict = {}
+
+    def read(self, img: np.ndarray, mode: str, kind: str) -> tuple[str | None, float]:
+        """Return (string, worst glyph distance); string None if nothing or unreadable.
+
+        With FRC_OVERLAY_FAST=1 a crop that is byte-identical to the previous crop read with the same mode, kind
+        and shape returns the previous result (the read is a pure function of the pixels; static score-bar areas
+        repeat exactly in many H.264 frames). Off by default."""
+        if not self.memo_on:
+            return self._read(img, mode, kind)
+        key = (mode, kind, img.shape)
+        b = img.tobytes()
+        hit = self.memo.get(key)
+        if hit is not None and hit[0] == b:
+            return hit[1]
+        r = self._read(img, mode, kind)
+        self.memo[key] = (b, r)
+        return r
+
+    def _read(self, img: np.ndarray, mode: str, kind: str) -> tuple[str | None, float]:
+        mask = text_mask(img, mode)
+        glyphs = segment(mask)
+        if not glyphs:
+            return None, 0.0
+        feats = np.stack([glyph_feature(g, mask.shape[0]) for g in glyphs])
+        X, y = self.kinds[kind]
+        d = feature_distance(feats, X)
+        best = d.argmin(axis=1)
+        dist = d[np.arange(len(best)), best]
+        s = "".join(str(y[b]) for b in best)
+        worst = float(dist.max())
+        if worst > REJECT_DIST:
+            return None, worst
+        return s, worst
+
+
+# ----------------------------------------------------------------------------- per-frame reading
+def _patch_fraction(frame: np.ndarray, rect, colour: str) -> float:
+    x0, y0, x1, y1 = rect
+    p = frame[y0:y1, x0:x1].astype(np.int16)
+    B, G, R = p[..., 0], p[..., 1], p[..., 2]
+    if colour == "white":
+        m = (B > 200) & (G > 200) & (R > 200)
+    elif colour == "red":
+        m = (R > 170) & (G < 110) & (B < 110)
+    else:
+        m = (B > 140) & (R < 80)
+    return float(m.mean())
+
+
+def bar_visible(frame: np.ndarray) -> bool:
+    return all(_patch_fraction(frame, r, c) > 0.6 for r, c in BAR_PATCHES.values())
+
+
+_ARROW_REF: dict[str, np.ndarray] = {}
+
+
+def _yellow(p: np.ndarray) -> np.ndarray:
+    p = p.astype(np.int16)
+    B, G, R = p[..., 0], p[..., 1], p[..., 2]
+    return (R > 190) & (G > 170) & (B < 110) & (R - B > 120)
+
+
+def arrow_score(frame: np.ndarray, side: str) -> float:
+    """Fraction of the box's border ring that is saturated yellow (box present -> ~1)."""
+    x0, y0, x1, y1 = ARROW_BOXES[side]
+    y = _yellow(frame[y0:y1, x0:x1])
+    ring = np.ones_like(y)
+    ring[5:-5, 5:-5] = False
+    ring[:1, :] = ring[-1:, :] = False
+    ring[:, :1] = ring[:, -1:] = False
+    inner = y[8:-8, 8:-8]
+    # yellow ring AND a non-yellow (black arrow) region inside
+    return float(y[ring].mean()) if (1 - inner.mean()) > 0.15 else 0.0
+
+
+def _num(s):
+    return float(s) if s is not None else np.nan
+
+
+def parse(kind: str, s: str | None):
+    if s is None:
+        return None
+    if kind == "score":
+        return (int(s),) if re.fullmatch(r"\d{1,3}", s) else None
+    if kind == "timer":
+        m = re.fullmatch(r"(\d):([0-5]\d)", s)
+        return (int(m[1]) * 60 + int(m[2]),) if m else None
+    if kind == "fuel":
+        m = re.fullmatch(r"(\d{1,3})/(\d{1,3})", s)
+        if m:
+            return (int(m[1]), int(m[2]))
+        # playoff bars (division names in the team boxes) show the counter alone, without "/ target"
+        m = re.fullmatch(r"\d{1,3}", s)
+        return (int(s), np.nan) if m else None
+    if kind == "shift":
+        # the ":" of the countdown is two small dots that a soft/blurred encode can lose; "k/n" + 2 digits is
+        # unambiguous without it
+        m = re.fullmatch(r"(\d)/(\d):?(\d\d)", s)
+        return (int(m[1]), int(m[2]), int(m[3])) if m else None
+    if kind == "team":
+        return (int(s),) if re.fullmatch(r"\d{2,5}", s) else None
+    return None
+
+
+def read_frame_values(frame: np.ndarray, clf: GlyphClassifier) -> dict:
+    row: dict = {k: np.nan for k in VALUE_COLS}
+    row["bar"] = bar_visible(frame)
+    row["red_arrow_score"] = arrow_score(frame, "red")
+    row["blue_arrow_score"] = arrow_score(frame, "blue")
+    row["read_ok"] = {}
+    if not row["bar"]:
+        return row
+    for name, (rect, mode, kind) in REGIONS.items():
+        x0, y0, x1, y1 = rect
+        s, _ = clf.read(frame[y0:y1, x0:x1], mode, kind)
+        v = parse(kind, s)
+        if name == "timer" and v:
+            row["timer_s"] = v[0]
+        elif name.endswith("_score") and v:
+            row[name] = v[0]
+        elif name.endswith("_fuel") and v:
+            row[name], row[name + "_target"] = v
+        elif name == "shift" and v:
+            row["shift_num"], row["shift_total"], row["shift_timer_s"] = v
+    return row
+
+
+def read_teams(frame: np.ndarray, clf: GlyphClassifier) -> dict:
+    out = {}
+    for side, slots in TEAM_SLOTS.items():
+        nums = []
+        for x0, y0, x1, y1 in slots:
+            s, _ = clf.read(frame[y0:y1, x0:x1], "w", "team")
+            v = parse("team", s)
+            nums.append(v[0] if v else None)
+        out[side] = nums
+    return out
+
+
+# ----------------------------------------------------------------------------- cleaning
+def _mode_filter(v: np.ndarray, half: int = 3, min_votes: int | None = None) -> np.ndarray:
+    """Replace each value by the window majority when a clear majority exists.
+
+    Fixes isolated misreads and fills short NaN gaps; leaves the value alone where the
+    window has no majority (e.g. right at a genuine change)."""
+    n = len(v)
+    win = 2 * half + 1
+    min_votes = min_votes or half + 2
+    out = v.copy()
+    for i in range(n):
+        lo, hi = max(0, i - half), min(n, i + half + 1)
+        w = v[lo:hi]
+        w = w[~np.isnan(w)]
+        if len(w) == 0:
+            continue
+        vals, cnt = np.unique(w, return_counts=True)
+        j = cnt.argmax()
+        if cnt[j] >= min(min_votes, (hi - lo) // 2 + 1) and (np.isnan(v[i]) or cnt[j] > (w == v[i]).sum()):
+            # only fill a NaN when neighbours on both sides agree
+            if np.isnan(v[i]):
+                left = v[lo:i][~np.isnan(v[lo:i])]
+                right = v[i + 1:hi][~np.isnan(v[i + 1:hi])]
+                if not (len(left) and len(right) and vals[j] in left and vals[j] in right):
+                    continue
+            out[i] = vals[j]
+    return out
+
+
+def _monotone_fix(v: np.ndarray, decreasing: bool = False, half: int = 6) -> np.ndarray:
+    """For counters that should not go down: a value that breaks monotonicity relative to
+    the robust neighbourhood (median of the previous and next `half` readings) and is
+    contradicted on both sides is replaced by NaN-free interpolation of its neighbours."""
+    out = v.copy()
+    n = len(v)
+    sgn = -1 if decreasing else 1
+    for i in range(n):
+        if np.isnan(v[i]):
+            continue
+        prev = v[max(0, i - half):i]
+        nxt = v[i + 1:i + 1 + half]
+        prev, nxt = prev[~np.isnan(prev)], nxt[~np.isnan(nxt)]
+        if len(prev) < 2 or len(nxt) < 2:
+            continue
+        p, q = np.median(prev), np.median(nxt)
+        if sgn * (q - p) >= 0 and not (min(p, q) <= v[i] <= max(p, q)):
+            out[i] = np.nan  # outside the bracket formed by its neighbours: a misread
+    return out
+
+
+def _fill_gaps(v: np.ndarray, max_gap: int = 8) -> np.ndarray:
+    """Fill a run of <= max_gap NaNs when the readings on both sides of it are equal
+    (the value cannot have changed in between). Gaps across a change stay NaN."""
+    out = v.copy()
+    n = len(v)
+    i = 0
+    while i < n:
+        if not np.isnan(out[i]):
+            i += 1
+            continue
+        j = i
+        while j < n and np.isnan(out[j]):
+            j += 1
+        if i > 0 and j < n and j - i <= max_gap and out[i - 1] == out[j]:
+            out[i:j] = out[j]
+        i = j
+    return out
+
+
+def clean(df: pd.DataFrame) -> pd.DataFrame:
+    """Temporal cleaning. Raw values are kept in *_raw columns.
+
+    counters (scores, fuel): drop readings outside the bracket of their neighbourhood
+    medians (they should not decrease), majority filter, then fill short gaps whose two
+    sides agree. timers: same with "should not increase". targets/shift number: majority
+    filter + gap fill. Arrows: majority filter over 5 frames."""
+    df = df.copy()
+    for c in VALUE_COLS:
+        df[c + "_raw"] = df[c]
+    for c in ["red_score", "blue_score", "red_fuel", "blue_fuel"]:
+        v = _monotone_fix(df[c].to_numpy(float))
+        df[c] = _fill_gaps(_mode_filter(v))
+    for c in ["red_fuel_target", "blue_fuel_target", "shift_num", "shift_total"]:
+        df[c] = _fill_gaps(_mode_filter(df[c].to_numpy(float), half=4))
+    for c in ["timer_s", "shift_timer_s"]:
+        v = _monotone_fix(df[c].to_numpy(float), decreasing=True, half=4)
+        df[c] = _fill_gaps(_mode_filter(v))
+    for side in ["red", "blue"]:
+        raw = (df[f"{side}_arrow_score"] > 0.8).astype(float).to_numpy()
+        df[f"{side}_arrow_raw"] = raw.astype(bool)
+        df[f"{side}_arrow"] = _mode_filter(raw, half=2).astype(bool)
+    # nothing is readable without the bar
+    nobar = ~df["bar"]
+    df.loc[nobar, VALUE_COLS] = np.nan
+    return df
+
+
+# ----------------------------------------------------------------------------- phases
+def _first_run(mask: np.ndarray, start: int = 0, min_len: int = 5) -> int | None:
+    """Index of the first run of at least min_len consecutive True values at/after start."""
+    run = 0
+    for i in range(start, len(mask)):
+        run = run + 1 if mask[i] else 0
+        if run >= min_len:
+            return i - min_len + 1
+    return None
+
+
+def _late_auto_start(t: np.ndarray, fr: np.ndarray, i_teleop: int) -> int | None:
+    """For a video that begins after 0:19 of auto: index of the first auto timer change (value v shown for >= 5
+    frames right after v + 1), before teleop's first 2:19. The match started (20 - v) s before that frame."""
+    prev = None
+    for i in range(i_teleop):
+        v = t[i]
+        if np.isnan(v):
+            continue
+        if prev is not None and v == prev - 1 and 0 <= v <= 18 and i + 5 <= len(t) and np.all(t[i:i + 5] == v):
+            return i
+        prev = v
+    return None
+
+
+def _last_change(t: np.ndarray, start: int) -> int | None:
+    """Index of the last timer decrement (value v right after v + 1) at/after start."""
+    prev, last = None, None
+    for i in range(start, len(t)):
+        v = t[i]
+        if np.isnan(v):
+            continue
+        if prev is not None and v == prev - 1 and v > 0:
+            last = i
+        prev = v
+    return last
+
+
+CLOCK_FIT_CHANGES = 10     # clock-only fallback: teleop countdown changes used for the teleop start
+CLOCK_FIT_MAX_SPREAD = 2   # ... their estimates must agree within this many seconds, else no fallback
+
+
+def _clock_changes(t: np.ndarray, start: int, stop: int, lo: float, hi: float, min_len: int = 5) -> list[int]:
+    """Indices in [start, stop) where the timer steps down by exactly one second to a value v in [lo, hi] that is
+    then shown for >= min_len frames (single-frame misreads do not count)."""
+    out, prev = [], None
+    for i in range(start, min(stop, len(t))):
+        v = t[i]
+        if np.isnan(v):
+            continue
+        if prev is not None and v == prev - 1 and lo <= v <= hi and i + min_len <= len(t) and np.all(t[i:i + min_len] == v):
+            out.append(i)
+        prev = v
+    return out
+
+
+def _clock_only_teleop(t: np.ndarray, fr: np.ndarray, i19: int, i_auto0: int) -> dict | None:
+    """Fallback when the auto -> teleop transition graphic is never read (no 0:00 / static 2:20: the timer jumps
+    from the auto countdown straight into the running teleop countdown, e.g. 2026onham qm2/qm32/qm47).
+    Teleop value v first shown at frame f means (140 - v) s of teleop have passed (the same 1 s convention as the
+    normal path, where 2:19 first appears 1 s after teleop starts), so teleop_start = f - (140 - v) s, taken as the
+    median over the first CLOCK_FIT_CHANGES countdown changes, which must agree within CLOCK_FIT_MAX_SPREAD s.
+    Auto ends v s after the last auto countdown change to v. Returns the events or None (no fallback)."""
+    ch = _clock_changes(t, i_auto0, len(t), 1, 138)[:CLOCK_FIT_CHANGES]
+    if len(ch) < 3:
+        return None
+    est = np.array([fr[j] - (140 - t[j]) * cfg.FPS for j in ch])
+    if est.max() - est.min() > CLOCK_FIT_MAX_SPREAD * cfg.FPS:
+        return None
+    out = {"teleop_start": int(round(float(np.median(est)))), "i_first": ch[0], "n": len(ch)}
+    auto = _clock_changes(t, i19, i_auto0, 1, 18, min_len=1)
+    if auto:
+        j = auto[-1]
+        out["auto_end"] = min(int(fr[j] + t[j] * cfg.FPS), out["teleop_start"])
+    return out
+
+
+def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Timer semantics (observed): it shows 0:20 before the match, counts down 0:20->0:00 in
+    auto, then shows 2:20 (static) until teleop counts down 2:20->0:00, then stays at 0:00.
+    The display changes once per second; we take a period start as the first frame of the
+    first decremented value minus one second (cfg.FPS frames)."""
+    t = df["timer_s"].to_numpy(float)
+    fr = df["frame"].to_numpy()
+    n = len(df)
+    ev: dict = {}
+    # auto: first frame showing 0:19
+    i19 = _first_run(t == 19)
+    i219_any = _first_run(t == 139)
+    if i19 is not None and i219_any is not None and i19 > i219_any:
+        # the only 0:19 is teleop's: the video starts after 0:19 of auto (a recording that begins mid-auto)
+        i19 = _late_auto_start(t, fr, i219_any)
+        if i19 is not None:
+            ev["match_start_note"] = "video starts during auto; match_start extrapolated from the first auto timer change"
+    if i19 is not None and "match_start_note" in ev:
+        v = int(t[i19])
+        ev["match_start"] = int(fr[i19] - (20 - v) * cfg.FPS)   # may be < 0 (before the first video frame)
+    else:
+        ev["match_start"] = int(max(0, fr[i19] - cfg.FPS)) if i19 is not None else None
+    # auto ends when the auto countdown reaches 0:00 (shown for only ~2 frames before the
+    # display jumps to 2:20), i.e. the first frame after 0:19 that is 0 or above 20 s
+    i_auto0 = _first_run((t == 0) | (t > 20), start=i19, min_len=1) if i19 is not None else None
+    ev["auto_end"] = int(fr[i_auto0]) if i_auto0 is not None else None
+    i219 = _first_run(t == 139, start=i_auto0) if i_auto0 is not None else None
+    ev["teleop_start"] = int(max(0, fr[i219] - cfg.FPS)) if i219 is not None else None
+    if i219 is None and i_auto0 is not None and t[i_auto0] > 20:
+        # no transition graphic read: the timer went from the auto countdown straight to the teleop countdown
+        ck = _clock_only_teleop(t, fr, i19, i_auto0)
+        if ck is not None:
+            ev["teleop_start"] = ck["teleop_start"]
+            if "auto_end" in ck:
+                ev["auto_end"] = ck["auto_end"]
+            i219 = ck["i_first"]   # the countdown search below starts at the first teleop change used
+            ev["clock_only_note"] = (
+                f"no 0:00 / 2:20 transition read; teleop_start from the median of the first {ck['n']} teleop countdown "
+                f"changes" + (", auto_end from the last auto countdown change" if "auto_end" in ck else "")
+                + "; match_end as usual from the countdown")
+    i_end = _first_run(t == 0, start=i219) if i219 is not None else None
+    ev["match_end"] = int(fr[i_end]) if i_end is not None else None
+    if i_end is None and i219 is not None:
+        # the bar leaves the screen before 0:00 (the broadcast cuts away): extrapolate from the last teleop
+        # countdown change (value v first shown at frame f -> buzzer at f + v s)
+        j = _last_change(t, i219)
+        if j is not None:
+            ev["match_end"] = int(fr[j] + t[j] * cfg.FPS)
+            ev["match_end_note"] = (f"score bar leaves the video at timer 0:{int(t[j]):02d}; match_end extrapolated "
+                                    f"from the last timer change")
+
+    phase = np.array(["pre"] * n, dtype=object)
+    f = fr
+    if ev["match_start"] is not None:
+        phase[f >= ev["match_start"]] = "auto"
+    if ev["auto_end"] is not None:
+        phase[f >= ev["auto_end"]] = "transition"
+    if ev["teleop_start"] is not None:
+        phase[f >= ev["teleop_start"]] = "teleop"
+    if ev["match_end"] is not None:
+        phase[f >= ev["match_end"]] = "post"
+    df = df.copy()
+    df["phase"] = phase
+    return df, ev
+
+
+# ----------------------------------------------------------------------------- main pipeline
+def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -> pd.DataFrame:
+    cfg.use_match(match_id)
+    clf = GlyphClassifier()
+    rows = []
+    team_reads: list[dict] = []
+    t0 = time.time()
+    for i, frame in iter_frames(match_id, step=step):
+        r = read_frame_values(frame, clf)
+        r["frame"] = i
+        r.pop("read_ok", None)
+        rows.append(r)
+        if r["bar"] and i % 150 == 0:
+            team_reads.append(read_teams(frame, clf))
+        if verbose and i % 1000 == 0:
+            print(f"frame {i}  {time.time() - t0:.1f}s", flush=True)
+    elapsed = time.time() - t0
+    df = pd.DataFrame(rows)
+    df["t"] = df["frame"] / cfg.FPS
+    df = clean(df)
+    df, ev = derive_phases(df)
+    start_note = ev.pop("match_start_note", None)
+    end_note = ev.pop("match_end_note", None)
+    clock_note = ev.pop("clock_only_note", None)
+
+    od = out_dir(match_id)
+    raw_cols = [c + "_raw" for c in VALUE_COLS] + ["red_arrow_raw", "blue_arrow_raw"]
+    extra = ["bar", "red_arrow_score", "blue_arrow_score"]
+    out = df[COLUMNS + raw_cols + extra]
+    out.to_csv(od / "overlay.csv", index=False, float_format="%.4g")
+
+    summary = build_summary(df, ev, team_reads, step, elapsed)
+    if start_note:
+        summary["match_start_note"] = start_note
+    if end_note:
+        summary["match_end_note"] = end_note
+    if clock_note:   # key only present when the clock-only fallback set the teleop start
+        summary["teleop_start_note"] = clock_note
+    gaps = video_gaps(df, ev)
+    if gaps:   # key only present when the recording skips match time (qm27/qm31 have none)
+        summary["video_gaps"] = gaps
+        if verbose:
+            print("WARNING: the video skips match time:", gaps, flush=True)
+    apply_match_teams(match_id, summary, verbose)
+    with open(od / "overlay_summary.json", "w") as fh:
+        json.dump(summary, fh, indent=2)
+    if verbose:
+        print(f"read {len(df)} frames in {elapsed:.1f}s -> {od}")
+        print(json.dumps({k: summary[k] for k in ("events", "final")}, indent=2))
+    return out
+
+
+def video_gaps(df: pd.DataFrame, ev: dict) -> list[dict]:
+    """Places where the recording skips match time: between two consecutive readable in-match timer values the
+    clock drops by more than the video time elapsed + 1.5 s (e.g. 0:11 -> 0:00 in one frame). Teleop only (the
+    auto -> teleop jump 0:00 -> 2:20 is normal); each gap is reported with the missing seconds."""
+    if ev.get("teleop_start") is None:
+        return []
+    d = df[(df["frame"] >= ev["teleop_start"]) & df["timer_s"].notna()]
+    f, t = d["frame"].to_numpy(), d["timer_s"].to_numpy(float)
+    out = []
+    for i in range(1, len(d)):
+        dt_video = (f[i] - f[i - 1]) / cfg.FPS
+        drop = t[i - 1] - t[i]
+        if drop > dt_video + 1.5:
+            out.append({"frame": int(f[i]), "timer_before_s": float(t[i - 1]), "timer_after_s": float(t[i]),
+                        "missing_s": round(drop - dt_video, 1)})
+    return out
+
+
+def apply_match_teams(match_id: str, summary: dict, verbose: bool = True) -> None:
+    """Team numbers: the score-bar read (OCR, voted over frames) is checked against data/out/<match>/match.json
+    "teams" (from the match schedule) when that file gives them; the schedule wins. Without match.json the
+    score-bar read is used as is (it was wrong for 3 of 6 teams on qm27 before '9' had a team template)."""
+    read = summary["teams"]
+    summary["teams_read_from_bar"] = read
+    given = cfg.load_match_info(match_id).get("teams")
+    if not given:
+        summary["teams_source"] = "score bar (OCR); no teams in match.json to check against"
+        return
+    given = {al: [int(x) for x in given[al]] for al in ("red", "blue")}
+    summary["teams"] = given
+    summary["teams_source"] = "match.json"
+    if given == read:
+        summary["teams_check"] = "score-bar read agrees with match.json"
+    else:
+        summary["teams_check"] = f"score-bar read {read} DISAGREES with match.json {given}; match.json used"
+        if verbose:
+            print("WARNING:", summary["teams_check"], flush=True)
+
+
+def _vote(values):
+    vals = [v for v in values if v is not None]
+    if not vals:
+        return None
+    u, c = np.unique(vals, return_counts=True)
+    return int(u[c.argmax()])
+
+
+def build_summary(df: pd.DataFrame, ev: dict, team_reads: list[dict], step: int, elapsed: float) -> dict:
+    inmatch = df["phase"].isin(["auto", "transition", "teleop"])
+    bar = df["bar"]
+
+    def last_valid(col, mask):
+        s = df.loc[mask, col].dropna()
+        return None if s.empty else int(s.iloc[-1])
+
+    post_bar = (df["phase"] == "post") & bar
+    final_mask = post_bar if post_bar.any() else inmatch
+    final = {
+        c: last_valid(c, final_mask)
+        for c in ["red_score", "blue_score", "red_fuel", "red_fuel_target", "blue_fuel", "blue_fuel_target"]
+    }
+    teams = {
+        side: [_vote([tr[side][k] for tr in team_reads]) for k in range(3)] for side in ("red", "blue")
+    }
+    # shift changes: first frame of each new (non-NaN) shift number
+    shifts = []
+    prev = None
+    for f, s in zip(df["frame"], df["shift_num"]):
+        if np.isnan(s):
+            continue
+        if s != prev:
+            shifts.append({"frame": int(f), "t": round(f / cfg.FPS, 3), "shift": int(s)})
+            prev = s
+    tele = df["phase"] == "teleop"
+    unreadable = {}
+    for c in VALUE_COLS:
+        # shift fields are only expected during teleop
+        scope = tele if c.startswith("shift") else inmatch
+        unreadable[c] = {
+            "scope": "teleop" if c.startswith("shift") else "auto+transition+teleop",
+            "raw": int(df.loc[scope, c + "_raw"].isna().sum()),
+            "clean": int(df.loc[scope, c].isna().sum()),
+            "raw_any_bar_frame": int(df.loc[bar, c + "_raw"].isna().sum()),
+        }
+    unreadable["frames_without_bar"] = int((~bar).sum())
+    cleaned = {c: int(((df[c] != df[c + "_raw"]) & ~(df[c].isna() & df[c + "_raw"].isna())).sum()) for c in VALUE_COLS}
+    return {
+        "events": {k: v for k, v in ev.items()},
+        "events_t": {k: (None if v is None else round(v / cfg.FPS, 3)) for k, v in ev.items()},
+        "final": final,
+        "final_note": "last readable value while the score bar is still shown after the teleop timer hits 0:00",
+        "teams": teams,
+        "team_reads": len(team_reads),
+        "shift_changes": shifts,
+        "unreadable_frames": unreadable,
+        "cells_changed_by_cleaning": cleaned,
+        "frames_total": int(len(df)),
+        "frames_with_bar": int(bar.sum()),
+        "frames_in_match": int(inmatch.sum()),
+        "sample_step": step,
+        "runtime_s": round(elapsed, 1),
+        "phase_values": {
+            "pre": "before match_start (timer static at 0:20, or no bar)",
+            "auto": "match_start <= frame < auto_end",
+            "transition": "auto_end <= frame < teleop_start: auto timer at 0:00 then static 2:20",
+            "teleop": "teleop_start <= frame < match_end",
+            "post": "frame >= match_end (timer 0:00, then bar disappears and results screen)",
+        },
+    }
+
+
+def load_overlay(match_id: str = DEFAULT_MATCH_ID) -> pd.DataFrame:
+    return pd.read_csv(out_dir(match_id) / "overlay.csv")
+
+
+def load_summary(match_id: str = DEFAULT_MATCH_ID) -> dict:
+    with open(out_dir(match_id) / "overlay_summary.json") as fh:
+        return json.load(fh)
+
+
+class MissingMatchEvents(RuntimeError):
+    """The score bar did not give the match period (overlay_summary.json events are None)."""
+
+
+REQUIRED_EVENTS = ("match_start", "auto_end", "teleop_start", "match_end")
+
+
+def require_events(match_id: str = DEFAULT_MATCH_ID, keys: tuple[str, ...] = REQUIRED_EVENTS) -> dict:
+    """overlay_summary.json "events", or MissingMatchEvents naming what the score bar did not give. The tracking,
+    shot and fuel stages need the match period; without a readable score bar (another broadcast graphic, a cut
+    without the bar) they cannot run."""
+    ev = load_summary(match_id)["events"]
+    missing = [k for k in keys if ev.get(k) is None]
+    if missing:
+        raise MissingMatchEvents(
+            f"{match_id}: the score bar gave no {', '.join(missing)} (overlay_summary.json events {ev}); the match "
+            f"period is unknown, so tracking, shots and fuel cannot run. Check the video has the usual broadcast "
+            f"score bar (frames_with_bar in overlay_summary.json).")
+    return ev
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--match", default=DEFAULT_MATCH_ID)
+    ap.add_argument("--step", type=int, default=1)
+    a = ap.parse_args()
+    run(a.match, step=a.step)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,284 @@
+"""Team identities for tracker slots (see track.py).
+
+Evidence file data/out/<match>/bumper_reads.json (an INPUT made by a person reading bumper numbers
+on enlarged crops, see `python -m frc_tracker.track_identity --match <id> --crops`):
+    {"_doc": "...", "reads": [{"frame": 1000, "u": 790, "v": 360, "team": 1114, "note": "..."}, ...]}
+(u, v) is the image point of the robot the number was read on. The tracker attaches each read to a
+tracklet and uses it as a hard constraint when stitching (track_milp.py); here the final slots are
+named and every read is re-checked against the final tracks (nearest slot at that frame).
+Without the file every slot is 'unassigned' (team empty).
+
+New match: run the tracker once without reads (positions, slots), make crops with --crops, read
+numbers that are unambiguous, write bumper_reads.json, run the tracker again; check
+identity_sheet.png and the read_holdout section of track_report.json. A read on a box that holds
+two robots (robots touching) can pin the wrong robot: prefer crops where the robot stands alone.
+
+Override: data/out/<match>/identities_override.json  {"R1": 1114, "B3": 340, ...} wins over all.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from collections import Counter
+
+import numpy as np
+import pandas as pd
+
+from . import config as cfg
+from .config import out_dir, work_dir
+from .overlay import load_summary
+
+SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
+
+
+def read_votes(match_id: str, tr: pd.DataFrame, reads: list[dict]):
+    """Each read votes for the slot (of its team's alliance) whose assigned detection box contains the
+    read point; failing that, the slot whose track (u_px, v_px) is nearest at that frame (within
+    80 px, and the next same-alliance slot at least 25 px further away)."""
+    teams = load_summary(match_id)["teams"]
+    team_all = {t: al for al in ("red", "blue") for t in teams[al]}
+    votes = {s: [] for s in SLOTS}
+    unused = []
+    idx = tr.set_index(["frame", "slot"])
+    for r in reads:
+        al = team_all.get(r["team"])
+        if al is None or r["frame"] not in idx.index.get_level_values(0):
+            unused.append({**r, "why": "team not in this match or frame not tracked"})
+            continue
+        cand = []
+        inbox = []
+        for s in SLOTS:
+            if (s[0] == "R") != (al == "red"):
+                continue
+            row = idx.loc[(r["frame"], s)]
+            cand.append((float(np.hypot(row.u_px - r["u"], row.v_px - r["v"])), s, row.status))
+            if row.status == "detected" and row.x0 <= r["u"] <= row.x1 and row.y0 <= r["v"] <= row.y1:
+                inbox.append((float(np.hypot((row.x0 + row.x1) / 2 - r["u"], (row.y0 + row.y1) / 2 - r["v"])),
+                              s, row.status))
+        cand.sort()
+        if inbox:  # the read lies on the detection assigned to a slot: that slot
+            inbox.sort()
+            cand = inbox + [c for c in cand if c[1] != inbox[0][1]]
+            cand[0] = (0.0, cand[0][1], cand[0][2])
+        if not inbox and (cand[0][0] > 80 or (len(cand) > 1 and cand[1][0] - cand[0][0] < 25)):
+            unused.append({**r, "why": f"no unambiguous slot (nearest {cand[0][1]} {cand[0][0]:.0f}px, "
+                                       f"next {cand[1][1]} {cand[1][0]:.0f}px)"})
+            continue
+        votes[cand[0][1]].append({"frame": r["frame"], "team": r["team"], "dist_px": round(cand[0][0], 1),
+                                  "track_status": cand[0][2]})
+    return votes, unused
+
+
+# Automatic identity (FRC_IDENTITY_AUTO; identity.py): flag rule for "a person should check this alliance"
+FLAG_MIN_READS = 5       # a robot with fewer confident reads (hand + automatic) on its slot than this is thinly read
+FLAG_THIN_ROBOTS = 2     # ... and an alliance with at least this many thinly read robots is flagged
+FLAG_FILL_MARGIN = 5     # a vote fill whose best assignment beats the next by fewer votes than this is flagged
+FLAG_CONFLICT_READS = 2  # a slot carrying at least this many automatic reads of another team is flagged
+NAMED_BY = {"bumper_read": "hand_read", "auto_read": "auto_read", "elimination": "elimination", "fill": "fill",
+            "override": "override", "unassigned": "unassigned"}
+
+
+def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_paths: dict,
+                      read_team: dict, reads: list[dict], tracks, auto: dict | None = None) -> dict:
+    """slot_team: team of the chain the stitcher gave each slot; read_team: tracklet -> team (reads).
+    method 'bumper_read'  the slot's chain contains tracklets with bumper reads of that team
+           'auto_read'    (automatic identity only) idem, but every such tracklet was labelled by automatic reads
+           'elimination'  no read on this slot, but the alliance's other two slots are named by reads
+                          (closed world: the remaining robot must be the remaining team)
+           'fill'         (automatic identity only) still unnamed after that: the assignment of the alliance's
+                          remaining teams that most confident read crops along the slots vote for
+           'unassigned'   otherwise (team left empty)
+           'override'     identities_override.json
+    auto (automatic identity on): identity.load_auto() result plus "read_source" {tracklet: 'hand'|'auto'}; then
+    the result also carries "_automatic" (written by track.py to identity.json)."""
+    votes, unused = read_votes(match_id, tr, reads)
+    src = (auto or {}).get("read_source") or {}
+    named = ("bumper_read", "auto_read")
+    out = {}
+    for s in SLOTS:
+        al = "red" if s[0] == "R" else "blue"
+        lab = [t for t in slot_paths[s] if t in read_team]
+        frames = sorted({f for t in lab for f in tracks[t]["frames"]})
+        v = votes[s]
+        bad = [x for x in v if x["team"] != slot_team[s]]
+        o = {"alliance": al, "team": None, "method": "unassigned", "chain_team": slot_team[s],
+             "read_labelled_tracklets": len(lab),
+             "read_frames": sorted({x["frame"] for x in v if x["team"] == slot_team[s]}),
+             "frames_on_read_tracklets": [frames[0], frames[-1], len(frames)] if frames else [],
+             "conflicting_read_votes": bad}
+        if lab:
+            hand = [t for t in lab if src.get(t, "hand") == "hand"]
+            o["team"], o["method"] = int(slot_team[s]), ("bumper_read" if hand else "auto_read")
+            if auto is not None:
+                o["read_labelled_tracklets_hand_auto"] = [len(hand), len(lab) - len(hand)]
+        out[s] = o
+    for s in SLOTS:  # a chain with no read and no elimination carries an arbitrary team label: hide it
+        mates = [m for m in SLOTS if m[0] == s[0] and m != s]
+        if out[s]["method"] == "unassigned" and not all(out[m]["method"] in named for m in mates):
+            out[s]["chain_team"] = None
+    for s in SLOTS:
+        o = out[s]
+        if o["method"] == "unassigned":
+            mates = [m for m in SLOTS if m[0] == s[0] and m != s]
+            if all(out[m]["method"] in named for m in mates):
+                o["team"], o["method"] = int(o["chain_team"]), "elimination"
+                o["note"] = ("no bumper number read on this robot; the other two robots of the alliance "
+                             "are identified by reads, so this is the remaining team (correct only if "
+                             "the other two tracks never swap onto this robot)")
+            else:
+                o["note"] = "no bumper read attributable to this slot; team left empty"
+        if o["conflicting_read_votes"]:
+            o["note"] = (o.get("note", "") + f" WARNING: {len(o['conflicting_read_votes'])} reads of other "
+                         "teams lie on this track; check the identity sheet").strip()
+    if auto is not None:
+        summary = automatic_fill_and_flags(match_id, tr, out, auto)
+    ov_p = out_dir(match_id) / "identities_override.json"
+    if ov_p.exists():
+        ov = json.loads(ov_p.read_text())
+        for s, t in ov.items():
+            if s in out:
+                out[s]["team"] = int(t) if t not in (None, "") else None
+                out[s]["method"] = "override"
+                out[s]["note"] = f"set by {ov_p.name}"
+                if auto is not None:
+                    summary["slots"][s].update(team=out[s]["team"], named_by="override")
+    out["_reads_not_attributed"] = unused
+    if auto is not None:
+        out["_automatic"] = summary
+    return out
+
+
+def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: dict) -> dict:
+    """Vote fill for slots still unnamed (changes `out` in place) and the per-alliance flag rule; returns the
+    content of identity.json. Fill: every scored crop with margin >= fill_margin votes for its team on the slot
+    whose assigned box it overlaps (identity.chain_votes); among the assignments of the alliance's teams that keep
+    the slots already named, the one with most votes wins; fill margin = its votes minus the next one's."""
+    import itertools
+
+    from .identity import chain_votes
+
+    st = auto.get("settings") or {}
+    fill_margin = float(st.get("fill_margin", 4.0))
+    teams = load_summary(match_id)["teams"]
+    cv = chain_votes(auto.get("scores"), tr, fill_margin)
+    av, _ = read_votes(match_id, tr, auto["reads"])
+    alliances = {}
+    for al, pre in (("red", "R"), ("blue", "B")):
+        slots = [f"{pre}{i}" for i in (1, 2, 3)]
+        cands = [int(t) for t in teams[al]]
+        fixed = {s: out[s]["team"] for s in slots if out[s]["team"] is not None}
+        fill = None
+        if len(fixed) < 3:
+            sc = []
+            for p in itertools.permutations(range(3)):
+                if any(cands[p[i]] != fixed[s] for i, s in enumerate(slots) if s in fixed):
+                    continue
+                sc.append((sum(cv[s][cands[p[i]]] for i, s in enumerate(slots)), p))
+            sc.sort(reverse=True)
+            best = sc[0]
+            fill = {"slots": [s for s in slots if s not in fixed], "best_votes": int(best[0]),
+                    "next_votes": int(sc[1][0]) if len(sc) > 1 else None,
+                    "margin": int(best[0] - sc[1][0]) if len(sc) > 1 else None,
+                    "assignments_considered": len(sc)}
+            for i, s in enumerate(slots):
+                if s in fixed:
+                    continue
+                o = out[s]
+                o["team"], o["method"] = cands[best[1][i]], "fill"
+                o["chain_team"] = None
+                o["note"] = (f"no read on this robot's chain; named by the vote fill (crops with margin >= "
+                             f"{fill_margin:g} along the track: {dict(cv[s])}; fill margin {fill['margin']} votes)")
+        alliances[al] = {"fill": fill}
+    slots_out = {}
+    for s in SLOTS:
+        o = out[s]
+        hand_ok = len(o["read_frames"]) if o["method"] != "fill" else 0
+        a_ok = [x for x in av[s] if x["team"] == o["team"]]
+        a_bad = [x for x in av[s] if x["team"] != o["team"]]
+        slots_out[s] = {"team": o["team"], "named_by": NAMED_BY.get(o["method"], o["method"]),
+                        "hand_reads": hand_ok, "auto_reads_agreeing": len(a_ok), "auto_reads_conflicting": len(a_bad),
+                        "auto_conflicting_frames_teams": [[x["frame"], x["team"]] for x in a_bad][:20],
+                        "confident_reads": hand_ok + len(a_ok),
+                        "crop_votes": {str(k): int(v) for k, v in sorted(cv[s].items())}}
+    for al, pre in (("red", "R"), ("blue", "B")):
+        slots = [f"{pre}{i}" for i in (1, 2, 3)]
+        reasons = []
+        thin = [s for s in slots if slots_out[s]["confident_reads"] < FLAG_MIN_READS]
+        if len(thin) >= FLAG_THIN_ROBOTS:
+            reasons.append(f"few_reads: {', '.join(thin)} have < {FLAG_MIN_READS} confident reads")
+        weak = [s for s in slots if slots_out[s]["named_by"] in ("elimination", "fill", "unassigned")]
+        if weak:
+            reasons.append("named_without_reads: " + ", ".join(f"{s} {slots_out[s]['named_by']}" for s in weak))
+        f = alliances[al]["fill"]
+        if f and (f["margin"] is None or f["margin"] < FLAG_FILL_MARGIN):
+            reasons.append(f"fill_margin_small: {f['margin']} votes (< {FLAG_FILL_MARGIN})")
+        conf = [s for s in slots if slots_out[s]["auto_reads_conflicting"] >= FLAG_CONFLICT_READS]
+        if conf:
+            reasons.append("conflicting_reads: " + ", ".join(f"{s} {slots_out[s]['auto_reads_conflicting']}"
+                                                             for s in conf))
+        alliances[al].update(needs_check=bool(reasons), reasons=reasons)
+    return {
+        "_doc": ("How each slot got its team when automatic identity is on (FRC_IDENTITY_AUTO; identity.py). named_by: "
+                 "hand_read (bumper_reads.json), auto_read (automatic reads, auto_reads.json), elimination (the other "
+                 "two robots are named by reads), fill (vote of confident crops along the track), override, "
+                 "unassigned. confident_reads = hand reads + automatic reads (margin >= read_margin) on the slot that "
+                 "agree with its team. needs_check: a person should look at the alliance (identity_sheet, crops)."),
+        "automatic_reads": {"file": auto.get("file"), "model": auto.get("model"), "n_reads": len(auto["reads"]),
+                            "read_margin": st.get("read_margin_used"), "fill_margin": fill_margin},
+        "flag_rule": (f"alliance flagged when >= {FLAG_THIN_ROBOTS} robots have < {FLAG_MIN_READS} confident reads, "
+                      f"or a slot is named by elimination / fill (or unassigned), or the fill margin is < "
+                      f"{FLAG_FILL_MARGIN} votes, or a slot carries >= {FLAG_CONFLICT_READS} automatic reads of "
+                      f"another team"),
+        "needs_check": any(alliances[al]["needs_check"] for al in alliances),
+        "alliances": alliances, "slots": slots_out}
+
+
+def crops_for_reading(match_id: str, step_s: float = 6.0, min_conf: float = 0.6, per_img: int = 12):
+    """Write sheets of 4x crops of confident, near-side detections for reading bumper numbers by eye.
+    Each crop is labelled with frame and bumper point so the read can be entered in bumper_reads.json."""
+    import cv2
+
+    from .detect import load_detections
+    from .track_appearance import grab_frames
+
+    ev = load_summary(match_id)["events"]
+    d = load_detections(match_id)
+    d = d[(d.conf >= min_conf) & (d.frame >= ev["match_start"]) & (d.frame <= ev["match_end"])]
+    d = d[(d.by >= 300) & (d.x1 - d.x0 >= 80)]  # near half, large boxes: numbers legible
+    d = d.assign(tb=(d.frame / (step_s * cfg.use_match(match_id))).astype(int))
+    pick = d.sort_values("conf", ascending=False).groupby(["tb", "alliance"]).head(3)
+    pick = pick.sort_values("frame")
+    imgs = grab_frames(match_id, pick.frame.unique())
+    wd = work_dir(match_id, "track") / "reads"
+    wd.mkdir(exist_ok=True)
+    tiles = []
+    for r in pick.itertuples():
+        img = imgs[r.frame]
+        x0, y0, x1, y1 = int(r.x0) - 6, int(r.y0) - 6, int(r.x1) + 6, int(r.y1) + 6
+        c = img[max(0, y0):y1, max(0, x0):x1]
+        c = cv2.resize(c, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+        c = cv2.resize(c, (360, int(360 * c.shape[0] / c.shape[1])))[:300]
+        tile = np.full((330, 360, 3), 255, np.uint8)
+        tile[:c.shape[0]] = c
+        cv2.putText(tile, f"{r.alliance[0]} f{r.frame} ({r.bx:.0f},{r.by:.0f})", (4, 322),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 1)
+        tiles.append(tile)
+    paths = []
+    for k in range(0, len(tiles), per_img):
+        ts = tiles[k:k + per_img]
+        while len(ts) % 4:
+            ts.append(np.full_like(tiles[0], 255))
+        rows = [np.hstack(ts[i:i + 4]) for i in range(0, len(ts), 4)]
+        p = wd / f"reads_{k // per_img:02d}.jpg"
+        cv2.imwrite(str(p), np.vstack(rows))
+        paths.append(p)
+    print(f"{len(tiles)} crops -> {len(paths)} sheets in {wd}")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--match", default="qm31")
+    ap.add_argument("--crops", action="store_true")
+    a = ap.parse_args()
+    if a.crops:
+        crops_for_reading(a.match)

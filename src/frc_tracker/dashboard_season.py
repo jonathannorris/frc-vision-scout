@@ -1,0 +1,447 @@
+"""Season aggregate for the dashboard's home page: one small file instead of every match.
+
+    uv run python -m frc_tracker.dashboard_season            # rebuild data/dashboard/season.json now
+    uv run python -m frc_tracker.dashboard_season --check    # print the summary, write nothing
+
+Reads every data/dashboard/<match>/meta.json (the same folders write_index() lists: not starting with ".", with a
+meta.json, not of an offseason event: config.event_excluded) and writes data/dashboard/season.json (written to a temporary file and renamed, so a reader never sees
+half of it). dashboard_export.write_index() calls write_season() just before it writes index.json and records
+{"file", "version"} under index.json "season"; the page asks for season.json?v=<version>, a hash of the content, so
+a cached copy is never stale. Standard library only (no numpy / pandas), so importing it is cheap.
+
+Shape (distances in metres and speeds in m/s, like the rest of the export; the page converts to ft and ft/s):
+  generated_at, version, min_matches, match_ids (every match included)
+  season   {events, matches, teams, robot_slots, slots_no_team, matches_with_unknown_slots, totals{...}, identity{...}}
+  events   {event_key: {name, short_name, start_date, end_date, matches, levels{qm, playoff}, teams, robot_slots,
+            slots_no_team, matches_with_unknown_slots, totals{...}, identity{...}}}
+           ("" = matches without an event key)
+  teams    {team: {"season": STATS, "events": {event_key: STATS}}}
+STATS (per team, over the matches where it was named in a slot; per-match values from meta.json "tables"):
+  n         matches tracked
+  fuel, fuel_lo, fuel_hi   mean per match of scouting_summary total_fuel_est / _low / _high (balls, estimate)
+  auto, tele               mean per match of auto_fuel_est / teleop_fuel_est
+  hub       mean per match of hub_launches_detected (launches toward its own hub)
+  pass      mean per match of shots_summary launches_pass, summed over the periods (launches classed as passes)
+  shoot_s   mean per match of seconds_shooting
+  dist_m    mean per match of robot_summary distance_m (match_start..match_end)
+  spd_p95   median over matches of robot_summary p95_speed_mps (a robust top speed: per match the 95th
+            percentile, then the median of those, so a single false spike cannot set it)
+  det       mean of robot_summary detected_frac (share of frames the robot was detected, not estimated)
+  z_own, z_bump, z_mid, z_opp   share of match time in its own alliance zone, either hub bump/trench, the neutral
+            zone, the opponents' alliance zone (robot_summary s_<zone>, own/opponent by the team's alliance)
+  grades    {A, B, C, D, "-": count} of the per-match fuel confidence grade
+  id_hand   matches where the team was entered by hand (bumper_read / override)
+  id_soft   matches where it was named by software (auto_read, elimination, vote fill), shown with the grey "A"
+  id_flag   matches where its alliance is flagged for an identity check (identity_check[alliance].needs_check)
+  sb        (only when the cached Statbotics files have the team; added keys, older pages ignore them)
+            per event: {epa, auto, tele, fuel, rank, of, n} from data/dashboard/statbotics/<event>.json
+            season:    {epa, auto, tele, fuel, rank_w, of_w, rank_d, of_d, district, n} from statbotics/season_<year>.json
+            (see frc_tracker.statbotics for the definitions; EPA = Statbotics rating from official scores)
+statbotics  (top level, only when any Statbotics file exists) {source, events{event_key: {ok, status, fetched}},
+            season{year, ok, status, fetched}}; fetched = date only, so the version changes with the data, not hourly.
+These files are only read here, never fetched: run `python -m frc_tracker.statbotics fetch` to refresh them.
+
+Extras (added keys, from data/analysis/robot_match_extras_v1.csv, see frc_tracker.dashboard_extras; joined on match
+id + slot, so the site's own team, events and matches decide who gets them; a slot whose alliance differs from the
+file's is not joined). Without the file, or for matches it does not cover, the values are null / 0:
+  STATS     pass_own        mean per match of passes toward its own alliance zone (broad count), over extras_n
+            pass_own_land   mean per match of those seen landing inside its own zone (strict count)
+            dead_s          mean seconds per match sitting still for no visible reason
+            extras_n        matches with these numbers (<= n)
+  season / events  extras {matches, robot_slots, passes_own, passes_own_land, dead_s}: matches covered, slots
+            joined, and totals (dead_s = summed seconds)
+  extras    (top level, only when the file was read) {file, rows, matches}
+
+Per-match figures (a second, separate file, data/dashboard/season_matches.json, written by write_season() next to
+season.json; season.json itself is unchanged by it). The event and team pages of the site read it to show, per match,
+each robot's tracked numbers without loading any meta.json:
+  generated_at, version (hash of the content), slots (R1..B3, the order of each "s" list), fields (the order of each
+  slot's list: fuel, fuel_lo, fuel_hi, auto, pass_own, pass_own_land, dead_s, dist_m, grade)
+  matches   {match_id: {"bar": [red, blue] score-bar fuel (meta.json final), "s": [[...fields] per slot]}}
+The slot rows are the same ones the season STATS are built from (the site's own team per slot, the extras joined on
+match id + slot), so the per-match numbers add up to the team averages. null = no value (e.g. extras not analysed).
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import statistics
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .config import event_excluded
+from .dashboard_extras import load_extras
+
+SEASON_FILE = "season.json"
+MATCHES_FILE = "season_matches.json"   # per-match figures for the event / team pages (see the module docstring)
+MATCH_FIELDS = ("fuel", "fuel_lo", "fuel_hi", "auto", "pass_own", "pass_own_land", "dead_s", "dist_m", "grade")
+MIN_MATCHES = 3          # the page marks per-match averages from fewer matches and ranks them after the rest
+SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
+HAND_METHODS = ("bumper_read", "override")
+PLAYOFF_LEVELS = ("ef", "qf", "sf", "f")
+
+
+def default_dash_dir() -> Path:
+    from .config import PROJECT_ROOT
+    return Path(os.environ.get("FRC_DASH_DIR") or PROJECT_ROOT / "data" / "dashboard")
+
+
+def _num(v) -> float | None:
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _mean(xs: list) -> float | None:
+    xs = [x for x in xs if x is not None]
+    return sum(xs) / len(xs) if xs else None
+
+
+def _r(v, nd):
+    return None if v is None else round(v, nd)
+
+
+def _level(m: dict) -> str:
+    key = str(m.get("tba_match_key") or m.get("id") or "").split("_")[-1]
+    if key.startswith("qm"):
+        return "qm"
+    for p in PLAYOFF_LEVELS:
+        if key.startswith(p) and key[len(p):len(p) + 1].isdigit():
+            return "playoff"
+    return "other"
+
+
+def robot_rows(meta: dict) -> list[dict]:
+    """one row per slot of a match: the team (or None) and the per-match numbers the season tables use"""
+    tables = meta.get("tables") or {}
+    by = lambda name: {r.get("slot"): r for r in tables.get(name) or [] if isinstance(r, dict)}  # noqa: E731
+    sc, sm = by("scouting_summary"), by("robot_summary")
+    passes: dict[str, float] = {}
+    for r in tables.get("shots_summary") or []:
+        v = _num(r.get("launches_pass"))
+        if v is not None and r.get("slot"):
+            passes[r["slot"]] = passes.get(r["slot"], 0.0) + v
+    robots = meta.get("robots") or {}
+    check = meta.get("identity_check") or {}
+    rows = []
+    for s in SLOTS:
+        rob = robots.get(s) or {}
+        team = rob.get("team")
+        team = str(team) if team not in (None, "") else None
+        al = rob.get("alliance") or ("red" if s.startswith("R") else "blue")
+        opp = "blue" if al == "red" else "red"
+        a, b = sc.get(s) or {}, sm.get(s) or {}
+        zs = {z: _num(b.get(f"s_{z}")) or 0.0 for z in ("red_alliance_zone", "red_hub_bump_trench", "neutral_zone",
+                                                        "blue_hub_bump_trench", "blue_alliance_zone", "outside")}
+        ztot = sum(zs.values())
+        share = (lambda v: v / ztot) if ztot > 0 else (lambda v: None)
+        method = rob.get("identity_method") or ("bumper_read" if team else "unassigned")
+        rows.append({
+            "slot": s, "team": team, "alliance": al,
+            "fuel": _num(a.get("total_fuel_est")), "fuel_lo": _num(a.get("total_fuel_low")),
+            "fuel_hi": _num(a.get("total_fuel_high")), "auto": _num(a.get("auto_fuel_est")),
+            "tele": _num(a.get("teleop_fuel_est")), "hub": _num(a.get("hub_launches_detected")),
+            "pass": passes.get(s) if tables.get("shots_summary") else None,
+            "shoot_s": _num(a.get("seconds_shooting")),
+            "dist_m": _num(b.get("distance_m", a.get("distance_m"))), "spd_p95": _num(b.get("p95_speed_mps")),
+            "det": _num(b.get("detected_frac", a.get("detected_frac"))),
+            "z_own": share(zs[f"{al}_alliance_zone"]), "z_opp": share(zs[f"{opp}_alliance_zone"]),
+            "z_mid": share(zs["neutral_zone"]),
+            "z_bump": share(zs["red_hub_bump_trench"] + zs["blue_hub_bump_trench"]),
+            "grade": a.get("confidence") if a.get("confidence") in ("A", "B", "C", "D") else "-",
+            "hand": method in HAND_METHODS,
+            "flag": bool((check.get(al) or {}).get("needs_check")),
+        })
+    return rows
+
+
+def team_stats(rows: list[dict]) -> dict:
+    col = lambda k: [r[k] for r in rows]  # noqa: E731
+    p95 = [v for v in col("spd_p95") if v is not None]
+    grades: dict[str, int] = {}
+    for g in col("grade"):
+        grades[g] = grades.get(g, 0) + 1
+    return {
+        "n": len(rows),
+        "fuel": _r(_mean(col("fuel")), 1), "fuel_lo": _r(_mean(col("fuel_lo")), 1),
+        "fuel_hi": _r(_mean(col("fuel_hi")), 1), "auto": _r(_mean(col("auto")), 1),
+        "tele": _r(_mean(col("tele")), 1), "hub": _r(_mean(col("hub")), 1), "pass": _r(_mean(col("pass")), 1),
+        "shoot_s": _r(_mean(col("shoot_s")), 1), "dist_m": _r(_mean(col("dist_m")), 1),
+        "spd_p95": _r(statistics.median(p95), 2) if p95 else None, "det": _r(_mean(col("det")), 3),
+        "z_own": _r(_mean(col("z_own")), 3), "z_bump": _r(_mean(col("z_bump")), 3),
+        "z_mid": _r(_mean(col("z_mid")), 3), "z_opp": _r(_mean(col("z_opp")), 3),
+        "grades": dict(sorted(grades.items())),
+        "id_hand": sum(1 for r in rows if r["hand"]), "id_soft": sum(1 for r in rows if not r["hand"]),
+        "id_flag": sum(1 for r in rows if r["flag"]),
+        # extras (added keys): over the matches that have them only
+        "pass_own": _r(_mean([r.get("pass_own") for r in rows]), 1),
+        "pass_own_land": _r(_mean([r.get("pass_own_land") for r in rows]), 1),
+        "dead_s": _r(_mean([r.get("dead_s") for r in rows]), 1),
+        "extras_n": sum(1 for r in rows if r.get("xtra")),
+    }
+
+
+def _new_totals() -> dict:
+    return {"robot_fuel_est": 0, "robot_fuel_low": 0, "robot_fuel_high": 0, "score_bar_fuel": 0,
+            "official_fuel": 0, "official_fuel_matches": 0, "distance_m": 0.0, "hub_launches": 0, "passes": 0,
+            "shooting_s": 0.0}
+
+
+def _add_match(group: dict, meta: dict, rows: list[dict]) -> None:
+    group["matches"] += 1
+    group["levels"][_level(meta)] = group["levels"].get(_level(meta), 0) + 1
+    t = group["totals"]
+    for r in rows:
+        group["robot_slots"] += 1
+        if r["team"]:
+            group["_teams"].add(r["team"])
+            group["identity"]["hand" if r["hand"] else "software"] += 1
+            if r["flag"]:
+                group["identity"]["flagged"] += 1
+        else:
+            group["slots_no_team"] += 1
+        for k, src in (("robot_fuel_est", "fuel"), ("robot_fuel_low", "fuel_lo"), ("robot_fuel_high", "fuel_hi"),
+                       ("distance_m", "dist_m"), ("hub_launches", "hub"), ("passes", "pass"),
+                       ("shooting_s", "shoot_s")):
+            if r[src] is not None:
+                t[k] += r[src]
+    if any(not r["team"] for r in rows):
+        group["matches_with_unknown_slots"] += 1
+    x = group["extras"]
+    if any(r.get("xtra") for r in rows):
+        x["matches"] += 1
+    for r in rows:
+        if r.get("xtra"):
+            x["robot_slots"] += 1
+            for k, src in (("passes_own", "pass_own"), ("passes_own_land", "pass_own_land"), ("dead_s", "dead_s")):
+                v = r.get(src)
+                if v is not None:
+                    x[k] += v
+    fin = meta.get("final") or {}
+    for a in ("red", "blue"):
+        v = _num(fin.get(f"{a}_fuel"))
+        if v is not None:
+            t["score_bar_fuel"] += v
+    tba = meta.get("tba") or {}
+    off = [_num(((tba.get(a) or {}).get("hub") or {}).get("totalCount")) for a in ("red", "blue")]
+    if all(v is not None for v in off):
+        t["official_fuel"] += sum(off)
+        t["official_fuel_matches"] += 1
+
+
+def _new_group() -> dict:
+    return {"matches": 0, "levels": {}, "robot_slots": 0, "slots_no_team": 0, "matches_with_unknown_slots": 0,
+            "totals": _new_totals(), "identity": {"hand": 0, "software": 0, "flagged": 0}, "_teams": set(),
+            "extras": {"matches": 0, "robot_slots": 0, "passes_own": 0, "passes_own_land": 0, "dead_s": 0.0}}
+
+
+def _finish_group(g: dict) -> dict:
+    g["teams"] = len(g.pop("_teams"))
+    g["totals"] = {k: (int(v) if float(v).is_integer() else round(v, 1)) for k, v in g["totals"].items()}
+    g["extras"] = {k: (int(v) if float(v).is_integer() else round(v, 1)) for k, v in g["extras"].items()}
+    return g
+
+
+def _join_extras(mid: str, rows: list[dict], extras: dict) -> None:
+    """add pass_own / pass_own_land / dead_s (None without data) and xtra (joined) to the slot rows of a match"""
+    for r in rows:
+        x = extras.get((mid, r["slot"]))
+        ok = bool(x) and (not x.get("alliance") or x["alliance"] == r["alliance"])
+        r["xtra"] = ok
+        for k in ("pass_own", "pass_own_land", "dead_s"):
+            r[k] = x.get(k) if ok else None
+
+
+SB_EVENT_KEYS = ("epa", "auto", "tele", "fuel", "rank", "of", "n")
+SB_SEASON_KEYS = ("epa", "auto", "tele", "fuel", "rank_w", "of_w", "rank_d", "of_d", "district", "n")
+
+
+def _read_json(p: Path):
+    try:
+        return json.loads(p.read_text())
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return None
+
+
+def load_statbotics(dash_dir: Path, event_keys: list[str]) -> tuple[dict, dict, dict]:
+    """the cached Statbotics files (frc_tracker.statbotics fetch; never fetched here): (summary for season.json
+    "statbotics", {team: season sb}, {event_key: {team: event sb}}). Missing or unreadable files: no figures."""
+    sdir = dash_dir / "statbotics"
+    summary: dict = {"source": "statbotics.io", "events": {}, "season": None}
+    per_event: dict[str, dict] = {}
+    years = sorted({k[:4] for k in event_keys if k[:4].isdigit()})
+    for ek in event_keys:
+        v = _read_json(sdir / f"{ek}.json") if ek else None
+        if not isinstance(v, dict):
+            continue
+        summary["events"][ek] = {"ok": bool(v.get("ok")), "status": v.get("status"),
+                                 "fetched": str(v.get("fetched_at") or "")[:10] or None}
+        teams = v.get("teams") if isinstance(v.get("teams"), dict) else {}
+        per_event[ek] = {str(t): {k: r.get(k) for k in SB_EVENT_KEYS} for t, r in teams.items() if isinstance(r, dict)}
+    season_teams: dict[str, dict] = {}
+    if years:
+        v = _read_json(sdir / f"season_{years[-1]}.json")
+        if isinstance(v, dict):
+            summary["season"] = {"year": v.get("year"), "ok": bool(v.get("ok")), "status": v.get("status"),
+                                 "fetched": str(v.get("fetched_at") or "")[:10] or None}
+            teams = v.get("teams") if isinstance(v.get("teams"), dict) else {}
+            season_teams = {str(t): {k: r.get(k) for k in SB_SEASON_KEYS} for t, r in teams.items()
+                            if isinstance(r, dict)}
+    return summary, season_teams, per_event
+
+
+def _match_figures(meta: dict, rows: list[dict]) -> dict:
+    """one match's entry in season_matches.json: score-bar fuel per alliance and each slot's numbers (MATCH_FIELDS)"""
+    fin = meta.get("final") or {}
+    bar = [_num(fin.get(f"{a}_fuel")) for a in ("red", "blue")]
+    by = {r["slot"]: r for r in rows}
+    nd = {"fuel": 0, "fuel_lo": 0, "fuel_hi": 0, "auto": 0, "pass_own": 0, "pass_own_land": 0, "dead_s": 1, "dist_m": 1}
+    out = []
+    for s in SLOTS:
+        r = by.get(s) or {}
+        vals = []
+        for k in MATCH_FIELDS:
+            v = r.get(k)
+            if k == "grade":
+                vals.append(v if v in ("A", "B", "C", "D") else None)
+            else:
+                v = _num(v)
+                vals.append(None if v is None else (int(round(v)) if nd[k] == 0 else round(v, nd[k])))
+        out.append(vals)
+    return {"bar": [None if v is None else int(round(v)) for v in bar], "s": out}
+
+
+def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, figures: dict | None = None) -> dict:
+    """the season aggregate as a dict; `exclude` = match ids to leave out (e.g. matches not published); a dict passed
+    as `figures` is filled with {match_id: per-match figures} for season_matches.json (the aggregate is unchanged)"""
+    dash_dir = Path(dash_dir) if dash_dir else default_dash_dir()
+    exclude = set(exclude or ())
+    tba_events: dict[str, dict] = {}
+    events: dict[str, dict] = {}
+    season = _new_group()
+    team_rows: dict[str, dict[str, list]] = {}
+    ids = []
+    try:  # optional per robot-match extras (passes toward own zone, dead time); any trouble: nulls
+        extras, extras_info = load_extras()
+    except Exception:  # noqa: BLE001
+        extras, extras_info = {}, None
+    for d in sorted(dash_dir.iterdir()) if dash_dir.exists() else []:
+        mp = d / "meta.json"
+        if d.name.startswith(".") or not mp.exists():
+            continue
+        try:
+            meta = json.loads(mp.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        mid = meta.get("id") or d.name
+        ek = meta.get("event_key") or ""
+        if mid in exclude or event_excluded(ek):   # offseason events are left out (config.event_excluded)
+            continue
+        rows = robot_rows(meta)
+        _join_extras(mid, rows, extras)
+        ids.append(mid)
+        if figures is not None:
+            figures[mid] = _match_figures(meta, rows)
+        if ek not in events:
+            events[ek] = _new_group()
+        _add_match(events[ek], meta, rows)
+        _add_match(season, meta, rows)
+        for r in rows:
+            if r["team"]:
+                team_rows.setdefault(r["team"], {}).setdefault(ek, []).append(r)
+    for ek, g in events.items():
+        if ek and ek not in tba_events:
+            try:
+                tba_events[ek] = (json.loads((dash_dir / "tba" / f"{ek}.json").read_text()) or {}).get("event") or {}
+            except (OSError, json.JSONDecodeError):
+                tba_events[ek] = {}
+        e = tba_events.get(ek) or {}
+        g.update({"name": e.get("name"), "short_name": e.get("short_name"), "start_date": e.get("start_date"),
+                  "end_date": e.get("end_date")})
+        _finish_group(g)
+    season = _finish_group(season)
+    season["events"] = len(events)
+    order = sorted(events, key=lambda k: (events[k].get("start_date") or "9999", k))
+    try:  # optional Statbotics ratings (cached files only); any trouble here just leaves them out
+        sb_summary, sb_season, sb_events = load_statbotics(dash_dir, [ek for ek in order if ek])
+    except Exception:  # noqa: BLE001
+        sb_summary, sb_season, sb_events = None, {}, {}
+    teams = {}
+    for t in sorted(team_rows, key=lambda x: (int(x) if x.isdigit() else 10 ** 9, x)):
+        per = team_rows[t]
+        teams[t] = {"season": team_stats([r for ek in order if ek in per for r in per[ek]]),
+                    "events": {ek: team_stats(per[ek]) for ek in order if ek in per}}
+        if t in sb_season:   # added key "sb" (Statbotics); absent when the team has no record
+            teams[t]["season"]["sb"] = sb_season[t]
+        for ek, st in teams[t]["events"].items():
+            if t in sb_events.get(ek, {}):
+                st["sb"] = sb_events[ek][t]
+    out = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "version": None,
+           "min_matches": MIN_MATCHES, "match_ids": ids, "season": season,
+           "events": {ek: events[ek] for ek in order}, "teams": teams}
+    if sb_summary and (sb_summary["events"] or sb_summary["season"]):
+        out["statbotics"] = sb_summary
+    if extras_info:
+        out["extras"] = extras_info
+    body = json.dumps({k: v for k, v in out.items() if k not in ("generated_at", "version")}, sort_keys=True,
+                      separators=(",", ":"))
+    out["version"] = hashlib.sha1(body.encode()).hexdigest()[:12]
+    return out
+
+
+def matches_doc(figures: dict) -> dict:
+    """season_matches.json as a dict, with a content-hash version (like season.json)"""
+    body = {"slots": list(SLOTS), "fields": list(MATCH_FIELDS), "matches": figures}
+    ver = hashlib.sha1(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:12]
+    return {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "version": ver, **body}
+
+
+def _write_atomic(dash_dir: Path, name: str, data: dict) -> int:
+    raw = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
+    tmp = dash_dir / f".{name}.tmp-{os.getpid()}"
+    tmp.write_bytes(raw)
+    tmp.replace(dash_dir / name)
+    return len(raw)
+
+
+def write_season(dash_dir: Path | None = None, exclude: set[str] | None = None) -> dict:
+    """build and write season.json and season_matches.json atomically; returns {"file", "version", "bytes",
+    "matches", "matches_file": {"file", "version", "bytes"}} for index.json"""
+    dash_dir = Path(dash_dir) if dash_dir else default_dash_dir()
+    figures: dict = {}
+    data = build_season(dash_dir, exclude, figures)
+    n = _write_atomic(dash_dir, SEASON_FILE, data)
+    mdoc = matches_doc(figures)
+    mn = _write_atomic(dash_dir, MATCHES_FILE, mdoc)
+    return {"file": SEASON_FILE, "version": data["version"], "bytes": n, "matches": len(data["match_ids"]),
+            "matches_file": {"file": MATCHES_FILE, "version": mdoc["version"], "bytes": mn}}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Write data/dashboard/season.json (the home page's season aggregate)")
+    ap.add_argument("--check", action="store_true", help="build and print the summary only; write nothing")
+    a = ap.parse_args(argv)
+    if a.check:
+        d = build_season()
+        print(json.dumps({"season": d["season"], "version": d["version"], "teams": len(d["teams"])}, indent=1))
+        return 0
+    r = write_season()
+    print(f"season: {r['matches']} matches, {r['bytes'] / 1e3:.1f} kB, version {r['version']} -> "
+          f"{default_dash_dir() / SEASON_FILE}")
+    mf = r["matches_file"]
+    print(f"per-match figures: {mf['bytes'] / 1e3:.1f} kB, version {mf['version']} -> {default_dash_dir() / MATCHES_FILE}")
+    print("note: index.json names the version the page asks for; it is updated by the exporter's write_index(). "
+          "Without that the page asks for season.json without a version.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

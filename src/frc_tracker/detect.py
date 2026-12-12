@@ -1,0 +1,443 @@
+"""Per-frame robot detector for the wide-angle field view.
+
+    python -m frc_tracker.detect --match qm31            # -> data/out/qm31/detections.csv
+    python -m frc_tracker.detect --match qm31 --method classical   # colour/background fallback
+    python -m frc_tracker.detect --match a,b,c --device 0          # several matches, one process, model loaded once
+
+Output: one row per detection, columns
+    frame, x0, y0, x1, y1, alliance, conf, bx, by
+full-frame pixel coordinates; alliance in {red, blue}; (bx, by) = estimated image point of the
+centre of the robot's bumper ring (predicted directly as a keypoint by the pose model).
+
+Default method "yolo": a YOLO11n-pose model fine-tuned on hand-labelled frames
+(see detect_train.py for the reproducible procedure) run on the band y in [176, 496) of the field
+view at imgsz 1920 (native pixel scale, same as the 640x320 training tiles). Low confidence threshold (0.01) on purpose: the downstream tracker knows there
+are exactly 3 red + 3 blue robots, so recall is favoured over precision.
+
+Band: rows [176, 496) by default (the home camera). A camera that shows the field higher or lower in the frame sets
+"detect_band": [y0, y1] (full-frame rows, 0 <= y0 < y1 <= 540) in data/out/<match>/match.json; the band is fed
+at the same native pixel scale whatever its height (detect_band()). Matches without the key are unchanged, unless
+FRC_DETECT_BAND=calibration (or --band-from-calibration; the batch runner sets it): then a match without the key but
+with a calibration gets band_rows(), the rule the eight v3 training venues' bands were made with.
+
+Runtime options. Unset = on MPS / CPU exactly the behaviour before they existed (MPS if available else CPU, ultralytics
+predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the flags of this module's CLI:
+    FRC_DETECT_DEVICE    --device   mps, cpu, 0 / cuda / cuda:0 (CUDA or ROCm GPU), or auto (GPU if available, else
+                                    MPS, else CPU)
+    FRC_DETECT_FAST      --fast     on a CUDA/ROCm GPU: the fast path (default on; off = ultralytics predict()). Fast
+                                    path = fused model, FP16 with the pose head in FP32, preprocessing and one batched
+                                    torchvision NMS on the GPU, batch 16, decoding in a background thread. Tuned on the
+                                    SteamOS PC (data/work/steammachine_speedtest/tuning/tuning_results.txt): qm31 in
+                                    15.3 s vs 81 s, detections matching the FP32 baseline (median 0.0 px). Never used on
+                                    MPS / CPU.
+    FRC_DETECT_CUDNN     --cudnn    on|off: torch.backends.cudnn.enabled (MIOpen on ROCm). Default: torch's default, and
+                                    on with the fast path. Off makes convolutions ~6x slower; only BatchNorm kernel
+                                    builds fail on SteamOS, which inference (fused) never needs. Kept as an option.
+    FRC_DETECT_HALF      --half     on|off: FP16 (CUDA/ROCm only). Default on with the fast path, off with predict()
+    FRC_DETECT_BATCH     --batch    frames per network call (default 16 on the fast path, 8 otherwise)
+    FRC_DETECT_PREFETCH  --prefetch on|off: decode in a background thread (default on with the fast path only)
+    FRC_DETECT_BAND      --band-from-calibration   calibration: see Band above
+
+Weights: data/work/models/robot_pose.pt (override with --weights).
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pandas as pd
+
+from .config import WORK_DIR, load_match_info, out_dir, work_dir
+from .video import iter_frames, match_video_info
+
+COLUMNS = ["frame", "x0", "y0", "x1", "y1", "alliance", "conf", "bx", "by"]
+CROP_Y0, CROP_Y1 = 176, 496
+DEFAULT_WEIGHTS = WORK_DIR / "models" / "robot_pose.pt"
+NAMES = {0: "red", 1: "blue"}
+DEFAULT_BATCH = 8      # predict path (MPS / CPU), as before
+FAST_BATCH = 16        # CUDA/ROCm fast path (best measured on the SteamOS PC)
+
+
+def _env_flag(name: str) -> bool | None:
+    """True / False for 1/on/true/yes and 0/off/false/no; None when unset or empty."""
+    v = os.environ.get(name, "").strip().lower()
+    if not v:
+        return None
+    if v in ("1", "on", "true", "yes"):
+        return True
+    if v in ("0", "off", "false", "no"):
+        return False
+    raise ValueError(f"{name}={v!r}: use 1/on or 0/off")
+
+
+def band_from_env() -> bool:
+    return os.environ.get("FRC_DETECT_BAND", "").strip().lower() in ("calibration", "cal", "auto", "1")
+
+
+# ---------------------------------------------------------------------------- band from the calibration
+BAND_FAR_Z_M = 0.8     # the far field edge is taken 0.8 m above the floor (robots and their tall parts over it)
+BAND_MARGIN_PX = 10
+
+
+def band_from_calibration(cal) -> tuple[int, int] | None:
+    """Detector rows [y0, y1) from a calibration: from the far field edge 0.8 m above the floor - 10 px to the near
+    field edge on the floor + 10 px; y1 rounded up to a multiple of 8 and clipped to the field view (540), the height
+    rounded up to a multiple of 32 by moving y0 up (at most 512 rows; at the top, y0 = 0 and the band grows down).
+    This is the rule the eight v3 training venues' match.json detect_band values were made with (it reproduces 7 of
+    them exactly; 2026oncmp2_qm27's [40, 360] was set 32 rows higher by hand). None if the edges do not project."""
+    from . import field_geometry as G
+
+    xs = np.linspace(0.0, G.FIELD_LENGTH, 2001)
+    far = cal.field_to_image(np.c_[xs, np.zeros_like(xs), np.full_like(xs, BAND_FAR_Z_M)])
+    near = cal.field_to_image(np.c_[xs, np.full_like(xs, G.FIELD_WIDTH), np.zeros_like(xs)])
+
+    def inside(uv):
+        ok = np.isfinite(uv).all(1)
+        ok[ok] &= (uv[ok, 0] >= 0) & (uv[ok, 0] < 1920)
+        return uv[ok]
+
+    far, near = inside(far), inside(near)
+    if not len(far) or not len(near):
+        return None
+    top = max(0.0, float(far[:, 1].min()) - BAND_MARGIN_PX)
+    bottom = float(near[:, 1].max()) + BAND_MARGIN_PX
+    y1 = min(540, math.ceil(bottom / 8.0) * 8)
+    if y1 <= top:
+        return None
+    h = min(512, math.ceil((y1 - top) / 32.0) * 32)
+    y0 = y1 - h
+    if y0 < 0:
+        y0, y1 = 0, h
+    return int(y0), int(y1)
+
+
+def band_rows(match_id: str) -> tuple[int, int] | None:
+    """band_from_calibration of the match's calibration.json; None when it has none."""
+    from .field import calibration_path, load_calibration
+
+    if not calibration_path(match_id).exists():
+        return None
+    return band_from_calibration(load_calibration(match_id))
+
+
+def detect_band(match_id: str, from_calibration: bool | None = None) -> tuple[int, int]:
+    """Rows [y0, y1) of the field view fed to the detector: match.json "detect_band"; else, when from_calibration
+    (default: FRC_DETECT_BAND=calibration) and the match has a calibration, band_rows(); else (CROP_Y0, CROP_Y1)."""
+    b = load_match_info(match_id).get("detect_band")
+    if b is None:
+        if from_calibration is None:
+            from_calibration = band_from_env()
+        if from_calibration:
+            r = band_rows(match_id)
+            if r is not None:
+                return r
+        return CROP_Y0, CROP_Y1
+    y0, y1 = int(b[0]), int(b[1])
+    if not (0 <= y0 < y1 <= 540):
+        raise ValueError(f"{match_id}: detect_band {b} must satisfy 0 <= y0 < y1 <= 540")
+    return y0, y1
+
+
+def resolve_device(spec: str | None) -> str:
+    """None/"" -> MPS if available, else CPU (the behaviour before devices were configurable); "auto" -> CUDA/ROCm
+    GPU 0 if available, else MPS, else CPU; anything else is passed to torch / ultralytics as is."""
+    import torch
+
+    spec = (spec or "").strip()
+    if not spec:
+        return "mps" if torch.backends.mps.is_available() else "cpu"
+    if spec == "auto":
+        if torch.cuda.is_available():
+            return "cuda:0"
+        return "mps" if torch.backends.mps.is_available() else "cpu"
+    return spec
+
+
+def _no_gpu_queries(torch) -> None:
+    """device "cpu": make this process's torch report no CUDA/ROCm device, so nothing (ultralytics included) asks the
+    GPU driver; on ROCm even torch.cuda.is_available() opens /dev/kfd. Detection on the CPU is unchanged."""
+    torch.cuda.is_available = lambda: False
+    torch.cuda.device_count = lambda: 0
+
+
+class YoloRobotDetector:
+    def __init__(self, weights: Path = DEFAULT_WEIGHTS, conf: float = 0.01, imgsz: int = 1920,
+                 device: str | None = None, iou: float = 0.5, band: tuple[int, int] | None = None,
+                 half: bool | None = None, cudnn: bool | None = None, fast: bool | None = None):
+        """band: rows (y0, y1) fed to the network; None = the module's CROP_Y0/CROP_Y1 read at call time.
+        device / half / cudnn / fast: None = FRC_DETECT_DEVICE / _HALF / _CUDNN / _FAST (module docstring)."""
+        import torch
+        from ultralytics import YOLO
+
+        if cudnn is None:
+            cudnn = _env_flag("FRC_DETECT_CUDNN")
+        if cudnn is not None:
+            torch.backends.cudnn.enabled = bool(cudnn)
+        self.model = YOLO(str(weights))
+        self.conf, self.imgsz, self.iou, self.band = conf, imgsz, iou, band
+        self.device = resolve_device(device if device is not None else os.environ.get("FRC_DETECT_DEVICE"))
+        if self.device == "cpu":
+            _no_gpu_queries(torch)
+        gpu = self.device not in ("cpu", "mps") and torch.cuda.is_available()
+        if fast is None:
+            fast = _env_flag("FRC_DETECT_FAST")
+        # CUDA/ROCm fast path (measured on the SteamOS PC, data/work/steammachine_speedtest/tuning): fused model,
+        # preprocessing and one batched NMS on the GPU, one copy each way per batch. MPS / CPU always keep the
+        # ultralytics predict() path, unchanged.
+        self.fast = bool(gpu and (fast is None or fast))
+        if half is None:
+            half = _env_flag("FRC_DETECT_HALF")
+        self.half = bool(gpu and (half if half is not None else self.fast))   # fast path default FP16, predict FP32
+        if self.fast:
+            import torchvision  # noqa: F401  (batched_nms)
+
+            if cudnn is None:
+                # MIOpen on: with it off convolutions fall back to slow generic kernels (11.4 vs 1.9 ms/frame). Only
+                # BatchNorm kernel builds fail on SteamOS, and the fused inference model has no BatchNorm.
+                torch.backends.cudnn.enabled = True
+            d = str(self.device)
+            self.dev = torch.device(f"cuda:{d}" if d.isdigit() else d)
+            m = self.model.model.fuse().to(self.dev).eval()
+            self.kpt_shape, self.nc = m.kpt_shape, len(m.names)
+            if self.half:
+                # FP16 backbone/neck, FP32 pose head: the head decodes boxes to pixels, and FP16 there rounds x > 1024
+                # px to whole pixels (measured: median box difference vs FP32 0.3 px with an FP16 head, 0.0 with FP32).
+                m = m.half()
+                m.model[-1].float()
+                m.model[-1].register_forward_pre_hook(lambda _m, args: ([t.float() for t in args[0]],))
+            self.net = m
+        self.settings = dict(device=self.device, fast_path=self.fast, half=self.half,
+                             cudnn_enabled=bool(torch.backends.cudnn.enabled), torch=torch.__version__,
+                             # not asked on CPU/MPS: on ROCm the query alone opens /dev/kfd (GPU kept untouched)
+                             cuda_available=None if self.device in ("cpu", "mps") else bool(torch.cuda.is_available()),
+                             torch_threads=torch.get_num_threads(),
+                             gpu_name=torch.cuda.get_device_name(0) if gpu else None, weights=str(weights),
+                             conf=conf, imgsz=imgsz, iou=iou, default_batch=self.default_batch())
+
+    def default_batch(self) -> int:
+        """FRC_DETECT_BATCH, else 16 on the fast path (best measured) and 8 on the predict path (as before)."""
+        v = os.environ.get("FRC_DETECT_BATCH")
+        return int(v) if v else (FAST_BATCH if self.fast else DEFAULT_BATCH)
+
+    def _detect_batch_fast(self, crops: list[np.ndarray]) -> list[np.ndarray]:
+        """Per frame an (n, 8) float32 array x0, y0, x1, y1, conf, cls, kx, ky (band coordinates). Same selection as
+        ultralytics non_max_suppression (best class, conf > self.conf, class-aware NMS at self.iou, max_det 300),
+        done for the whole batch in one torchvision batched_nms call in FP32."""
+        import torch
+        import torchvision
+
+        h, w = crops[0].shape[:2]
+        with torch.inference_mode():
+            x = torch.from_numpy(np.stack(crops)).to(self.dev)
+            x = x.flip(-1).permute(0, 3, 1, 2).contiguous()  # BGR->RGB, BCHW
+            x = (x.half() if self.half else x.float()).div_(255)
+            p = self.net(x)
+            p = (p[0] if isinstance(p, (list, tuple)) else p).transpose(1, 2).float()  # (B, N, 4+nc+kpt)
+            conf, cls = p[..., 4:4 + self.nc].max(-1)
+            bi, ni = (conf > self.conf).nonzero(as_tuple=True)
+            q = p[bi, ni]
+            box = torch.cat((q[:, :2] - q[:, 2:4] / 2, q[:, :2] + q[:, 2:4] / 2), 1)
+            cf, cl = conf[bi, ni], cls[bi, ni]
+            keep = torchvision.ops.batched_nms(box, cf, bi * self.nc + cl, self.iou)  # descending score
+            kp = q[:, 4 + self.nc:].view(-1, *self.kpt_shape)[:, 0, :2]
+            rows = torch.cat((box, cf[:, None], cl[:, None].float(), kp), 1)[keep]
+            for c, lim in ((0, w), (1, h), (2, w), (3, h), (6, w), (7, h)):  # clip to the band, as ultralytics does
+                rows[:, c] = rows[:, c].clamp(0, lim)
+            bk = bi[keep]
+            order = torch.argsort(bk, stable=True)
+            counts = torch.bincount(bk, minlength=len(crops)).tolist()
+            rows = rows[order].cpu().numpy()
+        out, o = [], 0
+        for n in counts:
+            out.append(rows[o:o + min(n, 300)])
+            o += n
+        return out
+
+    def detect_batch(self, frames: list[np.ndarray]) -> list[list[dict]]:
+        CROP_Y0, CROP_Y1 = self.band or (globals()["CROP_Y0"], globals()["CROP_Y1"])
+        crops = [f[CROP_Y0:CROP_Y1] for f in frames]
+        h, w = crops[0].shape[:2]
+        if self.fast and h % 32 == 0 and w == self.imgsz:   # else (band height not a multiple of 32): predict path
+            return [self._to_dicts(a[:, :4], a[:, 4], a[:, 5].astype(int), a[:, 6:8], CROP_Y0)
+                    for a in self._detect_batch_fast(crops)]
+        kw = dict(half=True) if self.half else {}
+        res = self.model.predict(crops, imgsz=self.imgsz, conf=self.conf, iou=self.iou,
+                                 device=self.device, verbose=False, agnostic_nms=False, **kw)
+        out = []
+        for r in res:
+            dets = []
+            if r.boxes is not None and len(r.boxes):
+                b = r.boxes.xyxy.cpu().numpy()
+                c = r.boxes.conf.cpu().numpy()
+                k = r.boxes.cls.cpu().numpy().astype(int)
+                kp = r.keypoints.xy.cpu().numpy()[:, 0] if r.keypoints is not None else None
+                dets = self._to_dicts(b, c, k, kp, CROP_Y0)
+            out.append(dets)
+        return out
+
+    @staticmethod
+    def _to_dicts(b, c, k, kp, CROP_Y0: int) -> list[dict]:
+        dets = []
+        for i in range(len(b)):
+            x0, y0, x1, y1 = b[i]
+            if kp is not None and kp[i, 0] > 0:
+                bx, by = kp[i]
+            else:
+                bx, by = (x0 + x1) / 2, y1 - 0.3 * (x1 - x0)
+            # keep the bumper point inside the box
+            bx = float(np.clip(bx, x0, x1))
+            by = float(np.clip(by, y0, y1))
+            dets.append(dict(x0=float(x0), y0=float(y0) + CROP_Y0, x1=float(x1),
+                             y1=float(y1) + CROP_Y0, alliance=NAMES[int(k[i])], conf=float(c[i]),
+                             bx=bx, by=by + CROP_Y0))
+        return dets
+
+
+def _prefetched(it, depth: int = 64):
+    """Run a frame iterator in a background thread (OpenCV decoding releases the GIL), so decoding overlaps the
+    network. Yields the same items in the same order."""
+    import queue
+    import threading
+
+    q: queue.Queue = queue.Queue(maxsize=depth)
+    done = object()
+    err: list[BaseException] = []
+
+    def reader():
+        try:
+            for item in it:
+                q.put(item)
+        except BaseException as e:  # noqa: BLE001 - re-raised in the consumer
+            err.append(e)
+        finally:
+            q.put(done)
+
+    threading.Thread(target=reader, daemon=True).start()
+    while (item := q.get()) is not done:
+        yield item
+    if err:
+        raise err[0]
+
+
+LAST_RUN: dict = {}   # frames read and timing of the last run() in this process (read by batch.task_detect)
+
+
+def run(match_id: str, method: str = "yolo", weights: Path = DEFAULT_WEIGHTS, conf: float = 0.01,
+        batch: int | None = None, stop: int | None = None, out_csv: Path | None = None,
+        det: YoloRobotDetector | None = None, prefetch: bool | None = None) -> Path:
+    """batch: None = FRC_DETECT_BATCH, else 16 on the CUDA/ROCm fast path and 8 otherwise. det: an existing detector
+    to reuse (one long-lived process over many matches, model loaded once); its band is set to this match's
+    detect_band(). prefetch: None = FRC_DETECT_PREFETCH, else on with the fast path only."""
+    t0 = time.time()
+    n_total = match_video_info(match_id)["frames"]
+    rows = []
+    n_read = 0
+    if method == "yolo":
+        if det is None:
+            det = YoloRobotDetector(weights, conf=conf, band=detect_band(match_id))
+        else:
+            det.band = detect_band(match_id)
+        batch = batch or det.default_batch()
+        if prefetch is None:
+            prefetch = _env_flag("FRC_DETECT_PREFETCH")
+            prefetch = det.fast if prefetch is None else prefetch   # default: on with the fast path only
+        buf_i, buf_f = [], []
+
+        def flush():
+            for i, ds in zip(buf_i, det.detect_batch(buf_f)):
+                for d in ds:
+                    rows.append(dict(frame=i, **d))
+            buf_i.clear()
+            buf_f.clear()
+
+        frames = iter_frames(match_id, stop=stop)
+        for i, fr in (_prefetched(frames) if prefetch else frames):
+            n_read += 1
+            buf_i.append(i)
+            buf_f.append(fr)
+            if len(buf_f) == batch:
+                flush()
+            if i % 500 == 0:
+                print(f"frame {i}/{n_total}  {time.time() - t0:.0f}s", flush=True)
+        if buf_f:
+            flush()
+    elif method == "classical":
+        from .detect_classical import ClassicalDetector
+
+        bgp = work_dir(match_id, "detect") / "bg_full.png"
+        if not bgp.exists():
+            from .detect_train import compute_background
+
+            compute_background(match_id)
+        cd = ClassicalDetector(cv2.imread(str(bgp)))
+        for i, fr in iter_frames(match_id, stop=stop):
+            n_read += 1
+            for d in cd.detect(fr[:540]):
+                rows.append(dict(frame=i, **d))
+    else:
+        raise ValueError(method)
+    df = pd.DataFrame(rows, columns=COLUMNS)
+    for c in ("x0", "y0", "x1", "y1", "bx", "by"):
+        df[c] = df[c].round(1)
+    df["conf"] = df["conf"].round(4)
+    out = out_csv or out_dir(match_id) / "detections.csv"
+    df.to_csv(out, index=False)
+    sec = time.time() - t0
+    LAST_RUN.clear()
+    LAST_RUN.update(match=match_id, frames=n_read, seconds=round(sec, 2),
+                    ms_per_frame=round(1000 * sec / n_read, 2) if n_read else None)
+    print(f"{len(df)} detections, {df.frame.nunique() if len(df) else 0} frames with detections, "
+          f"{time.time() - t0:.0f}s -> {out}")
+    return out
+
+
+def load_detections(match_id: str) -> pd.DataFrame:
+    """Read data/out/<match>/detections.csv (columns: COLUMNS)."""
+    return pd.read_csv(out_dir(match_id) / "detections.csv")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--match", default="qm31", help="match id, or several separated by commas (one process, one "
+                    "detector; --out is then ignored)")
+    ap.add_argument("--method", default="yolo", choices=["yolo", "classical"])
+    ap.add_argument("--weights", type=Path, default=DEFAULT_WEIGHTS)
+    ap.add_argument("--conf", type=float, default=0.01)
+    ap.add_argument("--batch", type=int, default=None, help=f"frames per network call (default FRC_DETECT_BATCH, else "
+                    f"{FAST_BATCH} on the CUDA/ROCm fast path, {DEFAULT_BATCH} otherwise)")
+    ap.add_argument("--device", default=None, help="mps, cpu, 0 / cuda:0 (CUDA/ROCm), auto (default FRC_DETECT_DEVICE, "
+                    "else MPS if available, else CPU)")
+    ap.add_argument("--half", choices=["on", "off"], default=None, help="FP16 inference (CUDA/ROCm only; default "
+                    "FRC_DETECT_HALF, else on with the fast path and off with predict)")
+    ap.add_argument("--fast", choices=["on", "off"], default=None, help="CUDA/ROCm fast path (default FRC_DETECT_FAST, "
+                    "else on whenever the device is a CUDA/ROCm GPU)")
+    ap.add_argument("--cudnn", choices=["on", "off"], default=None, help="torch.backends.cudnn.enabled "
+                    "(MIOpen on ROCm); default FRC_DETECT_CUDNN, else torch's default")
+    ap.add_argument("--band-from-calibration", action="store_true", default=None,
+                    help="matches without match.json detect_band use band_rows() of their calibration")
+    ap.add_argument("--prefetch", choices=["on", "off"], default=None, help="decode frames in a background thread "
+                    "(default FRC_DETECT_PREFETCH, else on with the fast path only)")
+    ap.add_argument("--stop", type=int, default=None, help="process frames < stop only (debug)")
+    ap.add_argument("--out", type=Path, default=None)
+    a = ap.parse_args()
+    if a.band_from_calibration:
+        os.environ["FRC_DETECT_BAND"] = "calibration"
+    matches = [m for m in a.match.split(",") if m]
+    det = None
+    if a.method == "yolo":
+        onoff = lambda v: None if v is None else v == "on"
+        det = YoloRobotDetector(a.weights, conf=a.conf, device=a.device, half=onoff(a.half), cudnn=onoff(a.cudnn),
+                                fast=onoff(a.fast))
+        print("detector:", det.settings, flush=True)
+    for m in matches:
+        run(m, a.method, a.weights, a.conf, a.batch, a.stop, a.out if len(matches) == 1 else None, det=det,
+            prefetch=None if a.prefetch is None else a.prefetch == "on")
+
+
+if __name__ == "__main__":
+    main()

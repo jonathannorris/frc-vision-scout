@@ -1,0 +1,323 @@
+"""Shot detection, step 1: moving yellow blobs in the field camera, linked into short image tracks.
+
+Used by shots.py; streams the video (a rolling buffer of 2*H+1 binary masks, ~15 MB).
+
+Per frame t (top half of the broadcast, the fixed field camera):
+  Y_t      = yellow mask (fuel hue 19-34 in OpenCV units; the orange shirts are hue 7-11), opened 2x2
+  BG_t     = pixels yellow in >= BG_MIN of the 2H+1 frames t-H..t+H (temporal majority = static yellow:
+             floor balls at rest, the yellow wall logo, the floor tape)
+  M_t      = Y_t AND NOT dil(BG_t)
+             A ball moving faster than ~1 px/frame survives. A pixel on the path of a dense stream is
+             covered by a ball only ~30-50% of the time, so streams are not absorbed into the background
+             (a 2-frame difference was tried first: balls in a stream with ~2.5-frame spacing cancelled
+             against their neighbours).
+  blobs    = connected components of M_t with area in [AREA_MIN, AREA_MAX] (bigger = robot hoppers full of
+             balls moving with the robot, or piles being bulldozed: dropped).
+Linking: triplets of smoothly moving blobs in consecutive frames, chained, with short gaps bridged
+(see Linker).
+"""
+from __future__ import annotations
+
+from collections import deque
+
+import cv2
+import numpy as np
+
+from .shots_fastfit import enabled as _fast_enabled
+from .video import iter_frames
+
+H_LO, H_HI = 19, 34
+S_MIN, V_MIN = 70, 90
+AREA_MIN, AREA_MAX = 6, 360
+H = 7                      # half window of the temporal background
+BG_MIN = 10                # of 2H+1 frames: yellow this often = background
+TOP = 540                  # field camera rows
+# broadcast graphics over the field camera (title box) -> ignored
+MASK_RECTS = [(615, 10, 1300, 70)]
+
+# linking (see Linker)
+SPD_MIN, SPD_MAX = 2.0, 60.0   # px/frame
+ACC_V = 1.0                # px/frame^2 downward image acceleration (gravity at ~10-15 m)
+TOL0, TOL_V = 5.5, 0.15    # second-difference tolerance, px (blob centroids of partly masked balls are noisy)
+SPD_PREF = 0.03            # cost per px/frame of speed: among smooth triplets prefer the slowest (a dense
+                           # stream along one path also forms aliased triplets that skip one ball)
+PENDING_GAP = 5            # frames a chain may be continued after it stops
+GAP_R0, GAP_RV = 6.0, 0.25
+
+
+def yellow_mask(top_bgr: np.ndarray, ignore: np.ndarray) -> np.ndarray:
+    hsv = cv2.cvtColor(top_bgr, cv2.COLOR_BGR2HSV)
+    m = cv2.inRange(hsv, (H_LO, S_MIN, V_MIN), (H_HI, 255, 255))
+    m[ignore] = 0
+    return m
+
+
+def frame_blobs(m_cur, bg, ker3, ker2):
+    mv = cv2.bitwise_and(m_cur, cv2.bitwise_not(cv2.dilate(bg, ker3)))
+    mv = cv2.morphologyEx(mv, cv2.MORPH_OPEN, ker2)
+    n, lab, st, cen = cv2.connectedComponentsWithStats(mv, connectivity=8)
+    if _fast_enabled("cc"):
+        return components_list(st, cen)
+    out = []
+    for k in range(1, n):
+        a = int(st[k, 4])
+        if AREA_MIN <= a <= AREA_MAX:
+            w, h = int(st[k, 2]), int(st[k, 3])
+            out.append((float(cen[k, 0]), float(cen[k, 1]), a, w, h))
+    return out
+
+
+def components_list(st, cen):
+    """The blob list of frame_blobs from connectedComponentsWithStats output, filtered with arrays (same values)."""
+    a = st[1:, 4]
+    k = np.nonzero((a >= AREA_MIN) & (a <= AREA_MAX))[0] + 1
+    return list(zip(cen[k, 0].tolist(), cen[k, 1].tolist(), st[k, 4].tolist(), st[k, 2].tolist(), st[k, 3].tolist()))
+
+
+def detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
+    """Yield (frame, [(u, v, area, w, h), ...]) for frames f_start..f_stop-1 (streaming)."""
+    if _fast_enabled("blobs"):
+        from .shots_fastfit import _device
+        dev = _device()
+        if dev is not None:   # GPU masks (shots_gpu.py); without a device the original code below runs
+            from .shots_gpu import detect_blobs_gpu
+            yield from detect_blobs_gpu(match_id, f_start, f_stop, progress, dev)
+            return
+    ignore = np.zeros((TOP, 1920), bool)
+    for x0, y0, x1, y1 in MASK_RECTS:
+        ignore[y0:y1, x0:x1] = True
+    ker3 = np.ones((3, 3), np.uint8)
+    ker2 = np.ones((2, 2), np.uint8)
+    buf: deque = deque()
+    count = np.zeros((TOP, 1920), np.uint8)
+    frames = iter_frames(match_id, start=max(0, f_start - H), stop=f_stop + H)
+    if _fast_enabled("prefetch"):
+        from .shots_fastfit import prefetch
+        frames = prefetch(frames)
+    for i, fr in frames:
+        m = yellow_mask(fr[:TOP], ignore)
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, ker2)
+        m01 = (m > 0).astype(np.uint8)
+        buf.append((i, m, m01))
+        count += m01
+        if len(buf) > 2 * H + 1:
+            count -= buf.popleft()[2]
+        if len(buf) < 2 * H + 1:
+            continue
+        ci, mc, _ = buf[H]
+        if ci < f_start:
+            continue
+        bg = ((count >= BG_MIN).astype(np.uint8)) * 255
+        yield ci, frame_blobs(mc, bg, ker3, ker2)
+        if progress and ci % progress == 0:
+            print(f"  blobs: frame {ci}", flush=True)
+
+
+class Linker:
+    """Online triplet linker.
+
+    A triplet is three blobs in consecutive frames (a@t-1, b@t, c@t+1) moving smoothly: speed
+    |c-a|/2 in [SPD_MIN, SPD_MAX] px/frame and second difference |c - 2b + a - g_img| <= TOL0 + TOL_V*speed.
+    Each blob takes part in at most one triplet as its centre (best residual first, greedy, unique
+    a/b/c). Chains grow by triplets sharing two blobs ((a,b) of the new = last two of the chain).
+    A chain that stops is kept PENDING_GAP frames: a new chain whose start continues it (position
+    extrapolated with its end velocity, gate GAP_R0 + GAP_RV*speed*gap) is merged into it, bridging
+    missed detections and short occlusions. step() returns finished chains as dicts f,u,v,a.
+    """
+
+    def __init__(self):
+        self.prev = None      # (frame, blobs array) for t-1
+        self.cur = None       # for t
+        self.active = {}      # key: index of last blob in frame t -> chain
+        self.pending = []     # finished chains that may still be continued
+        self.next_id = 0
+        self.fast = _fast_enabled("link")   # opt-in array search in _start (shots_fastfit; default off)
+
+    @staticmethod
+    def _arr(blobs):
+        return np.array(blobs, float).reshape(-1, 5)
+
+    @staticmethod
+    def _triplets_fast(A, B, Cn):
+        """Array version of _triplets (FRC_SHOTS_FAST=link): all gated (a, b, c) candidates at once, the same
+        elementwise arithmetic, the same per-b choice (smallest cost, then smallest a, then smallest c) and the same
+        greedy selection."""
+        bx, by = B[:, 0][:, None], B[:, 1][:, None]
+        ja, ia = np.nonzero(np.hypot(A[None, :, 0] - bx, A[None, :, 1] - by) <= SPD_MAX)
+        jc, ic = np.nonzero(np.hypot(Cn[None, :, 0] - bx, Cn[None, :, 1] - by) <= SPD_MAX)
+        if not len(ja) or not len(jc):
+            return []
+        # join on b: for each (b, a) pair every (b, c) pair with the same b (both lists are sorted by b, then index)
+        nc = np.bincount(jc, minlength=len(B))
+        cs = np.concatenate([[0], np.cumsum(nc)])
+        rep = nc[ja]
+        keep = rep > 0
+        ja, ia, rep = ja[keep], ia[keep], rep[keep]
+        if not len(ja):
+            return []
+        J = np.repeat(ja, rep)
+        Ia = np.repeat(ia, rep)
+        off = np.arange(len(J)) - np.repeat(np.cumsum(rep) - rep, rep)
+        Ic = ic[cs[J] + off]
+        pa0, pa1 = A[Ia, 0], A[Ia, 1]
+        pc0, pc1 = Cn[Ic, 0], Cn[Ic, 1]
+        b0, b1 = B[J, 0], B[J, 1]
+        sd0 = pc0 - 2 * b0 + pa0 - 0.0
+        sd1 = pc1 - 2 * b1 + pa1 - ACC_V
+        res = np.hypot(sd0, sd1)
+        spd = np.hypot(pc0 - pa0, pc1 - pa1) / 2
+        ok = (spd >= SPD_MIN) & (res <= TOL0 + TOL_V * spd)
+        if not ok.any():
+            return []
+        J, Ia, Ic, res, spd = J[ok], Ia[ok], Ic[ok], res[ok], spd[ok]
+        r = res / (TOL0 + TOL_V * spd) + SPD_PREF * spd
+        o = np.lexsort((Ic, Ia, r, J))
+        first = np.ones(len(o), bool)
+        first[1:] = J[o][1:] != J[o][:-1]
+        o = o[first]
+        out = sorted(zip(r[o].tolist(), Ia[o].tolist(), J[o].tolist(), Ic[o].tolist()))
+        ua, ub, uc, sel = set(), set(), set(), []
+        for _r, a, b, c in out:
+            if a in ua or b in ub or c in uc:
+                continue
+            ua.add(a), ub.add(b), uc.add(c)
+            sel.append((a, b, c))
+        return sel
+
+    def _triplets(self, A, B, Cn):
+        out = []
+        if not len(A) or not len(B) or not len(Cn):
+            return out
+        if self.fast:
+            return self._triplets_fast(A, B, Cn)
+        for j in range(len(B)):
+            b = B[j, :2]
+            da = np.hypot(A[:, 0] - b[0], A[:, 1] - b[1])
+            dc = np.hypot(Cn[:, 0] - b[0], Cn[:, 1] - b[1])
+            ia = np.nonzero(da <= SPD_MAX)[0]
+            ic = np.nonzero(dc <= SPD_MAX)[0]
+            if not len(ia) or not len(ic):
+                continue
+            pa = A[ia, :2][:, None, :]
+            pc = Cn[ic, :2][None, :, :]
+            sd = pc - 2 * b + pa - np.array([0.0, ACC_V])
+            res = np.hypot(sd[..., 0], sd[..., 1])
+            spd = np.hypot(*(pc - pa).transpose(2, 0, 1)) / 2
+            ok = (spd >= SPD_MIN) & (res <= TOL0 + TOL_V * spd)
+            if not ok.any():
+                continue
+            r = np.where(ok, res / (TOL0 + TOL_V * spd) + SPD_PREF * spd, np.inf)
+            k = np.unravel_index(np.argmin(r), r.shape)
+            out.append((float(r[k]), int(ia[k[0]]), j, int(ic[k[1]])))
+        out.sort()
+        ua, ub, uc, sel = set(), set(), set(), []
+        for r, a, b, c in out:
+            if a in ua or b in ub or c in uc:
+                continue
+            ua.add(a), ub.add(b), uc.add(c)
+            sel.append((a, b, c))
+        return sel
+
+    def step(self, f: int, blobs: list) -> list[dict]:
+        """Feed blobs of frame f (frames must be consecutive). Triplets centred at f-1 are formed."""
+        new = (f, self._arr(blobs))
+        finished = []
+        if self.prev is not None and self.cur is not None and self.cur[0] == f - 1 and self.prev[0] == f - 2:
+            (fa, A), (fb, B), (fc, Cn) = self.prev, self.cur, new
+            trip = self._triplets(A, B, Cn)
+            nxt = {}
+            used = set()
+            for a, b, c in trip:
+                ch = self.active.get(b)
+                if ch is not None and ch["last2"] == a:
+                    used.add(b)
+                else:
+                    ch = self._start(fa, A[a], fb, B[b])
+                ch["f"].append(fc)
+                ch["u"].append(float(Cn[c, 0]))
+                ch["v"].append(float(Cn[c, 1]))
+                ch["a"].append(float(Cn[c, 2]))
+                ch["last2"] = b
+                nxt[c] = ch
+            for k, ch in self.active.items():
+                if k not in used:
+                    ch.pop("last2", None)
+                    self.pending.append(ch)
+            self.active = nxt
+        else:
+            for ch in self.active.values():
+                ch.pop("last2", None)
+                self.pending.append(ch)
+            self.active = {}
+        keep = []
+        for ch in self.pending:
+            if f - ch["f"][-1] > PENDING_GAP + 1:
+                finished.append(ch)
+            else:
+                keep.append(ch)
+        self.pending = keep
+        self.prev, self.cur = self.cur, new
+        return finished
+
+    def _best_pending_fast(self, fa, pa, pb):
+        """Array version of the search loop in _start (FRC_SHOTS_FAST=link): same arithmetic per chain, same
+        winner (first chain with the smallest distance)."""
+        P = [ch for ch in self.pending if 1 <= fa - ch["f"][-1] <= PENDING_GAP + 1 and len(ch["f"]) >= 2]
+        if not P:
+            return None
+        e = np.array([[ch["f"][-1], ch["u"][-1], ch["u"][-2], ch["v"][-1], ch["v"][-2]] for ch in P], float)
+        gap = fa - e[:, 0]
+        vu = e[:, 1] - e[:, 2]
+        vv = e[:, 3] - e[:, 4]
+        spd = np.hypot(vu, vv)
+        pu = e[:, 1] + vu * gap
+        pv = e[:, 3] + vv * gap + 0.5 * ACC_V * gap * gap
+        d = np.hypot(pa[0] - pu, pa[1] - pv)
+        nv0, nv1 = pb[0] - pa[0], pb[1] - pa[1]
+        dv = np.hypot(nv0 - vu, nv1 - (vv + ACC_V * gap))
+        ok = (d <= GAP_R0 + GAP_RV * spd * gap) & (dv <= 4.0 + 0.3 * spd)
+        if not ok.any():
+            return None
+        return P[int(np.argmin(np.where(ok, d, np.inf)))]
+
+    def _start(self, fa, pa, fb, pb):
+        """New chain from blobs pa@fa, pb@fb; merged into a pending chain it continues, if any."""
+        best, bd = None, np.inf
+        if self.fast:
+            best = self._best_pending_fast(fa, pa, pb)
+        for ch in (() if self.fast else self.pending):
+            e = ch["f"][-1]
+            gap = fa - e
+            if gap < 1 or gap > PENDING_GAP + 1 or len(ch["f"]) < 2:
+                continue
+            vu = ch["u"][-1] - ch["u"][-2]
+            vv = ch["v"][-1] - ch["v"][-2]
+            spd = np.hypot(vu, vv)
+            pu = ch["u"][-1] + vu * gap
+            pv = ch["v"][-1] + vv * gap + 0.5 * ACC_V * gap * gap
+            d = np.hypot(pa[0] - pu, pa[1] - pv)
+            nv = (pb[0] - pa[0], pb[1] - pa[1])
+            dv = np.hypot(nv[0] - vu, nv[1] - (vv + ACC_V * gap))
+            if d <= GAP_R0 + GAP_RV * spd * gap and dv <= 4.0 + 0.3 * spd:
+                if d < bd:
+                    best, bd = ch, d
+        if best is not None:
+            self.pending.remove(best)
+            ch = best
+            ch["gaps"] = ch.get("gaps", 0) + 1
+        else:
+            ch = dict(id=self.next_id, f=[], u=[], v=[], a=[])
+            self.next_id += 1
+        for ff, p in ((fa, pa), (fb, pb)):
+            ch["f"].append(int(ff))
+            ch["u"].append(float(p[0]))
+            ch["v"].append(float(p[1]))
+            ch["a"].append(float(p[2]))
+        return ch
+
+    def flush(self) -> list[dict]:
+        out = self.pending + list(self.active.values())
+        for ch in out:
+            ch.pop("last2", None)
+        self.pending, self.active = [], {}
+        return out

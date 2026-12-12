@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>replay3d embed test (hostile host page)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- A deliberately hostile host page for the embeddable replay: global element, *, box-sizing, font, line-height,
+     button and select rules; a fixed-size container in a tall scrolling page; external transport controls. Served from
+     the project root by a local test server, so the site's own per-match files are read from /data/dashboard/.
+     "Site mode" mimics the site's match page: host clock, our score bar, timeline, chips, camera menu and labels button only
+     in full screen (a page-side camera menu and labels checkbox above the stage, kept in step by onCamera / onLabels), keyboard
+     none, a fake video player that calls seek() every animation frame and answers the replay's requests.
+     Query: size= (phone | s375 | s345 | s345w | s690w | s320 | p390 | l844 | s900 | wide | hd), match=, t= (start time, s), site=1, hostui=1,
+     fsfb=1, auto=0, touch=, cam= (a camera id), run=cycles|two|selftest|sight (sight: the driver-station views only) -->
+<style>
+  :root { font-size: 19px; color: #222; }
+  html { background: #f3ead6; }
+  * { box-sizing: content-box !important; font-family: "Comic Sans MS", "Marker Felt", cursive !important; line-height: 2.1 !important;
+      letter-spacing: 0.06em; text-transform: uppercase; }
+  body { margin: 28px; }
+  div { padding: 3px; }
+  section, header, footer, canvas, dl, dd, ul, li, p, span { border: 1px dotted #b07; }
+  button { background: hotpink !important; color: #013 !important; border: 4px dashed #000 !important; padding: 14px 22px !important;
+           font-size: 21px !important; border-radius: 0 !important; min-width: 120px; }
+  select { font-size: 22px !important; padding: 12px !important; background: yellow !important; width: 300px; }
+  canvas { width: 50px !important; height: 50px !important; }
+  .r3d, .r3d-host .r3d { display: none !important; }      /* tries to hit the replay's own class: must not reach it */
+  .stage { width: 640px; height: 400px; border: 6px solid #7a3; margin: 12px 0; }
+  .stage.phone { width: min(360px, calc(100vw - 72px)); height: 560px; }
+  .stage.s375 { width: 375px; height: 280px; }
+  .stage.s320 { width: 320px; height: 200px; }
+  .stage.s345 { width: 345px; height: 280px; }
+  .stage.s345w { width: 345px; height: 194px; }
+  .stage.s690w { width: 690px; height: 388px; }   /* the 345 x 194 shape at twice the size, for looking */
+  .stage.p390 { width: 390px; height: 844px; }
+  .stage.l844 { width: 844px; height: 390px; }
+  .stage.hd { width: 1280px; height: 720px; }
+  .stage.s900 { width: 900px; height: 500px; }
+  .stage.wide { width: 960px; height: 540px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #log { font: 13px/1.3 monospace !important; text-transform: none; white-space: pre-wrap; max-height: 320px; overflow: auto; background: #fff8; }
+  #out { font-size: 15px; text-transform: none; overflow-wrap: anywhere; }
+  html, body { overflow-x: hidden; }
+  @media (max-width: 500px) { body { margin: 8px 0; } .stage { border-left: 0; border-right: 0; } }   /* phone: the box spans the width */
+  .filler { height: 1500px; background: repeating-linear-gradient(45deg, #e6d7b5 0 20px, #f3ead6 20px 40px); }
+</style>
+</head>
+<body>
+<h1>Host page above the replay</h1>
+<p>Some host content. The page scrolls. Lorem ipsum dolor sit amet, consectetur adipiscing elit.</p>
+<div class="row">
+  <label>Match <select id="match">
+    <option value="site:2026onwat_qm27">qm27 site files (frames + meta)</option>
+    <option value="compact:2026onwat_qm27">qm27 compact file</option>
+    <option value="site:2026ontor_qm34">ontor qm34 site files (empty tracks)</option>
+    <option value="site:2026onwel_f1m2">onwel f1m2 site files (largest frames.json)</option>
+    <option value="site:2026onnob_qm34">onnob qm34 site files (North Bay)</option>
+  </select></label>
+  <label>Stage <select id="size"><option value="">640 x 400</option><option value="phone">phone width x 560</option>
+    <option value="s375">375 x 280</option><option value="s345">345 x 280</option><option value="s345w">345 x 194</option><option value="s690w">690 x 388</option><option value="s320">320 x 200</option><option value="s900">900 x 500</option><option value="wide">960 x 540</option><option value="p390">390 x 844</option><option value="l844">844 x 390</option><option value="hd">1280 x 720</option></select></label>
+  <label><input type="checkbox" id="siteMode"> site mode (host clock, fake player)</label>
+  <label><input type="checkbox" id="hostUi"> hide score bar + timeline (+ chips, camera, labels in site mode)</label>
+  <label><input type="checkbox" id="fsfb"> force full-screen fallback</label>
+  <label>Touch <select id="touch"><option value="">auto</option><option>orbit</option><option>scroll-y</option></select></label>
+</div>
+<div class="row">
+  <button id="mount">Mount</button><button id="destroy">Destroy</button><button id="cycles">10 mount / destroy cycles</button><button id="two">Two at once</button>
+</div>
+<div class="row">
+  <button id="play">Play</button><button id="pause">Pause</button>
+  <input id="seekS" type="number" value="60" style="width:80px"> <button id="seek">Seek (s)</button>
+  <select id="rate"><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select>
+  <button id="fs">Full screen</button><button id="selR2">Select R2</button><button id="selNone">Select none</button>
+</div>
+<div class="row">
+  <button id="selftest">Self-test (touch, echo, seek cost)</button><label><input type="checkbox" id="answer" checked> player answers requests</label>
+</div>
+<div id="out">time: – | state: – | status: –</div>
+<div class="row" id="pageCtl"><label>Camera (page) <select id="pcam"></select></label>
+  <label><input type="checkbox" id="plabels" checked> team labels (page)</label></div>
+<p id="anchor">The replay (host container):</p>
+<div id="stage" class="stage"></div>
+<div id="stage2" class="stage" hidden></div>
+<pre id="log"></pre>
+<div class="filler"></div>
+<p>Host content below the replay.</p>
+<script type="module">
+import { mount } from "../js/replay.js";
+const $ = (id) => document.getElementById(id);
+const log = (s) => { $("log").textContent += s + "\n"; $("log").scrollTop = 1e9; };
+const mem = () => (performance.memory ? `${(performance.memory.usedJSHeapSize / 1e6).toFixed(1)} MB heap` : "no heap figure");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const frames = (n = 2) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+let replay = null, replay2 = null;
+const q = new URLSearchParams(location.search);
+if (q.get("size")) $("size").value = q.get("size");
+if (q.get("match")) $("match").value = q.get("match");
+if (q.get("site") === "1") $("siteMode").checked = true;
+if (q.get("hostui") === "1") $("hostUi").checked = true;
+if (q.get("fsfb") === "1") $("fsfb").checked = true;
+if (q.get("touch")) $("touch").value = q.get("touch");
+const applySize = () => { $("stage").className = "stage " + $("size").value; };
+$("size").onchange = applySize; applySize();
+const site = () => $("siteMode").checked;
+
+// counters of every callback, to prove that handle calls do not echo
+const C = { onTime: 0, onState: 0, onRequestPlay: 0, onRequestPause: 0, onRequestSeek: 0, onRequestRate: 0, onSelect: 0, onCamera: 0, onLabels: 0 };
+let lastCam = null, lastLabels = null;
+const resetC = () => { for (const k in C) C[k] = 0; };
+
+// the fake video player of site mode: it owns the time and tells the replay
+const player = { t: Number.isFinite(+q.get("t")) && q.get("t") !== null ? +q.get("t") : 60, playing: false, rate: 1, seekMs: 0, seeks: 0 };
+let lastNow = performance.now(), lastOut = 0;
+function playerLoop(now) {
+  const dt = Math.min(0.1, (now - lastNow) / 1000);
+  lastNow = now;
+  if (replay && !replay.destroyed && site()) {
+    if (player.playing) {
+      player.t += dt * player.rate;
+      if (player.t >= replay.range.end) { player.t = replay.range.end; player.playing = false; replay.pause(); }
+    }
+    const a = performance.now();
+    replay.seek(player.t);
+    player.seekMs += performance.now() - a; player.seeks++;
+    if (now - lastOut > 200) { lastOut = now; $("out").dataset.t = player.t.toFixed(2); render(); }
+  }
+  requestAnimationFrame(playerLoop);
+}
+requestAnimationFrame(playerLoop);
+const hostPlay = () => { player.playing = true; replay && replay.play(); };
+const hostPause = () => { player.playing = false; replay && replay.pause(); };
+const hostRate = (x) => { player.rate = x; $("rate").value = String(x); replay && replay.setRate(x); };
+let seekLog = 0;
+
+function options(extra = {}) {
+  const [kind, id] = $("match").value.split(":");
+  const hide = $("hostUi").checked;
+  const o = {
+    matchId: id, field: "/data/dashboard/field.json", teamTypes: "../data/team_types.json", autoplay: false, time: player.t,
+    ...(q.get("cam") ? { camera: q.get("cam") } : {}),
+    ui: { scoreBar: !hide, timeline: !hide }, fullscreenFallback: $("fsfb").checked,
+    onTime: (s) => { C.onTime++; $("out").dataset.t = s.toFixed(2); render(); },
+    onState: (st) => { C.onState++; $("out").dataset.state = JSON.stringify(st); render(); },
+    onSelect: (s) => { C.onSelect++; log(`onSelect(${JSON.stringify(s)})`); },
+    // the page-side camera menu and labels checkbox follow the replay's own changes
+    onCamera: (id) => { C.onCamera++; lastCam = id; log(`onCamera(${JSON.stringify(id)})`); $("pcam").value = id; },
+    onLabels: (on) => { C.onLabels++; lastLabels = on; log(`onLabels(${on})`); $("plabels").checked = on; },
+    ...extra,
+  };
+  if ($("touch").value) o.touch = $("touch").value;
+  if (site()) {
+    Object.assign(o, {
+      clock: "host", keyboard: "none", autoplay: false, time: player.t,
+      ui: { scoreBar: hide ? false : "fullscreen", timeline: hide ? false : "fullscreen", chips: hide ? false : "fullscreen",
+        camera: hide ? false : "fullscreen", labels: hide ? false : "fullscreen" },
+      onRequestPlay: () => { C.onRequestPlay++; log("onRequestPlay()"); if ($("answer").checked) hostPlay(); },
+      onRequestPause: () => { C.onRequestPause++; log("onRequestPause()"); if ($("answer").checked) hostPause(); },
+      onRequestSeek: (sec) => { C.onRequestSeek++; if (seekLog++ % 10 === 0) log(`onRequestSeek(${sec.toFixed(2)}) (every 10th logged)`); if ($("answer").checked) player.t = sec; },
+      onRequestRate: (x) => { C.onRequestRate++; log(`onRequestRate(${x})`); if ($("answer").checked) hostRate(x); },
+    }, extra);
+  }
+  if (kind === "site") o.siteData = { frames: `/data/dashboard/${id}/frames.json`, meta: `/data/dashboard/${id}/meta.json` };
+  else o.data = { match: `../data/${id}.json` };
+  return o;
+}
+function render() {
+  const d = $("out").dataset;
+  $("out").textContent = `time: ${d.t ?? "–"} s | state: ${d.state ?? "–"} | status: ${d.status ?? "–"}`;
+}
+async function doMount(el = $("stage"), extra) {
+  const t0 = performance.now();
+  const h = await mount(el, options(extra));
+  $("out").dataset.status = JSON.stringify(h.status);
+  render();
+  log(`mounted ${h.status.matchId} in ${(performance.now() - t0).toFixed(0)} ms (convert ${h.status.convertMs ?? "-"} ms, simulate ${h.status.simulateMs} ms), ${mem()}; status ${JSON.stringify(h.status)}`);
+  if (site()) { h.setRate(player.rate); if (player.playing) h.play(); }
+  if (el === $("stage")) pageControls(h);
+  return h;
+}
+// the page-side camera menu and labels checkbox (what the site will have above the view)
+function pageControls(h) {
+  const sel = $("pcam");
+  sel.innerHTML = "";
+  for (const c of h.cameras) sel.add(new Option(c.label, c.id, false, false));
+  const fr = new Option("Free camera", "free"); fr.disabled = true; sel.add(fr);
+  for (const c of h.cameras) if (c.disabled) sel.querySelector(`option[value="${c.id}"]`).disabled = true;
+  sel.value = h.getCamera();
+  $("plabels").checked = h.getLabels();
+}
+$("pcam").onchange = () => { if (replay) { replay.setCamera($("pcam").value); $("pcam").value = replay.getCamera(); } };
+$("plabels").onchange = () => replay && replay.setLabels($("plabels").checked);
+function doDestroy() {
+  if (!replay) return;
+  replay.destroy();
+  replay = null;
+  log(`destroyed; stage children ${$("stage").childNodes.length}, body overflow "${document.body.style.overflow}", ${mem()}`);
+}
+$("mount").onclick = async () => { doDestroy(); replay = await doMount(); };
+$("destroy").onclick = doDestroy;
+$("play").onclick = () => (site() ? hostPlay() : replay && replay.play());
+$("pause").onclick = () => (site() ? hostPause() : replay && replay.pause());
+$("seek").onclick = () => (site() ? (player.t = +$("seekS").value) : replay && replay.seek(+$("seekS").value));
+$("rate").onchange = () => (site() ? hostRate(+$("rate").value) : replay && replay.setRate(+$("rate").value));
+$("fs").onclick = () => replay && (replay.isFullscreen() ? replay.exitFullscreen() : replay.enterFullscreen());
+$("selR2").onclick = () => replay && replay.select("R2");
+$("selNone").onclick = () => replay && replay.select(null);
+$("cycles").onclick = async () => {
+  doDestroy();
+  log(`cycles start, ${mem()}`);
+  for (let k = 1; k <= 10; k++) {
+    const h = await doMount();
+    await sleep(400);
+    h.seek(30 + k * 10); h.play();
+    await sleep(300);
+    h.destroy();
+    log(`cycle ${k}: destroyed, stage children ${$("stage").childNodes.length}, ${mem()}`);
+  }
+  replay = await doMount();
+  log(`cycles done (left one mounted), ${mem()}`);
+};
+$("two").onclick = async () => {
+  $("stage2").hidden = false;
+  if (replay2) { replay2.destroy(); replay2 = null; }
+  if (!replay) replay = await doMount();
+  replay2 = await doMount($("stage2"), { time: 100, autoplay: true, camera: "top" });
+  replay.play();
+};
+
+// ------------------------------------------------------------------ self-test
+// Synthetic touch PointerEvents on the replay's view (inside its open shadow root): the browser preview cannot make
+// real touches. Also: computed touch-action per mode, no echo of handle calls, host-clock requests, seek cost.
+let fails = 0;
+const check = (name, ok, detail = "") => { if (!ok) fails++; log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? " — " + detail : ""}`); };
+const shadowOf = (h, el = $("stage")) => el.querySelector(".r3d-host").shadowRoot;
+function touch(view, type, id, x, y, kind = "touch") {
+  view.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: kind, isPrimary: true, clientX: x, clientY: y, bubbles: true,
+    cancelable: true, composed: true, button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1 }));
+}
+const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
+async function touchSuite(h, label, expectScroll) {
+  const root = shadowOf(h), view = root.querySelector(".view");
+  const r = view.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  h.setCamera("broadcast"); await sleep(1100);
+  // wait until the camera move has settled: in a background tab animation frames come slowly, so a fixed wait is not enough
+  for (let i = 0, prev = ""; i < 40; i++) { const d = h.debugInput(), k = [d.az, d.pol, d.radius].map(v => v.toFixed(6)).join(); if (k === prev) break; prev = k; await frames(); }
+  let s0 = h.debugInput();
+  check(`${label}: touch-action`, s0.touchAction === (expectScroll ? "pan-y" : "none"), `computed "${s0.touchAction}", touchScroll ${s0.touchScroll}`);
+  // 1. a mostly-vertical one-finger swipe, then the browser takes it over (pointercancel)
+  touch(view, "pointerdown", 11, cx, cy);
+  for (const [dx, dy] of [[1, -4], [2, -12], [2, -26], [3, -44]]) touch(view, "pointermove", 11, cx + dx, cy + dy);
+  touch(view, "pointercancel", 11, cx + 3, cy - 44);
+  await frames();
+  let s = h.debugInput();
+  if (expectScroll) check(`${label}: vertical swipe + pointercancel leaves the camera alone`, near(s.az, s0.az) && near(s.pol, s0.pol) && s.camera === "broadcast" && s.pointers === 0 && s.gesture === null,
+    `az ${s.az.toFixed(3)} pol ${s.pol.toFixed(3)} camera ${s.camera} pointers ${s.pointers} gesture ${s.gesture}`);
+  else check(`${label}: one-finger vertical drag tilts (today's orbit)`, !near(s.pol, s0.pol) && s.pointers === 0, `pol ${s0.pol.toFixed(3)} -> ${s.pol.toFixed(3)}, pointers ${s.pointers}`);
+  // 2. a mostly-horizontal one-finger drag orbits
+  s0 = h.debugInput();
+  touch(view, "pointerdown", 12, cx, cy);
+  for (const [dx, dy] of [[5, 1], [20, 2], [45, 3], [70, 4]]) touch(view, "pointermove", 12, cx + dx, cy + dy);
+  touch(view, "pointerup", 12, cx + 70, cy + 4);
+  await frames();
+  s = h.debugInput();
+  check(`${label}: horizontal drag orbits`, !near(s.az, s0.az) && (expectScroll ? near(s.pol, s0.pol) : true) && s.pointers === 0 && s.camera === "free",
+    `az ${s0.az.toFixed(3)} -> ${s.az.toFixed(3)}, pol ${s0.pol.toFixed(3)} -> ${s.pol.toFixed(3)}, camera ${s.camera}`);
+  // 3. two fingers moving up together
+  s0 = h.debugInput();
+  touch(view, "pointerdown", 13, cx - 40, cy); touch(view, "pointerdown", 14, cx + 40, cy);
+  for (let k = 1; k <= 8; k++) { touch(view, "pointermove", 13, cx - 40, cy - 5 * k); touch(view, "pointermove", 14, cx + 40, cy - 5 * k); }
+  const g3 = h.debugInput().gesture;
+  touch(view, "pointerup", 13, cx - 40, cy - 40); touch(view, "pointerup", 14, cx + 40, cy - 40);
+  await frames();
+  s = h.debugInput();
+  if (expectScroll) check(`${label}: two fingers up together tilt`, g3 === "tilt" && !near(s.pol, s0.pol) && near(s.radius, s0.radius, 1e-3) && s.pointers === 0 && s.gesture === null,
+    `gesture ${g3}, pol ${s0.pol.toFixed(3)} -> ${s.pol.toFixed(3)}, radius ${s0.radius.toFixed(2)} -> ${s.radius.toFixed(2)}`);
+  else check(`${label}: two fingers up together pan (today's)`, s.pointers === 0, `pointers ${s.pointers}`);
+  // 4. pinch out zooms in
+  s0 = h.debugInput();
+  touch(view, "pointerdown", 15, cx - 30, cy); touch(view, "pointerdown", 16, cx + 30, cy);
+  for (let k = 1; k <= 6; k++) { touch(view, "pointermove", 15, cx - 30 - 10 * k, cy); touch(view, "pointermove", 16, cx + 30 + 10 * k, cy); }
+  const g4 = h.debugInput().gesture;
+  touch(view, "pointerup", 15, cx - 90, cy); touch(view, "pointerup", 16, cx + 90, cy);
+  await frames();
+  s = h.debugInput();
+  check(`${label}: pinch out zooms in`, s.radius < s0.radius - 0.1 && s.pointers === 0, `gesture ${g4}, radius ${s0.radius.toFixed(2)} -> ${s.radius.toFixed(2)}`);
+  // 5. the browser cancels both fingers in the middle of a two-finger gesture
+  touch(view, "pointerdown", 17, cx - 30, cy); touch(view, "pointerdown", 18, cx + 30, cy);
+  for (let k = 1; k <= 4; k++) { touch(view, "pointermove", 17, cx - 30, cy + 6 * k); touch(view, "pointermove", 18, cx + 30, cy + 6 * k); }
+  touch(view, "pointercancel", 17, cx - 30, cy + 24); touch(view, "pointercancel", 18, cx + 30, cy + 24);
+  await frames();
+  s = h.debugInput();
+  check(`${label}: pointercancel mid two-finger gesture clears the drag state`, s.pointers === 0 && s.gesture === null, `pointers ${s.pointers}, gesture ${s.gesture}`);
+  // 6. one finger of two is cancelled, the other carries on sideways
+  s0 = h.debugInput();
+  touch(view, "pointerdown", 19, cx - 30, cy); touch(view, "pointerdown", 20, cx + 30, cy);
+  touch(view, "pointercancel", 19, cx - 30, cy);
+  for (const dx of [6, 18, 40]) touch(view, "pointermove", 20, cx + 30 + dx, cy + 1);
+  touch(view, "pointerup", 20, cx + 70, cy + 1);
+  await frames();
+  s = h.debugInput();
+  check(`${label}: the finger left after a cancel orbits, then nothing is stuck`, !near(s.az, s0.az) && s.pointers === 0 && s.gesture === null, `az ${s0.az.toFixed(3)} -> ${s.az.toFixed(3)}`);
+  // 7. after all that, a move with no finger down does nothing
+  s0 = h.debugInput();
+  touch(view, "pointermove", 21, cx + 50, cy + 50);
+  await frames();
+  s = h.debugInput();
+  check(`${label}: a stray move changes nothing`, near(s.az, s0.az) && near(s.pol, s0.pol));
+  // 8. mouse: unchanged (vertical drag tilts)
+  s0 = h.debugInput();
+  touch(view, "pointerdown", 1, cx, cy, "mouse");
+  for (const dy of [-10, -25, -40]) touch(view, "pointermove", 1, cx, cy + dy, "mouse");
+  touch(view, "pointerup", 1, cx, cy - 40, "mouse");
+  await frames();
+  s = h.debugInput();
+  check(`${label}: mouse vertical drag still tilts`, !near(s.pol, s0.pol) && s.pointers === 0, `pol ${s0.pol.toFixed(3)} -> ${s.pol.toFixed(3)}`);
+}
+async function selftest() {
+  fails = 0;
+  const keep = { site: $("siteMode").checked, touch: $("touch").value, fsfb: $("fsfb").checked, title: document.title };
+  log("---- self-test");
+  const remount = async (extra) => { doDestroy(); replay = await doMount($("stage"), extra); await sleep(300); return replay; };
+  // touch: embedded, auto
+  $("siteMode").checked = true; $("touch").value = ""; $("fsfb").checked = true;
+  let h = await remount();
+  await touchSuite(h, "embedded auto", true);
+  // fallback full screen: touch-action none, one-finger orbit
+  h.enterFullscreen(); await sleep(400);
+  {
+    const R0 = shadowOf(h), d = (q) => getComputedStyle(R0.querySelector(q)).display;
+    check("fallback full screen: our timeline, score bar, chips, camera menu and labels shown", d(".row1") !== "none" && getComputedStyle(R0.querySelector(".score")).visibility === "visible" && d(".chips") !== "none" && d(".cam") !== "none" && d(".labels") !== "none" && d(".bar") !== "none");
+    h.select("R2"); await frames(3);
+    const c = R0.querySelector(".card");
+    const ab = R0.querySelector(".aboutBtn").getBoundingClientRect(), fb = R0.querySelector(".fsBtn").getBoundingClientRect();
+    check("fallback full screen: the \"?\" About button is square and the full-screen button's size", Math.abs(ab.width - ab.height) < 0.5 && Math.abs(ab.width - fb.width) < 0.5 && Math.abs(ab.height - fb.height) < 0.5, `${ab.width.toFixed(0)} x ${ab.height.toFixed(0)} px`);
+    check("fallback full screen: the robot card keeps its usual place and layout (score bar shown)", !c.classList.contains("line") && !c.hidden && c.getBoundingClientRect().height > 50, `card ${c.getBoundingClientRect().height.toFixed(0)} px tall`);
+    h.select(null); await frames();
+  }
+  await touchSuite(h, "fallback full screen (auto)", false);
+  h.exitFullscreen(); await sleep(400);
+  check("after full screen: back to pan-y, nothing at the bottom", h.debugInput().touchAction === "pan-y" && getComputedStyle(shadowOf(h).querySelector(".bar")).display === "none");
+  // touch: orbit / scroll-y
+  $("touch").value = "orbit"; h = await remount();
+  check("touch orbit: touch-action none while embedded", h.debugInput().touchAction === "none");
+  $("touch").value = "scroll-y"; h = await remount();
+  h.enterFullscreen(); await sleep(400);
+  check("touch scroll-y: pan-y even in full screen", h.debugInput().touchAction === "pan-y");
+  h.exitFullscreen(); await sleep(300);
+  // stand-alone
+  $("touch").value = ""; h = await remount({ standalone: true });
+  check("stand-alone (auto): touch-action none", h.debugInput().touchAction === "none");
+  { const S0 = shadowOf(h), ab = S0.querySelector(".aboutBtn").getBoundingClientRect(), fb = S0.querySelector(".fsBtn").getBoundingClientRect();
+    check("stand-alone: the \"?\" About button is square and the full-screen button's size", Math.abs(ab.width - ab.height) < 0.5 && Math.abs(ab.width - fb.width) < 0.5 && Math.abs(ab.height - fb.height) < 0.5, `${ab.width.toFixed(0)} x ${ab.height.toFixed(0)} px`); }
+  document.title = keep.title;
+  // echo and requests (host clock)
+  h = await remount();
+  await sleep(300);
+  resetC();
+  h.play(); h.pause(); h.setRate(2); h.setRate(1); h.seek(30); h.seek(31.5); h.select("R2"); h.select(null);
+  await frames(3);
+  check("no echo: handle play/pause/setRate/seek/select fire no callback", Object.values(C).every((v) => v === 0), JSON.stringify(C));
+  const R = shadowOf(h);
+  $("answer").checked = false; resetC();
+  player.playing = false; h.pause();
+  R.querySelector(".play").click();
+  await frames();
+  check("our play button only requests (host not answering)", C.onRequestPlay === 1 && !h.isPlaying() && C.onState === 0, JSON.stringify(C));
+  R.querySelector(".speed").click();
+  check("our speed button only requests", C.onRequestRate === 1 && h.getRate() === 1);
+  $("answer").checked = true; resetC();
+  R.querySelector(".play").click();
+  await frames();
+  check("host answers the play request: playing shown", C.onRequestPlay === 1 && h.isPlaying());
+  R.querySelector(".play").click(); await frames();
+  check("host answers the pause request", C.onRequestPause === 1 && !h.isPlaying());
+  // scrub drag in full screen (the timeline is visible there)
+  h.enterFullscreen(); await sleep(500);
+  $("answer").checked = false;
+  const sc = R.querySelector(".scrub"), sr = sc.getBoundingClientRect();
+  const before = h.getTime();
+  touch(sc, "pointerdown", 30, sr.left + sr.width * 0.25, sr.top + 5, "mouse");
+  touch(sc, "pointermove", 30, sr.left + sr.width * 0.9, sr.top + 5, "mouse");
+  await frames(3);
+  const during = h.getTime();
+  check("scrub drag shows the dragged time while the host keeps seeking", Math.abs(during - before) > 20 && C.onRequestSeek >= 2, `before ${before.toFixed(1)} s, during ${during.toFixed(1)} s, requests ${C.onRequestSeek}`);
+  touch(sc, "pointerup", 30, sr.left + sr.width * 0.9, sr.top + 5, "mouse");
+  await frames(3);
+  check("after the drag it settles on the host's time", Math.abs(h.getTime() - player.t) < 0.05, `replay ${h.getTime().toFixed(2)} s, player ${player.t.toFixed(2)} s`);
+  $("answer").checked = true;
+  h.exitFullscreen(); await sleep(300);
+  // onSelect: only for the visitor's selections
+  resetC();
+  R.querySelector(".chip").click();
+  check("a chip click fires onSelect once", C.onSelect === 1 && h.getSelected() === "R1");
+  h.select("B1");
+  check("handle.select fires no onSelect", C.onSelect === 1 && h.getSelected() === "B1");
+  h.select(null);
+  // chips hidden while embedded (site options): the overlay controls, the card, the camera menu's Follow
+  {
+    const cs = (sel) => getComputedStyle(R.querySelector(sel));
+    check("embedded (site options): timeline, chips, camera menu and labels all hidden, nothing at the bottom", cs(".bar").display === "none" && R.querySelector(".bar").getBoundingClientRect().height === 0);
+    resetC();
+    h.select("R2"); await frames();
+    check("chips hidden: handle.select shows the card, no echo", !R.querySelector(".card").hidden && cs(".card").display !== "none" && C.onSelect === 0 && h.getSelected() === "R2");
+    R.querySelector(".cardClose").click(); await frames();
+    check("chips hidden: the card's close clears and fires onSelect(null)", h.getSelected() === null && C.onSelect === 1 && R.querySelector(".card").hidden);
+    resetC();
+    const cam = R.querySelector(".cam");
+    cam.value = "follow"; cam.dispatchEvent(new Event("change", { bubbles: true })); await frames();
+    check("chips hidden: Follow robot with nothing selected picks a robot and fires onSelect", h.getSelected() === "R1" && C.onSelect === 1 && !R.querySelector(".card").hidden, `selected ${h.getSelected()}`);
+    h.select(null); h.setCamera("broadcast");
+    resetC();
+  }
+  // the one-line robot card in the top bar (score bar hidden), at the site's sizes, for all six robots
+  {
+    const stage = $("stage"), levels = [];
+    for (const [w, hh] of [[345, 280], [320, 200], [375, 280], [640, 400], [900, 500]]) {
+      stage.style.width = `${w}px`; stage.style.height = `${hh}px`;
+      await sleep(200); await frames(3);
+      {
+        // the About button: a square "?" the size of the full-screen button, named, opens the panel; the dot of small
+        // boxes sits in its corner until the first open (checked at the first size, before any open)
+        const ab = R.querySelector(".aboutBtn"), a = ab.getBoundingClientRect(), f = R.querySelector(".fsBtn").getBoundingClientRect();
+        const dot = () => getComputedStyle(ab, "::after").content !== "none";
+        const named = ab.getAttribute("aria-label") === "About this view" && ab.title === "About this view" && ab.textContent.trim() === "?";
+        let opened = true, dotBefore = null, dotAfter = null;
+        if (w === 345) {
+          dotBefore = dot(); ab.click(); await frames();
+          opened = !R.querySelector(".about").hidden; R.querySelector(".aboutClose").click(); await frames();
+          dotAfter = dot();
+        }
+        check(`"?" About button at ${w} x ${hh}: square, the full-screen button's size, named${w === 345 ? ", opens the panel, its dot goes after the first open" : ""}`,
+          Math.abs(a.width - a.height) < 0.5 && Math.abs(a.width - f.width) < 0.5 && Math.abs(a.height - f.height) < 0.5 && named && opened && (w !== 345 || (dotBefore && !dotAfter && R.querySelector(".about").hidden)),
+          `${a.width.toFixed(0)} x ${a.height.toFixed(0)} px, full screen ${f.width.toFixed(0)} x ${f.height.toFixed(0)} px${w === 345 ? `, dot before ${dotBefore}, after ${dotAfter}` : ""}`);
+      }
+      const bad = [], lv = {};
+      let cw = 0, av = 0;
+      for (const s of ["R1", "R2", "R3", "B1", "B2", "B3"]) {
+        h.select(s); await frames(3);
+        const ce = R.querySelector(".card"), c = ce.getBoundingClientRect(), a = R.querySelector(".aboutBtn").getBoundingClientRect();
+        const tb = R.querySelector(".topbtns").getBoundingClientRect(), fs = R.querySelector(".fsBtn").getBoundingClientRect();
+        const fits = ce.scrollWidth <= ce.clientWidth + 1;
+        const inBar = Math.abs(c.top - a.top) <= 1 && Math.abs(c.bottom - a.bottom) <= 1;
+        const clear = c.right <= tb.left - 2 && c.right <= fs.left;
+        const inside = (q) => { const e = R.querySelector(q), r = e.getBoundingClientRect(); return getComputedStyle(e).display !== "none" && r.width > 0 && r.left >= c.left - 1 && r.right <= c.right + 1 && r.top >= c.top - 1 && r.bottom <= c.bottom + 1; };
+        const vis = [".cTeam", ".cSpeed", ".cardFollow", ".cardClose"].every(inside);
+        const tgt = Math.min(R.querySelector(".cardFollow").getBoundingClientRect().height, R.querySelector(".cardClose").getBoundingClientRect().height);
+        const noCarry = !R.querySelector(".cCarry") && !/Carrying/i.test(ce.textContent);
+        const k = [...ce.classList].filter((x) => /^k\d$/.test(x)).pop() || "k0";
+        lv[k] = (lv[k] || 0) + 1; cw = Math.max(cw, c.width); av = parseFloat(getComputedStyle(R.querySelector(".r3d")).getPropertyValue("--cAv"));
+        if (!(ce.classList.contains("line") && fits && inBar && clear && vis && tgt >= 29.5 && noCarry)) bad.push(`${s}: line ${ce.classList.contains("line")} fits ${fits} inBar ${inBar} clear ${clear} shown ${vis} targets ${tgt.toFixed(0)} px noCarry ${noCarry}`);
+      }
+      levels.push(`${w}: ${JSON.stringify(lv)}`);
+      check(`one-line card at ${w} x ${hh}: in the top bar, as tall as the top buttons, left of About / full screen, number, speed, Follow, close shown, targets >= 30 px`, bad.length === 0,
+        bad.length ? bad.join("; ") : `levels ${JSON.stringify(lv)}, widest card ${cw.toFixed(0)} px of ${av} px, About ${R.querySelector(".aboutBtn").getBoundingClientRect().height.toFixed(0)} px tall`);
+    }
+    h.select(null);
+    stage.style.width = ""; stage.style.height = "";
+    await sleep(200); await frames(3);
+  }
+  // cameras, getCamera, setLabels / getLabels, onCamera / onLabels (inside only, once per change)
+  {
+    const menu = [...R.querySelectorAll(".cam option")].filter((o) => o.value !== "free").map((o) => `${o.value}=${o.textContent}`).join("|");
+    check("handle.cameras matches the camera menu (ids, labels, order)", h.cameras.map((c) => `${c.id}=${c.label}`).join("|") === menu && h.cameras.length === 12, h.cameras.map((c) => c.id).join(", "));
+    resetC();
+    h.setCamera("top"); await frames();
+    const g1 = h.getCamera();
+    h.setLabels(false); const l1 = h.getLabels(); h.setLabels(true);
+    await frames(2);
+    check("no echo: setCamera / setLabels fire no callback; getCamera / getLabels follow them", g1 === "top" && l1 === false && h.getLabels() === true && Object.values(C).every((v) => v === 0), JSON.stringify(C));
+    const view = R.querySelector(".view"), vr = view.getBoundingClientRect(), cx = vr.left + vr.width / 2, cy = vr.top + vr.height / 2;
+    resetC();
+    touch(view, "pointerdown", 40, cx, cy);
+    for (const dx of [5, 15, 30, 50, 70, 90]) touch(view, "pointermove", 40, cx + dx, cy + 1);
+    touch(view, "pointerup", 40, cx + 90, cy + 1);
+    await frames();
+    for (const dx of [5, 25, 45]) { touch(view, "pointerdown", 41, cx, cy); touch(view, "pointermove", 41, cx - dx, cy); touch(view, "pointerup", 41, cx - dx, cy); }
+    await frames();
+    check("a drag leaves the preset: getCamera() is \"free\", onCamera(\"free\") fired once for several drags", h.getCamera() === "free" && C.onCamera === 1 && lastCam === "free" && $("pcam").value === "free", `getCamera ${h.getCamera()}, onCamera ${C.onCamera} (${lastCam})`);
+    h.select("B2"); await frames();
+    resetC();
+    R.querySelector(".cardFollow").click(); await frames();
+    check("the card's Follow: getCamera() \"follow\", onCamera(\"follow\") once", h.getCamera() === "follow" && C.onCamera === 1 && lastCam === "follow" && C.onSelect === 0);
+    resetC();
+    R.querySelector(".cardClose").click(); await frames();
+    check("the card's close while following: onSelect(null) and onCamera(\"broadcast\") once each", h.getSelected() === null && h.getCamera() === "broadcast" && C.onSelect === 1 && C.onCamera === 1 && lastCam === "broadcast");
+    resetC();
+    h.setCamera("follow"); await frames();
+    check("setCamera(\"follow\") with nothing selected: picks the first robot, onSelect for it, no onCamera", h.getCamera() === "follow" && h.getSelected() === "R1" && C.onSelect === 1 && C.onCamera === 0);
+    resetC();
+    h.select(null); await frames();
+    check("handle.select(null) while following: no onSelect, onCamera(\"broadcast\") (the camera changed as a side effect)", h.getCamera() === "broadcast" && C.onSelect === 0 && C.onCamera === 1 && lastCam === "broadcast");
+    resetC();
+    const cam = R.querySelector(".cam");
+    cam.value = "ds_B1"; cam.dispatchEvent(new Event("change", { bubbles: true })); await frames();
+    R.querySelector(".labels").click(); await frames();
+    check("the replay's own camera menu and labels button: onCamera(\"ds_B1\") and onLabels(false) once each; the page controls follow", C.onCamera === 1 && lastCam === "ds_B1" && C.onLabels === 1 && lastLabels === false && $("pcam").value === "ds_B1" && !$("plabels").checked && !h.getLabels());
+    $("plabels").checked = true; $("plabels").dispatchEvent(new Event("change"));
+    $("pcam").value = "broadcast"; $("pcam").dispatchEvent(new Event("change"));
+    await frames();
+    check("the page controls drive the replay without echo", h.getLabels() === true && h.getCamera() === "broadcast" && C.onCamera === 1 && C.onLabels === 1);
+    resetC();
+  }
+  // the default camera is re-picked on a change of shape (no camera chosen yet): onCamera once; only the camera
+  // menu shown as an overlay control
+  {
+    h = await remount({ ui: { scoreBar: "fullscreen", timeline: "fullscreen", chips: "fullscreen", labels: "fullscreen" } });
+    const R2 = shadowOf(h), cs = (q) => getComputedStyle(R2.querySelector(q));
+    const barH = R2.querySelector(".bar").getBoundingClientRect().height;
+    check("only ui.camera shown: the camera menu alone as an overlay control", cs(".cam").display !== "none" && cs(".labels").display === "none" && cs(".chips").display === "none" && barH < 50 && barH > 30, `bar ${barH.toFixed(0)} px`);
+    resetC();
+    const stage = $("stage");
+    stage.style.width = "300px"; stage.style.height = "520px";
+    await sleep(400); await frames(3);
+    const c1 = h.getCamera(), n1 = C.onCamera;
+    stage.style.width = ""; stage.style.height = "";
+    await sleep(400); await frames(3);
+    check("automatic re-pick on a change of shape: onCamera(\"overview\") then onCamera(\"broadcast\"), once each", c1 === "overview" && n1 === 1 && C.onCamera === 2 && h.getCamera() === "broadcast", `portrait ${c1} (${n1}), back ${h.getCamera()} (${C.onCamera})`);
+    h = await remount();
+    resetC();
+  }
+  await stationSuite(h);
+  h = await remount();
+  // per-frame seek cost
+  const N = 200000, a = performance.now();
+  for (let k = 0; k < N; k++) h.seek(10 + (k % 1000) * 0.1);
+  const per = ((performance.now() - a) / N) * 1000;
+  check("seek() cost", per < 2, `${per.toFixed(3)} µs per call over ${N} calls`);
+  player.seekMs = 0; player.seeks = 0; await sleep(2000);
+  log(`seek() inside the fake player's frame loop: ${player.seeks} frames, ${(player.seekMs * 1000 / Math.max(1, player.seeks)).toFixed(1)} µs mean per frame (timer resolution limits this figure)`);
+  log(`---- self-test done: ${fails} failed`);
+  $("siteMode").checked = keep.site; $("touch").value = keep.touch; $("fsfb").checked = keep.fsfb;
+}
+// The driver-station views (ds_R1..ds_B3): their own wide lens, and the test of the brief. A robot-sized box (0.9 m
+// square, 0.5 m tall) in each of the two corners of the station's own alliance zone farthest from its wall (at the
+// zone's field-side line, 0.05 m in from the line and the guardrail), at five box shapes: each box at least partly
+// in the frame and not fully hidden. Hiding: straight rays from the eye to 18 points on the box (3 x 3 across, at
+// 0.05 and 0.5 m up) against the field's opaque meshes (glass, nets and the other see-through materials do not count;
+// robots and fuel are not part of the field). The two wall-side corners are reported for information only.
+const SIGHT_SHAPES = [[345, 194], [345, 280], [390, 844], [844, 390], [1280, 720]];
+const STATIONS = ["ds_R1", "ds_R2", "ds_R3", "ds_B1", "ds_B2", "ds_B3"];
+const boxPts = (cx, cy) => { const p = []; for (const dx of [-0.45, 0, 0.45]) for (const dy of [-0.45, 0, 0.45]) for (const z of [0.05, 0.5]) p.push([cx + dx, cy + dy, z]); return p; };
+async function settle(h) { for (let i = 0, prev = ""; i < 60; i++) { const d = h.debugInput(), k = [d.az, d.pol, d.radius, d.fov].map((v) => v.toFixed(5)).join(); if (k === prev) break; prev = k; await frames(); } }
+async function stationSuite(h) {
+  const stage = $("stage"), L = 16.541, W = 8.069, ZB = 4.0284, ZR = 12.5126;
+  const table = [], bad = [], info = [];
+  for (const [w, hh] of SIGHT_SHAPES) {
+    stage.style.width = `${w}px`; stage.style.height = `${hh}px`;
+    await sleep(250); await frames(3);
+    for (const id of STATIONS) {
+      const blue = id[3] === "B", xf = blue ? ZB - 0.5 : ZR + 0.5, xn = blue ? 0.5 : L - 0.5;
+      const far = [[xf, 0.5], [xf, W - 0.5]].map(([x, y]) => h.debugSight(id, boxPts(x, y), true));
+      const nearc = [[xn, 0.5], [xn, W - 0.5]].map(([x, y]) => h.debugSight(id, boxPts(x, y), false));
+      const fr = (r, k) => r.points.filter((p) => p[k]).length / r.points.length;
+      const cells = far.map((r) => ({ inF: fr(r, "inFrame") > 0, shareIn: fr(r, "inFrame"), clear: fr(r, "clear"), both: r.points.filter((p) => p.inFrame && p.clear).length / r.points.length }));
+      for (const [k, c] of cells.entries()) if (!(c.inF && c.both > 0)) bad.push(`${id} ${w}x${hh} corner ${k ? "y=W" : "y=0"}`);
+      table.push(`${w}x${hh} ${id} (view ${far[0].view.join("x")}, fov ${far[0].fov.toFixed(1)}, eye ${far[0].eye.join(",")}, aim ${far[0].target.join(",")}): ` + cells.map((c, k) => `${k ? "y=W" : "y=0"} in frame ${c.inF ? "yes" : "no"} (${(c.shareIn * 100).toFixed(0)}% of points), unobstructed ${(c.clear * 100).toFixed(0)}%, both ${(c.both * 100).toFixed(0)}%`).join("; "));
+      info.push(`${w}x${hh} ${id} wall-side corners in frame: ` + nearc.map((r, k) => `${k ? "y=W" : "y=0"} ${fr(r, "inFrame") > 0 ? "yes" : "no"} (${(fr(r, "inFrame") * 100).toFixed(0)}%)`).join(", "));
+    }
+  }
+  for (const line of table) log("  sight " + line);
+  for (const line of info) log("  info  " + line);
+  check("driver-station views: both far corners of the own alliance zone partly in frame and partly unobstructed, 6 stations x 5 box shapes", bad.length === 0, bad.join(", "));
+  // the lens: station lens on a station view, kept into the free camera (no jump), the usual lens back on any other preset
+  stage.style.width = "345px"; stage.style.height = "194px";
+  await sleep(250); await frames(3);
+  const base = (a) => (a < 0.9 ? 52 : 40), wide = (a) => Math.min(110, 2 * Math.atan(Math.tan((105 / 2) * Math.PI / 180) / a) * 180 / Math.PI);
+  h.setCamera("ds_B1"); await sleep(1000); await settle(h);
+  const f1 = h.debugInput().fov, a1 = h.debugInput().aspect;
+  check("station view: the wide lens (105 degrees across, as a vertical angle for the box shape)", near(f1, wide(a1), 0.05), `fov ${f1.toFixed(2)}, expected ${wide(a1).toFixed(2)} (view ${a1.toFixed(3)} wide : 1)`);
+  const R = shadowOf(h), view = R.querySelector(".view"), vr = view.getBoundingClientRect(), cx = vr.left + vr.width / 2, cy = vr.top + vr.height / 2;
+  const p0 = h.debugInput();
+  touch(view, "pointerdown", 60, cx, cy, "mouse"); touch(view, "pointermove", 60, cx + 2, cy, "mouse"); await frames(2);
+  const p1 = h.debugInput();
+  touch(view, "pointermove", 60, cx + 40, cy, "mouse"); touch(view, "pointerup", 60, cx + 40, cy, "mouse"); await frames(2);
+  check("a drag from a station view: free camera, same lens, no jump", h.getCamera() === "free" && near(h.debugInput().fov, f1, 1e-6) && Math.abs(p1.radius - p0.radius) < 1e-6 && Math.abs(p1.pol - p0.pol) < 1e-6 && Math.abs(p1.az - p0.az) < 0.05,
+    `fov ${h.debugInput().fov.toFixed(2)}, az moved ${(p1.az - p0.az).toFixed(4)} rad on a 2 px move`);
+  stage.style.width = "390px"; stage.style.height = "844px";
+  await sleep(300); await frames(3); await settle(h);
+  check("free camera from a station view: the wide lens follows a change of box shape (capped vertical angle)", h.getCamera() === "free" && near(h.debugInput().fov, wide(h.debugInput().aspect), 0.05), `fov ${h.debugInput().fov.toFixed(2)} at 390 x 844`);
+  h.setCamera("overview"); await sleep(1000); await settle(h);
+  check("another preset after it: the usual lens back", near(h.debugInput().fov, base(h.debugInput().aspect), 0.05), `fov ${h.debugInput().fov.toFixed(2)}`);
+  h.setCamera("ds_R3"); await sleep(1000); await settle(h);
+  const f3 = h.debugInput().fov;
+  h.select("R1"); h.setCamera("follow"); await sleep(1000); await settle(h);
+  check("follow after a station view: the usual lens, follow distance unchanged", near(f3, wide(h.debugInput().aspect), 0.05) && near(h.debugInput().fov, base(h.debugInput().aspect), 0.05) && (near(h.debugInput().radius, 7, 1e-3) || near(h.debugInput().radius, 6, 1e-3)),
+    `station ${f3.toFixed(2)}, follow ${h.debugInput().fov.toFixed(2)}, radius ${h.debugInput().radius.toFixed(2)}`);
+  h.select(null);
+  stage.style.width = ""; stage.style.height = "";
+  await sleep(250); await frames(3);
+}
+$("selftest").onclick = selftest;
+window.addEventListener("keydown", (e) => { if (e.key === " " && e.target === document.body) log("host page got a space key (page scroll)"); });
+if (q.get("auto") !== "0") replay = await doMount();
+if (q.get("run") === "cycles") $("cycles").click();
+if (q.get("run") === "two") $("two").click();
+if (q.get("run") === "selftest") selftest();
+if (q.get("run") === "sight") { fails = 0; log("---- driver-station views"); await stationSuite(replay); log(`---- done: ${fails} failed`); }
+</script>
+</body>
+</html>

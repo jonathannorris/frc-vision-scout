@@ -1,0 +1,25 @@
+// FRC match tracker dashboard on Cloudflare: static site + a small Worker that serves /data/* from a private R2
+// bucket. See README.md in this folder.
+{
+  "name": "frc-match-tracker",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-10-01",
+
+  // The only address is the custom domain below: no *.workers.dev address and no preview addresses.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "frc.jonathannorris.ca", "custom_domain": true }],
+
+  // build.py copies the dashboard's page, styles and scripts (nothing else) into ./public before every deploy.
+  "build": { "command": "python3 build.py" },
+  "assets": {
+    "directory": "./public",
+    // Static files are answered without running the Worker (free, unlimited). Only /data/* runs it.
+    "run_worker_first": ["/data/*"],
+    // A missing file must be a real 404: the page probes /video/<match>.webm and falls back to YouTube on 404.
+    "not_found_handling": "none"
+  },
+
+  // The match data. The bucket is private: no r2.dev address, no custom domain; this binding is the only reader.
+  "r2_buckets": [{ "binding": "DATA", "bucket_name": "frc-match-tracker-data" }]
+}

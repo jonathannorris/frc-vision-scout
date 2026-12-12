@@ -1,0 +1,189 @@
+// Generic robots: 27 x 27 in frame, 3.5 in alliance bumpers (2.0-7.0 in above the floor: covers the 2.5-5.75 in
+// BUMPER ZONE, R405) with large white team numbers on all four sides, a front intake (orange roller), an open hopper
+// showing the carried fuel, and a shooter hood on top at the back that fires forward.
+// Two types (see sim.js ROBOT_TYPES): "tall", 29.5 in (under the 30 in limit, R107), and "low", 21.5 in, which fits
+// under the 22.25 in TRENCH arm [manual 5.6; FE-2026 sheet 4]. Same footprint; the low one has a shallower hopper.
+import * as THREE from "./three.js";
+import { IN, ROBOT_FRAME, BUMPER_T, ROBOT_HALF, BALL_R, ROBOT_TYPES } from "./sim.js";
+import { COLORS, mergeByMaterial } from "./field.js";
+
+const BUMP_Z0 = 2.0 * IN, BUMP_Z1 = 7.0 * IN;
+export const HOPPERS = {
+  tall: { x0: -0.20, x1: 0.32, y0: -0.32, y1: 0.32, z0: 7.5 * IN, z1: 0.66 },
+  low: { x0: -0.20, x1: 0.32, y0: -0.32, y1: 0.32, z0: 7.5 * IN, z1: 0.47 },
+};
+
+function numberTexture(text, bg, w = 512, h = 72) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  // subtle fabric shading
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, "rgba(255,255,255,0.10)"); gr.addColorStop(0.5, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,0.25)");
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = "#ffffff";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.font = `900 ${Math.round(h * 0.86)}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
+  g.fillText(text, w / 2, h * 0.54, w * 0.92);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  // emissive copy: numerals only, so they stay bright white in shade
+  const e = document.createElement("canvas");
+  e.width = w; e.height = h;
+  const ge = e.getContext("2d");
+  ge.fillStyle = "#000"; ge.fillRect(0, 0, w, h);
+  ge.fillStyle = "#fff"; ge.textAlign = "center"; ge.textBaseline = "middle"; ge.font = g.font;
+  ge.fillText(text, w / 2, h * 0.54, w * 0.92);
+  const te = new THREE.CanvasTexture(e);
+  te.colorSpace = THREE.SRGBColorSpace;
+  return [t, te];
+}
+
+export function labelTexture(text, bg) {
+  const c = document.createElement("canvas");
+  c.width = 256; c.height = 96;
+  const g = c.getContext("2d");
+  g.fillStyle = "rgba(0,0,0,0)"; g.clearRect(0, 0, 256, 96);
+  const r = 22;
+  g.fillStyle = bg;
+  g.beginPath(); g.roundRect(8, 8, 240, 80, r); g.fill();
+  g.lineWidth = 5; g.strokeStyle = "rgba(255,255,255,0.9)"; g.stroke();
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.font = `800 58px "Helvetica Neue", Arial, sans-serif`;
+  g.fillText(text, 128, 52, 220);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export function buildRobot(slot, team, alliance, type = "tall", { shadows = true } = {}) {
+  const HOPPER = HOPPERS[type] || HOPPERS.tall, TOP = ROBOT_TYPES[type].height;
+  const col = alliance === "red" ? COLORS.red : COLORS.blue;
+  const css = alliance === "red" ? "#c81d2b" : "#1d4fc4";
+  const mats = [];
+  const mk = (o) => { const m = new THREE.MeshStandardMaterial(o); mats.push(m); return m; };
+  const M = {
+    bumper: mk({ color: alliance === "red" ? 0xc81d2b : 0x1d4fc4, roughness: 0.85 }),
+    frame: mk({ color: 0x8e959d, roughness: 0.45, metalness: 0.6 }),
+    deck: mk({ color: 0x2b2f35, roughness: 0.7 }),
+    poly: mk({ color: 0xd8ecff, roughness: 0.1, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }),
+    intake: mk({ color: 0xff7a1a, roughness: 0.5 }),
+    wheel: mk({ color: 0x2bd46a, roughness: 0.6 }),
+    hood: mk({ color: 0x30343a, roughness: 0.5, metalness: 0.3 }),
+    fly: mk({ color: 0x777d85, roughness: 0.3, metalness: 0.7, emissive: 0xffd21a, emissiveIntensity: 0 }),
+  };
+  const root = new THREE.Group();     // position + heading
+  const body = new THREE.Group();     // tilt on bumps
+  root.add(body);
+  const add = (geom, mat, x, y, z, parent = body) => {
+    const m = new THREE.Mesh(geom, mat);
+    m.position.set(x, y, z);
+    m.castShadow = shadows; m.receiveShadow = shadows;
+    parent.add(m);
+    return m;
+  };
+  const H = ROBOT_HALF, T = BUMPER_T, F = ROBOT_FRAME / 2;
+  const bh = BUMP_Z1 - BUMP_Z0, bz = (BUMP_Z0 + BUMP_Z1) / 2;
+  // bumpers: front/back full width, sides between them
+  add(new THREE.BoxGeometry(T, 2 * H, bh), M.bumper, H - T / 2, 0, bz);
+  add(new THREE.BoxGeometry(T, 2 * H, bh), M.bumper, -H + T / 2, 0, bz);
+  add(new THREE.BoxGeometry(2 * H - 2 * T, T, bh), M.bumper, 0, H - T / 2, bz);
+  add(new THREE.BoxGeometry(2 * H - 2 * T, T, bh), M.bumper, 0, -H + T / 2, bz);
+  // team numbers on all four sides
+  const [tex, etex] = numberTexture(String(team || slot), css);
+  const numMat = mk({ map: tex, emissive: 0xffffff, emissiveMap: etex, emissiveIntensity: 0.55, roughness: 0.85 });
+  const pg = new THREE.PlaneGeometry(2 * H - 0.02, bh * 0.98);
+  for (const [nx, ny] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const m = new THREE.Mesh(pg, numMat);
+    m.position.set(nx * (H + 0.002), ny * (H + 0.002), bz);
+    m.up.set(0, 0, 1);
+    m.lookAt(m.position.x + nx, m.position.y + ny, bz);
+    body.add(m);
+  }
+  // frame and deck
+  add(new THREE.BoxGeometry(2 * F, 2 * F, 1.5 * IN), M.frame, 0, 0, BUMP_Z0 + 0.75 * IN);
+  add(new THREE.BoxGeometry(2 * F - 0.02, 2 * F - 0.02, 0.01), M.deck, 0, 0, HOPPER.z0 - 0.005);
+  // swerve wheels peeking out below the bumpers
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const w = add(new THREE.CylinderGeometry(2 * IN, 2 * IN, 1.5 * IN, 14), M.deck, sx * (F - 0.07), sy * (F - 0.07), 2 * IN);
+    w.castShadow = false;
+  }
+  // hopper: clear walls with aluminium corner posts
+  const hx = (HOPPER.x0 + HOPPER.x1) / 2, hy = 0, hw = HOPPER.x1 - HOPPER.x0, hd = HOPPER.y1 - HOPPER.y0, hz = HOPPER.z1 - HOPPER.z0;
+  for (const [x, y, w, d] of [[HOPPER.x0, hy, 0.01, hd], [HOPPER.x1, hy, 0.01, hd], [hx, HOPPER.y0, hw, 0.01], [hx, HOPPER.y1, hw, 0.01]]) {
+    const m = add(new THREE.BoxGeometry(w, d, hz), M.poly, x, y, HOPPER.z0 + hz / 2);
+    m.castShadow = false;
+  }
+  for (const x of [HOPPER.x0, HOPPER.x1]) for (const y of [HOPPER.y0, HOPPER.y1]) add(new THREE.BoxGeometry(1 * IN, 1 * IN, hz), M.frame, x, y, HOPPER.z0 + hz / 2);
+  for (const y of [HOPPER.y0, HOPPER.y1]) add(new THREE.BoxGeometry(hw, 1 * IN, 1 * IN), M.frame, hx, y, HOPPER.z1);
+  // intake at the front: side plates and an orange roller with green compliant wheels just outside the bumper
+  const ix = H + 2.2 * IN;
+  for (const y of [-(F - 0.02), F - 0.02]) add(new THREE.BoxGeometry(H - HOPPER.x1 + 3 * IN, 0.5 * IN, 4 * IN), M.frame, (HOPPER.x1 + ix) / 2, y, 6 * IN);
+  const roller = new THREE.Group();
+  roller.userData.dyn = true;
+  roller.position.set(ix, 0, 4.2 * IN);
+  body.add(roller);
+  add(new THREE.CylinderGeometry(1 * IN, 1 * IN, 2 * F - 0.04, 12), M.intake, 0, 0, 0, roller);
+  for (let k = -3; k <= 3; k++) add(new THREE.CylinderGeometry(2 * IN, 2 * IN, 0.8 * IN, 10), M.wheel, 0, k * 0.08, 0, roller);
+  // shooter at the back: two side plates, a flywheel across the top and a hood curving forward (fires forward, up);
+  // its top is the robot's height (29.5 in tall, 21.5 in low)
+  const sh = new THREE.Group();
+  sh.position.set(-0.275, 0, 0);
+  body.add(sh);
+  const plateH = TOP - 0.03 - HOPPER.z0;
+  for (const y of [-0.24, 0.24]) add(new THREE.BoxGeometry(0.13, 0.012, plateH), M.hood, 0, y, HOPPER.z0 + plateH / 2, sh);
+  const fly = add(new THREE.CylinderGeometry(2 * IN, 2 * IN, 0.46, 18), M.fly, 0.0, 0, TOP - 0.085, sh);
+  fly.userData.dyn = true;
+  const hood = add(new THREE.BoxGeometry(0.24, 0.5, 0.014), M.hood, 0.07, 0, TOP - 0.03, sh);
+  hood.rotation.y = 0.28;
+  add(new THREE.BoxGeometry(0.11, 0.5, 0.014), M.hood, -0.03, 0, HOPPER.z0 + plateH * 0.5, sh).rotation.y = -1.1;
+  // shooting flash at the hood exit
+  const flash = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.12, 24), new THREE.MeshBasicMaterial({ color: 0xffe14a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+  flash.position.set(0.2, 0, TOP - 0.03);
+  flash.rotation.y = Math.PI / 2;
+  sh.add(flash);
+  flash.userData.dyn = true;
+  mergeByMaterial(body);
+  // label above (sprite)
+  const lab = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(String(team || slot), css), depthTest: false, transparent: true }));
+  lab.scale.set(0.5, 0.19, 1);
+  lab.position.set(0, 0, TOP + 0.33);
+  lab.renderOrder = 10;
+  root.add(lab);
+  // selection ring on the floor
+  const ring = new THREE.Mesh(new THREE.RingGeometry(H * 1.38, H * 1.55, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
+  ring.position.z = 0.006;
+  ring.visible = false;
+  root.add(ring);
+
+  let faded = null;
+  return {
+    slot, team, alliance, type, root, body, roller, fly, flyMat: M.fly, label: lab, ring, flash,
+    setFaded(f) {
+      if (f === faded) return;
+      faded = f;
+      for (const m of mats) {
+        if (m === M.poly) { m.opacity = f ? 0.12 : 0.28; continue; }
+        m.transparent = f; m.opacity = f ? 0.42 : 1; m.depthWrite = !f; m.needsUpdate = true;
+      }
+      lab.material.opacity = f ? 0.6 : 1;
+    },
+  };
+}
+
+// local hopper slots for carried fuel, bottom layer first (as many as the robot type carries)
+export function hopperSlots(type = "tall", max = ROBOT_TYPES[type].cap) {
+  const HOPPER = HOPPERS[type] || HOPPERS.tall;
+  const out = [], d = BALL_R * 2 + 0.006;
+  const nx = Math.floor((HOPPER.x1 - HOPPER.x0) / d), ny = Math.floor((HOPPER.y1 - HOPPER.y0) / d);
+  for (let k = 0; out.length < max; k++) {
+    const z = HOPPER.z0 + BALL_R + k * (d * 0.71);
+    const sh = k % 2 ? d * 0.45 : 0;
+    for (let i = 0; i < nx && out.length < max; i++) for (let j = 0; j < ny && out.length < max; j++) {
+      out.push([HOPPER.x0 + d / 2 + i * d + sh, HOPPER.y0 + d / 2 + j * d + sh, z]);
+    }
+  }
+  return out;
+}

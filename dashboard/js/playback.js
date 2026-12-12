@@ -1,0 +1,692 @@
+// Playback view: the match video (YouTube's player by default, or the local file, or a virtual clock; js/player.js),
+// a top-down field map, a timeline (phases/shifts, hub counting, shooting per robot, fuel counters) and live per-robot
+// readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
+// video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
+import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, scoutRow, summaryRow, esc, fmtFtps } from "./data.js";
+import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays,
+  drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha } from "./draw.js";
+import { teamLink, teamPageHref, nickname } from "./tba.js";
+import { Player, loadPref, savePref } from "./player.js";
+import { bindTimelinePointer } from "./touch.js";
+
+const $ = (id) => document.getElementById(id);
+const SRC_W = 1920; // tracks' u_px/v_px are full-frame pixels of the 1920x1080 broadcast
+export const LAYERS = [
+  ["boxes", "Boxes", "B", true], ["trails", "Trails", "T", false], ["labels", "Names", "N", false], ["shooting", "Shooting", "S", false],
+  ["flights", "Flights", "F", true],
+]; // [key, label, shortcut, video overlay only]
+const PHASE_NAME = { pre: "PRE-MATCH", auto: "AUTO", transition: "AUTO → TELEOP", teleop: "TELEOP", post: "MATCH OVER" };
+const SRC_LABEL = { youtube: "YouTube", local: "Local file" };
+
+// Phones and other stacked layouts: pressing play brings the video to the top of the screen, where it stays pinned, so
+// the video, the score line and the field are in view together. It only ever scrolls down, and only when the video
+// is not at the top yet.
+export function snapToVideo(viewId) {
+  if (!window.matchMedia("(max-width: 1100px) and (min-height: 521px)").matches) return;
+  const pin = document.querySelector(`#${viewId} .player-pin`);
+  if (!pin) return;
+  const y = pin.getBoundingClientRect().top;
+  if (!(y > 1)) return; // already pinned at the top
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo({ top: Math.round(window.scrollY + y), behavior: calm ? "auto" : "smooth" });
+}
+
+// the sound button's icon: a speaker with sound waves (on) or with a cross (off)
+function soundIcon(muted) {
+  const more = muted
+    ? `<path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>`
+    : `<path d="M15 9a4.2 4.2 0 0 1 0 6M17.6 6.4a8 8 0 0 1 0 11.2"/>`;
+  return `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor" stroke="none"/>`
+    + `<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${more}</g></svg>`;
+}
+
+// transport / source / layer controls of one view (ids prefixed "" for Playback, "a" for Auto)
+export function buildVideoControls(p, view, { layers = LAYERS } = {}) {
+  const id = (s) => $(p ? p + s[0].toUpperCase() + s.slice(1) : s);
+  id("srcSeg").innerHTML = `<span class="seg-lab">Video</span>` + ["youtube", "local"].map((k) => `<button type="button" data-src="${k}">${SRC_LABEL[k]}</button>`).join("");
+  id("srcSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-src]"); if (b && !b.disabled && view.player.mode !== b.dataset.src) view.player.setMode(b.dataset.src); });
+  id("layerToggles").innerHTML = layers.map(([k, lab, key, vonly]) => `<button type="button" class="chip" data-layer="${k}" ${vonly ? "data-vonly" : ""} title="${lab} (${key})${vonly ? " — on the video only" : ""}">${lab}</button>`).join("");
+  id("layerToggles").addEventListener("click", (e) => { const b = e.target.closest("[data-layer]"); if (b) view.toggleLayer(b.dataset.layer); });
+  id("overlayBtn").onclick = () => view.toggleOverlay();
+  id("speedSel").onchange = (e) => view.player.setRate(+e.target.value);
+  id("playBtn").onclick = () => view.togglePlay();
+  id("cropBtn").onclick = () => view.toggleCrop();
+  id("muteBtn").onclick = () => view.player.toggleMute();
+}
+export function syncVideoControls(p, view) {
+  const id = (s) => $(p ? p + s[0].toUpperCase() + s.slice(1) : s);
+  const pl = view.player, mode = pl.mode, local = mode === "local", ov = local && view.overlayOn;
+  const pb = id("playBtn");
+  pb.textContent = pl.paused ? "▶" : "❚❚"; pb.setAttribute("aria-label", pl.paused ? "Play" : "Pause");
+  const sel = id("speedSel"), rates = pl.rates();
+  const want = rates.map(String).join(",");
+  if (sel.dataset.rates !== want) { sel.dataset.rates = want; sel.innerHTML = rates.map((r) => `<option value="${r}">${r}×</option>`).join(""); }
+  if (!rates.includes(pl.rate)) { const near = rates.reduce((a, b) => (Math.abs(b - pl.rate) < Math.abs(a - pl.rate) ? b : a), rates[0]); if (near !== pl.rate) { pl.rate = near; } }
+  sel.value = String(pl.rate);
+  for (const b of id("srcSeg").querySelectorAll("[data-src]")) {
+    const k = b.dataset.src, ok = pl.avail[k];
+    b.classList.toggle("on", mode === k); b.disabled = !ok;
+    b.title = ok ? (k === "youtube" ? "Play the match on YouTube's player (the full-field video)" : "Play the analysed video file from this computer") : pl.problem[k] || "not available";
+  }
+  // the source is chosen automatically (js/player.js setMatch); the switch stays built but is never shown, and the
+  // row under the video holds only the local-file controls, so it is hidden with YouTube or the virtual clock
+  id("srcSeg").classList.add("hidden");
+  id("vControls").classList.toggle("hidden", !local);
+  id("overlayBtn").classList.toggle("hidden", !local);
+  id("overlayBtn").classList.toggle("on", view.overlayOn);
+  for (const b of id("layerToggles").querySelectorAll("[data-layer]")) {
+    b.classList.toggle("on", !!view.layers[b.dataset.layer]);
+    b.classList.toggle("hidden", b.hasAttribute("data-vonly") && !ov);
+  }
+  id("cropBtn").classList.toggle("hidden", !local);
+  id("cropBtn").textContent = view.crop ? "Full frame" : "Field cam only";
+  pl.wrap.classList.toggle("crop", local && view.crop);
+  view.overlay.classList.toggle("hidden", !ov);
+  const mb = id("muteBtn"), mState = pl.muted ? "off" : "on";
+  if (mb.dataset.sound !== mState) { // a speaker icon in place of the words; the words stay as the label
+    mb.dataset.sound = mState;
+    mb.innerHTML = soundIcon(pl.muted);
+    mb.setAttribute("aria-label", pl.muted ? "Sound is off: turn it on" : "Sound is on: turn it off");
+    mb.title = (pl.muted ? "Sound off" : "Sound on") + " (M)";
+    mb.setAttribute("aria-pressed", String(!pl.muted));
+  }
+  id("muteBtn").classList.toggle("hidden", mode === "virtual");
+}
+
+export class Playback {
+  constructor(app) {
+    this.app = app;
+    this.overlay = $("overlay"); this.mapC = $("map"); this.tlC = $("timeline");
+    this.m = null; this.frame = 0;
+    this.layers = Object.assign({ boxes: true, trails: true, labels: true, shooting: true, flights: false }, loadPref("layers", {}));
+    this.hidden = new Set(loadPref("hiddenSlots", []));
+    this.crop = loadPref("crop", true);
+    this.overlayOn = loadPref("overlayOn", false); // the video overlay (local file only) starts off: both modes look alike
+    this.lastDom = 0; this.tlStatic = null; this.mapStatic = null;
+    this.player = new Player({ wrap: $("videoWrap"), video: $("video"), ytBox: $("ytBox"), msg: $("videoMsg"),
+      onFrame: (f) => this.onFrame(f), onState: () => this.onState() });
+    this.buildControls();
+    const ro = new ResizeObserver(() => this.layout());
+    for (const el of [$("videoWrap"), this.mapC, $("timelineWrap")]) ro.observe(el);
+  }
+
+  get selected() { return this.app.selected; }
+  visible(s) { return !this.hidden.has(s); }
+
+  // ------------------------------------------------------------------ controls
+  buildControls() {
+    buildVideoControls("", this);
+    $("backBtn").onclick = () => this.step(-1);
+    $("fwdBtn").onclick = () => this.step(1);
+    $("back5Btn").onclick = () => this.seekSeconds(-5);
+    $("fwd5Btn").onclick = () => this.seekSeconds(5);
+    $("prevBtn").onclick = () => this.jumpBoundary(-1);
+    $("nextBtn").onclick = () => this.jumpBoundary(1);
+    this.overlay.addEventListener("click", (e) => this.pickOnVideo(e));
+    this.mapC.addEventListener("click", (e) => this.pickOnMap(e));
+    $("robotPick").addEventListener("click", (e) => { const b = e.target.closest("[data-pick]"); if (b) this.app.select(b.dataset.pick === "" || b.dataset.pick === this.selected ? null : b.dataset.pick); });
+    this.bindTimeline();
+    this.onState();
+  }
+  onState() {
+    syncVideoControls("", this);
+    if (this.m) this.render(true);
+  }
+  toggleLayer(k) { this.layers[k] = !this.layers[k]; savePref("layers", this.layers); this.onState(); if (this.app.av) this.app.av.onState(); }
+  toggleOverlay() { this.overlayOn = !this.overlayOn; savePref("overlayOn", this.overlayOn); this.onState(); if (this.app.av) { this.app.av.overlayOn = this.overlayOn; this.app.av.onState(); } }
+  toggleCrop() { if (this.player.mode !== "local") return; this.crop = !this.crop; savePref("crop", this.crop); this.onState(); }
+  toggleMute() { this.player.toggleMute(); }
+  toggleSlot(s) {
+    this.hidden.has(s) ? this.hidden.delete(s) : this.hidden.add(s);
+    savePref("hiddenSlots", [...this.hidden]);
+    this.tlStatic = null; this.render(true); this.renderCards(true);
+  }
+  bumpRate(dir) {
+    const opts = this.player.rates(), i = opts.indexOf(this.player.rate);
+    this.player.setRate(opts[Math.max(0, Math.min(opts.length - 1, (i < 0 ? opts.indexOf(1) : i) + dir))]);
+  }
+
+  // ------------------------------------------------------------------ match
+  setMatch(m, startFrame = null) {
+    this.m = m; this.tlStatic = null;
+    this.frame = startFrame ?? Math.max(0, (m.meta.events.match_start ?? m.f0) - Math.round(m.fps));
+    this.player.setMatch(m, this.frame);
+    $("tEnd").textContent = fmtVideoTime((m.n - 1) / m.fps);
+    this.renderCards(true);
+    this.renderMapKey();
+    this.renderPick();
+    this.layout();
+  }
+
+  // ------------------------------------------------------------------ clock (js/player.js)
+  get paused() { return this.player.paused; }
+  play() { this.player.play(); snapToVideo("view-play"); }
+  pause() { this.player.pause(); }
+  togglePlay() { const was = this.player.paused; this.player.togglePlay(); if (was) snapToVideo("view-play"); }
+  step(df) { this.player.pause(); this.seekFrame(this.frame + df); }
+  seekFrame(f, opts) {
+    if (!this.m) return;
+    f = Math.max(0, Math.min(this.m.n - 1, Math.round(f)));
+    this.onFrame(f, true);
+    this.player.seekFrame(f, opts);
+  }
+  seekSeconds(ds) { this.seekFrame(this.frame + ds * this.m.fps); }
+  jumpBoundary(dir) {
+    const b = this.m.boundaries;
+    const f = this.frame;
+    const t = dir > 0 ? b.find((x) => x > f + 1) : [...b].reverse().find((x) => x < f - 1);
+    if (t !== undefined) this.seekFrame(t);
+  }
+  onFrame(f, force = false) {
+    if (!this.m) return;
+    f = Math.max(0, Math.min(this.m.n - 1, f));
+    if (f === this.frame && !force) return;
+    this.frame = f;
+    this.render(force);
+  }
+
+  // ------------------------------------------------------------------ layout / render
+  layout() {
+    if (!this.m) return;
+    this.mapStatic = null; this.tlStatic = null;
+    this.render(true);
+  }
+  render(force = false) {
+    if (!this.m || this.app.view !== "play") return;
+    this.drawOverlay();
+    this.drawMap();
+    this.drawTimeline();
+    if (this.app.field3d) this.app.field3d.onFrame(this.frame); // the 3D field view follows this frame (js/field3d.js)
+    const now = performance.now();
+    if (force || this.paused || now - this.lastDom > 120) { this.lastDom = now; this.renderReadouts(); this.renderCards(); this.renderPickState(); this.app.renderDetail(); }
+  }
+
+  // robot picker: one button per robot + clear (touch path for keys 1-6 / Esc); the page's only team picker (the 3D
+  // view's own team buttons show only in its full screen). Its shape icons show only with the 2D map (js/field3d.js
+  // sets .f3d on #robotPick while the 3D view is shown)
+  renderPick() {
+    const m = this.m, noTrack = new Set(SLOTS.filter((s) => m.detRuns && !(m.detRuns[s] || []).length && !(m.coastRuns[s] || []).length));
+    $("robotPick").innerHTML = pickHtml(m.meta, noTrack);
+    this.renderPickState();
+  }
+  renderPickState() {
+    for (const b of $("robotPick").querySelectorAll("[data-pick]")) { const on = b.dataset.pick === (this.selected || "") && !!this.selected; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+  }
+
+  // ------------------------------------------------------------------ video overlay (local file only, when switched on)
+  drawOverlay() {
+    if (this.player.mode !== "local" || !this.overlayOn) { this.vMarks = null; return; }
+    const { ctx, w, h } = fitCanvas(this.overlay);
+    ctx.clearRect(0, 0, w, h);
+    this.vMarks = drawVideoOverlay(ctx, w, h, this.m, this.frame, { layers: this.layers, visible: (s) => this.visible(s), selected: this.selected });
+  }
+
+  pickOnVideo(e) {
+    if (!this.vMarks) return;
+    const r = this.overlay.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = null, bd = 30;
+    for (const k of this.vMarks) { const d = Math.hypot(k.x - x, k.y - y); if (d < bd) { bd = d; best = k.s; } }
+    if (best) this.app.select(best === this.selected ? null : best);
+  }
+  // ------------------------------------------------------------------ field map
+  drawMap() {
+    const { ctx, w, h, dpr } = fitCanvas(this.mapC);
+    if (!(w > 0 && h > 0)) return; // the 2D map is hidden while the 3D field view is shown (js/field3d.js)
+    const field = this.app.field;
+    const T = fieldTransform(field, w, h);
+    if (!this.mapStatic || this.mapStatic.w !== w || this.mapStatic.h !== h) {
+      const c = document.createElement("canvas");
+      c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+      const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawField(g, field, T, { labels: true });
+      this.mapStatic = { c, w, h };
+    }
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(this.mapStatic.c, 0, 0); ctx.restore();
+    const m = this.m, f = this.frame, sel = this.selected;
+    const trailN = Math.round((STYLE.trail_s || 2) * m.fps);
+    const size = Math.max(5, T.s * 0.3);
+    // selected robot: its whole path so far (faint)
+    if (sel && this.visible(sel)) {
+      const pts = [];
+      const start = Math.max(m.f0, m.meta.events.match_start ?? m.f0);
+      for (let k = start; k <= f; k += 2) { const t = trackAt(m, sel, k); pts.push(t && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted] : null); }
+      ctx.save(); ctx.globalAlpha = 0.55; ctx.strokeStyle = slotColor(sel); ctx.lineWidth = 1.5;
+      for (let i = 1; i < pts.length; i++) {
+        const p = pts[i - 1], q = pts[i]; if (!p || !q) continue;
+        ctx.setLineDash(p[2] || q[2] ? [3, 3] : []);
+        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    const marks = [];
+    for (const s of SLOTS) {
+      if (!this.visible(s)) continue;
+      const cur = trackAt(m, s, f);
+      if (!cur || !Number.isFinite(cur.x)) continue;
+      ctx.globalAlpha = sel && sel !== s ? 0.45 : 1;
+      if (this.layers.trails) {
+        const pts = [];
+        for (let k = f - trailN; k <= f; k++) { const t = trackAt(m, s, k); pts.push(t && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted] : null); }
+        drawTrail(ctx, pts, slotColor(s), 2.5, T.s * 3);
+      }
+      ctx.globalAlpha = 1;
+      const [x, y] = T.px(cur.x, cur.y);
+      marks.push({ s, x: Math.min(Math.max(x, 2), w - 2), y: Math.min(Math.max(y, 2), h - 2), coasted: cur.coasted });
+    }
+    for (const k of marks) {
+      ctx.globalAlpha = sel && sel !== k.s ? 0.45 : 1;
+      if (this.layers.shooting && shootingAt(m, k.s, f)) drawRays(ctx, k.x, k.y, size * 1.9, size * 3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : STYLE.shoot_color, Math.max(2, size * 0.28));
+      if (sel === k.s) { ctx.beginPath(); ctx.arc(k.x, k.y, size * 2.4, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = "#111"; ctx.stroke(); }
+      drawMarker(ctx, k.x, k.y, k.s, size, { coasted: k.coasted, outline: "#111", ring: size * 1.7 });
+      ctx.globalAlpha = 1;
+    }
+    if (this.layers.labels) {
+      const fs = Math.max(9, Math.min(13, T.s * 0.34));
+      const items = marks.map((k) => { const t = teamShort(m.meta, k.s), sz = labelSize(ctx, t, fs); return { s: k.s, t, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
+      const obst = marks.map((k) => ({ x: k.x - size * 1.7, y: k.y - size * 1.7, w: size * 3.4, h: size * 3.4 }));
+      const placed = placeLabels(items, obst, [0, 0, w, h]);
+      items.forEach((it, i) => { ctx.globalAlpha = sel && sel !== it.s ? 0.55 : 1; drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs); });
+      ctx.globalAlpha = 1;
+    }
+    this.mMarks = marks;
+  }
+  pickOnMap(e) {
+    if (!this.mMarks) return;
+    const r = this.mapC.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = null, bd = 24;
+    for (const k of this.mMarks) { const d = Math.hypot(k.x - x, k.y - y); if (d < bd) { bd = d; best = k.s; } }
+    if (best) this.app.select(best === this.selected ? null : best);
+  }
+  renderMapKey() {
+    const m = this.m;
+    const falseTxt = m.falseSlots.size ? ` · grey rays: launches the fuel estimate treats as false (${[...m.falseSlots].sort().join(", ")})` : "";
+    $("mapKey").innerHTML = `<span class="k"><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="#bbb" stroke="#fff" stroke-width="1.5"/></svg>detected</span>
+      <span class="k"><svg width="18" height="18"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>estimated (coasted), dashed trail</span>
+      <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>shooting (detected launches)${falseTxt}</span>`;
+  }
+
+  // ------------------------------------------------------------------ timeline
+  tlLayout(w) {
+    const narrow = w < 560, coarse = matchMedia("(pointer: coarse)").matches;
+    const G = narrow ? 76 : 104, R = narrow ? 50 : 78, top = 4, lane = coarse ? 22 : 15;
+    const rows = {};
+    let y = top;
+    rows.phase = [y, 18]; y += 22;
+    rows.red = [y, 9]; y += 11;
+    rows.blue = [y, 9]; y += 15;
+    SLOTS.forEach((s) => { rows[s] = [y, lane]; y += lane + 2; });
+    y += 6;
+    rows.fuel = [y, narrow ? 60 : 70]; y += narrow ? 64 : 74;
+    rows.axis = [y, 16]; y += 18;
+    return { G, R, rows, H: y, narrow, x: (f) => G + (f / Math.max(1, this.m.n - 1)) * (w - G - R), f: (x) => ((x - G) / (w - G - R)) * (this.m.n - 1) };
+  }
+  drawTimeline() {
+    const wrap = $("timelineWrap");
+    const L0 = this.tlLayout(wrap.clientWidth || 800);
+    this.tlC.style.height = L0.H + "px";
+    const { ctx, w, h, dpr } = fitCanvas(this.tlC);
+    const L = this.tlLayout(w);
+    this.tl = L;
+    if (!this.tlStatic || this.tlStatic.w !== w || this.tlStatic.h !== h || this.tlStatic.sel !== this.selected) {
+      const c = document.createElement("canvas");
+      c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+      const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this.drawTimelineStatic(g, L, w, h);
+      this.tlStatic = { c, w, h, sel: this.selected };
+    }
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, this.tlC.width, this.tlC.height); ctx.drawImage(this.tlStatic.c, 0, 0); ctx.restore();
+    const x = L.x(this.frame);
+    ctx.fillStyle = "#fff"; ctx.fillRect(Math.round(x) - 0.75, 0, 1.5, L.rows.axis[0]);
+    ctx.beginPath(); ctx.moveTo(x - 5, 0); ctx.lineTo(x + 5, 0); ctx.lineTo(x, 6); ctx.closePath(); ctx.fill();
+  }
+  drawTimelineStatic(g, L, w, h) {
+    const m = this.m, css = getComputedStyle(document.documentElement);
+    const text = css.getPropertyValue("--text").trim() || "#e8e8ea", text2 = css.getPropertyValue("--text-2").trim() || "#a9adb5";
+    const grid = css.getPropertyValue("--grid").trim() || "#2c2f35";
+    const X = L.x, sel = this.selected;
+    g.font = "11px system-ui, sans-serif"; g.textBaseline = "middle";
+    // gutter labels
+    const label = (t, y, col = text2, bold = false) => { g.fillStyle = col; g.font = `${bold ? 600 : 400} 11px system-ui, sans-serif`; g.textAlign = "right"; g.fillText(t, L.G - 8, y); };
+    // phases / shifts
+    const [py, ph] = L.rows.phase;
+    const shade = { none: "#26282d", pre: "#26282d", post: "#26282d", auto: "#4b4f58", transition: "#33363c", teleop: "#3f434b" };
+    m.phaseRuns.forEach((r) => {
+      const isShift = /^S\d/.test(r.value);
+      g.fillStyle = isShift ? (+r.value.slice(1) % 2 ? "#40444c" : "#4b4f58") : shade[r.value] || "#26282d";
+      const x0 = X(r.start), x1 = X(r.end);
+      g.fillRect(x0, py, Math.max(1, x1 - x0 - 1), ph);
+      const lab = isShift ? r.value : ({ auto: "AUTO", transition: "T", pre: "PRE", post: "POST", teleop: "" })[r.value] || "";
+      g.font = "600 10px system-ui, sans-serif"; g.textAlign = "center";
+      if (lab && g.measureText(lab).width + 4 < x1 - x0) { g.fillStyle = text; g.fillText(lab, (x0 + x1) / 2, py + ph / 2 + 0.5); }
+    });
+    label(L.narrow ? "Phase" : "Phase / shift", py + ph / 2);
+    // hub counting
+    for (const a of ["red", "blue"]) {
+      const [y, hh] = L.rows[a];
+      g.fillStyle = "rgba(255,255,255,0.04)"; g.fillRect(L.G, y, w - L.G - L.R, hh);
+      g.fillStyle = allianceColor(a);
+      for (const [s0, s1] of m.hubRuns[a]) g.fillRect(X(s0), y, Math.max(1, X(s1) - X(s0)), hh);
+      label(`${a === "red" ? "Red" : "Blue"} hub${L.narrow ? "" : " counting"}`, y + hh / 2);
+    }
+    // robot lanes
+    for (const s of SLOTS) {
+      const [y, hh] = L.rows[s];
+      const vis = this.visible(s), dim = (sel && sel !== s) || !vis;
+      g.globalAlpha = 1;
+      g.fillStyle = sel === s ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.035)";
+      g.fillRect(L.G, y, w - L.G - L.R, hh);
+      g.globalAlpha = dim ? 0.35 : 1;
+      // gutter: marker + slot + team
+      g.save(); markerPath(g, 12, y + hh / 2, slotShape(s), 5); g.fillStyle = slotColor(s); g.fill(); g.lineWidth = 1; g.strokeStyle = "#fff"; g.stroke(); g.restore();
+      g.fillStyle = sel === s ? text : text2; g.font = `${sel === s ? 700 : 500} 11px system-ui, sans-serif`; g.textAlign = "left";
+      g.fillText(teamShort(m.meta, s), 22, y + hh / 2 + 0.5);
+      // detected (solid) / estimated (dashed) baseline
+      const by = y + hh - 1.5;
+      g.strokeStyle = withAlpha(slotColor(s), 0.75); g.lineWidth = 2; g.setLineDash([]);
+      g.beginPath(); for (const [a, b] of m.detRuns[s]) { g.moveTo(X(a), by); g.lineTo(X(b), by); } g.stroke();
+      g.strokeStyle = "rgba(200,200,200,0.55)"; g.lineWidth = 1.25; g.setLineDash([2, 3]);
+      g.beginPath(); for (const [a, b] of m.coastRuns[s]) { g.moveTo(X(a), by); g.lineTo(X(b), by); } g.stroke();
+      g.setLineDash([]);
+      // shooting intervals
+      g.fillStyle = m.falseSlots.has(s) ? STYLE.shoot_false_color : slotColor(s);
+      for (const [a, b] of m.shootRuns[s]) g.fillRect(X(a), y + 2, Math.max(1.5, X(b) - X(a)), hh - 6);
+      g.globalAlpha = 1;
+    }
+    // fuel counters (score bar) and the selected robot's estimate with its range
+    const [fy, fh] = L.rows.fuel;
+    const series = [["red", m.ov.red_fuel], ["blue", m.ov.blue_fuel]];
+    let ymax = 10;
+    for (const [, arr] of series) if (arr) for (let i = 0; i < arr.length; i++) if (arr[i] > ymax) ymax = arr[i];
+    const step = niceStep(ymax / 3);
+    ymax = Math.ceil(ymax / step) * step;
+    const Y = (v) => fy + fh - (v / ymax) * fh;
+    g.lineWidth = 1; g.strokeStyle = grid; g.fillStyle = text2; g.textAlign = "right"; g.font = "10px system-ui, sans-serif";
+    for (let v = 0; v <= ymax; v += step) {
+      g.beginPath(); g.moveTo(L.G, Math.round(Y(v)) + 0.5); g.lineTo(w - L.R, Math.round(Y(v)) + 0.5); g.stroke();
+      g.fillText(String(v), L.G - 8, Y(v));
+    }
+    g.save(); g.translate(10, fy + fh / 2); g.rotate(-Math.PI / 2); g.textAlign = "center"; g.fillStyle = text2; g.fillText("fuel (balls)", 0, 0); g.restore();
+    if (sel && m.fuel) {
+      const F = m.fuel[sel];
+      g.fillStyle = withAlpha(slotColor(sel), 0.28);
+      g.beginPath();
+      let started = false; const lows = [];
+      for (let i = 0; i < m.n; i += 2) { if (F.high[i] < 0) continue; const x = X(i); started ? g.lineTo(x, Y(F.high[i])) : g.moveTo(x, Y(F.high[i])); started = true; lows.push([x, Y(F.low[i])]); }
+      for (let k = lows.length - 1; k >= 0; k--) g.lineTo(lows[k][0], lows[k][1]);
+      g.closePath(); if (started) g.fill();
+      stepLine(g, m.fuel[sel].est, X, Y, slotColor(sel), 2, true);
+    }
+    for (const [a, arr] of series) if (arr) stepLine(g, arr, X, Y, allianceColor(a), sel ? 1.5 : 2);
+    // direct labels at the right end
+    const ends = [];
+    for (const [a, arr] of series) { if (!arr) continue; const v = lastFinite(arr); if (v !== null) ends.push({ t: L.narrow ? String(v) : `${a === "red" ? "Red" : "Blue"} ${v}`, v, c: allianceColor(a) }); }
+    if (sel && m.fuel) { const v = lastFinite(m.fuel[sel].est, -1); if (v !== null) ends.push({ t: L.narrow ? `~${v}` : `${teamShort(m.meta, sel)} ~${v}`, v, c: slotColor(sel) }); }
+    ends.sort((a, b) => b.v - a.v);
+    let lastY = -1e9;
+    g.textAlign = "left"; g.font = "600 10px system-ui, sans-serif";
+    for (const e of ends) { let y = Math.max(Y(e.v), lastY + 11); lastY = y; g.fillStyle = e.c; g.fillRect(w - L.R + 4, y - 1, 6, 2); g.fillStyle = text; g.fillText(e.t, w - L.R + 12, y); }
+    // time axis (video time) + match events
+    const [ay] = L.rows.axis;
+    const pxPerS = (X(m.fps) - X(0));
+    const tstep = [5, 10, 15, 30, 60].find((s) => s * pxPerS > 52) || 60;
+    g.fillStyle = text2; g.textAlign = "center"; g.font = "10px system-ui, sans-serif";
+    for (let t = 0; t * m.fps < m.n; t += tstep) {
+      const x = X(t * m.fps);
+      g.fillRect(Math.round(x), ay, 1, 4);
+      g.fillText(fmtClock(t), x, ay + 10);
+    }
+    const ev = m.meta.events || {};
+    g.strokeStyle = "rgba(255,255,255,0.25)"; g.setLineDash([2, 3]); g.lineWidth = 1;
+    for (const k of ["match_start", "teleop_start", "match_end"]) if (Number.isFinite(ev[k])) { const x = Math.round(X(ev[k])) + 0.5; g.beginPath(); g.moveTo(x, L.rows.red[0]); g.lineTo(x, ay); g.stroke(); }
+    g.setLineDash([]);
+    g.textAlign = "right"; g.fillText(L.narrow ? "video" : "video time", L.G - 8, ay + 10);
+  }
+
+  bindTimeline() {
+    bindTimelinePointer(this.tlC, $("tlTip"), {
+      layout: () => (this.m && this.tl ? this.tl : null),
+      rowAt: (y) => { if (!this.tl) return null; for (const [k, [y0, hh]] of Object.entries(this.tl.rows)) if (y >= y0 - 2 && y <= y0 + hh + 2) return k; return null; },
+      onGutter: (r) => { if (SLOTS.includes(r)) this.app.select(r === this.selected ? null : r); },
+      seek: (f, scrub) => this.seekFrame(f, { scrub }),
+      tipHtml: (x, y, row) => this.tipHtml(Math.max(0, Math.min(this.m.n - 1, Math.round(this.tl.f(x)))), row),
+    });
+  }
+  tipHtml(f, row) {
+    const m = this.m, o = ovAt(m, f);
+    const ph = o.phase === "teleop" && o.shift_num >= 1 ? `teleop, shift ${o.shift_num}` : (o.phase || "-");
+    let s = `<b>${fmtVideoTime(f / m.fps)}</b> · frame ${f}<br>clock ${fmtClock(o.timer_s)} · ${esc(ph)}`;
+    if (row === "red" || row === "blue") s += `<br>${row} hub ${o[`${row}_arrow`] === 1 ? "counting" : "not counting"}`;
+    if (SLOTS.includes(row)) {
+      const t = trackAt(m, row, f), fu = fuelAt(m, row, f);
+      s += `<br><b>${esc(teamText(m.meta, row))}</b>: ${t ? (t.coasted ? "position estimated" : "detected") : "no track"}`;
+      if (shootingAt(m, row, f)) s += ", shooting";
+      if (fu) s += `<br>fuel so far ~${fu.est} (range ${fu.low}–${fu.high}, est.)`;
+    }
+    if (row === "fuel") {
+      s += `<br>score-bar fuel: red ${fmtN(o.red_fuel)}, blue ${fmtN(o.blue_fuel)}`;
+      if (this.selected) { const fu = fuelAt(m, this.selected, f); if (fu) s += `<br>${esc(teamText(m.meta, this.selected))}: ~${fu.est} (${fu.low}–${fu.high}, est.)`; }
+    }
+    return s;
+  }
+
+  // ------------------------------------------------------------------ DOM readouts
+  // the live score strip under the video and the fuel line (same values, same cadence: render, at most every 120 ms
+  // while playing, at once on a seek or when paused)
+  renderReadouts() {
+    const m = this.m, f = this.frame;
+    $("tNow").textContent = fmtVideoTime(f / m.fps);
+    $("fNow").textContent = f;
+    const L = liveAt(m, f);
+    $("liveStrip").innerHTML = liveStripHtml(L);
+    $("fuelDetail").innerHTML = fuelDetailHtml(L);
+  }
+
+  renderCards(rebuild = false) {
+    const el = $("robotCards"), m = this.m;
+    if (!m) return;
+    if (rebuild || !el.dataset.match || el.dataset.match !== m.id) {
+      el.dataset.match = m.id;
+      el.innerHTML = SLOTS.map((s) => {
+        const sc = scoutRow(m.meta, s);
+        return `<div class="rcard" data-slot="${s}" tabindex="0" role="button" aria-label="Select ${esc(teamText(m.meta, s))}">
+          <div class="rc-head"><svg width="16" height="16" class="sw">${shapeSvg(s, 8, 8, 6)}</svg><b>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</b>
+          ${sc && sc.confidence ? `<span class="grade g${esc(sc.confidence)}" title="fuel-estimate confidence grade">${esc(sc.confidence)}</span>` : ""}
+          <button type="button" class="eye" data-eye="${s}" title="Show / hide on video, map and timeline"></button></div>
+          ${m.meta.robots[s].team && nickname(teamLabel(m.meta, s), m.meta.event_key) ? `<div class="rc-nick" title="${esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}">${teamPageHref(teamLabel(m.meta, s)) ? `<a class="teamlink" href="${teamPageHref(teamLabel(m.meta, s))}">${esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}</a>` : esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}</div>` : ""}
+          <div class="rc-live"></div></div>`;
+      }).join("");
+      el.onclick = (e) => {
+        if (e.target.closest("a")) return; // team or TBA link: follow it, do not (de)select the robot
+        const eye = e.target.closest("[data-eye]");
+        if (eye) { e.stopPropagation(); this.toggleSlot(eye.dataset.eye); return; }
+        const c = e.target.closest(".rcard"); if (c) this.app.select(c.dataset.slot === this.selected ? null : c.dataset.slot);
+      };
+      el.onkeydown = (e) => { if (e.key === "Enter" && !e.target.closest("a, button")) { const c = e.target.closest(".rcard"); if (c) this.app.select(c.dataset.slot === this.selected ? null : c.dataset.slot); } };
+    }
+    const f = this.frame;
+    for (const c of el.querySelectorAll(".rcard")) {
+      const s = c.dataset.slot, t = trackAt(m, s, f), fu = fuelAt(m, s, f), sh = shootingAt(m, s, f);
+      c.classList.toggle("is-sel", this.selected === s);
+      c.classList.toggle("off", !this.visible(s));
+      c.querySelector(".eye").textContent = this.visible(s) ? "hide" : "show";
+      const zone = t ? (STYLE.zone_short[t.zone] || t.zone) : "no track";
+      c.querySelector(".rc-live").innerHTML = `
+        <span>${esc(zone)}</span><span>${t && Number.isFinite(t.sp) ? fmtFtps(t.sp) : "–"}</span>
+        <span class="${t && t.coasted ? "est" : ""}">${t ? (t.coasted ? "estimated" : "detected") : ""}</span>
+        <span class="${sh ? "shoot" + (m.falseSlots.has(s) ? " false" : "") : "dim"}">${sh ? "shooting" : "not shooting"}</span>
+        <span class="fuelv" title="running fuel estimate (counter time) with range">${fu ? `fuel ~${fu.est} <span class="dim">(${fu.low}–${fu.high})</span>` : "fuel –"}</span>`;
+    }
+  }
+}
+
+export function shapeSvg(s, cx, cy, r, filled = true) {
+  const c = slotColor(s), shape = slotShape(s);
+  const st = filled ? `fill="${c}" stroke="#fff" stroke-width="1.2"` : `fill="none" stroke="${c}" stroke-width="2"`;
+  if (shape === "circle") return `<circle cx="${cx}" cy="${cy}" r="${r}" ${st}/>`;
+  if (shape === "square") { const a = r * 0.85; return `<rect x="${cx - a}" y="${cy - a}" width="${2 * a}" height="${2 * a}" ${st}/>`; }
+  const a = r * 1.15;
+  return `<polygon points="${cx},${cy - a} ${cx + a * 0.95},${cy + a * 0.65} ${cx - a * 0.95},${cy + a * 0.65}" ${st}/>`;
+}
+
+// ------------------------------------------------------------------ robot picker, live score strip, fuel line (pure: the
+// node harness renders them without a page)
+// the picker: red 1-3, blue 1-3 (key order 1-6), each team in its alliance's outline, then clear. The small shape is
+// the key to the 2D map's markers; CSS hides it while the 3D view is shown (#robotPick.f3d). noTrack: slots with no
+// measured position in the match (dimmed, as the 3D view's own buttons; still selectable)
+export function pickHtml(meta, noTrack = new Set()) {
+  const btn = (s) => `<button type="button" class="pick ${s[0] === "R" ? "red" : "blue"}${noTrack.has(s) ? " notrack" : ""}" data-pick="${s}" aria-pressed="false" title="Select ${esc(teamText(meta, s))} (key ${SLOTS.indexOf(s) + 1})${noTrack.has(s) ? ": no measured position in this match" : ""}"><svg class="pk-shape" width="12" height="12" aria-hidden="true">${shapeSvg(s, 6, 6, 4.6)}</svg><span class="pk-t">${esc(teamShort(meta, s))}</span></button>`;
+  const group = (a, slots) => `<span class="pk-al ${a}" role="group" aria-label="${a === "red" ? "Red" : "Blue"} alliance">${slots.map(btn).join("")}</span>`;
+  return group("red", SLOTS.slice(0, 3)) + group("blue", SLOTS.slice(3)) +
+    `<button type="button" class="pick clear" data-pick="" title="Clear the selection (Esc)" aria-label="Clear the selection">✕</button>`;
+}
+
+// the live values of frame f (the score bar read from the video: ovAt; the fuel split estimate: allianceFuel)
+export function liveAt(m, f) {
+  const o = ovAt(m, f), live = ["auto", "transition", "teleop"].includes(o.phase);
+  const shift = o.phase === "teleop" && o.shift_num >= 1 ? `Shift ${o.shift_num}/${Number.isFinite(o.shift_total) ? o.shift_total : 6} · ${fmtClock(o.shift_timer_s)}` : "";
+  const al = (a) => {
+    const af = m.allianceFuel && m.allianceFuel[a];
+    return {
+      score: fmtN(o[`${a}_score`]),
+      hub: !live ? "none" : o[`${a}_arrow`] === 1 ? "on" : "off", // "none": no hub state outside the match
+      fuel: fmtN(o[`${a}_fuel`]), target: fmtN(o[`${a}_fuel_target`]),
+      split: af && af.counter[f] >= 0 ? { robots: af.robots[f], hp: af.hp[f], unattr: af.unattr[f] } : null,
+    };
+  };
+  return { clock: fmtClock(o.timer_s), phase: PHASE_NAME[o.phase] || o.phase || "", shift, red: al("red"), blue: al("blue") };
+}
+
+// one line: red score + hub mark | clock, period (and shift) | hub mark + blue score
+export function liveStripHtml(L) {
+  const name = { red: "Red", blue: "Blue" };
+  const hubTxt = (a) => ({ on: `${name[a]} hub counting`, off: `${name[a]} hub not counting`, none: "" })[L[a].hub];
+  const al = (a) => `<div class="ss-al ${a}"><span class="sr">${name[a]} </span><span class="ss-score">${L[a].score}</span>` +
+    `<span class="ss-hub ${L[a].hub}"${L[a].hub === "none" ? ' aria-hidden="true"' : ` title="${hubTxt(a)}"`}>HUB<span class="sr"> ${L[a].hub === "on" ? "counting" : "not counting"}</span></span></div>`;
+  const per = L.shift
+    ? `<span class="ss-ph">${esc(L.phase)}</span><span class="ss-sep1"> · </span><span class="ss-sh">${esc(L.shift)}</span>`
+    : `<span class="ss-ph">${esc(L.phase)}</span>`;
+  return `${al("red")}<div class="ss-mid"><span class="ss-clock" title="Match clock">${L.clock}</span><span class="ss-per${L.shift ? " has-shift" : ""}">${per}</span></div>${al("blue")}`;
+}
+
+// what the strip does not say: fuel counted so far out of the total, and the estimated split when there is one
+export function fuelDetailHtml(L) {
+  const al = (a) => {
+    const v = L[a], sp = v.split;
+    return `<div class="fd ${a}"><span class="fd-h">${a === "red" ? "Red" : "Blue"} fuel</span> <b>${v.fuel}</b><span class="dim">/${v.target}</span>` +
+      (sp ? `<span class="fd-split dim" title="HP = human player">est. split: robots ${sp.robots} · HP ${sp.hp} · unattributed ${sp.unattr}</span>` : "") + `</div>`;
+  };
+  return al("red") + al("blue");
+}
+
+function fmtN(v) { return Number.isFinite(v) && v >= 0 ? String(v) : "–"; }
+function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(1, x)))); for (const k of [1, 2, 5, 10]) if (k * p >= x) return k * p; return 10 * p; }
+function lastFinite(arr, bad = NaN) { for (let i = arr.length - 1; i >= 0; i--) if (Number.isFinite(arr[i]) && arr[i] !== bad) return arr[i]; return null; }
+function stepLine(g, arr, X, Y, color, lw, skipNeg = false) {
+  g.save(); g.strokeStyle = color; g.lineWidth = lw; g.lineJoin = "round"; g.beginPath();
+  let prev = null, on = false;
+  for (let i = 0; i < arr.length; i++) {
+    const v = arr[i];
+    if (!Number.isFinite(v) || (skipNeg && v < 0)) { on = false; prev = null; continue; }
+    if (!on) { g.moveTo(X(i), Y(v)); on = true; prev = v; continue; }
+    if (v !== prev) { g.lineTo(X(i), Y(prev)); g.lineTo(X(i), Y(v)); prev = v; }
+    else if (i === arr.length - 1 || !Number.isFinite(arr[i + 1]) || (skipNeg && arr[i + 1] < 0)) g.lineTo(X(i), Y(v));
+  }
+  g.stroke(); g.restore();
+}
+
+
+
+// ------------------------------------------------------------------ video overlay (shared by Playback and Auto)
+// Draws boxes, trails, markers, shooting rays, labels and (optionally) launch flights for frame f on a canvas sized
+// to the video box (w x h css px; scale w / 1920). Returns the markers [{s, x, y, coasted, top}] for hit-testing.
+export function drawVideoOverlay(ctx, w, h, m, f, { layers, visible = () => true, selected = null }) {
+  const S = w / SRC_W, sel = selected;
+  const trailN = Math.round((STYLE.trail_s || 2) * m.fps);
+  const marks = [], labels = [];
+  if (layers.flights) drawFlights(ctx, S, m, f, visible, sel);
+  for (const s of SLOTS) {
+    if (!visible(s)) continue;
+    const cur = trackAt(m, s, f);
+    if (!cur || !Number.isFinite(cur.u)) continue;
+    ctx.globalAlpha = sel && sel !== s ? 0.4 : 1;
+    if (layers.trails) {
+      const pts = [];
+      for (let k = f - trailN; k <= f; k++) {
+        const t = trackAt(m, s, k);
+        pts.push(t && Number.isFinite(t.u) ? [t.u * S, t.v * S, t.coasted] : null);
+      }
+      drawTrail(ctx, pts, slotColor(s), Math.max(2, 3 * S * 1.4), 150 * S);
+    }
+    const b = cur.box;
+    let top = null;
+    if (b.every(Number.isFinite)) {
+      top = b[1] * S;
+      if (layers.boxes) {
+        ctx.lineWidth = sel === s ? 3 : 2; ctx.strokeStyle = allianceColor(s[0] === "R" ? "red" : "blue");
+        ctx.strokeRect(b[0] * S, b[1] * S, (b[2] - b[0]) * S, (b[3] - b[1]) * S);
+      }
+    }
+    marks.push({ s, x: cur.u * S, y: cur.v * S, coasted: cur.coasted, top });
+    ctx.globalAlpha = 1;
+  }
+  const size = Math.max(5, 8 * S * 1.35);
+  for (const k of marks) {
+    ctx.globalAlpha = sel && sel !== k.s ? 0.45 : 1;
+    if (layers.shooting && shootingAt(m, k.s, f)) {
+      drawRays(ctx, k.x, k.y, size * 2.1, size * 3.3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : STYLE.shoot_color, Math.max(2, size * 0.3));
+    }
+    if (sel === k.s) {
+      ctx.save(); ctx.beginPath(); ctx.arc(k.x, k.y, size * 2.6, 0, Math.PI * 2);
+      ctx.lineWidth = 2.5; ctx.strokeStyle = "#fff"; ctx.shadowColor = "#000"; ctx.shadowBlur = 4; ctx.stroke(); ctx.restore();
+    }
+    drawMarker(ctx, k.x, k.y, k.s, size, { coasted: k.coasted, ring: size * 1.8 });
+    ctx.globalAlpha = 1;
+  }
+  if (layers.labels) {
+    const fs = Math.max(10, Math.min(16, 15 * S * 1.2));
+    for (const k of marks) {
+      const t = teamShort(m.meta, k.s), sz = labelSize(ctx, t, fs);
+      const ty = (k.top !== null ? Math.max(k.top, k.y - 60 * S) : k.y - 18 * S) - sz.h - 3;
+      labels.push({ s: k.s, text: t, coasted: k.coasted, x: k.x - sz.w / 2, y: ty, w: sz.w, h: sz.h, anchor: [k.x, k.y] });
+    }
+    const obst = marks.map((k) => ({ x: k.x - size * 1.9, y: k.y - size * 1.9, w: size * 3.8, h: size * 3.8 }));
+    const placed = placeLabels(labels, obst, [0, 0, w, Math.min(h, 540 * S)]);
+    labels.forEach((L, i) => {
+      const p = placed[i];
+      ctx.globalAlpha = sel && sel !== L.s ? 0.5 : 1;
+      if (Math.abs(p.x - L.x) > 4 || Math.abs(p.y - L.y) > 4) {
+        const qx = p.x + p.w / 2, qy = p.y + (p.y + p.h < L.anchor[1] ? p.h : 0);
+        ctx.save(); ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(20,20,20,0.85)"; ctx.beginPath(); ctx.moveTo(qx, qy); ctx.lineTo(...L.anchor); ctx.stroke();
+        ctx.lineWidth = 1.75; ctx.strokeStyle = slotColor(L.s); ctx.stroke(); ctx.restore();
+      }
+      drawLabel(ctx, L.text, p.x, p.y, L.s, L.coasted, fs);
+      ctx.globalAlpha = 1;
+    });
+  }
+  return marks;
+}
+
+function drawFlights(ctx, S, m, f, visible, selected) {
+  const L = m.launches;
+  let lo = 0, hi = L.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (L[mid].launch_frame < f - 300) lo = mid + 1; else hi = mid; }
+  ctx.save();
+  for (let i = lo; i < L.length && L[i].launch_frame <= f; i++) {
+    const l = L[i], end = (l.end_frame ?? l.launch_frame) + Math.round(m.fps * 0.3);
+    if (f > end || !Number.isFinite(l.u0) || !Number.isFinite(l.u1)) continue;
+    const who = l.slot || null;
+    if (who && !visible(who)) continue;
+    const col = who ? slotColor(who) : (l.best_slot || "").startsWith("HP") ? "#d9d9d9" : STYLE.shoot_color;
+    const span = Math.max(1, (l.end_frame ?? l.launch_frame) - l.launch_frame);
+    const k = Math.min(1, (f - l.launch_frame) / span);
+    const x0 = l.u0 * S, y0 = l.v0 * S, x1 = l.u1 * S, y1 = l.v1 * S;
+    ctx.globalAlpha = selected && who !== selected ? 0.3 : 0.9;
+    ctx.setLineDash(who ? [] : [4, 4]);
+    ctx.lineWidth = 1.5; ctx.strokeStyle = col;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = STYLE.shoot_color; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = "#141414"; ctx.stroke();
+  }
+  ctx.restore();
+}

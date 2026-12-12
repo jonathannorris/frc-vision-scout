@@ -1,0 +1,1757 @@
+"""Batch runner: the whole pipeline over many matches, unattended, resumable.
+
+    uv run python -m frc_tracker.batch prepare 2026onham --quals-only     # match.json for every NAS video of the event
+    uv run python -m frc_tracker.batch run 2026onham --quals-only         # all stages, no review videos
+    uv run python -m frc_tracker.batch run --matches 2026onham_qm5 2026onham_qm6 --until calibration
+    uv run python -m frc_tracker.batch status 2026onham                   # verdicts and timings
+    uv run python -m frc_tracker.batch approve-calibration 2026onham_qm40 # a person looked at a new camera position
+    (same as: uv run frc-tracker batch ...)
+Offseason events (TBA event type in the cache data/tba) are skipped by prepare and run: config.event_excluded;
+FRC_INCLUDE_OFFSEASON=1 includes them again.
+
+Videos are read in place from the NAS archive (--nas, FRC_NAS_DIR, or the first existing of NAS_CANDIDATES):
+<nas>/<event_key> - <name>/<tba_match_key>.<ext>, listed with its TBA match key and YouTube id in
+<nas>/manifest_all.csv. Nothing is ever written there. Match ids are full TBA match keys (2026onham_qm22). Teams and
+official fuel come from the TBA cache in data/tba/ (event__<event>__matches.json); no network, no TBA key.
+
+Stages per match (status in data/out/<match>/status.json, one record per stage):
+  precheck     layout check on ~10 frames: 1920x1080, split view (field camera on top, seam at row ~540) and the
+               score bar -> verdict layout_unsupported / no_bar instead of garbage
+  overlay      score bar (overlay.py); no match start/end -> verdict no_bar
+  calibration  reuse a calibrated match of the same event (nearest in match order whose check passes: hub AprilTags
+               within 2 px, image shift under 1 px; field.reuse_check), else a fresh automatic calibration
+               (field_landmarks.build_auto + field.run) marked as a NEW CAMERA POSITION that a person must look at
+               (verdict needs_calibration_review until `approve-calibration`); later matches can reuse it
+  detect       robot detector in ONE long-lived process (model loaded once, matches queued); band from match.json
+               detect_band, else from the calibration (detect.band_rows)
+  identify     OPT-IN (--identity or FRC_IDENTITY_AUTO=1): automatic team reads (identity.py) in the same GPU process
+               right after the match's detect; FRC_IDENTITY_WINDOWS defaults to few4 and FRC_IDENTITY_FAST to 1
+               (shared cross-attention, ~1.35x, same tracks); track then uses the reads
+               (identity.json). Needs `transformers` and the TrOCR model in the Hugging Face cache (HF_HOME; offline)
+  track, shots, fuel   as `frc-tracker run`
+  figures      render.py figures only (no review.mp4)
+  export       dashboard JSON (dashboard_export.export_match; TBA cache and YouTube title cache only, offline)
+  trim         shrink files a batch does not need (--trim; appearance.npz is always kept)
+CPU stages run in a pool of --workers processes (default 3; track needs up to ~1 GB each); detection runs in one
+separate process. Re-running skips stages recorded ok (or whose outputs already existed: "adopted"), retries failed
+ones, and re-runs everything downstream of a re-run stage. --force / --from STAGE re-run on purpose.
+
+Per event (data/work/batch/events/<event>/): status.jsonl and status.csv (one row per match), cameras.json (which
+matches share a camera position), videos.csv (from prepare), batch.log.
+Verdicts: ok_no_identity (all stages done; no bumper reads, so slots R1..B3 have no team), ok (with identities),
+with --identity: ok_auto_identity (identity.json needs no check) or needs_identity_check (flags = its reasons),
+needs_calibration_review, needs_calibration (reuse refused and automatic calibration off / failed limit),
+layout_unsupported, no_bar, failed:<stage>, interrupted:<stage> (the batch was stopped during it),
+incomplete:<stage> (stopped by --until or not reached yet).
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import csv
+import json
+import os
+import re
+import sys
+import time
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import config as cfg
+from .config import OUT_DIR, WORK_DIR
+
+NAS_CANDIDATES = (Path("/home/deck/nas/Backup/FRC 2026 Match Videos"), Path("/Volumes/Backup/FRC 2026 Match Videos"))
+STAGES = ("precheck", "overlay", "calibration", "detect", "track", "shots", "fuel", "figures", "export", "trim")
+# with automatic team identification on (--identity / FRC_IDENTITY_AUTO=1): "identify" between detect and track
+STAGES_ID = STAGES[:4] + ("identify",) + STAGES[4:]
+PRE_STAGES = ("precheck", "overlay", "calibration")
+POST_STAGES = ("track", "shots", "fuel", "figures", "export", "trim")
+GPU_KINDS = ("detect", "identify")   # tasks of the single long-lived GPU process
+# a stage re-runs when one of these ran (or re-ran) in this batch invocation
+DEPENDS = {"precheck": (), "overlay": (), "calibration": (), "detect": ("calibration",),
+           "identify": ("overlay", "detect"),
+           "track": ("overlay", "calibration", "detect", "identify"), "shots": ("overlay", "calibration", "track"),
+           "fuel": ("overlay", "track", "shots"), "figures": ("overlay", "track", "shots", "fuel"),
+           "export": ("overlay", "track", "shots", "fuel"), "trim": ("track", "export")}
+DONE = ("ok", "adopted")
+LEVEL_ORDER = {"qm": 0, "ef": 1, "qf": 2, "sf": 3, "f": 4}
+SHORT_RE = re.compile(r"^(qm|ef|qf|sf|f)(\d+)(?:m(\d+))?$")
+SEAM_MIN = 3.0          # precheck: row-difference peak at the split (rows 535-549) / median row difference
+BAR_SHARE_MIN = 0.3     # precheck: share of sampled mid-video frames showing the score bar
+TRACEBACK_LINES = 15
+
+
+def identity_enabled() -> bool:
+    """Automatic team identification for this batch (identity.enabled(): FRC_IDENTITY_AUTO=1; `run --identity`
+    sets it). Off: no identify stage and every output as without it."""
+    return os.environ.get("FRC_IDENTITY_AUTO", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def stages_of(st: dict) -> tuple:
+    """The stage list of a match's status: with identify when that stage was ever recorded for it."""
+    return STAGES_ID if "identify" in st.get("stages", {}) else STAGES
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def event_dir(ek: str) -> Path:
+    return WORK_DIR / "batch" / "events" / ek
+
+
+def match_batch_dir(m: str) -> Path:
+    d = WORK_DIR / m / "batch"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def event_of(m: str) -> str:
+    return m.split("_", 1)[0]
+
+
+def match_order_key(m: str) -> tuple:
+    short = m.split("_", 1)[1] if "_" in m else m
+    g = SHORT_RE.match(short)
+    if not g:
+        return (event_of(m), 9, 0, 0, short)
+    lvl, a, b = g.group(1), int(g.group(2)), int(g.group(3) or 0)
+    return (event_of(m), LEVEL_ORDER[lvl], a if lvl != "qm" else 0, b if lvl != "qm" else a, short)
+
+
+def write_json_atomic(path: Path, obj) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    tmp.write_text(json.dumps(obj, indent=1, default=_json_default))
+    tmp.replace(path)
+
+
+def _json_default(o):
+    try:
+        import numpy as np
+
+        if isinstance(o, np.generic):
+            return o.item()
+        if isinstance(o, np.ndarray):
+            return o.tolist()
+    except ImportError:
+        pass
+    return str(o)
+
+
+def read_json(path: Path, default=None):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+# ============================================================================ NAS manifest and match.json
+def nas_root(arg: str | None = None) -> Path | None:
+    for c in (arg, os.environ.get("FRC_NAS_DIR")):
+        if c:
+            return Path(c)
+    return next((c for c in NAS_CANDIDATES if (c / "manifest_all.csv").exists()), None)
+
+
+def read_manifest(root: Path) -> list[dict]:
+    with open(root / "manifest_all.csv", newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def event_rows(root: Path, ek: str, quals_only: bool) -> list[dict]:
+    rows = [r for r in read_manifest(root) if r["event_key"] == ek and r.get("status", "").startswith("done")
+            and (not quals_only or r["comp_level"] == "qm")]
+    return sorted(rows, key=lambda r: match_order_key(r["match_key"]))
+
+
+def tba_event_matches(ek: str) -> dict[str, dict]:
+    """TBA match records of the event from the on-disk cache (tba.py writes it; never fetched here)."""
+    from .tba import CACHE_DIR
+
+    c = read_json(CACHE_DIR / f"event__{ek}__matches.json", {}) or {}
+    return {m["key"]: m for m in (c.get("data") or []) if isinstance(m, dict) and m.get("key")}
+
+
+BATCH_DOC = ("Per-match input written by frc_tracker.batch prepare: teams (station order) and official (TBA hubScore "
+             "autoCount / teleopCount) from the TBA cache data/tba/event__<event>__matches.json; youtube_id and "
+             "source_video from the NAS manifest_all.csv. Existing values are never changed by prepare. "
+             "calibration_from is set by the batch run after each calibration decision to the match whose "
+             "calibration was reused (removed when the match gets its own fit; a different earlier value is kept as "
+             "calibration_from_before).")
+
+
+def match_json_from(row: dict, tm: dict | None) -> dict:
+    from .tba import tba_match_input
+
+    d = {"_doc": BATCH_DOC, "event_key": row["event_key"], "tba_match_key": row["match_key"]}
+    if tm:
+        d.update(tba_match_input(tm))
+        d["_official_source"] = ("TBA cache " + f"event__{row['event_key']}__matches.json score_breakdown.<alliance>."
+                                 "hubScore autoCount / teleopCount" if "official" in d else
+                                 "TBA cache has no score breakdown for this match: no official")
+    yid = row.get("youtube_id") or ""
+    if re.match(r"^[A-Za-z0-9_-]{11}$", yid):
+        d["youtube_id"] = yid
+    d["source_video"] = row.get("file_name")
+    return d
+
+
+def fill_match_json(m: str, new: dict) -> tuple[str, list[str]]:
+    """Write OUT_DIR/<m>/match.json, or add only the keys an existing one lacks. Returns (action, differences)."""
+    from .tba import dump_match_json
+
+    p = OUT_DIR / m / "match.json"
+    if not p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(dump_match_json(new))
+        return "written", []
+    have = json.loads(p.read_text())
+    diffs = [f"{k}: match.json {json.dumps(have[k])} vs generated {json.dumps(new[k])}"
+             for k in ("event_key", "tba_match_key", "teams", "official", "youtube_id")
+             if k in have and k in new and have[k] != new[k]]
+    add = {k: v for k, v in new.items() if k not in have and not k.startswith("_doc")}
+    if add:
+        p.write_text(dump_match_json({**have, **add}))
+        return "filled " + ",".join(sorted(add)), diffs
+    return "unchanged", diffs
+
+
+def prepare(ek: str, root: Path, quals_only: bool, only: list[str] | None = None, log=print) -> list[str]:
+    rows = event_rows(root, ek, quals_only)
+    if only:
+        rows = [r for r in rows if r["match_key"] in only]
+    tba = tba_event_matches(ek)
+    if not tba:
+        log(f"{ek}: WARNING no TBA cache data/tba/event__{ek}__matches.json: match.json without teams/official")
+    out, vids = [], []
+    for r in rows:
+        m = r["match_key"]
+        vp = cfg.nas_video_path(m, root)
+        action, diffs = fill_match_json(m, match_json_from(r, tba.get(m)))
+        if m not in tba:
+            diffs.append("not in the TBA cache")
+        log(f"  {m}: match.json {action}; video {vp if vp else 'NOT FOUND on the NAS'}"
+            + "".join(f"\n    DIFFERENT {d}" for d in diffs))
+        vids.append({"match": m, "video": str(vp) if vp else "", "bytes": vp.stat().st_size if vp else "",
+                     "manifest_fps": r.get("fps"), "manifest_duration_s": r.get("duration_s"),
+                     "youtube_id": r.get("youtube_id"), "teams_from_tba": m in tba})
+        out.append(m)
+    ed = event_dir(ek)
+    ed.mkdir(parents=True, exist_ok=True)
+    if vids:
+        with open(ed / "videos.csv", "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=list(vids[0]))
+            w.writeheader()
+            w.writerows(vids)
+    log(f"{ek}: {len(out)} matches prepared ({'qualifications only' if quals_only else 'all levels'}); "
+        f"video list {ed / 'videos.csv'}")
+    return out
+
+
+# ============================================================================ status
+def status_path(m: str) -> Path:
+    return OUT_DIR / m / "status.json"
+
+
+def load_status(m: str) -> dict:
+    st = read_json(status_path(m)) or {}
+    st.setdefault("match", m)
+    st.setdefault("event_key", event_of(m))
+    st.setdefault("stages", {})
+    st.setdefault("info", {})
+    return st
+
+
+def save_status(st: dict) -> None:
+    st["updated_at"] = now()
+    write_json_atomic(status_path(st["match"]), st)
+
+
+def stage_outputs(m: str, stage: str) -> list[Path]:
+    from . import cli
+
+    if stage in ("overlay", "detect", "identify", "track", "shots", "fuel"):
+        return cli.stage_outputs(stage, m)
+    if stage == "calibration":
+        return [OUT_DIR / m / "calibration.json"]
+    if stage == "figures":
+        return cli.stage_outputs("render", m, video=False)
+    if stage == "export":
+        from .dashboard_export import DASH_DIR
+
+        return [DASH_DIR / m / "meta.json"]
+    return []
+
+
+def stage_done(st: dict, stage: str) -> bool:
+    rec = st["stages"].get(stage)
+    outs = stage_outputs(st["match"], stage)
+    have = bool(outs) and all(p.exists() for p in outs)
+    if rec and rec.get("status") in DONE:
+        if (rec.get("result") or {}).get("partial"):
+            return False   # --detect-stop debug run: never counts as done
+        return have or not outs
+    if rec is None and have and stage not in ("precheck", "trim"):
+        st["stages"][stage] = {"status": "adopted", "at": now(), "note": "outputs existed before the batch ran it"}
+        return True
+    return False
+
+
+def stage_rec(status: str, t0: float, **kw) -> dict:
+    return {"status": status, "seconds": round(time.time() - t0, 1), "at": now(), **kw}
+
+
+def failure_rec(t0: float, e: BaseException) -> dict:
+    tb = traceback.format_exception(type(e), e, e.__traceback__)
+    tail = "".join(tb).rstrip().splitlines()[-TRACEBACK_LINES:]
+    msg = str(e) if not isinstance(e, SystemExit) else str(e.code)
+    return stage_rec("failed", t0, error=f"{type(e).__name__}: {msg}"[:1500], traceback_tail=tail)
+
+
+@contextlib.contextmanager
+def match_log(m: str, what: str):
+    """Send this task's stdout/stderr to data/work/<m>/batch/log.txt (parallel workers would interleave)."""
+    path = match_batch_dir(m) / "log.txt"
+    with open(path, "a", buffering=1) as fh:
+        fh.write(f"\n===== {now()} {what} (pid {os.getpid()})\n")
+        with contextlib.redirect_stdout(fh), contextlib.redirect_stderr(fh):
+            yield fh
+
+
+def run_stage_fn(name: str, fn, results: dict) -> bool:
+    """Run one stage function; record ok / failed (with traceback tail) in results[name]. True if ok."""
+    t0 = time.time()
+    print(f"--- {name} {now()}", flush=True)
+    try:
+        r = fn()
+        results[name] = stage_rec("ok", t0, **({"result": r} if r is not None else {}))
+        return True
+    except KeyboardInterrupt:
+        raise
+    except BaseException as e:   # noqa: BLE001 - SystemExit from cli.check_inputs, anything from a stage
+        traceback.print_exc()
+        results[name] = failure_rec(t0, e)
+        return False
+
+
+# ============================================================================ precheck (layout)
+def layout_check(m: str, n: int = 10) -> dict:
+    """Read n frames spread over the middle of the video: resolution, the split between the field camera (top) and
+    the hub close-ups (bottom) at row ~540 (a sharp seam: peak of the mean row-to-row difference in rows 535-549
+    against its median over the frame), and the score bar (overlay.bar_visible)."""
+    import cv2
+    import numpy as np
+
+    from .overlay import bar_visible
+
+    vp = cfg.video_path(m)
+    if not vp.exists():
+        raise FileNotFoundError(f"no video for {m}: {vp} (local video folder, or FRC_NAS_DIR / --nas)")
+    cap = cv2.VideoCapture(str(vp))
+    fps, nfr = cap.get(cv2.CAP_PROP_FPS), int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    seams, bars = [], []
+    if (w, h) == (1920, 1080) and nfr > 0:
+        for frac in np.linspace(0.2, 0.8, n):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(nfr * frac))
+            ok, f = cap.read()
+            if not ok:
+                continue
+            g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(np.float32)
+            d = np.abs(np.diff(g, axis=0)).mean(1)
+            seams.append(float(d[535:550].max() / (np.median(d) + 1e-6)))
+            bars.append(bool(bar_visible(f)))
+    cap.release()
+    info = {"video": str(vp), "bytes": vp.stat().st_size, "native_fps": round(fps, 4), "native_frames": nfr,
+            "width": w, "height": h, "frame_step": cfg.video_frame_step(m),
+            "seam_ratio_median": round(float(np.median(seams)), 2) if seams else None,
+            "bar_share": round(float(np.mean(bars)), 2) if bars else None, "frames_sampled": len(seams)}
+    if (w, h) != (1920, 1080):
+        info.update(layout="layout_unsupported", reason=f"resolution {w}x{h}, not 1920x1080")
+    elif not seams:
+        info.update(layout="layout_unsupported", reason="no frame could be read")
+    elif info["seam_ratio_median"] < SEAM_MIN:
+        info.update(layout="layout_unsupported", reason=f"no split field view (seam ratio {info['seam_ratio_median']}"
+                                                        f" < {SEAM_MIN}): one camera over the whole frame?")
+    elif info["bar_share"] < BAR_SHARE_MIN:
+        info.update(layout="no_bar", reason=f"score bar in {info['bar_share']:.0%} of sampled frames (< "
+                                            f"{BAR_SHARE_MIN:.0%}): another broadcast graphic or layout")
+    else:
+        info.update(layout="ok", reason=None)
+    return info
+
+
+# ============================================================================ worker tasks (run in pool processes)
+def _worker_init(env: dict) -> None:
+    os.environ.update({k: str(v) for k, v in env.items() if v is not None})
+
+
+def task_pre(m: str, todo: list[str], measure: bool) -> dict:
+    """precheck / overlay / calibration measurement (the video pass of the reuse check) for one match."""
+    res: dict = {}
+    info: dict = {}
+    with match_log(m, f"pre {todo} measure={measure}"):
+        if "precheck" in todo:
+            def pre():
+                r = layout_check(m)
+                info["video"] = r
+                return {"layout": r["layout"], "reason": r["reason"]}
+            if not run_stage_fn("precheck", pre, res) or res["precheck"]["result"]["layout"] != "ok":
+                return {"stages": res, "info": info}
+        if "overlay" in todo:
+            def ov():
+                from . import overlay
+
+                overlay.run(m)
+                ev = overlay.load_summary(m)["events"]
+                return {"events": ev}
+            if not run_stage_fn("overlay", ov, res):
+                return {"stages": res, "info": info}
+        if measure:
+            def meas():
+                import numpy as np
+
+                from . import field
+
+                t = field.reuse_measure(m)
+                np.savez_compressed(match_batch_dir(m) / "reuse_measure.npz", early_median=t["early_median"],
+                                    frames_sampled=t["frames_sampled"], step=t["step"], shift_frames=t["shift_frames"],
+                                    **{f"tag_{k}": v for k, v in t["tag_centres"].items()})
+                return {"tags_seen": {str(k): len(v) for k, v in t["tag_centres"].items()},
+                        "frames_sampled": t["frames_sampled"], "shift_frames": t["shift_frames"]}
+            run_stage_fn("calibration_measure", meas, res)
+    return {"stages": res, "info": info}
+
+
+def load_measure(m: str) -> dict | None:
+    import numpy as np
+
+    p = match_batch_dir(m) / "reuse_measure.npz"
+    if not p.exists():
+        return None
+    z = np.load(p)
+    return dict(match_id=m, step=int(z["step"]), frames_sampled=int(z["frames_sampled"]),
+                early_median=z["early_median"],
+                shift_frames=(str(z["shift_frames"]) if "shift_frames" in z.files
+                              else "video start: first 12 sampled frames"),
+                tag_centres={int(k[4:]): z[k] for k in z.files if k.startswith("tag_")})
+
+
+def task_autocal(m: str, pin: str | None = None) -> dict:
+    """Fresh automatic calibration: field_landmarks.build_auto (AprilTags + automatic line traces; landmark_picks.json if
+    present) unless landmarks.json already exists, then field.run. Marked for review.
+
+    pin: a trusted fit of the same event (hand fit or approved automatic fit). The new fit then holds that camera's
+    centre, lens distortion, aspect and principal point and solves only aim and focal length (the broadcast camera
+    stays on its mount; re-aimed / re-zoomed views). If the pinned fit is refused (field.check_camera: e.g. the residual
+    is too large because the camera did move), a first fit (camera position search) is tried instead and the record
+    says how far its camera is from the pinned position. Without pin: a first fit. A refused fit leaves no
+    calibration.json: stage status needs_calibration (verdict needs_calibration) with the reasons."""
+    res: dict = {}
+    t0 = time.time()
+    with match_log(m, "automatic calibration" + (f" pinned to {pin}" if pin else "")):
+        from . import field, field_landmarks
+
+        od = cfg.out_dir(m)
+        lm = od / "landmarks.json"
+        attempts = []
+        try:
+            if lm.exists():
+                tries = [("existing landmarks.json", None)]
+            else:
+                tries = ([("pinned to " + pin, pin)] if pin else []) + [("first fit (camera position search)", None)]
+            c = None
+            for label, src in tries:
+                try:
+                    if label != "existing landmarks.json":
+                        trusted = field.load_calibration(src).camera if src else None
+                        field_landmarks.build_auto(m, trusted=trusted, trusted_source=src)
+                    c = field.run(m)
+                    attempts.append({"fit": label, "result": "ok"})
+                    break
+                except field.CalibrationRefused as e:
+                    attempts.append({"fit": label, "result": "refused", "reason": str(e)})
+                    rf = od / "calibration_refused.json"
+                    if src and rf.exists():   # keep the refused pinned fit apart from a later first fit's
+                        rf.replace(od / "calibration_refused_pinned.json")
+                    print(f"refused: {e}", flush=True)
+            if c is None:
+                if lm.exists() and tries[0][0] != "existing landmarks.json":   # a re-run starts afresh
+                    lm.replace(od / "landmarks_refused.json")
+                res["calibration"] = stage_rec("needs_calibration", t0, attempts=attempts,
+                                               error="automatic calibration refused: " + " | ".join(
+                                                   a["reason"] for a in attempts if a.get("reason")))
+                return {"stages": res}
+            fs = c["fit_summary"]["all"]
+            pinned = c.get("pinned_to")
+            rec = {"method": f"batch automatic calibration ({attempts[-1]['fit']})",
+                   "needs_review": True, "approved": False, "at": now(),
+                   "camera_position_m": c["camera"]["camera_position_m"], "fx": c["camera"]["fx"],
+                   "pinned_to": pinned.get("source") if pinned else None,
+                   "residual_px": fs.get("residual_px"), "heldout_px": fs.get("heldout_px"),
+                   "camera_check": c.get("camera_check"), "attempts": attempts,
+                   "look_at": [str(od / "calibration_overlay.png"), str(od / "calibration_topdown.png")]}
+            if pin and not pinned:
+                import numpy as np
+                pc = field.load_calibration(pin).camera.center
+                rec["moved_from_pinned_m"] = round(float(np.linalg.norm(np.asarray(c["camera"]["camera_position_m"]) - pc)), 3)
+            write_json_atomic(od / "calibration_batch.json", rec)
+            res["calibration"] = stage_rec("ok", t0, result={
+                "source": "auto_fit", "root": m, "pinned_to": rec["pinned_to"],
+                **{k: rec[k] for k in ("method", "camera_position_m", "residual_px", "heldout_px")}})
+        except KeyboardInterrupt:
+            raise
+        except BaseException as e:  # noqa: BLE001
+            traceback.print_exc()
+            res["calibration"] = failure_rec(t0, e)
+    return {"stages": res}
+
+
+_DET = None
+
+
+def task_detect(m: str, stop: int | None) -> dict:
+    """In the single detection process: the detector is built at the first task and reused for every match."""
+    res: dict = {}
+    with match_log(m, "detect"):
+        def det():
+            global _DET
+            from . import detect
+
+            if _DET is None:
+                _DET = detect.YoloRobotDetector()
+                print("detector:", _DET.settings, flush=True)
+            band = detect.detect_band(m)
+            t = time.time()
+            detect.run(m, det=_DET, stop=stop)
+            n = detection_stats(m)
+            lr = detect.LAST_RUN if detect.LAST_RUN.get("match") == m else {}
+            return {"band": list(band), "band_source": band_source(m), "settings": _DET.settings,
+                    **({"partial": f"frames < {stop} only (--detect-stop)"} if stop else {}),
+                    "seconds_network_and_decode": round(time.time() - t, 1),
+                    "frames_read": lr.get("frames"), "ms_per_frame": lr.get("ms_per_frame"), **n}
+        run_stage_fn("detect", det, res)
+    return {"stages": res}
+
+
+def task_identify(m: str) -> dict:
+    """In the same GPU process, after detect: automatic team reads (identity.run; the reader model stays loaded
+    across matches next to the detector). Outputs auto_reads.json + auto_read_scores.csv; track reads them."""
+    res: dict = {}
+    with match_log(m, "identify"):
+        def ident():
+            from . import cli, identity
+
+            cli.check_inputs("identify", m)
+            doc = identity.run(m, force=True)
+            tm = doc.get("timing_s") or {}
+            out = {k: doc.get(k) for k in ("crops", "windows_scored", "n_reads", "reads_per_team", "device", "dtype",
+                                            "peak_vram_gib")}
+            out["settings"] = doc.get("settings")
+            out["timing_s"] = {k: tm.get(k) for k in ("total", "model_calls_s", "decode_and_crop",
+                                                      "model_load_first_match")}
+            try:   # whole process (detector + reader), as the driver sees it
+                import torch
+
+                if torch.cuda.is_available():
+                    out["process_peak_reserved_gib"] = round(torch.cuda.max_memory_reserved() / 2 ** 30, 2)
+            except Exception:  # noqa: BLE001
+                pass
+            return out
+        run_stage_fn("identify", ident, res)
+    return {"stages": res}
+
+
+def band_source(m: str) -> str:
+    from .detect import band_from_env
+
+    if cfg.load_match_info(m).get("detect_band") is not None:
+        return "match.json detect_band"
+    if band_from_env() and (OUT_DIR / m / "calibration.json").exists():
+        return "calibration (detect.band_rows)"
+    return "default rows 176-496"
+
+
+def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batch: bool) -> dict:
+    res: dict = {}
+    with match_log(m, f"post {todo}"):
+        from . import cli
+
+        def track():
+            from . import track as T
+
+            cli.check_inputs("track", m)
+            T.run(m)
+            return track_stats(m)
+
+        def shots():
+            from . import shots as S
+
+            cli.check_inputs("shots", m)
+            S.run(m)
+            return shots_stats(m)
+
+        def fuel():
+            from . import fuel as F
+
+            cli.check_inputs("fuel", m)
+            F.run(m)
+            return fuel_stats(m)
+
+        def figures():
+            from . import render
+
+            cli.check_inputs("render", m)
+            render.run(m, video=False)
+
+        def export():
+            from . import dashboard_export as D
+            from . import tba as TBA
+
+            client = TBA.Client(key_file=None, offline=True)   # cache only: never reads .tba_key, no requests
+            ev = D.fetch_tba([m], client)
+            r = D.export_match(m, retries=3, wait=5.0, tba_events=ev, yt=D.YouTubeTitles(offline=True))
+            return {"bytes": r["bytes"], "warnings": r["warnings"][:10], "tba_status": r["tba_status"],
+                    "youtube": (r.get("youtube") or {}).get("id")}
+
+        fns = {"track": track, "shots": shots, "fuel": fuel, "figures": figures, "export": export,
+               "trim": lambda: trim_match(m, trim, ran_track=track_by_batch)}
+        for st in POST_STAGES:
+            if st not in todo or (st == "export" and not export_ok):
+                continue
+            if not run_stage_fn(st, fns[st], res):
+                break
+    return {"stages": res}
+
+
+# ============================================================================ per-stage numbers for status.json
+def detection_stats(m: str) -> dict:
+    import pandas as pd
+
+    d = pd.read_csv(OUT_DIR / m / "detections.csv")
+    ev = (read_json(OUT_DIR / m / "overlay_summary.json", {}) or {}).get("events", {})
+    a, b = ev.get("match_start"), ev.get("match_end")
+    inm = d[(d.frame >= a) & (d.frame < b)] if a is not None and b is not None else d
+    nfr = (b - a) if a is not None and b is not None else max(1, d.frame.nunique())
+    return {"detections": int(len(d)), "detections_conf_ge_0.3": int((d.conf >= 0.3).sum()),
+            "frames_with_detections": int(d.frame.nunique()),
+            "per_match_frame_conf_ge_0.3": round(float((inm.conf >= 0.3).sum()) / max(1, nfr), 2),
+            "red_blue_conf_ge_0.3": [int(((inm.conf >= 0.3) & (inm.alliance == al)).sum()) for al in ("red", "blue")]}
+
+
+def track_stats(m: str) -> dict:
+    import pandas as pd
+
+    rep = read_json(OUT_DIR / m / "track_report.json", {}) or {}
+    pl = rep.get("pipeline_log", {})
+    cov = (rep.get("coverage") or {}).get("per_slot", {})
+    t = pd.read_csv(OUT_DIR / m / "tracks.csv", usecols=["frame", "slot", "status"])
+    ev = (read_json(OUT_DIR / m / "overlay_summary.json", {}) or {}).get("events", {})
+    fps = float(cfg.match_fps_fraction(m))
+    if ev.get("match_start") is not None and ev.get("match_end") is not None:
+        t = t[(t.frame >= ev["match_start"]) & (t.frame < ev["match_end"])]
+    slots = {}
+    for s, g in t.groupby("slot", sort=False):
+        co = (g.sort_values("frame").status.to_numpy() != "detected")
+        longest = cur = 0
+        for c in co:
+            cur = cur + 1 if c else 0
+            longest = max(longest, cur)
+        slots[s] = {"detected_share_match": round(float(1 - co.mean()), 3) if len(co) else None,
+                    "longest_gap_s": round(longest / fps, 1),
+                    "n_gaps": (cov.get(s) or {}).get("n_gaps")}
+    return {"solver_status": pl.get("milp_status"), "tracklets": pl.get("tracklets"), "slots": slots,
+            "bumper_reads": (pl.get("bumper_reads") or {}).get("n_reads", 0),
+            "min_detected_share": min((v["detected_share_match"] for v in slots.values()
+                                       if v["detected_share_match"] is not None), default=None),
+            "max_gap_s": max((v["longest_gap_s"] for v in slots.values()), default=None)}
+
+
+def shots_stats(m: str) -> dict:
+    rep = read_json(OUT_DIR / m / "shots_report.json", {}) or {}
+    la = rep.get("launches", {})
+    return {"launches": la.get("total"), "by_target": la.get("by_target"), "attributed": la.get("attributed"),
+            "by_slot": la.get("by_slot")}
+
+
+def fuel_stats(m: str) -> dict:
+    rep = read_json(OUT_DIR / m / "fuel_report.json", {}) or {}
+    bvo = rep.get("bar_vs_official") or {}
+    return {al: {k: (bvo.get(al) or {}).get(k) for k in ("bar_total", "official_total", "gap", "bar_auto_at_teleop_start",
+                                                          "official_auto")} for al in ("red", "blue")}
+
+
+# ============================================================================ trim
+def trim_match(m: str, mode: str, ran_track: bool) -> dict:
+    """off: nothing. light: identity_sheet.png -> identity_sheet.jpg (quality 80), drop the tracker scratch
+    (data/work/<m>/track/detections_prepared.csv, tracklets.csv, end_frame_change.csv), the calibration measurement.
+    max: also no identity sheet at all, calibration_topdown.png and field_diagram.png of reused calibrations,
+    data/work/<m>/identity/window_scores.npz.
+    Never touched: appearance.npz (cross-match identity later), auto_reads.json and auto_read_scores.csv (track
+    reads both), every file a stage reads. Files written before the
+    batch (track stage 'adopted') are left alone."""
+    if mode == "off":
+        return {"mode": mode}
+    done, saved = [], 0
+    od, wd = OUT_DIR / m, WORK_DIR / m
+
+    def rm(p: Path):
+        nonlocal saved
+        if p.exists():
+            saved += p.stat().st_size
+            p.unlink()
+            done.append(str(p.name))
+
+    rm(wd / "batch" / "reuse_measure.npz")
+    if ran_track:
+        for f in ("detections_prepared.csv", "tracklets.csv", "end_frame_change.csv"):
+            rm(wd / "track" / f)
+        sheet = od / "identity_sheet.png"
+        if sheet.exists():
+            if mode == "max":
+                rm(sheet)
+            else:
+                import cv2
+
+                img = cv2.imread(str(sheet))
+                if img is not None and cv2.imwrite(str(od / "identity_sheet.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 80]):
+                    saved -= (od / "identity_sheet.jpg").stat().st_size
+                    rm(sheet)
+    if mode == "max" and (read_json(od / "calibration.json", {}) or {}).get("reused_from"):
+        for f in ("calibration_topdown.png", "field_diagram.png"):
+            rm(od / f)
+    if mode == "max":   # identify's raw window scores (studies only); auto_reads.json / auto_read_scores.csv stay
+        rm(wd / "identity" / "window_scores.npz")
+    return {"mode": mode, "removed": done, "bytes_saved": saved}
+
+
+# ============================================================================ calibration policy (main process)
+def calibration_meta(m: str) -> dict | None:
+    """What calibration.json of m is: {"root", "reused_from", "auto", "approved"} or None when there is none."""
+    p = OUT_DIR / m / "calibration.json"
+    if not p.exists():
+        return None
+    import re as _re
+
+    head = p.read_text()
+    mm = _re.search(r'"reused_from":\s*"([^"]+)"', head)
+    src = mm.group(1) if mm else None
+    root = src or m
+    cb = read_json(OUT_DIR / root / "calibration_batch.json", {}) or {}
+    auto, approved = bool(cb.get("needs_review")), bool(cb.get("approved"))
+    # trusted = a hand fit (own fit, no batch record) or an automatic fit a person approved
+    # approved_by: who looked at it (approve-calibration --by; "person" when not given / older approvals)
+    return {"root": root, "reused_from": src, "auto": auto, "approved": approved, "trusted": not auto,
+            "approved_by": (cb.get("approved_by") or "person") if cb.get("approved") else None}
+
+
+def event_roots(ek: str) -> list[str]:
+    """Matches of the event with their own calibration (not a reuse) and a reference image: reuse sources."""
+    out = []
+    if not OUT_DIR.exists():
+        return out
+    for d in OUT_DIR.iterdir():
+        if not d.is_dir() or not (d / "calibration.json").exists() or not (d / "reference_field.png").exists():
+            continue
+        if not (d.name.startswith(ek + "_") or (read_json(d / "match.json", {}) or {}).get("event_key") == ek):
+            continue
+        meta = calibration_meta(d.name)
+        if meta and meta["reused_from"] is None:
+            out.append(d.name)
+    return out
+
+
+def nearest(m: str, roots: list[str], order: dict[str, int]) -> list[str]:
+    def dist(r):
+        if m in order and r in order:
+            return (abs(order[m] - order[r]), order[r])
+        return (10 ** 6, 0)
+    return sorted(roots, key=dist)
+
+
+def trusted_roots(roots: list[str]) -> list[str]:
+    """Roots whose fit is trusted: hand fits and approved automatic fits (calibration_meta "trusted")."""
+    return [r for r in roots if (calibration_meta(r) or {}).get("trusted")]
+
+
+def order_candidates(m: str, roots: list[str], order: dict[str, int], hint: str | None, max_n: int) -> list[str]:
+    """Reuse candidates for m, in preference order: trusted roots first (match.json calibration_from first among them,
+    then nearest in match order), then the untrusted (unapproved automatic) roots (calibration_from first, then
+    nearest). Every trusted root is a candidate; untrusted ones only up to max_n candidates in all. Until 2026-12-05 the
+    nearest passing root won whatever its kind, so 2026onwat qm7-14 took qm6's unapproved automatic fit although the
+    hand fit qm22 passed too, and went to calibration review for nothing."""
+    roots = [r for r in roots if r != m]
+    trusted = set(trusted_roots(roots))
+
+    def ranked(rs):
+        rs = nearest(m, rs, order)
+        return ([hint] if hint in rs else []) + [r for r in rs if r != hint]
+    t = ranked([r for r in roots if r in trusted])
+    u = ranked([r for r in roots if r not in trusted])
+    return t + u[:max(0, max_n - len(t))]
+
+
+def pin_source(m: str, roots: list[str], order: dict[str, int]) -> str | None:
+    """Trusted fit an automatic calibration of m is pinned to (field_landmarks.build_auto trusted=): a hand fit of the
+    event if there is one (nearest in match order), else the nearest approved automatic fit; None = first fit."""
+    t = [r for r in roots if r != m and (calibration_meta(r) or {}).get("trusted")]
+    hand = [r for r in t if not (read_json(OUT_DIR / r / "calibration_batch.json") or {})]
+    for group in (hand, t):
+        if group:
+            return nearest(m, group, order)[0]
+    return None
+
+
+def summarise_check(c: dict) -> dict:
+    sh = c.get("image_shift_vs_source_reference") or {}
+    shift = (sh.get("dx_px") ** 2 + sh.get("dy_px") ** 2) ** 0.5 if sh else None
+    return {"from": c["from_match"], "worst_tag_px": None if c["worst_tag_error_px"] is None else
+            round(c["worst_tag_error_px"], 2), "shift_px": None if shift is None else round(shift, 3),
+            "n_tags": len(c["hub_tags"]), "passed": c["passed"]}
+
+
+# ============================================================================ the runner
+class Runner:
+    def __init__(self, matches: list[str], a):
+        self.a = a
+        self.matches = sorted(matches, key=match_order_key)
+        self.order = {m: i for i, m in enumerate(self.matches)}
+        self.st = {m: load_status(m) for m in self.matches}
+        self.events = sorted({event_of(m) for m in self.matches})
+        self.id_on = identity_enabled()
+        self.stages = STAGES_ID if self.id_on else STAGES
+        if a.until and a.until not in self.stages:
+            raise SystemExit(f"--until {a.until}: that stage only exists with --identity")
+        self.until = self.stages.index(a.until) if a.until else len(self.stages) - 1
+        self.ran: dict[str, set] = {m: set() for m in self.matches}
+        self.phase: dict[str, str] = {}
+        self.measures: dict[str, dict] = {}
+        self.checks: dict[tuple[str, str], dict] = {}
+        self.autocal_pending: dict[str, set] = {e: set() for e in self.events}
+        self.autocals_started: dict[str, int] = {e: 0 for e in self.events}
+        self.cpu_q: list[tuple[int, int, str, tuple]] = []   # (priority, seq, kind, args)
+        self.seq = 0
+        self.log_fh = None
+
+    # ----------------------------------------------------------------- logging and status files
+    def log(self, msg: str) -> None:
+        line = f"{datetime.now().strftime('%H:%M:%S')} {msg}"
+        print(line, flush=True)
+        if self.log_fh:
+            self.log_fh.write(line + "\n")
+            self.log_fh.flush()
+
+    def wanted(self, stage: str) -> bool:
+        return stage in self.stages and self.stages.index(stage) <= self.until
+
+    def forced(self, m: str, stage: str) -> bool:
+        if self.a.force:
+            return True
+        return (bool(self.a.from_stage) and self.a.from_stage in self.stages
+                and self.stages.index(stage) >= self.stages.index(self.a.from_stage))
+
+    def needs(self, m: str, stage: str, planned=()) -> bool:
+        """Must this stage run now? (not done, forced, or a dependency ran in this invocation or is in `planned`:
+        stages already chosen to run before it in the same task, see post_todo)"""
+        if not self.wanted(stage):
+            return False
+        st = self.st[m]
+        if stage == "export" and self.a.no_export:
+            return False
+        if stage == "calibration":
+            # an existing calibration.json is kept (own fits always; reused ones unless --redo-calibration); a
+            # new camera position fitted automatically is replaced only by deleting its calibration.json by hand
+            meta = calibration_meta(m)
+            if meta is None:
+                return True
+            if meta["reused_from"] and self.a.redo_calibration:
+                return True
+            rec = st["stages"].get("calibration")
+            if not rec or rec.get("status") not in DONE:
+                st["stages"]["calibration"] = {"status": "adopted", "at": now(), "note": "calibration.json existed"}
+            return False
+        if self.forced(m, stage):
+            return True
+        if any(d in self.ran[m] or d in planned for d in DEPENDS[stage]):
+            return True
+        return not stage_done(st, stage)
+
+    def post_todo(self, m: str) -> list[str]:
+        """The post stages to run for m, in order. A stage is in the list when needs() says so counting the stages
+        already put in the list as run: they all run in one task (task_post) before any of them is recorded in
+        self.ran. Until 2026-12-05 each stage was asked on its own, so after a re-decided calibration of a complete
+        match (track and shots re-run through `calibration`), fuel, figures, export and trim were skipped as done
+        although their inputs changed (worked around with a second `--from fuel` run)."""
+        todo: list[str] = []
+        for s in POST_STAGES:
+            if self.needs(m, s, planned=todo):
+                todo.append(s)
+        return todo
+
+    def update(self, m: str, result: dict) -> None:
+        st = self.st[m]
+        for k, rec in (result.get("stages") or {}).items():
+            if k == "calibration_measure":
+                st["info"]["calibration_measure"] = rec
+                continue
+            st["stages"][k] = rec
+            if rec.get("status") == "ok":
+                self.ran[m].add(k)
+        for k, v in (result.get("info") or {}).items():
+            st["info"][k] = v
+        self.refresh(m)
+
+    def refresh(self, m: str) -> None:
+        st = self.st[m]
+        try:
+            collect_info(m, st)
+        except Exception as e:  # noqa: BLE001 - status numbers must never stop the batch
+            st["info"]["collect_error"] = f"{type(e).__name__}: {e}"
+        st["verdict"], st["flags"] = verdict(st, self.a.until)
+        save_status(st)
+        write_event_files(event_of(m))
+
+    # ----------------------------------------------------------------- planning
+    def mark_interrupted(self, m: str) -> None:
+        """Stages left "running" (this run stopped, or an earlier one was killed) become "interrupted": not done."""
+        st = self.st.get(m)
+        if not st or not any(r.get("status") == "running" for r in st["stages"].values()):
+            return
+        for k, rec in list(st["stages"].items()):
+            if rec.get("status") == "running":
+                st["stages"][k] = {**rec, "status": "interrupted", "interrupted_at": now()}
+        try:
+            self.refresh(m)
+        except Exception as e:  # noqa: BLE001 - best effort while stopping
+            self.log(f"{m}: status not saved while stopping: {type(e).__name__}: {e}")
+
+    def start(self, m: str) -> None:
+        st = self.st[m]
+        for k, rec in list(st["stages"].items()):   # interrupted earlier: not done
+            if rec.get("status") == "running":
+                st["stages"][k] = {**rec, "status": "interrupted"}
+        layout = ((st["stages"].get("precheck") or {}).get("result") or {}).get("layout")
+        if layout not in (None, "ok") and not self.needs(m, "precheck"):
+            self.phase[m] = "stopped"   # layout_unsupported / no_bar found earlier
+            self.refresh(m)
+            return
+        ov = (st.get("info") or {}).get("overlay") or {}
+        ev = ov.get("events") or {}
+        if ov and not self.needs(m, "overlay") and (ev.get("match_start") is None or ev.get("match_end") is None):
+            self.phase[m] = "stopped"   # no_bar from an earlier overlay run: no match period, nothing more to do
+            self.refresh(m)
+            return
+        todo = [s for s in ("precheck", "overlay") if self.needs(m, s)]
+        measure = self.needs(m, "calibration")
+        if measure:
+            meta = calibration_meta(m)
+            if meta and meta["reused_from"]:   # --redo-calibration: the copy goes, the source keeps its own
+                (OUT_DIR / m / "calibration.json").unlink()
+            st["stages"].pop("calibration", None)
+        if todo or measure:
+            self.phase[m] = "pre"
+            self.push(-1 if self.a.pre_first else 2, "pre", (m, todo, measure))
+        else:
+            self.after_pre(m)
+
+    def push(self, prio: int, kind: str, args: tuple) -> None:
+        self.seq += 1
+        self.cpu_q.append((prio, self.seq, kind, args))
+        self.cpu_q.sort()
+
+    def after_pre(self, m: str) -> None:
+        st = self.st[m]
+        pre = st["stages"].get("precheck") or {}
+        if pre.get("status") == "failed" or (pre.get("result") or {}).get("layout") not in (None, "ok"):
+            self.phase[m] = "stopped"
+            return
+        ov = st["stages"].get("overlay") or {}
+        if ov.get("status") == "failed":
+            self.phase[m] = "stopped"
+            return
+        if not self.wanted("calibration"):
+            self.phase[m] = "done"
+            return
+        ev = (read_json(OUT_DIR / m / "overlay_summary.json", {}) or {}).get("events", {})
+        if (OUT_DIR / m / "overlay_summary.json").exists() and (ev.get("match_start") is None or ev.get("match_end") is None):
+            self.phase[m] = "stopped"   # no_bar
+            return
+        if self.needs(m, "calibration"):
+            meas = load_measure(m)
+            if meas is None:
+                st["stages"]["calibration"] = {"status": "failed", "at": now(),
+                                               "error": "no calibration measurement (see data/work/<m>/batch/log.txt)"}
+                self.phase[m] = "stopped"
+                return
+            self.measures[m] = meas
+            self.phase[m] = "await_cal"
+            return
+        self.after_cal(m)
+
+    def decide_calibrations(self) -> None:
+        """Every match waiting for a calibration decision: reuse the nearest passing root of its event; if none passes
+        and an automatic calibration of the event is under way, wait for it; else start one (or give up)."""
+        from . import field
+
+        for m in [x for x in self.matches if self.phase.get(x) == "await_cal"]:
+            ek = event_of(m)
+            st = self.st[m]
+            roots = event_roots(ek)
+            hint = cfg.load_match_info(m).get("calibration_from")
+            roots = [r for r in roots if r != m]
+            cands = order_candidates(m, roots, self.order, hint, self.a.max_reuse_candidates)
+            meas = self.measures[m]
+            chosen, summ = None, []
+            t0 = time.time()
+            for r in cands:
+                if (m, r) not in self.checks:
+                    try:
+                        self.checks[(m, r)] = field.reuse_check(meas, r)
+                    except Exception as e:  # noqa: BLE001
+                        self.checks[(m, r)] = {"from_match": r, "worst_tag_error_px": None, "hub_tags": {},
+                                               "image_shift_vs_source_reference": None, "passed": False,
+                                               "error": f"{type(e).__name__}: {e}"}
+                c = self.checks[(m, r)]
+                summ.append(summarise_check(c))
+                if c["passed"] and chosen is None:
+                    chosen = c
+            if chosen:
+                try:
+                    with match_log(m, f"calibration reuse from {chosen['from_match']}"):
+                        field.reuse_apply(m, meas, chosen)
+                    set_calibration_from(m, chosen["from_match"])
+                    st["stages"]["calibration"] = stage_rec("ok", t0, result={
+                        "source": "reused", "root": chosen["from_match"], "check": summarise_check(chosen),
+                        "candidates": summ})
+                    self.ran[m].add("calibration")
+                    self.log(f"{m}: calibration reused from {chosen['from_match']} "
+                             f"(worst tag {summarise_check(chosen)['worst_tag_px']} px, shift "
+                             f"{summarise_check(chosen)['shift_px']} px)")
+                except Exception as e:  # noqa: BLE001
+                    st["stages"]["calibration"] = failure_rec(t0, e)
+                    self.phase[m] = "stopped"
+                    self.refresh(m)
+                    continue
+                self.measures.pop(m, None)
+                self.refresh(m)
+                self.after_cal(m)
+                continue
+            if self.autocal_pending[ek]:
+                if (st["stages"].get("calibration") or {}).get("status") != "waiting":
+                    st["stages"]["calibration"] = {"status": "waiting", "at": now(), "candidates": summ,
+                                                   "note": "reuse refused; waiting for the event's automatic "
+                                                           f"calibration of {sorted(self.autocal_pending[ek])}"}
+                    self.refresh(m)
+                continue
+            if summ:   # same record as field.reuse_calibration writes on refusal, for the first candidate
+                write_json_atomic(OUT_DIR / m / "calibration_reuse_check.json",
+                                  {**self.checks[(m, cands[0])], "batch_candidates": summ})
+            if self.a.no_auto_calibration or self.autocals_started[ek] >= self.a.max_auto_calibrations:
+                why = ("--no-auto-calibration" if self.a.no_auto_calibration else
+                       f"--max-auto-calibrations {self.a.max_auto_calibrations} reached for {ek}")
+                st["stages"]["calibration"] = {"status": "needs_calibration", "at": now(), "candidates": summ,
+                                               "error": f"no calibrated match of {ek} fits ({why})"}
+                self.log(f"{m}: no reusable calibration ({summ}); {why}")
+                self.phase[m] = "stopped"
+                self.measures.pop(m, None)
+                self.refresh(m)
+                continue
+            self.autocal_pending[ek].add(m)
+            self.autocals_started[ek] += 1
+            pin = pin_source(m, roots, self.order)
+            st["stages"]["calibration"] = {"status": "running", "at": now(), "candidates": summ,
+                                           "note": "reuse refused by every candidate: automatic calibration" +
+                                                   (f" pinned to the trusted fit {pin}" if pin else " (first fit)")}
+            self.phase[m] = "autocal"
+            self.log(f"{m}: no reusable calibration ({summ or 'no calibrated match in ' + ek}); automatic calibration "
+                     + (f"pinned to the camera position of {pin} (re-aimed / re-zoomed view, needs a look)" if pin else
+                        "(first fit of the event, NEW CAMERA POSITION, needs a look)"))
+            self.refresh(m)
+            self.push(-2 if self.a.pre_first else 1, "autocal", (m, pin))
+
+    def after_cal(self, m: str) -> None:
+        if self.wanted("detect") and self.needs(m, "detect"):
+            self.phase[m] = "detect"
+            self.st[m]["stages"]["detect"] = {"status": "queued", "at": now()}
+            self.det_q.append(("detect", m))
+        else:
+            self.after_detect(m)
+
+    def after_detect(self, m: str) -> None:
+        rec = self.st[m]["stages"].get("detect") or {}
+        if self.wanted("detect") and rec.get("status") not in DONE:
+            self.phase[m] = "stopped"
+            return
+        if self.id_on and self.needs(m, "identify"):
+            # next on the GPU (ahead of other matches' detection) so this match's CPU stages can start
+            self.phase[m] = "identify"
+            self.st[m]["stages"]["identify"] = {"status": "queued", "at": now()}
+            self.det_q.insert(0, ("identify", m))
+            return
+        self.after_identify(m)
+
+    def after_identify(self, m: str) -> None:
+        rec = self.st[m]["stages"].get("identify") or {}
+        if self.id_on and self.wanted("identify") and rec.get("status") not in DONE:
+            self.phase[m] = "stopped"   # failed:identify (track would otherwise run on hand reads only)
+            return
+        todo = self.post_todo(m)
+        if todo:
+            self.phase[m] = "post"
+            track_by_batch = "track" in todo or (self.st[m]["stages"].get("track") or {}).get("status") == "ok"
+            self.push(0, "post", (m, todo, self.a.trim, not self.a.no_export, track_by_batch))
+        else:
+            self.phase[m] = "done"
+
+    # ----------------------------------------------------------------- main loop
+    def finish(self, kind: str, m: str, result: dict) -> None:
+        """A task ended (or died): record it and move the match on."""
+        for s_, rec in list(self.st[m]["stages"].items()):   # marked running but not reported: stopped earlier
+            if rec.get("status") == "running" and s_ not in (result.get("stages") or {}):
+                self.st[m]["stages"][s_] = {"status": "not_run", "at": now(),
+                                            "note": "an earlier stage of this task failed or stopped it"}
+        self.update(m, result)
+        self.log(f"{m}: {kind} finished -> " + ", ".join(
+            f"{k} {v.get('status')} {v.get('seconds', '')}s" for k, v in (result.get("stages") or {}).items())
+                 + f"; verdict {self.st[m].get('verdict')}")
+        if kind == "pre":
+            self.after_pre(m)
+        elif kind == "autocal":
+            self.autocal_pending[event_of(m)].discard(m)
+            if (self.st[m]["stages"].get("calibration") or {}).get("status") == "ok":
+                self.ran[m].add("calibration")
+                try:   # own fit now: a calibration_from naming another match would mislead
+                    set_calibration_from(m, None)
+                except Exception as e:  # noqa: BLE001 - a match.json note must not stop the batch
+                    self.log(f"{m}: match.json calibration_from not updated: {type(e).__name__}: {e}")
+                self.after_cal(m)
+            else:
+                self.phase[m] = "stopped"
+        elif kind == "detect":
+            self.after_detect(m)
+        elif kind == "identify":
+            self.after_identify(m)
+        else:
+            self.phase[m] = "done"
+        self.refresh(m)
+
+    def run(self) -> int:
+        import multiprocessing as mp
+        import signal
+        from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+        from concurrent.futures.process import BrokenProcessPool
+
+        def _term(*_):
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM, _term)   # systemd stop: same clean-up as Ctrl-C
+        for ek in self.events:
+            event_dir(ek).mkdir(parents=True, exist_ok=True)
+        self.log_fh = open(event_dir(self.events[0]) / "batch.log", "a") if self.events else None
+        cpu_env = {"FRC_NAS_DIR": os.environ.get("FRC_NAS_DIR")}
+        det_env = dict(cpu_env, FRC_DETECT_BAND="calibration" if self.a.detect_band == "calibration" else "")
+        for k, v in (("FRC_DETECT_DEVICE", self.a.detect_device), ("FRC_DETECT_CUDNN", self.a.detect_cudnn),
+                     ("FRC_DETECT_HALF", self.a.detect_half), ("FRC_DETECT_BATCH", self.a.detect_batch),
+                     ("FRC_DETECT_FAST", self.a.detect_fast), ("FRC_DETECT_PREFETCH", self.a.detect_prefetch)):
+            if v is not None:
+                det_env[k] = str(v)
+        # thread caps, set before the worker imports numpy / OpenCV / torch (OPENCV_FOR_THREADS_NUM: OpenCV's own pool)
+        if self.a.threads_per_worker:
+            for k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OPENCV_FOR_THREADS_NUM"):
+                cpu_env[k] = str(self.a.threads_per_worker)
+        if self.a.detect_threads:
+            for k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+                det_env[k] = str(self.a.detect_threads)
+            det_env["OPENCV_FOR_THREADS_NUM"] = str(min(2, self.a.detect_threads))
+        ctx = mp.get_context("spawn")
+
+        def new_cpu():
+            return ProcessPoolExecutor(self.a.workers, mp_context=ctx, initializer=_worker_init,
+                                       initargs=(cpu_env,), max_tasks_per_child=1)
+
+        def new_det():
+            return ProcessPoolExecutor(1, mp_context=ctx, initializer=_worker_init, initargs=(det_env,))
+
+        self.log(f"batch run: {len(self.matches)} matches ({', '.join(self.events)}), workers {self.a.workers}, "
+                 f"until {self.stages[self.until]}, NAS {os.environ.get('FRC_NAS_DIR')}, out {OUT_DIR}, detection "
+                 + ", ".join(f"{k}={v}" for k, v in det_env.items() if k.startswith("FRC_DETECT"))
+                 + ("; identity ON: " + ", ".join(f"{k}={v}" for k, v in sorted(os.environ.items())
+                                                  if k.startswith("FRC_IDENTITY") or k in ("HF_HOME", "HF_HUB_OFFLINE"))
+                    if self.id_on else ""))
+        cpu, det = new_cpu(), None
+        self.det_q = []
+        running: dict = {}          # future -> (kind, match)
+        det_deaths = 0
+        t_start = time.time()
+        for m in self.matches:
+            self.start(m)
+        try:
+            while True:
+                self.decide_calibrations()
+                n_cpu = sum(1 for k, _ in running.values() if k not in GPU_KINDS)
+                while self.cpu_q and n_cpu < self.a.workers:
+                    _, _, kind, args = self.cpu_q.pop(0)
+                    m = args[0]
+                    fn = {"pre": task_pre, "autocal": task_autocal, "post": task_post}[kind]
+                    marks = ["calibration"] if kind == "autocal" else list(args[1])
+                    for s_ in marks:
+                        self.st[m]["stages"][s_] = {"status": "running", "at": now()}
+                    save_status(self.st[m])
+                    running[cpu.submit(fn, *args)] = (kind, m)
+                    self.log(f"{m}: {kind} started {marks + (['calibration measurement'] if kind == 'pre' and args[2] else [])}")
+                    n_cpu += 1
+                if self.det_q and not any(k in GPU_KINDS for k, _ in running.values()):
+                    det = det or new_det()
+                    gk, m = self.det_q.pop(0)
+                    self.st[m]["stages"][gk] = {"status": "running", "at": now()}
+                    save_status(self.st[m])
+                    fut = (det.submit(task_detect, m, self.a.detect_stop) if gk == "detect" else
+                           det.submit(task_identify, m))
+                    running[fut] = (gk, m)
+                    self.log(f"{m}: {gk} started")
+                if not running:
+                    if self.cpu_q or self.det_q or any(self.phase.get(x) == "await_cal" for x in self.matches):
+                        continue
+                    break
+                done, _ = wait(list(running), timeout=60, return_when=FIRST_COMPLETED)
+                for f in done:
+                    if f not in running:
+                        continue
+                    kind, m = running.pop(f)
+                    try:
+                        result = f.result()
+                    except BrokenProcessPool as e:
+                        if kind in GPU_KINDS:
+                            rec = failure_rec(time.time(), e)
+                            rec["error"] = (f"the GPU process died during {kind} (GPU or driver error?); re-run the "
+                                            f"batch to retry")
+                            det.shutdown(wait=False, cancel_futures=True)
+                            det = None
+                            det_deaths += 1
+                            self.finish(kind, m, {"stages": {kind: rec}})
+                            if det_deaths > self.a.detect_restarts:
+                                for gk, x in self.det_q:
+                                    self.st[x]["stages"][gk] = {
+                                        "status": "failed", "at": now(),
+                                        "error": "not run: the GPU process died earlier in this batch"}
+                                    self.phase[x] = "stopped"
+                                    self.refresh(x)
+                                self.det_q.clear()
+                            continue
+                        # a CPU worker died (killed, out of memory?): every CPU task in flight is lost
+                        lost = [(kind, m)] + [running.pop(g) for g, (k2, _) in list(running.items()) if k2 not in GPU_KINDS]
+                        cpu.shutdown(wait=False, cancel_futures=True)
+                        cpu = new_cpu()
+                        for k2, m2 in lost:
+                            st_name = {"pre": "overlay", "autocal": "calibration", "post": "track"}[k2]
+                            rec = failure_rec(time.time(), e)
+                            rec["error"] = "a CPU worker process died (out of memory?); re-run the batch to retry"
+                            self.finish(k2, m2, {"stages": {st_name: rec}})
+                        continue
+                    except Exception as e:  # noqa: BLE001
+                        result = {"stages": {kind: failure_rec(time.time(), e)}}
+                    self.finish(kind, m, result)
+        except (KeyboardInterrupt, Exception) as e:  # noqa: BLE001 - a runner bug must not leave stages "running"
+            if isinstance(e, KeyboardInterrupt):
+                self.log("interrupted: stopping; stages in progress are recorded as interrupted (re-run to resume)")
+            else:
+                self.log(f"batch runner error, stopping: {type(e).__name__}: {e}\n"
+                         + "".join(traceback.format_exception(e))[-2000:])
+            cpu.shutdown(wait=False, cancel_futures=True)
+            if det:
+                det.shutdown(wait=False, cancel_futures=True)
+            for m in self.matches:
+                self.mark_interrupted(m)
+            return 130 if isinstance(e, KeyboardInterrupt) else 1
+        cpu.shutdown()
+        if det:
+            det.shutdown()
+        if not self.a.no_export and self.wanted("export"):
+            try:
+                from . import dashboard_export as D
+
+                D.DASH_DIR.mkdir(parents=True, exist_ok=True)
+                tmp = D.DASH_DIR / f".field.json.tmp-{os.getpid()}"
+                D.write_json(tmp, D.field_json())
+                tmp.replace(D.DASH_DIR / "field.json")
+                idx = D.write_index()
+                self.log(f"dashboard index: {len(idx['matches'])} matches in {D.DASH_DIR}")
+            except Exception as e:  # noqa: BLE001
+                self.log(f"dashboard index not written: {type(e).__name__}: {e}")
+        for m in self.matches:
+            self.refresh(m)
+        counts: dict[str, int] = {}
+        for m in self.matches:
+            counts[self.st[m]["verdict"]] = counts.get(self.st[m]["verdict"], 0) + 1
+        self.log(f"batch finished in {time.time() - t_start:.0f} s: "
+                 + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+        if self.log_fh:
+            self.log_fh.close()
+        return 0
+
+
+def add_match_json_key(m: str, key: str, value) -> None:
+    from .tba import dump_match_json
+
+    p = OUT_DIR / m / "match.json"
+    have = read_json(p, {}) or {}
+    if key not in have:
+        p.write_text(dump_match_json({**have, key: value}))
+
+
+def set_calibration_from(m: str, src: str | None) -> None:
+    """After a calibration decision, match.json `calibration_from` names the match whose calibration m now uses
+    (src; the same as calibration.json `reused_from`), and is absent when m got its own fit (src None). A different
+    earlier value (a hand-written hint or an older decision) moves to `calibration_from_before`, so nothing is lost.
+    Until 2026-12-05 the key was only added when missing, so after a re-decision it could name an old root; it is also
+    the first reuse candidate on a later --redo-calibration and the source `frc-tracker run` reuses when
+    calibration.json is missing (field.ensure_calibration), so a stale value misled both."""
+    from .tba import dump_match_json
+
+    p = OUT_DIR / m / "match.json"
+    have = read_json(p, {}) or {}
+    old = have.get("calibration_from")
+    if old == src:
+        return
+    new = {k: v for k, v in have.items() if k != "calibration_from"}
+    if src:
+        new["calibration_from"] = src
+    if old is not None:
+        new["calibration_from_before"] = old
+    p.write_text(dump_match_json(new))
+
+
+# ============================================================================ status numbers and verdicts
+def collect_info(m: str, st: dict) -> None:
+    """Fill st["info"] from the match's files (cheap reads; heavy numbers come from the workers)."""
+    info, od = st["info"], OUT_DIR / m
+    mi = cfg.load_match_info(m)
+    info["teams_schedule"] = mi.get("teams")
+    osum = read_json(od / "overlay_summary.json")
+    if osum:
+        fin = osum.get("final") or {}
+        info["overlay"] = {"events": osum.get("events"), "teams_check": osum.get("teams_check"),
+                           "teams_read_from_bar": osum.get("teams_read_from_bar"),
+                           "frames_with_bar": osum.get("frames_with_bar"), "frames_total": osum.get("frames_total"),
+                           "video_gaps": len(osum.get("video_gaps") or []),
+                           "bar_final_fuel": {"red": fin.get("red_fuel"), "blue": fin.get("blue_fuel")}}
+        off = mi.get("official")
+        if off:
+            info["fuel_vs_official"] = {
+                al: {"bar_final": fin.get(f"{al}_fuel"),
+                     "official": (off[al].get("auto") or 0) + (off[al].get("teleop") or 0),
+                     "gap": None if fin.get(f"{al}_fuel") is None else
+                     (off[al].get("auto") or 0) + (off[al].get("teleop") or 0) - fin.get(f"{al}_fuel")}
+                for al in ("red", "blue")}
+    meta = calibration_meta(m)
+    if meta:
+        cal = {"root": meta["root"], "source": "reused" if meta["reused_from"] else
+               ("batch automatic fit" if meta["auto"] else "own fit (existing landmarks)"),
+               "root_needs_review": meta["auto"] and not meta["approved"], "root_approved": meta["approved"],
+               "root_approved_by": meta["approved_by"]}
+        if meta["reused_from"]:
+            c = (read_json(od / "calibration.json", {}) or {}).get("reuse_check")
+            if c:
+                cal["reuse_check"] = summarise_check(c)
+        rec = (st["stages"].get("calibration") or {}).get("result") or {}
+        if rec.get("candidates"):
+            cal["candidates"] = rec["candidates"]
+        if meta["auto"]:
+            cb = read_json(OUT_DIR / meta["root"] / "calibration_batch.json", {}) or {}
+            cal["auto_fit"] = {k: cb.get(k) for k in ("camera_position_m", "residual_px", "heldout_px")}
+        info["calibration"] = cal
+    else:
+        rc = read_json(od / "calibration_reuse_check.json")
+        if rc:
+            info["calibration"] = {"root": None, "refused": summarise_check(rc),
+                                   "candidates": rc.get("batch_candidates")}
+    for stage, key, fn in (("detect", "detection", detection_stats), ("track", "tracking", track_stats),
+                           ("shots", "shots", shots_stats), ("fuel", "fuel", fuel_stats)):
+        rec = st["stages"].get(stage) or {}
+        if rec.get("status") == "ok" and rec.get("result"):
+            res = dict(rec["result"])
+            if stage == "detect":
+                info["detect_band"] = {"rows": res.pop("band", None), "source": res.pop("band_source", None)}
+                info["detector"] = res.pop("settings", None)
+            info[key] = res
+        elif rec.get("status") == "adopted" and key not in info:
+            try:
+                info[key] = fn(m)
+            except Exception as e:  # noqa: BLE001
+                info[key] = {"error": f"{type(e).__name__}: {e}"}
+    if "detect_band" not in info and (od / "detections.csv").exists():
+        from .detect import CROP_Y0, CROP_Y1
+
+        b = mi.get("detect_band")
+        info["detect_band"] = {"rows": b or [CROP_Y0, CROP_Y1],
+                               "source": "match.json detect_band" if b else "default rows (adopted detections)"}
+    info["bumper_reads"] = (od / "bumper_reads.json").exists()
+    if "identify" in st["stages"]:   # automatic identity was on for this match at some point
+        info["identity"] = identity_info(m)
+
+
+def identity_info(m: str) -> dict | None:
+    """status numbers of automatic identification: auto_reads.json (identify) and identity.json (track); None when
+    track has not written identity.json (yet)."""
+    od = OUT_DIR / m
+    ar = read_json(od / "auto_reads.json") or {}
+    ij = read_json(od / "identity.json")
+    out: dict = {}
+    if ar:
+        tm = ar.get("timing_s") or {}
+        out["auto_reads"] = {"crops": ar.get("crops"), "windows_scored": ar.get("windows_scored"),
+                             "n_reads": ar.get("n_reads"), "reads_per_team": ar.get("reads_per_team"),
+                             "windows": (ar.get("settings") or {}).get("windows"),
+                             "model_calls_s": tm.get("model_calls_s"), "total_s": tm.get("total"),
+                             "peak_vram_gib": ar.get("peak_vram_gib")}
+    if ij:
+        slots = ij.get("slots") or {}
+        out["slots"] = {s: {"team": v.get("team"), "named_by": v.get("named_by"),
+                            "confident_reads": v.get("confident_reads")} for s, v in slots.items()}
+        out["alliances"] = {al: {"needs_check": v.get("needs_check"), "reasons": v.get("reasons") or []}
+                            for al, v in (ij.get("alliances") or {}).items()}
+        out["needs_check"] = ij.get("needs_check")
+    return out or None
+
+
+def verdict(st: dict, until: str | None) -> tuple[str, list[str]]:
+    s, info = st["stages"], st["info"]
+    flags = []
+    pre = (s.get("precheck") or {}).get("result") or {}
+    if pre.get("layout") in ("layout_unsupported", "no_bar"):
+        return pre["layout"], [pre.get("reason") or ""]
+    ev = (info.get("overlay") or {}).get("events") or {}
+    if info.get("overlay") and (ev.get("match_start") is None or ev.get("match_end") is None):
+        return "no_bar", ["the score bar gave no match start/end"]
+    names = stages_of(st)
+    for name in names:
+        r = s.get(name) or {}
+        if r.get("status") == "failed":
+            return f"failed:{name}", [r.get("error", "")[:200]]
+        if r.get("status") == "needs_calibration":
+            return "needs_calibration", [r.get("error", "")]
+        if r.get("status") == "interrupted":
+            return f"interrupted:{name}", ["the batch was stopped during this stage; re-run to resume"]
+    cal = info.get("calibration") or {}
+    for name in names:
+        r = s.get(name) or {}
+        if name == "export" and not r:
+            continue   # export switched off
+        if r.get("status") not in DONE:
+            # e.g. --until calibration: say whether the camera fit still needs a person's look
+            return f"incomplete:{name}", ([f"calibration root {cal.get('root')} needs review (automatic fit)"]
+                                          if cal.get("root_needs_review") else [])
+    tr = info.get("tracking") or {}
+    tc = (info.get("overlay") or {}).get("teams_check") or ""
+    if "DISAGREES" in tc:
+        flags.append("score-bar teams disagree with the schedule")
+    for al, v in (info.get("fuel_vs_official") or {}).items():
+        if v.get("gap") is not None and v.get("official") and abs(v["gap"]) > max(10, 0.1 * v["official"]):
+            flags.append(f"{al} bar fuel {v['bar_final']} vs official {v['official']}")
+    if tr.get("solver_status") and "Optimal" not in str(tr.get("solver_status")):
+        flags.append(f"tracker solver: {tr['solver_status']}")
+    if tr.get("min_detected_share") is not None and tr["min_detected_share"] < 0.6:
+        flags.append(f"a robot detected in only {tr['min_detected_share']:.0%} of match frames")
+    if (info.get("overlay") or {}).get("video_gaps"):
+        flags.append("the video skips match time")
+    idn = info.get("identity") or {} if "identify" in s else {}
+    id_reasons = [f"{al}: {r}" for al, a in (idn.get("alliances") or {}).items() for r in a.get("reasons") or []]
+    if cal.get("root_needs_review"):
+        return "needs_calibration_review", [f"new camera position calibrated automatically ({cal.get('root')}): look "
+                                            f"at its calibration_overlay.png, then approve-calibration"] + flags + (
+            ["identity needs a check too: " + "; ".join(id_reasons)] if idn.get("needs_check") else [])
+    if idn.get("slots"):   # automatic identity (identify ran; identity.json from track)
+        named = [v.get("named_by") for v in idn["slots"].values()]
+        if info.get("bumper_reads") and named and all(n == "hand_read" for n in named):
+            return "ok", flags
+        if idn.get("needs_check"):
+            return "needs_identity_check", id_reasons + flags
+        return "ok_auto_identity", flags
+    return ("ok" if info.get("bumper_reads") else "ok_no_identity"), flags
+
+
+def compact_row(st: dict) -> dict:
+    info, s = st["info"], st["stages"]
+    cal = info.get("calibration") or {}
+    chk = cal.get("reuse_check") or cal.get("refused") or {}
+    tr = info.get("tracking") or {}
+    fv = info.get("fuel_vs_official") or {}
+    det = info.get("detection") or {}
+    row = {"match": st["match"], "verdict": st.get("verdict"), "flags": " | ".join(st.get("flags") or []),
+           "calibration_source": cal.get("source"), "calibration_root": cal.get("root"),
+           "worst_tag_px": chk.get("worst_tag_px"), "shift_px": chk.get("shift_px"),
+           "detect_band": "-".join(map(str, (info.get("detect_band") or {}).get("rows") or [])),
+           "detections_conf_ge_0.3": det.get("detections_conf_ge_0.3"),
+           "solver": "optimal" if "Optimal" in str(tr.get("solver_status")) else tr.get("solver_status"),
+           "min_detected_share": tr.get("min_detected_share"), "max_gap_s": tr.get("max_gap_s"),
+           "launches": (info.get("shots") or {}).get("launches"),
+           "red_bar_vs_official": f"{fv['red']['bar_final']}/{fv['red']['official']}" if fv.get("red") else None,
+           "blue_bar_vs_official": f"{fv['blue']['bar_final']}/{fv['blue']['official']}" if fv.get("blue") else None}
+    tot = 0.0
+    for name in stages_of(st):
+        sec = (s.get(name) or {}).get("seconds")
+        row[f"s_{name}"] = sec
+        tot += sec or 0
+    row["s_total"] = round(tot, 1)
+    row["updated_at"] = st.get("updated_at")
+    if "identify" in s:   # columns only for matches that ran with automatic identity (write_event_files pads)
+        idn = info.get("identity") or {}
+        ar = idn.get("auto_reads") or {}
+        sl = idn.get("slots") or {}
+        nb = {"hand_read": "H", "auto_read": "A", "elimination": "E", "fill": "F", "override": "O", "unassigned": "-"}
+        row.update(identity_verdict=("needs_check" if idn.get("needs_check") else "ok") if sl else None,
+                   auto_reads=ar.get("n_reads"),
+                   min_slot_reads=min((v.get("confident_reads") or 0 for v in sl.values()), default=None),
+                   named_by="".join(nb.get(sl[k].get("named_by"), "?") for k in ("R1", "R2", "R3", "B1", "B2", "B3")
+                                    if k in sl) or None,
+                   identify_s=(s.get("identify") or {}).get("seconds"))
+    return row
+
+
+def event_statuses(ek: str) -> list[dict]:
+    out = []
+    if OUT_DIR.exists():
+        for d in OUT_DIR.iterdir():
+            if d.is_dir() and d.name.startswith(ek + "_") and (d / "status.json").exists():
+                st = read_json(d / "status.json")
+                if st:
+                    out.append(st)
+    return sorted(out, key=lambda st: match_order_key(st["match"]))
+
+
+def write_event_files(ek: str) -> None:
+    sts = event_statuses(ek)
+    ed = event_dir(ek)
+    ed.mkdir(parents=True, exist_ok=True)
+    tmp = ed / f".status.jsonl.tmp-{os.getpid()}"
+    with open(tmp, "w") as fh:
+        for st in sts:
+            fh.write(json.dumps({"match": st["match"], "verdict": st.get("verdict"), "flags": st.get("flags"),
+                                 "stages": {k: {kk: v.get(kk) for kk in ("status", "seconds", "error")}
+                                            for k, v in st["stages"].items()},
+                                 "info": st["info"], "updated_at": st.get("updated_at")}, default=_json_default) + "\n")
+    tmp.replace(ed / "status.jsonl")
+    rows = [compact_row(st) for st in sts]
+    if rows:
+        fields = list(rows[0])
+        for r in rows[1:]:   # identity columns appear only when some match ran identify (others: empty cells)
+            fields += [k for k in r if k not in fields]
+        if "s_identify" in fields:   # keep the stage-time columns in stage order
+            fields.remove("s_identify")
+            fields.insert(fields.index("s_track"), "s_identify")
+        tmp = ed / f".status.csv.tmp-{os.getpid()}"
+        with open(tmp, "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=fields, restval="")
+            w.writeheader()
+            w.writerows(rows)
+        tmp.replace(ed / "status.csv")
+    cams: dict[str, dict] = {}
+    for st in sts:
+        cal = st["info"].get("calibration") or {}
+        r = cal.get("root")
+        if not r:
+            continue
+        c = cams.setdefault(r, {"root": r, "kind": None, "needs_review": False, "approved": False,
+                                "approved_by": None, "matches": []})
+        c["matches"].append(st["match"])
+        meta = calibration_meta(r) or {}
+        c["kind"] = "batch automatic fit" if meta.get("auto") else "own fit (existing landmarks)"
+        c["needs_review"] = bool(meta.get("auto") and not meta.get("approved"))
+        c["approved"] = bool(meta.get("approved"))
+        c["approved_by"] = meta.get("approved_by")
+    write_json_atomic(ed / "cameras.json", {"event_key": ek, "updated_at": now(), "camera_positions": list(cams.values()),
+                                            "note": "matches sharing a calibration root share a camera position "
+                                                    "(reuse check passed against that root)"})
+
+
+# ============================================================================ commands
+def print_status(ek: str, long: bool = False) -> int:
+    sts = event_statuses(ek)
+    if not sts:
+        print(f"{ek}: no status.json under {OUT_DIR}/{ek}_*")
+        return 1
+    cols = [("match", 16), ("verdict", 26), ("calib", 16), ("tag/shift px", 12), ("band", 8), ("min det", 7),
+            ("gap s", 6), ("launch", 6), ("red bar/off", 11), ("blue bar/off", 12), ("pre s", 6), ("det s", 6),
+            ("post s", 7)]
+    print("  ".join(n.ljust(w) for n, w in cols))
+    counts: dict[str, int] = {}
+    for st in sts:
+        r = compact_row(st)
+        counts[r["verdict"]] = counts.get(r["verdict"], 0) + 1
+        cs = r["calibration_root"] or "-"
+        if r["calibration_source"] == "reused":
+            cs = "<" + cs.split("_", 1)[-1]
+        elif r["calibration_source"]:
+            cs = "own:" + cs.split("_", 1)[-1] + ("!" if (st["info"].get("calibration") or {}).get("root_needs_review") else "")
+        pre = sum((r.get(f"s_{x}") or 0) for x in PRE_STAGES)
+        post = sum((r.get(f"s_{x}") or 0) for x in POST_STAGES)
+        vals = [r["match"], r["verdict"], cs,
+                f"{r['worst_tag_px'] if r['worst_tag_px'] is not None else '-'}/{r['shift_px'] if r['shift_px'] is not None else '-'}",
+                r["detect_band"] or "-", "-" if r["min_detected_share"] is None else f"{r['min_detected_share']:.2f}",
+                r["max_gap_s"] if r["max_gap_s"] is not None else "-", r["launches"] if r["launches"] is not None else "-",
+                r["red_bar_vs_official"] or "-", r["blue_bar_vs_official"] or "-", f"{pre:.0f}",
+                f"{r.get('s_detect') or 0:.0f}", f"{post:.0f}"]
+        print("  ".join(str(v)[:w].ljust(w) for v, (_, w) in zip(vals, cols)))
+        if long and r["flags"]:
+            print("      " + r["flags"])
+    print("verdicts: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    cams = read_json(event_dir(ek) / "cameras.json", {}) or {}
+    for c in cams.get("camera_positions", []):
+        print(f"camera position {c['root']} ({c['kind']}{', NEEDS REVIEW' if c['needs_review'] else ''}): "
+              f"{len(c['matches'])} matches")
+    print(f"files: {event_dir(ek)}/status.csv, status.jsonl, cameras.json; per match {OUT_DIR}/<match>/status.json")
+    return 0
+
+
+def approve_calibration(matches: list[str], by: str = "person") -> int:
+    """Mark batch automatic fits as looked at. `by` (--by) says who checked them (calibration_batch.json
+    approved_by; carried into cameras.json and status.json info.calibration.root_approved_by), e.g. "Claude (main
+    session, delegated by the owner)" when an agent did the review, so a report can tell an owner's check from an
+    agent's."""
+    rc = 0
+    for m in matches:
+        p = OUT_DIR / m / "calibration_batch.json"
+        cb = read_json(p)
+        if not cb:
+            print(f"{m}: no calibration_batch.json (not a batch automatic calibration)")
+            rc = 1
+            continue
+        cb.update(approved=True, needs_review=False, approved_at=now(), approved_by=by)
+        write_json_atomic(p, cb)
+        print(f"{m}: calibration approved by {by}; matches reusing it are no longer needs_calibration_review")
+        for st in event_statuses(event_of(m)):
+            if (st["info"].get("calibration") or {}).get("root") == m:
+                collect_info(st["match"], st)
+                st["verdict"], st["flags"] = verdict(st, None)
+                save_status(st)
+        write_event_files(event_of(m))
+    return rc
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="frc_tracker.batch", description=__doc__.split("\n")[0],
+                                 epilog=__doc__.split("\n", 2)[2], formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def common(p):
+        p.add_argument("event_key", nargs="?", help="TBA event key, e.g. 2026onham")
+        p.add_argument("--matches", nargs="+", default=None, metavar="MATCH", help="these TBA match keys only")
+        p.add_argument("--quals-only", action="store_true", help="qualification matches only")
+        p.add_argument("--nas", default=None, help="NAS video tree (default FRC_NAS_DIR, else the first existing of "
+                       + ", ".join(map(str, NAS_CANDIDATES)) + ")")
+
+    p = sub.add_parser("prepare", help="write match.json (fill missing keys only) for every NAS video of the event")
+    common(p)
+    p = sub.add_parser("run", help="run the pipeline over the event's matches (resumable)")
+    common(p)
+    p.add_argument("--workers", type=int, default=3, help="CPU worker processes (default 3; 1 on a laptop)")
+    p.add_argument("--threads-per-worker", type=int, default=None, help="OMP/BLAS/OpenCV threads per CPU worker")
+    p.add_argument("--until", choices=STAGES_ID, default=None, help="stop after this stage")
+    p.add_argument("--force", action="store_true", help="re-run every stage (own-fit calibrations are kept; "
+                   "reused/automatic ones too unless --redo-calibration)")
+    p.add_argument("--from", dest="from_stage", choices=STAGES_ID, default=None, help="re-run from this stage on")
+    p.add_argument("--identity", action="store_true",
+                   help="OPT-IN automatic team identification (same as FRC_IDENTITY_AUTO=1): an identify stage on the "
+                        "GPU after detect (identity.py; needs `transformers` and the model in the HF cache; "
+                        "FRC_IDENTITY_WINDOWS default few4, FRC_IDENTITY_FAST default 1), track uses its reads, verdict ok_auto_identity / "
+                        "needs_identity_check from identity.json")
+    p.add_argument("--redo-calibration", action="store_true", help="re-decide reused / automatic calibrations")
+    p.add_argument("--no-auto-calibration", action="store_true", help="when no calibration can be reused, stop the "
+                   "match (verdict needs_calibration) instead of calibrating automatically")
+    p.add_argument("--max-auto-calibrations", type=int, default=6, help="per event and run (default 6)")
+    p.add_argument("--max-reuse-candidates", type=int, default=4, help="calibrated matches tried, nearest first")
+    p.add_argument("--trim", choices=["off", "light", "max"], default="light", help="see trim_match (default light)")
+    p.add_argument("--no-export", action="store_true", help="no dashboard export")
+    g = p.add_argument_group("detection (one process; see detect.py)")
+    g.add_argument("--detect-device", default="auto", help="auto (default: CUDA/ROCm GPU, else MPS, else CPU), "
+                   "0, cuda:0, mps, cpu")
+    g.add_argument("--detect-fast", choices=["on", "off"], default=None, help="CUDA/ROCm fast path (default on)")
+    g.add_argument("--detect-cudnn", choices=["on", "off"], default=None, help="cuDNN / MIOpen (default on)")
+    g.add_argument("--detect-half", choices=["on", "off"], default=None, help="FP16 (default on with the fast path)")
+    g.add_argument("--detect-batch", type=int, default=None, help="default 16 fast path, 8 otherwise")
+    g.add_argument("--detect-prefetch", choices=["on", "off"], default=None)
+    g.add_argument("--detect-band", choices=["calibration", "default"], default="calibration",
+                   help="band for matches without match.json detect_band (default: from the calibration)")
+    g.add_argument("--detect-restarts", type=int, default=0, help="restart the detection process this many times "
+                   "after it dies (default 0: the remaining matches fail detect; re-run to retry)")
+    g.add_argument("--detect-threads", type=int, default=None,
+                   help="CPU threads for the detection process (torch / BLAS; mainly for --detect-device cpu)")
+    g.add_argument("--detect-stop", type=int, default=None, help="debug: detect frames < N only")
+    p.add_argument("--pre-first", action="store_true",
+                   help="CPU workers do every match's precheck/overlay/calibration before any tracking or shots, so "
+                        "detection (which needs them) finishes early and frees the GPU sooner")
+    p.add_argument("--dry-run", action="store_true", help="print what would run, run nothing")
+    p = sub.add_parser("status", help="table of verdicts and timings")
+    p.add_argument("event_key")
+    p.add_argument("--long", action="store_true", help="also print flags")
+    p = sub.add_parser("approve-calibration", help="mark a batch automatic calibration as looked at")
+    p.add_argument("matches", nargs="+")
+    p.add_argument("--by", default="person", help='who looked at the fit (stored as approved_by; default "person"), '
+                   'e.g. --by "Claude (main session, delegated by the owner)"')
+    return ap
+
+
+def main(argv=None) -> int:
+    a = build_parser().parse_args(argv)
+    if a.cmd == "status":
+        return print_status(a.event_key, a.long)
+    if a.cmd == "approve-calibration":
+        return approve_calibration(a.matches, a.by)
+    if not a.event_key and not a.matches:
+        print("give an event key or --matches")
+        return 2
+    root = nas_root(a.nas)
+    if root is not None:
+        os.environ["FRC_NAS_DIR"] = str(root)
+    if getattr(a, "identity", False):   # inherited by the GPU process (identify) and the CPU workers (track)
+        os.environ["FRC_IDENTITY_AUTO"] = "1"
+    if a.cmd == "run" and identity_enabled():
+        os.environ.setdefault("FRC_IDENTITY_WINDOWS", "few4")   # whole-event setting (identity_build/results.txt)
+        os.environ.setdefault("FRC_IDENTITY_FAST", "1")          # same tracks, ~1.35x (identity_build/speed_results.txt)
+        os.environ.setdefault("FRC_IDENTITY_THREADS", "4")
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")             # model from the local cache only, no downloads
+    if a.cmd == "prepare":
+        if root is None or not (root / "manifest_all.csv").exists():
+            print(f"no NAS manifest (manifest_all.csv) under {root}; use --nas")
+            return 2
+        evs = [a.event_key] if a.event_key else sorted({event_of(m) for m in a.matches})
+        for ek in [e for e in evs if cfg.event_excluded(e)]:
+            print(f"{ek}: skipped, offseason event (config.event_excluded; FRC_INCLUDE_OFFSEASON=1 includes it)")
+        for ek in [e for e in evs if not cfg.event_excluded(e)]:
+            prepare(ek, root, a.quals_only, a.matches)
+        return 0
+    # run
+    if a.matches:
+        matches = list(a.matches)
+        if a.event_key:
+            matches = [m for m in matches if event_of(m) == a.event_key]
+    else:
+        if root is None:
+            print("no NAS video tree found; use --nas")
+            return 2
+        matches = [r["match_key"] for r in event_rows(root, a.event_key, a.quals_only)]
+    off = [m for m in matches if cfg.match_excluded(m)]   # offseason events (config.event_excluded)
+    if off:
+        print(f"skipped {len(off)} matches of offseason events (FRC_INCLUDE_OFFSEASON=1 includes them)")
+        matches = [m for m in matches if m not in off]
+    missing = [m for m in matches if not (OUT_DIR / m / "match.json").exists()]
+    if missing and root is not None and (root / "manifest_all.csv").exists():
+        print(f"{len(missing)} matches have no match.json yet: preparing them")
+        for ek in sorted({event_of(m) for m in missing}):
+            prepare(ek, root, False, missing)
+    if a.dry_run:
+        r = Runner(matches, a)
+        for m in r.matches:
+            planned: list[str] = []   # as the run decides: a stage whose dependency will run re-runs too
+            for s in r.stages:
+                if r.needs(m, s, planned=planned):
+                    planned.append(s)
+            print(m, "would run:", planned, "| status:",
+                  {k: v.get("status") for k, v in r.st[m]["stages"].items()})
+        return 0
+    return Runner(matches, a).run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

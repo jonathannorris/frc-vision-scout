@@ -1,0 +1,842 @@
+<title>FRC Match Tracker Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+
+<!--
+  HOW TO KEEP THIS PAGE CURRENT
+  Everything that changes over time lives in the DATA BLOCKS at the top of the script element at
+  the bottom of this file. Edit those arrays, then republish this same file.
+    META.updated     the "last updated" date shown in the header
+    MODELS           the model or method inside each stage (kind: trained | pretrained | rules)
+    RUNS             the run-to-run history (append a new object at the end for each new run)
+    DETECT_TIME      detection time per match, one object per machine/configuration
+    TRAIN_TIME       training time per epoch
+    DETECTOR_COMPARE detector version comparison (before/after pairs, values 0..1)
+    CALIBRATION      per-match calibration reuse readings
+    LEARNINGS        "learned the hard way" entries (append; set state)
+    STATUS           what is running / paused / not built
+    GAPS             known gaps
+  The two diagrams (pipeline, machines) are hand-drawn SVG in the HTML below; edit them only
+  when the architecture itself changes.
+-->
+
+<style>
+/* Layout: one reading column, like an engineering logbook. Diagrams and charts sit in the column;
+   only wide diagrams and tables scroll sideways inside their own frame. */
+:root {
+  /* Main colour: FRC team 610's dark green (#047052, the primary colour on team610.com).
+     Neutrals lean slightly toward it. --brand is the header band and stays the same in both themes. */
+  --bg: #f3f6f4;
+  --surface: #ffffff;
+  --ink: #121a17;
+  --muted: #55625c;
+  --line: #d7dfdb;
+  --brand: #047052;
+  --on-brand: #fdfdfd;
+  --on-brand-muted: #d6ebe3;
+  --accent: #047052;
+  --accent-soft: #cde5db;
+  --red: #c2392f;
+  --blue: #2b5fc0;
+  --ok: #3f8f2a;
+  --warn: #a86400;
+  --crit: #b3261e;
+  --idle: #68746e;
+  --font-display: "Space Grotesk", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f0d; --surface: #151b18; --ink: #e6ece9; --muted: #98a59f; --line: #27312d;
+    --accent: #3dbb93; --accent-soft: #123d31; --red: #f0766c; --blue: #7aa4f7;
+    --ok: #86cc62; --warn: #e2a440; --crit: #f0766c; --idle: #88948e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f0d; --surface: #151b18; --ink: #e6ece9; --muted: #98a59f; --line: #27312d;
+  --accent: #3dbb93; --accent-soft: #123d31; --red: #f0766c; --blue: #7aa4f7;
+  --ok: #86cc62; --warn: #e2a440; --crit: #f0766c; --idle: #88948e;
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 16px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 2rem 4rem;
+}
+.page { max-width: 46rem; margin: 0 auto; display: flex; flex-direction: column; gap: 3rem; }
+section { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: 2rem; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 1.4rem; font-weight: 600; color: var(--accent); }
+h3 { font-size: 1.02rem; font-weight: 600; }
+p { margin: 0; max-width: 65ch; }
+code { font-family: var(--font-data); font-size: 0.88em; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 0.3em; }
+.lede { font-size: 1.08rem; }
+.muted { color: var(--muted); }
+.eyebrow { font-family: var(--font-data); font-size: 0.74rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+/* Header band in the main colour, full width: the box-shadow paints the sides, the clip keeps it to the band's own height. */
+header { display: flex; flex-direction: column; gap: 0.75rem;
+  background: var(--brand); color: var(--on-brand);
+  margin-top: calc(-2rem - env(safe-area-inset-top, 0px));
+  padding-block: calc(2.25rem + env(safe-area-inset-top, 0px)) 2.25rem;
+  box-shadow: 0 0 0 100vmax var(--brand); clip-path: inset(0 -100vmax); }
+header .eyebrow, header .facts { color: var(--on-brand-muted); }
+header .facts b { color: var(--on-brand); }
+header code { background: transparent; border-color: var(--on-brand-muted); }
+.facts { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; font-family: var(--font-data); font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.facts b { color: var(--ink); font-weight: 500; }
+
+/* figures */
+figure { margin: 0; display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
+figcaption { font-size: 0.86rem; color: var(--muted); max-width: 65ch; }
+.frame { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px; overflow-x: auto; }
+.frame svg { display: block; width: 100%; min-width: 640px; height: auto; color: var(--ink); font-family: var(--font-body); }
+.d-box { fill: var(--bg); stroke: currentColor; stroke-width: 1.2; }
+.d-key { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.d-band { fill: var(--bg); stroke: var(--line); stroke-width: 1.2; }
+.d-t { fill: currentColor; font-size: 13px; font-weight: 600; }
+.d-s { fill: var(--muted); font-size: 11px; }
+.d-l { fill: currentColor; font-size: 11px; }
+.d-line { fill: none; stroke: currentColor; stroke-width: 1.3; }
+.d-red { fill: var(--red); } .d-blue { fill: var(--blue); }
+
+/* stage list */
+.stages { display: grid; gap: 0; border-top: 1px solid var(--line); }
+.stage { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 0.25rem 1rem; padding: 0.8rem 0; border-bottom: 1px solid var(--line); }
+.stage h3 { font-size: 0.98rem; }
+.stage p { font-size: 0.94rem; }
+.stage .out { font-family: var(--font-data); font-size: 0.76rem; color: var(--muted); grid-column: 2; }
+@media (max-width: 34rem) { .stage { grid-template-columns: minmax(0, 1fr); } .stage .out { grid-column: 1; } }
+
+/* charts */
+.chart { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+.chart h3 { margin-top: 0.4rem; }
+.row { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.row-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.1rem 1rem; font-size: 0.9rem; }
+.row-head .val { font-family: var(--font-data); font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.row-head .val b { color: var(--ink); font-weight: 500; }
+.bar { display: block; width: 100%; height: 12px; }
+.bar .track { fill: var(--line); }
+.bar .fill { fill: var(--idle); }
+.bar .fill.best { fill: var(--accent); }
+.bar .range { fill: var(--idle); opacity: 0.45; }
+.dumb { display: block; width: 100%; height: 20px; }
+.dumb .axis { stroke: var(--line); stroke-width: 2; }
+.dumb .tick { stroke: var(--line); stroke-width: 1; }
+.dumb .link { stroke: var(--accent); stroke-width: 3; opacity: 0.45; }
+.dumb .link.down { stroke: var(--warn); }
+.dumb .old { fill: var(--surface); stroke: var(--muted); stroke-width: 1.6; }
+.dumb .new { fill: var(--accent); stroke: var(--accent); stroke-width: 1.6; }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; font-size: 0.82rem; color: var(--muted); align-items: center; }
+.legend svg { width: 14px; height: 14px; vertical-align: -2px; margin-right: 0.35rem; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1rem; display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+
+/* tables */
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--font-data); font-size: 0.72rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+td.num { font-family: var(--font-data); font-size: 0.82rem; }
+
+/* timeline */
+.timeline { display: flex; flex-direction: column; gap: 0; border-left: 2px solid var(--line); margin-left: 5px; }
+.run { position: relative; padding: 0 0 1.4rem 1.2rem; display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.run:last-child { padding-bottom: 0; }
+.run::before { content: ""; position: absolute; left: -7px; top: 0.35rem; width: 10px; height: 10px; border-radius: 50%; background: var(--bg); border: 2px solid var(--muted); }
+.run.t-incident::before { border-color: var(--crit); }
+.run.t-speed::before, .run.t-detector::before { border-color: var(--accent); background: var(--accent); }
+.run .when { font-family: var(--font-data); font-size: 0.74rem; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+.run p { font-size: 0.94rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; }
+.chip { font-family: var(--font-data); font-size: 0.75rem; border: 1px solid var(--line); background: var(--surface); border-radius: 4px; padding: 0.1rem 0.45rem; font-variant-numeric: tabular-nums; }
+.chip span { color: var(--muted); }
+.item .chips { margin-top: 0.45rem; }
+.kind { color: var(--muted); }
+.kind.k-trained { color: var(--ok); }
+.kind::before { display: none; }
+.fold > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "\25B8"; color: var(--muted); font-size: 0.9em; }
+.fold[open] > summary::before { content: "\25BE"; }
+.fold > summary h2, .fold > summary h3 { margin: 0; }
+.fold[open] > summary { margin-bottom: 0.7rem; }
+.fold-n { font-family: var(--font-data); font-size: 0.75rem; color: var(--muted); }
+
+/* learnings + status */
+.list { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.item { padding: 0.85rem 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.item-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.7rem; }
+.item p { font-size: 0.94rem; }
+.state { font-family: var(--font-data); font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; border-radius: 3px; padding: 0.08rem 0.4rem; border: 1px solid currentColor; white-space: nowrap; }
+.state::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 0.4em; }
+.s-running, .s-confirmed, .s-done { color: var(--ok); }
+.s-paused, .s-unconfirmed, .s-untested, .s-prototype { color: var(--warn); }
+.s-open, .s-gap { color: var(--crit); }
+.s-notbuilt { color: var(--idle); }
+ul.gaps { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.4rem; max-width: 65ch; font-size: 0.94rem; }
+footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 1rem; }
+</style>
+
+<div class="page">
+
+<header>
+  <div class="eyebrow">FIRST Robotics Competition 2026 &middot; scouting from broadcast video</div>
+  <h1>How the FRC match tracker works</h1>
+  <p class="lede">The tracker watches the full-field broadcast video of a match and works out where each robot went, when it shot, and how much fuel it scored. The goal is per-team results across a whole event; that part is not built yet.</p>
+  <div class="facts" id="facts"></div>
+</header>
+
+<section id="pipeline">
+  <h2>The pipeline, one match at a time</h2>
+  <p>Each match video goes through the same stages. The order matters in one place: calibration runs before detection, because the calibration decides which rows of the picture the detector looks at.</p>
+  <figure>
+    <div class="frame">
+      <svg viewBox="0 0 815 425" role="img" aria-label="Pipeline: the match video feeds calibration, detection and score-bar reading; calibration and detection feed tracking; team identity enters at tracking; tracking feeds shots, shots and the score bar's fuel counter feed fuel, and fuel feeds the export.">
+        <defs>
+          <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="currentColor"/></marker>
+        </defs>
+        <!-- video band -->
+        <rect class="d-band" x="235" y="8" width="560" height="28" rx="3"/>
+        <text class="d-l" x="515" y="26" text-anchor="middle">Match video, read straight from the NAS</text>
+        <line class="d-line" x1="300" y1="36" x2="300" y2="62" marker-end="url(#arr)"/>
+        <line class="d-line" x1="515" y1="36" x2="515" y2="62" marker-end="url(#arr)"/>
+        <line class="d-line" x1="730" y1="36" x2="730" y2="62" marker-end="url(#arr)"/>
+        <!-- row A -->
+        <rect class="d-box" x="20" y="64" width="130" height="58" rx="3"/>
+        <text class="d-t" x="85" y="88" text-anchor="middle">Blue Alliance cache</text>
+        <text class="d-s" x="85" y="106" text-anchor="middle">teams, official fuel</text>
+        <rect class="d-box" x="235" y="64" width="130" height="58" rx="3"/>
+        <text class="d-t" x="300" y="88" text-anchor="middle">Field calibration</text>
+        <text class="d-s" x="300" y="106" text-anchor="middle">reuse or auto-fit</text>
+        <rect class="d-box" x="450" y="64" width="130" height="58" rx="3"/>
+        <text class="d-t" x="515" y="88" text-anchor="middle">Robot detection</text>
+        <text class="d-s" x="515" y="106" text-anchor="middle">YOLO pose, v3</text>
+        <rect class="d-box" x="665" y="64" width="130" height="58" rx="3"/>
+        <text class="d-t" x="730" y="88" text-anchor="middle">Score-bar reading</text>
+        <text class="d-s" x="730" y="106" text-anchor="middle">timer, scores, fuel</text>
+        <!-- row A arrows -->
+        <line class="d-line" x1="365" y1="93" x2="448" y2="93" marker-end="url(#arr)"/>
+        <text class="d-l" x="407" y="85" text-anchor="middle">band rows</text>
+        <line class="d-line" x1="280" y1="122" x2="280" y2="248" marker-end="url(#arr)"/>
+        <text class="d-l" x="272" y="182" text-anchor="end">pixel &#8594; field</text>
+        <polyline class="d-line" points="515,122 515,200 330,200 330,248" marker-end="url(#arr)"/>
+        <text class="d-l" x="422" y="192" text-anchor="middle">boxes + bumper point</text>
+        <line class="d-line" x1="730" y1="122" x2="730" y2="248" marker-end="url(#arr)"/>
+        <text class="d-l" x="722" y="182" text-anchor="end">fuel counter</text>
+        <line class="d-line" x1="85" y1="122" x2="85" y2="248" marker-end="url(#arr)"/>
+        <text class="d-l" x="93" y="182">six known teams</text>
+        <!-- row B -->
+        <rect class="d-key" x="20" y="250" width="130" height="58" rx="3"/>
+        <text class="d-t" x="85" y="274" text-anchor="middle">Team identity</text>
+        <text class="d-s" x="85" y="292" text-anchor="middle">hand reads today</text>
+        <rect class="d-box" x="235" y="250" width="130" height="58" rx="3"/>
+        <text class="d-t" x="300" y="274" text-anchor="middle">Tracking</text>
+        <rect class="d-red" x="262" y="284" width="9" height="9"/><rect class="d-red" x="274" y="284" width="9" height="9"/><rect class="d-red" x="286" y="284" width="9" height="9"/>
+        <rect class="d-blue" x="305" y="284" width="9" height="9"/><rect class="d-blue" x="317" y="284" width="9" height="9"/><rect class="d-blue" x="329" y="284" width="9" height="9"/>
+        <rect class="d-box" x="450" y="250" width="130" height="58" rx="3"/>
+        <text class="d-t" x="515" y="274" text-anchor="middle">Shots</text>
+        <text class="d-s" x="515" y="292" text-anchor="middle">launches per robot</text>
+        <rect class="d-box" x="665" y="250" width="130" height="58" rx="3"/>
+        <text class="d-t" x="730" y="274" text-anchor="middle">Fuel</text>
+        <text class="d-s" x="730" y="292" text-anchor="middle">split by robot</text>
+        <!-- row B arrows -->
+        <line class="d-line" x1="150" y1="279" x2="233" y2="279" marker-end="url(#arr)"/>
+        <text class="d-l" x="192" y="271" text-anchor="middle">which is which</text>
+        <line class="d-line" x1="365" y1="279" x2="448" y2="279" marker-end="url(#arr)"/>
+        <text class="d-l" x="407" y="271" text-anchor="middle">six tracks</text>
+        <line class="d-line" x1="580" y1="279" x2="663" y2="279" marker-end="url(#arr)"/>
+        <text class="d-l" x="622" y="271" text-anchor="middle">launches</text>
+        <line class="d-line" x1="730" y1="308" x2="730" y2="364" marker-end="url(#arr)"/>
+        <text class="d-l" x="722" y="340" text-anchor="end">per-robot fuel</text>
+        <!-- row C -->
+        <rect class="d-box" x="665" y="366" width="130" height="48" rx="3"/>
+        <text class="d-t" x="730" y="386" text-anchor="middle">Figures + export</text>
+        <text class="d-s" x="730" y="403" text-anchor="middle">dashboard files</text>
+      </svg>
+    </div>
+    <figcaption>What each stage hands to the next. The dashed box is the weak point: team numbers are known for free, but which robot carries which number still comes from a person reading bumpers. The score bar also gives the match start and end that tracking, shots and fuel all use.</figcaption>
+  </figure>
+
+  <div class="stages">
+    <div class="stage"><h3>Score-bar reading</h3><p>Reads the broadcast graphic: match timer, scores, each alliance's fuel counter and the six team numbers. The team numbers are only a cross-check; the real list comes from the Blue Alliance cache.</p><div class="out">gives: match start and end, fuel counts over time</div></div>
+    <div class="stage"><h3>Field calibration</h3><p>Works out how picture pixels map to positions on the field. A match first tries to reuse a calibration from the same event; that is allowed only if the hub's tags land within 2 px and the picture has shifted under 1 px. If reuse is refused, the batch fits a fresh calibration automatically and flags it for a person to look at, because an automatic fit has been confidently wrong before.</p><div class="out">gives: pixel-to-field map, the picture rows the detector should scan</div></div>
+    <div class="stage"><h3>Robot detection</h3><p>A YOLO pose model finds every robot in every analysed frame: a box, the alliance colour, and one point at the centre of the bumper ring. It only scans the band of rows where the field is.</p><div class="out">gives: boxes and bumper points per frame</div></div>
+    <div class="stage"><h3>Tracking</h3><p>Joins detections into six continuous tracks, three red and three blue, in field coordinates. Gaps are bridged with estimated positions. This is where team identity enters: with bumper numbers, read by hand or optionally by a text-recognition model that only has to choose among the three teams the score bar lists, each track gets a team; without them, tracks are just slots such as R1 or B2, and a slot means nothing from one match to the next.</p><div class="out">gives: where each robot was, every frame</div></div>
+    <div class="stage"><h3>Shots</h3><p>Finds the moments each robot launches fuel.</p><div class="out">gives: launches per robot</div></div>
+    <div class="stage"><h3>Fuel</h3><p>Splits each alliance's score-bar fuel count between its robots, using the launches. Alliance totals come from the score bar and agree closely with the official results; the per-robot split is only as good as the tracks and launches under it.</p><div class="out">gives: fuel per robot and per period</div></div>
+    <div class="stage"><h3>Figures and export</h3><p>Draws paths, zones and heatmaps, writes summaries, and exports the files the dashboard reads. Review videos are not rendered in a batch run.</p><div class="out">gives: scouting summaries, dashboard data</div></div>
+  </div>
+</section>
+
+<section id="models">
+  <h2>The models inside each stage</h2>
+  <p>Only one model was trained for this project: the robot detector. One more is a published text-recognition model used exactly as released. Every other stage is hand-built geometry, physics or rules with no learned weights, so most of what the tracker gets right or wrong comes from those two models and from how well the camera is fitted.</p>
+  <div class="list" id="models-list"></div>
+</section>
+
+<section id="machines">
+  <h2>The machines and where the data goes</h2>
+  <p>Three machines share the work. The Mac holds the code and directs the work, the NAS holds the videos, and the SteamOS PC does the heavy computing. The PC never needs the Blue Alliance key: it works from a cached copy of the data.</p>
+  <figure>
+    <div class="frame">
+      <svg viewBox="0 0 800 350" role="img" aria-label="The Mac mini sends briefs to sub-agents, which drive the SteamOS PC over SSH. The Mac copies code, detector weights and the Blue Alliance cache to the PC and gets status files back. The PC reads match videos from the NAS, which the Mac filled by downloading them.">
+        <defs>
+          <marker id="arr2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="currentColor"/></marker>
+        </defs>
+        <!-- Mac -->
+        <rect class="d-box" x="20" y="130" width="220" height="190" rx="3"/>
+        <text class="d-t" x="36" y="154">Mac mini</text>
+        <text class="d-s" x="36" y="176">orchestration session</text>
+        <text class="d-s" x="36" y="194">code: the source of truth</text>
+        <text class="d-s" x="36" y="212">dashboard</text>
+        <text class="d-s" x="36" y="230">Blue Alliance cache</text>
+        <text class="d-s" x="36" y="248">detector training so far</text>
+        <!-- NAS -->
+        <rect class="d-box" x="560" y="20" width="220" height="80" rx="3"/>
+        <text class="d-t" x="576" y="44">NAS</text>
+        <text class="d-s" x="576" y="64">844 match videos, 12 event folders</text>
+        <text class="d-s" x="576" y="82">named by Blue Alliance match key</text>
+        <!-- PC -->
+        <rect class="d-box" x="560" y="150" width="220" height="170" rx="3"/>
+        <text class="d-t" x="576" y="174">SteamOS PC</text>
+        <text class="d-s" x="576" y="196">batch runner</text>
+        <text class="d-s" x="576" y="214">GPU detection, CPU stages</text>
+        <text class="d-s" x="576" y="232">full outputs stay here</text>
+        <!-- sub-agents -->
+        <rect class="d-key" x="300" y="138" width="200" height="60" rx="3"/>
+        <text class="d-t" x="400" y="163" text-anchor="middle">Sub-agents</text>
+        <text class="d-s" x="400" y="181" text-anchor="middle">do the hands-on work</text>
+        <!-- arrows -->
+        <polyline class="d-line" points="130,130 130,60 558,60" marker-end="url(#arr2)"/>
+        <text class="d-l" x="345" y="52" text-anchor="middle">videos downloaded once (done)</text>
+        <line class="d-line" x1="670" y1="100" x2="670" y2="148" marker-end="url(#arr2)"/>
+        <text class="d-l" x="678" y="129">read-only mount</text>
+        <line class="d-line" x1="240" y1="168" x2="298" y2="168" marker-end="url(#arr2)"/>
+        <text class="d-l" x="269" y="160" text-anchor="middle">briefs</text>
+        <line class="d-line" x1="500" y1="168" x2="558" y2="168" marker-end="url(#arr2)"/>
+        <text class="d-l" x="529" y="160" text-anchor="middle">SSH</text>
+        <line class="d-line" x1="240" y1="250" x2="558" y2="250" marker-end="url(#arr2)"/>
+        <text class="d-l" x="400" y="242" text-anchor="middle">code, detector weights, cache</text>
+        <line class="d-line" x1="560" y1="295" x2="242" y2="295" marker-end="url(#arr2)"/>
+        <text class="d-l" x="400" y="287" text-anchor="middle">status files, summaries</text>
+      </svg>
+    </div>
+    <figcaption>The main session only orchestrates: it writes briefs, checks reports and decides. Sub-agents build, deploy and run. Nothing is ever written to the NAS by the batch.</figcaption>
+  </figure>
+  <p>The <strong>batch runner</strong> ties it together for a whole event. <code>prepare</code> writes each match's settings from the Blue Alliance cache and the NAS file list. <code>run</code> takes every match through the stages without stopping on a failure, and a re-run picks up where it left off. <code>status</code> lists a verdict per match, such as "done, no team identities", "calibration needs a look", "layout not supported" or "no score bar". Detection runs in one long-lived process; the other stages run in a small pool of workers.</p>
+</section>
+
+<section id="runs">
+  <h2>Improvement from run to run</h2>
+  <p>Two things have moved so far: how many robots the detector finds away from home, and how long a match takes to process.</p>
+
+  <div class="panel">
+    <div class="chart">
+      <h3>Detector v2 to v3</h3>
+      <p class="muted" style="font-size:0.9rem">v2 was trained on one venue. v3 added frames from eight more. Scored on a frozen test set of 143 frames and 664 robots; three venues were kept out of training entirely.</p>
+      <div class="legend">
+        <span><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="4.5" class="old" style="fill:var(--surface);stroke:var(--muted);stroke-width:1.6"/></svg>v2</span>
+        <span><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="4.5" style="fill:var(--accent);stroke:var(--accent);stroke-width:1.6"/></svg>v3</span>
+        <span>scale runs 0 to 1 (or 0% to 100%), tick at the halfway point</span>
+      </div>
+      <div id="detector-chart" class="chart"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="chart">
+      <h3>Robot detection, time per match</h3>
+      <p class="muted" style="font-size:0.9rem">One match is about 5,800 analysed frames. Totals for all 844 videos are estimates scaled from one match.</p>
+      <div id="detect-chart" class="chart"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="chart">
+      <h3>Detector training, time per epoch</h3>
+      <p class="muted" style="font-size:0.9rem" id="train-note"></p>
+      <div id="train-chart" class="chart"></div>
+    </div>
+  </div>
+
+  <div class="chart">
+    <h3>First calibration readings at McMaster</h3>
+    <p style="font-size:0.94rem">Each match was checked against the one calibrated match (qm22). Reuse needs a tag error under 2 px and a picture shift under 1 px. The camera held steady for most of the event and had drifted by about a pixel at the last match.</p>
+    <div class="tablewrap"><table id="calib-table"></table></div>
+  </div>
+
+  <details class="chart fold">
+    <summary><h3>History</h3><span class="fold-n" id="timeline-n"></span></summary>
+    <div class="timeline" id="timeline"></div>
+  </details>
+</section>
+
+<section id="learned">
+  <details class="fold">
+    <summary><h2>Learned the hard way</h2><span class="fold-n" id="learnings-n"></span></summary>
+    <div class="list" id="learnings"></div>
+  </details>
+</section>
+
+<section id="status">
+  <h2>Where things stand</h2>
+  <div class="list" id="status-list"></div>
+  <h3>Known gaps</h3>
+  <ul class="gaps" id="gaps"></ul>
+</section>
+
+<footer id="foot"></footer>
+
+</div>
+
+<script>
+/* ============================== DATA BLOCKS ==============================
+   Edit these, then republish. Nothing below the "RENDERING" line needs to change
+   when numbers change. Mark anything not measured in its text ("estimate", "untested").   */
+
+const META = { updated: "2026-12-08" };
+
+const FACTS = [
+  ["Last updated", META.updated],
+  ["Match videos", "844 in 12 events"],
+  ["Run through every stage", "758 matches in 12 events"],
+  ["Hand-read team identities", "2 matches"]
+];
+
+/* The model or method inside each stage. kind: trained | pretrained | rules.
+   chips: [label, value] pairs shown under the entry. */
+const MODELS = [
+  { title: "Robot detector", kind: "trained", label: "trained here",
+    text: "A YOLO11s pose model, started from the published weights trained on the COCO image set and then trained on this project's own hand-labelled frames. It has two classes, red robot and blue robot, and one keypoint at the centre of the bumper ring, which is the point the tracker places on the field. Training frames were cut into 640 by 320 pixel tiles at the video's own scale; at run time the model sees the whole field-camera strip at 1920 pixels wide, so robots are the same size as in training. Its confidence threshold is set very low (0.01) on purpose, because the tracker knows there are exactly six robots and can discard the rest. This is version 3. Version 1 was a smaller YOLO11n model trained on one match, and version 2 added a second match from the same venue. A smaller version 3 candidate was rejected because it lost more than two points of precision at the home venue.",
+    chips: [["base", "YOLO11s-pose, COCO weights"], ["training set", "4,740 tiles: home venue + 8 more venues"], ["frames per added venue", "about 140 to 150, hand-labelled"], ["training", "30 epochs, 3.5 h on the Mac"], ["recall, unseen venues", "0.38 to 0.83"], ["test set", "143 frames, 664 robots, frozen"], ["file size", "20 MB"]] },
+  { title: "Bumper number reader", kind: "trained", label: "published model plus a small adapter trained here",
+    text: "TrOCR large (the scene-text version published by Microsoft) with a small adapter trained on this project\u2019s own bumper crops, about 1 million added weights on a 559 million weight reader. Since the rerun of 10 Dec 2026 every site match uses it, on crops from the field view and from the two end-camera views. It is never asked to read freely. The schedule already gives the six team numbers in a match, so for each crop of a bumper the model only scores how likely each of those numbers is. Each number's typical score over the whole match is subtracted, which removes the model's built-in preference for some digit strings. A crop counts as a read only when the best of the alliance's three numbers beats the second best by a wide margin. Crops come from every tenth frame, from detections with confidence of at least 0.3, as up to nine overlapping windows of the bumper band enlarged three times. Robots it never reads are named by elimination or by a weaker vote, and those matches are flagged for a check.",
+    chips: [["model", "TrOCR large, scene text"], ["size", "about 2.4 GB"], ["wrong reads above threshold, before the adapter", "1 of 289 (two home matches)"], ["GPU time with end views", "140 to 226 s per match"], ["trained here", "adapter only"]] },
+  { title: "Score-bar reader", kind: "rules", label: "hand-built, no learned model",
+    text: "No text-recognition library. Each element of the broadcast graphic sits in a fixed rectangle. The characters in it are separated, scaled to 14 by 22 pixels and matched to the nearest template, and the templates are cut from the same broadcast's own frames. A character that matches nothing well makes the whole value blank for that frame instead of a guess.",
+    chips: [["method", "nearest template per character"], ["reads", "timer, scores, fuel counters, shift, team numbers"]] },
+  { title: "Camera fit", kind: "rules", label: "geometry fit, no learned model",
+    text: "A camera model with lens distortion is fitted to known field features: the printed tags on the hubs where they are large enough to decode, the carpet edges, the centre line and the guardrails, or landmarks picked by hand when the automatic features fail. A match reuses another match's fit only when the tags and the picture have not moved.",
+    chips: [["hand-picked fits", "0.7 to 0.8 px residual"], ["reuse limit", "tag error under 2 px, shift under 1 px"]] },
+  { title: "Tracker", kind: "rules", label: "hand-built, no learned model",
+    text: "Assigns each frame's detections to six slots, three per alliance, in field coordinates, smooths the positions and bridges gaps with estimated positions that are marked as estimates. Bumper reads act as constraints on which slot is which team. It uses no appearance model, so two alliance partners that cross while neither is read can swap.",
+    chips: [["inputs", "detections, camera fit, bumper reads"]] },
+  { title: "Launch finder", kind: "rules", label: "physics fit, no learned model",
+    text: "Moving yellow pixels are linked into short tracks in the picture, and each track is fitted as a ball in free flight in three dimensions, launched from one of the six tracked robots, from a human player, or falling out of a hub. A launch is given to a robot only when that robot explains the flight clearly better than the others; otherwise the candidates are listed.",
+    chips: [["method", "ballistic fit per flight"], ["known limit", "does not see every launch"]] },
+  { title: "Fuel split", kind: "rules", label: "statistical model fitted per match",
+    text: "Each increase of an alliance's fuel counter is shared among its robots and its human player in proportion to their launches at their own hub in the time window before it. The delay between a launch and the count is fitted on each match as a smooth curve (median 2.7 s in the reference match). Fuel is handed out as whole balls so every period adds up to the counter. The low and high figures are the smallest and largest results over a set of alternative assumptions, each computed in full.",
+    chips: [["alliance totals", "from the score bar"], ["per-robot split", "estimate with range and grade"]] },
+  { title: "Passes and dead time", kind: "rules", label: "rules on tracks and launches",
+    text: "A pass is a launch from outside the robot's own zone that is not aimed at a hub and heads toward its own alliance wall. Dead time is time spent still for no visible reason: within half a foot over a second, not while launching and not at the tower in the endgame. Both are fixed rules with thresholds chosen by eye checks.",
+    chips: [["pass eye check", "35 of 40 right"], ["dead-time eye check", "4 of 5 real, 1 unclear"]] }
+];
+
+/* Run-to-run history, oldest first. tag: detector | data | speed | pipeline | incident.
+   chips: [label, value] pairs shown under the entry. */
+const RUNS = [
+  { when: "Before 3 Dec 2026", tag: "detector", title: "Detector v2: trained on one venue",
+    text: "Worked on the two home matches it was trained on and missed most robots anywhere else.",
+    chips: [["held-out venues, recall / precision", "0.384 / 0.876"], ["McMaster, all six robots in frame", "6.7%"]] },
+  { when: "4 Dec 2026", tag: "detector", title: "Detector v3: eight more venues",
+    text: "YOLO11s pose model retrained on frames from eight more venues plus home: 30 epochs, 3.5 hours on the Mac. Picked before the held-out venues were scored, then scored once. Adopted with the v2 results backed up.",
+    chips: [["held-out venues", "0.832 / 0.856"], ["training venues", "0.921 / 0.919"], ["McMaster, all six", "51.0%"], ["Mac speed", "about 31 ms/frame (v2: 17)"]] },
+  { when: "4 Dec 2026", tag: "data", title: "Every match video on the NAS",
+    text: "844 of 846 planned videos filed into 12 event folders under their Blue Alliance match keys, 65 GB. Two short North Bay semifinal clips failed the length check and were left out." },
+  { when: "4 Dec 2026", tag: "speed", title: "First GPU test on the SteamOS PC",
+    text: "Detection and training both ran on the PC's Radeon GPU. Detections matched the Mac's closely but not exactly: 99.7% matched at confidence 0.3 and above.",
+    chips: [["detection", "81 s / match"], ["training", "about 61 s / epoch"]] },
+  { when: "4 Dec 2026", tag: "speed", title: "Detection tuned: 81 s down to 15.3 s",
+    text: "The first test had switched off AMD's convolution library. Turning it back on, half precision with the pose output kept at full precision, batch 16, and doing image preparation and box filtering on the GPU gave the rest. Against the first PC run, 14 of 5,774 frames differ by one box.",
+    chips: [["detection", "15.3 s / match"], ["844 matches", "about 3.6 h (estimate)"]] },
+  { when: "4 Dec 2026", tag: "pipeline", title: "Batch runner built",
+    text: "Whole-event commands with resume and per-match verdicts. The Mac path is unchanged: a 300-frame run reproduces the existing detections line for line. First camera readings at McMaster are in the table above.",
+    chips: [["generated match settings", "11 of 12 identical to hand-made"]] },
+  { when: "4 Dec 2026", tag: "pipeline", title: "First batch trial on the PC",
+    text: "The first McMaster match went through the batch runner on the PC: detection took 31 s with two CPU workers busy alongside. Score-bar readings were identical to the Mac's and detections agreed as closely as in the speed test. The run of all 60 qualification matches followed; no results yet.",
+    chips: [["detection under batch load", "5.4 ms/frame"]] },
+  { when: "4 Dec 2026", tag: "pipeline", title: "McMaster: detection done for the whole event",
+    text: "Robot detection finished on the PC's GPU for 57 of the 60 qualification matches; the other three stopped earlier because the score bar never gave a match start and end. Nearly every match reused the one hand-checked camera calibration; two were fitted automatically and wait for a person to check them. On the one match with a Mac result to compare against, tracks agree to a median of 2 mm and alliance fuel totals are identical. Detection is no longer the slow part: ball tracking takes about six times as long per match and still runs on the CPU. The remaining stages are still running.",
+    chips: [["detection, median per match", "27.6 s"], ["all 57 matches", "27 min of detection"], ["ball tracking, per match", "about 190 s (CPU, few matches so far)"]] },
+  { when: "4 Dec 2026", tag: "pipeline", title: "Automatic team identity: first prototype",
+    text: "The score bar gives the three team numbers on each alliance, so a text-recognition model only has to decide which of three numbers a bumper shows. Its confident reads are almost always right, and fed into the tracker they bring both home matches close to the hand-read result. It is uneven: some robots get 50 to 100 confident reads a match and others none, and when two robots on one alliance go unread the tracker can still swap them. Tested on two matches at one venue, plus an eye check of one McMaster match where all six robots looked right. Not yet built into the pipeline.",
+    chips: [["confident reads, wrong", "1 of 289"], ["worst robot, qm27", "0.47 with no reads, 0.91 automatic"], ["worst robot, qm31", "0.81 with no reads, 0.94 automatic"], ["reading time on the GPU", "about 3.5 min / match"]] },
+  { when: "4 Dec 2026", tag: "speed", title: "Ball tracking three times faster, same output",
+    text: "Profiling showed the slow part of ball tracking was not the picture work or the video decoding but the trajectory maths: about two thirds of the time went on fitting flight paths, one small calculation at a time. Solving them in large batches cut the stage to about a third, and every output file is byte-for-byte identical to the old path on two matches. Doing the batched maths on the GPU saves only a few more seconds. Finding yellow balls on the GPU gave identical masks but no speed-up, and decoding video on the GPU was slower once frames were copied back. The new path is opt-in and has not yet been run inside a whole-event batch.",
+    chips: [["home match", "156 s down to 46 s"], ["McMaster match", "106 s down to 37 s"], ["with GPU maths", "35 s and 32 s"], ["683 matches", "about 17 to 19 worker-hours saved (estimate)"]] },
+  { when: "4 Dec 2026", tag: "pipeline", title: "Automatic team identity built into the tracker",
+    text: "The bumper reader is now an optional stage ahead of tracking. Its reads go to their own file, hand reads always win, and a slot still unnamed after elimination is filled by a vote over its pictures. With hand reads hidden it reproduces the prototype on both home matches, and switched off the tracker's output is byte-for-byte unchanged. Looking at four regions of each bumper instead of nine roughly halves the GPU time for nearly the same result. Over the 57 McMaster matches it named 87% of robots from reads and the rest by elimination or vote, and flagged 40% of alliances for a person. McMaster has no hand reads, so these are counts, not accuracy: in an eye check of six matches every legible bumper matched its team, but two tracks were seen carrying a second robot's bumper for part of the match. The dashboard now shows team numbers in place of slot labels, marks automatic and unconfirmed ones, and links each team to its page.",
+    chips: [["worst robot, hand reads hidden", "0.91 and 0.94"], ["McMaster robots named from reads", "296 of 342"], ["alliances flagged for a check", "46 of 114"], ["GPU time", "about 88 s / match"]] },
+  { when: "4 Dec 2026", tag: "pipeline", title: "McMaster wrap-up: all 60 through, identity and faster paths in the batch",
+    text: "The three matches whose score bar skipped the transition graphic now get their timing from the countdown clock alone, so all 60 qualification matches have gone through every stage. The reuse-check fix is deployed. The batch runner gained an optional bumper-reading stage and new verdicts for it. A ten-match trial with identity on and both faster paths ran clean: ball tracking fell from a median 140 s to 37 s per match inside the batch, score-bar reading and robot tracking each more than halved, and bumper reading at about 96 s per match is now the largest stage. Ball-tracking output is byte-identical to the first run when given the same inputs; with identity on the per-robot numbers differ, because identity changes which robot is in which slot.",
+    chips: [["through every stage", "60 of 60"], ["ball tracking in the batch", "140 s down to 37 s"], ["bumper reading", "about 96 s / match"], ["ten-match trial", "3 named, 7 need a check"]] },
+  { when: "4 Dec 2026", tag: "pipeline", title: "McMaster calibration checks: 16 of 19 cleared",
+    text: "The automatic camera fit made after the camera moved was approved by a person, which cleared the 15 matches that rest on it without re-running anything. One match that had been refused over a single misread tag was re-decided and now reuses the original calibration at 0.35 px; only the stages after calibration were rebuilt, in 48 s, and its detections were kept. Its score-bar numbers and detection share did not move, launches went from 495 to 499, and per-robot fuel changed by at most 3. Three matches that copied that match's old fit still hold their own copies and are waiting to be re-decided the same way.",
+    chips: [["cleared", "16 of 19"], ["still marked", "3"], ["re-decided match", "0.35 px, 48 s to rebuild"], ["launches", "495 to 499"]] },
+  { when: "4 Dec 2026", tag: "speed", title: "Bumper reading: 1.35 times faster, and why not more",
+    text: "A study of every cheaper way to read bumpers found one that keeps the result: letting the six candidate teams share one copy of each image's features inside the reader. Ten McMaster matches went from 873 s to 647 s, median 89 s to 68 s per match, with byte-identical tracks, and it is now the batch default. Everything faster costs correct identities. Reading half the frames changed the team in 10 of 342 robot slots, half the windows in 18, and a two-pass scheme that reaches 41 s per match swapped two robots for half of a hand-read home match without flagging it. Dropping the image upscale changed 29 of 200 reads, and the next smaller reader made far fewer reads. Slot changes are measured against the current result, which is not ground truth; the swaps were confirmed by eye.",
+    chips: [["ten matches", "873 s down to 647 s"], ["per match (median)", "89 s down to 68 s"], ["tracks", "byte-identical"], ["two-pass scheme", "41 s, but swaps robots"]] },
+  { when: "4 Dec 2026", tag: "pipeline", title: "Public dashboard live with four matches",
+    text: "The dashboard is deployed as a public site. Match data sits in a private store with no public address and is read only through the site itself, with the content network's cache in front; a request made to look like it came from another site is refused. Match video stays a YouTube embed. Four matches are published.",
+    chips: [["matches published", "4"], ["data store", "private, read through the site"], ["request from another site", "refused"]] },
+  { when: "4 Dec 2026", tag: "pipeline", title: "Fixed: two robots exchanged for 11 seconds",
+    text: "A swap spotted on the live dashboard was traced to the step that joins track pieces, not to the bumper reads: a robot with no reads was too cheap a home for another robot's pieces. Raising the bar from the 75th to the 95th percentile removes the swap with both the four-window and nine-window reads, leaves both hand-read home matches unchanged, and with identity off the tracker's output is still byte-identical. Two alternatives were worse: treating the unread team like the best read one added a new 28-second swap, and dropping the appearance cost halved the score on a home match. The McMaster and Waterloo matches on the dashboard were rebuilt from tracking onward and re-exported. Waterloo improved but one robot there still carries another's track for a stretch.",
+    chips: [["home matches, hand reads hidden", "0.910 and 0.944, unchanged"], ["McMaster slots changed", "11 of 342"], ["appearance cost off", "0.489 on a home match"], ["matches re-exported", "2"]] },
+  { when: "5 Dec 2026", tag: "pipeline", title: "Waterloo: first whole event with team numbers, stopped by calibration",
+    text: "All 78 Waterloo videos (62 qualification, 16 playoff) went through the batch with bumper reading on. The first pass got only 20 matches past calibration: 31 early matches were refused as a moved camera because the broadcast opens on the stands, and the limit of six automatic fits was used up. After the check was changed to compare match-time frames, those matches pass against the hand fit at under 0.4 px, and the 60 McMaster matches keep the same reuse source. The second pass finished every match but exposed a worse problem: nine of the 18 automatic fits put the camera about 10 m too close with half the focal length, and five matches resting on one of them failed in tracking. The faster bumper reading was active in every match and took a median 67 s; detection took 23 s.",
+    chips: [["clean", "7 of 78"], ["need an identity check", "23"], ["waiting on a camera fit review", "41"], ["failed", "7"], ["automatic fits that look wrong", "9 of 18"]] },
+  { when: "5 Dec 2026", tag: "pipeline", title: "Camera fits pinned to the event's camera position",
+    text: "The 18 Waterloo automatic fits were redone in a scratch folder with the camera position and lens held from the hand fit. The six that view the same scene as the hand fit now reproduce it to 0.3 px and half an inch on the floor. The twelve re-aimed ones agree with an independent picture-to-picture mapping to 2 to 4 px, about an inch on the floor on average and 4 inches at worst; three of them show the camera moving during the match itself. With no trusted fit at all, the new first-fit search lands within 1 inch of the hand fits on the floor at Waterloo, McMaster and Humber. Two side findings: the stored fits for two other events are wrong by 2.5 and 4 ft and one of them passes every automatic check, and the two fuel-count failures came from a counter that already read 1 before the match started. Tracking has not been run on the new fits yet.",
+    chips: [["same view as the hand fit", "0.3 px, 0.02 ft"], ["re-aimed, floor error", "about 0.1 ft, 0.36 ft worst"], ["first fit with no anchor", "under 0.1 ft at 3 venues"], ["stored fits found wrong", "2 events"]] },
+  { when: "5 Dec 2026", tag: "pipeline", title: "Waterloo redone on pinned fits: all 78 matches complete",
+    text: "The 48 matches that rested on automatic fits were re-run from the calibration decision onward; the 30 on the hand fit were left alone and are byte-identical. The 14 early matches now reuse the hand fit at 0.1 to 0.3 px. Eleven re-aimed matches got fits pinned to the hand fit's camera position (residual 0.70 to 0.78 px, no refusals) and 23 more reuse those. All seven of last night's failures now finish. Where the old fit had been one of the plausible ones, robot positions moved a median 0.04 to 0.10 ft; where it had been wrong they moved 1 to 19 ft and false top speeds near 29 ft/s fell to 13. Three fits average over a camera that was re-aimed during the match itself. A batch bug surfaced: re-running a finished match skipped the fuel and export stages, fixed here with a second pass.",
+    chips: [["failed", "7 down to 0"], ["clean", "10 of 78"], ["need an identity check", "34"], ["waiting on a pinned-fit review", "34"], ["bumper reading (median)", "67 s"], ["score-bar fuel within 5 of official", "117 of 156"]] },
+  { when: "5 Dec 2026", tag: "pipeline", title: "Camera fits decided for the other ten events",
+    text: "The score-bar check and the camera-fit decision were run for all 713 videos of the ten remaining events, playoffs included, without touching the GPU. 603 now have a camera model. Seven events rest mostly on one stored fit each. Windsor had no trusted fit, so it got 14 first fits; they agree with each other on where the camera is, and four of them match an earlier independent fit to 1 to 2 inches on the floor. The Technology division shows no field tags at all, so no match could reuse another's fit and all 110 got their own, pinned to the stored one; 108 sit within 1.6 inches of it and two are visibly wrong. Durham produced nothing: 52 videos have no usable score bar or a single full-frame camera, and the other 19 crashed in the fit because the tags are too small in that wide view. Mary Ward's one fit is ambiguous (see the lessons). The fits for eight events were then checked by the assistant against the overlays and the numbers, at the owner's request, and recorded as checked by the assistant.",
+    chips: [["videos with a camera model", "603 of 713"], ["set aside or failed", "110"], ["automatic fits approved", "144"], ["left flagged", "3 fits"], ["events with no usable fit", "1"]] },
+  { when: "6 Dec 2026", tag: "pipeline", title: "Eight more events run on the GPU: 573 matches, none left failed",
+    text: "Niagara, the provincial finals, the Science division, Humber, Georgian, North Bay, Windsor and the Technology division went through detection, bumper reading, tracking, ball tracking and export, one event at a time, in about 13 hours. Playoff matches were included. 198 matches came out clean and 375 are flagged for a team-number check; the flagged share runs from 36% at Georgian to 89% in the Technology division and 84% at Humber, and the two high ones have not been looked into. Detection failed 23 times with a GPU library error, always after the computer had slept and resumed mid-run, and every one passed when run again in a fresh process. Median detection was 16 to 20 s per match (27 s at North Bay) and bumper reading 50 to 66 s. Nobody has looked at these outputs by eye yet: the counts say the stages finished, not that the tracks are right.",
+    chips: [["matches", "573 in 8 events"], ["clean", "198"], ["need a team-number check", "375"], ["GPU errors cleared on a second run", "23 of 23"], ["set aside (score bar or camera layout)", "16"], ["wall time", "about 13 h"]] },
+  { when: "6 Dec 2026", tag: "pipeline", title: "Website: season home page, team rankings and outside ratings",
+    text: "The public site now opens on a home page with an event picker, season-wide numbers and a team ranking table, for the season or for one event. Rankings use per-match averages from the tracker (fuel with its low and high range, autonomous and teleop fuel, hub launches, passes, distance, top speed, time in each zone) and need at least three matches before a team gets a position. Next to them sit the official event rank and record, and Statbotics EPA figures taken from its public interface and refreshed at most once a day; one event returns an error there and shows a dash. Each event of the GPU run was published as it finished. Team numbers read by software carry a grey mark, and none of the published identities has been confirmed by a person. For the one team compared so far, the tracker's fuel per match at Niagara (about 307) is close to its Statbotics fuel rating (310); that is one team, not a validation.",
+    chips: [["matches on the site", "577"], ["teams", "119"], ["events", "11"], ["minimum matches to be ranked", "3"]] },
+  { when: "6 Dec 2026", tag: "pipeline", title: "Test: counting fuel from the video alone, with the score display hidden",
+    text: "The fuel numbers normally rest on the score bar's counter. In this test the counter and the hub arrows were hidden and scored fuel was estimated from the ball tracker's launches into each hub; only the clock was kept. Six matches were chosen in advance, a low, a medium and a high scoring one at Humber and at North Bay. At Humber the medium and high matches came within 1% to 19% per alliance and the low one was over-counted by 42% to 50%. At North Bay the errors ran from 53% under to 107% over, because one hub is seen far worse than the other there. Across 570 other qualification matches, each scaled by a factor fitted on its event's other matches, the median error per alliance is 24% and the higher-scoring alliance is named correctly in 84% of matches. The tracker has no made-or-missed decision, so the factor mixes missed detections, missed shots and false launches. No video was watched for this test.",
+    chips: [["median error per alliance, event scale", "24%"], ["raw count, no scale", "29%"], ["whole match, both alliances", "16%"], ["right about who scored more", "474 of 568"], ["scale factor between events", "0.9 to 2.7"]] },
+  { when: "6 Dec 2026", tag: "pipeline", title: "Fuel passed into a robot's own zone: counted for 711 matches",
+    text: "A transfer is a launch that is not a hub shot, made by a robot standing in the middle zone or on the opponent's side, that starts within 4.1 ft of that robot and comes down in its own alliance zone. Counted from the existing launch and track files, there are 5,864 across 711 matches, a median of 5 a match, nearly all from the middle zone; none worth counting come from the opponent's zone, which is too far to throw. These are launches the tracker detected, not ball totals, and three times as many candidate launches have no usable landing point. In a fresh eye check of ten transfers, nine were right and one could not be told. Measuring fuel pushed along the floor across the zone line was tried on six matches and does not work: the change in visible balls near the line when a robot drives in is no different from moments when no robot is there, because the hub, referees and the robot itself hide the balls.",
+    chips: [["transfers detected", "5,864 in 711 matches"], ["per match (median)", "5"], ["robot-matches with at least one", "25%"], ["landing unknown", "17,126"], ["eye check, second sample", "9 of 10 right"], ["pushed fuel", "not measurable this way"]] },
+  { when: "6 Dec 2026", tag: "pipeline", title: "Dead time and defence measured for 711 matches",
+    text: "A robot counts as still when it stays within 0.5 ft for a second, a threshold set on the pause between autonomous and teleop when every robot is known to be still; frames where it was not detected never count. Still time while launching, or at the tower in the endgame, is kept apart. What is left, dead time, averages 10.6 s per robot per match, and one robot-match in five has a stretch of 10 s or more; over a third of the stretches end with the robot's own launch, so many are waiting or aiming, not broken. 69 robot-matches (1.6%) stop for good before the end. Close defence, within 5 ft of an opponent on the opponent's side, averages 6.7 s per robot per match. Comparing each alliance with itself in the same match, while its hub is active, scoring while defended is no different from scoring while not; the defended robot's own launch rate does fall, by about 6%. No team's defence effect stands out beyond what chance would give. In two eye checks of 54 stretches, the only clear errors were two defence calls under an earlier rule; the corrected rule had none wrong in a fresh sample of twelve.",
+    chips: [["dead time per robot per match", "10.6 s (median 4.4)"], ["robot-matches with 10 s or more dead", "20%"], ["stopped for good before the end", "69 of 4,266"], ["close defence per robot per match", "6.7 s (median 1.4)"], ["effect on the alliance's scoring", "-0.5% (-3.6% to +2.7%)"], ["effect on the defended robot's launch rate", "-6.4% (-10.0% to -2.8%)"]] },
+  { when: "6 Dec 2026", tag: "pipeline", title: "Passes recounted as fuel sent toward a robot's own zone",
+    text: "The owner clarified that a pass does not have to land inside the zone: what matters is fuel moved toward it. The count now takes any launch, not aimed at a hub, by a robot standing outside its own alliance zone, that starts within 4.1 ft of that robot and travels at least 10 ft toward its own alliance wall, judged from the fitted flight path when the landing was not seen. That gives 13,321 launches across 711 matches against 5,864 seen landing in the zone; team rankings barely change between the two counts. The 10 ft cut-off is a judgement, with no clean gap in the data. In an eye check of 40 newly counted launches, 35 were right, 1 wrong and 4 could not be told; two early errors were missed hub shots falling on the robot's own hub, and the rule now leaves those out. These are launches the software saw, and it does not see every one.",
+    chips: [["launches toward own zone", "13,321 in 711 matches"], ["seen landing in the zone", "5,864"], ["per match (median)", "13"], ["robot-matches with at least one", "40%"], ["eye check of new launches", "35 of 40 right, 1 wrong"]] },
+  { when: "6 Dec 2026", tag: "pipeline", title: "Website: passes and dead time on the team table, two more events published",
+    text: "The team rankings on the season page and on each event page now show passes toward the team's own zone per match and dead time in seconds per match, with totals in two new tiles. The numbers are joined robot by robot to the site's own team numbers, so they follow the same event filter and minimum-match rule as the other columns; a match set with no analysis shows a dash. The older pass column, which counted launches classed as passes in any direction, was replaced. Waterloo and McMaster were published at the same time. Most McMaster matches were processed before bumper reading was added, so they appear without team numbers and do not count toward team rankings.",
+    chips: [["matches on the site", "710"], ["teams", "121"], ["events", "11"], ["McMaster matches without team numbers", "46 of 57"]] },
+  { when: "6 Dec 2026", tag: "pipeline", title: "Mary Ward, Durham and McMaster team numbers",
+    text: "Mary Ward: the camera was fitted again from 17 landmarks picked by hand on the frame (field tags, rail corners, tower uprights), four used in the fit and the rest as checks; 27 other matches reuse that fit and one match that opens on close-up shots is left out. Durham: the field tags are too small in this distant view for the tag reader, so 14 landmarks were picked by hand on one match and the 18 other matches with the same view were fitted pinned to it. Only 19 of Durham's 71 videos use a layout the software reads; 25 show a single full-frame camera, 21 carry a score bar about twice the usual size, and 6 have no score bar for all or the start of the video. All 19 are flagged for a team-number check because the bumpers are small in the frame. McMaster: bumper reading was run on the 47 matches processed before it existed, so every published McMaster match now has team numbers. Fits were picked and checked by Claude, not by the owner. Passes and dead time were then computed for the new and re-run matches with unchanged rules; the 664 untouched matches reproduce exactly. Durham robots sit dead about twice as long as anywhere else (20.5 s per robot per match); frames of five of the longest stretches show four robots really sitting still and one that could not be judged.",
+    chips: [["Mary Ward", "28 of 29 matches"], ["Durham", "19 of 71 videos"], ["McMaster with team numbers", "57 of 57 published"], ["matches with passes and dead time", "758"], ["Durham dead time per robot per match", "20.5 s"], ["on the site after this", "757 matches, 13 events"]] },
+  { when: "7 Dec 2026", tag: "data", title: "Website rearranged around events, matches and teams",
+    text: "The site used to be one page with tabs and a match dropdown. It is now organised the way scouting sites usually are: a list of events; an event page with every official match in play order, red and blue alliances side by side, scores and a replay link, with untracked matches greyed; a match page with the playback; and a team page with one section per event listing that team's matches with its fuel, passes, dead time and distance in each. On the match page the choice of video source is gone (the site picks it) and the field map sits directly under the video, with the transport buttons docked at the bottom of a phone screen. Old links still open the matching new page. Per-match figures for the event and team pages come from one new light file, so list pages still never load a match's full data.",
+    chips: [["new pages", "events, event, match, teams, team"], ["new data file", "175 kB, 757 matches"], ["checked", "desktop and phone width, locally"]] },
+  { when: "7 Dec 2026", tag: "data", title: "Working files moved to the NAS",
+    text: "About 10 GB of training data, caches, finished-job working files and test videos were moved from the Mac to the NAS archive. Every file was hashed on both sides before the Mac copy was removed. The Mac went from 10 GB to 19 GB free. Retraining the detector on the Mac now needs the training set copied back first.",
+    chips: [["moved", "9.95 GB, 26,214 files"], ["checksum mismatches", "0"], ["project folder", "14 GB to 4.6 GB"]] },
+  { when: "7 Dec 2026", tag: "data", title: "Experiment: tracked fuel against outside ratings",
+    text: "The first of a set of model experiments. Each team's tracked fuel per match was compared, event by event, with two ratings built only from official scores: the Statbotics fuel rating and the official fuel contribution. They agree closely everywhere except Durham, where nearly every robot was named without a bumper read. In a fair prediction test (predict an alliance's official fuel from its three teams' other matches at the event), the tracked numbers do as well as the official contribution refitted without that match. Dropping matches flagged for an identity check did not improve agreement once the same teams were compared, so outside Durham the remaining error looks like the fuel split, not team numbers: weak teams are credited with close to nothing, and autonomous fuel agrees less well than teleop. The comparison also produced a list of 37 likely mix-ups between alliance partners, 30 of them involving a robot named without a read. These are suggestions and nothing was changed.",
+    chips: [["agreement with Statbotics fuel", "0.94 (334 team-events)"], ["same, without Durham", "0.965"], ["Durham alone", "0.61"], ["prediction error, tracked", "55.3 balls"], ["prediction error, official contribution", "56.4 balls"], ["prediction error, event average", "110.0 balls"], ["autonomous rank agreement", "0.72 to 0.77"], ["likely partner mix-ups", "37"]] },
+  { when: "7 Dec 2026", tag: "data", title: "Experiment: a hand-labelled truth set",
+    text: "Ten matches, one per venue and spread across low, medium and high scoring, were labelled from video frames so that later changes can be scored against something other than the software itself. The labels cover three things: which team each tracked robot really is at ten moments through the match, whether a robot is launching in short windows (half drawn at random, half drawn from the software's own launches), and whether stretches the software calls dead are really a robot sitting still. All labels were made by Claude from frames, blind to the software's answer; none are confirmed by the owner. Findings: identity holds for most robots but is clearly weaker for robots named without a bumper read; the software sees about six in ten launches; most launches it reports are real, but about half of the launches it counts as passes looked like hub shots; and dead time is usually right when reported, though a robot jiggling in place is counted as moving. About a third of launch windows and half of identity moments could not be judged from the broadcast at all, and Durham's far camera is close to unjudgeable for identity.",
+    chips: [["matches labelled", "10, one per venue"], ["robots correct all match", "44 of 51 (86%)"], ["named by a read", "40 of 43"], ["named by elimination or fill", "4 of 8"], ["launches the software sees", "31 of 49 (63%)"], ["reported hub launches that are real", "84 of 99 (85%)"], ["counted passes that are launches", "21 of 30 (70%)"], ["reported dead stretches that are real", "21 of 28 (75%)"]] },
+  { when: "7 Dec 2026", tag: "fix", title: "Two reported team mix-ups corrected",
+    text: "The owner pointed out two matches where the site showed the wrong team on a robot: a provincial championship qualification match (wrong from the start of autonomous) and the second Waterloo final (two blue robots traded places about a minute before the end). Both had the same cause. The robots involved never got a bumper read, so they were named by filling the leftover slots, and nothing could hold them apart once their paths crossed; in the Waterloo final the two passed behind the hub together and each track came out on the other robot. Each match was corrected by reading bumpers from frames by hand (entered by Claude, not confirmed by the owner beyond the report itself), re-running tracking onward for that match, and recomputing fuel, passes and dead time. Both reports are kept as scoring cases for the tracker experiment.",
+    chips: [["matches corrected", "2"], ["cause", "robots named with no bumper read"], ["hand reads entered", "53 and 121"], ["alliance fuel totals", "unchanged"]] },
+  { when: "8 Dec 2026", tag: "pipeline", title: "Experiment: more bumper reads without retraining",
+    text: "Tested on 36 matches (32 flagged for an identity check, 4 not), with every variant run through the real tracker and scored on the truth set; nothing in production was changed. Changes to the field-view crops did little: accepting weaker reads, reading more frames, sharper or colour-band crops each cleared at most 7 of the 32, and some introduced wrong names. The gain came from a different source. The broadcast shows two close end-camera views under the field view, and the robot detector works on them without retraining. Their bumpers read confidently about two and a half times as often, and each read can be tied to a tracked robot by solving the end camera’s position from the hub tags and projecting the tracked positions into it. Adding those reads cleared 17 of the 32 flagged matches, and on the truth set no robot was named wrongly over the match, against 3 before. In the championship match the owner reported, end-view reads alone named all six robots as the hand correction did. Limits: only 18 labelled robots sit in cleared matches, so the true error rate could still be as high as about 15%; one pair of look-alike numbers was newly confused for part of a match; coverage in autonomous is thin; about three in ten end-view detections cannot be tied to a tracked robot; and it only works on broadcast layouts that show the end views. Not yet built into the pipeline.",
+    chips: [["flagged matches cleared", "17 of 32 (53%)"], ["best field-view-only change", "7 of 32"], ["truth-set robots named wrongly", "0 of 52 (was 3)"], ["truth-set moments right", "278 of 291 (was 279)"], ["confident reads, end views", "23.6% of crops"], ["confident reads, field view", "about 9.5%"], ["end and field reads agree", "5,337 of 5,363"], ["extra time per match", "about 45 s"]] },
+  { when: "8 Dec 2026", tag: "detector", title: "Experiment: far cameras",
+    text: "At Durham the bumper reader reads nothing from the field view, and the assumption was that the robots are too small. Measured, they are not: robot boxes are as wide there as at other venues and the detector finds them as often as anywhere. The picture is soft instead. The colour band of the bumper is less than half as sharp as at other venues and the stream has the lowest bitrate of any event. Enlarging the field view before detection did not help: at Durham it was neutral or worse, at Mary Ward mixed, it took three to six times as long, and most of the extra detections were referees, tablets and people at the field edge. So nothing was adopted for detection. The two Durham matches checked do carry the end-camera views, and reads from those named all six robots in both; one of the two is cleared and a wrong name found by the truth set is corrected. Only 2 of the 19 Durham matches were checked for end views.",
+    chips: [["Durham field-view read rate", "0"], ["Durham end-view read rate", "22.7% of crops"], ["Durham robot box width", "95 px, same as elsewhere"], ["bumper band sharpness", "108, against 278 to 519"], ["Durham bitrate", "2.1 Mbit/s"], ["enlarged detection", "not adopted"]] },
+  { when: "8 Dec 2026", tag: "pipeline", title: "Experiment: why launches go unseen, and a retune",
+    text: "On the ten truth-set matches the software sees 31 of 49 labelled launches. Each of the 18 it does not see was traced through the stages. In none of them was the ball undetected: the flight was found, and then lost later. Nine were lost at attribution (the flight was left unassigned because the best-fitting robot was only narrowly ahead of another, or it went to a neighbour), six had a fitted launch time outside the labelled window, and three were rejected by the trajectory fit. Loosening detection or linking therefore made every measure worse. Two narrow changes helped and held on a held-out half of the matches. First, a flight aimed at the hub that is still unassigned goes to its best-fitting robot when that robot is ahead at all, which raises launches seen without adding reported launches where none happened. Second, the passes that were really hub shots all started just behind the robot’s own hub, so counting a pass only when it starts at least 25 ft from the robot’s own wall removes all ten of them and keeps every labelled true pass. Credited fuel moves slightly closer to the score-bar count and stays below it, so there is no sign of over-counting. Limits: 49 launches is a small sample and the intervals overlap; both rules were thought of after looking at all ten matches, so the held-out check is weaker than it sounds; the six timing losses are not fixed; and per-robot fuel moves by up to 26 balls within an alliance with no per-robot labels to say whether that is toward the truth. All labels and eye checks are by Claude. Not applied to the pipeline.",
+    chips: [["launches seen", "31 to 36 of 49"], ["hub launches seen", "18 to 23 of 34"], ["false reports in empty windows", "9 of 151, unchanged"], ["reported hub launches real", "84 of 99, unchanged"], ["counted passes, ten matches", "258 to 97"], ["counted passes really hub shots", "10 to 0 of those labelled"], ["true passes kept", "7 of 7"], ["new launches judged real", "31 of 50, 16 unsure"]] },
+  { when: "8 Dec 2026", tag: "pipeline", title: "Experiment: an appearance cue against partner mix-ups",
+    text: "The tracker already compares each piece of track with the look of teams that have a bumper read, but a robot that is never read has no reference, so nothing holds it apart from its alliance partner when their paths cross. Twenty variants were run through the real tracker and scored on the truth set, the two mix-ups the owner reported, and the two home matches. Three things came out. A cost that compares the look of consecutive pieces of track directly, with no bumper read needed, avoids the reported Waterloo swap at every weight tried. A finer colour description (a two-by-two grid of colour histograms in place of one) tells partners apart better than the current one and better than three learned image models that were already on hand. And the end-view bumper reads from the earlier experiment fix both reported mix-ups by themselves; the championship match was wrong because of reads, not a crossing, and only more reads fix it. The best combination is the end-view reads with the grid description: no robot wrong on the truth set and both reported matches right. The direct link cost is not safe to switch on yet: added on top of the end-view reads it swapped two robots for the whole of autonomous in the championship match. A swap detector that changes nothing was also tried; it marks the Waterloo swap clearly and three of seven top marks checked by eye were real swaps, at about one mark per match. All reference labels and eye checks are by Claude. Not applied to the pipeline.",
+    chips: [["truth-set moments right", "279 to 281 of 291"], ["truth-set robots wrong", "3 to 0 of 52"], ["reported Waterloo swap", "avoided"], ["championship match, autonomous", "all six right"], ["partner-or-same test, current look", "0.81"], ["same, grid of histograms", "0.84"], ["learned image models", "0.74 to 0.77"], ["added time per match", "about 2 s"]] },
+  { when: "8 Dec 2026", tag: "pipeline", title: "Experiment: is the fuel split biased?",
+    text: "The earlier comparison with outside ratings suggested the split gives weak teams too little. Compared like for like, it is the other way round. The outside ratings divide all of an alliance’s official fuel among its three teams, including about 30 balls per alliance that the tracker keeps apart as human-player fuel, fuel nobody is credited with, and fuel scored after the buzzer. Once that is shared out the same way, the tracker gives weak teams about 5 to 11 balls too many and strong teams about 7 to 12 too few: it squeezes teams together. The gap follows a team’s strength and its share of the alliance’s detected launches; confidence grade and how the robot was named explain little. The likely mechanism is that weak robots are one of several candidates for many unassigned launches and receive an equal share of each. Thirty variants of the split were re-run on all 758 matches, with settings chosen on five events and checked on the other six. One change helps on every honest measure: giving an unassigned hub-bound launch to its best-fitting robot when that robot is ahead at all, the same rule the launch experiment found. It lowers the error in predicting an alliance’s fuel from its teams’ other matches in both halves, and improves the hand-labelled solo windows in the home match. Variants that simply flatten the split raised agreement with the ratings while making prediction and the home labels worse, and were rejected for that reason. Autonomous remains weaker than teleop: there the tracker predicts worse than a rating refitted from official scores. Alliance totals equal the score bar in every variant. Not applied to the pipeline.",
+    chips: [["weak teams, tracker against ratings", "5 to 11 balls too many"], ["strong teams", "7 to 12 too few"], ["prediction error, now", "56.1 balls"], ["with the attribution rule", "54.6 balls"], ["held-out events", "59.9 to 58.2"], ["worst home solo window", "0.86 to 0.96"], ["teleop error, tracker against refitted rating", "50.9 against 53.7"], ["autonomous error", "15.6 against 13.9"]] },
+  { when: "8 Dec 2026", tag: "data", title: "Experiment: training data for a fine-tuned bumper reader",
+    text: "The bumper reader is used as released; it has never seen these bumpers in training. This step prepared everything needed to fine-tune it, short of the training itself. Labels come from the software’s own tracks: a robot whose track has at least ten agreeing confident reads and no conflicting one is taken as known, and every crop on that track between agreeing reads gets its team number, including the many crops the reader could not read. That gives 810,644 labelled crops of 122 teams, from the field view and from the close end views of 130 matches. Three training sets were built (crops the reader nearly reads, those plus the ones it reads, and every crop on the track), with matches, two whole events and twelve teams held out for testing. The released reader was then measured on those test sets as the baseline to beat: it reads about one field crop in ten and one end-view crop in three on the truth-set matches, almost never wrongly at the usual margin, and nothing in the field view at the far-camera venue. Training and scoring scripts were proven on the processor only. An eye check by Claude of 168 labelled crops found no wrong label among the 92 that could be judged, which bounds label error at roughly 3%; nearly all of the field crops checked came from one event. A quarter of the crops the reader ranks first or second were not legible to the eye, so a model trained on them could learn a robot’s look and not its digits; the held-out teams are the test for that. No model has been trained.",
+    chips: [["labelled crops", "810,644"], ["teams with labels", "122"], ["training set, legible", "217,139 crops"], ["training set, every crop", "324,571 crops"], ["baseline, field view", "10.9% read"], ["baseline, end view", "31.8% read"], ["baseline, far-camera venue, field view", "0.0% read"], ["labels wrong in eye check", "0 of 92"], ["estimated training time", "about 9 h per pass"]] },
+  { when: "8 Dec 2026", tag: "data", title: "Experiment: training data for a scored-fuel detector at the hub",
+    text: "Counting fuel from the camera alone swings by venue, and one reason is now clear: at the Technology division a title banner covers the air above both hubs in the field view. This step prepared a detector that watches the hub itself and learns from the score bar, short of the training. The close end views show balls arcing into the hub at every venue, so they are the main input; the field view is the second. The score bar counts a ball about 1.5 s after it enters, at every venue, so each label is the number of balls counted in a 4 s window shifted by 1.5 s. Only windows where the hub can count are used, and windows with a missing bar, a counter correction or a skipped video are dropped. Hub crops were cut for 226 matches across all events, with three whole events (Georgian, the Technology division and Durham), the truth-set matches and the home matches held out. Two baselines were measured on the held-out events: the existing camera-only count, and a crude count of yellow motion in the end view with one scale fitted on the training matches. The crude end-view count already beats the camera-only count at two of the three events, which says the signal is in those crops. The main risk came from an eye check by Claude of 65 windows: much of the ball traffic near the hub in the end view does not score (passes crossing behind it, misses, out-of-focus balls near the camera), and at this crop size telling an entry from a fly-by is hard even by eye. Where no balls were visible the label was zero in 20 of 22 windows. Training and scoring scripts were proven on the processor only. No model has been trained.",
+    chips: [["delay, entry to counter", "about 1.5 s"], ["matches with hub crops", "226"], ["training windows", "10,592"], ["Georgian, camera-only error", "27%"], ["same, end-view motion count", "20%"], ["Technology division, camera-only", "61%"], ["same, end-view motion count", "17%"], ["Durham, camera-only", "18%"], ["same, end-view motion count", "38%"], ["estimated first training run", "about 1.5 h"]] },
+  { when: "8 Dec 2026", tag: "detector", title: "Experiment: the scored-fuel detector, first training",
+    text: "The first model trained in these experiments: a small network (about 155,000 weights) that watches a hub crop for 4 s and predicts how many balls the score bar will count. It trained for 84 minutes on the graphics card, and validation improved at every check. On the three events it never saw, the end-view version puts a typical alliance’s match total within 14% of the official count, against 23% for the crude motion count and 43% for the existing camera-only count, and its summed total comes to 100.5% of official. It is the best method at each of the three events, though at Georgian it only ties the crude count. Its timing is right: predicted entries line up with the score bar at a delay of 1.6 to 1.7 s. The field-view version does not carry over to new venues: it undercounts at the Technology division, where a banner hides the air above the hubs, and overcounts at Durham. Two weaknesses showed. Where launches at the hub were seen but the score bar did not move, the model still predicts about 2.5 balls, so it partly counts balls that fly past as scored. And in the home matches, where scoring is dense, the end view comes to 72% of official (four alliances only). The typical error hides some large misses: averaged, the end-view error is 26% against 28% for the crude count. No pipeline stage uses this model yet.",
+    chips: [["unseen events, end view", "14% typical error"], ["crude motion count", "23%"], ["existing camera-only count", "43%"], ["summed total against official", "100.5%"], ["field view, unseen events", "24%"], ["Technology division, end view", "12%"], ["Durham, end view", "14%"], ["Georgian, end view", "19%"], ["predicted where shots seen, none counted", "about 2.5 balls"], ["training time", "84 min"]] },
+  { when: "8 Dec 2026", tag: "detector", title: "Experiment: the fine-tuned bumper reader, first training",
+    text: "The bumper reader was fine-tuned on the software’s own labelled crops: a small adapter (about 1 million added weights on a 559 million weight reader) trained for two hours on a quarter of the legible crops. During training, picking the right team out of the six scheduled rose from 79% to 88% on validation crops. Scored on the same held-out crops as the released reader and at the same confidence cut-off, it reads somewhat more bumpers with no more errors: in the truth-set matches 14.5% of field-view crops against 10.9%, and 33.4% of end-view crops against 31.8%; at the two events it never saw, 29.8% against 24.0% in the field view. Across all sets, 1,282 crops are read only by the fine-tuned reader (1 of them wrong) and 445 only by the released one, and the two never disagree on a crop both read. Its confidence scores can be cut lower: at cut-offs of 7 for the field view and 8 for the end view, chosen on the home and hand-corrected matches to match the released reader’s error there, it reads about twice as many field-view crops in the truth set (22.0%), but 2 of those 579 reads are wrong where the released reader had none of 287. In whole matches the gain is small. At the same cut-off it clears 18 of 32 flagged sample matches against 17, and at the lower cut-offs 19; no truth robot is named wrongly either way, and 285 of 291 truth moments are right against 278. The lower cut-offs also bring more robots with conflicting reads (32 against 24), while the same cut-off brings fewer (19). Two limits showed. At Durham the field view still reads nothing. And for teams it never trained on, the gain at the same cut-off is absent on the independently labelled field crops (7.3% against 7.5%), so part of the gain may come from having seen a team’s bumpers before. No pipeline stage uses this reader yet.",
+    chips: [["truth field view, same cut-off", "10.9% → 14.5%"], ["truth end view, same cut-off", "31.8% → 33.4%"], ["unseen events, field view", "24.0% → 29.8%"], ["truth field view, lower cut-off", "22.0%, 2 of 579 wrong"], ["flagged matches cleared, of 32", "17 → 18 (19 at lower cut-offs)"], ["truth robots wrong", "0 of 52"], ["truth moments right, of 291", "278 → 285"], ["unseen teams, independent field crops", "no gain at same cut-off"], ["Durham field view", "still 0%"], ["training time", "2 h"]] },
+  { when: "8 Dec 2026", tag: "data", title: "Eye check of the site tracks every 10 seconds, teams 610 and 2056",
+    text: "For all 97 processed matches with team 610 or 2056, the position of that team’s label on the site was checked against the video every 10 seconds, by the assistant from video frames. Of 1,621 moments, 490 could be judged; the label was on the right robot in 438 (89%). Team 2056 held at 97%, team 610 at 65%. When the label is wrong it has almost always moved to an alliance partner after the two robots crossed, or after the robot passed behind the hub, a referee or a camera operator. One Waterloo semifinal carries the 610 label on a partner for the whole match. In 1,114 moments the bumper number could not be read in the frame, so nothing was judged.",
+    chips: [["matches", "97"], ["moments checked", "1,621"], ["judged", "490"], ["right, all", "438 of 490 (89%)"], ["team 2056", "359 of 369 (97%)"], ["team 610", "79 of 121 (65%)"], ["matches with a wrong moment", "26"]] },
+  { when: "8 Dec 2026", tag: "detector", title: "Experiment: a vision model names the six robots at match start",
+    text: "A new way to name robots was tested: show a general vision model a few frames from the start of a match, with the six tracked robots lettered and the scheduled teams listed, and ask which team each letter is. Two models were tried, a larger one (Sonnet) and a smaller, cheaper one (Haiku). On the ten truth-set matches one frame is not enough (42 to 63% named), but five frames over the first 15 seconds are: Sonnet named 57 of 57 keyed robots and Haiku 52. Reference photos of each team from other matches made no difference with five frames. On the 97 matches of teams 610 and 2056, Sonnet agreed with the answer key on 339 of 371 keyed robots and Haiku on 308, leaving many more unnamed. Most of that key is the software’s own label, so the 38 robots where a model and the key disagreed were put on a review page and labelled by the owner. Where the owner named a team (27), Sonnet matched on 21, the software’s label on 12 and Haiku on 8. In 7 the owner marked the tracked box as changing robot inside the first 15 seconds: two robots cross, the tracker exchanges them, and the bumper reads that set the label arrive afterwards. Answers the models marked as sure matched the key in 353 of 357 cases. The owner’s notes identify robots by build (a tall robot, a double turret, distinctive lights) and not only by number. None of this is in the pipeline; the next test fixes identities at the start and measures how long tracking alone holds them.",
+    chips: [["one frame, Sonnet", "36 of 57"], ["five frames, Sonnet", "57 of 57"], ["five frames, Haiku", "52 of 57"], ["97 matches, Sonnet vs key", "339 of 371"], ["97 matches, Haiku vs key", "308 of 371"], ["disputed robots labelled by the owner", "38"], ["owner agreed with Sonnet", "21 of 27"], ["owner agreed with software label", "12 of 27"], ["box changes robot in first 15 s", "7 of 38"], ["answers marked sure", "353 of 357 match the key"]] },
+  { when: "8 Dec 2026", tag: "pipeline", title: "Offseason events left out",
+    text: "Offseason events are now left out of the site, the season totals and the test sets, at the owner’s request: team numbers and bumpers at those events do not follow the in-season rules the identity step relies on. Two events were affected, Robots@Mary Ward (28 matches) and Overtime Sunday (the two original test matches). The pipeline skips events of that type in batch runs, the site export and the season totals; one setting includes them again. Their files were moved to an archive folder, not deleted. The truth set is now nine matches; without the Mary Ward match the site scores 237 of 249 readable moments right (95%). The bumper reader, the scored-fuel detector and the robot detector were trained with some offseason frames and have not been retrained.",
+    chips: [["on the site after this", "727 matches, 11 events, 120 teams"], ["matches left out", "30"], ["truth set", "9 matches, 249 readable moments"], ["site score on it", "237 of 249 (95%)"]] },
+  { when: "8 Dec 2026", tag: "tracker", title: "Experiment: identities fixed at match start, later bumper reads ignored",
+    text: "A test of the tracker on its own, on the 97 matches with team 610 or 2056. Each robot was named once, at about 1 second, from the vision model\u2019s answers, and every later bumper read was ignored. Scored at the same every-10-seconds moments as the eye check, the 610 or 2056 label was on the right robot at 255 of 490 moments, against 438 for the tracks on the site, which use bumper reads all match long. Of 86 robots, 58 lost their label at some point, half of them within 50 seconds. A sample of 28 losses was checked by Claude from video frames: 12 happened where two alliance partners crossed or drove side by side, 5 behind a person at the field edge, 3 behind the hub. The robot pieces are cut in the right places; the step that joins the pieces picks the wrong one afterwards. Correcting the start names with the owner\u2019s labels changed little (258 right). Two tracker changes were tried, each behind a switch. Learning each team\u2019s colours from its whole first-pass track and solving again helped (282 right, 52 robots lost). A motion term on the joins did almost nothing (260 right). Later bumper reads are doing real work today, most of all for team 2056: 359 right on the site, 211 with start-only names.",
+    chips: [["matches", "97"], ["site tracks, right", "438 of 490"], ["start-only, right", "255 of 490"], ["start-only, wrong", "170"], ["start-only, no label or cannot tell", "65"], ["with owner-corrected start names", "258"], ["plus colours learned from the first pass", "282"], ["plus motion term", "260"], ["robots that lost their label", "58 of 86"], ["sampled losses at a partner crossing", "12 of 28"]] },
+  { when: "8 Dec 2026", tag: "detector", title: "Old and new bumper reader on every 610 and 2056 match",
+    text: "The 97 matches with team 610 or 2056 were tracked again three ways and set beside the tracks on the site: the old reader on the field and end-camera views, the fine-tuned reader at the same cut-off, and the fine-tuned reader at a lower cut-off. Scored at the every-10-seconds moments, where a new track sat within 1 m (3.3 ft) of the site\u2019s track it took the earlier verdict; elsewhere Claude read the frames. Moments seen wrong fell from 52 on the site to 28, 20 and 19. Moments seen right rose only from 438 to 450: most of the change is a label leaving a robot it was wrongly on and landing somewhere the frames could not settle. Team 610 gains most (65% right of the settled moments on the site, 80%, 85%, 87%); team 2056 stays at 97 to 98%. Against the 27 robots the owner labelled, at 1 second the site agrees on 11, the old reader with end views on 14, and the fine-tuned reader on 19 at either cut-off. The gain also shows on matches the fine-tuned reader never trained on (wrong moments 38, then 22, 16, 14). The two readers never named different teams on the same picture; the fine-tuned one simply reads many more pictures. The lower cut-off reads the most but flags more 2056 matches for review (8 against 4). One event stays poor in every version (about half of its settled moments right), and the 610 and 2200 robots are still mixed up in some Waterloo playoff matches.",
+    chips: [["matches", "97"], ["wrong moments, site", "52"], ["old reader + end views", "28"], ["fine-tuned reader", "20"], ["fine-tuned, lower cut-off", "19"], ["right moments, site to new", "438 to 450"], ["team 610 right share", "65% to 85%"], ["owner labels matched at 1 s", "11, 14, 19, 19 of 27"], ["610 matches flagged for review", "37, 24, 11, 12"], ["wrong moments on unseen matches", "38, 22, 16, 14"]] },
+  { when: "9 Dec 2026", tag: "tracker", title: "Start-only identities, second pass: tracker fixes and two hybrids",
+    text: "A second pass on the same 97 matches, with every setting chosen on one half of the matches and reported on both. Three changes to the step that joins robot pieces were tried with no bumper reads after the start. Matching colours across each join did nothing, because a robot\u2019s track is cut into about 89 short pieces and only about a fifth of them carry a colour description. Learning each team\u2019s colours only from long stretches with no partner nearby helped on the half it was chosen on and less on the other half. Treating the hub and the field edge as places robots pass behind did nothing on its own. The best start-only version, with a repair for robots that had no start label, reaches 303 right of 490, against 438 for the site. Crossing alliance partners remain the main way a label is lost. Two hybrids followed. Adding start names to today\u2019s setup gave 430 right and 43 wrong: it repaired 1 wrong moment, moved 17 to cannot tell and broke 9, most of them team 610 in Waterloo playoff matches. Start names plus later automatic reads gave 425 right and 42 wrong; keeping only one read in ten (about 18 a match) still gave 407 right, and one in thirty fell apart. So one look at the start cannot carry a match with this tracker; it needs a fresh identity check roughly every several seconds, from the bumper reader or anything else. All frame checks here were made by Claude.",
+    chips: [["site tracks", "438 right, 52 wrong"], ["best start-only", "303 right, 144 wrong"], ["start names + today\u2019s reads", "430 right, 43 wrong"], ["start names + automatic reads", "425 right, 42 wrong"], ["one read in ten kept", "407 right, 49 wrong"], ["pieces per robot track", "about 89"], ["no-label moments after repair", "36 to 17"], ["wrong moments repaired by start names", "1"]] },
+  { when: "9 Dec 2026", tag: "pipeline", title: "Code review of the Parallax project (Team 2102): ideas to test",
+    text: "Read the source of another team\u2019s open-source vision scouting project to find ideas for ours. Nothing from it was run or copied, and every figure on their side is their own. Their identity stage cuts each track into windows of 4 seconds or less, reads bumpers, builds a lineup of photos of each robot from the same match out of the sure reads, and has a vision model match the unreadable windows against that lineup; unsure windows stay unnamed. Their trained appearance model keeps a track on the same robot through crossings but is never the source of a team name, and an untrained one could not tell same-alliance robots apart. Their notes agree with our finding that a track changes robot only at a join. Candidates to test here: a measure of how uncertain each join is, the lineup method asked only at risky joins, a trained same-robot matcher that handles carried fuel, a mask tracker at crossings, a check for interlaced video, a defence measure and a run-to-run noise check.",
+    chips: [["lines of code read", "about 205,000"], ["their right / wrong team time (4 hand-tracked matches)", "75% / about 1%"], ["their trained matcher: same robot accepted / different robot accepted", "93% / 6.7%"], ["untrained matcher", "80% / 40%"], ["same robot seen from two cameras, similarity", "0.62 vs 0.92 in one camera"]] },
+  { when: "10 Dec 2026", tag: "pipeline", title: "Whole site rerun with the fine-tuned bumper reader and end-camera reads",
+    text: "All 727 site matches were run again from the identity stage with the fine-tuned reader at the same cut-off, now also reading the two end-camera views. The new reader sits behind switches; with them off the old tracks come back byte for byte on three test matches, and with them on the run reproduced the earlier 97-match experiment position for position. On the nine-match truth set the site\u2019s score rose from 237 to 243 of 249 readable moments. A slot\u2019s team changed in 236 matches, though the six teams in a match never changed. Far more slots are now named from reads rather than by elimination or gap-filling, and fewer matches are flagged for an identity check. Oshawa changed most: its qualifiers had been named almost entirely by gap-filling. Season fuel totals barely moved. Two matches keep their hand-entered reads, because without them one swapped two blue robots. Passes and dead time were recomputed from the new tracks so the team rankings follow the relabelled robots. Still poor: the 15 Toronto matches with no tracks, and the event that scored badly in every reader version.",
+    chips: [["matches rerun", "727"], ["truth set, before to after", "237 to 243 of 249"], ["610 / 2056 moments right, wrong", "450, 18 (was 438, 52)"], ["matches with a relabelled slot", "236"], ["flagged for a check", "490 to 330"], ["slots named from reads", "3,586 to 4,145"], ["by elimination", "454 to 195"], ["by gap-filling", "310 to 22"], ["season fuel estimate", "287,048 to 287,225"], ["GPU time", "34.6 h"], ["pipeline errors", "0"]] },
+  { when: "11 Dec 2026", tag: "detector", title: "Experiment: are the broadcasts interlaced, and does undoing it help the reader?",
+    text: "Another team gained 4 to 5 points by rebuilding combed bumper crops before reading them, so 32 matches (3 from each event) were checked for interlace combing: alternate picture rows taken at different instants, which turns a moving robot\u2019s edges into comb teeth. Two measures were built and first proven on combing made artificially from our own frames. Four events (Hamilton, Waterloo, Welland and one championship division) show real combing in the field view, on moving robots and moving fuel but not on still robots, and growing with speed. Two more show weak signs and five show none. The end-camera views show none at any event. The video files themselves all claim to be progressive, so the combing is baked into the picture. Then about 1,900 combed crops were read with the site\u2019s reader, untouched and rebuilt three ways. Reads barely changed: 96 untouched, 93 and 97 with the two fields re-aligned, 50 when one field was thrown away. Fast robots are almost never read whether combed or not, because motion blur hides the number first. So a rebuild step is not worth adding for the reader. Not tested: whether combing on moving fuel affects ball tracking at those four events. Crops were looked at by Claude.",
+    chips: [["matches sampled", "32 of 727"], ["crops measured", "6,251"], ["events with clear combing, field view", "4 of 11"], ["fast-robot crops combed there", "17% to 32%"], ["end views with combing", "none"], ["reads: untouched / re-aligned / one field", "96 / 93 to 97 / 50 of 1,876"], ["reads naming another team", "0 in every version"], ["robots at 2 to 3 m/s (6.6 to 9.8 ft/s) read, not combed", "2.1%"]] },
+  { when: "11 Dec 2026", tag: "tracker", title: "Experiment: which joins in a robot\u2019s track are risky?",
+    text: "A robot\u2019s track is about 500 short pieces a match joined end to end, and a label is lost when a join picks the wrong piece. This run asked whether the risky joins can be told apart, so that a fresh identity check is asked only there. The joining step was rebuilt outside the tracker and reproduced the stored tracks exactly on all 97 matches, for the start-only test tracks and for the site\u2019s tracks. Then every join was scored several ways against the 37 label losses known to sit at a join. The joining step\u2019s own confidence turned out to be a poor guide: it is about as sure of its wrong joins as of its right ones. What does separate the losses is how close an alliance partner is at the join. The rule chosen on one half of the matches (a partner within 2 m, or a gap of half a second or more) catches 35 of the 37 losses, 16 of 18 on the half it was chosen on and 19 of 19 on the other. It also flags about 40% of ordinary joins, so joins are grouped into bursts and one question is asked after each: about 19 questions a match, against about 30 for a plain check every 10 seconds. Eleven further losses sit inside long gaps and the rule flags all of them. On the site\u2019s tracks, 5 of the 20 wrong moments are on a piece the bumper reader itself labelled, which no join check can fix.",
+    chips: [["matches", "97"], ["joins per match", "about 510 to 530"], ["known join losses flagged", "35 of 37"], ["ordinary joins flagged", "about 40%"], ["questions per match", "about 19"], ["partner distance, ranking score", "0.87"], ["joining step\u2019s own margin, ranking score", "0.71"], ["re-solved margin, ranking score", "0.56"], ["rule threshold", "2 m (6.6 ft) or 0.5 s gap"], ["lost robots a join check can reach", "about 79% of 58"]] },
+  { when: "11 Dec 2026", tag: "tracker", title: "Experiment: a photo lineup at the risky moments, first pilot",
+    text: "A first test of naming robots by what they look like. On 16 matches, with robots named once at the start and no bumper reads afterwards, a vision model was shown a lineup of the alliance\u2019s three robots photographed at the start of the match and asked, after each risky burst of joins, which tracked robot is which. Each question was asked twice with the rows shuffled and counted only when both answers agreed on all three robots. It did not help: the label was right at 55 of 78 judged moments without the lineup and at 53 to 55 with it, against 65 for the tracks on the site. Repairs and breakages cancelled. The main cause is the lineup itself. In the first second of a match robots are often blurred, behind a referee or buried in fuel, and some rows held a photo of the wrong robot, so the model had little to compare against and gave no answer about half the time. When it did answer about a robot whose label was right, it was wrong about 1 time in 10. With a robot\u2019s true row removed from the lineup the model almost never said so: it picked another row 14 times in 60 and was unsure the rest. Greying out the yellow fuel made answers fewer, not better, and none of the wrong answers traced to fuel load; most yellow in a crop is loose fuel on the floor. A cheaper model answered less often and less well. Twice the model was right and the test\u2019s own answer key was wrong. Next: lineups built from clear photos of each robot taken across the event. All frame checks here were made by Claude.",
+    chips: [["matches", "16"], ["questions asked", "1,020"], ["right moments: no lineup / with lineup / site", "55 / 53 to 55 / 65 of 78"], ["episodes with an accepted answer", "62 of 320"], ["accepted answers that were wrong", "2 of 21"], ["no answer, per robot", "about 4 in 10"], ["true row removed: says none", "1 of 60"], ["answer rate with 4 lineup photos / 1 photo", "66% / 33%"], ["fuel greyed out, answers given", "220 vs 250"], ["wrong answers traced to a poor lineup", "12 of 19"]] },
+  { when: "11 Dec 2026", tag: "tracker", title: "Experiment: the photo lineup again, with a library of robot photos",
+    text: "The second round of the lineup test, changing one thing: where the lineup photos come from. A library was built from all 727 site matches, holding up to 12 clear field-view photos of each team at each event. A photo is kept only where the bumper reader was well above its cut-off, the robot was nearly still, no other robot was within 2 m (6.6 ft) and the track agreed with the read. That gave 2,459 photos. Claude looked at all 611 photos of the teams in the test matches: none showed the wrong robot, 10 showed no clear robot and about 1 in 6 are partly blocked by a referee or camera operator. Nobody else has approved any of them. The same 16 matches and 320 questions were then asked again with lineups of library photos taken in other matches of the same event. This time it helped. The label was right at 57 to 61 of 78 judged moments, depending on the acceptance rule, against 55 without a lineup and 65 for the tracks on the site, and wrong at 9 to 13 against 19. No right label was broken at a judged moment under any rule; the first round broke 2 to 5. With a robot\u2019s true row removed, the model now said so 21 times in 60, against once before. The weak point is coverage. The library comes from the reader, so teams the reader seldom reads have few or no photos: one event has none at all, another lacks 14 of its 49 teams, and a robot with an empty row got an answer only 19% of the time against 59% to 76% with photos. Three of the eight known losses got no answer for that reason. Three of the six answers scored wrong show another team\u2019s number clearly in the picture, so the test\u2019s own answer key is doubtful there. Next: fill the empty rows from the match itself or from owner-approved photos, and a page where people can approve or reject library photos. All frame checks here were made by Claude.",
+    chips: [["library photos", "2,459"], ["teams at an event with 4 or more photos / 1 to 3 / none", "218 / 49 / 75 of 342"], ["pilot photos looked at, wrong robot", "611, 0"], ["questions asked", "700"], ["right moments: no lineup / round 1 / round 2 / site", "55 / 53 to 55 / 57 to 61 / 65 of 78"], ["wrong moments: no lineup / round 2 / site", "19 / 9 to 13 / 3"], ["right labels broken, round 1 / round 2", "2 to 5 / 0"], ["true row removed: says none", "21 of 60"], ["answer rate, empty row / 3 photos", "19% / 76%"], ["known losses repaired, best rule", "2 of 8"]] },
+  { when: "11 Dec 2026", tag: "tracker", title: "Experiment: filling the photo library without the reader, and the lineup with numbers hidden",
+    text: "Round three of the lineup work, in four parts. First, the thin library rows were filled without relying on the bumper reader: still, isolated crops of each track were shown to a vision model, which read the bumper number from the six teams in that match or said it could not. A photo was kept only when the number it read was the team expected. It kept 572 of 1,238 candidates. As a control, all 40 known-good photos passed and none of 40 deliberately mislabelled ones did. Teams with four or more photos at an event rose from 218 to 289 of 342 and teams with none fell from 75 to 31; 21 of those are at one event where the numbers are too blurred for either the reader or the vision model. These photos were checked by a vision model and by nobody else. Second, the lineup questions whose rows gained photos were asked again. Robots whose row had been empty now got an answer 57% of the time against 19%, but the end result barely moved: right at 57 to 62 of 78 judged moments, wrong at 8 to 13. Two known losses involve a team that still has no photo at its event, and a new fault appeared: some rows only hold photos in the other bumper colour. Third, 100 questions were repeated with the bumper numbers painted out of every photo. Answers fell from 69% to 49% of robots, and on the checked robot the count went from 89 right and none wrong to 56 right and 8 wrong. So most of the lineup\u2019s reliability comes from the vision model reading numbers; appearance alone gives fewer answers and is wrong about 1 time in 8. The painting-out missed a few numbers, so the true gap is if anything larger. Fourth, the doubtful answer-key rows were settled from video frames by Claude: the key was wrong in three places, and with those corrected the second round gave no wrong answer about the checked robot. Next: a matcher trained on this library to tell same-alliance robots apart by look, and lineups that always use the right bumper colour.",
+    chips: [["candidates kept by the vision check", "572 of 1,238"], ["control: known-good kept / mislabelled kept", "40 of 40 / 0 of 40"], ["library photos now", "3,031"], ["teams at an event with 4 or more photos / none", "289 / 31 of 342"], ["answer rate, rows that had been empty", "19% to 57%"], ["right moments, rounds 2 and 3", "57 to 61 / 57 to 62 of 78"], ["numbers hidden: answer rate", "69% to 49%"], ["numbers hidden: right / wrong", "89 / 0 to 56 / 8"], ["numbers hidden: accepted, strict rule", "35 to 11 of 100"], ["answer-key rows found wrong", "3"]] },
+  { when: "11 Dec 2026", tag: "pipeline", title: "Robot photo library checked by a Claude agent, and a training page on the site",
+    text: "The owner set the rule for approving library photos: a strong vision model may approve a photo when the bumper number is clearly visible, or when it very clearly matches another photo of the same robot whose number is clearly visible; a person can review everything on a page of the site. A Claude Sonnet agent then checked every photo. For the first rule it was shown the photo with the six team numbers of that match and had to read the number or say it could not; 2,804 photos passed, and it never read a different team. For the second rule each unread photo was shown beside rows of number-approved photos of its own team and two other teams, asked twice with the rows shuffled, and approved only when both answers picked its own team; 177 passed. As a control, 40 photos with their numbers painted out went through the second rule, half of them with their own team missing from the rows: none was approved for a wrong team, though only 5 of the 20 that could have matched were approved, so that rule probably still leans on partly visible digits. 27 photos stay unchecked and 10 are left out because they show no clear robot. That leaves 287 of 342 teams-at-an-event with four or more approved photos, 21 with one to three and 34 with none. The site now has a low-key page, Training data: robot photos, linked from the footer, that shows every photo with its status and lets a visitor mark photos as right, wrong or unclear and copy their list; marks stay in the visitor\u2019s browser. No photo has been approved by a person.",
+    chips: [["photos checked", "3,018"], ["approved: number visible", "2,804"], ["approved: matches an approved photo", "177"], ["not checked / left out", "27 / 10"], ["read as a different team", "0"], ["control: wrong-team approvals", "0 of 40"], ["teams at an event with 4 or more approved / 1 to 3 / none", "287 / 21 / 34 of 342"], ["checked by", "Claude Sonnet agent"]] },
+  { when: "11 Dec 2026", tag: "pipeline", title: "3D field replay on the match page",
+    text: "The match page now shows the field in 3D by default, with a switch back to the earlier 2D map that the visitor\u2019s browser remembers. The 3D view takes no new measurements. It is drawn in the browser from the match data the page already downloads, and keeps three kinds of fact apart: measured from the video (robot positions, detected launches, the score bar), inferred (which way a robot faces, shot or pass, tall or low robot) and simulated (every ball, its flight and where it lands). The software does not see every launch, and the balls are not tracked, so ball motion is an illustration. The page\u2019s own player is the only clock: its timeline, play controls, speed and video sync drive the 3D view, and robot selection is shared both ways. Full screen shows the replay\u2019s own play button, timeline and score, which in turn drive the page; where a browser has no element full screen the view fills the window instead. On a phone a vertical swipe over the view scrolls the page and a sideways swipe turns the camera. The view falls back to the 2D map, with a note, when the 3D library cannot load, the browser has no WebGL, or the match has no robot positions (15 matches). The 3D library is loaded from a public CDN, and the site\u2019s security policy allows that one pinned file only. After the owner tried it on a phone the page was tightened: there is one team picker, on the page, with red and blue outlined chips (the 3D view shows its own only in full screen), and a one-line strip pinned under the video gives both scores, the clock, the period and shift, and which hub is counting. Checked by Claude in a desktop browser and at phone width. The owner reported that scrolling and pinch-zoom work on a phone; true browser full screen has not been tried yet. Later the same day, from more phone feedback: the camera menu and the team-number switch moved out of the 3D view into the page’s Field row beside the 3D and 2D switch; the selected robot’s card became one line in the view’s top bar and no longer shows a carrying estimate; the About button became a question mark; pressing play scrolls the page so the video sits at the top; the sound control is a speaker icon; double-tapping a control no longer zooms the page; the video starts without captions; and the six driver station views use a much wider lens from standing eye height behind the alliance wall, with the station frame, tower and hub left in the way on purpose. The Robots tab now opens on paths, and its table no longer repeats team names. The Auto tab gained the same 3D and 2D switch on 12 Dec; it opens in 2D, remembers its own choice apart from the Playback tab, and in 3D the Auto tab’s own timeline, play controls and robot selection drive the view.",
+    chips: [["default field view", "3D, with a 2D switch"], ["new measurements", "none"], ["extra data per match", "none"], ["season file added", "1 (robot types, 9 kB)"], ["page code added", "about 208 kB"], ["matches that fall back to 2D", "15 of 727"], ["outside files allowed", "1"], ["driver station lens", "105° across"]] },
+  { when: "12 Dec 2026", tag: "tracker", title: "Experiment: a same-robot matcher trained on track crops, round one",
+    text: "A model was trained to say which robot a crop shows from its appearance, so that identity can come from how a robot looks when its number cannot be read. Training used 75,163 crops cut from the tracks of 561 matches, labelled by the pipeline’s identity where a confident number read on the same track within two seconds backed it; nobody checked those labels. Whole matches were held out: 106 for testing, 35 for tuning and the 16 pilot matches. The bumper digits were painted out in 60% of training samples, and every result was scored with digits visible and painted out. Three models were trained for about half an hour each: an openly published vision model (DINOv2) fine-tuned, one started from the robot detector, and one from scratch. On held-out matches, choosing which of an alliance’s three robots a crop shows against library photos from other matches, the fine-tuned model was right 99.3% of the time with digits painted out (chance is 33%, a colour comparison gets 69%, the same model before training 44%). At the setting where it answers four times in five it was wrong about 4 times in 10,000. With the whole bumper hidden it still scored 98.7%, so it is using the robot’s body. Training the same models on shuffled labels gave 56% and 39%, as a control should. Three cautions. First, every team in the test was also in the training data from other matches, so this measures recognising a known robot in a new match, not matching a robot never seen before. Second, the test crops sit near a confident number read, so they are easier views; on crops with no read within two seconds it scored 98.0%. Third, on the 78 judged moments, which are crowded and blocked views, it did about as well as the earlier photo lineup: 62 right, 7 wrong and 9 undecided, against 8 or more wrong for the lineup. The remaining losses come from teams with no library photo, crops with two robots or a person in them, and single-crop decisions. On the one robot followed across 69 stretches with digits painted out it was right 54 times, unsure 14 and wrong once, where the lineup, asked 138 questions about those stretches, had been wrong 8 or 9 times and unsure 73 times. With the robot’s whole box painted grey it still scored 66%, so some signal comes from outside the robot; the cause was not separated. The effect of the yellow-ball augmentation was not measured. The painting-out leaves some digits readable. Nothing has been built into the pipeline. Round two tests robots never seen in training, galleries taken from the match itself, decisions over a whole stretch of track instead of one crop, and whether the matcher finds identity mistakes in full matches.",
+    chips: [["training crops / matches", "75,163 / 561"], ["held-out test matches", "106, plus 16 pilot"], ["3-way choice, digits painted out", "99.3% (chance 33%)"], ["colour comparison / untrained model", "69% / 44%"], ["wrong when answering 80% of the time", "0.04%"], ["crops with no read nearby", "98.0%"], ["whole bumper hidden", "98.7%"], ["shuffled-label controls", "56% / 39%"], ["78 judged moments: right / wrong / undecided", "62 / 7 / 9"], ["lineup on the same moments, wrong", "8 to 13"], ["robots in the test never seen in training", "none"], ["models downloaded", "none (already on the PC)"]] },
+  { when: "12 Dec 2026", tag: "tracker", title: "Same-robot matcher, round two: robots it has never seen",
+    text: "Round two asked the question round one could not: does the matcher recognise a robot that was not in its training data at all? The model was retrained with 24 of the 119 teams left out completely, then asked to pick held-out robots out of their alliance of three in held-out matches, from library photos alone. With digits painted out it was right first time on 94.9% of 1,484 crops, and 98.5% right when it answers four times in five. On harder crops, with no confident number read nearby, the figures were 90.4% and 96.3%. The weakest case is an alliance where all three robots are new and the view is hard: 81.7% of 82 crops. A colour comparison scores 68% on the same crops, the untrained model 47%, and models trained on shuffled labels 55 to 62%. The round-one model, which had seen these robots, scores 99.5%, so knowing a robot beforehand still helps. A second recipe added harder training crops (far from any number read, crowded, half with the whole bumper hidden, other robots painted grey). It did not beat the first on any test and was slightly worse on unseen robots (91.2%), though each run used one seed, so that gap may be noise. Two things thought likely to help made no measurable difference: yellow-ball augmentation, and painting other robots grey. Using photos from the same match as the reference adds nothing once the model is trained, though it helps the untrained model. On the 78 judged moments the rule fixed before any result gave 61 right, 8 wrong and 9 undecided, against 55, 19 and 4 for the pipeline’s own chains; the goal of 3 or fewer wrong was missed. None of the 8 was caused by the matcher: three are position misses where the identity is right but the box had drifted off the robot, three fell just under the answer threshold, and two had no usable crop. On hard crops the model is right 97.2 to 97.8% first time, short of the 99% goal. Of 40 misses looked at by a Claude agent, about 22 had no robot clearly in the box (a referee, a camera operator, a field structure) and four or five look like wrong labels in the pipeline. Accuracy drops for robots mostly covered by another (91.5%) and for boxes under 50 pixels (91.7%). Scoring 36 full matches second by second, the matcher and the pipeline disagree on 1.5% of seconds, in 56 stretches. A Claude agent looked at 40 of those: the matcher was right in 9, the pipeline in 4, and 27 could not be judged. No label here was checked by a person. Nothing has been built into the pipeline. Round three tests unseen robots five ways so every team is left out once, adds a check for whether a box holds a robot at all, reviews suspect labels, and builds a fresh set of judged moments.",
+    chips: [["teams left out of training", "24 of 119"], ["unseen robots, digits painted out", "94.9% first time (n 1,484)"], ["same, answering 80% of the time", "98.5%"], ["unseen robots, hard crops", "90.4% / 96.3%"], ["colour / untrained / shuffled", "68% / 47% / 55–62%"], ["same robots when seen in training", "99.5%"], ["78 judged moments: right / wrong / undecided", "61 / 8 / 9"], ["pipeline alone on those moments", "55 / 19 / 4"], ["hard crops, first time", "97.2–97.8% (goal 99%)"], ["misses with no robot in the box", "about 22 of 40"], ["seconds where matcher and pipeline disagree", "392 of 25,457"], ["models downloaded", "none"]] }
+];
+
+/* Detection time per match. seconds = bar length; range = [low, high] if a range was measured;
+   total = projected time for all 844 videos (estimate) or null. best: highlight. */
+const DETECT_TIME = [
+  { name: "Mac mini", seconds: 210, range: [160, 210], value: "160 to 210 s", total: "about 40 h", basis: "measured" },
+  { name: "SteamOS PC, CPU only", seconds: 240, value: "about 4 min", total: null, basis: "estimate from 41 ms/frame" },
+  { name: "SteamOS PC GPU, first test", seconds: 81, value: "81 s", total: "about 19 h", basis: "measured, one match" },
+  { name: "SteamOS PC GPU, tuned", seconds: 15.3, value: "15.3 s", total: "about 3.6 h", basis: "measured, one match", best: true }
+];
+
+const TRAIN_TIME = {
+  note: "Same recipe as v3. The full 30 epochs took 3.5 hours on the Mac; about 30 minutes on the PC is an estimate from two epochs.",
+  rows: [
+    { name: "Mac mini, batch 4", seconds: 420, value: "about 420 s", basis: "12,668 s for 30 epochs" },
+    { name: "SteamOS PC GPU, batch 4", seconds: 61, value: "about 61 s", basis: "measured, two epochs", best: true },
+    { name: "SteamOS PC GPU, batch 16", seconds: 51, value: "about 51 s", basis: "measured, one epoch" }
+  ]
+};
+
+/* Detector comparison. Values are fractions 0..1. fmt: "frac" prints 0.832, "pct" prints 51.0%. */
+const DETECTOR_COMPARE = [
+  { title: "Recall at confidence 0.3 (share of real robots found)", fmt: "frac", rows: [
+    { name: "Held-out venues", from: 0.384, to: 0.832 },
+    { name: "Training venues", from: 0.610, to: 0.921 },
+    { name: "Home match qm27", from: 0.912, to: 0.962 },
+    { name: "Home match qm31", from: 0.874, to: 0.930 } ] },
+  { title: "Precision at confidence 0.3 (share of detections that are robots)", fmt: "frac", rows: [
+    { name: "Held-out venues", from: 0.876, to: 0.856 },
+    { name: "Training venues", from: 0.851, to: 0.919 },
+    { name: "Home match qm27", from: 0.960, to: 0.962 },
+    { name: "Home match qm31", from: 0.949, to: 0.930 } ] },
+  { title: "Frames with all six robots detected, whole match", fmt: "pct", rows: [
+    { name: "McMaster", from: 0.067, to: 0.510 },
+    { name: "Humber", from: 0.011, to: 0.446 },
+    { name: "Home match qm27", from: 0.161, to: 0.278 },
+    { name: "Home match qm31", from: 0.282, to: 0.395 } ] }
+];
+
+/* Calibration reuse readings against 2026onham_qm22. fuel: score bar / official, or null. */
+const CALIBRATION = [
+  { match: "qm1",  reuse: "passes",  tag: 0.63, shift: 0.455, red: "44 / 44",   blue: "299 / 299" },
+  { match: "qm20", reuse: "passes",  tag: 0.35, shift: 0.136, red: "41 / 42",   blue: "58 / 59" },
+  { match: "qm21", reuse: "passes",  tag: 0.36, shift: 0.09,  red: null,        blue: null },
+  { match: "qm23", reuse: "passes",  tag: 0.44, shift: 0.195, red: null,        blue: null },
+  { match: "qm40", reuse: "passes",  tag: 0.44, shift: 0.123, red: "157 / 161", blue: "71 / 71" },
+  { match: "qm60", reuse: "refused", tag: 1.69, shift: 1.089, red: "42 / 42",   blue: "165 / 165" }
+];
+
+/* state: confirmed | unconfirmed | untested | open */
+const LEARNINGS = [
+  { state: "confirmed", title: "The close end views read bumpers better than the field view",
+    text: "Most flagged matches are flagged because a robot was never read in the wide field view. The two end-camera views in the same broadcast frame show bumpers closer, and the reader is confident on about 24% of crops there against under 10% in the field view. Robots with no field-view read at all got at least one end-view read in 50 of 54 cases. Where the field view fails because the picture is soft, not small, as at Durham, the end views are the only source of reads. Measured on 36 matches; not yet part of the pipeline." },
+  { state: "confirmed", title: "Without team identities, tracks swap robots",
+    text: "With no hand-read bumper numbers, one home match still put 101 of 104 reads on the right track, but the other put only 68 of 90: about a quarter landed on a track that mostly belonged to another robot. Hand-reading takes about 30 minutes a match, roughly 340 hours for the 683 qualification matches." },
+  { state: "confirmed", title: "An automatic calibration can look right and be wrong",
+    text: "At Waterloo the automatic fit placed the camera about 7 m from where it was, with error numbers as low as a correct fit. It was fixed with six hand-picked points. Every freshly fitted camera position is therefore flagged for a person." },
+  { state: "confirmed", title: "The GPU is not where the remaining time is",
+    text: "Robot detection is the only stage where the GPU makes a large difference. In ball tracking the time was in trajectory fitting, which a better CPU method fixed; the GPU versions of mask finding and video decoding were no faster. Score-bar reading takes about 20 s when run alone, and its 52 s in the batch came from workers competing for the CPU." },
+  { state: "confirmed", title: "Some bumpers are never read",
+    text: "The text-recognition model reads some teams' bumpers dozens of times a match and others not once (three of six robots in one home match), probably because of font or colour. Those robots can only be named by elimination. Training the reader on bumper pictures is the likely fix; about 5,000 labelled pictures per home match already exist. Not done. Across the 57 McMaster matches, 13% of robots were never read and 27% had fewer than five confident reads." },
+  { state: "confirmed", title: "A track can carry two robots and still look well read",
+    text: "In the eye check, three tracks showed a second robot's bumper for part of the match (two at McMaster, one at Waterloo). The rule that decides which alliances need a person counts reads per slot and how each slot was named, so it does not catch this. Reads that disagree within one track over time are the likely signal. Not built." },
+  { state: "confirmed", title: "Bumper colour does not carry between matches",
+    text: "A team's bumpers change between red and blue from match to match, so the tracker's colour feature cannot recognise a robot in its next match (0.49, chance, in one direction). A general image model can (0.88 to 0.94 per picture), though this rests on only two robots seen in both home matches. Within one match the colour feature is still the better of the two." },
+  { state: "confirmed", title: "Blue Alliance robot photos help little",
+    text: "57 of 123 teams at the Ontario events have a 2026 photo, many of them wide shots or drawings. Used as a reference for telling two robots apart they scored 0.57 to 0.78 where chance is 0.5." },
+  { state: "confirmed", title: "Some score bars skip the graphic the reader relies on",
+    text: "In three McMaster matches the score bar goes from the autonomous period straight to the teleop clock without the usual transition graphic. The timing is now recovered from the countdown clock, which on five normal matches agreed with the graphic to within nine frames. The bar is unreadable across that transition, so in those three matches the split between autonomous and teleop fuel is badly low and should not be trusted. Not fixed." },
+  { state: "confirmed", title: "One bad tag reading can refuse a good calibration",
+    text: "One McMaster match failed the reuse check because a single hub tag was misread in one frame, 250 px off, while the picture had shifted only 0.08 px. The check now ignores tags seen in fewer than three frames; with that, this match passes at 0.35 px and has been re-decided; the three that copied its old fit would pass too, but each keeps its own copy until it is re-decided. A second match is still refused, correctly: the camera had moved." },
+  { state: "confirmed", title: "A broadcast that opens on the stands looked like a moved camera",
+    text: "The reuse check compared the first seconds of each video with the reference picture. In 31 early Waterloo matches the camera is tilted up at the crowd before the match, so the picture appeared to have shifted 250 px while the hub tags, read during the match, agreed to within 0.3 px. The shift is now measured on frames from match time. All 31 pass, real camera changes at the same event (tags 19 to 35 px off) are still refused, and at McMaster the chosen source is unchanged for all 60 matches." },
+  { state: "confirmed", title: "The automatic camera fit could settle on the wrong camera",
+    text: "Half of Waterloo's 18 automatic fits placed the camera 15 to 18 m away and 5 m up with a focal length near 1,200 px and strong distortion, against about 26 m, 8 m and 2,100 px for the hand fit. Their residuals were only a little higher (0.8 to 1.1 px against 0.5 to 0.7), so the residual did not expose them, yet they put field points 2 to 4 ft off on average and up to 11 m at worst. Cause: the three visible hub tags face the same way at one height, so tags alone cannot separate zoom, distance and height; only the traced field lines can, and the search started near the wrong zoom with a prior that favoured a fisheye lens. Two changes follow. When an event has a trusted fit, a new fit holds that camera's position and lens and solves only aim and zoom. When it has none, the fit searches camera distance and height and keeps the camera that explains the most line samples, and any result outside plausible ranges is refused. The pinned path has now run through the batch on 48 Waterloo matches with no refusals and no failures. The no-trusted-fit path has since run in the batch at Windsor, where 14 separate first fits agree on the camera, and at Mary Ward, where it gave an answer that cannot be told apart from a very different one." },
+  { state: "open", title: "Two different cameras can draw the same picture",
+    text: "At Mary Ward two automatic fits of the same view, shifted by 0.04 px, both draw the field outline in the right place and both pass every check. One puts the camera 26 m away and 13 m up, the other 16 m away and 6 m up, and they disagree by 3.5 ft on the floor on average and 4.7 ft on the far half. Looking at the overlays does not settle it. So a first fit with nothing to anchor it is not proof of where the camera is, even when it looks right; agreement between several independent fits, as at Windsor, or hand-picked landmarks is needed. Resolved on 6 Dec with hand-picked landmarks: both automatic fits were wrong. Each had traced the bottom edge of the event-name banner as the far field rail, and their floors differ from the hand-anchored fit by about 2 ft." },
+  { state: "confirmed", title: "The reuse check still breaks on a stray tag, and cannot work without tags",
+    text: "One tag read at a wrong spot in 3 to 9 of about 150 frames refuses reuse even when every other tag fits within 1 px and the picture has shifted under 0.6 px. That created needless extra fits at North Bay, Humber and Windsor; each lands within about an inch of the fit it should have reused, so nothing is wrong, only redundant. Where no tags are visible at all, as in the Technology division, reuse can never pass, and every match gets its own fit even though the picture moves less than 0.1 px between matches. Both need a rule that trusts a steady picture when the tags are absent or mostly agree. Not built." },
+  { state: "unconfirmed", title: "A GPU error that only appears after the computer has slept mid-run",
+    text: "All 23 detection failures of the eight-event run came after the computer had slept and resumed while one long detection process was running: none in about 230 detections before a resume, and none in the fresh processes used for the second runs. Each failed at the very end of its video, on the final short batch of frames, and 21 of 23 on a batch size that process had not used before the resume. North Bay was hit hardest because eleven of its videos share one frame count. The likely cause, not proven, is that the resumed process cannot set up the GPU for a batch shape it has not seen. Running the failed matches again clears them, so that is now done after each event; a real fix (padding the last batch, or restarting the process after a resume) is not built." },
+  { state: "confirmed", title: "Without the score display, fuel can be estimated only roughly",
+    text: "Launches seen going into a hub track the official count with a correlation of 0.85, but the ratio between them changes from 0.9 to 2.7 between events and can differ between the two hubs of one field. Low-scoring alliances are over-counted, because a roughly fixed number of thrown or bouncing balls are counted as hub launches; errors in balls grow with the score, but there is no sign that the tracker falls further behind when many balls are in the air. Trying to work out which hub is active from the video made the estimate worse. So the score bar stays the source of alliance totals, and the video-only count is a fallback for broadcasts without one, good to about a quarter either way once an event's scale is known." },
+  { state: "confirmed", title: "Close defence slows the guarded robot a little; no effect on the alliance's score could be shown",
+    text: "Raw numbers say alliances score faster while defended (2.4 against 2.0 fuel per second), which only shows that defenders go to the best scorers. Compared within the same match and only while the hub is active, the difference disappears: half a percent, with a range of about three percent either way, from 17,800 seconds of defended time. The guarded robot itself launches about 6% less often. Either teammates make up the difference or the effect is too small to see at alliance level. This measures closeness and position, not intent: traffic in a scoring area counts as defence, shadowing in the middle zone does not, and a shooter that has run out of fuel looks the same as one that was stopped." },
+  { state: "confirmed", title: "Frozen video looks like stopped robots",
+    text: "In 230 matches the broadcast clock stops changing for more than 1.3 s at some point, 4.6 s per match on average and 95 s in one McMaster match. Inside those stretches two thirds of robot frames look still, against a quarter elsewhere, so they are frozen or repeated video, not stopped robots, and are left out of the dead-time numbers. Other per-robot numbers (distance, speed, time in zones) have not been corrected for this." },
+  { state: "open", title: "The flags differ a lot from event to event",
+    text: "The share of matches flagged for a team-number check ranges from 36% to 89% across events. Other flags cluster too: 77 of Windsor's 85 videos are flagged as skipping match time, 44 of North Bay's 61 have a robot detected in only part of the match, and the flag for score-bar teams disagreeing with the schedule sits almost entirely on playoff matches, where alliances are not in the qualification schedule. None of these has been checked against the video, so it is not known which are real problems and which are a flag rule that does not suit the event." },
+  { state: "confirmed", title: "Bumper reading is now the slowest stage",
+    text: "With the faster score-bar and ball-tracking paths, reading bumpers takes about 96 s of GPU per match and runs one match at a time, so it sets the pace: ten matches took 20 minutes with it on. At that rate the 683 qualification matches would take about 23 hours (estimate from ten matches). Nearly all of it, about 88 s, is the text-recognition model reading roughly 10,000 small windows per match. A more efficient run of the same model brought this to a median 68 s (about 19 hours for the season, estimate). Fewer frames, fewer windows, a smaller reader and a two-pass scheme were all faster and all lost correct identities, some without a flag, so they are not used." },
+  { state: "confirmed", title: "A robot with no bumper reads was the cheap choice for another robot's track",
+    text: "In one published McMaster match two blue robots were exchanged for about 11 seconds after passing within a metre of each other, only in the run with automatic identity. The cause was the colour-appearance cost used when track pieces are joined: a team with no reads was given a fixed distance at the 75th percentile, so any piece that looked a little unlike the read team was free for the unread one, and that outweighed motion. The bar is now the 95th percentile. The swap is gone, both home matches score the same with hand reads hidden, and 11 of 342 McMaster robot slots changed; the ones checked by eye were improvements or the same robot under a different slot number." },
+  { state: "confirmed", title: "Runs with and without identity often disagree, and either can be wrong",
+    text: "Across the 57 McMaster matches, a robot slot in the identity run follows a different robot than in the plain run for three seconds or more in 47 matches, about 17% of all robot-time. In one match the identity run is the wrong one, in another the plain run is. So the comparison cannot serve as a warning flag on its own; a usable one needs evidence inside the stretch, such as reads of another team on that slot's boxes. Not built." },
+  { state: "confirmed", title: "Two runs of the same match are not identical to the last digit",
+    text: "The GPU detector's confidence values differ in the fourth decimal in about 0.3% of rows from one run to the next; boxes and tracks are otherwise the same. Comparisons between runs therefore have to start from the same detections to be byte-for-byte." }
+];
+
+/* state: running | paused | prototype | open | notbuilt | done */
+const STATUS = [
+  { state: "done", title: "McMaster: 60 qualification matches",
+    text: "All 60 matches have gone through every stage, in 66 minutes for the first 57 with three workers. 19 were marked for a calibration check and 16 are now cleared: fifteen rest on one automatically fitted camera position after the camera really moved (1.8 px), which a person has approved, and one now reuses the original calibration. Three still hold copies of an old automatic fit and are waiting to be re-decided. Score-bar fuel is within 5 of the official total for 86 of 114 alliances and never above it. Robots are detected in a median 90% of frames; six of 342 are below 50%." },
+  { state: "done", title: "Faster ball tracking: confirmed in the batch",
+    text: "In a ten-match trial with three workers, ball tracking took a median 37 s per match against 140 s in the first run, and gave byte-identical output on the same inputs. Robot tracking is the largest CPU stage left; bumper reading on the GPU is now the largest stage overall." },
+  { state: "done", title: "Waterloo: all 78 matches complete",
+    text: "Every match has run every stage with bumper reading on, and none failed. The eleven pinned camera fits were checked against their overlays by the assistant and approved, so no match waits on a fit: 14 are clean and 64 need an identity check. Three of the fits average over a camera that was re-aimed during the match, so positions in those matches are a few pixels off for part of the time. Score-bar fuel is within 5 of the official total for 117 of 156 alliances. Per-robot fuel moved by up to 30 balls for one robot when positions moved by a tenth of a foot, so it is sensitive to small calibration changes; not yet explained." },
+  { state: "done", title: "The other events: all ten run as far as the videos allow",
+    text: "Niagara, the provincial finals, the Science division, Humber, Georgian, North Bay, Windsor and the Technology division have run every stage: 573 matches, 198 clean, 375 flagged for a team-number check, none failed. Mary Ward (28 of 29 matches) and Durham (19 of 71 videos) followed on 6 Dec with camera fits anchored on hand-picked landmarks. Still out: 52 Durham videos in broadcast layouts the software does not read, one Mary Ward match that opens on close-up shots, two Technology division matches with wrong camera fits, three McMaster matches with fits under review, and 16 videos elsewhere with no usable score bar or a single full-frame camera." },
+  { state: "open", title: "Automatic team identity: run on one whole event",
+    text: "The batch runner reads bumpers after detection and gives each match a verdict: named automatically, or needs a person, with the reasons. At Waterloo 357 of 468 robot slots were read, 71 named by elimination and 40 filled in, and 96 of 156 alliances are flagged for a check. Still to do: a tighter flag rule (it misses robots named from a single read and tracks that partly follow another robot), and a small confirm-or-swap screen for flagged alliances. Training the reader on bumper pictures, for the robots it never reads, is proposed and not started." },
+  { state: "done", title: "Matches processed so far",
+    text: "Run through every stage in the batch: 60 McMaster qualification matches, 78 at Waterloo, 573 at eight more events, 28 at Mary Ward and 19 at Durham, 758 in all. Two home matches have hand-read identities. Everywhere else team numbers are read by software: 240 matches came out clean and 515 are flagged for a check. McMaster, first run before bumper reading existed, had it run on 6 Dec. Apart from spot checks at McMaster and Waterloo, the tracks have not been compared with the video." },
+  { state: "done", title: "Event-wide and season-wide team results",
+    text: "Built as the website's home page: per-team averages and rankings for one event or the whole season, beside official rankings and Statbotics ratings. The numbers are only as good as the software-read team numbers underneath them; a team's row can include matches where its track partly followed another robot." },
+  { state: "done", title: "Public dashboard",
+    text: "Live with 757 matches from 13 events and 124 teams: every processed match except the three McMaster matches whose camera fits are under review. Data is in a private store read only through the site. Each event is published after its run finishes, behind a privacy check and a read-back check of every file. Every published match has a team number in all six slots; most are read by software and flagged for a check. Since 7 Dec the site is laid out as events, event pages with every match, match pages with the playback, and team pages with each team\u2019s matches across the season." },
+  { state: "done", title: "Follow-up analyses",
+    text: "Three ideas from the owner: the test of the fuel count with the score display hidden is done (see the run log). Fuel a robot shoots from the middle zone into its own scoring zone is counted for every processed match; pushed fuel could not be measured. Dead time and close defence are measured for every processed match (see the run log). Passes, recounted as fuel sent toward the own zone, and dead time are on the website\u2019s team table; defence time and the score test are not." }
+];
+
+const GAPS = [
+  "Playoffs: included in the eight-event run and at Waterloo, but the score-bar team reading often disagrees with the schedule there, and nobody has checked those matches by eye. McMaster\u2019s playoff matches have not been run.",
+  "Durham: 52 of 71 videos cannot be read. 25 use a single full-frame camera, 21 a score bar about twice the usual size, and 6 have no score bar for all or the start of the video. Reading them needs score-bar regions at the large size, a full-frame field view, and match timing from another source.",
+  "One championship division: the hub tags are too small in the picture for the automatic reuse check, so it needs hand-picked points for each camera position.",
+  "Camera changes within an event have been measured at McMaster (one move) and Waterloo (re-aimed or re-zoomed about ten times, mostly in the playoffs). The other ten events are unmeasured.",
+  "Per-robot fuel away from home is unmeasured: there are no labelled shots at the other venues to check it against."
+];
+
+/* ============================== RENDERING ============================== */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const STATE_LABEL = { confirmed: "confirmed", unconfirmed: "cause unconfirmed", untested: "untested", open: "open",
+  running: "running", paused: "paused", prototype: "prototype", notbuilt: "not built", done: "so far" };
+
+function renderFacts() {
+  $("facts").innerHTML = FACTS.map(([k, v]) => `<span>${esc(k)} <b>${esc(v)}</b></span>`).join("");
+  $("foot").textContent = "Last updated " + META.updated + ". Figures marked as estimates are scaled from one match or a few epochs. This page is rewritten as runs finish.";
+}
+
+function barRows(rows) {
+  const max = Math.max(...rows.map((r) => r.seconds));
+  return rows.map((r) => {
+    const w = (r.seconds / max) * 100;
+    let marks = `<rect class="track" x="0" y="0" width="100" height="12"/>`;
+    if (r.range) {
+      const lo = (r.range[0] / max) * 100, hi = (r.range[1] / max) * 100;
+      marks += `<rect class="fill" x="0" y="0" width="${lo}" height="12"/><rect class="range" x="${lo}" y="0" width="${hi - lo}" height="12"/>`;
+    } else {
+      marks += `<rect class="fill${r.best ? " best" : ""}" x="0" y="0" width="${w}" height="12"/>`;
+    }
+    const total = r.total ? ` &middot; all 844: ${esc(r.total)}` : "";
+    return `<div class="row"><div class="row-head"><span>${esc(r.name)}</span><span class="val"><b>${esc(r.value)}</b>${total} &middot; ${esc(r.basis)}</span></div>
+      <svg class="bar" viewBox="0 0 100 12" preserveAspectRatio="none" role="img" aria-label="${esc(r.name)}: ${esc(r.value)}">${marks}</svg></div>`;
+  }).join("");
+}
+
+function fmt(v, kind) { return kind === "pct" ? (v * 100).toFixed(1) + "%" : v.toFixed(3); }
+
+function renderDetector() {
+  const host = $("detector-chart");
+  const width = Math.max(200, Math.floor(host.clientWidth));
+  const pad = 8, span = width - pad * 2, x = (v) => pad + v * span;
+  host.innerHTML = DETECTOR_COMPARE.map((g) => {
+    const rows = g.rows.map((r) => {
+      const down = r.to < r.from;
+      return `<div class="row"><div class="row-head"><span>${esc(r.name)}</span><span class="val">${fmt(r.from, g.fmt)} &#8594; <b>${fmt(r.to, g.fmt)}</b></span></div>
+        <svg class="dumb" viewBox="0 0 ${width} 20" role="img" aria-label="${esc(r.name)}: ${fmt(r.from, g.fmt)} with v2, ${fmt(r.to, g.fmt)} with v3">
+          <line class="axis" x1="${x(0)}" y1="10" x2="${x(1)}" y2="10"/>
+          <line class="tick" x1="${x(0)}" y1="5" x2="${x(0)}" y2="15"/><line class="tick" x1="${x(0.5)}" y1="5" x2="${x(0.5)}" y2="15"/><line class="tick" x1="${x(1)}" y1="5" x2="${x(1)}" y2="15"/>
+          <line class="link${down ? " down" : ""}" x1="${x(r.from)}" y1="10" x2="${x(r.to)}" y2="10"/>
+          <circle class="old" cx="${x(r.from)}" cy="10" r="5"/><circle class="new" cx="${x(r.to)}" cy="10" r="5"/>
+        </svg></div>`;
+    }).join("");
+    return `<div class="chart"><div class="eyebrow">${esc(g.title)}</div>${rows}</div>`;
+  }).join("");
+}
+
+function renderCalibration() {
+  const head = `<tr><th>Match</th><th>Reuse</th><th>Tag error</th><th>Shift</th><th>Red fuel, bar / official</th><th>Blue fuel, bar / official</th></tr>`;
+  const body = CALIBRATION.map((c) => `<tr><td class="num">${esc(c.match)}</td>
+    <td><span class="state ${c.reuse === "passes" ? "s-done" : "s-open"}">${esc(c.reuse)}</span></td>
+    <td class="num">${c.tag.toFixed(2)} px</td><td class="num">${c.shift.toFixed(2)} px</td>
+    <td class="num">${c.red ? esc(c.red) : "not read yet"}</td><td class="num">${c.blue ? esc(c.blue) : "not read yet"}</td></tr>`).join("");
+  $("calib-table").innerHTML = head + body;
+}
+
+function renderTimeline() {
+  $("timeline").innerHTML = RUNS.map((r) => `<div class="run t-${esc(r.tag)}">
+    <div class="when">${esc(r.when)} &middot; ${esc(r.tag)}</div><h3>${esc(r.title)}</h3><p>${esc(r.text)}</p>
+    ${r.chips ? `<div class="chips">${r.chips.map(([k, v]) => `<span class="chip"><span>${esc(k)}</span> ${esc(v)}</span>`).join("")}</div>` : ""}</div>`).join("");
+}
+
+function renderList(id, items) {
+  $(id).innerHTML = items.map((i) => `<div class="item"><div class="item-head"><h3>${esc(i.title)}</h3>
+    <span class="state s-${esc(i.state)}">${esc(STATE_LABEL[i.state] || i.state)}</span></div><p>${esc(i.text)}</p></div>`).join("");
+}
+
+function renderModels() {
+  $("models-list").innerHTML = MODELS.map((m) => `<div class="item"><div class="item-head"><h3>${esc(m.title)}</h3>
+    <span class="state kind ${m.kind === "trained" ? "k-trained" : ""}">${esc(m.label)}</span></div><p>${esc(m.text)}</p>
+    <div class="chips">${m.chips.map(([k, v]) => `<span class="chip"><span>${esc(k)}</span> ${esc(v)}</span>`).join("")}</div></div>`).join("");
+}
+
+function renderAll() {
+  renderFacts();
+  renderModels();
+  renderDetector();
+  $("detect-chart").innerHTML = barRows(DETECT_TIME);
+  $("train-note").textContent = TRAIN_TIME.note;
+  $("train-chart").innerHTML = barRows(TRAIN_TIME.rows);
+  renderCalibration();
+  renderTimeline();
+  renderList("learnings", LEARNINGS);
+  $("timeline-n").textContent = RUNS.length + " entries, tap to open";
+  $("learnings-n").textContent = LEARNINGS.length + " entries, tap to open";
+  renderList("status-list", STATUS);
+  $("gaps").innerHTML = GAPS.map((g) => `<li>${esc(g)}</li>`).join("");
+}
+renderAll();
+let resizeTimer = null;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderDetector, 120); });
+</script>

@@ -1,0 +1,168 @@
+// The compact replay file built in the browser from the site's own per-match files (frames.json + meta.json), so the
+// site does not need a second copy of every match. A line-for-line port of build_data.py build() (same fields, same
+// rounding: Python's round() rounds halves to even), so both inputs give the same object and the same simulation.
+// No DOM, no side effects: safe to import anywhere.
+import { SLOTS } from "./sim.js";
+
+const OVERLAY_KEYS = ["timer_s", "phase", "shift_num", "shift_timer_s", "red_score", "blue_score", "red_fuel",
+  "blue_fuel", "red_fuel_target", "blue_fuel_target", "red_arrow", "blue_arrow"];
+const TGT = { own_hub: "h", pass: "p", unknown: "u" };
+const LANE_M = 1.40, DET_MIN = 0.6;
+
+// Python round(x) for a double: nearest integer, exact halves to the even neighbour
+function pyRound(x) {
+  const f = Math.floor(x), d = x - f;
+  if (d > 0.5) return f + 1;
+  if (d < 0.5) return f;
+  return f % 2 === 0 ? f : f + 1;
+}
+// Python round(x, 2): correctly rounded from the double's exact value; an exact tie goes to the even last digit
+function pyRound2(x) {
+  // toFixed also rounds the exact binary value, but breaks an exact tie upward. A double is exactly halfway between
+  // two hundredths only when it is an odd multiple of 1/8 (k/200 with k odd is a binary fraction only if 25 | k);
+  // multiplying by 8 is exact, so the test is exact too.
+  const e = x * 8;
+  if (Number.isInteger(e) && Math.abs(e % 2) === 1) {
+    const lo = Math.floor(x * 100);                       // exact: x*100 = 12.5 * e
+    return (lo % 2 === 0 ? lo : lo + 1) / 100;
+  }
+  return Number(x.toFixed(2));
+}
+
+function trenchPasses(field, x, y, st, a, b) {
+  const W = field.width, out = [];
+  for (const e of field.elements) {
+    if (e.kind !== "trench") continue;
+    const xs = e.poly.map((p) => p[0]);
+    const far = Math.min(...e.poly.map((p) => p[1])) < 0.1;
+    const x0 = Math.min(...xs), x1 = Math.max(...xs);
+    const lane = (v) => (far ? v < LANE_M : v > W - LANE_M);
+    let i = a;
+    while (i < b) {
+      if (!(x0 <= x[i] && x[i] <= x1)) { i++; continue; }
+      let j = i;
+      while (j + 1 < b && x0 <= x[j + 1] && x[j + 1] <= x1) j++;
+      if (i - 1 >= a && j + 1 < b) {
+        const xa = x[i - 1], xb = x[j + 1];
+        const through = (xa < x0 && xb > x1) || (xa > x1 && xb < x0);
+        let inLane = through;
+        for (let k = i - 1; inLane && k <= j + 1; k++) if (!lane(y[k])) inLane = false;
+        if (inLane) {
+          const w0 = Math.max(a, i - 5), w1 = Math.min(b, j + 6);
+          let det = 0;
+          for (let k = w0; k < w1; k++) if (st[k] === "d") det++;
+          if (det / (w1 - w0) >= DET_MIN) out.push([i, j - i + 1]);
+        }
+      }
+      i = j + 1;
+    }
+  }
+  return out;
+}
+
+function runs(s, ch, offset = 0) {
+  const out = [];
+  let a = -1;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === ch && a < 0) a = i;
+    else if (c !== ch && a >= 0) { out.push([a + offset, i + offset]); a = -1; }
+  }
+  if (a >= 0) out.push([a + offset, s.length + offset]);
+  return out;
+}
+
+function deltas(vals) {
+  const out = new Array(vals.length);
+  let prev = 0;
+  for (let i = 0; i < vals.length; i++) { const c = pyRound(vals[i] * 100); out[i] = c - prev; prev = c; }
+  return out;
+}
+
+const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+const truthy = (v) => !(v === null || v === undefined || v === false || v === 0 || v === "" || (Array.isArray(v) && !v.length) || (typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length));
+
+// frames, meta: the parsed site files of one match; field: the season field.json (data/dashboard/field.json or ours);
+// teamTypes: team_types.json (optional: every robot is "tall" without it). Returns the compact match object.
+export function buildFromSite(frames, meta, field, teamTypes = null, matchId = null) {
+  const fr = frames || {}, me = meta || {};
+  const f0 = fr.tracks_f0;
+  if (!Number.isFinite(f0)) throw new Error("frames.json has no tracks_f0");
+  const tt = obj(obj(teamTypes).teams);
+  const id = matchId || me.id || fr.id || "";
+  const tba = obj(me.tba);
+  const out = {
+    v: 1, id, event: me.event_key ?? null, fps: fr.fps, frames: fr.frames, f0,
+    label: tba.label || String(id).split("_").pop(),
+    events: "events" in me ? me.events : {}, final: me.final ?? null,
+    shifts: (me.shift_changes || []).map((s) => [s.frame, s.shift]),
+  };
+  const off = {};
+  for (const al of ["red", "blue"]) {
+    const t = obj(tba[al]), o = obj(obj(me.official)[al]);
+    off[al] = { score: t.score ?? null, auto_fuel: o.auto ?? null, teleop_fuel: o.teleop ?? null, fuel: obj(t.hub).totalCount ?? null };
+  }
+  out.official = off;
+  out.robots = {};
+  for (const s of SLOTS) {
+    const r = obj(obj(me.robots)[s]);
+    const chk = obj(obj(me.identity_check)[r.alliance || ""]).needs_check || false;
+    const ty = obj(tt[String(r.team ?? "None")]);
+    out.robots[s] = { team: r.team ?? null, alliance: r.alliance || (s[0] === "R" ? "red" : "blue"),
+      id: r.identity_method || (truthy(r.team) ? "bumper_read" : null), check: !!truthy(chk), type: ty.type ?? "tall",
+      type_ev: [ty.matches_with_pass ?? 0, ty.matches ?? 0] };
+  }
+  // ---- tracks
+  const tr = {}, ev = obj(me.events);
+  const trk = obj(fr.tracks);
+  for (const s of SLOTS) {
+    const t = obj(trk[s]);
+    const xs = Array.from(t.x || []), ys = Array.from(t.y || []);
+    const n = xs.length;
+    for (const arr of [xs, ys]) {
+      let last = arr.find((v) => v !== null && v !== undefined);
+      if (last === undefined) last = 0.0;
+      for (let i = 0; i < arr.length; i++) { if (arr[i] === null || arr[i] === undefined) arr[i] = last; else last = arr[i]; }
+    }
+    const spAll = t.sp || [], sp = [];
+    for (let i = 0; i < spAll.length; i += 3) sp.push(pyRound((spAll[i] || 0) * 100));
+    const status = typeof t.status === "string" ? t.status : "";
+    tr[s] = { n, x: deltas(xs), y: deltas(ys), est: runs(status, "c", f0), gap: runs(status, "-", f0), sp };
+    const a = Math.max(1, (ev.match_start || f0) - f0);
+    const b = Math.min(n - 1, (ev.match_end || (f0 + n)) - f0 + 1);
+    out.robots[s].trench_passes = trenchPasses(field, xs, ys, status, a, b).map(([i, k]) => [i + f0, k]);
+  }
+  out.tracks = tr;
+  const shoot = fr.shooting;
+  out.shooting = truthy(shoot) ? Object.fromEntries(SLOTS.map((s) => [s, runs(shoot[s] || "", "1")])) : {};
+  // ---- launches
+  const LA = obj(fr.launches), F = LA.fields || [];
+  const rows = [], skipped = {};
+  for (const r of LA.rows || []) {
+    const o = {};
+    F.forEach((k, i) => (o[k] = r[i]));
+    const why = o.unassigned_reason || "", best = o.best_slot || "";
+    if (why === "hub_exit" || why === "robots_disabled" || best.startsWith("HUBX") || !best) {
+      const key = why || best || "none";
+      skipped[key] = (skipped[key] || 0) + 1;
+      continue;
+    }
+    const src = o.slot || best;
+    const att = o.slot || why === "human_player" ? 1 : 0;
+    const cm = (v) => (v === null || v === undefined || Number.isNaN(v) ? null : pyRound(v * 100));
+    rows.push([o.launch_frame, o.end_frame, src, att, TGT[o.target] || "u", cm(o.launch_x), cm(o.launch_y), cm(o.land_x), cm(o.land_y),
+      pyRound2(o.conf || 0)]);
+  }
+  rows.sort((p, q) => p[0] - q[0]);
+  out.launches = { fields: ["launch_frame", "end_frame", "src", "attributed", "target", "launch_x_cm", "launch_y_cm", "land_x_cm",
+    "land_y_cm", "conf"], rows, left_out: skipped };
+  const ovIn = obj(fr.overlay);
+  out.overlay = {};
+  for (const k of OVERLAY_KEYS) if (k in ovIn) out.overlay[k] = ovIn[k];
+  out.fuel = {};
+  for (const s of SLOTS) {
+    const st = obj(fr.fuel)[s] || [];
+    out.fuel[s] = st.map(([f, v]) => (truthy(v) ? [f, ...v] : [f, null, null, null]));
+  }
+  return out;
+}

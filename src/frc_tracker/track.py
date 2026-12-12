@@ -1,0 +1,1075 @@
+"""Robot tracker: per-frame detections -> six continuous robot tracks in field metres.
+
+    uv run python -m frc_tracker.track --match qm31
+
+Writes into data/out/<match>/:
+  tracks.csv          six rows per frame (R1,R2,R3,B1,B2,B3) from match start to the end frame
+  identities.json     slot -> team, how it was established, evidence
+  identity_sheet.png  contact sheet of robot crops per slot (for a person to check identities)
+  robot_summary.csv   distance / speed / zone time per robot, with detected coverage
+  track_report.json   verification numbers
+API: load_tracks(match_id) -> DataFrame
+
+tracks.csv columns (contract, do not rename):
+  frame, t, slot, team, alliance, x_m, y_m, vx_mps, vy_mps, speed_mps, u_px, v_px,
+  x0, y0, x1, y1, det_conf, status, zone
+  x_m,y_m = smoothed robot centre (WPILib blue-origin field metres); u_px,v_px = that point
+  projected into the image at bumper height; x0..y1,det_conf = the detection assigned to this
+  robot in this frame (empty when none); status = detected | coasted.
+
+Method (offline, closed world: exactly 3 red + 3 blue robots)
+  1. Detections: bumper point (bx,by) mapped to field metres on the plane z = BUMPER_H.
+     Points off the carpet (robot centre cannot be within ~0.3 m of a wall) are dropped.
+     Same-robot duplicates are merged per frame; a robot boxed as both red and blue becomes one
+     detection with a soft alliance probability p_red. Fixed-pixel low-confidence false positives
+     (a pixel cell firing in many match frames with low confidence) are removed.
+  2. Tracklets: conservative frame-to-frame linking in pixel space (gate scales with box size and
+     gap), alliance-agnostic but with a colour-mismatch cost; a link is refused when it is
+     ambiguous (another plausible candidate), so tracklets end where robots meet. When robots
+     overlap the detector often draws one box around both and a tracklet runs straight through the
+     meeting; such tracklets are cut where another same-alliance tracklet starts or ends next to
+     them (split_at_events: a merge or an emerge), so no tracklet carries two identities.
+  3. Stitching (track_milp.py): one integer program over all tracklets with one chain per robot
+     (3 red + 3 blue, each tied to a team number): reward = confidence-weighted length x alliance
+     probability^2, link cost = physically gated distance/time, plus a team-appearance cost (colour
+     histogram vs. each team's reference from bumper-read tracklets). Bumper reads are hard
+     constraints (a tracklet with a read of team T can only belong to T). Two tracklets on the same
+     spot at the same time cannot both be used. Only tracklets containing >= SEED_MIN_N detections
+     with conf >= SEED_CONF may begin or end a chain; low-confidence tracklets can only sit between
+     two links (they extend or fill, never start or end a track). Candidate links are ranked per
+     alliance (each tracklet keeps its K cheapest links to tracklets of its own alliance).
+  4. Smoothing: constant-velocity Kalman filter + RTS smoother in field metres per slot, with a
+     per-detection measurement covariance propagated from pixel noise through the calibration
+     Jacobian (the far half of the field has ~4x worse resolution in y than in x). Innovation
+     outliers are dropped. Frames without an assigned detection are status 'coasted'; while
+     coasting the process noise is GAP_Q x larger (an unseen robot can turn), and after match_end
+     robots are disabled (velocity decays in STOP_TAU). Coasted frames that break a physical
+     constraint get a pseudo-measurement and the slot is re-smoothed (constraint_pseudo): a bumper
+     point inside a hub is moved to the hub's far/left/right edge (hidden behind it), and a robot
+     centre within SEP_MIN of another robot is moved out to SEP_TARGET.
+  5. Identity: team numbers read by eye on enlarged bumper crops, stored as pixel-anchored reads
+     in the INPUT file data/out/<match>/bumper_reads.json (frame, u, v, team; see that file's _doc
+     and track_identity.py). They constrain step 3, so a slot's team is the team of its chain.
+     Without the file the tracker still runs and leaves every team empty (slots are then only
+     "a red robot" / "a blue robot"). data/out/<match>/identities_override.json ({"R1": 1114, ...})
+     overrides everything. Opt-in (FRC_IDENTITY_AUTO=1 or run(auto_identity=True)): automatic reads from
+     data/out/<match>/auto_reads.json (identity.py) are added as further constraints, hand reads winning where
+     both exist (merge_auto_reads); slots still unnamed get a vote fill, and identity.json records how each slot
+     was named and whether the alliance needs a person (track_identity.py). With automatic identity on, the
+     appearance cost asks for stronger evidence before it gives a tracklet to a team that has no read
+     (team_appearance_cost unread="q95", FRC_IDENTITY_APP): only tracklets less like a read team's reference than
+     95 % of read-labelled tracklets are like their own (was 75 %, which let ordinary variation pull an unread
+     team's chain onto another robot: 2026onham_qm22, identity_build/swapfix_results.txt). Off: unchanged.
+
+Inputs: data/out/<match>/{detections.csv, calibration.json, overlay_summary.json} (other modules),
+data/out/<match>/bumper_reads.json (person, optional), identities_override.json (person, optional),
+data/out/<match>/identity_review.json (person, optional: eye verdicts, only used by the report),
+data/work/<match>/detect/eval_labels.json (hand labels, only used by the report).
+Caches in data/work/<match>/track/ (rebuilt automatically when missing, sequential decode, no video
+held in memory): end_frame.json (the ~630 frames after the buzzer), appearance.npz (every 2nd match
+frame, versioned); last_run.json holds the previous run's fingerprint for the determinism check.
+
+BUMPER_H = 0.10 m: FRC bumpers are about 5 in (0.13 m) tall and ride roughly 0.5-1.5 in above the
+carpet (BUMPER ZONE rules), so the centre of the bumper band is at about 0.09-0.11 m.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .config import out_dir, work_dir
+from . import config as cfg
+from .detect import load_detections
+from .field import FIELD_LENGTH, FIELD_WIDTH, load_calibration, zone_of
+from .overlay import load_summary
+
+BUMPER_H = 0.10
+SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
+ALLIANCES = ("red", "blue")
+COLUMNS = ["frame", "t", "slot", "team", "alliance", "x_m", "y_m", "vx_mps", "vy_mps", "speed_mps",
+           "u_px", "v_px", "x0", "y0", "x1", "y1", "det_conf", "status", "zone"]
+
+# field limits for a robot centre (bumper point): robots are >= ~0.65 m wide
+X_MIN, X_MAX = 0.15, FIELD_LENGTH - 0.15
+Y_MIN, Y_MAX = 0.0, FIELD_WIDTH - 0.05
+
+SEED_CONF = 0.30        # a tracklet must contain SEED_MIN_N detections this confident to start/end a slot path
+SEED_MIN_N = 2
+MIN_CONF = 0.01
+VMAX = 5.0              # m/s, hard physical gate (plus measurement slack)
+PX_SIGMA0, PX_SIGMA_W = 5.0, 0.06   # bumper-point pixel noise = 5 px + 6% of box width
+ACC_SIGMA = 4.0         # m/s^2 white-noise acceleration for the smoother
+VEL_TAU = 2.0           # s, velocity correlation time (OU velocity): coasting robots slow to rest
+STOP_TAU = 0.25         # s, after match_end (robots disabled): velocity decays this fast ...
+STOP_Q = 0.05           # ... and process noise is this fraction of the in-match noise
+GAP_Q = 3.0             # process-noise multiplier while coasting (frame after one without a used detection)
+# physical constraints applied to coasted frames as pseudo-measurements (see constraint_pseudo)
+HUB_MARGIN = 0.25       # m around the 47 in hub footprint that a bumper point cannot enter
+SEP_MIN = 0.6           # m: two robot centres closer than this cannot both be right ...
+SEP_TARGET = 0.75       # m: ... so a coasted one is moved out to this distance
+PSEUDO_SD = 0.15        # m, sd of a constraint pseudo-measurement
+CONSTRAINT_ITERS = 3    # re-smooth passes
+APP_W = 50.0            # weight of the team-appearance cost in the stitching
+MAX_SKIP = 6            # frames a tracklet may skip
+SPLIT_MIN_N = 8         # a tracklet this long starting/ending next to another one is a merge/emerge event
+SPLIT_R = 1.0           # x box width: how close that start/end must be to the other tracklet
+PRE_FRAMES = 60         # track from this many frames before match start (robots placed, static)
+
+
+# ============================================================================ detections
+def _jacobian_cov(cal, uv: np.ndarray, sig_px: np.ndarray) -> np.ndarray:
+    """2x2 field covariance per detection for isotropic pixel noise sig_px."""
+    e = 1.0
+    p0 = cal.image_to_field(uv, BUMPER_H)
+    pu = cal.image_to_field(uv + [e, 0], BUMPER_H)
+    pv = cal.image_to_field(uv + [0, e], BUMPER_H)
+    J = np.stack([(pu - p0) / e, (pv - p0) / e], axis=2)  # (N,2,2): columns d/du, d/dv
+    C = np.einsum("nij,nkj->nik", J, J) * (sig_px ** 2)[:, None, None]
+    return C
+
+
+def prepare_detections(match_id: str, f_lo: int, f_hi: int, cal, log: dict) -> pd.DataFrame:
+    d = load_detections(match_id)
+    d = d[(d.frame >= f_lo) & (d.frame <= f_hi) & (d.conf >= MIN_CONF)].reset_index(drop=True)
+    log["raw"] = int(len(d))
+    xy = cal.image_to_field(d[["bx", "by"]].to_numpy(float), BUMPER_H)
+    d["fx"], d["fy"] = xy[:, 0], xy[:, 1]
+    inside = (d.fx >= X_MIN) & (d.fx <= X_MAX) & (d.fy >= Y_MIN) & (d.fy <= Y_MAX) & np.isfinite(d.fx)
+    log["dropped_off_field"] = int((~inside).sum())
+    log["dropped_off_field_conf>=0.3"] = int((~inside & (d.conf >= 0.3)).sum())
+    d = d[inside].reset_index(drop=True)
+    d["w"] = (d.x1 - d.x0).clip(30, 250)
+    d["p_red"] = np.where(d.alliance == "red", 1.0, 0.0)
+    d["n_merged"] = 1
+    d["both_colours"] = False
+
+    # ---- per-frame duplicate merge (same robot, boxed twice or with both colours)
+    keep = np.ones(len(d), bool)
+    p_red = d.p_red.to_numpy().copy()
+    both = np.zeros(len(d), bool)
+    B = d[["x0", "y0", "x1", "y1"]].to_numpy(float)
+    P = d[["bx", "by"]].to_numpy(float)
+    C = d.conf.to_numpy(float)
+    W = d.w.to_numpy(float)
+    red = (d.alliance == "red").to_numpy()
+    for f, idx in d.groupby("frame").indices.items():
+        idx = idx[np.argsort(-C[idx])]
+        kept = []
+        for i in idx:
+            dup = None
+            for k in kept:
+                ix0, iy0 = max(B[i, 0], B[k, 0]), max(B[i, 1], B[k, 1])
+                ix1, iy1 = min(B[i, 2], B[k, 2]), min(B[i, 3], B[k, 3])
+                inter = max(0, ix1 - ix0) * max(0, iy1 - iy0)
+                a = (B[i, 2] - B[i, 0]) * (B[i, 3] - B[i, 1])
+                b = (B[k, 2] - B[k, 0]) * (B[k, 3] - B[k, 1])
+                iou = inter / max(1e-6, a + b - inter)
+                dist = np.hypot(*(P[i] - P[k]))
+                same = red[i] == red[k]
+                if (same and (iou > 0.45 or dist < 0.25 * min(W[i], W[k]))) or \
+                   (not same and (iou > 0.5 or dist < 0.3 * min(W[i], W[k]))):
+                    dup = k
+                    break
+            if dup is None:
+                kept.append(i)
+            else:
+                keep[i] = False
+                if red[i] != red[dup]:
+                    # soft alliance: confidence-weighted
+                    cr = C[dup] if red[dup] else C[i]
+                    cb = C[i] if red[dup] else C[dup]
+                    p_red[dup] = cr / (cr + cb)
+                    both[dup] = True
+    d["p_red"] = p_red
+    d["both_colours"] = both
+    log["merged_duplicates"] = int((~keep).sum())
+    log["merged_both_colours"] = int(both.sum())
+    d = d[keep].reset_index(drop=True)
+
+    # ---- fixed-pixel low-confidence false positives
+    cell = 16
+    d["cu"] = (d.bx // cell).astype(int)
+    d["cv"] = (d.by // cell).astype(int)
+    low = d[d.conf < 0.10]
+    n_frames = f_hi - f_lo + 1
+    cnt = low.groupby(["cu", "cv"]).frame.nunique()
+    hot = set(cnt[cnt > 0.15 * n_frames].index)
+    # a cell is only "static FP" if confident detections there are rare
+    hi_cnt = d[d.conf >= 0.3].groupby(["cu", "cv"]).frame.nunique()
+    hot = {c for c in hot if hi_cnt.get(c, 0) < 0.05 * n_frames}
+    # include 8-neighbours of hot cells
+    hot_n = {(a + i, b + j) for a, b in hot for i in (-1, 0, 1) for j in (-1, 0, 1)}
+    bad = d.apply(lambda r: (r.cu, r.cv) in hot_n, axis=1) & (d.conf < 0.10)
+    log["static_fp_cells"] = [[int(a * cell + cell / 2), int(b * cell + cell / 2)] for a, b in sorted(hot)]
+    log["static_fp_removed"] = int(bad.sum())
+    d = d[~bad].reset_index(drop=True)
+
+    sig = PX_SIGMA0 + PX_SIGMA_W * d.w.to_numpy()
+    cov = _jacobian_cov(cal, d[["bx", "by"]].to_numpy(float), sig)
+    d["cxx"], d["cxy"], d["cyy"] = cov[:, 0, 0], cov[:, 0, 1], cov[:, 1, 1]
+    d["det_id"] = np.arange(len(d))
+    log["kept"] = int(len(d))
+    return d
+
+
+# ============================================================================ tracklets
+def build_tracklets(d: pd.DataFrame) -> list[dict]:
+    from scipy.optimize import linear_sum_assignment
+
+    P = d[["bx", "by"]].to_numpy(float)
+    W = d.w.to_numpy(float)
+    C = d.conf.to_numpy(float)
+    PR = d.p_red.to_numpy(float)
+    by_frame = d.groupby("frame").indices
+    frames = sorted(by_frame)
+    tracks: list[dict] = []
+    active: list[int] = []
+
+    def pred(t, f):
+        tr = tracks[t]
+        ids = tr["dets"][-6:]
+        fr = np.array(tr["frames"][-6:], float)
+        p = P[ids]
+        if len(ids) >= 3 and fr[-1] - fr[0] > 0:
+            v = np.polyfit(fr, p, 1)[0]
+            v = np.clip(v, -25, 25)
+        else:
+            v = np.zeros(2)
+        return p[-1] + v * (f - fr[-1])
+
+    for f in frames:
+        det = by_frame[f]
+        active = [t for t in active if f - tracks[t]["frames"][-1] <= MAX_SKIP]
+        links = {}
+        if active and len(det):
+            nt, nd = len(active), len(det)
+            cost = np.full((nt, nd), np.inf)
+            for a, t in enumerate(active):
+                tr = tracks[t]
+                k = f - tr["frames"][-1]
+                pp = pred(t, f)
+                wl = W[tr["dets"][-1]]
+                gate = 0.45 * wl * (1 + 0.5 * (k - 1))
+                pr_t = np.average(PR[tr["dets"]], weights=C[tr["dets"]])
+                for b, i in enumerate(det):
+                    dist = np.hypot(*(P[i] - pp))
+                    if dist <= gate:
+                        cost[a, b] = dist / gate + (0.5 if abs(PR[i] - pr_t) > 0.5 else 0.0)
+            fin = np.where(np.isfinite(cost), cost, 1e6)
+            r, c = linear_sum_assignment(fin)
+            for a, b in zip(r, c):
+                if not np.isfinite(cost[a, b]):
+                    continue
+                i = det[b]
+                # ambiguity: another plausible det for this track, or another track for this det
+                alt_d = [bb for bb in range(nd) if bb != b and np.isfinite(cost[a, bb])
+                         and cost[a, bb] < cost[a, b] + 0.35 and C[det[bb]] >= 0.3 * C[i]]
+                alt_t = [aa for aa in range(nt) if aa != a and np.isfinite(cost[aa, b])
+                         and cost[aa, b] < cost[a, b] + 0.35]
+                if alt_d or alt_t:
+                    continue
+                links[active[a]] = i
+        used = set()
+        for t, i in links.items():
+            tracks[t]["dets"].append(i)
+            tracks[t]["frames"].append(f)
+            used.add(i)
+        for i in det:
+            if i not in used:
+                tracks.append({"dets": [i], "frames": [f]})
+                active.append(len(tracks) - 1)
+        # a track that lost an ambiguous link must not continue past the ambiguity
+        # (otherwise it could pick the wrong robot a frame later): close it.
+        amb = [t for t in active if tracks[t]["frames"][-1] != f and _had_candidate(tracks[t], f, P, W, det)]
+        active = [t for t in active if t not in amb]
+    return tracks
+
+
+def _had_candidate(tr, f, P, W, det):
+    k = f - tr["frames"][-1]
+    p = P[tr["dets"][-1]]
+    gate = 0.45 * W[tr["dets"][-1]] * (1 + 0.5 * (k - 1))
+    return any(np.hypot(*(P[i] - p)) <= gate for i in det)
+
+
+def split_at_events(tracks: list[dict], d: pd.DataFrame, log: dict) -> list[dict]:
+    """Cut tracklets where another robot of the same alliance merges into them or emerges from them.
+
+    When robot B drives behind robot A, the detector often draws one box around both; the linker
+    then continues A's tracklet on that merged box and, when they separate, on whichever robot
+    the box follows. Such a tracklet carries two identities. An occlusion event is the start or the
+    end of a substantial tracklet B (>= SPLIT_MIN_N detections, one >= SEED_CONF) whose first/last
+    detection lies within SPLIT_R box widths of a detection of another same-alliance tracklet A
+    that runs through that frame. A is cut there (at most a few cuts per event, so the tracklet
+    count stays small, unlike cutting on every frame of an encounter); the stitching decides
+    how the pieces continue."""
+    P = d[["bx", "by"]].to_numpy(float)
+    W = d.w.to_numpy(float)
+    C = d.conf.to_numpy(float)
+    PR = d.p_red.to_numpy(float)
+    n = len(tracks)
+    f0 = np.array([t["frames"][0] for t in tracks])
+    f1 = np.array([t["frames"][-1] for t in tracks])
+    pr = np.array([np.average(PR[t["dets"]], weights=np.maximum(C[t["dets"]], 0.02)) for t in tracks])
+    big = [k for k, t in enumerate(tracks) if len(t["dets"]) >= SPLIT_MIN_N and C[t["dets"]].max() >= SEED_CONF]
+    cuts: dict[int, set] = {}
+    for b in big:
+        for fs, db in ((f0[b], tracks[b]["dets"][0]), (f1[b] + 1, tracks[b]["dets"][-1])):
+            # tracklets A with frames on both sides of the cut point fs
+            for a in np.nonzero((f0 < fs) & (f1 >= fs) & (np.abs(pr - pr[b]) < 0.5))[0]:
+                if a == b:
+                    continue
+                fa = tracks[a]["frames"]
+                j = int(np.searchsorted(fa, fs))  # first frame of A at or after fs
+                if fa[j] - fs > 3:
+                    continue
+                da = tracks[a]["dets"][j]
+                if np.hypot(*(P[da] - P[db])) <= SPLIT_R * max(W[da], W[db]):
+                    cuts.setdefault(int(a), set()).add(int(fs))
+    out = []
+    for k, t in enumerate(tracks):
+        if k not in cuts:
+            out.append(t)
+            continue
+        fr = np.array(t["frames"])
+        edges = [0] + sorted(int(np.searchsorted(fr, c)) for c in cuts[k]) + [len(fr)]
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            if hi > lo:
+                out.append({"dets": t["dets"][lo:hi], "frames": t["frames"][lo:hi]})
+    log["tracklets_before_split"] = n
+    log["tracklets_split"] = len(cuts)
+    log["split_rule"] = (f"cut a tracklet where a same-alliance tracklet of >= {SPLIT_MIN_N} detections "
+                         f"starts or ends within {SPLIT_R} box widths of it (merge/emerge of two robots)")
+    return out
+
+
+def summarise_tracklets(tracks, d: pd.DataFrame) -> pd.DataFrame:
+    F = d[["fx", "fy"]].to_numpy(float)
+    C = d.conf.to_numpy(float)
+    PR = d.p_red.to_numpy(float)
+    rows = []
+    for k, tr in enumerate(tracks):
+        ids = np.array(tr["dets"])
+        c = C[ids]
+        n_end = min(5, len(ids))
+        wts = np.maximum(c, 0.02)
+        rows.append(dict(tid=k, f0=tr["frames"][0], f1=tr["frames"][-1], n=len(ids),
+                         maxc=float(c.max()), nseed=int((c >= SEED_CONF).sum()), sumc=float(np.clip(c * 1.6, 0.03, 1.0).sum()),
+                         p_red=float(np.average(PR[ids], weights=wts)),
+                         x0=float(np.median(F[ids[:n_end], 0])), y0=float(np.median(F[ids[:n_end], 1])),
+                         x1=float(np.median(F[ids[-n_end:], 0])), y1=float(np.median(F[ids[-n_end:], 1])),
+                         d0=int(ids[0]), d1=int(ids[-1])))
+    return pd.DataFrame(rows)
+
+
+# stitching: see track_milp.py
+
+
+# ============================================================================ appearance
+def tracklet_appearance(tracks, d: pd.DataFrame, feats: dict[int, np.ndarray], tail: int = 30) -> dict:
+    """Mean appearance histogram for each tracklet (from detections with a cached feature)."""
+    out = {}
+    for k, tr in enumerate(tracks):
+        fs = [feats[i] for i in tr["dets"] if i in feats]
+        if len(fs) >= 2:
+            m = np.mean(fs, axis=0)
+            out[k] = m / max(1e-9, m.sum())
+    return out
+
+
+
+# ============================================================================ reads / team appearance
+def reads_path(match_id: str) -> Path:
+    return out_dir(match_id) / "bumper_reads.json"
+
+
+def load_reads(match_id: str) -> list[dict]:
+    """Bumper-number reads made by a person: data/out/<match>/bumper_reads.json, either a list of
+    {frame, u, v, team, note} or {"_doc": ..., "reads": [...]}. Missing file -> [] (teams left empty)."""
+    p = reads_path(match_id)
+    if not p.exists():
+        return []
+    raw = json.loads(p.read_text())
+    reads = raw["reads"] if isinstance(raw, dict) else raw
+    out = []
+    for r in reads:
+        if not all(k in r for k in ("frame", "u", "v", "team")):
+            raise ValueError(f"{p}: read without frame/u/v/team: {r}")
+        out.append({**r, "frame": int(r["frame"]), "team": int(r["team"]), "u": float(r["u"]), "v": float(r["v"])})
+    return out
+
+
+def reads_to_tracklets(reads, tracks, d: pd.DataFrame, teams: dict):
+    """Attach each bumper read to the tracklet of the nearest prepared detection (<= 25 px)."""
+    det2t = {i: k for k, t in enumerate(tracks) for i in t["dets"]}
+    team_al = {int(t): al for al in teams for t in teams[al]}
+    byf = d.groupby("frame").indices
+    P = d[["bx", "by"]].to_numpy(float)
+    PR = d.p_red.to_numpy()
+    lab: dict[int, set] = {}
+    miss = []
+    for r in reads:
+        idx = byf.get(r["frame"])
+        al = team_al.get(int(r["team"]))
+        if idx is None or al is None:
+            miss.append(r["frame"])
+            continue
+        dd = np.hypot(P[idx, 0] - r["u"], P[idx, 1] - r["v"])
+        j = idx[int(dd.argmin())]
+        palj = PR[j] if al == "red" else 1 - PR[j]
+        if dd.min() > 25 or palj < 0.3:
+            miss.append(r["frame"])
+            continue
+        lab.setdefault(det2t[j], set()).add(int(r["team"]))
+    read_team = {t: next(iter(v)) for t, v in lab.items() if len(v) == 1}
+    conflict = {int(t): sorted(v) for t, v in lab.items() if len(v) > 1}
+    return read_team, {"n_reads": len(reads), "tracklets_labelled": len(read_team),
+                       "reads_not_attached_frames": miss, "tracklets_with_conflicting_reads": conflict}
+
+
+def team_appearance_cost(app: dict, tracks, read_team: dict, commodities, unread: str = "q"):
+    """Cost of giving tracklet i to team k from its colour histogram: distance to the team's reference
+    histogram (mean over read-labelled tracklets) minus the distance to the best team of that
+    alliance. A team without reads gets a fixed reference distance: with unread="q" (hand reads; the original
+    rule) the 75th percentile of own-team distances of labelled tracklets, "qNN" the NN-th percentile
+    (automatic identity: q95), which makes it the cheapest team for every tracklet that matches the read
+    teams' references less well than that; unread="min" (study only) the distance of the alliance's
+    best-matching read team (no cost, no advantage)."""
+    cent = {}
+    for k_al, team in commodities:
+        ms = [app[t] for t, tm in read_team.items() if tm == team and t in app]
+        if ms:
+            c = np.mean(ms, 0)
+            cent[team] = c / c.sum()
+
+    def H(a, b):
+        return float(np.sqrt(max(0.0, 1 - np.sum(np.sqrt(a * b)))))
+    own = [H(app[t], cent[tm]) for t, tm in read_team.items() if t in app and tm in cent]
+    pct = int(unread[1:]) if unread.startswith("q") and unread[1:].isdigit() else 75
+    q = float(np.percentile(own, pct)) if own else 0.25
+    out = {}
+    for t, m in app.items():
+        n_f = len([1 for _ in tracks[t]["dets"]])
+        wt = np.sqrt(min(n_f, 60) / 60)
+        for al in ALLIANCES:
+            tm_al = [tm for a, tm in commodities if a == al]
+            if unread == "min":
+                ref = [H(m, cent[tm]) for tm in tm_al if tm in cent]
+                dist = {tm: (H(m, cent[tm]) if tm in cent else (min(ref) if ref else 0.0)) for tm in tm_al}
+            else:
+                dist = {tm: (H(m, cent[tm]) if tm in cent else q) for tm in tm_al}
+            best = min(dist.values())
+            for tm in tm_al:
+                out[t, tm] = APP_W * wt * (dist[tm] - best)
+    return out, {"teams_with_reference": sorted(cent), "unknown_team_ref_dist": round(q, 3),
+                 "median_own_dist": round(float(np.median(own)), 3) if own else None}
+
+# ============================================================================ smoothing
+def smooth_slot(frames: np.ndarray, meas: dict[int, tuple[np.ndarray, np.ndarray]],
+                pseudo: dict[int, tuple[np.ndarray, np.ndarray]] | None = None,
+                stop_frame: int | None = None):
+    """Kalman (position + OU-decaying velocity) + RTS. meas: frame -> (z(2), R(2x2)) detections;
+    pseudo: frame -> (z, R) constraint pseudo-measurements for frames without a used detection;
+    stop_frame: from this frame on robots are disabled (after the buzzer): velocity decays with
+    STOP_TAU and the position process noise is small, so coasting robots stand still.
+    Returns x (N,4), mask of frames whose detection was used."""
+    n = len(frames)
+    dt = 1.0 / cfg.FPS
+    a = np.exp(-dt / VEL_TAU)  # velocity decays when unobserved, so long coasts come to rest
+    Fm = np.array([[1, 0, dt, 0], [0, 1, 0, dt], [0, 0, a, 0], [0, 0, 0, a]], float)
+    a_s = np.exp(-dt / STOP_TAU)
+    Fs = np.array([[1, 0, dt, 0], [0, 1, 0, dt], [0, 0, a_s, 0], [0, 0, 0, a_s]], float)
+    stop_k = n if stop_frame is None else int(np.searchsorted(frames, stop_frame))
+    q = ACC_SIGMA ** 2
+    Q1 = np.array([[dt ** 4 / 4, dt ** 3 / 2], [dt ** 3 / 2, dt ** 2]]) * q
+    Q = np.zeros((4, 4))
+    Q[np.ix_([0, 2], [0, 2])] = Q1
+    Q[np.ix_([1, 3], [1, 3])] = Q1
+    H = np.array([[1, 0, 0, 0], [0, 1, 0, 0]], float)
+    pseudo = pseudo or {}
+    first = min(meas)
+    z0 = meas[first][0]
+    x = np.array([z0[0], z0[1], 0, 0], float)
+    P = np.diag([1.0, 1.0, 1.0, 1.0])
+    xs_p, Ps_p, xs_f, Ps_f = [], [], [], []
+    used = np.zeros(n, bool)
+    for k, f in enumerate(frames):
+        if k > 0:
+            Fk = Fm if k < stop_k else Fs
+            x = Fk @ x
+            # an unobserved robot can accelerate more freely: larger process noise while coasting,
+            # so the gate re-opens for the stitched detections after a gap and the smoother spreads
+            # the motion over the gap instead of rejecting them
+            P = Fk @ P @ Fk.T + Q * ((1.0 if used[k - 1] else GAP_Q) if k < stop_k else STOP_Q)
+        xs_p.append(x.copy())
+        Ps_p.append(P.copy())
+        if f in meas:
+            z, R = meas[f]
+            y = z - H @ x
+            Si = np.linalg.inv(H @ P @ H.T + R)
+            m2 = float(y @ Si @ y)
+            if m2 < 16.0 or k == 0 or P[0, 0] > 4.0:  # chi2(2) 99.97%, or re-acquiring after a long gap
+                Kg = P @ H.T @ Si
+                x = x + Kg @ y
+                P = (np.eye(4) - Kg @ H) @ P
+                used[k] = True
+        if f in pseudo and not used[k]:  # constraint pseudo-measurement (hub / separation), not gated
+            z, R = pseudo[f]
+            Kg = P @ H.T @ np.linalg.inv(H @ P @ H.T + R)
+            x = x + Kg @ (z - H @ x)
+            P = (np.eye(4) - Kg @ H) @ P
+        xs_f.append(x.copy())
+        Ps_f.append(P.copy())
+    xs = [None] * n
+    xs[-1] = xs_f[-1]
+    Ps = Ps_f[-1]
+    for k in range(n - 2, -1, -1):
+        Pp = Ps_p[k + 1]
+        Gk = Ps_f[k] @ (Fm if k + 1 < stop_k else Fs).T @ np.linalg.inv(Pp)
+        xs[k] = xs_f[k] + Gk @ (xs[k + 1] - xs_p[k + 1])
+        Ps = Ps_f[k] + Gk @ (Ps - Pp) @ Gk.T
+    return np.array(xs), used
+
+
+def camera_ground_xy(cal) -> np.ndarray:
+    """Field x,y of the camera centre (C = -R^T t)."""
+    import cv2
+
+    R, _ = cv2.Rodrigues(np.asarray(cal.camera.rvec, float).reshape(3, 1))
+    return (-R.T @ np.asarray(cal.camera.tvec, float).reshape(3))[:2]
+
+
+def hub_boxes(margin: float = HUB_MARGIN) -> list[tuple[float, float, float, float, float, float]]:
+    """(x0, x1, y0, y1, cx, cy) of each hub footprint grown by margin."""
+    from .field_geometry import HUB_BLUE, HUB_RED, HUB_SIZE
+
+    h = HUB_SIZE / 2 + margin
+    return [(cx - h, cx + h, cy - h, cy + h, cx, cy) for cx, cy in (HUB_BLUE, HUB_RED)]
+
+
+def constraint_pseudo(frames, XS: dict, USED: dict, cam_xy) -> dict:
+    """Pseudo-measurements (target position, sd PSEUDO_SD) for coasted frames that break a physical
+    constraint:
+      hub      the bumper point is inside a hub footprint grown by HUB_MARGIN: moved to the nearest
+               edge on the far (y-) or left/right side; not the near side, because a robot on the
+               camera side of a hub would be visible, so a coasting robot there is hidden behind it.
+      overlap  two robot centres closer than SEP_MIN: a coasted robot next to a detected one is moved
+               away from it to SEP_TARGET (along the line between them, or along the camera ray when
+               they coincide: it is hidden behind the detected one); two coasted robots are both
+               moved apart by half the shortfall. Two detected robots are left alone (reported)."""
+    out = {s: {} for s in SLOTS}
+    R = np.eye(2) * PSEUDO_SD ** 2
+    disp = {s: np.zeros((len(frames), 2)) for s in SLOTS}
+    hit = {s: np.zeros(len(frames), bool) for s in SLOTS}
+    for s in SLOTS:
+        p = XS[s][:, :2]
+        co = ~USED[s]
+        for x0, x1, y0, y1, cx, cy in hub_boxes():
+            inside = co & (p[:, 0] > x0) & (p[:, 0] < x1) & (p[:, 1] > y0) & (p[:, 1] < y1)
+            for k in np.nonzero(inside)[0]:
+                opts = [np.array([0.0, y0 - 0.02 - p[k, 1]]), np.array([x0 - 0.02 - p[k, 0], 0.0]),
+                        np.array([x1 + 0.02 - p[k, 0], 0.0])]
+                disp[s][k] += min(opts, key=lambda v: float(np.hypot(*v)))
+                hit[s][k] = True
+    for i, a in enumerate(SLOTS):
+        for b in SLOTS[i + 1:]:
+            pa, pb = XS[a][:, :2], XS[b][:, :2]
+            dv = pa - pb
+            dist = np.hypot(dv[:, 0], dv[:, 1])
+            for k in np.nonzero(dist < SEP_MIN)[0]:
+                ca, cb = not USED[a][k], not USED[b][k]
+                if not (ca or cb):
+                    continue
+                if dist[k] > 0.1:
+                    u = dv[k] / dist[k]  # unit vector b -> a
+                else:  # coincident: the one farther from the camera is behind
+                    far_a = np.hypot(*(pa[k] - cam_xy)) >= np.hypot(*(pb[k] - cam_xy))
+                    ray = (pa[k] if far_a else pb[k]) - cam_xy
+                    u = ray / np.hypot(*ray) * (1 if far_a else -1)
+                short = SEP_TARGET - dist[k]
+                if ca and cb:
+                    disp[a][k] += u * short / 2
+                    disp[b][k] -= u * short / 2
+                    hit[a][k] = hit[b][k] = True
+                elif ca:
+                    disp[a][k] += u * short
+                    hit[a][k] = True
+                else:
+                    disp[b][k] -= u * short
+                    hit[b][k] = True
+    for s in SLOTS:
+        for k in np.nonzero(hit[s])[0]:
+            out[s][int(frames[k])] = (XS[s][k, :2] + disp[s][k], R)
+    return out
+
+
+# ============================================================================ end of tracking
+def find_end_frame(match_id: str, match_end: int, cal, log: dict) -> int:
+    """Robots stay on the field after the buzzer until people walk onto the carpet to remove them.
+    Detect that moment: fraction of floor pixels (inside the carpet polygon, near half) that differ
+    from the frame at match_end, sampled every 5 frames. End = last frame before the change
+    becomes large and sustained."""
+    import cv2
+
+    from .field import field_floor_polygon
+    from .video import iter_frames
+
+    poly = field_floor_polygon(match_id, cal).astype(np.int32)
+    mask = np.zeros((540, 1920), np.uint8)
+    cv2.fillPoly(mask, [poly], 1)
+    mask = cv2.resize(mask, (480, 135), interpolation=cv2.INTER_NEAREST).astype(bool)
+    ref = None
+    vals = []
+    for i, fr in iter_frames(match_id, step=5, start=match_end - 30, stop=match_end + 600):
+        g = cv2.cvtColor(cv2.resize(fr[:540], (480, 135), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        g = cv2.GaussianBlur(g, (3, 3), 0).astype(np.int16)
+        if ref is None:
+            ref = g
+        diff = np.abs(g - ref) > 30
+        vals.append((i, float(diff[mask].mean())))
+    v = pd.DataFrame(vals, columns=["frame", "changed"])
+    base = float(v[v.frame <= match_end + 60].changed.median())
+    thr = max(0.04, 3 * base)
+    # first frame from which the change stays above thr for 2 s
+    sus = v.changed.rolling(12).min().shift(-11)
+    hit = v[(v.frame > match_end) & (sus > thr)]
+    end = int(hit.frame.iloc[0]) if len(hit) else int(v.frame.iloc[-1])
+    end = max(end, match_end)
+    log["end_frame_method"] = ("first frame after match_end at which > max(4%, 3x baseline) of carpet "
+                               "pixels differ from the match_end frame for 2 s (people walking on to "
+                               "collect robots)")
+    log["end_frame_change_baseline"] = round(base, 4)
+    log["end_frame_change_series"] = [[int(a), round(b, 3)] for a, b in vals[::6]]
+    v.to_csv(work_dir(match_id, "track") / "end_frame_change.csv", index=False)
+    return end
+
+
+# ============================================================================ main pipeline
+def merge_auto_reads(auto_reads: list[dict], read_team: dict, hand_log: dict, tracks, d: pd.DataFrame,
+                     teams: dict) -> tuple[dict, dict, dict]:
+    """Add automatic reads (identity.py) to the hand-read tracklet labels; hand reads take precedence:
+    an automatic read is dropped when its tracklet carries a hand read, or when a hand read puts the same team
+    on another tracklet overlapping it in time. Returns (read_team, source {tracklet: 'hand'|'auto'}, log)."""
+    auto_team, auto_log = reads_to_tracklets(auto_reads, tracks, d, teams)
+    hand_tl = set(read_team) | {int(t) for t in hand_log.get("tracklets_with_conflicting_reads", {})}
+    hand_span: dict = {}
+    for t, tm in read_team.items():
+        hand_span.setdefault(tm, []).append((tracks[t]["frames"][0], tracks[t]["frames"][-1]))
+    out = dict(read_team)
+    src = {t: "hand" for t in read_team}
+    same_tl, overlap = [], []
+    for t, tm in auto_team.items():
+        f0, f1 = tracks[t]["frames"][0], tracks[t]["frames"][-1]
+        if t in hand_tl:
+            same_tl.append(int(t))
+            continue
+        if any(a <= f1 and f0 <= b for a, b in hand_span.get(tm, [])):
+            overlap.append(int(t))
+            continue
+        out[t] = tm
+        src[t] = "auto"
+    auto_log.update({"auto_tracklets_used": int(sum(v == "auto" for v in src.values())),
+                     "dropped_hand_read_on_same_tracklet": same_tl,
+                     "dropped_hand_read_same_team_overlapping": overlap})
+    return out, src, auto_log
+
+
+def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
+        auto_identity: bool | None = None) -> dict:
+    """auto_identity: use automatic team reads (identity.py) besides bumper_reads.json; None = the
+    FRC_IDENTITY_AUTO environment variable (off when unset)."""
+    if auto_identity is None:
+        from .identity import enabled
+
+        auto_identity = enabled()
+    cfg.use_match(match_id)
+    t_start = time.time()
+    od = out_dir(match_id)
+    wd = work_dir(match_id, "track")
+    cal = load_calibration(match_id)
+    from .field import check_camera
+
+    hard = check_camera(cal.camera)[1].get("hard")
+    if hard:   # fail here, readably, not as a non-finite MILP cost later (2026onwat qm52-57)
+        raise RuntimeError(f"{match_id}: the calibration (from {cal.meta.get('reused_from') or match_id}) cannot map the "
+                           f"field to image points one to one: " + "; ".join(hard) + ". Re-calibrate this camera "
+                           f"position (see README, batch calibration).")
+    from .overlay import require_events
+
+    ev = require_events(match_id)   # clear error (not a TypeError) when the score bar gave no match period
+    m_start, m_end = ev["match_start"], ev["match_end"]
+    log: dict = {}
+    end_cache = wd / "end_frame.json"
+    if end_cache.exists():
+        f_end = json.loads(end_cache.read_text())["end_frame"]
+        log.update(json.loads(end_cache.read_text())["log"])
+    else:
+        elog: dict = {}
+        f_end = find_end_frame(match_id, m_end, cal, elog)
+        end_cache.write_text(json.dumps({"end_frame": f_end, "log": elog}))
+        log.update(elog)
+    log["end_frame"] = f_end
+    f_lo = m_start - PRE_FRAMES
+    print(f"tracking frames {f_lo}..{f_end} (output from {m_start})", flush=True)
+
+    d = prepare_detections(match_id, f_lo, f_end, cal, log)
+    tracks = build_tracklets(d)
+    if split:
+        tracks = split_at_events(tracks, d, log)
+    tl = summarise_tracklets(tracks, d)
+    log["tracklets"] = int(len(tl))
+    log["tracklets_seeded"] = int((tl.nseed >= SEED_MIN_N).sum())
+    print(f"{len(d)} detections -> {len(tl)} tracklets ({time.time() - t_start:.0f}s)", flush=True)
+
+    feats = None
+    app_cost = None
+    teams = load_summary(match_id)["teams"]
+    commodities = [(al, int(t)) for al in ALLIANCES for t in teams[al]]
+    reads = load_reads(match_id)
+    read_team, read_log = reads_to_tracklets(reads, tracks, d, teams)
+    from .config import PROJECT_ROOT
+
+    read_log["file"] = (_rel_project(reads_path(match_id), PROJECT_ROOT) if reads_path(match_id).exists()
+                        else None)
+    log["bumper_reads"] = read_log
+    auto = None
+    read_source = None
+    if auto_identity:
+        from .identity import load_auto
+
+        auto = load_auto(match_id)
+        if auto is None:
+            print(f"automatic identity on but no auto_reads.json (run `frc-tracker identify {match_id}`); hand "
+                  f"reads only", flush=True)
+            log["auto_reads"] = {"missing": "auto_reads.json not found (identify stage not run)"}
+        else:
+            read_team, read_source, alog = merge_auto_reads(auto["reads"], read_team, read_log, tracks, d, teams)
+            alog["file"] = _rel_project(Path(auto["file"]), PROJECT_ROOT)
+            alog["settings"] = auto["settings"]
+            log["auto_reads"] = alog
+            print(f"automatic reads: {len(auto['reads'])} (margin >= {auto['settings']['read_margin_used']:g}) -> "
+                  f"{alog['auto_tracklets_used']} tracklets labelled", flush=True)
+    if not reads and not (auto and auto["reads"]):
+        print(f"no bumper reads ({reads_path(match_id)} missing or empty): teams will be left empty", flush=True)
+    if use_appearance:
+        from .track_appearance import load_or_compute_features
+
+        feats = load_or_compute_features(match_id, d, f_lo, f_end)
+        app = tracklet_appearance(tracks, d, feats)
+        # automatic identity: FRC_IDENTITY_APP = q95 (default) | qNN | q (= q75, the hand-read rule and the
+        # automatic one before 2026-12-04) | min | off (no appearance cost); hand reads only: always q
+        app_mode = os.environ.get("FRC_IDENTITY_APP", "q95").strip().lower() if auto is not None else "q"
+        app_cost, app_log = team_appearance_cost(app, tracks, read_team, commodities,
+                                                 unread=app_mode if app_mode != "off" else "q")
+        if app_mode == "off":
+            app_cost = None
+        if auto is not None:
+            app_log["unread_team_rule"] = app_mode
+        log["appearance"] = app_log
+    from .track_milp import solve
+
+    paths = solve(tracks, tl, d, f_lo, f_end, commodities, read_team, app_cost, log)
+    slot_dets, slot_team, slot_paths = {}, {}, {}
+    for al in ALLIANCES:
+        info = []
+        for k, (al_k, team) in enumerate(commodities):
+            if al_k != al:
+                continue
+            p = paths[k]
+            dets = {}
+            for tid in p:
+                for i, f in zip(tracks[tid]["dets"], tracks[tid]["frames"]):
+                    dets[f] = i
+            fs = sorted(dets)
+            near_start = [dets[f] for f in fs if f <= m_start + 90] or [dets[fs[0]]]
+            info.append((float(np.median(d.fy.to_numpy()[near_start])), dets, p, team))
+        # slot order: position at match start, far side (small y) first; unless match.json pins
+        # "slot_teams" (slot -> team), which keeps slot-keyed hand inputs (shots/truth.json,
+        # fuel/eye_checks.json) valid when a near tie in start position flips with new detections
+        pin = {int(t): s for s, t in cfg.load_match_info(match_id).get("slot_teams", {}).items()
+               if s.startswith(al[0].upper())}
+        if pin and all(r[3] in pin for r in info):
+            info.sort(key=lambda r: pin[r[3]])
+            log[f"slot_order_{al}"] = "pinned by match.json slot_teams"
+        else:
+            info.sort(key=lambda r: r[0])
+        for k, (_, dets, p, team) in enumerate(info):
+            slot = f"{al[0].upper()}{k + 1}"
+            slot_dets[slot], slot_team[slot], slot_paths[slot] = dets, team, p
+            log[f"{slot}_tracklets"] = len(p)
+
+    frames = np.arange(f_lo, f_end + 1)
+    F = d[["fx", "fy"]].to_numpy(float)
+    rows = []
+    rejected = {}
+    meas = {}
+    XS, USED = {}, {}
+    for slot in SLOTS:
+        meas[slot] = {}
+        for f, i in slot_dets[slot].items():
+            R = np.array([[d.cxx[i], d.cxy[i]], [d.cxy[i], d.cyy[i]]]) + np.eye(2) * 0.01
+            meas[slot][f] = (F[i], R)
+        XS[slot], USED[slot] = smooth_slot(frames, meas[slot], stop_frame=m_end)
+    # coasted stretches: physical constraints (not inside a hub, not overlapping another robot)
+    pseudo = {s: {} for s in SLOTS}
+    cam_xy = camera_ground_xy(cal)
+    clog = {}
+    for it in range(CONSTRAINT_ITERS):
+        new = constraint_pseudo(frames, XS, USED, cam_xy)
+        clog[f"pass_{it + 1}"] = {s: len(v) for s, v in new.items() if v}
+        if not any(new.values()):
+            break
+        for s, v in new.items():
+            if v:
+                pseudo[s].update(v)
+                XS[s], USED[s] = smooth_slot(frames, meas[s], pseudo[s], stop_frame=m_end)
+    clog["pseudo_measurement_frames"] = {s: len(v) for s, v in pseudo.items()}
+    log["coast_constraints"] = clog
+    for slot in SLOTS:
+        dets = slot_dets[slot]
+        xs, used = XS[slot], USED[slot]
+        rejected[slot] = int(len(meas[slot]) - used.sum())
+        xs[:, 0] = np.clip(xs[:, 0], X_MIN, X_MAX)
+        xs[:, 1] = np.clip(xs[:, 1], 0.2, FIELD_WIDTH - 0.2)
+        uv = cal.field_to_image(np.c_[xs[:, :2], np.full(len(xs), BUMPER_H)])
+        al = "red" if slot[0] == "R" else "blue"
+        zones = zone_of(xs[:, :2])
+        for k, f in enumerate(frames):
+            if f < m_start:
+                continue
+            i = dets.get(f) if used[k] else None
+            r = dict(frame=int(f), t=round(f / cfg.FPS, 4), slot=slot, team=None, alliance=al,
+                     x_m=xs[k, 0], y_m=xs[k, 1], vx_mps=xs[k, 2], vy_mps=xs[k, 3],
+                     speed_mps=float(np.hypot(xs[k, 2], xs[k, 3])), u_px=uv[k, 0], v_px=uv[k, 1],
+                     det_conf=None, status="detected" if i is not None else "coasted", zone=zones[k])
+            if i is not None:
+                r.update(x0=d.x0[i], y0=d.y0[i], x1=d.x1[i], y1=d.y1[i], det_conf=d.conf[i])
+            rows.append(r)
+    log["innovation_outliers_rejected"] = rejected
+    tr = pd.DataFrame(rows)
+    for c in COLUMNS:
+        if c not in tr:
+            tr[c] = None
+
+    # ---- identities
+    from .track_identity import assign_identities
+
+    if auto is None:
+        ident = assign_identities(match_id, tr, slot_team, slot_paths, read_team, reads, tracks)
+    else:
+        ident = assign_identities(match_id, tr, slot_team, slot_paths, read_team, reads, tracks,
+                                  auto={**auto, "read_source": read_source})
+    tr["team"] = tr.slot.map(lambda s: ident[s]["team"]).astype("Int64")
+    tr = tr[COLUMNS].sort_values(["frame", "slot"], key=lambda s: s.map(SLOTS.index) if s.name == "slot" else s)
+    for c in ("x_m", "y_m", "vx_mps", "vy_mps", "speed_mps"):
+        tr[c] = tr[c].astype(float).round(3)
+    for c in ("u_px", "v_px", "x0", "y0", "x1", "y1"):
+        tr[c] = tr[c].astype(float).round(1)
+    tr.to_csv(od / "tracks.csv", index=False)
+    auto_summary = ident.pop("_automatic", None)
+    (od / "identities.json").write_text(json.dumps(ident, indent=2, default=_json_default))
+    if auto_summary is not None:
+        (od / "identity.json").write_text(json.dumps(auto_summary, indent=2, default=_json_default))
+    elif (od / "identity.json").exists():
+        # left by an earlier run with automatic identity: it no longer describes these tracks (the dashboard export
+        # would otherwise show its flags); only the opt-in ever writes this file
+        (od / "identity.json").unlink()
+        print("removed identity.json of an earlier automatic-identity run (not used this time)", flush=True)
+    print(f"wrote tracks.csv ({len(tr)} rows) ({time.time() - t_start:.0f}s)", flush=True)
+
+    # keep intermediate state for verification / debugging
+    d.to_csv(wd / "detections_prepared.csv", index=False)
+    tl.to_csv(wd / "tracklets.csv", index=False)
+    json.dump({s: {str(k): int(v) for k, v in slot_dets[s].items()} for s in SLOTS},
+              open(wd / "slot_dets.json", "w"))
+
+    from .track_report import robot_summary, verify
+
+    summ = robot_summary(match_id, tr, ev)
+    summ.to_csv(od / "robot_summary.csv", index=False)
+    rep = verify(match_id, tr, d, cal, ev, feats, slot_dets, log)
+    if reads:
+        rep["identity"]["read_holdout"] = read_holdout(tracks, tl, d, f_lo, f_end, commodities, reads, teams,
+                                                       feats, use_appearance)
+    else:
+        rep["identity"]["read_holdout"] = {"skipped": "no bumper reads"}
+    if auto is not None:
+        rep["identity"]["read_holdout"]["note_automatic"] = ("hand reads only; automatic reads are not held out "
+                                                             "(see identity.json)")
+        rep["identity"]["automatic"] = auto_summary
+    rep["reproducibility"] = reproducibility(match_id, od / "tracks.csv", extra=auto is not None)
+    rep["pipeline_log"] = log
+    rep["runtime_s"] = round(time.time() - t_start, 1)
+    rep["peak_rss_mb"] = _peak_rss_mb()
+    rep["runtime_note"] = ("runtime_s and peak_rss_mb are measured in-process up to writing this report, "
+                           "i.e. excluding the identity sheet (which decodes ~60 video frames)")
+    (od / "track_report.json").write_text(json.dumps(rep, indent=2, default=_json_default))
+    print(f"tracking done ({rep['runtime_s']:.1f}s, peak RSS {rep['peak_rss_mb']:.0f} MB); "
+          f"tracks.csv identical to previous run with same code+inputs: "
+          f"{rep['reproducibility']['identical_to_previous_run']}", flush=True)
+    if sheet:
+        from .track_appearance import identity_sheet
+
+        identity_sheet(match_id, tr, ident)
+    print(f"done ({time.time() - t_start:.0f}s, peak RSS {_peak_rss_mb():.0f} MB)", flush=True)
+    return rep
+
+
+def _peak_rss_mb() -> float:
+    import resource
+    import sys
+
+    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return round(r / 2 ** 20 if sys.platform == "darwin" else r / 2 ** 10, 1)  # bytes on macOS, KiB on Linux
+
+
+def _rel_project(p: Path, root: Path) -> str:
+    """p relative to the project root (as before); the absolute path when FRC_OUT_DIR / FRC_WORK_DIR point outside it."""
+    try:
+        return str(Path(p).relative_to(root))
+    except ValueError:
+        return str(p)
+
+
+def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False) -> dict:
+    """Fingerprint of this run: sha256 of the tracker code + every input file, and of tracks.csv.
+    Compared with the previous run's fingerprint (data/work/<match>/track/last_run.json): if code and
+    inputs are unchanged, tracks.csv must be byte-identical (the pipeline has no randomness; HiGHS is
+    deterministic for a fixed model)."""
+    import hashlib
+
+    from .config import PROJECT_ROOT, video_path
+
+    def sha(p: Path) -> str | None:
+        return hashlib.sha256(p.read_bytes()).hexdigest()[:16] if p.exists() else None
+
+    src = Path(__file__).parent
+    od = out_dir(match_id)
+    files = [src / f for f in ("track.py", "track_milp.py", "track_appearance.py", "track_identity.py",
+                               "track_report.py")]
+    files += [od / f for f in ("detections.csv", "calibration.json", "overlay_summary.json",
+                               "bumper_reads.json", "identities_override.json")]
+    files += [work_dir(match_id, "track") / f for f in ("end_frame.json", "appearance.npz")]
+    if extra:   # automatic identity on (FRC_IDENTITY_AUTO): its code and inputs count too
+        files += [src / "identity.py", od / "auto_reads.json", od / "auto_read_scores.csv"]
+    h = hashlib.sha256()
+    for f in files:
+        h.update(f"{f.name}:{sha(f)};".encode())
+    inputs = h.hexdigest()[:16]
+    out = {"code_and_inputs_sha256": inputs, "tracks_csv_sha256": sha(tracks_csv),
+           "files_hashed": [_rel_project(f, PROJECT_ROOT) for f in files],
+           "video": str(video_path(match_id).name)}
+    state = work_dir(match_id, "track") / "last_run.json"
+    prev = json.loads(state.read_text()) if state.exists() else None
+    if prev and prev.get("code_and_inputs_sha256") == inputs:
+        out["identical_to_previous_run"] = prev.get("tracks_csv_sha256") == out["tracks_csv_sha256"]
+        out["previous_run_time"] = prev.get("time")
+    else:
+        out["identical_to_previous_run"] = None
+        out["note"] = "no previous run with the same code and inputs; run again to check determinism"
+    state.write_text(json.dumps({**{k: out[k] for k in ("code_and_inputs_sha256", "tracks_csv_sha256")},
+                                 "time": time.strftime("%Y-%m-%d %H:%M:%S")}))
+    return out
+
+
+def read_holdout(tracks, tl, d, f_lo, f_end, commodities, reads, teams, feats, use_appearance) -> dict:
+    """Identity check that does not grade the reads with themselves: split the reads into two halves
+    by alternating 20 s time blocks, re-solve the stitching with one half (constraints + appearance
+    references from that half only), and check every read of the other half: is the detection it
+    was read on part of the chain of the right team? Also done with no reads at all (pure motion
+    + no appearance), where each chain is named after the team most of its reads belong to."""
+    from .track_milp import solve
+
+    def det_of(r):
+        s = d[d.frame == r["frame"]]
+        if not len(s):
+            return None
+        dd = np.hypot(s.bx - r["u"], s.by - r["v"])
+        return int(s.det_id.iloc[int(dd.argmin())]) if dd.min() <= 25 else None
+
+    def score(paths, test, names):
+        owner = {}
+        for k, p in paths.items():
+            for t in p:
+                for i in tracks[t]["dets"]:
+                    owner[i] = names[k]
+        res = {"n": 0, "correct": 0, "wrong": 0, "not_on_a_track": 0, "wrong_frames": []}
+        for r in test:
+            i = det_of(r)
+            res["n"] += 1
+            o = owner.get(i) if i is not None else None
+            if o is None:
+                res["not_on_a_track"] += 1
+            elif o == r["team"]:
+                res["correct"] += 1
+            else:
+                res["wrong"] += 1
+                res["wrong_frames"].append([r["frame"], r["team"], o])
+        return res
+
+    out = {"method": read_holdout.__doc__.split("\n\n")[0].replace("\n", " ")}
+    blocks = np.array([(r["frame"] // int(20 * cfg.FPS)) % 2 for r in reads])
+    for half in (0, 1):
+        train = [r for r, b in zip(reads, blocks) if b == half]
+        test = [r for r, b in zip(reads, blocks) if b != half]
+        rt, _ = reads_to_tracklets(train, tracks, d, teams)
+        ac = None
+        if use_appearance and feats is not None:
+            ac, _ = team_appearance_cost(tracklet_appearance(tracks, d, feats), tracks, rt, commodities)
+        paths = solve(tracks, tl, d, f_lo, f_end, commodities, rt, ac, {})
+        out[f"train_half_{half}"] = score(paths, test, {k: c[1] for k, c in enumerate(commodities)})
+        out[f"train_half_{half}"]["n_train_reads"] = len(train)
+    # no reads, no appearance
+    lbl = [(al, f"{al}{j}") for al in ALLIANCES for j in range(3)]
+    paths = solve(tracks, tl, d, f_lo, f_end, lbl, {}, None, {})
+    owner = {i: k for k, p in paths.items() for t in p for i in tracks[t]["dets"]}
+    from collections import Counter
+    votes = {k: Counter() for k in paths}
+    for r in reads:
+        i = det_of(r)
+        if i is not None and i in owner:
+            votes[owner[i]][r["team"]] += 1
+    names = {k: (v.most_common(1)[0][0] if v else None) for k, v in votes.items()}
+    out["no_reads_baseline"] = score(paths, reads, names)
+    out["no_reads_baseline"]["chain_read_votes"] = {str(names[k]): dict(v) for k, v in votes.items()}
+    return out
+
+
+def _json_default(o):
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.floating,)):
+        return float(o)
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    raise TypeError(type(o))
+
+
+def load_tracks(match_id: str) -> pd.DataFrame:
+    """Read data/out/<match>/tracks.csv (columns: COLUMNS; team is a nullable integer)."""
+    df = pd.read_csv(out_dir(match_id) / "tracks.csv")
+    df["team"] = df["team"].astype("Int64")
+    return df
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--match", default="qm31")
+    ap.add_argument("--no-appearance", action="store_true")
+    ap.add_argument("--no-sheet", action="store_true")
+    ap.add_argument("--no-split", action="store_true", help="do not cut tracklets at merge/emerge events")
+    ap.add_argument("--auto-identity", action="store_true", default=None,
+                    help="use automatic team reads (auto_reads.json; default: FRC_IDENTITY_AUTO)")
+    a = ap.parse_args()
+    run(a.match, use_appearance=not a.no_appearance, sheet=not a.no_sheet, split=not a.no_split,
+        auto_identity=a.auto_identity)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,830 @@
+"""Shot detection: which robots launch fuel, when, at what rate, and toward what (own hub or a pass).
+
+    uv run python -m frc_tracker.shots --match qm31
+    uv run python -m frc_tracker.shots --match qm31 --start 400 --stop 560   # a range, for development
+
+Writes into data/out/<match>/:
+  launches.csv        one row per detected ball flight leaving a robot
+  shooting.csv        six rows per frame (every frame of tracks.csv): shooting flag and rates per robot
+  shots_summary.csv   per robot x period (auto, teleop shifts 1-6): seconds shooting, launches by target, rate
+  shots_report.json   parameters, verification numbers, runtime, peak memory
+API: load_launches(match_id), load_shooting(match_id)
+
+Method (classical image processing, no learning; the video is streamed once):
+  1. shots_detect.py: yellow pixels that are not yellow most of the time in a +-7-frame window (moving
+     fuel), connected components, linked into image tracks by smooth triplets with short gaps bridged.
+  2. shots_fit.py: every track of >= MIN_PTS points is fitted in 3D with the calibrated camera as a
+     ballistic flight (gravity, no drag). Hypotheses: launched from each of the six robots (position from
+     tracks.csv at the fitted launch frame, shooter offset and height free with priors), rolling on the
+     floor, or a free ballistic flight. The robot hypothesis with the lowest chi^2 is the launcher.
+  3. A track is a flight when the robot-anchored fit is good (rms <= ACC_RMS px), the floor hypothesis
+     is clearly worse (or impossible: the floor point lies off the carpet), and the ball gets high
+     (apex >= ACC_ZMAX m, observed above ACC_ZOBS m). Fragments of one flight (ball hidden behind the
+     hub net or a person, or lost near the apex) are merged when the earlier fit predicts the later
+     fragment, or when both name the same launch and one ballistic trajectory fits both (merge_fragments).
+  4. Target: the fitted trajectory's descending crossing of the hub-opening height (72 in) within
+     HUB_ACCEPT m of the robot's own hub centre -> own_hub; otherwise, an airborne flight landing
+     elsewhere on the carpet -> pass (land_zone from the fitted landing point); otherwise unknown.
+  5. Attribution: the best robot hypothesis must beat every other robot by DCHI2_MIN (chi^2 units);
+     otherwise slot is left empty and `candidates` lists the robots within that margin. A launcher whose
+     tracked position is coasted for a long gap (> COAST_LONG frames from any detection) is only
+     accepted when it wins by DCHI2_COASTED; otherwise also left empty.
+  6. Per robot and frame: launches are binned at their launch frame; rate_bps = launches in a centred
+     1 s box window; shooting = inside a burst (launches of that robot no more than BURST_GAP apart,
+     padded by BURST_PAD). Rates are DETECTED launches per second: they undercount dense streams
+     (see shots_report.json for the measured detection fraction).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import resource
+import sys
+import time
+
+import numpy as np
+import pandas as pd
+
+from . import field_geometry as GEO
+from .config import DEFAULT_MATCH_ID, out_dir, work_dir
+from . import config as cfg
+from .field import load_calibration, zone_of
+from . import shots_fastfit as FAST
+from .shots_detect import Linker, detect_blobs
+from .shots_fit import BALL_R, FL_MAX, RayModel, crossing_time, fit_anchored, fit_floor, fit_free, trajectory
+from .track import load_tracks
+
+SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
+# Human players throw fuel too (seen in qm31: in auto, arcs into each hub start at the outpost corner,
+# outside the field). Each outpost is an extra launch hypothesis: standing behind the alliance wall at the
+# OUTPOST opening (tag 13 / tag 29), releasing at ~1.9 m. A flight explained best by it is kept with an
+# empty slot and unassigned_reason 'human_player'.
+HP_XY = {"HP_red": (GEO.FIELD_LENGTH + 0.4, GEO.OUTPOST_RED_Y), "HP_blue": (-0.4, GEO.OUTPOST_BLUE_Y)}
+HP_PRIOR = (0.6, 1.9, 0.35)   # sig_xy, z0_mu, sig_z0
+# Scored fuel comes back out of each hub (balls falling out of / rolling off the hub, seen e.g. during the
+# auto->teleop transition when no robot can shoot). Each hub is a further hypothesis: start within ~0.7 m
+# of the hub centre at 0.4-2 m height, not thrown upward (fitted vz <= HUBX_VZ_MAX). A flight explained best
+# by it is not a launch: kept with an empty slot and unassigned_reason 'hub_exit'.
+HUBX_XY = {"HUBX_red": GEO.HUB_RED, "HUBX_blue": GEO.HUB_BLUE}
+HUBX_PRIOR = (0.7, 1.2, 0.6)
+HUBX_VZ_MAX = 2.0
+# robots are disabled between auto and teleop and after the match: launches fitted there (beyond a few
+# frames of timing slack) are not robot launches (unassigned_reason 'robots_disabled')
+DISABLED_SLACK = 6
+MIN_PTS = 5                 # tracklet length to be fitted
+# flight acceptance
+ACC_RMS = 3.0               # px, robot-anchored fit
+ACC_RMS_FREE = 2.5          # px, unanchored ballistic fit
+FLOOR_RATIO, FLOOR_ADD = 1.5, 0.5   # floor hypothesis wins if rms_floor < FLOOR_RATIO * rms + FLOOR_ADD
+ACC_ZMAX = 1.2              # m, fitted apex
+ACC_ZOBS = 0.8              # m, highest observed point
+SPEED_RANGE = (2.5, 12.0)   # m/s launch speed (faster fits are bounces, hits or mis-linked tracks)
+# merging fragments
+MERGE_GAP = 30              # frames between fragments
+MERGE_PX = 6.0              # px median reprojection error of the later fragment under the earlier fit
+MERGE_DFL = 5               # frames: max difference of the fragments' fitted launch frames (joint test)
+MERGE_DV = 1.5              # m/s: max difference of the fragments' fitted launch velocities (joint test)
+MERGE_RMS = 2.0             # px: a joint free ballistic fit must explain both fragments this well
+# target
+HUB_Z = GEO.HUB_TOP_H + 0.10  # m: point of the hub-pass constraint (centre of the opening, just above the rim)
+TAU_H_FRAMES = np.arange(4, 80, 2)   # flight times searched for the hub-pass constraint (frames; s = / cfg.FPS)
+NONHUB_PEN = 6.0            # chi2 penalty of the not-at-the-hub hypothesis (prior: launches are hub shots)
+PASS_MARGIN = 12.0          # hub hypothesis worse by this much (chi2) -> pass
+CAND_CHI2 = 30.0            # robots within this chi2 of the best free fit get a hub fit
+HUB_ACCEPT = 0.9            # m: free-trajectory crossing this close to the OTHER alliance's hub -> unknown
+# attribution
+DCHI2_MIN = 6.0
+COAST_LONG = 60             # frames (2 s) from the nearest detection of that robot
+DCHI2_COASTED = 20.0
+STREAM_WIN = 45             # frames: confident flights of a candidate this close in time define its stream
+STREAM_PX = 10.0            # px: median distance of the ambiguous flight's points to a candidate's stream path
+STREAM_RATIO = 2.0          # every other candidate must be this many times farther (+3 px)
+# shooting
+# one ball often gives two unlinked fragments: rising near the robot ("early": first seen <= EARLY_F frames
+# after the fitted launch) and descending near the target ("late"). Per launcher, each late fragment is
+# paired one-to-one with an unpaired early one launched within DUP_DFL frames (closest first) and the pair
+# is kept as one launch (the fragment with more points); see dedupe_rows.
+EARLY_F = 10
+DUP_DFL = 3
+RATE_WIN = 30               # frames (1 s) box window for rates
+BURST_GAP = 30              # frames
+BURST_PAD = 8               # frames
+BURST_MIN = 2               # launches: a lone launch (often a bounce or a misattributed fragment) is not shooting
+
+
+# ============================================================================ robots
+class RobotTable:
+    """Per-slot lookup of robot field position / status by frame."""
+
+    def __init__(self, tracks: pd.DataFrame):
+        self.f0 = int(tracks.frame.min())
+        self.f1 = int(tracks.frame.max())
+        self.xy, self.det, self.team, self.alliance, self.age = {}, {}, {}, {}, {}
+        for s in SLOTS:
+            d = tracks[tracks.slot == s].sort_values("frame")
+            assert len(d) == self.f1 - self.f0 + 1, f"{s}: tracks.csv must have one row per frame"
+            self.xy[s] = d[["x_m", "y_m"]].to_numpy(float)
+            self.det[s] = (d.status.to_numpy() == "detected")
+            self.team[s] = int(d.team.iloc[0]) if pd.notna(d.team.iloc[0]) else None
+            self.alliance[s] = d.alliance.iloc[0]
+            # frames to the nearest detection of this slot (0 when detected)
+            n = len(d)
+            a = np.full(n, 10 ** 6)
+            last = None
+            for i in range(n):
+                if self.det[s][i]:
+                    last = i
+                if last is not None:
+                    a[i] = i - last
+            nxt = None
+            for i in range(n - 1, -1, -1):
+                if self.det[s][i]:
+                    nxt = i
+                if nxt is not None:
+                    a[i] = min(a[i], nxt - i)
+            self.age[s] = a
+        n = self.f1 - self.f0 + 1
+        for s, (x, y) in list(HP_XY.items()) + list(HUBX_XY.items()):
+            self.xy[s] = np.tile([x, y], (n, 1)).astype(float)
+            self.det[s] = np.ones(n, bool)
+            self.age[s] = np.zeros(n, int)
+            self.team[s] = None
+            self.alliance[s] = "red" if s.endswith("red") else "blue"
+        self.sources = SLOTS + list(HP_XY) + list(HUBX_XY)
+
+    def prior(self, s):
+        return HP_PRIOR if s in HP_XY else (HUBX_PRIOR if s in HUBX_XY else None)
+
+    def idx(self, f):
+        return np.clip(np.asarray(f), self.f0, self.f1) - self.f0
+
+    def xy_fn(self, s):
+        arr = self.xy[s]
+
+        def g(fl):
+            return arr[self.idx(fl)]
+        return g
+
+    def in_range(self, f):
+        return self.f0 <= f <= self.f1
+
+
+# ============================================================================ tracklets -> fits
+def fit_points(fr: np.ndarray, uv: np.ndarray, rm: RayModel, rob: RobotTable, rays: np.ndarray | None = None,
+               anchored: list | None = None) -> dict:
+    """anchored (optional): precomputed fit_anchored results, one per rob.sources (FRC_SHOTS_FAST=batch)."""
+    rays = rm.rays(uv) if rays is None else rays
+    tau = (fr - fr[0]) / cfg.FPS
+    A, V, rms_free, _ = fit_free(rays, tau, rm.C, rm.f)
+    rms_floor, Xfl = fit_floor(rays, tau, rm.C, rm.f)
+    grid = np.arange(fr[0] - FL_MAX, fr[0] + 1)
+    if anchored is None and FAST.enabled("fit"):
+        anchored = FAST.fit_anchored_multi(rays, fr, rm.C, rm.f, [rob.xy_fn(s) for s in rob.sources], grid,
+                                           [rob.prior(s) for s in rob.sources])
+    fits = {}
+    for j, s in enumerate(rob.sources):
+        if anchored is not None:
+            r = anchored[j]
+        else:
+            r = fit_anchored(rays, fr, rm.C, rm.f, rob.xy_fn(s), grid, prior=rob.prior(s))
+        if r is not None and not (s in HUBX_XY and r["V"][2] > HUBX_VZ_MAX):
+            r.pop("chi2_grid", None)
+            r.pop("fl_grid", None)
+            fits[s] = r
+    order = sorted(fits, key=lambda s: (fits[s]["chi2"], s))
+    b = fits[order[0]]
+    zmax = b["A"][2] + max(0.0, b["V"][2]) ** 2 / (2 * 9.81)
+    floor_in = bool(((Xfl[:, 0] > -0.2) & (Xfl[:, 0] < GEO.FIELD_LENGTH + 0.2) &
+                     (Xfl[:, 1] > -0.2) & (Xfl[:, 1] < GEO.FIELD_WIDTH + 0.2)).all())
+    return dict(f=fr, uv=uv, n=len(fr), rms_free=float(rms_free), rms_floor=float(rms_floor), floor_in=floor_in,
+                order=order, chi2={s: float(fits[s]["chi2"]) for s in order}, best=order[0],
+                fit={k: b[k] for k in ("chi2", "rms_px", "fL", "A", "V")},
+                fits={s: {k: fits[s][k] for k in ("fL", "A", "V", "rms_px")} for s in order},
+                zmax=float(zmax), zobs=float(b["X"][:, 2].max()))
+
+
+def accept(r: dict) -> tuple[bool, str]:
+    f = r["fit"]
+    if f["rms_px"] > ACC_RMS:
+        return False, "rms"
+    if r["rms_free"] > ACC_RMS_FREE:
+        return False, "rms_free"
+    if r["floor_in"] and r["rms_floor"] < FLOOR_RATIO * f["rms_px"] + FLOOR_ADD:
+        return False, "floor"
+    if r["zmax"] < ACC_ZMAX:
+        return False, "low"
+    if r["zobs"] < ACC_ZOBS:
+        return False, "low_obs"
+    sp = float(np.linalg.norm(f["V"]))
+    if not (SPEED_RANGE[0] <= sp <= SPEED_RANGE[1]):
+        return False, "speed"
+    return True, ""
+
+
+def extract(match_id: str, f_start: int, f_stop: int, rm: RayModel, rob: RobotTable,
+            verbose: bool = True) -> tuple[list[dict], dict]:
+    """Stream the video over [f_start, f_stop) -> accepted flight fragments (no frames are kept)."""
+    link = Linker()
+    out = []
+    stats = dict(frames=0, blobs=0, tracklets=0, fitted=0, rejected={})
+
+    def take(done):
+        for t in done:
+            stats["tracklets"] += 1
+            fr = np.asarray(t["f"], int)
+            if len(fr) < MIN_PTS or not rob.in_range(int(fr[0])):
+                continue
+            stats["fitted"] += 1
+            r = fit_points(fr, np.c_[t["u"], t["v"]].astype(float), rm, rob)
+            ok, why = accept(r)
+            if ok:
+                r["area"] = float(np.median(t["a"]))
+                out.append(r)
+            else:
+                stats["rejected"][why] = stats["rejected"].get(why, 0) + 1
+
+    if FAST.enabled("batch"):
+        # same tracklets and the same acceptance, in the same order; only the anchored fits are computed in
+        # stacked batches once the whole range has been linked
+        pend = []
+
+        def take(done):   # noqa: F811
+            for t in done:
+                stats["tracklets"] += 1
+                fr = np.asarray(t["f"], int)
+                if len(fr) < MIN_PTS or not rob.in_range(int(fr[0])):
+                    continue
+                stats["fitted"] += 1
+                pend.append((fr, np.c_[t["u"], t["v"]].astype(float), float(np.median(t["a"]))))
+    for f, blobs in detect_blobs(match_id, f_start, f_stop, progress=500 if verbose else 0):
+        stats["frames"] += 1
+        stats["blobs"] += len(blobs)
+        take(link.step(f, blobs))
+    take(link.flush())
+    if FAST.enabled("batch"):
+        t_fit = time.time()
+        # one camera call for all points (elementwise per point, so the same rays as per tracklet)
+        cut = np.cumsum([len(uv) for _, uv, _ in pend])[:-1]
+        rays = np.split(rm.rays(np.concatenate([uv for _, uv, _ in pend])), cut) if pend else []
+        anch = FAST.fit_anchored_many([fr for fr, _, _ in pend], rays, rm.C, rm.f,
+                                      [rob.xy_fn(s) for s in rob.sources], [rob.prior(s) for s in rob.sources], FL_MAX)
+        for (fr, uv, area), ry, an in zip(pend, rays, anch):
+            r = fit_points(fr, uv, rm, rob, rays=ry, anchored=an)
+            ok, why = accept(r)
+            if ok:
+                r["area"] = area
+                out.append(r)
+            else:
+                stats["rejected"][why] = stats["rejected"].get(why, 0) + 1
+        if verbose:
+            msg = ""
+            if FAST._device() not in (None, "cpu"):
+                import torch
+                if torch.cuda.is_available():
+                    msg = f", peak GPU memory {torch.cuda.max_memory_allocated() / 2 ** 30:.2f} GiB"
+            print(f"  batched fits: {len(pend)} tracklets in {time.time() - t_fit:.1f}s{msg}", flush=True)
+    out.sort(key=lambda r: (int(r["f"][0]), float(r["uv"][0, 0]), float(r["uv"][0, 1])))
+    if verbose:
+        print(f"  {stats['blobs']} blobs, {stats['tracklets']} tracklets, {stats['fitted']} fitted, "
+              f"{len(out)} accepted flight fragments", flush=True)
+    return out, stats
+
+
+def merge_fragments(frags: list[dict], rm: RayModel, rob: RobotTable, cal) -> list[dict]:
+    """Join fragments of one flight (a ball hidden for a while, or lost near its apex).
+
+    A later fragment b joins an earlier flight a (a ends before b starts, gap <= MERGE_GAP) when
+      - the earlier fit predicts b (median reprojection error <= MERGE_PX), or
+      - both fits name nearly the same launch (|dfL| <= MERGE_DFL, |dV| <= MERGE_DV) AND one free
+        ballistic trajectory fits the union of their points (rms <= MERGE_RMS px, and not much worse
+        than the fragments alone). Successive balls of a stream share launch velocity but are 2-3
+        frames apart, i.e. ~10-20 px apart in the image, which the joint fit rejects.
+    The merged points are refitted and must still be accepted. Among several candidates the one with
+    the smallest joint error wins.
+    """
+    flights: list[dict] = []
+    for b in frags:
+        best = None
+        fb = b["fit"]
+        for ia in range(len(flights) - 1, -1, -1):
+            a = flights[ia]
+            if a["f"][-1] >= b["f"][0] or b["f"][0] - a["f"][-1] > MERGE_GAP:
+                continue
+            fa = a["fit"]
+            X = trajectory(fa["A"], fa["V"], (b["f"] - fa["fL"]) / cfg.FPS)
+            uvp = cal.field_to_image(X)
+            e = np.hypot(*(uvp - b["uv"]).T)
+            score = None
+            if np.isfinite(e).any() and float(np.nanmedian(e)) <= MERGE_PX:
+                score = float(np.nanmedian(e)) / MERGE_PX
+            elif (abs(fa["fL"] - fb["fL"]) <= MERGE_DFL and
+                  float(np.linalg.norm(np.asarray(fa["V"]) - np.asarray(fb["V"]))) <= MERGE_DV):
+                fr = np.r_[a["f"], b["f"]]
+                uv = np.r_[a["uv"], b["uv"]]
+                _, _, rms, _ = fit_free(rm.rays(uv), (fr - fr[0]) / cfg.FPS, rm.C, rm.f)
+                lim = min(MERGE_RMS, 1.5 * max(a["rms_free"], b["rms_free"]) + 0.5)
+                if rms <= lim:
+                    score = rms / lim
+            if score is not None and (best is None or score < best[0]):
+                best = (score, ia)
+        merged = False
+        if best is not None:
+            ia = best[1]
+            a = flights[ia]
+            fr = np.r_[a["f"], b["f"]]
+            uv = np.r_[a["uv"], b["uv"]]
+            u = fit_points(fr, uv, rm, rob)
+            ok, _ = accept(u)
+            if ok:
+                u["area"] = a["area"]
+                u["parts"] = a.get("parts", 1) + b.get("parts", 1)
+                flights[ia] = u
+                merged = True
+        if not merged:
+            b.setdefault("parts", 1)
+            flights.append(b)
+    return flights
+
+
+# ============================================================================ classification
+HUBS = {"red": np.array(GEO.HUB_RED), "blue": np.array(GEO.HUB_BLUE)}
+
+
+def hub_fits(fl: dict, rm: RayModel, rob: RobotTable, slots: list[str]) -> dict:
+    """chi2 of the robot-anchored fit constrained to pass through that robot's own hub opening."""
+    rays = rm.rays(fl["uv"])
+    fr = fl["f"]
+    grid = np.arange(fr[0] - FL_MAX, fr[0] + 1, 2)
+    out = {}
+    if FAST.enabled("fit"):
+        rs = FAST.fit_anchored_multi(rays, fr, rm.C, rm.f, [rob.xy_fn(s) for s in slots], grid,
+                                     [rob.prior(s) for s in slots],
+                                     hubs=[(*HUBS[rob.alliance[s]], HUB_Z) for s in slots], tau_h=TAU_H_FRAMES / cfg.FPS)
+        for s, r in zip(slots, rs):
+            if r is not None:
+                out[s] = {k: r[k] for k in ("chi2", "rms_px", "fL", "A", "V", "tau_h")}
+        return out
+    for s in slots:
+        hx, hy = HUBS[rob.alliance[s]]
+        r = fit_anchored(rays, fr, rm.C, rm.f, rob.xy_fn(s), grid, hub=(hx, hy, HUB_Z), tau_h=TAU_H_FRAMES / cfg.FPS,
+                         prior=rob.prior(s))
+        if r is not None:
+            out[s] = {k: r[k] for k in ("chi2", "rms_px", "fL", "A", "V", "tau_h")}
+    return out
+
+
+def classify_candidates(fl: dict) -> list[str]:
+    c = fl["chi2"]
+    best0 = min(c.values())
+    return [s for s in fl["order"] if c[s] - best0 <= CAND_CHI2]
+
+
+def hub_fits_many(flights: list[dict], rm: RayModel, rob: RobotTable) -> list[dict]:
+    """hub_fits of every flight's classify candidates in stacked batches (FRC_SHOTS_FAST=batch)."""
+    items = []
+    for fl in flights:
+        cand = classify_candidates(fl)
+        items.append((fl["f"], rm.rays(fl["uv"]),
+                      [(rob.xy_fn(s), rob.prior(s), (*HUBS[rob.alliance[s]], HUB_Z)) for s in cand]))
+    res = FAST.fit_anchored_hub_many(items, rm.C, rm.f, FL_MAX, 2, TAU_H_FRAMES / cfg.FPS)
+    out = []
+    for fl, lst in zip(flights, res):
+        out.append({s: r for s, r in zip(classify_candidates(fl), lst) if r is not None})
+    return out
+
+
+def classify(fl: dict, rob: RobotTable, rm: RayModel, hf: dict | None = None) -> dict:
+    """Choose launcher and target jointly.
+
+    Hypotheses per robot r: 'hub' (anchored at r and constrained through r's own hub opening, chi2_hub[r])
+    and 'free' (anchored at r only, chi2[r] + NONHUB_PEN). The lowest score wins. NONHUB_PEN is the prior
+    that a launch is a hub shot unless the track shows otherwise (the free hypothesis also has more
+    freedom). A free winner is a 'pass' when the hub hypothesis is worse by >= PASS_MARGIN and the
+    ball lands on the carpet; otherwise 'unknown'.
+    """
+    c = fl["chi2"]
+    if hf is None:
+        hf = hub_fits(fl, rm, rob, classify_candidates(fl))
+    score = {}
+    for s in fl["order"]:
+        sf = c[s] + NONHUB_PEN
+        sh = hf[s]["chi2"] if s in hf else np.inf
+        score[s] = (min(sf, sh), "hub" if sh <= sf else "free")
+    order = sorted(score, key=lambda s: (score[s][0], s))
+    s = order[0]
+    kind = score[s][1]
+    f = hf[s] if kind == "hub" else fl["fits"][s]
+    A, V, fL = np.asarray(f["A"]), np.asarray(f["V"]), int(f["fL"])
+    al = rob.alliance[s]
+    opp = "blue" if al == "red" else "red"
+    # free (unconstrained) trajectory of the winner: hub distance and landing point
+    ff = fl["fits"][s]
+    Af, Vf = np.asarray(ff["A"]), np.asarray(ff["V"])
+    t_hub = crossing_time(Af, Vf, GEO.HUB_TOP_H)
+    d_own = d_opp = np.inf
+    if t_hub is not None:
+        P = trajectory(Af, Vf, [t_hub])[0]
+        d_own = float(np.hypot(*(P[:2] - HUBS[al])))
+        d_opp = float(np.hypot(*(P[:2] - HUBS[opp])))
+    t_land = crossing_time(Af, Vf, BALL_R)
+    land = trajectory(Af, Vf, [t_land])[0][:2] if t_land is not None else np.array([np.nan, np.nan])
+    on_field = bool(np.isfinite(land).all() and -0.3 <= land[0] <= GEO.FIELD_LENGTH + 0.3
+                    and -0.3 <= land[1] <= GEO.FIELD_WIDTH + 0.3)
+    hub_margin = (hf[s]["chi2"] - c[s]) if s in hf else np.inf   # how much worse the hub hypothesis fits
+    zmax_f = float(Af[2] + max(0.0, Vf[2]) ** 2 / (2 * 9.81))
+    if kind == "hub":
+        target = "own_hub"
+    elif d_opp <= HUB_ACCEPT:
+        target = "unknown"           # toward the other alliance's hub (cannot score there)
+    elif hub_margin >= PASS_MARGIN and on_field and zmax_f >= ACC_ZMAX:
+        target = "pass"
+    else:
+        target = "unknown"
+    t_last = (fl["f"][-1] - fL) / cfg.FPS
+    if target == "own_hub":
+        t_dec = float(f["tau_h"])
+    elif t_land is not None:
+        t_dec = t_land
+    else:
+        t_dec = t_last
+    extrap = max(0.0, t_dec - t_last)
+    # attribution margin: best score vs the best other robot
+    dchi2 = (score[order[1]][0] - score[s][0]) if len(order) > 1 else 99.0
+    near = [o for o in order[1:] if score[o][0] - score[s][0] < DCHI2_MIN]
+    age = int(rob.age[s][rob.idx(fL)])
+    coasted = not bool(rob.det[s][rob.idx(fL)])
+    slot, why = s, ""
+    if s in HP_XY:
+        slot, why = "", "human_player"
+    elif s in HUBX_XY:
+        slot, why, target = "", "hub_exit", "unknown"
+    elif near:
+        slot, why = "", "ambiguous"
+    elif age > COAST_LONG and dchi2 < DCHI2_COASTED:
+        slot, why = "", "coasted"
+    cands = [s] + near
+    # confidence: fit quality x attribution margin x observation length x extrapolation x launcher status
+    q_fit = float(np.clip(1.5 - f["rms_px"] / ACC_RMS, 0, 1))
+    q_att = float(np.clip(dchi2 / 25.0, 0, 1))
+    q_len = float(np.clip((fl["n"] - 3) / 10.0, 0, 1))
+    q_ext = float(np.clip(1.0 - extrap / 1.5, 0.2, 1))
+    q_st = 1.0 if not coasted else (0.8 if age <= COAST_LONG else 0.6)
+    conf = round(q_fit * (0.4 + 0.6 * q_att) * (0.5 + 0.5 * q_len) * q_ext * q_st, 3)
+    land_zone = zone_of(land) if target == "pass" else ""
+    zmax = float(A[2] + max(0.0, V[2]) ** 2 / (2 * 9.81))
+    return dict(
+        launch_frame=fL, t=round(fL / cfg.FPS, 4), slot=slot, team=rob.team[s] if slot else None,
+        alliance=al if slot else (al if all(rob.alliance[x] == al for x in cands) else ""),
+        u0=round(float(fl["uv"][0, 0]), 1), v0=round(float(fl["uv"][0, 1]), 1), target=target,
+        end_frame=int(fl["f"][-1]), u1=round(float(fl["uv"][-1, 0]), 1), v1=round(float(fl["uv"][-1, 1]), 1),
+        n_points=int(fl["n"]), conf=conf, land_zone=land_zone, candidates=";".join(cands),
+        best_slot=s, unassigned_reason=why, dchi2=round(float(min(dchi2, 999)), 2),
+        hub_margin=round(float(min(hub_margin, 999)), 2), rms_px=round(float(f["rms_px"]), 2),
+        first_frame=int(fl["f"][0]), parts=int(fl.get("parts", 1)),
+        launch_x=round(float(A[0]), 2), launch_y=round(float(A[1]), 2), launch_z=round(float(A[2]), 2),
+        vx=round(float(V[0]), 3), vy=round(float(V[1]), 3), vz=round(float(V[2]), 3),
+        speed_mps=round(float(np.linalg.norm(V)), 2), apex_m=round(zmax, 2),
+        hub_dist_m=round(d_own, 2) if np.isfinite(d_own) else np.nan,
+        land_x=round(float(land[0]), 2) if np.isfinite(land[0]) else np.nan,
+        land_y=round(float(land[1]), 2) if np.isfinite(land[1]) else np.nan,
+        extrap_s=round(float(extrap), 2), launcher_status="coasted" if coasted else "detected",
+        launcher_coast_frames=age,
+    )
+
+
+def resolve_by_stream(flights: list[dict], rows: list[dict], cal) -> None:
+    """Attribute ambiguous flights by stream continuity (in place).
+
+    A robot firing a burst sends its balls along nearly the same path. For a flight left unattributed
+    because several robots explain it about equally (typically a short fragment seen only while it
+    drops into the hub), compare its image points with the paths of the confidently attributed
+    flights of each candidate within +-STREAM_WIN frames. If one candidate's paths pass within
+    STREAM_PX (median point distance) and every other candidate's are at least STREAM_RATIO times
+    farther, the flight is given to that candidate (unassigned_reason 'stream')."""
+    conf_idx = [k for k, r in enumerate(rows) if r["slot"] and r["unassigned_reason"] == ""]
+    paths = {}
+    for k in conf_idx:
+        r = rows[k]
+        A = np.array([r["launch_x"], r["launch_y"], r["launch_z"]])
+        V = np.array([r["vx"], r["vy"], r["vz"]])
+        tt = np.arange(0, (r["end_frame"] - r["launch_frame"]) / cfg.FPS + 0.7, 1 / cfg.FPS)
+        uv = cal.field_to_image(trajectory(A, V, tt))
+        paths[k] = uv[np.isfinite(uv).all(1)]
+    lf = np.array([r["launch_frame"] for r in rows])
+    for k, r in enumerate(rows):
+        if r["slot"] or r["unassigned_reason"] != "ambiguous":
+            continue
+        cands = r["candidates"].split(";")
+        pts = flights[k]["uv"]
+        dist = {}
+        for c in cands:
+            best = np.inf
+            for j in conf_idx:
+                if rows[j]["slot"] != c or abs(lf[j] - lf[k]) > STREAM_WIN or len(paths[j]) < 2:
+                    continue
+                P = paths[j]
+                # distance of each point to the polyline vertices (paths are sampled every frame, dense enough)
+                d = np.sqrt(((pts[:, None, :] - P[None, :, :]) ** 2).sum(2)).min(1)
+                best = min(best, float(np.median(d)))
+            dist[c] = best
+        order = sorted(dist, key=lambda c: dist[c])
+        if not order or not np.isfinite(dist[order[0]]):
+            continue
+        d0 = dist[order[0]]
+        d1 = dist[order[1]] if len(order) > 1 else np.inf
+        if d0 <= STREAM_PX and d1 >= STREAM_RATIO * d0 + 3.0:
+            c = order[0]
+            r["slot"] = c
+            r["unassigned_reason"] = "stream"
+            r["stream_px"] = round(d0, 1)
+
+
+LAUNCH_COLS = ["launch_frame", "t", "slot", "team", "alliance", "u0", "v0", "target", "end_frame", "u1", "v1",
+               "n_points", "conf", "land_zone", "candidates", "best_slot", "unassigned_reason", "dchi2", "hub_margin",
+               "rms_px",
+               "first_frame", "parts", "launch_x", "launch_y", "launch_z", "vx", "vy", "vz", "speed_mps", "apex_m", "hub_dist_m",
+               "land_x", "land_y", "extrap_s", "launcher_status", "launcher_coast_frames", "stream_px", "dupes"]
+
+
+# ============================================================================ per-frame shooting
+def box_rate(counts: np.ndarray, win: int = RATE_WIN) -> np.ndarray:
+    k = np.ones(win) / (win / cfg.FPS)
+    return np.convolve(counts, k, mode="same")
+
+
+def shooting_table(launches: pd.DataFrame, tracks: pd.DataFrame, rob: RobotTable) -> pd.DataFrame:
+    frames = np.arange(rob.f0, rob.f1 + 1)
+    n = len(frames)
+    rows = {}
+    shoot_any = {}
+    per = {}
+    for s in SLOTS:
+        L = launches[launches.slot == s]
+        cnt = {k: np.zeros(n) for k in ("all", "own_hub", "pass")}
+        for _, r in L.iterrows():
+            i = int(r.launch_frame) - rob.f0
+            if 0 <= i < n:
+                cnt["all"][i] += 1
+                if r.target in ("own_hub", "pass"):
+                    cnt[r.target][i] += 1
+        amb = np.zeros(n)
+        for _, r in launches[(launches.slot.fillna("") == "") &
+                             launches.candidates.str.contains(s, regex=False)].iterrows():
+            i = int(r.launch_frame) - rob.f0
+            if 0 <= i < n:
+                amb[i] += 1
+        sh = np.zeros(n, bool)
+        lf = np.sort(L.launch_frame.to_numpy(int) - rob.f0)
+        if len(lf):
+            start = prev = lf[0]
+            k = 1
+            for x in list(lf[1:]) + [None]:
+                if x is not None and x - prev <= BURST_GAP:
+                    prev = x
+                    k += 1
+                    continue
+                # clamp both ends: a burst wholly before the first tracked frame (launches in the pre-roll)
+                # gives a negative end index, which Python slicing would read as "count from the end"
+                lo, hi = max(0, start - BURST_PAD), min(n, prev + BURST_PAD + 1)
+                if k >= BURST_MIN and hi > lo:
+                    sh[lo:hi] = True
+                if x is not None:
+                    start = prev = x
+                    k = 1
+        shoot_any[s] = sh
+        per[s] = dict(rate=box_rate(cnt["all"]), hub=box_rate(cnt["own_hub"]), pas=box_rate(cnt["pass"]),
+                      amb=box_rate(amb), sh=sh, mconf=_mean_conf(L, n, rob.f0))
+    for s in SLOTS:
+        det = rob.det[s]
+        age = rob.age[s]
+        # another robot shooting within 1.5 m at the same time lowers the confidence
+        close_shooter = np.zeros(n, bool)
+        for o in SLOTS:
+            if o == s:
+                continue
+            dist = np.hypot(*(rob.xy[s] - rob.xy[o]).T)
+            close_shooter |= (dist < 1.5) & shoot_any[o]
+        conf = np.where(det, 1.0, np.where(age <= COAST_LONG, 0.75, 0.5))
+        conf = conf * np.where(close_shooter, 0.6, 1.0)
+        p = per[s]
+        conf = conf * np.where(p["sh"], 0.5 + 0.5 * p["mconf"], 1.0)
+        conf = conf * np.where(p["amb"] > 0, 0.7, 1.0)
+        rows[s] = pd.DataFrame(dict(
+            frame=frames, slot=s, shooting=p["sh"], rate_bps=np.round(p["rate"], 3),
+            hub_rate_bps=np.round(p["hub"], 3), pass_rate_bps=np.round(p["pas"], 3), conf=np.round(conf, 3),
+            ambiguous_rate_bps=np.round(p["amb"], 3)))
+    sh = pd.concat(rows.values())
+    base = tracks[["frame", "t", "slot", "team", "alliance"]]
+    out = base.merge(sh, on=["frame", "slot"], how="left")
+    out["slot"] = pd.Categorical(out.slot, SLOTS, ordered=True)
+    out = out.sort_values(["frame", "slot"]).reset_index(drop=True)
+    out["slot"] = out["slot"].astype(str)
+    return out[["frame", "t", "slot", "team", "alliance", "shooting", "rate_bps", "hub_rate_bps", "pass_rate_bps",
+                "conf", "ambiguous_rate_bps"]]
+
+
+def _mean_conf(L: pd.DataFrame, n: int, f0: int) -> np.ndarray:
+    s = np.zeros(n)
+    c = np.zeros(n)
+    for _, r in L.iterrows():
+        i = int(r.launch_frame) - f0
+        if 0 <= i < n:
+            s[i] += r.conf
+            c[i] += 1
+    k = np.ones(2 * RATE_WIN + 1)
+    S, C = np.convolve(s, k, "same"), np.convolve(c, k, "same")
+    return np.where(C > 0, S / np.maximum(C, 1e-9), 0.0)
+
+
+# ============================================================================ summary
+def periods(match_id: str) -> list[tuple[str, int, int]]:
+    summ = json.loads((out_dir(match_id) / "overlay_summary.json").read_text())
+    ev = summ["events"]
+    ch = {c["shift"]: c["frame"] for c in summ["shift_changes"] if c["shift"] >= 1}
+    out = [("auto", ev["match_start"], ev["auto_end"])]
+    ks = sorted(ch)
+    for i, k in enumerate(ks):
+        end = ch[ks[i + 1]] if i + 1 < len(ks) else ev["match_end"]
+        out.append((f"shift{k}", ch[k], end))
+    return out
+
+
+def summary_table(match_id: str, launches: pd.DataFrame, shooting: pd.DataFrame, rob: RobotTable) -> pd.DataFrame:
+    rows = []
+    for s in SLOTS:
+        for name, a, b in periods(match_id):
+            sh = shooting[(shooting.slot == s) & (shooting.frame >= a) & (shooting.frame < b)]
+            L = launches[(launches.slot == s) & (launches.launch_frame >= a) & (launches.launch_frame < b)]
+            secs = float(sh.shooting.sum()) / cfg.FPS
+            rows.append(dict(
+                slot=s, team=rob.team[s], alliance=rob.alliance[s], period=name, start_frame=a, end_frame=b,
+                seconds_shooting=round(secs, 2), launches=len(L),
+                launches_own_hub=int((L.target == "own_hub").sum()), launches_pass=int((L.target == "pass").sum()),
+                launches_unknown=int((L.target == "unknown").sum()),
+                mean_rate_while_shooting_bps=round(len(L) / secs, 2) if secs > 0 else 0.0,
+                ambiguous_launches_involving=int(((launches.slot.fillna("") == "") &
+                                                  launches.candidates.str.contains(s, regex=False) &
+                                                  (launches.launch_frame >= a) & (launches.launch_frame < b)).sum()),
+            ))
+    return pd.DataFrame(rows)
+
+
+# ============================================================================ run
+def _peak_rss_mb() -> float:
+    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return round(r / 2 ** 20 if sys.platform == "darwin" else r / 2 ** 10, 1)
+
+
+def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | None = None,
+                    verbose: bool = True) -> tuple[pd.DataFrame, dict]:
+    cal = load_calibration(match_id)
+    rm = RayModel(cal)
+    tracks = load_tracks(match_id)
+    rob = RobotTable(tracks)
+    f_start = rob.f0 if f_start is None else f_start
+    f_stop = rob.f1 + 1 if f_stop is None else f_stop
+    frags, stats = extract(match_id, f_start, f_stop, rm, rob, verbose)
+    flights = merge_fragments(frags, rm, rob, cal)
+    stats["fragments"] = len(frags)
+    stats["flights"] = len(flights)
+    if FAST.enabled("batch"):
+        hfs = hub_fits_many(flights, rm, rob)
+        rows = [classify(fl, rob, rm, hf) for fl, hf in zip(flights, hfs)]
+    else:
+        rows = [classify(fl, rob, rm) for fl in flights]
+    for r in rows:
+        r["stream_px"] = np.nan
+    resolve_by_stream(flights, rows, cal)
+    ev = json.loads((out_dir(match_id) / "overlay_summary.json").read_text())["events"]
+    off = [(ev["auto_end"] + DISABLED_SLACK, ev["teleop_start"] - 1), (ev["match_end"] + DISABLED_SLACK, 10 ** 9)]
+    for r in rows:
+        r.setdefault("dupes", 0)
+        if r["best_slot"] in SLOTS and any(a < r["launch_frame"] < b for a, b in off):
+            r["slot"], r["unassigned_reason"] = "", "robots_disabled"
+    rows, stats["duplicates_dropped"] = dedupe_rows(rows)
+    for r in rows:
+        if r["slot"]:
+            r["team"] = rob.team[r["slot"]]
+            r["alliance"] = rob.alliance[r["slot"]]
+    L = pd.DataFrame(rows, columns=LAUNCH_COLS)
+    L["team"] = L["team"].astype("Int64")
+    L = L.sort_values(["launch_frame", "first_frame", "u0", "v0"]).reset_index(drop=True)
+    return L, stats
+
+
+def dedupe_rows(rows: list[dict]) -> tuple[list[dict], int]:
+    """Count a ball seen as an early (rising) and a late (descending) fragment once (see EARLY_F)."""
+    drop = set()
+    by_src: dict = {}
+    for i, r in enumerate(rows):
+        by_src.setdefault(r["best_slot"], []).append(i)
+    for src in sorted(by_src, key=str):
+        idx = by_src[src]
+        early = [i for i in idx if rows[i]["first_frame"] - rows[i]["launch_frame"] <= EARLY_F]
+        late = [i for i in idx if rows[i]["first_frame"] - rows[i]["launch_frame"] > EARLY_F]
+        pairs = sorted((abs(rows[i]["launch_frame"] - rows[j]["launch_frame"]), rows[j]["launch_frame"],
+                        rows[j]["first_frame"], j, i)
+                       for j in late for i in early
+                       if abs(rows[i]["launch_frame"] - rows[j]["launch_frame"]) <= DUP_DFL
+                       and rows[i]["end_frame"] < rows[j]["first_frame"])
+        used_e, used_l = set(), set()
+        for _, _, _, j, i in pairs:
+            if i in used_e or j in used_l:
+                continue
+            used_e.add(i)
+            used_l.add(j)
+            keep, gone = (i, j) if rows[i]["n_points"] >= rows[j]["n_points"] else (j, i)
+            rows[keep]["dupes"] = rows[keep].get("dupes", 0) + 1
+            rows[keep]["first_frame"] = min(rows[i]["first_frame"], rows[j]["first_frame"])
+            drop.add(gone)
+    return [r for k, r in enumerate(rows) if k not in drop], len(drop)
+
+
+def run(match_id: str = DEFAULT_MATCH_ID, f_start: int | None = None, f_stop: int | None = None,
+        verify: bool = True) -> dict:
+    cfg.use_match(match_id)
+    from .overlay import require_events
+
+    require_events(match_id)   # clear error when the score bar gave no match period
+    t0 = time.time()
+    od = out_dir(match_id)
+    tracks = load_tracks(match_id)
+    rob = RobotTable(tracks)
+    L, stats = detect_launches(match_id, f_start, f_stop)
+    partial = f_start is not None or f_stop is not None
+    suffix = "_partial" if partial else ""
+    wd = work_dir(match_id, "shots")
+    L.to_csv((wd if partial else od) / f"launches{suffix}.csv", index=False)
+    S = shooting_table(L, tracks, rob)
+    S.to_csv((wd if partial else od) / f"shooting{suffix}.csv", index=False)
+    summ = summary_table(match_id, L, S, rob)
+    summ.to_csv((wd if partial else od) / f"shots_summary{suffix}.csv", index=False)
+    rep = dict(
+        match_id=match_id, frames=[int(f_start or rob.f0), int((f_stop or rob.f1 + 1) - 1)],
+        detection_stats=stats,
+        launches=dict(total=int(len(L)), by_target=L.target.value_counts().to_dict(),
+                      attributed=int((L.slot.fillna("") != "").sum()),
+                      unattributed_by_reason=L[L.slot.fillna("") == ""].unassigned_reason.value_counts().to_dict(),
+                      by_slot=L.slot.fillna("").replace("", "none").value_counts().to_dict()),
+        parameters={k: v for k, v in globals().items() if k.isupper() and isinstance(v, (int, float, tuple))},
+    )
+    from . import shots_detect, shots_fit
+    rep["parameters"].update({f"detect.{k}": v for k, v in vars(shots_detect).items()
+                              if k.isupper() and isinstance(v, (int, float, tuple, list))})
+    rep["parameters"].update({f"fit.{k}": v for k, v in vars(shots_fit).items()
+                              if k.isupper() and isinstance(v, (int, float))})
+    rep["parameters"].update({"FPS": cfg.FPS, "fit.FPS": cfg.FPS})   # per match (config.use_match)
+    if verify and not partial:
+        from .shots_verify import verify_all
+        rep["verification"] = verify_all(match_id, L, S, rob)
+    rep["runtime_s"] = round(time.time() - t0, 1)
+    rep["peak_rss_mb"] = _peak_rss_mb()
+    (wd if partial else od).joinpath(f"shots_report{suffix}.json").write_text(
+        json.dumps(rep, indent=2, default=_json_default))
+    print(f"shots: {len(L)} launches ({rep['launches']['by_target']}), {rep['runtime_s']}s, "
+          f"peak RSS {rep['peak_rss_mb']} MB", flush=True)
+    return rep
+
+
+def _json_default(o):
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.floating,)):
+        return float(o)
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    return str(o)
+
+
+def load_launches(match_id: str = DEFAULT_MATCH_ID) -> pd.DataFrame:
+    df = pd.read_csv(out_dir(match_id) / "launches.csv", keep_default_na=True)
+    df["team"] = df["team"].astype("Int64")
+    for c in ("slot", "land_zone", "candidates", "unassigned_reason"):
+        df[c] = df[c].fillna("")
+    return df
+
+
+def load_shooting(match_id: str = DEFAULT_MATCH_ID) -> pd.DataFrame:
+    df = pd.read_csv(out_dir(match_id) / "shooting.csv")
+    df["team"] = df["team"].astype("Int64")
+    return df
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--match", default=DEFAULT_MATCH_ID)
+    ap.add_argument("--start", type=int, default=None, help="first frame (development; writes to data/work)")
+    ap.add_argument("--stop", type=int, default=None, help="stop frame, exclusive (development)")
+    ap.add_argument("--no-verify", action="store_true")
+    ap.add_argument("--fast", nargs="?", const="1", default=None, metavar="OPTS",
+                    help="opt-in fast paths (sets FRC_SHOTS_FAST; '1' = all, or a list of fit,batch,link; "
+                         "see shots_fastfit.py)")
+    a = ap.parse_args()
+    if a.fast is not None:
+        import os
+        os.environ["FRC_SHOTS_FAST"] = a.fast
+    run(a.match, a.start, a.stop, verify=not a.no_verify)
+
+
+if __name__ == "__main__":
+    main()
