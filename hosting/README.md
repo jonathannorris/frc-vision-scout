@@ -14,9 +14,9 @@ account. Public: anyone with the address can open it. It asks search engines not
 There is no `*.workers.dev` address and no preview address; the custom domain is the only way in.
 
 The Worker was called `frc-match-tracker` until 2026-12-12. It was renamed by deploying the same site under the new
-name, which moved the custom domain to it. The old Worker still exists in the account with no address, so nothing
-reaches it; deleting it is the owner's call. The bucket keeps its name, `frc-match-tracker-data`. Version history
-(`wrangler versions list`, `wrangler rollback`) starts again from the rename.
+name, which moved the custom domain to it. The old Worker was deleted the same day with the owner's approval. The
+bucket keeps its name, `frc-match-tracker-data`. Version history (`wrangler versions list`, `wrangler rollback`)
+starts again from the rename; the versions from before it went with the old Worker.
 
 ## What "private bucket" does and does not do
 
