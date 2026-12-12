@@ -318,8 +318,11 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
   with the other readouts (at most every 120 ms while playing, at once on a seek). Tabular figures and fixed-width
   numbers, so it does not jitter; worst case about 342 px wide by a character-width estimate, so one line on a 375 px phone (below 360 px the phase
   name is dropped while a shift is shown). Fuel boxes (`#fuelDetail`, `fuelDetailHtml`): what the strip does not say,
-  fuel counted so far out of the total, and the estimated split of the alliance counter (robots / HP / unattributed)
-  when there is one. The old clock row and large Red / Blue cards are gone; nothing they showed was dropped.
+  fuel counted so far out of the total. The estimated split of the alliance counter (robots / HP / unattributed) and
+  the transport's frame number were removed on 12 Dec 2026 at the owner's request; the Robots tab still carries the
+  per-robot fuel estimates. During teleop the strip shows the shift's name and, beside it, the time left in the
+  shift (`.ss-left`) in the match clock's weight: in its own box on wide screens, plain on phones so the strip stays on
+  one line at 375 px.
 - Timeline (click or drag to seek, hover for values; on a touch screen tap to seek and see the values, drag
   sideways to scrub, swipe up/down to scroll the page, tap a lane's left edge to select that robot): phases and shifts, red/blue hub counting, one lane per
   robot (shooting intervals as bars; baseline solid where detected, dotted where estimated), the two alliance

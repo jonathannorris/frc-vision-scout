@@ -484,7 +484,6 @@ export class AutoView {
     const A = this.auto;
     $("aTNow").textContent = `${fmtS((this.frame - A.a0) / A.fps)} s`;
     $("aVNow").textContent = fmtVideoTime(this.frame / this.m.fps);
-    $("aFNow").textContent = this.frame;
     if (force || this.lastSel !== this.selected) {
       this.lastSel = this.selected;
       this.renderPickState();

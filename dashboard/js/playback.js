@@ -597,7 +597,6 @@ export class Playback {
   renderReadouts() {
     const m = this.m, f = this.frame;
     $("tNow").textContent = fmtVideoTime(f / m.fps);
-    $("fNow").textContent = f;
     const L = liveAt(m, f);
     $("liveStrip").innerHTML = liveStripHtml(L);
     $("fuelDetail").innerHTML = fuelDetailHtml(L);
@@ -665,7 +664,10 @@ export function pickHtml(meta, noTrack = new Set()) {
 // the live values of frame f (the score bar read from the video: ovAt; the fuel split estimate: allianceFuel)
 export function liveAt(m, f) {
   const o = ovAt(m, f), live = ["auto", "transition", "teleop"].includes(o.phase);
-  const shift = o.phase === "teleop" && o.shift_num >= 1 ? `Shift ${o.shift_num}/${Number.isFinite(o.shift_total) ? o.shift_total : 6} · ${fmtClock(o.shift_timer_s)}` : "";
+  // the shift's name and the time left in it are kept apart, so the strip can make the countdown stand out
+  const inShift = o.phase === "teleop" && o.shift_num >= 1;
+  const shift = inShift ? `Shift ${o.shift_num}/${Number.isFinite(o.shift_total) ? o.shift_total : 6}` : "";
+  const shiftLeft = inShift ? fmtClock(o.shift_timer_s) : "";
   const al = (a) => {
     const af = m.allianceFuel && m.allianceFuel[a];
     return {
@@ -675,7 +677,7 @@ export function liveAt(m, f) {
       split: af && af.counter[f] >= 0 ? { robots: af.robots[f], hp: af.hp[f], unattr: af.unattr[f] } : null,
     };
   };
-  return { clock: fmtClock(o.timer_s), phase: PHASE_NAME[o.phase] || o.phase || "", shift, red: al("red"), blue: al("blue") };
+  return { clock: fmtClock(o.timer_s), phase: PHASE_NAME[o.phase] || o.phase || "", shift, shiftLeft, red: al("red"), blue: al("blue") };
 }
 
 // one line: red score + hub mark | clock, period (and shift) | hub mark + blue score
@@ -687,15 +689,15 @@ export function liveStripHtml(L) {
   const per = L.shift
     ? `<span class="ss-ph">${esc(L.phase)}</span><span class="ss-sep1"> · </span><span class="ss-sh">${esc(L.shift)}</span>`
     : `<span class="ss-ph">${esc(L.phase)}</span>`;
-  return `${al("red")}<div class="ss-mid"><span class="ss-clock" title="Match clock">${L.clock}</span><span class="ss-per${L.shift ? " has-shift" : ""}">${per}</span></div>${al("blue")}`;
+  const left = L.shift ? `<span class="ss-left" title="Time left in this shift">${esc(L.shiftLeft)}</span>` : "";
+  return `${al("red")}<div class="ss-mid"><span class="ss-clock" title="Match clock">${L.clock}</span><span class="ss-per${L.shift ? " has-shift" : ""}">${per}</span>${left}</div>${al("blue")}`;
 }
 
-// what the strip does not say: fuel counted so far out of the total, and the estimated split when there is one
+// what the strip does not say: fuel counted so far out of the total
 export function fuelDetailHtml(L) {
   const al = (a) => {
-    const v = L[a], sp = v.split;
-    return `<div class="fd ${a}"><span class="fd-h">${a === "red" ? "Red" : "Blue"} fuel</span> <b>${v.fuel}</b><span class="dim">/${v.target}</span>` +
-      (sp ? `<span class="fd-split dim" title="HP = human player">est. split: robots ${sp.robots} · HP ${sp.hp} · unattributed ${sp.unattr}</span>` : "") + `</div>`;
+    const v = L[a];
+    return `<div class="fd ${a}"><span class="fd-h">${a === "red" ? "Red" : "Blue"} fuel</span> <b>${v.fuel}</b><span class="dim">/${v.target}</span></div>`;
   };
   return al("red") + al("blue");
 }
