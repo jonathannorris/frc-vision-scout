@@ -585,3 +585,7 @@ uv run frc-tracker track <match> --force --auto-identity   # (= FRC_IDENTITY_AUT
 - Score-bar points other than fuel (e.g. climbing) are not split per robot.
 - Tracks start at match start; the 2 s pre-roll of the video shows no robots.
 - The accuracy figures above are measured on qm31 (and, for the detector, qm27) only: one venue, one camera.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
