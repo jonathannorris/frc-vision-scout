@@ -44,12 +44,6 @@ This project tests how much of that can be measured automatically, and states ho
 The longer-term aim is to process matches as they arrive from an event, which means identifying robots the
 software has never seen.
 
-A few game terms used throughout: two **alliances** (red and blue) of three robots play each match. Robots score
-foam balls called **fuel** into their alliance's **hub**, which counts each ball shortly after it enters. A match
-opens with an **autonomous** period (robots run pre-written routines with no drivers), followed by driver-controlled
-**teleop**. The broadcast **score bar** shows each alliance's fuel counter, which is the per-alliance ground truth
-used here.
-
 ## What it produces
 
 Per match:
