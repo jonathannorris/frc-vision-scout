@@ -20,7 +20,11 @@ const SRC_LABEL = { youtube: "YouTube", local: "Local file" };
 // desktop divider between the video and the field view (Playback, > 1100 px): its column width (px; style.css
 // .pv-split), the default split (the video column's share of the width, as the old 1.75fr / 1fr columns) and the
 // narrowest each side may get (the video: YouTube's player needs 200 px high, 360 x 202 at 16:9)
-const SPLIT_W = 12, SPLIT_DEFAULT = 1.75 / 2.75, SPLIT_MIN_V = 360, SPLIT_MIN_SIDE = 320;
+const SPLIT_W = 12, SPLIT_MIN_V = 360, SPLIT_MIN_SIDE = 320;
+// default split (video's share of the width): half and half in a wide window, more for the video in a narrower one.
+// A split of null means "no choice made": the default then follows the window's width.
+const SPLIT_WIDE_PX = 1600;
+const splitDefault = () => (window.innerWidth >= SPLIT_WIDE_PX ? 0.5 : 1.75 / 2.75);
 
 // Phones and other stacked layouts: pressing play brings the video to the top of the screen, where it stays pinned, so
 // the video, the score line and the field are in view together. It only ever scrolls down, and only when the video
@@ -238,7 +242,7 @@ export class Playback {
     });
     sp.addEventListener("pointerup", end); sp.addEventListener("pointercancel", end); sp.addEventListener("lostpointercapture", end);
     window.addEventListener("pointerup", end); window.addEventListener("blur", () => end(null));
-    sp.addEventListener("dblclick", () => { S.frac = SPLIT_DEFAULT; this.saveSplit(); this.fitDesktop(); });
+    sp.addEventListener("dblclick", () => { S.frac = null; this.saveSplit(); this.fitDesktop(); });
     sp.addEventListener("keydown", (e) => {
       const step = (e.shiftKey ? 0.1 : 0.025) * inner();
       let w = null;
@@ -246,7 +250,7 @@ export class Playback {
       else if (e.key === "ArrowRight") w = S.w + step;
       else if (e.key === "Home") w = SPLIT_MIN_V;
       else if (e.key === "End") w = S.maxW;
-      else if (e.key === "Enter") { S.frac = SPLIT_DEFAULT; this.saveSplit(); this.fitDesktop(); }
+      else if (e.key === "Enter") { S.frac = null; this.saveSplit(); this.fitDesktop(); }
       else return;
       e.preventDefault(); e.stopPropagation(); // the page's own arrow keys step frames: not while the divider has them
       if (w !== null) { this.setSplitWidth(w); this.saveSplit(); }
@@ -257,8 +261,8 @@ export class Playback {
       S.raf = requestAnimationFrame(() => { S.raf = 0; this.fitDesktop(); });
     });
   }
-  loadSplit() { const f = Number(loadPref("playSplit", SPLIT_DEFAULT)); return f > 0.05 && f < 0.95 ? f : SPLIT_DEFAULT; }
-  saveSplit() { savePref("playSplit", Math.round(this.split.frac * 1000) / 1000); }
+  loadSplit() { const f = Number(loadPref("playSplit", null)); return f > 0.05 && f < 0.95 ? f : null; }
+  saveSplit() { const f = this.split.frac; savePref("playSplit", f === null ? null : Math.round(f * 1000) / 1000); }
   // the divider moved to video width w (px): kept between the minimum and the most the window's height allows
   setSplitWidth(w) {
     const S = this.split;
@@ -291,7 +295,7 @@ export class Playback {
       const availH = document.documentElement.clientHeight - top - Math.max(leftBelow, rightBelow) - 12;
       const byHeight = Math.floor(availH / ratio);
       const maxW = Math.max(SPLIT_MIN_V, Math.min(inner - SPLIT_MIN_SIDE, byHeight));
-      const w = Math.round(Math.max(SPLIT_MIN_V, Math.min(maxW, S.frac * inner)));
+      const w = Math.round(Math.max(SPLIT_MIN_V, Math.min(maxW, (S.frac ?? splitDefault()) * inner)));
       const fh = Math.round(w * ratio);
       S.inner = inner; S.maxW = maxW;
       const same = view.classList.contains("pv-fit") && Math.abs(w - S.w) < 1 && Math.abs(fh - (S.fh || 0)) < 1;

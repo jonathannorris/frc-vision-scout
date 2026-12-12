@@ -296,7 +296,8 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
   height as well as the column width, so the video, the score strip and the transport are all on screen without
   scrolling, and the field view (3D or 2D) is exactly as tall as the video; the 3D/2D switch sits under the view.
   A draggable divider between the two columns gives more width to one or the other: drag it, or focus it and use the
-  arrow keys (Shift for bigger steps, Home/End for the limits); double-click or Enter resets it. The split is kept in
+  arrow keys (Shift for bigger steps, Home/End for the limits); double-click or Enter resets it. The default is half and half
+  in a window at least 1600 px wide and about 64% for the video in a narrower one. The split is kept in
   this browser (`localStorage` key `frcdash.playSplit`, every access in try/catch). Phones and portrait tablets have
   no divider and keep their own layout.
 - The robot buttons' clear button (✕, and "Clear" on the Auto tab) is disabled while no robot is selected.
