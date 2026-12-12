@@ -55,7 +55,6 @@ const TEMPLATE = `
     <button type="button" class="fsBtn" title="Full screen" aria-label="Full screen" aria-pressed="false">⛶</button>
   </div>
 </header>
-<div class="note">Measured: positions and launches. Inferred: heading, robot type. Simulated: the balls. <button type="button" class="noteMore">More</button></div>
 <div class="msg" role="status" hidden></div>
 <section class="card" hidden>
   <div class="cinfo">
@@ -841,7 +840,6 @@ export async function mount(rootEl, opts = {}) {
   labelsBtn.classList.add("on");
   const openAbout = () => { about.hidden = false; hudKey = ""; app.classList.add("aboutSeen"); cardDirty = true; };
   $("aboutBtn").addEventListener("click", openAbout, sig);
-  $("noteMore").addEventListener("click", openAbout, sig);
   $("aboutClose").addEventListener("click", () => { about.hidden = true; }, sig);
   about.addEventListener("click", (e) => { if (e.target === about) about.hidden = true; }, sig);
   // a click on the view gives the replay the keyboard focus (keyboard: "focus")
@@ -969,8 +967,7 @@ export async function mount(rootEl, opts = {}) {
     if (!w || !h) return;
     app.classList.toggle("narrow", w <= 700);
     app.classList.toggle("short", h <= 480 && w > 480);
-    // small boxes (a phone page under a pinned video): compact controls, the measured / inferred / simulated note
-    // moves into the About panel
+    // small boxes (a phone page under a pinned video): compact controls
     app.classList.toggle("tiny", h < TINY_H || (w < TINY_W && h < TINY_W_H));
     cardDirty = true;
     chipsMore();

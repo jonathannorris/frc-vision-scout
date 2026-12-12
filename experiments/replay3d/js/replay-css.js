@@ -66,14 +66,7 @@ export const CSS = `
 .r3d.noscore .score, .r3d.noscore .title { visibility: hidden; }
 .r3d.noscore .hud { background: none; }
 
-/* ---------------------------------------------------------------- note and messages */
-.r3d .note {
-  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(108px + var(--sab));
-  font-size: 11.5px; color: #cfd6e0; background: rgba(10, 13, 18, 0.72); border: 1px solid var(--line); border-radius: 999px;
-  padding: 3px 4px 3px 12px; white-space: nowrap; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 16px);
-}
-.r3d .note button { min-height: 24px; padding: 2px 10px; font-size: 11px; border-radius: 999px; }
-.r3d.notime .note { bottom: calc(64px + var(--sab)); }
+/* ---------------------------------------------------------------- messages */
 .r3d .msg {
   position: absolute; left: 50%; top: calc(86px + var(--sat)); transform: translateX(-50%); max-width: min(520px, calc(100% - 20px));
   background: rgba(10, 13, 18, 0.86); border: 1px solid rgba(245, 197, 24, 0.55); border-radius: 10px; padding: 8px 12px;
@@ -166,10 +159,8 @@ export const CSS = `
 .r3d.narrow .topbtns { grid-column: 2; flex-direction: column; }
 .r3d.narrow .topbtns button { min-height: 32px; font-size: 12px; padding: 4px 8px; }
 .r3d.narrow .topbtns .fsBtn, .r3d.narrow .topbtns .aboutBtn { width: 32px; height: 32px; padding: 0; }
-.r3d.narrow .note { font-size: 10.5px; top: calc(86px + var(--sat)); bottom: auto; white-space: normal; text-align: center; border-radius: 12px; width: max-content; max-width: calc(100% - 20px); }
 .r3d.narrow .msg { top: calc(150px + var(--sat)); }
 .r3d.narrow .fsClose { top: calc(max(8px, var(--sat)) + 80px); }
-.r3d.narrow.fb .note { top: calc(132px + var(--sat)); }      /* below the close control of the fallback full screen */
 .r3d.narrow.fb .msg { top: calc(190px + var(--sat)); }
 .r3d.narrow .card { bottom: calc(150px + var(--sab)); left: 10px; right: 10px; width: auto; padding: 5px 10px 6px; }
 .r3d.narrow.notime .card { bottom: calc(104px + var(--sab)); }
@@ -198,7 +189,6 @@ export const CSS = `
 .r3d.short .row2 { flex-wrap: nowrap; }
 .r3d.short .chips { order: 0; flex-basis: auto; }
 .r3d.short .chip { padding: 2px 7px; font-size: 12.5px; }
-.r3d.short .note { top: max(6px, var(--sat)); left: max(10px, var(--sal)); bottom: auto; transform: none; width: calc(50% - 140px); min-width: 150px; white-space: normal; font-size: 10px; border-radius: 10px; padding: 3px 4px 3px 8px; }
 .r3d.short .msg { top: auto; bottom: calc(84px + var(--sab)); }
 .r3d.short .card { bottom: calc(84px + var(--sab)); padding: 5px 8px 6px; width: max-content; max-width: calc(100% - 20px); right: auto; }
 .r3d.short .card dd, .r3d.short .card dt { white-space: nowrap; }
@@ -208,11 +198,9 @@ export const CSS = `
 .r3d.short .fsClose { top: max(6px, var(--sat)); right: calc(max(10px, var(--sar)) + 96px); }
 
 /* tiny containers (class set from the container size in replay.js: height < 360, or width < 420 with height < 480),
-   e.g. a 375 x 280 box under a pinned video: compact controls, no note banner (its words open the About panel, which
-   the dot on the About button points to), the robot card at the left just above the controls (at the top left when the score bar is hidden), out of the middle of
-   the field */
-.r3d.tiny .note { display: none; }
-/* the dot in the corner of the "?" button until the About panel is first opened (the banner's words live there) */
+   e.g. a 375 x 280 box under a pinned video: compact controls, a dot on the About button, the robot card at the left
+   just above the controls (at the top left when the score bar is hidden), out of the middle of the field */
+/* the dot in the corner of the "?" button until the About panel is first opened */
 .r3d.tiny:not(.aboutSeen) .aboutBtn::after { content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--fuel); box-shadow: 0 0 0 1.5px rgba(14, 18, 25, 0.9); pointer-events: none; }
 .r3d.tiny .hud { grid-template-columns: 1fr auto; padding: max(6px, var(--sat)) max(8px, var(--sar)) 8px max(8px, var(--sal)); gap: 6px; }
 .r3d.tiny .title { display: none; }
@@ -276,19 +264,14 @@ export const CSS = `
 .r3d.r3d.ovl .labels { width: 34px; min-height: 34px; font-size: 13px; background-color: rgba(14, 18, 25, 0.82); }
 .r3d.r3d.ovl .labels.on { background-color: rgba(70, 76, 88, 0.92); }
 .r3d.r3d.ovl .card { bottom: calc(52px + var(--sab)); }
-.r3d.r3d.ovl .note { bottom: calc(52px + var(--sab)); }
 .r3d.r3d.tiny.ovl .msg { bottom: calc(50px + var(--sab)); }
 /* .nobot: timeline, chips, camera menu and labels button all hidden: nothing at the bottom of the view */
 .r3d.nobot .bar { display: none; }
 .r3d.r3d.nobot .card { bottom: calc(10px + var(--sab)); }
-.r3d.r3d.nobot .note { bottom: calc(10px + var(--sab)); }
 .r3d.r3d.tiny.nobot .msg { bottom: calc(10px + var(--sab)); }
-.r3d.r3d.narrow.ovl .note, .r3d.r3d.short.ovl .note, .r3d.r3d.narrow.nobot .note, .r3d.r3d.short.nobot .note { bottom: auto; }
 
-/* score bar hidden: the About and full-screen buttons always side by side; the short layout's banner moves below the
-   top bar, which the one-line robot card uses */
+/* score bar hidden: the About and full-screen buttons always side by side */
 .r3d.noscore .topbtns { flex-direction: row; }
-.r3d.short.noscore .note { top: calc(max(4px, var(--sat)) + 44px); }
 /* the robot card as one line in the top bar (score bar hidden), left of the About and full-screen buttons and as tall
    as they are. replay.js sets --cT / --cL / --cH / --cFs from the About button, --cAv (the width left of the buttons)
    and the compression classes k1-k5 (see layoutCard). The team and figures are one box with the alliance stripe;
