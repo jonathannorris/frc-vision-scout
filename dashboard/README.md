@@ -91,9 +91,9 @@ uv run python -m frc_tracker.dashboard_library $E/library --exclude $E/tables/au
 uv run python -c "from frc_tracker.dashboard_export import write_index; write_index()"
 ```
 
-Hosted copy: not published yet. `hosting/sync.py` uploads only `*.json` and the Worker serves only `.json` keys, so
-the JPEGs need a sync and Worker change first (see the hosting notes); without them the page shows its text and the
-"not available" placeholders.
+Hosted copy: published. `hosting/sync.py` uploads the library JSON and the photos under
+`library/<event>/<team>/*.jpg`, and the Worker serves a `.jpg` only at that depth (see
+[hosting/README.md](../hosting/README.md)).
 
 ## Field: 3D or 2D (Playback)
 
@@ -183,9 +183,8 @@ Security policy: `server.py` allows exactly one more script, `https://cdn.jsdeli
 (the file, not the host); everything else is as before (style-src keeps `'unsafe-inline'`, which the replay's
 shadow-root stylesheet needs). Restart the server after changing it.
 
-Hosted copy: not published yet. `hosting/build.py` copies only `js/*.js` (not the `js/replay3d/` folder) and takes the
-policy from `server.py`; `replay3d/team_types.json` is uploaded by `hosting/sync.py` like any other `*.json`. Until the
-build copies the folder, the hosted page falls back to the 2D map with the "could not be loaded" note.
+Hosted copy: published. `hosting/build.py` copies `js/` with its sub-folders (including `js/replay3d/`) and takes the
+policy from `server.py`; `replay3d/team_types.json` is uploaded by `hosting/sync.py` like any other `*.json`.
 
 ## Video: picked automatically
 

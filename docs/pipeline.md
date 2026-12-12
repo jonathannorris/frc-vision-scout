@@ -1,0 +1,461 @@
+# Running the pipeline: detailed reference
+
+This is the running reference for the `frc_tracker` package: commands, per-match inputs, output files, the
+detector, the shots and fuel method, the batch runner for whole events, and the known limits. For what the project
+is, start at the [README](../README.md); for how the parts fit together, see [architecture.md](architecture.md);
+for robot identity, see [identity.md](identity.md).
+
+This page grew out of the original README, written when the project was a prototype on two development matches
+(`qm31` and `qm27`, from an offseason event that is no longer on the site). Measurements quoted under "Measured
+accuracy" are from those two matches unless a section says otherwise.
+
+## The broadcast frame
+
+The pipeline reads FRC "Full Field" broadcast videos at 1920x1080 (frame rate read per match from the file; `qm31`
+is 30 fps, `qm27` 29.97 fps): a wide field camera in rows 0-539, the two end-camera hub close-ups below it, and
+the score bar drawn over the bottom half (diagram in [architecture.md](architecture.md#the-broadcast-frame)).
+Rectangles are in `src/frc_tracker/config.py`. The batch runner's `precheck` stage refuses videos that do not have
+this split layout or a score bar (verdicts `layout_unsupported`, `no_bar`).
+
+## Setup
+
+- Python 3.12 with [uv](https://docs.astral.sh/uv/): `uv sync` installs the `frc-tracker` command.
+- `ffmpeg` on the `PATH` for `render` (review videos). `ffprobe`, if present, is used by the dashboard export to
+  read a video's frame rate from its header.
+- Automatic team identification needs the optional `transformers` dependency (`uv sync --extra identity`), the
+  `microsoft/trocr-large-str` model in the Hugging Face cache (`HF_HOME`; about 2.4 GB), and in practice a CUDA or
+  ROCm GPU.
+- The detector weights are not in the repository: `detect` loads `data/work/models/robot_pose.pt`.
+- The Blue Alliance read key goes in `.tba_key` in the project root (git-ignored). It is only needed by
+  `frc_tracker.tba` and the dashboard export; the batch runner works from the cached TBA files in `data/tba/`.
+
+## Running one match
+
+```sh
+uv sync                                    # installs the frc-tracker command
+uv run frc-tracker run qm31                # all stages; stages whose outputs exist are skipped
+uv run frc-tracker render qm31 --force     # re-render review.mp4 and figures
+uv run frc-tracker render qm31 --force --no-video          # figures only
+uv run frc-tracker render qm31 --start 3150 --preview 10   # 10 s preview -> review_preview.mp4
+uv run frc-tracker fuel qm31 --force       # per-robot fuel estimates (CSVs only, a few seconds)
+uv run frc-tracker --help
+```
+
+`run <match>` executes overlay, detect, track, shots, fuel, render (with `FRC_IDENTITY_AUTO=1` or `--auto-identity`,
+`identify` runs between detect and track). A stage whose outputs all exist is skipped unless `--force`; once a stage
+has run, every later stage runs too. Each stage can also be run alone (`frc-tracker
+overlay|detect|identify|track|shots|fuel|render <match> [--force]`) or as a module
+(`uv run python -m frc_tracker.<module> --match <match>`).
+
+Stage skipping looks only at whether a stage's outputs exist: after re-running one stage with `--force`, re-run the
+later stages with `--force` too.
+
+The video is looked up as `data/videos/<match>.webm`, `.mp4`, `.mkv` or `.mov` (first that exists), else, for a
+full TBA match key such as `2026onwat_qm27`, in the NAS archive named by `FRC_NAS_DIR`.
+
+Calibration is not part of `run`. If `data/out/<match>/calibration.json` is missing, `run` reuses the calibration
+of the match named by `calibration_from` in `match.json` after checking it against this video, or stops with a
+message.
+
+## Stages and outputs
+
+| Stage | Module | Input | Output (`data/out/<match>/`) |
+|---|---|---|---|
+| Score bar | `overlay.py` | video | `overlay.csv` (per frame: timer, scores, fuel counters and targets, shift k/6 and countdown, hub arrows, phase), `overlay_summary.json` (match start, auto end, teleop start, match end frames) |
+| Calibration (per camera position) | `field.py`, `field_landmarks.py` | video, `landmarks.json` | `calibration.json`, `calibration_overlay.png`, `calibration_topdown.png`, `field_diagram.png` |
+| Detection | `detect.py` (+ `detect_train.py`, `detect_eval.py`) | video, `data/work/models/robot_pose.pt` | `detections.csv` (box, alliance, confidence, bumper-centre point per detection) |
+| Identity (opt-in) | `identity.py`, `identity_endview.py` | video, detections, overlay summary | `auto_reads.json`, `auto_read_scores.csv` |
+| Tracking | `track.py` (+ `track_milp.py`, `track_identity.py`, `track_appearance.py`, `track_report.py`) | detections, calibration, overlay summary, `bumper_reads.json` and/or `auto_reads.json` | `tracks.csv` (six rows per frame: slot, team, field x/y in metres, speed, image point, matched box, `detected`/`coasted`, zone), `identities.json`, `identity.json` (with automatic identity), `identity_sheet.png`, `robot_summary.csv`, `track_report.json` |
+| Shots | `shots.py` (+ `shots_detect.py`, `shots_fit.py`, `shots_fastfit.py`, `shots_gpu.py`, `shots_verify.py`) | video, calibration, tracks, overlay summary | `launches.csv` (one row per detected ball flight: launch frame, launcher slot or candidates, target `own_hub` / `pass` / `unknown`, fit), `shooting.csv` (six rows per frame: shooting flag, launch rates), `shots_summary.csv`, `shots_report.json` |
+| Fuel | `fuel.py` (+ `fuel_validate.py`, `fuel_plot.py`) | overlay, launches, shooting, tracks, robot summary | `fuel_timeline.csv`, `fuel_alliance_timeline.csv` (counter = robots + human player + unattributed), `robot_fuel.csv` (robot x period), `alliance_fuel.csv`, `scouting_summary.csv` / `.md` (one row per team), `fuel_report.json`, `fuel.png` |
+| Review | `render.py` | tracks, overlay, video (+ shooting and fuel outputs) | `review.mp4`, `paths.png`, `heatmaps.png`, `zones.png` |
+| Dashboard export | `dashboard_export.py` | the files above | `data/dashboard/<match>/meta.json`, `frames.json` (see [dashboard/README.md](../dashboard/README.md)) |
+
+Display units: everything people read (review video, figure titles, `scouting_summary.md`, the dashboard) shows
+speeds in ft/s and distances in feet; data files, the tracker and the field model stay in metres (conversion in
+`src/frc_tracker/units.py` and `dashboard/js/data.js` only).
+
+Field coordinates are the WPILib blue-origin frame: x = 0 at the blue alliance wall, +x toward red (54.3 ft,
+16.541 m), y = 0 at the far guardrail (scoring-table side), 26.5 ft (8.069 m) at the near guardrail. Top-down
+figures are drawn as the camera sees the field: red end on the left, far side at the top.
+
+## Per-match inputs: `match.json`
+
+Each match folder `data/out/<match>/` can hold a `match.json`. The batch runner writes it (`batch prepare`); for a
+single match it can come from The Blue Alliance:
+
+```sh
+uv run python -m frc_tracker.tba match-input <event_key> <short match key>   # e.g. 2026onwat qm27
+```
+
+This writes `event_key`, `teams` and `official` (an existing file is only compared with TBA and given missing keys,
+never overwritten). Keys:
+
+- `teams`: `{"red": [...], "blue": [...]}` from the schedule. The score-bar reading of team numbers is only a
+  cross-check against it (a mismatch is recorded as `teams_check` in `overlay_summary.json`).
+- `official`: results-screen fuel per alliance and period. Optional; without it the bar-against-official note in
+  the fuel report is skipped.
+- `event_key`: the TBA event key. Read by the dashboard export (links, official result, per-period fuel) and by the
+  offseason filter.
+- `youtube_id`, `youtube_offset_s`: optional, dashboard only. By default the dashboard plays the TBA video whose
+  YouTube title contains "Full Field"; `youtube_id` overrides that choice, and `youtube_offset_s` (seconds, default
+  0) is added when the YouTube upload is not the same cut as the local file.
+- `calibration_from`: a match filmed from the same camera position. `run` reuses that calibration only if the hub
+  AprilTags land within 2 px of their projections and the image shift is under 1 px, and writes
+  `calibration_overlay.png` to look at; otherwise it stops and the camera needs its own fit.
+- `slot_teams`: optional, fixes which team is R1..B3. Without it slots follow start positions, which can swap two
+  slots when two robots start level.
+- `detect_band`: optional `[y0, y1]`, the image rows the detector scans (see "Detector").
+
+## Calibration
+
+The camera model is a Kannala-Brandt fisheye with a 6-DoF pose, fitted by robust least squares to field features
+with known 3D positions (hub AprilTag corners, wall tags, tower uprights, guardrail top rails, floor edges and the
+centre line). Pixel picks live in `data/out/<match>/landmarks.json`.
+
+- Hand fit of a new camera position: pick landmarks into `landmarks.json` (`field_landmarks.py`), then
+  `uv run python -m frc_tracker.field --match <id>`, and look at `calibration_overlay.png`.
+- Reuse for the same camera: `calibration_from` in `match.json`, or
+  `uv run python -m frc_tracker.field --match <id> --reuse-from <match>`.
+- Automatic fits are made by the batch runner (below).
+
+Measured on `qm31` (hand fit): 171 landmark constraints (26 points, 145 line samples); held-out (leave-one-out)
+error RMS 0.84 px (max 3.3 px), about 1.4 in (0.035 m) on the field (far half 2.0 in, near half 0.6 in). The
+architecture page records hand-picked fits at 0.7 to 0.8 px residual.
+
+## Detector
+
+`data/work/models/robot_pose.pt` is version 3 (installed 2026-12-04): YOLO11s-pose from the COCO weights, two
+classes (red robot, blue robot) and one keypoint at the bumper-ring centre, trained 30 epochs on the Mac
+(about 3.5 h). Training set: 4,740 tiles of 640x320 px from the two development matches plus about 140 to 150
+hand-labelled frames from each of eight more venues. Run at the native pixel scale (image size 1920) on a band of
+the field view, with a confidence threshold of 0.01 on purpose: the tracker knows there are exactly six robots.
+
+On a frozen test set of 143 frames and 664 robots (three venues held out of training entirely), at confidence 0.3
+(source: the architecture page):
+
+| | v2 recall | v3 recall | v2 precision | v3 precision |
+|---|---|---|---|---|
+| Held-out venues | 0.384 | 0.832 | 0.876 | 0.856 |
+| Training venues | 0.610 | 0.921 | 0.851 | 0.919 |
+| Development match `qm27` | 0.912 | 0.962 | 0.960 | 0.962 |
+| Development match `qm31` | 0.874 | 0.930 | 0.949 | 0.930 |
+
+Frames with all six robots detected over a whole match rose from 6.7% to 51.0% at McMaster and from 1.1% to 44.6%
+at Humber.
+
+Speed: about 31 ms per frame on the Mac (160 to 210 s per match); on the Linux PC's GPU, after tuning, 15.3 s per
+match for one match and a median of 16 to 20 s per match inside whole-event runs.
+
+- Band: optional `"detect_band": [y0, y1]` in `match.json` sets the rows; without it the default rows 176-496 are
+  used, unless `--band-from-calibration` (or `FRC_DETECT_BAND=calibration`, the batch runner's default) derives the
+  rows from the match's calibration (`detect.band_rows`).
+- Device and speed options (`--device`, `--fast`, `--cudnn`, `--half`, `--batch`, `--prefetch`, or the
+  `FRC_DETECT_*` variables; see `detect.py`) only change behaviour on a CUDA/ROCm GPU; on the Mac the defaults are
+  unchanged (MPS, batch 8, FP32).
+- Two GPU runs of the same match differ in the fourth decimal of about 0.3% of confidence values; compare runs from
+  the same detections when byte-identical outputs matter.
+- Older weights are kept beside it as `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to
+  `robot_pose.pt` and re-run `detect` and later stages with `--force`.
+
+### Adding a match's frames to training
+
+1. Run the pipeline on the match with the current detector, including identities.
+2. Blind evaluation labels first: pick about 24 to 36 frames spread over the match and label every robot into
+   `data/work/<match>/detect/eval_labels.json` before training.
+3. Pick training frames at least 47 frames from every evaluation frame, favouring what the detector gets wrong
+   (near side, occlusion, crowds, wrong alliance, people). Pseudo-label them from `tracks.csv` matched boxes, then
+   check every frame on gridded crops and fix boxes, alliances and missing robots
+   (`data/work/<match>/detect/train_labels_src.py`). Do not train on unchecked pseudo-labels.
+4. `uv run python -m frc_tracker.detect_train background --match <match>` (if there is no `bg_full.png`), then
+   `dataset` and `train` with `--base data/work/models/robot_pose.pt --no-install` (commands in the
+   `detect_train.py` docstring).
+5. `uv run python -m frc_tracker.detect_eval --compare old.pt new.pt` on every match's evaluation labels; install
+   only if no match is worse.
+6. Re-run `detect` and later stages with `--force` and re-check identities. The appearance cache
+   (`data/work/<match>/track/appearance.npz`) is rebuilt automatically when it no longer matches the detections.
+
+## Tracking
+
+`track.py` turns detections into exactly six tracks (three red, three blue) in field metres:
+
+1. Bumper points are mapped to the field; off-carpet points, duplicates and fixed-pixel false positives are
+   dropped.
+2. Detections are linked into short, conservative tracklets that end wherever robots meet.
+3. One integer program (`track_milp.py`) stitches tracklets into six chains, using motion, alliance colour, a
+   colour-histogram appearance cost (`track_appearance.py`) and the team reads as hard constraints.
+4. A Kalman filter and smoother in field metres fills gaps; frames with no assigned detection are `coasted`.
+
+Team numbers enter only through reads: `bumper_reads.json` (manual reads) and, with automatic identity on,
+`auto_reads.json`. Without either, slots have no team (labels show `R1`..`B3`). See [identity.md](identity.md).
+
+## Shots and fuel: method in brief
+
+- **Shots** (`shots.py` docstring): moving yellow pixels are linked into image tracks, and each track is fitted in
+  3D as a ballistic flight launched from one of the six tracked robots, a human player behind the alliance wall at
+  the outpost, or the hub itself (balls falling out); a flight whose descent passes the robot's own hub opening is
+  `own_hub`. A launch is attributed only when one robot explains it clearly better than the others; otherwise
+  `candidates` lists the robots that fit about equally well.
+- **Fuel** (`fuel.py` docstring has the exact model): each unit increase of an alliance's fuel counter is shared
+  among the alliance's robots and its human player in proportion to their detected own-hub launches in the
+  plausible launch window, weighted by the lag distribution between a launch and the counter increase. The lag is
+  a gamma distribution fitted per match (on `qm31`: median 2.73 s, 5-95% 1.5-4.6 s, window 1.1-5.7 s; about 1 s of
+  flight plus the hub's own counting delay). Balls with no evidence in their window are `unattributed`. Balls are
+  handed out as integers so every frame and period sums exactly. Balls the counter already shows at match start
+  count as an increase at that frame (since 2026-12-05).
+- **Range**: `fuel_low` and `fuel_high` are the minimum and maximum over named alternative assumptions, each
+  computed in full: raw detected rates; per-robot or per-stream-density efficiency; launches of robots with
+  unreliable hub shooting kept; unassigned launches ignored; lag -/+0.5 s; teleop human-player launches given to
+  the robot nearest the outpost. The best estimate uses one efficiency per alliance, treats launches of robots that
+  failed the hand-label precision check as false (`LOWPREC`, only when `shots/truth.json` labels exist), splits
+  candidates, and uses the fitted lag.
+- Periods in `robot_fuel.csv` are by estimated launch time (auto includes the disabled transition, which matches
+  the official auto fuel); `fuel_timeline.csv` is cumulative in counter time.
+- "Wasted" hub launches: own-hub launches whose expected counting time falls when the hub cannot count (arrow off
+  for more than the 2.8 s counting tail measured on the counter). Launches whose balls would be counted after the
+  buzzer are listed separately (`after_buzzer_hub_launches`).
+
+Passes and dead time on the site are not computed by these stages: they come from separate analyses over the
+launch and track files (`dashboard_extras.py` joins them; definitions in [architecture.md](architecture.md)).
+
+### Faster shots and overlay paths (opt-in)
+
+Off by default (the Mac and any run without these variables use the original code). Set them in the environment
+of `batch run`; the stages read them themselves.
+
+- `FRC_SHOTS_FAST=1` (= `fit,batch,link,prefetch,cc`; `blobs` may be added): stacked least-squares fits
+  (`shots_fastfit.py`), batched fits after linking, an array track linker and background video decoding. Same model
+  and decisions: on `qm31` and `2026onham_qm22` every shots and fuel output is byte-identical to the original path.
+  `qm31` 156 s to 46 s, `2026onham_qm22` 106 s to 37 s on the PC with one worker.
+- `FRC_SHOTS_DEVICE=cuda` (with `FRC_SHOTS_FAST`): the batched fits on the GPU with torch (float64, outputs still
+  byte-identical; 35 s and 32 s). `torch-cpu` runs the same code on the CPU for testing. `FRC_SHOTS_GPU_ROWPOINTS`
+  and `FRC_SHOTS_GPU_BATCH` size the GPU work.
+- `FRC_OVERLAY_FAST=1`: the score-bar reader reuses the previous result when a region's pixels are byte-identical
+  to the previous frame's; outputs identical.
+
+## Automatic team identification
+
+Off by default in the code: without `FRC_IDENTITY_AUTO`, `tracks.csv`, `identities.json` and `robot_summary.csv`
+are byte-identical to the manual-reads path. Every match on the site was run with it on; see
+[identity.md](identity.md) for the method and its measured accuracy.
+
+```sh
+FRC_IDENTITY_AUTO=1 uv run frc-tracker run <match>         # identify runs before track; track uses the reads
+uv run frc-tracker identify <match> [--force]              # the reading stage alone -> auto_reads.json
+uv run frc-tracker track <match> --force --auto-identity   # same as FRC_IDENTITY_AUTO=1 for this command
+```
+
+- `identify`: crops of every detection with confidence at least 0.3 on every 10th match frame, windows of the
+  bumper band enlarged 3x, and for each window the recogniser's score of each of the match's six team numbers
+  (closed set), minus that number's median over the match. Crops whose best team beats the second best of its
+  alliance by a margin of at least 10 become automatic reads in `auto_reads.json`; every scored crop goes to
+  `auto_read_scores.csv`. It never writes `bumper_reads.json`.
+- `track` with the option on: automatic reads become constraints like manual reads; manual reads win where both
+  exist. Slots still unnamed after elimination get a vote fill from confident crops (margin at least 4).
+  `identities.json` methods: `bumper_read` (manual), `auto_read`, `elimination`, `fill`. `identity.json` lists per
+  slot how it was named and per alliance whether it needs a check (`needs_check` with reasons).
+- Appearance cost with automatic identity (`FRC_IDENTITY_APP`, default `q95`): a team without reads gets a fixed
+  colour distance at the 95th percentile of read tracklets' distances to their own team (it was the 75th, which let
+  an unread team take another robot's track for 11 s in `2026onham_qm22`).
+- Settings: `FRC_IDENTITY_WINDOWS` (`all` = band + 8 windows; `few4` = 4 windows, about 44% of the GPU work,
+  the batch default), `FRC_IDENTITY_STEP` (10), `FRC_IDENTITY_MARGIN` (10), `FRC_IDENTITY_FILL_MARGIN` (4),
+  `FRC_IDENTITY_MIN_BOX_W`, `FRC_IDENTITY_MAX_OVERLAP`, `FRC_IDENTITY_DEVICE`, `FRC_IDENTITY_BATCH` (48),
+  `FRC_IDENTITY_MODEL`; the same names as flags of `python -m frc_tracker.identity`.
+- Speed: `FRC_IDENTITY_FAST=1` shares each image's encoder states among the six candidates (same reads up to FP16
+  rounding; ten McMaster matches 873 s to 647 s). The batch runner turns it on by default. `FRC_IDENTITY_CASCADE`
+  is faster still but loses reads exactly where robots are hard to read and is not recommended.
+- Current reader ("version C", switches added 2026-12-09, off by default in the code):
+  `FRC_IDENTITY_ADAPTER=<checkpoint>` loads the fine-tuned low-rank adapter on top of the pretrained recogniser, and
+  `FRC_IDENTITY_ENDVIEW=1` adds reads from the two end-camera views (`identity_endview.py`), tied to tracked robots
+  through a previous run's tracks (`FRC_IDENTITY_ENDVIEW_TRACKS=<out root>`, default the match's own `tracks.csv`).
+  All 727 site matches were re-run from the identity stage with both on (margin 10, `few4`,
+  `FRC_IDENTITY_FAST=0`); the architecture page dates the finished rerun 10 Dec 2026. The adapter checkpoint is a
+  model file and is not in the repository.
+- Batch runner: `batch run ... --identity` (or `FRC_IDENTITY_AUTO=1`) adds `identify` between `detect` and `track`,
+  in the same long-lived GPU process right after that match's detection. It defaults `FRC_IDENTITY_WINDOWS` to
+  `few4`, `FRC_IDENTITY_FAST` to 1 and `HF_HUB_OFFLINE` to 1 (no model downloads). A failed identify stops the
+  match (`failed:identify`). Verdicts: `ok_auto_identity`, or `needs_identity_check` with the alliance reasons as
+  flags; `status.csv` gains `named_by` (for example `AAEAAF`: H/A/E/F = manual read / automatic read / elimination
+  / fill).
+
+## Running a whole event
+
+`frc_tracker/batch.py` runs every stage over many matches, unattended and resumable, without review videos.
+
+```sh
+uv run python -m frc_tracker.batch prepare 2026onham --quals-only    # match.json per video (fills missing keys only)
+uv run python -m frc_tracker.batch run 2026onham --quals-only        # all stages; re-run to resume or retry
+uv run python -m frc_tracker.batch run 2026onham --identity          # with automatic team identification
+uv run python -m frc_tracker.batch status 2026onham                  # verdicts and timings
+uv run python -m frc_tracker.batch approve-calibration 2026onham_qm40 --by "<who checked the fit>"
+```
+
+(`uv run frc-tracker batch ...` is the same.) Videos are read in place from the NAS archive
+(`<nas>/<event_key> - <name>/<tba_match_key>.<ext>`; `--nas` or `FRC_NAS_DIR`). Nothing is written to the NAS.
+Teams and official fuel come from the cached files in `data/tba/`; the batch makes no network requests and needs no
+TBA key. Offseason events (TBA event type) are skipped by `prepare`, `run`, the export and the season totals;
+`FRC_INCLUDE_OFFSEASON=1` includes them again.
+
+How one `batch run` is organised: CPU stages run in a pool of worker processes, and detection (plus identification
+when it is on) runs in one long-lived GPU process that keeps the models loaded.
+
+```mermaid
+flowchart LR
+  subgraph cpu1["CPU workers, before the GPU"]
+    pre["precheck"] --> ov["overlay"] --> cal["calibration"]
+  end
+  subgraph gpu["One GPU process"]
+    det["detect"] --> idf["identify, with --identity"]
+  end
+  subgraph cpu2["CPU workers, after the GPU"]
+    trk["track"] --> sh["shots"] --> fu["fuel"] --> fig["figures"] --> ex["export"] --> tr["trim"]
+  end
+  cal --> det
+  idf --> trk
+  ex --> dash[("data/dashboard/")]
+```
+
+- Match ids are full TBA keys (`2026onham_qm22`). `--matches a b c` runs a list; `--until STAGE` stops early (for
+  example `--until calibration` runs only the CPU stages up to the calibration decision); `--from STAGE` and
+  `--force` re-run on purpose; `--dry-run` lists what would run. Re-running skips stages recorded ok, retries
+  failed ones and re-runs everything downstream of a re-run stage.
+- `--workers N` CPU processes (default 3; tracking needs up to about 1 GB each). Use `--workers 1` on a laptop.
+- Per match: `data/out/<match>/status.json` (stage status, seconds, traceback tail, metrics) and
+  `data/work/<match>/batch/log.txt`. Per event in `data/work/batch/events/<event>/`: `status.jsonl`, `status.csv`,
+  `cameras.json` (matches sharing a camera position), `videos.csv`, `batch.log`.
+- Verdicts: `ok_no_identity`, `ok`, `ok_auto_identity`, `needs_identity_check`, `needs_calibration_review`,
+  `needs_calibration`, `layout_unsupported`, `no_bar`, `failed:<stage>`, `interrupted:<stage>` (re-run to resume),
+  `incomplete:<stage>`.
+- `--trim light` (default) stores `identity_sheet` as JPEG and removes tracker scratch; `appearance.npz` is kept.
+- Dashboard JSON is exported per match into `data/dashboard/` of the machine running the batch (`FRC_DASH_DIR`
+  redirects it; `--no-export` skips it). `FRC_OUT_DIR`, `FRC_WORK_DIR` and `FRC_VIDEO_DIR` redirect the output,
+  work and local video folders.
+
+Processing time, measured on the Linux PC: about 80 to 90 s per match as batch throughput with about three matches
+in flight; one match alone takes about 160 s of stages, about 180 s end to end. The target is about one match
+length (roughly 160 s) per match.
+
+### Calibration in the batch
+
+- A calibrated match of the same event is reused when its check passes (hub tags within 2 px, image shift under
+  1 px). Trusted roots (hand fits and approved automatic fits) are tried first, then unapproved automatic fits, up
+  to `--max-reuse-candidates`. A hub tag seen in fewer than 3 of the sampled frames is ignored.
+- The image shift is the phase correlation of a median of up to 40 match-time frames against the source's
+  `reference_field.png`. (Until 2026-12-05 it used the first seconds of the video, which refused matches whose
+  broadcast opens on the stands.)
+- Otherwise a fresh automatic fit is made. When the event has a trusted fit, the new fit is pinned to it: camera
+  centre, lens distortion, aspect and principal point are held and only aim and zoom are fitted
+  (`landmarks.json` `pin`, `calibration.json` `pinned_to`). Without one (the first fit of an event),
+  `field_landmarks.build_auto` searches camera distance and height and keeps the camera that explains the most
+  traced field-line samples.
+- Every new fit goes through `field.check_camera` (plausible height, distance, focal length, residual, at least half
+  the field in view, a one-to-one field-to-image mapping). A refused fit writes `calibration_refused.json` and no
+  `calibration.json`; if every try is refused the verdict is `needs_calibration`.
+- New automatic fits are flagged `needs_calibration_review` until someone looks at `calibration_overlay.png` and
+  runs `approve-calibration`. `--by "<text>"` records who looked (`approved_by`, default `"person"`), carried into
+  `cameras.json` and each reusing match's `status.json`, so a report can tell who checked a fit. Many fits on the
+  site were checked by a Claude agent and are recorded that way.
+- `--max-auto-calibrations N` (default 6) caps fresh fits per event; an event whose camera is re-aimed often needs
+  more. `--no-auto-calibration` stops such matches instead; `--redo-calibration` re-decides reused and automatic
+  fits.
+
+Score-bar timing without the transition graphic: when the timer goes from the auto countdown straight into the
+teleop countdown, teleop start comes from the median of the first 10 teleop countdown changes, and
+`overlay_summary.json` gets `teleop_start_note`. In those matches the auto and teleop fuel split is unreliable.
+
+## Running a match or event at a new venue
+
+The code runs on any video with the same broadcast layout, but several inputs were tuned on the development
+matches:
+
+- **Score bar**: region rectangles and digit templates (`overlay.py`, `overlay_templates.py`) come from one
+  broadcast. A different graphic or resolution needs new rectangles and templates; check against a few hand-read
+  frames (`overlay_eval.py`). The `teams` cross-check in `match.json` reports misread team numbers.
+- **Detector**: version 3 has seen nine venues; check a new one with `detect_eval.py` on labelled frames not used
+  for training, and add frames if it falls short ("Adding a match's frames to training").
+- **Calibration**: per camera position; the batch reuses, pins or fits automatically, and a first fit at a new
+  venue needs a check.
+- **Team identities**: automatic reads (above), with `identity.json` saying which alliances need a check.
+  Manual reads can be added to `data/out/<match>/bumper_reads.json` (crops:
+  `uv run python -m frc_tracker.track_identity --match <id> --crops`), then re-run `track` and later stages with
+  `--force`.
+- **Shots**: colour thresholds, the human-player and hub-exit hypotheses and outpost positions were tuned on
+  `qm31`. Labelled one-second clips in `data/work/<match>/shots/truth.json` let `shots_report.json` measure
+  precision per robot; without them the fuel stage cannot tell which robots' launches are unreliable and keeps all
+  of them.
+- **Fuel**: the lag kernel, efficiencies and counting tail are refitted per match from the counter.
+
+## `data/` layout
+
+`data/` is git-ignored and not in the repository.
+
+```
+data/videos/<match>.<ext>        local match videos (the batch reads the NAS archive instead)
+data/out/<match>/                stage outputs (table above) and per-match inputs:
+                                 match.json, landmarks.json, bumper_reads.json, status.json
+data/work/<match>/overlay/       ground truth and debug crops for the score-bar reader
+data/work/<match>/field/         calibration crops
+data/work/<match>/detect/        hand labels (train_labels*, eval_labels*), YOLO dataset, training run
+data/work/<match>/identity/      raw window scores of the bumper reader
+data/work/<match>/track/         caches (appearance features), debug sheets
+data/work/<match>/shots/         shot-detector labels (truth.json), evaluation and debug images
+data/work/<match>/fuel/          eye checks of two-shooter windows (eye_checks.json)
+data/work/batch/events/<event>/  batch status, cameras.json, logs
+data/work/models/                detector weights (robot_pose.pt is the one detect.py loads)
+data/tba/                        cached Blue Alliance API answers (teams, schedule, results, videos)
+data/statbotics/                 cached Statbotics answers
+data/youtube/oembed.json         cached YouTube titles for the "Full Field" video choice
+data/analysis/                   per robot-match passes and dead time (robot_match_extras_v1.csv)
+data/dashboard/                  exported site data (meta.json, frames.json per match, index, season files)
+```
+
+## Measured accuracy on the development matches
+
+These measurements are from `qm31` (and `qm27` where named), with the v2 detector and manual bumper reads: one
+venue, one camera. Larger checks over the site's matches are on the [architecture page](architecture.md) and in
+[identity.md](identity.md).
+
+- **Score bar**: 36 hand-read frames; all 12 fields correct in 36 of 36. No unreadable frames in auto, transition
+  or teleop.
+- **Tracking** (`track_report.json`): position against 214 hand-labelled robots, median 10.7 px / 0.9 ft (0.27 m),
+  90th percentile 23.0 px / 2.5 ft (0.76 m). Detected share per robot 0.675 to 0.908; longest coasted gaps 9.6 s
+  and 5.0 s. Maximum speed 14.7 ft/s (4.49 m/s); no frames outside the field. `tracks.csv` is byte-identical between
+  runs with the same code and inputs.
+- **Identity with manual reads**: splitting the reads into two halves and stitching with one half put the other
+  half's reads on the right robot 56 of 57 and 46 of 47 (none on a wrong robot).
+- **Shots** (42 one-second clips labelled by eye): robot-clip "shooting" precision 0.548, recall 0.773 overall.
+  R2 and B3 mostly push balls and defend next to a hub; their detected launches are mostly balls bouncing off or
+  falling out of the hub. Every clip labelled and detected as hub shooting was called `own_hub` (33 of 33); the 4
+  labelled pass clips were not detected as passing. Balls detected per ball counted by hand (8 clips): 1.0 to 1.2
+  for three robots at their hubs, 0.39 for one dense stream.
+- **Against the score bar**: detected hub launches red 445 against a counter of 463, blue 398 against 547; best
+  lag 2.6 to 2.7 s, correlation 0.78 (red) and 0.84 (blue).
+- **Fuel**: alliance totals are exact by construction. Solo-shooter windows: 6 windows, 51 counted balls, share
+  given to the true shooter 0.984 pooled (lowest window 0.83). Two-shooter windows judged by eye from long-exposure
+  composites: mean absolute difference 0.054 in share, largest 0.11.
+
+## Known limits
+
+- Robots near the near guardrail are often hidden behind people at the field edge; their positions are then
+  coasted. Coasted positions are estimates across detection gaps, not observations; the review video and the site
+  draw them hollow or dashed.
+- When robots touch, the detector often draws one box around two robots, and launches there can be left ambiguous.
+- Very low-confidence detections on people at the field edge can capture a coasting track (in `qm31` a robot's
+  track was put on the red human player for about 2.5 s, and some of the human player's throws were credited to
+  that robot).
+- Identity is the main weakness: a robot that is never read is named by elimination or a vote, and two alliance
+  partners can exchange tracks where their paths cross. See [identity.md](identity.md).
+- Per-robot fuel is an estimate with a range; alliance totals come from the score bar. When two partners shoot
+  together the split follows their detected launch counts, so a robot whose stream is undercounted can lose balls to
+  a partner. Per-robot fuel away from the development matches has no labelled shots to check it against.
+- The software does not see every launch or every pass. On ten truth-set matches labelled by a Claude agent
+  (7 Dec 2026) it saw 31 of 49 labelled launches; `pass` rows in `launches.csv` are unreliable in existence, launcher and landing zone.
+- Robots defending or pushing next to a hub get false launches (balls bouncing off or falling out of the hub).
+- Human-player launches are inferred from where a flight starts; near the outpost some human-player balls may be
+  robot fuel and the reverse.
+- The score bar stops counting at the buzzer, so official totals are higher than the bar. Those balls are not
+  attributed to anyone.
+- Score-bar points other than fuel are not split per robot.
+- Frozen or repeated video (the broadcast clock stops) looks like stopped robots; dead time leaves those stretches
+  out, other per-robot numbers do not.
+- Tracks start at match start; the pre-roll of the video shows no robots.
