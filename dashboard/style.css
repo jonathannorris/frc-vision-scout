@@ -414,6 +414,24 @@ h2 .small { font-weight: 400; margin-left: 6px; }
 .idmark { display: inline-block; margin-left: 3px; min-width: 14px; height: 14px; line-height: 14px; border-radius: 7px;
   font-size: 10px; font-weight: 700; text-align: center; vertical-align: super; cursor: help; }
 .idmark.auto { background: var(--text-3); color: #111; }
+/* a team that did not play (tracker no-show rule): said in words, no numbers */
+span.dnp { display: inline-block; margin-left: 4px; padding: 0 5px; border: 1px dashed var(--text-3); border-radius: 4px;
+  font-size: 11px; font-weight: 600; line-height: 16px; color: var(--text-2); white-space: nowrap; vertical-align: 1px; }
+.dnp-sup { font-size: 9px; font-weight: 700; letter-spacing: 0.03em; color: var(--text-2); margin-left: 2px; white-space: nowrap; }
+.dnp-note { margin: 8px 0 2px; color: var(--text-2); font-size: 13px; line-height: 1.45; }
+.scard.absent, .acard.absent { opacity: 0.85; }
+.dnp-why { margin: 4px 0 0; font-size: 12px; }
+.dnp-why summary { cursor: pointer; color: var(--text-2); }
+.dnp-why p { margin: 4px 0 0; line-height: 1.4; overflow-wrap: anywhere; }
+.pick.dnp { opacity: 0.6; border-style: dashed; }
+.pick.dnp .pk-t { text-decoration: line-through; }
+.pk-dnp { font-size: 9px; font-weight: 700; letter-spacing: 0.03em; margin-left: 2px; }
+.mc.dnp a { text-decoration: line-through; }
+.sb-teams a.dnp-team { text-decoration: line-through; }
+.mc.dnp { opacity: 0.75; }
+@media (max-width: 480px) { .mc .dnp-sup { display: none; } }
+.mr-x .xn.dnp { color: var(--text-2); font-style: italic; }
+tr.absent td { color: var(--text-2); }
 .team-unknown { font-style: italic; font-weight: 500; color: var(--text-2); }
 .team-unknown small { font-size: 0.7em; font-weight: 400; letter-spacing: 0.02em; }
 /* team numbers and names link to the team's page in the Teams view (#/team/N); TBA keeps a small labelled link */

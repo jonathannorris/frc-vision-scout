@@ -51,6 +51,8 @@ def read_votes(match_id: str, tr: pd.DataFrame, reads: list[dict]):
             if (s[0] == "R") != (al == "red"):
                 continue
             row = idx.loc[(r["frame"], s)]
+            if row.status == "absent":   # no-show slot (track_noshow.py): no robot to vote for
+                continue
             cand.append((float(np.hypot(row.u_px - r["u"], row.v_px - r["v"])), s, row.status))
             if row.status == "detected" and row.x0 <= r["u"] <= row.x1 and row.y0 <= r["v"] <= row.y1:
                 inbox.append((float(np.hypot((row.x0 + row.x1) / 2 - r["u"], (row.y0 + row.y1) / 2 - r["v"])),
@@ -75,11 +77,12 @@ FLAG_THIN_ROBOTS = 2     # ... and an alliance with at least this many thinly re
 FLAG_FILL_MARGIN = 5     # a vote fill whose best assignment beats the next by fewer votes than this is flagged
 FLAG_CONFLICT_READS = 2  # a slot carrying at least this many automatic reads of another team is flagged
 NAMED_BY = {"bumper_read": "hand_read", "auto_read": "auto_read", "elimination": "elimination", "fill": "fill",
-            "override": "override", "unassigned": "unassigned"}
+            "override": "override", "unassigned": "unassigned", "absent": "absent"}
 
 
 def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_paths: dict,
-                      read_team: dict, reads: list[dict], tracks, auto: dict | None = None) -> dict:
+                      read_team: dict, reads: list[dict], tracks, auto: dict | None = None,
+                      absent: dict | None = None) -> dict:
     """slot_team: team of the chain the stitcher gave each slot; read_team: tracklet -> team (reads).
     method 'bumper_read'  the slot's chain contains tracklets with bumper reads of that team
            'auto_read'    (automatic identity only) idem, but every such tracklet was labelled by automatic reads
@@ -89,13 +92,24 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
                           remaining teams that most confident read crops along the slots vote for
            'unassigned'   otherwise (team left empty)
            'override'     identities_override.json
+           'absent'       the no-show rule (track_noshow.py) judged the team absent: the slot has no robot, keeps the
+                          team number, and carries "absent": true and the rule's reason
+    absent: {slot: {"team", "reason"}} for such slots (None or empty: none).
     auto (automatic identity on): identity.load_auto() result plus "read_source" {tracklet: 'hand'|'auto'}; then
     the result also carries "_automatic" (written by track.py to identity.json)."""
     votes, unused = read_votes(match_id, tr, reads)
     src = (auto or {}).get("read_source") or {}
-    named = ("bumper_read", "auto_read")
+    absent = absent or {}
+    named = ("bumper_read", "auto_read", "absent") if absent else ("bumper_read", "auto_read")
     out = {}
     for s in SLOTS:
+        if s in absent:
+            out[s] = {"alliance": "red" if s[0] == "R" else "blue", "team": int(absent[s]["team"]), "method": "absent",
+                      "absent": True, "chain_team": None, "read_labelled_tracklets": 0, "read_frames": [],
+                      "frames_on_read_tracklets": [], "conflicting_read_votes": [],
+                      "absent_basis": absent[s].get("basis"), "absent_note": absent[s].get("note"),
+                      "note": "did not play: " + absent[s]["reason"]}
+            continue
         al = "red" if s[0] == "R" else "blue"
         lab = [t for t in slot_paths[s] if t in read_team]
         frames = sorted({f for t in lab for f in tracks[t]["frames"]})
@@ -118,6 +132,8 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
             out[s]["chain_team"] = None
     for s in SLOTS:
         o = out[s]
+        if o["method"] == "absent":
+            continue
         if o["method"] == "unassigned":
             mates = [m for m in SLOTS if m[0] == s[0] and m != s]
             if all(out[m]["method"] in named for m in mates):
@@ -196,6 +212,7 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
         a_ok = [x for x in av[s] if x["team"] == o["team"]]
         a_bad = [x for x in av[s] if x["team"] != o["team"]]
         slots_out[s] = {"team": o["team"], "named_by": NAMED_BY.get(o["method"], o["method"]),
+                        **({"absent": True} if o.get("absent") else {}),
                         "hand_reads": hand_ok, "auto_reads_agreeing": len(a_ok), "auto_reads_conflicting": len(a_bad),
                         "auto_conflicting_frames_teams": [[x["frame"], x["team"]] for x in a_bad][:20],
                         "confident_reads": hand_ok + len(a_ok),
@@ -203,6 +220,15 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
     for al, pre in (("red", "R"), ("blue", "B")):
         slots = [f"{pre}{i}" for i in (1, 2, 3)]
         reasons = []
+        ns = (auto.get("no_show") or {}).get(al) or {}
+        played = [s for s in slots if not slots_out[s].get("absent")]
+        if ns.get("decision") == "empty":
+            alliances[al]["no_show"] = {"absent_team": ns["absent_team"], "basis": ns.get("basis"),
+                                        "note": ns.get("note"), "reason": ns["reason"], "evidence": ns["evidence"]}
+        elif ns.get("decision") == "flag":
+            reasons.append(ns["reason"])
+            alliances[al]["no_show"] = {"possible": True, "evidence": ns["evidence"]}
+        slots = played
         thin = [s for s in slots if slots_out[s]["confident_reads"] < FLAG_MIN_READS]
         if len(thin) >= FLAG_THIN_ROBOTS:
             reasons.append(f"few_reads: {', '.join(thin)} have < {FLAG_MIN_READS} confident reads")

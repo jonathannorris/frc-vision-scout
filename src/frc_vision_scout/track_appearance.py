@@ -159,7 +159,7 @@ def pick_sheet_frames(tr: pd.DataFrame, slot: str, n: int = 10, min_sep_m: float
     others = [o for o in tr.slot.unique() if o != slot]
     dx = np.stack([pos["x_m"][o] - pos["x_m"][slot] for o in others], 1)
     dy = np.stack([pos["y_m"][o] - pos["y_m"][slot] for o in others], 1)
-    nearest = pd.Series(np.sqrt(dx ** 2 + dy ** 2).min(1), index=pos.index)
+    nearest = pd.Series(np.nanmin(np.sqrt(dx ** 2 + dy ** 2), 1), index=pos.index)  # NaN: a no-show slot
     ok = s[(s.status == "detected") & (s.det_conf >= min_conf) & (nearest.reindex(s.index) >= min_sep_m)]
     if len(ok) < n:
         ok = s[(s.status == "detected")].copy()

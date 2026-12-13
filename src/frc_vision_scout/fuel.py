@@ -260,6 +260,8 @@ def contributions(inp: Inputs, cfg: Config) -> pd.DataFrame:
             al, f = df.alliance.iat[i], int(df.frame.iat[i])
             ox, oy = HP_XY[f"HP_{al}"]
             cand = [s for s in AL_SLOTS[al] if not (cfg.r2b3 == "false" and s in inp.lowprec)]
+            # a no-show slot (track_noshow.py) has no position (NaN) and cannot take the launch
+            cand = [s for s in cand if np.isfinite(inp.extra["xy"][s][f - inp.f0]).all()] or cand
             d = [np.hypot(*(inp.extra["xy"][s][f - inp.f0] - (ox, oy))) for s in cand]
             df.iat[i, df.columns.get_loc("src")] = cand[int(np.argmin(d))]
     if cfg.r2b3 == "false" and inp.lowprec:
@@ -835,6 +837,10 @@ def scouting_summary(inp: Inputs, rf: pd.DataFrame) -> pd.DataFrame:
             hub_launches_detected=int(t.hub_launches_detected), wasted_hub_launches=int(t.wasted_hub_launches),
             after_buzzer_hub_launches=int(t.after_buzzer_hub_launches),
             confidence=t.confidence, notes=notes))
+        if "absent" in rs.columns:   # only in matches where the no-show rule emptied a slot (track_noshow.py)
+            rows[-1]["absent"] = bool(r.absent)
+            if r.absent:
+                rows[-1]["notes"] = "did not play (no-show rule: robot not on the field); no track, no fuel"
     return pd.DataFrame(rows)
 
 

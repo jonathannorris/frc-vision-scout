@@ -1,0 +1,199 @@
+"""No-show rule for the robot tracker (see track.py): an alliance may have fewer than three robots.
+
+The tracker is a closed world: it builds one chain per scheduled team. When a team does not show up, the
+third chain is stitched from scraps (duplicate boxes of the other two robots, false positives) and the
+missing team's number lands on a phantom track. This module decides, from detector evidence only, when an
+alliance played with two robots and which scheduled team is missing.
+
+Evidence per alliance (match start to match end, detections with confidence >= COUNT_CONF, prepared the
+same way as for tracking; a detection counts for red when p_red >= 0.5, else for blue):
+  ge3   share of frames with at least three such detections of the alliance's colour
+  ge2   share of frames with at least two
+Evidence per team, from the first stitching (all six chains):
+  read      the team's chain carries a bumper-number read (hand or automatic)
+  share     share of frames from match start to the end frame where the chain has a detection
+
+Other evidence:
+  dq        the official record (The Blue Alliance cache, data/tba/event__<event>__matches.json, red.dq_team_keys /
+            blue.dq_team_keys; match.json "disqualified" overrides it) lists the team as disqualified. Strong support
+            for a no-show but not proof: a disqualified robot can still have played.
+  listed    data/out/<match>/no_show_checks.json names the team as not having played, with who checked it and when
+            (an agent or a person looked at the video). Read by track.py.
+
+Rule (tuned on official 2026 Ontario events, data/work/exp21_noshow_20261212, against eye checks of 66
+candidate alliances made by Claude agents, not a person), first match wins:
+  listed   the team is in no_show_checks.json: absent, whatever the detector says (basis "checked_list"; the
+           reason also records what the rule alone would decide).
+  empty    ge3 < EMPTY_GE3 and ge2 >= MIN_GE2 and exactly one team of the alliance has no read and that team's
+           chain has share < EMPTY_MAX_SHARE: that team is absent (basis "rule", or "rule_dq" when it is also
+           disqualified).
+  dq       exactly one team of the alliance is disqualified, it has no read, ge3 < FLAG_GE3, ge2 >= MIN_GE2 and the
+           weakest chain without a read has share < MAX_SHARE: the disqualified team is absent (basis "rule_dq").
+           This also settles which team is missing when two teams have no read.
+  flag     otherwise, ge3 < FLAG_GE3 and some team without a read has share < MAX_SHARE: tracking is left as
+           before and identity.json gets the reason "possible_no_show" (needs_check).
+  none     everything else (the tracker output is unchanged byte for byte).
+An absent team's chain is dropped and its alliance stitched again with two chains.
+Otherwise, two teams without reads never empty a slot: the rule does not guess which of them is missing.
+A robot that is on the field but rarely detected (dark bumpers, hidden behind a hub) can look like a
+no-show; the thresholds are set so that no robot the eye checks saw on the field was emptied.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+COUNT_CONF = 0.30   # detection confidence that counts as a robot seen
+EMPTY_GE3 = 0.010   # below this share of frames with three robots seen, the alliance may be short
+FLAG_GE3 = 0.045    # below this, an alliance with a weak unread chain is flagged for a person
+MIN_GE2 = 0.30      # two robots must be seen clearly (so a camera or detector failure does not empty a slot)
+MAX_SHARE = 0.35    # flag (and the disqualified-team rule): an unread chain detected in fewer than this share of frames
+EMPTY_MAX_SHARE = 0.30   # empty by the detector alone: the unread team's chain detected in fewer than this share
+LIST_FILE = "no_show_checks.json"
+ABSENT_STATUS = "absent"
+
+
+def alliance_presence(d: pd.DataFrame, m_start: int, m_end: int) -> dict:
+    """{alliance: {"ge3": share, "ge2": share, "frames": n}} from prepared detections d."""
+    out = {}
+    n = int(m_end - m_start + 1)
+    for al in ("red", "blue"):
+        isal = (d.p_red >= 0.5) if al == "red" else (d.p_red < 0.5)
+        dd = d[isal & (d.conf >= COUNT_CONF) & (d.frame >= m_start) & (d.frame <= m_end)]
+        c = dd.groupby("frame").size().reindex(range(m_start, m_end + 1), fill_value=0).to_numpy()
+        out[al] = {"ge3": round(float((c >= 3).mean()), 4) if n > 0 else 0.0,
+                   "ge2": round(float((c >= 2).mean()), 4) if n > 0 else 0.0, "frames": n}
+    return out
+
+
+def chain_share(dets: dict, m_start: int, f_end: int) -> float:
+    """Share of frames m_start..f_end where a chain (frame -> detection) has a detection."""
+    n = f_end - m_start + 1
+    return round(sum(1 for f in dets if m_start <= f <= f_end) / n, 4) if n > 0 else 0.0
+
+
+def _ints(v) -> set:
+    out = set()
+    for x in v or []:
+        try:
+            out.add(int(str(x).removeprefix("frc")))
+        except ValueError:
+            pass
+    return out
+
+
+def disqualified(info: dict, cache_dir: Path) -> dict:
+    """{alliance: {team, ...}} disqualified in this match by the official record: match.json "disqualified"
+    ({"red": [...], "blue": [...]}) when present, else the cached TBA event match list (read only; no key, no
+    request). Empty sets when neither has the match."""
+    if isinstance(info.get("disqualified"), dict):
+        return {al: _ints(info["disqualified"].get(al)) for al in ("red", "blue")}
+    mk, ek = info.get("tba_match_key"), info.get("event_key")
+    out = {"red": set(), "blue": set()}
+    if not (isinstance(mk, str) and isinstance(ek, str)):
+        return out
+    try:
+        c = json.loads((Path(cache_dir) / f"event__{ek}__matches.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        return out
+    for m in (c.get("data") if isinstance(c, dict) else None) or []:
+        if isinstance(m, dict) and m.get("key") == mk:
+            for al in ("red", "blue"):
+                out[al] = _ints(((m.get("alliances") or {}).get(al) or {}).get("dq_team_keys"))
+    return out
+
+
+def checked_list(path: Path) -> dict:
+    """{team: entry} from data/out/<match>/no_show_checks.json; {} when there is no file. Format (same labelling
+    style as the hand reads: who entered it, when, from what):
+      {"_doc": "...", "absent": [{"team": 6725, "alliance": "blue", "checked_by": "a Claude agent",
+        "date": "12 Dec 2026", "method": "four full-size video stills",
+        "confirmation": "not confirmed by a person",       # optional; this is the default
+        "page_note": "...",                                # optional; replaces the short sentence on the page
+        "note": "what was seen"}]}"""
+    try:
+        d = json.loads(Path(path).read_text())
+    except FileNotFoundError:
+        return {}
+    return {int(e["team"]): e for e in d.get("absent", []) if isinstance(e, dict) and e.get("team") is not None}
+
+
+def short_note(al: str, basis: str, entry: dict | None = None) -> str:
+    """one plain sentence for the page: why the team is shown as not having played"""
+    if basis == "checked_list":
+        e = entry or {}
+        if e.get("page_note"):
+            return str(e["page_note"])
+        return (f"Not on the field. Checked by {e.get('checked_by') or 'a Claude agent'} on "
+                f"{e.get('method') or 'video stills'}{', ' + e['date'] if e.get('date') else ''}; "
+                f"{e.get('confirmation') or 'not confirmed by a person'}.")
+    if basis == "rule_dq":
+        return (f"Not on the field: the software saw only two {al} robots, and the official record lists the team as "
+                f"disqualified.")
+    return f"Not on the field: the software saw only two {al} robots, and none carried this team's number."
+
+
+def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict | None = None,
+           listed: dict | None = None) -> dict:
+    """presence: alliance_presence(); teams: {alliance: [team, ...]}; read_teams: teams whose chain carries a
+    read; shares: {team: chain_share}; dq: {alliance: {team, ...}} disqualified (official record); listed:
+    {team: entry} from no_show_checks.json. Returns {alliance: {"decision": "empty"|"flag"|"none", "absent_team",
+    "basis", "evidence", "reason", "note"}}."""
+    dq, listed = dq or {}, listed or {}
+    out = {}
+    for al in ("red", "blue"):
+        p = presence[al]
+        unread = [int(t) for t in teams[al] if int(t) not in read_teams]
+        weak = [t for t in unread if shares.get(t, 1.0) < MAX_SHARE]
+        al_dq = sorted(int(t) for t in teams[al] if int(t) in dq.get(al, set()))
+        al_listed = [int(t) for t in teams[al] if int(t) in listed]
+        ev = {"ge3": p["ge3"], "ge2": p["ge2"], "teams_without_reads": unread,
+              "chain_share": {str(int(t)): shares.get(int(t)) for t in teams[al]}}
+        if al_dq:   # added key only where the official record has a disqualification
+            ev["disqualified"] = al_dq
+        r = {"decision": "none", "absent_team": None, "evidence": ev, "reason": ""}
+        min_unread = min((shares.get(t, 1.0) for t in unread), default=1.0)
+        if len(unread) == 1 and shares.get(unread[0], 1.0) < EMPTY_MAX_SHARE and p["ge3"] < EMPTY_GE3 \
+                and p["ge2"] >= MIN_GE2:
+            t = unread[0]
+            basis = "rule_dq" if t in al_dq else "rule"
+            r.update(decision="empty", absent_team=t, basis=basis, note=short_note(al, basis),
+                     reason=(f"no_show: team {t} judged absent (three {al} robots seen together in {p['ge3']:.1%} "
+                             f"of match frames, < {EMPTY_GE3:.1%}; two in {p['ge2']:.0%}; no bumper read of {t}; "
+                             f"its chain was detected in {shares.get(t, 0):.0%} of frames"
+                             f"{'; the official record lists it as disqualified' if basis == 'rule_dq' else ''})"))
+        elif len(al_dq) == 1 and al_dq[0] in unread and p["ge3"] < FLAG_GE3 and p["ge2"] >= MIN_GE2 \
+                and min_unread < MAX_SHARE:
+            t = al_dq[0]
+            r.update(decision="empty", absent_team=t, basis="rule_dq", note=short_note(al, "rule_dq"),
+                     reason=(f"no_show: team {t} judged absent (disqualified in the official record; no bumper read of "
+                             f"{t}; three {al} robots seen together in {p['ge3']:.1%} of match frames, < {FLAG_GE3:.1%}; "
+                             f"two in {p['ge2']:.0%}; the weakest chain without a read was detected in "
+                             f"{min_unread:.0%} of frames)"))
+        elif weak and p["ge3"] < FLAG_GE3:
+            why = "two or more teams without reads" if len(unread) > 1 else (
+                f"three robots seen in {p['ge3']:.1%} of frames (not below {EMPTY_GE3:.1%})"
+                if p["ge3"] >= EMPTY_GE3 else f"two robots seen in only {p['ge2']:.0%} of frames"
+                if p["ge2"] < MIN_GE2 else
+                f"its chain was detected in {shares.get(unread[0], 0):.0%} of frames (not below {EMPTY_MAX_SHARE:.0%})")
+            r.update(decision="flag",
+                     reason=(f"possible_no_show: {', '.join(str(t) for t in weak)} weakly tracked without a read "
+                             f"and three {al} robots seen together in only {p['ge3']:.1%} of match frames; "
+                             f"not emptied ({why})"))
+        if al_listed:   # the list wins; the rule's own outcome is kept in the reason for the record
+            t = al_listed[0]
+            e = listed[t]
+            alone = (f"the no-show rule alone also empties {r['absent_team']}" if r["decision"] == "empty"
+                     and r["absent_team"] == t else f"the no-show rule alone gives '{r['decision']}'")
+            r.update(decision="empty", absent_team=t, basis="checked_list", note=short_note(al, "checked_list", e),
+                     reason=(f"no_show: team {t} listed as not having played in {LIST_FILE} (checked by "
+                             f"{e.get('checked_by') or '?'} on {e.get('method') or 'video stills'}, "
+                             f"{e.get('date') or 'no date'}; {e.get('confirmation') or 'not confirmed by a person'}"
+                             f"{'; ' + e['note'] if e.get('note') else ''}; {alone})"))
+            if len(al_listed) > 1:
+                r["reason"] += f"; also listed but not emptied (one per alliance): {al_listed[1:]}"
+        out[al] = r
+    return out

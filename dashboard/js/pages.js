@@ -65,11 +65,14 @@ function matchRow(r, opts) {
   const isPlayed = played(o), win = o && isPlayed ? o.winner || "" : "";
   const mine = team ? (o ? (["red", "blue"].find((a) => o[a].teams.includes(+team) || o[a].surrogates.includes(+team)) || null)
     : opts.slot ? (opts.slot[0] === "R" ? "red" : "blue") : null) : null;
+  // teams that did not play (season_matches.json "dnp": slots the tracker's no-show rule emptied; team via index.json)
+  const fmDnp = t && figs && figs.matches && figs.matches[t.id] ? figs.matches[t.id].dnp || [] : [];
+  const dnpTeams = new Set(fmDnp.map((sl) => String((t.teams || {})[sl] || "")).filter(Boolean));
   const cells = (a) => allianceOf(r, a).map((x, i) => {
-    const me = team && x.team === String(team);
-    const html = x.team ? `${teamLink(x.team, ek)}${x.sur ? `<sup title="surrogate">S</sup>` : ""}${x.dq ? `<sup title="disqualified">DQ</sup>` : ""}`
+    const me = team && x.team === String(team), dnp = x.team && dnpTeams.has(x.team);
+    const html = x.team ? `${teamLink(x.team, ek)}${x.sur ? `<sup title="surrogate">S</sup>` : ""}${x.dq ? `<sup title="disqualified">DQ</sup>` : ""}${dnp ? `<sup class="dnp-sup" title="did not play this match (not on the field)">DNP</sup>` : ""}`
       : `<span class="team-unknown" title="no team number for this robot">${esc(x.slot || "?")}</span>`;
-    return `<div class="mc a-${a[0]}${i + 1} ${a}${win === a ? " w" : ""}${me ? " me" : ""}">${html}</div>`;
+    return `<div class="mc a-${a[0]}${i + 1} ${a}${win === a ? " w" : ""}${me ? " me" : ""}${dnp ? " dnp" : ""}">${html}</div>`;
   }).join("");
   const score = (a) => `<div class="mc a-${a[0]}s sc ${a}${win === a ? " w" : ""}">${isPlayed ? o[a].score : `<span class="dim">–</span>`}</div>`;
   const fm = t && figs && figs.matches ? figs.matches[t.id] : null, bar = fm && fm.bar ? fm.bar : [null, null];
@@ -83,7 +86,9 @@ function matchRow(r, opts) {
     const res = !isPlayed || !mine ? "" : win === mine ? "W" : win ? "L" : "T";
     const f = t && figs && figs.get && opts.slot ? figs.get(t.id, opts.slot) : null;
     const v = (k, d = 0) => (f && fin(f[k]) ? fx(f[k], d) : "–");
-    tail = `<div class="mc a-x mr-x">
+    const meDnp = t && opts.slot && fmDnp.includes(opts.slot);
+    if (meDnp) tail = `<div class="mc a-x mr-x"><span class="xr res ${res}">${res}</span><span class="xn dnp" title="the team was scheduled but not on the field; not counted as a tracked match">did not play</span></div>`;
+    else tail = `<div class="mc a-x mr-x">
       <span class="xr res ${res}" title="${res ? { W: "won", L: "lost", T: "tie" }[res] : isPlayed ? "" : "not played"}">${res || (o && !isPlayed ? "–" : "")}</span>
       ${t ? `<span class="xf" title="${f && fin(f.fuel) ? `fuel this robot scored, estimate (range ${v("fuel_lo")}–${v("fuel_hi")}; auto ${v("auto")}); confidence grade ${f.grade || "–"}` : "no estimate"}"><span class="xl">fuel </span>~${v("fuel")}${f && f.grade ? ` <span class="grade g${esc(f.grade)}">${esc(f.grade)}</span>` : ""}</span>
       <span class="xp" title="${f && fin(f.pass_own) ? `passes toward its own alliance zone (${v("pass_own_land")} seen landing there); the software does not see every pass` : "passes not analysed for this match"}"><span class="xl">passes </span>${v("pass_own")}</span>
@@ -183,7 +188,7 @@ export class EventView {
       return `<tr><td class="tm"><b>${teamLink(t, ek)}</b></td><td class="nk">${esc(info.nickname || "")}</td><td class="dim">${esc(where)}</td>
         <td class="n">${r ? `${r.rank}<span class="dim">/${ev.rankings.count}</span>` : `<span class="dim">–</span>`}</td>
         <td class="n">${r ? `${r.wins}–${r.losses}–${r.ties}` : `<span class="dim">–</span>`}</td>
-        <td class="n">${st ? st.n : `<span class="dim">0</span>`}</td></tr>`;
+        <td class="n">${st ? st.n : `<span class="dim">0</span>`}${st && st.dnp ? ` <span class="dnp-sup" title="did not play in ${st.dnp} scheduled match${st.dnp === 1 ? "" : "es"} (not counted)">+${st.dnp} DNP</span>` : ""}</td></tr>`;
     }).join("");
     return `<h2>Teams <span class="dim small">${list.length}</span></h2>
       <div class="table-wrap"><table class="data teams-t"><thead><tr><th>Team</th><th>Nickname</th><th>From</th><th class="n">Rank ${offTag("TBA")}</th><th class="n" title="official qualification record">W–L–T</th><th class="n" title="matches tracked here for this team">Tracked</th></tr></thead>
@@ -202,6 +207,17 @@ const rpHtml = (a, rp) => !hasRp(rp) ? "" :
   `<span class="sb-rp" data-rp="${a}" title="${rp} ranking points"><span class="rp-dots" aria-hidden="true"></span><b>${rp}</b> RP<span class="sr rp-sr"></span></span>`;
 
 export function matchHeaderBonus(meta) {
+  // teams that did not play (tracker no-show rule, meta.robots[slot].absent): number crossed out plus "DNP"
+  for (const r of Object.values((meta && meta.robots) || {})) {
+    if (!r || !r.absent || !r.team) continue;
+    for (const el of document.querySelectorAll("#matchHead .sb-teams a")) {
+      if (el.textContent.trim() !== String(r.team) || el.classList.contains("dnp-team")) continue;
+      el.classList.add("dnp-team");
+      const why = `${r.team} did not play this match. ${r.absent_note || "Not on the field."}`;   // short; the long reason is on the Robots card
+      el.title = why;
+      el.insertAdjacentHTML("afterend", `<sup class="dnp-sup" title="${esc(why)}">DNP</sup>`);
+    }
+  }
   const t = meta && meta.tba;
   for (const a of ["red", "blue"]) {
     const el = document.querySelector(`#matchHead .sb-rp[data-rp="${a}"]`), x = t && t[a];
@@ -293,7 +309,7 @@ export class TeamView {
     const sb = s && s.sb;
     el.innerHTML = `
       <div class="home-tiles team-tiles">
-        ${tile("Matches tracked", s ? int(s.n) : "0", nOff ? `of ${int(nOff)} official matches played` : "")}
+        ${tile("Matches tracked", s ? int(s.n) : "0", [nOff ? `of ${int(nOff)} official matches played` : "", s && s.dnp ? `did not play in ${int(s.dnp)} (not counted)` : ""].filter(Boolean).join(" · "))}
         ${tile(`Record ${offTag("TBA")}`, nOff ? `${W}–${L}–${T}` : "–", o.events ? `qualifications ${o.w}–${o.l}–${o.t}; best rank ${o.best.rank}/${o.best.count}` : "W–L–T, all official matches")}
         ${tile(`Fuel / match <span class="est-tag">est.</span>`, s ? `~${fx(s.fuel)}` : "–", s ? `range ${fx(s.fuel_lo)}–${fx(s.fuel_hi)} · auto ${fx(s.auto, 1)}` : "")}
         ${tile("Passes / match", s && fin(s.pass_own) ? `${fx(s.pass_own, 1)}${part("pass_own") ? "*" : ""}` : "–", s && fin(s.pass_own) ? [`${fx(s.pass_own_land, 1)} seen landing in its zone`, part("pass_own")].filter(Boolean).join(" · ") : "not analysed yet")}
@@ -313,7 +329,8 @@ export class TeamView {
     const facts = [
       rk ? `Rank <b>${rk.rank}</b> of ${ev.rankings.count}` : "",
       rk ? `record <b>${rk.wins}–${rk.losses}–${rk.ties}</b> <span class="dim">(quals)</span>` : "",
-      `${nT} of ${rows.length} matches tracked`,
+      `${nT - (est && est.dnp ? est.dnp : 0)} of ${rows.length} matches tracked`,
+      est && est.dnp ? `did not play in ${est.dnp}` : "",
       est && fin(est.fuel) ? `fuel ~${fx(est.fuel)} / match <span class="est-tag">est.</span>` : "",
       est && est.sb && fin(est.sb.epa) ? `EPA ${fx(est.sb.epa, 1)}` : "",
     ].filter(Boolean).join(" · ");

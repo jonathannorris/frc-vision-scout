@@ -144,6 +144,12 @@ def robot_rows(meta: dict) -> list[dict]:
         ztot = sum(zs.values())
         share = (lambda v: v / ztot) if ztot > 0 else (lambda v: None)
         method = rob.get("identity_method") or ("bumper_read" if team else "unassigned")
+        if rob.get("absent"):   # no-show (track_noshow.py): the team did not play; no numbers, not a match played
+            rows.append({"slot": s, "team": team, "alliance": al, "absent": True, "hand": False, "flag": False,
+                         **{k: None for k in ("fuel", "fuel_lo", "fuel_hi", "auto", "tele", "hub", "pass", "shoot_s",
+                                              "dist_m", "spd_p95", "det", "z_own", "z_opp", "z_mid", "z_bump")},
+                         "grade": "-"})
+            continue
         rows.append({
             "slot": s, "team": team, "alliance": al,
             "fuel": _num(a.get("total_fuel_est")), "fuel_lo": _num(a.get("total_fuel_low")),
@@ -200,6 +206,9 @@ def _add_match(group: dict, meta: dict, rows: list[dict]) -> None:
     group["levels"][_level(meta)] = group["levels"].get(_level(meta), 0) + 1
     t = group["totals"]
     for r in rows:
+        if r.get("absent"):   # added key "absent_slots" (only when a group has one): scheduled, did not play
+            group["absent_slots"] = group.get("absent_slots", 0) + 1
+            continue
         group["robot_slots"] += 1
         if r["team"]:
             group["_teams"].add(r["team"])
@@ -213,7 +222,7 @@ def _add_match(group: dict, meta: dict, rows: list[dict]) -> None:
                        ("shooting_s", "shoot_s")):
             if r[src] is not None:
                 t[k] += r[src]
-    if any(not r["team"] for r in rows):
+    if any(not r["team"] and not r.get("absent") for r in rows):
         group["matches_with_unknown_slots"] += 1
     x = group["extras"]
     if any(r.get("xtra") for r in rows):
@@ -254,7 +263,7 @@ def _join_extras(mid: str, rows: list[dict], extras: dict) -> None:
     """add pass_own / pass_own_land / dead_s (None without data) and xtra (joined) to the slot rows of a match"""
     for r in rows:
         x = extras.get((mid, r["slot"]))
-        ok = bool(x) and (not x.get("alliance") or x["alliance"] == r["alliance"])
+        ok = bool(x) and (not x.get("alliance") or x["alliance"] == r["alliance"]) and not r.get("absent")
         r["xtra"] = ok
         for k in ("pass_own", "pass_own_land", "dead_s"):
             r[k] = x.get(k) if ok else None
@@ -316,7 +325,11 @@ def _match_figures(meta: dict, rows: list[dict]) -> dict:
                 v = _num(v)
                 vals.append(None if v is None else (int(round(v)) if nd[k] == 0 else round(v, nd[k])))
         out.append(vals)
-    return {"bar": [None if v is None else int(round(v)) for v in bar], "s": out}
+    res = {"bar": [None if v is None else int(round(v)) for v in bar], "s": out}
+    dnp = [s for s in SLOTS if (by.get(s) or {}).get("absent")]
+    if dnp:   # added key (only in matches with a no-show): slots whose team did not play
+        res["dnp"] = dnp
+    return res
 
 
 def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, figures: dict | None = None) -> dict:
@@ -328,6 +341,7 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
     events: dict[str, dict] = {}
     season = _new_group()
     team_rows: dict[str, dict[str, list]] = {}
+    team_dnp: dict[str, dict[str, int]] = {}   # team -> event -> matches it was scheduled in but did not play
     ids = []
     try:  # optional per robot-match extras (passes toward own zone, dead time); any trouble: nulls
         extras, extras_info = load_extras()
@@ -355,7 +369,10 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
         _add_match(events[ek], meta, rows)
         _add_match(season, meta, rows)
         for r in rows:
-            if r["team"]:
+            if r["team"] and r.get("absent"):   # listed as did not play, never averaged
+                dnp = team_dnp.setdefault(r["team"], {})
+                dnp[ek] = dnp.get(ek, 0) + 1
+            elif r["team"]:
                 team_rows.setdefault(r["team"], {}).setdefault(ek, []).append(r)
     for ek, g in events.items():
         if ek and ek not in tba_events:
@@ -384,6 +401,12 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
         for ek, st in teams[t]["events"].items():
             if t in sb_events.get(ek, {}):
                 st["sb"] = sb_events[ek][t]
+    for t, per in team_dnp.items():   # added key "dnp" (count of no-shows), only for teams with one
+        if t not in teams:   # scheduled but never played a tracked match
+            teams[t] = {"season": team_stats([]), "events": {}}
+        teams[t]["season"]["dnp"] = sum(per.values())
+        for ek, k in per.items():
+            teams[t]["events"].setdefault(ek, team_stats([]))["dnp"] = k
     out = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "version": None,
            "min_matches": MIN_MATCHES, "match_ids": ids, "season": season,
            "events": {ek: events[ek] for ek in order}, "teams": teams}

@@ -49,8 +49,13 @@ def robot_summary(match_id: str, tr: pd.DataFrame, ev: dict) -> pd.DataFrame:
         for name, part in (("", gm), ("auto_", au), ("teleop_", te)):
             for z in ZONES + ["outside"]:
                 r[f"{name}s_{z}"] = round((part.zone == z).sum() / cfg.FPS, 1)
+        if (g.status == "absent").all():   # no-show (track_noshow.py): no robot, so no numbers
+            r = {k: (v if k in ("slot", "team", "alliance") else None) for k, v in r.items()}
+            r["absent"] = True
         rows.append(r)
     out = pd.DataFrame(rows)
+    if "absent" in out:   # the column exists only in matches with a no-show (other files stay as they were)
+        out["absent"] = out.absent.fillna(False).astype(bool)
     out.insert(3, "note", "match = match_start..match_end (auto+transition+teleop); distance integrates "
                           f"smoothed speed above {SPEED_DEADBAND} m/s; trust each number in proportion "
                           "to detected_frac (coasted frames are filter interpolation)")
@@ -97,6 +102,8 @@ def verify(match_id, tr, d, cal, ev, feats, slot_dets, log) -> dict:
             best = None
             for s in sl:
                 r = idx.loc[(f, s)]
+                if r.status == "absent":
+                    continue
                 dp = float(np.hypot(r.u_px - g["bx"], r.v_px - g["by"]))
                 dm = float(np.hypot(r.x_m - gm[0], r.y_m - gm[1]))
                 if best is None or dp < best[0]:
@@ -136,9 +143,14 @@ def _labelled(L: pd.DataFrame) -> dict:
 def _physical_and_rest(rep, match_id, tr, ev, feats, slot_dets):
     m0, m1 = ev["match_start"], ev["match_end"]
     f_end = int(tr.frame.max())
+    # slots with a robot: all six unless the no-show rule emptied one (track_noshow.py)
+    absent = set(tr[tr.status == "absent"].slot)
+    live = [s for s in SLOTS if s not in absent]
+    if absent:
+        rep["absent_slots"] = sorted(absent)
     # ---------------------------------------------------------------- 2. physical plausibility
     phys = {}
-    for s in SLOTS:
+    for s in live:
         g = tr[tr.slot == s].sort_values("frame")
         vx, vy = g.vx_mps.to_numpy(), g.vy_mps.to_numpy()
         acc = np.hypot(np.gradient(vx), np.gradient(vy)) * cfg.FPS
@@ -158,9 +170,9 @@ def _physical_and_rest(rep, match_id, tr, ev, feats, slot_dets):
     close = []
     mins = []
     same_close = []
-    for i in range(6):
-        for j in range(i + 1, 6):
-            a, b = SLOTS[i], SLOTS[j]
+    for i in range(len(live)):
+        for j in range(i + 1, len(live)):
+            a, b = live[i], live[j]
             dd = np.hypot(X[a] - X[b], Y[a] - Y[b]).to_numpy()
             mins.append((float(dd.min()), a, b, int(frames[dd.argmin()])))
             for r0, r1 in _runs(dd < 0.5):
@@ -189,7 +201,7 @@ def _physical_and_rest(rep, match_id, tr, ev, feats, slot_dets):
     hub = {}
     for marg in (0.0, 0.25):
         per = {}
-        for s in SLOTS:
+        for s in live:
             x, y, st = X[s].to_numpy(), Y[s].to_numpy(), ST[s].to_numpy()
             m = np.zeros(len(x), bool)
             for x0, x1, y0, y1, _, _ in hub_boxes(marg):
@@ -227,12 +239,12 @@ def _physical_and_rest(rep, match_id, tr, ev, feats, slot_dets):
     if feats:
         # per slot, per 10 s window mean appearance; compare to own vs other same-alliance slots
         W = int(10 * cfg.FPS)
-        slot_mean = {s: _feat_mean(feats, list(slot_dets[s].values())) for s in SLOTS}
+        slot_mean = {s: _feat_mean(feats, list(slot_dets[s].values())) for s in live}
         win = {}
-        for s in SLOTS:
+        for s in live:
             sd = slot_dets[s]
             al = s[0]
-            others = [o for o in SLOTS if o[0] == al and o != s]
+            others = [o for o in live if o[0] == al and o != s]
             res = []
             for w0 in range(int(frames[0]), int(frames[-1]) + 1, W):
                 ids = [i for f, i in sd.items() if w0 <= f < w0 + W]
@@ -240,6 +252,8 @@ def _physical_and_rest(rep, match_id, tr, ev, feats, slot_dets):
                 if m is None:
                     continue
                 d_own = _hell(m, slot_mean[s])
+                if not others:
+                    continue
                 d_oth = min(_hell(m, slot_mean[o]) for o in others)
                 res.append((w0, d_own, d_oth))
             win[s] = res
@@ -287,7 +301,7 @@ def _physical_and_rest(rep, match_id, tr, ev, feats, slot_dets):
     # ---------------------------------------------------------------- 5. sanity facts
     ov = load_overlay(match_id).set_index("frame")
     facts = {}
-    for s in SLOTS:
+    for s in live:
         g = tr[tr.slot == s].set_index("frame")
         st, en = g.loc[m0], g.loc[min(m1, f_end)]
         last = g.iloc[-1]

@@ -2,7 +2,7 @@
 // a top-down field map, a timeline (phases/shifts, hub counting, shooting per robot, fuel counters) and live per-robot
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
-import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, scoutRow, summaryRow, esc, fmtFtps } from "./data.js";
+import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, scoutRow, summaryRow, esc, fmtFtps } from "./data.js";
 import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays,
   drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha } from "./draw.js";
 import { teamLink, teamPageHref, nickname } from "./tba.js";
@@ -501,7 +501,7 @@ export class Playback {
       // gutter: marker + slot + team
       g.save(); markerPath(g, 12, y + hh / 2, slotShape(s), 5); g.fillStyle = slotColor(s); g.fill(); g.lineWidth = 1; g.strokeStyle = "#fff"; g.stroke(); g.restore();
       g.fillStyle = sel === s ? text : text2; g.font = `${sel === s ? 700 : 500} 11px system-ui, sans-serif`; g.textAlign = "left";
-      g.fillText(teamShort(m.meta, s), 22, y + hh / 2 + 0.5);
+      g.fillText(teamShort(m.meta, s) + (isAbsent(m.meta, s) ? " DNP" : ""), 22, y + hh / 2 + 0.5);
       // detected (solid) / estimated (dashed) baseline
       const by = y + hh - 1.5;
       g.strokeStyle = withAlpha(slotColor(s), 0.75); g.lineWidth = 2; g.setLineDash([]);
@@ -655,7 +655,9 @@ export function shapeSvg(s, cx, cy, r, filled = true) {
 // the key to the 2D map's markers; CSS hides it while the 3D view is shown (#robotPick.f3d). noTrack: slots with no
 // measured position in the match (dimmed, as the 3D view's own buttons; still selectable)
 export function pickHtml(meta, noTrack = new Set()) {
-  const btn = (s) => `<button type="button" class="pick ${s[0] === "R" ? "red" : "blue"}${noTrack.has(s) ? " notrack" : ""}" data-pick="${s}" aria-pressed="false" title="Select ${esc(teamText(meta, s))} (key ${SLOTS.indexOf(s) + 1})${noTrack.has(s) ? ": no measured position in this match" : ""}"><svg class="pk-shape" width="12" height="12" aria-hidden="true">${shapeSvg(s, 6, 6, 4.6)}</svg><span class="pk-t">${esc(teamShort(meta, s))}</span></button>`;
+  // a team that did not play (no-show): crossed out, "DNP" under the number, still selectable (the detail says why)
+  const dnp = (s) => isAbsent(meta, s);
+  const btn = (s) => `<button type="button" class="pick ${s[0] === "R" ? "red" : "blue"}${dnp(s) ? " dnp" : noTrack.has(s) ? " notrack" : ""}" data-pick="${s}" aria-pressed="false" title="${dnp(s) ? `${esc(teamText(meta, s))}: not on the field this match` : `Select ${esc(teamText(meta, s))}`} (key ${SLOTS.indexOf(s) + 1})${!dnp(s) && noTrack.has(s) ? ": no measured position in this match" : ""}"><svg class="pk-shape" width="12" height="12" aria-hidden="true">${shapeSvg(s, 6, 6, 4.6)}</svg><span class="pk-t">${esc(teamShort(meta, s))}</span>${dnp(s) ? `<span class="pk-dnp">DNP</span>` : ""}</button>`;
   const group = (a, slots) => `<span class="pk-al ${a}" role="group" aria-label="${a === "red" ? "Red" : "Blue"} alliance">${slots.map(btn).join("")}</span>`;
   return group("red", SLOTS.slice(0, 3)) + group("blue", SLOTS.slice(3)) +
     `<button type="button" class="pick clear" data-pick="" title="Clear the selection (Esc)" aria-label="Clear the selection">✕</button>`;

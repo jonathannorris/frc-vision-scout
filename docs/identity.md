@@ -67,6 +67,29 @@ What it measures (labels by Claude agents unless stated):
 Before the adapter, confident reads were wrong 1 time in 289 on the two development matches. The two readers never
 named different teams on the same picture; the fine-tuned one reads more pictures.
 
+### Teams that did not play (12 Dec 2026)
+
+Sometimes a scheduled team is not on the field. The tracker's no-show rule
+([pipeline.md](pipeline.md#when-a-robot-does-not-show-up-no-show-rule)) empties that slot by the detector alone
+only when exactly one team of the alliance has no read. Reads therefore decide which team is missing: if two
+teams have no read, the rule cannot tell them apart and only flags the alliance (`possible_no_show`). Two other
+inputs can settle it:
+
+- the official record: a disqualified team without a read, in an alliance the detector already sees as short;
+- the checked list `no_show_checks.json`, next to the hand reads in `data/out/<match>/`: someone looked at the
+  video and names the team that did not play. Each entry says who checked it, when and from what. An entry made
+  by a Claude agent is labelled that way on the page and in `identity.json`; it is not a check by the owner.
+
+In the 12 Dec 2026 pass, the list holds 7 entries. For `2026onwat_qm22` the owner pointed out that only two blue
+robots played; which team was missing (6725) was read by a Claude agent. `2026onwat_qm38` (4308) was checked by
+Claude (main session) on four full-size stills. The other five were checked by a Claude agent on four full-size
+stills, with both robots that played named by their bumper numbers. The list replaced an agent-entered bumper
+read for qm22 that the first pass had used.
+
+The eye checks behind the rule (66 alliances from the official 2026 Ontario events, 12 Dec 2026) were made by a
+Claude agent from six video frames per alliance; none is confirmed by a person. The table is in
+`data/work/exp21_noshow_20261212/tables/verdicts_claude_agent_20261212.csv`.
+
 ## Why number reading is not the long-term direction
 
 Reading bumpers works where it reads, but it reads too seldom and it depends on having seen a team before:

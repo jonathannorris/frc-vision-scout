@@ -15,7 +15,9 @@ tracks.csv columns (contract, do not rename):
   x0, y0, x1, y1, det_conf, status, zone
   x_m,y_m = smoothed robot centre (WPILib blue-origin field metres); u_px,v_px = that point
   projected into the image at bumper height; x0..y1,det_conf = the detection assigned to this
-  robot in this frame (empty when none); status = detected | coasted.
+  robot in this frame (empty when none); status = detected | coasted | absent.
+  absent (track_noshow.py): the team did not play this match (no-show rule); its six-rows-per-frame rows are kept
+  with the team number and no position, speed, box or zone.
 
 Method (offline, closed world: exactly 3 red + 3 blue robots)
   1. Detections: bumper point (bx,by) mapped to field metres on the plane z = BUMPER_H.
@@ -729,6 +731,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
 
     feats = None
     app_cost = None
+    app, app_mode = None, "q"
     teams = load_summary(match_id)["teams"]
     commodities = [(al, int(t)) for al in ALLIANCES for t in teams[al]]
     reads = load_reads(match_id)
@@ -775,8 +778,26 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     from .track_milp import solve
 
     paths = solve(tracks, tl, d, f_lo, f_end, commodities, read_team, app_cost, log)
-    slot_dets, slot_team, slot_paths = {}, {}, {}
-    for al in ALLIANCES:
+    # no-show rule (track_noshow.py): an alliance whose third robot the detector never sees together with the other
+    # two, and whose only unread team has a weak chain, played with two robots; that team's chain is dropped and the
+    # alliance stitched again with two chains. Decision "none" for both alliances leaves everything as before.
+    # Also: a team the official record disqualified, and a team listed in no_show_checks.json (checked on video).
+    from .track_noshow import LIST_FILE, alliance_presence, chain_share, checked_list, decide, disqualified
+
+    chain_frames = {team: {f for tid in paths[k] for f in tracks[tid]["frames"]}
+                    for k, (_, team) in enumerate(commodities)}
+    read_teams = {team for k, (_, team) in enumerate(commodities) if any(read_team.get(t) == team for t in paths[k])}
+    noshow = decide(alliance_presence(d, m_start, m_end), {al: [t for a, t in commodities if a == al] for al in ALLIANCES},
+                    read_teams, {t: chain_share(dict.fromkeys(fr), m_start, f_end) for t, fr in chain_frames.items()},
+                    dq=disqualified(cfg.load_match_info(match_id), cfg.DATA_DIR / "tba"),
+                    listed=checked_list(out_dir(match_id) / LIST_FILE))
+    log["no_show"] = noshow
+    absent = {al: r["absent_team"] for al, r in noshow.items() if r["decision"] == "empty"}
+    if absent:   # reads of an absent team (only possible for a listed team) can no longer constrain a chain
+        gone = set(absent.values())
+        read_team = {k: v for k, v in read_team.items() if v not in gone}
+
+    def slot_info(paths, commodities, al):
         info = []
         for k, (al_k, team) in enumerate(commodities):
             if al_k != al:
@@ -789,20 +810,73 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
             fs = sorted(dets)
             near_start = [dets[f] for f in fs if f <= m_start + 90] or [dets[fs[0]]]
             info.append((float(np.median(d.fy.to_numpy()[near_start])), dets, p, team))
+        return info
+
+    first_rank = {}
+    if absent:
+        # the first stitching's slot order of the emptied alliance (position at match start), kept for the two robots
+        # that played and the absent team, so slot-keyed inputs and analyses (dashboard extras, hand checks) stay valid
+        first_sets = {al: [set(r[2]) for r in sorted(slot_info(paths, commodities, al), key=lambda r: r[0])]
+                      for al in absent}
+        first_paths, first_comm = paths, commodities
+        commodities = [(al, t) for al, t in commodities if absent.get(al) != t]
+        if app is not None and app_mode != "off":
+            app_cost, _ = team_appearance_cost(app, tracks, read_team, commodities, unread=app_mode)
+        rlog: dict = {}
+        paths = solve(tracks, tl, d, f_lo, f_end, commodities, read_team, app_cost, rlog)
+        # the alliance that kept three robots keeps its first-stitching chains (the re-stitch is only for the emptied
+        # one), unless a tracklet would then sit on two chains
+        kept = {k: first_paths[first_comm.index(c)] if c[0] not in absent else paths[k] for k, c in enumerate(commodities)}
+        used = [tid for p in kept.values() for tid in p]
+        if len(used) == len(set(used)):
+            paths = kept
+            rlog["other_alliance"] = "first stitching kept"
+        else:
+            rlog["other_alliance"] = "re-stitched (a tracklet would sit on two chains)"
+        log["no_show"]["restitch_log"] = rlog
+        # each chain that played takes the first-stitching slot it shares most tracklets with (chain labels of unread
+        # teams are arbitrary in the stitching, so this goes by tracklets, not by team); the absent team takes the
+        # slot left over
+        for al in absent:
+            ranks, cand = {}, []
+            for k, (al_k, team) in enumerate(commodities):
+                if al_k == al:
+                    cand += [(-len(set(paths[k]) & fs), i, team) for i, fs in enumerate(first_sets[al])]
+            for _, i, team in sorted(cand):
+                if team not in ranks and i not in ranks.values():
+                    ranks[team] = i
+            left = [i for i in range(len(first_sets[al])) if i not in ranks.values()]
+            ranks[absent[al]] = left[0] if left else len(first_sets[al])
+            first_rank[al] = ranks
+        print(f"no-show rule: {', '.join(f'{al} {t}' for al, t in absent.items())} judged absent; alliance "
+              f"re-stitched with two robots", flush=True)
+    slot_dets, slot_team, slot_paths = {}, {}, {}
+    absent_slots = {}
+    for al in ALLIANCES:
+        info = slot_info(paths, commodities, al)
+        if al in absent:   # the absent team keeps a slot without a chain
+            info.append((float("inf"), {}, [], absent[al]))
         # slot order: position at match start, far side (small y) first; unless match.json pins
         # "slot_teams" (slot -> team), which keeps slot-keyed hand inputs (shots/truth.json,
-        # fuel/eye_checks.json) valid when a near tie in start position flips with new detections
+        # fuel/eye_checks.json) valid when a near tie in start position flips with new detections.
+        # An emptied alliance keeps the order of the first stitching (the absent team keeps the slot it had).
         pin = {int(t): s for s, t in cfg.load_match_info(match_id).get("slot_teams", {}).items()
                if s.startswith(al[0].upper())}
         if pin and all(r[3] in pin for r in info):
             info.sort(key=lambda r: pin[r[3]])
             log[f"slot_order_{al}"] = "pinned by match.json slot_teams"
+        elif al in first_rank:
+            info.sort(key=lambda r: first_rank[al].get(r[3], len(info)))
+            log[f"slot_order_{al}"] = "first stitching's order (no-show rule)"
         else:
             info.sort(key=lambda r: r[0])
         for k, (_, dets, p, team) in enumerate(info):
             slot = f"{al[0].upper()}{k + 1}"
             slot_dets[slot], slot_team[slot], slot_paths[slot] = dets, team, p
             log[f"{slot}_tracklets"] = len(p)
+            if absent.get(al) == team:
+                absent_slots[slot] = {"team": int(team), "reason": noshow[al]["reason"],
+                                      "basis": noshow[al].get("basis"), "note": noshow[al].get("note")}
 
     frames = np.arange(f_lo, f_end + 1)
     F = d[["fx", "fy"]].to_numpy(float)
@@ -812,6 +886,9 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     XS, USED = {}, {}
     for slot in SLOTS:
         meas[slot] = {}
+        if slot in absent_slots:   # no robot: no position (NaN is never inside a hub or near another robot)
+            XS[slot], USED[slot] = np.full((len(frames), 4), np.nan), np.zeros(len(frames), bool)
+            continue
         for f, i in slot_dets[slot].items():
             R = np.array([[d.cxx[i], d.cxy[i]], [d.cxy[i], d.cyy[i]]]) + np.eye(2) * 0.01
             meas[slot][f] = (F[i], R)
@@ -835,6 +912,12 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
         dets = slot_dets[slot]
         xs, used = XS[slot], USED[slot]
         rejected[slot] = int(len(meas[slot]) - used.sum())
+        if slot in absent_slots:   # six rows per frame are kept; the absent robot's rows carry no position
+            al = "red" if slot[0] == "R" else "blue"
+            rows += [dict(frame=int(f), t=round(f / cfg.FPS, 4), slot=slot, team=None, alliance=al, x_m=np.nan,
+                          y_m=np.nan, vx_mps=np.nan, vy_mps=np.nan, speed_mps=np.nan, u_px=np.nan, v_px=np.nan,
+                          det_conf=None, status="absent", zone=None) for f in frames if f >= m_start]
+            continue
         xs[:, 0] = np.clip(xs[:, 0], X_MIN, X_MAX)
         xs[:, 1] = np.clip(xs[:, 1], 0.2, FIELD_WIDTH - 0.2)
         uv = cal.field_to_image(np.c_[xs[:, :2], np.full(len(xs), BUMPER_H)])
@@ -861,10 +944,12 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     from .track_identity import assign_identities
 
     if auto is None:
-        ident = assign_identities(match_id, tr, slot_team, slot_paths, read_team, reads, tracks)
+        ident = assign_identities(match_id, tr, slot_team, slot_paths, read_team, reads, tracks,
+                                  absent=absent_slots or None)
     else:
         ident = assign_identities(match_id, tr, slot_team, slot_paths, read_team, reads, tracks,
-                                  auto={**auto, "read_source": read_source})
+                                  auto={**auto, "read_source": read_source, "no_show": noshow},
+                                  absent=absent_slots or None)
     tr["team"] = tr.slot.map(lambda s: ident[s]["team"]).astype("Int64")
     tr = tr[COLUMNS].sort_values(["frame", "slot"], key=lambda s: s.map(SLOTS.index) if s.name == "slot" else s)
     for c in ("x_m", "y_m", "vx_mps", "vy_mps", "speed_mps"):

@@ -1,0 +1,126 @@
+"""Tests for the no-show rule (frc_vision_scout.track_noshow). Run: python -m pytest tests  (or python tests/test_track_noshow.py)."""
+import json
+import tempfile
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from frc_vision_scout.track_noshow import (EMPTY_GE3, EMPTY_MAX_SHARE, FLAG_GE3, MAX_SHARE, alliance_presence,
+                                           chain_share, checked_list, decide, disqualified)
+
+TEAMS = {"red": [111, 222, 333], "blue": [444, 555, 666]}
+
+
+def _dets(n_frames: int, red_per_frame: list[int], blue: int = 3, conf: float = 0.9) -> pd.DataFrame:
+    rows = []
+    for f in range(n_frames):
+        for _ in range(red_per_frame[f]):
+            rows.append((f, 0.95, conf))
+        for _ in range(blue):
+            rows.append((f, 0.05, conf))
+    return pd.DataFrame(rows, columns=["frame", "p_red", "conf"])
+
+
+def test_presence_counts_frames_with_three_robots():
+    red = [3] * 10 + [2] * 90
+    p = alliance_presence(_dets(100, red), 0, 99)
+    assert p["red"]["ge3"] == 0.1 and p["red"]["ge2"] == 1.0
+    assert p["blue"]["ge3"] == 1.0
+    # low-confidence detections do not count
+    d = _dets(100, red)
+    d.loc[d.p_red > 0.5, "conf"] = 0.2
+    assert alliance_presence(d, 0, 99)["red"]["ge2"] == 0.0
+
+
+def test_chain_share():
+    assert chain_share({f: 0 for f in range(10, 20)}, 0, 99) == 0.1
+
+
+def _presence(red_ge3, red_ge2=0.9):
+    return {"red": {"ge3": red_ge3, "ge2": red_ge2, "frames": 100}, "blue": {"ge3": 0.8, "ge2": 1.0, "frames": 100}}
+
+
+def test_empties_the_one_unread_weak_team():
+    shares = {111: 0.8, 222: 0.7, 333: 0.1, 444: 0.9, 555: 0.9, 666: 0.9}
+    r = decide(_presence(EMPTY_GE3 / 2), TEAMS, {111, 222, 444, 555, 666}, shares)
+    assert r["red"]["decision"] == "empty" and r["red"]["absent_team"] == 333
+    assert r["blue"]["decision"] == "none"
+
+
+def test_two_unread_teams_never_empty_only_flag():
+    shares = {111: 0.8, 222: 0.2, 333: 0.1, 444: 0.9, 555: 0.9, 666: 0.9}
+    r = decide(_presence(0.0), TEAMS, {111, 444, 555, 666}, shares)
+    assert r["red"]["decision"] == "flag" and r["red"]["absent_team"] is None
+    assert "possible_no_show" in r["red"]["reason"]
+
+
+def test_read_team_or_strong_chain_or_three_robots_seen_is_kept():
+    shares = {111: 0.8, 222: 0.7, 333: 0.1, 444: 0.9, 555: 0.9, 666: 0.9}
+    # the weak team has a bumper read: present
+    assert decide(_presence(0.0), TEAMS, {111, 222, 333, 444, 555, 666}, shares)["red"]["decision"] == "none"
+    # the unread team's chain is detected often: present
+    strong = {**shares, 333: 0.6}
+    assert decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, strong)["red"]["decision"] == "none"
+    # three robots seen together now and then: flagged, not emptied
+    mid = (EMPTY_GE3 + FLAG_GE3) / 2
+    assert decide(_presence(mid), TEAMS, {111, 222, 444, 555, 666}, shares)["red"]["decision"] == "flag"
+    # three robots seen together often: nothing
+    assert decide(_presence(0.5), TEAMS, {111, 222, 444, 555, 666}, shares)["red"]["decision"] == "none"
+    # two robots hardly seen either (camera or detector trouble): flagged, not emptied
+    assert decide(_presence(0.0, red_ge2=0.1), TEAMS, {111, 222, 444, 555, 666}, shares)["red"]["decision"] == "flag"
+
+
+def test_empty_needs_a_weaker_chain_than_the_flag():
+    mid = (EMPTY_MAX_SHARE + MAX_SHARE) / 2
+    shares = {111: 0.8, 222: 0.7, 333: mid, 444: 0.9, 555: 0.9, 666: 0.9}
+    r = decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares)
+    assert r["red"]["decision"] == "flag" and "not below" in r["red"]["reason"]
+
+
+def test_disqualified_team_settles_which_is_missing():
+    # two unread teams: alone the rule only flags; the official record names the missing one
+    shares = {111: 0.8, 222: 0.2, 333: 0.6, 444: 0.9, 555: 0.9, 666: 0.9}
+    r = decide(_presence(0.02), TEAMS, {111, 444, 555, 666}, shares, dq={"red": {333}})
+    assert r["red"]["decision"] == "empty" and r["red"]["absent_team"] == 333 and r["red"]["basis"] == "rule_dq"
+    # a disqualified team with a read played: not emptied
+    r = decide(_presence(0.02), TEAMS, {111, 333, 444, 555, 666}, shares, dq={"red": {333}})
+    assert r["red"]["decision"] != "empty"
+    # three robots seen together often: not emptied even when disqualified
+    assert decide(_presence(0.5), TEAMS, {111, 444, 555, 666}, shares, dq={"red": {333}})["red"]["decision"] == "none"
+    # a whole alliance disqualified (playoffs): not emptied
+    r = decide(_presence(0.02), TEAMS, {111, 444, 555, 666}, shares, dq={"red": {111, 222, 333}})
+    assert r["red"]["decision"] != "empty"
+
+
+def test_listed_team_is_emptied_whatever_the_detector_says():
+    shares = {111: 0.8, 222: 0.7, 333: 0.9, 444: 0.9, 555: 0.9, 666: 0.9}
+    e = {"team": 333, "checked_by": "a Claude agent", "date": "12 Dec 2026", "method": "four full-size video stills"}
+    r = decide(_presence(0.9), TEAMS, {111, 222, 333, 444, 555, 666}, shares, listed={333: e})
+    assert r["red"]["decision"] == "empty" and r["red"]["absent_team"] == 333 and r["red"]["basis"] == "checked_list"
+    assert "not confirmed by a person" in r["red"]["note"] and "Claude agent" in r["red"]["reason"]
+    assert "12 Dec 2026" in r["red"]["note"] and r["blue"]["decision"] == "none"
+    r = decide(_presence(0.9), TEAMS, {111, 222, 333, 444, 555, 666}, shares,
+               listed={333: {**e, "page_note": "Not on the field (short).", "confirmation": "the owner saw two"}})
+    assert r["red"]["note"] == "Not on the field (short)." and "the owner saw two" in r["red"]["reason"]
+
+
+def test_reading_the_official_record_and_the_list():
+    with tempfile.TemporaryDirectory() as d:
+        m = {"key": "2026x_qm1", "alliances": {"red": {"dq_team_keys": ["frc333"]}, "blue": {"dq_team_keys": []}}}
+        (Path(d) / "event__2026x__matches.json").write_text(json.dumps({"data": [m]}))
+        info = {"event_key": "2026x", "tba_match_key": "2026x_qm1"}
+        assert disqualified(info, Path(d)) == {"red": {333}, "blue": set()}
+        assert disqualified({**info, "tba_match_key": "2026x_qm2"}, Path(d)) == {"red": set(), "blue": set()}
+        assert disqualified({**info, "disqualified": {"blue": [444]}}, Path(d)) == {"red": set(), "blue": {444}}
+        f = Path(d) / "no_show_checks.json"
+        assert checked_list(f) == {}
+        f.write_text(json.dumps({"absent": [{"team": 6725, "checked_by": "x"}]}))
+        assert list(checked_list(f)) == [6725]
+
+
+if __name__ == "__main__":
+    for k, v in list(globals().items()):
+        if k.startswith("test_"):
+            v()
+    print("ok")

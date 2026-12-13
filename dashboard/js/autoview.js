@@ -8,7 +8,7 @@
 // key, "frcdash.autoFieldView"). By team stays 2D only.
 // The facts (zones in order, shooting bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, teamLabel, teamShort, teamText, teamHtml, idMark, esc, fmtFt, fmtVideoTime } from "./data.js";
+import { SLOTS, loadMatch, trackAt, shootingAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, esc, fmtFt, fmtVideoTime } from "./data.js";
 import { STYLE, slotColor, slotShape, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize,
   placeLabels, markerPath, withAlpha, OWN_COLORS } from "./draw.js";
 import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo } from "./playback.js";
@@ -414,7 +414,7 @@ export class AutoView {
   setModeButtons() { for (const b of $("autoModeSeg").querySelectorAll("[data-amode]")) b.classList.toggle("on", b.dataset.amode === this.mode); }
   renderPick() {
     const m = this.m;
-    $("aRobotPick").innerHTML = SLOTS.map((s) => `<button type="button" class="pick" data-pick="${s}" title="Select ${esc(teamText(m.meta, s))} (key ${SLOTS.indexOf(s) + 1})"><svg width="14" height="14" aria-hidden="true">${shapeSvg(s, 7, 7, 5.5)}</svg>${esc(teamShort(m.meta, s))}</button>`).join("") +
+    $("aRobotPick").innerHTML = SLOTS.map((s) => `<button type="button" class="pick${isAbsent(m.meta, s) ? " dnp" : ""}" data-pick="${s}" title="${isAbsent(m.meta, s) ? `${esc(teamText(m.meta, s))}: not on the field this match` : `Select ${esc(teamText(m.meta, s))}`} (key ${SLOTS.indexOf(s) + 1})"><svg width="14" height="14" aria-hidden="true">${shapeSvg(s, 7, 7, 5.5)}</svg>${esc(teamShort(m.meta, s))}${isAbsent(m.meta, s) ? ` <span class="pk-dnp">DNP</span>` : ""}</button>`).join("") +
       `<button type="button" class="pick clear" data-pick="" title="Clear the selection (Esc)">Clear</button>`;
     this.renderPickState();
   }
@@ -662,7 +662,7 @@ export class AutoView {
     $("aCards").innerHTML = SLOTS.map((s) => {
       const r = A.robots[s] || { has_track: false }, al = m.meta.robots[s].alliance;
       const d = describeAuto(r, A, r.launches_false), q = d.q;
-      if (!r.has_track) return `<article class="acard ${al}" data-slot="${s}"><header><svg width="18" height="18">${shapeSvg(s, 9, 9, 7)}</svg><h3>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h3></header><p class="desc dim">No track in auto.</p></article>`;
+      if (!r.has_track) return `<article class="acard ${al}${isAbsent(m.meta, s) ? " absent" : ""}" data-slot="${s}"><header><svg width="18" height="18">${shapeSvg(s, 9, 9, 7)}</svg><h3>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h3></header><p class="desc dim">${isAbsent(m.meta, s) ? "Did not play this match (not on the field)." : "No track in auto."}</p></article>`;
       const st = r.start, startEst = st.status !== "d";
       return `<article class="acard ${al}" data-slot="${s}" tabindex="0">
         <header><svg width="18" height="18">${shapeSvg(s, 9, 9, 7)}</svg><h3>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h3>${m.meta.robots[s].team ? nickSpan(teamLabel(m.meta, s), m.meta.event_key) : ""}
@@ -808,7 +808,7 @@ export class AutoView {
     return `<table class="data"><thead><tr><th>Match</th><th>Alliance</th><th>Start</th><th class="n">Detected</th><th class="n">Distance</th><th>Zones in order</th><th>Shooting</th><th class="n">Auto fuel (est.)</th><th>Grade</th></tr></thead><tbody>
       ${rows.map((x) => {
         const r = x.r;
-        if (!r || !r.has_track) return `<tr><td><b>${matchLink(x.e.meta)}</b>${idMark(x.e.meta, x.e.slot)}</td><td></td><td colspan="7" class="dim">no auto data</td></tr>`;
+        if (!r || !r.has_track) return `<tr><td><b>${matchLink(x.e.meta)}</b>${idMark(x.e.meta, x.e.slot)}</td><td></td><td colspan="7" class="dim">${isAbsent(x.e.meta, x.e.slot) ? "did not play" : "no auto data"}</td></tr>`;
         const f = r.fuel || {};
         return `<tr><td><i class="sw-bar" style="background:${this.entryColor(x.i)}"></i> <b>${matchLink(x.e.meta)}</b>${idMark(x.e.meta, x.e.slot)}</td><td>${esc(r.alliance)}</td>
           <td>${esc((LANE[r.start.lane] || {}).short || r.start.lane)}${r.start.status !== "d" ? ` <span class="est">est.</span>` : ""}</td>

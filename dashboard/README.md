@@ -366,6 +366,27 @@ how it was named. A slot with no team shows the slot label in italics with
 "team unknown"; the page never guesses a team. The exporter copies `identity.json`'s per-slot confident reads
 (`robots[slot].identity_reads`) and per-alliance flag (`identity_check`) into `meta.json`.
 
+**Teams that did not play**: when the tracker's no-show rule finds that a scheduled team was not on the field
+(`docs/pipeline.md`, "When a robot does not show up"), the export sets `robots[slot].absent: true`,
+`absent_basis` (`rule`, `rule_dq` or `checked_list`), `absent_note` (one short sentence) and `absent_reason` (the
+long rule sentence with shares and percentages), keeps the team number, and the slot has no track (status `-` in
+`frames.json`). The page shows only the short note; the long reason sits in a tooltip and under "Why" on the
+Robots card. The page then:
+
+- match page: the header and the robot button show the number crossed out with "DNP"; selecting it shows a short
+  "did not play" note instead of live values; the 2D map draws no robot for it and the timeline row says "DNP";
+  the 3D view (which does not read the flag yet) shows a note above it saying the team did not play and that a
+  parked robot may still appear there;
+- Robots tab: a short card that says the team did not play and why (the short note), with no stats and a "Why"
+  toggle for the long reason; the tables show "did not play";
+- Auto tab: "Did not play this match" instead of a path;
+- headings and tables: a small dashed "did not play" tag after the number (instead of the grey "A");
+- event and team pages: the team is listed in the match row with "DNP" and its number crossed out; the team's own
+  row says "did not play"; "Matches tracked" does not count it and says "did not play in N";
+- rankings and season tables: the match is not in the team's averages; `season.json` adds `dnp` (count) to the
+  team's STATS and `absent_slots` to the event and season groups; `season_matches.json` adds `dnp` (slots) to the
+  match. All three keys appear only where a no-show exists.
+
 **Auto** (`#/match/<match>/auto`, the match page's Auto tab, = "By match"; `#/team/<team>/auto`, the team page's
 Auto routines tab, = "By team"; the old switch between the two is gone): the autonomous period only. Its block order
 follows Playback (video, map, map toggles, then the rest; transport docked at the bottom on phones and tablets). Its frame range is the score bar's AUTO phase (`overlay.csv` `phase == auto`, e.g. qm31 frames 163-761).

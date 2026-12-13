@@ -910,6 +910,11 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     for s in SLOTS:
         if s in ids:
             robots[s]["identity_method"] = ids[s].get("method")
+            if ids[s].get("absent"):   # no-show rule (track_noshow.py): the team did not play; no track, no fuel
+                robots[s]["absent"] = True
+                robots[s]["absent_reason"] = ids[s].get("note") or "did not play"
+                robots[s]["absent_basis"] = ids[s].get("absent_basis")   # rule | rule_dq | checked_list
+                robots[s]["absent_note"] = ids[s].get("absent_note")     # one short sentence for the page
     # automatic identity (identity.json, only when the tracker ran with FRC_IDENTITY_AUTO): reads per slot and the
     # per-alliance "a person should check this" flag, so the dashboard can mark guesses as unconfirmed
     idj = src.get("identity.json") or {}

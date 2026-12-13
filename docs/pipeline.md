@@ -189,6 +189,60 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
 Team numbers enter only through reads: `bumper_reads.json` (manual reads) and, with automatic identity on,
 `auto_reads.json`. Without either, slots have no team (labels show `R1`..`B3`). See [identity.md](identity.md).
 
+### When a robot does not show up (no-show rule)
+
+The schedule always names three teams per alliance, but sometimes only two robots play. Before this rule the
+tracker still built a third chain from scraps (duplicate boxes, false positives) and gave it the missing team's
+number. `track_noshow.py` now checks each alliance after the first stitching:
+
+```mermaid
+flowchart TD
+  A[First stitching: six chains] --> L{Team listed in<br/>no_show_checks.json?}
+  L -- yes --> C[That team is absent: drop its chain,<br/>stitch the alliance again with two chains]
+  L -- no --> B{Three robots of this colour seen together in under 1.0% of match frames,<br/>two seen in at least 30%,<br/>exactly one team without a bumper read,<br/>and that team's chain detected under 30% of frames?}
+  B -- yes --> C
+  B -- no --> Q{Exactly one team disqualified in the official record,<br/>without a read, three seen in under 4.5%,<br/>two in at least 30%, and a chain without a read<br/>detected under 35% of frames?}
+  Q -- yes --> C
+  Q -- no --> D{Three seen together in under 4.5%<br/>and a chain without a read detected under 35%?}
+  D -- yes --> E[Keep six chains as before,<br/>flag the alliance: possible_no_show]
+  D -- no --> F[Nothing changes]
+```
+
+- "Seen" counts detections with confidence 0.30 or more, split by colour (`p_red`).
+- Two teams without reads do not empty a slot by the detector alone. The rule cannot tell which of them is
+  missing, so it flags the alliance. The official record or the checked list can settle it (below).
+- Official record: the cached match list from The Blue Alliance (`data/tba/event__<event>__matches.json`,
+  `dq_team_keys`) says which teams were disqualified. `match.json` can override it with `"disqualified":
+  {"red": [...], "blue": [...]}`. A disqualification is strong support but not proof: in the 2026 Ontario
+  events one disqualified robot was on the field, and a whole disqualified playoff alliance played. So it only
+  decides which team is missing when the detector already sees a short alliance; it never empties a slot alone.
+- Checked list: `data/out/<match>/no_show_checks.json` (next to the hand reads) names a team that did not play,
+  with who checked it, when and from what. The tracker empties that slot whatever the rule says, and the reason
+  also records what the rule alone would have decided. Format: `{"absent": [{"team", "alliance", "checked_by",
+  "date", "method", "confirmation", "page_note", "note"}]}`; only `team` is required. Unless `confirmation` says
+  otherwise, the page and `identity.json` say the entry is not confirmed by a person.
+- Each emptied slot carries a basis: `rule` (detector only), `rule_dq` (detector plus the official record) or
+  `checked_list`, a short note for the page and the long reason with the shares and percentages.
+- An absent slot keeps its team number and six rows per frame in `tracks.csv`, with status `absent` and no
+  position, speed, box or zone. Every team keeps the slot the first stitching gave it (or the one `match.json`
+  `slot_teams` pins), so slot-keyed inputs and analyses stay with the right team. The other alliance keeps its
+  first-stitching chains unchanged.
+- `identities.json` marks it `"method": "absent"`, `"absent": true` with the reason, `absent_basis` and
+  `absent_note`. `identity.json` names it in `alliances.<colour>.no_show` (team, basis, note, reason, evidence); a
+  flagged alliance gets the reason `possible_no_show` and `needs_check`.
+- `robot_summary.csv` and `scouting_summary.csv` get an `absent` column only in matches with a no-show; the
+  absent row has no numbers.
+- Shots: an absent slot is not a launch source. Fuel: its share is zero, so the alliance's counted fuel goes to
+  the robots that played (and the human player). The launch finder must be re-run, because launches are attributed
+  by fitting every flight against each robot's track and those fits are not stored.
+- Matches where the rule changes nothing keep `tracks.csv`, `identities.json` and `robot_summary.csv` byte for
+  byte, with or without a disqualification in the official record.
+- Thresholds were set on the 2026 Ontario events against eye checks of 66 candidate alliances (made by a Claude
+  agent, not a person): no robot seen on the field was emptied. Dark-bumpered robots that the detector rarely sees
+  are the main risk, so the rule is strict and leaves borderline alliances flagged. Emptying by the detector alone
+  needs the chain under 30% of frames; flagging uses 35%. A robot partly hidden by a referee in every frame had a
+  chain at 32%, which is why the two limits differ.
+
 ## Shots and fuel: method in brief
 
 - **Shots** (`shots.py` docstring): moving yellow pixels are linked into image tracks, and each track is fitted in

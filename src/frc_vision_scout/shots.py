@@ -150,7 +150,9 @@ class RobotTable:
             self.age[s] = np.zeros(n, int)
             self.team[s] = None
             self.alliance[s] = "red" if s.endswith("red") else "blue"
-        self.sources = SLOTS + list(HP_XY) + list(HUBX_XY)
+        # a no-show slot (tracks.csv status "absent", track_noshow.py) has no robot and launches nothing
+        self.absent = [s for s in SLOTS if (tracks[tracks.slot == s].status == "absent").all()]
+        self.sources = [s for s in SLOTS if s not in self.absent] + list(HP_XY) + list(HUBX_XY)
 
     def prior(self, s):
         return HP_PRIOR if s in HP_XY else (HUBX_PRIOR if s in HUBX_XY else None)

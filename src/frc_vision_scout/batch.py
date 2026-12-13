@@ -1499,10 +1499,12 @@ def compact_row(st: dict) -> dict:
         idn = info.get("identity") or {}
         ar = idn.get("auto_reads") or {}
         sl = idn.get("slots") or {}
-        nb = {"hand_read": "H", "auto_read": "A", "elimination": "E", "fill": "F", "override": "O", "unassigned": "-"}
+        nb = {"hand_read": "H", "auto_read": "A", "elimination": "E", "fill": "F", "override": "O", "unassigned": "-",
+              "absent": "X"}   # X: did not play (no-show rule, track_noshow.py)
         row.update(identity_verdict=("needs_check" if idn.get("needs_check") else "ok") if sl else None,
                    auto_reads=ar.get("n_reads"),
-                   min_slot_reads=min((v.get("confident_reads") or 0 for v in sl.values()), default=None),
+                   min_slot_reads=min((v.get("confident_reads") or 0 for v in sl.values() if not v.get("absent")),
+                                      default=None),
                    named_by="".join(nb.get(sl[k].get("named_by"), "?") for k in ("R1", "R2", "R3", "B1", "B2", "B3")
                                     if k in sl) or None,
                    identify_s=(s.get("identify") or {}).get("seconds"))

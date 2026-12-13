@@ -254,8 +254,31 @@ const METHOD_TEXT = {
   elimination: "not read: the remaining team after the other two robots of the alliance were identified",
   fill: "not read: guessed from automatic bumper reads along the track (vote fill)",
 };
+// A slot whose team did not play this match (export robots[s].absent, set by the tracker's no-show rule): the team is
+// scheduled but was not on the field. It has no track, launches, fuel share or stats; the page says "did not play".
+export function isAbsent(meta, s) {
+  const r = meta && meta.robots && meta.robots[s];
+  return !!(r && r.absent);
+}
+export const DNP_TEXT = "did not play this match: scheduled, but not on the field";
+// why a team did not play: { note: one short sentence for the page (export absent_note), basis: "rule" | "rule_dq" |
+// "checked_list" (absent_basis), detail: the long rule sentence with shares and percentages, for a tooltip or a
+// <details> only (absent_reason without its "no_show: " prefix) }
+export function absentWhy(meta, s) {
+  const r = (meta && meta.robots && meta.robots[s]) || {};
+  return {
+    note: r.absent_note || `Not on the field: the software saw only two ${r.alliance || ""} robots.`.replace("  ", " "),
+    basis: r.absent_basis || "",
+    detail: String(r.absent_reason || "").replace(/^no_show:\s*/, ""),
+  };
+}
 export function identityOf(meta, s) {
   const r = meta.robots[s] || {}, al = r.alliance, method = r.identity_method || (r.team ? "bumper_read" : "unassigned");
+  if (r.absent) {
+    const w = absentWhy(meta, s);
+    return { team: r.team || null, level: "absent", text: `Team ${r.team || s} did not play this match. ${w.note}`,
+             detail: w.detail, flagged: false, absent: true };
+  }
   if (!r.team) return { team: null, level: "unknown", text: "team unknown: no bumper read attributable to this robot" };
   const chk = meta.identity_check && al && meta.identity_check[al];
   const flagged = !!(chk && chk.needs_check);
@@ -274,11 +297,13 @@ export function teamShort(meta, s) {
 // plain text for tooltips and legends: "1114", "R1 (team unknown)"
 export function teamText(meta, s) {
   const i = identityOf(meta, s);
+  if (i.absent) return `${i.team || s} (did not play)`;
   return i.team ? `${i.team}` : `${s} (team unknown)`;
 }
 // small HTML mark after a team number that was not entered by hand: a grey "A"; its tooltip says how it was named
 export function idMark(meta, s) {
   const i = identityOf(meta, s);
+  if (i.absent) return ` <span class="dnp" title="${esc(i.text + (i.detail ? `\n\nDetail: ${i.detail}` : ""))}">did not play</span>`;
   if (i.level === "auto" || i.level === "unconfirmed") return `<span class="idmark auto" title="${esc(i.text)}">A</span>`;
   return "";
 }
