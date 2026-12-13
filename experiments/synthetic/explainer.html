@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Simulated match video</title>
+<meta name="claude:search" content="An explainer for the simulated match video experiment in FRC Vision Scout: how a real match's tracks are turned into a Blender render with exact ground truth, what is in the scene, how the render was made fast, what has been rendered and measured, and what is still open. A single reading column with one flow diagram, two bar charts, tables and two example renders, in a dark green palette.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<!--
+  Source of the "Simulated match video" artifact. Published from this file plus images/baku_hip_cycles.jpg and
+  images/baku_eevee_check.jpg (served under the same relative paths).
+  To update: change the text, tables and bar widths below (a bar's width is its seconds divided by 2.6, as a
+  percentage; a recall bar's width is the recall as a percentage), change the date in the header, republish.
+  Keep out: pictures made with FIRST's CAD or artwork, frames of the event broadcast, the PC's setup, host names.
+-->
+<style>
+/* Layout: one reading column, phone first; tables and the diagram scroll sideways inside their own frame.
+   Palette: the same team 610 dark green as the FRC Vision Scout architecture page. */
+:root {
+  --bg: #f3f6f4;
+  --surface: #ffffff;
+  --ink: #121a17;
+  --muted: #55625c;
+  --line: #d7dfdb;
+  --brand: #047052;
+  --on-brand: #fdfdfd;
+  --on-brand-muted: #d6ebe3;
+  --accent: #047052;
+  --accent-soft: #cde5db;
+  --mask: #8a6a00;
+  --warn: #a86400;
+  --font-display: "Space Grotesk", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f0d; --surface: #151b18; --ink: #e6ece9; --muted: #98a59f; --line: #27312d;
+    --accent: #3dbb93; --accent-soft: #123d31; --mask: #d9b04a; --warn: #e2a440;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f0d; --surface: #151b18; --ink: #e6ece9; --muted: #98a59f; --line: #27312d;
+  --accent: #3dbb93; --accent-soft: #123d31; --mask: #d9b04a; --warn: #e2a440;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.55 var(--font-body); }
+header { background: var(--brand); color: var(--on-brand); padding: 28px 16px 24px; }
+header .in, main { max-width: 720px; margin: 0 auto; }
+header h1 { font: 600 1.9rem/1.15 var(--font-display); margin: 0 0 8px; text-wrap: balance; }
+header p { margin: 0; color: var(--on-brand-muted); max-width: 60ch; }
+header .meta { font: 400 0.78rem/1.4 var(--font-data); margin-top: 14px; }
+main { padding: 20px 16px 56px; display: flex; flex-direction: column; gap: 34px; }
+section { display: flex; flex-direction: column; gap: 12px; }
+h2 { font: 600 1.3rem/1.2 var(--font-display); margin: 0; text-wrap: balance; }
+h3 { font: 600 1rem/1.3 var(--font-display); margin: 6px 0 0; }
+p, ul, ol { margin: 0; max-width: 65ch; }
+ul, ol { padding-left: 1.15rem; display: flex; flex-direction: column; gap: 6px; }
+code { font: 400 0.86em var(--font-data); background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 620px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.tile b { display: block; font: 600 1.45rem/1.1 var(--font-display); color: var(--accent); font-variant-numeric: tabular-nums; }
+.tile span { display: block; font-size: 0.82rem; color: var(--muted); margin-top: 4px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.scroll { overflow-x: auto; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+figcaption { font-size: 0.85rem; color: var(--muted); max-width: 65ch; }
+img { max-width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); }
+svg { max-width: 100%; height: auto; display: block; color: var(--ink); }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 0.74rem/1.3 var(--font-data); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+td.n, th.n { text-align: right; padding-right: 14px; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+.bars { display: flex; flex-direction: column; gap: 12px; }
+.bar .lab { display: flex; justify-content: space-between; gap: 10px; font-size: 0.88rem; }
+.bar .lab b { font: 500 0.85rem var(--font-data); white-space: nowrap; }
+.track { display: flex; height: 16px; background: var(--bg); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+.track i { display: block; height: 100%; }
+.track .pic { background: var(--accent); }
+.track .msk { background: var(--mask); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.8rem; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+.note { border-left: 3px solid var(--warn); padding: 2px 0 2px 12px; color: var(--muted); font-size: 0.92rem; }
+footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="in">
+    <h1>Simulated match video</h1>
+    <p>Rendering FRC matches in Blender from a real match's own data, so that every frame comes with the exact answer.</p>
+    <p class="meta">FRC Vision Scout · experiment · updated 12 Dec 2026 · every check here was made by a Claude agent, none by a person</p>
+  </div>
+</header>
+<main>
+
+<section>
+  <div class="tiles">
+    <div class="tile"><b>4,943</b><span>frames in the first whole match rendered</span></div>
+    <div class="tile"><b>75 min</b><span>to render that 2 min 45 s match</span></div>
+    <div class="tile"><b>0.88 s</b><span>per frame, picture and mask together</span></div>
+    <div class="tile"><b>2.57 s</b><span>per frame before the setup was fixed</span></div>
+  </div>
+</section>
+
+<section>
+  <h2>Why simulate a match</h2>
+  <p>Real match video has no answer key. Nobody knows exactly where each robot or ball was, or exactly where the camera stood, so the scouting pipeline can only be checked against other estimates.</p>
+  <p>A rendered match has the answer key built in. For every frame it records where each robot and ball is on the floor and in the picture, which pixels belong to which object, and the true camera. The pipeline's stages can then be scored against facts.</p>
+</section>
+
+<section>
+  <h2>How a clip is made</h2>
+  <figure class="card">
+    <div class="scroll">
+    <svg viewBox="0 0 340 560" role="img" aria-label="A real match's exported tracks become a render job on the Mac, are rendered twice per frame on the PC's graphics card, then finished on the Mac into video plus exact truth, which the pipeline's own stages are scored against." font-family="Inter, system-ui, sans-serif">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+      </defs>
+      <g fill="none" stroke="currentColor" stroke-width="1.3">
+        <rect x="40" y="10" width="260" height="60" rx="8"/>
+        <rect x="40" y="118" width="260" height="60" rx="8"/>
+        <rect x="40" y="226" width="260" height="76" rx="8" stroke="#3dbb93" stroke-width="2.2"/>
+        <rect x="40" y="350" width="260" height="60" rx="8"/>
+        <rect x="40" y="458" width="260" height="60" rx="8"/>
+        <line x1="170" y1="70" x2="170" y2="116" marker-end="url(#ah)"/>
+        <line x1="170" y1="178" x2="170" y2="224" marker-end="url(#ah)"/>
+        <line x1="170" y1="302" x2="170" y2="348" marker-end="url(#ah)"/>
+        <line x1="170" y1="410" x2="170" y2="456" marker-end="url(#ah)"/>
+      </g>
+      <g fill="currentColor" text-anchor="middle">
+        <text x="170" y="35" font-size="13" font-weight="600">A real match, already processed</text>
+        <text x="170" y="54" font-size="11.5">robot tracks, launches, match clock, camera fit</text>
+        <text x="182" y="97" font-size="11" text-anchor="start">drives the robots and balls</text>
+        <text x="170" y="143" font-size="13" font-weight="600">Build the job · Mac</text>
+        <text x="170" y="162" font-size="11.5">field, six robots, fuel physics, 3D truth</text>
+        <text x="182" y="205" font-size="11" text-anchor="start">one job file, sent to the PC</text>
+        <text x="170" y="251" font-size="13" font-weight="600">Render · PC graphics card</text>
+        <text x="170" y="270" font-size="11.5">Blender's Cycles, driven through Baku</text>
+        <text x="170" y="288" font-size="11.5">pass 1: the picture · pass 2: an ID mask</text>
+        <text x="182" y="329" font-size="11" text-anchor="start">two images per frame</text>
+        <text x="170" y="375" font-size="13" font-weight="600">Finish · Mac</text>
+        <text x="170" y="394" font-size="11.5">broadcast lens warp, 2D truth, video</text>
+        <text x="182" y="437" font-size="11" text-anchor="start">frames plus the answer key</text>
+        <text x="170" y="483" font-size="13" font-weight="600">Score</text>
+        <text x="170" y="502" font-size="11.5">tag decoder, camera fit, detector vs truth</text>
+      </g>
+    </svg>
+    </div>
+    <figcaption>The render step (outlined) is the slow one and the only one that needs the PC. The picture pass is what a broadcast would show; the mask pass paints every object one flat colour, which is where the exact boxes and visibility come from.</figcaption>
+  </figure>
+  <p>The scripts are <code>build_job.py</code>, <code>baku_render.js</code>, <code>finish.py</code> and <code>score.py</code>. Blender renders a plain wide-angle picture; the finish step bends it to the event's fitted fisheye lens, so the result lines up with real broadcast frames from the same camera.</p>
+</section>
+
+<section>
+  <h2>What is in the scene</h2>
+  <ul>
+    <li><b>The field.</b> Built to the game manual and field drawings, with the field elements taken from FIRST's own CAD. Printed graphics, team signs, the match timer and the stack lights are placed from the manual's figures.</li>
+    <li><b>The camera.</b> The fitted camera of a real event, so the view matches that venue's broadcast.</li>
+    <li><b>Six robots.</b> They follow the real match's exported tracks. Each is assembled from a kit of parts to resemble that team's robot in the photo library. They ride over the bumps and press against structures and each other. Which way each one faces is invented.</li>
+    <li><b>Fuel.</b> Floor fuel is pushed, scattered and collected by simple physics. Launched fuel flies with air drag, bounces, and goes through the hub's funnel and back out onto the floor. Launches come from the match's detected launches.</li>
+    <li><b>Lights and clock.</b> Each hub's lights follow that match's active and inactive shifts, and the timer counts down.</li>
+  </ul>
+  <figure>
+    <img src="images/baku_hip_cycles.jpg" alt="A rendered FRC field seen from the broadcast camera position, with two hubs, a block of yellow fuel in the middle and box-shaped robots." width="1600" height="555">
+    <figcaption>An earlier Cycles render of the Waterloo scene, from before FIRST's CAD, the printed graphics and the photo-library robots went in. Pictures of the current look are made with FIRST's files, which carry no licence, so they are kept off this page.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>Making the render fast</h2>
+  <p>The first clip ran at 2.57 s a frame, and the graphics card's load came in spikes: it worked for about half of each frame and waited on one processor thread for the rest. Profiling the render process showed where the time went.</p>
+  <div class="card">
+    <div class="bars">
+      <div class="bar"><div class="lab"><span>First setup, 16 samples</span><b>1.95 + 0.62 s</b></div><div class="track"><i class="pic" style="width:75%"></i><i class="msk" style="width:23.8%"></i></div></div>
+      <div class="bar"><div class="lab"><span>Fixed setup, 16 samples</span><b>1.48 + 0.15 s</b></div><div class="track"><i class="pic" style="width:56.9%"></i><i class="msk" style="width:5.8%"></i></div></div>
+      <div class="bar"><div class="lab"><span>Fixed setup, 8 samples</span><b>0.95 + 0.14 s</b></div><div class="track"><i class="pic" style="width:36.5%"></i><i class="msk" style="width:5.4%"></i></div></div>
+      <div class="bar"><div class="lab"><span>Whole match, 8 samples</span><b>0.76 + 0.12 s</b></div><div class="track"><i class="pic" style="width:29.2%"></i><i class="msk" style="width:4.6%"></i></div></div>
+      <div class="legend"><span><i style="background:var(--accent)"></i>picture</span><span><i style="background:var(--mask)"></i>ID mask</span><span>seconds per frame, bars to one scale</span></div>
+    </div>
+  </div>
+  <p class="note">The first three rows are the same autonomous clip at 2116 × 734. The whole match is a different event's camera at 1907 × 779, so its row is not a like-for-like comparison.</p>
+  <h3>What was wrong</h3>
+  <ol>
+    <li><b>The field CAD was re-sorted every frame.</b> Cycles keeps a search tree of the scene's triangles so rays can find what they hit. The CAD's 2.1 million triangles sat in the part of that tree that is rebuilt whenever anything moves, so they were rebuilt for every frame, in both passes. Giving the CAD mesh a second, invisible user makes Blender treat it as a shared instance with its own tree, built once.</li>
+    <li><b>Each frame was a separate render call.</b> Blender threw its loaded scene data away between calls, which cost 0.43 s every time. Rendering each pass as one animation keeps the data loaded. Things the script used to switch by hand each frame, such as which balls are visible, are now keyframed.</li>
+    <li><b>The scene was rebuilt every 100 frames.</b> That worked around a script limit which turned out to be a default that can be raised. A clip is now one scene build.</li>
+  </ol>
+  <p>The masks from the fixed setup are identical to the first setup's, pixel for pixel, on the 8 frames compared. The pictures differ by 0.5 brightness levels out of 255 on average.</p>
+  <h3>How many samples</h3>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>Samples</th><th class="n">Time per picture</th><th class="n">Difference from a 256-sample render</th></tr></thead>
+      <tbody>
+        <tr><td>16</td><td class="n">1.51 s</td><td class="n">1.60 levels</td></tr>
+        <tr><td>12</td><td class="n">1.24 s</td><td class="n">1.77 levels</td></tr>
+        <tr><td>8</td><td class="n">0.97 s</td><td class="n">1.96 levels</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Six frames at each setting, mean difference in brightness levels out of 255. Side by side at twice size, the agent could not tell 8 samples from 16, so the whole match was rendered at 8. The stills the owner approved were 16.</p>
+</section>
+
+<section>
+  <h2>What has been rendered</h2>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>Render</th><th class="n">Frames</th><th>Renderer</th><th class="n">Time</th></tr></thead>
+      <tbody>
+        <tr><td>Stills, Waterloo qualification 22</td><td class="n">24</td><td>EEVEE</td><td class="n">33 s</td></tr>
+        <tr><td>Autonomous, Waterloo qualification 22, box robots</td><td class="n">602</td><td>EEVEE, 16 samples</td><td class="n">14 min 14 s</td></tr>
+        <tr><td>Autonomous, Waterloo qualification 22, current scene</td><td class="n">602</td><td>Cycles, 16 samples</td><td class="n">16 min 49 s</td></tr>
+        <tr><td>Whole match, Ontario championship field 2, qualification 75</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">75 min</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>The whole match runs from match start to match end: 1,346 objects, 445 launches, one scene build of about 2 minutes. The frames with a hub dark came out as the job asked: 1,512 for red and 1,507 for blue. Team 9098 has no photos in the library, so it is drawn as a generic robot.</p>
+</section>
+
+<section>
+  <h2>What it is good for, measured so far</h2>
+  <p>These numbers are from the first round, with plain box robots. Nothing has been scored yet on the current scene.</p>
+  <h3>Robots the live detector found</h3>
+  <div class="card">
+    <div class="bars">
+      <div class="bar"><div class="lab"><span>Flat-shaded box robots</span><b>2 of 143</b></div><div class="track"><i class="pic" style="width:1.4%"></i></div></div>
+      <div class="bar"><div class="lab"><span>The same boxes, lit by Blender</span><b>66 of 140</b></div><div class="track"><i class="pic" style="width:47.1%"></i></div></div>
+      <div class="bar"><div class="lab"><span>Real robot crops pasted in</span><b>137 of 144</b></div><div class="track"><i class="pic" style="width:95.1%"></i></div></div>
+    </div>
+  </div>
+  <figure>
+    <img src="images/baku_eevee_check.jpg" alt="A rendered field with box robots; white boxes mark the true robot positions and coloured boxes mark the detector's finds." width="1440" height="405">
+    <figcaption>A first-round frame. White boxes are the truth, coloured boxes are what the live detector found.</figcaption>
+  </figure>
+  <ul>
+    <li><b>Lighting came first.</b> Proper lighting took the detector from almost nothing to about half. The rest of the gap to real crops is the robots' shape and detail, which is what the photo-library robots are for.</li>
+    <li><b>Camera-fit testing works now.</b> On Blender frames the automatic fit landed 1.3 ft from the true camera, with floor positions off by at most 0.15 ft.</li>
+    <li><b>A low residual does not prove a good fit.</b> On flat test frames the same fit reported a good 0.32 px residual while sitting 5.3 ft from the true camera. Real video cannot show this, because the true camera is never known.</li>
+    <li><b>Not measured:</b> the detector on the current robots, bumper-number reading, the launch finder on rendered balls, and whether training on simulated frames helps on real ones.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Open items</h2>
+  <ul>
+    <li><b>Hub glow.</b> It does not match the real hub. Variant stills are rendered for the owner to choose from; nothing changes until then.</li>
+    <li><b>See-through surfaces in the truth.</b> The mask pass treats nets and clear panels as solid, so a ball behind the hub net is recorded as hidden. Whether that is wanted is the owner's call.</li>
+    <li><b>Robot headings are invented</b>, so a robot's mechanisms may face the wrong way.</li>
+    <li><b>Not drawn:</b> people, the crowd, the broadcast's score bar, the hub close-up views, and the hub lights' warning pulse.</li>
+    <li><b>Faster still, untried:</b> taking the mask from the picture render, and hardware ray tracing on the AMD card, which needs a download the owner has not been asked about.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Where it lives</h2>
+  <ul>
+    <li>Code and the full findings: <code>experiments/synthetic/</code> in the project repo, with a long <code>README.md</code>.</li>
+    <li>Rendered frames, videos and truth files: the NAS and the project's git-ignored work folder. None are in the repo.</li>
+    <li>FIRST's CAD, logo pack and photos are read from outside the repo, and nothing made from them is stored in it.</li>
+    <li>Rendering runs on the PC's AMD Radeon RX 9070 XT; building and finishing run on the Mac.</li>
+  </ul>
+</section>
+
+<footer>Speeds are in seconds per frame at two-thirds of full size. Distances are in feet. Where a number was estimated or not measured, the text says so.</footer>
+</main>
+</body>
+</html>

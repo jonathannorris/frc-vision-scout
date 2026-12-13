@@ -7,6 +7,8 @@ Sections say what was measured and what was not.
 
 All checks here were made by a Claude agent; none is person-checked.
 
+A shorter illustrated explainer is `explainer.html` in this folder, published as a private Claude artifact.
+
 ## The short answer
 
 - **Blender can make the video, and fast enough.** Through Baku, the 703-object Waterloo scene builds in 0.12 s and
@@ -23,7 +25,8 @@ All checks here were made by a Claude agent; none is person-checked.
   no hand picks, landed 1.3 ft from the true camera with floor positions off by at most 0.15 ft (median 0.06 ft). On
   the flat stand-in frames the same fit reported a good 0.32 px residual while sitting 5.3 ft from the true camera, so
   a low residual alone does not prove a good fit. No real video can show that, because the true camera is never known.
-- **Not measured:** a full match rendered in Blender (the 20 s autonomous period was, section 8); detector results at fewer samples; bumper-number reading
+- **A whole match renders in 75 minutes** (Cycles on the card, 0.88 s a frame with the mask, section 8, "Render speed").
+- **Not measured:** any score on the current scene (FIRST's CAD, photo-library robots); detector results at fewer samples; bumper-number reading
   on rendered numbers; the launch finder on rendered balls; whether a detector trained on simulated frames finds real
   robots; EEVEE in stock Blender; Baku on the Mac.
 
@@ -53,6 +56,7 @@ the live detector found.*
 | `finish.py` | Warps the render to the broadcast lens, adds optional blur, noise and JPEG artefacts, writes the 2D truth and an H.264 clip |
 | `score.py` | Runs the project's own tag decoder, automatic camera fit and robot detector on the frames and scores them against the truth |
 | `cad_cull.py` | Leaves out of the CAD the parts the event's camera never sees, found by rendering every part in its own colour (`baku_render.js` with `cad_probe`). Written, not run (section 8, render speed) |
+| `explainer.html` | The short illustrated explainer of all this, published as a Claude artifact with two pictures from `images/` |
 | `render_diff.py` | Measures how far two renders of the same frames are apart, pictures and ID masks, to check a speed-up has not changed them |
 | `pdf_read.swift` | Reads a PDF on the Mac with macOS's own PDF engine (text search, page to PNG); nothing to install |
 | `baku_hip.diff` | The change to Baku's own build scripts that turns on Cycles for AMD cards (section 8) |
