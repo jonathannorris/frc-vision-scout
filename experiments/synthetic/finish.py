@@ -4,9 +4,15 @@
         [--background data/out/<match>/reference_prematch.png]   composite renders: the real empty-field picture
         [--degrade]                                              broadcast-like softening, noise and JPEG artefacts
         [--video]                                                also write frames.mp4 (H.264) when the job is a clip
+        [--video-width 1280]                                     and a smaller copy of each video
 
 For each rendered frame it writes, in <job>/<render>/final/:
   field_<i>.png     the 1920x540 field view through the fitted broadcast lens
+When the job lists the broadcast's bottom views (job["views"]) and the render has them, the whole 1920 x 1080 frame
+is put together as well (broadcast.py): field view, the two hub views in their borders, the bars with what the real
+match's bars showed. Stills are kept as full_<i>.png; a clip goes straight into broadcast.mp4 (the frames themselves
+are not kept: 3 MB each). The truth's pixel positions are the same in both, the field view being the frame's top.
+
 and one truth.json for the set: per frame and robot the team, alliance, field position, heading, the bumper point
 (the pixel of the robot's centre at bumper height, as the detector's labels define it), the box around the whole robot
 ignoring anything in front of it (box_amodal), the box around the pixels actually visible (box_visible, from the ID
@@ -26,6 +32,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import synth_camera as SC  # noqa: E402
+import broadcast as BC  # noqa: E402
 
 
 def degrade(img, rng, blur=0.8, noise=2.0, jpeg=72):
@@ -82,6 +89,23 @@ def main():
         out = img[y:y + h, x:x + w]
         return cv2.resize(out, (W, H), interpolation=cv2.INTER_NEAREST if nearest else cv2.INTER_AREA) if scale != 1.0 else out
 
+    # the whole broadcast frame, when the render has the job's other views
+    views = [v for v in (job.get("views") or []) if any(rd.glob(f"{v['name']}_[0-9]*.png"))]
+    view_scale = float(timing.get("view_scale", scale))
+    n_have = sum(1 for i in range(len(truth["frames"])) if (rd / f"beauty_{i:05d}.png").exists())
+    keep_full = bool(views) and n_have <= 120
+    fps_i = str(int(round(job["fps"])))
+    pipes = []
+    if views and a.video:
+        def encoder(path, width=None):
+            cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{BC.W}x{BC.H}", "-framerate", fps_i,
+                   "-i", "-"] + (["-vf", f"scale={width}:-2:flags=area"] if width else []) + \
+                  ["-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", str(path)]
+            return path, subprocess.Popen(cmd, stdin=subprocess.PIPE)
+        pipes.append(encoder(fd / "broadcast.mp4"))
+        if a.video_width:
+            pipes.append(encoder(fd / f"broadcast_{a.video_width}w.mp4", a.video_width))
+
     frames_out = []
     for i, fr in enumerate(truth["frames"]):
         bp = rd / f"beauty_{i:05d}.png"
@@ -97,6 +121,18 @@ def main():
         if a.degrade:
             img = degrade(img, rng)
         cv2.imwrite(str(fd / f"field_{i:05d}.png"), img)
+        if views:
+            pics = {}
+            for v in views:
+                vp = rd / f"{v['name']}_{i:05d}.png"
+                if vp.exists():
+                    pic = BC.view_picture(cv2.imread(str(vp), cv2.IMREAD_COLOR), v, view_scale)
+                    pics[v["name"]] = degrade(pic, rng) if a.degrade else pic
+            full = BC.compose(img, pics, job, job["source_frames"][i])
+            if keep_full:
+                cv2.imwrite(str(fd / f"full_{i:05d}.png"), full)
+            for _, pr in pipes:
+                pr.stdin.write(full.tobytes())
 
         ip = rd / f"id_{i:05d}.png"
         idimg = to_field(cv2.imread(str(ip)), nearest=True) if ip.exists() else None
@@ -117,8 +153,15 @@ def main():
                 r["visible_box_ratio"] = round(vb / ab, 3)
         fr["file"] = f"field_{i:05d}.png"
         frames_out.append(fr)
+    for path, pr in pipes:
+        pr.stdin.close()
+        if pr.wait() != 0:
+            raise SystemExit(f"ffmpeg failed writing {path}")
+        print("video", path, f"{path.stat().st_size / 1e6:.1f} MB")
     truth["frames"] = frames_out
-    truth["render"] = dict(folder=a.render, degraded=a.degrade, background=a.background, timing=timing)
+    truth["render"] = dict(folder=a.render, degraded=a.degrade, background=a.background, timing=timing,
+                           full_frame=dict(size=[BC.W, BC.H], views=[dict(name=v["name"], place=v["place"], size=v["size"]) for v in views],
+                                           note="field view at the top left; truth pixels are the same in the full frame") if views else None)
     (fd / "truth.json").write_text(json.dumps(truth))
     print(f"{len(frames_out)} frames -> {fd}")
 

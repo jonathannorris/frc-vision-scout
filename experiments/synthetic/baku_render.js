@@ -29,6 +29,8 @@
 //         brightness, 0.45 against 0.42, measured 12 Dec 2026)
 //
 // A params.json in the job folder is read too (the command line wins); it saves shell quoting.
+//         views (true): also render the job's other cameras (job.views: the broadcast's two bottom views), beauty
+//           pass only, Cycles only, as <name>_<i>.png; view_percentage sets their size (default: percentage)
 // Writes <job_dir>/render_<tag>/beauty_<i>.png, id_<i>.png and timing.json, the layout finish.py reads.
 // Knows nothing about the game: it draws the boxes, quads, balls, texts, lights and camera the job lists.
 
@@ -423,6 +425,10 @@ function build() {
     col.objects.link(ob);
     if (parent) ob.parent = parent;
     register(ob, role, idkey, MATS[mat]);
+    // opts.camera_only: seen by cameras but by no other ray, so it neither lights nor shades the rest (the hall
+    // around the field, which only the bottom views look at)
+    if (opts.views_only) ob['views_only'] = 1;     // drawn only in the job's other views (hidden while the field view renders)
+    if (opts.camera_only) for (const k of ['visible_diffuse', 'visible_glossy', 'visible_transmission', 'visible_volume_scatter', 'visible_shadow']) attempt('camera_only ' + k, () => { ob[k] = false; });
     if (opts.instance) {
       const twin = D.objects.new(name + '_twin', m);
       col.objects.link(twin);
@@ -552,6 +558,21 @@ function build() {
     lensPlan.fisheye_polynomial.forEach((k, i) => { cd[`fisheye_polynomial_k${i}`] = k; });
     scene.render.pixel_aspect_x = lensPlan.pixel_aspect[0];
     scene.render.pixel_aspect_y = lensPlan.pixel_aspect[1];
+  }
+  // the job's other cameras: Cycles' polynomial fisheye, drawn at their final size
+  for (const v of JOB.views ?? []) {
+    const vd = D.cameras.new('cam_' + v.name);
+    const vo = D.objects.new('cam_' + v.name, vd);
+    col.objects.link(vo);
+    vo.matrix_world = Matrix(v.matrix_world);
+    vd.clip_start = 0.05;
+    vd.clip_end = 300.0;
+    vd.sensor_fit = 'HORIZONTAL';
+    vd.sensor_width = v.lens.sensor_width_mm;
+    vd.type = 'PANO';
+    vd.panorama_type = 'FISHEYE_LENS_POLYNOMIAL';
+    vd.fisheye_fov = v.lens.fisheye_fov_rad;
+    v.lens.fisheye_polynomial.forEach((k, i) => { vd[`fisheye_polynomial_k${i}`] = k; });
   }
   const r = scene.render;
   r.resolution_x = RES[0];
@@ -752,6 +773,47 @@ async function renderOne(i, kind) {
     rec.clipped_pct = res.stats?.clipped_pct;
   }
 }
+// The job's other cameras (the broadcast's bottom views): the same frames, beauty pass only.
+const VIEWS = (P.views === false || P.engine !== 'CYCLES') ? [] : (JOB.views ?? []).filter(v => D.objects.get('cam_' + v.name));
+const VIEW_PCT = P.view_percentage ?? P.percentage;
+// What only those views show (the hall beyond the field camera's picture) stays hidden for the field view's passes.
+const HALL = Array.from(D.objects).filter(o => o['views_only']);
+for (const o of HALL) o.hide_render = true;
+function setView(v) {                       // call after setPass; returns the function that puts the field camera back
+  const keep = [scene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, r.pixel_aspect_x, r.pixel_aspect_y];
+  scene.camera = D.objects.get('cam_' + v.name);
+  r.resolution_x = v.lens.render_size[0];
+  r.resolution_y = v.lens.render_size[1];
+  r.resolution_percentage = VIEW_PCT;
+  r.pixel_aspect_x = v.lens.pixel_aspect[0];
+  r.pixel_aspect_y = v.lens.pixel_aspect[1];
+  for (const o of HALL) o.hide_render = false;
+  return () => {
+    [scene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, r.pixel_aspect_x, r.pixel_aspect_y] = keep;
+    for (const o of HALL) o.hide_render = true;
+  };
+}
+async function renderView(i, v) {
+  const rec = RECS[i] ??= {index: i, blender_frame: frames[i]};
+  applyFrame(i, false);
+  const t = now();
+  const path = `${OUT}/${v.name}_${pad(i)}.png`;
+  if (P.direct || P.via === 'ops') {
+    r.filepath = path;
+    bpy.ops.render.render({write_still: true});
+  } else {
+    await ba.render.frame({path, preset: 'scene', engine: P.engine, samples: P.samples, percentage: VIEW_PCT, device: P.device});
+  }
+  rec[v.name + '_s'] = Math.round(now() - t) / 1000;
+}
+async function renderViews() {
+  for (const v of VIEWS) {
+    setPass(false);
+    const back = setView(v);
+    for (const i of todo) await renderView(i, v);
+    back();
+  }
+}
 if (P.profile) {
   // Where a frame's time goes: the same picture rendered again and again with one thing changed at a time.
   P.direct = true;
@@ -889,6 +951,21 @@ if (P.order === 'sequence') {
       }
     }
   }
+  for (const v of VIEWS) {
+    setPass(false);
+    const back = setView(v);
+    for (const run of runs) {
+      applyFrame(run.items[0], false);
+      scene.frame_start = frames[run.items[0]];
+      scene.frame_end = frames[run.items[run.items.length - 1]];
+      r.filepath = `${OUT}/${v.name}_b#####`;
+      const t = now();
+      bpy.ops.render.render({animation: true});
+      const each = Math.round((now() - t) / run.items.length) / 1000;
+      for (const i of run.items) (RECS[i] ??= {index: i, blender_frame: frames[i]})[v.name + '_s'] = each;
+    }
+    back();
+  }
   [scene.frame_start, scene.frame_end, r.filepath] = keep;
   device = P.device;
   seqInfo = {runs: runs.length, visibility_keys: keys, named_by: 'blender_frame'};
@@ -899,6 +976,7 @@ if (P.order === 'sequence') {
     setPass(kind === 'id');
     for (const i of todo) await renderOne(i, kind);
   }
+  await renderViews();
 } else {
   for (const i of todo) {
     for (const kind of kinds) {
@@ -906,6 +984,7 @@ if (P.order === 'sequence') {
       await renderOne(i, kind);
     }
   }
+  await renderViews();
 }
 for (const i of todo) times.push(RECS[i]);
 setPass(false);
@@ -914,8 +993,9 @@ const scale = P.percentage / 100;
 const info = {tag: TAG, engine: P.engine, device: device ?? P.device, samples: P.samples, lens: P.lens, mode: P.mode,
               motion_blur: P.blur, denoise: P.denoise, exposure: P.exposure, resolution: [Math.round(RES[0] * scale), Math.round(RES[1] * scale)],
               crop: P.lens === 'pinhole' ? null : lensPlan.crop, scale, blender: 'Baku 5.3', scene_build_s: Math.round(build_s * 100) / 100,
-              built, sequence: seqInfo, order: P.order, frames: times, total_s: Math.round(now() - T0) / 1000, notes};
+              built, sequence: seqInfo, order: P.order, views: VIEWS.map(v => v.name), view_scale: VIEW_PCT / 100, frames: times, total_s: Math.round(now() - T0) / 1000, notes};
 fs.write(`render_${TAG}/timing.json`, JSON.stringify(info, null, 1));
 const mean = k => times.length ? Math.round(times.reduce((s, t) => s + t[k], 0) / times.length * 1000) / 1000 : null;
 return {out: OUT, frames: times.length, build_s: info.scene_build_s, built, device: info.device,
-        beauty_s_mean: mean('beauty_s'), id_s_mean: P.id ? mean('id_s') : null, notes};
+        beauty_s_mean: mean('beauty_s'), id_s_mean: P.id ? mean('id_s') : null,
+        views_s_mean: Object.fromEntries(VIEWS.map(v => [v.name, mean(v.name + '_s')])), notes};

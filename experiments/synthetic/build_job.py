@@ -38,6 +38,7 @@ import robot_kit as RK
 import shot_sim as SS  # noqa: E402
 import field_art as FA  # noqa: E402
 import venue as VN  # noqa: E402
+import hub_cams as HC  # noqa: E402
 
 # hand-built parts that stay when the field structures come from the CAD: the floor and its lines, the tag pictures
 # (the CAD's tags are blank plates), the alliance wall's signs and lights and the fuel waiting in the outposts
@@ -336,6 +337,24 @@ def shot_for(row, fields, fps):
 
 
 # ------------------------------------------------------------------------------------------------ main
+def broadcast_overlay(match: str, meta: dict, fr: dict) -> dict:
+    """What the broadcast's bars showed during the real match, for finish.py to draw: the event's name, the match's
+    label, the teams, and the pipeline's read of the timer, scores, fuel counts, shift and arrows (lists of
+    [source frame, value], each value holding until the next)."""
+    def cached(name):
+        p = ROOT / "data/tba" / name
+        return json.loads(p.read_text()).get("data") if p.exists() else None
+    ev = meta.get("event_key") or match.split("_")[0]
+    info, matches = cached(f"event__{ev}.json") or {}, cached(f"event__{ev}__matches.json") or []
+    tba = meta.get("tba") or {}
+    level = {"qm": "Qualification", "sf": "Match", "f": "Final"}.get(tba.get("comp_level"), "Match")
+    n = tba.get("number") if tba.get("comp_level") != "sf" else tba.get("set")
+    total = sum(1 for m in matches if m.get("comp_level") == "qm")
+    label = f"{level} {n}" + (f" of {total}" if level == "Qualification" and total else "") if n else match
+    return dict(title=info.get("name") or ev, label=label, teams=meta["teams_schedule"], events=meta["events"],
+                read=fr.get("overlay"))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--match", default="2026onwat_qm22")
@@ -359,6 +378,9 @@ def main():
     ap.add_argument("--venue", default="auto", choices=["auto", "plain", *VN.VENUES],
                     help="what stands around the field (venue.py). auto: the venue laid out for the camera's event, else "
                          "the arena; plain: the first bare floor, table and wall")
+    ap.add_argument("--views", default="auto", choices=["auto", "none"],
+                    help="auto: also list the broadcast's two bottom views (a camera by each alliance wall, hub_cams.py) "
+                         "and what its score bar showed, so finish.py can put the whole 1920 x 1080 frame together")
     ap.add_argument("--no-contact", action="store_true", help="draw the tracks as they are, even where robots overlap each other or a structure")
     ap.add_argument("--flat", action="store_true", help="keep robots flat on the floor (no ride over the bumps)")
     a = ap.parse_args()
@@ -550,7 +572,7 @@ def main():
 
     plan = SC.pinhole_plan(cam, supersample=a.supersample)
     venue = a.venue if a.venue != "auto" else VN.pick(a.camera_from or a.match)
-    static = (FM.field_scene(out / "tags") + (VN.build(venue, a.seed, out / "tags") if venue != "plain" else FM.venue_waterloo())) \
+    static = (FM.field_scene(out / "tags") + (VN.build(venue, a.seed, out / "tags", meta.get("teams_schedule")) if venue != "plain" else FM.venue_waterloo())) \
         if a.field == "v2" else None
     if static:
         print(f"venue: {venue}, {sum(1 for o in static if o['role'] == 'venue')} still objects, "
@@ -597,8 +619,14 @@ def main():
                           off={al: [s for s, f in zip(bfr, src) if not lit(al, f)] for al in ("red", "blue")},
                           off_color=[0.70, 0.70, 0.72])
         print("hub lights: frames with a hub dark: " + ", ".join(f"{al} {len(v)}" for al, v in hub_lights["off"].items()))
+    views, overlay = [], None
+    if a.views == "auto" and a.field == "v2":
+        views = HC.views(a.camera_from or a.match)
+        overlay = broadcast_overlay(a.match, meta, fr)
+        print(f"views: {', '.join(v['name'] for v in views)} (cameras fitted from {views[0]['fitted_from']}); "
+              f"score bar: {'the real match as the pipeline read it' if overlay['read'] else 'no read of the real one, timer only'}")
     job = dict(
-        match=a.match, fps=fps, source_frames=src, blender_frames=bfr,
+        match=a.match, fps=fps, source_frames=src, blender_frames=bfr, views=views, overlay=overlay,
         camera=dict(matrix_world=SC.blender_matrix_world(cam).tolist(), pinhole=plan.to_dict(),
                     cycles_polynomial=SC.cycles_polynomial(cam), fitted=cam),
         materials={**FM.MATERIALS, **RK.MATERIALS, **VN.MATERIALS} if a.field == "v2" else MATERIALS,

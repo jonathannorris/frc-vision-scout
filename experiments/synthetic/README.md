@@ -44,6 +44,9 @@ the live detector found.*
 | `build_job.py` | Builds a render job: the REBUILT field, the fitted camera of a real event, six robots driven by a real match's exported tracks, floor fuel, balls in flight from its detected launches, and the 3D truth |
 | `field_model.py` | The field as drawn: every element built to the game manual and field drawings (see section 8), plus the first bare surroundings |
 | `venue.py` | What stands around the field: floor, scoring table, chairs, barriers, boards, stands and people, laid out for two events from their real pictures; also draws a flat preview through the fitted camera (section 8, the surroundings) |
+| `people.py` | The figures the venue places: standing, walking and seated people, referees, drive teams (second version, 13 Dec); `--out` draws a line-up flat-shaded |
+| `hub_cams.py` | The broadcast's two bottom views: a wide-angle camera by each alliance wall, fitted to a real frame |
+| `broadcast.py` | Puts the whole 1920 x 1080 frame together: field view, the two hub views in their borders, the title and score bars |
 | `robot_kit.py` | Robots built from parts to look like the real teams' robots, one profile per team written from the robot photo library; second version with drive base, mechanisms, hoppers and heaped fuel; also draws a robot flat-shaded without a render (section 8) |
 | `robot_compare.py` | Puts each simulated robot beside library photos of the same team, to judge the likeness by eye |
 | `ride_sim.py`, `contact_sim.py` | How robots ride over the bumps, and how they press against structures and each other instead of passing through |
@@ -173,7 +176,8 @@ Truth written per frame (`truth.json` beside the frames):
 
 Limits: headings are invented (robots face the way they drive). Flights reuse the real match's detected launches, so
 the simulated match has only the launches the software saw. Floor balls do not move and robots do not pick them up.
-The score bar and the two hub close-up views (bottom half of the broadcast frame) are not simulated.
+The score bar and the two hub close-up views (bottom half of the broadcast frame) were not simulated in this round;
+they are now (section 8, "The whole broadcast frame").
 
 ![One frame of the clip](images/clip_frame_150.jpg)
 
@@ -749,9 +753,9 @@ foot, not a survey):
 `build_job.py --venue auto` (the default) picks by the event of the camera fit; `--venue plain` gives the old bare
 surroundings.
 
-**People** are lofted figures of a few hundred triangles (legs, body, arms, head, hair), standing or seated, with
-random height, build, clothes, hair and arm pose; a referee's shirt is the same body with its strips in two colours.
-The far crowd uses a plainer figure. Nobody moves. **The boards' print** is invented here (a bar, blocks, a badge):
+**People** were lofted figures of a few hundred triangles (legs, body, arms, head, hair), standing or seated, with
+random height, build, clothes, hair and arm pose; they were rebuilt on 13 December ("The whole broadcast frame",
+below). The far crowd uses a plainer figure. Nobody moves. **The boards' print** is invented here (a bar, blocks, a badge):
 no sponsor's or FIRST's artwork is used for it.
 
 **Cost in the render.** Everything is merged into one mesh per surface, so a venue adds about forty objects however
@@ -769,10 +773,65 @@ lights do not reach it; the scene's lights are broad, so the far crowd's surface
 **Placing things without a render:** `venue.py --match <match> --out preview.jpg` draws the venue flat-shaded
 through the match's fitted camera under the real picture, in about three seconds.
 
-Not done: anyone moving (staff, drive teams, the crowd, the camera operator); the broadcast's title and score bars;
-real sponsor artwork; the other nine events' venues (they get the arena); scores of the detector on frames with
+Not done: anyone moving (staff, drive teams, the crowd, the camera operator); real sponsor artwork; the other nine events' venues (they get the arena); scores of the detector on frames with
 people in them. A whole match with the arena has been rendered ("The whole match, third render" above); none with
 the gym.
+
+### The whole broadcast frame: hub views, bars, the hall, and people rebuilt
+
+Asked for on 13 December: people and referees that look more real, and the bottom half of the broadcast in the
+video. Status: three single test frames rendered on the PC and sent to the owner; no clip or whole match yet.
+
+**The frame.** The broadcast is 1920 x 1080: the field view on top (1920 x 540, unchanged), under it the red hub's
+view on the left and the blue hub's on the right, each 955 x 535 inside a 5-pixel border in its alliance's colour,
+with a title bar over the field view and the score bar over the bottom views (measured by Claude on real frames of
+the championship's qualification 75).
+
+**The two cameras** (`hub_cams.py`). Each was fitted by Claude to one real frame from hand-picked points (the hub's
+corners and band, the tower's uprights, a trench corner), with the pipeline's lens model, one distortion term, both
+cameras sharing the lens. Fit error on those points: 5 px for red and 10 px for blue (root mean square), so they
+are look-alikes, not calibrations. Both came out just outside the near guardrail, about 3 ft from their alliance
+wall and 2 ft 8 in up, looking across the field at their hub. Other events get the championship's cameras. The
+renderer draws these views with Cycles' polynomial fisheye at their final shape, so nothing is warped afterwards
+(the lens polynomial is within 3.3 px of the fitted model). They are pictures only: no mask pass and no truth is
+made for them. Job option `--views auto|none`; render params `views` and `view_percentage`.
+
+**The bars** (`broadcast.py`). Drawn after the render, in a system font, at the measured positions and colours. What
+they show is the real match as the pipeline read it from the real broadcast (`frames.json`'s overlay: timer,
+scores, fuel counts and targets, the shift and its countdown, the arrows), each value holding from its source frame
+to the next, plus the event's name, the match's label and the six team numbers. No logo, avatar or artwork is
+used: the two logo boxes carry the plain words "FRC" and "REBUILT", the team boxes plain numbers.
+
+**The hall.** The bottom cameras look level across the field, at what the field camera never shows: the ceiling,
+the walls, the seats beyond. `venue.hall()` adds a ceiling at 36 ft with beams and rows of lights, walls, fourteen
+tiered rows of seats with a dim crowd behind the floor seats, and a black drape with a blank banner beyond the red
+end; laid out by eye from the real hub views, not measured. These surfaces glow by themselves, are seen by cameras
+only (`camera_only`: they neither light nor shade anything) and are hidden while the field view renders
+(`views_only`), so the approved field view does not change. The hall is 131,170 of the arena's 329,692 faces.
+
+**People, second version** (`people.py`). Still lofted tubes and ellipsoids made here (no scanned or downloaded
+body), but to a person's proportions and postures: legs with a knee and ankle, shoes with a toe, hips, waist, chest
+and sloping shoulders as one loft, arms placed by where the hand should be (hanging, in pockets, on hips, folded,
+behind the back, holding a tablet, filming on a phone), weight on one leg, a head with eyes, brow, nose and ears
+that is turned a little, eight hair and hat styles, T-shirts with bare forearms, long sleeves and hoodies, shorts
+or trousers, a print on some backs. Referees wear narrower stripes on body and sleeves and black trousers. Drive
+teams are two students at the controls and a coach behind, with their team's number on their backs. Seated people
+sit back, look at a phone or lean forward. `people.py --out lineup.jpg` draws a line-up, front and back.
+
+**Finishing.** `finish.py` puts the whole frame together when the render has the views: stills as `full_<i>.png`, a
+clip straight into `broadcast.mp4` (and `broadcast_<w>w.mp4`). The field frames and the truth are unchanged; truth
+pixels are the same in the whole frame because the field view is its top.
+
+**Measured** (three stills of the championship's qualification 75 on the PC's AMD card, production settings, one
+run): 1.5 s a field picture, 0.75 s a mask, about 1.0 s for each bottom view (1.2 s at full size against 1.0 s at
+two-thirds, so their cost is mostly not pixels). The sequence route gives the same frames as stills (mean
+difference 0.05 brightness levels). Checked by eye by Claude against the real frame of the same moment: layout,
+bars and values agree (the timer read differs by one second at that frame); the simulated hall is brighter and
+cleaner than the real one.
+
+**Not done:** nobody moves; no mask or truth for the bottom views; FIRST's and sponsors' marks and team avatars in
+the bars are plain words and numbers; the real cameras' softness, glare and exposure are not imitated; only the
+championship's bottom cameras and hall are laid out; a whole match has not been rendered with any of this.
 
 ### Limits of this round
 
@@ -795,8 +854,8 @@ the gym.
 - FIRST's evergreen field drawings (109 pages, read with `pdf_read.swift`) cover the perimeter parts and say nothing
   about the team signs, timer or stack lights; the top rail's 15 holes at 4 in agree with the Field Manual's "8th hole
   from either side" for the stack light.
-- People and the crowd are still figures (the surroundings, above): nobody moves. The broadcast's title and score
-  bars and the hub close-up views are not simulated.
+- People and the crowd are still figures (the surroundings, above): nobody moves. The bottom hub views and the
+  bars exist as test frames only: no clip or whole match has been rendered with them.
 - EEVEE's shadow buffer still overflows, so some shadows are missing. Cycles does not have this problem.
 - Headings are still invented, so a robot's mechanisms may face the wrong way.
 

@@ -13,8 +13,9 @@ picture through the fitted camera, so they are estimates to about a foot, not a 
 
     build(venue, seed, tex_dir) -> list of job["static"] entries (role "venue")
 
-People are plain lofted figures (a few hundred triangles each: legs, body, arms, head, hair) in random heights,
-builds, clothes and poses; they do not move. Everything is merged into one mesh per surface, so a venue adds about
+The people come from people.py (lofted figures in random heights, builds, clothes and postures); they do not move.
+The arena also has the hall the broadcast's bottom cameras look into (hall(): ceiling, lights, walls, tiered seats),
+drawn in those views only. Everything is merged into one mesh per surface, so a venue adds about
 forty objects to the scene however many people it holds; each mesh asks the renderer for an instance of its own
 ("instance": True) so that Cycles builds its search structure once and not on every frame.
 
@@ -33,29 +34,14 @@ import cv2
 import numpy as np
 
 import field_model as FM
+import people as PP
+from people import HAIR, PANTS, SHIRTS, SKIN, Frame, look, person  # noqa: F401  (the figures themselves)
 
 L, W, CX, CY = FM.L, FM.W, FM.CX, FM.CY
 V = "venue"
 
-SHIRTS = {  # linear colours
-    "shirt_red": (0.55, 0.03, 0.03), "shirt_blue": (0.04, 0.10, 0.45), "shirt_white": (0.80, 0.80, 0.80),
-    "shirt_black": (0.012, 0.012, 0.014), "shirt_grey": (0.22, 0.22, 0.23), "shirt_purple": (0.16, 0.05, 0.30),
-    "shirt_green": (0.04, 0.30, 0.07), "shirt_orange": (0.80, 0.22, 0.02), "shirt_yellow": (0.80, 0.60, 0.05),
-    "shirt_navy": (0.015, 0.025, 0.09), "shirt_pink": (0.75, 0.30, 0.35), "shirt_sky": (0.25, 0.45, 0.70),
-    "shirt_maroon": (0.20, 0.02, 0.04), "shirt_teal": (0.03, 0.25, 0.27),
-}
-PANTS = {"pants_black": (0.012, 0.012, 0.014), "pants_jeans": (0.03, 0.06, 0.16), "pants_khaki": (0.42, 0.33, 0.20),
-         "pants_grey": (0.10, 0.10, 0.11), "pants_denim_light": (0.16, 0.25, 0.40)}
-SKIN = {"skin_a": (0.80, 0.52, 0.40), "skin_b": (0.62, 0.38, 0.26), "skin_c": (0.35, 0.19, 0.11), "skin_d": (0.16, 0.08, 0.05)}
-HAIR = {"hair_black": (0.010, 0.008, 0.007), "hair_brown": (0.06, 0.03, 0.015), "hair_blond": (0.45, 0.32, 0.12),
-        "hair_grey": (0.35, 0.35, 0.35), "hair_red": (0.30, 0.07, 0.02)}
-
 MATERIALS = {
-    **{k: dict(color=c, rough=0.85) for k, c in {**SHIRTS, **PANTS}.items()},
-    **{k: dict(color=c, rough=0.55) for k, c in SKIN.items()},
-    **{k: dict(color=c, rough=0.6) for k, c in HAIR.items()},
-    "shoe": dict(color=(0.02, 0.02, 0.022), rough=0.6),
-    "shoe_white": dict(color=(0.70, 0.70, 0.70), rough=0.6),
+    **PP.MATERIALS,
     "concrete": dict(color=(0.27, 0.27, 0.28), rough=0.32),             # sealed arena floor: it shows the lights
     "rubber_mat": dict(color=(0.035, 0.035, 0.04), rough=0.8),
     "floor_board": dict(color=(0.72, 0.72, 0.70), rough=0.5),            # light boards laid on the floor by the rail
@@ -83,10 +69,23 @@ MATERIALS = {
 }
 # The crowd beyond the field's own lights is dim on the broadcast; the scene's lights are broad and would light it
 # like the field, so its figures get darkened copies of the surfaces (far_<name>).
+MATERIALS.update({
+    # the hall the bottom cameras look into. Its surfaces glow by themselves (the scene's lights are the field's, and
+    # these surfaces neither light nor shade anything): at the scene's exposure of -5 stops a glow of 32 is full white.
+    "hall_ceiling": dict(color=(0.42, 0.37, 0.16), rough=0.9, emission=11.0),
+    "hall_beam": dict(color=(0.30, 0.27, 0.13), rough=0.9, emission=5.0),
+    "hall_wall": dict(color=(0.20, 0.19, 0.15), rough=0.9, emission=3.0),
+    "hall_back": dict(color=(0.22, 0.20, 0.13), rough=0.9, emission=4.5),
+    "hall_black": dict(color=(0.004, 0.004, 0.004), rough=0.95),
+    "hall_fixture": dict(color=(1.0, 0.98, 0.92), rough=0.5, emission=260.0),
+    "hall_spot": dict(color=(1.0, 1.0, 1.0), rough=0.5, emission=900.0),
+    "hall_banner": dict(color=(0.85, 0.85, 0.85), rough=0.8, emission=14.0),
+    "hall_riser": dict(color=(0.03, 0.03, 0.035), rough=0.9, emission=0.6),
+})
 FAR = 0.30
 MATERIALS.update({f"far_{k}": dict(color=tuple(v * FAR for v in MATERIALS[k]["color"]), rough=0.9)
                   for k in (*SHIRTS, *PANTS, *SKIN, *HAIR, "chair_white")})
-SMOOTH = tuple(SHIRTS) + tuple(PANTS) + tuple(SKIN) + tuple(HAIR) + ("cone",)
+SMOOTH = PP.SMOOTH + ("cone",)
 SMOOTH += tuple(f"far_{k}" for k in SMOOTH)
 
 
@@ -108,6 +107,7 @@ class Bag:
     def __init__(self):
         self.v: dict[str, list] = {}
         self.f: dict[str, list] = {}
+        self.extra: list[dict] = []        # whole objects that are not part of a merged mesh (lettering)
 
     def add(self, mat, verts, faces):
         vs, fs = self.v.setdefault(mat, []), self.f.setdefault(mat, [])
@@ -181,110 +181,15 @@ class Bag:
             f = [q for q in f if keep(P[q].mean(0))]
         self.add(mat, P + np.asarray(c, float), f)
 
-    def objects(self, prefix):
+    def objects(self, prefix, camera_only=False, views_only=False):
+        """One mesh per surface. camera_only: cameras see it, nothing else does (it neither lights nor shades).
+        views_only: drawn in the broadcast's bottom views only, hidden while the field view renders."""
         return [dict(kind="mesh", name=f"{prefix}_{m}", verts=self.v[m], faces=self.f[m], mat=m, role=V,
-                     smooth=m in SMOOTH, instance=True) for m in self.v]
+                     smooth=m in SMOOTH, instance=True, camera_only=camera_only, views_only=views_only) for m in self.v] + \
+               [dict(e, name=f"{prefix}_{e['name']}") for e in self.extra]
 
 
-class Frame:
-    """A local frame on the floor: x forward, y left, z up, standing at (x, y) and facing yaw."""
-
-    def __init__(self, x, y, yaw, z=0.0):
-        self.o = np.array([x, y, z], float)
-        c, s = np.cos(yaw), np.sin(yaw)
-        self.R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
-        self.yaw = yaw
-
-    def __call__(self, p):
-        return np.asarray(p, float) @ self.R.T + self.o
-
-    @property
-    def fwd(self):
-        return self.R[:, 0]
-
-
-# ------------------------------------------------------------------------------------------------ people
-def look(rng, shirt=None, pants=None):
-    return dict(h=float(np.clip(rng.normal(1.70, 0.09), 1.45, 1.95)), b=float(rng.uniform(0.88, 1.18)),
-                shirt=shirt or str(rng.choice(list(SHIRTS))), pants=pants or str(rng.choice(list(PANTS), p=[.4, .25, .1, .15, .1])),
-                skin=str(rng.choice(list(SKIN), p=[.45, .3, .15, .1])), hair=str(rng.choice(list(HAIR), p=[.4, .35, .1, .1, .05])),
-                long_hair=bool(rng.random() < 0.4), sleeves=bool(rng.random() < 0.5),
-                shoe=str(rng.choice(["shoe", "shoe_white"])), arms=str(rng.choice(["down", "front", "hips"], p=[.5, .3, .2])))
-
-
-def person(bag: Bag, rng, x, y, yaw, pose="stand", lk=None, z=0.0, seat=0.45, low=False, stripes=False):
-    """One figure with its feet (or, seated, the floor under its seat) at (x, y, z), facing yaw."""
-    lk = lk or look(rng)
-    H, b = lk["h"], lk["b"]
-    k = H / 1.70
-    F = Frame(x, y, yaw + rng.normal(0, 0.12), z)
-    fwd = F.fwd
-    n = 6 if low else 8
-    lean = rng.normal(0.02, 0.02)
-    if pose == "stand":
-        hip, sp = 0.50 * H, 0.09 * k * b + rng.uniform(0, 0.03)
-        for s in (-1, 1):
-            foot = np.array([rng.normal(0, 0.03), s * sp, 0.0])
-            bag.tube(lk["pants"], F([foot + [0, 0, 0.05], foot * [0.6, 1, 0] + [0, 0, 0.27 * H], [0, s * 0.085 * k * b, hip - 0.02],
-                                     [0, s * 0.08 * k * b, hip + 0.03]]),
-                     [0.045 * k, 0.055 * k * b, 0.082 * k * b, 0.085 * k * b], n, fwd)
-            if not low:
-                bag.box(lk["shoe"], *F(foot + [0.05, 0, 0])[:2], z, 0.26 * k, 0.10, 0.07, F.yaw)
-        base = np.array([0.0, 0, hip])
-    else:                                          # seated: thighs forward, shins down
-        hip = seat + 0.07
-        for s in (-1, 1):
-            a, kn = np.array([0.0, s * 0.09 * k * b, hip]), np.array([0.44 * k, s * (0.10 + rng.uniform(0, 0.05)) * k, hip + 0.01])
-            bag.tube(lk["pants"], F([a, kn]), [0.085 * k * b, 0.06 * k * b], n, (0, 0, 1.0))
-            if not low:
-                ft = kn + [rng.uniform(-0.05, 0.12), 0, 0.06 - kn[2]]
-                bag.tube(lk["pants"], F([kn, ft]), [0.055 * k * b, 0.045 * k], n, fwd)
-                bag.box(lk["shoe"], *F(ft + [0.06, 0, 0])[:2], z, 0.26 * k, 0.10, 0.07, F.yaw)
-        base = np.array([0.0, 0, hip])
-    T = 0.35 * H                                   # hip to shoulder
-    up = lambda f: base + [lean * f * T * 3, 0, f * T]      # noqa: E731  the body's line, leaning a little
-    w = k * b
-    bag.tube(lk["pants"], F([up(-0.10), up(0.06), up(0.24)]), [(0.15 * w, 0.10 * w), (0.17 * w, 0.115 * w), (0.155 * w, 0.105 * w)], n, fwd)
-    body = [up(0.17), up(0.34), up(0.63), up(0.86), up(0.96), up(1.0)]
-    radii = [(0.165 * w, 0.118 * w), (0.155 * w, 0.11 * w), (0.185 * w, 0.12 * w), (0.20 * w, 0.115 * w), (0.13 * w, 0.09 * w), (0.06 * k, 0.06 * k)]
-    if stripes:
-        bag.striped_tube(("shirt_black", "shirt_white"), F(body), radii, 12, fwd)
-    else:
-        bag.tube(lk["shirt"], F(body), radii, n, fwd)
-    neck = up(1.0)
-    head = neck + [0.012, 0, 0.064 * H]
-    bag.tube(lk["skin"], F([neck - [0, 0, 0.02], head - [0, 0, 0.04]]), [0.05 * k, 0.05 * k], 6, fwd, caps=(False, False))
-    hr = np.array([0.095, 0.078, 0.115]) * k
-    Rz = F.R
-    # an ellipsoid turned to the figure's facing: build it at the origin, then turn and move it
-    sub = Bag()
-    sub.ball("s", (0, 0, 0), hr, 6 if low else 8, 4 if low else 6)
-    bag.add(lk["skin"], np.array(sub.v["s"]) @ Rz.T + F(head), sub.f["s"])
-    sub = Bag()
-    sub.ball("h", (0, 0, 0), hr * 1.07, 6 if low else 8, 4 if low else 6, keep=lambda p: p[2] > 0.035 * k or p[0] < -0.02 * k)
-    if "h" in sub.v:
-        bag.add(lk["hair"], np.array(sub.v["h"]) @ Rz.T + F(head + [-0.008, 0, 0.008]), sub.f["h"])
-    if lk["long_hair"] and not low:
-        bag.tube(lk["hair"], F([head + [-0.045 * k, 0, 0.02], head + [-0.075 * k, 0, -0.16 * k], head + [-0.08 * k, 0, -0.27 * k]]),
-                 [(0.085 * k, 0.06 * k), (0.095 * k, 0.05 * k), (0.07 * k, 0.03 * k)], 6, fwd)
-    if low:
-        return
-    sh = up(0.86)
-    for s in (-1, 1):
-        S = sh + [0, s * 0.205 * w, 0]
-        if pose == "sit":
-            E, Hd = S + [0.04, s * 0.03, -0.27 * k], S + [0.30 * k, -s * 0.10 * k, -0.36 * k]
-        elif lk["arms"] == "front":
-            E, Hd = S + [0.03, s * 0.04, -0.28 * k], S + [0.26 * k, -s * (0.12 + rng.uniform(0, 0.06)) * k, -0.25 * k + rng.uniform(-0.05, 0.08)]
-        elif lk["arms"] == "hips":
-            E, Hd = S + [-0.06, s * 0.13 * k, -0.25 * k], S + [0.03, s * 0.0, -0.40 * k]
-        else:
-            E, Hd = S + [rng.normal(0, 0.02), s * 0.035, -0.29 * k], S + [0.04 + rng.normal(0, 0.03), s * 0.05, -0.57 * k]
-        bag.tube(lk["shirt"], F([S, E]), [0.052 * w, 0.044 * w], 6, fwd)
-        bag.tube(lk["shirt"] if lk["sleeves"] else lk["skin"], F([E, Hd]), [0.042 * w, 0.034 * w], 6, (0, 0, 1.0))
-        bag.ball(lk["skin"], F(Hd), 0.042 * k, 6, 4)
-
-
+# ------------------------------------------------------------------------------------------------ furniture
 def chair(bag: Bag, x, y, yaw, mat="chair_white"):
     """A stacking chair: seat 0.45 m up, back to 0.82 m."""
     F = Frame(x, y, yaw)
@@ -402,18 +307,56 @@ def field_side(rng):
     return o
 
 
-def drive_teams(bag, rng, shirts=None):
-    """Three people behind each driver station, facing the field, in one shirt colour per team."""
+def drive_teams(bag, rng, shirts=None, teams=None):
+    """Three people behind each driver station, facing the field, in one shirt colour per team: two students at the
+    controls and a coach behind them. With teams ({"red": [...], "blue": [...]}), the team's number is on their backs."""
     for al, x_wall, yaw in (("blue", 0.0, 0.0), ("red", L, np.pi)):
         for i in range(3):
             yc = W * (2 * i + 1) / 6
             shirt = (shirts or {}).get((al, i)) or str(rng.choice(list(SHIRTS)))
+            number = (teams or {}).get(al, [None] * 3)[i] if teams else None
             for j in range(3):
-                back = rng.uniform(0.45, 1.3)
-                person(bag, rng, x_wall - np.cos(yaw) * back, yc + (j - 1) * 0.62 + rng.normal(0, 0.08), yaw, lk=look(rng, shirt=shirt))
+                coach = j == 1
+                back = rng.uniform(1.0, 1.5) if coach else rng.uniform(0.40, 0.65)
+                lk = look(rng, shirt=shirt, kind="staff" if coach else "student", number=number,
+                          arms=str(rng.choice(["folded", "hips", "down", "behind"])) if coach else "tablet")
+                lk["stride"] = False
+                person(bag, rng, x_wall - np.cos(yaw) * back, yc + (j - 1) * 0.62 + rng.normal(0, 0.08), yaw, lk=lk)
 
 
-def stands(bag, rng, x0, x1, y_front, z0, rows, fill=0.6, rise=0.40, run=0.85, toward=1, crowd_shirts=None, seat="seat_dark", dim=False):
+def hall(rng):
+    """What the bottom cameras see beyond the field camera's picture: the ceiling with its beams and rows of lights,
+    walls, tiered seats with a dim crowd behind the far floor seats, a black drape with a blank banner beyond the
+    red end. Laid out by eye from the championship's hub views, not measured. Drawn in those views only."""
+    bag = Bag()
+    X0, X1, Y0, Y1, ZC = -46.0, 64.0, -58.0, 30.0, 11.0
+    bag.box("hall_ceiling", (X0 + X1) / 2, (Y0 + Y1) / 2, ZC, X1 - X0, Y1 - Y0, 0.2)
+    for y in np.arange(Y0 + 4, Y1, 8.0):                                   # beams across the hall, lights hung under the bays
+        bag.box("hall_beam", (X0 + X1) / 2, y, ZC - 0.9, X1 - X0, 0.35, 0.9)
+    for x in np.arange(X0 + 5, X1, 11.0):
+        bag.box("hall_beam", x, (Y0 + Y1) / 2, ZC - 0.55, 0.30, Y1 - Y0, 0.55)
+    for y in np.arange(Y0 + 8, Y1 - 2, 8.0):
+        for x in np.arange(X0 + 2.5, X1 - 2, 5.5):
+            if rng.random() < 0.9:
+                bag.box("hall_fixture", x + rng.normal(0, 0.05), y, ZC - 0.50, 0.35, 1.5, 0.08)
+    for i in range(16):                                                    # a few spotlights aimed at the field
+        bag.ball("hall_spot", [rng.uniform(-6, 24), rng.choice([-13.0, -6.0, 15.0]) + rng.normal(0, 0.3), ZC - 1.3], 0.16, 8, 5)
+    for nm, cx, cy, sx, sy in (("far", (X0 + X1) / 2, Y0, X1 - X0, 0.3), ("near", (X0 + X1) / 2, Y1, X1 - X0, 0.3),
+                               ("left", X0, (Y0 + Y1) / 2, 0.3, Y1 - Y0), ("right", X1, (Y0 + Y1) / 2, 0.3, Y1 - Y0)):
+        bag.box("hall_wall", cx, cy, 0.0, sx, sy, ZC)
+    # tiered seats behind the floor seats, and the wall above them
+    crowd = Bag()
+    stands(crowd, rng, -30.0, 48.0, -20.5, 0.7, 14, fill=0.42, rise=0.42, run=0.85, seat="hall_riser", dim=True,
+           crowd_shirts=("shirt_red", "shirt_orange", "shirt_blue", "shirt_black", "shirt_green"), riser="hall_riser")
+    bag.box("hall_back", 9.0, -33.2, 0.0, 78.0, 0.3, ZC)
+    # the black drape across the hall beyond the red end, with a blank banner hung in front of it (no logo is drawn)
+    bag.box("hall_black", 27.0, -5.5, 0.0, 0.1, 28.0, 7.5)
+    bag.box("hall_banner", 26.8, -5.0, 4.4, 0.03, 1.5, 2.0)
+    return bag.objects("hall", camera_only=True, views_only=True) + crowd.objects("hallcrowd", camera_only=True, views_only=True)
+
+
+def stands(bag, rng, x0, x1, y_front, z0, rows, fill=0.6, rise=0.40, run=0.85, toward=1, crowd_shirts=None, seat="seat_dark", dim=False,
+           riser="riser"):
     """Rows of seats starting at y_front and going away from the field, each `rise` higher than the one in front
     (0: rows of chairs on the floor); seated people face the field. Far away, so the figures are the plain kind."""
     yaw = np.pi / 2 * toward
@@ -424,7 +367,7 @@ def stands(bag, rng, x0, x1, y_front, z0, rows, fill=0.6, rise=0.40, run=0.85, t
     for r in range(rows):
         y, z = y_front - toward * r * run, z0 + r * rise
         if z > 0:
-            bag.box("riser", (x0 + x1) / 2, y - toward * run / 2, 0.0, x1 - x0, run, z)
+            bag.box(riser, (x0 + x1) / 2, y - toward * run / 2, 0.0, x1 - x0, run, z)
             bag.box(seat, (x0 + x1) / 2, y - toward * 0.30, z, x1 - x0, 0.40, 0.42)
         block = None
         x = x0 + 0.35
@@ -441,7 +384,7 @@ def stands(bag, rng, x0, x1, y_front, z0, rows, fill=0.6, rise=0.40, run=0.85, t
 
 
 # ------------------------------------------------------------------------------------------------ the two venues
-def arena(rng, tex_dir: Path):
+def arena(rng, tex_dir: Path, teams=None):
     """The Ontario championship's Technology division field, as its camera shows it."""
     bag = Bag()
     o = [FM.box("arena_floor", CX, CY - 2.0, -0.05, 90, 70, 0.02, "concrete", role=V)]
@@ -460,7 +403,7 @@ def arena(rng, tex_dir: Path):
     for x, y, shirt, kw in ((14.2, 10.0, "shirt_grey", {}), (13.6, 10.1, "shirt_red", {}), (12.8, 10.15, "shirt_sky", {}),
                             (5.3, 10.0, "shirt_pink", {}), (4.25, 10.1, "shirt_black", {}), (3.9, 9.05, None, dict(stripes=True)),
                             (3.2, 10.2, "shirt_black", {}), (11.2, 8.75, None, dict(stripes=True)), (0.9, 9.4, "shirt_navy", {})):
-        person(bag, rng, x, y, -np.pi / 2, lk=look(rng, shirt=shirt or "shirt_white", pants="pants_black" if kw else None), **kw)
+        person(bag, rng, x, y, -np.pi / 2, lk=look(rng, kind="referee") if kw else look(rng, shirt=shirt, kind="staff"))
     # the drape, open at the ramp, with chairs on its field side and a full row on the camera side
     for x0, x1 in ((-9.0, 7.35), (10.05, 26.0)):
         o.append(FM.box(f"drape_{int(x0)}", (x0 + x1) / 2, 13.3, 0.0, x1 - x0, 0.02, 1.0, "drape", role=V))
@@ -504,7 +447,7 @@ def arena(rng, tex_dir: Path):
         person(bag, rng, rng.uniform(-0.8, 1.2), rng.uniform(-6.6, -5.9), np.pi / 2, lk=look(rng, shirt="shirt_red"))
     for i in range(10):
         person(bag, rng, rng.uniform(-8, 24), rng.uniform(-8.6, -6.6), rng.choice([0, np.pi, np.pi / 2]))
-    drive_teams(bag, rng)
+    drive_teams(bag, rng, teams=teams)
     # behind the alliance walls: carts, a tool chest, people waiting
     for x, y in ((-2.6, 1.0), (-2.9, 6.2), (19.2, 2.0), (19.4, 7.0)):
         bag.box("cart_grey", x, y, 0.25, 0.75, 1.1, 0.06, rng.uniform(-0.3, 0.3))
@@ -520,10 +463,10 @@ def arena(rng, tex_dir: Path):
     for i in range(40):
         person(bag, rng, rng.uniform(-24, 42), -8.1 - rng.integers(0, 10) + rng.normal(0, 0.1), rng.uniform(0, 2 * np.pi),
                lk=far(look(rng)), low=True)
-    return o + field_side(rng) + bag.objects("arena")
+    return o + field_side(rng) + bag.objects("arena") + hall(np.random.default_rng(rng.integers(1 << 31)))
 
 
-def gym(rng, tex_dir: Path):
+def gym(rng, tex_dir: Path, teams=None):
     """The Waterloo district event: a wooden gym floor, the scoring table, pulled-out bleachers on the far side."""
     bag = Bag()
     o = [FM.box("gym_floor", CX, CY, -0.05, 70, 44, 0.02, "gym_floor", role=V),
@@ -553,10 +496,10 @@ def pick(match_key: str) -> str:
     return next((v for k, v in BY_EVENT.items() if match_key.startswith(k)), "arena")
 
 
-def build(venue: str, seed: int, tex_dir: Path) -> list[dict]:
+def build(venue: str, seed: int, tex_dir: Path, teams=None) -> list[dict]:
     """job["static"] entries for the venue. Its random choices have their own generator, so adding or changing a
     venue never changes the robots, the fuel or the truth of a job."""
-    return VENUES[venue](np.random.default_rng([seed, 20261213]), Path(tex_dir))
+    return VENUES[venue](np.random.default_rng([seed, 20261213]), Path(tex_dir), teams)
 
 
 # ------------------------------------------------------------------------------------------------ preview
