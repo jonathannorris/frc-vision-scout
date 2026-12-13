@@ -414,11 +414,22 @@ function build() {
     register(ob, role, null, mat);
     return ob;
   }
-  function addMesh(name, verts, faces, mat, role, idkey, parent) {    // any solid given as corner points and faces
-    const ob = D.objects.new(name, meshFrom(name, verts, faces));
+  // any solid given as corner points and faces. opts.smooth: rounded shading (people); opts.instance: a second user
+  // far below the floor, so Cycles gives the mesh a search structure of its own, built once (as cad_twin does)
+  function addMesh(name, verts, faces, mat, role, idkey, parent, opts = {}) {
+    const m = meshFrom(name, verts, faces);
+    if (opts.smooth) m.shade_smooth();
+    const ob = D.objects.new(name, m);
     col.objects.link(ob);
     if (parent) ob.parent = parent;
     register(ob, role, idkey, MATS[mat]);
+    if (opts.instance) {
+      const twin = D.objects.new(name + '_twin', m);
+      col.objects.link(twin);
+      twin.location = [0, 0, -500];
+      twin.scale = [0.0001, 0.0001, 0.0001];
+      register(twin, role, idkey, MATS[mat]);
+    }
     return ob;
   }
   function addText(name, body, height, matrix, mat, role, idkey, parent) {
@@ -441,7 +452,7 @@ function build() {
   for (const s of JOB.static) {
     if (s.kind === 'box') addBox(s.name, s.loc, s.size, s.yaw ?? 0.0, s.mat, s.role);
     else if (s.kind === 'quad') addQuad(s.name, s.corners, s.image ? imageMaterial(s.name, `${P.job_dir}/tags/${s.image}`) : MATS[s.mat], s.role);
-    else if (s.kind === 'mesh') addMesh(s.name, s.verts, s.faces, s.mat, s.role);
+    else if (s.kind === 'mesh') addMesh(s.name, s.verts, s.faces, s.mat, s.role, null, null, s);
     else if (s.kind === 'ball') addBall(s.name, s.loc, s.r, s.mat, s.role, 'none');
     else if (s.kind === 'text') addText(s.name, s.body, s.height, s.matrix, s.mat, s.role, null, null);
   }

@@ -37,6 +37,7 @@ import ride_sim as RS  # noqa: E402
 import robot_kit as RK
 import shot_sim as SS  # noqa: E402
 import field_art as FA  # noqa: E402
+import venue as VN  # noqa: E402
 
 # hand-built parts that stay when the field structures come from the CAD: the floor and its lines, the tag pictures
 # (the CAD's tags are blank plates), the alliance wall's signs and lights and the fuel waiting in the outposts
@@ -355,6 +356,9 @@ def main():
                          "ones are left out (the floor, lines, tags, signs and venue stay)")
     ap.add_argument("--art", default=str(FA.ASSETS), metavar="FOLDER",
                     help="where FIRST's downloads are kept (logo pack, field photos), for the printed graphics; '' for plain stand-ins")
+    ap.add_argument("--venue", default="auto", choices=["auto", "plain", *VN.VENUES],
+                    help="what stands around the field (venue.py). auto: the venue laid out for the camera's event, else "
+                         "the arena; plain: the first bare floor, table and wall")
     ap.add_argument("--no-contact", action="store_true", help="draw the tracks as they are, even where robots overlap each other or a structure")
     ap.add_argument("--flat", action="store_true", help="keep robots flat on the floor (no ride over the bumps)")
     a = ap.parse_args()
@@ -545,7 +549,12 @@ def main():
     flights = [j for j in fl_at if f"flight_{j}" in keys]
 
     plan = SC.pinhole_plan(cam, supersample=a.supersample)
-    static = (FM.field_scene(out / "tags") + FM.venue_waterloo()) if a.field == "v2" else None
+    venue = a.venue if a.venue != "auto" else VN.pick(a.camera_from or a.match)
+    static = (FM.field_scene(out / "tags") + (VN.build(venue, a.seed, out / "tags") if venue != "plain" else FM.venue_waterloo())) \
+        if a.field == "v2" else None
+    if static:
+        print(f"venue: {venue}, {sum(1 for o in static if o['role'] == 'venue')} still objects, "
+              f"{sum(len(o['faces']) for o in static if o['role'] == 'venue' and o['kind'] == 'mesh'):,} faces")
     cad = None
     if a.cad and a.field == "v2":
         n0 = len(static)
@@ -592,7 +601,8 @@ def main():
         match=a.match, fps=fps, source_frames=src, blender_frames=bfr,
         camera=dict(matrix_world=SC.blender_matrix_world(cam).tolist(), pinhole=plan.to_dict(),
                     cycles_polynomial=SC.cycles_polynomial(cam), fitted=cam),
-        materials={**FM.MATERIALS, **RK.MATERIALS} if a.field == "v2" else MATERIALS, lights=LIGHTS,
+        materials={**FM.MATERIALS, **RK.MATERIALS, **VN.MATERIALS} if a.field == "v2" else MATERIALS,
+        lights=LIGHTS + (VN.lights(venue) if a.field == "v2" and venue != "plain" else []),
         world=dict(color=[0.02, 0.02, 0.025], strength=1.0),
         cad=cad, hub_lights=hub_lights, dynamic_text=dynamic_text, static=static if a.field == "v2"
         else (field_scene(out / "tags") + venue_scene()),

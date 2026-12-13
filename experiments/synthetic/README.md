@@ -41,7 +41,8 @@ the live detector found.*
 |---|---|
 | `synth_camera.py` | Converts the pipeline's fitted fisheye camera into something a renderer can produce: a plain perspective render plus an exact warp, or Cycles' polynomial fisheye settings |
 | `build_job.py` | Builds a render job: the REBUILT field, the fitted camera of a real event, six robots driven by a real match's exported tracks, floor fuel, balls in flight from its detected launches, and the 3D truth |
-| `field_model.py` | The field as drawn: every element built to the game manual and field drawings (see section 8), plus the Waterloo surroundings |
+| `field_model.py` | The field as drawn: every element built to the game manual and field drawings (see section 8), plus the first bare surroundings |
+| `venue.py` | What stands around the field: floor, scoring table, chairs, barriers, boards, stands and people, laid out for two events from their real pictures; also draws a flat preview through the fitted camera (section 8, the surroundings) |
 | `robot_kit.py` | Robots built from parts to look like the real teams' robots, one profile per team written from the robot photo library (section 8) |
 | `robot_compare.py` | Puts each simulated robot beside library photos of the same team, to judge the likeness by eye |
 | `ride_sim.py`, `contact_sim.py` | How robots ride over the bumps, and how they press against structures and each other instead of passing through |
@@ -635,7 +636,10 @@ picture 1907 x 779 before the lens warp. One scene build (125 s; the 43 MB job t
 autonomous clip's), then 168 animation runs per pass: 0.76 s a picture and 0.12 s a mask on average, 75 minutes in
 all, 4.9 GB of raw frames. The frames with a hub dark came out as the job asks (red 1,512, blue 1,507). Team 9098 has
 no photos in the library and is drawn as the generic robot. The render and its finished frames are on the NAS under
-`synthetic_20261212/cmp2_qm75/render_match720` (the job's `render_match720` is a link to it).
+`synthetic_20261212/cmp2_qm75/render_match720` (the job's `render_match720` is a link to it). The match was rendered a
+second time on 13 December after the hub's glow was matched (below), into `render_match720g2` beside the first:
+75 minutes again (4,519 s), the same 4,943 frames, and a truth file identical to the first byte for byte, since only
+surfaces changed. Checked by Claude on an eight-frame contact sheet. Both runs have the first bare surroundings.
 
 **The hub's glow.** The owner's note on the first clips: the hub's glow "doesn't match real life". Measured by Claude
 against a Waterloo broadcast frame (7 s into qualification 22), on four patches: each hub's front diffuser band and
@@ -652,7 +656,7 @@ funnel. Two causes:
 Mean difference from the real frame over the four patches, in brightness levels: 68 before, 8.8 now (band: red 244,
 221, 214; blue 192, 227, 229). All three surfaces go grey and dark when that hub is inactive. The values are in
 `field_model.py`; the part rules in `build_job.py`. Not matched: the warning pulse near the end of a shift, and any
-venue other than Waterloo. The whole match above was rendered before this change. Two renderer options were added
+venue other than Waterloo. The whole match above was rendered before this change, and again after it. Two renderer options were added
 for this kind of trial, without rebuilding a job: `"materials": {"red_glow": {"emission": 6}}` changes a surface and
 `"cad_rules": [["Hub Funnel Base", "{al}_inner"]]` gives CAD parts a surface.
 
@@ -660,6 +664,49 @@ for this kind of trial, without rebuilding a job: `"materials": {"red_glow": {"e
 taken further. What exists: `step_to_glb.py --deflection-mm 3 --angle 2.5` gives 764,000 triangles instead of 2.1
 million (`rebuilt-field_d3mm_a2.5.glb` on the NAS, not rendered), and `cad_cull.py` with the renderer's `cad_probe`
 mode finds the parts the event's camera never sees (written, not run).
+
+### The surroundings: people, furniture and the hall
+
+The owner's request of 13 December: fill out the area around the field so it looks more like the real thing. Until
+then the scene had a floor, a table and a dark wall. `venue.py` now lays out two venues, each from one real picture
+of that event's field camera, with positions read off the picture through the fitted camera (estimates to about a
+foot, not a survey):
+
+- **Arena** (the Ontario championship, Technology division; used for any event nobody has laid out). A sealed
+  concrete floor; the scoring table with monitors, laptops and clutter and a row of people seated behind it; rows of
+  seated students either side; drive teams of three behind each driver station; field staff, two referees and a
+  broadcast camera on its tripod at the near rail; floor boards, mats and the orange cable ramp; a see-through black
+  drape with chairs on both sides; a row of sponsor boards nearest the camera; ten rows of chairs with a crowd beyond
+  the far aisle. 106 still objects, 122,000 faces.
+- **Gym** (the Waterloo district event). The wooden floor, the scoring table and its people, people standing round
+  the field, a camera operator, drive teams, and pulled-out bleachers with a crowd. 60 still objects, 97,000 faces.
+
+`build_job.py --venue auto` (the default) picks by the event of the camera fit; `--venue plain` gives the old bare
+surroundings.
+
+**People** are lofted figures of a few hundred triangles (legs, body, arms, head, hair), standing or seated, with
+random height, build, clothes, hair and arm pose; a referee's shirt is the same body with its strips in two colours.
+The far crowd uses a plainer figure. Nobody moves. **The boards' print** is invented here (a bar, blocks, a badge):
+no sponsor's or FIRST's artwork is used for it.
+
+**Cost in the render.** Everything is merged into one mesh per surface, so a venue adds about forty objects however
+many people it holds, and each mesh asks the renderer for a second user (`"instance": true`), the same device as
+`cad_twin`, so Cycles builds its search structure once. Four half-size stills of the championship match at 16
+samples took 0.93 s a picture with the arena against 0.86 s with the bare surroundings (one run each, on a rented
+RTX 4090 with OptiX; a whole clip has not been timed). The venue's random choices have their own generator: the
+3D truth of the stills job is identical with and without it.
+
+**Light.** Three more lights sit above and behind the near side, so that what faces the camera (boards, chair
+backs, people's backs) is lit as the hall lights it. The far crowd is dim on the broadcast because the field's
+lights do not reach it; the scene's lights are broad, so the far crowd's surfaces are darkened copies instead
+(`far_*`, 0.30 of the colour). Mean brightness of one arena still against the real picture: 0.351 against 0.395.
+
+**Placing things without a render:** `venue.py --match <match> --out preview.jpg` draws the venue flat-shaded
+through the match's fitted camera under the real picture, in about three seconds.
+
+Not done: anyone moving (staff, drive teams, the crowd, the camera operator); the broadcast's title and score bars;
+real sponsor artwork; the other nine events' venues (they get the arena); scores of the detector on frames with
+people in them; a whole clip with the new surroundings, which waits for the owner's approval of the stills.
 
 ### Limits of this round
 
@@ -681,7 +728,8 @@ mode finds the parts the event's camera never sees (written, not run).
 - FIRST's evergreen field drawings (109 pages, read with `pdf_read.swift`) cover the perimeter parts and say nothing
   about the team signs, timer or stack lights; the top rail's 15 holes at 4 in agree with the Field Manual's "8th hole
   from either side" for the stack light.
-- People, the crowd, the score bar and the hub close-up views are not simulated.
+- People and the crowd are still figures (the surroundings, above): nobody moves. The broadcast's title and score
+  bars and the hub close-up views are not simulated.
 - EEVEE's shadow buffer still overflows, so some shadows are missing. Cycles does not have this problem.
 - Headings are still invented, so a robot's mechanisms may face the wrong way.
 
@@ -730,6 +778,8 @@ uv run python experiments/synthetic/overlay_check.py --job data/work/synth_20261
 #   VIDEO_WIDTH=1280 BA_ON_PC='$HOME/frc-synth/tools/ba-hip' experiments/synthetic/render_clip_on_pc.sh auto4 clip \
 #     '{"engine":"CYCLES","device":"GPU","samples":8,"exposure":-5,"cycles":{"denoising_use_gpu":true},"percentage":67,"save":false,"order":"sequence","cad_twin":true,"cad_split":true}'
 #   uv run python experiments/synthetic/render_diff.py $J/render_a $J/render_b      # are two renders the same?
+# Surroundings: build_job.py --venue auto|arena|gym|plain; a flat preview without a render:
+#   uv run python experiments/synthetic/venue.py --match 2026oncmp2_qm27 --out preview.jpg
 # Half-size stills for quick looks: add "percentage":50 to the params; "hub_off":["blue"] shows a hub with its lights off.
 # Stock Blender (not run): blender -b --factory-startup -P blender_render.py -- --job <job dir> --engine CYCLES
 ```
