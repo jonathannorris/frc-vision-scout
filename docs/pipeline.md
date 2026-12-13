@@ -129,7 +129,8 @@ architecture page records hand-picked fits at 0.7 to 0.8 px residual.
 classes (red robot, blue robot) and one keypoint at the bumper-ring centre, trained 30 epochs on the Mac
 (about 3.5 h). Training set: 4,740 tiles of 640x320 px from the two development matches plus about 140 to 150
 hand-labelled frames from each of eight more venues. Run at the native pixel scale (image size 1920) on a band of
-the field view, with a confidence threshold of 0.01 on purpose: the tracker knows there are exactly six robots.
+the field view, with a confidence threshold of 0.01 on purpose: the tracker knows how many robots to expect (six,
+or five when a team did not show up).
 
 On a frozen test set of 143 frames and 664 robots (three venues held out of training entirely), at confidence 0.3
 (source: the architecture page):
@@ -177,7 +178,8 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
 
 ## Tracking
 
-`track.py` turns detections into exactly six tracks (three red, three blue) in field metres:
+`track.py` turns detections into six tracks (three red, three blue) in field metres, or five when the no-show rule
+below finds that a team did not play:
 
 1. Bumper points are mapped to the field; off-carpet points, duplicates and fixed-pixel false positives are
    dropped.

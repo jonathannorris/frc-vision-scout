@@ -90,6 +90,46 @@ The eye checks behind the rule (66 alliances from the official 2026 Ontario even
 Claude agent from six video frames per alliance; none is confirmed by a person. The table is in
 `data/work/exp21_noshow_20261212/tables/verdicts_claude_agent_20261212.csv`.
 
+### What the reader costs, and how much of its reading is needed (12 Dec 2026)
+
+The reader is the slowest stage: a mean 171 s per match in the 9 to 10 Dec reruns. A study of its own logs for 727
+matches, with no new GPU runs, found:
+
+| Step | Mean time per match |
+|---|---|
+| Main view, recognition model | 93.5 s |
+| End views, recognition model | 66.8 s |
+| Decoding, detecting, camera pose, other | 10.8 s |
+
+The model reads about 26 crops a second (103 windows, four per crop) in every match, so the time is the number of
+crops. Three things made the reruns 2.8 times slower than the first run: end-view reading was added (74 s), the
+faster scoring setting `FRC_IDENTITY_FAST` was off, and the adapter runs as separate layers.
+
+To see how much reading is needed, the tracker was re-run on 100 matches from stored reader scores with some reads
+left out. With all reads it reproduced the site's tracks byte for byte. "Agreement" is the share of robot-seconds
+where a team's track is within 3.3 ft (1.0 m) of its track with all reads. The moments were labelled by Claude
+agents, not by a person.
+
+| Reads kept | Saved per match | Agreement, n 100 matches | 401 moments: right, wrong | Truth set, of 249 |
+|---|---|---|---|---|
+| All, as today | 0 s | 100% | 350, 7 | 243 |
+| Main view every 20th frame, not every 10th | 46 s | 99.1% | 351, 6 | 243 |
+| Main view every 30th frame | 61 s | 98.6% | 349, 8 | 243 |
+| Only end-view crops the geometry ties to a tracked robot | 27 s | 99.6% | 350, 7 | 243 |
+| Both: every 20th frame and tied end-view crops | 73 s | 98.7% | 351, 6 | 243 |
+| End views dropped | 74 s | 91.6% | 340, 19 | 239 |
+
+- Main-view reading is highly redundant. End-view reading is not, and stays.
+- 41% of end-view crops are read although the end camera's geometry can never tie them to a tracked robot. That
+  can be decided before reading.
+- Fewer windows per crop costs more identity than fewer frames for the same saving.
+- Estimated reader time with tied end-view crops, every 20th frame, the fast setting and a merged adapter: about
+  62 s. The last two are estimates until a GPU test confirms them.
+- End-view reading needs tracks from an earlier run, and the reader runs before the tracker, so a brand-new match
+  would skip it. The reruns worked because older tracks existed. This needs a design fix before live events.
+
+Nothing in the pipeline was changed by this study. Tables: `data/work/exp20_reader_speed_20261212/tables/`.
+
 ## Why number reading is not the long-term direction
 
 Reading bumpers works where it reads, but it reads too seldom and it depends on having seen a team before:

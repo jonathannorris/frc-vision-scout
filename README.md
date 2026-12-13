@@ -94,7 +94,8 @@ flowchart TD
   robot, its alliance colour and the centre of its bumper.
 - **Bumper number reader**: a published text-recognition model (TrOCR) with a small adapter trained here. It only
   chooses among the six teams the schedule lists for the match.
-- **Tracker**: joins detections into exactly six tracks, with reads as constraints on which track is which team.
+- **Tracker**: joins detections into six tracks, or five when a team did not show up, with reads as constraints on
+  which track is which team.
 - **Launch finder**: fits moving yellow blobs as ballistic flights from a robot, a human player or a hub.
 - **Fuel split**: shares each counter increase among the alliance's robots by their launches in the window before
   it.
@@ -104,12 +105,13 @@ for the identity work.
 
 ## Status and limits
 
-As of 12 Dec 2026:
+As of 13 Dec 2026:
 
 - It has been run on every match of 11 official in-season Ontario events: 727 matches and 120 teams on the site.
   Offseason events were removed from the data and the site.
-- Every published match has a team in all six slots, read by software; 330 matches are flagged for an identity
-  check. No published identity has been confirmed by a person.
+- Every published match has a team in all six slots, read by software. In 24 matches one team is marked as did
+  not play and has no track or stats. 314 matches are flagged for an identity check. No published identity has
+  been confirmed by a person.
 - Processing on a Linux PC with an AMD Radeon RX 9070 XT takes about 80 to 90 s per match as batch throughput (about three matches
   in flight); one match alone takes about 180 s end to end. Both figures are for the first all-events run, without
   end-view reads; the 9 to 10 Dec identity reruns, with end-view reads and slower settings, took a median 356 s of

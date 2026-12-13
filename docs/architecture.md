@@ -267,12 +267,15 @@ The architecture page keeps the full list. The ones that shaped the design:
 
 ## Where things stand
 
-As of 12 Dec 2026:
+As of 13 Dec 2026:
 
 - 727 matches from 11 official in-season Ontario events are on the site, with 120 teams. Offseason events were
   removed from the data, the site and the season totals.
-- Every published match has a team number in all six slots, read by software; 330 matches are flagged for an
+- Every published match has a team number in all six slots, read by software; 314 matches are flagged for an
   identity check. No published identity has been confirmed by a person.
+- In 24 matches one team is marked as did not play: it was scheduled but not on the field, so it has no track,
+  launches, fuel share or stats and the match does not count in its averages. Eight more alliances look
+  short-handed but stay as they were, because stills did not settle them ([pipeline.md](pipeline.md#when-a-robot-does-not-show-up-no-show-rule)).
 - 11 matches of the Humber event have no tracked robot positions and are not on the site. At the Durham event 52 of 71 videos use broadcast
   layouts the software does not read, so 19 are on the site.
 - Experiments not in the live pipeline: the same-robot matcher and photo library ([identity.md](identity.md)), a
