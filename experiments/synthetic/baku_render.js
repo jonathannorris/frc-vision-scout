@@ -432,9 +432,11 @@ function build() {
     }
     return ob;
   }
-  function addText(name, body, height, matrix, mat, role, idkey, parent) {
+  // bold: metres added round every stroke (bumper numbers are heavier than the built-in font)
+  function addText(name, body, height, matrix, mat, role, idkey, parent, bold) {
     const cu = D.curves.new(name, 'FONT');
     cu.body = body;
+    if (bold) cu.offset = bold;
     TEXT[name] = cu;
     cu.align_x = 'CENTER';
     cu.align_y = 'CENTER';
@@ -467,8 +469,8 @@ function build() {
       const nm = `${r.name}_${i}`;
       if (p.kind === 'box') addBox(nm, p.loc, p.size, 0.0, p.mat, 'robot', r.name, root);
       else if (p.kind === 'ball') addBall(nm, p.loc, p.r, p.mat, 'robot', r.name, root);
-      else if (p.kind === 'text') addText(nm, p.body, p.height, p.matrix, p.mat, 'robot', r.name, root);
-      else if (p.kind === 'mesh') addMesh(nm, p.verts, p.faces, p.mat, 'robot', r.name, root);
+      else if (p.kind === 'text') addText(nm, p.body, p.height, p.matrix, p.mat, 'robot', r.name, root, p.bold);
+      else if (p.kind === 'mesh') addMesh(nm, p.verts, p.faces, p.mat, 'robot', r.name, root, {smooth: p.smooth});
     });
   }
   for (const b of JOB.flight_balls) DYN[b.name] = addBall(b.name, [0, 0, -5], b.r, b.mat, 'ball');

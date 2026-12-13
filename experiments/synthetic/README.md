@@ -43,7 +43,7 @@ the live detector found.*
 | `build_job.py` | Builds a render job: the REBUILT field, the fitted camera of a real event, six robots driven by a real match's exported tracks, floor fuel, balls in flight from its detected launches, and the 3D truth |
 | `field_model.py` | The field as drawn: every element built to the game manual and field drawings (see section 8), plus the first bare surroundings |
 | `venue.py` | What stands around the field: floor, scoring table, chairs, barriers, boards, stands and people, laid out for two events from their real pictures; also draws a flat preview through the fitted camera (section 8, the surroundings) |
-| `robot_kit.py` | Robots built from parts to look like the real teams' robots, one profile per team written from the robot photo library (section 8) |
+| `robot_kit.py` | Robots built from parts to look like the real teams' robots, one profile per team written from the robot photo library; second version with drive base, mechanisms, hoppers and heaped fuel; also draws a robot flat-shaded without a render (section 8) |
 | `robot_compare.py` | Puts each simulated robot beside library photos of the same team, to judge the likeness by eye |
 | `ride_sim.py`, `contact_sim.py` | How robots ride over the bumps, and how they press against structures and each other instead of passing through |
 | `field_art.py` | Makes the printed graphics (tower wall, hub side panels, sponsor band) from FIRST's logo pack and field photos, into the job's own folder; nothing of FIRST's is stored in the repo |
@@ -665,6 +665,54 @@ taken further. What exists: `step_to_glb.py --deflection-mm 3 --angle 2.5` gives
 million (`rebuilt-field_d3mm_a2.5.glb` on the NAS, not rendered), and `cad_cull.py` with the renderer's `cad_probe`
 mode finds the parts the event's camera never sees (written, not run).
 
+### Robots, second version: mechanisms instead of boxes
+
+The owner's request of 13 December: make the robots more realistic. The first kit drew a robot as a few clean boxes
+with fuel in rows. Beside the library photos the gaps were plain: real robots are dense with small dark and silver
+parts, their outline is uneven, their fuel lies in a heap, and their bumpers have round corners and heavy white
+numbers. `robot_kit.py` was rewritten around the parts a real robot is made of:
+
+- **Bumper.** One padded section swept round a square with rounded corners; numbers 4.1 in tall, thickened in the
+  renderer (`"bold"` on a text part), in a whiter surface.
+- **Drive base.** Frame rails, belly pan, four swerve modules each with a wheel at its own steering angle and two
+  motors standing up, a battery, two control boards, wires.
+- **Mechanism tower** (`mech`). Two side plates with a sloped top, a dark core, shafts across the front and top
+  carrying rollers and wheels, a belt on two pulleys outside each plate, motors and gearboxes on top, a board, a
+  gearbox, a shaft and wires on the back.
+- **Hopper.** Walls of clear sheet, black sheet or net that can lean outward, posts and a rim, white labels, and
+  fuel dropped in one ball at a time so it lies in a jumbled heap that can stand above the rim.
+- **Also:** a shooter (launch wheels on a shaft under a curved hood, a motor each side), an intake reaching over
+  the bumper (two arms, a wheeled roller, a clear guard), a turret, a leaning cover, loose clutter, light strips,
+  and the orange signal light every robot carries.
+
+New profiles, written by Claude from the photos, for the championship match's teams:
+
+| Team | Photos looked at | Built as |
+|---|---|---|
+| 10554 | 32 | open black bin, wider at the top, white labels, fuel heaped in it; a lower grey shooter in front |
+| 2852 | 25 | tall tube frame packed with grey mechanism and pink printed parts; clear hopper on one end |
+| 2935 | 36 | net hopper heaped high with fuel; behind it a dark mechanism under a large flat black cover |
+| 610 | 16 | low and wide: dark mechanism with silver shafts across the whole base, fuel riding on top, red light |
+
+The five Waterloo profiles were rewritten with the new parts. A team with no photos (9098 in this match) is now put
+together from the kit with layout, sizes and colours drawn at random, instead of copying another team's robot.
+
+Everything but the fuel and the numbers is merged into one mesh per surface, so a robot is 30 to 47 objects and
+1,200 to 1,950 faces. Cost in the render, six full-size stills of the championship match at 16 samples on a rented
+RTX 4080 Super with OptiX, one run each: 2.29 s a picture and 1.31 s a mask with the new robots, 2.36 s and 1.40 s
+with the old ones (the old job has 100 more objects), so no slower. A whole clip has not been rendered with them.
+
+`robot_kit.py --teams 10554,2852 --out kit.jpg` draws robots flat-shaded from three sides in a few seconds, for
+shaping parts without a render. Compared by Claude with `robot_compare.py` against the library photos, old and new
+side by side: 10554, 2935 and 5409 are now close in kind and colour; 2852, 610 and 11227 are the right kind of
+machine but the real ones are darker and more tightly packed than the kit draws them.
+
+Not done: mechanisms do not move (no intake dropping, no wheels turning, fuel in a hopper never changes); headings
+are still invented; a robot that drives under a trench arm is squeezed to fit, as before (all six in the
+championship match, to 18 to 21 in); the signal light does not blink. `cv_render.py` and `blender_render.py` do not
+draw mesh parts, so with this kit they would show only a robot's fuel and numbers; they were not updated (the Baku
+renderer is the one in use).
+
 ### The surroundings: people, furniture and the hall
 
 The owner's request of 13 December: fill out the area around the field so it looks more like the real thing. Until
@@ -710,7 +758,8 @@ people in them; a whole clip with the new surroundings, which waits for the owne
 
 ### Limits of this round
 
-- Robots are built from a kit of stand-in parts per team (above), not from real robot models; headings are invented.
+- Robots are built from a kit of stand-in parts per team (above), not from real robot models; headings are invented
+  and nothing on a robot moves.
 - Colours are matched by eye to one venue. No printed colour values exist beyond powder-coat names.
 - The hub's lights follow the export's active periods, on or off; the real ones also flash and change near the end of
   a period, which is not drawn.
@@ -778,6 +827,7 @@ uv run python experiments/synthetic/overlay_check.py --job data/work/synth_20261
 #   VIDEO_WIDTH=1280 BA_ON_PC='$HOME/frc-synth/tools/ba-hip' experiments/synthetic/render_clip_on_pc.sh auto4 clip \
 #     '{"engine":"CYCLES","device":"GPU","samples":8,"exposure":-5,"cycles":{"denoising_use_gpu":true},"percentage":67,"save":false,"order":"sequence","cad_twin":true,"cad_split":true}'
 #   uv run python experiments/synthetic/render_diff.py $J/render_a $J/render_b      # are two renders the same?
+# Robots flat-shaded without a render: uv run python experiments/synthetic/robot_kit.py --teams 10554,2852 --out kit.jpg
 # Surroundings: build_job.py --venue auto|arena|gym|plain; a flat preview without a render:
 #   uv run python experiments/synthetic/venue.py --match 2026oncmp2_qm27 --out preview.jpg
 # Half-size stills for quick looks: add "percentage":50 to the params; "hub_off":["blue"] shows a hub with its lights off.
