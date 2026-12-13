@@ -337,6 +337,15 @@ def shot_for(row, fields, fps):
 
 
 # ------------------------------------------------------------------------------------------------ main
+def people_clock(bfr, src, fps) -> dict:
+    """The render frames at which people get keys, with their times. A clip: every third frame (people.py thins them
+    further). Stills: each still and the frame either side of it, a real frame apart in time, so that motion blur
+    sees how fast a person is going and not the jump to the next still."""
+    if len(bfr) > 1 and bfr[1] - bfr[0] == 1:
+        return dict(bf=list(bfr), t=[f / fps for f in src], step=3)
+    return dict(bf=[b + d for b in bfr for d in (-1, 0, 1)], t=[(f + d) / fps for f in src for d in (-1, 0, 1)], step=1)
+
+
 def broadcast_overlay(match: str, meta: dict, fr: dict) -> dict:
     """What the broadcast's bars showed during the real match, for finish.py to draw: the event's name, the match's
     label, the teams, and the pipeline's read of the timer, scores, fuel counts, shift and arrows (lists of
@@ -572,9 +581,12 @@ def main():
 
     plan = SC.pinhole_plan(cam, supersample=a.supersample)
     venue = a.venue if a.venue != "auto" else VN.pick(a.camera_from or a.match)
-    static = (FM.field_scene(out / "tags") + (VN.build(venue, a.seed, out / "tags", meta.get("teams_schedule")) if venue != "plain" else FM.venue_waterloo())) \
+    static = (FM.field_scene(out / "tags") + (VN.build(venue, a.seed, out / "tags", meta.get("teams_schedule"), people_clock(bfr, src, fps)) if venue != "plain" else FM.venue_waterloo())) \
         if a.field == "v2" else None
+    movers = [o for o in static or [] if o["kind"] == "mover"]      # people's moving pieces, each with its own keys
     if static:
+        static = [o for o in static if o["kind"] != "mover"]
+        print(f"people: {len(movers)} moving pieces, {sum(len(m['frames']) for m in movers):,} keys, {sum(len(m['faces']) for m in movers):,} faces")
         print(f"venue: {venue}, {sum(1 for o in static if o['role'] == 'venue')} still objects, "
               f"{sum(len(o['faces']) for o in static if o['role'] == 'venue' and o['kind'] == 'mesh'):,} faces")
     cad = None
@@ -626,7 +638,7 @@ def main():
         print(f"views: {', '.join(v['name'] for v in views)} (cameras fitted from {views[0]['fitted_from']}); "
               f"score bar: {'the real match as the pipeline read it' if overlay['read'] else 'no read of the real one, timer only'}")
     job = dict(
-        match=a.match, fps=fps, source_frames=src, blender_frames=bfr, views=views, overlay=overlay,
+        match=a.match, fps=fps, source_frames=src, blender_frames=bfr, views=views, overlay=overlay, movers=movers,
         camera=dict(matrix_world=SC.blender_matrix_world(cam).tolist(), pinhole=plan.to_dict(),
                     cycles_polynomial=SC.cycles_polynomial(cam), fitted=cam),
         materials={**FM.MATERIALS, **RK.MATERIALS, **VN.MATERIALS} if a.field == "v2" else MATERIALS,

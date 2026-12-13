@@ -13,7 +13,8 @@ picture through the fitted camera, so they are estimates to about a foot, not a 
 
     build(venue, seed, tex_dir) -> list of job["static"] entries (role "venue")
 
-The people come from people.py (lofted figures in random heights, builds, clothes and postures); they do not move.
+The people come from people.py (lofted figures in random heights, builds, clothes and postures). Those near the
+field move when the job gives the render frames' times (build(..., clock=...)); the far crowd is still.
 The arena also has the hall the broadcast's bottom cameras look into (hall(): ceiling, lights, walls, tiered seats),
 drawn in those views only. Everything is merged into one mesh per surface, so a venue adds about
 forty objects to the scene however many people it holds; each mesh asks the renderer for an instance of its own
@@ -108,6 +109,11 @@ class Bag:
         self.v: dict[str, list] = {}
         self.f: dict[str, list] = {}
         self.extra: list[dict] = []        # whole objects that are not part of a merged mesh (lettering)
+        self.figures: list = []            # people.Figure: the cast, put into the scene by objects()
+
+    clock = None      # dict(bf=[render frames], t=[seconds]) while a job is being built: people with a motion then
+                      # come out as moving pieces with keys; without it everyone is still, as at t = 0
+    sink = None       # a list, while someone wants the cast itself (the motion preview): figures go there instead
 
     def add(self, mat, verts, faces):
         vs, fs = self.v.setdefault(mat, []), self.f.setdefault(mat, [])
@@ -184,7 +190,14 @@ class Bag:
     def objects(self, prefix, camera_only=False, views_only=False):
         """One mesh per surface. camera_only: cameras see it, nothing else does (it neither lights nor shades).
         views_only: drawn in the broadcast's bottom views only, hidden while the field view renders."""
-        return [dict(kind="mesh", name=f"{prefix}_{m}", verts=self.v[m], faces=self.f[m], mat=m, role=V,
+        movers = []
+        if Bag.sink is not None:
+            Bag.sink.extend(self.figures)
+        else:
+            for i, fig in enumerate(self.figures):
+                movers += fig.emit(self, f"{prefix}_p{i}", Bag.clock, SMOOTH)
+        self.figures = []
+        return movers + [dict(kind="mesh", name=f"{prefix}_{m}", verts=self.v[m], faces=self.f[m], mat=m, role=V,
                      smooth=m in SMOOTH, instance=True, camera_only=camera_only, views_only=views_only) for m in self.v] + \
                [dict(e, name=f"{prefix}_{e['name']}") for e in self.extra]
 
@@ -321,7 +334,8 @@ def drive_teams(bag, rng, shirts=None, teams=None):
                 lk = look(rng, shirt=shirt, kind="staff" if coach else "student", number=number,
                           arms=str(rng.choice(["folded", "hips", "down", "behind"])) if coach else "tablet")
                 lk["stride"] = False
-                person(bag, rng, x_wall - np.cos(yaw) * back, yc + (j - 1) * 0.62 + rng.normal(0, 0.08), yaw, lk=lk)
+                person(bag, rng, x_wall - np.cos(yaw) * back, yc + (j - 1) * 0.62 + rng.normal(0, 0.08), yaw, lk=lk,
+                       motion=dict(kind="coach", axis=(0, 1), limits=(-0.45, 0.45)) if coach else "watch")
 
 
 def hall(rng):
@@ -403,7 +417,13 @@ def arena(rng, tex_dir: Path, teams=None):
     for x, y, shirt, kw in ((14.2, 10.0, "shirt_grey", {}), (13.6, 10.1, "shirt_red", {}), (12.8, 10.15, "shirt_sky", {}),
                             (5.3, 10.0, "shirt_pink", {}), (4.25, 10.1, "shirt_black", {}), (3.9, 9.05, None, dict(stripes=True)),
                             (3.2, 10.2, "shirt_black", {}), (11.2, 8.75, None, dict(stripes=True)), (0.9, 9.4, "shirt_navy", {})):
-        person(bag, rng, x, y, -np.pi / 2, lk=look(rng, kind="referee") if kw else look(rng, shirt=shirt, kind="staff"))
+        # the two referees pace along the rail and stop to watch; the others stand and look about
+        pace = dict(kind="pacer", axis=(1, 0), limits=(-1.6, 1.8) if x < 8 else (-1.5, 1.9))
+        person(bag, rng, x, y, -np.pi / 2, lk=look(rng, kind="referee") if kw else look(rng, shirt=shirt, kind="staff"),
+               motion=pace if kw else "auto")
+    # one of the field crew walks back and forth behind them
+    person(bag, rng, 2.8, 10.9, -np.pi / 2, lk=look(rng, shirt="shirt_black", kind="staff", arms="down"),
+           motion=dict(kind="walker", axis=(1, 0), limits=(0.0, 12.0)))
     # the drape, open at the ramp, with chairs on its field side and a full row on the camera side
     for x0, x1 in ((-9.0, 7.35), (10.05, 26.0)):
         o.append(FM.box(f"drape_{int(x0)}", (x0 + x1) / 2, 13.3, 0.0, x1 - x0, 0.02, 1.0, "drape", role=V))
@@ -446,7 +466,9 @@ def arena(rng, tex_dir: Path, teams=None):
     for i in range(6):
         person(bag, rng, rng.uniform(-0.8, 1.2), rng.uniform(-6.6, -5.9), np.pi / 2, lk=look(rng, shirt="shirt_red"))
     for i in range(10):
-        person(bag, rng, rng.uniform(-8, 24), rng.uniform(-8.6, -6.6), rng.choice([0, np.pi, np.pi / 2]))
+        x = rng.uniform(-8, 24)
+        person(bag, rng, x, rng.uniform(-8.4, -6.9), np.pi / 2, lk=look(rng, arms=str(rng.choice(["down", "down", "pockets", "phone"]))),
+               motion=dict(kind="walker", axis=(1, 0), limits=(-8.0 - x, 24.0 - x)))
     drive_teams(bag, rng, teams=teams)
     # behind the alliance walls: carts, a tool chest, people waiting
     for x, y in ((-2.6, 1.0), (-2.9, 6.2), (19.2, 2.0), (19.4, 7.0)):
@@ -496,10 +518,25 @@ def pick(match_key: str) -> str:
     return next((v for k, v in BY_EVENT.items() if match_key.startswith(k)), "arena")
 
 
-def build(venue: str, seed: int, tex_dir: Path, teams=None) -> list[dict]:
+def build(venue: str, seed: int, tex_dir: Path, teams=None, clock=None) -> list[dict]:
     """job["static"] entries for the venue. Its random choices have their own generator, so adding or changing a
-    venue never changes the robots, the fuel or the truth of a job."""
-    return VENUES[venue](np.random.default_rng([seed, 20261213]), Path(tex_dir), teams)
+    venue never changes the robots, the fuel or the truth of a job.
+    clock: dict(bf=[the job's render frames], t=[their times in seconds]): people then move, and their moving
+    pieces come back among the entries with kind "mover" (see people.Figure.emit). Without it everyone is still."""
+    Bag.clock = clock
+    try:
+        return VENUES[venue](np.random.default_rng([seed, 20261213]), Path(tex_dir), teams)
+    finally:
+        Bag.clock = None
+
+
+def cast(venue: str, seed: int, tex_dir: Path, teams=None):
+    """The venue with its people kept apart: (entries without the people who move, the moving figures)."""
+    Bag.sink = []
+    try:
+        return VENUES[venue](np.random.default_rng([seed, 20261213]), Path(tex_dir), teams), Bag.sink
+    finally:
+        Bag.sink = None
 
 
 # ------------------------------------------------------------------------------------------------ preview
@@ -557,8 +594,29 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", required=True)
     ap.add_argument("--tex", default="/tmp", help="folder for the boards' print")
+    ap.add_argument("--motion", type=float, default=0.0, help="seconds: write --out as a clip (.mp4) of the people moving, half size")
+    ap.add_argument("--start", type=float, default=30.0, help="with --motion: the match-video time the clip starts at (s)")
+    ap.add_argument("--fps", type=int, default=10)
     a = ap.parse_args()
     cam = json.loads((FM.ROOT / "data/out" / a.match / "calibration.json").read_text())["camera"]
+    if a.motion > 0:
+        # the near furniture and the people who move, flat-shaded through the field camera; the far crowd and the hall
+        # (still, and most of the faces) are left out to keep a frame to a few seconds
+        import subprocess
+        static, figs = cast(a.venue or pick(a.match), a.seed, Path(a.tex))
+        static = FM.floor() + [s for s in static if not (s["name"].startswith("hall") or str(s.get("mat", "")).startswith("far_"))]
+        half = dict(cam, fx=cam["fx"] / 2, fy=cam["fy"] / 2, cx=cam["cx"] / 2, cy=cam["cy"] / 2)
+        pr = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "960x270", "-framerate", str(a.fps),
+                               "-i", "-", "-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", a.out], stdin=subprocess.PIPE)
+        for i in range(int(a.motion * a.fps)):
+            bag = Bag()
+            for f in figs:
+                f.bake(bag, a.start + i / a.fps)
+            pr.stdin.write(preview(static + bag.objects("cast"), {**FM.MATERIALS, **MATERIALS}, half, size=(960, 270)).tobytes())
+        pr.stdin.close()
+        pr.wait()
+        print(f"{len(figs)} moving people, {a.motion:g} s -> {a.out}")
+        return
     static = FM.floor() + build(a.venue or pick(a.match), a.seed, Path(a.tex))
     img = preview(static, {**FM.MATERIALS, **MATERIALS}, cam)
     real = cv2.imread(str(FM.ROOT / "data/out" / a.match / "reference_prematch.png"))

@@ -755,7 +755,7 @@ surroundings.
 
 **People** were lofted figures of a few hundred triangles (legs, body, arms, head, hair), standing or seated, with
 random height, build, clothes, hair and arm pose; they were rebuilt on 13 December ("The whole broadcast frame",
-below). The far crowd uses a plainer figure. Nobody moves. **The boards' print** is invented here (a bar, blocks, a badge):
+below). The far crowd uses a plainer figure. **The boards' print** is invented here (a bar, blocks, a badge):
 no sponsor's or FIRST's artwork is used for it.
 
 **Cost in the render.** Everything is merged into one mesh per surface, so a venue adds about forty objects however
@@ -773,7 +773,7 @@ lights do not reach it; the scene's lights are broad, so the far crowd's surface
 **Placing things without a render:** `venue.py --match <match> --out preview.jpg` draws the venue flat-shaded
 through the match's fitted camera under the real picture, in about three seconds.
 
-Not done: anyone moving (staff, drive teams, the crowd, the camera operator); real sponsor artwork; the other nine events' venues (they get the arena); scores of the detector on frames with
+Not done: real sponsor artwork; the other nine events' venues (they get the arena); scores of the detector on frames with
 people in them. A whole match with the arena has been rendered ("The whole match, third render" above); none with
 the gym.
 
@@ -829,7 +829,41 @@ difference 0.05 brightness levels). Checked by eye by Claude against the real fr
 bars and values agree (the timer read differs by one second at that frame); the simulated hall is brighter and
 cleaner than the real one.
 
-**Not done:** nobody moves; no mask or truth for the bottom views; FIRST's and sponsors' marks and team avatars in
+**People who move** (asked for on 13 December, after the frames above). A figure is now rigid pieces (pelvis, body,
+head, upper arms, forearms with hands, thighs, shins with shoes) built once in its rest posture; a motion says where
+its hips, feet, hands and head are at any moment, and arms and legs follow by two-bone reach. What each kind does:
+
+| Who | Motion | Moving pieces |
+|---|---|---|
+| Standing people, drive-team students, seated people near the field | sway from the hips, head looks about and glances aside; students livelier, seated calmer | 2 (body with arms, head) |
+| The two referees at the near rail | walk a few steps along the rail, turn, stop facing the field, now and then raise or point an arm | 11 |
+| Six drive coaches | shift a step sideways, point at the field now and then | 11 |
+| One field-crew member, ten people in the far aisle | walk back and forth along a line with short stops | 11 |
+| The far crowd, the tiered seats | still | 0 |
+
+In the championship arena that is 103 moving people in 377 pieces (70,671 faces). Everything is a fixed function of
+the match video's time and each person's own random numbers, so a job always gives the same motion, and stills and
+clips of the same moment agree. The job carries each piece's place and turn at chosen frames (`job["movers"]`:
+sampled every third frame, then thinned where a straight line is within 3 mm and half a degree); the renderer
+builds one object per piece with its own keys, black in the mask pass like the rest of the venue, so moving people
+hide robots and balls in the truth exactly as they do in the picture. Walking feet are planted: a step's length is
+tied to the distance walked. Lettering on a back rides on the body.
+
+Measured on the PC (one run each): three stills cost 1.53 s a field picture against 1.47 s with still people, 0.81 s
+a mask against 0.75 s, 1.08 s a bottom view against 1.02 s; the scene is 1,986 objects (each piece has a second user
+for Cycles) and builds in 42 s against 37 s. Twelve consecutive frames through the sequence route: 1.02 s a field
+picture, 0.33 s a mask, 0.54 s each bottom view (short run, start-up included). Checked by Claude: a flat-shaded
+clip of a line-up (`people.py --out x.mp4 --seconds 24`) and of the arena through the field camera
+(`venue.py --match <m> --motion 20 --out x.mp4`), three stills, and the difference between frames 11 apart in the
+consecutive run (people's outlines shift slightly, walkers move, nothing jumps). A first try smeared walking people
+in stills: a still had no keys either side of it for the motion blur; stills now get the frame before and after.
+
+Limits of the motion: no one sits down, stands up, cheers, claps, carries anything or reacts to the match; drive
+teams do not follow their own robot; walkers keep to straight lines and can pass through one another or through a
+standing person; turning on the spot pivots the feet; hands do not work controls; the far crowd is still; the
+camera operator is not drawn. No whole match or clip has been rendered with moving people.
+
+**Not done:** no mask or truth for the bottom views; FIRST's and sponsors' marks and team avatars in
 the bars are plain words and numbers; the real cameras' softness, glare and exposure are not imitated; only the
 championship's bottom cameras and hall are laid out; a whole match has not been rendered with any of this.
 
@@ -854,8 +888,8 @@ championship's bottom cameras and hall are laid out; a whole match has not been 
 - FIRST's evergreen field drawings (109 pages, read with `pdf_read.swift`) cover the perimeter parts and say nothing
   about the team signs, timer or stack lights; the top rail's 15 holes at 4 in agree with the Field Manual's "8th hole
   from either side" for the stack light.
-- People and the crowd are still figures (the surroundings, above): nobody moves. The bottom hub views and the
-  bars exist as test frames only: no clip or whole match has been rendered with them.
+- People near the field move in set ways ("People who move", above); the far crowd is still. The bottom hub views,
+  the bars and moving people exist as test frames only: no clip or whole match has been rendered with them.
 - EEVEE's shadow buffer still overflows, so some shadows are missing. Cycles does not have this problem.
 - Headings are still invented, so a robot's mechanisms may face the wrong way.
 

@@ -480,6 +480,62 @@ function build() {
     });
   }
   for (const b of JOB.flight_balls) DYN[b.name] = addBall(b.name, [0, 0, -5], b.r, b.mat, 'ball');
+  // people's moving pieces (job.movers): a mesh with several surfaces and its own place and turn at chosen frames,
+  // straight lines between them. Each has a second user far below the floor, as addMesh's instance does, so Cycles
+  // keeps one search structure per piece and only moves it. In the mask pass they are black, like the still venue.
+  let moverKeys = 0, moverDev = null;
+  for (const mv of JOB.movers ?? []) {
+    const m = meshFrom(mv.name, mv.verts, mv.faces);             // comes with one surface slot
+    for (let i = 1; i < mv.mats.length; i++) m.materials.append(null);
+    m.polygons.foreach_set('material_index', mv.fmat);
+    m.shade_smooth();
+    for (const i of mv.flat) m.polygons[i].use_smooth = false;
+    const mk = (name) => {
+      const ob = D.objects.new(name, m);
+      col.objects.link(ob);
+      const names = mv.mats.map((n, i) => { const sl = ob.material_slots[i]; sl.link = 'OBJECT'; sl.material = MATS[n]; return MATS[n].name; });
+      ob['role'] = mv.role;
+      ob['idkey'] = 'none';
+      ob['mats'] = JSON.stringify(names);
+      count++;
+      return ob;
+    };
+    const ob = mk(mv.name);
+    const twin = mk(mv.name + '_twin');
+    twin.location = [0, 0, -500];
+    twin.scale = [0.0001, 0.0001, 0.0001];
+    ob.rotation_mode = 'QUATERNION';
+    ob.location = mv.loc[0];
+    ob.rotation_quaternion = mv.quat[0];
+    const n = mv.frames.length;
+    if (n > 1) {
+      ob.animation_data_create();
+      const act = D.actions.new(mv.name + '_a');
+      ob.animation_data.action = act;
+      const lin = new Int32Array(n).fill(1);                     // 1: straight line to the next key
+      const put = (path, axes, rows) => {
+        for (let ax = 0; ax < axes; ax++) {
+          const fc = act.fcurve_ensure_for_datablock(ob, path, {index: ax});
+          const co = new Float32Array(n * 2);
+          for (let k = 0; k < n; k++) { co[2 * k] = mv.frames[k]; co[2 * k + 1] = rows[k][ax]; }
+          fc.keyframe_points.add(n);
+          fc.keyframe_points.foreach_set('co', co);
+          try { fc.keyframe_points.foreach_set('interpolation', lin); }
+          catch (e) { for (const kp of Array.from(fc.keyframe_points)) kp.interpolation = 'LINEAR'; }
+          fc.update();
+          if (moverDev === null && n > 2 && path === 'location' && Math.abs(rows[1][ax] - rows[0][ax]) > 0.01) {
+            const f = (mv.frames[0] + mv.frames[1]) / 2;         // one check that a curve runs straight between its keys
+            moverDev = Math.abs(fc.evaluate(f) - (rows[0][ax] + rows[1][ax]) / 2);
+          }
+        }
+      };
+      put('location', 3, mv.loc);
+      put('rotation_quaternion', 4, mv.quat);
+      moverKeys += n;
+    }
+    for (const kd of mv.kids ?? []) addText(kd.name, kd.body, kd.height, kd.matrix, kd.mat, mv.role, null, ob);
+  }
+  if (moverDev !== null && moverDev > 0.002) notes.push(`people's keys do not run straight between frames: ${moverDev.toFixed(4)} m off at a midpoint`);
   // floor fuel that moves: keys [frame, x, y] written in bulk (a key on every frame of motion, so curve shape is moot)
   let movers = 0;
   for (const [i, ks] of Object.entries(fb.tracks ?? {})) {
@@ -587,7 +643,7 @@ function build() {
   scene.view_settings.look = 'None';
   scene.frame_start = 1;
   scene.frame_end = Math.max(...JOB.blender_frames) + 1;
-  return {objects: count, keys: nkeys, moving_fuel: movers, cad: cadInfo};
+  return {objects: count, keys: nkeys, moving_fuel: movers, people: {pieces: (JOB.movers ?? []).length, keys: moverKeys}, cad: cadInfo};
 }
 
 let built = null;
