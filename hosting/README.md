@@ -151,9 +151,12 @@ python3 hosting/sync.py --verify                            # upload, then compa
 ## Cost, alerts and the spend cap
 
 At today's size (727 matches, 1,460 MB, 4,501 published files on 2026-12-11, of which 3,008 are robot photos totalling 20 MB, plus 64 unlisted offseason files still stored; about 2 MB a match) everything is inside Cloudflare's free allowances: R2 gives 10 GB
-stored, 1 million writes and 10 million reads a month; static assets are free. A first visit makes 4 Worker
-requests plus one per event (index, field, one file per event, and the match's two files); later matches make 2
-each. The Teams view fetches one small file per match the team played (21 for a team with 21 matches).
+stored, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
+Measured on the live site on 2026-12-12: a first visit to a match page makes 6 (index, field, that event's results
+file, the match's two files and the 3D view's team types) and each later match in the same event makes 2. The home
+page makes 14 (index, field, season totals and one results file per event, 11 today); the event list, team pages and
+the search box also load every event's file when they need it. The Teams view fetches one small file per match the
+team played (21 for a team with 21 matches).
 
 - **Budget alerts** (email only, they do not stop anything): $10 and $50 per billing period. Cloudflare dashboard,
   Manage Account, Billing, Billable Usage.
@@ -161,6 +164,33 @@ each. The Teams view fetches one small file per match the team played (21 for a 
   alerts are its only control.
 - On the Workers Free plan the Worker stops answering after 100,000 requests in a day (the page still loads; data
   requests fail until the next day), which also bounds R2 reads.
+
+## Later: serve data straight from R2 behind the edge cache
+
+A plan the owner asked to keep for later (2026-12-12: "Keep the worker and cut the requests. Save the plan for
+static files on r2 for later"). **Not done.** It makes the bucket publicly readable, which is the owner's decision
+at that time.
+
+- **What:** connect a hostname to the bucket (an R2 custom domain) and have the page fetch data from it. Cloudflare's
+  cache then answers `/data` files with no Worker in the path, and R2 is read only when the cache does not have the
+  file.
+- **What it needs:**
+  - The bucket becomes readable by anyone who knows a file's address. There is still no file listing.
+  - A cache rule for that hostname, because Cloudflare does not cache JSON by default.
+  - Cross-origin setup: a CORS rule on the bucket for the site's origin, and the site's `Content-Security-Policy`
+    gains that hostname in `connect-src` and `img-src` (the policy lives in `dashboard/server.py`).
+  - Cache lifetimes, set on upload by `sync.py` or in the cache rule: a year for versioned files, short for
+    `index.json`. Today the Worker sets these (see Caching above).
+  - `_sync/` and `_history/` are in the same bucket and the Worker refuses to serve them; on a public hostname they
+    would need a rule that blocks them, or to move elsewhere.
+  - Optional: a firewall rule on `Referer` to keep the block on other sites embedding the data.
+- **Why not now:** the Worker's request count is comfortable at today's traffic (see Cost above), and the bucket
+  stays private.
+- **Why this and not shipping the data as static assets:** a Worker's static assets are limited to 20,000 files.
+  The site has about 4,500 data files for 727 matches, so a live season could pass that. The bucket and `sync.py`
+  would also stay as they are.
+- **Not yet verified:** the exact cache-rule settings available on this account's plan, and whether JSON served
+  from R2 is compressed at the edge (the match files are large, so this matters).
 
 ## Not done / to know
 
