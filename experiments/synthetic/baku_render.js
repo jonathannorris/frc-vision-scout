@@ -13,6 +13,7 @@
 //         order ('frame'): 'frame' renders beauty then ID for each frame; 'pass' renders every beauty, then every ID
 //           'sequence' (Cycles; whole clips) renders each pass as animation renders, which is the fast way: use it
 //           with cad_twin. Pictures come out named <kind>_b<blender frame>.png; finish.py renames them.
+//         cad_rules ([]): extra [part-name pattern, surface] rules for the CAD, tried before the job's own
 //         materials ({}): changes to the job's surfaces by name, e.g. {"red_glow": {"emission": 6}}, for trying a look
 //         cad_split (false): join the CAD's light-giving parts into a mesh of their own (see importCad)
 //         cad_twin (false): give the CAD mesh a second user so Cycles keeps its search structure instead of
@@ -38,6 +39,7 @@ const P = Object.assign({engine: 'CYCLES', samples: 16, device: 'CPU', lens: 'pi
 if (!P.job_dir) throw new Error('params.job_dir (absolute path of the job folder) is required');
 const JOB = JSON.parse(fs.read('job.json'));
 for (const [k, v] of Object.entries(P.materials ?? {})) JOB.materials[k] = {...JOB.materials[k], ...v};   // try a surface without rebuilding the job
+if (P.cad_rules && JOB.cad) JOB.cad.rules = [...P.cad_rules, ...(JOB.cad.rules ?? [])];   // tried first, before the job's own
 if (P.log_level) await ba.config.set({log_level: P.log_level});      // the daemon's log, for looking into a slow render
 const TAG = P.tag || `baku_${P.engine === 'CYCLES' ? 'cycles' : 'eevee'}_${P.lens}_${P.mode}_s${P.samples}`;
 const OUT = `${P.job_dir}/render_${TAG}`;

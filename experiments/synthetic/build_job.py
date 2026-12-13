@@ -48,7 +48,8 @@ CAD_RULES = [[r"Hub Net \(Aesthetic\)", None],                    # drawn by fie
              [r"Driver Station Acrylic", "station_clear"],
              [r"Hub Funnel Side", "polycarb"],
              [r"Hub (Side|Rear|Front) Diffuser", "{al}_glow"],          # the hub's lights: on while that hub is active
-             [r"Hub Roof Panel|Hub Ramp, (Large|Small)|Hub Internal Wall", "{al}_lit"]]
+             [r"Hub Roof Panel", "{al}_lit"],
+             [r"Hub Ramp, (Large|Small)|Hub Internal Wall|Hub Funnel Base", "{al}_inner"]]   # seen down the funnel
 # CAD colour -> this job's material: the CAD's pure red and blue become the reds and blues matched to the picture
 CAD_RECOLOR = [[[1.0, 0.0, 0.0], "red"], [[0.0, 0.0, 1.0], "blue"]]
 import synth_camera as SC  # noqa: E402
@@ -583,7 +584,7 @@ def main():
                 if f >= f0_:
                     period = name
             return float(active.get(al, {}).get(period, 1.0)) >= 0.5
-        hub_lights = dict(mats={al: [f"{al}_glow", f"{al}_lit"] for al in ("red", "blue")},
+        hub_lights = dict(mats={al: [f"{al}_glow", f"{al}_lit", f"{al}_inner"] for al in ("red", "blue")},
                           off={al: [s for s, f in zip(bfr, src) if not lit(al, f)] for al in ("red", "blue")},
                           off_color=[0.70, 0.70, 0.72])
         print("hub lights: frames with a hub dark: " + ", ".join(f"{al} {len(v)}" for al, v in hub_lights["off"].items()))

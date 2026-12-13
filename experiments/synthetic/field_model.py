@@ -49,13 +49,19 @@ MATERIALS = {
     "red_clear": dict(color=(0.75, 0.10, 0.08), rough=0.2, alpha=0.55),
     "blue_clear": dict(color=(0.08, 0.16, 0.75), rough=0.2, alpha=0.55),
     "sign_teal": dict(color=(0.22, 0.33, 0.42), rough=0.5),          # vinyl graphic panels (colour from the picture)
-    "red_lit": dict(color=(0.85, 0.42, 0.40), rough=0.4, emission=1.2),     # the hub's top panels with its lights on
-    "blue_lit": dict(color=(0.45, 0.62, 0.95), rough=0.4, emission=1.2),
+    # The hub's lights, matched by Claude to a Waterloo broadcast frame (README section 8, "The hub's glow"). At the
+    # scene's exposure (-5 stops) an emission near 1 adds almost nothing, so the roof panels (_lit) are seen by the
+    # venue's light on their colour; the parts inside the funnel (_inner), which that light does not reach, and the
+    # diffuser panels (_glow) carry emissions strong enough to show.
+    "red_lit": dict(color=(0.90, 0.30, 0.27), rough=0.4, emission=1.2),
+    "blue_lit": dict(color=(0.22, 0.40, 1.0), rough=0.4, emission=1.2),
+    "red_inner": dict(color=(0.90, 0.30, 0.27), rough=0.4, emission=20.0),
+    "blue_inner": dict(color=(0.18, 0.36, 1.0), rough=0.4, emission=28.0),
     "sign_ink": dict(color=(0.02, 0.04, 0.16), rough=0.5),
     "roof_grey": dict(color=(0.62, 0.62, 0.62), rough=0.5),
     "steel_grey": dict(color=(0.33, 0.33, 0.35), rough=0.45, metallic=0.7),
-    "red_glow": dict(color=(1.0, 0.10, 0.08), rough=0.4, emission=2.5),
-    "blue_glow": dict(color=(0.10, 0.25, 1.0), rough=0.4, emission=2.5),
+    "red_glow": dict(color=(1.0, 0.75, 0.72), rough=0.4, emission=18.0),    # diffusers: near white, tinted
+    "blue_glow": dict(color=(0.60, 0.95, 1.0), rough=0.4, emission=20.0),
     # black cord in a diamond mesh, open between the cords (cell and cord in metres; the real one is about 2 in)
     "net": dict(color=(0.03, 0.03, 0.03), rough=0.9, net=dict(cell=0.04, cord=0.010)),
     "timer_led": dict(color=(0.85, 0.92, 1.0), rough=0.5, emission=30.0),    # the match timer's digits [GM 5.9.1: white]

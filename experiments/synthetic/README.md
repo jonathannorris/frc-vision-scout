@@ -637,6 +637,25 @@ all, 4.9 GB of raw frames. The frames with a hub dark came out as the job asks (
 no photos in the library and is drawn as the generic robot. The render and its finished frames are on the NAS under
 `synthetic_20261212/cmp2_qm75/render_match720` (the job's `render_match720` is a link to it).
 
+**The hub's glow.** The owner's note on the first clips: the hub's glow "doesn't match real life". Measured by Claude
+against a Waterloo broadcast frame (7 s into qualification 22), on four patches: each hub's front diffuser band and
+its top. The real band is close to white with a tint (red hub 249, 218, 216; blue hub 190, 232, 241) and the top is a
+saturated alliance colour all the way down the funnel. The render had a saturated band (197, 79, 71) and a dark
+funnel. Two causes:
+
+- The diffusers' colour was a saturated red and blue. They are now near white with a tint, and brighter.
+- At the scene's exposure (-5 stops, set for the venue lights) an emission strength near 1 adds almost nothing, so
+  the "lit" parts were only ever seen by the venue's light on their colour. The roof panels still are. The parts
+  seen down the funnel (the ramps, the internal walls and the funnel base), which that light does not reach, now
+  have a surface of their own (`red_inner`, `blue_inner`) with an emission strong enough to show.
+
+Mean difference from the real frame over the four patches, in brightness levels: 68 before, 8.8 now (band: red 244,
+221, 214; blue 192, 227, 229). All three surfaces go grey and dark when that hub is inactive. The values are in
+`field_model.py`; the part rules in `build_job.py`. Not matched: the warning pulse near the end of a shift, and any
+venue other than Waterloo. The whole match above was rendered before this change. Two renderer options were added
+for this kind of trial, without rebuilding a job: `"materials": {"red_glow": {"emission": 6}}` changes a surface and
+`"cad_rules": [["Hub Funnel Base", "{al}_inner"]]` gives CAD parts a surface.
+
 **A slimmer CAD.** With its tree built once, the CAD's triangle count no longer costs time per frame, so this was not
 taken further. What exists: `step_to_glb.py --deflection-mm 3 --angle 2.5` gives 764,000 triangles instead of 2.1
 million (`rebuilt-field_d3mm_a2.5.glb` on the NAS, not rendered), and `cad_cull.py` with the renderer's `cad_probe`
@@ -658,8 +677,7 @@ mode finds the parts the event's camera never sees (written, not run).
   panels and was not re-run.
 - FIRST shows no licence for the logo pack, photos or manuals, and its brand rules limit logo use: the textures and
   every still or clip rendered with them stay private (job folders under `data/work`, never the repo or the site).
-- The hub's glow does not match the real hub (the owner's note, 12 December): to be fixed against real pictures, and
-  shown as stills before it goes into a clip.
+- The hub's net is drawn darker and coarser than the real one looks on the broadcast, where it is close to invisible.
 - FIRST's evergreen field drawings (109 pages, read with `pdf_read.swift`) cover the perimeter parts and say nothing
   about the team signs, timer or stack lights; the top rail's 15 holes at 4 in agree with the Field Manual's "8th hole
   from either side" for the stack light.
