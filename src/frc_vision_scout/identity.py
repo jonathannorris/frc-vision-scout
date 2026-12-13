@@ -58,6 +58,23 @@ data/work/exp4_reader_20261208 and exp10_teams_610_2056_20261208). Same pattern 
                                <match>/tracks.csv[.gz] (default: the match's own data/out tracks.csv, before track
                                re-runs); without tracks the end views are skipped (recorded in auto_reads.json).
 Version C as measured in experiment 10 = both on, FRC_IDENTITY_MARGIN 10, windows few4, FRC_IDENTITY_FAST=0.
+
+Reader speed switches (added 2026-12-13, experiment 23, data/work/exp23_reader_fast_20261213; each off in the code,
+so with all three at their old values the outputs are byte-identical to the code before them):
+  FRC_IDENTITY_STEP=20         (existing switch) main view on every 20th match frame instead of every 10th.
+  FRC_IDENTITY_MERGE_ADAPTER=1 fold the adapter's low-rank updates into the recogniser's weights once at load
+                               (W += scale * B @ A in float32, rounded to the model's dtype) instead of running them
+                               as extra layers; used with FRC_IDENTITY_FAST=1. Same maths up to FP16 rounding.
+  FRC_IDENTITY_END_TIED=1      end views: decide the tie to a tracked robot (identity_endview.assign, geometry only)
+                               before reading and read only the crops that tie; the per-team medians are then taken
+                               over the tied crops' windows.
+  FRC_IDENTITY_END_PRETRACK    end views on a match without earlier tracks: 'auto' = when no tracks are found, run
+                               the tracker on this run's main-view reads first (inside the stage, no identity sheet)
+                               and tie the end-view crops to those tracks; 'always' = do that even when earlier
+                               tracks exist; '' or 0 = off (end views skipped without tracks, as before).
+PIPELINE_DEFAULTS below are what the batch runner (`batch run` with identity on) and the single-match command
+(`frc-vision-scout run|identify` with identity on) put in the environment when a variable is not set at all
+(apply_pipeline_defaults). Set a variable explicitly to keep an old value, e.g. FRC_IDENTITY_STEP=10.
 """
 from __future__ import annotations
 
@@ -83,7 +100,12 @@ OUTPUTS = (READS_FILE, SCORES_FILE)
 DEFAULTS = {"step": 10, "windows": "all", "min_conf": 0.3, "min_box_w": 0.0, "max_overlap": 1.0,
             "read_margin": 10.0, "fill_margin": 4.0, "device": "auto", "batch": 48, "model": MODEL, "threads": 4,
             "fast": 0, "cascade": "", "cascade_iou": 0.2,
-            "adapter": "", "endview": 0, "end_margin": None, "endview_tracks": ""}
+            "adapter": "", "endview": 0, "end_margin": None, "endview_tracks": "",
+            "merge_adapter": 0, "end_tied": 0, "end_pretrack": ""}
+# Defaults of the batch runner and the single-match command when identity is on (apply_pipeline_defaults); the
+# code's own defaults above stay the old values. Experiment 23 (2026-12-13) measured the last three on real runs.
+PIPELINE_DEFAULTS = {"FRC_IDENTITY_WINDOWS": "few4", "FRC_IDENTITY_FAST": "1", "FRC_IDENTITY_THREADS": "4",
+                     "FRC_IDENTITY_MERGE_ADAPTER": "1", "FRC_IDENTITY_STEP": "20", "FRC_IDENTITY_END_TIED": "1"}
 
 
 def _flag(v: str) -> int:
@@ -99,7 +121,9 @@ _ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDV
         "fill_margin": ("FRC_IDENTITY_FILL_MARGIN", float), "device": ("FRC_IDENTITY_DEVICE", str),
         "batch": ("FRC_IDENTITY_BATCH", int), "model": ("FRC_IDENTITY_MODEL", str),
         "threads": ("FRC_IDENTITY_THREADS", int), "fast": ("FRC_IDENTITY_FAST", int),
-        "cascade": ("FRC_IDENTITY_CASCADE", str), "cascade_iou": ("FRC_IDENTITY_CASCADE_IOU", float)}
+        "cascade": ("FRC_IDENTITY_CASCADE", str), "cascade_iou": ("FRC_IDENTITY_CASCADE_IOU", float),
+        "merge_adapter": ("FRC_IDENTITY_MERGE_ADAPTER", _flag), "end_tied": ("FRC_IDENTITY_END_TIED", _flag),
+        "end_pretrack": ("FRC_IDENTITY_END_PRETRACK", str)}
 # window sets: name -> list of (window name, width fraction or None for the whole band, x start fraction)
 _W45 = [round(x, 2) for x in np.arange(0, 1 - 0.45 + 1e-6, 0.12)]   # 0, .12, .24, .36, .48
 _W65 = [round(x, 2) for x in np.arange(0, 1 - 0.65 + 1e-6, 0.12)]   # 0, .12, .24
@@ -118,6 +142,17 @@ def enabled() -> bool:
     return os.environ.get(ENV_ENABLE, "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def apply_pipeline_defaults() -> dict:
+    """Put PIPELINE_DEFAULTS into the environment where a variable is not set at all (an empty value counts as set
+    and means the code default). Returns what was added. Called by batch.main and cli.main when identity is on."""
+    added = {}
+    for k, v in PIPELINE_DEFAULTS.items():
+        if k not in os.environ:
+            os.environ[k] = v
+            added[k] = v
+    return added
+
+
 def settings(**over) -> dict:
     """DEFAULTS, overridden by the FRC_IDENTITY_* variables, overridden by non-None keyword arguments."""
     s = dict(DEFAULTS)
@@ -134,6 +169,10 @@ def settings(**over) -> dict:
             raise ValueError(f"FRC_IDENTITY_CASCADE pass-1 step {ps} must be a multiple of step {s['step']} and larger")
     if s["end_margin"] is None:
         s["end_margin"] = s["read_margin"]
+    ep = str(s["end_pretrack"]).strip().lower()
+    s["end_pretrack"] = "" if ep in ("", "0", "off", "no", "false") else ep
+    if s["end_pretrack"] not in ("", "auto", "always"):
+        raise ValueError(f"FRC_IDENTITY_END_PRETRACK must be auto, always or empty, not {s['end_pretrack']!r}")
     if s["adapter"] and not Path(s["adapter"]).is_file():
         raise RuntimeError(f"FRC_IDENTITY_ADAPTER: no such file {s['adapter']}")
     return s
@@ -272,7 +311,7 @@ class Reader:
     """trocr closed-set scorer: log P(candidate + EOS | image) for a fixed list of team numbers."""
 
     def __init__(self, model: str = MODEL, device: str = "auto", threads: int = 4, fast: bool = False,
-                 adapter: str = ""):
+                 adapter: str = "", merge: bool = False):
         try:
             import torch
             from transformers import TrOCRProcessor, VisionEncoderDecoderModel
@@ -293,6 +332,8 @@ class Reader:
             m = VisionEncoderDecoderModel.from_pretrained(model, dtype=self.dtype)
             self.adapter_info = load_adapter(m, adapter)
             self.model = m.to(device).eval()
+            if merge:   # FRC_IDENTITY_MERGE_ADAPTER: fold the updates into the weights (on the device)
+                self.adapter_info["merged_layers"] = merge_adapter(self.model)
         else:
             self.model = VisionEncoderDecoderModel.from_pretrained(model, dtype=self.dtype).to(device).eval()
         self.load_s = round(time.time() - t, 1)
@@ -307,6 +348,7 @@ class Reader:
         self.pad = gc.pad_token_id if gc.pad_token_id is not None else tok.pad_token_id
         self.tok, self.model_name = tok, model
         self.candidates: list[int] = []
+        self.merged = bool(merge and adapter)
         self.fast = bool(fast)
         if self.fast:
             self._share_cross_attention()
@@ -425,15 +467,35 @@ def load_adapter(model, path: str) -> dict:
             "loaded_tensors": len(st["trainable"])}
 
 
+def merge_adapter(model) -> int:
+    """FRC_IDENTITY_MERGE_ADAPTER: replace every low-rank adapter layer (load_adapter) by its base Linear with the
+    update folded into the weight: W += (B @ A) * scale, computed in float32 and rounded to the weight's dtype
+    (experiment 22, scripts/gpu_profile.py merge_lora). Returns the number of layers merged."""
+    import torch
+
+    n = 0
+    for name, mod in list(model.named_modules()):
+        if type(mod).__name__ == "LoRALinear":
+            with torch.no_grad():
+                upd = (mod.B.float() @ mod.A.float()) * mod.scale
+                mod.base.weight += upd.to(mod.base.weight.dtype)
+            head, _, leaf = name.rpartition(".")
+            setattr(model.get_submodule(head), leaf, mod.base)
+            n += 1
+    return n
+
+
 _READER: Reader | None = None
 
 
 def get_reader(s: dict) -> Reader:
     """One model per process (the batch runner can call run() for many matches)."""
     global _READER
+    merge = bool(s.get("merge_adapter")) and bool(s.get("adapter"))
     if (_READER is None or _READER.model_name != s["model"] or _READER.fast != bool(s["fast"])
-            or _READER.adapter != (s.get("adapter") or "")):
-        _READER = Reader(s["model"], s["device"], s["threads"], fast=bool(s["fast"]), adapter=s.get("adapter") or "")
+            or _READER.adapter != (s.get("adapter") or "") or _READER.merged != merge):
+        _READER = Reader(s["model"], s["device"], s["threads"], fast=bool(s["fast"]), adapter=s.get("adapter") or "",
+                         merge=merge)
     return _READER
 
 
@@ -444,7 +506,7 @@ def score_windows(reader: Reader, d: pd.DataFrame, crops: list, wset: list, batc
     q: queue.Queue = queue.Queue(maxsize=3)
     t_prep = [0.0]
 
-    def producer():
+    def producer():   # t_prep counts only the CPU work (windows, processor), not the waits for a free queue slot
         buf, keys = [], []
         for j, r in enumerate(d.itertuples()):
             t = time.time()
@@ -452,13 +514,17 @@ def score_windows(reader: Reader, d: pd.DataFrame, crops: list, wset: list, batc
                 buf.append(im)
                 keys.append((j, name))
                 if len(buf) == batch:
-                    q.put((reader.pixels(buf), keys))
+                    pv = reader.pixels(buf)
+                    t_prep[0] += time.time() - t
+                    q.put((pv, keys))
+                    t = time.time()
                     buf, keys = [], []
             t_prep[0] += time.time() - t
         if buf:
             t = time.time()
-            q.put((reader.pixels(buf), keys))
+            pv = reader.pixels(buf)
             t_prep[0] += time.time() - t
+            q.put((pv, keys))
         q.put(None)
 
     th = threading.Thread(target=producer, daemon=True)
@@ -479,7 +545,7 @@ def score_windows(reader: Reader, d: pd.DataFrame, crops: list, wset: list, batc
     th.join()
     S = np.concatenate(out) if out else np.zeros((0, len(reader.candidates)))
     return S, items, {"score_wall_s": round(time.time() - t0, 1), "model_calls_s": round(t_gpu, 1),
-                      "preprocess_thread_s": round(t_prep[0], 1)}
+                      "preprocess_cpu_s": round(t_prep[0], 1)}
 
 
 def summarise(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, window_names: list | None = None) -> pd.DataFrame:
@@ -562,7 +628,9 @@ def run(match_id: str, force: bool = False, **over) -> dict:
     t0 = time.time()
     teams = match_teams(match_id)
     d, sel = select_crops(match_id, s)
+    prev_reader = _READER
     reader = get_reader(s)   # first: fails fast when transformers / the model is missing
+    load_s = reader.load_s if reader is not prev_reader else 0.0   # 0 when the model was already loaded
     t = time.time()
     crops = cut_crops(match_id, d)
     t_crop = time.time() - t
@@ -592,11 +660,17 @@ def run(match_id: str, force: bool = False, **over) -> dict:
                         box=d[["x0", "y0", "x1", "y1"]].to_numpy(float), bpt=d[["bx", "by"]].to_numpy(float),
                         alliance=d.alliance.to_numpy().astype(str), conf=d.conf.to_numpy(float), overlap=d.overlap.to_numpy(float))
     sc = summarise(d, S, items, teams) if len(items) else d.iloc[:0].assign(pred=[], second=[], margin=[])
-    end_reads, end_meta = None, None
+    end_reads, end_meta, pre = None, None, None
     if s["endview"]:   # FRC_IDENTITY_ENDVIEW: end-camera reads, same reader (candidates already set)
         from . import identity_endview
 
-        end_reads, end_meta = identity_endview.run(match_id, reader, teams, s, sel)
+        tracks = None
+        if s["end_pretrack"] == "always" or (s["end_pretrack"] == "auto"
+                                             and identity_endview.tracks_path(match_id, s) is None):
+            tracks, pre = pretrack(match_id, sc, teams, s, sel)
+        end_reads, end_meta = identity_endview.run(match_id, reader, teams, s, sel, tracks=tracks)
+        if pre is not None:
+            end_meta["pretrack"] = pre
     vram = None
     if reader.device.startswith("cuda"):
         vram = round(reader.torch.cuda.max_memory_allocated() / 2 ** 30, 2)
@@ -606,7 +680,9 @@ def run(match_id: str, force: bool = False, **over) -> dict:
             **({"adapter": reader.adapter_info} if reader.adapter_info else {}),
             **({"end_view": end_meta} if end_meta is not None else {}),
             "timing_s": {"total": round(time.time() - t0, 1), "decode_and_crop": round(t_crop, 1),
-                                           "model_load_first_match": reader.load_s, **timing},
+                         "model_load_s": load_s, **timing,
+                         **({"end_view_s": end_meta.get("timing_s", {}).get("total")} if end_meta else {}),
+                         **({"pretrack_s": pre.get("seconds")} if pre else {})},
             "peak_vram_gib": vram}
     doc = write_outputs(match_id, sc, teams, s, meta, end_reads=end_reads)
     nread = f" ({casc['pass1_crops'] + casc['pass2_crops']} read, cascade)" if casc else ""
@@ -616,6 +692,28 @@ def run(match_id: str, force: bool = False, **over) -> dict:
           f"{s['read_margin']:g} {doc['reads_per_team']} ({meta['timing_s']['total']:.0f} s, model "
           f"{timing['model_calls_s']:.0f} s)", flush=True)
     return {k: v for k, v in doc.items() if k != "reads"}
+
+
+def pretrack(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, sel: dict) -> tuple[pd.DataFrame, dict]:
+    """FRC_IDENTITY_END_PRETRACK: tracks to tie end-view crops to on a match without earlier tracks. Writes this
+    run's main-view reads (auto_reads.json, auto_read_scores.csv, end views not yet added) and runs the tracker on
+    them (track.run, no identity sheet), then returns its tracks.csv rows. The tracker's files in data/out are
+    overwritten when the track stage runs after identify, as it always does. Returns (tracks, meta)."""
+    import contextlib
+    import io
+
+    from . import track
+
+    t = time.time()
+    s1 = dict(s, endview=0)
+    write_outputs(match_id, sc, teams, s1, {"created": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                            "pretrack_interim": "main-view reads only; end views follow"})
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        track.run(match_id, sheet=False, auto_identity=True)
+    tr = pd.read_csv(out_dir(match_id) / "tracks.csv")
+    return tr, {"seconds": round(time.time() - t, 1), "source": "tracker run inside identify on this run's "
+                "main-view reads", "detected_rows": int((tr.status == "detected").sum())}
 
 
 # ============================================================================ used by the tracker

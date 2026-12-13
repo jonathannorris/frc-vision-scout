@@ -227,6 +227,12 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def _identity_on() -> bool:
+    from .identity import enabled
+
+    return enabled()
+
+
 def main(argv=None) -> None:
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv and argv[0] == "batch":   # many matches unattended: see batch.py (its own options)
@@ -238,6 +244,10 @@ def main(argv=None) -> None:
         import os
 
         os.environ["FRC_IDENTITY_AUTO"] = "1"   # read by track.run and cmd_run (identity.enabled)
+    if a.cmd == "identify" or (a.cmd == "run" and _identity_on()):
+        from .identity import apply_pipeline_defaults
+
+        apply_pipeline_defaults()   # reader defaults where not set (identity.PIPELINE_DEFAULTS), as in the batch
     if a.cmd == "run":
         cmd_run(a)
         return

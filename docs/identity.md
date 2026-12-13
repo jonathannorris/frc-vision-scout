@@ -124,11 +124,139 @@ agents, not by a person.
   can be decided before reading.
 - Fewer windows per crop costs more identity than fewer frames for the same saving.
 - Estimated reader time with tied end-view crops, every 20th frame, the fast setting and a merged adapter: about
-  62 s. The last two are estimates until a GPU test confirms them.
+  62 s. A GPU test on 13 Dec measured 61 s (below).
 - End-view reading needs tracks from an earlier run, and the reader runs before the tracker, so a brand-new match
-  would skip it. The reruns worked because older tracks existed. This needs a design fix before live events.
+  would skip it. The reruns worked because older tracks existed. See
+  [End views on a brand-new match](#end-views-on-a-brand-new-match-13-dec-2026).
 
 Nothing in the pipeline was changed by this study. Tables: `data/work/exp20_reader_speed_20261212/tables/`.
+
+#### Measured on the GPU (13 Dec 2026, experiment 23)
+
+The three savings were then built into the reader as switches and run for real on the GPU: the identify stage, then
+the tracker, on 30 matches: 9 from the truth set, 13 with experiment 19's judged moments, 2 picked for a team that
+did not play and 6 at random. 11 of the 30 have a team that did not play. Settings: main view every 20th frame, the fast setting, the adapter
+merged into the model's weights, and only tied end-view crops read. Everything else as on the site. The site's own
+files are the baseline.
+
+```mermaid
+flowchart TD
+  old["Site reader: 164.8 s per match"] --> s1["Main view every 20th frame: half the crops"]
+  s1 --> s2["Fast setting and merged adapter: 1.7 times more windows a second"]
+  s2 --> s3["End views: read only the 61% of crops that tie to a robot"]
+  s3 --> new["Measured: 60.9 s per match"]
+```
+
+Time per match, mean of 30 matches:
+
+| Step | Site run (stored) | New settings |
+|---|---|---|
+| Whole stage | 164.8 s | 60.9 s |
+| Main view, recognition model | 89.7 s | 26.7 s |
+| End views, all steps | 71.1 s | 30.2 s |
+| End views, recognition model | 66.2 s | 23.6 s |
+| End views, decoding and detecting | 5.2 s | 5.0 s |
+| End views, camera pose | 1.2 s | 1.2 s |
+| End views, tie before reading | none | 0.6 s |
+| Main view, decoding and cutting crops | 3.9 s | 3.7 s |
+
+- The stage took 36 s to 80 s per match (median 62 s); the site run took 97 s to 220 s (median 165 s). That is 2.7
+  times faster.
+- One match took 59 s longer end to end than the stage's own clock (139 s against 80 s). The time went before the
+  stage started its clock. The cause was not found. Counting it, the mean is 63.0 s.
+- The model scores about 170 windows a second with the fast setting and merged adapter, against about 100 before.
+
+What was read, totals over the 30 matches:
+
+| | Site run | New settings |
+|---|---|---|
+| Main-view crops read | 69,485 | 34,810 (50%) |
+| Main-view reads that pass the margin | 8,307 | 4,149 (50%) |
+| End-view crops found | 51,031 | 51,031 |
+| End-view crops read | 51,031 | 31,138 (61%) |
+| End-view reads that pass the margin | 8,800 | 8,738 (99.3%) |
+
+What it changed, against the site's tracks. "Agreement" is the share of robot-seconds where a team's track is within
+3.3 ft (1.0 m) of the site's track of that team. All truth labels were made by Claude agents, not by a person.
+
+| Measure | Site | New settings |
+|---|---|---|
+| Agreement, n 28,510 robot-seconds | 100% | 99.4% |
+| Matches with any change, of 30 | | 12 (40%) |
+| Matches with tracks byte-identical to the site's, of 30 | | 15 (50%) |
+| Matches with more than 5% of robot-seconds changed | | 1 (`2026onnob_qm43`, 92.6%) |
+| Teams moved to another robot for more than half a match | | 0 |
+| Truth set, nine matches: readable moments right | 243 of 249 | 243 of 249, none changed |
+| Experiment 19 moments, 13 matches: right, wrong, silent | 176, 0, 1 of 177 | 176, 0, 1, none changed |
+| Alliances with a team that did not play: same team emptied | 11 | 11 of 11 |
+| Matches flagged for an identity check, of 30 | 13 | 11 |
+
+- Two matches lost their flag (`2026onwin_qm18`, `2026onbar_qm11`): the reads no longer conflict.
+- One match kept its flag and got a second reason (`2026onham_qm13`): "possible no-show" for a team that now has no
+  read. No team was emptied and its tracks are byte-identical to the site's.
+- The replay study expected 98.7% agreement for these settings on 100 matches. The real runs gave 99.4% on 30.
+
+With every switch at its old value, the changed code gave the same files as the code before it, byte for byte, on
+two matches (reads, scores, window scores, end-view files, tracks, robot summary). Only the path of the reads file
+recorded in `identity.json` differs, because each test wrote to its own folder.
+
+These settings are now the defaults of the batch runner and of the single-match command; see
+[pipeline.md](pipeline.md#automatic-team-identification). The site's stored matches were read with the old settings
+and are not re-run. Tables: `data/work/exp23_reader_fast_20261213/tables/` (`V_new_*.csv`, `B_byte_identical.csv`).
+
+### End views on a brand-new match (13 Dec 2026)
+
+End-view crops are tied to a robot through tracks. Until now those tracks came from an earlier run of the tracker.
+A match seen for the first time has none, so its end views were skipped. In the replay study, dropping end views cost
+the most identity of anything tried (91.6% agreement; 19 of the 401 judged moments wrong instead of 7).
+
+The switch `FRC_IDENTITY_END_PRETRACK` fixes this inside the identify stage:
+
+```mermaid
+flowchart TD
+  main["Main-view reads"] --> q{"Earlier tracks for this match?"}
+  q -- "yes" --> tie["Tie end-view crops to the earlier tracks"]
+  q -- "no, with auto" --> pre["Run the tracker on the main-view reads only"]
+  pre --> tie2["Tie end-view crops to those tracks"]
+  tie --> read["Read the tied end-view crops"]
+  tie2 --> read
+  read --> out["auto_reads.json"]
+  out --> track["Track stage, as always"]
+```
+
+- `auto` runs the tracker inside the stage only when no earlier tracks are found. `always` does it every time.
+  Empty or `0` skips end views without tracks, as before. It is off by default.
+- The stage writes an interim `auto_reads.json` and `tracks.csv` for this. The track stage overwrites both, as it
+  always does after identify.
+
+The test: six matches read in one run with `always` (the tracks made inside the stage), against the same matches
+read with earlier tracks (the 30-match run above). Same settings otherwise. Then the tracker on each.
+
+| Measure | Result, six matches |
+|---|---|
+| Main-view crops and reads | the same in all six |
+| End-view reads that pass the margin | 1,931 against 1,924; per match from 17 fewer to 25 more |
+| Tracks byte-identical to the two-run result | 3 of 6 |
+| Agreement with the two-run tracks, n 5,686 robot-seconds | 99.86% (one match changes, 8 robot-seconds) |
+| Agreement with the site's tracks | 99.82% (two matches change) |
+| Truth set, four matches: readable moments right | 124 of 126, the same as two runs |
+| Experiment 19 moments, one match | 12 of 12 right, the same as two runs |
+| Alliances with a team that did not play | 2 of 2, same team emptied |
+
+Cost:
+
+- The tracker inside the stage took 13.0 s per match on average (6.7 s to 20.0 s). The stage took 76.1 s per match
+  against 62.6 s for the same six matches with earlier tracks.
+- On one match with no tracker files at all (`2026oncmp2_qm23`, its tracker caches removed first), the tracker
+  inside the stage took 23.6 s, against 18.2 s with its caches. The stage took 91.2 s against 82.6 s. Reads and
+  tracks were byte-identical to the run with caches.
+- The six-match timings ran while a low-priority tracker job used the CPU, so they may be a little high. Seven
+  matches are a small sample.
+
+Recommendation: make `FRC_IDENTITY_END_PRETRACK=auto` a default for new events. It costs nothing on a match that
+already has tracks, and on a new match it buys back the end views for about 13 s to 24 s. It is not a default yet;
+that is the owner's call. It was not tested through the batch runner. Tables:
+`data/work/exp23_reader_fast_20261213/tables/V_pretrack_*.csv`.
 
 ## Why number reading is not the long-term direction
 

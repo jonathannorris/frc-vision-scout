@@ -301,7 +301,8 @@ uv run frc-vision-scout identify <match> [--force]              # the reading st
 uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_IDENTITY_AUTO=1 for this command
 ```
 
-- `identify`: crops of every detection with confidence at least 0.3 on every 10th match frame, windows of the
+- `identify`: crops of every detection with confidence at least 0.3 on every 10th match frame (every 20th under
+  the batch and single-match defaults below), windows of the
   bumper band enlarged 3x, and for each window the recogniser's score of each of the match's six team numbers
   (closed set), minus that number's median over the match. Crops whose best team beats the second best of its
   alliance by a margin of at least 10 become automatic reads in `auto_reads.json`; every scored crop goes to
@@ -314,7 +315,7 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   colour distance at the 95th percentile of read tracklets' distances to their own team (it was the 75th, which let
   an unread team take another robot's track for 11 s in `2026onham_qm22`).
 - Settings: `FRC_IDENTITY_WINDOWS` (`all` = band + 8 windows; `few4` = 4 windows, about 44% of the GPU work,
-  the batch default), `FRC_IDENTITY_STEP` (10), `FRC_IDENTITY_MARGIN` (10), `FRC_IDENTITY_FILL_MARGIN` (4),
+  the batch default), `FRC_IDENTITY_STEP` (10 in the code, 20 as the batch default), `FRC_IDENTITY_MARGIN` (10), `FRC_IDENTITY_FILL_MARGIN` (4),
   `FRC_IDENTITY_MIN_BOX_W`, `FRC_IDENTITY_MAX_OVERLAP`, `FRC_IDENTITY_DEVICE`, `FRC_IDENTITY_BATCH` (48),
   `FRC_IDENTITY_MODEL`; the same names as flags of `python -m frc_vision_scout.identity`.
 - Speed: `FRC_IDENTITY_FAST=1` shares each image's encoder states among the six candidates (same reads up to FP16
@@ -327,9 +328,40 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   All 727 site matches were re-run from the identity stage with both on (margin 10, `few4`,
   `FRC_IDENTITY_FAST=0`); the architecture page dates the finished rerun 10 Dec 2026. The adapter checkpoint is a
   model file and is not in the repository.
+- Reader speed switches (added 13 Dec 2026, experiment 23). Each is off in the code. With all of them at their old
+  values the stage writes the same reads, scores and tracks as before, byte for byte (checked on two matches on
+  13 Dec 2026):
+  - `FRC_IDENTITY_STEP=20`: main view on every 20th match frame instead of every 10th (an existing switch).
+  - `FRC_IDENTITY_MERGE_ADAPTER=1`: the adapter's low-rank updates are added into the recogniser's weights once,
+    when the model loads, instead of running as extra layers. Used together with `FRC_IDENTITY_FAST=1`.
+  - `FRC_IDENTITY_END_TIED=1`: end views decide the tie to a tracked robot before reading, from geometry alone, and
+    read only the crops that tie. The per-number medians are then taken over the tied crops only.
+    `end_crops.csv` gains a column `tied`.
+  - `FRC_IDENTITY_END_PRETRACK`: what end views do on a match without earlier tracks. `auto` runs the tracker inside
+    the stage on this run's main-view reads and ties the end-view crops to those tracks; `always` does that even
+    when earlier tracks exist; empty or `0` skips end views without tracks, as before. Off by default everywhere
+    (see [identity.md](identity.md#end-views-on-a-brand-new-match-13-dec-2026)).
+- Defaults of the batch runner and of the single-match command: `identity.PIPELINE_DEFAULTS` in
+  `src/frc_vision_scout/identity.py` holds them, and `identity.apply_pipeline_defaults()` puts each one into the
+  environment only when the variable is not set at all. `batch.main` calls it for `batch run` with identity on;
+  `cli.main` calls it for `frc-vision-scout identify` and for `run` with identity on. The values: windows `few4`,
+  `FRC_IDENTITY_FAST=1`, `FRC_IDENTITY_THREADS=4`, `FRC_IDENTITY_MERGE_ADAPTER=1`, `FRC_IDENTITY_STEP=20`,
+  `FRC_IDENTITY_END_TIED=1`. To keep an old value, set the variable explicitly (for example `FRC_IDENTITY_STEP=10`);
+  an empty value means the code default. `python -m frc_vision_scout.identity` and direct calls of `identity.run`
+  use the code defaults. The adapter (`FRC_IDENTITY_ADAPTER`) and end views (`FRC_IDENTITY_ENDVIEW`) stay opt-in:
+  the merge and tie switches change nothing without them. `FRC_IDENTITY_END_PRETRACK` is not among the defaults.
+  Measured on 30 matches with adapter and end views on: 60.9 s per match against 164.8 s for the site run, 99.4% of
+  robot-seconds within 3.3 ft (1.0 m) of the site's tracks, no truth moment changed
+  ([identity.md](identity.md#measured-on-the-gpu-13-dec-2026-experiment-23)).
+- Timing log (`auto_reads.json` `timing_s`): `total`, `decode_and_crop`, `model_load_s` (0 when the model was
+  already loaded by an earlier match in the same process; it was called `model_load_first_match` and repeated the
+  first load on every match), `score_wall_s`, `model_calls_s`, `preprocess_cpu_s` (only the CPU work of preparing
+  windows; it was called `preprocess_thread_s` and also counted the waits for the GPU, so it was about equal to the
+  scoring time), `end_view_s` and, with the pretrack, `pretrack_s`. End views have their own `end_view.timing_s`:
+  `decode_and_detect`, `pose`, `tie_before_reading`, `model_calls_s`.
 - Batch runner: `batch run ... --identity` (or `FRC_IDENTITY_AUTO=1`) adds `identify` between `detect` and `track`,
-  in the same long-lived GPU process right after that match's detection. It defaults `FRC_IDENTITY_WINDOWS` to
-  `few4`, `FRC_IDENTITY_FAST` to 1 and `HF_HUB_OFFLINE` to 1 (no model downloads). A failed identify stops the
+  in the same long-lived GPU process right after that match's detection. It applies the reader defaults above and
+  defaults `HF_HUB_OFFLINE` to 1 (no model downloads). A failed identify stops the
   match (`failed:identify`). Verdicts: `ok_auto_identity`, or `needs_identity_check` with the alliance reasons as
   flags; `status.csv` gains `named_by` (for example `AAEAAF`: H/A/E/F = manual read / automatic read / elimination
   / fill).

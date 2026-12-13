@@ -19,6 +19,11 @@ The bottom half of the "Full Field" frame shows two end cameras (red end lower l
   4. Reads: assigned crops with margin >= end margin become automatic reads at the tracked robot's field-view
      position at that frame (u_px, v_px, its detection box), source "automatic", like the field reads.
 Work files: data/work/<match>/identity/end_pose.json, end_crops.csv, end_scores.npz, end_scored.csv.gz.
+
+FRC_IDENTITY_END_TIED=1 (experiment 23): step 3's assignment uses only geometry, so it runs before step 2 and only
+the crops it ties ("ok") are scored; the per-team medians are then over the tied crops' windows. end_crops.csv gets
+a column "tied", and end_scores.npz's crop indices still index end_crops.csv. Without it (the code default) every
+crop is scored as before. identity.run can also pass tracks made inside the stage (FRC_IDENTITY_END_PRETRACK).
 """
 from __future__ import annotations
 
@@ -217,17 +222,23 @@ def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
     return out
 
 
-def run(match_id: str, reader, teams: dict, s: dict, sel: dict) -> tuple[list, dict]:
-    """End-view reads for one match: (reads, meta for auto_reads.json "end_view")."""
+def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
+        tracks: pd.DataFrame | None = None) -> tuple[list, dict]:
+    """End-view reads for one match: (reads, meta for auto_reads.json "end_view"). tracks: rows of a tracks.csv
+    made in this run (identity.pretrack) to tie crops to, instead of a previous run's file."""
     from . import identity as I
 
     t0 = time.time()
-    tp = tracks_path(match_id, s)
-    meta: dict = {"tracks_for_assignment": str(tp) if tp else None, "end_margin": float(s["end_margin"])}
-    if tp is None:
-        meta.update(skipped="no previous tracks.csv to tie end-view reads to robots", end_reads=0)
-        return [], meta
-    tr = pd.read_csv(tp)
+    if tracks is not None:
+        meta: dict = {"tracks_for_assignment": "pretrack", "end_margin": float(s["end_margin"])}
+        tr = tracks
+    else:
+        tp = tracks_path(match_id, s)
+        meta = {"tracks_for_assignment": str(tp) if tp else None, "end_margin": float(s["end_margin"])}
+        if tp is None:
+            meta.update(skipped="no previous tracks.csv to tie end-view reads to robots", end_reads=0)
+            return [], meta
+        tr = pd.read_csv(tp)
     if not (tr.status == "detected").any():
         meta.update(skipped="previous tracks have no detected rows", end_reads=0)
         return [], meta
@@ -235,7 +246,14 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict) -> tuple[list, d
     d, crops, pose, tm = detect_and_pose(match_id, int(sel["match_start"]), int(sel["match_end"]))
     wd = work_dir(match_id, "identity")
     (wd / "end_pose.json").write_text(json.dumps(pose, indent=1))
-    d.to_csv(wd / "end_crops.csv", index=False)
+    tied = None
+    if s.get("end_tied") and len(d) and any(p.get("ok") for p in pose.values()):   # FRC_IDENTITY_END_TIED
+        t1 = time.time()
+        tied = (assign(d, pose, tr)["assign"] == "ok").to_numpy()
+        tm["tie_before_reading"] = round(time.time() - t1, 1)
+        d.assign(tied=tied).to_csv(wd / "end_crops.csv", index=False)
+    else:
+        d.to_csv(wd / "end_crops.csv", index=False)
     wset = I.WINDOW_SETS[s["windows"]]
     if not any(p.get("ok") for p in pose.values()):   # no view can tie a read to a robot: nothing to score
         meta.update({"crops": int(len(d)), "windows_scored": 0, "assigned_ok": 0, "end_reads": 0,
@@ -243,7 +261,14 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict) -> tuple[list, d
                      "pose": {v: {k: p.get(k) for k in ("ok", "rms_px", "camera_xyz_m", "why")} for v, p in pose.items()},
                      "timing_s": {"total": round(time.time() - t0, 1), **tm}})
         return [], meta
-    if len(d):
+    if tied is not None:   # read only the tied crops; items keep the indices of d (end_crops.csv)
+        ik = np.where(tied)[0]
+        if len(ik):
+            S, items, timing = I.score_windows(reader, d.iloc[ik], [crops[i] for i in ik], wset, int(s["batch"]))
+            items = [(int(ik[j]), w) for j, w in items]
+        else:
+            S, items, timing = np.zeros((0, 6)), [], {"model_calls_s": 0.0}
+    elif len(d):
         S, items, timing = I.score_windows(reader, d, crops, wset, int(s["batch"]))
     else:
         S, items, timing = np.zeros((0, 6)), [], {"model_calls_s": 0.0}
@@ -259,9 +284,13 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict) -> tuple[list, d
         sc.to_csv(wd / "end_scored.csv.gz", index=False)
         n_ok = int((sc["assign"] == "ok").sum())
         reads = end_reads(sc, tr, float(s["end_margin"]))
+    if tied is not None:
+        meta["crops_tied_read"] = int(tied.sum())
     meta.update({"crops": int(len(d)), "windows_scored": int(len(items)), "assigned_ok": n_ok,
                  "end_reads": len(reads),
                  "pose": {v: {k: p.get(k) for k in ("ok", "rms_px", "camera_xyz_m", "why")} for v, p in pose.items()},
                  "timing_s": {"total": round(time.time() - t0, 1), **tm,
-                              "model_calls_s": timing.get("model_calls_s")}})
+                              "model_calls_s": timing.get("model_calls_s"),
+                              **({k: timing[k] for k in ("score_wall_s", "preprocess_cpu_s") if k in timing}
+                                 if s.get("end_tied") else {})}})
     return reads, meta

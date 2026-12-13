@@ -25,8 +25,8 @@ Stages per match (status in data/out/<match>/status.json, one record per stage):
   detect       robot detector in ONE long-lived process (model loaded once, matches queued); band from match.json
                detect_band, else from the calibration (detect.band_rows)
   identify     OPT-IN (--identity or FRC_IDENTITY_AUTO=1): automatic team reads (identity.py) in the same GPU process
-               right after the match's detect; FRC_IDENTITY_WINDOWS defaults to few4 and FRC_IDENTITY_FAST to 1
-               (shared cross-attention, ~1.35x, same tracks); track then uses the reads
+               right after the match's detect; reader defaults where unset from identity.PIPELINE_DEFAULTS (few4,
+               FAST 1, merged adapter, main view every 20th frame, tied end-view crops only); track then uses the reads
                (identity.json). Needs `transformers` and the TrOCR model in the Hugging Face cache (HF_HOME; offline)
   track, shots, fuel   as `frc-vision-scout run`
   figures      render.py figures only (no review.mp4)
@@ -551,7 +551,7 @@ def task_identify(m: str) -> dict:
                                             "peak_vram_gib")}
             out["settings"] = doc.get("settings")
             out["timing_s"] = {k: tm.get(k) for k in ("total", "model_calls_s", "decode_and_crop",
-                                                      "model_load_first_match")}
+                                                      "model_load_s", "end_view_s", "pretrack_s") if k in tm}
             try:   # whole process (detector + reader), as the driver sees it
                 import torch
 
@@ -1656,7 +1656,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--identity", action="store_true",
                    help="OPT-IN automatic team identification (same as FRC_IDENTITY_AUTO=1): an identify stage on the "
                         "GPU after detect (identity.py; needs `transformers` and the model in the HF cache; "
-                        "FRC_IDENTITY_WINDOWS default few4, FRC_IDENTITY_FAST default 1), track uses its reads, verdict ok_auto_identity / "
+                        "reader defaults identity.PIPELINE_DEFAULTS), track uses its reads, verdict ok_auto_identity / "
                         "needs_identity_check from identity.json")
     p.add_argument("--redo-calibration", action="store_true", help="re-decide reused / automatic calibrations")
     p.add_argument("--no-auto-calibration", action="store_true", help="when no calibration can be reused, stop the "
@@ -1709,9 +1709,11 @@ def main(argv=None) -> int:
     if getattr(a, "identity", False):   # inherited by the GPU process (identify) and the CPU workers (track)
         os.environ["FRC_IDENTITY_AUTO"] = "1"
     if a.cmd == "run" and identity_enabled():
-        os.environ.setdefault("FRC_IDENTITY_WINDOWS", "few4")   # whole-event setting (identity_build/results.txt)
-        os.environ.setdefault("FRC_IDENTITY_FAST", "1")          # same tracks, ~1.35x (identity_build/speed_results.txt)
-        os.environ.setdefault("FRC_IDENTITY_THREADS", "4")
+        # reader defaults where not set (identity.PIPELINE_DEFAULTS: windows few4, FAST 1, threads 4, merged adapter,
+        # main view every 20th frame, tied end-view crops only; experiment 23, 2026-12-13)
+        from .identity import apply_pipeline_defaults
+
+        apply_pipeline_defaults()
         os.environ.setdefault("HF_HUB_OFFLINE", "1")             # model from the local cache only, no downloads
     if a.cmd == "prepare":
         if root is None or not (root / "manifest_all.csv").exists():
