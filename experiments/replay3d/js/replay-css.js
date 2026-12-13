@@ -122,6 +122,11 @@ export const CSS = `
 .r3d .chip.blue { border-color: rgba(58, 116, 255, 0.8); background: rgba(58, 116, 255, 0.18); }
 .r3d .chip.on { background: #fff; color: #111; }
 .r3d .chip:disabled { opacity: 0.4; cursor: default; }
+/* a team that did not play (class dnp, set in replay.js; the 2D site uses the same names): dashed, the number struck
+   through, a small DNP tag after it. Kept on one line so the chip row scrolls sideways instead of wrapping */
+.r3d .chip.dnp, .r3d .chip.dnp:disabled { opacity: 0.6; border-style: dashed; white-space: nowrap; }
+.r3d .chip .pk-t { text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.r3d .chip .pk-dnp { margin-left: 3px; font-size: 9px; font-weight: 800; letter-spacing: 0.04em; vertical-align: 1px; }
 .r3d .labels { flex: none; width: 38px; padding: 0; font-weight: 800; }
 .r3d .labels.on { background: rgba(255, 255, 255, 0.22); }
 
@@ -173,6 +178,7 @@ export const CSS = `
 .r3d.narrow .row2 { flex-wrap: wrap; }
 .r3d.narrow .chips { order: 3; flex-basis: 100%; }
 .r3d.narrow .chip { padding: 4px 8px; font-size: 13px; min-height: 34px; }
+.r3d.narrow .chip .pk-dnp { font-size: 8.5px; }
 .r3d.narrow .cam { flex: 1 1 0; min-width: 0; max-width: none; }
 /* short containers (phones in landscape) */
 .r3d.short .hud { padding-top: max(4px, var(--sat)); padding-bottom: 8px; grid-template-columns: 1fr auto 1fr; }
@@ -226,6 +232,8 @@ export const CSS = `
 .r3d.tiny .cam { flex: 0 1 auto; min-width: 0; max-width: 32%; padding: 3px 22px 3px 8px; }
 .r3d.tiny .chips { order: 0; flex: 1 1 auto; flex-basis: auto; gap: 4px; }
 .r3d.tiny .chip { padding: 2px 5px; font-size: 11.5px; min-height: 30px; border-width: 2px; }
+/* the six chips are tight here: the DNP tag as small as stays readable, closer to the number */
+.r3d.tiny .chip .pk-dnp { font-size: 8px; margin-left: 2px; letter-spacing: 0.02em; }
 /* more chips than fit: they scroll sideways; the fade at the right edge says so (class set in replay.js) */
 .r3d .chips.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); }
 .r3d .chips.more.end { -webkit-mask-image: none; mask-image: none; }

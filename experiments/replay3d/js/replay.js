@@ -148,7 +148,10 @@ const TEMPLATE = `
  *   matchId       string, e.g. "2026onwat_qm27" (labels; taken from the data when missing)
  *   data          { match }: the prebuilt compact file (URL or parsed object)
  *   siteData      { frames, meta }: the site's frames.json and meta.json for the match (URLs or parsed objects);
- *                 converted in the browser exactly like build_data.py. Used when data is not given.
+ *                 converted in the browser exactly like build_data.py. Used when data is not given. A slot whose team
+ *                 did not play has meta.robots[slot].absent === true (and absent_reason): it gets no robot, no launches
+ *                 and no fuel (its 8 preload balls start in the neutral zone), a disabled chip with a "DNP" tag, a
+ *                 "DNP" mark on its camera-menu station entry, and does not count against a full replay
  *   field         field.json (URL or object; the site's data/dashboard/field.json or our data/field.json)
  *   teamTypes     team_types.json (URL or object); only read with siteData (robots are "tall" without it)
  *   time          start time, seconds from match start (default: the first tracked frame)
@@ -160,7 +163,7 @@ const TEMPLATE = `
  *                 until another preset is chosen
  *   look          [tx, ty, tz, radius, az, pol]: a free camera (field metres, radians) with the usual lens; overrides
  *                 camera
- *   select        "R1".."B3": robot selected at start
+ *   select        "R1".."B3": robot selected at start (ignored for a slot with no robot shown)
  *   ui            { scoreBar, timeline, chips, camera, labels }: each true (default) | false | "fullscreen" (hidden
  *                 while embedded, shown in full screen, real or fallback). Hides our score bar / our play-scrub-speed
  *                 row / our team chips / our camera menu / our labels (#) button, e.g. when the host drives time and
@@ -202,11 +205,15 @@ const TEMPLATE = `
  *   signal        AbortSignal: aborting while loading cleans up and rejects with an AbortError
  *
  * Resolves with the handle (also for a match the replay cannot show in full: see handle.status):
- *   status        { ok, level, tracks: n of 6 robots with a measured track, launches: detected launches shown, reason,
- *                   matchId, simulateMs, convertMs (siteData only) } — ok is false when the match cannot be replayed in full (no or partial
- *                   tracks, no launches, or the data failed to load; then reason says why and the view shows it);
- *                   level: "full" (six tracks and launches) | "partial" (robots shown, something missing) | "none" (no
- *                   robot can be shown, or the data failed to load)
+ *   status        { ok, level, tracks: n of 6 robots with a measured track, launches: detected launches shown,
+ *                   absent: the slots whose team did not play (meta.robots[slot].absent), e.g. ["B2"], [] when none,
+ *                   reason, matchId, simulateMs, convertMs (siteData only) } — ok is false when the match cannot be
+ *                   replayed in full (no or partial tracks, no launches, or the data failed to load; then reason says
+ *                   why and the view shows it). Did-not-play slots do not count against a full replay: with expected =
+ *                   6 - absent.length, ok is tracks === expected and launches > 0, and reason reads "robot positions
+ *                   were measured for X of expected robots";
+ *                   level: "full" (every robot that played tracked, and launches) | "partial" (robots shown, something
+ *                   missing) | "none" (no robot can be shown, or the data failed to load)
  *   destroy()     stop, free the WebGL context, remove every listener, empty rootEl; the handle is dead afterwards
  *   play() / pause() / isPlaying()
  *   seek(sec)     seconds from match start, clamped to the tracked range
@@ -214,12 +221,14 @@ const TEMPLATE = `
  *   range         { start, end }: the tracked range in seconds from match start (start can be negative: pre-match)
  *   setRate(x) / getRate()   playback rate (1 = real time)
  *   cameras       [{ id, label }] in menu order (overview .. ds_B3, follow): the ids setCamera() accepts and the menu's
- *                 labels (the driver-station labels carry the team number); follow has disabled: true when no robot
+ *                 labels (the driver-station labels carry the team number, plus " DNP" for a team that did not play:
+ *                 "Blue 2 station · 6725 DNP"); follow has disabled: true when no robot
  *                 can be shown
  *   setCamera(id) / getCamera()   getCamera() returns the id, "follow", or "free" after a drag / pinch / wheel or
  *                 opts.look. setCamera() never calls onCamera; setCamera("follow") with nothing selected selects the
  *                 first robot shown, like the menu, and calls onSelect for it
- *   select(slot | null) / getSelected()   the selected robot (does not call onSelect)
+ *   select(slot | null) / getSelected()   the selected robot (does not call onSelect); a slot with no robot shown
+ *                 (no measured track, or did not play) selects nothing
  *   setLabels(on) / getLabels()   team labels above the robots (does not call onLabels)
  *   debugInput()  { pointers, gesture, touchAction, touchScroll, camera, az, pol, radius, fov, aspect }: for tests
  *   debugSight(id, points, rays)   for tests: for the preset `id` at the current size, whether each [x, y, z] is in
@@ -270,7 +279,7 @@ export async function mount(rootEl, opts = {}) {
   // teardown list (filled as things are made); destroy() runs it once
   const cleanups = [];
   let dead = false, raf = 0;
-  const status = { ok: false, level: "none", tracks: 0, launches: 0, reason: "loading", matchId: opts.matchId || null, simulateMs: null };
+  const status = { ok: false, level: "none", tracks: 0, launches: 0, absent: [], reason: "loading", matchId: opts.matchId || null, simulateMs: null };
 
   // ------------------------------------------------------------------ full screen (works before the data is loaded)
   const fsb = $("fsBtn"), fsClose = $("fsClose");
@@ -464,22 +473,26 @@ export async function mount(rootEl, opts = {}) {
   if (dead) return handle;
   status.matchId = D.id || opts.matchId || null;
   status.simulateMs = Math.round(simMs);
-  const absent = D.absent || {};
+  // absent: no robot shown (no measured track, or did not play); dnp: the team did not play this match (also absent).
+  // Did-not-play slots do not count against a full replay
+  const absent = D.absent || {}, dnp = D.dnp || {};
   const present = SLOTS.filter((s) => !absent[s]);
+  const dnpSlots = SLOTS.filter((s) => dnp[s]);
+  const expected = 6 - dnpSlots.length;
   const tracked = present.length;
   const shown = D.launches.filter((q) => q.lf >= D.f0 && q.lf <= D.f1).length;
-  status.tracks = tracked; status.launches = shown;
-  status.ok = tracked === 6 && shown > 0;
+  status.tracks = tracked; status.launches = shown; status.absent = dnpSlots;
+  status.ok = tracked === expected && shown > 0;
   status.level = status.ok ? "full" : tracked > 0 ? "partial" : "none";
   status.reason = tracked === 0 ? "no robot positions were measured for this match"
-    : tracked < 6 ? `robot positions were measured for ${tracked} of 6 robots`
+    : tracked < expected ? `robot positions were measured for ${tracked} of ${expected} robots`
     : shown === 0 ? "no launches were detected in this match" : null;
   if (!status.ok) {
     const el = $("msg");
     el.hidden = false;
     // the long text normally; in tiny boxes only the first sentence (CSS), so the middle of the field stays clear
     const [first, rest] = tracked === 0 ? ["No robot positions were measured for this match.", "Shown: the field, the score bar and human player throws."]
-      : tracked < 6 ? [`Robot positions were measured for ${tracked} of 6 robots.`, "The others are not shown."]
+      : tracked < expected ? [`Robot positions were measured for ${tracked} of ${expected} robots.`, "The others are not shown."]
       : ["No launches were detected in this match.", "Robots drive; the score bar's counted fuel is drawn as shots."];
     const a = document.createElement("span"), b = document.createElement("span");
     a.textContent = first; b.textContent = " " + rest; b.className = "msgMore";
@@ -533,6 +546,8 @@ export async function mount(rootEl, opts = {}) {
     const r = D.robots[s];
     robots[s] = buildRobot(s, r.team, r.alliance, r.type);
     robots[s].root.visible = !absent[s];
+    // did not play: never drawn, labelled, ringed or flashed (root hidden; its parts too, in case anything shows root)
+    if (dnp[s]) for (const o of [robots[s].label, robots[s].ring, robots[s].flash]) o.visible = false;
     scene.add(robots[s].root);
   }
   const slotsBy = { tall: hopperSlots("tall"), low: hopperSlots("low") };
@@ -741,17 +756,30 @@ export async function mount(rootEl, opts = {}) {
     const r = D.robots[s];
     const b = document.createElement("button");
     b.type = "button";
+    b.dataset.slot = s;
+    if (dnp[s]) {
+      // did not play: the number struck through and a small DNP tag (same class names as the 2D site); does nothing
+      b.className = `chip ${r.alliance} dnp`;
+      const num = document.createElement("span"), tag = document.createElement("span");
+      num.className = "pk-t"; num.textContent = r.team || s;
+      tag.className = "pk-dnp"; tag.textContent = "DNP";
+      b.append(num, tag);
+      b.title = `${r.team ? "Team " + r.team : s} (${s}): did not play this match`;
+      b.disabled = true;
+      chips.appendChild(b);
+      continue;
+    }
     b.className = `chip ${r.alliance}`;
     b.textContent = r.team || s;
     b.title = `${r.team ? "Team " + r.team : s} (${s})${absent[s] ? ": no measured position" : ""}`;
-    b.dataset.slot = s;
     b.disabled = !!absent[s];
     b.addEventListener("click", () => select(selected === s ? null : s, "user"), sig);
     chips.appendChild(b);
   }
   for (const s of SLOTS) {
     const op = camSel.querySelector(`option[value="ds_${s}"]`), r = D.robots[s];
-    if (op) op.textContent = `${r.alliance === "red" ? "Red" : "Blue"} ${s[1]} station${r.team ? " · " + r.team : ""}`;
+    const who = r.team ? " · " + r.team + (dnp[s] ? " DNP" : "") : dnp[s] ? " · DNP" : "";
+    if (op) op.textContent = `${r.alliance === "red" ? "Red" : "Blue"} ${s[1]} station${who}`;
   }
   if (!present.length) camSel.querySelector('option[value="follow"]').disabled = true;
   // the camera menu's entries for the host (handle.cameras): same ids as setCamera(), same labels as the menu
@@ -852,7 +880,7 @@ export async function mount(rootEl, opts = {}) {
     if (e.key === " " || e.key === "k") { togglePlay(); e.preventDefault(); }
     else if (e.key === "ArrowRight") { userSeek(t + fps * (e.shiftKey ? 1 : 5)); e.preventDefault(); }
     else if (e.key === "ArrowLeft") { userSeek(t - fps * (e.shiftKey ? 1 : 5)); e.preventDefault(); }
-    else if (e.key >= "1" && e.key <= "6") select(SLOTS[+e.key - 1], "user");
+    else if (e.key >= "1" && e.key <= "6") { const s = SLOTS[+e.key - 1]; if (!dnp[s]) select(s, "user"); }   // did not play: nothing
     else if (e.key === "Escape" || e.key === "0") { if (!about.hidden) about.hidden = true; else select(null, "user"); }
   }
   if (kb === "global") window.addEventListener("keydown", onKey, sig);
@@ -860,13 +888,19 @@ export async function mount(rootEl, opts = {}) {
 
   // about panel: match facts
   const off = m.official || {};
-  const ids = SLOTS.map((s) => D.robots[s].id);
   $("aboutMatch").textContent = `${D.label}, ${D.event || ""}. Official result: red ${off.red?.score ?? "–"}, blue ${off.blue?.score ?? "–"}; hub fuel red ${off.red?.fuel ?? "–"}, blue ${off.blue?.fuel ?? "–"}.`;
-  const hand = ids.filter((v) => v === "bumper_read" || v === "override").length;
+  // the "entered by hand" count is over the robots that played (a did-not-play slot has no bumper to read)
+  const played = SLOTS.filter((s) => !dnp[s]);
+  const hand = played.map((s) => D.robots[s].id).filter((v) => v === "bumper_read" || v === "override").length;
   const teamsEl = $("aboutTeams");
-  teamsEl.textContent = hand === 6 ? "Team numbers: read from the bumpers and entered by hand."
+  teamsEl.textContent = hand === played.length && hand > 0 ? "Team numbers: read from the bumpers and entered by hand."
     : hand === 0 ? "Team numbers: read from the bumpers by the software, not checked by hand."
-    : `Team numbers: read from the bumpers, ${hand} of 6 entered by hand, the rest by the software (not checked by hand).`;
+    : `Team numbers: read from the bumpers, ${hand} of ${played.length} entered by hand, the rest by the software (not checked by hand).`;
+  if (dnpSlots.length) {
+    const names = dnpSlots.map((s) => String(D.robots[s].team || s));
+    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+    teamsEl.textContent += ` ${names.length === 1 ? "Team" : "Teams"} ${list} did not play this match.`;
+  }
   if (SLOTS.some((s) => D.robots[s].check)) teamsEl.textContent += " An alliance here is flagged for an identity check.";
   const st = S.stats;
   $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") +
@@ -876,7 +910,7 @@ export async function mount(rootEl, opts = {}) {
     const r = D.robots[s], [k, n] = r.type_ev || [0, 0];
     return `${D.robots[s].team || s} ${r.type === "low" ? "low" : "tall"} (${k}/${n})`;
   };
-  teamsEl.textContent += " Robot type (trench passes / matches): " + SLOTS.map(typeText).join(", ") + ".";
+  if (played.length) teamsEl.textContent += " Robot type (trench passes / matches): " + played.map(typeText).join(", ") + ".";
 
   // ------------------------------------------------------------------ scrub bar
   const scrub = $("scrub"), sc = $("scrubc"), headpos = $("headpos");

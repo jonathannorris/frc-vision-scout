@@ -137,15 +137,19 @@ export function decode(m, geo) {
   const D = { id: m.id, label: m.label, event: m.event, fps, f0, N, raw: m, geo, robots, events: m.events || {} };
   // A robot with no measured track (the site has matches where none was tracked) is parked 3 m behind its own driver
   // station, out of everything, and left out of the view, the launches and the shots given to robots (D.absent).
+  // A robot whose team did not play the match (robots[s].absent, from meta.robots[slot].absent) takes the same path
+  // even if a track is present, and is also marked in D.dnp: the simulation gives it no fuel at all (see simulate).
+  D.dnp = {};
+  for (const s of SLOTS) if (robots[s].absent) D.dnp[s] = true;
   const tracksIn = m.tracks || {};
-  const nMax = Math.max(0, ...SLOTS.map((s) => (tracksIn[s] && tracksIn[s].n) || 0));
+  const nMax = Math.max(0, ...SLOTS.map((s) => (!D.dnp[s] && tracksIn[s] && tracksIn[s].n) || 0));
   D.n = nMax > 0 ? nMax : Math.max(1, N - f0);
   D.f1 = f0 + D.n - 1;
   D.absent = {};
   D.tracks = {};
   for (const s of SLOTS) {
     const t = tracksIn[s];
-    if (!t || !t.n) {
+    if (!t || !t.n || D.dnp[s]) {
       const n = D.n, al = robots[s].alliance, x = new Float32Array(n), y = new Float32Array(n);
       x.fill(al === "blue" ? -3 : geo.L + 3);
       y.fill(geo.stations[al][+s[1]].yc);
@@ -322,7 +326,10 @@ function computeHeadings(D) {
 // every ball is on the carpet, in a robot, in the air, inside a hub or in an outpost (chute / corral) at all times.
 //
 // Rules used (the manual where it says so, otherwise assumptions):
-//  - start: 8 preloaded per robot, 24 per depot, 24 per outpost chute, 360 in the neutral zone [6.3.4]
+//  - start: 8 preloaded per robot, 24 per depot, 24 per outpost chute, 360 in the neutral zone [6.3.4]. A robot whose
+//    team did not play (D.dnp) starts empty: "a FUEL not pre-loaded in a ROBOT is staged in the NEUTRAL ZONE" [6.3.4 C],
+//    so its 8 are added to the neutral zone (where exactly is assumed, see below). It never takes in, carries,
+//    launches or feeds fuel and is given no unseen shot
 //  - a robot takes in a ball it drives over on its intake side while it is collecting: it collects when it has fewer
 //    balls than it will launch in the next LOOKAHEAD seconds (its detected launches plus score-bar fuel given to it)
 //    plus 3, up to its type's capacity, at its type's intake rate. The intake test runs first each frame; any ball
@@ -348,6 +355,9 @@ export const OUTPOST_FEED_RATE = 6;               // balls per second through th
 export function simulate(D) {
   const g = D.geo, fps = D.fps, f0 = D.f0, n = D.n, N = D.N;
   const rng = mulberry32(2026);
+  // did not play: no ball source at all (no preload, no pick-ups, no outpost feed, no unseen shot). The older no-track
+  // case (D.absent without D.dnp) is unchanged: it keeps its preload, parked behind its driver station
+  const dnp = D.dnp || {};
   const fEnd = f0 + n - 1;
   const S = { lives: [], flights: [], contacts: [], hop: {}, chute: { red: new Int16Array(N), blue: new Int16Array(N) },
     hubFlash: { red: [], blue: [] }, stats: {}, count: {} };
@@ -520,6 +530,21 @@ export function simulate(D) {
       spawn(f0, x, y);
     }
   }
+  // the preload of a robot that did not play: 8 more in the NEUTRAL ZONE [6.3.4 C, D: 360 to 408 there, depending on
+  // the preloads]. ASSUMPTION of the simulation: the manual says only "the NEUTRAL ZONE"; the box above is already full,
+  // so they go in one extra column on each side of it (half a cell outside its 72 in depth, toward each alliance),
+  // centred across the field at the box's spacing. Own seed, so the rest of the simulation draws the same numbers
+  const dnpN = SLOTS.filter((s) => dnp[s]).length * PRELOAD;
+  if (dnpN) {
+    const rx = mulberry32(408), side = [Math.ceil(dnpN / 2), Math.floor(dnpN / 2)];
+    for (const [k, sg] of [[0, -1], [1, 1]]) {
+      const m = side[k], x = g.cx + sg * (bx / 2 + bx / nx / 2);
+      for (let j = 0; j < m; j++) {
+        const y = g.cy + (j - (m - 1) / 2) * (by / ny) + (rx() - 0.5) * 0.02;
+        spawn(f0, x + (rx() - 0.5) * 0.002, y);
+      }
+    }
+  }
   // events per frame (more are added while running: arrivals, landings, exits)
   const ev = new Map();
   const at = (f, e) => { f = Math.max(0, Math.round(f)); (ev.get(f) || ev.set(f, []).get(f)).push(e); };
@@ -528,7 +553,7 @@ export function simulate(D) {
 
   const spec = Object.fromEntries(SLOTS.map((s) => [s, D.robots[s].spec]));
   const hop = {}, tokens = {}, hopArr = {}, feedT = {};
-  SLOTS.forEach((s) => { hop[s] = PRELOAD; tokens[s] = 0; feedT[s] = 0; hopArr[s] = new Int16Array(n); });
+  SLOTS.forEach((s) => { hop[s] = dnp[s] ? 0 : PRELOAD; tokens[s] = 0; feedT[s] = 0; hopArr[s] = new Int16Array(n); });
   const st = { ghost: 0, ghostHP: 0, far: 0, unseenFromRobot: 0, unseenFlashOnly: 0, pickups: 0,
     outpostFeeds: 0, robotToHP: 0, hpFromFloor: 0, corralIn: 0, missOff: 0, converted: launches.filter((F) => F.conv).length,
     convertedFitLand: launches.filter((F) => F.conv && F.L.fitLand).length, misses: launches.filter((F) => F.miss).length,
@@ -558,7 +583,7 @@ export function simulate(D) {
           const back = nearestFloor(o.x + (F.al === "red" ? -0.2 : 0.2), o.y, HP_BACK_R);
           if (back) { endLife(back, f, 3, -1); back.ox = o.x; back.oy = o.y; st.hpFromFloor++; fly(F, f); continue; }
           // or an own robot parked at the outpost fed the corral
-          const feeder = SLOTS.find((s) => D.robots[s].alliance === F.al && hop[s] > 0 && f >= f0 && f <= fEnd &&
+          const feeder = SLOTS.find((s) => !dnp[s] && D.robots[s].alliance === F.al && hop[s] > 0 && f >= f0 && f <= fEnd &&
             Math.hypot(D.tracks[s].x[f - f0] - o.x, D.tracks[s].y[f - f0] - o.y) < 1.5);
           if (feeder) { hop[feeder]--; st.robotToHP++; fly(F, f); continue; }
           F.ghost = true; st.ghostHP++; S.flights.push(F);
@@ -611,6 +636,7 @@ export function simulate(D) {
     if (f >= f0 && f <= fEnd) {
       const i = f - f0;
       for (const s of SLOTS) {
+        if (dnp[s]) continue;                  // did not play: nothing in, nothing fed (its hopper count stays 0)
         const T = D.tracks[s], x = T.x[i], y = T.y[i], h = T.head[i], al = D.robots[s].alliance;
         const c = Math.cos(h), sn = Math.sin(h);
         tokens[s] = Math.min(3, tokens[s] + spec[s].rate / fps);
@@ -646,9 +672,11 @@ export function simulate(D) {
     // ball physics from f to f + 1 with the robots as moving boxes
     if (f >= f0 && f < fEnd) {
       const i = f - f0;
-      const rob = SLOTS.map((s, k) => {
+      const rob = [];
+      SLOTS.forEach((s, k) => {
+        if (dnp[s]) return;                    // not on the field: no box to shove balls with
         const T = D.tracks[s];
-        return { slot: k, x0: T.x[i], y0: T.y[i], h0: T.head[i], x1: T.x[i + 1], y1: T.y[i + 1], h1: T.head[i + 1], zTop: spec[s].height };
+        rob.push({ slot: k, x0: T.x[i], y0: T.y[i], h0: T.head[i], x1: T.x[i + 1], y1: T.y[i + 1], h1: T.head[i + 1], zTop: spec[s].height });
       });
       const moved = floor.step(f, rob);
       for (const b of moved) {
@@ -678,6 +706,7 @@ export function simulate(D) {
   for (const s of SLOTS) { let k = 0; for (let i = 0; i < n; i++) if (hopArr[s][i] >= spec[s].cap) k++; st.atCap[s] = +(k / n).toFixed(3); }
   S.stats = { ...st, totalMin: lo, totalMax: hi, totalEnd: total[N - 1], unseen: unseen.length,
     unseenByAlliance: { red: unseen.filter((u) => u.al === "red").length, blue: unseen.filter((u) => u.al === "blue").length } };
+  if (dnpN) S.stats.dnpNeutral = dnpN;           // preload balls of did-not-play robots staged in the neutral zone
 
   // ---- 4. contacts between robots (from the measured positions): bumpers touching and closing in
   const lastContact = new Map();

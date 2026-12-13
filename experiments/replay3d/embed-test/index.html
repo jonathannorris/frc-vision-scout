@@ -519,7 +519,9 @@ async function selftest() {
     resetC();
   }
   await stationSuite(h);
+  await dnpSuite();
   h = await remount();
+  check("a match with no did-not-play slot: status.absent is an empty array", Array.isArray(h.status.absent) && h.status.absent.length === 0, JSON.stringify(h.status.absent));
   // per-frame seek cost
   const N = 200000, a = performance.now();
   for (let k = 0; k < N; k++) h.seek(10 + (k % 1000) * 0.1);
@@ -529,6 +531,59 @@ async function selftest() {
   log(`seek() inside the fake player's frame loop: ${player.seeks} frames, ${(player.seekMs * 1000 / Math.max(1, player.seeks)).toFixed(1)} µs mean per frame (timer resolution limits this figure)`);
   log(`---- self-test done: ${fails} failed`);
   $("siteMode").checked = keep.site; $("touch").value = keep.touch; $("fsfb").checked = keep.fsfb;
+}
+// A team that did not play ("no-show"): no outside data. The test match's own site files (the menu's site files, else
+// qm27's), copied in memory with one slot marked as the site marks a no-show: meta.robots[slot].absent (+ reason), all
+// of that slot's track arrays null, its status / zone (and shooting) "-" throughout, its launch rows and fuel removed.
+async function dnpSuite() {
+  const [kind, id0] = $("match").value.split(":");
+  const id = kind === "site" ? id0 : "2026onwat_qm27", S = "B2";
+  const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.json(); };
+  let fr, me;
+  try { [fr, me] = await Promise.all([get(`/data/dashboard/${id}/frames.json`), get(`/data/dashboard/${id}/meta.json`)]); }
+  catch (e) { check("did not play: the test match's site files load", false, e.message); return; }
+  const fr2 = structuredClone(fr), me2 = structuredClone(me);
+  me2.robots[S].absent = true; me2.robots[S].absent_reason = "did not play: self-test copy";
+  const tr = fr2.tracks[S];
+  for (const k of Object.keys(tr)) {
+    if (Array.isArray(tr[k])) tr[k] = tr[k].map(() => null);
+    else if (typeof tr[k] === "string") tr[k] = "-".repeat(tr[k].length);
+  }
+  if (fr2.shooting && typeof fr2.shooting[S] === "string") fr2.shooting[S] = "-".repeat(fr2.shooting[S].length);
+  const LF = fr2.launches.fields, iS = LF.indexOf("slot"), iB = LF.indexOf("best_slot");
+  const nRows = fr2.launches.rows.length;
+  fr2.launches.rows = fr2.launches.rows.filter((r) => (r[iS] || r[iB]) !== S);
+  if (fr2.fuel) fr2.fuel[S] = [];
+  const team = String(me2.robots[S].team ?? S);
+  doDestroy();
+  const o = options();
+  delete o.data;
+  Object.assign(o, { matchId: id, siteData: { frames: fr2, meta: me2 }, keyboard: "focus" });
+  const h = replay = await mount($("stage"), o);
+  await sleep(300); await frames(3);
+  log(`did not play: ${id} with ${S} (team ${team}) marked, ${nRows - fr2.launches.rows.length} launch rows removed; status ${JSON.stringify(h.status)}`);
+  const R = shadowOf(h);
+  check("did not play: status.level \"full\", status.tracks 5, status.absent [slot]", h.status.level === "full" && h.status.ok === true && h.status.tracks === 5 && JSON.stringify(h.status.absent) === JSON.stringify([S]),
+    `level ${h.status.level}, tracks ${h.status.tracks}, absent ${JSON.stringify(h.status.absent)}, reason ${h.status.reason}`);
+  const chip = R.querySelector(`.chip[data-slot="${S}"]`);
+  check("did not play: its chip has class dnp, is disabled, shows the number struck (pk-t) and a DNP tag, titled", !!chip && chip.classList.contains("dnp") && chip.disabled && /DNP/.test(chip.textContent) &&
+    chip.querySelector(".pk-t")?.textContent === team && chip.querySelector(".pk-dnp")?.textContent === "DNP" && chip.title === `Team ${team} (${S}): did not play this match`,
+    chip ? `class "${chip.className}", disabled ${chip.disabled}, text "${chip.textContent}", title "${chip.title}"` : "no chip");
+  h.select(null); h.select(S); await frames();
+  check("did not play: handle.select(slot) leaves nothing selected", h.getSelected() === null, `selected ${h.getSelected()}`);
+  h.select("R1"); await frames();
+  const hostEl = $("stage").querySelector(".r3d-host");
+  hostEl.dispatchEvent(new KeyboardEvent("keydown", { key: String(["R1", "R2", "R3", "B1", "B2", "B3"].indexOf(S) + 1), bubbles: true, composed: true }));
+  await frames();
+  check("did not play: its number key does nothing (the current selection stays)", h.getSelected() === "R1", `selected ${h.getSelected()}`);
+  chip.click(); await frames();
+  check("did not play: a tap on its chip does nothing", h.getSelected() === "R1", `selected ${h.getSelected()}`);
+  h.select(null);
+  const camL = (h.cameras.find((c) => c.id === `ds_${S}`) || {}).label;
+  check("did not play: the camera menu keeps its station, marked DNP", camL === `Blue 2 station · ${team} DNP`, `"${camL}"`);
+  const teamsTxt = R.querySelector(".aboutTeams").textContent, types = (teamsTxt.split("Robot type (trench passes / matches): ")[1] || "").replace(/\.$/, "").split(", ").filter(Boolean);
+  check("did not play: the About panel says so and leaves it out of the robot types", teamsTxt.includes(`Team ${team} did not play this match.`) && types.length === 5 && !types.some((x) => x.startsWith(`${team} `)),
+    teamsTxt);
 }
 // The driver-station views (ds_R1..ds_B3): their own wide lens, and the test of the brief. A robot-sized box (0.9 m
 // square, 0.5 m tall) in each of the two corners of the station's own alliance zone farthest from its wall (at the

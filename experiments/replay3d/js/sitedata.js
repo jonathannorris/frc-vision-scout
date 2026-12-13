@@ -1,6 +1,8 @@
 // The compact replay file built in the browser from the site's own per-match files (frames.json + meta.json), so the
 // site does not need a second copy of every match. A line-for-line port of build_data.py build() (same fields, same
 // rounding: Python's round() rounds halves to even), so both inputs give the same object and the same simulation.
+// Not ported back (yet): the did-not-play slot (meta.robots[slot].absent) and the slot with no x value at all, see
+// buildFromSite below; build_data.py does not know them.
 // No DOM, no side effects: safe to import anywhere.
 import { SLOTS } from "./sim.js";
 
@@ -104,6 +106,11 @@ export function buildFromSite(frames, meta, field, teamTypes = null, matchId = n
   }
   out.official = off;
   out.robots = {};
+  // A slot whose team did not play the match ("no-show"): meta.robots[slot].absent === true, with absent_reason. Its
+  // track is all empty and nothing is credited to it. It gets an empty track, no trench passes, no shooting runs, no
+  // fuel rows, and any launch row given to it is left out (left_out.absent_slot). The keys absent / absent_reason are
+  // only added for such a slot, so every other match converts to the same object as before.
+  const dnp = {};
   for (const s of SLOTS) {
     const r = obj(obj(me.robots)[s]);
     const chk = obj(obj(me.identity_check)[r.alliance || ""]).needs_check || false;
@@ -111,6 +118,11 @@ export function buildFromSite(frames, meta, field, teamTypes = null, matchId = n
     out.robots[s] = { team: r.team ?? null, alliance: r.alliance || (s[0] === "R" ? "red" : "blue"),
       id: r.identity_method || (truthy(r.team) ? "bumper_read" : null), check: !!truthy(chk), type: ty.type ?? "tall",
       type_ev: [ty.matches_with_pass ?? 0, ty.matches ?? 0] };
+    if (r.absent === true) {
+      dnp[s] = true;
+      out.robots[s].absent = true;
+      out.robots[s].absent_reason = typeof r.absent_reason === "string" ? r.absent_reason : null;
+    }
   }
   // ---- tracks
   const tr = {}, ev = obj(me.events);
@@ -119,6 +131,13 @@ export function buildFromSite(frames, meta, field, teamTypes = null, matchId = n
     const t = obj(trk[s]);
     const xs = Array.from(t.x || []), ys = Array.from(t.y || []);
     const n = xs.length;
+    // no track: a did-not-play slot, or a slot whose x has no value at all (no measured position). An n: 0 track, which
+    // decode() parks behind the driver station and leaves out of the view (instead of a robot at field (0, 0))
+    if (dnp[s] || (n > 0 && xs.every((v) => v === null || v === undefined))) {
+      tr[s] = { n: 0, x: [], y: [], est: [], gap: [], sp: [] };
+      out.robots[s].trench_passes = [];
+      continue;
+    }
     for (const arr of [xs, ys]) {
       let last = arr.find((v) => v !== null && v !== undefined);
       if (last === undefined) last = 0.0;
@@ -134,7 +153,7 @@ export function buildFromSite(frames, meta, field, teamTypes = null, matchId = n
   }
   out.tracks = tr;
   const shoot = fr.shooting;
-  out.shooting = truthy(shoot) ? Object.fromEntries(SLOTS.map((s) => [s, runs(shoot[s] || "", "1")])) : {};
+  out.shooting = truthy(shoot) ? Object.fromEntries(SLOTS.map((s) => [s, dnp[s] ? [] : runs(shoot[s] || "", "1")])) : {};
   // ---- launches
   const LA = obj(fr.launches), F = LA.fields || [];
   const rows = [], skipped = {};
@@ -148,6 +167,7 @@ export function buildFromSite(frames, meta, field, teamTypes = null, matchId = n
       continue;
     }
     const src = o.slot || best;
+    if (dnp[src]) { skipped.absent_slot = (skipped.absent_slot || 0) + 1; continue; }
     const att = o.slot || why === "human_player" ? 1 : 0;
     const cm = (v) => (v === null || v === undefined || Number.isNaN(v) ? null : pyRound(v * 100));
     rows.push([o.launch_frame, o.end_frame, src, att, TGT[o.target] || "u", cm(o.launch_x), cm(o.launch_y), cm(o.land_x), cm(o.land_y),
@@ -161,7 +181,7 @@ export function buildFromSite(frames, meta, field, teamTypes = null, matchId = n
   for (const k of OVERLAY_KEYS) if (k in ovIn) out.overlay[k] = ovIn[k];
   out.fuel = {};
   for (const s of SLOTS) {
-    const st = obj(fr.fuel)[s] || [];
+    const st = dnp[s] ? [] : obj(fr.fuel)[s] || [];
     out.fuel[s] = st.map(([f, v]) => (truthy(v) ? [f, ...v] : [f, null, null, null]));
   }
   return out;
