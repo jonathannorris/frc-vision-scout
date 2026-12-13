@@ -41,6 +41,8 @@ are its Compare matches tab). A frame link: `#/match/qm31/play/2034`, `#/match/q
   Alliance's order (Energized, Supercharged, Traversal), filled when earned. The total comes from the event's TBA file;
   the dots are filled in by `matchHeaderBonus` once the match's `meta.json`, which names the bonuses, has loaded.
   Playoff matches have no ranking points and show none (12 Dec 2026, owner's request).
+  On phones (up to 700 px wide) the tab row is 34 px tall and the Field / camera / # row 32 px, below the usual 44 px
+  touch size on purpose, to leave the height to the video and the field view (12 Dec 2026, owner's request).
 - **Team > Matches**: header (number, nickname, location, TBA and Statbotics links), season tiles (matches tracked of
   official, official record and best qualification rank, fuel per match estimate with range and auto, passes and how
   many were seen landing, dead time, distance and top speed, Statbotics EPA with world and district rank), then one

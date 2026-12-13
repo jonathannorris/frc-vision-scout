@@ -729,6 +729,17 @@ a.pn:hover { border-color: var(--text-3); }
   .field3d { max-height: 62svh; aspect-ratio: 16 / 9; min-height: 200px; } /* stacked layouts: a shorter box, the broadcast view is wide */
   #fieldHead, #field3d, #aFieldHead, #aField3d { order: 3; } /* with the 2D map's place (.map-wrap, order 3), before it in the page */
 }
+/* Phones: the match page's tab row and the Field / camera / # row are kept short so the video and the field view get
+   the height (owner's request, 12 Dec 2026). These two rows go below the usual 44 px touch size on purpose; the tabs
+   stay full width and the field buttons keep their width. */
+@media (max-width: 700px) {
+  #matchHead .subtabs { margin-bottom: 6px; }
+  #matchHead .subtabs .st { min-height: 34px; padding: 4px 8px; }
+  .field-head { gap: 4px 8px; }
+  .field-head .seg button, .field-head .tbtn { min-height: 32px; }
+  .field-head .field-cam, .field-head .field-labels { height: 32px; }
+  .field-head .field-labels { min-width: 38px; }
+}
 
 /* Desktop (> 1100 px, two columns) and landscape screens of the one-column layout (701-1100 px wide, at least 521 px
    tall, wider than tall: e.g. 1024 x 768), match page only; phones and portrait tablets are not touched.
