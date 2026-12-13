@@ -94,7 +94,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <div class="in">
     <h1>Simulated match video</h1>
     <p>Rendering FRC matches in Blender from a real match's own data, so that every frame comes with the exact answer.</p>
-    <p class="meta">FRC Vision Scout · experiment · updated 12 Dec 2026 · every check here was made by a Claude agent, none by a person</p>
+    <p class="meta">FRC Vision Scout · experiment · updated 13 Dec 2026 · every check here was made by a Claude agent, none by a person</p>
   </div>
 </header>
 <main>
@@ -102,7 +102,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 <section>
   <div class="tiles">
     <div class="tile"><b>4,943</b><span>frames in the first whole match rendered</span></div>
-    <div class="tile"><b>75 min</b><span>to render that 2 min 45 s match</span></div>
+    <div class="tile"><b>75 min</b><span>to render that 2 min 45 s match on the home PC; 66 min on a rented card</span></div>
     <div class="tile"><b>0.88 s</b><span>per frame, picture and mask together</span></div>
     <div class="tile"><b>2.57 s</b><span>per frame before the setup was fixed</span></div>
   </div>
@@ -182,10 +182,11 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
       <div class="bar"><div class="lab"><span>Fixed setup, 16 samples</span><b>1.48 + 0.15 s</b></div><div class="track"><i class="pic" style="width:56.9%"></i><i class="msk" style="width:5.8%"></i></div></div>
       <div class="bar"><div class="lab"><span>Fixed setup, 8 samples</span><b>0.95 + 0.14 s</b></div><div class="track"><i class="pic" style="width:36.5%"></i><i class="msk" style="width:5.4%"></i></div></div>
       <div class="bar"><div class="lab"><span>Whole match, 8 samples</span><b>0.76 + 0.12 s</b></div><div class="track"><i class="pic" style="width:29.2%"></i><i class="msk" style="width:4.6%"></i></div></div>
+      <div class="bar"><div class="lab"><span>Whole match, new robots and arena, rented RTX 4090</span><b>0.45 + 0.29 s</b></div><div class="track"><i class="pic" style="width:17.3%"></i><i class="msk" style="width:11.2%"></i></div></div>
       <div class="legend"><span><i style="background:var(--accent)"></i>picture</span><span><i style="background:var(--mask)"></i>ID mask</span><span>seconds per frame, bars to one scale</span></div>
     </div>
   </div>
-  <p class="note">The first three rows are the same autonomous clip at 2116 × 734. The whole match is a different event's camera at 1907 × 779, so its row is not a like-for-like comparison.</p>
+  <p class="note">The first three rows are the same autonomous clip at 2116 × 734. The whole match is a different event's camera at 1907 × 779, so its row is not a like-for-like comparison. The last row is the same match with a fuller scene on a rented machine: a different card and processor, so it is not a like-for-like comparison either.</p>
   <h3>What was wrong</h3>
   <ol>
     <li><b>The field CAD was re-sorted every frame.</b> Cycles keeps a search tree of the scene's triangles so rays can find what they hit. The CAD's 2.1 million triangles sat in the part of that tree that is rebuilt whenever anything moves, so they were rebuilt for every frame, in both passes. Giving the CAD mesh a second, invisible user makes Blender treat it as a shared instance with its own tree, built once.</li>
@@ -220,10 +221,11 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <tr><td>The same match again, with the matched hub glow</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">75 min</td></tr>
         <tr><td>Test stills of the new surroundings, half size (rented RTX 4090)</td><td class="n">12</td><td>Cycles, 16 samples</td><td class="n">about 45 s a set</td></tr>
         <tr><td>Test stills of the new robots, full size (rented RTX 4080 Super)</td><td class="n">10</td><td>Cycles, 16 samples</td><td class="n">about 75 s a set</td></tr>
+        <tr><td>The same match, new robots and arena surroundings (rented RTX 4090)</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">66 min</td></tr>
       </tbody>
     </table>
   </div>
-  <p>The whole match runs from match start to match end: 1,346 objects, 445 launches, one scene build of about 2 minutes. The frames with a hub dark came out as the job asked: 1,512 for red and 1,507 for blue. Team 9098 has no photos in the library, so it is drawn as a generic robot.</p>
+  <p>The whole match runs from match start to match end: 1,346 objects, 445 launches, one scene build of about 2 minutes. The frames with a hub dark came out as the job asked: 1,512 for red and 1,507 for blue. Team 9098 has no photos in the library, so it is drawn as a generic robot. The third render, with the rebuilt robots and the arena's surroundings, has 1,412 objects and a scene build of about 4 minutes; the rented machine cost $0.73 for about 87 minutes, setup and copying included.</p>
 </section>
 
 <section>
@@ -253,10 +255,10 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <h2>Open items</h2>
   <ul>
     <li><b>Hub glow, matched.</b> The hub's lights were measured against a Waterloo broadcast frame and reset: the diffuser band is now near white with a tint, and the inside of the funnel is lit. The average difference from the real frame on four patches fell from 68 brightness levels to 9. The whole match has been rendered again with it; its truth is identical to the first render's.</li>
-    <li><b>Surroundings, waiting for approval.</b> The stills of the new surroundings are with the owner. A whole match with them has not been rendered. Only two events' venues are laid out; the others get the championship arena.</li>
+    <li><b>Surroundings, rendered for a whole match.</b> The owner approved single frames and the championship match was rendered with the arena around it. Only two events' venues are laid out; the others get the championship arena. No whole match has been rendered with the gym.</li>
     <li><b>The hub's net</b> is drawn darker and coarser than it looks on the broadcast.</li>
     <li><b>See-through surfaces in the truth.</b> The mask pass treats nets and clear panels as solid, so a ball behind the hub net is recorded as hidden. Whether that is wanted is the owner's call.</li>
-    <li><b>New robots, waiting for approval.</b> Stills of the rebuilt robots beside real photos are with the owner. Compared by the agent: three of the nine teams with photos are now close in kind and colour; the others are the right kind of machine but the real ones are darker and more tightly packed. The new robots cost no extra render time on the stills.</li>
+    <li><b>New robots, rendered for a whole match.</b> The owner approved single frames and the championship match was rendered with the rebuilt robots. Compared by the agent: three of the nine teams with photos are now close in kind and colour; the others are the right kind of machine but the real ones are darker and more tightly packed. The new robots cost no extra render time on the stills. Nothing on a robot moves, and no detector has been scored on them.</li>
     <li><b>Robot headings are invented</b>, so a robot's mechanisms may face the wrong way.</li>
     <li><b>Not drawn:</b> anyone moving, the broadcast's title and score bars, the hub close-up views, and the hub lights' warning pulse.</li>
     <li><b>Faster still, untried:</b> taking the mask from the picture render, and hardware ray tracing on the AMD card, which needs a download the owner has not been asked about.</li>

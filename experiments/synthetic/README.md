@@ -25,7 +25,8 @@ A shorter illustrated explainer is `explainer.html` in this folder, published as
   no hand picks, landed 1.3 ft from the true camera with floor positions off by at most 0.15 ft (median 0.06 ft). On
   the flat stand-in frames the same fit reported a good 0.32 px residual while sitting 5.3 ft from the true camera, so
   a low residual alone does not prove a good fit. No real video can show that, because the true camera is never known.
-- **A whole match renders in 75 minutes** (Cycles on the card, 0.88 s a frame with the mask, section 8, "Render speed").
+- **A whole match renders in 75 minutes** on the home PC (Cycles on the card, 0.88 s a frame with the mask, section 8,
+  "Render speed"), and in 66 minutes on a rented RTX 4090 with the new robots and surroundings (0.75 s a frame).
 - **Not measured:** any score on the current scene (FIRST's CAD, photo-library robots); detector results at fewer samples; bumper-number reading
   on rendered numbers; the launch finder on rendered balls; whether a detector trained on simulated frames finds real
   robots; EEVEE in stock Blender; Baku on the Mac.
@@ -641,6 +642,21 @@ second time on 13 December after the hub's glow was matched (below), into `rende
 75 minutes again (4,519 s), the same 4,943 frames, and a truth file identical to the first byte for byte, since only
 surfaces changed. Checked by Claude on an eight-frame contact sheet. Both runs have the first bare surroundings.
 
+**The whole match, third render: new robots and the arena.** The owner approved six single frames (rendered on the
+home PC at these settings) and the match was rendered again on 13 December with the second robot kit and the
+championship arena's surroundings, on a rented RTX 4090 (host CPU an EPYC 9374F) with OptiX, checked on the card
+before the run. Same settings as before (8 samples, two-thirds size): 1,412 objects, scene build 253 s, then
+0.45 s a picture and 0.29 s a mask on average, 66 minutes in all (3,978 s), 7.4 GB of raw frames. Against the home
+PC's first two renders the picture is faster (0.76 s there) and the mask slower (0.12 s there); the scene is not the
+same one, so this is not a like-for-like card comparison. The machine was rented for about 87 minutes including
+setup and the copy back, and cost $0.73. All 9,887 files were checked by checksum after the copy to the NAS, where
+they sit under `synthetic_20261212/cmp2_qm75_v3/render_match720v3` beside the job file as rendered; the two earlier
+renders are untouched. Warping the frames, writing the truth and encoding the videos took 24 minutes on the Mac
+(`finish.py`, 1,466 s): 4,943 frames at 1920 x 540, `truth.json` (240 MB, 445 launches), `frames.mp4` and
+`frames_1280w.mp4` (1280 x 360, 2 min 45 s, 10 MB). In the truth, all six robots have visible pixels in 4,709 of
+the 4,943 frames and at least five in every frame. Checked by Claude on an eight-frame contact sheet; `score.py`
+has not been run on it, and no detector has been scored on these robots or with people in the frame.
+
 **The hub's glow.** The owner's note on the first clips: the hub's glow "doesn't match real life". Measured by Claude
 against a Waterloo broadcast frame (7 s into qualification 22), on four patches: each hub's front diffuser band and
 its top. The real band is close to white with a tint (red hub 249, 218, 216; blue hub 190, 232, 241) and the top is a
@@ -700,7 +716,8 @@ together from the kit with layout, sizes and colours drawn at random, instead of
 Everything but the fuel and the numbers is merged into one mesh per surface, so a robot is 30 to 47 objects and
 1,200 to 1,950 faces. Cost in the render, six full-size stills of the championship match at 16 samples on a rented
 RTX 4080 Super with OptiX, one run each: 2.29 s a picture and 1.31 s a mask with the new robots, 2.36 s and 1.40 s
-with the old ones (the old job has 100 more objects), so no slower. A whole clip has not been rendered with them.
+with the old ones (the old job has 100 more objects), so no slower. The whole championship match has since been
+rendered with them (section 8, "The whole match, third render").
 
 `robot_kit.py --teams 10554,2852 --out kit.jpg` draws robots flat-shaded from three sides in a few seconds, for
 shaping parts without a render. Compared by Claude with `robot_compare.py` against the library photos, old and new
@@ -754,7 +771,8 @@ through the match's fitted camera under the real picture, in about three seconds
 
 Not done: anyone moving (staff, drive teams, the crowd, the camera operator); the broadcast's title and score bars;
 real sponsor artwork; the other nine events' venues (they get the arena); scores of the detector on frames with
-people in them; a whole clip with the new surroundings, which waits for the owner's approval of the stills.
+people in them. A whole match with the arena has been rendered ("The whole match, third render" above); none with
+the gym.
 
 ### Limits of this round
 
