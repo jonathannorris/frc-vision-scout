@@ -222,6 +222,12 @@ It keeps three kinds of fact apart, and its About panel says so:
   score bar, the per-robot fuel estimate.
 - **Inferred** by rules: heading (robots face the way they drive), shot or pass, misses (a detected hub shot with no
   matching count), tall or low robot.
+  The heading is a guess, not a measurement. A first study (13 Dec 2026, experiment 27) found that at 74,537
+  detected launches made while moving faster than 1.6 ft/s (0.5 m/s), the travel direction was within 45 degrees of
+  the launch direction only 22% of the time, which is what chance gives. A geometric estimate of the chassis angle
+  from the bumper outline, good to within a quarter turn, had a median error of 4 degrees on simulated video
+  (n 5,934); on real video it has only been compared with 68 coarse labels made by a Claude agent. Which side of a
+  robot is its front could not be found from the video. It is not in the pipeline.
 - **Simulated**: all 504 balls from the official starting layout, pick-ups, hoppers, bounces and rolls. The balls
   are not tracked, so ball motion is an illustration. The software does not see every launch; counted fuel with no
   detected launch is drawn from a likely robot.
