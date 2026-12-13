@@ -335,9 +335,36 @@ merging, classifying and writing about 1 s. The image work grows with the number
 number of blobs, the fits with the number of tracklets of five or more points. Before, the original code spent
 about 46% of its time on the flight fits, 30% on linking and 12% on classifying.
 
-- `FRC_OVERLAY_FAST=1`: the score-bar reader reuses the previous result when a region's pixels are byte-identical
-  to the previous frame's; outputs identical. Still opt-in: set it in the environment of `batch run` (the logged
-  site batch commands set it; one match alone took 18.6 s without it and 11.5 s with it).
+### Faster overlay
+
+Since 13 Dec 2026 the score-bar stage (`overlay.py`) runs two speed settings by default, in the batch and in the
+single-match commands alike:
+
+- the reader reuses the previous result when a region's pixels are byte-identical to the previous crop read the same
+  way (static score-bar areas repeat exactly in many frames);
+- OpenCV runs one thread while the stage reads the video. Letting OpenCV split each frame over every core spent about
+  three times the CPU time and was slower with three matches in flight. The previous thread count is restored when
+  the stage ends.
+
+| Variable | What runs |
+|---|---|
+| `FRC_OVERLAY_FAST` unset or empty | the default: reuse repeated crops |
+| `FRC_OVERLAY_FAST=0` (or `off`) | the original code: every crop read afresh (for checks) |
+| `FRC_OVERLAY_THREADS=N` | OpenCV threads during the stage (unset = 1; `0` leaves OpenCV's own count) |
+
+`python -m frc_vision_scout.overlay --fast 0` sets the variable. The batch log's first line names the overlay
+settings. The outputs are the same: on 29 matches from all 11 in-season events (14 playoff matches, and 6 Oshawa,
+Toronto and Windsor videos whose broadcast layout the pipeline does not read) `overlay.csv` and
+`overlay_summary.json` (without its run time) were byte-identical to the original code in every setting tried
+(experiment 26).
+
+Measured on the batch PC (experiment 26), stage seconds per match (CPU-seconds in brackets):
+
+| Settings | One match alone (9 matches) | Three in flight (29 matches) |
+|---|---|---|
+| Original code | 18.7 (106) | 26.8 (126); the set took 285 s |
+| Reuse only (the old `FRC_OVERLAY_FAST=1`) | 12.9 (72) | 21.2 (97); 227 s |
+| New default (reuse + one OpenCV thread) | 12.1 (35) | 17.1 (50); 187 s |
 
 ## Automatic team identification
 
@@ -474,11 +501,24 @@ flowchart TD
   redirects it; `--no-export` skips it). `FRC_OUT_DIR`, `FRC_WORK_DIR` and `FRC_VIDEO_DIR` redirect the output,
   work and local video folders.
 
-Processing time, measured on the Linux PC: about 80 to 90 s per match as batch throughput with about three matches
-in flight; one match alone takes about 160 s of stages, about 180 s end to end. The target is about one match
-length (roughly 160 s) per match. Those figures predate the shots defaults of 13 Dec 2026: the shots stage then
-took about 115 s per match with three in flight and now takes about 31 s (about 15 s alone); see "Shots speed
-settings".
+Processing time, measured on the Linux PC on 13 Dec 2026 with `--identity`, the adapter and end views (experiment
+26, 18 brand-new matches from all 11 in-season events, three workers): 1,999 s in all, about 111 s per match as
+batch throughput; one match alone took 141, 147 and 167 s end to end. The target is about one match length
+(roughly 160 s) per match.
+
+| Stage | Mean s per match in the batch (min to max) |
+|---|---|
+| Score bar | 23.1 (16 to 31) |
+| Detect | 20.9 (16 to 27) |
+| Identify | 86.5 (65 to 135), of which its own tracker pass 19.7 |
+| Track | 18.4 (13 to 35) |
+| Shots | 17.9 (13 to 21) |
+| Fuel, figures, export | 4.4 |
+
+The single GPU process (detect, then identify, one match at a time) was busy 96.8% of the run and the CPU workers
+were idle 53% of it, so it sets the pace; matches waited a mean 831 s for it after their first stages. Peak
+memory of the batch was 8.4 GB. The first all-events run (4 to 6 Dec, no end-view reads, original shots code) ran
+at about 80 to 90 s per match as throughput.
 
 ### Calibration in the batch
 

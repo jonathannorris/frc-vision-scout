@@ -62,6 +62,30 @@ GLYPH_W, GLYPH_H = 20, 30
 TEMPLATE_PATH = Path(__file__).with_name("overlay_templates.npz")
 REJECT_DIST = 0.30  # max allowed nearest-template distance for a glyph (tuned on qm31)
 
+# Speed settings (outputs byte-identical either way; see docs/pipeline.md "Faster overlay").
+#   FRC_OVERLAY_FAST unset / empty  the default: reuse the previous read of a byte-identical crop (GlyphClassifier.read)
+#   FRC_OVERLAY_FAST=0 (or off)     the original code: every crop read afresh (for checks)
+#   FRC_OVERLAY_THREADS=N           OpenCV threads while run() reads the video (unset = CV_THREADS; 0 = leave
+#                                   OpenCV's own count). The previous count is restored when run() returns.
+CV_THREADS = 1   # one thread: with three matches in flight 29 matches took 187 s instead of 227 s (experiment 26)
+
+
+def fast_enabled() -> bool:
+    """True unless FRC_OVERLAY_FAST is 0 / no / off / false (read at call time; unset or empty = on)."""
+    return os.environ.get("FRC_OVERLAY_FAST", "").strip().lower() not in ("0", "no", "off", "false")
+
+
+def cv_threads() -> int:
+    v = os.environ.get("FRC_OVERLAY_THREADS", "").strip()
+    return int(v) if v else CV_THREADS
+
+
+def speed_label() -> str:
+    """For logs: which overlay speed settings this process uses."""
+    n = cv_threads()
+    return (f"{'on' if fast_enabled() else 'off'} (FRC_OVERLAY_FAST={os.environ.get('FRC_OVERLAY_FAST', '')!r}), "
+            f"OpenCV threads {n if n > 0 else 'default'}")
+
 COLUMNS = [
     "frame", "t", "timer_s", "red_score", "blue_score", "red_fuel", "red_fuel_target",
     "blue_fuel", "blue_fuel_target", "shift_num", "shift_total", "shift_timer_s",
@@ -157,15 +181,15 @@ class GlyphClassifier:
             if k.endswith("_X"):
                 kind = k[:-2]
                 self.kinds[kind] = (z[k], z[kind + "_y"])
-        self.memo_on = os.environ.get("FRC_OVERLAY_FAST", "").strip().lower() not in ("", "0", "no", "off", "false")
+        self.memo_on = fast_enabled()
         self.memo: dict = {}
 
     def read(self, img: np.ndarray, mode: str, kind: str) -> tuple[str | None, float]:
         """Return (string, worst glyph distance); string None if nothing or unreadable.
 
-        With FRC_OVERLAY_FAST=1 a crop that is byte-identical to the previous crop read with the same mode, kind
-        and shape returns the previous result (the read is a pure function of the pixels; static score-bar areas
-        repeat exactly in many H.264 frames). Off by default."""
+        By default a crop that is byte-identical to the previous crop read with the same mode, kind and shape
+        returns the previous result (the read is a pure function of the pixels; static score-bar areas repeat
+        exactly in many H.264 frames). FRC_OVERLAY_FAST=0 reads every crop afresh (the original code)."""
         if not self.memo_on:
             return self._read(img, mode, kind)
         key = (mode, kind, img.shape)
@@ -544,16 +568,23 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     clf = GlyphClassifier()
     rows = []
     team_reads: list[dict] = []
+    n_cv, n_prev = cv_threads(), cv2.getNumThreads()
+    if n_cv > 0:
+        cv2.setNumThreads(n_cv)
     t0 = time.time()
-    for i, frame in iter_frames(match_id, step=step):
-        r = read_frame_values(frame, clf)
-        r["frame"] = i
-        r.pop("read_ok", None)
-        rows.append(r)
-        if r["bar"] and i % 150 == 0:
-            team_reads.append(read_teams(frame, clf))
-        if verbose and i % 1000 == 0:
-            print(f"frame {i}  {time.time() - t0:.1f}s", flush=True)
+    try:
+        for i, frame in iter_frames(match_id, step=step):
+            r = read_frame_values(frame, clf)
+            r["frame"] = i
+            r.pop("read_ok", None)
+            rows.append(r)
+            if r["bar"] and i % 150 == 0:
+                team_reads.append(read_teams(frame, clf))
+            if verbose and i % 1000 == 0:
+                print(f"frame {i}  {time.time() - t0:.1f}s", flush=True)
+    finally:
+        if n_cv > 0:
+            cv2.setNumThreads(n_prev)
     elapsed = time.time() - t0
     df = pd.DataFrame(rows)
     df["t"] = df["frame"] / cfg.FPS
@@ -735,7 +766,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--match", default=DEFAULT_MATCH_ID)
     ap.add_argument("--step", type=int, default=1)
+    ap.add_argument("--fast", default=None, help="sets FRC_OVERLAY_FAST (unset = on; '0' = the original code)")
     a = ap.parse_args()
+    if a.fast is not None:
+        os.environ["FRC_OVERLAY_FAST"] = a.fast
     run(a.match, step=a.step)
 
 

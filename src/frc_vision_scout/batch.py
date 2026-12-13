@@ -392,6 +392,13 @@ def _shots_fast_label() -> str:
     return f"{','.join(on) or 'off'} (FRC_SHOTS_FAST={v!r})" + (f", device {FAST._device()}" if FAST._device() else "")
 
 
+def _overlay_fast_label() -> str:
+    """The score-bar stage's speed settings (overlay.fast_enabled / cv_threads: FRC_OVERLAY_FAST unset = on)."""
+    from . import overlay
+
+    return overlay.speed_label()
+
+
 # ============================================================================ worker tasks (run in pool processes)
 def _worker_init(env: dict) -> None:
     os.environ.update({k: str(v) for k, v in env.items() if v is not None})
@@ -1188,7 +1195,8 @@ class Runner:
                  + ("; identity ON: " + ", ".join(f"{k}={v}" for k, v in sorted(os.environ.items())
                                                   if k.startswith("FRC_IDENTITY") or k in ("HF_HOME", "HF_HUB_OFFLINE"))
                     if self.id_on else "")
-                 + f"; shots fast paths {_shots_fast_label()}, threads {self.a.threads_per_worker or 'default'}")
+                 + f"; shots fast paths {_shots_fast_label()}, threads {self.a.threads_per_worker or 'default'}"
+                 + f"; overlay fast {_overlay_fast_label()}")
         cpu, det = new_cpu(), None
         self.det_q = []
         running: dict = {}          # future -> (kind, match)

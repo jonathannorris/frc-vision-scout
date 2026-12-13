@@ -64,8 +64,8 @@ uv run python -m frc_vision_scout.batch run <event> --dry-run                # w
 | `FRC_IDENTITY_ADAPTER=<checkpoint>` | Fine-tuned reader adapter (the site's reader; a model file outside the repo) |
 | `FRC_IDENTITY_ENDVIEW=1` | Also read the two end-camera views (the site's setting) |
 | `FRC_IDENTITY_FAST` | Batch default 1; the site rerun used 0 |
-| `FRC_SHOTS_FAST=1`, `FRC_SHOTS_DEVICE=cuda` | Faster shots stage, byte-identical outputs |
-| `FRC_OVERLAY_FAST=1` | Faster score-bar reading, identical outputs |
+| `FRC_SHOTS_FAST` | Fast shots paths, on by default since 13 Dec 2026 (byte-identical outputs); `0` runs the original code |
+| `FRC_OVERLAY_FAST` | Fast score-bar reading, on by default since 13 Dec 2026 (identical outputs); `0` runs the original code |
 | `FRC_OUT_DIR`, `FRC_WORK_DIR`, `FRC_DASH_DIR` | Stage a trial without touching `data/out` or `data/dashboard` |
 
 The site's identity settings ("version C") are listed in `docs/pipeline.md#automatic-team-identification`.

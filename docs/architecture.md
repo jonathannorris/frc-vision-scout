@@ -134,13 +134,19 @@ flowchart TD
 Development is done with Claude Code: a main session plans and checks, and sub-agents build, run and deploy. That is
 why many checks in these docs are described as made by a Claude agent.
 
-Processing time, measured on the PC: about 80 to 90 s per match as batch throughput with about three matches in
-flight; one match alone takes about 160 s of stages, about 180 s end to end. Both figures are for the first
-all-events run (4 to 6 Dec 2026), without end-view reads; the 9 to 10 Dec identity reruns, which added end-view reads
-and slower settings, took a median 356 s of stages per match ([identity.md](identity.md)). Since 13 Dec 2026 the
-bumper reader takes about 61 s per match instead of about 165 s (n 30 matches), and the launch finder about 15 s
-alone or 31 s with three matches in flight instead of about 105 and 115 s (n 32 matches, outputs byte-identical;
-[pipeline.md](pipeline.md#shots-speed-settings)); the whole pipeline has not been re-timed with them. The target is about one match length (roughly 160 s) per match. The batch layout is drawn in [pipeline.md](pipeline.md#running-a-whole-event).
+Processing time, measured on the PC on 13 Dec 2026 with bumper reading and end views on (experiment 26): about
+111 s per match as batch throughput (18 brand-new matches from all 11 events, three workers, 1,999 s in all) and
+141 to 167 s for one match alone (n 3). The target is about one match length (roughly 160 s) per match. Mean stage
+times in that batch: score bar 23 s, detection 21 s, bumper reading 87 s (of which its own tracker pass 20 s),
+tracker 18 s, launch finder 18 s, fuel split, figures and export about 4 s. The single GPU process, which runs
+detection and then bumper reading for one match at a time, was busy 97% of the run while the three CPU workers
+were idle 53% of it, so it is the limit now. Against the site's stored tracks for the same 18 matches, 99.50% of
+17,746 robot-seconds were within 3.3 ft (1.0 m) and no team moved. Earlier figures: the first all-events run
+(4 to 6 Dec, no end-view reads) took about 80 to 90 s per match as throughput; the 9 to 10 Dec identity reruns,
+with end-view reads and slower settings, took a median 356 s of stages per match ([identity.md](identity.md)).
+The speed-ups since are the bumper reader (about 165 s to 61 s, n 30), the launch finder (about 115 s to 31 s with
+three in flight, n 32, outputs byte-identical) and the score bar (26.8 s to 17.1 s with three in flight, n 29,
+outputs byte-identical); see [pipeline.md](pipeline.md#shots-speed-settings). The batch layout is drawn in [pipeline.md](pipeline.md#running-a-whole-event).
 
 ## The website
 

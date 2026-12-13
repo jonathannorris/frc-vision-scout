@@ -112,12 +112,11 @@ As of 13 Dec 2026:
 - Every published match has a team in all six slots, read by software. In 24 matches one team is marked as did
   not play and has no track or stats. 314 matches are flagged for an identity check. No published identity has
   been confirmed by a person.
-- Processing on a Linux PC with an AMD Radeon RX 9070 XT takes about 80 to 90 s per match as batch throughput (about three matches
-  in flight); one match alone takes about 180 s end to end. Both figures are for the first all-events run, without
-  end-view reads; the 9 to 10 Dec identity reruns, with end-view reads and slower settings, took a median 356 s of
-  stages per match. Since 13 Dec 2026 the bumper reader takes about 61 s per match instead of about 165 s (n 30
-  matches) and the launch finder about 15 s alone or 31 s with three matches in flight instead of about 105 and
-  115 s (n 32 matches); the whole pipeline has not been re-timed with them. The target is about one match length (roughly 160 s).
+- Processing on a Linux PC with an AMD Radeon RX 9070 XT, with bumper reading and end views on, takes about 111 s
+  per match as batch throughput (18 brand-new matches, three workers, 13 Dec 2026) and 141 to 167 s for one match
+  alone (n 3). The target is about one match length (roughly 160 s). The single GPU process (detection, then
+  bumper reading) is now the limit. The matches on the site were processed earlier with slower settings: a median
+  356 s of stages per match in the 9 to 10 Dec identity reruns.
 - Training runs on that same single GPU (16 GB): the bumper reader's adapter and the same-robot matcher experiments.
   The robot detector was trained on a Mac.
 
