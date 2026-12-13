@@ -138,8 +138,9 @@ Processing time, measured on the PC: about 80 to 90 s per match as batch through
 flight; one match alone takes about 160 s of stages, about 180 s end to end. Both figures are for the first
 all-events run (4 to 6 Dec 2026), without end-view reads; the 9 to 10 Dec identity reruns, which added end-view reads
 and slower settings, took a median 356 s of stages per match ([identity.md](identity.md)). Since 13 Dec 2026 the
-bumper reader takes about 61 s per match instead of about 165 s (n 30 matches); the whole pipeline has not been
-re-timed with it. The target is about one match length (roughly 160 s) per match. The batch layout is drawn in [pipeline.md](pipeline.md#running-a-whole-event).
+bumper reader takes about 61 s per match instead of about 165 s (n 30 matches), and the launch finder about 15 s
+alone or 31 s with three matches in flight instead of about 105 and 115 s (n 32 matches, outputs byte-identical;
+[pipeline.md](pipeline.md#shots-speed-settings)); the whole pipeline has not been re-timed with them. The target is about one match length (roughly 160 s) per match. The batch layout is drawn in [pipeline.md](pipeline.md#running-a-whole-event).
 
 ## The website
 
