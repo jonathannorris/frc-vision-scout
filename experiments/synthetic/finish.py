@@ -1,0 +1,140 @@
+"""Turn a render (blender_render.py or cv_render.py output) into broadcast-like frames and the 2D truth.
+
+    uv run python experiments/synthetic/finish.py --job data/work/synth_20261212/spike1 --render render_cycles_pinhole_full_s16
+        [--background data/out/<match>/reference_prematch.png]   composite renders: the real empty-field picture
+        [--degrade]                                              broadcast-like softening, noise and JPEG artefacts
+        [--video]                                                also write frames.mp4 (H.264) when the job is a clip
+
+For each rendered frame it writes, in <job>/<render>/final/:
+  field_<i>.png     the 1920x540 field view through the fitted broadcast lens
+and one truth.json for the set: per frame and robot the team, alliance, field position, heading, the bumper point
+(the pixel of the robot's centre at bumper height, as the detector's labels define it), the box around the whole robot
+ignoring anything in front of it (box_amodal), the box around the pixels actually visible (box_visible, from the ID
+picture) and the visible fraction; and each flying ball's position and pixel.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import synth_camera as SC  # noqa: E402
+
+
+def degrade(img, rng, blur=0.8, noise=2.0, jpeg=72):
+    """Rough stand-in for a broadcast encode: slight blur, sensor noise, one JPEG round trip."""
+    out = cv2.GaussianBlur(img, (0, 0), blur).astype(np.float32)
+    out += rng.normal(0, noise, out.shape).astype(np.float32)
+    out = np.clip(out, 0, 255).astype(np.uint8)
+    ok, enc = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, jpeg])
+    return cv2.imdecode(enc, cv2.IMREAD_COLOR)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--job", required=True)
+    ap.add_argument("--render", required=True)
+    ap.add_argument("--background", default=None)
+    ap.add_argument("--degrade", action="store_true")
+    ap.add_argument("--video", action="store_true")
+    ap.add_argument("--video-width", type=int, default=0, help="also write the video this many pixels wide (frames and truth stay 1920 x 540)")
+    a = ap.parse_args()
+
+    jd = Path(a.job)
+    rd = jd / a.render
+    job = json.loads((jd / "job.json").read_text())
+    truth = json.loads((jd / "truth3d.json").read_text())
+    timing = json.loads((rd / "timing.json").read_text()) if (rd / "timing.json").exists() else {}
+    # an animation render names its pictures by Blender frame (beauty_b00101.png): rename them to the frame's index
+    index_of = {bf: i for i, bf in enumerate(job["blender_frames"])}
+    for p in sorted(rd.glob("*_b[0-9]*.png")):
+        kind, bf = p.stem.rsplit("_b", 1)
+        p.rename(rd / f"{kind}_{index_of[int(bf)]:05d}.png")
+    cam = job["camera"]["fitted"]
+    fd = rd / ("final_degraded" if a.degrade else "final")
+    fd.mkdir(exist_ok=True)
+    rng = np.random.default_rng(0)
+    W, H = SC.OUT_W, SC.OUT_H
+
+    lens = timing.get("lens", "pinhole")
+    scale = float(timing.get("scale", 1.0))
+    if lens == "pinhole":
+        plan = SC.PinholePlan(**{k: job["camera"]["pinhole"][k] for k in ("width", "height", "f_px", "supersample")})
+        mx, my = SC.warp_maps(cam, plan)
+        if scale != 1.0:      # rendered smaller than planned: pixel centres scale about the picture corner
+            mx, my = (mx + 0.5) * scale - 0.5, (my + 0.5) * scale - 0.5
+        mx, my = mx.astype(np.float32), my.astype(np.float32)
+    bgimg = cv2.imread(a.background) if a.background else None
+    id_cols = {k: np.array(v[::-1]) * 255 for k, v in job["id_colors"].items()}   # BGR
+
+    def to_field(img, nearest=False):
+        if lens == "pinhole":
+            return cv2.remap(img, mx, my, cv2.INTER_NEAREST if nearest else cv2.INTER_AREA if False else cv2.INTER_LINEAR,
+                             borderMode=cv2.BORDER_CONSTANT)
+        x, y, w, h = [int(round(v * scale)) for v in timing["crop"]]
+        out = img[y:y + h, x:x + w]
+        return cv2.resize(out, (W, H), interpolation=cv2.INTER_NEAREST if nearest else cv2.INTER_AREA) if scale != 1.0 else out
+
+    frames_out = []
+    for i, fr in enumerate(truth["frames"]):
+        bp = rd / f"beauty_{i:05d}.png"
+        if not bp.exists():
+            continue
+        raw = cv2.imread(str(bp), cv2.IMREAD_UNCHANGED)
+        if raw.shape[2] == 4:                              # composite render over a real background
+            rgb, al = to_field(raw[:, :, :3]), to_field(raw[:, :, 3]).astype(np.float32)[:, :, None] / 255
+            base = bgimg[:H, :W].astype(np.float32) if bgimg is not None else np.zeros((H, W, 3), np.float32)
+            img = np.clip(rgb.astype(np.float32) * al + base * (1 - al), 0, 255).astype(np.uint8)   # straight alpha
+        else:
+            img = to_field(raw)
+        if a.degrade:
+            img = degrade(img, rng)
+        cv2.imwrite(str(fd / f"field_{i:05d}.png"), img)
+
+        ip = rd / f"id_{i:05d}.png"
+        idimg = to_field(cv2.imread(str(ip)), nearest=True) if ip.exists() else None
+        for r in fr["robots"]:
+            x0, y0, x1, y1 = r["box_amodal"]
+            r["in_view"] = bool(x1 > 0 and x0 < W and y1 > 0 and y0 < H)
+            r["box_visible"], r["visible_px"] = None, None
+            if idimg is not None:
+                m = (np.abs(idimg.astype(int) - id_cols["robot_" + r["slot"]]).sum(2) < 120)
+                ys, xs = np.nonzero(m)
+                r["visible_px"] = int(m.sum())
+                if len(xs):
+                    r["box_visible"] = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+                # share of the unoccluded robot that is visible: visible pixels over the amodal box area is only a
+                # rough measure (a box is not a silhouette); 'occluded' is flagged when the visible box is much smaller
+                ab = max(1.0, (min(x1, W) - max(x0, 0)) * (min(y1, H) - max(y0, 0)))
+                vb = 0.0 if r["box_visible"] is None else (r["box_visible"][2] - r["box_visible"][0]) * (r["box_visible"][3] - r["box_visible"][1])
+                r["visible_box_ratio"] = round(vb / ab, 3)
+        fr["file"] = f"field_{i:05d}.png"
+        frames_out.append(fr)
+    truth["frames"] = frames_out
+    truth["render"] = dict(folder=a.render, degraded=a.degrade, background=a.background, timing=timing)
+    (fd / "truth.json").write_text(json.dumps(truth))
+    print(f"{len(frames_out)} frames -> {fd}")
+
+    if a.video and frames_out:
+        out = fd / "frames.mp4"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(int(round(job["fps"]))), "-i",
+                        str(fd / "field_%05d.png"), "-c:v", "libx264", "-crf", "23", "-pix_fmt", "yuv420p", str(out)],
+                       check=True)
+        print("video", out, f"{out.stat().st_size / 1e6:.1f} MB")
+        if a.video_width:                                         # a smaller copy, e.g. 1280 for the 720p version of the field view
+            small = fd / f"frames_{a.video_width}w.mp4"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(int(round(job["fps"]))), "-i",
+                            str(fd / "field_%05d.png"), "-vf", f"scale={a.video_width}:-2:flags=area", "-c:v", "libx264",
+                            "-crf", "20", "-pix_fmt", "yuv420p", str(small)], check=True)
+            print("video", small, f"{small.stat().st_size / 1e6:.1f} MB")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,647 @@
+"""Build a render job for a simulated match: scene, camera, robot and ball motion, and the 3D truth.
+
+    uv run python experiments/synthetic/build_job.py --match 2026onwat_qm22 --stills 24 --out data/work/synth_20261212/spike1
+    uv run python experiments/synthetic/build_job.py --match 2026onwat_qm22 --clip 1500:1800 --out .../clip1
+
+Everything game-specific is here, taken from frc_vision_scout.field_geometry (REBUILT); the Blender script
+(blender_render.py) only draws what job.json lists and knows nothing about the game. A new game needs a new
+`field_scene()` and nothing else in the render path.
+
+Reads (never writes) data/out/<match>/calibration.json (the fitted broadcast camera) and
+data/dashboard/<match>/{frames,meta}.json (tracked robot positions and detected launches of the real match), so the
+simulated robots drive real paths. Headings are invented (robots face the way they drive), as are robot shapes and
+floor balls; whatever is rendered is written as the truth.
+
+Writes into --out: job.json (for Blender), truth3d.json, tags/tag<ID>.png.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "src"))
+
+import field_model as FM  # noqa: E402
+import contact_sim as CS  # noqa: E402
+import fuel_sim as FS
+import ride_sim as RS  # noqa: E402
+import robot_kit as RK
+import shot_sim as SS  # noqa: E402
+import field_art as FA  # noqa: E402
+
+# hand-built parts that stay when the field structures come from the CAD: the floor and its lines, the tag pictures
+# (the CAD's tags are blank plates), the alliance wall's signs and lights and the fuel waiting in the outposts
+CAD_KEEP = re.compile(r"carpet|centre_line|start_line|human_line|fuel_guide|tag\d+|hub_sign|outpost_fuel")
+# The CAD carries flat colours only. Part name -> one of this job's materials ({al}: the alliance whose half of the
+# field the part stands in), chosen by Claude against the Waterloo picture: the hub's top is lit in alliance colour,
+# its net and funnel are close to invisible.
+CAD_RULES = [[r"Hub Net \(Aesthetic\)", None],                    # drawn by field_model.hub_net_panels instead
+             [r"Driver Station Acrylic", "station_clear"],
+             [r"Hub Funnel Side", "polycarb"],
+             [r"Hub (Side|Rear|Front) Diffuser", "{al}_glow"],          # the hub's lights: on while that hub is active
+             [r"Hub Roof Panel|Hub Ramp, (Large|Small)|Hub Internal Wall", "{al}_lit"]]
+# CAD colour -> this job's material: the CAD's pure red and blue become the reds and blues matched to the picture
+CAD_RECOLOR = [[[1.0, 0.0, 0.0], "red"], [[0.0, 0.0, 1.0], "blue"]]
+import synth_camera as SC  # noqa: E402
+from frc_vision_scout import field_geometry as G  # noqa: E402
+
+IN = G.IN
+L, W = G.FIELD_LENGTH, G.FIELD_WIDTH
+BALL_R = 5.91 * IN / 2          # FUEL diameter 5.91 in (game manual)
+BUMPER_H = 0.10                 # height the pipeline maps bumper points at (track.BUMPER_H)
+G_ACC = 9.81
+
+# name -> colour (linear RGB), roughness, metallic, alpha, emission strength
+MATERIALS = {
+    "carpet": dict(color=(0.045, 0.045, 0.05), rough=0.95),
+    "tape_white": dict(color=(0.8, 0.8, 0.8), rough=0.6),
+    "tape_red": dict(color=(0.6, 0.02, 0.02), rough=0.6),
+    "tape_blue": dict(color=(0.02, 0.06, 0.6), rough=0.6),
+    "aluminium": dict(color=(0.6, 0.6, 0.62), rough=0.35, metallic=0.9),
+    "polycarb": dict(color=(0.75, 0.8, 0.85), rough=0.1, alpha=0.18),
+    "black": dict(color=(0.01, 0.01, 0.01), rough=0.6),
+    "dark": dict(color=(0.03, 0.03, 0.035), rough=0.5),
+    "red": dict(color=(0.55, 0.02, 0.02), rough=0.5),
+    "blue": dict(color=(0.02, 0.07, 0.55), rough=0.5),
+    "red_clear": dict(color=(0.7, 0.05, 0.05), rough=0.2, alpha=0.45),
+    "blue_clear": dict(color=(0.05, 0.12, 0.7), rough=0.2, alpha=0.45),
+    "bumper_red": dict(color=(0.6, 0.015, 0.02), rough=0.8),
+    "bumper_blue": dict(color=(0.015, 0.05, 0.5), rough=0.8),
+    "number": dict(color=(0.9, 0.9, 0.9), rough=0.7, emission=0.15),
+    "fuel": dict(color=(0.85, 0.6, 0.02), rough=0.7),
+    "white_panel": dict(color=(0.85, 0.85, 0.85), rough=0.5),
+    "gym_floor": dict(color=(0.42, 0.33, 0.2), rough=0.5),
+    "mat": dict(color=(0.02, 0.02, 0.02), rough=0.9),
+    "wall": dict(color=(0.02, 0.02, 0.025), rough=0.9),
+    "crowd": dict(color=(0.2, 0.2, 0.2), rough=0.9, crowd=True),
+    "table": dict(color=(0.01, 0.01, 0.012), rough=0.8),
+    "silver": dict(color=(0.5, 0.5, 0.52), rough=0.4, metallic=0.8),
+    "poly_grey": dict(color=(0.3, 0.3, 0.32), rough=0.2, alpha=0.5),
+    "accent_green": dict(color=(0.05, 0.4, 0.08), rough=0.5),
+    "accent_orange": dict(color=(0.7, 0.25, 0.02), rough=0.5),
+    "accent_purple": dict(color=(0.25, 0.05, 0.45), rough=0.5),
+}
+
+
+def box(name, cx, cy, z0, sx, sy, sz, mat, yaw=0.0, role="field"):
+    return dict(kind="box", name=name, loc=[cx, cy, z0 + sz / 2], size=[sx, sy, sz], yaw=yaw, mat=mat, role=role)
+
+
+def write_tag_png(tag_id: int, folder: Path, cell: int = 16) -> str:
+    """36h11 tag image as printed: 8x8-cell marker with a one-cell white border (8.125 in outside, 6.5 in black)."""
+    d = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11)
+    m = cv2.aruco.generateImageMarker(d, tag_id, 8 * cell, borderBits=1)
+    img = np.full((10 * cell, 10 * cell), 255, np.uint8)
+    img[cell:9 * cell, cell:9 * cell] = m
+    p = folder / f"tag{tag_id}.png"
+    cv2.imwrite(str(p), img)
+    return p.name
+
+
+def field_scene(tag_dir: Path) -> list[dict]:
+    """REBUILT field as a list of primitives in the field frame (metres)."""
+    o: list[dict] = []
+    # ---- floor, lines
+    o.append(box("carpet", L / 2, W / 2, -0.02, L + 0.6, W + 0.6, 0.02, "carpet"))
+    o.append(box("centre_line", G.CENTER_X, W / 2, 0.0, G.TAPE_W, W, 0.002, "tape_white"))
+    a = G.ALLIANCE_ZONE_DEPTH
+    o.append(box("start_line_blue", a, W / 2, 0.0, G.TAPE_W, W, 0.002, "tape_blue"))
+    o.append(box("start_line_red", L - a, W / 2, 0.0, G.TAPE_W, W, 0.002, "tape_red"))
+    # ---- guardrails (y = 0 far, y = W near): bottom extrusion, clear panel, top rail, posts
+    for nm, y in (("far", -0.02), ("near", W + 0.02)):
+        o.append(box(f"rail_{nm}_bottom", L / 2, y, 0.0, L, 0.04, 0.07, "aluminium"))
+        o.append(box(f"rail_{nm}_panel", L / 2, y, 0.07, L, 0.006, G.GUARDRAIL_H - 0.11, "polycarb"))
+        o.append(box(f"rail_{nm}_top", L / 2, y, G.GUARDRAIL_H - 0.04, L, 0.04, 0.04, "aluminium"))
+        for i, x in enumerate(np.linspace(0, L, 12)):
+            o.append(box(f"rail_{nm}_post{i}", x, y, 0.0, 0.04, 0.04, G.GUARDRAIL_H, "aluminium"))
+    # ---- alliance walls: diamond plate to 0.9 m... kept simple: frame + clear panels to 1.98 m (6.5 ft)
+    for al, x in (("blue", -0.03), ("red", L + 0.03)):
+        o.append(box(f"wall_{al}_base", x, W / 2, 0.0, 0.05, W, 0.08, "aluminium"))
+        o.append(box(f"wall_{al}_mid", x, W / 2, 0.95, 0.05, W, 0.05, "aluminium"))
+        o.append(box(f"wall_{al}_top", x, W / 2, 1.93, 0.05, W, 0.05, "aluminium"))
+        o.append(box(f"wall_{al}_panel", x, W / 2, 0.08, 0.008, W, 1.85, "polycarb"))
+        for i, y in enumerate(np.linspace(0, W, 7)):
+            o.append(box(f"wall_{al}_post{i}", x, y, 0.0, 0.05, 0.05, 1.98, "aluminium"))
+    # ---- fixed elements from the geometry file
+    for name, e in G.elements().items():
+        p = e["poly"]
+        cx, cy = p[:, 0].mean(), p[:, 1].mean()
+        sx, sy = np.ptp(p[:, 0]), np.ptp(p[:, 1])
+        al = e["alliance"]
+        if name.endswith("_hub"):
+            o.append(box(name, cx, cy, 0.0, sx, sy, e["h"], "black"))
+            o.append(box(name + "_band", cx, cy, e["h"] - 0.12, sx + 0.01, sy + 0.01, 0.12, al))
+            o.append(box(name + "_funnel", cx, cy, e["h"], sx * 0.95, sy * 0.95, G.HUB_TOP_H - e["h"], al + "_clear"))
+        elif "_bump_" in name:
+            o.append(box(name, cx, cy, 0.0, sx, sy, e["h"], al))
+        elif "_trench_" in name:
+            # robots drive under the trench: two end frames and a top slab
+            o.append(box(name + "_top", cx, cy, e["h"] - 0.08, 0.30, sy, 0.08, al))
+            for j, yy in enumerate((p[:, 1].min() + 0.03, p[:, 1].max() - 0.03)):
+                for i, xx in enumerate((p[:, 0].min() + 0.03, p[:, 0].max() - 0.03)):
+                    o.append(box(f"{name}_leg{j}{i}", xx, yy, 0.0, 0.05, 0.05, e["h"], "aluminium"))
+        elif name.endswith("_tower"):
+            o.append(box(name + "_base", cx, cy, 0.0, G.TOWER_BASE_D, G.TOWER_BASE_W, 0.006, "aluminium"))
+            ups = G.tower_uprights(al)
+            for k, xy in ups.items():
+                o.append(box(f"{name}_upright_{k}", xy[0], xy[1], 0.006, G.TOWER_UPRIGHT_DEPTH, G.TOWER_UPRIGHT_T,
+                             G.TOWER_UPRIGHT_H, al))
+            ux = ups["near"][0]
+            for i, z in enumerate((27 * IN, 45 * IN, 63 * IN)):
+                o.append(box(f"{name}_rung{i}", ux, cy, z, 0.042, G.TOWER_W, 0.042, al))
+        elif name.endswith("_depot"):
+            o.append(box(name, cx, cy, 0.0, sx, sy, e["h"], al))
+    # ---- AprilTags: panel + printed tag, just proud of their surface
+    s, sp = 8.125 * IN / 2, G.TAG_PANEL / 2
+    for tid, (x, y, z, yaw) in G.TAGS.items():
+        n = np.array([np.cos(np.radians(yaw)), np.sin(np.radians(yaw)), 0.0])
+        left, up, c = np.array([n[1], -n[0], 0.0]), np.array([0, 0, 1.0]), np.array([x, y, z])
+
+        def quad(h, off):
+            cc = c + off * n
+            return [(cc + h * left + h * up).tolist(), (cc - h * left + h * up).tolist(),
+                    (cc - h * left - h * up).tolist(), (cc + h * left - h * up).tolist()]   # tl, tr, br, bl
+        o.append(dict(kind="quad", name=f"tag{tid}_panel", corners=quad(sp, 0.002), mat="white_panel", role="field"))
+        o.append(dict(kind="quad", name=f"tag{tid}", corners=quad(s, 0.004), image=write_tag_png(tid, tag_dir),
+                      role="field"))
+    return o
+
+
+def venue_scene() -> list[dict]:
+    """A plain arena around the field: floors, a scoring table and a noisy 'crowd' wall behind the far side.
+    Not modelled on any real venue."""
+    o = [box("gym_floor", L / 2, -6.0, -0.04, 60, 16, 0.02, "gym_floor", role="venue"),
+         box("near_mats", L / 2, W + 8, -0.04, 60, 16, 0.02, "mat", role="venue"),
+         box("side_floor", L / 2, W / 2, -0.06, 60, 40, 0.02, "mat", role="venue"),
+         box("scoring_table", L / 2, -2.6, 0.0, 9.0, 0.9, 0.78, "table", role="venue"),
+         box("crowd_wall", L / 2, -13.0, 0.0, 60, 0.3, 7.0, "crowd", role="venue"),
+         box("stands", L / 2, -11.0, 0.0, 50, 3.0, 2.2, "wall", role="venue")]
+    return o
+
+
+LIGHTS = [dict(loc=[x, y, 11.0], size=5.0, power=9000.0, color=[1.0, 0.97, 0.92])
+          for x in (1.5, 8.27, 15.0) for y in (-2.0, 4.0, 10.0)]
+
+
+# ------------------------------------------------------------------------------------------------ robots
+def robot_model(team: str, alliance: str, rng: np.random.Generator, max_top: float | None = None) -> dict:
+    """A generic robot in its own frame (x forward, z up, origin on the floor under its centre): bumper ring with the
+    team number on four sides, a chassis and a per-team random superstructure."""
+    frame = rng.uniform(0.62, 0.72)                 # frame side, m (24.5 to 28.5 in)
+    bt = 0.085                                      # bumper thickness
+    outer = frame + 2 * bt
+    z0, bh = 0.04, 0.127                            # bumper bottom, bumper height (5 in)
+    bm = f"bumper_{alliance}"
+    parts = []
+    for sx, sy, cx, cy in ((outer, bt, 0, (frame + bt) / 2), (outer, bt, 0, -(frame + bt) / 2),
+                           (bt, frame, (frame + bt) / 2, 0), (bt, frame, -(frame + bt) / 2, 0)):
+        parts.append(dict(kind="box", loc=[cx, cy, z0 + bh / 2], size=[sx, sy, bh], mat=bm))
+    parts.append(dict(kind="box", loc=[0, 0, 0.02 + 0.07], size=[frame, frame, 0.14], mat="dark"))
+    top = rng.uniform(0.35, 1.05)
+    if max_top is not None:                         # a robot that drives under a trench arm has to fit
+        top = min(top, max_top)
+    body = rng.choice(["black", "silver", "poly_grey", "dark"])
+    accent = rng.choice(["accent_green", "accent_orange", "accent_purple", "silver", "black"])
+    hw = rng.uniform(0.45, frame - 0.04)
+    hd = rng.uniform(0.35, frame - 0.04)
+    hx = rng.uniform(-(frame - hd) / 2, (frame - hd) / 2)
+    parts.append(dict(kind="box", loc=[hx, 0, 0.16 + (top - 0.16) / 2], size=[hd, hw, top - 0.16], mat=body))
+    if rng.random() < 0.8:                          # shooter / intake block
+        sh = rng.uniform(0.2, 0.45)
+        if max_top is not None:
+            sh = min(sh, max_top - 0.16)
+        parts.append(dict(kind="box", loc=[rng.choice([-1, 1]) * (frame / 2 - 0.1), 0, 0.16 + sh / 2],
+                          size=[0.2, rng.uniform(0.3, frame - 0.05), sh], mat=accent))
+    n_fuel = int(rng.integers(0, 10))
+    for _ in range(n_fuel):                         # fuel visible in the hopper
+        parts.append(dict(kind="ball", loc=[hx + rng.uniform(-hd / 2 + 0.08, hd / 2 - 0.08),
+                                            rng.uniform(-hw / 2 + 0.08, hw / 2 - 0.08), top + BALL_R * 0.6],
+                          r=BALL_R, mat="fuel"))
+    h_num = 0.095
+    zc = z0 + bh / 2
+    for nx, ny in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        n = np.array([nx, ny, 0.0])
+        right = np.cross(-n, [0, 0, 1.0])
+        M = np.eye(4)
+        M[:3, 0], M[:3, 1], M[:3, 2] = right, [0, 0, 1], n
+        M[:3, 3] = n * (outer / 2 + 0.002) + [0, 0, zc]
+        parts.append(dict(kind="text", body=str(team), height=h_num, matrix=M.tolist(), mat="number"))
+    # extent for the amodal truth box: corners of the bumper ring and of the body
+    corners = [[sx * outer / 2, sy * outer / 2, z] for sx in (-1, 1) for sy in (-1, 1) for z in (z0, z0 + bh)]
+    corners += [[hx + sx * hd / 2, sy * hw / 2, z] for sx in (-1, 1) for sy in (-1, 1) for z in (0.16, top + (2 * BALL_R if n_fuel else 0))]
+    return dict(team=str(team), alliance=alliance, frame=frame, outer=outer, top=top, parts=parts, corners=corners)
+
+
+def headings(x, y, fps):
+    """Invented heading: the direction of travel when moving faster than 0.3 m/s, held otherwise, smoothed."""
+    vx, vy = np.gradient(x) * fps, np.gradient(y) * fps
+    sp = np.hypot(vx, vy)
+    raw = np.arctan2(vy, vx)
+    yaw = np.zeros(len(x))
+    cur = raw[np.argmax(sp > 0.3)] if (sp > 0.3).any() else 0.0
+    for i in range(len(x)):
+        if sp[i] > 0.3:
+            d = (raw[i] - cur + np.pi) % (2 * np.pi) - np.pi
+            cur = cur + np.clip(d, -0.12, 0.12)          # at most about 200 deg/s
+        yaw[i] = cur
+    return yaw, sp
+
+
+# ------------------------------------------------------------------------------------------------ balls
+def floor_balls(rng, n_pile=260, n_scatter=120, pile_frac_intact=0.5):
+    """Floor fuel: part of the starting pile in the neutral zone, the rest scattered. Invented, static."""
+    pts = []
+    nx = 12
+    for i in range(int(n_pile * pile_frac_intact)):
+        pts.append([G.CENTER_X + (i % nx - (nx - 1) / 2) * 2 * BALL_R * 1.02 + rng.normal(0, 0.01),
+                    W / 2 + ((i // nx) - 10) * 2 * BALL_R * 1.02 + rng.normal(0, 0.01)])
+    n_free = n_scatter + n_pile - len(pts)
+    els = G.elements()
+    while len(pts) < n_free + int(n_pile * pile_frac_intact):
+        p = [rng.uniform(0.3, L - 0.3), rng.uniform(0.3, W - 0.3)]
+        if any(e["poly"][:, 0].min() - 0.1 < p[0] < e["poly"][:, 0].max() + 0.1 and
+               e["poly"][:, 1].min() - 0.1 < p[1] < e["poly"][:, 1].max() + 0.1 and "trench" not in n
+               for n, e in els.items()):
+            continue
+        pts.append(p)
+    return [[float(a), float(b), BALL_R] for a, b in pts]
+
+
+def flight_fn(row, fields, fps):
+    """Ballistic flight for one detected launch of the real match: (f0, f1, pos(frame) -> xyz, info)."""
+    r = dict(zip(fields, row))
+    f0, f1 = int(r["launch_frame"]), int(r["end_frame"])
+    if None in (r["launch_x"], r["launch_y"], r["land_x"], r["land_y"]) or f1 <= f0:
+        return None
+    T = (f1 - f0) / fps
+    p0 = np.array([r["launch_x"], r["launch_y"], 0.6])
+    z1 = G.HUB_TOP_H if r["target"] == "own_hub" else BALL_R
+    p1 = np.array([r["land_x"], r["land_y"], z1])
+    v = (p1 - p0) / T
+    v[2] += 0.5 * G_ACC * T
+
+    def pos(f):
+        t = (f - f0) / fps
+        p = p0 + v * t
+        p[2] -= 0.5 * G_ACC * t * t
+        return p
+    return f0, f1, pos, dict(launch_frame=f0, end_frame=f1, slot=r["slot"], best_slot=r["best_slot"],
+                             target=r["target"], alliance=r["alliance"])
+
+
+def shot_for(row, fields, fps):
+    """One detected launch of the real match as a shot for shot_sim: (shot, info) or None.
+    A launch the export calls a shot at the alliance's own hub is aimed at the middle of that hub's opening, with an
+    aiming error of about 6 in; any other launch is aimed at the spot on the floor where the real one was seen to end.
+    Flight time is the real one, made longer where that would need a flatter throw than a ball can score with."""
+    r = dict(zip(fields, row))
+    f0, f1 = int(r["launch_frame"]), int(r["end_frame"])
+    if None in (r["launch_x"], r["launch_y"], r["land_x"], r["land_y"]) or f1 <= f0:
+        return None
+    who = r["best_slot"] or r["slot"] or ""
+    human = who.startswith("HP")
+    p0 = (float(r["launch_x"]), float(r["launch_y"]), 1.8 if human else 0.6)
+    T = (f1 - f0) / fps
+    hub = r["target"] == "own_hub" and r["alliance"] in ("red", "blue")
+    if hub:
+        hx, hy = G.HUB_RED if r["alliance"] == "red" else G.HUB_BLUE
+        off = np.array([p0[0] - hx, p0[1] - hy])
+        reach = G.HUB_SIZE / 2 + 0.35                 # a robot's shooter is not inside the hub: start clear of its body
+        if np.abs(off).max() < reach:
+            off = off * reach / max(np.abs(off).max(), 1e-6)
+            p0 = (hx + float(off[0]), hy + float(off[1]), p0[2])
+        d = float(np.hypot(*off))
+        T = min(max(T, 0.95 + 0.05 * d), 2.2)         # long enough in the air to come down into the funnel over its rim
+        target, sigma = (hx, hy, SS.THROAT_Z + 0.15), 0.16
+    else:
+        if not (0.3 < r["land_x"] < L - 0.3 and 0.3 < r["land_y"] < W - 0.3):
+            return None                              # the real track ended outside the field: not a usable throw
+        d = float(np.hypot(r["land_x"] - p0[0], r["land_y"] - p0[1]))
+        T = max(T, 0.45 + 0.09 * d)                   # a lob, not a line drive: the real track often ends early
+        target, sigma = (float(r["land_x"]), float(r["land_y"]), BALL_R), 0.0
+    return (dict(frame=f0, p0=p0, target=target, T=T, aim_sigma=sigma),
+            dict(launch_frame=f0, real_end_frame=f1, slot=r["slot"], best_slot=r["best_slot"], target=r["target"],
+                 alliance=r["alliance"], human_player=human, aimed_at_hub=hub, flight_time_s=round(T, 3)))
+
+
+# ------------------------------------------------------------------------------------------------ main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--match", default="2026onwat_qm22")
+    ap.add_argument("--camera-from", default=None, help="match whose calibration.json gives the camera (default: --match)")
+    ap.add_argument("--stills", type=int, default=0, help="N frames spread over the match")
+    ap.add_argument("--clip", default=None, help="a:b source frames, consecutive")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--field", default="v2", choices=["v1", "v2"],
+                    help="v1: the first plain box field; v2: field_model.py, built to the drawings")
+    ap.add_argument("--supersample", type=float, default=1.3)
+    ap.add_argument("--exclude-slots", default="", help="comma list of slots to leave out, e.g. B2 (a track that is not a robot)")
+    ap.add_argument("--robots", default="kit", choices=["kit", "boxes"],
+                    help="kit: robot_kit.py, shaped after each team's photos; boxes: the first plain random boxes")
+    ap.add_argument("--cad", default=None, metavar="GLB",
+                    help="path, on the machine that renders, of FIRST's field CAD converted by step_to_glb.py: the hubs, "
+                         "bumps, trenches, towers, outposts, depots and the perimeter then come from it, and the hand-built "
+                         "ones are left out (the floor, lines, tags, signs and venue stay)")
+    ap.add_argument("--art", default=str(FA.ASSETS), metavar="FOLDER",
+                    help="where FIRST's downloads are kept (logo pack, field photos), for the printed graphics; '' for plain stand-ins")
+    ap.add_argument("--no-contact", action="store_true", help="draw the tracks as they are, even where robots overlap each other or a structure")
+    ap.add_argument("--flat", action="store_true", help="keep robots flat on the floor (no ride over the bumps)")
+    a = ap.parse_args()
+
+    out = Path(a.out)
+    (out / "tags").mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(a.seed)
+    cal = json.loads((ROOT / "data/out" / (a.camera_from or a.match) / "calibration.json").read_text())
+    cam = {k: cal["camera"][k] for k in ("rvec", "tvec", "fx", "fy", "cx", "cy", "k")}
+    fr = json.loads((ROOT / "data/dashboard" / a.match / "frames.json").read_text())
+    meta = json.loads((ROOT / "data/dashboard" / a.match / "meta.json").read_text())
+    fps, f0t, f1t = float(fr["fps"]), int(fr["tracks_f0"]), int(fr["tracks_f1"])
+
+    if a.clip:
+        c0, c1 = map(int, a.clip.split(":"))
+        src = list(range(c0, c1))
+        bfr = list(range(1, len(src) + 1))
+    else:
+        src = [int(v) for v in np.linspace(meta["events"]["match_start"] + 60, meta["events"]["match_end"] - 60,
+                                           a.stills)]
+        bfr = [3 * i + 2 for i in range(len(src))]       # spaced so each still has its own neighbours for blur
+
+    # ---- robots
+    def make_robot(slot, max_top=None):
+        m = meta["robots"][slot]
+        g = np.random.default_rng([a.seed, int(m["team"])])
+        if a.robots == "kit" and a.field == "v2":
+            return RK.build(m["team"], m["alliance"], g, BALL_R, max_top=max_top)
+        return robot_model(m["team"], m["alliance"], g, max_top=max_top)
+
+    robots, tracks = {}, {}
+    skip = {v for v in a.exclude_slots.split(",") if v}
+    for slot in meta["slots"]:
+        if slot in skip:
+            continue
+        t = fr["tracks"][slot]
+        x, y = np.array(t["x"], float), np.array(t["y"], float)
+        ok = np.isfinite(x) & np.isfinite(y)
+        idx = np.arange(len(x))
+        x, y = np.interp(idx, idx[ok], x[ok]), np.interp(idx, idx[ok], y[ok])
+        yaw, sp = headings(x, y, fps)
+        tracks[slot] = (x, y, yaw, sp)
+        st = t.get("status") or ""                      # 'd' = detected in that frame, 'c' = coasted by the filter
+        if st:
+            share = st.count("d") / len(st)
+            print(f"track {slot} ({meta['robots'][slot]['team']}): detected in {share:.0%} of frames"
+                  + ("  <-- LOW: may not be a robot on the field; look at the video, then --exclude-slots" if share < 0.2 else ""))
+        robots[slot] = make_robot(slot)
+
+    # contact: robots pushed out of each other and out of the structures (contact_sim), from the first track frame
+    contact = None
+    if a.field == "v2" and not a.no_contact:
+        new, contact = CS.resolve(tracks, {s_: robots[s_]["outer"] for s_ in robots}, fps, max(src) - f0t + 2)
+        for slot, (x, y) in new.items():
+            tracks[slot] = (x, y, tracks[slot][2], np.hypot(np.gradient(x), np.gradient(y)) * fps)
+        print(f"contact: {contact['pushes']} pushes over {contact['frames']} frames; overlapping frames before "
+              f"{contact['overlap_frames_before']}, after {contact['overlap_frames_after']}; "
+              f"furthest moved from its track, ft: { {k: round(v * 3.281, 2) for k, v in contact['max_moved_m'].items()} }")
+        i_end = max(src) - f0t + 2
+        for slot in robots:                          # a robot whose path goes under a trench arm is built low enough
+            x, y = tracks[slot][0][:i_end + 1], tracks[slot][1][:i_end + 1]
+            if any(((x > x0) & (x < x1) & (y > y0) & (y < y1)).any() for x0, y0, x1, y1 in CS.trench_openings()):
+                robots[slot] = make_robot(slot, max_top=FM.TRENCH_OPEN_H - (0.04 if a.robots == "kit" else 0.15))
+                print(f"contact: {slot} goes under a trench arm, built {robots[slot]['top'] / 0.0254:.0f} in tall")
+
+    def pose(slot, f):
+        x, y, yaw, sp = tracks[slot]
+        i = int(np.clip(f - f0t, 0, len(x) - 1))
+        return float(x[i]), float(y[i]), float(yaw[i]), float(sp[i])
+
+    # ride over the bumps: height, pitch (nose up) and roll (left side up) from ride_sim, per track frame
+    ride = {}
+    for slot in robots:
+        n = len(tracks[slot][0])
+        if a.flat or a.field != "v2":
+            ride[slot] = (np.zeros(n), np.zeros(n), np.zeros(n))
+        else:
+            ride[slot] = RS.ride(*tracks[slot][:3], fps, robots[slot]["frame"], min(src) - f0t - 2, max(src) - f0t + 2)
+            z, pt, rl = ride[slot]
+            print(f"ride {slot}: highest {z.max() / 0.0254:.1f} in, steepest pitch {np.degrees(np.abs(pt).max()):.1f} deg, "
+                  f"roll {np.degrees(np.abs(rl).max()):.1f} deg, frames off the flat floor {(z > 0.01).sum()}")
+
+    def tilt(slot, f):
+        z, pt, rl = ride[slot]
+        i = int(np.clip(f - f0t, 0, len(z) - 1))
+        return float(z[i]), float(pt[i]), float(rl[i])
+
+    keys: dict[str, dict[int, list]] = {}
+    vis: dict[str, dict[int, bool]] = {}
+    for s, f in zip(bfr, src):
+        for slot in robots:
+            for d in (-1, 0, 1):
+                x, y, yaw, _ = pose(slot, f + d)
+                z, pt, rl = tilt(slot, f + d)
+                # Blender XYZ angles after the position: about z (heading), about y (nose up is negative), about x
+                keys.setdefault(f"robot_{slot}", {})[s + d] = [x, y, z, yaw, -pt, rl]
+
+    # ---- balls
+    gone_at, ball_tracks, fuel_truth = None, None, None
+    if a.field == "v2":
+        # Fuel starts as staged, then fuel_sim pushes it around under the robots' real tracks from the start of the
+        # match (invented physics: see fuel_sim.py). Collected balls are gone from that frame on.
+        fl = FM.starting_fuel(rng)
+        f_end = max(src) + 1
+        # Launched fuel first (shot_sim: flight, the hub, out again), from the start of the match so that what was shot
+        # before these frames is where it ended up; each ball that comes to roll on the floor joins the floor fuel.
+        shots, shot_info = [], []
+        for row in fr["launches"]["rows"]:
+            sh = shot_for(row, fr["launches"]["fields"], fps)
+            if sh and f0t <= sh[0]["frame"] <= max(src):
+                shots.append(sh[0])
+                shot_info.append(sh[1])
+        hub_list = [(G.HUB_BLUE[0], G.HUB_BLUE[1], 1.0), (G.HUB_RED[0], G.HUB_RED[1], -1.0)]
+        spos, sstate, sev = SS.simulate(shots, hub_list, (L, W), fps, f0t, f_end, BALL_R, seed=a.seed)
+        for info, e in zip(shot_info, sev):
+            info.update({k: e[k] for k in ("scored_frame", "exit_frame", "handoff_frame", "rest_outside_frame", "left_field") if k in e})
+        spawns = [(e["handoff_frame"], *e["handoff"]) if "handoff" in e else None for e in sev[:len(shots)]]
+        n_hub = sum(i["aimed_at_hub"] for i in shot_info)
+        print(f"shots: {len(shots)} launched by the last frame, {n_hub} at a hub, {sum('scored_frame' in i for i in shot_info)} went in, "
+              f"{sum('exit_frame' in i for i in shot_info)} came out again, {sum(s_ is not None for s_ in spawns)} rolling on the floor, "
+              f"{sum(i.get('left_field', False) for i in shot_info)} out of the field, stuck in a hub and pushed out: {sev[-1]['stuck_in_hub']}")
+        rb = {slot: dict(x=tracks[slot][0], y=tracks[slot][1], yaw=tracks[slot][2], outer=robots[slot]["outer"]) for slot in robots}
+        lf = fr["launches"]["fields"]
+        by_slot: dict[str, list[int]] = {}
+        for row in fr["launches"]["rows"]:
+            r_ = dict(zip(lf, row))
+            by_slot.setdefault(r_["best_slot"] or r_["slot"], []).append(int(r_["launch_frame"]))
+        hubs = [(hx - G.HUB_SIZE / 2, hy - G.HUB_SIZE / 2, hx + G.HUB_SIZE / 2, hy + G.HUB_SIZE / 2) for hx, hy in (G.HUB_BLUE, G.HUB_RED)]
+        xy, present, collected = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
+                                             {k: sorted(v) for k, v in by_slot.items()}, seed=a.seed, spawns=spawns)
+        n_fl = len(fl)
+        STATE = {1: "flight", 2: "in_hub", 3: "floor", 4: "outside"}
+
+        def shot_at(j):
+            def fn(f):
+                i = f - f0t
+                if not 0 <= i < len(sstate) or sstate[i, j] == 0:
+                    return None
+                if sstate[i, j] == 3:
+                    if not present[i, n_fl + j]:
+                        return None                  # collected by a robot
+                    return [float(xy[i, n_fl + j, 0]), float(xy[i, n_fl + j, 1]), BALL_R], "floor"
+                return [float(v) for v in spos[i, j]], STATE[int(sstate[i, j])]
+            return fn
+        at = lambda f: int(np.clip(f - f0t, 0, len(xy) - 1))                       # noqa: E731
+        gone_at, ball_tracks = [], {}
+        for n in range(len(fl)):
+            ks = {}
+            for s_, f in zip(bfr, src):
+                for d in (-1, 0, 1):
+                    ks[s_ + d] = xy[at(f + d), n]
+            gone = [s_ for s_, f in zip(bfr, src) if not present[at(f), n]]
+            gone_at.append(int(gone[0]) if gone else None)
+            fs_ = sorted(ks)
+            pts = np.array([ks[k] for k in fs_])
+            fl[n][0], fl[n][1] = float(pts[0, 0]), float(pts[0, 1])                # where it is at the first frame
+            if np.abs(pts - pts[0]).max() < 1e-3:
+                continue
+            keep = [i for i in range(len(fs_)) if i in (0, len(fs_) - 1) or np.abs(pts[i] - pts[i - 1]).max() > 2e-4
+                    or np.abs(pts[i + 1] - pts[i]).max() > 2e-4]
+            ball_tracks[str(n)] = [[fs_[i], round(float(pts[i, 0]), 4), round(float(pts[i, 1]), 4)] for i in keep]
+        fuel_truth = dict(source_frames=np.array(src), xy=np.stack([xy[at(f), :n_fl] for f in src]),
+                          present=np.stack([present[at(f), :n_fl] for f in src]))
+        print(f"fuel: {len(fl)} on the floor at the start, {int((~present[at(max(src)), :n_fl]).sum())} collected by the last frame "
+              f"({collected}), {len(ball_tracks)} balls move in these frames")
+    else:
+        fl = floor_balls(rng)
+    fl_at, fl_info = {}, {}                           # per launched ball: frame -> (xyz, state) or None
+    if a.field == "v2":
+        for j, info in enumerate(shot_info):
+            fl_at[j], fl_info[j] = shot_at(j), info
+    else:
+        fields = fr["launches"]["fields"]
+        for j, row in enumerate(fr["launches"]["rows"]):
+            ff = flight_fn(row, fields, fps)
+            if ff and ff[1] >= min(src) and ff[0] <= max(src):
+                fl_at[j] = (lambda f, ff=ff: (ff[2](f).tolist(), "flight") if ff[0] <= f <= ff[1] else None)
+                fl_info[j] = ff[3]
+    for j, fn in fl_at.items():
+        nm = f"flight_{j}"
+        for s, f in zip(bfr, src):
+            cur = fn(f)
+            if cur is None:
+                continue
+            for d in (-1, 0, 1):
+                keys.setdefault(nm, {})[s + d] = list((fn(f + d) or cur)[0]) + [0.0]
+            vis.setdefault(nm, {})[s] = True
+    flights = [j for j in fl_at if f"flight_{j}" in keys]
+
+    plan = SC.pinhole_plan(cam, supersample=a.supersample)
+    static = (FM.field_scene(out / "tags") + FM.venue_waterloo()) if a.field == "v2" else None
+    cad = None
+    if a.cad and a.field == "v2":
+        n0 = len(static)
+        static = [o for o in static if o["role"] == "venue" or CAD_KEEP.search(o["name"])]
+        # The CAD's origin is the centre of the field with red toward -x; this frame has blue at x = 0. Half a turn.
+        cad = dict(path=a.cad, matrix=[[-1, 0, 0, FM.L / 2], [0, -1, 0, FM.W / 2], [0, 0, 1, 0], [0, 0, 0, 1]],
+                   rules=CAD_RULES, recolor=CAD_RECOLOR, split_x=FM.L / 2)
+        for o in static:                                             # clear of the CAD's vinyl, which is on the face itself
+            if "hub_sign" in o["name"]:
+                for c in o["corners"]:
+                    c[1] += 0.004 * (1 if c[1] > FM.CY else -1)
+        print(f"cad: field structures from {a.cad}; {n0 - len(static)} hand-built parts left out, {len(static)} kept")
+    hub_lights, dynamic_text = None, {}
+    if a.field == "v2":
+        # Printed graphics from FIRST's own files where they are at hand (field_art), else the plain stand-ins.
+        art = FA.write(out / "tags", Path(a.art)) if a.art else None
+        if art:
+            static = [o for o in static if "hub_sign" not in o["name"]]
+            static += FM.field_graphics(art, 0.012 if cad else 0.006)
+        else:
+            static += FM.hub_sign_text(0.010 if cad else 0.006) + FM.tower_graphic(0.012 if cad else 0.004)
+        print("graphics: " + ("FIRST's logo files and sponsor band photo" if art else "plain stand-ins (FIRST's files not found)"))
+        static += FM.team_signs(meta["teams_schedule"])
+        clock = {s: FM.timer_text(f, meta["events"], fps) for s, f in zip(bfr, src)}
+        dynamic_text = {f"match_timer_{al}_digits": clock for al in ("red", "blue")}
+        if cad:
+            static += FM.hub_net_panels()
+        # A hub's lights are on while it is active [GM 6.4]: the export lists which hub is active in each period.
+        active = meta.get("hub_active_by_period") or {}
+        marks = [(meta["events"]["teleop_start"], "teleop")] + [(c["frame"], f"shift{c['shift']}" if c["shift"] else "teleop")
+                                                                 for c in meta.get("shift_changes") or []]
+
+        def lit(al, f):
+            period = "auto"
+            for f0_, name in sorted(marks):
+                if f >= f0_:
+                    period = name
+            return float(active.get(al, {}).get(period, 1.0)) >= 0.5
+        hub_lights = dict(mats={al: [f"{al}_glow", f"{al}_lit"] for al in ("red", "blue")},
+                          off={al: [s for s, f in zip(bfr, src) if not lit(al, f)] for al in ("red", "blue")},
+                          off_color=[0.70, 0.70, 0.72])
+        print("hub lights: frames with a hub dark: " + ", ".join(f"{al} {len(v)}" for al, v in hub_lights["off"].items()))
+    job = dict(
+        match=a.match, fps=fps, source_frames=src, blender_frames=bfr,
+        camera=dict(matrix_world=SC.blender_matrix_world(cam).tolist(), pinhole=plan.to_dict(),
+                    cycles_polynomial=SC.cycles_polynomial(cam), fitted=cam),
+        materials={**FM.MATERIALS, **RK.MATERIALS} if a.field == "v2" else MATERIALS, lights=LIGHTS,
+        world=dict(color=[0.02, 0.02, 0.025], strength=1.0),
+        cad=cad, hub_lights=hub_lights, dynamic_text=dynamic_text, static=static if a.field == "v2"
+        else (field_scene(out / "tags") + venue_scene()),
+        floor_balls=dict(r=BALL_R, mat="fuel", points=fl, gone_at=gone_at, tracks=ball_tracks),
+        robots=[dict(name=f"robot_{slot}", slot=slot, id=i + 1, **{k: robots[slot][k] for k in ("team", "alliance", "parts")})
+                for i, slot in enumerate(robots)],
+        flight_balls=[dict(name=f"flight_{j}", r=BALL_R, mat="fuel") for j in flights],
+        keys={n: [[b] + v for b, v in sorted(k.items())] for n, k in keys.items()},
+        visible={n: sorted(v) for n, v in vis.items()},
+        id_colors={"robot_" + slot: c for slot, c in zip(robots, ([1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]))}
+                  | {"ball": [1, 1, 1]},
+    )
+    (out / "job.json").write_text(json.dumps(job))
+
+    # ---- 3D truth (the 2D truth is added by finish.py from the fitted camera and the rendered ID pass)
+    frames = []
+    for s, f in zip(bfr, src):
+        rs = []
+        for slot, m in robots.items():
+            x, y, yaw, sp = pose(slot, f)
+            z, pt, rl = tilt(slot, f)
+            R = RS.rotation(yaw, pt, rl)
+            P = np.array(m["corners"]) @ R.T + [x, y, z]
+            uv = SC.project(cam, P)
+            b = SC.project(cam, [R @ [0, 0, BUMPER_H] + [x, y, z]])[0]      # the bumper's real centre, tilted and raised
+            rs.append(dict(slot=slot, team=m["team"], alliance=m["alliance"], x=x, y=y, z=z, yaw=yaw, pitch=pt, roll=rl, speed=sp,
+                           outer=m["outer"], top=m["top"], bumper_uv=b.tolist(),
+                           box_amodal=[float(uv[:, 0].min()), float(uv[:, 1].min()), float(uv[:, 0].max()), float(uv[:, 1].max())]))
+        bs = []
+        for j in flights:
+            cur = fl_at[j](f)
+            if cur:
+                bs.append(dict(flight=j, xyz=cur[0], state=cur[1], uv=SC.project(cam, [cur[0]])[0].tolist(), **fl_info[j]))
+        frames.append(dict(source_frame=f, blender_frame=s, t=(f - meta["events"]["match_start"]) / fps, robots=rs, flight_balls=bs))
+    truth = dict(match=a.match, fps=fps, camera=cam, teams={s: robots[s]["team"] for s in robots}, contact=contact,
+                 note="positions from the real match's tracks, moved where needed so robots touch but do not overlap each other "
+                      "or the structures; ride over the bumps simulated; headings, robot shapes and floor fuel invented; "
+                      "launched fuel is simulated from each detected launch (shot_sim.py): flight with drag, the hub's funnel, "
+                      "through the hub and out, then rolling on the floor; state says which",
+                 floor_balls=fl, frames=frames,
+                 launches=[dict(flight=j, **fl_info[j]) for j in flights],
+                 score_events=dict(alliance_fuel=fr.get("alliance_fuel"), final=meta.get("final")))
+    (out / "truth3d.json").write_text(json.dumps(truth))
+    if fuel_truth is not None:                # exact floor fuel per frame: xy in metres, present = still on the floor
+        np.savez_compressed(out / "floor_fuel.npz", **fuel_truth)
+    n_obj = len(job["static"]) + len(fl) + sum(len(r["parts"]) for r in job["robots"]) + len(flights)
+    print(f"job: {len(src)} frames (source {src[0]}..{src[-1]}), {n_obj} objects, {len(flights)} flights, "
+          f"pinhole render {plan.width}x{plan.height} ({plan.width * plan.height / 1e6:.1f} MP) -> {out}/job.json "
+          f"({(out / 'job.json').stat().st_size / 1e6:.1f} MB)")
+
+
+if __name__ == "__main__":
+    main()

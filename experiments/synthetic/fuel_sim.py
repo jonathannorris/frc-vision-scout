@@ -1,0 +1,160 @@
+"""A simple floor-fuel simulation: robots driving along their tracks push, scatter and collect the balls.
+
+Flat-floor, top-down physics made for looks and for exact truth, not for accuracy: balls are discs that roll with a
+constant slowing-down, bounce off each other, the guardrails, the alliance walls and the hubs, and are shoved out of
+the way by a robot's bumper outline. A ball met by the leading side of a moving robot is collected with a set chance
+(it leaves the floor for good). Bumps, trenches, towers and depots do not stop a ball, and fuel that robots launch
+does not come back to the floor.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+try:
+    from scipy.spatial import cKDTree
+except Exception:  # noqa: BLE001
+    cKDTree = None
+
+DECEL = 0.7          # m/s^2, rolling resistance of a foam ball on carpet (estimate tuned by eye against Waterloo)
+REST_BALL = 0.7      # ball-ball bounce
+REST_WALL = 0.35
+SUB = 3              # physics steps per video frame
+
+
+def _pairs(P, alive, d):
+    """Index pairs of alive balls closer than d (SciPy's tree when it is there, a grid hash otherwise)."""
+    idx = np.flatnonzero(alive)
+    if len(idx) < 2:
+        return np.zeros((0, 2), int)
+    if cKDTree is not None:
+        pr = cKDTree(P[idx]).query_pairs(d, output_type="ndarray")
+        return idx[pr] if len(pr) else np.zeros((0, 2), int)
+    cell = np.floor(P[idx] / d).astype(np.int64)
+    key = cell[:, 0] * 100003 + cell[:, 1]
+    order = np.argsort(key, kind="stable")
+    skey = key[order]
+    out = []
+    for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1), (1, -1)):
+        nk = (cell[:, 0] + dx) * 100003 + (cell[:, 1] + dy)
+        lo, hi = np.searchsorted(skey, nk, "left"), np.searchsorted(skey, nk, "right")
+        for a in np.flatnonzero(hi > lo):
+            for b in order[lo[a]:hi[a]]:
+                if (dx, dy) != (0, 0) or b > a:
+                    out.append((idx[a], idx[b]))
+    if not out:
+        return np.zeros((0, 2), int)
+    pr = np.array(out)
+    dist = np.linalg.norm(P[pr[:, 0]] - P[pr[:, 1]], axis=1)
+    return pr[dist < d]
+
+
+def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=None, seed=0, p_collect=0.45,
+             preload=8, capacity=45, spawns=()):
+    """P0: (N, 2) starting positions. robots: {slot: dict(x, y, yaw arrays indexed from f_start, outer)}.
+    field: (length, width). boxes: [(x0, y0, x1, y1)] solid obstacles. launches: {slot: sorted frames}.
+    spawns: [(frame, x, y, vx, vy) or None], balls that join the floor at that frame already rolling (launched fuel that
+    has come down, from shot_sim.py); they follow the N starting balls in the output, one column each, absent until then.
+    Returns xy (F, N, 2) and present (F, N) for frames f_start..f_end inclusive, and collected {slot: count}."""
+    rng = np.random.default_rng(seed)
+    P = np.array(P0, float).reshape(-1, 2).copy()
+    n0 = len(P)
+    P = np.vstack([P, np.full((len(spawns), 2), -50.0) + 0.4 * np.arange(len(spawns))[:, None]])   # parked far away, apart
+    N = len(P)
+    V = np.zeros((N, 2))
+    alive = np.ones(N, bool)
+    alive[n0:] = False
+    spawn_at = {}
+    for i, sp_ in enumerate(spawns):
+        if sp_ is not None:
+            spawn_at.setdefault(int(sp_[0]), []).append((n0 + i, sp_[1:]))
+    F = f_end - f_start + 1
+    xy = np.zeros((F, N, 2), np.float32)
+    present = np.zeros((F, N), bool)
+    Lf, Wf = field
+    D = 2 * ball_r
+    dt = 1.0 / fps / SUB
+    hopper = {s: preload for s in robots}
+    collected = {s: 0 for s in robots}
+    launches = {s: list(v) for s, v in (launches or {}).items()}
+    for fi in range(F):
+        for j, (x_, y_, vx_, vy_) in spawn_at.get(f_start + fi, ()):
+            P[j], V[j], alive[j] = (x_, y_), (vx_, vy_), True
+        xy[fi], present[fi] = P, alive
+        if fi == F - 1:
+            break
+        for s in robots:                                    # launched fuel leaves the hopper
+            while launches.get(s) and launches[s][0] <= f_start + fi:
+                launches[s].pop(0)
+                hopper[s] = max(0, hopper[s] - 1)
+        for k in range(SUB):
+            a = (k + 1) / SUB
+            for s, r in robots.items():
+                i0, i1 = min(fi, len(r["x"]) - 1), min(fi + 1, len(r["x"]) - 1)
+                x = r["x"][i0] + a * (r["x"][i1] - r["x"][i0])
+                y = r["y"][i0] + a * (r["y"][i1] - r["y"][i0])
+                dyaw = (r["yaw"][i1] - r["yaw"][i0] + np.pi) % (2 * np.pi) - np.pi
+                yaw = r["yaw"][i0] + a * dyaw
+                vel = np.array([r["x"][i1] - r["x"][i0], r["y"][i1] - r["y"][i0]]) * fps
+                c, sn = np.cos(yaw), np.sin(yaw)
+                h = r["outer"] / 2 + ball_r
+                d = P - [x, y]
+                lx, ly = d[:, 0] * c + d[:, 1] * sn, -d[:, 0] * sn + d[:, 1] * c
+                hit = np.flatnonzero(alive & (np.abs(lx) < h) & (np.abs(ly) < h))
+                if not len(hit):
+                    continue
+                sp = np.hypot(*vel)
+                for j in hit:
+                    px, py = h - abs(lx[j]), h - abs(ly[j])          # how deep the ball is inside, per side
+                    nl = np.array([np.sign(lx[j]) or 1.0, 0.0]) if px < py else np.array([0.0, np.sign(ly[j]) or 1.0])
+                    n = np.array([nl[0] * c - nl[1] * sn, nl[0] * sn + nl[1] * c])      # outward, field frame
+                    leading = sp > 0.3 and (vel @ n) / sp > 0.5
+                    if leading and hopper[s] < capacity and rng.random() < p_collect:
+                        alive[j] = False
+                        hopper[s] += 1
+                        collected[s] += 1
+                        continue
+                    P[j] += n * (min(px, py) + 1e-3)
+                    vn = (V[j] - vel) @ n
+                    if vn < 0:                                       # moving into the robot: bounce off it
+                        V[j] -= (1 + 0.4) * vn * n
+                    V[j] += n * rng.uniform(0.3, 1.2) * min(1.0, sp)
+            # ball against ball
+            for _ in range(2):
+                pr = _pairs(P, alive, D * 0.985)
+                if not len(pr):
+                    break
+                i, j = pr[:, 0], pr[:, 1]
+                dv = P[j] - P[i]
+                dist = np.maximum(np.linalg.norm(dv, axis=1), 1e-6)
+                n = dv / dist[:, None]
+                awake = (np.hypot(*V[i].T) > 0.03) | (np.hypot(*V[j].T) > 0.03) | (dist < D * 0.93)
+                if not awake.any():
+                    break
+                i, j, n, dist = i[awake], j[awake], n[awake], dist[awake]
+                push = ((D - dist) / 2)[:, None] * n
+                np.add.at(P, i, -push)
+                np.add.at(P, j, push)
+                vrel = ((V[j] - V[i]) * n).sum(1)
+                app = vrel < 0
+                imp = ((1 + REST_BALL) / 2 * vrel[app])[:, None] * n[app]
+                np.add.at(V, i[app], imp)
+                np.add.at(V, j[app], -imp)
+            # roll and slow down
+            sp = np.hypot(*V.T)
+            new = np.maximum(sp - DECEL * dt, 0.0)
+            V *= np.where(sp > 0, new / np.maximum(sp, 1e-9), 0.0)[:, None]
+            P += V * dt
+            # walls
+            for ax, hi in ((0, Lf), (1, Wf)):
+                lo_hit, hi_hit = P[:, ax] < ball_r, P[:, ax] > hi - ball_r
+                P[lo_hit, ax], P[hi_hit, ax] = ball_r, hi - ball_r
+                V[lo_hit | hi_hit, ax] *= -REST_WALL
+            for x0, y0, x1, y1 in boxes:
+                ins = alive & (P[:, 0] > x0 - ball_r) & (P[:, 0] < x1 + ball_r) & (P[:, 1] > y0 - ball_r) & (P[:, 1] < y1 + ball_r)
+                for j in np.flatnonzero(ins):
+                    gaps = [P[j, 0] - (x0 - ball_r), (x1 + ball_r) - P[j, 0], P[j, 1] - (y0 - ball_r), (y1 + ball_r) - P[j, 1]]
+                    g = int(np.argmin(gaps))
+                    ax = g // 2
+                    P[j, ax] = (x0 - ball_r, x1 + ball_r, y0 - ball_r, y1 + ball_r)[g]
+                    V[j, ax] *= -REST_WALL
+    return xy, present, collected

@@ -1,0 +1,713 @@
+# Simulated match video with exact truth: findings
+
+Status as of 12 Dec 2026: **two rounds complete** (the second, the field rebuilt to the official drawings and the
+autonomous period of a match rendered, is section 8). Blender renders were run on the Linux PC's graphics card through
+Baku (a headless Blender 5.3 for agents, suggested by the owner) and scored with the project's own stages on the Mac.
+Sections say what was measured and what was not.
+
+All checks here were made by a Claude agent; none is person-checked.
+
+## The short answer
+
+- **Blender can make the video, and fast enough.** Through Baku, the 703-object Waterloo scene builds in 0.12 s and
+  EEVEE renders it on the PC's AMD card in 1.2 s per frame (3.5 megapixels, 16 samples, motion blur), plus 0.1 s for a
+  flat-colour pass that gives the exact truth boxes. 24 stills took 33 s in all. That is about 2 hours of PC time for
+  a whole 4,800-frame match, or about 1 hour at 4 samples (estimated from the stills, not run).
+- **Cycles now runs on the PC's graphics card** (second round, section 8): AMD's HIP runtime unpacked in the home
+  folder plus stock Blender 4.5.9. One 3.5 megapixel frame takes 8.9 s at 64 samples on the card; on the processor a
+  16-sample frame took 14.1 s. EEVEE stays about 4 to 7 times faster per frame. Baku's own Blender cannot use the card for Cycles.
+- **Lighting is what the detector needed first.** The live detector found 2 of 143 flat-shaded box robots, and 66 of
+  140 of the same box robots once Blender lit them (recall 0.471, no false alarms). Real robot pictures pasted at known
+  positions were found 137 of 144 times, so the rest of the gap is the robots' shape and detail.
+- **Testing the camera fit on simulated frames works.** On the Blender frames the project's automatic first fit, with
+  no hand picks, landed 1.3 ft from the true camera with floor positions off by at most 0.15 ft (median 0.06 ft). On
+  the flat stand-in frames the same fit reported a good 0.32 px residual while sitting 5.3 ft from the true camera, so
+  a low residual alone does not prove a good fit. No real video can show that, because the true camera is never known.
+- **Not measured:** a full match rendered in Blender (the 20 s autonomous period was, section 8); detector results at fewer samples; bumper-number reading
+  on rendered numbers; the launch finder on rendered balls; whether a detector trained on simulated frames finds real
+  robots; EEVEE in stock Blender; Baku on the Mac.
+
+![Blender frame with the detector's boxes](images/baku_eevee_check.jpg)
+
+*Blender (EEVEE through Baku) through the fitted Waterloo camera. White boxes are the truth, coloured boxes are what
+the live detector found.*
+
+## What was built
+
+| File | What it does |
+|---|---|
+| `synth_camera.py` | Converts the pipeline's fitted fisheye camera into something a renderer can produce: a plain perspective render plus an exact warp, or Cycles' polynomial fisheye settings |
+| `build_job.py` | Builds a render job: the REBUILT field, the fitted camera of a real event, six robots driven by a real match's exported tracks, floor fuel, balls in flight from its detected launches, and the 3D truth |
+| `field_model.py` | The field as drawn: every element built to the game manual and field drawings (see section 8), plus the Waterloo surroundings |
+| `robot_kit.py` | Robots built from parts to look like the real teams' robots, one profile per team written from the robot photo library (section 8) |
+| `robot_compare.py` | Puts each simulated robot beside library photos of the same team, to judge the likeness by eye |
+| `ride_sim.py`, `contact_sim.py` | How robots ride over the bumps, and how they press against structures and each other instead of passing through |
+| `field_art.py` | Makes the printed graphics (tower wall, hub side panels, sponsor band) from FIRST's logo pack and field photos, into the job's own folder; nothing of FIRST's is stored in the repo |
+| `step_to_glb.py` | Converts FIRST's field CAD (STEP) to a mesh file the renderer can load; needs its own Python environment (section 8) |
+| `fuel_sim.py` | Simple top-down physics for the floor fuel: robots push, scatter and collect it. Invented, for looks and exact truth |
+| `shot_sim.py` | Launched fuel as balls with mass: flight with air drag, bounces, the hub's funnel and net, the trip through the hub and out onto the carpet, where `fuel_sim.py` takes over |
+| `overlay_check.py` | Draws the field model as a wireframe over a real picture from the same camera, to check the model against the real field |
+| `blender_render.py` | Draws the job in Blender, headless (Cycles or EEVEE; full scene or robots-only for laying over a real picture). **Untested** |
+| `baku_render.js` | The same renderer for Baku, which is scripted in JavaScript instead of Python. **This is the one that was run** |
+| `cv_render.py` | Stand-in renderer: the same job drawn with OpenCV and a depth buffer. One light, no shadows, no motion blur |
+| `finish.py` | Warps the render to the broadcast lens, adds optional blur, noise and JPEG artefacts, writes the 2D truth and an H.264 clip |
+| `score.py` | Runs the project's own tag decoder, automatic camera fit and robot detector on the frames and scores them against the truth |
+| `cad_cull.py` | Leaves out of the CAD the parts the event's camera never sees, found by rendering every part in its own colour (`baku_render.js` with `cad_probe`). Written, not run (section 8, render speed) |
+| `render_diff.py` | Measures how far two renders of the same frames are apart, pictures and ID masks, to check a speed-up has not changed them |
+| `pdf_read.swift` | Reads a PDF on the Mac with macOS's own PDF engine (text search, page to PNG); nothing to install |
+| `baku_hip.diff` | The change to Baku's own build scripts that turns on Cycles for AMD cards (section 8) |
+| `render_on_pc.sh`, `render_clip_on_pc.sh` | Send a job to the PC, render it there with Baku (stills, or a whole clip as a background service), bring the frames back and finish them |
+| `sprite_test.py` | Control: real robot crops pasted at known positions on the real empty-field picture |
+
+The pipeline package is imported read-only. Bulky outputs are in `data/work/synth_20261212/` (about 520 MB).
+
+![Real pre-match picture, Waterloo](images/real_prematch_median.jpg)
+
+*Real: the Waterloo field camera (median of the first seconds of qualification 22).*
+
+![Stand-in render through the same fitted camera](images/standin_full.jpg)
+
+*Simulated: the stand-in renderer through the same fitted camera. Robot positions are qualification 22's tracks at
+one moment; headings, robot shapes and floor balls are invented.*
+
+## 1. Feasibility and tooling
+
+- Blender was not on the Mac. Two copies are in the PC's home folder: stock Blender 4.5.9 LTS (378 MB download,
+  1.2 GB unpacked, in `~/frc-synth/tools/`) and **Baku 0.5.1** (https://anoma.ly/baku/, GPL-3.0-or-later, no account;
+  302 MB download from its signed release, 963 MB unpacked in `~/.local/share/baku`, command `~/.local/bin/ba`).
+  Neither needed admin rights.
+- **Baku is what was used.** It is Blender 5.3 built as a library with a command-line tool made for agents: one warm
+  Blender per named session, scenes edited in JavaScript with Blender's own data names, a failed script rolled back,
+  and render commands that return timings and brightness figures. The port of the Python script ran after three small
+  fixes (the script has to be fed on standard input or live in the job folder; EEVEE takes no device setting; exposure).
+  Its error messages named each fix.
+- Limits seen with Baku: it has no Python, so anything written for stock Blender has to be ported; the warm session
+  ends when the SSH connection that started it closes, so each run builds the scene again (0.12 s here) or would have
+  to run under `systemd-run`; its notes say Linux GPU rendering needs an NVIDIA driver, which is true for Cycles but
+  not for EEVEE, which ran on the AMD card through Vulkan.
+- `blender_render.py` for stock Blender has still not been run. Stock Blender was only asked which Cycles devices it
+  sees (none in the first round; the AMD card since the HIP runtime was added, section 8).
+- A whole simulated frame can be produced from a script with no Blender at all: the stand-in renderer does it in
+  0.33 to 0.36 s per frame on one Mac core. That is about 29 minutes for a 4,800-frame match on one core.
+- FIRST's field CAD was not downloaded and its licence terms were not checked. The field here is built from the
+  dimensions already in `field_geometry.py`.
+
+## 2. Matching the real camera
+
+Measured, for all 13 stored camera fits (12 distinct cameras):
+
+- **Perspective render plus warp is exact.** Round-trip error of the conversion is under 0.00001 px for every fit.
+  The render has to be bigger than the 1920x540 result: 3.3 to 6.8 megapixels against 1.04, because the warp needs
+  spare pixels and the lens centre is not the picture centre. An off-centre render would cut that by about a
+  quarter; not done yet.
+- **Cycles' polynomial fisheye lens** can follow 7 of the 12 cameras to within 0.25 px and two more within 0.8 px,
+  but misses by 6 to 8 px on the three widest (Scarborough, Windsor, and the qm27/qm31 camera). This is a fit of the
+  numbers only; it has not been rendered. The warp route works for all of them in any engine, so the polynomial lens
+  is not needed.
+- Three stored fits have lens terms that stop making sense before the picture corners (the field never reaches
+  them). The conversion handles this; 2.9% of the Scarborough picture has no valid ray.
+- **End-to-end check:** tags decoded from the simulated frames by the pipeline's own decoder sit a median 0.35 to
+  0.46 px (worst 1.05 px) from where the true camera puts them. The same check on the real picture against its own
+  fit gives a median 0.44 px. Three or four hub tags decode in simulated frames; the real Waterloo fit also used three.
+
+**Engine.** EEVEE on the graphics card is the practical choice on the PC: 1.2 s per frame against 14.1 s for Cycles
+on the processor (one frame measured). The end-to-end lens check on the EEVEE frames gives a median 0.41 px (worst
+0.92 px), four hub tags decoded, the same as the stand-in. The polynomial lens was not rendered: it is Cycles-only,
+and the warp route is exact.
+
+## 3. Scene
+
+What the job contains now: carpet, centre and starting lines, guardrails, alliance walls, hubs with funnel, bumps,
+trenches, towers, depots, all 32 tags at their published positions, about 380 floor balls, six robots (bumper ring in
+alliance colour, team number on four sides, a per-team random body, a few balls in the hopper), balls in flight, a
+plain arena with a scoring table and a noisy back wall, nine ceiling lights. 703 objects.
+
+What matters for the gap to real video, as far as measured:
+
+| Factor | Evidence |
+|---|---|
+| Robot appearance | Decides the detector result: 0.014 to 0.084 recall for box robots, 0.951 for real robot crops |
+| Background | Little effect on the detector: box robots over the real background still 0.084 |
+| Field edges and rails | Matter for the camera fit: its line tracer collected 18 samples on the simulated far rail and 7 on the centre line against 85 on the near rail (165 in all; the real Waterloo fit had 234), so rail and line contrast needs to look more like the real thing |
+| Lighting and shading | Large effect on the detector: the same box robots go from 0.014 recall flat-shaded to 0.471 lit by Blender. Also helps the camera fit: 196 line samples against 165 |
+| Shadows | EEVEE's shadow buffer overflowed (about 6,100 of 4,096 pages with nine lights and 700 objects), so some shadows may be missing. Not fixed |
+| Motion blur | On in every Blender frame; costs no measurable time in EEVEE. Its effect on the detector was not separated out |
+| Video compression | Not measured on Blender frames |
+
+![Box robots over the real picture: none found](images/standin_over_real_check.jpg)
+
+*Box robots laid over the real picture (white boxes are the truth). The detector marked none of them in this frame.*
+
+![Blender box robots over the real picture](images/baku_eevee_over_real_check.jpg)
+
+*The same box robots lit by Blender and laid over the real empty-field picture: 61 of 140 found.*
+
+![Real robot crops pasted at known positions: found](images/cut_paste_check.jpg)
+
+*Real robot crops pasted at truth positions. Coloured boxes are the detector's.*
+
+A new game's field at kickoff: the pipeline needs a new `field_geometry.py` anyway (dimensions from the manual and
+drawings). On top of that, `field_scene()` in `build_job.py` is about 60 lines that turn those dimensions into boxes.
+My estimate is half a day to a day of agent work once the drawings are out, not measured. The cameras do not need
+to wait for a broadcast: the fitted 2026 cameras can be reused, since the same venues tend to mount the camera in
+the same place.
+
+## 4. Motion and truth
+
+Measured: a 10-second clip (300 frames at 30 fps, frames 3600 to 3899 of Waterloo qualification 22) was built from
+the exported tracks in `data/dashboard/`, with 69 ball flights drawn as arcs between each detected launch's fitted
+launch and landing points. Robot speeds in the clip: median 1.7 ft/s, top 7.9 ft/s.
+
+Truth written per frame (`truth.json` beside the frames):
+
+- per robot: slot, team, alliance, field position, heading, speed, bumper point in pixels (the detector's own label
+  definition), box around the whole robot, box around the visible pixels, visible share;
+- per flying ball: position in the field and in pixels, launch and end frame, launcher slot, target;
+- floor ball positions, the true camera, the launch list, and the real match's score-bar count timeline.
+
+Limits: headings are invented (robots face the way they drive). Flights reuse the real match's detected launches, so
+the simulated match has only the launches the software saw. Floor balls do not move and robots do not pick them up.
+The score bar and the two hub close-up views (bottom half of the broadcast frame) are not simulated.
+
+![One frame of the clip](images/clip_frame_150.jpg)
+
+*Frame 150 of the clip, after blur, noise and a JPEG round trip.*
+
+## 5. Cost
+
+| What | Measured |
+|---|---|
+| Stand-in renderer, Mac, one core | 0.33 to 0.36 s per frame; about 29 min per 4,800-frame match |
+| Warp, truth and JPEG step | 0.15 s per frame |
+| Project's automatic camera fit on simulated frames | 52 s without picks, 23 s with |
+| Detector on the Mac | 0.15 to 0.24 s per frame |
+| Baku scene build, PC | 0.12 s for 703 objects and 615 keys |
+| EEVEE on the PC's AMD card, 3158x1096, motion blur | 0.42 s per frame at 4 samples, 0.68 s at 8, 1.21 s at 16 (first frame 3.7 s while shaders compile) |
+| Truth pass (flat colours), same size | 0.11 s per frame |
+| Cycles on the PC's processor, 16 samples | 14.1 s (one frame) |
+| Blender on the Mac | **not measured** (not installed there) |
+
+Estimated from those, not run: a 4,800-frame match at 16 samples is about 97 min of rendering, 9 min of truth pass
+and 12 min of warping, close to 2 hours; at 4 samples about 55 minutes. A 10-second clip is 6 to 7 minutes. The
+render is 3.5 megapixels for a 1.04-megapixel result; an off-centre render would cut about a quarter. Frames are
+2.1 MB each as PNG pairs, so a full match would be about 10 GB before warping: warp and encode on the PC, or write to
+the NAS.
+
+## 6. Usefulness, measured
+
+24 still frames spread over Waterloo qualification 22, 143 or 144 robots in view. Detector: the live version 3
+weights at confidence 0.3 with the project's own matching rule.
+
+| Frames | Robots found | Recall | Precision | Bumper point error on the floor |
+|---|---|---|---|---|
+| Stand-in, fully simulated | 2 of 143 | 0.014 | 2 of 2 | too few to say |
+| Stand-in box robots over the real picture | 12 of 143 | 0.084 | 12 of 62 | median 0.52 ft |
+| **Blender (EEVEE), fully simulated** | **66 of 140** | **0.471** | 66 of 66 | median 0.77 ft |
+| **Blender box robots over the real empty-field picture** | **61 of 140** | **0.436** | 61 of 65 | median 0.61 ft |
+| Real robot crops pasted on the real picture | 137 of 144 | 0.951 | 0.958 | median 0.22 ft |
+| For comparison, real frames (from the project docs) | | 0.963 at training venues, 0.832 at unseen venues | 0.957, 0.856 | |
+
+The 50 false alarms in the second row all sit at three fixed spots where real robots stand in the real pre-match
+background picture; they are not errors. The Blender rows count 140 robots because each renderer's own truth pass
+decides which robots are in view. The detector's bumper point sits a median 10 px from the truth on box robots, so
+position error is worse than on real crops. The pasted crops come from the same match and Waterloo is a training venue, so the third row shows that
+placement and compositing work, not that the detector handles new robots.
+
+Camera fit (the pipeline's `build_auto` then `field.run`, unchanged):
+
+| Run | Residual | Camera position error | Floor error, median / worst |
+|---|---|---|---|
+| Tags and traced lines only | 0.32 px | 5.3 ft | 0.24 ft / 0.98 ft |
+| Plus six simulated hand picks (1.5 px noise) | 0.65 px | 1.1 ft | 0.07 ft / 0.11 ft |
+| **Blender frames**, tags and traced lines only | 0.16 px | 1.3 ft | 0.06 ft / 0.15 ft |
+| **Blender frames**, plus six simulated hand picks | 0.29 px | 1.3 ft | 0.06 ft / 0.16 ft |
+
+The first two rows are the flat stand-in frames.
+
+Verdict:
+
+- **For testing the field model and camera fit:** yes, now. This needs only the field, tags and a camera.
+- **For testing the detector:** partly. Box robots under Blender lighting are found about half the time, against
+  0.95 for real crops. Better robot models or pasted real crops are needed before detector numbers mean anything.
+- **For the tracker, fuel split and identity logic,** which sit after the detector: either realistic robots or
+  detections made straight from the truth; not tried.
+- **For training:** not measured.
+
+## 7. Alternatives
+
+- **Cut-and-paste of real robot crops over a real empty-field picture.** Measured above: the detector treats it as
+  real. Positions, teams and boxes are exact. It needs robot pictures, which exist for 2026 and not for a new game
+  before its first event.
+- **Truth-level simulation, no pictures.** Write `detections.csv`, bumper reads and the score-bar file straight from a
+  scenario, with misses and noise added, and feed the tracker and fuel stages. The cheapest way to test everything
+  after the detector. Not tried.
+- **The three.js replay** already has a fuller field model and robot models than this stand-in, and runs in a
+  browser. It would need a headless browser to save frames and the same warp. Its robots are also generic, so the
+  detector result is unlikely to differ. It belongs to another session and was not touched.
+- **A game engine** adds physics (balls, collisions) at the cost of a new toolchain. Nothing measured here needs it.
+
+## 8. Second round: the field rebuilt to the drawings, and the autonomous period of a match
+
+Asked for by the owner on 12 Dec 2026: make the field as accurate as possible from the official material, and render
+the autonomous period of a match.
+
+### What the field is built from
+
+A research agent read the official documents and wrote the numbers, each with its drawing sheet or manual section,
+to `data/work/synth_20261212/field_research/FIELD_REFERENCE.md` (git-ignored, 17 sections). Read: the 2026 game
+manual, the field dimension drawings (all 31 pages), the game-specific drawing package (196 pages, text; the trench
+sheets as pictures), the evergreen package, the welded-field acceptance checklist, the field manual and the tag
+guide. The field tour videos were not watched. Real appearance came from this project's own Waterloo broadcast frames.
+
+FIRST's field CAD (a 34 MB STEP file) and official photo album (1.3 GB, 119 photos) were downloaded later the same
+day at the owner's request, to the NAS at `Backup/FRC Match Tracker Data/field_assets_2026/` with a `SOURCE.txt`
+giving the links, checksums and terms (no licence is shown beside the links, FIRST's site terms allow personal,
+non-commercial use, and the drawings are marked proprietary, so they stay private and out of the repo). A Claude agent
+looked through 36 of the photos after the model was built. They agree with the model's shapes: trench base, arm and
+tag mount, fixed and hinged arms, ridge bumps, hub body, funnel and net, tower, depot, outpost and wall. They differ
+in appearance only, and the model was not changed for these:
+
+- The hub roof is white translucent panels lit from inside in the alliance colour, not solid red or blue.
+- The "REBUILT" graphics on the hub and tower wall are a bright teal; the broadcast shows them greyer, and the model
+  follows the broadcast.
+- The fuel is a deeper orange-yellow under studio light than in the broadcast.
+- One photo shows a depot holding more than the 24 fuel the manual gives.
+- The guardrail's top member is a round tube; the model uses square bars.
+
+The CAD file has not been opened: Blender cannot read STEP files without a converter, which is not installed.
+
+`field_model.py` now builds, with the source noted beside each number:
+
+| Element | Built as | Not from a printed number |
+|---|---|---|
+| Carpet | Two grey rolls, 360 x 888 in, black taped seam down the field, white centre line, alliance-colour starting lines, the two black fuel staging lines | Carpet colour (matched to the picture) |
+| Guardrail | 20 in, clear panels in aluminium rails, posts and outside feet | Post spacing (about 72 in, scaled off the drawing) |
+| Alliance wall | 36.8 in diamond plate, 42 in clear sheet, sponsor band, shelf, team signs and lights | Station widths, sign size |
+| Hub | 47 in square body to 49.75 in; faces toward the guardrails black with the teal graphic, the other two clear under a black tag band; white exit ramp inside; roof; six clear funnel panels to the hexagonal rim at 72 in; light bars; net to 120.36 in on slanted poles | Roof rise and flat-top size; roof drawn alliance-coloured as at Waterloo (the drawings show light panels) |
+| Bump | Ridge of two 15 degree ramps, 73 x 44.4 in, 6.56 in peak, 0.61 in lip | |
+| Trench | Steel base 47 x 12 in with sloped ends, about 22 in tall; one tube arm lying on it and reaching over the 50.34 x 22.25 in opening to a levelling foot at the guardrail; grey tag mount with the two tags back to back. Fixed arm (6 x 4 in, black brackets) on the scoring-table side, hinged arm (4 x 4 in) on the other | Length of the base's top; how the 70.8 in fixed arm sits in the 65.65 in width |
+| Tower | Black base plate, two uprights, three rungs at 27, 45 and 63 in (47 in long), supports, black tower wall with the teal graphic | Upright distance from the wall is the pipeline's value |
+| Depot | U frame of 3 x 1 in tube, open to the wall, 24 fuel | |
+| Outpost | Clear wall with the corral opening (bottom 1.88 in) and chute opening (bottom 28.13 in), 15 degree chute holding 24 fuel, low clear corral outside | Chute length |
+| Tags | All 32 at their published positions, on white panels | |
+| Fuel | 12 x 30 block in the neutral zone split by the divider gap along the seam (360), 24 per depot, 24 per chute | The manual allows 360 to 408 and says the block is not a perfect grid |
+| Surroundings (Waterloo) | Wooden floor, mats, scoring table, back wall, cable covers, a referee display by each near trench | All estimated from the picture |
+
+**Check against the real field.** `overlay_check.py` draws the model's edges through the fitted camera onto the real
+Waterloo picture. Hub bodies, tags, tower uprights, rungs, base plates, bumps, trench bases and depots sit on the
+real ones (checked by eye by a Claude agent; no number was computed).
+
+![Model edges over the real picture](images/field_v3_overlay.jpg)
+
+*Green: the model's edges drawn through the fitted camera over the real Waterloo picture.*
+
+### The autonomous period of Waterloo qualification 22
+
+Source frames 278 to 879 (20.03 s, 602 frames at 30 fps). Robots follow the match's exported tracks; flights are its
+detected launches.
+
+| Measure | Result |
+|---|---|
+| Scene | 973 objects, 77 ball flights, 408 floor fuel at the start |
+| Render | EEVEE through Baku on the PC's graphics card, 3.5 megapixels, 16 samples, motion blur, plus the truth pass |
+| Render time | 854 s for 602 frames: 1.42 s per frame all in, 14.2 minutes for 20 s of match |
+| Lens check | 3 tags decoded (2, 11, 24); corners a median 0.38 px from the truth, worst 1.31 px |
+| Camera fit, no hand picks | 0.62 ft from the true camera; floor error median 0.05 ft, worst 0.12 ft; 131 line samples |
+| Live detector at confidence 0.3 | 2,035 of 3,491 robot appearances found (recall 0.583), 119 false alarms (precision 0.945); bumper point a median 0.69 ft off on the floor |
+| Floor fuel | 309 of 408 balls moved; 53 collected by the end (15 by one red robot, 38 by one blue) |
+
+One run of a Baku script may hold at most 2,000,000 live script objects, which this scene reaches after 286 frames.
+`render_clip_on_pc.sh` therefore renders in runs of 100 frames inside one background service on the PC, and can
+resume. The video is `data/work/synth_20261212/auto1/render_full/final/frames.mp4`; simulated above real, frame for
+frame, is `data/work/synth_20261212/auto1/auto_qm22_sim_over_real.mp4` (both git-ignored).
+
+Detector recall on these box robots was 0.746 for blue and 0.415 for red. Only 3 of the tags in view decode, against
+the 0.41 px median of the first round's stills, where more decoded; why fewer decode on the new hub was not looked
+into.
+
+![Simulated above real, 10 s into the autonomous period](images/auto_sim_vs_real.jpg)
+
+*Top: simulated. Bottom: the real broadcast at the same moment (source frame 578).*
+
+**Floor fuel now moves** (`fuel_sim.py`). Each ball is a disc on a flat floor: robots' bumper outlines push it, balls
+bounce off each other, the rails, walls and hubs, and roll to a stop. A ball met by the leading side of a moving robot
+is collected with a 45% chance. The exact position of every ball in every frame is saved (`floor_fuel.npz`). This is
+invented physics tuned by eye: bumps and trenches do not stop a ball, scored fuel does not come back out of the hub,
+and the simulated block breaks up less than the real one did.
+
+### Cycles on the PC's AMD card: working
+
+Asked for by the owner. AMD's HIP runtime now sits in the PC's home folder and stock Blender 4.5.9 uses it. No
+container, no sudo and no system change; it lives in the home folder, which restarts and SteamOS updates leave alone
+(a future SteamOS graphics driver could still stop it working; not tested across an update).
+
+- **What was installed:** AMD's ROCm 10.2.0 no-root package for this card family,
+  `therock-dist-linux-gfx120X-all-10.2.0.tar.gz` from `stable.repo.amd.com/rocm/core/tarball/` (2.79 GB download,
+  11 GB unpacked in `~/frc-synth/tools/rocm-10.2.0`; MIT-style licence files inside). It contains HIP 7.17, which is
+  the `libamdhip64.so.7` Blender 4.5.9 asks for. The download was deleted after unpacking.
+- **How it is used:** `. ~/frc-synth/tools/hip_env.sh` sets the library path, then run
+  `~/frc-synth/tools/blender-4.5.9-linux-x64/blender`. Blender lists "AMD Radeon RX 9070 XT (HIP)" and has a
+  ready-made kernel for it, so nothing is compiled.
+- **Baku as released cannot use it:** its Blender 5.3 library is built with AMD support switched off. A rebuilt
+  library can; see "Baku rebuilt with AMD support" below.
+
+Measured, one frame of the autonomous clip (the scene Baku saved, opened in Blender 4.5.9; 3.5 megapixels, motion
+blur, denoised):
+
+| Renderer | Time per frame |
+|---|---|
+| EEVEE on the card (Baku), 16 samples | 1.2 s |
+| Cycles on the card, 16 samples | 5.0 s (first frame, includes loading) |
+| Cycles on the card, 64 samples | 8.9 s: 5.3 s tracing on the card, 3.3 s denoising on the processor |
+| Cycles on the card, 256 samples | 24.6 s |
+| Cycles on the processor, 16 samples (first round, older scene) | 14.1 s |
+
+Blender's default test scene at 1920 x 1080 and 64 samples takes 0.38 s on the card.
+
+![Cycles on the card above EEVEE](images/cycles_hip_vs_eevee.jpg)
+
+*Top: Cycles on the AMD card (64 samples, before the lens warp). Bottom: EEVEE, same moment. In the Cycles test all
+ball flights show at once, because per-frame hiding is done by the Baku renderer and was not repeated in the test.*
+
+#### Baku rebuilt with AMD support
+
+Asked for by the owner, ahead of raising it with Baku's authors. Baku's 0.5.1 release source was rebuilt on the PC
+with one setting changed (`-DWITH_CYCLES_DEVICE_HIP=OFF` to `ON` in its `tools/build-blender.sh`), and the 19 AMD
+kernel files (21 MB) were copied in from the official Blender 5.3.0 package, the way Baku's script already copies the
+NVIDIA ones. The whole change is `baku_hip.diff` in this folder (written against Baku's `dev` branch).
+
+- **How it was built:** in the Rocky Linux 8 container Baku's own release workflow uses (SteamOS has no compiler),
+  run with podman as the ordinary user, everything under `~/frc-synth/baku-build`. 19 minutes in all on the PC: 6
+  fetching tools and sources, 13 compiling with 10 jobs.
+- **How it is used:** `~/frc-synth/tools/ba-hip` is the released `ba` command running on the rebuilt library with
+  AMD's runtime on its path; it takes the same arguments as `ba`. The installed Baku is untouched.
+- **Result:** `render.frame` with device GPU reports device `HIP`, and `baku_render.js` runs unchanged, so ball
+  flights and fuel pickup are right (unlike the stock-Blender test above).
+
+| Renderer (same two or three frames of the autonomous clip) | Time per frame |
+|---|---|
+| Cycles on the card through rebuilt Baku, 16 samples | 5.0 s |
+| Cycles on the card through rebuilt Baku, 64 samples | 9.1 s |
+| Cycles on the processor through rebuilt Baku, 16 samples | 15.3 s |
+| EEVEE on the card through rebuilt Baku, 16 samples | 1.2 s (unchanged) |
+
+![Cycles on the AMD card through the rebuilt Baku](images/baku_hip_cycles.jpg)
+
+*Frame 300 of the autonomous clip, Cycles at 64 samples through the rebuilt Baku, before the lens warp.*
+
+The card's picture and the processor's picture of the same frame at 16 samples match (mean difference 0.04 of 255;
+0.013% of pixels differ by more than 16 levels; compared by Claude). `baku_hip.diff` keeps the setting off for
+Baku's macOS build; the build here flipped it in place, which gives the same Linux build.
+
+**The whole autonomous clip in Cycles.** Asked for by the owner. 602 frames at 16 samples through the rebuilt Baku
+took 19 min 50 s on the card (2.0 s a frame: 1.7 s picture, 0.2 s ID pass). The first attempt ran at 5.0 s a frame
+because Cycles' denoiser was running on the processor (3.3 s of each frame); the setting `denoising_use_gpu` moves it
+onto the card, and a frame denoised either way differs by at most 1 level of 255. `baku_render.js` takes such settings
+as `"cycles": {"denoising_use_gpu": true}`, and `render_clip_on_pc.sh` picks the rebuilt Baku with `BA_ON_PC`. The
+denoiser's faster modes saved only 0.1 s more. What is left is ray tracing (about 1.3 s), which scales with pixels
+times samples: rendering at 70% size or 8 samples would each roughly halve it (estimated, not run).
+
+Scores for the Cycles clip beside the EEVEE clip of the same job (same checks, made by Claude):
+
+| Check | EEVEE clip | Cycles clip |
+|---|---|---|
+| Tags decoded for the lens check | 3 (2, 11, 24) | 4 (2, 11, 21, 24) |
+| Tag corner error | median 0.38 px, max 1.31 px | median 0.51 px, max 1.09 px |
+| Camera fit without picks: distance from the true camera | 0.62 ft | 4.25 ft |
+| Camera fit: floor error | median 0.052 ft, max 0.122 ft | median 0.104 ft, max 0.234 ft |
+| Camera fit: line samples used | 131 | 237 |
+| Detector recall (of 3,491 robot views) | 0.583 (blue 0.746, red 0.415) | 0.557 (blue 0.720, red 0.390) |
+| Detector precision | 0.945 (119 false alarms) | 1.000 (none) |
+| Bumper point error on the floor | median 0.69 ft | median 0.70 ft |
+
+The camera fit is worse on the Cycles clip although it found more line samples; why was not looked into. The stacked
+review video is `data/work/synth_20261212/auto1/auto_qm22_cycles_over_real.mp4` (git-ignored).
+
+Without AMD's runtime on the library path the rebuilt library refuses device GPU with Baku's usual error, so it
+changes nothing for machines without an AMD card. Not tested: AMD's ray-tracing add-on
+(HIP-RT, left off), and NVIDIA rendering on the rebuilt library. The build tree takes 11 GB on the PC, of which 1 GB
+(`install/`) is needed to run; the PC's home disk is at 99% with 35 GB free. The owner raised it with Baku's authors on 12 Dec 2026:
+[anomalyco/baku#146](https://github.com/anomalyco/baku/issues/146).
+
+Not done: a whole clip in Cycles (it needs `blender_render.py`, the stock-Blender renderer, brought up to date with
+the new field and fuel; it has still never been run); denoising on the card; detector or camera-fit scores on Cycles
+frames. The unpacked package also holds maths libraries Blender does not need (about 6 GB that could be trimmed).
+
+### Robots that ride the bumps and touch things
+
+Asked for by the owner after watching the Cycles clip. Three additions to `build_job.py`, all on by default:
+
+**Riding the bumps** (`ride_sim.py`, off with `--flat`). The track still says where a robot is on the floor plan; its
+height, pitch and roll are simulated as a rigid body on four sprung tyres, with the underside of the chassis and the
+bottom edge of the bumpers scraping the ridge. A robot climbs the 15 degree ramp nose up, tips over the ridge and
+bounces a little when it lands. The truth file carries `z`, `pitch` and `roll` for every robot and frame, and the
+bumper point and boxes are computed from the tilted robot. In the autonomous clip of qm22, 3683 sits on the red ramp
+for the whole clip (3.2 in up, pitch to 11 degrees) and 5409 crosses the far blue bump (5.1 in up, pitch to 18
+degrees). Not modelled: drive forces, so a robot never slows, slips or gets stuck on a bump.
+
+**Contact** (`contact_sim.py`, off with `--no-contact`). Robots are their square bumper outline; hubs, trench bases
+and tower uprights are rectangles on the floor plan. Each robot chases its track at up to 20 ft/s and anything
+overlapping is pushed apart along the shortest way out, so bumpers press against structures and each other instead of
+passing through. The raw tracks of the qm22 autonomous clip overlap a great deal (frames of 604 with an overlap:
+4308/3683 603, 3683/red hub 596, 11227/blue hub 398, 8089/red trench base 169, 8089/red tower upright 89, 5409/blue hub
+62, 4308/red hub 9); after the pass none remain. The furthest a robot is moved off its track is 2.06 ft (3683) and
+1.81 ft (8089). A robot whose path goes under a trench arm is built low enough to fit. Not modelled: bouncing, turning
+on impact, and tall robot bodies against the hub's funnel or net.
+
+Those overlaps say something about the real tracks, not only the simulation: a robot standing on a bump is placed too
+far from the camera because the pipeline assumes the flat floor (Claude's reading; not confirmed), which is how 3683's
+track comes to sit inside the red hub for 596 frames.
+
+**A track that is not a robot** (`--exclude-slots B2`). The pipeline always builds six tracks and hands out all six
+scheduled team numbers. In qm22 only five robots are on the field: the owner saw 6725 in the simulated clip where no
+robot is, and the main session confirmed its track is a phantom (detected in 12% of frames; the other five are
+detected in 77% to 87%). `build_job.py` now prints each track's detected share, flags any under 20%, and leaves out
+the slots named with `--exclude-slots`. The fix in the pipeline itself is the main session's.
+
+**The clip with all three** (`data/work/synth_20261212/auto2/auto_qm22_contact_over_real.mp4`, git-ignored; still the
+box robots and the hand-built field) scores as follows with the same checks, made by Claude: detector recall 0.753 of
+2,892 robot views (blue 0.919, red 0.639) with no false alarms, against 0.557 of 3,491 for the clip before; bumper
+point error on the floor median 0.79 ft; camera fit without picks 4.3 ft from the true camera, floor error median
+0.105 ft. The two clips are not a like-for-like test of the detector: this one has five robots instead of six and
+robots no longer overlap each other.
+
+### Robots from the photo library, the field from FIRST's CAD
+
+Asked for by the owner: make the robots look like the real ones, using the robot photo library, and use the CAD for
+the field; test stills first, no full video until it looks right. Both are in, and both are test stills only so far.
+
+**Robots** (`robot_kit.py`, the default; `--robots boxes` gives the old ones). Claude looked through each team's photos
+in `data/dashboard/library/<event>/<team>/` (read only) and wrote a profile per team: how tall it is, what stands on
+the drive base, and the colours that stand out. A robot is then built from a small kit of parts: bumpers with numbers,
+drive base and wheels, dark mechanism blocks with belt loops and rollers, clear hoppers stacked with fuel, tube cages,
+panels, a turret, light strips.
+
+| Team | Photos looked at | Built as |
+|---|---|---|
+| 5409 | 23 | black mechanism tower with orange belts; big clear hopper of fuel reaching past the bumper |
+| 11227 | 22 | tall black block with a yellow belt loop each side in an aluminium frame; clear fuel basket folded out |
+| 3683 | 21 | low open aluminium frame, wide clear basket of fuel, white card on the side, pink light strip |
+| 4308 | 16 | low and flat: clear cover over a white deck with fuel under it, small dark turret |
+| 8089 | 8 | red tube cage, white lower panels, dark mesh above, orange roller along one top edge, fuel inside |
+
+Sizes are read off the pictures by eye against the bumper, not measured, and the mechanisms are stand-in shapes: at
+broadcast size each robot is recognisably the right kind of machine in the right colours, not a copy.
+`robot_compare.py` puts simulated crops beside library photos (compared by Claude; the sheet is git-ignored because it
+shows real photos). A team with no profile gets one of these layouts with sizes and accent colours varied. Headings are
+still invented, so a hopper may face the wrong way. Not tried: pasting the photos themselves onto the robots as
+textures (they are about 130 px across and include whatever stood behind the robot).
+
+**Field from the CAD** (`build_job.py --cad <file on the PC>`). Blender cannot read STEP, so `step_to_glb.py` converts
+FIRST's file with OpenCascade. That needs the `cadquery-ocp` package (8.0.1.1 from PyPI, Apache-2.0, 63 MB download),
+which the owner approved; it lives in its own environment at `data/work/synth_tools/cadenv` (895 MB, git-ignored), not
+in the project's. The conversion takes 8 seconds and writes a 16 MB `.glb` beside the download on the NAS
+(`field_assets_2026/converted/rebuilt-field_d1.5mm.glb`). The CAD holds 6,186 part uses and 5.2 million triangles; 3.1
+million of those are rivets, bolts, nuts and cable ties, which are left out along with the tape, carpet and staged fuel,
+leaving 1,818 part uses and 2.1 million triangles. The CAD's origin is the centre of the field with red toward -x, so
+it is turned half a turn into this project's frame; it then lines up with the tags, lines and bumps of the hand-built
+model without any adjustment (the hub faces sit at exactly 47 in / 2).
+
+`baku_render.js` imports the file (Baku has Blender's glTF importer), joins it into one object so a clip's two passes
+stay cheap, and gives the CAD's flat colours usable surfaces: clear parts become polycarbonate, mid greys become
+aluminium, the CAD's pure red and blue become the red and blue already matched to the Waterloo picture, the hub's net
+and funnel become nearly invisible and the hub's top is lit in alliance colour as it is in the picture. Kept from the
+hand-built model, because the CAD has no pictures on it: the floor and its lines, the tag images, the teal graphic on
+the hubs (now with its word), the signs on top of the alliance walls, the fuel waiting in the outposts, and the venue.
+238 of the 396 hand-built parts drop out. Colour choices were made by Claude against one real frame.
+
+Cost, measured on four stills: building the scene takes 37 s instead of under 1 s (22 s of it the import), and a
+frame takes 3.7 s plus 0.7 s for the ID pass, against 1.9 s plus 0.2 s with the hand-built field (Cycles on the card,
+16 samples), so the autonomous clip would take about 45 minutes instead of 20 (estimated from those stills). Not
+done: a whole clip with the CAD field, scores on CAD-field frames, the overlay check against the CAD, and EEVEE with the
+CAD field. `contact_sim.py` and `ride_sim.py` still use the hand-built dimensions for what a robot can touch or climb.
+
+The CAD is FIRST's, with no licence shown and its drawings marked proprietary, so the converted file stays on the NAS
+and stills rendered from it stay out of the repo and off the public site.
+
+### Launched fuel that scores, and the look items of 12 December
+
+Asked for by the owner after the stills above. Checked on half-size test stills only (`"percentage": 50`; no clip was
+rendered with these changes). All checks below were made by Claude.
+
+**Launched fuel** (`shot_sim.py`). Before, a launched ball followed a fixed arc and was hidden when it reached the top
+of the hub. Now each launch the real match's export lists becomes a ball that is simulated in three dimensions, 8 steps
+per frame, from the start of the match:
+
+- A launch the export calls a shot at the alliance's own hub is aimed at the middle of that hub's opening with an
+  aiming error of about 6 in; any other launch is aimed at the spot where the real track ended (skipped if that is
+  outside the field). Flight time is the real one, lengthened where a ball could not otherwise come down into the
+  funnel; a human player's throw starts 5.9 ft up, outside the field.
+- Flight has gravity and air drag. Balls bounce off the carpet and bumps, guardrails, alliance walls, the outside of
+  a hub and each other; the net (one sheet across the back, one down each side under the slanted poles) takes most
+  of a ball's speed.
+- The hub's funnel is a cone from the rim to the throat. A ball through the throat drops down the chute onto the
+  sloping ramp, rolls to the neutral-zone side, is carried through one of four lanes at 5.2 ft/s and leaves over a
+  lip 30 in above the carpet. Inside sizes are from FIRST's CAD part boxes; the roller speed is an estimate.
+- Once a ball rolls on the flat carpet it joins the floor fuel (`fuel_sim.py` now accepts balls that arrive already
+  rolling), so robots can push or collect it.
+
+Autonomous of qualification 22, one seed: 63 of the export's 75 launches used (12 skipped as ending outside the
+field), 43 aimed at a
+hub, 36 went in, 35 were back out on the carpet by the last frame and 1 was still inside; time inside the hub 0.17 to
+1.27 s (median 0.43 s); scored balls came to rest 3.9 to 9.4 ft from the centre of their hub, in the neutral zone;
+3 balls ended outside the field; launch speed median 24 ft/s, fastest 31 ft/s; highest point 12.4 ft; none got stuck.
+Not compared with the real match's ball paths or scoring count: the numbers describe the simulation only.
+The truth file gives every launched ball's position and state (flight, in_hub, floor, outside) per frame, and per
+launch the frames it scored, left the hub and joined the floor fuel.
+
+**The look.**
+
+| Item | What changed |
+|---|---|
+| Net behind the hubs | The CAD's net part is decorative and does not hang like the real one; it is left out. Three sheets are drawn instead (back and two sides), with a diamond mesh material: 0.4 in black cord on a 1.6 in cell, open between the cords. Against a dark background the net hardly shows, as on the real field |
+| Hub lights | On while that hub is active, from the export's `hub_active_by_period` and `shift_changes`; off, the panels are plain grey-white. Both hubs are active for all of autonomous, so the dark state was only looked at with the renderer's `hub_off` test switch |
+| Team number displays, timer, light stacks | Rebuilt on 12 December (evening) from FIRST's Field Manual, section 3.4.4.2 and figures 3-10 to 3-12 and 3-16; the public CAD and the game manual give no position or size for them. Each station has a team sign hung under the top rail at the drivers' left end, on the drivers' side of the clear sheet, showing its team number from the official schedule in the alliance colour; a light stack hangs at the middle of the station (two alliance lamps lit, the amber stop lamp dark); station 2 also has the match timer at its other end, beside the tower, in white, counting down the period (00:20 to 00:00 in autonomous, then the teleop time). Sizes scaled off the figures against the 72 in station: sign and timer 16 in wide and 7.5 in tall, centres 20 in either side of the station's middle, top edge 76 in above the carpet. Station 1 is on the drivers' left (figure 3-16), so from the stands the order along the red wall, far to near, is 1, 2, tower, 3. Checked by Claude against the real 7 s frame: the lit displays sit in the same places along both walls. The digits are Blender's plain font, not the sign's dot pattern |
+| Carpet | Mottled colour (patches, scuffs about 2 in across, grain under 1 in) and a pile bump. Measured on the 7 s still against the real frame, clean patches: fine contrast 4.0 against 6.4 grey levels, patch contrast 5.1 against 4.4, brightness 117 to 127 against 126 to 129 |
+| Tape | The two black lines beside the fuel block now run guardrail to guardrail, as at Waterloo (they were 206 in long) |
+| Printed graphics | `field_art.py` makes three textures: the game graphic on the tower wall (40 x 33 in, top edge 76 in up), the same graphic in its wide form on the two side panels of each hub (bottom edge following the bump's ridge), and the sponsor band of each driver station (70 x 6 in, CAD part GE-26901). The word REBUILT and "presented by" are FIRST's logo file as it is; the block icon and the sponsor band are flattened out of FIRST's photo `red-alliance-wall.jpg` (the logo pack draws the block at a different angle from the field's print); the aqua field and dashed border are drawn to the layout measured on FIRST's photos. The hub panel was measured on `full-field-high4.jpg` flattened with the panel's two tags as the ruler, and the word came out at the logo file's proportions, which checks the measurement. Without FIRST's files (`--art ''`) the plain stand-ins are drawn instead |
+| Driver station sheet | The CAD's clear sheet rendered milky; it is now nearly invisible, as in the video, so the displays behind it show |
+
+Cost at half size (1579 x 548 before the lens warp, upscaled to 1920 x 540 by `finish.py`): 1.43 s a frame for the
+picture and 0.62 s for the ID pass, against 3.7 s and 0.69 s at full size; scene build 38 s as before. A 602-frame
+clip would take about 25 minutes instead of about 50. Fine detail (carpet grain, the net's mesh, bumper numbers) is
+softer at half size.
+
+### Render speed: what was slow, and what fixed it
+
+Measured on the PC (Cycles on the RX 9070 XT, the autonomous clip `auto4`, two-thirds size = 2116 x 734, with the ID
+pass). The owner noticed the card's load came in spikes: it was busy about half of each frame and waited on one
+processor thread for the rest.
+
+| Setup | Picture | ID mask | Scene builds per clip |
+|---|---|---|---|
+| As first run: one render call per frame, 16 samples | 1.95 s | 0.62 s | one per 100 frames (38 s each) |
+| CAD mesh made an instance, each pass rendered as animation, 16 samples | 1.48 s | 0.15 s | 1 |
+| The same at 8 samples, light-giving CAD parts in a mesh of their own | 0.95 s | 0.14 s | 1 |
+
+The 602-frame autonomous clip took 16 min 49 s with the second setup (it would have been about 31 min with the first).
+
+What was wrong, found with `perf` on the render process (over half the processor samples in the ID pass were in
+Cycles' `BVHObjectBinning`):
+
+- **The whole CAD went into the scene's ray-search tree, which was rebuilt every frame.** This Baku build traces with
+  Cycles' own tree (BVH2), not AMD's hardware ray tracing. A mesh used by one object has its position baked in and its
+  triangles put straight into the top-level tree, and that tree is built again whenever anything moves: 2.1 million
+  CAD triangles, every frame, in both passes. `"cad_twin": true` gives the CAD mesh a second user (a speck 500 m under
+  the floor), which makes it an instance with a tree of its own, built once.
+- **One render call per frame threw the loaded data away each time.** With one call per frame the CAD cost 0.43 s on
+  every call even when nothing had changed (0.59 s with the CAD, 0.16 s with it hidden), with "persistent data" on or
+  off, through Baku's `render.frame` or Blender's own operator. Rendered as an animation the same frames keep their
+  data. `"order": "sequence"` renders every beauty picture, then every ID picture, each as animation renders
+  (`bpy.ops.render.render` with `animation`); what the script used to set frame by frame is keyed instead (flight
+  balls and collected floor fuel: `hide_render` keys), and a run of frames ends where the script still has to change
+  something by hand (the timer's digits, a hub's lights), about once a second. Pictures come out named by Blender
+  frame (`beauty_b00101.png`) and `finish.py` renames them to the frame's index.
+- **The scene was rebuilt every 100 frames** because one Baku script run was thought to be limited to 2,000,000 live
+  objects. That is a default, not a limit: `ba script --max_objects N --max_heap_mb N`. Both shell scripts now raise
+  it, and a clip is one run. (A whole match's job file, 43 MB, needs the raised limit even for stills.)
+
+Checked, by Claude: against the first setup the ID masks are identical pixel for pixel (8 frames), and the pictures
+differ by 0.5 brightness levels on average, the visible part being thin lines along the tower panel's edges where
+two surfaces lie 12 mm apart. Two renders of an unchanged setup differ by 0.05.
+
+Tried and found to change nothing: handing the device, size and samples to each call as overrides or setting them on
+the scene; "persistent data" on its own; rendering in one tile; PNG compression 0; the instance trick without the
+animation render.
+
+**Samples.** Six frames at each setting against a 256-sample render of the same frames (mean difference in brightness
+levels, 0 to 255): 16 samples 1.60 at 1.51 s; 12 samples 1.77 at 1.24 s; 8 samples 1.96 at 0.97 s. Turning the light
+tree off saves about 0.2 s a frame but costs more quality than it saves time (16 samples without it: 1.92 at 1.30 s),
+so it stays on. Side by side at twice size, 8 and 16 samples could not be told apart by Claude; the full match below
+was rendered at 8. The stills the owner approved were 16 samples.
+
+Not done: the mask from the same render as the picture (Cycles' Object Index pass; it would drop the 0.14 s ID pass
+but the mask would be taken at one jittered sample, not at pixel centres); Baku rebuilt with AMD's hardware ray tracing
+(HIP-RT; needs a download the owner has not been asked about); a second Baku session on the same card. A sub-agent's
+survey of these and more, with sources, is in the shared notes folder as `render-speed-research.md`.
+
+**A whole match.** Qualification 75 of the Ontario championship's second field (`2026oncmp2_qm75`), match start to
+match end: 4,943 frames, 1,346 objects, 445 launches, the event's one stored camera fit (from qualification 27),
+picture 1907 x 779 before the lens warp. One scene build (125 s; the 43 MB job takes longer to lay out than the
+autonomous clip's), then 168 animation runs per pass: 0.76 s a picture and 0.12 s a mask on average, 75 minutes in
+all, 4.9 GB of raw frames. The frames with a hub dark came out as the job asks (red 1,512, blue 1,507). Team 9098 has
+no photos in the library and is drawn as the generic robot. The render and its finished frames are on the NAS under
+`synthetic_20261212/cmp2_qm75/render_match720` (the job's `render_match720` is a link to it).
+
+**A slimmer CAD.** With its tree built once, the CAD's triangle count no longer costs time per frame, so this was not
+taken further. What exists: `step_to_glb.py --deflection-mm 3 --angle 2.5` gives 764,000 triangles instead of 2.1
+million (`rebuilt-field_d3mm_a2.5.glb` on the NAS, not rendered), and `cad_cull.py` with the renderer's `cad_probe`
+mode finds the parts the event's camera never sees (written, not run).
+
+### Limits of this round
+
+- Robots are built from a kit of stand-in parts per team (above), not from real robot models; headings are invented.
+- Colours are matched by eye to one venue. No printed colour values exist beyond powder-coat names.
+- The hub's lights follow the export's active periods, on or off; the real ones also flash and change near the end of
+  a period, which is not drawn.
+- Launched fuel does not hit robots, trenches, towers or outposts, has no spin, and meets floor fuel only once it is
+  rolling. 5 of the 63 autonomous launches are ones the export gives to the track that is left out (B2), so those
+  balls start where no robot is drawn. 35 are human-player throws, which start outside the field with nobody there.
+- The starting fuel block is still a neat grid, and a driven-through pile keeps its rows; the real one is tumbled.
+- The team signs, timer and light stacks are placed from the Field Manual's figures, not from a dimensioned drawing:
+  position and size are good to about an inch or two. The signs' backs (what the drivers see), the stack lights'
+  blinking states and the hub lights' warning pulse are not drawn. `cv_render.py` was not updated for the picture
+  panels and was not re-run.
+- FIRST shows no licence for the logo pack, photos or manuals, and its brand rules limit logo use: the textures and
+  every still or clip rendered with them stay private (job folders under `data/work`, never the repo or the site).
+- The hub's glow does not match the real hub (the owner's note, 12 December): to be fixed against real pictures, and
+  shown as stills before it goes into a clip.
+- FIRST's evergreen field drawings (109 pages, read with `pdf_read.swift`) cover the perimeter parts and say nothing
+  about the team signs, timer or stack lights; the top rail's 15 holes at 4 in agree with the Field Manual's "8th hole
+  from either side" for the stack light.
+- People, the crowd, the score bar and the hub close-up views are not simulated.
+- EEVEE's shadow buffer still overflows, so some shadows are missing. Cycles does not have this problem.
+- Headings are still invented, so a robot's mechanisms may face the wrong way.
+
+## Recommended plan for the new game
+
+Effort figures are my estimates, not measurements. Compute figures come from the timings above.
+
+1. **Before kickoff (about half a day).** Move the warp and truth step onto the PC so a whole match never crosses the
+   network as PNGs; fix the shadow buffer overflow; render one full 2026 match as a rehearsal (about 1.9 hours of PC
+   time at the measured 1.42 s a frame) and run the launch finder and tracker on it.
+2. **Kickoff day (half a day to a day).** Write the new `field_geometry.py` from the manual and drawings, which the
+   pipeline needs anyway, and the matching `field_scene()` (about 60 lines today). The 12 fitted 2026 cameras can be
+   reused, since venues tend to mount the camera in the same place.
+3. **Same day (minutes of PC time).** Render 24 stills per camera (33 s each, about 7 minutes for all 12) and run
+   the camera-fit check. This proves the new field model, tag map and landmarks before any broadcast exists.
+4. **First week (one to two days).** Robots: either better models (frame, wheels, intake, mechanisms) or real 2026
+   robot crops pasted onto Blender-rendered frames of the new field. The second is quicker and the detector already
+   treats pasted crops as real; the combination has not been tried. Game-piece motion needs new rules per game.
+5. **When the first real event streams,** compare simulated and real frames from the same venue and retune.
+
+Open choices for the owner: whether a training experiment on simulated frames is worth a GPU slot; whether stock
+Blender 4.5.9 on the PC (1.2 GB) should be removed now that Baku does the work.
+
+## Running it
+
+```sh
+J=data/work/synth_20261212/spike1
+uv run python experiments/synthetic/build_job.py --match 2026onwat_qm22 --stills 24 --out $J
+uv run python experiments/synthetic/cv_render.py --job $J --mode full
+uv run python experiments/synthetic/finish.py --job $J --render render_cvflat_full
+uv run python experiments/synthetic/score.py --frames $J/render_cvflat_full/final --picks none
+# Baku on the PC, EEVEE on the graphics card (both refuse when a game is running there):
+uv run python experiments/synthetic/build_job.py --match 2026onwat_qm22 --clip 278:880 --out data/work/synth_20261212/auto1
+experiments/synthetic/render_on_pc.sh auto1 t1 '{"frames":[0,300,600],"exposure":-5}'     # a few stills
+experiments/synthetic/render_clip_on_pc.sh auto1 full '{"exposure":-5}'                   # the whole clip + video
+uv run python experiments/synthetic/overlay_check.py --job data/work/synth_20261212/auto1  # model over the real picture
+# Add "mode":"composite" for robots only, and finish.py --background <real empty-field picture>.
+# build_job.py --field v1 gives the first round's plain field.
+# Cycles on the AMD card, a track left out, and the field from FIRST's CAD (convert once, on the Mac):
+#   data/work/synth_tools/cadenv/bin/python -I experiments/synthetic/step_to_glb.py <in.step> <out.glb>
+#   build_job.py ... --exclude-slots B2 --cad "<the NAS as the PC mounts it>/FRC Match Tracker Data/field_assets_2026/converted/rebuilt-field_d1.5mm.glb"
+#   BA_ON_PC='$HOME/frc-synth/tools/ba-hip' experiments/synthetic/render_on_pc.sh auto3 cadtest \
+#     '{"engine":"CYCLES","device":"GPU","samples":16,"exposure":-5,"cycles":{"denoising_use_gpu":true},"frames":[199,560],"save":false}'
+#   uv run python experiments/synthetic/robot_compare.py --final $J/render_cadtest/final --out $J/robots_vs_library.jpg
+# A whole clip, the fast way (section 8, render speed): 0.95 s a picture and 0.14 s a mask at two-thirds size
+#   VIDEO_WIDTH=1280 BA_ON_PC='$HOME/frc-synth/tools/ba-hip' experiments/synthetic/render_clip_on_pc.sh auto4 clip \
+#     '{"engine":"CYCLES","device":"GPU","samples":8,"exposure":-5,"cycles":{"denoising_use_gpu":true},"percentage":67,"save":false,"order":"sequence","cad_twin":true,"cad_split":true}'
+#   uv run python experiments/synthetic/render_diff.py $J/render_a $J/render_b      # are two renders the same?
+# Half-size stills for quick looks: add "percentage":50 to the params; "hub_off":["blue"] shows a hub with its lights off.
+# Stock Blender (not run): blender -b --factory-startup -P blender_render.py -- --job <job dir> --engine CYCLES
+```
