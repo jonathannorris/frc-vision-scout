@@ -225,7 +225,9 @@ flowchart TD
 ```
 
 - `auto` runs the tracker inside the stage only when no earlier tracks are found. `always` does it every time.
-  Empty or `0` skips end views without tracks, as before. It is off by default.
+  Empty or `0` skips end views without tracks, as before. It is off in the code. Since 13 Dec 2026 `auto` is a
+  default of the batch runner and the single-match command (`identity.PIPELINE_DEFAULTS`); set
+  `FRC_IDENTITY_END_PRETRACK=` (empty) to turn it off there.
 - The stage writes an interim `auto_reads.json` and `tracks.csv` for this. The track stage overwrites both, as it
   always does after identify.
 
@@ -253,10 +255,54 @@ Cost:
 - The six-match timings ran while a low-priority tracker job used the CPU, so they may be a little high. Seven
   matches are a small sample.
 
-Recommendation: make `FRC_IDENTITY_END_PRETRACK=auto` a default for new events. It costs nothing on a match that
-already has tracks, and on a new match it buys back the end views for about 13 s to 24 s. It is not a default yet;
-that is the owner's call. It was not tested through the batch runner. Tables:
-`data/work/exp23_reader_fast_20261213/tables/V_pretrack_*.csv`.
+It costs nothing on a match that already has tracks, and on a new match it buys back the end views for about 13 s
+to 24 s. Tables: `data/work/exp23_reader_fast_20261213/tables/V_pretrack_*.csv`.
+
+#### Through the batch runner on six brand-new matches (13 Dec 2026, experiment 24)
+
+`auto` is now a default of the batch runner and the single-match command. Before that, the same six matches were
+run through `batch run --identity` as if seen for the first time: scratch folders holding only what `batch prepare`
+writes (`match.json`) and the camera calibration. Four matches reused the calibration of the same hand-fitted match
+as on the site (the batch's own reuse check passed, worst tag error 0.19 px to 0.30 px). The other two have their
+own approved automatic fit, which was copied in. No tracks, reads, detections, tracker caches or checked list were
+there. The variable was not set, so the default applied. Adapter and end views on, margin 10.
+
+```mermaid
+flowchart TD
+  prep["batch prepare: match.json"] --> pre["precheck, overlay, calibration reuse"]
+  pre --> det["detect (GPU process)"]
+  det --> idf["identify: main view, tracker inside, end views (GPU process)"]
+  idf --> post["track, shots, fuel, figures, export (CPU workers)"]
+```
+
+| Measure | Batch run, six brand-new matches |
+|---|---|
+| End views read | 6 of 6 matches; 1,903 reads pass the margin (site 1,926; experiment 23 1,931) |
+| Main-view reads | 806 (the site's 1,628 are from every 10th frame; experiment 23 also 806) |
+| Detections | byte-identical to the site in 4 of 6; the other two have the same rows |
+| Agreement with the site's tracks, n 5,686 robot-seconds | 99.17% (5,639); lowest match 96.4% |
+| Agreement with experiment 23's two-step tracks, same n | 99.35% |
+| Teams moved to another robot | 0 |
+| Flagged matches and batch verdicts | the same 2 of 6 flagged; 6 of 6 verdicts the same as the site |
+| Truth set, four matches (labels by Claude agents): readable moments right | 124 of 126, the same as the site |
+| Experiment 19 moments (judged by a Claude agent), one match | 12 of 12 right, the same as the site |
+| Alliances with a team that did not play | 0 of 2 emptied, both flagged `possible_no_show` (see below) |
+
+The two teams that did not play are in the checked list on the site. Without it the rule alone flags the alliance
+instead of emptying the slot: three red robots were seen together in 1.7% and 1.3% of match frames, above the 1.0%
+line. The site's records say the same ("the no-show rule alone gives 'flag'"), so this is the rule working as
+designed on a new match, not a fault of the new default. In one of the two matches the flagged team and a team
+that played swapped slots, which explains the lowest match agreement. With the checked list added and the batch
+re-run from the tracker on, both slots were emptied with the same team as on the site, and agreement was 99.87%
+and 100%. One match then lost a blue `conflicting_reads` flag the site has, as in experiment 23.
+
+Cost, from the batch's own status files: the tracker inside identify took 15.3 s to 27.9 s per match (mean 19.4 s).
+Identify took 72 s to 97 s (mean 85.6 s), detect 18 s to 23 s. The six matches took 800 s from start to finish
+with three CPU workers, about 133 s per match. The single GPU process (detect then identify, one match after
+another) was busy for 640 s of that and set the pace; the tracker inside identify used 117 s of it while the card
+sat idle. That is about 18% of the GPU process's time. It does not matter for matches arriving one by one at an
+event. For a whole-season rerun it is the first thing to move out of the GPU process. Tables:
+`data/work/exp24_fresh_batch_20261213/tables/F_*.csv`.
 
 ## Why number reading is not the long-term direction
 

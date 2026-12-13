@@ -26,7 +26,8 @@ Stages per match (status in data/out/<match>/status.json, one record per stage):
                detect_band, else from the calibration (detect.band_rows)
   identify     OPT-IN (--identity or FRC_IDENTITY_AUTO=1): automatic team reads (identity.py) in the same GPU process
                right after the match's detect; reader defaults where unset from identity.PIPELINE_DEFAULTS (few4,
-               FAST 1, merged adapter, main view every 20th frame, tied end-view crops only); track then uses the reads
+               FAST 1, merged adapter, main view every 20th frame, tied end-view crops only, and on a match without
+               tracks the tracker runs inside the stage so end views are read: END_PRETRACK auto); track then uses the reads
                (identity.json). Needs `transformers` and the TrOCR model in the Hugging Face cache (HF_HOME; offline)
   track, shots, fuel   as `frc-vision-scout run`
   figures      render.py figures only (no review.mp4)
@@ -1710,7 +1711,8 @@ def main(argv=None) -> int:
         os.environ["FRC_IDENTITY_AUTO"] = "1"
     if a.cmd == "run" and identity_enabled():
         # reader defaults where not set (identity.PIPELINE_DEFAULTS: windows few4, FAST 1, threads 4, merged adapter,
-        # main view every 20th frame, tied end-view crops only; experiment 23, 2026-12-13)
+        # main view every 20th frame, tied end-view crops only; experiment 23, 2026-12-13; END_PRETRACK auto,
+        # experiment 24, 2026-12-13)
         from .identity import apply_pipeline_defaults
 
         apply_pipeline_defaults()

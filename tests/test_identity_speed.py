@@ -42,8 +42,30 @@ def test_pipeline_defaults_new_values(clean_env):
     added = I.apply_pipeline_defaults()
     s = I.settings()
     assert (s["step"], s["fast"], s["merge_adapter"], s["end_tied"]) == (20, 1, 1, 1)
+    assert s["end_pretrack"] == "auto"    # end views on a brand-new match (experiment 24)
     for k in added:
         os.environ.pop(k)
+
+
+def test_pipeline_defaults_pretrack_can_be_turned_off(clean_env):
+    clean_env.setenv("FRC_IDENTITY_END_PRETRACK", "")    # empty counts as set: off, as before experiment 24
+    added = I.apply_pipeline_defaults()
+    assert "FRC_IDENTITY_END_PRETRACK" not in added
+    assert I.settings()["end_pretrack"] == ""
+    clean_env.setenv("FRC_IDENTITY_END_PRETRACK", "0")
+    assert I.settings()["end_pretrack"] == ""
+    for k in added:
+        os.environ.pop(k)
+
+
+def test_pretrack_auto_runs_only_without_tracks(clean_env, monkeypatch, tmp_path):
+    """auto: the tracker runs inside identify only when identity_endview.tracks_path finds no tracks.csv."""
+    monkeypatch.setattr(IE, "out_dir", lambda m: tmp_path / m)
+    s = dict(I.DEFAULTS, endview_tracks="", end_pretrack="auto")
+    (tmp_path / "m1").mkdir()
+    assert IE.tracks_path("m1", s) is None              # fresh match: pretrack would run
+    (tmp_path / "m1" / "tracks.csv").write_text("frame\n")
+    assert IE.tracks_path("m1", s) == tmp_path / "m1" / "tracks.csv"   # earlier tracks: used as before
 
 
 def test_pretrack_values(clean_env):

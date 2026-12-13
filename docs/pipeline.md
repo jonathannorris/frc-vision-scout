@@ -339,20 +339,25 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
     `end_crops.csv` gains a column `tied`.
   - `FRC_IDENTITY_END_PRETRACK`: what end views do on a match without earlier tracks. `auto` runs the tracker inside
     the stage on this run's main-view reads and ties the end-view crops to those tracks; `always` does that even
-    when earlier tracks exist; empty or `0` skips end views without tracks, as before. Off by default everywhere
-    (see [identity.md](identity.md#end-views-on-a-brand-new-match-13-dec-2026)).
+    when earlier tracks exist; empty or `0` skips end views without tracks, as before. Off in the code; `auto` is a
+    default of the batch runner and the single-match command since 13 Dec 2026 (see below and
+    [identity.md](identity.md#end-views-on-a-brand-new-match-13-dec-2026)).
 - Defaults of the batch runner and of the single-match command: `identity.PIPELINE_DEFAULTS` in
   `src/frc_vision_scout/identity.py` holds them, and `identity.apply_pipeline_defaults()` puts each one into the
   environment only when the variable is not set at all. `batch.main` calls it for `batch run` with identity on;
   `cli.main` calls it for `frc-vision-scout identify` and for `run` with identity on. The values: windows `few4`,
   `FRC_IDENTITY_FAST=1`, `FRC_IDENTITY_THREADS=4`, `FRC_IDENTITY_MERGE_ADAPTER=1`, `FRC_IDENTITY_STEP=20`,
-  `FRC_IDENTITY_END_TIED=1`. To keep an old value, set the variable explicitly (for example `FRC_IDENTITY_STEP=10`);
-  an empty value means the code default. `python -m frc_vision_scout.identity` and direct calls of `identity.run`
-  use the code defaults. The adapter (`FRC_IDENTITY_ADAPTER`) and end views (`FRC_IDENTITY_ENDVIEW`) stay opt-in:
-  the merge and tie switches change nothing without them. `FRC_IDENTITY_END_PRETRACK` is not among the defaults.
+  `FRC_IDENTITY_END_TIED=1`, `FRC_IDENTITY_END_PRETRACK=auto`. To keep an old value, set the variable explicitly
+  (for example `FRC_IDENTITY_STEP=10`); an empty value means the code default (so `FRC_IDENTITY_END_PRETRACK=`
+  skips end views on a match without tracks, as before). `python -m frc_vision_scout.identity` and direct calls of
+  `identity.run` use the code defaults. The adapter (`FRC_IDENTITY_ADAPTER`) and end views (`FRC_IDENTITY_ENDVIEW`)
+  stay opt-in: the merge, tie and pretrack switches change nothing without them.
   Measured on 30 matches with adapter and end views on: 60.9 s per match against 164.8 s for the site run, 99.4% of
   robot-seconds within 3.3 ft (1.0 m) of the site's tracks, no truth moment changed
-  ([identity.md](identity.md#measured-on-the-gpu-13-dec-2026-experiment-23)).
+  ([identity.md](identity.md#measured-on-the-gpu-13-dec-2026-experiment-23)). `END_PRETRACK=auto` was checked
+  through the batch runner on six matches run as brand new: end views read in all six, 99.2% of robot-seconds
+  within 3.3 ft (1.0 m) of the site's tracks
+  ([identity.md](identity.md#through-the-batch-runner-on-six-brand-new-matches-13-dec-2026-experiment-24)).
 - Timing log (`auto_reads.json` `timing_s`): `total`, `decode_and_crop`, `model_load_s` (0 when the model was
   already loaded by an earlier match in the same process; it was called `model_load_first_match` and repeated the
   first load on every match), `score_wall_s`, `model_calls_s`, `preprocess_cpu_s` (only the CPU work of preparing

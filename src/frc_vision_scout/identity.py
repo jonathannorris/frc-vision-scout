@@ -103,9 +103,12 @@ DEFAULTS = {"step": 10, "windows": "all", "min_conf": 0.3, "min_box_w": 0.0, "ma
             "adapter": "", "endview": 0, "end_margin": None, "endview_tracks": "",
             "merge_adapter": 0, "end_tied": 0, "end_pretrack": ""}
 # Defaults of the batch runner and the single-match command when identity is on (apply_pipeline_defaults); the
-# code's own defaults above stay the old values. Experiment 23 (2026-12-13) measured the last three on real runs.
+# code's own defaults above stay the old values. Experiment 23 (2026-12-13) measured MERGE_ADAPTER, STEP and END_TIED
+# on real runs; experiment 24 (2026-12-13) added END_PRETRACK=auto after a fresh-match check through the batch runner
+# (end views on a brand-new match; nothing changes on a match that already has tracks).
 PIPELINE_DEFAULTS = {"FRC_IDENTITY_WINDOWS": "few4", "FRC_IDENTITY_FAST": "1", "FRC_IDENTITY_THREADS": "4",
-                     "FRC_IDENTITY_MERGE_ADAPTER": "1", "FRC_IDENTITY_STEP": "20", "FRC_IDENTITY_END_TIED": "1"}
+                     "FRC_IDENTITY_MERGE_ADAPTER": "1", "FRC_IDENTITY_STEP": "20", "FRC_IDENTITY_END_TIED": "1",
+                     "FRC_IDENTITY_END_PRETRACK": "auto"}
 
 
 def _flag(v: str) -> int:
