@@ -9,7 +9,7 @@
 // Reads only index.json, the TBA event files, season.json and season_matches.json; never a match's meta.json or
 // frames.json (those load on the match page only).
 import { esc, toFt } from "./data.js";
-import { TBA, teamLink, tbaTeamLink, nickname, teamInfo, eventUrl, fmtDates, offTag, matchKeyLink } from "./tba.js";
+import { TBA, loadTba, teamLink, tbaTeamLink, nickname, teamInfo, eventUrl, fmtDates, offTag, matchKeyLink } from "./tba.js";
 import { loadSeason, loadFigures, seasonTiles, RankTable, official, fin, fx, int, plural, officialCount } from "./home.js";
 
 const $ = (id) => document.getElementById(id);
@@ -407,6 +407,7 @@ export class Search {
   }
 
   update() {
+    if (!this.full) this.full = loadTba(this.app.index).then(() => { this.all = null; if (document.activeElement === this.input) this.update(); });
     const r = this.items = this.results(this.input.value);
     this.list.innerHTML = r.map((x, i) => `<li><a href="${x.href}" data-i="${i}" aria-label="${esc(`${x.kind} ${x.label}${x.sub ? `, ${x.sub}` : ""}`)}"><span class="q-kind">${x.kind}</span> <b>${esc(x.label)}</b> <span class="dim">${esc(x.sub || "")}</span></a></li>`).join("")
       + (this.input.value.trim() && !r.length ? `<li class="q-none dim">Nothing found</li>` : "");

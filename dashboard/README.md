@@ -43,6 +43,10 @@ are its Compare matches tab). A frame link: `#/match/qm31/play/2034`, `#/match/q
   Playoff matches have no ranking points and show none (12 Dec 2026, owner's request).
   On phones (up to 700 px wide) the tab row is 34 px tall and the Field / camera / # row 32 px, below the usual 44 px
   touch size on purpose, to leave the height to the video and the field view (12 Dec 2026, owner's request).
+- **Event files are loaded as needed** (12 Dec 2026): a match page or an event page requests only its own event's
+  `tba/<event>.json`; the home, teams, team and training pages, and the first use of the search box, request the rest
+  (`loadTba(index, keys)` in `js/tba.js`, called from `route()` in `js/app.js`). A first visit to a match page makes 6
+  data requests instead of 16, which matters because every data request runs the hosting Worker.
 - **Team > Matches**: header (number, nickname, location, TBA and Statbotics links), season tiles (matches tracked of
   official, official record and best qualification rank, fuel per match estimate with range and auto, passes and how
   many were seen landing, dead time, distance and top speed, Statbotics EPA with world and district rank), then one

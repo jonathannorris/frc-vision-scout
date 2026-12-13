@@ -45,7 +45,7 @@ class App {
     setStyle(this.field);
     if (!this.index.matches.length) return this.fail("No exported matches. Run: uv run python -m frc_vision_scout.dashboard_export");
     this.matchById = new Map(this.index.matches.map((m) => [m.id, m]));
-    await loadTba(this.index); // TBA data written by the exporter (our own server); missing files are tolerated
+    await loadTba(this.index, []); // TBA data written by the exporter (our own server): none yet, route() loads what each page needs
     for (const h of document.querySelectorAll("[data-help]")) h.onclick = () => $("help").showModal();
     $("warnBtn").onclick = () => { const p = $("warnPanel"); p.classList.toggle("hidden"); $("warnBtn").setAttribute("aria-expanded", String(!p.classList.contains("hidden"))); };
     for (const id of ["mapModeSeg", "mapModeSeg2"]) $(id).onclick = (e) => { const b = e.target.closest("[data-mode]"); if (b) this.setMapMode(b.dataset.mode); };
@@ -97,6 +97,9 @@ class App {
     let [page, arg, tab, at] = parts;
     $("error").classList.add("hidden");
     try {
+      // a match or event page needs one event's TBA file; every other page reads across events (missing files are tolerated)
+      const mEv = page === "match" ? (this.matchById.get(arg) || {}).event_key : null;
+      await loadTba(this.index, page === "match" ? (mEv ? [mEv] : []) : page === "event" ? [arg] : null);
       if (!page || page === "events") await this.page("events", "", () => this.showEventsHome());
       else if (page === "event") await this.page("event", arg, () => this.showEvent(arg, tab));
       else if (page === "teams") await this.page("teamlist", "", () => this.showTeamList());
