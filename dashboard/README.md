@@ -36,7 +36,11 @@ are its Compare matches tab). A frame link: `#/match/qm31/play/2034`, `#/match/q
   event (TBA list, else tracked teams) linking to its team page; **Numbers**: the event's tiles.
 - **Match header**: breadcrumb (Events › event › match), the match's long name, ‹ › previous / next match of the same
   event (tracked matches only), a compact score box (teams with links, official scores, WIN) and the official result
-  line with a TBA link (hidden on phones), then the sub-tabs.
+  line with a TBA link (hidden on phones), then the sub-tabs. In qualification matches each
+  alliance's score is followed by its official ranking points ("4 RP") and three dots for the bonus points in The Blue
+  Alliance's order (Energized, Supercharged, Traversal), filled when earned. The total comes from the event's TBA file;
+  the dots are filled in by `matchHeaderBonus` once the match's `meta.json`, which names the bonuses, has loaded.
+  Playoff matches have no ranking points and show none (12 Dec 2026, owner's request).
 - **Team > Matches**: header (number, nickname, location, TBA and Statbotics links), season tiles (matches tracked of
   official, official record and best qualification rank, fuel per match estimate with range and auto, passes and how
   many were seen landing, dead time, distance and top speed, Statbotics EPA with world and district rank), then one

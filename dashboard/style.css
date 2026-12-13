@@ -600,6 +600,12 @@ a.pn:hover { border-color: var(--text-3); }
 .sb-teams { flex: 1; display: flex; gap: 4px 12px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .sb-score { font-size: 18px; font-variant-numeric: tabular-nums; min-width: 2.4em; text-align: right; }
 .sb-row.w .sb-score, .sb-row.w .sb-teams { font-weight: 750; }
+/* ranking points beside the official score: one dot per bonus point (Energized, Supercharged, Traversal), filled when earned */
+.sb-rp { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; min-width: 4.6em; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sb-rp b { color: var(--text); font-weight: 700; }
+.rp-dots { display: inline-flex; gap: 2px; margin-right: 2px; }
+.rp-dot { width: 6px; height: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--text-2); opacity: 0.6; }
+.rp-dot.on { background: var(--text); box-shadow: none; opacity: 1; }
 .sb-foot { font-size: 12px; color: var(--text-2); padding: 1px 2px 0; }
 .res-r { color: #ff6b6b; } .res-b { color: #6ea8ff; }
 #matchHead .subtabs { margin-bottom: 10px; }

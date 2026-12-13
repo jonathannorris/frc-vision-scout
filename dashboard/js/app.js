@@ -17,7 +17,7 @@ import { AutoView } from "./autoview.js";
 import { robotCard, fuelScale, zoneScale, zoneLegend, drawMiniFields, fieldKey, scoutingTable, allianceTable, teamTable } from "./stats.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./home.js";
-import { EventView, TeamView, TeamListView, Search, matchHeader, teamHeader } from "./pages.js";
+import { EventView, TeamView, TeamListView, Search, matchHeader, matchHeaderBonus, teamHeader } from "./pages.js";
 import { loadTba, teamLink, tbaMark, nickSpan, officialResult, periodComparison, teamEventSummary } from "./tba.js";
 import { TrainingView } from "./training.js";
 import { FieldView } from "./field3d.js";
@@ -167,6 +167,7 @@ class App {
     if (tab === "robots") await this.showRobots(id);
     else if (tab === "auto") await this.showAuto(id, frame);
     else await this.showPlay(id, frame);
+    if (this.matchById.has(id)) loadMeta(id).then((meta) => { if (this.matchId === id) matchHeaderBonus(meta); }).catch(() => {});
   }
 
   showWarnings(metas) {

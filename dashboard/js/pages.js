@@ -193,6 +193,27 @@ export class EventView {
 }
 
 // ------------------------------------------------------------------ match page header (above Playback / Robots / Auto)
+// ranking points beside the official score (qualification matches only; playoffs have none).
+// The three dots are the bonus points in The Blue Alliance's order, filled when earned; they are
+// drawn by matchHeaderBonus once the match's own file, which names the bonuses, has loaded.
+const RP_BONUS = ["Energized", "Supercharged", "Traversal"];
+const hasRp = (rp) => rp !== null && rp !== undefined;
+const rpHtml = (a, rp) => !hasRp(rp) ? "" :
+  `<span class="sb-rp" data-rp="${a}" title="${rp} ranking points"><span class="rp-dots" aria-hidden="true"></span><b>${rp}</b> RP<span class="sr rp-sr"></span></span>`;
+
+export function matchHeaderBonus(meta) {
+  const t = meta && meta.tba;
+  for (const a of ["red", "blue"]) {
+    const el = document.querySelector(`#matchHead .sb-rp[data-rp="${a}"]`), x = t && t[a];
+    if (!el || !x || !hasRp(x.rp) || !Array.isArray(x.bonus_rp)) continue;
+    const got = RP_BONUS.filter((b) => x.bonus_rp.includes(b));
+    const words = got.length ? `Bonus earned: ${got.join(", ")}.` : "No bonus earned.";
+    el.querySelector(".rp-dots").innerHTML = RP_BONUS.map((b) => `<i class="rp-dot${got.includes(b) ? " on" : ""}"></i>`).join("");
+    el.title = `${x.rp} ranking points. ${words} Dots: ${RP_BONUS.join(", ")}.`;
+    el.querySelector(".rp-sr").textContent = `. ${words}`;
+  }
+}
+
 export function matchHeader(app, id, tab) {
   const m = app.matchById.get(id), el = $("matchHead");
   if (!m) { el.innerHTML = ""; return; }
@@ -205,7 +226,7 @@ export function matchHeader(app, id, tab) {
   const side = (a) => {
     const w = isPlayed && o.winner === a;
     return `<div class="sb-row ${a}${w ? " w" : ""}"><span class="sb-teams">${allianceOf(row, a).map((x) => x.team ? teamLink(x.team, ek) : `<span class="team-unknown">${esc(x.slot)}</span>`).join("")}</span>
-      ${w ? `<span class="win">win</span>` : ""}<span class="sb-score">${isPlayed ? o[a].score : "–"}</span></div>`;
+      ${w ? `<span class="win">win</span>` : ""}<span class="sb-score">${isPlayed ? o[a].score : "–"}</span>${isPlayed ? rpHtml(a, o[a].rp) : ""}</div>`;
   };
   const result = !o ? `<span class="dim">no official result here</span>` : !isPlayed ? `<span class="dim">not played</span>`
     : o.winner ? `<b class="res-${o.winner[0]}">${o.winner === "red" ? "Red" : "Blue"} wins</b>` : `<b>Tie</b>`;
