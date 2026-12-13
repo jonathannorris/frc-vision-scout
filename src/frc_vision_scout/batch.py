@@ -384,6 +384,14 @@ def layout_check(m: str, n: int = 10) -> dict:
     return info
 
 
+def _shots_fast_label() -> str:
+    """The shots stage's fast paths this run uses (shots_fastfit.enabled: FRC_SHOTS_FAST, unset = its DEFAULT)."""
+    from . import shots_fastfit as FAST
+    on = [o for o in FAST._OPTS if FAST.enabled(o)]
+    v = os.environ.get("FRC_SHOTS_FAST", "")
+    return f"{','.join(on) or 'off'} (FRC_SHOTS_FAST={v!r})" + (f", device {FAST._device()}" if FAST._device() else "")
+
+
 # ============================================================================ worker tasks (run in pool processes)
 def _worker_init(env: dict) -> None:
     os.environ.update({k: str(v) for k, v in env.items() if v is not None})
@@ -1179,7 +1187,8 @@ class Runner:
                  + ", ".join(f"{k}={v}" for k, v in det_env.items() if k.startswith("FRC_DETECT"))
                  + ("; identity ON: " + ", ".join(f"{k}={v}" for k, v in sorted(os.environ.items())
                                                   if k.startswith("FRC_IDENTITY") or k in ("HF_HOME", "HF_HUB_OFFLINE"))
-                    if self.id_on else ""))
+                    if self.id_on else "")
+                 + f"; shots fast paths {_shots_fast_label()}, threads {self.a.threads_per_worker or 'default'}")
         cpu, det = new_cpu(), None
         self.det_q = []
         running: dict = {}          # future -> (kind, match)

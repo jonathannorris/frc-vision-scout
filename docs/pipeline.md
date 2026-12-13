@@ -274,20 +274,70 @@ flowchart TD
 Passes and dead time on the site are not computed by these stages: they come from separate analyses over the
 launch and track files (`dashboard_extras.py` joins them; definitions in [architecture.md](architecture.md)).
 
-### Faster shots and overlay paths (opt-in)
+### Shots speed settings
 
-Off by default (the Mac and any run without these variables use the original code). Set them in the environment
-of `batch run`; the stages read them themselves.
+Since 13 Dec 2026 the shots stage runs its fast paths by default, in the batch and in the single-match commands
+alike. They give the same numbers as the original code: on 53 matches (51 from all 11 in-season events, plus `qm31`
+and `2026onsca_qm21`) every shots and fuel output was byte-identical (experiment 25; `shots_report.json` compared
+without its run time and memory). The default lives in `shots_fastfit.DEFAULT`; `FRC_SHOTS_FAST` overrides it.
 
-- `FRC_SHOTS_FAST=1` (= `fit,batch,link,prefetch,cc`; `blobs` may be added): stacked least-squares fits
-  (`shots_fastfit.py`), batched fits after linking, an array track linker and background video decoding. Same model
-  and decisions: on `qm31` and `2026onham_qm22` every shots and fuel output is byte-identical to the original path.
-  `qm31` 156 s to 46 s, `2026onham_qm22` 106 s to 37 s on the PC with one worker.
-- `FRC_SHOTS_DEVICE=cuda` (with `FRC_SHOTS_FAST`): the batched fits on the GPU with torch (float64, outputs still
-  byte-identical; 35 s and 32 s). `torch-cpu` runs the same code on the CPU for testing. `FRC_SHOTS_GPU_ROWPOINTS`
-  and `FRC_SHOTS_GPU_BATCH` size the GPU work.
+| `FRC_SHOTS_FAST` | What runs |
+|---|---|
+| unset or empty | the default: `fit,batch,link,prefetch,cc,pipe,mpool,fitpool` |
+| `0` (or `off`) | the original code: one tracklet at a time, Python loops (for checks) |
+| `1` (or `all`) | every option below except `blobs` (today the same as the default) |
+| a list, e.g. `fit,link` | those options only |
+
+```mermaid
+flowchart TD
+  dec["Decode thread: video frames"] --> img["Image thread: yellow masks, background, blobs<br/>(mpool: several frames at once, OpenCV single-threaded)"]
+  img --> lnk["Main thread: link blobs into tracks"]
+  lnk --> fit["Batched flight fits after linking<br/>(fitpool: several stacked solves at once)"]
+  fit --> cls["Merge, classify, attribute, write"]
+```
+
+- `fit`, `batch`: stacked least-squares fits (`shots_fastfit.py`), all tracklets fitted after linking. Same model; the
+  sums are taken in a different order (relative differences about 1e-8), so a grid choice or a threshold could only
+  flip on an exact near-tie. None did on the 53 matches.
+- `link`: the track linker's searches use arrays; the search for a stopped track to continue is built once per frame
+  instead of once per new track. Same values.
+- `cc`: the blob list of each frame is filtered with arrays. Same values.
+- `prefetch`: video decoding in a background thread. `pipe`: masks, background and blobs in a second background
+  thread, so linking runs at the same time. Same operations in the same order.
+- `mpool`: the per-frame mask and blob steps run for `FRC_SHOTS_MASK_THREADS` frames at once (default 4), each
+  OpenCV call single-threaded; OpenCV splitting one 1920x540 image over every core spent about twice the CPU
+  time for the same pixels. The OpenCV thread count is restored after the stage.
+- `fitpool`: the stacked fits run in `FRC_SHOTS_FIT_THREADS` threads (default 4). Each solve is the same chunk of
+  tracklets as without it.
+- `blobs` (only when named, with `FRC_SHOTS_DEVICE`): masks on the GPU. Measured no faster than OpenCV, so not used.
+- `FRC_SHOTS_DEVICE=cuda`: the batched fits on the GPU with torch (float64, byte-identical on `qm31` and
+  `2026onham_qm22`). It saved only a few seconds with one match alone and would compete with detection and the
+  bumper reader for the card, so the batch does not use it. `torch-cpu` runs the same code on the CPU for testing.
+  `FRC_SHOTS_GPU_ROWPOINTS` and `FRC_SHOTS_GPU_BATCH` size the GPU work.
+- The batch log's first line names the shots fast paths in use.
+
+Measured on the batch PC (experiment 25), shots stage seconds per match; "three in flight" is three shots stages
+at once on an otherwise idle machine, as the batch's three workers can have:
+
+| Settings | One match alone | Three in flight |
+|---|---|---|
+| Original code (what the 730 site matches ran) | 104.8 (32 matches) | 114.9 (32 matches) |
+| `FRC_SHOTS_FAST=1` before 13 Dec (`fit,batch,link,prefetch,cc`) | 26.6 (8 matches) | 38.5 (8 matches) |
+| New default | 15.4 (32 matches) | 31.4 (32 matches) |
+
+With three in flight the set of 32 finished in 393 s instead of 1486 s (12.3 s instead of 46.4 s of wall time per
+match, shots and fuel). The site matches last ran with the original code (no batched-fit line in any of their 730
+logs): median 113 s per match, 10% to 90% range 81 to 158 s.
+
+Where the time goes now, one match alone (mean of 32): decoding runs in its own thread; masks and blobs in the
+image thread take about 10 s, and linking (about 3.7 s) runs alongside them; the batched fits take about 4.7 s;
+merging, classifying and writing about 1 s. The image work grows with the number of frames, linking with the
+number of blobs, the fits with the number of tracklets of five or more points. Before, the original code spent
+about 46% of its time on the flight fits, 30% on linking and 12% on classifying.
+
 - `FRC_OVERLAY_FAST=1`: the score-bar reader reuses the previous result when a region's pixels are byte-identical
-  to the previous frame's; outputs identical.
+  to the previous frame's; outputs identical. Still opt-in: set it in the environment of `batch run` (the logged
+  site batch commands set it; one match alone took 18.6 s without it and 11.5 s with it).
 
 ## Automatic team identification
 
@@ -426,7 +476,9 @@ flowchart TD
 
 Processing time, measured on the Linux PC: about 80 to 90 s per match as batch throughput with about three matches
 in flight; one match alone takes about 160 s of stages, about 180 s end to end. The target is about one match
-length (roughly 160 s) per match.
+length (roughly 160 s) per match. Those figures predate the shots defaults of 13 Dec 2026: the shots stage then
+took about 115 s per match with three in flight and now takes about 31 s (about 15 s alone); see "Shots speed
+settings".
 
 ### Calibration in the batch
 

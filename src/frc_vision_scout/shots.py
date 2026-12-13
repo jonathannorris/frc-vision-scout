@@ -819,8 +819,8 @@ def main():
     ap.add_argument("--stop", type=int, default=None, help="stop frame, exclusive (development)")
     ap.add_argument("--no-verify", action="store_true")
     ap.add_argument("--fast", nargs="?", const="1", default=None, metavar="OPTS",
-                    help="opt-in fast paths (sets FRC_SHOTS_FAST; '1' = all, or a list of fit,batch,link; "
-                         "see shots_fastfit.py)")
+                    help="fast paths (sets FRC_SHOTS_FAST; unset = shots_fastfit.DEFAULT, '0' = the original code, "
+                         "'1' = all, or a list such as fit,batch,link; see shots_fastfit.py)")
     a = ap.parse_args()
     if a.fast is not None:
         import os

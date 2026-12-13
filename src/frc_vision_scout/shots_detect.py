@@ -83,34 +83,92 @@ def detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
             from .shots_gpu import detect_blobs_gpu
             yield from detect_blobs_gpu(match_id, f_start, f_stop, progress, dev)
             return
+    frames = iter_frames(match_id, start=max(0, f_start - H), stop=f_stop + H)
+    if _fast_enabled("prefetch"):
+        from .shots_fastfit import prefetch
+        frames = prefetch(frames)
+    from .shots_fastfit import MASK_THREADS
+    threads = MASK_THREADS if _fast_enabled("mpool") else 0
+    it = _blobs_from_frames(frames, f_start, progress, threads)
+    if _fast_enabled("pipe"):
+        # the mask and component work below runs in its own thread (OpenCV releases the GIL), a few hundred frames
+        # ahead of the caller, which links and fits in the meantime; the same operations on the same frames
+        from .shots_fastfit import prefetch
+        it = prefetch(it, depth=256)
+    yield from it
+
+
+def _blobs_from_frames(frames, f_start: int, progress: int = 0, threads: int = 0):
+    """The moving-yellow blobs of detect_blobs from an iterator of (frame index, BGR frame).
+
+    threads > 1 ("mpool"): the per-frame mask and the per-frame component step run for several frames at once in a
+    thread pool, each OpenCV call single-threaded (cv2.setNumThreads(1) while this runs; OpenCV's own splitting of
+    one 1920x540 image over every core spent about twice the CPU time for the same work). The running background
+    count stays in frame order here; every value is the same as without the pool."""
     ignore = np.zeros((TOP, 1920), bool)
     for x0, y0, x1, y1 in MASK_RECTS:
         ignore[y0:y1, x0:x1] = True
     ker3 = np.ones((3, 3), np.uint8)
     ker2 = np.ones((2, 2), np.uint8)
-    buf: deque = deque()
-    count = np.zeros((TOP, 1920), np.uint8)
-    frames = iter_frames(match_id, start=max(0, f_start - H), stop=f_stop + H)
-    if _fast_enabled("prefetch"):
-        from .shots_fastfit import prefetch
-        frames = prefetch(frames)
-    for i, fr in frames:
+
+    def mask(fr):
         m = yellow_mask(fr[:TOP], ignore)
         m = cv2.morphologyEx(m, cv2.MORPH_OPEN, ker2)
-        m01 = (m > 0).astype(np.uint8)
-        buf.append((i, m, m01))
-        count += m01
-        if len(buf) > 2 * H + 1:
-            count -= buf.popleft()[2]
-        if len(buf) < 2 * H + 1:
-            continue
-        ci, mc, _ = buf[H]
-        if ci < f_start:
-            continue
-        bg = ((count >= BG_MIN).astype(np.uint8)) * 255
-        yield ci, frame_blobs(mc, bg, ker3, ker2)
-        if progress and ci % progress == 0:
-            print(f"  blobs: frame {ci}", flush=True)
+        return m, (m > 0).astype(np.uint8)
+
+    pool = None
+    if threads > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        n_cv = cv2.getNumThreads()
+        cv2.setNumThreads(1)
+        pool = ThreadPoolExecutor(max_workers=threads)
+    try:
+        if pool is None:
+            masks = ((i, *mask(fr)) for i, fr in frames)
+        else:
+            def masks():
+                pend: deque = deque()
+                for i, fr in frames:
+                    pend.append((i, pool.submit(mask, fr)))
+                    if len(pend) >= 2 * threads:
+                        j, fu = pend.popleft()
+                        yield (j, *fu.result())
+                while pend:
+                    j, fu = pend.popleft()
+                    yield (j, *fu.result())
+            masks = masks()
+        buf: deque = deque()
+        out: deque = deque()
+        count = np.zeros((TOP, 1920), np.uint8)
+        for i, m, m01 in masks:
+            buf.append((i, m, m01))
+            count += m01
+            if len(buf) > 2 * H + 1:
+                count -= buf.popleft()[2]
+            if len(buf) < 2 * H + 1:
+                continue
+            ci, mc, _ = buf[H]
+            if ci < f_start:
+                continue
+            bg = ((count >= BG_MIN).astype(np.uint8)) * 255
+            if pool is None:
+                out.append((ci, frame_blobs(mc, bg, ker3, ker2)))
+            else:
+                out.append((ci, pool.submit(frame_blobs, mc, bg, ker3, ker2)))
+            while out and (pool is None or len(out) > 2 * threads):
+                ci, b = out.popleft()
+                yield ci, (b if pool is None else b.result())
+                if progress and ci % progress == 0:
+                    print(f"  blobs: frame {ci}", flush=True)
+        while out:
+            ci, b = out.popleft()
+            yield ci, b.result()
+            if progress and ci % progress == 0:
+                print(f"  blobs: frame {ci}", flush=True)
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=True, cancel_futures=True)
+            cv2.setNumThreads(n_cv)
 
 
 class Linker:
@@ -131,7 +189,8 @@ class Linker:
         self.active = {}      # key: index of last blob in frame t -> chain
         self.pending = []     # finished chains that may still be continued
         self.next_id = 0
-        self.fast = _fast_enabled("link")   # opt-in array search in _start (shots_fastfit; default off)
+        self.fast = _fast_enabled("link")   # array search in _start (shots_fastfit)
+        self._pc = None       # fast: pending-chain arrays of the current step (built once per step, see _best_pending_fast)
 
     @staticmethod
     def _arr(blobs):
@@ -225,6 +284,7 @@ class Linker:
         if self.prev is not None and self.cur is not None and self.cur[0] == f - 1 and self.prev[0] == f - 2:
             (fa, A), (fb, B), (fc, Cn) = self.prev, self.cur, new
             trip = self._triplets(A, B, Cn)
+            self._pc = None
             nxt = {}
             used = set()
             for a, b, c in trip:
@@ -261,24 +321,39 @@ class Linker:
 
     def _best_pending_fast(self, fa, pa, pb):
         """Array version of the search loop in _start (FRC_SHOTS_FAST=link): same arithmetic per chain, same
-        winner (first chain with the smallest distance)."""
-        P = [ch for ch in self.pending if 1 <= fa - ch["f"][-1] <= PENDING_GAP + 1 and len(ch["f"]) >= 2]
-        if not P:
+        winner (first chain with the smallest distance).
+
+        Within one step every _start has the same fa and the pending list only loses the chains taken here, so the
+        candidate list and its per-chain terms are built once per step (self._pc) and a taken chain is masked out
+        (the winner among the remaining chains is the same as over a rebuilt list)."""
+        pc = self._pc
+        if pc is None or pc[0] != fa:
+            P = [ch for ch in self.pending if 1 <= fa - ch["f"][-1] <= PENDING_GAP + 1 and len(ch["f"]) >= 2]
+            if P:
+                e = np.array([[ch["f"][-1], ch["u"][-1], ch["u"][-2], ch["v"][-1], ch["v"][-2]] for ch in P], float)
+                gap = fa - e[:, 0]
+                vu = e[:, 1] - e[:, 2]
+                vv = e[:, 3] - e[:, 4]
+                spd = np.hypot(vu, vv)
+                pu = e[:, 1] + vu * gap
+                pv = e[:, 3] + vv * gap + 0.5 * ACC_V * gap * gap
+                pc = (fa, P, np.ones(len(P), bool), gap, vu, vv, spd, pu, pv,
+                      GAP_R0 + GAP_RV * spd * gap, 4.0 + 0.3 * spd, vv + ACC_V * gap)
+            else:
+                pc = (fa, P)
+            self._pc = pc
+        if len(pc) == 2:
             return None
-        e = np.array([[ch["f"][-1], ch["u"][-1], ch["u"][-2], ch["v"][-1], ch["v"][-2]] for ch in P], float)
-        gap = fa - e[:, 0]
-        vu = e[:, 1] - e[:, 2]
-        vv = e[:, 3] - e[:, 4]
-        spd = np.hypot(vu, vv)
-        pu = e[:, 1] + vu * gap
-        pv = e[:, 3] + vv * gap + 0.5 * ACC_V * gap * gap
+        _, P, alive, gap, vu, vv, spd, pu, pv, lim_d, lim_v, vvg = pc
         d = np.hypot(pa[0] - pu, pa[1] - pv)
         nv0, nv1 = pb[0] - pa[0], pb[1] - pa[1]
-        dv = np.hypot(nv0 - vu, nv1 - (vv + ACC_V * gap))
-        ok = (d <= GAP_R0 + GAP_RV * spd * gap) & (dv <= 4.0 + 0.3 * spd)
+        dv = np.hypot(nv0 - vu, nv1 - vvg)
+        ok = (d <= lim_d) & (dv <= lim_v) & alive
         if not ok.any():
             return None
-        return P[int(np.argmin(np.where(ok, d, np.inf)))]
+        k = int(np.argmin(np.where(ok, d, np.inf)))
+        alive[k] = False          # _start takes this chain out of self.pending
+        return P[k]
 
     def _start(self, fa, pa, fb, pb):
         """New chain from blobs pa@fa, pb@fb; merged into a pending chain it continues, if any."""

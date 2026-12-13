@@ -1,11 +1,16 @@
-"""Faster, equivalent versions of the shots stage's hot spots (opt-in; numpy on the CPU, optionally torch on a GPU).
+"""Faster, equivalent versions of the shots stage's hot spots (numpy on the CPU, optionally torch on a GPU).
 
-Off by default: the shots stage runs exactly the original code unless FRC_SHOTS_FAST is set
-(or `frc-vision-scout shots --fast`, `python -m frc_vision_scout.shots --fast`):
-    FRC_SHOTS_FAST=1 (or "all")   every fast path below except blobs (fit, batch, link, prefetch, cc)
-    FRC_SHOTS_FAST=fit,link       a comma list of: fit, batch, link, prefetch, cc, blobs
+On by default since 2026-12-13 (experiment 25: every shots and fuel output byte-identical to the original code on
+53 matches; see docs/pipeline.md "Shots speed settings"):
+    FRC_SHOTS_FAST unset / empty  DEFAULT: fit, batch, link, prefetch, cc, pipe, mpool, fitpool
+    FRC_SHOTS_FAST=0 (or off)     the original code (one tracklet at a time, Python loops), for checks
+    FRC_SHOTS_FAST=1 (or "all")   every fast path below except blobs (the same set as DEFAULT today)
+    FRC_SHOTS_FAST=fit,link       a comma list of: fit, batch, link, prefetch, cc, pipe, mpool, fitpool, blobs
+    (`frc-vision-scout shots --fast OPTS` / `python -m frc_vision_scout.shots --fast OPTS` set the variable)
     FRC_SHOTS_DEVICE=cuda         torch device for the batched fits and the blob masks (unset: numpy on the CPU;
                                   "torch-cpu" runs the torch code on the CPU, for testing)
+    FRC_SHOTS_FIT_THREADS=4       threads of "fitpool"
+    FRC_SHOTS_MASK_THREADS=4      frames masked at once by "mpool"
   fit    every robot-anchored fit (shots_fit.fit_anchored, incl. the hub-constrained fits of classify) goes through
          _solve_batch: the same weighted least-squares problem, two depth-weight iterations and grid argmin, but the
          normal equations are built from per-point sums with Q = I - d d^T written out (no (G, 3n, 6) design
@@ -20,9 +25,16 @@ Off by default: the shots stage runs exactly the original code unless FRC_SHOTS_
          of Python loops (same elementwise arithmetic, same candidates, same tie-breaking; chains identical on qm31).
   prefetch  shots_detect.detect_blobs decodes the video in a background thread (the same OpenCV frames), so decoding
          overlaps the image processing and linking.
-Equivalence: same model and arithmetic up to floating-point summation order (relative differences ~1e-8 in chi2 on
-qm31), so a grid argmin or an acceptance threshold can only flip on an exact near-tie. Measurements:
-data/work/gpuport/results.txt.
+  pipe   the yellow masks, temporal background and connected components of detect_blobs run in a second background
+         thread, up to 256 frames ahead, while the caller links (the same operations in the same order).
+  mpool  the per-frame mask and component steps of detect_blobs run for MASK_THREADS frames at once, each OpenCV
+         call single-threaded (the OpenCV thread count is restored afterwards); the same values per frame.
+  fitpool  the stacked solves of the batched fits (fit_anchored_many, fit_anchored_hub_many) run in FIT_THREADS threads;
+         every solve is the same chunk of tracklets as without it, so the numbers are the same (numpy only).
+Equivalence: link, cc, prefetch, pipe, mpool and fitpool do exactly the original operations. fit and batch use the same
+model and arithmetic up to floating-point summation order (relative differences ~1e-8 in chi2 on qm31), so a grid
+argmin or an acceptance threshold could only flip on an exact near-tie; none did on the 53 matches checked in
+experiment 25. Measurements: data/work/gpuport/results.txt, data/work/exp25_shots_speed_20261213/.
 """
 from __future__ import annotations
 
@@ -34,16 +46,23 @@ import numpy as np
 
 from . import config as cfg
 
-_OPTS = ("fit", "batch", "link", "prefetch", "cc", "blobs")
-_ALL = ("fit", "batch", "link", "prefetch", "cc")   # what 1 / all turns on ("blobs" only when named)
+_OPTS = ("fit", "batch", "link", "prefetch", "cc", "pipe", "mpool", "fitpool", "blobs")
+_ALL = ("fit", "batch", "link", "prefetch", "cc", "pipe", "mpool", "fitpool")   # what 1 / all turns on ("blobs" only when named)
+DEFAULT = _ALL             # FRC_SHOTS_FAST unset or empty: these (outputs byte-identical to the original code, exp. 25)
 _ROW_POINTS = 400_000      # rows x points per stacked solve (memory ~ 100 bytes each)
 _ROW_POINTS_GPU = int(os.environ.get("FRC_SHOTS_GPU_ROWPOINTS", 4_000_000))   # per GPU solve (~2 kB each in VRAM)
+FIT_THREADS = int(os.environ.get("FRC_SHOTS_FIT_THREADS", 4))                 # "fitpool": threads for the stacked fits
+MASK_THREADS = int(os.environ.get("FRC_SHOTS_MASK_THREADS", 4))               # "mpool": frames masked at once
+# (kept here, not in shots_detect: shots_report.json lists every upper-case number of shots_detect as a parameter)
 
 
 def enabled(opt: str) -> bool:
-    """True when FRC_SHOTS_FAST turns on the fast path `opt` (read at call time)."""
+    """True when FRC_SHOTS_FAST turns on the fast path `opt` (read at call time). Unset or empty = DEFAULT;
+    0 / off = none (the original code)."""
     v = os.environ.get("FRC_SHOTS_FAST", "").strip().lower()
-    if not v or v in ("0", "no", "off", "false"):
+    if not v:
+        return opt in DEFAULT
+    if v in ("0", "no", "off", "false"):
         return False
     if v in ("1", "all", "yes", "on", "true"):
         return opt in _ALL
@@ -63,24 +82,61 @@ def prefetch(it, depth=32):
     """Run iterator `it` (e.g. video.iter_frames: OpenCV decodes without the GIL) in a thread, `depth` items ahead."""
     q: queue.Queue = queue.Queue(maxsize=depth)
     END = object()
+    stop = threading.Event()   # set when the consumer stops early (error): the thread then ends and closes `it`
+
+    def put(x):
+        while not stop.is_set():
+            try:
+                q.put(x, timeout=0.2)
+                return True
+            except queue.Full:
+                pass
+        return False
 
     def run():
         try:
             for x in it:
-                q.put(x)
+                if not put(x):
+                    break
         except BaseException as e:   # pragma: no cover - re-raised in the consumer
-            q.put(e)
-        q.put(END)
+            put(e)
+        finally:
+            close = getattr(it, "close", None)
+            if close is not None:
+                close()               # runs the finally blocks of a generator `it` (e.g. the mpool clean-up)
+        put(END)
 
     th = threading.Thread(target=run, daemon=True)
     th.start()
-    while True:
-        x = q.get()
-        if x is END:
-            break
-        if isinstance(x, BaseException):
-            raise x
-        yield x
+    try:
+        while True:
+            x = q.get()
+            if x is END:
+                break
+            if isinstance(x, BaseException):
+                raise x
+            yield x
+    finally:
+        stop.set()
+
+
+def _map(fn, jobs, dev=None):
+    """fn over jobs, results in job order. With the "fitpool" fast path (numpy only) the jobs run in FIT_THREADS
+    threads, at most 2 * FIT_THREADS ahead of the caller (numpy releases the GIL in its array loops). Each job is the
+    same stacked solve either way, so the results are the same."""
+    if dev is not None or not enabled("fitpool") or len(jobs) < 2 or FIT_THREADS < 2:
+        yield from map(fn, jobs)
+        return
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=FIT_THREADS) as ex:
+        pend: deque = deque()
+        for job in jobs:
+            pend.append(ex.submit(fn, job))
+            if len(pend) >= 2 * FIT_THREADS:
+                yield pend.popleft().result()
+        while pend:
+            yield pend.popleft().result()
 
 
 def _lo(i, j):
@@ -380,42 +436,46 @@ def fit_anchored_many(tracklets, rays_list, C, f, xy_fns, priors, fl_max):
     for i, fr in enumerate(tracklets):
         by_n.setdefault(len(fr), []).append(i)
     S = len(xy_fns)
+    # row layout per tracklet: source-major, grid rows; rows with no finite position are masked (res = inf)
+    G = fl_max + 1
+    R = S * G
+    jobs = []
     for n, idx in sorted(by_n.items()):
-        # row layout per tracklet: source-major, grid rows; rows with no finite position are masked (res = inf)
-        G = fl_max + 1
-        R = S * G
         chunk = max(1, (_ROW_POINTS if dev is None else _ROW_POINTS_GPU) // (R * n))
-        for c0 in range(0, len(idx), chunk):
-            ids = idx[c0:c0 + chunk]
-            T = len(ids)
-            fr = np.stack([tracklets[i] for i in ids])                  # (T,n)
-            d = np.stack([rays_list[i] for i in ids])                   # (T,n,3)
-            grid = fr[:, :1] + np.arange(-fl_max, 1)[None]             # (T,G)
-            xy = np.stack([fn(grid.ravel()).reshape(T, G, 2) for fn in xy_fns], axis=1).reshape(T, R, 2)
-            pr = np.stack([np.asarray(p if p is not None else (SIG_XY, Z0_MU, SIG_Z0), float) for p in priors])
-            pr = np.broadcast_to(np.repeat(pr, G, axis=0)[None], (T, R, 3))
-            fl = np.broadcast_to(grid[:, None, :], (T, S, G)).reshape(T, R)
-            ok = np.isfinite(xy).all(2)
-            xy0 = np.where(ok[..., None], xy, 0.0)
-            if dev is None:
-                th, A, X, res, rms = _solve_batch(d, fr, np.asarray(C, float), f, fl, xy0, pr)
-            else:
-                th, A, res, rms = _solve_batch_torch(d, fr, np.asarray(C, float), f, fl, xy0, pr, dev)
-                X = None
-            res = np.where(ok, res, np.inf)
-            for j, i in enumerate(ids):
-                lst = []
-                for s in range(S):
-                    a, b = s * G, (s + 1) * G
-                    if not ok[j, a:b].any():
-                        lst.append(None)
-                        continue
-                    k = a + int(np.argmin(res[j, a:b]))
-                    lst.append(dict(chi2=float(res[j, k]), rms_px=float(rms[j, k]), fL=int(fl[j, k]),
-                                    theta=th[j, k].copy(), A=A[j, k].copy(), V=th[j, k, 3:].copy(),
-                                    X=X[j, k].copy() if X is not None else _X_row(A[j, k], th[j, k, 3:], fr[j],
-                                                                                    fl[j, k])))
-                out[i] = lst
+        jobs += [idx[c0:c0 + chunk] for c0 in range(0, len(idx), chunk)]
+
+    def solve(ids):
+        T = len(ids)
+        fr = np.stack([tracklets[i] for i in ids])                  # (T,n)
+        d = np.stack([rays_list[i] for i in ids])                   # (T,n,3)
+        grid = fr[:, :1] + np.arange(-fl_max, 1)[None]             # (T,G)
+        xy = np.stack([fn(grid.ravel()).reshape(T, G, 2) for fn in xy_fns], axis=1).reshape(T, R, 2)
+        pr = np.stack([np.asarray(p if p is not None else (SIG_XY, Z0_MU, SIG_Z0), float) for p in priors])
+        pr = np.broadcast_to(np.repeat(pr, G, axis=0)[None], (T, R, 3))
+        fl = np.broadcast_to(grid[:, None, :], (T, S, G)).reshape(T, R)
+        ok = np.isfinite(xy).all(2)
+        xy0 = np.where(ok[..., None], xy, 0.0)
+        if dev is None:
+            th, A, X, res, rms = _solve_batch(d, fr, np.asarray(C, float), f, fl, xy0, pr)
+        else:
+            th, A, res, rms = _solve_batch_torch(d, fr, np.asarray(C, float), f, fl, xy0, pr, dev)
+            X = None
+        return fr, fl, ok, th, A, X, np.where(ok, res, np.inf), rms
+
+    for ids, (fr, fl, ok, th, A, X, res, rms) in zip(jobs, _map(solve, jobs, dev)):
+        for j, i in enumerate(ids):
+            lst = []
+            for s in range(S):
+                a, b = s * G, (s + 1) * G
+                if not ok[j, a:b].any():
+                    lst.append(None)
+                    continue
+                k = a + int(np.argmin(res[j, a:b]))
+                lst.append(dict(chi2=float(res[j, k]), rms_px=float(rms[j, k]), fL=int(fl[j, k]),
+                                theta=th[j, k].copy(), A=A[j, k].copy(), V=th[j, k, 3:].copy(),
+                                X=X[j, k].copy() if X is not None else _X_row(A[j, k], th[j, k, 3:], fr[j],
+                                                                                fl[j, k])))
+            out[i] = lst
     return out
 
 
@@ -436,50 +496,55 @@ def fit_anchored_hub_many(items, C, f, fl_max, step, tau_h):
     for i, (fr, _, srcs) in enumerate(items):
         groups.setdefault((len(fr), len(srcs)), []).append(i)
     C = np.asarray(C, float)
+    jobs = []
     for (n, S), idx in sorted(groups.items()):
         if S == 0:
             for i in idx:
                 out[i] = []
             continue
+        chunk = max(1, (_ROW_POINTS if dev is None else _ROW_POINTS_GPU) // (S * G1 * Th * n))
+        jobs += [(S, idx[c0:c0 + chunk]) for c0 in range(0, len(idx), chunk)]
+
+    def solve(job):
+        S, ids = job
         R = S * G1 * Th
-        chunk = max(1, (_ROW_POINTS if dev is None else _ROW_POINTS_GPU) // (R * n))
-        for c0 in range(0, len(idx), chunk):
-            ids = idx[c0:c0 + chunk]
-            T = len(ids)
-            fr = np.stack([np.asarray(items[i][0]) for i in ids])
-            d = np.stack([np.asarray(items[i][1], float) for i in ids])
-            grid = fr[:, :1] + offs[None]                                    # (T,G1)
-            xy = np.empty((T, S, G1, 2))
-            pr = np.empty((T, S, 3))
-            hb = np.empty((T, S, 3))
-            for j, i in enumerate(ids):
-                for k, (fn, p, h) in enumerate(items[i][2]):
-                    xy[j, k] = fn(grid[j])
-                    pr[j, k] = p if p is not None else (SIG_XY, Z0_MU, SIG_Z0)
-                    hb[j, k] = h
-            ok = np.isfinite(xy).all(3)                                      # (T,S,G1)
-            xy = np.where(ok[..., None], xy, 0.0)
-            # rows: source-major, then launch frame, then flight time (np.repeat / np.tile of fit_anchored)
-            xyr = np.repeat(xy, Th, axis=2).reshape(T, R, 2)
-            okr = np.repeat(ok, Th, axis=2).reshape(T, R)
-            flr = np.broadcast_to(np.repeat(grid, Th, axis=1)[:, None, :], (T, S, G1 * Th)).reshape(T, R)
-            thr = np.broadcast_to(np.tile(tau_h, G1)[None, None, :], (T, S, G1 * Th)).reshape(T, R)
-            prr = np.broadcast_to(pr[:, :, None, :], (T, S, G1 * Th, 3)).reshape(T, R, 3)
-            hbr = np.broadcast_to(hb[:, :, None, :], (T, S, G1 * Th, 3)).reshape(T, R, 3)
-            if dev is None:
-                th, A, _, res, rms = _solve_batch(d, fr, C, f, flr.astype(float), xyr, prr, hbr.copy(), thr)
-            else:
-                th, A, res, rms = _solve_batch_torch(d, fr, C, f, flr, xyr, prr, dev, hbr, thr)
-            res = np.where(okr, res, np.inf)
-            for j, i in enumerate(ids):
-                lst = []
-                for k in range(S):
-                    a, b = k * G1 * Th, (k + 1) * G1 * Th
-                    if not okr[j, a:b].any():
-                        lst.append(None)
-                        continue
-                    q = a + int(np.argmin(res[j, a:b]))
-                    lst.append(dict(chi2=float(res[j, q]), rms_px=float(rms[j, q]), fL=int(flr[j, q]),
-                                    A=A[j, q].copy(), V=th[j, q, 3:].copy(), tau_h=float(thr[j, q])))
-                out[i] = lst
+        T = len(ids)
+        fr = np.stack([np.asarray(items[i][0]) for i in ids])
+        d = np.stack([np.asarray(items[i][1], float) for i in ids])
+        grid = fr[:, :1] + offs[None]                                    # (T,G1)
+        xy = np.empty((T, S, G1, 2))
+        pr = np.empty((T, S, 3))
+        hb = np.empty((T, S, 3))
+        for j, i in enumerate(ids):
+            for k, (fn, p, h) in enumerate(items[i][2]):
+                xy[j, k] = fn(grid[j])
+                pr[j, k] = p if p is not None else (SIG_XY, Z0_MU, SIG_Z0)
+                hb[j, k] = h
+        ok = np.isfinite(xy).all(3)                                      # (T,S,G1)
+        xy = np.where(ok[..., None], xy, 0.0)
+        # rows: source-major, then launch frame, then flight time (np.repeat / np.tile of fit_anchored)
+        xyr = np.repeat(xy, Th, axis=2).reshape(T, R, 2)
+        okr = np.repeat(ok, Th, axis=2).reshape(T, R)
+        flr = np.broadcast_to(np.repeat(grid, Th, axis=1)[:, None, :], (T, S, G1 * Th)).reshape(T, R)
+        thr = np.broadcast_to(np.tile(tau_h, G1)[None, None, :], (T, S, G1 * Th)).reshape(T, R)
+        prr = np.broadcast_to(pr[:, :, None, :], (T, S, G1 * Th, 3)).reshape(T, R, 3)
+        hbr = np.broadcast_to(hb[:, :, None, :], (T, S, G1 * Th, 3)).reshape(T, R, 3)
+        if dev is None:
+            th, A, _, res, rms = _solve_batch(d, fr, C, f, flr.astype(float), xyr, prr, hbr.copy(), thr)
+        else:
+            th, A, res, rms = _solve_batch_torch(d, fr, C, f, flr, xyr, prr, dev, hbr, thr)
+        return okr, flr, thr, th, A, np.where(okr, res, np.inf), rms
+
+    for (S, ids), (okr, flr, thr, th, A, res, rms) in zip(jobs, _map(solve, jobs, dev)):
+        for j, i in enumerate(ids):
+            lst = []
+            for k in range(S):
+                a, b = k * G1 * Th, (k + 1) * G1 * Th
+                if not okr[j, a:b].any():
+                    lst.append(None)
+                    continue
+                q = a + int(np.argmin(res[j, a:b]))
+                lst.append(dict(chi2=float(res[j, q]), rms_px=float(rms[j, q]), fL=int(flr[j, q]),
+                                A=A[j, q].copy(), V=th[j, q, 3:].copy(), tau_h=float(thr[j, q])))
+            out[i] = lst
     return out
