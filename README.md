@@ -115,7 +115,8 @@ As of 13 Dec 2026:
 - Processing on a Linux PC with an AMD Radeon RX 9070 XT takes about 80 to 90 s per match as batch throughput (about three matches
   in flight); one match alone takes about 180 s end to end. Both figures are for the first all-events run, without
   end-view reads; the 9 to 10 Dec identity reruns, with end-view reads and slower settings, took a median 356 s of
-  stages per match. The target is about one match length (roughly 160 s).
+  stages per match. Since 13 Dec 2026 the bumper reader takes about 61 s per match instead of about 165 s (n 30
+  matches); the whole pipeline has not been re-timed with it. The target is about one match length (roughly 160 s).
 - Training runs on that same single GPU (16 GB): the bumper reader's adapter and the same-robot matcher experiments.
   The robot detector was trained on a Mac.
 
