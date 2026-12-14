@@ -643,7 +643,8 @@ flowchart TD
   `cameras.json` (matches sharing a camera position), `videos.csv`, `batch.log`.
 - Verdicts: `ok_no_identity`, `ok`, `ok_auto_identity`, `needs_identity_check`, `needs_calibration_review`,
   `needs_calibration`, `layout_unsupported`, `no_bar`, `failed:<stage>`, `interrupted:<stage>` (re-run to resume),
-  `incomplete:<stage>`.
+  `incomplete:<stage>`. `needs_calibration` means the match has no usable camera fit and nothing after it ran: no
+  fit could be reused or made, or the fit was refused by one of the checks below.
 - `--trim light` (default) stores `identity_sheet` as JPEG and removes tracker scratch; `appearance.npz` is kept.
 - Dashboard JSON is exported per match into `data/dashboard/` of the machine running the batch (`FRC_DASH_DIR`
   redirects it; `--no-export` skips it). `FRC_OUT_DIR`, `FRC_WORK_DIR` and `FRC_VIDEO_DIR` redirect the output,
@@ -684,6 +685,12 @@ at about 80 to 90 s per match as throughput.
 - Every new fit goes through `field.check_camera` (plausible height, distance, focal length, residual, at least half
   the field in view, a one-to-one field-to-image mapping). A refused fit writes `calibration_refused.json` and no
   `calibration.json`; if every try is refused the verdict is `needs_calibration`.
+- A new fit that is not pinned must also put the camera where the event's other fits do
+  (`field.check_event_camera`): its camera centre within the larger of 3 m and 15% of the camera distance of the
+  nearest trusted fit of the event, or of any other own fit when none is trusted yet. A broadcast camera stays on
+  its mount, so a fit that moves it is wrong or the others are. It is refused like a `check_camera` failure
+  (`calibration_refused.json`, verdict `needs_calibration`). `--allow-camera-move` switches the rule off for an
+  event whose camera really was moved.
 - New automatic fits are flagged `needs_calibration_review` until someone looks at `calibration_overlay.png` and
   runs `approve-calibration`. `--by "<text>"` records who looked (`approved_by`, default `"person"`), carried into
   `cameras.json` and each reusing match's `status.json`, so a report can tell who checked a fit. Many fits on the
@@ -691,6 +698,58 @@ at about 80 to 90 s per match as throughput.
 - `--max-auto-calibrations N` (default 6) caps fresh fits per event; an event whose camera is re-aimed often needs
   more. `--no-auto-calibration` stops such matches instead; `--redo-calibration` re-decides reused and automatic
   fits.
+
+### The robots check
+
+`check_camera` judges the camera's numbers, not where it puts the floor. A fit that settles in the wrong part of
+the distance, height and zoom valley has plausible numbers and a small residual and still puts the floor several
+feet off; looking at the overlay does not always settle it either. So every camera fit, reused, pinned, automatic
+or hand-made, is judged once more by the match's own robots, right after detection
+(`field.check_robots_on_field`, called by the batch; result in `data/out/<match>/calibration_robot_check.json`).
+It needs no truth:
+
+- Detections of match time with confidence 0.7 or more are reduced to the 16 px image cells that at least 12 of
+  them fell in: where robots have been, not for how long. A cart or sign beside the field that is detected all
+  match is then one cell among a few hundred. With fewer than 100 cells the match is not judged.
+- The cells are mapped to the floor at bumper height with the camera. At most 2% of them may land where no robot
+  centre can be: within 0.35 m (1.1 ft) of an end wall or the far guardrail, beyond them, or more than 0.1 m
+  beyond the near guardrail.
+- The robots' extent (2nd to 98th percentile of the cells) must be 10.0 to 15.45 m along the 16.54 m field and 4.6
+  to 7.4 m across the 8.07 m field.
+- In the first 3 seconds the red robots must not sit in the blue half while the blue robots sit in the red half
+  (both by more than 1 m): that is a field turned end for end.
+
+A fit that fails stops the match there: nothing is tracked or exported, the verdict is `needs_calibration`, and the
+flags give the reasons. Then either fit the camera position again (hand-picked landmarks, or delete the automatic
+fit's `calibration.json` and `landmarks.json` and re-run), or, after looking,
+`batch approve-calibration <match> --accept-robot-check --by "<who>"` and re-run the batch; the acceptance is per
+match and lapses when the match's camera changes. Matches processed before 14 Dec 2026 are judged the next time the
+batch passes their detect stage; their exported files stay as they are until then.
+
+Measured on 14 Dec 2026 (experiment 39, `data/work/exp39_camera_check_20261214/RESULTS.md`; the limits were set on
+the same 752 matches, so the first line is a fit, not an independent test):
+
+| Set | Refused by the robots check |
+|---|---|
+| The 752 matches on the site with the camera fits they use (11 events) | 0 of 752 |
+| 31 more matches calibrated but not on the site (28 Mary Ward, 3 McMaster; not used for the limits) | 0 of 31 |
+| Nine old Waterloo automatic fits (camera 15 to 18 m away instead of 26 m; 1.0 to 1.8 ft off on the floor at the median, 5 to 31 ft at worst) | 9 of 9 |
+| The old Windsor fit on the Mac (camera 23.5 m away instead of 34 m; 2.0 ft median, 4.8 ft worst) | 1 of 1 |
+| The old Mary Ward automatic fit (1.3 ft median, 4.7 ft worst), on 28 matches | 8 of 28 |
+| Good camera moved 1, 2, 3, 10, 30 ft, nothing refitted (66 each: 11 events, 6 directions) | 13, 32, 52, 66, 66 |
+| Good camera turned 0.25, 0.5, 1, 3, 10 degrees (66 each) | 1, 8, 18, 63, 66 |
+| Focal length times 0.67, 0.8, 0.9, 0.95, 1.05, 1.1, 1.25, 1.5 (11 each) | 11, 11, 10, 2, 0, 0, 5, 11 |
+| Field turned end for end (11) | 10 of 11 (the event check: 11 of 11) |
+
+By size of error over the 870 synthetic wrong cameras: 96% refused when the worst floor error is 7 to 10 ft and 99%
+above 10 ft (94% and up when the median error is 5 ft or more); 70% at 4 to 7 ft worst, 39 to 46% at 2 to 4 ft,
+under 10% below 2 ft. The same ten real wrong fits were also all refused by the event check, and only one of them by
+`check_camera`; none of the 190 own fits on the site is refused by the event check.
+
+What it misses: most fits that are wrong by less than about 4 ft at their worst point, in particular a floor drawn
+too large (zoom too long, camera too low: the robots then stay inside the walls), a match whose robots never come
+near the walls, and anything about a camera when few robots are detected. It does not replace looking at the
+overlay of a first fit.
 
 Score-bar timing without the transition graphic: when the timer goes from the auto countdown straight into the
 teleop countdown, teleop start comes from the median of the first 10 teleop countdown changes, and
@@ -707,7 +766,8 @@ matches:
 - **Detector**: version 3 has seen nine venues; check a new one with `detect_eval.py` on labelled frames not used
   for training, and add frames if it falls short ("Adding a match's frames to training").
 - **Calibration**: per camera position; the batch reuses, pins or fits automatically, and a first fit at a new
-  venue needs a check.
+  venue needs a check. After detection the robots check ("The robots check" above) stops a match whose fit puts
+  the robots where robots cannot be.
 - **Team identities**: automatic reads (above), with `identity.json` saying which alliances need a check.
   Manual reads can be added to `data/out/<match>/bumper_reads.json` (crops:
   `uv run python -m frc_vision_scout.track_identity --match <id> --crops`), then re-run `track` and later stages with

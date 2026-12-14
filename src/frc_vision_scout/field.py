@@ -765,6 +765,127 @@ def check_camera(cam: Camera, residual_rms_px: float | None = None) -> tuple[lis
     return hard + probs, num
 
 
+# ============================================================================ robots-on-the-field check
+# check_camera cannot tell a camera that sits in the wrong part of the distance / height / zoom valley: such a fit has
+# plausible numbers, a small residual and maps the field one to one, yet puts the floor several feet off (the nine old
+# 2026onwat fits with the camera at 15-18 m instead of 26 m and the old 2026onwin_qm24 fit at 23.5 m instead of 34 m
+# all pass check_camera). The robots are evidence that needs no truth: mapped to the floor with the camera, the places
+# where robots were confidently detected during a match must lie on the carpet, keep off the end walls and the far
+# guardrail by about half a robot, cover the field's width, and start with red robots at the red end and blue at
+# the blue end. The limits were set on 2026-12-14 from the raw detections of the 752 matches on the site with the
+# calibrations they use; the measured range behind each limit is given next to it (experiment 39,
+# data/work/exp39_camera_check_20261214/RESULTS.md).
+ROBOT_CHECK = dict(
+    min_conf=0.7,          # detections this confident: people, carts and field parts rarely are
+    cell_px=16,            # detections are reduced to the image cells (this size) they fell in ...
+    min_cell_n=12,         # ... a cell counts when at least this many detections fell in it (every analysis frame) ...
+    min_cells=100,         # ... and with fewer cells than this the match is not judged (site: 159 to 621 cells)
+    wall_m=0.35,           # a cell this close to an end wall or the far guardrail (or beyond) is where no robot centre
+    near_beyond_m=0.10,    # can be; at the near guardrail only beyond it by this much (bumper points there sit low)
+    max_wall_share=0.02,   # share of such cells (site: at most 0.014; old Waterloo fits 0.028 to 0.148)
+    pct=(2.0, 98.0),       # the robots' extent along x and y: these percentiles of the cells' floor points
+    span_x_m=(10.0, 15.45),  # extent along the 16.54 m field (site: 11.41 to 15.24; old Waterloo fits 15.39 to 19.13)
+    span_y_m=(4.6, 7.4),   # extent across the 8.07 m field (site: 5.05 to 7.01; old Windsor fit 3.97)
+    start_s=3.0,           # first seconds of the match used for the alliance ends
+    start_margin_m=1.0,    # both alliances must start this far inside the wrong half to call the ends swapped
+)
+
+
+def check_robots_on_field(cam: Camera, uv, conf=None, red=None, frame=None, fps: float = 30.0) -> tuple[list[str], dict]:
+    """(problems, numbers) for a camera against one match's robot detections: uv (N,2) bumper points in the pixel frame
+    of the camera (standard layout), conf (N,), red (N,) bool = red-alliance class, frame (N,) analysis frame (only
+    the first ROBOT_CHECK["start_s"] seconds after the smallest one matter). Pass match-time detections only. Empty
+    problems = the robots are where robots can be. numbers["judged"] is False when there are too few confident
+    detections to say anything (problems is empty then too)."""
+    lim = ROBOT_CHECK
+    BUMPER_H = CHECK_HEIGHTS[1]   # the plane the tracker maps bumper points to (track.BUMPER_H)
+    uv = np.atleast_2d(np.asarray(uv, float)).reshape(-1, 2)
+    keep = np.isfinite(uv).all(1)
+    if conf is not None:
+        keep &= np.asarray(conf, float) >= lim["min_conf"]
+    uv = uv[keep]
+    # where robots have been, not for how long: one point per image cell with enough confident detections. A robot on
+    # a cart or a sign at the frame edge that stands in one spot all match is then one cell among the few hundred the
+    # moving robots visit (2026onham qm9 / qm10: 15-17 % of the confident detections sit on one object at the right
+    # frame edge, 3.8 m beyond the blue wall), and a stray detection is no cell at all.
+    c = lim["cell_px"]
+    key = np.floor(uv[:, 0] / c).astype(np.int64) * 100000 + np.floor(uv[:, 1] / c).astype(np.int64)
+    _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+    cells = (np.c_[np.bincount(inv, uv[:, 0]) / cnt, np.bincount(inv, uv[:, 1]) / cnt][cnt >= lim["min_cell_n"]]
+             if len(uv) else np.zeros((0, 2)))
+    num: dict = dict(detections=int(len(uv)), cells=int(len(cells)), judged=bool(len(cells) >= lim["min_cells"]),
+                     limits={k: (list(v) if isinstance(v, tuple) else v) for k, v in lim.items()})
+    if not num["judged"]:
+        num["note"] = (f"robots confidently detected in only {len(cells)} image cells (fewer than {lim['min_cells']}): "
+                       f"not judged")
+        return [], num
+    g = cam.to_plane_z(cells, BUMPER_H)
+    x, y = g[:, 0], g[:, 1]
+    ok = np.isfinite(x) & np.isfinite(y)
+    w = lim["wall_m"]
+    at_wall = ~ok | (x < w) | (x > FIELD_LENGTH - w) | (y < w) | (y > FIELD_WIDTH + lim["near_beyond_m"])
+    num["wall_share"] = round(float(at_wall.mean()), 4)
+    probs = []
+    if at_wall.mean() > lim["max_wall_share"]:
+        probs.append(f"{at_wall.mean():.1%} of the places robots were detected map onto or beyond a wall (within "
+                     f"{w} m of an end wall or the far guardrail, or past the near guardrail; limit "
+                     f"{lim['max_wall_share']:.0%})")
+    if ok.sum() >= 2:
+        x_lo, x_hi = (float(v) for v in np.percentile(x[ok], lim["pct"]))
+        y_lo, y_hi = (float(v) for v in np.percentile(y[ok], lim["pct"]))
+        num.update(x_extent_m=[round(x_lo, 2), round(x_hi, 2)], y_extent_m=[round(y_lo, 2), round(y_hi, 2)],
+                   span_x_m=round(x_hi - x_lo, 2), span_y_m=round(y_hi - y_lo, 2))
+        for name, span, (lo, hi), size in (("along", x_hi - x_lo, lim["span_x_m"], FIELD_LENGTH),
+                                           ("across", y_hi - y_lo, lim["span_y_m"], FIELD_WIDTH)):
+            if not lo <= span <= hi:
+                probs.append(f"the robots cover {span:.2f} m {name} the {size:.2f} m field (every match seen is "
+                             f"between {lo} and {hi} m): the floor is scaled wrongly")
+    if red is not None and frame is not None and len(uv):
+        red = np.asarray(red, bool)[keep]
+        fr = np.asarray(frame, float)[keep]
+        first = fr <= np.nanmin(fr) + lim["start_s"] * fps
+        xs = cam.to_plane_z(uv[first], BUMPER_H)[:, 0]
+        ends = {}
+        for name, sel in (("red", red[first]), ("blue", ~red[first])):
+            v = xs[sel & np.isfinite(xs)]
+            if len(v) >= 20:
+                ends[name] = round(float(np.median(v)), 2)
+        num["start_median_x_m"] = ends
+        # WPILib blue origin: the blue wall is x = 0, the red wall x = FIELD_LENGTH. Both alliances must sit in the
+        # wrong half by more than start_margin_m (one colour alone can be a misread start: 2026onwel_qm5)
+        mid, sm = FIELD_LENGTH / 2, lim["start_margin_m"]
+        if "red" in ends and "blue" in ends and ends["red"] < mid - sm and ends["blue"] > mid + sm:
+            probs.append(f"at match start the red robots map to x {ends['red']} m and the blue robots to x "
+                         f"{ends['blue']} m: the field ends are swapped")
+    return probs, num
+
+
+# ============================================================================ same camera as the event's other fits
+# A broadcast camera stays on its mount for an event: it pans, tilts and zooms, it does not walk. A new fit whose camera
+# centre is far from the event's accepted fits is therefore wrong, or they are; either way a person has to look. Good
+# fits of one camera scatter along the line of sight (the 14 first fits of 2026onwin: up to 2.05 m apart at 29-31 m
+# from the field centre, yet within a few inches of each other on the floor); the wrong ones seen so far sit 9 to
+# 11 m from the right place (old 2026onwat fits, old 2026onwin_qm24 fit).
+EVENT_CAMERA = dict(max_move_m=3.0, max_move_share=0.15)   # allowed: the larger of 3 m and 15 % of the camera distance
+
+
+def check_event_camera(cam: Camera, peers: dict) -> tuple[list[str], dict]:
+    """(problems, numbers): cam's centre against the cameras of other fits of the same event (peers: {match: Camera}).
+    The nearest peer counts (an event may have more than one camera position). No peers: nothing to say."""
+    if not peers:
+        return [], dict(peers=0)
+    C = cam.center
+    d = {m: float(np.linalg.norm(C - p.center)) for m, p in peers.items()}
+    near = min(d, key=d.get)
+    rng = float(np.hypot(peers[near].center[0] - G.CENTER_X, peers[near].center[1] - G.CENTER_Y))
+    limit = max(EVENT_CAMERA["max_move_m"], EVENT_CAMERA["max_move_share"] * rng)
+    num = dict(peers=len(peers), nearest=near, moved_m=round(d[near], 2), limit_m=round(limit, 2))
+    if d[near] > limit:
+        return [f"the camera would be {d[near]:.1f} m from where the event's other fits put it (nearest: {near}; "
+                f"limit {limit:.1f} m): a broadcast camera stays on its mount, so this fit or those are wrong"], num
+    return [], num
+
+
 # ============================================================================ verification images
 def _poly3d(cam, pts3, img, color, thick=1, closed=False, step=0.05):
     pts3 = np.asarray(pts3, float)
