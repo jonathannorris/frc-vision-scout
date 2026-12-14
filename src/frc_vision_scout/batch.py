@@ -30,6 +30,8 @@ Stages per match (status in data/out/<match>/status.json, one record per stage):
                robots were detected on the carpet, off the walls and across the field; if not the match stops here
                with verdict needs_calibration (nothing tracked or exported) until the camera is fitted again or
                `approve-calibration <match> --accept-robot-check`
+  (matcher first, --identity-mode matcher_first / FRC_IDENTITY_MODE=matcher_first, off by default; batch_matcher.py:
+   track_noreads, match, match_decide, track_matched, then identify only when the rule calls the reader)
   identify     OPT-IN (--identity or FRC_IDENTITY_AUTO=1): automatic team reads (identity.py) in the same GPU process
                right after the match's detect; reader defaults where unset from identity.PIPELINE_DEFAULTS (few4,
                FAST 1, merged adapter, main view every 20th frame, tied end-view crops only, and on a match without
@@ -67,15 +69,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config as cfg
+from .batch_matcher import IDENTIFY_OVER, MatcherFirstMixin, task_match, task_track_pass
 from .config import OUT_DIR, WORK_DIR
 
 NAS_CANDIDATES = (Path("/home/deck/nas/Backup/FRC 2026 Match Videos"), Path("/Volumes/Backup/FRC 2026 Match Videos"))
 STAGES = ("precheck", "overlay", "calibration", "detect", "track", "shots", "fuel", "figures", "export", "trim")
 # with automatic team identification on (--identity / FRC_IDENTITY_AUTO=1): "identify" between detect and track
 STAGES_ID = STAGES[:4] + ("identify",) + STAGES[4:]
+# matcher first (FRC_IDENTITY_MODE=matcher_first with identity on; identity_match.py, batch_matcher.py): the matcher's
+# stages between detect and identify; identify may end "skipped" (the rule did not call the reader)
+MATCHER_STAGES = ("track_noreads", "match", "match_decide", "track_matched")
+STAGES_MF = STAGES[:4] + MATCHER_STAGES + ("identify",) + STAGES[4:]
 PRE_STAGES = ("precheck", "overlay", "calibration")
 POST_STAGES = ("track", "shots", "fuel", "figures", "export", "trim")
-GPU_KINDS = ("detect", "identify", "identify_end")   # tasks of the long-lived GPU process(es)
+GPU_KINDS = ("detect", "identify", "identify_end", "match")   # tasks of the long-lived GPU process(es)
 # speed switches (experiments 29 and 37; off by default = the batch as before, outputs identical either way):
 #   FRC_BATCH_GPU_PROCS=N     N GPU processes sharing the card (default 1); each loads its own detector and reader
 #   FRC_BATCH_PRETRACK_CPU=1  identify's in-stage tracker pass (END_PRETRACK) runs on a CPU worker between the
@@ -86,8 +93,11 @@ DEPENDS = {"precheck": (), "overlay": (), "calibration": (), "detect": ("calibra
            "identify": ("overlay", "detect"),
            "track": ("overlay", "calibration", "detect", "identify"), "shots": ("overlay", "calibration", "track"),
            "fuel": ("overlay", "track", "shots"), "figures": ("overlay", "track", "shots", "fuel"),
-           "export": ("overlay", "track", "shots", "fuel"), "trim": ("track", "export")}
-DONE = ("ok", "adopted")
+           "export": ("overlay", "track", "shots", "fuel"), "trim": ("track", "export"),
+           # matcher first (track and identify are decided by its rule there, batch_matcher.py)
+           "track_noreads": ("overlay", "calibration", "detect"), "match": ("track_noreads",),
+           "match_decide": ("match", "track_noreads"), "track_matched": ("match_decide",)}
+DONE = ("ok", "adopted", "skipped")   # skipped: matcher first's identify / track_matched when not needed (terminal)
 LEVEL_ORDER = {"qm": 0, "ef": 1, "qf": 2, "sf": 3, "f": 4}
 SHORT_RE = re.compile(r"^(qm|ef|qf|sf|f)(\d+)(?:m(\d+))?$")
 SEAM_MIN = 3.0          # precheck: row-difference peak at the split (rows 535-549) / median row difference
@@ -102,8 +112,19 @@ def identity_enabled() -> bool:
 
 
 def stages_of(st: dict) -> tuple:
-    """The stage list of a match's status: with identify when that stage was ever recorded for it."""
+    """The stage list of a match's status: with identify when that stage was ever recorded for it, with the matcher's
+    stages when one of them was."""
+    if any(s in st.get("stages", {}) for s in MATCHER_STAGES):
+        return STAGES_MF
     return STAGES_ID if "identify" in st.get("stages", {}) else STAGES
+
+
+def matcher_first_enabled() -> bool:
+    """Matcher first for this batch: identity on and FRC_IDENTITY_MODE=matcher_first (identity_match.identity_mode;
+    `run --identity-mode matcher_first` sets it). Off (the default): the batch as before."""
+    from .identity_match import identity_mode
+
+    return identity_enabled() and identity_mode() == "matcher_first"
 
 
 def now() -> str:
@@ -295,11 +316,21 @@ def stage_outputs(m: str, stage: str) -> list[Path]:
         from .dashboard_export import DASH_DIR
 
         return [DASH_DIR / m / "meta.json"]
+    if stage in MATCHER_STAGES:
+        from .identity_match import matcher_path
+
+        return {"track_noreads": [matcher_path(m, "track_noreads", "tracks.csv")],
+                "match": [matcher_path(m, f) for f in ("crops.csv.gz", "emb.npz", "stretch_frames.csv.gz", "timing.json")],
+                "match_decide": [matcher_path(m, f) for f in ("decide.csv.gz", "decision.json", "stretch_labels.json")]
+                + [OUT_DIR / m / "match_reads.json"],
+                "track_matched": [matcher_path(m, "track_matched", "tracks.csv")]}[stage]
     return []
 
 
 def stage_done(st: dict, stage: str) -> bool:
     rec = st["stages"].get(stage)
+    if rec and rec.get("status") == "skipped":
+        return True   # matcher first: a decided skip has no outputs
     outs = stage_outputs(st["match"], stage)
     have = bool(outs) and all(p.exists() for p in outs)
     if rec and rec.get("status") in DONE:
@@ -709,16 +740,17 @@ def robot_check_stops(rc: dict | None) -> bool:
     return bool(rc) and rc.get("passed") is False and not rc.get("accepted_by")
 
 
-def task_identify(m: str) -> dict:
+def task_identify(m: str, over: dict | None = None) -> dict:
     """In the same GPU process, after detect: automatic team reads (identity.run; the reader model stays loaded
-    across matches next to the detector). Outputs auto_reads.json + auto_read_scores.csv; track reads them."""
+    across matches next to the detector). Outputs auto_reads.json + auto_read_scores.csv; track reads them.
+    over: reader settings for this call (matcher first: end_pretrack "always", batch_matcher.IDENTIFY_OVER)."""
     res: dict = {}
     with match_log(m, "identify"):
         def ident():
             from . import cli, identity
 
             cli.check_inputs("identify", m)
-            doc = identity.run(m, force=True, split=identity.split_enabled())
+            doc = identity.run(m, force=True, split=identity.split_enabled(), **(over or {}))
             if doc.get("pending_end_view"):   # tracker pass on a CPU worker next, then task_identify_end
                 return doc
             tm = doc.get("timing_s") or {}
@@ -1027,7 +1059,7 @@ def summarise_check(c: dict) -> dict:
 
 
 # ============================================================================ the runner
-class Runner:
+class Runner(MatcherFirstMixin):
     def __init__(self, matches: list[str], a):
         self.a = a
         self.matches = sorted(matches, key=match_order_key)
@@ -1035,9 +1067,13 @@ class Runner:
         self.st = {m: load_status(m) for m in self.matches}
         self.events = sorted({event_of(m) for m in self.matches})
         self.id_on = identity_enabled()
-        self.stages = STAGES_ID if self.id_on else STAGES
+        self.mf = matcher_first_enabled()   # matcher first (batch_matcher.py); False = the batch as before
+        self.stages = STAGES_MF if self.mf else (STAGES_ID if self.id_on else STAGES)
+        if self.mf:
+            self.mf_init()
         if a.until and a.until not in self.stages:
-            raise SystemExit(f"--until {a.until}: that stage only exists with --identity")
+            raise SystemExit(f"--until {a.until}: that stage only exists with --identity"
+                             + (" --identity-mode matcher_first" if a.until in MATCHER_STAGES else ""))
         self.until = self.stages.index(a.until) if a.until else len(self.stages) - 1
         self.ran: dict[str, set] = {m: set() for m in self.matches}
         self.phase: dict[str, str] = {}
@@ -1146,6 +1182,14 @@ class Runner:
         for k, rec in list(st["stages"].items()):   # interrupted earlier: not done
             if rec.get("status") == "running":
                 st["stages"][k] = {**rec, "status": "interrupted"}
+        if self.id_on and not self.mf and any(s in st["stages"] for s in MATCHER_STAGES):
+            # run with the reader after matcher first: its records are set aside and a skipped identify runs now
+            st["info"]["matcher_first_before"] = {"stages": {s: st["stages"].pop(s) for s in MATCHER_STAGES
+                                                             if s in st["stages"]},
+                                                  "info": st["info"].pop("matcher_first", None), "at": now()}
+            if (st["stages"].get("identify") or {}).get("status") == "skipped":
+                st["stages"].pop("identify")
+            self.log(f"{m}: matcher-first records set aside (identity mode reader now)")
         layout = ((st["stages"].get("precheck") or {}).get("result") or {}).get("layout")
         if layout not in (None, "ok") and not self.needs(m, "precheck"):
             self.phase[m] = "stopped"   # layout_unsupported / no_bar found earlier
@@ -1313,6 +1357,8 @@ class Runner:
                 self.phase[m] = "stopped"
                 self.refresh(m)
                 return
+        if self.mf:
+            return self.mf_after_detect(m)
         if self.id_on and self.needs(m, "identify"):
             # next on the GPU (ahead of other matches' detection) so this match's CPU stages can start
             self.phase[m] = "identify"
@@ -1322,6 +1368,8 @@ class Runner:
         self.after_identify(m)
 
     def after_identify(self, m: str) -> None:
+        if self.mf:
+            return self.mf_after_identify(m)
         rec = self.st[m]["stages"].get("identify") or {}
         if self.id_on and self.wanted("identify") and rec.get("status") not in DONE:
             self.phase[m] = "stopped"   # failed:identify (track would otherwise run on hand reads only)
@@ -1337,6 +1385,8 @@ class Runner:
     # ----------------------------------------------------------------- main loop
     def finish(self, kind: str, m: str, result: dict) -> None:
         """A task ended (or died): record it and move the match on."""
+        if self.mf and self.mf_finish(kind, m, result):
+            return
         if self._finish_split(kind, m, result):
             return
         for s_, rec in list(self.st[m]["stages"].items()):   # marked running but not reported: stopped earlier
@@ -1462,7 +1512,8 @@ class Runner:
                  + f"; shots fast paths {_shots_fast_label()}, threads {self.a.threads_per_worker or 'default'}"
                  + f"; overlay fast {_overlay_fast_label()}"
                  + f"; speed switches: GPU processes {gpu_procs}, " + ", ".join(
-                     f"{k}={os.environ.get(k, '')}" for k in ("FRC_BATCH_PRETRACK_CPU", "FRC_SHARE_BLOBS")))
+                     f"{k}={os.environ.get(k, '')}" for k in ("FRC_BATCH_PRETRACK_CPU", "FRC_SHARE_BLOBS"))
+                 + (self.mf_log_line() if self.mf else ""))
         cpu, det = new_cpu(), None
         self.det_q = []
         running: dict = {}          # future -> (kind, match)
@@ -1473,12 +1524,16 @@ class Runner:
         try:
             while True:
                 self.decide_calibrations()
+                if self.mf:
+                    self.mf_decide_ready()
                 n_cpu = sum(1 for k, _ in running.values() if k not in GPU_KINDS)
                 while self.cpu_q and n_cpu < self.a.workers:
                     _, _, kind, args = self.cpu_q.pop(0)
                     m = args[0]
-                    fn = {"pre": task_pre, "autocal": task_autocal, "post": task_post, "pretrack": task_pretrack}[kind]
-                    marks = ["calibration"] if kind == "autocal" else ([] if kind == "pretrack" else list(args[1]))
+                    fn = {"pre": task_pre, "autocal": task_autocal, "post": task_post, "pretrack": task_pretrack,
+                          "trk": task_track_pass}[kind]
+                    marks = (["calibration"] if kind == "autocal" else [] if kind == "pretrack" else
+                             [args[1]] if kind == "trk" else list(args[1]))
                     for s_ in marks:
                         self.st[m]["stages"][s_] = {"status": "running", "at": now()}
                     save_status(self.st[m])
@@ -1493,11 +1548,16 @@ class Runner:
                     save_status(self.st[m])
                     fut = (det.submit(task_detect, m, self.a.detect_stop) if gk == "detect" else
                            det.submit(task_identify_end, m) if gk == "identify_end" else
+                           det.submit(task_match, m) if gk == "match" else
+                           det.submit(task_identify, m, IDENTIFY_OVER) if self.mf else
                            det.submit(task_identify, m))
                     running[fut] = (gk, m)
                     self.log(f"{m}: {gk} started")
                 if not running:
                     if self.cpu_q or self.det_q or any(self.phase.get(x) == "await_cal" for x in self.matches):
+                        continue
+                    if self.mf and any(self.phase.get(x) == "await_decide" for x in self.matches):
+                        self.mf_unstick()
                         continue
                     break
                 done, _ = wait(list(running), timeout=60, return_when=FIRST_COMPLETED)
@@ -1536,7 +1596,7 @@ class Runner:
                         cpu = new_cpu()
                         for k2, m2 in lost:
                             st_name = {"pre": "overlay", "autocal": "calibration", "post": "track",
-                                       "pretrack": "pretrack"}[k2]
+                                       "pretrack": "pretrack"}.get(k2) or self.mf_track.get(m2, "track_noreads")
                             rec = failure_rec(time.time(), e)
                             rec["error"] = "a CPU worker process died (out of memory?); re-run the batch to retry"
                             self.finish(k2, m2, {"stages": {st_name: rec}})
@@ -1688,6 +1748,20 @@ def collect_info(m: str, st: dict) -> None:
     info["bumper_reads"] = (od / "bumper_reads.json").exists()
     if "identify" in st["stages"]:   # automatic identity was on for this match at some point
         info["identity"] = identity_info(m)
+    if any(x in st["stages"] for x in MATCHER_STAGES):   # matcher first (batch_matcher.py)
+        idn = info.get("identity") or {}
+        if (st["stages"].get("identify") or {}).get("status") == "skipped":
+            idn.pop("auto_reads", None)   # an auto_reads.json there is from an earlier reader run, not used now
+        mfi = info.get("matcher_first") or {}
+        mr = read_json(od / "match_reads.json") or {}
+        idn["mode"] = "matcher_first"
+        idn["matcher_reads"] = mr.get("n_reads")
+        for k in ("rule", "library", "seed_index", "library_update"):
+            if k in mfi:
+                idn[k] = mfi[k]
+        idn["pass_seconds"] = {x: (st["stages"].get(x) or {}).get("seconds")
+                               for x in MATCHER_STAGES + ("identify", "track")}
+        info["identity"] = idn
 
 
 def identity_info(m: str) -> dict | None:
@@ -1724,8 +1798,12 @@ def verdict(st: dict, until: str | None) -> tuple[str, list[str]]:
     if info.get("overlay") and (ev.get("match_start") is None or ev.get("match_end") is None):
         return "no_bar", ["the score bar gave no match start/end"]
     names = stages_of(st)
+    soft_failed = []   # matcher first: a failed matcher step sends the match to the reader; a flag, never failed:
     for name in names:
         r = s.get(name) or {}
+        if r.get("status") == "failed" and name in MATCHER_STAGES:
+            soft_failed.append(name)
+            continue
         if r.get("status") == "failed":
             return f"failed:{name}", [r.get("error", "")[:200]]
         if r.get("status") == "needs_calibration":
@@ -1745,6 +1823,8 @@ def verdict(st: dict, until: str | None) -> tuple[str, list[str]]:
         r = s.get(name) or {}
         if name == "export" and not r:
             continue   # export switched off
+        if name in soft_failed:
+            continue
         if r.get("status") not in DONE:
             # e.g. --until calibration: say whether the camera fit still needs a person's look
             return f"incomplete:{name}", ([f"calibration root {cal.get('root')} needs review (automatic fit)"]
@@ -1768,6 +1848,8 @@ def verdict(st: dict, until: str | None) -> tuple[str, list[str]]:
         return "needs_calibration_review", [f"new camera position calibrated automatically ({cal.get('root')}): look "
                                             f"at its calibration_overlay.png, then approve-calibration"] + flags + (
             ["identity needs a check too: " + "; ".join(id_reasons)] if idn.get("needs_check") else [])
+    if idn.get("mode") == "matcher_first" and idn.get("slots"):
+        return verdict_matcher_first(idn, soft_failed, id_reasons, flags)
     if idn.get("slots"):   # automatic identity (identify ran; identity.json from track)
         named = [v.get("named_by") for v in idn["slots"].values()]
         if info.get("bumper_reads") and named and all(n == "hand_read" for n in named):
@@ -1776,6 +1858,36 @@ def verdict(st: dict, until: str | None) -> tuple[str, list[str]]:
             return "needs_identity_check", id_reasons + flags
         return "ok_auto_identity", flags
     return ("ok" if info.get("bumper_reads") else "ok_no_identity"), flags
+
+
+def verdict_matcher_first(idn: dict, soft_failed: list, id_reasons: list, flags: list) -> tuple[str, list[str]]:
+    """Matcher first (INTEGRATION.md section 7): ok_matcher_identity when the rule did not call the reader, else the
+    reader's verdict with why it was called."""
+    rule = idn.get("rule") or {}
+    if not rule.get("fire"):
+        low = {}
+        for sl, v in (rule.get("slots") or {}).items():
+            if v.get("cover") is not None:
+                al = "red" if sl[0] == "R" else "blue"
+                if al not in low or v["cover"] < low[al][0]:
+                    low[al] = (v["cover"], sl)
+        return "ok_matcher_identity", [f"matcher: lowest cover {c:.2f} ({sl})" for al, (c, sl) in sorted(low.items(),
+                                                                                                        reverse=True)] + flags
+    why = []
+    for r in rule.get("reasons") or []:
+        if r in ("weak", "disagree", "unnamed"):
+            why += [f"{r} {sl}" for sl, v in sorted((rule.get("slots") or {}).items()) if r in (v.get("why") or [])]
+        elif r == "short":
+            why += [f"short {al}" for al, v in sorted((rule.get("short") or {}).items())
+                    if isinstance(v, dict) and v.get("short")] or ["short"]
+        elif r == "failed":
+            why += [f"{x} failed" for x in soft_failed] or ["failed"]
+        else:
+            why.append(r)
+    called = ["reader called: " + ", ".join(why)]
+    if idn.get("needs_check"):
+        return "needs_identity_check", id_reasons + called + flags
+    return "ok_auto_identity", called + flags
 
 
 def compact_row(st: dict) -> dict:
@@ -1807,7 +1919,7 @@ def compact_row(st: dict) -> dict:
         ar = idn.get("auto_reads") or {}
         sl = idn.get("slots") or {}
         nb = {"hand_read": "H", "auto_read": "A", "elimination": "E", "fill": "F", "override": "O", "unassigned": "-",
-              "absent": "X"}   # X: did not play (no-show rule, track_noshow.py)
+              "absent": "X", "matcher": "M"}   # X: did not play (no-show rule); M: matcher first's matcher reads
         row.update(identity_verdict=("needs_check" if idn.get("needs_check") else "ok") if sl else None,
                    auto_reads=ar.get("n_reads"),
                    min_slot_reads=min((v.get("confident_reads") or 0 for v in sl.values() if not v.get("absent")),
@@ -1815,6 +1927,13 @@ def compact_row(st: dict) -> dict:
                    named_by="".join(nb.get(sl[k].get("named_by"), "?") for k in ("R1", "R2", "R3", "B1", "B2", "B3")
                                     if k in sl) or None,
                    identify_s=(s.get("identify") or {}).get("seconds"))
+        if idn.get("mode") == "matcher_first":   # columns only for matcher-first matches
+            rule = idn.get("rule") or {}
+            row.update(identity_mode="matcher_first", reader_called=bool(rule.get("fire")) if rule else None,
+                       reader_reasons=" ".join(rule.get("reasons") or []), seed_index=idn.get("seed_index"),
+                       matcher_reads=idn.get("matcher_reads"),
+                       library_hash=(idn.get("library") or {}).get("hash"),
+                       library_own_photos=(idn.get("library") or {}).get("own_photos"))
     return row
 
 
@@ -1846,9 +1965,10 @@ def write_event_files(ek: str) -> None:
         fields = list(rows[0])
         for r in rows[1:]:   # identity columns appear only when some match ran identify (others: empty cells)
             fields += [k for k in r if k not in fields]
-        if "s_identify" in fields:   # keep the stage-time columns in stage order
-            fields.remove("s_identify")
-            fields.insert(fields.index("s_track"), "s_identify")
+        for k in [f"s_{x}" for x in MATCHER_STAGES + ("identify",)]:   # keep the stage-time columns in stage order
+            if k in fields:
+                fields.remove(k)
+                fields.insert(fields.index("s_track"), k)
         tmp = ed / f".status.csv.tmp-{os.getpid()}"
         with open(tmp, "w", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=fields, restval="")
@@ -1905,12 +2025,32 @@ def print_status(ek: str, long: bool = False) -> int:
         if long and r["flags"]:
             print("      " + r["flags"])
     print("verdicts: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
+    mfl = reader_calls(sts)
+    if mfl:
+        print(mfl)
     cams = read_json(event_dir(ek) / "cameras.json", {}) or {}
     for c in cams.get("camera_positions", []):
         print(f"camera position {c['root']} ({c['kind']}{', NEEDS REVIEW' if c['needs_review'] else ''}): "
               f"{len(c['matches'])} matches")
     print(f"files: {event_dir(ek)}/status.csv, status.jsonl, cameras.json; per match {OUT_DIR}/<match>/status.json")
     return 0
+
+
+def reader_calls(sts: list[dict]) -> str | None:
+    """Matcher first: "reader called on K of N (after the first ten: k of n)" over the event's matcher-first matches
+    whose rule was made (the number to watch, INTEGRATION.md section 7)."""
+    rows = []
+    for st in sts:
+        idn = (st.get("info") or {}).get("identity") or {}
+        rule = idn.get("rule")
+        if idn.get("mode") == "matcher_first" and rule:
+            rows.append((bool(rule.get("fire")), "seed" in (rule.get("reasons") or [])))
+    if not rows:
+        return None
+    k = sum(f for f, _ in rows)
+    after = [f for f, seed in rows if not seed]
+    return (f"matcher first: reader called on {k} of {len(rows)} matches (after the seed matches: {sum(after)} of "
+            f"{len(after)})")
 
 
 def accept_robot_check(matches: list[str], by: str = "person") -> int:
@@ -1979,15 +2119,23 @@ def build_parser() -> argparse.ArgumentParser:
     common(p)
     p.add_argument("--workers", type=int, default=3, help="CPU worker processes (default 3; 1 on a laptop)")
     p.add_argument("--threads-per-worker", type=int, default=None, help="OMP/BLAS/OpenCV threads per CPU worker")
-    p.add_argument("--until", choices=STAGES_ID, default=None, help="stop after this stage")
+    p.add_argument("--until", choices=STAGES_MF, default=None, help="stop after this stage")
     p.add_argument("--force", action="store_true", help="re-run every stage (own-fit calibrations are kept; "
                    "reused/automatic ones too unless --redo-calibration)")
-    p.add_argument("--from", dest="from_stage", choices=STAGES_ID, default=None, help="re-run from this stage on")
+    p.add_argument("--from", dest="from_stage", choices=STAGES_MF, default=None, help="re-run from this stage on")
     p.add_argument("--identity", action="store_true",
                    help="OPT-IN automatic team identification (same as FRC_IDENTITY_AUTO=1): an identify stage on the "
                         "GPU after detect (identity.py; needs `transformers` and the model in the HF cache; "
                         "reader defaults identity.PIPELINE_DEFAULTS), track uses its reads, verdict ok_auto_identity / "
                         "needs_identity_check from identity.json")
+    p.add_argument("--identity-mode", choices=["reader", "matcher_first"], default=None,
+                   help="with --identity: reader (default; FRC_IDENTITY_MODE) = the bumper-number reader on every "
+                        "match; matcher_first = name robots with the same-robot matcher against the event's photo "
+                        "library and call the reader only when a fixed rule says so (identity_match.py; needs "
+                        "FRC_MATCHER_MODEL and FRC_MATCHER_BASE_LIBRARY)")
+    p.add_argument("--seed-matches", type=int, default=None,
+                   help="matcher first: the reader always runs on the event's first N qualification matches "
+                        "(FRC_MATCHER_SEED, default 10)")
     p.add_argument("--redo-calibration", action="store_true", help="re-decide reused / automatic calibrations")
     p.add_argument("--allow-camera-move", action="store_true",
                    help="a new automatic fit may put the camera somewhere else than the event's other fits (default: "
@@ -2046,6 +2194,18 @@ def main(argv=None) -> int:
         os.environ["FRC_NAS_DIR"] = str(root)
     if getattr(a, "identity", False):   # inherited by the GPU process (identify) and the CPU workers (track)
         os.environ["FRC_IDENTITY_AUTO"] = "1"
+    if getattr(a, "identity_mode", None):
+        os.environ["FRC_IDENTITY_MODE"] = a.identity_mode
+    if getattr(a, "seed_matches", None) is not None:
+        os.environ["FRC_MATCHER_SEED"] = str(a.seed_matches)
+    if a.cmd == "run" and matcher_first_enabled():
+        from .identity_match import check_setup
+
+        try:
+            check_setup()   # model, gate, base library and the DINOv2 cache: fail before any work starts
+        except RuntimeError as e:
+            print(f"matcher first: {e}")
+            return 2
     if a.cmd == "run" and identity_enabled():
         # reader defaults where not set (identity.PIPELINE_DEFAULTS: windows few4, FAST 1, threads 4, merged adapter,
         # main view every 20th frame, tied end-view crops only; experiment 23, 2026-12-13; END_PRETRACK auto,
