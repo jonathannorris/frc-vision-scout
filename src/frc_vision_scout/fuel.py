@@ -8,7 +8,7 @@ Optional hand-made inputs: data/work/<match>/shots/truth.json (labelled 1 s clip
 data/work/<match>/fuel/eye_checks.json (eye-judged splits of two-shooter windows, for validation).
 Outputs (data/out/<match>/):
   fuel_timeline.csv           six rows per frame (frames of tracks.csv): cumulative scored-fuel estimate per robot
-                              (fuel_est, fuel_low, fuel_high), in COUNTER time (balls counted so far)
+                              (fuel_est, fuel_low, fuel_high: see Range), in COUNTER time (balls counted so far)
   fuel_alliance_timeline.csv  two rows per frame: counter, robots_est (sum of the three robots), human_player,
                               unattributed. robots_est + human_player + unattributed == counter at every frame.
   robot_fuel.csv              per robot x period (auto, shift1..6, post, total): estimate, range, share, launches,
@@ -49,8 +49,28 @@ Model (per alliance a; frames f; all launches are rows of launches.csv with targ
   alliance's counted/detected ratio with the weight of BETA_PRIOR launches (stabilises sources with few
   launches). 'eff=density' instead fits beta per detected-stream-density bin (DENS_EDGES launches/s).
   The choice between them is made by blocked cross-validation on the counter (fuel_report.json efficiency).
-  Range: every named alternative assumption is computed in full (kernel, betas, attribution, integers);
-  fuel_low / fuel_high are the min / max over the best estimate and all alternatives:
+  Range (fuel_low / fuel_high; method 'odds_unseen_v1', range_bounds(); since 2026-12-14, experiment 40). The
+  software does not see every launch, and it sees some robots' launches better than others'. For each counted
+  ball at frame c, with N(c) the seen launches expected to count within +-RANGE_WIN_S of c, p_j(c) the estimate's
+  share, s(c) = min(1, N / balls counted in that window) and u(c) = RANGE_UNSEEN * (1 - s(c)) launches that a robot
+  within RANGE_REACH_M of its hub (at c - median lag) may have made unseen:
+    low_j  = N p_j / (N p_j + RANGE_ODDS * (N (1 - p_j) + u [a partner is in reach]))
+    high_j = RANGE_ODDS * (N p_j + u [j is in reach]) / (RANGE_ODDS * (N p_j + u [j is in reach]) + N (1 - p_j))
+  i.e. low: every seen launch of the others (partners, human player) stands for RANGE_ODDS times as many counted
+  balls as one of j's, and launches nobody saw were a partner's; high: the reverse. A ball with no seen launch in
+  its window (unattributed) is in the high of every robot in reach and in nobody's low. Sums over balls are
+  rounded outward and kept within low <= fuel_est <= high <= the alliance's counted balls, per period (by
+  expected launch frame, as the estimate), in total and at every frame of the timeline. So the range is narrow for
+  a robot that shoots alone with about as many seen launches as counted balls, and wide where partners shoot
+  together, where few launches were seen for the balls counted, or where a ball has no launch at all.
+  RANGE_ODDS = 2 and RANGE_UNSEEN = 1 were chosen on the one match with exact per-robot truth (simulated match 5,
+  experiment 40: the true count is inside the range for 6 of 6 robots and 22 of 27 robot-periods; before, 0 of 6
+  and 12 of 27). It is a calibrated allowance, not a confidence interval, and rests on that single match.
+  Until then the range was the spread over named alternative assumptions; that spread is still computed and
+  reported (fuel_report.json scenarios, scenario_totals, sensitivity; alliance_fuel.csv human-player and
+  unattributed low/high) and still sets the confidence grade, because the alternatives are variations of one
+  attribution of the launches that were seen and say nothing about launches that were not. Every named
+  alternative assumption is computed in full (kernel, betas, attribution, integers):
     a_raw          raw detected rates: no efficiency, low-precision robots' launches real, candidates ignored
     b_eff_robot    per-robot efficiency (MAP fit on the counter); b_eff_density: efficiency by stream density
     c_lowprec_*    low-precision robots' (R2, B3) launches real instead of false (or vice versa)
@@ -100,6 +120,15 @@ CV_FOLDS = 5
 TAIL_MAX = 180           # frames: search window for counter increases after an arrow turns off
 BAR_SLACK = 6            # frames after match end the bar still updates
 PERIODS_EXTRA = ("post", "total")
+# range (fuel_low / fuel_high): see "Range" in the module docstring and range_bounds()
+RANGE_METHOD = "odds_unseen_v1"
+RANGE_ODDS = 2.0         # a robot's seen launches may stand for up to this many times more, or fewer, counted balls
+                         # than a partner's (calibrated on the one simulated match with truth, experiment 40)
+RANGE_UNSEEN = 1.0       # launches: what a robot in reach of its hub may have launched unseen in a window where
+                         # seen launches explain none of the counted balls (less in proportion where they explain some)
+RANGE_WIN_S = 1.5        # s: half-width of the window in which seen launches are counted
+RANGE_REACH_M = 5.5      # m: a robot this close to its own hub could have launched balls nobody saw (99% of the
+                         # attributed hub launches of 35 site matches start within 5.2 m, experiment 40)
 
 
 # ============================================================================ inputs
@@ -510,6 +539,8 @@ class Result:
     unattr: dict         # al -> (n,) fractional (== integer) unattributed balls
     balls: dict          # al -> DataFrame: c, src, launch_est, p (prob. of the chosen source), solo flag
     cum: dict            # al -> (S+1, n) integer cumulative per source (+ unattributed last)
+    W: dict = field(default_factory=dict)    # al -> (S, n) expected counted balls per source at counter frame
+    Wt: dict = field(default_factory=dict)   # al -> (S, n) the same weighted by lag (frames): Wt / W = expected lag
 
 
 def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None = None) -> Result:
@@ -517,7 +548,7 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
     K = gamma_kernel(*kparams, shift=cfg.lag_shift)
     med_lag = int(np.searchsorted(np.cumsum(K), 0.5))
     Kt = K * np.arange(NL)
-    frac, unattr, balls, cum, betas = {}, {}, {}, {}, {}
+    frac, unattr, balls, cum, betas, Wd, Wtd = {}, {}, {}, {}, {}, {}, {}
     for al in ALLIANCES:
         S = sources(al)
         b = betas_for(inp, C, K, al, cfg.eff, med_lag)
@@ -525,6 +556,7 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
         E = weighted_evidence(inp, C, al, b)
         W = conv_k(E, K)
         Wt = conv_k(E, Kt)
+        Wd[al], Wtd[al] = W, Wt
         Ws = W.sum(0)
         y = inp.inc[al]
         has = Ws > 1e-12
@@ -552,7 +584,7 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
         balls[al] = pd.DataFrame(rows, columns=["c", "src", "launch_est", "p", "p_max"])
         cum[al] = np.cumsum(inc_int, axis=1)
         assert (cum[al].sum(0) == np.cumsum(y)).all()
-    return Result(cfg, kparams, K, med_lag, betas, frac, unattr, balls, cum)
+    return Result(cfg, kparams, K, med_lag, betas, frac, unattr, balls, cum, Wd, Wtd)
 
 
 def period_of_frame(inp: Inputs, f) -> np.ndarray:
@@ -576,6 +608,103 @@ def per_period(inp: Inputs, res: Result) -> pd.DataFrame:
                 out.append((al, src, pn, int((x.period == pn).sum())))
             out.append((al, src, "total", int(len(x))))
     return pd.DataFrame(out, columns=["alliance", "src", "period", "balls"])
+
+
+# ============================================================================ range
+def _boxsum(x: np.ndarray, h: int) -> np.ndarray:
+    """Sum of x over frames i-h .. i+h."""
+    c = np.r_[0.0, np.cumsum(x, dtype=float)]
+    i = np.arange(len(x))
+    return c[np.minimum(i + h + 1, len(x))] - c[np.maximum(i - h, 0)]
+
+
+def range_bounds(inp: Inputs, est: Result, odds: float = RANGE_ODDS, unseen: float = RANGE_UNSEEN) -> dict:
+    """Low and high share of every counted ball per robot (method RANGE_METHOD; module docstring, 'Range').
+
+    Returns al -> dict(lo, hi: (3, n) fractional balls per robot at counter frame; lag: (3, n) expected lag in
+    frames (launch frame = counter frame - lag); seen: (n,) seen launches per counted ball around each frame, at
+    most 1; reach: (3, n) bool, robot within RANGE_REACH_M of its own hub at the launch time)."""
+    from . import field_geometry as GEO
+
+    h = int(round(RANGE_WIN_S * cfg.FPS))
+    out = {}
+    for al in ALLIANCES:
+        W, Wt, y = est.W[al], est.Wt[al], inp.inc[al].astype(float)
+        Ws = W.sum(0)
+        has = Ws > 1e-12
+        P = np.zeros_like(W)
+        P[:, has] = W[:, has] / Ws[has]
+        ysm, nwin = _boxsum(y, h), _boxsum(Ws, h)                 # balls counted / seen launches, per window
+        seen = np.where(has, np.minimum(1.0, nwin / np.maximum(ysm, 1e-9)), 0.0)   # no launch in the window: 0
+        un = unseen * (1.0 - seen)                                # room for launches nobody saw, in launches
+        hub = np.array(GEO.HUB_RED if al == "red" else GEO.HUB_BLUE)
+        li = np.maximum(np.arange(inp.n) - est.med_lag, 0)       # index of the launch frame of a ball counted at c
+        reach = np.zeros((3, inp.n), bool)
+        on_field = np.zeros((3, inp.n), bool)
+        for j, s in enumerate(AL_SLOTS[al]):
+            d = np.hypot(*(inp.extra["xy"][s][li] - hub).T)      # NaN (no-show slot: no position) compares False
+            on_field[j] = np.isfinite(d)
+            reach[j] = d <= RANGE_REACH_M
+        none = ~reach.any(0)                                      # nobody in reach: any robot on the field may have
+        reach[:, none] = on_field[:, none]
+        lo, hi, lag = np.zeros((3, inp.n)), np.zeros((3, inp.n)), np.full((3, inp.n), float(est.med_lag))
+        for j in range(3):
+            a = nwin * P[j]                                       # seen launches in the window: this robot's
+            oth = nwin * (1.0 - P[j]) * has                       # ... its partners' and the human player's
+            mine = un * reach[j]                                  # unseen launches this robot may have made
+            theirs = un * np.delete(reach, j, axis=0).any(0)      # ... or a partner in reach of the hub
+            dh = odds * (a + mine) + oth
+            dl = a + odds * (oth + theirs)
+            hi[j] = y * np.divide(odds * (a + mine), dh, out=np.zeros(inp.n), where=dh > 1e-12)
+            lo[j] = y * np.divide(a, dl, out=np.zeros(inp.n), where=dl > 1e-12)
+            ok = W[j] > 1e-12
+            lag[j, ok] = Wt[j, ok] / W[j, ok]
+        out[al] = dict(lo=lo, hi=hi, lag=lag, seen=seen, reach=reach)
+    return out
+
+
+def _floor(x) -> int:
+    return int(np.floor(float(x) + 1e-6))
+
+
+def _ceil(x) -> int:
+    return int(np.ceil(float(x) - 1e-6))
+
+
+def range_periods(inp: Inputs, rb: dict) -> dict:
+    """(slot, period) -> (low, high) fractional balls, periods by expected launch frame as in per_period()."""
+    out = {}
+    names = [p[0] for p in inp.periods]
+    for al in ALLIANCES:
+        for j, s in enumerate(AL_SLOTS[al]):
+            lo, hi, lag = rb[al]["lo"][j], rb[al]["hi"][j], rb[al]["lag"][j]
+            idx = np.flatnonzero(inp.inc[al] > 0)
+            per = period_of_frame(inp, np.round(inp.frames[idx] - lag[idx]).astype(int))
+            for pn in names:
+                m = per == pn
+                out[(s, pn)] = (float(lo[idx][m].sum()), float(hi[idx][m].sum()))
+            out[(s, "total")] = (float(lo.sum()), float(hi.sum()))
+    return out
+
+
+def range_diagnostics(inp: Inputs, est: Result, rb: dict) -> dict:
+    """What the range rests on, per alliance: counted balls, seen own-hub launches and how many carry no robot,
+    balls no seen launch explains, and the share of counted balls for which each robot was in reach of its hub."""
+    out = {}
+    C = contributions(inp, est.cfg)
+    for al in ALLIANCES:
+        y = inp.inc[al].astype(float)
+        tot = float(y.sum())
+        c = C[C.alliance == al]
+        unexplained = float((y * (1.0 - rb[al]["seen"])).sum())
+        out[al] = dict(
+            counted_balls=int(tot), seen_hub_launches=round(float(c.w.sum()), 1),
+            seen_hub_launches_no_robot=round(float(c[c.split].w.sum()), 1),
+            seen_per_counted=round(float(c.w.sum()) / tot, 3) if tot else None,
+            balls_not_explained_by_seen_launches=round(unexplained, 1),
+            in_reach_of_hub_share={s: round(float((y * rb[al]["reach"][j]).sum() / tot), 3) if tot else None
+                                   for j, s in enumerate(AL_SLOTS[al])})
+    return out
 
 
 # ============================================================================ scenarios
@@ -685,8 +814,10 @@ def confidence(slot: str, est: int, low: int, high: int, solo: float, partner: s
     return g, "; ".join(reasons)
 
 
-def robot_tables(inp: Inputs, results: dict, med_lag: int) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = None
+                 ) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     est = results["est"]
+    rper = range_periods(inp, rb if rb is not None else range_bounds(inp, est))
     pp = {k: per_period(inp, r) for k, r in results.items()}
     names = [p[0] for p in inp.periods] + ["total"]
     bounds = {p[0]: (p[1], p[2]) for p in inp.periods}
@@ -703,8 +834,6 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int) -> tuple[pd.DataFrame
             for src in sources(al):
                 vals = {k: int(v[(v.alliance == al) & (v.src == src) & (v.period == pn)].balls.iloc[0])
                         for k, v in pp.items()}
-                tots = {k: int(v[(v.alliance == al) & (v.period == pn)].balls.sum()) for k, v in pp.items()}
-                shs = [vals[k] / tots[k] for k in vals if tots[k] > 0]
                 e, lo, hi = vals["est"], min(vals.values()), max(vals.values())
                 if src == "HP":
                     continue
@@ -722,15 +851,20 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int) -> tuple[pd.DataFrame
                 cc = Cest[(Cest.src == src) & (Cest.frame >= a) & (Cest.frame < b)]
                 coast = float(cc[cc.coasted].w.sum() / cc.w.sum()) if cc.w.sum() > 0 else 0.0
                 split = float(cc[cc.split].w.sum() / cc.w.sum()) if cc.w.sum() > 0 else 0.0
+                # the grade and its reason still rest on the spread over the named alternative assumptions (lo, hi)
                 g, why = confidence(src, e, lo, hi, solo, inp.teams.get(partner, partner) if partner != "-" else "-",
                                     coast, split, src in inp.lowprec)
+                # published range (RANGE_METHOD): never narrower than the estimate, never above the alliance's balls
+                flo, fhi = rper[(src, pn)]
+                rlo, rhi = max(0, min(e, _floor(flo))), min(tot_al, max(e, _ceil(fhi)))
                 rows.append(dict(
                     slot=src, team=inp.teams[src], alliance=al, period=pn,
                     start_frame=a if pn != "total" else inp.periods[0][1],
                     end_frame=min(b, inp.f1 + 1) if pn != "total" else inp.f1 + 1,
-                    fuel_est=e, fuel_low=lo, fuel_high=hi,
+                    fuel_est=e, fuel_low=rlo, fuel_high=rhi,
                     alliance_counted=tot_al, share=round(e / tot_al, 3) if tot_al else 0.0,
-                    share_low=round(min(shs), 3) if shs else 0.0, share_high=round(max(shs), 3) if shs else 0.0,
+                    share_low=round(rlo / tot_al, 3) if tot_al else 0.0,
+                    share_high=round(rhi / tot_al, 3) if tot_al else 0.0,
                     hub_launches_detected=int(len(L)),
                     hub_launches_shared=round(float(cc[cc.split].w.sum()), 1),
                     wasted_hub_launches=int(L.wasted.sum()),
@@ -738,8 +872,8 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int) -> tuple[pd.DataFrame
                     seconds_shooting=seconds_shooting(inp, src, a, b),
                     shot_alone_frac=round(solo, 2),
                     coasted_launcher_frac=round(coast, 2),
-                    confidence=g, confidence_reason=why,
-                    **{f"sc_{k}": v for k, v in vals.items()}))
+                    confidence=g, confidence_reason=why, range_method=RANGE_METHOD,
+                    **{"_range_lo": flo, "_range_hi": fhi}, **{f"sc_{k}": v for k, v in vals.items()}))
             hp = {k: int(v[(v.alliance == al) & (v.src == "HP") & (v.period == pn)].balls.iloc[0]) for k, v in pp.items()}
             un = {k: int(v[(v.alliance == al) & (v.src == "unattributed") & (v.period == pn)].balls.iloc[0])
                   for k, v in pp.items()}
@@ -752,8 +886,9 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int) -> tuple[pd.DataFrame
     return pd.DataFrame(rows), pd.DataFrame(arows), pp
 
 
-def timelines(inp: Inputs, results: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     est = results["est"]
+    rb = rb if rb is not None else range_bounds(inp, est)
     meta = inp.tracks_meta.copy()
     meta["fuel_est"] = 0
     meta["fuel_low"] = 0
@@ -764,11 +899,14 @@ def timelines(inp: Inputs, results: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
     for al in ALLIANCES:
         S = sources(al)
         for j, s in enumerate(S):
-            stack = np.stack([r.cum[al][j] for r in results.values()])
-            e, lo, hi = est.cum[al][j], stack.min(0), stack.max(0)
+            e = est.cum[al][j]
             if s == "HP":
                 hp = e
                 continue
+            # running range (RANGE_METHOD), kept around the estimate and at or below the counter
+            lo = np.minimum(e, np.floor(np.cumsum(rb[al]["lo"][j]) + 1e-6).astype(int))
+            hi = np.maximum(e, np.ceil(np.cumsum(rb[al]["hi"][j]) - 1e-6).astype(int))
+            hi = np.minimum(hi, np.cumsum(inp.inc[al]))
             out.append(pd.DataFrame(dict(frame=inp.frames, slot=s, fuel_est=e, fuel_low=lo, fuel_high=hi)))
         un = est.cum[al][len(S)]
         rob = est.cum[al][:3].sum(0)
@@ -817,10 +955,9 @@ def scouting_summary(inp: Inputs, rf: pd.DataFrame) -> pd.DataFrame:
         t = x.loc["total"]
         te = x.loc[tele]
         te_e, te_lo, te_hi = int(te.fuel_est.sum()), int(te.fuel_low.sum()), int(te.fuel_high.sum())
-        # the teleop range is the min/max over scenarios of the teleop sum (not the sum of per-shift extremes)
-        sc_cols = [c for c in x.columns if c.startswith("sc_")]
-        tele_sc = te[sc_cols].sum()
-        te_lo, te_hi = int(tele_sc.min()), int(tele_sc.max())
+        # the teleop range is the range of the teleop sum (not the sum of per-shift rounded lows and highs)
+        te_lo = max(0, min(te_e, _floor(te["_range_lo"].sum())))
+        te_hi = min(int(te.alliance_counted.sum()), max(te_e, _ceil(te["_range_hi"].sum())))
         a = x.loc["auto"]
         notes = note_for(s, x, inp, r)
         rows.append(dict(
@@ -847,6 +984,7 @@ def scouting_summary(inp: Inputs, rf: pd.DataFrame) -> pd.DataFrame:
                 rows[-1]["notes"] = ("may not have played (possible no-show: alliance seen with two robots nearly all "
                                      "match, no bumper read of this team); estimate kept for review, not published. "
                                      + rows[-1]["notes"])
+        rows[-1]["fuel_range_method"] = RANGE_METHOD   # last column: how the low and high were made
     return pd.DataFrame(rows)
 
 
@@ -876,8 +1014,9 @@ def note_for(s: str, x: pd.DataFrame, inp: Inputs, r) -> str:
 def summary_md(df: pd.DataFrame, af: pd.DataFrame, rep: dict) -> str:
     lines = [f"# Scouting summary: {rep['match_id']}", "",
              "Fuel = balls counted by the alliance hub counter, split among the robots from detected shots "
-             "(estimate, range low-high over named alternative assumptions; see fuel_report.json). Alliance "
-             "totals are exact (score-bar counter); per-robot numbers are estimates.", "",
+             "(estimate, range low-high: how far the split could move given what was seen; the software does not "
+             "see every launch; see fuel_report.json, range). Alliance totals are exact (score-bar counter); "
+             "per-robot numbers are estimates.", "",
              "| Team | Slot | Dist. ft | Seen % | Shooting s | Auto fuel | Teleop fuel | Total fuel | Share | "
              "Wasted launches | Conf. | Notes |",
              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -944,8 +1083,9 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
     cv = cross_validate_eff(inp, kparams, est)
     scen = scenario_set(est)
     results = {k: attribute(inp, c, kparams) for k, c in scen.items()}
-    rf, af, pp = robot_tables(inp, results, med_lag)
-    tl, atl = timelines(inp, results)
+    rb = range_bounds(inp, results["est"])
+    rf, af, pp = robot_tables(inp, results, med_lag, rb)
+    tl, atl = timelines(inp, results, rb)
     # conservation checks
     for al in ALLIANCES:
         a = atl[atl.alliance == al]
@@ -987,6 +1127,21 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         sens[s] = dict(est=e, low=e + min(0, min(d.values())), high=e + max(0, max(d.values())),
                        delta_by_scenario=d, biggest_driver=big)
     rep["sensitivity"] = sens
+    rep["range"] = dict(
+        method=RANGE_METHOD,
+        parameters=dict(RANGE_ODDS=RANGE_ODDS, RANGE_UNSEEN=RANGE_UNSEEN, RANGE_WIN_S=RANGE_WIN_S,
+                        RANGE_REACH_M=RANGE_REACH_M),
+        how="fuel_low / fuel_high of robot_fuel.csv, scouting_summary.csv and fuel_timeline.csv. For every counted "
+            "ball: low = the robot's share if each seen launch of the others stood for RANGE_ODDS times as many "
+            "counted balls as one of its own and launches nobody saw (up to RANGE_UNSEEN per window, less where "
+            "seen launches account for the counted balls) were made by a partner within RANGE_REACH_M of the hub; "
+            "high = the reverse. The software does not see every launch. 'sensitivity' (the spread over the "
+            "named alternative assumptions) is kept for reference and still sets the confidence grade; it is not "
+            "the published range.",
+        calibration="RANGE_ODDS and RANGE_UNSEEN chosen on one simulated match with exact per-robot truth "
+                    "(experiment 40: truth inside the range for 6 of 6 robots, 22 of 27 robot-periods); an "
+                    "allowance, not a confidence interval",
+        alliances=range_diagnostics(inp, results["est"], rb))
     rep["bursts"] = bursts(inp, results["est"])
     # unattributed balls: how many and when
     ua = {}
@@ -1037,7 +1192,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         rep["validation"] = validate_all(inp, results, kparams)
         for s, txt in rep["validation"].get("notes", {}).items():
             NOTES[s] = txt
-    rf_out = rf.drop(columns=[c for c in rf.columns if c.startswith("sc_")])
+    rf_out = rf.drop(columns=[c for c in rf.columns if c.startswith(("sc_", "_range"))])
     ss = scouting_summary(inp, rf)
     rf_out.to_csv(od / "robot_fuel.csv", index=False)
     af.drop(columns=["check_sum_ok"]).to_csv(od / "alliance_fuel.csv", index=False)

@@ -324,12 +324,38 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   flight plus the hub's own counting delay). Balls with no evidence in their window are `unattributed`. Balls are
   handed out as integers so every frame and period sums exactly. Balls the counter already shows at match start
   count as an increase at that frame (since 2026-12-05).
-- **Range**: `fuel_low` and `fuel_high` are the minimum and maximum over named alternative assumptions, each
-  computed in full: raw detected rates; per-robot or per-stream-density efficiency; launches of robots with
-  unreliable hub shooting kept; unassigned launches ignored; lag -/+0.5 s; teleop human-player launches given to
-  the robot nearest the outpost. The best estimate uses one efficiency per alliance, treats launches of robots that
-  failed the hand-label precision check as false (`LOWPREC`, only when `shots/truth.json` labels exist), splits
-  candidates, and uses the fitted lag.
+- **Range** (`fuel_low`, `fuel_high`; method `odds_unseen_v1` since 14 Dec 2026, named in `range_method` of
+  `robot_fuel.csv`, `fuel_range_method` of `scouting_summary.csv` and `range` of `fuel_report.json`): how far the
+  split could move given what was seen. The software does not see every launch, and it sees some robots' launches
+  better than others'. For each counted ball, the low is the robot's share if every seen launch of the others
+  (partners, human player) stood for twice as many counted balls as one of its own (`RANGE_ODDS` 2) and if
+  launches nobody saw were a partner's; the high is the reverse. The allowance for unseen launches is up to one
+  launch per robot (`RANGE_UNSEEN` 1) in each 3 s window, in proportion to the counted balls that seen launches do
+  not account for, and only for robots within 18 ft (5.5 m, `RANGE_REACH_M`) of their own hub at the launch time.
+  A ball with no seen launch in its window is in the high of every robot in reach and in nobody's low. Sums are
+  rounded outward and kept within low <= estimate <= high <= the alliance's counted balls, per period, in total
+  and at every frame of the timeline. The range is therefore narrow for a robot that shoots alone with about as
+  many seen launches as counted balls, and wide where partners shoot together, where few launches were seen for
+  the balls counted, where launches carry no robot, or where balls have no launch at all. The estimate itself is
+  not changed by any of this.
+- **How the range was set** (experiment 40, `data/work/exp40_fuel_ranges_20261214/RESULTS.md`): on the one match
+  with exact per-robot truth (simulated match 5) the true count is inside the range for 6 of 6 robots and 22 of 27
+  robot-periods (28 of 33 points); the range is 62 balls wide on average for a mean estimate of 89. Before, 0 of 6
+  and 12 of 27 at 16 balls wide. A plain plus or minus 30% of the estimate gives 5 of 6 and 23 of 27 at 54 balls
+  on that match, so there the rule is no better than a flat percentage; it is preferred because it uses what each
+  match shows. On 35 site matches (209 robots, no per-robot truth) the median width is 32 balls (12 before); it
+  is 25 balls on average where the alliance has more than one seen launch per counted ball and 139 where it has
+  under 0.4. This is an allowance calibrated on one simulated match, not a confidence interval; `RANGE_UNSEEN`
+  could not be calibrated there (launches were seen for most balls) and is a judgement.
+- **Spread over alternative assumptions** (the range until 14 Dec 2026): each named alternative is still computed
+  in full: raw detected rates; per-robot or per-stream-density efficiency; launches of robots with unreliable hub
+  shooting kept; unassigned launches ignored; lag -/+0.5 s; teleop human-player launches given to the robot
+  nearest the outpost. It is reported in `fuel_report.json` (`scenario_totals`, `sensitivity`) and as the low and
+  high of the human player and unattributed balls in `alliance_fuel.csv`, and it still sets the confidence grade
+  (the grade's reason text quotes that spread, not the published range). It was too narrow as a range because the
+  alternatives are variations of one attribution of the launches that were seen. The best estimate uses one
+  efficiency per alliance, treats launches of robots that failed the hand-label precision check as false
+  (`LOWPREC`, only when `shots/truth.json` labels exist), splits candidates, and uses the fitted lag.
 - Periods in `robot_fuel.csv` are by estimated launch time (auto includes the disabled transition, which matches
   the official auto fuel); `fuel_timeline.csv` is cumulative in counter time.
 - "Wasted" hub launches: own-hub launches whose expected counting time falls when the hub cannot count (arrow off
@@ -697,7 +723,9 @@ venue, one camera. Larger checks over the site's matches are on the [architectur
   partners can exchange tracks where their paths cross. See [identity.md](identity.md).
 - Per-robot fuel is an estimate with a range; alliance totals come from the score bar. When two partners shoot
   together the split follows their detected launch counts, so a robot whose stream is undercounted can lose balls to
-  a partner. Per-robot fuel away from the development matches has no labelled shots to check it against.
+  a partner. Per-robot fuel away from the development matches has no labelled shots to check it against. The range
+  was set on one simulated match (6 robots); on real video, where fewer launches are seen, how often the true
+  count is inside it has not been measured.
 - The software does not see every launch or every pass. On ten truth-set matches labelled by a Claude agent
   (7 Dec 2026) it saw 31 of 49 labelled launches; `pass` rows in `launches.csv` are unreliable in existence, launcher and landing zone.
 - Robots defending or pushing next to a hub get false launches (balls bouncing off or falling out of the hub).
