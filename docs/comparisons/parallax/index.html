@@ -71,6 +71,7 @@ tbody th { font-weight: 600; width: 7.5rem; }
 td.num, th.num { text-align: right; white-space: nowrap; }
 td .src { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
 
+ol.steps { margin: 0; padding-left: 1.7rem; display: flex; flex-direction: column; gap: 0.6rem; max-width: 68ch; }
 ul.plain { margin: 0; padding-left: 1.15rem; display: flex; flex-direction: column; gap: 0.5rem; max-width: 68ch; }
 .note { border-left: 3px solid var(--fuel); padding: 0.1rem 0 0.1rem 0.9rem; color: var(--muted); font-size: 0.95rem; max-width: 68ch; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.75rem; }
@@ -97,7 +98,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
   </div>
   <ol class="board">
     <li><span class="t">Positions <span class="chip run">About level</span></span>
-      <span class="d">Both report a typical error near 0.9 to 1.1 ft (about 0.3 m). Both found the same flaw, a robot placed about 1 ft too near the camera. Parallax already corrects it; Vision Scout has measured it but not applied a fix.</span></li>
+      <span class="d">Both report a typical error near 0.9 to 1.1 ft (about 0.3 m). Both found the same flaw, a robot placed about 1 ft too near the camera. Both now correct it: Parallax by 1.15 ft (0.35 m), Vision Scout by 0.49 ft (0.15 m) since 14 Dec, for newly processed matches.</span></li>
     <li><span class="t">Identity <span class="chip warn">Parallax ahead on proof</span></span>
       <span class="d">Parallax scores identity against paths traced by a person and leaves a robot unnamed when unsure. Vision Scout names all six robots in every match and flags doubt, and its truth labels were made by Claude agents.</span></li>
     <li><span class="t">Fuel and launches <span class="chip run">Same method, same gap</span></span>
@@ -121,7 +122,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
     <tbody>
       <tr><th>Position error</th>
         <td>Median 0.85 ft (0.26 m), nine in ten within 1.8 ft (0.56 m), where the robot is tracked. 4 matches, 23 robots, traced by a person. <span class="src">5 Dec</span></td>
-        <td>Median 0.9 ft (0.27 m) on 214 marked robots in one real match. Median 1.05 to 1.21 ft (0.32 to 0.37 m) over all frames of a simulated match with exact truth, 29,658 robot-frames per render. <span class="src">14 Dec</span></td>
+        <td>Median 0.9 ft (0.27 m) on 214 marked robots in one real match. Median 1.05 to 1.21 ft (0.32 to 0.37 m) over all frames of a simulated match with exact truth, 29,658 robot-frames per render; 0.68 to 0.84 ft (0.21 to 0.26 m) once the offset correction of 14 Dec is applied. <span class="src">14 Dec</span></td>
         <td>A mouse-traced path is itself rough. Simulation is exact but is one match from one camera. Parallax's figure leaves out moments it lost the robot.</td></tr>
       <tr><th>Robot followed</th>
         <td>90% of robot time within 3.3 ft (1 m) of the traced path, checked four times a second. <span class="src">5 Dec</span></td>
@@ -154,8 +155,28 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 
 <section>
   <div class="head">
+    <h2>How Vision Scout does it today</h2>
+    <p>The pipeline as it stands in the code on the evening of 14 Dec 2026, one step after another. Four steps changed that day, after this comparison was first written; they are marked. The 752 matches on the site were processed before those changes and keep their old figures until they are processed again.</p>
+  </div>
+  <ol class="steps">
+    <li><b>Video in.</b> One archived broadcast video per match at 1920x1080, from official in-season events only. Three other broadcast layouts are redrawn into the standard one first.</li>
+    <li><b>Score bar.</b> The bar at the top of the picture is read in every frame: the match clock, the period, each alliance's exact fuel counter and the six team numbers. This gives the start and end of the match and the one number that is exact, the alliance's fuel count.</li>
+    <li><b>Camera fit.</b> A fisheye camera model is fitted to the hub tags, the carpet edges, the centre line and the guardrails, and reused for later matches while the picture has not moved. <b>Changed 14 Dec:</b> a fit is now also judged by where it puts the robots (on the carpet, off the walls, spanning the field) and by whether its camera agrees with the event's other fits. A fit that fails stops the match before tracking. This refuses all 10 known wrong fits and none of the fits behind the 752 site matches; it reliably catches a worst floor error of 7 ft or more, and can still pass a floor drawn too large.</li>
+    <li><b>Robot detection.</b> One small YOLO pose model finds red and blue robots in the wide view and marks a point on each bumper. A robot is detected in about 83% of frames.</li>
+    <li><b>Team numbers.</b> A text reader scores bumper crops from the wide view and the two end cameras against the six scheduled numbers only. This is still the live method. The appearance matcher, which names a robot from photos of it in other matches and calls the reader only when unsure, is not in the pipeline yet: it is being checked on two more events before it is built in.</li>
+    <li><b>Tracking.</b> Short track pieces are stitched into six chains by one integer program, with number reads as fixed points, then smoothed. Gaps are filled and marked as estimates. <b>Changed 14 Dec:</b> every detection is first moved 0.49 ft (0.15 m) along the floor away from the camera, because the detector's point sits on the near side of the robot. On simulated matches the median error falls from 1.03 to 1.21 ft to 0.68 to 0.84 ft. Simulation says the offset is 0.8 to 1.0 ft and real video about 0.6 ft, so the correction is set under the real figure. There is no real position truth.</li>
+    <li><b>No-shows.</b> <b>Changed 14 Dec:</b> when an alliance is seen with two robots nearly all match, any of its teams with no number read is marked &ldquo;may not have played&rdquo; and its numbers are withheld from tables, averages and rankings. 20 robots in 18 alliances are in that state.</li>
+    <li><b>Balls in the air.</b> Moving yellow blobs are linked into tracks and fitted as ballistic flights from a robot, a human player or a hub. The software does not see every launch or every pass: about 76 launches are found per 100 counted balls, and far fewer in fast streams.</li>
+    <li><b>Fuel per robot.</b> Each increase of the alliance counter is shared among its robots by the launches seen in a fitted time window before it. <b>Changed 14 Dec:</b> the low to high range now allows for launches that were not seen and for one robot's launches being seen less often than a partner's, and the grade A to D says how wide that range is beside the estimate. On the one simulated match with exact answers the true count is inside the range for 6 of 6 robots (0 of 6 before), but that match was also used to set the rule. The best estimate itself did not change.</li>
+    <li><b>Site.</b> The results are exported to a static site: events, teams, rankings, and a match page that plays the broadcast beside a 2D or 3D field view in step with the video.</li>
+  </ol>
+  <p class="note">Time: about 111 s per match as batch throughput on one 16 GB card. Two switches that cut this to 78 s on a rented card with identical outputs are being timed on the home card and are not merged. Checks on real video in this section were made by Claude agents, not by a person.</p>
+</section>
+
+<section>
+  <div class="head">
     <h2>Stage by stage</h2>
-    <p>What each pipeline does at each step. Parallax entries carry the date of the source; Vision Scout entries are from its own docs as of 14 Dec 2026.</p>
+    <p>What each pipeline does at each step. Parallax entries carry the date of the source; Vision Scout entries are from its own docs as of the evening of 14 Dec 2026.</p>
   </div>
   <div class="tablewrap"><table class="wide">
     <thead><tr><th>Stage</th><th>Parallax (Team 2102)</th><th>Vision Scout</th></tr></thead>
@@ -165,13 +186,13 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
         <td>Archived Full Field videos at 1920x1080, filed by match key. The wide camera gives positions and ball flights; the two end cameras are used only to read bumpers. Three other broadcast layouts are redrawn into the standard one before anything reads them.</td></tr>
       <tr><th>Camera fit</th>
         <td>Decodes the field tags it can, finds the rest as tag-shaped squares where the field map says they must be, has a small vision model confirm each, then solves position, angle and lens bend. Worked example: 4 decoded tags alone gave 19.2 px error, all 18 gave 0.6 px. Runs when an event is loaded; a person reviews the overlay. Every match is re-checked; a camera that moves mid-match is dropped for that match. <span class="src">5 Dec</span></td>
-        <td>Fisheye model fitted to the hub tags, carpet edges, centre line and guardrails. Hand fits 0.7 to 0.8 px; pinned automatic fits match the hand fit to 0.3 px. Reused across matches while the picture has not moved. New fits are checked by Claude, not by a person. Known hole: one automatic fit 37 ft off was not refused.</td></tr>
+        <td>Fisheye model fitted to the hub tags, carpet edges, centre line and guardrails. Hand fits 0.7 to 0.8 px; pinned automatic fits match the hand fit to 0.3 px. Reused across matches while the picture has not moved. New fits are checked by Claude, not by a person. Since 14 Dec a fit is also judged by where it puts the robots and by the event's other fits: all 10 known wrong fits are refused and none of the 752 site matches. A floor drawn too large can still pass.</td></tr>
       <tr><th>Detection</th>
         <td>One trained model per view finding five things: robots, red bumpers, blue bumpers, fuel, hub openings. A large YOLO model at 1280 px on the main view; an RT-DETR model on the warped corner views. A stock person detector removes referees. Weights and training sets are published. No detection accuracy figure was found. <span class="src">5 Dec, 11 Dec</span></td>
         <td>One small YOLO pose model trained on hand-labelled frames from nine venues: two classes (red, blue) and a bumper-centre point. On three venues never trained on: 83.2% of robots found, 85.6% of boxes real (143 frames, 664 robots). No person detector.</td></tr>
       <tr><th>Tracking</th>
         <td>All three views are projected onto the field and merged into one tracker running at 10 frames a second. A segmentation model (SAM 3) is switched on only where robots meet, cross or vanish. An appearance model keeps a track on the same robot. Final positions are pushed 1.15 ft (0.35 m) away from the camera. <span class="src">5 Dec</span></td>
-        <td>Short track pieces from the wide view are stitched into six chains by one integer program, with bumper reads as hard constraints, then smoothed. Gaps are filled and marked as estimates. Handles five-robot alliances when a team does not show.</td></tr>
+        <td>Short track pieces from the wide view are stitched into six chains by one integer program, with bumper reads as hard constraints, then smoothed. Gaps are filled and marked as estimates. Handles five-robot alliances when a team does not show. Since 14 Dec each detection is first moved 0.49 ft (0.15 m) away from the camera.</td></tr>
       <tr><th>Identity</th>
         <td>A small digit reader trained on about 54,000 bumper crops; a multiple-choice vision model (first a paid hosted one, since 7 Dec a fine-tuned open model run locally); and votes that lock a team after several agreeing reads. After the match everything is relabelled: tracks are cut into windows of 4 s or less, sure reads become a line-up card of that match's own robots, and the rest are matched to the card. The third robot can be named by elimination. Unsure stays unnamed. Streams are de-interlaced before reading. <span class="src">20 Nov, 7 Dec</span></td>
         <td>A published text reader (TrOCR) with a small adapter trained here, only ever scoring the six scheduled numbers, on field and end-camera crops. Unread slots are named by elimination or a vote, and the alliance is flagged. Experiment, not live: an appearance matcher that names robots from a library of photos from other matches, with the reader as fallback (reader needed on 28 of 158 matches).</td></tr>
@@ -186,7 +207,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
         <td>Not measured. The balls in the 3D replay are simulated.</td></tr>
       <tr><th>Fuel per robot</th>
         <td>Scoreboard points are shared among an alliance's robots by their tracked shots, so team totals add up to the official score. No truth to check it against. <span class="src">7 Dec, 10 Dec</span></td>
-        <td>The score bar's fuel counter is read every frame. Each increase is shared by launch evidence in a fitted time window, with a low to high range. Agrees with Statbotics fuel ratings at 0.94 over 334 team-events, and squeezes strong and weak teams together.</td></tr>
+        <td>The score bar's fuel counter is read every frame. Each increase is shared by launch evidence in a fitted time window, with a low to high range that, since 14 Dec, allows for launches that were not seen. Agrees with Statbotics fuel ratings at 0.94 over 334 team-events, and squeezes strong and weak teams together.</td></tr>
       <tr><th>Derived measures</th>
         <td>Auto routines grouped across matches, zone heat maps by hub shift, cycles, movement, defence by type and its cost in crossing time, stuck on the bump, trench or bump robot, single-file or side-by-side shooter. Rankings agree with one team's human scouts at about 0.8 rank correlation for auto cycles and defence. <span class="src">20 Nov to 11 Dec</span></td>
         <td>Distance, speed, zone time, passes, dead time, tall or low robot, auto paths. Season rankings beside official ranks and Statbotics ratings. Close defence was computed and showed no clear effect on scoring.</td></tr>
@@ -223,7 +244,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
   <p>Parallax fuses the main camera and both corner cameras into one map. Vision Scout takes positions from the main camera only. The gain may be smaller than it sounds for this season: Parallax reports that where only the corner cameras can see, a robot still goes unseen 63% of the time, and the team calls this year's corner cameras close to useless for positions. Vision Scout's check of lost robots points the same way: roughly half are truly hidden, mostly in the far half of the field behind the hubs.</p>
 
   <h3>4. Both found the same position flaw</h3>
-  <p>A detector marks where a robot meets the carpet, which from the main camera is the near edge of the bumper. Parallax pushes every final position 1.15 ft (0.35 m) away from the camera, and reports the median error on its traced matches falling from 1.08 ft to 0.85 ft (0.33 m to 0.26 m). Vision Scout measured the same thing independently in simulation: a constant 0.95 ft offset toward the camera, and a typical error that halves (1.15 ft to 0.60 ft) when it is removed. Two projects arriving at nearly the same number by different routes is good evidence the effect is real. Vision Scout has not applied the correction yet.</p>
+  <p>A detector marks where a robot meets the carpet, which from the main camera is the near edge of the bumper. Parallax pushes every final position 1.15 ft (0.35 m) away from the camera, and reports the median error on its traced matches falling from 1.08 ft to 0.85 ft (0.33 m to 0.26 m). Vision Scout measured the same thing independently in simulation: a constant 0.95 ft offset toward the camera, and a typical error that halves (1.15 ft to 0.60 ft) when it is removed. Two projects arriving at nearly the same number by different routes is good evidence the effect is real. Vision Scout applied a correction on 14 Dec, but a smaller one: 0.49 ft (0.15 m). Its indirect measures on real video across nine venues put the offset near 0.6 ft, less than simulation and about half of Parallax's shift, and it chose to stay under that figure. The two projects' detectors mark different points, so their offsets need not match.</p>
 
   <h3>5. Speed against thoroughness</h3>
   <p>Parallax got slower as it got more complete: about 7 to 9 minutes per match on its home card in November, 14 to 28 minutes in December once fuel tracking and other changes were in. Its team names speed as the next piece of work before the new season. Vision Scout treats about one match length per match as a target and has a measured path to about 60 s with the matcher-first experiment. For processing matches as they arrive at an event, Vision Scout's measured time on one card is well inside the gap between matches, though it has never been run that way; Parallax's plan is several rented cards, one match each.</p>
@@ -286,7 +307,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
     <li><b>A hold-the-mouse tracing tool.</b> A person follows one robot at quarter speed; one robot takes a few minutes. A handful of matches traced this way would give Vision Scout the person-made identity and position truth it lacks on real video.</li>
     <li><b>An unnamed state.</b> Let a stretch of track stay unnamed instead of filling it by elimination or vote, and report the share. It would make the published names more trustworthy at the cost of gaps in the tables.</li>
     <li><b>Relabel with hindsight in short windows.</b> Cut tracks at every gap or jump into pieces of a few seconds that are almost surely one robot, and name the pieces. Vision Scout's matcher already decides per short track piece; this is the same shape applied to the whole match.</li>
-    <li><b>Push positions away from the camera.</b> Parallax's fixed correction is the simple form of the offset fix Vision Scout is already considering. Their result on real traced matches is a second reason to test it.</li>
+    <li><b>Push positions away from the camera.</b> Done on 14 Dec: Vision Scout now moves each detection 0.49 ft (0.15 m) away from the camera. Parallax's result on real traced matches was a second reason to do it.</li>
     <li><b>Faster frame rate only while a robot is firing.</b> Vision Scout loses most launches in fast streams, and its own finding is that the weak point is linking flights, not finding balls. More frames per flight during a volley attacks exactly that. Whether the archived videos hold 60 distinct frames a second is not known.</li>
     <li><b>Skip doubled frames.</b> Parallax found some streams repeat every frame, which hid motion from its launch detector. Worth a check on the Ontario videos.</li>
     <li><b>A two-run acceptance rule.</b> Run every change twice on the whole truth set and keep it only if it beats the noise and no match gets worse. Vision Scout already knows its runs differ on a graphics card.</li>
@@ -305,7 +326,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
     <h2>What neither has solved</h2>
   </div>
   <ul class="plain">
-    <li><b>Fuel per robot has no truth.</b> Both split the scoreboard total by the launches they saw. Parallax's team says hand-counting balls is more work than anyone will do; Vision Scout ran its first test on a scripted simulated match on 14 Dec: per-robot fuel was off by 12.7 balls on average over six robots, and the true count fell outside the stated range for all six. Both expect simulation to supply the answer; Vision Scout has one match of it so far.</li>
+    <li><b>Fuel per robot has no truth.</b> Both split the scoreboard total by the launches they saw. Parallax's team says hand-counting balls is more work than anyone will do; Vision Scout ran its first test on a scripted simulated match on 14 Dec: per-robot fuel was off by 12.7 balls on average over six robots, and the true count fell outside the stated range for all six. The range was widened the same day to allow for unseen launches, which fixes the range but not the estimate. Both expect simulation to supply the answer; Vision Scout has one match of it so far.</li>
     <li><b>Fast shooters.</b> Vision Scout finds 29 launches per 100 counted balls from a lone robot at 5 or more a second. Parallax saw an implausible 37 balls a second from one robot and corrected it to about 24, and notes the scoreboard can only count as fast as the hub does.</li>
     <li><b>Unreadable bumpers.</b> Parallax estimates about a fifth of bumper fonts cannot be read at broadcast resolution. Vision Scout holds back 26 matches where a full-frame layout gives almost no reads.</li>
     <li><b>Hidden robots.</b> Parallax's robots went unseen 26% of the time across one event; Vision Scout estimates positions about 17% of the time, and about half of those robots are truly hidden. No camera on the broadcast sees behind the hubs well.</li>
@@ -357,7 +378,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 
 <footer>
   <p>Parallax figures are that project's own, as published on the dates shown; where a figure is an estimate or has no stated measurement it is marked as a claim. The README's older figures (86% tracked, 75% right team, 5 to 9 minutes per match) predate the showcase site's 5 Dec figures used here. Vision Scout's labels, marks and eye checks on real video were made by Claude agents and scripts unless stated; they are not person-checked.</p>
-  <p>Written 14 Dec 2026. Parallax changes quickly; check the sources before relying on any number here.</p>
+  <p>Written 14 Dec 2026; Vision Scout's side was updated that evening after four fixes were merged. Parallax changes quickly; check the sources before relying on any number here.</p>
 </footer>
 
 </div>
