@@ -123,6 +123,13 @@ python3 hosting/sync.py --verify                            # upload, then compa
 - `--skip <match id>...` leaves those match folders uncopied (a match held for review, or a live export that must
   not be replaced by the PC's older copy). A skipped folder already on the Mac stays in the index; one that is not
   here stays out.
+- `--from-dir <folder>...` takes the match folders from folders on this Mac instead of the PC, for example an
+  experiment's export folder on the NAS (read only there). `--only <match id>...` limits either source to the named
+  matches, so a folder that also holds matches not ready to publish can be used as it is: every named match must be
+  found, in exactly one folder. Everything is checked before the first file is copied. A match folder already in
+  `data/dashboard` with different contents stops the run unless `--replace` is given. Used on 2026-12-14 for 25
+  recovered Durham and Humber matches:
+  `add_event.py 2026onosh 2026ontor --from-dir ".../runs/durham/dashboard" ".../runs/humber/dashboard" --only <25 ids>`.
 - `add_event.py` copies only `<event>_<match>/frames.json` and `meta.json` (rsync over ssh, read only on the PC,
   about 2 MB a match), wakes the PC if it is asleep, and never matches another event's folders (`2026oncmp` does not
   pick up `2026oncmp1_*`).
@@ -132,8 +139,14 @@ python3 hosting/sync.py --verify                            # upload, then compa
 - It also fetches the events' public Statbotics ratings into `data/dashboard/statbotics/` (no key; `--no-statbotics`
   skips it; a failed fetch is reported and does not stop the run). The season file is built from those files, and
   they are published with everything else.
+  **Give `--no-statbotics` when the events already have ratings here.** When Statbotics answers with an error the
+  fetch still rewrites `statbotics/<event>.json` and `statbotics/season_<year>.json` as empty files ("ok": false, no
+  teams), and the rebuilt season file then has no ratings. This happened on 2026-12-14 (every request got HTTP 500):
+  nothing was published, the three files were put back (the two event files from a copy taken before the run, the
+  season file from the site's own published copy) and the index was rebuilt with `--no-copy --no-statbotics`. The
+  following dry run listed no `statbotics/` file, which shows they matched what the bucket already had.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
-  At about 2 MB a match that is 1.4 GB for 727 matches and roughly 2 GB for 1,000.
+  At about 2 MB a match that is 1.5 GB for 752 matches and roughly 2 GB for 1,000.
 - Uploads take 2-3 s a file: Niagara (69 matches, 138 files) took about 6 minutes.
 
 ## Roll back
@@ -150,7 +163,7 @@ python3 hosting/sync.py --verify                            # upload, then compa
 
 ## Cost, alerts and the spend cap
 
-At today's size (727 matches, 1,460 MB, 4,501 published files on 2026-12-11, of which 3,008 are robot photos totalling 20 MB, plus 64 unlisted offseason files still stored; about 2 MB a match) everything is inside Cloudflare's free allowances: R2 gives 10 GB
+At today's size (752 matches, 1,509 MB, 4,552 published files on 2026-12-14, of which 3,008 are robot photos totalling 20 MB, plus 64 unlisted offseason files still stored; about 2 MB a match) everything is inside Cloudflare's free allowances: R2 gives 10 GB
 stored, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
 Measured on the live site on 2026-12-12: a first visit to a match page makes 6 (index, field, that event's results
 file, the match's two files and the 3D view's team types) and each later match in the same event makes 2. The home
@@ -187,7 +200,7 @@ at that time.
 - **Why not now:** the Worker's request count is comfortable at today's traffic (see Cost above), and the bucket
   stays private.
 - **Why this and not shipping the data as static assets:** a Worker's static assets are limited to 20,000 files.
-  The site has about 4,500 data files for 727 matches, so a live season could pass that. The bucket and `sync.py`
+  The site has about 4,550 data files for 752 matches, so a live season could pass that. The bucket and `sync.py`
   would also stay as they are.
 - **Not yet verified:** the exact cache-rule settings available on this account's plan, and whether JSON served
   from R2 is compressed at the edge (the match files are large, so this matters).
@@ -208,6 +221,6 @@ hosting/wrangler.jsonc   Worker name, address, assets folder, bucket binding
 hosting/src/worker.js    serves /data/* from the bucket: other-site refusal, cache, lifetimes
 hosting/build.py         dashboard/ -> public/ (allowlist) and public/_headers
 hosting/sync.py          privacy check and upload of data/dashboard/
-hosting/add_event.py     copy a finished event from the batch PC, write its event file, rebuild the index
+hosting/add_event.py     copy a finished event from the batch PC (or named matches from a folder), write its event file, rebuild the index
 hosting/public/          build output (generated; do not edit)
 ```

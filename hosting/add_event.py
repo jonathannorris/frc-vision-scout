@@ -4,12 +4,16 @@
     .venv/bin/python hosting/add_event.py 2026onwel 2026oncmp      # copy, event files, index
     .venv/bin/python hosting/add_event.py --no-copy 2026onwel      # event files and index only
     .venv/bin/python hosting/add_event.py 2026onham --skip 2026onham_qm15   # leave one match folder uncopied
+    .venv/bin/python hosting/add_event.py 2026onosh --from-dir "/Volumes/Backup/.../runs/durham/dashboard" \
+        --only 2026onosh_qm54 2026onosh_sf1m1                      # named matches from a folder on this Mac or the NAS
     python3 hosting/sync.py --verify                               # then publish (separate step)
 
 For each event key it:
   1. copies that event's match folders (<event>_<match>/frames.json and meta.json, nothing else) from the PC's
      data/dashboard with rsync over ssh. Read only on the PC. The PC is woken with the steammachine skill's
-     `wake` script if it does not answer.
+     `wake` script if it does not answer. With --from-dir the folders come from one or more folders on this Mac
+     (a NAS share, an experiment's output) instead, also read only; --only limits either source to the named
+     matches, so an export folder that also holds matches not ready to publish can be used as it is.
   2. writes data/dashboard/tba/<event>.json from The Blue Alliance with the project's own client
      (frc_vision_scout.tba.Client: the key stays in .tba_key on this Mac and is sent only to TBA, never printed).
      The PC has no key, so its copy of that file lacks teams, rankings and component ratings.
@@ -24,6 +28,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -42,19 +47,83 @@ def pc_awake() -> bool:
     return subprocess.run(SSH + [PC, "true"], capture_output=True).returncode == 0
 
 
-def copy_events(eks: list[str], dash: Path, skip: list[str] = ()) -> None:
+def copy_events(eks: list[str], dash: Path, skip: list[str] = (), only: list[str] = ()) -> None:
     if not pc_awake():
         print("PC does not answer; sending Wake-on-LAN", flush=True)
         if not WAKE.exists() or subprocess.run([str(WAKE)]).returncode != 0 or not pc_awake():
             sys.exit("error: the PC did not wake; nothing copied")
     cmd = ["rsync", "-a", "-z", "-e", " ".join(SSH)]
     cmd += [f"--exclude={mid}/" for mid in skip]  # first matching rule wins, so these go before the includes
-    for ek in eks:
-        cmd += [f"--include={ek}_*/", f"--include={ek}_*/frames.json", f"--include={ek}_*/meta.json"]
+    for pat in (only or [f"{ek}_*" for ek in eks]):
+        cmd += [f"--include={pat}/", f"--include={pat}/frames.json", f"--include={pat}/meta.json"]
     cmd += ["--exclude=*", f"{PC}:{PC_DASH}", str(dash) + "/"]
     r = subprocess.run(cmd)
     if r.returncode != 0:
         sys.exit(f"error: rsync failed (exit {r.returncode}); nothing else done")
+
+
+def copy_from_dirs(eks: list[str], dash: Path, dirs: list[str], skip: list[str] = (), only: list[str] = (),
+                   replace: bool = False) -> list[str]:
+    """Copy match folders (frames.json and meta.json only) from folders on this Mac. Nothing is written to the
+    source. Everything is checked before the first file is copied: each wanted match must be in exactly one source
+    folder, both files must parse, meta.json must name the folder and its event, and a match folder that is already
+    in data/dashboard with different contents stops the run unless --replace is given."""
+    found: dict[str, Path] = {}
+    problems: list[str] = []
+    for d in dirs:
+        src = Path(d).expanduser()
+        if not src.is_dir():
+            sys.exit(f"error: --from-dir {d!r} is not a folder (is the NAS share mounted?); nothing copied")
+        for ek in eks:
+            for f in sorted(x for x in src.glob(f"{ek}_*") if x.is_dir()):
+                if f.name in skip or (only and f.name not in only):
+                    continue
+                if f.name in found:
+                    problems.append(f"{f.name} is in both {found[f.name].parent} and {src}")
+                found[f.name] = f
+    problems += [f"{mid}: not found in the --from-dir folders" for mid in only if mid not in found]
+    if not found and not problems:
+        problems.append("no match folders for these events in the --from-dir folders")
+    same: list[str] = []
+    for mid, f in sorted(found.items()):
+        ek = mid.split("_", 1)[0]
+        for name in ("frames.json", "meta.json"):
+            try:
+                obj = json.loads((f / name).read_text())
+                if name == "meta.json" and (obj.get("id") != mid or obj.get("event_key") != ek):
+                    problems.append(f"{mid}/meta.json says id {obj.get('id')!r}, event {obj.get('event_key')!r}")
+            except (OSError, json.JSONDecodeError) as e:
+                problems.append(f"{mid}/{name}: {type(e).__name__}")
+        have = dash / mid
+        if have.is_dir():
+            try:
+                identical = all((have / n).read_bytes() == (f / n).read_bytes() for n in ("frames.json", "meta.json"))
+            except OSError:
+                identical = False
+            if identical:
+                same.append(mid)
+            elif not replace:
+                problems.append(f"{mid} is already in {dash} with different contents (give --replace to overwrite)")
+    if problems:
+        sys.exit("error: nothing copied:\n  " + "\n  ".join(problems[:30]))
+    copied = []
+    for mid, f in sorted(found.items()):
+        if mid in same:
+            continue
+        tmp = dash / f".{mid}.tmp-{os.getpid()}"
+        tmp.mkdir()
+        for name in ("frames.json", "meta.json"):
+            shutil.copyfile(f / name, tmp / name)
+        if (dash / mid).is_dir():  # only with --replace
+            for name in ("frames.json", "meta.json"):
+                (tmp / name).replace(dash / mid / name)
+            tmp.rmdir()
+        else:
+            tmp.rename(dash / mid)
+        copied.append(mid)
+    print(f"copied {len(copied)} match folders from {len(dirs)} folder(s)"
+          + (f"; {len(same)} already here and identical" if same else ""))
+    return copied
 
 
 def check_folders(eks: list[str], dash: Path) -> dict[str, int]:
@@ -108,18 +177,34 @@ def main(argv=None) -> int:
                     help="match folders not to copy from the PC (e.g. 2026onham_qm15). A folder already here is "
                          "kept as it is and stays in the index; one that is not here stays out")
     ap.add_argument("--no-statbotics", action="store_true", help="do not fetch Statbotics ratings for these events")
+    ap.add_argument("--from-dir", nargs="+", default=[], metavar="DIR",
+                    help="take the match folders from these folders on this Mac (for example an export folder on "
+                         "the NAS) instead of the PC. Read only there")
+    ap.add_argument("--only", nargs="+", default=[], metavar="MATCH_ID",
+                    help="copy only these match folders; every one must be found. Folders already here are kept")
+    ap.add_argument("--replace", action="store_true",
+                    help="with --from-dir: overwrite a match folder that is already here with different contents")
     a = ap.parse_args(argv)
     for ek in a.events:
         if not EVENT_RE.match(ek):
             sys.exit(f"error: not an event key: {ek!r}")
-    for mid in a.skip:
+    for mid in a.skip + a.only:
         if not re.match(r"^\d{4}[a-z0-9]{2,12}_[a-z0-9]+$", mid):
             sys.exit(f"error: not a match id: {mid!r}")
+    for mid in a.only:
+        if mid.split("_", 1)[0] not in a.events:
+            sys.exit(f"error: --only {mid} is not in the events given ({', '.join(a.events)})")
+    if a.no_copy and (a.from_dir or a.only or a.replace):
+        sys.exit("error: --no-copy copies nothing, so --from-dir, --only and --replace make no sense with it")
+    if a.replace and not a.from_dir:
+        sys.exit("error: --replace is only for --from-dir")
 
     from frc_vision_scout.dashboard_export import DASH_DIR, write_index
 
-    if not a.no_copy:
-        copy_events(a.events, DASH_DIR, a.skip)
+    if a.from_dir:
+        copy_from_dirs(a.events, DASH_DIR, a.from_dir, a.skip, a.only, a.replace)
+    elif not a.no_copy:
+        copy_events(a.events, DASH_DIR, a.skip, a.only)
     counts = check_folders(a.events, DASH_DIR)
     for ek, n in counts.items():
         print(f"{ek}: {n} match folders in {DASH_DIR}")
