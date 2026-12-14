@@ -776,7 +776,7 @@ export function drawVideoOverlay(ctx, w, h, m, f, { layers, visible = () => true
       labels.push({ s: k.s, text: t, coasted: k.coasted, x: k.x - sz.w / 2, y: ty, w: sz.w, h: sz.h, anchor: [k.x, k.y] });
     }
     const obst = marks.map((k) => ({ x: k.x - size * 1.9, y: k.y - size * 1.9, w: size * 3.8, h: size * 3.8 }));
-    const placed = placeLabels(labels, obst, [0, 0, w, Math.min(h, 540 * S)]);
+    const placed = placeLabels(labels, obst, [0, 0, w, Math.min(h, (m.meta.field_view?.[3] ?? 540) * S)]); // bottom of the field camera's window
     labels.forEach((L, i) => {
       const p = placed[i];
       ctx.globalAlpha = sel && sel !== L.s ? 0.5 : 1;
