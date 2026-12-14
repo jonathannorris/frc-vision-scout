@@ -298,6 +298,13 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   are the main risk, so the rule is strict and leaves borderline alliances flagged. Emptying by the detector alone
   needs the chain under 30% of frames; flagging uses 35%. A robot partly hidden by a referee in every frame had a
   chain at 32%, which is why the two limits differ.
+- Experiment 34 (2026-12-14; all checks by Claude agents, none by a person): re-running the tracker on the 727 site
+  matches flags 24 alliances (26 robots "may not have played": two alliances have two unread teams); `tracks.csv` is byte for byte the same as on main
+  for all 727, and only the 24 flagged matches' identity files and summaries change. Stills of the 24 flagged
+  alliances: 6 absences were recorded in `no_show_checks.json` only where two independent agent checks agreed and
+  no earlier check said the robot played; 18 stay flagged. Stills of the 40 unflagged alliances closest to the
+  thresholds and 40 random unflagged ones found no missed no-show (0 of 80). Recording rule used there: an absence
+  needs two agreeing agent checks; any check that saw the robot play keeps the alliance flagged.
 
 ## Shots and fuel: method in brief
 
