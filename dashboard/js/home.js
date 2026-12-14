@@ -244,7 +244,7 @@ export class RankTable {
       const g = s.grades || {};
       const cell = {
         team: `<b>${teamLink(r.team, ek)}</b> ${nickSpan(r.team, ek)}`,
-        n: `${s.n}${few ? ` <span class="few-tag" title="fewer than ${min} tracked matches: the averages are not ranked with the others">few</span>` : ""}${s.dnp ? ` <span class="dnp-sup" title="also scheduled in ${s.dnp} match${s.dnp === 1 ? "" : "es"} it did not play (not counted in the averages)">+${s.dnp} DNP</span>` : ""}`,
+        n: `${s.n}${few ? ` <span class="few-tag" title="fewer than ${min} tracked matches: the averages are not ranked with the others">few</span>` : ""}${s.dnp ? ` <span class="dnp-sup" title="also scheduled in ${s.dnp} match${s.dnp === 1 ? "" : "es"} it did not play (not counted in the averages)">+${s.dnp} DNP</span>` : ""}${s.doubt ? ` <span class="dnp-sup" title="in ${s.doubt} match${s.doubt === 1 ? "" : "es"} it may not have played: its numbers there are left out until the video is checked (not counted in the averages)">+${s.doubt} in doubt</span>` : ""}`,
         fuel: `~${fx(s.fuel)} <span class="dim">(${fx(s.fuel_lo)}–${fx(s.fuel_hi)})</span>`,
         auto: fx(s.auto, 1), tele: fx(s.tele, 1), hub: fx(s.hub, 1), shoot: fx(s.shoot_s, 1),
         pown: xCell(s, "pass_own", fin(s.pass_own_land) ? `${fx(s.pass_own_land, 1)} per match seen landing inside its own zone` : ""),

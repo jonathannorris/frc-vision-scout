@@ -2,7 +2,7 @@
 // a top-down field map, a timeline (phases/shifts, hub counting, shooting per robot, fuel counters) and live per-robot
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
-import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, scoutRow, summaryRow, esc, fmtFtps } from "./data.js";
+import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, isDoubtful, scoutRow, summaryRow, esc, fmtFtps } from "./data.js";
 import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays,
   drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha } from "./draw.js";
 import { teamLink, teamPageHref, nickname } from "./tba.js";
@@ -385,18 +385,20 @@ export class Playback {
       if (!this.visible(s)) continue;
       const cur = trackAt(m, s, f);
       if (!cur || !Number.isFinite(cur.x)) continue;
-      ctx.globalAlpha = sel && sel !== s ? 0.45 : 1;
+      // a robot that may not have played (possible no-show): drawn dashed and fainter, like an estimated position
+      const maybe = isDoubtful(m.meta, s);
+      ctx.globalAlpha = (sel && sel !== s ? 0.45 : 1) * (maybe ? 0.6 : 1);
       if (this.layers.trails) {
         const pts = [];
-        for (let k = f - trailN; k <= f; k++) { const t = trackAt(m, s, k); pts.push(t && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted] : null); }
+        for (let k = f - trailN; k <= f; k++) { const t = trackAt(m, s, k); pts.push(t && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted || maybe] : null); }
         drawTrail(ctx, pts, slotColor(s), 2.5, T.s * 3);
       }
       ctx.globalAlpha = 1;
       const [x, y] = T.px(cur.x, cur.y);
-      marks.push({ s, x: Math.min(Math.max(x, 2), w - 2), y: Math.min(Math.max(y, 2), h - 2), coasted: cur.coasted });
+      marks.push({ s, x: Math.min(Math.max(x, 2), w - 2), y: Math.min(Math.max(y, 2), h - 2), coasted: cur.coasted || maybe, maybe });
     }
     for (const k of marks) {
-      ctx.globalAlpha = sel && sel !== k.s ? 0.45 : 1;
+      ctx.globalAlpha = (sel && sel !== k.s ? 0.45 : 1) * (k.maybe ? 0.6 : 1);
       if (this.layers.shooting && shootingAt(m, k.s, f)) drawRays(ctx, k.x, k.y, size * 1.9, size * 3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : STYLE.shoot_color, Math.max(2, size * 0.28));
       if (sel === k.s) { ctx.beginPath(); ctx.arc(k.x, k.y, size * 2.4, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = "#111"; ctx.stroke(); }
       drawMarker(ctx, k.x, k.y, k.s, size, { coasted: k.coasted, outline: "#111", ring: size * 1.7 });
@@ -656,8 +658,8 @@ export function shapeSvg(s, cx, cy, r, filled = true) {
 // measured position in the match (dimmed, as the 3D view's own buttons; still selectable)
 export function pickHtml(meta, noTrack = new Set()) {
   // a team that did not play (no-show): crossed out, "DNP" under the number, still selectable (the detail says why)
-  const dnp = (s) => isAbsent(meta, s);
-  const btn = (s) => `<button type="button" class="pick ${s[0] === "R" ? "red" : "blue"}${dnp(s) ? " dnp" : noTrack.has(s) ? " notrack" : ""}" data-pick="${s}" aria-pressed="false" title="${dnp(s) ? `${esc(teamText(meta, s))}: not on the field this match` : `Select ${esc(teamText(meta, s))}`} (key ${SLOTS.indexOf(s) + 1})${!dnp(s) && noTrack.has(s) ? ": no measured position in this match" : ""}"><svg class="pk-shape" width="12" height="12" aria-hidden="true">${shapeSvg(s, 6, 6, 4.6)}</svg><span class="pk-t">${esc(teamShort(meta, s))}</span>${dnp(s) ? `<span class="pk-dnp">DNP</span>` : ""}</button>`;
+  const dnp = (s) => isAbsent(meta, s), maybe = (s) => isDoubtful(meta, s);
+  const btn = (s) => `<button type="button" class="pick ${s[0] === "R" ? "red" : "blue"}${dnp(s) ? " dnp" : maybe(s) ? " maybe" : noTrack.has(s) ? " notrack" : ""}" data-pick="${s}" aria-pressed="false" title="${dnp(s) ? `${esc(teamText(meta, s))}: not on the field this match` : maybe(s) ? `${esc(teamText(meta, s))}: its track is drawn dashed; numbers left out` : `Select ${esc(teamText(meta, s))}`} (key ${SLOTS.indexOf(s) + 1})${!dnp(s) && noTrack.has(s) ? ": no measured position in this match" : ""}"><svg class="pk-shape" width="12" height="12" aria-hidden="true">${shapeSvg(s, 6, 6, 4.6)}</svg><span class="pk-t">${esc(teamShort(meta, s))}</span>${dnp(s) ? `<span class="pk-dnp">DNP</span>` : ""}</button>`;
   const group = (a, slots) => `<span class="pk-al ${a}" role="group" aria-label="${a === "red" ? "Red" : "Blue"} alliance">${slots.map(btn).join("")}</span>`;
   return group("red", SLOTS.slice(0, 3)) + group("blue", SLOTS.slice(3)) +
     `<button type="button" class="pick clear" data-pick="" title="Clear the selection (Esc)" aria-label="Clear the selection">✕</button>`;
@@ -734,12 +736,13 @@ export function drawVideoOverlay(ctx, w, h, m, f, { layers, visible = () => true
     if (!visible(s)) continue;
     const cur = trackAt(m, s, f);
     if (!cur || !Number.isFinite(cur.u)) continue;
-    ctx.globalAlpha = sel && sel !== s ? 0.4 : 1;
+    const maybe = isDoubtful(m.meta, s);   // may not have played: dashed and fainter
+    ctx.globalAlpha = (sel && sel !== s ? 0.4 : 1) * (maybe ? 0.6 : 1);
     if (layers.trails) {
       const pts = [];
       for (let k = f - trailN; k <= f; k++) {
         const t = trackAt(m, s, k);
-        pts.push(t && Number.isFinite(t.u) ? [t.u * S, t.v * S, t.coasted] : null);
+        pts.push(t && Number.isFinite(t.u) ? [t.u * S, t.v * S, t.coasted || maybe] : null);
       }
       drawTrail(ctx, pts, slotColor(s), Math.max(2, 3 * S * 1.4), 150 * S);
     }
@@ -752,12 +755,12 @@ export function drawVideoOverlay(ctx, w, h, m, f, { layers, visible = () => true
         ctx.strokeRect(b[0] * S, b[1] * S, (b[2] - b[0]) * S, (b[3] - b[1]) * S);
       }
     }
-    marks.push({ s, x: cur.u * S, y: cur.v * S, coasted: cur.coasted, top });
+    marks.push({ s, x: cur.u * S, y: cur.v * S, coasted: cur.coasted || maybe, top, maybe });
     ctx.globalAlpha = 1;
   }
   const size = Math.max(5, 8 * S * 1.35);
   for (const k of marks) {
-    ctx.globalAlpha = sel && sel !== k.s ? 0.45 : 1;
+    ctx.globalAlpha = (sel && sel !== k.s ? 0.45 : 1) * (k.maybe ? 0.6 : 1);
     if (layers.shooting && shootingAt(m, k.s, f)) {
       drawRays(ctx, k.x, k.y, size * 2.1, size * 3.3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : STYLE.shoot_color, Math.max(2, size * 0.3));
     }

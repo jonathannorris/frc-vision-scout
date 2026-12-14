@@ -10,7 +10,7 @@
 // Old links are redirected (location.replace, so Back skips them): #/home -> #/, #/home/<event> -> #/event/<event>,
 // #/play/<m>[/<f>] -> #/match/<m>[/play/<f>], #/robots/<m> -> #/match/<m>/robots, #/auto/<m>[/<f>] -> #/match/<m>/auto[/<f>],
 // #/autoteam/<t> -> #/team/<t>/auto.
-import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, shootingAt, teamLabel, teamHtml, isAbsent, absentWhy, scoutRow, summaryRow, esc, ftNum, fmtFt } from "./data.js";
+import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, shootingAt, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, scoutRow, summaryRow, esc, ftNum, fmtFt } from "./data.js";
 import { setStyle, STYLE } from "./draw.js";
 import { Playback, shapeSvg } from "./playback.js";
 import { AutoView } from "./autoview.js";
@@ -227,6 +227,14 @@ class App {
         el.dataset.slot = s; el.dataset.match = m.id;
         el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h2><span class="dim">${m.meta.robots[s].alliance}</span></div>
           <p class="dnp-note" title="${esc(absentWhy(m.meta, s).detail)}">Did not play this match. ${esc(absentWhy(m.meta, s).note)} No track, launches or fuel share.</p>`;
+      }
+      return;
+    }
+    if (isDoubtful(m.meta, s)) {   // possible no-show: the track is drawn (dashed), but no live numbers
+      if (el.dataset.slot !== s || el.dataset.match !== m.id) {
+        el.dataset.slot = s; el.dataset.match = m.id;
+        el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h2><span class="dim">${m.meta.robots[s].alliance}</span></div>
+          <p class="dnp-note" title="${esc(doubtWhy(m.meta, s).detail)}">${esc(doubtWhy(m.meta, s).note)} Its track is drawn dashed.</p>`;
       }
       return;
     }

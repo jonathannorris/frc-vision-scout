@@ -33,6 +33,9 @@ STATS (per team, over the matches where it was named in a slot; per-match values
   id_hand   matches where the team was entered by hand (bumper_read / override)
   id_soft   matches where it was named by software (auto_read, elimination, vote fill), shown with the grey "A"
   id_flag   matches where its alliance is flagged for an identity check (identity_check[alliance].needs_check)
+  dnp       (only when > 0) matches it was scheduled in but did not play (no-show rule); not in n
+  doubt     (only when > 0) matches where it may not have played (possible no-show, meta robots[slot].doubtful):
+            its numbers there are withheld, so they are not in n or any average
   sb        (only when the cached Statbotics files have the team; added keys, older pages ignore them)
             per event: {epa, auto, tele, fuel, rank, of, n} from data/dashboard/statbotics/<event>.json
             season:    {epa, auto, tele, fuel, rank_w, of_w, rank_d, of_d, district, n} from statbotics/season_<year>.json
@@ -58,6 +61,8 @@ each robot's tracked numbers without loading any meta.json:
   generated_at, version (hash of the content), slots (R1..B3, the order of each "s" list), fields (the order of each
   slot's list: fuel, fuel_lo, fuel_hi, auto, pass_own, pass_own_land, dead_s, dist_m, grade)
   matches   {match_id: {"bar": [red, blue] score-bar fuel (meta.json final), "s": [[...fields] per slot]}}
+            plus "dnp": [slots] (did not play) and "doubt": [slots] (may not have played; all fields null), only when
+            the match has one
 The slot rows are the same ones the season STATS are built from (the site's own team per slot, the extras joined on
 match id + slot), so the per-match numbers add up to the team averages. null = no value (e.g. extras not analysed).
 """
@@ -150,6 +155,13 @@ def robot_rows(meta: dict) -> list[dict]:
                                               "dist_m", "spd_p95", "det", "z_own", "z_opp", "z_mid", "z_bump")},
                          "grade": "-"})
             continue
+        if rob.get("doubtful"):   # possible no-show (track_noshow.py flag): may not have played; no numbers, not averaged
+            rows.append({"slot": s, "team": team, "alliance": al, "doubt": True, "hand": False,
+                         "flag": bool((check.get(al) or {}).get("needs_check")),
+                         **{k: None for k in ("fuel", "fuel_lo", "fuel_hi", "auto", "tele", "hub", "pass", "shoot_s",
+                                              "dist_m", "spd_p95", "det", "z_own", "z_opp", "z_mid", "z_bump")},
+                         "grade": "-"})
+            continue
         rows.append({
             "slot": s, "team": team, "alliance": al,
             "fuel": _num(a.get("total_fuel_est")), "fuel_lo": _num(a.get("total_fuel_low")),
@@ -209,6 +221,9 @@ def _add_match(group: dict, meta: dict, rows: list[dict]) -> None:
         if r.get("absent"):   # added key "absent_slots" (only when a group has one): scheduled, did not play
             group["absent_slots"] = group.get("absent_slots", 0) + 1
             continue
+        if r.get("doubt"):   # added key "doubt_slots" (only when a group has one): may not have played, numbers withheld
+            group["doubt_slots"] = group.get("doubt_slots", 0) + 1
+            continue
         group["robot_slots"] += 1
         if r["team"]:
             group["_teams"].add(r["team"])
@@ -222,7 +237,7 @@ def _add_match(group: dict, meta: dict, rows: list[dict]) -> None:
                        ("shooting_s", "shoot_s")):
             if r[src] is not None:
                 t[k] += r[src]
-    if any(not r["team"] and not r.get("absent") for r in rows):
+    if any(not r["team"] and not r.get("absent") and not r.get("doubt") for r in rows):
         group["matches_with_unknown_slots"] += 1
     x = group["extras"]
     if any(r.get("xtra") for r in rows):
@@ -263,7 +278,8 @@ def _join_extras(mid: str, rows: list[dict], extras: dict) -> None:
     """add pass_own / pass_own_land / dead_s (None without data) and xtra (joined) to the slot rows of a match"""
     for r in rows:
         x = extras.get((mid, r["slot"]))
-        ok = bool(x) and (not x.get("alliance") or x["alliance"] == r["alliance"]) and not r.get("absent")
+        ok = (bool(x) and (not x.get("alliance") or x["alliance"] == r["alliance"]) and not r.get("absent")
+              and not r.get("doubt"))
         r["xtra"] = ok
         for k in ("pass_own", "pass_own_land", "dead_s"):
             r[k] = x.get(k) if ok else None
@@ -329,6 +345,9 @@ def _match_figures(meta: dict, rows: list[dict]) -> dict:
     dnp = [s for s in SLOTS if (by.get(s) or {}).get("absent")]
     if dnp:   # added key (only in matches with a no-show): slots whose team did not play
         res["dnp"] = dnp
+    doubt = [s for s in SLOTS if (by.get(s) or {}).get("doubt")]
+    if doubt:   # added key (only in matches with a possible no-show): slots whose team may not have played
+        res["doubt"] = doubt
     return res
 
 
@@ -342,6 +361,7 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
     season = _new_group()
     team_rows: dict[str, dict[str, list]] = {}
     team_dnp: dict[str, dict[str, int]] = {}   # team -> event -> matches it was scheduled in but did not play
+    team_doubt: dict[str, dict[str, int]] = {}   # team -> event -> matches where it may not have played (withheld)
     ids = []
     try:  # optional per robot-match extras (passes toward own zone, dead time); any trouble: nulls
         extras, extras_info = load_extras()
@@ -372,6 +392,9 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
             if r["team"] and r.get("absent"):   # listed as did not play, never averaged
                 dnp = team_dnp.setdefault(r["team"], {})
                 dnp[ek] = dnp.get(ek, 0) + 1
+            elif r["team"] and r.get("doubt"):   # may not have played: numbers withheld, never averaged
+                db = team_doubt.setdefault(r["team"], {})
+                db[ek] = db.get(ek, 0) + 1
             elif r["team"]:
                 team_rows.setdefault(r["team"], {}).setdefault(ek, []).append(r)
     for ek, g in events.items():
@@ -407,6 +430,12 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
         teams[t]["season"]["dnp"] = sum(per.values())
         for ek, k in per.items():
             teams[t]["events"].setdefault(ek, team_stats([]))["dnp"] = k
+    for t, per in team_doubt.items():   # added key "doubt" (matches withheld as possible no-shows), only where > 0
+        if t not in teams:
+            teams[t] = {"season": team_stats([]), "events": {}}
+        teams[t]["season"]["doubt"] = sum(per.values())
+        for ek, k in per.items():
+            teams[t]["events"].setdefault(ek, team_stats([]))["doubt"] = k
     out = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "version": None,
            "min_matches": MIN_MATCHES, "match_ids": ids, "season": season,
            "events": {ek: events[ek] for ek in order}, "teams": teams}

@@ -432,6 +432,13 @@ span.dnp { display: inline-block; margin-left: 4px; padding: 0 5px; border: 1px 
 @media (max-width: 480px) { .mc .dnp-sup { display: none; } }
 .mr-x .xn.dnp { color: var(--text-2); font-style: italic; }
 tr.absent td { color: var(--text-2); }
+/* a team that may not have played (possible no-show): numbers left out, track drawn dashed; said in words */
+span.maybe { display: inline-block; margin-left: 4px; padding: 0 5px; border: 1px dotted var(--text-3); border-radius: 4px;
+  font-size: 11px; font-weight: 600; line-height: 16px; color: var(--text-2); white-space: nowrap; vertical-align: 1px; }
+.scard.doubt, .acard.doubt { opacity: 0.9; border-style: dashed; }
+.pick.maybe { border-style: dashed; }
+.mc.maybe a, .sb-teams a.maybe-team { text-decoration: underline dotted; text-underline-offset: 3px; }
+tr.doubt td { color: var(--text-2); }
 .team-unknown { font-style: italic; font-weight: 500; color: var(--text-2); }
 .team-unknown small { font-size: 0.7em; font-weight: 400; letter-spacing: 0.02em; }
 /* team numbers and names link to the team's page in the Teams view (#/team/N); TBA keeps a small labelled link */

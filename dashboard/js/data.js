@@ -272,12 +272,33 @@ export function absentWhy(meta, s) {
     detail: String(r.absent_reason || "").replace(/^no_show:\s*/, ""),
   };
 }
+// A slot whose team may not have played (export robots[s].doubtful, the tracker's possible_no_show flag): the
+// software saw two robots of that colour nearly all match and never read this team's number. Its track is kept and
+// drawn dashed, but its numbers are left out of the export (tables, fuel, averages, rankings); the page says
+// "may not have played". It is not "did not play": nobody has settled it.
+export function isDoubtful(meta, s) {
+  const r = meta && meta.robots && meta.robots[s];
+  return !!(r && r.doubtful && !r.absent);
+}
+export const DOUBT_TEXT = "may not have played";
+export function doubtWhy(meta, s) {
+  const r = (meta && meta.robots && meta.robots[s]) || {};
+  return {
+    note: r.doubt_note || `May not have played: the software rarely saw three ${r.alliance || ""} robots together. Its numbers are left out until the video is checked.`.replace("  ", " "),
+    detail: String(r.doubt_reason || "").replace(/^possible_no_show:\s*/, ""),
+  };
+}
 export function identityOf(meta, s) {
   const r = meta.robots[s] || {}, al = r.alliance, method = r.identity_method || (r.team ? "bumper_read" : "unassigned");
   if (r.absent) {
     const w = absentWhy(meta, s);
     return { team: r.team || null, level: "absent", text: `Team ${r.team || s} did not play this match. ${w.note}`,
              detail: w.detail, flagged: false, absent: true };
+  }
+  if (r.doubtful) {
+    const w = doubtWhy(meta, s);
+    return { team: r.team || null, level: "doubt", text: `${r.team ? `Team ${r.team}` : s} may not have played this match. ${w.note}`,
+             detail: w.detail, flagged: true, doubt: true };
   }
   if (!r.team) return { team: null, level: "unknown", text: "team unknown: no bumper read attributable to this robot" };
   const chk = meta.identity_check && al && meta.identity_check[al];
@@ -298,19 +319,21 @@ export function teamShort(meta, s) {
 export function teamText(meta, s) {
   const i = identityOf(meta, s);
   if (i.absent) return `${i.team || s} (did not play)`;
+  if (i.doubt) return `${i.team || s} (may not have played)`;
   return i.team ? `${i.team}` : `${s} (team unknown)`;
 }
 // small HTML mark after a team number that was not entered by hand: a grey "A"; its tooltip says how it was named
 export function idMark(meta, s) {
   const i = identityOf(meta, s);
   if (i.absent) return ` <span class="dnp" title="${esc(i.text + (i.detail ? `\n\nDetail: ${i.detail}` : ""))}">did not play</span>`;
+  if (i.doubt) return ` <span class="maybe" title="${esc(i.text + (i.detail ? `\n\nDetail: ${i.detail}` : ""))}">may not have played</span>`;
   if (i.level === "auto" || i.level === "unconfirmed") return `<span class="idmark auto" title="${esc(i.text)}">A</span>`;
   return "";
 }
 // HTML for a team heading: link + mark, or the slot styled as "team unknown"; link(team) builds the team link
 export function teamHtml(meta, s, link) {
   const i = identityOf(meta, s);
-  if (!i.team) return `<span class="team-unknown" title="${esc(i.text)}">${esc(s)} <small>team unknown</small></span>`;
+  if (!i.team) return `<span class="team-unknown" title="${esc(i.text)}">${esc(s)} <small>team unknown</small></span>${i.doubt ? idMark(meta, s) : ""}`;
   return `${link(i.team)}${idMark(meta, s)}`;
 }
 export function scoutRow(meta, s) {

@@ -1,5 +1,5 @@
 // Robot stats (one match, six robots) and team comparison (one team, every match it played).
-import { SLOTS, PERIODS, PERIOD_LABEL, scoutRow, summaryRow, fuelRows, teamLabel, teamHtml, isAbsent, absentWhy, esc, ftNum } from "./data.js";
+import { SLOTS, PERIODS, PERIOD_LABEL, scoutRow, summaryRow, fuelRows, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum } from "./data.js";
 import { STYLE, slotColor, allianceColor, fieldTransform, drawField, withAlpha } from "./draw.js";
 import { shapeSvg } from "./playback.js";
 import { teamLink, nickSpan, matchLink } from "./tba.js";
@@ -100,8 +100,22 @@ function absentCard(meta, s, heading) {
   </article>`;
 }
 
+// a team that may not have played (possible no-show): a short card, no numbers; the track stays on the map, dashed
+function doubtCard(meta, s, heading, playLink) {
+  const al = meta.robots[s].alliance, w = doubtWhy(meta, s);
+  return `<article class="scard ${al} doubt" data-match="${esc(meta.id)}" data-slot="${s}">
+    <header><svg width="18" height="18">${shapeSvg(s, 9, 9, 7)}</svg><h3>${teamHtml(meta, s, (t) => teamLink(t, meta.event_key))}</h3>
+      <span class="dim">${heading ? matchLink(meta, heading) + " · " : ""}${al}</span>
+      ${playLink ? `<button type="button" class="link" data-play="${esc(meta.id)}" data-slot="${s}">Replay ▸</button>` : ""}</header>
+    <p class="dnp-note">${esc(w.note)}</p>
+    <p class="dnp-note dim">Its track is drawn dashed on the map. Its numbers are not counted in this match's tables, the team's averages or the rankings.</p>
+    ${w.detail ? `<details class="dnp-why"><summary>Why</summary><p class="dim">${esc(w.detail)}</p></details>` : ""}
+  </article>`;
+}
+
 export function robotCard(meta, s, { ymax, smax, heading = null, playLink = true } = {}) {
   if (isAbsent(meta, s)) return absentCard(meta, s, heading);
+  if (isDoubtful(meta, s)) return doubtCard(meta, s, heading, playLink);
   const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, by = fuelByPeriod(meta, s), tot = by.total || {};
   const team = teamLabel(meta, s), al = meta.robots[s].alliance;
   const grade = sc.confidence || tot.confidence;
@@ -224,7 +238,7 @@ export function scoutingTable(meta) {
   return `<table class="data"><thead><tr><th>Team</th><th class="n">Distance ft</th><th class="n">Detected</th><th class="n">Shooting s</th>
     <th class="n">Auto fuel (est.)</th><th class="n">Teleop fuel (est.)</th><th class="n">Total fuel (est.)</th><th class="n">Share of alliance</th>
     <th class="n">Hub launches</th><th class="n">While hub off</th><th>Grade</th></tr></thead><tbody>
-    ${rows.map((r) => isAbsent(meta, r.slot) ? `<tr class="absent"><td><b>${teamHtml(meta, r.slot, (t) => teamLink(t, meta.event_key))}</b></td><td colspan="10" class="dim">did not play</td></tr>` : `<tr><td><b>${teamHtml(meta, r.slot, (t) => teamLink(t, meta.event_key))}</b></td><td class="n">${ftNum(r.distance_m)}</td><td class="n">${pct(r.detected_frac)}</td>
+    ${rows.map((r) => isAbsent(meta, r.slot) ? `<tr class="absent"><td><b>${teamHtml(meta, r.slot, (t) => teamLink(t, meta.event_key))}</b></td><td colspan="10" class="dim">did not play</td></tr>` : isDoubtful(meta, r.slot) ? `<tr class="doubt"><td><b>${teamHtml(meta, r.slot, (t) => teamLink(t, meta.event_key))}</b></td><td colspan="10" class="dim">numbers left out</td></tr>` : `<tr><td><b>${teamHtml(meta, r.slot, (t) => teamLink(t, meta.event_key))}</b></td><td class="n">${ftNum(r.distance_m)}</td><td class="n">${pct(r.detected_frac)}</td>
       <td class="n">${fmt(r.seconds_shooting, 1)}</td><td class="n">${rng(r.auto_fuel_est, r.auto_fuel_low, r.auto_fuel_high)}</td>
       <td class="n">${rng(r.teleop_fuel_est, r.teleop_fuel_low, r.teleop_fuel_high)}</td><td class="n">${rng(r.total_fuel_est, r.total_fuel_low, r.total_fuel_high)}</td>
       <td class="n">${pct(r.share_of_alliance_fuel)} <span class="dim">(${pct(r.share_low)}–${pct(r.share_high)})</span></td>
@@ -239,6 +253,7 @@ function periodTable(meta) {
   return `<table class="data"><thead><tr><th>Team</th>${PERIODS.map((p) => `<th class="n">${PERIOD_LABEL[p]}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>
     ${SLOTS.map((s) => {
       if (isAbsent(meta, s)) return `<tr class="absent"><td><b>${teamHtml(meta, s, (t) => teamLink(t, meta.event_key))}</b></td><td colspan="${PERIODS.length + 1}" class="dim">did not play</td></tr>`;
+      if (isDoubtful(meta, s)) return `<tr class="doubt"><td><b>${teamHtml(meta, s, (t) => teamLink(t, meta.event_key))}</b></td><td colspan="${PERIODS.length + 1}" class="dim">numbers left out</td></tr>`;
       const by = fuelByPeriod(meta, s);
       const cell = (p) => (by[p] ? `${fmt(by[p].fuel_est)} <span class="dim">(${fmt(by[p].fuel_low)}–${fmt(by[p].fuel_high)})</span>` : "–");
       return `<tr><td><b>${teamHtml(meta, s, (t) => teamLink(t, meta.event_key))}</b></td>${PERIODS.map((p) => `<td class="n">${cell(p)}</td>`).join("")}<td class="n">${cell("total")}</td></tr>`;
@@ -252,7 +267,14 @@ export function allianceTable(meta) {
     ${rows.map((r) => `<tr><td>${esc(r.alliance)}</td><td>${esc(PERIOD_LABEL[r.period] || r.period)}</td><td class="n">${fmt(r.counter_balls)}</td><td class="n">${fmt(r.robots_est)}</td>
       <td class="n">${fmt(r.human_player)} <span class="dim">(${fmt(r.human_player_low)}–${fmt(r.human_player_high)})</span></td>
       <td class="n">${fmt(r.unattributed)} <span class="dim">(${fmt(r.unattributed_low)}–${fmt(r.unattributed_high)})</span></td></tr>`).join("")}
-    </tbody></table><p class="note small">Alliance totals are the score-bar counter (exact by construction); each counted ball is placed in the period of its estimated launch, so per period these differ from the official counts above; the robots / human player / unattributed split is estimated.</p>`;
+    </tbody></table><p class="note small">Alliance totals are the score-bar counter (exact by construction); each counted ball is placed in the period of its estimated launch, so per period these differ from the official counts above; the robots / human player / unattributed split is estimated.</p>${doubtNote(rows)}`;
+}
+
+// alliance_fuel "robots_in_doubt" (export, possible no-show): balls the estimate credits to a robot that may not have
+// played; they stay in the robots' column (the counter is exact) but are not shown for any robot
+function doubtNote(rows) {
+  const parts = rows.filter((r) => r.period === "total" && r.robots_in_doubt > 0).map((r) => `${r.robots_in_doubt} of the ${esc(r.alliance)} robots' ${fmt(r.robots_est)}`);
+  return parts.length ? `<p class="note small">Robots (est.) includes balls credited to a robot that may not have played (${parts.join("; ")}). They are not shown for any robot and not given to the others.</p>` : "";
 }
 
 export function teamTable(entries) {
@@ -274,7 +296,7 @@ export function teamTable(entries) {
     ...STYLE.zones.filter((z) => z !== "outside").map((z) => [`${STYLE.zone_short[z] || z} (s)`, (m, s) => fmt((summaryRow(m, s) || {})["s_" + z], 1)]),
   ];
   return `<table class="data"><thead><tr><th></th>${entries.map((e) => `<th class="n">${matchLink(e.meta)}</th>`).join("")}</tr></thead><tbody>
-    ${rows.map(([lab, fn], k) => `<tr><td>${esc(lab)}</td>${entries.map((e) => `<td class="n">${k < 3 || !isAbsent(e.meta, e.slot) ? fn(e.meta, e.slot) : k === 3 ? `<span class="dnp">did not play</span>` : `<span class="dim">–</span>`}</td>`).join("")}</tr>`).join("")}
+    ${rows.map(([lab, fn], k) => `<tr><td>${esc(lab)}</td>${entries.map((e) => `<td class="n">${k < 3 || !(isAbsent(e.meta, e.slot) || isDoubtful(e.meta, e.slot)) ? fn(e.meta, e.slot) : k === 3 ? (isAbsent(e.meta, e.slot) ? `<span class="dnp">did not play</span>` : `<span class="maybe">may not have played</span>`) : `<span class="dim">–</span>`}</td>`).join("")}</tr>`).join("")}
     </tbody></table>`;
 }
 

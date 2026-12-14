@@ -1,0 +1,84 @@
+"""Tests for robots that may not have played (possible no-show): the export withholds their numbers, the season
+aggregate leaves them out of averages, and the stills check picks sensible frames.
+Run: python tests/test_noshow_doubt.py (prints ok) or with pytest."""
+from frc_vision_scout.dashboard_export import doubt_slots, withhold_doubtful
+from frc_vision_scout.dashboard_season import _match_figures, robot_rows, team_stats
+from frc_vision_scout.noshow_stills import pick_frames
+
+IDS = {"R1": {"alliance": "red", "team": 111, "method": "auto_read"},
+       "R2": {"alliance": "red", "team": 222, "method": "auto_read"},
+       "R3": {"alliance": "red", "team": 333, "method": "elimination", "doubtful": True, "doubt_note": "May not.",
+              "doubt_reason": "possible_no_show: 333 ..."},
+       "B1": {"alliance": "blue", "team": 444, "method": "auto_read"},
+       "B2": {"alliance": "blue", "team": 555, "method": "fill"},
+       "B3": {"alliance": "blue", "team": 666, "method": "fill"}}
+
+
+def test_doubt_from_identities_and_from_an_older_identity_json():
+    d = doubt_slots(IDS, {})
+    assert list(d) == ["R3"] and d["R3"]["note"] == "May not."
+    # older outputs: identity.json flags blue (two teams without reads), identities.json has no per-slot mark
+    idj = {"alliances": {"blue": {"reasons": ["possible_no_show: 555, 666 weakly tracked ..."],
+                                  "no_show": {"possible": True, "evidence": {"teams_without_reads": [666, 555]}}},
+                         "red": {"no_show": {"possible": True, "evidence": {"teams_without_reads": [333]}}}}}
+    d = doubt_slots(IDS, idj)
+    assert sorted(d) == ["B2", "B3", "R3"] and "which one" in d["B2"]["note"]
+    assert d["B2"]["reason"].startswith("possible_no_show")
+    # an emptied slot is never doubtful; a cleared alliance (possible false) has none
+    ids2 = {**IDS, "R3": {"alliance": "red", "team": 333, "absent": True}}
+    assert doubt_slots(ids2, {"alliances": {"red": {"no_show": {"possible": False}}}}) == {}
+
+
+def test_withheld_rows_keep_no_numbers_and_the_alliance_shows_the_balls_in_doubt():
+    tables = {"scouting_summary": [{"slot": "R3", "team": 333, "alliance": "red", "total_fuel_est": 12},
+                                   {"slot": "R1", "team": 111, "alliance": "red", "total_fuel_est": 30}],
+              "robot_fuel": [{"slot": "R3", "team": 333, "alliance": "red", "period": "total", "fuel_est": 12},
+                             {"slot": "R3", "team": 333, "alliance": "red", "period": "auto", "fuel_est": 2},
+                             {"slot": "R1", "team": 111, "alliance": "red", "period": "total", "fuel_est": 30}],
+              "alliance_fuel": [{"alliance": "red", "period": "total", "robots_est": 42},
+                                {"alliance": "red", "period": "shift1", "robots_est": 0},
+                                {"alliance": "blue", "period": "total", "robots_est": 50}]}
+    out = withhold_doubtful(tables, {"R3": {"note": "", "reason": ""}})
+    assert out["scouting_summary"][0] == {"slot": "R3", "team": 333, "alliance": "red", "withheld": True}
+    assert out["scouting_summary"][1] == tables["scouting_summary"][1]
+    assert out["robot_fuel"][1] == {"slot": "R3", "team": 333, "alliance": "red", "period": "auto", "withheld": True}
+    af = {(r["alliance"], r["period"]): r for r in out["alliance_fuel"]}
+    assert af[("red", "total")]["robots_in_doubt"] == 12 and af[("red", "shift1")]["robots_in_doubt"] == 0
+    assert "robots_in_doubt" not in af[("blue", "total")] and af[("red", "total")]["robots_est"] == 42
+    assert tables["scouting_summary"][0]["total_fuel_est"] == 12   # the input is not changed
+
+
+def test_season_leaves_doubtful_robots_out_of_the_averages():
+    meta = {"robots": {"R1": {"team": "111", "alliance": "red", "identity_method": "auto_read"},
+                       "R3": {"team": "333", "alliance": "red", "doubtful": True}},
+            "tables": {"scouting_summary": [{"slot": "R1", "total_fuel_est": 30}, {"slot": "R3", "withheld": True}]}}
+    rows = {r["slot"]: r for r in robot_rows(meta)}
+    assert rows["R3"].get("doubt") and rows["R3"]["fuel"] is None and not rows["R1"].get("doubt")
+    assert rows["R1"]["fuel"] == 30
+    fig = _match_figures(meta, list(rows.values()))
+    assert fig["doubt"] == ["R3"] and "dnp" not in fig
+    assert team_stats([rows["R1"]])["n"] == 1
+
+
+def test_still_frames_cover_start_peaks_spread_and_end():
+    fps, m0, m1 = 30.0, 100, 100 + 150 * 30
+    count = {f: 2 for f in range(m0, m1)}
+    count[m0 + 40 * 30] = 3          # three seen together once, at 40 s
+    count[m0 + 41 * 30] = 3          # and again a second later (too close: one peak there)
+    count[m0 + 90 * 30] = 3
+    picks = pick_frames(count, m0, m1, fps)
+    frames = [f for f, _ in picks]
+    reasons = [r for _, r in picks]
+    assert reasons[0] == "start" and reasons[-1] == "end" and frames == sorted(frames)
+    assert m0 + 40 * 30 in frames and m0 + 90 * 30 in frames and m0 + 41 * 30 not in frames
+    assert reasons.count("spread") == 3 and len(picks) == 7
+    assert all(b - a >= fps for a, b in zip(frames, frames[1:]))
+    # nothing detected at all: still start, three spread frames and end
+    assert [r for _, r in pick_frames({}, m0, m1, fps)] == ["start", "spread", "spread", "spread", "end"]
+
+
+if __name__ == "__main__":
+    for k, v in list(globals().items()):
+        if k.startswith("test_"):
+            v()
+    print("ok")
