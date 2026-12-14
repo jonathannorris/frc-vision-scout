@@ -1,0 +1,286 @@
+"""Draw what the pipeline recorded for a match on top of the match's own video (2D, no render).
+
+Input is the dashboard export of one match (frames.json and meta.json from data/dashboard/<match>/) and the broadcast
+video. Nothing is measured here: every mark is a number the export already holds, drawn where the export says it is.
+
+  robots      the tracked box in the alliance's colour: solid where the detector saw the robot in that frame, dashed
+              where the tracker carried the position over a gap. Above it the team number and the speed in ft/s; a
+              yellow bar when the export marks the robot as shooting. Behind it the last 1.5 s of its track.
+  launches    each detected launch as a line from where it was first seen to where it was last seen, growing over the
+              launch's frames and fading after. Coloured and labelled when the pipeline gave it to a robot, white when
+              it did not. Solid for a shot at the hub, dashed for anything else.
+  table       under the field view, one cell per robot: fuel estimate so far with its stated range, hub launches given
+              to it so far and the match's confidence grade; and one cell per alliance: the bar's fuel counter split
+              into robots, human player and unattributed.
+
+Needs only numpy and Pillow, and ffmpeg for video, so it runs on a rented machine as it is:
+
+  data_overlay.py --data <folder with frames.json, meta.json> --video <match.mp4> --stills 620,2100,3560 --out <folder>
+  data_overlay.py --data <folder> --video <match.mp4> --out-video overlay.mp4 [--small overlay_720p.mp4]
+
+Whole videos are not for the Mac (it must not decode whole matches): stills there, the video elsewhere.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+W, H = 1920, 1080
+FT = 3.28084
+COL = dict(red=(255, 70, 70), blue=(60, 160, 255))
+SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
+TRAIL = 45                      # frames of track drawn behind a robot
+FADE = 12                       # frames a launch stays after it ends
+STRIP_Y, STRIP_H = 546, 84      # the table, over the top of the two hub views
+HERE = Path(__file__).resolve().parent
+
+
+def font(size: int, bold: bool = True):
+    names = ["DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"]
+    places = [HERE, HERE / "fonts", Path("/usr/share/fonts/truetype/dejavu"), Path("/usr/share/fonts/TTF")]
+    try:
+        import matplotlib
+        places.append(Path(matplotlib.get_data_path()) / "fonts" / "ttf")
+    except Exception:
+        pass
+    for p in places:
+        for n in names:
+            if (p / n).exists():
+                return ImageFont.truetype(str(p / n), size)
+    return ImageFont.load_default(size)
+
+
+def at(series, frame):
+    """Value of a [[frame, value], ...] step series at a frame."""
+    val = None
+    for f, v in series or []:
+        if f > frame:
+            break
+        val = v
+    return val
+
+
+class Match:
+    def __init__(self, folder: Path):
+        self.fr = json.loads((folder / "frames.json").read_text())
+        self.meta = json.loads((folder / "meta.json").read_text())
+        self.f0 = int(self.fr["tracks_f0"])
+        self.n = int(self.fr["frames"])
+        self.fps = float(self.fr["fps"])
+        self.robots = {s: self.meta["robots"][s] for s in SLOTS if s in self.meta.get("robots", {})}
+        fields = self.fr["launches"]["fields"]
+        self.launches = [dict(zip(fields, r)) for r in self.fr["launches"]["rows"]]
+        self.launches.sort(key=lambda r: r["launch_frame"])
+        self.grade = {r["slot"]: r.get("confidence") for r in self.meta.get("tables", {}).get("scouting_summary", [])}
+        self.hub_launches = {s: sorted(r["launch_frame"] for r in self.launches if r["slot"] == s and r["target"] == "own_hub")
+                             for s in SLOTS}
+        self.ev = self.meta.get("events", {})
+        self.id = self.meta.get("id", folder.name)
+
+    def track(self, slot, frame):
+        t = self.fr["tracks"].get(slot)
+        i = frame - self.f0
+        if t is None or i < 0 or i >= len(t["u"]) or t["u"][i] is None:
+            return None
+        return dict(u=t["u"][i], v=t["v"][i], box=[t[k][i] for k in ("b0", "b1", "b2", "b3")], sp=t["sp"][i],
+                    seen=t["status"][i] == "d")
+
+    def period(self, frame):
+        e = self.ev
+        if not e or frame < e.get("match_start", 0):
+            return "before the match"
+        if frame < e.get("auto_end", 0):
+            return "autonomous"
+        if frame < e.get("teleop_start", 0):
+            return "between periods"
+        if frame <= e.get("match_end", 10 ** 9):
+            return "teleop"
+        return "after the match"
+
+
+def dashed_box(d, box, colour, width, dash=9):
+    x0, y0, x1, y1 = box
+    for (ax, ay, bx, by) in ((x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0)):
+        n = max(1, int(np.hypot(bx - ax, by - ay) // dash))
+        for k in range(0, n, 2):
+            a, b = k / n, min(1.0, (k + 1) / n)
+            d.line((ax + (bx - ax) * a, ay + (by - ay) * a, ax + (bx - ax) * b, ay + (by - ay) * b), fill=colour, width=width)
+
+
+def dashed_line(d, p, q, colour, width, dash=10):
+    n = max(1, int(np.hypot(q[0] - p[0], q[1] - p[1]) // dash))
+    for k in range(0, n, 2):
+        a, b = k / n, min(1.0, (k + 1) / n)
+        d.line((p[0] + (q[0] - p[0]) * a, p[1] + (q[1] - p[1]) * a, p[0] + (q[0] - p[0]) * b, p[1] + (q[1] - p[1]) * b),
+               fill=colour, width=width)
+
+
+def chip(d, xy, text, f, fill, ink=(255, 255, 255), pad=(6, 3), anchor="lb"):
+    """Text on a filled rounded box; anchor lb: xy is the box's left bottom, mb: middle bottom."""
+    w, h = d.textlength(text, font=f), f.size
+    bw, bh = w + 2 * pad[0], h + 2 * pad[1]
+    x = xy[0] - (bw / 2 if anchor[0] == "m" else 0)
+    y = xy[1] - bh
+    x = min(max(2, x), W - bw - 2)
+    y = max(2, y)
+    d.rounded_rectangle((x, y, x + bw, y + bh), radius=5, fill=fill)
+    d.text((x + pad[0], y + pad[1] - 1), text, font=f, fill=ink)
+    return x, y, x + bw, y + bh
+
+
+def draw(img: Image.Image, m: Match, frame: int, F: dict) -> None:
+    d = ImageDraw.Draw(img, "RGBA")
+    # ---- trails, then launches, then boxes and labels on top
+    for s, r in m.robots.items():
+        c = COL[r["alliance"]]
+        pts = [(k, m.track(s, k)) for k in range(max(m.f0, frame - TRAIL), frame + 1)]
+        pts = [(k, (p["u"], p["v"])) for k, p in pts if p]
+        for (ka, a), (kb, b) in zip(pts, pts[1:]):
+            d.line((*a, *b), fill=c + (int(40 + 170 * (kb - (frame - TRAIL)) / TRAIL),), width=3)
+    newest = {}
+    for L in m.launches:
+        if L["launch_frame"] > frame:
+            break
+        if L["slot"] and frame <= L["end_frame"]:
+            newest[L["slot"]] = L["launch_frame"]
+    for L in m.launches:
+        f0, f1 = L["launch_frame"], L["end_frame"]
+        if f0 > frame:
+            break
+        if frame > f1 + FADE or None in (L["u0"], L["v0"], L["u1"], L["v1"]):
+            continue
+        p = min(1.0, (frame - f0 + 1) / max(1, f1 - f0))
+        a = 255 if frame <= f1 else int(255 * (1 - (frame - f1) / FADE))
+        owner = L["slot"]
+        c = (COL[m.robots[owner]["alliance"]] if owner in m.robots else (255, 255, 255)) + (a,)
+        p0, p1 = (L["u0"], L["v0"]), (L["u0"] + (L["u1"] - L["u0"]) * p, L["v0"] + (L["v1"] - L["v0"]) * p)
+        d.line((*p0, *p1), fill=(0, 0, 0, a // 2), width=6)
+        (d.line((*p0, *p1), fill=c, width=3) if L["target"] == "own_hub" else dashed_line(d, p0, p1, c, 3))
+        d.ellipse((p1[0] - 6, p1[1] - 6, p1[0] + 6, p1[1] + 6), fill=c, outline=(0, 0, 0, a))
+        if owner in m.robots and frame <= f1 and newest.get(owner) == f0 and not newest.pop(owner) is None:
+            chip(d, (p0[0], p0[1] - 8), str(m.robots[owner]["team"]), F["tiny"], c[:3] + (210,), pad=(4, 2), anchor="mb")
+    placed = []
+    order = sorted(((m.track(s, frame), s) for s in m.robots), key=lambda q: (q[0] is None, q[0]["v"] if q[0] else 0))
+    for t, s in order:
+        r = m.robots[s]
+        if not t:
+            continue
+        c = COL[r["alliance"]]
+        if None in t["box"]:                      # no box while the position is carried over a gap: a stand-in around the point
+            t["box"], t["seen"] = [t["u"] - 34, t["v"] - 40, t["u"] + 34, t["v"] + 12], False
+        x0, y0, x1, y1 = t["box"]
+        shooting = frame < len(m.fr["shooting"][s]) and m.fr["shooting"][s][frame] == "1"
+        if t["seen"]:
+            d.rectangle((x0 - 1, y0 - 1, x1 + 1, y1 + 1), outline=(0, 0, 0, 150), width=5)
+            d.rectangle((x0, y0, x1, y1), outline=c + (255,), width=3)
+        else:
+            dashed_box(d, (x0, y0, x1, y1), c + (230,), 3)
+        if shooting:
+            d.rectangle((x0, y1 + 3, x1, y1 + 9), fill=(255, 221, 0, 255), outline=(0, 0, 0, 255))
+        sp = "" if t["sp"] is None else f"{t['sp'] * FT:.0f} ft/s"
+        text = f"{r['team']}  {sp}".strip()
+        tw = d.textlength(text, font=F["label"]) + 12
+        cx, by = (x0 + x1) / 2, y0 - 5
+        for _ in range(6):                        # a label that would sit on another moves up
+            box = (cx - tw / 2, by - 28, cx + tw / 2, by)
+            if not any(box[0] < q[2] and q[0] < box[2] and box[1] < q[3] and q[1] < box[3] for q in placed):
+                break
+            by -= 30
+        placed.append(chip(d, (cx, by), text, F["label"], c + (225,), anchor="mb"))
+    # ---- the table under the field view: [alliance][robot][robot][robot] for red, then for blue
+    for side, (al, x_lo, x_hi) in enumerate((("red", 0, 956), ("blue", 964, W))):
+        slots = [s for s in m.robots if m.robots[s]["alliance"] == al]
+        cw = (x_hi - x_lo) / (len(slots) + 1)
+        c = COL[al]
+        for k, key in enumerate([al] + slots):
+            x = x_lo + k * cw
+            d.rectangle((x + 2, STRIP_Y, x + cw - 2, STRIP_Y + STRIP_H), fill=(12, 14, 18, 205), outline=c + (255,), width=2)
+            if key == al:
+                v = at(m.fr["alliance_fuel"].get(al), frame)
+                d.text((x + 12, STRIP_Y + 6), al.upper(), font=F["team"], fill=c + (255,))
+                if v:
+                    d.text((x + cw - 12, STRIP_Y + 6), f"{v[0]}", font=F["team"], fill=(255, 255, 255, 255), anchor="ra")
+                    d.text((x + 12, STRIP_Y + 46), f"robots {v[1]} · human {v[2]}", font=F["cell"], fill=(215, 220, 228, 255))
+                    d.text((x + 12, STRIP_Y + 66), f"unassigned {v[3]} · bar count", font=F["fine"],
+                           fill=(160, 168, 180, 255))
+                continue
+            r, v = m.robots[key], at(m.fr["fuel"].get(key), frame)
+            d.text((x + 12, STRIP_Y + 6), str(r["team"]), font=F["team"], fill=(255, 255, 255, 255))
+            g = m.grade.get(key)
+            if g and g != "-":
+                d.text((x + cw - 12, STRIP_Y + 12), f"grade {g}", font=F["cell"], fill=(160, 168, 180, 255), anchor="ra")
+            n_l = sum(1 for f in m.hub_launches[key] if f <= frame)
+            if v:
+                d.text((x + 12, STRIP_Y + 46), f"≈ {v[0]} fuel  ({v[1]}–{v[2]})", font=F["cell"], fill=(255, 221, 0, 255))
+            d.text((x + 12, STRIP_Y + 66), f"{n_l} hub launches seen", font=F["fine"], fill=(160, 168, 180, 255))
+    # ---- what this is, top left
+    t = (frame - m.ev.get("match_start", 0)) / m.fps
+    d.rectangle((6, 6, 388, 66), fill=(12, 14, 18, 190))
+    d.text((14, 10), f"Vision Scout data · {m.id}", font=F["cell"], fill=(255, 255, 255, 255))
+    d.text((14, 30), f"frame {frame} · {m.period(frame)}" + (f" · {t:.1f} s" if 0 <= t else ""), font=F["fine"],
+           fill=(215, 220, 228, 255))
+    d.text((14, 47), "solid box seen · dashed box estimated · line launch", font=F["fine"], fill=(160, 168, 180, 255))
+
+
+def fonts() -> dict:
+    return dict(label=font(20), small=font(16), tiny=font(14), team=font(30), cell=font(17, False), fine=font(14, False))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", required=True, help="folder with the match's frames.json and meta.json")
+    ap.add_argument("--video", required=True)
+    ap.add_argument("--stills", default="", help="comma-separated frame numbers: write one picture each, no video")
+    ap.add_argument("--out", default=".", help="folder for the stills")
+    ap.add_argument("--out-video", default="")
+    ap.add_argument("--small", default="", help="also a 1280 x 720 copy at a bit rate that stays under 30 MB for a match")
+    a = ap.parse_args()
+    m, F = Match(Path(a.data)), fonts()
+    if a.stills:
+        out = Path(a.out)
+        out.mkdir(parents=True, exist_ok=True)
+        for f in [int(x) for x in a.stills.split(",")]:
+            raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", f"{f / m.fps:.4f}", "-i", a.video, "-frames:v", "1",
+                                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+            img = Image.frombuffer("RGB", (W, H), raw, "raw", "RGB", 0, 1).copy()
+            draw(img, m, f, F)
+            img.save(out / f"overlay_{f:05d}.png")
+            print("wrote", out / f"overlay_{f:05d}.png")
+        return
+    fps = str(int(round(m.fps)))
+    dec = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", a.video, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                           stdout=subprocess.PIPE)
+    base = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-framerate", fps,
+            "-i", "-", "-i", a.video, "-map", "0:v", "-map", "1:a?", "-shortest"]
+    encs = [subprocess.Popen(base + ["-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "copy", a.out_video],
+                             stdin=subprocess.PIPE)]
+    if a.small:
+        encs.append(subprocess.Popen(base + ["-vf", "scale=1280:720:flags=area", "-c:v", "libx264", "-b:v", "950k", "-maxrate",
+                                             "1400k", "-bufsize", "2800k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k",
+                                             a.small], stdin=subprocess.PIPE))
+    n = 0
+    while True:
+        raw = dec.stdout.read(W * H * 3)
+        if len(raw) < W * H * 3:
+            break
+        img = Image.frombuffer("RGB", (W, H), raw, "raw", "RGB", 0, 1).copy()
+        draw(img, m, n, F)
+        b = img.tobytes()
+        for e in encs:
+            e.stdin.write(b)
+        n += 1
+        if n % 500 == 0:
+            print(n, "frames", flush=True)
+    for e in encs:
+        e.stdin.close()
+        e.wait()
+    print(f"{n} frames -> {a.out_video}" + (f" and {a.small}" if a.small else ""))
+
+
+if __name__ == "__main__":
+    main()
