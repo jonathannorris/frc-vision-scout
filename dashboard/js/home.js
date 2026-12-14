@@ -101,6 +101,12 @@ const SB_SITE = "https://www.statbotics.io";
 function gradeAB(s) { const g = s.grades || {}; return s.n ? ((g.A || 0) + (g.B || 0)) / s.n : null; }
 
 // ------------------------------------------------------------------ season / event numbers (tiles)
+// sub-line of the "Fuel by robots" tile. Old ranges: the robots' lows and highs added up, as before. For a group with
+// matches whose range allows for launches the software did not see (totals.fuel_range_new_matches), no summed range:
+// partners share one counted total, so their highs cannot all happen at once and the sum would exceed what was counted.
+export function robotFuelSub(t) {
+  return t.fuel_range_new_matches ? `of ${int(t.score_bar_fuel)} counted on the score bar` : `range ${int(t.robot_fuel_low)}–${int(t.robot_fuel_high)}`;
+}
 export function seasonTiles(s, nEvents = null) {
   const t = s.totals || {}, id = s.identity || {};
   const mi = toFt(t.distance_m) / 5280;
@@ -110,7 +116,7 @@ export function seasonTiles(s, nEvents = null) {
     nEvents !== null ? tile("Events", int(nEvents)) : "",
     tile("Matches tracked", int(s.matches), [s.levels && s.levels.qm ? `${s.levels.qm} qual` : "", s.levels && s.levels.playoff ? `${s.levels.playoff} playoff` : ""].filter(Boolean).join(" · ")),
     tile("Teams seen", int(s.teams), `${int(s.robot_slots)} robot slots`),
-    tile(`Fuel by robots <span class="est-tag">est.</span>`, int(t.robot_fuel_est), `range ${int(t.robot_fuel_low)}–${int(t.robot_fuel_high)}`),
+    tile(`Fuel by robots <span class="est-tag">est.</span>`, int(t.robot_fuel_est), robotFuelSub(t)),
     tile("Fuel on the score bar", int(t.score_bar_fuel), fin(t.official_fuel) && t.official_fuel_matches ? `official ${int(t.official_fuel)} in ${t.official_fuel_matches} matches ${offTag("TBA")}` : ""),
     tile("Distance driven", `${int(toFt(t.distance_m))}<small> ft</small>`, fin(mi) ? `about ${mi.toFixed(1)} miles, all robots` : ""),
     tile("Hub launches detected", int(t.hub_launches), `${int(t.shooting_s / 60)} min shooting`),
@@ -147,7 +153,7 @@ export class EventsView {
         ${tile("Events", int(all.events))}
         ${tile("Matches tracked", int(all.matches), nOff ? `of ${int(nOff)} official matches` : "")}
         ${tile("Teams seen", int(all.teams))}
-        ${tile(`Fuel by robots <span class="est-tag">est.</span>`, int(t.robot_fuel_est), `range ${int(t.robot_fuel_low)}–${int(t.robot_fuel_high)}`)}
+        ${tile(`Fuel by robots <span class="est-tag">est.</span>`, int(t.robot_fuel_est), robotFuelSub(t))}
       </div>
       <h2>Events <span class="dim small">${plural(all.events, "event")}, by date</span></h2>
       <div class="ev-list">${this.eventCards(season)}</div>

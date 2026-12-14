@@ -62,7 +62,13 @@ each robot's tracked numbers without loading any meta.json:
   slot's list: fuel, fuel_lo, fuel_hi, auto, pass_own, pass_own_land, dead_s, dist_m, grade)
   matches   {match_id: {"bar": [red, blue] score-bar fuel (meta.json final), "s": [[...fields] per slot]}}
             plus "dnp": [slots] (did not play) and "doubt": [slots] (may not have played; all fields null), only when
-            the match has one
+            the match has one; plus "range_method" / "grade_method" (meta.json "fuel_method"), only for matches whose
+            fuel files name them (made since 2026-12-14); older matches have neither key
+Added key in totals{...} of the season and of each event, only when at least one of its matches names a range method:
+  fuel_range_new_matches   how many of the group's matches have the per-robot range made from what was seen
+            (meta.json fuel_method.range). robot_fuel_low / robot_fuel_high still add up every robot's low and
+            high; for those matches the sum of highs can exceed the score-bar fuel (three partners cannot all be at
+            their high at once), so the page shows no summed range for a group that has this key.
 The slot rows are the same ones the season STATS are built from (the site's own team per slot, the extras joined on
 match id + slot), so the per-match numbers add up to the team averages. null = no value (e.g. extras not analysed).
 """
@@ -249,6 +255,8 @@ def _add_match(group: dict, meta: dict, rows: list[dict]) -> None:
                 v = r.get(src)
                 if v is not None:
                     x[k] += v
+    if (meta.get("fuel_method") or {}).get("range"):   # added key, only when a group has such a match (docstring)
+        t["fuel_range_new_matches"] = t.get("fuel_range_new_matches", 0) + 1
     fin = meta.get("final") or {}
     for a in ("red", "blue"):
         v = _num(fin.get(f"{a}_fuel"))
@@ -348,6 +356,10 @@ def _match_figures(meta: dict, rows: list[dict]) -> dict:
     doubt = [s for s in SLOTS if (by.get(s) or {}).get("doubt")]
     if doubt:   # added key (only in matches with a possible no-show): slots whose team may not have played
         res["doubt"] = doubt
+    fm = meta.get("fuel_method") or {}   # added keys (only in matches whose fuel files name their methods)
+    for k in ("range", "grade"):
+        if fm.get(k):
+            res[f"{k}_method"] = fm[k]
     return res
 
 

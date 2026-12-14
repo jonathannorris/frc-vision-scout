@@ -340,6 +340,32 @@ export function scoutRow(meta, s) {
   const rows = (meta.tables && meta.tables.scouting_summary) || [];
   return rows.find((r) => r.slot === s) || null;
 }
+// How a match's fuel ranges and grades were made (export key meta.fuel_method, present only for matches processed
+// since 14 Dec 2026). range: the low and high say how far the split could move given the launches the software saw
+// (before: the spread over the pipeline's alternative assumptions). grade: the letter follows the width of that range
+// (before: it followed the old spread). Matches without the key keep the old wording everywhere.
+export function fuelMethod(meta) {
+  const m = (meta && meta.fuel_method) || {};
+  return { range: !!m.range, grade: !!m.grade };
+}
+export const RANGE_NOTE_OLD = "Ranges are the min–max over the pipeline's named alternative assumptions; grades A–D are the pipeline's confidence.";
+export const RANGE_NOTE_NEW = "Ranges show how far the split could move given the launches the software saw; it does not see every launch.";
+export const GRADE_NOTE_NEW = "Grades A–D say how wide the range is beside the estimate: A narrow, D wider than the estimate itself.";
+export const GRADE_NOTE_MID = "Grades A–D are an older check and do not follow these ranges.";
+export const GRADE_TIP_NEW = "grade A to D: how wide the fuel range is beside the estimate (A narrow, D wider than the estimate itself)";
+// the sentence about ranges and grades for one match
+export function rangeNote(meta) {
+  const f = fuelMethod(meta);
+  return f.range ? `${RANGE_NOTE_NEW} ${f.grade ? GRADE_NOTE_NEW : GRADE_NOTE_MID}` : RANGE_NOTE_OLD;
+}
+// tooltip of a grade letter: the caller's old wording unless the match's grade follows the new range
+export function gradeTip(meta, old) { return fuelMethod(meta).grade ? GRADE_TIP_NEW : old; }
+// the pipeline's caveat text. Text made with the old grade ends with the old spread as "range a-b"; beside a new
+// range that would read as a second, different range, so it is left off there (new grade text quotes the new range)
+export function fuelCaveat(meta, text) {
+  const f = fuelMethod(meta);
+  return f.range && !f.grade ? String(text || "").replace(/(^|;\s*)range \d+-\d+\s*$/, "") : text || "";
+}
 export function summaryRow(meta, s) {
   const rows = (meta.tables && meta.tables.robot_summary) || [];
   return rows.find((r) => r.slot === s) || null;

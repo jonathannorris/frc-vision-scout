@@ -352,6 +352,25 @@ distance, shooting seconds, detected share, speed; fuel by period (bars = estima
 strip = own hub counting); seconds by zone (auto and teleop, same scale); heatmap or path on the field. Below:
 the scouting table, fuel by period per robot, and the alliance split per period.
 
+Old and new fuel ranges. A match's `meta.json` has `fuel_method` (`range`, `grade`) only when its fuel files were
+made since 14 Dec 2026; `season_matches.json` then has `range_method` / `grade_method` for that match, and the
+totals of a season or event with at least one such match have `fuel_range_new_matches`. The page words things by
+those keys (`fuelMethod`, `rangeNote`, `gradeTip`, `fuelCaveat` in `js/data.js`, `robotFuelSub` in `js/home.js`),
+so matches made before look exactly as they did:
+
+| Place | Without the key (old ranges) | With it |
+|---|---|---|
+| Robots tab, note under the title | "Ranges are the min–max over the pipeline's named alternative assumptions; grades A–D are the pipeline's confidence." | "Ranges show how far the split could move given the launches the software saw; it does not see every launch. Grades A–D say how wide the range is beside the estimate: A narrow, D wider than the estimate itself." |
+| Grade letters (tooltip) | "fuel-estimate confidence" and similar | "grade A to D: how wide the fuel range is beside the estimate (A narrow, D wider than the estimate itself)" |
+| "Fuel by robots" tile (season, event) | "range" = every robot's low and high added up | no summed range: "of N counted on the score bar". Partners share one counted total, so their highs cannot all happen at once and the sum would exceed what was counted. |
+| Team page match rows, fuel tooltip | "(range a–b; auto n); confidence grade X" | "(could be a–b given the launches the software saw; auto n); grade X: how wide that range is beside the estimate" |
+| "Who scored it" table | human player and unattributed with a low–high in brackets | no brackets: those are the spread over the alternative assumptions, not this kind of range |
+| Caveats text | the pipeline's text, ending "range a-b" (the old spread) | the pipeline's text, ending with the range shown beside it |
+
+A match with the new range but a grade made the old way (fuel stage run between the two changes) gets the new range
+wording, "Grades A–D are an older check and do not follow these ranges.", and its caveat text without the stale
+"range a-b" ending; re-running its fuel stage gives it the new grade.
+
 **Compare matches** (`#/team/<team>/compare`, a tab of the team page): the same card for every match the team
 played, side by side on shared scales, and a metrics x matches table, with the team's TBA event panel. Every team number or nickname shown anywhere (robot cards, detail panel, tables,
 official results, partners/opponents, Auto and Teams views) is a link to that team's page here (`<a href="#/team/N">`,

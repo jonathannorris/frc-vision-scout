@@ -8,7 +8,7 @@
 // key, "frcdash.autoFieldView"). By team stays 2D only.
 // The facts (zones in order, shooting bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime } from "./data.js";
+import { SLOTS, loadMatch, trackAt, shootingAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime, gradeTip, fuelCaveat } from "./data.js";
 import { STYLE, slotColor, slotShape, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize,
   placeLabels, markerPath, withAlpha, OWN_COLORS } from "./draw.js";
 import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo } from "./playback.js";
@@ -243,11 +243,11 @@ function burstMarks(g, T, r, color, { labels = false, fs = 10, falseL = false } 
   }
 }
 
-function fuelText(r, withGrade = true) {
+function fuelText(r, meta, withGrade = true) {
   const fu = r && r.fuel;
   if (!fu || fu.fuel_est === null || fu.fuel_est === undefined) return `<span class="dim">no fuel estimate</span>`;
   return `<span class="big">~${fu.fuel_est}</span> <span class="dim">range ${fu.fuel_low}–${fu.fuel_high}</span>` +
-    (withGrade && fu.confidence && fu.confidence !== "-" ? ` <span class="grade g${esc(fu.confidence)}" title="confidence grade of the auto estimate">${esc(fu.confidence)}</span>` : "") +
+    (withGrade && fu.confidence && fu.confidence !== "-" ? ` <span class="grade g${esc(fu.confidence)}" title="${esc(gradeTip(meta, "confidence grade of the auto estimate"))}">${esc(fu.confidence)}</span>` : "") +
     ` <span class="est-tag">estimate</span>`;
 }
 
@@ -670,14 +670,14 @@ export class AutoView {
           <button type="button" class="link" data-play="${esc(m.id)}" data-slot="${s}" title="Open in Playback">Replay ▸</button></header>
         <p class="desc ${q === "uncertain" ? "uncertain" : ""}">${esc(d.text)}</p>
         <dl class="facts">
-          <dt>Auto fuel</dt><dd class="fuel-line">${fuelText(r)}</dd>
+          <dt>Auto fuel</dt><dd class="fuel-line">${fuelText(r, m.meta)}</dd>
           <dt>Tracking</dt><dd>detected ${Math.round(r.detected_frac * 100)}% · longest estimated gap ${fmtS(r.longest_gap_s)} s${r.coasted_s.length ? ` <span class="dim">(estimated ${r.coasted_s.filter(([a, b]) => b - a >= 0.5).map(([a, b]) => fmtRange(a, b)).join(", ") || "only in short gaps"})</span>` : ""}</dd>
           <dt>Start</dt><dd>${esc(cap(startPhrase(r, A.lanes_m).replace(/^starts /, "")))}${startEst ? ` <span class="est">estimated — first detected at ${fmtS(r.first_detected_s)} s</span>` : ""}</dd>
           <dt>Route</dt><dd>${zoneChips(r)}</dd>
           <dt>Distance</dt><dd>${fmtFt(r.distance_m)} driven <span class="dim">· furthest ${fmtFt(r.furthest.depth_m)} from own wall at ${fmtS(r.furthest.t)} s${r.furthest.status !== "d" ? " (estimated)" : ""}</span></dd>
           <dt>Shooting</dt><dd>${shotsList(r, r.launches_false)}</dd>
         </dl>
-        ${r.fuel && r.fuel.confidence_reason ? `<details class="notes"><summary>Fuel estimate caveats</summary><p>${esc(r.fuel.confidence_reason)}</p></details>` : ""}
+        ${r.fuel && fuelCaveat(m.meta, r.fuel.confidence_reason) ? `<details class="notes"><summary>Fuel estimate caveats</summary><p>${esc(fuelCaveat(m.meta, r.fuel.confidence_reason))}</p></details>` : ""}
       </article>`;
     }).join("");
     for (const c of document.querySelectorAll("#aCards .acard")) c.classList.toggle("is-sel", c.dataset.slot === this.selected);
@@ -756,7 +756,7 @@ export class AutoView {
     return `<article class="at-card" data-k="${i}" style="--mc:${this.entryColor(i)}">${head}
       <canvas class="at-mini" data-k="${i}"></canvas>
       <p class="desc small ${d.q === "uncertain" ? "est" : ""}">${esc(d.text)}</p>
-      <dl class="facts"><dt>Auto fuel</dt><dd class="fuel-line">${fuelText(r)}</dd>
+      <dl class="facts"><dt>Auto fuel</dt><dd class="fuel-line">${fuelText(r, e.meta)}</dd>
         <dt>Detected</dt><dd>${Math.round(r.detected_frac * 100)}% · longest gap ${fmtS(r.longest_gap_s)} s</dd>
         <dt>Distance</dt><dd>${fmtFt(r.distance_m)}</dd></dl>
     </article>`;

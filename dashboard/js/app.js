@@ -10,7 +10,7 @@
 // Old links are redirected (location.replace, so Back skips them): #/home -> #/, #/home/<event> -> #/event/<event>,
 // #/play/<m>[/<f>] -> #/match/<m>[/play/<f>], #/robots/<m> -> #/match/<m>/robots, #/auto/<m>[/<f>] -> #/match/<m>/auto[/<f>],
 // #/autoteam/<t> -> #/team/<t>/auto.
-import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, shootingAt, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, scoutRow, summaryRow, esc, ftNum, fmtFt } from "./data.js";
+import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, shootingAt, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, scoutRow, summaryRow, esc, ftNum, fmtFt, rangeNote, gradeTip, fuelCaveat } from "./data.js";
 import { setStyle, STYLE } from "./draw.js";
 import { Playback, shapeSvg } from "./playback.js";
 import { AutoView } from "./autoview.js";
@@ -243,12 +243,12 @@ class App {
     if (el.dataset.slot !== s || el.dataset.match !== m.id) {
       el.dataset.slot = s; el.dataset.match = m.id;
       el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h2>${m.meta.robots[s].team ? nickSpan(teamLabel(m.meta, s), m.meta.event_key) + " " + tbaMark(teamLabel(m.meta, s), m.meta.event_key) : ""}
-          <span class="dim">${m.meta.robots[s].alliance}</span>${sc.confidence ? `<span class="grade g${esc(sc.confidence)}" title="fuel-estimate confidence">${esc(sc.confidence)}</span>` : ""}
+          <span class="dim">${m.meta.robots[s].alliance}</span>${sc.confidence ? `<span class="grade g${esc(sc.confidence)}" title="${esc(gradeTip(m.meta, "fuel-estimate confidence"))}">${esc(sc.confidence)}</span>` : ""}
           <button type="button" class="link" id="dStats">Stats ▸</button></div>
         <div class="d-live"></div>
         <div class="d-match dim small">Match: ${fmtFt(sm.distance_m ?? sc.distance_m, 0)} driven · detected ${pct(sm.detected_frac ?? sc.detected_frac)} ·
           shooting ${fmt(sc.seconds_shooting, 1)} s · fuel ~${fmt(sc.total_fuel_est, 0)} (${fmt(sc.total_fuel_low, 0)}–${fmt(sc.total_fuel_high, 0)}) <span class="est-tag">estimate</span></div>
-        ${sc.notes ? `<details class="notes"><summary>Caveats</summary><p>${esc(sc.notes)}</p></details>` : ""}`;
+        ${fuelCaveat(m.meta, sc.notes) ? `<details class="notes"><summary>Caveats</summary><p>${esc(fuelCaveat(m.meta, sc.notes))}</p></details>` : ""}`;
       $("dStats").onclick = () => this.go("robots", m.id);
     }
     const zone = t ? (STYLE.zone_label[t.zone] || t.zone) : "no track";
@@ -267,6 +267,7 @@ class App {
     this.setView("robots");
     this.matchId = id;
     $("robotsTitle").textContent = "Robots";
+    $("robotsRangeNote").textContent = rangeNote(meta);   // old wording for matches made with the old ranges
     $("robotsOfficial").innerHTML = officialResult(meta);
     const list = SLOTS.map((s) => [meta, s]);
     const ymax = fuelScale(list), smax = zoneScale(list);
