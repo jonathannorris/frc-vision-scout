@@ -21,9 +21,15 @@ Stages per match (status in data/out/<match>/status.json, one record per stage):
   calibration  reuse a calibrated match of the same event (nearest in match order whose check passes: hub AprilTags
                within 2 px, image shift under 1 px; field.reuse_check), else a fresh automatic calibration
                (field_landmarks.build_auto + field.run) marked as a NEW CAMERA POSITION that a person must look at
-               (verdict needs_calibration_review until `approve-calibration`); later matches can reuse it
+               (verdict needs_calibration_review until `approve-calibration`); later matches can reuse it. A fit
+               that is not pinned must put the camera where the event's other fits do (field.check_event_camera),
+               else it is refused (needs_calibration; --allow-camera-move switches this off)
   detect       robot detector in ONE long-lived process (model loaded once, matches queued); band from match.json
-               detect_band, else from the calibration (detect.band_rows)
+               detect_band, else from the calibration (detect.band_rows). Right after it the robots check
+               (field.check_robots_on_field, calibration_robot_check.json): the camera fit must put the places
+               robots were detected on the carpet, off the walls and across the field; if not the match stops here
+               with verdict needs_calibration (nothing tracked or exported) until the camera is fitted again or
+               `approve-calibration <match> --accept-robot-check`
   identify     OPT-IN (--identity or FRC_IDENTITY_AUTO=1): automatic team reads (identity.py) in the same GPU process
                right after the match's detect; reader defaults where unset from identity.PIPELINE_DEFAULTS (few4,
                FAST 1, merged adapter, main view every 20th frame, tied end-view crops only, and on a match without
@@ -41,7 +47,8 @@ Per event (data/work/batch/events/<event>/): status.jsonl and status.csv (one ro
 matches share a camera position), videos.csv (from prepare), batch.log.
 Verdicts: ok_no_identity (all stages done; no bumper reads, so slots R1..B3 have no team), ok (with identities),
 with --identity: ok_auto_identity (identity.json needs no check) or needs_identity_check (flags = its reasons),
-needs_calibration_review, needs_calibration (reuse refused and automatic calibration off / failed limit),
+needs_calibration_review, needs_calibration (reuse refused and automatic calibration off / failed limit / refused,
+or the fit refused by the robots check after detection),
 layout_unsupported, no_bar, failed:<stage>, interrupted:<stage> (the batch was stopped during it),
 incomplete:<stage> (stopped by --until or not reached yet).
 """
@@ -539,7 +546,7 @@ def load_measure(m: str) -> dict | None:
                 tag_centres={int(k[4:]): z[k] for k in z.files if k.startswith("tag_")})
 
 
-def task_autocal(m: str, pin: str | None = None) -> dict:
+def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None) -> dict:
     """Fresh automatic calibration: field_landmarks.build_auto (AprilTags + automatic line traces; landmark_picks.json if
     present) unless landmarks.json already exists, then field.run. Marked for review.
 
@@ -548,7 +555,12 @@ def task_autocal(m: str, pin: str | None = None) -> dict:
     stays on its mount; re-aimed / re-zoomed views). If the pinned fit is refused (field.check_camera: e.g. the residual
     is too large because the camera did move), a first fit (camera position search) is tried instead and the record
     says how far its camera is from the pinned position. Without pin: a first fit. A refused fit leaves no
-    calibration.json: stage status needs_calibration (verdict needs_calibration) with the reasons."""
+    calibration.json: stage status needs_calibration (verdict needs_calibration) with the reasons.
+
+    peers: other matches of the event with their own fit (the trusted ones when there are any). A fit that is not
+    pinned must put the camera where they do (field.check_event_camera: a broadcast camera stays on its mount);
+    otherwise it is refused like a fit that fails field.check_camera. None / empty: no such check (the first fit of
+    an event, or `run --allow-camera-move`)."""
     res: dict = {}
     t0 = time.time()
     with match_log(m, "automatic calibration" + (f" pinned to {pin}" if pin else "")):
@@ -569,6 +581,19 @@ def task_autocal(m: str, pin: str | None = None) -> dict:
                         trusted = field.load_calibration(src).camera if src else None
                         field_landmarks.build_auto(m, trusted=trusted, trusted_source=src)
                     c = field.run(m)
+                    if peers and not c.get("pinned_to"):
+                        ev_probs, ev_num = field.check_event_camera(
+                            field.Camera.from_dict(c["camera"]),
+                            {r: field.load_calibration(r).camera for r in peers if r != m})
+                        c["event_camera_check"] = dict(problems=ev_probs, **ev_num)
+                        if ev_probs:   # as field.run does for check_camera: no calibration.json, the fit kept apart
+                            write_json_atomic(od / "calibration_refused.json", c)
+                            (od / "calibration.json").unlink(missing_ok=True)
+                            c = None
+                            raise field.CalibrationRefused(f"{m}: calibration refused: " + "; ".join(ev_probs) +
+                                                           f" (fit kept in {od / 'calibration_refused.json'}, look at "
+                                                           f"calibration_overlay.png; `run --allow-camera-move` if "
+                                                           f"the camera really was moved)")
                     attempts.append({"fit": label, "result": "ok"})
                     break
                 except field.CalibrationRefused as e:
@@ -591,7 +616,8 @@ def task_autocal(m: str, pin: str | None = None) -> dict:
                    "camera_position_m": c["camera"]["camera_position_m"], "fx": c["camera"]["fx"],
                    "pinned_to": pinned.get("source") if pinned else None,
                    "residual_px": fs.get("residual_px"), "heldout_px": fs.get("heldout_px"),
-                   "camera_check": c.get("camera_check"), "attempts": attempts,
+                   "camera_check": c.get("camera_check"), "event_camera_check": c.get("event_camera_check"),
+                   "attempts": attempts,
                    "look_at": [str(od / "calibration_overlay.png"), str(od / "calibration_topdown.png")]}
             if pin and not pinned:
                 import numpy as np
@@ -634,6 +660,48 @@ def task_detect(m: str, stop: int | None) -> dict:
                     "frames_read": lr.get("frames"), "ms_per_frame": lr.get("ms_per_frame"), **n}
         run_stage_fn("detect", det, res)
     return {"stages": res}
+
+
+ROBOT_CHECK_FILE = "calibration_robot_check.json"
+
+
+def camera_robot_check(m: str) -> dict | None:
+    """field.check_robots_on_field for m: its calibration against its own detections (match time, from the overlay
+    stage's match start/end). Writes data/out/<m>/calibration_robot_check.json and returns it; None when there is no
+    calibration or no detections. `passed` False = the camera puts the robots where robots cannot be: the batch stops
+    the match before tracking (verdict needs_calibration). An acceptance recorded by
+    `approve-calibration --accept-robot-check` (accepted_by) is kept while the camera is the same one."""
+    import numpy as np
+    import pandas as pd
+
+    from . import field
+
+    od = OUT_DIR / m
+    cp, dp, out = od / "calibration.json", od / "detections.csv", od / ROBOT_CHECK_FILE
+    if not cp.exists() or not dp.exists():
+        return None
+    cal = read_json(cp) or {}
+    cam = field.Camera.from_dict(cal["camera"])
+    d = pd.read_csv(dp)
+    ev = (read_json(od / "overlay_summary.json", {}) or {}).get("events") or {}
+    a, b = ev.get("match_start"), ev.get("match_end")
+    if a is not None and b is not None:
+        d = d[(d.frame >= a) & (d.frame < b)]
+    probs, num = field.check_robots_on_field(cam, d[["bx", "by"]].to_numpy(float), d.conf.to_numpy(float),
+                                             (d.alliance == "red").to_numpy(), d.frame.to_numpy(float))
+    camera_id = [round(float(v), 4) for v in np.r_[cam.center, cam.fx, cam.rvec]]
+    rec = {"match": m, "at": now(), "calibration_root": cal.get("reused_from") or m, "camera_id": camera_id,
+           "passed": not probs, "problems": probs, **num}
+    old = read_json(out) or {}
+    if old.get("accepted_by") and old.get("camera_id") == camera_id:
+        rec.update({k: old[k] for k in ("accepted_by", "accepted_at") if k in old})
+    write_json_atomic(out, rec)
+    return rec
+
+
+def robot_check_stops(rc: dict | None) -> bool:
+    """True when the robots check failed and nobody accepted it."""
+    return bool(rc) and rc.get("passed") is False and not rc.get("accepted_by")
 
 
 def task_identify(m: str) -> dict:
@@ -1050,6 +1118,7 @@ class Runner:
             if meta and meta["reused_from"]:   # --redo-calibration: the copy goes, the source keeps its own
                 (OUT_DIR / m / "calibration.json").unlink()
             st["stages"].pop("calibration", None)
+            (OUT_DIR / m / ROBOT_CHECK_FILE).unlink(missing_ok=True)   # judged again after detection
         if todo or measure:
             self.phase[m] = "pre"
             self.push(-1 if self.a.pre_first else 2, "pre", (m, todo, measure))
@@ -1169,7 +1238,9 @@ class Runner:
                      + (f"pinned to the camera position of {pin} (re-aimed / re-zoomed view, needs a look)" if pin else
                         "(first fit of the event, NEW CAMERA POSITION, needs a look)"))
             self.refresh(m)
-            self.push(-2 if self.a.pre_first else 1, "autocal", (m, pin))
+            # fits the new one must agree with on where the camera is: the trusted ones, else every other own fit
+            peers = [] if getattr(self.a, "allow_camera_move", False) else (trusted_roots(roots) or list(roots))
+            self.push(-2 if self.a.pre_first else 1, "autocal", (m, pin, peers))
 
     def after_cal(self, m: str) -> None:
         if self.wanted("detect") and self.needs(m, "detect"):
@@ -1184,6 +1255,18 @@ class Runner:
         if self.wanted("detect") and rec.get("status") not in DONE:
             self.phase[m] = "stopped"
             return
+        if rec.get("status") in DONE and not (rec.get("result") or {}).get("partial"):
+            try:   # the robots themselves judge the camera fit (cheap: one read of detections.csv)
+                rc = camera_robot_check(m)
+            except Exception as e:  # noqa: BLE001 - a check that cannot run must not stop the batch
+                rc = None
+                self.log(f"{m}: robots check of the camera fit did not run: {type(e).__name__}: {e}")
+            if robot_check_stops(rc):
+                self.log(f"{m}: camera fit REFUSED by the robots check, match stopped before tracking: "
+                         + "; ".join(rc["problems"]))
+                self.phase[m] = "stopped"
+                self.refresh(m)
+                return
         if self.id_on and self.needs(m, "identify"):
             # next on the GPU (ahead of other matches' detection) so this match's CPU stages can start
             self.phase[m] = "identify"
@@ -1446,6 +1529,13 @@ def collect_info(m: str, st: dict) -> None:
                      "gap": None if fin.get(f"{al}_fuel") is None else
                      (off[al].get("auto") or 0) + (off[al].get("teleop") or 0) - fin.get(f"{al}_fuel")}
                 for al in ("red", "blue")}
+    rc = read_json(od / ROBOT_CHECK_FILE)
+    if rc:
+        info["calibration_robot_check"] = {k: rc.get(k) for k in (
+            "passed", "judged", "problems", "cells", "wall_share", "span_x_m", "span_y_m", "start_median_x_m",
+            "accepted_by") if k in rc}
+    else:
+        info.pop("calibration_robot_check", None)
     meta = calibration_meta(m)
     if meta:
         cal = {"root": meta["root"], "source": "reused" if meta["reused_from"] else
@@ -1536,6 +1626,14 @@ def verdict(st: dict, until: str | None) -> tuple[str, list[str]]:
         if r.get("status") == "interrupted":
             return f"interrupted:{name}", ["the batch was stopped during this stage; re-run to resume"]
     cal = info.get("calibration") or {}
+    rc = info.get("calibration_robot_check") or {}
+    if robot_check_stops(rc):
+        # the camera fit maps this match's robots where robots cannot be (field.check_robots_on_field): nothing after
+        # detection runs and nothing is exported until the camera is fitted again or a person accepts it
+        return "needs_calibration", [f"camera fit ({cal.get('root')}) refused by the robots check: "
+                                     + "; ".join(rc.get("problems") or [])
+                                     + ". Fit this camera position again (hand-picked landmarks), or after looking: "
+                                       "approve-calibration <match> --accept-robot-check --by <who>"]
     for name in names:
         r = s.get(name) or {}
         if name == "export" and not r:
@@ -1708,6 +1806,29 @@ def print_status(ek: str, long: bool = False) -> int:
     return 0
 
 
+def accept_robot_check(matches: list[str], by: str = "person") -> int:
+    """Record that someone looked at a camera fit the robots check refused and accepts it for these matches
+    (calibration_robot_check.json accepted_by; kept while the match's camera stays the same). The verdict is
+    recomputed; re-run the batch to carry the match on from tracking."""
+    rc = 0
+    for m in matches:
+        p = OUT_DIR / m / ROBOT_CHECK_FILE
+        rec = read_json(p)
+        if not rec:
+            print(f"{m}: no {ROBOT_CHECK_FILE} (the robots check has not run for this match)")
+            rc = 1
+            continue
+        rec.update(accepted_by=by, accepted_at=now())
+        write_json_atomic(p, rec)
+        print(f"{m}: robots check of the camera fit accepted by {by}")
+        st = load_status(m)
+        collect_info(m, st)
+        st["verdict"], st["flags"] = verdict(st, None)
+        save_status(st)
+        write_event_files(event_of(m))
+    return rc
+
+
 def approve_calibration(matches: list[str], by: str = "person") -> int:
     """Mark batch automatic fits as looked at. `by` (--by) says who checked them (calibration_batch.json
     approved_by; carried into cameras.json and status.json info.calibration.root_approved_by), e.g. "Claude (main
@@ -1761,6 +1882,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "reader defaults identity.PIPELINE_DEFAULTS), track uses its reads, verdict ok_auto_identity / "
                         "needs_identity_check from identity.json")
     p.add_argument("--redo-calibration", action="store_true", help="re-decide reused / automatic calibrations")
+    p.add_argument("--allow-camera-move", action="store_true",
+                   help="a new automatic fit may put the camera somewhere else than the event's other fits (default: "
+                        "such a fit is refused, verdict needs_calibration)")
     p.add_argument("--no-auto-calibration", action="store_true", help="when no calibration can be reused, stop the "
                    "match (verdict needs_calibration) instead of calibrating automatically")
     p.add_argument("--max-auto-calibrations", type=int, default=6, help="per event and run (default 6)")
@@ -1793,6 +1917,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("matches", nargs="+")
     p.add_argument("--by", default="person", help='who looked at the fit (stored as approved_by; default "person"), '
                    'e.g. --by "Claude (main session, delegated by the owner)"')
+    p.add_argument("--accept-robot-check", action="store_true",
+                   help="instead: accept, for these matches, a camera fit that the robots check refused (verdict "
+                        "needs_calibration after detection); then re-run the batch")
     return ap
 
 
@@ -1801,6 +1928,8 @@ def main(argv=None) -> int:
     if a.cmd == "status":
         return print_status(a.event_key, a.long)
     if a.cmd == "approve-calibration":
+        if a.accept_robot_check:
+            return accept_robot_check(a.matches, a.by)
         return approve_calibration(a.matches, a.by)
     if not a.event_key and not a.matches:
         print("give an event key or --matches")
