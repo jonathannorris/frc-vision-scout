@@ -172,7 +172,8 @@ def test_the_estimate_does_not_depend_on_the_range():
     base = fuel.robot_tables(inp, {"est": est}, est.med_lag, fuel.range_bounds(inp, est, 1.0, 0.0))[0]
     wide = fuel.robot_tables(inp, {"est": est}, est.med_lag, fuel.range_bounds(inp, est, 4.0, 3.0))[0]
     same = [c for c in base.columns if c not in ("fuel_low", "fuel_high", "share_low", "share_high",
-                                                 "_range_lo", "_range_hi")]
+                                                 "_range_lo", "_range_hi",
+                                                 "confidence", "confidence_reason")]   # the grade follows the range
     pd.testing.assert_frame_equal(base[same], wide[same])
     assert ((wide.fuel_high - wide.fuel_low) >= (base.fuel_high - base.fuel_low)).all()
     assert (wide.fuel_high - wide.fuel_low).sum() > (base.fuel_high - base.fuel_low).sum()

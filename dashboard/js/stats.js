@@ -1,5 +1,5 @@
 // Robot stats (one match, six robots) and team comparison (one team, every match it played).
-import { SLOTS, PERIODS, PERIOD_LABEL, scoutRow, summaryRow, fuelRows, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum } from "./data.js";
+import { SLOTS, PERIODS, PERIOD_LABEL, scoutRow, summaryRow, fuelRows, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum, fuelMethod, gradeTip, fuelCaveat } from "./data.js";
 import { STYLE, slotColor, allianceColor, fieldTransform, drawField, withAlpha } from "./draw.js";
 import { shapeSvg } from "./playback.js";
 import { teamLink, nickSpan, matchLink } from "./tba.js";
@@ -40,7 +40,7 @@ function fuelChart(meta, s, ymax) {
     g += `<text x="${l + i * slot + slot / 2}" y="${H - b + 11}" class="tick" text-anchor="middle">${PERIOD_LABEL[p]}</text>`;
     if (!row) return;
     const e = row.fuel_est || 0, lo = row.fuel_low ?? e, hi = row.fuel_high ?? e;
-    const tip = `${PERIOD_LABEL[p]}: estimate ${e} balls (range ${lo}–${hi}), confidence ${row.confidence || "–"}; ${hubTxt}; shooting ${fmt(row.seconds_shooting, 1)} s`;
+    const tip = `${PERIOD_LABEL[p]}: estimate ${e} balls (range ${lo}–${hi}), ${fuelMethod(meta).grade ? "grade" : "confidence"} ${row.confidence || "–"}; ${hubTxt}; shooting ${fmt(row.seconds_shooting, 1)} s`;
     g += `<g><title>${esc(tip)}</title><rect x="${l + i * slot}" y="${t}" width="${slot}" height="${ph}" fill="transparent"/>`;
     if (e > 0) g += `<path d="${barPath(x, Y(e), bw, Y(0) - Y(e))}" fill="${slotColor(s)}"/>`;
     if (hi > lo) {
@@ -122,11 +122,11 @@ export function robotCard(meta, s, { ymax, smax, heading = null, playLink = true
   const fuelTile = tot.fuel_est !== undefined || sc.total_fuel_est !== undefined
     ? `<div class="tile hero"><div class="lab">Fuel scored <span class="est-tag">estimate</span></div>
         <div class="num">~${fmt(sc.total_fuel_est ?? tot.fuel_est)}</div>
-        <div class="sub">range ${fmt(sc.total_fuel_low ?? tot.fuel_low)}–${fmt(sc.total_fuel_high ?? tot.fuel_high)}${grade ? ` · grade <span class="grade g${esc(grade)}">${esc(grade)}</span>` : ""}</div>
+        <div class="sub">range ${fmt(sc.total_fuel_low ?? tot.fuel_low)}–${fmt(sc.total_fuel_high ?? tot.fuel_high)}${grade ? ` · grade <span class="grade g${esc(grade)}"${fuelMethod(meta).grade ? ` title="${esc(gradeTip(meta, ""))}"` : ""}>${esc(grade)}</span>` : ""}</div>
         <div class="sub dim">auto ~${fmt(sc.auto_fuel_est)} (${fmt(sc.auto_fuel_low)}–${fmt(sc.auto_fuel_high)}) · teleop ~${fmt(sc.teleop_fuel_est)} (${fmt(sc.teleop_fuel_low)}–${fmt(sc.teleop_fuel_high)})</div>
         <div class="sub dim">${sc.share_of_alliance_fuel !== undefined ? `share of alliance fuel ${pct(sc.share_of_alliance_fuel)} (${pct(sc.share_low)}–${pct(sc.share_high)})` : ""}</div></div>`
     : `<div class="tile hero"><div class="lab">Fuel scored</div><div class="num dim">–</div><div class="sub">no estimate</div></div>`;
-  const notes = sc.notes || tot.confidence_reason || "";
+  const notes = fuelCaveat(meta, sc.notes || tot.confidence_reason || "");
   return `<article class="scard ${al}" data-match="${esc(meta.id)}" data-slot="${s}">
     <header><svg width="18" height="18">${shapeSvg(s, 9, 9, 7)}</svg><h3>${teamHtml(meta, s, (t) => teamLink(t, meta.event_key))}</h3>${heading || !meta.robots[s].team ? "" : nickSpan(team, meta.event_key)}
       <span class="dim">${heading ? matchLink(meta, heading) + " · " : ""}${al}</span>
@@ -263,10 +263,13 @@ function periodTable(meta) {
 export function allianceTable(meta) {
   const rows = meta.tables.alliance_fuel || [];
   if (!rows.length) return `<p class="dim">No alliance_fuel.csv for this match.</p>`;
+  // human-player and unattributed low-high are the spread over the pipeline's alternative assumptions, not the kind of
+  // range the robots have since 14 Dec 2026; beside the new robot ranges they are left out
+  const spread = !fuelMethod(meta).range;
   return `<table class="data"><thead><tr><th>Alliance</th><th>Period</th><th class="n" title="balls counted by the score bar, placed in the period of their estimated launch">Counted, by launch period</th><th class="n">Robots (est.)</th><th class="n">Human player (est.)</th><th class="n">Unattributed</th></tr></thead><tbody>
     ${rows.map((r) => `<tr><td>${esc(r.alliance)}</td><td>${esc(PERIOD_LABEL[r.period] || r.period)}</td><td class="n">${fmt(r.counter_balls)}</td><td class="n">${fmt(r.robots_est)}</td>
-      <td class="n">${fmt(r.human_player)} <span class="dim">(${fmt(r.human_player_low)}–${fmt(r.human_player_high)})</span></td>
-      <td class="n">${fmt(r.unattributed)} <span class="dim">(${fmt(r.unattributed_low)}–${fmt(r.unattributed_high)})</span></td></tr>`).join("")}
+      <td class="n">${fmt(r.human_player)}${spread ? ` <span class="dim">(${fmt(r.human_player_low)}–${fmt(r.human_player_high)})</span>` : ""}</td>
+      <td class="n">${fmt(r.unattributed)}${spread ? ` <span class="dim">(${fmt(r.unattributed_low)}–${fmt(r.unattributed_high)})</span>` : ""}</td></tr>`).join("")}
     </tbody></table><p class="note small">Alliance totals are the score-bar counter (exact by construction); each counted ball is placed in the period of its estimated launch, so per period these differ from the official counts above; the robots / human player / unattributed split is estimated.</p>${doubtNote(rows)}`;
 }
 

@@ -2,7 +2,7 @@
 // a top-down field map, a timeline (phases/shifts, hub counting, shooting per robot, fuel counters) and live per-robot
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
-import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, isDoubtful, scoutRow, summaryRow, esc, fmtFtps } from "./data.js";
+import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, isDoubtful, scoutRow, summaryRow, esc, fmtFtps, gradeTip } from "./data.js";
 import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays,
   drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha } from "./draw.js";
 import { teamLink, teamPageHref, nickname } from "./tba.js";
@@ -613,7 +613,7 @@ export class Playback {
         const sc = scoutRow(m.meta, s);
         return `<div class="rcard" data-slot="${s}" tabindex="0" role="button" aria-label="Select ${esc(teamText(m.meta, s))}">
           <div class="rc-head"><svg width="16" height="16" class="sw">${shapeSvg(s, 8, 8, 6)}</svg><b>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</b>
-          ${sc && sc.confidence ? `<span class="grade g${esc(sc.confidence)}" title="fuel-estimate confidence grade">${esc(sc.confidence)}</span>` : ""}
+          ${sc && sc.confidence ? `<span class="grade g${esc(sc.confidence)}" title="${esc(gradeTip(m.meta, "fuel-estimate confidence grade"))}">${esc(sc.confidence)}</span>` : ""}
           <button type="button" class="eye" data-eye="${s}" title="Show / hide on video, map and timeline"></button></div>
           ${m.meta.robots[s].team && nickname(teamLabel(m.meta, s), m.meta.event_key) ? `<div class="rc-nick" title="${esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}">${teamPageHref(teamLabel(m.meta, s)) ? `<a class="teamlink" href="${teamPageHref(teamLabel(m.meta, s))}">${esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}</a>` : esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}</div>` : ""}
           <div class="rc-live"></div></div>`;

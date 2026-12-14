@@ -22,6 +22,9 @@ Writes data/dashboard/:
                           "auto": per robot facts about its autonomous routine (10 Hz auto path, detected share and
                           estimated stretches, start lane, own-relative zones in order, shooting bursts, launches,
                           auto fuel from robot_fuel.csv); auto window = the overlay's 'auto' phase frames.
+                          "fuel_method": {"range", "grade"} (only when the fuel files name their methods, i.e.
+                          made since 2026-12-14: fuel.py RANGE_METHOD / GRADE_METHOD; matches made before have no
+                          such key, and the page words their ranges and grades the old way)
                           A robot that may not have played (possible no-show, see doubt_slots) has
                           robots[s].doubtful, doubt_note and doubt_reason; its track and path stay, but its rows in
                           "tables" keep only slot/team/alliance(/period) plus "withheld", its Auto facts and its
@@ -947,6 +950,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
                  "shots_summary.csv"):
         if name in src:
             tables[name[:-4]] = src[name].records()
+    fuel_method = fuel_methods(tables)   # before any row is withheld
     rep = src.get("fuel_report.json") or {}
     ids = src.get("identities.json") or {}
     for s in SLOTS:
@@ -1021,6 +1025,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "low_precision_slots": rep.get("low_precision_slots", []),
         "estimate_config": rep.get("estimate_config"),
         "launches_false_slots": false_slots,
+        **({"fuel_method": fuel_method} if fuel_method else {}),
         "auto": auto,
         "tables": tables,
         "zones": list(ZONES),
@@ -1040,6 +1045,22 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "overlay": overlay_steps, "launches": launches,
     }
     return meta, frames
+
+
+# ============================================================================ how the fuel ranges and grades were made
+def fuel_methods(tables: dict) -> dict:
+    """{"range": ..., "grade": ...} as named by the fuel stage's own files (scouting_summary fuel_range_method /
+    fuel_grade_method, else robot_fuel range_method / grade_method); a key is left out when no row names it, so
+    matches made before these columns existed give {}."""
+    out = {}
+    for key, cols in (("range", (("scouting_summary", "fuel_range_method"), ("robot_fuel", "range_method"))),
+                      ("grade", (("scouting_summary", "fuel_grade_method"), ("robot_fuel", "grade_method")))):
+        for name, col in cols:
+            v = next((r.get(col) for r in tables.get(name) or [] if isinstance(r.get(col), str) and r.get(col)), None)
+            if v:
+                out[key] = v
+                break
+    return out
 
 
 # ============================================================================ possible no-shows

@@ -347,12 +347,31 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   is 25 balls on average where the alliance has more than one seen launch per counted ball and 139 where it has
   under 0.4. This is an allowance calibrated on one simulated match, not a confidence interval; `RANGE_UNSEEN`
   could not be calibrated there (launches were seen for most balls) and is a judgement.
+- **Grade** (`confidence`, `confidence_reason`; method `range_width_v1` since 14 Dec 2026, named in `grade_method`
+  of `robot_fuel.csv`, `fuel_grade_method` of `scouting_summary.csv` and `grade` of `fuel_report.json`): the grade
+  follows the published range, so the two cannot disagree. The width of the range (high minus low) is compared
+  with the estimate, or with a tenth of the alliance's counted balls where the estimate is smaller than that
+  (`GRADE_SMALL` 0.10; never with less than 5 balls), so a robot that scored next to nothing is not marked down
+  for a range of 0 to 8. A: width at most 30% of that yardstick; B: at most 60%; C: at most 100% (no wider than
+  the estimate itself); D: wider (`GRADE_WIDTH`). A becomes B where 30% or more of the robot's launches have an
+  estimated launcher position (`GRADE_COAST`), which the range does not know about; D always where its launches
+  failed the hand-label check; `-` where no hub shooting was detected for it under any assumption. Shooting alone
+  or with a partner no longer sets the grade directly, because it already widens the range, but is still named in
+  the reason. The reason text ends with the range it was graded on ("range 132-298 is 166 balls wide, 72% of the
+  estimate"), and `notes` in `scouting_summary.csv` repeats it where there is nothing else to say. The grade
+  says how wide the range is, not how likely the estimate is to be right; the thresholds are a judgement
+  (experiment 42, `data/work/exp42_fuel_grade_site_20261214/tables/grades_before_after.csv`): on 209 robots of 35 site matches the
+  grades are A 18, B 59, C 57, D 74 and one `-` (with the old rule on the old spread: A 14, B 52, C 112, D 30, one
+  `-`); on simulated match 5, whose six robots mostly shoot together, B 1, C 4, D 1. Until 14 Dec 2026 the grade
+  came from the spread below (over 20% of the estimate B, over 40% C, over 80% D, with limits for shared shooting).
 - **Spread over alternative assumptions** (the range until 14 Dec 2026): each named alternative is still computed
   in full: raw detected rates; per-robot or per-stream-density efficiency; launches of robots with unreliable hub
   shooting kept; unassigned launches ignored; lag -/+0.5 s; teleop human-player launches given to the robot
   nearest the outpost. It is reported in `fuel_report.json` (`scenario_totals`, `sensitivity`) and as the low and
-  high of the human player and unattributed balls in `alliance_fuel.csv`, and it still sets the confidence grade
-  (the grade's reason text quotes that spread, not the published range). It was too narrow as a range because the
+  high of the human player and unattributed balls in `alliance_fuel.csv` (`human_player_low` / `_high`,
+  `unattributed_low` / `_high`). Those four columns are left as they were: they are the spread over the
+  alternatives, not the kind of range the robots have, and the site does not show them beside the new robot
+  ranges. The spread no longer sets the grade. It was too narrow as a range because the
   alternatives are variations of one attribution of the launches that were seen. The best estimate uses one
   efficiency per alliance, treats launches of robots that failed the hand-label precision check as false
   (`LOWPREC`, only when `shots/truth.json` labels exist), splits candidates, and uses the fitted lag.
