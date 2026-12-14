@@ -139,12 +139,12 @@ python3 hosting/sync.py --verify                            # upload, then compa
 - It also fetches the events' public Statbotics ratings into `data/dashboard/statbotics/` (no key; `--no-statbotics`
   skips it; a failed fetch is reported and does not stop the run). The season file is built from those files, and
   they are published with everything else.
-  **Give `--no-statbotics` when the events already have ratings here.** When Statbotics answers with an error the
-  fetch still rewrites `statbotics/<event>.json` and `statbotics/season_<year>.json` as empty files ("ok": false, no
-  teams), and the rebuilt season file then has no ratings. This happened on 2026-12-14 (every request got HTTP 500):
-  nothing was published, the three files were put back (the two event files from a copy taken before the run, the
-  season file from the site's own published copy) and the index was rebuilt with `--no-copy --no-statbotics`. The
-  following dry run listed no `statbotics/` file, which shows they matched what the bucket already had.
+  A failed fetch keeps the good ratings file that is already there (since commit aa034c4, 2026-12-14). Before that
+  fix it replaced `statbotics/<event>.json` and `statbotics/season_<year>.json` with empty files ("ok": false, no
+  teams). That happened once, on 2026-12-14, when every request got HTTP 500: nothing was published, the three
+  files were put back (the two event files from a copy taken before the run, the season file from the site's own
+  published copy) and the index was rebuilt with `--no-copy --no-statbotics`. The following dry run listed no
+  `statbotics/` file, which shows they matched what the bucket already had.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
   At about 2 MB a match that is 1.5 GB for 752 matches and roughly 2 GB for 1,000.
 - Uploads take 2-3 s a file: Niagara (69 matches, 138 files) took about 6 minutes.

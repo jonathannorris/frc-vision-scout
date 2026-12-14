@@ -109,9 +109,10 @@ As of 14 Dec 2026:
 
 - It has been run on every match of 11 official in-season Ontario events: 752 matches and 120 teams on the site.
   Offseason events were removed from the data and the site.
-- Every published match has a team in all six slots, read by software. In 24 matches one team is marked as did
-  not play and has no track or stats. 325 matches are flagged for an identity check. No published identity has
-  been confirmed by a person.
+- Every published match has a team in all six slots, read by software. In 30 matches one team is marked as did
+  not play and has no track or stats. In 18 more, 20 robots are marked as "may not have played": the track is
+  shown but the numbers are left out of tables, averages and rankings until the video is checked. 325 matches are
+  flagged for an identity check. No published identity has been confirmed by a person.
 - Processing on a Linux PC with an AMD Radeon RX 9070 XT, with bumper reading and end views on, takes about 111 s
   per match as batch throughput (18 brand-new matches, three workers, 13 Dec 2026) and 141 to 167 s for one match
   alone (n 3). The target is about one match length (roughly 160 s). The single GPU process (detection, then

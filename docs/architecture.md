@@ -298,9 +298,12 @@ As of 13 Dec 2026:
   removed from the data, the site and the season totals.
 - Every published match has a team number in all six slots, read by software; 325 matches are flagged for an
   identity check. No published identity has been confirmed by a person.
-- In 24 matches one team is marked as did not play: it was scheduled but not on the field, so it has no track,
-  launches, fuel share or stats and the match does not count in its averages. Eight more alliances look
-  short-handed but stay as they were, because stills did not settle them ([pipeline.md](pipeline.md#when-a-robot-does-not-show-up-no-show-rule)).
+- In 30 matches one team is marked as did not play: it was scheduled but not on the field, so it has no track,
+  launches, fuel share or stats and the match does not count in its averages. In 18 more alliances that look
+  short-handed, the 20 robots without a bumper read are marked as "may not have played": the track is shown dashed
+  and the numbers are left out of tables, averages and rankings until the video is checked
+  ([pipeline.md](pipeline.md#when-a-robot-does-not-show-up-no-show-rule)). The checks were made by Claude agents on
+  video stills (experiment 34, 14 Dec 2026).
 - 11 matches of the Humber event have no tracked robot positions and are not on the site. At the Durham event 52 of 71 videos use broadcast
   layouts the software does not read, so 19 are on the site.
 - Experiments not in the live pipeline: the same-robot matcher and photo library ([identity.md](identity.md)), a
