@@ -103,6 +103,10 @@ never overwritten). Keys:
 - `calibration_from`: a match filmed from the same camera position. `run` reuses that calibration only if the hub
   AprilTags land within 2 px of their projections and the image shift is under 1 px, and writes
   `calibration_overlay.png` to look at; otherwise it stops and the camera needs its own fit.
+- `broadcast`: only for a broadcast layout other than the standard one, for example
+  `{"field_y0": 250, "bar": "small", "bar_swap": false, "end_views": false}`. `field_y0` is the first row of the
+  field camera's 540-row window; `bar` is `small`, `large` or `large_top`. The batch check writes it when it
+  recognises such a layout; every stage then reads frames redrawn into the standard layout (`layout.py`).
 - `slot_teams`: optional, fixes which team is R1..B3. Without it slots follow start positions, which can swap two
   slots when two robots start level.
 - `detect_band`: optional `[y0, y1]`, the image rows the detector scans (see "Detector").

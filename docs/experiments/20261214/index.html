@@ -105,7 +105,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 <header>
   <div class="eyebrow">FRC Vision Scout · 2026 game, REBUILT</div>
   <h1>Eight experiments before the next full rerun</h1>
-  <p class="lede">On 14 Dec 2026 eight experiments were started, each on its own rented graphics card, to find out what should change before all 727 matches are processed again. Five have finished. Three are still running and will be added here as they land.</p>
+  <p class="lede">On 14 Dec 2026 eight experiments were started, each on its own rented graphics card, to find out what should change before all 727 matches are processed again. Six have finished. Two are still running and will be added here as they land.</p>
   <p class="muted">Nothing from these experiments is in the pipeline yet. Speeds are in ft/s and distances in feet, with metres where it helps.</p>
 </header>
 
@@ -114,16 +114,16 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
   <ol class="board">
     <li><span class="n">33</span><span class="t">Position accuracy <span class="chip good">Measured</span></span>
       <span class="d">Robot positions are about 1.1 ft off. Nearly all of it is one constant offset in the detector, toward the camera.</span></li>
+    <li><span class="n">28</span><span class="t">Identity: appearance matcher first <span class="chip good">Works on two events</span></span>
+      <span class="d">Naming robots by appearance and reading bumper numbers only when needed gave the same quality of names. The reader ran on 28 of 158 matches.</span></li>
     <li><span class="n">31</span><span class="t">Launches, passes and ball counts <span class="chip bad">Not solved</span></span>
       <span class="d">The launch finder reports 76 launches per 100 counted balls and falls behind in fast streams. A ball detector trained on simulated frames did not help on real video.</span></li>
     <li><span class="n">30</span><span class="t">Robot heading <span class="chip warn">Unproven on real video</span></span>
       <span class="d">A detector that marks bumper corners is within 2° in simulation. On real video there are no good labels to test it against.</span></li>
-    <li><span class="n">35</span><span class="t">Durham and Humber coverage <span class="chip good">52 of 63 now readable</span></span>
-      <span class="d">The missing matches used other broadcast layouts. The software now redraws them into the standard one. 14 are ready, 38 need an identity check, 11 cannot be used.</span></li>
+    <li><span class="n">35</span><span class="t">Durham and Humber coverage <span class="chip good">25 matches added to the site</span></span>
+      <span class="d">The missing matches used other broadcast layouts. The software now redraws them into the standard one. 52 of 63 can be read; 25 are live and 27 are held back.</span></li>
     <li><span class="n">32</span><span class="t">Robot detector retrain <span class="chip warn">Candidate only</span></span>
       <span class="d">Most robots the tracker loses are truly hidden. A retrained detector finds a few more, but draws more false boxes. Not a drop-in replacement.</span></li>
-    <li><span class="n">28</span><span class="t">Identity: appearance matcher first <span class="chip run">Running</span></span>
-      <span class="d">Name robots by what they look like first, and read bumper numbers only when the matcher is unsure. 158 matches at two events.</span></li>
     <li><span class="n">29</span><span class="t">Speed on rented cards <span class="chip run">Running</span></span>
       <span class="d">How fast the whole pipeline runs on rented cards, and what a rerun of all 727 matches would cost.</span></li>
     <li><span class="n">34</span><span class="t">No-shows <span class="chip run">Running</span></span>
@@ -337,10 +337,10 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
       <tr><td>The bar is cut off by the top of the frame until teleop</td><td class="num">1</td></tr>
     </tbody>
   </table></div>
-  <h3>What is being published</h3>
+  <h3>What was published</h3>
   <ul class="plain">
-    <li><b>25 matches now.</b> Every robot in them was named from a bumper read or by elimination within its alliance: 18 Durham late qualifiers and playoffs, and 7 Humber matches.</li>
-    <li><b>26 held back.</b> In these, at least one robot was named with no read at all, and in 15 of them all six were. Those names would be arbitrary, so the matches stay off the site until identity can be settled another way. Experiment 28 tests exactly that.</li>
+    <li><b>25 matches are live.</b> Every robot in them was named from a bumper read or by elimination within its alliance: 18 Durham late qualifiers and playoffs, and 7 Humber matches. The site now has 752 matches.</li>
+    <li><b>26 held back.</b> In these, at least one robot was named with no read at all, and in 15 of them all six were. Those names would be arbitrary, so the matches stay off the site until identity can be settled another way.</li>
     <li><b>1 held for the no-show work.</b> One robot was never detected and probably did not play.</li>
   </ul>
   <p class="note">The 43 new camera fits were checked by Claude, not by a person. The code change has been reviewed and merged.</p>
@@ -404,12 +404,55 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 
 <section>
   <div class="head">
-    <div class="eyebrow">Three more</div>
+    <div class="eyebrow">Experiment 28 · finished</div>
+    <h2>Can robots be named by appearance first, with the number reader as a fallback?</h2>
+    <p class="verdict">Yes. The reader was needed on 28 of 158 matches, and the names came out as good as reading every match.</p>
+  </div>
+  <p>Today every match runs the bumper number reader, the slowest stage. In this test the reader ran on each event's first ten qualification matches to collect photos of every robot. After that a matcher named robots by what they look like, and the reader was called only when a rule fired: a robot left without a name, the matcher unsure or contradicting a name, an alliance that looked short-handed, or a failed step. The rule was fixed before the runs. It covered all 158 matches of two events, one on the home PC and one on a rented card.</p>
+
+  <div class="chart">
+    <h3>How often the reader was needed</h3>
+    <div class="scale">Share of matches. Full bar = 100%.</div>
+    <div class="bar"><span class="lab">Today: every match</span><span class="trk"><span class="fill alt" style="--v:100"></span></span><span class="val">158 of 158</span></div>
+    <div class="bar"><span class="lab">Matcher first, all matches</span><span class="trk"><span class="fill" style="--v:17.7"></span></span><span class="val">28 of 158</span></div>
+    <div class="bar"><span class="lab">After each event's first ten</span><span class="trk"><span class="fill" style="--v:5.8"></span></span><span class="val">8 of 138</span></div>
+  </div>
+
+  <div class="tablewrap"><table>
+    <thead><tr><th>Measure</th><th class="num">Matcher only (earlier test)</th><th class="num">Matcher first</th><th class="num">Site today</th></tr></thead>
+    <tbody>
+      <tr><td>Same team as the site, per robot-second (n 156,612)</td><td class="num">85.6%</td><td class="num">98.2%</td><td class="num"></td></tr>
+      <tr><td>Different team from the site</td><td class="num">2.8%</td><td class="num">1.8%</td><td class="num"></td></tr>
+      <tr><td>No answer</td><td class="num">10.7%</td><td class="num">0%</td><td class="num"></td></tr>
+      <tr><td>Labelled moments right, of 199</td><td class="num">158</td><td class="num">198</td><td class="num">197</td></tr>
+      <tr><td>Known no-shows caught, of 5</td><td class="num">0</td><td class="num">5</td><td class="num">5</td></tr>
+    </tbody>
+  </table></div>
+
+  <ul class="plain">
+    <li><b>Speed.</b> 51.5 s per match on the home PC for everything through tracking (81 matches). With the later stages added that is an estimated 60 s per match, against 111 s today. The reader takes 77 s when it runs; the matcher takes 15 s.
+    </li>
+    <li><b>No-shows.</b> Three of the five known ones were removed correctly and two were flagged. None was missed and no robot was wrongly removed. Two alliances were flagged with no known no-show.</li>
+    <li><b>Same on both makes of card.</b> Ten matches run on the home PC and on a rented card gave identical decisions and identical names.</li>
+  </ul>
+
+  <h3>What it does not show</h3>
+  <ul class="plain">
+    <li><b>Agreeing with the site is not the same as being right.</b> The 199 labelled moments were made by Claude agents and never checked by a person.</li>
+    <li><b>Confident disagreements exist.</b> In 8 matches where the reader was not called, the names differ from the site for 5% of the time or more. In the worst, 23% of one alliance's time, either this run or the site swaps partners, and there is no way yet to tell which.</li>
+    <li><b>One tracker failure.</b> In one match the tracker could not find a solution with the matcher's answers. The rule sent it to the reader, which handled it, but the cause needs a look.</li>
+    <li><b>Two events only,</b> and the matcher had seen these teams in training from other matches.</li>
+  </ul>
+  <p class="note">This is a test harness, not a change to the pipeline. Nothing was merged.</p>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Two more</div>
     <h2>Still running</h2>
     <p>Each of these will get its own section here when it reports.</p>
   </div>
   <div class="two">
-    <div class="card"><h3>28 · Appearance matcher first</h3><p>Today every robot is named by reading its bumper number. This test names robots by what they look like first and calls the reader only when the matcher is unsure. It runs over 158 matches at two events and counts agreements, wrong names and swaps against the site.</p></div>
     <div class="card"><h3>29 · Speed on rented cards</h3><p>The pipeline now takes about 111 s per match on the home PC. This measures it on several rented cards, tries moving the tracker off the graphics card's process, and prices a rerun of all 727 matches.</p></div>
     <div class="card"><h3>34 · No-shows</h3><p>24 matches are marked with a team that did not play. Eight more alliances are flagged but unsettled, and still publish stats for a robot that may not exist. This builds a routine to check them and to hold back doubtful stats.</p></div>
   </div>
@@ -418,15 +461,16 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 <section>
   <div class="head">
     <div class="eyebrow">So far</div>
-    <h2>What the five finished experiments point to</h2>
-    <p>These are candidates, not decisions. They will be weighed with the other three.</p>
+    <h2>What the six finished experiments point to</h2>
+    <p>These are candidates, not decisions. They will be weighed with the other two.</p>
   </div>
   <ul class="plain">
+    <li><b>Move identity to matcher first.</b> It roughly halves processing time with no measured loss in naming, and it catches no-shows. It needs building into the pipeline and a check on more events before the full rerun.</li>
     <li><b>Correct the detector's offset.</b> It is the biggest single source of position error and real video shows it too. It needs testing on frames it was not measured on, and it may be better fixed in the detector's training labels than patched afterwards.</li>
     <li><b>Rework how ball flights are linked and fitted.</b> That is where launches are lost, and it hurts fast shooters most. A better ball finder alone will not fix it.</li>
     <li><b>Close the hole in the camera-fit check.</b> A fit 37 ft off should have been refused.</li>
     <li><b>Heading waits on labels.</b> The model is trained and stored. An hour of labelling would show whether it works on real video.</li>
-    <li><b>Name the 26 held matches.</b> The full-frame layout gives almost no bumper reads. If the appearance matcher in experiment 28 holds up, it is the way to name these robots.</li>
+    <li><b>Name the 26 held matches.</b> The full-frame layout gives almost no bumper reads. The appearance matcher is the natural way to name these robots, using photos from the Durham and Humber matches that do have reads. That is untested.</li>
     <li><b>Look at the tracker before the detector.</b> About half the lost time is real hiding that no detector can fix. Of the rest, a third had a box the tracker did not use, and many are two robots boxed as one. Those are cheaper to chase than a new detector.</li>
     <li><b>Trial the retrained detector with a higher confidence bar.</b> It may keep the extra robots and drop the extra false boxes. It needs a larger person-checked test set to judge.</li>
     <li><b>Ball counts wait on the scripted simulated match.</b> Without launches tied to robots there is nothing to score against.</li>
@@ -434,7 +478,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 </section>
 
 <section>
-  <div class="head"><h2>Cost of the finished five</h2></div>
+  <div class="head"><h2>Cost of the finished six</h2></div>
   <div class="tablewrap"><table>
     <thead><tr><th>Experiment</th><th>Rented card</th><th class="num">Time</th><th class="num">Cost</th></tr></thead>
     <tbody>
@@ -443,7 +487,8 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
       <tr><td>31 · Launches and balls</td><td>RTX 4090</td><td class="num">65 min</td><td class="num">$0.55</td></tr>
       <tr><td>35 · Durham and Humber</td><td>RTX 4090 and RTX 5070 Ti</td><td class="num">85 and 68 min</td><td class="num">$1.04</td></tr>
       <tr><td>32 · Detector retrain</td><td>RTX 5070 Ti (two) and RTX 4080 Super</td><td class="num">166 min in all</td><td class="num">$0.89</td></tr>
-      <tr><td><b>Total</b></td><td></td><td class="num"></td><td class="num"><b>$3.10</b></td></tr>
+      <tr><td>28 · Matcher first</td><td>RTX 3090, RTX 4070 Ti, RTX 4080</td><td class="num">177 min in all</td><td class="num">$0.73</td></tr>
+      <tr><td><b>Total</b></td><td></td><td class="num"></td><td class="num"><b>$3.83</b></td></tr>
     </tbody>
   </table></div>
   <p class="muted">Every machine was destroyed when its work finished. Model weights are kept on the home network store.</p>
@@ -451,7 +496,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 
 <footer>
   <p>Simulated figures come from one simulated match seen by one camera, so they are best cases. Labels, marks and eye checks on real video were made by Claude agents and scripts; none were checked by a person.</p>
-  <p>Last updated 14 Dec 2026, with five of eight experiments finished.</p>
+  <p>Last updated 14 Dec 2026, with six of eight experiments finished.</p>
 </footer>
 
 </div>

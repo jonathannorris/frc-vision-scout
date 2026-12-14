@@ -586,6 +586,37 @@ Caveats:
   to end.
 - Nothing from the matcher is in the live pipeline or on the site.
 
+## Matcher first, reader as fallback (experiment 28, 14 Dec 2026)
+
+The matcher alone left 10.7% of robot-seconds unanswered and caught none of five no-shows. This test puts it
+first and keeps the reader as a fallback. The reader runs on an event's first ten qualification matches, which
+fills the photo library. After that the matcher's confident answers are given to the tracker as if they were
+reads, and the reader runs on a match only when a rule fires: a slot has no team or only a vote-fill team; the
+matcher backs a slot's team for under half its time; the matcher names another team for at least 5 robot-seconds
+and 10% of the slot's answers; the detector sees a short-handed alliance or the no-show rule fired; or a step
+failed. The thresholds were fixed before the runs.
+
+Over all 158 matches of two events (2026onwin on the home PC, 2026onbar on a rented card):
+
+| Measure | Matcher only (experiment 22) | Matcher first | Site |
+|---|---|---|---|
+| Matches where the reader ran | 0 | 28 of 158 (8 of 138 after the first ten) | 158 |
+| Same team as the site, per robot-second (n 156,612) | 85.6% | 98.2% | |
+| Different team / no answer | 2.8% / 10.7% | 1.8% / 0% | |
+| Labelled moments right, of 199 | 158 | 198 | 197 |
+| Known no-shows handled, of 5 | 0 | 5 (3 removed, 2 flagged) | 5 |
+| Partner swaps per match, against the site | 8.5 with no reads | 1.7 | |
+
+Time on the home PC was 51.5 s per match through tracking (n 81), an estimated 60 s with the later stages, against
+111 s with the reader on every match. Ten matches run on both an AMD and an NVIDIA card gave identical decisions
+and names.
+
+Limits: agreement with the site is not truth, and the labelled moments were made by Claude agents. In 8 matches
+where the reader was not called the names differ from the site for 5% of the time or more, and in the worst
+(2026onbar_qm26, 23% of one alliance) it is not known which is right. In one match the tracker found no solution
+with the matcher's answers and the fallback handled it. The teams had been seen in the matcher's training from
+other matches. It is a test harness under `data/work`, not pipeline code.
+
 ## Summary: live against experiment
 
 | Piece | Status |
@@ -597,3 +628,4 @@ Caveats:
 | Risky-join rule | Experiment |
 | Robot photo library | Built and shown on the site's training page; used only by experiments |
 | Same-robot matcher | Experiment, four rounds finished 12 Dec 2026; not in the pipeline |
+| Matcher first, reader as fallback | Experiment, 14 Dec 2026: reader needed on 28 of 158 matches; not in the pipeline |

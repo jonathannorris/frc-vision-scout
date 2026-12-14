@@ -200,7 +200,7 @@ flowchart TD
   network addresses, local paths; one hit stops the run), uploads photos and match files before `index.json`, keeps
   the replaced index in a history folder, and deletes nothing unless asked. `--verify` fetches every file back
   through the site and compares.
-- Size as of 11 Dec 2026: 727 matches, about 1.5 GB, inside Cloudflare's free allowances.
+- Size as of 14 Dec 2026: 752 matches, about 1.5 GB, inside Cloudflare's free allowances.
 
 ## The 3D replay
 
@@ -290,9 +290,13 @@ The architecture page keeps the full list. The ones that shaped the design:
 
 As of 13 Dec 2026:
 
-- 727 matches from 11 official in-season Ontario events are on the site, with 120 teams. Offseason events were
+- 752 matches from 11 official in-season Ontario events are on the site, with 120 teams. 25 of them, from Durham
+  and Humber, were added on 14 Dec 2026 after the software learned three more broadcast layouts (`layout.py`: a
+  full-frame field camera, a large score bar, a bar squeezed along the top); each frame is redrawn into the standard
+  layout before any stage reads it. 27 more are processed but held back, 26 of them because that layout gives
+  almost no bumper reads. Offseason events were
   removed from the data, the site and the season totals.
-- Every published match has a team number in all six slots, read by software; 314 matches are flagged for an
+- Every published match has a team number in all six slots, read by software; 325 matches are flagged for an
   identity check. No published identity has been confirmed by a person.
 - In 24 matches one team is marked as did not play: it was scheduled but not on the field, so it has no track,
   launches, fuel share or stats and the match does not count in its averages. Eight more alliances look

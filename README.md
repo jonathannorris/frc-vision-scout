@@ -105,12 +105,12 @@ for the identity work.
 
 ## Status and limits
 
-As of 13 Dec 2026:
+As of 14 Dec 2026:
 
-- It has been run on every match of 11 official in-season Ontario events: 727 matches and 120 teams on the site.
+- It has been run on every match of 11 official in-season Ontario events: 752 matches and 120 teams on the site.
   Offseason events were removed from the data and the site.
 - Every published match has a team in all six slots, read by software. In 24 matches one team is marked as did
-  not play and has no track or stats. 314 matches are flagged for an identity check. No published identity has
+  not play and has no track or stats. 325 matches are flagged for an identity check. No published identity has
   been confirmed by a person.
 - Processing on a Linux PC with an AMD Radeon RX 9070 XT, with bumper reading and end views on, takes about 111 s
   per match as batch throughput (18 brand-new matches, three workers, 13 Dec 2026) and 141 to 167 s for one match
@@ -124,15 +124,18 @@ Honest limits:
 
 - **Identity** is the weakest part. Robots that are never read are named by elimination, and alliance partners can
   swap tracks where their paths cross. On a nine-match truth set labelled by a Claude agent, 243 of 249 readable
-  moments were right. A same-robot appearance matcher was tested in four rounds, finished 12 Dec 2026; it is not in
-  the pipeline ([docs/identity.md](docs/identity.md)).
+  moments were right. A same-robot appearance matcher was tested in four rounds, finished 12 Dec 2026. Used first,
+  with the reader as a fallback, it matched the site's names 98.2% of the time over 158 matches while calling the
+  reader on 28 of them (14 Dec 2026). It is not in the pipeline ([docs/identity.md](docs/identity.md)).
 - **Launches**: the software does not see every launch or every pass. On ten labelled matches it saw 31 of 49
   launches; 84 of 99 hub launches it reported were real.
 - **Per-robot fuel** is an estimate with a range. It agrees with Statbotics fuel ratings at 0.94 over 334
   team-events, but squeezes teams together (weak teams credited a few balls too many, strong teams a few too few).
   There are no labelled shots away from the development matches to check it against.
-- **Coverage**: 11 matches of one event have no tracked positions and are not published, and most videos of another event use broadcast
-  layouts the software does not read.
+- **Coverage**: 75 of the 827 official matches at these events are not on the site. Among them, 27 Durham and
+  Humber matches are processed but held back (26 use a full-frame broadcast layout that gives almost no bumper
+  reads, one has a likely no-show), and 11 more from those events cannot be read at all (no score bar, or a feed
+  that cuts between cameras).
 - **Game-specific parts**: the detector, the field model and camera fit, the score-bar reader, and the launch and
   fuel logic are all built for REBUILT. These are the parts that would need redoing for another season's game.
 
