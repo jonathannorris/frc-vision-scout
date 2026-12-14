@@ -49,11 +49,12 @@ def _pairs(P, alive, d):
 
 
 def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=None, seed=0, p_collect=0.45,
-             preload=8, capacity=45, spawns=()):
+             preload=8, capacity=45, spawns=(), log=None):
     """P0: (N, 2) starting positions. robots: {slot: dict(x, y, yaw arrays indexed from f_start, outer)}.
     field: (length, width). boxes: [(x0, y0, x1, y1)] solid obstacles. launches: {slot: sorted frames}.
     spawns: [(frame, x, y, vx, vy) or None], balls that join the floor at that frame already rolling (launched fuel that
     has come down, from shot_sim.py); they follow the N starting balls in the output, one column each, absent until then.
+    log: a list that gets one (frame, slot, ball index) per ball collected.
     Returns xy (F, N, 2) and present (F, N) for frames f_start..f_end inclusive, and collected {slot: count}."""
     rng = np.random.default_rng(seed)
     P = np.array(P0, float).reshape(-1, 2).copy()
@@ -112,6 +113,8 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
                         alive[j] = False
                         hopper[s] += 1
                         collected[s] += 1
+                        if log is not None:
+                            log.append((f_start + fi + 1, s, int(j)))
                         continue
                     P[j] += n * (min(px, py) + 1e-3)
                     vn = (V[j] - vel) @ n

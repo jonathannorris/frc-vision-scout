@@ -24,6 +24,9 @@
 //         frames [indices into job.blender_frames] (all)   percentage (100)   tag   open (path of a saved scene.blend
 //         to reuse instead of building)   save (true: writes <job_dir>/scene.blend after building)
 //         cycles {name: value} extra Cycles settings for the beauty pass, e.g. {"denoising_use_gpu": true}
+//         id_engine (the engine): 'BLENDER_WORKBENCH' draws the ID mask with flat object colours instead of Cycles,
+//           0.05 s a mask against 0.38 s on an RTX 4090; use it with order 'sequence' or 'pass' (the engine is
+//           switched once per pass)
 //         cad (true; false builds without the job's CAD field)   cad_join (true: one object, so a clip's passes stay cheap)
 //         exposure in stops (-3: with the job's nine 9 kW lights this gives the real Waterloo picture's mean
 //         brightness, 0.45 against 0.42, measured 12 Dec 2026)
@@ -174,6 +177,7 @@ function imageMaterial(name, path) {
 
 function flatMaterial(name, rgb) {
   const m = D.materials.new(name);
+  m.use_fake_user = true;                    // the id_ surfaces have no user while the scene is saved; without this a reopened scene's mask is black
   const nt = nodesOf(m);
   for (const n of Array.from(nt.nodes)) nt.nodes.remove(n);
   const e = nt.nodes.new('ShaderNodeEmission');
@@ -687,7 +691,22 @@ function setPass(idPass) {
   }
   bgNode.inputs.get('Strength').default_value = idPass ? 0.0 : JOB.world.strength;
   for (const o of LIGHTS) o.hide_render = idPass;
-  if (r.engine !== P.engine) r.engine = P.engine;                  // writing it, even unchanged, makes Blender drop its loaded render data
+  const want = idPass ? (P.id_engine ?? P.engine) : P.engine;      // the mask can be drawn by a cheaper engine (id_engine)
+  if (r.engine !== want) r.engine = want;                          // writing it, even unchanged, makes Blender drop its loaded render data
+  if (idPass && want === 'BLENDER_WORKBENCH') {
+    // Flat object colours, no anti-aliasing: the same mask as the Cycles one to within a pixel or so a robot
+    // (measured 14 Dec 2026: 0.0002% of pixels differ over 60 frames) at about a seventh of the time.
+    const sh = scene.display.shading;
+    for (const [k, v] of Object.entries({light: 'FLAT', color_type: 'OBJECT', show_cavity: false, show_shadows: false,
+                                         show_specular_highlight: false, show_object_outline: false, show_xray: false,
+                                         background_type: 'WORLD', use_dof: false})) attempt(`workbench ${k}`, () => { sh[k] = v; });
+    attempt('workbench render_aa', () => { scene.display.render_aa = 'OFF'; });
+    attempt('workbench world colour', () => { scene.world.color = [0, 0, 0]; });
+    if (!setPass.coloured) {
+      for (const ob of OBJS) attempt('id colour', () => { ob.color = [...(JOB.id_colors[ob['idkey']] ?? [0, 0, 0]), 1]; });
+      setPass.coloured = true;
+    }
+  }
   if (r.use_persistent_data !== !!P.persistent) r.use_persistent_data = !!P.persistent;   // keep the scene on the card between frames
   if (P.direct) {
     if (r.resolution_percentage !== P.percentage) r.resolution_percentage = P.percentage;
@@ -697,7 +716,7 @@ function setPass(idPass) {
       scene.cycles.samples = idPass ? 1 : P.samples;
     }
   }
-  if (P.engine === 'CYCLES') {
+  if (want === 'CYCLES') {
     const cy = scene.cycles;
     cy.use_adaptive_sampling = false;
     cy.use_denoising = !idPass && P.denoise;
@@ -705,6 +724,8 @@ function setPass(idPass) {
     cy.pixel_filter_type = idPass ? 'BOX' : 'BLACKMAN_HARRIS';
     cy.filter_width = idPass ? 0.01 : 1.5;
     if (!idPass) for (const [k, v] of Object.entries(P.cycles)) cy[k] = v;
+  } else if (want === 'BLENDER_WORKBENCH') {
+    r.filter_size = 0.01;
   } else {
     scene.eevee.taa_render_samples = idPass ? 1 : P.samples;
     scene.eevee.shadow_pool_size = '1024';      // the default 512 overflows with nine lights and 700 objects
@@ -811,8 +832,8 @@ async function renderOne(i, kind) {
   // Baku restores every override after a call, and "switching device drops Blender's persistent render data, so the
   // next render in the session prepares the scene again": with overrides the scene was loaded afresh for every picture.
   const call = P.direct ? {path, preset: 'scene'}
-    : {path, preset: 'scene', engine: P.engine, samples: idPass ? 1 : P.samples, percentage: P.percentage};
-  if (!P.direct && P.engine === 'CYCLES') call.device = P.device;       // EEVEE always runs on the graphics card
+    : {path, preset: 'scene', engine: idPass ? (P.id_engine ?? P.engine) : P.engine, samples: idPass ? 1 : P.samples, percentage: P.percentage};
+  if (!P.direct && call.engine === 'CYCLES') call.device = P.device;    // EEVEE and Workbench always run on the graphics card
   let res;
   if (P.via === 'ops') {                 // Blender's own render operator: no statistics or preview made of each picture
     r.filepath = path;
@@ -989,6 +1010,27 @@ if (P.order === 'sequence') {
     else runs.push({sig, items: [i]});
   }
   const keep = [scene.frame_start, scene.frame_end, r.filepath];
+  // One run of frames as one animation render. Baku 0.5 lets a script call Blender's own operator, which writes
+  // <name>_b<blender frame>.png. Baku 0.6 refuses that call ("Use ba.render.frame or ba.render.sequence"), so there
+  // the run goes through ba.render.sequence, which writes <name>/frame_<blender frame>.png. finish.py reads both.
+  // seq_via: 'auto' (try the operator, fall back), 'ops', or 'baku'.
+  let seqVia = P.seq_via ?? 'auto';
+  const seqDevices = new Set();
+  const renderRun = async (name, a, b) => {
+    if (seqVia !== 'baku') {
+      r.filepath = `${OUT}/${name}_b#####`;                       // named by Blender frame; finish.py renames to the index
+      try { bpy.ops.render.render({animation: true}); return; }
+      catch (e) {
+        if (seqVia === 'ops' || !/ba\.render/.test(String(e))) throw e;
+        seqVia = 'baku';
+        notes.push(`animation renders go through ba.render.sequence: ${String(e).slice(0, 120)}`);
+      }
+    }
+    const res = await ba.render.sequence({out_dir: `${OUT}/${name}`, frame_start: a, frame_end: b, chunk_size: b - a + 1,
+                                          device: r.engine === 'CYCLES' ? P.device : 'AUTO'});
+    seqDevices.add(`${res.engine ?? r.engine}:${res.device}`);
+    for (const w of (res.warnings ?? []).slice(0, 3)) if (notes.length < 40) notes.push(`${name} ${a}-${b}: ${String(w).slice(0, 160)}`);
+  };
   for (const kind of kinds) {
     const idPass = kind === 'id';
     setPass(idPass);
@@ -996,9 +1038,8 @@ if (P.order === 'sequence') {
       const lit = applyFrame(run.items[0], idPass);
       scene.frame_start = frames[run.items[0]];
       scene.frame_end = frames[run.items[run.items.length - 1]];
-      r.filepath = `${OUT}/${kind}_b#####`;                       // named by Blender frame; finish.py renames to the index
       const t = now();
-      bpy.ops.render.render({animation: true});
+      await renderRun(kind, scene.frame_start, scene.frame_end);
       const each = Math.round((now() - t) / run.items.length) / 1000;
       for (const i of run.items) {
         const rec = RECS[i] ??= {index: i, blender_frame: frames[i]};
@@ -1014,9 +1055,8 @@ if (P.order === 'sequence') {
       applyFrame(run.items[0], false);
       scene.frame_start = frames[run.items[0]];
       scene.frame_end = frames[run.items[run.items.length - 1]];
-      r.filepath = `${OUT}/${v.name}_b#####`;
       const t = now();
-      bpy.ops.render.render({animation: true});
+      await renderRun(v.name, scene.frame_start, scene.frame_end);
       const each = Math.round((now() - t) / run.items.length) / 1000;
       for (const i of run.items) (RECS[i] ??= {index: i, blender_frame: frames[i]})[v.name + '_s'] = each;
     }
@@ -1024,7 +1064,8 @@ if (P.order === 'sequence') {
   }
   [scene.frame_start, scene.frame_end, r.filepath] = keep;
   device = P.device;
-  seqInfo = {runs: runs.length, visibility_keys: keys, named_by: 'blender_frame'};
+  seqInfo = {runs: runs.length, visibility_keys: keys, named_by: 'blender_frame', via: seqVia === 'baku' ? 'ba.render.sequence' : 'bpy.ops.render.render',
+             devices: [...seqDevices]};
 } else if (P.order === 'pass') {
   // every beauty picture, then every ID picture: surfaces are swapped once per run, not twice per frame, and the
   // scene stays loaded on the card from one frame to the next (with P.persistent)

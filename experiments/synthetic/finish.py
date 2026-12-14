@@ -64,6 +64,10 @@ def main():
     for p in sorted(rd.glob("*_b[0-9]*.png")):
         kind, bf = p.stem.rsplit("_b", 1)
         p.rename(rd / f"{kind}_{index_of[int(bf)]:05d}.png")
+    # Baku 0.6's own sequence render writes <kind>/frame_<blender frame>.png instead: bring those up beside the rest
+    for d in sorted(q for q in rd.iterdir() if q.is_dir() and q.name != "final"):
+        for p in sorted(d.glob("frame_[0-9]*.png")):
+            p.rename(rd / f"{d.name}_{index_of[int(p.stem.split('_')[-1])]:05d}.png")
     cam = job["camera"]["fitted"]
     fd = rd / ("final_degraded" if a.degrade else "final")
     fd.mkdir(exist_ok=True)
@@ -167,13 +171,14 @@ def main():
 
     if a.video and frames_out:
         out = fd / "frames.mp4"
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(int(round(job["fps"]))), "-i",
+        first = str(min(int(q.stem.split("_")[1]) for q in fd.glob("field_[0-9]*.png")))     # a trial may not start at frame 0
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(int(round(job["fps"]))), "-start_number", first, "-i",
                         str(fd / "field_%05d.png"), "-c:v", "libx264", "-crf", "23", "-pix_fmt", "yuv420p", str(out)],
                        check=True)
         print("video", out, f"{out.stat().st_size / 1e6:.1f} MB")
         if a.video_width:                                         # a smaller copy, e.g. 1280 for the 720p version of the field view
             small = fd / f"frames_{a.video_width}w.mp4"
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(int(round(job["fps"]))), "-i",
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(int(round(job["fps"]))), "-start_number", first, "-i",
                             str(fd / "field_%05d.png"), "-vf", f"scale={a.video_width}:-2:flags=area", "-c:v", "libx264",
                             "-crf", "20", "-pix_fmt", "yuv420p", str(small)], check=True)
             print("video", small, f"{small.stat().st_size / 1e6:.1f} MB")

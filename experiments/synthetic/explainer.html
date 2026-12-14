@@ -94,7 +94,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <div class="in">
     <h1>Simulated match video</h1>
     <p>Rendering FRC matches in Blender from a real match's own data, so that every frame comes with the exact answer.</p>
-    <p class="meta">FRC Vision Scout · experiment · updated 13 Dec 2026 · every check here was made by a Claude agent, none by a person</p>
+    <p class="meta">FRC Vision Scout · experiment · updated 14 Dec 2026 · every check here was made by a Claude agent, none by a person</p>
   </div>
 </header>
 <main>
@@ -104,7 +104,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <div class="tile"><b>4,943</b><span>frames in the first whole match rendered</span></div>
     <div class="tile"><b>75 min</b><span>to render that 2 min 45 s match on the home PC; 66 min on a rented card; 2 h 55 min with the hub views and moving people</span></div>
     <div class="tile"><b>0.88 s</b><span>per frame, picture and mask together</span></div>
-    <div class="tile"><b>2.57 s</b><span>per frame before the setup was fixed</span></div>
+    <div class="tile"><b>771</b><span>robot shots in the newest match, each with a known shooter and outcome: 555 scored, 216 missed</span></div>
   </div>
 </section>
 
@@ -163,7 +163,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>The field.</b> Built to the game manual and field drawings, with the field elements taken from FIRST's own CAD. Printed graphics, team signs, the match timer and the stack lights are placed from the manual's figures.</li>
     <li><b>The camera.</b> The fitted camera of a real event, so the view matches that venue's broadcast.</li>
     <li><b>Six robots.</b> They follow the real match's exported tracks. Each is assembled from a kit of parts to resemble that team's robot in the photo library. The kit was rebuilt on 13 December: a bumper with rounded corners and heavier numbers, a drive base with swerve modules, mechanism towers of plates, shafts, rollers, belts and motors, hoppers in clear sheet, black sheet or net with fuel lying in a heap, and the orange signal light. Nothing on a robot moves yet. They ride over the bumps and press against structures and each other. Which way each one faces is invented.</li>
-    <li><b>Fuel.</b> Floor fuel is pushed, scattered and collected by simple physics. Launched fuel flies with air drag, bounces, and goes through the hub's funnel and back out onto the floor. Launches come from the match's detected launches.</li>
+    <li><b>Fuel.</b> Floor fuel is pushed, scattered and collected by simple physics. Launched fuel flies with air drag, bounces, and goes through the hub's funnel and back out onto the floor. In the first four renders the launches were the real match's detected ones, replayed. From the fifth, shooting is scripted (next section).</li>
     <li><b>Lights and clock.</b> Each hub's lights follow that match's active and inactive shifts, and the timer counts down.</li>
     <li><b>The surroundings.</b> Added on 13 December, laid out from the real picture of two events: the scoring table and the people at it, drive teams behind the driver stations, field staff, referees and a broadcast camera at the rail, chairs, a drape barrier, sponsor boards with an invented print, and a seated crowd. People were rebuilt on 13 December to a person's proportions and postures (hands in pockets, on hips, folded, holding a tablet; hair and hat styles; referees in stripes; drive teams with their number on their backs). Since later that day the people near the field move: they sway and look about, the referees pace along the rail and stop, coaches shift and point, a few people walk back and forth. The far crowd stays still.</li>
     <li><b>The whole broadcast frame.</b> Added on 13 December as test frames: the two bottom hub views, from cameras fitted by the agent to a real frame (5 and 10 pixels of error on the picked points, so look-alikes), the hall those cameras see (ceiling, lights, tiered seats), and the title and score bars showing the real match's values as the pipeline read them. The bars use plain words and numbers, no logos. The bottom views are pictures only: they have no ground truth.</li>
@@ -172,6 +172,28 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <img src="images/baku_hip_cycles.jpg" alt="A rendered FRC field seen from the broadcast camera position, with two hubs, a block of yellow fuel in the middle and box-shaped robots." width="1600" height="555">
     <figcaption>An earlier Cycles render of the Waterloo scene, from before FIRST's CAD, the printed graphics and the photo-library robots went in. Pictures of the current look are made with FIRST's files, which carry no licence, so they are kept off this page.</figcaption>
   </figure>
+</section>
+
+<section>
+  <h2>Scoring truth: who shot, and what became of each ball</h2>
+  <p>The owner wants videos with "exact known positions for the robots and exactly known how many balls each robot scores and misses". The first four renders could not give that: they replayed the launches the pipeline had found in the real match, so 236 of 445 launches had no robot attached and only 12 missed.</p>
+  <p>From the fifth render the robots still drive the real match's tracks, but their shooting is planned. Each robot has its own shooter (how far its shots scatter, a steady error in range, a firing rate, a longest range). It shoots when its hub is lit, it is in range, nearly still, and has fuel, which is its preload of 8 plus what it has collected from the floor. Robots far from their hub sometimes lob passes toward their own end. Nobody decides the outcome: each ball is flown by the physics, and a ball that drops through the hub has scored. A miss is sorted by where it came down.</p>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>Robot</th><th class="n">Scatter at 10 ft</th><th class="n">Shots</th><th class="n">Scored</th><th class="n">Missed</th><th>Short / long / wide / rim</th><th class="n">Passes</th></tr></thead>
+      <tbody>
+        <tr><td>Red 1 · 10554</td><td class="n">1.4 ft</td><td class="n">102</td><td class="n">48</td><td class="n">54</td><td>18 / 15 / 21 / 0</td><td class="n">48</td></tr>
+        <tr><td>Red 2 · 2852</td><td class="n">1.1 ft</td><td class="n">98</td><td class="n">71</td><td class="n">27</td><td>8 / 4 / 11 / 4</td><td class="n">7</td></tr>
+        <tr><td>Red 3 · 8089</td><td class="n">0.5 ft</td><td class="n">148</td><td class="n">128</td><td class="n">20</td><td>14 / 0 / 5 / 1</td><td class="n">0</td></tr>
+        <tr><td>Blue 1 · 2935</td><td class="n">0.9 ft</td><td class="n">131</td><td class="n">76</td><td class="n">55</td><td>37 / 4 / 13 / 1</td><td class="n">0</td></tr>
+        <tr><td>Blue 2 · 610</td><td class="n">0.7 ft</td><td class="n">135</td><td class="n">87</td><td class="n">48</td><td>20 / 4 / 22 / 2</td><td class="n">0</td></tr>
+        <tr><td>Blue 3 · 9098</td><td class="n">0.3 ft</td><td class="n">157</td><td class="n">145</td><td class="n">12</td><td>8 / 1 / 3 / 0</td><td class="n">6</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>771 robot shots: 555 scored (72%) and 216 missed. 61 passes, none of which fell into a hub. 13 human-player throws, replayed from the real match, 1 into the red hub. The score bar in the video counts these simulated balls: it ends at red 241 fuel and blue 301.</p>
+  <p>Two truth files go with the video: one lists every launch (frame, robot, where from, shot or pass, outcome, kind of miss) with totals per robot, the other gives every robot's place, heading and speed in every frame.</p>
+  <p class="note">Limits: a robot is not turned toward the hub when it shoots, every ball leaves from the same height, shooters do not adjust after a miss, nothing blocks a shot, and the pass rule is invented. It is a different game played on the real match's driving.</p>
 </section>
 
 <section>
@@ -207,6 +229,15 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     </table>
   </div>
   <p>Six frames at each setting, mean difference in brightness levels out of 255. Side by side at twice size, the agent could not tell 8 samples from 16, so the whole match was rendered at 8. The stills the owner approved were 16.</p>
+  <h3>Where a frame's time goes now (14 December)</h3>
+  <p>With the fuller scene the graphics card is about half busy and one processor thread is the limit, so a faster card would not help. An experiment on a second rented machine changed one thing at a time over the same 60 frames.</p>
+  <ul>
+    <li><b>The count of moving objects costs as much as the field CAD.</b> The 1,253 balls cost about 0.14 s of each picture and the 754 pieces of people about 0.15 s.</li>
+    <li><b>The mask does not need ray tracing.</b> Drawn by Blender's plain Workbench renderer it took 0.09 s a frame against 0.66 s on the machine that rendered the match, and differed from the ray-traced mask in 4 to 8 pixels of 1.48 million. It is the setting from here on.</li>
+    <li><b>Four parts at once on one card.</b> The fifth match was cut into four parts rendered side by side in separate sessions: 1.8 s a frame for the four pictures against 2.9 s one at a time, and the card fully busy.</li>
+    <li><b>Not faster:</b> fewer samples (1 instead of 8 saves a third), turning motion blur off (slower, cause not found), EEVEE for the picture as tried, and Baku 0.6.1.</li>
+    <li><b>Untried:</b> all the balls as one object (a prototype saved 0.07 s a pass but lost the balls from its mask), and the people as fewer objects.</li>
+  </ul>
 </section>
 
 <section>
@@ -224,10 +255,11 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <tr><td>Test stills of the new robots, full size (rented RTX 4080 Super)</td><td class="n">10</td><td>Cycles, 16 samples</td><td class="n">about 75 s a set</td></tr>
         <tr><td>The same match, new robots and arena surroundings (rented RTX 4090)</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">66 min</td></tr>
         <tr><td>The same match as the whole broadcast frame: field view, mask, two hub views, moving people (rented RTX 4080)</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">2 h 55 min</td></tr>
+        <tr><td>The same match with scripted shooting, in four parts at once (rented RTX 4090)</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">2 h 49 min</td></tr>
       </tbody>
     </table>
   </div>
-  <p>The whole match runs from match start to match end: 1,346 objects, 445 launches, one scene build of about 2 minutes. The frames with a hub dark came out as the job asked: 1,512 for red and 1,507 for blue. Team 9098 has no photos in the library, so it is drawn as a generic robot. The third render, with the rebuilt robots and the arena's surroundings, has 1,412 objects and a scene build of about 4 minutes; the rented machine cost $0.73 for about 87 minutes, setup and copying included.</p>
+  <p>The whole match runs from match start to match end: 1,346 objects, 445 launches, one scene build of about 2 minutes. The frames with a hub dark came out as the job asked: 1,512 for red and 1,507 for blue. Team 9098 has no photos in the library, so it is drawn as a generic robot. The third render, with the rebuilt robots and the arena's surroundings, has 1,412 objects and a scene build of about 4 minutes; the rented machine cost $0.73 for about 87 minutes, setup and copying included. The fifth render has 2,618 objects; its four scene builds took about 19 minutes each side by side, and the rented machine cost $1.82 for 3 hours 38 minutes, trials and copying included. All 19,772 of its pictures were checked against the machine's checksums after copying.</p>
 </section>
 
 <section>
@@ -265,7 +297,9 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>Whole broadcast frame and moving people: one whole match rendered.</b> On 14 December the match was rendered again as the full 1920 by 1080 broadcast frame (field view, both hub views, bars, hall, moving people) on a rented RTX 4080: 4,943 frames in 2 hours 55 minutes, about 2.1 seconds a frame for the four pictures, $0.99 in all. Nothing has been scored on it yet, and the hub views have no truth.</li>
     <li><b>People's motion is simple.</b> Nobody sits down, stands up, cheers or reacts to the match; walkers keep to straight lines and can pass through one another; the far crowd is still.</li>
     <li><b>Not drawn:</b> logos and team avatars in the bars, the camera operator, and the hub lights' warning pulse.</li>
-    <li><b>Faster still, untried:</b> taking the mask from the picture render, and hardware ray tracing on the AMD card, which needs a download the owner has not been asked about.</li>
+    <li><b>The pipeline has not been scored on the fifth match yet.</b> The video and its truth files are handed to the main scouting session to analyse without seeing the truth.</li>
+    <li><b>Baku 0.6.1.</b> The released build now renders with Cycles on the home PC's AMD card, so the library rebuilt for that is no longer needed. It refuses the render call the script used, so the script falls back to Baku's own. On the rented NVIDIA card it was 0.2 s a frame slower in every pass, so whole matches stay on 0.5.1 for now.</li>
+    <li><b>Faster still, untried:</b> the balls as one object, the people as fewer objects, and building the scene once for all four parts.</li>
   </ul>
 </section>
 
@@ -275,7 +309,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li>Code and the full findings: <code>experiments/synthetic/</code> in the project repo, with a long <code>README.md</code>.</li>
     <li>Rendered frames, videos and truth files: the NAS and the project's git-ignored work folder. None are in the repo.</li>
     <li>FIRST's CAD, logo pack and photos are read from outside the repo, and nothing made from them is stored in it.</li>
-    <li>Rendering runs on the PC's AMD Radeon RX 9070 XT; building and finishing run on the Mac.</li>
+    <li>Whole matches render on rented NVIDIA cards; single test frames can use the PC's AMD Radeon RX 9070 XT. Building and finishing run on the Mac.</li>
   </ul>
 </section>
 

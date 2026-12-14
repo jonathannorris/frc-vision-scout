@@ -6,7 +6,7 @@
 # scene is built once, 38 s); the script's limits on live objects and memory are raised for it. Give a fifth argument
 # to split it into runs of that many frames.
 # Refuses when a game is running on the PC.
-# Cycles on the AMD card needs the rebuilt Baku: BA_ON_PC='$HOME/frc-synth/tools/ba-hip' and
+# Cycles on the AMD card needs the AMD runtime on the path (stock Baku from 0.6): BA_ON_PC='$HOME/frc-synth/tools/ba-amd' and
 # '{"engine":"CYCLES","device":"GPU","exposure":-5,"order":"sequence","cad_twin":true}': about 1.65 s a frame at
 # 16 samples and two-thirds size with the ID pass ("order":"sequence" is what keeps the scene loaded between frames).
 # VIDEO_WIDTH=1280 also writes the video that wide.

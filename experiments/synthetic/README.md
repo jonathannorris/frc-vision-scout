@@ -386,6 +386,10 @@ ball flights show at once, because per-frame hiding is done by the Baku renderer
 
 #### Baku rebuilt with AMD support
 
+*Superseded on 14 December: Baku 0.6 ships Cycles HIP, and the released 0.6.1 with AMD's runtime on its path
+(`~/frc-synth/tools/ba-amd`) now does this job on the PC. See "Baku 0.6.1" below. What follows is the record of the
+rebuild.*
+
 Asked for by the owner, ahead of raising it with Baku's authors. Baku's 0.5.1 release source was rebuilt on the PC
 with one setting changed (`-DWITH_CYCLES_DEVICE_HIP=OFF` to `ON` in its `tools/build-blender.sh`), and the 19 AMD
 kernel files (21 MB) were copied in from the official Blender 5.3.0 package, the way Baku's script already copies the
@@ -903,6 +907,205 @@ no detector has been scored on it. The bottom views still have no mask or truth.
 the bars are plain words and numbers; the real cameras' softness, glare and exposure are not imitated; only the
 championship's bottom cameras and hall are laid out; a whole match has not been rendered with any of this.
 
+### Scoring truth: scripted shooting (14 December)
+
+The owner's aim for these videos: "a series of videos that we can train our models against that have exact known
+positions for the robots and exactly known how many balls each robot scores and misses (we probably need more
+misses)", to be handed to the main session to test its analysis against.
+
+The first four whole-match renders were not that. They replayed the launches the pipeline had detected in the real
+match, so the truth carried the pipeline's own gaps: of 445 launches, 236 had no robot attached, only 12 missed, and
+the score bar replayed the real match's numbers whatever the drawn balls did.
+
+`--shots scripted` in `build_job.py` (code in `shot_plan.py`) replaces that. The robots still drive the real match's
+tracks. What they launch is planned:
+
+- **Each robot has its own shooter**, fixed by the seed and its team number: scatter (0.10 to 0.42 m at 10 ft, one
+  value per robot), a steady error in range, a firing rate (2.5 to 5 a second), a longest range (4.5 to 6.5 m), and
+  a small share of misfed balls that come out anyhow.
+- **It shoots when it could**: the match is in play, its own hub is lit, it is between 1.7 m and its longest range
+  from the hub, slower than 1.2 m/s, and has been so for 0.3 s; and it has fuel, which is its preload of 8 plus what
+  it has collected from the floor less what it has launched (hopper limit 45).
+- **Passes**: far from its hub (over 6.5 m) with at least 6 balls, a robot sometimes lobs 3 to 12 toward its own
+  end. These are launches that are not shots, and are labelled so.
+- **Nobody decides the outcome.** `shot_sim.py` flies each ball with its aiming error; a ball that drops through the
+  hub's throat has scored. A miss is sorted by where it came down: short, long, wide, or off the funnel or rim.
+- **Collecting and shooting depend on each other** (a robot can only launch what it has picked up, and launched
+  balls come back to the floor), so the plan is run three times, floor fuel and flights in turn. In the built job
+  no robot launches more than it holds.
+- **The score bar counts the simulated balls**: fuel is balls through a hub while it was lit; score is that plus
+  whatever the real bar showed beyond its own fuel count (points that are not fuel). Timer and shift are unchanged.
+- The human players' throws are still the real match's detected ones, replayed (13 in the clip).
+
+`scoring_truth.json` in the job folder lists every launch (frame, robot, team, where from, distance, robot speed,
+aiming scatter, shot or pass, outcome, the frame it scored, whether the hub counted it, the kind of miss and how far
+off) and the totals per robot and per alliance, and the bar's values. `truth_pack.py` puts it beside a compact
+`positions_truth.json` (every robot's place, heading, speed and visible pixels in every frame) for handing over.
+
+**The fifth job, `cmp2_qm75_v5`** (the same match, camera and frames as the fourth render; built in 125 s; job file
+115 MB, 2,618 objects):
+
+| Robot | Shooter scatter | Collected | Shots | Scored | Missed (short / long / wide / rim) | Passes |
+|---|---|---|---|---|---|---|
+| R1 10554 | 0.42 m | 170 | 102 | 48 | 54 (18 / 15 / 21 / 0) | 48 |
+| R2 2852 | 0.33 m | 117 | 98 | 71 | 27 (8 / 4 / 11 / 4) | 7 |
+| R3 8089 | 0.15 m | 143 | 148 | 128 | 20 (14 / 0 / 5 / 1) | 0 |
+| B1 2935 | 0.26 m | 139 | 131 | 76 | 55 (37 / 4 / 13 / 1) | 0 |
+| B2 610 | 0.20 m | 169 | 135 | 87 | 48 (20 / 4 / 22 / 2) | 0 |
+| B3 9098 | 0.10 m | 198 | 157 | 145 | 12 (8 / 1 / 3 / 0) | 6 |
+
+771 robot shots: 555 scored (72%), 216 missed. 61 passes, none of which fell into a hub. 13 human-player throws, 1
+into the red hub. Into the red hub 248 balls, 241 while it was lit; into the blue 308, 301 while lit. The bar ends
+at red 241 fuel and 246 score, blue 301 fuel and 316 score (the real match: 353 / 358 and 626 / 641). The first
+build, with scatters of 0.12 to 0.48 m, missed 37% of shots; the scatters were lowered to the values above.
+
+Limits of the scripted shooting: a robot's heading is not turned toward the hub when it shoots (headings are still
+invented); every ball leaves from 0.55 m above the robot's centre, whatever the robot looks like; shooters do not
+adjust after a miss; there is no defence, and nothing blocks a shot; the pass rule is invented, not taken from any
+match; the real match's own launches play no part, so this is a different game on the same driving.
+
+### The fifth whole-match render: four parts at once on one card (14 December)
+
+The fifth job (scripted shooting, above) was rendered on a rented RTX 4090 with an EPYC 9474F at $0.464 an hour,
+Baku 0.5.1, OptiX checked. A 60-frame trial with one session gave 1.0 s a picture, 0.66 s a mask and 0.63 s and
+0.59 s for the two hub views: 2.9 s a frame after a 447 s scene build, a little over 4 hours for the match. The card
+was about half busy, as the speed experiment below also found, so the match was cut into four parts of 1,236 frames
+and all four rendered at once, each in its own Baku session (`ba --session cfg config.set --gpu_slots 4 --persist
+true`; every part's settings on its own command line, since a shared `params.json` would be read by all four).
+
+| | One session (60-frame trial) | Four at once (whole match) |
+|---|---|---|
+| Scene build | 447 s | 1,121 to 1,133 s each |
+| Picture, per frame of the match | 1.0 s | 0.53 s (2.11 s in each part) |
+| Mask | 0.66 s | 0.45 s (1.79 s) |
+| Red hub view | 0.63 s | 0.48 s (1.92 s) |
+| Blue hub view | 0.59 s | 0.34 s (1.35 s) |
+| Whole match, builds included | about 4 h 6 min (my sum) | 2 h 49 min (measured) |
+
+All 19,772 pictures came out with no error and no note. They were copied straight onto the NAS in 8 streams in
+302 s (11 GB) and every file's checksum matched the machine's list before the machine was destroyed. The rental was
+3 h 38 min and cost $1.82 by Vast's invoice ($1.54 card, $0.13 disk, $0.15 traffic), of which about 20 minutes was
+the Baku 0.6.1 trials below. The four builds slowing each other from 447 s to about 1,125 s was the cost of running
+them together; building once and reopening a saved scene in each session would avoid it (the saved-scene fix below
+makes that possible; not tried).
+
+`finish.py` assembled the match in 36 minutes on the Mac: 4,943 field frames, `truth.json`, and four videos
+(whole broadcast frame at 1920 x 1080 and 1280 x 720, field view at 1920 x 540 and 1280 x 360; all four are in
+`VIDEOS.md`). `truth_pack.py` wrote `positions_truth.json` (1.7 MB) and copied `scoring_truth.json` beside it.
+Checked by Claude on four frames of the video (10 s, 50 s, 90 s and 163 s in): the bar's fuel counts and scores are
+the truth file's at each (18 and 28; 45 and 112 with scores 45 and 127; 150 and 171 with 150 and 186; 241 and 297
+with 246 and 312). The video and the two truth files were handed to the main scouting session on 14 December to
+analyse without reading the truth. **Not done yet: nothing has been scored on this match**; `score.py` has not been
+run on it either.
+
+### Baku 0.6.1: the released build on both kinds of card (14 December)
+
+Baku 0.6.0 (13 December) ships Cycles HIP for AMD cards on Linux, which closes the issue raised from this project
+(https://github.com/anomalyco/baku/issues/146). The owner asked to "get the latest version of baku working so we
+don't need our custom render". Release 0.6.1 (336 MB, checksum matching the release's own list) is kept on the NAS
+beside the 0.5.1 kit.
+
+- **0.6.1 refuses Blender's own render operator** ("Use ba.render.frame or ba.render.sequence for isolated
+  rendering"), which `order: "sequence"` used. `baku_render.js` now tries the operator and, when refused, renders
+  each run with `ba.render.sequence`, which writes `<pass>/frame_<blender frame>.png`. `finish.py` reads either
+  layout. `seq_via` (`auto`, `ops`, `baku`) forces one way.
+- **The mask can be drawn by Workbench** (`"id_engine": "BLENDER_WORKBENCH"`), in single-frame renders too.
+- **On the rented RTX 4090** (the same machine, the same 60 frames, each run alone except where said), seconds per
+  frame:
+
+  | | Picture | Mask | Red view | Blue view | Build |
+  |---|---|---|---|---|---|
+  | 0.5.1, script as it was, Cycles mask | 1.0 | 0.66 | 0.63 | 0.59 | 447 s |
+  | 0.5.1, updated script, Workbench mask | 0.81 | 0.09 | 0.62 | 0.55 | 428 s |
+  | 0.6.1, updated script, Workbench mask | 1.05 | 0.30 | 0.84 | 0.77 | 439 s |
+  | 0.6.1, the same, while the copy back ran | 1.05 | 0.33 | 0.80 | 0.74 | 435 s |
+
+  The 0.6.1 pictures differ from the 0.5.1 ones by 0.013 to 0.031 of 255 on average; both runs' devices were
+  reported as OptiX. The Workbench mask differs from the Cycles mask in 0.0003 to 0.0005% of pixels (4 to 8 pixels
+  of 1.48 million), on both versions.
+- **0.6.1 is slower here by 0.2 s a frame in every pass.** The 60 frames are three runs per pass; my reading (not
+  profiled) is that each `ba.render.sequence` call prepares the scene again, which the speed experiment's single
+  60-frame call (0.03 s slower) would not show. So rented NVIDIA machines stay on 0.5.1 for whole matches for now:
+  2.07 s a frame against 2.95 s in this trial. The updated script runs on either.
+- **The Workbench mask is the production setting from here**: the mask goes from 0.66 s to 0.09 s a frame on this
+  machine (the experiment's 0.054 s was on a faster processor).
+- **On the home PC's Radeon RX 9070 XT**, 0.6.1 is unpacked beside 0.5.1 (988 MB) and is now what `ba` runs.
+  Without the AMD runtime on the path it finds no card ("no usable Cycles GPU device here"); with it
+  (`~/frc-synth/tools/hip_env.sh`) Cycles reports HIP. `~/frc-synth/tools/ba-amd` is the stock `ba` with that
+  runtime loaded. Four frames of the fifth job rendered that way: device HIP, no errors, scene build 201 s, 1.6 to
+  2.1 s of rendering a picture (7 to 10 s a call, since separate calls prepare the scene each time). Against the
+  rented card's render of frame 190 the mask is identical and the picture differs by 0.26 of 255 on average. A
+  12-frame animation run also went through `ba.render.sequence` on HIP: 1.51 s a picture, 0.61 s a mask, 1.04 s a
+  hub view, first-call costs included.
+- **The rebuilt library (`~/frc-synth/baku-build`, 11 GB, and `ba-hip`) is no longer needed** for anything measured
+  here. It is still on the PC until the owner says to delete it. The AMD runtime (`~/frc-synth/tools/rocm-10.2.0`,
+  11 GB) has to stay: the released build loads it.
+
+Not measured: a whole clip on the PC with 0.6.1 (full renders go to rented machines); 0.6.1 with four sessions at
+once; why 0.6.1's sequence call costs more per run.
+
+### Speed experiment of 14 December: where a frame's time goes
+
+The owner asked what could cut render time a lot, and for the experiment to be run on a second rented machine. A
+sub-agent ran it (RTX 4090 with a Ryzen 9 7900X, $0.387 an hour, 47.5 minutes, $0.34 by Vast's invoice) on the fifth
+job, frames 160 to 219 (60 frames, the busiest shooting stretch), Baku 0.5.1, OptiX checked. The scene was built once
+(312 s), saved, and reopened for each variant; each variant is the 60 frames as one animation render, wall time over
+60. The unchanged picture pass run 11 times this way gave 0.58 s (0.55 to 0.65), so a single-run difference under
+about 0.04 s is not a result. Seconds per frame:
+
+| Variant | Picture | ID mask | Red hub view | Blue hub view |
+|---|---|---|---|---|
+| Production settings, one run | 0.625 | 0.382 | 0.452 | 0.372 |
+| Unchanged, reopened scene | 0.58 (11 runs) | 0.387, 0.349 | 0.424, 0.426 | 0.364, 0.351 |
+| Motion blur off | 0.733, 0.732 | | | |
+| Denoising off | 0.517 | | | |
+| 1 sample instead of 8 | 0.393 | | | |
+| No balls (1,253 objects) | 0.430, 0.460 | 0.299 | 0.299 | |
+| No people (754 objects, twins counted) | 0.432, 0.433 | 0.251 | 0.356 | |
+| No robots (206 parts) | 0.527 | 0.308 | | |
+| No CAD (2.1 million triangles) | 0.376, 0.404 | | | |
+| No hall (37 objects) | 0.577 | | 0.313 | |
+| Mask drawn by Workbench | | 0.054, 0.056 | | |
+| Mask drawn by EEVEE | | 0.068 | | |
+| Balls as one point-cloud object (prototype) | 0.533, 0.497, 0.493 | 0.288 | 0.363 | 0.283 |
+| Baku 0.6.1 (`ba.render.sequence`) | 0.645, 0.586 | 0.403 | 0.454 | 0.380 |
+| Baku 0.5.1 (`ba.render.sequence`) | 0.581, 0.561 | 0.366 | 0.417 | 0.345 |
+| EEVEE picture, one call per frame | 0.81 | | | |
+
+What it shows:
+
+- **The card is not the limit.** It was 46 to 52% busy in the picture and view passes with one processor thread at
+  60 to 75%, and about 30% busy in the Cycles mask pass. Going from 8 samples to 1 saves only a third of the picture.
+- **The count of moving objects costs as much as the CAD.** The 1,253 balls cost about 0.14 s of the picture, the
+  754 people pieces about 0.15 s; that is 0.1 to 0.26 ms per moving object per frame, in every pass.
+- **The mask does not need ray tracing.** Workbench with flat object colours and no anti-aliasing draws it in
+  0.054 s against 0.38 s. Against the Cycles mask over the 60 frames, 0.0002% of pixels differ: each robot's pixel
+  count within 0.4 a frame, the balls' within 1.2. Now a renderer option, `"id_engine": "BLENDER_WORKBENCH"`,
+  since run from this script on both Baku versions (the 0.6.1 section above).
+- **The mask from the picture render itself (Object Index) is free but is a different mask**: it sees through clear
+  panels, so 0.21% of pixels differ and a robot behind a panel grows from 74 to 865 pixels. Not adopted.
+- **Balls as one object** (one mesh holding every ball's place per frame, made into points by a Geometry Nodes
+  modifier that reads the scene time): about 0.07 s off each pass, motion blur kept (looked at by Claude on crops
+  of balls in flight). The balls become true spheres, so the picture changes by 6 to 7 brightness levels inside
+  ball pixels. The prototype's balls are missing from its mask (the surface swap between passes did not reach the
+  modifier). Not adopted yet; it needs that fixed and the mesh built in the scene build.
+- **Baku 0.6.1 is no faster** (0.03 to 0.04 s slower per pass, one run each) and refuses Blender's own animation
+  operator, which `order: "sequence"` uses; the script would have to call `ba.render.sequence`, which names its
+  files differently. Its pictures match 0.5.1's to within the difference between two 0.5.1 renders. The script has since
+  been changed to do that (the 0.6.1 section above).
+- **Motion blur off is slower**, by 0.15 s (two runs). Cause not found.
+- **EEVEE for the picture was not faster as tried** (0.81 s, one call per frame); three stills are kept for the
+  owner to judge the look.
+- **A saved scene lost its ID surfaces**: they have no user at save time, so Blender leaves them out and a
+  reopened scene's mask is black. Fixed (`use_fake_user` in `flatMaterial`).
+
+Not done: a processor profile (`perf` and `gdb` are both blocked inside the rented container); Cryptomatte; people
+as fewer objects; the cause of a dark band under two floor pads that lightens when objects are hidden.
+
+By these numbers (my sums, not a measured run): a frame of all four pictures goes from 1.83 s to about 1.50 s with
+the Workbench mask, and to about 1.25 s with the balls as one object as well. A match that needs only the field
+view and its truth (no hub views) would be about 0.68 s a frame with the Workbench mask.
+
 ### Limits of this round
 
 - Robots are built from a kit of stand-in parts per team (above), not from real robot models; headings are invented
@@ -967,11 +1170,11 @@ uv run python experiments/synthetic/overlay_check.py --job data/work/synth_20261
 # Cycles on the AMD card, a track left out, and the field from FIRST's CAD (convert once, on the Mac):
 #   data/work/synth_tools/cadenv/bin/python -I experiments/synthetic/step_to_glb.py <in.step> <out.glb>
 #   build_job.py ... --exclude-slots B2 --cad "<the NAS as the PC mounts it>/FRC Match Tracker Data/field_assets_2026/converted/rebuilt-field_d1.5mm.glb"
-#   BA_ON_PC='$HOME/frc-synth/tools/ba-hip' experiments/synthetic/render_on_pc.sh auto3 cadtest \
+#   BA_ON_PC='$HOME/frc-synth/tools/ba-amd' experiments/synthetic/render_on_pc.sh auto3 cadtest \
 #     '{"engine":"CYCLES","device":"GPU","samples":16,"exposure":-5,"cycles":{"denoising_use_gpu":true},"frames":[199,560],"save":false}'
 #   uv run python experiments/synthetic/robot_compare.py --final $J/render_cadtest/final --out $J/robots_vs_library.jpg
 # A whole clip, the fast way (section 8, render speed): 0.95 s a picture and 0.14 s a mask at two-thirds size
-#   VIDEO_WIDTH=1280 BA_ON_PC='$HOME/frc-synth/tools/ba-hip' experiments/synthetic/render_clip_on_pc.sh auto4 clip \
+#   VIDEO_WIDTH=1280 BA_ON_PC='$HOME/frc-synth/tools/ba-amd' experiments/synthetic/render_clip_on_pc.sh auto4 clip \
 #     '{"engine":"CYCLES","device":"GPU","samples":8,"exposure":-5,"cycles":{"denoising_use_gpu":true},"percentage":67,"save":false,"order":"sequence","cad_twin":true,"cad_split":true}'
 #   uv run python experiments/synthetic/render_diff.py $J/render_a $J/render_b      # are two renders the same?
 # Robots flat-shaded without a render: uv run python experiments/synthetic/robot_kit.py --teams 10554,2852 --out kit.jpg

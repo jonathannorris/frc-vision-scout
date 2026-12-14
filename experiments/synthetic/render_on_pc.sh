@@ -5,7 +5,7 @@
 # session ends with the SSH connection. Whole clips go through render_clip_on_pc.sh.
 set -eu
 NAME="$1"; TAG="$2"; EXTRA="${3:-{\}}"
-BA_ON_PC="${BA_ON_PC:-ba}"      # Cycles on the AMD card: BA_ON_PC='$HOME/frc-synth/tools/ba-hip' (as render_clip_on_pc.sh)
+BA_ON_PC="${BA_ON_PC:-ba}"      # Cycles on the AMD card: BA_ON_PC='$HOME/frc-synth/tools/ba-amd' (as render_clip_on_pc.sh)
 J="data/work/synth_20261212/$NAME"
 R="frc-synth/jobs/$NAME"
 python3 -c 'import json,sys; d=dict(engine="BLENDER_EEVEE",samples=16,tag=sys.argv[1]); d.update(json.loads(sys.argv[2])); print(json.dumps(d))' "$TAG" "$EXTRA" > "$J/params.json"

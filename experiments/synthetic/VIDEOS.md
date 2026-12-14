@@ -19,6 +19,10 @@ showing the same video). Only purely simulated video goes here: nothing with the
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
+| 14 Dec | Render 5, whole broadcast frame, scripted shooting: every launch has a known shooter and outcome (771 shots, 555 scored, 216 missed), and the bar counts the simulated balls | 1920 x 1080 | [sim_2026oncmp2_qm75_r5_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_broadcast_1080p.mp4) | 55.4 |
+| 14 Dec | Render 5, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026oncmp2_qm75_r5_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_broadcast_720p.mp4) | 29.9 |
+| 14 Dec | Render 5, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026oncmp2_qm75_r5_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_field.mp4) | 22.7 |
+| 14 Dec | Render 5, field view alone, smaller copy | 1280 x 360 | [sim_2026oncmp2_qm75_r5_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_field_1280w.mp4) | 18.0 |
 | 14 Dec | Render 4, whole broadcast frame: field view, both hub views, score bar, hall, moving people | 1920 x 1080 | [sim_2026oncmp2_qm75_r4_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r4_broadcast_1080p.mp4) | 50.0 |
 | 14 Dec | Render 4, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026oncmp2_qm75_r4_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r4_broadcast_720p.mp4) | 26.7 |
 | 14 Dec | Render 4, field view alone (what the truth file describes) | 1920 x 540 | [sim_2026oncmp2_qm75_r4_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r4_field.mp4) | 20.6 |

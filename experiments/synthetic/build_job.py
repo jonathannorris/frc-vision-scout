@@ -35,6 +35,7 @@ import contact_sim as CS  # noqa: E402
 import fuel_sim as FS
 import ride_sim as RS  # noqa: E402
 import robot_kit as RK
+import shot_plan as SP  # noqa: E402
 import shot_sim as SS  # noqa: E402
 import field_art as FA  # noqa: E402
 import venue as VN  # noqa: E402
@@ -336,6 +337,22 @@ def shot_for(row, fields, fps):
                  alliance=r["alliance"], human_player=human, aimed_at_hub=hub, flight_time_s=round(T, 3)))
 
 
+def hub_lit_fn(meta: dict):
+    """lit(alliance, source frame): a hub's lights are on while it is active [GM 6.4]; the export lists which hub is
+    active in each period."""
+    active = meta.get("hub_active_by_period") or {}
+    marks = sorted([(meta["events"]["teleop_start"], "teleop")] + [(c["frame"], f"shift{c['shift']}" if c["shift"] else "teleop")
+                                                                    for c in meta.get("shift_changes") or []])
+
+    def lit(al, f):
+        period = "auto"
+        for f0_, name in marks:
+            if f >= f0_:
+                period = name
+        return float(active.get(al, {}).get(period, 1.0)) >= 0.5
+    return lit
+
+
 # ------------------------------------------------------------------------------------------------ main
 def people_clock(bfr, src, fps) -> dict:
     """The render frames at which people get keys, with their times. A clip: every third frame (people.py thins them
@@ -390,6 +407,10 @@ def main():
     ap.add_argument("--views", default="auto", choices=["auto", "none"],
                     help="auto: also list the broadcast's two bottom views (a camera by each alliance wall, hub_cams.py) "
                          "and what its score bar showed, so finish.py can put the whole 1920 x 1080 frame together")
+    ap.add_argument("--shots", default="replay", choices=["replay", "scripted"],
+                    help="replay: the launches the pipeline detected in the real match. scripted: every robot shoots to its own "
+                         "plan (shot_plan.py), so each ball has an owner and a known outcome, and the score bar counts them")
+    ap.add_argument("--p-collect", type=float, default=0.45, help="chance a ball met by a robot's leading side is collected")
     ap.add_argument("--no-contact", action="store_true", help="draw the tracks as they are, even where robots overlap each other or a structure")
     ap.add_argument("--flat", action="store_true", help="keep robots flat on the floor (no ride over the bumps)")
     a = ap.parse_args()
@@ -488,7 +509,7 @@ def main():
                 keys.setdefault(f"robot_{slot}", {})[s + d] = [x, y, z, yaw, -pt, rl]
 
     # ---- balls
-    gone_at, ball_tracks, fuel_truth = None, None, None
+    gone_at, ball_tracks, fuel_truth, scoring = None, None, None, None
     if a.field == "v2":
         # Fuel starts as staged, then fuel_sim pushes it around under the robots' real tracks from the start of the
         # match (invented physics: see fuel_sim.py). Collected balls are gone from that frame on.
@@ -496,30 +517,76 @@ def main():
         f_end = max(src) + 1
         # Launched fuel first (shot_sim: flight, the hub, out again), from the start of the match so that what was shot
         # before these frames is where it ended up; each ball that comes to roll on the floor joins the floor fuel.
-        shots, shot_info = [], []
-        for row in fr["launches"]["rows"]:
-            sh = shot_for(row, fr["launches"]["fields"], fps)
-            if sh and f0t <= sh[0]["frame"] <= max(src):
-                shots.append(sh[0])
-                shot_info.append(sh[1])
         hub_list = [(G.HUB_BLUE[0], G.HUB_BLUE[1], 1.0), (G.HUB_RED[0], G.HUB_RED[1], -1.0)]
-        spos, sstate, sev = SS.simulate(shots, hub_list, (L, W), fps, f0t, f_end, BALL_R, seed=a.seed)
-        for info, e in zip(shot_info, sev):
-            info.update({k: e[k] for k in ("scored_frame", "exit_frame", "handoff_frame", "rest_outside_frame", "left_field") if k in e})
-        spawns = [(e["handoff_frame"], *e["handoff"]) if "handoff" in e else None for e in sev[:len(shots)]]
+        hubs = [(hx - G.HUB_SIZE / 2, hy - G.HUB_SIZE / 2, hx + G.HUB_SIZE / 2, hy + G.HUB_SIZE / 2) for hx, hy in (G.HUB_BLUE, G.HUB_RED)]
+        rb = {slot: dict(x=tracks[slot][0], y=tracks[slot][1], yaw=tracks[slot][2], outer=robots[slot]["outer"]) for slot in robots}
+        lf = fr["launches"]["fields"]
+        real_shots = []                                   # (shot, info) for each usable launch of the real match
+        for row in fr["launches"]["rows"]:
+            sh = shot_for(row, lf, fps)
+            if sh and f0t <= sh[0]["frame"] <= max(src):
+                real_shots.append(sh)
+        KEEP = ("scored_frame", "hub", "exit_frame", "handoff_frame", "rest_outside_frame", "left_field")
+
+        def fly(pairs):
+            shots_, info_ = [p_[0] for p_ in pairs], [dict(p_[1]) for p_ in pairs]
+            spos_, sstate_, sev_ = SS.simulate(shots_, hub_list, (L, W), fps, f0t, f_end, BALL_R, seed=a.seed)
+            for info, e in zip(info_, sev_):
+                info.update({k: e[k] for k in KEEP if k in e})
+            return shots_, info_, spos_, sstate_, sev_, [(e["handoff_frame"], *e["handoff"]) if "handoff" in e else None for e in sev_[:len(shots_)]]
+
+        if a.shots == "scripted":
+            # Robots shoot to a plan. What a robot can launch depends on what it has collected, and what lies on the
+            # floor depends on what was launched, so the two simulations are run in turn: floor alone, plan, fly,
+            # floor with the launched balls, plan again from those collections, fly, floor again.
+            slots_meta = {s_: meta["robots"][s_] for s_ in robots}
+            prof = SP.profiles(slots_meta, a.seed)
+            hub_xy = dict(blue=G.HUB_BLUE, red=G.HUB_RED)
+            lit = hub_lit_fn(meta)
+            humans = [(s_, dict(i_, kind="human_player", team=None)) for s_, i_ in real_shots if i_["human_player"]]
+            log: list = []
+            FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs, None, seed=a.seed, p_collect=a.p_collect,
+                        capacity=10 ** 6, log=log)
+            for rnd in range(3):
+                collect = {}
+                for f_, s_, _ in log:
+                    collect.setdefault(s_, []).append(f_)
+                ps, pi = SP.plan(tracks, slots_meta, hub_xy, meta["events"], lit, collect, fps, f0t, max(src), prof, a.seed, (L, W))
+                pairs = sorted(list(zip(ps, pi)) + humans, key=lambda p_: p_[0]["frame"])
+                shots, shot_info, spos, sstate, sev, spawns = fly(pairs)
+                by_slot = {}
+                for i_ in shot_info:
+                    if not i_["human_player"]:
+                        by_slot.setdefault(i_["slot"], []).append(i_["launch_frame"])
+                log = []
+                xy, present, collected = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
+                                                     {k: sorted(v) for k, v in by_slot.items()}, seed=a.seed, spawns=spawns,
+                                                     p_collect=a.p_collect, log=log)
+                print(f"plan round {rnd + 1}: {len(ps)} robot launches, collected {collected}")
+            SP.classify(shot_info, spos, f0t, hub_xy, {0: "blue", 1: "red"}, lit)
+            scoring = SP.summary(shot_info, slots_meta, prof)
+            # fuel on board at the end, from the last floor run: preload + collected - launched (never below zero in the plan,
+            # but the last floor run can differ a little from the one the plan was made from)
+            for s_ in robots:
+                scoring["robots"][s_]["collected"] = int(collected[s_])
+                scoring["robots"][s_]["launched_more_than_held"] = max(0, scoring["robots"][s_]["launches"] - SP.PRELOAD - int(collected[s_]))
+            for s_, r_ in scoring["robots"].items():
+                print(f"  {s_} {r_['team']:>5}: {r_['shots']:3d} shots, {r_['scored']:3d} in, {r_['missed']:3d} missed {r_['missed_by_kind']}, "
+                      f"{r_['passes']} passes, collected {r_['collected']}, scatter {r_['shooter']['scatter_m']} m")
+            print(f"  hubs: {scoring['alliances']}; human players: {scoring['human_players']}")
+        else:
+            shots, shot_info, spos, sstate, sev, spawns = fly(real_shots)
+            by_slot: dict[str, list[int]] = {}
+            for row in fr["launches"]["rows"]:
+                r_ = dict(zip(lf, row))
+                by_slot.setdefault(r_["best_slot"] or r_["slot"], []).append(int(r_["launch_frame"]))
+            xy, present, collected = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
+                                                 {k: sorted(v) for k, v in by_slot.items()}, seed=a.seed, spawns=spawns,
+                                                 p_collect=a.p_collect)
         n_hub = sum(i["aimed_at_hub"] for i in shot_info)
         print(f"shots: {len(shots)} launched by the last frame, {n_hub} at a hub, {sum('scored_frame' in i for i in shot_info)} went in, "
               f"{sum('exit_frame' in i for i in shot_info)} came out again, {sum(s_ is not None for s_ in spawns)} rolling on the floor, "
               f"{sum(i.get('left_field', False) for i in shot_info)} out of the field, stuck in a hub and pushed out: {sev[-1]['stuck_in_hub']}")
-        rb = {slot: dict(x=tracks[slot][0], y=tracks[slot][1], yaw=tracks[slot][2], outer=robots[slot]["outer"]) for slot in robots}
-        lf = fr["launches"]["fields"]
-        by_slot: dict[str, list[int]] = {}
-        for row in fr["launches"]["rows"]:
-            r_ = dict(zip(lf, row))
-            by_slot.setdefault(r_["best_slot"] or r_["slot"], []).append(int(r_["launch_frame"]))
-        hubs = [(hx - G.HUB_SIZE / 2, hy - G.HUB_SIZE / 2, hx + G.HUB_SIZE / 2, hy + G.HUB_SIZE / 2) for hx, hy in (G.HUB_BLUE, G.HUB_RED)]
-        xy, present, collected = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
-                                             {k: sorted(v) for k, v in by_slot.items()}, seed=a.seed, spawns=spawns)
         n_fl = len(fl)
         STATE = {1: "flight", 2: "in_hub", 3: "floor", 4: "outside"}
 
@@ -617,16 +684,7 @@ def main():
         if cad:
             static += FM.hub_net_panels()
         # A hub's lights are on while it is active [GM 6.4]: the export lists which hub is active in each period.
-        active = meta.get("hub_active_by_period") or {}
-        marks = [(meta["events"]["teleop_start"], "teleop")] + [(c["frame"], f"shift{c['shift']}" if c["shift"] else "teleop")
-                                                                 for c in meta.get("shift_changes") or []]
-
-        def lit(al, f):
-            period = "auto"
-            for f0_, name in sorted(marks):
-                if f >= f0_:
-                    period = name
-            return float(active.get(al, {}).get(period, 1.0)) >= 0.5
+        lit = hub_lit_fn(meta)
         hub_lights = dict(mats={al: [f"{al}_glow", f"{al}_lit", f"{al}_inner"] for al in ("red", "blue")},
                           off={al: [s for s, f in zip(bfr, src) if not lit(al, f)] for al in ("red", "blue")},
                           off_color=[0.70, 0.70, 0.72])
@@ -635,8 +693,11 @@ def main():
     if a.views == "auto" and a.field == "v2":
         views = HC.views(a.camera_from or a.match)
         overlay = broadcast_overlay(a.match, meta, fr)
+        if scoring is not None:                      # the bars count the simulated balls, not the real match's
+            overlay["read"] = SP.bar_read(overlay.get("read"), shot_info)
+            overlay["fuel_from"] = "simulated"
         print(f"views: {', '.join(v['name'] for v in views)} (cameras fitted from {views[0]['fitted_from']}); "
-              f"score bar: {'the real match as the pipeline read it' if overlay['read'] else 'no read of the real one, timer only'}")
+              f"score bar: {'fuel and scores from the simulated balls' if scoring is not None else 'the real match as the pipeline read it' if overlay['read'] else 'no read of the real one, timer only'}")
     job = dict(
         match=a.match, fps=fps, source_frames=src, blender_frames=bfr, views=views, overlay=overlay, movers=movers,
         camera=dict(matrix_world=SC.blender_matrix_world(cam).tolist(), pinhole=plan.to_dict(),
@@ -675,7 +736,11 @@ def main():
         for j in flights:
             cur = fl_at[j](f)
             if cur:
-                bs.append(dict(flight=j, xyz=cur[0], state=cur[1], uv=SC.project(cam, [cur[0]])[0].tolist(), **fl_info[j]))
+                if scoring is not None:               # the ball's own record is in 'launches', under the same flight number
+                    bs.append(dict(flight=j, xyz=[round(v, 4) for v in cur[0]], state=cur[1],
+                                   uv=[round(float(v), 2) for v in SC.project(cam, [cur[0]])[0]], slot=fl_info[j].get("slot")))
+                else:
+                    bs.append(dict(flight=j, xyz=cur[0], state=cur[1], uv=SC.project(cam, [cur[0]])[0].tolist(), **fl_info[j]))
         frames.append(dict(source_frame=f, blender_frame=s, t=(f - meta["events"]["match_start"]) / fps, robots=rs, flight_balls=bs))
     truth = dict(match=a.match, fps=fps, camera=cam, teams={s: robots[s]["team"] for s in robots}, contact=contact,
                  note="positions from the real match's tracks, moved where needed so robots touch but do not overlap each other "
@@ -684,8 +749,25 @@ def main():
                       "through the hub and out, then rolling on the floor; state says which",
                  floor_balls=fl, frames=frames,
                  launches=[dict(flight=j, **fl_info[j]) for j in flights],
-                 score_events=dict(alliance_fuel=fr.get("alliance_fuel"), final=meta.get("final")))
+                 score_events=dict(alliance_fuel=fr.get("alliance_fuel"), final=meta.get("final"),
+                                   note="the REAL match's fuel counts; with scripted shots they do not describe this video" if scoring else None),
+                 scoring=scoring)
+    if scoring is not None:
+        truth["note"] = ("robot positions from the real match's tracks, moved where needed so robots touch but do not overlap each other "
+                         "or the structures; ride over the bumps simulated; headings, robot shapes and floor fuel invented. "
+                         "Launches are scripted (shot_plan.py): every robot launch has its robot, and its outcome is what the "
+                         "physics did (shot_sim.py). 'scoring' has the totals per robot; 'launches' has every ball. Human "
+                         "players' throws are the real match's detected ones, replayed.")
     (out / "truth3d.json").write_text(json.dumps(truth))
+    if scoring is not None:                   # the scoring truth alone, small enough to hand around
+        (out / "scoring_truth.json").write_text(json.dumps(dict(
+            match=a.match, simulated=True, fps=fps, events=meta["events"], teams=truth["teams"],
+            note="Simulated match. Every robot launch is listed with its robot and what became of it. 'scored' means the ball "
+                 "dropped through the hub's throat; 'counted' is false when that hub was dark at that moment. Frames are the "
+                 "video's source frames: video frame 0 is source frame %d." % src[0],
+            first_source_frame=src[0], scoring=scoring, launches=truth["launches"],
+            bar=dict(fuel_from="simulated", **{k: (overlay or {}).get("read", {}).get(k) for k in
+                                               ("red_fuel", "blue_fuel", "red_score", "blue_score")})), indent=1))
     if fuel_truth is not None:                # exact floor fuel per frame: xy in metres, present = still on the floor
         np.savez_compressed(out / "floor_fuel.npz", **fuel_truth)
     n_obj = len(job["static"]) + len(fl) + sum(len(r["parts"]) for r in job["robots"]) + len(flights)
