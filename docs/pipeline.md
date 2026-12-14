@@ -615,7 +615,8 @@ TBA key. Offseason events (TBA event type) are skipped by `prepare`, `run`, the 
 `FRC_INCLUDE_OFFSEASON=1` includes them again.
 
 How one `batch run` is organised: CPU stages run in a pool of worker processes, and detection (plus identification
-when it is on) runs in one long-lived GPU process that keeps the models loaded.
+when it is on) runs in one long-lived GPU process that keeps the models loaded. Three switches change this
+layout for speed ([Batch speed switches](#batch-speed-switches)); the drawing shows the default.
 
 ```mermaid
 flowchart TD
@@ -668,6 +669,53 @@ The single GPU process (detect, then identify, one match at a time) was busy 96.
 were idle 53% of it, so it sets the pace; matches waited a mean 831 s for it after their first stages. Peak
 memory of the batch was 8.4 GB. The first all-events run (4 to 6 Dec, no end-view reads, original shots code) ran
 at about 80 to 90 s per match as throughput.
+
+### Batch speed switches
+
+Three environment switches change how `batch run` spends its time. All are off by default, and none changes what
+is computed: with each one the same steps run on the same inputs (experiment 29 on rented NVIDIA cards: every output
+byte-identical to the stock run over 18 matches, apart from run times and dates). They came from experiment 29 and
+were merged and timed on the batch PC in experiment 37 (14 Dec 2026).
+
+| Switch | What it does | Cost |
+|---|---|---|
+| `FRC_BATCH_PRETRACK_CPU=1` | Identify runs as three tasks: main-view reads in the GPU process, the tracker pre-pass (`FRC_IDENTITY_END_PRETRACK`) on a CPU worker, then the end views in the GPU process. The card reads another match while the tracker runs. | One more CPU task per match (about 23 s). `status.json` records `identify.split` (`main_s`, `pretrack_s`, `end_s`); the stage's `seconds` is the GPU time, main plus end. |
+| `FRC_BATCH_GPU_PROCS=N` | N long-lived GPU processes instead of one (default 1). | Each process loads its own detector and reader: about 3.5 GB more system memory and 2 GB more card memory for the second. |
+| `FRC_SHARE_BLOBS=1` | The score-bar stage hands every frame it decodes to the launch finder's blob step and stores the result in `data/work/<match>/shots/shared_blobs.npz` (about 13 MB, kept); the shots stage then skips its own video pass. The file is used only when the video, the broadcast layout and the blob settings match. | The score-bar stage does both jobs at once: slower, and it holds up to 64 field views in memory per worker (about 200 MB, not measured on its own). |
+
+The switches only act in the batch runner; `python -m frc_vision_scout.identity`, `run <match>` and direct calls are
+unchanged. The batch log's first line names them. A match stopped between the three identify tasks re-runs identify
+from the start.
+
+Measured on the batch PC (AMD RX 9070 XT, 16 GB of memory, experiment 37, the 18 brand-new matches of experiment
+26, three workers, seeded fresh for every arm, videos read once beforehand):
+
+| Arm | s per match | Score bar | Identify (GPU) | Shots | Card busy | Lowest available memory |
+|---|---|---|---|---|---|---|
+| All off | 110.5 | 22.8 | 85.9 | 18.1 | 69% | 4.6 GB |
+| `FRC_BATCH_PRETRACK_CPU=1` | 91.8 | 23.2 | 66.8 | 18.0 | 81% | 5.0 GB |
+| + `FRC_SHARE_BLOBS=1` | 97.7 | 49.9 | 70.5 | 10.2 | 77% | 2.5 GB |
+| `FRC_BATCH_PRETRACK_CPU=1` + `FRC_BATCH_GPU_PROCS=2` | stopped | | | | | 2.0 GB |
+
+- **Use `FRC_BATCH_PRETRACK_CPU=1` on the PC, with one GPU process and three workers**: 17% less time per match
+  (n 18, one run each), no more memory.
+- **Two GPU processes do not fit in the PC's 16 GB.** The arm was stopped after about 3 minutes, with three workers
+  and again with two: the batch reached 11.1 and 11.5 GB, available memory fell to 2.0 and 2.6 GB and swap use grew
+  by more than 1 GB. In those minutes the two processes each took about twice as long over a main view (67 and 70 s
+  against a mean 34 s alone, n 2), so the card, already 81% busy with one process, had little to give. On rented
+  machines with more memory the switch cut 87 s to 78 s per match (experiment 29).
+- **`FRC_SHARE_BLOBS=1` is slower on the PC** (97.7 against 91.8 s per match): the score-bar stage more than
+  doubles (23 to 50 s) to save 8 s in shots, and available memory fell to 2.5 GB. On the rented machines it made no
+  difference either way.
+- Sameness on the PC: main's code and the code with every switch off gave the same files on 4 matches (179 files;
+  only the per-match log text and the tracker's code hash differ). The AMD card does not repeat itself to the last
+  digit: two stock runs of the same 18 matches differed in `detections.csv` and `tracks.csv` of all 18 (positions by
+  at most 0.003 m, the same teams, verdicts, launch counts and fuel). Against that, each switched run was identical
+  to one of the two stock runs in every file of all 18 matches, apart from run times, dates, logs and the files the
+  switch itself adds: `FRC_BATCH_PRETRACK_CPU=1` to the second stock run, and it together with `FRC_SHARE_BLOBS=1`
+  to the first. Two checks without the card: the stored blob lists equal the shots stage's own on 6 matches, and
+  the tracker pass gives the same `tracks.csv` in a plain process and in one that has loaded the card and the
+  detector (3 matches). Two GPU processes were not compared (stopped before any match finished).
 
 ### Calibration in the batch
 

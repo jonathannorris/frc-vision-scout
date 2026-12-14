@@ -75,7 +75,12 @@ STAGES = ("precheck", "overlay", "calibration", "detect", "track", "shots", "fue
 STAGES_ID = STAGES[:4] + ("identify",) + STAGES[4:]
 PRE_STAGES = ("precheck", "overlay", "calibration")
 POST_STAGES = ("track", "shots", "fuel", "figures", "export", "trim")
-GPU_KINDS = ("detect", "identify")   # tasks of the single long-lived GPU process
+GPU_KINDS = ("detect", "identify", "identify_end")   # tasks of the long-lived GPU process(es)
+# speed switches (experiments 29 and 37; off by default = the batch as before, outputs identical either way):
+#   FRC_BATCH_GPU_PROCS=N     N GPU processes sharing the card (default 1); each loads its own detector and reader
+#   FRC_BATCH_PRETRACK_CPU=1  identify's in-stage tracker pass (END_PRETRACK) runs on a CPU worker between the
+#                             main-view reads and the end views, so the GPU process can take other work meanwhile
+#   FRC_SHARE_BLOBS=1         the score-bar stage's video pass also finds the shots stage's blobs (shots_detect.py)
 # a stage re-runs when one of these ran (or re-ran) in this batch invocation
 DEPENDS = {"precheck": (), "overlay": (), "calibration": (), "detect": ("calibration",),
            "identify": ("overlay", "detect"),
@@ -713,7 +718,9 @@ def task_identify(m: str) -> dict:
             from . import cli, identity
 
             cli.check_inputs("identify", m)
-            doc = identity.run(m, force=True)
+            doc = identity.run(m, force=True, split=identity.split_enabled())
+            if doc.get("pending_end_view"):   # tracker pass on a CPU worker next, then task_identify_end
+                return doc
             tm = doc.get("timing_s") or {}
             out = {k: doc.get(k) for k in ("crops", "windows_scored", "n_reads", "reads_per_team", "device", "dtype",
                                             "peak_vram_gib")}
@@ -729,6 +736,45 @@ def task_identify(m: str) -> dict:
                 pass
             return out
         run_stage_fn("identify", ident, res)
+    return {"stages": res}
+
+
+def gpu_procs_setting() -> int:
+    """FRC_BATCH_GPU_PROCS: how many long-lived GPU processes share the card (default 1; not a number -> 1)."""
+    try:
+        return max(1, int(os.environ.get("FRC_BATCH_GPU_PROCS") or 1))
+    except ValueError:
+        return 1
+
+
+def task_pretrack(m: str) -> dict:
+    """FRC_BATCH_PRETRACK_CPU: identify's in-stage tracker pass on a CPU worker."""
+    res: dict = {}
+    with match_log(m, "identify: tracker pass (CPU worker)"):
+        def pre():
+            from . import identity
+
+            return identity.pretrack_cpu(m)
+        run_stage_fn("pretrack", pre, res)
+    return {"stages": res}
+
+
+def task_identify_end(m: str) -> dict:
+    """FRC_BATCH_PRETRACK_CPU: the end-view part of identify (GPU process), after task_pretrack."""
+    res: dict = {}
+    with match_log(m, "identify: end views"):
+        def end():
+            from . import identity
+
+            doc = identity.run_end(m)
+            tm = doc.get("timing_s") or {}
+            out = {k: doc.get(k) for k in ("crops", "windows_scored", "n_reads", "reads_per_team", "device", "dtype",
+                                            "peak_vram_gib")}
+            out["settings"] = doc.get("settings")
+            out["timing_s"] = {k: tm.get(k) for k in ("total", "model_calls_s", "decode_and_crop",
+                                                      "model_load_s", "end_view_s", "pretrack_s") if k in tm}
+            return out
+        run_stage_fn("identify", end, res)
     return {"stages": res}
 
 
@@ -1291,6 +1337,8 @@ class Runner:
     # ----------------------------------------------------------------- main loop
     def finish(self, kind: str, m: str, result: dict) -> None:
         """A task ended (or died): record it and move the match on."""
+        if self._finish_split(kind, m, result):
+            return
         for s_, rec in list(self.st[m]["stages"].items()):   # marked running but not reported: stopped earlier
             if rec.get("status") == "running" and s_ not in (result.get("stages") or {}):
                 self.st[m]["stages"][s_] = {"status": "not_run", "at": now(),
@@ -1319,6 +1367,52 @@ class Runner:
         else:
             self.phase[m] = "done"
         self.refresh(m)
+
+    def _finish_split(self, kind: str, m: str, result: dict) -> bool:
+        """FRC_BATCH_PRETRACK_CPU: identify in three tasks. True when handled here."""
+        stg = result.get("stages") or {}
+        if kind == "identify":
+            rec = stg.get("identify") or {}
+            if rec.get("status") == "ok" and (rec.get("result") or {}).get("pending_end_view"):
+                self.split_main[m] = rec
+                self.st[m]["stages"]["identify"] = {"status": "running", "at": now(), "note": "main view read; "
+                                                    "tracker pass on a CPU worker, then end views"}
+                save_status(self.st[m])
+                self.phase[m] = "pretrack"
+                self.log(f"{m}: identify main view ok {rec.get('seconds')}s; tracker pass queued (CPU)")
+                self.push(-3, "pretrack", (m,))
+                return True
+            return False
+        if kind == "pretrack":
+            rec = stg.get("pretrack") or {"status": "failed", "error": "no result"}
+            self.split_pre[m] = rec
+            self.log(f"{m}: pretrack finished -> {rec.get('status')} {rec.get('seconds', '')}s")
+            if rec.get("status") == "ok":
+                self.phase[m] = "identify_end"
+                self.st[m]["stages"]["identify"]["note"] = "tracker pass done; end views queued (GPU)"
+                save_status(self.st[m])
+                self.det_q.insert(0, ("identify_end", m))
+                return True
+            fail = dict(rec, error="identify tracker pass (CPU worker) failed: " + str(rec.get("error")))
+            result = {"stages": {"identify": fail}}
+            self.update(m, result)
+            self.after_identify(m)
+            self.refresh(m)
+            return True
+        if kind == "identify_end":
+            rec = stg.get("identify") or {}
+            main, pre = self.split_main.pop(m, {}), self.split_pre.pop(m, {})
+            if rec:
+                rec["split"] = {"main_s": main.get("seconds"), "end_s": rec.get("seconds"),
+                                "pretrack_s": pre.get("seconds")}
+                rec["seconds"] = round((main.get("seconds") or 0) + (rec.get("seconds") or 0), 1)
+            self.update(m, result)
+            self.log(f"{m}: identify finished -> identify {rec.get('status')} {rec.get('seconds', '')}s "
+                     f"(split {rec.get('split')}); verdict {self.st[m].get('verdict')}")
+            self.after_identify(m)
+            self.refresh(m)
+            return True
+        return False
 
     def run(self) -> int:
         import multiprocessing as mp
@@ -1353,8 +1447,11 @@ class Runner:
             return ProcessPoolExecutor(self.a.workers, mp_context=ctx, initializer=_worker_init,
                                        initargs=(cpu_env,), max_tasks_per_child=1)
 
+        gpu_procs = gpu_procs_setting()
+        self.split_main, self.split_pre = {}, {}
+
         def new_det():
-            return ProcessPoolExecutor(1, mp_context=ctx, initializer=_worker_init, initargs=(det_env,))
+            return ProcessPoolExecutor(gpu_procs, mp_context=ctx, initializer=_worker_init, initargs=(det_env,))
 
         self.log(f"batch run: {len(self.matches)} matches ({', '.join(self.events)}), workers {self.a.workers}, "
                  f"until {self.stages[self.until]}, NAS {os.environ.get('FRC_NAS_DIR')}, out {OUT_DIR}, detection "
@@ -1363,7 +1460,9 @@ class Runner:
                                                   if k.startswith("FRC_IDENTITY") or k in ("HF_HOME", "HF_HUB_OFFLINE"))
                     if self.id_on else "")
                  + f"; shots fast paths {_shots_fast_label()}, threads {self.a.threads_per_worker or 'default'}"
-                 + f"; overlay fast {_overlay_fast_label()}")
+                 + f"; overlay fast {_overlay_fast_label()}"
+                 + f"; speed switches: GPU processes {gpu_procs}, " + ", ".join(
+                     f"{k}={os.environ.get(k, '')}" for k in ("FRC_BATCH_PRETRACK_CPU", "FRC_SHARE_BLOBS")))
         cpu, det = new_cpu(), None
         self.det_q = []
         running: dict = {}          # future -> (kind, match)
@@ -1378,20 +1477,22 @@ class Runner:
                 while self.cpu_q and n_cpu < self.a.workers:
                     _, _, kind, args = self.cpu_q.pop(0)
                     m = args[0]
-                    fn = {"pre": task_pre, "autocal": task_autocal, "post": task_post}[kind]
-                    marks = ["calibration"] if kind == "autocal" else list(args[1])
+                    fn = {"pre": task_pre, "autocal": task_autocal, "post": task_post, "pretrack": task_pretrack}[kind]
+                    marks = ["calibration"] if kind == "autocal" else ([] if kind == "pretrack" else list(args[1]))
                     for s_ in marks:
                         self.st[m]["stages"][s_] = {"status": "running", "at": now()}
                     save_status(self.st[m])
                     running[cpu.submit(fn, *args)] = (kind, m)
                     self.log(f"{m}: {kind} started {marks + (['calibration measurement'] if kind == 'pre' and args[2] else [])}")
                     n_cpu += 1
-                if self.det_q and not any(k in GPU_KINDS for k, _ in running.values()):
+                while self.det_q and sum(1 for k, _ in running.values() if k in GPU_KINDS) < gpu_procs:
                     det = det or new_det()
                     gk, m = self.det_q.pop(0)
-                    self.st[m]["stages"][gk] = {"status": "running", "at": now()}
+                    if gk != "identify_end":
+                        self.st[m]["stages"][gk] = {"status": "running", "at": now()}
                     save_status(self.st[m])
                     fut = (det.submit(task_detect, m, self.a.detect_stop) if gk == "detect" else
+                           det.submit(task_identify_end, m) if gk == "identify_end" else
                            det.submit(task_identify, m))
                     running[fut] = (gk, m)
                     self.log(f"{m}: {gk} started")
@@ -1408,13 +1509,18 @@ class Runner:
                         result = f.result()
                     except BrokenProcessPool as e:
                         if kind in GPU_KINDS:
-                            rec = failure_rec(time.time(), e)
-                            rec["error"] = (f"the GPU process died during {kind} (GPU or driver error?); re-run the "
-                                            f"batch to retry")
-                            det.shutdown(wait=False, cancel_futures=True)
+                            # the pool is broken: every GPU task in flight is lost (several with FRC_BATCH_GPU_PROCS)
+                            lost = [(kind, m)] + [running.pop(g) for g, (k2, _) in list(running.items())
+                                                  if k2 in GPU_KINDS]
+                            if det is not None:
+                                det.shutdown(wait=False, cancel_futures=True)
                             det = None
                             det_deaths += 1
-                            self.finish(kind, m, {"stages": {kind: rec}})
+                            for k2, m2 in lost:
+                                rec = failure_rec(time.time(), e)
+                                rec["error"] = (f"the GPU process died during {k2} (GPU or driver error?); re-run "
+                                                f"the batch to retry")
+                                self.finish(k2, m2, {"stages": {("identify" if k2 == "identify_end" else k2): rec}})
                             if det_deaths > self.a.detect_restarts:
                                 for gk, x in self.det_q:
                                     self.st[x]["stages"][gk] = {
@@ -1429,13 +1535,14 @@ class Runner:
                         cpu.shutdown(wait=False, cancel_futures=True)
                         cpu = new_cpu()
                         for k2, m2 in lost:
-                            st_name = {"pre": "overlay", "autocal": "calibration", "post": "track"}[k2]
+                            st_name = {"pre": "overlay", "autocal": "calibration", "post": "track",
+                                       "pretrack": "pretrack"}[k2]
                             rec = failure_rec(time.time(), e)
                             rec["error"] = "a CPU worker process died (out of memory?); re-run the batch to retry"
                             self.finish(k2, m2, {"stages": {st_name: rec}})
                         continue
                     except Exception as e:  # noqa: BLE001
-                        result = {"stages": {kind: failure_rec(time.time(), e)}}
+                        result = {"stages": {{"identify_end": "identify"}.get(kind, kind): failure_rec(time.time(), e)}}
                     self.finish(kind, m, result)
         except (KeyboardInterrupt, Exception) as e:  # noqa: BLE001 - a runner bug must not leave stages "running"
             if isinstance(e, KeyboardInterrupt):
