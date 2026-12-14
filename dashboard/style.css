@@ -1,4 +1,4 @@
-/* FRC Match Replay. Dark theme (video-first); robot and alliance colours come from render.py via field.json. */
+/* FRC Vision Scout. Dark theme (video-first); robot and alliance colours come from render.py via field.json. */
 :root {
   color-scheme: dark;
   --bg: #121316; --surface: #1b1d21; --surface-2: #24272c; --border: #30343b; --grid: #2c2f35;
