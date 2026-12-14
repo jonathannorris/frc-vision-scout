@@ -624,6 +624,11 @@ def run(match_id: str, force: bool = False, **over) -> dict:
     data/work/<match>/identity/window_scores.npz. Returns the auto_reads.json content (without the read list)."""
     cfg.use_match(match_id)
     s = settings(**over)
+    end_skipped = None
+    if s["endview"]:
+        from .layout import has_end_views
+        if not has_end_views(match_id):   # a full-frame camera layout (layout.py): no hub close-ups to read
+            s, end_skipped = dict(s, endview=0), "this broadcast layout has no end-camera views (match.json broadcast)"
     od = out_dir(match_id)
     if not force and all((od / f).exists() for f in OUTPUTS):
         print(f"[identify] skipped: {READS_FILE} exists (use --force)", flush=True)
@@ -680,6 +685,7 @@ def run(match_id: str, force: bool = False, **over) -> dict:
     meta = {"created": time.strftime("%Y-%m-%d %H:%M:%S"), "device": reader.device,
             "dtype": str(reader.dtype).replace("torch.", ""), "crops": int(len(d)), "windows_scored": int(len(items)),
             "selection": sel, **({"cascade": casc} if casc else {}), **({"fast": True} if s["fast"] else {}),
+            **({"end_view_skipped": end_skipped} if end_skipped else {}),
             **({"adapter": reader.adapter_info} if reader.adapter_info else {}),
             **({"end_view": end_meta} if end_meta is not None else {}),
             "timing_s": {"total": round(time.time() - t0, 1), "decode_and_crop": round(t_crop, 1),

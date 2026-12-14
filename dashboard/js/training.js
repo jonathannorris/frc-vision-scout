@@ -5,6 +5,7 @@
 // the JPEGs data/library/<event>/<team>/<match>_f<frame>.jpg (?v=<hash of the file>). Metres in the data, feet here.
 // Review marks (looks right / wrong robot / unclear) stay in this browser (localStorage, every access guarded); the
 // page never sends them anywhere. "Copy" / "Download" produce a small CSV: file,event,team,mark,marked_at.
+// "All look right" beside a team marks that team's photos shown here that have no mark yet; marks already set stay.
 import { loadJSON, esc, fmtFt, fmtFtps, fmtVideoTime } from "./data.js";
 import { teamLink, nickname, TBA } from "./tba.js";
 
@@ -231,9 +232,16 @@ export class TrainingView {
   teamBlock(t, ph) {
     const nk = nickname(t.team, this.ek), n = t.photos.length;
     const head = `<h3>${teamLink(t.team, this.ek)}${nk ? ` <span class="nk">${esc(nk)}</span>` : ""}
-      <span class="dim small">${n ? `${n} photo${n === 1 ? "" : "s"}` : "no photo"}${n && ph.length !== n ? `, ${ph.length} shown` : ""}</span></h3>`;
+      <span class="dim small">${n ? `${n} photo${n === 1 ? "" : "s"}` : "no photo"}${n && ph.length !== n ? `, ${ph.length} shown` : ""}</span>${ph.length ? this.allOkBtn(t.team, ph) : ""}</h3>`;
     if (!n) return `<section class="lib-team empty">${head}<p class="dim small">No photo of this team at this event in the library yet.</p></section>`;
     return `<section class="lib-team">${head}<div class="lib-grid">${ph.map((p) => this.card(p, t.team)).join("")}</div></section>`;
+  }
+
+  // one press marks every photo of this team shown here that has no mark yet as "looks right"
+  allOkBtn(team, ph) {
+    const left = ph.filter((p) => !this.marks.get(p.file)).length;
+    const tip = `Mark the photos of team ${team} shown here that you have not marked yet as looks right`;
+    return `<button type="button" class="tbtn text lib-allok" data-allok="${esc(team)}" title="${esc(tip)}" aria-label="${esc(tip)}"${left ? "" : " disabled"}>All look right</button>`;
   }
 
   img(p, cls = "") {
@@ -282,19 +290,35 @@ export class TrainingView {
   }
 
   onClick(e) {
+    const all = e.target.closest("button[data-allok]");
+    if (all) {
+      const sec = all.closest("section.lib-team");
+      for (const fig of sec.querySelectorAll("figure[data-file]")) {
+        if (!this.marks.get(fig.dataset.file)) this.setMark(fig, "ok");
+      }
+      all.disabled = true;
+      this.drawReviewBar();
+      return;
+    }
     const b = e.target.closest("button[data-mark]");
     if (!b) return;
-    const fig = b.closest("figure[data-file]"), file = fig.dataset.file, k = b.dataset.mark;
-    const cur = this.marks.get(file);
-    const next = cur && cur.mark === k ? null : k;   // pressing the lit button again clears the mark
-    this.marks.set(file, next, fig.dataset.team, this.ek);
+    const fig = b.closest("figure[data-file]"), k = b.dataset.mark;
+    const cur = this.marks.get(fig.dataset.file);
+    this.setMark(fig, cur && cur.mark === k ? null : k);   // pressing the lit button again clears the mark
+    const sec = fig.closest("section.lib-team"), allBtn = sec && sec.querySelector("button[data-allok]");
+    if (allBtn) allBtn.disabled = ![...sec.querySelectorAll("figure[data-file]")].some((f) => !this.marks.get(f.dataset.file));
+    this.drawReviewBar();
+  }
+
+  // set or clear (next = null) one photo's mark and bring its card up to date
+  setMark(fig, next) {
+    this.marks.set(fig.dataset.file, next, fig.dataset.team, this.ek);
     for (const x of fig.querySelectorAll("button[data-mark]")) {
       const on = x.dataset.mark === next;
       x.classList.toggle("on", on); x.setAttribute("aria-pressed", on ? "true" : "false");
     }
     fig.classList.remove("mk-ok", "mk-wrong", "mk-unclear");
     if (next) fig.classList.add(`mk-${next}`);
-    this.drawReviewBar();
   }
 
   // ---------------------------------------------------------------- my review: count, copy, download, clear

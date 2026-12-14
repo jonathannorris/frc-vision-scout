@@ -142,16 +142,16 @@ class App {
   }
 
   // ---------------------------------------------------------------- list pages (light files only)
-  async showEventsHome() { this.setView("events"); document.title = "FRC Match Replay"; await this.eventsView.show(); }
-  async showEvent(ek, tab) { this.setView("event"); await this.eventView.show(ek, tab); document.title = `${$("view-event").querySelector("h1")?.textContent || ek} · FRC Match Replay`; }
-  async showTeamList() { this.setView("teamlist"); document.title = "Teams · FRC Match Replay"; await this.teamList.show(); }
-  async showTraining(ek) { this.setView("training"); document.title = "Training data: robot photos · FRC Match Replay"; await this.training.show(ek); }
+  async showEventsHome() { this.setView("events"); document.title = "FRC Vision Scout"; await this.eventsView.show(); }
+  async showEvent(ek, tab) { this.setView("event"); await this.eventView.show(ek, tab); document.title = `${$("view-event").querySelector("h1")?.textContent || ek} · FRC Vision Scout`; }
+  async showTeamList() { this.setView("teamlist"); document.title = "Teams · FRC Vision Scout"; await this.teamList.show(); }
+  async showTraining(ek) { this.setView("training"); document.title = "Training data: robot photos · FRC Vision Scout"; await this.training.show(ek); }
 
   async showTeamPage(team, tab) {
     const has = !!(team && this.index.teams[team]);
     if (!team) { location.replace("#/teams"); return; }
     this.team = team;
-    document.title = `Team ${team} · FRC Match Replay`;
+    document.title = `Team ${team} · FRC Vision Scout`;
     if (tab !== "matches" && !has) tab = "matches";
     if (tab === "matches") { this.setView("team"); teamHeader(this, team, "matches"); await this.teamView.show(team); }
     else if (tab === "compare") { this.setView("compare"); teamHeader(this, team, "compare"); await this.showTeams(); }
@@ -165,7 +165,7 @@ class App {
       return;
     }
     const m = this.matchById.get(id);
-    document.title = `${m.tba_label || id} · FRC Match Replay`;
+    document.title = `${m.tba_label || id} · FRC Vision Scout`;
     matchHeader(this, id, tab); // light (index + TBA file); shown by setView once the match's files have loaded
     if (tab === "robots") await this.showRobots(id);
     else if (tab === "auto") await this.showAuto(id, frame);

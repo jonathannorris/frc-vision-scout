@@ -75,7 +75,8 @@ No photo has been approved by a person, and the page says so.
   without internal experiment or step names. The data keep the full note.
   Filters: event, team (number or nickname), status, my marks (and source, when the library has more than one).
 - Review without a server: three buttons per photo (Looks right, Wrong robot, Unclear; pressing the lit one again
-  clears it). Marks are kept only in this browser (`localStorage` key `frc.training.review.v1`, every access in
+  clears it), and an "All look right" button beside each team that marks that team's photos shown on the page
+  that have no mark yet (marks already set stay). Marks are kept only in this browser (`localStorage` key `frc.training.review.v1`, every access in
   try/catch; with storage blocked the page still works and says the marks last only until the page is left). The
   count is shown with "Copy my review" / "Download my review" (CSV `file,event,team,mark,marked_at`, mark =
   `looks_right|wrong_robot|unclear`; `file` is the library's own photo path, the same key as the approvals file) and
