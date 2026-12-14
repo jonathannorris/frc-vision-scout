@@ -21,7 +21,7 @@ enlarged: the frames are full size so the numbers can be read where the video al
 
 Reads data/out/<match>/ (tracks.csv, detections.csv, overlay_summary.json, identities.json) and the match video
 (config.video_path: data/videos or the read-only archive named by FRC_NAS_DIR). Each frame is decoded on its own with
-ffmpeg (accurate seek; no whole-video decoding). Writes JPEGs and <match>_<alliance>_stills.json (the frames, why
+the pipeline's video.read_frame (one seek per frame, OpenCV; no whole-video decoding). Writes JPEGs and <match>_<alliance>_stills.json (the frames, why
 each was chosen, detection counts, slots and teams) into --out (default data/work/<match>/noshow_stills/).
 
 The routine for judging the stills and recording the result is in docs/pipeline.md ("Checking a possible no-show
@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -76,18 +75,6 @@ def pick_frames(count: dict, m_start: int, m_end: int, fps: float, n_spread: int
     return sorted(set(out))
 
 
-def grab(video: Path, t: float, w: int = 1920, h: int = 1080):
-    """one decoded frame at time t (seconds) as a BGR array; ffmpeg seeks to the keyframe and decodes forward"""
-    import numpy as np
-
-    cmd = ["ffmpeg", "-v", "error", "-threads", "1", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1",
-           "-vf", f"scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-    b = subprocess.run(cmd, capture_output=True, check=True).stdout
-    if len(b) < w * h * 3:
-        raise RuntimeError(f"no frame decoded at {t:.3f} s")
-    return np.frombuffer(b[: w * h * 3], np.uint8).reshape(h, w, 3).copy()
-
-
 def _ids(out: Path) -> dict:
     try:
         return json.loads((out / "identities.json").read_text())
@@ -101,6 +88,7 @@ def make_stills(match_id: str, alliance: str, dest: Path | None = None, n_spread
     import pandas as pd
 
     from . import config as cfg
+    from .video import read_frame
 
     od = cfg.out_dir(match_id)
     dest = Path(dest) if dest else cfg.work_dir(match_id) / "noshow_stills"
@@ -131,7 +119,9 @@ def make_stills(match_id: str, alliance: str, dest: Path | None = None, n_spread
                 "stills": []}
     for k, (f, why) in enumerate(picks, 1):
         t = f / fps
-        img = grab(video, t)
+        img = read_frame(match_id, int(f))
+        if img.shape[:2] != (1080, 1920):
+            img = cv2.resize(img, (1920, 1080))
         dd = det[det.frame == f].sort_values("x0")
         for j, r in enumerate(dd.itertuples(), 1):
             cx, cy = int((r.x0 + r.x1) / 2), int((r.y0 + r.y1) / 2)
