@@ -21,10 +21,23 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import field_model as FM
 import synth_camera as SC
 
 SS = 4          # sub-pixels per pixel, each way
 MIN_SIDE = 6.0  # pixels: a tag smaller than this is left as rendered
+
+
+def true_corners(quad: dict) -> np.ndarray:
+    """The printed tag's corners where the field drawings put them. The rendered quad stands a few millimetres proud
+    of its surface so that it shows; seen at a slant from a close camera that is most of a pixel (North Bay: every
+    tag 0.7 px off the camera model, one way for tags facing one way, the other for the rest)."""
+    c = np.array(quad["corners"], float)                                     # tl, tr, br, bl
+    tid = int(quad["name"][3:])
+    if tid not in FM.G.TAGS:
+        return c
+    x, y, z, _yaw = FM.G.TAGS[tid]
+    return c + (np.array([x, y, z]) - c.mean(axis=0))
 
 
 def plan(job: dict, job_dir: Path, cam: dict, size) -> list[dict]:
@@ -34,7 +47,7 @@ def plan(job: dict, job_dir: Path, cam: dict, size) -> list[dict]:
     for s in job["static"]:
         if s.get("kind") != "quad" or not s.get("image") or not re.fullmatch(r"tag\d+", s.get("name", "")):
             continue                                                         # the printed graphics are quads too
-        uv = SC.project(cam, np.array(s["corners"], float))                 # tl, tr, br, bl as seen from the front
+        uv = SC.project(cam, true_corners(s))                               # tl, tr, br, bl as seen from the front
         if not np.isfinite(uv).all():
             continue
         area2 = sum(uv[i, 0] * uv[(i + 1) % 4, 1] - uv[(i + 1) % 4, 0] * uv[i, 1] for i in range(4))
