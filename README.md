@@ -135,6 +135,9 @@ Honest limits:
 - **Per-robot fuel** is an estimate with a range. It agrees with Statbotics fuel ratings at 0.94 over 334
   team-events, but squeezes teams together (weak teams credited a few balls too many, strong teams a few too few).
   There are no labelled shots away from the development matches to check it against.
+  The range allows for launches the software did not see (since 14 Dec 2026): on the one simulated match with
+  exact answers the true count is inside it for 6 of 6 robots, and that match was also used to set the rule.
+  The matches on the site still carry the older, narrower ranges until they are processed again.
 - **Coverage**: 75 of the 827 official matches at these events are not on the site. Among them, 27 Durham and
   Humber matches are processed but held back (26 use a full-frame broadcast layout that gives almost no bumper
   reads, one has a likely no-show), and 11 more from those events cannot be read at all (no score bar, or a feed
