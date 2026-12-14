@@ -27,6 +27,8 @@ A shorter illustrated explainer is `explainer.html` in this folder, published as
   a low residual alone does not prove a good fit. No real video can show that, because the true camera is never known.
 - **A whole match renders in 75 minutes** on the home PC (Cycles on the card, 0.88 s a frame with the mask, section 8,
   "Render speed"), and in 66 minutes on a rented RTX 4090 with the new robots and surroundings (0.75 s a frame).
+  The whole broadcast frame (field view, mask, both hub views, moving people) took 2 h 55 min on a rented RTX 4080
+  (2.1 s a frame for the four pictures) and cost $0.99 with setup and the copy back.
 - **Not measured:** any score on the current scene (FIRST's CAD, photo-library robots); detector results at fewer samples; bumper-number reading
   on rendered numbers; the launch finder on rendered balls; whether a detector trained on simulated frames finds real
   robots; EEVEE in stock Blender; Baku on the Mac.
@@ -780,7 +782,7 @@ the gym.
 ### The whole broadcast frame: hub views, bars, the hall, and people rebuilt
 
 Asked for on 13 December: people and referees that look more real, and the bottom half of the broadcast in the
-video. Status: three single test frames rendered on the PC and sent to the owner; no clip or whole match yet.
+video. Status: one whole match rendered this way on 14 December ("The whole match, fourth render", below).
 
 **The frame.** The broadcast is 1920 x 1080: the field view on top (1920 x 540, unchanged), under it the red hub's
 view on the left and the blue hub's on the right, each 955 x 535 inside a 5-pixel border in its alliance's colour,
@@ -861,7 +863,38 @@ in stills: a still had no keys either side of it for the motion blur; stills now
 Limits of the motion: no one sits down, stands up, cheers, claps, carries anything or reacts to the match; drive
 teams do not follow their own robot; walkers keep to straight lines and can pass through one another or through a
 standing person; turning on the spot pivots the feet; hands do not work controls; the far crowd is still; the
-camera operator is not drawn. No whole match or clip has been rendered with moving people.
+camera operator is not drawn.
+
+**The whole match, fourth render: the whole broadcast frame with moving people (14 December).** The owner asked for
+a full match on the most cost-efficient rented machine. Job `cmp2_qm75_v4`: the same match and frames as the third
+render (2026oncmp2_qm75, source frames 248 to 5190, 4,943 frames), now with the two hub views, the bars, the hall
+and moving people (377 pieces, 230,205 keys); the job file is 81 MB. Machine: an RTX 4080 with a Core i7-13700KF at
+$0.247 an hour with disk, picked over cheaper-per-hour hosts because those charged about 5 cents a GB for traffic,
+which on 11 GB of frames costs more than the render. OptiX was checked on the card first, and a 60-frame trial of
+every pass was run before the long one (`frame_range` in the params). Settings as before (8 samples, two-thirds
+size). Measured, one run: 2,218 objects, scene build 153 s, then 0.68 s a field picture, 0.52 s a mask, 0.48 s the
+red hub view and 0.41 s the blue, 2.08 s a frame in all, 2 h 55 min (10,496 s), 168 animation runs per pass, no
+renderer notes, 11 GB of raw frames (19,773 files). The mask is slower than on the third render's machine (0.29 s);
+different card, processor and scene, so not a like-for-like comparison.
+
+Two things went wrong and were worked round:
+
+- Baku refuses to read a file over 64 MB from a script (`script_max_source_bytes`), and the job is now 81 MB. Raised
+  for the session with `ba --session <name> config.set --script_max_source_bytes 268435456` after the daemon starts.
+- The copy back to the NAS crawled at about 0.5 MB/s on the large pictures while a `du` and several `ls` of the same
+  NAS folder were running from this Mac. Pulling the last 748 pictures to the Mac's own disk took 21 s, and the NAS
+  took them in 24 s once nothing else was listing the folder. That cost about 45 minutes of rental. Lesson: do not
+  list or measure the destination folder while a copy is writing to it.
+
+The machine was rented for 3 h 52 min and cost $0.99; all 19,773 files were checked by checksum on the NAS before it
+was destroyed. They sit under `synthetic_20261212/cmp2_qm75_v4/render_match720v4` beside the job file as rendered.
+`finish.py` took 34 minutes on the Mac (2,051 s): 4,943 field frames, `truth.json` (241 MB), `broadcast.mp4`
+(1920 x 1080, 2 min 45 s, 50 MB), `broadcast_1280w.mp4` (1280 x 720, 27 MB), `frames.mp4` and `frames_1280w.mp4`
+(the field view alone). In the truth, all six robots have visible pixels in 4,705 of the 4,943 frames (4,709 with
+still people in the third render) and at least five in every frame. Checked by Claude on four frames cut from the
+video (3 s, 40 s, 100 s and 150 s in): bars, both hub views and the hall are there and the people stand in
+different places. Not checked: the video watched through from start to end; `score.py` has not been run on it, and
+no detector has been scored on it. The bottom views still have no mask or truth.
 
 **Not done:** no mask or truth for the bottom views; FIRST's and sponsors' marks and team avatars in
 the bars are plain words and numbers; the real cameras' softness, glare and exposure are not imitated; only the
@@ -889,7 +922,7 @@ championship's bottom cameras and hall are laid out; a whole match has not been 
   about the team signs, timer or stack lights; the top rail's 15 holes at 4 in agree with the Field Manual's "8th hole
   from either side" for the stack light.
 - People near the field move in set ways ("People who move", above); the far crowd is still. The bottom hub views,
-  the bars and moving people exist as test frames only: no clip or whole match has been rendered with them.
+  the bars and moving people have been rendered for one whole match (the fourth render); nothing has been scored on it.
 - EEVEE's shadow buffer still overflows, so some shadows are missing. Cycles does not have this problem.
 - Headings are still invented, so a robot's mechanisms may face the wrong way.
 

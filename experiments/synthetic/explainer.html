@@ -102,7 +102,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 <section>
   <div class="tiles">
     <div class="tile"><b>4,943</b><span>frames in the first whole match rendered</span></div>
-    <div class="tile"><b>75 min</b><span>to render that 2 min 45 s match on the home PC; 66 min on a rented card</span></div>
+    <div class="tile"><b>75 min</b><span>to render that 2 min 45 s match on the home PC; 66 min on a rented card; 2 h 55 min with the hub views and moving people</span></div>
     <div class="tile"><b>0.88 s</b><span>per frame, picture and mask together</span></div>
     <div class="tile"><b>2.57 s</b><span>per frame before the setup was fixed</span></div>
   </div>
@@ -223,6 +223,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <tr><td>Test stills of the new surroundings, half size (rented RTX 4090)</td><td class="n">12</td><td>Cycles, 16 samples</td><td class="n">about 45 s a set</td></tr>
         <tr><td>Test stills of the new robots, full size (rented RTX 4080 Super)</td><td class="n">10</td><td>Cycles, 16 samples</td><td class="n">about 75 s a set</td></tr>
         <tr><td>The same match, new robots and arena surroundings (rented RTX 4090)</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">66 min</td></tr>
+        <tr><td>The same match as the whole broadcast frame: field view, mask, two hub views, moving people (rented RTX 4080)</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">2 h 55 min</td></tr>
       </tbody>
     </table>
   </div>
@@ -261,7 +262,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>See-through surfaces in the truth.</b> The mask pass treats nets and clear panels as solid, so a ball behind the hub net is recorded as hidden. Whether that is wanted is the owner's call.</li>
     <li><b>New robots, rendered for a whole match.</b> The owner approved single frames and the championship match was rendered with the rebuilt robots. Compared by the agent: three of the nine teams with photos are now close in kind and colour; the others are the right kind of machine but the real ones are darker and more tightly packed. The new robots cost no extra render time on the stills. Nothing on a robot moves, and no detector has been scored on them.</li>
     <li><b>Robot headings are invented</b>, so a robot's mechanisms may face the wrong way.</li>
-    <li><b>Whole broadcast frame and moving people, test frames only.</b> Single frames with the bottom views, bars, hall and moving people were rendered on the home PC and sent to the owner. No clip or whole match has been rendered with them yet.</li>
+    <li><b>Whole broadcast frame and moving people: one whole match rendered.</b> On 14 December the match was rendered again as the full 1920 by 1080 broadcast frame (field view, both hub views, bars, hall, moving people) on a rented RTX 4080: 4,943 frames in 2 hours 55 minutes, about 2.1 seconds a frame for the four pictures, $0.99 in all. Nothing has been scored on it yet, and the hub views have no truth.</li>
     <li><b>People's motion is simple.</b> Nobody sits down, stands up, cheers or reacts to the match; walkers keep to straight lines and can pass through one another; the far crowd is still.</li>
     <li><b>Not drawn:</b> logos and team avatars in the bars, the camera operator, and the hub lights' warning pulse.</li>
     <li><b>Faster still, untried:</b> taking the mask from the picture render, and hardware ray tracing on the AMD card, which needs a download the owner has not been asked about.</li>
