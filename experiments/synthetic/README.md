@@ -1039,7 +1039,84 @@ stored qm27 fit; no pre-roll, results screen or camera cuts; clean flat lighting
 from two stills).
 
 So the simulated match already does its job for identity, position and launch finding: it gives error figures no
-real match can. None of the five items above is fixed yet.
+real match can. Four of the five items are fixed for the next renders (next section); the fifth match's own files
+are unchanged.
+
+### Four of the test's five flaws fixed (14 December)
+
+The owner approved fixing items 1, 3, 4 and 5 before more matches are made; the hub views (item 2) are left for a
+later pass. All four are in the build and finishing scripts, checked on the Mac and on four single frames rendered on
+the home PC's card. Nothing was rented, and no whole match has been rendered with them yet. The job with the fixes is
+`data/work/synth_20261212/cmp2_qm75_v6` (same match, same camera, same seed).
+
+**1. The score bar reads right (`broadcast.py`, `bar_check.py`).** The numbers the pipeline reads are now drawn to
+fit the reader's own digit templates: font, digit height and centre line per cell (score 37.8 px, clock 31.1, fuel
+18.2, shift 16.5 and 14.4, team numbers 14.0), with the slash and colon drawn as shapes fitted to the templates.
+`bar_check.py` draws the bar and reads it back with the pipeline's reader (`frc_vision_scout.overlay`, imported, not
+changed):
+
+| Check | Frames | Result |
+|---|---|---|
+| Drawn bar, random values | 400 | every cell right in every frame; team numbers 2,398 of 2,400 |
+| The same through JPEG quality 50 | 400 | every cell right |
+| The sixth job's own values, through H.264 (crf 23), every 10th frame | 495 | score, clock and fuel cells 495 of 495; shift cells 422 of 422 (the rest show no shift); team numbers 2,970 of 2,970 |
+
+In the fifth match the reader got the fuel counters right and the large digits wrong (5 read as 6, 3 as 8), and read
+one of six team numbers. The bar is drawn at the finishing step, so this needs no new render.
+
+**3. Robots drive like robots (`contact_sim.py`).** A robot used to chase its exported track at up to 20 ft/s with no
+limit on how hard it could start or stop, so a jump in the track became a dash. Now it follows the track's own
+velocity plus a pull toward the track, within a top speed of 14.8 ft/s (4.5 m/s) and an acceleration of 23 ft/s2
+(7 m/s2), and a push from another robot or a structure sets its velocity. Rebuilt job against the fifth, from
+`truth3d.json` (n 4,943 frames a robot):
+
+| Robot | Top speed, fifth | Top speed, sixth | Frames over 17 ft/s, fifth | sixth |
+|---|---|---|---|---|
+| R1 10554 | 28.1 ft/s | 14.8 | 148 | 0 |
+| R2 2852 | 29.2 | 14.8 | 45 | 0 |
+| R3 8089 | 26.7 | 14.8 | 17 | 0 |
+| B1 2935 | 28.2 | 17.1 | 101 | 0 |
+| B2 610 | 47.8 | 14.8 | 94 | 0 |
+| B3 9098 | 27.2 | 14.8 | 37 | 0 |
+
+The 95th percentile is unchanged (8 to 11 ft/s). B1's 17.1 ft/s is one frame of being pushed. Contact still moves a
+robot at once: the 99th percentile of frame-to-frame acceleration is 41 to 75 ft/s2 (it was 92 to 345), the largest
+246 to 433 ft/s2 (a robot stopped by a hub or wall in one frame). Where the exported track jumps across the field the
+robot now takes seconds to get there, so it is away from its track meanwhile: up to 33 ft for 10554, 10 to 22 ft for
+the others. Because shooting depends on where a robot is and how fast, the sixth job's scoring differs from the
+fifth's: 837 launches (824 by robots, 13 human-player throws), 751 robot shots at a hub, 517 scored, 234 missed, 73
+passes; red hub 217 balls (214 counted), blue 301 (292 counted).
+
+**4. Field tags decode (`tag_redraw.py`, `finish.py --tags`).** Cause: the match is rendered at two-thirds size and
+bent to the lens, which leaves a hub tag about 14 pixels across, 1.2 rendered pixels to a tag cell. The pipeline's
+tag finder reads four hub tags (2, 11, 21, 24) in each of six frames of the real qm27 video, 15 to 17 pixels across,
+and none in twelve frames of the fifth simulated match, nor in the raw render. Rendering at full size would double
+the render time for a few hundred pixels. Instead the finishing step redraws each tag from its own image at the place
+the known camera puts it, with black and white taken from the rendered tag and only where the mask shows the tag, so
+whatever stands in front still hides it. For that, tags now have their own colour in the mask (mid grey, `id_colors`
+`tag`, `idkey` on the tag's quad). Checked by Claude:
+
+- Four frames of the sixth job rendered on the home PC (video frames 400, 1,931, 2,495, 3,071): the pipeline's finder
+  decodes tags 2, 11, 21 and 24 in all four, each centre within 0.3 px of the stored qm27 camera model (the reuse
+  check allows 2 px). 43 of 44 tag views were redrawn (11 tags face the camera; one was mostly hidden in one frame).
+- A pretend robot painted into the mask over half of a tag: no pixel under it changed; over the whole tag: nothing
+  redrawn.
+- The fifth match's existing frames, redrawn without a mask as a trial only (not saved): four tags decode in six of
+  six frames.
+
+Not measured: the pipeline's whole reuse check on a simulated video with the fix (it needs a rendered clip), and the
+image-shift figure (1.60 px in the test), which this does not change. The seven smaller tags on the walls (6 to 9
+pixels across) are redrawn too but did not decode in these frames. `finish.py --tags always` redraws on an older
+render whose mask has no tag colour: a tag then shows wherever the mask has no robot or ball, so it shows through a
+person in front of it.
+
+**5. Human-player throws have a launch point (`build_job.py`).** `launch_xy` and `launch_height_m` (1.8 m) are now in
+every replayed throw's record: 13 of 13 in the sixth job, and no launch is left without one (the fifth had 13
+without).
+
+Not done: the fifth match's videos still carry the old bar and unreadable tags. Finishing it again from its kept
+render would fix both without a new render (about 36 minutes on the Mac); its robot speeds and throw records would
+need a new render.
 
 ### Baku 0.6.1: the released build on both kinds of card (14 December)
 
@@ -1081,7 +1158,9 @@ beside the 0.5.1 kit.
   12-frame animation run also went through `ba.render.sequence` on HIP: 1.51 s a picture, 0.61 s a mask, 1.04 s a
   hub view, first-call costs included.
 - **The rebuilt library (`~/frc-synth/baku-build`, 11 GB, and `ba-hip`) is no longer needed** for anything measured
-  here. It is still on the PC until the owner says to delete it. The AMD runtime (`~/frc-synth/tools/rocm-10.2.0`,
+  here. The owner said to delete it on 14 December: both are gone, and the PC has the 11 GB back. Its build script,
+  build log, source change and wrapper are kept on the NAS (`synthetic_20261212/vast_kit/baku_hip_rebuild_record/`).
+  The AMD runtime (`~/frc-synth/tools/rocm-10.2.0`,
   11 GB) has to stay: the released build loads it.
 
 Not measured: a whole clip on the PC with 0.6.1 (full renders go to rented machines); 0.6.1 with four sessions at
@@ -1201,7 +1280,8 @@ Blender 4.5.9 on the PC (1.2 GB) should be removed now that Baku does the work.
 J=data/work/synth_20261212/spike1
 uv run python experiments/synthetic/build_job.py --match 2026onwat_qm22 --stills 24 --out $J
 uv run python experiments/synthetic/cv_render.py --job $J --mode full
-uv run python experiments/synthetic/finish.py --job $J --render render_cvflat_full
+uv run python experiments/synthetic/finish.py --job $J --render render_cvflat_full   # --tags auto|always|never
+uv run python experiments/synthetic/bar_check.py --job $J --step 10                  # the bar, read by the pipeline's reader
 uv run python experiments/synthetic/score.py --frames $J/render_cvflat_full/final --picks none
 # Baku on the PC, EEVEE on the graphics card (both refuse when a game is running there):
 uv run python experiments/synthetic/build_job.py --match 2026onwat_qm22 --clip 278:880 --out data/work/synth_20261212/auto1

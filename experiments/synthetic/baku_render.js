@@ -410,14 +410,14 @@ function build() {
     register(ob, role, idkey ?? 'ball', MATS[mat]);
     return ob;
   }
-  function addQuad(name, corners, mat, role) {
+  function addQuad(name, corners, mat, role, idkey) {
     const m = meshFrom(name, corners, [[3, 2, 1, 0]]);        // bl, br, tr, tl: counter-clockwise from the front
     const uv = m.uv_layers.new({name: 'uv'});
     const uvs = [[0, 0], [1, 0], [1, 1], [0, 1]];
     for (let i = 0; i < 4; i++) uv.data[i].uv = uvs[i];
     const ob = D.objects.new(name, m);
     col.objects.link(ob);
-    register(ob, role, null, mat);
+    register(ob, role, idkey ?? null, mat);
     return ob;
   }
   // any solid given as corner points and faces. opts.smooth: rounded shading (people); opts.instance: a second user
@@ -463,7 +463,7 @@ function build() {
   const cadInfo = JOB.cad && P.cad ? importCad(JOB.cad, col, MATS) : null;
   for (const s of JOB.static) {
     if (s.kind === 'box') addBox(s.name, s.loc, s.size, s.yaw ?? 0.0, s.mat, s.role);
-    else if (s.kind === 'quad') addQuad(s.name, s.corners, s.image ? imageMaterial(s.name, `${P.job_dir}/tags/${s.image}`) : MATS[s.mat], s.role);
+    else if (s.kind === 'quad') addQuad(s.name, s.corners, s.image ? imageMaterial(s.name, `${P.job_dir}/tags/${s.image}`) : MATS[s.mat], s.role, s.idkey);
     else if (s.kind === 'mesh') addMesh(s.name, s.verts, s.faces, s.mat, s.role, null, null, s);
     else if (s.kind === 'ball') addBall(s.name, s.loc, s.r, s.mat, s.role, 'none');
     else if (s.kind === 'text') addText(s.name, s.body, s.height, s.matrix, s.mat, s.role, null, null);

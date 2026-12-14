@@ -2,7 +2,8 @@
 
 The real tracks are measurements: they jitter, they place a raised robot too far from the camera, and two tracks can
 overlap. Drawn as they are, bumpers pass through hubs and through each other. Here each robot chases its track
-position at up to a top speed, and after every step anything overlapping is pushed apart along the shortest way out:
+position within a top speed and a top acceleration, and after every step anything overlapping is pushed apart along
+the shortest way out:
 a robot against a robot (each moves half), a robot against a structure or the field's edge (only the robot moves).
 So a robot whose track runs into a hub presses against the hub and slides along it, and two robots whose tracks
 cross shove past each other bumper to bumper.
@@ -19,7 +20,8 @@ import numpy as np
 
 import field_model as FM
 
-VMAX = 6.0          # m/s, the fastest a robot may move to catch up with its track (about 20 ft/s)
+VMAX = 4.5          # m/s, the fastest a robot may move (about 15 ft/s); the real match's 95th percentile is 8 to 10 ft/s
+AMAX = 7.0          # m/s2, the hardest it may speed up, slow down or turn its motion
 GAP = 0.004         # m, left between surfaces after pushing apart
 ITER = 8
 
@@ -140,7 +142,8 @@ def resolve(tracks, outer, fps, i1=None):
     half = {s: outer[s] / 2 for s in slots}
     X = {s: np.array(tracks[s][0], float).copy() for s in slots}
     Y = {s: np.array(tracks[s][1], float).copy() for s in slots}
-    step = VMAX / fps
+    V = {s: [0.0, 0.0] for s in slots}
+    dv_max = AMAX / fps
     before, after, pushes = {}, {}, 0
     P = {s: [float(X[s][0]), float(Y[s][0])] for s in slots}
     for i in range(i1 + 1):
@@ -149,18 +152,46 @@ def resolve(tracks, outer, fps, i1=None):
         for k in overlaps(raw, yaw, half, boxes, field):
             before[k] = before.get(k, 0) + 1
         for s in slots:
-            dx, dy = raw[s][0] - P[s][0], raw[s][1] - P[s][1]
+            if i == 0:
+                P[s] = list(raw[s])
+                continue
+            # Drive like a robot, not like the track. The exported tracks jump where the tracker swapped or lost a
+            # robot, and a robot drawn at 20 ft/s or more to catch up is not a robot (the fifth match's blind test).
+            # Wanted velocity: the track's own (a jump's spike cut to the top speed) plus a pull toward the track that
+            # can still stop in time; then no more change of velocity in one frame than the acceleration allows.
+            ux, uy = (raw[s][0] - float(tracks[s][0][i - 1])) * fps, (raw[s][1] - float(tracks[s][1][i - 1])) * fps
+            u = math.hypot(ux, uy)
+            if u > VMAX:
+                ux, uy = ux * VMAX / u, uy * VMAX / u
+            dx, dy = float(tracks[s][0][i - 1]) - P[s][0], float(tracks[s][1][i - 1]) - P[s][1]   # how far behind it was
             d = math.hypot(dx, dy)
-            f = 1.0 if d <= step or i == 0 else step / d
-            P[s][0] += dx * f
-            P[s][1] += dy * f
+            if d > 1e-9:
+                pull = min(d * fps, math.sqrt(2 * 0.8 * AMAX * d))
+                ux, uy = ux + dx / d * pull, uy + dy / d * pull
+            u = math.hypot(ux, uy)
+            if u > VMAX:
+                ux, uy = ux * VMAX / u, uy * VMAX / u
+            ax, ay = ux - V[s][0], uy - V[s][1]
+            a_ = math.hypot(ax, ay)
+            if a_ > dv_max:
+                ax, ay = ax * dv_max / a_, ay * dv_max / a_
+            V[s][0] += ax
+            V[s][1] += ay
+            P[s][0] += V[s][0] / fps
+            P[s][1] += V[s][1] / fps
         pushes += _settle(P, yaw, half, boxes, field)
+        if i:                                     # what a robot was pushed or held back by is part of its motion
+            for s in slots:
+                vx, vy = (P[s][0] - X[s][i - 1]) * fps, (P[s][1] - Y[s][i - 1]) * fps
+                v = math.hypot(vx, vy)
+                V[s] = [vx, vy] if v <= VMAX else [vx * VMAX / v, vy * VMAX / v]
         for k in overlaps(P, yaw, half, boxes, field):
             after[k] = after.get(k, 0) + 1
         for s in slots:
             X[s][i], Y[s][i] = P[s]
     moved = {s: float(np.hypot(X[s][:i1 + 1] - np.asarray(tracks[s][0])[:i1 + 1],
                                Y[s][:i1 + 1] - np.asarray(tracks[s][1])[:i1 + 1]).max()) for s in slots}
-    report = dict(frames=i1 + 1, pushes=pushes, overlap_frames_before={f"{a}/{b}": c for (a, b), c in sorted(before.items())},
+    top = {s: float((np.hypot(np.diff(X[s][:i1 + 1]), np.diff(Y[s][:i1 + 1])) * fps).max()) for s in slots}
+    report = dict(frames=i1 + 1, pushes=pushes, top_speed_mps=top, limits=dict(vmax_mps=VMAX, amax_mps2=AMAX), overlap_frames_before={f"{a}/{b}": c for (a, b), c in sorted(before.items())},
                   overlap_frames_after={f"{a}/{b}": c for (a, b), c in sorted(after.items())}, max_moved_m=moved)
     return {s: (X[s], Y[s]) for s in slots}, report

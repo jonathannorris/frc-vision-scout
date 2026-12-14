@@ -576,7 +576,8 @@ def tags(tag_dir: Path):
             return [(cc + h * left + h * up).tolist(), (cc - h * left + h * up).tolist(),
                     (cc - h * left - h * up).tolist(), (cc + h * left - h * up).tolist()]   # tl, tr, br, bl
         o.append(dict(kind="quad", name=f"tag{tid}_panel", corners=q(sp, 0.006), mat="white_panel", role="field"))
-        o.append(dict(kind="quad", name=f"tag{tid}", corners=q(s, 0.008), image=write_tag_png(tid, tag_dir), role="field"))
+        o.append(dict(kind="quad", name=f"tag{tid}", corners=q(s, 0.008), image=write_tag_png(tid, tag_dir), role="field",
+                      idkey="tag"))
     return o
 
 

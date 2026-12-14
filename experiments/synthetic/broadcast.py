@@ -33,6 +33,73 @@ FONTS = {"bold": ["/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/usr/sha
                     "/usr/share/fonts/TTF/DejaVuSans-BoldOblique.ttf"]}
 
 
+# The numbers the pipeline reads off the bar. Its reader matches each digit against shapes cut from real broadcasts,
+# so the digits here have to be the broadcast's shapes, sizes and heights in their cells. Of every font on the Mac,
+# Noto Sans Bold's digits are the nearest to those shapes in the score, clock, shift and fuel cells; in the team
+# cells Noto Sans Medium reads best after video compression (bar_check.py measures it). Arial's 3 and 5 were read as
+# 8 and 6 in the big cells. macOS carries Noto Sans's Latin digits inside its Kannada font file.
+NUM_FONTS = {"num": [("/System/Library/Fonts/NotoSansKannada.ttc", 6), ("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 0),
+                     ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0), ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0)],
+             "team": [("/System/Library/Fonts/NotoSansKannada.ttc", 4), ("/usr/share/fonts/truetype/noto/NotoSans-Medium.ttf", 0),
+                      ("/System/Library/Fonts/Supplemental/Arial.ttf", 0), ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0)]}
+# cell: (font, digit height in pixels, the digits' centre line y). From the reader's own templates: digit height over
+# cell height, and where the digit's middle sits in the cell. The shift cell's "4 / 6" is taller than its countdown.
+CELLS = {"score": ("num", 37.8, 997.3), "timer": ("num", 31.1, 996.6), "shift": ("num", 16.5, 1047.0), "shift_timer": ("num", 14.4, 1047.0),
+         "fuel": ("num", 18.2, 991.0), "team": ("team", 14.0, 999.1)}
+
+
+@lru_cache(maxsize=None)
+def num_font(cell: str):
+    """The font for a cell's numbers, sized so a digit is the cell's height, and the offset that centres a digit on y 0."""
+    kind, px, _cy = CELLS[cell]
+    for p, index in NUM_FONTS[kind]:
+        try:
+            b = ImageFont.truetype(p, 200, index=index).getbbox("0")
+            f = ImageFont.truetype(p, 200 * px / (b[3] - b[1]), index=index)
+        except OSError:
+            continue
+        b = f.getbbox("0")
+        return f, -(b[1] + b[3]) / 2
+    return ImageFont.load_default(), 0.0
+
+
+# The slash and the colon are drawn as shapes: (width, height, centre line y, stroke across a slash or height of a
+# colon's dot), again fitted to the reader's templates. The fonts' own are the wrong height for the cells (a slash 24
+# pixels tall where the broadcast's is 18).
+MARKS = {("shift", "/"): (9.3, 18.0, 1048.4, 2.1), ("shift_timer", ":"): (2.0, 9.0, 1049.0, 1.5), ("fuel", "/"): (10.8, 21.1, 992.9, 2.3),
+         ("timer", ":"): (7.0, 21.5, 1001.2, 5.2)}
+
+
+def _number(d, cx, body, cell, fill):
+    """Numbers in one of the cells the pipeline reads: the cell's font, digit height and centre line; centred on x."""
+    f, dy = num_font(cell)
+    body = str(body)
+    gap = CELLS[cell][1] * 0.16
+    parts = []                                            # (kind, text or mark, width)
+    for ch in body:
+        if (cell, ch) in MARKS:
+            parts.append(("mark", ch, MARKS[(cell, ch)][0] + 2 * gap))
+        elif ch == " ":
+            parts.append(("gap", ch, gap))
+        elif parts and parts[-1][0] == "text":
+            parts[-1] = ("text", parts[-1][1] + ch, d.textlength(parts[-1][1] + ch, font=f))
+        else:
+            parts.append(("text", ch, d.textlength(ch, font=f)))
+    x = cx - sum(w for _, _, w in parts) / 2
+    for kind, body, w in parts:
+        if kind == "text":
+            d.text((x, CELLS[cell][2] + dy), body, font=f, fill=fill)
+        elif kind == "mark":
+            mw, mh, my, t = MARKS[(cell, body)]
+            x0 = x + gap
+            if body == "/":
+                d.polygon([(x0, my + mh / 2), (x0 + t, my + mh / 2), (x0 + mw, my - mh / 2), (x0 + mw - t, my - mh / 2)], fill=fill)
+            else:
+                d.rectangle([x0, my - mh / 2, x0 + mw, my - mh / 2 + t], fill=fill)
+                d.rectangle([x0, my + mh / 2 - t, x0 + mw, my + mh / 2], fill=fill)
+        x += w
+
+
 @lru_cache(maxsize=None)
 def font(kind: str, size: int):
     for p in FONTS[kind]:
@@ -121,28 +188,27 @@ def bars(job: dict, s: dict) -> Image.Image:
         x1 = (565, 675, 780)[i] - 1
         d.rectangle([x0, 960, x1, 1025], fill=(RED_DARK, RED_DARKER, RED_DARK)[i])
         if i < len(teams["red"]):
-            _text(d, ((x0 + x1) / 2 + 14, 998), teams["red"][i], font("regular", 23), WHITE)
+            _number(d, (526, 634, 747)[i], teams["red"][i], "team", WHITE)
     for i, x0 in enumerate((1140, 1255, 1365)):
         x1 = (1255, 1365, 1470)[i] - 1
         d.rectangle([x0, 960, x1, 1025], fill=(BLUE_DARK, BLUE_DARKER, BLUE_DARK)[i])
         if i < len(teams["blue"]):
-            _text(d, ((x0 + x1) / 2 + 14, 998), teams["blue"][i], font("regular", 23), WHITE)
+            _number(d, (1219, 1328, 1437)[i], teams["blue"][i], "team", WHITE)
     d.rectangle([780, 960, 899, 1025], fill=RED)
     d.rectangle([1020, 960, 1139, 1025], fill=BLUE)
     d.rectangle([900, 960, 1019, 1025], fill=WHITE)
-    big = font("bold", 50)
-    _text(d, (840, 996), s["red_score"] if s["red_score"] is not None else 0, big, WHITE)
-    _text(d, (1080, 996), s["blue_score"] if s["blue_score"] is not None else 0, big, WHITE)
+    _number(d, 839, s["red_score"] if s["red_score"] is not None else 0, "score", WHITE)
+    _number(d, 1080.5, s["blue_score"] if s["blue_score"] is not None else 0, "score", WHITE)
     t = s["timer_s"]
     if t is not None:
-        _text(d, (960, 996), f"{int(t) // 60}:{int(t) % 60:02d}", font("bold", 46), INK)
+        _number(d, 961, f"{int(t) // 60}:{int(t) % 60:02d}", "timer", INK)
     # under the timer: which shift, and its countdown
     if s["shift_num"] is not None and s["shift_total"]:
         d.rectangle([900, 1026, 974, 1066], fill=WHITE)
         d.rectangle([975, 1030, 1019, 1066], fill=GREY)
-        _text(d, (937, 1047), f"{s['shift_num']} / {s['shift_total']}", font("bold", 24), INK)
+        _number(d, 938, f"{s['shift_num']} / {s['shift_total']}", "shift", INK)
         if s["shift_timer_s"] is not None:
-            _text(d, (997, 1048), f":{int(s['shift_timer_s']):02d}", font("bold", 21), (60, 60, 60))
+            _number(d, 996, f":{int(s['shift_timer_s']):02d}", "shift_timer", (60, 60, 60))
     # fuel counters and the arrows
     for al, x0, col in (("red", 36, RED), ("blue", 1690, BLUE)):
         fuel, target = s[f"{al}_fuel"], s[f"{al}_fuel_target"]
@@ -151,7 +217,7 @@ def bars(job: dict, s: dict) -> Image.Image:
         d.rectangle([x0, 968, x0 + 43, 1011], fill=WHITE)
         _dots(d, x0, 968, x0 + 43, 1011, col)
         d.rectangle([x0 + 46, 968, x0 + 191, 1011], fill=col)
-        _text(d, (x0 + 118, 990), f"{fuel or 0} / {target}" if target else f"{fuel or 0}", font("bold", 27), WHITE)
+        _number(d, x0 + 118, f"{fuel or 0} / {target}" if target else f"{fuel or 0}", "fuel", WHITE)
     if s["red_arrow"]:
         _arrow(d, 302, 968, 346, 1011, right=False)
     if s["blue_arrow"]:

@@ -315,6 +315,23 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 </section>
 
 <section>
+  <h2>Four of the test's five flaws, fixed for the next renders</h2>
+  <p>The owner approved fixing four of the five before more matches are made. The fixes are in the build and finishing scripts and were checked on the Mac and on four single frames rendered at home. No whole match has been rendered with them yet, and the fifth match's own videos are unchanged.</p>
+  <div class="tiles">
+    <div class="tile"><b>495 of 495</b><span>bar frames read right in every cell by the pipeline's own reader, after video compression; all six team numbers in every frame</span></div>
+    <div class="tile"><b>14.8 ft/s</b><span>top driven speed now (one frame of 17.1 from a push); it was 27 to 48 ft/s</span></div>
+    <div class="tile"><b>4 of 4</b><span>hub tags decoded in each of four test frames, within 0.3 px of the stored camera; it was none</span></div>
+    <div class="tile"><b>13 of 13</b><span>human-player throws now carry a launch point</span></div>
+  </div>
+  <ul>
+    <li><b>Score bar.</b> The numbers are drawn to fit the reader's own digit templates: font, size and position per cell, with the slash and colon as fitted shapes. The bar is drawn after rendering, so this needs no new render.</li>
+    <li><b>Driving.</b> A robot follows its track within a top speed of 14.8 ft/s and an acceleration of 23 ft/s², so a jump in the real match's track becomes a drive across the field that takes seconds. Meanwhile the robot is away from its track, by up to 33 ft for one robot. The scoring differs from the fifth match's because shooting depends on where a robot is: 751 robot shots, 517 scored, 234 missed.</li>
+    <li><b>Field tags.</b> Rendered at two-thirds size, a hub tag is about 14 pixels across and cannot be decoded; the real video's tags are 15 to 17 pixels and decode in every frame tried. The finishing step now redraws each tag crisply at the place the known camera puts it, with the render's own light and dark, and only where nothing stands in front of it.</li>
+    <li><b>Not fixed:</b> the hub views still give no bumper reads. Not measured: the pipeline's whole camera-reuse check on a video with redrawn tags.</li>
+  </ul>
+</section>
+
+<section>
   <h2>Open items</h2>
   <ul>
     <li><b>Hub glow, matched.</b> The hub's lights were measured against a Waterloo broadcast frame and reset: the diffuser band is now near white with a tint, and the inside of the funnel is lit. The average difference from the real frame on four patches fell from 68 brightness levels to 9. The whole match has been rendered again with it; its truth is identical to the first render's.</li>
@@ -326,8 +343,8 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>Whole broadcast frame and moving people: one whole match rendered.</b> On 14 December the match was rendered again as the full 1920 by 1080 broadcast frame (field view, both hub views, bars, hall, moving people) on a rented RTX 4080: 4,943 frames in 2 hours 55 minutes, about 2.1 seconds a frame for the four pictures, $0.99 in all. Nothing has been scored on it yet, and the hub views have no truth.</li>
     <li><b>People's motion is simple.</b> Nobody sits down, stands up, cheers or reacts to the match; walkers keep to straight lines and can pass through one another; the far crowd is still.</li>
     <li><b>Not drawn:</b> logos and team avatars in the bars, the camera operator, and the hub lights' warning pulse.</li>
-    <li><b>Five flaws found by the blind test are not fixed yet:</b> the bar's large digits, track jumps, field tags that do not decode, hub views without bumper reads, and human-player throws without a launch point.</li>
-    <li><b>Baku 0.6.1.</b> The released build now renders with Cycles on the home PC's AMD card, so the library rebuilt for that is no longer needed. It refuses the render call the script used, so the script falls back to Baku's own. On the rented NVIDIA card it was 0.2 s a frame slower in every pass, so whole matches stay on 0.5.1 for now.</li>
+    <li><b>One flaw from the blind test is left:</b> the hub views give no bumper reads. The other four are fixed in the scripts but no whole match has been rendered with them, and the fifth match's videos still have the old bar and tags.</li>
+    <li><b>Baku 0.6.1.</b> The released build now renders with Cycles on the home PC's AMD card, so the library rebuilt for that was deleted. It refuses the render call the script used, so the script falls back to Baku's own. On the rented NVIDIA card it was 0.2 s a frame slower in every pass, so whole matches stay on 0.5.1 for now.</li>
     <li><b>Faster still, untried:</b> the balls as one object, the people as fewer objects, and building the scene once for all four parts.</li>
   </ul>
 </section>

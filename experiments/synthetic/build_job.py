@@ -176,7 +176,7 @@ def field_scene(tag_dir: Path) -> list[dict]:
                     (cc - h * left - h * up).tolist(), (cc + h * left - h * up).tolist()]   # tl, tr, br, bl
         o.append(dict(kind="quad", name=f"tag{tid}_panel", corners=quad(sp, 0.002), mat="white_panel", role="field"))
         o.append(dict(kind="quad", name=f"tag{tid}", corners=quad(s, 0.004), image=write_tag_png(tid, tag_dir),
-                      role="field"))
+                      role="field", idkey="tag"))
     return o
 
 
@@ -334,7 +334,8 @@ def shot_for(row, fields, fps):
         target, sigma = (float(r["land_x"]), float(r["land_y"]), BALL_R), 0.0
     return (dict(frame=f0, p0=p0, target=target, T=T, aim_sigma=sigma),
             dict(launch_frame=f0, real_end_frame=f1, slot=r["slot"], best_slot=r["best_slot"], target=r["target"],
-                 alliance=r["alliance"], human_player=human, aimed_at_hub=hub, flight_time_s=round(T, 3)))
+                 alliance=r["alliance"], human_player=human, aimed_at_hub=hub, flight_time_s=round(T, 3),
+                 launch_xy=[round(p0[0], 3), round(p0[1], 3)], launch_height_m=p0[2]))
 
 
 def hub_lit_fn(meta: dict):
@@ -714,7 +715,7 @@ def main():
         keys={n: [[b] + v for b, v in sorted(k.items())] for n, k in keys.items()},
         visible={n: sorted(v) for n, v in vis.items()},
         id_colors={"robot_" + slot: c for slot, c in zip(robots, ([1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]))}
-                  | {"ball": [1, 1, 1]},
+                  | {"ball": [1, 1, 1], "tag": [0.5, 0.5, 0.5]},     # tags: so finish.py can redraw them where they show
     )
     (out / "job.json").write_text(json.dumps(job))
 

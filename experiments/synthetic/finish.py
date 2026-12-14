@@ -33,6 +33,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import synth_camera as SC  # noqa: E402
 import broadcast as BC  # noqa: E402
+import tag_redraw as TR  # noqa: E402
 
 
 def degrade(img, rng, blur=0.8, noise=2.0, jpeg=72):
@@ -51,6 +52,8 @@ def main():
     ap.add_argument("--background", default=None)
     ap.add_argument("--degrade", action="store_true")
     ap.add_argument("--video", action="store_true")
+    ap.add_argument("--tags", choices=("auto", "always", "never"), default="auto",
+                    help="redraw the field tags crisply so they decode: auto = when the job's mask marks tags")
     ap.add_argument("--video-width", type=int, default=0, help="also write the video this many pixels wide (frames and truth stay 1920 x 540)")
     a = ap.parse_args()
 
@@ -83,6 +86,10 @@ def main():
             mx, my = (mx + 0.5) * scale - 0.5, (my + 0.5) * scale - 0.5
         mx, my = mx.astype(np.float32), my.astype(np.float32)
     bgimg = cv2.imread(a.background) if a.background else None
+    # field tags: too small to decode as rendered, so redrawn crisply where they show (tag_redraw.py)
+    tag_colour = "tag" in job["id_colors"]
+    tag_plan = TR.plan(job, jd, cam, (W, H)) if a.tags == "always" or (a.tags == "auto" and tag_colour) else []
+    tags_drawn = 0
     id_cols = {k: np.array(v[::-1]) * 255 for k, v in job["id_colors"].items()}   # BGR
 
     def to_field(img, nearest=False):
@@ -122,6 +129,10 @@ def main():
             img = np.clip(rgb.astype(np.float32) * al + base * (1 - al), 0, 255).astype(np.uint8)   # straight alpha
         else:
             img = to_field(raw)
+        ip = rd / f"id_{i:05d}.png"
+        idimg = to_field(cv2.imread(str(ip)), nearest=True) if ip.exists() else None
+        if tag_plan and idimg is not None:
+            tags_drawn += TR.apply(img, tag_plan, idimg, tag_colour)
         if a.degrade:
             img = degrade(img, rng)
         cv2.imwrite(str(fd / f"field_{i:05d}.png"), img)
@@ -138,8 +149,6 @@ def main():
             for _, pr in pipes:
                 pr.stdin.write(full.tobytes())
 
-        ip = rd / f"id_{i:05d}.png"
-        idimg = to_field(cv2.imread(str(ip)), nearest=True) if ip.exists() else None
         for r in fr["robots"]:
             x0, y0, x1, y1 = r["box_amodal"]
             r["in_view"] = bool(x1 > 0 and x0 < W and y1 > 0 and y0 < H)
@@ -167,7 +176,7 @@ def main():
                            full_frame=dict(size=[BC.W, BC.H], views=[dict(name=v["name"], place=v["place"], size=v["size"]) for v in views],
                                            note="field view at the top left; truth pixels are the same in the full frame") if views else None)
     (fd / "truth.json").write_text(json.dumps(truth))
-    print(f"{len(frames_out)} frames -> {fd}")
+    print(f"{len(frames_out)} frames -> {fd}" + (f"; field tags redrawn {tags_drawn} times ({len(tag_plan)} tags in view)" if tag_plan else ""))
 
     if a.video and frames_out:
         out = fd / "frames.mp4"
