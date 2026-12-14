@@ -190,7 +190,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
     <li><b>Marked crops.</b> A Claude agent marked bumper centres on simulated and real crops. The gap between its marks and the detector is the same on both (0.52 m simulated, 0.48 m real, n 60 and 217).</li>
   </ul>
 
-  <p class="note">Removing the offset halved the error, but it was measured and tested on the same renders, so it is not yet a fix. The simulation is one match from one camera: effectively six robot paths. One camera-fit problem also turned up: at Windsor a first automatic fit put the camera 37 ft too far back and the fit check did not refuse it.</p>
+  <p class="note">Removing the offset halved the error, but it was measured and tested on the same renders, so it is not yet a fix. The simulation is one match from one camera: effectively six robot paths. <b>Corrected later the same day:</b> this section first said a Windsor automatic fit put the camera 37 ft too far back. That was wrong. The fit was right; the reference it was compared with was a stale fit left on one machine, which the site does not use. The follow-up that found this is under &ldquo;What the experiments point to&rdquo;.</p>
 </section>
 
 <section>
@@ -578,19 +578,19 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
   <div class="head">
     <div class="eyebrow">Taken together</div>
     <h2>What the experiments point to</h2>
-    <p>These are candidates, not decisions. Which of them go into the pipeline is still to be decided.</p>
+    <p>These began as candidates. Items marked &ldquo;Done since&rdquo; were built and merged later the same day; they apply to newly processed matches, and the published matches keep their old figures until they are processed again.</p>
   </div>
   <ul class="plain">
     <li><b>Move identity to matcher first.</b> It roughly halves processing time with no measured loss in naming, and it catches no-shows. It needs building into the pipeline and a check on more events before the full rerun.</li>
-    <li><b>Correct the detector's offset.</b> It is the biggest single source of position error and real video shows it too. It needs testing on frames it was not measured on, and it may be better fixed in the detector's training labels than patched afterwards.</li>
+    <li><b>Correct the detector's offset.</b> It is the biggest single source of position error and real video shows it too. <b>Done since:</b> the tracker now moves each detection 0.49 ft (0.15 m) away from the camera. Fitted on two renders and tested on a third and on the fifth simulated match, the median error falls from 1.03&ndash;1.21 ft to 0.68&ndash;0.84 ft. Real video suggests a smaller offset (about 0.6 ft) than simulation, so the correction sits under it. Fixing the detector's training labels is still the cleaner long-term answer.</li>
     <li><b>Rework how ball flights are linked and fitted.</b> That is where launches are lost, and it hurts fast shooters most. A better ball finder alone will not fix it.</li>
-    <li><b>Close the hole in the camera-fit check.</b> A fit 37 ft off should have been refused.</li>
+    <li><b>Close the hole in the camera-fit check.</b> The Windsor example that prompted this was a false alarm (see the correction above), but the hole is real: the old check passed 8 of 9 known wrong Waterloo fits. <b>Done since:</b> a fit is now also judged by where it puts the robots (on the carpet, off the walls, spanning the field) and by whether its camera agrees with the event's other fits. It refuses all 10 known wrong fits and none of the 752 site matches. It reliably catches a worst floor error of 7 ft or more; smaller errors and a floor drawn too large can still pass.</li>
     <li><b>Heading waits on labels.</b> The model is trained and stored. An hour of labelling would show whether it works on real video.</li>
     <li><b>Name the 26 held matches.</b> The full-frame layout gives almost no bumper reads. The appearance matcher is the natural way to name these robots, using photos from the Durham and Humber matches that do have reads. That is untested.</li>
     <li><b>Look at the tracker before the detector.</b> About half the lost time is real hiding that no detector can fix. Of the rest, a third had a box the tracker did not use, and many are two robots boxed as one. Those are cheaper to chase than a new detector.</li>
     <li><b>Trial the retrained detector with a higher confidence bar.</b> It may keep the extra robots and drop the extra false boxes. It needs a larger person-checked test set to judge.</li>
     <li><b>Merge the two speed switches.</b> They change no output and cut a quarter off the processing time on rented cards. They still need timing on the home card.</li>
-    <li><b>Fix the per-robot fuel ranges.</b> On the scripted simulated match the true count fell outside the stated range for all six robots.</li>
+    <li><b>Fix the per-robot fuel ranges.</b> On the scripted simulated match the true count fell outside the stated range for all six robots. <b>Done since:</b> the range now allows for launches that were not seen; the true count is inside it for 6 of 6 robots on that match, which was also the match used to set the rule. The grade A to D now says how wide the range is.</li>
     <li><b>Have a person look at the 18 alliances still in doubt.</b> A few minutes of video each would settle them and bring back the numbers that are real.</li>
     <li><b>Ball counts wait on the scripted simulated match.</b> Without launches tied to robots there is nothing to score against.</li>
   </ul>
