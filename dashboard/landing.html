@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FRC Vision Scout: scouting data from match video</title>
+<meta name="description" content="FRC Vision Scout turns public broadcast video of FIRST Robotics Competition matches into scouting data: where each robot drove, how fast, where it launched from and an estimate of fuel scored.">
+<meta name="theme-color" content="#121316">
+<link rel="icon" href="img/landing/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="landing.css">
+<script type="module" src="js/landing.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar">
+  <a class="bar-brand" href="landing.html">
+    <img src="img/landing/mark.svg" alt="" width="28" height="28">
+    <span>FRC Vision Scout</span>
+  </a>
+  <nav class="bar-nav" aria-label="Site">
+    <a href="./#/events">Events</a>
+    <a href="./#/teams">Teams</a>
+  </nav>
+</header>
+
+<main id="main">
+
+  <!-- ============================================================ hero: one real match, replayed on the field -->
+  <section class="hero">
+    <div class="hero-words wrap">
+      <h1>Scouting data, read from the match video.</h1>
+      <p class="lede">FRC Vision Scout watches the public broadcast of a match and works out where each of the six
+        robots drove, how fast, where it launched from, and about how much fuel it scored. Nobody enters a number.</p>
+      <div class="hero-go">
+        <a class="btn primary" href="./#/match/2026oncmp2_qm75/play" data-match-link>Open a match</a>
+        <a class="btn" href="./#/events">Browse events</a>
+      </div>
+    </div>
+
+    <div class="board" id="board">
+      <div class="strip" aria-hidden="true">
+        <span class="strip-score red" id="redScore">0</span>
+        <span class="strip-mid"><span class="strip-clock" id="clock">0:20</span> <span class="strip-phase" id="phase">Auto</span></span>
+        <span class="strip-score blue" id="blueScore">0</span>
+      </div>
+      <canvas id="field" class="field" width="750" height="380" role="img"
+        aria-label="Top-down drawing of the field with six robots driving, replayed from the positions measured in one match. Red alliance on the left, blue on the right."></canvas>
+      <div class="chips" id="chips" role="group" aria-label="Follow one robot"></div>
+      <p class="board-live" id="live" aria-live="off">Tap a team number to follow that robot.</p>
+      <div class="board-foot">
+        <p class="board-note" id="boardNote">
+          <span id="matchName">Qualification 75, Ontario Provincial Championship, Technology Division</span>,
+          replayed at 6&times; speed from positions measured in the broadcast.
+          <span class="key"><i class="key-line"></i>robot seen</span>
+          <span class="key"><i class="key-line est"></i>position estimated while hidden</span>
+          <span class="key"><i class="key-dot"></i>launch detected</span>
+        </p>
+        <button class="btn-quiet" id="pauseBtn" type="button" aria-pressed="false">Pause</button>
+      </div>
+      <a class="board-open" href="./#/match/2026oncmp2_qm75/play" data-match-link>Open this match in the player, beside its broadcast video</a>
+    </div>
+
+  </section>
+
+  <!-- ============================================================ how much is on the site (filled from data/index.json) -->
+  <section class="count wrap" aria-label="What is on the site now">
+    <p class="count-line">On the site now:
+      <b id="nMatches">752</b> matches from <b id="nEvents">11</b> official <span id="region">Ontario </span>events,
+      <b id="nTeams">120</b> teams. 2026 season.</p>
+  </section>
+
+  <!-- ============================================================ what you get -->
+  <section class="get wrap" aria-labelledby="getH">
+    <h2 id="getH">What you get for a match</h2>
+    <div class="get-grid">
+      <article class="shot">
+        <img src="img/landing/match-player.jpg" width="375" height="384" loading="lazy"
+          alt="The match page on a phone: live score strip, a switch between the 3D and 2D field, the 3D replay with robots and balls, and playback buttons.">
+        <h3>The broadcast beside a field replay</h3>
+        <p>The match page plays the broadcast next to a 2D map or a 3D replay of the tracked robots, in step with
+          the video. Scrub, step frame by frame, or follow one robot.</p>
+      </article>
+      <article class="shot">
+        <img src="img/landing/robot-card.jpg" width="390" height="502" loading="lazy"
+          alt="Team 610's card for one match: estimated fuel scored about 164 with a range of 128 to 197, 590 feet driven, 3.6 feet per second mean speed, and a chart of estimated fuel by period.">
+        <h3>A card for each robot</h3>
+        <p>Distance driven in feet, speed in ft/s, time in each zone, a heat map of where it spent the match, and an
+          estimate of fuel scored, shown with its low-to-high range.</p>
+      </article>
+      <article class="shot">
+        <img src="img/landing/auto-paths.jpg" width="375" height="352" loading="lazy"
+          alt="The Auto tab: each robot's autonomous path on the 2D field map, with start points, launch marks and a key for detected and estimated stretches.">
+        <h3>Autonomous routines</h3>
+        <p>Each robot's path through the autonomous period, with where it started and where it launched from. A
+          team's page puts its routines from different matches side by side.</p>
+      </article>
+      <article class="shot wide">
+        <img src="img/landing/replay-3d.jpg" width="800" height="500" loading="lazy"
+          alt="The 3D replay seen from the Red 2 driver station during teleop, with balls arcing into the red hub and the score strip above.">
+        <div>
+          <h3>A 3D replay from a driver station</h3>
+          <p>Watch from the broadcast angle, from above, or from a driver station. Robot positions and launches come
+            from the video; the balls you see are simulated.</p>
+          <h3>Season rankings</h3>
+          <p>Teams ranked by their per-match averages, beside official ranks from The Blue Alliance and EPA ratings
+            from Statbotics.</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============================================================ how it works -->
+  <section class="how wrap" aria-labelledby="howH">
+    <h2 id="howH">How a video becomes numbers</h2>
+    <ol class="steps">
+      <li>
+        <h3>Read the score bar</h3>
+        <p>The clock, the scores and the fuel counters are read off the broadcast graphics through the match.</p>
+      </li>
+      <li>
+        <h3>Fit the camera to the field</h3>
+        <p>The wide camera's view is matched to the field's lines and tags, so a spot in the picture becomes a spot
+          on the field, in feet.</p>
+      </li>
+      <li>
+        <h3>Find and follow the robots</h3>
+        <p>A detector trained on hand-labelled frames finds the robots. Bumper numbers are read to tell which team
+          is which.</p>
+      </li>
+      <li>
+        <h3>Spot launches and share out the fuel</h3>
+        <p>Balls in flight are traced back to the robot that launched them. Each rise in an alliance's counter is
+          shared among its robots by their launches just before it.</p>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ============================================================ limits -->
+  <section class="trust wrap" aria-labelledby="trustH">
+    <h2 id="trustH">How far to trust it</h2>
+    <dl class="trust-list">
+      <div class="seen">
+        <dt>Read from the broadcast</dt>
+        <dd>Alliance fuel totals, scores and the clock come from the score bar, so alliance totals are exact.
+          Robot positions are measured while the camera can see the robot.</dd>
+      </div>
+      <div class="est">
+        <dt>Estimated</dt>
+        <dd>Fuel per robot is an estimate, shown with a range: the alliance total is known, how it splits between
+          three robots is not. When a robot is hidden, its position is estimated and marked that way.</dd>
+      </div>
+      <div class="miss">
+        <dt>Missed or not checked</dt>
+        <dd>The software does not see every launch or every pass. Team numbers are read from bumpers by software,
+          and some matches are flagged for a check. In the 3D replay the balls are simulated.</dd>
+      </div>
+    </dl>
+    <p class="trust-more">Built and measured on the 2026 game only. It is a work in progress, and numbers can change
+      as the software improves.</p>
+  </section>
+
+  <!-- ============================================================ ways in -->
+  <section class="start wrap" aria-labelledby="startH">
+    <h2 id="startH">Find your team, or pick an event</h2>
+    <div class="start-grid">
+      <div class="finder">
+        <label for="teamNo">Team number</label>
+        <div class="finder-row" role="search">
+          <input id="teamNo" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off"
+            placeholder="610" aria-describedby="teamMsg">
+          <button class="btn primary" id="teamGo" type="button">Open team</button>
+        </div>
+        <p class="finder-msg" id="teamMsg" role="status"></p>
+        <p class="finder-alt"><a href="./#/teams">Browse the team list and season rankings</a></p>
+      </div>
+      <div class="events">
+        <ul class="event-list" id="eventList">
+          <li><a href="./#/events"><span class="ev-name">Browse the events of the 2026 season</span></a></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>Built from public broadcast video. Match data from
+      <a href="https://www.thebluealliance.com/" rel="noopener">The Blue Alliance</a>. Ratings from
+      <a href="https://www.statbotics.io/" rel="noopener">Statbotics</a>.</p>
+    <p>FRC Vision Scout is a community project. It is not affiliated with or endorsed by FIRST.</p>
+  </div>
+</footer>
+</body>
+</html>
