@@ -1,0 +1,350 @@
+<title>Vision Scout Experiments, 14 Dec 2026</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column. A status board first, then one section per experiment, each with its numbers drawn as bars to one scale. */
+:root {
+  --bg: #f3f5f8; --surface: #ffffff; --ink: #161b23; --muted: #566171; --rule: #d6dbe3;
+  --fuel: #e2a900; --fuel-ink: #7b5b00; --track: #e6e9ee;
+  --red: #c4372d; --blue: #2460c4; --good: #1c8048; --warn: #a86400;
+  --good-bg: #e2f3e9; --warn-bg: #fbeed6; --red-bg: #fbe4e1; --blue-bg: #e2ebfa;
+  --display: "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11141a; --surface: #191e26; --ink: #e7eaf0; --muted: #9aa5b4; --rule: #2b323d;
+    --fuel: #f0bf2c; --fuel-ink: #f0bf2c; --track: #262d38;
+    --red: #f07a6f; --blue: #76a6f6; --good: #55c58a; --warn: #eba844;
+    --good-bg: #17301f; --warn-bg: #36280f; --red-bg: #3a1c19; --blue-bg: #18263f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11141a; --surface: #191e26; --ink: #e7eaf0; --muted: #9aa5b4; --rule: #2b323d;
+  --fuel: #f0bf2c; --fuel-ink: #f0bf2c; --track: #262d38;
+  --red: #f07a6f; --blue: #76a6f6; --good: #55c58a; --warn: #eba844;
+  --good-bg: #17301f; --warn-bg: #36280f; --red-bg: #3a1c19; --blue-bg: #18263f;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.55; }
+.wrap { max-width: 52rem; margin: 0 auto; padding-block: 2.5rem 4rem; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 3rem; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: clamp(2rem, 6vw, 2.9rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.75rem; font-weight: 600; }
+h3 { font-size: 1.15rem; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+a { color: var(--blue); }
+.eyebrow { font-family: var(--display); font-weight: 600; font-size: 0.85rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 1.1rem; color: var(--ink); }
+.muted { color: var(--muted); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+header, section { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+section > .head { display: flex; flex-direction: column; gap: 0.4rem; border-top: 2px solid var(--ink); padding-top: 0.9rem; }
+.verdict { font-size: 1.1rem; font-weight: 500; }
+
+/* status board */
+.board { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; }
+.board li { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr); gap: 0.25rem 0.75rem; padding: 0.8rem 1rem; border-top: 1px solid var(--rule); }
+.board li:first-child { border-top: 0; }
+.board .n { font-family: var(--mono); color: var(--muted); font-size: 0.9rem; padding-top: 0.15rem; }
+.board .t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.6rem; font-weight: 600; }
+.board .d { grid-column: 2; color: var(--muted); font-size: 0.95rem; }
+.chip { font-family: var(--display); font-weight: 600; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; padding: 0.1rem 0.5rem; border-radius: 3px; white-space: nowrap; }
+.chip.good { background: var(--good-bg); color: var(--good); }
+.chip.warn { background: var(--warn-bg); color: var(--warn); }
+.chip.bad { background: var(--red-bg); color: var(--red); }
+.chip.run { background: var(--blue-bg); color: var(--blue); }
+
+/* key figures */
+.figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.75rem; }
+.fig { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 0.8rem 1rem; display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.fig b { font-family: var(--display); font-weight: 700; font-size: 1.9rem; line-height: 1.1; }
+.fig span { color: var(--muted); font-size: 0.9rem; }
+
+/* bars: every chart states its own scale */
+.chart { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 1rem; display: flex; flex-direction: column; gap: 0.55rem; min-width: 0; }
+.chart h3 { font-size: 1.05rem; }
+.chart .scale { color: var(--muted); font-size: 0.85rem; }
+.bar { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) 4.2rem; gap: 0.6rem; align-items: center; font-size: 0.92rem; }
+.bar .lab { min-width: 0; }
+.bar .trk { background: var(--track); height: 0.9rem; border-radius: 2px; position: relative; overflow: hidden; }
+.bar .fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--v) * 1%); background: var(--fuel); border-radius: 2px; }
+.bar .fill.alt { background: var(--muted); }
+.bar .fill.blue { background: var(--blue); }
+.bar .val { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; font-size: 0.9rem; }
+.bar .mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); left: calc(var(--m) * 1%); }
+.key { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; color: var(--muted); font-size: 0.85rem; }
+.key i { display: inline-block; width: 0.8rem; height: 0.8rem; border-radius: 2px; vertical-align: -0.08rem; margin-right: 0.3rem; background: var(--fuel); }
+.key i.alt { background: var(--muted); } .key i.blue { background: var(--blue); } .key i.line { width: 2px; background: var(--ink); }
+@media (max-width: 34rem) {
+  .bar { grid-template-columns: minmax(0, 1fr) 4.2rem; }
+  .bar .lab { grid-column: 1 / -1; }
+}
+
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+th, td { text-align: left; padding: 0.55rem 0.9rem; border-top: 1px solid var(--rule); vertical-align: top; }
+thead th { border-top: 0; font-family: var(--display); font-weight: 600; font-size: 0.82rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+
+ul.plain { margin: 0; padding-left: 1.15rem; display: flex; flex-direction: column; gap: 0.5rem; max-width: 68ch; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+figure img { width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--rule); display: block; }
+figcaption { color: var(--muted); font-size: 0.88rem; max-width: 68ch; }
+.note { border-left: 3px solid var(--fuel); padding: 0.1rem 0 0.1rem 0.9rem; color: var(--muted); font-size: 0.95rem; max-width: 68ch; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.75rem; }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 0.9rem 1rem; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.card p { font-size: 0.95rem; color: var(--muted); }
+footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rule); padding-top: 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
+</style>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">FRC Vision Scout · 2026 game, REBUILT</div>
+  <h1>Eight experiments before the next full rerun</h1>
+  <p class="lede">On 14 Dec 2026 eight experiments were started, each on its own rented graphics card, to find out what should change before all 727 matches are processed again. Three have finished. Five are still running and will be added here as they land.</p>
+  <p class="muted">Nothing from these experiments is in the pipeline yet. Speeds are in ft/s and distances in feet, with metres where it helps.</p>
+</header>
+
+<section>
+  <div class="head"><h2>Where each one stands</h2></div>
+  <ol class="board">
+    <li><span class="n">33</span><span class="t">Position accuracy <span class="chip good">Measured</span></span>
+      <span class="d">Robot positions are about 1.1 ft off. Nearly all of it is one constant offset in the detector, toward the camera.</span></li>
+    <li><span class="n">31</span><span class="t">Launches, passes and ball counts <span class="chip bad">Not solved</span></span>
+      <span class="d">The launch finder reports 76 launches per 100 counted balls and falls behind in fast streams. A ball detector trained on simulated frames did not help on real video.</span></li>
+    <li><span class="n">30</span><span class="t">Robot heading <span class="chip warn">Unproven on real video</span></span>
+      <span class="d">A detector that marks bumper corners is within 2° in simulation. On real video there are no good labels to test it against.</span></li>
+    <li><span class="n">28</span><span class="t">Identity: appearance matcher first <span class="chip run">Running</span></span>
+      <span class="d">Name robots by what they look like first, and read bumper numbers only when the matcher is unsure. 158 matches at two events.</span></li>
+    <li><span class="n">29</span><span class="t">Speed on rented cards <span class="chip run">Running</span></span>
+      <span class="d">How fast the whole pipeline runs on rented cards, and what a rerun of all 727 matches would cost.</span></li>
+    <li><span class="n">32</span><span class="t">Robot detector retrain <span class="chip run">Running</span></span>
+      <span class="d">Robots are missed in about one frame in six. Is the robot visible and missed, or truly hidden? Then retrain and compare.</span></li>
+    <li><span class="n">34</span><span class="t">No-shows <span class="chip run">Running</span></span>
+      <span class="d">Hold back the stats of a robot that may not have been on the field, and settle the eight alliances still in doubt.</span></li>
+    <li><span class="n">35</span><span class="t">Durham and Humber coverage <span class="chip run">Running</span></span>
+      <span class="d">Most videos from these two events use broadcast layouts the software does not read. Find out why and fix what can be fixed.</span></li>
+  </ol>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Experiment 33 · finished</div>
+    <h2>How accurate are robot positions?</h2>
+    <p class="verdict">About 1.1 ft off, and almost all of that is one thing: the detector marks each robot about 1 ft too near the camera.</p>
+  </div>
+  <p>Until now position accuracy rested on 214 hand-marked robots in one match. The simulated match gives every robot's true position in every frame, so the whole pipeline (automatic camera fit, the live detector, the tracker) was run on three renders of it and compared with truth: 29,658 robot-frames per render.</p>
+
+  <div class="figs">
+    <div class="fig"><b>1.1 ft</b><span>typical error, all frames (1.05 to 1.21 ft, 0.32 to 0.37 m)</span></div>
+    <div class="fig"><b>0.95 ft</b><span>of it is a constant offset toward the camera (0.92 to 0.98 ft)</span></div>
+    <div class="fig"><b>10% low</b><span>distance travelled, mostly from the tracker's smoothing</span></div>
+  </div>
+
+  <div class="chart">
+    <h3>Typical position error, by what is swapped for truth</h3>
+    <div class="scale">Median error in feet, mean of the three renders. Full bar = 3 ft.</div>
+    <div class="bar"><span class="lab">Whole pipeline</span><span class="trk"><span class="fill" style="--v:38.3"></span></span><span class="val">1.15 ft</span></div>
+    <div class="bar"><span class="lab">True camera, live detector</span><span class="trk"><span class="fill" style="--v:35.3"></span></span><span class="val">1.06 ft</span></div>
+    <div class="bar"><span class="lab">Detector offset removed</span><span class="trk"><span class="fill" style="--v:20"></span></span><span class="val">0.60 ft</span></div>
+    <div class="bar"><span class="lab">Fitted camera, true detections</span><span class="trk"><span class="fill" style="--v:8"></span></span><span class="val">0.24 ft</span></div>
+    <div class="bar"><span class="lab">True camera, true detections</span><span class="trk"><span class="fill" style="--v:5.3"></span></span><span class="val">0.16 ft</span></div>
+    <div class="bar"><span class="lab">Whole pipeline, no identity reads</span><span class="trk"><span class="fill alt" style="--v:87.7"></span></span><span class="val">2.63 ft</span></div>
+    <p class="scale">Swapping in the true camera barely helps. Swapping in true detections removes most of the error. So the camera fit is fine and the detector's bumper point is the problem.</p>
+  </div>
+
+  <div class="tablewrap"><table>
+    <thead><tr><th>Frames</th><th class="num">Typical error</th><th class="num">90% within</th></tr></thead>
+    <tbody>
+      <tr><td>All</td><td class="num">1.05 to 1.21 ft</td><td class="num">2.1 to 3.3 ft</td></tr>
+      <tr><td>Robot detected</td><td class="num">1.00 to 1.08 ft</td><td class="num">1.7 to 1.8 ft</td></tr>
+      <tr><td>Robot not detected, position estimated</td><td class="num">1.8 to 2.2 ft</td><td class="num">7.3 to 8.6 ft</td></tr>
+      <tr><td>Robot moving faster than 12 ft/s</td><td class="num">2.1 to 3.1 ft</td><td class="num">6 to 14 ft</td></tr>
+    </tbody>
+  </table></div>
+
+  <figure>
+    <img src="img/position-sim.jpg" alt="A simulated match frame. On each robot a green dot marks the true centre of the bumpers and a red dot, a little lower in the picture, marks the point the detector reported." width="1280" height="386">
+    <figcaption>Simulated frame. Green is the true bumper centre, red is the detector's point. The red point sits lower in the picture, which on the floor means nearer the camera.</figcaption>
+  </figure>
+
+  <h3>What it does to the published stats</h3>
+  <ul class="plain">
+    <li><b>Distance travelled</b> reads 10.5% low (from 1.9% to 18.8% low over 18 robot runs). It is still about 8% low with perfect detections, so this is the tracker's smoothing, not the offset.</li>
+    <li><b>Top speed</b> reads 0.58 ft/s low and mean speed 0.37 ft/s low.</li>
+    <li><b>Time by zone</b> is typically within 0.7 s, and within 4.8 s nine times in ten.</li>
+    <li><b>Identity matters most.</b> With no identity reads at all, partners swap tracks and the typical error rises to 1.9 to 3.7 ft, with one frame in ten more than 16 ft out.</li>
+  </ul>
+
+  <h3>Does real video show the same offset?</h3>
+  <p>Three checks at 11 cameras say yes. They were made by scripts and Claude agents, not by a person.</p>
+  <ul class="plain">
+    <li><b>The trench.</b> A robot driving under the near trench can only be in one narrow lane. At 9 events the tracked position sits 0.54 to 0.93 ft toward the camera from that lane (3,769 passages).</li>
+    <li><b>End cameras.</b> Positions from the end-of-field cameras agree with the main camera to 0.54 ft sideways (58,865 pairs, 78 matches).</li>
+    <li><b>Marked crops.</b> A Claude agent marked bumper centres on simulated and real crops. The gap between its marks and the detector is the same on both (0.52 m simulated, 0.48 m real, n 60 and 217).</li>
+  </ul>
+
+  <p class="note">Removing the offset halved the error, but it was measured and tested on the same renders, so it is not yet a fix. The simulation is one match from one camera: effectively six robot paths. One camera-fit problem also turned up: at Windsor a first automatic fit put the camera 37 ft too far back and the fit check did not refuse it.</p>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Experiment 31 · finished</div>
+    <h2>How many launches are missed, and can balls be counted?</h2>
+    <p class="verdict">The faster a robot shoots, the more launches are missed. Counting balls per robot is not possible yet.</p>
+  </div>
+  <p>The score bar's fuel counter is exact for balls that scored. So detected hub launches were set against it across all 727 matches. If every launch were found and every ball scored, the two would match.</p>
+
+  <div class="chart">
+    <h3>Launches found per 100 counted balls, by shooting rate</h3>
+    <div class="scale">Full bar = 110. The line marks 100, where launches and counted balls match.</div>
+    <div class="bar"><span class="lab">All alliance-matches (n 1,438)</span><span class="trk"><span class="fill" style="--v:69.1"></span><span class="mark" style="--m:90.9"></span></span><span class="val">76</span></div>
+    <div class="bar"><span class="lab">0.5 to 1 balls a second</span><span class="trk"><span class="fill" style="--v:91.8"></span><span class="mark" style="--m:90.9"></span></span><span class="val">101</span></div>
+    <div class="bar"><span class="lab">2 to 3 balls a second</span><span class="trk"><span class="fill" style="--v:65.5"></span><span class="mark" style="--m:90.9"></span></span><span class="val">72</span></div>
+    <div class="bar"><span class="lab">More than 4 a second</span><span class="trk"><span class="fill" style="--v:50.9"></span><span class="mark" style="--m:90.9"></span></span><span class="val">56</span></div>
+    <div class="bar"><span class="lab">One robot shooting alone (1,020 bursts)</span><span class="trk"><span class="fill blue" style="--v:48.2"></span><span class="mark" style="--m:90.9"></span></span><span class="val">53</span></div>
+    <div class="bar"><span class="lab">Alone, 5 or more a second (n 297)</span><span class="trk"><span class="fill blue" style="--v:26.4"></span><span class="mark" style="--m:90.9"></span></span><span class="val">29</span></div>
+    <div class="key"><span><i></i>whole alliance</span><span><i class="blue"></i>one robot alone</span><span><i class="line"></i>100</span></div>
+  </div>
+
+  <p>The best shooters are the ones most undercounted. That fits an earlier finding: per-robot fuel squeezes strong and weak teams together.</p>
+
+  <div class="chart">
+    <h3>The same figure by event</h3>
+    <div class="scale">Teleop, hub lit. Full bar = 110. Matches in brackets.</div>
+    <div class="bar"><span class="lab">Georgian (77)</span><span class="trk"><span class="fill" style="--v:100"></span><span class="mark" style="--m:90.9"></span></span><span class="val">110</span></div>
+    <div class="bar"><span class="lab">Humber (61)</span><span class="trk"><span class="fill" style="--v:90.9"></span><span class="mark" style="--m:90.9"></span></span><span class="val">100</span></div>
+    <div class="bar"><span class="lab">Niagara (69)</span><span class="trk"><span class="fill" style="--v:81.8"></span><span class="mark" style="--m:90.9"></span></span><span class="val">90</span></div>
+    <div class="bar"><span class="lab">Durham (17)</span><span class="trk"><span class="fill" style="--v:79.1"></span><span class="mark" style="--m:90.9"></span></span><span class="val">87</span></div>
+    <div class="bar"><span class="lab">Windsor (81)</span><span class="trk"><span class="fill" style="--v:75.5"></span><span class="mark" style="--m:90.9"></span></span><span class="val">83</span></div>
+    <div class="bar"><span class="lab">Waterloo (78)</span><span class="trk"><span class="fill" style="--v:73.6"></span><span class="mark" style="--m:90.9"></span></span><span class="val">81</span></div>
+    <div class="bar"><span class="lab">Championship, Science field (111)</span><span class="trk"><span class="fill" style="--v:62.7"></span><span class="mark" style="--m:90.9"></span></span><span class="val">69</span></div>
+    <div class="bar"><span class="lab">McMaster (53)</span><span class="trk"><span class="fill" style="--v:60"></span><span class="mark" style="--m:90.9"></span></span><span class="val">66</span></div>
+    <div class="bar"><span class="lab">North Bay (61)</span><span class="trk"><span class="fill" style="--v:44.5"></span><span class="mark" style="--m:90.9"></span></span><span class="val">49</span></div>
+    <div class="bar"><span class="lab">Championship, Technology field (109)</span><span class="trk"><span class="fill" style="--v:25.5"></span><span class="mark" style="--m:90.9"></span></span><span class="val">28</span></div>
+    <p class="scale">A figure above 100 means some reported launches did not score or were not real. The Technology field stays near 28 whatever is tried.</p>
+  </div>
+
+  <h3>Does a trained ball detector help?</h3>
+  <p>Not yet. A detector was trained on simulated frames only, then compared with today's method, which looks for moving yellow blobs.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Test</th><th class="num">Yellow blobs (today)</th><th class="num">Trained detector</th><th class="num">Both</th></tr></thead>
+    <tbody>
+      <tr><td>Simulated: bunched balls found (n 271)</td><td class="num">70%</td><td class="num">97%</td><td class="num"></td></tr>
+      <tr><td>Simulated: launches found (n 445)</td><td class="num">80%</td><td class="num">81%</td><td class="num">82 to 84%</td></tr>
+      <tr><td>Simulated: reported launches that are real</td><td class="num">87%</td><td class="num">88%</td><td class="num">79%</td></tr>
+      <tr><td>Real, 25 matches: launches per 100 counted balls</td><td class="num">67</td><td class="num">54</td><td class="num">77</td></tr>
+      <tr><td>Real: labelled launch windows seen (n 49)</td><td class="num">29</td><td class="num">20</td><td class="num">30</td></tr>
+      <tr><td>Extra time per match</td><td class="num">none</td><td class="num">about 13 s</td><td class="num">about 30 s</td></tr>
+    </tbody>
+  </table></div>
+  <p>In simulation the detector is far better at bunched balls. On real video it misses many real balls, because simulated frames do not look enough like real ones. Using both finds more launches, but some of the extra ones are probably false.</p>
+
+  <h3>Where launches are really lost</h3>
+  <p>In simulation, 444 of 445 launches had a ball in plain flight for eleven frames or more. Most misses were launches merged with another ball, or placed 7 to 13 ft from where they happened. The weak point is linking a ball's flight together and fitting it, not finding the ball.</p>
+
+  <h3>What could not be measured</h3>
+  <ul class="plain">
+    <li><b>Balls per robot.</b> The simulated match replays launches the pipeline itself found, and 236 of its 445 have no robot attached. A new simulated match with 845 scripted launches, each tied to its robot, is being rendered for this.</li>
+    <li><b>Missed passes.</b> In simulation 58 to 61% of passes were found (n 62). On real video the only truth is four windows labelled by a Claude agent, so nothing can be said.</li>
+  </ul>
+  <p class="note">The software does not see every launch or every pass. The labelled windows on real video were made by Claude agents and not checked by a person.</p>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Experiment 30 · finished</div>
+    <h2>Which way is each robot facing?</h2>
+    <p class="verdict">A detector that marks the four bumper corners works very well in simulation. On real video it is unproven.</p>
+  </div>
+  <p>The site guesses heading from the direction a robot drives, and an earlier study showed that guess is no better than chance when a robot shoots while moving. That study measured the chassis angle from bumper-coloured pixels. This one trained the robot detector to mark the bumper corners, using simulated matches where every robot's true footprint is known, mixed with real training frames.</p>
+
+  <div class="chart">
+    <h3>Simulated video: headings within 10° of truth</h3>
+    <div class="scale">About 8,000 robots on frames the model had not seen. Full bar = 100%.</div>
+    <div class="bar"><span class="lab">Corner model</span><span class="trk"><span class="fill" style="--v:90.5"></span></span><span class="val">89 to 92%</span></div>
+    <div class="bar"><span class="lab">Pixel method (earlier study)</span><span class="trk"><span class="fill alt" style="--v:64.9"></span></span><span class="val">65%</span></div>
+    <div class="bar"><span class="lab">Assume square to the field</span><span class="trk"><span class="fill alt" style="--v:31"></span></span><span class="val">31%</span></div>
+    <div class="bar"><span class="lab">Corner model, robot mostly hidden</span><span class="trk"><span class="fill" style="--v:91"></span></span><span class="val">91%</span></div>
+    <div class="bar"><span class="lab">Pixel method, robot mostly hidden</span><span class="trk"><span class="fill alt" style="--v:63"></span></span><span class="val">63%</span></div>
+    <div class="bar"><span class="lab">Corner model, robots touching</span><span class="trk"><span class="fill" style="--v:98"></span></span><span class="val">98%</span></div>
+    <div class="bar"><span class="lab">Pixel method, robots touching</span><span class="trk"><span class="fill alt" style="--v:49"></span></span><span class="val">49%</span></div>
+    <p class="scale">Median error: 1.4° to 1.8° for the corner model, 5.1° for the pixel method.</p>
+  </div>
+
+  <div class="chart">
+    <h3>Real video: how often each method picks the labelled heading</h3>
+    <div class="scale">68 crops with a four-way label made by a Claude agent. Chance is 25%. Full bar = 100%.</div>
+    <div class="bar"><span class="lab">Assume square to the field</span><span class="trk"><span class="fill alt" style="--v:43"></span><span class="mark" style="--m:25"></span></span><span class="val">43%</span></div>
+    <div class="bar"><span class="lab">Corner model</span><span class="trk"><span class="fill" style="--v:41"></span><span class="mark" style="--m:25"></span></span><span class="val">41%</span></div>
+    <div class="bar"><span class="lab">Pixel method</span><span class="trk"><span class="fill alt" style="--v:38"></span><span class="mark" style="--m:25"></span></span><span class="val">38%</span></div>
+    <p class="scale">These labels are coarse, few and not person-checked. They cannot tell the methods apart, which is the finding: real video needs real labels.</p>
+  </div>
+
+  <figure>
+    <img src="img/heading-real.jpg" alt="A real broadcast frame of a match with a four-sided outline drawn on the floor under each of six robots, showing where the corner model places each robot's bumpers." width="1280" height="313">
+    <figcaption>The corner model's footprints drawn on a real frame. They look plausible, but nothing here says whether the angles are right.</figcaption>
+  </figure>
+
+  <ul class="plain">
+    <li><b>Front side.</b> In simulation the model can learn which side is the front (95% within 45°). On a camera it had not trained on, that fell to 64 to 77%.</li>
+    <li><b>Finding robots.</b> The best variant finds slightly fewer real robots than today's detector (0.907 against 0.939 of labelled robots). A model trained on simulation alone lost a third of them.</li>
+    <li><b>Cost if used.</b> About 6 to 19 s more per match.</li>
+    <li><b>What is missing.</b> Real corner labels: a small page where a person turns a footprint over a crop. About 300 crops, about an hour.</li>
+  </ul>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Five more</div>
+    <h2>Still running</h2>
+    <p>Each of these will get its own section here when it reports.</p>
+  </div>
+  <div class="two">
+    <div class="card"><h3>28 · Appearance matcher first</h3><p>Today every robot is named by reading its bumper number. This test names robots by what they look like first and calls the reader only when the matcher is unsure. It runs over 158 matches at two events and counts agreements, wrong names and swaps against the site.</p></div>
+    <div class="card"><h3>29 · Speed on rented cards</h3><p>The pipeline now takes about 111 s per match on the home PC. This measures it on several rented cards, tries moving the tracker off the graphics card's process, and prices a rerun of all 727 matches.</p></div>
+    <div class="card"><h3>32 · Robot detector retrain</h3><p>Robots are detected in 83% of frames on average. This sorts the misses into visible-but-missed and truly hidden, then trains several variants and compares them on venues the detector has not seen. It produces candidate weights only.</p></div>
+    <div class="card"><h3>34 · No-shows</h3><p>24 matches are marked with a team that did not play. Eight more alliances are flagged but unsettled, and still publish stats for a robot that may not exist. This builds a routine to check them and to hold back doubtful stats.</p></div>
+    <div class="card"><h3>35 · Durham and Humber</h3><p>Most videos from one of these events use layouts the software does not read, and 11 matches of the other have no tracked positions. This works out why, fixes the layouts and camera fits it can, and lists what is ready to publish.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">So far</div>
+    <h2>What the three finished experiments point to</h2>
+    <p>These are candidates, not decisions. They will be weighed with the other five.</p>
+  </div>
+  <ul class="plain">
+    <li><b>Correct the detector's offset.</b> It is the biggest single source of position error and real video shows it too. It needs testing on frames it was not measured on, and it may be better fixed in the detector's training labels than patched afterwards.</li>
+    <li><b>Rework how ball flights are linked and fitted.</b> That is where launches are lost, and it hurts fast shooters most. A better ball finder alone will not fix it.</li>
+    <li><b>Close the hole in the camera-fit check.</b> A fit 37 ft off should have been refused.</li>
+    <li><b>Heading waits on labels.</b> The model is trained and stored. An hour of labelling would show whether it works on real video.</li>
+    <li><b>Ball counts wait on the scripted simulated match.</b> Without launches tied to robots there is nothing to score against.</li>
+  </ul>
+</section>
+
+<section>
+  <div class="head"><h2>Cost of the finished three</h2></div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Experiment</th><th>Rented card</th><th class="num">Time</th><th class="num">Cost</th></tr></thead>
+    <tbody>
+      <tr><td>33 · Position accuracy</td><td>RTX 3080</td><td class="num">37 min</td><td class="num">$0.13</td></tr>
+      <tr><td>30 · Heading</td><td>RTX 4090</td><td class="num">59 min</td><td class="num">$0.49</td></tr>
+      <tr><td>31 · Launches and balls</td><td>RTX 4090</td><td class="num">65 min</td><td class="num">$0.55</td></tr>
+      <tr><td><b>Total</b></td><td></td><td class="num"></td><td class="num"><b>$1.17</b></td></tr>
+    </tbody>
+  </table></div>
+  <p class="muted">All three machines were destroyed when their work finished. Model weights are kept on the home network store.</p>
+</section>
+
+<footer>
+  <p>Simulated figures come from one simulated match seen by one camera, so they are best cases. Labels, marks and eye checks on real video were made by Claude agents and scripts; none were checked by a person.</p>
+  <p>Last updated 14 Dec 2026, with three of eight experiments finished.</p>
+</footer>
+
+</div>
