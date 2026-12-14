@@ -2,6 +2,11 @@
 published range, so a narrow range never carries a worse grade than a wider one beside the same estimate; small
 scorers are judged against a tenth of the alliance's balls; the reason text quotes the published range.
 Run: python tests/test_fuel_grade.py (prints ok) or with pytest."""
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))   # the range tests' helpers, however this file is run
+
 from frc_vision_scout import fuel
 from test_fuel_range import FAR, LAG, make_inputs, solve, stream
 
