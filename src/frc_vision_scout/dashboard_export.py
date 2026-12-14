@@ -21,7 +21,11 @@ Writes data/dashboard/:
   <match>/meta.json       small: frame rate, events, teams, stats tables, per-robot heat grids and 10 Hz paths, and
                           "auto": per robot facts about its autonomous routine (10 Hz auto path, detected share and
                           estimated stretches, start lane, own-relative zones in order, shooting bursts, launches,
-                          auto fuel from robot_fuel.csv); auto window = the overlay's 'auto' phase frames
+                          auto fuel from robot_fuel.csv); auto window = the overlay's 'auto' phase frames.
+                          A robot that may not have played (possible no-show, see doubt_slots) has
+                          robots[s].doubtful, doubt_note and doubt_reason; its track and path stay, but its rows in
+                          "tables" keep only slot/team/alliance(/period) plus "withheld", its Auto facts and its
+                          per-frame fuel are left out, and alliance_fuel gets "robots_in_doubt"
   <match>/frames.json     per-frame data indexed by video frame: positions, boxes, status, zone, shooting,
                           fuel estimates, score-bar values, launches
 
@@ -964,11 +968,26 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
                 robots[s]["identity_reads"] = v.get("confident_reads")
         identity_check = {al: {"needs_check": bool(a.get("needs_check")), "reasons": a.get("reasons") or []}
                           for al, a in (idj.get("alliances") or {}).items()}
+    # possible no-show (track_noshow.py flag): robots that may not have played keep their track (drawn as doubtful) but
+    # their numbers are withheld from the tables, the per-frame fuel and the Auto view, so they never reach a match
+    # table, a team average or a ranking
+    doubt = doubt_slots(ids, idj)
+    if doubt:
+        for s, dd in doubt.items():
+            robots[s].update(doubtful=True, doubt_note=dd["note"], doubt_reason=dd["reason"])
+        tables = withhold_doubtful(tables, doubt)
+        if fuel is not None:
+            fuel = {s: (steps([None] * n) if s in doubt else v) for s, v in fuel.items()}
 
     false_slots = (rep.get("low_precision_slots", [])
                    if "lowprec=false" in str(rep.get("estimate_config", "")) else [])
     auto = auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, ovd, ev, fps, n,
                         set(false_slots))
+    if auto is not None and doubt:   # the Auto view's per-robot facts are numbers too: left out for doubtful robots
+        for s in doubt:
+            if s in (auto.get("robots") or {}):
+                auto["robots"][s] = {"slot": s, "team": team_of[s], "alliance": alliance[s], "has_track": False,
+                                     "doubtful": True}
     if auto is None:
         warnings.append("no auto phase in overlay.csv and no match_start/auto_end events: no Auto view data")
     if shoot is None:
@@ -1021,6 +1040,61 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "overlay": overlay_steps, "launches": launches,
     }
     return meta, frames
+
+
+# ============================================================================ possible no-shows
+DOUBT_KEEP = ("slot", "team", "alliance", "period")   # keys a withheld row keeps (the rest is left out)
+
+
+def doubt_slots(ids: dict, idj: dict) -> dict:
+    """{slot: {"note", "reason"}} for robots that may not have played (the no-show rule's possible_no_show flag,
+    track_noshow.py). identities.json "doubtful" (tracker since 14 Dec 2026) decides; for older outputs whose
+    identity.json flags an alliance (alliances.<colour>.no_show.possible) without per-slot marks, the doubtful teams
+    are derived the same way: every team of that alliance without a bumper read (evidence.teams_without_reads)."""
+    from .track_noshow import doubt_note, doubtful_teams
+
+    out = {}
+    for s in SLOTS:
+        v = ids.get(s) if isinstance(ids, dict) else None
+        if isinstance(v, dict) and v.get("doubtful") and not v.get("absent"):
+            al = v.get("alliance") or ("red" if s[0] == "R" else "blue")
+            out[s] = {"note": v.get("doubt_note") or doubt_note(al, 1), "reason": v.get("doubt_reason") or ""}
+    for al, a in ((idj or {}).get("alliances") or {}).items():
+        ns = (a or {}).get("no_show") or {}
+        al_slots = [s for s in SLOTS if s[0] == al[0].upper()]
+        if not ns.get("possible") or any(isinstance(ids.get(s), dict) and "doubtful" in ids[s] for s in al_slots):
+            continue
+        teams = ns.get("doubtful_teams") or doubtful_teams((ns.get("evidence") or {}).get("teams_without_reads") or [])
+        reason = next((r for r in a.get("reasons") or [] if str(r).startswith("possible_no_show")), "")
+        for s in al_slots:
+            v = ids.get(s) if isinstance(ids.get(s), dict) else {}
+            if v.get("absent"):
+                continue
+            t = v.get("team")
+            if t is None or (num(str(t)) is not None and int(float(t)) in set(teams)):
+                out[s] = {"note": ns.get("note") or doubt_note(al, len(teams)), "reason": reason}
+    return out
+
+
+def withhold_doubtful(tables: dict, doubt: dict) -> dict:
+    """the match tables with the numbers of doubtful slots left out: their rows keep only slot, team, alliance (and
+    period) plus "withheld": true. alliance_fuel gets "robots_in_doubt" per alliance and period: the part of
+    robots_est credited to robots that may not have played (not handed to the others: if the robot played, they would
+    be overstated)."""
+    out = dict(tables)
+    in_doubt: Counter = Counter()
+    for r in tables.get("robot_fuel") or []:
+        if r.get("slot") in doubt and isinstance(r.get("fuel_est"), (int, float)):
+            in_doubt[(r.get("alliance"), r.get("period"))] += r["fuel_est"]
+    for name in ("robot_summary", "scouting_summary", "robot_fuel", "shots_summary"):
+        if name in tables:
+            out[name] = [({k: r[k] for k in DOUBT_KEEP if k in r} | {"withheld": True})
+                         if r.get("slot") in doubt else r for r in tables[name]]
+    if "alliance_fuel" in tables:
+        als = {("red" if s[0] == "R" else "blue") for s in doubt}
+        out["alliance_fuel"] = [(r | {"robots_in_doubt": in_doubt.get((r.get("alliance"), r.get("period")), 0)})
+                                if r.get("alliance") in als else r for r in tables["alliance_fuel"]]
+    return out
 
 
 # ============================================================================ autonomous period

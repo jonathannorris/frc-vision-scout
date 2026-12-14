@@ -841,6 +841,12 @@ def scouting_summary(inp: Inputs, rf: pd.DataFrame) -> pd.DataFrame:
             rows[-1]["absent"] = bool(r.absent)
             if r.absent:
                 rows[-1]["notes"] = "did not play (no-show rule: robot not on the field); no track, no fuel"
+        if "doubtful" in rs.columns:   # only in matches with a possible no-show (track_noshow.py)
+            rows[-1]["doubtful"] = bool(r.doubtful)
+            if r.doubtful:   # the split is unchanged (it may have played); the site leaves this robot's share out
+                rows[-1]["notes"] = ("may not have played (possible no-show: alliance seen with two robots nearly all "
+                                     "match, no bumper read of this team); estimate kept for review, not published. "
+                                     + rows[-1]["notes"])
     return pd.DataFrame(rows)
 
 

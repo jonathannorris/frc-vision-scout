@@ -210,13 +210,22 @@ flowchart TD
   B -- no --> Q{Exactly one team disqualified in the official record,<br/>without a read, three seen in under 4.5%,<br/>two in at least 30%, and a chain without a read<br/>detected under 35% of frames?}
   Q -- yes --> C
   Q -- no --> D{Three seen together in under 4.5%<br/>and a chain without a read detected under 35%?}
-  D -- yes --> E[Keep six chains as before,<br/>flag the alliance: possible_no_show]
+  D -- yes --> E[Keep six chains as before,<br/>flag the alliance: possible_no_show;<br/>teams without a read: may not have played,<br/>unless the list says all three played]
   D -- no --> F[Nothing changes]
 ```
 
 - "Seen" counts detections with confidence 0.30 or more, split by colour (`p_red`).
 - Two teams without reads do not empty a slot by the detector alone. The rule cannot tell which of them is
   missing, so it flags the alliance. The official record or the checked list can settle it (below).
+- A flagged alliance (`possible_no_show`) is not left with bad numbers (since 14 Dec 2026). Every team of it without
+  a bumper read "may not have played": with one such team, that team; with two or more, all of them, because the
+  rule cannot tell which is missing and the chain that is a real robot carries a number that was not read. The
+  tracker marks those slots `"doubtful": true` with `doubt_note` and `doubt_reason` in `identities.json`, names
+  them in `identity.json` (`alliances.<colour>.no_show.doubtful_teams`) and adds a `doubtful` column to
+  `robot_summary.csv` and `scouting_summary.csv` (only in such matches). Tracks, launches and the fuel split are
+  unchanged: the robot may have played, so its share is not handed to the others (that would overstate them if
+  it did play). The export keeps the track and leaves its numbers out (below), so they reach no match table, team
+  average or ranking. A wrongly hidden robot costs one match of numbers; a phantom robot with numbers is wrong data.
 - Official record: the cached match list from The Blue Alliance (`data/tba/event__<event>__matches.json`,
   `dq_team_keys`) says which teams were disqualified. `match.json` can override it with `"disqualified":
   {"red": [...], "blue": [...]}`. A disqualification is strong support but not proof: in the 2026 Ontario
@@ -227,6 +236,9 @@ flowchart TD
   also records what the rule alone would have decided. Format: `{"absent": [{"team", "alliance", "checked_by",
   "date", "method", "confirmation", "page_note", "note"}]}`; only `team` is required. Unless `confirmation` says
   otherwise, the page and `identity.json` say the entry is not confirmed by a person.
+- The checked list can also clear a flag: `"played": [{"alliance", "checked_by", "date", "method", "confirmation",
+  "note"}]` says that someone looked at the video and saw all three robots of that colour. The alliance then gets
+  no flag and no doubtful robot (it also overrides an emptying by the rule alone; a team listed as absent wins).
 - Each emptied slot carries a basis: `rule` (detector only), `rule_dq` (detector plus the official record) or
   `checked_list`, a short note for the page and the long reason with the shares and percentages.
 - An absent slot keeps its team number and six rows per frame in `tracks.csv`, with status `absent` and no
@@ -242,12 +254,61 @@ flowchart TD
   the robots that played (and the human player). The launch finder must be re-run, because launches are attributed
   by fitting every flight against each robot's track and those fits are not stored.
 - Matches where the rule changes nothing keep `tracks.csv`, `identities.json` and `robot_summary.csv` byte for
-  byte, with or without a disqualification in the official record.
+  byte, with or without a disqualification in the official record. A flagged match keeps `tracks.csv` byte for
+  byte; its identity files and summaries gain the doubtful marks.
+- Export and site: a doubtful robot has `robots[slot].doubtful`, `doubt_note` and `doubt_reason` in `meta.json`;
+  its rows in the match tables keep only slot, team, alliance (and period) plus `"withheld": true`; its Auto facts
+  and per-frame fuel are left out; `alliance_fuel` gets `robots_in_doubt` (balls the estimate credits to it, still
+  inside `robots_est` so the counter adds up). `season.json` leaves it out of `n`, the averages and the rankings and
+  counts it as `doubt`; `season_matches.json` lists it under `"doubt"`. The page says "may not have played", draws
+  its track dashed and fainter, and shows a short card with the reason. Older outputs whose `identity.json` flags
+  an alliance without per-slot marks are treated the same way by the export.
+
+### Checking a possible no-show on stills
+
+A routine for a Claude agent (or a person) to settle a flagged alliance. Agents work one at a time.
+
+1. Find the flagged alliances: `identity.json` `alliances.<colour>.no_show.possible` (reason `possible_no_show`).
+2. Cut the stills where processor time is free (the GPU PC or a rented machine; a handful of alliances is fine on
+   any machine, since each frame is one seek):
+   `uv run python -m frc_vision_scout.noshow_stills <match> <colour> [--out DIR]`. It writes about seven full-size
+   frames (start, the frames with the most detections of that colour, three spread through the match, the end),
+   with that colour's detections circled and numbered and the alliance's three tracks boxed and labelled with
+   slot, team and whether the number was read, plus `<match>_<colour>_stills.json`.
+3. Look at every still at full size. For each, write down how many robots of that colour are on the field (count a
+   robot partly hidden by a hub, a person or another robot only if its own bumper is visible) and which bumper
+   numbers can be read, using the hub views below for robots near a hub. Some broadcasts show the field full
+   screen for part of the match (often the first seconds of auto): on those stills the drawn boxes and circles,
+   which are placed for the usual layout (field view in the top half), do not line up; count robots from the
+   picture itself and ignore the drawings there.
+4. Decide, strictly:
+   - **played**: one still shows three distinct robots of that colour at once, or three robots that are clearly
+     different (bumper numbers or designs) appear across the stills.
+   - **absent `<team>`**: at least three stills, including the start, clearly show exactly two robots of that
+     colour, with nothing big enough to hide a third (people, the hub, the edge of the picture), and the two that
+     played are identified (numbers read on the stills, or software reads on boxes the stills show on those
+     robots), so the missing team is the third.
+   - **unclear** otherwise: write nothing. The alliance stays flagged and its doubtful robots stay withheld.
+5. Record it in `data/out/<match>/no_show_checks.json` (create the file if needed; keep other entries):
+   `{"absent": [{"team", "alliance", "checked_by": "a Claude agent (<which run>)", "date", "method": "<n>
+   full-size video stills with the tracked boxes drawn (noshow_stills.py)", "confirmation": "not confirmed by a
+   person", "note": "what was seen: times, counts, numbers read"}]}` or the same fields under `"played"` with
+   `alliance` instead of `team`. Never record an agent's check as a person's.
+6. Re-run from the tracker for that match: an absent entry changes the tracks (track, shots, fuel, export); a
+   played entry changes only the identity files and summaries (track, fuel, export; check that `tracks.csv` is
+   byte for byte the same).
 - Thresholds were set on the 2026 Ontario events against eye checks of 66 candidate alliances (made by a Claude
   agent, not a person): no robot seen on the field was emptied. Dark-bumpered robots that the detector rarely sees
   are the main risk, so the rule is strict and leaves borderline alliances flagged. Emptying by the detector alone
   needs the chain under 30% of frames; flagging uses 35%. A robot partly hidden by a referee in every frame had a
   chain at 32%, which is why the two limits differ.
+- Experiment 34 (2026-12-14; all checks by Claude agents, none by a person): re-running the tracker on the 727 site
+  matches flags 24 alliances (26 robots "may not have played": two alliances have two unread teams); `tracks.csv` is byte for byte the same as on main
+  for all 727, and only the 24 flagged matches' identity files and summaries change. Stills of the 24 flagged
+  alliances: 6 absences were recorded in `no_show_checks.json` only where two independent agent checks agreed and
+  no earlier check said the robot played; 18 stay flagged. Stills of the 40 unflagged alliances closest to the
+  thresholds and 40 random unflagged ones found no missed no-show (0 of 80). Recording rule used there: an absence
+  needs two agreeing agent checks; any check that saw the robot play keeps the alliance flagged.
 
 ## Shots and fuel: method in brief
 

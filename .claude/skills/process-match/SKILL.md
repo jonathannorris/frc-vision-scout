@@ -81,7 +81,9 @@ The site's identity settings ("version C") are listed in `docs/pipeline.md#autom
 1. `batch status <event> --long`: count verdicts. Anything `failed:<stage>` or `interrupted:<stage>`: read
    `data/work/<match>/batch/log.txt`, then re-run (GPU errors after the PC slept mid-run clear in a fresh process).
 2. `needs_calibration_review`: look at the overlay before approving; `needs_calibration`: needs landmarks.
-3. `needs_identity_check`: read the reasons in `data/out/<match>/identity.json`; count them per event.
+3. `needs_identity_check`: read the reasons in `data/out/<match>/identity.json`; count them per event. A reason
+   `possible_no_show` means a team may not have played: its numbers are withheld from the site until the alliance
+   is checked on stills (`docs/pipeline.md`, "Checking a possible no-show on stills").
 4. Fuel: `fuel_report.json` must show robots + human player + unattributed = counter; compare score-bar fuel
    with the official fuel in `match.json`.
 5. Tracks: detected share per robot in `robot_summary.csv`. Implausible top speeds or positions off the field point
