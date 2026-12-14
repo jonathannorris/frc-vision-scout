@@ -105,7 +105,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 <header>
   <div class="eyebrow">FRC Vision Scout · 2026 game, REBUILT</div>
   <h1>Eight experiments before the next full rerun</h1>
-  <p class="lede">On 14 Dec 2026 eight experiments were started, each on its own rented graphics card, to find out what should change before all 727 matches are processed again. Four have finished. Four are still running and will be added here as they land.</p>
+  <p class="lede">On 14 Dec 2026 eight experiments were started, each on its own rented graphics card, to find out what should change before all 727 matches are processed again. Five have finished. Three are still running and will be added here as they land.</p>
   <p class="muted">Nothing from these experiments is in the pipeline yet. Speeds are in ft/s and distances in feet, with metres where it helps.</p>
 </header>
 
@@ -120,12 +120,12 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
       <span class="d">A detector that marks bumper corners is within 2° in simulation. On real video there are no good labels to test it against.</span></li>
     <li><span class="n">35</span><span class="t">Durham and Humber coverage <span class="chip good">52 of 63 now readable</span></span>
       <span class="d">The missing matches used other broadcast layouts. The software now redraws them into the standard one. 14 are ready, 38 need an identity check, 11 cannot be used.</span></li>
+    <li><span class="n">32</span><span class="t">Robot detector retrain <span class="chip warn">Candidate only</span></span>
+      <span class="d">Most robots the tracker loses are truly hidden. A retrained detector finds a few more, but draws more false boxes. Not a drop-in replacement.</span></li>
     <li><span class="n">28</span><span class="t">Identity: appearance matcher first <span class="chip run">Running</span></span>
       <span class="d">Name robots by what they look like first, and read bumper numbers only when the matcher is unsure. 158 matches at two events.</span></li>
     <li><span class="n">29</span><span class="t">Speed on rented cards <span class="chip run">Running</span></span>
       <span class="d">How fast the whole pipeline runs on rented cards, and what a rerun of all 727 matches would cost.</span></li>
-    <li><span class="n">32</span><span class="t">Robot detector retrain <span class="chip run">Running</span></span>
-      <span class="d">Robots are missed in about one frame in six. Is the robot visible and missed, or truly hidden? Then retrain and compare.</span></li>
     <li><span class="n">34</span><span class="t">No-shows <span class="chip run">Running</span></span>
       <span class="d">Hold back the stats of a robot that may not have been on the field, and settle the eight alliances still in doubt.</span></li>
   </ol>
@@ -348,14 +348,69 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 
 <section>
   <div class="head">
-    <div class="eyebrow">Four more</div>
+    <div class="eyebrow">Experiment 32 · finished</div>
+    <h2>Why are robots missed, and does a retrained detector fix it?</h2>
+    <p class="verdict">Most lost robots are truly hidden. A retrain finds a few more of the rest, at the cost of more false boxes.</p>
+  </div>
+  <p>On the site a robot is detected in about 83% of frames, and its position is estimated the rest of the time. The first question was what those estimated moments look like. Claude vision agents judged 178 of them, from 41 matches at 11 events, without knowing which were real.</p>
+
+  <div class="chart">
+    <h3>Was the robot visible when the software lost it?</h3>
+    <div class="scale">178 moments, weighted by event. Full bar = 100%.</div>
+    <div class="bar"><span class="lab">Clearly visible</span><span class="trk"><span class="fill" style="--v:27"></span></span><span class="val">27%</span></div>
+    <div class="bar"><span class="lab">Partly visible</span><span class="trk"><span class="fill blue" style="--v:38"></span></span><span class="val">38%</span></div>
+    <div class="bar"><span class="lab">Hidden</span><span class="trk"><span class="fill alt" style="--v:35"></span></span><span class="val">35%</span></div>
+    <p class="scale">The judges were also tested on 40 simulated moments with known answers. They called only 4 of 16 hidden robots hidden, usually because another robot stood nearby. Corrected for that, about 54% are truly hidden and about 29% clearly visible. That correction is rough.</p>
+  </div>
+
+  <ul class="plain">
+    <li><b>Where robots hide.</b> In the far half of the field 53% of lost moments are hidden, against 23% in the near half. The hubs and other structures are the main cause (35 of 52 moments hidden).</li>
+    <li><b>People are a partial block.</b> Of 60 moments behind a referee or camera crew, 20 were still clearly visible and 27 partly.</li>
+    <li><b>Two robots in one box.</b> In 30 moments two robots were boxed as one, and in 17 of those the lost robot was in plain view.</li>
+    <li><b>Short gaps are recoverable, long ones are not.</b> Gaps under 1 s are mostly visible or partly visible (63 of 78). Gaps over 11 s are mostly hidden (15 of 18).</li>
+    <li><b>Some misses are the tracker's.</b> In 19 of the 53 clearly visible moments the detector had already drawn a box on the robot. The tracker did not assign it.</li>
+  </ul>
+
+  <h3>Retraining the detector</h3>
+  <p>Seven variants were trained and tested on three venues the detector has never trained on (185 robots).</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Detector</th><th class="num">Robots found</th><th class="num">Boxes that are robots</th><th class="num">Gained / lost</th></tr></thead>
+    <tbody>
+      <tr><td>Current</td><td class="num">83.2%</td><td class="num">87.0%</td><td class="num"></td></tr>
+      <tr><td>+ simulated frames only</td><td class="num">81.1%</td><td class="num">85.7%</td><td class="num">3 / 7</td></tr>
+      <tr><td>+ hard real frames only</td><td class="num">86.5%</td><td class="num">82.5%</td><td class="num">7 / 1</td></tr>
+      <tr><td>+ simulated and hard real frames</td><td class="num">87.6%</td><td class="num">83.1%</td><td class="num">9 / 1</td></tr>
+      <tr><td><b>Same, second training run</b></td><td class="num"><b>89.2%</b></td><td class="num"><b>85.1%</b></td><td class="num"><b>11 / 0</b></td></tr>
+      <tr><td>Larger model</td><td class="num">83.2%</td><td class="num">88.5%</td><td class="num">6 / 6</td></tr>
+      <tr><td>Higher training resolution</td><td class="num">82.7%</td><td class="num">87.9%</td><td class="num">6 / 7</td></tr>
+    </tbody>
+  </table></div>
+  <p>Simulated plus hard real frames is the only recipe that helps, and it held across two training runs. A bigger model and higher resolution gave nothing. Simulated frames alone made real venues worse. When the best variant is held to the current detector's rate of false boxes, its gain shrinks to under 2 points, which 185 robots cannot tell from noise.</p>
+
+  <h3>The best variant inside the whole pipeline (12 matches, 10 events)</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Measure</th><th class="num">Current</th><th class="num">Best variant</th></tr></thead>
+    <tbody>
+      <tr><td>Frames with the robot detected</td><td class="num">83.0%</td><td class="num">84.4%</td></tr>
+      <tr><td>Robots detected in under 70% of a match</td><td class="num">15.5%</td><td class="num">12.5%</td></tr>
+      <tr><td>False boxes per 1,000 frames</td><td class="num">53</td><td class="num">85</td></tr>
+      <tr><td>Doubled boxes per 1,000 frames</td><td class="num">102</td><td class="num">188</td></tr>
+      <tr><td>Detection time per match</td><td class="num">13 to 21 s</td><td class="num">13 to 21 s</td></tr>
+    </tbody>
+  </table></div>
+  <p>Detection went up in 11 of the 12 matches. But in 4 of them the tracker handed robots to different slots than before, and without knowing who is really who there is no way to say which naming is right.</p>
+  <p class="note">The weights are kept as a candidate for a supervised trial. The live detector is unchanged. The training labels for the hard frames were made by the software and spot-checked by a Claude agent (22 of 40 good, 13 loose, 3 wrong colour), not by a person. One side finding: in one McMaster match the site marks a red team as a no-show, and every retrained model tracks a third red robot sitting in the corner. That goes to the no-show experiment.</p>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Three more</div>
     <h2>Still running</h2>
     <p>Each of these will get its own section here when it reports.</p>
   </div>
   <div class="two">
     <div class="card"><h3>28 · Appearance matcher first</h3><p>Today every robot is named by reading its bumper number. This test names robots by what they look like first and calls the reader only when the matcher is unsure. It runs over 158 matches at two events and counts agreements, wrong names and swaps against the site.</p></div>
     <div class="card"><h3>29 · Speed on rented cards</h3><p>The pipeline now takes about 111 s per match on the home PC. This measures it on several rented cards, tries moving the tracker off the graphics card's process, and prices a rerun of all 727 matches.</p></div>
-    <div class="card"><h3>32 · Robot detector retrain</h3><p>Robots are detected in 83% of frames on average. This sorts the misses into visible-but-missed and truly hidden, then trains several variants and compares them on venues the detector has not seen. It produces candidate weights only.</p></div>
     <div class="card"><h3>34 · No-shows</h3><p>24 matches are marked with a team that did not play. Eight more alliances are flagged but unsettled, and still publish stats for a robot that may not exist. This builds a routine to check them and to hold back doubtful stats.</p></div>
   </div>
 </section>
@@ -363,8 +418,8 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 <section>
   <div class="head">
     <div class="eyebrow">So far</div>
-    <h2>What the four finished experiments point to</h2>
-    <p>These are candidates, not decisions. They will be weighed with the other four.</p>
+    <h2>What the five finished experiments point to</h2>
+    <p>These are candidates, not decisions. They will be weighed with the other three.</p>
   </div>
   <ul class="plain">
     <li><b>Correct the detector's offset.</b> It is the biggest single source of position error and real video shows it too. It needs testing on frames it was not measured on, and it may be better fixed in the detector's training labels than patched afterwards.</li>
@@ -372,12 +427,14 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
     <li><b>Close the hole in the camera-fit check.</b> A fit 37 ft off should have been refused.</li>
     <li><b>Heading waits on labels.</b> The model is trained and stored. An hour of labelling would show whether it works on real video.</li>
     <li><b>Name the 26 held matches.</b> The full-frame layout gives almost no bumper reads. If the appearance matcher in experiment 28 holds up, it is the way to name these robots.</li>
+    <li><b>Look at the tracker before the detector.</b> About half the lost time is real hiding that no detector can fix. Of the rest, a third had a box the tracker did not use, and many are two robots boxed as one. Those are cheaper to chase than a new detector.</li>
+    <li><b>Trial the retrained detector with a higher confidence bar.</b> It may keep the extra robots and drop the extra false boxes. It needs a larger person-checked test set to judge.</li>
     <li><b>Ball counts wait on the scripted simulated match.</b> Without launches tied to robots there is nothing to score against.</li>
   </ul>
 </section>
 
 <section>
-  <div class="head"><h2>Cost of the finished four</h2></div>
+  <div class="head"><h2>Cost of the finished five</h2></div>
   <div class="tablewrap"><table>
     <thead><tr><th>Experiment</th><th>Rented card</th><th class="num">Time</th><th class="num">Cost</th></tr></thead>
     <tbody>
@@ -385,7 +442,8 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
       <tr><td>30 · Heading</td><td>RTX 4090</td><td class="num">59 min</td><td class="num">$0.49</td></tr>
       <tr><td>31 · Launches and balls</td><td>RTX 4090</td><td class="num">65 min</td><td class="num">$0.55</td></tr>
       <tr><td>35 · Durham and Humber</td><td>RTX 4090 and RTX 5070 Ti</td><td class="num">85 and 68 min</td><td class="num">$1.04</td></tr>
-      <tr><td><b>Total</b></td><td></td><td class="num"></td><td class="num"><b>$2.21</b></td></tr>
+      <tr><td>32 · Detector retrain</td><td>RTX 5070 Ti (two) and RTX 4080 Super</td><td class="num">166 min in all</td><td class="num">$0.89</td></tr>
+      <tr><td><b>Total</b></td><td></td><td class="num"></td><td class="num"><b>$3.10</b></td></tr>
     </tbody>
   </table></div>
   <p class="muted">Every machine was destroyed when its work finished. Model weights are kept on the home network store.</p>
@@ -393,7 +451,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 
 <footer>
   <p>Simulated figures come from one simulated match seen by one camera, so they are best cases. Labels, marks and eye checks on real video were made by Claude agents and scripts; none were checked by a person.</p>
-  <p>Last updated 14 Dec 2026, with four of eight experiments finished.</p>
+  <p>Last updated 14 Dec 2026, with five of eight experiments finished.</p>
 </footer>
 
 </div>
