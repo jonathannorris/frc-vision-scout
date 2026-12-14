@@ -341,19 +341,27 @@ def run_stage_fn(name: str, fn, results: dict) -> bool:
 def layout_check(m: str, n: int = 10) -> dict:
     """Read n frames spread over the middle of the video: resolution, the split between the field camera (top) and
     the hub close-ups (bottom) at row ~540 (a sharp seam: peak of the mean row-to-row difference in rows 535-549
-    against its median over the frame), and the score bar (overlay.bar_visible)."""
+    against its median over the frame), and the score bar (overlay.bar_visible).
+
+    Other broadcast layouts (layout.py): a match.json "broadcast" layout is checked as given (seam only for a split
+    layout, the bar on normalised frames). Without one, when the standard layout fails, recognise_layout() tries the
+    known others (a full-frame camera, the large bar at the bottom or top) and, when one fits, writes it to match.json
+    "broadcast" so every stage reads the match through layout.normalise. The standard path's result is unchanged."""
     import cv2
     import numpy as np
 
+    from . import layout as LAYOUT
     from .overlay import bar_visible
 
     vp = cfg.video_path(m)
     if not vp.exists():
         raise FileNotFoundError(f"no video for {m}: {vp} (local video folder, or FRC_NAS_DIR / --nas)")
+    given = cfg.load_match_info(m).get("broadcast")
+    spec = LAYOUT.spec_from(given) if given else LAYOUT.STANDARD
     cap = cv2.VideoCapture(str(vp))
     fps, nfr = cap.get(cv2.CAP_PROP_FPS), int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    seams, bars = [], []
+    seams, bars, raw = [], [], []
     if (w, h) == (1920, 1080) and nfr > 0:
         for frac in np.linspace(0.2, 0.8, n):
             cap.set(cv2.CAP_PROP_POS_FRAMES, int(nfr * frac))
@@ -363,17 +371,21 @@ def layout_check(m: str, n: int = 10) -> dict:
             g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(np.float32)
             d = np.abs(np.diff(g, axis=0)).mean(1)
             seams.append(float(d[535:550].max() / (np.median(d) + 1e-6)))
-            bars.append(bool(bar_visible(f)))
+            bars.append(bool(bar_visible(f if spec.standard else LAYOUT.normalise(f, spec))))
+            raw.append(f)
     cap.release()
     info = {"video": str(vp), "bytes": vp.stat().st_size, "native_fps": round(fps, 4), "native_frames": nfr,
             "width": w, "height": h, "frame_step": cfg.video_frame_step(m),
             "seam_ratio_median": round(float(np.median(seams)), 2) if seams else None,
             "bar_share": round(float(np.mean(bars)), 2) if bars else None, "frames_sampled": len(seams)}
+    if given:
+        info["broadcast"] = spec.as_dict()
+    split_ok = bool(seams) and info["seam_ratio_median"] >= SEAM_MIN
     if (w, h) != (1920, 1080):
         info.update(layout="layout_unsupported", reason=f"resolution {w}x{h}, not 1920x1080")
     elif not seams:
         info.update(layout="layout_unsupported", reason="no frame could be read")
-    elif info["seam_ratio_median"] < SEAM_MIN:
+    elif not split_ok and spec.field_y0 == 0:
         info.update(layout="layout_unsupported", reason=f"no split field view (seam ratio {info['seam_ratio_median']}"
                                                         f" < {SEAM_MIN}): one camera over the whole frame?")
     elif info["bar_share"] < BAR_SHARE_MIN:
@@ -381,7 +393,79 @@ def layout_check(m: str, n: int = 10) -> dict:
                                             f"{BAR_SHARE_MIN:.0%}): another broadcast graphic or layout")
     else:
         info.update(layout="ok", reason=None)
+    if info["layout"] != "ok" and not given and raw:
+        found, evidence = recognise_layout(m, raw, split_ok)
+        info["layout_search"] = evidence
+        if found is not None:
+            add_match_json_key(m, "broadcast", found.as_dict())
+            info.update(layout="ok", reason=None, broadcast=found.as_dict(),
+                        standard_check={"layout": info["layout"], "reason": info["reason"]})
+            info["reason"] = None
     return info
+
+
+FIELD_NCC_MIN = 0.45        # full-frame camera: median frame's field window against an event reference_field.png
+FIELD_FRAME_NCC_MIN = 0.35  # ... and each sampled frame's window (lower: robots and balls differ from the reference)
+FIELD_FRAME_SHARE_MIN = 0.8 # share of sampled frames that must show the field camera (the feed may cut to end cameras)
+
+
+def recognise_layout(m: str, raw: list, split_ok: bool):
+    """The known broadcast layout these sampled raw frames are drawn in (layout.py), or None, with the evidence.
+
+    Field: the split layout when the seam is there, else a full-frame camera whose 540-row field window is found by
+    matching the median frame against the reference_field.png of the event's calibrated matches (OUT_DIR); refused when
+    no reference matches or when the feed shows another camera in more than 20% of the sampled frames. Bar: the first
+    of layout.bar_candidates() whose bar shows in at least BAR_SHARE_MIN of the frames (bar_visible on normalised
+    frames), the best share winning."""
+    import cv2
+    import numpy as np
+
+    from . import layout as LAYOUT
+    from .overlay import bar_visible
+
+    ev: dict = {"field": "split" if split_ok else "full_frame"}
+    y0 = 0
+    if not split_ok:
+        grays = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in raw]
+        med = np.median(np.stack(grays), axis=0).astype(np.uint8)
+        refs = []
+        roots = [r for r in event_roots(event_of(m)) if r != m]
+        order = {x: i for i, x in enumerate(sorted(roots + [m], key=match_order_key))}
+        for r in order_candidates(m, roots, order, cfg.load_match_info(m).get("calibration_from"), 8)[:8]:
+            img = cv2.imread(str(OUT_DIR / r / "reference_field.png"), cv2.IMREAD_GRAYSCALE)
+            if img is not None and img.shape == (LAYOUT.FIELD_ROWS, 1920):
+                yy, c = LAYOUT.best_field_y0(med.astype(np.float32), img.astype(np.float32))
+                refs.append((c, yy, r, img))
+        if not refs:
+            ev["reason"] = "full-frame camera: no calibrated match of the event to place the field window"
+            return None, ev
+        c, y0, r, img = max(refs, key=lambda t: t[0])
+        per = [LAYOUT.field_window_ncc(g.astype(np.float32), img.astype(np.float32), y0) for g in grays]
+        share = float(np.mean([p >= FIELD_FRAME_NCC_MIN for p in per]))
+        ev.update(field_y0=int(y0), reference=r, ncc_median_frame=round(c, 3),
+                  ncc_frames=[round(p, 2) for p in per], field_camera_share=round(share, 2))
+        if c < FIELD_NCC_MIN:
+            ev["reason"] = (f"full-frame view does not match the event's field camera (best window ncc {c:.2f} < "
+                            f"{FIELD_NCC_MIN} against {r})")
+            return None, ev
+        if share < FIELD_FRAME_SHARE_MIN:
+            ev["reason"] = (f"the feed shows the field camera in only {share:.0%} of sampled frames (cuts to other "
+                            f"cameras): not trackable")
+            return None, ev
+    shares = []
+    for cand in LAYOUT.bar_candidates(y0, end_views=split_ok):
+        sh = float(np.mean([bar_visible(LAYOUT.normalise(f, cand)) for f in raw]))
+        shares.append((sh, cand))
+    ev["bar_shares"] = {f"{c.bar}{'_swap' if c.bar_swap else ''}": round(sh, 2) for sh, c in shares}
+    best = max(shares, key=lambda t: t[0])
+    if best[0] < BAR_SHARE_MIN:
+        ev["reason"] = f"no known score bar in {BAR_SHARE_MIN:.0%} of sampled frames"
+        return None, ev
+    spec = best[1]
+    if spec.standard:   # cannot happen (the standard check failed), kept for safety
+        return None, ev
+    ev["chosen"] = spec.as_dict()
+    return spec, ev
 
 
 def _shots_fast_label() -> str:

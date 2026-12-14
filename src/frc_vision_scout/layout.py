@@ -1,0 +1,217 @@
+"""Broadcast layouts other than the standard split frame, mapped onto the standard ("canonical") frame.
+
+The pipeline reads the standard "Full Field" layout (config.py): the field camera in rows 0-539, the two hub close-ups
+below it and the small score bar drawn over them (overlay.REGIONS). Some events switch layout during the event
+(2026onosh Durham College and 2026ontor Humber Polytechnic, measured in experiment 35):
+
+  * full-frame camera: the program feed shows the field camera's whole 1920x1080 picture with the small score bar over
+    its bottom and no hub close-ups. The split layout's top half is a 540-row crop of that same camera picture (rows
+    250-789 at both events), so the field window is rows field_y0 .. field_y0 + 539 of the frame;
+  * large score bar at the bottom (rows 825-1079, full width, team numbers above the fuel counters);
+  * the same large bar squeezed to about 0.56 of its height and drawn at the top of the frame (rows 0-149), over the
+    stands above the field camera; one video draws it with the blue alliance on the left (bar_swap).
+
+normalise() turns a frame of such a layout into a canonical frame: rows 0-539 are the field window, every score-bar
+element (fuel counters, scores, timer, shift, team numbers, hub arrows, the colour patches bar_visible tests) is resized
+from where this layout draws it into the rectangle the small bar uses, and rows the bar covers in the source are
+blacked out (the detector and the launch finder must not see bar graphics as robots or balls). Every stage reads frames
+through video.iter_frames / read_frame, which apply normalise(), so every output (pixels in detections.csv,
+calibration.json, tracks.csv, launches.csv) is in canonical-frame pixels. dashboard_export adds field_y0 back so the
+site's drawings land on the broadcast video.
+
+Per-match setting: match.json "broadcast" (written by the batch precheck when it recognises a layout, or by hand):
+  {"field_y0": 250, "bar": "small" | "large" | "large_top", "bar_swap": false, "end_views": false}
+Missing key = the standard layout: normalise() returns the frame object itself, so standard matches are unchanged
+byte for byte.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+FIELD_ROWS = 540
+BAR_STYLES = ("small", "large", "large_top")
+
+# ---------------------------------------------------------------------------- canonical (small bar) rectangles
+# overlay.REGIONS / TEAM_SLOTS / ARROW_BOXES / BAR_PATCHES, repeated here by name so this module has no import cycle;
+# tests/test_layout.py checks they are the same.
+CANON = {
+    "red_fuel": (84, 972, 226, 1010), "blue_fuel": (1740, 972, 1878, 1010),
+    "red_score": (781, 962, 897, 1024), "blue_score": (1023, 962, 1138, 1024),
+    "timer": (906, 976, 1017, 1018), "shift": (906, 1035, 1017, 1063),
+    "red_team1": (490, 978, 562, 1016), "red_team2": (604, 978, 664, 1016), "red_team3": (718, 978, 776, 1016),
+    "blue_team1": (1182, 978, 1256, 1016), "blue_team2": (1294, 978, 1362, 1016), "blue_team3": (1408, 978, 1466, 1016),
+    "red_arrow": (304, 966, 346, 1012), "blue_arrow": (1574, 966, 1616, 1012),
+    "timer_bg": (906, 962, 1016, 975), "red_bg": (781, 962, 897, 975), "blue_bg": (1023, 962, 1138, 975),
+}
+# the canonical patches go last: red_bg / blue_bg are the top strips of the score rectangles
+PASTE_ORDER = [k for k in CANON if not k.endswith("_bg")] + ["timer_bg", "red_bg", "blue_bg"]
+
+# ---------------------------------------------------------------------------- the large bar (2026onosh qm17, qm44)
+# Source rectangles in frame pixels, measured on 2026onosh_qm17 (experiment 35, scripts/bbox.py): each canonical
+# rectangle scaled about its text centre by the ratio of text heights (fuel 1.77, score 1.57, timer 2.03, team 1.40;
+# shift 1.70 high and 1.88 wide: its "k / 6  :ss" is spaced wider), so text keeps its place and size relative to the
+# rectangle and the small bar's glyph templates apply after resizing.
+LARGE = {
+    "red_fuel": (142, 993, 393, 1060), "blue_fuel": (1529, 993, 1773, 1060),
+    "red_score": (636, 973, 818, 1070), "blue_score": (1102, 973, 1283, 1070),
+    "timer": (850, 988, 1076, 1074), "shift": (855, 920, 1064, 967),
+    "red_team1": (82, 916, 183, 969), "red_team2": (293, 916, 377, 969), "red_team3": (498, 916, 579, 969),
+    "blue_team1": (1393, 916, 1497, 969), "blue_team2": (1600, 916, 1695, 969), "blue_team3": (1811, 916, 1892, 969),
+    "red_arrow": (472, 983, 546, 1061), "blue_arrow": (1374, 983, 1449, 1060),
+    "timer_bg": (860, 973, 1060, 994), "red_bg": (620, 972, 840, 994), "blue_bg": (1080, 972, 1300, 994),
+}
+LARGE_ROWS = (825, 1080)        # rows the large bar covers (full width)
+# the top variant: the same bar, x unchanged, y squeezed about the fuel-counter row (measured on 2026onosh_sf5m1,
+# qm52, qm53, f1m2: text heights 0.53-0.60 of the large bar's, centres at y = 114.3 + (y_large - 1029) * 0.557)
+TOP_Y0, TOP_REF, TOP_K = 114.3, 1029.0, 0.557
+TOP_ROWS = (0, 150)
+
+
+def _top(r):
+    x0, y0, x1, y1 = r
+    return (x0, int(round(TOP_Y0 + (y0 - TOP_REF) * TOP_K)), x1, int(round(TOP_Y0 + (y1 - TOP_REF) * TOP_K)))
+
+
+SOURCE = {"large": LARGE, "large_top": {k: _top(v) for k, v in LARGE.items()}}
+BAR_ROWS = {"small": None, "large": LARGE_ROWS, "large_top": TOP_ROWS}
+
+
+def _swapped(geo: dict) -> dict:
+    """Blue drawn on the left: the canonical red element comes from where this bar draws the blue one."""
+    out = {}
+    for k, v in geo.items():
+        if k.startswith("red_"):
+            out["blue_" + k[4:]] = v
+        elif k.startswith("blue_"):
+            out["red_" + k[5:]] = v
+        else:
+            out[k] = v
+    return out
+
+
+@dataclass(frozen=True)
+class Spec:
+    field_y0: int = 0
+    bar: str = "small"
+    bar_swap: bool = False
+    end_views: bool = True
+
+    @property
+    def standard(self) -> bool:
+        return self.field_y0 == 0 and self.bar == "small" and not self.bar_swap
+
+    def as_dict(self) -> dict:
+        return {"field_y0": self.field_y0, "bar": self.bar, "bar_swap": self.bar_swap, "end_views": self.end_views}
+
+
+STANDARD = Spec()
+
+
+def spec_from(d: dict | None) -> Spec:
+    """Spec from a match.json "broadcast" value (None / {} = the standard layout). end_views defaults to True only for
+    the split layout (field_y0 0): a full-frame camera has no hub close-ups."""
+    if not d:
+        return STANDARD
+    y0 = int(d.get("field_y0", 0) or 0)
+    bar = str(d.get("bar", "small") or "small")
+    if bar not in BAR_STYLES:
+        raise ValueError(f"broadcast.bar {bar!r}: expected one of {BAR_STYLES}")
+    if not 0 <= y0 <= 1080 - FIELD_ROWS:
+        raise ValueError(f"broadcast.field_y0 {y0}: expected 0..{1080 - FIELD_ROWS}")
+    ev = d.get("end_views")
+    return Spec(field_y0=y0, bar=bar, bar_swap=bool(d.get("bar_swap", False)),
+                end_views=(y0 == 0) if ev is None else bool(ev))
+
+
+def match_spec(match_id: str) -> Spec:
+    """The match's layout from match.json "broadcast" (read every call: the batch precheck may write it)."""
+    from .config import load_match_info
+
+    try:
+        return spec_from(load_match_info(match_id).get("broadcast"))
+    except (OSError, ValueError, AttributeError):
+        return STANDARD
+
+
+def has_end_views(match_id: str) -> bool:
+    return match_spec(match_id).end_views
+
+
+def source_geometry(spec: Spec) -> dict | None:
+    """Source rectangle of every canonical bar element for this layout's bar; None for the small bar (drawn in place)."""
+    if spec.bar == "small":
+        return _swapped(CANON) if spec.bar_swap else None
+    geo = SOURCE[spec.bar]
+    return _swapped(geo) if spec.bar_swap else geo
+
+
+def _resize(img: np.ndarray, w: int, h: int) -> np.ndarray:
+    import cv2
+
+    shrink = img.shape[1] >= w and img.shape[0] >= h
+    return cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA if shrink else cv2.INTER_LINEAR)
+
+
+def normalise(frame: np.ndarray, spec: Spec) -> np.ndarray:
+    """Canonical frame of a frame drawn in layout `spec` (see the module docstring). The standard layout returns
+    `frame` itself."""
+    if spec.standard:
+        return frame
+    out = frame.copy()
+    rows = BAR_ROWS[spec.bar]
+    if rows is not None:   # black out the bar where the source draws it (bottom half: below the field window)
+        out[rows[0]:rows[1]] = 0
+    y0 = spec.field_y0
+    if y0:
+        out[:FIELD_ROWS] = frame[y0:y0 + FIELD_ROWS]
+    if rows is not None:   # bar rows inside the field window
+        a, b = max(rows[0] - y0, 0), min(rows[1] - y0, FIELD_ROWS)
+        if a < b:
+            out[a:b] = 0
+    geo = source_geometry(spec)
+    if geo is not None:
+        for k in PASTE_ORDER:
+            cx0, cy0, cx1, cy1 = CANON[k]
+            sx0, sy0, sx1, sy1 = geo[k]
+            out[cy0:cy1, cx0:cx1] = _resize(frame[sy0:sy1, sx0:sx1], cx1 - cx0, cy1 - cy0)
+    return out
+
+
+# ---------------------------------------------------------------------------- recognising a layout (batch precheck)
+def field_window_ncc(gray: np.ndarray, ref: np.ndarray, y0: int) -> float:
+    """Normalised cross-correlation of rows y0..y0+539 of a grey frame with a 540-row grey reference."""
+    w = gray[y0:y0 + FIELD_ROWS].astype(np.float32)
+    w = w - w.mean()
+    r = ref.astype(np.float32) - ref.mean()
+    den = float(np.sqrt((w * w).sum() * (r * r).sum()))
+    return float((w * r).sum() / den) if den > 0 else 0.0
+
+
+def best_field_y0(gray: np.ndarray, ref: np.ndarray, step: int = 2) -> tuple[int, float]:
+    """Start row of the 540-row window of `gray` (1080 rows) that best matches `ref` (a split-layout
+    reference_field.png in grey): coarse search on a 4x smaller image, then every row near the best."""
+    import cv2
+
+    small = cv2.resize(gray, (gray.shape[1] // 4, gray.shape[0] // 4), interpolation=cv2.INTER_AREA)
+    rs = cv2.resize(ref, (ref.shape[1] // 4, ref.shape[0] // 4), interpolation=cv2.INTER_AREA)
+    h = rs.shape[0]
+    cs = [field_window_ncc_rows(small, rs, y, h) for y in range(0, small.shape[0] - h + 1)]
+    y = int(np.argmax(cs)) * 4
+    best = max(((field_window_ncc(gray, ref, yy), yy) for yy in range(max(0, y - 6), min(1080 - FIELD_ROWS, y + 6) + 1)))
+    return best[1], best[0]
+
+
+def field_window_ncc_rows(gray: np.ndarray, ref: np.ndarray, y0: int, h: int) -> float:
+    w = gray[y0:y0 + h].astype(np.float32)
+    w = w - w.mean()
+    r = ref.astype(np.float32) - ref.mean()
+    den = float(np.sqrt((w * w).sum() * (r * r).sum()))
+    return float((w * r).sum() / den) if den > 0 else 0.0
+
+
+def bar_candidates(field_y0: int, end_views: bool) -> list[Spec]:
+    """Every bar style, in the order the precheck tries them (the small bar first)."""
+    return [Spec(field_y0=field_y0, bar=b, bar_swap=s, end_views=end_views)
+            for b in BAR_STYLES for s in (False, True)]
