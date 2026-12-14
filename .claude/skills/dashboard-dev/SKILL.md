@@ -13,6 +13,8 @@ Reference: `dashboard/README.md` (pages, routes, data files, the 3D/2D switch, k
 
 ```sh
 python3 dashboard/server.py              # http://127.0.0.1:8765/ (127.0.0.1 only; --port N, --verbose)
+                                         # /          the landing page (dashboard/index.html)
+                                         # /app.html  the app; its routes are app.html#/events, app.html#/match/<id>/play, ...
 ```
 
 or the `frc-dashboard` entry in `.claude/launch.json` (same command, port 8765). It serves `dashboard/` at `/`,
@@ -72,4 +74,8 @@ Season robot types for the 3D view are an export, never edited by hand:
 - Video, score strip, timeline, map and 3D view stay in step when playing, seeking and stepping frames.
 - Checked at 375 px first, then desktop, as above.
 - Old links still redirect (see the route table in `dashboard/README.md`).
+- The front door still works: `/` shows the landing page (3D replay as the main picture, or the flat field when 3D
+  cannot start); an old link such as `/#/team/610` lands on `app.html#/team/610`; the app's name link returns to `/`.
+  See "Two pages: the front door and the app" in `dashboard/README.md`. After the featured match is re-exported:
+  `python3 dashboard/landing_hero.py`.
 - To put it live, use the `publish-site` skill (`wrangler deploy` runs `hosting/build.py`).

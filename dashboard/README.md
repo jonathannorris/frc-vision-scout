@@ -6,9 +6,37 @@ local file with the pipeline's outputs drawn over it), on a 3D field (default) o
 exported JSON (no build step); the only outside requests are YouTube's embedded player and, only while the 3D field
 is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server serves it locally.
 
+## Two pages: the front door and the app
+
+- **`index.html` is the landing page** (served at `/`): what the site is, the 3D replay of one featured match as the
+  main picture, real counts and the event list read from `data/index.json`, a team finder, and links into the app.
+  Its files: `landing.css`, `js/landing.js`, `js/front-door.js`, `img/landing/`. It follows the same security policy
+  as the app (no inline script or style, no outside host except the one pinned three.js file).
+- **`app.html` is the app** (everything in "Site structure" below; it was `index.html` until 14 Dec 2026). Its routes
+  are unchanged, now written `app.html#/...`. Its name link in the top bar goes to the landing page (`./`).
+- **Old links keep working.** Links shared before the change are `/#/<route>`. `js/front-door.js` is a plain script in
+  the landing page's head (it runs before anything paints): an address whose part after `#` starts with `/` is sent
+  to `app.html` with the same route by `location.replace`, so Back does not loop; it does the same when only that
+  part changes while the landing page is open. `/` and `/#` stay on the landing page.
+- **The hero.** A flat field drawn on a canvas from `img/landing/hero-match.json` is on screen first. After the page
+  has loaded, `js/landing.js` imports `js/replay3d/replay.js` (the same component the match page embeds, never edited
+  here) and mounts it with the featured match's own `frames.json` and `meta.json` (the same versioned addresses the
+  match page asks for), `data/field.json` and the team types file, at 4x speed, its own controls hidden outside full
+  screen. The replay fades in over the flat field at the same moment of the match. The page keeps its own score strip
+  (from the hero file's score-bar keyframes), team chips (they call the replay's `select`) and Pause button. The flat
+  field stays when the browser has no WebGL 2, asks for reduced motion (then it is a still of the end of auto) or for
+  data saving, when the featured match is not in `index.json`, or when the import or the mount fails.
+- **Featured match and its data.** `python3 dashboard/landing_hero.py [--match <id>]` rewrites
+  `img/landing/hero-match.json` from `data/dashboard/<id>/frames.json` and `meta.json` (standard library only). Run it
+  and commit the file after the featured match is exported again, or to feature another match; the links, the
+  caption and the 3D replay all take the match id from that file. The four pictures in `img/landing/` are cropped
+  copies of `docs/images/` and are replaced by hand.
+- The landing page's wording keeps to the site's rules: fuel per robot is an estimate with a range, alliance totals
+  come from the score bar, the software does not see every launch or every pass, the 3D view's balls are simulated.
+
 ## Site structure
 
-Top bar on every page: the site title (links home), **Events**, **Teams**, a search box (team number or nickname,
+All of this is the app, `app.html`. Top bar on every page: the site title (links to the landing page), **Events**, **Teams**, a search box (team number or nickname,
 event name; Enter opens the first result, arrow keys move through the list; it searches `index.json` and the TBA
 event files already loaded, no extra request), the data-warnings chip when there are warnings, and `?` (help).
 
@@ -232,7 +260,7 @@ Links can point at a moment: `#/match/qm31/play/2034` and `#/match/qm31/auto/400
 
 ```sh
 uv run python -m frc_vision_scout.dashboard_export   # (re-)export every match in data/out -> data/dashboard
-python3 dashboard/server.py                      # then open http://127.0.0.1:8765/
+python3 dashboard/server.py                      # then open http://127.0.0.1:8765/ (landing page) or /app.html (the app)
 ```
 
 - Re-export after the pipeline has rewritten `data/out/<match>/` (e.g. `frc-vision-scout run qm27 --force`), then
@@ -592,7 +620,10 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
 ## Files
 
 ```
-dashboard/index.html, style.css      page and styles (dark theme)
+dashboard/app.html, style.css        the app: page and styles (dark theme)
+dashboard/index.html, landing.css    the landing page (the front door); js/landing.js (hero, counts, event list, team
+                                      finder), js/front-door.js (old "/#/..." links -> app.html), img/landing/,
+                                      landing_hero.py (writes img/landing/hero-match.json)
 dashboard/js/app.js                   routing (and old-link redirects), selection, keyboard, detail panel, Robots and
                                       Compare matches views
 dashboard/js/home.js                  season.json / season_matches.json loading, Events page, season / event number
