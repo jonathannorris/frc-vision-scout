@@ -1132,27 +1132,43 @@ championship's qualification 75, and settled on plain 2D drawing instead of a Bl
 it from the dashboard export of a match (`frames.json`, `meta.json`) and the broadcast video. It measures nothing:
 every mark is a number the export holds, drawn where the export says it is.
 
-- Robots: the tracked box in the alliance's colour, solid where the detector saw the robot in that frame and dashed
-  where the tracker carried the position over a gap; team number and speed in ft/s above it; a yellow bar under it
-  while the export marks it as shooting; the last 1.5 s of its track behind it.
-- Launches: a line from where each detected launch was first seen to where it was last seen, growing over the
-  launch's frames and fading after. Alliance colour and a team label when the pipeline gave it to a robot, white when
-  it did not; solid for a shot at the hub, dashed for anything else.
-- Table under the field view: per robot, the fuel estimate so far with its stated range, hub launches given to it so
-  far and the match's confidence grade; per alliance, the bar's fuel count split into robots, human player and
+After the first version the owner cut it down: "I don't need that middle row of data", "just useful overlays to check
+if we are tracking the robots correctly". So the default draws the robots only:
+
+- Robots: the tracked box in the alliance's colour, solid where the detector saw the robot in that frame. Where the
+  tracker carried the position over a gap the export has a point but no box, so a dashed stand-in box of a fixed size
+  is drawn around the point. A dot at the tracked point, team number and speed in ft/s above the box (a crowded label
+  goes below, or further up with a line back to its box), and the last 1.5 s of the track behind it.
+- `--launches` adds a line for each detected launch, from where it was first seen to where it was last seen, in the
+  alliance's colour with a team label when the pipeline gave it to a robot and white when it did not (solid for a
+  shot at the hub, dashed otherwise), and a yellow bar under a robot the export marks as shooting.
+- `--table` adds the row under the field view: per robot the fuel estimate so far with its stated range, hub launches
+  given to it and the confidence grade; per alliance the bar's fuel count split into robots, human player and
   unassigned.
 
-The whole match (5,722 frames, 3 min 11 s, with the broadcast's sound) took 66 s on the home PC's processor, at
-1920 x 1080 (122 MB) and 1280 x 720 (23 MB). Both are on the NAS under `synthetic_20261212/overlay_qm75/` and the
-small one went to the owner. They contain the real broadcast picture, so they are not on the public bucket and not in
-`VIDEOS.md`. Checked by Claude on four frames only: the boxes sit on the robots, and the alliance fuel counts equal
-the broadcast bar's (208 and 253 at 1:17 left). Not checked: every frame, and whether each number is right, which is
-the pipeline's own question.
+Videos of 2026oncmp2_qm75 (5,721 frames, 3 min 11 s, with the broadcast's sound), drawn on the home PC's processor in
+1 to 3 minutes each, on the NAS under `synthetic_20261212/overlay_qm75/`:
+
+| File | What |
+|---|---|
+| `tracks2_2026oncmp2_qm75_1080p.mp4` (122 MB), `..._720p.mp4` (23 MB) | Robots only. The one to use; the 720p copy went to the owner |
+| `tracks_...`, `overlay_...` | Earlier tries (robots only; robots, launches and table). Every mark is one frame early in these: do not use |
+
+The one-frame fault: this video's first frame is at 0.033 s, not 0. ffmpeg, asked for raw frames, repeats the first
+frame to fill the gap, so its frame n is the pipeline's frame n - 1 (the pipeline counts decoded frames with OpenCV).
+Measured on the PC against OpenCV: plain decode is one frame late from the second frame on, `-fps_mode passthrough`
+matches on the first four frames, and a seek to `frame / fps` gives frame 1,565 for 1,566 while a seek to the stream's
+start time plus `(frame - 0.5) / fps` gives 1,566. The script now does both the right way.
+
+They contain the real broadcast picture, so they are not on the public bucket and not in `VIDEOS.md`. Checked by
+Claude on five frames only (817, 1,566, 2,880, 4,200, 4,327): the boxes sit on robots, and with the table on, the
+alliance fuel counts equal the broadcast bar's (208 and 253 at 1:17 left). Not checked: every frame, and whether each
+box carries the right team number, which is what the video is for.
 
 ```bash
 uv run python experiments/synthetic/data_overlay.py --data data/dashboard/<match> --video <match.mp4> \
     --stills 817,1566,4327 --out <folder>                                # single frames (fine on the Mac)
-python data_overlay.py --data <folder> --video <match.mp4> --out-video overlay.mp4 --small overlay_720p.mp4
+python data_overlay.py --data <folder> --video <match.mp4> --out-video tracks.mp4 --small tracks_720p.mp4
 ```
 
 The second line decodes the whole video, so it is run on the PC, not the Mac. It needs numpy, Pillow and ffmpeg only.

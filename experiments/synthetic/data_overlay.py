@@ -3,9 +3,13 @@
 Input is the dashboard export of one match (frames.json and meta.json from data/dashboard/<match>/) and the broadcast
 video. Nothing is measured here: every mark is a number the export already holds, drawn where the export says it is.
 
+By default only what shows whether the robots are tracked right is drawn (the owner's choice, 14 December 2026):
+the robots. --launches and --table add the other two.
+
   robots      the tracked box in the alliance's colour: solid where the detector saw the robot in that frame, dashed
-              where the tracker carried the position over a gap. Above it the team number and the speed in ft/s; a
-              yellow bar when the export marks the robot as shooting. Behind it the last 1.5 s of its track.
+              where the tracker carried the position over a gap. A dot at the tracked point, the team number and the
+              speed in ft/s above the box, and the last 1.5 s of the track behind it. Robots with no position in a
+              frame are named in the corner. With --launches, a yellow bar when the export marks it as shooting.
   launches    each detected launch as a line from where it was first seen to where it was last seen, growing over the
               launch's frames and fading after. Coloured and labelled when the pipeline gave it to a robot, white when
               it did not. Solid for a shot at the hub, dashed for anything else.
@@ -133,7 +137,7 @@ def chip(d, xy, text, f, fill, ink=(255, 255, 255), pad=(6, 3), anchor="lb"):
     return x, y, x + bw, y + bh
 
 
-def draw(img: Image.Image, m: Match, frame: int, F: dict) -> None:
+def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False, table: bool = False) -> None:
     d = ImageDraw.Draw(img, "RGBA")
     # ---- trails, then launches, then boxes and labels on top
     for s, r in m.robots.items():
@@ -148,7 +152,7 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict) -> None:
             break
         if L["slot"] and frame <= L["end_frame"]:
             newest[L["slot"]] = L["launch_frame"]
-    for L in m.launches:
+    for L in (m.launches if launches else []):
         f0, f1 = L["launch_frame"], L["end_frame"]
         if f0 > frame:
             break
@@ -180,20 +184,23 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict) -> None:
             d.rectangle((x0, y0, x1, y1), outline=c + (255,), width=3)
         else:
             dashed_box(d, (x0, y0, x1, y1), c + (230,), 3)
-        if shooting:
+        if shooting and launches:
             d.rectangle((x0, y1 + 3, x1, y1 + 9), fill=(255, 221, 0, 255), outline=(0, 0, 0, 255))
+        d.ellipse((t["u"] - 5, t["v"] - 5, t["u"] + 5, t["v"] + 5), fill=c + (255,), outline=(255, 255, 255, 255), width=2)
         sp = "" if t["sp"] is None else f"{t['sp'] * FT:.0f} ft/s"
         text = f"{r['team']}  {sp}".strip()
         tw = d.textlength(text, font=F["label"]) + 12
-        cx, by = (x0 + x1) / 2, y0 - 5
-        for _ in range(6):                        # a label that would sit on another moves up
+        cx = (x0 + x1) / 2
+        spots = [y0 - 5, y1 + 34] + [y0 - 5 - 30 * k for k in range(1, 5)]      # above, below, then further up
+        for k, by in enumerate(spots):            # a label that would sit on another goes to the next free spot
             box = (cx - tw / 2, by - 28, cx + tw / 2, by)
-            if not any(box[0] < q[2] and q[0] < box[2] and box[1] < q[3] and q[1] < box[3] for q in placed):
+            if by - 28 >= 2 and not any(box[0] < q[2] and q[0] < box[2] and box[1] < q[3] and q[1] < box[3] for q in placed):
                 break
-            by -= 30
+        if k > 1:                                 # moved away from its box: tie it back with a line
+            d.line((cx, by, cx, y0), fill=c + (255,), width=2)
         placed.append(chip(d, (cx, by), text, F["label"], c + (225,), anchor="mb"))
     # ---- the table under the field view: [alliance][robot][robot][robot] for red, then for blue
-    for side, (al, x_lo, x_hi) in enumerate((("red", 0, 956), ("blue", 964, W))):
+    for side, (al, x_lo, x_hi) in enumerate((("red", 0, 956), ("blue", 964, W)) if table else ()):
         slots = [s for s in m.robots if m.robots[s]["alliance"] == al]
         cw = (x_hi - x_lo) / (len(slots) + 1)
         c = COL[al]
@@ -220,11 +227,15 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict) -> None:
             d.text((x + 12, STRIP_Y + 66), f"{n_l} hub launches seen", font=F["fine"], fill=(160, 168, 180, 255))
     # ---- what this is, top left
     t = (frame - m.ev.get("match_start", 0)) / m.fps
-    d.rectangle((6, 6, 388, 66), fill=(12, 14, 18, 190))
+    lost = [str(m.robots[s]["team"]) for s in m.robots if m.track(s, frame) is None] if m.f0 <= frame < m.f0 + len(
+        m.fr["tracks"][next(iter(m.robots))]["u"]) else []
+    d.rectangle((6, 6, 388, 86 if lost else 66), fill=(12, 14, 18, 190))
+    if lost:
+        d.text((14, 65), "no position: " + ", ".join(lost), font=F["fine"], fill=(255, 221, 0, 255))
     d.text((14, 10), f"Vision Scout data · {m.id}", font=F["cell"], fill=(255, 255, 255, 255))
     d.text((14, 30), f"frame {frame} · {m.period(frame)}" + (f" · {t:.1f} s" if 0 <= t else ""), font=F["fine"],
            fill=(215, 220, 228, 255))
-    d.text((14, 47), "solid box seen · dashed box estimated · line launch", font=F["fine"], fill=(160, 168, 180, 255))
+    d.text((14, 47), "solid box seen · dashed estimated · dot tracked point" + (" · line launch" if launches else ""), font=F["fine"], fill=(160, 168, 180, 255))
 
 
 def fonts() -> dict:
@@ -238,23 +249,31 @@ def main():
     ap.add_argument("--stills", default="", help="comma-separated frame numbers: write one picture each, no video")
     ap.add_argument("--out", default=".", help="folder for the stills")
     ap.add_argument("--out-video", default="")
+    ap.add_argument("--launches", action="store_true", help="also draw the detected launches and the shooting mark")
+    ap.add_argument("--table", action="store_true", help="also draw the fuel table under the field view")
     ap.add_argument("--small", default="", help="also a 1280 x 720 copy at a bit rate that stays under 30 MB for a match")
     a = ap.parse_args()
     m, F = Match(Path(a.data)), fonts()
     if a.stills:
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=True)
+        # the video's first frame need not be at time 0: seek to half a frame before frame f's own time, so the frame that
+        # comes out is the one the pipeline (OpenCV, counting decoded frames) calls f
+        t0 = float(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time",
+                                   "-of", "csv=p=0", a.video], capture_output=True, text=True).stdout.strip() or 0)
         for f in [int(x) for x in a.stills.split(",")]:
-            raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", f"{f / m.fps:.4f}", "-i", a.video, "-frames:v", "1",
+            raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", f"{max(0.0, t0 + (f - 0.5) / m.fps):.4f}", "-i", a.video, "-frames:v", "1",
                                   "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
             img = Image.frombuffer("RGB", (W, H), raw, "raw", "RGB", 0, 1).copy()
-            draw(img, m, f, F)
+            draw(img, m, f, F, a.launches, a.table)
             img.save(out / f"overlay_{f:05d}.png")
             print("wrote", out / f"overlay_{f:05d}.png")
         return
     fps = str(int(round(m.fps)))
-    dec = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", a.video, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                           stdout=subprocess.PIPE)
+    # passthrough: one picture per decoded frame, as OpenCV counts them. Without it ffmpeg repeats the first frame when
+    # the video starts after time 0, and every mark is then drawn one frame early
+    dec = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", a.video, "-fps_mode", "passthrough", "-f", "rawvideo",
+                            "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
     base = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-framerate", fps,
             "-i", "-", "-i", a.video, "-map", "0:v", "-map", "1:a?", "-shortest"]
     encs = [subprocess.Popen(base + ["-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "copy", a.out_video],
@@ -269,7 +288,7 @@ def main():
         if len(raw) < W * H * 3:
             break
         img = Image.frombuffer("RGB", (W, H), raw, "raw", "RGB", 0, 1).copy()
-        draw(img, m, n, F)
+        draw(img, m, n, F, a.launches, a.table)
         b = img.tobytes()
         for e in encs:
             e.stdin.write(b)
