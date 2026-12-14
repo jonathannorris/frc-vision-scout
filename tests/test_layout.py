@@ -1,0 +1,203 @@
+"""Tests for the other broadcast layouts (frc_vision_scout.layout, experiment 35): the canonical rectangles match the
+score-bar reader's, the standard layout is untouched, the field window and the bar elements land where the pipeline
+reads them, swapped alliances, and the batch precheck's layout recognition on synthetic frames. No video is read.
+Run: python -m pytest tests"""
+import json
+
+import numpy as np
+import pytest
+
+from frc_vision_scout import layout as L
+from frc_vision_scout import overlay as O
+
+
+def test_canonical_rectangles_are_the_readers():
+    for k, (rect, _, _) in O.REGIONS.items():
+        assert L.CANON[k] == rect
+    for side, slots in O.TEAM_SLOTS.items():
+        for i, r in enumerate(slots, 1):
+            assert L.CANON[f"{side}_team{i}"] == r
+    for side, r in O.ARROW_BOXES.items():
+        assert L.CANON[f"{side}_arrow"] == r
+    for k, (r, _) in O.BAR_PATCHES.items():
+        assert L.CANON[k] == r
+    assert set(L.PASTE_ORDER) == set(L.CANON)
+    for style, geo in L.SOURCE.items():
+        assert set(geo) == set(L.CANON), style
+
+
+def test_standard_layout_is_the_frame_itself():
+    f = np.random.default_rng(0).integers(0, 255, (1080, 1920, 3), dtype=np.uint8)
+    assert L.normalise(f, L.STANDARD) is f
+    assert L.spec_from(None) is L.STANDARD and L.spec_from({}) is L.STANDARD
+    assert L.spec_from({"field_y0": 0, "bar": "small"}).standard
+
+
+def test_spec_defaults_and_validation():
+    s = L.spec_from({"field_y0": 250})
+    assert (s.field_y0, s.bar, s.bar_swap, s.end_views) == (250, "small", False, False)
+    assert L.spec_from({"bar": "large_top"}).end_views is True
+    assert L.spec_from({"field_y0": 250, "end_views": True}).end_views is True
+    assert L.spec_from(s.as_dict()) == s
+    with pytest.raises(ValueError):
+        L.spec_from({"bar": "huge"})
+    with pytest.raises(ValueError):
+        L.spec_from({"field_y0": 600})
+
+
+def _rows_frame():
+    """Each row filled with its own row number (mod 251) so rows can be traced through normalise."""
+    f = np.zeros((1080, 1920, 3), np.uint8)
+    f[:] = (np.arange(1080) % 251).astype(np.uint8)[:, None, None]
+    return f
+
+
+def test_full_frame_window_moves_rows_and_keeps_the_small_bar():
+    f = _rows_frame()
+    out = L.normalise(f, L.spec_from({"field_y0": 250}))
+    assert np.array_equal(out[:540], f[250:790])
+    assert np.array_equal(out[540:], f[540:])   # the small bar is drawn where the reader looks
+    assert np.array_equal(f, _rows_frame())     # the input is not modified
+
+
+def _paint(geo, colours):
+    f = np.zeros((1080, 1920, 3), np.uint8)
+    for k, c in colours.items():
+        x0, y0, x1, y1 = geo[k]
+        f[y0:y1, x0:x1] = c
+    return f
+
+
+def test_bar_elements_land_in_the_canonical_rectangles():
+    for bar in ("large", "large_top"):
+        col = {k: (10 + 7 * i, 200 - 5 * i, 40 + 9 * i) for i, k in enumerate(L.CANON)}
+        f = _paint(L.SOURCE[bar], col)
+        out = L.normalise(f, L.spec_from({"bar": bar}))
+        for k in L.CANON:
+            x0, y0, x1, y1 = L.CANON[k]
+            cut = out[y0:y1, x0:x1].reshape(-1, 3)
+            if k in ("red_score", "blue_score"):   # their top strip is the colour patch (pasted last)
+                cut = out[y0 + 14:y1, x0:x1].reshape(-1, 3)
+            assert (cut == col[k]).all(axis=1).mean() > 0.9, (bar, k)
+
+
+def test_bar_rows_are_blacked_out():
+    f = np.full((1080, 1920, 3), 255, np.uint8)
+    top = L.normalise(f, L.spec_from({"bar": "large_top"}))
+    assert top[:L.TOP_ROWS[1]].max() == 0 and top[L.TOP_ROWS[1]:540].min() == 255
+    low = L.normalise(f, L.spec_from({"bar": "large"}))
+    assert low[:L.LARGE_ROWS[0]].min() == 255
+    assert low[L.LARGE_ROWS[0]:, :80].max() == 0      # left of every canonical element: black
+    # full-frame window with the large bar at the bottom: the window (rows 250-789) is above the bar, untouched
+    ff = L.normalise(f, L.spec_from({"field_y0": 250, "bar": "large"}))
+    assert ff[:540].min() == 255
+
+
+def test_swapped_bar_reads_blue_from_the_left():
+    col = {"red_fuel": (0, 0, 255), "blue_fuel": (255, 0, 0)}
+    f = _paint(L.SOURCE["large_top"], col)
+    out = L.normalise(f, L.spec_from({"bar": "large_top", "bar_swap": True}))
+    x0, y0, x1, y1 = L.CANON["red_fuel"]
+    assert (out[y0:y1, x0:x1] == (255, 0, 0)).all()   # canonical red counter <- where the bar draws blue (right)
+    x0, y0, x1, y1 = L.CANON["blue_fuel"]
+    assert (out[y0:y1, x0:x1] == (0, 0, 255)).all()
+
+
+def test_top_bar_geometry_inside_the_top_rows():
+    for k, (x0, y0, x1, y1) in L.SOURCE["large_top"].items():
+        assert L.TOP_ROWS[0] <= y0 < y1 <= L.TOP_ROWS[1], k
+    for k, (x0, y0, x1, y1) in L.LARGE.items():
+        assert L.LARGE_ROWS[0] <= y0 < y1 <= L.LARGE_ROWS[1], k
+
+
+def _bar_frame(spec_bar, swap=False):
+    """A frame whose bar colour patches (the ones bar_visible tests) are painted where `spec_bar` draws them."""
+    geo = L.SOURCE[spec_bar] if spec_bar != "small" else L.CANON
+    if swap:
+        geo = L._swapped(geo)
+    col = {"timer_bg": (255, 255, 255), "red_bg": (30, 30, 230), "blue_bg": (220, 100, 20)}
+    return _paint(geo, col)
+
+
+def test_recognise_layout_finds_the_bar():
+    from frc_vision_scout import batch
+
+    for bar, swap in (("large", False), ("large_top", False), ("large_top", True)):
+        raw = [_bar_frame(bar, swap) for _ in range(4)]
+        spec, ev = batch.recognise_layout("2026xxxx_qm1", raw, split_ok=True)
+        assert spec is not None and spec.bar == bar and spec.bar_swap == swap and spec.field_y0 == 0, ev
+        assert ev["bar_shares"][bar + ("_swap" if swap else "")] == 1.0
+
+
+def test_recognise_layout_without_a_bar():
+    from frc_vision_scout import batch
+
+    spec, ev = batch.recognise_layout("2026xxxx_qm1", [np.zeros((1080, 1920, 3), np.uint8)] * 3, split_ok=True)
+    assert spec is None and "no known score bar" in ev["reason"]
+
+
+def test_full_frame_needs_a_reference(monkeypatch):
+    from frc_vision_scout import batch
+
+    monkeypatch.setattr(batch, "event_roots", lambda ek: [])
+    spec, ev = batch.recognise_layout("2026xxxx_qm1", [np.zeros((1080, 1920, 3), np.uint8)] * 3, split_ok=False)
+    assert spec is None and ev["field"] == "full_frame" and "no calibrated match" in ev["reason"]
+
+
+def test_best_field_y0_finds_the_window():
+    rng = np.random.default_rng(1)
+    img = rng.integers(0, 255, (1080, 1920)).astype(np.float32)
+    img = (img + np.roll(img, 1, 0) + np.roll(img, 1, 1)) / 3   # some spatial correlation
+    ref = img[250:790].copy()
+    y0, c = L.best_field_y0(img, ref)
+    assert y0 == 250 and c > 0.99
+
+
+def test_export_shift_helper():
+    from frc_vision_scout import dashboard_export as D
+
+    assert D._yshift(None, 250) is None and D._yshift(10.0, 0) == 10.0 and D._yshift(10.0, 250) == 260.0
+
+
+def test_iter_frames_applies_the_match_layout(monkeypatch, tmp_path):
+    from frc_vision_scout import video as V
+
+    class Cap:
+        def __init__(self, *_):
+            self.n = 0
+
+        def set(self, *_):
+            pass
+
+        def grab(self):
+            self.n += 1
+            return self.n <= 2
+
+        def retrieve(self):
+            return True, _rows_frame()
+
+        def read(self):
+            return True, _rows_frame()
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(V.cv2, "VideoCapture", Cap)
+    monkeypatch.setattr(V, "video_frame_step", lambda m: 1)
+    monkeypatch.setattr(V, "match_spec", lambda m: L.spec_from({"field_y0": 250}))
+    frames = list(V.iter_frames("x"))
+    assert len(frames) == 2 and np.array_equal(frames[0][1][:540], _rows_frame()[250:790])
+    assert np.array_equal(V.read_frame("x", 0)[:540], _rows_frame()[250:790])
+    monkeypatch.setattr(V, "match_spec", lambda m: L.STANDARD)
+    assert np.array_equal(list(V.iter_frames("x"))[0][1], _rows_frame())
+
+
+def test_match_spec_reads_match_json(monkeypatch, tmp_path):
+    from frc_vision_scout import config as C
+
+    d = tmp_path / "m1"
+    d.mkdir()
+    (d / "match.json").write_text(json.dumps({"broadcast": {"field_y0": 250, "bar": "small"}}))
+    monkeypatch.setattr(C, "OUT_DIR", tmp_path)
+    assert L.match_spec("m1").field_y0 == 250 and not L.has_end_views("m1")
+    assert L.match_spec("m2") is L.STANDARD

@@ -707,6 +707,11 @@ def tba_section(match_id: str, minfo: dict, tba_events: dict, ovd: dict, ev: dic
     return ek, mk, d, status
 
 
+def _yshift(v, off: int):
+    """Canonical-frame row -> broadcast-video row (layout.py field window offset); None stays None."""
+    return v + off if (v is not None and off) else v
+
+
 def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
           yt: YouTubeTitles | None = None) -> tuple[dict, dict]:
     warnings: list[str] = staleness(match_id, sig)
@@ -718,6 +723,11 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         raise Unstable("overlay.csv or tracks.csv has no rows yet")
     n = max(max(ov_frames), max(tr_frames)) + 1
     minfo = {k: v for k, v in (src.get("match.json") or {}).items() if not str(k).startswith("_")}
+    # another broadcast layout (layout.py): image points in the data files are canonical-frame pixels; the site draws
+    # on the broadcast video, so rows get the field window's offset back (0 for the standard layout: unchanged)
+    from . import layout as LAYOUT
+    bspec = LAYOUT.spec_from(minfo.get("broadcast"))
+    yoff = bspec.field_y0
     video = find_video(match_id)
     if video is None:
         warnings.append(f"no video data/videos/{match_id}.* found (the page can still use YouTube)")
@@ -759,9 +769,9 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         per_frame_count[f] += 1
         d = per[s]
         d["x"][f], d["y"][f] = rnd(num(c["x_m"][i]), 3), rnd(num(c["y_m"][i]), 3)
-        d["u"][f], d["v"][f] = rnd(num(c["u_px"][i]), 1), rnd(num(c["v_px"][i]), 1)
+        d["u"][f], d["v"][f] = rnd(num(c["u_px"][i]), 1), rnd(_yshift(num(c["v_px"][i]), yoff), 1)
         for k, cc in (("b0", "x0"), ("b1", "y0"), ("b2", "x1"), ("b3", "y1")):
-            d[k][f] = rnd(num(c[cc][i]), 0)
+            d[k][f] = rnd(_yshift(num(c[cc][i]), yoff) if k in ("b1", "b3") else num(c[cc][i]), 0)
         d["sp"][f] = rnd(num(c["speed_mps"][i]), 2)
         if d["x"][f] is not None:
             status[s][f] = "d" if c["status"][i].strip() == "detected" else "c"
@@ -842,7 +852,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
                 if f in ("launch_frame", "end_frame"):
                     row.append(ival(v))
                 elif f in ("u0", "v0", "u1", "v1"):
-                    row.append(rnd(num(v), 1))
+                    row.append(rnd(_yshift(num(v), yoff) if f in ("v0", "v1") else num(v), 1))
                 elif f in ("conf", "launch_x", "launch_y", "land_x", "land_y"):
                     row.append(rnd(num(v), 3))
                 else:
@@ -950,7 +960,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "video": ({"url": f"video/{video.name}", "file": _rel_project(video),
                    "bytes": video.stat().st_size, "width": 1920, "height": 1080} if video else None),
         "youtube": youtube,
-        "field_view": [0, 0, 1920, 540],
+        "field_view": [0, yoff, 1920, yoff + 540],
+        **({"broadcast": bspec.as_dict()} if not bspec.standard else {}),
         "events": ev, "events_t": osum.get("events_t"), "final": osum.get("final"),
         "shift_changes": osum.get("shift_changes"),
         "hub_active_by_period": hub_active,  # share of the period's frames with that alliance's hub arrow on

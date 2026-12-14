@@ -3,6 +3,11 @@
 Frame numbers are ANALYSIS frames: for a video read at every k-th frame (config.video_frame_step, e.g. k = 2 for
 60 fps files) analysis frame i is file frame i * k, and time = i / cfg.FPS. Every stage reads frames through
 iter_frames / read_frame, so they all agree; for k = 1 (30 fps files) analysis and file frames are the same.
+
+Frames are CANONICAL frames: for a match whose match.json names another broadcast layout ("broadcast", see layout.py:
+a full-frame camera, a large or top score bar) both functions return layout.normalise(frame), the frame redrawn in the
+standard layout (field window in rows 0-539, score-bar elements where the small bar draws them). Without that key
+they return the decoded frame unchanged.
 """
 from __future__ import annotations
 
@@ -13,6 +18,7 @@ import cv2
 import numpy as np
 
 from .config import DEFAULT_MATCH_ID, video_frame_step, video_path
+from .layout import match_spec, normalise
 
 
 def crop(frame: np.ndarray, rect: tuple[int, int, int, int]) -> np.ndarray:
@@ -51,6 +57,7 @@ def iter_frames(
     start / stop / step are in analysis frames.
     """
     k = video_frame_step(match_id)
+    spec = match_spec(match_id)
     cap = cv2.VideoCapture(str(video_path(match_id)))
     if start:
         cap.set(cv2.CAP_PROP_POS_FRAMES, start * k)
@@ -66,7 +73,7 @@ def iter_frames(
             ok, frame = cap.retrieve()
             if not ok:
                 break
-            yield idx, frame
+            yield idx, (frame if spec.standard else normalise(frame, spec))
         sub += 1
         if sub == k:
             sub = 0
@@ -81,4 +88,5 @@ def read_frame(match_id: str, frame_index: int) -> np.ndarray:
     cap.release()
     if not ok:
         raise IndexError(f"frame {frame_index} not readable")
-    return frame
+    spec = match_spec(match_id)
+    return frame if spec.standard else normalise(frame, spec)
