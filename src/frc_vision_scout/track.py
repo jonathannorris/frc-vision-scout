@@ -20,8 +20,10 @@ tracks.csv columns (contract, do not rename):
   with the team number and no position, speed, box or zone.
 
 Method (offline, closed world: exactly 3 red + 3 blue robots)
-  1. Detections: bumper point (bx,by) mapped to field metres on the plane z = BUMPER_H.
-     Points off the carpet (robot centre cannot be within ~0.3 m of a wall) are dropped.
+  1. Detections: bumper point (bx,by) mapped to field metres on the plane z = BUMPER_H, then moved
+     POSITION_OFFSET_M along the floor directly away from the camera (the detector's point sits on the
+     near side of the robot, not at its centre; setting FRC_POSITION_OFFSET_M, 0 = off; see
+     position_offset_m). Points off the carpet (robot centre cannot be within ~0.3 m of a wall) are dropped.
      Same-robot duplicates are merged per frame; a robot boxed as both red and blue becomes one
      detection with a soft alliance probability p_red. Fixed-pixel low-confidence false positives
      (a pixel cell firing in many match frames with low confidence) are removed.
@@ -92,6 +94,16 @@ from .field import FIELD_LENGTH, FIELD_WIDTH, load_calibration, zone_of
 from .overlay import load_summary
 
 BUMPER_H = 0.10
+# The detector's bumper point is not the robot's centre: it sits toward the camera (it was taught from labels placed
+# on the part of the bumper ring that can be seen, which is the near side). Every detection's floor position is
+# therefore moved this far along the floor, directly away from the camera's ground point, before anything else uses
+# it. Measured 14 Dec 2026 (experiments 33 and 38): 0.24 to 0.30 m on four simulated matches with exact truth, and
+# about 0.19 m on real video (near-trench passages and end-camera pairs, 9 venues). The default is deliberately a
+# little under the real-video figure so that no venue is pushed past the truth by more than about 0.06 m.
+# Setting: FRC_POSITION_OFFSET_M (metres; 0 or "off" = no correction, outputs as before the correction existed).
+POSITION_OFFSET_M = 0.15
+POSITION_OFFSET_ENV = "FRC_POSITION_OFFSET_M"
+POSITION_OFFSET_MAX = 1.0   # a robot is under 1 m across: anything larger is a typing mistake
 SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
 ALLIANCES = ("red", "blue")
 COLUMNS = ["frame", "t", "slot", "team", "alliance", "x_m", "y_m", "vx_mps", "vy_mps", "speed_mps",
@@ -136,11 +148,48 @@ def _jacobian_cov(cal, uv: np.ndarray, sig_px: np.ndarray) -> np.ndarray:
     return C
 
 
-def prepare_detections(match_id: str, f_lo: int, f_hi: int, cal, log: dict) -> pd.DataFrame:
+def position_offset_m() -> float:
+    """The position offset correction in metres: FRC_POSITION_OFFSET_M when set (0, "off", "no" or "false" turn it
+    off), else POSITION_OFFSET_M. A value that is not a number from 0 to POSITION_OFFSET_MAX is an error, not a
+    silent fallback."""
+    v = os.environ.get(POSITION_OFFSET_ENV, "").strip().lower()
+    if not v:
+        return POSITION_OFFSET_M
+    if v in ("off", "no", "false"):
+        return 0.0
+    try:
+        x = float(v)
+    except ValueError:
+        raise ValueError(f"{POSITION_OFFSET_ENV}={v!r} is not a number of metres") from None
+    if not (0.0 <= x <= POSITION_OFFSET_MAX):
+        raise ValueError(f"{POSITION_OFFSET_ENV}={v!r} must be between 0 and {POSITION_OFFSET_MAX:g} metres")
+    return x
+
+
+def shift_from_camera(xy: np.ndarray, cam_xy, offset_m: float) -> np.ndarray:
+    """Field points (N,2) moved offset_m along the floor directly away from the camera's ground point cam_xy.
+    offset_m = 0 returns the input unchanged (the same array)."""
+    if not offset_m:
+        return xy
+    xy = np.asarray(xy, float)
+    c = xy - np.asarray(cam_xy, float)[:2]
+    n = np.linalg.norm(c, axis=1, keepdims=True)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return xy + offset_m * c / n     # a point exactly under the camera (never on a field) would become NaN
+
+
+def prepare_detections(match_id: str, f_lo: int, f_hi: int, cal, log: dict,
+                       offset_m: float | None = None) -> pd.DataFrame:
+    """offset_m: position offset correction in metres (None = the setting, position_offset_m())."""
+    if offset_m is None:
+        offset_m = position_offset_m()
     d = load_detections(match_id)
     d = d[(d.frame >= f_lo) & (d.frame <= f_hi) & (d.conf >= MIN_CONF)].reset_index(drop=True)
     log["raw"] = int(len(d))
     xy = cal.image_to_field(d[["bx", "by"]].to_numpy(float), BUMPER_H)
+    if offset_m:   # off: this block is skipped and nothing below differs from before the correction existed
+        xy = shift_from_camera(xy, cal.camera.center, offset_m)
+        log["position_offset_m"] = float(offset_m)
     d["fx"], d["fy"] = xy[:, 0], xy[:, 1]
     inside = (d.fx >= X_MIN) & (d.fx <= X_MAX) & (d.fy >= Y_MIN) & (d.fy <= Y_MAX) & np.isfinite(d.fx)
     log["dropped_off_field"] = int((~inside).sum())
@@ -683,9 +732,13 @@ def merge_auto_reads(auto_reads: list[dict], read_team: dict, hand_log: dict, tr
 
 
 def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
-        auto_identity: bool | None = None) -> dict:
+        auto_identity: bool | None = None, position_offset: float | None = None) -> dict:
     """auto_identity: use automatic team reads (identity.py) besides bumper_reads.json; None = the
-    FRC_IDENTITY_AUTO environment variable (off when unset)."""
+    FRC_IDENTITY_AUTO environment variable (off when unset).
+    position_offset: metres each detection is moved away from the camera (see POSITION_OFFSET_M); None = the
+    FRC_POSITION_OFFSET_M setting, 0 = off."""
+    if position_offset is None:
+        position_offset = position_offset_m()
     if auto_identity is None:
         from .identity import enabled
 
@@ -720,7 +773,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     f_lo = m_start - PRE_FRAMES
     print(f"tracking frames {f_lo}..{f_end} (output from {m_start})", flush=True)
 
-    d = prepare_detections(match_id, f_lo, f_end, cal, log)
+    d = prepare_detections(match_id, f_lo, f_end, cal, log, offset_m=position_offset)
     tracks = build_tracklets(d)
     if split:
         tracks = split_at_events(tracks, d, log)
@@ -994,7 +1047,8 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
         rep["identity"]["read_holdout"]["note_automatic"] = ("hand reads only; automatic reads are not held out "
                                                              "(see identity.json)")
         rep["identity"]["automatic"] = auto_summary
-    rep["reproducibility"] = reproducibility(match_id, od / "tracks.csv", extra=auto is not None)
+    rep["reproducibility"] = reproducibility(match_id, od / "tracks.csv", extra=auto is not None,
+                                             setting=f"position_offset_m={position_offset:g}" if position_offset else "")
     rep["pipeline_log"] = log
     rep["runtime_s"] = round(time.time() - t_start, 1)
     rep["peak_rss_mb"] = _peak_rss_mb()
@@ -1028,7 +1082,7 @@ def _rel_project(p: Path, root: Path) -> str:
         return str(p)
 
 
-def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False) -> dict:
+def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, setting: str = "") -> dict:
     """Fingerprint of this run: sha256 of the tracker code + every input file, and of tracks.csv.
     Compared with the previous run's fingerprint (data/work/<match>/track/last_run.json): if code and
     inputs are unchanged, tracks.csv must be byte-identical (the pipeline has no randomness; HiGHS is
@@ -1052,6 +1106,8 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False) -> dic
     h = hashlib.sha256()
     for f in files:
         h.update(f"{f.name}:{sha(f)};".encode())
+    if setting:   # a setting that changes the tracks is part of the run's identity (empty = nothing added)
+        h.update(f"setting:{setting};".encode())
     inputs = h.hexdigest()[:16]
     out = {"code_and_inputs_sha256": inputs, "tracks_csv_sha256": sha(tracks_csv),
            "files_hashed": [_rel_project(f, PROJECT_ROOT) for f in files],
