@@ -105,7 +105,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 <header>
   <div class="eyebrow">FRC Vision Scout · 2026 game, REBUILT</div>
   <h1>Eight experiments before the next full rerun</h1>
-  <p class="lede">On 14 Dec 2026 eight experiments were started, each on its own rented graphics card, to find out what should change before all 727 matches are processed again. Three have finished. Five are still running and will be added here as they land.</p>
+  <p class="lede">On 14 Dec 2026 eight experiments were started, each on its own rented graphics card, to find out what should change before all 727 matches are processed again. Four have finished. Four are still running and will be added here as they land.</p>
   <p class="muted">Nothing from these experiments is in the pipeline yet. Speeds are in ft/s and distances in feet, with metres where it helps.</p>
 </header>
 
@@ -118,6 +118,8 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
       <span class="d">The launch finder reports 76 launches per 100 counted balls and falls behind in fast streams. A ball detector trained on simulated frames did not help on real video.</span></li>
     <li><span class="n">30</span><span class="t">Robot heading <span class="chip warn">Unproven on real video</span></span>
       <span class="d">A detector that marks bumper corners is within 2° in simulation. On real video there are no good labels to test it against.</span></li>
+    <li><span class="n">35</span><span class="t">Durham and Humber coverage <span class="chip good">52 of 63 now readable</span></span>
+      <span class="d">The missing matches used other broadcast layouts. The software now redraws them into the standard one. 14 are ready, 38 need an identity check, 11 cannot be used.</span></li>
     <li><span class="n">28</span><span class="t">Identity: appearance matcher first <span class="chip run">Running</span></span>
       <span class="d">Name robots by what they look like first, and read bumper numbers only when the matcher is unsure. 158 matches at two events.</span></li>
     <li><span class="n">29</span><span class="t">Speed on rented cards <span class="chip run">Running</span></span>
@@ -126,8 +128,6 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
       <span class="d">Robots are missed in about one frame in six. Is the robot visible and missed, or truly hidden? Then retrain and compare.</span></li>
     <li><span class="n">34</span><span class="t">No-shows <span class="chip run">Running</span></span>
       <span class="d">Hold back the stats of a robot that may not have been on the field, and settle the eight alliances still in doubt.</span></li>
-    <li><span class="n">35</span><span class="t">Durham and Humber coverage <span class="chip run">Running</span></span>
-      <span class="d">Most videos from these two events use broadcast layouts the software does not read. Find out why and fix what can be fixed.</span></li>
   </ol>
 </section>
 
@@ -300,7 +300,49 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 
 <section>
   <div class="head">
-    <div class="eyebrow">Five more</div>
+    <div class="eyebrow">Experiment 35 · finished</div>
+    <h2>Can the missing Durham and Humber matches be read?</h2>
+    <p class="verdict">Yes for 52 of the 63. The software can now read three more broadcast layouts.</p>
+  </div>
+  <p>The standard broadcast puts the field camera in the top half of the frame with a small score bar under it. The missing matches did not. Some show the field camera across the whole frame, some use a large score bar, and some squeeze the bar along the top. The fix redraws every frame into the standard layout before anything reads it, so the score-bar reader, camera fit and detector work unchanged.</p>
+
+  <div class="chart">
+    <h3>The 63 matches that were missing</h3>
+    <div class="scale">Durham 52, Humber 11. Full bar = 63 matches.</div>
+    <div class="bar"><span class="lab">Ready</span><span class="trk"><span class="fill" style="--v:22.2"></span></span><span class="val">14</span></div>
+    <div class="bar"><span class="lab">Usable, identity needs a check</span><span class="trk"><span class="fill blue" style="--v:60.3"></span></span><span class="val">38</span></div>
+    <div class="bar"><span class="lab">Cannot be used</span><span class="trk"><span class="fill alt" style="--v:17.5"></span></span><span class="val">11</span></div>
+    <p class="scale">All 14 ready matches are Durham playoffs and late qualifiers. All 10 processed Humber matches need the identity check.</p>
+  </div>
+
+  <h3>How good are the 52?</h3>
+  <ul class="plain">
+    <li><b>Score bar.</b> Read in every frame of every processed match.</li>
+    <li><b>Fuel against the official record.</b> Within 10% for all 104 alliances, typically 1 or 2 balls apart.</li>
+    <li><b>Tracking.</b> In line with the rest of the site. The least-seen robot in a match is detected in 73 to 82% of frames, against 72% across the site.</li>
+    <li><b>Nothing else moved.</b> Ten matches already on the site were processed with and without the change and came out identical.</li>
+  </ul>
+
+  <h3>Why 38 need an identity check</h3>
+  <p>The full-frame layout has no close-ups of the hubs, and at Durham nearly every bumper number is read from those close-ups. These matches get 0 to 8 reads each, so teams are assigned from the schedule by elimination. A person has not checked any of them.</p>
+
+  <h3>The 11 that cannot be used</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Reason</th><th class="num">Matches</th></tr></thead>
+    <tbody>
+      <tr><td>No score bar at all, so no clock and no fuel count</td><td class="num">5</td></tr>
+      <tr><td>Score bar only appears part-way through the match</td><td class="num">2</td></tr>
+      <tr><td>The feed keeps cutting away from the field camera</td><td class="num">2</td></tr>
+      <tr><td>The match clock froze for 20 s</td><td class="num">1</td></tr>
+      <tr><td>The bar is cut off by the top of the frame until teleop</td><td class="num">1</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">The 43 new camera fits were checked by Claude, not by a person. The change is on a branch waiting for review and the new matches are not on the site yet.</p>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Four more</div>
     <h2>Still running</h2>
     <p>Each of these will get its own section here when it reports.</p>
   </div>
@@ -309,42 +351,43 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
     <div class="card"><h3>29 · Speed on rented cards</h3><p>The pipeline now takes about 111 s per match on the home PC. This measures it on several rented cards, tries moving the tracker off the graphics card's process, and prices a rerun of all 727 matches.</p></div>
     <div class="card"><h3>32 · Robot detector retrain</h3><p>Robots are detected in 83% of frames on average. This sorts the misses into visible-but-missed and truly hidden, then trains several variants and compares them on venues the detector has not seen. It produces candidate weights only.</p></div>
     <div class="card"><h3>34 · No-shows</h3><p>24 matches are marked with a team that did not play. Eight more alliances are flagged but unsettled, and still publish stats for a robot that may not exist. This builds a routine to check them and to hold back doubtful stats.</p></div>
-    <div class="card"><h3>35 · Durham and Humber</h3><p>Most videos from one of these events use layouts the software does not read, and 11 matches of the other have no tracked positions. This works out why, fixes the layouts and camera fits it can, and lists what is ready to publish.</p></div>
   </div>
 </section>
 
 <section>
   <div class="head">
     <div class="eyebrow">So far</div>
-    <h2>What the three finished experiments point to</h2>
-    <p>These are candidates, not decisions. They will be weighed with the other five.</p>
+    <h2>What the four finished experiments point to</h2>
+    <p>These are candidates, not decisions. They will be weighed with the other four.</p>
   </div>
   <ul class="plain">
     <li><b>Correct the detector's offset.</b> It is the biggest single source of position error and real video shows it too. It needs testing on frames it was not measured on, and it may be better fixed in the detector's training labels than patched afterwards.</li>
     <li><b>Rework how ball flights are linked and fitted.</b> That is where launches are lost, and it hurts fast shooters most. A better ball finder alone will not fix it.</li>
     <li><b>Close the hole in the camera-fit check.</b> A fit 37 ft off should have been refused.</li>
     <li><b>Heading waits on labels.</b> The model is trained and stored. An hour of labelling would show whether it works on real video.</li>
+    <li><b>Review and publish the 52 recovered matches.</b> The layout change gives identical results on matches already on the site. The full-frame matches will carry an identity flag.</li>
     <li><b>Ball counts wait on the scripted simulated match.</b> Without launches tied to robots there is nothing to score against.</li>
   </ul>
 </section>
 
 <section>
-  <div class="head"><h2>Cost of the finished three</h2></div>
+  <div class="head"><h2>Cost of the finished four</h2></div>
   <div class="tablewrap"><table>
     <thead><tr><th>Experiment</th><th>Rented card</th><th class="num">Time</th><th class="num">Cost</th></tr></thead>
     <tbody>
       <tr><td>33 · Position accuracy</td><td>RTX 3080</td><td class="num">37 min</td><td class="num">$0.13</td></tr>
       <tr><td>30 · Heading</td><td>RTX 4090</td><td class="num">59 min</td><td class="num">$0.49</td></tr>
       <tr><td>31 · Launches and balls</td><td>RTX 4090</td><td class="num">65 min</td><td class="num">$0.55</td></tr>
-      <tr><td><b>Total</b></td><td></td><td class="num"></td><td class="num"><b>$1.17</b></td></tr>
+      <tr><td>35 · Durham and Humber</td><td>RTX 4090 and RTX 5070 Ti</td><td class="num">85 and 68 min</td><td class="num">$1.04</td></tr>
+      <tr><td><b>Total</b></td><td></td><td class="num"></td><td class="num"><b>$2.21</b></td></tr>
     </tbody>
   </table></div>
-  <p class="muted">All three machines were destroyed when their work finished. Model weights are kept on the home network store.</p>
+  <p class="muted">Every machine was destroyed when its work finished. Model weights are kept on the home network store.</p>
 </section>
 
 <footer>
   <p>Simulated figures come from one simulated match seen by one camera, so they are best cases. Labels, marks and eye checks on real video were made by Claude agents and scripts; none were checked by a person.</p>
-  <p>Last updated 14 Dec 2026, with three of eight experiments finished.</p>
+  <p>Last updated 14 Dec 2026, with four of eight experiments finished.</p>
 </footer>
 
 </div>
