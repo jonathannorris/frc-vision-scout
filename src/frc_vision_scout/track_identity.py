@@ -82,7 +82,7 @@ NAMED_BY = {"bumper_read": "hand_read", "auto_read": "auto_read", "elimination":
 
 def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_paths: dict,
                       read_team: dict, reads: list[dict], tracks, auto: dict | None = None,
-                      absent: dict | None = None) -> dict:
+                      absent: dict | None = None, doubt: dict | None = None) -> dict:
     """slot_team: team of the chain the stitcher gave each slot; read_team: tracklet -> team (reads).
     method 'bumper_read'  the slot's chain contains tracklets with bumper reads of that team
            'auto_read'    (automatic identity only) idem, but every such tracklet was labelled by automatic reads
@@ -95,6 +95,9 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
            'absent'       the no-show rule (track_noshow.py) judged the team absent: the slot has no robot, keeps the
                           team number, and carries "absent": true and the rule's reason
     absent: {slot: {"team", "reason"}} for such slots (None or empty: none).
+    doubt: {alliance: {"teams", "note", "reason"}} for alliances the no-show rule flagged (possible_no_show): every
+    slot of that alliance whose final team is one of "teams" (or that has no team) gets "doubtful": true,
+    "doubt_note" (one plain sentence for the page) and "doubt_reason"; the dashboard export leaves its numbers out.
     auto (automatic identity on): identity.load_auto() result plus "read_source" {tracklet: 'hand'|'auto'}; then
     the result also carries "_automatic" (written by track.py to identity.json)."""
     votes, unused = read_votes(match_id, tr, reads)
@@ -158,6 +161,15 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
                 out[s]["note"] = f"set by {ov_p.name}"
                 if auto is not None:
                     summary["slots"][s].update(team=out[s]["team"], named_by="override")
+    for al, dd in (doubt or {}).items():   # after the fill and any override: the final team decides
+        teams = {int(t) for t in dd.get("teams") or []}
+        for s in SLOTS:
+            o = out[s]
+            if o["alliance"] != al or o.get("absent") or not (o["team"] is None or int(o["team"]) in teams):
+                continue
+            o.update(doubtful=True, doubt_note=dd.get("note"), doubt_reason=dd.get("reason"))
+            if auto is not None and s in summary["slots"]:
+                summary["slots"][s]["doubtful"] = True
     out["_reads_not_attributed"] = unused
     if auto is not None:
         out["_automatic"] = summary
@@ -228,6 +240,10 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
         elif ns.get("decision") == "flag":
             reasons.append(ns["reason"])
             alliances[al]["no_show"] = {"possible": True, "evidence": ns["evidence"]}
+            if ns.get("doubtful_teams"):   # added keys: the teams that may not have played (their numbers are withheld)
+                alliances[al]["no_show"].update(doubtful_teams=ns["doubtful_teams"], note=ns.get("note"))
+        elif ns.get("cleared"):   # added key: a check of the video saw all three robots (no_show_checks.json "played")
+            alliances[al]["no_show"] = {"possible": False, "cleared": ns["cleared"], "evidence": ns["evidence"]}
         slots = played
         thin = [s for s in slots if slots_out[s]["confident_reads"] < FLAG_MIN_READS]
         if len(thin) >= FLAG_THIN_ROBOTS:

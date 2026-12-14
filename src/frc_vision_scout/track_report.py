@@ -27,7 +27,10 @@ def _dist(s: pd.DataFrame) -> float:
     return float(np.where(sp > SPEED_DEADBAND, sp, 0).sum() / cfg.FPS)
 
 
-def robot_summary(match_id: str, tr: pd.DataFrame, ev: dict) -> pd.DataFrame:
+def robot_summary(match_id: str, tr: pd.DataFrame, ev: dict, doubtful: set | None = None) -> pd.DataFrame:
+    """doubtful: slots of a flagged alliance whose team may not have played (track_noshow.py, possible_no_show); they
+    keep their numbers here (for review) but get a "doubtful" column, present only in matches with such a slot, and the
+    dashboard export leaves their numbers out"""
     m0, a1, t0, m1 = ev["match_start"], ev["auto_end"], ev["teleop_start"], ev["match_end"]
     rows = []
     for s in SLOTS:
@@ -56,6 +59,8 @@ def robot_summary(match_id: str, tr: pd.DataFrame, ev: dict) -> pd.DataFrame:
     out = pd.DataFrame(rows)
     if "absent" in out:   # the column exists only in matches with a no-show (other files stay as they were)
         out["absent"] = out.absent.fillna(False).astype(bool)
+    if doubtful:   # the column exists only in matches with a possible no-show (other files stay as they were)
+        out["doubtful"] = out.slot.isin(sorted(doubtful))
     out.insert(3, "note", "match = match_start..match_end (auto+transition+teleop); distance integrates "
                           f"smoothed speed above {SPEED_DEADBAND} m/s; trust each number in proportion "
                           "to detected_frac (coasted frames are filter interpolation)")

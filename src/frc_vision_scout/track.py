@@ -782,7 +782,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     # two, and whose only unread team has a weak chain, played with two robots; that team's chain is dropped and the
     # alliance stitched again with two chains. Decision "none" for both alliances leaves everything as before.
     # Also: a team the official record disqualified, and a team listed in no_show_checks.json (checked on video).
-    from .track_noshow import LIST_FILE, alliance_presence, chain_share, checked_list, decide, disqualified
+    from .track_noshow import LIST_FILE, alliance_presence, chain_share, checked_list, checked_played, decide, disqualified
 
     chain_frames = {team: {f for tid in paths[k] for f in tracks[tid]["frames"]}
                     for k, (_, team) in enumerate(commodities)}
@@ -790,8 +790,13 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     noshow = decide(alliance_presence(d, m_start, m_end), {al: [t for a, t in commodities if a == al] for al in ALLIANCES},
                     read_teams, {t: chain_share(dict.fromkeys(fr), m_start, f_end) for t, fr in chain_frames.items()},
                     dq=disqualified(cfg.load_match_info(match_id), cfg.DATA_DIR / "tba"),
-                    listed=checked_list(out_dir(match_id) / LIST_FILE))
+                    listed=checked_list(out_dir(match_id) / LIST_FILE),
+                    played=checked_played(out_dir(match_id) / LIST_FILE))
     log["no_show"] = noshow
+    # flagged alliances (possible_no_show): the teams that may not have played keep their tracks, but are marked
+    # "doubtful" in identities.json / identity.json so their numbers stay off the site (dashboard_export.py)
+    doubt = {al: {"teams": r["doubtful_teams"], "note": r.get("note"), "reason": r["reason"]}
+             for al, r in noshow.items() if r["decision"] == "flag" and r.get("doubtful_teams")}
     absent = {al: r["absent_team"] for al, r in noshow.items() if r["decision"] == "empty"}
     if absent:   # reads of an absent team (only possible for a listed team) can no longer constrain a chain
         gone = set(absent.values())
@@ -945,11 +950,11 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
 
     if auto is None:
         ident = assign_identities(match_id, tr, slot_team, slot_paths, read_team, reads, tracks,
-                                  absent=absent_slots or None)
+                                  absent=absent_slots or None, doubt=doubt or None)
     else:
         ident = assign_identities(match_id, tr, slot_team, slot_paths, read_team, reads, tracks,
                                   auto={**auto, "read_source": read_source, "no_show": noshow},
-                                  absent=absent_slots or None)
+                                  absent=absent_slots or None, doubt=doubt or None)
     tr["team"] = tr.slot.map(lambda s: ident[s]["team"]).astype("Int64")
     tr = tr[COLUMNS].sort_values(["frame", "slot"], key=lambda s: s.map(SLOTS.index) if s.name == "slot" else s)
     for c in ("x_m", "y_m", "vx_mps", "vy_mps", "speed_mps"):
@@ -976,7 +981,8 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
 
     from .track_report import robot_summary, verify
 
-    summ = robot_summary(match_id, tr, ev)
+    summ = robot_summary(match_id, tr, ev,
+                         doubtful={s for s in SLOTS if isinstance(ident.get(s), dict) and ident[s].get("doubtful")})
     summ.to_csv(od / "robot_summary.csv", index=False)
     rep = verify(match_id, tr, d, cal, ev, feats, slot_dets, log)
     if reads:

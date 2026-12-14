@@ -7,7 +7,8 @@ import numpy as np
 import pandas as pd
 
 from frc_vision_scout.track_noshow import (EMPTY_GE3, EMPTY_MAX_SHARE, FLAG_GE3, MAX_SHARE, alliance_presence,
-                                           chain_share, checked_list, decide, disqualified)
+                                           chain_share, checked_list, checked_played, decide, disqualified,
+                                           doubt_note, doubtful_teams)
 
 TEAMS = {"red": [111, 222, 333], "blue": [444, 555, 666]}
 
@@ -117,6 +118,54 @@ def test_reading_the_official_record_and_the_list():
         assert checked_list(f) == {}
         f.write_text(json.dumps({"absent": [{"team": 6725, "checked_by": "x"}]}))
         assert list(checked_list(f)) == [6725]
+
+
+def test_flag_names_the_doubtful_teams():
+    # one team without a read: that team may not have played
+    shares = {111: 0.8, 222: 0.7, 333: 0.1, 444: 0.9, 555: 0.9, 666: 0.9}
+    mid = (EMPTY_GE3 + FLAG_GE3) / 2
+    r = decide(_presence(mid), TEAMS, {111, 222, 444, 555, 666}, shares)["red"]
+    assert r["decision"] == "flag" and r["doubtful_teams"] == [333]
+    assert "may not have played" in r["reason"] and "May not have played" in r["note"] and "?" not in r["note"]
+    # two teams without reads: the rule cannot tell which is missing, so both are doubtful (the strong chain is a real
+    # robot, but its number was not read either)
+    shares2 = {111: 0.8, 222: 0.7, 333: 0.1, 444: 0.9, 555: 0.9, 666: 0.9}
+    r = decide(_presence(0.0), TEAMS, {111, 444, 555, 666}, shares2)["red"]
+    assert r["decision"] == "flag" and r["doubtful_teams"] == [222, 333] and "which one" in r["note"]
+    # the other alliance and an emptied alliance carry no doubt
+    assert "doubtful_teams" not in decide(_presence(mid), TEAMS, {111, 222, 444, 555, 666}, shares)["blue"]
+    e = decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares)["red"]
+    assert e["decision"] == "empty" and "doubtful_teams" not in e
+    assert doubtful_teams([333, 222]) == [222, 333] and "two" not in doubt_note("red", 1)
+
+
+def test_played_check_clears_the_flag_and_the_rule_but_not_a_listed_absence():
+    shares = {111: 0.8, 222: 0.7, 333: 0.1, 444: 0.9, 555: 0.9, 666: 0.9}
+    mid = (EMPTY_GE3 + FLAG_GE3) / 2
+    chk = {"alliance": "red", "checked_by": "a Claude agent", "date": "14 Dec 2026", "method": "six stills",
+           "note": "three red robots at 40 s"}
+    r = decide(_presence(mid), TEAMS, {111, 222, 444, 555, 666}, shares, played={"red": chk})["red"]
+    assert r["decision"] == "none" and r["cleared"]["rule_alone"] == "flag" and "not confirmed by a person" in r["reason"]
+    assert "doubtful_teams" not in r
+    # the rule alone would empty: the check of the video wins
+    r = decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares, played={"red": chk})["red"]
+    assert r["decision"] == "none" and r["cleared"]["rule_alone"] == "empty"
+    # a team listed as absent wins over a "played" entry for the same alliance
+    r = decide(_presence(mid), TEAMS, {111, 222, 444, 555, 666}, shares, played={"red": chk},
+               listed={333: {"team": 333}})["red"]
+    assert r["decision"] == "empty" and r["absent_team"] == 333 and "doubtful_teams" not in r
+    # an alliance without a flag is unchanged by a played entry
+    assert decide(_presence(0.5), TEAMS, {111, 222, 444, 555, 666}, shares, played={"red": chk})["red"] == \
+        decide(_presence(0.5), TEAMS, {111, 222, 444, 555, 666}, shares)["red"]
+
+
+def test_reading_the_played_list():
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "no_show_checks.json"
+        assert checked_played(f) == {}
+        f.write_text(json.dumps({"absent": [{"team": 1}], "played": [{"alliance": "blue", "checked_by": "x"},
+                                                                     {"alliance": "green"}, "junk"]}))
+        assert list(checked_played(f)) == ["blue"] and list(checked_list(f)) == [1]
 
 
 if __name__ == "__main__":
