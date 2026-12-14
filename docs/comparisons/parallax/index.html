@@ -1,0 +1,363 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Parallax Comparison</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column. Verdict first, then a stage-by-stage table, then the differences, ideas, open questions and sources. Same tokens as the experiments page so the two read as a set. */
+:root {
+  --bg: #f3f5f8; --surface: #ffffff; --ink: #161b23; --muted: #566171; --rule: #d6dbe3;
+  --fuel: #e2a900; --fuel-ink: #7b5b00; --track: #e6e9ee;
+  --red: #c4372d; --blue: #2460c4; --good: #1c8048; --warn: #a86400;
+  --good-bg: #e2f3e9; --warn-bg: #fbeed6; --red-bg: #fbe4e1; --blue-bg: #e2ebfa;
+  --display: "Barlow Semi Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11141a; --surface: #191e26; --ink: #e7eaf0; --muted: #9aa5b4; --rule: #2b323d;
+    --fuel: #f0bf2c; --fuel-ink: #f0bf2c; --track: #262d38;
+    --red: #f07a6f; --blue: #76a6f6; --good: #55c58a; --warn: #eba844;
+    --good-bg: #17301f; --warn-bg: #36280f; --red-bg: #3a1c19; --blue-bg: #18263f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11141a; --surface: #191e26; --ink: #e7eaf0; --muted: #9aa5b4; --rule: #2b323d;
+  --fuel: #f0bf2c; --fuel-ink: #f0bf2c; --track: #262d38;
+  --red: #f07a6f; --blue: #76a6f6; --good: #55c58a; --warn: #eba844;
+  --good-bg: #17301f; --warn-bg: #36280f; --red-bg: #3a1c19; --blue-bg: #18263f;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.55; }
+.wrap { max-width: 52rem; margin: 0 auto; padding-block: 2.5rem 4rem; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 3rem; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-height: 1.15; }
+h1 { font-size: clamp(2rem, 6vw, 2.9rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.75rem; font-weight: 600; }
+h3 { font-size: 1.15rem; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+a { color: var(--blue); overflow-wrap: anywhere; }
+.eyebrow { font-family: var(--display); font-weight: 600; font-size: 0.85rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 1.1rem; color: var(--ink); }
+.muted { color: var(--muted); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+header, section { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+section > .head { display: flex; flex-direction: column; gap: 0.4rem; border-top: 2px solid var(--ink); padding-top: 0.9rem; }
+.verdict { font-size: 1.1rem; font-weight: 500; }
+
+.board { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; }
+.board li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.25rem 0.75rem; padding: 0.8rem 1rem; border-top: 1px solid var(--rule); }
+.board li:first-child { border-top: 0; }
+.board .t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.6rem; font-weight: 600; }
+.board .d { color: var(--muted); font-size: 0.95rem; }
+.chip { font-family: var(--display); font-weight: 600; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; padding: 0.1rem 0.5rem; border-radius: 3px; white-space: nowrap; }
+.chip.good { background: var(--good-bg); color: var(--good); }
+.chip.warn { background: var(--warn-bg); color: var(--warn); }
+.chip.bad { background: var(--red-bg); color: var(--red); }
+.chip.run { background: var(--blue-bg); color: var(--blue); }
+
+.figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.75rem; }
+.fig { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 0.8rem 1rem; display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.fig b { font-family: var(--display); font-weight: 700; font-size: 1.9rem; line-height: 1.1; }
+.fig span { color: var(--muted); font-size: 0.9rem; }
+.fig .who { font-family: var(--display); font-weight: 600; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+table.wide { min-width: 46rem; }
+table.mid { min-width: 34rem; }
+th, td { text-align: left; padding: 0.55rem 0.9rem; border-top: 1px solid var(--rule); vertical-align: top; }
+thead th { border-top: 0; font-family: var(--display); font-weight: 600; font-size: 0.82rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+tbody th { font-weight: 600; width: 7.5rem; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+td .src { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+
+ul.plain { margin: 0; padding-left: 1.15rem; display: flex; flex-direction: column; gap: 0.5rem; max-width: 68ch; }
+.note { border-left: 3px solid var(--fuel); padding: 0.1rem 0 0.1rem 0.9rem; color: var(--muted); font-size: 0.95rem; max-width: 68ch; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.75rem; }
+.card { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 0.9rem 1rem; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.card p { font-size: 0.95rem; color: var(--muted); }
+.card ul { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.95rem; color: var(--muted); }
+ol.src { margin: 0; padding-left: 1.6rem; display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.93rem; max-width: 68ch; }
+footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rule); padding-top: 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
+</style>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">FRC Vision Scout · 2026 game, REBUILT</div>
+  <h1>Vision Scout and Team 2102's Parallax, side by side</h1>
+  <p class="lede">Two projects try to do the same thing: take the public broadcast video of an FRC match and turn it into scouting data, with no cameras at the event and no people entering numbers. This page compares them stage by stage, from what each project has published as of 14 Dec 2026.</p>
+  <p class="muted">Parallax was read, not run: its build thread from post 79 on (with the 20 Nov write-up it refers back to), its showcase site, its repository README and its model listing. Nothing was downloaded or executed. Distances are in feet with metres alongside, speeds in ft/s. Numbers are marked as measured or as a claim; almost none of them are measured the same way on both sides.</p>
+</header>
+
+<section>
+  <div class="head">
+    <h2>The short verdict</h2>
+    <p class="verdict">The two pipelines are built from the same stages and land on similar position accuracy. Parallax is stricter and better proven on who each robot is. Vision Scout is about ten times faster, covers more matches, and knows more precisely how many launches it misses.</p>
+  </div>
+  <ol class="board">
+    <li><span class="t">Positions <span class="chip run">About level</span></span>
+      <span class="d">Both report a typical error near 0.9 to 1.1 ft (about 0.3 m). Both found the same flaw, a robot placed about 1 ft too near the camera. Parallax already corrects it; Vision Scout has measured it but not applied a fix.</span></li>
+    <li><span class="t">Identity <span class="chip warn">Parallax ahead on proof</span></span>
+      <span class="d">Parallax scores identity against paths traced by a person and leaves a robot unnamed when unsure. Vision Scout names all six robots in every match and flags doubt, and its truth labels were made by Claude agents.</span></li>
+    <li><span class="t">Fuel and launches <span class="chip run">Same method, same gap</span></span>
+      <span class="d">Both take the alliance total from the scoreboard and share it among robots by the launches seen. Neither has per-robot ball counts to check against. Parallax tracks balls at a higher frame rate; Vision Scout has measured its miss rate over 727 matches.</span></li>
+    <li><span class="t">Speed <span class="chip good">Vision Scout ahead</span></span>
+      <span class="d">About 111 s per match in a batch against a median of 21.8 minutes. Different graphics cards and Parallax does more work per match, so this is a rough ratio, not a benchmark.</span></li>
+    <li><span class="t">Reach across games and venues <span class="chip warn">Parallax ahead</span></span>
+      <span class="d">Parallax has been shown running on four seasons' games and on events from several regions. Vision Scout has only been built and measured on the 2026 game at Ontario events.</span></li>
+    <li><span class="t">Openness <span class="chip warn">Parallax ahead</span></span>
+      <span class="d">Parallax publishes code, trained models, training sets and three events of raw data, and has merged changes from other teams. Vision Scout's repository is private for now, and its models and data are not published.</span></li>
+  </ol>
+</section>
+
+<section>
+  <div class="head">
+    <h2>Headline numbers, and why they do not line up</h2>
+    <p>Each project's best-supported figures. Read each pair as two separate facts, not as a score.</p>
+  </div>
+  <div class="tablewrap"><table class="wide">
+    <thead><tr><th>Measure</th><th>Parallax</th><th>Vision Scout</th><th>Why not like for like</th></tr></thead>
+    <tbody>
+      <tr><th>Position error</th>
+        <td>Median 0.85 ft (0.26 m), nine in ten within 1.8 ft (0.56 m), where the robot is tracked. 4 matches, 23 robots, traced by a person. <span class="src">5 Dec</span></td>
+        <td>Median 0.9 ft (0.27 m) on 214 marked robots in one real match. Median 1.05 to 1.21 ft (0.32 to 0.37 m) over all frames of a simulated match with exact truth, 29,658 robot-frames per render. <span class="src">14 Dec</span></td>
+        <td>A mouse-traced path is itself rough. Simulation is exact but is one match from one camera. Parallax's figure leaves out moments it lost the robot.</td></tr>
+      <tr><th>Robot followed</th>
+        <td>90% of robot time within 3.3 ft (1 m) of the traced path, checked four times a second. <span class="src">5 Dec</span></td>
+        <td>A robot is detected in about 83% of frames; the rest of the time its position is estimated and marked as such. No real-video truth for the estimated stretches.</td>
+        <td>One is checked against truth, the other is a count of detections. Vision Scout always outputs six positions; Parallax can output none.</td></tr>
+      <tr><th>Right team</th>
+        <td>73% of robot time right, 1.0% wrong, 16% tracked but unnamed, 10% missed, on the same 4 matches. <span class="src">5 Dec</span></td>
+        <td>243 of 249 readable moments right on nine matches. Labels by Claude agents, not checked by a person. Every slot is named; 325 of 752 matches are flagged for an identity check.</td>
+        <td>Vision Scout's figure only counts moments where the number could be read, which is the easy part. It has no whole-match identity score against person-made truth.</td></tr>
+      <tr><th>Wrong team, at scale</th>
+        <td>1.1% of named time, from an automated audit of 4,413 sampled moments at one event. It can only judge about a quarter of the time, when a bumper is readable. <span class="src">16 Nov</span></td>
+        <td>On two teams over 97 matches: 450 moments right, 18 wrong (labels by Claude agents).</td>
+        <td>Different samples, different judges, neither a person.</td></tr>
+      <tr><th>Launches found</th>
+        <td>About 0.9 balls followed into a hub per fuel point counted, across one event. Stated as an estimate that varies a lot by match. <span class="src">claim</span></td>
+        <td>76 launches per 100 counted balls over 1,438 alliance-matches; 53 when one robot shoots alone; 29 at 5 or more balls a second. 31 of 49 labelled launches seen. <span class="src">14 Dec</span></td>
+        <td>Both ratios can be flattered by false launches. Only Vision Scout breaks the figure down by shooting rate.</td></tr>
+      <tr><th>Time per match</th>
+        <td>14 to 28 minutes, median 21.8, on one RTX 3090 (8 runs). <span class="src">5 Dec</span></td>
+        <td>About 111 s as batch throughput (18 new matches, three workers), 141 to 167 s for one match alone (n 3), on a 16 GB Radeon RX 9070 XT. <span class="src">13 Dec</span></td>
+        <td>Different cards. Parallax fuses three cameras, runs a segmentation model and follows balls at up to 60 frames a second.</td></tr>
+      <tr><th>Published coverage</th>
+        <td>351 matches from 3 events (a championship division, a state championship, an offseason event).</td>
+        <td>752 matches from 11 official Ontario events, 120 teams.</td>
+        <td>Parallax's events are spread wider; Vision Scout's are more numerous.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">Parallax's team chose its priority in one line: “a confidently wrong label does more damage than no label” (Parallax, How it works page). Much of the difference in the identity rows follows from that choice.</p>
+</section>
+
+<section>
+  <div class="head">
+    <h2>Stage by stage</h2>
+    <p>What each pipeline does at each step. Parallax entries carry the date of the source; Vision Scout entries are from its own docs as of 14 Dec 2026.</p>
+  </div>
+  <div class="tablewrap"><table class="wide">
+    <thead><tr><th>Stage</th><th>Parallax (Team 2102)</th><th>Vision Scout</th></tr></thead>
+    <tbody>
+      <tr><th>Input video</th>
+        <td>The event stream recording that The Blue Alliance links for each match. A home computer polls for new matches and downloads them, then hands them to rented graphics cards. Uses the wide main camera and both corner cameras, and finds where those panels sit in the frame. <span class="src">20 Nov, 5 Dec</span></td>
+        <td>Archived Full Field videos at 1920x1080, filed by match key. The wide camera gives positions and ball flights; the two end cameras are used only to read bumpers. Three other broadcast layouts are redrawn into the standard one before anything reads them.</td></tr>
+      <tr><th>Camera fit</th>
+        <td>Decodes the field tags it can, finds the rest as tag-shaped squares where the field map says they must be, has a small vision model confirm each, then solves position, angle and lens bend. Worked example: 4 decoded tags alone gave 19.2 px error, all 18 gave 0.6 px. Runs when an event is loaded; a person reviews the overlay. Every match is re-checked; a camera that moves mid-match is dropped for that match. <span class="src">5 Dec</span></td>
+        <td>Fisheye model fitted to the hub tags, carpet edges, centre line and guardrails. Hand fits 0.7 to 0.8 px; pinned automatic fits match the hand fit to 0.3 px. Reused across matches while the picture has not moved. New fits are checked by Claude, not by a person. Known hole: one automatic fit 37 ft off was not refused.</td></tr>
+      <tr><th>Detection</th>
+        <td>One trained model per view finding five things: robots, red bumpers, blue bumpers, fuel, hub openings. A large YOLO model at 1280 px on the main view; an RT-DETR model on the warped corner views. A stock person detector removes referees. Weights and training sets are published. No detection accuracy figure was found. <span class="src">5 Dec, 11 Dec</span></td>
+        <td>One small YOLO pose model trained on hand-labelled frames from nine venues: two classes (red, blue) and a bumper-centre point. On three venues never trained on: 83.2% of robots found, 85.6% of boxes real (143 frames, 664 robots). No person detector.</td></tr>
+      <tr><th>Tracking</th>
+        <td>All three views are projected onto the field and merged into one tracker running at 10 frames a second. A segmentation model (SAM 3) is switched on only where robots meet, cross or vanish. An appearance model keeps a track on the same robot. Final positions are pushed 1.15 ft (0.35 m) away from the camera. <span class="src">5 Dec</span></td>
+        <td>Short track pieces from the wide view are stitched into six chains by one integer program, with bumper reads as hard constraints, then smoothed. Gaps are filled and marked as estimates. Handles five-robot alliances when a team does not show.</td></tr>
+      <tr><th>Identity</th>
+        <td>A small digit reader trained on about 54,000 bumper crops; a multiple-choice vision model (first a paid hosted one, since 7 Dec a fine-tuned open model run locally); and votes that lock a team after several agreeing reads. After the match everything is relabelled: tracks are cut into windows of 4 s or less, sure reads become a line-up card of that match's own robots, and the rest are matched to the card. The third robot can be named by elimination. Unsure stays unnamed. Streams are de-interlaced before reading. <span class="src">20 Nov, 7 Dec</span></td>
+        <td>A published text reader (TrOCR) with a small adapter trained here, only ever scoring the six scheduled numbers, on field and end-camera crops. Unread slots are named by elimination or a vote, and the alliance is flagged. Experiment, not live: an appearance matcher that names robots from a library of photos from other matches, with the reader as fallback (reader needed on 28 of 158 matches).</td></tr>
+      <tr><th>Heading</th>
+        <td>Nothing found in the thread, site or README. Robot height is estimated from the segmentation outline, claimed good to about 2 inches with no exact truth. <span class="src">9 Dec, claim</span></td>
+        <td>Guessed from travel direction on the site, and shown to be no better than chance while shooting on the move. A corner-marking model is within 2° in simulation and unproven on real video. Not in the pipeline.</td></tr>
+      <tr><th>Balls in the air</th>
+        <td>A small network watches for a robot firing and switches ball tracking up to 60 frames a second, going back to catch the start of the volley. Each ball is followed along its arc and traced to its robot. A pass needs a verified flight landing in the robot's own zone, at a launch speed of 10 to 46 ft/s. Passes are stated to be under-counted. <span class="src">5 Dec</span></td>
+        <td>Moving yellow blobs are linked into tracks and each is fitted as a ballistic flight from a robot, a human player or a hub. A pass is a launch from outside the robot's own zone travelling at least 10 ft toward its own wall. The software does not see every launch or every pass.</td></tr>
+      <tr><th>Fuel on the floor</th>
+        <td>Yellow carpet pixels are flattened onto the field and counted in 10 inch (25 cm) cells. When a patch empties under a robot, that robot is credited with collecting it, by zone. <span class="src">5 Dec</span></td>
+        <td>Not measured. The balls in the 3D replay are simulated.</td></tr>
+      <tr><th>Fuel per robot</th>
+        <td>Scoreboard points are shared among an alliance's robots by their tracked shots, so team totals add up to the official score. No truth to check it against. <span class="src">7 Dec, 10 Dec</span></td>
+        <td>The score bar's fuel counter is read every frame. Each increase is shared by launch evidence in a fitted time window, with a low to high range. Agrees with Statbotics fuel ratings at 0.94 over 334 team-events, and squeezes strong and weak teams together.</td></tr>
+      <tr><th>Derived measures</th>
+        <td>Auto routines grouped across matches, zone heat maps by hub shift, cycles, movement, defence by type and its cost in crossing time, stuck on the bump, trench or bump robot, single-file or side-by-side shooter. Rankings agree with one team's human scouts at about 0.8 rank correlation for auto cycles and defence. <span class="src">20 Nov to 11 Dec</span></td>
+        <td>Distance, speed, zone time, passes, dead time, tall or low robot, auto paths. Season rankings beside official ranks and Statbotics ratings. Close defence was computed and showed no clear effect on scoring.</td></tr>
+      <tr><th>Output</th>
+        <td>A local web app with an overlay replay video, top-down map, scouting pages and a JSON export into the team's own scouting app. A separate showcase site with three events, team pages and raw files to download. <span class="src">7 Dec, 14 Dec</span></td>
+        <td>A hosted static site: events, matches, teams, rankings, and a match page that plays the broadcast beside a 3D or 2D field view in step with the video.</td></tr>
+      <tr><th>Hardware</th>
+        <td>A 24 GB graphics card is recommended and 32 GB of memory. One match uses 3 to 4 processor cores and keeps the graphics card about a quarter busy, so processor speed is the limit. <span class="src">README</span></td>
+        <td>One 16 GB graphics card. The single graphics process (detection, then bumper reading) is the limit; the processor workers are idle about half the time.</td></tr>
+      <tr><th>By hand</th>
+        <td>A person reviews the camera overlay per event. Truth for testing: 4 matches traced by a person. Training labels came from a vision model in bulk, with a few hundred crops judged by Claude as a test set. <span class="src">20 Nov</span></td>
+        <td>Detector frames were hand-labelled. Camera fits, truth sets, photo approvals and eye checks were made by Claude agents. A person has checked one alliance's line-up in one match and 38 robot labels.</td></tr>
+      <tr><th>Licence</th>
+        <td>AGPL-3.0 for the code. Models carry their base models' terms, several of which bar commercial use. The team has stated it will add no tracking and no paywall. <span class="src">11 Dec</span></td>
+        <td>MIT for the code, with the note that the detector library it depends on is AGPL-3.0. The repository is private for now.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <div class="head">
+    <h2>The differences that matter</h2>
+  </div>
+
+  <h3>1. When unsure, say nothing or say something?</h3>
+  <p>Parallax leaves a tracked robot unnamed until it has enough agreeing reads, and reports that share openly: 16% of robot time on its truth matches, and 21 to 39% of tracked time across its three published events. Vision Scout fills all six slots in every match, using elimination when a robot is never read, and marks the match for a check. That is why Vision Scout can publish a full table for every match and why 325 of its 752 matches carry a flag.</p>
+  <p>Vision Scout's own position experiment shows what is at stake: with no identity reads, partners swap tracks and the typical position error rises from about 1.1 ft to 1.9 to 3.7 ft. A wrong name is also a wrong path. Vision Scout moved a step toward Parallax's stance on 14 Dec, when robots that may not have played stopped getting published numbers.</p>
+
+  <h3>2. Can a robot be named by how it looks?</h3>
+  <p>This is the one place the two projects have reached opposite conclusions. Parallax uses an appearance model only to keep a track on the same robot from second to second, and states that it is never allowed to name a robot on its own, because same-colour robots look too alike from a wide camera. Its line-up card is built from the same match, so it needs a few clean reads in every match.</p>
+  <p>Vision Scout's matcher experiment found the opposite on its own data: with bumper digits painted out, it picked the right one of an alliance's three robots 93.8% of the time on teams it had never seen (6,957 crops, five held-out groups), using photos from other matches at the same event. Used first, with the reader as fallback, it agreed with the site's names 98.2% of the time over 158 matches. Two cautions apply. Agreement with the site is not truth, and the labels behind it were made by software and Claude agents. And it needs an event's first matches to build the photo library, where Parallax needs nothing from earlier matches.</p>
+
+  <h3>3. One camera or three?</h3>
+  <p>Parallax fuses the main camera and both corner cameras into one map. Vision Scout takes positions from the main camera only. The gain may be smaller than it sounds for this season: Parallax reports that where only the corner cameras can see, a robot still goes unseen 63% of the time, and the team calls this year's corner cameras close to useless for positions. Vision Scout's check of lost robots points the same way: roughly half are truly hidden, mostly in the far half of the field behind the hubs.</p>
+
+  <h3>4. Both found the same position flaw</h3>
+  <p>A detector marks where a robot meets the carpet, which from the main camera is the near edge of the bumper. Parallax pushes every final position 1.15 ft (0.35 m) away from the camera, and reports the median error on its traced matches falling from 1.08 ft to 0.85 ft (0.33 m to 0.26 m). Vision Scout measured the same thing independently in simulation: a constant 0.95 ft offset toward the camera, and a typical error that halves (1.15 ft to 0.60 ft) when it is removed. Two projects arriving at nearly the same number by different routes is good evidence the effect is real. Vision Scout has not applied the correction yet.</p>
+
+  <h3>5. Speed against thoroughness</h3>
+  <p>Parallax got slower as it got more complete: about 7 to 9 minutes per match on its home card in November, 14 to 28 minutes in December once fuel tracking and other changes were in. Its team names speed as the next piece of work before the new season. Vision Scout treats about one match length per match as a target and has a measured path to about 60 s with the matcher-first experiment. For processing matches as they arrive at an event, Vision Scout's measured time on one card is well inside the gap between matches, though it has never been run that way; Parallax's plan is several rented cards, one match each.</p>
+
+  <h3>6. How each project knows it is right</h3>
+  <div class="two">
+    <div class="card"><h3>Parallax</h3>
+      <ul>
+        <li>4 real matches traced by a person, across 4 events and 2 seasons.</li>
+        <li>Every change is run twice on all four and kept only if it beats run-to-run noise (up to 6 points) with no match worse.</li>
+        <li>Rankings compared with a partner team's hand scouting: 702 team-matches.</li>
+        <li>No truth for ball counts. Simulated matches from a partner team are planned for that.</li>
+      </ul></div>
+    <div class="card"><h3>Vision Scout</h3>
+      <ul>
+        <li>The score bar's exact fuel counter for every alliance in every match.</li>
+        <li>A simulated match with exact truth, which splits position error into camera, detector and tracker parts.</li>
+        <li>Truth sets on real video made by Claude agents, not checked by a person.</li>
+        <li>Statbotics ratings as an outside reference for fuel.</li>
+      </ul></div>
+  </div>
+  <p>Each has what the other lacks. Parallax has person-made truth on real video but little of it and none for balls. Vision Scout has exact truth in simulation and a strong per-alliance check, but its real-video identity and launch labels rest on agents.</p>
+</section>
+
+<section>
+  <div class="head">
+    <h2>Where each is ahead</h2>
+  </div>
+  <div class="two">
+    <div class="card"><h3>Parallax</h3>
+      <ul>
+        <li><b>Identity discipline and proof.</b> A measured 1% wrong-team rate against person-traced paths.</li>
+        <li><b>No per-event warm-up.</b> Identity is built inside each match.</li>
+        <li><b>Other games.</b> Shown on the 2023, 2024 and 2025 games after one weekend of work (14 Dec, described by the team as rough).</li>
+        <li><b>Camera moves.</b> Detected and re-solved automatically, match by match.</li>
+        <li><b>Ball tracking.</b> Up to 60 frames a second, switched on by a launch detector, plus fuel collected from the floor.</li>
+        <li><b>Scouting questions answered.</b> Defence by type, auto routines, shooter type, checked against human scouts.</li>
+        <li><b>Community.</b> Published models and training sets; changes merged from other teams, including support for another make of graphics card.</li>
+      </ul></div>
+    <div class="card"><h3>Vision Scout</h3>
+      <ul>
+        <li><b>Speed.</b> Roughly a tenth of the time per match, on a smaller card.</li>
+        <li><b>Scale.</b> 752 matches across 11 events, processed unattended.</li>
+        <li><b>The fuel counter.</b> Read every frame and used both to split fuel and to measure how many launches are missed, by shooting rate and by event.</li>
+        <li><b>Error budget.</b> Simulation shows where position error comes from, stage by stage.</li>
+        <li><b>Appearance-only identity.</b> Tested with digits painted out on teams never seen.</li>
+        <li><b>No-shows.</b> A rule for robots that did not play, and withheld numbers where it is unsure.</li>
+        <li><b>Presentation.</b> A public site with season rankings and a 3D replay in step with the broadcast.</li>
+      </ul></div>
+  </div>
+  <p class="note">What Parallax could not easily do that Vision Scout does: process a match in about its own length on one mid-range card, and state a launch miss rate for every match from the counter. What Vision Scout could not easily do that Parallax does: show a wrong-team rate against person-made truth, or run on another season's game without rebuilding the detector, field model, score-bar reader and fuel logic.</p>
+</section>
+
+<section>
+  <div class="head">
+    <h2>Ideas worth borrowing</h2>
+    <p>These are ideas to weigh, not decisions. Parallax's code is under AGPL-3.0 and Vision Scout's is MIT, so anything taken would be the idea, written fresh, not the code. One idea has already crossed over this way: Vision Scout's photo line-up experiments began from reading how Parallax's line-up card works.</p>
+  </div>
+  <ul class="plain">
+    <li><b>A hold-the-mouse tracing tool.</b> A person follows one robot at quarter speed; one robot takes a few minutes. A handful of matches traced this way would give Vision Scout the person-made identity and position truth it lacks on real video.</li>
+    <li><b>An unnamed state.</b> Let a stretch of track stay unnamed instead of filling it by elimination or vote, and report the share. It would make the published names more trustworthy at the cost of gaps in the tables.</li>
+    <li><b>Relabel with hindsight in short windows.</b> Cut tracks at every gap or jump into pieces of a few seconds that are almost surely one robot, and name the pieces. Vision Scout's matcher already decides per short track piece; this is the same shape applied to the whole match.</li>
+    <li><b>Push positions away from the camera.</b> Parallax's fixed correction is the simple form of the offset fix Vision Scout is already considering. Their result on real traced matches is a second reason to test it.</li>
+    <li><b>Faster frame rate only while a robot is firing.</b> Vision Scout loses most launches in fast streams, and its own finding is that the weak point is linking flights, not finding balls. More frames per flight during a volley attacks exactly that. Whether the archived videos hold 60 distinct frames a second is not known.</li>
+    <li><b>Skip doubled frames.</b> Parallax found some streams repeat every frame, which hid motion from its launch detector. Worth a check on the Ontario videos.</li>
+    <li><b>A two-run acceptance rule.</b> Run every change twice on the whole truth set and keep it only if it beats the noise and no match gets worse. Vision Scout already knows its runs differ on a graphics card.</li>
+    <li><b>Find tags by shape where the map says they are.</b> Their worked example went from 19.2 px to 0.6 px by adding tags too small to decode. It could harden first fits at a new venue, where Vision Scout has had fits land far from the truth.</li>
+    <li><b>A person detector.</b> Vision Scout found 60 lost moments behind referees and camera crew; rejecting boxes on people is a cheap guard against false robots.</li>
+    <li><b>Fuel collected from the floor.</b> Counting yellow carpet area per cell and crediting the robot that clears it would be a new measure, and would feed the 3D replay something measured in place of simulated balls.</li>
+    <li><b>Shooter type from ball spacing.</b> Whether a robot's balls fly side by side or in a line needs no new processing, only the launches already stored.</li>
+    <li><b>An automated wrong-team audit.</b> Sample moments, ask an independent model whether the readable bumper matches the label, and report the rate with its blind spots stated.</li>
+    <li><b>Their published sets as a test bed.</b> Parallax has published its training sets and three events of results. Using them to test Vision Scout on unseen venues would need the owner's approval first; no download has been approved.</li>
+  </ul>
+  <p class="note">One idea that Vision Scout already tested with a different result: undoing interlace combing. Parallax reports 4 to 5 more points of right-team time from it at one event. Vision Scout found it did not change the read rate at four Ontario events. The streams may simply differ.</p>
+</section>
+
+<section>
+  <div class="head">
+    <h2>What neither has solved</h2>
+  </div>
+  <ul class="plain">
+    <li><b>Fuel per robot has no truth.</b> Both split the scoreboard total by the launches they saw. Parallax's team says hand-counting balls is more work than anyone will do; Vision Scout has rendered a scripted simulated match for it and is running the first test against it now. Both expect simulation to supply the answer and neither has it yet.</li>
+    <li><b>Fast shooters.</b> Vision Scout finds 29 launches per 100 counted balls from a lone robot at 5 or more a second. Parallax saw an implausible 37 balls a second from one robot and corrected it to about 24, and notes the scoreboard can only count as fast as the hub does.</li>
+    <li><b>Unreadable bumpers.</b> Parallax estimates about a fifth of bumper fonts cannot be read at broadcast resolution. Vision Scout holds back 26 matches where a full-frame layout gives almost no reads.</li>
+    <li><b>Hidden robots.</b> Parallax's robots went unseen 26% of the time across one event; Vision Scout estimates positions about 17% of the time, and about half of those robots are truly hidden. No camera on the broadcast sees behind the hubs well.</li>
+    <li><b>Partner swaps.</b> Both name crossing alliance partners as the main way a label is lost.</li>
+    <li><b>Heading.</b> Parallax does not appear to estimate it. Vision Scout's model is unproven on real video.</li>
+    <li><b>Running live at an event.</b> Parallax has rehearsed a whole event overnight but not run during one. Vision Scout has only processed archives.</li>
+    <li><b>Run-to-run noise.</b> Parallax sees up to 6 points of right-team share between identical runs. Vision Scout's runs are not identical to the last digit either.</li>
+    <li><b>The next game.</b> Both will have to rebuild their scoring logic when the 2027 game is revealed. Parallax's test on three older games suggests tracking and identity carry over; Vision Scout has not tried.</li>
+  </ul>
+</section>
+
+<section>
+  <div class="head">
+    <h2>What Parallax says is next</h2>
+    <p>From the 11 Dec and 14 Dec posts. These are stated plans, not results.</p>
+  </div>
+  <ul class="plain">
+    <li>Make it faster and use more processor cores, and run on more kinds of machine, possibly including a laptop with 24 GB of shared memory.</li>
+    <li>Train ball tracking against simulated matches from a partner team, where the true ball rate is known.</li>
+    <li>Transcribe the announcer's audio for context such as a dead robot or a penalty, to stop a broken robot looking like a good defender.</li>
+    <li>Build scoring for the 2027 game early in the season, using lessons from the three older games.</li>
+    <li>Possibly accept video from a team's own extra camera, calibrated from the field tags like the rest.</li>
+    <li>Run it live at the team's own events and publish the data after each one.</li>
+  </ul>
+</section>
+
+<section>
+  <div class="head">
+    <h2>Sources</h2>
+    <p>All read on 14 Dec 2026, without signing in. The thread was read from post 79 to post 112 (34 posts, about 20 of them on Parallax; the rest are robot design and code), plus posts 72 and 75, which later posts refer back to.</p>
+  </div>
+  <ol class="src">
+    <li>Build thread, post 72 (20 Nov 2026), the full write-up: pipeline, identity, whole-event run, comparison with human scouts, costs. <a href="https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/72">https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/72</a></li>
+    <li>Post 79 (7 Dec): the name Parallax, fuel tracking, showcase site, local reader model, simulation partnership. <a href="https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/79">https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/79</a></li>
+    <li>Post 81 (7 Dec): older games and field tags. <a href="https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/81">https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/81</a></li>
+    <li>Post 91 (9 Dec): accuracy summary and the extra-camera idea. <a href="https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/91">https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/91</a></li>
+    <li>Post 93 (9 Dec): robot types from paths, height and ball spacing. <a href="https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/93">https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/93</a></li>
+    <li>Post 101 (10 Dec): fire rate, no truth for ball counts, first outside contribution. <a href="https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/101">https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/101</a></li>
+    <li>Post 103 (11 Dec): defence analysis and the announcer-audio idea. <a href="https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/103">https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/103</a></li>
+    <li>Posts 106 to 109 (11 Dec): model weights published, project principles. <a href="https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/109">https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/109</a></li>
+    <li>Post 112 (14 Dec): the 2023, 2024 and 2025 games, and what is next. <a href="https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/112">https://www.chiefdelphi.com/t/2102-build-thread-2026-2027-open-alliance/521559/112</a></li>
+    <li>Parallax showcase, How it works (figures measured 5 Dec 2026): <a href="https://parallax.team2102.org/how-it-works">https://parallax.team2102.org/how-it-works</a></li>
+    <li>Parallax showcase, Events: <a href="https://parallax.team2102.org/events">https://parallax.team2102.org/events</a></li>
+    <li>Parallax repository and README: <a href="https://github.com/Paradox2102/frc-vision-scorer">https://github.com/Paradox2102/frc-vision-scorer</a></li>
+    <li>Parallax models and training sets (listing only): <a href="https://huggingface.co/TeamParadox">https://huggingface.co/TeamParadox</a></li>
+    <li>Vision Scout: its README, architecture, identity and pipeline docs, and the experiments page of 14 Dec 2026, in this repository.</li>
+  </ol>
+</section>
+
+<footer>
+  <p>Parallax figures are that project's own, as published on the dates shown; where a figure is an estimate or has no stated measurement it is marked as a claim. The README's older figures (86% tracked, 75% right team, 5 to 9 minutes per match) predate the showcase site's 5 Dec figures used here. Vision Scout's labels, marks and eye checks on real video were made by Claude agents and scripts unless stated; they are not person-checked.</p>
+  <p>Written 14 Dec 2026. Parallax changes quickly; check the sources before relying on any number here.</p>
+</footer>
+
+</div>
