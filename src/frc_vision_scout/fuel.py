@@ -12,7 +12,7 @@ Outputs (data/out/<match>/):
   fuel_alliance_timeline.csv  two rows per frame: counter, robots_est (sum of the three robots), human_player,
                               unattributed. robots_est + human_player + unattributed == counter at every frame.
   robot_fuel.csv              per robot x period (auto, shift1..6, post, total): estimate, range, share, launches,
-                              wasted launches, seconds shooting, confidence grade and reason
+                              wasted launches, seconds shooting, confidence grade and reason (see Grade)
   alliance_fuel.csv           per alliance x period: counter balls = robots + human player + unattributed
   scouting_summary.csv / .md  one row per team
   fuel_report.json            method, parameters, scenarios, validation
@@ -66,10 +66,21 @@ Model (per alliance a; frames f; all launches are rows of launches.csv with targ
   RANGE_ODDS = 2 and RANGE_UNSEEN = 1 were chosen on the one match with exact per-robot truth (simulated match 5,
   experiment 40: the true count is inside the range for 6 of 6 robots and 22 of 27 robot-periods; before, 0 of 6
   and 12 of 27). It is a calibrated allowance, not a confidence interval, and rests on that single match.
-  Until then the range was the spread over named alternative assumptions; that spread is still computed and
-  reported (fuel_report.json scenarios, scenario_totals, sensitivity; alliance_fuel.csv human-player and
-  unattributed low/high) and still sets the confidence grade, because the alternatives are variations of one
-  attribution of the launches that were seen and say nothing about launches that were not. Every named
+  Grade (confidence, confidence_reason; method 'range_width_v1', confidence(); since 2026-12-14, experiment 42):
+  the grade follows the published range, so the two cannot disagree. width = fuel_high - fuel_low is compared with
+  the estimate, or with a tenth of the alliance's counted balls where the estimate is smaller than that (and never
+  with less than 5 balls), so a robot that scored next to nothing is not marked down for a range of 0 to 8:
+    A  width at most 30% of that yardstick      B  at most 60%
+    C  at most 100% (no wider than the estimate itself)      D  wider
+  A becomes B where 30% or more of the robot's launches have an estimated (coasted) launcher position, which the
+  range does not know about; D always where its launches failed the hand-label check (LOWPREC); '-' where no hub
+  shooting was detected for it under any assumption. Shooting alone or together with a partner no longer sets the
+  grade directly (it already widens the range) but is still named in the reason, which ends with the range.
+  Until 2026-12-14 the range was the spread over named alternative assumptions, and the grade came from that
+  spread. The spread is still computed and reported (fuel_report.json scenarios, scenario_totals, sensitivity;
+  alliance_fuel.csv human-player and unattributed low/high, which are NOT the kind of range the robots have); it
+  was too narrow as a range because the alternatives are variations of one attribution of the launches that
+  were seen and say nothing about launches that were not. Every named
   alternative assumption is computed in full (kernel, betas, attribution, integers):
     a_raw          raw detected rates: no efficiency, low-precision robots' launches real, candidates ignored
     b_eff_robot    per-robot efficiency (MAP fit on the counter); b_eff_density: efficiency by stream density
@@ -127,6 +138,12 @@ RANGE_ODDS = 2.0         # a robot's seen launches may stand for up to this many
 RANGE_UNSEEN = 1.0       # launches: what a robot in reach of its hub may have launched unseen in a window where
                          # seen launches explain none of the counted balls (less in proportion where they explain some)
 RANGE_WIN_S = 1.5        # s: half-width of the window in which seen launches are counted
+# grade (confidence): see "Grade" in the module docstring and confidence()
+GRADE_METHOD = "range_width_v1"
+GRADE_WIDTH = (0.3, 0.6, 1.0)   # A, B, C: range width at most this share of the yardstick; wider is D (experiment 42)
+GRADE_SMALL = 0.10       # yardstick = the estimate, or this share of the alliance's counted balls if that is more
+GRADE_MIN_BALLS = 5      # ... and never less than this many balls
+GRADE_COAST = 0.3        # A becomes B at this share of launches with an estimated launcher position
 RANGE_REACH_M = 5.5      # m: a robot this close to its own hub could have launched balls nobody saw (99% of the
                          # attributed hub launches of 35 site matches start within 5.2 m, experiment 40)
 
@@ -787,13 +804,16 @@ def seconds_shooting(inp: Inputs, slot: str, a: int, b: int) -> float:
 
 
 def confidence(slot: str, est: int, low: int, high: int, solo: float, partner: str, coast: float, split: float,
-               lowprec: bool) -> tuple[str, str]:
+               lowprec: bool, counted: int = 0, seen: bool = True) -> tuple[str, str]:
+    """Grade and reason of one robot's estimate from its published range low..high (method GRADE_METHOD; see Grade
+    in the module docstring). counted = the alliance's counted balls in the same period; seen = False where no
+    assumption credits the robot with any ball (no hub shooting detected)."""
+    if est == 0 and not seen:
+        return ("-", "no hub shooting detected" + (f"; range 0-{high} allows for launches the software did not see"
+                                                    if high > 0 else ""))
     reasons = []
     if lowprec:
         reasons.append("detected hub launches mostly false in hand-labelled clips (defender next to a hub)")
-    if est + high == 0:
-        return ("-", "no hub shooting detected")
-    spread = (high - low) / max(est, 5)
     if solo >= 0.6:
         reasons.append(f"shot alone for {solo:.0%} of its credited balls")
     else:
@@ -802,15 +822,19 @@ def confidence(slot: str, est: int, low: int, high: int, solo: float, partner: s
         reasons.append(f"launcher position estimated (coasted) for {coast:.0%} of its launches")
     if split >= 0.2:
         reasons.append(f"{split:.0%} of its evidence is shared ambiguous launches")
-    reasons.append(f"range {low}-{high}")
-    if lowprec or spread > 0.8:
-        g = "D"
-    elif spread > 0.4 or solo < 0.3:
-        g = "C"
-    elif spread > 0.2 or solo < 0.6 or coast >= 0.3:
-        g = "B"
+    width = high - low
+    small = max(GRADE_SMALL * counted, GRADE_MIN_BALLS)
+    rel = width / max(est, small)
+    if est >= small:
+        reasons.append(f"range {low}-{high} is {width} balls wide, {rel:.0%} of the estimate")
     else:
-        g = "A"
+        reasons.append(f"range {low}-{high} is {width} balls wide; a small scorer, so judged against a tenth of "
+                       f"the alliance's {counted} balls")
+    g = "A" if rel <= GRADE_WIDTH[0] else "B" if rel <= GRADE_WIDTH[1] else "C" if rel <= GRADE_WIDTH[2] else "D"
+    if g == "A" and coast >= GRADE_COAST:
+        g = "B"
+    if lowprec:
+        g = "D"
     return g, "; ".join(reasons)
 
 
@@ -851,12 +875,13 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                 cc = Cest[(Cest.src == src) & (Cest.frame >= a) & (Cest.frame < b)]
                 coast = float(cc[cc.coasted].w.sum() / cc.w.sum()) if cc.w.sum() > 0 else 0.0
                 split = float(cc[cc.split].w.sum() / cc.w.sum()) if cc.w.sum() > 0 else 0.0
-                # the grade and its reason still rest on the spread over the named alternative assumptions (lo, hi)
-                g, why = confidence(src, e, lo, hi, solo, inp.teams.get(partner, partner) if partner != "-" else "-",
-                                    coast, split, src in inp.lowprec)
                 # published range (RANGE_METHOD): never narrower than the estimate, never above the alliance's balls
                 flo, fhi = rper[(src, pn)]
                 rlo, rhi = max(0, min(e, _floor(flo))), min(tot_al, max(e, _ceil(fhi)))
+                # the grade and its reason follow the published range (GRADE_METHOD); lo, hi (the spread over the
+                # named alternative assumptions) only say whether any assumption credits this robot at all
+                g, why = confidence(src, e, rlo, rhi, solo, inp.teams.get(partner, partner) if partner != "-" else "-",
+                                    coast, split, src in inp.lowprec, counted=tot_al, seen=e + hi > 0)
                 rows.append(dict(
                     slot=src, team=inp.teams[src], alliance=al, period=pn,
                     start_frame=a if pn != "total" else inp.periods[0][1],
@@ -873,6 +898,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                     shot_alone_frac=round(solo, 2),
                     coasted_launcher_frac=round(coast, 2),
                     confidence=g, confidence_reason=why, range_method=RANGE_METHOD,
+                    grade_method=GRADE_METHOD,
                     **{"_range_lo": flo, "_range_hi": fhi}, **{f"sc_{k}": v for k, v in vals.items()}))
             hp = {k: int(v[(v.alliance == al) & (v.src == "HP") & (v.period == pn)].balls.iloc[0]) for k, v in pp.items()}
             un = {k: int(v[(v.alliance == al) & (v.src == "unattributed") & (v.period == pn)].balls.iloc[0])
@@ -984,7 +1010,8 @@ def scouting_summary(inp: Inputs, rf: pd.DataFrame) -> pd.DataFrame:
                 rows[-1]["notes"] = ("may not have played (possible no-show: alliance seen with two robots nearly all "
                                      "match, no bumper read of this team); estimate kept for review, not published. "
                                      + rows[-1]["notes"])
-        rows[-1]["fuel_range_method"] = RANGE_METHOD   # last column: how the low and high were made
+        rows[-1]["fuel_range_method"] = RANGE_METHOD   # last two columns: how the low and high, and the grade,
+        rows[-1]["fuel_grade_method"] = GRADE_METHOD   # were made
     return pd.DataFrame(rows)
 
 
@@ -1136,12 +1163,24 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
             "counted balls as one of its own and launches nobody saw (up to RANGE_UNSEEN per window, less where "
             "seen launches account for the counted balls) were made by a partner within RANGE_REACH_M of the hub; "
             "high = the reverse. The software does not see every launch. 'sensitivity' (the spread over the "
-            "named alternative assumptions) is kept for reference and still sets the confidence grade; it is not "
-            "the published range.",
+            "named alternative assumptions) is kept for reference; it is not the published range and no longer "
+            "sets the confidence grade.",
         calibration="RANGE_ODDS and RANGE_UNSEEN chosen on one simulated match with exact per-robot truth "
                     "(experiment 40: truth inside the range for 6 of 6 robots, 22 of 27 robot-periods); an "
                     "allowance, not a confidence interval",
         alliances=range_diagnostics(inp, results["est"], rb))
+    rep["grade"] = dict(
+        method=GRADE_METHOD,
+        parameters=dict(GRADE_WIDTH=list(GRADE_WIDTH), GRADE_SMALL=GRADE_SMALL, GRADE_MIN_BALLS=GRADE_MIN_BALLS,
+                        GRADE_COAST=GRADE_COAST),
+        how="confidence of robot_fuel.csv and scouting_summary.csv: width of the published range (fuel_high - "
+            "fuel_low) as a share of the estimate, or of GRADE_SMALL of the alliance's counted balls where the "
+            "estimate is smaller (at least GRADE_MIN_BALLS): A up to GRADE_WIDTH[0], B up to [1], C up to [2], D "
+            "wider. A becomes B at GRADE_COAST of launches with an estimated launcher position; D where the "
+            "robot's launches failed the hand-label check; '-' where no hub shooting was detected.",
+        calibration="thresholds are a judgement, set by looking at 209 robots of 35 real matches and one "
+                    "simulated match (experiment 42); the grade says how wide the range is, not how likely the "
+                    "estimate is to be right")
     rep["bursts"] = bursts(inp, results["est"])
     # unattributed balls: how many and when
     ua = {}
