@@ -185,8 +185,8 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
 `track.py` turns detections into six tracks (three red, three blue) in field metres, or five when the no-show rule
 below finds that a team did not play:
 
-1. Bumper points are mapped to the field; off-carpet points, duplicates and fixed-pixel false positives are
-   dropped.
+1. Bumper points are mapped to the field and moved 0.15 m (0.49 ft) directly away from the camera (the position
+   offset correction below); off-carpet points, duplicates and fixed-pixel false positives are dropped.
 2. Detections are linked into short, conservative tracklets that end wherever robots meet.
 3. One integer program (`track_milp.py`) stitches tracklets into six chains, using motion, alliance colour, a
    colour-histogram appearance cost (`track_appearance.py`) and the team reads as hard constraints.
@@ -194,6 +194,44 @@ below finds that a team did not play:
 
 Team numbers enter only through reads: `bumper_reads.json` (manual reads) and, with automatic identity on,
 `auto_reads.json`. Without either, slots have no team (labels show `R1`..`B3`). See [identity.md](identity.md).
+
+### Position offset correction (`FRC_POSITION_OFFSET_M`)
+
+The detector's bumper point sits on the side of the robot that faces the camera, not at the robot's centre, so an
+uncorrected track is placed too near the camera. The tracker therefore moves every detection's floor position a
+fixed distance along the floor, on the line from the point under the camera through the robot, before anything else
+uses it. Pixels, boxes and `detections.csv` are not touched; only positions in `tracks.csv` and what is built on
+them (zones, distance, launch points, the fuel split) change.
+
+| `FRC_POSITION_OFFSET_M` | What runs |
+|---|---|
+| unset or empty | the default, `track.POSITION_OFFSET_M` = 0.15 m (0.49 ft) |
+| `0`, `off`, `no` or `false` | no correction: outputs are the same bytes as before the correction existed |
+| a number from 0 to 1 | that many metres (anything else stops the tracker with an error) |
+
+`track_report.json` records the size under `position_offset_m` when it is not zero, and the size is part of the
+tracker's cache fingerprint, so changing it re-runs the tracker.
+
+Why this form and size (experiment 38, 14 Dec 2026; numbers in `data/work/exp38_position_offset_20261214/`):
+
+- Simulated matches with exact truth put the offset at 0.24 to 0.30 m (0.8 to 1.0 ft). Fitted on two renders and
+  tested on a third and on simulated match 5, a fixed floor shift, a fixed shift in the picture, a shift scaled by
+  box width or distance, and a lower projection height all gave the same error within 0.05 ft, so the simplest form
+  was kept.
+- Real video has no position truth. Two indirect measures (where robots pass through the near trench opening, and
+  where the end cameras see a robot across their own line of sight) put it at about 0.19 m (0.62 ft; 21 measures
+  at 11 venues, middle half 0.59 to 0.81 ft), about two thirds of the simulated size. Across 9 venues the offset
+  varies less in floor feet than in pixels, which is why the shift is on the floor and not in the picture.
+- The default is set a little under the real figure so that it does not push robots past their true place. On 11
+  real matches re-tracked with 0.15 m the two measures still show 0.14 ft (trench, 62 passages) and 0.19 ft (end
+  cameras, 5,605 pairs) toward the camera; with 0.20 m they show -0.12 and 0.02 ft.
+- Effect: median position error on four simulated matches falls from 1.03-1.21 ft to 0.68-0.84 ft (detected frames
+  0.91-1.08 ft to 0.60-0.69 ft; estimated frames hardly change). On 11 real matches every detected position moves
+  0.49 ft, no team name, identity method, no-show or doubt flag changes, and per-robot fuel estimates change by a
+  median of 1 ball (largest 14). Launch attribution and per-robot fuel error on simulated match 5 do not improve.
+
+Not corrected: the end-camera points used by the bumper reader, and the detector's training labels (the cleaner
+fix is to label the point at the true centre of the bumper ring and retrain).
 
 ### When a robot does not show up (no-show rule)
 
