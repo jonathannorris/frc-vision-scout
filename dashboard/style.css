@@ -364,7 +364,6 @@ h2 .small { font-weight: 400; margin-left: 6px; }
   /* header: brand, Events / Teams, help on one row; the search box across the width below */
   .topbar { gap: 6px 8px; padding: 6px 12px 8px; }
   .brand { flex: 1; font-size: 15px; white-space: nowrap; }
-  .brand-x { display: none; }
   .tabs a { text-align: center; padding: 6px 10px; }
   .search { order: 5; flex: 1 1 100%; margin: 0; }
   .search input { width: 100%; }
@@ -893,3 +892,6 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
   .lib-allok { min-height: 40px; }
   .lib-ref summary { padding: 8px 0; }
 }
+
+/* the full name shows in the header at phone width; only a very narrow screen drops the middle word */
+@media (max-width: 349px) { .brand-x { display: none; } }

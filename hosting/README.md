@@ -1,7 +1,15 @@
 # Hosting
 
 The dashboard is live at **https://frc.jonathannorris.ca** (first deployed 2026-12-04), in the owner's Cloudflare
-account. Public: anyone with the address can open it. It asks search engines not to index it.
+account, and since 2026-12-14 also at **https://frcscout.app**. Public: anyone with an address can open it. It asks
+search engines not to index it.
+
+Both addresses are custom domains of the same Worker and serve the same site and data; neither redirects to the
+other, and the owner has not picked a main one. `frcscout.app` is the bare name only (no `www`). In
+`wrangler.jsonc` the first address in `routes` must stay `frc.jonathannorris.ca`: `sync.py --verify` reads the first
+one as the site's address. Nothing in the Worker or the site names a host: the Worker compares a request's Origin
+and Referer with the request's own address, and the security policy allows `'self'` only. Each address has its own
+cached copies of the data files. The owner's account also holds the zone `frcvisionscout.com`; it is not attached.
 
 | Piece | Where | Notes |
 | --- | --- | --- |
@@ -11,7 +19,7 @@ account. Public: anyone with the address can open it. It asks search engines not
 | Video | YouTube's embedded player | Never stored on Cloudflare. |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
-There is no `*.workers.dev` address and no preview address; the custom domain is the only way in.
+There is no `*.workers.dev` address and no preview address; the two custom domains are the only way in.
 
 The Worker was called `frc-match-tracker` until 2026-12-12. It was renamed by deploying the same site under the new
 name, which moved the custom domain to it. The old Worker was deleted the same day with the owner's approval. The
