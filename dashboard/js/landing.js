@@ -1,13 +1,18 @@
-// Landing page (landing.html). Two jobs, both optional: the page reads fine if either request fails.
-//  1. The field in the hero: one published match replayed from img/landing/hero-match.json (written by
-//     dashboard/landing_hero.py from that match's exported tracks; nothing here is made up).
-//  2. The counts, the event list and the team finder, from the site's own data/index.json.
-// No outside requests. Speeds are shown in ft/s; the data files are in metres.
+// Landing page (index.html, the site's front door; the app is app.html). Everything here is optional: the page
+// reads fine if any request fails.
+//  1. The flat field in the hero: one published match replayed from img/landing/hero-match.json (written by
+//     dashboard/landing_hero.py from that match's exported tracks; nothing here is made up). It is on screen first.
+//  2. The 3D replay of the same match, the component the match page embeds (js/replay3d/, never edited here),
+//     loaded after the page has painted and swapped in over the flat field at the same moment of the match. It is
+//     skipped (the flat field stays) without WebGL 2, with reduced motion or data saver on, or on any error.
+//     Its only outside request is the one pinned three.js file the match page already loads.
+//  3. The counts, the event list and the team finder, from the site's own data/index.json.
+// Speeds are shown in ft/s; the data files are in metres.
 
-const APP = "./"; // where the app (index.html) lives, relative to this page
+const APP = "app.html"; // where the app lives, relative to this page
 const HERO_URL = "img/landing/hero-match.json";
 const INDEX_URL = "data/index.json";
-const SPEED = 6; // match seconds per second of replay (the caption in landing.html says so)
+const SPEED = 4; // match seconds per second of replay (the caption in index.html says so)
 const TRAIL_S = 8; // seconds of path kept behind each robot
 const FT_PER_M = 3.28084;
 const $ = (id) => document.getElementById(id);
@@ -49,13 +54,16 @@ function keyAt(rows, f) {
 }
 
 function startHero(hero) {
-  const canvas = $("field"), board = $("board");
+  const canvas = $("field"), board = $("stage"), LOW = 36; // px kept clear at the bottom for the score strip
   const F = hero.field, L = F.length, W = F.width, MARGIN = 0.35;
   const slots = Object.keys(hero.tracks);
   const nSamples = hero.tracks[slots[0]].x.length;
   const lastT = (nSamples - 1) * hero.step; // in frames after f0
   const launches = hero.launches.map(([f, slot, hub]) => ({ t: f - hero.f0, slot, hub })).sort((a, b) => a.t - b.t);
-  const state = { t: 0, playing: false, visible: true, selected: null, fullTrail: false, hold: 0, last: 0, raf: 0, shown: {} };
+  const state = { t: 0, playing: false, visible: true, selected: null, fullTrail: false, hold: 0, last: 0, raf: 0, shown: {}, r3: null };
+  const matchStart = hero.events.match_start ?? hero.f0;
+  const toSec = (t) => (hero.f0 + t - matchStart) / hero.fps; // the 3D replay counts seconds from the match start
+  const fromSec = (sec) => Math.max(0, Math.min(lastT, matchStart + sec * hero.fps - hero.f0));
   let ctx = null, cw = 0, ch = 0, s = 1, ox = 0, oy = 0;
 
   const px = (x, y) => [ox + (L + MARGIN - x) * s, oy + (y + MARGIN) * s]; // red end on the left, as the camera sees it
@@ -68,8 +76,8 @@ function startHero(hero) {
     ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     cw = r.width; ch = r.height;
-    s = Math.min(cw / (L + 2 * MARGIN), ch / (W + 2 * MARGIN));
-    ox = (cw - (L + 2 * MARGIN) * s) / 2; oy = (ch - (W + 2 * MARGIN) * s) / 2;
+    s = Math.min(cw / (L + 2 * MARGIN), (ch - LOW) / (W + 2 * MARGIN));
+    ox = (cw - (L + 2 * MARGIN) * s) / 2; oy = (ch - LOW - (W + 2 * MARGIN) * s) / 2;
   }
 
   // position (metres), speed and status of one robot at time t (frames after f0), interpolated between samples
@@ -214,8 +222,8 @@ function startHero(hero) {
     if (state.selected) {
       const tr = hero.tracks[state.selected], p = at(tr, Math.floor(state.t / 15) * 15); // refreshed twice a match second
       const sp = p && p.sp != null ? `${(p.sp * FT_PER_M).toFixed(1)} ft/s` : "no position";
-      put("live", `Team ${tr.team}, ${tr.alliance} alliance: ${sp}${p && p.est ? ", position estimated (robot hidden)" : ""}. Its whole path so far is drawn.`);
-    } else put("live", "Tap a team number to follow that robot.");
+      put("live", `Team ${tr.team}, ${tr.alliance} alliance: ${sp}${p && p.est ? ", position estimated (robot hidden)" : ""}`);
+    }
   }
 
   function frame(now) {
@@ -231,6 +239,11 @@ function startHero(hero) {
     schedule();
   }
   function schedule() {
+    if (state.r3) { // the 3D replay keeps its own time; it is only told to stop while nobody can see it
+      const on = state.playing && state.visible && !document.hidden && state.hold <= 0;
+      if (on !== state.r3.isPlaying()) { if (on) state.r3.play(); else state.r3.pause(); }
+      return;
+    }
     if (state.playing && state.visible && !document.hidden && !state.raf) {
       state.last = performance.now();
       state.raf = requestAnimationFrame(frame);
@@ -255,12 +268,15 @@ function startHero(hero) {
     b.append(shapeSvg(F.shapes[slot[1]] || "circle", F.slot_color[slot]), document.createTextNode(tr.team));
     chips.appendChild(b);
   }
+  function setSelected(slot, fromReplay) {
+    state.selected = slots.includes(slot) ? slot : null;
+    for (const c of chips.children) c.setAttribute("aria-pressed", String(c.dataset.slot === state.selected));
+    $("live").hidden = state.selected == null;
+    if (state.r3) { if (!fromReplay) state.r3.select(state.selected); strip(); } else draw();
+  }
   chips.addEventListener("click", (e) => {
     const b = e.target.closest(".chip");
-    if (!b) return;
-    state.selected = state.selected === b.dataset.slot ? null : b.dataset.slot;
-    for (const c of chips.children) c.setAttribute("aria-pressed", String(c.dataset.slot === state.selected));
-    draw();
+    if (b) setSelected(state.selected === b.dataset.slot ? null : b.dataset.slot, false);
   });
   $("pauseBtn").addEventListener("click", () => setPlaying(!state.playing));
 
@@ -270,7 +286,7 @@ function startHero(hero) {
   if (label && event) $("matchName").textContent = `${label}, ${event}`;
   for (const a of document.querySelectorAll("[data-match-link]")) a.href = `${APP}#/match/${encodeURIComponent(hero.match)}/play`;
 
-  new ResizeObserver(() => { fit(); draw(); }).observe(canvas);
+  new ResizeObserver(() => { if (!state.r3) { fit(); draw(); } }).observe(canvas);
   if ("IntersectionObserver" in window) {
     new IntersectionObserver((es) => { state.visible = es[0].isIntersecting; schedule(); }, { threshold: 0.05 }).observe(board);
   }
@@ -283,6 +299,94 @@ function startHero(hero) {
     setPlaying(false);
     draw();
   } else setPlaying(true);
+
+  // ---- hand-over to the 3D replay (start3d below): same moment of the match, same chips, same Pause button
+  return {
+    hero, seconds: () => toSec(state.t), selected: () => state.selected, playing: () => state.playing,
+    adopt(handle) {
+      state.r3 = handle;
+      if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
+      state.hold = 0;
+      $("hero").classList.add("is-3d");
+      schedule();
+    },
+    // from the replay: its time (at most every 100 ms while playing), and what was changed inside it
+    onTime(sec, st) {
+      state.t = fromSec(sec);
+      strip();
+      if (st && !st.playing && state.playing && state.hold <= 0 && sec >= state.r3.range.end - 0.2) {
+        state.hold = 1; // the match is over: rest on the final score, then start again
+        setTimeout(() => { state.hold = 0; if (state.r3) { state.r3.seek(0); schedule(); } }, 2500);
+      }
+    },
+    onSelect(slot) { setSelected(slot, true); },
+    onState(st) { // paused or started from the replay's own controls (they show in full screen)
+      if (!st || state.hold > 0 || !state.visible || document.hidden) return;
+      if (st.playing !== state.playing && !(state.r3 && state.r3.getTime() >= state.r3.range.end - 0.2)) setPlaying(st.playing);
+    },
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ hero in 3D
+function webgl2() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return false;
+    const lose = gl.getExtension("WEBGL_lose_context");
+    if (lose) lose.loseContext();
+    return true;
+  } catch { return false; }
+}
+
+// The broadcast angle, framed for this page: the replay's own "broadcast" preset keeps room for its control bar, which
+// is hidden here, so the field would sit high with an empty band under it. Same direction and tilt, aimed a little
+// further across the field and a little closer. [target x, y, z, distance, turn, tilt] in field metres and radians.
+function heroLook(field, box) {
+  const asp = Math.min(1.9, (box.clientWidth || 16) / (box.clientHeight || 9)); // a very wide box: keep the far rail in view
+  const across = Math.tan((20 * Math.PI) / 180) * asp; // half the view's width per metre of distance (40 degree lens)
+  const r = Math.min(42, Math.max(9, ((field.length / 2 + 0.8) / across) * LOOK.fill));
+  return [field.length / 2, field.width / 2 + LOOK.dy, 0, r, Math.PI / 2, LOOK.tilt];
+}
+const LOOK = { fill: 0.92, dy: -1.1, tilt: 0.98 };
+
+async function start3d(flat, index) {
+  const hero = flat.hero, root = $("view3d");
+  const conn = navigator.connection;
+  if (reducedMotion.matches || (conn && conn.saveData) || !webgl2()) return;
+  const entry = (index.matches || []).find((m) => m.id === hero.match);
+  if (!entry) return; // the featured match is not on this site: nothing to replay
+  const v = (ver) => (ver ? `?v=${encodeURIComponent(ver)}` : "");
+  const base = `data/${encodeURIComponent(hero.match)}`; // the same addresses the match page asks for, so they are cached for it
+  const types = index.team_types && index.team_types.file ? `data/${index.team_types.file}${v(index.team_types.version)}` : undefined;
+  const t0 = performance.now();
+  let live = false; // true once the replay is on screen
+  try {
+    const mod = await import("./replay3d/replay.js");
+    const handle = await mod.mount(root, {
+      matchId: hero.match,
+      siteData: { frames: `${base}/frames.json${v(entry.exported_at)}`, meta: `${base}/meta.json${v(entry.exported_at)}` },
+      field: "data/field.json",
+      teamTypes: types,
+      autoplay: false, rate: SPEED, camera: "broadcast", look: heroLook(hero.field, root), keyboard: "none", touch: "auto",
+      // the page has its own score strip, team chips and Pause button; the replay's own controls show in full screen
+      ui: { scoreBar: "fullscreen", timeline: "fullscreen", chips: "fullscreen", camera: "fullscreen", labels: "fullscreen" },
+      onTime: (sec, st) => { if (live) flat.onTime(sec, st); },
+      onSelect: (slot) => { if (live) flat.onSelect(slot); },
+      onState: (st) => { if (live) flat.onState(st); },
+    });
+    const level = handle.status && handle.status.level;
+    if (level === "none" || (level === undefined && !handle.status.ok)) { handle.destroy(); root.textContent = ""; return; }
+    // let the replay draw before it is shown, then take over from the flat field at the moment it has reached
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    handle.seek(flat.seconds());
+    if (flat.selected()) handle.select(flat.selected());
+    live = true;
+    flat.adopt(handle);
+    console.debug(`landing: 3D replay on screen ${Math.round(performance.now() - t0)} ms after it was asked for`);
+  } catch (e) {
+    root.textContent = ""; // the flat field simply stays
+    console.debug("landing: 3D replay not started, the flat field stays", e);
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ site numbers
@@ -350,8 +454,15 @@ async function getJson(url) {
 
 let knownTeams = null;
 teamFinder(() => knownTeams);
-getJson(HERO_URL).then(startHero).catch(() => {
+const flatHero = getJson(HERO_URL).then(startHero).catch(() => {
   // without the replay file the board would be an empty box: take it away and leave the words and the links
-  $("board").hidden = true;
+  $("board").hidden = true; $("boardFoot").hidden = true;
+  return null;
 });
-getJson(INDEX_URL).then((index) => { knownTeams = fillSite(index); }).catch(() => { /* the numbers in the page stay as written */ });
+const siteIndex = getJson(INDEX_URL).then((index) => { knownTeams = fillSite(index); return index; })
+  .catch(() => null); // the numbers in the page stay as written
+// 3D last: after the page has loaded and painted, and only when both files above arrived
+const afterLoad = new Promise((r) => { if (document.readyState === "complete") r(); else window.addEventListener("load", r, { once: true }); });
+Promise.all([flatHero, siteIndex, afterLoad]).then(([flat, index]) => {
+  if (flat && index) requestAnimationFrame(() => setTimeout(() => start3d(flat, index), 0));
+});

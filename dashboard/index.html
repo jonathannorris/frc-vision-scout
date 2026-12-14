@@ -3,285 +3,202 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FRC Vision Scout</title>
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<title>FRC Vision Scout: scouting data from match video</title>
+<meta name="description" content="FRC Vision Scout turns public broadcast video of FIRST Robotics Competition matches into scouting data: where each robot drove, how fast, where it launched from and an estimate of fuel scored.">
+<meta name="theme-color" content="#121316">
+<script src="js/front-door.js"></script>
+<link rel="icon" href="img/landing/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="landing.css">
+<script type="module" src="js/landing.js"></script>
 </head>
 <body>
-<header class="topbar">
-  <a class="brand" href="#/" title="Home: the events of the season">FRC <span class="brand-x">Vision </span>Scout</a>
-  <nav class="tabs" aria-label="Site">
-    <a href="#/events" data-nav="events">Events</a>
-    <a href="#/teams" data-nav="teams">Teams</a>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar">
+  <a class="bar-brand" href="./">
+    <img src="img/landing/mark.svg" alt="" width="28" height="28">
+    <span>FRC Vision Scout</span>
+  </a>
+  <nav class="bar-nav" aria-label="Site">
+    <a href="app.html#/events">Events</a>
+    <a href="app.html#/teams">Teams</a>
   </nav>
-  <div class="search" role="search">
-    <input type="search" id="q" placeholder="Team or event" aria-label="Search for a team number or name, or an event" autocomplete="off" spellcheck="false" aria-expanded="false" aria-controls="qList">
-    <ul class="q-list hidden" id="qList"></ul>
-  </div>
-  <button class="warn-chip hidden" id="warnBtn" type="button" aria-expanded="false"></button>
-  <button class="icon-btn" id="helpBtn" type="button" title="Help and keyboard shortcuts (?)" aria-label="Help" data-help>?</button>
 </header>
-<div class="warn-panel hidden" id="warnPanel"></div>
 
-<main>
-  <div class="loading" id="loading">Loading…</div>
-  <div class="error hidden" id="error"></div>
+<main id="main">
 
-  <!-- ===================================================== Events home #/ (js/home.js EventsView) -->
-  <section id="view-events" class="view hidden">
-    <div class="page-head"><h1>2026 season</h1></div>
-    <div id="eventsBody"></div>
+  <!-- ============================================================ hero: one real match, replayed on the field.
+       The flat field (canvas) is drawn first; the site's 3D replay takes its place once it has loaded
+       (js/landing.js). Without 3D graphics, with reduced motion or on an error the flat field stays. -->
+  <section class="hero" id="hero">
+    <div class="board" id="board">
+      <div class="stage" id="stage">
+        <canvas id="field" class="field" width="750" height="470" role="img"
+          aria-label="The field with six robots driving, replayed from the positions measured in one match. Red alliance on the left, blue on the right."></canvas>
+        <div class="view3d" id="view3d"></div>
+        <div class="strip" aria-hidden="true">
+          <span class="strip-score red" id="redScore">0</span>
+          <span class="strip-mid"><span class="strip-clock" id="clock">0:20</span> <span class="strip-phase" id="phase">Auto</span></span>
+          <span class="strip-score blue" id="blueScore">0</span>
+        </div>
+      </div>
+      <div class="chips" id="chips" role="group" aria-label="Follow one robot"></div>
+      <p class="board-live" id="live" aria-live="off" hidden></p>
+    </div>
+
+    <div class="hero-words wrap">
+      <h1>Scouting data, read from the match video.</h1>
+      <p class="lede">FRC Vision Scout watches the public broadcast of a match and works out where each of the six
+        robots drove, how fast, where it launched from, and about how much fuel it scored. Nobody enters a number.</p>
+      <div class="hero-go">
+        <a class="btn primary" href="app.html#/match/2026oncmp2_qm75/play" data-match-link>Open a match</a>
+        <a class="btn" href="app.html#/events">Browse events</a>
+      </div>
+    </div>
+
+    <div class="board-foot wrap" id="boardFoot">
+      <div class="board-note">
+        <p>What is playing above: <span id="matchName">Qualification 75, Ontario Provincial Championship, Technology Division</span>,
+          at 4&times; speed. Tap a team number to follow that robot.</p>
+        <p class="only-3d">Robot positions and launches come from the broadcast video. The balls are simulated, and
+          which way each robot faces and its shape are inferred. Drag sideways to look around.</p>
+        <p class="only-2d">Robot positions and launches come from the broadcast video.
+          <span class="key"><i class="key-line"></i>robot seen</span>
+          <span class="key"><i class="key-line est"></i>position estimated while hidden</span>
+          <span class="key"><i class="key-dot"></i>launch detected</span></p>
+        <p><a class="board-open" href="app.html#/match/2026oncmp2_qm75/play" data-match-link>Open this match in the player, beside its broadcast video</a></p>
+      </div>
+      <button class="btn-quiet" id="pauseBtn" type="button" aria-pressed="false">Pause</button>
+    </div>
   </section>
 
-  <!-- ===================================================== event page #/event/<event>[/tab] (js/pages.js EventView) -->
-  <section id="view-event" class="view hidden"></section>
-
-  <!-- ===================================================== Teams #/teams (js/pages.js TeamListView) -->
-  <section id="view-teamlist" class="view hidden"></section>
-
-  <!-- ===================================================== Training data: robot photos #/training[/<event>] (js/training.js; footer link only) -->
-  <section id="view-training" class="view hidden"></section>
-
-  <!-- ===================================================== team page header: name, links, tabs (js/pages.js teamHeader) -->
-  <div id="teamHead" class="hidden"></div>
-  <!-- team page, Matches tab #/team/<team> (js/pages.js TeamView) -->
-  <section id="view-team" class="view hidden"></section>
-
-  <!-- ===================================================== match page header: breadcrumb, previous / next, score, tabs -->
-  <div id="matchHead" class="hidden"></div>
-
-  <!-- ===================================================== playback -->
-  <section id="view-play" class="view hidden">
-    <div class="play-grid">
-      <div class="video-col">
-        <div class="player-pin">
-          <div class="video-wrap novideo" id="videoWrap">
-            <div class="yt-box hidden" id="ytBox"></div>
-            <video id="video" class="hidden" preload="auto" playsinline muted disablepictureinpicture></video>
-            <canvas id="overlay" class="hidden" aria-label="Robot overlay on the video"></canvas>
-          </div>
-          <!-- live score strip: red score, clock, period, blue score; HUB marks the alliance whose hub is counting (js/playback.js) -->
-          <div class="live-strip" id="liveStrip" role="group" aria-label="Score now"></div>
-        </div>
-        <div class="transport" id="transport" role="group" aria-label="Playback controls">
-            <div class="tgroup">
-              <button class="tbtn" id="prevBtn" type="button" title="Previous phase or shift start (PgUp)" aria-label="Previous phase or shift">⏮</button>
-              <button class="tbtn" id="back5Btn" type="button" title="5 s back (J)">−5s</button>
-              <button class="tbtn" id="backBtn" type="button" title="Back one frame (← or ,)" aria-label="Back one frame">⟨</button>
-              <button class="tbtn play" id="playBtn" type="button" title="Play / pause (Space or K)" aria-label="Play">▶</button>
-              <button class="tbtn" id="fwdBtn" type="button" title="Forward one frame (→ or .)" aria-label="Forward one frame">⟩</button>
-              <button class="tbtn" id="fwd5Btn" type="button" title="5 s forward (L)">+5s</button>
-              <button class="tbtn" id="nextBtn" type="button" title="Next phase or shift start (PgDn)" aria-label="Next phase or shift">⏭</button>
-            </div>
-            <div class="time"><span id="tNow">0:00.0</span><span class="dim"> / <span id="tEnd">0:00.0</span></span></div>
-            <label class="sel small" title="Playback speed ([ and ])">Speed <select id="speedSel"></select></label>
-            <button class="tbtn text sound" id="muteBtn" type="button" title="Sound (M)" aria-label="Sound"></button>
-          </div>
-        <div class="video-msg hidden" id="videoMsg" role="status"></div>
-        <div class="vcontrols hidden" id="vControls">
-          <div class="seg src-seg hidden" id="srcSeg" role="group" aria-label="Video source"></div>
-          <button class="chip" id="overlayBtn" type="button" title="Draw the robots on the video (local file only; O)">Overlay on video</button>
-          <button class="tbtn text" id="cropBtn" type="button" title="Field camera only / full frame (V; local file only)">Full frame</button>
-        </div>
-        <div class="fuel-detail" id="fuelDetail" role="group" aria-label="Fuel so far"></div>
-        <div id="playOfficial"></div>
-      </div>
-      <div class="side-col">
-        <!-- the field: 3D replay (default; js/field3d.js, js/replay3d/) or the 2D map (#map); the choice stays in this browser -->
-        <div class="field-head" id="fieldHead">
-          <div class="seg field-seg" id="fieldSeg" role="group" aria-label="Field view"><span class="seg-lab">Field</span><button type="button" data-fv="3d" aria-pressed="false" title="3D view: robots at their tracked positions; the balls are simulated">3D</button><button type="button" data-fv="2d" aria-pressed="false" title="Top-down 2D map">2D</button></div>
-          <select class="field-cam hidden" id="fieldCam" aria-label="Camera view" title="Camera view of the 3D field"></select>
-          <button type="button" class="tbtn field-labels hidden" id="fieldLabels" aria-pressed="true" aria-label="Team numbers above the robots" title="Team numbers above the robots">#</button>
-          <span class="field-note" id="fieldNote" role="status"></span>
-        </div>
-        <div class="field3d hidden" id="field3d">
-          <div class="field3d-root" id="field3dRoot"></div>
-          <div class="field3d-loading hidden" id="field3dLoading" role="status">Loading the 3D view…</div>
-        </div>
-        <div class="map-wrap" id="mapWrap"><canvas id="map" aria-label="Top-down field map: tap a robot to select it"></canvas></div>
-        <div class="map-tools" id="mapTools"><div class="toggles small-toggles" id="layerToggles" aria-label="Map layers"></div><div class="map-key" id="mapKey"></div></div>
-        <div class="robot-pick" id="robotPick" role="group" aria-label="Select a robot"></div>
-        <div class="detail hidden" id="robotDetail"></div>
-      </div>
-    </div>
-    <div class="timeline-wrap" id="timelineWrap">
-      <canvas id="timeline" aria-label="Match timeline: tap, click or drag sideways to seek; tap a lane's left edge to select that robot"></canvas>
-      <div class="tip hidden" id="tlTip"></div>
-    </div>
-    <div class="robot-cards" id="robotCards"></div>
+  <!-- ============================================================ how much is on the site (filled from data/index.json) -->
+  <section class="count wrap" aria-label="What is on the site now">
+    <p class="count-line">On the site now:
+      <b id="nMatches">752</b> matches from <b id="nEvents">11</b> official <span id="region">Ontario </span>events,
+      <b id="nTeams">120</b> teams. 2026 season.</p>
   </section>
 
-  <!-- ===================================================== robots (one match) -->
-  <section id="view-robots" class="view hidden">
-    <div class="view-head">
-      <h2 id="robotsTitle" class="view-title">Robots</h2>
-      <p class="note">Fuel per robot is an <b>estimate</b>: the alliance totals come from the score bar; the split
-        between robots follows detected launches. <span id="robotsRangeNote">Ranges are the min–max over the pipeline's named alternative
-        assumptions; grades A–D are the pipeline's confidence.</span> Distances and zone times use estimated (coasted)
-        positions where the robot was not detected; trust them in proportion to "detected".</p>
-      <div class="seg" id="mapModeSeg" role="group" aria-label="Field view">
-        <button type="button" data-mode="path" class="on">Path</button><button type="button" data-mode="heat">Heatmap</button>
-      </div>
+  <!-- ============================================================ what you get -->
+  <section class="get wrap" aria-labelledby="getH">
+    <h2 id="getH">What you get for a match</h2>
+    <div class="get-grid">
+      <article class="shot">
+        <img src="img/landing/match-player.jpg" width="375" height="384" loading="lazy"
+          alt="The match page on a phone: live score strip, a switch between the 3D and 2D field, the 3D replay with robots and balls, and playback buttons.">
+        <h3>The broadcast beside a field replay</h3>
+        <p>The match page plays the broadcast next to a 2D map or a 3D replay of the tracked robots, in step with
+          the video. Scrub, step frame by frame, or follow one robot.</p>
+      </article>
+      <article class="shot">
+        <img src="img/landing/robot-card.jpg" width="390" height="502" loading="lazy"
+          alt="Team 610's card for one match: estimated fuel scored about 164 with a range of 128 to 197, 590 feet driven, 3.6 feet per second mean speed, and a chart of estimated fuel by period.">
+        <h3>A card for each robot</h3>
+        <p>Distance driven in feet, speed in ft/s, time in each zone, a heat map of where it spent the match, and an
+          estimate of fuel scored, shown with its low-to-high range.</p>
+      </article>
+      <article class="shot">
+        <img src="img/landing/auto-paths.jpg" width="375" height="352" loading="lazy"
+          alt="The Auto tab: each robot's autonomous path on the 2D field map, with start points, launch marks and a key for detected and estimated stretches.">
+        <h3>Autonomous routines</h3>
+        <p>Each robot's path through the autonomous period, with where it started and where it launched from. A
+          team's page puts its routines from different matches side by side.</p>
+      </article>
+      <article class="shot wide">
+        <img src="img/landing/replay-3d.jpg" width="800" height="500" loading="lazy"
+          alt="The 3D replay seen from the Red 2 driver station during teleop, with balls arcing into the red hub and the score strip above.">
+        <div>
+          <h3>A 3D replay from a driver station</h3>
+          <p>Watch from the broadcast angle, from above, or from a driver station. Robot positions and launches come
+            from the video; the balls you see are simulated.</p>
+          <h3>Season rankings</h3>
+          <p>Teams ranked by their per-match averages, beside official ranks from The Blue Alliance and EPA ratings
+            from Statbotics.</p>
+        </div>
+      </article>
     </div>
-    <div id="robotsOfficial"></div>
-    <div class="cards-grid" id="robotsGrid"></div>
-    <h2>Table</h2>
-    <div class="table-wrap" id="robotsTable"></div>
-    <div id="periodWrap"><h2>Alliance fuel by period: official vs score bar</h2>
-      <div class="table-wrap" id="periodTable"></div></div>
-    <h2>Alliance fuel by launch period: who scored it</h2>
-    <div class="table-wrap" id="allianceTable"></div>
   </section>
 
-  <!-- ===================================================== team page, Compare matches tab #/team/<team>/compare -->
-  <section id="view-compare" class="view hidden">
-    <div class="view-head">
-      <h2 id="teamTitle" class="view-title">Compare matches</h2>
-      <p class="note">Each column is one match. Fuel numbers are estimates with ranges and confidence grades;
-        they depend on the partners and the shot detector in that match, so compare them with care.</p>
-      <div class="seg" id="mapModeSeg2" role="group" aria-label="Field view">
-        <button type="button" data-mode="path" class="on">Path</button><button type="button" data-mode="heat">Heatmap</button>
-      </div>
-    </div>
-    <div class="tba-panels" id="teamTba"></div>
-    <div class="cards-grid team" id="teamGrid"></div>
-    <h2>Side by side</h2>
-    <div class="table-wrap" id="teamTable"></div>
+  <!-- ============================================================ how it works -->
+  <section class="how wrap" aria-labelledby="howH">
+    <h2 id="howH">How a video becomes numbers</h2>
+    <ol class="steps">
+      <li>
+        <h3>Read the score bar</h3>
+        <p>The clock, the scores and the fuel counters are read off the broadcast graphics through the match.</p>
+      </li>
+      <li>
+        <h3>Fit the camera to the field</h3>
+        <p>The wide camera's view is matched to the field's lines and tags, so a spot in the picture becomes a spot
+          on the field, in feet.</p>
+      </li>
+      <li>
+        <h3>Find and follow the robots</h3>
+        <p>A detector trained on hand-labelled frames finds the robots. Bumper numbers are read to tell which team
+          is which.</p>
+      </li>
+      <li>
+        <h3>Spot launches and share out the fuel</h3>
+        <p>Balls in flight are traced back to the robot that launched them. Each rise in an alliance's counter is
+          shared among its robots by their launches just before it.</p>
+      </li>
+    </ol>
   </section>
 
-  <!-- ===================================================== autonomous routines -->
-  <section id="view-auto" class="view hidden">
-    <div class="view-head">
-      <h2 id="autoTitle" class="view-title">Auto</h2>
-      <p class="note" id="autoNote"></p>
-      <div class="seg hidden" id="autoModeSeg" role="group" aria-label="Auto view">
-        <button type="button" data-amode="match" class="on">By match</button><button type="button" data-amode="team">By team</button>
+  <!-- ============================================================ limits -->
+  <section class="trust wrap" aria-labelledby="trustH">
+    <h2 id="trustH">How far to trust it</h2>
+    <dl class="trust-list">
+      <div class="seen">
+        <dt>Read from the broadcast</dt>
+        <dd>Alliance fuel totals, scores and the clock come from the score bar, so alliance totals are exact.
+          Robot positions are measured while the camera can see the robot.</dd>
       </div>
-    </div>
+      <div class="est">
+        <dt>Estimated</dt>
+        <dd>Fuel per robot is an estimate, shown with a range: the alliance total is known, how it splits between
+          three robots is not. When a robot is hidden, its position is estimated and marked that way.</dd>
+      </div>
+      <div class="miss">
+        <dt>Missed or not checked</dt>
+        <dd>The software does not see every launch or every pass. Team numbers are read from bumpers by software,
+          and some matches are flagged for a check. In the 3D replay the balls are simulated.</dd>
+      </div>
+    </dl>
+    <p class="trust-more">Built and measured on the 2026 game only. It is a work in progress, and numbers can change
+      as the software improves.</p>
+  </section>
 
-    <div id="autoMatch">
-      <div class="auto-grid">
-        <div class="auto-video-col">
-          <div class="player-pin">
-            <div class="video-wrap novideo" id="aVideoWrap">
-              <div class="yt-box hidden" id="aYtBox"></div>
-              <video id="aVideo" class="hidden" preload="auto" playsinline muted disablepictureinpicture></video>
-              <canvas id="aOverlay" class="hidden" aria-label="Robot overlay on the auto video"></canvas>
-            </div>
-          </div>
-          <div class="transport" id="aTransport" role="group" aria-label="Auto playback controls">
-              <div class="tgroup">
-                <button class="tbtn" id="aPrevBtn" type="button" title="Previous 5 s mark (PgUp)" aria-label="Previous 5 second mark">⏮</button>
-                <button class="tbtn" id="aBack1Btn" type="button" title="1 s back (Shift+←)">−1s</button>
-                <button class="tbtn" id="aBackBtn" type="button" title="Back one frame (← or ,)" aria-label="Back one frame">⟨</button>
-                <button class="tbtn play" id="aPlayBtn" type="button" title="Play / pause (Space or K)" aria-label="Play">▶</button>
-                <button class="tbtn" id="aFwdBtn" type="button" title="Forward one frame (→ or .)" aria-label="Forward one frame">⟩</button>
-                <button class="tbtn" id="aFwd1Btn" type="button" title="1 s forward (Shift+→)">+1s</button>
-                <button class="tbtn" id="aNextBtn" type="button" title="Next 5 s mark (PgDn)" aria-label="Next 5 second mark">⏭</button>
-              </div>
-              <div class="time"><span class="dim">auto</span> <span id="aTNow">0.0 s</span><span class="dim"> / <span id="aTEnd">20.0 s</span></span>
-                <span class="dim frame-no">video <span id="aVNow">0:00.0</span></span></div>
-              <label class="sel small" title="Playback speed ([ and ])">Speed <select id="aSpeedSel"></select></label>
-              <button class="chip" id="aLoopBtn" type="button" title="Loop the auto period" aria-pressed="false">Loop</button>
-              <button class="tbtn text sound" id="aMuteBtn" type="button" title="Sound (M)" aria-label="Sound"></button>
-            </div>
-          <div class="video-msg hidden" id="aVideoMsg" role="status"></div>
-          <div class="vcontrols hidden" id="aVControls">
-            <div class="seg src-seg hidden" id="aSrcSeg" role="group" aria-label="Video source"></div>
-            <button class="chip" id="aOverlayBtn" type="button" title="Draw the robots on the video (local file only; O)">Overlay on video</button>
-            <button class="tbtn text" id="aCropBtn" type="button" title="Field camera only / full frame (V; local file only)">Full frame</button>
-          </div>
+  <!-- ============================================================ ways in -->
+  <section class="start wrap" aria-labelledby="startH">
+    <h2 id="startH">Find your team, or pick an event</h2>
+    <div class="start-grid">
+      <div class="finder">
+        <label for="teamNo">Team number</label>
+        <div class="finder-row" role="search">
+          <input id="teamNo" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off"
+            placeholder="610" aria-describedby="teamMsg">
+          <button class="btn primary" id="teamGo" type="button">Open team</button>
         </div>
-        <div class="auto-map-col">
-          <!-- the field: 2D map (default here; #aMap) or the 3D replay (js/field3d.js, js/replay3d/); the choice stays in this browser -->
-          <div class="field-head" id="aFieldHead">
-            <div class="seg field-seg" id="aFieldSeg" role="group" aria-label="Field view"><span class="seg-lab">Field</span><button type="button" data-fv="3d" aria-pressed="false" title="3D view: robots at their tracked positions; the balls are simulated">3D</button><button type="button" data-fv="2d" aria-pressed="false" title="Top-down 2D map of the auto paths">2D</button></div>
-            <select class="field-cam hidden" id="aFieldCam" aria-label="Camera view" title="Camera view of the 3D field"></select>
-            <button type="button" class="tbtn field-labels hidden" id="aFieldLabels" aria-pressed="true" aria-label="Team numbers above the robots" title="Team numbers above the robots">#</button>
-            <span class="field-note" id="aFieldNote" role="status"></span>
-          </div>
-          <div class="field3d hidden" id="aField3d">
-            <div class="field3d-root" id="aField3dRoot"></div>
-            <div class="field3d-loading hidden" id="aField3dLoading" role="status">Loading the 3D view…</div>
-          </div>
-          <div class="map-wrap" id="aMapWrap"><canvas id="aMap" aria-label="Auto paths on the field: tap a robot to select it"></canvas></div>
-          <div class="map-tools" id="aMapTools"><div class="toggles small-toggles" id="aLayerToggles" aria-label="Map layers"></div><div class="map-key" id="aMapKey"></div></div>
-          <div class="robot-pick" id="aRobotPick" role="group" aria-label="Select a robot"></div>
-        </div>
+        <p class="finder-msg" id="teamMsg" role="status"></p>
+        <p class="finder-alt"><a href="app.html#/teams">Browse the team list and season rankings</a></p>
       </div>
-      <div class="timeline-wrap" id="aScrubWrap">
-        <canvas id="aScrub" aria-label="Auto timeline: tap, click or drag sideways to seek"></canvas>
-        <div class="tip hidden" id="aTip"></div>
+      <div class="events">
+        <ul class="event-list" id="eventList">
+          <li><a href="app.html#/events"><span class="ev-name">Browse the events of the 2026 season</span></a></li>
+        </ul>
       </div>
-      <div class="auto-cards" id="aCards"></div>
-    </div>
-
-    <div id="autoTeam" class="hidden">
-      <div class="auto-team-top">
-        <div class="at-map-col">
-          <div class="map-wrap"><canvas id="atMap" aria-label="This team's auto paths from every match, own-alliance frame"></canvas></div>
-          <div class="toggles at-legend" id="atLegend" aria-label="Matches shown"></div>
-          <div class="map-key" id="atKey"></div>
-        </div>
-        <div class="at-summary" id="atSummary"></div>
-      </div>
-      <h2>Each match</h2>
-      <div class="at-grid" id="atGrid"></div>
-      <h2>Table</h2>
-      <div class="table-wrap" id="atTable"></div>
     </div>
   </section>
 </main>
 
-<footer class="site-foot">
-  <span>How this is built:</span>
-  <a href="https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW" target="_blank" rel="noopener">pipeline architecture</a>
-  <span aria-hidden="true">·</span>
-  <a href="https://claude.ai/artifact/TPzEteeAtt1SKd1cu3NsSt" target="_blank" rel="noopener">hosting plan</a>
-  <span class="foot-sep" aria-hidden="true">|</span>
-  <span>Settings / training:</span>
-  <a href="#/training">training data: robot photos</a>
+<footer class="foot">
+  <div class="wrap">
+    <p>Built from public broadcast video. Match data from
+      <a href="https://www.thebluealliance.com/" rel="noopener">The Blue Alliance</a>. Ratings from
+      <a href="https://www.statbotics.io/" rel="noopener">Statbotics</a>.</p>
+    <p>FRC Vision Scout is a community project. It is not affiliated with or endorsed by FIRST.</p>
+  </div>
 </footer>
-
-<dialog id="help">
-  <h2>Help</h2>
-  <p class="note">Find an event (Events) or a team (Teams, or the search box), then tap a match to replay it. The video is
-    the match's full-field view on YouTube (on the analysis computer, the local file when YouTube has none). Everything else follows the frame the video shows. On a touch screen: tap a robot on the
-    map, its card, its button or the left edge of its timeline lane to select it; tap the timeline to jump there and see
-    its values, drag sideways on it to scrub; tap a badge or chart bar to see its explanation.</p>
-  <p class="note">The line under the video is the score bar read from the video at this moment: red score, match clock,
-    period (and shift), blue score. HUB is filled on the alliance whose hub is counting now. Fuel so far, out of the
-    total, and its estimated split (robots, HP, unattributed) are in the small Red fuel / Blue fuel boxes further down.</p>
-  <h3>Keyboard shortcuts</h3>
-  <table class="keys">
-    <tr><td><kbd>Space</kbd> <kbd>K</kbd></td><td>Play / pause</td></tr>
-    <tr><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>,</kbd> <kbd>.</kbd></td><td>One frame back / forward (on YouTube: pause and seek one frame's duration)</td></tr>
-    <tr><td><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>1 second back / forward</td></tr>
-    <tr><td><kbd>J</kbd> <kbd>L</kbd></td><td>5 seconds back / forward</td></tr>
-    <tr><td><kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>Previous / next phase or shift start</td></tr>
-    <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>Match start / match end</td></tr>
-    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Slower / faster</td></tr>
-    <tr><td><kbd>1</kbd>–<kbd>6</kbd></td><td>Select the robots in button order: red 1–3, then blue 1–3 (again to clear)</td></tr>
-    <tr><td><kbd>Esc</kbd> <kbd>0</kbd></td><td>Clear selection</td></tr>
-    <tr><td><kbd>T</kbd> <kbd>N</kbd> <kbd>S</kbd></td><td>Layers: trails, names, shooting (map; and video overlay)</td></tr>
-    <tr><td><kbd>O</kbd> <kbd>B</kbd> <kbd>F</kbd> <kbd>V</kbd></td><td>Local file only: overlay on the video, its boxes, launch flights; field camera only / full frame</td></tr>
-    <tr><td><kbd>M</kbd></td><td>Sound on / off</td></tr>
-    <tr><td><kbd>?</kbd></td><td>This help</td></tr>
-  </table>
-  <p class="note">Keys work while the page has focus; after clicking inside the YouTube player, YouTube's own keys apply until you click the page.
-    The same keys work in the Auto view (Home / End = auto start / end; PgUp / PgDn = previous / next 5 s mark).</p>
-  <h3>Field: 3D or 2D</h3>
-  <p class="note">Playback shows the field in 3D unless you pick 2D with the Field switch above it (this browser remembers
-    the choice). The 3D view follows the video and the timeline: drag to turn it (on a touch screen sideways; a swipe up
-    or down scrolls the page), pinch or ctrl + scroll to zoom; the team buttons under it (red, then blue) select a robot
-    in the 3D view and on the page. ⛶ shows it full screen with its own play button, timeline, speed, score and team
-    buttons; they control the video and the page too, and the keys above keep working there. Its About button says what is measured
-    from the video and what is simulated: the balls are simulated, and the software does not see every launch. Where
-    the 3D view cannot run (no 3D graphics in the browser, no network, or no tracked robots in the match) the 2D map
-    is shown with a note.</p>
-  <form method="dialog"><button type="submit">Close</button></form>
-</dialog>
-
-<script type="module" src="js/app.js"></script>
 </body>
 </html>
