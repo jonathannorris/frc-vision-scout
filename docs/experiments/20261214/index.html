@@ -105,7 +105,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 <header>
   <div class="eyebrow">FRC Vision Scout · 2026 game, REBUILT</div>
   <h1>Eight experiments before the next full rerun</h1>
-  <p class="lede">On 14 Dec 2026 eight experiments were started, each on its own rented graphics card, to find out what should change before all 727 matches are processed again. Seven have finished. One is still running and will be added here when it lands.</p>
+  <p class="lede">On 14 Dec 2026 eight experiments were started, each on its own rented graphics card, to find out what should change before all 727 matches are processed again. All eight have finished. A ninth test, the whole pipeline on a scripted simulated match, was added the same day.</p>
   <p class="muted">Nothing from these experiments is in the pipeline yet. Speeds are in ft/s and distances in feet, with metres where it helps.</p>
 </header>
 
@@ -128,8 +128,8 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
       <span class="d">Robots that may not have played no longer get published numbers. Six more no-shows settled; none missed in 80 sampled alliances.</span></li>
     <li><span class="n">36</span><span class="t">Scripted simulated match, blind <span class="chip warn">Fuel split is weak</span></span>
       <span class="d">Ran end to end with all six teams right. 71% of launches found, 61% of those on the right robot, and per-robot fuel off by 12.7 balls on average.</span></li>
-    <li><span class="n">29</span><span class="t">Speed on rented cards <span class="chip run">Running</span></span>
-      <span class="d">How fast the whole pipeline runs on rented cards, and what a rerun of all 727 matches would cost.</span></li>
+    <li><span class="n">29</span><span class="t">Speed on rented cards <span class="chip good">28% faster, same outputs</span></span>
+      <span class="d">Two switches cut 109 s per match to 78 s with identical outputs. A full rerun on three rented cards: about $6 and under six hours.</span></li>
   </ol>
 </section>
 
@@ -534,20 +534,51 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 
 <section>
   <div class="head">
-    <div class="eyebrow">One more</div>
-    <h2>Still running</h2>
-    <p>It will get its own section here when it reports.</p>
+    <div class="eyebrow">Experiment 29 · finished</div>
+    <h2>How fast can it go, and what would a full rerun cost?</h2>
+    <p class="verdict">Two switches make the pipeline 27 to 28% faster with outputs that are byte for byte the same. A full rerun on rented cards would cost about $6 and take under six hours.</p>
   </div>
-  <div class="two">
-    <div class="card"><h3>29 · Speed on rented cards</h3><p>The pipeline now takes about 111 s per match on the home PC. This measures it on several rented cards, tries moving the tracker off the graphics card's process, and prices a rerun of all 727 matches.</p></div>
+  <p>The same 18 brand-new matches were run on two rented NVIDIA cards, first as the pipeline stands and then with one change added at a time. Times are batch throughput (wall time divided by 18 with six workers), not the wait for a single match.</p>
+
+  <div class="chart">
+    <h3>Seconds per match</h3>
+    <div class="scale">18 matches per run. Shorter is faster. Full bar = 120 s.</div>
+    <div class="bar"><span class="lab">Home card, as it stands (earlier run)</span><span class="trk"><span class="fill alt" style="--v:93"></span></span><span class="val">111 s</span></div>
+    <div class="bar"><span class="lab">RTX 5070 Ti, as it stands</span><span class="trk"><span class="fill alt" style="--v:91"></span></span><span class="val">109 s</span></div>
+    <div class="bar"><span class="lab">RTX 5070 Ti, two switches</span><span class="trk"><span class="fill" style="--v:65"></span></span><span class="val">78 s</span></div>
+    <div class="bar"><span class="lab">RTX 5090, as it stands</span><span class="trk"><span class="fill alt" style="--v:74"></span></span><span class="val">89 s</span></div>
+    <div class="bar"><span class="lab">RTX 5090, two switches</span><span class="trk"><span class="fill" style="--v:54"></span></span><span class="val">65 s</span></div>
+    <div class="bar"><span class="lab">RTX 5090, plus video decoding on the card</span><span class="trk"><span class="fill blue" style="--v:43"></span></span><span class="val">52 s</span></div>
   </div>
+
+  <h3>What the changes are</h3>
+  <ul class="plain">
+    <li><b>Move the tracker's first pass off the graphics process.</b> It needs no graphics card, and waiting for it held the card idle. 20% faster alone.</li>
+    <li><b>Run two graphics processes.</b> The card was underused: even the faster card sat idle about two thirds of the time. With the first change, 27 to 28% faster.</li>
+    <li><b>Both give identical outputs.</b> Of 637 output files per run, every one matched the unchanged pipeline once timestamps are set aside: the same tracks, 12,451 launches and fuel estimates.</li>
+    <li><b>Decoding video on the card</b> helps only where the processor is the limit (19% more on the RTX 5090's slower host, nothing on the other). It works on NVIDIA cards only and its outputs are not identical: 97.5% of robot-seconds within 3.3 ft (1 m) of the unchanged run, no team moved (n 17,746).</li>
+    <li><b>Bigger batches gained nothing</b> and at the largest size ran the 32 GB card out of memory.</li>
+  </ul>
+
+  <h3>Rerunning every match</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Setup</th><th class="num">Wall time</th><th class="num">Cost</th></tr></thead>
+    <tbody>
+      <tr><td>As it stands, three RTX 5070 Ti</td><td class="num">7.6 h</td><td class="num">$8.05</td></tr>
+      <tr><td><b>Two switches, three RTX 5070 Ti</b></td><td class="num"><b>5.6 h</b></td><td class="num"><b>$5.93</b></td></tr>
+      <tr><td>With decoding on the card, three RTX 5090</td><td class="num">3.7 h</td><td class="num">$6.76</td></tr>
+      <tr><td>Two switches, one RTX 5070 Ti</td><td class="num">16.2 h</td><td class="num">$5.75</td></tr>
+    </tbody>
+  </table></div>
+  <p>Priced for 727 matches, which is 60 GB of video to upload first: about 20 to 50 minutes from home, and processing can start while it uploads.</p>
+  <p class="note">Limits: the changes live in the experiment's own copy of the code, off by default, and must be merged with today's other changes before use. They were not timed on the home card, where two graphics processes would need 3 to 4 GB more memory on a 16 GB machine. Three cheap hosts could not decode video on the card and were dropped, so each host needs that check before a big upload. An unchanged run on NVIDIA agrees with the home card's run for 99.2% of robot-seconds, not exactly.</p>
 </section>
 
 <section>
   <div class="head">
-    <div class="eyebrow">So far</div>
-    <h2>What the seven finished experiments point to</h2>
-    <p>These are candidates, not decisions. They will be weighed with the last one.</p>
+    <div class="eyebrow">Taken together</div>
+    <h2>What the experiments point to</h2>
+    <p>These are candidates, not decisions. Which of them go into the pipeline is still to be decided.</p>
   </div>
   <ul class="plain">
     <li><b>Move identity to matcher first.</b> It roughly halves processing time with no measured loss in naming, and it catches no-shows. It needs building into the pipeline and a check on more events before the full rerun.</li>
@@ -558,13 +589,15 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
     <li><b>Name the 26 held matches.</b> The full-frame layout gives almost no bumper reads. The appearance matcher is the natural way to name these robots, using photos from the Durham and Humber matches that do have reads. That is untested.</li>
     <li><b>Look at the tracker before the detector.</b> About half the lost time is real hiding that no detector can fix. Of the rest, a third had a box the tracker did not use, and many are two robots boxed as one. Those are cheaper to chase than a new detector.</li>
     <li><b>Trial the retrained detector with a higher confidence bar.</b> It may keep the extra robots and drop the extra false boxes. It needs a larger person-checked test set to judge.</li>
+    <li><b>Merge the two speed switches.</b> They change no output and cut a quarter off the processing time on rented cards. They still need timing on the home card.</li>
+    <li><b>Fix the per-robot fuel ranges.</b> On the scripted simulated match the true count fell outside the stated range for all six robots.</li>
     <li><b>Have a person look at the 18 alliances still in doubt.</b> A few minutes of video each would settle them and bring back the numbers that are real.</li>
     <li><b>Ball counts wait on the scripted simulated match.</b> Without launches tied to robots there is nothing to score against.</li>
   </ul>
 </section>
 
 <section>
-  <div class="head"><h2>Cost of the finished seven</h2></div>
+  <div class="head"><h2>Cost</h2></div>
   <div class="tablewrap"><table>
     <thead><tr><th>Experiment</th><th>Rented card</th><th class="num">Time</th><th class="num">Cost</th></tr></thead>
     <tbody>
@@ -575,7 +608,9 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
       <tr><td>32 · Detector retrain</td><td>RTX 5070 Ti (two) and RTX 4080 Super</td><td class="num">166 min in all</td><td class="num">$0.89</td></tr>
       <tr><td>28 · Matcher first</td><td>RTX 3090, RTX 4070 Ti, RTX 4080</td><td class="num">177 min in all</td><td class="num">$0.73</td></tr>
       <tr><td>34 · No-shows</td><td>one low-cost card</td><td class="num">about 2 h</td><td class="num">$0.35</td></tr>
-      <tr><td><b>Total</b></td><td></td><td class="num"></td><td class="num"><b>$4.18</b></td></tr>
+      <tr><td>29 · Speed</td><td>RTX 5070 Ti and RTX 5090, plus five hosts dropped early</td><td class="num">5.4 h, plus tries</td><td class="num">$2.62</td></tr>
+      <tr><td>36 · Simulated match, blind</td><td>home card</td><td class="num">about 2 min</td><td class="num">$0</td></tr>
+      <tr><td><b>Total</b></td><td></td><td class="num"></td><td class="num"><b>$6.80</b></td></tr>
     </tbody>
   </table></div>
   <p class="muted">Every machine was destroyed when its work finished. Model weights are kept on the home network store.</p>
@@ -583,7 +618,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 
 <footer>
   <p>Simulated figures come from one simulated match seen by one camera, so they are best cases. Labels, marks and eye checks on real video were made by Claude agents and scripts; none were checked by a person.</p>
-  <p>Last updated 14 Dec 2026, with seven of eight experiments finished.</p>
+  <p>Last updated 14 Dec 2026, with all eight experiments finished.</p>
 </footer>
 
 </div>

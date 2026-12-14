@@ -117,7 +117,9 @@ As of 14 Dec 2026:
   per match as batch throughput (18 brand-new matches, three workers, 13 Dec 2026) and 141 to 167 s for one match
   alone (n 3). The target is about one match length (roughly 160 s). The single GPU process (detection, then
   bumper reading) is now the limit. The matches on the site were processed earlier with slower settings: a median
-  356 s of stages per match in the 9 to 10 Dec identity reruns.
+  356 s of stages per match in the 9 to 10 Dec identity reruns. On rented NVIDIA cards, moving the tracker's
+  first pass off the GPU process and running two GPU processes cut 109 s per match to 78 s with byte-identical
+  outputs (18 matches, 14 Dec 2026); those switches are an experiment and are not merged.
 - Training runs on that same single GPU (16 GB): the bumper reader's adapter and the same-robot matcher experiments.
   The robot detector was trained on a Mac.
 
