@@ -528,3 +528,25 @@ def test_failed_matcher_step_sends_to_reader_and_is_retried_later(tmp_path, monk
     r.mf_advance(m)
     assert r.phase[m] == "identify" and r.det_q == [("identify", m)]
     assert r.st[m]["info"]["matcher_first"]["rule"]["reasons"] == ["failed"]
+
+
+def test_chain_moves_on_after_each_step(tmp_path, monkeypatch):
+    """A step done in this invocation is not queued again although its dependency also ran in this invocation (the
+    first build re-queued `match` after it finished, found on the rented machine)."""
+    m = f"{EV}_qm16"
+    r = _mf_runner(tmp_path, monkeypatch, [m])
+    for s in ("precheck", "overlay", "calibration", "detect"):
+        r.st[m]["stages"][s] = {"status": "ok"}
+    r.ran[m] = {"detect"}
+    monkeypatch.setattr(batch, "stage_done", lambda st_, s: (st_["stages"].get(s) or {}).get("status") in batch.DONE)
+    r.mf_advance(m)
+    assert r.phase[m] == "track_noreads"
+    r.st[m]["stages"]["track_noreads"] = {"status": "ok"}
+    r.ran[m].add("track_noreads")
+    r.mf_advance(m)
+    assert r.phase[m] == "match" and r.det_q == [("match", m)]
+    r.det_q.clear()
+    r.st[m]["stages"]["match"] = {"status": "ok"}
+    r.ran[m].add("match")
+    r.mf_advance(m)
+    assert r.phase[m] == "await_decide" and r.det_q == []

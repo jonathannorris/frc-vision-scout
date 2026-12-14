@@ -140,6 +140,13 @@ class MatcherFirstMixin:
         self.st[m]["stages"][stage] = {"status": "queued", "at": _now()}
         self.push(CPU_PRIO[stage], "trk", (m, stage))
 
+    def mf_needs(self, m: str, stage: str) -> bool:
+        """needs(), except that a matcher step already done in THIS invocation is not asked again (needs() would say
+        yes because its dependency ran in this invocation, before it)."""
+        if stage in self.ran[m] and (self.st[m]["stages"].get(stage) or {}).get("status") in ("ok", "skipped"):
+            return False
+        return self.needs(m, stage)
+
     def mf_soft_failed(self, m: str) -> list[str]:
         from .identity_match import SOFT_STAGES
 
@@ -179,15 +186,15 @@ class MatcherFirstMixin:
         S = self.st[m]["stages"]
         bad = self.mf_soft_failed(m)
         if not bad:
-            if self.needs(m, "track_noreads"):
+            if self.mf_needs(m, "track_noreads"):
                 return self.mf_cpu(m, "track_noreads")
             if not self.wanted("match"):
                 return self.mf_stop(m, "done")
-            if self.needs(m, "match"):
+            if self.mf_needs(m, "match"):
                 return self.mf_gpu("match", m)
             if not self.wanted("match_decide"):
                 return self.mf_stop(m, "done")
-            if self.needs(m, "match_decide"):
+            if self.mf_needs(m, "match_decide"):
                 self.phase[m] = "await_decide"
                 S["match_decide"] = {"status": "waiting", "at": _now(),
                                      "note": "waits for every earlier match of the event (photo library order)"}
@@ -203,7 +210,8 @@ class MatcherFirstMixin:
                     self.ran[m].add("track_matched")
             elif not self.wanted("track_matched"):
                 return self.mf_stop(m, "done")
-            elif rec.get("status") == "skipped" or self.needs(m, "track_matched"):
+            elif (rec.get("status") == "skipped" and "track_matched" not in self.ran[m]) \
+                    or self.mf_needs(m, "track_matched"):
                 return self.mf_cpu(m, "track_matched")
         if not self.wanted("identify"):
             return self.mf_stop(m, "done")
