@@ -1,5 +1,8 @@
 # Simulated match video with exact truth: findings
 
+**Videos:** every finished simulated video is on the public share bucket; the running list with links is [VIDEOS.md](VIDEOS.md).
+
+
 Status as of 12 Dec 2026: **two rounds complete** (the second, the field rebuilt to the official drawings and the
 autonomous period of a match rendered, is section 8). Blender renders were run on the Linux PC's graphics card through
 Baku (a headless Blender 5.3 for agents, suggested by the owner) and scored with the project's own stages on the Mac.
