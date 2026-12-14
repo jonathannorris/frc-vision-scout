@@ -105,7 +105,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 <header>
   <div class="eyebrow">FRC Vision Scout · 2026 game, REBUILT</div>
   <h1>Eight experiments before the next full rerun</h1>
-  <p class="lede">On 14 Dec 2026 eight experiments were started, each on its own rented graphics card, to find out what should change before all 727 matches are processed again. Six have finished. Two are still running and will be added here as they land.</p>
+  <p class="lede">On 14 Dec 2026 eight experiments were started, each on its own rented graphics card, to find out what should change before all 727 matches are processed again. Seven have finished. One is still running and will be added here when it lands.</p>
   <p class="muted">Nothing from these experiments is in the pipeline yet. Speeds are in ft/s and distances in feet, with metres where it helps.</p>
 </header>
 
@@ -124,10 +124,10 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
       <span class="d">The missing matches used other broadcast layouts. The software now redraws them into the standard one. 52 of 63 can be read; 25 are live and 27 are held back.</span></li>
     <li><span class="n">32</span><span class="t">Robot detector retrain <span class="chip warn">Candidate only</span></span>
       <span class="d">Most robots the tracker loses are truly hidden. A retrained detector finds a few more, but draws more false boxes. Not a drop-in replacement.</span></li>
+    <li><span class="n">34</span><span class="t">No-shows <span class="chip good">Rule added</span></span>
+      <span class="d">Robots that may not have played no longer get published numbers. Six more no-shows settled; none missed in 80 sampled alliances.</span></li>
     <li><span class="n">29</span><span class="t">Speed on rented cards <span class="chip run">Running</span></span>
       <span class="d">How fast the whole pipeline runs on rented cards, and what a rerun of all 727 matches would cost.</span></li>
-    <li><span class="n">34</span><span class="t">No-shows <span class="chip run">Running</span></span>
-      <span class="d">Hold back the stats of a robot that may not have been on the field, and settle the eight alliances still in doubt.</span></li>
   </ol>
 </section>
 
@@ -448,21 +448,60 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 
 <section>
   <div class="head">
-    <div class="eyebrow">Two more</div>
+    <div class="eyebrow">Experiment 34 · finished</div>
+    <h2>What if a robot was never on the field?</h2>
+    <p class="verdict">A robot that may not have played no longer gets published numbers. Six more no-shows were settled, and no missed one turned up in 80 sampled alliances.</p>
+  </div>
+  <p>The software empties a robot's slot only when it is sure the team did not play. Where it is unsure it flags the alliance, and until now it still published a full set of numbers for a robot that might not exist. The tracker flags 24 alliances this way.</p>
+
+  <h3>The new rule</h3>
+  <ul class="plain">
+    <li><b>In a flagged alliance, every team without a bumper read is marked "may not have played".</b> Its track stays on the map, drawn dashed. Its numbers are left out of match tables, team averages and rankings.</li>
+    <li><b>If two teams are unread, both are marked.</b> The software cannot tell which one was missing, and the robot that did play could carry either number.</li>
+    <li><b>Fuel is not moved.</b> The alliance table shows how much fuel sits with robots in doubt, so nothing is quietly handed to partners.</li>
+    <li><b>A check of the video can clear a flag.</b> An alliance seen with all three robots is listed as played, and its numbers come back.</li>
+  </ul>
+
+  <div class="chart">
+    <h3>The 24 flagged alliances after a check of video stills</h3>
+    <div class="scale">Each was checked on 7 stills by a Claude agent, and each absence again on 13 by a second. Full bar = 24.</div>
+    <div class="bar"><span class="lab">Settled: a team did not play</span><span class="trk"><span class="fill" style="--v:25"></span></span><span class="val">6</span></div>
+    <div class="bar"><span class="lab">Still in doubt, numbers withheld</span><span class="trk"><span class="fill blue" style="--v:75"></span></span><span class="val">18</span></div>
+    <p class="scale">An absence was recorded only when two separate checks agreed and no earlier check had seen the robot play. A wrongly removed robot is worse than a missed no-show. The 18 alliances still in doubt hold 20 robots.</p>
+  </div>
+
+  <h3>Are no-shows being missed?</h3>
+  <ul class="plain">
+    <li><b>80 unflagged alliances checked, 0 no-shows found.</b> 40 were the ones closest to being flagged and 40 were picked at random.</li>
+    <li><b>That is not proof.</b> Zero in 40 random alliances still allows a miss rate of up to about 7.5%.</li>
+    <li><b>Official disqualifications.</b> Of 8 disqualified alliances, 6 were already emptied and the other 2 did play.</li>
+  </ul>
+
+  <h3>What changes on the site</h3>
+  <ul class="plain">
+    <li><b>47 robot rows in 24 matches.</b> Six robots become "did not play" and 20 become "may not have played".</li>
+    <li><b>29 teams' season figures move.</b> The largest: one team's fuel average goes from 52.7 to 57.0 once three doubtful matches stop counting against it.</li>
+    <li><b>The cost of caution.</b> Five of the 20 withheld robots were seen playing by at least one check, so some real numbers are hidden until a person looks.</li>
+  </ul>
+  <p class="note">All checks were made by Claude agents, not by a person. The code is merged. The site change goes live once its display has been checked at phone width.</p>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">One more</div>
     <h2>Still running</h2>
-    <p>Each of these will get its own section here when it reports.</p>
+    <p>It will get its own section here when it reports.</p>
   </div>
   <div class="two">
     <div class="card"><h3>29 · Speed on rented cards</h3><p>The pipeline now takes about 111 s per match on the home PC. This measures it on several rented cards, tries moving the tracker off the graphics card's process, and prices a rerun of all 727 matches.</p></div>
-    <div class="card"><h3>34 · No-shows</h3><p>24 matches are marked with a team that did not play. Eight more alliances are flagged but unsettled, and still publish stats for a robot that may not exist. This builds a routine to check them and to hold back doubtful stats.</p></div>
   </div>
 </section>
 
 <section>
   <div class="head">
     <div class="eyebrow">So far</div>
-    <h2>What the six finished experiments point to</h2>
-    <p>These are candidates, not decisions. They will be weighed with the other two.</p>
+    <h2>What the seven finished experiments point to</h2>
+    <p>These are candidates, not decisions. They will be weighed with the last one.</p>
   </div>
   <ul class="plain">
     <li><b>Move identity to matcher first.</b> It roughly halves processing time with no measured loss in naming, and it catches no-shows. It needs building into the pipeline and a check on more events before the full rerun.</li>
@@ -473,12 +512,13 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
     <li><b>Name the 26 held matches.</b> The full-frame layout gives almost no bumper reads. The appearance matcher is the natural way to name these robots, using photos from the Durham and Humber matches that do have reads. That is untested.</li>
     <li><b>Look at the tracker before the detector.</b> About half the lost time is real hiding that no detector can fix. Of the rest, a third had a box the tracker did not use, and many are two robots boxed as one. Those are cheaper to chase than a new detector.</li>
     <li><b>Trial the retrained detector with a higher confidence bar.</b> It may keep the extra robots and drop the extra false boxes. It needs a larger person-checked test set to judge.</li>
+    <li><b>Have a person look at the 18 alliances still in doubt.</b> A few minutes of video each would settle them and bring back the numbers that are real.</li>
     <li><b>Ball counts wait on the scripted simulated match.</b> Without launches tied to robots there is nothing to score against.</li>
   </ul>
 </section>
 
 <section>
-  <div class="head"><h2>Cost of the finished six</h2></div>
+  <div class="head"><h2>Cost of the finished seven</h2></div>
   <div class="tablewrap"><table>
     <thead><tr><th>Experiment</th><th>Rented card</th><th class="num">Time</th><th class="num">Cost</th></tr></thead>
     <tbody>
@@ -488,7 +528,8 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
       <tr><td>35 · Durham and Humber</td><td>RTX 4090 and RTX 5070 Ti</td><td class="num">85 and 68 min</td><td class="num">$1.04</td></tr>
       <tr><td>32 · Detector retrain</td><td>RTX 5070 Ti (two) and RTX 4080 Super</td><td class="num">166 min in all</td><td class="num">$0.89</td></tr>
       <tr><td>28 · Matcher first</td><td>RTX 3090, RTX 4070 Ti, RTX 4080</td><td class="num">177 min in all</td><td class="num">$0.73</td></tr>
-      <tr><td><b>Total</b></td><td></td><td class="num"></td><td class="num"><b>$3.83</b></td></tr>
+      <tr><td>34 · No-shows</td><td>one low-cost card</td><td class="num">about 2 h</td><td class="num">$0.35</td></tr>
+      <tr><td><b>Total</b></td><td></td><td class="num"></td><td class="num"><b>$4.18</b></td></tr>
     </tbody>
   </table></div>
   <p class="muted">Every machine was destroyed when its work finished. Model weights are kept on the home network store.</p>
@@ -496,7 +537,7 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
 
 <footer>
   <p>Simulated figures come from one simulated match seen by one camera, so they are best cases. Labels, marks and eye checks on real video were made by Claude agents and scripts; none were checked by a person.</p>
-  <p>Last updated 14 Dec 2026, with six of eight experiments finished.</p>
+  <p>Last updated 14 Dec 2026, with seven of eight experiments finished.</p>
 </footer>
 
 </div>
