@@ -712,9 +712,36 @@ def _yshift(v, off: int):
     return v + off if (v is not None and off) else v
 
 
+def drop_negative_frames(src: dict) -> tuple[dict, int]:
+    """The tracker covers the whole match window, which starts before frame 0 when the video starts after the match
+    did; per-frame arrays here are indexed by video frame, so a negative frame would index from the end of the list.
+    Returns src with those rows left out of every table with a "frame" column, and how many frames came before 0
+    (0: src returned unchanged)."""
+    first = 0
+    for t in src.values():
+        if isinstance(t, Table) and t.has("frame"):
+            fr = [int(float(v)) for v in t.col("frame") if v.strip()]
+            if fr:
+                first = min(first, min(fr))
+    if first >= 0:
+        return src, 0
+    out = dict(src)
+    for k, t in src.items():
+        if isinstance(t, Table) and t.has("frame"):
+            i = t.ix["frame"]
+            keep = [r for r in t.rows if not (r[i].strip() and int(float(r[i])) < 0)]
+            if len(keep) < len(t.rows):
+                out[k] = Table(t.name, t.header, keep)
+    return out, -first
+
+
 def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
           yt: YouTubeTitles | None = None) -> tuple[dict, dict]:
     warnings: list[str] = staleness(match_id, sig)
+    src, dropped = drop_negative_frames(src)
+    if dropped:   # the video starts after the match did (overlay match_start < 0): no picture for those frames
+        warnings.append(f"the video starts {dropped} analysis frames after the match start: track rows before the "
+                        f"first video frame are left out")
     ov: Table = src["overlay.csv"]
     tr: Table = src["tracks.csv"]
     ov_frames = [int(v) for v in ov.col("frame")]
@@ -883,15 +910,16 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
                 on[period[f]] += 1 if arr[f] == 1 else 0
         hub_active[al] = {p: round(on[p] / tot[p], 3) for p in tot}
     robots = {}
+    p0 = max(0, ms)   # first path frame: the match start, or the first video frame when the video starts later
     for s in SLOTS:
         d = per[s]
         heat = [0] * (nx * ny)
         zsec: dict[str, list[float]] = {}
         px, py, pc = [], [], []
-        for f in range(max(0, ms), min(n, me)):
+        for f in range(p0, min(n, me)):
             x, y = d["x"][f], d["y"][f]
             if x is None or y is None:
-                if (f - ms) % step == 0:
+                if (f - p0) % step == 0:
                     px.append(None), py.append(None), pc.append("-")
                 continue
             ix = min(nx - 1, max(0, int(x / HEAT_CELL_M)))
@@ -900,12 +928,12 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
             p = period[f]
             if p:
                 zsec.setdefault(p, [0.0] * len(ZONES))[int(zone[s][f])] += 1.0 / fps
-            if (f - ms) % step == 0:
+            if (f - p0) % step == 0:
                 px.append(round(x, 2)), py.append(round(y, 2)), pc.append(status[s][f])
         robots[s] = {
             "slot": s, "team": team_of[s], "alliance": alliance[s],
             "heat": {"cell_m": HEAT_CELL_M, "nx": nx, "ny": ny, "frames": heat},
-            "path": {"f0": ms, "step": step, "x": px, "y": py, "status": "".join(pc)},
+            "path": {"f0": p0, "step": step, "x": px, "y": py, "status": "".join(pc)},
             "zone_seconds_by_period": {k: [round(v, 2) for v in vs] for k, vs in zsec.items()},
         }
 
@@ -1064,9 +1092,11 @@ def auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, 
             a1 += 1
         source = "overlay.csv phase == 'auto'"
     elif ev.get("match_start") is not None and ev.get("auto_end") is not None:
-        a0, a1, source = ev["match_start"], ev["auto_end"], "overlay_summary.json match_start .. auto_end"
+        a0, a1, source = max(0, ev["match_start"]), ev["auto_end"], "overlay_summary.json match_start .. auto_end"
     else:
         return None
+    if (ev.get("match_start") or 0) < 0:   # the video starts during auto: the start of auto is not on video
+        source += f"; the video starts {-ev['match_start']} frames after the match start (auto seen in part)"
     tele = ev.get("teleop_start")
     step = max(1, round(fps / PATH_HZ))
     min_len = max(1, round(AUTO_MIN_STEP_S * fps))

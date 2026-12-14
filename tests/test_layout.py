@@ -201,3 +201,16 @@ def test_match_spec_reads_match_json(monkeypatch, tmp_path):
     monkeypatch.setattr(C, "OUT_DIR", tmp_path)
     assert L.match_spec("m1").field_y0 == 250 and not L.has_end_views("m1")
     assert L.match_spec("m2") is L.STANDARD
+
+
+def test_export_drops_frames_before_the_video_start():
+    from frc_vision_scout import dashboard_export as D
+
+    tr = D.Table("tracks.csv", ["frame", "slot"], [["-2", "R1"], ["-1", "R1"], ["0", "R1"], ["1", "R1"]])
+    ov = D.Table("overlay.csv", ["frame", "phase"], [["0", "auto"], ["1", "auto"]])
+    src = {"tracks.csv": tr, "overlay.csv": ov, "overlay_summary.json": {"events": {"match_start": -2}}}
+    out, dropped = D.drop_negative_frames(src)
+    assert dropped == 2 and out["tracks.csv"].col("frame") == ["0", "1"] and out["overlay.csv"] is ov
+    assert out["overlay_summary.json"] is src["overlay_summary.json"]
+    same, d0 = D.drop_negative_frames({"tracks.csv": D.Table("t", ["frame"], [["0"], ["5"]]), "overlay.csv": ov})
+    assert d0 == 0 and same["overlay.csv"] is ov
