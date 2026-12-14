@@ -126,6 +126,8 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
       <span class="d">Most robots the tracker loses are truly hidden. A retrained detector finds a few more, but draws more false boxes. Not a drop-in replacement.</span></li>
     <li><span class="n">34</span><span class="t">No-shows <span class="chip good">Rule added</span></span>
       <span class="d">Robots that may not have played no longer get published numbers. Six more no-shows settled; none missed in 80 sampled alliances.</span></li>
+    <li><span class="n">36</span><span class="t">Scripted simulated match, blind <span class="chip warn">Fuel split is weak</span></span>
+      <span class="d">Ran end to end with all six teams right. 71% of launches found, 61% of those on the right robot, and per-robot fuel off by 12.7 balls on average.</span></li>
     <li><span class="n">29</span><span class="t">Speed on rented cards <span class="chip run">Running</span></span>
       <span class="d">How fast the whole pipeline runs on rented cards, and what a rerun of all 727 matches would cost.</span></li>
   </ol>
@@ -484,6 +486,50 @@ footer { color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--rul
     <li><b>The cost of caution.</b> Five of the 20 withheld robots were seen playing by at least one check, so some real numbers are hidden until a person looks.</li>
   </ul>
   <p class="note">All checks were made by Claude agents, not by a person. The code is merged and the change is live on the site, after a check of the new display at phone width.</p>
+</section>
+
+<section>
+  <div class="head">
+    <div class="eyebrow">Experiment 36 · added the same day</div>
+    <h2>The whole pipeline on a scripted simulated match, blind</h2>
+    <p class="verdict">It ran end to end in under one match length and put all six teams on the right robot. Launch finding and the per-robot fuel split are the weak stages, and for the first time there are exact numbers for both.</p>
+  </div>
+  <p>The fifth simulated match is fully rendered, shaped like a real broadcast, with scripted shooting: 845 launches whose robot, target and outcome are known exactly. The pipeline was run on it as a brand-new match, with no code change and no truth files opened. The outputs were frozen before the comparison, and nothing was re-run afterwards. It is one video and one run.</p>
+
+  <div class="chart">
+    <h3>Launches found, of those that really happened</h3>
+    <div class="scale">Matched within 8 frames and 6.6 ft (2.0 m) of the true launch point. Full bar = 100%.</div>
+    <div class="bar"><span class="lab">Hub shots (n 771)</span><span class="trk"><span class="fill" style="--v:73"></span></span><span class="val">73%</span></div>
+    <div class="bar"><span class="lab">Passes (n 61)</span><span class="trk"><span class="fill alt" style="--v:44"></span></span><span class="val">44%</span></div>
+    <div class="bar"><span class="lab">Found launches given the right robot (n 591)</span><span class="trk"><span class="fill blue" style="--v:61"></span></span><span class="val">61%</span></div>
+    <div class="bar"><span class="lab">Reported launches that were real (n 823)</span><span class="trk"><span class="fill" style="--v:73"></span></span><span class="val">73%</span></div>
+    <p class="scale">Of the 591 found robot launches, 200 were given no robot at all and 31 the wrong one. The software does not see every launch or every pass.</p>
+  </div>
+
+  <h3>Fuel per robot against the true count</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Team</th><th class="num">True scored</th><th class="num">Estimate</th><th class="num">Stated range</th><th class="num">Error</th></tr></thead>
+    <tbody>
+      <tr><td>10554</td><td class="num">44</td><td class="num">50</td><td class="num">46 to 51</td><td class="num">+6</td></tr>
+      <tr><td>2852</td><td class="num">71</td><td class="num">93</td><td class="num">92 to 100</td><td class="num">+22</td></tr>
+      <tr><td>8089</td><td class="num">125</td><td class="num">94</td><td class="num">71 to 94</td><td class="num">-31</td></tr>
+      <tr><td>2935</td><td class="num">73</td><td class="num">70</td><td class="num">46 to 72</td><td class="num">-3</td></tr>
+      <tr><td>610</td><td class="num">83</td><td class="num">75</td><td class="num">72 to 79</td><td class="num">-8</td></tr>
+      <tr><td>9098</td><td class="num">145</td><td class="num">151</td><td class="num">150 to 176</td><td class="num">+6</td></tr>
+    </tbody>
+  </table></div>
+  <p>The average miss is 12.7 balls per robot (n 6), and the true count sits outside the stated range for all six. Alliance totals are right, because they come from the score bar: red 241 of 241, blue 300 of 301.</p>
+
+  <h3>The other stages</h3>
+  <ul class="plain">
+    <li><b>Identity.</b> All six robots were named from bumper reads, with no vote or elimination. 91.7% of robot-frames sit on the true robot and 1.0% on a partner (n 29,652). Bumper numbers in the render are easier to read than real ones, so this flatters the reader.</li>
+    <li><b>Position.</b> Median error 1.03 ft (0.32 m) over all frames, 0.91 ft where the robot is detected and 2.02 ft where its position is estimated. That matches the earlier simulated runs.</li>
+    <li><b>Detector.</b> It finds 96% of robots that are mostly in view and 58% of those about half hidden. The two least-seen shooters also have the lowest launch recall.</li>
+    <li><b>Distance and speed.</b> Distance is 8 to 14% low for five of six robots. Fast-cruise speed (95th percentile) is within 10%.</li>
+    <li><b>Score bar.</b> The fuel counters were read right in every frame. The large score digits were not: the render's 3 and 5 are not the broadcast's shapes and were read as 8 and 6. That is a fault in the render's font, but it shows a misread shift number silently moves balls between periods.</li>
+    <li><b>Time.</b> 136 s of processing for a 165 s video on the home card.</li>
+  </ul>
+  <p class="note">Where the render is unlike a real broadcast: the bar's large font, hub views that gave no bumper reads, easier bumper numbers, no people or clutter that look like robots, and a camera that is exactly the stored fit. The camera fit was checked by a Claude agent, not by a person.</p>
 </section>
 
 <section>
