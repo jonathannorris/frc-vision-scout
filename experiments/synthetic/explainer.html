@@ -264,7 +264,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 
 <section>
   <h2>What it is good for, measured so far</h2>
-  <p>These numbers are from the first round, with plain box robots. Nothing has been scored yet on the current scene.</p>
+  <p>These numbers are from the first round, with plain box robots. The current scene's first test is in the next section.</p>
   <h3>Robots the live detector found</h3>
   <div class="card">
     <div class="bars">
@@ -286,6 +286,35 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 </section>
 
 <section>
+  <h2>The pipeline's first blind test on a simulated match</h2>
+  <p>On 14 December the main scouting session ran the whole pipeline on the fifth match as if it were a new real match, froze its outputs, and only then opened the truth. One video, one run.</p>
+  <div class="tiles">
+    <div class="tile"><b>6 of 6</b><span>robots named from their bumper numbers; 91.7% of robot-frames on the true robot</span></div>
+    <div class="tile"><b>1.03 ft</b><span>median position error; 2.78 ft at the 90th percentile</span></div>
+    <div class="tile"><b>603 of 845</b><span>launches found; 360 of 591 matched robot launches given to the right robot</span></div>
+    <div class="tile"><b>12.7</b><span>balls mean error in fuel per robot; alliance totals right</span></div>
+  </div>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>Robot</th><th class="n">Fuel estimated</th><th class="n">Truly scored</th></tr></thead>
+      <tbody>
+        <tr><td>Red · 10554</td><td class="n">50</td><td class="n">44</td></tr>
+        <tr><td>Red · 2852</td><td class="n">93</td><td class="n">71</td></tr>
+        <tr><td>Red · 8089</td><td class="n">94</td><td class="n">125</td></tr>
+        <tr><td>Blue · 2935</td><td class="n">70</td><td class="n">73</td></tr>
+        <tr><td>Blue · 610</td><td class="n">75</td><td class="n">83</td></tr>
+        <tr><td>Blue · 9098</td><td class="n">151</td><td class="n">145</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>The pipeline ran end to end with no code change, in 136 seconds for the 165-second video. The detector found 70% of the truth's robot boxes: 95.7% of the large ones and 8.8% of the smallest. The true fuel count was outside the pipeline's stated range for all six robots. The bar's small fuel counters were read right in every frame.</p>
+  <ul>
+    <li><b>What in the video hurt the test:</b> the bar's large 3 and 5 are not the broadcast's shapes, so they were read as 8 and 6; robots jump at 20 to 29 ft/s in places, copied from jumps in the real match's tracks; no field tag decodes; the hub views gave no bumper reads; human-player throws have no launch point in the truth.</li>
+    <li><b>What flatters it:</b> bumper numbers are easier to read than real ones, there is little clutter that looks like a robot, the camera is exactly a stored fit, and there are no camera cuts or results screens.</li>
+  </ul>
+</section>
+
+<section>
   <h2>Open items</h2>
   <ul>
     <li><b>Hub glow, matched.</b> The hub's lights were measured against a Waterloo broadcast frame and reset: the diffuser band is now near white with a tint, and the inside of the funnel is lit. The average difference from the real frame on four patches fell from 68 brightness levels to 9. The whole match has been rendered again with it; its truth is identical to the first render's.</li>
@@ -297,7 +326,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>Whole broadcast frame and moving people: one whole match rendered.</b> On 14 December the match was rendered again as the full 1920 by 1080 broadcast frame (field view, both hub views, bars, hall, moving people) on a rented RTX 4080: 4,943 frames in 2 hours 55 minutes, about 2.1 seconds a frame for the four pictures, $0.99 in all. Nothing has been scored on it yet, and the hub views have no truth.</li>
     <li><b>People's motion is simple.</b> Nobody sits down, stands up, cheers or reacts to the match; walkers keep to straight lines and can pass through one another; the far crowd is still.</li>
     <li><b>Not drawn:</b> logos and team avatars in the bars, the camera operator, and the hub lights' warning pulse.</li>
-    <li><b>The pipeline has not been scored on the fifth match yet.</b> The video and its truth files are handed to the main scouting session to analyse without seeing the truth.</li>
+    <li><b>Five flaws found by the blind test are not fixed yet:</b> the bar's large digits, track jumps, field tags that do not decode, hub views without bumper reads, and human-player throws without a launch point.</li>
     <li><b>Baku 0.6.1.</b> The released build now renders with Cycles on the home PC's AMD card, so the library rebuilt for that is no longer needed. It refuses the render call the script used, so the script falls back to Baku's own. On the rented NVIDIA card it was 0.2 s a frame slower in every pass, so whole matches stay on 0.5.1 for now.</li>
     <li><b>Faster still, untried:</b> the balls as one object, the people as fewer objects, and building the scene once for all four parts.</li>
   </ul>

@@ -995,8 +995,51 @@ makes that possible; not tried).
 Checked by Claude on four frames of the video (10 s, 50 s, 90 s and 163 s in): the bar's fuel counts and scores are
 the truth file's at each (18 and 28; 45 and 112 with scores 45 and 127; 150 and 171 with 150 and 186; 241 and 297
 with 246 and 312). The video and the two truth files were handed to the main scouting session on 14 December to
-analyse without reading the truth. **Not done yet: nothing has been scored on this match**; `score.py` has not been
-run on it either.
+analyse without reading the truth (results in the next section). `score.py` has not been run on it.
+
+### The pipeline's blind test on the fifth match (14 December, the main session's experiment 36)
+
+The main scouting session ran the whole pipeline on `broadcast.mp4` as if it were a new match of 2026oncmp2, froze
+the outputs, and only then opened the truth files. One video, one run. These are its numbers (full write-up:
+`data/work/exp36_sim_match5_20261214/RESULTS.md`); judgements by eye there were a Claude agent's.
+
+- **It ran end to end with no code change**: 136 s of processing on the home PC for the 165 s video.
+- **Camera:** reuse of the stored qm27 fit was refused (no field tag decoded, image shift 1.60 px against a 1.0 px
+  limit), so it made an automatic fit pinned to qm27: 0.43 px residual, floor error against the true camera median
+  0.18 ft.
+- **Identity:** all six robots named from bumper reads (530 reads). 91.7% of robot-frames within 3.3 ft of the true
+  robot, 1.0% on an alliance partner (n 29,652).
+- **Position:** median error 1.03 ft, 90th percentile 2.78 ft (0.91 ft where the robot was detected, 2.02 ft where
+  its place was estimated). The detector found 70.0% of the truth's robot boxes: 95.7% of those with over 2,500
+  visible pixels, 58.3% at 1,001 to 2,500, 8.8% at 301 to 1,000.
+- **Launches** (845 in the truth, 823 reported; a match is within 8 frames and 6.6 ft): 603 found (71.4%), precision
+  73.3%. Hub shots 564 of 771, passes 27 of 61, human-player throws 12 of 13. Of 591 matched robot launches, 360
+  were given to the right robot, 31 to a wrong one, 200 to none. Launch point error median 1.22 ft.
+- **Fuel per robot** (estimate against balls scored while the hub was lit): 10554 50 against 44; 2852 93 against 71;
+  8089 94 against 125; 2935 70 against 73; 610 75 against 83; 9098 151 against 145. Mean absolute error 12.7, and the
+  true count was outside the pipeline's stated range for all six. Alliance totals were right (red 241 of 241, blue
+  300 of 301).
+- **Score bar:** the small fuel counters were read right in every frame. The large digits were not: 5 read as 6 and
+  3 read as 8 in the score, clock and shift cells (blue's final score read as 816 for 316). Only one of the six team
+  numbers on the bar was read.
+
+**What in the video hurt the test** (the main session's list; the two marked were checked here by Claude):
+
+1. The bar's large 3 and 5 are not the broadcast's shapes, and five of six bar team numbers went unread.
+2. The hub views gave no bumper reads: the red end's pose failed on "2 tags", the blue end's came out implausible.
+3. **Robots move too fast in places (checked).** The truth has stretches of 20 to 29 ft/s against a 95th percentile of
+   8 to 10 ft/s: 15 to 17 stretches a robot for five of the six, the longest 36 frames (10554, video frames 905 to
+   940, up to 27 ft/s). They are jumps in the real match's exported tracks, driven as they are.
+4. No field tag decodes in the field view, so reuse of a stored camera rests on image shift alone.
+5. **Human-player throws have no launch point in `scoring_truth.json` (checked):** `launch_xy` is missing.
+
+**What flatters it:** bumper numbers are easier to read than real ones (530 reads; the real qm75 gave 311 and none
+for 9098 or 610); almost no people or clutter that look like robots; the camera centre and lens are exactly the
+stored qm27 fit; no pre-roll, results screen or camera cuts; clean flat lighting with little motion blur (judged
+from two stills).
+
+So the simulated match already does its job for identity, position and launch finding: it gives error figures no
+real match can. None of the five items above is fixed yet.
 
 ### Baku 0.6.1: the released build on both kinds of card (14 December)
 
