@@ -98,6 +98,17 @@ def _write_json(path: Path, obj) -> None:
     tmp.replace(path)
 
 
+def _keeps_good_copy(path: Path, failed: bool) -> bool:
+    """True when this fetch failed and `path` already holds a good file (ok true): the good file is left as it is.
+    A failed fetch used to replace it with an empty one (Statbotics answering HTTP 500, 14 Dec 2026)."""
+    if not failed:
+        return False
+    try:
+        return bool(json.loads(path.read_text()).get("ok"))
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return False
+
+
 class Client:
     """GET with a disk cache; returns (data or None, status text, fetched_at). Never raises for network trouble."""
 
@@ -229,6 +240,9 @@ def fetch(event_keys: list[str], force: bool = False, dash_dir: Path | None = No
         if isinstance(ev, dict):
             tes, te_st, fa = c.get(f"/team_events?{urllib.parse.urlencode({'event': ek, 'limit': 1000})}")
         v = event_view(ek, ev, ev_st, tes, te_st, fa)
+        if _keeps_good_copy(out_dir / f"{ek}.json", not v["ok"]):
+            print(f"{ek}: NOT OK - {v['status']}; the earlier good file is kept", flush=True)
+            continue
         _write_json(out_dir / f"{ek}.json", v)
         print(f"{ek}: {'ok' if v['ok'] else 'NOT OK'} - {v['status']}", flush=True)
     # season ratings for the teams of every event file present (so a one-event fetch keeps the others' teams)
@@ -257,6 +271,9 @@ def fetch(event_keys: list[str], force: bool = False, dash_dir: Path | None = No
         left = len(missing) - min(len(missing), MAX_TEAM_YEARS)
         v = season_view(year, recs, wanted, f"district list: {st}" + (f"; {left} teams not looked up (limit)" if left
                                                                       else ""), fa)
+        if _keeps_good_copy(out_dir / f"season_{year}.json", not v["ok"] or not isinstance(lst, list)):
+            print(f"season {year}: NOT OK - {v['status']}; the earlier good file is kept", flush=True)
+            continue
         _write_json(out_dir / f"season_{year}.json", v)
         print(f"season {year}: {v['status']}", flush=True)
     print(f"{c.requests} requests, {c.cached} answered from the cache ({CACHE_DIR}). Rebuild the index "
