@@ -71,7 +71,7 @@ truth labels behind several of them were made by Claude agents from video frames
 | Calibration | video and landmarks, `calibration.json` | Fisheye camera model fitted to hub AprilTags, carpet edges, centre line, guardrails, or hand-picked points. Reused across matches when tags and picture have not moved. | Hand fits 0.7 to 0.8 px residual. Pinned automatic fits reproduce the hand fit to 0.3 px (about 0.02 ft on the floor); first fits with no anchor within 0.1 ft at three venues. |
 | Detection | video, `detections.csv` | YOLO11s pose model, version 3, trained here: two classes (red, blue) and a bumper-centre keypoint. | Recall 0.832, precision 0.856 at confidence 0.3 on three venues never trained on (143 frames, 664 robots). |
 | Identity | crops, `auto_reads.json` | TrOCR large (published) with a small adapter trained here, scoring only the six scheduled team numbers, on field and end-camera crops. | See [identity.md](identity.md): 243 of 249 readable moments right on a nine-match truth set. |
-| Tracking | detections and reads, `tracks.csv` | Hand-built: short tracklets stitched into six chains by one integer program; reads are hard constraints; Kalman smoothing; gaps marked as estimated. | Position against 214 hand-marked robots: median 0.9 ft (0.27 m). Partner swaps where paths cross are the main error. |
+| Tracking | detections and reads, `tracks.csv` | Hand-built: short tracklets stitched into six chains by one integer program; reads are hard constraints; Kalman smoothing; gaps marked as estimated. | Position against 214 hand-marked robots: median 0.9 ft (0.27 m). On three renders of a simulated match with exact truth (14 Dec 2026): median 1.05 to 1.21 ft (0.32 to 0.37 m) over all frames, about 1.0 ft where detected and 1.8 to 2.2 ft where estimated; most of it is the detector's bumper point sitting about 1 ft too near the camera. Distance travelled reads about 10% low. Partner swaps where paths cross are the main error. |
 | Shots | video and tracks, `launches.csv` | Physics fit: moving yellow pixels linked into tracks, each fitted as a ballistic flight from a robot, a human player or a hub exit. | Sees 31 of 49 labelled launches (63%) on ten truth-set matches; 84 of 99 reported hub launches (85%) are real. The software does not see every launch. |
 | Fuel | counter and launches, `robot_fuel.csv` | Statistical split fitted per match: each counter increase shared by launch evidence in a fitted lag window, with a low-high range. | Alliance totals equal the score bar. Team fuel per match agrees with Statbotics fuel ratings at 0.94 over 334 team-events (0.61 at the far-camera event). It squeezes teams together: weak teams get about 5 to 11 balls too many, strong teams 7 to 12 too few. |
 | Passes, dead time | tracks and launches | Fixed rules with thresholds set by eye checks (below). | Pass rule: 35 of 40 right in a Claude eye check. Dead time: 21 of 28 reported stretches real on the truth set. |
@@ -228,6 +228,13 @@ It keeps three kinds of fact apart, and its About panel says so:
   from the bumper outline, good to within a quarter turn, had a median error of 4 degrees on simulated video
   (n 5,934); on real video it has only been compared with 68 coarse labels made by a Claude agent. Which side of a
   robot is its front could not be found from the video. It is not in the pipeline.
+  A follow-up (14 Dec 2026, experiment 30) trained the detector to mark the four bumper corners, using simulated
+  matches as truth. On held-out simulated frames the corner model had a median heading error of 1.4 to 1.8 degrees
+  and 89 to 92% within 10 degrees (about 8,000 robots), against 5.1 degrees and 65% for the geometric estimate on
+  the same robots. On real video it is unproven: on the 68 coarse Claude-agent labels it picked the labelled option
+  41% of the time, no better than assuming every robot sits square to the field (43%). The front side was
+  learnable in simulation but did not carry over to a camera the model had not trained on. Real corner labels are
+  what is missing. It is not in the pipeline.
 - **Simulated**: all 504 balls from the official starting layout, pick-ups, hoppers, bounces and rolls. The balls
   are not tracked, so ball motion is an illustration. The software does not see every launch; counted fuel with no
   detected launch is drawn from a likely robot.
