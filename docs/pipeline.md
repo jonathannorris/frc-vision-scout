@@ -266,14 +266,17 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
 
 1. Find the flagged alliances: `identity.json` `alliances.<colour>.no_show.possible` (reason `possible_no_show`).
 2. Cut the stills where processor time is free (the GPU PC or a rented machine; a handful of alliances is fine on
-   any machine, since each frame is one ffmpeg seek):
+   any machine, since each frame is one seek):
    `uv run python -m frc_vision_scout.noshow_stills <match> <colour> [--out DIR]`. It writes about seven full-size
    frames (start, the frames with the most detections of that colour, three spread through the match, the end),
    with that colour's detections circled and numbered and the alliance's three tracks boxed and labelled with
    slot, team and whether the number was read, plus `<match>_<colour>_stills.json`.
 3. Look at every still at full size. For each, write down how many robots of that colour are on the field (count a
    robot partly hidden by a hub, a person or another robot only if its own bumper is visible) and which bumper
-   numbers can be read, using the hub views below for robots near a hub.
+   numbers can be read, using the hub views below for robots near a hub. Some broadcasts show the field full
+   screen for part of the match (often the first seconds of auto): on those stills the drawn boxes and circles,
+   which are placed for the usual layout (field view in the top half), do not line up; count robots from the
+   picture itself and ignore the drawings there.
 4. Decide, strictly:
    - **played**: one still shows three distinct robots of that colour at once, or three robots that are clearly
      different (bumper numbers or designs) appear across the stills.
