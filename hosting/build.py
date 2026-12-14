@@ -1,8 +1,9 @@
 """Copy the dashboard's static files into hosting/public for `wrangler deploy` (run by wrangler: build.command).
 
-Only the files named here are published: index.html, style.css and the scripts, js/*.js and the folders under js/
-(js/replay3d/*.js, the 3D field view). Not server.py or any other Python file, not README.md, no data (that lives in
-R2), no video. The security headers go into public/_headers; the Content-Security-Policy is taken
+Only the files named here are published: the landing page (index.html, landing.css), the app (app.html, style.css),
+the scripts, js/*.js and the folders under js/ (js/replay3d/*.js, the 3D field view), and the landing page's
+pictures and hero match under img/landing/ (.json, .svg, .jpg only). Not server.py, landing_hero.py or any other
+Python file, not README.md, no match data (that lives in R2), no video. The security headers go into public/_headers; the Content-Security-Policy is taken
 from dashboard/server.py so the hosted site and the local server send the same one.
 
     python3 build.py        # standard library only
@@ -16,7 +17,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent / "dashboard"
 OUT = HERE / "public"
-TOP_FILES = ["index.html", "style.css"]
+TOP_FILES = ["index.html", "landing.css", "app.html", "style.css"]
+# the landing page's own files: its hero match (a small export of one match), its mark and its screenshots
+LANDING_DIR = "img/landing"
+LANDING_TYPES = {".json", ".svg", ".jpg"}
 
 
 def main() -> int:
@@ -28,10 +32,14 @@ def main() -> int:
     scripts = sorted(f for f in (APP / "js").rglob("*.js")
                      if f.is_file() and not f.is_symlink()
                      and not any(part.startswith((".", "_")) for part in f.relative_to(APP).parts))
-    files = [APP / n for n in TOP_FILES] + scripts
+    landing = sorted(f for f in (APP / LANDING_DIR).glob("*")
+                     if f.is_file() and not f.is_symlink() and f.suffix.lower() in LANDING_TYPES
+                     and not f.name.startswith((".", "_")))
+    files = [APP / n for n in TOP_FILES] + scripts + landing
     missing = [str(f) for f in files[: len(TOP_FILES)] if not f.is_file()]
-    if missing or len(files) == len(TOP_FILES):
-        print(f"build: dashboard files missing: {missing or 'js/*.js'}", file=sys.stderr)
+    if missing or not scripts or not landing:
+        print(f"build: dashboard files missing: {missing or ('js/*.js' if not scripts else LANDING_DIR)}",
+              file=sys.stderr)
         return 1
 
     if OUT.exists():

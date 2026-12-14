@@ -13,7 +13,7 @@ cached copies of the data files. The owner's account also holds the zone `frcvis
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| Page, styles, scripts | Worker `frc-vision-scout`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. |
+| Page, styles, scripts | Worker `frc-vision-scout`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. Since 2026-12-14 `/` is the landing page (`index.html`) and the app is `app.html`, served as `/app` (see below). |
 | Match data (`/data/*`) | R2 bucket `frc-match-tracker-data` (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
 | Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). The only files served that are not JSON. Published 2026-12-11. |
 | Video | YouTube's embedded player | Never stored on Cloudflare. |
@@ -65,10 +65,19 @@ cd hosting
 wrangler deploy
 ```
 
-`wrangler deploy` runs `build.py` first, which copies `index.html`, `style.css` and every script under `js/`
-(sub-folders included, such as `js/replay3d/`) into `public/` and writes `public/_headers` (the
+`wrangler deploy` runs `build.py` first, which copies the landing page (`index.html`, `landing.css`), the app
+(`app.html`, `style.css`), every script under `js/` (sub-folders included, such as `js/replay3d/`) and the landing
+page's files in `img/landing/` (`.json`, `.svg`, `.jpg` only) into `public/`, and writes `public/_headers` (the
 Content-Security-Policy is taken from `dashboard/server.py`, so local and hosted match; to change the policy, change
-it there). Nothing else in `dashboard/` is published: no Python files, no README. `wrangler deploy --dry-run` shows what would go up.
+it there). Nothing else in `dashboard/` is published: no Python files (`server.py`, `landing_hero.py`), no README.
+`wrangler deploy --dry-run` shows what would go up. The security headers apply to every page, both addresses.
+
+Two pages. `/` is the landing page; the app is `app.html`. Cloudflare's static assets serve it at `/app` and answer
+`/app.html` with a 307 redirect to `/app` (the default `html_handling`, kept): the browser keeps the `#/...` part
+across the redirect, and the app's relative paths (`style.css`, `js/`, `data/`) resolve the same from `/app`. Links
+shared before the landing page existed are `/#/<route>`: `js/front-door.js` on the landing page sends them on to
+`app.html#/<route>` (then `/app#/<route>`) without a history entry. Static files go out compressed (Brotli) to
+browsers that accept it, and so do the data files from the Worker.
 
 Wrangler uses the login from `wrangler login` (a browser sign-in; no token is kept in this project).
 
