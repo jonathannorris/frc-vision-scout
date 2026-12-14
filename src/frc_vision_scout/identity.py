@@ -619,9 +619,12 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     return doc
 
 
-def run(match_id: str, force: bool = False, **over) -> dict:
+def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict:
     """Read one match; writes data/out/<match>/auto_reads.json + auto_read_scores.csv and
-    data/work/<match>/identity/window_scores.npz. Returns the auto_reads.json content (without the read list)."""
+    data/work/<match>/identity/window_scores.npz. Returns the auto_reads.json content (without the read list).
+
+    split=True (the batch runner with FRC_BATCH_PRETRACK_CPU): when the in-stage tracker pass is needed, stop after
+    the main view (split_main) and return {"pending_end_view": True, ...}; pretrack_cpu and run_end finish the match."""
     cfg.use_match(match_id)
     s = settings(**over)
     end_skipped = None
@@ -675,20 +678,31 @@ def run(match_id: str, force: bool = False, **over) -> dict:
         tracks = None
         if s["end_pretrack"] == "always" or (s["end_pretrack"] == "auto"
                                              and identity_endview.tracks_path(match_id, s) is None):
+            if split:   # FRC_BATCH_PRETRACK_CPU: the tracker pass runs on a CPU worker of the batch
+                return split_main(match_id, sc, teams, s, sel, dict(
+                    casc=casc, timing=timing, t_crop=t_crop, load_s=load_s, n_crops=int(len(d)),
+                    n_items=int(len(items)), main_s=time.time() - t0))
             tracks, pre = pretrack(match_id, sc, teams, s, sel)
         end_reads, end_meta = identity_endview.run(match_id, reader, teams, s, sel, tracks=tracks)
         if pre is not None:
             end_meta["pretrack"] = pre
+    return _finish(match_id, reader, sc, teams, s, sel, casc, timing, t_crop, load_s, int(len(d)), int(len(items)),
+                   end_reads, end_meta, pre, time.time() - t0, end_skipped)
+
+
+def _finish(match_id, reader, sc, teams, s, sel, casc, timing, t_crop, load_s, n_crops, n_items, end_reads, end_meta,
+            pre, total_s, end_skipped=None) -> dict:
+    """The end of run(): meta, write_outputs, the summary line (its own function so run_end can share it)."""
     vram = None
     if reader.device.startswith("cuda"):
         vram = round(reader.torch.cuda.max_memory_allocated() / 2 ** 30, 2)
     meta = {"created": time.strftime("%Y-%m-%d %H:%M:%S"), "device": reader.device,
-            "dtype": str(reader.dtype).replace("torch.", ""), "crops": int(len(d)), "windows_scored": int(len(items)),
+            "dtype": str(reader.dtype).replace("torch.", ""), "crops": n_crops, "windows_scored": n_items,
             "selection": sel, **({"cascade": casc} if casc else {}), **({"fast": True} if s["fast"] else {}),
             **({"end_view_skipped": end_skipped} if end_skipped else {}),
             **({"adapter": reader.adapter_info} if reader.adapter_info else {}),
             **({"end_view": end_meta} if end_meta is not None else {}),
-            "timing_s": {"total": round(time.time() - t0, 1), "decode_and_crop": round(t_crop, 1),
+            "timing_s": {"total": round(total_s, 1), "decode_and_crop": round(t_crop, 1),
                          "model_load_s": load_s, **timing,
                          **({"end_view_s": end_meta.get("timing_s", {}).get("total")} if end_meta else {}),
                          **({"pretrack_s": pre.get("seconds")} if pre else {})},
@@ -697,10 +711,87 @@ def run(match_id: str, force: bool = False, **over) -> dict:
     nread = f" ({casc['pass1_crops'] + casc['pass2_crops']} read, cascade)" if casc else ""
     if end_meta is not None:
         nread += f" (+ {end_meta.get('end_reads', 0)} end-view reads)"
-    print(f"[identify] {match_id}: {len(d)} crops{nread}, {len(items)} windows, {doc['n_reads']} reads >= margin "
+    print(f"[identify] {match_id}: {n_crops} crops{nread}, {n_items} windows, {doc['n_reads']} reads >= margin "
           f"{s['read_margin']:g} {doc['reads_per_team']} ({meta['timing_s']['total']:.0f} s, model "
           f"{timing['model_calls_s']:.0f} s)", flush=True)
     return {k: v for k, v in doc.items() if k != "reads"}
+
+
+# ============================================================================ tracker pass off the GPU process
+# FRC_BATCH_PRETRACK_CPU (batch runner only, experiment 29): identify in three tasks. The steps and their inputs are
+# those of run() with the in-stage tracker pass; only the process that runs the tracker differs.
+SPLIT_STATE = "split_state.pkl"      # data/work/<match>/identity/: the main-view part of run() for run_end
+SPLIT_PRETRACK = "split_pretrack.json"
+
+
+def split_enabled() -> bool:
+    """FRC_BATCH_PRETRACK_CPU=1 (off by default): the batch runner reads the main view on the GPU
+    (run(split=True)), runs the in-stage tracker pass (END_PRETRACK) on a CPU worker (pretrack_cpu) and then the end
+    views on the GPU (run_end). Same steps on the same inputs as run() without it."""
+    return bool(_flag(os.environ.get("FRC_BATCH_PRETRACK_CPU", "")))
+
+
+def split_main(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, sel: dict, part: dict) -> dict:
+    """First half of a split run: the interim main-view outputs exactly as pretrack() writes them before its tracker
+    pass, and the state run_end needs. Returns {"pending_end_view": True, ...}."""
+    import pickle
+
+    write_outputs(match_id, sc, teams, dict(s, endview=0), {"created": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                                            "pretrack_interim": "main-view reads only; end views follow"})
+    wd = work_dir(match_id, "identity")
+    (wd / SPLIT_PRETRACK).unlink(missing_ok=True)
+    with open(wd / SPLIT_STATE, "wb") as fh:
+        pickle.dump({"sc": sc, "teams": teams, "s": s, "sel": sel, **part}, fh, protocol=pickle.HIGHEST_PROTOCOL)
+    print(f"[identify] {match_id}: main view read ({part['n_crops']} crops, {part['main_s']:.0f} s); tracker pass "
+          f"and end views follow (split)", flush=True)
+    return {"pending_end_view": True, "main_s": round(part["main_s"], 1), "crops": part["n_crops"],
+            "windows_scored": part["n_items"], "timing_s": {"main": round(part["main_s"], 1),
+                                                            "model_calls_s": part["timing"].get("model_calls_s")}}
+
+
+def pretrack_cpu(match_id: str) -> dict:
+    """The tracker pass of pretrack() alone (on a CPU worker; the interim reads were written by split_main)."""
+    import contextlib
+    import io
+
+    from . import track
+
+    cfg.use_match(match_id)
+    t = time.time()
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        track.run(match_id, sheet=False, auto_identity=True)
+    tr = pd.read_csv(out_dir(match_id) / "tracks.csv")
+    meta = {"seconds": round(time.time() - t, 1), "source": "tracker run inside identify on this run's "
+            "main-view reads", "detected_rows": int((tr.status == "detected").sum())}
+    (work_dir(match_id, "identity") / SPLIT_PRETRACK).write_text(json.dumps(meta))
+    return meta
+
+
+def run_end(match_id: str) -> dict:
+    """Second half of a split run (GPU process): end views tied to pretrack_cpu's tracks, then the outputs as run()."""
+    import pickle
+
+    from . import identity_endview
+
+    cfg.use_match(match_id)
+    t0 = time.time()
+    wd = work_dir(match_id, "identity")
+    with open(wd / SPLIT_STATE, "rb") as fh:
+        st = pickle.load(fh)
+    pre = json.loads((wd / SPLIT_PRETRACK).read_text())
+    s, teams = st["s"], st["teams"]
+    prev_reader = _READER
+    reader = get_reader(s)
+    load_s = st["load_s"] + (reader.load_s if reader is not prev_reader else 0.0)
+    reader.set_candidates(teams["red"] + teams["blue"])
+    tracks = pd.read_csv(out_dir(match_id) / "tracks.csv")
+    end_reads, end_meta = identity_endview.run(match_id, reader, teams, s, st["sel"], tracks=tracks)
+    end_meta["pretrack"] = pre
+    doc = _finish(match_id, reader, st["sc"], teams, s, st["sel"], st["casc"], st["timing"], st["t_crop"], load_s,
+                  st["n_crops"], st["n_items"], end_reads, end_meta, pre, st["main_s"] + (time.time() - t0))
+    (wd / SPLIT_STATE).unlink(missing_ok=True)
+    return doc
 
 
 def pretrack(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, sel: dict) -> tuple[pd.DataFrame, dict]:

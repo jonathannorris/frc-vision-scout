@@ -572,8 +572,16 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     if n_cv > 0:
         cv2.setNumThreads(n_cv)
     t0 = time.time()
+    share = None
+    if step == 1:
+        from . import shots_detect
+
+        if shots_detect.shared_enabled():   # FRC_SHARE_BLOBS: shots blobs from this video pass
+            share = shots_detect.BlobCollector(match_id)
+    complete = False
     try:
-        for i, frame in iter_frames(match_id, step=step):
+        frames = iter_frames(match_id, step=step)
+        for i, frame in (share.tee(frames) if share else frames):
             r = read_frame_values(frame, clf)
             r["frame"] = i
             r.pop("read_ok", None)
@@ -582,7 +590,12 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
                 team_reads.append(read_teams(frame, clf))
             if verbose and i % 1000 == 0:
                 print(f"frame {i}  {time.time() - t0:.1f}s", flush=True)
+        complete = True
     finally:
+        if share is not None:
+            sp = share.close(complete)
+            if verbose:
+                print(f"shared shots blobs: {sp}", flush=True)
         if n_cv > 0:
             cv2.setNumThreads(n_prev)
     elapsed = time.time() - t0

@@ -76,6 +76,12 @@ def components_list(st, cen):
 
 def detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
     """Yield (frame, [(u, v, area, w, h), ...]) for frames f_start..f_stop-1 (streaming)."""
+    if shared_enabled():   # FRC_SHARE_BLOBS: the blobs the score-bar stage computed in its own video pass
+        got = load_shared(match_id, f_start, f_stop)
+        if got is not None:
+            print(f"  blobs: from the score-bar pass ({SHARED_FILE})", flush=True)
+            yield from got
+            return
     if _fast_enabled("blobs"):
         from .shots_fastfit import _device
         dev = _device()
@@ -396,3 +402,133 @@ class Linker:
             ch.pop("last2", None)
         self.pending, self.active = [], {}
         return out
+
+
+# ============================================================================ frame sharing with the score-bar stage
+# FRC_SHARE_BLOBS=1 (off by default; experiment 29): overlay.run hands each decoded frame's field view to a BlobCollector, which runs
+# _blobs_from_frames over the whole video in a second thread and stores every frame's blob list in
+# data/work/<match>/shots/shared_blobs.npz; detect_blobs then reads the range it needs from there instead of decoding
+# the video again. A blob list depends only on frames i-H..i+H, so the stored lists equal detect_blobs' own (the 13 Dec
+# prototype, experiment 25, found them equal). The file is used only when the video (name, size, mtime) and the
+# detector constants match and it covers the range; otherwise detect_blobs decodes as before.
+SHARED_FILE = "shared_blobs.npz"
+
+
+def shared_enabled() -> bool:
+    import os
+
+    return os.environ.get("FRC_SHARE_BLOBS", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _signature(match_id: str) -> dict:
+    import os
+
+    from .config import video_frame_step, video_path
+    from .layout import match_spec
+
+    p = video_path(match_id)
+    st = os.stat(p)
+    return {"video": p.name, "size": int(st.st_size), "mtime_ns": int(st.st_mtime_ns), "k": int(video_frame_step(match_id)),
+            "layout": match_spec(match_id).as_dict(),   # frames are canonical frames (video.py): same layout, same blobs
+            "H": H, "TOP": TOP, "BG_MIN": BG_MIN, "mask_rects": [list(r) for r in MASK_RECTS],
+            "hsv": [H_LO, H_HI, S_MIN, V_MIN], "area": [AREA_MIN, AREA_MAX]}
+
+
+def pack_blobs(items: list) -> dict:
+    """[(frame, [(u, v, a, w, h), ...]), ...] -> arrays (frames, counts, uv float64, awh int64)."""
+    fr = np.array([f for f, _ in items], np.int64)
+    cnt = np.array([len(b) for _, b in items], np.int64)
+    flat = [x for _, b in items for x in b]
+    uv = np.array([(x[0], x[1]) for x in flat], np.float64).reshape(-1, 2)
+    awh = np.array([(x[2], x[3], x[4]) for x in flat], np.int64).reshape(-1, 3)
+    return {"frames": fr, "counts": cnt, "uv": uv, "awh": awh}
+
+
+def unpack_blobs(z, f_start: int, f_stop: int):
+    """Inverse of pack_blobs for frames f_start..f_stop-1: the same tuples (float, float, int, int, int)."""
+    fr, cnt, uv, awh = z["frames"], z["counts"], z["uv"], z["awh"]
+    off = np.concatenate([[0], np.cumsum(cnt)])
+    for j in np.nonzero((fr >= f_start) & (fr < f_stop))[0]:
+        a, b = int(off[j]), int(off[j + 1])
+        yield int(fr[j]), list(zip(uv[a:b, 0].tolist(), uv[a:b, 1].tolist(), awh[a:b, 0].tolist(),
+                                   awh[a:b, 1].tolist(), awh[a:b, 2].tolist()))
+
+
+def load_shared(match_id: str, f_start: int, f_stop: int):
+    """An iterator over the stored blobs for f_start..f_stop-1, or None when there is no usable file."""
+    import json
+
+    from .config import work_dir
+
+    p = work_dir(match_id, "shots") / SHARED_FILE
+    if not p.exists():
+        return None
+    z = dict(np.load(p, allow_pickle=False))
+    meta = json.loads(str(z.pop("meta")))
+    if meta.get("signature") != _signature(match_id):
+        print(f"  blobs: {SHARED_FILE} is for another video or other settings; decoding", flush=True)
+        return None
+    last = int(z["frames"][-1]) if len(z["frames"]) else -1
+    if not meta.get("eof") and last < f_stop - 1:
+        print(f"  blobs: {SHARED_FILE} ends at frame {last} < {f_stop - 1}; decoding", flush=True)
+        return None
+    return unpack_blobs(z, f_start, f_stop)
+
+
+class BlobCollector:
+    """Runs _blobs_from_frames over the frames a caller hands it (tee), in a background thread."""
+
+    def __init__(self, match_id: str, threads: int | None = None):
+        import queue
+        import threading
+
+        from .shots_fastfit import MASK_THREADS
+
+        self.match_id = match_id
+        self.q: queue.Queue = queue.Queue(maxsize=64)
+        self.END = object()
+        self.items: list = []
+        self.err: list = []
+        self.n_cv = cv2.getNumThreads()
+        th = MASK_THREADS if (threads is None and _fast_enabled("mpool")) else (threads or 0)
+
+        def frames():
+            while True:
+                x = self.q.get()
+                if x is self.END:
+                    return
+                yield x
+
+        def work():
+            try:
+                self.items.extend(_blobs_from_frames(frames(), 0, 0, th))
+            except BaseException as e:  # noqa: BLE001 - reported by close()
+                self.err.append(e)
+                while self.q.get() is not self.END:   # drain so the producer never blocks
+                    pass
+
+        self.th = threading.Thread(target=work, daemon=True)
+        self.th.start()
+
+    def tee(self, frames):
+        for i, fr in frames:
+            self.q.put((i, fr[:TOP].copy()))
+            yield i, fr
+
+    def close(self, complete: bool) -> str | None:
+        """complete: the caller read the video to its end. Saves the file then; returns its path (or None)."""
+        import json
+
+        from .config import work_dir
+
+        self.q.put(self.END)
+        self.th.join()
+        cv2.setNumThreads(self.n_cv)
+        if self.err or not complete:
+            return None
+        p = work_dir(self.match_id, "shots") / SHARED_FILE
+        tmp = p.with_name(p.stem + ".tmp.npz")
+        meta = {"signature": _signature(self.match_id), "eof": True, "n_frames": len(self.items)}
+        np.savez(tmp, meta=np.array(json.dumps(meta)), **pack_blobs(self.items))
+        tmp.replace(p)
+        return str(p)
