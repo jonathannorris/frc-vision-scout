@@ -256,6 +256,26 @@ def test_store_seed_index_and_library_as_of(tmp_path, monkeypatch):
     assert IL.Library(EV, files, as_of=f"{EV}_qm3", store=st).version()["hash"] == lib2.version()["hash"]
 
 
+def test_same_photos_same_hash(tmp_path, monkeypatch):
+    """Saving the same photos twice (from different processes, into different stores) gives the same record checksums
+    and the same library hash; the gzip header carries the temporary name with the process id (found when an
+    interrupted and resumed run was compared with an uninterrupted one)."""
+    _dirs(tmp_path, monkeypatch)
+    _tba(EV, "2099-03-27", "2099-03-29")
+    files = _files(tmp_path)
+    P = pd.DataFrame({"team": [11, 12], "source": ["read", "matcher"], "frame": [1, 2]})
+    e = np.arange(6, dtype=np.float16).reshape(2, 3)
+    libs = []
+    for pid, root in ((111, tmp_path / "storeA"), (222, tmp_path / "storeB")):
+        monkeypatch.setattr(IL.os, "getpid", lambda pid=pid: pid)
+        st = IL.Store(EV, "mX", root=root)
+        rec = st.write(f"{EV}_qm1", P, e, {"reader_ran": True})
+        libs.append((rec, IL.Library(EV, files, as_of=f"{EV}_qm2", store=st).version()["hash"]))
+    (ra, ha), (rb, hb) = libs
+    assert (tmp_path / "storeA").exists() and (tmp_path / "storeB").exists()
+    assert ra["csv_sha"] == rb["csv_sha"] and ra["emb_sha"] == rb["emb_sha"] and ha == hb
+
+
 def test_library_self_max_keeps_newest(tmp_path, monkeypatch):
     _dirs(tmp_path, monkeypatch)
     files = _files(tmp_path)
