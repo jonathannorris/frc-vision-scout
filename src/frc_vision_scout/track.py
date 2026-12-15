@@ -732,11 +732,17 @@ def merge_auto_reads(auto_reads: list[dict], read_team: dict, hand_log: dict, tr
 
 
 def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
-        auto_identity: bool | None = None, position_offset: float | None = None) -> dict:
+        auto_identity: bool | None = None, position_offset: float | None = None,
+        identity_source: str | None = None) -> dict:
     """auto_identity: use automatic team reads (identity.py) besides bumper_reads.json; None = the
     FRC_IDENTITY_AUTO environment variable (off when unset).
     position_offset: metres each detection is moved away from the camera (see POSITION_OFFSET_M); None = the
-    FRC_POSITION_OFFSET_M setting, 0 = off."""
+    FRC_POSITION_OFFSET_M setting, 0 = off.
+    identity_source (with auto_identity): "reader" (None, the default) = the reader's auto_reads.json, as before;
+    "matcher" = the matcher's match_reads.json (matcher first, identity_match.py): its reads label tracklets like
+    automatic reads, slots they name get named_by "matcher", and there is no vote fill (no scores file)."""
+    if identity_source not in (None, "reader", "matcher"):
+        raise ValueError(f"identity_source must be reader or matcher, not {identity_source!r}")
     if position_offset is None:
         position_offset = position_offset_m()
     if auto_identity is None:
@@ -796,7 +802,19 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     log["bumper_reads"] = read_log
     auto = None
     read_source = None
-    if auto_identity:
+    if auto_identity and identity_source == "matcher":
+        from .identity_match import MATCH_READS_FILE, load_match_reads
+
+        auto = load_match_reads(match_id)
+        if auto is None:
+            raise FileNotFoundError(f"{match_id}: identity_source matcher but no {MATCH_READS_FILE} (match_decide not run)")
+        read_team, read_source, alog = merge_auto_reads(auto["reads"], read_team, read_log, tracks, d, teams)
+        alog["file"] = _rel_project(Path(auto["file"]), PROJECT_ROOT)
+        alog["settings"] = auto["settings"]
+        alog["source"] = "matcher"
+        log["auto_reads"] = alog
+        print(f"matcher reads: {len(auto['reads'])} -> {alog['auto_tracklets_used']} tracklets labelled", flush=True)
+    elif auto_identity:
         from .identity import load_auto
 
         auto = load_auto(match_id)
@@ -1048,7 +1066,8 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
                                                              "(see identity.json)")
         rep["identity"]["automatic"] = auto_summary
     rep["reproducibility"] = reproducibility(match_id, od / "tracks.csv", extra=auto is not None,
-                                             setting=f"position_offset_m={position_offset:g}" if position_offset else "")
+                                             setting=f"position_offset_m={position_offset:g}" if position_offset else "",
+                                             source=(auto or {}).get("source") or "reader")
     rep["pipeline_log"] = log
     rep["runtime_s"] = round(time.time() - t_start, 1)
     rep["peak_rss_mb"] = _peak_rss_mb()
@@ -1082,7 +1101,8 @@ def _rel_project(p: Path, root: Path) -> str:
         return str(p)
 
 
-def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, setting: str = "") -> dict:
+def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, setting: str = "",
+                    source: str = "reader") -> dict:
     """Fingerprint of this run: sha256 of the tracker code + every input file, and of tracks.csv.
     Compared with the previous run's fingerprint (data/work/<match>/track/last_run.json): if code and
     inputs are unchanged, tracks.csv must be byte-identical (the pipeline has no randomness; HiGHS is
@@ -1101,7 +1121,9 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
     files += [od / f for f in ("detections.csv", "calibration.json", "overlay_summary.json",
                                "bumper_reads.json", "identities_override.json")]
     files += [work_dir(match_id, "track") / f for f in ("end_frame.json", "appearance.npz")]
-    if extra:   # automatic identity on (FRC_IDENTITY_AUTO): its code and inputs count too
+    if extra and source == "matcher":   # matcher first: the matcher reads and the code that made them
+        files += [src / "identity_match.py", od / "match_reads.json"]
+    elif extra:   # automatic identity on (FRC_IDENTITY_AUTO): its code and inputs count too
         files += [src / "identity.py", od / "auto_reads.json", od / "auto_read_scores.csv"]
     h = hashlib.sha256()
     for f in files:

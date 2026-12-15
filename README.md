@@ -129,7 +129,10 @@ Honest limits:
   swap tracks where their paths cross. On a nine-match truth set labelled by a Claude agent, 243 of 249 readable
   moments were right. A same-robot appearance matcher was tested in four rounds, finished 12 Dec 2026. Used first,
   with the reader as a fallback, it matched the site's names 98.2% of the time over 158 matches while calling the
-  reader on 28 of them (14 Dec 2026). It is not in the pipeline ([docs/identity.md](docs/identity.md)).
+  reader on 28 of them (14 Dec 2026). It is in the batch runner behind a setting that is off by default
+  (`--identity --identity-mode matcher_first`, `FRC_IDENTITY_MODE`; settings in
+  [docs/pipeline.md](docs/pipeline.md#matcher-first-reader-as-fallback---identity-mode-matcher_first-off-by-default));
+  the site is still named by the reader ([docs/identity.md](docs/identity.md)).
 - **Launches**: the software does not see every launch or every pass. On ten labelled matches it saw 31 of 49
   launches; 84 of 99 hub launches it reported were real.
 - **Per-robot fuel** is an estimate with a range. It agrees with Statbotics fuel ratings at 0.94 over 334

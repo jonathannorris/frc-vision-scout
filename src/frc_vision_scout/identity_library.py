@@ -1,0 +1,280 @@
+"""The event photo library of "matcher first" (identity_match.py): what the matcher compares each robot with.
+
+Two parts:
+  base   photos of EARLIER events, already embedded with the matcher in use (FRC_MATCHER_BASE_LIBRARY: library.csv with
+         team, event, alliance per row, and library.npz "e" in the same order; experiment 22 made these from the
+         published robot photo library). Only events that ended before this event began are used (TBA cache dates,
+         data/tba/event__<event>.json; FRC_MATCHER_EARLIER_EVENTS overrides the list).
+  own    this event's own photos, added after each match (library_update), kept in a store per event and per matcher
+         model: <FRC_MATCHER_LIBRARY, default data/work/library_match>/<event>/<model id>/matches/<match>.csv.gz
+         (+ .npy embeddings in the same row order, + .json record). One file set per match: a re-run of a match
+         replaces its own photos and nothing else.
+
+Order matters: the decision for match X uses the own photos of the matches BEFORE X in schedule order that are in the
+store, never its own or later ones ("photos as of X"), so a re-run of one match is reproducible. The newest SELF_MAX
+own photos per team are used, base photos all (same alliance colour preferred). A team's prototype is the sum of its
+photo embeddings. Store records carry the model id; photos of another model are never mixed in (another folder).
+
+Own-photo rules (experiment 28's d28.library_update, unchanged):
+  reader ran   gate-passed crops on a final-track slot whose team has a confident read (margin >= 10) on the same slot
+               within 2 s (source "read")
+  reader off   gate-passed crops of a stretch whose every answer is the same team with slot margin >= TAU (source
+               "matcher": the library then grows from the matcher's own answers; the source is kept so such photos
+               can be dropped later)
+  At most PER_MATCH photos per team and match, evenly spread over the match.
+The library is not the site's training-page library and must never be published as approved photos.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import config as cfg
+
+FPS = 30
+STORE_ENV = "FRC_MATCHER_LIBRARY"
+
+
+def store_root() -> Path:
+    v = os.environ.get(STORE_ENV, "").strip()
+    return Path(v) if v else cfg.WORK_DIR / "library_match"
+
+
+def order_key(m: str) -> tuple:
+    """Schedule order within an event (the batch's own ordering: quals, then playoffs)."""
+    from .batch import match_order_key
+
+    return match_order_key(m)
+
+
+def is_qual(m: str) -> bool:
+    return "_qm" in m
+
+
+def _event_dates(ek: str) -> tuple[str | None, str | None]:
+    for name in (f"event__{ek}.json",):
+        try:
+            d = json.loads((cfg.DATA_DIR / "tba" / name).read_text())
+        except (OSError, ValueError):
+            continue
+        d = d.get("data", d) if isinstance(d, dict) else d
+        if isinstance(d, dict):
+            return d.get("start_date"), d.get("end_date")
+    return None, None
+
+
+def earlier_events(ev: str, candidates) -> set:
+    """Events among `candidates` that ended before `ev` began (TBA cache dates). FRC_MATCHER_EARLIER_EVENTS (comma
+    list) overrides. An event without cached dates is never counted as earlier."""
+    v = os.environ.get("FRC_MATCHER_EARLIER_EVENTS", "").strip()
+    if v:
+        return {x.strip() for x in v.split(",") if x.strip()}
+    start, _ = _event_dates(ev)
+    out = set()
+    if not start:
+        return out
+    for e in set(candidates):
+        if e == ev:
+            continue
+        _, end = _event_dates(e)
+        if end and end < start:
+            out.add(e)
+    return out
+
+
+class Store:
+    """The own-photo store of one event and one matcher model."""
+
+    def __init__(self, ev: str, model_id: str, root: Path | None = None):
+        self.ev, self.model_id = ev, model_id
+        self.dir = (root or store_root()) / ev / model_id / "matches"
+
+    def matches(self) -> list[str]:
+        """Matches with a record, in schedule order."""
+        if not self.dir.exists():
+            return []
+        return sorted((p.name[:-5] for p in self.dir.glob("*.json") if not p.name.startswith(".")), key=order_key)
+
+    def record(self, m: str) -> dict | None:
+        p = self.dir / f"{m}.json"
+        return json.loads(p.read_text()) if p.exists() else None
+
+    def load(self, m: str) -> tuple[pd.DataFrame, np.ndarray]:
+        P = pd.read_csv(self.dir / f"{m}.csv.gz")
+        e = np.load(self.dir / f"{m}.npy")
+        return P, e
+
+    def write(self, m: str, P: pd.DataFrame, e: np.ndarray, rec: dict) -> dict:
+        """Replace m's photos (atomic per file; the .json record last, so a record always has its photos)."""
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.dir / f".{m}.tmp-{os.getpid()}"
+        P.to_csv(f"{tmp}.csv.gz", index=False, compression={"method": "gzip", "mtime": 0})
+        os.replace(f"{tmp}.csv.gz", self.dir / f"{m}.csv.gz")
+        with open(f"{tmp}.npy", "wb") as fh:
+            np.save(fh, e)
+        os.replace(f"{tmp}.npy", self.dir / f"{m}.npy")
+        rec = {**rec, "match": m, "event": self.ev, "model_id": self.model_id, "photos": int(len(P)),
+               "csv_sha": _sha(self.dir / f"{m}.csv.gz"), "emb_sha": _sha(self.dir / f"{m}.npy"),
+               "written_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        (self.dir / f".{m}.json.tmp").write_text(json.dumps(rec, indent=1, default=str))
+        os.replace(self.dir / f".{m}.json.tmp", self.dir / f"{m}.json")
+        return rec
+
+    def before(self, m: str) -> list[str]:
+        k = order_key(m)
+        return [x for x in self.matches() if order_key(x) < k]
+
+    def seed_index(self, m: str) -> int | None:
+        """1 + the number of this event's qualification matches before m that have a record; None for a playoff."""
+        if not is_qual(m):
+            return None
+        return 1 + sum(1 for x in self.before(m) if is_qual(x))
+
+
+def _sha(p: Path) -> str:
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()[:16]
+
+
+class Library:
+    """Base photos (earlier events) + own photos as of match `as_of` (store matches before it)."""
+
+    def __init__(self, ev: str, files: dict, as_of: str | None = None, self_max: int = 40, store: Store | None = None):
+        self.ev = ev
+        self.model_id = files["model_id"]
+        self.self_max = self_max
+        bp = Path(files["base_library"])
+        self.G = pd.read_csv(bp / "library.csv")
+        self.e = np.load(bp / "library.npz")["e"].astype(np.float32)
+        self.G["team"] = self.G.team.astype(int)
+        self.allowed = earlier_events(ev, self.G.event.unique())
+        self.base_sha = files.get("base_library_sha")
+        self.own: dict[int, list] = {}   # team -> [(match, source, embedding)] in schedule order
+        self.store = store or Store(ev, self.model_id)
+        self.used: list[tuple[str, str | None]] = []
+        if as_of is not None:
+            for x in self.store.before(as_of):
+                P, e = self.store.load(x)
+                self.add(x, P, e)
+                rec = self.store.record(x) or {}
+                self.used.append((x, f"{rec.get('csv_sha')}/{rec.get('emb_sha')}"))
+
+    def base(self, team, alliance):
+        g = self.G[(self.G.team == team) & self.G.event.isin(self.allowed)]
+        if not len(g):
+            return None, 0
+        sc = g[g.alliance == alliance]
+        g = sc if len(sc) else g
+        return self.e[g.index.to_numpy()].sum(0), len(g)
+
+    def proto(self, team, alliance):
+        v, n = self.base(team, alliance)
+        own = self.own.get(team, [])[-self.self_max:]
+        if own:
+            sv = np.sum([e for _, _, e in own], 0)
+            v = sv if v is None else v + sv
+        return v, n, len(own)
+
+    def add(self, m, P: pd.DataFrame, e: np.ndarray):
+        """P: this match's photos (team, source, ...) with e[i] the embedding of row i; appended in row order."""
+        e = np.asarray(e, np.float32)
+        for i, r in enumerate(P.itertuples()):
+            self.own.setdefault(int(r.team), []).append((m, r.source, e[i]))
+
+    def version(self) -> dict:
+        """What this library holds, for the decision record: a hash of the base and the own matches used."""
+        h = hashlib.sha256(f"{self.model_id};{self.base_sha};{sorted(self.allowed)};".encode())
+        for x, sha in self.used:
+            h.update(f"{x}:{sha};".encode())
+        own = sum(len(v) for v in self.own.values())
+        return {"hash": h.hexdigest()[:16], "model_id": self.model_id, "base_events": sorted(self.allowed),
+                "own_matches": len(self.used), "own_photos": int(own),
+                "own_last_match": self.used[-1][0] if self.used else None}
+
+
+def spread(idx, k):
+    if len(idx) <= k:
+        return list(idx)
+    pos = np.linspace(0, len(idx) - 1, k).round().astype(int)
+    return [idx[i] for i in pos]
+
+
+def iou1(a, b):
+    ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    i = ix * iy
+    return i / max(1e-9, (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
+
+
+def box_slot(Tf, frame, box, thr=0.5):
+    g = Tf.get(frame)
+    if g is None:
+        return None
+    best, bs = 0.0, None
+    for q in g.itertuples():
+        v = iou1(box, (q.x0, q.y0, q.x1, q.y1))
+        if v > best:
+            best, bs = v, q.slot
+    return bs if best >= thr else None
+
+
+def library_update(m: str, store: Store, reader_ran: bool, per_match: int = 10, extra: dict | None = None) -> dict:
+    """This match's own photos for later matches (module docstring), written to the store. reader_ran: the final
+    tracks (data/out/<m>/tracks.csv, identities.json) and reads (auto_reads.json) come from the reader path."""
+    from .identity_match import match_dir, pass_tracks_path
+
+    md = match_dir(m)
+    od = cfg.out_dir(m)
+    C = pd.read_csv(md / "crops.csv.gz")
+    e = np.load(md / "emb.npz")["e"]
+    T0 = pd.read_csv(pass_tracks_path(m, "track_noreads"), low_memory=False, usecols=["frame", "slot", "x_m", "y_m"])
+    pos = T0.set_index(["slot", "frame"])
+    rows = []
+    if reader_ran:
+        T = pd.read_csv(od / "tracks.csv", low_memory=False)
+        ids = json.loads((od / "identities.json").read_text())
+        team_of = {s: v.get("team") for s, v in ids.items() if not s.startswith("_") and isinstance(v, dict)}
+        Tb = T[T.x0.notna() & T.slot.notna()]
+        Tf = {f: g for f, g in Tb.groupby("frame")}
+        reads = json.loads((od / "auto_reads.json").read_text()).get("reads", [])
+        backed = {}   # slot -> frames of confident reads agreeing with the slot's team
+        for r in reads:
+            if r.get("margin", 0) < 10 or not r.get("box") or "frame" not in r:
+                continue
+            s = box_slot(Tf, int(r["frame"]), r["box"])
+            if s is not None and team_of.get(s) is not None and int(team_of[s]) == int(r["team"]):
+                backed.setdefault(s, []).append(int(r["frame"]))
+        backed = {s: np.array(sorted(v)) for s, v in backed.items()}
+        for r in C[C.gate_pass].itertuples():
+            s = box_slot(Tf, int(r.frame), (r.x0, r.y0, r.x1, r.y1))
+            if s is None or s not in backed:
+                continue
+            if np.abs(backed[s] - int(r.frame)).min() > 2 * FPS:
+                continue
+            rows.append(dict(crop=r.Index, team=int(team_of[s]), source="read", slot0=r.slot, frame=int(r.frame)))
+    else:
+        labs = {tuple(k.split("|")): v for k, v in json.loads((md / "stretch_labels.json").read_text()).items()}
+        for r in C[C.gate_pass & (C.stretch >= 0)].itertuples():
+            t = labs.get((r.slot, str(int(r.stretch))))
+            if t is None:
+                continue
+            rows.append(dict(crop=r.Index, team=int(t), source="matcher", slot0=r.slot, frame=int(r.frame)))
+    P = pd.DataFrame(rows, columns=["crop", "team", "source", "slot0", "frame"])
+    keep = []
+    for t, g in P.groupby("team"):
+        keep += spread(list(g.sort_values("frame").index), per_match)
+    P = P.loc[sorted(keep)].copy()
+    xy = [pos.loc[(s, f)].to_numpy() if (s, f) in pos.index else (np.nan, np.nan) for s, f in zip(P.slot0, P.frame)]
+    P["x_m"] = [float(a[0]) for a in xy]
+    P["y_m"] = [float(a[1]) for a in xy]
+    P["match"] = m
+    emb = e[P.crop.to_numpy(int)] if len(P) else np.zeros((0, e.shape[1] if e.ndim == 2 else 0), e.dtype)
+    rec = store.write(m, P.reset_index(drop=True), emb, {"source": "read" if reader_ran else "matcher",
+                                                         "candidates": int(len(rows)), **(extra or {})})
+    return {"photos": int(len(P)), "teams": int(P.team.nunique()) if len(P) else 0,
+            "source": "read" if reader_ran else "matcher", "candidates": int(len(rows)), "csv_sha": rec["csv_sha"]}

@@ -77,7 +77,8 @@ FLAG_THIN_ROBOTS = 2     # ... and an alliance with at least this many thinly re
 FLAG_FILL_MARGIN = 5     # a vote fill whose best assignment beats the next by fewer votes than this is flagged
 FLAG_CONFLICT_READS = 2  # a slot carrying at least this many automatic reads of another team is flagged
 NAMED_BY = {"bumper_read": "hand_read", "auto_read": "auto_read", "elimination": "elimination", "fill": "fill",
-            "override": "override", "unassigned": "unassigned", "absent": "absent"}
+            "override": "override", "unassigned": "unassigned", "absent": "absent",
+            "matcher": "matcher"}   # matcher first (identity_match.py): named by the same-robot matcher's reads
 
 
 def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_paths: dict,
@@ -102,8 +103,12 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
     the result also carries "_automatic" (written by track.py to identity.json)."""
     votes, unused = read_votes(match_id, tr, reads)
     src = (auto or {}).get("read_source") or {}
+    # matcher first (auto["source"] == "matcher"): the automatic reads are the matcher's, method "matcher"
+    auto_method = "matcher" if (auto or {}).get("source") == "matcher" else "auto_read"
     absent = absent or {}
     named = ("bumper_read", "auto_read", "absent") if absent else ("bumper_read", "auto_read")
+    if auto_method == "matcher":
+        named += ("matcher",)
     out = {}
     for s in SLOTS:
         if s in absent:
@@ -125,7 +130,7 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
              "conflicting_read_votes": bad}
         if lab:
             hand = [t for t in lab if src.get(t, "hand") == "hand"]
-            o["team"], o["method"] = int(slot_team[s]), ("bumper_read" if hand else "auto_read")
+            o["team"], o["method"] = int(slot_team[s]), ("bumper_read" if hand else auto_method)
             if auto is not None:
                 o["read_labelled_tracklets_hand_auto"] = [len(hand), len(lab) - len(hand)]
         out[s] = o
@@ -190,13 +195,16 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
     teams = load_summary(match_id)["teams"]
     cv = chain_votes(auto.get("scores"), tr, fill_margin)
     av, _ = read_votes(match_id, tr, auto["reads"])
+    # matcher first: no vote fill (there are no scored crops to vote, so a fill would be an arbitrary pick); a slot the
+    # matcher reads do not name stays unassigned and the matcher-first rule calls the reader
+    no_fill = auto.get("source") == "matcher"
     alliances = {}
     for al, pre in (("red", "R"), ("blue", "B")):
         slots = [f"{pre}{i}" for i in (1, 2, 3)]
         cands = [int(t) for t in teams[al]]
         fixed = {s: out[s]["team"] for s in slots if out[s]["team"] is not None}
         fill = None
-        if len(fixed) < 3:
+        if len(fixed) < 3 and not no_fill:
             sc = []
             for p in itertools.permutations(range(3)):
                 if any(cands[p[i]] != fixed[s] for i, s in enumerate(slots) if s in fixed):
@@ -266,7 +274,8 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
                  "unassigned. confident_reads = hand reads + automatic reads (margin >= read_margin) on the slot that "
                  "agree with its team. needs_check: a person should look at the alliance (identity_sheet, crops)."),
         "automatic_reads": {"file": auto.get("file"), "model": auto.get("model"), "n_reads": len(auto["reads"]),
-                            "read_margin": st.get("read_margin_used"), "fill_margin": fill_margin},
+                            "read_margin": st.get("read_margin_used"), "fill_margin": fill_margin,
+                            **({"source": "matcher", "vote_fill": "off (matcher reads)"} if no_fill else {})},
         "flag_rule": (f"alliance flagged when >= {FLAG_THIN_ROBOTS} robots have < {FLAG_MIN_READS} confident reads, "
                       f"or a slot is named by elimination / fill (or unassigned), or the fill margin is < "
                       f"{FLAG_FILL_MARGIN} votes, or a slot carries >= {FLAG_CONFLICT_READS} automatic reads of "

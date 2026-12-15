@@ -717,6 +717,83 @@ Measured on the batch PC (AMD RX 9070 XT, 16 GB of memory, experiment 37, the 18
   the tracker pass gives the same `tracks.csv` in a plain process and in one that has loaded the card and the
   detector (3 matches). Two GPU processes were not compared (stopped before any match finished).
 
+### Matcher first, reader as fallback (`--identity-mode matcher_first`, off by default)
+
+With `--identity` the batch names robots with the bumper-number reader on every match. `--identity-mode
+matcher_first` (or `FRC_IDENTITY_MODE=matcher_first`) names them with the same-robot matcher instead and calls the
+reader only when a fixed rule says the matcher's answer is not good enough ([identity.md](identity.md#matcher-first-in-the-package-experiment-44-14-dec-2026)).
+The default, `reader`, is the batch as before, file for file. The mode does nothing without `--identity`.
+
+```sh
+export FRC_MATCHER_MODEL=<folder of a trained matcher run>          # config.json + checkpoint
+export FRC_MATCHER_BASE_LIBRARY=<folder with library.csv + library.npz>   # earlier events' photos, embedded with it
+uv run python -m frc_vision_scout.batch run 2026onbar --identity --identity-mode matcher_first
+```
+
+Stages of a match with matcher first, after `detect`:
+
+| Stage | Where | What |
+|---|---|---|
+| `track_noreads` | CPU worker | The tracker with no automatic reads (hand reads still count). Its tracks are where the matcher looks. |
+| `match` | GPU process | Crops twice a second on those tracks, the matcher's embedding, the "robot clearly in the box" gate, track stretches. |
+| `match_decide` | main process, in schedule order | Each stretch against the event's photo library as it stood after every earlier match of the event; confident answers (slot margin at least 0.10) become matcher reads in `data/out/<match>/match_reads.json`. Also decided here: the reasons known before the next pass (seed, failed step, short-handed alliance seen by the detector). |
+| `track_matched` | CPU worker | The tracker with the matcher reads as constraints and no vote fill; slots get `named_by: matcher`. Skipped when a reason above already calls the reader. |
+| `identify` | GPU process | Only when the rule fires (status `skipped` otherwise): the reader as with `--identity`, its end views tied to its own tracker pre-pass. |
+| `track` | CPU worker | Rule fired: the tracker with the reader's reads, as today. Rule not fired: the `track_matched` pass is the final track (its files are the published ones). |
+
+Then the match's own photos go into the event's library (main process, `data/work/library_match/<event>/<model>/`)
+and `shots`, `fuel`, `figures`, `export`, `trim` run as usual.
+
+- **The rule** (frozen in experiment 28, unchanged): the reader runs when the match is among the event's first 10
+  qualification matches (counted from the library store, not the command line), a slot has no team after the
+  matcher pass, a slot's team is backed by confident matcher answers for under half its time, confident answers
+  name another team for at least 5 robot-seconds and 10% of the slot's answers, the detector sees a short-handed
+  alliance (or the no-show rule emptied or flagged one), or a matcher step failed. `data/work/<match>/matcher/rule.json`
+  records the decision, per slot cover and disagreement.
+- **Order.** `match_decide` of a match waits until every earlier match of its event in the same run has added its
+  photos (or stopped). Matches not in the run are not waited for: their photos count only if they are already in the
+  store. A re-run of an early match does not re-run later ones; each decision records the library version it used
+  (`decision.json` `library.hash`). One event should be run by one machine at a time.
+- **Failures.** A failed `track_noreads`, `match`, `match_decide` or `track_matched` sends the match to the reader
+  (reason `failed`); it is never a `failed:` verdict by itself. The next run retries the step.
+- **Files.** Matcher answers stay apart from the reader's: `match_reads.json` (matcher) and `auto_reads.json` (reader
+  only). Everything else is under `data/work/<match>/matcher/`: the no-reads pass (`track_noreads/`), crops and
+  embeddings, `decide.csv.gz`, `decision.json`, `stretch_labels.json`, the matcher-named pass (`track_matched/`) and
+  `rule.json`. When the rule did not fire, `identity.json` carries the rule's result (no alliance flagged by it; the
+  number-read flag rule's reasons are kept as `reasons_number_read_rule`) and a `matcher_first` block.
+- **Verdicts.** `ok_matcher_identity` (rule not fired; flags give the lowest slot cover per alliance, e.g.
+  `matcher: lowest cover 0.71 (B2)`), else `ok_auto_identity` / `needs_identity_check` with `reader called: <why>`
+  as a flag. `batch status` adds "reader called on K of N matches (after the seed matches: k of n)". `status.csv`
+  gains `reader_called`, `reader_reasons`, `seed_index`, `matcher_reads`, `library_hash`; `named_by` letter `M`.
+- **Back to the reader** for a match: `batch run ... --identity --identity-mode reader --from identify` (the matcher
+  records are set aside under `info.matcher_first_before`).
+- **GPU queue**: identify (and its end views) first, then `match`, then detection, first come first served within
+  a kind. `FRC_BATCH_PRETRACK_CPU=1` splits identify on fallback matches as usual.
+
+Settings (environment):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `FRC_IDENTITY_MODE` / `--identity-mode` | `reader` | `matcher_first` turns the steps above on |
+| `FRC_MATCHER_MODEL` | none (required) | folder of a trained matcher run (`config.json` + checkpoint) |
+| `FRC_MATCHER_CKPT` | `config.json` `ckpt`, else the step experiment 28 chose | checkpoint file in that folder |
+| `FRC_MATCHER_GATE` | `<model folder>/gate_model.npz` | the gate |
+| `FRC_MATCHER_BASE_LIBRARY` | none (required) | earlier events' photos embedded with this model |
+| `FRC_MATCHER_EARLIER_EVENTS` | events that ended before this one began (TBA cache dates) | which base photos count |
+| `FRC_MATCHER_LIBRARY` | `data/work/library_match` | the event photo store |
+| `FRC_MATCHER_SEED` / `--seed-matches` | 10 | qualification matches always read per event |
+| `FRC_MATCHER_TAU` | 0.10 | confident slot margin (also for the library's own photos) |
+| `FRC_MATCHER_COVER_MIN`, `_DISAGREE_S`, `_DISAGREE_SHARE` | 0.50, 5, 0.10 | rule thresholds |
+| `FRC_MATCHER_RATE` | 2 | crops per second |
+| `FRC_MATCHER_PER_MATCH`, `_SELF_MAX` | 10, 40 | own photos per team per match, newest used per team |
+| `FRC_MATCHER_DEVICE` | `auto` | card if there is one, else CPU |
+
+Model and library: no shared matcher has been checked on events it did not train on. The runs so far used one of
+experiment 19's two trained runs (`r4d_base_onwin`, which left Windsor out of training, or `r4d_base_onbar`, which
+left Barrie out) with the base library experiment 22 embedded with the same run. **A new event today** would use
+one of those two runs and its library, limited to earlier events by date; how well that works on robots the
+matcher never saw is not measured. The weights are model files outside the repository.
+
 ### Calibration in the batch
 
 - A calibrated match of the same event is reused when its check passes (hub tags within 2 px, image shift under
