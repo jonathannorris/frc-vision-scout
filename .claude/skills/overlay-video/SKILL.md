@@ -19,6 +19,8 @@ it is. It needs numpy, Pillow and ffmpeg only. Background and results are in `ex
   held, never remove someone else's lock. `pc/overlay_lock_batch.sh` does the waiting, taking and releasing.
 - **Videos go to the NAS, never into the repo.** Never overwrite a file already on the NAS: a redraw gets a new folder
   or tag.
+- **1080p only.** The owner's choice (15 December 2026): one video a match at the broadcast's own size, no smaller
+  copy. `data_overlay.py --small` still exists; do not use it unless asked.
 - **Draw from the current export.** If the data was changed after the videos were made (a rule fix, a rerun), the
   videos are stale: redraw, and say which export each video used.
 - The marks repeat the pipeline's labels, right or wrong. A wrong label seen in the video is a pipeline finding to
@@ -55,14 +57,13 @@ ssh steammachine 'systemd-run --user --collect --unit=synth-overlay ~/frc-synth/
     "<event video folder on the NAS>" <output folder under synthetic_20261212> <file tag> <match> <match> ...'
 ```
 
-For each match it writes `<tag>_<match>_1080p.mp4` (105 to 132 MB) and `<tag>_<match>_720p.mp4` (22 to 26 MB, small
-enough to send to a phone), copies both to `FRC Match Tracker Data/synthetic_20261212/<output folder>/` on the NAS,
-compares md5 and removes the PC's copy. Progress is in `~/frc-synth/overlay/batch.log` and `lock.log`. One match by
+For each match it writes `<tag>_<match>_1080p.mp4` (105 to 132 MB), copies it to
+`FRC Match Tracker Data/synthetic_20261212/<output folder>/` on the NAS, compares md5 and removes the PC's copy. Progress is in `~/frc-synth/overlay/batch.log` and `lock.log`. One match by
 hand:
 
 ```bash
 nice -n 19 ~/frc-train/venv/bin/python data_overlay.py --data data_<match> --video <match video> --launches \
-    --out-video out/<tag>_<match>_1080p.mp4 --small out/<tag>_<match>_720p.mp4
+    --out-video out/<tag>_<match>_1080p.mp4
 ```
 
 A `.webm` match video works the same way (the batch script falls back to it).
@@ -77,14 +78,14 @@ A `.webm` match video works the same way (the batch script falls back to it).
 
 ## 4. Publish and write up
 
-1. Send the 720p copies to the owner.
-2. Upload both sizes to the public share bucket as `overlay_<match>_<what>_<size>.mp4` and check each link answers
+1. Upload each video to the public share bucket as `overlay_<match>_<what>_1080p.mp4` and check each link answers
    with the file's size (the owner asked for overlay videos to be uploaded on 15 December 2026; the bucket is public
    and these show the real broadcast picture):
    `wrangler r2 object put frc-share-clips/<name>.mp4 --file <path> --content-type video/mp4 --remote`
-3. Add the rows to `experiments/synthetic/VIDEOS.md`, then run `uv run python experiments/synthetic/videos_html.py`.
+2. Add the rows to `experiments/synthetic/VIDEOS.md`, then run `uv run python experiments/synthetic/videos_html.py`.
    It rewrites the table on the overlay page (`experiments/synthetic/overlay_page.html`, the artifact "Tracker
    overlay videos") and the list on the explainer page (`explainer.html`). Republish both artifacts, each from its
    own file as `index.html`.
+3. Give the owner the links (the files are too large to send to a phone).
 4. Record what was drawn, from which export, and what was not checked in `experiments/synthetic/README.md`. Commit
    the files under `experiments/synthetic/` that changed and push.

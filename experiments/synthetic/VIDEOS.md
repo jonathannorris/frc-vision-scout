@@ -19,47 +19,35 @@ video).
 Until 15 December only purely simulated video went here, and anything showing the real broadcast picture stayed on
 the NAS. That day the owner asked for the overlay videos to go up as well ("upload the overlay videos to R2 and add
 all to the artifact", then "uploading all the videos"), so videos with the real broadcast picture are now on the
-bucket too. The same list, with links, is on the explainer page.
+bucket too. The same list, with links, is on the explainer page, and the overlay videos have a page of their own.
+
+Overlay videos are 1080p only from 15 December (the owner: "just do 1080p from now on, you can remove the 720p
+ones"). The 720p copies had been made to fit the 30 MB limit on files sent to a phone; they were taken off the bucket
+and the lists that day, and their names stay retired.
 
 ## Recorded data drawn on real match video: team 610 at the provincial championship (2026oncmp2)
 
 The pipeline's recorded data for a match, drawn on that match's own broadcast video by `data_overlay.py`. These show
 the real broadcast picture. Every video has each robot's box, team number, speed in ft/s and the last 1.5 seconds of
-its track; the ones with marks also show a robot shooting at its hub (yellow) or passing (green) and draw each
-detected launch as a line. Each is the whole match video (3 min 10 s to 3 min 38 s, 5,719 to 6,535 frames).
+its track, and a robot shooting at its hub (yellow) or passing (green), with each detected launch drawn as a line.
+Each is the whole match video (3 min 10 s to 3 min 38 s, 5,719 to 6,535 frames).
 
 | Date | Match | What | Size | File | MB |
 |---|---|---|---|---|---|
 | 15 Dec | Playoff match 9 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_sf9m1_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_v2_1080p.mp4) | 124.8 |
-| 15 Dec | Playoff match 9 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_sf9m1_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_v2_720p.mp4) | 23.4 |
 | 15 Dec | Playoff match 6 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_sf6m1_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_v2_1080p.mp4) | 131.9 |
-| 15 Dec | Playoff match 6 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_sf6m1_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_v2_720p.mp4) | 23.3 |
 | 15 Dec | Playoff match 4 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_sf4m1_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_v2_1080p.mp4) | 124.7 |
-| 15 Dec | Playoff match 4 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_sf4m1_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_v2_720p.mp4) | 23.5 |
 | 15 Dec | Qualification 96 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm96_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_v2_1080p.mp4) | 130.1 |
-| 15 Dec | Qualification 96 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm96_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_v2_720p.mp4) | 25.4 |
 | 15 Dec | Qualification 85 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm85_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_v2_1080p.mp4) | 121.6 |
-| 15 Dec | Qualification 85 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm85_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_v2_720p.mp4) | 25.6 |
 | 15 Dec | Qualification 75 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm75_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v2_1080p.mp4) | 123.9 |
-| 15 Dec | Qualification 75 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm75_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v2_720p.mp4) | 23.4 |
 | 15 Dec | Qualification 67 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm67_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_v2_1080p.mp4) | 106.9 |
-| 15 Dec | Qualification 67 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm67_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_v2_720p.mp4) | 23.4 |
 | 15 Dec | Qualification 59 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm59_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_v2_1080p.mp4) | 116.9 |
-| 15 Dec | Qualification 59 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm59_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_v2_720p.mp4) | 23.2 |
 | 15 Dec | Qualification 53 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm53_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_v2_1080p.mp4) | 110.0 |
-| 15 Dec | Qualification 53 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm53_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_v2_720p.mp4) | 23.6 |
 | 15 Dec | Qualification 46 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm46_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_v2_1080p.mp4) | 114.5 |
-| 15 Dec | Qualification 46 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm46_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_v2_720p.mp4) | 25.4 |
 | 15 Dec | Qualification 41 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm41_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_v2_1080p.mp4) | 113.0 |
-| 15 Dec | Qualification 41 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm41_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_v2_720p.mp4) | 25.7 |
 | 15 Dec | Qualification 29 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm29_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v2_1080p.mp4) | 116.9 |
-| 15 Dec | Qualification 29 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm29_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v2_720p.mp4) | 25.8 |
 | 15 Dec | Qualification 13 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm13_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v2_1080p.mp4) | 105.1 |
-| 15 Dec | Qualification 13 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm13_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v2_720p.mp4) | 23.7 |
 | 15 Dec | Qualification 8 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm8_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v2_1080p.mp4) | 114.3 |
-| 15 Dec | Qualification 8 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm8_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v2_720p.mp4) | 23.4 |
-| 14 Dec | Qualification 75 | Tracks only, no launch marks, boxes not smoothed | 1920 x 1080 | [overlay_2026oncmp2_qm75_tracks_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_tracks_1080p.mp4) | 121.8 |
-| 14 Dec | Qualification 75 | Tracks only, no launch marks, boxes not smoothed | 1280 x 720 | [overlay_2026oncmp2_qm75_tracks_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_tracks_720p.mp4) | 23.4 |
 
 ## Whole match: 2026oncmp2_qm75 (2 min 45 s, 4,943 frames, 30 frames a second)
 
@@ -131,3 +119,14 @@ detected launch as a line. Each is the whole match video (3 min 10 s to 3 min 38
 - Two earlier drafts of the tracks-only overlay of qualification 75 (`overlay_2026oncmp2_qm75_*.mp4` and
   `tracks_2026oncmp2_qm75_*.mp4` in `overlay_qm75/` on the NAS), replaced by the tracks-only video above.
 - Test snippets of 3 and 12 frames (`bview1/render_t4`, `bview2/render_s1`): under half a second each.
+
+## On the bucket, not shown on the pages
+
+The owner asked on 15 December to "hide the old qm 75 one". These stay on the bucket so a link someone already has
+keeps working, and are left off the explainer page and the overlay page (`videos_html.py` reads nothing below
+"Not uploaded").
+
+| Date | Match | What | Size | File | MB |
+|---|---|---|---|---|---|
+| 14 Dec | Qualification 75 | Tracks only, no launch marks, boxes not smoothed | 1920 x 1080 | [overlay_2026oncmp2_qm75_tracks_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_tracks_1080p.mp4) | 121.8 |
+| 15 Dec | Qualification 75 | Shooting and passing marks, 720p copy: kept because its link was in a message drafted for sharing | 1280 x 720 | [overlay_2026oncmp2_qm75_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v2_720p.mp4) | 23.4 |

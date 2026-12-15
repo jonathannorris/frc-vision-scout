@@ -84,8 +84,9 @@ def match_order(label: str):
 
 
 def render_overlays(md: str) -> str:
-    """The overlay page's table: one row a match and kind, in match order, the phone-sized copy first."""
-    o = ['    <table>\n      <thead><tr><th>Match</th><th>Drawn</th><th>Watch</th></tr></thead>\n      <tbody>']
+    """The overlay page's table: one row a match and kind, in match order. The "Drawn" column is left out when
+    every row would say the same thing; a row with one video gets a plain "Watch" link, one with several a link a size."""
+    out = []
     for head, _, cols, rows in sections(md):
         if "Match" not in cols:
             continue
@@ -97,10 +98,13 @@ def render_overlays(md: str) -> str:
             links = []
             for r in sorted(rs, key=lambda r: int(r[ix["Size"]].split(" x ")[0])):
                 m = LINK.search(r[ix["File"]])
-                size = r[ix["Size"]].split(" x ")[-1] + "p"
-                links.append(f'<a href="{m.group(2)}">{size}</a> <small>{float(r[ix["MB"]]):.0f} MB</small>')
-            drawn = what.split(",")[0]
-            o.append(f"        <tr><td>{text(match)}</td><td>{text(drawn)}</td><td>{' &nbsp; '.join(links)}</td></tr>")
+                word = "Watch" if len(rs) == 1 else r[ix["Size"]].split(" x ")[-1] + "p"
+                links.append(f'<a href="{m.group(2)}">{word}</a> <small>{float(r[ix["MB"]]):.0f} MB</small>')
+            out.append((match, what.split(",")[0], " &nbsp; ".join(links)))
+    kinds = len({d for _, d, _ in out}) > 1
+    o = ["    <table>\n      <thead><tr><th>Match</th>" + ("<th>Drawn</th>" if kinds else "") + "<th>Video</th></tr></thead>\n      <tbody>"]
+    for match, drawn, links in out:
+        o.append(f"        <tr><td>{text(match)}</td>" + (f"<td>{text(drawn)}</td>" if kinds else "") + f"<td>{links}</td></tr>")
     o.append("      </tbody>\n    </table>")
     return "\n".join(o)
 

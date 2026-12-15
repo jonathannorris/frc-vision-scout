@@ -1,6 +1,7 @@
 #!/bin/bash
 # On the home PC (processor only, low priority, one match at a time): draw the 2D data overlay for a list of matches.
-# Each finished pair is copied to the NAS, compared by md5 and removed from the PC.
+# Each finished video (1080p only, the owner's choice of 15 December 2026) is copied to the NAS, compared by md5
+# and removed from the PC.
 #   overlay_batch.sh <event video folder on the NAS> <NAS output folder under synthetic_20261212> <file tag> <match> ...
 # Expects, in ~/frc-synth/overlay: data_overlay.py and one folder data_<match> per match holding the dashboard's
 # frames.json and meta.json. The two runs of 15 December 2026 used this with fixed folder names.
@@ -14,11 +15,11 @@ for M in "$@"; do
   V="$VID/$M.mp4"; [ -f "$V" ] || V="$VID/$M.webm"
   echo "$M start $(date +%T)" >> batch.log
   nice -n 19 ~/frc-train/venv/bin/python data_overlay.py --data "data_$M" --video "$V" --launches \
-      --out-video "out/${TAG}_${M}_1080p.mp4" --small "out/${TAG}_${M}_720p.mp4" > "run_$M.log" 2>&1
+      --out-video "out/${TAG}_${M}_1080p.mp4" > "run_$M.log" 2>&1
   rc=$?
   echo "$M exit $rc $(tail -1 run_$M.log)" >> batch.log
   [ $rc -eq 0 ] || continue
-  for f in "${TAG}_${M}_1080p.mp4" "${TAG}_${M}_720p.mp4"; do
+  for f in "${TAG}_${M}_1080p.mp4"; do
     if [ -e "$DST/$f" ]; then echo "$M $f already on the NAS, kept here" >> batch.log; continue; fi
     cp "out/$f" "$DST/$f"
     a=$(md5sum < "out/$f"); b=$(md5sum < "$DST/$f")
