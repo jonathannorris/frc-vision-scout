@@ -823,7 +823,11 @@ def check_robots_on_field(cam: Camera, uv, conf=None, red=None, frame=None, fps:
     x, y = g[:, 0], g[:, 1]
     ok = np.isfinite(x) & np.isfinite(y)
     w = lim["wall_m"]
-    at_wall = ~ok | (x < w) | (x > FIELD_LENGTH - w) | (y < w) | (y > FIELD_WIDTH + lim["near_beyond_m"])
+    if cam.center[1] >= G.CENTER_Y:   # the usual side (every Ontario camera): far guardrail y = 0, near y = FIELD_WIDTH
+        at_wall = ~ok | (x < w) | (x > FIELD_LENGTH - w) | (y < w) | (y > FIELD_WIDTH + lim["near_beyond_m"])
+    else:   # a camera on the other long side (2026 Championship): the guardrails' roles swap
+        at_wall = ~ok | (x < w) | (x > FIELD_LENGTH - w) | (y > FIELD_WIDTH - w) | (y < -lim["near_beyond_m"])
+        num["camera_side"] = "other (y < field centre): far guardrail y = FIELD_WIDTH"
     num["wall_share"] = round(float(at_wall.mean()), 4)
     probs = []
     if at_wall.mean() > lim["max_wall_share"]:

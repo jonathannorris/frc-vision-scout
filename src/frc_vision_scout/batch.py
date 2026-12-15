@@ -453,7 +453,44 @@ FIELD_FRAME_SHARE_MIN = 0.8 # share of sampled frames that must show the field c
 
 
 def recognise_layout(m: str, raw: list, split_ok: bool):
-    """The known broadcast layout these sampled raw frames are drawn in (layout.py), or None, with the evidence.
+    """The known broadcast layout these sampled raw frames are drawn in (layout.py), or None, with the evidence:
+    recognise_window_layout() first (the layouts of experiment 35), then, for a video without the split seam that it
+    did not place, the fixed composites of layout.COMPOSITES (recognise_composite: the 2026 Championship layout). The
+    composites are recognised by their score bar alone, so the first match of such an event needs no calibrated
+    match to place its field window."""
+    spec, ev = recognise_window_layout(m, raw, split_ok)
+    if spec is not None or split_ok:
+        return spec, ev
+    comp, cev = recognise_composite(raw)
+    ev["composites"] = cev
+    if comp is None:
+        return None, ev
+    ev["window_search_reason"] = ev.pop("reason", None)
+    ev["chosen"] = comp.as_dict()
+    return comp, ev
+
+
+def recognise_composite(raw: list):
+    """(spec, evidence): the first layout.COMPOSITES entry whose score bar shows on at least BAR_SHARE_MIN of the
+    sampled raw frames once normalised, or None."""
+    import numpy as np
+
+    from . import layout as LAYOUT
+    from .overlay import bar_visible
+
+    ev: dict = {}
+    for name, spec in LAYOUT.COMPOSITES.items():
+        sh = float(np.mean([bar_visible(LAYOUT.normalise(f, spec)) for f in raw]))
+        ev[name] = round(sh, 2)
+        if sh >= BAR_SHARE_MIN:
+            ev["chosen"] = name
+            return spec, ev
+    return None, ev
+
+
+def recognise_window_layout(m: str, raw: list, split_ok: bool):
+    """The layout of experiment 35 (a split frame or a full-frame camera window placed by an event reference, with one
+    of the known bars) these sampled raw frames are drawn in, or None, with the evidence.
 
     Field: the split layout when the seam is there, else a full-frame camera whose 540-row field window is found by
     matching the median frame against the reference_field.png of the event's calibrated matches (OUT_DIR); refused when

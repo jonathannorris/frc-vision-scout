@@ -11,6 +11,15 @@ below it and the small score bar drawn over them (overlay.REGIONS). Some events 
   * the same large bar squeezed to about 0.56 of its height and drawn at the top of the frame (rows 0-149), over the
     stands above the field camera; one video draws it with the blue alliance on the left (bar_swap).
 
+The 2026 FIRST Championship (Houston: the eight divisions and Einstein, experiment 48) uses one composite layout,
+"cmp2026": the field camera's picture fills rows 0-~702 (a wide-angle camera, lower and closer than Ontario's, on the
+other long side of the field: blue on the left), a stone-textured strip and two low side views of the hubs fill the
+rest, and the standard small score bar is drawn at the top of the frame, 900 rows above its usual place, with the
+blue alliance on the left ("small_top", bar_swap). Its fuel counters sit in the top corners. The field window is rows
+160-699 (field_y0 160): the far guardrail is at about row 190 and the strip starts at row 703. The side views are not
+read (end_views false). COMPOSITES lists such fixed layouts; the batch precheck tries them when a video has no split
+seam and no calibrated match of its event places a full-frame window (batch.recognise_layout).
+
 normalise() turns a frame of such a layout into a canonical frame: rows 0-539 are the field window, every score-bar
 element (fuel counters, scores, timer, shift, team numbers, hub arrows, the colour patches bar_visible tests) is resized
 from where this layout draws it into the rectangle the small bar uses, and rows the bar covers in the source are
@@ -31,7 +40,8 @@ from dataclasses import dataclass
 import numpy as np
 
 FIELD_ROWS = 540
-BAR_STYLES = ("small", "large", "large_top")
+BAR_STYLES = ("small", "large", "large_top", "small_top")
+PRECHECK_BAR_STYLES = ("small", "large", "large_top")   # tried by bar_candidates (the reference-window search)
 
 # ---------------------------------------------------------------------------- canonical (small bar) rectangles
 # overlay.REGIONS / TEAM_SLOTS / ARROW_BOXES / BAR_PATCHES, repeated here by name so this module has no import cycle;
@@ -74,8 +84,15 @@ def _top(r):
     return (x0, int(round(TOP_Y0 + (y0 - TOP_REF) * TOP_K)), x1, int(round(TOP_Y0 + (y1 - TOP_REF) * TOP_K)))
 
 
-SOURCE = {"large": LARGE, "large_top": {k: _top(v) for k, v in LARGE.items()}}
-BAR_ROWS = {"small": None, "large": LARGE_ROWS, "large_top": TOP_ROWS}
+# the small bar drawn at the top of the frame (2026 Championship, experiment 48): every element of the small bar moved
+# up by SMALL_TOP_DY rows, nothing resized (the FIRST AGE logo, the timer and the REBUILT logo of 2026arc_qm3 match the
+# standard bar of 2026onbar_qm1 at dx 0, dy -900; template match 0.98 / 0.74 / 0.95). It covers rows 0-167 (the
+# shift box ends at row 165).
+SMALL_TOP_DY = -900
+SMALL_TOP_ROWS = (0, 168)
+SOURCE = {"large": LARGE, "large_top": {k: _top(v) for k, v in LARGE.items()},
+          "small_top": {k: (x0, y0 + SMALL_TOP_DY, x1, y1 + SMALL_TOP_DY) for k, (x0, y0, x1, y1) in CANON.items()}}
+BAR_ROWS = {"small": None, "large": LARGE_ROWS, "large_top": TOP_ROWS, "small_top": SMALL_TOP_ROWS}
 
 
 def _swapped(geo: dict) -> dict:
@@ -212,6 +229,14 @@ def field_window_ncc_rows(gray: np.ndarray, ref: np.ndarray, y0: int, h: int) ->
 
 
 def bar_candidates(field_y0: int, end_views: bool) -> list[Spec]:
-    """Every bar style, in the order the precheck tries them (the small bar first)."""
+    """Every bar style of the reference-window search, in the order the precheck tries them (the small bar first)."""
     return [Spec(field_y0=field_y0, bar=b, bar_swap=s, end_views=end_views)
-            for b in BAR_STYLES for s in (False, True)]
+            for b in PRECHECK_BAR_STYLES for s in (False, True)]
+
+
+# ---------------------------------------------------------------------------- fixed composite layouts
+# name -> Spec. A composite is recognised by its score bar alone (on normalised frames, in at least the precheck's
+# share of sampled frames): the bar is drawn where no other known layout draws it.
+COMPOSITES = {
+    "cmp2026": Spec(field_y0=160, bar="small_top", bar_swap=True, end_views=False),
+}
