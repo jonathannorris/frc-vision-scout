@@ -652,6 +652,17 @@ def video_gaps(df: pd.DataFrame, ev: dict) -> list[dict]:
     return out
 
 
+def _no_bar_teams(match_id: str, read: dict) -> bool:
+    """True when no team number at all was read from the bar of a match in a composite layout (layout.COMPOSITES):
+    its playoff bars carry alliance or division names instead (experiment 48). Other layouts keep the DISAGREES
+    message for an empty read, as before."""
+    from . import layout as LAYOUT
+
+    if any(x is not None for al in ("red", "blue") for x in (read or {}).get(al) or []):
+        return False
+    return LAYOUT.match_spec(match_id) in LAYOUT.COMPOSITES.values()
+
+
 def apply_match_teams(match_id: str, summary: dict, verbose: bool = True) -> None:
     """Team numbers: the score-bar read (OCR, voted over frames) is checked against data/out/<match>/match.json
     "teams" (from the match schedule) when that file gives them; the schedule wins. Without match.json the
@@ -667,6 +678,9 @@ def apply_match_teams(match_id: str, summary: dict, verbose: bool = True) -> Non
     summary["teams_source"] = "match.json"
     if given == read:
         summary["teams_check"] = "score-bar read agrees with match.json"
+    elif _no_bar_teams(match_id, read):
+        # composite layouts (2026 Championship) show "ALLIANCE n" / division names in playoffs: nothing to compare
+        summary["teams_check"] = "score bar shows no team numbers (composite-layout playoff); match.json used"
     else:
         summary["teams_check"] = f"score-bar read {read} DISAGREES with match.json {given}; match.json used"
         if verbose:

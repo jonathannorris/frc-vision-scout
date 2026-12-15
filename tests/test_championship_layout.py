@@ -268,3 +268,21 @@ def test_batch_retries_a_refused_first_fit_without_fold_only_for_composites(monk
     assert calls == ["rectilinear", "rectilinear_nofold"]
     assert [a["fit"] for a in r["stages"]["calibration"]["attempts"]] == [
         "first fit (camera position search)", batch.NOFOLD_TRY]
+
+
+def test_composite_playoff_bar_without_team_numbers_is_not_a_disagreement(monkeypatch):
+    from frc_vision_scout import config as cfg
+    given = {"red": [1114, 27, 4096], "blue": [7407, 5940, 9470]}
+    monkeypatch.setattr(cfg, "load_match_info", lambda m: {"teams": given})
+    empty = {"red": [None] * 3, "blue": [None] * 3}
+    monkeypatch.setattr(L, "match_spec", lambda m: CMP)
+    s = {"teams": dict(empty)}
+    O.apply_match_teams("2026arc_f1m1", s, verbose=False)
+    assert "DISAGREES" not in s["teams_check"] and s["teams"] == given
+    s = {"teams": {"red": [1114, None, None], "blue": [None] * 3}}
+    O.apply_match_teams("2026arc_f1m1", s, verbose=False)
+    assert "DISAGREES" in s["teams_check"]
+    monkeypatch.setattr(L, "match_spec", lambda m: L.STANDARD)
+    s = {"teams": dict(empty)}
+    O.apply_match_teams("2026onham_f1m1", s, verbose=False)
+    assert "DISAGREES" in s["teams_check"]
