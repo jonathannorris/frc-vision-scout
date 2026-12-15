@@ -82,5 +82,6 @@ showing the same video). Only purely simulated video goes here: nothing with the
 - The recorded data drawn on the real 2026oncmp2_qm75 video (`tracks2_2026oncmp2_qm75_*.mp4` and, with shooting and passing
   marks, `shots_2026oncmp2_qm75_*.mp4` and the same for 610's other 13 championship matches under
   `synthetic_20261212/overlay_610_cmp2/`, on the NAS under
-  `synthetic_20261212/overlay_qm75/`): real broadcast picture.
+  `synthetic_20261212/overlay_qm75/`; and all 14 redrawn with the own-zone pass rule as `passfix_<match>_*.mp4` under
+  `synthetic_20261212/overlay_610_cmp2_passfix/`): real broadcast picture.
 - Test snippets of 3 and 12 frames (`bview1/render_t4`, `bview2/render_s1`): under half a second each.

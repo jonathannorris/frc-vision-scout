@@ -1260,11 +1260,36 @@ In qualification 75, 84 of the 172 "unknown" launches also start there. The pipe
 (`shots.py` `classify`). The fix is the main session's (started 15 December on its own branch); the videos above
 were drawn before it, at the owner's word ("Keep making the overlays").
 
+**Redrawn with the rule in (15 December, evening).** The main session merged the rule (a launch whose fit says
+"pass" becomes a shot at the robot's own hub when the launcher's tracked centre is in its own alliance zone, its own
+hub band, or up to 0.40 m past that line) and refreshed the dashboard's exports that afternoon. Against the exports
+the first videos used, 288 launch labels change across the 14 matches (232 of them on launches given to a robot; most
+in qualification 46 with 40, 75 with 37, 96 with 30, 59 with 29 and 13 with 25), the fuel tables change, and nothing
+else does: tracks, boxes and every other launch field are the same, so the seven matches exported on 10 December
+still have no position correction. Passes over all launches go from 1,107 to 819, and over launches given to a robot
+from 612 to 380. The owner said "Yes, redraw", so all 14 were drawn again from the refreshed exports on the PC's
+processor in 15 minutes (the batch waited 34 minutes for the lock folder, then held and released it): every video has
+as many frames as its export, and the files are on the NAS under `synthetic_20261212/overlay_610_cmp2_passfix/` as
+`passfix_<match>_1080p.mp4` (105 to 132 MB) and `..._720p.mp4` (23 to 26 MB), copied with matching md5. The first set
+stays where it was. The 720p copies went to the owner.
+
+`--corrected <folder>` is new: it reads a corrected `launches.csv` (and `shooting.csv`) of the same run, takes each
+launch's target and the shooting marks from it, and stops if a launch is not in the table. Against the refreshed
+exports it changes nothing in any of the 14 matches (all 6,411 launches and all shooting marks agree), so the redraw
+did not need it; it is there for an export that predates a label change.
+
+Checked by Claude: old and new stills of qualification 75 at frames 438 and 2,799, where teams 9098 and 2935 went
+from PASSING to SHOOTING; and one frame from each of the 14 new videos at a launch whose label changed, where the
+launcher carries the yellow frame and SHOOTING in 13 (in qualification 8 the frame pulled was one later than asked,
+where a second launch with no target has taken over, as the export has it). Not checked: whether those launches are
+hub shots in the picture, and anything else in the videos.
+
 ```bash
 uv run python experiments/synthetic/data_overlay.py --data data/dashboard/<match> --video <match.mp4> \
     --stills 817,1566,4327 --out <folder>                                # single frames (fine on the Mac)
 python data_overlay.py --data <folder> --video <match.mp4> --out-video tracks.mp4 --small tracks_720p.mp4
 python data_overlay.py --data <folder> --video <match.mp4> --launches --out-video shots.mp4 --small shots_720p.mp4
+python data_overlay.py --data <folder> --video <match.mp4> --launches --corrected <folder with launches.csv> ...
 ```
 
 The second line decodes the whole video, so it is run on the PC, not the Mac. It needs numpy, Pillow and ffmpeg only.

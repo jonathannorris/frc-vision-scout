@@ -36,6 +36,7 @@ Whole videos are not for the Mac (it must not decode whole matches): stills ther
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import subprocess
 from pathlib import Path
@@ -84,9 +85,10 @@ def at(series, frame):
 
 
 class Match:
-    def __init__(self, folder: Path, smooth: bool = True):
+    def __init__(self, folder: Path, smooth: bool = True, corrected: Path | None = None):
         self.fr = json.loads((folder / "frames.json").read_text())
         self.meta = json.loads((folder / "meta.json").read_text())
+        self.corrected = self._take_corrected(corrected) if corrected else None
         self.f0 = int(self.fr["tracks_f0"])
         self.n = int(self.fr["frames"])
         self.fps = float(self.fr["fps"])
@@ -101,6 +103,42 @@ class Match:
         self.id = self.meta.get("id", folder.name)
         self.act = {s: self._activity(s) for s in SLOTS}
         self.box = {s: self._smooth_boxes(s) for s in self.robots} if smooth else {}
+
+    def _take_corrected(self, folder: Path) -> dict:
+        """Replace each launch's target, and the shooting marks, by those of a corrected launches.csv / shooting.csv
+        of the same pipeline run (the own-zone pass rule of 15 December). Every launch must be found in the table by
+        its launch frame and start point, and the export's target must be the table's target_fit (an export from before the
+        rule) or its target (an export that already has it): otherwise stop."""
+        L = self.fr["launches"]
+        fi = {k: i for i, k in enumerate(L["fields"])}
+        key = lambda f, u, v: (int(f), round(float(u)), round(float(v)))
+        with open(folder / "launches.csv", newline="") as fh:
+            table = {key(r["launch_frame"], r["u0"], r["v0"]): r for r in csv.DictReader(fh)}
+        if len(table) != len(L["rows"]):
+            raise SystemExit(f"corrected table has {len(table)} launches, the export {len(L['rows'])}")
+        changed = 0
+        for row in L["rows"]:
+            r = table.get(key(row[fi["launch_frame"]], row[fi["u0"]], row[fi["v0"]]))
+            if r is None or row[fi["target"]] not in (r.get("target_fit", r["target"]), r["target"]):
+                raise SystemExit(f"launch at frame {row[fi['launch_frame']]} does not match the corrected table")
+            changed += r["target"] != row[fi["target"]]
+            row[fi["target"]] = r["target"]
+        marks = 0
+        sh = folder / "shooting.csv"
+        if sh.exists() and "shooting" in self.fr:
+            n = int(self.fr["frames"])
+            new = {s: ["0"] * n for s in self.fr["shooting"]}
+            with open(sh, newline="") as fh:
+                for r in csv.DictReader(fh):
+                    f = int(r["frame"])
+                    if r["shooting"] == "True" and r["slot"] in new and 0 <= f < n:
+                        new[r["slot"]][f] = "1"
+            for s, old in self.fr["shooting"].items():
+                diff = sum(1 for x, y in zip(old, new[s]) if (x == "1") != (y == "1"))
+                marks += diff
+                if diff:
+                    self.fr["shooting"][s] = "".join(new[s])
+        return dict(launches_changed=changed, shooting_frames_changed=marks)
 
     def _smooth_boxes(self, slot):
         """Box corners per track frame as offsets from the tracked point, gaps filled from the detections either side,
@@ -329,11 +367,15 @@ def main():
     ap.add_argument("--out", default=".", help="folder for the stills")
     ap.add_argument("--out-video", default="")
     ap.add_argument("--launches", action="store_true", help="also mark robots while they shoot or pass, and draw the detected launches")
+    ap.add_argument("--corrected", default="", help="folder with a corrected launches.csv (and shooting.csv) of the same run: "
+                    "take each launch's target and the shooting marks from it instead of the export")
     ap.add_argument("--raw-boxes", action="store_true", help="draw each box exactly as exported, with no smoothing")
     ap.add_argument("--table", action="store_true", help="also draw the fuel table under the field view")
     ap.add_argument("--small", default="", help="also a 1280 x 720 copy at a bit rate that stays under 30 MB for a match")
     a = ap.parse_args()
-    m, F = Match(Path(a.data), smooth=not a.raw_boxes), fonts()
+    m, F = Match(Path(a.data), smooth=not a.raw_boxes, corrected=Path(a.corrected) if a.corrected else None), fonts()
+    if m.corrected:
+        print("corrected labels:", m.corrected, flush=True)
     if a.stills:
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=True)
