@@ -75,27 +75,30 @@ def test_group_is_event_and_local_day():
 
 # ---------------------------------------------------------------------------- consensus and decisions
 def test_consensus_needs_enough_good_fits():
-    g = _group(4)
+    g = _group(P["min_members"] - 1)
     c = FR.consensus(g)
-    assert c["centre"] is None and "only 4" in c["reason"]
-    g["2026arc_qm9"] = _fit((8.3, -4.8, 3.5), res=2.0)       # a poor fit is no member
-    g["2026arc_qm10"] = _fit((8.3, -4.8, 3.5), pinned=True)  # nor a pinned one
-    g["2026arc_qm11"] = _fit((8.3, -4.8, 3.5), ok=False)     # nor one check_camera refused
+    assert c["centre"] is None and c["clusters"] == [] and "no camera position" in c["reason"]
+    g["2026arc_qm19"] = _fit((8.3, -4.8, 3.5), res=P["max_res_rms_px"] + 0.5)   # a poor fit is no member
+    g["2026arc_qm20"] = _fit((8.3, -4.8, 3.5), pinned=True)                     # nor a pinned one
+    g["2026arc_qm21"] = _fit((8.3, -4.8, 3.5), ok=False)                        # nor one check_camera refused
     assert FR.consensus(g)["centre"] is None
-    g = _group(5)
-    c = FR.consensus(g)
+    c = FR.consensus(_group(P["min_members"]))
     assert c["centre"] is not None and np.allclose(c["centre"], (8.3, -4.8, 3.5), atol=0.1)
 
 
-def test_consensus_ignores_strays_and_refuses_two_positions():
+def test_consensus_ignores_strays_and_finds_two_positions():
     g = _group(8)
     g["2026arc_qm20"] = _fit((8.3, -9.0, 6.0))   # a fit far down the valley
     c = FR.consensus(g)
-    assert np.allclose(c["centre"], (8.3, -4.8, 3.5), atol=0.1) and "2026arc_qm20" not in c["in_cluster"]
-    two = {**_group(5, (8.3, -4.8, 3.5)), **{f"2026arc_qm{30 + i}": f for i, f in enumerate(
-        _group(5, (8.3, -6.8, 4.5), seed=1).values())}}
+    assert len(c["clusters"]) == 1 and np.allclose(c["centre"], (8.3, -4.8, 3.5), atol=0.1)
+    assert "2026arc_qm20" not in c["clusters"][0]["members"]
+    # two cameras on one day (2026cmptx: 0.8 m apart in height)
+    two = {**_group(8, (8.25, -5.0, 3.15)), **{f"2026arc_qm{30 + i}": f for i, f in enumerate(
+        _group(P["min_members"], (8.27, -4.85, 3.93), jitter=0.05, seed=1).values())}}
     c = FR.consensus(two)
-    assert c["centre"] is None and "no single camera position" in c["reason"]
+    assert len(c["clusters"]) == 2
+    assert np.allclose(c["clusters"][0]["centre"], (8.25, -5.0, 3.15), atol=0.1)
+    assert np.allclose(c["clusters"][1]["centre"], (8.27, -4.85, 3.93), atol=0.1)
 
 
 def test_decide_fit():
@@ -103,14 +106,17 @@ def test_decide_fit():
     c = FR.consensus(g)
     assert FR.decide_fit(_fit(c["centre"]), c)[0] == "accept"
     d, why, num = FR.decide_fit(_fit(np.asarray(c["centre"]) + [0, -0.4, 0.4]), c)
-    assert d == "refit" and "from the consensus" in why[0] and num["from_consensus_m"] > P["accept_m"]
+    assert d == "refit" and "from the nearest consensus" in why[0] and num["from_consensus_m"] > P["accept_m"]
+    assert num["cluster_centre_m"] == c["centre"]
     assert FR.decide_fit(_fit(c["centre"], res=P["max_res_rms_px"] + 0.1), c)[0] == "refit"
     assert FR.decide_fit(_fit(c["centre"], ok=False), c)[0] == "refit"
-    assert FR.decide_fit(_fit(c["centre"], pinned=True), c)[0] == "refit"
-    d, why, _ = FR.decide_fit(_fit(c["centre"]), dict(centre=None, reason="only 1 good own fits"))
+    assert FR.decide_fit(_fit(c["centre"], pinned=True), c)[0] == "refit"   # never accepted as fitted
+    d, why, _ = FR.decide_fit(_fit(np.asarray(c["centre"]) + [0, -3.0, 2.0]), c)
+    assert d == "review" and "too far" in why[-1]
+    d, why, _ = FR.decide_fit(_fit(c["centre"]), dict(clusters=[], reason="no camera position"))
     assert d == "review" and "no consensus" in why[0]
-    assert FR.judge_refit(0.9, True) == (True, [])
-    assert not FR.judge_refit(0.9, False)[0] and not FR.judge_refit(P["max_res_rms_px"] + 0.01, True)[0]
+    assert FR.judge_refit(P["max_refit_res_rms_px"] - 0.1, True) == (True, [])
+    assert not FR.judge_refit(0.9, False)[0] and not FR.judge_refit(P["max_refit_res_rms_px"] + 0.01, True)[0]
     assert not FR.judge_refit(None, True)[0]
 
 
@@ -146,8 +152,8 @@ def test_apply_accepts_refits_and_leaves_the_rest(monkeypatch, tmp_path):
     good = (8.3, -4.8, 3.5)
     for i in range(6):
         _write_fit(tmp_path, f"2026arc_qm{i + 1}", np.add(good, [0.02 * i, 0, 0]))
-    _write_fit(tmp_path, "2026arc_qm7", (8.3, -6.0, 4.4))           # drifted: re-fit
-    _write_fit(tmp_path, "2026arc_qm8", (8.3, -6.2, 4.6))           # drifted: re-fit refused -> review
+    _write_fit(tmp_path, "2026arc_qm7", (8.3, -5.6, 4.1))           # drifted: re-fit
+    _write_fit(tmp_path, "2026arc_qm8", (8.3, -5.7, 4.2))           # drifted: re-fit refused -> review
     _write_fit(tmp_path, "2026arc_qm9", good, approved=True, by="Claude agent")
     _write_fit(tmp_path, "2026arc_f1m1", good)                      # playoffs: no consensus there
     # a match reusing the drifted qm7
@@ -177,8 +183,8 @@ def test_apply_accepts_refits_and_leaves_the_rest(monkeypatch, tmp_path):
     assert cb["approved"] and cb["approved_by"] == "auto rule cmp_consensus_v1" and cb["approved_by_rule"]
     assert cb["fit_rule"]["decision"] == "accept" and "person" not in json.dumps(cb).lower()
     cb7 = json.loads((tmp_path / "2026arc_qm7" / "calibration_batch.json").read_text())
-    assert cb7["approved_by_rule"] and cb7["free_fit"]["camera_position_m"] == [8.3, -6.0, 4.4]
-    assert np.allclose(cb7["camera_position_m"], cb7["fit_rule"]["consensus_centre_m"], atol=1e-6)
+    assert cb7["approved_by_rule"] and cb7["free_fit"]["camera_position_m"] == [8.3, -5.6, 4.1]
+    assert np.allclose(cb7["camera_position_m"], cb7["fit_rule"]["cluster_centre_m"], atol=1e-6)
     cb8 = json.loads((tmp_path / "2026arc_qm8" / "calibration_batch.json").read_text())
     assert not cb8["approved"] and cb8["fit_rule"]["decision"] == "review"
     cb9 = json.loads((tmp_path / "2026arc_qm9" / "calibration_batch.json").read_text())
@@ -193,7 +199,7 @@ def test_apply_does_not_refit_after_detection(monkeypatch, tmp_path):
     _setup(monkeypatch, tmp_path)
     for i in range(6):
         _write_fit(tmp_path, f"2026arc_qm{i + 1}", (8.3, -4.8, 3.5))
-    _write_fit(tmp_path, "2026arc_qm7", (8.3, -6.0, 4.4))
+    _write_fit(tmp_path, "2026arc_qm7", (8.3, -5.6, 4.1))
     (tmp_path / "2026arc_qm7" / "status.json").write_text(json.dumps({"stages": {"detect": {"status": "ok"}}}))
     monkeypatch.setattr(FR, "refit_at_centre", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no re-fit")))
     out = FR.apply("2026arc", ["2026arc_qm7"], log=lambda s: None)

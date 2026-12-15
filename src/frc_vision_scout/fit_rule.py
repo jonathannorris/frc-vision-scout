@@ -5,23 +5,25 @@ match, and every match while the setting is off, is handled exactly as before (a
 needs_calibration_review until a person or agent runs approve-calibration).
 
 Why: in the Houston broadcast the field camera is re-aimed and re-zoomed between matches, so a later match can almost
-never reuse an earlier fit and every match gets its own automatic fit (experiment 48). Within one field and day the
-camera stands in one place, though: only its direction and zoom change. The rule uses that.
+never reuse an earlier fit and every match gets its own automatic fit (experiment 48). Within one field and day a
+camera stands in one place, though: only its direction and zoom change, so good free fits of different matches agree
+on where it is. The rule uses that.
 
 Rule `cmp_consensus_v1` (decide(); numbers in PARAMS):
 
 1. Group: the matches of one event and one local day (TBA schedule time in the event's time zone; without a time,
    quals and playoffs are separate groups).
-2. Consensus camera position of the group: the coordinate-wise median of the camera centres of the group's own
-   automatic fits that check_camera passed with a residual RMS of at most `max_res_rms_px`. It counts only when at least
-   `min_members` such fits exist and at least `min_cluster_share` of them lie within `cluster_m` of it (one clear
-   camera position); otherwise nothing in the group is accepted.
-3. A fit is accepted as fitted when its camera centre lies within `accept_m` of the consensus, its residual RMS is at
-   most `max_res_rms_px` and check_camera passed.
-4. Otherwise (the free fit drifted along the distance / height / zoom valley, or a lens that check_camera refused),
-   the match is fitted again with the camera centre held at the consensus and everything else free (refit_at_centre).
-   The re-fit is accepted when check_camera passes it with a residual RMS of at most `max_res_rms_px`; the free fit is
-   kept beside it (calibration_free.json, landmarks_free.json).
+2. Camera positions of the group (consensus()): clusters of the group's good free fits (own automatic fits, not
+   pinned, passed by check_camera, residual RMS at most `max_res_rms_px`), each at least `min_members` fits within
+   `cluster_m` of the cluster's median centre. One day can have two positions: the broadcast cuts between cameras
+   (2026cmptx: two positions 0.8 m apart in height). No cluster: nothing in the group is accepted.
+3. A free fit is accepted as fitted when its camera centre lies within `accept_m` of a position, its residual RMS is
+   at most `max_res_rms_px` and check_camera passed: an unconstrained fit that lands where the others did. A pinned
+   fit is never accepted as fitted (it holds another fit's lens; 2026cmptx_f1m2 in experiment 48).
+4. Otherwise, when the nearest position is within `refit_max_m`, the match is fitted again with the camera centre held
+   there and everything else free (refit_at_centre). The re-fit is accepted when check_camera passes it with a
+   residual RMS of at most `max_refit_res_rms_px`; the free fit is kept beside it (calibration_free.json,
+   landmarks_free.json).
 5. Anything else is left for a look (needs_calibration_review, as without the rule), with the reasons recorded.
 
 An accepted fit is recorded in calibration_batch.json as approved by the rule (approved_by "auto rule
@@ -46,9 +48,10 @@ BY = f"auto rule {RULE}"
 PARAMS = dict(
     max_res_rms_px=1.2,     # residual RMS of the fit (px) for a consensus member and for an accepted fit
     min_members=5,          # good own fits needed in a group before a consensus exists
-    cluster_m=0.75,         # a member counts as part of the consensus within this distance (m) ...
-    min_cluster_share=0.6,  # ... and at least this share of the members must
-    accept_m=0.5,           # a fit is accepted as fitted when its camera centre is this close (m) to the consensus
+    cluster_m=0.4,          # a camera position: at least min_members good free fits within this distance (m)
+    accept_m=0.4,           # a fit is accepted as fitted when its camera centre is this close (m) to the consensus
+    refit_max_m=1.5,        # a fit farther than this from every consensus position is not re-fitted (review)
+    max_refit_res_rms_px=1.2,  # residual RMS (px) of an accepted re-fit
 )
 
 
@@ -103,54 +106,94 @@ def group_of(m: str, times: dict, tz: str | None) -> str:
 
 
 # ---------------------------------------------------------------------------- the decision (pure)
+def _good(f: dict, p: dict) -> bool:
+    """A free fit that may vote for a camera position: check_camera passed, not pinned, residual low."""
+    r = f.get("res_rms")
+    return bool(f.get("check_ok") and not f.get("pinned") and r is not None and np.isfinite(r)
+                and r <= p["max_res_rms_px"] and np.isfinite(np.asarray(f["centre"], float)).all())
+
+
 def consensus(fits: dict, p: dict = PARAMS) -> dict:
     """fits: {match: {"centre": [x, y, z], "res_rms": float, "check_ok": bool, "pinned": bool}} (own automatic fits of
-    one group). Returns {"centre": [...] or None, "members": [...], "in_cluster": [...], "reason": str}."""
-    mem = {m: np.asarray(f["centre"], float) for m, f in fits.items()
-           if f.get("check_ok") and not f.get("pinned") and f.get("res_rms") is not None
-           and np.isfinite(f["res_rms"]) and f["res_rms"] <= p["max_res_rms_px"] and np.isfinite(f["centre"]).all()}
-    out = dict(centre=None, members=sorted(mem), in_cluster=[], n_members=len(mem))
-    if len(mem) < p["min_members"]:
-        out["reason"] = f"only {len(mem)} good own fits in the group (need {p['min_members']})"
-        return out
-    C = np.median(np.array(list(mem.values())), axis=0)
-    d = {m: float(np.linalg.norm(c - C)) for m, c in mem.items()}
-    inc = sorted(m for m, v in d.items() if v <= p["cluster_m"])
-    out.update(in_cluster=inc, spread_m=round(float(np.median(list(d.values()))), 3))
-    if len(inc) < p["min_cluster_share"] * len(mem):
-        out["reason"] = (f"no single camera position: {len(inc)} of {len(mem)} good fits within {p['cluster_m']} m of "
-                         f"their median")
-        return out
-    # the consensus is the median of the cluster itself (stray fits do not pull it)
-    C = np.median(np.array([mem[m] for m in inc]), axis=0)
-    out.update(centre=[round(float(v), 4) for v in C], reason="ok")
+    one group). The group's camera positions: clusters of good free fits (_good), each at least `min_members` fits
+    within `cluster_m` of the cluster's median centre, found greedily (the densest first). A broadcast may cut between
+    two cameras within one day (2026cmptx: two positions 0.8 m apart in height, experiment 50), so there can be more
+    than one. Returns {"clusters": [{"centre", "members"}], "centre": the largest cluster's centre or None,
+    "members": good fits, "n_members", "reason"}."""
+    mem = {m: np.asarray(f["centre"], float) for m, f in fits.items() if _good(f, p)}
+    out = dict(clusters=[], centre=None, members=sorted(mem), n_members=len(mem))
+    left = dict(mem)
+    while len(left) >= p["min_members"]:
+        names = sorted(left)
+        X = np.array([left[m] for m in names])
+        D = np.linalg.norm(X[:, None] - X[None], axis=2)
+        cnt = (D <= p["cluster_m"]).sum(1)
+        i = int(np.argmax(cnt))
+        if cnt[i] < p["min_members"]:
+            break
+        C = np.median(X[D[i] <= p["cluster_m"]], axis=0)
+        for _ in range(3):   # settle: members within cluster_m of the median, median of those
+            inc = [m for m in names if np.linalg.norm(left[m] - C) <= p["cluster_m"]]
+            if len(inc) < p["min_members"]:
+                break
+            C = np.median(np.array([left[m] for m in inc]), axis=0)
+        inc = [m for m in names if np.linalg.norm(left[m] - C) <= p["cluster_m"]]
+        if len(inc) < p["min_members"]:
+            break
+        spread = float(np.median([np.linalg.norm(left[m] - C) for m in inc]))
+        out["clusters"].append(dict(centre=[round(float(v), 4) for v in C], members=inc, spread_m=round(spread, 3)))
+        for m in inc:
+            left.pop(m)
+    if out["clusters"]:
+        out["centre"] = out["clusters"][0]["centre"]
+        out["reason"] = "ok"
+    else:
+        out["reason"] = (f"no camera position with {p['min_members']} good own fits within {p['cluster_m']} m "
+                         f"({len(mem)} good own fits in the group)")
     return out
 
 
+def nearest_cluster(centre, cons: dict) -> tuple[dict | None, float]:
+    best, bd = None, float("inf")
+    for c in cons.get("clusters") or []:
+        d = float(np.linalg.norm(np.asarray(centre, float) - np.asarray(c["centre"], float)))
+        if d < bd:
+            best, bd = c, d
+    return best, bd
+
+
 def decide_fit(f: dict, cons: dict, p: dict = PARAMS) -> tuple[str, list[str], dict]:
-    """('accept' | 'refit' | 'review', reasons, numbers) for one own fit f (as in consensus()) of a group."""
-    if cons.get("centre") is None:
+    """('accept' | 'refit' | 'review', reasons, numbers) for one own fit f (as in consensus()) of a group. Only a free
+    fit can be accepted as fitted; a fit that is not accepted is re-fitted at its nearest camera position when that is
+    within `refit_max_m`."""
+    cl, d = nearest_cluster(f["centre"], cons)
+    if cl is None:
         return "review", [f"no consensus camera position: {cons.get('reason')}"], {}
-    d = float(np.linalg.norm(np.asarray(f["centre"], float) - np.asarray(cons["centre"], float)))
-    num = dict(from_consensus_m=round(d, 3), res_rms_px=f.get("res_rms"))
+    num = dict(from_consensus_m=round(d, 3), res_rms_px=f.get("res_rms"), cluster_centre_m=cl["centre"],
+               cluster_size=len(cl["members"]))
     why = []
     if not f.get("check_ok"):
         why.append("check_camera refused the free fit")
     if f.get("res_rms") is None or not np.isfinite(f["res_rms"]) or f["res_rms"] > p["max_res_rms_px"]:
         why.append(f"residual RMS {f.get('res_rms')} px > {p['max_res_rms_px']} px")
     if d > p["accept_m"]:
-        why.append(f"camera {d:.2f} m from the consensus position (limit {p['accept_m']} m)")
+        why.append(f"camera {d:.2f} m from the nearest consensus position (limit {p['accept_m']} m)")
     if f.get("pinned"):
         why.append("pinned to another fit's camera, lens and principal point")
-    return ("accept" if not why else "refit"), why, num
+    if not why:
+        return "accept", why, num
+    if d > p["refit_max_m"]:
+        return "review", why + [f"too far from every consensus position to re-fit there (limit {p['refit_max_m']} m)"], \
+            num
+    return "refit", why, num
 
 
 def judge_refit(res_rms: float | None, check_ok: bool, p: dict = PARAMS) -> tuple[bool, list[str]]:
     why = []
     if not check_ok:
         why.append("check_camera refused the re-fit")
-    if res_rms is None or not np.isfinite(res_rms) or res_rms > p["max_res_rms_px"]:
-        why.append(f"re-fit residual RMS {res_rms} px > {p['max_res_rms_px']} px")
+    if res_rms is None or not np.isfinite(res_rms) or res_rms > p["max_refit_res_rms_px"]:
+        why.append(f"re-fit residual RMS {res_rms} px > {p['max_refit_res_rms_px']} px")
     return not why, why
 
 
@@ -276,8 +319,9 @@ def record(m: str, decision: str, reasons: list[str], numbers: dict, cons: dict,
         cb = {"method": "batch automatic calibration (refused by check_camera; fit_rule re-fit)", "needs_review": True,
               "approved": False, "at": _now()}
     rec = dict(rule=RULE, at=_now(), group=group, decision=decision, reasons=reasons, **numbers,
-               consensus_centre_m=cons.get("centre"), consensus_members=cons.get("n_members"),
-               consensus_in_cluster=len(cons.get("in_cluster") or []), consensus_spread_m=cons.get("spread_m"),
+               group_good_fits=cons.get("n_members"),
+               group_positions=[dict(centre_m=c["centre"], fits=len(c["members"]), spread_m=c["spread_m"])
+                                for c in cons.get("clusters") or []],
                params=dict(p))
     if refit:
         rec["refit"] = {k: v for k, v in refit.items() if k != "camera"}
@@ -339,9 +383,9 @@ def apply(ek: str, matches: list[str] | None = None, p: dict = PARAMS, refit: bo
     out = {}
     for g, fits in sorted(groups.items()):
         cons = consensus(fits, p)
-        log(f"{RULE} {g}: {cons['n_members']} good own fits of {len(fits)}, consensus "
-            + (f"{cons['centre']} ({len(cons['in_cluster'])} within {p['cluster_m']} m, spread {cons.get('spread_m')} m)"
-               if cons["centre"] else f"none ({cons['reason']})"))
+        log(f"{RULE} {g}: {cons['n_members']} good own fits of {len(fits)}, camera positions "
+            + ("; ".join(f"{c['centre']} ({len(c['members'])} fits, spread {c['spread_m']} m)" for c in cons["clusters"])
+               if cons["clusters"] else f"none ({cons['reason']})"))
         for m in sorted(fits):
             if m not in targets:
                 continue
@@ -360,7 +404,7 @@ def apply(ek: str, matches: list[str] | None = None, p: dict = PARAMS, refit: bo
                 elif dry_run:
                     dec = "would_refit"
                 else:
-                    res = refit_at_centre(m, cons["centre"], f"{RULE} consensus {g}", p)
+                    res = refit_at_centre(m, num["cluster_centre_m"], f"{RULE} consensus {g}", p)
                     if res["ok"]:
                         dec = "accept_refit"
                         _update_copies(m, copies)
