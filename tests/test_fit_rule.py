@@ -237,3 +237,46 @@ def test_rule_approved_fits_are_no_pin_source(monkeypatch, tmp_path):
     order = {"2026arc_qm1": 0, "2026arc_qm2": 1, "2026arc_qm3": 2}
     assert batch.pin_source("2026arc_qm3", ["2026arc_qm1", "2026arc_qm2"], order) == "2026arc_qm2"
     assert batch.pin_source("2026arc_qm3", ["2026arc_qm1"], order) is None
+
+
+def test_refit_at_centre_keeps_the_free_fit(monkeypatch, tmp_path):
+    """The re-fit's file handling, with the fit itself stubbed: an accepted re-fit replaces calibration.json and keeps
+    the free fit beside it; a refused one is put aside and the free fit is back in place."""
+    from frc_vision_scout import field_landmarks as FL
+
+    _setup(monkeypatch, tmp_path)
+    m, od = "2026arc_qm1", tmp_path / "2026arc_qm1"
+    _write_fit(tmp_path, m, (8.3, -5.6, 4.1))
+    (od / "landmarks.json").write_text(json.dumps({"fit_prior": "rectilinear"}))
+    free = (od / "calibration.json").read_text()
+    seen = {}
+
+    def fake_build(match_id, trusted=None, trusted_source=None, pin_free=(), fit_prior=None, verbose=False):
+        seen.update(centre=list(np.round(trusted.center, 3)), pin_free=pin_free, prior=fit_prior)
+        (od / "landmarks.json").write_text(json.dumps({"pin": "centre"}))
+
+    def run_ok(match_id):
+        c = dict(camera=_cam(seen["centre"]).to_dict(), fit_summary=dict(all=dict(residual_px=dict(rms=1.1))))
+        (od / "calibration.json").write_text(json.dumps(c))
+        return c
+
+    def run_refused(match_id):
+        (od / "calibration_refused.json").write_text(json.dumps(dict(
+            camera=_cam(seen["centre"]).to_dict(), camera_check=dict(problems=["pixel aspect fy/fx 1.17"]),
+            fit_summary=dict(all=dict(residual_px=dict(rms=1.0))))))
+        raise field.CalibrationRefused(f"{match_id}: calibration refused: pixel aspect fy/fx 1.17 is not square "
+                                       f"(fit kept in {od}/calibration_refused.json, look at calibration_overlay.png)")
+
+    monkeypatch.setattr(FL, "build_auto", fake_build)
+    monkeypatch.setattr(field, "run", run_refused)
+    r = FR.refit_at_centre(m, [8.3, -4.8, 3.5], "test")
+    assert not r["ok"] and seen["centre"] == [8.3, -4.8, 3.5] and "cx" in seen["pin_free"]
+    assert (od / "calibration.json").read_text() == free and not (od / "calibration_free.json").exists()
+    assert (od / "calibration_refit_refused.json").exists() and not (od / "calibration_refused.json").exists()
+    assert "fit kept in" not in r["problems"][0] and "calibration_refit_refused.json" in r["problems"][0]
+
+    monkeypatch.setattr(field, "run", run_ok)
+    r = FR.refit_at_centre(m, [8.3, -4.8, 3.5], "test")
+    assert r["ok"] and abs(r["res_rms"] - 1.1) < 1e-9
+    assert (od / "calibration_free.json").read_text() == free
+    assert json.loads((od / "landmarks_free.json").read_text()) == {"fit_prior": "rectilinear"}

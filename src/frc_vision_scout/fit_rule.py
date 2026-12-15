@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -276,6 +277,8 @@ def refit_at_centre(m: str, centre, source: str, p: dict = PARAMS) -> dict:
             out["res_rms"] = ((rf.get("fit_summary") or {}).get("all") or {}).get("residual_px", {}).get("rms")
             out["refit_refused"] = (rf.get("camera_check") or {}).get("problems")
             (od / "calibration_refused.json").replace(od / "calibration_refit_refused.json")
+            out["problems"] = [re.sub(r" \(fit kept in [^)]*\)", "", q) + " (the re-fit is kept as calibration_refit_refused"
+                               ".json; calibration.json is the free fit again)" for q in out["problems"]]
         for name in ("landmarks.json", "calibration_overlay.png", "calibration_topdown.png"):
             if (od / name).exists():
                 (od / name).replace(od / name.replace(".", "_refit.", 1))
