@@ -619,6 +619,9 @@ def load_measure(m: str) -> dict | None:
                 tag_centres={int(k[4:]): z[k] for k in z.files if k.startswith("tag_")})
 
 
+NOFOLD_TRY = "first fit, lens kept from folding back (composite layout)"
+
+
 def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None) -> dict:
     """Fresh automatic calibration: field_landmarks.build_auto (AprilTags + automatic line traces; landmark_picks.json if
     present) unless landmarks.json already exists, then field.run. Marked for review.
@@ -638,6 +641,7 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
     t0 = time.time()
     with match_log(m, "automatic calibration" + (f" pinned to {pin}" if pin else "")):
         from . import field, field_landmarks
+        from . import layout as LAYOUT
 
         od = cfg.out_dir(m)
         lm = od / "landmarks.json"
@@ -647,12 +651,18 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
                 tries = [("existing landmarks.json", None)]
             else:
                 tries = ([("pinned to " + pin, pin)] if pin else []) + [("first fit (camera position search)", None)]
+                if LAYOUT.match_spec(m) in LAYOUT.COMPOSITES.values():
+                    # composite layouts (the 2026 Championship, experiment 48): zoomed playoff framings can fit a lens
+                    # that folds back inside the field; a refused first fit is tried once more with that ruled out
+                    tries.append((NOFOLD_TRY, None))
             c = None
             for label, src in tries:
                 try:
                     if label != "existing landmarks.json":
                         trusted = field.load_calibration(src).camera if src else None
-                        field_landmarks.build_auto(m, trusted=trusted, trusted_source=src)
+                        field_landmarks.build_auto(m, trusted=trusted, trusted_source=src,
+                                                   fit_prior="rectilinear_nofold" if label == NOFOLD_TRY else
+                                                   "rectilinear")
                     c = field.run(m)
                     if peers and not c.get("pinned_to"):
                         ev_probs, ev_num = field.check_event_camera(

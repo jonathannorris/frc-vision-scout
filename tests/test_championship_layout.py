@@ -243,10 +243,28 @@ def test_nofold_prior_acts_only_on_a_folding_lens():
     assert field.FIT_PRIORS["rectilinear"] is field.AUTO_PRIOR_RECT
 
 
-def test_build_auto_names_the_prior_by_layout(monkeypatch):
-    monkeypatch.setattr(L, "match_spec", lambda m: CMP)
-    spec = L.match_spec("x")
-    assert ("rectilinear_nofold" if spec in L.COMPOSITES.values() else "rectilinear") == "rectilinear_nofold"
+def test_batch_retries_a_refused_first_fit_without_fold_only_for_composites(monkeypatch, tmp_path):
+    import contextlib
+    from frc_vision_scout import config as cfg
+    calls = []
+
+    def fake_build(m, trusted=None, trusted_source=None, fit_prior="rectilinear"):
+        calls.append(fit_prior)
+
+    def refuse(m):
+        raise field.CalibrationRefused("refused for the test")
+
+    monkeypatch.setattr(FL, "build_auto", fake_build)
+    monkeypatch.setattr(field, "run", refuse)
+    monkeypatch.setattr(batch, "match_log", lambda m, what: contextlib.nullcontext())
+    monkeypatch.setattr(cfg, "out_dir", lambda m: tmp_path)
     monkeypatch.setattr(L, "match_spec", lambda m: L.STANDARD)
-    spec = L.match_spec("x")
-    assert ("rectilinear_nofold" if spec in L.COMPOSITES.values() else "rectilinear") == "rectilinear"
+    r = batch.task_autocal("2026onham_qm1")
+    assert calls == ["rectilinear"]
+    assert r["stages"]["calibration"]["status"] == "needs_calibration"
+    calls.clear()
+    monkeypatch.setattr(L, "match_spec", lambda m: CMP)
+    r = batch.task_autocal("2026dal_f1m1")
+    assert calls == ["rectilinear", "rectilinear_nofold"]
+    assert [a["fit"] for a in r["stages"]["calibration"]["attempts"]] == [
+        "first fit (camera position search)", batch.NOFOLD_TRY]

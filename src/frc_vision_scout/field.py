@@ -334,8 +334,9 @@ RECTILINEAR_K = np.array([1 / 3, 2 / 15, 17 / 315])
 # Composite broadcasts (layout.COMPOSITES, the 2026 Championship; experiment 48): the playoff framing is zoomed so far
 # that the field runs past the left and right image edges, the lines constrain the lens only near the middle, and two
 # of the first automatic fits (2026cmptx_f1m1, 2026dal_f1m1) came out with a lens polynomial that folds back at 44 deg
-# inside the 57 deg the field reaches (check_camera refuses that). Their landmarks.json say "fit_prior":
-# "rectilinear_nofold": the same prior plus a "fold" term that is zero while the polynomial rises with slope at least
+# inside the 57 deg the field reaches (check_camera refuses that). For composite layouts only, the batch tries a refused
+# first fit once more (batch.NOFOLD_TRY) with landmarks.json "fit_prior": "rectilinear_nofold": the same prior plus a
+# "fold" term that is zero while the polynomial rises with slope at least
 # FOLD_MIN_SLOPE at the angles FOLD_PRIOR_T and grows as (slope - FOLD_MIN_SLOPE) / fold below it. Other fits are
 # unchanged.
 AUTO_PRIOR_RECT_NOFOLD = dict(AUTO_PRIOR_RECT, fold=0.01)

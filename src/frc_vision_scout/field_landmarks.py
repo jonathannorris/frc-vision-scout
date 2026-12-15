@@ -516,7 +516,7 @@ def _pinned_start(fit_pts, trusted, pin):
 
 
 def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True, trusted=None,
-               trusted_source: str | None = None, pin_free: tuple = ()) -> dict:
+               trusted_source: str | None = None, pin_free: tuple = (), fit_prior: str = "rectilinear") -> dict:
     """landmarks.json for a new camera position with as little hand work as possible (see block comment above).
 
     trusted: a field.Camera of a trusted fit of the same event (hand fit, or an approved automatic one). Then the fit is
@@ -565,9 +565,9 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
                for p in points if not p.get("check_only")]
     log = []
     pin = None
-    # composite layouts (the 2026 Championship) also keep the lens from folding back (field.AUTO_PRIOR_RECT_NOFOLD)
-    from . import layout as LAYOUT
-    prior_name = "rectilinear_nofold" if LAYOUT.match_spec(match_id) in LAYOUT.COMPOSITES.values() else "rectilinear"
+    # fit_prior: a key of field.FIT_PRIORS, written to landmarks.json; "rectilinear_nofold" only from the batch's retry
+    # of a refused first fit in a composite layout (batch.auto_calibrate)
+    prior_name = fit_prior
     prior = F.FIT_PRIORS[prior_name]
     if trusted is not None:
         # ---- pinned: aim + focal length only, camera centre / lens from the trusted fit of this event
