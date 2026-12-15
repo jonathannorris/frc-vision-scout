@@ -1232,6 +1232,34 @@ robots were as likely). So a robot can be launching with no mark: only launches 
 Checked by Claude on six frames (438, 589, 1,234, 1,918, 2,799, 3,567): the words and frames are on the robots the
 export names. Not checked: whether the robot was really shooting or passing in the picture.
 
+**All of team 610's matches at the provincial championship (15 December).** The owner asked for the same overlay on
+every 610 match there: 14 have an export and a video (qualification 8, 13, 29, 41, 46, 53, 59, 67, 75, 85, 96 and
+playoff sf4m1, sf6m1, sf9m1). The other 13 were drawn in one batch on the home PC's processor in 15 minutes (about
+1 minute 10 seconds a match), each video with as many frames as its export (5,719 to 6,535). They are on the NAS under
+`synthetic_20261212/overlay_610_cmp2/` as `shots_<match>_1080p.mp4` (105 to 132 MB) and `..._720p.mp4` (22 to 25 MB),
+copied with matching md5; the 720p copies went to the owner. Qualification 96's video is a .webm that starts at time
+0; the others are .mp4 starting at 0.033 s. Exports are the dashboard's as of 15 December: seven from the rerun of
+that day, seven from 10 December. Checked by Claude: one frame from four of the videos (qualification 8, 29, 96 and
+sf6m1), where boxes sit on robots and team numbers agree with the broadcast bar. Not checked: the other nine.
+
+The main session's agents take turns on the PC through a lock folder (`/home/deck/frc-cmp-lock`); the batch waited
+for it, held it with its own marker file for the 15 minutes and released it (`lock_batch.sh`, `overlay_batch.sh` in
+the PC's `~/frc-synth/overlay/`).
+
+**What the owner saw in it: shots recorded as passes.** "I see some shots being marked as passes for a blue bot
+shooting against the blue goal... if a blue bot is shooting in their zone that is against their goal." The drawing
+is right; the label is the export's. Launches joined to the launcher's zone at the launch frame (launcher = `slot`,
+else `best_slot`; human-player rows left out):
+
+| Matches | Robot passes | Launched from the robot's own alliance zone or hub strip |
+|---|---|---|
+| 2026oncmp2_qm75 | 78 | 29 |
+| All 14 of 610's matches | 955 | 321 |
+
+In qualification 75, 84 of the 172 "unknown" launches also start there. The pipeline's target rule has no zone term
+(`shots.py` `classify`). The fix is the main session's (started 15 December on its own branch); the videos above
+were drawn before it, at the owner's word ("Keep making the overlays").
+
 ```bash
 uv run python experiments/synthetic/data_overlay.py --data data/dashboard/<match> --video <match.mp4> \
     --stills 817,1566,4327 --out <folder>                                # single frames (fine on the Mac)
