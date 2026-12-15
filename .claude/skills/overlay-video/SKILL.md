@@ -82,7 +82,9 @@ A `.webm` match video works the same way (the batch script falls back to it).
    with the file's size (the owner asked for overlay videos to be uploaded on 15 December 2026; the bucket is public
    and these show the real broadcast picture):
    `wrangler r2 object put frc-share-clips/<name>.mp4 --file <path> --content-type video/mp4 --remote`
-3. Add the rows to `experiments/synthetic/VIDEOS.md`, run `uv run python experiments/synthetic/videos_html.py` to
-   rewrite the list on the explainer page, and republish the explainer artifact.
+3. Add the rows to `experiments/synthetic/VIDEOS.md`, then run `uv run python experiments/synthetic/videos_html.py`.
+   It rewrites the table on the overlay page (`experiments/synthetic/overlay_page.html`, the artifact "Tracker
+   overlay videos") and the list on the explainer page (`explainer.html`). Republish both artifacts, each from its
+   own file as `index.html`.
 4. Record what was drawn, from which export, and what was not checked in `experiments/synthetic/README.md`. Commit
    the files under `experiments/synthetic/` that changed and push.

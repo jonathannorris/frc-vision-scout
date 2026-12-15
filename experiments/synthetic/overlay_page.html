@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tracker overlay videos</title>
+<meta name="claude:search" content="Overlay videos from FRC Vision Scout: what the tracker recorded for a match, drawn on that match's own broadcast video. The page explains how to read the boxes, team numbers, speeds, trails and shooting or passing marks, what to look for to judge how well the tracker works, and links the videos for team 610's 14 matches at the Ontario provincial championship. A tracking check, a scouting data review.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<!--
+  Source of the "Tracker overlay videos" artifact (one file, no images).
+  The table between the overlays:start and overlays:end lines is written by videos_html.py from VIDEOS.md:
+  add the video to VIDEOS.md, run that script, republish. Do not edit the table by hand.
+  Keep out: frames of the event broadcast shown on the page, host names, paths.
+-->
+<style>
+/* Layout: one reading column, phone first; the table scrolls sideways inside its own frame.
+   Palette and type: the same team 610 dark green as the other FRC Vision Scout pages. The legend drawing keeps
+   the overlay's own colours on a dark panel in both themes, because that is how they look on the video. */
+:root {
+  --bg: #f3f6f4;
+  --surface: #ffffff;
+  --ink: #121a17;
+  --muted: #55625c;
+  --line: #d7dfdb;
+  --brand: #047052;
+  --on-brand: #fdfdfd;
+  --on-brand-muted: #d6ebe3;
+  --accent: #047052;
+  --accent-soft: #cde5db;
+  --warn: #a86400;
+  --font-display: "Space Grotesk", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f0d; --surface: #151b18; --ink: #e6ece9; --muted: #98a59f; --line: #27312d;
+    --accent: #3dbb93; --accent-soft: #123d31; --warn: #e2a440;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f0d; --surface: #151b18; --ink: #e6ece9; --muted: #98a59f; --line: #27312d;
+  --accent: #3dbb93; --accent-soft: #123d31; --warn: #e2a440;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.55 var(--font-body); }
+header { background: var(--brand); color: var(--on-brand); padding: 28px 16px 24px; }
+header .in, main { max-width: 720px; margin: 0 auto; }
+header h1 { font: 600 1.9rem/1.15 var(--font-display); margin: 0 0 8px; text-wrap: balance; }
+header p { margin: 0; color: var(--on-brand-muted); max-width: 60ch; }
+header .meta { font: 400 0.78rem/1.4 var(--font-data); margin-top: 14px; }
+main { padding: 20px 16px 56px; display: flex; flex-direction: column; gap: 34px; }
+section { display: flex; flex-direction: column; gap: 12px; }
+h2 { font: 600 1.3rem/1.2 var(--font-display); margin: 0; text-wrap: balance; }
+p, ul, ol { margin: 0; max-width: 65ch; }
+ul, ol { padding-left: 1.3rem; display: flex; flex-direction: column; gap: 6px; }
+a { color: var(--accent); text-underline-offset: 2px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+code { font: 400 0.86em var(--font-data); background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.scroll { overflow-x: auto; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+figure svg { width: 100%; max-width: 520px; height: auto; display: block; border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 0.74rem/1.3 var(--font-data); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+td { white-space: nowrap; }
+td small { color: var(--muted); font-size: 0.86em; }
+tr:last-child td { border-bottom: 0; }
+.found { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; }
+.note { border-left: 3px solid var(--warn); padding: 2px 0 2px 12px; color: var(--muted); font-size: 0.92rem; }
+footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="in">
+    <h1>Tracker overlay videos</h1>
+    <p>What FRC Vision Scout recorded for a match, drawn on that match's own video.</p>
+    <p class="meta">Team 610 · Ontario provincial championship, Technology division · 14 matches · updated 15 Dec 2026</p>
+  </div>
+</header>
+<main>
+
+<section>
+  <p>The tracker turns a match broadcast into data: where each robot was, how fast it moved, when it launched fuel and at what. In a table those numbers look fine even when they are wrong. These videos put every recorded number back on the picture it came from, so a mistake is something you can see.</p>
+  <p>Nothing is measured again for the video. It shows the tracker's data as recorded, right or wrong.</p>
+</section>
+
+<section>
+  <h2>How to read one</h2>
+  <figure class="card">
+    <svg viewBox="0 0 360 250" role="img" aria-label="A drawing of the marks: a blue robot in a solid box with a yellow frame and the word SHOOTING, a blue robot with a green frame and the word PASSING, a red robot in a dashed box, each with a team number and speed label, a trail behind one robot, and launch lines.">
+      <rect width="360" height="250" rx="8" fill="#1b2420"/>
+      <g font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="10" font-weight="500">
+        <!-- trail, then launch lines, then boxes and labels, as the video draws them -->
+        <polyline points="14,226 34,206 54,186 72,168" fill="none" stroke="#3ca0ff" stroke-opacity="0.55" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <line x1="92" y1="128" x2="150" y2="56" stroke="#ffdd00" stroke-width="3" stroke-linecap="round"/>
+        <rect x="132" y="38" width="28" height="14" rx="3" fill="#3ca0ff"/><text x="146" y="48.5" text-anchor="middle" fill="#fff">610</text>
+        <line x1="236" y1="92" x2="182" y2="128" stroke="#28e178" stroke-width="3" stroke-linecap="round"/>
+        <line x1="150" y1="228" x2="212" y2="196" stroke="#dee2ea" stroke-width="2" stroke-dasharray="6 5" stroke-linecap="round"/>
+
+        <!-- blue robot, seen, shooting -->
+        <rect x="32" y="122" width="80" height="58" fill="none" stroke="#0b0f0d" stroke-width="5"/>
+        <rect x="32" y="122" width="80" height="58" fill="none" stroke="#ffdd00" stroke-width="3"/>
+        <rect x="38" y="128" width="68" height="46" fill="none" stroke="#3ca0ff" stroke-width="2.5"/>
+        <circle cx="72" cy="168" r="3.5" fill="#3ca0ff" stroke="#fff" stroke-width="1"/>
+        <rect x="32" y="100" width="76" height="16" rx="3" fill="#3ca0ff"/><text x="38" y="111.5" fill="#fff">610  6 ft/s</text>
+        <rect x="111" y="100" width="60" height="16" rx="3" fill="#ffdd00"/><text x="117" y="111.5" fill="#121a17">SHOOTING</text>
+
+        <!-- blue robot, seen, passing -->
+        <rect x="232" y="54" width="72" height="50" fill="none" stroke="#0b0f0d" stroke-width="5"/>
+        <rect x="232" y="54" width="72" height="50" fill="none" stroke="#28e178" stroke-width="3"/>
+        <rect x="238" y="60" width="60" height="38" fill="none" stroke="#3ca0ff" stroke-width="2.5"/>
+        <circle cx="268" cy="92" r="3.5" fill="#3ca0ff" stroke="#fff" stroke-width="1"/>
+        <rect x="196" y="32" width="82" height="16" rx="3" fill="#3ca0ff"/><text x="202" y="43.5" fill="#fff">9098  2 ft/s</text>
+        <rect x="281" y="32" width="54" height="16" rx="3" fill="#28e178"/><text x="287" y="43.5" fill="#121a17">PASSING</text>
+
+        <!-- red robot, not seen this frame -->
+        <rect x="246" y="170" width="70" height="46" fill="none" stroke="#ff4646" stroke-width="2.5" stroke-dasharray="7 5"/>
+        <circle cx="281" cy="210" r="3.5" fill="#ff4646" stroke="#fff" stroke-width="1"/>
+        <rect x="240" y="148" width="82" height="16" rx="3" fill="#ff4646"/><text x="246" y="159.5" fill="#fff">2852  3 ft/s</text>
+
+        <!-- numbered callouts, keyed to the list under the drawing -->
+        <g font-size="10" font-weight="500" text-anchor="middle">
+          <circle cx="24" cy="150" r="8" fill="#fdfdfd"/><text x="24" y="153.5" fill="#121a17">1</text>
+          <circle cx="330" cy="194" r="8" fill="#fdfdfd"/><text x="330" y="197.5" fill="#121a17">2</text>
+          <circle cx="20" cy="108" r="8" fill="#fdfdfd"/><text x="20" y="111.5" fill="#121a17">3</text>
+          <circle cx="42" cy="212" r="8" fill="#fdfdfd"/><text x="42" y="215.5" fill="#121a17">4</text>
+          <circle cx="184" cy="108" r="8" fill="#fdfdfd"/><text x="184" y="111.5" fill="#121a17">5</text>
+          <circle cx="346" cy="40" r="8" fill="#fdfdfd"/><text x="346" y="43.5" fill="#121a17">6</text>
+          <circle cx="110" cy="80" r="8" fill="#fdfdfd"/><text x="110" y="83.5" fill="#121a17">7</text>
+          <circle cx="224" cy="212" r="8" fill="#fdfdfd"/><text x="224" y="215.5" fill="#121a17">8</text>
+        </g>
+      </g>
+    </svg>
+    <ol>
+      <li><b>Solid box.</b> The detector saw the robot in this frame. Red and blue are the alliances.</li>
+      <li><b>Dashed box.</b> No detection in this frame: the tracker is carrying the position across a gap.</li>
+      <li><b>Label.</b> Team number and speed in ft/s. The dot in the box is the point being tracked.</li>
+      <li><b>Trail.</b> Where the tracked point was over the last 1.5 seconds.</li>
+      <li><b>Yellow frame, SHOOTING.</b> The tracker has this robot launching at its own hub.</li>
+      <li><b>Green frame, PASSING.</b> The tracker has it passing. Grey and LAUNCHING means it found a launch and no target.</li>
+      <li><b>Solid line.</b> One detected launch, from where the ball was first seen to where it was last seen, with the team it was given to.</li>
+      <li><b>Dashed line.</b> A launch the tracker gave to no robot: two robots were as likely, or it was a human-player throw.</li>
+    </ol>
+  </figure>
+</section>
+
+<section>
+  <h2>What to look for</h2>
+  <ul>
+    <li><b>A box that is not on a robot</b>, or slides off one: the detection or the track is wrong there.</li>
+    <li><b>A team number that does not match the bumpers</b>: the tracker has the wrong robot.</li>
+    <li><b>A trail that jumps across the field</b>: the track was lost or swapped with another robot's.</li>
+    <li><b>Long stretches of dashed box</b>: the robot was hidden or missed, and its position is a guess.</li>
+    <li><b>A speed no robot drives</b>: the position is jumping, not the robot.</li>
+    <li><b>A word that does not match the robot</b>: SHOOTING while it is only driving, or PASSING while it fires at its hub.</li>
+  </ul>
+  <p class="found"><b>Found this way.</b> Watching these, the owner saw robots shooting from their own zone marked as passes. That was 288 launches across the 14 matches. The tracker's rule was fixed and the videos below were drawn again from the corrected data.</p>
+</section>
+
+<section>
+  <h2>The videos</h2>
+  <p>Each is a whole match, a little over three minutes. The 720p copy is the one to open on a phone.</p>
+  <div class="card scroll">
+<!-- overlays:start -->
+    <table>
+      <thead><tr><th>Match</th><th>Drawn</th><th>Watch</th></tr></thead>
+      <tbody>
+        <tr><td>Qualification 8</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v2_720p.mp4">720p</a> <small>23 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v2_1080p.mp4">1080p</a> <small>114 MB</small></td></tr>
+        <tr><td>Qualification 13</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v2_720p.mp4">720p</a> <small>24 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v2_1080p.mp4">1080p</a> <small>105 MB</small></td></tr>
+        <tr><td>Qualification 29</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v2_720p.mp4">720p</a> <small>26 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v2_1080p.mp4">1080p</a> <small>117 MB</small></td></tr>
+        <tr><td>Qualification 41</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_v2_720p.mp4">720p</a> <small>26 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_v2_1080p.mp4">1080p</a> <small>113 MB</small></td></tr>
+        <tr><td>Qualification 46</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_v2_720p.mp4">720p</a> <small>25 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_v2_1080p.mp4">1080p</a> <small>114 MB</small></td></tr>
+        <tr><td>Qualification 53</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_v2_720p.mp4">720p</a> <small>24 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_v2_1080p.mp4">1080p</a> <small>110 MB</small></td></tr>
+        <tr><td>Qualification 59</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_v2_720p.mp4">720p</a> <small>23 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_v2_1080p.mp4">1080p</a> <small>117 MB</small></td></tr>
+        <tr><td>Qualification 67</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_v2_720p.mp4">720p</a> <small>23 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_v2_1080p.mp4">1080p</a> <small>107 MB</small></td></tr>
+        <tr><td>Qualification 75</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v2_720p.mp4">720p</a> <small>23 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v2_1080p.mp4">1080p</a> <small>124 MB</small></td></tr>
+        <tr><td>Qualification 75</td><td>Tracks only</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_tracks_720p.mp4">720p</a> <small>23 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_tracks_1080p.mp4">1080p</a> <small>122 MB</small></td></tr>
+        <tr><td>Qualification 85</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_v2_720p.mp4">720p</a> <small>26 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_v2_1080p.mp4">1080p</a> <small>122 MB</small></td></tr>
+        <tr><td>Qualification 96</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_v2_720p.mp4">720p</a> <small>25 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_v2_1080p.mp4">1080p</a> <small>130 MB</small></td></tr>
+        <tr><td>Playoff match 4</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_v2_720p.mp4">720p</a> <small>24 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_v2_1080p.mp4">1080p</a> <small>125 MB</small></td></tr>
+        <tr><td>Playoff match 6</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_v2_720p.mp4">720p</a> <small>23 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_v2_1080p.mp4">1080p</a> <small>132 MB</small></td></tr>
+        <tr><td>Playoff match 9</td><td>Shooting and passing marks</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_v2_720p.mp4">720p</a> <small>23 MB</small> &nbsp; <a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_v2_1080p.mp4">1080p</a> <small>125 MB</small></td></tr>
+      </tbody>
+    </table>
+<!-- overlays:end -->
+  </div>
+  <p>The videos show the event's broadcast picture and sit on a public bucket: anyone with a link can watch that file.</p>
+</section>
+
+<section>
+  <h2>Limits</h2>
+  <ul>
+    <li>The overlay repeats the tracker's labels. A wrong label on the video is a tracker mistake, not a drawing mistake.</li>
+    <li>Box sizes are averaged over about half a second so they do not jump from frame to frame. The dot and the trail are not smoothed.</li>
+    <li>Six matches use data from the rerun of 15 December (qualification 8, 29, 41, 46, 75 and playoff match 4). The other eight use tracks from 9 and 10 December. All 14 have the corrected shot and pass labels.</li>
+    <li>Climbing is not tracked.</li>
+  </ul>
+  <p class="note">Checked so far: one frame from each video, by a Claude agent, at a launch whose label changed. Nobody has watched all 14 from start to finish.</p>
+</section>
+
+<section>
+  <h2>Seen something off?</h2>
+  <p>Note the match and the time in the video, and what looked wrong: wrong robot, lost track, bad shot call. That is what these videos are for.</p>
+</section>
+
+<footer>Made by FRC Vision Scout from the public match broadcasts. Speeds are in ft/s.</footer>
+</main>
+</body>
+</html>

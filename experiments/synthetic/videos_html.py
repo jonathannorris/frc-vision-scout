@@ -1,10 +1,12 @@
 """Rewrite the video list in explainer.html from VIDEOS.md.
 
 VIDEOS.md is the list of record. This turns each of its tables into a table on the explainer page, between the two
-`videos:start` / `videos:end` comment lines, so the page never has to be edited by hand when a video is added.
+`videos:start` / `videos:end` comment lines, and its overlay table into the table on the overlay page
+(overlay_page.html, between `overlays:start` / `overlays:end`), so neither page is edited by hand when a video is
+added.
 
-    uv run python experiments/synthetic/videos_html.py          # rewrite explainer.html in place
-    uv run python experiments/synthetic/videos_html.py --check  # exit 1 if the page is out of date
+    uv run python experiments/synthetic/videos_html.py          # rewrite both pages in place
+    uv run python experiments/synthetic/videos_html.py --check  # exit 1 if either page is out of date
 
 Overlay videos (a table with a Match column) become one row a match with a link per size; the other tables keep one
 row a video. Everything after "## Not uploaded" is left out.
@@ -75,18 +77,54 @@ def render(md: str) -> str:
     return f"  <p>{n} videos, all on a public bucket: anyone with a link can watch that file.</p>\n" + "\n".join(o)
 
 
+def match_order(label: str):
+    """Qualification matches by number, then playoff matches by name."""
+    m = re.search(r"(\d+)$", label)
+    return (0, int(m.group(1)), label) if label.startswith("Qualification") and m else (1, 0, label)
+
+
+def render_overlays(md: str) -> str:
+    """The overlay page's table: one row a match and kind, in match order, the phone-sized copy first."""
+    o = ['    <table>\n      <thead><tr><th>Match</th><th>Drawn</th><th>Watch</th></tr></thead>\n      <tbody>']
+    for head, _, cols, rows in sections(md):
+        if "Match" not in cols:
+            continue
+        ix = {c: i for i, c in enumerate(cols)}
+        groups: dict = {}
+        for r in rows:
+            groups.setdefault((r[ix["Match"]], r[ix["What"]]), []).append(r)
+        for (match, what), rs in sorted(groups.items(), key=lambda g: (match_order(g[0][0]), "Tracks only" in g[0][1])):
+            links = []
+            for r in sorted(rs, key=lambda r: int(r[ix["Size"]].split(" x ")[0])):
+                m = LINK.search(r[ix["File"]])
+                size = r[ix["Size"]].split(" x ")[-1] + "p"
+                links.append(f'<a href="{m.group(2)}">{size}</a> <small>{float(r[ix["MB"]]):.0f} MB</small>')
+            drawn = what.split(",")[0]
+            o.append(f"        <tr><td>{text(match)}</td><td>{text(drawn)}</td><td>{' &nbsp; '.join(links)}</td></tr>")
+    o.append("      </tbody>\n    </table>")
+    return "\n".join(o)
+
+
+PAGES = (("explainer.html", START, END, render), ("overlay_page.html", "<!-- overlays:start -->", "<!-- overlays:end -->", render_overlays))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
-    page = HERE / "explainer.html"
-    s = page.read_text()
-    i, j = s.index(START) + len(START), s.index(END)
-    new = s[:i] + "\n" + render((HERE / "VIDEOS.md").read_text()) + "\n" + s[j:]
+    md = (HERE / "VIDEOS.md").read_text()
+    stale = 0
+    for name, start, end, fn in PAGES:
+        page = HERE / name
+        s = page.read_text()
+        i, j = s.index(start) + len(start), s.index(end)
+        new = s[:i] + "\n" + fn(md) + "\n" + s[j:]
+        stale += new != s
+        if not a.check:
+            page.write_text(new)
+            print(name, "list rewritten" if new != s else "list already up to date")
     if a.check:
-        sys.exit(0 if new == s else 1)
-    page.write_text(new)
-    print("video list rewritten" if new != s else "video list already up to date")
+        sys.exit(1 if stale else 0)
 
 
 if __name__ == "__main__":

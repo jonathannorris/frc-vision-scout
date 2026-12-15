@@ -1238,8 +1238,9 @@ playoff sf4m1, sf6m1, sf9m1). The other 13 were drawn in one batch on the home P
 1 minute 10 seconds a match), each video with as many frames as its export (5,719 to 6,535). They are on the NAS under
 `synthetic_20261212/overlay_610_cmp2/` as `shots_<match>_1080p.mp4` (105 to 132 MB) and `..._720p.mp4` (22 to 25 MB),
 copied with matching md5; the 720p copies went to the owner. Qualification 96's video is a .webm that starts at time
-0; the others are .mp4 starting at 0.033 s. Exports are the dashboard's as of 15 December: seven from the rerun of
-that day, seven from 10 December. Checked by Claude: one frame from four of the videos (qualification 8, 29, 96 and
+0; the others are .mp4 starting at 0.033 s. Exports are the dashboard's as of 15 December: six from the rerun of
+that day (qualification 8, 29, 41, 46, 75 and sf4m1), eight from 9 and 10 December (qualification 13, 53, 59, 67, 85,
+96, sf6m1 and sf9m1). An earlier version of this line said seven and seven; the files' dates say six and eight. Checked by Claude: one frame from four of the videos (qualification 8, 29, 96 and
 sf6m1), where boxes sit on robots and team numbers agree with the broadcast bar. Not checked: the other nine.
 
 The main session's agents take turns on the PC through a lock folder (`/home/deck/frc-cmp-lock`); the batch waited
@@ -1265,7 +1266,7 @@ were drawn before it, at the owner's word ("Keep making the overlays").
 hub band, or up to 0.40 m past that line) and refreshed the dashboard's exports that afternoon. Against the exports
 the first videos used, 288 launch labels change across the 14 matches (232 of them on launches given to a robot; most
 in qualification 46 with 40, 75 with 37, 96 with 30, 59 with 29 and 13 with 25), the fuel tables change, and nothing
-else does: tracks, boxes and every other launch field are the same, so the seven matches exported on 10 December
+else does: tracks, boxes and every other launch field are the same, so the eight matches exported on 9 and 10 December
 still have no position correction. Passes over all launches go from 1,107 to 819, and over launches given to a robot
 from 612 to 380. The owner said "Yes, redraw", so all 14 were drawn again from the refreshed exports on the PC's
 processor in 15 minutes (the batch waited 34 minutes for the lock folder, then held and released it): every video has
@@ -1292,6 +1293,13 @@ simulated autonomous period next to the real broadcast: 33 files, 2.16 GB. Every
 answers with its listed size (checked by Claude with a header request each). Not uploaded: the first overlay set,
 whose pass labels the redraw replaced, and two earlier tracks-only drafts. The explainer page now carries the whole
 list; `videos_html.py` writes it from `VIDEOS.md`, so a new video is added in one place.
+
+**A page of their own (15 December).** The owner asked for "a new artifact just for these overlay videos" with most of
+the short explanation on it. Source: `overlay_page.html` (one file, no pictures of the broadcast): what the videos are,
+a drawn legend of the marks, what to look for, the 14 matches with links, and the limits. Artifact "Tracker overlay
+videos", https://claude.ai/artifact/Fa1xqieDjpE6CW8d6sepD9, private to the owner until they share it. Its table is
+written by `videos_html.py` from `VIDEOS.md`, like the explainer's list. Looked at once by Claude in the app's
+browser at desktop width before publishing; not looked at on a phone.
 
 **Scripts and skills that were outside the repo (15 December).** The owner asked whether every detail of the renders
 and the overlays was committed, then for skills on making both. The code and this README were; the scripts that drove
