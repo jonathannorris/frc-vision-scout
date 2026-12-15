@@ -26,6 +26,7 @@ The library is not the site's training-page library and must never be published 
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
@@ -120,7 +121,7 @@ class Store:
             np.save(fh, e)
         os.replace(f"{tmp}.npy", self.dir / f"{m}.npy")
         rec = {**rec, "match": m, "event": self.ev, "model_id": self.model_id, "photos": int(len(P)),
-               "csv_sha": _sha(self.dir / f"{m}.csv.gz"), "emb_sha": _sha(self.dir / f"{m}.npy"),
+               "csv_sha": _sha(self.dir / f"{m}.csv.gz", content=True), "emb_sha": _sha(self.dir / f"{m}.npy"),
                "written_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
         (self.dir / f".{m}.json.tmp").write_text(json.dumps(rec, indent=1, default=str))
         os.replace(self.dir / f".{m}.json.tmp", self.dir / f"{m}.json")
@@ -137,8 +138,13 @@ class Store:
         return 1 + sum(1 for x in self.before(m) if is_qual(x))
 
 
-def _sha(p: Path) -> str:
-    return hashlib.sha256(Path(p).read_bytes()).hexdigest()[:16]
+def _sha(p: Path, content: bool = False) -> str:
+    """First 16 hex of the file's sha256; content=True hashes a .gz file's decompressed bytes (the gzip header holds
+    the temporary file name, which carries the writing process's id, so the same photos gave different file bytes)."""
+    b = Path(p).read_bytes()
+    if content:
+        b = gzip.decompress(b)
+    return hashlib.sha256(b).hexdigest()[:16]
 
 
 class Library:
