@@ -25,6 +25,14 @@ Method (classical image processing, no learning; the video is streamed once):
   4. Target: the fitted trajectory's descending crossing of the hub-opening height (72 in) within
      HUB_ACCEPT m of the robot's own hub centre -> own_hub; otherwise, an airborne flight landing
      elsewhere on the carpet -> pass (land_zone from the fitted landing point); otherwise unknown.
+     Own-zone rule (own_zone_rule, since 2026-12-15, experiment 51): a launch that starts with its launcher on
+     its OWN side of the neutral zone (own alliance zone or own hub/bump/trench band, tracked robot centre at the
+     launch frame, boundary inclusive) is a shot at its own hub that may miss, never a pass: a fit-based 'pass'
+     there becomes own_hub. Unattributed robot launches are relabelled only when every candidate robot is on its
+     own side. The fit's label stays in target_fit and target_rule says 'own_zone' for every changed launch;
+     'unknown' launches are not touched. land_zone is cleared like any own_hub row (land_x/land_y keep the fitted
+     landing point); conf and extrap_s keep the fit's values. It is applied to the final launch table, so
+     `python -m frc_vision_scout.shots_relabel` gives an already processed match the same result without video.
   5. Attribution: the best robot hypothesis must beat every other robot by DCHI2_MIN (chi^2 units);
      otherwise slot is left empty and `candidates` lists the robots within that margin. A launcher whose
      tracked position is coasted for a long gap (> COAST_LONG frames from any detection) is only
@@ -545,7 +553,62 @@ LAUNCH_COLS = ["launch_frame", "t", "slot", "team", "alliance", "u0", "v0", "tar
                "n_points", "conf", "land_zone", "candidates", "best_slot", "unassigned_reason", "dchi2", "hub_margin",
                "rms_px",
                "first_frame", "parts", "launch_x", "launch_y", "launch_z", "vx", "vy", "vz", "speed_mps", "apex_m", "hub_dist_m",
-               "land_x", "land_y", "extrap_s", "launcher_status", "launcher_coast_frames", "stream_px", "dupes"]
+               "land_x", "land_y", "extrap_s", "launcher_status", "launcher_coast_frames", "stream_px", "dupes",
+               "target_fit", "target_rule"]
+
+
+# ============================================================================ own-zone rule
+# A launch from the launcher's own side of the neutral zone is a shot at its own hub (it may miss), never a pass
+# (game rule of thumb stated by the project owner, 2026-12-15). Own side = own ALLIANCE ZONE plus the own
+# HUB/BUMP/TRENCH band up to the neutral-side face of the hub (field_geometry.zone_bounds; boundary inclusive).
+OWN_SIDE_X_BLUE = GEO.zone_bounds()["neutral_zone"][0]    # m: blue robot centre x <= this is on blue's own side
+OWN_SIDE_X_RED = GEO.zone_bounds()["neutral_zone"][1]     # m: red robot centre x >= this is on red's own side
+
+
+def on_own_side(alliance: str, x: float) -> bool:
+    """True when field x (m, robot centre) is in that alliance's zone or its hub/bump/trench band."""
+    if x is None or not np.isfinite(x):
+        return False
+    if alliance == "blue":
+        return bool(x <= OWN_SIDE_X_BLUE)
+    if alliance == "red":
+        return bool(x >= OWN_SIDE_X_RED)
+    return False
+
+
+def own_zone_rule(L: pd.DataFrame, rob: RobotTable) -> pd.DataFrame:
+    """Apply the own-zone rule to a launch table (returns a copy with target, land_zone, target_fit, target_rule).
+
+    The fit's label is target_fit (kept from an earlier application, so the rule can be re-applied). A launch whose
+    target_fit is 'pass' becomes own_hub (target_rule 'own_zone', land_zone '') when its launcher is on its own side
+    at the launch frame: the attributed slot, or, for an unattributed robot launch (ambiguous, coasted, robots
+    disabled), every candidate, which must all be robots. Human-player and hub-exit launches are never changed."""
+    L = L.copy()
+    if "target_fit" in L.columns and L["target_fit"].notna().all() and len(L):
+        L["target_fit"] = L["target_fit"].astype(str)
+    else:
+        L["target_fit"] = L["target"].astype(str)
+    L["target"] = L["target_fit"]
+    L["target_rule"] = ""
+    for i, r in L.iterrows():
+        if r.target_fit != "pass":
+            continue
+        slot = "" if pd.isna(r.slot) else str(r.slot)
+        why = "" if pd.isna(r.unassigned_reason) else str(r.unassigned_reason)
+        if slot:
+            launchers = [slot]
+        elif why in ("human_player", "hub_exit"):
+            continue
+        else:
+            launchers = [c for c in ("" if pd.isna(r.candidates) else str(r.candidates)).split(";") if c]
+            if not launchers or any(c not in SLOTS for c in launchers):
+                continue
+        k = rob.idx(int(r.launch_frame))
+        if all(on_own_side(rob.alliance[s], float(rob.xy[s][k][0])) for s in launchers):
+            L.at[i, "target"] = "own_hub"
+            L.at[i, "target_rule"] = "own_zone"
+            L.at[i, "land_zone"] = ""
+    return L
 
 
 # ============================================================================ per-frame shooting
@@ -711,6 +774,7 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
     L = pd.DataFrame(rows, columns=LAUNCH_COLS)
     L["team"] = L["team"].astype("Int64")
     L = L.sort_values(["launch_frame", "first_frame", "u0", "v0"]).reset_index(drop=True)
+    L = own_zone_rule(L, rob)
     return L, stats
 
 
@@ -754,6 +818,24 @@ def run(match_id: str = DEFAULT_MATCH_ID, f_start: int | None = None, f_stop: in
     rob = RobotTable(tracks)
     L, stats = detect_launches(match_id, f_start, f_stop)
     partial = f_start is not None or f_stop is not None
+    rep = write_outputs(match_id, L, stats, tracks, rob, frames=[int(f_start or rob.f0), int((f_stop or rob.f1 + 1) - 1)],
+                        partial=partial, verify=verify)
+    rep["runtime_s"] = round(time.time() - t0, 1)
+    rep["peak_rss_mb"] = _peak_rss_mb()
+    suffix = "_partial" if partial else ""
+    (work_dir(match_id, "shots") if partial else od).joinpath(f"shots_report{suffix}.json").write_text(
+        json.dumps(rep, indent=2, default=_json_default))
+    print(f"shots: {len(L)} launches ({rep['launches']['by_target']}), {rep['runtime_s']}s, "
+          f"peak RSS {rep['peak_rss_mb']} MB", flush=True)
+    return rep
+
+
+def write_outputs(match_id: str, L: pd.DataFrame, stats: dict, tracks: pd.DataFrame, rob: RobotTable, frames: list,
+                  partial: bool = False, verify: bool = True) -> dict:
+    """Write launches.csv, shooting.csv, shots_summary.csv from a final launch table; return the report (without
+    runtime_s / peak_rss_mb, which the caller adds before writing shots_report.json). Shared by run() and
+    shots_relabel.relabel() so both produce the same files from the same launch table."""
+    od = out_dir(match_id)
     suffix = "_partial" if partial else ""
     wd = work_dir(match_id, "shots")
     L.to_csv((wd if partial else od) / f"launches{suffix}.csv", index=False)
@@ -761,13 +843,16 @@ def run(match_id: str = DEFAULT_MATCH_ID, f_start: int | None = None, f_stop: in
     S.to_csv((wd if partial else od) / f"shooting{suffix}.csv", index=False)
     summ = summary_table(match_id, L, S, rob)
     summ.to_csv((wd if partial else od) / f"shots_summary{suffix}.csv", index=False)
+    rule = L.get("target_rule", pd.Series(dtype=str)).fillna("")
     rep = dict(
-        match_id=match_id, frames=[int(f_start or rob.f0), int((f_stop or rob.f1 + 1) - 1)],
+        match_id=match_id, frames=frames,
         detection_stats=stats,
         launches=dict(total=int(len(L)), by_target=L.target.value_counts().to_dict(),
                       attributed=int((L.slot.fillna("") != "").sum()),
                       unattributed_by_reason=L[L.slot.fillna("") == ""].unassigned_reason.value_counts().to_dict(),
-                      by_slot=L.slot.fillna("").replace("", "none").value_counts().to_dict()),
+                      by_slot=L.slot.fillna("").replace("", "none").value_counts().to_dict(),
+                      by_target_fit=(L.target_fit.value_counts().to_dict() if "target_fit" in L else {}),
+                      relabelled_by_rule=rule[rule != ""].value_counts().to_dict()),
         parameters={k: v for k, v in globals().items() if k.isupper() and isinstance(v, (int, float, tuple))},
     )
     from . import shots_detect, shots_fit
@@ -779,12 +864,6 @@ def run(match_id: str = DEFAULT_MATCH_ID, f_start: int | None = None, f_stop: in
     if verify and not partial:
         from .shots_verify import verify_all
         rep["verification"] = verify_all(match_id, L, S, rob)
-    rep["runtime_s"] = round(time.time() - t0, 1)
-    rep["peak_rss_mb"] = _peak_rss_mb()
-    (wd if partial else od).joinpath(f"shots_report{suffix}.json").write_text(
-        json.dumps(rep, indent=2, default=_json_default))
-    print(f"shots: {len(L)} launches ({rep['launches']['by_target']}), {rep['runtime_s']}s, "
-          f"peak RSS {rep['peak_rss_mb']} MB", flush=True)
     return rep
 
 
@@ -801,8 +880,9 @@ def _json_default(o):
 def load_launches(match_id: str = DEFAULT_MATCH_ID) -> pd.DataFrame:
     df = pd.read_csv(out_dir(match_id) / "launches.csv", keep_default_na=True)
     df["team"] = df["team"].astype("Int64")
-    for c in ("slot", "land_zone", "candidates", "unassigned_reason"):
-        df[c] = df[c].fillna("")
+    for c in ("slot", "land_zone", "candidates", "unassigned_reason", "target_rule"):
+        if c in df.columns:   # target_rule: tables written since 2026-12-15 (own-zone rule)
+            df[c] = df[c].fillna("")
     return df
 
 

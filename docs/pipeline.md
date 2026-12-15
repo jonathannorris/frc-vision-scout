@@ -66,7 +66,7 @@ message.
 | Detection | `detect.py` (+ `detect_train.py`, `detect_eval.py`) | video, `data/work/models/robot_pose.pt` | `detections.csv` (box, alliance, confidence, bumper-centre point per detection) |
 | Identity (opt-in) | `identity.py`, `identity_endview.py` | video, detections, overlay summary | `auto_reads.json`, `auto_read_scores.csv` |
 | Tracking | `track.py` (+ `track_milp.py`, `track_identity.py`, `track_appearance.py`, `track_report.py`) | detections, calibration, overlay summary, `bumper_reads.json` and/or `auto_reads.json` | `tracks.csv` (six rows per frame: slot, team, field x/y in metres, speed, image point, matched box, `detected`/`coasted`, zone), `identities.json`, `identity.json` (with automatic identity), `identity_sheet.png`, `robot_summary.csv`, `track_report.json` |
-| Shots | `shots.py` (+ `shots_detect.py`, `shots_fit.py`, `shots_fastfit.py`, `shots_gpu.py`, `shots_verify.py`) | video, calibration, tracks, overlay summary | `launches.csv` (one row per detected ball flight: launch frame, launcher slot or candidates, target `own_hub` / `pass` / `unknown`, fit), `shooting.csv` (six rows per frame: shooting flag, launch rates), `shots_summary.csv`, `shots_report.json` |
+| Shots | `shots.py` (+ `shots_detect.py`, `shots_fit.py`, `shots_fastfit.py`, `shots_gpu.py`, `shots_verify.py`) | video, calibration, tracks, overlay summary | `launches.csv` (one row per detected ball flight: launch frame, launcher slot or candidates, target `own_hub` / `pass` / `unknown` after the own-zone rule, `target_fit` before it, `target_rule`, fit), `shooting.csv` (six rows per frame: shooting flag, launch rates), `shots_summary.csv`, `shots_report.json` |
 | Fuel | `fuel.py` (+ `fuel_validate.py`, `fuel_plot.py`) | overlay, launches, shooting, tracks, robot summary | `fuel_timeline.csv`, `fuel_alliance_timeline.csv` (counter = robots + human player + unattributed), `robot_fuel.csv` (robot x period), `alliance_fuel.csv`, `scouting_summary.csv` / `.md` (one row per team), `fuel_report.json`, `fuel.png` |
 | Review | `render.py` | tracks, overlay, video (+ shooting and fuel outputs) | `review.mp4`, `paths.png`, `heatmaps.png`, `zones.png` |
 | Dashboard export | `dashboard_export.py` | the files above | `data/dashboard/<match>/meta.json`, `frames.json` (see [dashboard/README.md](../dashboard/README.md)) |
@@ -355,6 +355,20 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   the outpost, or the hub itself (balls falling out); a flight whose descent passes the robot's own hub opening is
   `own_hub`. A launch is attributed only when one robot explains it clearly better than the others; otherwise
   `candidates` lists the robots that fit about equally well.
+- **Own-zone rule** (`shots.own_zone_rule`, since 15 Dec 2026, experiment 51): a launch that starts with its
+  launcher on its own side of the neutral zone is a shot at its own hub (it may miss), never a pass. Own side means
+  the robot's tracked centre at the launch frame is in its own alliance zone or its own hub/bump/trench band, up to
+  and including the neutral-side face of its hub (x <= 5.222 m for blue, x >= 11.319 m for red;
+  `field_geometry.zone_bounds`). A fit-based `pass` there becomes `own_hub`; an unattributed robot launch changes
+  only when every candidate robot is on its own side; human-player and hub-exit launches and `unknown` launches never
+  change. `launches.csv` keeps the fit's label in `target_fit`, and `target_rule` is `own_zone` on every changed row;
+  `land_zone` is cleared like any `own_hub` row (`land_x`/`land_y` keep the fitted landing point), `conf` and
+  `extrap_s` keep the fit's values. The rule comes from the project owner, watching `2026oncmp2_qm75`: a robot
+  launching in its own zone is shooting at its own goal. The shots stage keeps no fits on disk, so already processed
+  matches get the rule from their stored tables with `python -m frc_vision_scout.shots_relabel --match M --fuel`
+  (launch table, `shooting.csv`, `shots_summary.csv`, `shots_report.json`, then the fuel stage; then export); the
+  rule is applied to the final launch table in both paths, so the result equals a full re-run. Because fuel is
+  shared out from `own_hub` launches, relabelled launches now count as evidence for their robot's fuel.
 - **Fuel** (`fuel.py` docstring has the exact model): each unit increase of an alliance's fuel counter is shared
   among the alliance's robots and its human player in proportion to their detected own-hub launches in the
   plausible launch window, weighted by the lag distribution between a launch and the counter increase. The lag is
