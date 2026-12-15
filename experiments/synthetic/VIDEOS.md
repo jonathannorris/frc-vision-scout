@@ -19,6 +19,10 @@ showing the same video). Only purely simulated video goes here: nothing with the
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
+| 14 Dec | Render 6, whole broadcast frame, after the blind test's fixes: bar numbers the pipeline reads, field tags it decodes, robots held to 14.8 ft/s, human-player throws with launch points (751 robot shots, 517 scored, 234 missed) | 1920 x 1080 | [sim_2026oncmp2_qm75_r6_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r6_broadcast_1080p.mp4) | 55.0 |
+| 14 Dec | Render 6, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026oncmp2_qm75_r6_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r6_broadcast_720p.mp4) | 29.6 |
+| 14 Dec | Render 6, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026oncmp2_qm75_r6_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r6_field.mp4) | 22.5 |
+| 14 Dec | Render 6, field view alone, smaller copy | 1280 x 360 | [sim_2026oncmp2_qm75_r6_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r6_field_1280w.mp4) | 17.8 |
 | 14 Dec | Render 5, whole broadcast frame, scripted shooting: every launch has a known shooter and outcome (771 shots, 555 scored, 216 missed), and the bar counts the simulated balls | 1920 x 1080 | [sim_2026oncmp2_qm75_r5_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_broadcast_1080p.mp4) | 55.4 |
 | 14 Dec | Render 5, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026oncmp2_qm75_r5_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_broadcast_720p.mp4) | 29.9 |
 | 14 Dec | Render 5, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026oncmp2_qm75_r5_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_field.mp4) | 22.7 |
@@ -33,6 +37,24 @@ showing the same video). Only purely simulated video goes here: nothing with the
 | 13 Dec | Render 2, smaller copy | 1280 x 360 | [sim_2026oncmp2_qm75_r2_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r2_field_1280w.mp4) | 9.3 |
 | 12 Dec | Render 1, field view: the first whole match (shared on 12 Dec under this older name) | 1920 x 540 | [sim_2026oncmp2_qm75.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75.mp4) | 11.7 |
 | 12 Dec | Render 1, smaller copy | 1280 x 360 | [sim_2026oncmp2_qm75_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r1_field_1280w.mp4) | 9.3 |
+
+## Whole match: 2026onnob_qm18, North Bay camera (2 min 44 s, 4,924 frames, 30 frames a second)
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 14 Dec | Render 1, whole broadcast frame through North Bay's own camera (end-on, from the red end), gym surroundings: 422 robot shots, 267 scored, 155 missed, 99 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onnob_qm18_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm18_r1_broadcast_1080p.mp4) | 48.9 |
+| 14 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onnob_qm18_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm18_r1_broadcast_720p.mp4) | 26.2 |
+| 14 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onnob_qm18_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm18_r1_field.mp4) | 20.8 |
+| 14 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026onnob_qm18_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm18_r1_field_1280w.mp4) | 16.3 |
+
+## Whole match: 2026onham_qm22, McMaster camera (2 min 46 s, 4,978 frames, 30 frames a second)
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 14 Dec | Render 1, whole broadcast frame through McMaster's own camera (side-on, high), gym surroundings: 595 robot shots, 326 scored, 269 missed, 72 passes, 47 human-player throws | 1920 x 1080 | [sim_2026onham_qm22_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm22_r1_broadcast_1080p.mp4) | 47.0 |
+| 14 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onham_qm22_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm22_r1_broadcast_720p.mp4) | 25.3 |
+| 14 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onham_qm22_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm22_r1_field.mp4) | 20.5 |
+| 14 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026onham_qm22_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm22_r1_field_1280w.mp4) | 15.9 |
 
 ## Autonomous test clips: 2026onwat_qm22 (20 s, 602 frames, field view)
 
@@ -57,4 +79,6 @@ showing the same video). Only purely simulated video goes here: nothing with the
 - Three comparison clips with the simulated picture next to the real broadcast (`auto_qm22_*_over_real.mp4` under
   `data/work/synth_20261212/auto1` and `auto2`): they contain the real broadcast picture, which does not go on a
   public bucket.
+- The recorded data drawn on the real 2026oncmp2_qm75 video (`tracks2_2026oncmp2_qm75_*.mp4`, on the NAS under
+  `synthetic_20261212/overlay_qm75/`): real broadcast picture.
 - Test snippets of 3 and 12 frames (`bview1/render_t4`, `bview2/render_s1`): under half a second each.

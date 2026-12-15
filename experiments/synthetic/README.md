@@ -1125,6 +1125,56 @@ Not done: the fifth match's videos still carry the old bar and unreadable tags. 
 render would fix both without a new render (about 36 minutes on the Mac); its robot speeds and throw records would
 need a new render.
 
+### Three whole matches through three events' cameras (14 December)
+
+The owner's budget: three matches, up to $7. All three use the fixes above, scripted shooting, and the fast recipe
+(four parts at once on one rented RTX 4090, Baku 0.5.1, OptiX, 8 samples, two-thirds size). Each drives a real match's
+tracks through that event's own stored camera; the two new cameras were shown to the owner as single frames first.
+
+| Job | Match driven, camera | Frames | Robot shots | Scored | Missed | Passes | Human-player throws (into a hub) | Render | Rented |
+|---|---|---|---|---|---|---|---|---|---|
+| `cmp2_qm75_v6` | 2026oncmp2_qm75, championship camera (side-on, arena) | 4,943 | 751 | 517 | 234 | 73 | 13 | 2 h 21 min | 2 h 44 min at $0.464 an hour |
+| `nob_qm18_v1` | 2026onnob_qm18, North Bay camera (end-on from the red end, gym) | 4,924 | 422 | 267 | 155 | 99 | 30 (18) | 2 h 17 min | 2 h 50 min at $0.464 |
+| `ham_qm22_v1` | 2026onham_qm22, McMaster camera (side-on and high, gym) | 4,978 | 595 | 326 | 269 | 72 | 47 (36) | 2 h 02 min | 2 h 35 min at $0.454 |
+
+Rent by time and price: about $3.75 for the three (storage and traffic not separated; the account's credit is shared
+with the main session's machines, so the invoice was not split). All three machines were destroyed after their
+pictures were copied to the NAS and every file's checksum matched (19,772, 19,696 and 19,912 files).
+
+Checked by Claude on each finished match:
+
+| Check | Championship | North Bay | McMaster |
+|---|---|---|---|
+| Bar read by the pipeline's reader through H.264, every 10th frame: score, clock, fuel cells | 495 of 495 | 493 of 493 | 498 of 498 |
+| Same, shift cells (shown from teleop on) | 422 of 422 | 420 of 420 | 423 of 423 |
+| Team numbers on the bar | 2,970 of 2,970 | 2,958 of 2,958 | 2,988 of 2,988 |
+| Field tags the pipeline's finder decodes, 50 frames spread over the match | 2, 11, 21, 24 in 50 of 50 | 2, 9, 10, 11, 22 in 50 of 50 | 2, 11, 21, 24 in 50 of 50 |
+| Largest distance of a decoded tag centre from the event's stored camera | 0.23 px (20 frames) | 0.27 px | 0.31 px |
+| Tag redraws (tags in view x frames where any of the tag shows) | 53,168 (11 tags) | 68,936 (16) | 59,727 (18) |
+
+Not checked: the pipeline end to end on any of the three (the main session's test), the hub views (they still give no
+bumper reads; the two new matches use the championship's hub-camera fit because only that event has one), and
+`score.py` on a whole match.
+
+Files: `data/work/synth_20261212/<job>/<render>/final/` (`render_match720v6` for the championship job,
+`render_match720` for the other two; the folders are links to the NAS): `broadcast.mp4`, `broadcast_1280w.mp4`,
+`frames.mp4`, `frames_1280w.mp4`, `field_<i>.png`, `positions_truth.json`, `scoring_truth.json`, `truth.json`. The
+twelve videos are on the share bucket and in `VIDEOS.md`.
+
+Two things went wrong and were put right:
+
+- The first assembly of the championship match ran without the render's `timing.json` (the copy-back script kept the
+  four parts' records in the scratch folder only), so `finish.py` took the scale as 1 and wrote every frame shrunk
+  into the top-left corner. The line "field tags redrawn 0 times" gave it away. The merged record is now written into
+  the render folder, `finish.py` stops when it is missing and the pictures are not the planned size, and the match
+  was assembled again (37 minutes). Nothing from the wrong run was uploaded.
+- The Mac's disk filled during assembly (1.1 GB free). The cause found was 8.7 GB of swap files, not the assembly's
+  own output, which goes to the NAS. Four old test render folders (`auto4/render_clip720b`, `auto1/render_cycles`,
+  `auto1/render_full`, `auto2/render_cycles`; 4,887 files, 2.9 GB) were moved to the NAS under the same names with
+  every checksum compared, and links left in their place.
+
+Assembly on the Mac took 37 to 43 minutes a match when nothing else was reading the NAS.
+
 ### The recorded data drawn on a real match video (14 December)
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the provincial

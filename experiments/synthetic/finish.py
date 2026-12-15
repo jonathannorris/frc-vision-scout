@@ -62,6 +62,13 @@ def main():
     job = json.loads((jd / "job.json").read_text())
     truth = json.loads((jd / "truth3d.json").read_text())
     timing = json.loads((rd / "timing.json").read_text()) if (rd / "timing.json").exists() else {}
+    if not timing and any(rd.glob("beauty_*.png")):
+        # without the render's own record the scale is unknown; a guess of 1 once put a whole match in a corner of the frame
+        first = cv2.imread(str(sorted(rd.glob("beauty_*.png"))[0]), cv2.IMREAD_UNCHANGED)
+        pl = job["camera"]["pinhole"]
+        if abs(first.shape[1] - pl["width"]) > 2:
+            raise SystemExit(f"{rd}/timing.json is missing and the pictures are {first.shape[1]} wide, not the planned "
+                             f"{pl['width']}: copy the render's timing.json into the folder first")
     # an animation render names its pictures by Blender frame (beauty_b00101.png): rename them to the frame's index
     index_of = {bf: i for i, bf in enumerate(job["blender_frames"])}
     for p in sorted(rd.glob("*_b[0-9]*.png")):

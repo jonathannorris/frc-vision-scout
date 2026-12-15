@@ -256,6 +256,9 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <tr><td>The same match, new robots and arena surroundings (rented RTX 4090)</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">66 min</td></tr>
         <tr><td>The same match as the whole broadcast frame: field view, mask, two hub views, moving people (rented RTX 4080)</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">2 h 55 min</td></tr>
         <tr><td>The same match with scripted shooting, in four parts at once (rented RTX 4090)</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">2 h 49 min</td></tr>
+        <tr><td>The same match with the blind test's fixes (rented RTX 4090)</td><td class="n">4,943</td><td>Cycles, 8 samples</td><td class="n">2 h 21 min</td></tr>
+        <tr><td>North Bay qualification 18 through North Bay's camera, gym surroundings (rented RTX 4090)</td><td class="n">4,924</td><td>Cycles, 8 samples</td><td class="n">2 h 17 min</td></tr>
+        <tr><td>McMaster qualification 22 through McMaster's camera, gym surroundings (rented RTX 4090)</td><td class="n">4,978</td><td>Cycles, 8 samples</td><td class="n">2 h 02 min</td></tr>
       </tbody>
     </table>
   </div>
@@ -315,8 +318,8 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 </section>
 
 <section>
-  <h2>Four of the test's five flaws, fixed for the next renders</h2>
-  <p>The owner approved fixing four of the five before more matches are made. The fixes are in the build and finishing scripts and were checked on the Mac and on four single frames rendered at home. No whole match has been rendered with them yet, and the fifth match's own videos are unchanged.</p>
+  <h2>Four of the test's five flaws, fixed</h2>
+  <p>The owner approved fixing four of the five before more matches were made. The fixes are in the build and finishing scripts. They were checked first on the Mac and on four single frames rendered at home (the numbers below), and then on three whole matches (next section). The fifth match's own videos are unchanged.</p>
   <div class="tiles">
     <div class="tile"><b>495 of 495</b><span>bar frames read right in every cell by the pipeline's own reader, after video compression; all six team numbers in every frame</span></div>
     <div class="tile"><b>14.8 ft/s</b><span>top driven speed now (one frame of 17.1 from a push); it was 27 to 48 ft/s</span></div>
@@ -332,10 +335,47 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 </section>
 
 <section>
+  <h2>Three matches through three events' cameras</h2>
+  <p>On 14 December three whole matches were rendered with the fixes, each driving a real match's tracks through that event's own stored camera. The owner saw a single frame of each new camera before its match was rendered. Rent for the three came to about $3.75 by time and price; all three machines are destroyed.</p>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>Match and camera</th><th class="n">Frames</th><th class="n">Robot shots</th><th class="n">Scored</th><th class="n">Missed</th><th class="n">Passes</th><th class="n">Human-player throws</th></tr></thead>
+      <tbody>
+        <tr><td>Ontario championship field 2, qualification 75 · side-on, arena</td><td class="n">4,943</td><td class="n">751</td><td class="n">517</td><td class="n">234</td><td class="n">73</td><td class="n">13</td></tr>
+        <tr><td>North Bay, qualification 18 · end-on from the red end, gym</td><td class="n">4,924</td><td class="n">422</td><td class="n">267</td><td class="n">155</td><td class="n">99</td><td class="n">30</td></tr>
+        <tr><td>McMaster, qualification 22 · side-on and high, gym</td><td class="n">4,978</td><td class="n">595</td><td class="n">326</td><td class="n">269</td><td class="n">72</td><td class="n">47</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Checked by the agent on each finished video, with the pipeline's own reader and tag finder:</p>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>Check</th><th class="n">Championship</th><th class="n">North Bay</th><th class="n">McMaster</th></tr></thead>
+      <tbody>
+        <tr><td>Bar frames with score, clock and fuel all read right (every tenth frame, after video compression)</td><td class="n">495 of 495</td><td class="n">493 of 493</td><td class="n">498 of 498</td></tr>
+        <tr><td>Team numbers on the bar read right</td><td class="n">2,970 of 2,970</td><td class="n">2,958 of 2,958</td><td class="n">2,988 of 2,988</td></tr>
+        <tr><td>Sampled frames in which the hub tags decode (50 a match)</td><td class="n">50, four tags</td><td class="n">50, five tags</td><td class="n">50, four tags</td></tr>
+        <tr><td>Largest distance of a decoded tag centre from the stored camera</td><td class="n">0.23 px</td><td class="n">0.27 px</td><td class="n">0.31 px</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li><b>Not checked:</b> the pipeline end to end on any of the three. That is the main session's test, and the truth files are handed over for it.</li>
+    <li><b>Hub views:</b> still no bumper reads expected. The two new matches reuse the championship's hub-camera fit, because it is the only event with one.</li>
+    <li><b>One assembly went wrong and was redone.</b> The first assembly of the championship match ran without the render's settings record and shrank every frame into a corner. It was caught before anything was uploaded; the step now stops when the record is missing.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>The recorded data, drawn on a real match</h2>
+  <p>The owner asked for the pipeline's recorded data laid over a match's own video, to check whether the robots are tracked right. A small script draws it straight from the dashboard's export of a match: each robot's box (solid where the detector saw it in that frame, dashed where the position was carried over a gap), a dot at the tracked point, the team number, the speed in ft/s and the last 1.5 seconds of its track. It measures nothing itself. The whole of championship qualification 75 took one to three minutes to draw on the home PC. The video shows the real broadcast, so it is kept on the NAS and is not on this page or the public bucket.</p>
+</section>
+
+<section>
   <h2>Open items</h2>
   <ul>
     <li><b>Hub glow, matched.</b> The hub's lights were measured against a Waterloo broadcast frame and reset: the diffuser band is now near white with a tint, and the inside of the funnel is lit. The average difference from the real frame on four patches fell from 68 brightness levels to 9. The whole match has been rendered again with it; its truth is identical to the first render's.</li>
-    <li><b>Surroundings, rendered for a whole match.</b> The owner approved single frames and the championship match was rendered with the arena around it. Only two events' venues are laid out; the others get the championship arena. No whole match has been rendered with the gym.</li>
+    <li><b>Surroundings, rendered for a whole match.</b> The owner approved single frames and the championship match was rendered with the arena around it. Only two events' venues are laid out; the others get the championship arena or the gym. Two whole matches (North Bay and McMaster) have now been rendered with the gym.</li>
     <li><b>The hub's net</b> is drawn darker and coarser than it looks on the broadcast.</li>
     <li><b>See-through surfaces in the truth.</b> The mask pass treats nets and clear panels as solid, so a ball behind the hub net is recorded as hidden. Whether that is wanted is the owner's call.</li>
     <li><b>New robots, rendered for a whole match.</b> The owner approved single frames and the championship match was rendered with the rebuilt robots. Compared by the agent: three of the nine teams with photos are now close in kind and colour; the others are the right kind of machine but the real ones are darker and more tightly packed. The new robots cost no extra render time on the stills. Nothing on a robot moves, and no detector has been scored on them.</li>
@@ -343,7 +383,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>Whole broadcast frame and moving people: one whole match rendered.</b> On 14 December the match was rendered again as the full 1920 by 1080 broadcast frame (field view, both hub views, bars, hall, moving people) on a rented RTX 4080: 4,943 frames in 2 hours 55 minutes, about 2.1 seconds a frame for the four pictures, $0.99 in all. Nothing has been scored on it yet, and the hub views have no truth.</li>
     <li><b>People's motion is simple.</b> Nobody sits down, stands up, cheers or reacts to the match; walkers keep to straight lines and can pass through one another; the far crowd is still.</li>
     <li><b>Not drawn:</b> logos and team avatars in the bars, the camera operator, and the hub lights' warning pulse.</li>
-    <li><b>One flaw from the blind test is left:</b> the hub views give no bumper reads. The other four are fixed in the scripts but no whole match has been rendered with them, and the fifth match's videos still have the old bar and tags.</li>
+    <li><b>One flaw from the blind test is left:</b> the hub views give no bumper reads. The other four are fixed and three whole matches have been rendered with them; the fifth match's videos still have the old bar and tags. The pipeline has not been run on the three new matches yet.</li>
     <li><b>Baku 0.6.1.</b> The released build now renders with Cycles on the home PC's AMD card, so the library rebuilt for that was deleted. It refuses the render call the script used, so the script falls back to Baku's own. On the rented NVIDIA card it was 0.2 s a frame slower in every pass, so whole matches stay on 0.5.1 for now.</li>
     <li><b>Faster still, untried:</b> the balls as one object, the people as fewer objects, and building the scene once for all four parts.</li>
   </ul>
