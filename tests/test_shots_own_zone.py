@@ -15,15 +15,16 @@ from frc_vision_scout import shots as S
 from frc_vision_scout import shots_relabel as R
 
 XB, XR = S.OWN_SIDE_X_BLUE, S.OWN_SIDE_X_RED
+TOL = S.OWN_SIDE_TOL_M
 NF = 120  # frames 100..219 (longer than the rate windows)
 F0 = 100
 # robot centre x per slot (constant over the frames); y mid-field
 POS = {"R1": 14.0,           # red alliance zone
-       "R2": XR,             # exactly on red's boundary (hub's neutral-side face): own side
-       "R3": XR - 0.01,      # just into the neutral zone
+       "R2": XR,             # on red's line (hub's neutral-side face): own side
+       "R3": XR - TOL - 0.01,  # 1 cm beyond the tolerance: neutral zone
        "B1": 2.0,            # blue alliance zone
        "B2": 4.6,            # blue hub/bump/trench band
-       "B3": XB + 0.01}      # just into the neutral zone
+       "B3": XB + TOL + 0.01}  # 1 cm beyond the tolerance: neutral zone
 
 
 class _Patch:
@@ -68,7 +69,7 @@ CASES = [  # (row kwargs, expected target, expected rule)
     (dict(target="pass", slot="B3", land_zone="blue_alliance_zone"), "pass", ""),           # blue, neutral zone
     (dict(target="pass", slot="R1", land_zone="neutral_zone"), "own_hub", "own_zone"),      # red, own alliance zone
     (dict(target="pass", slot="R2", land_zone="neutral_zone"), "own_hub", "own_zone"),      # red, on the boundary
-    (dict(target="pass", slot="R3", land_zone="red_alliance_zone"), "pass", ""),            # red, 1 cm outside
+    (dict(target="pass", slot="R3", land_zone="red_alliance_zone"), "pass", ""),            # red, 1 cm beyond the tolerance
     (dict(target="pass", best="B1", cands="B1;B2", why="ambiguous"), "own_hub", "own_zone"),  # no launcher, all own
     (dict(target="pass", best="B1", cands="B1;B3", why="ambiguous"), "pass", ""),           # no launcher, one outside
     (dict(target="pass", best="R1", cands="R1;R2", why="robots_disabled"), "own_hub", "own_zone"),
@@ -89,8 +90,10 @@ def _launches():
 
 def test_on_own_side_boundaries():
     assert S.on_own_side("blue", 0.0) and S.on_own_side("blue", GEO.ALLIANCE_ZONE_DEPTH + 0.1)
-    assert S.on_own_side("blue", XB) and not S.on_own_side("blue", XB + 1e-6)
-    assert S.on_own_side("red", GEO.FIELD_LENGTH) and S.on_own_side("red", XR) and not S.on_own_side("red", XR - 1e-6)
+    assert S.on_own_side("blue", XB) and S.on_own_side("blue", XB + TOL) and not S.on_own_side("blue", XB + TOL + 1e-6)
+    assert S.on_own_side("red", GEO.FIELD_LENGTH) and S.on_own_side("red", XR)
+    assert S.on_own_side("red", XR - TOL) and not S.on_own_side("red", XR - TOL - 1e-6)
+    assert abs(TOL - 0.40) < 1e-12   # about half a robot with bumpers (see shots.OWN_SIDE_TOL_M)
     assert not S.on_own_side("red", 2.0) and not S.on_own_side("blue", 14.0)
     assert not S.on_own_side("blue", float("nan")) and not S.on_own_side("", 1.0)
     # the boundary is the neutral-side face of each hub (hub centre + 23.5 in), symmetric about the centre line
@@ -116,6 +119,26 @@ def test_rule_cases():
     assert (L.target == [kw["target"] for kw, _, _ in CASES]).all()
     # idempotent: applying the rule to its own output gives the same table
     pd.testing.assert_frame_equal(S.own_zone_rule(out, rob), out)
+
+
+def test_tolerance_edge_both_alliances():
+    """Robots a little past their line (up to OWN_SIDE_TOL_M, inclusive) still count as on their own side; 1 cm
+    further they do not. Both alliances, attributed and unattributed."""
+    pos = {"B1": XB + 0.1,          # like 2026oncmp2_qm75 B1 in auto: against its hub, 0.1 m past the line
+           "B2": XB + TOL,          # on the tolerance edge
+           "B3": XB + TOL + 0.01,   # beyond it
+           "R1": XR - 0.1, "R2": XR - TOL, "R3": XR - TOL - 0.01}
+    rob = S.RobotTable(_tracks(pos))
+    rows = [(dict(slot="B1"), "own_hub"), (dict(slot="B2"), "own_hub"), (dict(slot="B3"), "pass"),
+            (dict(slot="R1"), "own_hub"), (dict(slot="R2"), "own_hub"), (dict(slot="R3"), "pass"),
+            (dict(best="B1", cands="B1;B2", why="ambiguous"), "own_hub"),
+            (dict(best="B2", cands="B2;B3", why="ambiguous"), "pass"),       # the farthest candidate decides
+            (dict(best="R2", cands="R1;R2", why="coasted"), "own_hub"),
+            (dict(best="R2", cands="R2;R3", why="robots_disabled"), "pass")]
+    L = pd.DataFrame([_row(i, "pass", **kw) for i, (kw, _) in enumerate(rows)], columns=S.LAUNCH_COLS[:-2])
+    out = S.own_zone_rule(L, rob)
+    assert list(out.target) == [t for _, t in rows], list(out.target)
+    assert list(out.target_rule) == ["own_zone" if t == "own_hub" else "" for _, t in rows]
 
 
 def test_rule_uses_position_at_launch_frame():

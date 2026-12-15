@@ -27,7 +27,8 @@ Method (classical image processing, no learning; the video is streamed once):
      elsewhere on the carpet -> pass (land_zone from the fitted landing point); otherwise unknown.
      Own-zone rule (own_zone_rule, since 2026-12-15, experiment 51): a launch that starts with its launcher on
      its OWN side of the neutral zone (own alliance zone or own hub/bump/trench band, tracked robot centre at the
-     launch frame, boundary inclusive) is a shot at its own hub that may miss, never a pass: a fit-based 'pass'
+     launch frame, boundary inclusive, up to OWN_SIDE_TOL_M = 0.40 m past it) is a shot at its own hub that may
+     miss, never a pass: a fit-based 'pass'
      there becomes own_hub. Unattributed robot launches are relabelled only when every candidate robot is on its
      own side. The fit's label stays in target_fit and target_rule says 'own_zone' for every changed launch;
      'unknown' launches are not touched. land_zone is cleared like any own_hub row (land_x/land_y keep the fitted
@@ -560,19 +561,29 @@ LAUNCH_COLS = ["launch_frame", "t", "slot", "team", "alliance", "u0", "v0", "tar
 # ============================================================================ own-zone rule
 # A launch from the launcher's own side of the neutral zone is a shot at its own hub (it may miss), never a pass
 # (game rule of thumb stated by the project owner, 2026-12-15). Own side = own ALLIANCE ZONE plus the own
-# HUB/BUMP/TRENCH band up to the neutral-side face of the hub (field_geometry.zone_bounds; boundary inclusive).
-OWN_SIDE_X_BLUE = GEO.zone_bounds()["neutral_zone"][0]    # m: blue robot centre x <= this is on blue's own side
-OWN_SIDE_X_RED = GEO.zone_bounds()["neutral_zone"][1]     # m: red robot centre x >= this is on red's own side
+# HUB/BUMP/TRENCH band up to the neutral-side face of the hub (field_geometry.zone_bounds), plus OWN_SIDE_TOL_M.
+OWN_SIDE_X_BLUE = GEO.zone_bounds()["neutral_zone"][0]    # m: the blue line (neutral-side face of the blue hub)
+OWN_SIDE_X_RED = GEO.zone_bounds()["neutral_zone"][1]     # m: the red line (neutral-side face of the red hub)
+# OWN_SIDE_TOL_M: a robot still counts as on its own side while its tracked centre is up to this far past the line
+# into the neutral zone (boundary inclusive). 0.40 m is about half a robot with bumpers (no project constant for robot
+# size exists), so any part of the robot is still on its own side; the tracked centre is also only good to a few
+# tenths of a metre. Season evidence (exp51, 752 matches, launches with fit label pass): with the centre 0-0.4 m past
+# the line the fit "passes" look like those from just inside it (about half land in the neutral zone, a third are in
+# auto); from 0.5 m out they look like passes far out in the neutral zone (more than half land in the own alliance
+# zone, about a tenth in auto); 0.4-0.5 m is mixed. Example: 2026oncmp2_qm75 auto, B1 0.08-0.13 m past the line
+# against its hub, 16 fit "passes" among its hub shots.
+OWN_SIDE_TOL_M = 0.40
 
 
 def on_own_side(alliance: str, x: float) -> bool:
-    """True when field x (m, robot centre) is in that alliance's zone or its hub/bump/trench band."""
+    """True when field x (m, robot centre) is in that alliance's zone or its hub/bump/trench band, or at most
+    OWN_SIDE_TOL_M past it into the neutral zone."""
     if x is None or not np.isfinite(x):
         return False
     if alliance == "blue":
-        return bool(x <= OWN_SIDE_X_BLUE)
+        return bool(x <= OWN_SIDE_X_BLUE + OWN_SIDE_TOL_M)
     if alliance == "red":
-        return bool(x >= OWN_SIDE_X_RED)
+        return bool(x >= OWN_SIDE_X_RED - OWN_SIDE_TOL_M)
     return False
 
 

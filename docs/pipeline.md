@@ -359,7 +359,14 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   launcher on its own side of the neutral zone is a shot at its own hub (it may miss), never a pass. Own side means
   the robot's tracked centre at the launch frame is in its own alliance zone or its own hub/bump/trench band, up to
   and including the neutral-side face of its hub (x <= 5.222 m for blue, x >= 11.319 m for red;
-  `field_geometry.zone_bounds`). A fit-based `pass` there becomes `own_hub`; an unattributed robot launch changes
+  `field_geometry.zone_bounds`), or at most `shots.OWN_SIDE_TOL_M` = 0.40 m past that line into the neutral zone
+  (blue x <= 5.622 m, red x >= 10.919 m). The tolerance is about half a robot with bumpers, so a robot with any part
+  of itself still on its own side counts, and it covers the tracked centre's error of a few tenths of a metre. The
+  season evidence agrees (experiment 51, 752 matches, `tables_v2/evidence_bins.csv`): fit "passes" from a centre
+  0-0.4 m past the line look like those from just inside it (about half land in the neutral zone, a third are in
+  auto), while from 0.5 m out they look like passes from far out in the neutral zone (more than half land in the own
+  alliance zone, about a tenth in auto); 0.4-0.5 m is mixed. A fit-based `pass` there becomes `own_hub`; an
+  unattributed robot launch changes
   only when every candidate robot is on its own side; human-player and hub-exit launches and `unknown` launches never
   change. `launches.csv` keeps the fit's label in `target_fit`, and `target_rule` is `own_zone` on every changed row;
   `land_zone` is cleared like any `own_hub` row (`land_x`/`land_y` keep the fitted landing point), `conf` and
