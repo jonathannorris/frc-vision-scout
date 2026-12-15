@@ -718,7 +718,7 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
     return {"stages": res}
 
 
-_DET = None
+_DET: dict = {}   # weights path -> detect.YoloRobotDetector (the detection process's detectors)
 
 
 def task_detect(m: str, stop: int | None) -> dict:
@@ -726,18 +726,19 @@ def task_detect(m: str, stop: int | None) -> dict:
     res: dict = {}
     with match_log(m, "detect"):
         def det():
-            global _DET
             from . import detect
 
-            if _DET is None:
-                _DET = detect.YoloRobotDetector()
-                print("detector:", _DET.settings, flush=True)
+            w = detect.weights_for(m)
+            if w not in _DET:   # one detector per weights file (a composite layout may have its own), loaded once
+                _DET[w] = detect.YoloRobotDetector(w)
+                print("detector:", _DET[w].settings, flush=True)
+            det_ = _DET[w]
             band = detect.detect_band(m)
             t = time.time()
-            detect.run(m, det=_DET, stop=stop)
+            detect.run(m, det=det_, stop=stop)
             n = detection_stats(m)
             lr = detect.LAST_RUN if detect.LAST_RUN.get("match") == m else {}
-            return {"band": list(band), "band_source": band_source(m), "settings": _DET.settings,
+            return {"band": list(band), "band_source": band_source(m), "settings": det_.settings,
                     **({"partial": f"frames < {stop} only (--detect-stop)"} if stop else {}),
                     "seconds_network_and_decode": round(time.time() - t, 1),
                     "frames_read": lr.get("frames"), "ms_per_frame": lr.get("ms_per_frame"), **n}

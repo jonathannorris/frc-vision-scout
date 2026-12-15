@@ -38,7 +38,8 @@ predict(), FP32, batch 8, torch's cuDNN default). Environment variables, or the 
     FRC_DETECT_PREFETCH  --prefetch on|off: decode in a background thread (default on with the fast path only)
     FRC_DETECT_BAND      --band-from-calibration   calibration: see Band above
 
-Weights: data/work/models/robot_pose.pt (override with --weights).
+Weights: data/work/models/robot_pose.pt (override with --weights), except for a composite layout with its own weights
+(LAYOUT_WEIGHTS, weights_for(): the 2026 Championship's "cmp2026" uses robot_pose_cmp2026.pt when that file exists).
 """
 from __future__ import annotations
 
@@ -144,6 +145,39 @@ def detect_band(match_id: str, from_calibration: bool | None = None) -> tuple[in
     if not (0 <= y0 < y1 <= 540):
         raise ValueError(f"{match_id}: detect_band {b} must satisfy 0 <= y0 < y1 <= 540")
     return y0, y1
+
+
+# ---------------------------------------------------------------------------- weights per broadcast layout
+# A composite broadcast layout (layout.COMPOSITES) may have its own detector weights, in the same models folder as
+# robot_pose.pt. Experiment 49: "cmp2026" (2026 Championship, Houston) uses weights fine-tuned on Houston frames
+# labelled by a Claude agent. Every other match (the standard layout, the Ontario variants) keeps robot_pose.pt.
+# FRC_DETECT_LAYOUT_WEIGHTS=off turns this off (every match uses robot_pose.pt / --weights).
+LAYOUT_WEIGHTS = {"cmp2026": "robot_pose_cmp2026.pt"}
+LAYOUT_WEIGHTS_ENV = "FRC_DETECT_LAYOUT_WEIGHTS"
+
+
+def layout_name(match_id: str) -> str | None:
+    """Name of the match's composite layout (layout.COMPOSITES key), None for any other layout."""
+    from .layout import COMPOSITES, match_spec
+
+    spec = match_spec(match_id)
+    return next((name for name, s in COMPOSITES.items() if s == spec), None)
+
+
+def weights_for(match_id: str, default: Path | None = None) -> Path:
+    """Detector weights for a match: LAYOUT_WEIGHTS of its composite layout when that file exists (and
+    FRC_DETECT_LAYOUT_WEIGHTS is not off), else `default` (DEFAULT_WEIGHTS)."""
+    default = Path(default) if default is not None else DEFAULT_WEIGHTS
+    if _env_flag(LAYOUT_WEIGHTS_ENV) is False:
+        return default
+    f = LAYOUT_WEIGHTS.get(layout_name(match_id) or "")
+    if f is None:
+        return default
+    p = DEFAULT_WEIGHTS.parent / f
+    if not p.exists():
+        print(f"{match_id}: layout weights {p} missing; using {default}", flush=True)
+        return default
+    return p
 
 
 def resolve_device(spec: str | None) -> str:
@@ -330,19 +364,20 @@ def _prefetched(it, depth: int = 64):
 LAST_RUN: dict = {}   # frames read and timing of the last run() in this process (read by batch.task_detect)
 
 
-def run(match_id: str, method: str = "yolo", weights: Path = DEFAULT_WEIGHTS, conf: float = 0.01,
+def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: float = 0.01,
         batch: int | None = None, stop: int | None = None, out_csv: Path | None = None,
         det: YoloRobotDetector | None = None, prefetch: bool | None = None) -> Path:
     """batch: None = FRC_DETECT_BATCH, else 16 on the CUDA/ROCm fast path and 8 otherwise. det: an existing detector
     to reuse (one long-lived process over many matches, model loaded once); its band is set to this match's
-    detect_band(). prefetch: None = FRC_DETECT_PREFETCH, else on with the fast path only."""
+    detect_band(). prefetch: None = FRC_DETECT_PREFETCH, else on with the fast path only. weights: None = weights_for()
+    (the layout's own weights when it has them, else robot_pose.pt); ignored when det is given."""
     t0 = time.time()
     n_total = match_video_info(match_id)["frames"]
     rows = []
     n_read = 0
     if method == "yolo":
         if det is None:
-            det = YoloRobotDetector(weights, conf=conf, band=detect_band(match_id))
+            det = YoloRobotDetector(weights or weights_for(match_id), conf=conf, band=detect_band(match_id))
         else:
             det.band = detect_band(match_id)
         batch = batch or det.default_batch()
@@ -409,7 +444,8 @@ def main():
     ap.add_argument("--match", default="qm31", help="match id, or several separated by commas (one process, one "
                     "detector; --out is then ignored)")
     ap.add_argument("--method", default="yolo", choices=["yolo", "classical"])
-    ap.add_argument("--weights", type=Path, default=DEFAULT_WEIGHTS)
+    ap.add_argument("--weights", type=Path, default=None, help="default: per match, weights_for() (robot_pose.pt, or "
+                    "the composite layout's own weights)")
     ap.add_argument("--conf", type=float, default=0.01)
     ap.add_argument("--batch", type=int, default=None, help=f"frames per network call (default FRC_DETECT_BATCH, else "
                     f"{FAST_BATCH} on the CUDA/ROCm fast path, {DEFAULT_BATCH} otherwise)")
@@ -431,13 +467,17 @@ def main():
     if a.band_from_calibration:
         os.environ["FRC_DETECT_BAND"] = "calibration"
     matches = [m for m in a.match.split(",") if m]
-    det = None
-    if a.method == "yolo":
-        onoff = lambda v: None if v is None else v == "on"
-        det = YoloRobotDetector(a.weights, conf=a.conf, device=a.device, half=onoff(a.half), cudnn=onoff(a.cudnn),
-                                fast=onoff(a.fast))
-        print("detector:", det.settings, flush=True)
+    dets: dict[Path, YoloRobotDetector] = {}   # one detector per weights file, each loaded once
+    onoff = lambda v: None if v is None else v == "on"
     for m in matches:
+        det = None
+        if a.method == "yolo":
+            w = a.weights or weights_for(m)
+            if w not in dets:
+                dets[w] = YoloRobotDetector(w, conf=a.conf, device=a.device, half=onoff(a.half), cudnn=onoff(a.cudnn),
+                                            fast=onoff(a.fast))
+                print("detector:", dets[w].settings, flush=True)
+            det = dets[w]
         run(m, a.method, a.weights, a.conf, a.batch, a.stop, a.out if len(matches) == 1 else None, det=det,
             prefetch=None if a.prefetch is None else a.prefetch == "on")
 
