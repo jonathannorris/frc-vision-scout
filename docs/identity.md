@@ -615,7 +615,38 @@ Limits: agreement with the site is not truth, and the labelled moments were made
 where the reader was not called the names differ from the site for 5% of the time or more, and in the worst
 (2026onbar_qm26, 23% of one alliance) it is not known which is right. In one match the tracker found no solution
 with the matcher's answers and the fallback handled it. The teams had been seen in the matcher's training from
-other matches. It is a test harness under `data/work`, not pipeline code.
+other matches. Experiments 28 and 41 ran a test harness under `data/work`; experiment 44 built it into the package
+(below).
+
+### Matcher first in the package (experiment 44, 14 Dec 2026)
+
+`batch run --identity --identity-mode matcher_first` (or `FRC_IDENTITY_MODE=matcher_first`) runs the method above
+inside the batch runner. It is **off by default**: without it the batch reads every match as before. How to run it,
+its stages, files and settings: [pipeline.md](pipeline.md#matcher-first-reader-as-fallback---identity-mode-matcher_first-off-by-default).
+
+What is the same as the harness: the matcher pass, the decision, the rule and its thresholds (frozen in experiment
+28), the own-photo rules of the library, the GPU order, and the reader settings on fallback matches (its end views
+tied to its own tracker pre-pass). What changed, and why:
+
+- **A short-handed alliance seen by the detector is decided before the second tracker pass** (experiment 41's
+  addendum). The detector part of the no-show test comes from the first pass, and the seed and failed reasons are
+  known then too; when one holds, the pass with matcher answers is skipped, because it could only feed a rule that
+  already fires. `2026onbar_qm13`, where that pass found no solution, now goes straight to the reader.
+- **No vote fill with matcher answers.** A slot the matcher answers do not name stays unnamed (the harness's fill
+  was an arbitrary pick with no scores behind it). The rule calls the reader either way; only the list of reasons
+  on such a match can be longer.
+- **The seed count comes from the event's photo store**, not from the command line, so running `--matches qm40` on
+  a fresh event does not treat qm40 as a seed match, and re-running qm50 later does not either.
+- **Photos "as of" a match** are read from a store per event and per model in schedule order; the harness kept them
+  in memory in the order matches finished. The two orders sum the same photos in a different order: on the 30
+  stored Barrie matches the decision files were byte-identical for 28 and differed in the fourth decimal of one
+  margin in 14 robot-seconds of the other two, with the same answers (checked on the Mac from the harness's own
+  matcher files).
+- **Matcher answers have their own file** (`match_reads.json`); `auto_reads.json` only ever holds the reader's.
+
+Not built yet: the `library embed` command that embeds the published photo library for a new model (the base
+library is still experiment 22's), a single-match `frc-vision-scout match` command, and re-using the first tracker
+pass's tracklets in the later passes (each pass still runs the whole tracker).
 
 ## Summary: live against experiment
 
@@ -628,4 +659,4 @@ other matches. It is a test harness under `data/work`, not pipeline code.
 | Risky-join rule | Experiment |
 | Robot photo library | Built and shown on the site's training page; used only by experiments |
 | Same-robot matcher | Experiment, four rounds finished 12 Dec 2026; not in the pipeline |
-| Matcher first, reader as fallback | Experiment, 14 Dec 2026: reader needed on 28 of 158 matches; not in the pipeline |
+| Matcher first, reader as fallback | In the package behind `--identity-mode matcher_first`, off by default (14 Dec 2026); the site is still read with the reader |
