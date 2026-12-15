@@ -122,11 +122,10 @@ Each is the whole match video (3 min 10 s to 3 min 38 s, 5,719 to 6,535 frames).
 
 ## On the bucket, not shown on the pages
 
-The owner asked on 15 December to "hide the old qm 75 one". These stay on the bucket so a link someone already has
-keeps working, and are left off the explainer page and the overlay page (`videos_html.py` reads nothing below
+The owner asked on 15 December to "hide the old qm 75 one". It stays on the bucket so a link someone already has
+keeps working, and is left off the explainer page and the overlay page (`videos_html.py` reads nothing below
 "Not uploaded").
 
 | Date | Match | What | Size | File | MB |
 |---|---|---|---|---|---|
 | 14 Dec | Qualification 75 | Tracks only, no launch marks, boxes not smoothed | 1920 x 1080 | [overlay_2026oncmp2_qm75_tracks_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_tracks_1080p.mp4) | 121.8 |
-| 15 Dec | Qualification 75 | Shooting and passing marks, 720p copy: kept because its link was in a message drafted for sharing | 1280 x 720 | [overlay_2026oncmp2_qm75_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v2_720p.mp4) | 23.4 |

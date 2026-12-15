@@ -1302,11 +1302,12 @@ written by `videos_html.py` from `VIDEOS.md`, like the explainer's list. Looked 
 browser at desktop width before publishing; not looked at on a phone.
 
 **1080p only (15 December).** The owner: "just do 1080p from now on, you can remove the 720p ones, also hide the old
-qm 75 one". The 720p copies had existed only because a file over 30 MB cannot be sent to a phone. 14 of the 15 720p
-overlay files were deleted from the bucket (each link then answered "not found"); the 720p copy of qualification 75
-with marks was kept there, unlisted, because its link is in a message drafted for sharing. The tracks-only video of
-qualification 75 stays on the bucket and is off both pages. `VIDEOS.md` now lists 51 videos and names the two
-unlisted ones at its end. `pc/overlay_batch.sh` and the overlay skill make one 1080p video a match. The copies on the
+qm 75 one". The 720p copies had existed only because a file over 30 MB cannot be sent to a phone. All 15 720p
+overlay files were deleted from the bucket (each link then answered "not found"); the last, the 720p copy of
+qualification 75 with marks, was held back at first because its link was in a message drafted for sharing, and
+deleted once the owner said to. The tracks-only video of
+qualification 75 stays on the bucket and is off both pages. `VIDEOS.md` now lists 51 videos and names the
+unlisted one at its end. `pc/overlay_batch.sh` and the overlay skill make one 1080p video a match. The copies on the
 NAS were not touched, and the simulated videos' smaller copies are unchanged.
 
 **Scripts and skills that were outside the repo (15 December).** The owner asked whether every detail of the renders
