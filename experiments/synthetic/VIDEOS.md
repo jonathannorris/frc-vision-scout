@@ -79,6 +79,7 @@ showing the same video). Only purely simulated video goes here: nothing with the
 - Three comparison clips with the simulated picture next to the real broadcast (`auto_qm22_*_over_real.mp4` under
   `data/work/synth_20261212/auto1` and `auto2`): they contain the real broadcast picture, which does not go on a
   public bucket.
-- The recorded data drawn on the real 2026oncmp2_qm75 video (`tracks2_2026oncmp2_qm75_*.mp4`, on the NAS under
+- The recorded data drawn on the real 2026oncmp2_qm75 video (`tracks2_2026oncmp2_qm75_*.mp4` and, with shooting and passing
+  marks, `shots_2026oncmp2_qm75_*.mp4`, on the NAS under
   `synthetic_20261212/overlay_qm75/`): real broadcast picture.
 - Test snippets of 3 and 12 frames (`bview1/render_t4`, `bview2/render_s1`): under half a second each.

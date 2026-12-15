@@ -9,10 +9,19 @@ the robots. --launches and --table add the other two.
   robots      the tracked box in the alliance's colour: solid where the detector saw the robot in that frame, dashed
               where the tracker carried the position over a gap. A dot at the tracked point, the team number and the
               speed in ft/s above the box, and the last 1.5 s of the track behind it. Robots with no position in a
-              frame are named in the corner. With --launches, a yellow bar when the export marks it as shooting.
-  launches    each detected launch as a line from where it was first seen to where it was last seen, growing over the
-              launch's frames and fading after. Coloured and labelled when the pipeline gave it to a robot, white when
-              it did not. Solid for a shot at the hub, dashed for anything else.
+              frame are named in the corner. The box's size and its place round the tracked point are averaged
+              over SMOOTH frames each side so it does not jump from frame to frame, and a dashed box takes its size
+              from the detections either side of the gap; --raw-boxes draws each box exactly as exported (and a
+              fixed-size stand-in where there is none). The dot and the trail are never smoothed here.
+  launches    (--launches) when a robot is shooting or passing. A robot gets a second frame round its box and a word
+              beside its label: SHOOTING (yellow) for a launch at its own hub, PASSING (green) for a pass, LAUNCHING
+              (grey) where the export has no target. It is marked from the first to the last frame of each launch the
+              export gave to it plus HOLD frames, and wherever the export's own shooting flag is set (inside a
+              detected burst), where the word comes from the nearest of its launches in that burst.
+              Each detected launch is also a line from where it was first seen to where it was last seen, growing
+              over the launch's frames and fading after, in the same three colours. Solid with the team number when
+              the export gave it to a robot; dashed when it gave it to none (two robots as likely, a human-player
+              throw, a robot with no detection).
   table       under the field view, one cell per robot: fuel estimate so far with its stated range, hub launches given
               to it so far and the match's confidence grade; and one cell per alliance: the bar's fuel counter split
               into robots, human player and unattributed.
@@ -40,6 +49,11 @@ COL = dict(red=(255, 70, 70), blue=(60, 160, 255))
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
 TRAIL = 45                      # frames of track drawn behind a robot
 FADE = 12                       # frames a launch stays after it ends
+SMOOTH = 7                      # frames each side a box's size and offset are averaged over (triangle weights)
+HOLD = 8                        # frames a robot stays marked after one of its launches was last seen
+KIND = dict(own_hub="hub", **{"pass": "pass"})          # anything else: target unknown
+KCOL = dict(hub=(255, 221, 0), **{"pass": (40, 225, 120)}, unknown=(222, 226, 234))
+KWORD = dict(hub="SHOOTING", **{"pass": "PASSING"}, unknown="LAUNCHING")
 STRIP_Y, STRIP_H = 546, 84      # the table, over the top of the two hub views
 HERE = Path(__file__).resolve().parent
 
@@ -70,7 +84,7 @@ def at(series, frame):
 
 
 class Match:
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, smooth: bool = True):
         self.fr = json.loads((folder / "frames.json").read_text())
         self.meta = json.loads((folder / "meta.json").read_text())
         self.f0 = int(self.fr["tracks_f0"])
@@ -85,14 +99,63 @@ class Match:
                              for s in SLOTS}
         self.ev = self.meta.get("events", {})
         self.id = self.meta.get("id", folder.name)
+        self.act = {s: self._activity(s) for s in SLOTS}
+        self.box = {s: self._smooth_boxes(s) for s in self.robots} if smooth else {}
+
+    def _smooth_boxes(self, slot):
+        """Box corners per track frame as offsets from the tracked point, gaps filled from the detections either side,
+        then averaged over SMOOTH frames each side. None when the robot has no box anywhere."""
+        t = self.fr["tracks"].get(slot)
+        if t is None:
+            return None
+        num = lambda k: np.array([np.nan if x is None else x for x in t[k]], float)
+        u, v = num("u"), num("v")
+        off = np.stack([num("b0") - u, num("b1") - v, num("b2") - u, num("b3") - v])
+        ok = ~np.isnan(off).any(axis=0)
+        if not ok.any():
+            return None
+        idx = np.arange(off.shape[1])
+        w = np.concatenate([np.arange(1, SMOOTH + 2), np.arange(SMOOTH, 0, -1)]).astype(float)
+        out = np.empty_like(off)
+        for k in range(4):
+            filled = np.interp(idx, idx[ok], off[k, ok])
+            out[k] = np.convolve(np.pad(filled, SMOOTH, mode="edge"), w / w.sum(), mode="valid")
+        return out
+
+    def _activity(self, slot):
+        """Per frame: None, or "hub" / "pass" / "unknown" while the export has this robot launching."""
+        a = [None] * self.n
+        mine = [L for L in self.launches if L["slot"] == slot]
+        flag = self.fr.get("shooting", {}).get(slot, "")
+        i = 0
+        while i < len(flag):                      # the export's bursts: the word of the nearest launch in the burst
+            if flag[i] != "1":
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(flag) and flag[j + 1] == "1":
+                j += 1
+            inside = [L for L in mine if i <= L["launch_frame"] <= j]
+            for f in range(i, min(j, self.n - 1) + 1):
+                near = min(inside, key=lambda L: abs(L["launch_frame"] - f), default=None)
+                a[f] = KIND.get(near["target"], "unknown") if near else "unknown"
+            i = j + 1
+        for L in mine:                            # each launch's own frames say what it was, over the burst's guess
+            for f in range(max(0, L["launch_frame"]), min(self.n - 1, L["end_frame"] + HOLD) + 1):
+                a[f] = KIND.get(L["target"], "unknown")
+        return a
 
     def track(self, slot, frame):
         t = self.fr["tracks"].get(slot)
         i = frame - self.f0
         if t is None or i < 0 or i >= len(t["u"]) or t["u"][i] is None:
             return None
-        return dict(u=t["u"][i], v=t["v"][i], box=[t[k][i] for k in ("b0", "b1", "b2", "b3")], sp=t["sp"][i],
-                    seen=t["status"][i] == "d")
+        box = [t[k][i] for k in ("b0", "b1", "b2", "b3")]
+        sm = self.box.get(slot)
+        if sm is not None:
+            o = sm[:, i]
+            box = [t["u"][i] + o[0], t["v"][i] + o[1], t["u"][i] + o[2], t["v"][i] + o[3]]
+        return dict(u=t["u"][i], v=t["v"][i], box=box, sp=t["sp"][i], seen=t["status"][i] == "d" and t["b0"][i] is not None)
 
     def period(self, frame):
         e = self.ev
@@ -160,14 +223,16 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
             continue
         p = min(1.0, (frame - f0 + 1) / max(1, f1 - f0))
         a = 255 if frame <= f1 else int(255 * (1 - (frame - f1) / FADE))
-        owner = L["slot"]
-        c = (COL[m.robots[owner]["alliance"]] if owner in m.robots else (255, 255, 255)) + (a,)
+        owner = L["slot"] if L["slot"] in m.robots else None
+        c = KCOL[KIND.get(L["target"], "unknown")] + (a if owner else a * 3 // 4,)
         p0, p1 = (L["u0"], L["v0"]), (L["u0"] + (L["u1"] - L["u0"]) * p, L["v0"] + (L["v1"] - L["v0"]) * p)
-        d.line((*p0, *p1), fill=(0, 0, 0, a // 2), width=6)
-        (d.line((*p0, *p1), fill=c, width=3) if L["target"] == "own_hub" else dashed_line(d, p0, p1, c, 3))
-        d.ellipse((p1[0] - 6, p1[1] - 6, p1[0] + 6, p1[1] + 6), fill=c, outline=(0, 0, 0, a))
-        if owner in m.robots and frame <= f1 and newest.get(owner) == f0 and not newest.pop(owner) is None:
-            chip(d, (p0[0], p0[1] - 8), str(m.robots[owner]["team"]), F["tiny"], c[:3] + (210,), pad=(4, 2), anchor="mb")
+        d.line((*p0, *p1), fill=(0, 0, 0, a // 2), width=6 if owner else 4)
+        (d.line((*p0, *p1), fill=c, width=3) if owner else dashed_line(d, p0, p1, c, 2))
+        r = 6 if owner else 4
+        d.ellipse((p1[0] - r, p1[1] - r, p1[0] + r, p1[1] + r), fill=c, outline=(0, 0, 0, a))
+        if owner and frame <= f1 and newest.get(owner) == f0 and not newest.pop(owner) is None:
+            chip(d, (p0[0], p0[1] - 8), str(m.robots[owner]["team"]), F["tiny"], COL[m.robots[owner]["alliance"]] + (220,),
+                 pad=(4, 2), anchor="mb")
     placed = []
     order = sorted(((m.track(s, frame), s) for s in m.robots), key=lambda q: (q[0] is None, q[0]["v"] if q[0] else 0))
     for t, s in order:
@@ -175,30 +240,37 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
         if not t:
             continue
         c = COL[r["alliance"]]
-        if None in t["box"]:                      # no box while the position is carried over a gap: a stand-in around the point
+        if None in t["box"]:                      # raw boxes: none while the position is carried over a gap, so a stand-in
             t["box"], t["seen"] = [t["u"] - 34, t["v"] - 40, t["u"] + 34, t["v"] + 12], False
         x0, y0, x1, y1 = t["box"]
-        shooting = frame < len(m.fr["shooting"][s]) and m.fr["shooting"][s][frame] == "1"
+        kind = m.act[s][frame] if launches and 0 <= frame < m.n else None
+        if kind:                                  # a second frame round the box while it launches
+            d.rectangle((x0 - 7, y0 - 7, x1 + 7, y1 + 7), outline=(0, 0, 0, 200), width=7)
+            d.rectangle((x0 - 6, y0 - 6, x1 + 6, y1 + 6), outline=KCOL[kind] + (255,), width=4)
         if t["seen"]:
             d.rectangle((x0 - 1, y0 - 1, x1 + 1, y1 + 1), outline=(0, 0, 0, 150), width=5)
             d.rectangle((x0, y0, x1, y1), outline=c + (255,), width=3)
         else:
             dashed_box(d, (x0, y0, x1, y1), c + (230,), 3)
-        if shooting and launches:
-            d.rectangle((x0, y1 + 3, x1, y1 + 9), fill=(255, 221, 0, 255), outline=(0, 0, 0, 255))
         d.ellipse((t["u"] - 5, t["v"] - 5, t["u"] + 5, t["v"] + 5), fill=c + (255,), outline=(255, 255, 255, 255), width=2)
         sp = "" if t["sp"] is None else f"{t['sp'] * FT:.0f} ft/s"
         text = f"{r['team']}  {sp}".strip()
-        tw = d.textlength(text, font=F["label"]) + 12
+        lw = d.textlength(text, font=F["label"]) + 12
+        tw = lw + (d.textlength(KWORD[kind], font=F["small"]) + 14 if kind else 0)
         cx = (x0 + x1) / 2
-        spots = [y0 - 5, y1 + 34] + [y0 - 5 - 30 * k for k in range(1, 5)]      # above, below, then further up
+        up = 11 if kind else 5
+        spots = [y0 - up, y1 + up + 29] + [y0 - 5 - 30 * k for k in range(1, 5)]      # above, below, then further up
+        lx = min(max(2, cx - tw / 2), W - tw - 2)
         for k, by in enumerate(spots):            # a label that would sit on another goes to the next free spot
-            box = (cx - tw / 2, by - 28, cx + tw / 2, by)
+            box = (lx, by - 28, lx + tw, by)
             if by - 28 >= 2 and not any(box[0] < q[2] and q[0] < box[2] and box[1] < q[3] and q[1] < box[3] for q in placed):
                 break
         if k > 1:                                 # moved away from its box: tie it back with a line
             d.line((cx, by, cx, y0), fill=c + (255,), width=2)
-        placed.append(chip(d, (cx, by), text, F["label"], c + (225,), anchor="mb"))
+        chip(d, (lx, by), text, F["label"], c + (225,))
+        if kind:
+            chip(d, (lx + lw + 2, by), KWORD[kind], F["small"], KCOL[kind] + (245,), ink=(0, 0, 0), pad=(6, 5))
+        placed.append(box)
     # ---- the table under the field view: [alliance][robot][robot][robot] for red, then for blue
     for side, (al, x_lo, x_hi) in enumerate((("red", 0, 956), ("blue", 964, W)) if table else ()):
         slots = [s for s in m.robots if m.robots[s]["alliance"] == al]
@@ -229,13 +301,20 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
     t = (frame - m.ev.get("match_start", 0)) / m.fps
     lost = [str(m.robots[s]["team"]) for s in m.robots if m.track(s, frame) is None] if m.f0 <= frame < m.f0 + len(
         m.fr["tracks"][next(iter(m.robots))]["u"]) else []
-    d.rectangle((6, 6, 388, 86 if lost else 66), fill=(12, 14, 18, 190))
+    y_lost = 82 if launches else 65
+    d.rectangle((6, 6, 388, y_lost + (21 if lost else 1)), fill=(12, 14, 18, 190))
     if lost:
-        d.text((14, 65), "no position: " + ", ".join(lost), font=F["fine"], fill=(255, 221, 0, 255))
+        d.text((14, y_lost), "no position: " + ", ".join(lost), font=F["fine"], fill=(255, 221, 0, 255))
+    if launches:
+        x = 14
+        for word, col in (("shooting at hub", KCOL["hub"]), ("passing", KCOL["pass"]), ("target unknown", KCOL["unknown"])):
+            d.rectangle((x, 68, x + 10, 78), fill=col + (255,))
+            d.text((x + 15, 65), word, font=F["fine"], fill=(215, 220, 228, 255))
+            x += 15 + d.textlength(word, font=F["fine"]) + 14
     d.text((14, 10), f"Vision Scout data · {m.id}", font=F["cell"], fill=(255, 255, 255, 255))
     d.text((14, 30), f"frame {frame} · {m.period(frame)}" + (f" · {t:.1f} s" if 0 <= t else ""), font=F["fine"],
            fill=(215, 220, 228, 255))
-    d.text((14, 47), "solid box seen · dashed estimated · dot tracked point" + (" · line launch" if launches else ""), font=F["fine"], fill=(160, 168, 180, 255))
+    d.text((14, 47), "solid box seen · dashed estimated · dot tracked point", font=F["fine"], fill=(160, 168, 180, 255))
 
 
 def fonts() -> dict:
@@ -249,11 +328,12 @@ def main():
     ap.add_argument("--stills", default="", help="comma-separated frame numbers: write one picture each, no video")
     ap.add_argument("--out", default=".", help="folder for the stills")
     ap.add_argument("--out-video", default="")
-    ap.add_argument("--launches", action="store_true", help="also draw the detected launches and the shooting mark")
+    ap.add_argument("--launches", action="store_true", help="also mark robots while they shoot or pass, and draw the detected launches")
+    ap.add_argument("--raw-boxes", action="store_true", help="draw each box exactly as exported, with no smoothing")
     ap.add_argument("--table", action="store_true", help="also draw the fuel table under the field view")
     ap.add_argument("--small", default="", help="also a 1280 x 720 copy at a bit rate that stays under 30 MB for a match")
     a = ap.parse_args()
-    m, F = Match(Path(a.data)), fonts()
+    m, F = Match(Path(a.data), smooth=not a.raw_boxes), fonts()
     if a.stills:
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=True)

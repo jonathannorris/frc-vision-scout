@@ -360,15 +360,15 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     </table>
   </div>
   <ul>
-    <li><b>Not checked:</b> the pipeline end to end on any of the three. That is the main session's test, and the truth files are handed over for it.</li>
-    <li><b>Hub views:</b> still no bumper reads expected. The two new matches reuse the championship's hub-camera fit, because it is the only event with one.</li>
+    <li><b>The pipeline's own test</b> was the main session's, run the same evening on all three against the exact truth. All 18 robots got the right team (17 by bumper reads, one by elimination). With the position correction on, the median position error was 0.73 ft, 0.55 ft and 0.36 ft on the three cameras (0.54 ft pooled over 89,064 robot-frames). Of 2,012 robot launches 80.8% were found and 58.3% were put on the right robot, from 46% at the championship camera to 76% at McMaster. Fuel per robot was off by 5.2 balls on average, and distance travelled read 9% low. These numbers are the main session's, not re-measured here.</li>
+    <li><b>Hub views:</b> no bumper reads, as expected, and that test confirmed it. The two new matches reuse the championship's hub-camera fit, because it is the only event with one.</li>
     <li><b>One assembly went wrong and was redone.</b> The first assembly of the championship match ran without the render's settings record and shrank every frame into a corner. It was caught before anything was uploaded; the step now stops when the record is missing.</li>
   </ul>
 </section>
 
 <section>
   <h2>The recorded data, drawn on a real match</h2>
-  <p>The owner asked for the pipeline's recorded data laid over a match's own video, to check whether the robots are tracked right. A small script draws it straight from the dashboard's export of a match: each robot's box (solid where the detector saw it in that frame, dashed where the position was carried over a gap), a dot at the tracked point, the team number, the speed in ft/s and the last 1.5 seconds of its track. It measures nothing itself. The whole of championship qualification 75 took one to three minutes to draw on the home PC. The video shows the real broadcast, so it is kept on the NAS and is not on this page or the public bucket.</p>
+  <p>The owner asked for the pipeline's recorded data laid over a match's own video, to check whether the robots are tracked right. A small script draws it straight from the dashboard's export of a match: each robot's box (solid where the detector saw it in that frame, dashed where the position was carried over a gap), a dot at the tracked point, the team number, the speed in ft/s and the last 1.5 seconds of its track. On request it also marks a robot while the export has it launching: yellow for a shot at its own hub, green for a pass, grey where the export has no target, with each detected launch drawn as a line. Box sizes are averaged over about half a second so they do not jump from frame to frame. It measures nothing itself. The whole of championship qualification 75 took one to three minutes to draw on the home PC. The video shows the real broadcast, so it is kept on the NAS and is not on this page or the public bucket.</p>
 </section>
 
 <section>
@@ -383,7 +383,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>Whole broadcast frame and moving people: one whole match rendered.</b> On 14 December the match was rendered again as the full 1920 by 1080 broadcast frame (field view, both hub views, bars, hall, moving people) on a rented RTX 4080: 4,943 frames in 2 hours 55 minutes, about 2.1 seconds a frame for the four pictures, $0.99 in all. Nothing has been scored on it yet, and the hub views have no truth.</li>
     <li><b>People's motion is simple.</b> Nobody sits down, stands up, cheers or reacts to the match; walkers keep to straight lines and can pass through one another; the far crowd is still.</li>
     <li><b>Not drawn:</b> logos and team avatars in the bars, the camera operator, and the hub lights' warning pulse.</li>
-    <li><b>One flaw from the blind test is left:</b> the hub views give no bumper reads. The other four are fixed and three whole matches have been rendered with them; the fifth match's videos still have the old bar and tags. The pipeline has not been run on the three new matches yet.</li>
+    <li><b>One flaw from the blind test is left:</b> the hub views give no bumper reads. The other four are fixed and three whole matches have been rendered with them; the fifth match's videos still have the old bar and tags. The main session has since run the pipeline on the three new matches: all 18 robots got the right team (17 by bumper reads, one by elimination), the median position error was 0.54 ft over 89,064 robot-frames with the position correction on, 80.8% of 2,012 robot launches were found and 58.3% were put on the right robot.</li>
     <li><b>Baku 0.6.1.</b> The released build now renders with Cycles on the home PC's AMD card, so the library rebuilt for that was deleted. It refuses the render call the script used, so the script falls back to Baku's own. On the rented NVIDIA card it was 0.2 s a frame slower in every pass, so whole matches stay on 0.5.1 for now.</li>
     <li><b>Faster still, untried:</b> the balls as one object, the people as fewer objects, and building the scene once for all four parts.</li>
   </ul>

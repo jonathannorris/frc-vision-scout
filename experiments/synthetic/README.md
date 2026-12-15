@@ -1189,9 +1189,19 @@ if we are tracking the robots correctly". So the default draws the robots only:
   tracker carried the position over a gap the export has a point but no box, so a dashed stand-in box of a fixed size
   is drawn around the point. A dot at the tracked point, team number and speed in ft/s above the box (a crowded label
   goes below, or further up with a line back to its box), and the last 1.5 s of the track behind it.
-- `--launches` adds a line for each detected launch, from where it was first seen to where it was last seen, in the
-  alliance's colour with a team label when the pipeline gave it to a robot and white when it did not (solid for a
-  shot at the hub, dashed otherwise), and a yellow bar under a robot the export marks as shooting.
+- `--launches` (reworked 15 December, when the owner asked to see "when the robots are shooting and passing") marks
+  a robot while the export has it launching: a second frame round its box and a word beside its label, SHOOTING
+  (yellow) for a launch at its own hub, PASSING (green) for a pass, LAUNCHING (grey) where the export has no target.
+  A robot is marked from the first to the last frame of each launch the export gave to it plus 8 frames, and wherever
+  the export's own shooting flag is set (inside a detected burst), where the word is that of its nearest launch in the
+  burst. Each detected launch is also a line from where it was first seen to where it was last seen, in the same
+  three colours: solid with the team number when the export gave it to a robot, dashed when it gave it to none.
+- Smoothed boxes (15 December, the owner: "smooth out the box changes a bit so its less jumpy"): by default a box's
+  size and its place round the tracked point are averaged over 7 frames each side (triangle weights), and a dashed
+  box takes its size from the detections either side of the gap instead of a fixed stand-in. On qualification 75 the
+  frame-to-frame change in box size falls from 5.0-6.8 px to 1.2-1.6 px (mean, per robot); a smoothed edge sits a
+  median 2.5-3.5 px from the exported one (95th percentile 10-16 px, largest 71 px). The dot and the trail are the
+  export's own. `--raw-boxes` draws every box exactly as exported.
 - `--table` adds the row under the field view: per robot the fuel estimate so far with its stated range, hub launches
   given to it and the confidence grade; per alliance the bar's fuel count split into robots, human player and
   unassigned.
@@ -1201,7 +1211,8 @@ Videos of 2026oncmp2_qm75 (5,721 frames, 3 min 11 s, with the broadcast's sound)
 
 | File | What |
 |---|---|
-| `tracks2_2026oncmp2_qm75_1080p.mp4` (122 MB), `..._720p.mp4` (23 MB) | Robots only. The one to use; the 720p copy went to the owner |
+| `shots_2026oncmp2_qm75_1080p.mp4` (124 MB), `..._720p.mp4` (23 MB) | 15 December: robots with shooting and passing marks (`--launches`) and smoothed boxes, from the export of 15 December (after the season rerun). The 720p copy went to the owner |
+| `tracks2_2026oncmp2_qm75_1080p.mp4` (122 MB), `..._720p.mp4` (23 MB) | Robots only, boxes as exported, from the export of 14 December. The 720p copy went to the owner |
 | `tracks_...`, `overlay_...` | Earlier tries (robots only; robots, launches and table). Every mark is one frame early in these: do not use |
 
 The one-frame fault: this video's first frame is at 0.033 s, not 0. ffmpeg, asked for raw frames, repeats the first
@@ -1215,10 +1226,17 @@ Claude on five frames only (817, 1,566, 2,880, 4,200, 4,327): the boxes sit on r
 alliance fuel counts equal the broadcast bar's (208 and 253 at 1:17 left). Not checked: every frame, and whether each
 box carries the right team number, which is what the video is for.
 
+What the shooting and passing marks rest on, for qualification 75 (export of 15 December): 628 detected launches, 364
+at a hub, 92 passes and 172 with no target; the export gives 275 of them to a robot and 353 to none (298 because two
+robots were as likely). So a robot can be launching with no mark: only launches given to it, and its bursts, mark it.
+Checked by Claude on six frames (438, 589, 1,234, 1,918, 2,799, 3,567): the words and frames are on the robots the
+export names. Not checked: whether the robot was really shooting or passing in the picture.
+
 ```bash
 uv run python experiments/synthetic/data_overlay.py --data data/dashboard/<match> --video <match.mp4> \
     --stills 817,1566,4327 --out <folder>                                # single frames (fine on the Mac)
 python data_overlay.py --data <folder> --video <match.mp4> --out-video tracks.mp4 --small tracks_720p.mp4
+python data_overlay.py --data <folder> --video <match.mp4> --launches --out-video shots.mp4 --small shots_720p.mp4
 ```
 
 The second line decodes the whole video, so it is run on the PC, not the Mac. It needs numpy, Pillow and ffmpeg only.
