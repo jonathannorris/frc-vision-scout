@@ -173,6 +173,14 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
   the same detections when byte-identical outputs matter.
 - Older weights are kept beside it as `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to
   `robot_pose.pt` and re-run `detect` and later stages with `--force`.
+- **Weights per broadcast layout** (`detect.LAYOUT_WEIGHTS`; experiment 49). A 2026 Championship (`cmp2026`
+  composite) match loads `data/work/models/robot_pose_cmp2026.pt` when that file exists; every other match, Ontario
+  included, keeps `robot_pose.pt`. If the file is missing, the match falls back to `robot_pose.pt` with a printed
+  note. `FRC_DETECT_LAYOUT_WEIGHTS=off` turns the per-layout choice off. `batch` keeps one loaded detector per
+  weights file. The exp49 weights were trained from the COCO weights on the v3 tiles plus 3,120 Houston tiles
+  (labels by a Claude agent, not a person). On 22 held-out Houston matches, recall at confidence 0.3 rose from 0.77 to
+  0.93. They are slightly below v3 on Ontario validation (box mAP50 0.942 vs 0.947), so they are for the
+  Championship layout only.
 
 ### Adding a match's frames to training
 
