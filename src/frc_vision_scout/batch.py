@@ -900,19 +900,34 @@ def track_stats(m: str) -> dict:
         t = t[(t.frame >= ev["match_start"]) & (t.frame < ev["match_end"])]
     slots = {}
     for s, g in t.groupby("slot", sort=False):
-        co = (g.sort_values("frame").status.to_numpy() != "detected")
-        longest = cur = 0
-        for c in co:
-            cur = cur + 1 if c else 0
-            longest = max(longest, cur)
-        slots[s] = {"detected_share_match": round(float(1 - co.mean()), 3) if len(co) else None,
-                    "longest_gap_s": round(longest / fps, 1),
-                    "n_gaps": (cov.get(s) or {}).get("n_gaps")}
+        slots[s] = _slot_tracking(g.sort_values("frame").status.to_numpy(), fps, (cov.get(s) or {}).get("n_gaps"))
     return {"solver_status": pl.get("milp_status"), "tracklets": pl.get("tracklets"), "slots": slots,
-            "bumper_reads": (pl.get("bumper_reads") or {}).get("n_reads", 0),
-            "min_detected_share": min((v["detected_share_match"] for v in slots.values()
+            "bumper_reads": (pl.get("bumper_reads") or {}).get("n_reads", 0), **_tracking_extremes(slots)}
+
+
+def _slot_tracking(status, fps: float, n_gaps=None) -> dict:
+    """One slot's detection numbers from its tracks.csv status column, in frame order. A robot recorded as not
+    playing (every row "absent") has no detected share and no gap: it was not there to be detected."""
+    import numpy as np
+
+    status = np.asarray(status, dtype=object)
+    if len(status) and (status == "absent").all():
+        return {"detected_share_match": None, "longest_gap_s": None, "n_gaps": n_gaps, "absent": True}
+    co = status != "detected"
+    longest = cur = 0
+    for c in co:
+        cur = cur + 1 if c else 0
+        longest = max(longest, cur)
+    return {"detected_share_match": round(float(1 - co.mean()), 3) if len(co) else None,
+            "longest_gap_s": round(longest / fps, 1), "n_gaps": n_gaps}
+
+
+def _tracking_extremes(slots: dict) -> dict:
+    """The lowest detected share and the longest gap over the robots that played (absent robots left out)."""
+    return {"min_detected_share": min((v["detected_share_match"] for v in slots.values()
                                        if v["detected_share_match"] is not None), default=None),
-            "max_gap_s": max((v["longest_gap_s"] for v in slots.values()), default=None)}
+            "max_gap_s": max((v["longest_gap_s"] for v in slots.values()
+                              if v["longest_gap_s"] is not None), default=None)}
 
 
 def shots_stats(m: str) -> dict:
