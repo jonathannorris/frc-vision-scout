@@ -46,12 +46,14 @@ RULES = (RULE,)
 BY = f"auto rule {RULE}"
 
 PARAMS = dict(
-    max_res_rms_px=1.2,     # residual RMS of the fit (px) for a consensus member and for an accepted fit
+    max_res_rms_px=1.5,     # residual RMS of the fit (px) for a consensus member and for an accepted fit: check_camera's
+                            # own limit. Residual does not tell a wrong fit from a right one here (experiment 48's wrong
+                            # 2026cmptx_f1m2 had 1.18 px; right 2026arc Friday fits up to 1.33 px, experiment 50)
     min_members=5,          # good own fits needed in a group before a consensus exists
     cluster_m=0.4,          # a camera position: at least min_members good free fits within this distance (m)
     accept_m=0.4,           # a fit is accepted as fitted when its camera centre is this close (m) to the consensus
     refit_max_m=1.5,        # a fit farther than this from every consensus position is not re-fitted (review)
-    max_refit_res_rms_px=1.2,  # residual RMS (px) of an accepted re-fit
+    max_refit_res_rms_px=1.5,  # residual RMS (px) of an accepted re-fit
 )
 
 
