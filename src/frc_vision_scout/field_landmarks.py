@@ -565,12 +565,16 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
                for p in points if not p.get("check_only")]
     log = []
     pin = None
+    # composite layouts (the 2026 Championship) also keep the lens from folding back (field.AUTO_PRIOR_RECT_NOFOLD)
+    from . import layout as LAYOUT
+    prior_name = "rectilinear_nofold" if LAYOUT.match_spec(match_id) in LAYOUT.COMPOSITES.values() else "rectilinear"
+    prior = F.FIT_PRIORS[prior_name]
     if trusted is not None:
         # ---- pinned: aim + focal length only, camera centre / lens from the trusted fit of this event
         pin = F.pin_from_camera(trusted, trusted_source or "trusted")
         for k in pin_free:   # studies only (data/work/calibration_fix_20261205): also fit these, e.g. ("cx", "cy")
             pin.pop(k, None)
-        fit_kw = dict(prior=F.AUTO_PRIOR_RECT, pin=pin)
+        fit_kw = dict(prior=prior, pin=pin)
         cam, err = _pinned_start(fit_pts, trusted, pin)
         log.append(dict(step=f"pinned start (centre, distortion, aspect, principal point of {pin['source']})",
                         tag_rms_px=round(err, 2), f=round(cam.fx, 1), trusted_f=round(trusted.fx, 1),
@@ -586,7 +590,7 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
         # 25.5 m). So: search the camera centre on a grid (distance and height; rotation and focal length from the tags,
         # lens held rectilinear), score each by how many line samples it explains (lenient), refine the best distinct
         # cells (passes with the lens held, then everything free) and keep the camera explaining most of the lines.
-        fit_kw = dict(prior=F.AUTO_PRIOR_RECT)
+        fit_kw = dict(prior=prior)
         cam, init_err = _initial_camera(fit_pts)
         log.append(dict(step="pnp", rms_px=round(init_err, 2), f=round(cam.fx, 1),
                         camera_m=np.round(cam.center, 2).tolist()))
@@ -661,7 +665,7 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
                         camera_m=np.round(max(others, key=lambda h: h["align"]["total"])["cam"].center, 2).tolist())))
     data = dict(match_id=match_id, reference_image="reference_field.png", points=points, lines=lines,
                 tag_detection={str(k): v for k, v in tags.items()}, camera_init=cam_init.to_dict(),
-                fit_prior="rectilinear", auto_log=log,
+                fit_prior=prior_name, auto_log=log,
                 method="field_landmarks.build_auto (AprilTags + landmark_picks.json + auto line traces)" +
                        (f"; pinned to {pin['source']}" if pin else "; first fit, focal hypotheses"))
     if pin:

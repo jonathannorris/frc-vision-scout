@@ -208,3 +208,45 @@ def test_position_search_mirrors_the_grid(monkeypatch):
     assert FL.position_search({}, [], 8.0, side=-1) == []
     ys = [c[1] for c in seen]
     assert ys == [9.0, 10.0, W - 9.0, W - 10.0]
+
+
+def test_composite_matches_allow_a_wider_pixel_aspect(monkeypatch):
+    cam = camera(-5.0, z=3.5, f=1300.0)
+    cam.fy = cam.fx * 1.036
+    probs, num = field.check_camera(cam)
+    assert any("not square" in p for p in probs)
+    probs2, _ = field.check_camera(cam, limits=field.COMPOSITE_LIMITS)
+    assert not any("not square" in p for p in probs2)
+    monkeypatch.setattr(L, "match_spec", lambda m: CMP)
+    assert field.composite_camera_limits("2026cur_qm5") == {"abs_log_aspect": 0.06}
+    monkeypatch.setattr(L, "match_spec", lambda m: L.STANDARD)
+    assert field.composite_camera_limits("2026onbar_qm1") is None
+    monkeypatch.setattr(L, "match_spec", lambda m: L.spec_from({"field_y0": 250, "bar": "large"}))
+    assert field.composite_camera_limits("2026onosh_qm17") is None
+
+
+def test_nofold_prior_acts_only_on_a_folding_lens():
+    folding = np.array([0.004, 1.133, -2.077])          # 2026dal_f1m1's refused first fit: turns back at 44 deg
+    good = np.array([-0.135, 0.112, -0.067])             # 2026arc_qm3: a barrel lens that keeps rising
+    pr = field.AUTO_PRIOR_RECT_NOFOLD
+    prob = field._Problem([], [], pr, dict(center=[8.3, -5.0, 3.6], log_aspect=0.0, cx=960.0, cy=270.0))
+
+    def fold_res(k):
+        x = np.r_[np.zeros(3), np.log(1200.0), k]       # free keys: rvec, log_fx, k
+        return prob._prior_res(x)[-len(field.FOLD_PRIOR_T):]
+
+    assert list(prob.free_keys) == ["rvec", "log_fx", "k"]
+    assert np.all(fold_res(good) == 0.0)
+    assert np.any(fold_res(folding) < -10)
+    assert field._prior_len(pr, prob.free_keys) == len(field.RECT_PRIOR_T) + len(field.FOLD_PRIOR_T)
+    assert field._prior_len(field.AUTO_PRIOR_RECT, prob.free_keys) == len(field.RECT_PRIOR_T)
+    assert field.FIT_PRIORS["rectilinear"] is field.AUTO_PRIOR_RECT
+
+
+def test_build_auto_names_the_prior_by_layout(monkeypatch):
+    monkeypatch.setattr(L, "match_spec", lambda m: CMP)
+    spec = L.match_spec("x")
+    assert ("rectilinear_nofold" if spec in L.COMPOSITES.values() else "rectilinear") == "rectilinear_nofold"
+    monkeypatch.setattr(L, "match_spec", lambda m: L.STANDARD)
+    spec = L.match_spec("x")
+    assert ("rectilinear_nofold" if spec in L.COMPOSITES.values() else "rectilinear") == "rectilinear"

@@ -331,6 +331,17 @@ AUTO_PRIOR = dict(log_aspect=(0.0, 0.005), cx=(960.0, 40.0), cy=(270.0, 60.0), k
 AUTO_PRIOR_RECT = dict(log_aspect=(0.0, 0.005), cx=(960.0, 40.0), cy=(270.0, 60.0), rect=0.05)
 RECT_PRIOR_T = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7])   # rad
 RECTILINEAR_K = np.array([1 / 3, 2 / 15, 17 / 315])
+# Composite broadcasts (layout.COMPOSITES, the 2026 Championship; experiment 48): the playoff framing is zoomed so far
+# that the field runs past the left and right image edges, the lines constrain the lens only near the middle, and two
+# of the first automatic fits (2026cmptx_f1m1, 2026dal_f1m1) came out with a lens polynomial that folds back at 44 deg
+# inside the 57 deg the field reaches (check_camera refuses that). Their landmarks.json say "fit_prior":
+# "rectilinear_nofold": the same prior plus a "fold" term that is zero while the polynomial rises with slope at least
+# FOLD_MIN_SLOPE at the angles FOLD_PRIOR_T and grows as (slope - FOLD_MIN_SLOPE) / fold below it. Other fits are
+# unchanged.
+AUTO_PRIOR_RECT_NOFOLD = dict(AUTO_PRIOR_RECT, fold=0.01)
+FOLD_PRIOR_T = np.linspace(0.05, 1.1, 22)   # rad (the composite fields reach 0.97-0.99 rad)
+FOLD_MIN_SLOPE = 0.1
+FIT_PRIORS = {"rectilinear": AUTO_PRIOR_RECT, "rectilinear_nofold": AUTO_PRIOR_RECT_NOFOLD}
 
 # Camera parameters in "centre form" (camera centre instead of tvec), used when some of them are held fixed (`pin`):
 #  * event pin (field_landmarks.build_auto with a trusted fit of the same event): the broadcast camera sits on a fixed
@@ -370,6 +381,8 @@ def _prior_len(prior, free_keys=None) -> int:
     n = sum(1 for k in ("log_aspect", "cx", "cy") if k in free_keys)
     if "k" in free_keys:
         n += len(RECT_PRIOR_T) if "rect" in prior else N_DIST
+        if "fold" in prior:
+            n += len(FOLD_PRIOR_T)
     return n
 
 
@@ -426,6 +439,10 @@ class _Problem:
                 out += list((_kb_distort(t, vals["k"]) / np.tan(t) - 1.0) / pr["rect"])
             else:
                 out += list((vals["k"] - pr["k"][0]) / pr["k"][1])
+            if "fold" in pr:
+                t, h = FOLD_PRIOR_T, 1e-4
+                slope = (_kb_distort(t + h, vals["k"]) - _kb_distort(t - h, vals["k"])) / (2 * h)
+                out += list(np.minimum(slope - FOLD_MIN_SLOPE, 0.0) / pr["fold"])
         return np.asarray(out, float)
 
     def residuals(self, x):
@@ -676,11 +693,25 @@ LENS_MARGIN_RAD = 0.05             # the lens polynomial must keep increasing th
                                    # (qm52: field to 0.64 rad, polynomial turns at 0.66; qm31 hand fit: 0.77 vs 0.88)
 
 
+# Composite broadcasts (layout.COMPOSITES) redraw the field camera's picture into their own frame, and the 2026
+# Championship's fits come out with a consistent non-square pixel aspect per division (fy/fx 1.036 and 1.037 on both
+# 2026cur pilot matches, 1.014 at 2026arc; experiment 48), so the square-pixel limit is widened for them only.
+COMPOSITE_LIMITS = dict(abs_log_aspect=0.06)
+
+
+def composite_camera_limits(match_id: str) -> dict | None:
+    """check_camera limits that differ for a match drawn in a composite layout (COMPOSITE_LIMITS), else None."""
+    from . import layout as LAYOUT
+
+    spec = LAYOUT.match_spec(match_id)
+    return dict(COMPOSITE_LIMITS) if spec in LAYOUT.COMPOSITES.values() else None
+
+
 class CalibrationRefused(RuntimeError):
     """A fitted camera failed check_camera; calibration.json was not written (see calibration_refused.json)."""
 
 
-def check_camera(cam: Camera, residual_rms_px: float | None = None) -> tuple[list[str], dict]:
+def check_camera(cam: Camera, residual_rms_px: float | None = None, limits: dict | None = None) -> tuple[list[str], dict]:
     """(problems, numbers). Empty problems = usable; numbers["hard"] lists the ones that make the camera unusable for
     any match (no one-to-one field mapping), the others are plausibility limits for a new fit. Checks: finite parameters; plausible position / focal / aspect /
     principal point (PLAUSIBLE); at least half the carpet inside the field view; the lens polynomial increasing up to the
@@ -691,7 +722,7 @@ def check_camera(cam: Camera, residual_rms_px: float | None = None) -> tuple[lis
     if not np.isfinite(vals).all():
         return ["camera parameters are not finite"], dict(hard=["camera parameters are not finite"])
     C = cam.center
-    lim = PLAUSIBLE
+    lim = PLAUSIBLE if not limits else {**PLAUSIBLE, **limits}
     num.update(camera_m=np.round(C, 3).tolist(), height_m=round(float(C[2]), 2),
                distance_m=round(float(np.hypot(C[0] - G.CENTER_X, C[1] - G.CENTER_Y)), 2), fx=round(cam.fx, 1),
                log_aspect=round(float(np.log(cam.fy / cam.fx)), 4), cx=round(cam.cx, 1), cy=round(cam.cy, 1))
@@ -1231,7 +1262,7 @@ def run(match_id: str, landmarks: Path | None = None, loo: bool = True):
     pts = [p for p in pts_all if not p["check_only"]]
     lines = [l for l in lines_all if not l["check_only"]]
     cam_init = Camera.from_dict(meta["camera_init"]) if meta.get("camera_init") else None
-    prior = AUTO_PRIOR_RECT if meta.get("fit_prior") == "rectilinear" else None   # older landmarks.json: AUTO_PRIOR
+    prior = FIT_PRIORS.get(meta.get("fit_prior"))   # None (no key: older landmarks.json): AUTO_PRIOR
     pin = meta.get("pin")
     cam, free, prob, pts2, lines2, rejected = fit(pts, lines, cam_init=cam_init, prior=prior, pin=pin)
     if not sum(prob.nl):
@@ -1269,7 +1300,10 @@ def run(match_id: str, landmarks: Path | None = None, loo: bool = True):
         stability=stab,
         landmarks=rows,
     )
-    problems, numbers = check_camera(cam, (summ["all"].get("residual_px") or {}).get("rms"))
+    limits = composite_camera_limits(match_id)
+    problems, numbers = check_camera(cam, (summ["all"].get("residual_px") or {}).get("rms"), limits)
+    if limits:
+        numbers["limits_changed"] = limits
     cal["camera_check"] = dict(problems=problems, **numbers)
     if pin:
         cal["pinned_to"] = {k: v for k, v in pin.items()}
