@@ -864,6 +864,32 @@ matcher never saw is not measured. The weights are model files outside the repos
   more. `--no-auto-calibration` stops such matches instead; `--redo-calibration` re-decides reused and automatic
   fits.
 
+### Automatic fit acceptance for composite layouts (`--fit-rule cmp_consensus_v1`, off by default)
+
+At the Championship the camera is re-aimed and re-zoomed often, so an event gets many new automatic fits, each
+`needs_calibration_review`. `fit_rule.py` (experiment 50) can accept them without a look, for **composite layouts
+only** (`layout.COMPOSITES`); every other match is handled as above whether it is on or not. Switch it on with
+`batch run ... --fit-rule cmp_consensus_v1` (or `FRC_FIT_RULE=cmp_consensus_v1`), or apply it to fits already made
+with `batch fit-rule <event> [--matches ...] [--dry-run] [--no-refit]`.
+
+- In `batch run` the rule waits until every match of the event in the run has had its calibration decided, then
+  judges the event's own automatic fits in one CPU task (`<event>/fit_rule.log`).
+- Group: one event and one local day (TBA schedule time). Within a group a camera stands in one place; only aim and
+  zoom change. The group's camera positions are clusters of good free fits (check_camera passed, not pinned,
+  residual RMS at most `max_res_rms_px`): at least `min_members` fits within `cluster_m` (`fit_rule.PARAMS`). One
+  day can have two (2026cmptx Saturday: two cameras 0.8 m apart in height).
+- A free fit within `accept_m` of a position, with a low residual, is accepted as fitted. A pinned fit is never
+  accepted as fitted. Any other fit within `refit_max_m` of a position is fitted again with its camera centre held
+  there (everything else free; the free fit is kept as `calibration_free.json` / `landmarks_free.json`) and the
+  re-fit is accepted when check_camera passes it with a residual RMS of at most `max_refit_res_rms_px`. A fit is
+  re-fitted only before detection has run on it or on a match reusing it.
+- Everything else stays `needs_calibration_review`, with the reasons in `calibration_batch.json` `fit_rule` and in
+  `status.json`. A group with fewer good fits than `min_members` (a day of only a few matches) gets no camera
+  position, so nothing in it is accepted.
+- An accepted fit is recorded as `approved_by: "auto rule cmp_consensus_v1"`, `approved_by_rule: true`: never as
+  checked by a person. It is not used as a pin source. The robots check below still judges every fit after
+  detection.
+
 ### The robots check
 
 `check_camera` judges the camera's numbers, not where it puts the floor. A fit that settles in the wrong part of

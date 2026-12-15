@@ -572,10 +572,12 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
     if trusted is not None:
         # ---- pinned: aim + focal length only, camera centre / lens from the trusted fit of this event
         pin = F.pin_from_camera(trusted, trusted_source or "trusted")
-        for k in pin_free:   # studies only (data/work/calibration_fix_20261205): also fit these, e.g. ("cx", "cy")
-            pin.pop(k, None)
+        start_pin = dict(pin)
+        for k in pin_free:   # also fit these, e.g. ("cx", "cy") (data/work/calibration_fix_20261205), or everything
+            pin.pop(k, None)   # but the centre (fit_rule.refit_at_centre)
         fit_kw = dict(prior=prior, pin=pin)
-        cam, err = _pinned_start(fit_pts, trusted, pin)
+        # the start (aim + focal from the tags) always holds the trusted lens: the tags alone cannot fix it
+        cam, err = _pinned_start(fit_pts, trusted, start_pin if pin_free else pin)
         log.append(dict(step=f"pinned start (centre, distortion, aspect, principal point of {pin['source']})",
                         tag_rms_px=round(err, 2), f=round(cam.fx, 1), trusted_f=round(trusted.fx, 1),
                         camera_m=np.round(cam.center, 2).tolist()))
