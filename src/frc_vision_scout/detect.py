@@ -93,8 +93,11 @@ def band_from_calibration(cal) -> tuple[int, int] | None:
     from . import field_geometry as G
 
     xs = np.linspace(0.0, G.FIELD_LENGTH, 2001)
-    far = cal.field_to_image(np.c_[xs, np.zeros_like(xs), np.full_like(xs, BAND_FAR_Z_M)])
-    near = cal.field_to_image(np.c_[xs, np.full_like(xs, G.FIELD_WIDTH), np.zeros_like(xs)])
+    # the far edge is the guardrail away from the camera: y = 0 for the usual side, y = FIELD_WIDTH for a camera on the
+    # other long side (the 2026 Championship, experiment 48)
+    y_far, y_near = (0.0, G.FIELD_WIDTH) if cal.camera.center[1] >= G.CENTER_Y else (G.FIELD_WIDTH, 0.0)
+    far = cal.field_to_image(np.c_[xs, np.full_like(xs, y_far), np.full_like(xs, BAND_FAR_Z_M)])
+    near = cal.field_to_image(np.c_[xs, np.full_like(xs, y_near), np.zeros_like(xs)])
 
     def inside(uv):
         ok = np.isfinite(uv).all(1)

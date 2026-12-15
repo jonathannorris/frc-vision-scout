@@ -453,7 +453,44 @@ FIELD_FRAME_SHARE_MIN = 0.8 # share of sampled frames that must show the field c
 
 
 def recognise_layout(m: str, raw: list, split_ok: bool):
-    """The known broadcast layout these sampled raw frames are drawn in (layout.py), or None, with the evidence.
+    """The known broadcast layout these sampled raw frames are drawn in (layout.py), or None, with the evidence:
+    recognise_window_layout() first (the layouts of experiment 35), then, for a video without the split seam that it
+    did not place, the fixed composites of layout.COMPOSITES (recognise_composite: the 2026 Championship layout). The
+    composites are recognised by their score bar alone, so the first match of such an event needs no calibrated
+    match to place its field window."""
+    spec, ev = recognise_window_layout(m, raw, split_ok)
+    if spec is not None or split_ok:
+        return spec, ev
+    comp, cev = recognise_composite(raw)
+    ev["composites"] = cev
+    if comp is None:
+        return None, ev
+    ev["window_search_reason"] = ev.pop("reason", None)
+    ev["chosen"] = comp.as_dict()
+    return comp, ev
+
+
+def recognise_composite(raw: list):
+    """(spec, evidence): the first layout.COMPOSITES entry whose score bar shows on at least BAR_SHARE_MIN of the
+    sampled raw frames once normalised, or None."""
+    import numpy as np
+
+    from . import layout as LAYOUT
+    from .overlay import bar_visible
+
+    ev: dict = {}
+    for name, spec in LAYOUT.COMPOSITES.items():
+        sh = float(np.mean([bar_visible(LAYOUT.normalise(f, spec)) for f in raw]))
+        ev[name] = round(sh, 2)
+        if sh >= BAR_SHARE_MIN:
+            ev["chosen"] = name
+            return spec, ev
+    return None, ev
+
+
+def recognise_window_layout(m: str, raw: list, split_ok: bool):
+    """The layout of experiment 35 (a split frame or a full-frame camera window placed by an event reference, with one
+    of the known bars) these sampled raw frames are drawn in, or None, with the evidence.
 
     Field: the split layout when the seam is there, else a full-frame camera whose 540-row field window is found by
     matching the median frame against the reference_field.png of the event's calibrated matches (OUT_DIR); refused when
@@ -582,6 +619,9 @@ def load_measure(m: str) -> dict | None:
                 tag_centres={int(k[4:]): z[k] for k in z.files if k.startswith("tag_")})
 
 
+NOFOLD_TRY = "first fit, lens kept from folding back (composite layout)"
+
+
 def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None) -> dict:
     """Fresh automatic calibration: field_landmarks.build_auto (AprilTags + automatic line traces; landmark_picks.json if
     present) unless landmarks.json already exists, then field.run. Marked for review.
@@ -601,6 +641,7 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
     t0 = time.time()
     with match_log(m, "automatic calibration" + (f" pinned to {pin}" if pin else "")):
         from . import field, field_landmarks
+        from . import layout as LAYOUT
 
         od = cfg.out_dir(m)
         lm = od / "landmarks.json"
@@ -610,12 +651,18 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
                 tries = [("existing landmarks.json", None)]
             else:
                 tries = ([("pinned to " + pin, pin)] if pin else []) + [("first fit (camera position search)", None)]
+                if LAYOUT.match_spec(m) in LAYOUT.COMPOSITES.values():
+                    # composite layouts (the 2026 Championship, experiment 48): zoomed playoff framings can fit a lens
+                    # that folds back inside the field; a refused first fit is tried once more with that ruled out
+                    tries.append((NOFOLD_TRY, None))
             c = None
             for label, src in tries:
                 try:
                     if label != "existing landmarks.json":
                         trusted = field.load_calibration(src).camera if src else None
-                        field_landmarks.build_auto(m, trusted=trusted, trusted_source=src)
+                        field_landmarks.build_auto(m, trusted=trusted, trusted_source=src,
+                                                   fit_prior="rectilinear_nofold" if label == NOFOLD_TRY else
+                                                   "rectilinear")
                     c = field.run(m)
                     if peers and not c.get("pinned_to"):
                         ev_probs, ev_num = field.check_event_camera(

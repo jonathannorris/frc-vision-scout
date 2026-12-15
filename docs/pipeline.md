@@ -17,6 +17,17 @@ the score bar drawn over the bottom half (diagram in [architecture.md](architect
 Rectangles are in `src/frc_vision_scout/config.py`. The batch runner's `precheck` stage refuses videos that do not have
 this split layout or a score bar (verdicts `layout_unsupported`, `no_bar`).
 
+**Composite layouts** (`layout.COMPOSITES`; experiment 48). The 2026 Championship (Houston) broadcasts are one
+composite: the field camera fills rows 0-~702, a stone strip, two side views and a division banner sit below, and
+the score bar is the small bar moved 900 rows up with blue on the left. `precheck` recognises it from the bar alone
+when no split field view is found (layout `cmp2026`, end views off) and every stage reads frames through
+`layout.normalise`. Its field camera sits on the scoring-table side (y < 0 in the field frame, the other side from
+every Ontario camera): the automatic fit's line set, camera search grid, detection band, robots check and hub
+constraint follow the camera's side (`field_landmarks.camera_side`). For these matches only, `check_camera` takes a
+pixel aspect up to |log| 0.06 (`field.COMPOSITE_LIMITS`) and a refused first fit is tried once more with a lens that
+may not fold back inside the field (`batch.NOFOLD_TRY`, `field.AUTO_PRIOR_RECT_NOFOLD`). Quals use a wide view and
+playoffs a zoomed view of the same mount, so each is its own calibration root.
+
 ## Setup
 
 - Python 3.12 with [uv](https://docs.astral.sh/uv/): `uv sync` installs the `frc-vision-scout` command.
