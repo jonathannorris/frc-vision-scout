@@ -1,0 +1,145 @@
+---
+name: render-sim-match
+description: Make a simulated FRC match video in Blender with exact ground truth (robot positions, every launch's shooter and outcome), from a processed real match, on a rented GPU machine, then finish it, check it and publish it. Use when asked to "render a simulated match", "make a synthetic match video", "render another match in Blender", "simulate a match through an event's camera", or to re-finish or re-check an existing render.
+---
+
+# Render a simulated match
+
+Everything lives in `experiments/synthetic/`. The long record of what was tried and measured is
+`experiments/synthetic/README.md`; the commands below were checked against `build_job.py`, `finish.py`,
+`truth_pack.py`, `bar_check.py`, `render_on_pc.sh` and the scripts in `experiments/synthetic/vast/`. The `vast/`
+scripts are the ones run on 14 December 2026 with their paths made relative to the repo; they have not been run again
+since, so read each one before using it.
+
+## Rules
+
+- **Stills first.** Show the owner single test frames (half size is fine) and get a yes before any clip or whole
+  match is rendered.
+- **Whole matches render on a rented Vast.ai machine**, never on the Mac. Follow the `vast-gpu` skill (in the user's
+  own skills): state the card, price an hour, expected hours and total cost and get a yes unless a budget was given;
+  on-demand verified hosts only; set a deadline guard; destroy the machine when its pictures are copied and checked;
+  no credentials on it. Single test frames may use the home PC (check no game is running and the card is idle first).
+- **The render must run on the GPU.** `vast/setup.sh` prints the Cycles device type: it must say `OPTIX` with the
+  card in use and the CPU not. A CPU render is not a result.
+- **The Mac does one heavy job at a time** (16 GB of memory): build, finish and upload one after another, and nothing
+  else heavy meanwhile.
+- **Nothing large in the repo.** Jobs, pictures, videos and truth files go under `data/work/synth_20261212/` (git-ignored)
+  and on the NAS. FIRST's field CAD, logo pack and photos have no licence shown: read them from the NAS, never commit
+  them or pictures made with them.
+- **Ask before downloading or installing** software or assets (name, source, size).
+- Report counts, what was not checked, speeds in ft/s. A check made by an agent is "checked by Claude", never by the owner.
+
+## What you need
+
+| Thing | Where |
+|---|---|
+| The real match, already processed | `data/dashboard/<match>/frames.json` and `meta.json` (tracks, launches, bar values) |
+| The event's fitted camera | `data/out/<match>/calibration.json`; use `--camera-from <another match of the event>` when this match has none |
+| The field as a mesh | NAS `FRC Match Tracker Data/field_assets_2026/converted/rebuilt-field_d1.5mm.glb` (made once by `step_to_glb.py`) |
+| Baku 0.5.1 for Linux | NAS `FRC Match Tracker Data/synthetic_20261212/vast_kit/baku-0.5.1.tar.gz` |
+
+## 1. Build the job (Mac, about 2 minutes)
+
+```bash
+uv run python experiments/synthetic/build_job.py --match <match> --camera-from <match with a calibration> \
+    --clip <first>:<end> --shots scripted --venue auto \
+    --out data/work/synth_20261212/<job> --cad /root/blender/assets/rebuilt-field_d1.5mm.glb
+```
+
+- `--clip` is in the real video's frame numbers: `<first>` is `tracks_f0` in the match's `frames.json` (match start),
+  `<end>` is one past the last frame wanted. The three whole matches of 14 December used 248:5191, and 4,924 and
+  4,978 frames from their own starts.
+- `--shots scripted` plans every shot so each ball has a known shooter and outcome (`scoring_truth.json`). Without it
+  the real match's detected launches are replayed and nobody knows what scored.
+- `--venue auto|arena|gym|plain` picks the surroundings; `--cad` is the path of the field mesh as the render machine
+  will see it, not a path on the Mac.
+- It writes `job.json` (about 115 MB), `truth3d.json`, `scoring_truth.json` and `tags/`. Read the printed summary:
+  robot shots, scored, missed, passes, human-player throws.
+
+## 2. Test frames, then the owner's yes
+
+```bash
+BA_ON_PC='$HOME/frc-synth/tools/ba-amd' experiments/synthetic/render_on_pc.sh <job> t1 \
+    '{"engine":"CYCLES","device":"GPU","samples":8,"exposure":-5,"cycles":{"denoising_use_gpu":true},"percentage":50,"frames":[400,1931,3071],"save":false}'
+```
+
+The script refuses when a game is running on the PC. It brings the frames back and finishes them into
+`data/work/synth_20261212/<job>/render_t1/final/`. Send the stills to the owner and wait for approval.
+
+## 3. Rent a machine and set it up
+
+Pick with the `vast-gpu` skill. What worked: one RTX 4090 on a fast processor (EPYC 9474F), about $0.46 an hour,
+about 2 h 45 min a match, $1.25 to $1.80 a match. A slow processor doubles the time. Add a temporary `Host` block
+for it to `~/.ssh/config`, then:
+
+```bash
+experiments/synthetic/vast/setup.sh <ssh alias> <job>
+```
+
+It sends Baku, the field mesh, the job and the scripts, installs the libraries Blender needs, probes the card and sets
+four GPU slots. Check its last lines: the job's md5 is the same on both sides, the device type is `OPTIX`, `gpu_slots 4`.
+
+## 4. Render: four parts at once
+
+On the machine:
+
+```bash
+cd /root/blender && ./start_parts.sh <job> <number of frames in the job>
+```
+
+Each part runs in its own Baku session with its settings on its own command line (8 samples, two-thirds size,
+picture, mask and both hub views). A part is done when `jobs/<job>/render_part<k>.done` says `exit 0`. Scene builds
+take about 19 minutes each when four run together. `run_frames.sh <job> <frames>` renders single test frames beside
+a running job.
+
+## 5. Copy the pictures to the NAS, check, destroy
+
+```bash
+experiments/synthetic/vast/pull.sh <ssh alias> <job> <render name>      # e.g. render_match720
+```
+
+About 19,800 pictures (11 GB) go straight into `FRC Match Tracker Data/synthetic_20261212/<job>/<render name>/` on the
+NAS in 8 streams, about 5 minutes. Do not list that folder while it is being written. The script also writes the
+merged `timing.json` there (the finishing step needs it) and keeps the machine's checksum list under the job's
+`vm_records/`. Compare every file's md5 on the NAS with that list. Only then destroy the machine, confirm
+`vastai show instances` no longer lists it, and remove its `~/.ssh/config` block and `known_hosts` line.
+
+Make `data/work/synth_20261212/<job>/<render name>` a link to the NAS folder so the Mac's disk does not fill.
+
+## 6. Finish (Mac, about 40 minutes)
+
+```bash
+J=data/work/synth_20261212/<job>
+uv run python experiments/synthetic/finish.py --job $J --render <render name> --video --video-width 1280
+uv run python experiments/synthetic/truth_pack.py --job $J --render <render name>
+```
+
+`final/` then holds `broadcast.mp4` (1920 x 1080), `broadcast_1280w.mp4`, `frames.mp4` (field view, 1920 x 540),
+`frames_1280w.mp4`, `truth.json`, `positions_truth.json` and `scoring_truth.json`. `finish.py` stops if
+`timing.json` is missing; a line saying field tags were redrawn 0 times means something is wrong.
+
+## 7. Check
+
+```bash
+uv run python experiments/synthetic/bar_check.py --job $J --video $J/<render name>/final/broadcast.mp4 --step 10
+```
+
+Every score, clock, fuel and shift cell and every team number should read right (495 of 495 frames on the
+championship match). Also look at a few frames spread over the match and compare the bar with `scoring_truth.json`.
+Say what was not checked: the hub views still give no bumper reads, and `score.py` has not been run on a whole match.
+
+## 8. Publish and write up
+
+1. Upload the four videos to the public share bucket and check each link answers with the file's size:
+   `wrangler r2 object put frc-share-clips/sim_<match>_r<n>_broadcast_1080p.mp4 --file <path> --content-type video/mp4 --remote`
+   (names and rules are at the top of `experiments/synthetic/VIDEOS.md`; never reuse a name; run it from outside
+   `hosting/`; do not name a zsh loop variable `path`).
+2. Add a row for each at the top of its table in `VIDEOS.md`, then `uv run python experiments/synthetic/videos_html.py`
+   to rewrite the list on the explainer page.
+3. Add what was rendered, measured and not checked to `experiments/synthetic/README.md` and to
+   `experiments/synthetic/explainer.html`, and republish the explainer artifact (it is public: scan the page for host
+   names, addresses, emails and paths first).
+4. Commit only the files under `experiments/synthetic/` that changed, with a conventional commit message, and push.
+
+To hand a match to someone testing an analysis against it, give them the video and the two truth files and nothing
+else.

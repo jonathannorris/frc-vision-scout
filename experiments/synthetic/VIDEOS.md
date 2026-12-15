@@ -1,7 +1,7 @@
-# Simulated videos on R2 (running list)
+# Videos on R2 (running list)
 
-Every finished simulated video is uploaded to the public share bucket `frc-share-clips` and listed here, newest
-first. The owner asked for this on 14 December 2026: "upload all videos to R2 and keep a running list of them".
+Every finished simulated video, and since 15 December every finished overlay video, is uploaded to the public share
+bucket `frc-share-clips` and listed here, newest first. The owner asked for this on 14 December 2026: "upload all videos to R2 and keep a running list of them".
 
 Base address: `https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/` + the file name. The bucket is public: anyone
 with a link can watch that file. It does not list its contents, so this file is the list.
@@ -12,8 +12,54 @@ with a link can watch that file. It does not list its contents, so this file is 
 wrangler r2 object put frc-share-clips/<name>.mp4 --file <path> --content-type video/mp4 --remote
 ```
 
-Names: `sim_<match>_<render or test>_<what>_<size>.mp4`. Never reuse a name (a link someone already has must keep
-showing the same video). Only purely simulated video goes here: nothing with the real broadcast picture in it.
+Names: `sim_<match>_<render or test>_<what>_<size>.mp4` for simulated video, `overlay_<match>_<what>_<size>.mp4` for
+recorded data drawn on a real match video. Never reuse a name (a link someone already has must keep showing the same
+video).
+
+Until 15 December only purely simulated video went here, and anything showing the real broadcast picture stayed on
+the NAS. That day the owner asked for the overlay videos to go up as well ("upload the overlay videos to R2 and add
+all to the artifact", then "uploading all the videos"), so videos with the real broadcast picture are now on the
+bucket too. The same list, with links, is on the explainer page.
+
+## Recorded data drawn on real match video: team 610 at the provincial championship (2026oncmp2)
+
+The pipeline's recorded data for a match, drawn on that match's own broadcast video by `data_overlay.py`. These show
+the real broadcast picture. Every video has each robot's box, team number, speed in ft/s and the last 1.5 seconds of
+its track; the ones with marks also show a robot shooting at its hub (yellow) or passing (green) and draw each
+detected launch as a line. Each is the whole match video (3 min 10 s to 3 min 38 s, 5,719 to 6,535 frames).
+
+| Date | Match | What | Size | File | MB |
+|---|---|---|---|---|---|
+| 15 Dec | Playoff match sf9m1 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_sf9m1_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_v2_1080p.mp4) | 124.8 |
+| 15 Dec | Playoff match sf9m1 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_sf9m1_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_v2_720p.mp4) | 23.4 |
+| 15 Dec | Playoff match sf6m1 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_sf6m1_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_v2_1080p.mp4) | 131.9 |
+| 15 Dec | Playoff match sf6m1 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_sf6m1_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_v2_720p.mp4) | 23.3 |
+| 15 Dec | Playoff match sf4m1 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_sf4m1_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_v2_1080p.mp4) | 124.7 |
+| 15 Dec | Playoff match sf4m1 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_sf4m1_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_v2_720p.mp4) | 23.5 |
+| 15 Dec | Qualification 96 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm96_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_v2_1080p.mp4) | 130.1 |
+| 15 Dec | Qualification 96 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm96_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_v2_720p.mp4) | 25.4 |
+| 15 Dec | Qualification 85 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm85_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_v2_1080p.mp4) | 121.6 |
+| 15 Dec | Qualification 85 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm85_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_v2_720p.mp4) | 25.6 |
+| 15 Dec | Qualification 75 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm75_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v2_1080p.mp4) | 123.9 |
+| 15 Dec | Qualification 75 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm75_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v2_720p.mp4) | 23.4 |
+| 15 Dec | Qualification 67 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm67_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_v2_1080p.mp4) | 106.9 |
+| 15 Dec | Qualification 67 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm67_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_v2_720p.mp4) | 23.4 |
+| 15 Dec | Qualification 59 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm59_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_v2_1080p.mp4) | 116.9 |
+| 15 Dec | Qualification 59 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm59_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_v2_720p.mp4) | 23.2 |
+| 15 Dec | Qualification 53 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm53_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_v2_1080p.mp4) | 110.0 |
+| 15 Dec | Qualification 53 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm53_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_v2_720p.mp4) | 23.6 |
+| 15 Dec | Qualification 46 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm46_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_v2_1080p.mp4) | 114.5 |
+| 15 Dec | Qualification 46 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm46_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_v2_720p.mp4) | 25.4 |
+| 15 Dec | Qualification 41 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm41_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_v2_1080p.mp4) | 113.0 |
+| 15 Dec | Qualification 41 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm41_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_v2_720p.mp4) | 25.7 |
+| 15 Dec | Qualification 29 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm29_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v2_1080p.mp4) | 116.9 |
+| 15 Dec | Qualification 29 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm29_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v2_720p.mp4) | 25.8 |
+| 15 Dec | Qualification 13 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm13_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v2_1080p.mp4) | 105.1 |
+| 15 Dec | Qualification 13 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm13_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v2_720p.mp4) | 23.7 |
+| 15 Dec | Qualification 8 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm8_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v2_1080p.mp4) | 114.3 |
+| 15 Dec | Qualification 8 | Shooting and passing marks, own-zone pass rule | 1280 x 720 | [overlay_2026oncmp2_qm8_v2_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v2_720p.mp4) | 23.4 |
+| 14 Dec | Qualification 75 | Tracks only, no launch marks, boxes not smoothed | 1920 x 1080 | [overlay_2026oncmp2_qm75_tracks_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_tracks_1080p.mp4) | 121.8 |
+| 14 Dec | Qualification 75 | Tracks only, no launch marks, boxes not smoothed | 1280 x 720 | [overlay_2026oncmp2_qm75_tracks_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_tracks_720p.mp4) | 23.4 |
 
 ## Whole match: 2026oncmp2_qm75 (2 min 45 s, 4,943 frames, 30 frames a second)
 
@@ -66,6 +112,9 @@ showing the same video). Only purely simulated video goes here: nothing with the
 | 12 Dec | Test 2: first Cycles render, hand-built field | 1920 x 540 | [sim_2026onwat_qm22_auto_t2_cycles.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm22_auto_t2_cycles.mp4) | 0.8 |
 | 12 Dec | Test 1: flat-shaded stand-in drawn without Blender | 1920 x 540 | [sim_2026onwat_qm22_auto_t1_flat.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm22_auto_t1_flat.mp4) | 1.4 |
 | 12 Dec | The very first clip: flat stand-in with broadcast-style blur and noise added (10 s, source frames 3600 to 3899) | 1920 x 540 | [sim_clip1_flat_degraded.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_clip1_flat_degraded.mp4) | 1.0 |
+| 12 Dec | Test 3 (Cycles, contact) over the real broadcast picture, for comparing the two (uploaded 15 Dec) | 1920 x 1080 | [sim_2026onwat_qm22_auto_t3_over_real.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm22_auto_t3_over_real.mp4) | 6.8 |
+| 12 Dec | Test 2 (first Cycles render) over the real broadcast picture (uploaded 15 Dec) | 1920 x 1080 | [sim_2026onwat_qm22_auto_t2_over_real.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm22_auto_t2_over_real.mp4) | 7.1 |
+| 12 Dec | Test 1 (flat stand-in) over the real broadcast picture (uploaded 15 Dec) | 1920 x 1080 | [sim_2026onwat_qm22_auto_t1_over_real.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm22_auto_t1_over_real.mp4) | 7.6 |
 
 ## People-motion previews (flat-shaded, drawn on the Mac, not renders)
 
@@ -76,12 +125,9 @@ showing the same video). Only purely simulated video goes here: nothing with the
 
 ## Not uploaded
 
-- Three comparison clips with the simulated picture next to the real broadcast (`auto_qm22_*_over_real.mp4` under
-  `data/work/synth_20261212/auto1` and `auto2`): they contain the real broadcast picture, which does not go on a
-  public bucket.
-- The recorded data drawn on the real 2026oncmp2_qm75 video (`tracks2_2026oncmp2_qm75_*.mp4` and, with shooting and passing
-  marks, `shots_2026oncmp2_qm75_*.mp4` and the same for 610's other 13 championship matches under
-  `synthetic_20261212/overlay_610_cmp2/`, on the NAS under
-  `synthetic_20261212/overlay_qm75/`; and all 14 redrawn with the own-zone pass rule as `passfix_<match>_*.mp4` under
-  `synthetic_20261212/overlay_610_cmp2_passfix/`): real broadcast picture.
+- The first set of overlay videos with shooting and passing marks (`shots_<match>_*.mp4` for 610's 14 championship
+  matches, on the NAS under `synthetic_20261212/overlay_610_cmp2/` and `overlay_qm75/`): drawn before the own-zone
+  pass rule, so 288 of their launches carry the old "pass" label. The redrawn set above replaces them.
+- Two earlier drafts of the tracks-only overlay of qualification 75 (`overlay_2026oncmp2_qm75_*.mp4` and
+  `tracks_2026oncmp2_qm75_*.mp4` in `overlay_qm75/` on the NAS), replaced by the tracks-only video above.
 - Test snippets of 3 and 12 frames (`bview1/render_t4`, `bview2/render_s1`): under half a second each.

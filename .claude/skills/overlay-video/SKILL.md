@@ -1,0 +1,88 @@
+---
+name: overlay-video
+description: Draw the pipeline's recorded data for a match (robot boxes, team numbers, speeds in ft/s, trails, and shooting or passing marks) on top of that match's own broadcast video, for one match or a list, then store, check and publish the videos. Use when asked for "an overlay video", "the data drawn on the match video", "show the tracking on the video", "overlays for every match of team X", or to redraw overlays after the data changed.
+---
+
+# Overlay video: the recorded data on a match's own video
+
+One script, `experiments/synthetic/data_overlay.py`. It measures nothing: every mark is a number the dashboard's
+export of the match already holds (`data/dashboard/<match>/frames.json` and `meta.json`), drawn where the export says
+it is. It needs numpy, Pillow and ffmpeg only. Background and results are in `experiments/synthetic/README.md`
+("The recorded data drawn on a real match video").
+
+## Rules
+
+- **The Mac does not decode whole match videos** (16 GB of memory). Single frames (`--stills`) are fine on the Mac;
+  whole videos are drawn on the home PC's processor, about a minute a match.
+- **The home PC is shared.** Before starting anything there, check that no game is running and read the result before
+  starting. The main session's agents take turns through the lock folder `/home/deck/frc-cmp-lock`: wait while it is
+  held, never remove someone else's lock. `pc/overlay_lock_batch.sh` does the waiting, taking and releasing.
+- **Videos go to the NAS, never into the repo.** Never overwrite a file already on the NAS: a redraw gets a new folder
+  or tag.
+- **Draw from the current export.** If the data was changed after the videos were made (a rule fix, a rerun), the
+  videos are stale: redraw, and say which export each video used.
+- The marks repeat the pipeline's labels, right or wrong. A wrong label seen in the video is a pipeline finding to
+  report, not something to correct in the drawing.
+
+## What is drawn
+
+| Option | Adds |
+|---|---|
+| (none) | Each robot's box in its alliance colour (solid where the detector saw it in that frame, dashed where the position was carried over a gap), a dot at the tracked point, team number, speed in ft/s, the last 1.5 s of its track. Box sizes are averaged over 7 frames each side |
+| `--launches` | A second frame round a robot and a word while it launches: SHOOTING (yellow, at its own hub), PASSING (green), LAUNCHING (grey, no target in the export). Each detected launch as a line: solid with the team number when the export gave it to a robot, dashed when not |
+| `--table` | Under the field view: fuel estimate with its range, hub launches so far and the confidence grade per robot |
+| `--raw-boxes` | Boxes exactly as exported, no smoothing |
+| `--corrected <folder>` | Take each launch's target and the shooting marks from a corrected `launches.csv` / `shooting.csv` of the same run; stops if a launch is not in the table |
+
+## 1. Stills first (Mac)
+
+```bash
+uv run python experiments/synthetic/data_overlay.py --data data/dashboard/<match> \
+    --video "/Volumes/Backup/FRC 2026 Match Videos/<event folder>/<match>.mp4" \
+    --launches --stills 620,2100,3560 --out data/work/synth_20261212/<folder>/stills
+```
+
+Look at them: boxes on robots, team numbers agreeing with the broadcast bar. Frame numbers are the export's.
+
+## 2. Whole videos (home PC)
+
+Copy to the PC, into `~/frc-synth/overlay/`: `data_overlay.py`, `pc/overlay_batch.sh`, `pc/overlay_lock_batch.sh`,
+and for each match a folder `data_<match>` holding its `frames.json` and `meta.json`. Then start it as a background
+unit that waits for the lock:
+
+```bash
+ssh steammachine 'systemd-run --user --collect --unit=synth-overlay ~/frc-synth/overlay/overlay_lock_batch.sh \
+    "<event video folder on the NAS>" <output folder under synthetic_20261212> <file tag> <match> <match> ...'
+```
+
+For each match it writes `<tag>_<match>_1080p.mp4` (105 to 132 MB) and `<tag>_<match>_720p.mp4` (22 to 26 MB, small
+enough to send to a phone), copies both to `FRC Match Tracker Data/synthetic_20261212/<output folder>/` on the NAS,
+compares md5 and removes the PC's copy. Progress is in `~/frc-synth/overlay/batch.log` and `lock.log`. One match by
+hand:
+
+```bash
+nice -n 19 ~/frc-train/venv/bin/python data_overlay.py --data data_<match> --video <match video> --launches \
+    --out-video out/<tag>_<match>_1080p.mp4 --small out/<tag>_<match>_720p.mp4
+```
+
+A `.webm` match video works the same way (the batch script falls back to it).
+
+## 3. Check
+
+- `batch.log`: every match `exit 0`, and the frame count printed for each video equals `frames` in its export.
+- Every file `copied` with an md5, none `MD5 MISMATCH`.
+- Pull one frame from several videos and look. Say how many were looked at and how many were not.
+- When checking that a label change reached the videos, pick frames at launches whose label changed and compare old
+  and new stills.
+
+## 4. Publish and write up
+
+1. Send the 720p copies to the owner.
+2. Upload both sizes to the public share bucket as `overlay_<match>_<what>_<size>.mp4` and check each link answers
+   with the file's size (the owner asked for overlay videos to be uploaded on 15 December 2026; the bucket is public
+   and these show the real broadcast picture):
+   `wrangler r2 object put frc-share-clips/<name>.mp4 --file <path> --content-type video/mp4 --remote`
+3. Add the rows to `experiments/synthetic/VIDEOS.md`, run `uv run python experiments/synthetic/videos_html.py` to
+   rewrite the list on the explainer page, and republish the explainer artifact.
+4. Record what was drawn, from which export, and what was not checked in `experiments/synthetic/README.md`. Commit
+   the files under `experiments/synthetic/` that changed and push.

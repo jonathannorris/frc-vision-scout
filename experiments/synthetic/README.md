@@ -1284,6 +1284,28 @@ launcher carries the yellow frame and SHOOTING in 13 (in qualification 8 the fra
 where a second launch with no target has taken over, as the export has it). Not checked: whether those launches are
 hub shots in the picture, and anything else in the videos.
 
+**Uploaded and listed (15 December).** The owner asked: "upload the overlay videos to R2 and add all to the artifact",
+then "uploading all the videos". Until then anything showing the real broadcast picture had been kept off the public
+bucket (this session's rule, not the owner's). Uploaded to `frc-share-clips`: the 14 redrawn overlays in both sizes
+(`overlay_<match>_v2_*.mp4`), the tracks-only overlay of qualification 75 in both sizes, and the three clips of the
+simulated autonomous period next to the real broadcast: 33 files, 2.16 GB. Every one of the 67 links in `VIDEOS.md`
+answers with its listed size (checked by Claude with a header request each). Not uploaded: the first overlay set,
+whose pass labels the redraw replaced, and two earlier tracks-only drafts. The explainer page now carries the whole
+list; `videos_html.py` writes it from `VIDEOS.md`, so a new video is added in one place.
+
+**Scripts and skills that were outside the repo (15 December).** The owner asked whether every detail of the renders
+and the overlays was committed, then for skills on making both. The code and this README were; the scripts that drove
+the rented machines and the PC batch were not (they sat in a scratch folder and in the user's own skills folder).
+They are now here: `vast/setup.sh`, `vast/start_parts.sh`, `vast/run_part.sh`, `vast/run_frames.sh`, `vast/pull.sh`
+and `vast/probe.js` for a whole-match render in four parts on a rented card, and `pc/overlay_batch.sh` and
+`pc/overlay_lock_batch.sh` for the overlay batch on the home PC. The `vast/` scripts are the ones run on 14 December
+with their paths made relative to the repo, and `start_parts.sh` and `pc/overlay_batch.sh` take the job and folder
+names as arguments where the originals had them fixed; none has been run again since, only syntax-checked. Two
+project skills walk through each job from start to finish: `.claude/skills/render-sim-match/` and
+`.claude/skills/overlay-video/`. Still outside the repo, on purpose: job folders, pictures, videos and truth files
+(`data/work/` and the NAS), FIRST's CAD and artwork and anything made from them, the Baku build (NAS
+`synthetic_20261212/vast_kit/`), and the renting rules themselves (the user's `vast-gpu` skill).
+
 ```bash
 uv run python experiments/synthetic/data_overlay.py --data data/dashboard/<match> --video <match.mp4> \
     --stills 817,1566,4327 --out <folder>                                # single frames (fine on the Mac)
@@ -1481,4 +1503,12 @@ uv run python experiments/synthetic/overlay_check.py --job data/work/synth_20261
 #   uv run python experiments/synthetic/venue.py --match 2026oncmp2_qm27 --out preview.jpg
 # Half-size stills for quick looks: add "percentage":50 to the params; "hub_off":["blue"] shows a hub with its lights off.
 # Stock Blender (not run): blender -b --factory-startup -P blender_render.py -- --job <job dir> --engine CYCLES
+# A whole match on a rented card, four parts at once (steps and checks: .claude/skills/render-sim-match):
+#   build_job.py --match <match> --camera-from <match with a calibration> --clip <first>:<end> --shots scripted \
+#       --out data/work/synth_20261212/<job> --cad /root/blender/assets/rebuilt-field_d1.5mm.glb
+#   experiments/synthetic/vast/setup.sh <ssh alias> <job>          # then on the machine: ./start_parts.sh <job> <frames>
+#   experiments/synthetic/vast/pull.sh <ssh alias> <job> <render name>
+#   finish.py --job $J --render <render name> --video --video-width 1280; truth_pack.py --job $J --render <render name>
+#   bar_check.py --job $J --video $J/<render name>/final/broadcast.mp4 --step 10
+# The video list on the explainer page, from VIDEOS.md: uv run python experiments/synthetic/videos_html.py
 ```
