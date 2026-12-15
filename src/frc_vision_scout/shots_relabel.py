@@ -35,6 +35,8 @@ def fps_from_report(match_id: str) -> Fraction:
     if not fps:
         raise RuntimeError(f"{match_id}: shots_report.json has no parameters.FPS")
     fr = Fraction(fps).limit_denominator(1001)
+    if float(fr) != float(fps):
+        raise RuntimeError(f"{match_id}: frame rate {fps} is not a ratio with denominator <= 1001")
     cfg._FPS_CACHE[match_id] = fr
     cfg.use_match(match_id)
     return fr
