@@ -1381,6 +1381,37 @@ beside the 0.5.1 kit.
 Not measured: a whole clip on the PC with 0.6.1 (full renders go to rented machines); 0.6.1 with four sessions at
 once; why 0.6.1's sequence call costs more per run.
 
+### Baku 0.7.2 on the home PC (16 December)
+
+The owner: "Update to the latest version of Baku". The latest release is 0.7.2, published 16 December (0.7.0 and 0.7.1
+came out the same day; nothing between 0.6.1 and 0.7.0).
+
+- **Downloaded** from the release page (https://github.com/anomalyco/baku/releases/tag/v0.7.2):
+  `baku-0.7.2-linux-x64.tar.zst`, 333 MB. Its sha256 matches the release's `SHA256SUMS`, and that list's signature
+  verifies (`ssh-keygen -Y verify`) with the key the release's installer carries, which is the same key as in the
+  0.6.1 installer. The archive, the list and both signature files are on the NAS beside the earlier versions
+  (`synthetic_20261212/vast_kit/`, the list as `SHA256SUMS-0.7.2`).
+- **Installed on the PC** at `~/.local/share/baku/versions/0.7.2` (966 MB) and `current` points to it; 0.6.1 and 0.5.1
+  are still beside it (relink `current` to go back). `ba --version` says 0.7.2, and its own `ba update --check` says
+  installed and latest are both 0.7.2 with the signature verified. `ba update` is new in 0.7.0, so later updates on
+  the PC are that one command. `ba-amd` runs whatever `current` is, so it needed no change.
+- **Checked without the card** (the main session's run held it): a session starts, a script builds a small scene and
+  `ba.render.frame` writes a 64 x 64 Cycles frame on the processor. `bpy.ops.render.render` is still refused, as in
+  0.6.1, so `baku_render.js` keeps going through `ba.render.frame` and `ba.render.sequence`.
+- **Queued for the card:** the four single frames of the sixth job that 0.6.1 rendered on 14 December (video frames
+  400, 1,931, 2,495, 3,071), same settings, to compare. The unit `synth-baku072` waits for the turn-taking lock,
+  renders into `~/frc-synth/jobs/cmp2_qm75_v6/render_t2` and releases the lock.
+- **Rented machines:** `vast/setup.sh` still sends 0.5.1 unless `BAKU=0.7.2` is set (it then sends the release archive).
+  That path is written and syntax-checked only.
+
+Release notes that touch this project (read by an agent from the release page; not tested here unless said above):
+0.7.0 moves "cropped Cycles passes" out of the core into an extension (this project crops in `finish.py`, not in
+Baku), drops the embedded Python (the render script is JavaScript), and stops counting render time against a
+script's time budget; 0.7.2 says a local `render.sequence` "reads active-scene samples directly". Nothing in the
+notes mentions AMD or OptiX speed.
+
+Not measured: 0.7.2 on the Radeon card (queued), 0.7.2 on an NVIDIA card, any speed.
+
 ### Speed experiment of 14 December: where a frame's time goes
 
 The owner asked what could cut render time a lot, and for the experiment to be run on a second rented machine. A
