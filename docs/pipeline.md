@@ -17,6 +17,17 @@ the score bar drawn over the bottom half (diagram in [architecture.md](architect
 Rectangles are in `src/frc_vision_scout/config.py`. The batch runner's `precheck` stage refuses videos that do not have
 this split layout or a score bar (verdicts `layout_unsupported`, `no_bar`).
 
+**Composite layouts** (`layout.COMPOSITES`; experiment 48). The 2026 Championship (Houston) broadcasts are one
+composite: the field camera fills rows 0-~702, a stone strip, two side views and a division banner sit below, and
+the score bar is the small bar moved 900 rows up with blue on the left. `precheck` recognises it from the bar alone
+when no split field view is found (layout `cmp2026`, end views off) and every stage reads frames through
+`layout.normalise`. Its field camera sits on the scoring-table side (y < 0 in the field frame, the other side from
+every Ontario camera): the automatic fit's line set, camera search grid, detection band, robots check and hub
+constraint follow the camera's side (`field_landmarks.camera_side`). For these matches only, `check_camera` takes a
+pixel aspect up to |log| 0.06 (`field.COMPOSITE_LIMITS`) and a refused first fit is tried once more with a lens that
+may not fold back inside the field (`batch.NOFOLD_TRY`, `field.AUTO_PRIOR_RECT_NOFOLD`). Quals use a wide view and
+playoffs a zoomed view of the same mount, so each is its own calibration root.
+
 ## Setup
 
 - Python 3.12 with [uv](https://docs.astral.sh/uv/): `uv sync` installs the `frc-vision-scout` command.
@@ -162,6 +173,14 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
   the same detections when byte-identical outputs matter.
 - Older weights are kept beside it as `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to
   `robot_pose.pt` and re-run `detect` and later stages with `--force`.
+- **Weights per broadcast layout** (`detect.LAYOUT_WEIGHTS`; experiment 49). A 2026 Championship (`cmp2026`
+  composite) match loads `data/work/models/robot_pose_cmp2026.pt` when that file exists; every other match, Ontario
+  included, keeps `robot_pose.pt`. If the file is missing, the match falls back to `robot_pose.pt` with a printed
+  note. `FRC_DETECT_LAYOUT_WEIGHTS=off` turns the per-layout choice off. `batch` keeps one loaded detector per
+  weights file. The exp49 weights were trained from the COCO weights on the v3 tiles plus 3,120 Houston tiles
+  (labels by a Claude agent, not a person). On 22 held-out Houston matches, recall at confidence 0.3 rose from 0.77 to
+  0.93. They are slightly below v3 on Ontario validation (box mAP50 0.942 vs 0.947), so they are for the
+  Championship layout only.
 
 ### Adding a match's frames to training
 
@@ -844,6 +863,32 @@ matcher never saw is not measured. The weights are model files outside the repos
 - `--max-auto-calibrations N` (default 6) caps fresh fits per event; an event whose camera is re-aimed often needs
   more. `--no-auto-calibration` stops such matches instead; `--redo-calibration` re-decides reused and automatic
   fits.
+
+### Automatic fit acceptance for composite layouts (`--fit-rule cmp_consensus_v1`, off by default)
+
+At the Championship the camera is re-aimed and re-zoomed often, so an event gets many new automatic fits, each
+`needs_calibration_review`. `fit_rule.py` (experiment 50) can accept them without a look, for **composite layouts
+only** (`layout.COMPOSITES`); every other match is handled as above whether it is on or not. Switch it on with
+`batch run ... --fit-rule cmp_consensus_v1` (or `FRC_FIT_RULE=cmp_consensus_v1`), or apply it to fits already made
+with `batch fit-rule <event> [--matches ...] [--dry-run] [--no-refit]`.
+
+- In `batch run` the rule waits until every match of the event in the run has had its calibration decided, then
+  judges the event's own automatic fits in one CPU task (`<event>/fit_rule.log`).
+- Group: one event and one local day (TBA schedule time). Within a group a camera stands in one place; only aim and
+  zoom change. The group's camera positions are clusters of good free fits (check_camera passed, not pinned,
+  residual RMS at most `max_res_rms_px`): at least `min_members` fits within `cluster_m` (`fit_rule.PARAMS`). One
+  day can have two (2026cmptx Saturday: two cameras 0.8 m apart in height).
+- A free fit within `accept_m` of a position, with a low residual, is accepted as fitted. A pinned fit is never
+  accepted as fitted. Any other fit within `refit_max_m` of a position is fitted again with its camera centre held
+  there (everything else free; the free fit is kept as `calibration_free.json` / `landmarks_free.json`) and the
+  re-fit is accepted when check_camera passes it with a residual RMS of at most `max_refit_res_rms_px`. A fit is
+  re-fitted only before detection has run on it or on a match reusing it.
+- Everything else stays `needs_calibration_review`, with the reasons in `calibration_batch.json` `fit_rule` and in
+  `status.json`. A group with fewer good fits than `min_members` (a day of only a few matches) gets no camera
+  position, so nothing in it is accepted.
+- An accepted fit is recorded as `approved_by: "auto rule cmp_consensus_v1"`, `approved_by_rule: true`: never as
+  checked by a person. It is not used as a pin source. The robots check below still judges every fit after
+  detection.
 
 ### The robots check
 

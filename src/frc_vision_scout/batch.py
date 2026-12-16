@@ -453,7 +453,44 @@ FIELD_FRAME_SHARE_MIN = 0.8 # share of sampled frames that must show the field c
 
 
 def recognise_layout(m: str, raw: list, split_ok: bool):
-    """The known broadcast layout these sampled raw frames are drawn in (layout.py), or None, with the evidence.
+    """The known broadcast layout these sampled raw frames are drawn in (layout.py), or None, with the evidence:
+    recognise_window_layout() first (the layouts of experiment 35), then, for a video without the split seam that it
+    did not place, the fixed composites of layout.COMPOSITES (recognise_composite: the 2026 Championship layout). The
+    composites are recognised by their score bar alone, so the first match of such an event needs no calibrated
+    match to place its field window."""
+    spec, ev = recognise_window_layout(m, raw, split_ok)
+    if spec is not None or split_ok:
+        return spec, ev
+    comp, cev = recognise_composite(raw)
+    ev["composites"] = cev
+    if comp is None:
+        return None, ev
+    ev["window_search_reason"] = ev.pop("reason", None)
+    ev["chosen"] = comp.as_dict()
+    return comp, ev
+
+
+def recognise_composite(raw: list):
+    """(spec, evidence): the first layout.COMPOSITES entry whose score bar shows on at least BAR_SHARE_MIN of the
+    sampled raw frames once normalised, or None."""
+    import numpy as np
+
+    from . import layout as LAYOUT
+    from .overlay import bar_visible
+
+    ev: dict = {}
+    for name, spec in LAYOUT.COMPOSITES.items():
+        sh = float(np.mean([bar_visible(LAYOUT.normalise(f, spec)) for f in raw]))
+        ev[name] = round(sh, 2)
+        if sh >= BAR_SHARE_MIN:
+            ev["chosen"] = name
+            return spec, ev
+    return None, ev
+
+
+def recognise_window_layout(m: str, raw: list, split_ok: bool):
+    """The layout of experiment 35 (a split frame or a full-frame camera window placed by an event reference, with one
+    of the known bars) these sampled raw frames are drawn in, or None, with the evidence.
 
     Field: the split layout when the seam is there, else a full-frame camera whose 540-row field window is found by
     matching the median frame against the reference_field.png of the event's calibrated matches (OUT_DIR); refused when
@@ -582,6 +619,9 @@ def load_measure(m: str) -> dict | None:
                 tag_centres={int(k[4:]): z[k] for k in z.files if k.startswith("tag_")})
 
 
+NOFOLD_TRY = "first fit, lens kept from folding back (composite layout)"
+
+
 def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None) -> dict:
     """Fresh automatic calibration: field_landmarks.build_auto (AprilTags + automatic line traces; landmark_picks.json if
     present) unless landmarks.json already exists, then field.run. Marked for review.
@@ -601,6 +641,7 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
     t0 = time.time()
     with match_log(m, "automatic calibration" + (f" pinned to {pin}" if pin else "")):
         from . import field, field_landmarks
+        from . import layout as LAYOUT
 
         od = cfg.out_dir(m)
         lm = od / "landmarks.json"
@@ -610,12 +651,18 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
                 tries = [("existing landmarks.json", None)]
             else:
                 tries = ([("pinned to " + pin, pin)] if pin else []) + [("first fit (camera position search)", None)]
+                if LAYOUT.match_spec(m) in LAYOUT.COMPOSITES.values():
+                    # composite layouts (the 2026 Championship, experiment 48): zoomed playoff framings can fit a lens
+                    # that folds back inside the field; a refused first fit is tried once more with that ruled out
+                    tries.append((NOFOLD_TRY, None))
             c = None
             for label, src in tries:
                 try:
                     if label != "existing landmarks.json":
                         trusted = field.load_calibration(src).camera if src else None
-                        field_landmarks.build_auto(m, trusted=trusted, trusted_source=src)
+                        field_landmarks.build_auto(m, trusted=trusted, trusted_source=src,
+                                                   fit_prior="rectilinear_nofold" if label == NOFOLD_TRY else
+                                                   "rectilinear")
                     c = field.run(m)
                     if peers and not c.get("pinned_to"):
                         ev_probs, ev_num = field.check_event_camera(
@@ -671,7 +718,31 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
     return {"stages": res}
 
 
-_DET = None
+def fit_rule_applies(m: str) -> bool:
+    from . import fit_rule
+
+    return fit_rule.applies(m)
+
+
+def task_fit_rule(ek: str, matches: list[str]) -> dict:
+    """In a CPU worker: the fit acceptance rule (fit_rule.apply) over the fits these matches use; re-fits included.
+    Returns {"fit_rule": {root: outcome}} or {"error": ...}; the main process records it per match."""
+    from . import fit_rule
+
+    lines = []
+    try:
+        ed = event_dir(ek)
+        ed.mkdir(parents=True, exist_ok=True)
+        out = fit_rule.apply(ek, matches, log=lines.append)
+        with open(ed / "fit_rule.log", "a") as fh:
+            fh.write(f"{now()} {fit_rule.setting()} over {len(matches)} matches\n" + "\n".join(lines) + "\n")
+        return {"fit_rule": out}
+    except Exception as e:  # noqa: BLE001 - the fits are then left for review, as without the rule
+        traceback.print_exc()
+        return {"error": f"{type(e).__name__}: {e}", "log": lines[-20:]}
+
+
+_DET: dict = {}   # weights path -> detect.YoloRobotDetector (the detection process's detectors)
 
 
 def task_detect(m: str, stop: int | None) -> dict:
@@ -679,18 +750,19 @@ def task_detect(m: str, stop: int | None) -> dict:
     res: dict = {}
     with match_log(m, "detect"):
         def det():
-            global _DET
             from . import detect
 
-            if _DET is None:
-                _DET = detect.YoloRobotDetector()
-                print("detector:", _DET.settings, flush=True)
+            w = detect.weights_for(m)
+            if w not in _DET:   # one detector per weights file (a composite layout may have its own), loaded once
+                _DET[w] = detect.YoloRobotDetector(w)
+                print("detector:", _DET[w].settings, flush=True)
+            det_ = _DET[w]
             band = detect.detect_band(m)
             t = time.time()
-            detect.run(m, det=_DET, stop=stop)
+            detect.run(m, det=det_, stop=stop)
             n = detection_stats(m)
             lr = detect.LAST_RUN if detect.LAST_RUN.get("match") == m else {}
-            return {"band": list(band), "band_source": band_source(m), "settings": _DET.settings,
+            return {"band": list(band), "band_source": band_source(m), "settings": det_.settings,
                     **({"partial": f"frames < {stop} only (--detect-stop)"} if stop else {}),
                     "seconds_network_and_decode": round(time.time() - t, 1),
                     "frames_read": lr.get("frames"), "ms_per_frame": lr.get("ms_per_frame"), **n}
@@ -1056,8 +1128,11 @@ def order_candidates(m: str, roots: list[str], order: dict[str, int], hint: str 
 
 def pin_source(m: str, roots: list[str], order: dict[str, int]) -> str | None:
     """Trusted fit an automatic calibration of m is pinned to (field_landmarks.build_auto trusted=): a hand fit of the
-    event if there is one (nearest in match order), else the nearest approved automatic fit; None = first fit."""
-    t = [r for r in roots if r != m and (calibration_meta(r) or {}).get("trusted")]
+    event if there is one (nearest in match order), else the nearest approved automatic fit; None = first fit.
+    A fit approved by the fit rule (fit_rule.py, composite layouts) is never a pin source: a pinned fit holds the
+    source's lens, which changes with the zoom, and the rule's consensus needs free fits."""
+    t = [r for r in roots if r != m and (calibration_meta(r) or {}).get("trusted")
+         and not (read_json(OUT_DIR / r / "calibration_batch.json") or {}).get("approved_by_rule")]
     hand = [r for r in t if not (read_json(OUT_DIR / r / "calibration_batch.json") or {})]
     for group in (hand, t):
         if group:
@@ -1096,6 +1171,13 @@ class Runner(MatcherFirstMixin):
         self.checks: dict[tuple[str, str], dict] = {}
         self.autocal_pending: dict[str, set] = {e: set() for e in self.events}
         self.autocals_started: dict[str, int] = {e: 0 for e in self.events}
+        # fit acceptance rule for composite layouts (fit_rule.py; off unless FRC_FIT_RULE / run --fit-rule)
+        from . import fit_rule as _FR
+
+        self.fit_rule = _FR.setting()
+        self.rule_done: set = set()          # matches the rule has judged in this run
+        self.rule_pending: set = set()       # events whose rule task is queued or running
+        self.rule_waiting: dict = {}         # event -> the matches its running rule task decides for
         self.cpu_q: list[tuple[int, int, str, tuple]] = []   # (priority, seq, kind, args)
         self.seq = 0
         self.log_fh = None
@@ -1348,6 +1430,61 @@ class Runner(MatcherFirstMixin):
             self.push(-2 if self.a.pre_first else 1, "autocal", (m, pin, peers))
 
     def after_cal(self, m: str) -> None:
+        if self.fit_rule and m not in self.rule_done:
+            from . import fit_rule as FR
+
+            if FR.applies(m):   # composite layout: wait until every calibration of the event in this run is decided
+                self.phase[m] = "await_rule"
+                return
+        self.after_cal_go(m)
+
+    def decide_fit_rules(self) -> None:
+        """--fit-rule: once no match of an event in this run is still before its calibration decision, judge the
+        event's automatic fits with the rule (one CPU task per event: fit_rule.apply, re-fits included)."""
+        before = ("pre", "await_cal", "autocal")
+        for ek in self.events:
+            if ek in self.rule_pending:
+                continue
+            ms = [m for m in self.matches if event_of(m) == ek]
+            waiting = [m for m in ms if self.phase.get(m) == "await_rule"]
+            if not waiting or any(self.phase.get(m) in before for m in ms):
+                continue
+            self.rule_pending.add(ek)
+            self.push(-3, "fitrule", (ek, waiting))
+            self.log(f"{ek}: fit rule {self.fit_rule} on the fits of {len(waiting)} matches")
+
+    def finish_fit_rule(self, ek: str, waiting: list[str], result: dict) -> None:
+        self.rule_pending.discard(ek)
+        out = result.get("fit_rule") or {}
+        if "fit_rule" not in result:
+            err = result.get("error") or str(result.get("stages"))[:300]
+            self.log(f"{ek}: fit rule failed, the fits are left for review: {err}")
+        for m in waiting:
+            self.rule_done.add(m)
+            st = self.st[m]
+            c = read_json(OUT_DIR / m / "calibration.json") or {}
+            root = c.get("reused_from") or m
+            rec = out.get(root)
+            cal = st["stages"].get("calibration") or {}
+            if rec:
+                cal["fit_rule"] = {k: rec.get(k) for k in ("decision", "reasons", "group", "from_consensus_m")
+                                   if k in rec}
+                cal["fit_rule"]["root"] = root
+                if rec.get("decision") == "accept_refit" and root == m:
+                    cal.update(status="ok", at=now(), error=None)
+                    self.ran[m].add("calibration")
+                    try:
+                        set_calibration_from(m, None)
+                    except Exception as e:  # noqa: BLE001
+                        self.log(f"{m}: match.json calibration_from not updated: {type(e).__name__}: {e}")
+                st["stages"]["calibration"] = cal
+            self.refresh(m)
+            if (st["stages"].get("calibration") or {}).get("status") in DONE:
+                self.after_cal_go(m)
+            else:
+                self.phase[m] = "stopped"
+
+    def after_cal_go(self, m: str) -> None:
         if self.wanted("detect") and self.needs(m, "detect"):
             self.phase[m] = "detect"
             self.st[m]["stages"]["detect"] = {"status": "queued", "at": now()}
@@ -1400,6 +1537,8 @@ class Runner(MatcherFirstMixin):
     # ----------------------------------------------------------------- main loop
     def finish(self, kind: str, m: str, result: dict) -> None:
         """A task ended (or died): record it and move the match on."""
+        if kind == "fitrule":   # m is the event key here
+            return self.finish_fit_rule(m, self.rule_waiting.pop(m, []), result or {})
         if self.mf and self.mf_finish(kind, m, result):
             return
         if self._finish_split(kind, m, result):
@@ -1423,6 +1562,8 @@ class Runner(MatcherFirstMixin):
                 except Exception as e:  # noqa: BLE001 - a match.json note must not stop the batch
                     self.log(f"{m}: match.json calibration_from not updated: {type(e).__name__}: {e}")
                 self.after_cal(m)
+            elif self.fit_rule and m not in self.rule_done and fit_rule_applies(m):
+                self.phase[m] = "await_rule"   # a refused free fit: the rule may fit it at the consensus position
             else:
                 self.phase[m] = "stopped"
         elif kind == "detect":
@@ -1539,19 +1680,25 @@ class Runner(MatcherFirstMixin):
         try:
             while True:
                 self.decide_calibrations()
+                if self.fit_rule:
+                    self.decide_fit_rules()
                 if self.mf:
                     self.mf_decide_ready()
                 n_cpu = sum(1 for k, _ in running.values() if k not in GPU_KINDS)
                 while self.cpu_q and n_cpu < self.a.workers:
                     _, _, kind, args = self.cpu_q.pop(0)
                     m = args[0]
+                    if kind == "fitrule":
+                        self.rule_waiting[m] = list(args[1])
                     fn = {"pre": task_pre, "autocal": task_autocal, "post": task_post, "pretrack": task_pretrack,
+                          "fitrule": task_fit_rule,
                           "trk": task_track_pass}[kind]
-                    marks = (["calibration"] if kind == "autocal" else [] if kind == "pretrack" else
+                    marks = (["calibration"] if kind == "autocal" else [] if kind in ("pretrack", "fitrule") else
                              [args[1]] if kind == "trk" else list(args[1]))
                     for s_ in marks:
                         self.st[m]["stages"][s_] = {"status": "running", "at": now()}
-                    save_status(self.st[m])
+                    if kind != "fitrule":
+                        save_status(self.st[m])
                     running[cpu.submit(fn, *args)] = (kind, m)
                     self.log(f"{m}: {kind} started {marks + (['calibration measurement'] if kind == 'pre' and args[2] else [])}")
                     n_cpu += 1
@@ -1569,7 +1716,8 @@ class Runner(MatcherFirstMixin):
                     running[fut] = (gk, m)
                     self.log(f"{m}: {gk} started")
                 if not running:
-                    if self.cpu_q or self.det_q or any(self.phase.get(x) == "await_cal" for x in self.matches):
+                    if self.cpu_q or self.det_q or any(self.phase.get(x) in ("await_cal", "await_rule")
+                                                       for x in self.matches):
                         continue
                     if self.mf and any(self.phase.get(x) == "await_decide" for x in self.matches):
                         self.mf_unstick()
@@ -1610,6 +1758,9 @@ class Runner(MatcherFirstMixin):
                         cpu.shutdown(wait=False, cancel_futures=True)
                         cpu = new_cpu()
                         for k2, m2 in lost:
+                            if k2 == "fitrule":
+                                self.finish(k2, m2, {"error": "a CPU worker process died during the fit rule"})
+                                continue
                             st_name = {"pre": "overlay", "autocal": "calibration", "post": "track",
                                        "pretrack": "pretrack"}.get(k2) or self.mf_track.get(m2, "track_noreads")
                             rec = failure_rec(time.time(), e)
@@ -2116,6 +2267,38 @@ def approve_calibration(matches: list[str], by: str = "person") -> int:
     return rc
 
 
+def run_fit_rule(ek: str, matches: list[str] | None = None, refit: bool = True, dry_run: bool = False) -> int:
+    """`batch fit-rule`: fit_rule.apply over the event's existing fits, then the verdicts of every match whose
+    calibration root was judged are recomputed."""
+    from . import fit_rule
+
+    out = fit_rule.apply(ek, matches, refit=refit, dry_run=dry_run)
+    if dry_run:
+        return 0
+    for st in event_statuses(ek):
+        m = st["match"]
+        c = read_json(OUT_DIR / m / "calibration.json") or {}
+        root = c.get("reused_from") or m
+        rec = out.get(root)
+        if not rec:
+            continue
+        cal = st["stages"].get("calibration") or {}
+        cal["fit_rule"] = {k: rec.get(k) for k in ("decision", "reasons", "group", "from_consensus_m") if k in rec}
+        cal["fit_rule"]["root"] = root
+        if rec.get("decision") == "accept_refit" and root == m and cal.get("status") != "ok":
+            cal.update(status="ok", at=now(), error=None)   # a refused free fit, fitted again at the consensus
+        st["stages"]["calibration"] = cal
+        collect_info(m, st)
+        st["verdict"], st["flags"] = verdict(st, None)
+        save_status(st)
+    write_event_files(ek)
+    n = {}
+    for r in out.values():
+        n[r["decision"]] = n.get(r["decision"], 0) + 1
+    print(f"{ek}: " + ", ".join(f"{k} {v}" for k, v in sorted(n.items())))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="frc_vision_scout.batch", description=__doc__.split("\n")[0],
                                  epilog=__doc__.split("\n", 2)[2], formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -2158,6 +2341,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-auto-calibration", action="store_true", help="when no calibration can be reused, stop the "
                    "match (verdict needs_calibration) instead of calibrating automatically")
     p.add_argument("--max-auto-calibrations", type=int, default=6, help="per event and run (default 6)")
+    p.add_argument("--fit-rule", choices=["cmp_consensus_v1"], default=None,
+                   help="OPT-IN (same as FRC_FIT_RULE): judge composite-layout (2026 Championship) automatic fits with "
+                        "this acceptance rule once the event's calibrations are decided (fit_rule.py); other layouts "
+                        "are never affected")
     p.add_argument("--max-reuse-candidates", type=int, default=4, help="calibrated matches tried, nearest first")
     p.add_argument("--trim", choices=["off", "light", "max"], default="light", help="see trim_match (default light)")
     p.add_argument("--no-export", action="store_true", help="no dashboard export")
@@ -2183,6 +2370,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("status", help="table of verdicts and timings")
     p.add_argument("event_key")
     p.add_argument("--long", action="store_true", help="also print flags")
+    p = sub.add_parser("fit-rule", help="judge an event's composite-layout automatic fits with an acceptance rule "
+                       "(fit_rule.py): accept, re-fit at the consensus camera position, or leave for review")
+    p.add_argument("event_key")
+    p.add_argument("--rule", choices=["cmp_consensus_v1"], default="cmp_consensus_v1")
+    p.add_argument("--matches", nargs="+", default=None, help="only the fits these matches use (default: every "
+                   "unapproved own fit of the event)")
+    p.add_argument("--no-refit", action="store_true", help="never re-fit; a fit that would need it is left for review")
+    p.add_argument("--dry-run", action="store_true", help="print the decisions, change nothing")
     p = sub.add_parser("approve-calibration", help="mark a batch automatic calibration as looked at")
     p.add_argument("matches", nargs="+")
     p.add_argument("--by", default="person", help='who looked at the fit (stored as approved_by; default "person"), '
@@ -2197,6 +2392,10 @@ def main(argv=None) -> int:
     a = build_parser().parse_args(argv)
     if a.cmd == "status":
         return print_status(a.event_key, a.long)
+    if a.cmd == "fit-rule":
+        return run_fit_rule(a.event_key, a.matches, refit=not a.no_refit, dry_run=a.dry_run)
+    if a.cmd == "run" and getattr(a, "fit_rule", None):
+        os.environ["FRC_FIT_RULE"] = a.fit_rule
     if a.cmd == "approve-calibration":
         if a.accept_robot_check:
             return accept_robot_check(a.matches, a.by)

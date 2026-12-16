@@ -610,6 +610,7 @@ def constraint_pseudo(frames, XS: dict, USED: dict, cam_xy) -> dict:
       hub      the bumper point is inside a hub footprint grown by HUB_MARGIN: moved to the nearest
                edge on the far (y-) or left/right side; not the near side, because a robot on the
                camera side of a hub would be visible, so a coasting robot there is hidden behind it.
+               (A camera on the other long side, y < the field centre: the far side is y+.)
       overlap  two robot centres closer than SEP_MIN: a coasted robot next to a detected one is moved
                away from it to SEP_TARGET (along the line between them, or along the camera ray when
                they coincide: it is hidden behind the detected one); two coasted robots are both
@@ -618,13 +619,16 @@ def constraint_pseudo(frames, XS: dict, USED: dict, cam_xy) -> dict:
     R = np.eye(2) * PSEUDO_SD ** 2
     disp = {s: np.zeros((len(frames), 2)) for s in SLOTS}
     hit = {s: np.zeros(len(frames), bool) for s in SLOTS}
+    from .field_geometry import CENTER_Y
+    usual_side = float(np.asarray(cam_xy, float)[1]) >= CENTER_Y
     for s in SLOTS:
         p = XS[s][:, :2]
         co = ~USED[s]
         for x0, x1, y0, y1, cx, cy in hub_boxes():
             inside = co & (p[:, 0] > x0) & (p[:, 0] < x1) & (p[:, 1] > y0) & (p[:, 1] < y1)
             for k in np.nonzero(inside)[0]:
-                opts = [np.array([0.0, y0 - 0.02 - p[k, 1]]), np.array([x0 - 0.02 - p[k, 0], 0.0]),
+                far = y0 - 0.02 - p[k, 1] if usual_side else y1 + 0.02 - p[k, 1]
+                opts = [np.array([0.0, far]), np.array([x0 - 0.02 - p[k, 0], 0.0]),
                         np.array([x1 + 0.02 - p[k, 0], 0.0])]
                 disp[s][k] += min(opts, key=lambda v: float(np.hypot(*v)))
                 hit[s][k] = True

@@ -200,9 +200,27 @@ AUTO_LINES = {  # name -> (reference image, trace polarity, min contrast)
     "far_floor": ("median", "dark", 12.0),
     "center_line": ("median", "bright", 25.0),
 }
-AUTO_SIGMA = {"far_rail_top": 1.0, "near_rail_top": 1.0, "far_floor": 1.5, "center_line": 1.0}
+AUTO_SIGMA = {"far_rail_top": 1.0, "near_rail_top": 1.0, "far_floor": 1.5, "center_line": 1.0, "near_floor": 1.5}
+# A camera on the other long side of the field (y < 0: the 2026 Championship, blue on the left; experiment 48) sees
+# the floor edge along y = FIELD_WIDTH as its far floor edge and has the y = 0 edge hidden behind the guardrail at its
+# feet, so it traces "near_floor" in place of "far_floor". Cameras on the usual side (y > the field centre) are
+# unchanged: auto_lines() returns AUTO_LINES itself.
+AUTO_LINES_OTHER_SIDE = {("near_floor" if k == "far_floor" else k): v for k, v in AUTO_LINES.items()}
 AUTO_PASSES = ((14, 3.0), (6, 2.0), (3, 1.5))   # (half-window px, outlier gate in px) per pass
 FIRST_FIT_STARTS = 4    # best distinct cells of the camera position search refined (first fit of an event)
+
+
+def camera_side(cam) -> int:
+    """+1 for a camera on the usual long side of the field (centre y >= the field's centre line along x, every Ontario
+    camera), -1 for one on the other side (y < CENTER_Y)."""
+    from . import field_geometry as G
+
+    return 1 if float(cam.center[1]) >= G.CENTER_Y else -1
+
+
+def auto_lines(cam) -> dict:
+    """The traced lines for this camera: AUTO_LINES, or AUTO_LINES_OTHER_SIDE for a camera on the other side."""
+    return AUTO_LINES if camera_side(cam) > 0 else AUTO_LINES_OTHER_SIDE
 
 
 def load_picks(match_id: str) -> list[tuple]:
@@ -391,7 +409,7 @@ def _passes(imgs, fit_pts, cam, fit_kw, verbose=False, tag=""):
     log, lines, rms, prob, free = [], [], float("nan"), None, None
     for half, gate in AUTO_PASSES:
         lines = []
-        for name, (im, pol, mc) in AUTO_LINES.items():
+        for name, (im, pol, mc) in auto_lines(cam).items():
             P = _line_xyz(name)
             uv = cam.project(P)
             tr = _trace_along(imgs[im], uv, P, cam, pol, half, mc)
@@ -438,7 +456,7 @@ def alignment_score(imgs, cam, half: int = None, tol: float = None) -> dict:
     half = ALIGN_HALF if half is None else half
     tol = ALIGN_TOL if tol is None else tol
     out = {}
-    for name, (im, pol, mc) in AUTO_LINES.items():
+    for name, (im, pol, mc) in auto_lines(cam).items():
         P = _line_xyz(name)
         uv = cam.project(P)
         tr = _trace_along(imgs[im], uv, P, cam, pol, half, mc)
@@ -454,14 +472,17 @@ SEARCH_HALF, SEARCH_TOL = 8, 3.0   # lenient alignment score for the grid (the g
 SEARCH_SEP_M = 4.0              # refined cells must differ by more than this in camera distance
 
 
-def position_search(imgs, fit_pts, x0: float) -> list[dict]:
+def position_search(imgs, fit_pts, x0: float, side: int = 1) -> list[dict]:
     """First fit of an event: for camera centres on a grid (x = x0, y and z over SEARCH_Y / SEARCH_Z), rotation and focal
     length from the point landmarks (centre held, rectilinear lens, principal point at the field-view centre), scored
-    with alignment_score(half=SEARCH_HALF, tol=SEARCH_TOL). Returns the cells, best first."""
+    with alignment_score(half=SEARCH_HALF, tol=SEARCH_TOL). Returns the cells, best first. side -1 (a camera on the
+    other long side, camera_side): the grid is mirrored, y = FIELD_WIDTH - d for d over SEARCH_Y; each cell keeps that
+    distance as "yd" (equal to "y" on the usual side)."""
     from . import field as F
 
     out = []
-    for y in np.arange(*SEARCH_Y):
+    for yd in np.arange(*SEARCH_Y):
+        y = yd if side > 0 else F.G.FIELD_WIDTH - yd
         for z in np.arange(*SEARCH_Z):
             C = np.array([x0, y, z])
             d = np.linalg.norm(C - [F.G.CENTER_X, F.G.CENTER_Y, 0.5])
@@ -478,7 +499,8 @@ def position_search(imgs, fit_pts, x0: float) -> list[dict]:
             if not np.isfinite(rms) or rms > 3.0:
                 continue
             al = alignment_score(imgs, c, half=SEARCH_HALF, tol=SEARCH_TOL)
-            out.append(dict(y=round(float(y), 2), z=round(float(z), 2), score=al["total"], tag_rms=rms, f=c.fx, cam=c))
+            out.append(dict(y=round(float(y), 2), z=round(float(z), 2), score=al["total"], tag_rms=rms, f=c.fx, cam=c,
+                            yd=round(float(yd), 2)))
     return sorted(out, key=lambda g: (-g["score"], g["tag_rms"]))
 
 
@@ -494,7 +516,7 @@ def _pinned_start(fit_pts, trusted, pin):
 
 
 def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True, trusted=None,
-               trusted_source: str | None = None, pin_free: tuple = ()) -> dict:
+               trusted_source: str | None = None, pin_free: tuple = (), fit_prior: str = "rectilinear") -> dict:
     """landmarks.json for a new camera position with as little hand work as possible (see block comment above).
 
     trusted: a field.Camera of a trusted fit of the same event (hand fit, or an approved automatic one). Then the fit is
@@ -543,13 +565,19 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
                for p in points if not p.get("check_only")]
     log = []
     pin = None
+    # fit_prior: a key of field.FIT_PRIORS, written to landmarks.json; "rectilinear_nofold" only from the batch's retry
+    # of a refused first fit in a composite layout (batch.auto_calibrate)
+    prior_name = fit_prior
+    prior = F.FIT_PRIORS[prior_name]
     if trusted is not None:
         # ---- pinned: aim + focal length only, camera centre / lens from the trusted fit of this event
         pin = F.pin_from_camera(trusted, trusted_source or "trusted")
-        for k in pin_free:   # studies only (data/work/calibration_fix_20261205): also fit these, e.g. ("cx", "cy")
-            pin.pop(k, None)
-        fit_kw = dict(prior=F.AUTO_PRIOR_RECT, pin=pin)
-        cam, err = _pinned_start(fit_pts, trusted, pin)
+        start_pin = dict(pin)
+        for k in pin_free:   # also fit these, e.g. ("cx", "cy") (data/work/calibration_fix_20261205), or everything
+            pin.pop(k, None)   # but the centre (fit_rule.refit_at_centre)
+        fit_kw = dict(prior=prior, pin=pin)
+        # the start (aim + focal from the tags) always holds the trusted lens: the tags alone cannot fix it
+        cam, err = _pinned_start(fit_pts, trusted, start_pin if pin_free else pin)
         log.append(dict(step=f"pinned start (centre, distortion, aspect, principal point of {pin['source']})",
                         tag_rms_px=round(err, 2), f=round(cam.fx, 1), trusted_f=round(trusted.fx, 1),
                         camera_m=np.round(cam.center, 2).tolist()))
@@ -564,27 +592,31 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
         # 25.5 m). So: search the camera centre on a grid (distance and height; rotation and focal length from the tags,
         # lens held rectilinear), score each by how many line samples it explains (lenient), refine the best distinct
         # cells (passes with the lens held, then everything free) and keep the camera explaining most of the lines.
-        fit_kw = dict(prior=F.AUTO_PRIOR_RECT)
+        fit_kw = dict(prior=prior)
         cam, init_err = _initial_camera(fit_pts)
         log.append(dict(step="pnp", rms_px=round(init_err, 2), f=round(cam.fx, 1),
                         camera_m=np.round(cam.center, 2).tolist()))
         if verbose:
             print(f"{match_id}: {len(tags)} tags {sorted(tags)}, {len(picks)} picks; PnP rms {init_err:.2f}px "
                   f"f {cam.fx:.0f} camera {np.round(cam.center, 2)}", flush=True)
-        grid = position_search(imgs, fit_pts, x0=float(cam.center[0]))
+        side = camera_side(cam)
+        if side < 0:
+            log.append(dict(step="camera on the other long side of the field (PnP centre y < field centre): mirrored "
+                                 "position grid, far floor edge traced along y = FIELD_WIDTH"))
+        grid = position_search(imgs, fit_pts, x0=float(cam.center[0]), side=side)
         # starts: the best cell in each of FIRST_FIT_STARTS equal camera-distance bands, so a near camera is refined even
         # when far cells outscore it with the lens held rectilinear (2026ontor qm23: true camera 18.8 m with a
         # wide-angle barrel lens ranked 38th behind a 45-60 m ridge); empty bands are filled by the best distinct cells.
         edges = np.linspace(SEARCH_Y[0], SEARCH_Y[1], FIRST_FIT_STARTS + 1)
         cells = []
         for lo, hi in zip(edges[:-1], edges[1:]):
-            band = [g for g in grid if lo <= g["y"] < hi]
+            band = [g for g in grid if lo <= g["yd"] < hi]
             if band:
                 cells.append(band[0])
         for g in grid:
             if len(cells) >= FIRST_FIT_STARTS:
                 break
-            if all(abs(g["y"] - c["y"]) > SEARCH_SEP_M for c in cells):
+            if all(abs(g["yd"] - c["yd"]) > SEARCH_SEP_M for c in cells):
                 cells.append(g)
         cells.sort(key=lambda g: (-g["score"], g["tag_rms"]))
         log.append(dict(step="camera position search (centre on a grid, aim + focal from the tags, rectilinear lens; "
@@ -635,7 +667,7 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
                         camera_m=np.round(max(others, key=lambda h: h["align"]["total"])["cam"].center, 2).tolist())))
     data = dict(match_id=match_id, reference_image="reference_field.png", points=points, lines=lines,
                 tag_detection={str(k): v for k, v in tags.items()}, camera_init=cam_init.to_dict(),
-                fit_prior="rectilinear", auto_log=log,
+                fit_prior=prior_name, auto_log=log,
                 method="field_landmarks.build_auto (AprilTags + landmark_picks.json + auto line traces)" +
                        (f"; pinned to {pin['source']}" if pin else "; first fit, focal hypotheses"))
     if pin:
