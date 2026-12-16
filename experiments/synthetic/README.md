@@ -1443,6 +1443,46 @@ mask), one session at a time, each run alone. Seconds per frame:
 Not measured: 0.7.2 with four sessions at once, a whole match on 0.7.2, why its frames cost more, and a second 0.7.2
 run.
 
+### Baku 0.7's scene check on a simulated match (16 December)
+
+The owner asked which of 0.7's new features are useful and said to try the scene check (`ba lint`): it reads the
+built scene at chosen frames and lists meshes that cut through each other, how deep, and stretched textures. Run on
+the sixth job (`cmp2_qm75_v6`, 4,943 frames) on the home PC with Baku 0.7.2; the build renders one frame first.
+
+- **The crowd has to be left out.** With everything in, four frames gave 1,127 "errors" and all 40 listed were the
+  crowd figures' own body parts, which overlap by design. `--objects` with every mesh name not starting `arena_`
+  fixes that.
+- **The list stops at 1,000 findings, deepest first** (`--top` above 1,000 is refused). With the fuel in, a sweep of
+  every 25th frame has 3,645 and the list is all fuel 60 to 71 mm deep, so robots need a pass of their own.
+- **Robots and field only, every 10th frame (495 frames), complete list of 461:** no robot goes through another
+  robot or through the field. One pair of robots touches by 3 mm (0.1 in) on one frame. Robot parts sit up to 20 mm
+  (0.8 in) into the field mesh (13 pairs; the same two part numbers of each robot, up to 70 of the 495 frames) and
+  up to 13 mm (0.5 in) into the carpet (7 pairs, up to 252 frames). 404 findings are parts of one robot
+  overlapping, up to 49 mm (1.9 in), which is how the kit robots are put together.
+- **Everything but the crowd, four frames (video frames 400, 1,931, 2,495, 3,071), complete list of 618:** 386 are
+  parts of one robot. The rest is fuel, which has no physics here: floor fuel in the field mesh (64, up to 62 mm,
+  2.4 in), floor fuel in a robot (46), floor fuel in floor fuel (26), flying fuel in a robot (18, launches start
+  inside the robot), flying fuel in the field mesh (17) and in floor fuel (15). Two flying balls cross the red hub's
+  back net on one frame (35 and 18 mm).
+- **Seen in the crop pictures (six looked at by Claude, about 55 pixels each):** a floor ball drawn half sunk into the
+  red bump, which fits floor fuel being placed at floor height wherever it lies; a floor ball under a robot's
+  bumper; two floor balls overlapping; a ball at the hub's back net.
+- **Stretched textures:** the six sponsor panels on the walls are flagged at 11.7 to 1 and the five boards at
+  5.6 to 1 (errors), the four hub graphics at 1.6 to 1 (warnings). Not looked into: these are flat panels given one
+  picture each, so it may only mean the picture's shape differs from the panel's.
+- **Cost:** scene build about 180 s, then 0.85 s a frame for robots and field (420 s for 495 frames) and 1.2 s a
+  frame with the fuel in (230 s for 198). The build peaks at about 11 GB of memory on the PC's 16 GB: two tries died
+  when another job started beside them, and a check run after the daemon has died answers from an empty scene with
+  no findings and a `_recovered` field. Treat such a result as no result.
+
+`pc/scene_check.sh <job>` does both passes and `pc/scene_check_report.py` counts a result by what crosses what
+(generalised from what ran; the script form is syntax-checked, the report was run on today's result). Results, the
+crops and the scripts as run are on the NAS at `synthetic_20261212/baku072_scene_check_20261216/`.
+
+Not done: fixing anything it found (fuel on the bump, robots a little into the carpet), a check of fuel over the
+whole match, the other matches, and the other 0.7 features (contact sheets from chosen viewpoints, the Workbench
+motion preview, binary job data, the render farm).
+
 ### The Mac's work folders are on the NAS (16 December)
 
 The Mac's disk was down to 1.9 GB free. Under the owner's standing rule ("you don't need to ask me to move data to the

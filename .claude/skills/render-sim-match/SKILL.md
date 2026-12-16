@@ -71,6 +71,11 @@ BA_ON_PC='$HOME/frc-synth/tools/ba-amd' experiments/synthetic/render_on_pc.sh <j
 The script refuses when a game is running on the PC. It brings the frames back and finishes them into
 `data/work/synth_20261212/<job>/render_t1/final/`. Send the stills to the owner and wait for approval.
 
+**Optional, before renting:** `experiments/synthetic/pc/scene_check.sh <job>` on the home PC (Baku 0.7 or later)
+builds the scene and runs Baku's scene check: robots through the field or each other over the whole match, and fuel
+on four frames, with crop pictures. About 12 minutes; it needs 12 GB of free memory, so run it alone. Read the
+result with `pc/scene_check_report.py`. Parts of one robot overlapping and fuel inside things are expected.
+
 ## 3. Rent a machine and set it up
 
 Pick with the `vast-gpu` skill. What worked: one RTX 4090 on a fast processor (EPYC 9474F), about $0.46 an hour,
