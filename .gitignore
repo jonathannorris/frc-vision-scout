@@ -15,6 +15,7 @@ data.nosync/
 data
 *.pt
 .tba_key
+.gemini_key
 
 # Tool caches and local state
 .ruff_cache/
