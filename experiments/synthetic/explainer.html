@@ -98,7 +98,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <div class="in">
     <h1>Simulated match video</h1>
     <p>Rendering FRC matches in Blender from a real match's own data, so that every frame comes with the exact answer.</p>
-    <p class="meta">FRC Vision Scout · experiment · updated 15 Dec 2026 · every check here was made by a Claude agent, none by a person</p>
+    <p class="meta">FRC Vision Scout · experiment · updated 16 Dec 2026 · every check here was made by a Claude agent, none by a person</p>
   </div>
 </header>
 <main>
@@ -239,7 +239,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>The count of moving objects costs as much as the field CAD.</b> The 1,253 balls cost about 0.14 s of each picture and the 754 pieces of people about 0.15 s.</li>
     <li><b>The mask does not need ray tracing.</b> Drawn by Blender's plain Workbench renderer it took 0.09 s a frame against 0.66 s on the machine that rendered the match, and differed from the ray-traced mask in 4 to 8 pixels of 1.48 million. It is the setting from here on.</li>
     <li><b>Four parts at once on one card.</b> The fifth match was cut into four parts rendered side by side in separate sessions: 1.8 s a frame for the four pictures against 2.9 s one at a time, and the card fully busy.</li>
-    <li><b>Not faster:</b> fewer samples (1 instead of 8 saves a third), turning motion blur off (slower, cause not found), EEVEE for the picture as tried, and Baku 0.6.1.</li>
+    <li><b>Not faster:</b> fewer samples (1 instead of 8 saves a third), turning motion blur off (slower, cause not found), EEVEE for the picture as tried, and Baku 0.6.1 or 0.7.2.</li>
     <li><b>Untried:</b> all the balls as one object (a prototype saved 0.07 s a pass but lost the balls from its mask), and the people as fewer objects.</li>
   </ul>
 </section>
@@ -496,6 +496,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>Not drawn:</b> logos and team avatars in the bars, the camera operator, and the hub lights' warning pulse.</li>
     <li><b>One flaw from the blind test is left:</b> the hub views give no bumper reads. The other four are fixed and three whole matches have been rendered with them; the fifth match's videos still have the old bar and tags. The main session has since run the pipeline on the three new matches: all 18 robots got the right team (17 by bumper reads, one by elimination), the median position error was 0.54 ft over 89,064 robot-frames with the position correction on, 80.8% of 2,012 robot launches were found and 58.3% were put on the right robot.</li>
     <li><b>Baku 0.6.1.</b> The released build now renders with Cycles on the home PC's AMD card, so the library rebuilt for that was deleted. It refuses the render call the script used, so the script falls back to Baku's own. On the rented NVIDIA card it was 0.2 s a frame slower in every pass, so whole matches stay on 0.5.1 for now.</li>
+    <li><b>Baku 0.7.2 (16 Dec).</b> Now the version on the home PC, where it rendered four test frames on the AMD card with the same pictures as 0.6.1. On a rented RTX 4090, the same 60 frames took 2.50 s a frame against 1.92 to 1.98 s on 0.5.1 (one run against two), though the scene built about a minute sooner. The pictures match and the masks are identical. Whole matches stay on 0.5.1.</li>
     <li><b>Faster still, untried:</b> the balls as one object, the people as fewer objects, and building the scene once for all four parts.</li>
   </ul>
 </section>

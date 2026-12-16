@@ -1398,19 +1398,50 @@ came out the same day; nothing between 0.6.1 and 0.7.0).
 - **Checked without the card** (the main session's run held it): a session starts, a script builds a small scene and
   `ba.render.frame` writes a 64 x 64 Cycles frame on the processor. `bpy.ops.render.render` is still refused, as in
   0.6.1, so `baku_render.js` keeps going through `ba.render.frame` and `ba.render.sequence`.
-- **Queued for the card:** the four single frames of the sixth job that 0.6.1 rendered on 14 December (video frames
-  400, 1,931, 2,495, 3,071), same settings, to compare. The unit `synth-baku072` waits for the turn-taking lock,
-  renders into `~/frc-synth/jobs/cmp2_qm75_v6/render_t2` and releases the lock.
-- **Rented machines:** `vast/setup.sh` still sends 0.5.1 unless `BAKU=0.7.2` is set (it then sends the release archive).
-  That path is written and syntax-checked only.
+- **On the PC's Radeon card** (ran 16 December 05:35 to 05:39, after waiting an hour for the main session's run to
+  release the turn-taking lock): the four single frames of the sixth job that 0.6.1 rendered on 14 December (video
+  frames 400, 1,931, 2,495, 3,071), same settings. Device HIP, exit 0, no notes. Against the 0.6.1 frames the
+  pictures and hub views differ by 0.013 to 0.018 of 255 on average and the masks are identical. Scene build 163 s
+  (223 s under 0.6.1) and 2.3 to 4.8 s a call (5 to 15 s under 0.6.1); the 0.6.1 run was two days earlier with other
+  work on the PC, so that is not a speed comparison.
 
-Release notes that touch this project (read by an agent from the release page; not tested here unless said above):
+Release notes that touch this project (read by an agent from the release page; not tested here unless said):
 0.7.0 moves "cropped Cycles passes" out of the core into an extension (this project crops in `finish.py`, not in
 Baku), drops the embedded Python (the render script is JavaScript), and stops counting render time against a
 script's time budget; 0.7.2 says a local `render.sequence` "reads active-scene samples directly". Nothing in the
 notes mentions AMD or OptiX speed.
 
-Not measured: 0.7.2 on the Radeon card (queued), 0.7.2 on an NVIDIA card, any speed.
+**Trial on a rented NVIDIA card (16 December).** The owner agreed to a trial ("Yes, run the trial"; about 45 minutes
+and $0.40 were quoted). One RTX 4090 with an EPYC 9474F at $0.456 an hour, the same kind of machine as the 14 December
+trials; the same 60 frames (160 to 219) of the fifth job, production settings (8 samples, two-thirds size, Workbench
+mask), one session at a time, each run alone. Seconds per frame:
+
+| Run, in order | Scene build | Picture | Mask | Red view | Blue view | All four | Whole run |
+|---|---|---|---|---|---|---|---|
+| 0.5.1 | 396 s | 0.754 | 0.106 | 0.582 | 0.538 | 1.98 | 520 s |
+| 0.7.2 | 323 s | 0.910 | 0.247 | 0.714 | 0.632 | 2.50 | 476 s |
+| 0.5.1 again | 369 s | 0.744 | 0.082 | 0.576 | 0.521 | 1.92 | 489 s |
+
+- **0.7.2 is slower per frame by 0.52 to 0.58 s (about 27 to 30%) and builds the scene 46 to 73 s sooner.** On 60
+  frames that makes the 0.7.2 run the shortest; on a whole match the frames decide it: 4,943 frames at 0.55 s more is
+  about 45 minutes more for one session. The gap to 0.5.1 was 0.88 s with 0.6.1 on 14 December (2.95 against 2.07),
+  so 0.7.2 has closed part of it. One run of 0.7.2, two of 0.5.1.
+- **Rented machines stay on 0.5.1 for whole matches.** `vast/setup.sh` sends 0.5.1 by default and the 0.7.2 release
+  with `BAKU=0.7.2`; in the trial 0.7.2 was sent and unpacked by hand with the commands that option runs, so the
+  option itself is still only syntax-checked.
+- **The device was OptiX in both versions:** `setup.sh`'s probe on 0.5.1 (`OPTIX`, GPU on, CPU off) and the same
+  probe's render on 0.7.2 (`device: OPTIX`); the 0.7.2 run lists `CYCLES:OPTIX` and `BLENDER_WORKBENCH:GPU`. (On 0.7.2
+  the probe's device list shows only the CPU and type `NONE`; the render itself reported OptiX.)
+- **Same pictures:** on five frames the picture and hub views differ by 0.012 to 0.059 of 255 on average between the
+  versions, and the masks are identical. 0.5.1 went through Blender's animation call, 0.7.2 through
+  `ba.render.sequence` (it refuses the other, as 0.6.1 did), three runs per pass in both.
+- **Records:** both runs' 241 files each, timings, the probe output and the script are on the NAS at
+  `synthetic_20261212/baku072_trial_20261216/` (482 files, every checksum matching the machine's list). The machine
+  was destroyed after the copy; no machine of this session is left. Vast credit went from $14.28 to $14.05, so about
+  $0.23 by the balance (it may still settle).
+
+Not measured: 0.7.2 with four sessions at once, a whole match on 0.7.2, why its frames cost more, and a second 0.7.2
+run.
 
 ### Speed experiment of 14 December: where a frame's time goes
 

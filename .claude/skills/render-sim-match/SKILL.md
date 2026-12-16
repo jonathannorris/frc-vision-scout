@@ -36,7 +36,7 @@ since, so read each one before using it.
 | The real match, already processed | `data/dashboard/<match>/frames.json` and `meta.json` (tracks, launches, bar values) |
 | The event's fitted camera | `data/out/<match>/calibration.json`; use `--camera-from <another match of the event>` when this match has none |
 | The field as a mesh | NAS `FRC Match Tracker Data/field_assets_2026/converted/rebuilt-field_d1.5mm.glb` (made once by `step_to_glb.py`) |
-| Baku for Linux | NAS `FRC Match Tracker Data/synthetic_20261212/vast_kit/`: `baku-0.5.1.tar.gz` (what whole matches were measured on; `setup.sh` sends it by default) and the 0.7.2 release, `baku-0.7.2-linux-x64.tar.zst` (`BAKU=0.7.2 setup.sh ...`; installed on the home PC on 16 December 2026, not yet run on a rented card) |
+| Baku for Linux | NAS `FRC Match Tracker Data/synthetic_20261212/vast_kit/`: `baku-0.5.1.tar.gz` (what whole matches were measured on; `setup.sh` sends it by default) and the 0.7.2 release, `baku-0.7.2-linux-x64.tar.zst` (`BAKU=0.7.2 setup.sh ...`; on a rented RTX 4090 on 16 December 2026 it took 2.50 s a frame against 1.92 to 1.98 s for 0.5.1, so whole matches stay on 0.5.1) |
 
 ## 1. Build the job (Mac, about 2 minutes)
 

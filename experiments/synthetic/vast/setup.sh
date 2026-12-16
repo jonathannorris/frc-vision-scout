@@ -4,8 +4,9 @@
 # Run on the Mac. The ssh alias is a temporary Host block in ~/.ssh/config for the rented machine.
 # As run for the whole-match renders of 14 December 2026, with the paths made relative to the repo; not re-run since.
 # BAKU=0.7.2 ./setup.sh ... sends the release archive of that version instead (baku-<version>-linux-x64.tar.zst in the
-# NAS kit, as downloaded and signature-checked). That path was added on 16 December 2026 and has not been run on a
-# rented machine: whole matches were measured on 0.5.1, so 0.5.1 stays the default until a trial says otherwise.
+# NAS kit, as downloaded and signature-checked). Added on 16 December 2026; this option itself has only been
+# syntax-checked (the trial that day unpacked 0.7.2 by hand with the same commands). 0.5.1 stays the default: on a
+# rented RTX 4090 0.7.2 took 2.50 s a frame against 1.92 to 1.98 s, though it built the scene about a minute sooner.
 A=$1; JN=$2
 H=${0:A:h}                                   # this folder
 NAS="${NAS:-/Volumes/Backup/FRC Match Tracker Data}"
