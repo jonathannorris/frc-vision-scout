@@ -38,6 +38,11 @@ since, so read each one before using it.
 | The field as a mesh | NAS `FRC Match Tracker Data/field_assets_2026/converted/rebuilt-field_d1.5mm.glb` (made once by `step_to_glb.py`) |
 | Baku for Linux | NAS `FRC Match Tracker Data/synthetic_20261212/vast_kit/`: `baku-0.5.1.tar.gz` (what whole matches were measured on; `setup.sh` sends it by default) and the 0.7.2 release, `baku-0.7.2-linux-x64.tar.zst` (`BAKU=0.7.2 setup.sh ...`; on a rented RTX 4090 on 16 December 2026 it took 2.50 s a frame against 1.92 to 1.98 s for 0.5.1, so whole matches stay on 0.5.1) |
 
+Job folders made before 16 December 2026 are not on the Mac: they are tar archives on the NAS
+(`FRC Match Tracker Data/synthetic_20261212/mac_work_20261216/synth_20261212__<job>.tar`). Unpack one into
+`data/work/synth_20261212/` before finishing or re-rendering that job, and move finished work back to the NAS
+afterwards (the Mac's disk is small).
+
 ## 1. Build the job (Mac, about 2 minutes)
 
 ```bash

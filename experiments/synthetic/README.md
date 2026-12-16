@@ -1443,6 +1443,22 @@ mask), one session at a time, each run alone. Seconds per frame:
 Not measured: 0.7.2 with four sessions at once, a whole match on 0.7.2, why its frames cost more, and a second 0.7.2
 run.
 
+### The Mac's work folders are on the NAS (16 December)
+
+The Mac's disk was down to 1.9 GB free. Under the owner's standing rule ("you don't need to ask me to move data to the
+NAS") everything under `data/work/synth_20261212/` and `data/work/synth_tools/` except `field_research/` and
+`baku_hip_issue.md` went to the NAS: 34 folders, 5.6 GB, one tar archive each in
+`FRC Match Tracker Data/synthetic_20261212/mac_work_20261216/` (`synth_20261212__<folder>.tar`,
+`synth_tools__<folder>.tar`, each with a `.md5list`). Each archive was read back and compared file by file (count,
+size, md5) with the Mac copy before the Mac copy was removed, and all 34 were read again from the NAS on the home PC
+against their lists (7,887 files, none differing). The Mac has 7.4 GB free.
+
+That includes every job folder (`job.json`, tags, test stills), the phone-sized overlay copies and the Python
+environment used once to convert the field's CAD (`synth_tools/cadenv`, 931 MB). To work on an old job again, bring
+its folder back first:
+`tar -xf "/Volumes/Backup/FRC Match Tracker Data/synthetic_20261212/mac_work_20261216/synth_20261212__<job>.tar" -C data/work/synth_20261212`.
+A pointer file, `MOVED_TO_NAS_20261216.txt`, is in each of the two folders.
+
 ### Speed experiment of 14 December: where a frame's time goes
 
 The owner asked what could cut render time a lot, and for the experiment to be run on a second rented machine. A
