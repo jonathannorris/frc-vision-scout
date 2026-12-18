@@ -325,3 +325,43 @@ def test_robot_table_tail_only_widens_where_ball_tracklets_may_start():
     assert rob.in_range(24) and not rob.in_range(25) and not rob.in_range(9)
     # robot positions after the last tracked frame are held there
     assert rob.xy_fn("R1")(np.array([19, 23]))[:, 0].tolist() == [20.0, 20.0]
+
+
+def test_fuel_reads_the_counter_past_the_tracks_and_robots_hold_their_place():
+    """the tracks now end on the last frame before the buzzer; the score bar still counts balls that were in flight
+    (2026oncmp2 sf6m1: blue +14 on the buzzer frame), so fuel.load_inputs reads the counter FLIGHT_TAIL_S past it"""
+    from frc_vision_scout import fuel as F
+    from frc_vision_scout import overlay as O
+    ms, me, n_ov = 10, 100, 400
+    tail = int(round(S.FLIGHT_TAIL_S * cfg.FPS))
+    tr = pd.DataFrame([dict(frame=f, t=f / cfg.FPS, slot=s, team=1000 + i, alliance="red" if s[0] == "R" else "blue",
+                            x_m=1.0 + 0.01 * f, y_m=2.0 + i) for f in range(ms, me) for i, s in enumerate(track.SLOTS)])
+    red = np.where(np.arange(n_ov) >= 50, 5, 0) + np.where(np.arange(n_ov) >= me, 14, 0)   # +14 at the buzzer
+    ov = pd.DataFrame(dict(frame=np.arange(n_ov), red_fuel=red, blue_fuel=0, red_arrow=True, blue_arrow=True))
+    L = pd.DataFrame([dict(launch_frame=60, target="own_hub", unassigned_reason="", slot="R1")])
+    undo = [(O, "load_overlay", O.load_overlay), (O, "load_summary", O.load_summary), (S, "load_launches", S.load_launches),
+            (S, "load_shooting", S.load_shooting), (cfg, "OUT_DIR", cfg.OUT_DIR)]
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            cfg.OUT_DIR = Path(td)
+            (Path(td) / "m1").mkdir()
+            tr.to_csv(Path(td) / "m1" / "tracks.csv", index=False)
+            O.load_overlay = lambda m: ov
+            O.load_summary = lambda m: {"events": {"match_start": ms, "auto_end": 40, "teleop_start": 45,
+                                                   "match_end": me},
+                                        "shift_changes": [{"shift": 1, "frame": 50}, {"shift": 2, "frame": 70}]}
+            S.load_launches = lambda m: L
+            S.load_shooting = lambda m: pd.DataFrame()
+            inp = F.load_inputs("m1")
+            assert (inp.f0, inp.f1) == (ms, me - 1 + tail) and inp.n == me - ms + tail
+            assert inp.counter["red"][-1] == 19 and inp.inc["red"].sum() == 19          # the buzzer's balls counted
+            xy = inp.extra["xy"]["R1"]
+            assert len(xy) == inp.n and (xy[me - ms:] == xy[me - ms - 1]).all()           # held after the tracks
+            m = inp.tracks_meta
+            assert len(m) == 6 * inp.n and m.frame.max() == inp.f1
+            after = m[m.frame > me - 1].groupby("slot").team.agg(set).to_dict()
+            assert after == {s: {v} for s, v in m[m.frame == me - 1].set_index("slot").team.items()}
+            assert F.held(np.zeros((0, 2)), 3).shape == (3, 2) and np.isnan(F.held(np.zeros((0, 2)), 3)).all()
+    finally:
+        for obj, k, v in undo:
+            setattr(obj, k, v)
