@@ -354,6 +354,23 @@ a { color: var(--focus); }
   pointer-events: none;
 }
 .slide-img.cant .cell img { opacity: 0.6; }
+/* a photo the software found no robot in, shown because the owner asked to see it */
+.soft-tag {
+  position: absolute;
+  top: 34px;   /* under the count */
+  right: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--chip-b-bg);
+  color: var(--chip-b-fg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+.soft-line { margin: 6px 0 0; font-size: 0.85rem; color: var(--muted); line-height: 1.9; }
+.soft-line .btn { margin-left: 6px; vertical-align: middle; line-height: normal; }
+.soft-line.soft-all { padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; color: var(--text); }
+.soft-tag[hidden] { display: none; }
 .slide-img.cant .ct-label { display: block; }
 .slide-img.cant .ct-toggle { background: var(--badge-bg); color: var(--badge-fg); border-color: var(--badge-fg); }
 

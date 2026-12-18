@@ -97,6 +97,31 @@ The page is meant to be a private Claude artifact with the `db` capability.
   `robotIdReview.marks.v1`; without the db the page says they are only on this device. "Copy my answers" copies
   answers, marks and comments as JSON.
 
+## Moving on after a mark
+
+Tapping "No robot" or "Can't tell" on a top photo (setting a mark, not undoing one) moves the gallery, after 250 ms,
+to the next photo after it that has no mark; on the last unmarked photo it stays. In the zoomed view the same tap moves
+the zoom to that photo. Undo never moves.
+
+## Photos hidden by software (page version "e")
+
+Each top photo was sent alone (cut from its case sheet, no file names, team numbers or names) to Google's
+gemini-decision-2 with one fixed question: is an FRC robot, whole or most of one, inside the white corners (`robot`,
+`no_robot`, `unsure`, with a probability each). Scripts, the rule and its measured counts against the owner's marks:
+`data/work/exp57_review_ui_20261218/` (`f1_ask.py`, `f2_filter.py`, `tables/FILTER_RESULTS.md`,
+`tables/photo_filter.csv`); raw answers and the request ledger on the NAS folder of exp57.
+
+- `cases.json` crops carry `"auto": {"verdict", "p", "hide", "by": "gemini-decision-2"}`. `hide` is true when the
+  rule calls the photo clearly not a robot; `verdict` and `p` are the software's answer and its probability.
+  `build_pack.py` attaches it from `tables/photo_filter.csv` when that file exists (keyed by case id and frame), so a
+  rebuild keeps it; crops, frames, sheets and case ids are unchanged.
+- The page leaves a `hide` photo out of the gallery unless the owner marked it; a line under the photos says how many
+  are hidden and "Show" brings them back, tagged "Hidden by software" (they can be marked as usual). The photo count
+  counts the photos shown; moment numbers in captions stay the original ones.
+- Cases where every photo is hidden keep their place, show "Software found no robot in any photo of this case" with
+  "Show photos", and are listed by the filter "No robot in any photo (software)".
+- The software's verdict is never written into answers or marks documents and is always labelled as the software's.
+
 ## Testing locally
 
 Serve the site folder (`python3 -m http.server`) and open `index.html` (no db: device-only mode). To test saving,

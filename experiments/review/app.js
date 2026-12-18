@@ -13,7 +13,7 @@
 "use strict";
 
 (function () {
-  const PAGE_VERSION = "exp57-review-2026-12-18d";
+  const PAGE_VERSION = "exp57-review-2026-12-18e";
   const LS_ANSWERS = "robotIdReview.answers.v1";
   const LS_MARKS = "robotIdReview.marks.v1";
   const LS_POS = "robotIdReview.position.v1";
@@ -38,7 +38,7 @@
     view: "case",
     undo: [],
     filters: { state: "all", event: "", match: "", answer: "" },   // state: all | unanswered | answered | marked
-    ui: {},
+    ui: { reveal: new Set() },   // reveal: cases whose software-hidden photos the owner asked to see
   };
 
   const $ = (id) => document.getElementById(id);
@@ -238,6 +238,17 @@
 
   function hasMarks(id) {
     return markedFrames(id).size > 0 || cantTellFrames(id).size > 0 || !!commentFor(id);
+  }
+
+  /* the software's verdict on one photo (crop.auto, from the photo filter): hidden unless the owner marked it */
+  function autoHides(c, x) {
+    return !!(x && x.auto && x.auto.hide === true) && !markOf(c.id, x.frame);
+  }
+
+  /* the software found no robot in any photo of the case (owner marks not counted) */
+  function softAll(c) {
+    const cr = c.crops || [];
+    return cr.length > 0 && cr.every((x) => x.auto && x.auto.hide === true);
   }
 
   /* "1 no robot · 1 can't tell" (empty when no photo is marked) */
@@ -501,13 +512,38 @@
   }
 
   /* kind "no_robot" or "cant_tell": tapping the mark a photo has clears it; tapping the other one switches to it */
-  function toggleMark(c, frame, kind) {
+  function toggleMark(c, frame, kind, fromZoom) {
     const nr = markedFrames(c.id), ct = cantTellFrames(c.id);
     const on = markOf(c.id, frame) === kind;
     nr.delete(frame);
     ct.delete(frame);
     if (!on) (kind === "no_robot" ? nr : ct).add(frame);
     changeMarks(c, nr, ct, commentFor(c.id));
+    if (!on) advanceAfterMark(c, frame, !!fromZoom);   // setting a mark moves on; undoing one does not
+  }
+
+  /* after a photo mark: the next photo (in gallery order) with no mark yet, after a short beat so the mark is seen;
+     on the last photo, or when every later photo is marked, it stays */
+  function advanceAfterMark(c, frame, fromZoom) {
+    const m = S.ui.marksCtx;
+    if (!m || m.id !== c.id) return;
+    const i = m.order.indexOf(frame);
+    if (i < 0) return;
+    let j = -1;
+    for (let k = i + 1; k < m.order.length; k++) {
+      if (!markOf(c.id, m.order[k])) { j = k; break; }
+    }
+    if (j < 0) return;
+    clearTimeout(S.ui.advanceTimer);
+    S.ui.advanceTimer = setTimeout(() => {
+      if (S.ui.marksCtx !== m || S.view !== "case") return;
+      if (fromZoom) {
+        if ($("zoom").hidden || !Z.mark || Z.mark.frame !== frame) return;
+        const s = m.slides.get(m.order[j]);
+        if (s) openZoom(c.sheet, s.x, s.zoomCap, { c, frame: m.order[j] });
+      }
+      if (m.sc) m.sc.to(j);
+    }, 250);
   }
 
   function saveComment(c, text) {
@@ -707,10 +743,10 @@
       if (!ticking) { ticking = true; requestAnimationFrame(update); }
     }, { passive: true });
     let target = null, settle = null;   // so quick repeated taps keep counting during a smooth scroll
-    function go(delta) {
+    function go(delta, abs) {
       const kids = strip.querySelectorAll("[data-snap]");
       const base = target === null ? index() : target;
-      const i = Math.max(0, Math.min(kids.length - visible(), base + delta));
+      const i = Math.max(0, Math.min(kids.length - visible(), abs === undefined ? base + delta : abs));
       const k = kids[i];
       if (!k) return;
       target = i;
@@ -721,7 +757,8 @@
     }
     update();
     const refresh = () => { if (countEl) countEl.textContent = text(target === null ? index() : target); };
-    return { prev: () => go(-1), next: () => go(1), update, refresh, index: () => (target === null ? index() : target) };
+    return { prev: () => go(-1), next: () => go(1), to: (i) => go(0, i), update, refresh,
+      index: () => (target === null ? index() : target) };
   }
 
   /* ------------------------------------------------------------------ case view */
@@ -797,15 +834,21 @@
       el("h1", { text: eventShort(c) + " " + matchShort(c) + " · " + (c.alliance === "red" ? "Red" : c.alliance === "blue" ? "Blue" : String(c.alliance)) +
         " · " + (Number(c.seconds) < 10 ? fmtS(c.seconds) : Math.round(Number(c.seconds))) + " s" })));
 
-    /* crops: a square capped to part of the screen height, count and Previous/Next on the image */
+    /* crops: a square capped to part of the screen height, count and Previous/Next on the image.
+       Photos the software found no robot in (crop.auto.hide) are left out unless the owner marked them or asked to
+       see them; the software's verdict is only shown, never saved as the owner's. */
     const crops = (c.crops || []).map((x) => withSheet(x, c.sheet_w, c.sheet_h));
     const cropSec = el("section", { class: "crops", "aria-label": "Crops of the robot in question" });
-    if (crops.length) {
+    const revealed = S.ui.reveal.has(c.id);
+    const softHidden = crops.filter((x) => autoHides(c, x));
+    const shown = crops.filter((x) => revealed || !autoHides(c, x));
+    S.ui.marksCtx = { id: c.id, c, slides: new Map(), order: [], sc: null, commentText: null, marksState: null };
+    if (shown.length) {
       const box = el("div", { class: "crop-box" });
       const strip = el("div", { class: "gallery" });
-      const slides = new Map();   // frame -> its photo wrapper and toggle
-      S.ui.marksCtx = { id: c.id, c, slides, sc: null, commentText: null, marksState: null };
+      const slides = S.ui.marksCtx.slides;   // frame -> its photo wrapper and toggles
       crops.forEach((x, i) => {
+        if (!shown.includes(x)) return;
         const cap = el("figcaption", { class: "slide-cap" }, x.in_match ? "match " + fmtS(x.match_s) + " s" : "video " + fmtS(x.video_s) + " s");
         if (!x.in_match) cap.prepend(el("span", { class: "badge badge-small", text: "Outside match time" }), " ");
         if (x.boxes_differ) cap.appendChild(document.createTextNode(" · pink corners: the visual matcher's box is elsewhere"));
@@ -817,14 +860,17 @@
         btn.addEventListener("click", () => openZoom(c.sheet, x, zoomCap, { c, frame: x.frame }));
         /* "no robot" or "can't tell" for this one photo: neither answers the case; tap again to undo */
         const toggle = el("button", { type: "button", class: "nr-toggle", "aria-pressed": "false" }, "No robot");
-        toggle.addEventListener("click", () => toggleMark(c, x.frame, "no_robot"));
+        toggle.addEventListener("click", () => toggleMark(c, x.frame, "no_robot", false));
         const cant = el("button", { type: "button", class: "nr-toggle ct-toggle", "aria-pressed": "false" }, "Can't tell");
-        cant.addEventListener("click", () => toggleMark(c, x.frame, "cant_tell"));
+        cant.addEventListener("click", () => toggleMark(c, x.frame, "cant_tell", false));
         const label = el("div", { class: "nr-label", "aria-hidden": "true", text: "No robot in this photo" });
         const ctLabel = el("div", { class: "ct-label", "aria-hidden": "true", text: "Can't tell from this photo" });
         const pills = el("div", { class: "mark-pills" }, toggle, cant);
         const wrap = el("div", { class: "slide-img" }, btn, label, ctLabel, pills);
-        slides.set(x.frame, { wrap, toggle, cant, moment: i + 1 });
+        const soft = el("div", { class: "soft-tag", text: "Hidden by software" });
+        wrap.appendChild(soft);
+        slides.set(x.frame, { wrap, toggle, cant, soft, moment: i + 1, x, zoomCap });
+        S.ui.marksCtx.order.push(x.frame);
         strip.appendChild(el("figure", { class: "slide", "data-snap": "1" }, wrap, cap));
       });
       const count = el("span", { class: "crop-count", "aria-live": "polite" });
@@ -833,16 +879,31 @@
         const t = tallyText(c.id);
         return t ? "· " + t : "";
       };
-      const sc = scroller(strip, count, crops.length, tally);
+      const sc = scroller(strip, count, shown.length, tally);
       S.ui.marksCtx.sc = sc;
-      if (crops.length > 1) {
+      if (shown.length > 1) {
         box.appendChild(el("button", { type: "button", class: "crop-nav crop-prev", onclick: sc.prev, "aria-label": "Previous moment" }, "‹"));
         box.appendChild(el("button", { type: "button", class: "crop-nav crop-next", onclick: sc.next, "aria-label": "Next moment" }, "›"));
       }
       box.appendChild(count);
       cropSec.appendChild(box);
-    } else {
+    } else if (!crops.length) {
       cropSec.appendChild(el("p", { class: "panel", text: "No crops could be cut for this case." }));
+    }
+    if (softHidden.length) {
+      const all = softHidden.length === crops.length;
+      const toggleReveal = () => {
+        if (revealed) S.ui.reveal.delete(c.id);
+        else S.ui.reveal.add(c.id);
+        renderCase();
+      };
+      const n = softHidden.length;
+      const what = all ? "Software found no robot in any photo of this case" :
+        n + " photo" + (n === 1 ? "" : "s") + " hidden: software found no robot";
+      cropSec.appendChild(el("p", { class: "soft-line" + (all && !revealed ? " soft-all" : "") },
+        (revealed ? (all ? what + " (shown, marked \u201chidden by software\u201d)" : n + " photo" + (n === 1 ? "" : "s") +
+          " the software found no robot in " + (n === 1 ? "is" : "are") + " shown") : what) + ".",
+        el("button", { type: "button", class: "btn btn-small", onclick: toggleReveal }, revealed ? "Hide" : (all ? "Show photos" : "Show"))));
     }
     grid.appendChild(cropSec);
 
@@ -939,6 +1000,7 @@
         s.toggle.setAttribute("aria-pressed", on ? "true" : "false");
         s.toggle.setAttribute("aria-label", on ? "Moment " + s.moment + " is marked no robot; tap to undo" :
           "Mark moment " + s.moment + " as no robot in this photo");
+        s.soft.hidden = !autoHides(m.c, s.x);
         s.cant.textContent = ct ? "Undo can't tell" : "Can't tell";
         s.cant.setAttribute("aria-pressed", ct ? "true" : "false");
         s.cant.setAttribute("aria-label", ct ? "Moment " + s.moment + " is marked can't tell; tap to undo" :
@@ -1109,6 +1171,7 @@
     if (f.state === "unanswered" && d) return false;
     if (f.state === "answered" && !d) return false;
     if (f.state === "marked" && !hasMarks(c.id)) return false;
+    if (f.state === "softall" && !softAll(c)) return false;
     if (f.event && c.event !== f.event) return false;
     if (f.match && c.match !== f.match) return false;
     if (f.answer) {
@@ -1388,8 +1451,8 @@
     $("btn-upload").addEventListener("click", uploadDeviceOnly);
     $("zoom-close").addEventListener("click", closeZoom);
     $("zoom-toggle").addEventListener("click", () => { Z.level = Z.level > 1 ? 1 : 2.5; drawZoom(); });
-    $("zoom-norobot").addEventListener("click", () => { if (Z.mark) toggleMark(Z.mark.c, Z.mark.frame, "no_robot"); });
-    $("zoom-canttell").addEventListener("click", () => { if (Z.mark) toggleMark(Z.mark.c, Z.mark.frame, "cant_tell"); });
+    $("zoom-norobot").addEventListener("click", () => { if (Z.mark) toggleMark(Z.mark.c, Z.mark.frame, "no_robot", true); });
+    $("zoom-canttell").addEventListener("click", () => { if (Z.mark) toggleMark(Z.mark.c, Z.mark.frame, "cant_tell", true); });
     $("btn-comment").addEventListener("click", openComment);
     $("comment-cancel").addEventListener("click", closeComment);
     $("comment-save").addEventListener("click", submitComment);

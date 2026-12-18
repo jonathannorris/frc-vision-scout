@@ -544,6 +544,25 @@ def write_lines(path: str, recs: list[dict]):
         f.write("[\n" + ",\n".join(json.dumps(r, separators=(",", ":")) for r in recs) + "\n]\n")
 
 
+def attach_auto(out_cases: list[dict], table: str) -> int:
+    """Copy the photo filter's software verdict (tables/photo_filter.csv, from data/work/exp57.../f2_filter.py) onto
+    each crop as crop["auto"]; crops, frames and order are not changed. Returns how many crops got one."""
+    if not os.path.exists(table):
+        return 0
+    t = pd.read_csv(table)
+    by = {(r.case_id, int(r.frame)): r for r in t.itertuples()}
+    n = 0
+    for c in out_cases:
+        for x in c.get("crops") or []:
+            r = by.get((c["id"], int(x["frame"])))
+            if r is None or not isinstance(r.verdict, str) or not r.verdict:
+                continue
+            x["auto"] = dict(verdict=r.verdict, p=round(float(r.p), 3), hide=str(r.hidden) == "yes",
+                             by="gemini-decision-2")
+            n += 1
+    return n
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["plan", "build"])
@@ -591,6 +610,9 @@ def main():
         rec.update(r)
         rec["visual_box_elsewhere"] = sum(1 for x in r["crops"] if x["boxes_differ"])
         out_cases.append(rec)
+    n_auto = attach_auto(out_cases, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data", "work",
+                                                 "exp57_review_ui_20261218", "tables", "photo_filter.csv"))
+    print("software photo verdicts attached:", n_auto, flush=True)
     out_teams = [team_sheet(t, res_seeds, a.out) for t in teams]
     write_lines(f"{a.out}/cases.json", out_cases)
     write_lines(f"{a.out}/teams.json", out_teams)
