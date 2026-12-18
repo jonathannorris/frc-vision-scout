@@ -1198,7 +1198,7 @@ $1.49 each), rent, disk and traffic included. Each finished pass of pictures cam
 md5-checked on the NAS, and was unpacked with every picture checked against the machine's list. Finishing ran on the
 Mac's external disk with `finish.py --workers 4`, about 4.5 minutes a match.
 
-Published so far (all four videos of each on the share bucket and in `VIDEOS.md`):
+Published, all ten (all four videos of each on the share bucket and in `VIDEOS.md`):
 
 | Job | Match, camera | Frames | Robot shots | Scored | Missed | Passes | Human-player throws (into a hub) | Render, scene build included |
 |---|---|---|---|---|---|---|---|---|
@@ -1211,29 +1211,33 @@ Published so far (all four videos of each on the share bucket and in `VIDEOS.md`
 | `cmp1_qm60_v1` | 2026oncmp1_qm60, championship division 1 (high, side-on), the hall's own arena | 4,922 | 828 | 567 | 261 | 51 | 52 (30) | 2 h 31 min |
 | `nob_qm2_v2` | 2026onnob_qm2, North Bay (from the red end), gym; one robot tumbles in the first 1.3 s | 4,928 | 597 | 416 | 181 | 11 | 30 (15) | 2 h 22 min |
 | `cmp_f1m1_v1` | 2026oncmp_f1m1, championship final 1 match 1 (high, side-on), the hall's own arena | 4,923 | 662 | 413 | 249 | 138 | 14 (9) | 2 h 27 min |
+| `wat_qm10_v1` | 2026onwat_qm10, Waterloo (high, side-on), gym; clock filled for the last 53 s | 4,933 | 685 | 471 | 214 | 0 | 80 (53) | 2 h 31 min |
 
 Checked by Claude: the bar read by `bar_check.py` every 10th frame with every cell right (494 of 494 for Barrie and
 Toronto, 500 of 500 for McMaster, 495 of 495 for Welland, 494 of 494 for championship division 2, 469 of 469 for
-Windsor, 493 of 493 for division 1, North Bay and the final; team numbers all right); all four videos of a match have
-the same frame count at 30 frames a second; eight frames of each broadcast video looked at (and the first 40 frames of
-North Bay and division 1), and its clock read once a second. Known limits: Barrie, Toronto and Welland use the arena
-backdrop, though their real venues look different; every hub view uses the Ontario championship's hub-camera fit (its
-own only for division 2); Windsor's real recording stops with 0:09 on the clock, so its simulated match ends there too
-(2 min 36 s; the bar holds 0:09 for its last 14 frames), a short recording, not a clock fault; robots that begin the
-match on a bump can jolt in the first second (in Barrie, Welland, Windsor and division 1 the pose data shows at most
-7.5 in of lift and 20 degrees of tilt, the robots staying on their wheels; nothing of it was seen in division 1's
-frames 0, 10, 20 and 30); in North Bay qualification 2, rendered before the fix in `ride_sim.py`, red robot 8884
-started inside the bump, so it begins upside down in the air, tumbles about 12 ft toward the middle for 0.9 s past the
-side of the red hub (never through it), lands on its wheels on open floor and is settled from frame 39 (1.3 s), and
-the truth records that motion as rendered; Barrie's plan has no passes; division 1's blue fuel counter ends a little
-over its target (371 / 360); Barrie's blue fuel counter runs past its target (194 / 100 at 0:25) because the target
-changes when the real match's did; McMaster's bar has no shift counter (the real export had none) and its clock copies
-gaps in the real match's clock readings (0:02 for 14 s before the rest of the match starts at 2:12, 1:02 held 13 s,
-0:48 held 12 s, 0:03 held for the last 3 s); those four published videos will be replaced by a re-finished version
-with the clock filled in, under new names. Waterloo qualification 10 was rendered too but is not published: its clock
-freezes for the last 53 s, and it is held back; versions of Waterloo and McMaster qualification 47 with the clock
-filled in are next. Not checked: the pipeline end to end on these matches, `score.py`, and the hub views (still no
-bumper reads).
+Windsor, 493 of 493 for division 1, North Bay and the final, 494 of 494 for Waterloo; team numbers all right); all
+four videos of a match have the same frame count at 30 frames a second; eight frames of each broadcast video looked at
+(and the first 40 frames of North Bay and division 1), and its clock read once a second. Known limits: Barrie, Toronto
+and Welland use the arena backdrop, though their real venues look different; every hub view uses the Ontario
+championship's hub-camera fit (its own only for division 2); Windsor's real recording stops with 0:09 on the clock, so
+its simulated match ends there too (2 min 36 s; the bar holds 0:09 for its last 14 frames), a short recording, not a
+clock fault; robots that begin the match on a bump can jolt in the first second (in Barrie, Welland, Windsor and
+division 1 the pose data shows at most 7.5 in of lift and 20 degrees of tilt, the robots staying on their wheels;
+nothing of it was seen in division 1's frames 0, 10, 20 and 30); in North Bay qualification 2, rendered before the fix
+in `ride_sim.py`, red robot 8884 started inside the bump, so it begins upside down in the air, tumbles about 12 ft
+toward the middle for 0.9 s past the side of the red hub (never through it), lands on its wheels on open floor and is
+settled from frame 39 (1.3 s), and the truth records that motion as rendered; the plans of Barrie and Waterloo have no
+passes; division 1's blue fuel counter ends a little over its target (371 / 360); Barrie's blue fuel counter runs past
+its target (194 / 100 at 0:25) because the target changes when the real match's did, and Waterloo's red counter
+likewise (159 / 100 at the end, its real target turning to 360 only after the video ends); McMaster's bar has no shift
+counter (the real export had none). Clock fill: where the real match's export has no clock reading (Waterloo's last
+53 s; McMaster's four stretches of 14.2 s, 12.8 s, 12.3 s and the last 3 s) the bar's clock, and at Waterloo the shift
+counter and arrows, are filled by `clock_fill.py` rather than read, and the truth files list the filled stretches;
+both clocks, read once a second, count down with no hold over 1.3 s outside the pause before the driver period and no
+upward jump. McMaster was re-finished that way and published as render 1b (its field pictures and field videos
+byte-identical to the first finish; only the broadcast videos and truth changed); its first version, with the clock
+gaps, stays on the bucket under the render 1 names. Not checked: the pipeline end to end on these matches, `score.py`,
+and the hub views (still no bumper reads).
 
 ### The recorded data drawn on a real match video (14 December)
 
