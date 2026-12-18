@@ -147,9 +147,14 @@ def plan_cases() -> list[dict]:
         Vi = V.set_index(["frame", "slot"]).sort_index()
         vpath = man.loc[m, "video_mac"] if os.path.exists(str(man.loc[m, "video_mac"])) else local(man.loc[m, "video_pc"])
         for _, r in G.iterrows():
+            if not bool(r.in_match_time):
+                continue                     # match time only (page version "f" on): no stretch outside match time
             cid = f"{m}_{r.slot}_{int(r.frame_start)}"
             bad = P[(P.slot_a == r.slot) & (P.frame >= r.frame_start) & (P.frame <= r.frame_end)
-                    & (P.team_a != P.team_b)].sort_values("frame")
+                    & (P.team_a != P.team_b)
+                    & (P.t >= t_start - IN_TOL) & (P.t <= t_end + IN_TOL)].sort_values("frame")   # and no frame outside it
+            if bad.empty:
+                continue
             frames = bad[["frame", "t", "slot_b"]].to_numpy().tolist()
             n = 4 if r.seconds < 2 else (5 if r.seconds < 8 else 6)
             n = min(n, len(frames))
@@ -200,14 +205,12 @@ def plan_cases() -> list[dict]:
 
 
 def order_cases(cases: list[dict]) -> list[dict]:
-    """In match time first: the stretches no agent could settle, then the settled ones; outside match time last.
+    """The stretches no agent could settle first, then the settled ones (only stretches in match time are planned).
     Inside each group a match's cases stay together, matches with the longest stretch first, cases longest first."""
     def group(c):
-        if not c["in_match_time"]:
-            return 2
         return 0 if c["agent"]["judged_right"] == "cannot_tell" else 1
     out = []
-    for g in (0, 1, 2):
+    for g in (0, 1):
         cs = [c for c in cases if group(c) == g]
         by_m = {}
         for c in cs:
@@ -215,7 +218,7 @@ def order_cases(cases: list[dict]) -> list[dict]:
         ms = sorted(by_m, key=lambda m: (-max(c["seconds"] for c in by_m[m]), m))
         for m in ms:
             out += sorted(by_m[m], key=lambda c: (-c["seconds"], c["frame_start"]))
-    names = {0: "unsettled", 1: "settled_by_agent", 2: "outside_match_time"}
+    names = {0: "unsettled", 1: "settled_by_agent"}
     for i, c in enumerate(out):
         c["order"] = i + 1
         c["group"] = names[group(c)]

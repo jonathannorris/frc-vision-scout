@@ -37,7 +37,10 @@ Run on the home PC (CPU only; it decodes the broadcast videos from the NAS):
 and check it: `node check_pack.mjs <site dir> [<second build dir>]`.
 
 How cases are made:
-- One case per row of exp56 `tables/differences.csv`. Case id = `<match>_<slot>_<frame_start>`, so a rebuilt page
+- **Match time only** (page version "f" on, the owner's rule): only rows of exp56 `tables/differences.csv` in match
+  time become cases, and photos are chosen only from frames between the start of autonomous and the final buzzer by
+  the match clock the pipeline recorded (`meta.json` `events_t` `match_start` and `match_end`, 0.05 s tolerance).
+- One case per such row. Case id = `<match>_<slot>_<frame_start>`, so a rebuilt page
   keeps saved answers on the same cases.
 - The two sides are paired per frame by field position as exp56's `score56.py` did (its `pairs_<match>.csv.gz`).
   4 to 6 frames are taken evenly from the frames where the pair disagrees; each crop is cut around the bumper side's
@@ -45,12 +48,10 @@ How cases are made:
   White corners mark that box. When the visual side's box at that frame is clearly elsewhere (overlap under 0.3 or
   centres more than 0.6 box apart), pink corners mark it too.
 - One wide field frame per case (the middle crop's frame) with the robot ringed.
-- Crops more than one frame before the match start or after its end are marked "outside match time".
 - Sheets: crops in a 3-column grid of 360 px cells, the 1080 x 304 field frame below; team photos in a 4-column grid
   of 256 px cells. Cell positions are in the JSON.
 
-Order of cases: in match time and no agent could settle them first, then in match time and settled by an agent, then
-the 20 outside match time. Inside each group a match's cases stay together; matches with the longest stretch come
+Order of cases: the ones no agent could settle first, then the ones settled by an agent. Inside each group a match's cases stay together; matches with the longest stretch come
 first, and cases go longest first.
 
 Team photos (at most 12 per team): Ontario teams use the site library (same event first, at most 3 per match), topped
@@ -97,6 +98,27 @@ The page is meant to be a private Claude artifact with the `db` capability.
   `robotIdReview.marks.v1`; without the db the page says they are only on this device. "Copy my answers" copies
   answers, marks and comments as JSON.
 
+## Match time only (page version "f")
+
+The live pack was built before this rule (218 cases, 1,085 top photos). `data/work/exp57_review_ui_20261218/
+f3_match_time_only.py` cut it down without a rebuild:
+- It removed the 20 cases outside match time and 136 top photos: the photos of those cases, plus 28 out-of-match
+  photos in 11 kept cases.
+- It cut 11 kept stretches that ran past the final buzzer at the buzzer: `seconds`, `match_s_end`, `video_s_end` and
+  `frame_end` were clamped, and the originals kept in `stretch_before_cut`. The case order still follows the stretches
+  as built, so cases kept their relative order.
+- It dropped 5 field views outside match time. The sheet holds no other field view, so none is shown for those cases.
+- 198 cases and 949 photos remain. Case ids, frame numbers, sheet geometry and `auto` are unchanged; only `order` was
+  renumbered.
+- The 28 removed photos in kept cases stay as cells in their sheet images but are never shown. The removed cases'
+  sheets were taken off the artifact.
+
+Saved answers and marks for removed cases or photos stay in the database untouched:
+- The page ignores answer and marks documents for cases it no longer has; progress counts only current cases.
+- A marks document's frames that are no longer listed are not shown.
+- When the owner next changes that case's marks, the document is rewritten with the current photos only.
+- Device copies (`localStorage`) for removed cases are kept as they are.
+
 ## Moving on after a mark
 
 Tapping "No robot" or "Can't tell" on a top photo (setting a mark, not undoing one) moves the gallery, after 250 ms,
@@ -126,4 +148,5 @@ gemini-decision-2 with one fixed question: is an FRC robot, whole or most of one
 
 Serve the site folder (`python3 -m http.server`) and open `index.html` (no db: device-only mode). To test saving,
 serve a copy of the page whose HTML loads `dev_stub.js` before `app.js`; `?stub=null|slow|fail|writefail` switch the
-stub's behaviour, and `&seed=oldmarks` (one load only) stores version "c" marks documents to check that they still load.
+stub's behaviour, and `&seed=oldmarks` (one load only) stores version "c" marks documents to check that they still load;
+`&seed=removed` (one load only) stores documents for a removed case and for removed photos of a kept case.

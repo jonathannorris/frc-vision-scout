@@ -13,7 +13,7 @@
 "use strict";
 
 (function () {
-  const PAGE_VERSION = "exp57-review-2026-12-18e";
+  const PAGE_VERSION = "exp57-review-2026-12-18f";
   const LS_ANSWERS = "robotIdReview.answers.v1";
   const LS_MARKS = "robotIdReview.marks.v1";
   const LS_POS = "robotIdReview.position.v1";
@@ -25,6 +25,7 @@
   const S = {
     cases: [],
     byId: new Map(),
+    otherLocal: { answers: {}, marks: {} },   // this device's copies for cases the page no longer has (never shown, never sent)
     teams: new Map(),
     answers: new Map(),     // case id -> answer document
     status: new Map(),      // case id -> "saved" | "saving" | "device" | "error"
@@ -121,6 +122,7 @@
       const obj = JSON.parse(raw);
       const a = obj && obj.answers ? obj.answers : {};
       for (const [id, d] of Object.entries(a)) {
+        if (!S.byId.has(id)) { S.otherLocal.answers[id] = d; continue; }   // a case this page no longer has: kept as is
         const clean = cleanAnswer(id, d);
         if (clean) {
           S.answers.set(id, clean);
@@ -133,7 +135,7 @@
   }
 
   function mirrorLocal() {
-    const answers = {};
+    const answers = Object.assign({}, S.otherLocal.answers);   // device copies for cases no longer on the page stay
     for (const [id, d] of S.answers) answers[id] = d;
     return lsSet(LS_ANSWERS, JSON.stringify({ version: 1, saved_at: new Date().toISOString(), answers }));
   }
@@ -190,6 +192,7 @@
       const obj = JSON.parse(raw);
       const a = obj && obj.marks ? obj.marks : {};
       for (const [id, d] of Object.entries(a)) {
+        if (!S.byId.has(id)) { S.otherLocal.marks[id] = d; continue; }
         const clean = cleanMarks(id, d);
         if (clean) {
           S.marks.set(id, clean);
@@ -202,7 +205,7 @@
   }
 
   function mirrorMarks() {
-    const marks = {};
+    const marks = Object.assign({}, S.otherLocal.marks);
     for (const [id, d] of S.marks) marks[id] = d;
     return lsSet(LS_MARKS, JSON.stringify({ version: 1, saved_at: new Date().toISOString(), marks }));
   }
@@ -603,8 +606,7 @@
 
   function groupLabel(g) {
     if (g === "unsettled") return "No agent could settle these";
-    if (g === "settled_by_agent") return "A Claude agent judged these from stills (shown after you answer)";
-    return "Outside match time (before or after the match)";
+    return "A Claude agent judged these from stills (shown after you answer)";
   }
 
   function crowdFor(c, team) {
@@ -849,11 +851,10 @@
       const slides = S.ui.marksCtx.slides;   // frame -> its photo wrapper and toggles
       crops.forEach((x, i) => {
         if (!shown.includes(x)) return;
-        const cap = el("figcaption", { class: "slide-cap" }, x.in_match ? "match " + fmtS(x.match_s) + " s" : "video " + fmtS(x.video_s) + " s");
-        if (!x.in_match) cap.prepend(el("span", { class: "badge badge-small", text: "Outside match time" }), " ");
+        const cap = el("figcaption", { class: "slide-cap" }, "match " + fmtS(x.match_s) + " s");   // match time only (version f)
         if (x.boxes_differ) cap.appendChild(document.createTextNode(" · pink corners: the visual matcher's box is elsewhere"));
         const zoomCap = c.match_label + ", moment " + (i + 1) + " of " + crops.length + " · " +
-          (x.in_match ? "match " + fmtS(x.match_s) + " s" : "video " + fmtS(x.video_s) + " s, outside match time") +
+          "match " + fmtS(x.match_s) + " s" +
           (x.boxes_differ ? " · pink corners: the visual matcher's box at this moment is somewhere else" : "");
         const btn = el("button", { type: "button", class: "cell-btn", "aria-label": "Zoom moment " + (i + 1) },
           cellView(c.sheet, x, "Robot in question, moment " + (i + 1)));
@@ -926,15 +927,13 @@
     const details = el("section", { class: "details" });
     grid.appendChild(details);
 
-    if (c.wide) {
+    if (c.wide && c.wide.in_match) {            // a field view outside match time is never shown
       const w = withSheet(c.wide, c.sheet_w, c.sheet_h);
       const btn = el("button", { type: "button", class: "cell-btn", "aria-label": "Zoom the field view" },
         cellView(c.sheet, w, "Field view with the robot ringed"));
-      btn.addEventListener("click", () => openZoom(c.sheet, w, "Where on the field, " +
-        (w.in_match ? "match " + fmtS(w.match_s) + " s" : "video " + fmtS(w.video_s) + " s")));
+      btn.addEventListener("click", () => openZoom(c.sheet, w, "Where on the field, match " + fmtS(w.match_s) + " s"));
       details.appendChild(el("figure", { class: "wide" }, btn,
-        el("figcaption", { class: "wide-cap", text: "Where on the field (yellow ring), " +
-          (w.in_match ? "match " + fmtS(w.match_s) + " s" : "video " + fmtS(w.video_s) + " s, outside match time") })));
+        el("figcaption", { class: "wide-cap", text: "Where on the field (yellow ring), match " + fmtS(w.match_s) + " s" })));
     }
 
     const legend = el("p", { class: "legend" },
@@ -951,7 +950,6 @@
       el("div", { text: fmtS(c.seconds) + " s stretch · match time " + fmtS(c.match_s_start) +
         " to " + fmtS(c.match_s_end) + " s · video " + fmtS(c.video_s_start) + " s" }));
     if (c.visual_team === null) sub.appendChild(el("div", { text: "The visual matcher left this robot unnamed." }));
-    if (!c.in_match_time) sub.appendChild(el("span", { class: "badge", text: "Outside match time" }));
     if (c.event === "2026dal") sub.appendChild(el("span", { class: "badge", text: "Flagged Championship match" }));
     details.appendChild(sub);
 
@@ -1204,8 +1202,7 @@
         el("span", { class: "case-row-main" },
           el("div", { class: "case-row-title", text: (c.event === "2026dal" ? "Daly " : "Ontario ") + c.match_label + " · " + c.alliance + " " + c.slot }),
           el("div", { class: "case-row-sub", text: fmtS(c.seconds) + " s · bumper reader " + c.bumper_team +
-            " · visual matcher " + (c.visual_team === null ? "unnamed" : c.visual_team) +
-            (c.in_match_time ? "" : " · outside match time") })),
+            " · visual matcher " + (c.visual_team === null ? "unnamed" : c.visual_team) })),
         el("span", { class: "case-row-ans" + (d ? "" : " none") },
           d ? answerLabel(d) : "Unanswered",
           d && st && st.cls === "bad" ? el("div", { class: "case-row-sub", text: st.text }) : null,

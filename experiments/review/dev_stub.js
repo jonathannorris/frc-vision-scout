@@ -4,7 +4,8 @@
  * Mode from the page URL's query: ?stub=ok (default), ?stub=null (db unavailable), ?stub=slow (load takes 15 s, so
  * the page's 10 s limit fires), ?stub=fail (load rejects), ?stub=writefail (every write rejects).
  * Documents persist in localStorage under "devStub.db" so a reload shows what was "saved". ?seed=oldmarks (once)
- * stores version "c" marks documents without the can't-tell fields, to test that they still load.
+ * stores version "c" marks documents without the can't-tell fields, to test that they still load. ?seed=removed
+ * (once) stores documents for a removed case and removed photos (see below).
  */
 "use strict";
 
@@ -33,6 +34,28 @@
     localStorage.setItem("robotIdReview.marks.v1", JSON.stringify({ version: 1, saved_at: "2026-12-18T12:00:00.000Z",
       marks: { "2026dal_qm25_B3_812": old("2026dal_qm25_B3_812", [812, 5452], [1, 6], "") } }));
     log("seeded old-shape marks");
+  }
+
+  /* ?seed=removed (once): documents for a case and for photos the page no longer has (version "f", match time
+     only): an answer and a marks document for a removed case in the fake db and in the device mirror, and a marks
+     document for a kept case naming one kept photo (5049) and two removed ones (5317, 5451). They must load without
+     error, not count in progress, and never be deleted or rewritten on load. */
+  if (new URLSearchParams(location.search).get("seed") === "removed") {
+    const gone = "2026oncmp2_qm41_R1_5170", kept = "2026oncmp2_sf9m1_B1_5049";
+    const all = readAll();
+    all["answers/" + gone] = { case_id: gone, match: "2026oncmp2_qm41", alliance: "red", slot: "R1", bumper_team: 1, visual_team: 2,
+      answer_kind: "cannot_tell", answer_team: null, note: "", answered_at: "2026-12-18T12:00:00.000Z", page_version: "exp57-review-2026-12-18e" };
+    all["marks/" + gone] = { case_id: gone, match: "2026oncmp2_qm41", alliance: "red", slot: "R1", no_robot_frames: [5170], no_robot_moments: [1],
+      cant_tell_frames: [], cant_tell_moments: [], crops_total: 6, comment: "removed-case comment",
+      updated_at: "2026-12-18T12:00:00.000Z", page_version: "exp57-review-2026-12-18e" };
+    all["marks/" + kept] = { case_id: kept, match: "2026oncmp2_sf9m1", alliance: "blue", slot: "B1", no_robot_frames: [5317, 5451], no_robot_moments: [3, 4],
+      cant_tell_frames: [5049], cant_tell_moments: [1], crops_total: 6, comment: "",
+      updated_at: "2026-12-18T12:00:00.000Z", page_version: "exp57-review-2026-12-18e" };
+    writeAll(all);
+    localStorage.setItem("robotIdReview.answers.v1", JSON.stringify({ version: 1, saved_at: "2026-12-18T12:00:00.000Z",
+      answers: { "2026oncmp2_qm41_R3_5216": { case_id: "2026oncmp2_qm41_R3_5216", answer_kind: "team", answer_team: 4039,
+        answered_at: "2026-12-18T12:00:00.000Z", note: "", page_version: "exp57-review-2026-12-18e" } } }));
+    log("seeded documents for removed cases and photos");
   }
 
   function snap(id, data) {

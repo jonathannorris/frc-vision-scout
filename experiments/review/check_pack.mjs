@@ -1,7 +1,8 @@
 // Checks a built review pack: node check_pack.mjs <site dir> [<second build dir>]
 // - case ids unique, of the form <match>_<slot>_<frame_start>, and (with a second build) identical in both builds
-// - order: in match time first (no agent could settle, then settled), outside match time last; a match's cases
-//   together inside each group, longest first
+// - match time only (page version "f" on): every case in match time, every top photo and field view in match time
+// - order: no agent could settle first, then settled by an agent; a match's cases together inside each group,
+//   longest first
 // - every sheet a case or team points at exists; every cell lies inside its JPEG; JPEG sizes match the JSON
 // - publishing limits: files, total size, largest file
 import fs from "node:fs";
@@ -45,13 +46,16 @@ if (other) {
 }
 
 // order
-const g = { unsettled: 0, settled_by_agent: 1, outside_match_time: 2 };
+const g = { unsettled: 0, settled_by_agent: 1 };
 const counts = {};
 for (let i = 0; i < cases.length; i++) {
   const c = cases[i];
   counts[c.group] = (counts[c.group] || 0) + 1;
   if (c.order !== i + 1) fail("order field " + c.id);
-  const want = !c.in_match_time ? "outside_match_time" : c.agent.judged_right === "cannot_tell" ? "unsettled" : "settled_by_agent";
+  if (!c.in_match_time) fail("case outside match time " + c.id);
+  if (c.crops.some((x) => x.in_match !== true)) fail("photo outside match time in " + c.id);
+  if (c.wide && c.wide.in_match !== true) fail("field view outside match time in " + c.id);
+  const want = c.agent.judged_right === "cannot_tell" ? "unsettled" : "settled_by_agent";
   if (c.group !== want) fail("group " + c.id);
   if (i && g[cases[i - 1].group] > g[c.group]) fail("groups out of order at " + c.id);
 }
@@ -67,7 +71,8 @@ for (const grp of Object.keys(g)) {
     }
   }
   for (let i = 1; i < cs.length; i++) {
-    if (cs[i].match === cs[i - 1].match && cs[i].seconds > cs[i - 1].seconds) fail("not longest first: " + cs[i].id);
+    const sec = (c) => (c.stretch_before_cut || c).seconds;   // order uses the stretch as built (before any cut at the buzzer)
+    if (cs[i].match === cs[i - 1].match && sec(cs[i]) > sec(cs[i - 1])) fail("not longest first: " + cs[i].id);
   }
 }
 console.log("groups:", counts, "first cases:", cases.slice(0, 3).map((c) => `${c.id} ${c.seconds}s`).join(", "));
@@ -88,7 +93,7 @@ function checkSheet(rel, w, h, cells, who) {
 let nCrops = 0;
 for (const c of cases) {
   if (!c.sheet) { fail("no sheet " + c.id); continue; }
-  if (c.crops.length < 4 || c.crops.length > 6) fail(`${c.id}: ${c.crops.length} crops`);
+  if (c.crops.length < 1 || c.crops.length > 6) fail(`${c.id}: ${c.crops.length} crops`);   // 4-6 cut; fewer after dropping out-of-match photos
   nCrops += c.crops.length;
   checkSheet(c.sheet, c.sheet_w, c.sheet_h, c.crops.concat(c.wide ? [c.wide] : []), c.id);
   if (!c.video_url.startsWith("https://") || !/#t=\d+(\.\d+)?$/.test(c.video_url)) fail("video url " + c.id);
