@@ -1254,6 +1254,44 @@ byte-identical to the first finish; only the broadcast videos and truth changed)
 gaps, stays on the bucket under the render 1 names. Not checked: the pipeline end to end on these matches, `score.py`,
 and the hub views (still no bumper reads).
 
+### A faster render recipe, and the cause of the black balls (18 December)
+
+The owner asked for the render to be made cheaper before rendering a match for every event. Trials on a rented RTX
+4090 (records: `data/work/synth_20261212/batch24/opt/OPT.md`) found three changes that leave the pictures as they
+were, all options that are off unless asked for:
+
+- **Build once.** Each of the four parts used to build the scene itself, about 19 to 21 minutes each. With
+  `bulk_keys` the keys of an object are written a whole curve at a time (the same curves, about 1.1 million keys),
+  the scene builds in about 80 s, is saved, and every part opens it in about a second (`ONCE=1` in
+  `vast/start_parts.sh`).
+- **Parts that share the card.** Baku's sessions took turns on the card. With CUDA MPS started first (`MPS=1`) they
+  work at the same time: 2.3 to 2.9 times the speed.
+- **Six parts** instead of four (the third argument of `start_parts.sh`); 21.8 of 24.6 GB of card memory at the peak.
+
+Proved on one whole match: North Bay qualification 2 rebuilt with the start fix as `nob_qm2_v3` (4,928 frames, picture,
+mask and both hub views, 8 samples, two-thirds size, OptiX). From the start of the build to the last picture 51.3
+minutes, 0.61 s of wall time per match frame, the machine rented for 54.9 minutes, about $0.62 for the match ($0.44
+rent and disk, $0.18 for 14.8 GB of traffic out), against about 2 h 25 min and $1.37 with the recipe of 14 December.
+Against `nob_qm2_v2`: the thrown robot is fixed (frames 0 to 60 differ; the red robot tops out 5.4 in up and 20.7
+degrees over while driving off the bump); from frame 60 on 4,653 of 4,868 masks are identical and the rest differ by
+edge pixels of one blue robot (to frame 730) and the last two frames; `bar_check.py` every 10th frame: every reading
+right, team numbers 2,958 of 2,958. Cheaper picture settings were also tried and save little (hub views at half size
+and 4 samples: 6%; the field at 52% size: 15%; 4 samples: 21%); leaving the hub views out would save about 25 minutes.
+
+**Black balls.** About one picture in seven of every whole match so far has a ball drawn black, sometimes half black
+or with a dark smear (the detector `blackball.py` finds 669 such frames in `nob_qm2_v2` and 666 in v3, and misses
+some behind clear panels). The mask is never wrong, only the picture. Cause, found in trials of 120 frames
+(`data/work/synth_20261212/batch24/wave3/blackball/`): with `order: 'sequence'` Cycles keeps the scene on the card
+between frames, and on frames where only positions change that kept scene goes wrong for single balls. Frames on
+which some object is shown or hidden, and the first frame of a run, reload more of the scene and never have a black
+ball (0 of 669 hits fall on the 1,018 such frames; about 140 would by chance). Ruled out: the saved scene, the
+denoiser, several parts sharing the card. Turning motion blur off or not keeping the scene (`seq_persistent: false`)
+both remove them, the first at the cost of the blur and the second at 1.9 times the time. The fix that costs nothing
+is `vis_tick: true`: a 0.1 mm speck 500 m under the floor, shown on every other frame, so something is shown or
+hidden on every frame. With it: 0 black-ball frames in two runs of the 120 frames (55 and 53 without), the two runs
+alike, masks identical to the match's on all 120, the hub views fixed too. Not yet run on a whole match; the
+published matches all have the fault.
+
 ### The recorded data drawn on a real match video (14 December)
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the provincial
@@ -1850,6 +1888,7 @@ uv run python experiments/synthetic/overlay_check.py --job data/work/synth_20261
 #   build_job.py --match <match> --camera-from <match with a calibration> --clip <first>:<end> --shots scripted \
 #       --out data/work/synth_20261212/<job> --cad /root/blender/assets/rebuilt-field_d1.5mm.glb
 #   experiments/synthetic/vast/setup.sh <ssh alias> <job>          # then on the machine: ./start_parts.sh <job> <frames>
+#   faster, same pictures, no black balls: EXTRA='"vis_tick":true' ONCE=1 MPS=1 ./start_parts.sh <job> <frames> 6
 #   experiments/synthetic/vast/pull.sh <ssh alias> <job> <render name>
 #   finish.py --job $J --render <render name> --video --video-width 1280; truth_pack.py --job $J --render <render name>
 #   bar_check.py --job $J --video $J/<render name>/final/broadcast.mp4 --step 10
