@@ -267,6 +267,8 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <tr><td>Toronto qualification 48 through Toronto's camera, arena backdrop (rented RTX 4090, 18 Dec)</td><td class="n">4,938</td><td>Cycles, 8 samples</td><td class="n">2 h 35 min</td></tr>
         <tr><td>McMaster qualification 47 through McMaster's camera, gym surroundings (rented RTX 4090, 18 Dec)</td><td class="n">5,000</td><td>Cycles, 8 samples</td><td class="n">2 h 06 min</td></tr>
         <tr><td>Welland qualification 7 through Welland's camera, arena backdrop (rented RTX 4090, 18 Dec)</td><td class="n">4,944</td><td>Cycles, 8 samples</td><td class="n">2 h 24 min</td></tr>
+        <tr><td>Ontario championship field 2, qualification 3, arena (rented RTX 4090, 18 Dec)</td><td class="n">4,935</td><td>Cycles, 8 samples</td><td class="n">2 h 22 min</td></tr>
+        <tr><td>Windsor qualification 61 through Windsor's camera, arena backdrop, ends at 0:09 (rented RTX 4090, 18 Dec)</td><td class="n">4,688</td><td>Cycles, 8 samples</td><td class="n">2 h 31 min</td></tr>
       </tbody>
     </table>
   </div>
@@ -376,7 +378,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 
 <section>
   <h2>One match per event camera (18 December)</h2>
-  <p>The owner asked for up to 24 more simulated matches. 24 jobs were built and ranked so that each stored event camera gets one match first, then rendered on rented RTX 4090s with the same recipe, for $1.37 to $1.50 a match, rent, disk and traffic included. The pictures come home as tar pieces, checked against the machine's checksums, and finishing runs on the Mac's external disk in about 4.5 minutes a match. Four are finished, checked and listed below:</p>
+  <p>The owner asked for up to 24 more simulated matches. 24 jobs were built and ranked so that each stored event camera gets one match first, then rendered on rented RTX 4090s with the same recipe, for $1.37 to $1.50 a match, rent, disk and traffic included. The pictures come home as tar pieces, checked against the machine's checksums, and finishing runs on the Mac's external disk in about 4.5 minutes a match. Six are finished, checked and listed below:</p>
   <div class="card scroll">
     <table>
       <thead><tr><th>Match and camera</th><th class="n">Frames</th><th class="n">Robot shots</th><th class="n">Scored</th><th class="n">Missed</th><th class="n">Passes</th><th class="n">Human-player throws</th></tr></thead>
@@ -385,12 +387,14 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <tr><td>Toronto, qualification 48 · closer, side-on, arena backdrop</td><td class="n">4,938</td><td class="n">733</td><td class="n">419</td><td class="n">314</td><td class="n">58</td><td class="n">48</td></tr>
         <tr><td>McMaster, qualification 47 · side-on and high, gym</td><td class="n">5,000</td><td class="n">692</td><td class="n">406</td><td class="n">286</td><td class="n">163</td><td class="n">30</td></tr>
         <tr><td>Welland, qualification 7 · side-on from further back, arena backdrop</td><td class="n">4,944</td><td class="n">681</td><td class="n">375</td><td class="n">306</td><td class="n">72</td><td class="n">78</td></tr>
+        <tr><td>Ontario championship field 2, qualification 3 · high, side-on, arena</td><td class="n">4,935</td><td class="n">726</td><td class="n">401</td><td class="n">325</td><td class="n">95</td><td class="n">20</td></tr>
+        <tr><td>Windsor, qualification 61 · high, side-on, arena backdrop; ends at 0:09</td><td class="n">4,688</td><td class="n">645</td><td class="n">394</td><td class="n">251</td><td class="n">107</td><td class="n">45</td></tr>
       </tbody>
     </table>
   </div>
   <ul>
-    <li><b>Checked by the agent:</b> every bar cell read right on every tenth frame (494 of 494, 494 of 494, 500 of 500, 495 of 495), all four videos of a match the same length, eight frames of each looked at, and the clock read once a second.</li>
-    <li><b>Known limits.</b> Barrie, Toronto and Welland have the arena backdrop, though their real venues look different. Every hub view uses the championship's hub-camera fit. Barrie's plan has no passes, and its blue fuel counter runs past its target (194 / 100 at 0:25) because the target changes when the real match's did. McMaster's bar has no shift counter, as its real export had none, and its clock copies gaps in the real match's clock readings: it holds 1:02 and 0:48 for about 12 s each, and 0:03 for the last 3 s. Its published videos will be replaced by a re-finished version with the clock filled in.</li>
+    <li><b>Checked by the agent:</b> every bar cell read right on every tenth frame (494 of 494, 494 of 494, 500 of 500, 495 of 495, 494 of 494, 469 of 469), all four videos of a match the same length, eight frames of each looked at, and the clock read once a second.</li>
+    <li><b>Known limits.</b> Barrie, Toronto and Welland have the arena backdrop, though their real venues look different. Every hub view uses the championship's hub-camera fit, the right one only for its own field 2. Windsor's real recording stops with 0:09 on the clock, so its simulated match ends there too, 2 min 36 s long; that is a short recording, not a clock fault. Barrie's plan has no passes, and its blue fuel counter runs past its target (194 / 100 at 0:25) because the target changes when the real match's did. McMaster's bar has no shift counter, as its real export had none, and its clock copies gaps in the real match's clock readings: it holds 1:02 and 0:48 for about 12 s each, and 0:03 for the last 3 s. Its published videos will be replaced by a re-finished version with the clock filled in.</li>
     <li><b>Not yet:</b> the pipeline has not been run on these matches. Waterloo qualification 10 was rendered too but is still held back: its clock freezes for the last 53 s.</li>
   </ul>
 </section>
@@ -403,7 +407,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 <section>
   <h2>The videos</h2>
 <!-- videos:start -->
-  <p>93 videos, all on a public bucket: anyone with a link can watch that file.</p>
+  <p>101 videos, all on a public bucket: anyone with a link can watch that file.</p>
   <h3>Bumper reader against visual matcher, drawn on real match video (26 matches)</h3>
   <p>One match's robots named two ways from the same detections, camera fit and video, drawn on the broadcast by <code>data_overlay.py --compare</code> (experiment 56, 18 December): "B" is the bumper-number reader, "V" the appearance ("visual") matcher. A robot both name alike gets the usual box and label. One they name differently gets a magenta ring and a label <code>B 4414 | V 8393 #3</code> (#3 is the listed stretch). A robot with no partner on the other side within 0.75 m (about 2.5 ft) gets a grey "B only" tag, and the visual side's robot is drawn light. A panel under the field view keeps the running robot-seconds named differently and each active stretch with its "Claude check": a Claude agent's judgement from three stills, not a person's (of the 218 stretches: visual right 23, bumper right 6, could not tell 189). Box sizes, speeds, shot and pass marks and launch lines are the bumper side's. 14 are team 610's matches at the provincial championship (30 fps); 12 are Daly-division matches of the world Championship that were flagged for an identity check, so harder than average (60 fps videos, drawn at the 30 per second the pipeline read). Each is the whole match video (3 min 10 s to 3 min 38 s), with sound. "Named differently" is robot-seconds of all paired robot-seconds in the match.</p>
   <div class="card scroll">
@@ -459,6 +463,32 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <tr><td>Qualification 29</td><td>Shooting and passing marks, own-zone pass rule (15 Dec)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v2_1080p.mp4">1080p</a> (116.9 MB)</td></tr>
         <tr><td>Qualification 13</td><td>Shooting and passing marks, own-zone pass rule (15 Dec)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v2_1080p.mp4">1080p</a> (105.1 MB)</td></tr>
         <tr><td>Qualification 8</td><td>Shooting and passing marks, own-zone pass rule (15 Dec)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v2_1080p.mp4">1080p</a> (114.3 MB)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h3>Whole match: 2026oncmp2_qm3, championship division 2 camera (2 min 45 s, 4,935 frames, 30 frames a second)</h3>
+  <p>From the batch of 18 December. The real match's tracks driven through the Ontario championship's division 2 camera (fitted on qualification 27; the same field as qualification 75 below), high and side-on from behind the field-side seating, with scripted shooting and the arena surroundings built for this hall. The hub views use this event's own hub-camera fit. In the frames looked at, neither fuel counter ran past its target. Checked by Claude, not by a person: frame count, size, length and frame rate of all four videos, eight frames of the broadcast video and its clock once a second (counts down evenly).</p>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>Video</th><th>Size</th><th class="n">MB</th></tr></thead>
+      <tbody>
+        <tr><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_broadcast_1080p.mp4">Render 1, whole broadcast frame through the championship division 2 camera (high, side-on), arena surroundings: 726 robot shots, 401 scored, 325 missed, 95 passes, 20 human-player throws</a> (18 Dec)</td><td>1920 x 1080</td><td class="n">53.0</td></tr>
+        <tr><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_broadcast_720p.mp4">Render 1, whole broadcast frame, smaller copy</a> (18 Dec)</td><td>1280 x 720</td><td class="n">28.4</td></tr>
+        <tr><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_field.mp4">Render 1, field view alone (what the position truth describes)</a> (18 Dec)</td><td>1920 x 540</td><td class="n">22.3</td></tr>
+        <tr><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_field_1280w.mp4">Render 1, field view alone, smaller copy</a> (18 Dec)</td><td>1280 x 360</td><td class="n">17.6</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h3>Whole match: 2026onwin_qm61, Windsor camera (2 min 36 s, 4,688 frames, 30 frames a second)</h3>
+  <p>From the batch of 18 December. The real match's tracks driven through Windsor's stored camera (fitted on qualification 24), high and side-on, with scripted shooting. A short recording: the real match's video stops with 0:09 on the clock, so this simulated match ends there too and the last 9 seconds of the match are missing; the bar shows 0:09 for its last 14 frames. That is where the recording ends, not a fault in the clock, which counts down evenly before it. Known limits: the surroundings are the arena backdrop (whether Windsor's real venue looks like it was not checked); the two hub views use the Ontario championship's hub-camera fit, because Windsor has none of its own. In the frames looked at, neither fuel counter ran past its target. Checked by Claude, not by a person: frame count, size, length and frame rate of all four videos, eight frames of the broadcast video and its clock once a second.</p>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th>Video</th><th>Size</th><th class="n">MB</th></tr></thead>
+      <tbody>
+        <tr><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_broadcast_1080p.mp4">Render 1, whole broadcast frame through Windsor's own camera (high, side-on), arena surroundings, ends at 0:09: 645 robot shots, 394 scored, 251 missed, 107 passes, 45 human-player throws</a> (18 Dec)</td><td>1920 x 1080</td><td class="n">57.0</td></tr>
+        <tr><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_broadcast_720p.mp4">Render 1, whole broadcast frame, smaller copy</a> (18 Dec)</td><td>1280 x 720</td><td class="n">30.8</td></tr>
+        <tr><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_field.mp4">Render 1, field view alone (what the position truth describes)</a> (18 Dec)</td><td>1920 x 540</td><td class="n">25.4</td></tr>
+        <tr><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_field_1280w.mp4">Render 1, field view alone, smaller copy</a> (18 Dec)</td><td>1280 x 360</td><td class="n">20.0</td></tr>
       </tbody>
     </table>
   </div>
@@ -598,7 +628,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <h2>Open items</h2>
   <ul>
     <li><b>Hub glow, matched.</b> The hub's lights were measured against a Waterloo broadcast frame and reset: the diffuser band is now near white with a tint, and the inside of the funnel is lit. The average difference from the real frame on four patches fell from 68 brightness levels to 9. The whole match has been rendered again with it; its truth is identical to the first render's.</li>
-    <li><b>Surroundings, rendered for a whole match.</b> The owner approved single frames and the championship match was rendered with the arena around it. Only two events' venues are laid out; the others get the championship arena or the gym. Three whole matches (North Bay and two at McMaster) have now been rendered with the gym; Barrie, Toronto and Welland got the arena backdrop, though their real venues look different.</li>
+    <li><b>Surroundings, rendered for a whole match.</b> The owner approved single frames and the championship match was rendered with the arena around it. Only two events' venues are laid out; the others get the championship arena or the gym. Three whole matches (North Bay and two at McMaster) have now been rendered with the gym; Barrie, Toronto, Welland and Windsor got the arena backdrop; the first three real venues look different, and Windsor's was not checked.</li>
     <li><b>The hub's net</b> is drawn darker and coarser than it looks on the broadcast.</li>
     <li><b>See-through surfaces in the truth.</b> The mask pass treats nets and clear panels as solid, so a ball behind the hub net is recorded as hidden. Whether that is wanted is the owner's call.</li>
     <li><b>New robots, rendered for a whole match.</b> The owner approved single frames and the championship match was rendered with the rebuilt robots. Compared by the agent: three of the nine teams with photos are now close in kind and colour; the others are the right kind of machine but the real ones are darker and more tightly packed. The new robots cost no extra render time on the stills. Nothing on a robot moves, and no detector has been scored on them.</li>
@@ -606,7 +636,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>Whole broadcast frame and moving people: one whole match rendered.</b> On 14 December the match was rendered again as the full 1920 by 1080 broadcast frame (field view, both hub views, bars, hall, moving people) on a rented RTX 4080: 4,943 frames in 2 hours 55 minutes, about 2.1 seconds a frame for the four pictures, $0.99 in all. Nothing has been scored on it yet, and the hub views have no truth.</li>
     <li><b>People's motion is simple.</b> Nobody sits down, stands up, cheers or reacts to the match; walkers keep to straight lines and can pass through one another; the far crowd is still.</li>
     <li><b>Not drawn:</b> logos and team avatars in the bars, the camera operator, and the hub lights' warning pulse.</li>
-    <li><b>One flaw from the blind test is left:</b> the hub views give no bumper reads. The other four are fixed and seven whole matches have been published with them (three on 14 December, four on 18 December); the fifth match's videos still have the old bar and tags. The main session has since run the pipeline on the three matches of 14 December: all 18 robots got the right team (17 by bumper reads, one by elimination), the median position error was 0.54 ft over 89,064 robot-frames with the position correction on, 80.8% of 2,012 robot launches were found and 58.3% were put on the right robot.</li>
+    <li><b>One flaw from the blind test is left:</b> the hub views give no bumper reads. The other four are fixed and nine whole matches have been published with them (three on 14 December, six on 18 December); the fifth match's videos still have the old bar and tags. The main session has since run the pipeline on the three matches of 14 December: all 18 robots got the right team (17 by bumper reads, one by elimination), the median position error was 0.54 ft over 89,064 robot-frames with the position correction on, 80.8% of 2,012 robot launches were found and 58.3% were put on the right robot.</li>
     <li><b>Baku 0.6.1.</b> The released build now renders with Cycles on the home PC's AMD card, so the library rebuilt for that was deleted. It refuses the render call the script used, so the script falls back to Baku's own. On the rented NVIDIA card it was 0.2 s a frame slower in every pass, so whole matches stay on 0.5.1 for now.</li>
     <li><b>Baku 0.7.2 (16 Dec).</b> Now the version on the home PC, where it rendered four test frames on the AMD card with the same pictures as 0.6.1. On a rented RTX 4090, the same 60 frames took 2.50 s a frame against 1.92 to 1.98 s on 0.5.1 (one run against two), though the scene built about a minute sooner. The pictures match and the masks are identical. Whole matches stay on 0.5.1.</li>
     <li><b>Scene check (16 Dec).</b> Baku 0.7 can list meshes that cut through each other. On the sixth simulated match, with the crowd left out, no robot goes through another robot or the field in 495 frames spread over the match: the deepest is 0.8 in into the field mesh and 0.5 in into the carpet. Fuel has no physics here, so it shows up inside robots, the field and other fuel; one crop shows a floor ball half sunk into the bump. Nothing found has been fixed yet.</li>

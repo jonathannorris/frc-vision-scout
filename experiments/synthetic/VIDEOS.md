@@ -93,6 +93,40 @@ Each is the whole match video (3 min 10 s to 3 min 38 s, 5,719 to 6,535 frames).
 | 15 Dec | Qualification 13 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm13_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v2_1080p.mp4) | 105.1 |
 | 15 Dec | Qualification 8 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm8_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v2_1080p.mp4) | 114.3 |
 
+## Whole match: 2026oncmp2_qm3, championship division 2 camera (2 min 45 s, 4,935 frames, 30 frames a second)
+
+From the batch of 18 December. The real match's tracks driven through the Ontario championship's division 2 camera
+(fitted on qualification 27; the same field as qualification 75 below), high and side-on from behind the field-side
+seating, with scripted shooting and the arena surroundings built for this hall. The hub views use this event's own
+hub-camera fit. In the frames looked at, neither fuel counter ran past its target. Checked by Claude, not by a person:
+frame count, size, length and frame rate of all four videos, eight frames of the broadcast video and its clock once a
+second (counts down evenly).
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 1, whole broadcast frame through the championship division 2 camera (high, side-on), arena surroundings: 726 robot shots, 401 scored, 325 missed, 95 passes, 20 human-player throws | 1920 x 1080 | [sim_2026oncmp2_qm3_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_broadcast_1080p.mp4) | 53.0 |
+| 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026oncmp2_qm3_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_broadcast_720p.mp4) | 28.4 |
+| 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026oncmp2_qm3_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_field.mp4) | 22.3 |
+| 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026oncmp2_qm3_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_field_1280w.mp4) | 17.6 |
+
+## Whole match: 2026onwin_qm61, Windsor camera (2 min 36 s, 4,688 frames, 30 frames a second)
+
+From the batch of 18 December. The real match's tracks driven through Windsor's stored camera (fitted on qualification
+24), high and side-on, with scripted shooting. A short recording: the real match's video stops with 0:09 on the
+clock, so this simulated match ends there too and the last 9 seconds of the match are missing; the bar shows 0:09 for
+its last 14 frames. That is where the recording ends, not a fault in the clock, which counts down evenly before it.
+Known limits: the surroundings are the arena backdrop (whether Windsor's real venue looks like it was not checked);
+the two hub views use the Ontario championship's hub-camera fit, because Windsor has none of its own. In the frames
+looked at, neither fuel counter ran past its target. Checked by Claude, not by a person: frame count, size, length and
+frame rate of all four videos, eight frames of the broadcast video and its clock once a second.
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 1, whole broadcast frame through Windsor's own camera (high, side-on), arena surroundings, ends at 0:09: 645 robot shots, 394 scored, 251 missed, 107 passes, 45 human-player throws | 1920 x 1080 | [sim_2026onwin_qm61_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_broadcast_1080p.mp4) | 57.0 |
+| 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onwin_qm61_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_broadcast_720p.mp4) | 30.8 |
+| 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onwin_qm61_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_field.mp4) | 25.4 |
+| 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026onwin_qm61_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_field_1280w.mp4) | 20.0 |
+
 ## Whole match: 2026onwel_qm7, Welland camera (2 min 45 s, 4,944 frames, 30 frames a second)
 
 From the batch of 18 December. The real match's tracks driven through Welland's stored camera (fitted on qualification
