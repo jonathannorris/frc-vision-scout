@@ -8,6 +8,8 @@
         [--workers 4]                                            frames in parallel processes (default 1)
         [--frames 0:120]                                         only these frame indices (A:B, B not included): a short trial
         [--profile]                                              print the time spent in each stage
+        [--fill-clock]                                           fill the bar's clock where the real match's reading has gaps
+        [--final final_clockfix]                                 write into this folder of the render folder instead of final/
 
 For each rendered frame it writes, in <job>/<render>/final/:
   field_<i>.png     the 1920x540 field view through the fitted broadcast lens
@@ -218,6 +220,11 @@ def main():
     ap.add_argument("--workers", type=int, default=1, help="frames worked in this many processes at once (1: in this process)")
     ap.add_argument("--frames", default=None, help="A:B: only frame indices A to B-1 (a short trial; either end may be left out)")
     ap.add_argument("--profile", action="store_true", help="print the time spent in each stage")
+    ap.add_argument("--final", default=None, help="the output folder's name in the render folder (default final, or "
+                                                  "final_degraded): a second finish beside an earlier one")
+    ap.add_argument("--fill-clock", "--extend-clock", dest="fill_clock", action="store_true",
+                    help="where the real match's bar has no clock reading (the clock would stand still), fill the clock, "
+                         "shift counter and arrows by clock_fill.py; recorded in truth.json")
     a = ap.parse_args()
     t_start = time.perf_counter()
 
@@ -253,7 +260,7 @@ def main():
         names = os.listdir(rd)
     names = set(names)
     cam = job["camera"]["fitted"]
-    fd = rd / ("final_degraded" if a.degrade else "final")
+    fd = rd / (a.final or ("final_degraded" if a.degrade else "final"))
     fd.mkdir(exist_ok=True)
     W, H = SC.OUT_W, SC.OUT_H
 
@@ -298,6 +305,26 @@ def main():
             frames_enc.append(Encoder(fd / f"frames_{a.video_width}w.mp4", (W, H), fps_i, "rgb24", 20, a.video_width))
 
     # what the bars need of the job (the whole job, with its animation keys, is large to hand to every worker)
+    clock_rec = None
+    built = (job.get("overlay") or {}).get("clock_fill")     # gaps build_job.py already filled (clock_fill.py)
+    if a.fill_clock or built:
+        import clock_fill as CF
+        clock_rec = CF.fill(job) if a.fill_clock else None
+        if built and not (clock_rec and clock_rec.get("gaps")):
+            clock_rec = json.loads(json.dumps(built))
+        clock_rec = clock_rec or dict(gaps=[], frames_changed=0, shift="no clock readings or events in the job")
+        rd_ = (job.get("overlay") or {}).get("read") or {}
+        first_src = job["source_frames"][0]
+        for g in clock_rec["gaps"]:
+            g["filled_video_frames"] = [f - first_src for f in g["filled_source_frames"]]
+        clock_rec.update(filled=bool(clock_rec["gaps"]),
+                         note="Where the real match's bar had no clock reading (the gaps listed, in source frames and video "
+                              "frames), the simulated bar's clock, shift counter and arrows are filled by clock_fill.py, not read. "
+                              "The series below are what the bar shows, as [source frame, value], each holding until the next.",
+                         **{k: rd_.get(k) for k in ("timer_s", "shift_num", "shift_total", "shift_timer_s", "red_arrow", "blue_arrow")})
+        print(f"{'--fill-clock' if a.fill_clock else 'bar clock filled by build_job.py'}: {len(clock_rec['gaps'])} gaps filled, {clock_rec['frames_changed']} frames changed"
+              + "".join(f"; source {g['filled_source_frames'][0]}-{g['filled_source_frames'][1]} (after {g['last_reading']})"
+                        for g in clock_rec["gaps"]) + f"; shift: {clock_rec.get('shift')}")
     slim_job = {k: job[k] for k in ("views", "overlay", "fps") if k in job}
     workers = max(1, a.workers)
     if a.degrade and workers > 1:
@@ -376,6 +403,8 @@ def main():
     truth["render"] = dict(folder=a.render, degraded=a.degrade, background=a.background, timing=timing,
                            full_frame=dict(size=[BC.W, BC.H], views=[dict(name=v["name"], place=v["place"], size=v["size"]) for v in views],
                                            note="field view at the top left; truth pixels are the same in the full frame") if views else None)
+    if clock_rec is not None:
+        truth["render"]["bar_clock"] = clock_rec
     (fd / "truth.json").write_text(json.dumps(truth))
     print(f"{len(frames_out)} frames -> {fd}" + (f"; field tags redrawn {tags_drawn} times ({len(tag_plan)} tags in view)" if tag_plan else ""))
 

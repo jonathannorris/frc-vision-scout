@@ -722,6 +722,10 @@ def main():
         id_colors={"robot_" + slot: c for slot, c in zip(robots, ([1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]))}
                   | {"ball": [1, 1, 1], "tag": [0.5, 0.5, 0.5]},     # tags: so finish.py can redraw them where they show
     )
+    if overlay and overlay.get("read"):   # fill the gaps in the real bar's clock (clock_fill.py); gap-free jobs unchanged
+        import clock_fill as CF
+        if (cf := CF.fill(job)) and cf.get("gaps"):
+            overlay["clock_fill"] = cf
     (out / "job.json").write_text(json.dumps(job))
 
     # ---- 3D truth (the 2D truth is added by finish.py from the fitted camera and the rendered ID pass)
