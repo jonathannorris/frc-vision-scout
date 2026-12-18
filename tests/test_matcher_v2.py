@@ -172,3 +172,28 @@ def test_library_update_reader_branch_unchanged(tmp_path, monkeypatch):
     a = IL.library_update(m, IL.Store(EV, "mA", tmp_path / "sa"), reader_ran=True, per_match=10)
     b = IL.seed_from_reads(m, IL.Store(EV, "mB", tmp_path / "sb"), C, e, od, per_match=10)
     assert a["csv_sha"] == b["csv_sha"] and a["photos"] == b["photos"] and a["source"] == "read"
+
+
+def test_base_match_only_keeps_the_match_own_references(tmp_path, monkeypatch):
+    """Experiment 64: with FRC_MATCHER_BASE_MATCH_ONLY=1 a match's prototypes come only from base rows of that match
+    (simulated robots of the same team number in other matches never name it); off, every allowed row counts."""
+    bp = tmp_path / "base"
+    bp.mkdir()
+    G = pd.DataFrame(dict(file=["a", "b", "c"], team=[865, 865, 1310], event=["sim:x", "sim:y", "sim:x"],
+                          match=["2026onbar_qm46", "2026onwin_qm61", "2026onbar_qm46"], alliance=["red", "red", "blue"]))
+    G.to_csv(bp / "library.csv", index=False)
+    e = np.eye(3, 4, dtype=np.float16)
+    np.savez_compressed(bp / "library.npz", e=e)
+    files = {"model_id": "m", "base_library": str(bp), "base_library_sha": "x"}
+    monkeypatch.setenv("FRC_MATCHER_EARLIER_EVENTS", "sim:x,sim:y")
+    monkeypatch.setenv("FRC_MATCHER_LIBRARY", str(tmp_path / "store"))
+    monkeypatch.delenv("FRC_MATCHER_BASE_MATCH_ONLY", raising=False)
+    v, n, _ = IL.Library("2026onbar", files, as_of="2026onbar_qm46").proto(865, "red")
+    assert n == 2
+    monkeypatch.setenv("FRC_MATCHER_BASE_MATCH_ONLY", "1")
+    lib = IL.Library("2026onbar", files, as_of="2026onbar_qm46")
+    v, n, _ = lib.proto(865, "red")
+    assert n == 1 and np.allclose(v, e[0].astype(np.float32))
+    v, n, _ = lib.proto(1310, "blue")
+    assert n == 1 and np.allclose(v, e[2].astype(np.float32))
+    assert IL.Library("2026onwin", files, as_of="2026onwin_qm61").proto(1310, "blue")[0] is None

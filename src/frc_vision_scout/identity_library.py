@@ -42,6 +42,13 @@ FPS = 30
 STORE_ENV = "FRC_MATCHER_LIBRARY"
 
 
+def base_match_only() -> bool:
+    """FRC_MATCHER_BASE_MATCH_ONLY=1 (experiment 64, off by default): base photos are used only for the match named in
+    their `match` column. For simulated matches, whose robots wear real team numbers but are not those teams: each
+    simulated match brings its own reference pictures and no other match's pictures may name its robots."""
+    return os.environ.get("FRC_MATCHER_BASE_MATCH_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def store_root() -> Path:
     v = os.environ.get(STORE_ENV, "").strip()
     return Path(v) if v else cfg.WORK_DIR / "library_match"
@@ -158,6 +165,10 @@ class Library:
         self.G = pd.read_csv(bp / "library.csv")
         self.e = np.load(bp / "library.npz")["e"].astype(np.float32)
         self.G["team"] = self.G.team.astype(int)
+        if base_match_only() and as_of is not None:
+            # experiment 64: simulated reference pictures are per match (one simulated robot per team and match);
+            # only base rows whose `match` is the match being decided are used. The row index stays the embedding row.
+            self.G = self.G[self.G["match"].astype(str) == str(as_of)]
         self.allowed = earlier_events(ev, self.G.event.unique())
         self.base_sha = files.get("base_library_sha")
         self.own: dict[int, list] = {}   # team -> [(match, source, embedding)] in schedule order
