@@ -367,3 +367,25 @@ def test_fuel_reads_the_counter_past_the_tracks_and_robots_hold_their_place():
     finally:
         for obj, k, v in undo:
             setattr(obj, k, v)
+
+
+def test_fuel_timelines_and_plot_keep_the_tracked_frames_when_the_counter_runs_past_them():
+    """fuel reads the counter past the last tracked frame; the per-frame timelines (and fuel.png) stay on the
+    tracked frames, so the exporter sees fuel_timeline.csv cover the frames of tracks.csv"""
+    import sys
+    sys.path.insert(0, str(Path(__file__).parent))
+    import test_fuel_range as FR
+    from frc_vision_scout import fuel as F
+    from frc_vision_scout.fuel_plot import plot_fuel
+    inp = FR._mixed()
+    est = F.attribute(inp, F.Config(), FR.KP)
+    rb = F.range_bounds(inp, est)
+    rf = F.robot_tables(inp, {"est": est}, est.med_lag, rb)[0]
+    last = inp.f1 - 150
+    inp.extra["tracks_last"] = last
+    tl, atl = F.timelines(inp, {"est": est}, rb)
+    assert tl.frame.max() == last and atl.frame.max() == last and len(tl) == 6 * (last + 1)
+    with tempfile.TemporaryDirectory() as td:
+        plot_fuel(inp, tl, atl, rf, Path(td) / "fuel.png")
+        assert (Path(td) / "fuel.png").stat().st_size > 0
+
