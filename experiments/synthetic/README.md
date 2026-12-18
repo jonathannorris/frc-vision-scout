@@ -1333,6 +1333,135 @@ python data_overlay.py --data <folder> --video <match.mp4> --launches --correcte
 
 The second line decodes the whole video, so it is run on the PC, not the Mac. It needs numpy, Pillow and ffmpeg only.
 
+### Bumper reader against visual matcher, drawn on the match video (18 December)
+
+The owner: "Basically I want video overlay comparisons between the bumper method and visual method". The main
+session's experiment 56 named the robots of 26 matches two ways from the same detections, camera fit and video:
+by the bumper-number reader, and by the new appearance ("visual") matcher. The 26 matches are team 610's 14 at the
+provincial championship and 12 Daly-division matches of the world Championship that had been flagged for an
+identity check. It kept both dashboard exports
+(`exp56_matcher_v2_20261218/out_bumper/dashboard/<match>/`, `out_visual/dashboard/<match>/` on the NAS) and listed
+218 stretches where the names differ (`tables/differences.csv`). A Claude agent judged each stretch from three
+stills: visual right 23, bumper right 6, could not tell 189. `data_overlay.py --compare` draws both namings in one
+video a match.
+
+**What the two exports hold** (checked by Claude on all 26):
+
+- The two exports share frames, detections and fps. They do not share tracks: each side's tracker joins tracks
+  round its own names, so a slot is a different stretch of robot on each side.
+  - 13.9% of paired robot-frames pair slots of different names.
+  - In qualification 85 the slot-to-team map itself differs.
+  - So boxes cannot be matched by slot.
+- The experiment's own comparison (`score56.py`) pairs robots per frame and alliance on field position: least total
+  distance, pairs over 0.75 m dropped. "Unnamed" counts as different. Runs of at least 15 frames on one bumper
+  slot, joined over gaps of up to 15, are the stretches. Their frame numbers are the export's.
+  - The same pairing on the exports' `x`, `y` gives all 824,513 rows of the experiment's 26 `pairs_*.csv.gz`, with
+    the same partners.
+  - The robot-seconds equal `agreement.csv`.
+- 3.8% of robot-frames on each side, always equal in number, have no partner within 0.75 m. They are mostly the same
+  robot placed apart by the two trackers (coasted positions), so they are drawn but not counted.
+- Unnamed robots occur only on the visual side (Daly qualification 25: B2 and B3 for most of the match).
+- **The Championship videos are 60 fps** (59.5 to 60). The pipeline read every second frame (`video_frame_step`,
+  derived because `match.json` does not set it), so export frame f is video frame 2f.
+  - The tool had no frame step until now: a Daly video would have been drawn with every mark at half speed.
+  - `--frame-step` (default: the pipeline's rule, 1 up to 45 fps, else round(fps / 30)) passes only frames 0, k,
+    2k, … to the drawing and writes the video at the analysis rate. Stills seek to frame k·f.
+  - Videos up to 45 fps go through exactly the old path. All Ontario videos are 30 fps.
+
+**What is drawn.** The bumper export is `--data` and the visual export is `--compare`.
+
+- A robot both name alike: the usual box, trail, label and marks.
+- A robot named differently: a magenta ring and a magenta label `B 4414 | V 8393  #3  1 ft/s`. `#3` is the listed
+  stretch; a difference shorter than a listed stretch gets no number.
+- No partner within 0.75 m: a grey "B only" tag, and the visual side's robot drawn light (thin dashed box, small
+  "V 8789").
+- Labels are drawn after all boxes, at the first free spot (above, below, sideways, further up).
+- A panel under the field view (from `meta.field_view`: y 546 at Ontario, 706 at Daly, so only the roof or the
+  wall-and-crowd part of the views below is covered). It holds:
+  - the legend;
+  - the robot-seconds named differently so far, of the match total;
+  - the listed stretches begun, of N;
+  - each active stretch (at most 4 at once here), with "Claude check: visual right (sure)" / "bumper right" /
+    "could not tell" / "not judged" and the agent's note.
+- Geometry, speeds and the shot and pass marks are the bumper export's. 1080p, crf 21, the broadcast's audio.
+
+With the old flags nothing changes: the committed and the new script drew qualification 75 frames 817, 1,566 and
+4,327 with no option, `--launches`, `--launches --table` and `--raw-boxes`. All 12 PNGs were byte-identical
+(checked by Claude on the PC).
+
+| Flag | What |
+|---|---|
+| `--compare <folder>` | The second export (visual matcher). `--data` is the first (bumper reader). Stills become JPEG `compare_<match>_<frame>.jpg` |
+| `--differences <csv>`, `--match <id>` | The experiment's stretches table; its rows for this match (default: the export's id), numbered by start frame |
+| `--frame-step <k>` | Every k-th video frame is an export frame; 0 (default) as the pipeline decides |
+
+```bash
+# on the PC, in ~/frc-synth/overlay_compare (copied from pc/): stills, then the batch under the lock folder
+./overlay_compare_stills.sh stills 2026oncmp2_qm53:2600 2026dal_qm81:2603,5040
+systemd-run --user --collect --unit=overlay-compare ~/frc-synth/overlay_compare/overlay_compare_lock_batch.sh \
+    ./overlay_compare_batch.sh overlay_compare_20261218 compare            # no match named: all of manifest.csv
+```
+
+**The 26 videos.** They were drawn on the home PC with the processor only. The batch ran under the shared lock folder
+from 08:42 to 09:08 on 18 December, and qualification 81 had been drawn as the sample earlier.
+
+- Drawing took 53 to 68 s a match, about a third of the match length. The Daly ones took longer (61 to 68 s) because
+  the decoder reads twice the frames.
+- Each video is copied to the NAS (`overlay_compare_20261218/compare_<match>_1080p.mp4`), checked by md5, and only then
+  removed from the PC.
+- Sizes: 106 to 133 MB at Ontario, 151 to 168 MB at Daly. In all, 3.6 GB.
+- All 26 are on the public share bucket as `overlay_<match>_compare_1080p.mp4`. They are listed in `VIDEOS.md` and on
+  the overlay page, whose table is built by `videos_html.py` from the new `VIDEOS.md` section.
+
+**Checked by Claude.** Each upload was read straight from the NAS, and a HEAD request on its public address answered
+200 with the file's byte length.
+
+On every video (ffprobe):
+
+- The frame count equals the export's.
+- 1920 x 1080.
+- The duration is within 0.1 s of the source video.
+- The sound is there (AAC; Opus for Ontario qualification 96, whose source is WebM).
+- The frame rate is 30 at Ontario. At Daly it is exactly half the source's own rate (30, 29.97, 29.84 or 29.74).
+
+Frames looked at in the finished videos:
+
+| Match | Frames | What was checked |
+|---|---|---|
+| Ontario qualification 41 | 3952 (#4, #5), 2112 | |
+| Ontario qualification 96 | 1097 (4 stretches at once), 2366 | |
+| Ontario qualification 13 | 1500 | |
+| Ontario playoff 9 | 5384 (#3, #5), 2254 | 5384 is after the match, on a crowd shot: the boxes are coasted positions there |
+| Daly qualification 25 | 700 | "V unnamed" beside "B only" |
+| Daly qualification 111 | 5259 (three stretches), 2196 | |
+| Daly qualification 38 | 2832 (#6, #7), 2300 | |
+
+In every frame looked at:
+
+- Labels sit at their robots.
+- The panel's counters match the frame.
+- Chips and notes read as `differences.csv` says.
+- The Daly frames land on the right broadcast clock.
+
+Nothing had to be redrawn.
+
+**What the data showed** (the experiment's numbers, recomputed here):
+
+- 218 listed stretches. Robot-seconds named differently, of all paired robot-seconds: 1,564 of 15,161 (10.3%) at
+  Ontario, 748 of 12,345 (6.1%) in the Daly matches.
+- The Claude agent judged visual right 23 times, bumper right 6, and could not tell 189. The agent's notes
+  on the "could not tell" stretches looked at here name no legible bumper digits (far or blurred robots, a box on a
+  person or on empty floor, crowd shots after the match). The 189 were not all read.
+- The 12 Daly matches were flagged ones, so they are harder than average. Do not read their rate as the
+  Championship's.
+
+**Not checked:**
+
+- Every frame of every video. 15 frames in 7 videos were looked at, plus the 9 stills and 3 sample frames of stage A.
+- Whether the visual or bumper name is right beyond the agent's three-still judgements. No person has judged them.
+- How the videos play on a phone over mobile data (150+ MB each).
+- Box sizes and speeds on the visual side, which are not drawn.
+
 ### Baku 0.6.1: the released build on both kinds of card (14 December)
 
 Baku 0.6.0 (13 December) ships Cycles HIP for AMD cards on Linux, which closes the issue raised from this project

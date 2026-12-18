@@ -3,7 +3,8 @@
 VIDEOS.md is the list of record. This turns each of its tables into a table on the explainer page, between the two
 `videos:start` / `videos:end` comment lines, and its overlay table into the table on the overlay page
 (overlay_page.html, between `overlays:start` / `overlays:end`), so neither page is edited by hand when a video is
-added.
+added. The bumper-against-visual comparison table (the one with a Stretches column) goes to its own place on the
+overlay page, between `compare:start` / `compare:end`, one table an event.
 
     uv run python experiments/synthetic/videos_html.py          # rewrite both pages in place
     uv run python experiments/synthetic/videos_html.py --check  # exit 1 if either page is out of date
@@ -56,7 +57,8 @@ def render(md: str) -> str:
         if "Match" in ix:                       # overlays: one row a match and kind, a link per size
             groups: dict = {}
             for r in rows:
-                groups.setdefault((r[ix["Match"]], r[ix["What"]], r[ix["Date"]]), []).append(r)
+                label = f'{r[ix["Event"]]}, {r[ix["Match"]].lower()}' if "Event" in ix else r[ix["Match"]]
+                groups.setdefault((label, r[ix["What"]], r[ix["Date"]]), []).append(r)
             o.append("      <thead><tr><th>Match</th><th>Drawn</th><th>Watch</th></tr></thead>\n      <tbody>")
             for (match, what, date), rs in groups.items():
                 links = []
@@ -88,7 +90,7 @@ def render_overlays(md: str) -> str:
     every row would say the same thing; a row with one video gets a plain "Watch" link, one with several a link a size."""
     out = []
     for head, _, cols, rows in sections(md):
-        if "Match" not in cols:
+        if "Match" not in cols or "Stretches" in cols:
             continue
         ix = {c: i for i, c in enumerate(cols)}
         groups: dict = {}
@@ -109,7 +111,34 @@ def render_overlays(md: str) -> str:
     return "\n".join(o)
 
 
-PAGES = (("explainer.html", START, END, render), ("overlay_page.html", "<!-- overlays:start -->", "<!-- overlays:end -->", render_overlays))
+def render_compare(md: str) -> str:
+    """The overlay page's comparison tables: one an event, matches in order, one "Watch" link each, with the
+    stretch count, the robot-seconds named differently and the Claude agent's judged counts."""
+    o = []
+    for head, _, cols, rows in sections(md):
+        if "Stretches" not in cols:
+            continue
+        ix = {c: i for i, c in enumerate(cols)}
+        events: dict = {}
+        for r in rows:
+            events.setdefault(r[ix["Event"]], []).append(r)
+        for event, rs in events.items():
+            o.append(f"    <h3>{text(event)}</h3>")
+            o.append('    <div class="card scroll">\n    <table>\n      <thead><tr><th>Match</th><th>Video</th>'
+                     '<th class="n">Stretches</th><th>Named differently</th><th class="n">Visual right</th>'
+                     '<th class="n">Bumper right</th><th class="n">Could not tell</th></tr></thead>\n      <tbody>')
+            for r in sorted(rs, key=lambda r: match_order(r[ix["Match"]])):
+                m = LINK.search(r[ix["File"]])
+                o.append(f'        <tr><td>{text(r[ix["Match"]])}</td><td><a href="{m.group(2)}">Watch</a> '
+                         f'<small>{float(r[ix["MB"]]):.0f} MB</small></td><td class="n">{r[ix["Stretches"]]}</td>'
+                         f'<td>{text(r[ix["Named differently"]])}</td><td class="n">{r[ix["Visual right"]]}</td>'
+                         f'<td class="n">{r[ix["Bumper right"]]}</td><td class="n">{r[ix["Could not tell"]]}</td></tr>')
+            o.append("      </tbody>\n    </table>\n    </div>")
+    return "\n".join(o)
+
+
+PAGES = (("explainer.html", START, END, render), ("overlay_page.html", "<!-- overlays:start -->", "<!-- overlays:end -->", render_overlays),
+         ("overlay_page.html", "<!-- compare:start -->", "<!-- compare:end -->", render_compare))
 
 
 def main():

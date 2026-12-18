@@ -1,6 +1,6 @@
 ---
 name: overlay-video
-description: Draw the pipeline's recorded data for a match (robot boxes, team numbers, speeds in ft/s, trails, and shooting or passing marks) on top of that match's own broadcast video, for one match or a list, then store, check and publish the videos. Use when asked for "an overlay video", "the data drawn on the match video", "show the tracking on the video", "overlays for every match of team X", or to redraw overlays after the data changed.
+description: Draw the pipeline's recorded data for a match (robot boxes, team numbers, speeds in ft/s, trails, and shooting or passing marks) on top of that match's own broadcast video, for one match or a list, then store, check and publish the videos. Use when asked for "an overlay video", "the data drawn on the match video", "show the tracking on the video", "overlays for every match of team X", "compare the bumper and visual names on the video", or to redraw overlays after the data changed. Also draws two namings of the same match against each other (comparison mode).
 ---
 
 # Overlay video: the recorded data on a match's own video
@@ -35,6 +35,43 @@ it is. It needs numpy, Pillow and ffmpeg only. Background and results are in `ex
 | `--table` | Under the field view: fuel estimate with its range, hub launches so far and the confidence grade per robot |
 | `--raw-boxes` | Boxes exactly as exported, no smoothing |
 | `--corrected <folder>` | Take each launch's target and the shooting marks from a corrected `launches.csv` / `shooting.csv` of the same run; stops if a launch is not in the table |
+| `--frame-step <k>` | Every k-th video frame is an export frame. Default: as the pipeline decides (1 up to 45 fps, else round(fps / 30), so 2 for the Championship's 60 fps videos). Videos up to 45 fps are drawn exactly as before |
+| `--compare <folder>` | Comparison mode, below. `--data` is then the first export (the bumper reader's), this the second (the visual matcher's) |
+| `--differences <csv>`, `--match <id>` | With `--compare`: the stretches table of the comparison (experiment 56's `tables/differences.csv`), its rows for this match listed while active |
+
+## Comparison mode: two namings of one match (`--compare`)
+
+For two exports of the same match made from the same detections, camera fit and video but with the robots named
+two ways (experiment 56: bumper reader in `out_bumper/dashboard/<match>/`, visual matcher in
+`out_visual/dashboard/<match>/`). One video a match:
+
+- Robots are paired per frame and alliance on field position (least total distance, pairs over 0.75 m dropped),
+  exactly as the experiment's `score56.py`. Slots do not carry over between the exports: each side's tracker builds
+  its tracks round its own names.
+- Same team on both sides: the normal label. Different (or no team on one side): a magenta ring and a magenta label
+  `B 4414 | V 8393  #3`, `#3` being the listed stretch. No partner within 0.75 m: a grey "B only" tag on the bumper
+  side's robot, and the visual side's robot drawn light (thin dashed box, small grey "V 8789"); not counted.
+- A panel under the field view (`meta.field_view`): legend, robot-seconds named differently so far, and each active
+  stretch with "Claude check: …" (the Claude agent's judgement in `differences.csv`) and its note. Judgements are
+  Claude's, never the owner's: keep that wording.
+- Geometry, speeds, shot and pass marks and launch lines are the first export's (bumper side).
+- Stills are JPEG `compare_<match>_<frame>.jpg`.
+
+On the home PC the scripts take everything from the experiment's NAS folder and `tables/manifest.csv`
+(`~/frc-synth/overlay_compare/`, copied from `pc/`):
+
+```bash
+# on the PC, in ~/frc-synth/overlay_compare: stills, a few seeks each
+./overlay_compare_stills.sh stills 2026oncmp2_qm53:2600 2026dal_qm81:2603,5040
+# from the Mac: the whole batch, after checking no game is running
+ssh steammachine 'systemd-run --user --collect --unit=overlay-compare \
+    ~/frc-synth/overlay_compare/overlay_compare_lock_batch.sh ./overlay_compare_batch.sh overlay_compare_20261218 compare [match ...]'
+```
+
+No match given: every match in the manifest. It waits for the lock folder, skips a video already on the NAS, stops
+under about 4.3 GB free, writes `compare_<match>_1080p.mp4` to `FRC Match Tracker Data/<folder>/` with an md5 check,
+and logs to `batch.log`. About a minute a match. On the bucket the name is `overlay_<match>_compare_1080p.mp4`, listed
+in its own section of `VIDEOS.md`, which `videos_html.py` turns into the comparison tables of the overlay page.
 
 ## 1. Stills first (Mac)
 

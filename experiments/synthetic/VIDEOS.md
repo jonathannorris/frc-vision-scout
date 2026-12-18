@@ -25,6 +25,50 @@ Overlay videos are 1080p only from 15 December (the owner: "just do 1080p from n
 ones"). The 720p copies had been made to fit the 30 MB limit on files sent to a phone; they were taken off the bucket
 and the lists that day, and their names stay retired.
 
+## Bumper reader against visual matcher, drawn on real match video (26 matches)
+
+One match's robots named two ways from the same detections, camera fit and video, drawn on the broadcast by
+`data_overlay.py --compare` (experiment 56, 18 December): "B" is the bumper-number reader, "V" the appearance
+("visual") matcher. A robot both name alike gets the usual box and label. One they name differently gets a magenta
+ring and a label `B 4414 | V 8393 #3` (#3 is the listed stretch). A robot with no partner on the other side within
+0.75 m (about 2.5 ft) gets a grey "B only" tag, and the visual side's robot is drawn light. A panel under the field
+view keeps the running robot-seconds named differently and each active stretch with its "Claude check": a Claude
+agent's judgement from three stills, not a person's (of the 218 stretches: visual right 23, bumper right 6, could not
+tell 189). Box sizes, speeds, shot and pass marks and launch lines are the bumper side's. 14 are team 610's matches at
+the provincial championship (30 fps); 12 are Daly-division matches of the world Championship that were flagged for an
+identity check, so harder than average (60 fps videos, drawn at the 30 per second the pipeline read). Each is the
+whole match video (3 min 10 s to 3 min 38 s), with sound. "Named differently" is robot-seconds of all paired
+robot-seconds in the match.
+
+| Date | Event | Match | What | Stretches | Named differently | Visual right | Bumper right | Could not tell | Size | File | MB |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 18 Dec | Ontario provincial championship | Qualification 8 | Bumper reader against visual matcher | 4 | 11.6 of 1,084 s | 0 | 0 | 4 | 1920 x 1080 | [overlay_2026oncmp2_qm8_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_compare_1080p.mp4) | 114.7 |
+| 18 Dec | Ontario provincial championship | Qualification 13 | Bumper reader against visual matcher | 9 | 126.0 of 1,032 s | 1 | 1 | 7 | 1920 x 1080 | [overlay_2026oncmp2_qm13_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_compare_1080p.mp4) | 106.6 |
+| 18 Dec | Ontario provincial championship | Qualification 29 | Bumper reader against visual matcher | 18 | 83.7 of 1,144 s | 0 | 0 | 18 | 1920 x 1080 | [overlay_2026oncmp2_qm29_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_compare_1080p.mp4) | 119.5 |
+| 18 Dec | Ontario provincial championship | Qualification 41 | Bumper reader against visual matcher | 8 | 109.9 of 1,140 s | 2 | 0 | 6 | 1920 x 1080 | [overlay_2026oncmp2_qm41_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_compare_1080p.mp4) | 114.5 |
+| 18 Dec | Ontario provincial championship | Qualification 46 | Bumper reader against visual matcher | 2 | 4.2 of 1,183 s | 0 | 0 | 2 | 1920 x 1080 | [overlay_2026oncmp2_qm46_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_compare_1080p.mp4) | 115.0 |
+| 18 Dec | Ontario provincial championship | Qualification 53 | Bumper reader against visual matcher | 15 | 382.2 of 1,018 s | 3 | 0 | 12 | 1920 x 1080 | [overlay_2026oncmp2_qm53_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_compare_1080p.mp4) | 112.5 |
+| 18 Dec | Ontario provincial championship | Qualification 59 | Bumper reader against visual matcher | 9 | 38.9 of 1,014 s | 0 | 0 | 9 | 1920 x 1080 | [overlay_2026oncmp2_qm59_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_compare_1080p.mp4) | 117.8 |
+| 18 Dec | Ontario provincial championship | Qualification 67 | Bumper reader against visual matcher | 7 | 18.8 of 1,072 s | 0 | 0 | 7 | 1920 x 1080 | [overlay_2026oncmp2_qm67_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_compare_1080p.mp4) | 106.5 |
+| 18 Dec | Ontario provincial championship | Qualification 75 | Bumper reader against visual matcher | 15 | 255.7 of 1,060 s | 0 | 0 | 15 | 1920 x 1080 | [overlay_2026oncmp2_qm75_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_compare_1080p.mp4) | 124.3 |
+| 18 Dec | Ontario provincial championship | Qualification 85 | Bumper reader against visual matcher | 25 | 255.4 of 1,169 s | 9 | 0 | 16 | 1920 x 1080 | [overlay_2026oncmp2_qm85_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_compare_1080p.mp4) | 125.1 |
+| 18 Dec | Ontario provincial championship | Qualification 96 | Bumper reader against visual matcher | 37 | 201.2 of 1,083 s | 0 | 0 | 37 | 1920 x 1080 | [overlay_2026oncmp2_qm96_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_compare_1080p.mp4) | 132.8 |
+| 18 Dec | Ontario provincial championship | Playoff match 4 | Bumper reader against visual matcher | 6 | 9.6 of 1,040 s | 0 | 0 | 6 | 1920 x 1080 | [overlay_2026oncmp2_sf4m1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_compare_1080p.mp4) | 124.5 |
+| 18 Dec | Ontario provincial championship | Playoff match 6 | Bumper reader against visual matcher | 11 | 23.4 of 1,050 s | 0 | 0 | 11 | 1920 x 1080 | [overlay_2026oncmp2_sf6m1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_compare_1080p.mp4) | 131.9 |
+| 18 Dec | Ontario provincial championship | Playoff match 9 | Bumper reader against visual matcher | 5 | 43.9 of 1,072 s | 0 | 0 | 5 | 1920 x 1080 | [overlay_2026oncmp2_sf9m1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_compare_1080p.mp4) | 123.6 |
+| 18 Dec | Championship, Daly division | Qualification 20 | Bumper reader against visual matcher | 3 | 5.1 of 1,050 s | 0 | 0 | 3 | 1920 x 1080 | [overlay_2026dal_qm20_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm20_compare_1080p.mp4) | 165.2 |
+| 18 Dec | Championship, Daly division | Qualification 25 | Bumper reader against visual matcher | 3 | 346.9 of 1,052 s | 0 | 0 | 3 | 1920 x 1080 | [overlay_2026dal_qm25_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm25_compare_1080p.mp4) | 154.4 |
+| 18 Dec | Championship, Daly division | Qualification 32 | Bumper reader against visual matcher | 2 | 12.9 of 1,032 s | 0 | 0 | 2 | 1920 x 1080 | [overlay_2026dal_qm32_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm32_compare_1080p.mp4) | 157.0 |
+| 18 Dec | Championship, Daly division | Qualification 38 | Bumper reader against visual matcher | 12 | 149.5 of 948 s | 1 | 0 | 11 | 1920 x 1080 | [overlay_2026dal_qm38_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm38_compare_1080p.mp4) | 151.3 |
+| 18 Dec | Championship, Daly division | Qualification 47 | Bumper reader against visual matcher | 4 | 44.6 of 1,042 s | 1 | 0 | 3 | 1920 x 1080 | [overlay_2026dal_qm47_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm47_compare_1080p.mp4) | 158.2 |
+| 18 Dec | Championship, Daly division | Qualification 55 | Bumper reader against visual matcher | 6 | 34.2 of 1,033 s | 0 | 0 | 6 | 1920 x 1080 | [overlay_2026dal_qm55_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm55_compare_1080p.mp4) | 159.2 |
+| 18 Dec | Championship, Daly division | Qualification 62 | Bumper reader against visual matcher | 0 | 0.0 of 1,038 s | 0 | 0 | 0 | 1920 x 1080 | [overlay_2026dal_qm62_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm62_compare_1080p.mp4) | 159.4 |
+| 18 Dec | Championship, Daly division | Qualification 74 | Bumper reader against visual matcher | 1 | 1.3 of 1,041 s | 0 | 1 | 0 | 1920 x 1080 | [overlay_2026dal_qm74_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm74_compare_1080p.mp4) | 157.5 |
+| 18 Dec | Championship, Daly division | Qualification 81 | Bumper reader against visual matcher | 6 | 37.4 of 1,041 s | 1 | 2 | 3 | 1920 x 1080 | [overlay_2026dal_qm81_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm81_compare_1080p.mp4) | 164.2 |
+| 18 Dec | Championship, Daly division | Qualification 97 | Bumper reader against visual matcher | 0 | 0.0 of 1,040 s | 0 | 0 | 0 | 1920 x 1080 | [overlay_2026dal_qm97_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm97_compare_1080p.mp4) | 153.9 |
+| 18 Dec | Championship, Daly division | Qualification 111 | Bumper reader against visual matcher | 6 | 110.1 of 1,007 s | 3 | 0 | 3 | 1920 x 1080 | [overlay_2026dal_qm111_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm111_compare_1080p.mp4) | 167.9 |
+| 18 Dec | Championship, Daly division | Qualification 125 | Bumper reader against visual matcher | 4 | 6.2 of 1,021 s | 2 | 2 | 0 | 1920 x 1080 | [overlay_2026dal_qm125_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm125_compare_1080p.mp4) | 155.3 |
+
 ## Recorded data drawn on real match video: team 610 at the provincial championship (2026oncmp2)
 
 The pipeline's recorded data for a match, drawn on that match's own broadcast video by `data_overlay.py`. These show
