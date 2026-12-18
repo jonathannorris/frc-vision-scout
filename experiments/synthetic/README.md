@@ -942,6 +942,16 @@ aiming scatter, shot or pass, outcome, the frame it scored, whether the hub coun
 off) and the totals per robot and per alliance, and the bar's values. `truth_pack.py` puts it beside a compact
 `positions_truth.json` (every robot's place, heading, speed and visible pixels in every frame) for handing over.
 
+**The bar's clock where the real reading has gaps (18 December 2026).** The bar's values are the pipeline's read of the
+real match's bar, each holding until the next; where the reader got nothing, the clock stood still (Waterloo qm10 at
+0:53 for its last 53 s, McMaster qm47 for 12-14 s three times and its last 3 s). `finish.py --fill-clock` fills such
+gaps by `clock_fill.py` (count down from the reading before, back up from the reading after, never rising within a
+period; the shift counter, its countdown and the arrows by the shift rule where the match's readings follow it).
+`truth.json` then carries `render.bar_clock`, and `truth_pack.py` puts it in both handed-over files as `bar_clock`:
+which stretches were filled rather than read, and the clock, shift and arrow values the bar shows. `bar_check.py` with
+a job now also checks the drawn clock against the match's events, so a clock held still is reported. The scene's own
+timer digits (on the field's displays) come from the match's events, not from this read, and never stood still.
+
 **The fifth job, `cmp2_qm75_v5`** (the same match, camera and frames as the fourth render; built in 125 s; job file
 115 MB, 2,618 objects):
 
@@ -1193,17 +1203,20 @@ Published so far (all four videos of each on the share bucket and in `VIDEOS.md`
 | `bar_qm46_v1` | 2026onbar_qm46, Barrie (side-on), arena backdrop | 4,937 | 788 | 478 | 310 | 0 | 112 (83) | 2 h 45 min |
 | `tor_qm48_v1` | 2026ontor_qm48, Toronto (closer, side-on), arena backdrop | 4,938 | 733 | 419 | 314 | 58 | 48 (42) | 2 h 35 min |
 | `ham_qm47_v2` | 2026onham_qm47, McMaster (side-on, high), gym | 5,000 | 692 | 406 | 286 | 163 | 30 (19) | 2 h 06 min |
+| `wel_qm7_v1` | 2026onwel_qm7, Welland (side-on, from further back), arena backdrop | 4,944 | 681 | 375 | 306 | 72 | 78 (55) | 2 h 24 min |
 
 Checked by Claude: the bar read by `bar_check.py` every 10th frame with every cell right (494 of 494 for Barrie and
-Toronto, 500 of 500 for McMaster; team numbers all right); all four videos of a match have the same frame count at 30
-frames a second; eight frames of each broadcast video looked at, and its clock read once a second. Known limits:
-Barrie and Toronto use the arena backdrop, though their real venues look different; every hub view uses the Ontario
-championship's hub-camera fit; Barrie's plan has no passes; Barrie's blue fuel counter runs past its target (194 / 100
-at 0:25) because the target changes when the real match's did; McMaster's bar has no shift counter (the real export
-had none) and its clock copies gaps in the real match's clock readings (0:02 for 14 s before the rest of the match
-starts at 2:12, 1:02 held 13 s, 0:48 held 12 s, 0:03 held for the last 3 s). Waterloo qualification 10 was rendered
-too but is not published: its clock freezes for the last 53 s, and it is held back until that is redone. Not
-checked: the pipeline end to end on these matches, `score.py`, and the hub views (still no bumper reads).
+Toronto, 500 of 500 for McMaster, 495 of 495 for Welland; team numbers all right); all four videos of a match have the
+same frame count at 30 frames a second; eight frames of each broadcast video looked at, and its clock read once a
+second. Known limits: Barrie, Toronto and Welland use the arena backdrop, though their real venues look different;
+every hub view uses the Ontario championship's hub-camera fit; Barrie's plan has no passes; Barrie's blue fuel counter
+runs past its target (194 / 100 at 0:25) because the target changes when the real match's did; McMaster's bar has no
+shift counter (the real export had none) and its clock copies gaps in the real match's clock readings (0:02 for 14 s
+before the rest of the match starts at 2:12, 1:02 held 13 s, 0:48 held 12 s, 0:03 held for the last 3 s); those four
+published videos will be replaced by a re-finished version with the clock filled in, under new names. Waterloo
+qualification 10 was rendered too but is not published: its clock freezes for the last 53 s, and it is held back until
+that is redone. Not checked: the pipeline end to end on these matches, `score.py`, and the hub views (still no bumper
+reads).
 
 ### The recorded data drawn on a real match video (14 December)
 
