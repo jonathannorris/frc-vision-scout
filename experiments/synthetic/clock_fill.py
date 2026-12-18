@@ -26,10 +26,24 @@ where the clock was filled, when the job's own readings agree with that rule; th
 each of shifts 2-5 and are both on in shift 6. Readings that exist are never changed.
 
     fill(job) -> record     changes job["overlay"]["read"] in place; the record lists what was filled
+
+The scene's hub lights and the robots' shooting follow the export's shift changes (meta.json shift_changes) and which
+hub's arrow was on in each shift (hub_active_by_period). Where the bar's reading stopped, a shift change is missing
+(Waterloo qm10 has no shift 6, so red stays dark from 0:30 to the end while the filled bar shows both arrows on), and
+where the bar shows no shift counter none is there at all (McMaster qm2 and qm47, whose bar still shows the arrows).
+
+    fill_hub_schedule(meta, read, fps) -> record or None    None when shifts 1-6 are all in the export: nothing changes
+
+A missing shift change is placed where the bar, as the job draws it (the read with its clock filled), changes: at
+the arrows' swap nearest to the clock's shift boundary (within 1.5 s), else at the clock's boundary (T falls to 130,
+105, 80, 55, 30), else by the rule's lengths from the shift before. Which hub is active in a placed shift follows the
+alternation in the export (the shift before or after, swapped; two before or after, the same), else the bar's arrows
+in that shift; shifts 1 and 6: both.
 """
 from __future__ import annotations
 
 import bisect
+import copy
 import math
 
 AUTO_S, TELEOP_S = 20, 140          # the clock's start values: 0:20 autonomous, 2:20 teleop
@@ -149,7 +163,7 @@ def _apply(series: list, values: dict) -> None:
 def _fill_shift(rd: dict, ev: dict, fps: int, clock: dict, lo: int, hi: int) -> str:
     sn, st, sto = rd.get("shift_num"), rd.get("shift_timer_s"), rd.get("shift_total")
     if not sn or not st or all(e[1] is None for e in sn):
-        return "left as read: the bar shows no shift counter"
+        return "no shift counter on the bar; arrows: " + _fill_arrows_only(rd, ev, fps, clock)
     tm = rd["timer_s"]
     # does the rule hold where the job has readings? (frames with a real clock, shift and countdown, not filled)
     ok = bad = 0
@@ -198,3 +212,131 @@ def _fill_shift(rd: dict, ev: dict, fps: int, clock: dict, lo: int, hi: int) -> 
                 arrows += 1
     return (f"filled by the shift rule ({ok} of {ok + bad} read frames follow it): {len(nums)} frames' counter, "
             f"{len(timers)} frames' countdown, new shifts at source frames {starts}, {arrows} arrow changes")
+
+
+def _fill_arrows_only(rd: dict, ev: dict, fps: int, clock: dict) -> str:
+    """A bar with arrows but no shift counter (McMaster): where the clock was filled, the arrows' readings are missing
+    too, and the next reading swaps them late. If the match's own arrow swaps fall on the clock's shift boundaries
+    (within 1.5 s; swaps just after a filled stretch are the readings resuming and are not counted), swap the arrows
+    at each boundary inside a filled stretch: shifts 2-5 swap, shift 6 both on."""
+    tm = rd["timer_s"]
+    ars = {al: rd.get(f"{al}_arrow") for al in ("red", "blue") if rd.get(f"{al}_arrow")}
+    if not ars:
+        return "left as read: none on the bar"
+    # the clock's shift boundaries: frames where the shift number by the (filled) clock changes, in teleop
+    def shift_at(f):
+        T = clock.get(f, _at(tm, f))
+        return None if T is None or T >= TELEOP_S else shift_of(int(T))[0]
+    bounds, filled_starts = [], []
+    prev = None
+    for f in range(ev["teleop_start"], ev["match_end"] + 1):
+        s = shift_at(f)
+        if s is not None and prev is not None and s != prev and s >= 2:
+            (filled_starts if f in clock else bounds).append((f, s))
+        if s is not None:
+            prev = s
+    all_b = [f for f, _ in bounds + filled_starts]
+    ok = bad = 0
+    for ar in ars.values():
+        for f, _ in ar:
+            if not ev["teleop_start"] < f <= ev["match_end"] or f in clock or any(f - d in clock for d in range(1, 4)):
+                continue
+            near = any(abs(f - b) <= 1.5 * fps for b in all_b)
+            ok, bad = ok + near, bad + (not near)
+    if ok < 3 or ok < 0.9 * (ok + bad):
+        return f"left as read: only {ok} of {ok + bad} read swaps fall on the clock's shift boundaries"
+    n = 0
+    for al, ar in ars.items():
+        read_at = [e[0] for e in ar]
+        for f, s in filled_starts:
+            run0 = f
+            while run0 - 1 in clock:
+                run0 -= 1
+            if any(run0 <= g <= f for g in read_at):
+                continue
+            cur = _at(ar, f)
+            want = 1 if s == len(SHIFT_S) else (0 if cur else 1)
+            if want != cur:
+                ar.append([f, want])
+                ar.sort(key=lambda e: e[0])
+                n += 1
+    return (f"filled by the clock ({ok} of {ok + bad} read swaps fall on its shift boundaries): {n} arrow changes at "
+            f"source frames {[f for f, _ in filled_starts]}")
+
+
+def fill_hub_schedule(meta: dict, read: dict | None, fps: float) -> dict | None:
+    """Place the shift changes missing from the export (meta.json) and say which hub is active in each placed shift.
+    Returns None when the export has shifts 1-6 (or no match events): the caller then uses meta as it is. Otherwise
+    {"meta": a copy of meta with the placed changes in shift_changes and hub_active_by_period, "filled": [...],
+    "left": [...], "rule": ...}; meta itself is not changed."""
+    ev = meta.get("events") or {}
+    if not all(ev.get(k) is not None for k in ("match_start", "auto_end", "teleop_start", "match_end")):
+        return None
+    have = {c["shift"]: c["frame"] for c in meta.get("shift_changes") or [] if c["shift"] >= 1}
+    n_sh = len(SHIFT_S)
+    if all(k in have for k in range(1, n_sh + 1)):
+        return None
+    fps_i = int(round(float(fps)))
+    t0, t1 = ev["teleop_start"], ev["match_end"]
+    rd = copy.deepcopy(read or {})                            # the bar as the job draws it: the read, clock filled
+    fill(dict(fps=fps, source_frames=[ev["match_start"], t1], overlay=dict(read=rd, events=ev)))
+    tm = [e for e in rd.get("timer_s") or [] if e[1] is not None and t0 <= e[0] <= t1]
+    swaps = sorted({e[0] for al in ("red", "blue") for e in (rd.get(f"{al}_arrow") or []) if t0 < e[0] <= t1})
+    ha = meta.get("hub_active_by_period") or {}
+    act = {k: {al: float(ha[al][f"shift{k}"]) for al in ("red", "blue")}
+           for k in range(1, n_sh + 1) if all(f"shift{k}" in ha.get(al, {}) for al in ("red", "blue"))}
+    starts = dict(have)
+    filled, left = [], []
+    for k in range(1, n_sh + 1):
+        if k in starts:
+            continue
+        thr = SHIFT_ENDS[k - 2] if k >= 2 else TELEOP_S - 1
+        f_clock = next((f for f, T in tm if T <= thr), None)
+        prev = max((j for j in starts if j < k), default=None)
+        f_rule = (starts[prev] + round(sum(SHIFT_S[prev - 1:k - 1]) * fps)) if prev else t0 + round(sum(SHIFT_S[:k - 1]) * fps)
+        aim = f_clock if f_clock is not None else f_rule
+        near = [g for g in swaps if abs(g - aim) <= 1.5 * fps] if k >= 2 else []
+        if near:
+            f, how = min(near, key=lambda g: abs(g - aim)), "the bar's arrows swap"
+        elif f_clock is not None:
+            f, how = f_clock, f"the bar's clock reaches {thr // 60}:{thr % 60:02d}"
+        else:
+            f, how = f_rule, "the rule's lengths from " + (f"shift {prev}" if prev else "teleop start")
+        lo_ = starts[prev] if prev else t0 - 1
+        hi_ = min([starts[j] for j in starts if j > k] + [t1 + 1])
+        if not lo_ < f < hi_:
+            left.append(dict(shift=k, why=f"would start at source frame {f}, outside {lo_}..{hi_}"))
+            continue
+        # which hub is active: shifts 1 and 6 both; 2-5 alternate, as the export has them, else the bar's arrows
+        if k in (1, n_sh):
+            a, src = {"red": 1.0, "blue": 1.0}, "both, by the rule"
+        else:
+            a = src = None
+            for j, same in ((k - 1, False), (k + 1, False), (k - 2, True), (k + 2, True)):
+                if 2 <= j <= n_sh - 1 and j in act:
+                    a = {al: (act[j][al] if same else round(1.0 - act[j][al], 3)) for al in ("red", "blue")}
+                    src = (f"shift {j} as placed here" if j not in have else f"the export's shift {j}") + \
+                        (", the same" if same else ", swapped")
+                    break
+            if a is None:
+                mid = f + round(min(SHIFT_S[k - 1] / 2, 5) * fps)
+                on = {al: _at(rd.get(f"{al}_arrow") or [], mid) for al in ("red", "blue")}
+                if None not in on.values() and on["red"] != on["blue"]:
+                    a, src = {al: float(on[al]) for al in ("red", "blue")}, f"the bar's arrows at source frame {mid}"
+        if a is None:
+            left.append(dict(shift=k, frame=f, why="nothing says which hub is active"))
+            continue
+        starts[k], act[k] = f, a
+        filled.append(dict(shift=k, frame=f, placed_by=how, active=a, active_from=src))
+    if not filled:
+        return dict(meta=meta, filled=[], left=left, rule="nothing placed")
+    new = dict(meta)
+    new["shift_changes"] = sorted([dict(c) for c in meta.get("shift_changes") or []]
+                                  + [dict(frame=g["frame"], t=round(g["frame"] / fps, 3), shift=g["shift"], filled=True)
+                                     for g in filled], key=lambda c: c["frame"])
+    new["hub_active_by_period"] = {al: {**(ha.get(al) or {}), **{f"shift{g['shift']}": g["active"][al] for g in filled}}
+                                   for al in ("red", "blue")}
+    return dict(meta=new, filled=filled, left=left,
+                rule="clock_fill.fill_hub_schedule: a shift change missing from the export is placed where the bar (its clock "
+                     "filled) changes shift, at the arrows' swap if within 1.5 s; the active hub follows the export's "
+                     "alternation, else the bar's arrows; shifts 1 and 6 both")

@@ -954,6 +954,21 @@ far it is off the match's events (a real recording's cut also shows there: Winds
 0:09 to 0:00, Toronto f1m1 from 0:02). The scene's own
 timer digits (on the field's displays) come from the match's events, not from this read, and never stood still.
 
+**Which hub is active where the export lacks a shift change (18 December 2026).** The hubs' lights, the robots'
+shooting (a robot shoots only at its own lit hub) and whether a ball counts follow the export's `shift_changes` and
+`hub_active_by_period` (`build_job.hub_lit_fn`). Waterloo qm10's export has no shift 6 (the bar's reading stopped at
+0:53), so red stayed dark from 0:30 to the end: no red robot shot, and the 14 red human-player balls that went in did
+not count, while the filled bar showed both arrows on. McMaster qm2 and qm47's bar has arrows but no shift counter, so
+their exports have no shift changes at all, and both hubs stayed lit through teleop while the bar's arrows alternated.
+`build_job.py` now places a missing change by `clock_fill.fill_hub_schedule`: where the bar, its clock filled, changes
+shift (at the arrows' swap when within 1.5 s, else where the clock reaches 2:10, 1:45, 1:20, 0:55, 0:30), with the
+active hub from the export's alternation, else the bar's arrows, and both in shifts 1 and 6; the job's
+`overlay.hub_schedule_fill` and `scoring_truth.json`'s `hub_schedule_fill` list what was placed. For a bar with arrows
+but no shift counter, `clock_fill.fill` now also swaps the arrows at the clock's shift boundaries inside a filled
+stretch, when the match's own swaps fall on them. All 27 matches of batch24 and batch24b: the 24 with shifts 1-6 are
+untouched (job files byte-identical); for Waterloo qm10 and McMaster qm2 and qm47 the lights and the bar's arrows then
+agree on every teleop frame. Jobs built before this keep the old schedule until rebuilt.
+
 **The fifth job, `cmp2_qm75_v5`** (the same match, camera and frames as the fourth render; built in 125 s; job file
 115 MB, 2,618 objects):
 

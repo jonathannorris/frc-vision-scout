@@ -429,6 +429,19 @@ def main():
     fr = json.loads((ROOT / "data/dashboard" / a.match / "frames.json").read_text())
     meta = json.loads((ROOT / "data/dashboard" / a.match / "meta.json").read_text())
     fps, f0t, f1t = float(fr["fps"]), int(fr["tracks_f0"]), int(fr["tracks_f1"])
+    # Shift changes missing from the export (the bar's reading stopped, or the bar has no shift counter) are placed
+    # where the bar, its clock filled, changes shift (clock_fill.fill_hub_schedule), so that the hubs' lights, the
+    # robots' shooting and the bar's arrows agree. A match whose export has shifts 1-6 is left exactly as it is.
+    import clock_fill as CF
+    hub_fill = CF.fill_hub_schedule(meta, fr.get("overlay"), fps)
+    if hub_fill and hub_fill["filled"]:
+        meta = hub_fill.pop("meta")
+        print("hub schedule: placed " + ", ".join(
+            f"shift {g['shift']} at source frame {g['frame']} ({g['placed_by']}; active "
+            f"{'+'.join(al for al in ('red', 'blue') if g['active'][al] >= 0.5)}, from {g['active_from']})" for g in hub_fill["filled"])
+            + (f"; left {hub_fill['left']}" if hub_fill["left"] else ""))
+    else:
+        hub_fill = None
 
     if a.clip:
         c0, c1 = map(int, a.clip.split(":"))
@@ -723,9 +736,10 @@ def main():
                   | {"ball": [1, 1, 1], "tag": [0.5, 0.5, 0.5]},     # tags: so finish.py can redraw them where they show
     )
     if overlay and overlay.get("read"):   # fill the gaps in the real bar's clock (clock_fill.py); gap-free jobs unchanged
-        import clock_fill as CF
         if (cf := CF.fill(job)) and cf.get("gaps"):
             overlay["clock_fill"] = cf
+    if overlay and hub_fill:              # which shift changes the export lacked and where they were placed
+        overlay["hub_schedule_fill"] = hub_fill
     (out / "job.json").write_text(json.dumps(job))
 
     # ---- 3D truth (the 2D truth is added by finish.py from the fitted camera and the rendered ID pass)
@@ -776,6 +790,7 @@ def main():
                  "dropped through the hub's throat; 'counted' is false when that hub was dark at that moment. Frames are the "
                  "video's source frames: video frame 0 is source frame %d." % src[0],
             first_source_frame=src[0], scoring=scoring, launches=truth["launches"],
+            **({"hub_schedule_fill": hub_fill} if hub_fill else {}),
             bar=dict(fuel_from="simulated", **{k: (overlay or {}).get("read", {}).get(k) for k in
                                                ("red_fuel", "blue_fuel", "red_score", "blue_score")})), indent=1))
     if fuel_truth is not None:                # exact floor fuel per frame: xy in metres, present = still on the floor
