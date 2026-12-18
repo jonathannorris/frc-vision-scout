@@ -4,15 +4,16 @@
  * "Which team is this robot?", and the reference photos of the alliance's three teams.
  *
  * Saving: one db document per case, "answers/<case id>", written only when the owner taps an answer (or undoes
- * one). A second document per case, "marks/<case id>", holds the crops the owner marked "no robot" and the
- * owner's comment; it is written when a mark or the comment changes and deleted when both are empty.
+ * one). A second document per case, "marks/<case id>", holds the crops the owner marked "no robot" or "can't
+ * tell" (at most one mark per crop) and the owner's comment; it is written when a mark or the comment changes and
+ * deleted when all are empty. Documents from version "c" have no can't-tell fields and load as none marked.
  * Both are mirrored into localStorage, which is the store when the db is not available.
  * Nothing is ever written on load. All stored and loaded values are shown with textContent.
  */
 "use strict";
 
 (function () {
-  const PAGE_VERSION = "exp57-review-2026-12-18c";
+  const PAGE_VERSION = "exp57-review-2026-12-18d";
   const LS_ANSWERS = "robotIdReview.answers.v1";
   const LS_MARKS = "robotIdReview.marks.v1";
   const LS_POS = "robotIdReview.position.v1";
@@ -139,13 +140,22 @@
 
   /* ------------------------------------------------------------------ marks and comments: validation, local mirror */
 
-  /* the marks document as stored: frames are checked against the case's own crops, positions are recomputed */
-  function buildMarks(c, frames, comment, updatedAt, pageVersion) {
-    const crops = c.crops || [];
+  /* the marks document as stored: frames are checked against the case's own crops, positions are recomputed;
+     a crop holds at most one mark ("no robot" wins if a damaged document has both) */
+  function pickCrops(c, frames, except) {
     const set = new Set(frames);
-    const marked = [];
-    crops.forEach((x, i) => { if (set.has(x.frame)) marked.push({ frame: x.frame, moment: i + 1 }); });
-    marked.sort((a, b) => a.frame - b.frame);
+    const out = [];
+    (c.crops || []).forEach((x, i) => {
+      if (set.has(x.frame) && !(except && except.has(x.frame))) out.push({ frame: x.frame, moment: i + 1 });
+    });
+    out.sort((a, b) => a.frame - b.frame);
+    return out;
+  }
+
+  function buildMarks(c, frames, cantFrames, comment, updatedAt, pageVersion) {
+    const crops = c.crops || [];
+    const marked = pickCrops(c, frames, null);
+    const cant = pickCrops(c, cantFrames, new Set(marked.map((m) => m.frame)));
     return {
       case_id: c.id,
       match: c.match,
@@ -153,6 +163,8 @@
       slot: c.slot,
       no_robot_frames: marked.map((m) => m.frame),
       no_robot_moments: marked.map((m) => m.moment),
+      cant_tell_frames: cant.map((m) => m.frame),
+      cant_tell_moments: cant.map((m) => m.moment),
       crops_total: crops.length,
       comment: String(comment || "").slice(0, 1000),
       updated_at: updatedAt,
@@ -164,10 +176,11 @@
     if (!d || typeof d !== "object") return null;
     const c = S.byId.get(id);
     if (!c) return null;
-    const frames = Array.isArray(d.no_robot_frames) ? d.no_robot_frames.map(Number).filter(Number.isFinite) : [];
-    const m = buildMarks(c, frames, typeof d.comment === "string" ? d.comment : "",
+    const nums = (v) => (Array.isArray(v) ? v.map(Number).filter(Number.isFinite) : []);
+    const m = buildMarks(c, nums(d.no_robot_frames), nums(d.cant_tell_frames),   // missing (older shape) = none
+      typeof d.comment === "string" ? d.comment : "",
       typeof d.updated_at === "string" ? d.updated_at : "", typeof d.page_version === "string" ? d.page_version : "");
-    return m.no_robot_frames.length || m.comment ? m : null;
+    return marksNonEmpty(m) ? m : null;
   }
 
   function loadLocalMarks() {
@@ -202,13 +215,38 @@
     return a && a.note && LEGACY_NOTE_VERSIONS.has(a.page_version) ? a.note : "";
   }
 
+  function marksNonEmpty(m) {
+    return !!(m.no_robot_frames.length || m.cant_tell_frames.length || m.comment);
+  }
+
   function markedFrames(id) {
     const m = S.marks.get(id);
     return new Set(m ? m.no_robot_frames : []);
   }
 
+  function cantTellFrames(id) {
+    const m = S.marks.get(id);
+    return new Set(m ? m.cant_tell_frames : []);
+  }
+
+  /* the mark on one crop: "no_robot", "cant_tell" or null */
+  function markOf(id, frame) {
+    if (markedFrames(id).has(frame)) return "no_robot";
+    if (cantTellFrames(id).has(frame)) return "cant_tell";
+    return null;
+  }
+
   function hasMarks(id) {
-    return markedFrames(id).size > 0 || !!commentFor(id);
+    return markedFrames(id).size > 0 || cantTellFrames(id).size > 0 || !!commentFor(id);
+  }
+
+  /* "1 no robot · 1 can't tell" (empty when no photo is marked) */
+  function tallyText(id) {
+    const parts = [];
+    const n = markedFrames(id).size, k = cantTellFrames(id).size;
+    if (n) parts.push(n + " no robot");
+    if (k) parts.push(k + " can't tell");
+    return parts.join(" · ");
   }
 
   /* ------------------------------------------------------------------ db */
@@ -303,7 +341,8 @@
   }
 
   function sameMarks(a, b) {
-    return a.comment === b.comment && a.no_robot_frames.join(",") === b.no_robot_frames.join(",");
+    return a.comment === b.comment && a.no_robot_frames.join(",") === b.no_robot_frames.join(",") &&
+      a.cant_tell_frames.join(",") === b.cant_tell_frames.join(",");
   }
 
   function mergeMarksFromDb(docs) {
@@ -455,23 +494,27 @@
     }
   }
 
-  function changeMarks(c, frames, comment) {
-    const doc = buildMarks(c, [...frames], comment, new Date().toISOString(), PAGE_VERSION);
-    applyMarks(c.id, doc.no_robot_frames.length || doc.comment ? doc : null);
+  function changeMarks(c, frames, cantFrames, comment) {
+    const doc = buildMarks(c, [...frames], [...cantFrames], comment, new Date().toISOString(), PAGE_VERSION);
+    applyMarks(c.id, marksNonEmpty(doc) ? doc : null);
     refreshMarksUI(c.id);
   }
 
-  function toggleNoRobot(c, frame) {
-    const frames = markedFrames(c.id);
-    if (frames.has(frame)) frames.delete(frame);
-    else frames.add(frame);
-    changeMarks(c, frames, commentFor(c.id));
+  /* kind "no_robot" or "cant_tell": tapping the mark a photo has clears it; tapping the other one switches to it */
+  function toggleMark(c, frame, kind) {
+    const nr = markedFrames(c.id), ct = cantTellFrames(c.id);
+    const on = markOf(c.id, frame) === kind;
+    nr.delete(frame);
+    ct.delete(frame);
+    if (!on) (kind === "no_robot" ? nr : ct).add(frame);
+    changeMarks(c, nr, ct, commentFor(c.id));
   }
 
   function saveComment(c, text) {
     const comment = String(text || "").trim().slice(0, 1000);
-    if (comment === commentFor(c.id) && S.marks.has(c.id) === !!(markedFrames(c.id).size || comment)) return;
-    changeMarks(c, markedFrames(c.id), comment);
+    const anyMark = markedFrames(c.id).size || cantTellFrames(c.id).size;
+    if (comment === commentFor(c.id) && S.marks.has(c.id) === !!(anyMark || comment)) return;
+    changeMarks(c, markedFrames(c.id), cantTellFrames(c.id), comment);
   }
 
   function undoLast() {
@@ -559,7 +602,7 @@
 
   const Z = { level: 1, sheet: null, cell: null, mark: null };
 
-  /* mark: { c, frame } when the zoomed photo is one of the top crops, so it can be marked "no robot" there too */
+  /* mark: { c, frame } when the zoomed photo is one of the top crops, so it can be marked there too */
   function openZoom(sheet, cell, caption, mark) {
     Z.sheet = sheet;
     Z.cell = cell;
@@ -573,14 +616,22 @@
   }
 
   function fillZoomMark() {
-    const b = $("zoom-norobot");
-    b.hidden = !Z.mark;
+    const b = $("zoom-norobot"), t = $("zoom-canttell");
+    b.hidden = t.hidden = !Z.mark;
     if (!Z.mark) return;
-    const on = markedFrames(Z.mark.c.id).has(Z.mark.frame);
-    b.textContent = on ? "Marked: no robot" : "No robot";
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-    b.classList.toggle("on", on);
-    $("zoom-stage").classList.toggle("marked", on);
+    const mk = markOf(Z.mark.c.id, Z.mark.frame);
+    const nr = mk === "no_robot", ct = mk === "cant_tell";
+    b.textContent = nr ? "Undo no robot" : "No robot";
+    b.setAttribute("aria-pressed", nr ? "true" : "false");
+    b.setAttribute("aria-label", nr ? "This photo is marked no robot; tap to undo" : "Mark this photo: no robot");
+    b.classList.toggle("on", nr);
+    t.textContent = ct ? "Undo can't tell" : "Can't tell";
+    t.setAttribute("aria-pressed", ct ? "true" : "false");
+    t.setAttribute("aria-label", ct ? "This photo is marked can't tell; tap to undo" :
+      "Mark this photo: can't tell what is in the corners (does not answer the case)");
+    t.classList.toggle("on", ct);
+    $("zoom-stage").classList.toggle("marked", nr);
+    $("zoom-stage").classList.toggle("cant", ct);
   }
 
   function drawZoom() {
@@ -764,19 +815,23 @@
         const btn = el("button", { type: "button", class: "cell-btn", "aria-label": "Zoom moment " + (i + 1) },
           cellView(c.sheet, x, "Robot in question, moment " + (i + 1)));
         btn.addEventListener("click", () => openZoom(c.sheet, x, zoomCap, { c, frame: x.frame }));
-        /* "no robot" for this one photo: does not answer the case, tap again to undo */
+        /* "no robot" or "can't tell" for this one photo: neither answers the case; tap again to undo */
         const toggle = el("button", { type: "button", class: "nr-toggle", "aria-pressed": "false" }, "No robot");
-        toggle.addEventListener("click", () => toggleNoRobot(c, x.frame));
+        toggle.addEventListener("click", () => toggleMark(c, x.frame, "no_robot"));
+        const cant = el("button", { type: "button", class: "nr-toggle ct-toggle", "aria-pressed": "false" }, "Can't tell");
+        cant.addEventListener("click", () => toggleMark(c, x.frame, "cant_tell"));
         const label = el("div", { class: "nr-label", "aria-hidden": "true", text: "No robot in this photo" });
-        const wrap = el("div", { class: "slide-img" }, btn, label, toggle);
-        slides.set(x.frame, { wrap, toggle, moment: i + 1 });
+        const ctLabel = el("div", { class: "ct-label", "aria-hidden": "true", text: "Can't tell from this photo" });
+        const pills = el("div", { class: "mark-pills" }, toggle, cant);
+        const wrap = el("div", { class: "slide-img" }, btn, label, ctLabel, pills);
+        slides.set(x.frame, { wrap, toggle, cant, moment: i + 1 });
         strip.appendChild(el("figure", { class: "slide", "data-snap": "1" }, wrap, cap));
       });
       const count = el("span", { class: "crop-count", "aria-live": "polite" });
       box.appendChild(strip);
       const tally = () => {
-        const n = markedFrames(c.id).size;
-        return n ? "· " + n + " marked no robot" : "";
+        const t = tallyText(c.id);
+        return t ? "· " + t : "";
       };
       const sc = scroller(strip, count, crops.length, tally);
       S.ui.marksCtx.sc = sc;
@@ -875,14 +930,19 @@
       $("btn-comment").setAttribute("aria-label", n ? "Comment (this case has one)" : "Comment");
     }
     if (m && m.id === id) {
-      const frames = markedFrames(id);
       for (const [frame, s] of m.slides) {
-        const on = frames.has(frame);
+        const mk = markOf(id, frame);
+        const on = mk === "no_robot", ct = mk === "cant_tell";
         s.wrap.classList.toggle("marked", on);
+        s.wrap.classList.toggle("cant", ct);
         s.toggle.textContent = on ? "Undo no robot" : "No robot";
         s.toggle.setAttribute("aria-pressed", on ? "true" : "false");
         s.toggle.setAttribute("aria-label", on ? "Moment " + s.moment + " is marked no robot; tap to undo" :
           "Mark moment " + s.moment + " as no robot in this photo");
+        s.cant.textContent = ct ? "Undo can't tell" : "Can't tell";
+        s.cant.setAttribute("aria-pressed", ct ? "true" : "false");
+        s.cant.setAttribute("aria-label", ct ? "Moment " + s.moment + " is marked can't tell; tap to undo" :
+          "Mark moment " + s.moment + ": can't tell from this photo (does not answer the case)");
       }
       if (m.sc) m.sc.refresh();
       if (m.commentSec) {
@@ -903,13 +963,15 @@
     const line = m.marksState;
     line.textContent = "";
     const st = statusLabel(id, "marks");
-    const nFrames = markedFrames(id).size;
-    m.commentSec.hidden = !commentFor(id) && !nFrames && !st.text;   // nothing to show: no empty box
-    if (!st.text && !nFrames) return;
+    const nFrames = markedFrames(id).size, kFrames = cantTellFrames(id).size;
+    m.commentSec.hidden = !commentFor(id) && !nFrames && !kFrames && !st.text;   // nothing to show: no empty box
+    if (!st.text && !nFrames && !kFrames) return;
     const what = [];
     if (nFrames) what.push(nFrames + " photo" + (nFrames === 1 ? "" : "s") + " marked no robot");
+    if (kFrames) what.push((nFrames ? kFrames + " can't tell" : kFrames + " photo" + (kFrames === 1 ? "" : "s") + " marked can't tell"));
     if (S.marks.has(id) && S.marks.get(id).comment) what.push("comment");
-    line.appendChild(document.createTextNode((what.length ? what.join(" and ") : "Marks") + (st.text ? " · " : "")));
+    const said = what.length > 1 ? what.slice(0, -1).join(", ") + " and " + what[what.length - 1] : what[0];
+    line.appendChild(document.createTextNode((said || "Marks") + (st.text ? " · " : "")));
     if (st.text) line.appendChild(el("span", { class: st.cls, text: st.text }));
     if (S.mstatus.get(id) === "error") {
       line.appendChild(document.createTextNode(" "));
@@ -1094,12 +1156,12 @@
     if (!shown.length) list.appendChild(el("p", { class: "list-count", text: "No cases match these filters." }));
   }
 
-  /* the small list marker: photos marked "no robot" and a comment, and whether they are only on this device */
+  /* the small list marker: photos marked "no robot" or "can't tell", a comment, and whether they are only here */
   function marksMarker(c) {
     if (!hasMarks(c.id)) return null;
     const parts = [];
-    const n = markedFrames(c.id).size;
-    if (n) parts.push(n + " no robot");
+    const t = tallyText(c.id);
+    if (t) parts.push(t);
     if (commentFor(c.id)) parts.push("comment");
     const st = statusLabel(c.id, "marks");
     return el("div", { class: "case-row-mark" + (st.cls === "bad" ? " bad" : ""),
@@ -1326,7 +1388,8 @@
     $("btn-upload").addEventListener("click", uploadDeviceOnly);
     $("zoom-close").addEventListener("click", closeZoom);
     $("zoom-toggle").addEventListener("click", () => { Z.level = Z.level > 1 ? 1 : 2.5; drawZoom(); });
-    $("zoom-norobot").addEventListener("click", () => { if (Z.mark) toggleNoRobot(Z.mark.c, Z.mark.frame); });
+    $("zoom-norobot").addEventListener("click", () => { if (Z.mark) toggleMark(Z.mark.c, Z.mark.frame, "no_robot"); });
+    $("zoom-canttell").addEventListener("click", () => { if (Z.mark) toggleMark(Z.mark.c, Z.mark.frame, "cant_tell"); });
     $("btn-comment").addEventListener("click", openComment);
     $("comment-cancel").addEventListener("click", closeComment);
     $("comment-save").addEventListener("click", submitComment);

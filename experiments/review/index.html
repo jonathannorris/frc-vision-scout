@@ -33,6 +33,7 @@
       <p>In 26 matches, two methods named the robots. The <strong>bumper reader</strong> reads the team number printed on a robot's bumper. The <strong>visual matcher</strong> recognises a robot by how it looks, compared with reference photos. The cases here are the 218 stretches where the two name the same robot differently.</p>
       <p>For each case, tap which team the robot is in the bar at the bottom of the screen: the three team buttons, or "Can't tell", or "Bad track" (not a robot / bad track). Each team button says which method named that team, or "neither". Your answers are saved as yours: exactly the button you tapped and when. Nothing is filled in for you.</p>
       <p>If one of the top photos shows no robot inside the white corners, tap "No robot" on that photo (or in its zoomed view); tap it again to undo. It marks only that photo and does not answer the case.</p>
+      <p>If you cannot say from one top photo whether (or which) robot is inside the corners, tap "Can't tell" on that photo instead; it marks only that photo, a photo holds one of the two marks at a time, and it is not the same as the "Can't tell" answer for the whole case at the bottom.</p>
       <p>"Comment" at the top opens a box for a comment on the case; it is saved on its own, shows under the photos, and is copied into your answer when you tap one.</p>
       <p>The reference photos are not checked by a person: some come from the site's photo library (approved by Claude agents, shown as "library · Claude-checked"), some are crops from bumper reads in other matches of the same event (checked by nobody, shown as "bumper reads · unchecked"). The earlier judgements were made by a Claude agent from three still frames; they are shown only after you answer.</p>
       <p>The 12 Championship (Daly division) matches are ones that were flagged for an identity check, so they are harder than average.</p>
@@ -102,6 +103,7 @@
     <div class="zoom-bar">
       <span class="zoom-caption" id="zoom-caption"></span>
       <button type="button" class="btn btn-small zoom-norobot" id="zoom-norobot" hidden aria-pressed="false">No robot</button>
+      <button type="button" class="btn btn-small zoom-canttell" id="zoom-canttell" hidden aria-pressed="false">Can't tell</button>
       <button type="button" class="btn btn-small" id="zoom-toggle">Zoom in</button>
       <button type="button" class="btn btn-small" id="zoom-close">Close</button>
     </div>

@@ -3,7 +3,8 @@
  *
  * Mode from the page URL's query: ?stub=ok (default), ?stub=null (db unavailable), ?stub=slow (load takes 15 s, so
  * the page's 10 s limit fires), ?stub=fail (load rejects), ?stub=writefail (every write rejects).
- * Documents persist in localStorage under "devStub.db" so a reload shows what was "saved".
+ * Documents persist in localStorage under "devStub.db" so a reload shows what was "saved". ?seed=oldmarks (once)
+ * stores version "c" marks documents without the can't-tell fields, to test that they still load.
  */
 "use strict";
 
@@ -19,6 +20,20 @@
     localStorage.setItem(KEY, JSON.stringify(o));
   }
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /* ?seed=oldmarks: put marks in the version "c" shape (no can't-tell fields) into the fake db (case 1) and into
+     the page's own device mirror (case 2), to check that older documents still load. Use it on one load only. */
+  if (new URLSearchParams(location.search).get("seed") === "oldmarks") {
+    const old = (id, frames, moments, comment) => ({ case_id: id, match: "2026dal_qm25", alliance: "blue", slot: id.split("_")[2],
+      no_robot_frames: frames, no_robot_moments: moments, crops_total: 6, comment,
+      updated_at: "2026-12-18T12:00:00.000Z", page_version: "exp57-review-2026-12-18c" });
+    const all = readAll();
+    all["marks/2026dal_qm25_B2_209"] = old("2026dal_qm25_B2_209", [1258], [2], "old-shape db document");
+    writeAll(all);
+    localStorage.setItem("robotIdReview.marks.v1", JSON.stringify({ version: 1, saved_at: "2026-12-18T12:00:00.000Z",
+      marks: { "2026dal_qm25_B3_812": old("2026dal_qm25_B3_812", [812, 5452], [1, 6], "") } }));
+    log("seeded old-shape marks");
+  }
 
   function snap(id, data) {
     const frozen = data ? Object.freeze(Object.assign({}, data)) : undefined;

@@ -73,17 +73,22 @@ The page is meant to be a private Claude artifact with the `db` capability.
   `note` is the case's comment at the moment of the answer tap (from page version "c" on); editing the comment later
   does not rewrite the answer. Answers from versions "…18" and "…18b" may carry a note typed in the old note box; the
   page shows such a note as the case's comment until the owner edits it.
-- "No robot" marks and comments: one document per case, `marks/<case id>`, written when the owner taps a "No robot"
-  toggle on a top photo (or in its zoomed view) or saves a comment. Marking or commenting never answers a case.
+- Photo marks and comments: one document per case, `marks/<case id>`, written when the owner taps "No robot" or
+  "Can't tell" on a top photo (or in its zoomed view) or saves a comment. Marking or commenting never answers a
+  case; the photo's "Can't tell" ("can't tell from this photo") is separate from the case's "Can't tell" answer.
 
       { case_id, match, alliance, slot,
-        no_robot_frames: [video frame numbers of the marked top photos, ascending],
+        no_robot_frames: [video frame numbers of the top photos marked "no robot", ascending],
         no_robot_moments: [1-based positions of those photos among the top photos, same order],
+        cant_tell_frames: [video frame numbers of the top photos marked "can't tell", ascending],
+        cant_tell_moments: [1-based positions of those photos, same order],
         crops_total: <number of top photos>, comment: <up to 1,000 characters, "" if none>,
         updated_at: <ISO time of the tap>, page_version }
 
-  Frame numbers are the crop records' `frame` in `cases.json`. The document is deleted when no photo is marked and
-  the comment is empty. Undo covers answers only; a mark is undone by tapping it again.
+  Frame numbers are the crop records' `frame` in `cases.json`. A photo holds at most one of the two marks (tapping
+  one clears the other). `cant_tell_*` were added in page version "d": documents and device copies from version "c"
+  have no such fields, load as "none marked can't tell" and are not rewritten on load. The document is deleted when
+  both mark lists are empty and the comment is empty. Undo covers answers only; a mark is undone by tapping it again.
 - Answers and marks are read once on load (10 s limit; a timeout shows "Could not load saved answers", never
   "nothing saved"). Nothing is written on load. Taps made before loading finishes are written once it succeeds;
   items kept only on this device from an earlier visit are written only when the owner taps "Save device-only
@@ -96,4 +101,4 @@ The page is meant to be a private Claude artifact with the `db` capability.
 
 Serve the site folder (`python3 -m http.server`) and open `index.html` (no db: device-only mode). To test saving,
 serve a copy of the page whose HTML loads `dev_stub.js` before `app.js`; `?stub=null|slow|fail|writefail` switch the
-stub's behaviour.
+stub's behaviour, and `&seed=oldmarks` (one load only) stores version "c" marks documents to check that they still load.

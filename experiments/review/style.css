@@ -286,12 +286,22 @@ a { color: var(--focus); }
 .crop-prev { left: 4px; }
 .crop-next { right: 4px; }
 
-/* "no robot" on one top photo: a toggle bottom-left on the image; the photo dims and says so when marked */
+/* "no robot" and "can't tell" on one top photo: two toggles side by side bottom-left on the image;
+   the photo dims and says so when marked (no robot: strongly, with a strike; can't tell: lightly) */
 .slide-img { position: relative; }
-.nr-toggle {
+.mark-pills {
   position: absolute;
   left: 6px;
   bottom: 6px;
+  right: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;   /* only the pills themselves take taps */
+}
+.nr-toggle {
+  pointer-events: auto;
+  white-space: nowrap;
   min-height: 44px;
   padding: 0 12px;
   border-radius: 999px;
@@ -327,7 +337,25 @@ a { color: var(--focus); }
   pointer-events: none;
 }
 .slide-img.marked .nr-label { display: block; }
-.slide-img.marked .nr-toggle { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-fg); }
+.slide-img.marked .nr-toggle:not(.ct-toggle) { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-fg); }
+.ct-label {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  font-weight: 700;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.slide-img.cant .cell img { opacity: 0.6; }
+.slide-img.cant .ct-label { display: block; }
+.slide-img.cant .ct-toggle { background: var(--badge-bg); color: var(--badge-fg); border-color: var(--badge-fg); }
 
 /* the owner's comment, under the photos */
 .comment-block {
@@ -532,6 +560,8 @@ a { color: var(--focus); }
 .zoom-scroll { flex: 1; overflow: auto; min-height: 0; -webkit-overflow-scrolling: touch; }
 .zoom-stage { margin: 0 auto; }
 .zoom-stage.marked .cell img { opacity: 0.3; }
+.zoom-stage.cant .cell img { opacity: 0.6; }
+.zoom-bar .zoom-canttell.on { background: var(--badge-bg); color: var(--badge-fg); border-color: var(--badge-fg); }
 .zoom-bar .zoom-norobot.on { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-fg); }
 .zoom-stage .cell { cursor: zoom-in; }
 .zoom-stage.zoomed .cell { cursor: zoom-out; }
