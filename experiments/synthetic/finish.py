@@ -5,6 +5,9 @@
         [--degrade]                                              broadcast-like softening, noise and JPEG artefacts
         [--video]                                                also write frames.mp4 (H.264) when the job is a clip
         [--video-width 1280]                                     and a smaller copy of each video
+        [--workers 4]                                            frames in parallel processes (default 1)
+        [--frames 0:120]                                         only these frame indices (A:B, B not included): a short trial
+        [--profile]                                              print the time spent in each stage
 
 For each rendered frame it writes, in <job>/<render>/final/:
   field_<i>.png     the 1920x540 field view through the fitted broadcast lens
@@ -17,13 +20,27 @@ and one truth.json for the set: per frame and robot the team, alliance, field po
 (the pixel of the robot's centre at bumper height, as the detector's labels define it), the box around the whole robot
 ignoring anything in front of it (box_amodal), the box around the pixels actually visible (box_visible, from the ID
 picture) and the visible fraction; and each flying ball's position and pixel.
+
+Speed (18 December 2026): the render folder is listed once instead of being probed file by file (a slow call each on
+the NAS); frames can be worked in parallel processes (--workers), their results taken in frame order through a short
+queue so memory stays small; frames.mp4 and its small copy are fed from memory in the same pass instead of reading
+every field PNG back afterwards (the encoder gets the same RGB pixels the PNG decoder would give it). If the final
+folder's field pictures are not exactly the frames of this run (older ones left from another run, or a gap), the two
+videos are made from the PNGs as before, so the result is the same either way. Output is byte-for-byte the same as
+the one-process version.
 """
 from __future__ import annotations
 
 import argparse
+import collections
+import fnmatch
 import json
+import os
+import queue
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import cv2
@@ -45,6 +62,149 @@ def degrade(img, rng, blur=0.8, noise=2.0, jpeg=72):
     return cv2.imdecode(enc, cv2.IMREAD_COLOR)
 
 
+def robot_mask(idimg, col):
+    """Pixels of the ID picture within 120 (sum over the channels) of a robot's colour. When the colour is whole
+    numbers 0-255 (every job so far) this is done in 8-bit with the same answer: |p - c| is exact, and a channel sum
+    capped at 255 decides '< 120' the same as the true sum."""
+    if all(float(c).is_integer() and 0 <= c <= 255 for c in col):
+        d = cv2.absdiff(idimg, (float(col[0]), float(col[1]), float(col[2]), 0.0))
+        return cv2.transform(d, np.ones((1, 3), np.float32)) < 120
+    return np.abs(idimg.astype(int) - col).sum(2) < 120
+
+
+# ---- the work on one frame: in this process (--workers 1) or in a worker process
+CTX: dict = {}
+
+
+def _init_worker(ctx, threads):
+    CTX.clear()
+    CTX.update(ctx)
+    if threads is not None:
+        cv2.setNumThreads(threads)
+
+
+def to_field(img, nearest=False):
+    c = CTX
+    if c["lens"] == "pinhole":
+        return cv2.remap(img, c["mx"], c["my"], cv2.INTER_NEAREST if nearest else cv2.INTER_LINEAR,
+                         borderMode=cv2.BORDER_CONSTANT)
+    W, H, scale = c["W"], c["H"], c["scale"]
+    x, y, w, h = [int(round(v * scale)) for v in c["crop"]]
+    out = img[y:y + h, x:x + w]
+    return cv2.resize(out, (W, H), interpolation=cv2.INTER_NEAREST if nearest else cv2.INTER_AREA) if scale != 1.0 else out
+
+
+def do_frame(i, slots, source_frame):
+    """Everything for frame i that does not depend on other frames. Returns the field picture, the whole frame (or
+    None), each robot slot's (visible pixels, visible box), how many tags were redrawn, and the time per stage."""
+    c = CTX
+    rd, fd, names, W, H = c["rd"], c["fd"], c["names"], c["W"], c["H"]
+    t = {}
+    t0 = time.perf_counter()
+    raw = cv2.imread(os.path.join(rd, f"beauty_{i:05d}.png"), cv2.IMREAD_UNCHANGED)
+    ipn = f"id_{i:05d}.png"
+    idraw = cv2.imread(os.path.join(rd, ipn)) if ipn in names else None
+    t1 = time.perf_counter(); t["read"] = t1 - t0
+    if raw.shape[2] == 4:                              # composite render over a real background
+        rgb, al = to_field(raw[:, :, :3]), to_field(raw[:, :, 3]).astype(np.float32)[:, :, None] / 255
+        bgimg = c["bgimg"]
+        base = bgimg[:H, :W].astype(np.float32) if bgimg is not None else np.zeros((H, W, 3), np.float32)
+        img = np.clip(rgb.astype(np.float32) * al + base * (1 - al), 0, 255).astype(np.uint8)   # straight alpha
+    else:
+        img = to_field(raw)
+    idimg = to_field(idraw, nearest=True) if idraw is not None else None
+    t2 = time.perf_counter(); t["lens"] = t2 - t1
+    tags = 0
+    if c["tag_plan"] and idimg is not None:
+        tags = TR.apply(img, c["tag_plan"], idimg, c["tag_colour"])
+    if c["degrade"]:
+        img = degrade(img, c["rng"])
+    t3 = time.perf_counter(); t["tags"] = t3 - t2
+    cv2.imwrite(os.path.join(fd, f"field_{i:05d}.png"), img)
+    t4 = time.perf_counter(); t["write_png"] = t4 - t3
+    full = None
+    if c["views"]:
+        pics = {}
+        for v in c["views"]:
+            vn = f"{v['name']}_{i:05d}.png"
+            if vn in names:
+                ta = time.perf_counter()
+                vraw = cv2.imread(os.path.join(rd, vn), cv2.IMREAD_COLOR)
+                t["read"] += time.perf_counter() - ta
+                pic = BC.view_picture(vraw, v, c["view_scale"])
+                pics[v["name"]] = degrade(pic, c["rng"]) if c["degrade"] else pic
+        tb = time.perf_counter()
+        if len(BC._CACHE) > 2:      # each drawn bar is 33 MB and the frames come in order: keep the last two only
+            BC._CACHE.clear()
+        full = BC.compose(img, pics, c["job"], source_frame)
+        t5 = time.perf_counter(); t["compose"] = t5 - tb
+        if c["keep_full"]:
+            cv2.imwrite(os.path.join(fd, f"full_{i:05d}.png"), full)
+            t["write_png"] += time.perf_counter() - t5
+    t6 = time.perf_counter()
+    stats = {}
+    if idimg is not None:
+        for s in slots:
+            m = robot_mask(idimg, c["id_cols"]["robot_" + s])
+            n = cv2.countNonZero(m.view(np.uint8))
+            box = None
+            if n:
+                x, y, w, h = cv2.boundingRect(m.view(np.uint8))
+                box = [int(x), int(y), int(x + w), int(y + h)]
+            stats[s] = (int(n), box)
+    t["mask"] = time.perf_counter() - t6
+    return i, img, full, stats, tags, idimg is not None, t
+
+
+class Encoder:
+    """An ffmpeg x264 encoder fed raw frames through a pipe by its own thread, so four encoders take frames side by side."""
+
+    def __init__(self, path, size, fps, pix_fmt, crf, width=None):
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", pix_fmt, "-s", f"{size[0]}x{size[1]}",
+               "-framerate", fps, "-i", "-"] + (["-vf", f"scale={width}:-2:flags=area"] if width else []) + \
+              ["-c:v", "libx264", "-crf", str(crf), "-pix_fmt", "yuv420p", str(path)]
+        self.path = path
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+        self.q: queue.Queue = queue.Queue(maxsize=4)
+        self.error = None
+        self.waited = 0.0
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        try:
+            while (b := self.q.get()) is not None:
+                self.proc.stdin.write(b)
+        except Exception as e:       # noqa: BLE001 - reported by close()
+            self.error = e
+            while self.q.get() is not None:
+                pass
+
+    def put(self, b):
+        t = time.perf_counter()
+        self.q.put(b)
+        self.waited += time.perf_counter() - t
+
+    def close(self):
+        self.q.put(None)
+        self.thread.join()
+        try:
+            self.proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        if self.proc.wait() != 0 or self.error:
+            raise SystemExit(f"ffmpeg failed writing {self.path}")
+
+    def abandon(self):
+        self.q.put(None)
+        self.thread.join()
+        try:
+            self.proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        self.proc.wait()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--job", required=True)
@@ -55,37 +215,51 @@ def main():
     ap.add_argument("--tags", choices=("auto", "always", "never"), default="auto",
                     help="redraw the field tags crisply so they decode: auto = when the job's mask marks tags")
     ap.add_argument("--video-width", type=int, default=0, help="also write the video this many pixels wide (frames and truth stay 1920 x 540)")
+    ap.add_argument("--workers", type=int, default=1, help="frames worked in this many processes at once (1: in this process)")
+    ap.add_argument("--frames", default=None, help="A:B: only frame indices A to B-1 (a short trial; either end may be left out)")
+    ap.add_argument("--profile", action="store_true", help="print the time spent in each stage")
     a = ap.parse_args()
+    t_start = time.perf_counter()
 
     jd = Path(a.job)
     rd = jd / a.render
     job = json.loads((jd / "job.json").read_text())
     truth = json.loads((jd / "truth3d.json").read_text())
     timing = json.loads((rd / "timing.json").read_text()) if (rd / "timing.json").exists() else {}
-    if not timing and any(rd.glob("beauty_*.png")):
+    # the render folder holds thousands of pictures: list it once (each look-up on the NAS is a slow network call)
+    names = os.listdir(rd)
+    if not timing and any(fnmatch.fnmatchcase(n, "beauty_*.png") for n in names):
         # without the render's own record the scale is unknown; a guess of 1 once put a whole match in a corner of the frame
-        first = cv2.imread(str(sorted(rd.glob("beauty_*.png"))[0]), cv2.IMREAD_UNCHANGED)
+        first = cv2.imread(str(rd / sorted(n for n in names if fnmatch.fnmatchcase(n, "beauty_*.png"))[0]), cv2.IMREAD_UNCHANGED)
         pl = job["camera"]["pinhole"]
         if abs(first.shape[1] - pl["width"]) > 2:
             raise SystemExit(f"{rd}/timing.json is missing and the pictures are {first.shape[1]} wide, not the planned "
                              f"{pl['width']}: copy the render's timing.json into the folder first")
     # an animation render names its pictures by Blender frame (beauty_b00101.png): rename them to the frame's index
     index_of = {bf: i for i, bf in enumerate(job["blender_frames"])}
-    for p in sorted(rd.glob("*_b[0-9]*.png")):
-        kind, bf = p.stem.rsplit("_b", 1)
-        p.rename(rd / f"{kind}_{index_of[int(bf)]:05d}.png")
+    renamed = False
+    for n in sorted(n for n in names if fnmatch.fnmatchcase(n, "*_b[0-9]*.png")):
+        kind, bf = Path(n).stem.rsplit("_b", 1)
+        (rd / n).rename(rd / f"{kind}_{index_of[int(bf)]:05d}.png")
+        renamed = True
     # Baku 0.6's own sequence render writes <kind>/frame_<blender frame>.png instead: bring those up beside the rest
-    for d in sorted(q for q in rd.iterdir() if q.is_dir() and q.name != "final"):
+    with os.scandir(rd) as it:
+        subdirs = sorted(Path(e.path) for e in it if e.is_dir() and e.name != "final")
+    for d in subdirs:
         for p in sorted(d.glob("frame_[0-9]*.png")):
             p.rename(rd / f"{d.name}_{index_of[int(p.stem.split('_')[-1])]:05d}.png")
+            renamed = True
+    if renamed:
+        names = os.listdir(rd)
+    names = set(names)
     cam = job["camera"]["fitted"]
     fd = rd / ("final_degraded" if a.degrade else "final")
     fd.mkdir(exist_ok=True)
-    rng = np.random.default_rng(0)
     W, H = SC.OUT_W, SC.OUT_H
 
     lens = timing.get("lens", "pinhole")
     scale = float(timing.get("scale", 1.0))
+    mx = my = None
     if lens == "pinhole":
         plan = SC.PinholePlan(**{k: job["camera"]["pinhole"][k] for k in ("width", "height", "f_px", "supersample")})
         mx, my = SC.warp_maps(cam, plan)
@@ -99,85 +273,105 @@ def main():
     tags_drawn = 0
     id_cols = {k: np.array(v[::-1]) * 255 for k, v in job["id_colors"].items()}   # BGR
 
-    def to_field(img, nearest=False):
-        if lens == "pinhole":
-            return cv2.remap(img, mx, my, cv2.INTER_NEAREST if nearest else cv2.INTER_AREA if False else cv2.INTER_LINEAR,
-                             borderMode=cv2.BORDER_CONSTANT)
-        x, y, w, h = [int(round(v * scale)) for v in timing["crop"]]
-        out = img[y:y + h, x:x + w]
-        return cv2.resize(out, (W, H), interpolation=cv2.INTER_NEAREST if nearest else cv2.INTER_AREA) if scale != 1.0 else out
-
     # the whole broadcast frame, when the render has the job's other views
-    views = [v for v in (job.get("views") or []) if any(rd.glob(f"{v['name']}_[0-9]*.png"))]
+    views = [v for v in (job.get("views") or []) if any(fnmatch.fnmatchcase(n, f"{v['name']}_[0-9]*.png") for n in names)]
     view_scale = float(timing.get("view_scale", scale))
-    n_have = sum(1 for i in range(len(truth["frames"])) if (rd / f"beauty_{i:05d}.png").exists())
+    n_have = sum(1 for i in range(len(truth["frames"])) if f"beauty_{i:05d}.png" in names)
     keep_full = bool(views) and n_have <= 120
     fps_i = str(int(round(job["fps"])))
-    pipes = []
+
+    lo, hi = 0, len(truth["frames"])
+    if a.frames:
+        s0, _, s1 = a.frames.partition(":")
+        lo, hi = int(s0) if s0 else lo, int(s1) if s1 else hi
+    todo = [i for i in range(lo, min(hi, len(truth["frames"]))) if f"beauty_{i:05d}.png" in names]
+
+    broadcast_enc, frames_enc = [], []
     if views and a.video:
-        def encoder(path, width=None):
-            cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{BC.W}x{BC.H}", "-framerate", fps_i,
-                   "-i", "-"] + (["-vf", f"scale={width}:-2:flags=area"] if width else []) + \
-                  ["-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", str(path)]
-            return path, subprocess.Popen(cmd, stdin=subprocess.PIPE)
-        pipes.append(encoder(fd / "broadcast.mp4"))
+        broadcast_enc.append(Encoder(fd / "broadcast.mp4", (BC.W, BC.H), fps_i, "bgr24", 21))
         if a.video_width:
-            pipes.append(encoder(fd / f"broadcast_{a.video_width}w.mp4", a.video_width))
+            broadcast_enc.append(Encoder(fd / f"broadcast_{a.video_width}w.mp4", (BC.W, BC.H), fps_i, "bgr24", 21, a.video_width))
+    if a.video and todo:
+        # the field pictures go straight to the encoders as RGB, the very pixels the PNG decoder would hand them
+        frames_enc.append(Encoder(fd / "frames.mp4", (W, H), fps_i, "rgb24", 23))
+        if a.video_width:
+            frames_enc.append(Encoder(fd / f"frames_{a.video_width}w.mp4", (W, H), fps_i, "rgb24", 20, a.video_width))
+
+    # what the bars need of the job (the whole job, with its animation keys, is large to hand to every worker)
+    slim_job = {k: job[k] for k in ("views", "overlay", "fps") if k in job}
+    workers = max(1, a.workers)
+    if a.degrade and workers > 1:
+        print("--degrade draws its noise from one sequence in frame order: working in one process")
+        workers = 1
+    ctx = dict(rd=str(rd), fd=str(fd), names=names, W=W, H=H, lens=lens, mx=mx, my=my, scale=scale, crop=timing.get("crop"),
+               bgimg=bgimg, tag_plan=tag_plan, tag_colour=tag_colour, degrade=a.degrade, views=views,
+               view_scale=view_scale, job=slim_job, keep_full=keep_full, id_cols=id_cols)
+    tasks = [(i, [r["slot"] for r in truth["frames"][i]["robots"]], job["source_frames"][i]) for i in todo]
+    del job                                 # its animation keys are hundreds of MB, and not needed past this point
+
+    stage = collections.Counter()
+    t_main = collections.Counter()
+
+    def results():
+        if workers == 1:
+            _init_worker(dict(ctx, rng=np.random.default_rng(0)), None)
+            for tk in tasks:
+                yield do_frame(*tk)
+            return
+        import multiprocessing as mp
+        with mp.get_context("spawn").Pool(workers, initializer=_init_worker, initargs=(dict(ctx, rng=None), 1)) as pool:
+            pending = collections.deque()
+            it = iter(tasks)
+            for tk in it:                                  # a short queue: a whole frame is 6 MB
+                pending.append(pool.apply_async(do_frame, tk))
+                if len(pending) >= 2 * workers + 2:
+                    yield pending.popleft().get()
+            while pending:
+                yield pending.popleft().get()
 
     frames_out = []
-    for i, fr in enumerate(truth["frames"]):
-        bp = rd / f"beauty_{i:05d}.png"
-        if not bp.exists():
-            continue
-        raw = cv2.imread(str(bp), cv2.IMREAD_UNCHANGED)
-        if raw.shape[2] == 4:                              # composite render over a real background
-            rgb, al = to_field(raw[:, :, :3]), to_field(raw[:, :, 3]).astype(np.float32)[:, :, None] / 255
-            base = bgimg[:H, :W].astype(np.float32) if bgimg is not None else np.zeros((H, W, 3), np.float32)
-            img = np.clip(rgb.astype(np.float32) * al + base * (1 - al), 0, 255).astype(np.uint8)   # straight alpha
-        else:
-            img = to_field(raw)
-        ip = rd / f"id_{i:05d}.png"
-        idimg = to_field(cv2.imread(str(ip)), nearest=True) if ip.exists() else None
-        if tag_plan and idimg is not None:
-            tags_drawn += TR.apply(img, tag_plan, idimg, tag_colour)
-        if a.degrade:
-            img = degrade(img, rng)
-        cv2.imwrite(str(fd / f"field_{i:05d}.png"), img)
-        if views:
-            pics = {}
-            for v in views:
-                vp = rd / f"{v['name']}_{i:05d}.png"
-                if vp.exists():
-                    pic = BC.view_picture(cv2.imread(str(vp), cv2.IMREAD_COLOR), v, view_scale)
-                    pics[v["name"]] = degrade(pic, rng) if a.degrade else pic
-            full = BC.compose(img, pics, job, job["source_frames"][i])
-            if keep_full:
-                cv2.imwrite(str(fd / f"full_{i:05d}.png"), full)
-            for _, pr in pipes:
-                pr.stdin.write(full.tobytes())
-
-        for r in fr["robots"]:
-            x0, y0, x1, y1 = r["box_amodal"]
-            r["in_view"] = bool(x1 > 0 and x0 < W and y1 > 0 and y0 < H)
-            r["box_visible"], r["visible_px"] = None, None
-            if idimg is not None:
-                m = (np.abs(idimg.astype(int) - id_cols["robot_" + r["slot"]]).sum(2) < 120)
-                ys, xs = np.nonzero(m)
-                r["visible_px"] = int(m.sum())
-                if len(xs):
-                    r["box_visible"] = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
-                # share of the unoccluded robot that is visible: visible pixels over the amodal box area is only a
-                # rough measure (a box is not a silhouette); 'occluded' is flagged when the visible box is much smaller
-                ab = max(1.0, (min(x1, W) - max(x0, 0)) * (min(y1, H) - max(y0, 0)))
-                vb = 0.0 if r["box_visible"] is None else (r["box_visible"][2] - r["box_visible"][0]) * (r["box_visible"][3] - r["box_visible"][1])
-                r["visible_box_ratio"] = round(vb / ab, 3)
-        fr["file"] = f"field_{i:05d}.png"
-        frames_out.append(fr)
-    for path, pr in pipes:
-        pr.stdin.close()
-        if pr.wait() != 0:
-            raise SystemExit(f"ffmpeg failed writing {path}")
-        print("video", path, f"{path.stat().st_size / 1e6:.1f} MB")
+    done = []
+    try:
+        tw = time.perf_counter()
+        for i, img, full, stats, tags, has_id, t in results():
+            t_main["wait_for_frames"] += time.perf_counter() - tw
+            stage.update(t)
+            tags_drawn += tags
+            te = time.perf_counter()
+            if full is not None:
+                fb = full.tobytes()
+                for e in broadcast_enc:
+                    e.put(fb)
+            if frames_enc:
+                rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB).tobytes()
+                for e in frames_enc:
+                    e.put(rgb)
+            t_main["feed_encoders"] += time.perf_counter() - te
+            fr = truth["frames"][i]
+            for r in fr["robots"]:
+                x0, y0, x1, y1 = r["box_amodal"]
+                r["in_view"] = bool(x1 > 0 and x0 < W and y1 > 0 and y0 < H)
+                r["box_visible"], r["visible_px"] = None, None
+                if has_id:
+                    r["visible_px"], r["box_visible"] = stats[r["slot"]]
+                    # share of the unoccluded robot that is visible: visible pixels over the amodal box area is only a
+                    # rough measure (a box is not a silhouette); 'occluded' is flagged when the visible box is much smaller
+                    ab = max(1.0, (min(x1, W) - max(x0, 0)) * (min(y1, H) - max(y0, 0)))
+                    vb = 0.0 if r["box_visible"] is None else (r["box_visible"][2] - r["box_visible"][0]) * (r["box_visible"][3] - r["box_visible"][1])
+                    r["visible_box_ratio"] = round(vb / ab, 3)
+            fr["file"] = f"field_{i:05d}.png"
+            frames_out.append(fr)
+            done.append(i)
+            tw = time.perf_counter()
+    except BaseException:
+        for e in broadcast_enc + frames_enc:
+            e.abandon()
+        raise
+    te = time.perf_counter()
+    for e in broadcast_enc:
+        e.close()
+        print("video", e.path, f"{e.path.stat().st_size / 1e6:.1f} MB")
+    t_main["finish_encoders"] += time.perf_counter() - te
     truth["frames"] = frames_out
     truth["render"] = dict(folder=a.render, degraded=a.degrade, background=a.background, timing=timing,
                            full_frame=dict(size=[BC.W, BC.H], views=[dict(name=v["name"], place=v["place"], size=v["size"]) for v in views],
@@ -186,18 +380,46 @@ def main():
     print(f"{len(frames_out)} frames -> {fd}" + (f"; field tags redrawn {tags_drawn} times ({len(tag_plan)} tags in view)" if tag_plan else ""))
 
     if a.video and frames_out:
-        out = fd / "frames.mp4"
-        first = str(min(int(q.stem.split("_")[1]) for q in fd.glob("field_[0-9]*.png")))     # a trial may not start at frame 0
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(int(round(job["fps"]))), "-start_number", first, "-i",
-                        str(fd / "field_%05d.png"), "-c:v", "libx264", "-crf", "23", "-pix_fmt", "yuv420p", str(out)],
-                       check=True)
-        print("video", out, f"{out.stat().st_size / 1e6:.1f} MB")
-        if a.video_width:                                         # a smaller copy, e.g. 1280 for the 720p version of the field view
-            small = fd / f"frames_{a.video_width}w.mp4"
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(int(round(job["fps"]))), "-start_number", first, "-i",
-                            str(fd / "field_%05d.png"), "-vf", f"scale={a.video_width}:-2:flags=area", "-c:v", "libx264",
-                            "-crf", "20", "-pix_fmt", "yuv420p", str(small)], check=True)
-            print("video", small, f"{small.stat().st_size / 1e6:.1f} MB")
+        te = time.perf_counter()
+        # the videos are of the field pictures in the folder, from the first one on, as far as they run unbroken: the
+        # same as this run's frames unless older pictures are left there, or this run has a gap
+        fnames = {n for n in os.listdir(fd) if fnmatch.fnmatchcase(n, "field_[0-9]*.png")}
+        first = min(int(Path(n).stem.split("_")[1]) for n in fnames)     # a trial may not start at frame 0
+        run = []
+        while f"field_{first + len(run):05d}.png" in fnames:
+            run.append(first + len(run))
+        if frames_enc and run == done:
+            for e in frames_enc:
+                e.close()
+                print("video", e.path, f"{e.path.stat().st_size / 1e6:.1f} MB")
+        else:
+            for e in frames_enc:
+                e.abandon()
+            print("the final folder's field pictures are not just this run's frames: making frames.mp4 from them")
+            out = fd / "frames.mp4"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", fps_i, "-start_number", str(first), "-i",
+                            str(fd / "field_%05d.png"), "-c:v", "libx264", "-crf", "23", "-pix_fmt", "yuv420p", str(out)],
+                           check=True)
+            print("video", out, f"{out.stat().st_size / 1e6:.1f} MB")
+            if a.video_width:                                         # a smaller copy, e.g. 1280 for the 720p version of the field view
+                small = fd / f"frames_{a.video_width}w.mp4"
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", fps_i, "-start_number", str(first), "-i",
+                                str(fd / "field_%05d.png"), "-vf", f"scale={a.video_width}:-2:flags=area", "-c:v", "libx264",
+                                "-crf", "20", "-pix_fmt", "yuv420p", str(small)], check=True)
+                print("video", small, f"{small.stat().st_size / 1e6:.1f} MB")
+        t_main["finish_encoders"] += time.perf_counter() - te
+    elif frames_enc:
+        for e in frames_enc:
+            e.abandon()
+
+    if a.profile:
+        n = max(1, len(done))
+        wall = time.perf_counter() - t_start
+        print(f"profile: {n} frames, {wall:.1f} s wall, {wall / n:.3f} s a frame, {workers} worker(s)")
+        print("  per-frame work, seconds a frame (summed over workers): " +
+              ", ".join(f"{k} {v / n:.3f}" for k, v in sorted(stage.items(), key=lambda kv: -kv[1])))
+        print("  main process, seconds a frame: " + ", ".join(f"{k} {v / n:.3f}" for k, v in t_main.items()) +
+              "; encoder queues full: " + ", ".join(f"{e.path.name} {e.waited / n:.3f}" for e in broadcast_enc + frames_enc))
 
 
 if __name__ == "__main__":

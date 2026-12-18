@@ -25,22 +25,30 @@ W, H = 1920, 1080
 RED, RED_DARK, RED_DARKER = (234, 27, 35), (130, 14, 20), (110, 12, 16)
 BLUE, BLUE_DARK, BLUE_DARKER = (3, 102, 179), (0, 65, 116), (1, 56, 100)
 INK, WHITE, GREY, YELLOW = (33, 30, 31), (255, 255, 255), (219, 219, 219), (253, 244, 2)
-FONTS = {"bold": ["/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                  "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"],
-         "regular": ["/System/Library/Fonts/Supplemental/Arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                     "/usr/share/fonts/TTF/DejaVuSans.ttf"],
-         "italic": ["/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
-                    "/usr/share/fonts/TTF/DejaVuSans-BoldOblique.ttf"]}
+# The Mac's fonts first (the earlier matches were drawn with them, so the Mac's output stays the same); on Linux,
+# Liberation Sans (Arial's metrics) where installed, else DejaVu Sans (the home PC, SteamOS, has only DejaVu).
+FONTS = {"bold": ["/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+                  "/usr/share/fonts/liberation/LiberationSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                  "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"],
+         "regular": ["/System/Library/Fonts/Supplemental/Arial.ttf",
+                     "/usr/share/fonts/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf"],
+         "italic": ["/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf",
+                    "/usr/share/fonts/liberation/LiberationSans-BoldItalic.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf", "/usr/share/fonts/TTF/DejaVuSans-BoldOblique.ttf"]}
 
 
 # The numbers the pipeline reads off the bar. Its reader matches each digit against shapes cut from real broadcasts,
 # so the digits here have to be the broadcast's shapes, sizes and heights in their cells. Of every font on the Mac,
 # Noto Sans Bold's digits are the nearest to those shapes in the score, clock, shift and fuel cells; in the team
 # cells Noto Sans Medium reads best after video compression (bar_check.py measures it). Arial's 3 and 5 were read as
-# 8 and 6 in the big cells. macOS carries Noto Sans's Latin digits inside its Kannada font file.
-NUM_FONTS = {"num": [("/System/Library/Fonts/NotoSansKannada.ttc", 6), ("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 0),
+# 8 and 6 in the big cells. macOS carries Noto Sans's Latin digits inside its Kannada font file (index 6 Bold, 4
+# Medium); on Linux the same family and styles come as separate files (SteamOS keeps Noto in /usr/share/fonts/noto/).
+NUM_FONTS = {"num": [("/System/Library/Fonts/NotoSansKannada.ttc", 6), ("/usr/share/fonts/noto/NotoSansKannada-Bold.ttf", 0),
+                     ("/usr/share/fonts/noto/NotoSans-Bold.ttf", 0), ("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 0),
                      ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0), ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0)],
-             "team": [("/System/Library/Fonts/NotoSansKannada.ttc", 4), ("/usr/share/fonts/truetype/noto/NotoSans-Medium.ttf", 0),
+             "team": [("/System/Library/Fonts/NotoSansKannada.ttc", 4), ("/usr/share/fonts/noto/NotoSansKannada-Medium.ttf", 0),
+                      ("/usr/share/fonts/noto/NotoSans-Medium.ttf", 0), ("/usr/share/fonts/truetype/noto/NotoSans-Medium.ttf", 0),
                       ("/System/Library/Fonts/Supplemental/Arial.ttf", 0), ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0)]}
 # cell: (font, digit height in pixels, the digits' centre line y). From the reader's own templates: digit height over
 # cell height, and where the digit's middle sits in the cell. The shift cell's "4 / 6" is taller than its countdown.
