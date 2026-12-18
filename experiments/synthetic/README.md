@@ -1175,6 +1175,36 @@ Two things went wrong and were put right:
 
 Assembly on the Mac took 37 to 43 minutes a match when nothing else was reading the NAS.
 
+### Batch of 18 December: one simulated match per event
+
+The owner asked for up to 24 simulated matches. 24 jobs were built, ranked so that each stored event camera gets one
+match first (plan and build record: `data/work/synth_20261212/batch24/PLAN.md`; jobs on the NAS under
+`synthetic_20261212/batch24_jobs/`). Whole matches were rendered on rented RTX 4090s with the recipe of 14 December
+(four parts at once, Baku 0.5.1, OptiX, 8 samples, two-thirds size, both hub views). Measured cost: $1.37 to $1.50 a
+match ($1.37 on average from Vast's own charge lines for a wave of five; $4.47 of credit for a wave of three, about
+$1.49 each), rent, disk and traffic included. Each finished pass of pictures came home as one tar in four pieces,
+md5-checked on the NAS, and was unpacked with every picture checked against the machine's list. Finishing ran on the
+Mac's external disk with `finish.py --workers 4`, about 4.5 minutes a match.
+
+Published so far (all four videos of each on the share bucket and in `VIDEOS.md`):
+
+| Job | Match, camera | Frames | Robot shots | Scored | Missed | Passes | Human-player throws (into a hub) | Render, scene build included |
+|---|---|---|---|---|---|---|---|---|
+| `bar_qm46_v1` | 2026onbar_qm46, Barrie (side-on), arena backdrop | 4,937 | 788 | 478 | 310 | 0 | 112 (83) | 2 h 45 min |
+| `tor_qm48_v1` | 2026ontor_qm48, Toronto (closer, side-on), arena backdrop | 4,938 | 733 | 419 | 314 | 58 | 48 (42) | 2 h 35 min |
+| `ham_qm47_v2` | 2026onham_qm47, McMaster (side-on, high), gym | 5,000 | 692 | 406 | 286 | 163 | 30 (19) | 2 h 06 min |
+
+Checked by Claude: the bar read by `bar_check.py` every 10th frame with every cell right (494 of 494 for Barrie and
+Toronto, 500 of 500 for McMaster; team numbers all right); all four videos of a match have the same frame count at 30
+frames a second; eight frames of each broadcast video looked at, and its clock read once a second. Known limits:
+Barrie and Toronto use the arena backdrop, though their real venues look different; every hub view uses the Ontario
+championship's hub-camera fit; Barrie's plan has no passes; Barrie's blue fuel counter runs past its target (194 / 100
+at 0:25) because the target changes when the real match's did; McMaster's bar has no shift counter (the real export
+had none) and its clock copies gaps in the real match's clock readings (0:02 for 14 s before the rest of the match
+starts at 2:12, 1:02 held 13 s, 0:48 held 12 s, 0:03 held for the last 3 s). Waterloo qualification 10 was rendered
+too but is not published: its clock freezes for the last 53 s, and it is held back until that is redone. Not
+checked: the pipeline end to end on these matches, `score.py`, and the hub views (still no bumper reads).
+
 ### The recorded data drawn on a real match video (14 December)
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the provincial
