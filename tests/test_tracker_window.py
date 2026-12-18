@@ -1,0 +1,327 @@
+"""The tracker's window (since 18 Dec 2026, experiments 61 and 63): a lead-in of 2 s before the match start, never
+before frame 0, for stitching and slot order only; nothing tracked or launched after the last match frame; tracks.csv
+from the match start. And video.iter_frames numbers frames truthfully when asked to start before the video.
+Run: python data/work/exp23_reader_fast_20261213/scripts/run_tests_nopytest.py tests/test_tracker_window.py"""
+import json
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+
+from frc_vision_scout import config as cfg
+from frc_vision_scout import match_window as MW
+from frc_vision_scout import shots as S
+from frc_vision_scout import track
+from frc_vision_scout import track_appearance as TA
+from frc_vision_scout import video
+
+
+class _Patch:
+    def __init__(self):
+        self.undo = []
+
+    def setattr(self, obj, name, v):
+        self.undo.append((obj, name, getattr(obj, name)))
+        setattr(obj, name, v)
+
+    def close(self):
+        for obj, name, v in reversed(self.undo):
+            setattr(obj, name, v)
+
+
+# ============================================================================ video.iter_frames
+N_VID = 40
+
+
+def _video(path: Path) -> Path:
+    """A small MJPG video whose frame i is a flat grey of level 5 * i (so a frame says which one it is)."""
+    import cv2
+
+    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 30.0, (64, 48))
+    assert w.isOpened()
+    for i in range(N_VID):
+        w.write(np.full((48, 64, 3), 5 * i, np.uint8))
+    w.release()
+    return path
+
+
+def _which(frame) -> int:
+    return int(round(float(frame.mean()) / 5))
+
+
+def _with_video(fn):
+    p = _Patch()
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            vp = _video(Path(td) / "v.avi")
+            p.setattr(video, "video_path", lambda m: vp)
+            p.setattr(video, "video_frame_step", lambda m: 1)
+            p.setattr(video, "match_spec", lambda m: SimpleNamespace(standard=True))
+            return fn()
+    finally:
+        p.close()
+
+
+def test_iter_frames_numbers_frames_truthfully_from_a_negative_start():
+    def run():
+        # the bug of experiment 61: start=-5 decoded frame 0 and called it -5
+        got = [(i, _which(f)) for i, f in video.iter_frames("t", start=-5, stop=6)]
+        assert got == [(k, k) for k in range(6)], got
+        # a positive start seeks as before
+        assert [(i, _which(f)) for i, f in video.iter_frames("t", start=7, stop=10)] == [(7, 7), (8, 8), (9, 9)]
+        # the step keeps its phase from the requested start: start -3, step 2 -> frames -3, -1, 1, 3, ... -> 1, 3, 5
+        assert [i for i, _ in video.iter_frames("t", step=2, start=-3, stop=7)] == [1, 3, 5]
+        assert [i for i, f in video.iter_frames("t", step=2, start=-3, stop=7)] == \
+            [_which(f) for _, f in video.iter_frames("t", step=2, start=-3, stop=7)]
+        # a window wholly before the video yields nothing; stop past the end stops at the last frame
+        assert list(video.iter_frames("t", start=-10, stop=0)) == []
+        assert [i for i, _ in video.iter_frames("t", start=N_VID - 2, stop=N_VID + 50)] == [N_VID - 2, N_VID - 1]
+        assert video.first_frame(-53) == 0 and video.first_frame(0) == 0 and video.first_frame(12) == 12
+    _with_video(run)
+
+
+def test_read_frame_refuses_a_frame_before_the_video():
+    def run():
+        assert _which(video.read_frame("t", 4)) == 4
+        try:
+            video.read_frame("t", -1)
+        except IndexError:
+            return
+        raise AssertionError("read_frame(-1) returned a frame")
+    _with_video(run)
+
+
+# ============================================================================ the window rule
+def test_track_window_lead_in_clamped_and_end_at_the_last_match_frame():
+    ev = {"match_start": 100, "match_end": 5000}
+    f_lo, f_end, log = track.track_window(ev, 6000)
+    assert (f_lo, f_end) == (40, 4999) and log["lead_in_frames"] == 60 and log["first_written_frame"] == 100
+    # lead-in clamped at the first video frame (experiment 61: 141 published matches start under 60 frames in)
+    for ms, lo in ((59, 0), (15, 0), (0, 0), (-10, 0), (60, 0), (61, 1)):
+        f_lo, f_end, log = track.track_window({"match_start": ms, "match_end": ms + 4900}, 6000)
+        assert f_lo == lo and f_lo >= 0, (ms, f_lo)
+        assert log["first_written_frame"] == max(ms, 0) and log["lead_in_frames"] == ms - lo
+    # the end is match_window.py's last frame (the export's cut), also when the video ends before the buzzer
+    for me, n in ((5000, 6000), (5000, 5000), (5000, 4800), (5000, None)):
+        f_end = track.track_window({"match_start": 100, "match_end": me}, n)[1]
+        win = MW.match_window({"match_start": 100, "match_end": me}, n or me)[0]
+        assert f_end == win["last_frame"] == min(me, n or me) - 1, (me, n, f_end)
+    # no window: a clear error, not a negative range
+    try:
+        track.track_window({"match_start": 5000, "match_end": 100}, 6000)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("an end before the start was accepted")
+
+
+def test_appearance_cache_decoded_from_before_frame_0_is_recomputed():
+    """A cache written with the old negative lead-in (range starting below 0) holds features cut from the wrong
+    frames: it is not reused even when its range covers the new window."""
+    p = _Patch()
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            p.setattr(cfg, "WORK_DIR", td / "work")
+            m = "t"
+            det = pd.DataFrame({"det_id": [0, 1], "frame": [0, 2], "conf": [0.9, 0.9], "x0": [10.0, 10.0],
+                                "y0": [10.0, 10.0], "x1": [40.0, 40.0], "y1": [40.0, 40.0],
+                                "bx": [25.0, 25.0], "by": [35.0, 35.0]})
+            p.setattr(TA, "load_detections", lambda mid: det.copy())
+            decoded = []
+
+            def frames(mid, start=0, stop=None, step=1):
+                decoded.append((start, stop))
+                rng = np.random.default_rng(1)
+                for i in range(max(0, start), stop):
+                    yield i, rng.integers(0, 255, (48, 64, 3), dtype=np.uint8)
+            p.setattr(TA, "iter_frames", frames)
+            path = cfg.work_dir(m, "track") / "appearance.npz"
+            keys = np.array([[0, 250, 350], [2, 250, 350]], np.int64)
+            F = np.ones((2, 42), np.float32)
+            np.savez_compressed(path, keys=keys, feat=F, range=np.array([-45, 100]), version=TA.FEATURE_VERSION)
+            assert TA.cache_misnumbered([-45, 100]) and not TA.cache_misnumbered([0, 100])
+            TA.load_or_compute_features(m, det, 0, 10)
+            assert decoded == [(0, 11)], decoded          # recomputed from frame 0
+            z = np.load(path)
+            assert list(z["range"]) == [0, 10]
+            # a cache that starts at or after frame 0 and covers the window is reused (no decode)
+            TA.load_or_compute_features(m, det, 0, 8)
+            assert decoded == [(0, 11)], decoded
+    finally:
+        p.close()
+
+
+# ============================================================================ tracker end to end (synthetic)
+def _camera():
+    import cv2
+
+    from frc_vision_scout.field import Camera
+    C = np.array([8.3, 27.0, 5.5])
+    z = np.array([8.27, 4.03, 0.0]) - C
+    z /= np.linalg.norm(z)
+    x = np.cross(z, [0, 0, 1.0])
+    x /= np.linalg.norm(x)
+    y = np.cross(z, x)
+    R = np.stack([x, y, z])
+    rvec, _ = cv2.Rodrigues(R)
+    return Camera(rvec.ravel(), -R @ C, 2000.0, 2000.0, 960.0, 270.0, np.zeros(4))
+
+
+START = {"R1": (13.5, 1.5), "R2": (13.5, 4.0), "R3": (13.5, 6.5), "B1": (3.0, 1.5), "B2": (3.0, 4.0),
+         "B3": (3.0, 6.5)}
+
+
+def _robot_xy(s, f):
+    x0, y0 = START[s]
+    v = 0.01 if s[0] == "B" else -0.01      # m per frame (0.3 m/s), toward the centre
+    return x0 + v * max(0, f), y0
+
+
+def _run_tracker(match_start: int, match_end: int, n_video: int):
+    """track.run on six synthetic robots detected in EVERY video frame (also before the start and after the
+    buzzer); returns (tracks.csv, track_report.json, detection frames handed to the tracker)."""
+    from frc_vision_scout.field import Calibration
+
+    cal = Calibration("t", _camera(), {})
+    rows = []
+    for f in range(n_video):
+        for s in track.SLOTS:
+            x, y = _robot_xy(s, f)
+            (u, v), = cal.field_to_image(np.array([[x, y, track.BUMPER_H]]))
+            rows.append(dict(frame=f, x0=u - 30, y0=v - 50, x1=u + 30, y1=v + 10,
+                             alliance="red" if s[0] == "R" else "blue", conf=0.9, bx=u, by=v))
+    det = pd.DataFrame(rows)
+    seen = {}
+    p = _Patch()
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            m = "testmatch_window"
+            p.setattr(cfg, "OUT_DIR", td / "out")
+            p.setattr(cfg, "WORK_DIR", td / "work")
+            p.setattr(cfg, "DATA_DIR", td / "data")
+            cfg._FPS_CACHE[m] = 30
+            od = cfg.out_dir(m)
+            (od / "overlay_summary.json").write_text(json.dumps({
+                "events": {"match_start": match_start, "auto_end": match_start + 100,
+                           "teleop_start": match_start + 120, "match_end": match_end},
+                "teams": {"red": [11, 12, 13], "blue": [21, 22, 23]}, "frames_total": n_video}))
+            (od / "bumper_reads.json").write_text(json.dumps([]))
+
+            def load(mid):
+                return det.copy()
+            p.setattr(track, "load_detections", load)
+            p.setattr(track, "load_calibration", lambda mid: cal)
+            orig = track.prepare_detections
+
+            def prep(mid, f_lo, f_hi, *a, **k):
+                seen["window"] = (f_lo, f_hi)
+                return orig(mid, f_lo, f_hi, *a, **k)
+            p.setattr(track, "prepare_detections", prep)
+            from frc_vision_scout import track_report
+            # the verification report needs a real match (eval labels, appearance); not what is tested here
+            p.setattr(track_report, "verify", lambda *a, **k: {"identity": {}})
+            track.run(m, use_appearance=False, sheet=False, auto_identity=False, position_offset=0.0)
+            tr = pd.read_csv(od / "tracks.csv")
+            rep = json.loads((od / "track_report.json").read_text())
+            return tr, rep, seen
+    finally:
+        p.close()
+        cfg._FPS_CACHE.pop("testmatch_window", None)
+
+
+def test_tracker_writes_the_match_only_with_a_lead_in_inside_the_video():
+    ms, me, n = 100, 400, 520          # detections run 120 frames past the buzzer (people walking on, frozen robots)
+    tr, rep, seen = _run_tracker(ms, me, n)
+    assert seen["window"] == (40, me - 1)                  # 2 s lead-in for stitching; nothing after the buzzer
+    assert tr.frame.min() == ms and tr.frame.max() == me - 1   # records start at the match start, end at the buzzer
+    assert (tr.groupby("frame").size() == 6).all() and tr.frame.nunique() == me - ms
+    win = rep["pipeline_log"]["track_window"]
+    assert win["rule"] == MW.RULE and win["first_tracked_frame"] == 40 and win["last_tracked_frame"] == me - 1
+    assert rep["pipeline_log"]["end_frame"] == me - 1
+    # slot order from the start positions: far side first
+    first = tr[tr.frame == ms].set_index("slot")
+    assert first.loc["R1", "y_m"] < first.loc["R2", "y_m"] < first.loc["R3", "y_m"]
+
+
+def test_tracker_lead_in_clamped_when_the_video_starts_late():
+    for ms in (15, -10):               # 0.5 s into the video (like 2026oncmp2_qm85), and before the video
+        me, n = ms + 300, ms + 420
+        tr, rep, seen = _run_tracker(ms, me, n)
+        assert seen["window"] == (0, me - 1), (ms, seen)
+        assert tr.frame.min() == max(ms, 0) and tr.frame.max() == me - 1, ms
+        assert rep["pipeline_log"]["track_window"]["lead_in_frames"] == ms - 0
+
+
+# ============================================================================ shots: nothing launched after the buzzer
+def _launch_row(lf, slot):
+    return dict(launch_frame=lf, t=lf / 30.0, slot=slot, team=None, alliance="", u0=1.0, v0=2.0, target="own_hub",
+                end_frame=lf + 30, u1=3.0, v1=4.0, n_points=8, conf=0.5, land_zone="", candidates=slot,
+                best_slot=slot, unassigned_reason="", dchi2=9.0, hub_margin=20.0, rms_px=1.0, first_frame=lf + 4,
+                parts=1, launch_x=0.0, launch_y=0.0, launch_z=0.5, vx=1.0, vy=0.0, vz=5.0, speed_mps=5.1,
+                apex_m=2.0, hub_dist_m=np.nan, land_x=8.0, land_y=4.0, extrap_s=0.0, launcher_status="detected",
+                launcher_coast_frames=0, stream_px=np.nan, dupes=0)
+
+
+def test_no_launch_after_the_last_match_frame_and_balls_in_flight_are_followed():
+    ms, me, n = 100, 400, 700
+    tracks = pd.DataFrame([dict(frame=f, t=f / 30.0, slot=s, team=11 + i, alliance="red" if s[0] == "R" else "blue",
+                                x_m=START[s][0], y_m=START[s][1], status="detected")
+                           for f in range(ms, me) for i, s in enumerate(track.SLOTS)])
+    tracks["team"] = tracks["team"].astype("Int64")
+    flights = [_launch_row(me - 40, "B1"), _launch_row(me - 2, "R1"),   # in the match (the second lands after it)
+               _launch_row(me, "R2"), _launch_row(me + 3, "B2")]       # launched at or after the buzzer
+    seen = {}
+    p = _Patch()
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            m = "testmatch_shots_window"
+            p.setattr(cfg, "OUT_DIR", td / "out")
+            cfg._FPS_CACHE[m] = 30
+            (cfg.out_dir(m) / "overlay_summary.json").write_text(json.dumps({
+                "events": {"match_start": ms, "auto_end": ms + 100, "teleop_start": ms + 120, "match_end": me},
+                "frames_total": n}))
+            p.setattr(S, "load_calibration", lambda mid: None)
+            p.setattr(S, "RayModel", lambda cal: None)
+            p.setattr(S, "load_tracks", lambda mid: tracks.copy())
+
+            def extract(mid, f_start, f_stop, rm, rob, verbose=True):
+                seen.update(f_start=f_start, f_stop=f_stop, tail=rob.tail,
+                            in_range=[rob.in_range(f) for f in (ms, me - 1, me + 20, f_stop - 1, f_stop)])
+                return [], {}
+            p.setattr(S, "extract", extract)
+            p.setattr(S, "merge_fragments", lambda frags, rm, rob, cal: [dict(r) for r in flights])
+            p.setattr(S.FAST, "enabled", lambda opt: False)
+            p.setattr(S, "classify", lambda fl, rob, rm, hf=None: fl)
+            p.setattr(S, "resolve_by_stream", lambda fl, rows, cal: None)
+            L, stats = S.detect_launches(m, verbose=False)
+    finally:
+        p.close()
+        cfg._FPS_CACHE.pop("testmatch_shots_window", None)
+    tail = int(round(S.FLIGHT_TAIL_S * 30))
+    # the ball stream runs past the last tracked frame so balls in flight at the buzzer are still seen
+    assert seen["f_start"] == ms and seen["f_stop"] == me + tail and seen["tail"] == tail
+    assert seen["in_range"] == [True, True, True, True, False]
+    # launches after the last match frame (me - 1) are not recorded; the in-match ones keep their robot
+    assert list(L.launch_frame) == [me - 40, me - 2] and list(L.slot) == ["B1", "R1"]
+    assert stats["match_window"] == {"last_match_frame": me - 1, "after_buzzer_launches_dropped": 2,
+                                     "after_buzzer_attributed_dropped": 2}   # inside DISABLED_SLACK: still credited
+    # the same cut as the export: match_window keeps exactly these launch frames
+    win = MW.match_window({"match_start": ms, "match_end": me}, n)[0]
+    assert all(win["first_frame"] <= f <= win["last_frame"] for f in L.launch_frame)
+    assert not any(win["first_frame"] <= r["launch_frame"] <= win["last_frame"] for r in flights[2:])
+
+
+def test_robot_table_tail_only_widens_where_ball_tracklets_may_start():
+    tracks = pd.DataFrame([dict(frame=f, slot=s, team=1, alliance="red", x_m=1.0 + f, y_m=2.0, status="detected")
+                           for f in range(10, 20) for s in track.SLOTS])
+    rob = S.RobotTable(tracks)
+    assert rob.tail == 0 and rob.in_range(19) and not rob.in_range(20)
+    rob.tail = 5
+    assert rob.in_range(24) and not rob.in_range(25) and not rob.in_range(9)
+    # robot positions after the last tracked frame are held there
+    assert rob.xy_fn("R1")(np.array([19, 23]))[:, 0].tolist() == [20.0, 20.0]

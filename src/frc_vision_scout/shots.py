@@ -8,6 +8,9 @@ Writes into data/out/<match>/:
   shooting.csv        six rows per frame (every frame of tracks.csv): shooting flag and rates per robot
   shots_summary.csv   per robot x period (auto, teleop shifts 1-6): seconds shooting, launches by target, rate
   shots_report.json   parameters, verification numbers, runtime, peak memory
+Launches are recorded for the match only: none whose launch frame is after the last match frame (FLIGHT_TAIL_S;
+match_window.py's rule, the same cut as the dashboard export). Balls launched before the buzzer are followed in
+flight past it, so the fuel stage still has the evidence for the score bar's last counts.
 API: load_launches(match_id), load_shooting(match_id)
 
 Method (classical image processing, no learning; the video is streamed once):
@@ -61,7 +64,7 @@ from .field import load_calibration, zone_of
 from . import shots_fastfit as FAST
 from .shots_detect import Linker, detect_blobs
 from .shots_fit import BALL_R, FL_MAX, RayModel, crossing_time, fit_anchored, fit_floor, fit_free, trajectory
-from .track import load_tracks
+from .track import load_tracks, track_window, video_frames
 
 SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
 # Human players throw fuel too (seen in qm31: in auto, arcs into each hub start at the outpost corner,
@@ -80,6 +83,12 @@ HUBX_VZ_MAX = 2.0
 # robots are disabled between auto and teleop and after the match: launches fitted there (beyond a few
 # frames of timing slack) are not robot launches (unassigned_reason 'robots_disabled')
 DISABLED_SLACK = 6
+# match window (since 18 Dec 2026, experiment 63): no launch is recorded whose launch frame is after the last match
+# frame (match_window.py's rule, the same cut the dashboard export makes). The tracks end there too (track.py), so the
+# ball stream runs on FLIGHT_TAIL_S past the last tracked frame: balls launched before the buzzer are still followed
+# in flight and fitted (a robot's position after its last tracked frame is held there, as RobotTable.idx clips), and
+# the score bar's own count of them is unchanged. Launches fitted after the last match frame are dropped.
+FLIGHT_TAIL_S = 5.0
 MIN_PTS = 5                 # tracklet length to be fitted
 # flight acceptance
 ACC_RMS = 3.0               # px, robot-anchored fit
@@ -128,6 +137,7 @@ class RobotTable:
     def __init__(self, tracks: pd.DataFrame):
         self.f0 = int(tracks.frame.min())
         self.f1 = int(tracks.frame.max())
+        self.tail = 0   # frames after f1 in which a ball tracklet may still start (detect_launches' flight tail)
         self.xy, self.det, self.team, self.alliance, self.age = {}, {}, {}, {}, {}
         for s in SLOTS:
             d = tracks[tracks.slot == s].sort_values("frame")
@@ -177,7 +187,7 @@ class RobotTable:
         return g
 
     def in_range(self, f):
-        return self.f0 <= f <= self.f1
+        return self.f0 <= f <= self.f1 + self.tail
 
 
 # ============================================================================ tracklets -> fits
@@ -757,9 +767,19 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
     rm = RayModel(cal)
     tracks = load_tracks(match_id)
     rob = RobotTable(tracks)
+    ev = json.loads((out_dir(match_id) / "overlay_summary.json").read_text())["events"]
+    n_video = video_frames(match_id)
+    last = track_window(ev, n_video)[1]   # the last match frame (match_window.py)
     f_start = rob.f0 if f_start is None else f_start
-    f_stop = rob.f1 + 1 if f_stop is None else f_stop
+    if f_stop is None:
+        f_stop = rob.f1 + 1
+        if rob.f1 <= last:   # tracks end at the buzzer (track.py): follow balls already in flight
+            f_stop += int(round(FLIGHT_TAIL_S * cfg.FPS))
+            if n_video:
+                f_stop = max(rob.f1 + 1, min(f_stop, n_video))
+            rob.tail = f_stop - 1 - rob.f1
     frags, stats = extract(match_id, f_start, f_stop, rm, rob, verbose)
+    stats["stream_frames"] = [int(f_start), int(f_stop - 1)]
     flights = merge_fragments(frags, rm, rob, cal)
     stats["fragments"] = len(frags)
     stats["flights"] = len(flights)
@@ -771,7 +791,6 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
     for r in rows:
         r["stream_px"] = np.nan
     resolve_by_stream(flights, rows, cal)
-    ev = json.loads((out_dir(match_id) / "overlay_summary.json").read_text())["events"]
     off = [(ev["auto_end"] + DISABLED_SLACK, ev["teleop_start"] - 1), (ev["match_end"] + DISABLED_SLACK, 10 ** 9)]
     for r in rows:
         r.setdefault("dupes", 0)
@@ -786,6 +805,10 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
     L["team"] = L["team"].astype("Int64")
     L = L.sort_values(["launch_frame", "first_frame", "u0", "v0"]).reset_index(drop=True)
     L = own_zone_rule(L, rob)
+    late = L.launch_frame > last
+    stats["match_window"] = {"last_match_frame": int(last), "after_buzzer_launches_dropped": int(late.sum()),
+                             "after_buzzer_attributed_dropped": int((late & (L.slot.fillna("") != "")).sum())}
+    L = L[~late].reset_index(drop=True)
     return L, stats
 
 
