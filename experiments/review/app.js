@@ -13,7 +13,7 @@
 "use strict";
 
 (function () {
-  const PAGE_VERSION = "exp57-review-2026-12-18f";
+  const PAGE_VERSION = "exp57-review-2026-12-18g";
   const LS_ANSWERS = "robotIdReview.answers.v1";
   const LS_MARKS = "robotIdReview.marks.v1";
   const LS_POS = "robotIdReview.position.v1";
@@ -23,7 +23,8 @@
   const LEGACY_NOTE_VERSIONS = new Set(["exp57-review-2026-12-18", "exp57-review-2026-12-18b"]);
 
   const S = {
-    cases: [],
+    cases: [],              // queue cases (order 1..queueN) first, then the set-aside ones
+    queueN: 0,              // cases in the queue: set-aside cases are not stepped through or counted (version g)
     byId: new Map(),
     otherLocal: { answers: {}, marks: {} },   // this device's copies for cases the page no longer has (never shown, never sent)
     teams: new Map(),
@@ -248,10 +249,33 @@
     return !!(x && x.auto && x.auto.hide === true) && !markOf(c.id, x.frame);
   }
 
-  /* the software found no robot in any photo of the case (owner marks not counted) */
-  function softAll(c) {
-    const cr = c.crops || [];
-    return cr.length > 0 && cr.every((x) => x.auto && x.auto.hide === true);
+  /* set aside by software (cases.json set_aside, version g): nothing to judge, so out of the queue; still listed and answerable */
+  function aside(c) {
+    return !!(c && c.set_aside);
+  }
+
+  function asideText(c) {
+    const t = c && c.set_aside && c.set_aside.text;
+    return typeof t === "string" && t ? t : "nothing to judge";
+  }
+
+  /* the queue case one step from case index i (dir -1 or +1), or -1; from a set-aside case, steps are taken from
+     the queue case that followed it (Skip goes there, Back to the one before it) */
+  function stepFrom(i, dir) {
+    let k = i;
+    const c = S.cases[i];
+    if (aside(c)) {
+      const r = c.set_aside.resume_id ? S.cases.findIndex((x) => x.id === c.set_aside.resume_id && !aside(x)) : -1;
+      if (r >= 0) {
+        if (dir > 0) return r;
+        k = r;
+      } else {
+        k = S.queueN;   // nothing followed it: Back goes to the last queue case, Skip has nowhere to go
+        if (dir > 0) return -1;
+      }
+    }
+    for (let j = k + dir; j >= 0 && j < S.cases.length; j += dir) if (!aside(S.cases[j])) return j;
+    return -1;
   }
 
   /* "1 no robot · 1 can't tell" (empty when no photo is marked) */
@@ -566,11 +590,18 @@
     goTo(i >= 0 ? i : S.idx);
   }
 
+  /* the next unanswered queue case after index from (set-aside cases are never landed on) */
   function nextUnanswered(from) {
     const n = S.cases.length;
+    if (!n) return -1;
+    let start = from;
+    if (aside(S.cases[from])) {
+      const r = stepFrom(from, 1);
+      start = r >= 0 ? r - 1 : from;
+    }
     for (let k = 1; k <= n; k++) {
-      const i = (from + k) % n;
-      if (!S.answers.has(S.cases[i].id)) return i;
+      const i = (((start + k) % n) + n) % n;
+      if (!aside(S.cases[i]) && !S.answers.has(S.cases[i].id)) return i;
     }
     return -1;
   }
@@ -605,6 +636,7 @@
   }
 
   function groupLabel(g) {
+    if (g === "set_aside") return "Set aside: nothing to judge (software)";
     if (g === "unsettled") return "No agent could settle these";
     return "A Claude agent judged these from stills (shown after you answer)";
   }
@@ -806,8 +838,8 @@
       $(id).classList.toggle("chosen", chosen);
       $(id).setAttribute("aria-pressed", chosen ? "true" : "false");
     }
-    $("btn-back").disabled = S.idx === 0;
-    $("btn-skip").disabled = S.idx >= S.cases.length - 1;
+    $("btn-back").disabled = stepFrom(S.idx, -1) < 0;
+    $("btn-skip").disabled = stepFrom(S.idx, 1) < 0;
     syncBarHeight();
   }
 
@@ -819,13 +851,19 @@
     if (!c) return;
     lsSet(LS_POS, c.id);
     const ans = S.answers.get(c.id) || null;
-    $("top-pos").textContent = "Case " + c.order + " of " + S.cases.length;
+    $("top-pos").textContent = aside(c) ? "Set aside" : "Case " + c.order + " of " + S.queueN;
 
     if (S.ui.allDone) {
       S.ui.allDone = false;
       root.appendChild(el("div", { class: "panel done-box" },
         el("h2", { text: "Every case has an answer" }),
         el("p", { text: "You can still go back through any case, change an answer, or copy your answers from the list." })));
+    }
+
+    if (aside(c)) {
+      root.appendChild(el("p", { class: "panel aside-note" },
+        "Set aside by software: " + asideText(c) + ". It is not in the " + S.queueN +
+        " cases you step through and not counted; you can still answer it here."));
     }
 
     const grid = el("div", { class: "case-grid" });
@@ -1045,7 +1083,7 @@
     const c = S.cases[S.idx];
     if (!c || S.view !== "case") return;
     S.ui.commentCase = c.id;
-    $("sheet-title").textContent = "Comment on case " + c.order;
+    $("sheet-title").textContent = aside(c) ? "Comment on this set-aside case" : "Comment on case " + c.order;
     const ta = $("comment-input");
     ta.value = commentFor(c.id);
     fillCommentCount();
@@ -1169,7 +1207,6 @@
     if (f.state === "unanswered" && d) return false;
     if (f.state === "answered" && !d) return false;
     if (f.state === "marked" && !hasMarks(c.id)) return false;
-    if (f.state === "softall" && !softAll(c)) return false;
     if (f.event && c.event !== f.event) return false;
     if (f.match && c.match !== f.match) return false;
     if (f.answer) {
@@ -1186,23 +1223,26 @@
     const list = $("case-list");
     list.textContent = "";
     const shown = S.cases.filter(passes);
-    $("list-count").textContent = shown.length + " of " + S.cases.length + " cases shown";
+    const qShown = shown.filter((c) => !aside(c)).length, aShown = shown.length - qShown;
+    $("list-count").textContent = qShown + " of " + S.queueN + " cases shown" + (aShown ? " · " + aShown + " set aside" : "");
     let group = null;
     const counts = {};
-    for (const c of shown) counts[c.group] = (counts[c.group] || 0) + 1;
+    const groupOf = (c) => (aside(c) ? "set_aside" : c.group);
+    for (const c of shown) counts[groupOf(c)] = (counts[groupOf(c)] || 0) + 1;
     for (const c of shown) {
-      if (c.group !== group) {
-        group = c.group;
+      if (groupOf(c) !== group) {
+        group = groupOf(c);
         list.appendChild(el("div", { class: "group-head" }, groupLabel(group) + " ", el("small", { text: "(" + counts[group] + ")" })));
       }
       const d = S.answers.get(c.id);
       const st = d ? statusLabel(c.id) : null;
       const row = el("button", { type: "button", class: "case-row" + (S.cases[S.idx] === c ? " current" : "") },
-        el("span", { class: "case-row-num", text: String(c.order) }),
+        el("span", { class: "case-row-num", text: aside(c) ? "\u2013" : String(c.order) }),
         el("span", { class: "case-row-main" },
           el("div", { class: "case-row-title", text: (c.event === "2026dal" ? "Daly " : "Ontario ") + c.match_label + " · " + c.alliance + " " + c.slot }),
           el("div", { class: "case-row-sub", text: fmtS(c.seconds) + " s · bumper reader " + c.bumper_team +
-            " · visual matcher " + (c.visual_team === null ? "unnamed" : c.visual_team) })),
+            " · visual matcher " + (c.visual_team === null ? "unnamed" : c.visual_team) }),
+          aside(c) ? el("div", { class: "case-row-sub aside-reason", text: "Set aside: " + asideText(c) }) : null),
         el("span", { class: "case-row-ans" + (d ? "" : " none") },
           d ? answerLabel(d) : "Unanswered",
           d && st && st.cls === "bad" ? el("div", { class: "case-row-sub", text: st.text }) : null,
@@ -1266,9 +1306,9 @@
   }
 
   function renderProgress() {
-    const n = S.cases.length;
+    const n = S.queueN;
     let a = 0;
-    for (const c of S.cases) if (S.answers.has(c.id)) a++;
+    for (const c of S.cases) if (!aside(c) && S.answers.has(c.id)) a++;
     $("progress-text").textContent = a + " of " + n + " answered";
     $("progress-fill").style.width = n ? (100 * a / n).toFixed(1) + "%" : "0";
     $("btn-undo").disabled = S.undo.length === 0;
@@ -1295,7 +1335,7 @@
 
   function showToast(c, d) {
     S.ui.toastCase = c.id;
-    S.ui.toastText = "Case " + c.order + ": " + answerLabel(d);
+    S.ui.toastText = (aside(c) ? "Set-aside case" : "Case " + c.order) + ": " + answerLabel(d);
     fillToast(c.id);
     $("toast").hidden = false;
     clearTimeout(toastTimer);
@@ -1320,6 +1360,12 @@
   }
 
   /* ------------------------------------------------------------------ navigation */
+
+  /* Back and Skip: the previous or next queue case, passing over set-aside ones */
+  function step(dir) {
+    const j = stepFrom(S.idx, dir);
+    if (j >= 0) goTo(j);
+  }
 
   function goTo(i) {
     if (!S.cases.length) return;
@@ -1420,8 +1466,8 @@
       if (t !== undefined) answerCurrent("team", t);
     } else if (e.key === "c") answerCurrent("cannot_tell", null);
     else if (e.key === "x") answerCurrent("not_a_robot", null);
-    else if (e.key === "ArrowLeft") goTo(S.idx - 1);
-    else if (e.key === "ArrowRight") goTo(S.idx + 1);
+    else if (e.key === "ArrowLeft") step(-1);
+    else if (e.key === "ArrowRight") step(1);
     else if (e.key === "u") undoLast();
   }
 
@@ -1437,8 +1483,8 @@
     $("btn-list").addEventListener("click", () => showView(S.view === "case" ? "list" : "case"));
     $("btn-undo").addEventListener("click", undoLast);
     $("toast-undo").addEventListener("click", undoLast);
-    $("btn-back").addEventListener("click", () => goTo(S.idx - 1));
-    $("btn-skip").addEventListener("click", () => goTo(S.idx + 1));
+    $("btn-back").addEventListener("click", () => step(-1));
+    $("btn-skip").addEventListener("click", () => step(1));
     $("btn-cannot").addEventListener("click", () => answerCurrent("cannot_tell", null));
     $("btn-notrobot").addEventListener("click", () => answerCurrent("not_a_robot", null));
     if (typeof ResizeObserver === "function") new ResizeObserver(syncBarHeight).observe($("answerbar"));
@@ -1471,7 +1517,9 @@
       $("progress-text").textContent = "Not loaded";
       return;
     }
-    S.cases = (Array.isArray(cases) ? cases : []).slice().sort((a, b) => a.order - b.order);
+    const all = (Array.isArray(cases) ? cases : []).slice().sort((a, b) => a.order - b.order);
+    S.cases = all.filter((c) => !aside(c)).concat(all.filter(aside));   // queue first, set-aside last
+    S.queueN = S.cases.filter((c) => !aside(c)).length;
     for (const c of S.cases) S.byId.set(c.id, c);
     for (const t of Array.isArray(teams) ? teams : []) S.teams.set(Number(t.team), t);
     loadLocal();
@@ -1480,8 +1528,9 @@
     fillFilterOptions();
     const pos = lsGet(LS_POS);
     let i = pos ? S.cases.findIndex((c) => c.id === pos) : -1;
+    if (i >= 0 && aside(S.cases[i])) i = stepFrom(i, 1);   // a saved place on a set-aside case moves on, never back
     if (i < 0) {
-      i = S.cases.findIndex((c) => !S.answers.has(c.id));
+      i = S.cases.findIndex((c) => !aside(c) && !S.answers.has(c.id));
       if (i < 0) i = 0;
     }
     S.idx = i;

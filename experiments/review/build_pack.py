@@ -50,6 +50,7 @@ MIN_LIB = 8           # teams with fewer usable library photos get seed crops to
 FIELD_ROWS = 540
 FIELD_W = 1920
 IN_TOL = 0.05        # s: a crop within one analysis frame of the start or end counts as in match time
+MIN_IN_MATCH_S = 1.0  # s: a stretch that crosses the start or the final buzzer needs this much inside the match (page "g")
 
 
 def nas_root() -> str:
@@ -150,6 +151,9 @@ def plan_cases() -> list[dict]:
             if not bool(r.in_match_time):
                 continue                     # match time only (page version "f" on): no stretch outside match time
             cid = f"{m}_{r.slot}_{int(r.frame_start)}"
+            s0, s1 = max(float(r.match_s_start), 0.0), min(float(r.match_s_end), t_end - t_start)
+            if (s0, s1) != (float(r.match_s_start), float(r.match_s_end)) and s1 - s0 < MIN_IN_MATCH_S:
+                continue                     # page "g": under 1 s left once cut at the buzzer (or the start): nothing to judge
             bad = P[(P.slot_a == r.slot) & (P.frame >= r.frame_start) & (P.frame <= r.frame_end)
                     & (P.team_a != P.team_b)
                     & (P.t >= t_start - IN_TOL) & (P.t <= t_end + IN_TOL)].sort_values("frame")   # and no frame outside it
@@ -566,6 +570,21 @@ def attach_auto(out_cases: list[dict], table: str) -> int:
     return n
 
 
+def drop_all_flagged(out_cases: list[dict]) -> list[dict]:
+    """Page "g": a case needs at least one photo the software filter does not flag (crop.auto.hide). Cases whose every
+    photo is flagged are left out and the rest renumbered in the same order. Owner answers are not known here: in the
+    live pack (data/work/exp57.../f4_set_aside.py) such cases the owner already answered or marked stay in the queue."""
+    keep, gone = [], []
+    for c in out_cases:
+        cr = c.get("crops") or []
+        (gone if cr and all((x.get("auto") or {}).get("hide") is True for x in cr) else keep).append(c)
+    for i, c in enumerate(keep):
+        c["order"] = i + 1
+    if gone:
+        print("left out, software found no robot in any photo:", [c["id"] for c in gone], flush=True)
+    return keep
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["plan", "build"])
@@ -616,6 +635,7 @@ def main():
     n_auto = attach_auto(out_cases, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data", "work",
                                                  "exp57_review_ui_20261218", "tables", "photo_filter.csv"))
     print("software photo verdicts attached:", n_auto, flush=True)
+    out_cases = drop_all_flagged(out_cases)
     out_teams = [team_sheet(t, res_seeds, a.out) for t in teams]
     write_lines(f"{a.out}/cases.json", out_cases)
     write_lines(f"{a.out}/teams.json", out_teams)

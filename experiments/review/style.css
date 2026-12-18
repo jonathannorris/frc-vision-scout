@@ -649,6 +649,8 @@ a { color: var(--focus); }
 .case-row-main { min-width: 0; }
 .case-row-title { font-weight: 600; font-size: 0.95rem; overflow-wrap: anywhere; }
 .case-row-sub { font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+.case-row-sub.aside-reason { font-style: italic; }
+.aside-note { margin: 0 0 10px; padding: 10px 12px; font-size: 0.9rem; border-style: dashed; }
 .case-row-ans { font-size: 0.85rem; text-align: right; white-space: nowrap; }
 .case-row-ans.none { color: var(--muted); }
 .case-row-mark { font-size: 0.75rem; color: var(--muted); font-weight: 600; }

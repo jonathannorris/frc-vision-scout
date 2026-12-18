@@ -40,6 +40,10 @@ How cases are made:
 - **Match time only** (page version "f" on, the owner's rule): only rows of exp56 `tables/differences.csv` in match
   time become cases, and photos are chosen only from frames between the start of autonomous and the final buzzer by
   the match clock the pipeline recorded (`meta.json` `events_t` `match_start` and `match_end`, 0.05 s tolerance).
+- **Something to judge** (page version "g" on): a stretch that crosses the start of autonomous or the final buzzer
+  needs at least 1.0 s inside the match (`MIN_IN_MATCH_S`); short stretches wholly inside the match are kept. After
+  the software verdicts are attached, a case whose every photo is flagged (`auto.hide`) is left out and the rest are
+  renumbered (`drop_all_flagged`). The builder does not know the owner's answers; for the live pack see "Set aside".
 - One case per such row. Case id = `<match>_<slot>_<frame_start>`, so a rebuilt page
   keeps saved answers on the same cases.
 - The two sides are paired per frame by field position as exp56's `score56.py` did (its `pairs_<match>.csv.gz`).
@@ -140,9 +144,29 @@ gemini-decision-2 with one fixed question: is an FRC robot, whole or most of one
 - The page leaves a `hide` photo out of the gallery unless the owner marked it; a line under the photos says how many
   are hidden and "Show" brings them back, tagged "Hidden by software" (they can be marked as usual). The photo count
   counts the photos shown; moment numbers in captions stay the original ones.
-- Cases where every photo is hidden keep their place, show "Software found no robot in any photo of this case" with
-  "Show photos", and are listed by the filter "No robot in any photo (software)".
+- Cases where every photo is hidden show "Software found no robot in any photo of this case" with "Show photos". From
+  page version "g" they are set aside unless the owner already answered or marked them (next section).
 - The software's verdict is never written into answers or marks documents and is always labelled as the software's.
+
+## Set aside: nothing to judge (page version "g")
+
+The owner was handed case 66 (Ontario Playoff 9, red R2, 0.7 s) with every photo hidden: the box sat on a drive-team
+member and a referee in front of the field, with the robot behind them. `data/work/exp57_review_ui_20261218/
+f4_set_aside.py` takes such cases out of the queue without a rebuild:
+- A case is set aside when the owner has neither answered nor marked it (newest `owner_snapshots/` pair, read-only
+  copies of the database) and (a) the software flags every photo, or (b) it was cut at the buzzer to under 1.0 s.
+- Result on 18 Dec: 2 set aside, both (a): `2026oncmp2_sf9m1_R2_1459` (was case 66) and `2026oncmp2_qm96_R3_4351`
+  (was case 87). None for (b): the shortest cut stretch is 4.3 s. `2026oncmp2_qm13_B1_792` (all flagged, answered
+  and marked by the owner) stays in the queue. Short stretches that were never cut (26 under 1.0 s) stay too.
+- `cases.json`: the queue is renumbered 1..196 in the same order; set-aside cases follow (197, 198) and carry
+  `"set_aside": {"reason", "text", "old_order", "resume_id"}`, `resume_id` being the queue case that came right after.
+  The previous file is on the NAS as `cases_198_before_set_aside.json`; the run's record is `set_aside_cases.json`.
+- The page never lands on a set-aside case when stepping (answer buttons, Back, Skip, arrow keys) and does not count
+  them in "Case N of M" or the answered count. The list shows them last, under "Set aside: nothing to judge
+  (software)", with the reason on each row; opened from there, the header says "Set aside", a note says why, and the
+  case can be answered as usual. From one, Skip goes to `resume_id` and Back to the queue case before it. A saved place
+  on a set-aside case moves on to `resume_id`.
+- No database document was written, changed or deleted.
 
 ## Testing locally
 

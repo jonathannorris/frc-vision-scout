@@ -58,6 +58,25 @@
     log("seeded documents for removed cases and photos");
   }
 
+  /* ?seed=owner (once): the owner's state from a read-only snapshot, served next to the page as owner_seed.json
+     ({answers: {id: data}, marks: {id: data}}, made from owner_snapshots/ for the test only, never published), with
+     the saved place on the case the owner was looking at (pass it as &pos=<case id>). Version "g" test. */
+  if (new URLSearchParams(location.search).get("seed") === "owner") {
+    const x = new XMLHttpRequest();
+    x.open("GET", "owner_seed.json", false);
+    x.send();
+    const o = JSON.parse(x.responseText);
+    const all = {};
+    for (const [id, d] of Object.entries(o.answers || {})) all["answers/" + id] = d;
+    for (const [id, d] of Object.entries(o.marks || {})) all["marks/" + id] = d;
+    writeAll(all);
+    localStorage.removeItem("robotIdReview.answers.v1");
+    localStorage.removeItem("robotIdReview.marks.v1");
+    const pos = new URLSearchParams(location.search).get("pos");
+    if (pos) localStorage.setItem("robotIdReview.position.v1", pos);
+    log("seeded the owner's snapshot", Object.keys(o.answers || {}).length, "answers", Object.keys(o.marks || {}).length, "marks");
+  }
+
   function snap(id, data) {
     const frozen = data ? Object.freeze(Object.assign({}, data)) : undefined;
     return { id, exists: !!data, data: () => frozen, metadata: { fromCache: false } };

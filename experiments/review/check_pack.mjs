@@ -2,7 +2,11 @@
 // - case ids unique, of the form <match>_<slot>_<frame_start>, and (with a second build) identical in both builds
 // - match time only (page version "f" on): every case in match time, every top photo and field view in match time
 // - order: no agent could settle first, then settled by an agent; a match's cases together inside each group,
-//   longest first
+//   longest first; set-aside cases (page version "g", field set_aside) after the queue, each with a known reason that
+//   holds and a resume_id pointing at a queue case
+// - nothing to judge (page version "g"): a queue case should have a photo the software filter does not flag and, if cut
+//   at the buzzer, at least 1.0 s left; the live pack keeps such cases only when the owner already answered or marked
+//   them, so they are listed here (not failed) for a look
 // - every sheet a case or team points at exists; every cell lies inside its JPEG; JPEG sizes match the JSON
 // - publishing limits: files, total size, largest file
 import fs from "node:fs";
@@ -48,10 +52,24 @@ if (other) {
 // order
 const g = { unsettled: 0, settled_by_agent: 1 };
 const counts = {};
+const allFlagged = (c) => c.crops.length > 0 && c.crops.every((x) => x.auto && x.auto.hide === true);
+const queue = cases.filter((c) => !c.set_aside);
+const aside = cases.filter((c) => c.set_aside);
+const queueIds = new Set(queue.map((c) => c.id));
 for (let i = 0; i < cases.length; i++) {
   const c = cases[i];
-  counts[c.group] = (counts[c.group] || 0) + 1;
   if (c.order !== i + 1) fail("order field " + c.id);
+  if (c.set_aside) {
+    if (i < queue.length) fail("set-aside case inside the queue " + c.id);
+    const r = c.set_aside.reason;
+    if (r === "no_robot_any_photo") { if (!allFlagged(c)) fail("set aside as no robot, but a photo is not flagged " + c.id); }
+    else if (r === "under_1s_after_cut") { if (!(c.stretch_before_cut && c.seconds < 1.0)) fail("set aside as short, but it is not " + c.id); }
+    else fail("unknown set-aside reason " + c.id);
+    if (typeof c.set_aside.text !== "string" || !c.set_aside.text) fail("set-aside text " + c.id);
+    if (c.set_aside.resume_id !== null && !queueIds.has(c.set_aside.resume_id)) fail("resume_id not a queue case " + c.id);
+    continue;
+  }
+  counts[c.group] = (counts[c.group] || 0) + 1;
   if (!c.in_match_time) fail("case outside match time " + c.id);
   if (c.crops.some((x) => x.in_match !== true)) fail("photo outside match time in " + c.id);
   if (c.wide && c.wide.in_match !== true) fail("field view outside match time in " + c.id);
@@ -59,8 +77,13 @@ for (let i = 0; i < cases.length; i++) {
   if (c.group !== want) fail("group " + c.id);
   if (i && g[cases[i - 1].group] > g[c.group]) fail("groups out of order at " + c.id);
 }
+console.log(`queue ${queue.length}, set aside ${aside.length}: ` + aside.map((c) => `${c.id} (${c.set_aside.reason})`).join(", "));
+console.log("queue cases with every photo flagged (allowed only if the owner answered or marked them):",
+  queue.filter(allFlagged).map((c) => c.id).join(", ") || "none");
+console.log("queue cases cut at the buzzer to under 1.0 s (same):",
+  queue.filter((c) => c.stretch_before_cut && c.seconds < 1.0).map((c) => c.id).join(", ") || "none");
 for (const grp of Object.keys(g)) {
-  const cs = cases.filter((c) => c.group === grp);
+  const cs = queue.filter((c) => c.group === grp);
   const seen = new Set();
   let prevMatch = null;
   for (const c of cs) {
