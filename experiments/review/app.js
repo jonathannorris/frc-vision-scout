@@ -4,17 +4,22 @@
  * "Which team is this robot?", and the reference photos of the alliance's three teams.
  *
  * Saving: one db document per case, "answers/<case id>", written only when the owner taps an answer (or undoes
- * one). Every answer is mirrored into localStorage, which is the store when the db is not available.
+ * one). A second document per case, "marks/<case id>", holds the crops the owner marked "no robot" and the
+ * owner's comment; it is written when a mark or the comment changes and deleted when both are empty.
+ * Both are mirrored into localStorage, which is the store when the db is not available.
  * Nothing is ever written on load. All stored and loaded values are shown with textContent.
  */
 "use strict";
 
 (function () {
-  const PAGE_VERSION = "exp57-review-2026-12-18b";
+  const PAGE_VERSION = "exp57-review-2026-12-18c";
   const LS_ANSWERS = "robotIdReview.answers.v1";
+  const LS_MARKS = "robotIdReview.marks.v1";
   const LS_POS = "robotIdReview.position.v1";
   const LOAD_LIMIT_MS = 10000;
   const KINDS = ["team", "cannot_tell", "not_a_robot"];
+  /* answers from these page versions kept the comment only in "note"; it is shown as the comment until edited */
+  const LEGACY_NOTE_VERSIONS = new Set(["exp57-review-2026-12-18", "exp57-review-2026-12-18b"]);
 
   const S = {
     cases: [],
@@ -22,13 +27,16 @@
     teams: new Map(),
     answers: new Map(),     // case id -> answer document
     status: new Map(),      // case id -> "saved" | "saving" | "device" | "error"
+    marks: new Map(),       // case id -> marks document (only cases with a mark or a comment)
+    mstatus: new Map(),     // case id -> status of its marks document, same values as status
     sessionTaps: new Set(), // case ids tapped this visit before the db was ready (written once it loads)
+    mSessionTaps: new Set(),// the same for marks and comments
     store: "connecting",    // "connecting" | "loading" | "db" | "device" | "load_failed"
     db: null,
     idx: 0,
     view: "case",
     undo: [],
-    filters: { state: "all", event: "", match: "", answer: "" },
+    filters: { state: "all", event: "", match: "", answer: "" },   // state: all | unanswered | answered | marked
     ui: {},
   };
 
@@ -129,6 +137,80 @@
     return lsSet(LS_ANSWERS, JSON.stringify({ version: 1, saved_at: new Date().toISOString(), answers }));
   }
 
+  /* ------------------------------------------------------------------ marks and comments: validation, local mirror */
+
+  /* the marks document as stored: frames are checked against the case's own crops, positions are recomputed */
+  function buildMarks(c, frames, comment, updatedAt, pageVersion) {
+    const crops = c.crops || [];
+    const set = new Set(frames);
+    const marked = [];
+    crops.forEach((x, i) => { if (set.has(x.frame)) marked.push({ frame: x.frame, moment: i + 1 }); });
+    marked.sort((a, b) => a.frame - b.frame);
+    return {
+      case_id: c.id,
+      match: c.match,
+      alliance: c.alliance,
+      slot: c.slot,
+      no_robot_frames: marked.map((m) => m.frame),
+      no_robot_moments: marked.map((m) => m.moment),
+      crops_total: crops.length,
+      comment: String(comment || "").slice(0, 1000),
+      updated_at: updatedAt,
+      page_version: pageVersion,
+    };
+  }
+
+  function cleanMarks(id, d) {
+    if (!d || typeof d !== "object") return null;
+    const c = S.byId.get(id);
+    if (!c) return null;
+    const frames = Array.isArray(d.no_robot_frames) ? d.no_robot_frames.map(Number).filter(Number.isFinite) : [];
+    const m = buildMarks(c, frames, typeof d.comment === "string" ? d.comment : "",
+      typeof d.updated_at === "string" ? d.updated_at : "", typeof d.page_version === "string" ? d.page_version : "");
+    return m.no_robot_frames.length || m.comment ? m : null;
+  }
+
+  function loadLocalMarks() {
+    const raw = lsGet(LS_MARKS);
+    if (!raw) return;
+    try {
+      const obj = JSON.parse(raw);
+      const a = obj && obj.marks ? obj.marks : {};
+      for (const [id, d] of Object.entries(a)) {
+        const clean = cleanMarks(id, d);
+        if (clean) {
+          S.marks.set(id, clean);
+          S.mstatus.set(id, "device");
+        }
+      }
+    } catch (e) {
+      /* a damaged mirror is ignored, as for answers */
+    }
+  }
+
+  function mirrorMarks() {
+    const marks = {};
+    for (const [id, d] of S.marks) marks[id] = d;
+    return lsSet(LS_MARKS, JSON.stringify({ version: 1, saved_at: new Date().toISOString(), marks }));
+  }
+
+  /* the case's comment: the marks document's, else an older page's answer note (shown only, never copied on load) */
+  function commentFor(id) {
+    const m = S.marks.get(id);
+    if (m) return m.comment;
+    const a = S.answers.get(id);
+    return a && a.note && LEGACY_NOTE_VERSIONS.has(a.page_version) ? a.note : "";
+  }
+
+  function markedFrames(id) {
+    const m = S.marks.get(id);
+    return new Set(m ? m.no_robot_frames : []);
+  }
+
+  function hasMarks(id) {
+    return markedFrames(id).size > 0 || !!commentFor(id);
+  }
+
   /* ------------------------------------------------------------------ db */
 
   function startDb() {
@@ -164,12 +246,14 @@
     const limit = new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error("timed out after 10 s")), LOAD_LIMIT_MS);
     });
-    let q;
-    try { q = S.db.collection("answers").get(); } catch (e) { q = Promise.reject(e); }
-    Promise.race([q, limit]).then(
-      (snap) => {
+    let qa, qm;
+    try { qa = S.db.collection("answers").get(); } catch (e) { qa = Promise.reject(e); }
+    try { qm = S.db.collection("marks").get(); } catch (e) { qm = Promise.reject(e); }
+    Promise.race([Promise.all([qa, qm]), limit]).then(
+      ([sa, sm]) => {
         clearTimeout(timer);
-        mergeFromDb(snap && Array.isArray(snap.docs) ? snap.docs : []);
+        mergeFromDb(sa && Array.isArray(sa.docs) ? sa.docs : []);
+        mergeMarksFromDb(sm && Array.isArray(sm.docs) ? sm.docs : []);
         S.store = "db";
         flushSessionTaps();
         renderStore();
@@ -184,13 +268,21 @@
     );
   }
 
-  function mergeFromDb(docs) {
-    const fromDb = new Map();
+  function snapDocs(docs) {
+    const out = [];
     for (const snap of docs) {
       if (!snap || snap.exists !== true) continue;
       let data;
       try { data = snap.data(); } catch (e) { continue; }
       const id = data && typeof data.case_id === "string" ? data.case_id : (snap.id || "");
+      out.push([id, data]);
+    }
+    return out;
+  }
+
+  function mergeFromDb(docs) {
+    const fromDb = new Map();
+    for (const [id, data] of snapDocs(docs)) {
       const clean = cleanAnswer(id, data);
       if (clean) fromDb.set(id, clean);
     }
@@ -210,6 +302,32 @@
     mirrorLocal();
   }
 
+  function sameMarks(a, b) {
+    return a.comment === b.comment && a.no_robot_frames.join(",") === b.no_robot_frames.join(",");
+  }
+
+  function mergeMarksFromDb(docs) {
+    const fromDb = new Map();
+    for (const [id, data] of snapDocs(docs)) {
+      const clean = cleanMarks(id, data);
+      if (clean) fromDb.set(id, clean);
+    }
+    for (const [id, d] of fromDb) {
+      if (S.mSessionTaps.has(id)) continue;
+      const local = S.marks.get(id);
+      if (local && local.updated_at > d.updated_at && !sameMarks(local, d)) {
+        S.mstatus.set(id, "device");
+        continue;
+      }
+      S.marks.set(id, d);
+      S.mstatus.set(id, "saved");
+    }
+    for (const id of S.marks.keys()) {
+      if (!fromDb.has(id) && !S.mSessionTaps.has(id)) S.mstatus.set(id, "device");
+    }
+    mirrorMarks();
+  }
+
   function sameAnswer(a, b) {
     return a.answer_kind === b.answer_kind && a.answer_team === b.answer_team && a.note === b.note;
   }
@@ -221,43 +339,62 @@
       /* an answer tapped and undone before loading finished is simply not written */
     }
     S.sessionTaps.clear();
+    for (const id of S.mSessionTaps) {
+      const m = S.marks.get(id);
+      enqueue(id, m ? { type: "set", doc: m } : { type: "delete" }, "marks");
+    }
+    S.mSessionTaps.clear();
   }
 
   const queues = new Map();   // one write at a time per document; the latest wish wins
 
-  function enqueue(id, op) {
-    let q = queues.get(id);
+  /* kind "answers" (default) or "marks": the collection, and which status map the result goes to */
+  function enqueue(id, op, kind) {
+    kind = kind || "answers";
+    const key = kind + "/" + id;
+    let q = queues.get(key);
     if (!q) {
       q = { busy: false, next: null };
-      queues.set(id, q);
+      queues.set(key, q);
     }
     q.next = op;
-    if (!q.busy) pump(id, q);
+    if (!q.busy) pump(id, kind, q);
   }
 
-  async function pump(id, q) {
+  async function pump(id, kind, q) {
     q.busy = true;
     while (q.next) {
       const op = q.next;
       q.next = null;
-      setStatus(id, "saving");
+      setStatus(id, "saving", kind);
       try {
-        const ref = S.db.doc("answers/" + id);
+        const ref = S.db.doc(kind + "/" + id);
         if (op.type === "set") await ref.set(op.doc);
         else await ref.delete();
-        if (!q.next) setStatus(id, op.type === "set" ? "saved" : null);
+        if (!q.next) setStatus(id, op.type === "set" ? "saved" : null, kind);
       } catch (e) {
-        console.warn("saving", id, "failed:", e && e.message ? e.message : e);
-        if (!q.next) setStatus(id, "error");
+        console.warn("saving", kind, id, "failed:", e && e.message ? e.message : e);
+        if (!q.next) setStatus(id, "error", kind);
       }
     }
     q.busy = false;
   }
 
-  function setStatus(id, st) {
-    if (st) S.status.set(id, st);
-    else S.status.delete(id);
+  function setStatus(id, st, kind) {
+    const map = kind === "marks" ? S.mstatus : S.status;
+    if (st) map.set(id, st);
+    else map.delete(id);
     refreshStatus(id);
+  }
+
+  /* retry a failed write: the document as it stands now, or its deletion */
+  function retry(id, kind) {
+    if (kind === "marks") {
+      const m = S.marks.get(id);
+      enqueue(id, m ? { type: "set", doc: m } : { type: "delete" }, "marks");
+    } else {
+      enqueue(id, { type: "set", doc: S.answers.get(id) });
+    }
   }
 
   /* ------------------------------------------------------------------ answering, undo */
@@ -280,8 +417,6 @@
     const c = S.cases[S.idx];
     if (!c) return;
     const prev = S.answers.get(c.id) || null;
-    const noteEl = S.ui.noteInput;
-    const note = noteEl ? noteEl.value.trim().slice(0, 1000) : (prev ? prev.note : "");
     const doc = {
       case_id: c.id,
       match: c.match,
@@ -291,7 +426,7 @@
       visual_team: c.visual_team,
       answer_kind: kind,
       answer_team: kind === "team" ? Number(team) : null,
-      note,
+      note: commentFor(c.id),          // the case's comment as it stands at the tap
       answered_at: new Date().toISOString(),
       page_version: PAGE_VERSION,
     };
@@ -306,15 +441,37 @@
     }
   }
 
-  function saveNoteOnly() {
-    const c = S.cases[S.idx];
-    const d = c && S.answers.get(c.id);
-    if (!d || !S.ui.noteInput) return;
-    const note = S.ui.noteInput.value.trim().slice(0, 1000);
-    if (note === d.note) return;
-    S.undo.push({ id: c.id, prev: d });
-    applyAnswer(c.id, Object.assign({}, d, { note }));
-    renderCase();
+  /* ------------------------------------------------------------------ marks and comments: changing them */
+
+  function applyMarks(id, doc) {
+    if (doc) S.marks.set(id, doc);
+    else S.marks.delete(id);
+    if (!mirrorMarks()) console.warn("could not keep a copy of the marks on this device");
+    if (S.store === "db") {
+      enqueue(id, doc ? { type: "set", doc } : { type: "delete" }, "marks");
+    } else {
+      if (S.store === "connecting" || S.store === "loading") S.mSessionTaps.add(id);
+      setStatus(id, doc ? "device" : null, "marks");
+    }
+  }
+
+  function changeMarks(c, frames, comment) {
+    const doc = buildMarks(c, [...frames], comment, new Date().toISOString(), PAGE_VERSION);
+    applyMarks(c.id, doc.no_robot_frames.length || doc.comment ? doc : null);
+    refreshMarksUI(c.id);
+  }
+
+  function toggleNoRobot(c, frame) {
+    const frames = markedFrames(c.id);
+    if (frames.has(frame)) frames.delete(frame);
+    else frames.add(frame);
+    changeMarks(c, frames, commentFor(c.id));
+  }
+
+  function saveComment(c, text) {
+    const comment = String(text || "").trim().slice(0, 1000);
+    if (comment === commentFor(c.id) && S.marks.has(c.id) === !!(markedFrames(c.id).size || comment)) return;
+    changeMarks(c, markedFrames(c.id), comment);
   }
 
   function undoLast() {
@@ -345,13 +502,14 @@
     return "Not a robot / bad track";
   }
 
-  function statusLabel(id) {
-    const st = S.status.get(id);
-    if (!S.answers.has(id)) return { text: "", cls: "" };
-    if (st === "saved") return { text: "Saved", cls: "ok" };
+  function statusLabel(id, kind) {
+    const marks = kind === "marks";
+    const st = (marks ? S.mstatus : S.status).get(id);
     if (st === "saving") return { text: "Saving…", cls: "" };
     if (st === "error") return { text: "Not saved", cls: "bad" };
-    if (S.sessionTaps.has(id) && (S.store === "connecting" || S.store === "loading")) {
+    if (!(marks ? S.marks : S.answers).has(id)) return { text: "", cls: "" };
+    if (st === "saved") return { text: "Saved", cls: "ok" };
+    if ((marks ? S.mSessionTaps : S.sessionTaps).has(id) && (S.store === "connecting" || S.store === "loading")) {
       return { text: "On this device, saving once connected", cls: "" };
     }
     return { text: "Only on this device", cls: "bad" };
@@ -399,12 +557,14 @@
 
   /* ------------------------------------------------------------------ zoom */
 
-  const Z = { level: 1, sheet: null, cell: null };
+  const Z = { level: 1, sheet: null, cell: null, mark: null };
 
-  function openZoom(sheet, cell, caption) {
+  /* mark: { c, frame } when the zoomed photo is one of the top crops, so it can be marked "no robot" there too */
+  function openZoom(sheet, cell, caption, mark) {
     Z.sheet = sheet;
     Z.cell = cell;
     Z.level = 1;
+    Z.mark = mark || null;
     $("zoom-caption").textContent = caption || "";
     $("zoom").hidden = false;
     document.body.style.overflow = "hidden";
@@ -412,10 +572,21 @@
     $("zoom-close").focus();
   }
 
+  function fillZoomMark() {
+    const b = $("zoom-norobot");
+    b.hidden = !Z.mark;
+    if (!Z.mark) return;
+    const on = markedFrames(Z.mark.c.id).has(Z.mark.frame);
+    b.textContent = on ? "Marked: no robot" : "No robot";
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.classList.toggle("on", on);
+    $("zoom-stage").classList.toggle("marked", on);
+  }
+
   function drawZoom() {
     const stage = $("zoom-stage");
     stage.textContent = "";
-    const bar = 60;
+    const bar = (document.querySelector(".zoom-bar") || {}).offsetHeight || 60;
     const vw = window.innerWidth, vh = window.innerHeight - bar;
     const aspect = Z.cell.w / Z.cell.h;
     const fit = Math.max(120, Math.min(vw, vh * aspect));
@@ -428,6 +599,7 @@
     });
     stage.appendChild(v);
     $("zoom-toggle").textContent = Z.level > 1 ? "Fit" : "Zoom in";
+    fillZoomMark();
     const sc = $("zoom-scroll");
     requestAnimationFrame(() => {   // start a zoomed view at its centre, where the robot is
       sc.scrollLeft = Math.max(0, (sc.scrollWidth - sc.clientWidth) / 2);
@@ -438,6 +610,7 @@
   function closeZoom() {
     $("zoom").hidden = true;
     $("zoom-stage").textContent = "";
+    Z.mark = null;
     document.body.style.overflow = "";
   }
 
@@ -457,7 +630,11 @@
       const v = visible();
       const first = Math.max(0, Math.min(i, total - v));
       const last = Math.min(total, first + v);
-      return (v > 1 && last > first + 1 ? (first + 1) + "–" + last : String(first + 1)) + " of " + total + (label ? " " + label : "");
+      return (v > 1 && last > first + 1 ? (first + 1) + "–" + last : String(first + 1)) + " of " + total + lab();
+    }
+    function lab() {   // label may be a function, for a count that also shows the "no robot" tally
+      const l = typeof label === "function" ? label() : label;
+      return l ? " " + l : "";
     }
     function index() {
       const kids = strip.querySelectorAll("[data-snap]");
@@ -492,7 +669,8 @@
       strip.scrollTo({ left: k.offsetLeft - strip.firstElementChild.offsetLeft, behavior: "smooth" });
     }
     update();
-    return { prev: () => go(-1), next: () => go(1), update };
+    const refresh = () => { if (countEl) countEl.textContent = text(target === null ? index() : target); };
+    return { prev: () => go(-1), next: () => go(1), update, refresh, index: () => (target === null ? index() : target) };
   }
 
   /* ------------------------------------------------------------------ case view */
@@ -546,7 +724,7 @@
   function renderCase() {
     const root = $("case-view");
     root.textContent = "";
-    S.ui.noteInput = null;
+    S.ui.marksCtx = null;
     const c = S.cases[S.idx];
     if (!c) return;
     lsSet(LS_POS, c.id);
@@ -574,6 +752,8 @@
     if (crops.length) {
       const box = el("div", { class: "crop-box" });
       const strip = el("div", { class: "gallery" });
+      const slides = new Map();   // frame -> its photo wrapper and toggle
+      S.ui.marksCtx = { id: c.id, c, slides, sc: null, commentText: null, marksState: null };
       crops.forEach((x, i) => {
         const cap = el("figcaption", { class: "slide-cap" }, x.in_match ? "match " + fmtS(x.match_s) + " s" : "video " + fmtS(x.video_s) + " s");
         if (!x.in_match) cap.prepend(el("span", { class: "badge badge-small", text: "Outside match time" }), " ");
@@ -583,12 +763,23 @@
           (x.boxes_differ ? " · pink corners: the visual matcher's box at this moment is somewhere else" : "");
         const btn = el("button", { type: "button", class: "cell-btn", "aria-label": "Zoom moment " + (i + 1) },
           cellView(c.sheet, x, "Robot in question, moment " + (i + 1)));
-        btn.addEventListener("click", () => openZoom(c.sheet, x, zoomCap));
-        strip.appendChild(el("figure", { class: "slide", "data-snap": "1" }, btn, cap));
+        btn.addEventListener("click", () => openZoom(c.sheet, x, zoomCap, { c, frame: x.frame }));
+        /* "no robot" for this one photo: does not answer the case, tap again to undo */
+        const toggle = el("button", { type: "button", class: "nr-toggle", "aria-pressed": "false" }, "No robot");
+        toggle.addEventListener("click", () => toggleNoRobot(c, x.frame));
+        const label = el("div", { class: "nr-label", "aria-hidden": "true", text: "No robot in this photo" });
+        const wrap = el("div", { class: "slide-img" }, btn, label, toggle);
+        slides.set(x.frame, { wrap, toggle, moment: i + 1 });
+        strip.appendChild(el("figure", { class: "slide", "data-snap": "1" }, wrap, cap));
       });
       const count = el("span", { class: "crop-count", "aria-live": "polite" });
       box.appendChild(strip);
-      const sc = scroller(strip, count, crops.length, "");
+      const tally = () => {
+        const n = markedFrames(c.id).size;
+        return n ? "· " + n + " marked no robot" : "";
+      };
+      const sc = scroller(strip, count, crops.length, tally);
+      S.ui.marksCtx.sc = sc;
       if (crops.length > 1) {
         box.appendChild(el("button", { type: "button", class: "crop-nav crop-prev", onclick: sc.prev, "aria-label": "Previous moment" }, "‹"));
         box.appendChild(el("button", { type: "button", class: "crop-nav crop-next", onclick: sc.next, "aria-label": "Next moment" }, "›"));
@@ -602,6 +793,18 @@
 
     /* reference photos, directly under the crops */
     grid.appendChild(renderLibrary(c));
+
+    /* the owner's comment, and the saved state of the marks and comment */
+    const commentText = el("p", { class: "comment-text" });
+    const marksState = el("p", { class: "marks-state" });
+    const commentSec = el("section", { class: "comment-block", "aria-label": "Your comment and marks" },
+      el("div", { class: "comment-head" },
+        el("span", { class: "comment-title", text: "Your comment" }),
+        el("button", { type: "button", class: "btn btn-small", onclick: openComment }, "Edit")),
+      commentText, marksState);
+    grid.appendChild(commentSec);
+    if (!S.ui.marksCtx) S.ui.marksCtx = { id: c.id, c, slides: new Map(), sc: null };
+    Object.assign(S.ui.marksCtx, { commentSec, commentText, marksState });
 
     /* everything else, below */
     const details = el("section", { class: "details" });
@@ -644,27 +847,6 @@
         fmtS(Math.max(0, c.video_s_start - 1)) + " s. Its labels show both names, and its panel shows the earlier Claude check." }));
     }
 
-    /* note box */
-    const noteWrap = el("div", { class: "note-box", hidden: !(ans && ans.note) });
-    const noteInput = el("textarea", { id: "note-input", maxlength: "1000", placeholder: "Optional note", "aria-label": "Note for this case" });
-    noteInput.value = ans ? ans.note : "";
-    S.ui.noteInput = noteInput;
-    noteWrap.appendChild(noteInput);
-    noteWrap.appendChild(el("p", { class: "note-hint", text: ans ? "Change the note, then save it. Your answer stays." :
-      "Type the note before you tap an answer: it is saved with it." }));
-    if (ans) {
-      noteWrap.appendChild(el("button", { type: "button", class: "btn btn-small", onclick: saveNoteOnly }, "Save note"));
-    }
-    const noteToggle = el("button", { type: "button", class: "btn btn-small note-toggle", hidden: !!(ans && ans.note) },
-      "Add a note");
-    noteToggle.addEventListener("click", () => {
-      noteWrap.hidden = false;
-      noteToggle.hidden = true;
-      noteInput.focus();
-    });
-    details.appendChild(noteToggle);
-    details.appendChild(noteWrap);
-
     /* answer state, and the earlier agent judgement only after answering */
     const stateLine = el("p", { class: "answer-state", id: "answer-state" });
     details.appendChild(stateLine);
@@ -680,6 +862,91 @@
     }
 
     renderBar(c, ans);
+    refreshMarksUI(c.id);
+  }
+
+  /* marks and comment on the page as they stand now, without re-rendering (the gallery keeps its place) */
+  function refreshMarksUI(id) {
+    const m = S.ui.marksCtx;
+    const c = S.cases[S.idx];
+    if (c && c.id === id) {
+      const n = commentFor(id);
+      $("btn-comment").classList.toggle("has", !!n);
+      $("btn-comment").setAttribute("aria-label", n ? "Comment (this case has one)" : "Comment");
+    }
+    if (m && m.id === id) {
+      const frames = markedFrames(id);
+      for (const [frame, s] of m.slides) {
+        const on = frames.has(frame);
+        s.wrap.classList.toggle("marked", on);
+        s.toggle.textContent = on ? "Undo no robot" : "No robot";
+        s.toggle.setAttribute("aria-pressed", on ? "true" : "false");
+        s.toggle.setAttribute("aria-label", on ? "Moment " + s.moment + " is marked no robot; tap to undo" :
+          "Mark moment " + s.moment + " as no robot in this photo");
+      }
+      if (m.sc) m.sc.refresh();
+      if (m.commentSec) {
+        const text = commentFor(id);
+        m.commentText.textContent = text;
+        m.commentSec.querySelector(".comment-head").hidden = !text;
+        fillMarksState(id);
+      }
+    }
+    if (Z.mark && Z.mark.c.id === id && !$("zoom").hidden) fillZoomMark();
+    if (S.view === "list") renderList();
+    refreshUpload();
+  }
+
+  function fillMarksState(id) {
+    const m = S.ui.marksCtx;
+    if (!m || m.id !== id || !m.marksState) return;
+    const line = m.marksState;
+    line.textContent = "";
+    const st = statusLabel(id, "marks");
+    const nFrames = markedFrames(id).size;
+    m.commentSec.hidden = !commentFor(id) && !nFrames && !st.text;   // nothing to show: no empty box
+    if (!st.text && !nFrames) return;
+    const what = [];
+    if (nFrames) what.push(nFrames + " photo" + (nFrames === 1 ? "" : "s") + " marked no robot");
+    if (S.marks.has(id) && S.marks.get(id).comment) what.push("comment");
+    line.appendChild(document.createTextNode((what.length ? what.join(" and ") : "Marks") + (st.text ? " · " : "")));
+    if (st.text) line.appendChild(el("span", { class: st.cls, text: st.text }));
+    if (S.mstatus.get(id) === "error") {
+      line.appendChild(document.createTextNode(" "));
+      line.appendChild(el("button", { type: "button", class: "btn btn-small", onclick: () => retry(id, "marks") }, "Try again"));
+    }
+  }
+
+  /* ------------------------------------------------------------------ comment sheet */
+
+  function openComment() {
+    const c = S.cases[S.idx];
+    if (!c || S.view !== "case") return;
+    S.ui.commentCase = c.id;
+    $("sheet-title").textContent = "Comment on case " + c.order;
+    const ta = $("comment-input");
+    ta.value = commentFor(c.id);
+    fillCommentCount();
+    $("sheet").hidden = false;
+    document.body.style.overflow = "hidden";
+    ta.focus();
+  }
+
+  function fillCommentCount() {
+    $("comment-count").textContent = $("comment-input").value.length + " / 1000";
+  }
+
+  function closeComment() {
+    $("sheet").hidden = true;
+    document.body.style.overflow = "";
+    S.ui.commentCase = null;
+    $("btn-comment").focus();
+  }
+
+  function submitComment() {
+    const c = S.byId.get(S.ui.commentCase);
+    if (c) saveComment(c, $("comment-input").value);
+    closeComment();
   }
 
   function fillStateLine(id) {
@@ -696,7 +963,7 @@
     line.appendChild(el("span", { class: st.cls, text: st.text }));
     if (S.status.get(id) === "error") {
       line.appendChild(document.createTextNode(" "));
-      line.appendChild(el("button", { type: "button", class: "btn btn-small", onclick: () => enqueue(id, { type: "set", doc: S.answers.get(id) }) }, "Try again"));
+      line.appendChild(el("button", { type: "button", class: "btn btn-small", onclick: () => retry(id, "answers") }, "Try again"));
     }
   }
 
@@ -779,6 +1046,7 @@
     const d = S.answers.get(c.id);
     if (f.state === "unanswered" && d) return false;
     if (f.state === "answered" && !d) return false;
+    if (f.state === "marked" && !hasMarks(c.id)) return false;
     if (f.event && c.event !== f.event) return false;
     if (f.match && c.match !== f.match) return false;
     if (f.answer) {
@@ -815,7 +1083,8 @@
             (c.in_match_time ? "" : " · outside match time") })),
         el("span", { class: "case-row-ans" + (d ? "" : " none") },
           d ? answerLabel(d) : "Unanswered",
-          d && st && st.cls === "bad" ? el("div", { class: "case-row-sub", text: st.text }) : null));
+          d && st && st.cls === "bad" ? el("div", { class: "case-row-sub", text: st.text }) : null,
+          marksMarker(c)));
       row.addEventListener("click", () => {
         S.view = "case";
         goTo(S.cases.indexOf(c));
@@ -825,12 +1094,32 @@
     if (!shown.length) list.appendChild(el("p", { class: "list-count", text: "No cases match these filters." }));
   }
 
+  /* the small list marker: photos marked "no robot" and a comment, and whether they are only on this device */
+  function marksMarker(c) {
+    if (!hasMarks(c.id)) return null;
+    const parts = [];
+    const n = markedFrames(c.id).size;
+    if (n) parts.push(n + " no robot");
+    if (commentFor(c.id)) parts.push("comment");
+    const st = statusLabel(c.id, "marks");
+    return el("div", { class: "case-row-mark" + (st.cls === "bad" ? " bad" : ""),
+      text: parts.join(" · ") + (st.cls === "bad" ? " · " + st.text.toLowerCase() : "") });
+  }
+
   /* ------------------------------------------------------------------ store line, progress */
 
   function deviceOnlyCount() {
     let n = 0;
     for (const id of S.answers.keys()) if (S.status.get(id) === "device") n++;
+    for (const id of S.marks.keys()) if (S.mstatus.get(id) === "device") n++;
     return n;
+  }
+
+  function refreshUpload() {
+    const up = $("btn-upload");
+    const n = deviceOnlyCount();
+    up.hidden = !(S.store === "db" && n > 0);
+    up.textContent = "Save " + n + " device-only item" + (n === 1 ? "" : "s") + " (answers, marks, comments) to the database";
   }
 
   function renderStore() {
@@ -848,12 +1137,10 @@
     detail.textContent = text;
     detail.classList.toggle("warn", warn);
     $("btn-retry-load").hidden = !(S.store === "load_failed" && S.db);
-    const n = deviceOnlyCount();
-    const up = $("btn-upload");
-    up.hidden = !(S.store === "db" && n > 0);
-    up.textContent = "Save " + n + " device-only answer" + (n === 1 ? "" : "s") + " to the database";
+    refreshUpload();
     if (S.view === "list") renderList();
     if (S.ui.stateCase) fillStateLine(S.ui.stateCase);
+    if (S.ui.marksCtx) fillMarksState(S.ui.marksCtx.id);
   }
 
   function renderProgress() {
@@ -867,13 +1154,11 @@
 
   function refreshStatus(id) {
     fillStateLine(id);
+    fillMarksState(id);
     const t = $("toast");
     if (!t.hidden && S.ui.toastCase === id) fillToast(id);
     if (S.view === "list") renderList();
-    const up = $("btn-upload");
-    const n = deviceOnlyCount();
-    up.hidden = !(S.store === "db" && n > 0);
-    up.textContent = "Save " + n + " device-only answer" + (n === 1 ? "" : "s") + " to the database";
+    refreshUpload();
   }
 
   function refreshAll() {
@@ -926,6 +1211,7 @@
     $("case-view").hidden = v !== "case";
     $("list-view").hidden = v !== "list";
     $("answerbar").hidden = v !== "case";
+    $("btn-comment").hidden = v !== "case";
     if (v !== "case") $("top-pos").textContent = "All cases";
     syncBarHeight();
     $("btn-list").textContent = v === "case" ? "List" : "Review";
@@ -942,7 +1228,14 @@
       const d = S.answers.get(c.id);
       if (d) out.push(Object.assign({}, d, { saved: S.status.get(c.id) === "saved" }));
     }
-    return JSON.stringify({ page_version: PAGE_VERSION, copied_at: new Date().toISOString(), count: out.length, answers: out }, null, 1);
+    const marks = [];
+    for (const c of S.cases) {
+      const m = S.marks.get(c.id);
+      if (m) marks.push(Object.assign({}, m, { saved: S.mstatus.get(c.id) === "saved" }));
+      else if (commentFor(c.id)) marks.push({ case_id: c.id, comment: commentFor(c.id), from_answer_note: true });
+    }
+    return JSON.stringify({ page_version: PAGE_VERSION, copied_at: new Date().toISOString(), count: out.length, answers: out,
+      marks_count: marks.length, marks }, null, 1);
   }
 
   function copyAnswers() {
@@ -960,7 +1253,7 @@
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(
           () => {
-            status.textContent = "Copied " + S.answers.size + " answers.";
+            status.textContent = "Copied " + S.answers.size + " answers and " + S.marks.size + " cases' marks and comments.";
             $("copy-fallback").hidden = true;
           },
           fallback
@@ -978,6 +1271,9 @@
     for (const [id, d] of S.answers) {
       if (S.status.get(id) === "device") enqueue(id, { type: "set", doc: d });
     }
+    for (const [id, m] of S.marks) {
+      if (S.mstatus.get(id) === "device") enqueue(id, { type: "set", doc: m }, "marks");
+    }
   }
 
   /* ------------------------------------------------------------------ keyboard (desktop) */
@@ -985,6 +1281,10 @@
   function onKey(e) {
     if (!$("zoom").hidden) {
       if (e.key === "Escape") closeZoom();
+      return;
+    }
+    if (!$("sheet").hidden) {
+      if (e.key === "Escape") closeComment();
       return;
     }
     const tag = (e.target && e.target.tagName) || "";
@@ -1026,6 +1326,12 @@
     $("btn-upload").addEventListener("click", uploadDeviceOnly);
     $("zoom-close").addEventListener("click", closeZoom);
     $("zoom-toggle").addEventListener("click", () => { Z.level = Z.level > 1 ? 1 : 2.5; drawZoom(); });
+    $("zoom-norobot").addEventListener("click", () => { if (Z.mark) toggleNoRobot(Z.mark.c, Z.mark.frame); });
+    $("btn-comment").addEventListener("click", openComment);
+    $("comment-cancel").addEventListener("click", closeComment);
+    $("comment-save").addEventListener("click", submitComment);
+    $("comment-input").addEventListener("input", fillCommentCount);
+    $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) closeComment(); });
     window.addEventListener("resize", () => { if (!$("zoom").hidden) drawZoom(); });
     document.addEventListener("keydown", onKey);
   }
@@ -1046,6 +1352,7 @@
     for (const c of S.cases) S.byId.set(c.id, c);
     for (const t of Array.isArray(teams) ? teams : []) S.teams.set(Number(t.team), t);
     loadLocal();
+    loadLocalMarks();
     startDb();   // only after the cases are known: saved answers are matched to cases when they load
     fillFilterOptions();
     const pos = lsGet(LS_POS);

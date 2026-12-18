@@ -61,7 +61,7 @@ robot within 1.2 m), plus up to 4 Ontario library photos for the two Ontario tea
 
 The page is meant to be a private Claude artifact with the `db` capability.
 
-- One document per case: `answers/<case id>`, written only when the owner taps an answer, undoes one or saves a note.
+- One document per case: `answers/<case id>`, written only when the owner taps an answer or undoes one.
 - Document shape:
 
       { case_id, match, alliance, slot, bumper_team, visual_team,
@@ -70,11 +70,27 @@ The page is meant to be a private Claude artifact with the `db` capability.
 
   `bumper_team` and `visual_team` are the two methods' names (`visual_team` is null where the visual matcher left the
   robot unnamed). Undo of a first answer deletes the document; undo of a changed answer writes the previous one back.
-- Answers are read once on load (10 s limit; a timeout shows "Could not load saved answers", never "nothing saved").
-  Nothing is written on load. Answers given before loading finishes are written once it succeeds; answers kept only
-  on this device from an earlier visit are written only when the owner taps "Save device-only answers".
-- Every answer is mirrored in `localStorage`; without the db the page says answers are only on this device.
-  "Copy my answers" copies them all as JSON.
+  `note` is the case's comment at the moment of the answer tap (from page version "c" on); editing the comment later
+  does not rewrite the answer. Answers from versions "…18" and "…18b" may carry a note typed in the old note box; the
+  page shows such a note as the case's comment until the owner edits it.
+- "No robot" marks and comments: one document per case, `marks/<case id>`, written when the owner taps a "No robot"
+  toggle on a top photo (or in its zoomed view) or saves a comment. Marking or commenting never answers a case.
+
+      { case_id, match, alliance, slot,
+        no_robot_frames: [video frame numbers of the marked top photos, ascending],
+        no_robot_moments: [1-based positions of those photos among the top photos, same order],
+        crops_total: <number of top photos>, comment: <up to 1,000 characters, "" if none>,
+        updated_at: <ISO time of the tap>, page_version }
+
+  Frame numbers are the crop records' `frame` in `cases.json`. The document is deleted when no photo is marked and
+  the comment is empty. Undo covers answers only; a mark is undone by tapping it again.
+- Answers and marks are read once on load (10 s limit; a timeout shows "Could not load saved answers", never
+  "nothing saved"). Nothing is written on load. Taps made before loading finishes are written once it succeeds;
+  items kept only on this device from an earlier visit are written only when the owner taps "Save device-only
+  items". Writes go one at a time per document, latest wins.
+- Every answer is mirrored in `localStorage` (`robotIdReview.answers.v1`) and every marks document in
+  `robotIdReview.marks.v1`; without the db the page says they are only on this device. "Copy my answers" copies
+  answers, marks and comments as JSON.
 
 ## Testing locally
 
