@@ -361,6 +361,7 @@ def test_fuel_reads_the_counter_past_the_tracks_and_robots_hold_their_place():
             assert len(m) == 6 * inp.n and m.frame.max() == inp.f1
             after = m[m.frame > me - 1].groupby("slot").team.agg(set).to_dict()
             assert after == {s: {v} for s, v in m[m.frame == me - 1].set_index("slot").team.items()}
+            assert inp.extra["tracks_last"] == me - 1
             assert F.held(np.zeros((0, 2)), 3).shape == (3, 2) and np.isnan(F.held(np.zeros((0, 2)), 3)).all()
     finally:
         for obj, k, v in undo:

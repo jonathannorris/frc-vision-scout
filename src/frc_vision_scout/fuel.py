@@ -7,7 +7,7 @@ launches.csv / shooting.csv / shots_report.json (shot detector), tracks.csv, rob
 Optional hand-made inputs: data/work/<match>/shots/truth.json (labelled 1 s clips, for validation) and
 data/work/<match>/fuel/eye_checks.json (eye-judged splits of two-shooter windows, for validation).
 Outputs (data/out/<match>/):
-  fuel_timeline.csv           six rows per frame (frames of tracks.csv, then FLIGHT_TAIL_S past the buzzer): cumulative scored-fuel estimate per robot
+  fuel_timeline.csv           six rows per frame (frames of tracks.csv): cumulative scored-fuel estimate per robot
                               (fuel_est, fuel_low, fuel_high: see Range), in COUNTER time (balls counted so far)
   fuel_alliance_timeline.csv  two rows per frame: counter, robots_est (sum of the three robots), human_player,
                               unattributed. robots_est + human_player + unattributed == counter at every frame.
@@ -211,7 +211,8 @@ def load_inputs(match_id: str) -> Inputs:
     # The tracks end at the last frame before the buzzer (track.track_window, since 18 Dec 2026). The score bar still
     # counts the balls in flight at the buzzer (2026oncmp2 sf6m1: blue +14 on the buzzer frame itself), so the
     # counter is read FLIGHT_TAIL_S past it, as the shots stage streams those balls, and the robots hold their last
-    # tracked positions there (they are disabled). Before, the tracks ran on past the buzzer and covered this.
+    # tracked positions there (they are disabled). Before, the tracks ran on past the buzzer and covered this. The
+    # per-frame timelines written still cover the frames of tracks.csv only (timelines()).
     f1 = max(f_tr, min(int(ov.index.max()), int(ev["match_end"]) - 1 + int(round(FLIGHT_TAIL_S * cfg.FPS))))
     frames = np.arange(f0, f1 + 1)
     inc, counter, arrow = {}, {}, {}
@@ -273,7 +274,7 @@ def load_inputs(match_id: str) -> Inputs:
         t = meta.loc[meta.slot == s, "team"].dropna()
         teams[s] = int(t.mode().iloc[0]) if len(t) else None
     return Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ), hub, L,
-                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy))
+                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr))
 
 
 def alliance_of(src: str) -> str:
@@ -971,6 +972,8 @@ def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.Da
     m["team"] = m.team.astype("Int64")
     at = pd.concat(arows).sort_values(["frame", "alliance"], key=lambda s: s.map({"red": 0, "blue": 1})
                                       if s.name == "alliance" else s).reset_index(drop=True)
+    last = inp.extra.get("tracks_last", inp.f1)   # the per-frame files keep the frames of tracks.csv
+    m, at = m[m.frame <= last].reset_index(drop=True), at[at.frame <= last].reset_index(drop=True)
     return m[["frame", "t", "slot", "team", "alliance", "fuel_est", "fuel_low", "fuel_high"]], at
 
 
