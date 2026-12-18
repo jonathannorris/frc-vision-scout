@@ -3,7 +3,8 @@
     uv run python -m frc_vision_scout.track --match qm31
 
 Writes into data/out/<match>/:
-  tracks.csv          six rows per frame (R1,R2,R3,B1,B2,B3) from match start to the end frame
+  tracks.csv          six rows per frame (R1,R2,R3,B1,B2,B3) from the match start (frame 0 when the video starts
+                      later) to the last frame before the buzzer (match_window.py's window, rule match_time_v1)
   identities.json     slot -> team, how it was established, evidence
   identity_sheet.png  contact sheet of robot crops per slot (for a person to check identities)
   robot_summary.csv   distance / speed / zone time per robot, with detected coverage
@@ -46,8 +47,7 @@ Method (offline, closed world: exactly 3 red + 3 blue robots)
      per-detection measurement covariance propagated from pixel noise through the calibration
      Jacobian (the far half of the field has ~4x worse resolution in y than in x). Innovation
      outliers are dropped. Frames without an assigned detection are status 'coasted'; while
-     coasting the process noise is GAP_Q x larger (an unseen robot can turn), and after match_end
-     robots are disabled (velocity decays in STOP_TAU). Coasted frames that break a physical
+     coasting the process noise is GAP_Q x larger (an unseen robot can turn). Coasted frames that break a physical
      constraint get a pseudo-measurement and the slot is re-smoothed (constraint_pseudo): a bumper
      point inside a hub is moved to the hub's far/left/right edge (hidden behind it), and a robot
      centre within SEP_MIN of another robot is moved out to SEP_TARGET.
@@ -70,8 +70,17 @@ data/out/<match>/bumper_reads.json (person, optional), identities_override.json 
 data/out/<match>/identity_review.json (person, optional: eye verdicts, only used by the report),
 data/work/<match>/detect/eval_labels.json (hand labels, only used by the report).
 Caches in data/work/<match>/track/ (rebuilt automatically when missing, sequential decode, no video
-held in memory): end_frame.json (the ~630 frames after the buzzer), appearance.npz (every 2nd match
-frame, versioned); last_run.json holds the previous run's fingerprint for the determinism check.
+held in memory): appearance.npz (every 2nd frame of the tracked window, versioned; a cache decoded from before
+frame 0 is recomputed, see track_appearance.cache_misnumbered); last_run.json holds the previous run's fingerprint
+for the determinism check. end_frame.json (the end search after the buzzer, before 18 Dec 2026) is no longer read
+or written.
+
+Tracked window (track_window, since 18 Dec 2026, experiments 61 and 63): from PRE_FRAMES (2 s) before the match
+start, but never before frame 0, to the last match frame, min(match_end, video frames) - 1 (match_window.py).
+The 2 s lead-in is used for stitching and slot order only (robots standing at their start positions); no row of
+tracks.csv is written before the match start. Nothing after the buzzer is tracked: until 18 Dec 2026 the tracker ran
+on until people walked onto the field (up to 20 s, find_end_frame), and a lead-in that started before frame 0 cut
+every appearance feature of the match from the wrong frame.
 
 BUMPER_H = 0.10 m: FRC bumpers are about 5 in (0.13 m) tall and ride roughly 0.5-1.5 in above the
 carpet (BUMPER ZONE rules), so the centre of the bumper band is at about 0.09-0.11 m.
@@ -120,8 +129,9 @@ VMAX = 5.0              # m/s, hard physical gate (plus measurement slack)
 PX_SIGMA0, PX_SIGMA_W = 5.0, 0.06   # bumper-point pixel noise = 5 px + 6% of box width
 ACC_SIGMA = 4.0         # m/s^2 white-noise acceleration for the smoother
 VEL_TAU = 2.0           # s, velocity correlation time (OU velocity): coasting robots slow to rest
-STOP_TAU = 0.25         # s, after match_end (robots disabled): velocity decays this fast ...
-STOP_Q = 0.05           # ... and process noise is this fraction of the in-match noise
+STOP_TAU = 0.25         # s, after match_end (robots disabled): velocity decays this fast ... (smooth_slot's
+STOP_Q = 0.05           # ... and process noise is this fraction of the in-match noise     stop_frame; run() no longer
+                        # tracks past the buzzer, so they only act on frames a caller passes beyond match_end)
 GAP_Q = 3.0             # process-noise multiplier while coasting (frame after one without a used detection)
 # physical constraints applied to coasted frames as pseudo-measurements (see constraint_pseudo)
 HUB_MARGIN = 0.25       # m around the 47 in hub footprint that a bumper point cannot enter
@@ -133,7 +143,7 @@ APP_W = 50.0            # weight of the team-appearance cost in the stitching
 MAX_SKIP = 6            # frames a tracklet may skip
 SPLIT_MIN_N = 8         # a tracklet this long starting/ending next to another one is a merge/emerge event
 SPLIT_R = 1.0           # x box width: how close that start/end must be to the other tracklet
-PRE_FRAMES = 60         # track from this many frames before match start (robots placed, static)
+PRE_FRAMES = 60         # track from this many frames before match start (robots placed, static), never before frame 0
 
 
 # ============================================================================ detections
@@ -664,45 +674,31 @@ def constraint_pseudo(frames, XS: dict, USED: dict, cam_xy) -> dict:
     return out
 
 
-# ============================================================================ end of tracking
-def find_end_frame(match_id: str, match_end: int, cal, log: dict) -> int:
-    """Robots stay on the field after the buzzer until people walk onto the carpet to remove them.
-    Detect that moment: fraction of floor pixels (inside the carpet polygon, near half) that differ
-    from the frame at match_end, sampled every 5 frames. End = last frame before the change
-    becomes large and sustained."""
-    import cv2
+# ============================================================================ tracked window
+def video_frames(match_id: str) -> int | None:
+    """Analysis frames in the match's video, as the score-bar stage counted them (overlay_summary.json frames_total;
+    overlay.csv has one row per frame), so the tracker's window and the exporter's (dashboard_export: overlay and
+    track frames) agree. None when the summary does not record it."""
+    n = load_summary(match_id).get("frames_total")
+    return int(n) if isinstance(n, (int, float)) and n > 0 else None
 
-    from .field import field_floor_polygon
-    from .video import iter_frames
 
-    poly = field_floor_polygon(match_id, cal).astype(np.int32)
-    mask = np.zeros((540, 1920), np.uint8)
-    cv2.fillPoly(mask, [poly], 1)
-    mask = cv2.resize(mask, (480, 135), interpolation=cv2.INTER_NEAREST).astype(bool)
-    ref = None
-    vals = []
-    for i, fr in iter_frames(match_id, step=5, start=match_end - 30, stop=match_end + 600):
-        g = cv2.cvtColor(cv2.resize(fr[:540], (480, 135), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
-        g = cv2.GaussianBlur(g, (3, 3), 0).astype(np.int16)
-        if ref is None:
-            ref = g
-        diff = np.abs(g - ref) > 30
-        vals.append((i, float(diff[mask].mean())))
-    v = pd.DataFrame(vals, columns=["frame", "changed"])
-    base = float(v[v.frame <= match_end + 60].changed.median())
-    thr = max(0.04, 3 * base)
-    # first frame from which the change stays above thr for 2 s
-    sus = v.changed.rolling(12).min().shift(-11)
-    hit = v[(v.frame > match_end) & (sus > thr)]
-    end = int(hit.frame.iloc[0]) if len(hit) else int(v.frame.iloc[-1])
-    end = max(end, match_end)
-    log["end_frame_method"] = ("first frame after match_end at which > max(4%, 3x baseline) of carpet "
-                               "pixels differ from the match_end frame for 2 s (people walking on to "
-                               "collect robots)")
-    log["end_frame_change_baseline"] = round(base, 4)
-    log["end_frame_change_series"] = [[int(a), round(b, 3)] for a, b in vals[::6]]
-    v.to_csv(work_dir(match_id, "track") / "end_frame_change.csv", index=False)
-    return end
+def track_window(events: dict, n_frames: int | None, pre_frames: int = PRE_FRAMES) -> tuple[int, int, dict]:
+    """(f_lo, f_end, log): the frames the tracker decodes and stitches, both inclusive.
+    f_lo = max(0, match_start - pre_frames): the lead-in, for stitching and slot order only (no rows are written
+    before match_start), never before the first video frame. f_end = the last match frame of match_window.py's rule
+    (min(match_end, n_frames) - 1): nothing after the buzzer is tracked. n_frames None: match_end - 1."""
+    from .match_window import RULE, match_window
+
+    ms, me = int(events["match_start"]), int(events["match_end"])
+    win, why = match_window({"match_start": ms, "match_end": me}, n_frames if n_frames else me)
+    if win is None:
+        raise RuntimeError(f"no match window to track: {why} (events {events}, {n_frames} video frames)")
+    f_lo = max(0, ms - int(pre_frames))
+    f_end = int(win["last_frame"])
+    return f_lo, f_end, {"rule": RULE, "match_start": ms, "match_end": me, "video_frames": n_frames,
+                         "lead_in_frames": ms - f_lo, "first_tracked_frame": f_lo, "last_tracked_frame": f_end,
+                         "first_written_frame": max(ms, f_lo)}
 
 
 # ============================================================================ main pipeline
@@ -770,18 +766,9 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     ev = require_events(match_id)   # clear error (not a TypeError) when the score bar gave no match period
     m_start, m_end = ev["match_start"], ev["match_end"]
     log: dict = {}
-    end_cache = wd / "end_frame.json"
-    if end_cache.exists():
-        f_end = json.loads(end_cache.read_text())["end_frame"]
-        log.update(json.loads(end_cache.read_text())["log"])
-    else:
-        elog: dict = {}
-        f_end = find_end_frame(match_id, m_end, cal, elog)
-        end_cache.write_text(json.dumps({"end_frame": f_end, "log": elog}))
-        log.update(elog)
+    f_lo, f_end, log["track_window"] = track_window(ev, video_frames(match_id))
     log["end_frame"] = f_end
-    f_lo = m_start - PRE_FRAMES
-    print(f"tracking frames {f_lo}..{f_end} (output from {m_start})", flush=True)
+    print(f"tracking frames {f_lo}..{f_end} (output from {max(m_start, f_lo)}, buzzer at {m_end})", flush=True)
 
     d = prepare_detections(match_id, f_lo, f_end, cal, log, offset_m=position_offset)
     tracks = build_tracklets(d)
@@ -1004,7 +991,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
         al = "red" if slot[0] == "R" else "blue"
         zones = zone_of(xs[:, :2])
         for k, f in enumerate(frames):
-            if f < m_start:
+            if f < m_start:   # the lead-in: stitching and slot order only, never written
                 continue
             i = dets.get(f) if used[k] else None
             r = dict(frame=int(f), t=round(f / cfg.FPS, 4), slot=slot, team=None, alliance=al,
@@ -1121,10 +1108,10 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
     src = Path(__file__).parent
     od = out_dir(match_id)
     files = [src / f for f in ("track.py", "track_milp.py", "track_appearance.py", "track_identity.py",
-                               "track_report.py")]
+                               "track_report.py", "match_window.py", "video.py")]
     files += [od / f for f in ("detections.csv", "calibration.json", "overlay_summary.json",
                                "bumper_reads.json", "identities_override.json")]
-    files += [work_dir(match_id, "track") / f for f in ("end_frame.json", "appearance.npz")]
+    files += [work_dir(match_id, "track") / "appearance.npz"]
     if extra and source == "matcher":   # matcher first: the matcher reads and the code that made them
         files += [src / "identity_match.py", od / "match_reads.json"]
     elif extra:   # automatic identity on (FRC_IDENTITY_AUTO): its code and inputs count too

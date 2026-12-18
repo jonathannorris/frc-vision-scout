@@ -362,6 +362,54 @@ def test_fresh_export_equals_an_old_export_trimmed_in_place():
         mk.restore()
 
 
+def test_install_puts_staged_matches_in_place_and_rebuilds_the_index():
+    """match_window install --from <staged>: each staged match replaces its published folder whole, the index is
+    rebuilt in the same run, --dry-run writes nothing, and the published folder cannot be its own source"""
+    import shutil
+    mk = _Monkey()
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            staged_m, staged_f = _export(tmp, "qm1", mk, trim=True)        # a fresh export, made elsewhere
+            staged = tmp / "staged"
+            staged.mkdir()
+            shutil.move(str(tmp / "dash" / "qm1"), str(staged / "qm1"))
+            staged_m["robots"]["R1"]["team"] = "9999"                       # the re-run names R1 differently
+            staged_m["auto"]["robots"]["R1"]["team"] = "9999"
+            E.write_json(staged / "qm1" / "meta.json", staged_m)
+            mk.restore()
+            mk = _Monkey()
+            old_m, old_f = _export(tmp, "qm1", mk, trim=False)              # what is published now
+            pub = tmp / "dash" / "qm1"
+            before = {f: (pub / f).read_bytes() for f in ("meta.json", "frames.json")}
+            assert MW.main(["install", "--from", str(staged), "--dry-run"]) == 0
+            assert {f: (pub / f).read_bytes() for f in before} == before and not (tmp / "dash" / "index.json").exists()
+            rc = MW.main(["install", "--from", str(staged), "--report", str(tmp / "rep" / "install.csv")])
+            assert rc == 0
+            got_m = json.loads((pub / "meta.json").read_text())
+            assert got_m == staged_m and json.loads((pub / "frames.json").read_text()) == staged_f
+            assert sorted(q.name for q in (tmp / "dash").iterdir() if q.name.startswith(".")) == []  # no leftovers
+            idx = json.loads((tmp / "dash" / "index.json").read_text())
+            assert [m["id"] for m in idx["matches"]] == ["qm1"] and idx["matches"][0]["teams"]["R1"] == "9999"
+            assert "9999" in idx["teams"]
+            rows = list(csv.DictReader(open(tmp / "rep" / "install.csv")))
+            assert rows[0]["match"] == "qm1" and rows[0]["replaces_published"] == "True"
+            assert "R1:9999" in rows[0]["teams_after"] and "R1:9999" not in rows[0]["teams_before"]
+            assert (staged / "qm1" / "meta.json").is_file()                 # the staged copy is left alone
+            try:
+                MW.main(["install", "--from", str(tmp / "dash")])
+                raise AssertionError("installed the published folder onto itself")
+            except SystemExit:
+                pass
+            try:
+                MW.main(["install", "--from", str(staged), "--match", "qm2"])
+                raise AssertionError("installed a match that is not staged")
+            except SystemExit:
+                pass
+    finally:
+        mk.restore()
+
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"):

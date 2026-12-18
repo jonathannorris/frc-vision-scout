@@ -308,7 +308,8 @@ def _physical_and_rest(rep, match_id, tr, ev, feats, slot_dets):
     facts = {}
     for s in live:
         g = tr[tr.slot == s].set_index("frame")
-        st, en = g.loc[m0], g.loc[min(m1, f_end)]
+        f_first = max(int(m0), int(g.index[0]))   # a video that starts after the match did: its first frame (track.py)
+        st, en = g.loc[f_first], g.loc[min(m1, f_end)]
         last = g.iloc[-1]
         shifts = {}
         gg = g[(g.index >= ev["teleop_start"]) & (g.index < m1)]
@@ -320,7 +321,7 @@ def _physical_and_rest(rep, match_id, tr, ev, feats, slot_dets):
                                          "distance_m": round(_dist(part), 1)}
         au = g[(g.index >= m0) & (g.index < ev["auto_end"])]
         facts[s] = {
-            "match_start": {"frame": m0, "x_m": st.x_m, "y_m": st.y_m, "u_px": st.u_px, "v_px": st.v_px,
+            "match_start": {"frame": f_first, "x_m": st.x_m, "y_m": st.y_m, "u_px": st.u_px, "v_px": st.v_px,
                             "zone": st.zone, "status": st.status},
             "match_end": {"frame": int(min(m1, f_end)), "x_m": en.x_m, "y_m": en.y_m, "u_px": en.u_px,
                           "v_px": en.v_px, "zone": en.zone, "status": en.status},
