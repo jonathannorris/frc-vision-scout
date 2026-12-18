@@ -1,0 +1,83 @@
+# Robot ID review page (experiment 57, 18 Dec 2026)
+
+A phone-first page where the project owner says which team a robot really is, for the 218 stretches of
+experiment 56 where the bumper reader and the visual matcher name the same robot differently.
+
+## What is in this folder
+
+| File | What it is |
+|---|---|
+| `index.html`, `style.css`, `app.js` | The page: plain HTML, CSS and JavaScript, no build step, no outside files. |
+| `build_pack.py` | Builds the data pack beside the page: `cases.json`, `teams.json`, `cases/<case id>.jpg`, `teams/<team>.jpg`. |
+| `check_pack.mjs` | Checks a built pack with node: ids, order, sheets, cell geometry, publishing limits. |
+| `dev_stub.js` | A fake db for local tests only. `index.html` does not load it and it is never published. |
+
+The publishable folder is `data/work/exp57_review_ui_20261218/site/` (page files plus the pack).
+
+## Who decided what
+
+- **Answers are the owner's.** The page records exactly the button tapped and when, and nothing else. It never
+  pre-selects or highlights a suggested answer.
+- **Reference photos are not person-checked.** "Site library, checked by Claude": photos from the site's photo
+  library, approved by Claude agents. "From bumper reads in other matches, unchecked": crops cut at frames where the
+  bumper reader named the team in another match of the same event (exp56 `store_seed`); nobody checked them, and for
+  some teams they show more than one robot. Photos from the 26 matches under review are never used.
+- **Earlier judgements are a Claude agent's**, from three stills per stretch (exp56 `differences.csv`). The page
+  shows one only after the owner has answered that case.
+- **The 12 Championship (Daly) matches were flagged for an identity check**, so they are harder than average.
+
+## Building the pack
+
+Run on the home PC (CPU only; it decodes the broadcast videos from the NAS):
+
+    PYTHONDONTWRITEBYTECODE=1 nice -n 10 /home/deck/frc-train/venv/bin/python build_pack.py build --workers 2 \
+        --out "/home/deck/nas/Backup/FRC Match Tracker Data/exp57_review_ui_20261218/pack"
+
+`build_pack.py plan` chooses frames and photos without decoding (light). Then copy the pack next to the page files
+and check it: `node check_pack.mjs <site dir> [<second build dir>]`.
+
+How cases are made:
+- One case per row of exp56 `tables/differences.csv`. Case id = `<match>_<slot>_<frame_start>`, so a rebuilt page
+  keeps saved answers on the same cases.
+- The two sides are paired per frame by field position as exp56's `score56.py` did (its `pairs_<match>.csv.gz`).
+  4 to 6 frames are taken evenly from the frames where the pair disagrees; each crop is cut around the bumper side's
+  box from the video at its own resolution (about two robot widths square, at least 120 px), scaled to 360 px.
+  White corners mark that box. When the visual side's box at that frame is clearly elsewhere (overlap under 0.3 or
+  centres more than 0.6 box apart), pink corners mark it too.
+- One wide field frame per case (the middle crop's frame) with the robot ringed.
+- Crops more than one frame before the match start or after its end are marked "outside match time".
+- Sheets: crops in a 3-column grid of 360 px cells, the 1080 x 304 field frame below; team photos in a 4-column grid
+  of 256 px cells. Cell positions are in the JSON.
+
+Order of cases: in match time and no agent could settle them first, then in match time and settled by an agent, then
+the 20 outside match time. Inside each group a match's cases stay together; matches with the longest stretch come
+first, and cases go longest first.
+
+Team photos (at most 12 per team): Ontario teams use the site library (same event first, at most 3 per match), topped
+up with seed crops when fewer than 8; Daly teams use seed crops (spread over matches, at least 3 s apart, no other
+robot within 1.2 m), plus up to 4 Ontario library photos for the two Ontario teams that played there.
+
+## Saving answers
+
+The page is meant to be a private Claude artifact with the `db` capability.
+
+- One document per case: `answers/<case id>`, written only when the owner taps an answer, undoes one or saves a note.
+- Document shape:
+
+      { case_id, match, alliance, slot, bumper_team, visual_team,
+        answer_kind: "team" | "cannot_tell" | "not_a_robot", answer_team: <team number or null>,
+        note, answered_at: <ISO time of the tap>, page_version }
+
+  `bumper_team` and `visual_team` are the two methods' names (`visual_team` is null where the visual matcher left the
+  robot unnamed). Undo of a first answer deletes the document; undo of a changed answer writes the previous one back.
+- Answers are read once on load (10 s limit; a timeout shows "Could not load saved answers", never "nothing saved").
+  Nothing is written on load. Answers given before loading finishes are written once it succeeds; answers kept only
+  on this device from an earlier visit are written only when the owner taps "Save device-only answers".
+- Every answer is mirrored in `localStorage`; without the db the page says answers are only on this device.
+  "Copy my answers" copies them all as JSON.
+
+## Testing locally
+
+Serve the site folder (`python3 -m http.server`) and open `index.html` (no db: device-only mode). To test saving,
+serve a copy of the page whose HTML loads `dev_stub.js` before `app.js`; `?stub=null|slow|fail|writefail` switch the
+stub's behaviour.

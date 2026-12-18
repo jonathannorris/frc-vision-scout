@@ -1,0 +1,1064 @@
+/* Robot ID review (experiment 57).
+ *
+ * One case at a time: crops of one robot where the bumper reader and the visual matcher disagree, the question
+ * "Which team is this robot?", and the reference photos of the alliance's three teams.
+ *
+ * Saving: one db document per case, "answers/<case id>", written only when the owner taps an answer (or undoes
+ * one). Every answer is mirrored into localStorage, which is the store when the db is not available.
+ * Nothing is ever written on load. All stored and loaded values are shown with textContent.
+ */
+"use strict";
+
+(function () {
+  const PAGE_VERSION = "exp57-review-2026-12-18b";
+  const LS_ANSWERS = "robotIdReview.answers.v1";
+  const LS_POS = "robotIdReview.position.v1";
+  const LOAD_LIMIT_MS = 10000;
+  const KINDS = ["team", "cannot_tell", "not_a_robot"];
+
+  const S = {
+    cases: [],
+    byId: new Map(),
+    teams: new Map(),
+    answers: new Map(),     // case id -> answer document
+    status: new Map(),      // case id -> "saved" | "saving" | "device" | "error"
+    sessionTaps: new Set(), // case ids tapped this visit before the db was ready (written once it loads)
+    store: "connecting",    // "connecting" | "loading" | "db" | "device" | "load_failed"
+    db: null,
+    idx: 0,
+    view: "case",
+    undo: [],
+    filters: { state: "all", event: "", match: "", answer: "" },
+    ui: {},
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  /* ------------------------------------------------------------------ small helpers */
+
+  function el(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === null || v === undefined || v === false) continue;
+        if (k === "class") n.className = v;
+        else if (k === "text") n.textContent = v;
+        else if (k === "style") n.setAttribute("style", v);
+        else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+        else n.setAttribute(k, v === true ? "" : String(v));
+      }
+    }
+    for (const kid of kids) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      n.appendChild(typeof kid === "string" ? document.createTextNode(kid) : kid);
+    }
+    return n;
+  }
+
+  function fmtS(s) {
+    return (Math.round(Number(s) * 10) / 10).toFixed(1);
+  }
+
+  function safeImg(path) {
+    return typeof path === "string" && /^(cases|teams)\/[A-Za-z0-9_.-]+\.jpg$/.test(path) ? path : null;
+  }
+
+  function safeHttps(url) {
+    return typeof url === "string" && url.startsWith("https://") ? url : null;
+  }
+
+  function lsGet(key) {
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  function lsSet(key, value) {
+    try { window.localStorage.setItem(key, value); return true; } catch (e) { return false; }
+  }
+
+  function allianceName(a) {
+    return a === "red" ? "Red alliance" : a === "blue" ? "Blue alliance" : String(a);
+  }
+
+  /* ------------------------------------------------------------------ answers: validation, local mirror */
+
+  function cleanAnswer(id, d) {
+    if (!d || typeof d !== "object") return null;
+    const c = S.byId.get(id);
+    if (!c) return null;
+    const kind = String(d.answer_kind || "");
+    if (!KINDS.includes(kind)) return null;
+    let team = d.answer_team === null || d.answer_team === undefined ? null : Number(d.answer_team);
+    if (kind === "team" && !Number.isFinite(team)) return null;
+    if (kind !== "team") team = null;
+    return {
+      case_id: id,
+      match: c.match,
+      alliance: c.alliance,
+      slot: c.slot,
+      bumper_team: c.bumper_team,
+      visual_team: c.visual_team,
+      answer_kind: kind,
+      answer_team: team,
+      note: typeof d.note === "string" ? d.note.slice(0, 1000) : "",
+      answered_at: typeof d.answered_at === "string" ? d.answered_at : "",
+      page_version: typeof d.page_version === "string" ? d.page_version : "",
+    };
+  }
+
+  function loadLocal() {
+    const raw = lsGet(LS_ANSWERS);
+    if (!raw) return;
+    try {
+      const obj = JSON.parse(raw);
+      const a = obj && obj.answers ? obj.answers : {};
+      for (const [id, d] of Object.entries(a)) {
+        const clean = cleanAnswer(id, d);
+        if (clean) {
+          S.answers.set(id, clean);
+          S.status.set(id, "device");
+        }
+      }
+    } catch (e) {
+      /* a damaged mirror is ignored; it is never overwritten until the owner answers again */
+    }
+  }
+
+  function mirrorLocal() {
+    const answers = {};
+    for (const [id, d] of S.answers) answers[id] = d;
+    return lsSet(LS_ANSWERS, JSON.stringify({ version: 1, saved_at: new Date().toISOString(), answers }));
+  }
+
+  /* ------------------------------------------------------------------ db */
+
+  function startDb() {
+    const c = window.claude;
+    if (!c || typeof c.use !== "function") {
+      S.store = "device";
+      renderStore();
+      return;
+    }
+    let p;
+    try { p = c.use("db"); } catch (e) { p = Promise.resolve(null); }
+    Promise.resolve(p).then(
+      (db) => {
+        if (!db) {
+          S.store = "device";
+          renderStore();
+          return;
+        }
+        S.db = db;
+        loadFromDb();
+      },
+      () => {
+        S.store = "device";
+        renderStore();
+      }
+    );
+  }
+
+  function loadFromDb() {
+    S.store = "loading";
+    renderStore();
+    let timer = null;
+    const limit = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timed out after 10 s")), LOAD_LIMIT_MS);
+    });
+    let q;
+    try { q = S.db.collection("answers").get(); } catch (e) { q = Promise.reject(e); }
+    Promise.race([q, limit]).then(
+      (snap) => {
+        clearTimeout(timer);
+        mergeFromDb(snap && Array.isArray(snap.docs) ? snap.docs : []);
+        S.store = "db";
+        flushSessionTaps();
+        renderStore();
+        refreshAll();
+      },
+      (err) => {
+        clearTimeout(timer);
+        console.warn("could not load saved answers:", err && err.message ? err.message : err);
+        S.store = "load_failed";
+        renderStore();
+      }
+    );
+  }
+
+  function mergeFromDb(docs) {
+    const fromDb = new Map();
+    for (const snap of docs) {
+      if (!snap || snap.exists !== true) continue;
+      let data;
+      try { data = snap.data(); } catch (e) { continue; }
+      const id = data && typeof data.case_id === "string" ? data.case_id : (snap.id || "");
+      const clean = cleanAnswer(id, data);
+      if (clean) fromDb.set(id, clean);
+    }
+    for (const [id, d] of fromDb) {
+      if (S.sessionTaps.has(id)) continue;                     // tapped this visit: that tap wins
+      const local = S.answers.get(id);
+      if (local && local.answered_at > d.answered_at && !sameAnswer(local, d)) {
+        S.status.set(id, "device");                            // newer answer kept on this device only
+        continue;
+      }
+      S.answers.set(id, d);
+      S.status.set(id, "saved");
+    }
+    for (const id of S.answers.keys()) {
+      if (!fromDb.has(id) && !S.sessionTaps.has(id)) S.status.set(id, "device");
+    }
+    mirrorLocal();
+  }
+
+  function sameAnswer(a, b) {
+    return a.answer_kind === b.answer_kind && a.answer_team === b.answer_team && a.note === b.note;
+  }
+
+  function flushSessionTaps() {
+    for (const id of S.sessionTaps) {
+      const d = S.answers.get(id);
+      if (d) enqueue(id, { type: "set", doc: d });
+      /* an answer tapped and undone before loading finished is simply not written */
+    }
+    S.sessionTaps.clear();
+  }
+
+  const queues = new Map();   // one write at a time per document; the latest wish wins
+
+  function enqueue(id, op) {
+    let q = queues.get(id);
+    if (!q) {
+      q = { busy: false, next: null };
+      queues.set(id, q);
+    }
+    q.next = op;
+    if (!q.busy) pump(id, q);
+  }
+
+  async function pump(id, q) {
+    q.busy = true;
+    while (q.next) {
+      const op = q.next;
+      q.next = null;
+      setStatus(id, "saving");
+      try {
+        const ref = S.db.doc("answers/" + id);
+        if (op.type === "set") await ref.set(op.doc);
+        else await ref.delete();
+        if (!q.next) setStatus(id, op.type === "set" ? "saved" : null);
+      } catch (e) {
+        console.warn("saving", id, "failed:", e && e.message ? e.message : e);
+        if (!q.next) setStatus(id, "error");
+      }
+    }
+    q.busy = false;
+  }
+
+  function setStatus(id, st) {
+    if (st) S.status.set(id, st);
+    else S.status.delete(id);
+    refreshStatus(id);
+  }
+
+  /* ------------------------------------------------------------------ answering, undo */
+
+  function applyAnswer(id, doc) {
+    if (doc) S.answers.set(id, doc);
+    else S.answers.delete(id);
+    const mirrored = mirrorLocal();
+    if (!mirrored) console.warn("could not keep a copy on this device");
+    if (S.store === "db") {
+      enqueue(id, doc ? { type: "set", doc } : { type: "delete" });
+    } else {
+      if (S.store === "connecting" || S.store === "loading") S.sessionTaps.add(id);
+      setStatus(id, doc ? "device" : null);
+    }
+    renderProgress();
+  }
+
+  function answerCurrent(kind, team) {
+    const c = S.cases[S.idx];
+    if (!c) return;
+    const prev = S.answers.get(c.id) || null;
+    const noteEl = S.ui.noteInput;
+    const note = noteEl ? noteEl.value.trim().slice(0, 1000) : (prev ? prev.note : "");
+    const doc = {
+      case_id: c.id,
+      match: c.match,
+      alliance: c.alliance,
+      slot: c.slot,
+      bumper_team: c.bumper_team,
+      visual_team: c.visual_team,
+      answer_kind: kind,
+      answer_team: kind === "team" ? Number(team) : null,
+      note,
+      answered_at: new Date().toISOString(),
+      page_version: PAGE_VERSION,
+    };
+    S.undo.push({ id: c.id, prev });
+    applyAnswer(c.id, doc);
+    showToast(c, doc);
+    const next = nextUnanswered(S.idx);
+    goTo(next === -1 ? S.idx : next);
+    if (next === -1) {
+      S.ui.allDone = true;
+      renderCase();
+    }
+  }
+
+  function saveNoteOnly() {
+    const c = S.cases[S.idx];
+    const d = c && S.answers.get(c.id);
+    if (!d || !S.ui.noteInput) return;
+    const note = S.ui.noteInput.value.trim().slice(0, 1000);
+    if (note === d.note) return;
+    S.undo.push({ id: c.id, prev: d });
+    applyAnswer(c.id, Object.assign({}, d, { note }));
+    renderCase();
+  }
+
+  function undoLast() {
+    const u = S.undo.pop();
+    if (!u) return;
+    applyAnswer(u.id, u.prev);
+    hideToast();
+    const i = S.cases.findIndex((c) => c.id === u.id);
+    S.view = "case";
+    goTo(i >= 0 ? i : S.idx);
+  }
+
+  function nextUnanswered(from) {
+    const n = S.cases.length;
+    for (let k = 1; k <= n; k++) {
+      const i = (from + k) % n;
+      if (!S.answers.has(S.cases[i].id)) return i;
+    }
+    return -1;
+  }
+
+  /* ------------------------------------------------------------------ labels */
+
+  function answerLabel(d) {
+    if (!d) return "";
+    if (d.answer_kind === "team") return "Team " + d.answer_team;
+    if (d.answer_kind === "cannot_tell") return "Can't tell";
+    return "Not a robot / bad track";
+  }
+
+  function statusLabel(id) {
+    const st = S.status.get(id);
+    if (!S.answers.has(id)) return { text: "", cls: "" };
+    if (st === "saved") return { text: "Saved", cls: "ok" };
+    if (st === "saving") return { text: "Saving…", cls: "" };
+    if (st === "error") return { text: "Not saved", cls: "bad" };
+    if (S.sessionTaps.has(id) && (S.store === "connecting" || S.store === "loading")) {
+      return { text: "On this device, saving once connected", cls: "" };
+    }
+    return { text: "Only on this device", cls: "bad" };
+  }
+
+  function agentLabel(c) {
+    const j = c.agent && c.agent.judged_right;
+    if (j === "visual") return "the visual matcher was right (" + (c.visual_team === null ? "unnamed" : c.visual_team) + ")";
+    if (j === "bumper") return "the bumper reader was right (" + c.bumper_team + ")";
+    return "could not tell";
+  }
+
+  function groupLabel(g) {
+    if (g === "unsettled") return "No agent could settle these";
+    if (g === "settled_by_agent") return "A Claude agent judged these from stills (shown after you answer)";
+    return "Outside match time (before or after the match)";
+  }
+
+  function crowdFor(c, team) {
+    const tags = [];
+    if (c.bumper_team === team) tags.push(el("span", { class: "chip chip-b", text: "bumper reader" }));
+    if (c.visual_team === team) tags.push(el("span", { class: "chip chip-v", text: "visual matcher" }));
+    if (!tags.length) tags.push(el("span", { class: "chip chip-n", text: "neither method" }));
+    return tags;
+  }
+
+  /* ------------------------------------------------------------------ sheet cells */
+
+  function cellView(sheet, cell, alt) {
+    const src = safeImg(sheet);
+    const box = el("div", { class: "cell", style: "aspect-ratio: " + cell.w + " / " + cell.h });
+    if (!src || !(cell._sheetW > 0) || !(cell.w > 0) || !(cell.h > 0)) return box;
+    /* the whole sheet, scaled so one cell fills the box, shifted so that cell shows */
+    const img = el("img", { src, alt: alt || "", loading: "lazy", decoding: "async", draggable: "false" });
+    img.style.width = (cell._sheetW / cell.w) * 100 + "%";
+    img.style.left = (-cell.x / cell.w) * 100 + "%";
+    img.style.top = (-cell.y / cell.h) * 100 + "%";
+    box.appendChild(img);
+    return box;
+  }
+
+  function withSheet(cell, w, h) {
+    return Object.assign({}, cell, { _sheetW: w, _sheetH: h });
+  }
+
+  /* ------------------------------------------------------------------ zoom */
+
+  const Z = { level: 1, sheet: null, cell: null };
+
+  function openZoom(sheet, cell, caption) {
+    Z.sheet = sheet;
+    Z.cell = cell;
+    Z.level = 1;
+    $("zoom-caption").textContent = caption || "";
+    $("zoom").hidden = false;
+    document.body.style.overflow = "hidden";
+    drawZoom();
+    $("zoom-close").focus();
+  }
+
+  function drawZoom() {
+    const stage = $("zoom-stage");
+    stage.textContent = "";
+    const bar = 60;
+    const vw = window.innerWidth, vh = window.innerHeight - bar;
+    const aspect = Z.cell.w / Z.cell.h;
+    const fit = Math.max(120, Math.min(vw, vh * aspect));
+    stage.style.width = Math.round(fit * Z.level) + "px";
+    stage.classList.toggle("zoomed", Z.level > 1);
+    const v = cellView(Z.sheet, Z.cell, "zoomed photo");
+    v.addEventListener("click", () => {
+      Z.level = Z.level > 1 ? 1 : 2.5;
+      drawZoom();
+    });
+    stage.appendChild(v);
+    $("zoom-toggle").textContent = Z.level > 1 ? "Fit" : "Zoom in";
+    const sc = $("zoom-scroll");
+    requestAnimationFrame(() => {   // start a zoomed view at its centre, where the robot is
+      sc.scrollLeft = Math.max(0, (sc.scrollWidth - sc.clientWidth) / 2);
+      sc.scrollTop = Math.max(0, (sc.scrollHeight - sc.clientHeight) / 2);
+    });
+  }
+
+  function closeZoom() {
+    $("zoom").hidden = true;
+    $("zoom-stage").textContent = "";
+    document.body.style.overflow = "";
+  }
+
+  /* ------------------------------------------------------------------ sideways scrollers */
+
+  function scroller(strip, countEl, total, label, range) {
+    let ticking = false;
+    function visible() {   // how many items fit side by side (1 for the crop gallery)
+      if (!range) return 1;
+      const kids = strip.querySelectorAll("[data-snap]");
+      if (kids.length < 2) return 1;
+      const step = kids[1].offsetLeft - kids[0].offsetLeft;
+      if (!(step > 0)) return 1;
+      return Math.max(1, Math.min(kids.length, Math.floor((strip.clientWidth + 8) / step)));
+    }
+    function text(i) {
+      const v = visible();
+      const first = Math.max(0, Math.min(i, total - v));
+      const last = Math.min(total, first + v);
+      return (v > 1 && last > first + 1 ? (first + 1) + "–" + last : String(first + 1)) + " of " + total + (label ? " " + label : "");
+    }
+    function index() {
+      const kids = strip.querySelectorAll("[data-snap]");
+      if (!kids.length) return 0;
+      const x = strip.scrollLeft;
+      let best = 0, bestD = Infinity;
+      kids.forEach((k, i) => {
+        const d = Math.abs(k.offsetLeft - strip.firstElementChild.offsetLeft - x);
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      return best;
+    }
+    function update() {
+      ticking = false;
+      if (target !== null) return;
+      if (countEl) countEl.textContent = text(index());
+    }
+    strip.addEventListener("scroll", () => {
+      if (!ticking) { ticking = true; requestAnimationFrame(update); }
+    }, { passive: true });
+    let target = null, settle = null;   // so quick repeated taps keep counting during a smooth scroll
+    function go(delta) {
+      const kids = strip.querySelectorAll("[data-snap]");
+      const base = target === null ? index() : target;
+      const i = Math.max(0, Math.min(kids.length - visible(), base + delta));
+      const k = kids[i];
+      if (!k) return;
+      target = i;
+      clearTimeout(settle);
+      settle = setTimeout(() => { target = null; }, 700);
+      if (countEl) countEl.textContent = text(i);
+      strip.scrollTo({ left: k.offsetLeft - strip.firstElementChild.offsetLeft, behavior: "smooth" });
+    }
+    update();
+    return { prev: () => go(-1), next: () => go(1), update };
+  }
+
+  /* ------------------------------------------------------------------ case view */
+
+  function eventShort(c) {
+    return c.event === "2026dal" ? "Daly" : "Ontario";
+  }
+
+  function matchShort(c) {
+    const m = String(c.match || "");
+    let r = /_qm(\d+)$/.exec(m);
+    if (r) return "Q" + r[1];
+    r = /_sf(\d+)m\d+$/.exec(m);
+    if (r) return "Playoff " + r[1];
+    return String(c.match_label || m);
+  }
+
+  function tagText(c, team) {
+    const tags = [];
+    if (c.bumper_team === team) tags.push("bumper reader");
+    if (c.visual_team === team) tags.push("visual matcher");
+    return tags.length ? tags.join(" + ") : "neither";
+  }
+
+  function renderBar(c, ans) {
+    const box = $("bar-teams");
+    box.textContent = "";
+    c.teams.forEach((t, i) => {
+      const chosen = !!(ans && ans.answer_kind === "team" && ans.answer_team === t);
+      const tag = tagText(c, t);
+      const kind = c.bumper_team === t ? " tag-b" : c.visual_team === t ? " tag-v" : " tag-n";
+      const b = el("button", { type: "button", class: "team-btn" + (chosen ? " chosen" : ""),
+        "aria-pressed": chosen ? "true" : "false",
+        "aria-label": "Team " + t + ", " + (tag === "neither" ? "named by neither method" : "named by the " + tag) +
+          " (key " + (i + 1) + ")" },
+        el("span", { class: "team-btn-num", text: String(t) }),
+        el("span", { class: "team-btn-tag" + kind, text: tag }));
+      b.addEventListener("click", () => answerCurrent("team", t));
+      box.appendChild(b);
+    });
+    for (const [id, kind] of [["btn-cannot", "cannot_tell"], ["btn-notrobot", "not_a_robot"]]) {
+      const chosen = !!(ans && ans.answer_kind === kind);
+      $(id).classList.toggle("chosen", chosen);
+      $(id).setAttribute("aria-pressed", chosen ? "true" : "false");
+    }
+    $("btn-back").disabled = S.idx === 0;
+    $("btn-skip").disabled = S.idx >= S.cases.length - 1;
+    syncBarHeight();
+  }
+
+  function renderCase() {
+    const root = $("case-view");
+    root.textContent = "";
+    S.ui.noteInput = null;
+    const c = S.cases[S.idx];
+    if (!c) return;
+    lsSet(LS_POS, c.id);
+    const ans = S.answers.get(c.id) || null;
+    $("top-pos").textContent = "Case " + c.order + " of " + S.cases.length;
+
+    if (S.ui.allDone) {
+      S.ui.allDone = false;
+      root.appendChild(el("div", { class: "panel done-box" },
+        el("h2", { text: "Every case has an answer" }),
+        el("p", { text: "You can still go back through any case, change an answer, or copy your answers from the list." })));
+    }
+
+    const grid = el("div", { class: "case-grid" });
+    root.appendChild(grid);
+
+    /* compact header: one line */
+    grid.appendChild(el("div", { class: "case-head" },
+      el("h1", { text: eventShort(c) + " " + matchShort(c) + " · " + (c.alliance === "red" ? "Red" : c.alliance === "blue" ? "Blue" : String(c.alliance)) +
+        " · " + (Number(c.seconds) < 10 ? fmtS(c.seconds) : Math.round(Number(c.seconds))) + " s" })));
+
+    /* crops: a square capped to part of the screen height, count and Previous/Next on the image */
+    const crops = (c.crops || []).map((x) => withSheet(x, c.sheet_w, c.sheet_h));
+    const cropSec = el("section", { class: "crops", "aria-label": "Crops of the robot in question" });
+    if (crops.length) {
+      const box = el("div", { class: "crop-box" });
+      const strip = el("div", { class: "gallery" });
+      crops.forEach((x, i) => {
+        const cap = el("figcaption", { class: "slide-cap" }, x.in_match ? "match " + fmtS(x.match_s) + " s" : "video " + fmtS(x.video_s) + " s");
+        if (!x.in_match) cap.prepend(el("span", { class: "badge badge-small", text: "Outside match time" }), " ");
+        if (x.boxes_differ) cap.appendChild(document.createTextNode(" · pink corners: the visual matcher's box is elsewhere"));
+        const zoomCap = c.match_label + ", moment " + (i + 1) + " of " + crops.length + " · " +
+          (x.in_match ? "match " + fmtS(x.match_s) + " s" : "video " + fmtS(x.video_s) + " s, outside match time") +
+          (x.boxes_differ ? " · pink corners: the visual matcher's box at this moment is somewhere else" : "");
+        const btn = el("button", { type: "button", class: "cell-btn", "aria-label": "Zoom moment " + (i + 1) },
+          cellView(c.sheet, x, "Robot in question, moment " + (i + 1)));
+        btn.addEventListener("click", () => openZoom(c.sheet, x, zoomCap));
+        strip.appendChild(el("figure", { class: "slide", "data-snap": "1" }, btn, cap));
+      });
+      const count = el("span", { class: "crop-count", "aria-live": "polite" });
+      box.appendChild(strip);
+      const sc = scroller(strip, count, crops.length, "");
+      if (crops.length > 1) {
+        box.appendChild(el("button", { type: "button", class: "crop-nav crop-prev", onclick: sc.prev, "aria-label": "Previous moment" }, "‹"));
+        box.appendChild(el("button", { type: "button", class: "crop-nav crop-next", onclick: sc.next, "aria-label": "Next moment" }, "›"));
+      }
+      box.appendChild(count);
+      cropSec.appendChild(box);
+    } else {
+      cropSec.appendChild(el("p", { class: "panel", text: "No crops could be cut for this case." }));
+    }
+    grid.appendChild(cropSec);
+
+    /* reference photos, directly under the crops */
+    grid.appendChild(renderLibrary(c));
+
+    /* everything else, below */
+    const details = el("section", { class: "details" });
+    grid.appendChild(details);
+
+    if (c.wide) {
+      const w = withSheet(c.wide, c.sheet_w, c.sheet_h);
+      const btn = el("button", { type: "button", class: "cell-btn", "aria-label": "Zoom the field view" },
+        cellView(c.sheet, w, "Field view with the robot ringed"));
+      btn.addEventListener("click", () => openZoom(c.sheet, w, "Where on the field, " +
+        (w.in_match ? "match " + fmtS(w.match_s) + " s" : "video " + fmtS(w.video_s) + " s")));
+      details.appendChild(el("figure", { class: "wide" }, btn,
+        el("figcaption", { class: "wide-cap", text: "Where on the field (yellow ring), " +
+          (w.in_match ? "match " + fmtS(w.match_s) + " s" : "video " + fmtS(w.video_s) + " s, outside match time") })));
+    }
+
+    const legend = el("p", { class: "legend" },
+      el("b", { text: "White corners" }), " mark the robot in question (where the bumper reader's track is). ",
+      el("b", { text: "Pink corners" }), " show the visual matcher's box when it is somewhere else.");
+    if (c.visual_box_elsewhere) {
+      legend.appendChild(document.createTextNode(" Here it is elsewhere at " + c.visual_box_elsewhere + " of " +
+        crops.length + " moments."));
+    }
+    details.appendChild(legend);
+
+    const sub = el("div", { class: "case-sub" },
+      el("div", { text: c.event_name + " · " + c.match_label + " · " + allianceName(c.alliance) + " " + c.slot }),
+      el("div", { text: fmtS(c.seconds) + " s stretch · match time " + fmtS(c.match_s_start) +
+        " to " + fmtS(c.match_s_end) + " s · video " + fmtS(c.video_s_start) + " s" }));
+    if (c.visual_team === null) sub.appendChild(el("div", { text: "The visual matcher left this robot unnamed." }));
+    if (!c.in_match_time) sub.appendChild(el("span", { class: "badge", text: "Outside match time" }));
+    if (c.event === "2026dal") sub.appendChild(el("span", { class: "badge", text: "Flagged Championship match" }));
+    details.appendChild(sub);
+
+    const url = safeHttps(c.video_url);
+    if (url) {
+      details.appendChild(el("a", { class: "watch", href: url, target: "_blank", rel: "noopener noreferrer" },
+        "Watch this moment"));
+      details.appendChild(el("p", { class: "watch-note", text: "Opens the comparison video at " +
+        fmtS(Math.max(0, c.video_s_start - 1)) + " s. Its labels show both names, and its panel shows the earlier Claude check." }));
+    }
+
+    /* note box */
+    const noteWrap = el("div", { class: "note-box", hidden: !(ans && ans.note) });
+    const noteInput = el("textarea", { id: "note-input", maxlength: "1000", placeholder: "Optional note", "aria-label": "Note for this case" });
+    noteInput.value = ans ? ans.note : "";
+    S.ui.noteInput = noteInput;
+    noteWrap.appendChild(noteInput);
+    noteWrap.appendChild(el("p", { class: "note-hint", text: ans ? "Change the note, then save it. Your answer stays." :
+      "Type the note before you tap an answer: it is saved with it." }));
+    if (ans) {
+      noteWrap.appendChild(el("button", { type: "button", class: "btn btn-small", onclick: saveNoteOnly }, "Save note"));
+    }
+    const noteToggle = el("button", { type: "button", class: "btn btn-small note-toggle", hidden: !!(ans && ans.note) },
+      "Add a note");
+    noteToggle.addEventListener("click", () => {
+      noteWrap.hidden = false;
+      noteToggle.hidden = true;
+      noteInput.focus();
+    });
+    details.appendChild(noteToggle);
+    details.appendChild(noteWrap);
+
+    /* answer state, and the earlier agent judgement only after answering */
+    const stateLine = el("p", { class: "answer-state", id: "answer-state" });
+    details.appendChild(stateLine);
+    S.ui.stateLine = stateLine;
+    S.ui.stateCase = c.id;
+    fillStateLine(c.id);
+
+    if (ans) {
+      details.appendChild(el("div", { class: "after" },
+        el("div", { text: "Earlier, from three stills, a Claude agent said: " + agentLabel(c) +
+          (c.agent && c.agent.note ? " (“" + c.agent.note + "”)." : ".") }),
+        el("div", { text: "That is a Claude agent's judgement, not a person's. Your answer above is the one recorded as yours." })));
+    }
+
+    renderBar(c, ans);
+  }
+
+  function fillStateLine(id) {
+    const line = S.ui.stateLine;
+    if (!line || S.ui.stateCase !== id) return;
+    line.textContent = "";
+    const d = S.answers.get(id);
+    if (!d) {
+      line.appendChild(document.createTextNode("Not answered yet."));
+      return;
+    }
+    const st = statusLabel(id);
+    line.appendChild(document.createTextNode("Your answer: " + answerLabel(d) + " · "));
+    line.appendChild(el("span", { class: st.cls, text: st.text }));
+    if (S.status.get(id) === "error") {
+      line.appendChild(document.createTextNode(" "));
+      line.appendChild(el("button", { type: "button", class: "btn btn-small", onclick: () => enqueue(id, { type: "set", doc: S.answers.get(id) }) }, "Try again"));
+    }
+  }
+
+  function photoOrder(c) {
+    const first = [];
+    if (c.bumper_team !== null) first.push(c.bumper_team);
+    if (c.visual_team !== null && c.visual_team !== c.bumper_team) first.push(c.visual_team);
+    const rest = c.teams.filter((t) => !first.includes(t));
+    return first.filter((t) => c.teams.includes(t)).concat(rest);
+  }
+
+  function sourceShort(p) {
+    return p.source === "site" ? "library · Claude-checked" : p.source === "seed" ? "bumper reads · unchecked" : String(p.label || "");
+  }
+
+  function renderLibrary(c) {
+    const wrap = el("section", { class: "library", "aria-label": "Reference photos of the alliance's three teams" });
+    for (const team of photoOrder(c)) {
+      const t = S.teams.get(team);
+      const row = el("div", { class: "team-row" });
+      const head = el("div", { class: "team-row-head" },
+        el("span", { class: "team-row-num", text: String(team) }), ...crowdFor(c, team));
+      row.appendChild(head);
+      const photos = t && t.sheet ? t.photos || [] : [];
+      if (!photos.length) {
+        row.appendChild(el("p", { class: "no-photos", text: "No reference photos for team " + team + "." }));
+        wrap.appendChild(row);
+        continue;
+      }
+      const strip = el("div", { class: "photo-strip", "aria-label": "Photos of team " + team });
+      photos.forEach((p, i) => {
+        const cell = withSheet(p, t.sheet_w, t.sheet_h);
+        const where = p.match ? String(p.match).replace(/^2026/, "") : String(p.event || "");
+        const capText = (p.label || "") + (where ? " · " + where : "");
+        const btn = el("button", { type: "button", class: "cell-btn", "aria-label": "Zoom photo " + (i + 1) + " of team " + team },
+          cellView(t.sheet, cell, "Team " + team + " reference photo " + (i + 1)));
+        btn.addEventListener("click", () => openZoom(t.sheet, cell, "Team " + team + ", photo " + (i + 1) + " of " + photos.length + " · " + capText));
+        strip.appendChild(el("figure", { class: "photo", "data-snap": "1" }, btn,
+          el("figcaption", { class: "photo-cap", text: sourceShort(p) })));
+      });
+      strip.appendChild(el("div", { class: "photo-strip-end", "aria-hidden": "true" }));
+      const count = el("span", { class: "photo-count" });
+      const sc = scroller(strip, count, photos.length, "", true);
+      head.appendChild(el("span", { class: "team-row-nav" },
+        el("button", { type: "button", class: "btn btn-tiny", onclick: sc.prev, "aria-label": "Previous photos of team " + team }, "‹"),
+        count,
+        el("button", { type: "button", class: "btn btn-tiny", onclick: sc.next, "aria-label": "Next photos of team " + team }, "›")));
+      row.appendChild(strip);
+      wrap.appendChild(row);
+      requestAnimationFrame(sc.update);   // widths are known once the row is on the page
+    }
+    wrap.appendChild(el("p", { class: "library-note", text: "Reference photos: the two disputed teams first. " +
+      "No person has checked them: library photos were approved by Claude agents (library · Claude-checked); " +
+      "crops from bumper reads in other matches of the same event were checked by nobody (bumper reads · unchecked)." }));
+    return wrap;
+  }
+
+  /* ------------------------------------------------------------------ list view */
+
+  function fillFilterOptions() {
+    const ev = $("f-event"), m = $("f-match");
+    const events = new Map(), matches = new Map();
+    for (const c of S.cases) {
+      events.set(c.event, c.event_name);
+      if (!matches.has(c.match)) matches.set(c.match, (c.event === "2026dal" ? "Daly " : "Ontario ") + c.match_label);
+    }
+    for (const [k, v] of events) ev.appendChild(el("option", { value: k, text: v }));
+    const ms = [...matches.entries()].sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true }));
+    for (const [k, v] of ms) m.appendChild(el("option", { value: k, text: v }));
+    for (const [id, key] of [["f-state", "state"], ["f-event", "event"], ["f-match", "match"], ["f-answer", "answer"]]) {
+      $(id).addEventListener("change", (e) => {
+        S.filters[key] = e.target.value;
+        renderList();
+      });
+    }
+  }
+
+  function passes(c) {
+    const f = S.filters;
+    const d = S.answers.get(c.id);
+    if (f.state === "unanswered" && d) return false;
+    if (f.state === "answered" && !d) return false;
+    if (f.event && c.event !== f.event) return false;
+    if (f.match && c.match !== f.match) return false;
+    if (f.answer) {
+      if (!d) return false;
+      if (f.answer === "bumper" && !(d.answer_kind === "team" && d.answer_team === c.bumper_team)) return false;
+      if (f.answer === "visual" && !(d.answer_kind === "team" && d.answer_team === c.visual_team)) return false;
+      if (f.answer === "third" && !(d.answer_kind === "team" && d.answer_team !== c.bumper_team && d.answer_team !== c.visual_team)) return false;
+      if ((f.answer === "cannot_tell" || f.answer === "not_a_robot") && d.answer_kind !== f.answer) return false;
+    }
+    return true;
+  }
+
+  function renderList() {
+    const list = $("case-list");
+    list.textContent = "";
+    const shown = S.cases.filter(passes);
+    $("list-count").textContent = shown.length + " of " + S.cases.length + " cases shown";
+    let group = null;
+    const counts = {};
+    for (const c of shown) counts[c.group] = (counts[c.group] || 0) + 1;
+    for (const c of shown) {
+      if (c.group !== group) {
+        group = c.group;
+        list.appendChild(el("div", { class: "group-head" }, groupLabel(group) + " ", el("small", { text: "(" + counts[group] + ")" })));
+      }
+      const d = S.answers.get(c.id);
+      const st = d ? statusLabel(c.id) : null;
+      const row = el("button", { type: "button", class: "case-row" + (S.cases[S.idx] === c ? " current" : "") },
+        el("span", { class: "case-row-num", text: String(c.order) }),
+        el("span", { class: "case-row-main" },
+          el("div", { class: "case-row-title", text: (c.event === "2026dal" ? "Daly " : "Ontario ") + c.match_label + " · " + c.alliance + " " + c.slot }),
+          el("div", { class: "case-row-sub", text: fmtS(c.seconds) + " s · bumper reader " + c.bumper_team +
+            " · visual matcher " + (c.visual_team === null ? "unnamed" : c.visual_team) +
+            (c.in_match_time ? "" : " · outside match time") })),
+        el("span", { class: "case-row-ans" + (d ? "" : " none") },
+          d ? answerLabel(d) : "Unanswered",
+          d && st && st.cls === "bad" ? el("div", { class: "case-row-sub", text: st.text }) : null));
+      row.addEventListener("click", () => {
+        S.view = "case";
+        goTo(S.cases.indexOf(c));
+      });
+      list.appendChild(row);
+    }
+    if (!shown.length) list.appendChild(el("p", { class: "list-count", text: "No cases match these filters." }));
+  }
+
+  /* ------------------------------------------------------------------ store line, progress */
+
+  function deviceOnlyCount() {
+    let n = 0;
+    for (const id of S.answers.keys()) if (S.status.get(id) === "device") n++;
+    return n;
+  }
+
+  function renderStore() {
+    const line = $("store-line"), detail = $("store-detail");
+    let text = "", warn = false;
+    if (S.store === "connecting") text = "Connecting to saved answers… answers you give now are kept on this device and saved once connected.";
+    else if (S.store === "loading") text = "Loading saved answers…";
+    else if (S.store === "db") text = "Answers are saved to this page's database as you tap.";
+    else if (S.store === "load_failed") { text = "Could not load saved answers. New answers stay on this device until loading works."; warn = true; }
+    else { text = "Answers are only on this device (saving is not available here)."; warn = true; }
+    line.textContent = text;
+    line.classList.toggle("warn", warn);
+    line.hidden = S.store === "db";            // when saving works, the small mark in the top line is enough
+    $("saved-mark").hidden = S.store !== "db";
+    detail.textContent = text;
+    detail.classList.toggle("warn", warn);
+    $("btn-retry-load").hidden = !(S.store === "load_failed" && S.db);
+    const n = deviceOnlyCount();
+    const up = $("btn-upload");
+    up.hidden = !(S.store === "db" && n > 0);
+    up.textContent = "Save " + n + " device-only answer" + (n === 1 ? "" : "s") + " to the database";
+    if (S.view === "list") renderList();
+    if (S.ui.stateCase) fillStateLine(S.ui.stateCase);
+  }
+
+  function renderProgress() {
+    const n = S.cases.length;
+    let a = 0;
+    for (const c of S.cases) if (S.answers.has(c.id)) a++;
+    $("progress-text").textContent = a + " of " + n + " answered";
+    $("progress-fill").style.width = n ? (100 * a / n).toFixed(1) + "%" : "0";
+    $("btn-undo").disabled = S.undo.length === 0;
+  }
+
+  function refreshStatus(id) {
+    fillStateLine(id);
+    const t = $("toast");
+    if (!t.hidden && S.ui.toastCase === id) fillToast(id);
+    if (S.view === "list") renderList();
+    const up = $("btn-upload");
+    const n = deviceOnlyCount();
+    up.hidden = !(S.store === "db" && n > 0);
+    up.textContent = "Save " + n + " device-only answer" + (n === 1 ? "" : "s") + " to the database";
+  }
+
+  function refreshAll() {
+    renderProgress();
+    if (S.view === "case") renderCase();
+    else renderList();
+  }
+
+  /* ------------------------------------------------------------------ toast */
+
+  let toastTimer = null;
+
+  function showToast(c, d) {
+    S.ui.toastCase = c.id;
+    S.ui.toastText = "Case " + c.order + ": " + answerLabel(d);
+    fillToast(c.id);
+    $("toast").hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, 6000);
+  }
+
+  function fillToast(id) {
+    const st = statusLabel(id);
+    $("toast-text").textContent = S.ui.toastText + (st.text ? " · " + st.text : "");
+  }
+
+  function hideToast() {
+    $("toast").hidden = true;
+    S.ui.toastCase = null;
+  }
+
+  /* the page keeps room at the bottom for the answer bar, and the toast sits above it */
+  function syncBarHeight() {
+    const bar = $("answerbar");
+    const h = bar.hidden ? 0 : Math.ceil(bar.getBoundingClientRect().height);
+    document.documentElement.style.setProperty("--bar-h", h + "px");
+  }
+
+  /* ------------------------------------------------------------------ navigation */
+
+  function goTo(i) {
+    if (!S.cases.length) return;
+    S.idx = Math.max(0, Math.min(S.cases.length - 1, i));
+    showView(S.view);
+    window.scrollTo(0, 0);
+  }
+
+  function showView(v) {
+    S.view = v;
+    $("case-view").hidden = v !== "case";
+    $("list-view").hidden = v !== "list";
+    $("answerbar").hidden = v !== "case";
+    if (v !== "case") $("top-pos").textContent = "All cases";
+    syncBarHeight();
+    $("btn-list").textContent = v === "case" ? "List" : "Review";
+    $("btn-list").setAttribute("aria-label", v === "case" ? "Open the list of cases" : "Back to the current case");
+    if (v === "case") renderCase();
+    else renderList();
+  }
+
+  /* ------------------------------------------------------------------ copy answers */
+
+  function answersText() {
+    const out = [];
+    for (const c of S.cases) {
+      const d = S.answers.get(c.id);
+      if (d) out.push(Object.assign({}, d, { saved: S.status.get(c.id) === "saved" }));
+    }
+    return JSON.stringify({ page_version: PAGE_VERSION, copied_at: new Date().toISOString(), count: out.length, answers: out }, null, 1);
+  }
+
+  function copyAnswers() {
+    const text = answersText();
+    const status = $("copy-status");
+    const fallback = () => {
+      const ta = $("copy-fallback");
+      ta.value = text;
+      ta.hidden = false;
+      ta.focus();
+      ta.select();
+      status.textContent = "Copying was not allowed here: the text is selected below, copy it yourself.";
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          () => {
+            status.textContent = "Copied " + S.answers.size + " answers.";
+            $("copy-fallback").hidden = true;
+          },
+          fallback
+        );
+      } else {
+        fallback();
+      }
+    } catch (e) {
+      fallback();
+    }
+  }
+
+  function uploadDeviceOnly() {
+    if (S.store !== "db") return;
+    for (const [id, d] of S.answers) {
+      if (S.status.get(id) === "device") enqueue(id, { type: "set", doc: d });
+    }
+  }
+
+  /* ------------------------------------------------------------------ keyboard (desktop) */
+
+  function onKey(e) {
+    if (!$("zoom").hidden) {
+      if (e.key === "Escape") closeZoom();
+      return;
+    }
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT") return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (S.view !== "case") return;
+    const c = S.cases[S.idx];
+    if (!c) return;
+    if (e.key >= "1" && e.key <= "3") {
+      const t = c.teams[Number(e.key) - 1];
+      if (t !== undefined) answerCurrent("team", t);
+    } else if (e.key === "c") answerCurrent("cannot_tell", null);
+    else if (e.key === "x") answerCurrent("not_a_robot", null);
+    else if (e.key === "ArrowLeft") goTo(S.idx - 1);
+    else if (e.key === "ArrowRight") goTo(S.idx + 1);
+    else if (e.key === "u") undoLast();
+  }
+
+  /* ------------------------------------------------------------------ start */
+
+  async function fetchJson(path) {
+    const r = await fetch(path, { cache: "no-cache" });
+    if (!r.ok) throw new Error(path + ": HTTP " + r.status);
+    return r.json();
+  }
+
+  function wire() {
+    $("btn-list").addEventListener("click", () => showView(S.view === "case" ? "list" : "case"));
+    $("btn-undo").addEventListener("click", undoLast);
+    $("toast-undo").addEventListener("click", undoLast);
+    $("btn-back").addEventListener("click", () => goTo(S.idx - 1));
+    $("btn-skip").addEventListener("click", () => goTo(S.idx + 1));
+    $("btn-cannot").addEventListener("click", () => answerCurrent("cannot_tell", null));
+    $("btn-notrobot").addEventListener("click", () => answerCurrent("not_a_robot", null));
+    if (typeof ResizeObserver === "function") new ResizeObserver(syncBarHeight).observe($("answerbar"));
+    window.addEventListener("resize", syncBarHeight);
+    $("btn-copy").addEventListener("click", copyAnswers);
+    $("btn-retry-load").addEventListener("click", () => { if (S.db) loadFromDb(); });
+    $("btn-upload").addEventListener("click", uploadDeviceOnly);
+    $("zoom-close").addEventListener("click", closeZoom);
+    $("zoom-toggle").addEventListener("click", () => { Z.level = Z.level > 1 ? 1 : 2.5; drawZoom(); });
+    window.addEventListener("resize", () => { if (!$("zoom").hidden) drawZoom(); });
+    document.addEventListener("keydown", onKey);
+  }
+
+  async function start() {
+    wire();
+    let cases, teams;
+    try {
+      [cases, teams] = await Promise.all([fetchJson("cases.json"), fetchJson("teams.json")]);
+    } catch (e) {
+      const p = $("load-error");
+      p.textContent = "The case data could not be loaded (" + (e && e.message ? e.message : e) + "). Reload the page to try again.";
+      p.hidden = false;
+      $("progress-text").textContent = "Not loaded";
+      return;
+    }
+    S.cases = (Array.isArray(cases) ? cases : []).slice().sort((a, b) => a.order - b.order);
+    for (const c of S.cases) S.byId.set(c.id, c);
+    for (const t of Array.isArray(teams) ? teams : []) S.teams.set(Number(t.team), t);
+    loadLocal();
+    startDb();   // only after the cases are known: saved answers are matched to cases when they load
+    fillFilterOptions();
+    const pos = lsGet(LS_POS);
+    let i = pos ? S.cases.findIndex((c) => c.id === pos) : -1;
+    if (i < 0) {
+      i = S.cases.findIndex((c) => !S.answers.has(c.id));
+      if (i < 0) i = 0;
+    }
+    S.idx = i;
+    renderProgress();
+    renderStore();
+    showView("case");
+  }
+
+  start();
+})();
