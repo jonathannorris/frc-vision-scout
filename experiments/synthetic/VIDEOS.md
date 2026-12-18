@@ -164,26 +164,33 @@ once a second (counts down evenly).
 
 From the batch of 18 December. The real match's tracks driven through North Bay's stored camera (fitted on
 qualification 18), from the red end, with scripted shooting and the gym surroundings, as North Bay's earlier match.
-Known fault in the first 1.3 seconds: red robot 8884 (R1) starts the video upside down in the air above the red bump
-beside the red hub, tumbles for about 0.9 s while moving about 12 ft toward the middle of the field, lands on its
-wheels on open floor by the central fuel, bounces once and is settled from frame 39 (1.3 s). From frame 20 to about
-frame 30 the red hub hides it in the field view; the position data keeps its centre at least 3.7 ft from the side of the
-hub the whole time, so it does not pass through the hub, and nothing was seen passing through anything else. The cause was the
-robot starting inside the bump; later jobs have the fix, and this render predates it. The truth data records the
-robot's real simulated position during that second, so the truth still matches the picture. Other limits: the hub
-views use the Ontario championship's hub-camera fit; the plan has only 11 passes. The person in a yellow jacket
-filming with a phone, and the camera operator with a tripod camera beside her, are two of the scene's people standing
-outside the field rail at the field edge, as in North Bay's earlier match, not on the carpet. In the frames looked at,
-neither fuel counter ran past its target. Checked by Claude, not by a person: frame count, size, length and frame rate
-of all four videos, frames 0, 5, 10, 15, 20, 25, 30 and 40, eight frames over the match and the clock once a second
-(counts down evenly).
+Render 2 (job `nob_qm2_v3`, rendered again the same day) has the start fault fixed: red robot 8884 (R1) starts on its
+wheels on the red bump beside the red hub (3.3 in up and 12 degrees of tilt in the pose data), drives down off it
+toward the middle of the field and is on the flat floor from frame 20; over the whole match no robot rises more than
+8.4 in or tilts more than 21 degrees. Render 1, kept below as the earlier version, has the fault: there 8884 starts
+the video upside down in the air above the red bump, tumbles for about 0.9 s while moving about 12 ft toward the
+middle of the field, passing beside the red hub and not through it (its centre stays at least 3.7 ft from the hub's
+side), lands on its wheels on open floor and is settled from frame 39 (1.3 s); its truth records that motion as
+rendered. Other limits, in both renders: the hub views use the Ontario championship's hub-camera fit; the plan has
+only 11 passes; like every published simulated match, about one picture in seven shows black balls (rendered without
+the fix for that, `vis_tick`). The person in a yellow jacket filming with a phone, and the camera operator with a
+tripod camera beside her, are two of the scene's people standing outside the field rail at the field edge, not on the
+carpet. In the frames looked at, neither fuel counter ran past its target. Checked by Claude, not by a person: frame
+count, size, length and frame rate of all four videos of each render; for render 2, frames 0, 10, 20 and 40 (the red
+robot on the bump, driving off it, behind the hub, on the floor), eight frames over the match and the clock once a
+second (counts down evenly, no hold, no jump); for render 1, frames 0 to 40 every fifth frame, eight frames and the
+clock.
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
-| 18 Dec | Render 1, whole broadcast frame through North Bay's own camera (from the red end), gym surroundings, one robot tumbling in the first second: 597 robot shots, 416 scored, 181 missed, 11 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onnob_qm2_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_broadcast_1080p.mp4) | 49.8 |
-| 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onnob_qm2_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_broadcast_720p.mp4) | 26.6 |
-| 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onnob_qm2_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_field.mp4) | 21.2 |
-| 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026onnob_qm2_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_field_1280w.mp4) | 16.6 |
+| 18 Dec | Render 2, start fault fixed, whole broadcast frame through North Bay's own camera (from the red end), gym surroundings: 597 robot shots, 416 scored, 181 missed, 11 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onnob_qm2_r2_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_broadcast_1080p.mp4) | 49.8 |
+| 18 Dec | Render 2, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onnob_qm2_r2_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_broadcast_720p.mp4) | 26.6 |
+| 18 Dec | Render 2, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onnob_qm2_r2_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_field.mp4) | 21.2 |
+| 18 Dec | Render 2, field view alone, smaller copy | 1280 x 360 | [sim_2026onnob_qm2_r2_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_field_1280w.mp4) | 16.6 |
+| 18 Dec | Render 1 (earlier version, with the start fault), whole broadcast frame through North Bay's own camera (from the red end), gym surroundings, one robot tumbling in the first second: 597 robot shots, 416 scored, 181 missed, 11 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onnob_qm2_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_broadcast_1080p.mp4) | 49.8 |
+| 18 Dec | Render 1 (earlier version), whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onnob_qm2_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_broadcast_720p.mp4) | 26.6 |
+| 18 Dec | Render 1 (earlier version), field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onnob_qm2_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_field.mp4) | 21.2 |
+| 18 Dec | Render 1 (earlier version), field view alone, smaller copy | 1280 x 360 | [sim_2026onnob_qm2_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_field_1280w.mp4) | 16.6 |
 
 ## Whole match: 2026oncmp_f1m1, championship final camera (2 min 44 s, 4,923 frames, 30 frames a second)
 

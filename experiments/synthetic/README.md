@@ -1224,7 +1224,7 @@ Published, all ten (all four videos of each on the share bucket and in `VIDEOS.m
 | `cmp2_qm3_v1` | 2026oncmp2_qm3, championship division 2 (high, side-on), the hall's own arena | 4,935 | 726 | 401 | 325 | 95 | 20 (2) | 2 h 22 min |
 | `win_qm61_v1` | 2026onwin_qm61, Windsor (high, side-on), arena backdrop; ends at 0:09 | 4,688 | 645 | 394 | 251 | 107 | 45 (42) | 2 h 31 min |
 | `cmp1_qm60_v1` | 2026oncmp1_qm60, championship division 1 (high, side-on), the hall's own arena | 4,922 | 828 | 567 | 261 | 51 | 52 (30) | 2 h 31 min |
-| `nob_qm2_v2` | 2026onnob_qm2, North Bay (from the red end), gym; one robot tumbles in the first 1.3 s | 4,928 | 597 | 416 | 181 | 11 | 30 (15) | 2 h 22 min |
+| `nob_qm2_v3` | 2026onnob_qm2, North Bay (from the red end), gym | 4,928 | 597 | 416 | 181 | 11 | 30 (15) | 51 min |
 | `cmp_f1m1_v1` | 2026oncmp_f1m1, championship final 1 match 1 (high, side-on), the hall's own arena | 4,923 | 662 | 413 | 249 | 138 | 14 (9) | 2 h 27 min |
 | `wat_qm10_v1` | 2026onwat_qm10, Waterloo (high, side-on), gym; clock filled for the last 53 s | 4,933 | 685 | 471 | 214 | 0 | 80 (53) | 2 h 31 min |
 
@@ -1238,10 +1238,14 @@ championship's hub-camera fit (its own only for division 2); Windsor's real reco
 its simulated match ends there too (2 min 36 s; the bar holds 0:09 for its last 14 frames), a short recording, not a
 clock fault; robots that begin the match on a bump can jolt in the first second (in Barrie, Welland, Windsor and
 division 1 the pose data shows at most 7.5 in of lift and 20 degrees of tilt, the robots staying on their wheels;
-nothing of it was seen in division 1's frames 0, 10, 20 and 30); in North Bay qualification 2, rendered before the fix
-in `ride_sim.py`, red robot 8884 started inside the bump, so it begins upside down in the air, tumbles about 12 ft
-toward the middle for 0.9 s past the side of the red hub (never through it), lands on its wheels on open floor and is
-settled from frame 39 (1.3 s), and the truth records that motion as rendered; the plans of Barrie and Waterloo have no
+nothing of it was seen in division 1's frames 0, 10, 20 and 30); North Bay qualification 2 is published as render 2
+(`nob_qm2_v3`, rendered with the fix in `ride_sim.py`, 51 min with the 18 December recipe): red robot 8884 starts on
+its wheels on the red bump and drives off it, on the flat floor from frame 20, as seen in frames 0, 10, 20 and 40;
+render 1 (`nob_qm2_v2`, rendered before the fix) stays listed as the earlier version and keeps the fault, the robot
+starting inside the bump, so it begins upside down in the air, tumbles about 12 ft toward the middle for 0.9 s past
+the side of the red hub (never through it), lands on its wheels on open floor and is settled from frame 39 (1.3 s),
+with its truth recording that motion as rendered; like every published match, North Bay's render 2 still shows black
+balls in about one picture in seven (it was rendered without `vis_tick`); the plans of Barrie and Waterloo have no
 passes; division 1's blue fuel counter ends a little over its target (371 / 360); Barrie's blue fuel counter runs past
 its target (194 / 100 at 0:25) because the target changes when the real match's did, and Waterloo's red counter
 likewise (159 / 100 at the end, its real target turning to 360 only after the video ends); McMaster's bar has no shift
