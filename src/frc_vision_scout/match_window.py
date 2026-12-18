@@ -5,6 +5,10 @@
     uv run python -m frc_vision_scout.match_window trim --match 2026oncmp2_qm75 [--match ...] [--no-index]
     uv run python -m frc_vision_scout.match_window trim --dry-run --report out.csv   # what would change; write nothing
     FRC_DASH_DIR=<folder> ... trim                                       # a copy of data/dashboard (as the exporter)
+    uv run python -m frc_vision_scout.match_window install --from <staged folder> [--match ...] [--dry-run]
+        # put exported matches made elsewhere (<staged folder>/<match>/meta.json + frames.json) in data/dashboard,
+        # each replacing its published folder whole, then rebuild season.json, season_matches.json and index.json
+        # in the same run (--no-index: leave them); --report: per-match CSV and the per-robot changes
 
 The rule (RULE, recorded in every trimmed meta.json as "match_window"):
   The window is the score bar's own match: overlay_summary.json events match_start and match_end (overlay.py).
@@ -560,6 +564,45 @@ def trim_one(mid: str, dry_run: bool = False) -> dict:
     return rep
 
 
+def install_one(mid: str, src: Path, dry_run: bool = False) -> dict:
+    """one staged match (src/<mid>/meta.json + frames.json, written by dashboard_export.export_match elsewhere) in
+    place of the published folder: the window rule is applied again (a staged export is already within it, so
+    nothing changes; an older one is trimmed here) and the two files replace the published folder whole"""
+    from .dashboard_export import swap_in, write_json
+    s = Path(src) / mid
+    meta = json.loads((s / "meta.json").read_text())
+    frames = json.loads((s / "frames.json").read_text())
+    if meta.get("id") != mid:
+        raise ValueError(f"{s / 'meta.json'} is match {meta.get('id')!r}, not {mid}")
+    m, fr, info = match_trim(meta, frames)
+    d = _dash_dir() / mid
+    old = json.loads((d / "meta.json").read_text()) if (d / "meta.json").is_file() else None
+    teams = lambda x: ";".join(f"{k}:{(v or {}).get('team')}" for k, v in sorted((x.get("robots") or {}).items()))
+    rep = {"match": mid, "event": m.get("event_key"), "applied": True, "reason": "", "changed": True,
+           "replaces_published": old is not None, "window_applied": info["applied"],
+           "trimmed_on_install": info.get("changed", False), "exported_at": m.get("exported_at"),
+           "teams_before": teams(old) if old else "", "teams_after": teams(m),
+           "robot_changes": compare(old, m) if old else []}
+    if not dry_run:
+        d.parent.mkdir(parents=True, exist_ok=True)
+        tmp = d.parent / f".{mid}.install-{os.getpid()}"
+        if tmp.exists():
+            shutil.rmtree(tmp)
+        tmp.mkdir()
+        write_json(tmp / "frames.json", fr)
+        write_json(tmp / "meta.json", m)
+        swap_in(tmp, d)
+    return rep
+
+
+def _install_worker(args):
+    mid, src, dry = args
+    try:
+        return install_one(mid, src, dry)
+    except Exception as e:  # noqa: BLE001 - listed; the published folder is left as it was
+        return {"match": mid, "applied": False, "reason": f"error {type(e).__name__}: {e}", "changed": False}
+
+
 def _worker(args):
     mid, dry = args
     try:
@@ -578,30 +621,55 @@ def main(argv=None) -> int:
     t.add_argument("--workers", type=int, default=1, help="processes (default 1)")
     t.add_argument("--report", help="write a per-match CSV here (and <name>_robots.csv: per-robot changes)")
     t.add_argument("--no-index", action="store_true", help="do not rebuild season.json, season_matches.json, index.json")
+    i = sub.add_parser("install", help="put staged exported matches in the published folder (replacing them whole), "
+                                       "then rebuild the season files and index.json")
+    i.add_argument("--from", dest="src", required=True, help="folder of <match>/meta.json + frames.json")
+    i.add_argument("--match", action="append", help="match id (repeatable); default: every match in --from")
+    i.add_argument("--dry-run", action="store_true", help="compare and report; write nothing")
+    i.add_argument("--report", help="write a per-match CSV here (and <name>_robots.csv: per-robot changes)")
+    i.add_argument("--no-index", action="store_true", help="do not rebuild season.json, season_matches.json, index.json")
     a = ap.parse_args(argv)
     dd = _dash_dir()
-    ids = a.match or sorted(p.name for p in dd.iterdir() if not p.name.startswith(".") and (p / "meta.json").is_file()
-                            and (p / "frames.json").is_file())
+    if a.cmd == "install":
+        root = Path(a.src)
+        if root.resolve() == dd.resolve():
+            ap.error("--from is the published folder itself")
+        listed = lambda q: not q.name.startswith(".") and (q / "meta.json").is_file() and (q / "frames.json").is_file()
+        ids = a.match or sorted(q.name for q in root.iterdir() if listed(q))
+        missing = [m for m in ids if not listed(root / m)]
+        if missing:
+            ap.error(f"not in {root}: {', '.join(missing)}")
+    else:
+        ids = a.match or sorted(p.name for p in dd.iterdir() if not p.name.startswith(".") and
+                                (p / "meta.json").is_file() and (p / "frames.json").is_file())
     todo, left = [], []
     for mid in ids:
         try:
-            ek = json.loads((dd / mid / "meta.json").read_text()).get("event_key")
+            ek = json.loads(((root if a.cmd == "install" else dd) / mid / "meta.json").read_text()).get("event_key")
         except (OSError, json.JSONDecodeError):
             ek = None
         (left if event_excluded(ek) else todo).append(mid)
     if left:
         print(f"left as they are: {len(left)} matches of offseason events")
-    jobs = [(m, a.dry_run) for m in todo]
-    if a.workers > 1:
-        with ProcessPoolExecutor(max_workers=a.workers) as ex:
-            reps = list(ex.map(_worker, jobs, chunksize=4))
+    if a.cmd == "install":
+        reps = [_install_worker((m, root, a.dry_run)) for m in todo]
+        skipped = [r for r in reps if not r.get("applied")]
+        print(f"{len(reps)} matches: {len(reps) - len(skipped)} {'would be installed' if a.dry_run else 'installed'} "
+              f"({sum(1 for r in reps if r.get('replaces_published'))} replacing a published match, "
+              f"{sum(1 for r in reps if r.get('teams_before') and r['teams_before'] != r['teams_after'])} with other "
+              f"teams), {len(skipped)} not")
     else:
-        reps = [_worker(j) for j in jobs]
-    changed = sum(1 for r in reps if r.get("changed"))
-    skipped = [r for r in reps if not r.get("applied")]
-    print(f"{len(reps)} matches: {changed} {'would change' if a.dry_run else 'trimmed'}, "
-          f"{sum(1 for r in reps if r.get('applied') and not r.get('changed'))} already within the window, "
-          f"{len(skipped)} skipped")
+        jobs = [(m, a.dry_run) for m in todo]
+        if a.workers > 1:
+            with ProcessPoolExecutor(max_workers=a.workers) as ex:
+                reps = list(ex.map(_worker, jobs, chunksize=4))
+        else:
+            reps = [_worker(j) for j in jobs]
+        changed = sum(1 for r in reps if r.get("changed"))
+        skipped = [r for r in reps if not r.get("applied")]
+        print(f"{len(reps)} matches: {changed} {'would change' if a.dry_run else 'trimmed'}, "
+              f"{sum(1 for r in reps if r.get('applied') and not r.get('changed'))} already within the window, "
+              f"{len(skipped)} skipped")
     for r in skipped:
         print(f"  skipped {r['match']}: {r['reason']}")
     if a.report:
