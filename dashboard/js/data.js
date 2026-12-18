@@ -3,6 +3,13 @@ export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 export const PERIODS = ["auto", "shift1", "shift2", "shift3", "shift4", "shift5", "shift6", "post"];
 export const PERIOD_LABEL = { auto: "Auto", shift1: "S1", shift2: "S2", shift3: "S3", shift4: "S4", shift5: "S5",
   shift6: "S6", post: "Post", total: "Total", teleop: "Teleop" };
+// The periods a match's fuel tables have. Matches limited to the match window (export meta.match_window, records from
+// the start of autonomous to the buzzer) have no "post" rows (balls by launch time after the buzzer), so they get no
+// Post column or bar; older exports keep it, so their totals still add up on the page.
+export function periodsOf(meta) {
+  const rf = (meta && meta.tables && meta.tables.robot_fuel) || [];
+  return rf.some((r) => r.period === "post") ? PERIODS : PERIODS.filter((p) => p !== "post");
+}
 
 // `version` (an export time from index.json) names one export of a file: the URL gets ?v=<version>, so the hosted
 // site's cache and the browser may keep that file for good and a re-export is simply a new URL. Without a version
