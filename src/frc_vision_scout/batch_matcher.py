@@ -120,7 +120,9 @@ class MatcherFirstMixin:
                 f"settings {IM.settings()}")
 
     def mf_info(self, m: str) -> dict:
-        return self.st[m]["info"].setdefault("matcher_first", {"mode": "matcher_first"})
+        from .identity_match import identity_mode
+
+        return self.st[m]["info"].setdefault("matcher_first", {"mode": identity_mode()})
 
     def mf_settle(self, m: str) -> None:
         self.lib_settled[m] = True
@@ -202,7 +204,7 @@ class MatcherFirstMixin:
             decision = _read_json(IM.matcher_path(m, "decision.json"))
             pre = ((decision or {}).get("pre_rule") or {}).get("fire")
             rec = S.get("track_matched") or {}
-            if pre:
+            if pre and not self.mo:
                 if rec.get("status") != "skipped" or "match_decide" in self.ran[m]:
                     S["track_matched"] = {"status": "skipped", "at": _now(),
                                           "note": "a reason to call the reader was known before this pass: "
@@ -216,6 +218,14 @@ class MatcherFirstMixin:
         if not self.wanted("identify"):
             return self.mf_stop(m, "done")
         rule_ = self.mf_rule(m, bad)
+        if self.mo:   # matcher_only: never the reader; a match whose matcher steps failed has no final track
+            if bad or not IM.matcher_path(m, "track_matched", "tracks.csv").exists():
+                S["identify"] = {"status": "skipped", "at": _now(), "note": "matcher only: the reader is not allowed"}
+                S["track"] = {"status": "failed", "at": _now(),
+                              "error": "matcher only: a matcher step failed and the reader is not allowed"}
+                self.log(f"{m}: matcher only: no final track ({', '.join(bad) or 'no track_matched pass'})")
+                return self.mf_stop(m)
+            return self.mf_publish_matcher(m, rule_)
         if not rule_.get("fire"):
             return self.mf_publish_matcher(m, rule_)
         # the reader path
@@ -235,7 +245,7 @@ class MatcherFirstMixin:
         if old is None or any(s in self.ran[m] for s in ("track_noreads", "match", "match_decide", "track_matched")) \
                 or bad:
             decision = None if bad else _read_json(IM.matcher_path(m, "decision.json"))
-            ok, out = self.main_step(m, "rule", lambda: IM.rule(m, decision, failed=bad or None))
+            ok, out = self.main_step(m, "rule", lambda: IM.rule(m, decision, failed=bad or None, full=self.mo))
             rule_ = out if ok else {"fire": True, "reasons": ["failed"], "error": out.get("error")}
             self.mf_rule_new[m] = True
         else:
@@ -256,7 +266,9 @@ class MatcherFirstMixin:
         S = self.st[m]["stages"]
         changed = self.mf_rule_new.get(m) or "track_matched" in self.ran[m]
         if (S.get("identify") or {}).get("status") != "skipped" or changed:
-            S["identify"] = {"status": "skipped", "at": _now(), "note": "matcher first: the rule did not call the reader"}
+            S["identify"] = {"status": "skipped", "at": _now(),
+                             "note": ("matcher only: the reader is not allowed" if self.mo else
+                                      "matcher first: the rule did not call the reader")}
         restored = IM.restore_track_pass(m, "track_matched")
         IM.finalise_identity(m, rule_)
         tr = S.get("track") or {}

@@ -56,7 +56,7 @@ import pandas as pd
 from . import config as cfg
 
 MODE_ENV = "FRC_IDENTITY_MODE"
-MODES = ("reader", "matcher_first")
+MODES = ("reader", "matcher_first", "matcher_only")
 FPS = 30
 PERMS = list(itertools.permutations(range(3)))
 MATCH_READS_FILE = "match_reads.json"
@@ -70,13 +70,26 @@ TRACK_COPY = ("tracks.csv", "identities.json", "identity.json", "robot_summary.c
 
 
 def identity_mode() -> str:
-    """FRC_IDENTITY_MODE: reader (default, also when unset or empty) or matcher_first; anything else is an error."""
+    """FRC_IDENTITY_MODE: reader (default, also when unset or empty), matcher_first, or matcher_only (experiment 56: the
+    matcher-first chain with the reader never called; for comparing the two naming methods); anything else is an
+    error."""
     v = os.environ.get(MODE_ENV, "").strip().lower().replace("-", "_")
     if not v:
         return "reader"
     if v not in MODES:
         raise ValueError(f"{MODE_ENV}={v!r}: must be one of {', '.join(MODES)}")
     return v
+
+
+def matcher_chain() -> bool:
+    """The matcher's chain of steps runs: matcher_first or matcher_only."""
+    return identity_mode() in ("matcher_first", "matcher_only")
+
+
+def reader_allowed() -> bool:
+    """False only for matcher_only: the rule is still worked out and recorded, but the reader is never called and the
+    pass with the matcher's names is always the final track (also on the event's first matches)."""
+    return identity_mode() != "matcher_only"
 
 
 @dataclass(frozen=True)
@@ -475,15 +488,17 @@ def decide(m: str, lib, seed_index: int | None, failed: list | None = None) -> d
     return out
 
 
-def rule(m: str, decision: dict | None, failed: list | None = None) -> dict:
+def rule(m: str, decision: dict | None, failed: list | None = None, full: bool = False) -> dict:
     """The reader-fallback decision for m (experiment 28's d28.rule). When the decision already holds a reason
     (pre_rule: seed, failed, short by the detector) the second tracker pass was skipped and those reasons stand.
-    Writes data/work/<m>/matcher/rule.json; returns {"fire", "reasons", "slots", "short", ...}."""
+    Writes data/work/<m>/matcher/rule.json; returns {"fire", "reasons", "slots", "short", ...}.
+    full=True (matcher_only, where the second pass always runs): the pre-pass reasons are kept and the slot checks are
+    worked out as well."""
     s = settings()
     reasons, slots, short = [], {}, {}
     pre = (decision or {}).get("pre_rule") or {}
     qual_index = (decision or {}).get("seed_index")
-    if pre.get("reasons"):
+    if pre.get("reasons") and not full:
         reasons = list(pre["reasons"])
         if failed and "failed" not in reasons:
             reasons.append("failed")
@@ -496,6 +511,8 @@ def rule(m: str, decision: dict | None, failed: list | None = None) -> dict:
         reasons.append("seed")
     if failed:
         reasons.append("failed")
+    if full:
+        reasons += [r for r in (pre.get("reasons") or []) if r not in reasons]
     try:
         if decision is None:
             raise RuntimeError("no matcher decision")
@@ -573,20 +590,34 @@ def finalise_identity(m: str, rule_: dict) -> None:
     if not src.exists():
         return
     ij = json.loads(src.read_text())
+    only = bool(rule_.get("fire"))   # matcher_only: the rule fired but the reader was not allowed
     for al, a in (ij.get("alliances") or {}).items():
         a["reasons_number_read_rule"] = a.get("reasons") or []
-        a["needs_check"] = False
-        a["reasons"] = []
+        why = []
+        if only:
+            for sl, r in sorted((rule_.get("slots") or {}).items()):
+                if sl[0] == al[0].upper():
+                    why += [f"matcher only: {w} {sl}" for w in (r.get("why") or [])]
+            sh = (rule_.get("short") or {}).get(al)
+            if isinstance(sh, dict) and sh.get("short"):
+                why.append("matcher only: short-handed alliance")
+        a["needs_check"] = bool(why)
+        a["reasons"] = why
     for sl, v in (ij.get("slots") or {}).items():
         r = (rule_.get("slots") or {}).get(sl) or {}
         if "cover" in r:
             v["matcher_cover"] = r["cover"]
             v["matcher_disagree_s"] = r["disagree_s"]
-    ij["needs_check"] = False
+    ij["needs_check"] = any(a.get("needs_check") for a in (ij.get("alliances") or {}).values())
+    note = ("Named by the same-robot matcher against the event's photo library; the bumper number reader was not "
+            "called because no reason in the rule held. Matcher names mean 'looks like', not 'read'.")
+    if only:
+        note = ("Named by the same-robot matcher against the event's photo library (FRC_IDENTITY_MODE=matcher_only): "
+                "the rule would have called the bumper number reader (" + ", ".join(rule_.get("reasons") or []) +
+                ") but the reader is not allowed in this mode. Matcher names mean 'looks like', not 'read'.")
     ij["matcher_first"] = {"named_by": "matcher", "reader_called": False, "rule": rule_.get("rule"),
-                           "note": ("Named by the same-robot matcher against the event's photo library; the bumper "
-                                    "number reader was not called because no reason in the rule held. Matcher names "
-                                    "mean 'looks like', not 'read'.")}
+                           "mode": identity_mode(), "rule_fired": only, "rule_reasons": rule_.get("reasons") or [],
+                           "note": note}
     (cfg.out_dir(m) / "identity.json").write_text(json.dumps(ij, indent=2, default=str))
 
 
