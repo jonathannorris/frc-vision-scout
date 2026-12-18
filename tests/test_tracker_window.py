@@ -189,6 +189,8 @@ def _run_tracker(match_start: int, match_end: int, n_video: int):
     rows = []
     for f in range(n_video):
         for s in track.SLOTS:
+            if s == "B3" and f % 50 in (7, 8):   # a few short gaps, as real detections have
+                continue
             x, y = _robot_xy(s, f)
             (u, v), = cal.field_to_image(np.array([[x, y, track.BUMPER_H]]))
             rows.append(dict(frame=f, x0=u - 30, y0=v - 50, x1=u + 30, y1=v + 10,
@@ -210,6 +212,8 @@ def _run_tracker(match_start: int, match_end: int, n_video: int):
                            "teleop_start": match_start + 120, "match_end": match_end},
                 "teams": {"red": [11, 12, 13], "blue": [21, 22, 23]}, "frames_total": n_video}))
             (od / "bumper_reads.json").write_text(json.dumps([]))
+            pd.DataFrame(dict(frame=range(n_video), phase="teleop", shift_num=0, red_fuel=0, blue_fuel=0)).to_csv(
+                od / "overlay.csv", index=False)
 
             def load(mid):
                 return det.copy()
@@ -221,9 +225,6 @@ def _run_tracker(match_start: int, match_end: int, n_video: int):
                 seen["window"] = (f_lo, f_hi)
                 return orig(mid, f_lo, f_hi, *a, **k)
             p.setattr(track, "prepare_detections", prep)
-            from frc_vision_scout import track_report
-            # the verification report needs a real match (eval labels, appearance); not what is tested here
-            p.setattr(track_report, "verify", lambda *a, **k: {"identity": {}})
             track.run(m, use_appearance=False, sheet=False, auto_identity=False, position_offset=0.0)
             tr = pd.read_csv(od / "tracks.csv")
             rep = json.loads((od / "track_report.json").read_text())
