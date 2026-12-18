@@ -83,6 +83,12 @@ def ride(x, y, yaw, fps, frame, i0=0, i1=None):
         s = s + v * dt
 
     h_prev = heights(x[i0], y[i0], yw[i0])
+    if np.any(h_prev > 0):
+        # Starting on a bump: set the robot down on the surface (tilted to its tyres, lowest part just touching)
+        # instead of at flat-floor height inside the bump, where the tyre springs launched it, sometimes end over end.
+        tf, tr = h_prev[0] + h_prev[1] - h_prev[2] - h_prev[3], h_prev[0] + h_prev[2] - h_prev[1] - h_prev[3]
+        s[1], s[2] = np.arcsin(np.clip(tf / (4 * a), -0.5, 0.5)), np.arcsin(np.clip(tr / (4 * b), -0.5, 0.5))
+        s[0] = np.max(h_prev - (pts[:, 0] * np.sin(s[1]) + pts[:, 1] * np.sin(s[2]) + clear)) - sag
     for _ in range(int(fps * SUB)):                                  # a second to settle where it starts
         step(h_prev, 0.0)
     for i in range(i0, i1 + 1):

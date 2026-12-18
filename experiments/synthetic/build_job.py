@@ -7,7 +7,8 @@ Everything game-specific is here, taken from frc_vision_scout.field_geometry (RE
 (blender_render.py) only draws what job.json lists and knows nothing about the game. A new game needs a new
 `field_scene()` and nothing else in the render path.
 
-Reads (never writes) data/out/<match>/calibration.json (the fitted broadcast camera) and
+Reads (never writes) data/out/<match>/calibration.json (the fitted broadcast camera; --calibration reads one kept
+elsewhere) and
 data/dashboard/<match>/{frames,meta}.json (tracked robot positions and detected launches of the real match), so the
 simulated robots drive real paths. Headings are invented (robots face the way they drive), as are robot shapes and
 floor balls; whatever is rendered is written as the truth.
@@ -386,6 +387,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--match", default="2026onwat_qm22")
     ap.add_argument("--camera-from", default=None, help="match whose calibration.json gives the camera (default: --match)")
+    ap.add_argument("--calibration", default=None, metavar="JSON",
+                    help="read the camera from this calibration.json instead of data/out/<--camera-from or --match>/, for "
+                         "events whose fits are kept elsewhere (e.g. a run's output folder on the NAS). The venue and hub "
+                         "views still go by --camera-from or --match")
     ap.add_argument("--stills", type=int, default=0, help="N frames spread over the match")
     ap.add_argument("--clip", default=None, help="a:b source frames, consecutive")
     ap.add_argument("--out", required=True)
@@ -419,7 +424,7 @@ def main():
     out = Path(a.out)
     (out / "tags").mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(a.seed)
-    cal = json.loads((ROOT / "data/out" / (a.camera_from or a.match) / "calibration.json").read_text())
+    cal = json.loads((Path(a.calibration) if a.calibration else ROOT / "data/out" / (a.camera_from or a.match) / "calibration.json").read_text())
     cam = {k: cal["camera"][k] for k in ("rvec", "tvec", "fx", "fy", "cx", "cy", "k")}
     fr = json.loads((ROOT / "data/dashboard" / a.match / "frames.json").read_text())
     meta = json.loads((ROOT / "data/dashboard" / a.match / "meta.json").read_text())
