@@ -742,6 +742,51 @@ def drop_negative_frames(src: dict) -> tuple[dict, int]:
     return out, -first
 
 
+def period_of_frames(ovd: dict, n: int) -> list:
+    """per frame: "auto" (auto or the disabled transition), "shift<k>" / "teleop", or None (before the start, after
+    the buzzer), from the score bar's phase and shift number (overlay values per frame)"""
+    period = [None] * n
+    phase, shift = ovd.get("phase") or [None] * n, ovd.get("shift_num") or [None] * n
+    for f in range(n):
+        ph, sn = phase[f], shift[f]
+        if ph in ("auto", "transition"):
+            period[f] = "auto"
+        elif ph == "teleop":
+            period[f] = f"shift{sn}" if sn else "teleop"
+    return period
+
+
+def robot_window_stats(d: dict, status: list, zone: list, period: list, ms: int, me: int, fps: float,
+                       n: int) -> dict:
+    """One robot's heat grid, 10 Hz path and zone seconds per period over the match, frames max(0, ms) .. me - 1
+    (the match start, or the first video frame when the video starts later, to the last frame before the buzzer).
+    d: per-frame "x", "y" (metres, None where untracked); status / zone: per-frame codes. Shared with match_window.py,
+    which recomputes these from a published frames.json."""
+    nx, ny = math.ceil(G.FIELD_LENGTH / HEAT_CELL_M), math.ceil(G.FIELD_WIDTH / HEAT_CELL_M)
+    step = max(1, round(fps / PATH_HZ))
+    p0 = max(0, ms)   # first path frame: the match start, or the first video frame when the video starts later
+    heat = [0] * (nx * ny)
+    zsec: dict[str, list[float]] = {}
+    px, py, pc = [], [], []
+    for f in range(p0, min(n, me)):
+        x, y = d["x"][f], d["y"][f]
+        if x is None or y is None:
+            if (f - p0) % step == 0:
+                px.append(None), py.append(None), pc.append("-")
+            continue
+        ix = min(nx - 1, max(0, int(x / HEAT_CELL_M)))
+        iy = min(ny - 1, max(0, int(y / HEAT_CELL_M)))
+        heat[iy * nx + ix] += 1
+        p = period[f]
+        if p:
+            zsec.setdefault(p, [0.0] * len(ZONES))[int(zone[f])] += 1.0 / fps
+        if (f - p0) % step == 0:
+            px.append(round(x, 2)), py.append(round(y, 2)), pc.append(status[f])
+    return {"heat": {"cell_m": HEAT_CELL_M, "nx": nx, "ny": ny, "frames": heat},
+            "path": {"f0": p0, "step": step, "x": px, "y": py, "status": "".join(pc)},
+            "zone_seconds_by_period": {k: [round(v, 2) for v in vs] for k, vs in zsec.items()}}
+
+
 def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
           yt: YouTubeTitles | None = None) -> tuple[dict, dict]:
     warnings: list[str] = staleness(match_id, sig)
@@ -899,15 +944,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     ev = dict(osum.get("events") or {})
     ms = ev.get("match_start") if ev.get("match_start") is not None else tf0
     me = ev.get("match_end") if ev.get("match_end") is not None else tf1 + 1
-    nx, ny = math.ceil(G.FIELD_LENGTH / HEAT_CELL_M), math.ceil(G.FIELD_WIDTH / HEAT_CELL_M)
-    step = max(1, round(fps / PATH_HZ))
-    period = [None] * n
-    for f in range(n):
-        ph, sn = ovd["phase"][f], ovd["shift_num"][f]
-        if ph in ("auto", "transition"):
-            period[f] = "auto"
-        elif ph == "teleop":
-            period[f] = f"shift{sn}" if sn else "teleop"
+    period = period_of_frames(ovd, n)
     hub_active: dict[str, dict[str, float]] = {}
     for al in ("red", "blue"):
         arr, tot, on = ovd.get(f"{al}_arrow"), Counter(), Counter()
@@ -916,33 +953,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
                 tot[period[f]] += 1
                 on[period[f]] += 1 if arr[f] == 1 else 0
         hub_active[al] = {p: round(on[p] / tot[p], 3) for p in tot}
-    robots = {}
-    p0 = max(0, ms)   # first path frame: the match start, or the first video frame when the video starts later
-    for s in SLOTS:
-        d = per[s]
-        heat = [0] * (nx * ny)
-        zsec: dict[str, list[float]] = {}
-        px, py, pc = [], [], []
-        for f in range(p0, min(n, me)):
-            x, y = d["x"][f], d["y"][f]
-            if x is None or y is None:
-                if (f - p0) % step == 0:
-                    px.append(None), py.append(None), pc.append("-")
-                continue
-            ix = min(nx - 1, max(0, int(x / HEAT_CELL_M)))
-            iy = min(ny - 1, max(0, int(y / HEAT_CELL_M)))
-            heat[iy * nx + ix] += 1
-            p = period[f]
-            if p:
-                zsec.setdefault(p, [0.0] * len(ZONES))[int(zone[s][f])] += 1.0 / fps
-            if (f - p0) % step == 0:
-                px.append(round(x, 2)), py.append(round(y, 2)), pc.append(status[s][f])
-        robots[s] = {
-            "slot": s, "team": team_of[s], "alliance": alliance[s],
-            "heat": {"cell_m": HEAT_CELL_M, "nx": nx, "ny": ny, "frames": heat},
-            "path": {"f0": p0, "step": step, "x": px, "y": py, "status": "".join(pc)},
-            "zone_seconds_by_period": {k: [round(v, 2) for v in vs] for k, vs in zsec.items()},
-        }
+    robots = {s: {"slot": s, "team": team_of[s], "alliance": alliance[s],
+                  **robot_window_stats(per[s], status[s], zone[s], period, ms, me, fps, n)} for s in SLOTS}
 
     # ---------------- tables
     tables = {}
@@ -1353,6 +1365,12 @@ def export_match(match_id: str, retries: int, wait: float, tba_events: dict | No
         time.sleep(wait)
     meta, frames = build(match_id, src, sig, tba_events, yt)
     del src
+    # records cover the match only (match_window.py: start of autonomous to the buzzer); the same function trims
+    # already-published matches in place, so both come out the same
+    from .match_window import match_trim, not_applied
+    meta, frames, win = match_trim(meta, frames)
+    if not win["applied"]:
+        meta = not_applied(meta, win["reason"])
     DASH_DIR.mkdir(parents=True, exist_ok=True)
     tmp = DASH_DIR / f".{match_id}.tmp-{os.getpid()}"
     if tmp.exists():
