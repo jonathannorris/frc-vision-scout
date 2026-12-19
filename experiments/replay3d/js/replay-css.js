@@ -91,6 +91,8 @@ export const CSS = `
 .r3d .cShoot { grid-column: 1 / -1; grid-row: 3; justify-self: start; }
 .r3d .cFuelA, .r3d .cFuelU { display: none; }
 .r3d .cTeam { font-size: 22px; font-weight: 800; }
+/* the name is unknown at this moment (name states, see replay.js): the slot label in grey, as the floating label */
+.r3d .cTeam.unk { color: #a9adb5; }
 .r3d .cSlot { color: var(--muted); text-transform: uppercase; font-size: 11px; letter-spacing: 0.04em; }
 .r3d .cbtns { display: flex; gap: 4px; }
 .r3d .cbtns button { min-height: 28px; padding: 2px 8px; font-size: 12px; }

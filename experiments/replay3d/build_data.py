@@ -22,7 +22,8 @@ Standard library only. Positions stay in field metres (WPILib blue-origin frame,
 written as centimetre integers; the per-frame robot tracks are delta-encoded.
 
 What goes in (all measured by the pipeline, nothing invented here):
-  tracks     per robot and video frame from tracks_f0: x, y (cm, deltas), estimated (coasted) runs, speed (10 Hz)
+  tracks     per robot and video frame from tracks_f0: x, y (cm, deltas), estimated (coasted) runs, speed (10 Hz),
+             and, when the export has id_state, how sure the name is (ids: run-length pairs, C / P / U / -)
   shooting   per robot: frame runs inside a detected launch burst
   launches   detected flights that leave a robot or a human player: launch / end frame, source, whether the
              software attributed it to that source alone, target (h = own hub, p = pass, u = unknown), fitted
@@ -144,6 +145,17 @@ def runs(s: str, ch: str, offset: int = 0) -> list[list[int]]:
     return out
 
 
+def rle(s: str) -> list[list]:
+    """[[char, length], ...]: the runs of s in order ("" gives [])."""
+    out: list[list] = []
+    for c in s:
+        if out and out[-1][0] == c:
+            out[-1][1] += 1
+        else:
+            out.append([c, 1])
+    return out
+
+
 def deltas(vals: list[float]) -> list[int]:
     out, prev = [], 0
     for v in vals:
@@ -210,6 +222,11 @@ def build(match: str, types: dict | None = None) -> dict:
         status = t["status"]
         tr[s] = {"n": n, "x": deltas(xs), "y": deltas(ys), "est": runs(status, "c", f0), "gap": runs(status, "-", f0),
                  "sp": sp}
+        # how sure the name is, per frame (tracks[slot].id_state, indexed like status): run-length pairs of the raw
+        # string, as sitedata.js. Only added when the export has it
+        ids = t.get("id_state")
+        if isinstance(ids, str) and len(ids) == len(status):
+            tr[s]["ids"] = rle(ids)
         ev = me.get("events") or {}
         a = max(1, (ev.get("match_start") or f0) - f0)
         b = min(n - 1, (ev.get("match_end") or (f0 + n)) - f0 + 1)

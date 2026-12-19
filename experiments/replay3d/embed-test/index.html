@@ -525,6 +525,7 @@ async function selftest() {
   }
   await stationSuite(h);
   await dnpSuite();
+  await namesSuite();
   h = await remount();
   check("a match with no did-not-play slot: status.absent is an empty array", Array.isArray(h.status.absent) && h.status.absent.length === 0, JSON.stringify(h.status.absent));
   // per-frame seek cost
@@ -589,6 +590,64 @@ async function dnpSuite() {
   const teamsTxt = R.querySelector(".aboutTeams").textContent, types = (teamsTxt.split("Robot type (trench passes / matches): ")[1] || "").replace(/\.$/, "").split(", ").filter(Boolean);
   check("did not play: the About panel says so and leaves it out of the robot types", teamsTxt.includes(`Team ${team} did not play this match.`) && types.length === 5 && !types.some((x) => x.startsWith(`${team} `)),
     teamsTxt);
+}
+// Name states (frames.json tracks[slot].id_state; the Ontario championship matches have them): the floating labels
+// and the card header follow how sure the software is of each robot's name, as the site's 2D map does. The test match
+// 2026oncmp2_qm75 at frame 1110 (37 s of video): R1 and B2 probable, B3 unknown, R2 / R3 / B1 confirmed (smoothed as the
+// replay shows them). Then a match whose export has no name states (2026onwat_qm27 from its site files): as before.
+// The fake player owns the time (host clock): handle.seek and the player both take seconds from the match start.
+async function namesSuite() {
+  const SL = ["R1", "R2", "R3", "B1", "B2", "B3"];
+  const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.json(); };
+  const keepT = player.t, keepPlaying = player.playing;
+  const mountSite = async (id) => {
+    let fr, me;
+    try { [fr, me] = await Promise.all([get(`/data/dashboard/${id}/frames.json`), get(`/data/dashboard/${id}/meta.json`)]); }
+    catch (e) { check(`names: the site files of ${id} load`, false, e.message); return null; }
+    doDestroy();
+    const o = options();
+    delete o.data;
+    Object.assign(o, { matchId: id, siteData: { frames: fr, meta: me } });
+    const h = replay = await mount($("stage"), o);
+    await sleep(300); await frames(3);
+    return { h, fr, me };
+  };
+  // to absolute frame f: seconds from the match start (meta events.match_start, else the first tracked frame). A
+  // quarter frame in, so the frame drawn is f itself, not f - 1 from rounding
+  const seekFrame = async (x, f) => {
+    const ms = Number.isFinite(x.me.events && x.me.events.match_start) ? x.me.events.match_start : x.fr.tracks_f0;
+    player.playing = false; x.h.pause();
+    player.t = (f + 0.25 - ms) / x.fr.fps; x.h.seek(player.t);
+    await frames(3);
+  };
+  const team = (x, s) => String(x.me.robots[s].team ?? s);
+  const fmt = (dn) => SL.map((s) => `${s} ${dn[s].state}/${dn[s].text}`).join(", ");
+  let x = await mountSite("2026oncmp2_qm75");
+  if (x) {
+    const R = shadowOf(x.h);
+    check("names (qm75): status.names true, the About panel's names item shown", x.h.status.names === true && !R.querySelector(".aboutNames").hidden,
+      `status.names ${x.h.status.names}, item hidden ${R.querySelector(".aboutNames").hidden}`);
+    await seekFrame(x, 1110);
+    const dn = x.h.debugNames();
+    check("names (qm75, frame 1110): B3 unknown, its label the slot \"B3\", no team number", dn.B3.state === "U" && dn.B3.text === "B3", fmt(dn));
+    check("names (qm75, frame 1110): R1 and B2 probable, labelled with their team numbers", dn.R1.state === "P" && dn.R1.text === team(x, "R1") && dn.B2.state === "P" && dn.B2.text === team(x, "B2"), fmt(dn));
+    check("names (qm75, frame 1110): B1, R2 and R3 confirmed, labelled with their team numbers", ["B1", "R2", "R3"].every((s) => dn[s].state === "C" && dn[s].text === team(x, s)), fmt(dn));
+    x.h.select("B3"); await frames(3);
+    const ct = R.querySelector(".cTeam"), b3 = [ct.textContent, ct.classList.contains("unk"), getComputedStyle(ct).color];
+    x.h.select("R1"); await frames(3);
+    const r1 = [ct.textContent, ct.classList.contains("unk"), getComputedStyle(ct).color];
+    x.h.select(null); await frames();
+    check("names (qm75, frame 1110): the card header follows the label: \"B3\" in grey for B3, the team number for R1", b3[0] === "B3" && b3[1] && r1[0] === team(x, "R1") && !r1[1] && b3[2] !== r1[2],
+      `B3: "${b3[0]}" unk ${b3[1]} ${b3[2]}; R1: "${r1[0]}" unk ${r1[1]} ${r1[2]}`);
+  }
+  x = await mountSite("2026onwat_qm27");
+  if (x) {
+    await seekFrame(x, x.fr.tracks_f0 + 900);
+    const dn = x.h.debugNames(), R = shadowOf(x.h);
+    check("names (qm27, no name states): status.names false, every state null, team numbers shown, no names item in About",
+      x.h.status.names === false && SL.every((s) => dn[s].state === null && dn[s].text === team(x, s)) && R.querySelector(".aboutNames").hidden, `status.names ${x.h.status.names}; ${fmt(dn)}`);
+  }
+  player.t = keepT; player.playing = keepPlaying;
 }
 // The driver-station views (ds_R1..ds_B3): their own wide lens, and the test of the brief. A robot-sized box (0.9 m
 // square, 0.5 m tall) in each of the two corners of the station's own alliance zone farthest from its wall (at the

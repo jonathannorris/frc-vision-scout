@@ -41,18 +41,44 @@ function numberTexture(text, bg, w = 512, h = 72) {
   return [t, te];
 }
 
-export function labelTexture(text, bg) {
+// "#rrggbb" moved toward white by k (0..1), as the site's draw.js lighten
+function lighten(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v) => Math.round(v + k * (255 - v));
+  return `rgb(${f((n >> 16) & 255)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+// The floating label above a robot. style (how sure the name is, see sim.js nameAt; the site's 2D map, draw.js
+// drawLabel, draws the same three):
+//   undefined | null | "C"  the label as always: filled in the alliance colour, white border (bg: that colour)
+//   "P"  probable: dark fill, a thick border in the alliance colour (slightly lightened), the number in a lighter shade
+//   "U"  unknown: dark fill, grey border, grey text (the caller passes the slot label, never the team number)
+// Same canvas and outer size for all three, so the sprite does not change size. The P / U borders are thick enough to
+// stay visible when the label is about 40 px wide on screen (1 px there is about 6.4 px of this canvas).
+export function labelTexture(text, bg, style = null) {
   const c = document.createElement("canvas");
   c.width = 256; c.height = 96;
   const g = c.getContext("2d");
   g.fillStyle = "rgba(0,0,0,0)"; g.clearRect(0, 0, 256, 96);
-  const r = 22;
-  g.fillStyle = bg;
-  g.beginPath(); g.roundRect(8, 8, 240, 80, r); g.fill();
-  g.lineWidth = 5; g.strokeStyle = "rgba(255,255,255,0.9)"; g.stroke();
-  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
-  g.font = `800 58px "Helvetica Neue", Arial, sans-serif`;
-  g.fillText(text, 128, 52, 220);
+  if (style === "P" || style === "U") {
+    // the outer edge where today's label's border ends (8 - 5 / 2 = 5.5 from the canvas edge); the stroke inside it
+    const lw = style === "P" ? 16 : 11, o = 5.5 + lw / 2;
+    g.fillStyle = style === "P" ? "rgba(28,29,32,0.9)" : "rgba(28,29,32,0.82)";
+    g.beginPath(); g.roundRect(o, o, 256 - 2 * o, 96 - 2 * o, 24.5 - lw / 2); g.fill();
+    // P border: the alliance colour a quarter of the way to white, so the dark bumper blue still stands out from the
+    // dark fill and the carpet (the 2D map's slot colours are brighter than these)
+    g.lineWidth = lw; g.strokeStyle = style === "P" ? lighten(bg, 0.25) : "rgba(160,164,172,0.8)"; g.stroke();
+    g.fillStyle = style === "P" ? lighten(bg, 0.5) : "#a9adb5"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = `800 54px "Helvetica Neue", Arial, sans-serif`;
+    g.fillText(text, 128, 51, 256 - 2 * o - lw - 12);
+  } else {
+    const r = 22;
+    g.fillStyle = bg;
+    g.beginPath(); g.roundRect(8, 8, 240, 80, r); g.fill();
+    g.lineWidth = 5; g.strokeStyle = "rgba(255,255,255,0.9)"; g.stroke();
+    g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = `800 58px "Helvetica Neue", Arial, sans-serif`;
+    g.fillText(text, 128, 52, 220);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -158,7 +184,12 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
   ring.visible = false;
   root.add(ring);
 
-  let faded = null;
+  // the label's textures by name state (sim.js nameAt): "C" is today's label (also for null: a match without name
+  // states), "P" / "U" are made on first use and kept. The one on the sprite is freed with the scene (replay.js
+  // disposeScene); disposeLabels() frees the others
+  const labTex = { C: lab.material.map };
+  const labText = { C: String(team || slot), P: String(team || slot), U: slot };
+  let faded = null, nameState = null, nameKey = "C";
   return {
     slot, team, alliance, type, root, body, roller, fly, flyMat: M.fly, label: lab, ring, flash,
     setFaded(f) {
@@ -170,6 +201,18 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
       }
       lab.material.opacity = f ? 0.6 : 1;
     },
+    // state: "C" | "P" | "U" | null (null: the label as always)
+    setName(state) {
+      nameState = state === "C" || state === "P" || state === "U" ? state : null;
+      const k = nameState === "P" || nameState === "U" ? nameState : "C";
+      if (k === nameKey) return;
+      nameKey = k;
+      if (!labTex[k]) labTex[k] = labelTexture(labText[k], css, k);
+      lab.material.map = labTex[k];
+    },
+    // what the label shows now: { state, text } (state null: as always)
+    nameShown() { return { state: nameState, text: labText[nameKey] }; },
+    disposeLabels() { for (const t of Object.values(labTex)) if (t !== lab.material.map) t.dispose(); },
   };
 }
 

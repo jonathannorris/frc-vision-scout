@@ -74,6 +74,13 @@ function runs(s, ch, offset = 0) {
   return out;
 }
 
+// run-length pairs [[char, length], ...] of a string ("" gives [])
+function rle(s) {
+  const out = [];
+  for (let i = 0; i < s.length;) { let j = i; while (j < s.length && s[j] === s[i]) j++; out.push([s[i], j - i]); i = j; }
+  return out;
+}
+
 function deltas(vals) {
   const out = new Array(vals.length);
   let prev = 0;
@@ -151,6 +158,10 @@ export function buildFromSite(frames, meta, field, teamTypes = null, matchId = n
     for (let i = 0; i < spAll.length; i += 3) sp.push(pyRound((spAll[i] || 0) * 100));
     const status = typeof t.status === "string" ? t.status : "";
     tr[s] = { n, x: deltas(xs), y: deltas(ys), est: runs(status, "c", f0), gap: runs(status, "-", f0), sp };
+    // how sure the name is, per frame (frames.json tracks[slot].id_state: C confirmed, P probable, U unknown, "-" no
+    // track or no name; indexed like status), as run-length pairs [[char, length], ...] of the raw string (decode()
+    // smooths it for display). Only added when the export has it, so every other match converts as before
+    if (typeof t.id_state === "string" && t.id_state.length === status.length) tr[s].ids = rle(t.id_state);
     const a = Math.max(1, (ev.match_start || f0) - f0);
     const b = Math.min(n - 1, (ev.match_end || (f0 + n)) - f0 + 1);
     out.robots[s].trench_passes = trenchPasses(field, xs, ys, status, a, b).map(([i, k]) => [i + f0, k]);

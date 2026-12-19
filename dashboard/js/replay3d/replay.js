@@ -9,7 +9,7 @@
 // options and the handle, and the About panel for what is measured, inferred and simulated.
 import * as THREE from "./three.js";
 import { ballAt } from "./physics.js";
-import { SLOTS, BALL_R, TOTAL_FUEL, makeGeo, decode, simulate, poseAt } from "./sim.js";
+import { SLOTS, BALL_R, TOTAL_FUEL, makeGeo, decode, simulate, poseAt, nameAt } from "./sim.js";
 import { buildField } from "./field.js";
 import { buildRobot, hopperSlots } from "./robots.js";
 import { OrbitCam } from "./controls.js";
@@ -118,6 +118,7 @@ const TEMPLATE = `
       <li><b>Miss.</b> A hub shot with no matching score-bar count comes off the rim.</li>
       <li><b>Unseen shots.</b> Counted fuel with no detected launch is drawn from a robot of that alliance in its own zone.</li>
       <li><b>Tall or low.</b> A team is low (fits under the trench) when its track passes under a trench in at least 2 matches and 10% of its matches.</li>
+      <li class="aboutNames" hidden><b>Names.</b> Filled label: name confirmed by evidence. Outlined: probable. A grey slot label such as B3: unknown at that moment. Graded by the software, not checked by a person.</li>
     </ul>
     <h3>Simulated (the balls are not tracked)</h3>
     <ul>
@@ -207,6 +208,8 @@ const TEMPLATE = `
  * Resolves with the handle (also for a match the replay cannot show in full: see handle.status):
  *   status        { ok, level, tracks: n of 6 robots with a measured track, launches: detected launches shown,
  *                   absent: the slots whose team did not play (meta.robots[slot].absent), e.g. ["B2"], [] when none,
+ *                   names: true when the match has name states (frames.json tracks[slot].id_state, carried as
+ *                   tracks[slot].ids), false otherwise,
  *                   reason, matchId, simulateMs, convertMs (siteData only) } — ok is false when the match cannot be
  *                   replayed in full (no or partial tracks, no launches, or the data failed to load; then reason says
  *                   why and the view shows it). Did-not-play slots do not count against a full replay: with expected =
@@ -229,7 +232,17 @@ const TEMPLATE = `
  *                 first robot shown, like the menu, and calls onSelect for it
  *   select(slot | null) / getSelected()   the selected robot (does not call onSelect); a slot with no robot shown
  *                 (no measured track, or did not play) selects nothing
- *   setLabels(on) / getLabels()   team labels above the robots (does not call onLabels)
+ *   setLabels(on) / getLabels()   team labels above the robots (does not call onLabels). With name states
+ *                 (status.names) each label follows how sure the software is of that robot's name at that frame, as
+ *                 the site's 2D map does (smoothed for display, sim.js smoothStates): confirmed, the label as always;
+ *                 probable, an outlined label with the team number; unknown, the slot label (e.g. "B3") in grey, no
+ *                 team number. The selected robot's card header shows the same text (grey while unknown), and the scrub
+ *                 bar marks its unknown stretches with a thin light strip along its bottom edge. Without name
+ *                 states everything is as before
+ *   debugNames()  for tests: { R1: { state, text }, ... } as the labels are drawn now (the last frame drawn): state
+ *                 "C" | "P" | "U", or null on a match without name states; text the label's text. Whether labels are
+ *                 toggled on does not change it. A slot with no robot shown (no measured track, or did not play) has
+ *                 { state: null, text: null }
  *   debugInput()  { pointers, gesture, touchAction, touchScroll, camera, az, pol, radius, fov, aspect }: for tests
  *   debugSight(id, points, rays)   for tests: for the preset `id` at the current size, whether each [x, y, z] is in
  *                 the frame and (rays true) reachable from the eye past the field's opaque pieces
@@ -279,7 +292,7 @@ export async function mount(rootEl, opts = {}) {
   // teardown list (filled as things are made); destroy() runs it once
   const cleanups = [];
   let dead = false, raf = 0;
-  const status = { ok: false, level: "none", tracks: 0, launches: 0, absent: [], reason: "loading", matchId: opts.matchId || null, simulateMs: null };
+  const status = { ok: false, level: "none", tracks: 0, launches: 0, absent: [], names: false, reason: "loading", matchId: opts.matchId || null, simulateMs: null };
 
   // ------------------------------------------------------------------ full screen (works before the data is loaded)
   const fsb = $("fsBtn"), fsClose = $("fsClose");
@@ -423,7 +436,7 @@ export async function mount(rootEl, opts = {}) {
     status, destroy,
     play: () => {}, pause: () => {}, isPlaying: () => false, seek: () => {}, getTime: () => 0, range: { start: 0, end: 0 },
     setRate: () => {}, getRate: () => 1, setCamera: () => {}, getCamera: () => null, cameras: [], select: () => {}, getSelected: () => null,
-    setLabels: () => {}, getLabels: () => true, debugInput: () => null, debugSight: () => null,
+    setLabels: () => {}, getLabels: () => true, debugInput: () => null, debugSight: () => null, debugNames: () => null,
     enterFullscreen, exitFullscreen, isFullscreen,
     get destroyed() { return dead; },
   };
@@ -482,6 +495,7 @@ export async function mount(rootEl, opts = {}) {
   const tracked = present.length;
   const shown = D.launches.filter((q) => q.lf >= D.f0 && q.lf <= D.f1).length;
   status.tracks = tracked; status.launches = shown; status.absent = dnpSlots;
+  status.names = !!D.hasNames;
   status.ok = tracked === expected && shown > 0;
   status.level = status.ok ? "full" : tracked > 0 ? "partial" : "none";
   status.reason = tracked === 0 ? "no robot positions were measured for this match"
@@ -550,6 +564,8 @@ export async function mount(rootEl, opts = {}) {
     if (dnp[s]) for (const o of [robots[s].label, robots[s].ring, robots[s].flash]) o.visible = false;
     scene.add(robots[s].root);
   }
+  // the label textures of the name states not on a sprite at the end (the ones on a sprite go with the scene)
+  cleanups.push(() => { for (const s of SLOTS) robots[s].disposeLabels(); });
   const slotsBy = { tall: hopperSlots("tall"), low: hopperSlots("low") };
 
   // ------------------------------------------------------------------ fuel (instanced)
@@ -809,12 +825,15 @@ export async function mount(rootEl, opts = {}) {
     chips.classList.toggle("end", more && chips.scrollLeft + chips.clientWidth >= chips.scrollWidth - 2);
   }
   chips.addEventListener("scroll", chipsMore, { passive: true, signal: ac.signal });
+  // the scrub bar's painter once it exists (it marks the selected robot's unknown-name stretches)
+  let redrawScrub = () => {};
   // src: "user" (the visitor, inside the replay) or "side" (a side effect, e.g. Follow with nothing selected) call
   // onSelect when the selection changes; "host" (handle.select, opts.select) does not
   function select(s, src = "host") {
     if (s && (absent[s] || !SLOTS.includes(s))) s = null;
     const before = selected;
     selected = s || null;
+    if (D.hasNames && selected !== before) redrawScrub();
     for (const b of chips.children) b.classList.toggle("on", b.dataset.slot === selected);
     for (const k of SLOTS) robots[k].ring.visible = k === selected;
     card.hidden = !selected;
@@ -902,6 +921,7 @@ export async function mount(rootEl, opts = {}) {
     teamsEl.textContent += ` ${names.length === 1 ? "Team" : "Teams"} ${list} did not play this match.`;
   }
   if (SLOTS.some((s) => D.robots[s].check)) teamsEl.textContent += " An alliance here is flagged for an identity check.";
+  $("aboutNames").hidden = !D.hasNames;   // what the label styles mean, only on a match with name states
   const st = S.stats;
   $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") +
     `This match: ${shown} detected launches. ${st.converted} hub shots drawn as passes, ${st.misses} as misses. ` +
@@ -966,6 +986,29 @@ export async function mount(rootEl, opts = {}) {
       g.fillStyle = q.al === "red" ? "rgba(255,150,150,0.55)" : "rgba(160,190,255,0.55)";
       if (q.al === "red") g.fillRect(x, h * 0.42, 1, h * 0.2); else g.fillRect(x, h * 0.68, 1, h * 0.2);
     }
+    // the selected robot's unknown-name stretches (smoothed, as its label shows them): a thin light strip along the
+    // bottom edge. Nothing with no selection or on a match without name states
+    if (selected && D.hasNames) {
+      g.fillStyle = "rgba(236,239,244,0.92)";
+      for (const [a, b] of unknownRuns(selected)) {
+        const x0 = X(Math.max(tStart, a)), x1 = X(Math.min(tEnd + 1, b));
+        if (x1 > x0) g.fillRect(x0, h - 2, Math.max(1, x1 - x0), 2);
+      }
+    }
+  }
+  redrawScrub = drawScrub;
+  // per slot: [[first frame, end frame (exclusive)], ...] where the smoothed name state is U (absolute frames)
+  const unknownCache = {};
+  function unknownRuns(s) {
+    if (unknownCache[s]) return unknownCache[s];
+    const nm = D.tracks[s].name, out = [];
+    if (nm) for (let i = 0; i < nm.length;) {
+      let j = i;
+      while (j < nm.length && nm[j] === nm[i]) j++;
+      if (nm[i] === "U") out.push([D.f0 + i, D.f0 + j]);
+      i = j;
+    }
+    return (unknownCache[s] = out);
   }
   let scrubbing = false, lastReq = NaN;
   function seekFrame(f) { t = Math.max(tStart, Math.min(tEnd, f)); emitTime(true); }
@@ -1059,6 +1102,7 @@ export async function mount(rootEl, opts = {}) {
       R.fly.rotation.y += shooting ? 0.9 : 0;
       R.roller.rotation.y += p.sp > 0.3 ? 0.5 : 0;
       R.label.visible = labelsOn;
+      R.setName(nameAt(D, s, p.i));     // how sure the name is (null: no name states, the label as always)
       p.shooting = shooting;
     }
     // flashes on launches
@@ -1177,16 +1221,24 @@ export async function mount(rootEl, opts = {}) {
     const st = app.style;
     st.setProperty("--cT", `${ab.top - ar.top}px`); st.setProperty("--cL", `${left}px`); st.setProperty("--cH", `${ab.height}px`);
     st.setProperty("--cAv", `${avail}px`); st.setProperty("--cFs", getComputedStyle(fsb).fontSize);
-    const keep = [E.cSpeed.textContent, E.cFuelN.textContent, E.cFuelR.textContent];
-    // widest values: speed with two digits before the point; fuel figures as wide as this robot's largest in the match
+    const keep = [E.cSpeed.textContent, E.cFuelN.textContent, E.cFuelR.textContent, E.cTeam.textContent];
+    // widest values: speed with two digits before the point; fuel figures as wide as this robot's largest in the match;
+    // the header as the team number, or the slot label when that is longer (it shows while the name is unknown)
     let fmax = 0;
     for (const fu of D.fuel[selected]) if (fu) fmax = Math.max(fmax, fu[0], fu[1], fu[2]);
     const f8 = "8".repeat(String(fmax).length);
+    const tm = String(D.robots[selected].team || selected);
     E.cSpeed.textContent = "88.8 ft/s"; E.cFuelN.textContent = f8; E.cFuelR.textContent = ` (${f8}–${f8})`;
+    E.cTeam.textContent = tm;
+    if (D.hasNames && tm !== selected) {
+      const wTeam = E.cTeam.getBoundingClientRect().width;
+      E.cTeam.textContent = selected;
+      if (E.cTeam.getBoundingClientRect().width < wTeam) E.cTeam.textContent = tm;
+    }
     let k = 0, w = card.scrollWidth;
     while (w > avail && k < KS.length) { card.classList.add(KS[k++]); w = card.scrollWidth; }
     card.style.width = `${Math.min(w, avail)}px`;
-    [E.cSpeed.textContent, E.cFuelN.textContent, E.cFuelR.textContent] = keep;
+    [E.cSpeed.textContent, E.cFuelN.textContent, E.cFuelR.textContent, E.cTeam.textContent] = keep;
   }
   function updateHUD(tt) {
     const fi = Math.max(0, Math.min(D.N - 1, Math.floor(tt)));
@@ -1208,7 +1260,7 @@ export async function mount(rootEl, opts = {}) {
     if (selected) {
       const p = poses[selected];
       const fu = D.fuel[selected][fi];
-      cardKey = `${selected}|${(p.sp * FT).toFixed(1)}|${fu ? fu.join(",") : ""}|${p.est}|${p.shooting}`;
+      cardKey = `${selected}|${(p.sp * FT).toFixed(1)}|${fu ? fu.join(",") : ""}|${p.est}|${p.shooting}|${nameAt(D, selected, p.i)}`;
     }
     const key = [phase, timer, stt, rs, bs, rf, bf, ra, ba, cardKey, Math.floor(tt / 3), about.hidden].join("|");
     if (key === hudKey && !cardDirty) return;
@@ -1229,7 +1281,11 @@ export async function mount(rootEl, opts = {}) {
     if (selected) {
       const p = poses[selected], r = D.robots[selected];
       const fu = D.fuel[selected][fi];
-      E.cTeam.textContent = r.team || selected;
+      // the header shows what the floating label shows: the team number, or the slot label in grey while the name is
+      // unknown (name states only)
+      const unk = nameAt(D, selected, p.i) === "U";
+      E.cTeam.textContent = unk ? selected : r.team || selected;
+      E.cTeam.classList.toggle("unk", unk);
       card.classList.toggle("red", r.alliance === "red");
       card.classList.toggle("blue", r.alliance !== "red");
       E.cSlot.textContent = `${r.alliance} ${selected[1]}`;
@@ -1314,6 +1370,7 @@ export async function mount(rootEl, opts = {}) {
     setLabels: (on) => setLabelsOn(on, "host"),
     getLabels: () => labelsOn,
     debugSight,
+    debugNames: () => Object.fromEntries(SLOTS.map((s) => [s, absent[s] ? { state: null, text: null } : robots[s].nameShown()])),
     debugInput: () => ({
       pointers: ctl.pointers.size, gesture: ctl.gesture, touchAction: getComputedStyle(canvas).touchAction,
       touchScroll: touchScroll(), camera: camMode, az: ctl.az, pol: ctl.pol, radius: ctl.radius, fov: camera.fov, aspect: camera.aspect,

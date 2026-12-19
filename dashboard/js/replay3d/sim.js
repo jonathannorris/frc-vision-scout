@@ -3,7 +3,8 @@
 // MEASURED (from the video, via the replay file): robot positions per frame and whether each frame was detected or
 // estimated, launch bursts, each detected launch (when, from which robot or human player, hub / pass / unknown, fitted
 // landing point), the broadcast score bar (clock, phase, shifts, scores, fuel counters, which hub counts) and the
-// per-robot running fuel estimate.
+// per-robot running fuel estimate; where the export has it, how sure the software is of each robot's name, per frame
+// (name states, see nameAt; display only, the simulation never reads them).
 // INFERRED here: heading (direction of travel, smoothed, held when slow; turned toward the target while launching);
 // robot type (tall / low, from the team's measured trench passes over all its matches, see build_data.py); a launch
 // the software classed as a hub shot is drawn as a pass when the robot was outside its own ALLIANCE ZONE (G407).
@@ -153,7 +154,7 @@ export function decode(m, geo) {
       const n = D.n, al = robots[s].alliance, x = new Float32Array(n), y = new Float32Array(n);
       x.fill(al === "blue" ? -3 : geo.L + 3);
       y.fill(geo.stations[al][+s[1]].yc);
-      D.tracks[s] = { x, y, est: new Uint8Array(n).fill(1), sp: new Float32Array(Math.ceil(n / 3)), n };
+      D.tracks[s] = { x, y, est: new Uint8Array(n).fill(1), sp: new Float32Array(Math.ceil(n / 3)), n, name: null };
       D.absent[s] = true;
       continue;
     }
@@ -164,8 +165,10 @@ export function decode(m, geo) {
     const est = new Uint8Array(n);
     for (const [a, b] of t.est) for (let f = a; f < b; f++) if (f - f0 >= 0 && f - f0 < n) est[f - f0] = 1;
     const sp = Float32Array.from(t.sp, (v) => v / 100);
-    D.tracks[s] = { x, y, est, sp, n };
+    D.tracks[s] = { x, y, est, sp, n, name: decodeNames(t.ids, n, fps) };
   }
+  // hasNames: the export grades the names (any robot shown has a name state); labels then follow nameAt()
+  D.hasNames = SLOTS.some((s) => !D.absent[s] && !!D.tracks[s].name);
   D.shoot = {};
   D.shootRuns = {};
   for (const s of SLOTS) {
@@ -243,6 +246,57 @@ function classifyLaunches(D) {
     L.tx = clamp(ox + Math.cos(a) * 3, 0.2, g.L - 0.2); L.ty = clamp(oy + Math.sin(a) * 3, 0.2, g.W - 0.2);
     if (g.inHub(L.tx, L.ty, 0.3)) { L.tx = ox + Math.cos(a) * 1.5; L.ty = oy + Math.sin(a) * 1.5; }
   }
+}
+
+// ---------------------------------------------------------------------------------------------- name states
+// How sure the software is of each robot's name, frame by frame (frames.json tracks[slot].id_state, carried by
+// sitedata.js / build_data.py as tracks[slot].ids): C confirmed by evidence, P probable, U unknown, "-" no track or no
+// name. Graded by software, not checked by a person. The labels follow the same rule as the site's 2D map: C the label
+// as before, P an outlined label with the team number, U the slot label (R1 .. B3), never the team number. Matches
+// whose export has no id_state have D.tracks[s].name === null and are drawn exactly as before.
+export const NAME_SMOOTH_S = 0.5;   // a state shorter than this between two others is shown as its neighbour's
+// Copied from the site's dashboard/js/data.js smoothStates (same algorithm, same results; checked against it on every
+// id_state string of the site). Display smoothing only (the data are never changed): a run of one state shorter than
+// minRun frames with another state on both sides takes a neighbour's state, so labels do not flicker. Equal
+// neighbours: theirs. Different neighbours: the one nearer in certainty (C - P - U), on a tie the less certain one.
+// Shortest runs first, the first one on a tie, until none is left. Runs next to "-" (no track or no name) stay.
+const NAME_RANK = { C: 0, P: 1, U: 2 };
+export function smoothStates(str, minRun) {
+  if (!str || !(minRun > 1)) return str || "";
+  let rs = [];
+  for (let i = 0; i < str.length;) { let j = i; while (j < str.length && str[j] === str[i]) j++; rs.push([str[i], j - i]); i = j; }
+  for (;;) {
+    let best = -1;
+    for (let k = 1; k < rs.length - 1; k++) {
+      const [c, n] = rs[k];
+      if (n >= minRun || !(c in NAME_RANK) || !(rs[k - 1][0] in NAME_RANK) || !(rs[k + 1][0] in NAME_RANK)) continue;
+      if (best < 0 || n < rs[best][1]) best = k;
+    }
+    if (best < 0) break;
+    const c = rs[best][0], a = rs[best - 1][0], b = rs[best + 1][0];
+    const da = Math.abs(NAME_RANK[a] - NAME_RANK[c]), db = Math.abs(NAME_RANK[b] - NAME_RANK[c]);
+    rs[best][0] = a === b ? a : da < db ? a : db < da ? b : NAME_RANK[a] > NAME_RANK[b] ? a : b;
+    const out = [];
+    for (const r of rs) { if (out.length && out[out.length - 1][0] === r[0]) out[out.length - 1][1] += r[1]; else out.push([r[0], r[1]]); }
+    rs = out;
+  }
+  return rs.map(([c, n]) => c.repeat(n)).join("");
+}
+// tracks[slot].ids (run-length pairs) to the smoothed per-frame string of length n, or null (none, or not n long)
+function decodeNames(ids, n, fps) {
+  if (!Array.isArray(ids)) return null;
+  let s = "";
+  for (const [c, k] of ids) s += String(c).repeat(k);
+  if (s.length !== n) return null;
+  return smoothStates(s, Math.max(1, Math.round(NAME_SMOOTH_S * (fps || 30))));
+}
+// the name state shown for slot s at track index i (poseAt(...).i): "C" | "P" | "U", or null (no name states in this
+// match, no track or no name)
+export function nameAt(D, s, i) {
+  const nm = D.tracks[s] && D.tracks[s].name;
+  if (!nm) return null;
+  const c = nm[i];
+  return c === "C" || c === "P" || c === "U" ? c : null;
 }
 
 // robot pose at fractional frame t (absolute video frame)
