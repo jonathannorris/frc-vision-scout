@@ -1091,6 +1091,10 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     tl.to_csv(wd / "tracklets.csv", index=False)
     json.dump({s: {str(k): int(v) for k, v in slot_dets[s].items()} for s in SLOTS},
               open(wd / "slot_dets.json", "w"))
+    from .identity_certainty import enabled as certainty_enabled, write_joins
+
+    if certainty_enabled():   # experiment 71 (FRC_IDENTITY_CERTAINTY=1, off by default): the chains' joins
+        write_joins(od / "identity_joins.json", slot_paths, tracks)
 
     from .track_report import robot_summary, verify
 
