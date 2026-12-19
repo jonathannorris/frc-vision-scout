@@ -82,10 +82,10 @@ def components_list(st, cen, amax: int | None = None):
 # canonical-frame pixels (v < 0 above the window), so the fits, launches.csv and the dashboard export's field_y0 shift
 # work unchanged. Every other stage, and every other layout, is unaffected; unset / 0 is the earlier behaviour.
 ABOVE_ENV = "FRC_SHOTS_ABOVE_WINDOW"
-# Largest blob area (experiment 68, off by default): FRC_SHOTS_AREA_MAX=<px> replaces AREA_MAX for the blob finder. On
+# Largest blob area (experiment 68): FRC_SHOTS_AREA_MAX=<px> replaces AREA_MAX for the blob finder. On
 # the championship camera (low and close) a ball in flight with its motion blur covers about 380-780 px (Einstein
 # simulated match: 10th-90th percentile of the components AREA_MAX dropped), so the 360-px cap of the Ontario cameras
-# drops most of every near-side arc. Unset = AREA_MAX (the earlier behaviour).
+# drops most of every near-side arc. Unset = "auto" since experiment 70 (below); 0 / off = AREA_MAX.
 AREA_ENV = "FRC_SHOTS_AREA_MAX"
 # FRC_SHOTS_AREA_MAX=auto (experiment 69): the match's own camera fit picks the cap. The fit gives the area in px a
 # ball covers anywhere in the picture; the rule takes the median of that area over the field's floor plan at 2 m
@@ -96,7 +96,11 @@ AREA_ENV = "FRC_SHOTS_AREA_MAX"
 # match caps of 500 / 700 / 900 / 1,200 / 1,600 px found 457 / 595 / 635 / 640 / 640 of 828 launches; 900 is where the
 # gain stops. A match with no camera fit keeps AREA_MAX. A dict (not upper-case numbers) so that shots_report.json's
 # parameter list stays as it was.
-_AUTO = {"height_m": 2.0, "grid_m": 0.25, "threshold_px": 335.0, "low_camera_cap": 900}
+# Default since 19 Dec 2026 (experiment 70): unset is "auto", so every run (site runs included) gets the camera's own
+# cap: 360 px on every Ontario camera and the championship's day-1 camera, as before, and 900 px on the low camera.
+# FRC_SHOTS_AREA_MAX=0 / off is the fixed AREA_MAX of before (no rule, no record); a number of px is used as given.
+_AUTO = {"height_m": 2.0, "grid_m": 0.25, "threshold_px": 335.0, "low_camera_cap": 900, "default": "auto",
+         "off": ("0", "off", "fixed", "none")}
 
 
 def ball_area_median(cam) -> float:
@@ -132,10 +136,16 @@ def auto_area_cap(cam) -> int:
     return int(_AUTO["low_camera_cap"]) if np.isfinite(a) and a > _AUTO["threshold_px"] else AREA_MAX
 
 
-def area_auto() -> bool:
+def _area_setting() -> str:
+    """FRC_SHOTS_AREA_MAX as given (stripped, lower case), or the default ("auto") when unset or empty."""
     import os
 
-    return os.environ.get(AREA_ENV, "").strip().lower() == "auto"
+    return os.environ.get(AREA_ENV, "").strip().lower() or str(_AUTO["default"])
+
+
+def area_auto() -> bool:
+    """True when the camera fit picks the cap: FRC_SHOTS_AREA_MAX unset (the default) or "auto"."""
+    return _area_setting() == "auto"
 
 
 def auto_area_info(match_id: str) -> dict:
@@ -151,20 +161,23 @@ def auto_area_info(match_id: str) -> dict:
 
 
 def area_max(match_id: str | None = None) -> int:
-    """The blob finder's largest blob area in px: FRC_SHOTS_AREA_MAX when set (a number, or "auto": the match's camera
-    fit decides, auto_area_info), else AREA_MAX."""
+    """The blob finder's largest blob area in px. FRC_SHOTS_AREA_MAX unset or "auto" (the default): the match's camera
+    fit decides (auto_area_info); "0" / "off": AREA_MAX, the fixed cap of before; a number: that many px.
+    Unset without a match id (direct calls of the blob helpers) gives AREA_MAX; an explicit "auto" needs the match."""
     import os
 
-    v = os.environ.get(AREA_ENV, "").strip()
-    if not v:
+    v = _area_setting()
+    if v in _AUTO["off"]:
         return AREA_MAX
-    if v.lower() == "auto":
+    if v == "auto":
         if match_id is None:
-            raise ValueError(f"{AREA_ENV}=auto needs the match id")
+            if os.environ.get(AREA_ENV, "").strip():
+                raise ValueError(f"{AREA_ENV}=auto needs the match id")
+            return AREA_MAX
         return int(auto_area_info(match_id)["cap"])
     a = int(float(v))
     if a < AREA_MIN:
-        raise ValueError(f"{AREA_ENV}={v}: expected a number of px >= AREA_MIN ({AREA_MIN}) or auto")
+        raise ValueError(f"{AREA_ENV}={v}: expected a number of px >= AREA_MIN ({AREA_MIN}), auto, or 0 / off")
     return a
 
 

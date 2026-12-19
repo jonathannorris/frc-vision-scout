@@ -787,7 +787,7 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
     amax = area_max(match_id)
     if amax != _sd.AREA_MAX:   # FRC_SHOTS_AREA_MAX (experiment 68): another largest blob area
         stats["blob_area_max"] = int(amax)
-    if _sd.area_auto():        # FRC_SHOTS_AREA_MAX=auto (experiment 69): what the camera fit decided
+    if _sd.area_auto():        # FRC_SHOTS_AREA_MAX unset / auto (experiments 69-70): what the camera fit decided
         stats["blob_area_auto"] = _sd.auto_area_info(match_id)
     flights = merge_fragments(frags, rm, rob, cal)
     stats["fragments"] = len(frags)

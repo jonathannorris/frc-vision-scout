@@ -1,6 +1,7 @@
 """Tests for FRC_SHOTS_AREA_MAX=auto (experiment 69): the match's camera fit picks the blob finder's largest blob area.
 A high camera (every Ontario camera, the championship's day-1 camera) keeps AREA_MAX (360 px); the championship's low,
-close camera gets the higher cap. Unset behaves as before; an explicit number still works. The cameras below are real
+close camera gets the higher cap. Since experiment 70 unset means auto; 0 / off is the fixed cap of before; an
+explicit number still works. The cameras below are real
 stored fits (numbers copied from their calibration.json). No video is read.
 Run: python -m pytest tests"""
 import json
@@ -69,18 +70,31 @@ def test_a_camera_that_sees_no_field_keeps_360():
     assert SD.auto_area_cap(c) == SD.AREA_MAX
 
 
-def test_unset_is_today_and_auto_reads_the_match_fit(tmp_path, monkeypatch):
+def _fits(tmp_path, monkeypatch):
     for m in FITS:   # each match's calibration.json in a temporary out folder
         (tmp_path / m).mkdir()
         (tmp_path / m / "calibration.json").write_text(json.dumps({"camera": dict(FITS[m], model="kannala_brandt_fisheye")}))
     from frc_vision_scout import field
     monkeypatch.setattr(field, "calibration_path", lambda mid: tmp_path / mid / "calibration.json")
-    monkeypatch.delenv(SD.AREA_ENV, raising=False)
-    for m in FITS:
-        assert SD.area_max(m) == 360                     # unset: AREA_MAX, the fit is not read
-    assert SD.area_max() == 360
-    assert not SD.area_auto()
-    monkeypatch.setenv(SD.AREA_ENV, "auto")
+
+
+def test_off_is_the_fixed_cap_of_before(tmp_path, monkeypatch):
+    _fits(tmp_path, monkeypatch)
+    for off in ("0", "off", " OFF ", "fixed"):
+        monkeypatch.setenv(SD.AREA_ENV, off)
+        for m in FITS:
+            assert SD.area_max(m) == 360, (off, m)       # off: AREA_MAX, the fit is not used
+        assert SD.area_max() == 360
+        assert not SD.area_auto()
+
+
+@pytest.mark.parametrize("setting", [None, "", "auto", " AUTO "])
+def test_unset_and_auto_read_the_match_fit(tmp_path, monkeypatch, setting):
+    _fits(tmp_path, monkeypatch)
+    if setting is None:
+        monkeypatch.delenv(SD.AREA_ENV, raising=False)   # the default since experiment 70
+    else:
+        monkeypatch.setenv(SD.AREA_ENV, setting)
     assert SD.area_auto()
     for m in HIGH:
         assert SD.area_max(m) == 360, m
@@ -89,12 +103,13 @@ def test_unset_is_today_and_auto_reads_the_match_fit(tmp_path, monkeypatch):
         assert SD.area_max(m) == SD._AUTO["low_camera_cap"], m
     info = SD.auto_area_info("2026cmptx_sf5m1")
     assert info["ball_area_px"] > info["threshold_px"]
-    assert SD.area_max("no_such_match") == 360            # no camera fit: today's cap
+    assert SD.area_max("no_such_match") == 360            # no camera fit: the fixed cap
     assert SD.auto_area_info("no_such_match")["note"] == "no camera fit"
-    with pytest.raises(ValueError):
-        SD.area_max()                                     # auto needs the match
-    monkeypatch.setenv(SD.AREA_ENV, " AUTO ")
-    assert SD.area_max("2026new_qm124") == SD._AUTO["low_camera_cap"]
+    if setting in ("auto", " AUTO "):
+        with pytest.raises(ValueError):
+            SD.area_max()                                 # an explicit auto needs the match
+    else:
+        assert SD.area_max() == 360                       # default without a match id: the fixed cap
 
 
 def test_an_explicit_number_still_wins(monkeypatch):
@@ -102,6 +117,9 @@ def test_an_explicit_number_still_wins(monkeypatch):
     assert SD.area_max("2026onwat_qm22") == 1200
     assert SD.area_max() == 1200
     monkeypatch.setenv(SD.AREA_ENV, "3")
+    with pytest.raises(ValueError):
+        SD.area_max()
+    monkeypatch.setenv(SD.AREA_ENV, "-5")
     with pytest.raises(ValueError):
         SD.area_max()
 
