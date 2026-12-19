@@ -196,16 +196,38 @@ export function drawTrail(ctx, pts, color, lw, maxJump = Infinity) {
   ctx.restore();
 }
 
-// team label box: detected = shade fill; coasted = dark fill, dashed shade border, lightened text (review video)
+// team label box: detected = shade fill; coasted = dark fill, dashed shade border, lightened text (review video).
+// With a name state (name "C" | "P" | "U", data.js nameAt; matches exported with the name certainty) the fill says
+// how sure the name is and the border's dashes say whether the position is estimated:
+//   C  shade fill, white border, team number          P  dark fill, shade border, team number in a light shade
+//   U  dark fill, grey border, the slot label in grey  (border dashed while the position is estimated)
+// name null: exactly as before.
 export function labelSize(ctx, text, fs) {
   ctx.font = `700 ${fs}px system-ui, sans-serif`;
   return { w: ctx.measureText(text).width + 8, h: fs + 6 };
 }
-export function drawLabel(ctx, text, x, y, slot, coasted, fs) {
+export function drawLabel(ctx, text, x, y, slot, coasted, fs, name = null) {
   const { w, h } = labelSize(ctx, text, fs);
   const c = slotColor(slot);
   ctx.save();
-  if (coasted) {
+  if (name === "C" || name === "P" || name === "U") {
+    const dash = coasted ? [4, 3] : [];
+    if (name === "C") {
+      ctx.fillStyle = c; ctx.fillRect(x, y, w, h);
+      ctx.setLineDash(dash); ctx.strokeStyle = "rgba(255,255,255,0.95)"; ctx.lineWidth = coasted ? 1.5 : 1;
+      ctx.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
+      ctx.fillStyle = lightText(slot) ? "#141414" : "#fff";
+    } else if (name === "P") {
+      ctx.fillStyle = "rgba(28,29,32,0.9)"; ctx.fillRect(x, y, w, h);
+      ctx.setLineDash(dash); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+      ctx.fillStyle = lighten(c, 0.5);
+    } else {
+      ctx.fillStyle = "rgba(28,29,32,0.82)"; ctx.fillRect(x, y, w, h);
+      ctx.setLineDash(dash); ctx.strokeStyle = "rgba(160,164,172,0.8)"; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      ctx.fillStyle = "#a9adb5";
+    }
+    ctx.setLineDash([]);
+  } else if (coasted) {
     ctx.fillStyle = "rgba(40,40,40,0.92)"; ctx.fillRect(x, y, w, h);
     ctx.setLineDash([4, 3]); ctx.strokeStyle = c; ctx.lineWidth = 1.5; ctx.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
     ctx.fillStyle = lighten(c, 0.45);

@@ -8,7 +8,7 @@
 // key, "frcdash.autoFieldView"). By team stays 2D only.
 // The facts (zones in order, shooting bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime, gradeTip, fuelCaveat } from "./data.js";
+import { SLOTS, loadMatch, trackAt, shootingAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime, gradeTip, fuelCaveat, moveLabel } from "./data.js";
 import { STYLE, slotColor, slotShape, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize,
   placeLabels, markerPath, withAlpha, OWN_COLORS } from "./draw.js";
 import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo } from "./playback.js";
@@ -540,10 +540,10 @@ export class AutoView {
       ctx.globalAlpha = 1;
     }
     if (this.pb.layers.labels) {
-      const items = marks.map((k) => { const t = teamShort(m.meta, k.s), sz = labelSize(ctx, t, fs); return { s: k.s, t, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
+      const items = marks.map((k) => { const { text: t, name } = moveLabel(m, k.s, f), sz = labelSize(ctx, t, fs); return { s: k.s, t, name, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
       const obst = marks.map((k) => ({ x: k.x - size * 1.7, y: k.y - size * 1.7, w: size * 3.4, h: size * 3.4 }));
       const placed = placeLabels(items, obst, [0, 0, w, h]);
-      items.forEach((it, i) => { ctx.globalAlpha = sel && sel !== it.s ? 0.55 : 1; drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs); });
+      items.forEach((it, i) => { ctx.globalAlpha = sel && sel !== it.s ? 0.55 : 1; drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs, it.name); });
       ctx.globalAlpha = 1;
     }
     this.mMarks = marks;

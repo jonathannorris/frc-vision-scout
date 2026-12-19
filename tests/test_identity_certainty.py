@@ -1,0 +1,119 @@
+"""Tests for experiment 71's certainty grades (identity_certainty.py, FRC_IDENTITY_CERTAINTY, off by default).
+Light: no model, no video.
+
+    PYTHONPATH=src .venv/bin/python data/work/exp23_reader_fast_20261213/scripts/run_tests_nopytest.py \
+        tests/test_identity_certainty.py
+"""
+import json
+
+import numpy as np
+import pandas as pd
+
+from frc_vision_scout import identity_certainty as IC
+
+
+def _tracks(n=200, near_at=None):
+    """Three red robots far apart (B side empty), 1 px = 0.01 m; optional R2 next to R1 on frames near_at."""
+    rows = []
+    for f in range(n):
+        for s, team, x in (("R1", 11, 2.0), ("R2", 12, 6.0), ("R3", 13, 10.0)):
+            xx = x
+            if near_at is not None and s == "R2" and f in near_at:
+                xx = 3.5   # 1.5 m from R1: within 2 m, not within 1 m
+            rows.append(dict(frame=f, slot=s, team=team, alliance="red", x_m=xx, y_m=4.0, u_px=xx * 100, v_px=400.0,
+                             status="detected"))
+    return pd.DataFrame(rows)
+
+
+def _read(f, slot_x, team):
+    return {"frame": f, "u": slot_x * 100, "v": 400.0, "team": team, "margin": 20.0, "alliance": "red"}
+
+
+def test_off_by_default(monkeypatch):
+    monkeypatch.delenv("FRC_IDENTITY_CERTAINTY", raising=False)
+    assert not IC.enabled() and IC.bar() == "abc" and IC.variant() == "segment"
+    monkeypatch.setenv("FRC_IDENTITY_CERTAINTY", "1")
+    assert IC.enabled()
+
+
+def test_classes_reads_and_carried():
+    T = _tracks()
+    G = IC.grade(T, [_read(50, 2.0, 11), _read(60, 2.0, 11), _read(70, 6.0, 12)], None, joins={})
+    c = G.groupby("slot").cls.first().to_dict()
+    assert c["R1"] == "b" and c["R2"] == "h" and c["R3"] == "d"   # both partners read: elimination
+    c = IC.grade(T, [_read(50, 2.0, 11)], None, joins={}).groupby("slot").cls.first().to_dict()
+    assert c == {"R1": "h", "R2": "e", "R3": "e"}
+
+
+def test_risky_join_splits_both_robots():
+    T = _tracks(near_at={100})
+    # R1 joins two pieces at frame 100 with R2 1.5 m away: both robots start a new segment there
+    G = IC.grade(T, [_read(50, 2.0, 11), _read(60, 2.0, 11), _read(20, 6.0, 12)], None,
+                 joins={"R1": [[100, 0]], "R2": [], "R3": [[150, 3]]})
+    g = G.set_index(["slot", "frame"]).cls
+    assert g[("R1", 99)] == "b" and g[("R1", 100)] == "f" and g[("R1", 199)] == "f"
+    assert g[("R2", 99)] == "h" and g[("R2", 120)] == "f"
+    # R3: a join with a 3-frame gap and nobody near is not risky
+    assert G[G.slot == "R3"].seg.nunique() == 1
+    # a gap of 15 frames is risky on its own
+    G2 = IC.grade(T, [], None, joins={"R3": [[150, 15]]})
+    assert G2[(G2.slot == "R3") & (G2.frame >= 150)].seg.min() == 1
+
+
+def test_forward_variant_waits_for_fresh_evidence():
+    T = _tracks()
+    G = IC.grade(T, [_read(120, 2.0, 11)], None, joins={"R1": [[100, 20]]}, mode="forward")
+    g = G.set_index(["slot", "frame"]).cls
+    assert g[("R1", 110)] == "f" and g[("R1", 120)] == "h" and g[("R1", 50)] == "e"
+
+
+def test_conflict_and_runner_up():
+    T = _tracks()
+    G = IC.grade(T, [_read(50, 2.0, 12), _read(60, 2.0, 11)], None, joins={})
+    assert G[G.slot == "R1"].cls.iloc[0] == "g"
+    # a read halfway between two robots (runner-up too close) is not attached
+    R = IC.attach_reads(T.assign(u_px=np.where(T.slot == "R2", 230.0, T.u_px)), [_read(5, 2.15, 11)])
+    assert R.empty
+
+
+def test_matcher_strong_needs_three_over_a_second_and_gate():
+    T = _tracks()
+    D = pd.DataFrame([dict(frame=f, slot="R1", x_m=2.0, y_m=4.0, team=11, smargin=0.3, stretch=0, gallery_base=5,
+                           gallery_own=0) for f in (10, 25, 40, 55)])
+    C = pd.DataFrame([dict(slot="R1", frame=f, gate_pass=True) for f in (10, 25, 40, 55)])
+    assert IC.grade(T, [], D, C, joins={}).query("slot == 'R1'").cls.iloc[0] == "c"
+    # two strong answers only: weak
+    assert IC.grade(T, [], D.iloc[:2], C, joins={}).query("slot == 'R1'").cls.iloc[0] == "w"
+    # gate failed on two of them: weak
+    C2 = C.assign(gate_pass=[True, False, False, True])
+    assert IC.grade(T, [], D, C2, joins={}).query("slot == 'R1'").cls.iloc[0] == "w"
+    # margin below 0.25: weak; no reference: weak
+    assert IC.grade(T, [], D.assign(smargin=0.2), C, joins={}).query("slot == 'R1'").cls.iloc[0] == "w"
+    assert IC.grade(T, [], D.assign(gallery_base=0), C, joins={}).query("slot == 'R1'").cls.iloc[0] == "w"
+    # with a read too: a
+    assert IC.grade(T, [_read(70, 2.0, 11)], D, C, joins={}).query("slot == 'R1'").cls.iloc[0] == "a"
+
+
+def test_elimination_and_fill():
+    T = _tracks()
+    reads = [_read(50, 2.0, 11), _read(60, 2.0, 11), _read(50, 6.0, 12), _read(60, 6.0, 12)]
+    G = IC.grade(T, reads, None, joins={})
+    assert G[G.slot == "R3"].cls.iloc[0] == "d"
+    G = IC.grade(T, reads[:2], None, joins={}, fills={"R2": "v", "R3": "z"})
+    assert G[G.slot == "R2"].cls.iloc[0] == "v" and G[G.slot == "R3"].cls.iloc[0] == "z"
+    ij = {"slots": {"R2": {"team": 12, "named_by": "fill", "crop_votes": {"12": 3, "13": 1}},
+                    "R3": {"team": 13, "named_by": "fill", "crop_votes": {"12": 3}},
+                    "R1": {"team": 11, "named_by": "auto_read"}}}
+    assert IC.fills_of(ij) == {"R2": "v", "R3": "z"}
+
+
+def test_states_and_joins_file(tmp_path):
+    assert IC.STATE["a"] == "C" and IC.STATE["h"] == "P" and IC.STATE["d"] == "P" and IC.STATE["f"] == "U" and IC.STATE["z"] == "U"
+    assert set(IC.STATE) == set(IC.CLASSES) | {"-"}
+    tracks = [{"frames": [0, 1, 2]}, {"frames": [10, 11]}, {"frames": [5, 6]}]
+    IC.write_joins(tmp_path / "j.json", {"R1": [0, 1], "R2": [2]}, tracks)
+    j = json.loads((tmp_path / "j.json").read_text())["slots"]
+    assert j == {"R1": [[10, 7]], "R2": []}
+    T = _tracks(n=10)
+    T.loc[(T.slot == "R1") & T.frame.between(3, 5), "status"] = "coasted"
+    assert IC.fallback_joins(T)["R1"] == [[6, 3]]

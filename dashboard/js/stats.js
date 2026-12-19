@@ -1,5 +1,5 @@
 // Robot stats (one match, six robots) and team comparison (one team, every match it played).
-import { SLOTS, periodsOf, PERIOD_LABEL, scoutRow, summaryRow, fuelRows, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum, fuelMethod, gradeTip, fuelCaveat } from "./data.js";
+import { SLOTS, periodsOf, PERIOD_LABEL, scoutRow, summaryRow, fuelRows, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum, fuelMethod, gradeTip, fuelCaveat, nameBarHtml } from "./data.js";
 import { STYLE, slotColor, allianceColor, fieldTransform, drawField, withAlpha } from "./draw.js";
 import { shapeSvg } from "./playback.js";
 import { teamLink, nickSpan, matchLink } from "./tba.js";
@@ -131,6 +131,7 @@ export function robotCard(meta, s, { ymax, smax, heading = null, playLink = true
     <header><svg width="18" height="18">${shapeSvg(s, 9, 9, 7)}</svg><h3>${teamHtml(meta, s, (t) => teamLink(t, meta.event_key))}</h3>${heading || !meta.robots[s].team ? "" : nickSpan(team, meta.event_key)}
       <span class="dim">${heading ? matchLink(meta, heading) + " · " : ""}${al}</span>
       ${playLink ? `<button type="button" class="link" data-play="${esc(meta.id)}" data-slot="${s}">Replay ▸</button>` : ""}</header>
+    ${nameBarHtml(meta, s, { long: true })}
     <div class="tiles">${fuelTile}
       <div class="tile"><div class="lab">Distance</div><div class="num">${ftNum(sm.distance_m ?? sc.distance_m)}<small> ft</small></div><div class="sub dim">auto ${ftNum(sm.distance_auto_m)} · teleop ${ftNum(sm.distance_teleop_m)}</div></div>
       <div class="tile"><div class="lab">Shooting</div><div class="num">${fmt(sc.seconds_shooting, 1)}<small> s</small></div><div class="sub dim">${fmt(sc.hub_launches_detected)} hub launches detected${sc.wasted_hub_launches ? `, ${sc.wasted_hub_launches} while hub off` : ""}</div></div>

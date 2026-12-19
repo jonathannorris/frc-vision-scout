@@ -2,7 +2,8 @@
 // a top-down field map, a timeline (phases/shifts, hub counting, shooting per robot, fuel counters) and live per-robot
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
-import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, isDoubtful, scoutRow, summaryRow, esc, fmtFtps, gradeTip } from "./data.js";
+import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, isDoubtful, scoutRow, summaryRow, esc, fmtFtps, gradeTip,
+  nameAt, moveLabel, nameBarHtml, NAME_STATE_TEXT } from "./data.js";
 import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays,
   drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha } from "./draw.js";
 import { teamLink, teamPageHref, nickname } from "./tba.js";
@@ -406,10 +407,10 @@ export class Playback {
     }
     if (this.layers.labels) {
       const fs = Math.max(9, Math.min(13, T.s * 0.34));
-      const items = marks.map((k) => { const t = teamShort(m.meta, k.s), sz = labelSize(ctx, t, fs); return { s: k.s, t, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
+      const items = marks.map((k) => { const { text: t, name } = moveLabel(m, k.s, f), sz = labelSize(ctx, t, fs); return { s: k.s, t, name, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
       const obst = marks.map((k) => ({ x: k.x - size * 1.7, y: k.y - size * 1.7, w: size * 3.4, h: size * 3.4 }));
       const placed = placeLabels(items, obst, [0, 0, w, h]);
-      items.forEach((it, i) => { ctx.globalAlpha = sel && sel !== it.s ? 0.55 : 1; drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs); });
+      items.forEach((it, i) => { ctx.globalAlpha = sel && sel !== it.s ? 0.55 : 1; drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs, it.name); });
       ctx.globalAlpha = 1;
     }
     this.mMarks = marks;
@@ -424,6 +425,8 @@ export class Playback {
   renderMapKey() {
     const m = this.m;
     const falseTxt = m.falseSlots.size ? ` · grey rays: launches the fuel estimate treats as false (${[...m.falseSlots].sort().join(", ")})` : "";
+    const nk = $("nameKey");
+    if (nk) { nk.innerHTML = nameKeyHtml(m); nk.classList.toggle("hidden", !m.hasNames); }
     $("mapKey").innerHTML = `<span class="k"><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="#bbb" stroke="#fff" stroke-width="1.5"/></svg>detected</span>
       <span class="k"><svg width="18" height="18"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>estimated (coasted), dashed trail</span>
       <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>shooting (detected launches)${falseTxt}</span>`;
@@ -514,6 +517,9 @@ export class Playback {
       // shooting intervals
       g.fillStyle = m.falseSlots.has(s) ? STYLE.shoot_false_color : slotColor(s);
       for (const [a, b] of m.shootRuns[s]) g.fillRect(X(a), y + 2, Math.max(1.5, X(b) - X(a)), hh - 6);
+      // name unknown here (name certainty; the label shows the slot, not the number): a light strip along the top
+      g.fillStyle = UNKNOWN_MARK;
+      for (const [a, b] of m.unknownRuns[s] || []) g.fillRect(X(a), y, Math.max(1.5, X(b) - X(a)), 3);
       g.globalAlpha = 1;
     }
     // fuel counters (score bar) and the selected robot's estimate with its range
@@ -583,6 +589,8 @@ export class Playback {
     if (SLOTS.includes(row)) {
       const t = trackAt(m, row, f), fu = fuelAt(m, row, f);
       s += `<br><b>${esc(teamText(m.meta, row))}</b>: ${t ? (t.coasted ? "position estimated" : "detected") : "no track"}`;
+      const nm = t ? nameAt(m, row, f) : null;
+      if (nm) s += `<br>name ${NAME_STATE_TEXT[nm]}${nm === "U" ? ` (shown as ${row})` : ""}`;
       if (shootingAt(m, row, f)) s += ", shooting";
       if (fu) s += `<br>fuel so far ~${fu.est} (range ${fu.low}–${fu.high}, est.)`;
     }
@@ -616,6 +624,7 @@ export class Playback {
           ${sc && sc.confidence ? `<span class="grade g${esc(sc.confidence)}" title="${esc(gradeTip(m.meta, "fuel-estimate confidence grade"))}">${esc(sc.confidence)}</span>` : ""}
           <button type="button" class="eye" data-eye="${s}" title="Show / hide on video, map and timeline"></button></div>
           ${m.meta.robots[s].team && nickname(teamLabel(m.meta, s), m.meta.event_key) ? `<div class="rc-nick" title="${esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}">${teamPageHref(teamLabel(m.meta, s)) ? `<a class="teamlink" href="${teamPageHref(teamLabel(m.meta, s))}">${esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}</a>` : esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}</div>` : ""}
+          ${nameBarHtml(m.meta, s)}
           <div class="rc-live"></div></div>`;
       }).join("");
       el.onclick = (e) => {
@@ -637,9 +646,34 @@ export class Playback {
         <span>${esc(zone)}</span><span>${t && Number.isFinite(t.sp) ? fmtFtps(t.sp) : "–"}</span>
         <span class="${t && t.coasted ? "est" : ""}">${t ? (t.coasted ? "estimated" : "detected") : ""}</span>
         <span class="${sh ? "shoot" + (m.falseSlots.has(s) ? " false" : "") : "dim"}">${sh ? "shooting" : "not shooting"}</span>
+        ${m.hasNames ? nameLiveHtml(t ? nameAt(m, s, f) : null, s) : ""}
         <span class="fuelv" title="running fuel estimate (counter time) with range">${fu ? `fuel ~${fu.est} <span class="dim">(${fu.low}–${fu.high})</span>` : "fuel –"}</span>`;
     }
   }
+}
+
+// the timeline's mark for "name unknown here" (top strip of a robot's lane)
+const UNKNOWN_MARK = "rgba(226,229,236,0.85)";
+// a robot card's live name state (matches with the name certainty)
+export function nameLiveHtml(nm, s) {
+  if (!nm) return `<span class="nm dim">name –</span>`;
+  return `<span class="nm nm-${nm}" title="How sure the name is at this moment (graded by software, not checked by a person)">${nm === "U" ? `name unknown, shown as ${s}` : `name ${NAME_STATE_TEXT[nm]}`}</span>`;
+}
+
+// The key to the name labels, a closed fold under the robot buttons (only on matches exported with the name
+// certainty). Sample labels drawn in CSS to look like the canvas ones (draw.js drawLabel).
+export function nameKeyHtml(m) {
+  if (!m || !m.hasNames) return "";
+  const r = (s, t, k, extra = "") => `<span class="nk-lab nk-${k}${extra}" style="--c:${slotColor(s)}">${esc(t)}</span>`;
+  return `<details class="name-key"><summary>Name labels: how sure the software is</summary>
+    <ul>
+      <li>${r("R1", teamShort(m.meta, "R1"), "C")}<span><b>Confirmed by evidence</b>: two or more bumper numbers read, a bumper read the visual match agrees with, or a strong visual match, on an unbroken stretch of track.</span></li>
+      <li>${r("R1", teamShort(m.meta, "R1"), "P")}<span><b>Probable</b> (outlined): one bumper read, a weak visual match, the last robot left once both partners are confirmed, or carried from the start.</span></li>
+      <li>${r("R1", "R1", "U")}<span><b>Unknown</b>: the number is not shown, only the slot. The track was joined across a gap or next to a partner with no evidence since, or the evidence points to another team. The light strip on a timeline lane marks these moments: tap it to go there.</span></li>
+      <li>${r("R1", teamShort(m.meta, "R1"), "C", " dash")}<span>A <b>dashed</b> label and a hollow marker: the position is estimated (not detected) at that moment.</span></li>
+    </ul>
+    <p class="dim">Graded by the software (experiment 71), not checked by a person. On the 2D map and the video overlay; the 3D view still shows every number. A state shorter than half a second is shown as the one around it, so labels do not flicker. The team's statistics still count the whole track under one name.</p>
+  </details>`;
 }
 
 export function shapeSvg(s, cx, cy, r, filled = true) {
@@ -797,9 +831,9 @@ export function drawVideoOverlay(ctx, w, h, m, f, { layers, visible = () => true
   if (layers.labels) {
     const fs = Math.max(10, Math.min(16, 15 * S * 1.2));
     for (const k of marks) {
-      const t = teamShort(m.meta, k.s), sz = labelSize(ctx, t, fs);
+      const { text: t, name } = moveLabel(m, k.s, f), sz = labelSize(ctx, t, fs);
       const ty = (k.top !== null ? Math.max(k.top, k.y - 60 * S) : k.y - 18 * S) - sz.h - 3;
-      labels.push({ s: k.s, text: t, coasted: k.coasted, x: k.x - sz.w / 2, y: ty, w: sz.w, h: sz.h, anchor: [k.x, k.y] });
+      labels.push({ s: k.s, text: t, name, coasted: k.coasted, x: k.x - sz.w / 2, y: ty, w: sz.w, h: sz.h, anchor: [k.x, k.y] });
     }
     const obst = marks.map((k) => ({ x: k.x - size * 1.9, y: k.y - size * 1.9, w: size * 3.8, h: size * 3.8 }));
     const placed = placeLabels(labels, obst, [0, 0, w, Math.min(h, (m.meta.field_view?.[3] ?? 540) * S)]); // bottom of the field camera's window
@@ -811,7 +845,7 @@ export function drawVideoOverlay(ctx, w, h, m, f, { layers, visible = () => true
         ctx.save(); ctx.lineWidth = 3.5; ctx.strokeStyle = "rgba(20,20,20,0.85)"; ctx.beginPath(); ctx.moveTo(qx, qy); ctx.lineTo(...L.anchor); ctx.stroke();
         ctx.lineWidth = 1.75; ctx.strokeStyle = slotColor(L.s); ctx.stroke(); ctx.restore();
       }
-      drawLabel(ctx, L.text, p.x, p.y, L.s, L.coasted, fs);
+      drawLabel(ctx, L.text, p.x, p.y, L.s, L.coasted, fs, L.name);
       ctx.globalAlpha = 1;
     });
   }

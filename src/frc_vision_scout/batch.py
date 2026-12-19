@@ -122,9 +122,9 @@ def stages_of(st: dict) -> tuple:
 def matcher_first_enabled() -> bool:
     """Matcher first for this batch: identity on and FRC_IDENTITY_MODE=matcher_first (identity_match.identity_mode;
     `run --identity-mode matcher_first` sets it). Off (the default): the batch as before."""
-    from .identity_match import identity_mode
+    from .identity_match import matcher_chain
 
-    return identity_enabled() and identity_mode() == "matcher_first"
+    return identity_enabled() and matcher_chain()
 
 
 def now() -> str:
@@ -1161,6 +1161,9 @@ class Runner(MatcherFirstMixin):
         self.stages = STAGES_MF if self.mf else (STAGES_ID if self.id_on else STAGES)
         if self.mf:
             self.mf_init()
+        from .identity_match import combined_mode, reader_allowed
+        self.mo = self.mf and not reader_allowed()   # matcher_only (experiment 56): the reader is never called
+        self.cb = self.mf and combined_mode()   # combined (experiment 71): the reader always runs, the track uses both
         if a.until and a.until not in self.stages:
             raise SystemExit(f"--until {a.until}: that stage only exists with --identity"
                              + (" --identity-mode matcher_first" if a.until in MATCHER_STAGES else ""))
@@ -1711,7 +1714,7 @@ class Runner(MatcherFirstMixin):
                     fut = (det.submit(task_detect, m, self.a.detect_stop) if gk == "detect" else
                            det.submit(task_identify_end, m) if gk == "identify_end" else
                            det.submit(task_match, m) if gk == "match" else
-                           det.submit(task_identify, m, IDENTIFY_OVER) if self.mf else
+                           det.submit(task_identify, m, IDENTIFY_OVER) if self.mf and not self.cb else
                            det.submit(task_identify, m))
                     running[fut] = (gk, m)
                     self.log(f"{m}: {gk} started")
@@ -1920,7 +1923,9 @@ def collect_info(m: str, st: dict) -> None:
             idn.pop("auto_reads", None)   # an auto_reads.json there is from an earlier reader run, not used now
         mfi = info.get("matcher_first") or {}
         mr = read_json(od / "match_reads.json") or {}
-        idn["mode"] = "matcher_first"
+        # combined (experiment 71) keeps the reader's verdict: its mode is not "matcher_first"
+        idn["mode"] = "combined" if mfi.get("mode") == "combined" else "matcher_first"
+        idn["matcher_mode"] = mfi.get("mode", "matcher_first")   # matcher_first | matcher_only (exp. 56) | combined
         idn["matcher_reads"] = mr.get("n_reads")
         for k in ("rule", "library", "seed_index", "library_update"):
             if k in mfi:
@@ -2050,6 +2055,9 @@ def verdict_matcher_first(idn: dict, soft_failed: list, id_reasons: list, flags:
             why += [f"{x} failed" for x in soft_failed] or ["failed"]
         else:
             why.append(r)
+    if idn.get("matcher_mode") == "matcher_only":   # the rule fired but the reader is not allowed
+        note = ["matcher only, the rule would call the reader: " + ", ".join(why)]
+        return ("needs_identity_check" if idn.get("needs_check") else "ok_matcher_identity"), note + flags
     called = ["reader called: " + ", ".join(why)]
     if idn.get("needs_check"):
         return "needs_identity_check", id_reasons + called + flags
@@ -2095,7 +2103,9 @@ def compact_row(st: dict) -> dict:
                    identify_s=(s.get("identify") or {}).get("seconds"))
         if idn.get("mode") == "matcher_first":   # columns only for matcher-first matches
             rule = idn.get("rule") or {}
-            row.update(identity_mode="matcher_first", reader_called=bool(rule.get("fire")) if rule else None,
+            only = idn.get("matcher_mode") == "matcher_only"
+            row.update(identity_mode=idn.get("matcher_mode") or "matcher_first",
+                       reader_called=(bool(rule.get("fire")) and not only) if rule else None,
                        reader_reasons=" ".join(rule.get("reasons") or []), seed_index=idn.get("seed_index"),
                        matcher_reads=idn.get("matcher_reads"),
                        library_hash=(idn.get("library") or {}).get("hash"),
@@ -2326,11 +2336,12 @@ def build_parser() -> argparse.ArgumentParser:
                         "GPU after detect (identity.py; needs `transformers` and the model in the HF cache; "
                         "reader defaults identity.PIPELINE_DEFAULTS), track uses its reads, verdict ok_auto_identity / "
                         "needs_identity_check from identity.json")
-    p.add_argument("--identity-mode", choices=["reader", "matcher_first"], default=None,
+    p.add_argument("--identity-mode", choices=["reader", "matcher_first", "matcher_only", "combined"], default=None,
                    help="with --identity: reader (default; FRC_IDENTITY_MODE) = the bumper-number reader on every "
                         "match; matcher_first = name robots with the same-robot matcher against the event's photo "
                         "library and call the reader only when a fixed rule says so (identity_match.py; needs "
-                        "FRC_MATCHER_MODEL and FRC_MATCHER_BASE_LIBRARY)")
+                        "FRC_MATCHER_MODEL and FRC_MATCHER_BASE_LIBRARY); combined = reader and matcher on every "
+                        "match, named by identity_combine.py's rule (experiment 71)")
     p.add_argument("--seed-matches", type=int, default=None,
                    help="matcher first: the reader always runs on the event's first N qualification matches "
                         "(FRC_MATCHER_SEED, default 10)")

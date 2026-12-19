@@ -10,7 +10,8 @@
 // Old links are redirected (location.replace, so Back skips them): #/home -> #/, #/home/<event> -> #/event/<event>,
 // #/play/<m>[/<f>] -> #/match/<m>[/play/<f>], #/robots/<m> -> #/match/<m>/robots, #/auto/<m>[/<f>] -> #/match/<m>/auto[/<f>],
 // #/autoteam/<t> -> #/team/<t>/auto.
-import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, shootingAt, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, scoutRow, summaryRow, esc, ftNum, fmtFt, rangeNote, gradeTip, fuelCaveat } from "./data.js";
+import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, shootingAt, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, scoutRow, summaryRow, esc, ftNum, fmtFt, rangeNote, gradeTip, fuelCaveat,
+  nameAt, nameBarHtml, NAME_STATE_TEXT } from "./data.js";
 import { setStyle, STYLE } from "./draw.js";
 import { Playback, shapeSvg } from "./playback.js";
 import { AutoView } from "./autoview.js";
@@ -246,6 +247,7 @@ class App {
           <span class="dim">${m.meta.robots[s].alliance}</span>${sc.confidence ? `<span class="grade g${esc(sc.confidence)}" title="${esc(gradeTip(m.meta, "fuel-estimate confidence"))}">${esc(sc.confidence)}</span>` : ""}
           <button type="button" class="link" id="dStats">Stats ▸</button></div>
         <div class="d-live"></div>
+        ${nameBarHtml(m.meta, s, { long: true })}
         <div class="d-match dim small">Match: ${fmtFt(sm.distance_m ?? sc.distance_m, 0)} driven · detected ${pct(sm.detected_frac ?? sc.detected_frac)} ·
           shooting ${fmt(sc.seconds_shooting, 1)} s · fuel ~${fmt(sc.total_fuel_est, 0)} (${fmt(sc.total_fuel_low, 0)}–${fmt(sc.total_fuel_high, 0)}) <span class="est-tag">estimate</span></div>
         ${fuelCaveat(m.meta, sc.notes) ? `<details class="notes"><summary>Caveats</summary><p>${esc(fuelCaveat(m.meta, sc.notes))}</p></details>` : ""}`;
@@ -256,6 +258,7 @@ class App {
       <div class="kv"><span class="k">Speed</span><span class="v">${t && Number.isFinite(t.sp) ? ftNum(t.sp, 1) : "–"}<small> ft/s</small></span></div>
       <div class="kv"><span class="k">Zone</span><span class="v sm">${esc(zone)}</span></div>
       <div class="kv"><span class="k">Position</span><span class="v sm ${t && t.coasted ? "est" : ""}">${t ? (t.coasted ? "estimated (not detected)" : "detected") : "–"}</span></div>
+      ${m.hasNames ? (() => { const nm = t ? nameAt(m, s, f) : null; return `<div class="kv"><span class="k">Name</span><span class="v sm ${nm === "U" ? "nm-U" : nm === "P" ? "nm-P" : ""}" title="How sure the name is at this moment (graded by software from bumper reads and the visual match; not checked by a person)">${nm ? (nm === "U" ? `unknown (shown as ${s})` : NAME_STATE_TEXT[nm]) : "–"}</span></div>`; })() : ""}
       <div class="kv"><span class="k">Shooting</span><span class="v sm ${sh ? "shoot" : ""}">${sh ? (m.falseSlots.has(s) ? "launches detected (treated as false)" : "yes") : "no"}</span></div>
       <div class="kv wide"><span class="k">Fuel so far <span class="est-tag">estimate</span></span><span class="v">${fu ? `~${fu.est}` : "–"}<small>${fu ? ` range ${fu.low}–${fu.high}` : ""}</small></span>
         <span class="dim small">counted by the score bar ~2.7 s after launch</span></div>`;

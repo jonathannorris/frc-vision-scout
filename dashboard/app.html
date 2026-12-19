@@ -101,6 +101,8 @@
         <div class="map-wrap" id="mapWrap"><canvas id="map" aria-label="Top-down field map: tap a robot to select it"></canvas></div>
         <div class="map-tools" id="mapTools"><div class="toggles small-toggles" id="layerToggles" aria-label="Map layers"></div><div class="map-key" id="mapKey"></div></div>
         <div class="robot-pick" id="robotPick" role="group" aria-label="Select a robot"></div>
+        <!-- key to the name labels (matches exported with the name certainty only; js/playback.js nameKeyHtml) -->
+        <div class="name-key-wrap hidden" id="nameKey"></div>
         <div class="detail hidden" id="robotDetail"></div>
       </div>
     </div>
@@ -279,6 +281,14 @@
     from the video and what is simulated: the balls are simulated, and the software does not see every launch. Where
     the 3D view cannot run (no 3D graphics in the browser, no network, or no tracked robots in the match) the 2D map
     is shown with a note.</p>
+  <h3>Names: how sure</h3>
+  <p class="note">On matches graded for it, the software says moment by moment how sure it is of each robot's team
+    number, from its own evidence (bumper numbers it read, the visual match); nobody checked these grades by hand. On the
+    2D map and the video overlay a filled label is <b>confirmed by evidence</b>, an outlined one is <b>probable</b>, and
+    where the name is <b>unknown</b> the label shows the slot (R1 … B3) in grey instead of a number. A dashed label
+    means the position is estimated. A light strip along a robot's timeline lane marks its unknown moments, and each
+    robot card shows how much of its time was confirmed. "Name labels: how sure the software is", under the robot
+    buttons, has the full key.</p>
   <form method="dialog"><button type="submit">Close</button></form>
 </dialog>
 
