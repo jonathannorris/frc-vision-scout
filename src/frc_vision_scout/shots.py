@@ -62,7 +62,7 @@ from .config import DEFAULT_MATCH_ID, out_dir, work_dir
 from . import config as cfg
 from .field import load_calibration, zone_of
 from . import shots_fastfit as FAST
-from .shots_detect import Linker, detect_blobs
+from .shots_detect import Linker, above_window_rows, area_max, detect_blobs
 from .shots_fit import BALL_R, FL_MAX, RayModel, crossing_time, fit_anchored, fit_floor, fit_free, trajectory
 from .track import load_tracks, track_window, video_frames
 
@@ -780,6 +780,12 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
             rob.tail = f_stop - 1 - rob.f1
     frags, stats = extract(match_id, f_start, f_stop, rm, rob, verbose)
     stats["stream_frames"] = [int(f_start), int(f_stop - 1)]
+    above = above_window_rows(match_id)
+    if above:   # FRC_SHOTS_ABOVE_WINDOW (experiment 68): blobs also read in the rows above the field window
+        stats["above_window_rows"] = int(above)
+    from . import shots_detect as _sd
+    if area_max() != _sd.AREA_MAX:   # FRC_SHOTS_AREA_MAX (experiment 68): another largest blob area
+        stats["blob_area_max"] = int(area_max())
     flights = merge_fragments(frags, rm, rob, cal)
     stats["fragments"] = len(frags)
     stats["flights"] = len(flights)
