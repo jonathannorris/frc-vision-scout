@@ -1600,6 +1600,56 @@ python data_overlay.py --data <folder> --video <match.mp4> --launches --correcte
 
 The second line decodes the whole video, so it is run on the PC, not the Mac. It needs numpy, Pillow and ffmpeg only.
 
+**Labels that say how sure the name is (19 December).** The owner found the overlays accepted low-certainty name
+matches too readily. The decision: grade every named frame and stop drawing a team number while the name is unknown.
+The dashboard's exports of the 222 Ontario championship matches were re-installed that day with the combined names
+(bumper reader plus visual matcher, experiment 71) and a grade per robot and frame (`frames.json`
+`tracks[slot].id_state`: confirmed, probable, unknown, none). `data_overlay.py` now follows it as the main renderer
+does: states shorter than 0.5 s take a neighbour's state first (the same smoothing as `render.py`; Claude compared
+the two on all 1,332 graded slots, none differ), then a confirmed name is the filled label with the team number as
+before, a probable one an outlined label (dark, alliance-colour border) with the number, and an unknown one the slot
+(R1 ... B3) in grey with no number. The same rule holds for the launch line's number, the "no position" list and the
+`--table` cell ("name probable" / "name unknown"). A key to the three labels sits top left, and labels are drawn after
+all boxes so no frame covers one. In comparison mode a pair whose name is unknown on either side is labelled
+"unknown" in grey and not counted as named differently. An export without the field, or `--no-certainty`, draws as
+before: Claude compared the md5 of 8 stills against the old script (two matches without the field, and an Ontario
+match with `--no-certainty`, with and without `--table` and `--compare`), all identical.
+
+Team 610's 14 matches were redrawn from those exports (`data/dashboard/<match>/` as of 19 December), with
+`--launches` as on 15 December, 1080p only, on the home PC's processor: 17 minutes for the 14 under the lock folder,
+57 s to 98 s a match. Every match exited 0 with as many frames as its export (5,719 to 6,535), every file was copied
+to the NAS under `synthetic_20261212/overlay_610_cert_20261219/` as `cert_<match>_1080p.mp4` (105 to 131 MB) with
+matching md5, and uploaded as `overlay_<match>_v3_1080p.mp4` (each link answered 404 before and its file size after).
+The `_v2` videos stay on the bucket and in `VIDEOS.md`'s last section, off both pages.
+
+How sure the names are in these 14 exports, share of robot-frames after the display smoothing (the track window, the
+same as the match here; every robot has a position in every frame and no frame is "none"):
+
+| Match | Robot-frames | Confirmed | Probable | Unknown |
+|---|---|---|---|---|
+| qm8 | 29,634 | 77.1% | 20.4% | 2.5% |
+| qm13 | 29,634 | 59.4% | 28.2% | 12.4% |
+| qm29 | 33,216 | 69.6% | 23.0% | 7.4% |
+| qm41 | 32,592 | 72.4% | 19.4% | 8.2% |
+| qm46 | 32,358 | 67.9% | 22.7% | 9.3% |
+| qm53 | 29,580 | 65.7% | 25.0% | 9.3% |
+| qm59 | 29,676 | 59.2% | 25.9% | 15.0% |
+| qm67 | 29,682 | 75.7% | 18.1% | 6.3% |
+| qm75 | 29,652 | 60.3% | 28.1% | 11.7% |
+| qm85 | 33,222 | 62.9% | 28.9% | 8.2% |
+| qm96 | 33,210 | 50.4% | 30.8% | 18.8% |
+| sf4m1 | 29,598 | 69.0% | 23.4% | 7.6% |
+| sf6m1 | 29,790 | 75.6% | 20.5% | 3.9% |
+| sf9m1 | 29,640 | 70.6% | 23.4% | 6.1% |
+
+Smoothing moves each share by under 0.6 points. Checked by Claude: 10 stills from six matches drawn on the Mac before
+the batch, and one frame from 6 of the 14 videos (qualification 8, 29, 46, 53, 85 and playoff match 9), each at a
+frame with probable and unknown robots: every label has the style its export's grade gives, and no label is covered.
+Not checked: the other 8 videos, whether a confirmed or probable name is the right robot (the grade is the pipeline's,
+not a person's), and the comparison mode on a pair where both exports are graded (it was tried only with one graded
+side). The overlay page's own text (the legend of marks, the limits and the note on what was checked) was brought up
+to date by hand the same day; `videos_html.py` rewrites only the tables.
+
 ### Bumper reader against visual matcher, drawn on the match video (18 December)
 
 The owner: "Basically I want video overlay comparisons between the bumper method and visual method". The main

@@ -46,10 +46,23 @@ saying the match is simulated (a robot wearing N is not the real team N). Withou
 --frame-step (default: as the pipeline decides, 2 for 60 fps videos) takes every k-th frame of the video, as the
 pipeline did, so the Championship's 60 fps videos line up; videos up to 45 fps are drawn exactly as before.
 
+Name certainty (19 December 2026): where the export grades how sure each robot's name is per frame (frames.json
+tracks[slot].id_state, one character a frame like status: C confirmed, P probable, U unknown, - none; experiment
+71's identity_certainty, so far the 2026 Ontario championship's exports), every place a robot's team number is drawn
+follows it, as the main renderer (src/frc_vision_scout/render.py) does. States are smoothed for display first: a run
+shorter than 0.5 s takes a neighbour's state (smooth_states, copied from render.py). Confirmed: the filled label with
+the team number, as before. Probable: an outlined label (dark, alliance-colour border) with the team number. Unknown:
+the slot (R1 ... B3) in grey, never a number; "name unknown" in the --table cell. None ("-", or no data at that
+frame): as before. This applies to the box label, the launch line's number, the "no position" list and the table;
+a key to the three labels is added top left. In comparison mode a robot whose name is unknown on either side is
+labelled "unknown" in grey and not counted as named differently. The dashed box still means an estimated position.
+Exports without id_state, or --no-certainty, are drawn exactly as before.
+
 Needs only numpy and Pillow, and ffmpeg for video, so it runs on a rented machine as it is:
 
   data_overlay.py --data <folder with frames.json, meta.json> --video <match.mp4> --stills 620,2100,3560 --out <folder>
   data_overlay.py --data <folder> --video <match.mp4> --out-video overlay.mp4 [--small overlay_720p.mp4]
+  data_overlay.py ... --no-certainty                  (names drawn as before even where the export grades them)
   data_overlay.py --data <bumper export> --compare <visual export> --differences differences.csv --launches \
       --video <match.mp4> --out-video compare.mp4                  (or --stills 2600,3250 --out <folder>: JPEG)
 
@@ -80,6 +93,10 @@ KIND = dict(own_hub="hub", **{"pass": "pass"})          # anything else: target 
 KCOL = dict(hub=(255, 221, 0), **{"pass": (40, 225, 120)}, unknown=(222, 226, 234))
 KWORD = dict(hub="SHOOTING", **{"pass": "PASSING"}, unknown="LAUNCHING")
 STRIP_Y, STRIP_H = 546, 84      # the table, over the top of the two hub views
+NAME_SMOOTH_S = 0.5             # a name state shorter than this between two others is shown as a neighbour's
+NAME_RANK = {"C": 0, "P": 1, "U": 2}
+NAME_DARK = (28, 29, 32)        # fill of probable and unknown labels (render.py's NAME_DARK)
+NAME_GREY = (160, 168, 172)     # border and text of unknown labels (render.py's NAME_GREY)
 HERE = Path(__file__).resolve().parent
 
 
@@ -108,8 +125,45 @@ def at(series, frame):
     return val
 
 
+def smooth_states(s: str, min_run: int) -> str:
+    """Display smoothing of a per-frame name-state string (copied from render.py, which copies the site's
+    dashboard/js/data.js smoothStates; the data are never changed): a run of one state shorter than min_run frames
+    with another state on both sides takes a neighbour's state, so labels do not flicker. Equal neighbours: theirs.
+    Different: the one nearer in certainty (C - P - U), on a tie the less certain. Shortest runs first (the first on a
+    tie), until none is left; runs next to "-" or at the ends stay."""
+    if not s or min_run <= 1:
+        return s or ""
+    rs = []
+    for ch in s:
+        if rs and rs[-1][0] == ch:
+            rs[-1][1] += 1
+        else:
+            rs.append([ch, 1])
+    while True:
+        best = -1
+        for k in range(1, len(rs) - 1):
+            c, n = rs[k]
+            if n >= min_run or c not in NAME_RANK or rs[k - 1][0] not in NAME_RANK or rs[k + 1][0] not in NAME_RANK:
+                continue
+            if best < 0 or n < rs[best][1]:
+                best = k
+        if best < 0:
+            break
+        c, a, b = rs[best][0], rs[best - 1][0], rs[best + 1][0]
+        da, db = abs(NAME_RANK[a] - NAME_RANK[c]), abs(NAME_RANK[b] - NAME_RANK[c])
+        rs[best][0] = a if a == b or da < db else b if db < da else (a if NAME_RANK[a] > NAME_RANK[b] else b)
+        merged = []
+        for r in rs:
+            if merged and merged[-1][0] == r[0]:
+                merged[-1][1] += r[1]
+            else:
+                merged.append([r[0], r[1]])
+        rs = merged
+    return "".join(c * n for c, n in rs)
+
+
 class Match:
-    def __init__(self, folder: Path, smooth: bool = True, corrected: Path | None = None):
+    def __init__(self, folder: Path, smooth: bool = True, corrected: Path | None = None, certainty: bool = True):
         self.fr = json.loads((folder / "frames.json").read_text())
         self.meta = json.loads((folder / "meta.json").read_text())
         self.corrected = self._take_corrected(corrected) if corrected else None
@@ -127,6 +181,29 @@ class Match:
         self.id = self.meta.get("id", folder.name)
         self.act = {s: self._activity(s) for s in SLOTS}
         self.box = {s: self._smooth_boxes(s) for s in self.robots} if smooth else {}
+        self.names = self._name_states() if certainty else None
+
+    def _name_states(self):
+        """Each slot's smoothed name state string, indexed like status (frame - f0), when the export has id_state for
+        all six slots (as render.py requires); else None, and every name is drawn as before."""
+        tk = self.fr.get("tracks") or {}
+        if not all(isinstance((tk.get(s) or {}).get("id_state"), str) for s in SLOTS):
+            return None
+        k = max(1, int(round(NAME_SMOOTH_S * self.fps)))
+        return {s: smooth_states(tk[s]["id_state"], k) for s in SLOTS}
+
+    def name(self, slot, frame):
+        """"C" confirmed, "P" probable, "U" unknown, or None (no certainty data, "-", or outside the tracks)."""
+        s = (self.names or {}).get(slot)
+        i = frame - self.f0
+        if s is None or not 0 <= i < len(s):
+            return None
+        return s[i] if s[i] in "CPU" else None
+
+    def label(self, slot, frame):
+        """(what to call the robot, its name state): the slot instead of the team number while the name is unknown."""
+        st = self.name(slot, frame)
+        return (slot if st == "U" else str(self.robots[slot]["team"])), st
 
     def _take_corrected(self, folder: Path) -> dict:
         """Replace each launch's target, and the shooting marks, by those of a corrected launches.csv / shooting.csv
@@ -249,17 +326,46 @@ def dashed_line(d, p, q, colour, width, dash=10):
                fill=colour, width=width)
 
 
-def chip(d, xy, text, f, fill, ink=(255, 255, 255), pad=(6, 3), anchor="lb"):
-    """Text on a filled rounded box; anchor lb: xy is the box's left bottom, mb: middle bottom."""
+def chip(d, xy, text, f, fill, ink=(255, 255, 255), pad=(6, 3), anchor="lb", outline=None, width=1):
+    """Text on a filled rounded box (with a border when outline is given); anchor lb: xy is the box's left bottom, mb:
+    middle bottom."""
     w, h = d.textlength(text, font=f), f.size
     bw, bh = w + 2 * pad[0], h + 2 * pad[1]
     x = xy[0] - (bw / 2 if anchor[0] == "m" else 0)
     y = xy[1] - bh
     x = min(max(2, x), W - bw - 2)
     y = max(2, y)
-    d.rounded_rectangle((x, y, x + bw, y + bh), radius=5, fill=fill)
+    if outline is None:
+        d.rounded_rectangle((x, y, x + bw, y + bh), radius=5, fill=fill)
+    else:
+        d.rounded_rectangle((x, y, x + bw, y + bh), radius=5, fill=fill, outline=outline, width=width)
     d.text((x + pad[0], y + pad[1] - 1), text, font=f, fill=ink)
     return x, y, x + bw, y + bh
+
+
+def name_chip(d, xy, text, f, c, state, alpha=225, pad=(6, 3), anchor="lb"):
+    """A robot's label in the style of its name state, as render.py's draw_label: None (no certainty data, or none at
+    this frame) and "C" confirmed: filled in the alliance colour c, exactly as before; "P" probable: dark, an
+    alliance-colour border, light text; "U" unknown: dark, a thin grey border, grey text (the text is then the slot)."""
+    if state == "P":
+        return chip(d, xy, text, f, NAME_DARK + (235,), ink=tuple(int(v + 0.5 * (255 - v)) for v in c) + (255,),
+                    pad=pad, anchor=anchor, outline=c + (255,), width=2)
+    if state == "U":
+        return chip(d, xy, text, f, NAME_DARK + (235,), ink=NAME_GREY + (255,), pad=pad, anchor=anchor,
+                    outline=NAME_GREY + (255,), width=1)
+    return chip(d, xy, text, f, c + (alpha,), pad=pad, anchor=anchor)
+
+
+def name_key(d, x: float, y: float, F: dict, team: str = "123") -> float:
+    """Key to the name labels at (x, y) top left: three sample labels and the word for each. Returns the x after it."""
+    f = F["key"]                                  # a point smaller than "fine", so the key fits left of the title bar
+    d.text((x, y + 1), "name:", font=f, fill=(215, 220, 228, 255))
+    x += d.textlength("name:", font=f) + 5
+    for lab, st, word in ((team, "C", "confirmed"), (team, "P", "probable"), ("R1", "U", "unknown")):
+        _, _, ex, _ = name_chip(d, (x, y + 17), lab, F["tiny"], COL["red"], st, pad=(3, 1))
+        d.text((ex + 4, y + 1), word, font=f, fill=(215, 220, 228, 255))
+        x = ex + 4 + d.textlength(word, font=f) + 9
+    return x
 
 
 def draw_trail(d, m: Match, s: str, frame: int) -> None:
@@ -295,8 +401,9 @@ def draw_launch_lines(d, m: Match, frame: int, F: dict, launches: bool) -> None:
         r = 6 if owner else 4
         d.ellipse((p1[0] - r, p1[1] - r, p1[0] + r, p1[1] + r), fill=c, outline=(0, 0, 0, a))
         if owner and frame <= f1 and newest.get(owner) == f0 and not newest.pop(owner) is None:
-            chip(d, (p0[0], p0[1] - 8), str(m.robots[owner]["team"]), F["tiny"], COL[m.robots[owner]["alliance"]] + (220,),
-                 pad=(4, 2), anchor="mb")
+            lab, st = m.label(owner, frame)
+            name_chip(d, (p0[0], p0[1] - 8), lab, F["tiny"], COL[m.robots[owner]["alliance"]], st, alpha=220,
+                      pad=(4, 2), anchor="mb")
 
 
 def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False, table: bool = False) -> None:
@@ -305,7 +412,7 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
     for s in m.robots:
         draw_trail(d, m, s, frame)
     draw_launch_lines(d, m, frame, F, launches)
-    placed = []
+    placed, later = [], []
     order = sorted(((m.track(s, frame), s) for s in m.robots), key=lambda q: (q[0] is None, q[0]["v"] if q[0] else 0))
     for t, s in order:
         r = m.robots[s]
@@ -326,7 +433,8 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
             dashed_box(d, (x0, y0, x1, y1), c + (230,), 3)
         d.ellipse((t["u"] - 5, t["v"] - 5, t["u"] + 5, t["v"] + 5), fill=c + (255,), outline=(255, 255, 255, 255), width=2)
         sp = "" if t["sp"] is None else f"{t['sp'] * FT:.0f} ft/s"
-        text = f"{r['team']}  {sp}".strip()
+        lab, st = m.label(s, frame)
+        text = f"{lab}  {sp}".strip()
         lw = d.textlength(text, font=F["label"]) + 12
         tw = lw + (d.textlength(KWORD[kind], font=F["small"]) + 14 if kind else 0)
         cx = (x0 + x1) / 2
@@ -337,12 +445,23 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
             box = (lx, by - 28, lx + tw, by)
             if by - 28 >= 2 and not any(box[0] < q[2] and q[0] < box[2] and box[1] < q[3] and q[1] < box[3] for q in placed):
                 break
-        if k > 1:                                 # moved away from its box: tie it back with a line
-            d.line((cx, by, cx, y0), fill=c + (255,), width=2)
-        chip(d, (lx, by), text, F["label"], c + (225,))
+        tie = (cx, by, cx, y0) if k > 1 else None  # moved away from its box: tie it back with a line
+        if m.names:                               # graded names: every label after every box (below), so no box or
+            later.append((tie, c, lx, by, text, st, kind, lw))     # frame covers a dark probable or unknown label
+        else:                                     # as before: each label straight after its own box
+            if tie:
+                d.line(tie, fill=c + (255,), width=2)
+            name_chip(d, (lx, by), text, F["label"], c, st)
+            if kind:
+                chip(d, (lx + lw + 2, by), KWORD[kind], F["small"], KCOL[kind] + (245,), ink=(0, 0, 0), pad=(6, 5))
+        placed.append(box)
+    for tie, c, *_ in later:
+        if tie:
+            d.line(tie, fill=c + (255,), width=2)
+    for tie, c, lx, by, text, st, kind, lw in later:
+        name_chip(d, (lx, by), text, F["label"], c, st)
         if kind:
             chip(d, (lx + lw + 2, by), KWORD[kind], F["small"], KCOL[kind] + (245,), ink=(0, 0, 0), pad=(6, 5))
-        placed.append(box)
     # ---- the table under the field view: [alliance][robot][robot][robot] for red, then for blue
     for side, (al, x_lo, x_hi) in enumerate((("red", 0, 956), ("blue", 964, W)) if table else ()):
         slots = [s for s in m.robots if m.robots[s]["alliance"] == al]
@@ -361,22 +480,31 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
                            fill=(160, 168, 180, 255))
                 continue
             r, v = m.robots[key], at(m.fr["fuel"].get(key), frame)
-            d.text((x + 12, STRIP_Y + 6), str(r["team"]), font=F["team"], fill=(255, 255, 255, 255))
+            lab, st = m.label(key, frame)         # as the renderer's side panel: probable grey, unknown the slot
+            d.text((x + 12, STRIP_Y + 6), lab, font=F["team"],
+                   fill=(255, 255, 255, 255) if st is None or st == "C" else (185, 185, 185, 255) if st == "P"
+                   else (150, 150, 150, 255))
             g = m.grade.get(key)
             if g and g != "-":
                 d.text((x + cw - 12, STRIP_Y + 12), f"grade {g}", font=F["cell"], fill=(160, 168, 180, 255), anchor="ra")
+            if st in ("P", "U"):
+                d.text((x + cw - 12, STRIP_Y + 31), "name probable" if st == "P" else "name unknown", font=F["fine"],
+                       fill=(160, 168, 180, 255), anchor="ra")
             n_l = sum(1 for f in m.hub_launches[key] if f <= frame)
             if v:
                 d.text((x + 12, STRIP_Y + 46), f"≈ {v[0]} fuel  ({v[1]}–{v[2]})", font=F["cell"], fill=(255, 221, 0, 255))
             d.text((x + 12, STRIP_Y + 66), f"{n_l} hub launches seen", font=F["fine"], fill=(160, 168, 180, 255))
     # ---- what this is, top left
     t = (frame - m.ev.get("match_start", 0)) / m.fps
-    lost = [str(m.robots[s]["team"]) for s in m.robots if m.track(s, frame) is None] if m.f0 <= frame < m.f0 + len(
+    lost = [m.label(s, frame)[0] for s in m.robots if m.track(s, frame) is None] if m.f0 <= frame < m.f0 + len(
         m.fr["tracks"][next(iter(m.robots))]["u"]) else []
     y_lost = 82 if launches else 65
+    y_key, y_lost = (y_lost, y_lost + 22) if m.names else (None, y_lost)     # the key to the name labels, if graded
     d.rectangle((6, 6, 388, y_lost + (21 if lost else 1)), fill=(12, 14, 18, 190))
     if lost:
         d.text((14, y_lost), "no position: " + ", ".join(lost), font=F["fine"], fill=(255, 221, 0, 255))
+    if y_key is not None:
+        name_key(d, 14, y_key, F)
     if launches:
         x = 14
         for word, col in (("shooting at hub", KCOL["hub"]), ("passing", KCOL["pass"]), ("target unknown", KCOL["unknown"])):
@@ -413,7 +541,9 @@ class Compare:
       same    both sides have it and give the same team
       diff    both have it and the teams differ (no team on one side counts as different, as in score56.py)
       b_only  the bumper export has a position here and the visual one has none within MAXD
-      v_only  the other way round.
+      v_only  the other way round
+      unknown both have it and an export that grades its names (id_state) has this robot's name unknown here: shown
+              as unknown and not counted as named differently (never happens without the field).
     Geometry (box, dot, trail, launch marks) is the bumper export's, except for v_only robots, which use the visual's.
     The disagreement stretches of the experiment's differences.csv for this match are numbered by start frame and
     tied to the robot in the bumper slot they name."""
@@ -435,6 +565,9 @@ class Compare:
                 pairs = self._pair(pb, pv)
                 used_b, used_v = {p[0] for p in pairs}, {p[1] for p in pairs}
                 for sb, sv in pairs:
+                    if "U" in (b.name(sb, f), v.name(sv, f)):      # name unknown on a side: shown so, not counted
+                        out.append(("unknown", sb, sv))
+                        continue
                     tb, tv = b.robots[sb].get("team"), v.robots[sv].get("team")
                     same = team_name(tb) == team_name(tv) and team_name(tb) != "unnamed"
                     out.append(("same" if same else "diff", sb, sv))
@@ -647,11 +780,11 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
         if kind == "v_only":                      # light: a thin dashed box, a small dot and a small grey "V team"
             dashed_box(d, (x0, y0, x1, y1), c + (200,), 2, dash=7)
             d.ellipse((t["u"] - 3, t["v"] - 3, t["u"] + 3, t["v"] + 3), fill=c + (255,))
-            text = f"V {team_name(v.robots[sv]['team'])}"
+            text = "V unknown" if v.name(sv, frame) == "U" else f"V {team_name(v.robots[sv]['team'])}"
             tw = d.textlength(text, font=F["small"]) + 12
             marks = truth_marks(C, kind, sb, sv, frame) if C.truth else []
             lx, by, moved, top = place_label(placed, (x0, y0, x1, y1), tw + marks_width(d, marks, F["small"]), 4, h=24, floor=floor, ceiling=ceiling)
-            labels.append((kind, c, lx, by, moved, top, tw, text, ONLY + (225,), (0, 0, 0), None, None, marks))
+            labels.append((kind, c, lx, by, moved, top, tw, text, ONLY + (225,), (0, 0, 0), None, None, marks, None))
             continue
         act_kind = m.act[s][frame] if launches and 0 <= frame < m.n else None
         if act_kind:
@@ -671,11 +804,19 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
         tb = team_name(b.robots[sb]["team"]) if sb else None
         tv = team_name(v.robots[sv]["team"]) if sv else None
         k_st = act.get(sb) if sb else None
+        st = None                                 # name state of the label (exports with id_state only)
         if kind == "diff":
             text = f"B {tb} | V {tv}" + (f"  #{k_st}" if k_st else "") + (f"  {sp}" if sp else "")
             fill, ink = WARN + (240,), (0, 0, 0)
-        else:
-            text = f"{tb}  {sp}".strip()
+        elif kind == "unknown":                   # name unknown on one side or both: grey, not a difference
+            nb = "unknown" if b.name(sb, frame) == "U" else tb
+            nv = "unknown" if v.name(sv, frame) == "U" else tv
+            text = ("unknown" if nb == nv == "unknown" else f"B {nb} | V {nv}") + (f"  {sp}" if sp else "")
+            fill, ink, st = None, None, "U"
+        else:                                     # same, b_only: outlined while either side's name is only probable
+            sts = [b.name(sb, frame)] + ([v.name(sv, frame)] if sv else [])
+            st = "U" if "U" in sts else "P" if "P" in sts else "C" if "C" in sts else None
+            text = f"{'unknown' if st == 'U' else tb}  {sp}".strip()
             fill, ink = c + (225,), (255, 255, 255)
         tag = "B only" if kind == "b_only" else None
         lw = d.textlength(text, font=F["label"]) + 12
@@ -685,21 +826,24 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
         tw += marks_width(d, marks, F["small"])
         up = 18 if kind == "diff" and act_kind else 11 if (act_kind or kind == "diff") else 5
         lx, by, moved, top = place_label(placed, (x0, y0, x1, y1), tw, up, floor=floor, ceiling=ceiling)
-        labels.append((kind, c, lx, by, moved, top, lw, text, fill, ink, tag, act_kind, marks))
+        labels.append((kind, c, lx, by, moved, top, lw, text, fill, ink, tag, act_kind, marks, st))
     # ---- labels after every box, and the lines tying moved labels back after that, so no box or line covers a label
     for kind, c, lx, by, moved, top, lw, *_ in labels:
         if moved:
-            lc = WARN if kind == "diff" else ONLY if kind == "v_only" else c
+            lc = WARN if kind == "diff" else ONLY if kind == "v_only" else NAME_GREY if kind == "unknown" else c
             above = by <= top[1]
             d.line((lx + lw / 2, by if above else by - 26, top[0], top[1] if above else top[2]), fill=lc + (255,), width=2)
-    for kind, c, lx, by, moved, top, lw, text, fill, ink, tag, act_kind, marks in labels:
+    for kind, c, lx, by, moved, top, lw, text, fill, ink, tag, act_kind, marks, st in labels:
         if kind == "v_only":
             chip(d, (lx, by), text, F["small"], fill, ink=ink, pad=(6, 3))
             draw_marks(d, lx + lw + 2, by, marks, F["small"])
             continue
         if kind == "diff":
             d.rounded_rectangle((lx - 2, by - 28 - 2, lx + lw + 2, by + 2), radius=6, fill=(0, 0, 0, 230))
-        chip(d, (lx, by), text, F["label"], fill, ink=ink)
+        if st in ("P", "U"):
+            name_chip(d, (lx, by), text, F["label"], c, st)
+        else:
+            chip(d, (lx, by), text, F["label"], fill, ink=ink)
         x = lx + lw + 2
         if tag:
             chip(d, (x, by), tag, F["small"], ONLY + (240,), ink=(0, 0, 0), pad=(6, 5))
@@ -736,7 +880,9 @@ def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
     act = C.active(frame)
     col_w = (pw - 20) / 2
     rows = [act[i:i + 2] for i in range(0, len(act), 2)]
-    h = 26 + 26 + 24 + sum(44 if any(s["note"] for s in r) else 24 for r in rows) + (24 if C.truth else 0)
+    graded = bool(b.names or C.v.names)          # an export grades its names: a line with the key to the name labels
+    h = 26 + 26 + 24 + sum(44 if any(s["note"] for s in r) else 24 for r in rows) + (24 if C.truth else 0) + \
+        (24 if graded else 0)
     d.rounded_rectangle((x0, y0, x0 + pw, y0 + h + 10), radius=8, fill=(12, 14, 18, 205))
     x, y = x0 + 10, y0 + 6
     t = (frame - b.ev.get("match_start", 0)) / C.fps
@@ -759,13 +905,19 @@ def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
         d.text((x0 + pw - 10, y + 3), "Claude check: a Claude agent's judgement from 3 stills, not a person's",
                font=F["fine"], fill=(160, 168, 180, 255), anchor="ra")
     y += 26
+    if graded:
+        sides = " and ".join(w for w, mm in (("B", b), ("V", C.v)) if mm.names)
+        ex = name_key(d, x, y + 2, F, "1234" if C.simulated else "610")
+        d.text((ex + 6, y + 2), f"(names graded on side {sides}) · \"unknown\": a side's name unknown here, "
+               "not counted as named differently", font=F["fine"], fill=(160, 168, 180, 255))
+        y += 24
     tot = C.diff_seconds(C.hi)
     began = sum(1 for s in C.stretches if s["f0"] <= frame)
     listed = "" if C.truth and not C.stretches else \
         f" · listed stretches begun: {began} of {len(C.stretches)} · active now: {len(act) or 'none'}"
     d.text((x, y), f"Named differently so far: {C.diff_seconds(frame):.1f} of {tot:.1f} robot-seconds" + listed,
            font=F["cell"], fill=(255, 255, 255, 255))
-    lost = [str(b.robots[s]["team"]) for s in b.robots if b.track(s, frame) is None] \
+    lost = [b.label(s, frame)[0] for s in b.robots if b.track(s, frame) is None] \
         if b.f0 <= frame < b.f0 + Compare._len(b) else []
     if lost:
         d.text((x0 + pw - 10, y + 2), "no position (bumper export): " + ", ".join(lost), font=F["fine"],
@@ -814,7 +966,7 @@ def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
 
 def fonts() -> dict:
     return dict(label=font(20), small=font(16), tiny=font(14), team=font(30), cell=font(17, False), fine=font(14, False),
-                cell_b=font(17))
+                cell_b=font(17), key=font(13, False))
 
 
 def main():
@@ -841,12 +993,17 @@ def main():
                     "the truth.csv.gz splice_folds.py wrote next to the spliced export)")
     ap.add_argument("--simulated", default="", help="with --compare: the simulated job's name; a fixed caption says the "
                     "match is simulated")
+    ap.add_argument("--no-certainty", action="store_true", help="draw every name as before even where the export grades "
+                    "how sure it is (tracks[slot].id_state)")
     ap.add_argument("--frame-step", type=int, default=0, help="the pipeline read every k-th frame of the video (0: as the "
                     "pipeline decides, 1 up to 45 fps, else round(fps / 30), so 2 for the Championship's 60 fps videos)")
     a = ap.parse_args()
-    m, F = Match(Path(a.data), smooth=not a.raw_boxes, corrected=Path(a.corrected) if a.corrected else None), fonts()
+    m, F = Match(Path(a.data), smooth=not a.raw_boxes, corrected=Path(a.corrected) if a.corrected else None,
+                 certainty=not a.no_certainty), fonts()
     if m.corrected:
         print("corrected labels:", m.corrected, flush=True)
+    if m.names:
+        print(f"name certainty: drawn from the export's id_state (smoothed over runs under {NAME_SMOOTH_S} s)", flush=True)
     # the video's own frame rate, and which of its frames are the export's (the pipeline's video_frame_step)
     rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
                            "-of", "csv=p=0", a.video], capture_output=True, text=True).stdout.strip()
@@ -858,7 +1015,8 @@ def main():
     afps = native / step                                   # analysis frames per second of video
     C = None
     if a.compare:
-        C = Compare(m, Match(Path(a.compare), smooth=not a.raw_boxes), Path(a.differences) if a.differences else None,
+        C = Compare(m, Match(Path(a.compare), smooth=not a.raw_boxes, certainty=not a.no_certainty),
+                    Path(a.differences) if a.differences else None,
                     a.match or m.id, float(afps))
         print(f"compare: frame step {step}, {len(C.stretches)} listed stretches, "
               f"{C.diff_seconds(C.hi):.1f} robot-s named differently", flush=True)

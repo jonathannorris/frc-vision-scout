@@ -38,6 +38,8 @@ it is. It needs numpy, Pillow and ffmpeg only. Background and results are in `ex
 | `--frame-step <k>` | Every k-th video frame is an export frame. Default: as the pipeline decides (1 up to 45 fps, else round(fps / 30), so 2 for the Championship's 60 fps videos). Videos up to 45 fps are drawn exactly as before |
 | `--compare <folder>` | Comparison mode, below. `--data` is then the first export (the bumper reader's), this the second (the visual matcher's) |
 | `--differences <csv>`, `--match <id>` | With `--compare`: the stretches table of the comparison (experiment 56's `tables/differences.csv`), its rows for this match listed while active |
+| (name certainty, automatic) | Where the export grades each robot's name per frame (`frames.json` `tracks[slot].id_state`, all six slots: C confirmed, P probable, U unknown, - none; the Ontario championship's exports from 19 December on), every team number drawn for a robot follows it, as the main renderer does. Runs shorter than 0.5 s take a neighbour's state first (`smooth_states`, copied from `render.py`). Confirmed: filled label, as before. Probable: dark label with an alliance-colour border. Unknown: the slot (R1 ... B3) in grey, never a number. "-" or no field: as before. Applies to the box label, the launch line's number, the "no position" list and the `--table` cell ("name probable" / "name unknown" there). A key ("name: 123 confirmed, 123 probable, R1 unknown") is added top left, and labels are drawn after all boxes so no frame covers one. Exports without the field draw byte for byte as before |
+| `--no-certainty` | Ignore `id_state`: every name drawn as before (checked on 19 December: same md5 as the old script on an Ontario export) |
 
 ## Comparison mode: two namings of one match (`--compare`)
 
@@ -51,6 +53,10 @@ two ways (experiment 56: bumper reader in `out_bumper/dashboard/<match>/`, visua
 - Same team on both sides: the normal label. Different (or no team on one side): a magenta ring and a magenta label
   `B 4414 | V 8393  #3`, `#3` being the listed stretch. No partner within 0.75 m: a grey "B only" tag on the bumper
   side's robot, and the visual side's robot drawn light (thin dashed box, small grey "V 8789"); not counted.
+- Exports that grade their names (`id_state`): a pair whose name is unknown on either side is the kind "unknown": a
+  grey label `B unknown | V 8393` (or `unknown`), not counted in the robot-seconds named differently. A "same" or
+  "B only" label is outlined while either side's name is only probable; a light visual-only robot reads `V unknown`.
+  The panel gets a line with the name key and says which side is graded. Without the field, nothing changes.
 - A panel under the field view (`meta.field_view`): legend, robot-seconds named differently so far, and each active
   stretch with "Claude check: …" (the Claude agent's judgement in `differences.csv`) and its note. Judgements are
   Claude's, never the owner's: keep that wording.
