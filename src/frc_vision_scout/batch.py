@@ -30,8 +30,10 @@ Stages per match (status in data/out/<match>/status.json, one record per stage):
                robots were detected on the carpet, off the walls and across the field; if not the match stops here
                with verdict needs_calibration (nothing tracked or exported) until the camera is fitted again or
                `approve-calibration <match> --accept-robot-check`
-  (matcher first, --identity-mode matcher_first / FRC_IDENTITY_MODE=matcher_first, off by default; batch_matcher.py:
-   track_noreads, match, match_decide, track_matched, then identify only when the rule calls the reader)
+  (the matcher's steps with --identity in the default mode, combined, and in matcher_first / matcher_only;
+   batch_matcher.py: track_noreads, match, match_decide, track_matched; combined runs identify on every match and the
+   final track uses both, matcher_first calls identify only when its rule says so. In combined, a match the matcher
+   cannot serve is named by the reader alone and the reason recorded: identity_combine.fallback_reason)
   identify     OPT-IN (--identity or FRC_IDENTITY_AUTO=1): automatic team reads (identity.py) in the same GPU process
                right after the match's detect; reader defaults where unset from identity.PIPELINE_DEFAULTS (few4,
                FAST 1, merged adapter, main view every 20th frame, tied end-view crops only, and on a match without
@@ -120,11 +122,33 @@ def stages_of(st: dict) -> tuple:
 
 
 def matcher_first_enabled() -> bool:
-    """Matcher first for this batch: identity on and FRC_IDENTITY_MODE=matcher_first (identity_match.identity_mode;
-    `run --identity-mode matcher_first` sets it). Off (the default): the batch as before."""
-    from .identity_match import matcher_chain
+    """The matcher's steps for this batch: identity on and FRC_IDENTITY_MODE combined (the default), matcher_first or
+    matcher_only (identity_match.identity_mode; `run --identity-mode` sets it). False in combined when the batch
+    found the matcher unusable at the start (identity_combine.FALLBACK_ENV): every match is then named by the
+    reader alone, the reason recorded per match."""
+    from .identity_combine import FALLBACK_ENV
+    from .identity_match import combined_mode, matcher_chain
 
+    if combined_mode() and os.environ.get(FALLBACK_ENV, "").strip():
+        return False
     return identity_enabled() and matcher_chain()
+
+
+def combined_setup_problem() -> str | None:
+    """Combined mode: why the matcher cannot run in this batch (None when it can). The model files and DINOv2 cache
+    (identity_match.check_setup) and torch being installed; checked in the main process without importing torch.
+    Whether the GPU is there is checked by the match step itself (batch_matcher.task_match)."""
+    import importlib.util
+
+    from .identity_match import check_setup
+
+    if importlib.util.find_spec("torch") is None:
+        return "torch is not installed"
+    try:
+        check_setup()
+    except RuntimeError as e:
+        return str(e)
+    return None
 
 
 def now() -> str:
@@ -973,8 +997,11 @@ def track_stats(m: str) -> dict:
     slots = {}
     for s, g in t.groupby("slot", sort=False):
         slots[s] = _slot_tracking(g.sort_values("frame").status.to_numpy(), fps, (cov.get(s) or {}).get("n_gaps"))
+    comb = ((pl.get("auto_reads") or {}).get("combine") or {})
+    fb = ({"identity_fallback": {"code": comb.get("fallback_code") or "not_run", "reason": comb["fallback"]}}
+          if comb.get("fallback") else {})   # combined naming fell back to the reader's reads (identity_combine)
     return {"solver_status": pl.get("milp_status"), "tracklets": pl.get("tracklets"), "slots": slots,
-            "bumper_reads": (pl.get("bumper_reads") or {}).get("n_reads", 0), **_tracking_extremes(slots)}
+            "bumper_reads": (pl.get("bumper_reads") or {}).get("n_reads", 0), **_tracking_extremes(slots), **fb}
 
 
 def _slot_tracking(status, fps: float, n_gaps=None) -> dict:
@@ -2337,11 +2364,11 @@ def build_parser() -> argparse.ArgumentParser:
                         "reader defaults identity.PIPELINE_DEFAULTS), track uses its reads, verdict ok_auto_identity / "
                         "needs_identity_check from identity.json")
     p.add_argument("--identity-mode", choices=["reader", "matcher_first", "matcher_only", "combined"], default=None,
-                   help="with --identity: reader (default; FRC_IDENTITY_MODE) = the bumper-number reader on every "
-                        "match; matcher_first = name robots with the same-robot matcher against the event's photo "
-                        "library and call the reader only when a fixed rule says so (identity_match.py; needs "
-                        "FRC_MATCHER_MODEL and FRC_MATCHER_BASE_LIBRARY); combined = reader and matcher on every "
-                        "match, named by identity_combine.py's rule (experiment 71)")
+                   help="with --identity: combined (the default; FRC_IDENTITY_MODE) = reader and matcher on every "
+                        "match, named by identity_combine.py's rule (experiment 71), the reader alone where the "
+                        "matcher cannot run (reason recorded); reader = the bumper-number reader alone, as before; "
+                        "matcher_first = name robots with the same-robot matcher against the event's photo library "
+                        "and call the reader only when a fixed rule says so (identity_match.py); matcher_only")
     p.add_argument("--seed-matches", type=int, default=None,
                    help="matcher first: the reader always runs on the event's first N qualification matches "
                         "(FRC_MATCHER_SEED, default 10)")
@@ -2424,13 +2451,21 @@ def main(argv=None) -> int:
     if getattr(a, "seed_matches", None) is not None:
         os.environ["FRC_MATCHER_SEED"] = str(a.seed_matches)
     if a.cmd == "run" and matcher_first_enabled():
-        from .identity_match import check_setup
+        from .identity_combine import FALLBACK_ENV
+        from .identity_match import check_setup, combined_mode
 
-        try:
-            check_setup()   # model, gate, base library and the DINOv2 cache: fail before any work starts
-        except RuntimeError as e:
-            print(f"matcher first: {e}")
-            return 2
+        if combined_mode():   # the default: a matcher that cannot run sends every match to the reader, not a failure
+            why = combined_setup_problem()
+            if why:
+                os.environ[FALLBACK_ENV] = why   # inherited by the workers: the final track's reason (fallback "setup")
+                print(f"combined naming: the matcher cannot run ({why}); every match is named by the bumper reader "
+                      f"alone and the reason recorded per match", flush=True)
+        else:
+            try:
+                check_setup()   # model, gate, base library and the DINOv2 cache: fail before any work starts
+            except RuntimeError as e:
+                print(f"matcher first: {e}")
+                return 2
     if a.cmd == "run" and identity_enabled():
         # reader defaults where not set (identity.PIPELINE_DEFAULTS: windows few4, FAST 1, threads 4, merged adapter,
         # main view every 20th frame, tied end-view crops only; experiment 23, 2026-12-13; END_PRETRACK auto,

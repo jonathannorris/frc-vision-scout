@@ -32,7 +32,8 @@ Per-match inputs in `data/out/<match>/`:
 
 ```sh
 uv run frc-vision-scout run <match>                       # overlay, detect, track, shots, fuel, render; skips done stages
-FRC_IDENTITY_AUTO=1 uv run frc-vision-scout run <match>   # adds identify before track (needs `uv sync --extra identity`)
+FRC_IDENTITY_AUTO=1 uv run frc-vision-scout run <match>   # adds identify before track (needs `uv sync --extra identity`);
+                                                          # names from the reader alone: the matcher runs only in the batch
 uv run frc-vision-scout <stage> <match> --force           # one stage: overlay|detect|identify|track|shots|fuel|render
 uv run frc-vision-scout run <match> --no-video            # figures but no review.mp4
 ```
@@ -46,7 +47,7 @@ uv run python -m frc_vision_scout.batch prepare <event> [--quals-only]       # m
 uv run python -m frc_vision_scout.batch run <event> --until calibration      # CPU only: score bar and camera decisions
 uv run python -m frc_vision_scout.batch status <event> --long                # verdicts, flags, timings
 uv run python -m frc_vision_scout.batch approve-calibration <match> --by "Claude agent (delegated)"   # after looking
-uv run python -m frc_vision_scout.batch run <event> --identity               # the rest; re-run to resume
+uv run python -m frc_vision_scout.batch run <event> --identity               # the rest; re-run to resume (combined naming)
 uv run python -m frc_vision_scout.batch run <event> --dry-run                # what would run
 ```
 
@@ -61,6 +62,9 @@ uv run python -m frc_vision_scout.batch run <event> --dry-run                # w
 |---|---|
 | `FRC_NAS_DIR` | Read-only video archive (`<event_key> - <name>/<match_key>.<ext>`); nothing is written there |
 | `FRC_IDENTITY_AUTO=1` | Automatic team reads (same as `run --identity` / `--auto-identity`) |
+| `FRC_IDENTITY_MODE` | Unset: `combined`, the reader and the matcher together (default since 19 Dec 2026). `reader` is the reader alone, as before. A match the matcher cannot serve is named by the reader alone with the reason recorded (see below) |
+| `FRC_IDENTITY_CERTAINTY` | Name certainty grades, on by default since 19 Dec 2026; `0` turns them off. `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0` is the output from before that date |
+| `FRC_MATCHER_MODEL`, `FRC_MATCHER_BASE_LIBRARY` | The matcher's files. Default places: `data/work/models/matcher/v2_a/` and `data/work/models/matcher/base_library/` |
 | `FRC_IDENTITY_ADAPTER=<checkpoint>` | Fine-tuned reader adapter (the site's reader; a model file outside the repo) |
 | `FRC_IDENTITY_ENDVIEW=1` | Also read the two end-camera views (the site's setting) |
 | `FRC_IDENTITY_FAST` | Batch default 1; the site rerun used 0 |
@@ -82,16 +86,23 @@ The site's identity settings ("version C") are listed in `docs/pipeline.md#autom
 1. `batch status <event> --long`: count verdicts. Anything `failed:<stage>` or `interrupted:<stage>`: read
    `data/work/<match>/batch/log.txt`, then re-run (GPU errors after the PC slept mid-run clear in a fresh process).
 2. `needs_calibration_review`: look at the overlay before approving; `needs_calibration`: needs landmarks.
-3. `needs_identity_check`: read the reasons in `data/out/<match>/identity.json`; count them per event. A reason
+3. Combined naming: at the start the batch prints whether the matcher can run. Count the matches that fell back to
+   the reader alone, and why: `status.json` `stages.track.result.identity_fallback` (codes `setup`, `no_gpu`,
+   `step_failed`, `not_run`, `stale`, `no_reference`; `docs/pipeline.md`, "Combined naming"). A whole event on
+   `setup` means the matcher's files are not in place. Many `no_reference` matches at the start of a new event are
+   expected: those teams have no photos yet.
+4. `needs_identity_check`: read the reasons in `data/out/<match>/identity.json`; count them per event. A reason
    `possible_no_show` means a team may not have played: its numbers are withheld from the site until the alliance
    is checked on stills (`docs/pipeline.md`, "Checking a possible no-show on stills").
-4. Fuel: `fuel_report.json` must show robots + human player + unattributed = counter; compare score-bar fuel
+5. Fuel: `fuel_report.json` must show robots + human player + unattributed = counter; compare score-bar fuel
    with the official fuel in `match.json`.
-5. Tracks: detected share per robot in `robot_summary.csv`. Implausible top speeds or positions off the field point
+6. Tracks: detected share per robot in `robot_summary.csv`. Implausible top speeds or positions off the field point
    at a bad camera fit (wrong fits at Waterloo gave false top speeds near 29 ft/s).
 
 ## Time budget
 
 Target: about one match length (roughly 160 s) per match. Measured on the PC: about 80 to 90 s per match as batch
-throughput with about three matches in flight; one match alone about 180 s end to end. Report stage timings from
+throughput with about three matches in flight; one match alone about 180 s end to end. Those figures are from
+before combined naming, which adds about 36 s of process time per match at low load and about 48 s when the PC is
+shared. Report stage timings from
 `status.csv`, and say when a run is far off this budget.

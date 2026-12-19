@@ -29,9 +29,11 @@ def _read(f, slot_x, team):
     return {"frame": f, "u": slot_x * 100, "v": 400.0, "team": team, "margin": 20.0, "alliance": "red"}
 
 
-def test_off_by_default(monkeypatch):
+def test_on_by_default(monkeypatch):
     monkeypatch.delenv("FRC_IDENTITY_CERTAINTY", raising=False)
-    assert not IC.enabled() and IC.bar() == "abc" and IC.variant() == "segment"
+    assert IC.enabled() and IC.bar() == "abc" and IC.variant() == "segment"   # on by default since 19 Dec 2026
+    monkeypatch.setenv("FRC_IDENTITY_CERTAINTY", "0")
+    assert not IC.enabled()
     monkeypatch.setenv("FRC_IDENTITY_CERTAINTY", "1")
     assert IC.enabled()
 

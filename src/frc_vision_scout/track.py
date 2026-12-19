@@ -860,11 +860,13 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     FRC_IDENTITY_AUTO environment variable (off when unset).
     position_offset: metres each detection is moved away from the camera (see POSITION_OFFSET_M); None = the
     FRC_POSITION_OFFSET_M setting, 0 = off.
-    identity_source (with auto_identity): "reader" (None, the default) = the reader's auto_reads.json, as before;
+    identity_source (with auto_identity): "reader" = the reader's auto_reads.json, as before;
     "matcher" = the matcher's match_reads.json (matcher first, identity_match.py): its reads label tracklets like
     automatic reads, slots they name get named_by "matcher", and there is no vote fill (no scores file);
     "combined" = the reader's reads plus the matcher's by experiment 71's rule (identity_combine.py). None means
-    "combined" when FRC_IDENTITY_MODE=combined (off by default), else "reader"."""
+    "combined" when FRC_IDENTITY_MODE is combined (the default, also unset or empty), else "reader". In combined,
+    a match the matcher cannot serve is named by the reader's reads alone, the reason in the combine log
+    (identity_combine.fallback_reason)."""
     if identity_source not in (None, "reader", "matcher", "combined"):
         raise ValueError(f"identity_source must be reader, matcher or combined, not {identity_source!r}")
     if identity_source is None:
@@ -940,7 +942,8 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
             mr = IC.load_matcher_reads(match_id)
         except FileNotFoundError as e:   # the matcher steps did not run or failed: the reader's reads alone
             mr = None
-            clog = {"rule": IC.rule_doc(), "tau": IC.TAU, "fallback": f"reader's reads only: {e}", "matcher_reads": 0,
+            clog = {"rule": IC.rule_doc(), "tau": IC.TAU, "fallback": f"reader's reads only: {e}",
+                    "fallback_code": getattr(e, "code", "not_run"), "matcher_reads": 0,
                     "tracklets_labelled_by_matcher": 0, "pieces_contested": 0, "pieces_with_reads": 0}
         if mr is not None:
             read_team, read_source, clog = IC.merge(mr["reads"], read_team, read_source, conflicts, tracks, d, teams)
@@ -1230,7 +1233,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
               open(wd / "slot_dets.json", "w"))
     from .identity_certainty import enabled as certainty_enabled, write_joins
 
-    if certainty_enabled():   # experiment 71 (FRC_IDENTITY_CERTAINTY=1, off by default): the chains' joins
+    if certainty_enabled():   # experiment 71 (on by default; FRC_IDENTITY_CERTAINTY=0 turns it off): the chains' joins
         write_joins(od / "identity_joins.json", slot_paths, tracks)
 
     from .track_report import robot_summary, verify
