@@ -31,7 +31,7 @@ def _read(f, slot_x, team):
 
 def test_off_by_default(monkeypatch):
     monkeypatch.delenv("FRC_IDENTITY_CERTAINTY", raising=False)
-    assert not IC.enabled() and IC.bar() == "abch" and IC.variant() == "segment"
+    assert not IC.enabled() and IC.bar() == "abc" and IC.variant() == "segment"
     monkeypatch.setenv("FRC_IDENTITY_CERTAINTY", "1")
     assert IC.enabled()
 
@@ -108,7 +108,7 @@ def test_elimination_and_fill():
 
 
 def test_states_and_joins_file(tmp_path):
-    assert IC.STATE["a"] == "C" and IC.STATE["d"] == "P" and IC.STATE["f"] == "U" and IC.STATE["z"] == "U"
+    assert IC.STATE["a"] == "C" and IC.STATE["h"] == "P" and IC.STATE["d"] == "P" and IC.STATE["f"] == "U" and IC.STATE["z"] == "U"
     assert set(IC.STATE) == set(IC.CLASSES) | {"-"}
     tracks = [{"frames": [0, 1, 2]}, {"frames": [10, 11]}, {"frames": [5, 6]}]
     IC.write_joins(tmp_path / "j.json", {"R1": [0, 1], "R2": [2]}, tracks)

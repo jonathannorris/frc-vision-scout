@@ -31,7 +31,9 @@ Classes (first that applies; counts are over the evidence window, see variants):
   v  named by the vote fill, no evidence (z: the fill had no vote for this team, or a tie)
   e  carried: no evidence, the robot's first segment (named only through stitching)
   f  carried through a risky join with no evidence since
-Identity states (STATE): confirmed = a b c h; probable = d w v e; unknown = f g z. Variants: "segment" (default)
+Identity states (STATE): confirmed = a b c; probable = h d w v e; unknown = f g z. One bumper read alone (h) is probable:
+on experiment 71's proxy (a strong matcher answer on the same robot) 1.6-2.2% of its seconds were wrong, against
+0.1-0.2% for two reads (b) and for the strong matcher (c). Variants: "segment" (default)
 counts evidence anywhere in the segment (the track is unbroken in between, so a read 3 s later names the robot now
 too); "forward" counts only evidence at or before the frame. Confirmed for id_ok = class in the bar
 (FRC_IDENTITY_CERTAINTY_BAR, default the confirmed classes).
@@ -53,8 +55,8 @@ DESCRIPTION = {"a": "bumper read and matcher agree", "b": "two or more bumper re
                "d": "by elimination", "v": "vote fill", "z": "vote fill with no vote or a tie",
                "e": "carried (no evidence on this segment)", "f": "carried through a risky join, no evidence since",
                "g": "evidence in conflict", "-": "no track or no name"}
-STATE = {**{k: "C" for k in "abch"}, **{k: "P" for k in "dwve"}, **{k: "U" for k in "fgz"}, "-": "-"}
-DEFAULT_BAR = "abch"
+STATE = {**{k: "C" for k in "abc"}, **{k: "P" for k in "hdwve"}, **{k: "U" for k in "fgz"}, "-": "-"}
+DEFAULT_BAR = "abc"
 
 
 def enabled() -> bool:
