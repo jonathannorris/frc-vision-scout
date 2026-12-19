@@ -218,7 +218,8 @@ ul.cl .act{display:flex;gap:6px}
 <section class="card gut" id="notes">
   <h2>Comments on this match</h2>
   <div class="cform">
-    <textarea id="ctext" placeholder="What do you see here?" aria-label="Comment"></textarea>
+    <textarea id="ctext" maxlength="4000" placeholder="What do you see here?" aria-label="Comment"></textarea>
+    <span class="muted" id="ccount" aria-live="polite"></span>
     <div class="crow">
       <label><input type="checkbox" id="ctime" checked> <span id="ctimel">At the current time</span></label>
       <select id="cstr" aria-label="Tie to a disagreement"></select>

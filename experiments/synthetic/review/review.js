@@ -9,13 +9,42 @@ const SETTINGS = {
   storage: "auto",
   data: "./data.json",             // the match list made by build_data.py
 };
-// The notes API, same origin under ./api/ (README.md, "Notes API"). Every request and response shape is here and
-// nowhere else: change these lines if the server's shapes differ. The key goes in "Authorization: Bearer <key>".
+// The notes API, same origin under ./api/. The contract is the site's (hosting/README.md, "Review page and comments
+// API"); every request and answer shape the page relies on is here and nowhere else. The key goes in
+// "Authorization: Bearer <key>" on every call.
 const API = {
-  list:   { method: "GET",    url: () => "./api/notes",                              parse: j => j.records },
-  save:   { method: "POST",   url: () => "./api/notes", body: rec => ({ record: rec }), parse: j => j.record },
-  remove: { method: "DELETE", url: id => "./api/notes/" + encodeURIComponent(id) },
+  list:   { method: "GET",    url: () => "./api/notes",                        parse: j => j.records },
+  save:   { method: "POST",   url: () => "./api/notes", body: rec => rec,      parse: j => j.record },
+  remove: { method: "DELETE", url: id => "./api/notes/" + encodeURIComponent(id), gone: [404] },   // 204; 404 = no live record
+  error:  j => (j && typeof j.error === "string" ? j.error : ""),                // a refusal's reason: {"error": "..."}
+  refused: [400, 413, 415, 507],     // this record was refused (bad field, too big, store full): keep it on the device
+  MAX_TEXT: 4000,
 };
+// A record exactly as the server takes it: only these fields, each checked or mended, so that nothing the page (or
+// an older copy of it on a device) produces is refused.
+const CTRL = /[\x00-\x08\x0b-\x1f\x7f]/g;
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+function cleanRec(r) {
+  const nowIso = new Date().toISOString();
+  const int = x => (typeof x === "number" && Number.isFinite(x) && x >= 0) ? Math.round(x)
+    : (typeof x === "string" && /^\d+$/.test(x)) ? +x : null;
+  const t = typeof r.time_s === "number" && Number.isFinite(r.time_s) && r.time_s >= 0 ? Math.round(r.time_s * 1000) / 1000 : null;
+  return {
+    id: String(r.id || "").replace(/[^A-Za-z0-9_:.-]/g, "_").slice(0, 120),
+    kind: r.kind === "verdict" ? "verdict" : "comment",
+    match_key: String(r.match_key || "").replace(/[^A-Za-z0-9_]/g, "_").slice(0, 64),
+    video: typeof r.video === "string" && /^[A-Za-z0-9_.-]{1,160}$/.test(r.video) ? r.video : null,
+    stretch: int(r.stretch),
+    stretch_frames: typeof r.stretch_frames === "string" && /^\d{1,7}-\d{1,7}$/.test(r.stretch_frames) ? r.stretch_frames : null,
+    stretch_robot: typeof r.stretch_robot === "string" ? r.stretch_robot.replace(CTRL, " ").slice(0, 120) : null,
+    verdict: ["bumper", "visual", "both_wrong", "unsure"].includes(r.verdict) ? r.verdict : null,
+    text: String(r.text ?? "").replace(/\r\n?/g, "\n").replace(CTRL, " "),   // never cut: a too-long one is refused and kept
+    time_s: t,
+    frame: int(r.frame),
+    created: ISO.test(r.created || "") ? r.created : nowIso,
+    updated: ISO.test(r.updated || "") ? r.updated : nowIso,
+  };
+}
 // ---------------------------------------------------------------------------------------------------------------
 
 const $ = id => document.getElementById(id);
@@ -40,10 +69,10 @@ const KEY = (() => {
 })();
 
 // ---- storage: one interface (list, save, remove, exportAll), on the device or through the notes API ----
-class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+class ApiError extends Error { constructor(status, msg, why) { super(msg); this.status = status; this.why = why || ""; } }
 const device = (() => {
   const LK = "frcReview.records.v1"; let mem = [];
-  const read = () => { try { const j = JSON.parse(localStorage.getItem(LK) || "[]"); return Array.isArray(j) ? j : []; } catch (e) { return mem.slice(); } };
+  const read = () => { try { const j = JSON.parse(localStorage.getItem(LK) || "[]"); return Array.isArray(j) ? j.filter(r => r && r.id) : []; } catch (e) { return mem.slice(); } };
   const write = all => { mem = all; try { localStorage.setItem(LK, JSON.stringify(all)); } catch (e) { throw new Error("This browser would not keep the comment (storage blocked or full)."); } };
   return {
     async list() { return read(); },
@@ -62,54 +91,105 @@ const server = {
           d.body ? { "Content-Type": "application/json" } : {}),
         body: d.body ? JSON.stringify(d.body(arg)) : undefined });
     } catch (e) { throw new ApiError(0, "the comment server could not be reached"); }
-    if (!r.ok) throw new ApiError(r.status, "the comment server answered " + r.status);
-    if (!d.parse) return null;
+    if (!r.ok) {
+      if (d.gone && d.gone.includes(r.status)) return null;            // delete of a record the server no longer has
+      let why = ""; try { why = API.error(await r.json()); } catch (e) {}
+      throw new ApiError(r.status, "the comment server answered " + r.status + (why ? " (" + why + ")" : ""), why);
+    }
+    if (!d.parse || r.status === 204) return null;
     let j; try { j = await r.json(); } catch (e) { throw new ApiError(r.status, "the comment server's answer was not JSON"); }
     return d.parse(j);
   },
-  async list() { return ((await this.call("list")) || []).filter(r => r && !r.deleted && !r.deleted_at); },
-  async save(rec) { return (await this.call("save", rec)) || rec; },
+  async list() { return ((await this.call("list")) || []).filter(r => r && r.id && !r.deleted && !r.deleted_at); },
+  async save(rec) { return (await this.call("save", cleanRec(rec))) || rec; },
   async remove(id) { await this.call("remove", id); },
-  async exportAll() { return this.list(); },
 };
 const store = (() => {
-  let mode = SETTINGS.storage === "auto" && KEY ? "server" : "device", why = "";
+  let mode = SETTINGS.storage === "auto" && KEY ? "server" : "device", why = "", refusal = "";
+  const local = new Set();           // with the server in use: ids of records kept on this device only
   if (mode === "device") why = SETTINGS.storage === "local" ? "" : "Comments are kept on this device only: the page was opened without an access key.";
   const fall = err => {
     mode = "device";
-    why = err.status === 401 || err.status === 403
-      ? "The server refused the access key (" + err.status + "). Comments are kept on this device only until the page is opened with a valid key link."
+    why = err.status === 401 ? "The server refused the access key (401). Comments are kept on this device only until the page is opened with a valid key link."
+      : err.status === 403 ? "The server refused the request (403" + (err.why ? ": " + err.why : "") + "). Comments are kept on this device only for now."
       : "The comment server is not answering (" + err.message + "). Comments are kept on this device only for now.";
     showNotice();
     setTimeout(async () => { recs = await device.list(); if (M) { renderComments(); renderStretches(); renderSummary(); renderVbox(); buildList(); } }, 0);
   };
-  const run = async (op, ...a) => {
-    if (mode === "server") { try { return await server[op](...a); } catch (e) { if (!(e instanceof ApiError)) throw e; fall(e); } }
-    return device[op](...a);
-  };
+  const refused = e => API.refused.includes(e.status);
   return {
-    get mode() { return mode; }, get why() { return why; },
-    get name() { return mode === "server" ? "the site's comment server" : "this device only (browser storage)"; },
-    list: () => run("list"), save: r => run("save", r), remove: id => run("remove", id), exportAll: () => run("exportAll"),
-    async sendDevice() {           // move comments kept on the device to the server, one by one
-      const loc = await device.list(); let n = 0;
-      for (const r of loc) { try { await server.save(r); await device.remove(r.id); n++; } catch (e) { if (e instanceof ApiError) { fall(e); break; } throw e; } }
+    get mode() { return mode; }, get why() { return why; }, get refusal() { return refusal; },
+    get name() { return mode === "server" ? "the site's comment server" + (local.size ? " (" + local.size + " on this device only)" : "") : "this device only (browser storage)"; },
+    async list() {
+      if (mode === "server") {
+        try {
+          const srv = await server.list(), loc = await device.list();
+          local.clear(); for (const r of loc) local.add(r.id);
+          return srv.filter(r => !local.has(r.id)).concat(loc);
+        } catch (e) { if (!(e instanceof ApiError)) throw e; fall(e); }
+      }
+      return device.list();
+    },
+    async save(rec) {
+      rec = cleanRec(rec);
+      if (mode === "server") {
+        try { const out = await server.save(rec); if (local.has(rec.id)) { await device.remove(rec.id); local.delete(rec.id); if (!local.size) refusal = ""; showNotice(); } return out; }
+        catch (e) {
+          if (!(e instanceof ApiError)) throw e;
+          if (refused(e)) {
+            refusal = "The server refused this comment: " + (e.why || "status " + e.status) + ". It is kept on this device.";
+            await device.save(rec); local.add(rec.id); showNotice(); return rec;
+          }
+          fall(e);
+        }
+      }
+      return device.save(rec);
+    },
+    async remove(id) {
+      if (mode === "server") {
+        try { await server.remove(id); if (local.has(id)) { await device.remove(id); local.delete(id); if (!local.size) refusal = ""; showNotice(); } return; }
+        catch (e) { if (!(e instanceof ApiError)) throw e; fall(e); }
+      }
+      return device.remove(id);
+    },
+    async exportAll() { return this.list(); },
+    async sendDevice() {           // move records kept on the device to the server, one by one
+      const loc = await device.list(); let n = 0, kept = 0;
+      let long = 0;
+      for (const r of loc) {
+        if (String(r.text ?? "").length > API.MAX_TEXT) { long++; local.add(r.id); continue; }   // would be refused: keep it
+        try { await server.save(r); await device.remove(r.id); local.delete(r.id); n++; }
+        catch (e) {
+          if (!(e instanceof ApiError)) throw e;
+          if (refused(e)) { kept++; local.add(r.id); refusal = "The server refused " + (kept === 1 ? "a comment" : kept + " comments") + ": " + (e.why || "status " + e.status) + ". Kept on this device."; continue; }
+          fall(e); break;
+        }
+      }
+      if (!kept) refusal = "";
+      if (long) refusal += (refusal ? " " : "") + (long === 1 ? "A comment is" : long + " comments are") + ` over ${API.MAX_TEXT.toLocaleString()} characters and stay${long === 1 ? "s" : ""} on this device: open ${long === 1 ? "it" : "each"} with Edit, shorten it and save.`;
       return n;
     },
     deviceCount: async () => (await device.list()).length,
+    onDevice: id => mode === "device" || local.has(id),
   };
 })();
 async function showNotice() {
   const el = $("notice");
   if (store.mode === "device") { el.hidden = !store.why; el.textContent = store.why; return; }
   const n = await store.deviceCount();
-  if (!n) { el.hidden = true; el.textContent = ""; return; }
-  el.hidden = false;
-  el.innerHTML = `${n} comment${n === 1 ? " or verdict is" : "s or verdicts are"} kept on this device only. <button id="sendDev">Send to the server</button>`;
-  $("sendDev").onclick = async () => {
-    const k = await store.sendDevice(); toast(k + " sent to the server");
-    recs = await store.list(); if (M) { renderComments(); renderStretches(); renderSummary(); renderVbox(); buildList(); } showNotice();
-  };
+  if (!n && !store.refusal) { el.hidden = true; el.textContent = ""; return; }
+  el.hidden = false; el.textContent = "";
+  if (store.refusal) { const p = document.createElement("span"); p.textContent = store.refusal + " "; el.appendChild(p); }
+  if (n) {
+    const p = document.createElement("span");
+    p.textContent = `${n} comment${n === 1 ? " or verdict is" : "s or verdicts are"} kept on this device only.`;
+    const b = document.createElement("button"); b.id = "sendDev"; b.textContent = "Send to the server";
+    el.append(p, " ", b);
+    b.onclick = async () => {
+      const k = await store.sendDevice(); toast(k + " sent to the server");
+      recs = await store.list(); if (M) { renderComments(); renderStretches(); renderSummary(); renderVbox(); buildList(); } showNotice();
+    };
+  }
 }
 const prefs = (() => {
   const K = "frcReview.prefs.v1"; let p = {};
@@ -149,8 +229,9 @@ function buildList() {
   for (const id of ["nextM", "nextM2"]) $(id).disabled = !list.length || (i >= 0 && i === list.length - 1);
 }
 function head(m) {
-  return m.kind === "sim" ? m.label.replace(/ camera, qualification /, " qm ").replace(/ camera, final /, " ").replace(/\s*\(render \d+\)$/, "")
-    .replace(/^Championship /, "Champ. ").replace("division ", "div ") : m.label;
+  return m.kind === "sim" ? m.label.replace(/\s*\((render \d+|Championship layout)\)$/, "").replace(/ camera, qualification /, " qm ")
+    .replace(/ camera, final /, " ").replace(/ camera, semifinal (\d+) match (\d+)$/, " sf $1 m $2")
+    .replace(/^Daly division /, "Daly ").replace(/^Championship /, "Champ. ").replace("division ", "div ") : m.label;
 }
 function short(m) {
   const lab = m.label.replace("Qualification ", "qm ").replace("Playoff match ", "playoff ");
@@ -413,6 +494,7 @@ function storeLine() {
 }
 $("csave").onclick = async () => {
   const text = $("ctext").value.trim(); if (!text) { toast("Write something first"); return; }
+  if (text.length > API.MAX_TEXT) { $("cstate").textContent = `Too long: ${text.length.toLocaleString()} characters, the limit is ${API.MAX_TEXT.toLocaleString()}.`; return; }
   const now = new Date().toISOString(), k = $("cstr").value ? +$("cstr").value : null;
   const s = k != null ? M.stretches.find(x => x.k === k) : null;
   const old = editId ? recs.find(r => r.id === editId) : null;
@@ -426,10 +508,17 @@ $("csave").onclick = async () => {
     const saved = await store.save(rec);
     recs = recs.filter(r => r.id !== rec.id).concat([saved]);
     $("ctext").value = ""; editId = null; $("ccancel").hidden = true; $("csave").textContent = "Save comment";
-    $("cstate").textContent = ""; toast(old ? "Comment updated" : "Comment saved");
+    $("cstate").textContent = ""; toast(store.mode === "server" && store.onDevice(rec.id) ? "Kept on this device: see the notice at the top" : old ? "Comment updated" : "Comment saved");
+    ccount();
   } catch (err) { $("cstate").textContent = err.message || "Not saved"; return; }
   renderComments(); renderStretches(); renderSummary(); buildList();
 };
+function ccount() {
+  const n = $("ctext").value.length, max = API.MAX_TEXT, el = $("ccount");
+  el.textContent = n > max - 500 ? `${n.toLocaleString()} / ${max.toLocaleString()} characters${n > max ? ": too long, shorten it to save" : n === max ? ": the limit" : ""}` : "";
+}
+$("ctext").maxLength = API.MAX_TEXT;
+$("ctext").addEventListener("input", ccount);
 $("ccancel").onclick = () => { editId = null; $("ctext").value = ""; $("ccancel").hidden = true; $("csave").textContent = "Save comment"; };
 $("cl").addEventListener("click", async e => {
   const li = e.target.closest("li[data-id]"); if (!li) return;
@@ -441,7 +530,7 @@ $("cl").addEventListener("click", async e => {
     editId = r.id; $("ctext").value = r.text; $("ctime").checked = r.time_s != null;
     $("cstr").value = r.stretch != null ? String(r.stretch) : "";
     if (r.time_s != null) seekTo(tOf(r.frame));
-    $("ccancel").hidden = false; $("csave").textContent = "Update comment"; $("ctext").focus();
+    $("ccancel").hidden = false; $("csave").textContent = "Update comment"; $("ctext").focus(); ccount();
   } else if (b.dataset.act === "del") {
     if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to delete"; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ""; b.textContent = "Delete"; } }, 3500); return; }
     try { await store.remove(r.id); recs = recs.filter(x => x.id !== r.id); toast("Comment deleted"); }

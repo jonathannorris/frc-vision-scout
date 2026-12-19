@@ -49,6 +49,8 @@ SIM_JOBS = {
     "sim_2026oncmp_f1m1_r1_compare_1080p.mp4": "cmp_f1m1_v1",
     "sim_2026onwat_qm10_r2_compare_1080p.mp4": "wat_qm10_v2",
     "sim_2026onnob_qm2_r2_compare_1080p.mp4": "nob_qm2_v3",
+    "sim_2026dal_qm45_r1_compare_1080p.mp4": "dal_qm45_v4",
+    "sim_2026cmptx_sf5m1_r1_compare_1080p.mp4": "ein_sf5m1_v2",
 }
 EVENT_ORDER = ["Ontario provincial championship", "Championship, Daly division"]
 

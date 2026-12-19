@@ -1,6 +1,6 @@
 # Bumper reader vs visual matcher: review page
 
-A phone-first page for going through the comparison overlay videos one match at a time (26 real matches, 10
+A phone-first page for going through the comparison overlay videos one match at a time (26 real matches, 12
 simulated ones with truth known). It plays each video at slow speeds, steps frames, zooms, jumps to each stretch
 where the bumper-number reader (B) and the visual matcher (V) name a robot differently, and keeps comments and a quick
 verdict per stretch.
@@ -76,22 +76,54 @@ The page seeks to the middle of a frame, so the frame shown and the frame number
 **Access key.** Open the page once as `/review/#k=<key>`. The page stores the key on the device
 (`frcReview.key.v1`, storage errors ignored), removes it from the address bar, and sends it on every API call as
 `Authorization: Bearer <key>`, never in a query string and never logged. Without a key, or when the API answers 401
-or 403, or cannot be reached, the page keeps comments on the device and says so in a notice under the header. When a
-working key is in use and comments exist on the device, the notice offers "Send to the server".
+or 403, or cannot be reached, the page keeps comments on the device for the rest of the visit and says so in a notice
+under the header. When a working key is in use and comments exist on the device, the notice offers "Send to the
+server".
 
-### Notes API (assumed shapes; all in the `API` object at the top of `review.js`)
+### Notes API
 
-Same origin, relative to the page: `./api/notes`. JSON in and out. Every call carries
-`Authorization: Bearer <key>`.
+**The contract's source is `hosting/README.md`, section "Review page and comments API"** (the Worker is
+`hosting/src/review_api.js`). What follows is how the page uses it; if the two ever differ, that file wins. All
+request and answer shapes the page relies on are in the `API` object at the top of `review.js`.
 
-| Call | Request | Answer the page expects |
+Same origin, relative to the page: `./api/notes`. Every call, of any method, carries `Authorization: Bearer <key>`;
+without it the server answers 401.
+
+| Call | Request | Answer |
 |---|---|---|
-| List | `GET ./api/notes` | `200 {"records": [record, ...]}`. Records with `deleted: true` or a `deleted_at` are ignored |
-| Save (create or update, by `id`) | `POST ./api/notes` with body `{"record": record}` | `200 {"record": record}` (the stored record; extra server fields are kept) |
-| Delete | `DELETE ./api/notes/<id>` (id URL-encoded) | any 2xx; the body is not read. The server may keep the record marked deleted |
+| List | `GET ./api/notes` | `200 {"records": [record, ...]}`, live records only |
+| Save (create or update, by `id`) | `POST ./api/notes`, body: the record itself, `Content-Type: application/json` | `200 {"record": record}`, the record as stored |
+| Delete | `DELETE ./api/notes/<id>` (id URL-encoded, so `:` goes as `%3A`) | `204`; `404` if no live record has that id, which the page treats as already gone |
 
-Any other status: 401 or 403 means the key was refused; anything else, or no answer, means the server is down. In
-both cases the page falls back to the device for the rest of the visit.
+How the page handles the other answers:
+
+- **400** (and 413, 415, 507) on a save: the server refused this one record. The page shows "The server refused
+  this comment: <the server's reason>", keeps the record on the device (it stays in the list, can be edited and
+  sent again), and keeps using the server for everything else.
+- **401** or **403**: the key was refused; the page falls back to the device for the rest of the visit.
+- Anything else, or no answer: the server is not answering; same fallback.
+
+**Field rules.** The server takes only these fields and refuses anything else with 400. `cleanRec()` in `review.js`
+builds every record sent from exactly this list, so fields from older copies of the page (or a server's own) are
+dropped before sending, and older records kept on a device are mended on send:
+
+| Field | Rule |
+|---|---|
+| `id` | letters, digits, `_:.-`, up to 120 (required) |
+| `kind` | `comment` or `verdict` (required) |
+| `match_key` | letters, digits, `_`, up to 64 (required) |
+| `video` | file name or null |
+| `stretch` | integer or null |
+| `stretch_frames` | `"<f0>-<f1>"` or null |
+| `stretch_robot` | text up to 120, or null |
+| `verdict` | `bumper`, `visual`, `both_wrong`, `unsure`, or null |
+| `text` | string up to 4,000 characters, never null (verdicts send `""`); no control characters but tab and newline |
+| `time_s` | number or null |
+| `frame` | integer or null |
+| `created`, `updated` | UTC time like `2026-12-19T13:00:00.000Z` |
+
+The comment box stops at 4,000 characters and shows a count from 3,500. A record over 4,000 characters (only possible
+from an older copy of the page) is never cut: it stays on the device with a notice until it is shortened with Edit.
 
 A record:
 
@@ -114,7 +146,8 @@ A record:
 
 ## Reading the comments back (Claude sessions)
 
-- From the site's notes API: list it with the key (the deploy side's notes say where the records are stored).
+- From the site's notes API: `python3 hosting/review_comments.py list` (`--match <key>`, `--all`, `--json`); it
+  reads the key itself and never prints it. See `hosting/README.md`.
 - From the owner: "Copy all as text" gives one block per match ("match key · real/simulated · event, match ·
   video", then each comment with its time, frame and stretch, then the verdicts); "Download as JSON" gives
   `{"exported": …, "records": [ … ]}` with the records above.
