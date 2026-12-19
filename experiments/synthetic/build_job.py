@@ -456,11 +456,14 @@ def main():
                          "value re-deals those chances and nothing else: a yardstick for how much the totals move by chance")
     ap.add_argument("--no-contact", action="store_true", help="draw the tracks as they are, even where robots overlap each other or a structure")
     ap.add_argument("--flat", action="store_true", help="keep robots flat on the floor (no ride over the bumps)")
-    ap.add_argument("--fuel-floor", default="bumps", choices=["bumps", "flat"],
-                    help="bumps (default since 19 Dec 2026): fuel on the floor and launched fuel stand on, roll over and "
-                         "bounce off the bumps as drawn (field_model.ball_rest_height); balls do not rest on the slopes. "
+    ap.add_argument("--fuel-floor", default="field", choices=["field", "bumps", "flat"],
+                    help="field (default since the second change of 19 Dec 2026): as bumps, and the balls also stop against the trench bases, "
+                         "the tower uprights and the alliance wall's faces, and roll onto or rest against the depots' "
+                         "tubes and the tower bases' plates (field_model.FieldSurface, ball_walls, flight_solids). "
+                         "bumps (the default from 19 Dec 2026, commit a197189): fuel on the floor and launched fuel stand "
+                         "on, roll over and bounce off the bumps as drawn; other parts not met; rebuilds such a job exactly. "
                          "flat: the behaviour before, floor fuel on flat carpet height wherever it lies (sunk into the "
-                         "bumps), which rebuilds a job made before that date exactly")
+                         "bumps), which rebuilds a job made before 19 Dec 2026 exactly")
     ap.add_argument("--layout", default="auto", choices=["auto", *BC.LAYOUTS],
                     help="the broadcast's screen layout (broadcast.LAYOUTS). auto: by the match's event (the 2026 "
                          "Championship's divisions and Einstein have their own; everything else is Ontario's). A layout "
@@ -576,8 +579,14 @@ def main():
     # ---- balls
     gone_at, ball_tracks, fuel_truth, scoring = None, None, None, None
     # the floor the fuel stands on: the bumps as drawn (field_model), or the flat carpet of jobs built before 19 Dec 2026
-    surf = FM.BallSurface(BALL_R) if a.fuel_floor == "bumps" and a.field == "v2" else None
+    # (field, from the second change of 19 Dec 2026: the bumps and the field's other parts, the trench bases, depots, towers and wall faces)
+    surf = None
+    if a.field == "v2" and a.fuel_floor == "bumps":
+        surf = FM.BallSurface(BALL_R)
+    elif a.field == "v2" and a.fuel_floor == "field":
+        surf = FM.FieldSurface(BALL_R)
     fs_kw = dict(surface=surf) if surf is not None else {}
+    ss_kw = dict(fs_kw, solids=FM.flight_solids()) if a.fuel_floor == "field" and surf is not None else fs_kw
     fseed = a.seed if a.fuel_seed is None else a.fuel_seed
     if a.field == "v2":
         # Fuel starts as staged, then fuel_sim pushes it around under the robots' real tracks from the start of the
@@ -588,6 +597,8 @@ def main():
         # before these frames is where it ended up; each ball that comes to roll on the floor joins the floor fuel.
         hub_list = [(G.HUB_BLUE[0], G.HUB_BLUE[1], 1.0), (G.HUB_RED[0], G.HUB_RED[1], -1.0)]
         hubs = [(hx - G.HUB_SIZE / 2, hy - G.HUB_SIZE / 2, hx + G.HUB_SIZE / 2, hy + G.HUB_SIZE / 2) for hx, hy in (G.HUB_BLUE, G.HUB_RED)]
+        if a.fuel_floor == "field":                   # what else stops a ball on the floor (field_model.ball_walls)
+            hubs = hubs + FM.ball_walls()
         rb = {slot: dict(x=tracks[slot][0], y=tracks[slot][1], yaw=tracks[slot][2], outer=robots[slot]["outer"]) for slot in robots}
         lf = fr["launches"]["fields"]
         real_shots = []                                   # (shot, info) for each usable launch of the real match
@@ -599,7 +610,7 @@ def main():
 
         def fly(pairs):
             shots_, info_ = [p_[0] for p_ in pairs], [dict(p_[1]) for p_ in pairs]
-            spos_, sstate_, sev_ = SS.simulate(shots_, hub_list, (L, W), fps, f0t, f_end, BALL_R, seed=a.seed, **fs_kw)
+            spos_, sstate_, sev_ = SS.simulate(shots_, hub_list, (L, W), fps, f0t, f_end, BALL_R, seed=a.seed, **ss_kw)
             for info, e in zip(info_, sev_):
                 info.update({k: e[k] for k in KEEP if k in e})
             return shots_, info_, spos_, sstate_, sev_, [(e["handoff_frame"], *e["handoff"]) if "handoff" in e else None for e in sev_[:len(shots_)]]
@@ -704,6 +715,10 @@ def main():
             print(f"fuel on the bumps: {int(up.any(0).sum())} floor balls ride a bump at some point ({int(up.any(0)[:n_fl].sum())} "
                   f"of the staged ones), {int(up.sum())} ball-frames off the carpet, highest centre "
                   f"{float(zz[ii_].max()) / IN:.2f} in")
+            if a.fuel_floor == "field":
+                onb = up & FM.near_bump(xy[ii_][..., 0], xy[ii_][..., 1], BALL_R)
+                print(f"fuel on the field's other parts: {int((up & ~onb).any(0).sum())} floor balls on or against a depot "
+                      f"tube or a tower plate at some point, {int((up & ~onb).sum())} ball-frames")
     else:
         fl = floor_balls(rng)
     fl_at, fl_info = {}, {}                           # per launched ball: frame -> (xyz, state) or None
@@ -824,7 +839,7 @@ def main():
                   | {"ball": [1, 1, 1], "tag": [0.5, 0.5, 0.5]},     # tags: so finish.py can redraw them where they show
     )
     if surf is not None:                  # fuel on the bumps as drawn (absent: a job of the flat-floor fuel)
-        job["fuel_floor"] = "bumps"
+        job["fuel_floor"] = a.fuel_floor
     if overlay and overlay.get("read"):   # fill the gaps in the real bar's clock (clock_fill.py); gap-free jobs unchanged
         if (cf := CF.fill(job)) and cf.get("gaps"):
             overlay["clock_fill"] = cf
@@ -873,6 +888,10 @@ def main():
     if surf is not None:
         truth["fuel_floor"] = ("bumps: floor fuel and launched fuel stand on and roll over the bumps as drawn; a ball's "
                                "xyz is its centre (on a bump, above the bump's surface, not the carpet)")
+        if a.fuel_floor == "field":
+            truth["fuel_floor"] = ("field: floor fuel and launched fuel stand on and roll over the bumps, the depots' tubes "
+                                   "and the tower bases' plates as drawn, and stop against the trench bases, the tower "
+                                   "uprights and the wall faces; a ball's xyz is its centre (above whatever it rests on)")
     if scoring is not None:
         truth["note"] = ("robot positions from the real match's tracks, moved where needed so robots touch but do not overlap each other "
                          "or the structures; ride over the bumps simulated; headings, robot shapes and floor fuel invented. "

@@ -365,6 +365,20 @@ on a face. The ball tracks in `job.json`, `truth3d.json` and `floor_fuel.npz` no
 `ball_cut_check.py` measures every drawn ball against the bump, robots' bumpers and the field CAD. Notes, numbers and
 before/after pictures: `data/work/synth_20261212/bump_balls_20261219/NOTES.md`.
 
+**Fuel against the field's other parts (19 December 2026, `--fuel-floor field`, the default from then on).** The CAD
+check then found balls drawn inside the trench bases (a closed sheet-metal box on the carpet, 12 in wide, its roof 8.5
+to 19.8 in high; the bump's frame runs under it), the depots (a U of 3 x 1 in tube, top 1.12 in) and the tower base
+plates (0.20 in plate, 0.275 in rims and angle flanges, the uprights with their gussets). `field_model.py` now holds
+those parts as measured from FIRST's CAD (`trench_bases`, `ball_steps`, `ball_walls`, `flight_solids`,
+`FieldSurface`); `contact_sim.py` takes its trench-base rectangles from there too, so robots are unchanged. A floor ball
+stops against a trench base, an upright, the tower's lower plastic and the outpost panel; it rolls onto a depot tube
+or the tower plate only if fast enough (a 1.12 in step keeps 73 % of the speed, about 3 ft/s is needed to climb it;
+the 0.2 in plate needs about 1.5 ft/s), rests on them at the right height, and rolls back off a tube's edge. Flights
+bounce off the trench base's sloped roof, its riser, arm and tag mount, and the tower uprights. A ball resting
+against a hub's side is now handed to the floor (before it could stay a flight there for good). `--fuel-floor bumps`
+rebuilds a job made between the two changes byte for byte, `--fuel-floor flat` one made before both; `job.json` and
+`truth3d.json` record the mode as `fuel_floor`.
+
 ### Cycles on the PC's AMD card: working
 
 Asked for by the owner. AMD's HIP runtime now sits in the PC's home folder and stock Blender 4.5.9 uses it. No

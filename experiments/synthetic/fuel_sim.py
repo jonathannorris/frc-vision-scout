@@ -3,7 +3,7 @@
 Flat-floor, top-down physics made for looks and for exact truth, not for accuracy: balls are discs that roll with a
 constant slowing-down, bounce off each other, the guardrails, the alliance walls and the hubs, and are shoved out of
 the way by a robot's bumper outline. A ball met by the leading side of a moving robot is collected with a set chance
-(it leaves the floor for good). Trenches, towers and depots do not stop a ball, and fuel that robots launch
+(it leaves the floor for good). Trenches, towers and depots do not stop a ball (but see the last paragraph), and fuel that robots launch
 does not come back to the floor.
 
 The bumps (surface=, the default in build_job.py since 19 Dec 2026): a ball stands on field_model's bump surface, the
@@ -14,6 +14,12 @@ hold it; going up it slows and a slow ball rolls back. Climbing the 0.61 in lip 
 ball meeting a step of 0.21 of its radius). The bump's plastic is taken to roll more freely than carpet (0.35 m/s^2).
 Balls still meet each other as discs on the floor plan, so a ball beside one on a slope is kept a little further
 away than it need be, never closer. Without surface= every ball stays on the flat floor as before, number for number.
+
+The rest of the field (surface=field_model.FieldSurface and boxes=hubs + field_model.ball_walls(), build_job's
+--fuel-floor field, the default since the second change of 19 Dec 2026): the depots' 1 in tubes and the tower bases' 0.2 in plates are low
+parts a ball rolls onto or rests against, the same way as the bumps' lip (meeting an edge h high keeps 1 - (5/7) h / r
+of the speed: a ball needs about 2.6 ft/s to get over a depot tube); a flat raised top holds a ball still as the
+carpet does. The trench bases, the tower uprights and the alliance wall's faces stop a ball like the hubs do.
 """
 from __future__ import annotations
 
@@ -75,6 +81,7 @@ def _roll(P, V, alive, dt, surface):
         return
     h = dt / MICRO
     r = surface.r
+    steps = getattr(surface, "steps", False)    # FieldSurface: low parts too, and the speed kept depends on the edge
     for _ in range(MICRO):
         z0 = surface.height(P[j, 0], P[j, 1])
         gx, gy = surface.grad(P[j, 0], P[j, 1])
@@ -84,7 +91,11 @@ def _roll(P, V, alive, dt, surface):
         # rolling resistance; on the bump it never holds a ball still on a slope, however slight (the ridge is a
         # balance point a ball rolls off, as none is seen resting there in the real broadcasts)
         push = k * np.hypot(gx, gy)
-        dec = np.where(top, np.where(sp < 0.02, np.minimum(DECEL_BUMP, 0.5 * push), DECEL_BUMP), DECEL)
+        if steps:       # a flat raised top (a tube, the tower plate) holds a ball like the carpet: only slopes tip it
+            dec = np.where(top, np.where((sp < 0.02) & (push > 1e-3), np.minimum(DECEL_BUMP, 0.5 * push), DECEL_BUMP),
+                           DECEL)
+        else:
+            dec = np.where(top, np.where(sp < 0.02, np.minimum(DECEL_BUMP, 0.5 * push), DECEL_BUMP), DECEL)
         new = np.maximum(sp - dec * h, 0.0)
         V[j] *= np.where(sp > 0, new / np.maximum(sp, 1e-9), 0.0)[:, None]
         V[j, 0] -= k * gx * h
@@ -92,7 +103,10 @@ def _roll(P, V, alive, dt, surface):
         Pn = P[j] + V[j] * h
         z1 = surface.height(Pn[:, 0], Pn[:, 1])
         hit = ~top & (z1 > z0 + 1e-5)                               # from the carpet onto the lip's edge
-        V[j[hit]] *= LIP_KEEP
+        if steps:
+            V[j[hit]] *= surface.keep(Pn[hit, 0], Pn[hit, 1])[:, None]
+        else:
+            V[j[hit]] *= LIP_KEEP
         P[j] = P[j] + V[j] * h
 
 

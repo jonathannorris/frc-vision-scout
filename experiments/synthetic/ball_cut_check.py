@@ -432,6 +432,10 @@ def main():
                 nm = names[gg] if gg >= 0 else "?"
                 if nm.startswith("GE-26100") and not FM.near_bump(fp[kk, 0], fp[kk, 1], 0.0):
                     nm += " (its frame beyond the top's end, inside the trench base or hub)"
+                if nm.startswith("GE-26200"):
+                    in_base = any(abs(fp[kk, 0] - x_) < hx_ + R and abs(fp[kk, 1] - y_) < hy_ + R
+                                  for al_ in ("blue", "red") for x_, y_, hx_, hy_, _ in FM.trench_bases(al_))
+                    nm += " (base)" if in_base and fp[kk, 2] < FM.TRENCH_RISER[1] else " (riser, arm or tag mount)"
                 oth[(nm, src[kk])].append((cc, cc, f"{ids[kk]}", bool(mv[kk])))
         res["cad_parts"] = {f"{p_} <- {s_}": stats(v) for (p_, s_), v in sorted(oth.items())}
         res["cad_parts_note"] = ("exact distance from each ball's centre to FIRST's CAD mesh as drawn (the hub's aesthetic net "
