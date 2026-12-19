@@ -1378,6 +1378,70 @@ black or torn. The simulated scores run well below the real ones (Einstein's end
 to 573; Daly 331 to 258 against the real 290 to 383 at 0:04): the shot simulation, not the layout. All eight videos
 are on the share bucket and in `VIDEOS.md`.
 
+### First whole renders with the new ball physics (19 December)
+
+The owner's complaint was that balls clipped into the bumps; every video published until then shows it. Two matches
+were built again with the new floor fuel (`--fuel-floor field`, commit a70d31a: balls ride the bumps and stop against
+the trench bases, depots, towers and outpost; see "Fuel on the bumps" and "Fuel against the field's other parts" above)
+and rendered whole, with the same arguments as their published builds, so the robots drive exactly as before.
+`ball_cut_check.py` on both builds: 0 ball-frames inside any part of FIRST's field model (the published renders had
+71,787 and 68,090 inside a bump alone).
+
+| Job | Match, layout | Published as | Frames | Robot shots | Scored | Missed | Passes | Human-player throws (into a hub) | Render, build to last frame |
+|---|---|---|---|---|---|---|---|---|---|
+| `ham_qm47_v5` | 2026onham_qm47, McMaster, Ontario layout, gym | render 3 (`sim_2026onham_qm47_r3_*`) | 5,000 | 670 | 451 | 219 | 184 | 30 (20) | 47 min 25 s, six parts |
+| `dal_qm45_v6` | 2026dal_qm45, Daly division, championship layout | render 2 (`sim_2026dal_qm45_r2_*`) | 4,984 | 785 | 552 | 233 | 74 | 59 (40) | 1 h 52 min 58 s, five parts |
+
+Both on one rented RTX 4090 (EPYC 9474F host, $0.49 an hour with its disk), one after the other: Cycles on OptiX with
+the card in use and the processor not (the setup probe and every part's timing record say so), `vis_tick`, card memory
+at most 21.6 GB. Rented 2 h 46 min, $1.82 in all with traffic. Every picture (20,000 and 19,936) md5-checked against
+the machine's list; the tar pieces are on the NAS under `synthetic_20261212/batch24c_renders/<job>/w6_tars/`, the
+finished results under `.../render_match720/final/`, the jobs' small files under `batch24c_jobs/`. Daly took 8 min longer
+than its first render (1 h 45 min): 4.63 s against 4.38 s per part-frame for the field picture.
+
+Checked by Claude, not by a person: `bar_check.py` every 10th frame, every value right (McMaster 500 of 500 frames,
+team numbers 3,000 of 3,000; Daly 499 of 499, shift counter 424 of 424, team numbers 2,994 of 2,994; the clock never
+more than 1 s off the match's events); the black-ball scan (McMaster one hit in 5,000 frames, a ball inside a robot's
+hopper behind its dark side, not a black ball; Daly none); five moments of each with zoomed crops of the near bumps,
+trench bases, depots and towers; hubs lit and dark as the shifts say. Side by side with the old render on the same
+frames (8 s at a near bump): the old one shows flat yellow caps of balls sunk in the bump's faces, the new one whole
+balls on the faces that roll down to the foot. Still not right: balls do not stack, so the piles at a bump's foot,
+against a depot tube or along a wall are one layer deep and often a neat row; Einstein semifinal 5 and every other
+published match still have the old ball physics. Not checked: the pipeline on these renders, the field videos frame by
+frame, the clock once a second (only the bar check's reading of every 10th frame). Records, contact sheets and the two
+side-by-side clips: `data/work/synth_20261212/bump_balls_20261219/render/`.
+
+### An outside review of the whole setup (19 December)
+
+A second model (OpenAI's Codex, GPT-6.3-Astra at its xhigh effort) read all of this folder, the notes and the saved
+results, and compared single frames of four real broadcasts with our simulated ones (McMaster 47, Waterloo 10, Daly 45,
+Einstein semifinal 5). It rendered nothing and changed nothing. Its report and 33 real-against-simulated sheets are in
+`data/work/synth_20261212/codex_review_20261219/` (`REVIEW.md`, `sheets/`, the brief it was given in `BRIEF.md`; made
+from real broadcast frames, so they stay out of git). Its conclusion: the simulated matches are good for catching
+tracking failures after a code change, and not a fair test for choosing between the bumper reader and the visual
+matcher. Findings re-checked by Claude against the files, all of which hold and none of which is fixed yet:
+
+- **The simulation favours reading numbers.** Reads that agree with the final name, four matches: 1,777 on the real
+  exports, 3,693 on the simulated ones (`identity_reads`); each of the 24 teams has more in simulation.
+- **Robot bodies are mostly generic.** `robot_kit.py` has nine named profiles; in these four matches only 5409 and
+  11227 use one. The other 22 are generic kits with the same upright lettering on all four sides.
+- **The ID mask treats clear panels as solid.** Every CAD part gets `id_none` in the ID pass (`baku_render.js`,
+  `setPass`), so a bumper number readable through the rail panel is marked hidden (Einstein frame 0, 3506 and 6329).
+  The hidden-or-visible bands of the reader-against-matcher scoring rest on this mask.
+- **Aiming skill repeats by slot.** `shot_plan.profiles` deals the six aiming spreads by slot order from the seed, and
+  every job used seed 1: blue slot 3 is always the best shooter and red slot 1 the worst.
+- **Scoring truth at the edges.** Robots can launch fuel they never held (`launched_more_than_held`: 8 for 1727 in
+  `dal_qm45_v4`, 6 for 5031 in `bar_qm46_v1`), and `f_end = max(src) + 1` can credit a ball one frame after the video.
+- **The machine-release check ignores a failed merge.** `finalize.sh` of the fifth and sixth waves prints `DESTROY-OK`
+  without using the merge's exit status. The runs so far had complete frame counts.
+
+Reported and not re-checked: the two lower hub views at Ontario events are off by up to 191 pixels (a borrowed fit)
+while the main view is within 3.5 pixels at shared field markers; leaving North Bay 2 and Ontario Science 60 out of the
+twelve-match comparison reverses its result; one lighting setup for every venue (Daly's real carpet much darker,
+Einstein's balls brighter, our carpet grain 2 to 8 times too strong); no people at the near rail; Einstein's simulated
+match counts 448 balls where the real one had 1,259; `finish.py` would let a missing picture shift the video against
+the truth without an error; score-bar targets are copied from the real bar.
+
 ### The recorded data drawn on a real match video (14 December)
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the provincial
