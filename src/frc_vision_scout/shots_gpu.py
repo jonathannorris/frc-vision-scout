@@ -62,8 +62,11 @@ class _Morph:
         return self.F.max_pool2d(y, 3, stride=1)[:, 0]
 
 
-def detect_blobs_gpu(match_id: str, f_start: int, f_stop: int, progress: int = 0, device: str = "cuda"):
-    """Same output as shots_detect.detect_blobs (frame, [(u, v, area, w, h), ...]), computed on a torch device."""
+def detect_blobs_gpu(match_id: str, f_start: int, f_stop: int, progress: int = 0, device: str = "cuda",
+                     amax: int | None = None):
+    """Same output as shots_detect.detect_blobs (frame, [(u, v, area, w, h), ...]), computed on a torch device.
+    amax: largest blob area in px (None = shots_detect.area_max(match_id))."""
+    amax = SD.area_max(match_id) if amax is None else amax
     import torch
     dev = torch.device(device)
     mo = _Morph(torch)
@@ -117,13 +120,13 @@ def detect_blobs_gpu(match_id: str, f_start: int, f_stop: int, progress: int = 0
                 ci = all_idx[SD.H + k]
                 if ci < f_start:
                     continue
-                yield ci, _components(out[k])
+                yield ci, _components(out[k], amax)
                 if progress and ci % progress == 0:
                     print(f"  blobs: frame {ci}", flush=True)
         hist = allm[-(W - 1):]
         hist_idx = all_idx[-(W - 1):]
 
 
-def _components(mv: np.ndarray):
+def _components(mv: np.ndarray, amax: int | None = None):
     n, lab, st, cen = cv2.connectedComponentsWithStats(mv, connectivity=8)
-    return SD.components_list(st, cen, SD.area_max())
+    return SD.components_list(st, cen, SD.area_max() if amax is None else amax)
