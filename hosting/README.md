@@ -89,6 +89,10 @@ python3 hosting/sync.py               # check, then upload new and changed files
 python3 hosting/sync.py --verify      # same, then fetch every file through the site and compare with data/dashboard
 ```
 
+- **The data lives on the external disk.** Since 2026-12-18 `data/dashboard` (and `data/tba`) is a link to
+  `/Volumes/2TB/frc-match-tracker-data/`. Before any sync, check the disk is mounted (`mount | grep /Volumes/2TB`).
+  With it unplugged the folder looks missing, not empty, and `sync.py` stops with "index.json missing"; never re-run
+  the exporter or `add_event.py` to "fix" that.
 - Only `data/dashboard/**/*.json` and the robot photos `data/dashboard/library/<event>/<team>/*.jpg` are uploaded.
   The Worker serves a `.jpg` only at that depth under `library/`; a `.jpg` anywhere else is refused (404).
 - **Photos.** Each one must be a plain JPEG with no metadata block (no EXIF, comment or other text); one that is not
