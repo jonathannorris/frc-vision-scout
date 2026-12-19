@@ -1161,8 +1161,9 @@ class Runner(MatcherFirstMixin):
         self.stages = STAGES_MF if self.mf else (STAGES_ID if self.id_on else STAGES)
         if self.mf:
             self.mf_init()
-        from .identity_match import reader_allowed
+        from .identity_match import combined_mode, reader_allowed
         self.mo = self.mf and not reader_allowed()   # matcher_only (experiment 56): the reader is never called
+        self.cb = self.mf and combined_mode()   # combined (experiment 71): the reader always runs, the track uses both
         if a.until and a.until not in self.stages:
             raise SystemExit(f"--until {a.until}: that stage only exists with --identity"
                              + (" --identity-mode matcher_first" if a.until in MATCHER_STAGES else ""))
@@ -1713,7 +1714,7 @@ class Runner(MatcherFirstMixin):
                     fut = (det.submit(task_detect, m, self.a.detect_stop) if gk == "detect" else
                            det.submit(task_identify_end, m) if gk == "identify_end" else
                            det.submit(task_match, m) if gk == "match" else
-                           det.submit(task_identify, m, IDENTIFY_OVER) if self.mf else
+                           det.submit(task_identify, m, IDENTIFY_OVER) if self.mf and not self.cb else
                            det.submit(task_identify, m))
                     running[fut] = (gk, m)
                     self.log(f"{m}: {gk} started")
@@ -1922,8 +1923,9 @@ def collect_info(m: str, st: dict) -> None:
             idn.pop("auto_reads", None)   # an auto_reads.json there is from an earlier reader run, not used now
         mfi = info.get("matcher_first") or {}
         mr = read_json(od / "match_reads.json") or {}
-        idn["mode"] = "matcher_first"
-        idn["matcher_mode"] = mfi.get("mode", "matcher_first")   # matcher_first | matcher_only (experiment 56)
+        # combined (experiment 71) keeps the reader's verdict: its mode is not "matcher_first"
+        idn["mode"] = "combined" if mfi.get("mode") == "combined" else "matcher_first"
+        idn["matcher_mode"] = mfi.get("mode", "matcher_first")   # matcher_first | matcher_only (exp. 56) | combined
         idn["matcher_reads"] = mr.get("n_reads")
         for k in ("rule", "library", "seed_index", "library_update"):
             if k in mfi:

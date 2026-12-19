@@ -25,7 +25,7 @@ answers as reads; auto_reads.json stays the reader's own file).
 The decision functions (stretch_scores, joint, decide_match, pseudo_reads, stretch_labels, map_to_tracks) and the rule
 are experiment 28's d28.py, unchanged; the rule's thresholds are the ones frozen before experiment 28's runs.
 Settings (environment; defaults = experiment 28):
-  FRC_IDENTITY_MODE          reader (default) | matcher_first
+  FRC_IDENTITY_MODE          reader (default) | matcher_first | matcher_only | combined (identity_combine.py)
   FRC_MATCHER_MODEL          folder of a trained matcher run (config.json + checkpoint); required in matcher_first
   FRC_MATCHER_CKPT           checkpoint file in that folder (default: config.json "ckpt", else the step experiment 28
                              chose for the two known runs, KNOWN_CKPT)
@@ -56,7 +56,7 @@ import pandas as pd
 from . import config as cfg
 
 MODE_ENV = "FRC_IDENTITY_MODE"
-MODES = ("reader", "matcher_first", "matcher_only")
+MODES = ("reader", "matcher_first", "matcher_only", "combined")
 FPS = 30
 PERMS = list(itertools.permutations(range(3)))
 MATCH_READS_FILE = "match_reads.json"
@@ -70,9 +70,10 @@ TRACK_COPY = ("tracks.csv", "identities.json", "identity.json", "robot_summary.c
 
 
 def identity_mode() -> str:
-    """FRC_IDENTITY_MODE: reader (default, also when unset or empty), matcher_first, or matcher_only (experiment 56: the
-    matcher-first chain with the reader never called; for comparing the two naming methods); anything else is an
-    error."""
+    """FRC_IDENTITY_MODE: reader (default, also when unset or empty), matcher_first, matcher_only (experiment 56: the
+    matcher-first chain with the reader never called; for comparing the two naming methods) or combined (experiment
+    71: the reader on every match, the matcher's steps as well, and the final tracker pass uses both by
+    identity_combine.py's rule); anything else is an error."""
     v = os.environ.get(MODE_ENV, "").strip().lower().replace("-", "_")
     if not v:
         return "reader"
@@ -82,8 +83,13 @@ def identity_mode() -> str:
 
 
 def matcher_chain() -> bool:
-    """The matcher's chain of steps runs: matcher_first or matcher_only."""
-    return identity_mode() in ("matcher_first", "matcher_only")
+    """The matcher's chain of steps runs: matcher_first, matcher_only or combined."""
+    return identity_mode() in ("matcher_first", "matcher_only", "combined")
+
+
+def combined_mode() -> bool:
+    """FRC_IDENTITY_MODE=combined (experiment 71): the reader always runs and the final track merges both."""
+    return identity_mode() == "combined"
 
 
 def reader_allowed() -> bool:
