@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bumper vs visual review</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="description" content="Go through the bumper reader against visual matcher comparison videos one match at a time: slow playback, frame steps, zoom, jump to each disagreement, and comments per match.">
+<style>
+/* Settings for where comments are kept, and the API shapes, are at the top of review.js. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f3f4f6,#0e1014);--card:light-dark(#ffffff,#171a21);--ink:light-dark(#14171c,#eceef2);
+  --mute:light-dark(#5b6270,#a3aab6);--line:light-dark(#d9dce2,#2a2f3a);--btn:light-dark(#eef0f3,#222733);
+  --btn2:light-dark(#e2e5ea,#2c3240);--acc:light-dark(#c4148f,#ff4fd2);--acc-bg:light-dark(#fbe3f3,#3a1431);
+  --red:light-dark(#c8102e,#ff6b7d);--blue:light-dark(#0b5cc0,#6aa8ff);--good:light-dark(#137a3a,#5fd68a);
+  --bad:light-dark(#b42318,#ff7a6e);--warn:light-dark(#8a5a00,#ffcc4d)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;
+  padding:0 0 env(safe-area-inset-bottom,0)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;border:1px solid var(--line);background:var(--btn);border-radius:10px;padding:0 10px;cursor:pointer;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:active{background:var(--btn2)}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+select{min-height:44px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:0 8px;font-size:16px;max-width:100%}
+textarea{width:100%;min-height:88px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px}
+label{display:inline-flex;gap:8px;align-items:center;min-height:44px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
+a{color:var(--acc)}
+h1{font-size:18px;line-height:1.2;margin:0}
+h2{font-size:17px;margin:0 0 8px}
+.wrap{max-width:1100px;margin:0 auto}
+.gut{padding-left:max(12px,env(safe-area-inset-left,0px));padding-right:max(12px,env(safe-area-inset-right,0px))}
+.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.top .wrap{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center;padding-block:6px}
+.top button{padding:0;font-size:20px}
+.ttl{text-align:center}
+.ttl small{display:block;color:var(--mute);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ttl h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kind{display:inline-block;font-size:13px;font-weight:600;border-radius:6px;padding:0 6px;margin-right:4px;vertical-align:1px}
+.kind.real{background:var(--btn2)}.kind.sim{background:var(--acc-bg);color:var(--acc)}
+/* player */
+.player{background:var(--card);padding-bottom:8px}
+.stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;overflow:hidden;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.stage.zoomed{touch-action:none;cursor:grab}
+.zoomer{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0;will-change:transform}
+.zoomer video{display:block;width:100%;height:100%;background:#000;pointer-events:none}
+.badge{position:absolute;right:6px;top:6px;display:flex;gap:6px;z-index:2}
+.badge button{min-height:44px;min-width:44px;background:rgba(0,0,0,.6);color:#fff;border-color:rgba(255,255,255,.3);font-size:14px}
+.msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;background:rgba(0,0,0,.65);padding:6px 12px;
+  border-radius:8px;font-size:15px;text-align:center;max-width:90%}
+.msg:empty{display:none}
+.bar{position:relative;height:44px;margin:0 12px;touch-action:none;cursor:pointer}
+.track{position:absolute;left:0;right:0;top:14px;height:16px;background:var(--btn2);border-radius:4px;overflow:hidden}
+.played{position:absolute;left:0;top:0;bottom:0;background:light-dark(#b9c0cc,#454d5e)}
+.mk{position:absolute;top:0;bottom:0;min-width:3px;background:var(--acc);opacity:.8}
+.mk.sel{opacity:1;box-shadow:0 0 0 2px var(--ink) inset}
+.head{position:absolute;top:8px;width:4px;height:28px;margin-left:-2px;background:var(--ink);border-radius:2px;pointer-events:none}
+.read{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:0 12px 6px;font-variant-numeric:tabular-nums}
+.read b{font-size:18px}
+.read .now{color:var(--acc);font-weight:600}
+.ctl{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;padding:0 8px 6px}
+.ctl button{padding:0;font-size:15px;font-variant-numeric:tabular-nums}
+.ctl svg{width:20px;height:20px;vertical-align:middle;fill:currentColor}
+.spd{display:grid;grid-template-columns:auto repeat(5,minmax(0,1fr));gap:4px;padding:0 8px 6px;align-items:center}
+.spd span{font-size:14px;color:var(--mute);padding-right:2px}
+.spd button{padding:0;font-size:15px}
+.dis{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;gap:4px;padding:0 8px 6px;align-items:center}
+.dis .pos{font-size:14px;color:var(--mute);text-align:center;padding:0 4px;font-variant-numeric:tabular-nums}
+.vbox{margin:0 8px;border:1px solid var(--line);border-radius:10px;padding:8px}
+.vbox p{margin:0 0 6px;font-size:15px}
+.vbox .vb{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.vbox .vb button{padding:0 2px;font-size:14px}
+.vbox.none p{margin:0;color:var(--mute)}
+/* big view: the browser's full screen, or a fixed full-window view where that is missing (iPhone) */
+.player:fullscreen,body.big .player{position:fixed;inset:0;z-index:20;overflow:auto;display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
+.player:fullscreen .stage,body.big .player .stage{aspect-ratio:auto;flex:1 1 auto;min-height:45vh}
+body.big{overflow:hidden}
+@media (orientation:landscape){
+  .player:fullscreen,body.big .player{display:grid;grid-template-columns:minmax(0,1fr) 260px;grid-template-rows:minmax(0,1fr);
+    align-items:start;overflow:hidden}
+  .player:fullscreen .stage,body.big .player .stage{grid-row:1;grid-column:1;height:100%;min-height:0}
+  .player:fullscreen .side,body.big .player .side{grid-row:1;grid-column:2;height:100%;overflow:auto;padding-top:6px}
+  .player:fullscreen .ctl,body.big .player .ctl{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .player:fullscreen .spd,body.big .player .spd{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .player:fullscreen .spd span,body.big .player .spd span{display:none}
+  .player:fullscreen .dis,body.big .player .dis{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .player:fullscreen .dis .pos,body.big .player .dis .pos{grid-column:1/3;grid-row:2}
+  .player:fullscreen #loop,body.big .player #loop{grid-column:1/3}
+  .player:fullscreen .vbox .vb,body.big .player .vbox .vb{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+/* sections */
+section.card{background:var(--card);margin-top:10px;padding-block:12px}
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 16px;margin-bottom:8px}
+.fig b{display:block;font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
+.fig span{font-size:14px;color:var(--mute)}
+.bars{display:grid;gap:4px;margin:4px 0 8px}
+.brow{display:grid;grid-template-columns:5.5em minmax(0,1fr) 4.5em;gap:8px;align-items:center;font-size:14px}
+.brow i{display:block;height:12px;border-radius:3px;background:var(--bad)}
+.brow em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.nav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center}
+.nav select{width:100%}
+details{margin-top:8px}
+summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--acc);font-weight:600}
+.filt{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.muted{color:var(--mute);font-size:14px}
+.empty{padding:14px;border:1px dashed var(--line);border-radius:10px;color:var(--mute)}
+ol.st{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+ol.st li{border:1px solid var(--line);border-left:5px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer}
+ol.st li.on{border-left-color:var(--acc);background:var(--acc-bg)}
+ol.st li.sel{outline:2px solid var(--acc)}
+.l1{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-variant-numeric:tabular-nums}
+.l1 .k{font-weight:700;color:var(--acc)}
+.al{font-size:14px;font-weight:600;border-radius:5px;padding:0 5px}
+.al.red{color:#fff;background:var(--red)}.al.blue{color:#fff;background:var(--blue)}
+.l2{margin-top:2px}
+.l2 b{font-variant-numeric:tabular-nums}
+.out{font-size:14px;font-weight:600}
+.out.bumper{color:var(--good)}.out.visual{color:var(--good)}.out.neither{color:var(--bad)}.out.cannot_tell{color:var(--mute)}
+.note{font-size:14px;color:var(--mute);margin-top:2px}
+.mine{font-size:14px;font-weight:600;color:var(--acc)}
+.cform{display:grid;gap:6px}
+.crow{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.crow select{flex:1 1 180px}
+ul.cl{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+ul.cl li{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+ul.cl .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px;color:var(--mute)}
+ul.cl .meta button{min-height:44px;font-size:14px}
+ul.cl .txt{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+ul.cl .act{display:flex;gap:6px}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.notice{background:light-dark(#fff4d6,#3a2e0a);color:light-dark(#5a3d00,#ffe3a0);font-size:14px;padding-block:6px;border-bottom:1px solid var(--line)}
+.notice button{min-height:44px;font-size:14px;margin-left:6px}
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;
+  background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:15px;max-width:90vw;opacity:0;
+  transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+.copybox{width:100%;min-height:160px;font-size:14px;margin-top:8px}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+@media (min-width:900px){
+  .cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;align-items:start}
+  .cols>div>section.card:first-child{margin-top:10px}
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap gut">
+  <button id="prevM" aria-label="Previous match" title="Previous match ( [ )">&#8249;</button>
+  <div class="ttl"><small id="sub">Bumper reader vs visual matcher</small><h1 id="ttl">Loading matches…</h1></div>
+  <button id="nextM" aria-label="Next match" title="Next match ( ] )">&#8250;</button>
+</div></header>
+<div class="notice gut" id="notice" role="status" hidden></div>
+
+<div class="wrap cols">
+<div>
+<div class="player" id="player">
+  <div class="stage" id="stage" aria-label="Match video. Pinch or double-tap to zoom, drag to move when zoomed.">
+    <div class="zoomer" id="zoomer"><video id="v" playsinline webkit-playsinline preload="metadata"></video></div>
+    <div class="badge"><button id="zreset" hidden aria-label="Reset zoom">1×</button><button id="big" aria-label="Full screen">Full</button></div>
+    <div class="msg" id="msg"></div>
+  </div>
+  <div class="side">
+  <div class="bar" id="bar" data-noswipe role="slider" aria-label="Video position" tabindex="0">
+    <div class="track"><div class="played" id="played"></div><div id="marks"></div></div><div class="head" id="head"></div>
+  </div>
+  <div class="read"><span><b id="tread">0:00.00</b> <span class="muted" id="tdur"></span></span>
+    <span>frame <b id="fread">0</b> <span class="muted" id="fdur"></span></span><span class="now" id="actv"></span></div>
+  <div class="ctl">
+    <button id="b5" title="Back 5 s (shift + left)">&minus;5s</button>
+    <button id="b1" title="Back 1 s (left)">&minus;1s</button>
+    <button id="bf" title="Back one frame ( , )" aria-label="Back one frame">&minus;1f</button>
+    <button id="play" aria-label="Play" title="Play or pause (space)"><svg viewBox="0 0 20 20" id="ico"><path d="M5 3l12 7-12 7z"/></svg></button>
+    <button id="ff" title="Forward one frame ( . )" aria-label="Forward one frame">+1f</button>
+    <button id="f1" title="Forward 1 s (right)">+1s</button>
+    <button id="f5" title="Forward 5 s (shift + right)">+5s</button>
+  </div>
+  <div class="spd" id="spd"><span>Speed</span></div>
+  <div class="dis">
+    <button id="prevD" title="Previous disagreement (p)">&#8249; Prev</button>
+    <span class="pos" id="dpos"></span>
+    <button id="nextD" title="Next disagreement (n)">Next &#8250;</button>
+    <button id="loop" aria-pressed="false" title="Loop over the chosen stretch (l)">Loop</button>
+  </div>
+  <div class="vbox" id="vbox"></div>
+  </div>
+</div>
+
+<section class="card gut" id="info">
+  <div class="sum" id="sum"></div>
+  <div id="bars"></div>
+  <div class="nav">
+    <button id="prevM2">&#8249; Match</button>
+    <select id="pick" aria-label="Choose a match"></select>
+    <button id="nextM2">Match &#8250;</button>
+  </div>
+  <details id="fdet"><summary>Sort and filter matches</summary>
+    <div class="filt">
+      <label for="sort">Order</label><select id="sort"><option value="event">Event order</option><option value="most">Most disagreement first</option></select>
+      <label for="kindf">Show</label><select id="kindf"><option value="all">Real and simulated</option><option value="real">Real only</option><option value="sim">Simulated only</option></select>
+      <label><input type="checkbox" id="uncom"> Not yet commented</label>
+    </div>
+    <p class="muted" id="fcount"></p>
+  </details>
+  <p class="muted" id="vlink"></p>
+</section>
+</div>
+
+<div>
+<section class="card gut" id="lst">
+  <h2 id="lsth">Disagreements</h2>
+  <div id="stl"></div>
+</section>
+
+<section class="card gut" id="notes">
+  <h2>Comments on this match</h2>
+  <div class="cform">
+    <textarea id="ctext" placeholder="What do you see here?" aria-label="Comment"></textarea>
+    <div class="crow">
+      <label><input type="checkbox" id="ctime" checked> <span id="ctimel">At the current time</span></label>
+      <select id="cstr" aria-label="Tie to a disagreement"></select>
+    </div>
+    <div class="crow"><button id="csave">Save comment</button><button id="ccancel" hidden>Cancel edit</button><span class="muted" id="cstate"></span></div>
+  </div>
+  <ul class="cl" id="cl"></ul>
+  <h2 style="margin-top:16px">All comments</h2>
+  <p class="muted" id="store"></p>
+  <div class="tools"><button id="copy">Copy all as text</button><button id="dl">Download as JSON</button></div>
+  <textarea class="copybox" id="copybox" hidden readonly aria-label="All comments as text"></textarea>
+</section>
+</div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="./review.js"></script>
+</body>
+</html>
