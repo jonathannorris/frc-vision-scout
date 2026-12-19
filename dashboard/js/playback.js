@@ -665,23 +665,46 @@ export function pickHtml(meta, noTrack = new Set()) {
     `<button type="button" class="pick clear" data-pick="" title="Clear the selection (Esc)" aria-label="Clear the selection">✕</button>`;
 }
 
-// the live values of frame f (the score bar read from the video: ovAt; the fuel split estimate: allianceFuel)
+// The match's last frame (meta.match_window, match_window.py): the closing step's frame (match_time_v2), else the
+// window's last kept frame (match_time_v1, or v2 with no closing step); null with no window (not trimmed, or not
+// applied).
+export function matchLastFrame(meta) {
+  const w = meta && meta.match_window;
+  if (!w || w.applied === false) return null;
+  const c = w.closing && w.closing.frame;
+  return Number.isFinite(c) ? c : Number.isFinite(w.last_frame) ? w.last_frame : null;
+}
+const BAR_BLIND_S = 1.5; // match_window.py noteworthy(bar): blind_s over BAR_LIVE_GAP_S - 1, the bar not seen live
+
+// the live values of frame f (the score bar read from the video: ovAt; the fuel split estimate: allianceFuel).
+// From the match's last frame on (the last frame and the video after the buzzer) the scores, fuel and targets are
+// the match's final (meta.final; a missing value keeps the bar's): the bar can lag, or freeze before the buzzer
+// (2026onwat_qm10: 0:53 left), and may count the last balls only after it. When the bar was not seen live up to the
+// buzzer (meta.match_window.bar.blind_s), its frozen clock, shift and hub marks are not the buzzer's either: there
+// the clock reads 0:00, the last shift has 0:00 left and both hubs count (end game).
 export function liveAt(m, f) {
   const o = ovAt(m, f), live = ["auto", "transition", "teleop"].includes(o.phase);
+  const end = matchLastFrame(m.meta), w = m.meta && m.meta.match_window;
+  const over = end !== null && f >= end;
+  const fin = (over && m.meta.final) || {};
+  const val = (k) => (Number.isFinite(fin[k]) ? fin[k] : o[k]);
+  const blindEnd = over && w.match_end === end + 1 && w.bar && w.bar.blind_s > BAR_BLIND_S;
   // the shift's name and the time left in it are kept apart, so the strip can make the countdown stand out
   const inShift = o.phase === "teleop" && o.shift_num >= 1;
-  const shift = inShift ? `Shift ${o.shift_num}/${Number.isFinite(o.shift_total) ? o.shift_total : 6}` : "";
-  const shiftLeft = inShift ? fmtClock(o.shift_timer_s) : "";
+  const shifts = Number.isFinite(o.shift_total) ? o.shift_total : 6;
+  const shift = inShift ? `Shift ${blindEnd ? shifts : o.shift_num}/${shifts}` : "";
+  const shiftLeft = inShift ? (blindEnd ? "0:00" : fmtClock(o.shift_timer_s)) : "";
   const al = (a) => {
     const af = m.allianceFuel && m.allianceFuel[a];
     return {
-      score: fmtN(o[`${a}_score`]),
-      hub: !live ? "none" : o[`${a}_arrow`] === 1 ? "on" : "off", // "none": no hub state outside the match
-      fuel: fmtN(o[`${a}_fuel`]), target: fmtN(o[`${a}_fuel_target`]),
+      score: fmtN(val(`${a}_score`)),
+      hub: !live ? "none" : blindEnd || o[`${a}_arrow`] === 1 ? "on" : "off", // "none": no hub state outside the match
+      fuel: fmtN(val(`${a}_fuel`)), target: fmtN(val(`${a}_fuel_target`)),
       split: af && af.counter[f] >= 0 ? { robots: af.robots[f], hp: af.hp[f], unattr: af.unattr[f] } : null,
     };
   };
-  return { clock: fmtClock(o.timer_s), phase: PHASE_NAME[o.phase] || o.phase || "", shift, shiftLeft, red: al("red"), blue: al("blue") };
+  const clock = blindEnd && Number.isFinite(o.timer_s) ? "0:00" : fmtClock(o.timer_s);
+  return { clock, phase: PHASE_NAME[o.phase] || o.phase || "", shift, shiftLeft, red: al("red"), blue: al("blue") };
 }
 
 // one line: red score + hub mark | clock, period (and shift) | hub mark + blue score
