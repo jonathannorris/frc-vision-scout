@@ -8,10 +8,12 @@ and switches are in [pipeline.md](pipeline.md#automatic-team-identification); th
 ## Who checked what
 
 Most truth labels, eye checks, photo approvals and judge verdicts on this page were made by Claude agents from video
-frames. None of them is confirmed by the owner or by any person. Only two things were checked by a person:
+frames. None of them is confirmed by the owner or by any person. Only these were checked by a person:
 
 - one alliance's autonomous line-up in one match (`2026oncmp2_qm75`);
-- 38 robots labelled on the site's Robot Label Check page, where a vision model and the software disagreed.
+- 38 robots labelled on the site's Robot Label Check page, where a vision model and the software disagreed;
+- the owner's verdicts on review videos where the reader and the matcher disagreed (experiments 57 and 71), which
+  give the 49 judged stretches below.
 
 Those owner labels are used to score experiments; the pipeline does not use them.
 
@@ -25,7 +27,10 @@ a referee or a camera operator, the tracker can join the wrong pieces and the la
 
 ## What the live pipeline does today
 
-Every match on the site was named this way (rerun of all 727 matches finished 10 Dec 2026):
+Every match on the site was named this way (rerun of all 727 matches finished 10 Dec 2026), except the Ontario
+championship's 222 matches, which are named by the reader and the matcher together since 19 Dec 2026
+([combined naming](#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026)). New
+runs with `--identity` use combined naming by default. The reader's part, which runs on every match either way:
 
 ```mermaid
 flowchart TD
@@ -621,8 +626,8 @@ other matches. Experiments 28 and 41 ran a test harness under `data/work`; exper
 ### Matcher first in the package (experiment 44, 14 Dec 2026)
 
 `batch run --identity --identity-mode matcher_first` (or `FRC_IDENTITY_MODE=matcher_first`) runs the method above
-inside the batch runner. It is **off by default**: without it the batch reads every match as before. How to run it,
-its stages, files and settings: [pipeline.md](pipeline.md#matcher-first-reader-as-fallback---identity-mode-matcher_first-off-by-default).
+inside the batch runner. It is chosen by name only: the default since 19 Dec 2026 is combined naming (below). How to
+run it, its stages, files and settings: [pipeline.md](pipeline.md#matcher-first-reader-as-fallback---identity-mode-matcher_first).
 
 What is the same as the harness: the matcher pass, the decision, the rule and its thresholds (frozen in experiment
 28), the own-photo rules of the library, the GPU order, and the reader settings on fallback matches (its end views
@@ -648,6 +653,72 @@ Not built yet: the `library embed` command that embeds the published photo libra
 library is still experiment 22's), a single-match `frc-vision-scout match` command, and re-using the first tracker
 pass's tracklets in the later passes (each pass still runs the whole tracker).
 
+## Combined naming: reader and matcher together (experiment 71, the default since 19 Dec 2026)
+
+The bumper reader runs on every match as before. The same-robot matcher also runs, on a tracker pass made without
+the reader's answers, and the final tracker pass uses both:
+
+- a piece of track that carries a confident bumper read keeps the reader's team;
+- a piece the reader did not read takes the matcher's team when the matcher names that one team over the whole
+  piece with slot margin 0.25 or more;
+- everything else is named as before (names carried along tracks, elimination, vote fill).
+
+A piece is one of the matcher's stretches: a robot's track between breaks (a gap of 0.5 s or more, or an alliance
+partner's box overlapping). A piece with a bumper read of another team on any part of it gives no names. A matcher
+name gives way to a bumper read of the same team at the same time. The no-show rule still decides from bumper reads
+only.
+
+Why 0.25: on experiment 56's 26 test matches the matcher's answer agreed with a confident bumper read on the same
+robot in 96.7 to 100% of robot-seconds from margin 0.25 up, against 75 to 93% between 0.10 and 0.20. The owner's
+judgments were not used to set it.
+
+What it measured on the Ontario championship (222 matches; judged by a Claude agent unless marked as the owner's):
+
+| Measure | Published names (reader) | Combined |
+|---|---|---|
+| Stretches the owner judged on review videos, right (of 49) | 25 | 43 |
+| Frames of the 38 robots the owner labelled, right | 46 of 73 | 52 of 71 |
+| Simulated matches, robot-seconds wrong of 11,822 | 25.1 | 20.7 (within noise) |
+
+It named no team twice and left no line-up team out. It costs about 36 s of process time per match at low load and
+about 48 s when the PC is shared. Those 222 matches are on the site with combined names. The other events are still
+named by the reader alone.
+
+**The default.** `batch run --identity` uses combined naming with nothing set. `--identity-mode reader` (or
+`FRC_IDENTITY_MODE=reader`) is the reader alone, file for file as before. Where the matcher cannot be used, a match is
+named by the reader alone and the reason is recorded, so a report can count those matches:
+
+- the matcher's files or torch are missing;
+- no graphics card;
+- a matcher step failed;
+- a single-match run with no matcher steps;
+- detection re-run after the matcher;
+- a team with no reference photo yet.
+
+The run never fails for these reasons. Where the reasons are written, and the default places of the matcher's
+files: [pipeline.md](pipeline.md#combined-naming-the-default-with---identity-since-19-dec-2026).
+
+A team with no reference photo is the case to watch on a new event: the matcher can then only name it by
+elimination. On the championship it would have hit one match (`2026oncmp1_qm9`, team 1360): the matcher named that
+team on several pieces with margins up to 0.54, with no photo of it. Such a match is named by the reader alone.
+
+### Name certainty grades
+
+Since 19 Dec 2026 every robot name gets a grade for each frame, from the evidence the pipeline has when it runs
+(`FRC_IDENTITY_CERTAINTY`, on by default). The classes, with the default bar:
+
+| State | Classes |
+|---|---|
+| Confirmed (`C`) | a: bumper read and matcher agree; b: two or more bumper reads; c: a strong matcher answer (3 or more answers over at least 1 s, margin 0.25 or more) |
+| Probable (`P`) | h: one bumper read; d: elimination; w: a weak matcher answer; v: vote fill; e: carried along the track with no evidence on this piece |
+| Unknown (`U`) | f: carried through a risky join with no evidence since; g: evidence in conflict; z: vote fill with no vote or a tie |
+
+Risky joins are the rule above ([which joins are risky](#which-joins-are-risky-11-dec-2026)). On the championship's
+combined names: 69.7% of named time confirmed, 21.6% probable, 8.7% unknown. On the bumper reads alone the
+published names were 41.5% confirmed and 34.8% unknown. The owner-checked items show confirmed time is less clean
+on hard stretches than the matcher-based estimate: 425 of 11,362 confirmed owner frames were wrong (3.7%), on items
+picked where the two methods disagree. A match named by the reader alone is graded on bumper reads only.
+
 ## Summary: live against experiment
 
 | Piece | Status |
@@ -658,5 +729,7 @@ pass's tracklets in the later passes (each pass still runs the whole tracker).
 | Vision-model line-ups at match start | Experiment |
 | Risky-join rule | Experiment |
 | Robot photo library | Built and shown on the site's training page; used only by experiments |
-| Same-robot matcher | Experiment, four rounds finished 12 Dec 2026; not in the pipeline |
-| Matcher first, reader as fallback | In the package behind `--identity-mode matcher_first`, off by default (14 Dec 2026); the site is still read with the reader |
+| Same-robot matcher | Four rounds finished 12 Dec 2026; in the pipeline through combined naming since 19 Dec 2026 |
+| Matcher first, reader as fallback | In the package behind `--identity-mode matcher_first` (14 Dec 2026); not used on the site |
+| Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; the Ontario championship's 222 matches on the site; the reader alone where the matcher cannot be used |
+| Name certainty grades | On by default since 19 Dec 2026; on the site for the Ontario championship |

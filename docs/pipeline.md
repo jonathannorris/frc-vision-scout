@@ -579,7 +579,9 @@ Measured on the batch PC (experiment 26), stage seconds per match (CPU-seconds i
 ## Automatic team identification
 
 Off by default in the code: without `FRC_IDENTITY_AUTO`, `tracks.csv`, `identities.json` and `robot_summary.csv`
-are byte-identical to the manual-reads path. Every match on the site was run with it on; see
+are byte-identical to the manual-reads path. With it on, robots are named by the reader and the matcher together
+(combined naming, the default since 19 Dec 2026; see
+[below](#combined-naming-the-default-with---identity-since-19-dec-2026)). Every match on the site was run with it on; see
 [identity.md](identity.md) for the method and its measured accuracy.
 
 ```sh
@@ -779,12 +781,84 @@ Measured on the batch PC (AMD RX 9070 XT, 16 GB of memory, experiment 37, the 18
   the tracker pass gives the same `tracks.csv` in a plain process and in one that has loaded the card and the
   detector (3 matches). Two GPU processes were not compared (stopped before any match finished).
 
-### Matcher first, reader as fallback (`--identity-mode matcher_first`, off by default)
+### Combined naming, the default with `--identity` (since 19 Dec 2026)
 
-With `--identity` the batch names robots with the bumper-number reader on every match. `--identity-mode
-matcher_first` (or `FRC_IDENTITY_MODE=matcher_first`) names them with the same-robot matcher instead and calls the
+With `--identity` (or `FRC_IDENTITY_AUTO=1`) robots are named by the bumper-number reader and the same-robot
+matcher together. Nothing needs to be set for this: `FRC_IDENTITY_MODE` unset or empty means `combined`. The rule
+and its evidence are in [identity.md](identity.md#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026).
+In short: a piece of track with a confident bumper read keeps the reader's team; a piece the reader did not read
+takes the matcher's team when the matcher names that one team over the whole piece with slot margin 0.25 or more;
+everything else is named as with the reader alone.
+
+```sh
+uv run python -m frc_vision_scout.batch run <event> --identity                          # combined (the default)
+uv run python -m frc_vision_scout.batch run <event> --identity --identity-mode reader   # the reader alone, as before
+```
+
+Stages of a match, after `detect`: `track_noreads` (the tracker with no automatic reads, where the matcher looks),
+`match` (GPU: the matcher on those tracks), `match_decide` (each stretch against the event's photo library, in
+schedule order), then `identify` (the reader, on every match) and `track` (the final tracker pass with both sets of
+answers). `track_matched` is recorded as `skipped`. After the final track the match's own photos go into the event's
+library. The added work costs about 36 s of process time per match at low load and about 48 s when the PC is shared.
+
+**The matcher's files.** The batch finds them in these places when the settings below are not given:
+
+| File | Default place |
+|---|---|
+| The trained matcher (`config.json`, `ckpt_step001000_raw.pt`, `gate_model.npz`) | `data/work/models/matcher/v2_a/` |
+| Earlier events' photos embedded with it (`library.csv`, `library.npz`) | `data/work/models/matcher/base_library/` |
+| The event photo store (written by the batch) | `data/work/library_match/` |
+
+These are model files outside the repository. `FRC_MATCHER_MODEL`, `FRC_MATCHER_CKPT`, `FRC_MATCHER_GATE`,
+`FRC_MATCHER_BASE_LIBRARY` and `FRC_MATCHER_LIBRARY` point elsewhere. The DINOv2 base weights must be in the
+local Hugging Face cache (`HF_HOME`); nothing is downloaded.
+
+**When the matcher cannot be used, the match is named by the reader alone.** The run does not fail and the names are
+the reader's, as with `--identity-mode reader`. The reason is written in three places, so a report can count matches
+that fell back and why:
+
+- `data/out/<match>/track_report.json` `pipeline_log.auto_reads.combine` (`fallback`, `fallback_code`);
+- `data/out/<match>/identity.json` `combined` (same fields);
+- `status.json` `stages.track.result.identity_fallback` (`code`, `reason`) after a batch run.
+
+| Code | When | What happens |
+|---|---|---|
+| `setup` | At the start of a batch: no matcher model or base library set or found in the default places, a missing checkpoint or gate, DINOv2 not in the cache, or torch not installed (a laptop without the identity extras, a machine without the model files) | The batch prints the reason once and runs no matcher step; every match goes to the reader |
+| `no_gpu` | The `match` step finds no graphics card | That step fails without loading the model; the match goes to the reader. `FRC_MATCHER_DEVICE=cpu` runs the matcher on the processor instead (slow) |
+| `step_failed` | `track_noreads`, `match` or `match_decide` failed for the match | The match goes to the reader; a note in `data/work/<match>/matcher/combine_fallback.json` keeps an older matcher table from being used. The next run retries the step and removes the note when it succeeds |
+| `not_run` | No matcher table for the match: a single-match run outside the batch (`FRC_IDENTITY_AUTO=1 frc-vision-scout run <match>`), or a batch stopped before the matcher steps | The final track uses the reader's reads |
+| `stale` | `detections.csv` is newer than the matcher's table: detection was re-run after the matcher steps (for example `frc-vision-scout detect <match> --force`) | The old matcher answers are not used. A batch run re-runs the matcher steps |
+| `no_reference` | A team of the match had no reference photo at all (no base photo and none from the event yet) when the match was decided | The matcher could only name that team by elimination, so none of its answers for the match are used |
+
+On the 222 Ontario championship matches of experiment 71 only `no_reference` would have applied, once
+(`2026oncmp1_qm9`, team 1360). That match is named by the reader alone now.
+
+`matcher_first` and `matcher_only` are unchanged: they still stop at the start when the matcher's files are
+missing.
+
+### Name certainty grades (on by default since 19 Dec 2026)
+
+The tracker writes `data/out/<match>/identity_joins.json` (where each robot's track joins two pieces), and the
+export adds a grade for each robot and frame: `id_cert` (the evidence class), `id_state` (`C` confirmed, `P`
+probable, `U` unknown) and `id_ok` (1 confirmed). It also adds `meta.identity_certainty`. Positions, status, slot and
+team keep their meaning. The classes and the bar are in [identity.md](identity.md#name-certainty-grades). A match
+that fell back to the reader is graded on bumper reads alone.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `FRC_IDENTITY_CERTAINTY` | on | `0`, `off`, `false` or `no` turn it off: no joins file and no added export fields |
+| `FRC_IDENTITY_CERTAINTY_BAR` | `abc` | the classes that count as confirmed |
+| `FRC_IDENTITY_CERTAINTY_VARIANT` | `segment` | `forward` is the experiment's other variant |
+
+The exact output from before 19 Dec 2026 is `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0`.
+
+### Matcher first, reader as fallback (`--identity-mode matcher_first`)
+
+`--identity-mode
+matcher_first` (or `FRC_IDENTITY_MODE=matcher_first`) names robots with the matcher alone and calls the
 reader only when a fixed rule says the matcher's answer is not good enough ([identity.md](identity.md#matcher-first-in-the-package-experiment-44-14-dec-2026)).
-The default, `reader`, is the batch as before, file for file. The mode does nothing without `--identity`.
+The mode does nothing without `--identity`. Most of what follows also holds for combined naming (the stages, the
+order, the files); the rule does not.
 
 ```sh
 export FRC_MATCHER_MODEL=<folder of a trained matcher run>          # config.json + checkpoint
@@ -828,7 +902,8 @@ and `shots`, `fuel`, `figures`, `export`, `trim` run as usual.
   as a flag. `batch status` adds "reader called on K of N matches (after the seed matches: k of n)". `status.csv`
   gains `reader_called`, `reader_reasons`, `seed_index`, `matcher_reads`, `library_hash`; `named_by` letter `M`.
 - **Back to the reader** for a match: `batch run ... --identity --identity-mode reader --from identify` (the matcher
-  records are set aside under `info.matcher_first_before`).
+  records are set aside under `info.matcher_first_before`). The mode has to be given every time now, because the
+  default is `combined`.
 - **GPU queue**: identify (and its end views) first, then `match`, then detection, first come first served within
   a kind. `FRC_BATCH_PRETRACK_CPU=1` splits identify on fallback matches as usual.
 
@@ -836,11 +911,11 @@ Settings (environment):
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `FRC_IDENTITY_MODE` / `--identity-mode` | `reader` | `matcher_first` turns the steps above on |
-| `FRC_MATCHER_MODEL` | none (required) | folder of a trained matcher run (`config.json` + checkpoint) |
+| `FRC_IDENTITY_MODE` / `--identity-mode` | `combined` | `reader` (the reader alone), `matcher_first`, `matcher_only` |
+| `FRC_MATCHER_MODEL` | `data/work/models/matcher/v2_a` when it exists | folder of a trained matcher run (`config.json` + checkpoint) |
 | `FRC_MATCHER_CKPT` | `config.json` `ckpt`, else the step experiment 28 chose | checkpoint file in that folder |
 | `FRC_MATCHER_GATE` | `<model folder>/gate_model.npz` | the gate |
-| `FRC_MATCHER_BASE_LIBRARY` | none (required) | earlier events' photos embedded with this model |
+| `FRC_MATCHER_BASE_LIBRARY` | `data/work/models/matcher/base_library` when it exists | earlier events' photos embedded with this model |
 | `FRC_MATCHER_EARLIER_EVENTS` | events that ended before this one began (TBA cache dates) | which base photos count |
 | `FRC_MATCHER_LIBRARY` | `data/work/library_match` | the event photo store |
 | `FRC_MATCHER_SEED` / `--seed-matches` | 10 | qualification matches always read per event |
@@ -848,7 +923,7 @@ Settings (environment):
 | `FRC_MATCHER_COVER_MIN`, `_DISAGREE_S`, `_DISAGREE_SHARE` | 0.50, 5, 0.10 | rule thresholds |
 | `FRC_MATCHER_RATE` | 2 | crops per second |
 | `FRC_MATCHER_PER_MATCH`, `_SELF_MAX` | 10, 40 | own photos per team per match, newest used per team |
-| `FRC_MATCHER_DEVICE` | `auto` | card if there is one, else CPU |
+| `FRC_MATCHER_DEVICE` | `auto` | the graphics card if there is one, else the processor; in combined mode no card means the reader alone (`no_gpu`), unless this is `cpu` |
 
 Model and library: no shared matcher has been checked on events it did not train on. The runs so far used one of
 experiment 19's two trained runs (`r4d_base_onwin`, which left Windsor out of training, or `r4d_base_onbar`, which

@@ -58,7 +58,12 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    uv run python -m frc_vision_scout.batch status <event> --long
    ```
 
-   Re-run once to clear `failed:` or `interrupted:` matches. Count verdicts, identity flags and timings.
+   `--identity` names robots with the reader and the matcher together (combined, the default since 19 Dec 2026).
+   It needs the matcher's files in their default places (`docs/pipeline.md`, "Combined naming"). If the batch prints
+   that the matcher cannot run, every match is named by the reader alone; say so in the report.
+   Re-run once to clear `failed:` or `interrupted:` matches. Count verdicts, identity flags and timings, and the
+   matches that fell back to the reader with their reasons (`status.json` `stages.track.result.identity_fallback`).
+   Early qualifiers of a new event often fall back with `no_reference`: some teams have no photos yet.
 
 6. **Bring it to the Mac.**
 
