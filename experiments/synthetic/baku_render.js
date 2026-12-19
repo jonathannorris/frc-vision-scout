@@ -540,14 +540,15 @@ function build() {
     for (const kd of mv.kids ?? []) addText(kd.name, kd.body, kd.height, kd.matrix, kd.mat, mv.role, null, ob);
   }
   if (moverDev !== null && moverDev > 0.002) notes.push(`people's keys do not run straight between frames: ${moverDev.toFixed(4)} m off at a midpoint`);
-  // floor fuel that moves: keys [frame, x, y] written in bulk (a key on every frame of motion, so curve shape is moot)
+  // floor fuel that moves: keys [frame, x, y] written in bulk (a key on every frame of motion, so curve shape is moot);
+  // jobs built with the fuel on the bumps (job.fuel_floor "bumps") key the height too: [frame, x, y, z]
   let movers = 0;
   for (const [i, ks] of Object.entries(fb.tracks ?? {})) {
     const ob = D.objects.get(`fuel_${i}`);
     ob.animation_data_create();
     const act = D.actions.new(`fuel_${i}_a`);
     ob.animation_data.action = act;
-    for (const axis of [0, 1]) {
+    for (const axis of (ks[0].length > 3 ? [0, 1, 2] : [0, 1])) {
       const fc = act.fcurve_ensure_for_datablock(ob, 'location', {index: axis});
       const co = new Float32Array(ks.length * 2);
       ks.forEach((k, n) => { co[2 * n] = k[0]; co[2 * n + 1] = k[1 + axis]; });

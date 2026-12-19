@@ -451,8 +451,16 @@ def main():
                     help="replay: the launches the pipeline detected in the real match. scripted: every robot shoots to its own "
                          "plan (shot_plan.py), so each ball has an owner and a known outcome, and the score bar counts them")
     ap.add_argument("--p-collect", type=float, default=0.45, help="chance a ball met by a robot's leading side is collected")
+    ap.add_argument("--fuel-seed", type=int, default=None,
+                    help="seed of the floor fuel's chances (which balls a robot collects) alone; default --seed. Another "
+                         "value re-deals those chances and nothing else: a yardstick for how much the totals move by chance")
     ap.add_argument("--no-contact", action="store_true", help="draw the tracks as they are, even where robots overlap each other or a structure")
     ap.add_argument("--flat", action="store_true", help="keep robots flat on the floor (no ride over the bumps)")
+    ap.add_argument("--fuel-floor", default="bumps", choices=["bumps", "flat"],
+                    help="bumps (default since 19 Dec 2026): fuel on the floor and launched fuel stand on, roll over and "
+                         "bounce off the bumps as drawn (field_model.ball_rest_height); balls do not rest on the slopes. "
+                         "flat: the behaviour before, floor fuel on flat carpet height wherever it lies (sunk into the "
+                         "bumps), which rebuilds a job made before that date exactly")
     ap.add_argument("--layout", default="auto", choices=["auto", *BC.LAYOUTS],
                     help="the broadcast's screen layout (broadcast.LAYOUTS). auto: by the match's event (the 2026 "
                          "Championship's divisions and Einstein have their own; everything else is Ontario's). A layout "
@@ -567,6 +575,10 @@ def main():
 
     # ---- balls
     gone_at, ball_tracks, fuel_truth, scoring = None, None, None, None
+    # the floor the fuel stands on: the bumps as drawn (field_model), or the flat carpet of jobs built before 19 Dec 2026
+    surf = FM.BallSurface(BALL_R) if a.fuel_floor == "bumps" and a.field == "v2" else None
+    fs_kw = dict(surface=surf) if surf is not None else {}
+    fseed = a.seed if a.fuel_seed is None else a.fuel_seed
     if a.field == "v2":
         # Fuel starts as staged, then fuel_sim pushes it around under the robots' real tracks from the start of the
         # match (invented physics: see fuel_sim.py). Collected balls are gone from that frame on.
@@ -587,7 +599,7 @@ def main():
 
         def fly(pairs):
             shots_, info_ = [p_[0] for p_ in pairs], [dict(p_[1]) for p_ in pairs]
-            spos_, sstate_, sev_ = SS.simulate(shots_, hub_list, (L, W), fps, f0t, f_end, BALL_R, seed=a.seed)
+            spos_, sstate_, sev_ = SS.simulate(shots_, hub_list, (L, W), fps, f0t, f_end, BALL_R, seed=a.seed, **fs_kw)
             for info, e in zip(info_, sev_):
                 info.update({k: e[k] for k in KEEP if k in e})
             return shots_, info_, spos_, sstate_, sev_, [(e["handoff_frame"], *e["handoff"]) if "handoff" in e else None for e in sev_[:len(shots_)]]
@@ -602,8 +614,8 @@ def main():
             lit = hub_lit_fn(meta)
             humans = [(s_, dict(i_, kind="human_player", team=None)) for s_, i_ in real_shots if i_["human_player"]]
             log: list = []
-            FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs, None, seed=a.seed, p_collect=a.p_collect,
-                        capacity=10 ** 6, log=log)
+            FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs, None, seed=fseed, p_collect=a.p_collect,
+                        capacity=10 ** 6, log=log, **fs_kw)
             for rnd in range(3):
                 collect = {}
                 for f_, s_, _ in log:
@@ -616,9 +628,9 @@ def main():
                     if not i_["human_player"]:
                         by_slot.setdefault(i_["slot"], []).append(i_["launch_frame"])
                 log = []
-                xy, present, collected = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
-                                                     {k: sorted(v) for k, v in by_slot.items()}, seed=a.seed, spawns=spawns,
-                                                     p_collect=a.p_collect, log=log)
+                xy, present, collected, *zz = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
+                                                          {k: sorted(v) for k, v in by_slot.items()}, seed=fseed, spawns=spawns,
+                                                          p_collect=a.p_collect, log=log, **fs_kw)
                 print(f"plan round {rnd + 1}: {len(ps)} robot launches, collected {collected}")
             SP.classify(shot_info, spos, f0t, hub_xy, {0: "blue", 1: "red"}, lit)
             scoring = SP.summary(shot_info, slots_meta, prof)
@@ -637,14 +649,15 @@ def main():
             for row in fr["launches"]["rows"]:
                 r_ = dict(zip(lf, row))
                 by_slot.setdefault(r_["best_slot"] or r_["slot"], []).append(int(r_["launch_frame"]))
-            xy, present, collected = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
-                                                 {k: sorted(v) for k, v in by_slot.items()}, seed=a.seed, spawns=spawns,
-                                                 p_collect=a.p_collect)
+            xy, present, collected, *zz = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
+                                                      {k: sorted(v) for k, v in by_slot.items()}, seed=fseed, spawns=spawns,
+                                                      p_collect=a.p_collect, **fs_kw)
         n_hub = sum(i["aimed_at_hub"] for i in shot_info)
         print(f"shots: {len(shots)} launched by the last frame, {n_hub} at a hub, {sum('scored_frame' in i for i in shot_info)} went in, "
               f"{sum('exit_frame' in i for i in shot_info)} came out again, {sum(s_ is not None for s_ in spawns)} rolling on the floor, "
               f"{sum(i.get('left_field', False) for i in shot_info)} out of the field, stuck in a hub and pushed out: {sev[-1]['stuck_in_hub']}")
         n_fl = len(fl)
+        zz = zz[0] if zz else None                       # (F, N) ball centre heights, with the bumps
         STATE = {1: "flight", 2: "in_hub", 3: "floor", 4: "outside"}
 
         def shot_at(j):
@@ -655,7 +668,8 @@ def main():
                 if sstate[i, j] == 3:
                     if not present[i, n_fl + j]:
                         return None                  # collected by a robot
-                    return [float(xy[i, n_fl + j, 0]), float(xy[i, n_fl + j, 1]), BALL_R], "floor"
+                    return [float(xy[i, n_fl + j, 0]), float(xy[i, n_fl + j, 1]),
+                            BALL_R if zz is None else float(zz[i, n_fl + j])], "floor"
                 return [float(v) for v in spos[i, j]], STATE[int(sstate[i, j])]
             return fn
         at = lambda f: int(np.clip(f - f0t, 0, len(xy) - 1))                       # noqa: E731
@@ -664,21 +678,32 @@ def main():
             ks = {}
             for s_, f in zip(bfr, src):
                 for d in (-1, 0, 1):
-                    ks[s_ + d] = xy[at(f + d), n]
+                    ks[s_ + d] = xy[at(f + d), n] if zz is None else np.r_[xy[at(f + d), n], zz[at(f + d), n]]
             gone = [s_ for s_, f in zip(bfr, src) if not present[at(f), n]]
             gone_at.append(int(gone[0]) if gone else None)
             fs_ = sorted(ks)
             pts = np.array([ks[k] for k in fs_])
             fl[n][0], fl[n][1] = float(pts[0, 0]), float(pts[0, 1])                # where it is at the first frame
+            if zz is not None:
+                fl[n][2] = float(pts[0, 2])
             if np.abs(pts - pts[0]).max() < 1e-3:
                 continue
             keep = [i for i in range(len(fs_)) if i in (0, len(fs_) - 1) or np.abs(pts[i] - pts[i - 1]).max() > 2e-4
                     or np.abs(pts[i + 1] - pts[i]).max() > 2e-4]
-            ball_tracks[str(n)] = [[fs_[i], round(float(pts[i, 0]), 4), round(float(pts[i, 1]), 4)] for i in keep]
+            # keys [frame, x, y] or, with the bumps, [frame, x, y, z] (baku_render.js keys the height too)
+            ball_tracks[str(n)] = [[fs_[i]] + [round(float(v), 4) for v in pts[i]] for i in keep]
         fuel_truth = dict(source_frames=np.array(src), xy=np.stack([xy[at(f), :n_fl] for f in src]),
                           present=np.stack([present[at(f), :n_fl] for f in src]))
+        if zz is not None:                                # the height of each ball's centre (on a bump: above it)
+            fuel_truth["z"] = np.stack([zz[at(f), :n_fl] for f in src])
         print(f"fuel: {len(fl)} on the floor at the start, {int((~present[at(max(src)), :n_fl]).sum())} collected by the last frame "
               f"({collected}), {len(ball_tracks)} balls move in these frames")
+        if zz is not None:
+            ii_ = [at(f) for f in src]
+            up = (zz[ii_] > BALL_R + 1e-4) & present[ii_]
+            print(f"fuel on the bumps: {int(up.any(0).sum())} floor balls ride a bump at some point ({int(up.any(0)[:n_fl].sum())} "
+                  f"of the staged ones), {int(up.sum())} ball-frames off the carpet, highest centre "
+                  f"{float(zz[ii_].max()) / IN:.2f} in")
     else:
         fl = floor_balls(rng)
     fl_at, fl_info = {}, {}                           # per launched ball: frame -> (xyz, state) or None
@@ -798,6 +823,8 @@ def main():
         id_colors={"robot_" + slot: c for slot, c in zip(robots, ([1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]))}
                   | {"ball": [1, 1, 1], "tag": [0.5, 0.5, 0.5]},     # tags: so finish.py can redraw them where they show
     )
+    if surf is not None:                  # fuel on the bumps as drawn (absent: a job of the flat-floor fuel)
+        job["fuel_floor"] = "bumps"
     if overlay and overlay.get("read"):   # fill the gaps in the real bar's clock (clock_fill.py); gap-free jobs unchanged
         if (cf := CF.fill(job)) and cf.get("gaps"):
             overlay["clock_fill"] = cf
@@ -843,6 +870,9 @@ def main():
                  score_events=dict(alliance_fuel=fr.get("alliance_fuel"), final=meta.get("final"),
                                    note="the REAL match's fuel counts; with scripted shots they do not describe this video" if scoring else None),
                  scoring=scoring)
+    if surf is not None:
+        truth["fuel_floor"] = ("bumps: floor fuel and launched fuel stand on and roll over the bumps as drawn; a ball's "
+                               "xyz is its centre (on a bump, above the bump's surface, not the carpet)")
     if scoring is not None:
         truth["note"] = ("robot positions from the real match's tracks, moved where needed so robots touch but do not overlap each other "
                          "or the structures; ride over the bumps simulated; headings, robot shapes and floor fuel invented. "

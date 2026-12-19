@@ -350,6 +350,21 @@ is collected with a 45% chance. The exact position of every ball in every frame 
 invented physics tuned by eye: bumps and trenches do not stop a ball, scored fuel does not come back out of the hub,
 and the simulated block breaks up less than the real one did.
 
+**Fuel on the bumps (19 December 2026, the default from then on).** Up to then a floor ball's centre always sat one
+radius above the carpet, also on a bump, so a ball resting on or crossing a bump was drawn sunk into it, by up to the
+whole 6.56 in peak: 71,787 ball-frames of `ham_qm47_v3` and 68,090 of `dal_qm45_v4` (median 3.0 and 3.9 in deep). Now
+`field_model.py` holds one bump surface (`bump_surface`, `bump_ramp`, and `ball_rest_height` for the centre of a ball
+lying on it, including the ridge, the 0.61 in lip and the bump's ends); `ride_sim.py` uses the same numbers for the
+robots, and differs only in rounding the lip for a tyre. `fuel_sim.py` rolls a ball over that surface: it is pushed
+down the 15 degree faces (5/7 g sin 15 for a rolling ball), cannot rest on a face or balance on the ridge, loses
+speed at the lip, and needs about 7 ft/s to get over a bump from the carpet; slower balls climb and roll back.
+`shot_sim.py` bounces landing balls off the faces with the faces' normal and hands a ball to `fuel_sim.py` when it lies
+on a face. The ball tracks in `job.json`, `truth3d.json` and `floor_fuel.npz` now carry the centre's height.
+`build_job.py --fuel-floor flat` gives the old behaviour back byte for byte (checked on the Daly job, every file);
+`--fuel-seed` re-deals only the fuel's chance (collection draws), a yardstick for how much scoring moves by chance.
+`ball_cut_check.py` measures every drawn ball against the bump, robots' bumpers and the field CAD. Notes, numbers and
+before/after pictures: `data/work/synth_20261212/bump_balls_20261219/NOTES.md`.
+
 ### Cycles on the PC's AMD card: working
 
 Asked for by the owner. AMD's HIP runtime now sits in the PC's home folder and stock Blender 4.5.9 uses it. No

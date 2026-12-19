@@ -3,8 +3,17 @@
 Flat-floor, top-down physics made for looks and for exact truth, not for accuracy: balls are discs that roll with a
 constant slowing-down, bounce off each other, the guardrails, the alliance walls and the hubs, and are shoved out of
 the way by a robot's bumper outline. A ball met by the leading side of a moving robot is collected with a set chance
-(it leaves the floor for good). Bumps, trenches, towers and depots do not stop a ball, and fuel that robots launch
+(it leaves the floor for good). Trenches, towers and depots do not stop a ball, and fuel that robots launch
 does not come back to the floor.
+
+The bumps (surface=, the default in build_job.py since 19 Dec 2026): a ball stands on field_model's bump surface, the
+shape drawn (FM.ball_rest_height gives its centre's height, on the faces, the ridge and against the lip's edge at the
+foot). On a slope it rolls as a ball does, (5/7) g sin(a) along the slope, so it cannot rest on the 15 degree faces
+(the push is 1.75 m/s^2 against 0.7 for the carpet's rolling resistance): it runs down to the foot unless other balls
+hold it; going up it slows and a slow ball rolls back. Climbing the 0.61 in lip costs 15% of its speed (a rolling
+ball meeting a step of 0.21 of its radius). The bump's plastic is taken to roll more freely than carpet (0.35 m/s^2).
+Balls still meet each other as discs on the floor plan, so a ball beside one on a slope is kept a little further
+away than it need be, never closer. Without surface= every ball stays on the flat floor as before, number for number.
 """
 from __future__ import annotations
 
@@ -19,6 +28,10 @@ DECEL = 0.7          # m/s^2, rolling resistance of a foam ball on carpet (estim
 REST_BALL = 0.7      # ball-ball bounce
 REST_WALL = 0.35
 SUB = 3              # physics steps per video frame
+G_ACC = 9.81
+DECEL_BUMP = 0.35    # m/s^2 on the bump's plastic (estimate: harder and smoother than carpet)
+LIP_KEEP = 0.85      # share of a rolling ball's speed kept on meeting the lip: 1 - (5/7) h / r for h = 0.61 in
+MICRO = 4            # finer steps for balls on or by a bump within each physics step
 
 
 def _pairs(P, alive, d):
@@ -48,14 +61,52 @@ def _pairs(P, alive, d):
     return pr[dist < d]
 
 
+def _roll(P, V, alive, dt, surface):
+    """One physics step of rolling, with the bumps: balls away from them as on the flat floor; balls on or by a bump
+    in MICRO finer steps, pushed down the slope of the surface their centre rides on and slowed by rolling."""
+    nb = alive & surface.near(P[:, 0], P[:, 1])
+    far = np.flatnonzero(~nb)
+    sp = np.hypot(*V[far].T)
+    new = np.maximum(sp - DECEL * dt, 0.0)
+    V[far] *= np.where(sp > 0, new / np.maximum(sp, 1e-9), 0.0)[:, None]
+    P[far] += V[far] * dt
+    j = np.flatnonzero(nb)
+    if not len(j):
+        return
+    h = dt / MICRO
+    r = surface.r
+    for _ in range(MICRO):
+        z0 = surface.height(P[j, 0], P[j, 1])
+        gx, gy = surface.grad(P[j, 0], P[j, 1])
+        top = z0 > r + 1e-4                                         # resting on the bump, not the carpet
+        sp = np.hypot(V[j, 0], V[j, 1])
+        k = (5.0 / 7.0) * G_ACC / (1.0 + gx * gx + gy * gy)         # rolling ball: (5/7) g sin(a), its level part
+        # rolling resistance; on the bump it never holds a ball still on a slope, however slight (the ridge is a
+        # balance point a ball rolls off, as none is seen resting there in the real broadcasts)
+        push = k * np.hypot(gx, gy)
+        dec = np.where(top, np.where(sp < 0.02, np.minimum(DECEL_BUMP, 0.5 * push), DECEL_BUMP), DECEL)
+        new = np.maximum(sp - dec * h, 0.0)
+        V[j] *= np.where(sp > 0, new / np.maximum(sp, 1e-9), 0.0)[:, None]
+        V[j, 0] -= k * gx * h
+        V[j, 1] -= k * gy * h
+        Pn = P[j] + V[j] * h
+        z1 = surface.height(Pn[:, 0], Pn[:, 1])
+        hit = ~top & (z1 > z0 + 1e-5)                               # from the carpet onto the lip's edge
+        V[j[hit]] *= LIP_KEEP
+        P[j] = P[j] + V[j] * h
+
+
 def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=None, seed=0, p_collect=0.45,
-             preload=8, capacity=45, spawns=(), log=None):
+             preload=8, capacity=45, spawns=(), log=None, surface=None):
     """P0: (N, 2) starting positions. robots: {slot: dict(x, y, yaw arrays indexed from f_start, outer)}.
     field: (length, width). boxes: [(x0, y0, x1, y1)] solid obstacles. launches: {slot: sorted frames}.
     spawns: [(frame, x, y, vx, vy) or None], balls that join the floor at that frame already rolling (launched fuel that
     has come down, from shot_sim.py); they follow the N starting balls in the output, one column each, absent until then.
     log: a list that gets one (frame, slot, ball index) per ball collected.
-    Returns xy (F, N, 2) and present (F, N) for frames f_start..f_end inclusive, and collected {slot: count}."""
+    surface: field_model.BallSurface (the bumps); None keeps every ball on the flat floor (the behaviour before 19 Dec
+    2026, number for number).
+    Returns xy (F, N, 2) and present (F, N) for frames f_start..f_end inclusive, and collected {slot: count}; with
+    surface= also z (F, N), the height of each ball's centre."""
     rng = np.random.default_rng(seed)
     P = np.array(P0, float).reshape(-1, 2).copy()
     n0 = len(P)
@@ -71,6 +122,7 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
     F = f_end - f_start + 1
     xy = np.zeros((F, N, 2), np.float32)
     present = np.zeros((F, N), bool)
+    zf = np.zeros((F, N), np.float32) if surface is not None else None
     Lf, Wf = field
     D = 2 * ball_r
     dt = 1.0 / fps / SUB
@@ -81,6 +133,8 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
         for j, (x_, y_, vx_, vy_) in spawn_at.get(f_start + fi, ()):
             P[j], V[j], alive[j] = (x_, y_), (vx_, vy_), True
         xy[fi], present[fi] = P, alive
+        if zf is not None:
+            zf[fi] = surface.height(P[:, 0], P[:, 1])
         if fi == F - 1:
             break
         for s in robots:                                    # launched fuel leaves the hopper
@@ -143,10 +197,13 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
                 np.add.at(V, i[app], imp)
                 np.add.at(V, j[app], -imp)
             # roll and slow down
-            sp = np.hypot(*V.T)
-            new = np.maximum(sp - DECEL * dt, 0.0)
-            V *= np.where(sp > 0, new / np.maximum(sp, 1e-9), 0.0)[:, None]
-            P += V * dt
+            if surface is None:
+                sp = np.hypot(*V.T)
+                new = np.maximum(sp - DECEL * dt, 0.0)
+                V *= np.where(sp > 0, new / np.maximum(sp, 1e-9), 0.0)[:, None]
+                P += V * dt
+            else:
+                _roll(P, V, alive, dt, surface)
             # walls
             for ax, hi in ((0, Lf), (1, Wf)):
                 lo_hit, hi_hit = P[:, ax] < ball_r, P[:, ax] > hi - ball_r
@@ -160,4 +217,6 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
                     ax = g // 2
                     P[j, ax] = (x0 - ball_r, x1 + ball_r, y0 - ball_r, y1 + ball_r)[g]
                     V[j, ax] *= -REST_WALL
+    if zf is not None:
+        return xy, present, collected, zf
     return xy, present, collected

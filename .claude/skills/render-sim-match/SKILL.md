@@ -70,6 +70,12 @@ uv run python experiments/synthetic/build_job.py --match <match> --camera-from <
   picture took 1.3 to 1.5 times as long (two frames). Measurements:
   `data/work/synth_20261212/champs_layout_20261218/NOTES.md`. For a championship match pass its own calibration with
   `--calibration` (the cmp2026 run's `out/<match>/calibration.json` on the NAS).
+- Floor fuel rolls over the bumps (`--fuel-floor bumps`, the default since 19 December 2026): balls sit on the bump
+  faces and ridge instead of sinking into them, and the tracks carry the ball's height. `--fuel-floor flat` rebuilds a
+  job made before then byte for byte. `--fuel-seed N` re-deals only the fuel's chance. The build prints a
+  `fuel on the bumps:` line. To check a job's balls against the bumps, robots and field CAD:
+  `uv run python experiments/synthetic/ball_cut_check.py --job <job> [--cad <field glb on the Mac>] --out <json>`
+  (about 3 minutes and 4 GB of memory for a whole match; the bump count must be 0). Finishing is unchanged by this.
 
 ## 2. Test frames, then the owner's yes
 

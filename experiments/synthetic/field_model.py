@@ -463,6 +463,132 @@ def bump(al, side):
     return [extrude(f"{al}_bump_{side}", prof, "y", y0, y1, al, al=al)]
 
 
+# ------------------------------------------------------------------------------------------------ the bumps' surface
+# One description of the bumps' top for everything that stands or rolls on them: the robots' ride (ride_sim), the
+# fuel on the floor (fuel_sim) and in flight (shot_sim), and the checks (ball_cut_check.py). It is the shape drawn by
+# bump() above and the one in FIRST's CAD (GE-26100, "Bump Plastic"): measured on the converted CAD mesh on 19 Dec
+# 2026, the two ramp faces lie within 0.005 in of this profile, the ridge is sharp at 6.56 in, the lip at the foot is a
+# vertical step of 0.61 in, and each bump runs from the hub's face 73 in toward the guardrail (to the trench base).
+BUMP_HALF = BUMP_D / 2                                              # ridge line to the foot, along the field
+BUMP_LIP = BUMP_PEAK - BUMP_HALF * np.tan(np.radians(BUMP_RAMP_DEG))   # 0.61 in, the step at the foot
+
+
+def bump_ramp(dx):
+    """Height of a ramp face at distance dx (m, 0 to BUMP_HALF) from the ridge line. ride_sim uses the same expression."""
+    return BUMP_LIP + (BUMP_PEAK - BUMP_LIP) * (1 - dx / BUMP_HALF)
+
+
+def bump_spans():
+    """The four bumps on the floor plan: (ridge x, y0, y1), y0 < y1, both alliances."""
+    out = []
+    for xc in (HX, L - HX):
+        for s in (-1, 1):
+            y0, y1 = sorted((CY + s * HUB / 2, CY + s * (HUB / 2 + BUMP_W)))
+            out.append((xc, y0, y1))
+    return out
+
+
+def _span_d(y, y0, y1):
+    return np.maximum(np.maximum(y0 - y, y - y1), 0.0)
+
+
+def bump_surface(x, y):
+    """Height of the drawn surface (carpet or bump top) at floor point (x, y), m; 0 off the bumps."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    h = np.zeros(np.broadcast(x, y).shape)
+    for xc, y0, y1 in bump_spans():
+        u = np.abs(x - xc)
+        on = (u <= BUMP_HALF) & (y >= y0) & (y <= y1)
+        h = np.where(on, np.maximum(h, bump_ramp(np.minimum(u, BUMP_HALF))), h)
+    return h
+
+
+def ball_rest_height(x, y, r=BALL_R):
+    """Height of the centre of a ball of radius r standing at floor point (x, y) on the carpet or a bump, m: the
+    lowest centre height at which it touches and does not cut the bump (its faces, the ridge, the lip's edge at the
+    foot and the ends). r on the flat carpet. A ball on a ramp face sits r / cos(15 deg) above the face below its
+    centre; against the foot it rests on the lip's edge."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    z = np.full(np.broadcast(x, y).shape, float(r))
+    th = np.radians(BUMP_RAMP_DEG)
+    s, c = np.sin(th), np.cos(th)
+    for xc, y0, y1 in bump_spans():
+        dy = _span_d(y, y0, y1)
+        near = (dy < r) & (np.abs(x - xc) < BUMP_HALF + r)
+        if not near.any():
+            continue
+        rr = np.sqrt(np.maximum(r * r - dy * dy, 0.0))               # the ball's circle in the bump's end plane
+        u = np.abs(x - xc)                                            # the profile is symmetric about the ridge
+        cand = [np.full(z.shape, -np.inf)]
+        for vu, vz in ((0.0, BUMP_PEAK), (BUMP_HALF, BUMP_LIP)):     # the ridge and the lip's edge
+            d = u - vu
+            cand.append(np.where(np.abs(d) <= rr, vz + np.sqrt(np.maximum(rr * rr - d * d, 0.0)), -np.inf))
+        uf = u - rr * s                                               # foot of the contact on the face
+        cand.append(np.where((uf >= 0) & (uf <= BUMP_HALF), bump_ramp(np.clip(uf, 0, BUMP_HALF)) + rr * c, -np.inf))
+        zc = np.max(np.stack(cand), axis=0)
+        z = np.where(near, np.maximum(z, zc), z)
+    return z
+
+
+def ball_rest_grad(x, y, r=BALL_R, e=1e-3):
+    """Slope (dz/dx, dz/dy) of ball_rest_height, by central differences over e metres."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    return ((ball_rest_height(x + e, y, r) - ball_rest_height(x - e, y, r)) / (2 * e),
+            (ball_rest_height(x, y + e, r) - ball_rest_height(x, y - e, r)) / (2 * e))
+
+
+def near_bump(x, y, margin=BALL_R):
+    """True where floor point (x, y) is on a bump or within margin of one (where ball_rest_height can exceed r)."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    m = np.zeros(np.broadcast(x, y).shape, bool)
+    for xc, y0, y1 in bump_spans():
+        m |= (np.abs(x - xc) < BUMP_HALF + margin) & (y > y0 - margin) & (y < y1 + margin)
+    return m
+
+
+class BallSurface:
+    """The floor as a ball of radius r feels it, for fuel_sim.py and shot_sim.py: the height its centre rests at, the
+    slope of that, and where the bumps are near enough to matter."""
+
+    def __init__(self, r=BALL_R):
+        self.r = float(r)
+
+    def height(self, x, y):
+        return ball_rest_height(x, y, self.r)
+
+    def grad(self, x, y):
+        return ball_rest_grad(x, y, self.r)
+
+    def near(self, x, y):
+        return near_bump(x, y, self.r + 0.01)
+
+
+def bump_cut(p, r=BALL_R):
+    """How deep a ball of radius r centred at p (..., 3) cuts into a bump, m (0 or less: clear). Exact for the drawn
+    shape: each bump is its 5-sided profile (floor, lip, ridge, lip, floor) swept across its width."""
+    p = np.asarray(p, float)
+    x, y, z = p[..., 0], p[..., 1], p[..., 2]
+    best = np.full(x.shape, -np.inf)
+    poly = np.array([(-BUMP_HALF, 0.0), (-BUMP_HALF, BUMP_LIP), (0.0, BUMP_PEAK), (BUMP_HALF, BUMP_LIP), (BUMP_HALF, 0.0)])
+    for xc, y0, y1 in bump_spans():
+        u = x - xc
+        # signed distance to the convex profile in the (u, z) plane: inside negative
+        dist_out = np.full(x.shape, np.inf)
+        inside_d = np.full(x.shape, -np.inf)
+        for i in range(len(poly)):
+            a, b = poly[i], poly[(i + 1) % len(poly)]
+            ab = b - a
+            t = np.clip(((u - a[0]) * ab[0] + (z - a[1]) * ab[1]) / (ab @ ab), 0, 1)
+            dist_out = np.minimum(dist_out, np.hypot(u - a[0] - t * ab[0], z - a[1] - t * ab[1]))
+            n = np.array([-ab[1], ab[0]]) / np.hypot(*ab)             # outward (the polygon runs clockwise)
+            inside_d = np.maximum(inside_d, (u - a[0]) * n[0] + (z - a[1]) * n[1])
+        d_xz = np.where(inside_d <= 0, inside_d, dist_out)
+        dy = np.maximum(y0 - y, y - y1)                               # signed: inside the width negative
+        out = np.where((d_xz > 0) | (dy > 0), np.hypot(np.maximum(d_xz, 0), np.maximum(dy, 0)), np.maximum(d_xz, dy))
+        best = np.maximum(best, r - out)
+    return best
+
+
 def trench(al, side):
     """A steel base beside the bump (47 x 12 in, sloped front and back) with one aluminium tube arm lying on it and
     reaching over the opening to the guardrail, where a small levelling foot holds its end. The two tags stand back
