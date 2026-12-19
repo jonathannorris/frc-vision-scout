@@ -784,8 +784,11 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
     if above:   # FRC_SHOTS_ABOVE_WINDOW (experiment 68): blobs also read in the rows above the field window
         stats["above_window_rows"] = int(above)
     from . import shots_detect as _sd
-    if area_max() != _sd.AREA_MAX:   # FRC_SHOTS_AREA_MAX (experiment 68): another largest blob area
-        stats["blob_area_max"] = int(area_max())
+    amax = area_max(match_id)
+    if amax != _sd.AREA_MAX:   # FRC_SHOTS_AREA_MAX (experiment 68): another largest blob area
+        stats["blob_area_max"] = int(amax)
+    if _sd.area_auto():        # FRC_SHOTS_AREA_MAX=auto (experiment 69): what the camera fit decided
+        stats["blob_area_auto"] = _sd.auto_area_info(match_id)
     flights = merge_fragments(frags, rm, rob, cal)
     stats["fragments"] = len(frags)
     stats["flights"] = len(flights)
