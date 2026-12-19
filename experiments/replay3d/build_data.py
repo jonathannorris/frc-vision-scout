@@ -99,7 +99,7 @@ def team_types() -> dict:
         ev = me.get("events") or {}
         for s, r in (me.get("robots") or {}).items():
             team, t = r.get("team"), fr["tracks"].get(s)
-            if not team or not t:
+            if not team or not t or r.get("absent"):   # absent: the team did not play this match, not a tracked match
                 continue
             n = len(t["x"])
             a = max(1, (ev.get("match_start") or f0) - f0)
@@ -171,6 +171,10 @@ def build(match: str, types: dict | None = None) -> dict:
         "label": (me.get("tba") or {}).get("label") or match.split("_")[-1],
         "events": me.get("events", {}), "final": me.get("final"), "shifts": [[s["frame"], s["shift"]] for s in me.get("shift_changes", [])],
     }
+    # the match window (meta.match_window): where the match ends and how the score bar was read up to the buzzer; the
+    # replay shows the match's final values from that last frame on. Only added when the site has it (as sitedata.js)
+    if me.get("match_window"):
+        out["match_window"] = me["match_window"]
     tba = me.get("tba") or {}
     off = {}
     for al in ("red", "blue"):

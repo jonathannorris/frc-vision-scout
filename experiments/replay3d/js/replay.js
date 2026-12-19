@@ -1144,6 +1144,18 @@ export async function mount(rootEl, opts = {}) {
 
   // ------------------------------------------------------------------ HUD text
   const PH = { pre: "PRE-MATCH", auto: "AUTO", transition: "AUTO OVER", teleop: "TELEOP", post: "MATCH OVER" };
+  // The end of the match, as the match page's strip shows it (dashboard/js/playback.js, matchLastFrame / liveAt). From
+  // the match's last frame on (match_window: the closing step's frame, else the last kept frame) the scores and fuel
+  // are the match's final (m.final; a missing value keeps the score bar's): the broadcast's bar can lag, or freeze
+  // before the buzzer, and may count the last balls only after it. Where the bar was not seen live up to the buzzer
+  // (bar.blind_s), its frozen clock, shift and hub marks are not the buzzer's either: the clock reads 0:00, the period
+  // is the end game with 0:00 left, and both hubs count. No match_window (older data, the compact file): as before
+  const MW = m.match_window && m.match_window.applied !== false ? m.match_window : null;
+  const FIN = m.final || {};
+  const endFrame = !MW ? null : Number.isFinite(MW.closing && MW.closing.frame) ? MW.closing.frame
+    : Number.isFinite(MW.last_frame) ? MW.last_frame : null;
+  const BAR_BLIND_S = 1.5;                       // as the page: the bar not seen live for longer than this
+  const blindEnd = endFrame !== null && MW.match_end === endFrame + 1 && !!MW.bar && MW.bar.blind_s > BAR_BLIND_S;
   const E = Object.fromEntries(["phase", "time", "shift", "rs", "bs", "rf", "bf", "rh", "bh", "vt", "aboutCount", "cTeam", "cSlot",
     "cSpeed", "cFuelN", "cFuelR", "cTrack", "cType", "cShoot"].map((k) => [k, $(k)]));
   // the robot card as one line in the top bar (score bar hidden): its place from the About / full-screen buttons, and
@@ -1179,14 +1191,19 @@ export async function mount(rootEl, opts = {}) {
   function updateHUD(tt) {
     const fi = Math.max(0, Math.min(D.N - 1, Math.floor(tt)));
     const ov = D.ov;
-    const ph = (ov.phase || [])[fi], sn = (ov.shift_num || [])[fi];
+    const over = endFrame !== null && fi >= endFrame;         // the match's last frame, or after it
+    const ph = (ov.phase || [])[fi];
+    const blind = over && blindEnd && ph === "teleop";         // the bar froze before the buzzer: end-game values
+    const sn = blind ? 6 : (ov.shift_num || [])[fi];
     let phase = PH[ph] || "";
     if (ph === "teleop") phase = sn === 1 ? "TRANSITION SHIFT" : sn >= 2 && sn <= 5 ? `SHIFT ${sn - 1}` : sn === 6 ? "END GAME" : "TELEOP";
-    const timer = (ov.timer_s || [])[fi];
-    const stt = (ov.shift_timer_s || [])[fi];
-    const rs = (ov.red_score || [])[fi], bs = (ov.blue_score || [])[fi];
-    const rf = (ov.red_fuel || [])[fi], bf = (ov.blue_fuel || [])[fi];
-    const ra = (ov.red_arrow || [])[fi] === 1 && (ph === "auto" || ph === "teleop"), ba = (ov.blue_arrow || [])[fi] === 1 && (ph === "auto" || ph === "teleop");
+    const timer = blind ? 0 : (ov.timer_s || [])[fi];
+    const stt = blind ? 0 : (ov.shift_timer_s || [])[fi];
+    const fin = (k, bar) => (over && Number.isFinite(FIN[k]) ? FIN[k] : bar);
+    const rs = fin("red_score", (ov.red_score || [])[fi]), bs = fin("blue_score", (ov.blue_score || [])[fi]);
+    const rf = fin("red_fuel", (ov.red_fuel || [])[fi]), bf = fin("blue_fuel", (ov.blue_fuel || [])[fi]);
+    const live = ph === "auto" || ph === "teleop";
+    const ra = live && (blind || (ov.red_arrow || [])[fi] === 1), ba = live && (blind || (ov.blue_arrow || [])[fi] === 1);
     let cardKey = "";
     if (selected) {
       const p = poses[selected];
