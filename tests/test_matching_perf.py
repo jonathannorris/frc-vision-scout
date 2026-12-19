@@ -7,7 +7,10 @@ import cv2
 import numpy as np
 import pandas as pd
 
+import types
+
 from frc_vision_scout import identity_endview as IE
+from frc_vision_scout import identity_match as IM
 from frc_vision_scout import video as V
 
 
@@ -101,3 +104,69 @@ def test_endview_assign_matches_reference():
         assert list(got.columns) == list(ref.columns)
         assert got.to_csv(index=False) == ref.to_csv(index=False)
     assert (IE.assign(sc, pose, tr)["assign"] == "ok").any()
+
+
+# ---------------------------------------------------------------------------- identity_match.pseudo_reads
+def _pseudo_reads_ref(X, cache_rows, tau, det):
+    """identity_match.pseudo_reads before 19 Dec 2026 (every frame of det grouped)."""
+    C = X.C
+    lab = {}
+    for (al, ks), (ans, margin, kd, smg) in cache_rows.items():
+        for s, k in kd.items():
+            if k < 0 or ans.get(s) is None:
+                continue
+            key = (s, k)
+            if smg[s] < tau:
+                lab[key] = lab.get(key, set()) | {None}
+            else:
+                lab[key] = lab.get(key, set()) | {ans[s]}
+    reads = []
+    dfr = {f: g for f, g in det.groupby("frame")}
+    for r in C[C.gate_pass & (C.stretch >= 0)].itertuples():
+        v = lab.get((r.slot, int(r.stretch)))
+        if not v or len(v) != 1 or None in v:
+            continue
+        t = next(iter(v))
+        g = dfr.get(int(r.frame))
+        if g is None:
+            continue
+        b = g[["x0", "y0", "x1", "y1"]].to_numpy(float)
+        dd = np.abs(b - np.array([r.x0, r.y0, r.x1, r.y1])).sum(1)
+        i = int(dd.argmin())
+        if dd[i] > 2.0:
+            continue
+        al = "red" if r.slot[0] == "R" else "blue"
+        reads.append({"frame": int(r.frame), "u": round(float(g.bx.iloc[i]), 1), "v": round(float(g.by.iloc[i]), 1),
+                      "team": int(t), "margin": 99.0, "alliance": al, "det_conf": round(float(g.conf.iloc[i]), 3),
+                      "box": [round(float(x), 1) for x in b[i]], "source": "matcher"})
+    return reads
+
+
+def test_pseudo_reads_matches_reference():
+    rng = np.random.default_rng(11)
+    slots = ["R1", "R2", "R3", "B1", "B2", "B3"]
+    det_rows, crops = [], []
+    for f in range(0, 600, 3):
+        for s in slots:
+            x0, y0 = rng.uniform(0, 1800), rng.uniform(0, 500)
+            box = (x0, y0, x0 + rng.uniform(20, 90), y0 + rng.uniform(20, 90))
+            det_rows.append(dict(frame=f, x0=box[0], y0=box[1], x1=box[2], y1=box[3], bx=(box[0] + box[2]) / 2,
+                                 by=box[3], conf=rng.uniform(0.2, 1.0)))
+            if f % 15 == 0:
+                jit = rng.normal(0, 0.3, 4) if rng.random() < 0.8 else rng.normal(0, 5, 4)
+                crops.append(dict(slot=s, frame=f, stretch=int(f // 150) if rng.random() < 0.9 else -1,
+                                  gate_pass=bool(rng.random() < 0.8), x0=box[0] + jit[0], y0=box[1] + jit[1],
+                                  x1=box[2] + jit[2], y1=box[3] + jit[3]))
+    det = pd.DataFrame(det_rows)
+    X = types.SimpleNamespace(C=pd.DataFrame(crops))
+    cache = {}
+    for al in ("red", "blue"):
+        sl = [f"{al[0].upper()}{i}" for i in (1, 2, 3)]
+        for k in range(4):
+            for var in range(2):
+                ks = (k, k if var else -1, k)
+                ans = {s: (100 + j if rng.random() < 0.9 else None) for j, s in enumerate(sl)}
+                cache[(al, ks + (var,))] = (ans, 0.0, dict(zip(sl, ks)), {s: rng.uniform(0, 0.3) for s in sl})
+    for tau in (0.0, 0.1, 0.2):
+        assert IM.pseudo_reads(X, cache, tau, det) == _pseudo_reads_ref(X, cache, tau, det)
+    assert IM.pseudo_reads(X, cache, 0.0, det)
