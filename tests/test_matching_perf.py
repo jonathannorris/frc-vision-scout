@@ -13,6 +13,7 @@ from frc_vision_scout import identity_endview as IE
 from frc_vision_scout import config as cfg
 from frc_vision_scout import identity_match as IM
 from frc_vision_scout import track as T
+from frc_vision_scout import track_milp as TM
 from frc_vision_scout import video as V
 
 
@@ -483,3 +484,55 @@ def test_smooth_slot_matches_reference():
     assert np.allclose(xs_got, xs_ref, atol=1e-11, rtol=1e-11)
 
 
+
+
+# ---------------------------------------------------------------------------- track_milp.candidate_links
+def _candidate_links_ref(T, d, keep_all=None):
+    """track_milp.candidate_links before 19 Dec 2026 (one pair at a time)."""
+    C = np.stack([np.stack([d.cxx, d.cxy], 1), np.stack([d.cxy, d.cyy], 1)], 1)
+    f0, f1 = T.f0.to_numpy(), T.f1.to_numpy()
+    x0, y0, x1, y1 = (T[c].to_numpy() for c in ("x0", "y0", "x1", "y1"))
+    d0, d1, tid = T.d0.to_numpy(), T.d1.to_numpy(), T.tid.to_numpy()
+    allopts = []
+    order = np.argsort(f0)
+    f0s = f0[order]
+    for a in range(len(T)):
+        lo = np.searchsorted(f0s, f1[a] + 1)
+        hi = np.searchsorted(f0s, f1[a] + TM.MAXGAP_S * cfg.FPS, side="right")
+        for b in order[lo:hi]:
+            dt = (f0[b] - f1[a]) / cfg.FPS
+            v = np.array([x0[b] - x1[a], y0[b] - y1[a]])
+            dist = float(np.hypot(*v))
+            sig = TM._sig_along(C, d1[a], d0[b], v)
+            if dist - 3 * sig - TM.VMAX * dt - 0.3 > 0:
+                continue
+            cost = 0.6 * max(0.0, dist - 1.5 * dt) / (sig + 0.15) + 0.4 * dt + 0.3 * dist
+            allopts.append((cost, int(tid[a]), int(tid[b])))
+    keep = set()
+    df = pd.DataFrame(allopts, columns=["c", "a", "b"])
+    if len(df):
+        keep |= set(df.sort_values("c").groupby("a").head(TM.K_LINKS).index)
+        keep |= set(df.sort_values("c").groupby("b").head(TM.K_LINKS).index)
+        if keep_all:
+            keep |= set(df.index[df.a.isin(keep_all) | df.b.isin(keep_all)])
+    return [(int(r.a), int(r.b), float(r.c)) for r in df.loc[sorted(keep)].itertuples()]
+
+
+def test_candidate_links_matches_reference_bit_for_bit():
+    rng = np.random.default_rng(5)
+    nd, nt = 400, 260
+    d = pd.DataFrame({"cxx": rng.uniform(0.001, 0.2, nd), "cyy": rng.uniform(0.001, 0.2, nd)})
+    d["cxy"] = rng.uniform(-0.9, 0.9, nd) * np.sqrt(d.cxx * d.cyy)
+    f0 = np.sort(rng.integers(0, 4000, nt))
+    T = pd.DataFrame({"tid": np.arange(nt), "f0": f0, "f1": f0 + rng.integers(0, 400, nt),
+                      "x0": rng.uniform(0, 16, nt), "y0": rng.uniform(0, 8, nt),
+                      "d0": rng.integers(0, nd, nt), "d1": rng.integers(0, nd, nt)})
+    T["x1"] = T.x0 + rng.normal(0, 2, nt)
+    T["y1"] = T.y0 + rng.normal(0, 1, nt)
+    T.loc[5, ["x1", "y1"]] = T.loc[9, ["x0", "y0"]].to_numpy()   # a zero-length link (the 0.2 m spread case)
+    T = T.sample(frac=1, random_state=1).reset_index(drop=True)   # not in start order
+    for keep_all in (None, set(range(0, nt, 9))):
+        ref = _candidate_links_ref(T, d, keep_all)
+        assert len(ref) > 100
+        assert TM.candidate_links(T, d, keep_all) == ref   # same links, same order, same cost bits
+    assert TM.candidate_links(T.iloc[:1], d) == _candidate_links_ref(T.iloc[:1], d) == []

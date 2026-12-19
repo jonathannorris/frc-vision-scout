@@ -49,26 +49,40 @@ def candidate_links(T: pd.DataFrame, d: pd.DataFrame, keep_all: set | None = Non
     f0, f1 = T.f0.to_numpy(), T.f1.to_numpy()
     x0, y0, x1, y1 = (T[c].to_numpy() for c in ("x0", "y0", "x1", "y1"))
     d0, d1, tid = T.d0.to_numpy(), T.d1.to_numpy(), T.tid.to_numpy()
-    allopts = []
     order = np.argsort(f0)
     f0s = f0[order]
+    cs, as_, bs_ = [], [], []
     for a in range(len(T)):
         lo = np.searchsorted(f0s, f1[a] + 1)
         hi = np.searchsorted(f0s, f1[a] + MAXGAP_S * cfg.FPS, side="right")
-        opts = []
-        for b in order[lo:hi]:
-            dt = (f0[b] - f1[a]) / cfg.FPS
-            v = np.array([x0[b] - x1[a], y0[b] - y1[a]])
-            dist = float(np.hypot(*v))
-            sig = _sig_along(C, d1[a], d0[b], v)
-            if dist - 3 * sig - VMAX * dt - 0.3 > 0:
-                continue
-            cost = 0.6 * max(0.0, dist - 1.5 * dt) / (sig + 0.15) + 0.4 * dt + 0.3 * dist
-            opts.append((cost, int(tid[a]), int(tid[b])))
-        allopts += opts
+        if hi <= lo:
+            continue
+        # every later tracklet b at once, with the same floating-point operations as the scalar test and cost
+        # (_sig_along per pair: norm's dot and the two small matrix products are the same BLAS calls, stacked)
+        b = order[lo:hi]
+        dt = (f0[b] - f1[a]) / cfg.FPS
+        V = np.stack([x0[b] - x1[a], y0[b] - y1[a]], 1)
+        dist = np.hypot(V[:, 0], V[:, 1])
+        n = np.sqrt(np.matmul(V[:, None, :], V[:, :, None])[:, 0, 0])
+        small = n < 1e-6
+        U = V / np.where(small, 1.0, n)[:, None]
+        U1, U2 = U[:, None, :], U[:, :, None]
+        q = np.matmul(np.matmul(U1, C[d1[a]]), U2)[:, 0, 0] + np.matmul(np.matmul(U1, C[d0[b]]), U2)[:, 0, 0]
+        sig = np.where(small, 0.2, np.sqrt(q))
+        ok = ~(dist - 3 * sig - VMAX * dt - 0.3 > 0)
+        if not ok.any():
+            continue
+        dist, sig, dt = dist[ok], sig[ok], dt[ok]
+        gain = dist - 1.5 * dt
+        cs.append(0.6 * np.where(gain > 0.0, gain, 0.0) / (sig + 0.15) + 0.4 * dt + 0.3 * dist)
+        as_.append(np.full(len(dist), int(tid[a]), np.int64))
+        bs_.append(tid[b[ok]].astype(np.int64))
     # keep, for every tracklet, its K cheapest outgoing AND its K cheapest incoming links
     keep = set()
-    df = pd.DataFrame(allopts, columns=["c", "a", "b"])
+    if cs:
+        df = pd.DataFrame({"c": np.concatenate(cs), "a": np.concatenate(as_), "b": np.concatenate(bs_)})
+    else:
+        df = pd.DataFrame([], columns=["c", "a", "b"])
     if len(df):
         keep |= set(df.sort_values("c").groupby("a").head(K_LINKS).index)
         keep |= set(df.sort_values("c").groupby("b").head(K_LINKS).index)
@@ -111,6 +125,8 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
     elig = {al: set(tl.tid[pal[al] >= 0.3].astype(int)) for al in pal}
     seeded = set(tl.tid[tl.nseed >= SEED_MIN_N].astype(int))
     tl_i = tl.set_index("tid")
+    # per-tracklet values by tid (plain lookups instead of a pandas row per variable; same numbers)
+    sumc_of, f0_of, f1_of = tl_i.sumc.to_dict(), tl_i.f0.to_dict(), tl_i.f1.to_dict()
     # candidate links per alliance: the K-cheapest pruning must rank a tracklet's options among the
     # tracklets its robot could actually use, not among the other alliance's tracklets as well
     links = sorted({(a, b): c for al in ("red", "blue")
@@ -134,14 +150,13 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
         for i in sorted(elig[al]):
             if i in read_team and read_team[i] != team:
                 continue
-            r = tl_i.loc[i]
-            reward = r.sumc * p[i] ** 2
+            reward = sumc_of[i] * p[i] ** 2
             ac = app_cost.get((i, team), 0.0) if app_cost else 0.0
             bonus = READ_BONUS if read_team.get(i) == team else 0.0
             U[i, k] = add("u", k, i, None, -reward + ac - bonus)
             if i in seeded and p[i] >= 0.5:
-                S[i, k] = add("s", k, i, None, LATE_COST * max(0, r.f0 - f_first) / cfg.FPS)
-                E[i, k] = add("e", k, i, None, LATE_COST * max(0, f_last - r.f1) / cfg.FPS)
+                S[i, k] = add("s", k, i, None, LATE_COST * max(0, f0_of[i] - f_first) / cfg.FPS)
+                E[i, k] = add("e", k, i, None, LATE_COST * max(0, f_last - f1_of[i]) / cfg.FPS)
         for a, b, c in links:
             if (a, k) in U and (b, k) in U:
                 L[a, b, k] = add("l", k, a, b, c)
@@ -166,9 +181,15 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
     for (i, k), j in U.items():
         con([(j, 1)] + ([(S[i, k], -1)] if (i, k) in S else []) + [(x, -1) for x in inl.get((i, k), [])], 0, 0)
         con([(j, 1)] + ([(E[i, k], -1)] if (i, k) in E else []) + [(x, -1) for x in outl.get((i, k), [])], 0, 0)
+    s_of = {k: [] for k in range(len(commodities))}
+    e_of = {k: [] for k in range(len(commodities))}
+    for (i, k), j in S.items():
+        s_of[k].append(j)
+    for (i, k), j in E.items():
+        e_of[k].append(j)
     for k in range(len(commodities)):
-        con([(j, 1) for (i, kk), j in S.items() if kk == k], 1, 1)
-        con([(j, 1) for (i, kk), j in E.items() if kk == k], 1, 1)
+        con([(j, 1) for j in s_of[k]], 1, 1)
+        con([(j, 1) for j in e_of[k]], 1, 1)
     byi = {}
     for (i, k), j in U.items():
         byi.setdefault(i, []).append(j)
@@ -195,5 +216,5 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
         if x[j]:
             paths[k].append(i)
     for k in paths:
-        paths[k].sort(key=lambda i: tl_i.loc[i].f0)
+        paths[k].sort(key=lambda i: f0_of[i])
     return paths
