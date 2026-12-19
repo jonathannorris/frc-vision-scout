@@ -1657,17 +1657,17 @@ Robot-seconds wrong by truth (rows of the tables / 30; equal to experiment 64's 
 |---|---|---|---|
 | Barrie qm46 | 0.0 | 0.1 | 0.0 |
 | Toronto qm48 | 0.0 | 0.0 | 0.0 |
-| McMaster qm47 | 0.0 | 0.0 | 0.0 |
+| McMaster qm47 (render 2) | 0.0 | 0.0 | 0.0 |
 | Welland qm7 | 7.3 | 4.4 | 14.7 |
 | Championship div. 2 qm3 | 2.2 | 3.6 | 4.2 |
 | Windsor qm61 | 2.3 | 0.0 | 2.2 |
 | Championship div. 1 qm60 | 2.0 | 11.8 | 17.3 |
 | Championship final 1 | 3.2 | 2.0 | 1.0 |
-| Waterloo qm10 | 0.0 | 0.0 | 0.0 |
+| Waterloo qm10 (render 2) | 0.0 | 0.0 | 0.0 |
 | North Bay qm2 (render 2) | 8.1 | 20.9 | 27.4 |
 | **Ten matches** | **25.2** | **42.9** | **66.8** |
 
-Of 9,666.7 (reader) and 9,648.5 (matcher) robot-seconds on a true robot. The main session's pooled table gives 25.1
+Of 9,674.0 (reader) and 9,656.0 (matcher) robot-seconds on a true robot. The main session's pooled table gives 25.1
 and 42.8 (sums of per-job figures rounded first). On the first North Bay render (start fault) the matcher had blue
 7480 and 10015 swapped for half the match (193.3 s wrong); that did not repeat on the re-render although only its
 first 60 frames differ visibly, so that result is sensitive to small picture differences.
@@ -1680,6 +1680,13 @@ jump at the splice in any); the last frame's tally equal to the table above in a
 before upload; each link answers with the file's size. Not checked: no video was watched start to finish; label
 overlaps with other robots' boxes happen as in the real-match comparisons (labels drawn last, readable). Notes:
 `data/work/synth_20261212/sim_compare_20261218/NOTES.md`.
+
+Waterloo qm10 and McMaster qm47 were redrawn on 19 December on their corrected render 2 (`wat_qm10_v2`, `ham_qm47_v3`:
+hubs change with the shifts, no black balls), from experiment 64's re-run tables; the render 1 / 1b videos stay on the
+bucket as earlier renders. Same checks: broadcast md5 equal to the one the tables were made from, splice 0 mismatching
+rows (29,592 and 29,994), 4,933 and 5,000 frames equal to the broadcasts, frames looked at, last-frame tally 0.0 / 0.0
+on both as the tables say. The ten-match totals stay 25.2 and 42.9 s; the robot-seconds on a true robot moved from
+9,666.7 / 9,648.5 to the figures above.
 
 ### Baku 0.6.1: the released build on both kinds of card (14 December)
 

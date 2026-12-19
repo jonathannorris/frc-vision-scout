@@ -38,7 +38,7 @@ position), one mark when both name it alike, "B ✓ V ✗" when they differ. Mag
 boxes mean what they mean in the real-match comparisons below. The panel keeps each side's robot-seconds wrong by
 truth so far and for the whole match, and lists each stretch of half a second or more named differently with its
 outcome by truth. Over the ten matches the reader was wrong for 25.2 robot-seconds and the matcher for 42.9, of about
-9,660 tracked robot-seconds. North Bay is the corrected render (render 2): reader 8.1 s, matcher 20.9 s wrong. On the
+9,670 tracked robot-seconds. North Bay is the corrected render (render 2): reader 8.1 s, matcher 20.9 s wrong. On the
 first North Bay render (start fault) the matcher had the two blue robots 7480 and 10015 swapped for half the match
 (193.3 s wrong); that did not repeat on the re-render although only its first 60 frames differ visibly, so that
 result is sensitive to small picture differences. Frame count and rate of every video were checked against its
@@ -50,16 +50,21 @@ Speeds in ft/s; box sizes, speeds and launch marks are the reader side's. 30 fps
 |---|---|---|---|---|---|---|---|---|---|
 | 18 Dec | Barrie camera, qualification 46 | Barrie qualification 46 (simulated): bumper reader against visual matcher, marked by truth | 0.0 s | 0.1 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onbar_qm46_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_compare_1080p.mp4) | 73.7 |
 | 18 Dec | Toronto camera, qualification 48 | Toronto qualification 48 (simulated): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026ontor_qm48_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_compare_1080p.mp4) | 76.4 |
-| 18 Dec | McMaster camera, qualification 47 | McMaster qualification 47 (simulated, render 1b): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onham_qm47_r1b_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_compare_1080p.mp4) | 71.2 |
+| 18 Dec | McMaster camera, qualification 47 (render 2) | McMaster qualification 47 (simulated, render 2): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onham_qm47_r2_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_compare_1080p.mp4) | 69.6 |
 | 18 Dec | Welland camera, qualification 7 | Welland qualification 7 (simulated): bumper reader against visual matcher, marked by truth | 7.3 s | 4.4 s | 14.7 s | 5 | 1920 x 1080 | [sim_2026onwel_qm7_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_compare_1080p.mp4) | 74.9 |
 | 18 Dec | Championship division 2 camera, qualification 3 | Provincial championship division 2 qualification 3 (simulated): bumper reader against visual matcher, marked by truth | 2.2 s | 3.6 s | 4.2 s | 3 | 1920 x 1080 | [sim_2026oncmp2_qm3_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_compare_1080p.mp4) | 64.5 |
 | 18 Dec | Windsor camera, qualification 61 | Windsor qualification 61 (simulated): bumper reader against visual matcher, marked by truth | 2.3 s | 0.0 s | 2.2 s | 2 | 1920 x 1080 | [sim_2026onwin_qm61_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_compare_1080p.mp4) | 70.9 |
 | 18 Dec | Championship division 1 camera, qualification 60 | Provincial championship division 1 qualification 60 (simulated): bumper reader against visual matcher, marked by truth | 2.0 s | 11.8 s | 17.3 s | 6 | 1920 x 1080 | [sim_2026oncmp1_qm60_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_r1_compare_1080p.mp4) | 75.5 |
 | 18 Dec | Championship final camera, final 1 | Provincial championship final 1 (simulated): bumper reader against visual matcher, marked by truth | 3.2 s | 2.0 s | 1.0 s | 1 | 1920 x 1080 | [sim_2026oncmp_f1m1_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_r1_compare_1080p.mp4) | 80.4 |
-| 18 Dec | Waterloo camera, qualification 10 | Waterloo qualification 10 (simulated): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onwat_qm10_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_compare_1080p.mp4) | 63.3 |
+| 18 Dec | Waterloo camera, qualification 10 (render 2) | Waterloo qualification 10 (simulated, render 2): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onwat_qm10_r2_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_compare_1080p.mp4) | 64.2 |
 | 18 Dec | North Bay camera, qualification 2 (render 2) | North Bay qualification 2 (simulated, render 2): bumper reader against visual matcher, marked by truth | 8.1 s | 20.9 s | 27.4 s | 9 | 1920 x 1080 | [sim_2026onnob_qm2_r2_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_compare_1080p.mp4) | 63.1 |
 
-The Waterloo and McMaster comparison videos above were drawn on the earlier renders (Waterloo render 1, McMaster render 1b), not on the corrected render 2 of each.
+Waterloo, McMaster and North Bay are drawn on their corrected render 2. Earlier render, kept for reference (also 0.0 s
+wrong on both sides): Waterloo render 1
+[sim_2026onwat_qm10_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_compare_1080p.mp4)
+(63.3 MB) and McMaster render 1b
+[sim_2026onham_qm47_r1b_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_compare_1080p.mp4)
+(71.2 MB).
 
 ## Bumper reader against visual matcher, drawn on real match video (26 matches)
 
