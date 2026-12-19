@@ -89,6 +89,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -224,24 +225,36 @@ def prepare_detections(match_id: str, f_lo: int, f_hi: int, cal, log: dict,
         kept = []
         for i in idx:
             dup = None
+            bi0, bi1, bi2, bi3 = B[i, 0], B[i, 1], B[i, 2], B[i, 3]
+            ai = (bi2 - bi0) * (bi3 - bi1)
+            pi0, pi1 = P[i, 0], P[i, 1]
+            wi = W[i]
+            ri = red[i]
             for k in kept:
-                ix0, iy0 = max(B[i, 0], B[k, 0]), max(B[i, 1], B[k, 1])
-                ix1, iy1 = min(B[i, 2], B[k, 2]), min(B[i, 3], B[k, 3])
-                inter = max(0, ix1 - ix0) * max(0, iy1 - iy0)
-                a = (B[i, 2] - B[i, 0]) * (B[i, 3] - B[i, 1])
-                b = (B[k, 2] - B[k, 0]) * (B[k, 3] - B[k, 1])
-                iou = inter / max(1e-6, a + b - inter)
-                dist = np.hypot(*(P[i] - P[k]))
-                same = red[i] == red[k]
-                if (same and (iou > 0.45 or dist < 0.25 * min(W[i], W[k]))) or \
-                   (not same and (iou > 0.5 or dist < 0.3 * min(W[i], W[k]))):
+                bk0, bk1, bk2, bk3 = B[k, 0], B[k, 1], B[k, 2], B[k, 3]
+                ix = (bi2 if bi2 < bk2 else bk2) - (bi0 if bi0 > bk0 else bk0)
+                if ix > 0.0:
+                    iy = (bi3 if bi3 < bk3 else bk3) - (bi1 if bi1 > bk1 else bk1)
+                    inter = ix * iy if iy > 0.0 else 0.0
+                else:
+                    inter = 0.0
+                bk_area = (bk2 - bk0) * (bk3 - bk1)
+                denom = ai + bk_area - inter
+                iou = inter / (denom if denom > 1e-6 else 1e-6)
+                dist = math.hypot(pi0 - P[k, 0], pi1 - P[k, 1])
+                mw = wi if wi < W[k] else W[k]
+                if ri == red[k]:
+                    if iou > 0.45 or dist < 0.25 * mw:
+                        dup = k
+                        break
+                elif iou > 0.5 or dist < 0.3 * mw:
                     dup = k
                     break
             if dup is None:
                 kept.append(i)
             else:
                 keep[i] = False
-                if red[i] != red[dup]:
+                if ri != red[dup]:
                     # soft alliance: confidence-weighted
                     cr = C[dup] if red[dup] else C[i]
                     cb = C[i] if red[dup] else C[dup]
@@ -266,7 +279,14 @@ def prepare_detections(match_id: str, f_lo: int, f_hi: int, cal, log: dict,
     hot = {c for c in hot if hi_cnt.get(c, 0) < 0.05 * n_frames}
     # include 8-neighbours of hot cells
     hot_n = {(a + i, b + j) for a, b in hot for i in (-1, 0, 1) for j in (-1, 0, 1)}
-    bad = d.apply(lambda r: (r.cu, r.cv) in hot_n, axis=1) & (d.conf < 0.10)
+    if hot_n:
+        in_hot = np.fromiter(
+            ((a, b) in hot_n for a, b in zip(d.cu.to_numpy().tolist(), d.cv.to_numpy().tolist())),
+            dtype=bool, count=len(d),
+        )
+        bad = in_hot & (d.conf.to_numpy() < 0.10)
+    else:
+        bad = np.zeros(len(d), dtype=bool)
     log["static_fp_cells"] = [[int(a * cell + cell / 2), int(b * cell + cell / 2)] for a, b in sorted(hot)]
     log["static_fp_removed"] = int(bad.sum())
     d = d[~bad].reset_index(drop=True)
@@ -290,66 +310,120 @@ def build_tracklets(d: pd.DataFrame) -> list[dict]:
     by_frame = d.groupby("frame").indices
     frames = sorted(by_frame)
     tracks: list[dict] = []
+    tr_wsum: list[float] = []
+    tr_wpr: list[float] = []
     active: list[int] = []
 
-    def pred(t, f):
-        tr = tracks[t]
+    def pred(tr, f):
         ids = tr["dets"][-6:]
-        fr = np.array(tr["frames"][-6:], float)
-        p = P[ids]
-        if len(ids) >= 3 and fr[-1] - fr[0] > 0:
-            v = np.polyfit(fr, p, 1)[0]
-            v = np.clip(v, -25, 25)
-        else:
-            v = np.zeros(2)
-        return p[-1] + v * (f - fr[-1])
+        fr_list = tr["frames"][-6:]
+        n_id = len(ids)
+        last_p = P[ids[-1]]
+        if n_id >= 3 and fr_list[-1] - fr_list[0] > 0:
+            # exact closed-form OLS slope (identical to np.polyfit(fr, p, 1)[0])
+            fr_mean = sum(fr_list) / n_id
+            p = P[ids]
+            px_mean = float(p[:, 0].mean())
+            py_mean = float(p[:, 1].mean())
+            sxx = 0.0
+            sxy0 = 0.0
+            sxy1 = 0.0
+            for j in range(n_id):
+                df = fr_list[j] - fr_mean
+                sxx += df * df
+                sxy0 += df * (p[j, 0] - px_mean)
+                sxy1 += df * (p[j, 1] - py_mean)
+            vx = sxy0 / sxx
+            vy = sxy1 / sxx
+            if vx < -25.0:
+                vx = -25.0
+            elif vx > 25.0:
+                vx = 25.0
+            if vy < -25.0:
+                vy = -25.0
+            elif vy > 25.0:
+                vy = 25.0
+            dt = f - fr_list[-1]
+            return last_p[0] + vx * dt, last_p[1] + vy * dt
+        return float(last_p[0]), float(last_p[1])
 
     for f in frames:
         det = by_frame[f]
         active = [t for t in active if f - tracks[t]["frames"][-1] <= MAX_SKIP]
         links = {}
-        if active and len(det):
-            nt, nd = len(active), len(det)
+        nd = len(det)
+        if active and nd:
+            nt = len(active)
             cost = np.full((nt, nd), np.inf)
+            P_det = P[det]
+            PR_det = PR[det]
+            C_det = C[det]
             for a, t in enumerate(active):
                 tr = tracks[t]
                 k = f - tr["frames"][-1]
-                pp = pred(t, f)
+                ppx, ppy = pred(tr, f)
                 wl = W[tr["dets"][-1]]
-                gate = 0.45 * wl * (1 + 0.5 * (k - 1))
-                pr_t = np.average(PR[tr["dets"]], weights=C[tr["dets"]])
-                for b, i in enumerate(det):
-                    dist = np.hypot(*(P[i] - pp))
-                    if dist <= gate:
-                        cost[a, b] = dist / gate + (0.5 if abs(PR[i] - pr_t) > 0.5 else 0.0)
+                gate = 0.45 * wl * (1.0 + 0.5 * (k - 1))
+                pr_t = tr_wpr[t] / tr_wsum[t]
+                dists = np.hypot(P_det[:, 0] - ppx, P_det[:, 1] - ppy)
+                ok = dists <= gate
+                if ok.any():
+                    cost[a, ok] = dists[ok] / gate + np.where(np.abs(PR_det[ok] - pr_t) > 0.5, 0.5, 0.0)
             fin = np.where(np.isfinite(cost), cost, 1e6)
             r, c = linear_sum_assignment(fin)
             for a, b in zip(r, c):
-                if not np.isfinite(cost[a, b]):
+                cab = cost[a, b]
+                if not np.isfinite(cab):
                     continue
                 i = det[b]
+                lim = cab + 0.35
                 # ambiguity: another plausible det for this track, or another track for this det
-                alt_d = [bb for bb in range(nd) if bb != b and np.isfinite(cost[a, bb])
-                         and cost[a, bb] < cost[a, b] + 0.35 and C[det[bb]] >= 0.3 * C[i]]
-                alt_t = [aa for aa in range(nt) if aa != a and np.isfinite(cost[aa, b])
-                         and cost[aa, b] < cost[a, b] + 0.35]
-                if alt_d or alt_t:
+                c_min = 0.3 * C_det[b]
+                alt_d = False
+                for bb in range(nd):
+                    if bb != b and cost[a, bb] < lim and C_det[bb] >= c_min:
+                        alt_d = True
+                        break
+                if alt_d:
+                    continue
+                alt_t = False
+                for aa in range(nt):
+                    if aa != a and cost[aa, b] < lim:
+                        alt_t = True
+                        break
+                if alt_t:
                     continue
                 links[active[a]] = i
         used = set()
         for t, i in links.items():
             tracks[t]["dets"].append(i)
             tracks[t]["frames"].append(f)
+            ci = float(C[i])
+            tr_wsum[t] += ci
+            tr_wpr[t] += ci * float(PR[i])
             used.add(i)
         for i in det:
             if i not in used:
                 tracks.append({"dets": [i], "frames": [f]})
+                ci = float(C[i])
+                tr_wsum.append(ci)
+                tr_wpr.append(ci * float(PR[i]))
                 active.append(len(tracks) - 1)
         # a track that lost an ambiguous link must not continue past the ambiguity
         # (otherwise it could pick the wrong robot a frame later): close it.
-        amb = [t for t in active if tracks[t]["frames"][-1] != f and _had_candidate(tracks[t], f, P, W, det)]
-        active = [t for t in active if t not in amb]
+        if nd:
+            P_det = P[det]
+            active = [t for t in active if tracks[t]["frames"][-1] == f or not _had_candidate_arr(tracks[t], f, P, W, P_det)]
     return tracks
+
+
+def _had_candidate_arr(tr, f, P, W, P_det):
+    k = f - tr["frames"][-1]
+    last_id = tr["dets"][-1]
+    gate = 0.45 * W[last_id] * (1.0 + 0.5 * (k - 1))
+    dx = P_det[:, 0] - P[last_id, 0]
+    dy = P_det[:, 1] - P[last_id, 1]
+    return bool((dx * dx + dy * dy <= gate * gate).any())
 
 
 def _had_candidate(tr, f, P, W, det):
@@ -544,58 +618,94 @@ def smooth_slot(frames: np.ndarray, meas: dict[int, tuple[np.ndarray, np.ndarray
     dt = 1.0 / cfg.FPS
     a = np.exp(-dt / VEL_TAU)  # velocity decays when unobserved, so long coasts come to rest
     Fm = np.array([[1, 0, dt, 0], [0, 1, 0, dt], [0, 0, a, 0], [0, 0, 0, a]], float)
+    FmT = Fm.T.copy()
     a_s = np.exp(-dt / STOP_TAU)
     Fs = np.array([[1, 0, dt, 0], [0, 1, 0, dt], [0, 0, a_s, 0], [0, 0, 0, a_s]], float)
+    FsT = Fs.T.copy()
     stop_k = n if stop_frame is None else int(np.searchsorted(frames, stop_frame))
     q = ACC_SIGMA ** 2
     Q1 = np.array([[dt ** 4 / 4, dt ** 3 / 2], [dt ** 3 / 2, dt ** 2]]) * q
     Q = np.zeros((4, 4))
     Q[np.ix_([0, 2], [0, 2])] = Q1
     Q[np.ix_([1, 3], [1, 3])] = Q1
-    H = np.array([[1, 0, 0, 0], [0, 1, 0, 0]], float)
+    Q_gap = Q * GAP_Q
+    Q_stop = Q * STOP_Q
     pseudo = pseudo or {}
     first = min(meas)
     z0 = meas[first][0]
-    x = np.array([z0[0], z0[1], 0, 0], float)
+    x = np.array([z0[0], z0[1], 0.0, 0.0], float)
     P = np.diag([1.0, 1.0, 1.0, 1.0])
-    xs_p, Ps_p, xs_f, Ps_f = [], [], [], []
+    xs_p = np.empty((n, 4), float)
+    Ps_p = np.empty((n, 4, 4), float)
+    xs_f = np.empty((n, 4), float)
+    Ps_f = np.empty((n, 4, 4), float)
     used = np.zeros(n, bool)
-    for k, f in enumerate(frames):
+    meas_get = meas.get
+    pseudo_get = pseudo.get if pseudo else None
+    Si = np.empty((2, 2), float)
+    for k, f in enumerate(frames.tolist()):
         if k > 0:
-            Fk = Fm if k < stop_k else Fs
-            x = Fk @ x
-            # an unobserved robot can accelerate more freely: larger process noise while coasting,
-            # so the gate re-opens for the stitched detections after a gap and the smoother spreads
-            # the motion over the gap instead of rejecting them
-            P = Fk @ P @ Fk.T + Q * ((1.0 if used[k - 1] else GAP_Q) if k < stop_k else STOP_Q)
-        xs_p.append(x.copy())
-        Ps_p.append(P.copy())
-        if f in meas:
-            z, R = meas[f]
-            y = z - H @ x
-            Si = np.linalg.inv(H @ P @ H.T + R)
-            m2 = float(y @ Si @ y)
+            if k < stop_k:
+                x = Fm @ x
+                P = Fm @ P @ FmT + (Q if used[k - 1] else Q_gap)
+            else:
+                x = Fs @ x
+                P = Fs @ P @ FsT + Q_stop
+        xs_p[k] = x
+        Ps_p[k] = P
+        mv = meas_get(f)
+        if mv is not None:
+            z, R = mv
+            y0 = z[0] - x[0]
+            y1 = z[1] - x[1]
+            s00 = P[0, 0] + R[0, 0]
+            s01 = P[0, 1] + R[0, 1]
+            s10 = P[1, 0] + R[1, 0]
+            s11 = P[1, 1] + R[1, 1]
+            inv_det = 1.0 / (s00 * s11 - s01 * s10)
+            si00 = s11 * inv_det
+            si01 = -s01 * inv_det
+            si10 = -s10 * inv_det
+            si11 = s00 * inv_det
+            m2 = y0 * (si00 * y0 + si01 * y1) + y1 * (si10 * y0 + si11 * y1)
             if m2 < 16.0 or k == 0 or P[0, 0] > 4.0:  # chi2(2) 99.97%, or re-acquiring after a long gap
-                Kg = P @ H.T @ Si
-                x = x + Kg @ y
-                P = (np.eye(4) - Kg @ H) @ P
+                Si[0, 0] = si00; Si[0, 1] = si01; Si[1, 0] = si10; Si[1, 1] = si11
+                Kg = P[:, :2] @ Si
+                x = x + Kg[:, 0] * y0 + Kg[:, 1] * y1
+                P = P - Kg @ P[:2, :]
                 used[k] = True
-        if f in pseudo and not used[k]:  # constraint pseudo-measurement (hub / separation), not gated
-            z, R = pseudo[f]
-            Kg = P @ H.T @ np.linalg.inv(H @ P @ H.T + R)
-            x = x + Kg @ (z - H @ x)
-            P = (np.eye(4) - Kg @ H) @ P
-        xs_f.append(x.copy())
-        Ps_f.append(P.copy())
-    xs = [None] * n
+        if pseudo_get is not None and not used[k]:
+            pv = pseudo_get(f)
+            if pv is not None:  # constraint pseudo-measurement (hub / separation), not gated
+                z, R = pv
+                y0 = z[0] - x[0]
+                y1 = z[1] - x[1]
+                s00 = P[0, 0] + R[0, 0]
+                s01 = P[0, 1] + R[0, 1]
+                s10 = P[1, 0] + R[1, 0]
+                s11 = P[1, 1] + R[1, 1]
+                inv_det = 1.0 / (s00 * s11 - s01 * s10)
+                Si[0, 0] = s11 * inv_det; Si[0, 1] = -s01 * inv_det
+                Si[1, 0] = -s10 * inv_det; Si[1, 1] = s00 * inv_det
+                Kg = P[:, :2] @ Si
+                x = x + Kg[:, 0] * y0 + Kg[:, 1] * y1
+                P = P - Kg @ P[:2, :]
+        xs_f[k] = x
+        Ps_f[k] = P
+    xs = np.empty((n, 4), float)
     xs[-1] = xs_f[-1]
-    Ps = Ps_f[-1]
-    for k in range(n - 2, -1, -1):
-        Pp = Ps_p[k + 1]
-        Gk = Ps_f[k] @ (Fm if k + 1 < stop_k else Fs).T @ np.linalg.inv(Pp)
-        xs[k] = xs_f[k] + Gk @ (xs[k + 1] - xs_p[k + 1])
-        Ps = Ps_f[k] + Gk @ (Ps - Pp) @ Gk.T
-    return np.array(xs), used
+    if n > 1:
+        # batched RTS gain: Gk = Ps_f[k] @ F_{k+1}^T @ inv(Ps_p[k+1])  <=>  Ps_p[k+1]^T @ Gk^T = (Ps_f[k] @ F_{k+1}^T)^T
+        rhs = np.empty((n - 1, 4, 4), float)
+        cut = min(max(stop_k - 1, 0), n - 1)
+        if cut > 0:
+            rhs[:cut] = Ps_f[:cut] @ FmT
+        if cut < n - 1:
+            rhs[cut:] = Ps_f[cut:n - 1] @ FsT
+        G = np.linalg.solve(Ps_p[1:].transpose(0, 2, 1), rhs.transpose(0, 2, 1)).transpose(0, 2, 1)
+        for k in range(n - 2, -1, -1):
+            xs[k] = xs_f[k] + G[k] @ (xs[k + 1] - xs_p[k + 1])
+    return xs, used
 
 
 def camera_ground_xy(cal) -> np.ndarray:
@@ -947,7 +1057,9 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
 
     frames = np.arange(f_lo, f_end + 1)
     F = d[["fx", "fy"]].to_numpy(float)
-    rows = []
+    d_cxx = d.cxx.to_numpy(float) + 0.01
+    d_cxy = d.cxy.to_numpy(float)
+    d_cyy = d.cyy.to_numpy(float) + 0.01
     rejected = {}
     meas = {}
     XS, USED = {}, {}
@@ -957,8 +1069,8 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
             XS[slot], USED[slot] = np.full((len(frames), 4), np.nan), np.zeros(len(frames), bool)
             continue
         for f, i in slot_dets[slot].items():
-            R = np.array([[d.cxx[i], d.cxy[i]], [d.cxy[i], d.cyy[i]]]) + np.eye(2) * 0.01
-            meas[slot][f] = (F[i], R)
+            cxy_i = d_cxy[i]
+            meas[slot][f] = (F[i], np.array([[d_cxx[i], cxy_i], [cxy_i, d_cyy[i]]]))
         XS[slot], USED[slot] = smooth_slot(frames, meas[slot], stop_frame=m_end)
     # coasted stretches: physical constraints (not inside a hub, not overlapping another robot)
     pseudo = {s: {} for s in SLOTS}
@@ -975,34 +1087,59 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
                 XS[s], USED[s] = smooth_slot(frames, meas[s], pseudo[s], stop_frame=m_end)
     clog["pseudo_measurement_frames"] = {s: len(v) for s, v in pseudo.items()}
     log["coast_constraints"] = clog
+    frames_out = frames[frames >= m_start]
+    t_out = np.round(frames_out / cfg.FPS, 4)
+    out_start = int(np.searchsorted(frames, m_start))
+    d_x0 = d.x0.to_numpy(float)
+    d_y0 = d.y0.to_numpy(float)
+    d_x1 = d.x1.to_numpy(float)
+    d_y1 = d.y1.to_numpy(float)
+    d_conf = d.conf.to_numpy(float)
+    slot_dfs = []
+    n_out = len(frames_out)
     for slot in SLOTS:
         dets = slot_dets[slot]
         xs, used = XS[slot], USED[slot]
         rejected[slot] = int(len(meas[slot]) - used.sum())
+        al = "red" if slot[0] == "R" else "blue"
         if slot in absent_slots:   # six rows per frame are kept; the absent robot's rows carry no position
-            al = "red" if slot[0] == "R" else "blue"
-            rows += [dict(frame=int(f), t=round(f / cfg.FPS, 4), slot=slot, team=None, alliance=al, x_m=np.nan,
-                          y_m=np.nan, vx_mps=np.nan, vy_mps=np.nan, speed_mps=np.nan, u_px=np.nan, v_px=np.nan,
-                          det_conf=None, status="absent", zone=None) for f in frames if f >= m_start]
+            nan_col = np.full(n_out, np.nan)
+            slot_dfs.append(pd.DataFrame({
+                "frame": frames_out, "t": t_out, "slot": slot, "team": None, "alliance": al,
+                "x_m": nan_col, "y_m": nan_col, "vx_mps": nan_col, "vy_mps": nan_col, "speed_mps": nan_col,
+                "u_px": nan_col, "v_px": nan_col, "x0": nan_col, "y0": nan_col, "x1": nan_col, "y1": nan_col,
+                "det_conf": nan_col, "status": "absent", "zone": None,
+            }))
             continue
         xs[:, 0] = np.clip(xs[:, 0], X_MIN, X_MAX)
         xs[:, 1] = np.clip(xs[:, 1], 0.2, FIELD_WIDTH - 0.2)
         uv = cal.field_to_image(np.c_[xs[:, :2], np.full(len(xs), BUMPER_H)])
-        al = "red" if slot[0] == "R" else "blue"
         zones = zone_of(xs[:, :2])
-        for k, f in enumerate(frames):
-            if f < m_start:   # the lead-in: stitching and slot order only, never written
-                continue
-            i = dets.get(f) if used[k] else None
-            r = dict(frame=int(f), t=round(f / cfg.FPS, 4), slot=slot, team=None, alliance=al,
-                     x_m=xs[k, 0], y_m=xs[k, 1], vx_mps=xs[k, 2], vy_mps=xs[k, 3],
-                     speed_mps=float(np.hypot(xs[k, 2], xs[k, 3])), u_px=uv[k, 0], v_px=uv[k, 1],
-                     det_conf=None, status="detected" if i is not None else "coasted", zone=zones[k])
-            if i is not None:
-                r.update(x0=d.x0[i], y0=d.y0[i], x1=d.x1[i], y1=d.y1[i], det_conf=d.conf[i])
-            rows.append(r)
+        xs_o = xs[out_start:]
+        uv_o = uv[out_start:]
+        used_o = used[out_start:]
+        x0_o = np.full(n_out, np.nan)
+        y0_o = np.full(n_out, np.nan)
+        x1_o = np.full(n_out, np.nan)
+        y1_o = np.full(n_out, np.nan)
+        cf_o = np.full(n_out, np.nan)
+        st_o = np.full(n_out, "coasted", dtype=object)
+        for j, f in enumerate(frames_out.tolist()):
+            if used_o[j]:
+                i = dets.get(f)
+                if i is not None:
+                    x0_o[j] = d_x0[i]; y0_o[j] = d_y0[i]; x1_o[j] = d_x1[i]; y1_o[j] = d_y1[i]
+                    cf_o[j] = d_conf[i]
+                    st_o[j] = "detected"
+        slot_dfs.append(pd.DataFrame({
+            "frame": frames_out, "t": t_out, "slot": slot, "team": None, "alliance": al,
+            "x_m": xs_o[:, 0], "y_m": xs_o[:, 1], "vx_mps": xs_o[:, 2], "vy_mps": xs_o[:, 3],
+            "speed_mps": np.hypot(xs_o[:, 2], xs_o[:, 3]), "u_px": uv_o[:, 0], "v_px": uv_o[:, 1],
+            "x0": x0_o, "y0": y0_o, "x1": x1_o, "y1": y1_o, "det_conf": cf_o,
+            "status": st_o, "zone": zones[out_start:],
+        }))
     log["innovation_outliers_rejected"] = rejected
-    tr = pd.DataFrame(rows)
+    tr = pd.concat(slot_dfs, ignore_index=True)
     for c in COLUMNS:
         if c not in tr:
             tr[c] = None

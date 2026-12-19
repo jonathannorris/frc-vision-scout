@@ -10,7 +10,9 @@ import pandas as pd
 import types
 
 from frc_vision_scout import identity_endview as IE
+from frc_vision_scout import config as cfg
 from frc_vision_scout import identity_match as IM
+from frc_vision_scout import track as T
 from frc_vision_scout import video as V
 
 
@@ -314,3 +316,170 @@ def test_one_match_gpu_error_stops_the_reader(tmp_path, monkeypatch):
     # decoding all 300 cropped frames
     assert len(seen) < 150
     assert not (od / "crops.csv.gz").exists()
+
+
+# ---------------------------------------------------------------------------- track.build_tracklets
+def _build_tracklets_ref(d):
+    """track.build_tracklets before 19 Dec 2026."""
+    from scipy.optimize import linear_sum_assignment
+
+    P = d[["bx", "by"]].to_numpy(float)
+    W = d.w.to_numpy(float)
+    C = d.conf.to_numpy(float)
+    PR = d.p_red.to_numpy(float)
+    by_frame = d.groupby("frame").indices
+    frames = sorted(by_frame)
+    tracks, active = [], []
+
+    def pred(t, f):
+        tr = tracks[t]
+        ids = tr["dets"][-6:]
+        fr = np.array(tr["frames"][-6:], float)
+        p = P[ids]
+        if len(ids) >= 3 and fr[-1] - fr[0] > 0:
+            v = np.clip(np.polyfit(fr, p, 1)[0], -25, 25)
+        else:
+            v = np.zeros(2)
+        return p[-1] + v * (f - fr[-1])
+
+    def had(tr, f, det):
+        k = f - tr["frames"][-1]
+        p = P[tr["dets"][-1]]
+        gate = 0.45 * W[tr["dets"][-1]] * (1 + 0.5 * (k - 1))
+        return any(np.hypot(*(P[i] - p)) <= gate for i in det)
+
+    for f in frames:
+        det = by_frame[f]
+        active = [t for t in active if f - tracks[t]["frames"][-1] <= T.MAX_SKIP]
+        links = {}
+        if active and len(det):
+            nt, nd = len(active), len(det)
+            cost = np.full((nt, nd), np.inf)
+            for a, t in enumerate(active):
+                tr = tracks[t]
+                k = f - tr["frames"][-1]
+                pp = pred(t, f)
+                gate = 0.45 * W[tr["dets"][-1]] * (1 + 0.5 * (k - 1))
+                pr_t = np.average(PR[tr["dets"]], weights=C[tr["dets"]])
+                for b, i in enumerate(det):
+                    dist = np.hypot(*(P[i] - pp))
+                    if dist <= gate:
+                        cost[a, b] = dist / gate + (0.5 if abs(PR[i] - pr_t) > 0.5 else 0.0)
+            r, c = linear_sum_assignment(np.where(np.isfinite(cost), cost, 1e6))
+            for a, b in zip(r, c):
+                if not np.isfinite(cost[a, b]):
+                    continue
+                i = det[b]
+                alt_d = [bb for bb in range(nd) if bb != b and np.isfinite(cost[a, bb])
+                         and cost[a, bb] < cost[a, b] + 0.35 and C[det[bb]] >= 0.3 * C[i]]
+                alt_t = [aa for aa in range(nt) if aa != a and np.isfinite(cost[aa, b])
+                         and cost[aa, b] < cost[a, b] + 0.35]
+                if alt_d or alt_t:
+                    continue
+                links[active[a]] = i
+        used = set()
+        for t, i in links.items():
+            tracks[t]["dets"].append(i)
+            tracks[t]["frames"].append(f)
+            used.add(i)
+        for i in det:
+            if i not in used:
+                tracks.append({"dets": [i], "frames": [f]})
+                active.append(len(tracks) - 1)
+        amb = [t for t in active if tracks[t]["frames"][-1] != f and had(tracks[t], f, det)]
+        active = [t for t in active if t not in amb]
+    return tracks
+
+
+def test_build_tracklets_matches_reference():
+    rng = np.random.default_rng(21)
+    rows = []
+    pos = rng.uniform([200, 300], [1700, 520], (6, 2))
+    vel = rng.normal(0, 3, (6, 2))
+    for f in range(400):
+        pos += vel + rng.normal(0, 1.0, (6, 2))
+        for j in range(6):
+            if rng.random() < 0.12:
+                continue
+            for _ in range(1 + (rng.random() < 0.05)):   # sometimes a duplicate box
+                rows.append(dict(frame=f, bx=pos[j, 0] + rng.normal(0, 2), by=pos[j, 1] + rng.normal(0, 2),
+                                 w=rng.uniform(40, 80), conf=rng.uniform(0.1, 1.0),
+                                 p_red=float(np.clip((j < 3) + rng.normal(0, 0.3), 0, 1))))
+    d = pd.DataFrame(rows)
+    got, ref = T.build_tracklets(d), _build_tracklets_ref(d)
+    assert len(ref) > 6
+    assert [(t["dets"], t["frames"]) for t in got] == [(t["dets"], t["frames"]) for t in ref]
+
+
+# ---------------------------------------------------------------------------- track.smooth_slot
+def _smooth_slot_ref(frames, meas, pseudo=None, stop_frame=None):
+    n = len(frames)
+    dt = 1.0 / cfg.FPS
+    a = np.exp(-dt / T.VEL_TAU)
+    Fm = np.array([[1, 0, dt, 0], [0, 1, 0, dt], [0, 0, a, 0], [0, 0, 0, a]], float)
+    a_s = np.exp(-dt / T.STOP_TAU)
+    Fs = np.array([[1, 0, dt, 0], [0, 1, 0, dt], [0, 0, a_s, 0], [0, 0, 0, a_s]], float)
+    stop_k = n if stop_frame is None else int(np.searchsorted(frames, stop_frame))
+    q = T.ACC_SIGMA ** 2
+    Q1 = np.array([[dt ** 4 / 4, dt ** 3 / 2], [dt ** 3 / 2, dt ** 2]]) * q
+    Q = np.zeros((4, 4))
+    Q[np.ix_([0, 2], [0, 2])] = Q1
+    Q[np.ix_([1, 3], [1, 3])] = Q1
+    H = np.array([[1, 0, 0, 0], [0, 1, 0, 0]], float)
+    pseudo = pseudo or {}
+    first = min(meas)
+    z0 = meas[first][0]
+    x = np.array([z0[0], z0[1], 0, 0], float)
+    P = np.diag([1.0, 1.0, 1.0, 1.0])
+    xs_p, Ps_p, xs_f, Ps_f = [], [], [], []
+    used = np.zeros(n, bool)
+    for k, f in enumerate(frames):
+        if k > 0:
+            Fk = Fm if k < stop_k else Fs
+            x = Fk @ x
+            P = Fk @ P @ Fk.T + Q * ((1.0 if used[k - 1] else T.GAP_Q) if k < stop_k else T.STOP_Q)
+        xs_p.append(x.copy()); Ps_p.append(P.copy())
+        if f in meas:
+            z, R = meas[f]
+            y = z - H @ x
+            Si = np.linalg.inv(H @ P @ H.T + R)
+            m2 = float(y @ Si @ y)
+            if m2 < 16.0 or k == 0 or P[0, 0] > 4.0:
+                Kg = P @ H.T @ Si
+                x = x + Kg @ y
+                P = (np.eye(4) - Kg @ H) @ P
+                used[k] = True
+        if f in pseudo and not used[k]:
+            z, R = pseudo[f]
+            Kg = P @ H.T @ np.linalg.inv(H @ P @ H.T + R)
+            x = x + Kg @ (z - H @ x)
+            P = (np.eye(4) - Kg @ H) @ P
+        xs_f.append(x.copy()); Ps_f.append(P.copy())
+    xs = [None] * n
+    xs[-1] = xs_f[-1]
+    for k in range(n - 2, -1, -1):
+        Pp = Ps_p[k + 1]
+        Gk = Ps_f[k] @ (Fm if k + 1 < stop_k else Fs).T @ np.linalg.inv(Pp)
+        xs[k] = xs_f[k] + Gk @ (xs[k + 1] - xs_p[k + 1])
+    return np.array(xs), used
+
+
+def test_smooth_slot_matches_reference():
+    """Not bit for bit: the closed-form 2x2 inverse and the batched smoother gain round differently (about 1e-14 m
+    on real matches, far below the 1 mm of tracks.csv); the gating decisions must be the same."""
+    rng = np.random.default_rng(123)
+    frames = np.arange(10, 410)
+    meas = {}
+    for f in frames:
+        if rng.random() < 0.75:
+            z = np.array([3.0 + 0.02 * f + rng.normal(0, 0.05), 4.0 + np.sin(f / 30.0) + rng.normal(0, 0.05)])
+            R = np.array([[0.05, 0.01], [0.01, 0.08]])
+            meas[int(f)] = (z, R)
+    meas[100] = (np.array([15.0, 0.0]), np.eye(2) * 0.02)  # outlier rejected
+    pseudo = {int(f): (np.array([5.0, 4.5]), np.eye(2) * 0.0225) for f in range(150, 165)}
+    xs_ref, used_ref = _smooth_slot_ref(frames, meas, pseudo, stop_frame=350)
+    xs_got, used_got = T.smooth_slot(frames, meas, pseudo, stop_frame=350)
+    assert np.array_equal(used_got, used_ref)
+    assert np.allclose(xs_got, xs_ref, atol=1e-11, rtol=1e-11)
+
+
