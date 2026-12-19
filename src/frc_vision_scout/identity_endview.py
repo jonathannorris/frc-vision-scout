@@ -120,10 +120,11 @@ def project(po: dict, xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def detect_and_pose(match_id: str, s0: int, e0: int) -> tuple[pd.DataFrame, list, dict, dict]:
     from .detect import NAMES, _prefetched
     from .field_landmarks import detect_tags
-    from .video import iter_frames
+    from .video import iter_frames_selected
 
     det = detector()
     want = set(np.linspace(s0, e0, POSE_FRAMES).astype(int).tolist())
+    needed = want | set(range(s0, e0 + 1, STEP))
     frames = {v: [] for v in VIEWS}
     rows, crops, buf_i, buf_f = [], [], [], []
     t0 = time.time()
@@ -153,7 +154,7 @@ def detect_and_pose(match_id: str, s0: int, e0: int) -> tuple[pd.DataFrame, list
         buf_i.clear()
         buf_f.clear()
 
-    for fi, fr in _prefetched(iter_frames(match_id, start=s0, stop=e0 + 1)):
+    for fi, fr in _prefetched(iter_frames_selected(match_id, needed, start=s0, stop=e0 + 1)):
         if fi in want:
             for v, (x0, y0, x1, y1) in VIEWS.items():
                 frames[v].append(fr[y0:y1, x0:x1])

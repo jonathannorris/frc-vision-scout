@@ -84,7 +84,28 @@ def iter_frames_above(match_id: str, rows: int, start: int = 0, stop: int | None
         yield idx, np.vstack([above_strip(frame, spec, rows), normalise(frame, spec)[:FIELD_ROWS]])
 
 
-def _iter_raw(match_id: str, step: int, start: int, stop: int | None) -> Iterator[tuple[int, np.ndarray]]:
+def iter_frames_selected(
+    match_id: str, frames: set[int] | frozenset[int] | list[int],
+    start: int | None = None, stop: int | None = None,
+) -> Iterator[tuple[int, np.ndarray]]:
+    """Yield (frame_index, canonical BGR frame) only for analysis frames in `frames`, decoding sequentially.
+
+    Calls cap.grab() on every file frame (no per-frame seeking, so decoded pixels are bit-for-bit identical to
+    iter_frames), and only calls cap.retrieve() and layout.normalise() on frames in `frames`.
+    """
+    want = frozenset(int(f) for f in frames)
+    if not want:
+        return
+    lo = min(want) if start is None else int(start)
+    hi = (max(want) + 1) if stop is None else int(stop)
+    spec = match_spec(match_id)
+    for idx, frame in _iter_raw(match_id, 1, lo, hi, want=want):
+        yield idx, (frame if spec.standard else normalise(frame, spec))
+
+
+def _iter_raw(
+    match_id: str, step: int, start: int, stop: int | None, want: frozenset[int] | None = None,
+) -> Iterator[tuple[int, np.ndarray]]:
     """The decode loop of iter_frames: (analysis frame index, decoded frame as in the file)."""
     k = video_frame_step(match_id)
     first = first_frame(start)
@@ -101,7 +122,7 @@ def _iter_raw(match_id: str, step: int, start: int, stop: int | None) -> Iterato
         ok = cap.grab()
         if not ok:
             break
-        if sub == 0 and (idx - start) % step == 0:
+        if sub == 0 and (idx in want if want is not None else (idx - start) % step == 0):
             ok, frame = cap.retrieve()
             if not ok:
                 break
