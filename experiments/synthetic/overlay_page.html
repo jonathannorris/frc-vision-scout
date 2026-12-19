@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>Tracker overlay videos</title>
-<meta name="claude:search" content="Overlay videos from FRC Vision Scout: what the tracker recorded for a match, drawn on that match's own broadcast video. The page explains how to read the boxes, team numbers, speeds, trails and shooting or passing marks, what to look for to judge how well the tracker works, and links the videos for team 610's 14 matches at the Ontario provincial championship. It also links 26 comparison videos where each robot is named both by reading its bumper number and by matching its look, with the disagreements marked. A tracking check, a scouting data review.">
+<meta name="claude:search" content="Overlay videos from FRC Vision Scout: what the tracker recorded for a match, drawn on that match's own broadcast video. The page explains how to read the boxes, team numbers, speeds, trails and shooting or passing marks, what to look for to judge how well the tracker works, and links the videos for team 610's 14 matches at the Ontario provincial championship. It also links 26 comparison videos where each robot is named both by reading its bumper number and by matching its look, with the disagreements marked, and 10 simulated matches where the true identity of every robot is known, with each name marked right or wrong. A tracking check, a scouting data review.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
 <!--
   Source of the "Tracker overlay videos" artifact (one file, no images).
-  The table between the overlays:start and overlays:end lines is written by videos_html.py from VIDEOS.md:
-  add the video to VIDEOS.md, run that script, republish. Do not edit the table by hand.
+  The tables between the overlays:start / overlays:end, compare:start / compare:end and simcompare:start /
+  simcompare:end lines are written by videos_html.py from VIDEOS.md: add the video to VIDEOS.md, run that script,
+  republish. Do not edit those tables by hand.
   Keep out: frames of the event broadcast shown on the page, host names, paths.
 -->
 <style>
@@ -292,6 +293,37 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     </div>
 <!-- compare:end -->
   <p>Named differently: seconds of robot time in the listed stretches, out of all the robot time the two sides could pair. The videos show the event's broadcast picture and sit on a public bucket: anyone with a link can watch that file.</p>
+</section>
+
+<section>
+  <h2>Simulated matches: bumper reader against visual matcher (truth known)</h2>
+  <p>The same comparison on ten simulated matches, where it is known which robot is which. The robots are rendered: a robot wearing number N is <b>not</b> the real team N, and each video says so in its top-left corner. B is the bumper reader, V the visual matcher, as above.</p>
+  <ul>
+    <li><b>Green ✓</b> after a label: that name is right. <b>Red ✗</b>: wrong, with "truth N" added when neither side has it right. <b>Grey ?</b>: the track is not on any robot at that moment (more than 3.3 ft from every real position), so its name cannot be scored.</li>
+    <li>One mark when both sides give the robot the same name; "B ✓ V ✗" when they differ.</li>
+    <li>The panel keeps each side's robot-seconds wrong so far and for the whole match, and lists each stretch of half a second or more named differently, with which side was right.</li>
+  </ul>
+  <p>Over the ten matches the bumper reader was wrong for 25.2 robot-seconds and the visual matcher for 42.9, out of about 9,660 robot-seconds. The visual matcher here took its reference photos from the same match, on the robots the bumper reader had read with confidence, from the other half of the match. North Bay is its corrected render: bumper reader 8.1 s wrong, visual matcher 20.9 s. On the first North Bay render, which had a fault at the start, the visual matcher had two blue robots swapped for half the match (193.3 s wrong). That did not happen again on the re-render, although only its first two seconds look different, so that result is sensitive to small differences in the picture.</p>
+<!-- simcompare:start -->
+    <div class="card scroll">
+    <table>
+      <thead><tr><th>Simulated match</th><th>Video</th><th class="n">B wrong</th><th class="n">V wrong</th><th class="n">Stretches</th></tr></thead>
+      <tbody>
+        <tr><td>Barrie camera, qualification 46</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_compare_1080p.mp4">Watch</a> <small>74 MB</small></td><td class="n">0.0 s</td><td class="n">0.1 s</td><td class="n">0</td></tr>
+        <tr><td>Toronto camera, qualification 48</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_compare_1080p.mp4">Watch</a> <small>76 MB</small></td><td class="n">0.0 s</td><td class="n">0.0 s</td><td class="n">0</td></tr>
+        <tr><td>McMaster camera, qualification 47</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_compare_1080p.mp4">Watch</a> <small>71 MB</small></td><td class="n">0.0 s</td><td class="n">0.0 s</td><td class="n">0</td></tr>
+        <tr><td>Welland camera, qualification 7</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_compare_1080p.mp4">Watch</a> <small>75 MB</small></td><td class="n">7.3 s</td><td class="n">4.4 s</td><td class="n">5</td></tr>
+        <tr><td>Championship division 2 camera, qualification 3</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_compare_1080p.mp4">Watch</a> <small>64 MB</small></td><td class="n">2.2 s</td><td class="n">3.6 s</td><td class="n">3</td></tr>
+        <tr><td>Windsor camera, qualification 61</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_compare_1080p.mp4">Watch</a> <small>71 MB</small></td><td class="n">2.3 s</td><td class="n">0.0 s</td><td class="n">2</td></tr>
+        <tr><td>Championship division 1 camera, qualification 60</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_r1_compare_1080p.mp4">Watch</a> <small>76 MB</small></td><td class="n">2.0 s</td><td class="n">11.8 s</td><td class="n">6</td></tr>
+        <tr><td>Championship final camera, final 1</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_r1_compare_1080p.mp4">Watch</a> <small>80 MB</small></td><td class="n">3.2 s</td><td class="n">2.0 s</td><td class="n">1</td></tr>
+        <tr><td>Waterloo camera, qualification 10</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_compare_1080p.mp4">Watch</a> <small>63 MB</small></td><td class="n">0.0 s</td><td class="n">0.0 s</td><td class="n">0</td></tr>
+        <tr><td>North Bay camera, qualification 2 (render 2)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_compare_1080p.mp4">Watch</a> <small>63 MB</small></td><td class="n">8.1 s</td><td class="n">20.9 s</td><td class="n">9</td></tr>
+      </tbody>
+    </table>
+    </div>
+<!-- simcompare:end -->
+  <p class="note">Checked by a Claude agent, not by a person: frame count and frame rate of every video, four frames looked at in each, and the final tally against the scoring tables. Nobody has watched them start to finish. The videos show simulated video only and sit on a public bucket: anyone with a link can watch that file.</p>
 </section>
 
 <section>

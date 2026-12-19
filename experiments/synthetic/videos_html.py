@@ -4,7 +4,8 @@ VIDEOS.md is the list of record. This turns each of its tables into a table on t
 `videos:start` / `videos:end` comment lines, and its overlay table into the table on the overlay page
 (overlay_page.html, between `overlays:start` / `overlays:end`), so neither page is edited by hand when a video is
 added. The bumper-against-visual comparison table (the one with a Stretches column) goes to its own place on the
-overlay page, between `compare:start` / `compare:end`, one table an event.
+overlay page, between `compare:start` / `compare:end`, one table an event. The same comparison on simulated matches
+with truth known (the table with a "V wrong" column) goes between `simcompare:start` / `simcompare:end`.
 
     uv run python experiments/synthetic/videos_html.py          # rewrite both pages in place
     uv run python experiments/synthetic/videos_html.py --check  # exit 1 if either page is out of date
@@ -137,8 +138,29 @@ def render_compare(md: str) -> str:
     return "\n".join(o)
 
 
+def render_sim(md: str) -> str:
+    """The overlay page's table of simulated comparisons (truth known): one row a match, one "Watch" link each, with
+    each side's robot-seconds wrong by truth and the listed stretches."""
+    o = []
+    for head, _, cols, rows in sections(md):
+        if "V wrong" not in cols:
+            continue
+        ix = {c: i for i, c in enumerate(cols)}
+        o.append('    <div class="card scroll">\n    <table>\n      <thead><tr><th>Simulated match</th><th>Video</th>'
+                 '<th class="n">B wrong</th><th class="n">V wrong</th><th class="n">Stretches</th></tr></thead>\n'
+                 '      <tbody>')
+        for r in rows:
+            m = LINK.search(r[ix["File"]])
+            o.append(f'        <tr><td>{text(r[ix["Simulated match"]])}</td><td><a href="{m.group(2)}">Watch</a> '
+                     f'<small>{float(r[ix["MB"]]):.0f} MB</small></td><td class="n">{text(r[ix["B wrong"]])}</td>'
+                     f'<td class="n">{text(r[ix["V wrong"]])}</td><td class="n">{r[ix["Listed stretches"]]}</td></tr>')
+        o.append("      </tbody>\n    </table>\n    </div>")
+    return "\n".join(o)
+
+
 PAGES = (("explainer.html", START, END, render), ("overlay_page.html", "<!-- overlays:start -->", "<!-- overlays:end -->", render_overlays),
-         ("overlay_page.html", "<!-- compare:start -->", "<!-- compare:end -->", render_compare))
+         ("overlay_page.html", "<!-- compare:start -->", "<!-- compare:end -->", render_compare),
+         ("overlay_page.html", "<!-- simcompare:start -->", "<!-- simcompare:end -->", render_sim))
 
 
 def main():

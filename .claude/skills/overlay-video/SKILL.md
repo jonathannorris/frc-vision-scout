@@ -73,6 +73,30 @@ under about 4.3 GB free, writes `compare_<match>_1080p.mp4` to `FRC Match Tracke
 and logs to `batch.log`. About a minute a match. On the bucket the name is `overlay_<match>_compare_1080p.mp4`, listed
 in its own section of `VIDEOS.md`, which `videos_html.py` turns into the comparison tables of the overlay page.
 
+## Simulated matches with truth known (`--truth-a`, `--truth-b`, `--simulated`)
+
+For experiment 64's simulated matches (18 December), where who each robot is is known. With `--compare`:
+
+- `--truth-a <job>__A.csv.gz` (the `--data` side, bumper reader) and `--truth-b <truth.csv.gz>` (the `--compare`
+  side): per-frame tables keyed by each export's slots, checked against the export (slot team, position to 0.005 m);
+  the run stops if they disagree. Each label gets green ✓ (right), red ✗ (wrong; "truth N" added when neither side
+  is right) or grey ? (track on no truth robot); the panel adds each side's robot-seconds wrong so far.
+- `--simulated <job>`: fixed caption "SIMULATED MATCH · <job>, a robot wearing number N is not the real team N",
+  neutral legend numbers, no label below the panel's top edge, stills named `sim_compare_<job>_<frame>.jpg`.
+- `--differences` takes the stretches from `sim_differences.py` (exp64's `tables/disagreements_B_reads.csv`
+  converted; "by truth: B right, V wrong" instead of a Claude check; the look20 notes with A/B rewritten as
+  reader/matcher, since in the video B is the reader).
+- Side B_reads is two fold runs: `splice_folds.py --job-dir <hand-over>/<job> --out <work>/<job>` writes one spliced
+  export plus `truth.csv.gz` and checks every table row against it (mismatches must be 0; it renames slots by team if
+  the folds name them differently, as in nob_qm2).
+- On the PC: `pc/overlay_sim_batch.sh` and `pc/overlay_sim_lock.sh` in `~/frc-synth/overlay_sim/` (data per job in
+  `data/<job>/`: `A/<match>/`, `B_reads/<match>/`, `A.csv.gz`, `B_reads_truth.csv.gz`, `differences.csv`); `--trial
+  <frames>` times a short run. About 55 s a match on 4 cores (`taskset -c 0-3`). Videos go to
+  `FRC Match Tracker Data/synthetic_20261212/sim_compare_20261218/`, on the bucket as
+  `sim_<match>_<render tag>_compare_1080p.mp4`, listed in VIDEOS.md's section "Simulated matches: bumper reader
+  against visual matcher (truth known)", which `videos_html.py` puts between `simcompare:start` / `simcompare:end`
+  on the overlay page. Notes and totals: `data/work/synth_20261212/sim_compare_20261218/NOTES.md`.
+
 ## 1. Stills first (Mac)
 
 ```bash
