@@ -466,28 +466,40 @@ def load_reads(match_id: str) -> list[dict]:
     return out
 
 
-def reads_to_tracklets(reads, tracks, d: pd.DataFrame, teams: dict):
-    """Attach each bumper read to the tracklet of the nearest prepared detection (<= 25 px)."""
+def attach_reads(reads, tracks, d: pd.DataFrame, teams: dict) -> list:
+    """The tracklet of each read (nearest prepared detection within 25 px, of the read team's alliance colour), or
+    None when the read cannot be attached."""
     det2t = {i: k for k, t in enumerate(tracks) for i in t["dets"]}
     team_al = {int(t): al for al in teams for t in teams[al]}
     byf = d.groupby("frame").indices
     P = d[["bx", "by"]].to_numpy(float)
     PR = d.p_red.to_numpy()
-    lab: dict[int, set] = {}
-    miss = []
+    out = []
     for r in reads:
         idx = byf.get(r["frame"])
         al = team_al.get(int(r["team"]))
         if idx is None or al is None:
-            miss.append(r["frame"])
+            out.append(None)
             continue
         dd = np.hypot(P[idx, 0] - r["u"], P[idx, 1] - r["v"])
         j = idx[int(dd.argmin())]
         palj = PR[j] if al == "red" else 1 - PR[j]
         if dd.min() > 25 or palj < 0.3:
+            out.append(None)
+            continue
+        out.append(det2t[j])
+    return out
+
+
+def reads_to_tracklets(reads, tracks, d: pd.DataFrame, teams: dict):
+    """Attach each bumper read to the tracklet of the nearest prepared detection (<= 25 px)."""
+    lab: dict[int, set] = {}
+    miss = []
+    for r, t in zip(reads, attach_reads(reads, tracks, d, teams)):
+        if t is None:
             miss.append(r["frame"])
             continue
-        lab.setdefault(det2t[j], set()).add(int(r["team"]))
+        lab.setdefault(t, set()).add(int(r["team"]))
     read_team = {t: next(iter(v)) for t, v in lab.items() if len(v) == 1}
     conflict = {int(t): sorted(v) for t, v in lab.items() if len(v) > 1}
     return read_team, {"n_reads": len(reads), "tracklets_labelled": len(read_team),
@@ -740,9 +752,16 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     FRC_POSITION_OFFSET_M setting, 0 = off.
     identity_source (with auto_identity): "reader" (None, the default) = the reader's auto_reads.json, as before;
     "matcher" = the matcher's match_reads.json (matcher first, identity_match.py): its reads label tracklets like
-    automatic reads, slots they name get named_by "matcher", and there is no vote fill (no scores file)."""
-    if identity_source not in (None, "reader", "matcher"):
-        raise ValueError(f"identity_source must be reader or matcher, not {identity_source!r}")
+    automatic reads, slots they name get named_by "matcher", and there is no vote fill (no scores file);
+    "combined" = the reader's reads plus the matcher's by experiment 71's rule (identity_combine.py). None means
+    "combined" when FRC_IDENTITY_MODE=combined (off by default), else "reader"."""
+    if identity_source not in (None, "reader", "matcher", "combined"):
+        raise ValueError(f"identity_source must be reader, matcher or combined, not {identity_source!r}")
+    if identity_source is None:
+        from .identity_combine import enabled as combined_enabled
+
+        if combined_enabled():
+            identity_source = "combined"
     if position_offset is None:
         position_offset = position_offset_m()
     if auto_identity is None:
@@ -793,7 +812,37 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     log["bumper_reads"] = read_log
     auto = None
     read_source = None
-    if auto_identity and identity_source == "matcher":
+    bumper_team = None   # combined: the tracklet labels from bumper reads alone (the no-show rule counts only these)
+    if auto_identity and identity_source == "combined":
+        from .identity import load_auto
+        from . import identity_combine as IC
+
+        auto = load_auto(match_id)
+        if auto is None:
+            raise FileNotFoundError(f"{match_id}: identity_source combined but no auto_reads.json (identify not run)")
+        read_team, read_source, alog = merge_auto_reads(auto["reads"], read_team, read_log, tracks, d, teams)
+        alog["file"] = _rel_project(Path(auto["file"]), PROJECT_ROOT)
+        alog["settings"] = auto["settings"]
+        bumper_team = dict(read_team)
+        conflicts = {int(t): v for t, v in {**read_log.get("tracklets_with_conflicting_reads", {}),
+                                            **alog.get("tracklets_with_conflicting_reads", {})}.items()}
+        try:
+            mr = IC.load_matcher_reads(match_id)
+        except FileNotFoundError as e:   # the matcher steps did not run or failed: the reader's reads alone
+            mr = None
+            clog = {"rule": IC.rule_doc(), "tau": IC.TAU, "fallback": f"reader's reads only: {e}", "matcher_reads": 0,
+                    "tracklets_labelled_by_matcher": 0, "pieces_contested": 0, "pieces_with_reads": 0}
+        if mr is not None:
+            read_team, read_source, clog = IC.merge(mr["reads"], read_team, read_source, conflicts, tracks, d, teams)
+            clog.update(pieces=mr["pieces"], pieces_labelled=mr["pieces_labelled"],
+                        file=_rel_project(Path(mr["file"]), PROJECT_ROOT))
+        alog["combine"] = clog
+        auto = {**auto, "source": "combined", "combine": clog}
+        log["auto_reads"] = alog
+        print(f"automatic reads: {len(auto['reads'])} -> {alog['auto_tracklets_used']} tracklets; matcher reads "
+              f"{clog['matcher_reads']} (margin >= {clog['tau']:g}) -> {clog['tracklets_labelled_by_matcher']} more "
+              f"tracklets ({clog['pieces_contested']} of {clog['pieces_with_reads']} pieces contested)", flush=True)
+    elif auto_identity and identity_source == "matcher":
         from .identity_match import MATCH_READS_FILE, load_match_reads
 
         auto = load_match_reads(match_id)
@@ -848,7 +897,9 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
 
     chain_frames = {team: {f for tid in paths[k] for f in tracks[tid]["frames"]}
                     for k, (_, team) in enumerate(commodities)}
-    read_teams = {team for k, (_, team) in enumerate(commodities) if any(read_team.get(t) == team for t in paths[k])}
+    no_show_labels = read_team if bumper_team is None else bumper_team   # combined: matcher labels are not reads here
+    read_teams = {team for k, (_, team) in enumerate(commodities)
+                  if any(no_show_labels.get(t) == team for t in paths[k])}
     noshow = decide(alliance_presence(d, m_start, m_end), {al: [t for a, t in commodities if a == al] for al in ALLIANCES},
                     read_teams, {t: chain_share(dict.fromkeys(fr), m_start, f_end) for t, fr in chain_frames.items()},
                     dq=disqualified(cfg.load_match_info(match_id), cfg.DATA_DIR / "tba"),
@@ -1040,6 +1091,10 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     tl.to_csv(wd / "tracklets.csv", index=False)
     json.dump({s: {str(k): int(v) for k, v in slot_dets[s].items()} for s in SLOTS},
               open(wd / "slot_dets.json", "w"))
+    from .identity_certainty import enabled as certainty_enabled, write_joins
+
+    if certainty_enabled():   # experiment 71 (FRC_IDENTITY_CERTAINTY=1, off by default): the chains' joins
+        write_joins(od / "identity_joins.json", slot_paths, tracks)
 
     from .track_report import robot_summary, verify
 
@@ -1116,6 +1171,11 @@ def reproducibility(match_id: str, tracks_csv: Path, extra: bool = False, settin
         files += [src / "identity_match.py", od / "match_reads.json"]
     elif extra:   # automatic identity on (FRC_IDENTITY_AUTO): its code and inputs count too
         files += [src / "identity.py", od / "auto_reads.json", od / "auto_read_scores.csv"]
+        if source == "combined":   # experiment 71: the matcher's decision and crops as well
+            from .identity_match import matcher_path
+
+            files += [src / "identity_combine.py", matcher_path(match_id, "decide.csv.gz"),
+                      matcher_path(match_id, "crops.csv.gz")]
     h = hashlib.sha256()
     for f in files:
         h.update(f"{f.name}:{sha(f)};".encode())

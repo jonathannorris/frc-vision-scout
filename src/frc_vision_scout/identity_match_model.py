@@ -313,14 +313,13 @@ class Models:
 
 
 # ------------------------------------------------------------------ mat22.one_match, inputs as arguments
-def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
-    """Crops of every detected slot box every 1/rate s on the given tracks, matcher embedding, gate, stretches.
-    events = (match_start, match_end). Writes od/crops.csv.gz, emb.npz, stretch_frames.csv.gz, timing.json."""
+def cut_match(m, tracks_path, det_path, events, rate=2.0):
+    """The crop half of one_match: crops of every detected slot box every 1/rate s on the given tracks, with their
+    geometry. Returns (C without p_gate/gate_pass/stretch, list of crop images, tracks, timing dict)."""
     from .video import iter_frames
 
     T = {}
     t = time.time()
-    os.makedirs(od, exist_ok=True)
     m0, m1 = int(events[0]), int(events[1])
     tr = pd.read_csv(tracks_path, low_memory=False)
     tr = tr[tr.slot.notna()].copy()
@@ -373,11 +372,11 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
     rows = [rows[i] for i in keep]
     imgs = [imgs[i] for i in keep]
     C = pd.DataFrame(rows).drop(columns=["box", "others"], errors="ignore")
-    M.sync()
-    t = time.time()
-    e = M.emb(M.m, imgs, M.size)
-    M.sync()
-    T["embed"] = time.time() - t
+    return C, imgs, tr, T
+
+
+def gate_match(M, C, imgs, T):
+    """The robot-in-box gate on the crops (frozen DINOv2 features + geometry); adds p_gate, gate_pass to C."""
     t = time.time()
     fz = M.emb(M.fz, imgs, 196)
     M.sync()
@@ -386,6 +385,21 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
     C["p_gate"] = M.gate.prob(fz, geo(C)) if len(C) else []
     C["gate_pass"] = C.p_gate >= M.thr
     T["gate"] = time.time() - t
+    return C
+
+
+def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
+    """Crops of every detected slot box every 1/rate s on the given tracks, matcher embedding, gate, stretches.
+    events = (match_start, match_end). Writes od/crops.csv.gz, emb.npz, stretch_frames.csv.gz, timing.json."""
+    os.makedirs(od, exist_ok=True)
+    m0, m1 = int(events[0]), int(events[1])
+    C, imgs, tr, T = cut_match(m, tracks_path, det_path, events, rate)
+    M.sync()
+    t = time.time()
+    e = M.emb(M.m, imgs, M.size)
+    M.sync()
+    T["embed"] = time.time() - t
+    C = gate_match(M, C, imgs, T)
     t = time.time()
     st = stretches(tr, m0, m1)
     C["stretch"] = [int(st[s].get(f, -1)) if s in st else -1 for s, f in zip(C.slot, C.frame)]
@@ -401,3 +415,135 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
              cudnn_in_matcher=not bool(getattr(torch.version, "hip", None)))
     json.dump(T, open(f"{od}/timing.json", "w"), indent=1)
     return T
+
+
+# ------------------------------------------------------------------ experiment 56: base library and store seeding
+class Embedders:
+    """One or more fine-tuned matchers (each with its files from identity_match.matcher_files-style dicts) sharing one
+    frozen DINOv2 for the gate. models[i] is a Models-like object with .m, .size, .model_id."""
+
+    def __init__(self, files_list: list[dict], device: str = "auto"):
+        self.models = [Models(f, device) for f in files_list[:1]]
+        for f in files_list[1:]:
+            x = Models.__new__(Models)
+            x.dev = self.models[0].dev
+            with _cudnn_scope():
+                x.m, cfg, x.ckpt = load_model(f["run_dir"], f["ckpt"])
+                x.size = int(cfg.get("size") or 196)
+                x.m = x.m.to(x.dev).eval()
+            x.fz, x.gate, x.thr = self.models[0].fz, self.models[0].gate, self.models[0].thr
+            x.tag = os.path.basename(os.path.normpath(f["run_dir"]))
+            x.model_id = f["model_id"]
+            self.models.append(x)
+
+
+def library_photos(lib_dir) -> pd.DataFrame:
+    """Approved photos of the site's published robot photo library export (data/dashboard/library: <event>.json with
+    teams -> photos; the image files beside them), one row each: file, team, event, match, alliance, path."""
+    from pathlib import Path
+
+    rows = []
+    for p in sorted(Path(lib_dir).glob("*.json")):
+        if p.name == "index.json":
+            continue
+        d = json.loads(p.read_text())
+        for t in d.get("teams", []):
+            for ph in t.get("photos", []):
+                if ph.get("status") != "approved":
+                    continue
+                rows.append(dict(file=ph["file"], team=int(t["team"]), event=d["event"], match=ph["match"],
+                                 alliance=ph.get("bumper"), path=str(Path(lib_dir) / ph["img"])))
+    return pd.DataFrame(rows)
+
+
+def embed_library(M, lib_dir, out_dir) -> dict:
+    """`library embed`: the published photo library embedded with one matcher -> out_dir/library.csv + library.npz
+    (the FRC_MATCHER_BASE_LIBRARY layout). Each photo is resized to 192 px as experiment 19 resized its library crops
+    (area when shrinking, bicubic when enlarging), then embedded image + mirror averaged as the matcher pass does."""
+    t = time.time()
+    G = library_photos(lib_dir)
+    imgs = []
+    for p in G.path:
+        img = cv2.imread(p)
+        if img is None:
+            raise FileNotFoundError(p)
+        n = img.shape[0]
+        imgs.append(cv2.resize(img, (PX, PX), interpolation=cv2.INTER_AREA if n > PX else cv2.INTER_CUBIC))
+    e = M.emb(M.m, imgs, M.size)
+    os.makedirs(out_dir, exist_ok=True)
+    G[["file", "team", "event", "match", "alliance"]].to_csv(f"{out_dir}/library.csv", index=False)
+    np.savez_compressed(f"{out_dir}/library.npz", e=e.astype(np.float16))
+    return {"photos": len(G), "teams": int(G.team.nunique()), "events": sorted(G.event.unique()),
+            "model_id": M.model_id, "seconds": round(time.time() - t, 1)}
+
+
+def _files_for(run_dir, ckpt, gate, base="-"):
+    """matcher_files()'s dict for an explicit model (the batch reads the same from the environment)."""
+    from pathlib import Path
+
+    from .identity_match import _sha_file
+
+    rd = Path(run_dir)
+    sha = _sha_file(rd / ckpt, 12)
+    return {"run_dir": str(rd), "ckpt": ckpt, "gate": gate, "base_library": base,
+            "model_id": f"{rd.name}__{Path(ckpt).stem}__{sha}", "ckpt_sha": sha}
+
+
+def main(argv=None):
+    """python -m frc_vision_scout.identity_match_model library-embed --model RUN:CKPT --gate G --library DIR --out DIR
+       python -m frc_vision_scout.identity_match_model seed --event EV --stored DIR --store-root DIR
+                 --model RUN:CKPT [--model ...] --gate G MATCH [MATCH ...]
+    seed: for each match (stored reader outputs in DIR/<match>: tracks.csv, identities.json, auto_reads.json,
+    detections.csv, overlay_summary.json, match.json; read only), crop it on the stored tracks, embed with every
+    model, and write its store record (identity_library.seed_from_reads) into <store-root>/<event>/<model id>/.
+    Set FRC_OUT_DIR=DIR and FRC_NAS_DIR for the video."""
+    import argparse
+    from pathlib import Path
+
+    from . import identity_library as IL
+
+    ap = argparse.ArgumentParser(prog="identity_match_model")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a1 = sub.add_parser("library-embed")
+    a2 = sub.add_parser("seed")
+    for a_ in (a1, a2):
+        a_.add_argument("--model", action="append", required=True, help="run folder:checkpoint")
+        a_.add_argument("--gate", required=True)
+        a_.add_argument("--device", default="auto")
+    a1.add_argument("--library", required=True)
+    a1.add_argument("--out", required=True, help="output folder; with several models, one sub-folder per model id")
+    a2.add_argument("--event", required=True)
+    a2.add_argument("--stored", required=True)
+    a2.add_argument("--store-root", required=True)
+    a2.add_argument("--rate", type=float, default=2.0)
+    a2.add_argument("--per-match", type=int, default=10)
+    a2.add_argument("matches", nargs="+")
+    a = ap.parse_args(argv)
+    files = [_files_for(*x.split(":", 1), a.gate) for x in a.model]
+    E = Embedders(files, a.device)
+    if a.cmd == "library-embed":
+        for M in E.models:
+            od = a.out if len(E.models) == 1 else f"{a.out}/{M.model_id}"
+            print(json.dumps(embed_library(M, a.library, od)), flush=True)
+        return 0
+    M0 = E.models[0]
+    for m in a.matches:
+        t = time.time()
+        od = Path(a.stored) / m
+        ev = json.loads((od / "overlay_summary.json").read_text())["events"]
+        C, imgs, tr, T = cut_match(m, od / "tracks.csv", od / "detections.csv",
+                                   (ev["match_start"], ev["match_end"]), a.rate)
+        C = gate_match(M0, C, imgs, T)
+        out = {"match": m, "crops": len(C), "cut_s": round(T["decode"] + T["cut"], 1)}
+        for M in E.models:
+            e = M.emb(M.m, imgs, M.size).astype(np.float16)
+            st = IL.Store(a.event, M.model_id, Path(a.store_root))
+            r = IL.seed_from_reads(m, st, C, e, od, a.per_match, extra={"seed_tracks": "stored final tracks"})
+            out[M.tag] = r["photos"]
+        out["s"] = round(time.time() - t, 1)
+        print(json.dumps(out), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

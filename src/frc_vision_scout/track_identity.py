@@ -105,9 +105,10 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
     src = (auto or {}).get("read_source") or {}
     # matcher first (auto["source"] == "matcher"): the automatic reads are the matcher's, method "matcher"
     auto_method = "matcher" if (auto or {}).get("source") == "matcher" else "auto_read"
+    combined = (auto or {}).get("source") == "combined"   # experiment 71: bumper reads plus matcher labels
     absent = absent or {}
     named = ("bumper_read", "auto_read", "absent") if absent else ("bumper_read", "auto_read")
-    if auto_method == "matcher":
+    if auto_method == "matcher" or combined:
         named += ("matcher",)
     out = {}
     for s in SLOTS:
@@ -130,9 +131,16 @@ def assign_identities(match_id: str, tr: pd.DataFrame, slot_team: dict, slot_pat
              "conflicting_read_votes": bad}
         if lab:
             hand = [t for t in lab if src.get(t, "hand") == "hand"]
-            o["team"], o["method"] = int(slot_team[s]), ("bumper_read" if hand else auto_method)
+            method = "bumper_read" if hand else auto_method
+            if combined:   # a slot whose chain has only matcher-labelled tracklets is named by the matcher
+                mt = [t for t in lab if src.get(t) == "matcher"]
+                if not hand and len(mt) == len(lab):
+                    method = "matcher"
+            o["team"], o["method"] = int(slot_team[s]), method
             if auto is not None:
                 o["read_labelled_tracklets_hand_auto"] = [len(hand), len(lab) - len(hand)]
+            if combined:
+                o["read_labelled_tracklets_matcher"] = len(mt)
         out[s] = o
     for s in SLOTS:  # a chain with no read and no elimination carries an arbitrary team label: hide it
         mates = [m for m in SLOTS if m[0] == s[0] and m != s]
@@ -276,6 +284,9 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
         "automatic_reads": {"file": auto.get("file"), "model": auto.get("model"), "n_reads": len(auto["reads"]),
                             "read_margin": st.get("read_margin_used"), "fill_margin": fill_margin,
                             **({"source": "matcher", "vote_fill": "off (matcher reads)"} if no_fill else {})},
+        **({"combined": {k: v for k, v in auto["combine"].items()
+                         if k not in ("contested_pieces", "tracklets_two_teams", "dropped_same_team_overlapping_bumper")}}
+           if auto.get("source") == "combined" and auto.get("combine") else {}),
         "flag_rule": (f"alliance flagged when >= {FLAG_THIN_ROBOTS} robots have < {FLAG_MIN_READS} confident reads, "
                       f"or a slot is named by elimination / fill (or unassigned), or the fill margin is < "
                       f"{FLAG_FILL_MARGIN} votes, or a slot carries >= {FLAG_CONFLICT_READS} automatic reads of "

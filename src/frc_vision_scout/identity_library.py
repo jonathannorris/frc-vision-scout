@@ -42,6 +42,13 @@ FPS = 30
 STORE_ENV = "FRC_MATCHER_LIBRARY"
 
 
+def base_match_only() -> bool:
+    """FRC_MATCHER_BASE_MATCH_ONLY=1 (experiment 64, off by default): base photos are used only for the match named in
+    their `match` column. For simulated matches, whose robots wear real team numbers but are not those teams: each
+    simulated match brings its own reference pictures and no other match's pictures may name its robots."""
+    return os.environ.get("FRC_MATCHER_BASE_MATCH_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def store_root() -> Path:
     v = os.environ.get(STORE_ENV, "").strip()
     return Path(v) if v else cfg.WORK_DIR / "library_match"
@@ -158,6 +165,10 @@ class Library:
         self.G = pd.read_csv(bp / "library.csv")
         self.e = np.load(bp / "library.npz")["e"].astype(np.float32)
         self.G["team"] = self.G.team.astype(int)
+        if base_match_only() and as_of is not None:
+            # experiment 64: simulated reference pictures are per match (one simulated robot per team and match);
+            # only base rows whose `match` is the match being decided are used. The row index stays the embedding row.
+            self.G = self.G[self.G["match"].astype(str) == str(as_of)]
         self.allowed = earlier_events(ev, self.G.event.unique())
         self.base_sha = files.get("base_library_sha")
         self.own: dict[int, list] = {}   # team -> [(match, source, embedding)] in schedule order
@@ -242,27 +253,9 @@ def library_update(m: str, store: Store, reader_ran: bool, per_match: int = 10, 
     pos = T0.set_index(["slot", "frame"])
     rows = []
     if reader_ran:
-        T = pd.read_csv(od / "tracks.csv", low_memory=False)
-        ids = json.loads((od / "identities.json").read_text())
-        team_of = {s: v.get("team") for s, v in ids.items() if not s.startswith("_") and isinstance(v, dict)}
-        Tb = T[T.x0.notna() & T.slot.notna()]
-        Tf = {f: g for f, g in Tb.groupby("frame")}
-        reads = json.loads((od / "auto_reads.json").read_text()).get("reads", [])
-        backed = {}   # slot -> frames of confident reads agreeing with the slot's team
-        for r in reads:
-            if r.get("margin", 0) < 10 or not r.get("box") or "frame" not in r:
-                continue
-            s = box_slot(Tf, int(r["frame"]), r["box"])
-            if s is not None and team_of.get(s) is not None and int(team_of[s]) == int(r["team"]):
-                backed.setdefault(s, []).append(int(r["frame"]))
-        backed = {s: np.array(sorted(v)) for s, v in backed.items()}
-        for r in C[C.gate_pass].itertuples():
-            s = box_slot(Tf, int(r.frame), (r.x0, r.y0, r.x1, r.y1))
-            if s is None or s not in backed:
-                continue
-            if np.abs(backed[s] - int(r.frame)).min() > 2 * FPS:
-                continue
-            rows.append(dict(crop=r.Index, team=int(team_of[s]), source="read", slot0=r.slot, frame=int(r.frame)))
+        rows = photos_from_reads(C, pd.read_csv(od / "tracks.csv", low_memory=False),
+                                 json.loads((od / "identities.json").read_text()),
+                                 json.loads((od / "auto_reads.json").read_text()).get("reads", []))
     else:
         labs = {tuple(k.split("|")): v for k, v in json.loads((md / "stretch_labels.json").read_text()).items()}
         for r in C[C.gate_pass & (C.stretch >= 0)].itertuples():
@@ -270,6 +263,52 @@ def library_update(m: str, store: Store, reader_ran: bool, per_match: int = 10, 
             if t is None:
                 continue
             rows.append(dict(crop=r.Index, team=int(t), source="matcher", slot0=r.slot, frame=int(r.frame)))
+    return _write_photos(m, store, C, e, rows, pos, per_match, {"source": "read" if reader_ran else "matcher",
+                                                                **(extra or {})})
+
+
+def photos_from_reads(C: pd.DataFrame, T: pd.DataFrame, ids: dict, reads: list) -> list[dict]:
+    """library_update's "reader ran" rule: gate-passed crops (C) on a slot of the final tracks (T, identities.json
+    `ids`) whose team has a confident read (margin >= 10) on the same slot within 2 s."""
+    team_of = {s: v.get("team") for s, v in ids.items() if not s.startswith("_") and isinstance(v, dict)}
+    Tb = T[T.x0.notna() & T.slot.notna()]
+    Tf = {f: g for f, g in Tb.groupby("frame")}
+    backed = {}   # slot -> frames of confident reads agreeing with the slot's team
+    for r in reads:
+        if r.get("margin", 0) < 10 or not r.get("box") or "frame" not in r:
+            continue
+        s = box_slot(Tf, int(r["frame"]), r["box"])
+        if s is not None and team_of.get(s) is not None and int(team_of[s]) == int(r["team"]):
+            backed.setdefault(s, []).append(int(r["frame"]))
+    backed = {s: np.array(sorted(v)) for s, v in backed.items()}
+    rows = []
+    for r in C[C.gate_pass].itertuples():
+        s = box_slot(Tf, int(r.frame), (r.x0, r.y0, r.x1, r.y1))
+        if s is None or s not in backed:
+            continue
+        if np.abs(backed[s] - int(r.frame)).min() > 2 * FPS:
+            continue
+        rows.append(dict(crop=r.Index, team=int(team_of[s]), source="read", slot0=r.slot, frame=int(r.frame)))
+    return rows
+
+
+def seed_from_reads(m: str, store: Store, C: pd.DataFrame, e: np.ndarray, out_dir: Path, per_match: int = 10,
+                    extra: dict | None = None) -> dict:
+    """Experiment 56: a match's own photos for the store from STORED reader outputs (out_dir: tracks.csv,
+    identities.json, auto_reads.json of an earlier reader run of the match, read only), with the "reader ran" rule of
+    library_update. C / e: the matcher pass's crops and embeddings cut on those same stored tracks (slot0 = the stored
+    slot; positions from the stored tracks). Used to fill an event's store with the matches before a test match as if
+    the reader had run on them; such records carry seeded_from (the folder) so they can be told apart."""
+    od = Path(out_dir)
+    T = pd.read_csv(od / "tracks.csv", low_memory=False)
+    rows = photos_from_reads(C, T, json.loads((od / "identities.json").read_text()),
+                             json.loads((od / "auto_reads.json").read_text()).get("reads", []))
+    pos = T[["slot", "frame", "x_m", "y_m"]].drop_duplicates(["slot", "frame"]).set_index(["slot", "frame"])[["x_m", "y_m"]]
+    return _write_photos(m, store, C, e, rows, pos, per_match,
+                         {"source": "read", "reader_ran": True, "seeded_from": str(od), **(extra or {})})
+
+
+def _write_photos(m, store, C, e, rows, pos, per_match, rec_extra) -> dict:
     P = pd.DataFrame(rows, columns=["crop", "team", "source", "slot0", "frame"])
     keep = []
     for t, g in P.groupby("team"):
@@ -280,7 +319,7 @@ def library_update(m: str, store: Store, reader_ran: bool, per_match: int = 10, 
     P["y_m"] = [float(a[1]) for a in xy]
     P["match"] = m
     emb = e[P.crop.to_numpy(int)] if len(P) else np.zeros((0, e.shape[1] if e.ndim == 2 else 0), e.dtype)
-    rec = store.write(m, P.reset_index(drop=True), emb, {"source": "read" if reader_ran else "matcher",
-                                                         "candidates": int(len(rows)), **(extra or {})})
+    rec = store.write(m, P.reset_index(drop=True), emb, {"source": rec_extra.get("source"), "candidates": int(len(rows)),
+                                                         **{k: v for k, v in rec_extra.items() if k != "source"}})
     return {"photos": int(len(P)), "teams": int(P.team.nunique()) if len(P) else 0,
-            "source": "read" if reader_ran else "matcher", "candidates": int(len(rows)), "csv_sha": rec["csv_sha"]}
+            "source": rec_extra.get("source"), "candidates": int(len(rows)), "csv_sha": rec["csv_sha"]}
