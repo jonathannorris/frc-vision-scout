@@ -150,3 +150,10 @@ def test_track_run_rejects_unknown_source():
         assert "combined" in str(e)
     else:
         raise AssertionError("no error")
+
+
+def test_batch_accepts_combined_mode():
+    from frc_vision_scout.batch import build_parser
+
+    a = build_parser().parse_args(["run", "2026oncmp2", "--identity", "--identity-mode", "combined"])
+    assert a.identity_mode == "combined"

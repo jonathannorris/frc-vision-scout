@@ -2336,11 +2336,12 @@ def build_parser() -> argparse.ArgumentParser:
                         "GPU after detect (identity.py; needs `transformers` and the model in the HF cache; "
                         "reader defaults identity.PIPELINE_DEFAULTS), track uses its reads, verdict ok_auto_identity / "
                         "needs_identity_check from identity.json")
-    p.add_argument("--identity-mode", choices=["reader", "matcher_first", "matcher_only"], default=None,
+    p.add_argument("--identity-mode", choices=["reader", "matcher_first", "matcher_only", "combined"], default=None,
                    help="with --identity: reader (default; FRC_IDENTITY_MODE) = the bumper-number reader on every "
                         "match; matcher_first = name robots with the same-robot matcher against the event's photo "
                         "library and call the reader only when a fixed rule says so (identity_match.py; needs "
-                        "FRC_MATCHER_MODEL and FRC_MATCHER_BASE_LIBRARY)")
+                        "FRC_MATCHER_MODEL and FRC_MATCHER_BASE_LIBRARY); combined = reader and matcher on every "
+                        "match, named by identity_combine.py's rule (experiment 71)")
     p.add_argument("--seed-matches", type=int, default=None,
                    help="matcher first: the reader always runs on the event's first N qualification matches "
                         "(FRC_MATCHER_SEED, default 10)")
