@@ -630,6 +630,8 @@ async function namesSuite() {
     await seekFrame(x, 1110);
     const dn = x.h.debugNames();
     check("names (qm75, frame 1110): B3 unknown, its label the slot \"B3\", no team number", dn.B3.state === "U" && dn.B3.text === "B3", fmt(dn));
+    check("names (qm75, frame 1110): the bumper on the model reads the slot for the unknown B3, the team number for the others",
+      dn.B3.bumper === "B3" && ["R1", "R2", "R3", "B1", "B2"].every((s) => dn[s].bumper === team(x, s)), SL.map((s) => `${s} ${dn[s].bumper}`).join(", "));
     check("names (qm75, frame 1110): R1 and B2 probable, labelled with their team numbers", dn.R1.state === "P" && dn.R1.text === team(x, "R1") && dn.B2.state === "P" && dn.B2.text === team(x, "B2"), fmt(dn));
     check("names (qm75, frame 1110): B1, R2 and R3 confirmed, labelled with their team numbers", ["B1", "R2", "R3"].every((s) => dn[s].state === "C" && dn[s].text === team(x, s)), fmt(dn));
     x.h.select("B3"); await frames(3);
@@ -645,7 +647,7 @@ async function namesSuite() {
     await seekFrame(x, x.fr.tracks_f0 + 900);
     const dn = x.h.debugNames(), R = shadowOf(x.h);
     check("names (qm27, no name states): status.names false, every state null, team numbers shown, no names item in About",
-      x.h.status.names === false && SL.every((s) => dn[s].state === null && dn[s].text === team(x, s)) && R.querySelector(".aboutNames").hidden, `status.names ${x.h.status.names}; ${fmt(dn)}`);
+      x.h.status.names === false && SL.every((s) => dn[s].state === null && dn[s].text === team(x, s) && dn[s].bumper === team(x, s)) && R.querySelector(".aboutNames").hidden, `status.names ${x.h.status.names}; ${fmt(dn)}`);
   }
   player.t = keepT; player.playing = keepPlaying;
 }

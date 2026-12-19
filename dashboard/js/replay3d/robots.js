@@ -189,6 +189,11 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
   // disposeScene); disposeLabels() frees the others
   const labTex = { C: lab.material.map };
   const labText = { C: String(team || slot), P: String(team || slot), U: slot };
+  // the bumper's number follows the label: the team number, or the slot label while the name is unknown (never a team
+  // number the label does not show). Both texture pairs [map, emissive map] are kept, the slot pair made on first use;
+  // switching is two pointer changes, no texture is rebuilt per frame
+  const bumpTex = { team: [tex, etex] };
+  let bumpKey = "team";
   let faded = null, nameState = null, nameKey = "C";
   return {
     slot, team, alliance, type, root, body, roller, fly, flyMat: M.fly, label: lab, ring, flash,
@@ -209,10 +214,19 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
       nameKey = k;
       if (!labTex[k]) labTex[k] = labelTexture(labText[k], css, k);
       lab.material.map = labTex[k];
+      const bk = k === "U" && String(team || slot) !== slot ? "slot" : "team";
+      if (bk !== bumpKey) {
+        bumpKey = bk;
+        if (!bumpTex[bk]) bumpTex[bk] = numberTexture(slot, css);
+        [numMat.map, numMat.emissiveMap] = bumpTex[bk];
+      }
     },
-    // what the label shows now: { state, text } (state null: as always)
-    nameShown() { return { state: nameState, text: labText[nameKey] }; },
-    disposeLabels() { for (const t of Object.values(labTex)) if (t !== lab.material.map) t.dispose(); },
+    // what the label shows now: { state, text } (state null: as always); bumper: the text on the model's bumper
+    nameShown() { return { state: nameState, text: labText[nameKey], bumper: bumpKey === "slot" ? slot : String(team || slot) }; },
+    disposeLabels() {
+      for (const t of Object.values(labTex)) if (t !== lab.material.map) t.dispose();
+      for (const pair of Object.values(bumpTex)) for (const t of pair) if (t !== numMat.map && t !== numMat.emissiveMap) t.dispose();
+    },
   };
 }
 

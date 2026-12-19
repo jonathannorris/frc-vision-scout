@@ -118,7 +118,7 @@ const TEMPLATE = `
       <li><b>Miss.</b> A hub shot with no matching score-bar count comes off the rim.</li>
       <li><b>Unseen shots.</b> Counted fuel with no detected launch is drawn from a robot of that alliance in its own zone.</li>
       <li><b>Tall or low.</b> A team is low (fits under the trench) when its track passes under a trench in at least 2 matches and 10% of its matches.</li>
-      <li class="aboutNames" hidden><b>Names.</b> Filled label: name confirmed by evidence. Outlined: probable. A grey slot label such as B3: unknown at that moment. Graded by the software, not checked by a person.</li>
+      <li class="aboutNames" hidden><b>Names.</b> Filled label: name confirmed by evidence. Outlined: probable. A grey slot label such as B3, also on the bumper: unknown at that moment. Graded by the software, not checked by a person.</li>
     </ul>
     <h3>Simulated (the balls are not tracked)</h3>
     <ul>
@@ -236,13 +236,14 @@ const TEMPLATE = `
  *                 (status.names) each label follows how sure the software is of that robot's name at that frame, as
  *                 the site's 2D map does (smoothed for display, sim.js smoothStates): confirmed, the label as always;
  *                 probable, an outlined label with the team number; unknown, the slot label (e.g. "B3") in grey, no
- *                 team number. The selected robot's card header shows the same text (grey while unknown), and the scrub
- *                 bar marks its unknown stretches with a thin light strip along its bottom edge. Without name
- *                 states everything is as before
- *   debugNames()  for tests: { R1: { state, text }, ... } as the labels are drawn now (the last frame drawn): state
- *                 "C" | "P" | "U", or null on a match without name states; text the label's text. Whether labels are
- *                 toggled on does not change it. A slot with no robot shown (no measured track, or did not play) has
- *                 { state: null, text: null }
+ *                 team number. While unknown the bumper on the robot model reads the slot label too, labels on or
+ *                 off, so the model never shows a number the label does not. The selected robot's card header shows
+ *                 the same text (grey while unknown), and the scrub bar marks its unknown stretches with a thin light
+ *                 strip along its bottom edge. Without name states everything is as before
+ *   debugNames()  for tests: { R1: { state, text, bumper }, ... } as drawn now (the last frame drawn): state
+ *                 "C" | "P" | "U", or null on a match without name states; text the label's text; bumper the text on
+ *                 the model's bumper. Whether labels are toggled on does not change it. A slot with no robot shown
+ *                 (no measured track, or did not play) has { state: null, text: null, bumper: null }
  *   debugInput()  { pointers, gesture, touchAction, touchScroll, camera, az, pol, radius, fov, aspect }: for tests
  *   debugSight(id, points, rays)   for tests: for the preset `id` at the current size, whether each [x, y, z] is in
  *                 the frame and (rays true) reachable from the eye past the field's opaque pieces
@@ -1370,7 +1371,7 @@ export async function mount(rootEl, opts = {}) {
     setLabels: (on) => setLabelsOn(on, "host"),
     getLabels: () => labelsOn,
     debugSight,
-    debugNames: () => Object.fromEntries(SLOTS.map((s) => [s, absent[s] ? { state: null, text: null } : robots[s].nameShown()])),
+    debugNames: () => Object.fromEntries(SLOTS.map((s) => [s, absent[s] ? { state: null, text: null, bumper: null } : robots[s].nameShown()])),
     debugInput: () => ({
       pointers: ctl.pointers.size, gesture: ctl.gesture, touchAction: getComputedStyle(canvas).touchAction,
       touchScroll: touchScroll(), camera: camMode, az: ctl.az, pol: ctl.pol, radius: ctl.radius, fov: camera.fov, aspect: camera.aspect,
