@@ -99,7 +99,7 @@ def load_or_compute_features(match_id: str, d: pd.DataFrame, f_lo: int, f_hi: in
         Fr = raw.frame.to_numpy()
         out_k, out_f = [], []
         print(f"appearance: decoding frames {f_lo}..{f_hi} for {len(raw)} detections", flush=True)
-        for i, fr in iter_frames(match_id, start=f_lo, stop=f_hi + 1):
+        for i, fr in iter_frames(match_id, step=APP_STEP, start=f_lo, stop=f_hi + 1):
             idx = byf.get(i)
             if idx is None:
                 continue
