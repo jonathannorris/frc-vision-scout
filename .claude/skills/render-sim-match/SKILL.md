@@ -121,8 +121,9 @@ cd /root/blender && EXTRA='"vis_tick":true' ONCE=1 MPS=1 ./start_parts.sh <job> 
   the pixels.
 - `"vis_tick":true` stops the black balls: without it about one picture in seven has a ball drawn black, because
   Cycles keeps the scene on the card between frames and mishandles frames where only positions change. It costs no
-  time. Measured on 120 frames in two runs (0 black balls, masks unchanged); no whole match has run with it yet, so
-  check the first one with `data/work/synth_20261212/batch24/scripts_wave3/blackball.py`.
+  time. Confirmed on four whole matches (Waterloo, McMaster, Daly, Einstein): no real black balls. Always pass it,
+  and scan each render with `data/work/synth_20261212/batch24/scripts_wave3/blackball.py`; its few hits so far were
+  balls in real shadow (look at the crops before believing a hit).
 
 Each part runs in its own Baku session with its settings on its own command line (8 samples, two-thirds size,
 picture, mask and both hub views). A part is done when `jobs/<job>/render_part<k>.done` says `exit 0`.
