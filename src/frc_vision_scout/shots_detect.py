@@ -181,11 +181,22 @@ def area_max(match_id: str | None = None) -> int:
     return a
 
 
+# FRC_SHOTS_ABOVE_WINDOW=auto (experiment 72): read the rows above the window only where the camera fit's ball image at
+# _AUTO height is at least min_ball_px (the close, low championship cameras whose window cuts the far half's arcs).
+_ABOVE_AUTO = {"min_ball_px": 335.0}
+
+
 def above_window_rows(match_id: str) -> int:
-    """Rows above the field window the blob finder reads for this match: 0 unless FRC_SHOTS_ABOVE_WINDOW is on."""
+    """Rows above the field window the blob finder reads for this match: 0 unless FRC_SHOTS_ABOVE_WINDOW is on, or
+    is auto and the match's camera fit gives a ball image of at least _ABOVE_AUTO["min_ball_px"] (auto_area_info)."""
     import os
 
-    if os.environ.get(ABOVE_ENV, "").strip().lower() not in ("1", "true", "yes", "on"):
+    v = os.environ.get(ABOVE_ENV, "").strip().lower()
+    if v == "auto":
+        a = auto_area_info(match_id).get("ball_area_px")
+        if a is None or a < float(_ABOVE_AUTO["min_ball_px"]):
+            return 0
+    elif v not in ("1", "true", "yes", "on"):
         return 0
     from .layout import above_rows, match_spec
 
