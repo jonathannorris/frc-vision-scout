@@ -2,7 +2,8 @@
 
 With automatic identity on (FRC_IDENTITY_AUTO=1 / `batch run --identity`) and this mode chosen, the batch names robots
 with the same-robot matcher and runs the bumper-number reader (identity.py) only when a fixed rule says the matcher's
-answer is not good enough. Off by default: FRC_IDENTITY_MODE unset or "reader" is the pipeline as before.
+answer is not good enough. Chosen by name only: FRC_IDENTITY_MODE unset or empty means "combined" (identity_combine.py,
+the default since 19 Dec 2026), "reader" is the reader alone as before.
 
 Steps per match (the batch runs them; batch_matcher.py):
   track_noreads  the tracker with no automatic reads (hand reads still count); its tracks are where the matcher looks
@@ -25,12 +26,14 @@ answers as reads; auto_reads.json stays the reader's own file).
 The decision functions (stretch_scores, joint, decide_match, pseudo_reads, stretch_labels, map_to_tracks) and the rule
 are experiment 28's d28.py, unchanged; the rule's thresholds are the ones frozen before experiment 28's runs.
 Settings (environment; defaults = experiment 28):
-  FRC_IDENTITY_MODE          reader (default) | matcher_first | matcher_only | combined (identity_combine.py)
-  FRC_MATCHER_MODEL          folder of a trained matcher run (config.json + checkpoint); required in matcher_first
+  FRC_IDENTITY_MODE          combined (default) | reader | matcher_first | matcher_only
+  FRC_MATCHER_MODEL          folder of a trained matcher run (config.json + checkpoint; default
+                             data/work/models/matcher/v2_a when that folder exists)
   FRC_MATCHER_CKPT           checkpoint file in that folder (default: config.json "ckpt", else the step experiment 28
                              chose for the two known runs, KNOWN_CKPT)
   FRC_MATCHER_GATE           gate_model.npz (default <model folder>/gate_model.npz)
   FRC_MATCHER_BASE_LIBRARY   folder with library.csv + library.npz: photos of earlier events embedded with THIS model
+                             (default data/work/models/matcher/base_library when that folder exists)
   FRC_MATCHER_EARLIER_EVENTS comma list of events whose base photos may be used (default: events that ended before
                              this one began, from the TBA cache dates in data/tba)
   FRC_MATCHER_LIBRARY        store root (default data/work/library_match)
@@ -61,7 +64,11 @@ FPS = 30
 PERMS = list(itertools.permutations(range(3)))
 MATCH_READS_FILE = "match_reads.json"
 # the step experiment 28 chose per trained run (exp19 best_ckpt()); used when the run's config.json names none
-KNOWN_CKPT = {"r4d_base_onwin": "ckpt_step001500_ema.pt", "r4d_base_onbar": "ckpt_step002000_ema.pt"}
+KNOWN_CKPT = {"r4d_base_onwin": "ckpt_step001500_ema.pt", "r4d_base_onbar": "ckpt_step002000_ema.pt",
+              "v2_a": "ckpt_step001000_raw.pt"}   # v2_a: experiment 56's run, the one experiment 71 combined with
+# default places of the matcher's files (used when the settings are not given and the folders exist)
+DEFAULT_MODEL_DIR = cfg.WORK_DIR / "models" / "matcher" / "v2_a"
+DEFAULT_BASE_LIBRARY = cfg.WORK_DIR / "models" / "matcher" / "base_library"
 # the stages only matcher first has (status.json); "soft": a failure sends the match to the reader, not to failed:
 MATCHER_STAGES = ("track_noreads", "match", "match_decide", "track_matched")
 SOFT_STAGES = MATCHER_STAGES
@@ -70,13 +77,14 @@ TRACK_COPY = ("tracks.csv", "identities.json", "identity.json", "robot_summary.c
 
 
 def identity_mode() -> str:
-    """FRC_IDENTITY_MODE: reader (default, also when unset or empty), matcher_first, matcher_only (experiment 56: the
-    matcher-first chain with the reader never called; for comparing the two naming methods) or combined (experiment
-    71: the reader on every match, the matcher's steps as well, and the final tracker pass uses both by
-    identity_combine.py's rule); anything else is an error."""
+    """FRC_IDENTITY_MODE: combined (the default, also when unset or empty; experiment 71: the reader on every match,
+    the matcher's steps as well, and the final tracker pass uses both by identity_combine.py's rule; where the matcher
+    cannot run the match is named by the reader alone and the reason recorded, identity_combine.naming_plan), reader
+    (the reader alone, as before 19 Dec 2026), matcher_first, matcher_only (experiment 56: the matcher-first chain
+    with the reader never called; for comparing the two naming methods); anything else is an error."""
     v = os.environ.get(MODE_ENV, "").strip().lower().replace("-", "_")
     if not v:
-        return "reader"
+        return "combined"
     if v not in MODES:
         raise ValueError(f"{MODE_ENV}={v!r}: must be one of {', '.join(MODES)}")
     return v
@@ -183,9 +191,13 @@ def matcher_files() -> dict:
     if key in _FILES:
         return _FILES[key]
     run_dir, ckpt, gate, base = key
+    if not run_dir and DEFAULT_MODEL_DIR.is_dir():
+        run_dir = str(DEFAULT_MODEL_DIR)
+    if not base and DEFAULT_BASE_LIBRARY.is_dir():
+        base = str(DEFAULT_BASE_LIBRARY)
     if not run_dir:
-        raise RuntimeError("FRC_IDENTITY_MODE=matcher_first needs FRC_MATCHER_MODEL=<folder of a trained matcher run "
-                           "(config.json + checkpoint)>; see docs/identity.md")
+        raise RuntimeError(f"the matcher needs FRC_MATCHER_MODEL=<folder of a trained matcher run (config.json + "
+                           f"checkpoint)>, or that folder at {DEFAULT_MODEL_DIR}; see docs/identity.md")
     rd = Path(run_dir)
     if not (rd / "config.json").exists():
         raise RuntimeError(f"FRC_MATCHER_MODEL={rd}: no config.json there")
@@ -197,8 +209,8 @@ def matcher_files() -> dict:
     if not gp.exists():
         raise RuntimeError(f"matcher gate {gp} not found (set FRC_MATCHER_GATE)")
     if not base:
-        raise RuntimeError("FRC_IDENTITY_MODE=matcher_first needs FRC_MATCHER_BASE_LIBRARY=<folder with library.csv and "
-                           "library.npz embedded with this matcher>")
+        raise RuntimeError(f"the matcher needs FRC_MATCHER_BASE_LIBRARY=<folder with library.csv and library.npz "
+                           f"embedded with this matcher>, or that folder at {DEFAULT_BASE_LIBRARY}")
     bp = Path(base)
     for f in ("library.csv", "library.npz"):
         if not (bp / f).exists():

@@ -1058,10 +1058,10 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     }
     from .identity_certainty import enabled as certainty_enabled
 
-    if certainty_enabled():   # experiment 71, off by default: ADDED per-frame identity certainty (identity_certainty.py)
+    if certainty_enabled():   # experiment 71, on by default: ADDED per-frame identity certainty (identity_certainty.py)
         from .identity_certainty import export_fields
 
-        add, cmeta = export_fields(match_id, SLOTS, tf0, tf1, fps)
+        add, cmeta = export_fields(match_id, SLOTS, tf0, tf1, fps, OUT_DIR / match_id)
         for s in SLOTS:
             frames["tracks"][s].update(add[s])
         meta["identity_certainty"] = cmeta

@@ -1,5 +1,6 @@
 """How sure is each shown team name? A certainty grade per robot and frame, from evidence the pipeline has at run time
-(experiment 71, 19 Dec 2026). Off by default: FRC_IDENTITY_CERTAINTY=1 makes the tracker write identity_joins.json
+(experiment 71, 19 Dec 2026). On by default (FRC_IDENTITY_CERTAINTY unset or empty; 0, off, false or no turn it off):
+the tracker writes identity_joins.json
 (where each robot's chain joins two track pieces) and the export ADD, per robot and frame, the grade ("id_cert"),
 the identity state ("id_state") and a confirmed flag ("id_ok") beside the existing "status"; positions, status,
 alliance, slot and team stay as they are (dashboard_export; no existing field changes meaning).
@@ -60,7 +61,14 @@ DEFAULT_BAR = "abc"
 
 
 def enabled() -> bool:
-    return os.environ.get("FRC_IDENTITY_CERTAINTY", "").strip().lower() in ("1", "true", "yes", "on")
+    """FRC_IDENTITY_CERTAINTY: on when unset, empty, 1, true, yes or on; off for 0, off, false or no; anything else is
+    an error (a typing mistake must not silently change the export)."""
+    v = os.environ.get("FRC_IDENTITY_CERTAINTY", "").strip().lower()
+    if v in ("", "1", "true", "yes", "on"):
+        return True
+    if v in ("0", "off", "false", "no"):
+        return False
+    raise ValueError(f"FRC_IDENTITY_CERTAINTY={v!r}: must be on (1, true, yes, on; the default) or off (0, off, false, no)")
 
 
 def bar() -> str:
@@ -278,12 +286,14 @@ def fills_of(identity_json: dict | None) -> dict:
     return out
 
 
-def load_inputs(match_id: str) -> dict:
-    """tracks.csv, confident reads (automatic + hand), the matcher's decide/crops (None when absent), joins (None:
-    fallback), vote fills."""
+def load_inputs(match_id: str, od: Path | None = None) -> dict:
+    """tracks.csv, confident reads (automatic + hand), the matcher's decide/crops (None when absent, and when the
+    final track's combined naming fell back to the reader's reads: identity.json combined.fallback, so such a match
+    is graded on bumper reads alone), joins (None: fallback), vote fills. od: the match's output folder (default
+    config.out_dir)."""
     from . import config as cfg
 
-    od = cfg.out_dir(match_id)
+    od = Path(od) if od is not None else cfg.out_dir(match_id)
     T = pd.read_csv(od / "tracks.csv", low_memory=False)
     reads = []
     if (od / "auto_reads.json").exists():
@@ -304,14 +314,17 @@ def load_inputs(match_id: str) -> dict:
     jp = od / "identity_joins.json"
     joins = json.loads(jp.read_text())["slots"] if jp.exists() else None
     ij = json.loads((od / "identity.json").read_text()) if (od / "identity.json").exists() else None
+    if ((ij or {}).get("combined") or {}).get("fallback"):   # the names came from the reader alone
+        D = C = None
     return {"T": T, "reads": reads, "D": D, "C": C, "joins": joins, "fills": fills_of(ij)}
 
 
-def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float) -> tuple[dict, dict]:
+def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
+                  od: Path | None = None) -> tuple[dict, dict]:
     """For dashboard_export: per slot the strings id_cert / id_state / id_ok over frames tf0..tf1 (one character per
     frame, indexed as "status"): class letter or '-'; C / P / U or '-'; '1' confirmed, '0' not, '-' no track or no
     name. And the meta summary per robot."""
-    I = load_inputs(match_id)
+    I = load_inputs(match_id, od)
     G = grade(I["T"], I["reads"], I["D"], I["C"], I["joins"], I["fills"], variant())
     b = set(bar())
     tracks, summ = {}, {}

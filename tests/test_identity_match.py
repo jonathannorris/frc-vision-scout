@@ -61,10 +61,12 @@ def _match_inputs(m, wrong_slot=None, wrong_team=None):
 
 
 # ------------------------------------------------------------------------------------------ settings
-def test_mode_default_reader_and_bad_value(monkeypatch):
+def test_mode_default_combined_and_bad_value(monkeypatch):
     monkeypatch.delenv("FRC_IDENTITY_MODE", raising=False)
-    assert IM.identity_mode() == "reader"
+    assert IM.identity_mode() == "combined"   # the default since 19 Dec 2026 (was reader)
     monkeypatch.setenv("FRC_IDENTITY_MODE", "")
+    assert IM.identity_mode() == "combined"
+    monkeypatch.setenv("FRC_IDENTITY_MODE", "Reader")
     assert IM.identity_mode() == "reader"
     monkeypatch.setenv("FRC_IDENTITY_MODE", "matcher-first")
     assert IM.identity_mode() == "matcher_first"
@@ -379,9 +381,10 @@ def test_stages_and_skipped_status(tmp_path, monkeypatch):
     assert batch.stages_of(st) == batch.STAGES_MF
 
 
-def test_reader_mode_unchanged_by_default(tmp_path, monkeypatch):
+def test_reader_mode_unchanged(tmp_path, monkeypatch):
     _dirs(tmp_path, monkeypatch)
     monkeypatch.setenv("FRC_IDENTITY_AUTO", "1")
+    monkeypatch.setenv("FRC_IDENTITY_MODE", "reader")   # the default is combined since 19 Dec 2026
     r = batch.Runner([f"{EV}_qm1"], _args())
     assert not r.mf and r.stages == batch.STAGES_ID
     monkeypatch.delenv("FRC_IDENTITY_AUTO")

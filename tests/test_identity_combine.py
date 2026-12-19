@@ -16,9 +16,12 @@ from frc_vision_scout import track_identity as TID
 TEAMS = {"red": [11, 12, 13], "blue": [21, 22, 23]}
 
 
-def test_mode_off_by_default_and_combined(monkeypatch):
+def test_mode_combined_by_default(monkeypatch):
     monkeypatch.delenv("FRC_IDENTITY_MODE", raising=False)
-    assert IM.identity_mode() == "reader" and not IC.enabled() and not IM.combined_mode()
+    monkeypatch.delenv(IC.FALLBACK_ENV, raising=False)
+    assert IM.identity_mode() == "combined" and IC.enabled() and IM.combined_mode()   # the default since 19 Dec 2026
+    monkeypatch.setenv("FRC_IDENTITY_MODE", "reader")
+    assert not IC.enabled() and not IM.combined_mode() and not IM.matcher_chain()
     monkeypatch.setenv("FRC_IDENTITY_MODE", "combined")
     assert IC.enabled() and IM.combined_mode() and IM.matcher_chain() and IM.reader_allowed()
     monkeypatch.setenv("FRC_IDENTITY_AUTO", "1")

@@ -29,8 +29,10 @@ def test_mode_matcher_only(monkeypatch):
     assert batch.matcher_first_enabled()
     monkeypatch.setenv("FRC_IDENTITY_MODE", "matcher_first")
     assert IM.reader_allowed() and IM.matcher_chain()
-    monkeypatch.delenv("FRC_IDENTITY_MODE")
+    monkeypatch.setenv("FRC_IDENTITY_MODE", "reader")
     assert IM.reader_allowed() and not IM.matcher_chain()
+    monkeypatch.delenv("FRC_IDENTITY_MODE")   # unset: combined (the default since 19 Dec 2026)
+    assert IM.reader_allowed() and IM.matcher_chain()
 
 
 def test_rule_full_keeps_pre_reasons_and_checks_slots(tmp_path, monkeypatch):

@@ -1,4 +1,5 @@
-"""Bumper reader and visual matcher combined (FRC_IDENTITY_MODE=combined; experiment 71). Off by default.
+"""Bumper reader and visual matcher combined (FRC_IDENTITY_MODE=combined; experiment 71). The default naming since
+19 Dec 2026: FRC_IDENTITY_MODE unset or empty means combined; FRC_IDENTITY_MODE=reader gives the reader alone.
 
 The reader (identity.py) runs on every match as today. The same-robot matcher (identity_match_model.py, then
 identity_match.decide) also runs, on the no-reads tracker pass, and its answers are added to the reader's when the
@@ -29,9 +30,30 @@ read on the same robot in 96.7-100% of robot-seconds from slot margin 0.25 up (b
 judgments were not used to set it.
 
 Inputs (made by the matcher steps of matcher first: track_noreads, match, match_decide): data/work/<m>/matcher/
-decide.csv.gz and crops.csv.gz, and data/out/<m>/detections.csv. Nothing is written by this module.
+decide.csv.gz and crops.csv.gz, and data/out/<m>/detections.csv.
+
+Where the matcher cannot run or should not be trusted, a match is named by the reader's reads alone (the tracker as
+with FRC_IDENTITY_MODE=reader) and the reason is recorded: track_report.json pipeline_log.auto_reads.combine and
+identities.json "combined" (fallback, fallback_code), and the batch's status.json stages.track.result
+identity_fallback. fallback_reason() decides, in this order (codes):
+  setup         the batch found the matcher unusable before starting (no model folder or base library configured or
+                found, a missing checkpoint or gate, the DINOv2 weights not in the local cache, torch not installed);
+                batch.py sets FALLBACK_ENV for the whole run and runs no matcher step
+  step_failed   a matcher step (track_noreads, match, match_decide) failed for this match; the batch writes
+                FALLBACK_FILE in the match's matcher folder (removed again once the steps succeed)
+  no_gpu        as step_failed, the match step finding no GPU (FRC_MATCHER_DEVICE auto in combined mode does not
+                run the matcher on the CPU; FRC_MATCHER_DEVICE=cpu allows it)
+  not_run       no decide.csv.gz: the matcher steps never ran for the match (a single-match run outside the batch,
+                a batch run without --identity, a run stopped early)
+  stale         detections.csv is newer than decide.csv.gz: detection was re-run after the matcher steps (a
+                single-match re-run with --force); the old answers are tied to the old detections
+  no_reference  a team of the match had no reference photo at all (base library and the event's own photos) when
+                the match was decided: the matcher can then only name it by elimination, so its answers are not used
+Certainty grades (identity_certainty.py) are still written for a match that fell back, graded on bumper reads alone.
 """
 from __future__ import annotations
+
+import os
 
 import numpy as np
 import pandas as pd
@@ -41,10 +63,27 @@ from . import config as cfg
 MODE = "combined"
 TAU = 0.25
 PIECE_KEY = "piece"
+FALLBACK_ENV = "FRC_IDENTITY_COMBINED_FALLBACK"   # internal, set by batch.py: why the matcher is unusable for this run
+FALLBACK_FILE = "combine_fallback.json"           # data/work/<m>/matcher/: written by the batch when a step failed
+NO_GPU_ERROR = "MatcherNoGPU"
+
+
+class NoMatcherReads(FileNotFoundError):
+    """The matcher's answers are not used for this match (code: setup, step_failed, no_gpu, not_run, stale,
+    no_reference);
+    a FileNotFoundError so track.run's fallback to the reader's reads catches it."""
+
+    def __init__(self, code: str, reason: str):
+        super().__init__(reason)
+        self.code = code
+
+
+class MatcherNoGPU(RuntimeError):
+    """The match step in combined mode found no GPU (raised in the batch's GPU process; a soft step failure)."""
 
 
 def enabled() -> bool:
-    """FRC_IDENTITY_MODE=combined (identity_match.identity_mode). Off (reader) by default."""
+    """FRC_IDENTITY_MODE=combined, also when unset or empty (identity_match.identity_mode)."""
     from .identity_match import identity_mode
 
     return identity_mode() == MODE
@@ -108,14 +147,73 @@ def matcher_reads(C: pd.DataFrame, labels: dict, det: pd.DataFrame, D: pd.DataFr
     return reads
 
 
-def load_matcher_reads(match_id: str, tau: float = TAU) -> dict:
-    """The matcher reads of a match at `tau` from the matcher steps' files. Raises FileNotFoundError when the matcher
-    steps did not run (no decide.csv.gz)."""
+def teams_without_reference(decision: dict) -> list[int]:
+    """Teams of a match with no reference photo at all when it was decided (decision.json gallery: team -> [base
+    photos, own-event photos])."""
+    return sorted(int(t) for t, v in (decision.get("gallery") or {}).items() if sum(int(x or 0) for x in v) == 0)
+
+
+def fallback_reason(match_id: str) -> tuple[str, str] | None:
+    """(code, reason) when the match must be named by the reader's reads alone, else None (module docstring)."""
+    import json
+
     from .identity_match import matcher_path
 
+    v = os.environ.get(FALLBACK_ENV, "").strip()
+    if v:
+        return "setup", f"the matcher could not be set up for this run: {v}"
+    mk = matcher_path(match_id, FALLBACK_FILE)
+    if mk.exists():
+        try:
+            doc = json.loads(mk.read_text())
+        except (OSError, ValueError):
+            doc = {}
+        return doc.get("code") or "step_failed", doc.get("reason") or "a matcher step failed"
+    dc = matcher_path(match_id, "decide.csv.gz")
+    if not dc.exists():
+        return "not_run", "the matcher steps did not run for this match (no decide.csv.gz)"
+    det = cfg.out_dir(match_id) / "detections.csv"
+    if det.exists() and det.stat().st_mtime > dc.stat().st_mtime + 1.0:
+        return "stale", "detections.csv is newer than the matcher's decide.csv.gz (detection re-run since)"
+    dp = matcher_path(match_id, "decision.json")
+    try:
+        decision = json.loads(dp.read_text())
+    except (OSError, ValueError):
+        return "not_run", "the matcher steps did not finish for this match (no readable decision.json)"
+    miss = teams_without_reference(decision)
+    if miss:
+        return "no_reference", (f"no reference photo of team{'s' if len(miss) > 1 else ''} "
+                                f"{', '.join(map(str, miss))} when the match was decided")
+    return None
+
+
+def step_failure_marker(match_id: str, failed: dict[str, str] | None) -> str | None:
+    """The batch's record of failed matcher steps for the final track: failed = {stage: error} writes FALLBACK_FILE
+    (code no_gpu when the match step found no GPU, else step_failed) and returns the code; None or {} removes it."""
+    import json
+
+    from .identity_match import matcher_path
+
+    p = matcher_path(match_id, FALLBACK_FILE)
+    if not failed:
+        p.unlink(missing_ok=True)
+        return None
+    code = "no_gpu" if any(NO_GPU_ERROR in (e or "") for e in failed.values()) else "step_failed"
+    reason = "; ".join(f"{s} failed: {e}" for s, e in failed.items())
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"code": code, "reason": reason, "stages": sorted(failed)}, indent=1))
+    return code
+
+
+def load_matcher_reads(match_id: str, tau: float = TAU) -> dict:
+    """The matcher reads of a match at `tau` from the matcher steps' files. Raises NoMatcherReads (a
+    FileNotFoundError) when fallback_reason() gives one."""
+    from .identity_match import matcher_path
+
+    why = fallback_reason(match_id)
+    if why is not None:
+        raise NoMatcherReads(*why)
     p = matcher_path(match_id, "decide.csv.gz")
-    if not p.exists():
-        raise FileNotFoundError(f"{match_id}: FRC_IDENTITY_MODE=combined but no {p} (the matcher steps did not run)")
     D = pd.read_csv(p)
     C = pd.read_csv(matcher_path(match_id, "crops.csv.gz"))
     det = pd.read_csv(cfg.out_dir(match_id) / "detections.csv")

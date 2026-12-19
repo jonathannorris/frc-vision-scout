@@ -75,6 +75,13 @@ def task_match(m: str) -> dict:
             from . import identity_match_model as MM
 
             files = IM.matcher_files()
+            if IM.combined_mode() and os.environ.get("FRC_MATCHER_DEVICE", "auto").strip().lower() in ("", "auto"):
+                import torch
+
+                if not torch.cuda.is_available():   # combined: not on the CPU unless FRC_MATCHER_DEVICE=cpu asks
+                    from .identity_combine import MatcherNoGPU
+
+                    raise MatcherNoGPU("no GPU for the matcher (FRC_MATCHER_DEVICE=cpu would run it on the CPU)")
             load_s = 0.0
             if files["model_id"] not in _MODELS:
                 t = time.time()
@@ -222,7 +229,17 @@ class MatcherFirstMixin:
         if not self.wanted("identify"):
             return self.mf_stop(m, "done")
         if self.cb:   # combined: the reader runs on every match (no rule); a failed matcher step leaves the final
-            #           track to the reader's reads alone (track.run falls back when the matcher's files are missing)
+            #           track to the reader's reads alone, the reason in the matcher folder for track.run
+            #           (identity_combine.fallback_reason; any older decide.csv.gz is then not used)
+            from .identity_combine import step_failure_marker
+
+            failed = {s: (S.get(s) or {}).get("error") or "failed" for s in IM.MATCHER_STAGES[:3]
+                      if (S.get(s) or {}).get("status") == "failed"}
+            code = step_failure_marker(m, failed)
+            if failed:
+                self.mf_info(m)["combine_fallback"] = {"code": code, "stages": sorted(failed)}
+            else:
+                self.mf_info(m).pop("combine_fallback", None)
             return self.mf_reader_path(m)
         rule_ = self.mf_rule(m, bad)
         if self.mo:   # matcher_only: never the reader; a match whose matcher steps failed has no final track
