@@ -462,6 +462,28 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
 Passes and dead time on the site are not computed by these stages: they come from separate analyses over the
 launch and track files (`dashboard_extras.py` joins them; definitions in [architecture.md](architecture.md)).
 
+### Largest blob area (`FRC_SHOTS_AREA_MAX`)
+
+The launch finder ignores yellow blobs larger than a cap. Since 19 Dec 2026 each match's own camera fit picks the
+cap by default, in the batch and in the single-match commands alike. The fit gives the median area a ball covers
+2 m (6.6 ft) above the floor across the field seen in the 540-row window. Above 335 px the match is on the
+championship's low, close camera and the cap is 900 px; otherwise it is 360 px, the cap used everywhere before.
+A match with no camera fit gets 360 px. Over every stored fit (experiment 69), every Ontario camera and the
+championship's day-1 camera get 360 px and every low-camera match gets 900 px. On the simulated Einstein match,
+launches found went from 209 to 635 of 828 (experiments 68-69).
+
+| `FRC_SHOTS_AREA_MAX` | Cap |
+|---|---|
+| unset, or `auto` | the camera fit picks: 900 px on the low camera, else 360 px (the default since 19 Dec 2026) |
+| `0` / `off` | 360 px for every match, the behaviour before 19 Dec 2026 |
+| a number, e.g. `700` | that many px for every match |
+
+On a high-camera match (every Ontario event, championship day 1) the default changes nothing but one record:
+`shots_report.json` gains `detection_stats.blob_area_auto` (the cap, the ball area in px and the threshold). Every
+other output is the same (experiment 69: eleven simulated high-camera matches, compared without run times and file
+timestamps), and the cached blob lists' signature is unchanged. When the cap is not 360 px,
+`detection_stats.blob_area_max` also records it.
+
 ### Shots speed settings
 
 Since 13 Dec 2026 the shots stage runs its fast paths by default, in the batch and in the single-match commands
