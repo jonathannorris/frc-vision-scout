@@ -200,7 +200,7 @@ def load_inputs(match_id: str) -> Inputs:
     from .overlay import load_overlay, load_summary
     from .shots import load_launches, load_shooting
 
-    from .shots import FLIGHT_TAIL_S
+    from .match_window import FINAL_MAX_S
 
     od = out_dir(match_id)
     tr = pd.read_csv(od / "tracks.csv", usecols=["frame", "t", "slot", "team", "alliance", "x_m", "y_m"])
@@ -209,11 +209,15 @@ def load_inputs(match_id: str) -> Inputs:
     ev = summ["events"]
     f0, f_tr = int(tr.frame.min()), int(tr.frame.max())
     # The tracks end at the last frame before the buzzer (track.track_window, since 18 Dec 2026). The score bar still
-    # counts the balls in flight at the buzzer (2026oncmp2 sf6m1: blue +14 on the buzzer frame itself), so the
-    # counter is read FLIGHT_TAIL_S past it, as the shots stage streams those balls, and the robots hold their last
-    # tracked positions there (they are disabled). Before, the tracks ran on past the buzzer and covered this. The
-    # per-frame timelines written still cover the frames of tracks.csv only (timelines()).
-    f1 = max(f_tr, min(int(ov.index.max()), int(ev["match_end"]) - 1 + int(round(FLIGHT_TAIL_S * cfg.FPS))))
+    # counts balls after it: in flight or draining (2026oncmp2 sf6m1: blue +14 on the buzzer frame itself), or all at
+    # once when the bar was frozen or hidden before the buzzer (2026onwat qm10: 52 red and 175 blue balls 26 frames
+    # after it). They are the match's (match_window.py, match_time_v2), so the counter is read through the bar's
+    # final reading, at most FINAL_MAX_S past the buzzer (the latest seen in the published matches: 5.0 s,
+    # 2026ontor qm15 blue, which the 5 s read of 18 Dec would miss by one frame), and the robots hold their last tracked
+    # positions there (they are disabled). Before 18 Dec the tracks ran on past the buzzer and covered this. The
+    # per-frame timelines written still cover the frames of tracks.csv only (timelines()); the balls counted after
+    # the buzzer are in the tables' totals, from which the export adds the closing step.
+    f1 = max(f_tr, min(int(ov.index.max()), int(ev["match_end"]) - 1 + int(round(FINAL_MAX_S * cfg.FPS))))
     frames = np.arange(f0, f1 + 1)
     inc, counter, arrow = {}, {}, {}
     for al in ALLIANCES:

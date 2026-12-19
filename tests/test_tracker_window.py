@@ -329,15 +329,19 @@ def test_robot_table_tail_only_widens_where_ball_tracklets_may_start():
 
 
 def test_fuel_reads_the_counter_past_the_tracks_and_robots_hold_their_place():
-    """the tracks now end on the last frame before the buzzer; the score bar still counts balls that were in flight
-    (2026oncmp2 sf6m1: blue +14 on the buzzer frame), so fuel.load_inputs reads the counter FLIGHT_TAIL_S past it"""
+    """the tracks now end on the last frame before the buzzer; the score bar still counts balls after it (2026oncmp2
+    sf6m1: blue +14 on the buzzer frame; 2026ontor qm15 blue: its final reading 5.0 s after it), so
+    fuel.load_inputs reads the counter FINAL_MAX_S past it (match_time_v2)"""
     from frc_vision_scout import fuel as F
     from frc_vision_scout import overlay as O
-    ms, me, n_ov = 10, 100, 400
-    tail = int(round(S.FLIGHT_TAIL_S * cfg.FPS))
+    from frc_vision_scout.match_window import FINAL_MAX_S
+    ms, me, n_ov = 10, 100, 700
+    tail = int(round(FINAL_MAX_S * cfg.FPS))
+    late = me + int(round(7.0 * cfg.FPS))                                              # 7 s after the buzzer
     tr = pd.DataFrame([dict(frame=f, t=f / cfg.FPS, slot=s, team=1000 + i, alliance="red" if s[0] == "R" else "blue",
                             x_m=1.0 + 0.01 * f, y_m=2.0 + i) for f in range(ms, me) for i, s in enumerate(track.SLOTS)])
-    red = np.where(np.arange(n_ov) >= 50, 5, 0) + np.where(np.arange(n_ov) >= me, 14, 0)   # +14 at the buzzer
+    red = (np.where(np.arange(n_ov) >= 50, 5, 0) + np.where(np.arange(n_ov) >= me, 14, 0)   # +14 at the buzzer
+           + np.where(np.arange(n_ov) >= late, 3, 0))                                      # +3 at 7 s
     ov = pd.DataFrame(dict(frame=np.arange(n_ov), red_fuel=red, blue_fuel=0, red_arrow=True, blue_arrow=True))
     L = pd.DataFrame([dict(launch_frame=60, target="own_hub", unassigned_reason="", slot="R1")])
     undo = [(O, "load_overlay", O.load_overlay), (O, "load_summary", O.load_summary), (S, "load_launches", S.load_launches),
@@ -355,7 +359,7 @@ def test_fuel_reads_the_counter_past_the_tracks_and_robots_hold_their_place():
             S.load_shooting = lambda m: pd.DataFrame()
             inp = F.load_inputs("m1")
             assert (inp.f0, inp.f1) == (ms, me - 1 + tail) and inp.n == me - ms + tail
-            assert inp.counter["red"][-1] == 19 and inp.inc["red"].sum() == 19          # the buzzer's balls counted
+            assert inp.counter["red"][-1] == 22 and inp.inc["red"].sum() == 22          # the balls after it counted
             xy = inp.extra["xy"]["R1"]
             assert len(xy) == inp.n and (xy[me - ms:] == xy[me - ms - 1]).all()           # held after the tracks
             m = inp.tracks_meta

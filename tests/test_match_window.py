@@ -208,8 +208,14 @@ def make_source(od: Path, match_start=MS):
             c = ov[f][f"{al}_fuel"] if f >= 0 else 0
             at.append(dict(frame=f, t=f / FPS, alliance=al, counter=c, robots_est=c, human_player=0, unattributed=0))
     _write_csv(od / "fuel_alliance_timeline.csv", at)
+    def fuel_at(s, f):   # R1 and B1 as their total rows say; B1's high gains the 2 balls counted at 262
+        if s == "R1":
+            return min(20, max(0, f - 60)), 0, 21
+        if s == "B1":
+            return min(8, max(0, f - 104)), min(4, max(0, f - 108)), min(12, max(0, f - 100)) + (2 if f >= 262 else 0)
+        return 0, 0, 0
     ft = [dict(frame=f, t=f / FPS, slot=s, team=1000 + SLOTS.index(s), alliance="red" if s[0] == "R" else "blue",
-               fuel_est=min(20, max(0, f - 60)) if s == "R1" else 0, fuel_low=0, fuel_high=21 if s == "R1" else 0)
+               fuel_est=fuel_at(s, f)[0], fuel_low=fuel_at(s, f)[1], fuel_high=fuel_at(s, f)[2])
           for f in range(f_first, N) for s in SLOTS]
     _write_csv(od / "fuel_timeline.csv", ft)
     (od / "fuel_report.json").write_text(json.dumps({"low_precision_slots": [],
@@ -292,14 +298,20 @@ def test_nothing_outside_the_window_remains_and_totals_are_recomputed():
         sc = {r["slot"]: r for r in m["tables"]["scouting_summary"]}
         assert sc["R1"]["seconds_shooting"] == 10.0 and sc["R1"]["hub_launches_detected"] == 3
         assert sc["R1"]["confidence"] == "A" and sc["R1"]["after_buzzer_hub_launches"] == 0
+        # blue's counter rises by 2 at 262, 62 s after the buzzer (FPS 1): later than FINAL_MAX_S, so not taken
+        # (match_time_v2): B1's total is its series at the limit (exact), its grade kept and marked
         b1 = rows[("B1", "total")]
         assert b1["hub_launches_detected"] == 2 and b1["alliance_counted"] == 12 and b1["share"] == 0.667
-        assert (b1["fuel_low"], b1["fuel_high"], b1["confidence"]) == (4, 12, "C")     # kept, and marked
+        assert (b1["fuel_est"], b1["fuel_low"], b1["fuel_high"], b1["confidence"]) == (8, 4, 12, "C")
+        assert (b1["share_low"], b1["share_high"]) == (0.333, 1.0)
         nr = {(x["table"], x["row"]): x for x in w["not_recomputed"]}
-        assert "fuel_high" in nr[("robot_fuel", "B1 total")]["fields"]
+        assert nr[("robot_fuel", "B1 total")]["fields"] == ["confidence", "confidence_reason"]
         assert ("robot_fuel", "R1 total") not in nr and ("alliance_fuel", "blue total") in nr
         af = {(r["alliance"], r["period"]): r for r in m["tables"]["alliance_fuel"]}
         assert af[("blue", "total")]["counter_balls"] == 12 and af[("red", "total")]["counter_balls"] == 30
+        c = w["closing"]
+        assert c["frame"] is None and c["blue"]["late_balls"] == 2 and c["blue"]["balls"] == 0
+        assert c["red"]["balls"] == 0 and fr["alliance_fuel"]["blue"][-2][1][0] == 12
         # the Auto view and the robot sections are the exporter's, from the trimmed frames
         assert m["auto"]["a0"] == MS and all(r["path"]["f0"] == MS for r in m["robots"].values())
         assert sum(m["robots"]["R1"]["heat"]["frames"]) == ME - MS
@@ -408,6 +420,288 @@ def test_install_puts_staged_matches_in_place_and_rebuilds_the_index():
                 pass
     finally:
         mk.restore()
+
+
+# ============================================================================ the score bar after the buzzer (v2)
+def _set_from(st, g, value, until=None, n=N):
+    """a step list with value at frames g..until-1 (default: to the end)"""
+    vals = MW.expand(st, n)
+    for i in range(g, n if until is None else until):
+        vals[i] = value
+    return E.steps(vals)
+
+
+def _rows(meta, table):
+    key = "slot" if table == "robot_fuel" else "alliance"
+    return {(r[key], r["period"]): r for r in meta["tables"][table]}
+
+
+def _no_late(meta, frames):
+    """the old export without blue's late +2 at 262 (bar, timelines and the fuel stage's totals as if never counted)"""
+    meta, frames = copy.deepcopy(meta), copy.deepcopy(frames)
+    frames["overlay"]["blue_fuel"] = _set_from(frames["overlay"]["blue_fuel"], 262, 12)
+    frames["alliance_fuel"]["blue"] = _set_from(frames["alliance_fuel"]["blue"], 262, [12, 12, 0, 0])
+    frames["fuel"]["B1"] = _set_from(frames["fuel"]["B1"], 262, [8, 4, 12])
+    meta["final"]["blue_fuel"] = 12
+    rf, af = _rows(meta, "robot_fuel"), _rows(meta, "alliance_fuel")
+    for s in ("B1", "B2", "B3"):
+        rf[(s, "total")]["alliance_counted"] = 12
+        rf[(s, "post")].update(alliance_counted=0, fuel_high=0)
+    af[("blue", "total")].update(counter_balls=12, robots_est=12, unattributed_high=0)
+    af[("blue", "post")].update(counter_balls=0, robots_est=0, unattributed_high=0)
+    return meta, frames
+
+
+def _drain(meta, frames, at=ME + 2, red=33, r1=(23, 22, 24), post=1):
+    """the old export with red's counter rising 30 -> red at frame `at` (just after the buzzer): the bar, the fuel
+    stage's timelines and its totals, R1 credited with 3 of them (range 22-24); `post` of them the fuel stage put
+    after the buzzer by launch time (unattributed)"""
+    meta, frames = copy.deepcopy(meta), copy.deepcopy(frames)
+    frames["overlay"]["red_fuel"] = _set_from(frames["overlay"]["red_fuel"], at, red)
+    meta["final"]["red_fuel"] = red
+    frames["alliance_fuel"]["red"] = _set_from(frames["alliance_fuel"]["red"], at,
+                                               [red, red - post, 0, post])
+    frames["fuel"]["R1"] = _set_from(frames["fuel"]["R1"], at, list(r1))
+    rf, af = _rows(meta, "robot_fuel"), _rows(meta, "alliance_fuel")
+    rf[("R1", "total")].update(fuel_est=r1[0], fuel_low=r1[1], fuel_high=r1[2], alliance_counted=red,
+                               share=round(r1[0] / red, 3), share_low=round(r1[1] / red, 3),
+                               share_high=round(r1[2] / red, 3),
+                               confidence_reason="shot alone for 90% of its credited balls; launcher position "
+                                                 "estimated (coasted) for 40% of its launches; range 22-24 is 2 balls "
+                                                 "wide, 9% of the estimate")
+    rf[("R1", "shift6")].update(fuel_est=r1[0] - 20, fuel_low=r1[1] - 19, fuel_high=r1[2] - 21,
+                                alliance_counted=red - 30 - post, confidence="A",
+                                confidence_reason="shot alone for 90% of its credited balls; range 2-3 is 1 balls "
+                                                  "wide, 20% of the estimate")
+    for s in ("R1", "R2", "R3"):
+        rf[(s, "total")]["alliance_counted"] = red
+        rf[(s, "post")]["alliance_counted"] = post
+        if s != "R1":
+            rf[(s, "shift6")]["alliance_counted"] = red - 30 - post
+    af[("red", "total")].update(counter_balls=red, robots_est=red - post, unattributed=post)
+    af[("red", "shift6")].update(counter_balls=red - 30 - post, robots_est=red - 30 - post)
+    af[("red", "post")].update(counter_balls=post, robots_est=0, unattributed=post)
+    meta["tables"]["scouting_summary"] = [
+        {**r, **({"total_fuel_est": r1[0], "total_fuel_low": r1[1], "total_fuel_high": r1[2],
+                  "share_of_alliance_fuel": round(r1[0] / red, 3)} if r["slot"] == "R1" else {})}
+        for r in meta["tables"]["scouting_summary"]]
+    meta["tba"] = {"periods": [{"period": p, "red": {"official": None, "bar": None, "launch": c},
+                                "blue": {"official": None, "bar": None, "launch": b}}
+                               for p, c, b in (("auto", 0, 0), ("shift1", 30, 12), ("shift6", red - 30 - post, 0),
+                                               ("total", red, 14))]}
+    return meta, frames
+
+
+def test_balls_counted_just_after_the_buzzer_close_the_strip_with_their_attribution():
+    """case (a): a few balls counted in the seconds after the buzzer (in flight, draining): the strip and the robot's
+    series gain a closing step at the last match frame; the totals stay the fuel stage's (range, share, grade), nothing
+    'not recomputed' for them; the balls put after the buzzer by launch time join the last shift"""
+    def check(tmp, meta, frames, mk):
+        meta, frames = _drain(meta, frames)
+        m, fr, info = MW.match_trim(meta, frames)
+        w = m["match_window"]
+        assert w["rule"] == "match_time_v2" and info["changed"]
+        red = fr["alliance_fuel"]["red"]
+        assert red[-2] == [ME - 1, [33, 32, 0, 1]] and red[-1] == [ME, None]           # the closing step
+        assert MW.value_at(red, ME - 2) == [30, 30, 0, 0]                              # in-match values as they were
+        assert fr["fuel"]["R1"][-2] == [ME - 1, [23, 22, 24]]
+        c = w["closing"]
+        assert c["frame"] == ME - 1 and c["red"]["balls"] == 3 and c["red"]["in_match"] == 30
+        assert c["red"]["counter"] == 33 and c["red"]["source"] == "timeline" and c["red"]["late_balls"] == 0
+        assert (c["red"]["bar_in_match"], c["red"]["bar_final"], c["red"]["bar_final_frame"]) == (30, 33, ME + 2)
+        assert c["red"]["post_balls"] == 1 and c["red"]["post_period"] == "shift6"
+        rf, af = _rows(m, "robot_fuel"), _rows(m, "alliance_fuel")
+        r1 = rf[("R1", "total")]
+        assert (r1["fuel_est"], r1["fuel_low"], r1["fuel_high"], r1["alliance_counted"]) == (23, 22, 24, 33)
+        assert (r1["share"], r1["share_low"], r1["share_high"]) == (0.697, 0.667, 0.727)
+        assert not any(x["row"].startswith("R") for x in w["not_recomputed"])
+        assert af[("red", "total")]["counter_balls"] == 33 and af[("red", "total")]["unattributed"] == 1
+        assert af[("red", "shift6")]["counter_balls"] == 3 and af[("red", "shift6")]["unattributed"] == 1
+        assert rf[("R2", "shift6")]["alliance_counted"] == 3 and rf[("R1", "shift6")]["share"] == round(3 / 3, 3)
+        sc = {r["slot"]: r for r in m["tables"]["scouting_summary"]}
+        assert (sc["R1"]["total_fuel_est"], sc["R1"]["total_fuel_high"]) == (23, 24)
+        tba = {r["period"]: r for r in m["tba"]["periods"]}
+        assert tba["shift6"]["red"]["launch"] == 3 and tba["total"]["red"]["launch"] == 33
+        # launches after the buzzer still come off (R1's coasted pair at 255 / 260), and nothing else returns
+        assert r1["hub_launches_detected"] == 3 and r1["coasted_launcher_frac"] == 0.0
+        assert all(v[ME:].strip("-") == "" for v in fr["shooting"].values()) and fr["tracks_f1"] == ME - 1
+        # a second run changes nothing
+        m2, fr2, info2 = MW.match_trim(json.loads(json.dumps(m)), json.loads(json.dumps(fr)))
+        assert not info2["changed"] and m2 == json.loads(json.dumps(m)) and fr2 == json.loads(json.dumps(fr))
+    _with_old_export(check)
+
+
+def test_a_fresh_export_closes_the_strip_from_the_fuel_stages_totals():
+    """the fuel stage of a fresh run writes its timelines on the tracked frames only (to the frame before the buzzer)
+    and the balls counted after it in its totals: the closing step comes from the totals, the same as above"""
+    def check(tmp, meta, frames, mk):
+        meta, frames = _drain(*_no_late(meta, frames))
+        old, _, _ = MW.match_trim(meta, frames)
+        cut = copy.deepcopy(frames)
+        for k in ("alliance_fuel", "fuel"):
+            cut[k] = {s: MW.keep_window_steps(v, 0, ME - 1, N) for s, v in cut[k].items()}
+        m, fr, info = MW.match_trim(meta, cut)
+        c = m["match_window"]["closing"]
+        assert c["red"]["balls"] == 3 and c["red"]["source"] == "totals"
+        assert fr["alliance_fuel"]["red"][-2] == [ME - 1, [33, 32, 0, 1]] and fr["fuel"]["R1"][-2] == [ME - 1, [23, 22, 24]]
+        assert m["tables"] == old["tables"]
+    _with_old_export(check)
+
+
+def test_a_bar_blind_past_the_buzzer_closes_the_strip_and_says_since_when():
+    """case (b): the bar froze (clock and counters stuck) 50 s before the buzzer and showed the final count only after
+    it (Waterloo qm10); an unreadable stretch inside the match keeps its values as they were"""
+    def check(tmp, meta, frames, mk):
+        meta, frames = _drain(meta, frames, at=ME + 3, red=45, r1=(31, 25, 36), post=0)
+        ov = frames["overlay"]
+        ov["timer_s"] = _set_from(ov["timer_s"], 150, 50)                                # frozen at 0:50
+        ov["red_fuel"] = _set_from(_set_from(ov["red_fuel"], 150, 30), ME + 3, 45)
+        ov["red_fuel"] = _set_from(ov["red_fuel"], 120, None, until=131)                    # unreadable 120-130
+        m, fr, info = MW.match_trim(meta, frames)
+        w = m["match_window"]
+        assert w["bar"]["last_tick_frame"] == 150 and w["bar"]["clock_s"] == 50
+        assert w["bar"]["blind_s"] == ME - 150 - 1 and w["bar"]["clock_vs_video_s"] == 0
+        assert MW.noteworthy(w["bar"])
+        assert w["closing"]["red"]["balls"] == 15 and fr["alliance_fuel"]["red"][-2] == [ME - 1, [45, 45, 0, 0]]
+        assert w["closing"]["red"]["bar_final_frame"] == ME + 3
+        keep = MW.keep_window_steps(frames["alliance_fuel"]["red"], MS, ME - 1, N)
+        assert fr["alliance_fuel"]["red"][:-2] == keep[:-1]                              # in-match: as it was
+        assert fr["overlay"] == frames["overlay"]
+    _with_old_export(check)
+
+
+def test_a_recording_that_skips_the_end_of_the_match_is_closed_and_marked():
+    """case (c): 2026onwin qualifications: the recording cuts from 0:12 on the clock to the final bar (0:00); the
+    balls of the unseen seconds arrive in the closing step, and the record says how much match time the video
+    skips; a video that ends soon after the buzzer says so too"""
+    def check(tmp, meta, frames, mk):
+        meta, frames = _drain(meta, frames, at=ME, red=38, r1=(25, 21, 30), post=0)
+        ov = frames["overlay"]
+        ov["timer_s"] = _set_from(ov["timer_s"], ME - 1, 12)                            # 0:12, then 0:00 at the cut
+        ov["timer_s"] = _set_from(ov["timer_s"], ME, 0)
+        m, fr, info = MW.match_trim(meta, frames)
+        w = m["match_window"]
+        assert w["closing"]["red"]["balls"] == 8 and fr["alliance_fuel"]["red"][-2] == [ME - 1, [38, 38, 0, 0]]
+        assert w["bar"]["clock_vs_video_s"] == 11.0 and w["bar"]["blind_s"] == 0 and MW.noteworthy(w["bar"])
+        assert w["bar"]["video_after_buzzer_s"] == N - ME
+        short = copy.deepcopy(frames)
+        short["frames"] = ME + 3
+        m2, fr2, _ = MW.match_trim({**meta, "frames": ME + 3}, short)
+        assert m2["match_window"]["bar"]["video_after_buzzer_s"] == 3.0
+        # the video ends before the buzzer: the last video frame closes the window, nothing after it is known
+        early = copy.deepcopy(frames)
+        early["frames"] = ME - 20
+        m3, fr3, _ = MW.match_trim({**meta, "frames": ME - 20}, early)
+        assert m3["match_window"]["last_frame"] == ME - 21 and m3["match_window"]["closing"]["frame"] is None
+        assert m3["match_window"]["bar"]["video_after_buzzer_s"] == -20.0
+    _with_old_export(check)
+
+
+def test_a_change_long_after_the_buzzer_or_downward_is_not_swallowed():
+    """case (d): the counter changes 62 s after the buzzer (blue +2 at 262: a correction or another screen, not balls
+    in flight): not taken, recorded as late_balls, and the totals cut at the limit from the series; a bar final below
+    the in-match count (red 30 -> 28 after the buzzer) gives no closing step and stays on record"""
+    def check(tmp, meta, frames, mk):
+        meta, frames = copy.deepcopy(meta), copy.deepcopy(frames)
+        frames["overlay"]["red_fuel"] = _set_from(frames["overlay"]["red_fuel"], ME + 2, 28)
+        meta["final"]["red_fuel"] = 28
+        m, fr, info = MW.match_trim(meta, frames)
+        c = m["match_window"]["closing"]
+        assert c["blue"]["late_balls"] == 2 and c["blue"]["balls"] == 0 and c["blue"]["counter"] == 12
+        assert _rows(m, "alliance_fuel")[("blue", "total")]["counter_balls"] == 12
+        assert _rows(m, "robot_fuel")[("B1", "total")]["alliance_counted"] == 12
+        assert c["red"]["balls"] == 0 and c["red"]["bar_final"] == 28 and c["red"]["counter"] == 30
+        assert fr["alliance_fuel"]["red"][-2][1][0] == 30 and c["frame"] is None
+    _with_old_export(check)
+
+
+def _as_v1(m, fr, drop_closing=True):
+    """what match_time_v1 published for a match (simulated from this rule's output): its record, and no closing
+    step (v1 cut the strip and the series at the buzzer, and listed the ranges of alliances with balls after it)"""
+    m, fr = copy.deepcopy(m), copy.deepcopy(fr)
+    w = m["match_window"]
+    if drop_closing and w["closing"]["frame"] is not None:
+        last = w["closing"]["frame"]
+        for k in ("alliance_fuel", "fuel"):
+            fr[k] = {s: (v[:-2] + [[last + 1, None]] if len(v) >= 2 and v[-2][0] == last else v)
+                     for s, v in fr[k].items()}
+        for al in ("red", "blue"):
+            if w["closing"][al]["balls"]:
+                w["not_recomputed"].append({"table": "robot_fuel", "row": f"{al[0].upper()}1 total",
+                                            "fields": list(MW.RANGE_FIELDS),
+                                            "why": f"{w['closing'][al]['balls']} ball(s) counted after the buzzer for "
+                                                   f"{al}: the part of the range they carried is not in the published "
+                                                   "files"})
+    m["match_window"] = {k: v for k, v in w.items() if k not in ("closing", "bar")}
+    m["match_window"]["rule"] = MW.RULE_V1
+    return m, fr
+
+
+def test_a_v1_trimmed_match_is_repaired_only_from_its_untrimmed_copy():
+    """a match trimmed under match_time_v1 lost the balls counted after the buzzer: trimming it again leaves it as it
+    is and says so; one where nothing was counted after the buzzer is left as it is (its v1 record means the same);
+    one with a blind bar gets the v2 record only"""
+    def check(tmp, meta, frames, mk):
+        dm, dfr = _drain(meta, frames)
+        v2m, v2f, _ = MW.match_trim(dm, dfr)
+        v1m, v1f = _as_v1(v2m, v2f)
+        m, fr, info = MW.match_trim(v1m, v1f)
+        assert not info["applied"] and not info["changed"] and m is v1m and fr is v1f
+        assert "retrim" in info["reason"] and "red" in info["reason"]
+        cm, cf, _ = MW.match_trim(*_no_late(meta, frames))
+        c1m, c1f = _as_v1(cm, cf)
+        m, fr, info = MW.match_trim(c1m, c1f)
+        assert info["applied"] and info.get("v1_equivalent") and not info["changed"] and m is c1m
+        cf2 = copy.deepcopy(c1f)
+        cf2["overlay"]["timer_s"] = _set_from(cf2["overlay"]["timer_s"], 150, 50)        # the bar froze at 0:50
+        m, fr, info = MW.match_trim(c1m, cf2)
+        assert info["applied"] and info["changed"] and m["match_window"]["rule"] == MW.RULE
+        assert m["match_window"]["closing"]["red"]["balls"] == 0 and m["match_window"]["bar"]["blind_s"] == 49
+        assert {k: v for k, v in m.items() if k not in ("match_window", "exported_at")} == \
+            {k: v for k, v in c1m.items() if k not in ("match_window", "exported_at")}
+    _with_old_export(check)
+
+
+def test_retrim_brings_published_v1_matches_to_the_rule_from_untrimmed_copies():
+    """match_window retrim --pretrim <copies> [--to <folder>]: a v1 match that lost fuel is rewritten from its copy
+    (to the staging folder: nothing published changes and no index is written; in place: the index is rebuilt in
+    the same run); a published match that is not its copy trimmed is skipped; dry run writes nothing"""
+    def check(tmp, meta, frames, mk):
+        mk(MW, "_dash_dir", lambda: tmp / "dash")
+        dm, dfr = _drain(meta, frames)
+        pre = tmp / "pre"
+        for mid in ("qm1", "qm2"):
+            (pre / mid).mkdir(parents=True)
+            E.write_json(pre / mid / "meta.json", {**dm, "id": mid})
+            E.write_json(pre / mid / "frames.json", dfr)
+            v2m, v2f, _ = MW.match_trim({**dm, "id": mid}, dfr)
+            v1m, v1f = _as_v1(v2m, v2f)
+            if mid == "qm2":          # re-exported since: other tracks
+                v1f["tracks"]["R1"]["x"][0] += 1.0
+            (tmp / "dash" / mid).mkdir(parents=True, exist_ok=True)
+            E.write_json(tmp / "dash" / mid / "meta.json", v1m)
+            E.write_json(tmp / "dash" / mid / "frames.json", v1f)
+        pub = {mid: (tmp / "dash" / mid / "meta.json").read_bytes() for mid in ("qm1", "qm2")}
+        assert MW.main(["retrim", "--pretrim", str(pre), "--dry-run"]) == 0
+        assert not (tmp / "staged").exists()
+        rc = MW.main(["retrim", "--pretrim", str(pre), "--to", str(tmp / "staged"), "--report", str(tmp / "r.csv")])
+        assert rc == 0 and sorted(q.name for q in (tmp / "staged").iterdir()) == ["qm1"]
+        assert {mid: (tmp / "dash" / mid / "meta.json").read_bytes() for mid in pub} == pub
+        assert not (tmp / "dash" / "index.json").exists()
+        st = json.loads((tmp / "staged" / "qm1" / "meta.json").read_text())
+        assert st["match_window"]["rule"] == MW.RULE and st["match_window"]["closing"]["red"]["balls"] == 3
+        rows = {r["match"]: r for r in csv.DictReader(open(tmp / "r.csv"))}
+        assert rows["qm1"]["changed"] == "True" and "re-export" in rows["qm2"]["reason"]
+        # the staged match installs as it is (trimming it again changes nothing)
+        assert MW.main(["install", "--from", str(tmp / "staged"), "--no-index"]) == 0
+        got = json.loads((tmp / "dash" / "qm1" / "meta.json").read_text())
+        assert got == st
+        # retrim in place now finds nothing to do for qm1, and writes the index
+        assert MW.main(["retrim", "--pretrim", str(pre), "--report", str(tmp / "r2.csv")]) == 0
+        rows = {r["match"]: r for r in csv.DictReader(open(tmp / "r2.csv"))}
+        assert rows["qm1"]["changed"] == "False" and "already this rule" in rows["qm1"]["reason"]
+        assert (tmp / "dash" / "index.json").exists()
+    _with_old_export(check)
 
 
 if __name__ == "__main__":
