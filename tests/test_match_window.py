@@ -615,6 +615,18 @@ def test_a_change_long_after_the_buzzer_or_downward_is_not_swallowed():
     _with_old_export(check)
 
 
+def test_a_period_that_gains_the_post_balls_is_regraded_with_one_range_clause():
+    """the "post" balls folded into the last shift change its range and grade: the reason gets one range clause
+    (fuel.confidence's text), the small-scorer note of the old one goes with it"""
+    old = ("shot alone for 100% of its credited balls; range 2-3 is 1 balls wide; a small scorer, so judged against a "
+           "tenth of the alliance's 3 balls")
+    new = MW.with_range(old, MW.range_clause(2, 2, 5, 5))
+    assert new == ("shot alone for 100% of its credited balls; range 2-5 is 3 balls wide; a small scorer, so judged "
+                   "against a tenth of the alliance's 5 balls")
+    assert MW.with_range("shot alone for 90% of its credited balls; range 20-24 is 4 balls wide, 18% of the estimate",
+                         MW.range_clause(23, 22, 24, 33)).endswith("; range 22-24 is 2 balls wide, 9% of the estimate")
+
+
 def _as_v1(m, fr, drop_closing=True):
     """what match_time_v1 published for a match (simulated from this rule's output): its record, and no closing
     step (v1 cut the strip and the series at the buzzer, and listed the ranges of alliances with balls after it)"""

@@ -406,8 +406,8 @@ def range_clause(est: int, low: int, high: int, counted: int) -> str:
 
 
 def with_range(reason: str, clause: str) -> str:
-    """the reason with its range clause replaced"""
-    parts = [p for p in str(reason).split("; ") if not p.startswith("range ")]
+    """the reason with its range clause (and the small-scorer note that follows it) replaced"""
+    parts = [p for p in str(reason).split("; ") if not p.startswith(("range ", "a small scorer, so judged"))]
     return "; ".join(parts + [clause])
 
 
