@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Tracker overlay videos</title>
-<meta name="claude:search" content="Overlay videos from FRC Vision Scout: what the tracker recorded for a match, drawn on that match's own broadcast video. The page explains how to read the boxes, team numbers, speeds, trails and shooting or passing marks, what to look for to judge how well the tracker works, and links the videos for team 610's 14 matches at the Ontario provincial championship. It also links 26 comparison videos where each robot is named both by reading its bumper number and by matching its look, with the disagreements marked, and 10 simulated matches where the true identity of every robot is known, with each name marked right or wrong. A tracking check, a scouting data review.">
+<meta name="claude:search" content="Overlay videos from FRC Vision Scout: what the tracker recorded for a match, drawn on that match's own broadcast video. The page explains how to read the boxes, team numbers, speeds, trails and shooting or passing marks, what to look for to judge how well the tracker works, and links the videos for team 610's 14 matches at the Ontario provincial championship. It also links 26 comparison videos where each robot is named both by reading its bumper number and by matching its look, with the disagreements marked, and 12 simulated matches where the true identity of every robot is known, with each name marked right or wrong. A tracking check, a scouting data review.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
 <!--
@@ -297,13 +297,13 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 
 <section>
   <h2>Simulated matches: bumper reader against visual matcher (truth known)</h2>
-  <p>The same comparison on ten simulated matches, where it is known which robot is which. The robots are rendered: a robot wearing number N is <b>not</b> the real team N, and each video says so in its top-left corner. B is the bumper reader, V the visual matcher, as above.</p>
+  <p>The same comparison on twelve simulated matches, where it is known which robot is which. The robots are rendered: a robot wearing number N is <b>not</b> the real team N, and each video says so in its top-left corner. B is the bumper reader, V the visual matcher, as above.</p>
   <ul>
     <li><b>Green ✓</b> after a label: that name is right. <b>Red ✗</b>: wrong, with "truth N" added when neither side has it right. <b>Grey ?</b>: the track is not on any robot at that moment (more than 3.3 ft from every real position), so its name cannot be scored.</li>
     <li>One mark when both sides give the robot the same name; "B ✓ V ✗" when they differ.</li>
     <li>The panel keeps each side's robot-seconds wrong so far and for the whole match, and lists each stretch of half a second or more named differently, with which side was right.</li>
   </ul>
-  <p>Over the ten matches the bumper reader was wrong for 25.2 robot-seconds and the visual matcher for 42.9, out of about 9,670 robot-seconds. The visual matcher here took its reference photos from the same match, on the robots the bumper reader had read with confidence, from the other half of the match. Waterloo, McMaster and North Bay are shown on their corrected second render. North Bay: bumper reader 8.1 s wrong, visual matcher 20.9 s. On the first North Bay render, which had a fault at the start, the visual matcher had two blue robots swapped for half the match (193.3 s wrong). That did not happen again on the re-render, although only its first two seconds look different, so that result is sensitive to small differences in the picture.</p>
+  <p>Over the twelve matches the bumper reader was wrong for 25.2 robot-seconds and the visual matcher for 45.6, out of about 11,610 robot-seconds. Two of them, Daly qualification 45 and Einstein semifinal 5 match 1, are drawn in the 2026 Championship's screen layout, with the score bar at the top; on Einstein the visual matcher named red 9470 as 5940 for 2.7 seconds, and the bumper reader was never wrong. The visual matcher here took its reference photos from the same match, on the robots the bumper reader had read with confidence, from the other half of the match. Waterloo, McMaster and North Bay are shown on their corrected second render. North Bay: bumper reader 8.1 s wrong, visual matcher 20.9 s. On the first North Bay render, which had a fault at the start, the visual matcher had two blue robots swapped for half the match (193.3 s wrong). That did not happen again on the re-render, although only its first two seconds look different, so that result is sensitive to small differences in the picture.</p>
 <!-- simcompare:start -->
     <div class="card scroll">
     <table>
@@ -319,6 +319,8 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <tr><td>Championship final camera, final 1</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_r1_compare_1080p.mp4">Watch</a> <small>80 MB</small></td><td class="n">3.2 s</td><td class="n">2.0 s</td><td class="n">1</td></tr>
         <tr><td>Waterloo camera, qualification 10 (render 2)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_compare_1080p.mp4">Watch</a> <small>64 MB</small></td><td class="n">0.0 s</td><td class="n">0.0 s</td><td class="n">0</td></tr>
         <tr><td>North Bay camera, qualification 2 (render 2)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_compare_1080p.mp4">Watch</a> <small>63 MB</small></td><td class="n">8.1 s</td><td class="n">20.9 s</td><td class="n">9</td></tr>
+        <tr><td>Daly division camera, qualification 45 (Championship layout)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_compare_1080p.mp4">Watch</a> <small>76 MB</small></td><td class="n">0.0 s</td><td class="n">0.0 s</td><td class="n">0</td></tr>
+        <tr><td>Einstein camera, semifinal 5 match 1 (Championship layout)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_compare_1080p.mp4">Watch</a> <small>76 MB</small></td><td class="n">0.0 s</td><td class="n">2.7 s</td><td class="n">1</td></tr>
       </tbody>
     </table>
     </div>

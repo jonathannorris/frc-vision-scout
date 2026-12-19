@@ -27,7 +27,8 @@ and the lists that day, and their names stay retired.
 
 ## Simulated matches: bumper reader against visual matcher (truth known)
 
-Ten simulated matches of the 18 December batch (experiment 64), each named twice by the pipeline from the same
+Twelve simulated matches (experiment 64): ten of the 18 December batch and two drawn in the 2026 Championship's
+screen layout (19 December), each named twice by the pipeline from the same
 detections and camera fit, drawn on the match's own simulated broadcast by `data_overlay.py --compare --truth-a
 --truth-b --simulated`. "B" is the bumper-number reader, "V" the visual matcher (main variant: reference pictures cut
 from the same match, on robots the reader had read with confidence, from the other half of the match; two runs
@@ -37,12 +38,15 @@ N" added when neither side is right), grey ? where the track is on no robot (mor
 position), one mark when both name it alike, "B ✓ V ✗" when they differ. Magenta rings, "B only" and the light "V"
 boxes mean what they mean in the real-match comparisons below. The panel keeps each side's robot-seconds wrong by
 truth so far and for the whole match, and lists each stretch of half a second or more named differently with its
-outcome by truth. Over the ten matches the reader was wrong for 25.2 robot-seconds and the matcher for 42.9, of about
-9,670 tracked robot-seconds. North Bay is the corrected render (render 2): reader 8.1 s, matcher 20.9 s wrong. On the
-first North Bay render (start fault) the matcher had the two blue robots 7480 and 10015 swapped for half the match
-(193.3 s wrong); that did not repeat on the re-render although only its first 60 frames differ visibly, so that
-result is sensitive to small picture differences. Frame count and rate of every video were checked against its
-broadcast, four frames of each looked at (one early, the two frames either side of the half-time splice, one at a
+outcome by truth. Over the twelve matches the reader was wrong for 25.2 robot-seconds and the matcher for 45.6, of
+about 11,610 tracked robot-seconds. Daly qualification 45 and Einstein semifinal 5 match 1 use the Championship layout
+(score bar on top, blue on the left, a taller field picture); the panel sits under the field picture there too and no
+label goes over the bar. Daly: neither side wrong. Einstein: the reader never wrong, the matcher 2.7 s wrong in one
+stretch (frames 2,327 to 2,408, red 9470 named 5940). North Bay is the corrected render (render 2): reader 8.1 s,
+matcher 20.9 s wrong. On the first North Bay render (start fault) the matcher had the two blue robots 7480 and 10015
+swapped for half the match (193.3 s wrong); that did not repeat on the re-render although only its first 60 frames
+differ visibly, so that result is sensitive to small picture differences. Frame count and rate of every video were
+checked against its broadcast, four frames of each looked at (one early, the two frames either side of the half-time splice, one at a
 difference or late) and the final tally compared with the scoring tables, all by a Claude agent, not a person.
 Speeds in ft/s; box sizes, speeds and launch marks are the reader side's. 30 fps, with the broadcast's sound.
 
@@ -58,6 +62,8 @@ Speeds in ft/s; box sizes, speeds and launch marks are the reader side's. 30 fps
 | 18 Dec | Championship final camera, final 1 | Provincial championship final 1 (simulated): bumper reader against visual matcher, marked by truth | 3.2 s | 2.0 s | 1.0 s | 1 | 1920 x 1080 | [sim_2026oncmp_f1m1_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_r1_compare_1080p.mp4) | 80.4 |
 | 18 Dec | Waterloo camera, qualification 10 (render 2) | Waterloo qualification 10 (simulated, render 2): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onwat_qm10_r2_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_compare_1080p.mp4) | 64.2 |
 | 18 Dec | North Bay camera, qualification 2 (render 2) | North Bay qualification 2 (simulated, render 2): bumper reader against visual matcher, marked by truth | 8.1 s | 20.9 s | 27.4 s | 9 | 1920 x 1080 | [sim_2026onnob_qm2_r2_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_compare_1080p.mp4) | 63.1 |
+| 19 Dec | Daly division camera, qualification 45 (Championship layout) | Daly qualification 45 (simulated, Championship layout): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026dal_qm45_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_compare_1080p.mp4) | 75.5 |
+| 19 Dec | Einstein camera, semifinal 5 match 1 (Championship layout) | Einstein semifinal 5 match 1 (simulated, Championship layout): bumper reader against visual matcher, marked by truth | 0.0 s | 2.7 s | 2.8 s | 1 | 1920 x 1080 | [sim_2026cmptx_sf5m1_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_compare_1080p.mp4) | 75.8 |
 
 Waterloo, McMaster and North Bay are drawn on their corrected render 2. Earlier render, kept for reference (also 0.0 s
 wrong on both sides): Waterloo render 1

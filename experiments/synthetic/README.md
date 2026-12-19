@@ -1666,8 +1666,12 @@ Robot-seconds wrong by truth (rows of the tables / 30; equal to experiment 64's 
 | Waterloo qm10 (render 2) | 0.0 | 0.0 | 0.0 |
 | North Bay qm2 (render 2) | 8.1 | 20.9 | 27.4 |
 | **Ten matches** | **25.2** | **42.9** | **66.8** |
+| Daly qm45 (Championship layout, 19 Dec) | 0.0 | 0.0 | 0.0 |
+| Einstein sf5m1 (Championship layout, 19 Dec) | 0.0 | 2.7 | 2.8 |
+| **Twelve matches** | **25.2** | **45.6** | **69.6** |
 
-Of 9,674.0 (reader) and 9,656.0 (matcher) robot-seconds on a true robot. The main session's pooled table gives 25.1
+Ten matches: of 9,674.0 (reader) and 9,656.0 (matcher) robot-seconds on a true robot; twelve: of 11,624.0 and
+11,605.5. The main session's pooled table gives 25.1
 and 42.8 (sums of per-job figures rounded first). On the first North Bay render (start fault) the matcher had blue
 7480 and 10015 swapped for half the match (193.3 s wrong); that did not repeat on the re-render although only its
 first 60 frames differ visibly, so that result is sensitive to small picture differences.
@@ -1687,6 +1691,19 @@ bucket as earlier renders. Same checks: broadcast md5 equal to the one the table
 rows (29,592 and 29,994), 4,933 and 5,000 frames equal to the broadcasts, frames looked at, last-frame tally 0.0 / 0.0
 on both as the tables say. The ten-match totals stay 25.2 and 42.9 s; the robot-seconds on a true robot moved from
 9,666.7 / 9,648.5 to the figures above.
+
+Two matches in the 2026 Championship's screen layout were added on 19 December: `dal_qm45_v4` (Daly qualification 45)
+and `ein_sf5m1_v2` (Einstein semifinal 5 match 1), videos `sim_2026dal_qm45_r1_compare_1080p.mp4` and
+`sim_2026cmptx_sf5m1_r1_compare_1080p.mp4`. That layout has the score bar on top, blue on the left and a 703-row field
+picture. The dashboard exports already carry full-video rows (`field_view` [0, 160, 1920, 700]), so the boxes needed
+no shift (the hand-over CSVs' pixel boxes, 160 rows higher, are not drawn). `data_overlay.py` in simulated mode now
+keeps labels below the bar when the export's `broadcast.bar` is a top bar (field window top + 8 px), and seeks stills
+at the video's own rate when the export's differs (Einstein's export says 29.994 fps for a 30 fps video). Without those
+two cases nothing changed: experiment 56's 8 stills and 151-frame video, and 6 simulated stills plus a 150-frame
+simulated clip (North Bay and Waterloo), all byte-identical before and after. Same checks as above: broadcast md5 equal
+to the tables', splice 0 mismatching rows (29,886 and 29,922), 4,984 and 4,989 frames equal to the broadcasts, frames
+looked at (boxes on the robots, nothing over the bar), last-frame tally equal to the tables: Daly 0.0 / 0.0, Einstein
+reader 0.0, matcher 2.7 s (red 9470 named 5940, frames 2,327 to 2,408).
 
 ### Baku 0.6.1: the released build on both kinds of card (14 December)
 

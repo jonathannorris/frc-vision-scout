@@ -584,11 +584,12 @@ def marks_width(d, marks: list, f) -> float:
     return sum(d.textlength(t, font=f) + 14 for t, _, _ in marks)
 
 
-def place_label(placed: list, box, tw: float, up: int, h: int = 28, floor: float = H - 2):
+def place_label(placed: list, box, tw: float, up: int, h: int = 28, floor: float = H - 2, ceiling: float = 2):
     """Where a label of width tw goes: the first spot free of other labels among above its box, below it, the same
     two moved sideways by half a label, then further up (straight, then sideways). If none is free, above. Returns
     the label's left x, its bottom y, whether it was moved away from its box, and (box middle x, top, bottom). A label
-    is not put lower than floor (simulated mode: the top of the panel under the field view)."""
+    is not put lower than floor (simulated mode: the top of the panel under the field view), nor higher than ceiling
+    (simulated mode with the score bar on top: just under the bar)."""
     x0, y0, x1, y1 = box
     cx = (x0 + x1) / 2
     above, below = y0 - up, y1 + up + h + 1
@@ -600,13 +601,13 @@ def place_label(placed: list, box, tw: float, up: int, h: int = 28, floor: float
     for dx, by in cands:
         lx = min(max(2, cx - tw / 2 + dx), W - tw - 2)
         q = (lx, by - h, lx + tw, by)
-        if by - h >= 2 and by <= floor and not any(q[0] < p[2] and p[0] < q[2] and q[1] < p[3] and p[1] < q[3]
+        if by - h >= ceiling and by <= floor and not any(q[0] < p[2] and p[0] < q[2] and q[1] < p[3] and p[1] < q[3]
                                                     for p in placed):
             pick = (lx, by, (dx, by) not in cands[:2])
             break
     if pick is None:
         lx = min(max(2, cx - tw / 2), W - tw - 2)
-        pick = (lx, max(above, h + 2), False)
+        pick = (lx, max(above, ceiling + h), False)
     placed.append((pick[0], pick[1] - h, pick[0] + tw, pick[1]))
     return pick[0], pick[1], pick[2], (cx, y0, y1)
 
@@ -633,6 +634,9 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
     placed, labels = [], []
     fv = b.meta.get("field_view") or [0, 0, W, 540]
     floor = int(fv[3]) + 6 - 3 if C.simulated else H - 2      # simulated mode: no label under the panel's top edge
+    # simulated mode, a layout with the score bar above the field window (the 2026 Championship's): no label over the
+    # bar, whose shift box reaches a few rows into the window
+    ceiling = int(fv[1]) + 8 if C.simulated and str((b.meta.get("broadcast") or {}).get("bar", "")).endswith("_top") else 2
     # the full-weight robots first (their labels get the first free spots), the visual export's extra ones last
     items.sort(key=lambda q: q[1] == "v_only")
     for t, kind, sb, sv, m, s in items:
@@ -646,7 +650,7 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
             text = f"V {team_name(v.robots[sv]['team'])}"
             tw = d.textlength(text, font=F["small"]) + 12
             marks = truth_marks(C, kind, sb, sv, frame) if C.truth else []
-            lx, by, moved, top = place_label(placed, (x0, y0, x1, y1), tw + marks_width(d, marks, F["small"]), 4, h=24, floor=floor)
+            lx, by, moved, top = place_label(placed, (x0, y0, x1, y1), tw + marks_width(d, marks, F["small"]), 4, h=24, floor=floor, ceiling=ceiling)
             labels.append((kind, c, lx, by, moved, top, tw, text, ONLY + (225,), (0, 0, 0), None, None, marks))
             continue
         act_kind = m.act[s][frame] if launches and 0 <= frame < m.n else None
@@ -680,7 +684,7 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
         marks = truth_marks(C, kind, sb, sv, frame) if C.truth else []
         tw += marks_width(d, marks, F["small"])
         up = 18 if kind == "diff" and act_kind else 11 if (act_kind or kind == "diff") else 5
-        lx, by, moved, top = place_label(placed, (x0, y0, x1, y1), tw, up, floor=floor)
+        lx, by, moved, top = place_label(placed, (x0, y0, x1, y1), tw, up, floor=floor, ceiling=ceiling)
         labels.append((kind, c, lx, by, moved, top, lw, text, fill, ink, tag, act_kind, marks))
     # ---- labels after every box, and the lines tying moved labels back after that, so no box or line covers a label
     for kind, c, lx, by, moved, top, lw, *_ in labels:
@@ -705,7 +709,9 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
             x += d.textlength(KWORD[act_kind], font=F["small"]) + 14
         draw_marks(d, x, by, marks, F["small"])
     draw_compare_panel(d, C, frame, F)
-    if C.simulated:                               # fixed caption, top left over the crowd (the title bar starts at 400)
+    # simulated: a fixed caption top left, over the crowd: left of the Ontario title bar (x 398 on); in the 2026
+    # Championship layout above its top bar's fuel counter (row 68 on) and left of its middle part (x 450 on)
+    if C.simulated:
         d.rectangle((6, 6, 392, 62), fill=(12, 14, 18, 215))
         d.text((14, 9), f"SIMULATED MATCH · {C.simulated}", font=F["cell_b"], fill=(255, 221, 0, 255))
         d.text((14, 32), "rendered robots: a robot wearing number N", font=F["fine"], fill=(215, 220, 228, 255))
@@ -875,7 +881,10 @@ def main():
         t0 = float(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time",
                                    "-of", "csv=p=0", a.video], capture_output=True, text=True).stdout.strip() or 0)
         for f in [int(x) for x in a.stills.split(",")]:
-            ts = t0 + (f - 0.5) / m.fps if step == 1 else t0 + (f * step - 0.5) / float(native)
+            # the video's own rate when the export's differs (a simulated match whose export took its rate from the
+            # pipeline's clock readings, 29.994 for 30); else the export's, as before
+            rate = m.fps if abs(m.fps - float(native)) < 0.01 else float(native)
+            ts = t0 + (f - 0.5) / rate if step == 1 else t0 + (f * step - 0.5) / float(native)
             raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", f"{max(0.0, ts):.4f}", "-i", a.video, "-frames:v", "1",
                                   "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
             img = Image.frombuffer("RGB", (W, H), raw, "raw", "RGB", 0, 1).copy()

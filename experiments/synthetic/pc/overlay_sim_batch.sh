@@ -22,6 +22,8 @@ log=batch.log; [ "$TRIAL" -gt 0 ] && log=trial.log
 for J in "$@"; do
   case "$J" in wat_qm10_v1|ham_qm47_v2) FIN=final_clockfix ;; *) FIN=final ;; esac
   V="$R/$J/render_match720/$FIN/broadcast.mp4"
+  # the Championship-layout jobs (19 December) are in the batch24b folder
+  [ -f "$V" ] || V="$NASD/synthetic_20261212/batch24b_renders/$J/render_match720/$FIN/broadcast.mp4"
   if [ ! -f "$V" ]; then echo "$J no video: $V" >> "$log"; continue; fi
   D="data/$J"; M=$(basename "$D"/A/*/)
   free=$(df --output=avail -k "$HOME" | tail -1)
