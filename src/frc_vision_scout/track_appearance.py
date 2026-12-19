@@ -15,7 +15,7 @@ import pandas as pd
 from .config import out_dir, work_dir
 from . import config as cfg
 from .detect import load_detections
-from .video import iter_frames
+from .video import iter_frames, iter_frames_selected
 
 APP_CONF = 0.15
 APP_STEP = 2
@@ -99,7 +99,7 @@ def load_or_compute_features(match_id: str, d: pd.DataFrame, f_lo: int, f_hi: in
         Fr = raw.frame.to_numpy()
         out_k, out_f = [], []
         print(f"appearance: decoding frames {f_lo}..{f_hi} for {len(raw)} detections", flush=True)
-        for i, fr in iter_frames(match_id, start=f_lo, stop=f_hi + 1):
+        for i, fr in iter_frames(match_id, step=APP_STEP, start=f_lo, stop=f_hi + 1):
             idx = byf.get(i)
             if idx is None:
                 continue
@@ -137,13 +137,8 @@ def grab_frames(match_id: str, frames) -> dict[int, np.ndarray]:
     out = {}
     if not want:
         return out
-    k = 0
-    for i, fr in iter_frames(match_id, start=want[0], stop=want[-1] + 1):
-        if i == want[k]:
-            out[i] = fr[:540].copy()
-            k += 1
-            if k == len(want):
-                break
+    for i, fr in iter_frames_selected(match_id, want, start=want[0], stop=want[-1] + 1):
+        out[i] = fr[:540].copy()
     return out
 
 

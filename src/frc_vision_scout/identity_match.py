@@ -353,23 +353,29 @@ def pseudo_reads(X, cache_rows, tau, det):
             else:
                 lab[key] = lab.get(key, set()) | {ans[s]}
     reads = []
-    dfr = {f: g for f, g in det.groupby("frame")}
-    for r in C[C.gate_pass & (C.stretch >= 0)].itertuples():
+    Cg = C[C.gate_pass & (C.stretch >= 0)]
+    if not len(Cg):
+        return reads
+    need_f = frozenset(Cg.frame.astype(int).tolist())
+    det_w = det[det.frame.isin(need_f)]
+    dfr = {int(f): (g[["x0", "y0", "x1", "y1"]].to_numpy(float), g.bx.to_numpy(float), g.by.to_numpy(float),
+                    g.conf.to_numpy(float)) for f, g in det_w.groupby("frame")}
+    for r in Cg.itertuples():
         v = lab.get((r.slot, int(r.stretch)))
         if not v or len(v) != 1 or None in v:
             continue
         t = next(iter(v))
-        g = dfr.get(int(r.frame))
-        if g is None:
+        ent = dfr.get(int(r.frame))
+        if ent is None:
             continue
-        b = g[["x0", "y0", "x1", "y1"]].to_numpy(float)
+        b, bx, by, cf = ent
         dd = np.abs(b - np.array([r.x0, r.y0, r.x1, r.y1])).sum(1)
         i = int(dd.argmin())
         if dd[i] > 2.0:
             continue
         al = "red" if r.slot[0] == "R" else "blue"
-        reads.append({"frame": int(r.frame), "u": round(float(g.bx.iloc[i]), 1), "v": round(float(g.by.iloc[i]), 1),
-                      "team": int(t), "margin": 99.0, "alliance": al, "det_conf": round(float(g.conf.iloc[i]), 3),
+        reads.append({"frame": int(r.frame), "u": round(float(bx[i]), 1), "v": round(float(by[i]), 1),
+                      "team": int(t), "margin": 99.0, "alliance": al, "det_conf": round(float(cf[i]), 3),
                       "box": [round(float(x), 1) for x in b[i]], "source": "matcher"})
     return reads
 

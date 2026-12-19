@@ -267,7 +267,7 @@ def select_crops(match_id: str, s: dict) -> tuple[pd.DataFrame, dict]:
 def cut_crops(match_id: str, d: pd.DataFrame) -> list[np.ndarray]:
     """Box padded by 15 % (clipped to the field view), native pixels, BGR; one sequential decode of the match.
     Adds columns cx0, cy0 (crop origin) to d."""
-    from .video import iter_frames
+    from .video import iter_frames_selected
 
     crops: list = [None] * len(d)
     if not len(d):
@@ -278,9 +278,7 @@ def cut_crops(match_id: str, d: pd.DataFrame) -> list[np.ndarray]:
     cx0 = np.zeros(len(d), int)
     cy0 = np.zeros(len(d), int)
     W, H = cfg.FIELD_VIEW[2], cfg.FIELD_VIEW[3]
-    for fi, fr in iter_frames(match_id, start=want[0], stop=want[-1] + 1):
-        if fi not in byf:
-            continue
+    for fi, fr in iter_frames_selected(match_id, byf, start=want[0], stop=want[-1] + 1):
         for j in byf[fi]:
             w, h = X1[j] - X0[j], Y1[j] - Y0[j]
             xa, xb = int(max(0, X0[j] - .15 * w)), int(min(W, X1[j] + .15 * w))

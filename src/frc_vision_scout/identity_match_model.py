@@ -24,6 +24,8 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import queue
+import threading
 import time
 
 import cv2
@@ -50,6 +52,36 @@ def to_tensor(img_bgr, arm, size=None):
     if arm == "dino":
         x = (x - MEAN) / STD
     return torch.from_numpy(np.ascontiguousarray(x.transpose(2, 0, 1)))
+
+
+def batch_u8(imgs, size):
+    """The crops and their mirror images resized as to_tensor resizes them: (2n, size, size, 3) BGR uint8, originals
+    first (the same cv2.resize calls, so the same pixels)."""
+    n = len(imgs)
+    u8 = np.empty((2 * n, size, size, 3), np.uint8)
+    for i, img in enumerate(imgs):
+        fl = np.ascontiguousarray(img[:, ::-1])
+        if img.shape[0] != size:
+            interp = cv2.INTER_AREA if img.shape[0] > size else cv2.INTER_CUBIC
+            u8[i] = cv2.resize(img, (size, size), interpolation=interp)
+            u8[n + i] = cv2.resize(fl, (size, size), interpolation=interp)
+        else:
+            u8[i], u8[n + i] = img, fl
+    return u8
+
+
+def u8_tensor(u8):
+    """to_tensor's float32 steps for a whole batch_u8 batch: equal to torch.cat([stack(to_tensor(x)),
+    stack(to_tensor(mirrored x))]) bit for bit."""
+    x = u8[..., ::-1].astype(np.float32)
+    x /= 255.0   # in place: the same operations as to_tensor, without whole-batch temporaries
+    x -= MEAN
+    x /= STD
+    return torch.from_numpy(np.ascontiguousarray(x.transpose(0, 3, 1, 2)))
+
+
+def batch_tensor(imgs, size):
+    return u8_tensor(batch_u8(imgs, size))
 
 
 # ------------------------------------------------------------------ lib_r3
@@ -169,7 +201,9 @@ EDGE = 4
 
 def others_of(b, slot, g, d):
     oth = []
-    if g is not None:
+    if isinstance(g, tuple):   # one_match's (slots, boxes) of the frame: the same boxes in the same order
+        oth += [x for s_, x in zip(g[0], g[1]) if s_ != slot]
+    elif g is not None:
         oth += [x for x in g[g.slot != slot][["x0", "y0", "x1", "y1"]].to_numpy(float)]
     bb = np.array(b, float)
     if d is not None and len(d):
@@ -307,6 +341,17 @@ class Models:
                 out.append(torch.nn.functional.normalize(e[:n] + e[n:], dim=1).cpu())
         return torch.cat(out).numpy().astype(np.float32) if out else np.zeros((0, 1), np.float32)
 
+    @torch.no_grad()
+    def emb_batch(self, model, x):
+        """emb() of one batch already made by batch_tensor (originals then flips): the same calls, the same result."""
+        with _cudnn_scope():
+            x = x.to(self.dev, non_blocking=True)
+            with torch.autocast(self.dev, dtype=torch.bfloat16):
+                e = model(x).float()
+            e = torch.nn.functional.normalize(e, dim=1)
+            n = len(x) // 2
+            return torch.nn.functional.normalize(e[:n] + e[n:], dim=1).cpu()
+
     def sync(self):
         if self.dev == "cuda":
             torch.cuda.synchronize()
@@ -391,15 +436,160 @@ def gate_match(M, C, imgs, T):
 def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
     """Crops of every detected slot box every 1/rate s on the given tracks, matcher embedding, gate, stretches.
     events = (match_start, match_end). Writes od/crops.csv.gz, emb.npz, stretch_frames.csv.gz, timing.json."""
+    from .video import iter_frames_selected
+
+    T = {}
+    t = time.time()
     os.makedirs(od, exist_ok=True)
     m0, m1 = int(events[0]), int(events[1])
-    C, imgs, tr, T = cut_match(m, tracks_path, det_path, events, rate)
-    M.sync()
+    tr = pd.read_csv(tracks_path, low_memory=False)
+    tr = tr[tr.slot.notna()].copy()
+    dt = pd.read_csv(det_path)
+    T["load"] = time.time() - t
     t = time.time()
-    e = M.emb(M.m, imgs, M.size)
-    M.sync()
-    T["embed"] = time.time() - t
-    C = gate_match(M, C, imgs, T)
+    det = tr[(tr.status == "detected") & tr.x0.notna() & tr.frame.between(m0, m1)]
+    step = int(round(FPS / rate))
+    want = det[(det.frame - m0) % step == 0]
+    want = want[np.maximum(want.x1 - want.x0, want.y1 - want.y0) >= 8]
+    rows = [dict(kind="q", slot=r.slot, frame=int(r.frame), box=(r.x0, r.y0, r.x1, r.y1)) for r in want.itertuples()]
+    need = {}
+    for i, r in enumerate(rows):
+        need.setdefault(r["frame"], []).append(i)
+    frames = sorted(need)
+    fs = set(frames)   # the other boxes of a crop are only ever looked up on the cropped frames
+    dw = det[det.frame.isin(fs)]
+    trf = {f: (tuple(g.slot), g[["x0", "y0", "x1", "y1"]].to_numpy(float)) for f, g in dw.groupby("frame")}
+    dd = dt[(dt.conf >= DET_CONF) & dt.frame.isin(fs)]
+    dtf = {f: g[["x0", "y0", "x1", "y1"]].to_numpy(float) for f, g in dd.groupby("frame")}
+    T["plan"] = time.time() - t
+    BS = 256
+    # Decode, cut and the CPU half of the embedding run in a reader thread while the GPU embeds the batch before.
+    # The batches are emb()'s: the kept crops in row order, BS at a time, so every model call sees the same input as
+    # before. Rows are in frame order (tracks.csv is), so decode order is row order; otherwise run one after another.
+    in_order = all(rows[i]["frame"] <= rows[i + 1]["frame"] for i in range(len(rows) - 1))
+    stats = {"decode": 0.0, "cut": 0.0, "prep": 0.0, "frames_decoded": 0}
+    kept, q, stop, err = [], queue.Queue(maxsize=1), threading.Event(), []
+    DONE = object()
+
+    def put(item):
+        while not stop.is_set():
+            try:
+                q.put(item, timeout=0.5)
+                return True
+            except queue.Full:
+                pass
+        return False
+
+    def reader():
+        try:
+            buf, bidx = [], []
+
+            def send():   # resized uint8 crops travel (a quarter of the float tensor's memory)
+                t0 = time.time()
+                us = batch_u8(buf, M.size)
+                uf = us if M.size == 196 else batch_u8(buf, 196)
+                stats["prep"] += time.time() - t0
+                ok = put((list(bidx), us, uf))
+                buf.clear()
+                bidx.clear()
+                return ok
+
+            if frames:
+                it = iter_frames_selected(m, fs, start=frames[0], stop=frames[-1] + 1)
+                while not stop.is_set():
+                    t0 = time.time()
+                    try:
+                        fi, fr = next(it)
+                    except StopIteration:
+                        break
+                    stats["decode"] += time.time() - t0
+                    stats["frames_decoded"] += 1
+                    t0 = time.time()
+                    img = fr[:FH]
+                    for i in need[fi]:
+                        r = rows[i]
+                        b = r["box"]
+                        crop, cb, si = cut(img, b)
+                        buf.append(jpeg(crop))
+                        bidx.append(i)
+                        oth = others_of(b, r["slot"], trf.get(fi), dtf.get(fi))
+                        r.update(box_px=max(b[2] - b[0], b[3] - b[1]), x0=b[0], y0=b[1], x1=b[2], y1=b[3],
+                                 **geometry(b, oth))
+                    stats["cut"] += time.time() - t0
+                    if len(buf) >= BS and in_order:
+                        while len(buf) > BS:   # a frame's crops may straddle a batch boundary
+                            extra, extra_i = buf[BS:], bidx[BS:]
+                            del buf[BS:], bidx[BS:]
+                            if not send():
+                                return
+                            buf.extend(extra)
+                            bidx.extend(extra_i)
+                        if len(buf) == BS and not send():
+                            return
+            if not in_order and buf:   # emb()'s order: row order
+                o = np.argsort(bidx, kind="stable")
+                allb, alli = [buf[j] for j in o], [bidx[j] for j in o]
+                buf.clear()
+                bidx.clear()
+                for k0 in range(0, len(allb), BS):
+                    buf.extend(allb[k0:k0 + BS])
+                    bidx.extend(alli[k0:k0 + BS])
+                    if not send():
+                        return
+            while len(buf) > BS:
+                extra, extra_i = buf[BS:], bidx[BS:]
+                del buf[BS:], bidx[BS:]
+                if not send():
+                    return
+                buf.extend(extra)
+                bidx.extend(extra_i)
+            if buf:
+                send()
+        except BaseException as ex:  # noqa: BLE001 - raised again by the caller
+            err.append(ex)
+        finally:
+            put(DONE)
+
+    th = threading.Thread(target=reader, daemon=True, name=f"matcher-reader-{m}")
+    t_wall = time.time()
+    th.start()
+    e_parts, f_parts, t_m, t_f, t_prep = [], [], 0.0, 0.0, 0.0
+    try:
+        while True:
+            item = q.get()
+            if item is DONE:
+                break
+            bidx, us, uf = item
+            kept.extend(bidx)
+            t0 = time.time()
+            xs = u8_tensor(us)
+            xf = xs if uf is us else u8_tensor(uf)
+            t_prep += time.time() - t0
+            M.sync()
+            t0 = time.time()
+            e_parts.append(M.emb_batch(M.m, xs))
+            M.sync()
+            t_m += time.time() - t0
+            t0 = time.time()
+            f_parts.append(M.emb_batch(M.fz, xf))
+            M.sync()
+            t_f += time.time() - t0
+    finally:
+        stop.set()   # on an error here the reader stops at its next frame instead of waiting on a full queue
+        th.join()
+    if err:
+        raise err[0]
+    T["decode"], T["cut"], T["frames_decoded"] = stats["decode"], stats["cut"], stats["frames_decoded"]
+    T["resize"], T["to_float"], T["pipe_wall"] = stats["prep"], t_prep, time.time() - t_wall
+    rows = [rows[i] for i in kept]
+    C = pd.DataFrame(rows).drop(columns=["box", "others"], errors="ignore")
+    e = torch.cat(e_parts).numpy().astype(np.float32) if e_parts else np.zeros((0, 1), np.float32)
+    fz = torch.cat(f_parts).numpy().astype(np.float32) if f_parts else np.zeros((0, 1), np.float32)
+    T["embed"], T["gate_features"] = t_m, t_f
+    t = time.time()
+    C["p_gate"] = M.gate.prob(fz, geo(C)) if len(C) else []
+    C["gate_pass"] = C.p_gate >= M.thr
+    T["gate"] = time.time() - t
     t = time.time()
     st = stretches(tr, m0, m1)
     C["stretch"] = [int(st[s].get(f, -1)) if s in st else -1 for s, f in zip(C.slot, C.frame)]
