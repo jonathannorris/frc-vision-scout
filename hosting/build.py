@@ -28,7 +28,7 @@ LANDING_DIR = "img/landing"
 LANDING_TYPES = {".json", ".svg", ".jpg"}
 
 # the review page (README.md, "Review page and comments API"); False serves a placeholder at /review/
-REVIEW_PAGE_LIVE = False
+REVIEW_PAGE_LIVE = True
 REVIEW_SRC = HERE.parent / "experiments" / "synthetic" / "review"
 REVIEW_TYPES = {".html", ".js", ".json", ".css"}
 # the one host added to the review page's policy, in media-src only: the public bucket of finished clips
