@@ -96,6 +96,10 @@ For experiment 64's simulated matches (18 December), where who each robot is is 
   `sim_<match>_<render tag>_compare_1080p.mp4`, listed in VIDEOS.md's section "Simulated matches: bumper reader
   against visual matcher (truth known)", which `videos_html.py` puts between `simcompare:start` / `simcompare:end`
   on the overlay page. Notes and totals: `data/work/synth_20261212/sim_compare_20261218/NOTES.md`.
+- Championship-layout simulated matches (taller field picture, bar at the top): the dashboard exports are already in
+  full-video rows, so boxes are not shifted; the per-frame CSVs are in the pipeline's 540-row window (rows 160-699 of
+  the frame). The panel is placed from the export's `field_view` (under the field picture) and labels stay below the
+  top bar. `pc/overlay_sim_batch.sh` looks in `batch24b_renders` when a job is not in `batch24_renders`.
 
 ## 1. Stills first (Mac)
 
