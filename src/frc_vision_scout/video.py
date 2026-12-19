@@ -67,8 +67,26 @@ def iter_frames(
     decoded from frame 0 but numbered it `start`, so every frame came out labelled -start frames too early
     (experiment 61: the tracker's lead-in on matches whose video starts less than 2 s before the match).
     """
-    k = video_frame_step(match_id)
     spec = match_spec(match_id)
+    for idx, frame in _iter_raw(match_id, step, start, stop):
+        yield idx, (frame if spec.standard else normalise(frame, spec))
+
+
+def iter_frames_above(match_id: str, rows: int, start: int = 0, stop: int | None = None
+                      ) -> Iterator[tuple[int, np.ndarray]]:
+    """iter_frames, but each frame is a (rows + 540)-row strip: `rows` rows of camera picture above the field window
+    (layout.above_strip: score-bar graphics blacked out) on top of the canonical frame's rows 0-539. Strip row i is
+    canonical row i - rows. Used only by the launch finder (shots_detect, FRC_SHOTS_ABOVE_WINDOW)."""
+    from .layout import FIELD_ROWS, above_strip
+
+    spec = match_spec(match_id)
+    for idx, frame in _iter_raw(match_id, 1, start, stop):
+        yield idx, np.vstack([above_strip(frame, spec, rows), normalise(frame, spec)[:FIELD_ROWS]])
+
+
+def _iter_raw(match_id: str, step: int, start: int, stop: int | None) -> Iterator[tuple[int, np.ndarray]]:
+    """The decode loop of iter_frames: (analysis frame index, decoded frame as in the file)."""
+    k = video_frame_step(match_id)
     first = first_frame(start)
     if stop is not None and stop <= first:
         return
@@ -87,7 +105,7 @@ def iter_frames(
             ok, frame = cap.retrieve()
             if not ok:
                 break
-            yield idx, (frame if spec.standard else normalise(frame, spec))
+            yield idx, frame
         sub += 1
         if sub == k:
             sub = 0

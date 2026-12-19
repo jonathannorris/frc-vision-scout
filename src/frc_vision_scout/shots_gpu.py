@@ -126,4 +126,4 @@ def detect_blobs_gpu(match_id: str, f_start: int, f_stop: int, progress: int = 0
 
 def _components(mv: np.ndarray):
     n, lab, st, cen = cv2.connectedComponentsWithStats(mv, connectivity=8)
-    return SD.components_list(st, cen)
+    return SD.components_list(st, cen, SD.area_max())
