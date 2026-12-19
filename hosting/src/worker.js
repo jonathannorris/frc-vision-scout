@@ -2,7 +2,8 @@
 // the robot photos of the "Training data" page (JPEGs, only under library/<event>/<team>/).
 //
 // Everything else on the site is a static asset and never reaches this code (wrangler.jsonc: assets.run_worker_first
-// lists only /data/*). The bucket has no public address; this binding is the only way in.
+// lists only /data/* and /review/api/*). The bucket has no public address; this binding is the only way in.
+// /review/api/* is the review page's comments API, in review_api.js; it never touches the bucket.
 //
 //   - Same origin as the page, and no Access-Control-* headers, so another website's scripts cannot read the data.
 //   - A request that says it comes from another site (Sec-Fetch-Site, Origin or Referer) is refused with 403.
@@ -11,6 +12,8 @@
 //   - Responses are kept in Cloudflare's cache (Cache API), so R2 is read only when the cache at that location does
 //     not have the file. Lifetimes: index.json 60 s; a URL with ?v=<export time> names one export of a file and is
 //     kept for a year; anything else 5 minutes.
+
+import { API_PREFIX, reviewApi } from "./review_api.js";
 
 const KEY_RE = /^(?:[A-Za-z0-9][A-Za-z0-9_.-]*\/)*[A-Za-z0-9][A-Za-z0-9_.-]*\.json$/;
 // the only files served that are not JSON: library/<event>/<team>/<name>.jpg (robot photos, #/training)
@@ -78,6 +81,7 @@ function finish(request, stored, source, lifetime) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith(API_PREFIX)) return reviewApi(request, env);
     if (!url.pathname.startsWith(PREFIX)) return plain(404, "Not found");
     if (request.method !== "GET" && request.method !== "HEAD") return plain(405, "Method not allowed", { Allow: "GET, HEAD" });
 

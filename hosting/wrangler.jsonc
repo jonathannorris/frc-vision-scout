@@ -19,12 +19,24 @@
   "build": { "command": "python3 build.py" },
   "assets": {
     "directory": "./public",
-    // Static files are answered without running the Worker (free, unlimited). Only /data/* runs it.
-    "run_worker_first": ["/data/*"],
+    // Static files are answered without running the Worker (free, unlimited). Only /data/* and the review page's
+    // comments API, /review/api/*, run it.
+    "run_worker_first": ["/data/*", "/review/api/*"],
     // A missing file must be a real 404: the page probes /video/<match>.webm and falls back to YouTube on 404.
     "not_found_handling": "none"
   },
 
   // The match data. The bucket is private: no r2.dev address, no custom domain; this binding is the only reader.
-  "r2_buckets": [{ "binding": "DATA", "bucket_name": "frc-match-tracker-data" }]
+  "r2_buckets": [{ "binding": "DATA", "bucket_name": "frc-match-tracker-data" }],
+
+  // Comments and verdicts from the unlisted review page (/review/): src/review_api.js, schema in ./migrations.
+  // The API's key is the Worker secret REVIEW_KEY (wrangler secret put); a copy is in ../.review_key (git-ignored).
+  "d1_databases": [
+    {
+      "binding": "REVIEW_DB",
+      "database_name": "frc-review-notes",
+      "database_id": "7f09079c-3ebf-4d8b-9b2e-57bba144bb99",
+      "migrations_dir": "migrations"
+    }
+  ]
 }

@@ -39,3 +39,6 @@ weights/
 *.mp4
 *.mkv
 *.mov
+
+# Key for the /review/ comments API (hosting/README.md); never commit
+.review_key

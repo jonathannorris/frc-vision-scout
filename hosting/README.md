@@ -226,6 +226,47 @@ at that time.
 - **Not yet verified:** the exact cache-rule settings available on this account's plan, and whether JSON served
   from R2 is compressed at the edge (the match files are large, so this matters).
 
+## Review page and comments API
+
+An unlisted page, `/review/` (on both addresses; the owner's link is `https://frcscout.app/review/#k=<key>`), for going
+through the bumper-reader-against-visual-matcher comparison videos with comments and verdicts per match. Not linked
+from the site, `noindex` like everything else.
+
+- **Page:** `build.py` copies the `.html`, `.js`, `.json` and `.css` files at the top of
+  `experiments/synthetic/review/` into `public/review/` once `REVIEW_PAGE_LIVE = True` in `build.py`; until then
+  `/review/` is a one-line placeholder. The page plays its videos straight from the public clips bucket
+  (`https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev`); the videos are never in the data bucket.
+- **Policy:** `/review/*` gets the site's Content-Security-Policy with that one host added to `media-src`, and
+  nothing else changed (`build.py`, `review_csp()`; `_headers` drops the site policy for these paths with `!` and
+  sets this one). Every other path keeps the site policy exactly. No inline scripts on the page either.
+- **API:** `/review/api/*` runs the Worker (`src/review_api.js`). Storage is the D1 database `frc-review-notes`
+  (binding `REVIEW_DB`, schema in `migrations/`), not KV and not the data bucket, so `sync.py` never sees it.
+- **Key:** every request, of any method, needs `Authorization: Bearer <key>`, compared in constant time with the
+  Worker secret `REVIEW_KEY`; otherwise 401 and nothing else. The page takes the key once from the address's
+  fragment (`#k=...`, never sent to the server), keeps it on the device and drops it from the address bar. The only
+  copy on the Mac is `.review_key` at the project root (git-ignored, mode 600). Never print it, never put it in a
+  query string, a path, a log or a message. To change it: write a new one to `.review_key`, then
+  `npx wrangler secret put REVIEW_KEY < ../.review_key` (from `hosting/`), and give the owner the new link.
+- **Read comments back:** `python3 hosting/review_comments.py list` (`--match <key>`, `--all` for deleted ones too,
+  `--json`). It reads the key itself and never prints it. Or, without the key:
+  `npx wrangler d1 execute frc-review-notes --remote --command "SELECT record FROM notes WHERE deleted_at IS NULL"`.
+
+| Request | Answer |
+|---|---|
+| `GET /review/api/notes` | 200 `{"records": [...]}`, live records, oldest first. `?all=1` adds deleted ones, each with `"_server": {created_at, updated_at, deleted_at}`. |
+| `POST /review/api/notes`, body one record | 200 `{"record": {...}}`, the record as stored. Saves by `id`: a new id adds a record, a known id replaces it (and brings back a deleted one). |
+| `DELETE /review/api/notes/<id>` | 204. Marks the record deleted (`deleted_at`); the row stays. 404 if there is no live record with that id. |
+
+A record is one JSON object with only these fields: `id` (required; letters, digits, `_:.-`, up to 120),
+`kind` (required; `comment` or `verdict`), `match_key` (required; letters, digits, `_`, up to 64), `video`
+(file name or null), `stretch` (integer or null), `stretch_frames` (`"<f0>-<f1>"` or null), `stretch_robot` (text up
+to 120, or null), `verdict` (`bumper`, `visual`, `both_wrong`, `unsure` or null), `text` (up to 4,000 characters; no
+control characters but tab and newline), `time_s` (number or null), `frame` (integer or null), `created`, `updated`
+(UTC times like `2026-12-19T13:00:00.000Z`). Refused: any other field or type (400), a body that is not
+`application/json` (415) or over 16 KB (413), a request that says it is from another site (403). The store takes
+5,000 records, deleted ones included, and 100,000 history rows; past that a new record gets 507 (changing an
+existing one still works). Every save and delete is also appended to the `history` table.
+
 ## Not done / to know
 
 - The dashboard footer links to two Claude artifacts (pipeline architecture, hosting plan) that are private;
@@ -240,6 +281,9 @@ at that time.
 ```
 hosting/wrangler.jsonc   Worker name, address, assets folder, bucket binding
 hosting/src/worker.js    serves /data/* from the bucket: other-site refusal, cache, lifetimes
+hosting/src/review_api.js  the review page's comments API (/review/api/*): key check, record checks, D1
+hosting/migrations/      D1 schema of the review comments (frc-review-notes)
+hosting/review_comments.py  read the review comments back (reads ../.review_key, never prints it)
 hosting/build.py         dashboard/ -> public/ (allowlist) and public/_headers
 hosting/sync.py          privacy check and upload of data/dashboard/
 hosting/add_event.py     copy a finished event from the batch PC (or named matches from a folder), write its event file, rebuild the index
