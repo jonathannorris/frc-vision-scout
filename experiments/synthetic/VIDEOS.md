@@ -129,6 +129,41 @@ Each is the whole match video (3 min 10 s to 3 min 38 s, 5,719 to 6,535 frames).
 | 15 Dec | Qualification 13 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm13_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v2_1080p.mp4) | 105.1 |
 | 15 Dec | Qualification 8 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm8_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v2_1080p.mp4) | 114.3 |
 
+## Whole matches: 2026 Championship, Daly qualification 45 and Einstein semifinal 5, in the championship's screen layout
+
+Two matches of the 2026 Championship, the first simulated matches drawn with the screen layout of their own event's
+real broadcast (the owner's rule: a simulated match copies the layout of the real broadcast of its event). Daly
+division qualification 45 (`dal_qm45_v4`, 2 min 46 s, 4,984 frames) and Einstein semifinal 5 match 1 (`ein_sf5m1_v2`,
+2 min 46 s, 4,989 frames), 30 frames a second. The layout was measured on 8 real frames of each match: a taller field
+picture (rows 0 to 702 of the frame), the two bottom views swapped and smaller (blue on the left, 935 x 334; red on
+the right, 930 x 334), a stone strip and a pillar between the views, a banner with the division's name, and the small
+score bar at the top with blue on the left. Einstein has the playoff bar: alliance names, the three team numbers in a
+row underneath, the bracket label and fuel counts without a target. Stood in with flat colour or plain words: the
+stone strip, pillar, arches and banner, and no logos, team icons, division icons or sponsor marks. The field view
+shows the venue hall's wall and a thin crowd where the real broadcast shows a dark, full arena. Only Daly was measured
+among the divisions; the others are assumed to match it. The position truth, the field pictures and the tags stay in
+the usual 540-row window (rows 160 to 699 of the frame). The robots are simulated: the simulated scores run well below
+the real ones (blue first: Einstein's endgame 244 to 214 against the real 573 to 658; Daly 331 to 258 at 0:04 against
+the real 290 to 383), which is the shot simulation, not the layout. Rendered with `vis_tick`, so without the
+black-ball fault. Checked by the render agent: the bar every 10th frame, every value right (Daly team numbers 2,994 of
+2,994; Einstein's team numbers not read on the playoff bar), the clock never off by more than 1 s; the black-ball
+scan's hits (6 frames in Daly, 128 in Einstein) looked at, all 6 and 8 of the 128, none a real black ball. Checked by
+Claude, not by a person: frame count, size, length and frame rate of all eight videos; the clock once a second over
+both matches (counts down evenly, no hold and no jump; the two readings seen twice at one a second last 1.0 s when
+read ten times a second); broadcast frames 0, 300, 1500, 2500, 3600 and 4900 of each (the championship layout in every
+one, six robots, nothing black or torn).
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 19 Dec | Daly qualification 45, render 1, whole broadcast frame in the championship division layout, arena with the hall: 775 robot shots, 544 scored, 231 missed, 73 passes, 59 human-player throws | 1920 x 1080 | [sim_2026dal_qm45_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_broadcast_1080p.mp4) | 58.5 |
+| 19 Dec | Daly, render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026dal_qm45_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_broadcast_720p.mp4) | 30.9 |
+| 19 Dec | Daly, render 1, field view alone (the 540-row window the position truth describes) | 1920 x 540 | [sim_2026dal_qm45_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_field.mp4) | 27.1 |
+| 19 Dec | Daly, render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026dal_qm45_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_field_1280w.mp4) | 20.9 |
+| 19 Dec | Einstein semifinal 5 match 1, render 1, whole broadcast frame in the Einstein layout (playoff bar), arena with the hall: 638 robot shots, 464 scored, 174 missed, 190 passes, 1 human-player throw | 1920 x 1080 | [sim_2026cmptx_sf5m1_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_broadcast_1080p.mp4) | 60.5 |
+| 19 Dec | Einstein, render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026cmptx_sf5m1_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_broadcast_720p.mp4) | 32.3 |
+| 19 Dec | Einstein, render 1, field view alone (the 540-row window the position truth describes) | 1920 x 540 | [sim_2026cmptx_sf5m1_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_field.mp4) | 30.4 |
+| 19 Dec | Einstein, render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026cmptx_sf5m1_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_field_1280w.mp4) | 23.1 |
+
 ## Whole match: 2026onwat_qm10, Waterloo camera (2 min 44 s, 4,933 frames, 30 frames a second)
 
 From the batch of 18 December. The real match's tracks driven through Waterloo's stored camera (fitted on

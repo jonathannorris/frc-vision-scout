@@ -1297,8 +1297,57 @@ denoiser, several parts sharing the card. Turning motion blur off or not keeping
 both remove them, the first at the cost of the blur and the second at 1.9 times the time. The fix that costs nothing
 is `vis_tick: true`: a 0.1 mm speck 500 m under the floor, shown on every other frame, so something is shown or
 hidden on every frame. With it: 0 black-ball frames in two runs of the 120 frames (55 and 53 without), the two runs
-alike, masks identical to the match's on all 120, the hub views fixed too. Not yet run on a whole match; the
-published matches all have the fault.
+alike, masks identical to the match's on all 120, the hub views fixed too.
+
+Since confirmed on whole matches: waves 4 and 5 rendered four whole matches with `vis_tick` (Waterloo qualification 10
+and McMaster qualification 47 again, `wat_qm10_v2` and `ham_qm47_v3`; Daly qualification 45 and Einstein semifinal 5,
+`dal_qm45_v4` and `ein_sf5m1_v2`) and none has a real black ball. `blackball.py` still flags a few frames (1, 3, 6 and
+128); the crops looked at (all of the first three matches', 8 of Einstein's 128) show shadowed ball edges against the
+wall, balls in a ramp slot, slots in the structures and a bumper shadow. Against 896 and 752 black-ball frames in the
+earlier Waterloo and McMaster renders. Matches published before wave 4 still have the fault.
+
+### Copying the real broadcast's layout (19 December)
+
+The owner's rule: a simulated match copies the screen layout of the real broadcast of its event ("Copy the real layout
+always"), starting with two matches of the 2026 Championship. `broadcast.py` holds named layout records (`ontario`,
+`cmp2026`, `cmp2026_einstein`), picked by event key in `build_job.py` (`--layout auto|<name>`). A job without a
+`layout` key is drawn by the old Ontario code, byte for byte as before: proved on re-finishes of two jobs and light
+re-builds of two more (records: `data/work/synth_20261212/champs_layout_20261218/NOTES.md`; code in commit 76128d3).
+
+The championship layout was measured on 8 real frames each of Daly qualification 45 and Einstein semifinal 5 match 1:
+
+- Field picture rows 0 to 702 of the 1920 x 1080 frame; the pipeline's 540-row window is rows 160 to 699 (Ontario's
+  is rows 0 to 539).
+- Bottom views: blue on the left, 935 x 334 at (0, 746); red on the right, 930 x 334 at (990, 746). Ontario has red
+  on the left, both 955 x 535 from row 545.
+- A stone strip in rows 703 to 745 and a pillar between the views; the banner at x 510 to 1408, rows 983 to 1056.
+- The small score bar 900 rows higher than Ontario's, blue on the left. Einstein has the playoff bar: alliance
+  names, team numbers in a row underneath, the bracket label, fuel counts only.
+- Stand-ins: the stone, pillar, arches and banner are flat colour; no logos, team icons, division icons or sponsor
+  marks. The field view shows the venue hall's wall and a thin crowd where the real one shows a dark, full arena.
+  Other divisions were not measured (assumed to match Daly).
+- Truth, `field_*.png` and tags stay in the 540-row window (`truth.json` records `window_y0` 160).
+
+Rendered on a rented RTX 4090, five parts at once (six ran out of card memory at 23.2 GB), with `vis_tick`. Daly:
+104 min 41 s from the start of the build to the last frame, 1.26 s of wall time per match frame; Einstein 96 min 19 s,
+1.16 s. About $1.15 a match against $0.60 to $0.66 for an Ontario match; the whole run $2.35. The cause is the field
+picture: rendered at 5.0 MP (Daly) and 4.3 MP (Einstein) against 1.6 MP for Ontario, and the time follows the pixels.
+Not tried: rendering only the rows that are shown, or a lower render percentage.
+
+| Job | Match, layout | Frames | Robot shots | Scored | Missed | Passes | Human-player throws (into a hub) | Render, build to last frame |
+|---|---|---|---|---|---|---|---|---|
+| `dal_qm45_v4` | 2026dal_qm45, Daly division, championship division layout | 4,984 | 775 | 544 | 231 | 73 | 59 (38) | 1 h 45 min |
+| `ein_sf5m1_v2` | 2026cmptx_sf5m1, Einstein semifinal 5 match 1, Einstein layout (playoff bar) | 4,989 | 638 | 464 | 174 | 190 | 1 (1) | 1 h 36 min |
+
+Checked by the render agent: `bar_check.py` every 10th frame with every value right (Daly team numbers 2,994 of 2,994;
+Einstein's team numbers are not read on the playoff bar), the clock never off by more than 1 s; the black-ball scan's
+6 hits (Daly) and 128 frames (Einstein), crops looked at (all 6, and 8 of the 128), none a real black ball; frames at
+five moments beside the real frames and the test stills. Start pose: Daly's R3 starts on the bump crest (2.6 in, 12.5
+degrees), all else flat. Checked by Claude when publishing: frame count and rate of all eight videos, the clock once a
+second over both matches (even, no hold or jump), six broadcast frames of each in the championship layout, nothing
+black or torn. The simulated scores run well below the real ones (Einstein's endgame 214 to 244 against the real 658
+to 573; Daly 331 to 258 against the real 290 to 383 at 0:04): the shot simulation, not the layout. All eight videos
+are on the share bucket and in `VIDEOS.md`.
 
 ### The recorded data drawn on a real match video (14 December)
 

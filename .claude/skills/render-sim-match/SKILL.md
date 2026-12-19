@@ -114,6 +114,11 @@ cd /root/blender && EXTRA='"vis_tick":true' ONCE=1 MPS=1 ./start_parts.sh <job> 
   parts: `echo quit | nvidia-cuda-mps-control`.
 - The third argument is the number of parts. Six fit a 24 GB card (21.8 GB at the peak on `nob_qm2_v3`); use five
   on a 16 GB card or for a job with more objects than usual, and watch `nvidia-smi` in the first minutes.
+  Championship layouts need five on a 24 GB card: six ran out of card memory at 23.2 GB. Measured on two championship
+  matches (19 December 2026): Daly qualification 45 took 104 min 41 s from the start of the build to the last frame
+  (1.26 s of wall time per match frame), Einstein semifinal 5 96 min 19 s (1.16 s), about $1.15 a match against $0.60
+  to $0.66 for an Ontario match; the field picture is rendered at 5.0 and 4.3 MP against 1.6 MP, and the time follows
+  the pixels.
 - `"vis_tick":true` stops the black balls: without it about one picture in seven has a ball drawn black, because
   Cycles keeps the scene on the card between frames and mishandles frames where only positions change. It costs no
   time. Measured on 120 frames in two runs (0 black balls, masks unchanged); no whole match has run with it yet, so
