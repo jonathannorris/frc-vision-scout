@@ -323,7 +323,7 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 - Order of the blocks, phones and tablets (<= 1100 px, one column): match header; the video (pinned at the top while
   the page scrolls) with the **score strip** directly under it (pinned with it); the local-file controls (only while
   the local file plays); the Field 3D | 2D switch and the **field (3D view, or the 2D map and its key)**; the robot
-  buttons; the fuel boxes (Red fuel, Blue fuel); the selected robot's detail; the timeline; the robot cards; the
+  buttons (then, on matches with name certainty, the closed key to the name labels); the fuel boxes (Red fuel, Blue fuel); the selected robot's detail; the timeline; the robot cards; the
   official result.
   The transport (step buttons, play, time, speed, Loop, sound) is docked at the bottom of the screen as one compact
   block (when the window is at least 521 px tall; on shorter, landscape phones it follows the map). On a 375 x 812
@@ -413,6 +413,33 @@ elimination; vote fill; or an alliance the identity flag marks for a check) gets
 how it was named. A slot with no team shows the slot label in italics with
 "team unknown"; the page never guesses a team. The exporter copies `identity.json`'s per-slot confident reads
 (`robots[slot].identity_reads`) and per-alliance flag (`identity_check`) into `meta.json`.
+
+**How sure each name is, moment by moment** (19 Dec 2026, experiment 75; the grades are experiment 71's,
+`src/frc_vision_scout/identity_certainty.py`). A match exported with `FRC_IDENTITY_CERTAINTY=1` has, per slot in
+`frames.json`, `id_state` (`C` confirmed, `P` probable, `U` unknown, `-` none; one character per frame, indexed like
+`status`), `id_cert` (the class letter) and `id_ok`, and `meta.identity_certainty` (rule, bar, and per robot
+`named_s`, `confirmed_s`, `by_class_s`). In December 2026 only the 222 Ontario championship matches (2026oncmp,
+2026oncmp1, 2026oncmp2) have them. The grades are the software's, from its own evidence (bumper reads, the visual
+matcher); nobody checked them by hand, and the page says "confirmed by evidence", never confirmed by a person.
+- Moving labels (2D map, video overlay, Auto map; `drawLabel(..., name)` in `js/draw.js`, `moveLabel` in
+  `js/data.js`): confirmed = the filled label as before; probable = outlined (dark inside, shade border, the team
+  number kept); unknown = the slot label (R1 … B3) in grey, no number. The border is dashed while the position is
+  estimated, in every state; the marker stays filled / hollow by position as before. No "?" anywhere.
+- No flicker: `smoothStates` shows a state shorter than 0.5 s that sits between two other stretches as a
+  neighbour's (equal neighbours: theirs; else the nearer in certainty, on a tie the less certain). Display only; the
+  data and the per-robot shares are unchanged. `render.smooth_states` uses the same rule.
+- Timeline: a light strip along the top of a robot's lane where its name is unknown (tap it to jump there); the
+  lane's tooltip says the name state.
+- Robot cards (Playback), the detail panel and the Robots cards: a thin three-part bar (confirmed | probable |
+  unknown share of the robot's named time, from `by_class_s`) with the confirmed share; under 50% confirmed it turns
+  amber. The live card and the detail panel say the name state now.
+- Key: a closed fold "Name labels: how sure the software is" under the robot buttons (below the first screen on a
+  phone), and a paragraph in Help.
+- Not changed: the 3D view (it shows every number, see "Field: 3D or 2D"), the robot buttons, headings and tables,
+  and every statistic (a team's numbers still count its whole track under its one name).
+- Matches without the fields: `m.tracks[s].name` is null, `m.hasNames` false, and every page draws exactly as before
+  (checked by hashing the map, timeline, cards, picker, detail panel and Robots view against main on 2026onwat_qm22).
+  Tests: `node --test tests/dashboard` (`name_certainty.test.mjs`).
 
 **Teams that did not play**: when the tracker's no-show rule finds that a scheduled team was not on the field
 (`docs/pipeline.md`, "When a robot does not show up"), the export sets `robots[slot].absent: true`,
