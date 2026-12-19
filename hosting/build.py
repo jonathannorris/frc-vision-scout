@@ -6,6 +6,11 @@ pictures and hero match under img/landing/ (.json, .svg, .jpg only). Not server.
 Python file, not README.md, no match data (that lives in R2), no video. The security headers go into public/_headers; the Content-Security-Policy is taken
 from dashboard/server.py so the hosted site and the local server send the same one.
 
+The unlisted review page, /review/, comes from experiments/synthetic/review/ (its .html, .js, .json and .css files at
+the top of that folder, nothing else) once REVIEW_PAGE_LIVE is True; until then /review/ is a one-line placeholder.
+/review/* gets the site's policy with one addition, the public clips bucket in media-src, so the page can play its
+videos; every other path keeps the site's policy exactly.
+
     python3 build.py        # standard library only
 """
 from __future__ import annotations
@@ -21,6 +26,23 @@ TOP_FILES = ["index.html", "landing.css", "app.html", "style.css"]
 # the landing page's own files: its hero match (a small export of one match), its mark and its screenshots
 LANDING_DIR = "img/landing"
 LANDING_TYPES = {".json", ".svg", ".jpg"}
+
+# the review page (README.md, "Review page and comments API"); False serves a placeholder at /review/
+REVIEW_PAGE_LIVE = True
+REVIEW_SRC = HERE.parent / "experiments" / "synthetic" / "review"
+REVIEW_TYPES = {".html", ".js", ".json", ".css"}
+# the one host added to the review page's policy, in media-src only: the public bucket of finished clips
+CLIPS_HOST = "https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev"
+REVIEW_PLACEHOLDER = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex">'
+                      "<title>Review</title></head><body><p>Nothing to review yet.</p></body></html>\n")
+
+
+def review_csp(csp: str) -> str:
+    """The site's policy with CLIPS_HOST added to media-src, and nothing else changed."""
+    old = "media-src 'self' blob:;"
+    if csp.count(old) != 1:
+        raise SystemExit(f"build: the site policy no longer has exactly one {old!r}; update review_csp()")
+    return csp.replace(old, f"media-src 'self' blob: {CLIPS_HOST};")
 
 
 def main() -> int:
@@ -42,6 +64,15 @@ def main() -> int:
               file=sys.stderr)
         return 1
 
+    review = []
+    if REVIEW_PAGE_LIVE:
+        review = sorted(f for f in REVIEW_SRC.glob("*")
+                        if f.is_file() and not f.is_symlink() and f.suffix.lower() in REVIEW_TYPES
+                        and not f.name.startswith((".", "_")))
+        if not (REVIEW_SRC / "index.html").is_file():
+            print(f"build: {REVIEW_SRC / 'index.html'} missing", file=sys.stderr)
+            return 1
+
     if OUT.exists():
         shutil.rmtree(OUT)
     (OUT / "js").mkdir(parents=True)
@@ -49,6 +80,11 @@ def main() -> int:
         dst = OUT / f.relative_to(APP)
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(f, dst)
+    (OUT / "review").mkdir()
+    for f in review:
+        shutil.copyfile(f, OUT / "review" / f.name)
+    if not review:
+        (OUT / "review" / "index.html").write_text(REVIEW_PLACEHOLDER, encoding="utf-8")
 
     (OUT / "_headers").write_text(
         "/*\n"
@@ -57,11 +93,16 @@ def main() -> int:
         # YouTube's embedded player needs to be told which site it is on; this is the browsers' default, stated.
         "  Referrer-Policy: strict-origin-when-cross-origin\n"
         # keeps the site out of search results; delete this line to let search engines index it
-        "  X-Robots-Tag: noindex\n",
+        "  X-Robots-Tag: noindex\n"
+        # the review page: "!" drops the site policy set above for these paths, then the review policy replaces it
+        "\n/review/*\n"
+        "  ! Content-Security-Policy\n"
+        f"  Content-Security-Policy: {review_csp(CSP)}\n",
         encoding="utf-8",
     )
-    total = sum(f.stat().st_size for f in files)
-    print(f"build: {len(files)} files, {total / 1024:.0f} KB -> {OUT}")
+    total = sum(f.stat().st_size for f in files + review)
+    page = f"review page {len(review)} files" if review else "review placeholder"
+    print(f"build: {len(files)} files + {page}, {total / 1024:.0f} KB -> {OUT}")
     return 0
 
 

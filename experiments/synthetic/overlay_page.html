@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>Tracker overlay videos</title>
-<meta name="claude:search" content="Overlay videos from FRC Vision Scout: what the tracker recorded for a match, drawn on that match's own broadcast video. The page explains how to read the boxes, team numbers, speeds, trails and shooting or passing marks, what to look for to judge how well the tracker works, and links the videos for team 610's 14 matches at the Ontario provincial championship. A tracking check, a scouting data review.">
+<meta name="claude:search" content="Overlay videos from FRC Vision Scout: what the tracker recorded for a match, drawn on that match's own broadcast video. The page explains how to read the boxes, team numbers, speeds, trails and shooting or passing marks, what to look for to judge how well the tracker works, and links the videos for team 610's 14 matches at the Ontario provincial championship. It also links 26 comparison videos where each robot is named both by reading its bumper number and by matching its look, with the disagreements marked, and 12 simulated matches where the true identity of every robot is known, with each name marked right or wrong. A tracking check, a scouting data review.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
 <!--
   Source of the "Tracker overlay videos" artifact (one file, no images).
-  The table between the overlays:start and overlays:end lines is written by videos_html.py from VIDEOS.md:
-  add the video to VIDEOS.md, run that script, republish. Do not edit the table by hand.
+  The tables between the overlays:start / overlays:end, compare:start / compare:end and simcompare:start /
+  simcompare:end lines are written by videos_html.py from VIDEOS.md: add the video to VIDEOS.md, run that script,
+  republish. Do not edit those tables by hand.
   Keep out: frames of the event broadcast shown on the page, host names, paths.
 -->
 <style>
@@ -69,6 +70,8 @@ th, td { text-align: left; padding: 8px 12px 8px 0; border-bottom: 1px solid var
 th { font: 500 0.74rem/1.3 var(--font-data); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
 td { white-space: nowrap; }
 td small { color: var(--muted); font-size: 0.86em; }
+th.n, td.n { text-align: right; }
+h3 { font: 600 1.05rem/1.2 var(--font-display); margin: 4px 0 0; }
 tr:last-child td { border-bottom: 0; }
 .found { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; }
 .note { border-left: 3px solid var(--warn); padding: 2px 0 2px 12px; color: var(--muted); font-size: 0.92rem; }
@@ -80,7 +83,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <div class="in">
     <h1>Tracker overlay videos</h1>
     <p>What FRC Vision Scout recorded for a match, drawn on that match's own video.</p>
-    <p class="meta">Team 610 · Ontario provincial championship, Technology division · 14 matches · updated 15 Dec 2026</p>
+    <p class="meta">Team 610 · Ontario provincial championship, Technology division · 14 matches · and 26 matches drawn with two ways of naming the robots · updated 18 Dec 2026</p>
   </div>
 </header>
 <main>
@@ -190,6 +193,139 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 <!-- overlays:end -->
   </div>
   <p>The videos show the event's broadcast picture and sit on a public bucket: anyone with a link can watch that file.</p>
+</section>
+
+<section>
+  <h2>Bumper reader against visual matcher</h2>
+  <p>FRC Vision Scout can name a robot in two ways. The <b>bumper reader</b> reads the team number printed on the robot's bumpers. The <b>visual matcher</b> names it by how it looks, comparing it with photos of each team's robot. These videos show both names on the same match, so you can see where they differ and judge which one is right.</p>
+  <p>Both methods start from the same robot detections and the same camera fit. These videos compare the naming only, not the detection.</p>
+  <p>There are 26 matches: team 610's 14 at the Ontario provincial championship, and 12 from the world Championship's Daly division. The Daly matches were picked because they had been flagged for an identity check, so they are harder than average.</p>
+  <figure class="card">
+    <svg viewBox="0 0 360 230" role="img" aria-label="A drawing of the comparison marks: a robot with one plain team label, a robot in a magenta ring with a magenta label reading B 4414 | V 8393 #3, a robot with a grey B only tag, a thin dashed box with a small grey V 8789 label, and the panel under the field listing stretch 3 with its Claude check.">
+      <rect width="360" height="230" rx="8" fill="#1b2420"/>
+      <g font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="10" font-weight="500">
+        <!-- same name -->
+        <rect x="24" y="44" width="62" height="44" fill="none" stroke="#3ca0ff" stroke-width="2.5"/>
+        <rect x="24" y="22" width="76" height="16" rx="3" fill="#3ca0ff"/><text x="30" y="33.5" fill="#fff">610  5 ft/s</text>
+
+        <!-- named differently -->
+        <rect x="134" y="60" width="74" height="48" fill="none" stroke="#0b0f0d" stroke-width="6"/>
+        <rect x="134" y="60" width="74" height="48" fill="none" stroke="#ff32cd" stroke-width="3.5"/>
+        <rect x="140" y="66" width="62" height="36" fill="none" stroke="#3ca0ff" stroke-width="2.5"/>
+        <rect x="112" y="34" width="134" height="18" rx="3" fill="#0b0f0d"/>
+        <rect x="113" y="35" width="132" height="16" rx="3" fill="#ff32cd"/><text x="119" y="46.5" fill="#121a17">B 4414 | V 8393  #3</text>
+
+        <!-- B only, and the visual side's own robot -->
+        <rect x="262" y="40" width="58" height="42" fill="none" stroke="#ff4646" stroke-width="2.5"/>
+        <rect x="236" y="18" width="40" height="16" rx="3" fill="#ff4646"/><text x="242" y="29.5" fill="#fff">2852</text>
+        <rect x="278" y="18" width="46" height="16" rx="3" fill="#bec4ce"/><text x="283" y="29.5" fill="#121a17">B only</text>
+        <rect x="272" y="104" width="54" height="38" fill="none" stroke="#ff4646" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <rect x="276" y="86" width="46" height="14" rx="3" fill="#bec4ce"/><text x="280" y="96.5" fill="#121a17">V 2852</text>
+
+        <!-- the panel under the field -->
+        <rect x="10" y="156" width="340" height="62" rx="5" fill="#0c0e12"/>
+        <text x="18" y="172" fill="#e6ece9">Named differently so far: 5.0 of 37.4 robot-s</text>
+        <text x="18" y="190" fill="#ff32cd">#3 blue B1: B 4414 | V 8393</text>
+        <rect x="196" y="180" width="146" height="14" rx="3" fill="#78eb8c"/><text x="200" y="190.5" fill="#121a17">Claude check: visual right</text>
+        <text x="28" y="208" fill="#c8cdd6" font-size="9">Claude note: bumper clearly reads 8393</text>
+
+        <g font-size="10" font-weight="500" text-anchor="middle">
+          <circle cx="14" cy="30" r="8" fill="#fdfdfd"/><text x="14" y="33.5" fill="#121a17">1</text>
+          <circle cx="122" cy="96" r="8" fill="#fdfdfd"/><text x="122" y="99.5" fill="#121a17">2</text>
+          <circle cx="234" cy="64" r="8" fill="#fdfdfd"/><text x="234" y="67.5" fill="#121a17">3</text>
+          <circle cx="338" cy="124" r="8" fill="#fdfdfd"/><text x="338" y="127.5" fill="#121a17">4</text>
+          <circle cx="342" cy="156" r="8" fill="#fdfdfd"/><text x="342" y="159.5" fill="#121a17">5</text>
+        </g>
+      </g>
+    </svg>
+    <ol>
+      <li><b>Plain label.</b> Both methods give this robot the same team.</li>
+      <li><b>Magenta ring and label "B … | V …".</b> The two methods name this robot differently. B is the bumper reader, V the visual matcher. "unnamed" means that side gave it no team. The number after it (#3) is the stretch it belongs to in the panel.</li>
+      <li><b>Grey "B only".</b> The bumper side has a robot here, and the visual side's nearest is more than 0.75 m (about 2.5 ft) away, so the two could not be paired. This is a difference in where the robot is, not in its name, and it is not counted.</li>
+      <li><b>Thin dashed box with a small grey "V …".</b> The visual side's robot where it has no partner. It is usually the same robot placed a little apart.</li>
+      <li><b>Panel under the field.</b> The legend; the robot-seconds named differently so far, out of the match's total; and each listed stretch active now, with its Claude check and note.</li>
+    </ol>
+  </figure>
+  <p class="note"><b>"Claude check" is not a person's check.</b> A Claude agent looked at three stills of each listed stretch and judged which side named the robot right. Of the 218 stretches it judged: visual right 23, bumper right 6, could not tell 189. Most could not be told because the bumper digits are too small or blurred in the stills.</p>
+  <p>A stretch is at least half a second of one robot named differently. A shorter difference still shows a magenta label, but with no number. Box sizes, speeds, shot and pass marks and launch lines all follow the bumper side.</p>
+<!-- compare:start -->
+    <h3>Ontario provincial championship</h3>
+    <div class="card scroll">
+    <table>
+      <thead><tr><th>Match</th><th>Video</th><th class="n">Stretches</th><th>Named differently</th><th class="n">Visual right</th><th class="n">Bumper right</th><th class="n">Could not tell</th></tr></thead>
+      <tbody>
+        <tr><td>Qualification 8</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_compare_1080p.mp4">Watch</a> <small>115 MB</small></td><td class="n">4</td><td>11.6 of 1,084 s</td><td class="n">0</td><td class="n">0</td><td class="n">4</td></tr>
+        <tr><td>Qualification 13</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_compare_1080p.mp4">Watch</a> <small>107 MB</small></td><td class="n">9</td><td>126.0 of 1,032 s</td><td class="n">1</td><td class="n">1</td><td class="n">7</td></tr>
+        <tr><td>Qualification 29</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_compare_1080p.mp4">Watch</a> <small>120 MB</small></td><td class="n">18</td><td>83.7 of 1,144 s</td><td class="n">0</td><td class="n">0</td><td class="n">18</td></tr>
+        <tr><td>Qualification 41</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_compare_1080p.mp4">Watch</a> <small>114 MB</small></td><td class="n">8</td><td>109.9 of 1,140 s</td><td class="n">2</td><td class="n">0</td><td class="n">6</td></tr>
+        <tr><td>Qualification 46</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_compare_1080p.mp4">Watch</a> <small>115 MB</small></td><td class="n">2</td><td>4.2 of 1,183 s</td><td class="n">0</td><td class="n">0</td><td class="n">2</td></tr>
+        <tr><td>Qualification 53</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_compare_1080p.mp4">Watch</a> <small>112 MB</small></td><td class="n">15</td><td>382.2 of 1,018 s</td><td class="n">3</td><td class="n">0</td><td class="n">12</td></tr>
+        <tr><td>Qualification 59</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_compare_1080p.mp4">Watch</a> <small>118 MB</small></td><td class="n">9</td><td>38.9 of 1,014 s</td><td class="n">0</td><td class="n">0</td><td class="n">9</td></tr>
+        <tr><td>Qualification 67</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_compare_1080p.mp4">Watch</a> <small>106 MB</small></td><td class="n">7</td><td>18.8 of 1,072 s</td><td class="n">0</td><td class="n">0</td><td class="n">7</td></tr>
+        <tr><td>Qualification 75</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_compare_1080p.mp4">Watch</a> <small>124 MB</small></td><td class="n">15</td><td>255.7 of 1,060 s</td><td class="n">0</td><td class="n">0</td><td class="n">15</td></tr>
+        <tr><td>Qualification 85</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_compare_1080p.mp4">Watch</a> <small>125 MB</small></td><td class="n">25</td><td>255.4 of 1,169 s</td><td class="n">9</td><td class="n">0</td><td class="n">16</td></tr>
+        <tr><td>Qualification 96</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_compare_1080p.mp4">Watch</a> <small>133 MB</small></td><td class="n">37</td><td>201.2 of 1,083 s</td><td class="n">0</td><td class="n">0</td><td class="n">37</td></tr>
+        <tr><td>Playoff match 4</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_compare_1080p.mp4">Watch</a> <small>124 MB</small></td><td class="n">6</td><td>9.6 of 1,040 s</td><td class="n">0</td><td class="n">0</td><td class="n">6</td></tr>
+        <tr><td>Playoff match 6</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_compare_1080p.mp4">Watch</a> <small>132 MB</small></td><td class="n">11</td><td>23.4 of 1,050 s</td><td class="n">0</td><td class="n">0</td><td class="n">11</td></tr>
+        <tr><td>Playoff match 9</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_compare_1080p.mp4">Watch</a> <small>124 MB</small></td><td class="n">5</td><td>43.9 of 1,072 s</td><td class="n">0</td><td class="n">0</td><td class="n">5</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <h3>Championship, Daly division</h3>
+    <div class="card scroll">
+    <table>
+      <thead><tr><th>Match</th><th>Video</th><th class="n">Stretches</th><th>Named differently</th><th class="n">Visual right</th><th class="n">Bumper right</th><th class="n">Could not tell</th></tr></thead>
+      <tbody>
+        <tr><td>Qualification 20</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm20_compare_1080p.mp4">Watch</a> <small>165 MB</small></td><td class="n">3</td><td>5.1 of 1,050 s</td><td class="n">0</td><td class="n">0</td><td class="n">3</td></tr>
+        <tr><td>Qualification 25</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm25_compare_1080p.mp4">Watch</a> <small>154 MB</small></td><td class="n">3</td><td>346.9 of 1,052 s</td><td class="n">0</td><td class="n">0</td><td class="n">3</td></tr>
+        <tr><td>Qualification 32</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm32_compare_1080p.mp4">Watch</a> <small>157 MB</small></td><td class="n">2</td><td>12.9 of 1,032 s</td><td class="n">0</td><td class="n">0</td><td class="n">2</td></tr>
+        <tr><td>Qualification 38</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm38_compare_1080p.mp4">Watch</a> <small>151 MB</small></td><td class="n">12</td><td>149.5 of 948 s</td><td class="n">1</td><td class="n">0</td><td class="n">11</td></tr>
+        <tr><td>Qualification 47</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm47_compare_1080p.mp4">Watch</a> <small>158 MB</small></td><td class="n">4</td><td>44.6 of 1,042 s</td><td class="n">1</td><td class="n">0</td><td class="n">3</td></tr>
+        <tr><td>Qualification 55</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm55_compare_1080p.mp4">Watch</a> <small>159 MB</small></td><td class="n">6</td><td>34.2 of 1,033 s</td><td class="n">0</td><td class="n">0</td><td class="n">6</td></tr>
+        <tr><td>Qualification 62</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm62_compare_1080p.mp4">Watch</a> <small>159 MB</small></td><td class="n">0</td><td>0.0 of 1,038 s</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr>
+        <tr><td>Qualification 74</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm74_compare_1080p.mp4">Watch</a> <small>158 MB</small></td><td class="n">1</td><td>1.3 of 1,041 s</td><td class="n">0</td><td class="n">1</td><td class="n">0</td></tr>
+        <tr><td>Qualification 81</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm81_compare_1080p.mp4">Watch</a> <small>164 MB</small></td><td class="n">6</td><td>37.4 of 1,041 s</td><td class="n">1</td><td class="n">2</td><td class="n">3</td></tr>
+        <tr><td>Qualification 97</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm97_compare_1080p.mp4">Watch</a> <small>154 MB</small></td><td class="n">0</td><td>0.0 of 1,040 s</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr>
+        <tr><td>Qualification 111</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm111_compare_1080p.mp4">Watch</a> <small>168 MB</small></td><td class="n">6</td><td>110.1 of 1,007 s</td><td class="n">3</td><td class="n">0</td><td class="n">3</td></tr>
+        <tr><td>Qualification 125</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm125_compare_1080p.mp4">Watch</a> <small>155 MB</small></td><td class="n">4</td><td>6.2 of 1,021 s</td><td class="n">2</td><td class="n">2</td><td class="n">0</td></tr>
+      </tbody>
+    </table>
+    </div>
+<!-- compare:end -->
+  <p>Named differently: seconds of robot time in the listed stretches, out of all the robot time the two sides could pair. The videos show the event's broadcast picture and sit on a public bucket: anyone with a link can watch that file.</p>
+</section>
+
+<section>
+  <h2>Simulated matches: bumper reader against visual matcher (truth known)</h2>
+  <p>The same comparison on twelve simulated matches, where it is known which robot is which. The robots are rendered: a robot wearing number N is <b>not</b> the real team N, and each video says so in its top-left corner. B is the bumper reader, V the visual matcher, as above.</p>
+  <ul>
+    <li><b>Green ✓</b> after a label: that name is right. <b>Red ✗</b>: wrong, with "truth N" added when neither side has it right. <b>Grey ?</b>: the track is not on any robot at that moment (more than 3.3 ft from every real position), so its name cannot be scored.</li>
+    <li>One mark when both sides give the robot the same name; "B ✓ V ✗" when they differ.</li>
+    <li>The panel keeps each side's robot-seconds wrong so far and for the whole match, and lists each stretch of half a second or more named differently, with which side was right.</li>
+  </ul>
+  <p>Over the twelve matches the bumper reader was wrong for 25.2 robot-seconds and the visual matcher for 45.6, out of about 11,610 robot-seconds. Two of them, Daly qualification 45 and Einstein semifinal 5 match 1, are drawn in the 2026 Championship's screen layout, with the score bar at the top; on Einstein the visual matcher named red 9470 as 5940 for 2.7 seconds, and the bumper reader was never wrong. The visual matcher here took its reference photos from the same match, on the robots the bumper reader had read with confidence, from the other half of the match. Waterloo, McMaster and North Bay are shown on their corrected second render. North Bay: bumper reader 8.1 s wrong, visual matcher 20.9 s. On the first North Bay render, which had a fault at the start, the visual matcher had two blue robots swapped for half the match (193.3 s wrong). That did not happen again on the re-render, although only its first two seconds look different, so that result is sensitive to small differences in the picture.</p>
+<!-- simcompare:start -->
+    <div class="card scroll">
+    <table>
+      <thead><tr><th>Simulated match</th><th>Video</th><th class="n">B wrong</th><th class="n">V wrong</th><th class="n">Stretches</th></tr></thead>
+      <tbody>
+        <tr><td>Barrie camera, qualification 46</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_compare_1080p.mp4">Watch</a> <small>74 MB</small></td><td class="n">0.0 s</td><td class="n">0.1 s</td><td class="n">0</td></tr>
+        <tr><td>Toronto camera, qualification 48</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_compare_1080p.mp4">Watch</a> <small>76 MB</small></td><td class="n">0.0 s</td><td class="n">0.0 s</td><td class="n">0</td></tr>
+        <tr><td>McMaster camera, qualification 47 (render 2)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_compare_1080p.mp4">Watch</a> <small>70 MB</small></td><td class="n">0.0 s</td><td class="n">0.0 s</td><td class="n">0</td></tr>
+        <tr><td>Welland camera, qualification 7</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_compare_1080p.mp4">Watch</a> <small>75 MB</small></td><td class="n">7.3 s</td><td class="n">4.4 s</td><td class="n">5</td></tr>
+        <tr><td>Championship division 2 camera, qualification 3</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_compare_1080p.mp4">Watch</a> <small>64 MB</small></td><td class="n">2.2 s</td><td class="n">3.6 s</td><td class="n">3</td></tr>
+        <tr><td>Windsor camera, qualification 61</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_compare_1080p.mp4">Watch</a> <small>71 MB</small></td><td class="n">2.3 s</td><td class="n">0.0 s</td><td class="n">2</td></tr>
+        <tr><td>Championship division 1 camera, qualification 60</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_r1_compare_1080p.mp4">Watch</a> <small>76 MB</small></td><td class="n">2.0 s</td><td class="n">11.8 s</td><td class="n">6</td></tr>
+        <tr><td>Championship final camera, final 1</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_r1_compare_1080p.mp4">Watch</a> <small>80 MB</small></td><td class="n">3.2 s</td><td class="n">2.0 s</td><td class="n">1</td></tr>
+        <tr><td>Waterloo camera, qualification 10 (render 2)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_compare_1080p.mp4">Watch</a> <small>64 MB</small></td><td class="n">0.0 s</td><td class="n">0.0 s</td><td class="n">0</td></tr>
+        <tr><td>North Bay camera, qualification 2 (render 2)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_compare_1080p.mp4">Watch</a> <small>63 MB</small></td><td class="n">8.1 s</td><td class="n">20.9 s</td><td class="n">9</td></tr>
+        <tr><td>Daly division camera, qualification 45 (Championship layout)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_compare_1080p.mp4">Watch</a> <small>76 MB</small></td><td class="n">0.0 s</td><td class="n">0.0 s</td><td class="n">0</td></tr>
+        <tr><td>Einstein camera, semifinal 5 match 1 (Championship layout)</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_compare_1080p.mp4">Watch</a> <small>76 MB</small></td><td class="n">0.0 s</td><td class="n">2.7 s</td><td class="n">1</td></tr>
+      </tbody>
+    </table>
+    </div>
+<!-- simcompare:end -->
+  <p class="note">Checked by a Claude agent, not by a person: frame count and frame rate of every video, four frames looked at in each, and the final tally against the scoring tables. Nobody has watched them start to finish. The videos show simulated video only and sit on a public bucket: anyone with a link can watch that file.</p>
 </section>
 
 <section>

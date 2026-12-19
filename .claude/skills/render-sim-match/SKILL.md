@@ -60,6 +60,24 @@ uv run python experiments/synthetic/build_job.py --match <match> --camera-from <
   will see it, not a path on the Mac.
 - It writes `job.json` (about 115 MB), `truth3d.json`, `scoring_truth.json` and `tags/`. Read the printed summary:
   robot shots, scored, missed, passes, human-player throws.
+- The screen layout follows the real broadcast's (`--layout auto`, records in `broadcast.LAYOUTS`). Ontario events
+  keep the layout they always had; their jobs carry no `layout` key and come out byte for byte as before. The 2026
+  Championship divisions (`cmp2026`) and Einstein (`cmp2026_einstein`, the playoff bar with the alliances' division
+  names) have a taller field picture (rows 0-702, the truth's 540-row window from row 160), the bar at the top with
+  blue on the left, and their own bottom-view cameras. The printed `layout:` line says which was used. The venue's
+  hall (otherwise drawn in the bottom views only) is shown in their field view too. Their render plan is about twice
+  the pixels (11.2 MP for Daly against 5.5), with no change to `baku_render.js`; on the home PC's card the field
+  picture took 1.3 to 1.5 times as long (two frames). Measurements:
+  `data/work/synth_20261212/champs_layout_20261218/NOTES.md`. For a championship match pass its own calibration with
+  `--calibration` (the cmp2026 run's `out/<match>/calibration.json` on the NAS).
+- Floor fuel meets the field (`--fuel-floor field`, the default since 19 December 2026): balls roll over the bumps,
+  stop against the trench bases, tower uprights and outpost, climb onto a depot tube or tower plate only when fast
+  enough, and flights bounce off the trench base and tower uprights; the tracks carry the ball's height.
+  `--fuel-floor bumps` (bumps only) and `--fuel-floor flat` rebuild jobs made with those modes byte for byte; the mode
+  is recorded as `fuel_floor` in `job.json`. `--fuel-seed N` re-deals only the fuel's chance. The build prints
+  `fuel on the bumps:` and `fuel on the field's other parts:` lines. To check a job's balls against the bumps, robots
+  and field CAD: `uv run python experiments/synthetic/ball_cut_check.py --job <job> [--cad <field glb on the Mac>] --out <json>`
+  (about 3 minutes and 4 GB of memory for a whole match; on a `field` job its CAD section must be empty). Finishing is unchanged by this.
 
 ## 2. Test frames, then the owner's yes
 
@@ -78,9 +96,11 @@ result with `pc/scene_check_report.py`. Parts of one robot overlapping and fuel 
 
 ## 3. Rent a machine and set it up
 
-Pick with the `vast-gpu` skill. What worked: one RTX 4090 on a fast processor (EPYC 9474F), about $0.46 an hour,
-about 2 h 45 min a match, $1.25 to $1.80 a match. A slow processor doubles the time. Add a temporary `Host` block
-for it to `~/.ssh/config`, then:
+Pick with the `vast-gpu` skill. What worked: one RTX 4090 on a fast processor (EPYC 9474F), about $0.46 an hour.
+With the recipe of 18 December 2026 (section 4: scene built once, six parts sharing the card) a whole match took
+51 minutes from the start of the build to the last picture and about $0.62, rent and traffic included (one match
+measured, `nob_qm2_v3`). The older four-part recipe took about 2 h 45 min and $1.25 to $1.80. A slow processor
+doubles the time. Add a temporary `Host` block for it to `~/.ssh/config`, then:
 
 ```bash
 experiments/synthetic/vast/setup.sh <ssh alias> <job>
@@ -89,18 +109,36 @@ experiments/synthetic/vast/setup.sh <ssh alias> <job>
 It sends Baku, the field mesh, the job and the scripts, installs the libraries Blender needs, probes the card and sets
 four GPU slots. Check its last lines: the job's md5 is the same on both sides, the device type is `OPTIX`, `gpu_slots 4`.
 
-## 4. Render: four parts at once
+## 4. Render: build once, six parts at once
 
 On the machine:
 
 ```bash
-cd /root/blender && ./start_parts.sh <job> <number of frames in the job>
+cd /root/blender && EXTRA='"vis_tick":true' ONCE=1 MPS=1 ./start_parts.sh <job> <number of frames in the job> 6
 ```
 
+- `ONCE=1` builds the scene once (about 80 s) and saves it; every part opens the saved scene in about a second.
+- `MPS=1` starts CUDA MPS so the parts use the card at the same time instead of taking turns. Stop it after the
+  parts: `echo quit | nvidia-cuda-mps-control`.
+- The third argument is the number of parts. Six fit a 24 GB card (21.8 GB at the peak on `nob_qm2_v3`); use five
+  on a 16 GB card or for a job with more objects than usual, and watch `nvidia-smi` in the first minutes.
+  Championship layouts need five on a 24 GB card: six ran out of card memory at 23.2 GB. Measured on two championship
+  matches (19 December 2026): Daly qualification 45 took 104 min 41 s from the start of the build to the last frame
+  (1.26 s of wall time per match frame), Einstein semifinal 5 96 min 19 s (1.16 s), about $1.15 a match against $0.60
+  to $0.66 for an Ontario match; the field picture is rendered at 5.0 and 4.3 MP against 1.6 MP, and the time follows
+  the pixels.
+- `"vis_tick":true` stops the black balls: without it about one picture in seven has a ball drawn black, because
+  Cycles keeps the scene on the card between frames and mishandles frames where only positions change. It costs no
+  time. Confirmed on four whole matches (Waterloo, McMaster, Daly, Einstein): no real black balls. Always pass it,
+  and scan each render with `data/work/synth_20261212/batch24/scripts_wave3/blackball.py`; its few hits so far were
+  balls in real shadow (look at the crops before believing a hit).
+
 Each part runs in its own Baku session with its settings on its own command line (8 samples, two-thirds size,
-picture, mask and both hub views). A part is done when `jobs/<job>/render_part<k>.done` says `exit 0`. Scene builds
-take about 19 minutes each when four run together. `run_frames.sh <job> <frames>` renders single test frames beside
-a running job.
+picture, mask and both hub views). A part is done when `jobs/<job>/render_part<k>.done` says `exit 0`.
+`run_frames.sh <job> <frames>` renders single test frames beside a running job.
+
+Without the options, `./start_parts.sh <job> <frames>` is the recipe of 14 December: four parts that each build the
+scene themselves (about 19 minutes each) and take turns on the card.
 
 ## 5. Copy the pictures to the NAS, check, destroy
 
@@ -115,6 +153,12 @@ merged `timing.json` there (the finishing step needs it) and keeps the machine's
 `vastai show instances` no longer lists it, and remove its `~/.ssh/config` block and `known_hosts` line.
 
 Make `data/work/synth_20261212/<job>/<render name>` a link to the NAS folder so the Mac's disk does not fill.
+
+`pull.sh` expects four parts. The six-part run of 18 December was pulled with the scripts kept beside its records,
+not in the repo: `data/work/synth_20261212/batch24/scripts_wave3/` (`autopull.sh` fetches each finished pass as tar
+pieces to the Mac's external disk, checks md5 per piece and per picture, unpacks, and `finalize.sh` merges the
+parts' timing; `nas_tars.sh` then stores the tar pieces on the NAS). The NAS is slow with many small files, so tar
+pieces are the stored form.
 
 ## 6. Finish (Mac, about 40 minutes)
 

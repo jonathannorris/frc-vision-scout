@@ -67,14 +67,26 @@ def crop_feature(frame: np.ndarray, x0, y0, x1, y1) -> np.ndarray | None:
     return np.r_[0.65 * fu / fu.sum(), 0.35 * fl / fl.sum()].astype(np.float32)
 
 
+def cache_misnumbered(rng) -> bool:
+    """True for an appearance cache whose decode started before frame 0. Until 18 Dec 2026 video.iter_frames numbered
+    such a decode from the negative start, so every feature in it belongs to a frame -start frames later than its
+    key (experiment 61). Caches written since never start below 0 (track.py clamps its lead-in)."""
+    return int(rng[0]) < 0
+
+
 def load_or_compute_features(match_id: str, d: pd.DataFrame, f_lo: int, f_hi: int) -> dict[int, np.ndarray]:
-    """Features for prepared detections d (keyed by d.det_id)."""
+    """Features for prepared detections d (keyed by d.det_id). A cache is reused when it covers f_lo..f_hi with the
+    current feature version and was not decoded from before frame 0 (cache_misnumbered)."""
     path = work_dir(match_id, "track") / "appearance.npz"
     if path.exists():
         z = np.load(path)
         keys, F = z["keys"], z["feat"]
         if ("range" not in z or z["range"][0] > f_lo or z["range"][1] < f_hi
                 or "version" not in z or int(z["version"]) != FEATURE_VERSION):
+            keys = None
+        elif cache_misnumbered(z["range"]):
+            print(f"appearance cache decoded from frame {int(z['range'][0])}, before the video: its features were cut "
+                  f"from misnumbered frames (video.iter_frames before 18 Dec 2026); recomputing", flush=True)
             keys = None
     else:
         keys = None

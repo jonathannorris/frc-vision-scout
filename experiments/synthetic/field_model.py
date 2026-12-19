@@ -463,6 +463,278 @@ def bump(al, side):
     return [extrude(f"{al}_bump_{side}", prof, "y", y0, y1, al, al=al)]
 
 
+# ------------------------------------------------------------------------------------------------ the bumps' surface
+# One description of the bumps' top for everything that stands or rolls on them: the robots' ride (ride_sim), the
+# fuel on the floor (fuel_sim) and in flight (shot_sim), and the checks (ball_cut_check.py). It is the shape drawn by
+# bump() above and the one in FIRST's CAD (GE-26100, "Bump Plastic"): measured on the converted CAD mesh on 19 Dec
+# 2026, the two ramp faces lie within 0.005 in of this profile, the ridge is sharp at 6.56 in, the lip at the foot is a
+# vertical step of 0.61 in, and each bump runs from the hub's face 73 in toward the guardrail (to the trench base).
+BUMP_HALF = BUMP_D / 2                                              # ridge line to the foot, along the field
+BUMP_LIP = BUMP_PEAK - BUMP_HALF * np.tan(np.radians(BUMP_RAMP_DEG))   # 0.61 in, the step at the foot
+
+
+def bump_ramp(dx):
+    """Height of a ramp face at distance dx (m, 0 to BUMP_HALF) from the ridge line. ride_sim uses the same expression."""
+    return BUMP_LIP + (BUMP_PEAK - BUMP_LIP) * (1 - dx / BUMP_HALF)
+
+
+def bump_spans():
+    """The four bumps on the floor plan: (ridge x, y0, y1), y0 < y1, both alliances."""
+    out = []
+    for xc in (HX, L - HX):
+        for s in (-1, 1):
+            y0, y1 = sorted((CY + s * HUB / 2, CY + s * (HUB / 2 + BUMP_W)))
+            out.append((xc, y0, y1))
+    return out
+
+
+def _span_d(y, y0, y1):
+    return np.maximum(np.maximum(y0 - y, y - y1), 0.0)
+
+
+def bump_surface(x, y):
+    """Height of the drawn surface (carpet or bump top) at floor point (x, y), m; 0 off the bumps."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    h = np.zeros(np.broadcast(x, y).shape)
+    for xc, y0, y1 in bump_spans():
+        u = np.abs(x - xc)
+        on = (u <= BUMP_HALF) & (y >= y0) & (y <= y1)
+        h = np.where(on, np.maximum(h, bump_ramp(np.minimum(u, BUMP_HALF))), h)
+    return h
+
+
+def ball_rest_height(x, y, r=BALL_R):
+    """Height of the centre of a ball of radius r standing at floor point (x, y) on the carpet or a bump, m: the
+    lowest centre height at which it touches and does not cut the bump (its faces, the ridge, the lip's edge at the
+    foot and the ends). r on the flat carpet. A ball on a ramp face sits r / cos(15 deg) above the face below its
+    centre; against the foot it rests on the lip's edge."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    z = np.full(np.broadcast(x, y).shape, float(r))
+    th = np.radians(BUMP_RAMP_DEG)
+    s, c = np.sin(th), np.cos(th)
+    for xc, y0, y1 in bump_spans():
+        dy = _span_d(y, y0, y1)
+        near = (dy < r) & (np.abs(x - xc) < BUMP_HALF + r)
+        if not near.any():
+            continue
+        rr = np.sqrt(np.maximum(r * r - dy * dy, 0.0))               # the ball's circle in the bump's end plane
+        u = np.abs(x - xc)                                            # the profile is symmetric about the ridge
+        cand = [np.full(z.shape, -np.inf)]
+        for vu, vz in ((0.0, BUMP_PEAK), (BUMP_HALF, BUMP_LIP)):     # the ridge and the lip's edge
+            d = u - vu
+            cand.append(np.where(np.abs(d) <= rr, vz + np.sqrt(np.maximum(rr * rr - d * d, 0.0)), -np.inf))
+        uf = u - rr * s                                               # foot of the contact on the face
+        cand.append(np.where((uf >= 0) & (uf <= BUMP_HALF), bump_ramp(np.clip(uf, 0, BUMP_HALF)) + rr * c, -np.inf))
+        zc = np.max(np.stack(cand), axis=0)
+        z = np.where(near, np.maximum(z, zc), z)
+    return z
+
+
+def ball_rest_grad(x, y, r=BALL_R, e=1e-3):
+    """Slope (dz/dx, dz/dy) of ball_rest_height, by central differences over e metres."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    return ((ball_rest_height(x + e, y, r) - ball_rest_height(x - e, y, r)) / (2 * e),
+            (ball_rest_height(x, y + e, r) - ball_rest_height(x, y - e, r)) / (2 * e))
+
+
+def near_bump(x, y, margin=BALL_R):
+    """True where floor point (x, y) is on a bump or within margin of one (where ball_rest_height can exceed r)."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    m = np.zeros(np.broadcast(x, y).shape, bool)
+    for xc, y0, y1 in bump_spans():
+        m |= (np.abs(x - xc) < BUMP_HALF + margin) & (y > y0 - margin) & (y < y1 + margin)
+    return m
+
+
+class BallSurface:
+    """The floor as a ball of radius r feels it, for fuel_sim.py and shot_sim.py: the height its centre rests at, the
+    slope of that, and where the bumps are near enough to matter."""
+
+    def __init__(self, r=BALL_R):
+        self.r = float(r)
+
+    def height(self, x, y):
+        return ball_rest_height(x, y, self.r)
+
+    def grad(self, x, y):
+        return ball_rest_grad(x, y, self.r)
+
+    def near(self, x, y):
+        return near_bump(x, y, self.r + 0.01)
+
+
+def bump_cut(p, r=BALL_R):
+    """How deep a ball of radius r centred at p (..., 3) cuts into a bump, m (0 or less: clear). Exact for the drawn
+    shape: each bump is its 5-sided profile (floor, lip, ridge, lip, floor) swept across its width."""
+    p = np.asarray(p, float)
+    x, y, z = p[..., 0], p[..., 1], p[..., 2]
+    best = np.full(x.shape, -np.inf)
+    poly = np.array([(-BUMP_HALF, 0.0), (-BUMP_HALF, BUMP_LIP), (0.0, BUMP_PEAK), (BUMP_HALF, BUMP_LIP), (BUMP_HALF, 0.0)])
+    for xc, y0, y1 in bump_spans():
+        u = x - xc
+        # signed distance to the convex profile in the (u, z) plane: inside negative
+        dist_out = np.full(x.shape, np.inf)
+        inside_d = np.full(x.shape, -np.inf)
+        for i in range(len(poly)):
+            a, b = poly[i], poly[(i + 1) % len(poly)]
+            ab = b - a
+            t = np.clip(((u - a[0]) * ab[0] + (z - a[1]) * ab[1]) / (ab @ ab), 0, 1)
+            dist_out = np.minimum(dist_out, np.hypot(u - a[0] - t * ab[0], z - a[1] - t * ab[1]))
+            n = np.array([-ab[1], ab[0]]) / np.hypot(*ab)             # outward (the polygon runs clockwise)
+            inside_d = np.maximum(inside_d, (u - a[0]) * n[0] + (z - a[1]) * n[1])
+        d_xz = np.where(inside_d <= 0, inside_d, dist_out)
+        dy = np.maximum(y0 - y, y - y1)                               # signed: inside the width negative
+        out = np.where((d_xz > 0) | (dy > 0), np.hypot(np.maximum(d_xz, 0), np.maximum(dy, 0)), np.maximum(d_xz, dy))
+        best = np.maximum(best, r - out)
+    return best
+
+
+# ------------------------------------------------------------------------------------------------ the field's other solids
+# What else a ball on the floor or in flight meets, beside the hubs, the bumps and the field's edge: one description for
+# the fuel (fuel_sim, shot_sim with build_job --fuel-floor field), the robots (contact_sim's trench bases) and the
+# checks. Measured on FIRST's converted field CAD on 19 Dec 2026 (the parts drawn when a job renders with the CAD), red
+# instances in the field frame, m; the blue ones are the same turned half a turn about the field's centre, as place()
+# turns a whole alliance.
+#  - Trench base (GE-26200, the fixed and hinged assemblies' skirts): a closed sheet-metal box beside each bump's outer
+#    end, TRENCH_D x TRENCH_BASE_W on the floor (as trench() and contact_sim had it; the CAD agrees within 1 mm), its
+#    skirts down to the carpet. Its roof slopes from 8.5 in at the two ends up to 19.84 in beside the riser (22.25 in,
+#    the arm's foot, 6 in along the field). A ball cannot pass through or under it: it stops against it. The bump's
+#    own frame (GE-26103 to -26109) runs on under it, hidden.
+#  - Trench arm over the trench opening (GE-26223), 22.03 to 26.25 in up, and its tag mount above (to 40.25 in).
+#  - Depot (GE-26601): a U of 3 x 1 in tube lying on the carpet, top 1.12 in up. A ball can roll over it if fast enough,
+#    rest against it, or sit on its 3 in wide top.
+#  - Tower base (GE-26501): a plate 0.20 in thick, 46 x 39 in, its two long edges and the angle under each upright
+#    0.275 in; each upright stands between two 1.57 in gussets (a block a ball stops against).
+#  - The alliance wall's faces at the tower (lower plastic, GE-26505) and the outpost (lower panel, GE-26002) stand 1 to
+#    2 mm inside the field's end line L.
+TRENCH_ROOF_END = 8.5 * IN               # the trench base's roof at its two ends
+TRENCH_ROOF_TOP = 19.84 * IN             # ... and at its highest, beside the riser
+TRENCH_ROOF_SLOPE = 22.2 * IN            # rise per metre toward the riser (8.5 to 19 in over 0.47 m)
+TRENCH_RISER = (0.0765, 22.25 * IN)      # half length along the field, height
+TRENCH_ARM_Z = (22.03 * IN, 26.25 * IN)
+STEPS_RED = (                            # (x0, y0, x1, y1, top) parts low enough to roll onto, red, field frame
+    (15.396, 3.828, L, 4.819, 0.200 * IN),                   # tower base plate (runs on under the wall)
+    (15.396, 3.825, L, 3.844, 0.275 * IN), (15.396, 4.803, L, 4.819, 0.275 * IN),     # its long edges
+    (15.396, 3.844, 15.5615, 3.872, 0.275 * IN), (15.396, 3.918, 15.5615, 3.946, 0.275 * IN),   # angles by the
+    (15.396, 4.701, 15.5615, 4.729, 0.275 * IN), (15.396, 4.775, 15.5615, 4.803, 0.275 * IN),   # uprights
+    (15.855, 1.571, 15.931, 2.638, 1.12 * IN),               # depot front tube
+    (15.931, 1.571, L, 1.6472, 1.12 * IN), (15.931, 2.5618, L, 2.638, 1.12 * IN),       # depot side tubes
+)
+WALLS_RED = (                            # (x0, y0, x1, y1) parts a ball stops against, red, field frame
+    (15.3964, 3.872, 15.5615, 3.918), (15.3964, 4.729, 15.5615, 4.775),  # tower uprights with their gussets
+    (16.539, 3.704, L + 0.10, 4.943),                        # the tower's lower plastic
+    (16.540, 6.778, L + 0.10, 8.029),                        # the outpost's lower panel
+)
+TOWER_UPRIGHT_H = 72.12 * IN
+
+
+def _turn(rect):
+    """A red floor-plan rectangle (x0, y0, x1, y1, ...) turned to the blue alliance's."""
+    x0, y0, x1, y1, *rest = rect
+    return (L - x1, W - y1, L - x0, W - y0, *rest)
+
+
+def trench_bases(al):
+    """The two trench bases of an alliance as (centre x, centre y, half x, half y, name): what contact_sim keeps the
+    robots out of, and what ball_walls() keeps the balls out of."""
+    P = place(al)
+    out = []
+    for side, s in (("near", 1), ("far", -1)):
+        rail = CY + s * W / 2
+        inner = rail - s * TRENCH_OPEN_W
+        x, y, _ = P([HX, inner - s * TRENCH_BASE_W / 2, 0.0])
+        out.append((x, y, TRENCH_D / 2, TRENCH_BASE_W / 2, f"{al}_trench_base_{side}"))
+    return out
+
+
+def ball_steps():
+    """Low parts a ball can roll onto, both alliances: [(x0, y0, x1, y1, top height)]."""
+    return [s for s in STEPS_RED] + [_turn(s) for s in STEPS_RED]
+
+
+def ball_walls():
+    """Parts a ball on the floor stops against, both alliances (the hubs aside): [(x0, y0, x1, y1)]."""
+    out = []
+    for al in ("blue", "red"):
+        out += [(x - hx, y - hy, x + hx, y + hy) for x, y, hx, hy, _ in trench_bases(al)]
+    return out + [w for w in WALLS_RED] + [_turn(w) for w in WALLS_RED]
+
+
+def flight_solids():
+    """Parts a ball in flight bounces off (the hubs aside), both alliances: [(x0, y0, x1, y1, z0, z1, xc, e, k)], a
+    box from z0 to its roof, the roof min(z1, e + k (half length - |x - xc|)): the trench bases' sloping roofs (k > 0),
+    the risers, arms and tag mounts, the tower uprights."""
+    out = []
+    hr, zr = TRENCH_RISER
+    for al in ("blue", "red"):
+        for x, y, hx, hy, _ in trench_bases(al):
+            out.append((x - hx, y - hy, x + hx, y + hy, 0.0, TRENCH_ROOF_TOP, x, TRENCH_ROOF_END, TRENCH_ROOF_SLOPE))
+            out.append((x - hr, y - hy, x + hr, y + hy, 0.0, zr, x, zr, 0.0))
+            rail = 0.0 if y < CY else W                     # the arm spans the opening, base to guardrail
+            y0, y1 = sorted((rail, y - hy if y < CY else y + hy))
+            out.append((x - hr, y0, x + hr, y1, TRENCH_ARM_Z[0], TRENCH_ARM_Z[1], x, TRENCH_ARM_Z[1], 0.0))
+            ym = (y0 + y1) / 2                              # the tag mount on top of the arm, mid-opening
+            out.append((x - 0.037, ym - 0.146, x + 0.037, ym + 0.146, TRENCH_ARM_Z[1], 40.25 * IN, x, 40.25 * IN, 0.0))
+    for w in WALLS_RED[:2]:
+        for x0, y0, x1, y1 in (w, _turn(w)):
+            out.append((x0, y0, x1, y1, 0.0, TOWER_UPRIGHT_H, (x0 + x1) / 2, TOWER_UPRIGHT_H, 0.0))
+    return out
+
+
+def _rect_d(x, y, x0, y0, x1, y1):
+    return np.hypot(np.maximum(np.maximum(x0 - x, x - x1), 0.0), np.maximum(np.maximum(y0 - y, y - y1), 0.0))
+
+
+def step_rest_height(x, y, r=BALL_R):
+    """Height of a ball's centre resting on or against the low parts (ball_steps), m; r where none is near. A ball whose
+    centre is over a part sits on its top; one beside it, closer than r, rests on its top edge."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    z = np.full(np.broadcast(x, y).shape, float(r))
+    for x0, y0, x1, y1, h in ball_steps():
+        d = _rect_d(x, y, x0, y0, x1, y1)
+        z = np.maximum(z, np.where(d < r, h + np.sqrt(np.maximum(r * r - d * d, 0.0)), -np.inf))
+    return z
+
+
+def near_steps(x, y, margin=BALL_R):
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    m = np.zeros(np.broadcast(x, y).shape, bool)
+    for x0, y0, x1, y1, _ in ball_steps():
+        m |= (x > x0 - margin) & (x < x1 + margin) & (y > y0 - margin) & (y < y1 + margin)
+    return m
+
+
+def step_met(x, y, r=BALL_R):
+    """Height of the highest edge a ball at (x, y) touches (a low part's top or the bumps' lip), m; 0 if none."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    h = np.where(near_bump(x, y, r), BUMP_LIP, 0.0)
+    for x0, y0, x1, y1, t in ball_steps():
+        h = np.where(_rect_d(x, y, x0, y0, x1, y1) < r, np.maximum(h, t), h)
+    return h
+
+
+class FieldSurface(BallSurface):
+    """The floor as a ball feels it with the bumps and the low parts (depots, tower bases): BallSurface plus
+    step_rest_height. keep(x, y): the share of a rolling ball's speed kept on meeting the edge it touches there,
+    1 - (5/7) h / r for an edge h high (0.85 for the bumps' lip, 0.73 for a depot tube, 0.95 for the tower plate)."""
+
+    steps = True
+
+    def height(self, x, y):
+        return np.maximum(ball_rest_height(x, y, self.r), step_rest_height(x, y, self.r))
+
+    def grad(self, x, y, e=1e-3):
+        x, y = np.asarray(x, float), np.asarray(y, float)
+        return ((self.height(x + e, y) - self.height(x - e, y)) / (2 * e),
+                (self.height(x, y + e) - self.height(x, y - e)) / (2 * e))
+
+    def near(self, x, y):
+        return near_bump(x, y, self.r + 0.01) | near_steps(x, y, self.r + 0.01)
+
+    def keep(self, x, y):
+        return 1.0 - (5.0 / 7.0) * np.minimum(step_met(x, y, self.r), self.r) / self.r
+
+
 def trench(al, side):
     """A steel base beside the bump (47 x 12 in, sloped front and back) with one aluminium tube arm lying on it and
     reaching over the opening to the guardrail, where a small levelling foot holds its end. The two tags stand back

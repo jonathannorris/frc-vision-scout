@@ -186,17 +186,39 @@ def _periods(ev: dict, summ: dict) -> list[tuple[str, int, int]]:
     return out
 
 
+def held(xy: np.ndarray, n: int) -> np.ndarray:
+    """positions per frame padded to n frames with the last one (a robot after the tracked window stands still);
+    no positions at all (a no-show slot) stay NaN"""
+    if len(xy) >= n:
+        return xy
+    if not len(xy):
+        return np.full((n, 2), np.nan)
+    return np.vstack([xy, np.repeat(xy[-1:], n - len(xy), axis=0)])
+
+
 def load_inputs(match_id: str) -> Inputs:
     from .overlay import load_overlay, load_summary
     from .shots import load_launches, load_shooting
 
+    from .match_window import FINAL_MAX_S
+
     od = out_dir(match_id)
     tr = pd.read_csv(od / "tracks.csv", usecols=["frame", "t", "slot", "team", "alliance", "x_m", "y_m"])
-    f0, f1 = int(tr.frame.min()), int(tr.frame.max())
-    frames = np.arange(f0, f1 + 1)
     ov = load_overlay(match_id).drop_duplicates("frame").set_index("frame")
     summ = load_summary(match_id)
     ev = summ["events"]
+    f0, f_tr = int(tr.frame.min()), int(tr.frame.max())
+    # The tracks end at the last frame before the buzzer (track.track_window, since 18 Dec 2026). The score bar still
+    # counts balls after it: in flight or draining (2026oncmp2 sf6m1: blue +14 on the buzzer frame itself), or all at
+    # once when the bar was frozen or hidden before the buzzer (2026onwat qm10: 52 red and 175 blue balls 26 frames
+    # after it). They are the match's (match_window.py, match_time_v2), so the counter is read through the bar's
+    # final reading, at most FINAL_MAX_S past the buzzer (the latest seen in the published matches: 5.0 s,
+    # 2026ontor qm15 blue, which the 5 s read of 18 Dec would miss by one frame), and the robots hold their last tracked
+    # positions there (they are disabled). Before 18 Dec the tracks ran on past the buzzer and covered this. The
+    # per-frame timelines written still cover the frames of tracks.csv only (timelines()); the balls counted after
+    # the buzzer are in the tables' totals, from which the export adds the closing step.
+    f1 = max(f_tr, min(int(ov.index.max()), int(ev["match_end"]) - 1 + int(round(FINAL_MAX_S * cfg.FPS))))
+    frames = np.arange(f0, f1 + 1)
     inc, counter, arrow = {}, {}, {}
     for al in ALLIANCES:
         c = ov[f"{al}_fuel"].reindex(np.arange(f0 - 1, f1 + 1)).ffill().fillna(0).to_numpy(float)
@@ -242,14 +264,21 @@ def load_inputs(match_id: str) -> Inputs:
     for s, d in pr.items():
         if d.get("tp", 0) + d.get("fp", 0) >= 3 and d.get("precision", 1.0) < LOWPREC:
             lowprec.append(s)
-    xy = {s: tr[tr.slot == s].sort_values("frame")[["x_m", "y_m"]].to_numpy(float) for s in SLOTS}
+    xy = {s: held(tr[tr.slot == s].sort_values("frame")[["x_m", "y_m"]].to_numpy(float), len(frames)) for s in SLOTS}
     meta = tr[["frame", "t", "slot", "team", "alliance"]].copy()
+    if f1 > f_tr:   # the frames past the tracks: each slot as on its last tracked frame
+        last = meta[meta.frame == f_tr]
+        tail_f = np.arange(f_tr + 1, f1 + 1)
+        pad = last.loc[last.index.repeat(len(tail_f))].reset_index(drop=True)
+        pad["frame"] = np.tile(tail_f, len(last))
+        pad["t"] = np.round(pad.frame / cfg.FPS, 4)
+        meta = pd.concat([meta, pad], ignore_index=True)
     teams = {}
     for s in SLOTS:
         t = meta.loc[meta.slot == s, "team"].dropna()
         teams[s] = int(t.mode().iloc[0]) if len(t) else None
     return Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ), hub, L,
-                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy))
+                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr))
 
 
 def alliance_of(src: str) -> str:
@@ -947,6 +976,8 @@ def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.Da
     m["team"] = m.team.astype("Int64")
     at = pd.concat(arows).sort_values(["frame", "alliance"], key=lambda s: s.map({"red": 0, "blue": 1})
                                       if s.name == "alliance" else s).reset_index(drop=True)
+    last = inp.extra.get("tracks_last", inp.f1)   # the per-frame files keep the frames of tracks.csv
+    m, at = m[m.frame <= last].reset_index(drop=True), at[at.frame <= last].reset_index(drop=True)
     return m[["frame", "t", "slot", "team", "alliance", "fuel_est", "fuel_low", "fuel_high"]], at
 
 

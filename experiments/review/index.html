@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Robot ID Review</title>
+<meta name="claude:search" content="A phone-first review page for an FRC robot tracking project. Each case shows crops of one robot where the bumper-number reader and the visual matcher disagree, with reference photos of the alliance's three teams. The reviewer taps which team it is, or cannot tell, and the answer is saved per case.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <header class="topbar" id="topbar">
+    <div class="topbar-row">
+      <button type="button" class="btn btn-ghost" id="btn-list" aria-label="Open the list of cases">List</button>
+      <div class="top-mid">
+        <div class="top-pos" id="top-pos" aria-live="polite"></div>
+        <div class="top-sub"><span id="progress-text">Loading cases…</span><span class="saved-mark" id="saved-mark" hidden> · Saved to database</span></div>
+      </div>
+      <button type="button" class="btn btn-ghost btn-comment" id="btn-comment" hidden>Comment<span class="dot" aria-hidden="true"></span></button>
+      <button type="button" class="btn btn-ghost" id="btn-undo" disabled>Undo</button>
+    </div>
+    <div class="progress-bar" aria-hidden="true"><div class="progress-fill" id="progress-fill"></div></div>
+    <p class="store-line" id="store-line" aria-live="polite">Connecting to saved answers…</p>
+  </header>
+
+  <main id="case-view" class="view" hidden></main>
+
+  <main id="list-view" class="view" hidden>
+    <section class="howto">
+      <h1>Robot ID review</h1>
+      <p>In 26 matches, two methods named the robots. The <strong>bumper reader</strong> reads the team number printed on a robot's bumper. The <strong>visual matcher</strong> recognises a robot by how it looks, compared with reference photos. The cases here are the 198 stretches where the two name the same robot differently. Only match time is reviewed: nothing from before the start of autonomous or after the final buzzer is shown. You step through 196 of them; 2 are set aside because the software found no robot in any of their photos, and they are listed at the bottom of the list, where you can still open and answer them.</p>
+      <p>For each case, tap which team the robot is in the bar at the bottom of the screen: the three team buttons, or "Can't tell", or "Bad track" (not a robot / bad track). Each team button says which method named that team, or "neither". Your answers are saved as yours: exactly the button you tapped and when. Nothing is filled in for you.</p>
+      <p>If one of the top photos shows no robot inside the white corners, tap "No robot" on that photo (or in its zoomed view); tap it again to undo. It marks only that photo and does not answer the case.</p>
+      <p>If you cannot say from one top photo whether (or which) robot is inside the corners, tap "Can't tell" on that photo instead; it marks only that photo, a photo holds one of the two marks at a time, and it is not the same as the "Can't tell" answer for the whole case at the bottom. After you mark a photo, the gallery moves on to the next unmarked photo by itself.</p>
+      <p>Some top photos are hidden because software (a Google decision model, gemini-decision-2) found no robot inside the white corners; a line under the photos says how many, and "Show" brings them back, labelled "Hidden by software". The software's verdict is never saved as yours, and a photo you have marked is always shown.</p>
+      <p>"Comment" at the top opens a box for a comment on the case; it is saved on its own, shows under the photos, and is copied into your answer when you tap one.</p>
+      <p>The reference photos are not checked by a person: some come from the site's photo library (approved by Claude agents, shown as "library · Claude-checked"), some are crops from bumper reads in other matches of the same event (checked by nobody, shown as "bumper reads · unchecked"). The earlier judgements were made by a Claude agent from three still frames; they are shown only after you answer.</p>
+      <p>The 12 Championship (Daly division) matches are ones that were flagged for an identity check, so they are harder than average.</p>
+    </section>
+
+    <section class="panel" id="save-panel">
+      <h2>Your answers</h2>
+      <p class="store-detail" id="store-detail"></p>
+      <div class="row-buttons">
+        <button type="button" class="btn" id="btn-copy">Copy my answers</button>
+        <button type="button" class="btn" id="btn-retry-load" hidden>Try loading saved answers again</button>
+        <button type="button" class="btn" id="btn-upload" hidden>Save device-only answers</button>
+      </div>
+      <p class="copy-status" id="copy-status" aria-live="polite"></p>
+      <textarea id="copy-fallback" class="copy-fallback" readonly hidden aria-label="Your answers as text"></textarea>
+    </section>
+
+    <section class="panel">
+      <h2>Cases</h2>
+      <div class="filters">
+        <label>Show
+          <select id="f-state">
+            <option value="all">All cases</option>
+            <option value="unanswered">Unanswered</option>
+            <option value="answered">Answered</option>
+            <option value="marked">Has marks or a comment</option>
+          </select>
+        </label>
+        <label>Event
+          <select id="f-event"><option value="">All events</option></select>
+        </label>
+        <label>Match
+          <select id="f-match"><option value="">All matches</option></select>
+        </label>
+        <label>My answer
+          <select id="f-answer">
+            <option value="">Any</option>
+            <option value="bumper">Same team as the bumper reader</option>
+            <option value="visual">Same team as the visual matcher</option>
+            <option value="third">The third team</option>
+            <option value="cannot_tell">Can't tell</option>
+            <option value="not_a_robot">Not a robot / bad track</option>
+          </select>
+        </label>
+      </div>
+      <p class="list-count" id="list-count"></p>
+      <div id="case-list" class="case-list"></div>
+    </section>
+  </main>
+
+  <nav class="answerbar" id="answerbar" hidden aria-label="Answer this case">
+    <div class="bar-teams" id="bar-teams" role="group" aria-label="Which team is this robot?"></div>
+    <div class="bar-row">
+      <button type="button" class="btn bar-btn" id="btn-back">Back</button>
+      <button type="button" class="btn bar-btn" id="btn-cannot" aria-pressed="false">Can't tell</button>
+      <button type="button" class="btn bar-btn" id="btn-notrobot" aria-pressed="false" aria-label="Not a robot / bad track">Bad track</button>
+      <button type="button" class="btn bar-btn" id="btn-skip">Skip</button>
+    </div>
+  </nav>
+
+  <div class="toast" id="toast" hidden role="status" aria-live="polite">
+    <span id="toast-text"></span>
+    <button type="button" class="btn btn-small" id="toast-undo">Undo</button>
+  </div>
+
+  <div class="zoom" id="zoom" hidden role="dialog" aria-modal="true" aria-label="Zoomed photo">
+    <div class="zoom-bar">
+      <span class="zoom-caption" id="zoom-caption"></span>
+      <button type="button" class="btn btn-small zoom-norobot" id="zoom-norobot" hidden aria-pressed="false">No robot</button>
+      <button type="button" class="btn btn-small zoom-canttell" id="zoom-canttell" hidden aria-pressed="false">Can't tell</button>
+      <button type="button" class="btn btn-small" id="zoom-toggle">Zoom in</button>
+      <button type="button" class="btn btn-small" id="zoom-close">Close</button>
+    </div>
+    <div class="zoom-scroll" id="zoom-scroll"><div class="zoom-stage" id="zoom-stage"></div></div>
+  </div>
+
+  <div class="sheet" id="sheet" hidden>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <h2 id="sheet-title">Comment</h2>
+      <textarea id="comment-input" maxlength="1000" rows="5" aria-label="Your comment on this case" placeholder="Your comment on this case"></textarea>
+      <div class="sheet-foot">
+        <span class="comment-count" id="comment-count"></span>
+        <button type="button" class="btn" id="comment-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="comment-save">Save</button>
+      </div>
+      <p class="note-hint">Saving a comment does not answer the case. An empty comment removes it.</p>
+    </div>
+  </div>
+
+  <p class="load-error" id="load-error" hidden></p>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

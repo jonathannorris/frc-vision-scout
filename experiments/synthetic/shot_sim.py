@@ -14,11 +14,18 @@ only physics decides what happens. In three dimensions, 8 steps per video frame:
               then drops to the carpet and bounces
   handed on   once a ball is rolling on the flat floor inside the field it is handed to fuel_sim.py, which rolls it to
               rest among the other floor fuel, where robots can push or collect it
+  the bumps   with surface= (build_job.py's default since 19 Dec 2026) a ball meets the bumps as drawn: its centre
+              cannot go below field_model.ball_rest_height (the faces, the ridge, the lip's edge, the ends), it
+              bounces off the surface's own slope there, and it is handed on on a bump as well as on the carpet
+              (fuel_sim then rolls it down). Without it the old surface is used (ride_sim's, made for tyres: the
+              faces the same, the lip rounded off, the ball's centre one radius straight above the surface rather
+              than along its normal, so up to 0.24 in into a face or the ridge), and a ball is handed on only off
+              the bumps
 
 Sizes of the hub's inside are read from FIRST's field CAD (converted file, part boxes), simplified: the funnel is a
 round cone, not six flat panels; the ramp is one surface; the roller is a speed the ball is brought up to.
 A human player's throw starts outside the field and is let in over the wall without a check against it.
-Not modelled: spin, balls hitting robots, the trenches, towers and outposts, and a ball in flight hitting fuel that
+Not modelled: spin, balls hitting robots, the trenches, towers and outposts (solids= adds the trenches and towers), and a ball in flight hitting fuel that
 lies on the floor (that starts only when it is handed on).
 """
 from __future__ import annotations
@@ -71,9 +78,11 @@ def _solve_launch(p0, target, T, k, n_iter=8):
     return v0
 
 
-def simulate(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0):
+def simulate(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0, surface=None, solids=()):
     """shots: [dict(frame, p0 (x, y, z), target (x, y, z), T seconds, aim_sigma)], hubs: [(x, y, +1 or -1)] with the
     sign of field x that points from the hub to the neutral zone. Frames f_start..f_end inclusive.
+    solids: field_model.flight_solids(), boxes with a roof (the trench bases, risers and arms, the tower uprights) that
+    a ball bounces off; empty before the second change of 19 Dec 2026 (--fuel-floor bumps or flat), as it was.
     Returns pos (F, N, 3; NaN while a ball is not in play), state (F, N; 0 none, 1 flight, 2 in a hub, 3 handed to the
     floor simulation, 4 at rest outside the field) and events, one dict per shot."""
     rng = np.random.default_rng(seed)
@@ -144,14 +153,21 @@ def simulate(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0):
             if len(fl):
                 x, y = P[fl, 0], P[fl, 1]
                 infield = inside[fl]
-                h = np.where(infield, RS.floor_height(x, y), 0.0)
-                pen = h + R - P[fl, 2]
+                if surface is None:
+                    h = np.where(infield, RS.floor_height(x, y), 0.0)
+                    pen = h + R - P[fl, 2]
+                else:
+                    pen = np.where(infield, surface.height(x, y), R) - P[fl, 2]
                 c = pen > 0
                 if c.any():
                     j = fl[c]
-                    e_ = 0.02
-                    hx = (RS.floor_height(P[j, 0] + e_, P[j, 1]) - RS.floor_height(P[j, 0] - e_, P[j, 1])) / (2 * e_)
-                    n = np.stack([-hx * inside[j], np.zeros(len(j)), np.ones(len(j))], 1)
+                    if surface is None:
+                        e_ = 0.02
+                        hx = (RS.floor_height(P[j, 0] + e_, P[j, 1]) - RS.floor_height(P[j, 0] - e_, P[j, 1])) / (2 * e_)
+                        n = np.stack([-hx * inside[j], np.zeros(len(j)), np.ones(len(j))], 1)
+                    else:
+                        gx, gy = surface.grad(P[j, 0], P[j, 1])
+                        n = np.stack([-gx * inside[j], -gy * inside[j], np.ones(len(j))], 1)
                     n /= np.linalg.norm(n, axis=1, keepdims=True)
                     P[j, 2] += pen[c]
                     slow = (V[j] * n).sum(1) > -0.5
@@ -166,6 +182,31 @@ def simulate(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0):
                     P[lo, ax], P[hi, ax] = R, lim - R
                     V[lo, ax] = np.abs(V[lo, ax]) * E_WALL
                     V[hi, ax] = -np.abs(V[hi, ax]) * E_WALL
+                # the field's other solids: out along the shallowest way (a side, the roof or the underside)
+                for x0, y0, x1, y1, z0, z1, xc, e0, kr in solids:
+                    j = fl[inside[fl] & (P[fl, 0] > x0 - R) & (P[fl, 0] < x1 + R) & (P[fl, 1] > y0 - R) & (P[fl, 1] < y1 + R)
+                           & (P[fl, 2] > z0 - R) & (P[fl, 2] < z1 + R)]
+                    if not len(j):
+                        continue
+                    hx = (x1 - x0) / 2
+                    xq = np.clip(P[j, 0], x0, x1)
+                    roof = np.minimum(z1, e0 + kr * (hx - np.abs(xq - xc)))
+                    pens = np.stack([P[j, 0] - (x0 - R), (x1 + R) - P[j, 0], P[j, 1] - (y0 - R), (y1 + R) - P[j, 1],
+                                     roof + R - P[j, 2], P[j, 2] - (z0 - R) if z0 > 0 else np.full(len(j), np.inf)], 1)
+                    inn = pens.min(1) > 0
+                    if not inn.any():
+                        continue
+                    j, pens, xq = j[inn], pens[inn], xq[inn]
+                    m = np.argmin(pens, 1)
+                    n = np.zeros((len(j), 3))
+                    n[m == 0, 0], n[m == 1, 0], n[m == 2, 1], n[m == 3, 1], n[m == 5, 2] = -1, 1, -1, 1, -1
+                    up = m == 4
+                    sl = np.where((kr > 0) & (np.minimum(z1, e0 + kr * (hx - np.abs(xq - xc))) < z1), kr, 0.0)
+                    n[up, 0] = (sl * np.sign(xq - xc))[up]             # a sloping roof tips a ball off toward its end
+                    n[up, 2] = 1.0
+                    n /= np.linalg.norm(n, axis=1, keepdims=True)
+                    P[j] += n * pens[np.arange(len(j)), m][:, None]
+                    bounce(j, n, E_WALL, friction=0.85)
                 within = (P[fl, 0] > 0) & (P[fl, 0] < Lf) & (P[fl, 1] > 0) & (P[fl, 1] < Wf)
                 inside[fl] = within                # over a wall, either way (a throw from outside is not checked against it)
                 for kk in range(len(hubs)):
@@ -315,12 +356,21 @@ def simulate(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0):
         fl = np.flatnonzero(st == 1)
         if len(fl):
             x, y, z = P[fl, 0], P[fl, 1], P[fl, 2]
-            h = RS.floor_height(x, y)
             clear = np.ones(len(fl), bool)
+            # with solids= (the second change of 19 Dec 2026 on): a ball resting against a hub's side, pushed out to exactly H + R, is clear
+            # of it; before, it could stay a "flight" at rest there for good, never joining the floor fuel
+            hm = H + R - (1e-3 if len(solids) else 0.0)
             for kk in range(len(hubs)):
-                clear &= (np.abs(x - HX[kk]) > H + R) | (np.abs(y - HY[kk]) > H + R)
-            low = (z - R < 0.012) & (np.abs(V[fl, 2]) < 0.3)
-            done = inside[fl] & low & (h < 0.004) & clear
+                clear &= (np.abs(x - HX[kk]) > hm) | (np.abs(y - HY[kk]) > hm)
+            if surface is None:
+                h = RS.floor_height(x, y)
+                low = (z - R < 0.012) & (np.abs(V[fl, 2]) < 0.3)
+                done = inside[fl] & low & (h < 0.004) & clear
+            else:
+                # on the carpet or a bump, rolling on it: close to the surface and not moving into or off it fast
+                gx, gy = surface.grad(x, y)
+                low = (z - surface.height(x, y) < 0.012) & (np.abs(V[fl, 2] - V[fl, 0] * gx - V[fl, 1] * gy) < 0.3)
+                done = inside[fl] & low & clear
             for q in fl[done]:
                 st[q] = 3
                 ev[q]["handoff_frame"] = f + 1

@@ -26,10 +26,32 @@ the robots. --launches and --table add the other two.
               to it so far and the match's confidence grade; and one cell per alliance: the bar's fuel counter split
               into robots, human player and unattributed.
 
+Comparison mode (--compare, 18 December 2026): the same match exported twice from the same detections, camera fit and
+video, once with the robots named by the bumper-number reader (--data) and once by the visual (appearance) matcher
+(--compare). One video: robots both sides name alike get the usual label; a robot they name differently gets a ring
+and a label "B <team> | V <team>" in magenta (no team on one side counts as different); robots are paired across the
+two exports per frame on field position (see Compare). A panel under the field view gives the legend, the running
+robot-seconds named differently, and the stretches of the experiment's differences.csv (--differences) active now
+with the Claude agent's judgement and note. Geometry and launch marks are the bumper export's.
+
+Truth marks (--truth-a, --truth-b, with --compare; 18 December 2026): for simulated matches, where who each robot really
+is is known. Each is a per-frame table of one side (experiment 64's <job>__<side>.csv.gz: frame, track_id, team,
+right, truth_team, x_m, y_m), keyed by that side's export slots; it is checked against the export (team of each slot
+and field position) and the run stops if they do not agree. Each robot's label then carries a mark per side: a green
+tick where the name is right by truth, a red cross where wrong (with the true number when neither side is right), a
+grey "?" where the track is on no truth robot. One tick where both sides name it the same and agree on right or wrong.
+A line in the panel gives each side's robot-seconds wrong by truth so far. --simulated <name> adds a fixed caption
+saying the match is simulated (a robot wearing N is not the real team N). Without these options nothing changes.
+
+--frame-step (default: as the pipeline decides, 2 for 60 fps videos) takes every k-th frame of the video, as the
+pipeline did, so the Championship's 60 fps videos line up; videos up to 45 fps are drawn exactly as before.
+
 Needs only numpy and Pillow, and ffmpeg for video, so it runs on a rented machine as it is:
 
   data_overlay.py --data <folder with frames.json, meta.json> --video <match.mp4> --stills 620,2100,3560 --out <folder>
   data_overlay.py --data <folder> --video <match.mp4> --out-video overlay.mp4 [--small overlay_720p.mp4]
+  data_overlay.py --data <bumper export> --compare <visual export> --differences differences.csv --launches \
+      --video <match.mp4> --out-video compare.mp4                  (or --stills 2600,3250 --out <folder>: JPEG)
 
 Whole videos are not for the Mac (it must not decode whole matches): stills there, the video elsewhere.
 """
@@ -37,8 +59,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+import itertools
 import json
 import subprocess
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -238,15 +262,17 @@ def chip(d, xy, text, f, fill, ink=(255, 255, 255), pad=(6, 3), anchor="lb"):
     return x, y, x + bw, y + bh
 
 
-def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False, table: bool = False) -> None:
-    d = ImageDraw.Draw(img, "RGBA")
-    # ---- trails, then launches, then boxes and labels on top
-    for s, r in m.robots.items():
-        c = COL[r["alliance"]]
-        pts = [(k, m.track(s, k)) for k in range(max(m.f0, frame - TRAIL), frame + 1)]
-        pts = [(k, (p["u"], p["v"])) for k, p in pts if p]
-        for (ka, a), (kb, b) in zip(pts, pts[1:]):
-            d.line((*a, *b), fill=c + (int(40 + 170 * (kb - (frame - TRAIL)) / TRAIL),), width=3)
+def draw_trail(d, m: Match, s: str, frame: int) -> None:
+    """The last TRAIL frames of one robot's track, fading towards the past."""
+    c = COL[m.robots[s]["alliance"]]
+    pts = [(k, m.track(s, k)) for k in range(max(m.f0, frame - TRAIL), frame + 1)]
+    pts = [(k, (p["u"], p["v"])) for k, p in pts if p]
+    for (ka, a), (kb, b) in zip(pts, pts[1:]):
+        d.line((*a, *b), fill=c + (int(40 + 170 * (kb - (frame - TRAIL)) / TRAIL),), width=3)
+
+
+def draw_launch_lines(d, m: Match, frame: int, F: dict, launches: bool) -> None:
+    """Each detected launch as a line growing over its frames and fading after (only with launches on)."""
     newest = {}
     for L in m.launches:
         if L["launch_frame"] > frame:
@@ -271,6 +297,14 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
         if owner and frame <= f1 and newest.get(owner) == f0 and not newest.pop(owner) is None:
             chip(d, (p0[0], p0[1] - 8), str(m.robots[owner]["team"]), F["tiny"], COL[m.robots[owner]["alliance"]] + (220,),
                  pad=(4, 2), anchor="mb")
+
+
+def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False, table: bool = False) -> None:
+    d = ImageDraw.Draw(img, "RGBA")
+    # ---- trails, then launches, then boxes and labels on top
+    for s in m.robots:
+        draw_trail(d, m, s, frame)
+    draw_launch_lines(d, m, frame, F, launches)
     placed = []
     order = sorted(((m.track(s, frame), s) for s in m.robots), key=lambda q: (q[0] is None, q[0]["v"] if q[0] else 0))
     for t, s in order:
@@ -355,8 +389,432 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
     d.text((14, 47), "solid box seen · dashed estimated · dot tracked point", font=F["fine"], fill=(160, 168, 180, 255))
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Comparison mode (--compare): one match exported twice from the same detections, camera fit and video, with the robots
+# named two ways: --data is the bumper-number reader's export, --compare the visual (appearance) matcher's.
+WARN = (255, 50, 205)            # a robot the two methods name differently
+ONLY = (190, 196, 206)           # a robot only one side has a position for in this frame
+MAXD = 0.75                      # metres: robots of the two exports further apart than this are not the same robot
+JUDGED = dict(visual="visual right", bumper="bumper right", cannot_tell="could not tell")
+JCOL = dict(visual=(120, 235, 140), bumper=(120, 235, 140), cannot_tell=(190, 196, 206))
+TRUTH_WORD = dict(bumper="B right, V wrong", visual="V right, B wrong", neither="both wrong")   # with --truth-a/-b
+
+
+def team_name(t) -> str:
+    return "unnamed" if t in (None, "", 0, "0") else str(t)
+
+
+class Compare:
+    """The two exports of one match side by side. The exports share the detections but not the tracks: each side's
+    tracker joins and splits tracks round its own names, so a slot holds different stretches of robot on each side and
+    the boxes are not one-to-one by slot. As the experiment's own comparison (score56.py) does with tracks.csv, the
+    robots are paired per frame within an alliance on field position (x, y in metres): the pairing with the least total
+    distance, pairs further apart than MAXD dropped. Each robot in a frame is then
+      same    both sides have it and give the same team
+      diff    both have it and the teams differ (no team on one side counts as different, as in score56.py)
+      b_only  the bumper export has a position here and the visual one has none within MAXD
+      v_only  the other way round.
+    Geometry (box, dot, trail, launch marks) is the bumper export's, except for v_only robots, which use the visual's.
+    The disagreement stretches of the experiment's differences.csv for this match are numbered by start frame and
+    tied to the robot in the bumper slot they name."""
+
+    truth = None                         # (Truth of the --data side, Truth of the --compare side) with --truth-a/-b
+    simulated = ""                       # with --simulated: the job's name, shown in a fixed caption
+
+    def __init__(self, b: Match, v: Match, diffs: Path | None, match_id: str, fps: float):
+        self.b, self.v, self.fps = b, v, fps
+        lo, hi = min(b.f0, v.f0), max(b.f0 + self._len(b), v.f0 + self._len(v))
+        self.lo, self.hi = lo, hi
+        self.rows = {}                       # frame -> list of (kind, slot_b, slot_v)
+        diff_n = np.zeros(max(1, hi - lo), int)
+        for f in range(lo, hi):
+            out = []
+            for al in ("red", "blue"):
+                pb = self._pos(b, al, f)
+                pv = self._pos(v, al, f)
+                pairs = self._pair(pb, pv)
+                used_b, used_v = {p[0] for p in pairs}, {p[1] for p in pairs}
+                for sb, sv in pairs:
+                    tb, tv = b.robots[sb].get("team"), v.robots[sv].get("team")
+                    same = team_name(tb) == team_name(tv) and team_name(tb) != "unnamed"
+                    out.append(("same" if same else "diff", sb, sv))
+                    diff_n[f - lo] += not same
+                out += [("b_only", s, None) for s in pb if s not in used_b]
+                out += [("v_only", None, s) for s in pv if s not in used_v]
+            self.rows[f] = out
+        self.diff_cum = np.cumsum(diff_n)
+        self.stretches = []
+        if diffs:
+            with open(diffs, newline="") as fh:
+                rows = [r for r in csv.DictReader(fh) if r["match"] == match_id]
+            rows.sort(key=lambda r: (int(r["frame_start"]), r["slot"]))
+            for k, r in enumerate(rows, 1):
+                self.stretches.append(dict(k=k, slot=r["slot"], alliance=r["alliance"], f0=int(r["frame_start"]),
+                                           f1=int(r["frame_end"]), seconds=float(r["seconds"]), bt=r["bumper_team"],
+                                           vt=r["visual_team"], judged=r.get("judged_right") or "",
+                                           certainty=r.get("certainty") or "", note=(r.get("note") or "").strip()))
+
+    @staticmethod
+    def _len(m: Match) -> int:
+        return max((len(t["u"]) for t in m.fr["tracks"].values()), default=0)
+
+    @staticmethod
+    def _pos(m: Match, alliance: str, f: int) -> dict:
+        out = {}
+        for s, r in m.robots.items():
+            t = m.fr["tracks"].get(s)
+            i = f - m.f0
+            if r["alliance"] != alliance or t is None or i < 0 or i >= len(t["u"]):
+                continue
+            if t["u"][i] is not None and t["x"][i] is not None and t["y"][i] is not None:
+                out[s] = (t["x"][i], t["y"][i])
+        return out
+
+    @staticmethod
+    def _pair(pb: dict, pv: dict) -> list:
+        """Least total distance pairing (three robots a side at most, so every assignment is tried), then pairs over
+        MAXD dropped: the same as scipy's linear_sum_assignment followed by the distance gate in score56.py."""
+        A, B = list(pb), list(pv)
+        if not A or not B:
+            return []
+        d = np.array([[np.hypot(pb[a][0] - pv[c][0], pb[a][1] - pv[c][1]) for c in B] for a in A])
+        best, best_cost = None, None
+        if len(A) <= len(B):
+            cands = [list(zip(range(len(A)), p)) for p in itertools.permutations(range(len(B)), len(A))]
+        else:
+            cands = [list(zip(p, range(len(B)))) for p in itertools.permutations(range(len(A)), len(B))]
+        for c in cands:
+            cost = sum(d[i, j] for i, j in c)
+            if best_cost is None or cost < best_cost - 1e-12:
+                best, best_cost = c, cost
+        return [(A[i], B[j]) for i, j in best if d[i, j] <= MAXD]
+
+    def active(self, frame: int) -> list:
+        return [s for s in self.stretches if s["f0"] <= frame <= s["f1"]]
+
+    def diff_seconds(self, frame: int) -> float:
+        """Robot-seconds named differently from the start up to this frame."""
+        i = min(max(frame - self.lo, -1), len(self.diff_cum) - 1)
+        return 0.0 if i < 0 else float(self.diff_cum[i]) / self.fps
+
+
+RIGHT_C = (90, 220, 110)         # a name right by truth
+WRONG_C = (235, 45, 45)          # a name wrong by truth
+
+
+class Truth:
+    """One side's names against truth, per frame and slot of that side's export (experiment 64's per-frame table:
+    frame, track_id, team, right = yes / no / unnamed / empty when the track is on no truth robot, truth_team, x_m,
+    y_m). Every row must agree with the export: the slot's team, and the field position to 0.005 m; else stop."""
+
+    def __init__(self, path: Path, m: Match, fps: float, side: str):
+        import gzip
+        self.fps, self.mark = fps, {}
+        n = max(m.n, m.f0 + Compare._len(m)) + 1
+        wrong, on_robot = np.zeros(n), np.zeros(n)
+        bad_team = bad_pos = 0
+        with (gzip.open(path, "rt", newline="") if str(path).endswith(".gz") else open(path, newline="")) as fh:
+            for r in csv.DictReader(fh):
+                f, s = int(r["frame"]), r["track_id"]
+                if s not in m.robots or team_name(r["team"]) != team_name(m.robots[s]["team"]):
+                    bad_team += 1
+                    continue
+                t, i = m.fr["tracks"].get(s), f - m.f0
+                x = t["x"][i] if t is not None and 0 <= i < len(t["x"]) else None
+                if (x is None) != (r.get("x_m", "") == "") or (x is not None and (
+                        abs(x - float(r["x_m"])) > 0.005 or abs(t["y"][i] - float(r["y_m"])) > 0.005)):
+                    bad_pos += 1
+                self.mark[(f, s)] = (r["right"], r.get("truth_team", ""))
+                if 0 <= f < n:
+                    wrong[f] += r["right"] == "no"
+                    on_robot[f] += r["right"] in ("yes", "no", "unnamed")
+        if bad_team or bad_pos:
+            raise SystemExit(f"--truth-{side} {path}: {bad_team} rows name another team than the export's slot, "
+                             f"{bad_pos} rows at another position: not this export's table")
+        self.wrong_cum, self.on_cum = np.cumsum(wrong), np.cumsum(on_robot)
+
+    def get(self, frame: int, slot: str):
+        return self.mark.get((frame, slot), ("", ""))
+
+    def wrong_s(self, frame: int) -> float:
+        """Robot-seconds named wrong by truth from the start up to this frame."""
+        i = min(frame, len(self.wrong_cum) - 1)
+        return 0.0 if i < 0 else float(self.wrong_cum[i]) / self.fps
+
+
+def truth_marks(C: Compare, kind: str, sb, sv, frame: int) -> list:
+    """The truth chips of one robot: (text, fill, ink) each. One chip when both sides name it alike and agree on right
+    or wrong, else one per side ("B ✓", "V ✗"); the true number added when neither side is right."""
+    ta, tv = C.truth
+    ma = ta.get(frame, sb) if sb else None
+    mv = tv.get(frame, sv) if sv else None
+
+    def one(prefix, mk):
+        r = mk[0]
+        if r == "yes":
+            return prefix + "✓", RIGHT_C, (0, 0, 0)
+        if r == "no":
+            return prefix + "✗", WRONG_C, (255, 255, 255)
+        return prefix + ("–" if r == "unnamed" else "?"), ONLY, (0, 0, 0)
+
+    if kind == "b_only":
+        out, ms = [one("", ma)], [ma]
+    elif kind == "v_only":
+        out, ms = [one("", mv)], [mv]
+    elif kind == "same" and ma[0] == mv[0]:
+        out, ms = [one("", ma)], [ma, mv]
+    else:
+        out, ms = [one("B ", ma), one("V ", mv)], [ma, mv]
+    if any(mk[0] == "no" for mk in ms) and not any(mk[0] == "yes" for mk in ms):
+        tt = next((mk[1] for mk in ms if mk[1]), "")
+        if tt:
+            out.append((f"truth {tt}", (255, 255, 255), (0, 0, 0)))
+    return out
+
+
+def draw_marks(d, x: float, by: float, marks: list, f) -> float:
+    """Truth chips left to right from x on the label's bottom line; returns the x after the last."""
+    for text, fill, ink in marks:
+        chip(d, (x, by), text, f, fill + (245,), ink=ink, pad=(6, 5))
+        x += d.textlength(text, font=f) + 14
+    return x
+
+
+def marks_width(d, marks: list, f) -> float:
+    return sum(d.textlength(t, font=f) + 14 for t, _, _ in marks)
+
+
+def place_label(placed: list, box, tw: float, up: int, h: int = 28, floor: float = H - 2, ceiling: float = 2):
+    """Where a label of width tw goes: the first spot free of other labels among above its box, below it, the same
+    two moved sideways by half a label, then further up (straight, then sideways). If none is free, above. Returns
+    the label's left x, its bottom y, whether it was moved away from its box, and (box middle x, top, bottom). A label
+    is not put lower than floor (simulated mode: the top of the panel under the field view), nor higher than ceiling
+    (simulated mode with the score bar on top: just under the bar)."""
+    x0, y0, x1, y1 = box
+    cx = (x0 + x1) / 2
+    above, below = y0 - up, y1 + up + h + 1
+    side = tw / 2 + 8
+    cands = [(0, above), (0, below), (side, above), (-side, above), (side, below), (-side, below)]
+    for k in range(1, 5):
+        cands += [(0, y0 - 5 - 30 * k), (side, y0 - 5 - 30 * k), (-side, y0 - 5 - 30 * k)]
+    pick = None
+    for dx, by in cands:
+        lx = min(max(2, cx - tw / 2 + dx), W - tw - 2)
+        q = (lx, by - h, lx + tw, by)
+        if by - h >= ceiling and by <= floor and not any(q[0] < p[2] and p[0] < q[2] and q[1] < p[3] and p[1] < q[3]
+                                                    for p in placed):
+            pick = (lx, by, (dx, by) not in cands[:2])
+            break
+    if pick is None:
+        lx = min(max(2, cx - tw / 2), W - tw - 2)
+        pick = (lx, max(above, ceiling + h), False)
+    placed.append((pick[0], pick[1] - h, pick[0] + tw, pick[1]))
+    return pick[0], pick[1], pick[2], (cx, y0, y1)
+
+
+def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bool = False) -> None:
+    d = ImageDraw.Draw(img, "RGBA")
+    b, v = C.b, C.v
+    rows = C.rows.get(frame, [])
+    # ---- trails (the bumper export's; the visual export's for a robot only it has here), launches, then robots
+    for s in b.robots:
+        draw_trail(d, b, s, frame)
+    for kind, sb, sv in rows:
+        if kind == "v_only":
+            draw_trail(d, v, sv, frame)
+    draw_launch_lines(d, b, frame, F, launches)
+    act = {s["slot"]: s["k"] for s in C.active(frame)}
+    items = []
+    for kind, sb, sv in rows:
+        m, s = (v, sv) if kind == "v_only" else (b, sb)
+        t = m.track(s, frame)
+        if t:
+            items.append((t, kind, sb, sv, m, s))
+    items.sort(key=lambda q: q[0]["v"])
+    placed, labels = [], []
+    fv = b.meta.get("field_view") or [0, 0, W, 540]
+    floor = int(fv[3]) + 6 - 3 if C.simulated else H - 2      # simulated mode: no label under the panel's top edge
+    # simulated mode, a layout with the score bar above the field window (the 2026 Championship's): no label over the
+    # bar, whose shift box reaches a few rows into the window
+    ceiling = int(fv[1]) + 8 if C.simulated and str((b.meta.get("broadcast") or {}).get("bar", "")).endswith("_top") else 2
+    # the full-weight robots first (their labels get the first free spots), the visual export's extra ones last
+    items.sort(key=lambda q: q[1] == "v_only")
+    for t, kind, sb, sv, m, s in items:
+        c = COL[m.robots[s]["alliance"]]
+        if None in t["box"]:
+            t["box"], t["seen"] = [t["u"] - 34, t["v"] - 40, t["u"] + 34, t["v"] + 12], False
+        x0, y0, x1, y1 = t["box"]
+        if kind == "v_only":                      # light: a thin dashed box, a small dot and a small grey "V team"
+            dashed_box(d, (x0, y0, x1, y1), c + (200,), 2, dash=7)
+            d.ellipse((t["u"] - 3, t["v"] - 3, t["u"] + 3, t["v"] + 3), fill=c + (255,))
+            text = f"V {team_name(v.robots[sv]['team'])}"
+            tw = d.textlength(text, font=F["small"]) + 12
+            marks = truth_marks(C, kind, sb, sv, frame) if C.truth else []
+            lx, by, moved, top = place_label(placed, (x0, y0, x1, y1), tw + marks_width(d, marks, F["small"]), 4, h=24, floor=floor, ceiling=ceiling)
+            labels.append((kind, c, lx, by, moved, top, tw, text, ONLY + (225,), (0, 0, 0), None, None, marks))
+            continue
+        act_kind = m.act[s][frame] if launches and 0 <= frame < m.n else None
+        if act_kind:
+            d.rectangle((x0 - 7, y0 - 7, x1 + 7, y1 + 7), outline=(0, 0, 0, 200), width=7)
+            d.rectangle((x0 - 6, y0 - 6, x1 + 6, y1 + 6), outline=KCOL[act_kind] + (255,), width=4)
+        if kind == "diff":                        # a ring in the warning colour round a robot named two ways
+            g = 13 if act_kind else 6
+            d.rectangle((x0 - g - 1, y0 - g - 1, x1 + g + 1, y1 + g + 1), outline=(0, 0, 0, 200), width=6)
+            d.rectangle((x0 - g, y0 - g, x1 + g, y1 + g), outline=WARN + (255,), width=4)
+        if t["seen"]:
+            d.rectangle((x0 - 1, y0 - 1, x1 + 1, y1 + 1), outline=(0, 0, 0, 150), width=5)
+            d.rectangle((x0, y0, x1, y1), outline=c + (255,), width=3)
+        else:
+            dashed_box(d, (x0, y0, x1, y1), c + (230,), 3)
+        d.ellipse((t["u"] - 5, t["v"] - 5, t["u"] + 5, t["v"] + 5), fill=c + (255,), outline=(255, 255, 255, 255), width=2)
+        sp = "" if t["sp"] is None else f"{t['sp'] * FT:.0f} ft/s"
+        tb = team_name(b.robots[sb]["team"]) if sb else None
+        tv = team_name(v.robots[sv]["team"]) if sv else None
+        k_st = act.get(sb) if sb else None
+        if kind == "diff":
+            text = f"B {tb} | V {tv}" + (f"  #{k_st}" if k_st else "") + (f"  {sp}" if sp else "")
+            fill, ink = WARN + (240,), (0, 0, 0)
+        else:
+            text = f"{tb}  {sp}".strip()
+            fill, ink = c + (225,), (255, 255, 255)
+        tag = "B only" if kind == "b_only" else None
+        lw = d.textlength(text, font=F["label"]) + 12
+        tw = lw + (d.textlength(tag, font=F["small"]) + 14 if tag else 0)
+        tw += d.textlength(KWORD[act_kind], font=F["small"]) + 14 if act_kind else 0
+        marks = truth_marks(C, kind, sb, sv, frame) if C.truth else []
+        tw += marks_width(d, marks, F["small"])
+        up = 18 if kind == "diff" and act_kind else 11 if (act_kind or kind == "diff") else 5
+        lx, by, moved, top = place_label(placed, (x0, y0, x1, y1), tw, up, floor=floor, ceiling=ceiling)
+        labels.append((kind, c, lx, by, moved, top, lw, text, fill, ink, tag, act_kind, marks))
+    # ---- labels after every box, and the lines tying moved labels back after that, so no box or line covers a label
+    for kind, c, lx, by, moved, top, lw, *_ in labels:
+        if moved:
+            lc = WARN if kind == "diff" else ONLY if kind == "v_only" else c
+            above = by <= top[1]
+            d.line((lx + lw / 2, by if above else by - 26, top[0], top[1] if above else top[2]), fill=lc + (255,), width=2)
+    for kind, c, lx, by, moved, top, lw, text, fill, ink, tag, act_kind, marks in labels:
+        if kind == "v_only":
+            chip(d, (lx, by), text, F["small"], fill, ink=ink, pad=(6, 3))
+            draw_marks(d, lx + lw + 2, by, marks, F["small"])
+            continue
+        if kind == "diff":
+            d.rounded_rectangle((lx - 2, by - 28 - 2, lx + lw + 2, by + 2), radius=6, fill=(0, 0, 0, 230))
+        chip(d, (lx, by), text, F["label"], fill, ink=ink)
+        x = lx + lw + 2
+        if tag:
+            chip(d, (x, by), tag, F["small"], ONLY + (240,), ink=(0, 0, 0), pad=(6, 5))
+            x += d.textlength(tag, font=F["small"]) + 14
+        if act_kind:
+            chip(d, (x, by), KWORD[act_kind], F["small"], KCOL[act_kind] + (245,), ink=(0, 0, 0), pad=(6, 5))
+            x += d.textlength(KWORD[act_kind], font=F["small"]) + 14
+        draw_marks(d, x, by, marks, F["small"])
+    draw_compare_panel(d, C, frame, F)
+    # simulated: a fixed caption top left, over the crowd: left of the Ontario title bar (x 398 on); in the 2026
+    # Championship layout above its top bar's fuel counter (row 68 on) and left of its middle part (x 450 on)
+    if C.simulated:
+        d.rectangle((6, 6, 392, 62), fill=(12, 14, 18, 215))
+        d.text((14, 9), f"SIMULATED MATCH · {C.simulated}", font=F["cell_b"], fill=(255, 221, 0, 255))
+        d.text((14, 32), "rendered robots: a robot wearing number N", font=F["fine"], fill=(215, 220, 228, 255))
+        d.text((14, 46), "is not the real team N", font=F["fine"], fill=(215, 220, 228, 255))
+
+
+def fit_text(d, text: str, f, width: float) -> str:
+    if d.textlength(text, font=f) <= width:
+        return text
+    while text and d.textlength(text + "…", font=f) > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
+    """Just under the field view, across the frame: what this is, the legend, the running counts, and the listed
+    stretches active now in two columns. It covers only the top of the views below the field (roof at the provincial
+    championship, wall and crowd at the Championship), not the field."""
+    b = C.b
+    fv = b.meta.get("field_view") or [0, 0, W, 540]
+    x0, y0, pw = 8, int(fv[3]) + 6, W - 16
+    act = C.active(frame)
+    col_w = (pw - 20) / 2
+    rows = [act[i:i + 2] for i in range(0, len(act), 2)]
+    h = 26 + 26 + 24 + sum(44 if any(s["note"] for s in r) else 24 for r in rows) + (24 if C.truth else 0)
+    d.rounded_rectangle((x0, y0, x0 + pw, y0 + h + 10), radius=8, fill=(12, 14, 18, 205))
+    x, y = x0 + 10, y0 + 6
+    t = (frame - b.ev.get("match_start", 0)) / C.fps
+    head = f"SIMULATED {C.simulated} (run as {b.id})" if C.simulated else b.id
+    d.text((x, y), f"{head} · names from the bumper-number reader (B) and the visual matcher (V)", font=F["cell_b"],
+           fill=(255, 255, 255, 255))
+    d.text((x0 + pw - 10, y + 2), f"frame {frame} · {b.period(frame)}" + (f" · {t:.1f} s" if 0 <= t else ""),
+           font=F["cell"], fill=(215, 220, 228, 255), anchor="ra")
+    y += 26
+    # legend: what each label means
+    lx = x
+    n1, n2 = ("1234", "5678") if C.simulated else ("610", "2056")     # no real team's number on a simulated match
+    for sample, fill, ink, word in ((n1, COL["red"] + (225,), (255, 255, 255), "both name it the same"),
+                                    (f"B {n1} | V {n2}", WARN + (240,), (0, 0, 0), "named differently: B bumper reader, V visual matcher"),
+                                    ("B only", ONLY + (240,), (0, 0, 0), "only that side has a robot here (none of the other's within 0.75 m)")):
+        _, _, ex, _ = chip(d, (lx, y + 22), sample, F["small"], fill, ink=ink, pad=(5, 2))
+        d.text((ex + 6, y + 3), word, font=F["fine"], fill=(215, 220, 228, 255))
+        lx = ex + 6 + d.textlength(word, font=F["fine"]) + 20
+    if not C.truth:
+        d.text((x0 + pw - 10, y + 3), "Claude check: a Claude agent's judgement from 3 stills, not a person's",
+               font=F["fine"], fill=(160, 168, 180, 255), anchor="ra")
+    y += 26
+    tot = C.diff_seconds(C.hi)
+    began = sum(1 for s in C.stretches if s["f0"] <= frame)
+    listed = "" if C.truth and not C.stretches else \
+        f" · listed stretches begun: {began} of {len(C.stretches)} · active now: {len(act) or 'none'}"
+    d.text((x, y), f"Named differently so far: {C.diff_seconds(frame):.1f} of {tot:.1f} robot-seconds" + listed,
+           font=F["cell"], fill=(255, 255, 255, 255))
+    lost = [str(b.robots[s]["team"]) for s in b.robots if b.track(s, frame) is None] \
+        if b.f0 <= frame < b.f0 + Compare._len(b) else []
+    if lost:
+        d.text((x0 + pw - 10, y + 2), "no position (bumper export): " + ", ".join(lost), font=F["fine"],
+               fill=(255, 221, 0, 255), anchor="ra")
+    y += 24
+    if C.truth:                                   # each side's robot-seconds wrong by truth so far, and the marks' key
+        ta, tv = C.truth
+        lx = x
+        for txt, col in (("Wrong by truth so far:", (255, 255, 255)),
+                         (f"B {ta.wrong_s(frame):.1f} s", WRONG_C if ta.wrong_s(frame) > 0 else RIGHT_C),
+                         ("·", (160, 168, 180)),
+                         (f"V {tv.wrong_s(frame):.1f} s", WRONG_C if tv.wrong_s(frame) > 0 else RIGHT_C),
+                         (f"robot-seconds (whole match: B {ta.wrong_s(C.hi):.1f} s · V {tv.wrong_s(C.hi):.1f} s)",
+                          (160, 168, 180))):
+            d.text((lx, y), txt, font=F["cell_b"] if txt[:2] in ("B ", "V ") else F["cell"], fill=col + (255,))
+            lx += d.textlength(txt, font=F["cell_b"] if txt[:2] in ("B ", "V ") else F["cell"]) + 8
+        key = [("✓", RIGHT_C, (0, 0, 0), "right by truth"), ("✗", WRONG_C, (255, 255, 255), "wrong by truth"),
+               ("?", ONLY, (0, 0, 0), "track on no truth robot")]
+        kx = x0 + pw - 10 - sum(d.textlength(s, font=F["small"]) + 10 + 6 + d.textlength(w, font=F["fine"]) + 16
+                                for s, _, _, w in key)
+        for s, fill, ink, w in key:
+            _, _, ex, _ = chip(d, (kx, y + 21), s, F["small"], fill + (245,), ink=ink, pad=(5, 2))
+            d.text((ex + 6, y + 3), w, font=F["fine"], fill=(215, 220, 228, 255))
+            kx = ex + 6 + d.textlength(w, font=F["fine"]) + 16
+        y += 24
+    for r in rows:
+        for j, s in enumerate(r):
+            cx = x + j * (col_w + 10)
+            head = f"#{s['k']} {s['alliance']} {s['slot']}: B {s['bt']} | V {s['vt']} · {s['seconds']:.1f} s"
+            d.text((cx, y), head, font=F["cell_b"], fill=WARN + (255,))
+            jx = cx + d.textlength(head, font=F["cell_b"]) + 12
+            word = JUDGED.get(s["judged"])
+            if C.truth:                               # simulated: the stretch's outcome by truth, not a judgement
+                word = TRUTH_WORD.get(s["judged"], "")
+                jt = "by truth: " + (word or "unknown")
+            else:
+                jt = "Claude check: " + (word + (f" ({s['certainty']})" if s["certainty"] and s["judged"] != "cannot_tell"
+                                             else "") if word else "not judged")
+            chip(d, (jx, y + 21), jt, F["small"], JCOL.get(s["judged"], (190, 196, 206)) + (240,), ink=(0, 0, 0),
+                 pad=(6, 2))
+            if s["note"]:
+                d.text((cx + 22, y + 22), fit_text(d, "Claude note: " + s["note"], F["fine"], col_w - 30),
+                       font=F["fine"], fill=(200, 205, 214, 255))
+        y += 44 if any(s["note"] for s in r) else 24
+
+
 def fonts() -> dict:
-    return dict(label=font(20), small=font(16), tiny=font(14), team=font(30), cell=font(17, False), fine=font(14, False))
+    return dict(label=font(20), small=font(16), tiny=font(14), team=font(30), cell=font(17, False), fine=font(14, False),
+                cell_b=font(17))
 
 
 def main():
@@ -372,10 +830,49 @@ def main():
     ap.add_argument("--raw-boxes", action="store_true", help="draw each box exactly as exported, with no smoothing")
     ap.add_argument("--table", action="store_true", help="also draw the fuel table under the field view")
     ap.add_argument("--small", default="", help="also a 1280 x 720 copy at a bit rate that stays under 30 MB for a match")
+    ap.add_argument("--compare", default="", help="comparison mode: folder with the visual matcher's export of the same "
+                    "match (frames.json, meta.json); --data is then the bumper reader's export. One video, both names")
+    ap.add_argument("--differences", default="", help="with --compare: the experiment's differences.csv; its stretches "
+                    "for this match are listed while active, with the Claude agent's judgement")
+    ap.add_argument("--match", default="", help="with --differences: the match id to take rows for (default: the export's id)")
+    ap.add_argument("--truth-a", default="", help="with --compare, simulated matches: the --data side's per-frame table "
+                    "against truth (experiment 64's <job>__A.csv.gz); marks each name right or wrong")
+    ap.add_argument("--truth-b", default="", help="with --truth-a: the --compare side's table (for a two-fold variant, "
+                    "the truth.csv.gz splice_folds.py wrote next to the spliced export)")
+    ap.add_argument("--simulated", default="", help="with --compare: the simulated job's name; a fixed caption says the "
+                    "match is simulated")
+    ap.add_argument("--frame-step", type=int, default=0, help="the pipeline read every k-th frame of the video (0: as the "
+                    "pipeline decides, 1 up to 45 fps, else round(fps / 30), so 2 for the Championship's 60 fps videos)")
     a = ap.parse_args()
     m, F = Match(Path(a.data), smooth=not a.raw_boxes, corrected=Path(a.corrected) if a.corrected else None), fonts()
     if m.corrected:
         print("corrected labels:", m.corrected, flush=True)
+    # the video's own frame rate, and which of its frames are the export's (the pipeline's video_frame_step)
+    rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+                           "-of", "csv=p=0", a.video], capture_output=True, text=True).stdout.strip()
+    try:
+        native = Fraction(rate)
+    except (ValueError, ZeroDivisionError):
+        native = Fraction(m.fps).limit_denominator(1001)
+    step = a.frame_step or (1 if float(native) <= 45.0 else max(1, round(float(native) / 30.0)))
+    afps = native / step                                   # analysis frames per second of video
+    C = None
+    if a.compare:
+        C = Compare(m, Match(Path(a.compare), smooth=not a.raw_boxes), Path(a.differences) if a.differences else None,
+                    a.match or m.id, float(afps))
+        print(f"compare: frame step {step}, {len(C.stretches)} listed stretches, "
+              f"{C.diff_seconds(C.hi):.1f} robot-s named differently", flush=True)
+        if a.truth_a or a.truth_b:
+            if not (a.truth_a and a.truth_b):
+                raise SystemExit("--truth-a and --truth-b go together")
+            C.truth = (Truth(Path(a.truth_a), C.b, float(afps), "a"), Truth(Path(a.truth_b), C.v, float(afps), "b"))
+            print(f"truth: wrong by truth {C.truth[0].wrong_s(C.hi):.1f} robot-s (--data side), "
+                  f"{C.truth[1].wrong_s(C.hi):.1f} robot-s (--compare side)", flush=True)
+        C.simulated = a.simulated
+    elif a.truth_a or a.truth_b or a.simulated:
+        raise SystemExit("--truth-a, --truth-b and --simulated need --compare")
+    paint = (lambda img, f: draw_compare(img, C, f, F, a.launches)) if C else \
+        (lambda img, f: draw(img, m, f, F, a.launches, a.table))
     if a.stills:
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=True)
@@ -384,17 +881,26 @@ def main():
         t0 = float(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time",
                                    "-of", "csv=p=0", a.video], capture_output=True, text=True).stdout.strip() or 0)
         for f in [int(x) for x in a.stills.split(",")]:
-            raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", f"{max(0.0, t0 + (f - 0.5) / m.fps):.4f}", "-i", a.video, "-frames:v", "1",
+            # the video's own rate when the export's differs (a simulated match whose export took its rate from the
+            # pipeline's clock readings, 29.994 for 30); else the export's, as before
+            rate = m.fps if abs(m.fps - float(native)) < 0.01 else float(native)
+            ts = t0 + (f - 0.5) / rate if step == 1 else t0 + (f * step - 0.5) / float(native)
+            raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", f"{max(0.0, ts):.4f}", "-i", a.video, "-frames:v", "1",
                                   "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
             img = Image.frombuffer("RGB", (W, H), raw, "raw", "RGB", 0, 1).copy()
-            draw(img, m, f, F, a.launches, a.table)
-            img.save(out / f"overlay_{f:05d}.png")
-            print("wrote", out / f"overlay_{f:05d}.png")
+            paint(img, f)
+            name = out / (f"sim_compare_{C.simulated}_{f:05d}.jpg" if C and C.simulated else
+                          f"compare_{m.id}_{f:05d}.jpg" if C else f"overlay_{f:05d}.png")
+            img.save(name, **(dict(quality=90) if C else {}))
+            print("wrote", name)
         return
-    fps = str(int(round(m.fps)))
+    fps = str(int(round(m.fps))) if step == 1 else f"{afps.numerator}/{afps.denominator}"
     # passthrough: one picture per decoded frame, as OpenCV counts them. Without it ffmpeg repeats the first frame when
-    # the video starts after time 0, and every mark is then drawn one frame early
-    dec = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", a.video, "-fps_mode", "passthrough", "-f", "rawvideo",
+    # the video starts after time 0, and every mark is then drawn one frame early. With a frame step only every k-th
+    # decoded frame is passed on (frames 0, k, 2k, ... are the export's 0, 1, 2, ...), and the video is written at the
+    # analysis rate
+    sel = [] if step == 1 else ["-vf", f"select=not(mod(n\\,{step}))"]
+    dec = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", a.video] + sel + ["-fps_mode", "passthrough", "-f", "rawvideo",
                             "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
     base = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-framerate", fps,
             "-i", "-", "-i", a.video, "-map", "0:v", "-map", "1:a?", "-shortest"]
@@ -410,7 +916,7 @@ def main():
         if len(raw) < W * H * 3:
             break
         img = Image.frombuffer("RGB", (W, H), raw, "raw", "RGB", 0, 1).copy()
-        draw(img, m, n, F, a.launches, a.table)
+        paint(img, n)
         b = img.tobytes()
         for e in encs:
             e.stdin.write(b)

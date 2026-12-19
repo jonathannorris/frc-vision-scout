@@ -48,6 +48,12 @@ def match_video_info(match_id: str) -> dict:
     return info
 
 
+def first_frame(start: int) -> int:
+    """The first frame a decode from `start` can yield: frames before the video (start < 0) do not exist."""
+    start = int(start)
+    return start if start > 0 else 0
+
+
 def iter_frames(
     match_id: str = DEFAULT_MATCH_ID, step: int = 1, start: int = 0, stop: int | None = None
 ) -> Iterator[tuple[int, np.ndarray]]:
@@ -55,13 +61,39 @@ def iter_frames(
 
     frame_index is the 0-based analysis frame index (see module docstring); time in seconds = frame_index / FPS.
     start / stop / step are in analysis frames.
+
+    A negative start is clamped to frame 0: frames before the video do not exist, so the first frame yielded is
+    frame 0, numbered 0 (the step keeps its phase from the requested start). Before 18 Dec 2026 a negative start
+    decoded from frame 0 but numbered it `start`, so every frame came out labelled -start frames too early
+    (experiment 61: the tracker's lead-in on matches whose video starts less than 2 s before the match).
     """
-    k = video_frame_step(match_id)
     spec = match_spec(match_id)
+    for idx, frame in _iter_raw(match_id, step, start, stop):
+        yield idx, (frame if spec.standard else normalise(frame, spec))
+
+
+def iter_frames_above(match_id: str, rows: int, start: int = 0, stop: int | None = None
+                      ) -> Iterator[tuple[int, np.ndarray]]:
+    """iter_frames, but each frame is a (rows + 540)-row strip: `rows` rows of camera picture above the field window
+    (layout.above_strip: score-bar graphics blacked out) on top of the canonical frame's rows 0-539. Strip row i is
+    canonical row i - rows. Used only by the launch finder (shots_detect, FRC_SHOTS_ABOVE_WINDOW)."""
+    from .layout import FIELD_ROWS, above_strip
+
+    spec = match_spec(match_id)
+    for idx, frame in _iter_raw(match_id, 1, start, stop):
+        yield idx, np.vstack([above_strip(frame, spec, rows), normalise(frame, spec)[:FIELD_ROWS]])
+
+
+def _iter_raw(match_id: str, step: int, start: int, stop: int | None) -> Iterator[tuple[int, np.ndarray]]:
+    """The decode loop of iter_frames: (analysis frame index, decoded frame as in the file)."""
+    k = video_frame_step(match_id)
+    first = first_frame(start)
+    if stop is not None and stop <= first:
+        return
     cap = cv2.VideoCapture(str(video_path(match_id)))
-    if start:
-        cap.set(cv2.CAP_PROP_POS_FRAMES, start * k)
-    idx = start
+    if first:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, first * k)
+    idx = first
     sub = 0  # file frames grabbed since the last analysis frame (0 = this grab is an analysis frame)
     while True:
         if stop is not None and idx >= stop:
@@ -73,7 +105,7 @@ def iter_frames(
             ok, frame = cap.retrieve()
             if not ok:
                 break
-            yield idx, (frame if spec.standard else normalise(frame, spec))
+            yield idx, frame
         sub += 1
         if sub == k:
             sub = 0
@@ -82,6 +114,8 @@ def iter_frames(
 
 
 def read_frame(match_id: str, frame_index: int) -> np.ndarray:
+    if int(frame_index) < 0:   # a seek before the video would return frame 0 under the wrong number
+        raise IndexError(f"frame {frame_index} is before the first video frame")
     cap = cv2.VideoCapture(str(video_path(match_id)))
     cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index * video_frame_step(match_id))
     ok, frame = cap.read()

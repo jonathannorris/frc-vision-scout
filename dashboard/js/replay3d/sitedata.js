@@ -99,6 +99,10 @@ export function buildFromSite(frames, meta, field, teamTypes = null, matchId = n
     events: "events" in me ? me.events : {}, final: me.final ?? null,
     shifts: (me.shift_changes || []).map((s) => [s.frame, s.shift]),
   };
+  // the match window (meta.match_window, match_window.py): where the match ends and how the score bar was read up to
+  // the buzzer. The replay shows the match's final values (out.final) from that last frame on, see replay.js. Only
+  // added when the site has it, so a match without it converts to the same object as before
+  if (me.match_window) out.match_window = me.match_window;
   const off = {};
   for (const al of ["red", "blue"]) {
     const t = obj(tba[al]), o = obj(obj(me.official)[al]);

@@ -25,6 +25,97 @@ Overlay videos are 1080p only from 15 December (the owner: "just do 1080p from n
 ones"). The 720p copies had been made to fit the 30 MB limit on files sent to a phone; they were taken off the bucket
 and the lists that day, and their names stay retired.
 
+## Simulated matches: bumper reader against visual matcher (truth known)
+
+Twelve simulated matches (experiment 64): ten of the 18 December batch and two drawn in the 2026 Championship's
+screen layout (19 December), each named twice by the pipeline from the same
+detections and camera fit, drawn on the match's own simulated broadcast by `data_overlay.py --compare --truth-a
+--truth-b --simulated`. "B" is the bumper-number reader, "V" the visual matcher (main variant: reference pictures cut
+from the same match, on robots the reader had read with confidence, from the other half of the match; two runs
+spliced at half time). The robots are simulated: a robot wearing number N is not the real team N, and each video says
+so in its top-left corner. Because the truth is known, every name carries a mark: green ✓ right, red ✗ wrong ("truth
+N" added when neither side is right), grey ? where the track is on no robot (more than 3.3 ft from every true
+position), one mark when both name it alike, "B ✓ V ✗" when they differ. Magenta rings, "B only" and the light "V"
+boxes mean what they mean in the real-match comparisons below. The panel keeps each side's robot-seconds wrong by
+truth so far and for the whole match, and lists each stretch of half a second or more named differently with its
+outcome by truth. Over the twelve matches the reader was wrong for 25.2 robot-seconds and the matcher for 45.6, of
+about 11,610 tracked robot-seconds. Daly qualification 45 and Einstein semifinal 5 match 1 use the Championship layout
+(score bar on top, blue on the left, a taller field picture); the panel sits under the field picture there too and no
+label goes over the bar. Daly: neither side wrong. Einstein: the reader never wrong, the matcher 2.7 s wrong in one
+stretch (frames 2,327 to 2,408, red 9470 named 5940). North Bay is the corrected render (render 2): reader 8.1 s,
+matcher 20.9 s wrong. On the first North Bay render (start fault) the matcher had the two blue robots 7480 and 10015
+swapped for half the match (193.3 s wrong); that did not repeat on the re-render although only its first 60 frames
+differ visibly, so that result is sensitive to small picture differences. Frame count and rate of every video were
+checked against its broadcast, four frames of each looked at (one early, the two frames either side of the half-time splice, one at a
+difference or late) and the final tally compared with the scoring tables, all by a Claude agent, not a person.
+Speeds in ft/s; box sizes, speeds and launch marks are the reader side's. 30 fps, with the broadcast's sound.
+
+| Date | Simulated match | What | B wrong | V wrong | Named differently | Listed stretches | Size | File | MB |
+|---|---|---|---|---|---|---|---|---|---|
+| 18 Dec | Barrie camera, qualification 46 | Barrie qualification 46 (simulated): bumper reader against visual matcher, marked by truth | 0.0 s | 0.1 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onbar_qm46_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_compare_1080p.mp4) | 73.7 |
+| 18 Dec | Toronto camera, qualification 48 | Toronto qualification 48 (simulated): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026ontor_qm48_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_compare_1080p.mp4) | 76.4 |
+| 18 Dec | McMaster camera, qualification 47 (render 2) | McMaster qualification 47 (simulated, render 2): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onham_qm47_r2_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_compare_1080p.mp4) | 69.6 |
+| 18 Dec | Welland camera, qualification 7 | Welland qualification 7 (simulated): bumper reader against visual matcher, marked by truth | 7.3 s | 4.4 s | 14.7 s | 5 | 1920 x 1080 | [sim_2026onwel_qm7_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_compare_1080p.mp4) | 74.9 |
+| 18 Dec | Championship division 2 camera, qualification 3 | Provincial championship division 2 qualification 3 (simulated): bumper reader against visual matcher, marked by truth | 2.2 s | 3.6 s | 4.2 s | 3 | 1920 x 1080 | [sim_2026oncmp2_qm3_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_compare_1080p.mp4) | 64.5 |
+| 18 Dec | Windsor camera, qualification 61 | Windsor qualification 61 (simulated): bumper reader against visual matcher, marked by truth | 2.3 s | 0.0 s | 2.2 s | 2 | 1920 x 1080 | [sim_2026onwin_qm61_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_compare_1080p.mp4) | 70.9 |
+| 18 Dec | Championship division 1 camera, qualification 60 | Provincial championship division 1 qualification 60 (simulated): bumper reader against visual matcher, marked by truth | 2.0 s | 11.8 s | 17.3 s | 6 | 1920 x 1080 | [sim_2026oncmp1_qm60_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_r1_compare_1080p.mp4) | 75.5 |
+| 18 Dec | Championship final camera, final 1 | Provincial championship final 1 (simulated): bumper reader against visual matcher, marked by truth | 3.2 s | 2.0 s | 1.0 s | 1 | 1920 x 1080 | [sim_2026oncmp_f1m1_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_r1_compare_1080p.mp4) | 80.4 |
+| 18 Dec | Waterloo camera, qualification 10 (render 2) | Waterloo qualification 10 (simulated, render 2): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026onwat_qm10_r2_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_compare_1080p.mp4) | 64.2 |
+| 18 Dec | North Bay camera, qualification 2 (render 2) | North Bay qualification 2 (simulated, render 2): bumper reader against visual matcher, marked by truth | 8.1 s | 20.9 s | 27.4 s | 9 | 1920 x 1080 | [sim_2026onnob_qm2_r2_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_compare_1080p.mp4) | 63.1 |
+| 19 Dec | Daly division camera, qualification 45 (Championship layout) | Daly qualification 45 (simulated, Championship layout): bumper reader against visual matcher, marked by truth | 0.0 s | 0.0 s | 0.0 s | 0 | 1920 x 1080 | [sim_2026dal_qm45_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_compare_1080p.mp4) | 75.5 |
+| 19 Dec | Einstein camera, semifinal 5 match 1 (Championship layout) | Einstein semifinal 5 match 1 (simulated, Championship layout): bumper reader against visual matcher, marked by truth | 0.0 s | 2.7 s | 2.8 s | 1 | 1920 x 1080 | [sim_2026cmptx_sf5m1_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_compare_1080p.mp4) | 75.8 |
+
+Waterloo, McMaster and North Bay are drawn on their corrected render 2. Earlier render, kept for reference (also 0.0 s
+wrong on both sides): Waterloo render 1
+[sim_2026onwat_qm10_r1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_compare_1080p.mp4)
+(63.3 MB) and McMaster render 1b
+[sim_2026onham_qm47_r1b_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_compare_1080p.mp4)
+(71.2 MB).
+
+## Bumper reader against visual matcher, drawn on real match video (26 matches)
+
+One match's robots named two ways from the same detections, camera fit and video, drawn on the broadcast by
+`data_overlay.py --compare` (experiment 56, 18 December): "B" is the bumper-number reader, "V" the appearance
+("visual") matcher. A robot both name alike gets the usual box and label. One they name differently gets a magenta
+ring and a label `B 4414 | V 8393 #3` (#3 is the listed stretch). A robot with no partner on the other side within
+0.75 m (about 2.5 ft) gets a grey "B only" tag, and the visual side's robot is drawn light. A panel under the field
+view keeps the running robot-seconds named differently and each active stretch with its "Claude check": a Claude
+agent's judgement from three stills, not a person's (of the 218 stretches: visual right 23, bumper right 6, could not
+tell 189). Box sizes, speeds, shot and pass marks and launch lines are the bumper side's. 14 are team 610's matches at
+the provincial championship (30 fps); 12 are Daly-division matches of the world Championship that were flagged for an
+identity check, so harder than average (60 fps videos, drawn at the 30 per second the pipeline read). Each is the
+whole match video (3 min 10 s to 3 min 38 s), with sound. "Named differently" is robot-seconds of all paired
+robot-seconds in the match.
+
+| Date | Event | Match | What | Stretches | Named differently | Visual right | Bumper right | Could not tell | Size | File | MB |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 18 Dec | Ontario provincial championship | Qualification 8 | Bumper reader against visual matcher | 4 | 11.6 of 1,084 s | 0 | 0 | 4 | 1920 x 1080 | [overlay_2026oncmp2_qm8_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_compare_1080p.mp4) | 114.7 |
+| 18 Dec | Ontario provincial championship | Qualification 13 | Bumper reader against visual matcher | 9 | 126.0 of 1,032 s | 1 | 1 | 7 | 1920 x 1080 | [overlay_2026oncmp2_qm13_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_compare_1080p.mp4) | 106.6 |
+| 18 Dec | Ontario provincial championship | Qualification 29 | Bumper reader against visual matcher | 18 | 83.7 of 1,144 s | 0 | 0 | 18 | 1920 x 1080 | [overlay_2026oncmp2_qm29_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_compare_1080p.mp4) | 119.5 |
+| 18 Dec | Ontario provincial championship | Qualification 41 | Bumper reader against visual matcher | 8 | 109.9 of 1,140 s | 2 | 0 | 6 | 1920 x 1080 | [overlay_2026oncmp2_qm41_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_compare_1080p.mp4) | 114.5 |
+| 18 Dec | Ontario provincial championship | Qualification 46 | Bumper reader against visual matcher | 2 | 4.2 of 1,183 s | 0 | 0 | 2 | 1920 x 1080 | [overlay_2026oncmp2_qm46_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_compare_1080p.mp4) | 115.0 |
+| 18 Dec | Ontario provincial championship | Qualification 53 | Bumper reader against visual matcher | 15 | 382.2 of 1,018 s | 3 | 0 | 12 | 1920 x 1080 | [overlay_2026oncmp2_qm53_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_compare_1080p.mp4) | 112.5 |
+| 18 Dec | Ontario provincial championship | Qualification 59 | Bumper reader against visual matcher | 9 | 38.9 of 1,014 s | 0 | 0 | 9 | 1920 x 1080 | [overlay_2026oncmp2_qm59_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_compare_1080p.mp4) | 117.8 |
+| 18 Dec | Ontario provincial championship | Qualification 67 | Bumper reader against visual matcher | 7 | 18.8 of 1,072 s | 0 | 0 | 7 | 1920 x 1080 | [overlay_2026oncmp2_qm67_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_compare_1080p.mp4) | 106.5 |
+| 18 Dec | Ontario provincial championship | Qualification 75 | Bumper reader against visual matcher | 15 | 255.7 of 1,060 s | 0 | 0 | 15 | 1920 x 1080 | [overlay_2026oncmp2_qm75_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_compare_1080p.mp4) | 124.3 |
+| 18 Dec | Ontario provincial championship | Qualification 85 | Bumper reader against visual matcher | 25 | 255.4 of 1,169 s | 9 | 0 | 16 | 1920 x 1080 | [overlay_2026oncmp2_qm85_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_compare_1080p.mp4) | 125.1 |
+| 18 Dec | Ontario provincial championship | Qualification 96 | Bumper reader against visual matcher | 37 | 201.2 of 1,083 s | 0 | 0 | 37 | 1920 x 1080 | [overlay_2026oncmp2_qm96_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_compare_1080p.mp4) | 132.8 |
+| 18 Dec | Ontario provincial championship | Playoff match 4 | Bumper reader against visual matcher | 6 | 9.6 of 1,040 s | 0 | 0 | 6 | 1920 x 1080 | [overlay_2026oncmp2_sf4m1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_compare_1080p.mp4) | 124.5 |
+| 18 Dec | Ontario provincial championship | Playoff match 6 | Bumper reader against visual matcher | 11 | 23.4 of 1,050 s | 0 | 0 | 11 | 1920 x 1080 | [overlay_2026oncmp2_sf6m1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_compare_1080p.mp4) | 131.9 |
+| 18 Dec | Ontario provincial championship | Playoff match 9 | Bumper reader against visual matcher | 5 | 43.9 of 1,072 s | 0 | 0 | 5 | 1920 x 1080 | [overlay_2026oncmp2_sf9m1_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_compare_1080p.mp4) | 123.6 |
+| 18 Dec | Championship, Daly division | Qualification 20 | Bumper reader against visual matcher | 3 | 5.1 of 1,050 s | 0 | 0 | 3 | 1920 x 1080 | [overlay_2026dal_qm20_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm20_compare_1080p.mp4) | 165.2 |
+| 18 Dec | Championship, Daly division | Qualification 25 | Bumper reader against visual matcher | 3 | 346.9 of 1,052 s | 0 | 0 | 3 | 1920 x 1080 | [overlay_2026dal_qm25_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm25_compare_1080p.mp4) | 154.4 |
+| 18 Dec | Championship, Daly division | Qualification 32 | Bumper reader against visual matcher | 2 | 12.9 of 1,032 s | 0 | 0 | 2 | 1920 x 1080 | [overlay_2026dal_qm32_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm32_compare_1080p.mp4) | 157.0 |
+| 18 Dec | Championship, Daly division | Qualification 38 | Bumper reader against visual matcher | 12 | 149.5 of 948 s | 1 | 0 | 11 | 1920 x 1080 | [overlay_2026dal_qm38_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm38_compare_1080p.mp4) | 151.3 |
+| 18 Dec | Championship, Daly division | Qualification 47 | Bumper reader against visual matcher | 4 | 44.6 of 1,042 s | 1 | 0 | 3 | 1920 x 1080 | [overlay_2026dal_qm47_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm47_compare_1080p.mp4) | 158.2 |
+| 18 Dec | Championship, Daly division | Qualification 55 | Bumper reader against visual matcher | 6 | 34.2 of 1,033 s | 0 | 0 | 6 | 1920 x 1080 | [overlay_2026dal_qm55_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm55_compare_1080p.mp4) | 159.2 |
+| 18 Dec | Championship, Daly division | Qualification 62 | Bumper reader against visual matcher | 0 | 0.0 of 1,038 s | 0 | 0 | 0 | 1920 x 1080 | [overlay_2026dal_qm62_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm62_compare_1080p.mp4) | 159.4 |
+| 18 Dec | Championship, Daly division | Qualification 74 | Bumper reader against visual matcher | 1 | 1.3 of 1,041 s | 0 | 1 | 0 | 1920 x 1080 | [overlay_2026dal_qm74_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm74_compare_1080p.mp4) | 157.5 |
+| 18 Dec | Championship, Daly division | Qualification 81 | Bumper reader against visual matcher | 6 | 37.4 of 1,041 s | 1 | 2 | 3 | 1920 x 1080 | [overlay_2026dal_qm81_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm81_compare_1080p.mp4) | 164.2 |
+| 18 Dec | Championship, Daly division | Qualification 97 | Bumper reader against visual matcher | 0 | 0.0 of 1,040 s | 0 | 0 | 0 | 1920 x 1080 | [overlay_2026dal_qm97_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm97_compare_1080p.mp4) | 153.9 |
+| 18 Dec | Championship, Daly division | Qualification 111 | Bumper reader against visual matcher | 6 | 110.1 of 1,007 s | 3 | 0 | 3 | 1920 x 1080 | [overlay_2026dal_qm111_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm111_compare_1080p.mp4) | 167.9 |
+| 18 Dec | Championship, Daly division | Qualification 125 | Bumper reader against visual matcher | 4 | 6.2 of 1,021 s | 2 | 2 | 0 | 1920 x 1080 | [overlay_2026dal_qm125_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm125_compare_1080p.mp4) | 155.3 |
+
 ## Recorded data drawn on real match video: team 610 at the provincial championship (2026oncmp2)
 
 The pipeline's recorded data for a match, drawn on that match's own broadcast video by `data_overlay.py`. These show
@@ -48,6 +139,250 @@ Each is the whole match video (3 min 10 s to 3 min 38 s, 5,719 to 6,535 frames).
 | 15 Dec | Qualification 29 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm29_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v2_1080p.mp4) | 116.9 |
 | 15 Dec | Qualification 13 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm13_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v2_1080p.mp4) | 105.1 |
 | 15 Dec | Qualification 8 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm8_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v2_1080p.mp4) | 114.3 |
+
+## Whole matches: 2026 Championship, Daly qualification 45 and Einstein semifinal 5, in the championship's screen layout
+
+Two matches of the 2026 Championship, the first simulated matches drawn with the screen layout of their own event's
+real broadcast (the owner's rule: a simulated match copies the layout of the real broadcast of its event). Daly
+division qualification 45 (`dal_qm45_v4`, 2 min 46 s, 4,984 frames) and Einstein semifinal 5 match 1 (`ein_sf5m1_v2`,
+2 min 46 s, 4,989 frames), 30 frames a second. The layout was measured on 8 real frames of each match: a taller field
+picture (rows 0 to 702 of the frame), the two bottom views swapped and smaller (blue on the left, 935 x 334; red on
+the right, 930 x 334), a stone strip and a pillar between the views, a banner with the division's name, and the small
+score bar at the top with blue on the left. Einstein has the playoff bar: alliance names, the three team numbers in a
+row underneath, the bracket label and fuel counts without a target. Stood in with flat colour or plain words: the
+stone strip, pillar, arches and banner, and no logos, team icons, division icons or sponsor marks. The field view
+shows the venue hall's wall and a thin crowd where the real broadcast shows a dark, full arena. Only Daly was measured
+among the divisions; the others are assumed to match it. The position truth, the field pictures and the tags stay in
+the usual 540-row window (rows 160 to 699 of the frame). The robots are simulated: the simulated scores run well below
+the real ones (blue first: Einstein's endgame 244 to 214 against the real 573 to 658; Daly 331 to 258 at 0:04 against
+the real 290 to 383), which is the shot simulation, not the layout. Rendered with `vis_tick`, so without the
+black-ball fault. Checked by the render agent: the bar every 10th frame, every value right (Daly team numbers 2,994 of
+2,994; Einstein's team numbers not read on the playoff bar), the clock never off by more than 1 s; the black-ball
+scan's hits (6 frames in Daly, 128 in Einstein) looked at, all 6 and 8 of the 128, none a real black ball. Checked by
+Claude, not by a person: frame count, size, length and frame rate of all eight videos; the clock once a second over
+both matches (counts down evenly, no hold and no jump; the two readings seen twice at one a second last 1.0 s when
+read ten times a second); broadcast frames 0, 300, 1500, 2500, 3600 and 4900 of each (the championship layout in every
+one, six robots, nothing black or torn).
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 19 Dec | Daly qualification 45, render 1, whole broadcast frame in the championship division layout, arena with the hall: 775 robot shots, 544 scored, 231 missed, 73 passes, 59 human-player throws | 1920 x 1080 | [sim_2026dal_qm45_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_broadcast_1080p.mp4) | 58.5 |
+| 19 Dec | Daly, render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026dal_qm45_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_broadcast_720p.mp4) | 30.9 |
+| 19 Dec | Daly, render 1, field view alone (the 540-row window the position truth describes) | 1920 x 540 | [sim_2026dal_qm45_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_field.mp4) | 27.1 |
+| 19 Dec | Daly, render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026dal_qm45_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_field_1280w.mp4) | 20.9 |
+| 19 Dec | Einstein semifinal 5 match 1, render 1, whole broadcast frame in the Einstein layout (playoff bar), arena with the hall: 638 robot shots, 464 scored, 174 missed, 190 passes, 1 human-player throw | 1920 x 1080 | [sim_2026cmptx_sf5m1_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_broadcast_1080p.mp4) | 60.5 |
+| 19 Dec | Einstein, render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026cmptx_sf5m1_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_broadcast_720p.mp4) | 32.3 |
+| 19 Dec | Einstein, render 1, field view alone (the 540-row window the position truth describes) | 1920 x 540 | [sim_2026cmptx_sf5m1_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_field.mp4) | 30.4 |
+| 19 Dec | Einstein, render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026cmptx_sf5m1_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_field_1280w.mp4) | 23.1 |
+
+## Whole match: 2026onwat_qm10, Waterloo camera (2 min 44 s, 4,933 frames, 30 frames a second)
+
+From the batch of 18 December. The real match's tracks driven through Waterloo's stored camera (fitted on
+qualification 22), high and side-on, with scripted shooting and the gym surroundings. Render 2 (job `wat_qm10_v2`) is
+the corrected one: the hubs now change at every shift to the end of the match (in render 1 the red hub stayed dark
+from the last shift change to the end, so the red robots stopped shooting; red robot shots are now 347, were 286), it
+has the bump-start fix, and the black-ball fault is gone (render 1 shows black balls in 896 of its 4,933 frames,
+render 2 in none by the same scan). Render 1 stays listed below as the earlier version. The real match's export has no
+clock reading for its last 53 s (0:53 to the end, video frames 3,372 to 4,932), so there the bar's clock, shift
+counter and arrows are filled by rule, counting on at the normal pace from the last reading, and not read from the
+real match; the truth files list the filled stretch. Known limits: the two hub views use the Ontario championship's
+hub-camera fit, because Waterloo has none of its own; the plan gave no passes; the red fuel counter runs past its
+target from the middle of the match (144 / 100 at 1:05, 199 / 100 at the end), because the real match's red target
+turns to 360 only after the video ends. Checked by Claude, not by a person, on render 2: frame count, size, length and
+frame rate of all four videos; the clock once a second over the whole match (0:20 to 0:01, the usual 2:20 pause, 2:19
+to 0:01, with no repeat, skip or jump); broadcast frames 0, 30, 1500, 3000, 4500 and 4920; and the two hubs in the
+field video at frames 1500 and 3000 (red lit, blue dark) and 4500 and 4920, after the last shift change (both lit).
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 2, corrected (hubs change to the end, no black balls), whole broadcast frame through Waterloo's own camera (high, side-on), gym surroundings, clock filled for the last 53 s: 746 robot shots, 496 scored, 250 missed, 0 passes, 80 human-player throws | 1920 x 1080 | [sim_2026onwat_qm10_r2_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_broadcast_1080p.mp4) | 50.0 |
+| 18 Dec | Render 2, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onwat_qm10_r2_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_broadcast_720p.mp4) | 26.9 |
+| 18 Dec | Render 2, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onwat_qm10_r2_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_field.mp4) | 20.4 |
+| 18 Dec | Render 2, field view alone, smaller copy | 1280 x 360 | [sim_2026onwat_qm10_r2_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_field_1280w.mp4) | 15.9 |
+| 18 Dec | Render 1 (earlier version: red hub dark from the last shift to the end, black balls), whole broadcast frame through Waterloo's own camera (high, side-on), gym surroundings, clock filled for the last 53 s: 685 robot shots, 471 scored, 214 missed, 0 passes, 80 human-player throws | 1920 x 1080 | [sim_2026onwat_qm10_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_broadcast_1080p.mp4) | 49.6 |
+| 18 Dec | Render 1 (earlier version), whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onwat_qm10_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_broadcast_720p.mp4) | 26.6 |
+| 18 Dec | Render 1 (earlier version), field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onwat_qm10_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_field.mp4) | 20.3 |
+| 18 Dec | Render 1 (earlier version), field view alone, smaller copy | 1280 x 360 | [sim_2026onwat_qm10_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_field_1280w.mp4) | 15.8 |
+
+## Whole match: 2026onham_qm47, McMaster camera (2 min 47 s, 5,000 frames, 30 frames a second)
+
+From the batch of 18 December. The real match's tracks driven through McMaster's stored camera (fitted on
+qualification 22), side-on and high, with scripted shooting and the gym surroundings, as McMaster's earlier match.
+Render 2 (job `ham_qm47_v3`) is the corrected one: the hubs now go dark and lit in turn through shifts 1 to 6 (in the
+earlier versions no hub was ever dark), and the black-ball fault is gone (752 of 5,000 frames before, none now by the
+same scan). Render 1b stays listed below as the earlier version, and render 1 on the line under the table. The real
+match's export has four stretches without a clock reading (14.2 s between the autonomous period and the rest of the
+match, 12.8 s from 1:02, 12.3 s from 0:48, and the last 3 s); there the bar's clock is filled by rule, counting down
+at the normal pace to meet the readings on both sides, and not read from the real match; the truth files list the
+filled stretches. Known limits: the two hub views use the Ontario championship's hub-camera fit, because McMaster has
+none of its own; the bar has no shift counter, because the real match's export had none. In the frames looked at,
+neither fuel counter ran past its target. Checked by Claude, not by a person, on render 2: frame count, size, length
+and frame rate of all four videos; the clock once a second over the whole match (counts down evenly, never jumps up;
+the longest hold outside the pause before the driver period is about 1.3 s, at 0:48); broadcast frames 0, 30, 1500,
+3000, 3664 and 4990; and the two hubs in the field video at frames 1500 and 3000 (red lit, blue dark), 3664 (source
+frame 3800: red dark, blue lit) and 4990 (both lit).
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 2, corrected (hubs dark and lit in turn, no black balls), whole broadcast frame through McMaster's own camera (side-on, high), gym surroundings, clock filled in: 648 robot shots, 426 scored, 222 missed, 170 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onham_qm47_r2_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_broadcast_1080p.mp4) | 52.4 |
+| 18 Dec | Render 2, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onham_qm47_r2_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_broadcast_720p.mp4) | 28.2 |
+| 18 Dec | Render 2, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onham_qm47_r2_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_field.mp4) | 21.6 |
+| 18 Dec | Render 2, field view alone, smaller copy | 1280 x 360 | [sim_2026onham_qm47_r2_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_field_1280w.mp4) | 16.7 |
+| 18 Dec | Render 1b (earlier version: hubs never dark, black balls), whole broadcast frame through McMaster's own camera (side-on, high), gym surroundings, clock filled in: 692 robot shots, 406 scored, 286 missed, 163 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onham_qm47_r1b_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_broadcast_1080p.mp4) | 53.6 |
+| 18 Dec | Render 1b (earlier version), whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onham_qm47_r1b_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_broadcast_720p.mp4) | 28.8 |
+| 18 Dec | Render 1b (earlier version), field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onham_qm47_r1b_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_field.mp4) | 22.1 |
+| 18 Dec | Render 1b (earlier version), field view alone, smaller copy | 1280 x 360 | [sim_2026onham_qm47_r1b_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_field_1280w.mp4) | 17.2 |
+
+Earlier version (render 1, 18 Dec), with the clock gaps (0:02 held for 14 s, then 2:12; 1:02 held 13 s, then 0:50; 0:48 held 12 s, then 0:36; 0:03 for the last 3 s), hubs never dark and black balls, kept so its links keep working: [broadcast 1080p](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_broadcast_1080p.mp4) 53.6 MB, [broadcast 720p](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_broadcast_720p.mp4) 28.8 MB, [field](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_field.mp4) 22.1 MB, [field 1280 wide](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_field_1280w.mp4) 17.2 MB.
+
+## Whole match: 2026oncmp1_qm60, championship division 1 camera (2 min 44 s, 4,922 frames, 30 frames a second)
+
+From the batch of 18 December. The real match's tracks driven through the Ontario championship's division 1 camera
+(its own fit, from qualification 26; the same hall as division 2), high and side-on from behind the field-side
+seating, with scripted shooting and the arena surroundings built for this hall. The hub views use the championship's
+hub-camera fit. Known limits: the blue fuel counter runs a little past its target (241 / 240 at 1:20, 371 / 360 at
+0:02); robots that start on a bump can jolt in the first second (in the pose data at most 7.5 in up and 20 degrees,
+staying on their wheels), and nothing of it was visible in frames 0, 10, 20 and 30. Checked by Claude, not by a
+person: frame count, size, length and frame rate of all four videos, eight frames of the broadcast video and its clock
+once a second (counts down evenly).
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 1, whole broadcast frame through the championship division 1 camera (high, side-on), arena surroundings: 828 robot shots, 567 scored, 261 missed, 51 passes, 52 human-player throws | 1920 x 1080 | [sim_2026oncmp1_qm60_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_r1_broadcast_1080p.mp4) | 60.8 |
+| 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026oncmp1_qm60_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_r1_broadcast_720p.mp4) | 32.6 |
+| 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026oncmp1_qm60_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_r1_field.mp4) | 26.7 |
+| 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026oncmp1_qm60_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_r1_field_1280w.mp4) | 21.0 |
+
+## Whole match: 2026onnob_qm2, North Bay camera (2 min 44 s, 4,928 frames, 30 frames a second)
+
+From the batch of 18 December. The real match's tracks driven through North Bay's stored camera (fitted on
+qualification 18), from the red end, with scripted shooting and the gym surroundings, as North Bay's earlier match.
+Render 2 (job `nob_qm2_v3`, rendered again the same day) has the start fault fixed: red robot 8884 (R1) starts on its
+wheels on the red bump beside the red hub (3.3 in up and 12 degrees of tilt in the pose data), drives down off it
+toward the middle of the field and is on the flat floor from frame 20; over the whole match no robot rises more than
+8.4 in or tilts more than 21 degrees. Render 1, kept below as the earlier version, has the fault: there 8884 starts
+the video upside down in the air above the red bump, tumbles for about 0.9 s while moving about 12 ft toward the
+middle of the field, passing beside the red hub and not through it (its centre stays at least 3.7 ft from the hub's
+side), lands on its wheels on open floor and is settled from frame 39 (1.3 s); its truth records that motion as
+rendered. Other limits, in both renders: the hub views use the Ontario championship's hub-camera fit; the plan has
+only 11 passes; like every published simulated match, about one picture in seven shows black balls (rendered without
+the fix for that, `vis_tick`). The person in a yellow jacket filming with a phone, and the camera operator with a
+tripod camera beside her, are two of the scene's people standing outside the field rail at the field edge, not on the
+carpet. In the frames looked at, neither fuel counter ran past its target. Checked by Claude, not by a person: frame
+count, size, length and frame rate of all four videos of each render; for render 2, frames 0, 10, 20 and 40 (the red
+robot on the bump, driving off it, behind the hub, on the floor), eight frames over the match and the clock once a
+second (counts down evenly, no hold, no jump); for render 1, frames 0 to 40 every fifth frame, eight frames and the
+clock.
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 2, start fault fixed, whole broadcast frame through North Bay's own camera (from the red end), gym surroundings: 597 robot shots, 416 scored, 181 missed, 11 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onnob_qm2_r2_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_broadcast_1080p.mp4) | 49.8 |
+| 18 Dec | Render 2, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onnob_qm2_r2_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_broadcast_720p.mp4) | 26.6 |
+| 18 Dec | Render 2, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onnob_qm2_r2_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_field.mp4) | 21.2 |
+| 18 Dec | Render 2, field view alone, smaller copy | 1280 x 360 | [sim_2026onnob_qm2_r2_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r2_field_1280w.mp4) | 16.6 |
+| 18 Dec | Render 1 (earlier version, with the start fault), whole broadcast frame through North Bay's own camera (from the red end), gym surroundings, one robot tumbling in the first second: 597 robot shots, 416 scored, 181 missed, 11 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onnob_qm2_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_broadcast_1080p.mp4) | 49.8 |
+| 18 Dec | Render 1 (earlier version), whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onnob_qm2_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_broadcast_720p.mp4) | 26.6 |
+| 18 Dec | Render 1 (earlier version), field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onnob_qm2_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_field.mp4) | 21.2 |
+| 18 Dec | Render 1 (earlier version), field view alone, smaller copy | 1280 x 360 | [sim_2026onnob_qm2_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_r1_field_1280w.mp4) | 16.6 |
+
+## Whole match: 2026oncmp_f1m1, championship final camera (2 min 44 s, 4,923 frames, 30 frames a second)
+
+From the batch of 18 December: the Ontario championship's final 1, match 1. The real match's tracks driven through the
+finals' own camera fit (about 0.7 ft from the division 1 camera, same hall), high and side-on, with scripted shooting
+and the hall's arena surroundings. The hub views use the championship's hub-camera fit. A final has no fuel targets,
+so the bar's fuel counters show plain counts. Checked by Claude, not by a person: frame count, size, length and frame
+rate of all four videos, eight frames of the broadcast video and its clock once a second (counts down evenly).
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 1, whole broadcast frame through the championship final camera (high, side-on), arena surroundings: 662 robot shots, 413 scored, 249 missed, 138 passes, 14 human-player throws | 1920 x 1080 | [sim_2026oncmp_f1m1_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_r1_broadcast_1080p.mp4) | 64.5 |
+| 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026oncmp_f1m1_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_r1_broadcast_720p.mp4) | 34.8 |
+| 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026oncmp_f1m1_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_r1_field.mp4) | 27.1 |
+| 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026oncmp_f1m1_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_r1_field_1280w.mp4) | 21.3 |
+
+## Whole match: 2026oncmp2_qm3, championship division 2 camera (2 min 45 s, 4,935 frames, 30 frames a second)
+
+From the batch of 18 December. The real match's tracks driven through the Ontario championship's division 2 camera
+(fitted on qualification 27; the same field as qualification 75 below), high and side-on from behind the field-side
+seating, with scripted shooting and the arena surroundings built for this hall. The hub views use this event's own
+hub-camera fit. In the frames looked at, neither fuel counter ran past its target. Checked by Claude, not by a person:
+frame count, size, length and frame rate of all four videos, eight frames of the broadcast video and its clock once a
+second (counts down evenly).
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 1, whole broadcast frame through the championship division 2 camera (high, side-on), arena surroundings: 726 robot shots, 401 scored, 325 missed, 95 passes, 20 human-player throws | 1920 x 1080 | [sim_2026oncmp2_qm3_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_broadcast_1080p.mp4) | 53.0 |
+| 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026oncmp2_qm3_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_broadcast_720p.mp4) | 28.4 |
+| 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026oncmp2_qm3_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_field.mp4) | 22.3 |
+| 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026oncmp2_qm3_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm3_r1_field_1280w.mp4) | 17.6 |
+
+## Whole match: 2026onwin_qm61, Windsor camera (2 min 36 s, 4,688 frames, 30 frames a second)
+
+From the batch of 18 December. The real match's tracks driven through Windsor's stored camera (fitted on qualification
+24), high and side-on, with scripted shooting. A short recording: the real match's video stops with 0:09 on the
+clock, so this simulated match ends there too and the last 9 seconds of the match are missing; the bar shows 0:09 for
+its last 14 frames. That is where the recording ends, not a fault in the clock, which counts down evenly before it.
+Known limits: the surroundings are the arena backdrop (whether Windsor's real venue looks like it was not checked);
+the two hub views use the Ontario championship's hub-camera fit, because Windsor has none of its own. In the frames
+looked at, neither fuel counter ran past its target. Checked by Claude, not by a person: frame count, size, length and
+frame rate of all four videos, eight frames of the broadcast video and its clock once a second.
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 1, whole broadcast frame through Windsor's own camera (high, side-on), arena surroundings, ends at 0:09: 645 robot shots, 394 scored, 251 missed, 107 passes, 45 human-player throws | 1920 x 1080 | [sim_2026onwin_qm61_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_broadcast_1080p.mp4) | 57.0 |
+| 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onwin_qm61_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_broadcast_720p.mp4) | 30.8 |
+| 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onwin_qm61_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_field.mp4) | 25.4 |
+| 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026onwin_qm61_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_r1_field_1280w.mp4) | 20.0 |
+
+## Whole match: 2026onwel_qm7, Welland camera (2 min 45 s, 4,944 frames, 30 frames a second)
+
+From the batch of 18 December. The real match's tracks driven through Welland's stored camera (fitted on qualification
+22), side-on from further back, with people at the field edge in front, and scripted shooting. Known limits: the
+surroundings are the arena backdrop, though Welland's real venue looks different; the two hub views use the Ontario
+championship's hub-camera fit, because Welland has none of its own. In the frames looked at, neither fuel counter ran
+past its target. Checked by Claude, not by a person: frame count, size, length and frame rate of all four videos, eight
+frames of the broadcast video and its clock once a second (counts down evenly).
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 1, whole broadcast frame through Welland's own camera (side-on, from further back), arena surroundings: 681 robot shots, 375 scored, 306 missed, 72 passes, 78 human-player throws | 1920 x 1080 | [sim_2026onwel_qm7_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_broadcast_1080p.mp4) | 58.7 |
+| 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onwel_qm7_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_broadcast_720p.mp4) | 31.5 |
+| 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onwel_qm7_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_field.mp4) | 26.3 |
+| 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026onwel_qm7_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_r1_field_1280w.mp4) | 20.7 |
+
+## Whole match: 2026onbar_qm46, Barrie camera (2 min 45 s, 4,937 frames, 30 frames a second)
+
+From the batch of 18 December (one simulated match per event camera). The real match's tracks driven through Barrie's
+stored camera (fitted on qualification 23), side-on, with scripted shooting. Known limits: the surroundings are the
+arena backdrop, though Barrie's real venue looks different; the two hub views use the Ontario championship's hub-camera
+fit, because Barrie has none of its own; the plan gave no passes (the planner passes only from more than 21 ft from
+its hub with at least six balls on board). The blue fuel counter runs past its target: it reads 103 / 100 at 1:45 and
+194 / 100 at 0:25, and turns to 360 only at about 0:10, when the real match's target did. Checked by Claude, not by a
+person: frame count, size, length and frame rate of all four videos, eight frames of the broadcast video and its clock
+once a second (counts down evenly).
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 1, whole broadcast frame through Barrie's own camera (side-on), arena surroundings: 788 robot shots, 478 scored, 310 missed, 0 passes, 112 human-player throws | 1920 x 1080 | [sim_2026onbar_qm46_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_broadcast_1080p.mp4) | 58.9 |
+| 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onbar_qm46_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_broadcast_720p.mp4) | 31.5 |
+| 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onbar_qm46_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_field.mp4) | 26.5 |
+| 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026onbar_qm46_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_r1_field_1280w.mp4) | 20.6 |
+
+## Whole match: 2026ontor_qm48, Toronto camera (2 min 45 s, 4,938 frames, 30 frames a second)
+
+From the batch of 18 December. The real match's tracks driven through Toronto's stored camera (fitted on qualification
+23), closer and side-on, with scripted shooting. Known limits: the surroundings are the arena backdrop, though
+Toronto's real venue looks different; the two hub views use the Ontario championship's hub-camera fit, because Toronto
+has none of its own. In the frames looked at, neither fuel counter ran past its target. Checked by Claude, not by a
+person: frame count, size, length and frame rate of all four videos, eight frames of the broadcast video and its clock
+once a second (counts down evenly).
+
+| Date | What | Size | File | MB |
+|---|---|---|---|---|
+| 18 Dec | Render 1, whole broadcast frame through Toronto's own camera (closer, side-on), arena surroundings: 733 robot shots, 419 scored, 314 missed, 58 passes, 48 human-player throws | 1920 x 1080 | [sim_2026ontor_qm48_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_broadcast_1080p.mp4) | 59.7 |
+| 18 Dec | Render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026ontor_qm48_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_broadcast_720p.mp4) | 32.2 |
+| 18 Dec | Render 1, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026ontor_qm48_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_field.mp4) | 27.6 |
+| 18 Dec | Render 1, field view alone, smaller copy | 1280 x 360 | [sim_2026ontor_qm48_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_r1_field_1280w.mp4) | 21.4 |
 
 ## Whole match: 2026oncmp2_qm75 (2 min 45 s, 4,943 frames, 30 frames a second)
 

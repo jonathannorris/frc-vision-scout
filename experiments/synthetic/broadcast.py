@@ -10,6 +10,12 @@ from the match's events.
 Drawn here in a system font: no logo, avatar or artwork of FIRST's, a sponsor's or a team's is used. The two logo
 boxes carry plain words, the team boxes plain numbers.
 
+Other broadcasts lay the frame out differently. LAYOUTS (at the end) holds one record per measured layout: where the
+field view, the bottom views, the bar and the fixed graphics sit, the bar's side and style, the fixed graphics'
+colours. build_job.py picks the record by the match's event (layout_for) and writes its name into job["layout"]; a
+job without that key is the Ontario layout, drawn by the code below exactly as before, so every earlier job finishes
+byte for byte the same.
+
     compose(field, views, job, source_frame) -> the frame (BGR)
 """
 from __future__ import annotations
@@ -25,22 +31,30 @@ W, H = 1920, 1080
 RED, RED_DARK, RED_DARKER = (234, 27, 35), (130, 14, 20), (110, 12, 16)
 BLUE, BLUE_DARK, BLUE_DARKER = (3, 102, 179), (0, 65, 116), (1, 56, 100)
 INK, WHITE, GREY, YELLOW = (33, 30, 31), (255, 255, 255), (219, 219, 219), (253, 244, 2)
-FONTS = {"bold": ["/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                  "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"],
-         "regular": ["/System/Library/Fonts/Supplemental/Arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                     "/usr/share/fonts/TTF/DejaVuSans.ttf"],
-         "italic": ["/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
-                    "/usr/share/fonts/TTF/DejaVuSans-BoldOblique.ttf"]}
+# The Mac's fonts first (the earlier matches were drawn with them, so the Mac's output stays the same); on Linux,
+# Liberation Sans (Arial's metrics) where installed, else DejaVu Sans (the home PC, SteamOS, has only DejaVu).
+FONTS = {"bold": ["/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+                  "/usr/share/fonts/liberation/LiberationSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                  "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"],
+         "regular": ["/System/Library/Fonts/Supplemental/Arial.ttf",
+                     "/usr/share/fonts/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf"],
+         "italic": ["/System/Library/Fonts/Supplemental/Arial Bold Italic.ttf",
+                    "/usr/share/fonts/liberation/LiberationSans-BoldItalic.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
+                    "/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf", "/usr/share/fonts/TTF/DejaVuSans-BoldOblique.ttf"]}
 
 
 # The numbers the pipeline reads off the bar. Its reader matches each digit against shapes cut from real broadcasts,
 # so the digits here have to be the broadcast's shapes, sizes and heights in their cells. Of every font on the Mac,
 # Noto Sans Bold's digits are the nearest to those shapes in the score, clock, shift and fuel cells; in the team
 # cells Noto Sans Medium reads best after video compression (bar_check.py measures it). Arial's 3 and 5 were read as
-# 8 and 6 in the big cells. macOS carries Noto Sans's Latin digits inside its Kannada font file.
-NUM_FONTS = {"num": [("/System/Library/Fonts/NotoSansKannada.ttc", 6), ("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 0),
+# 8 and 6 in the big cells. macOS carries Noto Sans's Latin digits inside its Kannada font file (index 6 Bold, 4
+# Medium); on Linux the same family and styles come as separate files (SteamOS keeps Noto in /usr/share/fonts/noto/).
+NUM_FONTS = {"num": [("/System/Library/Fonts/NotoSansKannada.ttc", 6), ("/usr/share/fonts/noto/NotoSansKannada-Bold.ttf", 0),
+                     ("/usr/share/fonts/noto/NotoSans-Bold.ttf", 0), ("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 0),
                      ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0), ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0)],
-             "team": [("/System/Library/Fonts/NotoSansKannada.ttc", 4), ("/usr/share/fonts/truetype/noto/NotoSans-Medium.ttf", 0),
+             "team": [("/System/Library/Fonts/NotoSansKannada.ttc", 4), ("/usr/share/fonts/noto/NotoSansKannada-Medium.ttf", 0),
+                      ("/usr/share/fonts/noto/NotoSans-Medium.ttf", 0), ("/usr/share/fonts/truetype/noto/NotoSans-Medium.ttf", 0),
                       ("/System/Library/Fonts/Supplemental/Arial.ttf", 0), ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 0)]}
 # cell: (font, digit height in pixels, the digits' centre line y). From the reader's own templates: digit height over
 # cell height, and where the digit's middle sits in the cell. The shift cell's "4 / 6" is taller than its countdown.
@@ -164,6 +178,8 @@ def _arrow(d, x0, y0, x1, y1, right: bool):
 
 def bars(job: dict, s: dict) -> Image.Image:
     """The bars alone, on a clear background (RGBA), showing the values s (see state)."""
+    if job.get("layout"):                            # another broadcast's layout (LAYOUTS); none: Ontario, below
+        return layout_bars(job, s, LAYOUTS[job["layout"]])
     ov = job.get("overlay") or {}
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -229,7 +245,10 @@ _CACHE: dict = {}
 
 
 def compose(field: np.ndarray, views: dict, job: dict, frame: int) -> np.ndarray:
-    """field: the 1920 x 540 field view (BGR); views: {view name: picture at the view's size}."""
+    """field: the 1920 x 540 field view (BGR); views: {view name: picture at the view's size}. With job["layout"] the
+    field picture is that layout's field rows (taller than 540 at the championship)."""
+    if job.get("layout"):
+        return layout_compose(field, views, job, frame, LAYOUTS[job["layout"]])
     out = np.zeros((H, W, 3), np.uint8)
     out[:540] = field[:540, :W]
     for v in job.get("views") or []:
@@ -258,3 +277,193 @@ def view_picture(raw: np.ndarray, v: dict, scale: float) -> np.ndarray:
     if img.shape[1] != W_ or img.shape[0] != H_:
         img = cv2.resize(img, (W_, H_), interpolation=cv2.INTER_CUBIC if img.shape[1] < W_ else cv2.INTER_AREA)
     return img
+
+
+# ---------------------------------------------------------------------------- other broadcast layouts
+# One record per measured layout. Boxes are [x0, y0, x1, y1] (inclusive) or place / size in pixels of the 1920 x 1080
+# frame, colours RGB. "events": the event keys that use it (layout_for). "pipeline": the same layout as the pipeline
+# reads it (frc_vision_scout.layout.spec_from), so bar_check.py can read the bar the way the pipeline does. "field":
+# the rows the field camera's picture fills and the row where the pipeline's 1920 x 540 field window (the window the
+# camera fit, the truth and field_<i>.png are in) starts inside it. "views": the bottom views' places and sizes;
+# "view_fit": their cameras (hub_cams.VIEW_CAMERAS). "bar": the small bar of the Ontario layout, drawn dy rows up or
+# down, with blue on the left when swap; "playoff" adds the playoff bar's alliance names, team-number row and the two
+# boxes beside the names. The rest are fixed graphics drawn as plain stand-ins: the stone strip, pillar and arches are
+# flat colours where the real ones are a stone picture; the banner carries plain text; no icon, logo or sponsor mark.
+_CMP_NOTE = ("measured by Claude on 18 Dec 2026 on eight real frames each of 2026dal_qm45 and 2026cmptx_sf5m1 (start, "
+             "auto, the pause before teleop, a shift change, late teleop, endgame): data/work/synth_20261212/"
+             "champs_layout_20261218/NOTES.md")
+def _cmp_fixed(strip, pillar, arch):
+    """The championship's stone frame, in the colours measured on that broadcast (mean over the eight frames)."""
+    return dict(
+        strip=dict(box=[0, 703, 1919, 745], colour=strip),
+        shadow=dict(box=[0, 746, 1919, 750], colour=(40, 30, 20), alpha=0.55),
+        pillar=dict(box=[936, 746, 989, 1079], colour=pillar),
+        # the arches' corners each side of the pillar: stone outside a quarter ellipse from the strip down to the pillar
+        arches=dict(colour=arch, left=dict(centre=(800, 856), radii=(136, 110), corner=(935, 746)),
+                    right=dict(centre=(1125, 856), radii=(136, 110), corner=(990, 746))),
+    )
+LAYOUTS = {
+    "ontario": dict(
+        note="Ontario district events and the Ontario championship (measured on 2026oncmp2_qm75); drawn by bars() and "
+             "compose() above, and by hub_cams.PLACE / VIEW_W / VIEW_H",
+        events=[], pipeline=None, field=dict(rows=[0, 540], window_y0=0),
+        views=dict(red=dict(place=[0, 545], size=[955, 535]), blue=dict(place=[965, 545], size=[955, 535]))),
+    "cmp2026": dict(
+        note="2026 FIRST Championship divisions (Houston): " + _CMP_NOTE,
+        events=["2026arc", "2026cur", "2026dal", "2026gal", "2026hop", "2026joh", "2026mil", "2026new"],
+        pipeline=dict(field_y0=160, bar="small_top", bar_swap=True, end_views=False),
+        field=dict(rows=[0, 703], window_y0=160),
+        views=dict(blue=dict(place=[0, 746], size=[935, 334]), red=dict(place=[990, 746], size=[930, 334])),
+        view_fit="2026dal",
+        # team numbers' centres as drawn on this broadcast (Daly qm45, five frames, to 0.5 px): left as Ontario's to
+        # 3 px, right 5 to 6 px further left (Ontario's 1219, 1328, 1437 put them off the pipeline's team slots)
+        bar=dict(style="small", dy=-900, swap=True, logos=["FRC", "REBUILT"],
+                 teams_cx=dict(left=[523.5, 633, 742.5], right=[1212.5, 1323, 1430.5])),
+        banner=dict(box=[510, 983, 1408, 1056], colour=(17, 15, 13), text="{title}", left=662, y=1019, size=40),
+        **_cmp_fixed(strip=(153, 121, 87), pillar=(167, 130, 91), arch=(100, 66, 42))),
+    "cmp2026_einstein": dict(
+        note="2026 FIRST Championship, Einstein (playoffs): " + _CMP_NOTE,
+        events=["2026cmptx"],
+        pipeline=dict(field_y0=160, bar="small_top", bar_swap=True, end_views=False),
+        field=dict(rows=[0, 703], window_y0=160),
+        views=dict(blue=dict(place=[0, 746], size=[935, 334]), red=dict(place=[990, 746], size=[930, 334])),
+        view_fit="2026cmptx",
+        bar=dict(style="playoff", dy=-900, swap=True, logos=["CHAMPIONSHIP", "REBUILT"],
+                 names=dict(red=(131, 12, 15), blue=(0, 61, 115)), rows=dict(red=(127, 12, 16), blue=(0, 62, 111)),
+                 side_box=(31, 30, 31)),
+        banner=dict(box=[510, 983, 1408, 1056], colour=(32, 30, 28), text="Einstein Playoffs", left=845, y=1021, size=40),
+        **_cmp_fixed(strip=(158, 127, 96), pillar=(173, 137, 101), arch=(113, 80, 56))),
+}
+
+
+def layout_for(match_key: str) -> str:
+    """The layout of a match's broadcast, by its event key ("ontario" unless a record lists the event)."""
+    ev = match_key.split("_")[0]
+    return next((n for n, L in LAYOUTS.items() if ev in L.get("events", ())), "ontario")
+
+
+def _fixed(d, L: dict, ov: dict) -> None:
+    """The layout's fixed graphics as plain stand-ins (see LAYOUTS)."""
+    if "strip" in L:
+        d.rectangle(L["strip"]["box"], fill=tuple(L["strip"]["colour"]) + (255,))
+    if "shadow" in L:
+        d.rectangle(L["shadow"]["box"], fill=tuple(L["shadow"]["colour"]) + (int(round(255 * L["shadow"]["alpha"])),))
+    if "arches" in L:
+        a = L["arches"]
+        t = np.linspace(0, np.pi / 2, 48)
+        for side, sgn in (("left", 1), ("right", -1)):
+            (cx, cy), (rx, ry), corner = a[side]["centre"], a[side]["radii"], a[side]["corner"]
+            arc = [(float(cx + sgn * rx * np.sin(u)), float(cy - ry * np.cos(u))) for u in t]
+            d.polygon([tuple(corner)] + arc, fill=tuple(a["colour"]) + (255,))
+    if "pillar" in L:
+        d.rectangle(L["pillar"]["box"], fill=tuple(L["pillar"]["colour"]) + (255,))
+    if "banner" in L:
+        b = L["banner"]
+        d.rectangle(b["box"], fill=tuple(b["colour"]) + (255,))
+        text = b["text"].format(title=ov.get("title", ""))
+        d.text((b["left"], b["y"]), text, font=font("bold", b["size"]), fill=WHITE, anchor="lm")
+
+
+def _small_bar(job: dict, s: dict, L: dict) -> Image.Image:
+    """The Ontario small bar at its own place (rows 916-1066), with blue on the left when the layout swaps sides and
+    the playoff bar's names when it has them. The same boxes, fonts and digit shapes as bars() (the pipeline's reader
+    is fitted to them)."""
+    ov = job.get("overlay") or {}
+    b = L["bar"]
+    left, right = ("blue", "red") if b.get("swap") else ("red", "blue")
+    pal = {"red": (RED, RED_DARK, RED_DARKER), "blue": (BLUE, BLUE_DARK, BLUE_DARKER)}
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    # top strip: a word box each side, the match's label between
+    d.rectangle([450, 916, 629, 959], fill=WHITE)
+    d.rectangle([630, 916, 1289, 959], fill=INK)
+    d.rectangle([1290, 916, 1469, 959], fill=WHITE)
+    lw, rw = b.get("logos", ["FRC", "REBUILT"])
+    _text(d, (540, 938), lw, font("italic", 30 if len(lw) <= 7 else 20), INK)
+    _text(d, (1380, 938), rw, font("italic", 28 if len(rw) <= 7 else 20), INK)
+    _text(d, (960, 938), ov.get("label", ""), font("regular", 22), WHITE)
+    # main bar: teams, scores, timer
+    teams = ov.get("teams") or {"red": [], "blue": []}
+    tcx = b.get("teams_cx") or {}
+    sides = ((left, (450, 565, 675), (565, 675, 780), tcx.get("left", (526, 634, 747))),
+             (right, (1140, 1255, 1365), (1255, 1365, 1470), tcx.get("right", (1219, 1328, 1437))))
+    for al, x0s, x1s, cxs in sides:
+        for i, x0 in enumerate(x0s):
+            d.rectangle([x0, 960, x1s[i] - 1, 1025], fill=(pal[al][1], pal[al][2], pal[al][1])[i])
+            if i < len(teams.get(al, [])):
+                _number(d, cxs[i], teams[al][i], "team", WHITE)
+    d.rectangle([780, 960, 899, 1025], fill=pal[left][0])
+    d.rectangle([1020, 960, 1139, 1025], fill=pal[right][0])
+    d.rectangle([900, 960, 1019, 1025], fill=WHITE)
+    _number(d, 839, s[f"{left}_score"] if s[f"{left}_score"] is not None else 0, "score", WHITE)
+    _number(d, 1080.5, s[f"{right}_score"] if s[f"{right}_score"] is not None else 0, "score", WHITE)
+    t = s["timer_s"]
+    if t is not None:
+        _number(d, 961, f"{int(t) // 60}:{int(t) % 60:02d}", "timer", INK)
+    if s["shift_num"] is not None and s["shift_total"]:
+        d.rectangle([900, 1026, 974, 1066], fill=WHITE)
+        d.rectangle([975, 1030, 1019, 1066], fill=GREY)
+        _number(d, 938, f"{s['shift_num']} / {s['shift_total']}", "shift", INK)
+        if s["shift_timer_s"] is not None:
+            _number(d, 996, f":{int(s['shift_timer_s']):02d}", "shift_timer", (60, 60, 60))
+    # fuel counters and the arrows: the left counter and arrow belong to the left alliance
+    for al, x0 in ((left, 36), (right, 1690)):
+        fuel, target = s[f"{al}_fuel"], s[f"{al}_fuel_target"]
+        if fuel is None and target is None:
+            continue
+        d.rectangle([x0, 968, x0 + 43, 1011], fill=WHITE)
+        _dots(d, x0, 968, x0 + 43, 1011, pal[al][0])
+        d.rectangle([x0 + 46, 968, x0 + 191, 1011], fill=pal[al][0])
+        _number(d, x0 + 118, f"{fuel or 0} / {target}" if target else f"{fuel or 0}", "fuel", WHITE)
+    if s[f"{left}_arrow"]:
+        _arrow(d, 302, 968, 346, 1011, right=False)
+    if s[f"{right}_arrow"]:
+        _arrow(d, 1573, 968, 1617, 1011, right=True)
+    names = ov.get("alliance_names") or {}
+    if b.get("style") == "playoff" and names.get("red") and names.get("blue"):
+        # the playoff bar: the alliance's name where the qualification bar has its teams, the three team numbers in a
+        # row under it, a box beside each name (the real one holds the division's icon)
+        for al, (x0, x1), cxs, (bx0, bx1) in ((left, (450, 779), (526, 634, 747), (382, 449)),
+                                               (right, (1140, 1469), (1219, 1328, 1437), (1470, 1537))):
+            d.rectangle([bx0, 960, bx1, 1027], fill=tuple(b["side_box"]))
+            d.rectangle([x0, 960, x1, 1027], fill=tuple(b["names"][al]))
+            _text(d, ((x0 + x1) / 2, 995), str(names[al]).upper(), font("bold", 42), WHITE)
+            d.rectangle([x0, 1028, x1, 1065], fill=tuple(b["rows"][al]))
+            for cx, tm in zip(cxs, teams.get(al, [])):
+                _text(d, (cx, 1047), tm, font("regular", 24), WHITE)
+    return img
+
+
+def layout_bars(job: dict, s: dict, L: dict) -> Image.Image:
+    """bars() for a layout of LAYOUTS: the fixed graphics, then the small bar moved by the layout's dy."""
+    ov = job.get("overlay") or {}
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    _fixed(ImageDraw.Draw(img), L, ov)
+    bar = _small_bar(job, s, L)
+    dy = int(L["bar"].get("dy", 0))
+    img.alpha_composite(bar, dest=(0, 900 + dy), source=(0, 900))   # the small bar lies in rows 900-1079
+    return img
+
+
+def layout_compose(field: np.ndarray, views: dict, job: dict, frame: int, L: dict) -> np.ndarray:
+    """compose() for a layout of LAYOUTS: the field picture in the layout's field rows, the views at their places,
+    the fixed graphics and the bar over them."""
+    out = np.zeros((H, W, 3), np.uint8)
+    r0, r1 = L["field"]["rows"]
+    out[r0:r1] = field[:r1 - r0, :W]
+    for v in job.get("views") or []:
+        img = views.get(v["name"])
+        if img is None:
+            continue
+        x, y = v["place"]
+        w, h = v["size"]
+        out[y:y + h, x:x + w] = img[:h, :w]
+    s = state(job, frame)
+    key = (id(job), job["layout"], tuple(sorted(s.items(), key=lambda kv: kv[0])))
+    if key not in _CACHE:
+        if len(_CACHE) > 16:
+            _CACHE.clear()
+        rgba = np.asarray(bars(job, s))
+        _CACHE[key] = (rgba[:, :, 2::-1].astype(np.float32), rgba[:, :, 3:4].astype(np.float32) / 255)
+    bgr, al = _CACHE[key]
+    return np.clip(out.astype(np.float32) * (1 - al) + bgr * al, 0, 255).astype(np.uint8)

@@ -1,5 +1,5 @@
 // Robot stats (one match, six robots) and team comparison (one team, every match it played).
-import { SLOTS, PERIODS, PERIOD_LABEL, scoutRow, summaryRow, fuelRows, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum, fuelMethod, gradeTip, fuelCaveat } from "./data.js";
+import { SLOTS, periodsOf, PERIOD_LABEL, scoutRow, summaryRow, fuelRows, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum, fuelMethod, gradeTip, fuelCaveat } from "./data.js";
 import { STYLE, slotColor, allianceColor, fieldTransform, drawField, withAlpha } from "./draw.js";
 import { shapeSvg } from "./playback.js";
 import { teamLink, nickSpan, matchLink } from "./tba.js";
@@ -24,7 +24,7 @@ function fuelChart(meta, s, ymax) {
   const by = fuelByPeriod(meta, s);
   if (!Object.keys(by).length) return `<p class="dim small">No fuel estimate for this match.</p>`;
   const W = 440, H = 150, l = 26, r = 6, t = 12, b = 30, pw = W - l - r, ph = H - t - b;
-  const n = PERIODS.length, slot = pw / n, bw = Math.max(6, slot - 8);
+  const PERIODS = periodsOf(meta), n = PERIODS.length, slot = pw / n, bw = Math.max(6, slot - 8);
   const Y = (v) => t + ph - (v / ymax) * ph;
   const step = ymax > 150 ? 50 : ymax > 60 ? 20 : ymax > 25 ? 10 : 5;
   const al = meta.robots[s].alliance, hub = (meta.hub_active_by_period || {})[al] || {};
@@ -250,6 +250,7 @@ export function scoutingTable(meta) {
 function periodTable(meta) {
   const rf = meta.tables.robot_fuel || [];
   if (!rf.length) return "";
+  const PERIODS = periodsOf(meta);
   return `<table class="data"><thead><tr><th>Team</th>${PERIODS.map((p) => `<th class="n">${PERIOD_LABEL[p]}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>
     ${SLOTS.map((s) => {
       if (isAbsent(meta, s)) return `<tr class="absent"><td><b>${teamHtml(meta, s, (t) => teamLink(t, meta.event_key))}</b></td><td colspan="${PERIODS.length + 1}" class="dim">did not play</td></tr>`;

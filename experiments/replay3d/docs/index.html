@@ -459,7 +459,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <li>Each robot's position, frame by frame. A faded robot is at an estimated (coasted) position.</li>
         <li>Each detected launch: who, when, the fitted launch and landing points, and the pipeline's target class. The software does not see every launch.</li>
         <li>Launch bursts per robot.</li>
-        <li>The score bar: clock, phase, shifts, scores, fuel counts, which hub counts. Each counted fuel flashes its hub.</li>
+        <li>The score bar: clock, phase, shifts, scores, fuel counts, which hub counts. Each counted fuel flashes its hub. From the match's last frame on, it shows the match's final scores and fuel from the site's <code>meta.final</code>, as the match page does; where the broadcast's bar froze before the buzzer, it then reads 0:00, end game, both hubs counting.</li>
         <li>Bumper contacts, shown as white rings. They are found from the measured positions: two robots' centres closer than one generic bumper width plus 1.2 in, closing faster than 1 ft/s (0.3 m/s), at most once a second per pair.</li>
         <li>Each robot's fuel estimate (with low and high bounds), from the pipeline's fuel stage.</li>
       </ul>

@@ -27,16 +27,19 @@ SUB = 40                    # physics steps per video frame
 
 
 def floor_height(x, y):
-    """Height of the surface a tyre stands on at field point (x, y), metres: the four bumps, 0 elsewhere."""
+    """Height of the surface a tyre stands on at field point (x, y), metres: the four bumps, 0 elsewhere.
+    The ramp faces are field_model's (FM.bump_ramp, the shape drawn and the CAD's), the same surface the fuel rolls on
+    (FM.ball_rest_height); two things differ, for tyres only: the 0.61 in step at the foot is rounded off over the
+    length a 2 in wheel needs to climb it, and the ramp runs on under the hub (below)."""
     x, y = np.asarray(x, float), np.asarray(y, float)
-    half = FM.BUMP_D / 2
-    lip = FM.BUMP_PEAK - half * np.tan(np.radians(FM.BUMP_RAMP_DEG))
+    half = FM.BUMP_HALF
+    lip = FM.BUMP_LIP
     dx = np.minimum(np.abs(x - FM.HX), np.abs(x - (FM.L - FM.HX)))
     dy = np.abs(y - FM.CY)
     # The ramp is taken to run on under the hub: a track that overlaps the hub (the pipeline places a raised robot
     # too far from the camera) then keeps the robot level across the ramp instead of dropping one side to the floor.
     in_y = dy <= FM.HUB / 2 + FM.BUMP_W
-    ramp = lip + (FM.BUMP_PEAK - lip) * (1 - dx / half)
+    ramp = FM.bump_ramp(dx)
     run = np.sqrt(max(2 * WHEEL_R * lip - lip * lip, 1e-9))          # a tyre starts to lift this far before the step
     foot = lip * np.clip(1 - (dx - half) / run, 0, 1)
     return np.where(in_y, np.where(dx <= half, ramp, foot), 0.0)
@@ -83,6 +86,12 @@ def ride(x, y, yaw, fps, frame, i0=0, i1=None):
         s = s + v * dt
 
     h_prev = heights(x[i0], y[i0], yw[i0])
+    if np.any(h_prev > 0):
+        # Starting on a bump: set the robot down on the surface (tilted to its tyres, lowest part just touching)
+        # instead of at flat-floor height inside the bump, where the tyre springs launched it, sometimes end over end.
+        tf, tr = h_prev[0] + h_prev[1] - h_prev[2] - h_prev[3], h_prev[0] + h_prev[2] - h_prev[1] - h_prev[3]
+        s[1], s[2] = np.arcsin(np.clip(tf / (4 * a), -0.5, 0.5)), np.arcsin(np.clip(tr / (4 * b), -0.5, 0.5))
+        s[0] = np.max(h_prev - (pts[:, 0] * np.sin(s[1]) + pts[:, 1] * np.sin(s[2]) + clear)) - sag
     for _ in range(int(fps * SUB)):                                  # a second to settle where it starts
         step(h_prev, 0.0)
     for i in range(i0, i1 + 1):

@@ -8,11 +8,25 @@ spread of values, or takes frames from a finished video, reads them with that re
     uv run python experiments/synthetic/bar_check.py                         # every digit in every cell, drawn fresh
     uv run python experiments/synthetic/bar_check.py --job <job folder> --step 10       # the job's own values, through H.264
     uv run python experiments/synthetic/bar_check.py --job <job folder> --video <final/broadcast.mp4> --step 30
+    uv run python experiments/synthetic/bar_check.py --job <job folder> --stills <render folder>/final   # full_<i>.png stills
+        [--fill-clock]       check against the clock finish.py --fill-clock draws (taken by itself when the video's
+                             folder has a truth.json that records it)
+
+With a job it also checks the clock the bar shows: a clock standing still inside auto or teleop for more than 2 s, as
+when the real match's bar reading stops early, is reported as CLOCK HELD even though the reader reads the held value
+right; and how many frames are more than 1 s off the match's own events (auto and teleop counting down over each
+period's length in the video), which also counts a cut or jump in the real recording.
+
+A job with another broadcast layout (job["layout"], broadcast.LAYOUTS) is read the way the pipeline reads that
+broadcast: each frame first goes through frc_vision_scout.layout.normalise with the layout's pipeline setting (the
+championship's bar at the top, blue on the left). A playoff bar's team cells hold the alliances' names, which the
+pipeline does not read: its team numbers are not checked.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -25,6 +39,19 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import broadcast as BC  # noqa: E402
 from frc_vision_scout.overlay import REGIONS, REJECT_DIST, TEAM_SLOTS, GlyphClassifier, read_frame_values, read_teams  # noqa: E402
+
+def canonical(fr: np.ndarray, job: dict) -> np.ndarray:
+    """The frame as the pipeline's reader sees it: a layout other than Ontario's normalised as the pipeline does."""
+    if not job.get("layout"):
+        return fr
+    from frc_vision_scout import layout as LY
+    return LY.normalise(fr, LY.spec_from(BC.LAYOUTS[job["layout"]]["pipeline"]))
+
+
+def teams_read(job: dict) -> bool:
+    return not (job.get("layout") and BC.LAYOUTS[job["layout"]]["bar"].get("style") == "playoff"
+                and (job.get("overlay") or {}).get("alliance_names"))
+
 
 CELLS = ("red_score", "blue_score", "timer_s", "shift_num", "shift_total", "shift_timer_s", "red_fuel", "red_fuel_target",
          "blue_fuel", "blue_fuel_target")
@@ -100,9 +127,18 @@ def drawn(jpeg: int | None) -> None:
     print(f"  team numbers: {teams_ok} of {teams_n} right")
 
 
-def encoded(job_dir: Path, step: int, out: Path) -> None:
-    """The bar for every step-th frame of the job, over a noisy picture, encoded the way finish.py encodes (libx264, crf 23)."""
+def load_job(job_dir: Path, extend: bool) -> dict:
     job = json.loads((job_dir / "job.json").read_text())
+    if extend:
+        import clock_fill as CF
+        rec = CF.fill(job) or {}
+        print(f"--fill-clock: {len(rec.get('gaps', []))} gaps, {rec.get('frames_changed', 0)} frames filled; shift: {rec.get('shift')}")
+    return job
+
+
+def encoded(job_dir: Path, step: int, out: Path, extend: bool = False) -> None:
+    """The bar for every step-th frame of the job, over a noisy picture, encoded the way finish.py encodes (libx264, crf 23)."""
+    job = load_job(job_dir, extend)
     rng = np.random.default_rng(2)
     pr = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{BC.W}x{BC.H}", "-framerate", "30",
                            "-i", "-", "-c:v", "libx264", "-crf", "23", "-pix_fmt", "yuv420p", str(out)], stdin=subprocess.PIPE)
@@ -116,8 +152,14 @@ def encoded(job_dir: Path, step: int, out: Path) -> None:
     from_video(job_dir, out, 1, frames=job["source_frames"][::step], job=job)
 
 
-def from_video(job_dir: Path, video: Path, step: int, frames=None, job=None) -> None:
-    job = job or json.loads((job_dir / "job.json").read_text())
+def from_video(job_dir: Path, video: Path, step: int, frames=None, job=None, extend: bool = False) -> None:
+    if job is None:
+        tp = video.parent / "truth.json"
+        if not extend and tp.exists() and '"bar_clock"' in tp.read_text():
+            print(f"{tp} records finish.py --fill-clock: checking against the filled clock")
+            extend = True
+        job = load_job(job_dir, extend)
+    checked = []
     clf = GlyphClassifier()
     tally, wrong, teams_ok, teams_n = {}, [], 0, 0
     frames = frames or job["source_frames"]
@@ -129,16 +171,88 @@ def from_video(job_dir: Path, video: Path, step: int, frames=None, job=None) -> 
             break
         if i % step == 0:
             s = BC.state(job, frames[i])
+            checked.append((frames[i], s["timer_s"]))
+            fr = canonical(fr, job)
             compare(read_frame_values(fr, clf), s, tally, wrong, i)
             distances(fr, clf)
-            got = read_teams(fr, clf)
+            got = read_teams(fr, clf) if teams_read(job) else {"red": [], "blue": []}
             for al in ("red", "blue"):
                 for want, g in zip((job["overlay"].get("teams") or {}).get(al, []), got[al]):
                     teams_n += 1
                     teams_ok += int(g is not None and int(g) == int(want))
         i += 1
-    report(tally, wrong, f"{video.name}, every {step}th of {i} frames")
-    print(f"  team numbers: {teams_ok} of {teams_n} right")
+    report(tally, wrong, f"{video.name}, every {step}th of {i} frames" + (f", layout {job['layout']}" if job.get("layout") else ""))
+    print(f"  team numbers: {teams_ok} of {teams_n} right" if teams_read(job) else
+          "  team numbers: not read (a playoff bar: the team cells hold the alliances' names, the pipeline reads none)")
+    clock_report(job, checked)
+
+
+def from_stills(job_dir: Path, folder: Path) -> None:
+    """The finished stills (full_<i>.png, i the job's frame index), each read as the pipeline reads a frame."""
+    job = load_job(job_dir, False)
+    clf = GlyphClassifier()
+    tally, wrong, teams_ok, teams_n = {}, [], 0, 0
+    for p in sorted(folder.glob("full_[0-9]*.png")):
+        i = int(p.stem.split("_")[1])
+        s = BC.state(job, job["source_frames"][i])
+        fr = canonical(cv2.imread(str(p)), job)
+        read = read_frame_values(fr, clf)
+        compare(read, s, tally, wrong, i)
+        distances(fr, clf)
+        got = read_teams(fr, clf) if teams_read(job) else {"red": [], "blue": []}
+        for al in ("red", "blue"):
+            for want, g in zip((job["overlay"].get("teams") or {}).get(al, []), got[al]):
+                teams_n += 1
+                teams_ok += int(g is not None and int(g) == int(want))
+        print(f"  {p.name}: " + ", ".join(f"{k} {read.get(k)} (drawn {s.get(k)})" for k in CELLS if s.get(k) is not None)
+              + (f"; teams {got}" if teams_read(job) else ""))
+    report(tally, wrong, f"{folder}, {len(list(folder.glob('full_[0-9]*.png')))} stills" + (f", layout {job['layout']}" if job.get("layout") else ""))
+    print(f"  team numbers: {teams_ok} of {teams_n} right" if teams_read(job) else
+          "  team numbers: not read (a playoff bar: the team cells hold the alliances' names, the pipeline reads none)")
+
+
+def events_clock(job: dict, f: int):
+    """The clock the match's events say at source frame f: auto counts 0:20 and teleop 2:20 down from the period's start
+    to its end, spread over the period's length in this video (a real match's clock can run a few percent off the
+    video's frames: McMaster qm47's teleop is 142.5 s of video for 140 s on the clock); None between."""
+    ev = (job.get("overlay") or {}).get("events") or {}
+    if not ev:
+        return None
+    for a, b, top in ((ev["match_start"], ev["auto_end"], 20), (ev["teleop_start"], ev["match_end"], 140)):
+        if a <= f <= b and b > a:
+            return min(max(math.ceil(top * (b - f) / (b - a)), 0), top)
+    return None
+
+
+def clock_report(job: dict, checked: list) -> None:
+    """checked: (source frame, clock the bar shows). Frames more than a second off the events' clock, and the longest run."""
+    off = [(f, t, events_clock(job, f)) for f, t in checked]
+    off = [(f, t, e) for f, t, e in off if e is not None]
+    bad = [f for f, t, e in off if t is None or abs(int(t) - e) > 1]
+    runs, cur = [], []
+    for f, t, e in off:
+        if t is None or abs(int(t) - e) > 1:
+            cur.append(f)
+        elif cur:
+            runs.append(cur); cur = []
+    if cur:
+        runs.append(cur)
+    longest = max(runs, key=lambda r: r[-1] - r[0]) if runs else None
+    fps = float(job["fps"])
+    print(f"  clock against the match's events: {len(bad)} of {len(off)} checked frames more than 1 s off"
+          + (f"; longest stretch source frames {longest[0]}-{longest[-1]} ({(longest[-1] - longest[0]) / fps:.0f} s)"
+             f" (a cut or jump in the real recording also shows here)" if bad else ""))
+    # the verdict: the clock standing still inside auto or teleop for more than 2 s (it changes every second)
+    hold, start, prev = (0, None, None), None, None
+    for f, t, e in off:
+        if prev is not None and t is not None and t == prev[1] and f - prev[0] <= 2 * fps:
+            if f - start > hold[0]:
+                hold = (f - start, start, f)
+        else:
+            start = f
+        prev = (f, t)
+    print(f"  clock standing still inside auto or teleop: longest {hold[0] / fps:.1f} s"
+          + (f" at source frames {hold[1]}-{hold[2]} -- CLOCK HELD" if hold[0] > 2 * fps else " (none over 2 s)"))
 
 
 def report(tally: dict, wrong: list, title: str) -> None:
@@ -155,13 +269,18 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--job")
     ap.add_argument("--video")
+    ap.add_argument("--stills", help="a final folder of full_<i>.png stills, read one by one")
     ap.add_argument("--step", type=int, default=30)
     ap.add_argument("--jpeg", type=int, default=0, help="for drawn frames: also pass them through a JPEG of this quality")
+    ap.add_argument("--fill-clock", "--extend-clock", dest="extend_clock", action="store_true",
+                    help="the clock as finish.py --fill-clock draws it")
     a = ap.parse_args()
-    if a.video:
-        from_video(Path(a.job), Path(a.video), a.step)
+    if a.stills:
+        from_stills(Path(a.job), Path(a.stills))
+    elif a.video:
+        from_video(Path(a.job), Path(a.video), a.step, extend=a.extend_clock)
     elif a.job:
         with tempfile.TemporaryDirectory() as td:
-            encoded(Path(a.job), a.step, Path(td) / "bars.mp4")
+            encoded(Path(a.job), a.step, Path(td) / "bars.mp4", a.extend_clock)
     else:
         drawn(a.jpeg or None)

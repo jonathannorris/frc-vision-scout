@@ -196,6 +196,41 @@ def normalise(frame: np.ndarray, spec: Spec) -> np.ndarray:
     return out
 
 
+# ---------------------------------------------------------------------------- rows above the field window
+# Experiment 68 (19 Dec 2026): the championship camera ("cmp2026") is low and close, so a ball arc leaves the top of the
+# 540-row field window after about 11 frames on Einstein (median; 64 on Daly) and most of the arc is drawn in rows
+# 0-159 of the frame, over the stands. Only the launch finder reads those rows, and only when its setting is on
+# (shots_detect.above_window_rows, FRC_SHOTS_ABOVE_WINDOW); every other stage keeps the canonical frame. Blob pixels
+# from these rows keep the canonical convention: row v < 0 is |v| rows above the window's top row.
+# Score-bar graphics drawn over those rows, in frame pixels, blacked out before the yellow mask (measured on real
+# 2026cmptx_sf5m1, 2026hop_qm21 and 2026mil_qm40 frames, a few px of margin): the centre bar with the title row, the
+# Einstein alliance-name logos and team row, the shift box, the two fuel counters with their icons and the two hub
+# arrows (yellow when lit). Only bar styles listed here get rows above the window.
+ABOVE_MASKS = {
+    "small_top": [(444, 8, 1476, 170), (376, 56, 1542, 134), (28, 60, 238, 120), (1682, 60, 1892, 120),
+                  (294, 60, 356, 120), (1564, 60, 1626, 120)],
+}
+
+
+def above_rows(spec: Spec) -> int:
+    """Rows of camera picture above the field window that the launch finder may read: field_y0 for a layout whose bar
+    style has measured masks (ABOVE_MASKS), else 0."""
+    return int(spec.field_y0) if (spec.field_y0 > 0 and spec.bar in ABOVE_MASKS) else 0
+
+
+def above_strip(frame: np.ndarray, spec: Spec, rows: int) -> np.ndarray:
+    """Frame rows field_y0 - rows .. field_y0 - 1 (the picture just above the field window), with the score-bar
+    rectangles of ABOVE_MASKS blacked out. Row i of the strip is canonical row i - rows."""
+    y0 = spec.field_y0
+    a = y0 - rows
+    out = frame[a:y0].copy()
+    for x0, r0, x1, r1 in ABOVE_MASKS.get(spec.bar, ()):
+        r0, r1 = max(r0, a), min(r1, y0)
+        if r0 < r1:
+            out[r0 - a:r1 - a, x0:x1] = 0
+    return out
+
+
 # ---------------------------------------------------------------------------- recognising a layout (batch precheck)
 def field_window_ncc(gray: np.ndarray, ref: np.ndarray, y0: int) -> float:
     """Normalised cross-correlation of rows y0..y0+539 of a grey frame with a 540-row grey reference."""

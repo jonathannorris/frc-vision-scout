@@ -350,6 +350,35 @@ is collected with a 45% chance. The exact position of every ball in every frame 
 invented physics tuned by eye: bumps and trenches do not stop a ball, scored fuel does not come back out of the hub,
 and the simulated block breaks up less than the real one did.
 
+**Fuel on the bumps (19 December 2026, the default from then on).** Up to then a floor ball's centre always sat one
+radius above the carpet, also on a bump, so a ball resting on or crossing a bump was drawn sunk into it, by up to the
+whole 6.56 in peak: 71,787 ball-frames of `ham_qm47_v3` and 68,090 of `dal_qm45_v4` (median 3.0 and 3.9 in deep). Now
+`field_model.py` holds one bump surface (`bump_surface`, `bump_ramp`, and `ball_rest_height` for the centre of a ball
+lying on it, including the ridge, the 0.61 in lip and the bump's ends); `ride_sim.py` uses the same numbers for the
+robots, and differs only in rounding the lip for a tyre. `fuel_sim.py` rolls a ball over that surface: it is pushed
+down the 15 degree faces (5/7 g sin 15 for a rolling ball), cannot rest on a face or balance on the ridge, loses
+speed at the lip, and needs about 7 ft/s to get over a bump from the carpet; slower balls climb and roll back.
+`shot_sim.py` bounces landing balls off the faces with the faces' normal and hands a ball to `fuel_sim.py` when it lies
+on a face. The ball tracks in `job.json`, `truth3d.json` and `floor_fuel.npz` now carry the centre's height.
+`build_job.py --fuel-floor flat` gives the old behaviour back byte for byte (checked on the Daly job, every file);
+`--fuel-seed` re-deals only the fuel's chance (collection draws), a yardstick for how much scoring moves by chance.
+`ball_cut_check.py` measures every drawn ball against the bump, robots' bumpers and the field CAD. Notes, numbers and
+before/after pictures: `data/work/synth_20261212/bump_balls_20261219/NOTES.md`.
+
+**Fuel against the field's other parts (19 December 2026, `--fuel-floor field`, the default from then on).** The CAD
+check then found balls drawn inside the trench bases (a closed sheet-metal box on the carpet, 12 in wide, its roof 8.5
+to 19.8 in high; the bump's frame runs under it), the depots (a U of 3 x 1 in tube, top 1.12 in) and the tower base
+plates (0.20 in plate, 0.275 in rims and angle flanges, the uprights with their gussets). `field_model.py` now holds
+those parts as measured from FIRST's CAD (`trench_bases`, `ball_steps`, `ball_walls`, `flight_solids`,
+`FieldSurface`); `contact_sim.py` takes its trench-base rectangles from there too, so robots are unchanged. A floor ball
+stops against a trench base, an upright, the tower's lower plastic and the outpost panel; it rolls onto a depot tube
+or the tower plate only if fast enough (a 1.12 in step keeps 73 % of the speed, about 3 ft/s is needed to climb it;
+the 0.2 in plate needs about 1.5 ft/s), rests on them at the right height, and rolls back off a tube's edge. Flights
+bounce off the trench base's sloped roof, its riser, arm and tag mount, and the tower uprights. A ball resting
+against a hub's side is now handed to the floor (before it could stay a flight there for good). `--fuel-floor bumps`
+rebuilds a job made between the two changes byte for byte, `--fuel-floor flat` one made before both; `job.json` and
+`truth3d.json` record the mode as `fuel_floor`.
+
 ### Cycles on the PC's AMD card: working
 
 Asked for by the owner. AMD's HIP runtime now sits in the PC's home folder and stock Blender 4.5.9 uses it. No
@@ -942,6 +971,33 @@ aiming scatter, shot or pass, outcome, the frame it scored, whether the hub coun
 off) and the totals per robot and per alliance, and the bar's values. `truth_pack.py` puts it beside a compact
 `positions_truth.json` (every robot's place, heading, speed and visible pixels in every frame) for handing over.
 
+**The bar's clock where the real reading has gaps (18 December 2026).** The bar's values are the pipeline's read of the
+real match's bar, each holding until the next; where the reader got nothing, the clock stood still (Waterloo qm10 at
+0:53 for its last 53 s, McMaster qm47 for 12-14 s three times and its last 3 s). `finish.py --fill-clock` fills such
+gaps by `clock_fill.py` (count down from the reading before, back up from the reading after, never rising within a
+period; the shift counter, its countdown and the arrows by the shift rule where the match's readings follow it).
+`truth.json` then carries `render.bar_clock`, and `truth_pack.py` puts it in both handed-over files as `bar_clock`:
+which stretches were filled rather than read, and the clock, shift and arrow values the bar shows. `bar_check.py` with
+a job now also reports the drawn clock standing still inside auto or teleop for more than 2 s (CLOCK HELD), and how
+far it is off the match's events (a real recording's cut also shows there: Windsor qm11 and qm61 jump from 0:12 and
+0:09 to 0:00, Toronto f1m1 from 0:02). The scene's own
+timer digits (on the field's displays) come from the match's events, not from this read, and never stood still.
+
+**Which hub is active where the export lacks a shift change (18 December 2026).** The hubs' lights, the robots'
+shooting (a robot shoots only at its own lit hub) and whether a ball counts follow the export's `shift_changes` and
+`hub_active_by_period` (`build_job.hub_lit_fn`). Waterloo qm10's export has no shift 6 (the bar's reading stopped at
+0:53), so red stayed dark from 0:30 to the end: no red robot shot, and the 14 red human-player balls that went in did
+not count, while the filled bar showed both arrows on. McMaster qm2 and qm47's bar has arrows but no shift counter, so
+their exports have no shift changes at all, and both hubs stayed lit through teleop while the bar's arrows alternated.
+`build_job.py` now places a missing change by `clock_fill.fill_hub_schedule`: where the bar, its clock filled, changes
+shift (at the arrows' swap when within 1.5 s, else where the clock reaches 2:10, 1:45, 1:20, 0:55, 0:30), with the
+active hub from the export's alternation, else the bar's arrows, and both in shifts 1 and 6; the job's
+`overlay.hub_schedule_fill` and `scoring_truth.json`'s `hub_schedule_fill` list what was placed. For a bar with arrows
+but no shift counter, `clock_fill.fill` now also swaps the arrows at the clock's shift boundaries inside a filled
+stretch, when the match's own swaps fall on them. All 27 matches of batch24 and batch24b: the 24 with shifts 1-6 are
+untouched (job files byte-identical); for Waterloo qm10 and McMaster qm2 and qm47 the lights and the bar's arrows then
+agree on every teleop frame. Jobs built before this keep the old schedule until rebuilt.
+
 **The fifth job, `cmp2_qm75_v5`** (the same match, camera and frames as the fourth render; built in 125 s; job file
 115 MB, 2,618 objects):
 
@@ -1175,6 +1231,153 @@ Two things went wrong and were put right:
 
 Assembly on the Mac took 37 to 43 minutes a match when nothing else was reading the NAS.
 
+### Batch of 18 December: one simulated match per event
+
+The owner asked for up to 24 simulated matches. 24 jobs were built, ranked so that each stored event camera gets one
+match first (plan and build record: `data/work/synth_20261212/batch24/PLAN.md`; jobs on the NAS under
+`synthetic_20261212/batch24_jobs/`). Whole matches were rendered on rented RTX 4090s with the recipe of 14 December
+(four parts at once, Baku 0.5.1, OptiX, 8 samples, two-thirds size, both hub views). Measured cost: $1.37 to $1.50 a
+match ($1.37 on average from Vast's own charge lines for a wave of five; $4.47 of credit for a wave of three, about
+$1.49 each), rent, disk and traffic included. Each finished pass of pictures came home as one tar in four pieces,
+md5-checked on the NAS, and was unpacked with every picture checked against the machine's list. Finishing ran on the
+Mac's external disk with `finish.py --workers 4`, about 4.5 minutes a match.
+
+Published, all ten (all four videos of each on the share bucket and in `VIDEOS.md`):
+
+| Job | Match, camera | Frames | Robot shots | Scored | Missed | Passes | Human-player throws (into a hub) | Render, scene build included |
+|---|---|---|---|---|---|---|---|---|
+| `bar_qm46_v1` | 2026onbar_qm46, Barrie (side-on), arena backdrop | 4,937 | 788 | 478 | 310 | 0 | 112 (83) | 2 h 45 min |
+| `tor_qm48_v1` | 2026ontor_qm48, Toronto (closer, side-on), arena backdrop | 4,938 | 733 | 419 | 314 | 58 | 48 (42) | 2 h 35 min |
+| `ham_qm47_v3` | 2026onham_qm47, McMaster (side-on, high), gym; render 2 | 5,000 | 648 | 426 | 222 | 170 | 30 (19) | 43 min |
+| `wel_qm7_v1` | 2026onwel_qm7, Welland (side-on, from further back), arena backdrop | 4,944 | 681 | 375 | 306 | 72 | 78 (55) | 2 h 24 min |
+| `cmp2_qm3_v1` | 2026oncmp2_qm3, championship division 2 (high, side-on), the hall's own arena | 4,935 | 726 | 401 | 325 | 95 | 20 (2) | 2 h 22 min |
+| `win_qm61_v1` | 2026onwin_qm61, Windsor (high, side-on), arena backdrop; ends at 0:09 | 4,688 | 645 | 394 | 251 | 107 | 45 (42) | 2 h 31 min |
+| `cmp1_qm60_v1` | 2026oncmp1_qm60, championship division 1 (high, side-on), the hall's own arena | 4,922 | 828 | 567 | 261 | 51 | 52 (30) | 2 h 31 min |
+| `nob_qm2_v3` | 2026onnob_qm2, North Bay (from the red end), gym | 4,928 | 597 | 416 | 181 | 11 | 30 (15) | 51 min |
+| `cmp_f1m1_v1` | 2026oncmp_f1m1, championship final 1 match 1 (high, side-on), the hall's own arena | 4,923 | 662 | 413 | 249 | 138 | 14 (9) | 2 h 27 min |
+| `wat_qm10_v2` | 2026onwat_qm10, Waterloo (high, side-on), gym; render 2; clock filled for the last 53 s | 4,933 | 746 | 496 | 250 | 0 | 80 (55) | 49 min |
+
+Checked by Claude: the bar read by `bar_check.py` every 10th frame with every cell right (494 of 494 for Barrie and
+Toronto, 500 of 500 for McMaster, 495 of 495 for Welland, 494 of 494 for championship division 2, 469 of 469 for
+Windsor, 493 of 493 for division 1, North Bay and the final, 494 of 494 for Waterloo; team numbers all right); all
+four videos of a match have the same frame count at 30 frames a second; eight frames of each broadcast video looked at
+(and the first 40 frames of North Bay and division 1), and its clock read once a second. Known limits: Barrie, Toronto
+and Welland use the arena backdrop, though their real venues look different; every hub view uses the Ontario
+championship's hub-camera fit (its own only for division 2); Windsor's real recording stops with 0:09 on the clock, so
+its simulated match ends there too (2 min 36 s; the bar holds 0:09 for its last 14 frames), a short recording, not a
+clock fault; robots that begin the match on a bump can jolt in the first second (in Barrie, Welland, Windsor and
+division 1 the pose data shows at most 7.5 in of lift and 20 degrees of tilt, the robots staying on their wheels;
+nothing of it was seen in division 1's frames 0, 10, 20 and 30); North Bay qualification 2 is published as render 2
+(`nob_qm2_v3`, rendered with the fix in `ride_sim.py`, 51 min with the 18 December recipe): red robot 8884 starts on
+its wheels on the red bump and drives off it, on the flat floor from frame 20, as seen in frames 0, 10, 20 and 40;
+render 1 (`nob_qm2_v2`, rendered before the fix) stays listed as the earlier version and keeps the fault, the robot
+starting inside the bump, so it begins upside down in the air, tumbles about 12 ft toward the middle for 0.9 s past
+the side of the red hub (never through it), lands on its wheels on open floor and is settled from frame 39 (1.3 s),
+with its truth recording that motion as rendered; like every published match, North Bay's render 2 still shows black
+balls in about one picture in seven (it was rendered without `vis_tick`); the plans of Barrie and Waterloo have no
+passes; division 1's blue fuel counter ends a little over its target (371 / 360); Barrie's blue fuel counter runs past
+its target (194 / 100 at 0:25) because the target changes when the real match's did, and Waterloo's red counter
+likewise (199 / 100 at the end, its real target turning to 360 only after the video ends); McMaster's bar has no shift
+counter (the real export had none). Clock fill: where the real match's export has no clock reading (Waterloo's last
+53 s; McMaster's four stretches of 14.2 s, 12.8 s, 12.3 s and the last 3 s) the bar's clock, and at Waterloo the shift
+counter and arrows, are filled by `clock_fill.py` rather than read, and the truth files list the filled stretches;
+both clocks, read once a second, count down with no hold over 1.3 s outside the pause before the driver period and no
+upward jump. Waterloo and McMaster are published as render 2 (`wat_qm10_v2`, `ham_qm47_v3`, rendered again on 18
+December with the hub shift-change repair, the bump-start fix and without the black-ball fault): the hubs now go dark
+and lit in turn to the end of the match (Waterloo's render 1 left the red hub dark from the last shift change to the
+end, so its red robots stopped shooting, 286 red robot shots against 347 now; McMaster's earlier versions never had a
+dark hub), and the black balls are gone (896 and 752 frames before, none now by the same scan). The earlier versions
+stay listed in `VIDEOS.md`: Waterloo render 1, McMaster render 1b (clock filled) and render 1 (with the clock gaps).
+Render 2's times in the table are one part's render, four parts at once. Not checked: the pipeline end to end on these
+matches, `score.py`, and the hub views (still no bumper reads).
+
+### A faster render recipe, and the cause of the black balls (18 December)
+
+The owner asked for the render to be made cheaper before rendering a match for every event. Trials on a rented RTX
+4090 (records: `data/work/synth_20261212/batch24/opt/OPT.md`) found three changes that leave the pictures as they
+were, all options that are off unless asked for:
+
+- **Build once.** Each of the four parts used to build the scene itself, about 19 to 21 minutes each. With
+  `bulk_keys` the keys of an object are written a whole curve at a time (the same curves, about 1.1 million keys),
+  the scene builds in about 80 s, is saved, and every part opens it in about a second (`ONCE=1` in
+  `vast/start_parts.sh`).
+- **Parts that share the card.** Baku's sessions took turns on the card. With CUDA MPS started first (`MPS=1`) they
+  work at the same time: 2.3 to 2.9 times the speed.
+- **Six parts** instead of four (the third argument of `start_parts.sh`); 21.8 of 24.6 GB of card memory at the peak.
+
+Proved on one whole match: North Bay qualification 2 rebuilt with the start fix as `nob_qm2_v3` (4,928 frames, picture,
+mask and both hub views, 8 samples, two-thirds size, OptiX). From the start of the build to the last picture 51.3
+minutes, 0.61 s of wall time per match frame, the machine rented for 54.9 minutes, about $0.62 for the match ($0.44
+rent and disk, $0.18 for 14.8 GB of traffic out), against about 2 h 25 min and $1.37 with the recipe of 14 December.
+Against `nob_qm2_v2`: the thrown robot is fixed (frames 0 to 60 differ; the red robot tops out 5.4 in up and 20.7
+degrees over while driving off the bump); from frame 60 on 4,653 of 4,868 masks are identical and the rest differ by
+edge pixels of one blue robot (to frame 730) and the last two frames; `bar_check.py` every 10th frame: every reading
+right, team numbers 2,958 of 2,958. Cheaper picture settings were also tried and save little (hub views at half size
+and 4 samples: 6%; the field at 52% size: 15%; 4 samples: 21%); leaving the hub views out would save about 25 minutes.
+
+**Black balls.** About one picture in seven of every whole match so far has a ball drawn black, sometimes half black
+or with a dark smear (the detector `blackball.py` finds 669 such frames in `nob_qm2_v2` and 666 in v3, and misses
+some behind clear panels). The mask is never wrong, only the picture. Cause, found in trials of 120 frames
+(`data/work/synth_20261212/batch24/wave3/blackball/`): with `order: 'sequence'` Cycles keeps the scene on the card
+between frames, and on frames where only positions change that kept scene goes wrong for single balls. Frames on
+which some object is shown or hidden, and the first frame of a run, reload more of the scene and never have a black
+ball (0 of 669 hits fall on the 1,018 such frames; about 140 would by chance). Ruled out: the saved scene, the
+denoiser, several parts sharing the card. Turning motion blur off or not keeping the scene (`seq_persistent: false`)
+both remove them, the first at the cost of the blur and the second at 1.9 times the time. The fix that costs nothing
+is `vis_tick: true`: a 0.1 mm speck 500 m under the floor, shown on every other frame, so something is shown or
+hidden on every frame. With it: 0 black-ball frames in two runs of the 120 frames (55 and 53 without), the two runs
+alike, masks identical to the match's on all 120, the hub views fixed too.
+
+Since confirmed on whole matches: waves 4 and 5 rendered four whole matches with `vis_tick` (Waterloo qualification 10
+and McMaster qualification 47 again, `wat_qm10_v2` and `ham_qm47_v3`; Daly qualification 45 and Einstein semifinal 5,
+`dal_qm45_v4` and `ein_sf5m1_v2`) and none has a real black ball. `blackball.py` still flags a few frames (1, 3, 6 and
+128); the crops looked at (all of the first three matches', 8 of Einstein's 128) show shadowed ball edges against the
+wall, balls in a ramp slot, slots in the structures and a bumper shadow. Against 896 and 752 black-ball frames in the
+earlier Waterloo and McMaster renders. Matches published before wave 4 still have the fault.
+
+### Copying the real broadcast's layout (19 December)
+
+The owner's rule: a simulated match copies the screen layout of the real broadcast of its event ("Copy the real layout
+always"), starting with two matches of the 2026 Championship. `broadcast.py` holds named layout records (`ontario`,
+`cmp2026`, `cmp2026_einstein`), picked by event key in `build_job.py` (`--layout auto|<name>`). A job without a
+`layout` key is drawn by the old Ontario code, byte for byte as before: proved on re-finishes of two jobs and light
+re-builds of two more (records: `data/work/synth_20261212/champs_layout_20261218/NOTES.md`; code in commit 76128d3).
+
+The championship layout was measured on 8 real frames each of Daly qualification 45 and Einstein semifinal 5 match 1:
+
+- Field picture rows 0 to 702 of the 1920 x 1080 frame; the pipeline's 540-row window is rows 160 to 699 (Ontario's
+  is rows 0 to 539).
+- Bottom views: blue on the left, 935 x 334 at (0, 746); red on the right, 930 x 334 at (990, 746). Ontario has red
+  on the left, both 955 x 535 from row 545.
+- A stone strip in rows 703 to 745 and a pillar between the views; the banner at x 510 to 1408, rows 983 to 1056.
+- The small score bar 900 rows higher than Ontario's, blue on the left. Einstein has the playoff bar: alliance
+  names, team numbers in a row underneath, the bracket label, fuel counts only.
+- Stand-ins: the stone, pillar, arches and banner are flat colour; no logos, team icons, division icons or sponsor
+  marks. The field view shows the venue hall's wall and a thin crowd where the real one shows a dark, full arena.
+  Other divisions were not measured (assumed to match Daly).
+- Truth, `field_*.png` and tags stay in the 540-row window (`truth.json` records `window_y0` 160).
+
+Rendered on a rented RTX 4090, five parts at once (six ran out of card memory at 23.2 GB), with `vis_tick`. Daly:
+104 min 41 s from the start of the build to the last frame, 1.26 s of wall time per match frame; Einstein 96 min 19 s,
+1.16 s. About $1.15 a match against $0.60 to $0.66 for an Ontario match; the whole run $2.35. The cause is the field
+picture: rendered at 5.0 MP (Daly) and 4.3 MP (Einstein) against 1.6 MP for Ontario, and the time follows the pixels.
+Not tried: rendering only the rows that are shown, or a lower render percentage.
+
+| Job | Match, layout | Frames | Robot shots | Scored | Missed | Passes | Human-player throws (into a hub) | Render, build to last frame |
+|---|---|---|---|---|---|---|---|---|
+| `dal_qm45_v4` | 2026dal_qm45, Daly division, championship division layout | 4,984 | 775 | 544 | 231 | 73 | 59 (38) | 1 h 45 min |
+| `ein_sf5m1_v2` | 2026cmptx_sf5m1, Einstein semifinal 5 match 1, Einstein layout (playoff bar) | 4,989 | 638 | 464 | 174 | 190 | 1 (1) | 1 h 36 min |
+
+Checked by the render agent: `bar_check.py` every 10th frame with every value right (Daly team numbers 2,994 of 2,994;
+Einstein's team numbers are not read on the playoff bar), the clock never off by more than 1 s; the black-ball scan's
+6 hits (Daly) and 128 frames (Einstein), crops looked at (all 6, and 8 of the 128), none a real black ball; frames at
+five moments beside the real frames and the test stills. Start pose: Daly's R3 starts on the bump crest (2.6 in, 12.5
+degrees), all else flat. Checked by Claude when publishing: frame count and rate of all eight videos, the clock once a
+second over both matches (even, no hold or jump), six broadcast frames of each in the championship layout, nothing
+black or torn. The simulated scores run well below the real ones (Einstein's endgame 214 to 244 against the real 658
+to 573; Daly 331 to 258 against the real 290 to 383 at 0:04): the shot simulation, not the layout. All eight videos
+are on the share bucket and in `VIDEOS.md`.
+
 ### The recorded data drawn on a real match video (14 December)
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the provincial
@@ -1332,6 +1535,204 @@ python data_overlay.py --data <folder> --video <match.mp4> --launches --correcte
 ```
 
 The second line decodes the whole video, so it is run on the PC, not the Mac. It needs numpy, Pillow and ffmpeg only.
+
+### Bumper reader against visual matcher, drawn on the match video (18 December)
+
+The owner: "Basically I want video overlay comparisons between the bumper method and visual method". The main
+session's experiment 56 named the robots of 26 matches two ways from the same detections, camera fit and video:
+by the bumper-number reader, and by the new appearance ("visual") matcher. The 26 matches are team 610's 14 at the
+provincial championship and 12 Daly-division matches of the world Championship that had been flagged for an
+identity check. It kept both dashboard exports
+(`exp56_matcher_v2_20261218/out_bumper/dashboard/<match>/`, `out_visual/dashboard/<match>/` on the NAS) and listed
+218 stretches where the names differ (`tables/differences.csv`). A Claude agent judged each stretch from three
+stills: visual right 23, bumper right 6, could not tell 189. `data_overlay.py --compare` draws both namings in one
+video a match.
+
+**What the two exports hold** (checked by Claude on all 26):
+
+- The two exports share frames, detections and fps. They do not share tracks: each side's tracker joins tracks
+  round its own names, so a slot is a different stretch of robot on each side.
+  - 13.9% of paired robot-frames pair slots of different names.
+  - In qualification 85 the slot-to-team map itself differs.
+  - So boxes cannot be matched by slot.
+- The experiment's own comparison (`score56.py`) pairs robots per frame and alliance on field position: least total
+  distance, pairs over 0.75 m dropped. "Unnamed" counts as different. Runs of at least 15 frames on one bumper
+  slot, joined over gaps of up to 15, are the stretches. Their frame numbers are the export's.
+  - The same pairing on the exports' `x`, `y` gives all 824,513 rows of the experiment's 26 `pairs_*.csv.gz`, with
+    the same partners.
+  - The robot-seconds equal `agreement.csv`.
+- 3.8% of robot-frames on each side, always equal in number, have no partner within 0.75 m. They are mostly the same
+  robot placed apart by the two trackers (coasted positions), so they are drawn but not counted.
+- Unnamed robots occur only on the visual side (Daly qualification 25: B2 and B3 for most of the match).
+- **The Championship videos are 60 fps** (59.5 to 60). The pipeline read every second frame (`video_frame_step`,
+  derived because `match.json` does not set it), so export frame f is video frame 2f.
+  - The tool had no frame step until now: a Daly video would have been drawn with every mark at half speed.
+  - `--frame-step` (default: the pipeline's rule, 1 up to 45 fps, else round(fps / 30)) passes only frames 0, k,
+    2k, … to the drawing and writes the video at the analysis rate. Stills seek to frame k·f.
+  - Videos up to 45 fps go through exactly the old path. All Ontario videos are 30 fps.
+
+**What is drawn.** The bumper export is `--data` and the visual export is `--compare`.
+
+- A robot both name alike: the usual box, trail, label and marks.
+- A robot named differently: a magenta ring and a magenta label `B 4414 | V 8393  #3  1 ft/s`. `#3` is the listed
+  stretch; a difference shorter than a listed stretch gets no number.
+- No partner within 0.75 m: a grey "B only" tag, and the visual side's robot drawn light (thin dashed box, small
+  "V 8789").
+- Labels are drawn after all boxes, at the first free spot (above, below, sideways, further up).
+- A panel under the field view (from `meta.field_view`: y 546 at Ontario, 706 at Daly, so only the roof or the
+  wall-and-crowd part of the views below is covered). It holds:
+  - the legend;
+  - the robot-seconds named differently so far, of the match total;
+  - the listed stretches begun, of N;
+  - each active stretch (at most 4 at once here), with "Claude check: visual right (sure)" / "bumper right" /
+    "could not tell" / "not judged" and the agent's note.
+- Geometry, speeds and the shot and pass marks are the bumper export's. 1080p, crf 21, the broadcast's audio.
+
+With the old flags nothing changes: the committed and the new script drew qualification 75 frames 817, 1,566 and
+4,327 with no option, `--launches`, `--launches --table` and `--raw-boxes`. All 12 PNGs were byte-identical
+(checked by Claude on the PC).
+
+| Flag | What |
+|---|---|
+| `--compare <folder>` | The second export (visual matcher). `--data` is the first (bumper reader). Stills become JPEG `compare_<match>_<frame>.jpg` |
+| `--differences <csv>`, `--match <id>` | The experiment's stretches table; its rows for this match (default: the export's id), numbered by start frame |
+| `--frame-step <k>` | Every k-th video frame is an export frame; 0 (default) as the pipeline decides |
+
+```bash
+# on the PC, in ~/frc-synth/overlay_compare (copied from pc/): stills, then the batch under the lock folder
+./overlay_compare_stills.sh stills 2026oncmp2_qm53:2600 2026dal_qm81:2603,5040
+systemd-run --user --collect --unit=overlay-compare ~/frc-synth/overlay_compare/overlay_compare_lock_batch.sh \
+    ./overlay_compare_batch.sh overlay_compare_20261218 compare            # no match named: all of manifest.csv
+```
+
+**The 26 videos.** They were drawn on the home PC with the processor only. The batch ran under the shared lock folder
+from 08:42 to 09:08 on 18 December, and qualification 81 had been drawn as the sample earlier.
+
+- Drawing took 53 to 68 s a match, about a third of the match length. The Daly ones took longer (61 to 68 s) because
+  the decoder reads twice the frames.
+- Each video is copied to the NAS (`overlay_compare_20261218/compare_<match>_1080p.mp4`), checked by md5, and only then
+  removed from the PC.
+- Sizes: 106 to 133 MB at Ontario, 151 to 168 MB at Daly. In all, 3.6 GB.
+- All 26 are on the public share bucket as `overlay_<match>_compare_1080p.mp4`. They are listed in `VIDEOS.md` and on
+  the overlay page, whose table is built by `videos_html.py` from the new `VIDEOS.md` section.
+
+**Checked by Claude.** Each upload was read straight from the NAS, and a HEAD request on its public address answered
+200 with the file's byte length.
+
+On every video (ffprobe):
+
+- The frame count equals the export's.
+- 1920 x 1080.
+- The duration is within 0.1 s of the source video.
+- The sound is there (AAC; Opus for Ontario qualification 96, whose source is WebM).
+- The frame rate is 30 at Ontario. At Daly it is exactly half the source's own rate (30, 29.97, 29.84 or 29.74).
+
+Frames looked at in the finished videos:
+
+| Match | Frames | What was checked |
+|---|---|---|
+| Ontario qualification 41 | 3952 (#4, #5), 2112 | |
+| Ontario qualification 96 | 1097 (4 stretches at once), 2366 | |
+| Ontario qualification 13 | 1500 | |
+| Ontario playoff 9 | 5384 (#3, #5), 2254 | 5384 is after the match, on a crowd shot: the boxes are coasted positions there |
+| Daly qualification 25 | 700 | "V unnamed" beside "B only" |
+| Daly qualification 111 | 5259 (three stretches), 2196 | |
+| Daly qualification 38 | 2832 (#6, #7), 2300 | |
+
+In every frame looked at:
+
+- Labels sit at their robots.
+- The panel's counters match the frame.
+- Chips and notes read as `differences.csv` says.
+- The Daly frames land on the right broadcast clock.
+
+Nothing had to be redrawn.
+
+**What the data showed** (the experiment's numbers, recomputed here):
+
+- 218 listed stretches. Robot-seconds named differently, of all paired robot-seconds: 1,564 of 15,161 (10.3%) at
+  Ontario, 748 of 12,345 (6.1%) in the Daly matches.
+- The Claude agent judged visual right 23 times, bumper right 6, and could not tell 189. The agent's notes
+  on the "could not tell" stretches looked at here name no legible bumper digits (far or blurred robots, a box on a
+  person or on empty floor, crowd shots after the match). The 189 were not all read.
+- The 12 Daly matches were flagged ones, so they are harder than average. Do not read their rate as the
+  Championship's.
+
+**Not checked:**
+
+- Every frame of every video. 15 frames in 7 videos were looked at, plus the 9 stills and 3 sample frames of stage A.
+- Whether the visual or bumper name is right beyond the agent's three-still judgements. No person has judged them.
+- How the videos play on a phone over mobile data (150+ MB each).
+- Box sizes and speeds on the visual side, which are not drawn.
+
+### Bumper reader against visual matcher on simulated matches, marked by truth (18 December)
+
+The comparison videos above, redrawn on the ten simulated matches of the 18 December batch, where it is known which
+robot is which (the main session's experiment 64: side A the bumper reader, side B_reads the visual matcher with
+references cut from the same match, on the reader's confident tracks, from the other half). `data_overlay.py` got
+`--truth-a` / `--truth-b` (each side's per-frame table, checked row by row against its export: team of the slot and
+position to 0.005 m) and `--simulated` (a fixed caption: a robot wearing number N is not the real team N). Each label
+carries ✓ right, ✗ wrong ("truth N" when neither side is right) or ? (track on no robot); the panel keeps each side's
+robot-seconds wrong so far and lists experiment 64's disagreement stretches with their outcome by truth
+(`sim_differences.py`). Side B is two fold runs; `splice_folds.py` joins them at half time into one export (frames
+before the cut from the run that took references from the second half, and the other way round) and checks every row
+of the table against it: 0 mismatching rows in all ten jobs; no slot renaming was needed (it was on the first North
+Bay render). Without the new options the script's output is byte-identical to before (8 stills and a 151-frame video
+of experiment 56's real comparisons compared by md5).
+
+Robot-seconds wrong by truth (rows of the tables / 30; equal to experiment 64's per-job figures):
+
+| Match | Reader (B) | Matcher (V) | Named differently |
+|---|---|---|---|
+| Barrie qm46 | 0.0 | 0.1 | 0.0 |
+| Toronto qm48 | 0.0 | 0.0 | 0.0 |
+| McMaster qm47 (render 2) | 0.0 | 0.0 | 0.0 |
+| Welland qm7 | 7.3 | 4.4 | 14.7 |
+| Championship div. 2 qm3 | 2.2 | 3.6 | 4.2 |
+| Windsor qm61 | 2.3 | 0.0 | 2.2 |
+| Championship div. 1 qm60 | 2.0 | 11.8 | 17.3 |
+| Championship final 1 | 3.2 | 2.0 | 1.0 |
+| Waterloo qm10 (render 2) | 0.0 | 0.0 | 0.0 |
+| North Bay qm2 (render 2) | 8.1 | 20.9 | 27.4 |
+| **Ten matches** | **25.2** | **42.9** | **66.8** |
+| Daly qm45 (Championship layout, 19 Dec) | 0.0 | 0.0 | 0.0 |
+| Einstein sf5m1 (Championship layout, 19 Dec) | 0.0 | 2.7 | 2.8 |
+| **Twelve matches** | **25.2** | **45.6** | **69.6** |
+
+Ten matches: of 9,674.0 (reader) and 9,656.0 (matcher) robot-seconds on a true robot; twelve: of 11,624.0 and
+11,605.5. The main session's pooled table gives 25.1
+and 42.8 (sums of per-job figures rounded first). On the first North Bay render (start fault) the matcher had blue
+7480 and 10015 swapped for half the match (193.3 s wrong); that did not repeat on the re-render although only its
+first 60 frames differ visibly, so that result is sensitive to small picture differences.
+
+Drawn on the home PC (4 cores, low priority, under the lock): about 55 s a match (121 s for North Bay while the PC was
+busy). On the NAS in `synthetic_20261212/sim_compare_20261218/`, on the bucket as `sim_<match>_<render>_compare_1080p.mp4`
+(VIDEOS.md). Checked by a Claude agent, not a person: frame count and rate of all ten equal to their broadcasts;
+frames looked at in each (an early one, the two frames either side of the splice, one at a difference or late; no
+jump at the splice in any); the last frame's tally equal to the table above in all ten; md5 equal on the NAS and
+before upload; each link answers with the file's size. Not checked: no video was watched start to finish; label
+overlaps with other robots' boxes happen as in the real-match comparisons (labels drawn last, readable). Notes:
+`data/work/synth_20261212/sim_compare_20261218/NOTES.md`.
+
+Waterloo qm10 and McMaster qm47 were redrawn on 19 December on their corrected render 2 (`wat_qm10_v2`, `ham_qm47_v3`:
+hubs change with the shifts, no black balls), from experiment 64's re-run tables; the render 1 / 1b videos stay on the
+bucket as earlier renders. Same checks: broadcast md5 equal to the one the tables were made from, splice 0 mismatching
+rows (29,592 and 29,994), 4,933 and 5,000 frames equal to the broadcasts, frames looked at, last-frame tally 0.0 / 0.0
+on both as the tables say. The ten-match totals stay 25.2 and 42.9 s; the robot-seconds on a true robot moved from
+9,666.7 / 9,648.5 to the figures above.
+
+Two matches in the 2026 Championship's screen layout were added on 19 December: `dal_qm45_v4` (Daly qualification 45)
+and `ein_sf5m1_v2` (Einstein semifinal 5 match 1), videos `sim_2026dal_qm45_r1_compare_1080p.mp4` and
+`sim_2026cmptx_sf5m1_r1_compare_1080p.mp4`. That layout has the score bar on top, blue on the left and a 703-row field
+picture. The dashboard exports already carry full-video rows (`field_view` [0, 160, 1920, 700]), so the boxes needed
+no shift (the hand-over CSVs' pixel boxes, 160 rows higher, are not drawn). `data_overlay.py` in simulated mode now
+keeps labels below the bar when the export's `broadcast.bar` is a top bar (field window top + 8 px), and seeks stills
+at the video's own rate when the export's differs (Einstein's export says 29.994 fps for a 30 fps video). Without those
+two cases nothing changed: experiment 56's 8 stills and 151-frame video, and 6 simulated stills plus a 150-frame
+simulated clip (North Bay and Waterloo), all byte-identical before and after. Same checks as above: broadcast md5 equal
+to the tables', splice 0 mismatching rows (29,886 and 29,922), 4,984 and 4,989 frames equal to the broadcasts, frames
+looked at (boxes on the robots, nothing over the bar), last-frame tally equal to the tables: Daly 0.0 / 0.0, Einstein
+reader 0.0, matcher 2.7 s (red 9470 named 5940, frames 2,327 to 2,408).
 
 ### Baku 0.6.1: the released build on both kinds of card (14 December)
 
@@ -1642,6 +2043,7 @@ uv run python experiments/synthetic/overlay_check.py --job data/work/synth_20261
 #   build_job.py --match <match> --camera-from <match with a calibration> --clip <first>:<end> --shots scripted \
 #       --out data/work/synth_20261212/<job> --cad /root/blender/assets/rebuilt-field_d1.5mm.glb
 #   experiments/synthetic/vast/setup.sh <ssh alias> <job>          # then on the machine: ./start_parts.sh <job> <frames>
+#   faster, same pictures, no black balls: EXTRA='"vis_tick":true' ONCE=1 MPS=1 ./start_parts.sh <job> <frames> 6
 #   experiments/synthetic/vast/pull.sh <ssh alias> <job> <render name>
 #   finish.py --job $J --render <render name> --video --video-width 1280; truth_pack.py --job $J --render <render name>
 #   bar_check.py --job $J --video $J/<render name>/final/broadcast.mp4 --step 10

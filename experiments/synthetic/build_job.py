@@ -7,7 +7,8 @@ Everything game-specific is here, taken from frc_vision_scout.field_geometry (RE
 (blender_render.py) only draws what job.json lists and knows nothing about the game. A new game needs a new
 `field_scene()` and nothing else in the render path.
 
-Reads (never writes) data/out/<match>/calibration.json (the fitted broadcast camera) and
+Reads (never writes) data/out/<match>/calibration.json (the fitted broadcast camera; --calibration reads one kept
+elsewhere) and
 data/dashboard/<match>/{frames,meta}.json (tracked robot positions and detected launches of the real match), so the
 simulated robots drive real paths. Headings are invented (robots face the way they drive), as are robot shapes and
 floor balls; whatever is rendered is written as the truth.
@@ -40,6 +41,7 @@ import shot_sim as SS  # noqa: E402
 import field_art as FA  # noqa: E402
 import venue as VN  # noqa: E402
 import hub_cams as HC  # noqa: E402
+import broadcast as BC  # noqa: E402
 
 # hand-built parts that stay when the field structures come from the CAD: the floor and its lines, the tag pictures
 # (the CAD's tags are blank plates), the alliance wall's signs and lights and the fuel waiting in the outposts
@@ -382,10 +384,47 @@ def broadcast_overlay(match: str, meta: dict, fr: dict) -> dict:
                 read=fr.get("overlay"))
 
 
+# Double-elimination playoff matches (sf set number) as the 2026 Championship broadcast names them: "Lower Bracket -
+# Round 2 - Match 5" read on Einstein semifinal 5; the rest follow the bracket's standard order (not each checked).
+BRACKET = {1: "Upper Bracket - Round 1", 2: "Upper Bracket - Round 1", 3: "Upper Bracket - Round 1", 4: "Upper Bracket - Round 1",
+           5: "Lower Bracket - Round 2", 6: "Lower Bracket - Round 2", 7: "Upper Bracket - Round 2", 8: "Upper Bracket - Round 2",
+           9: "Lower Bracket - Round 3", 10: "Lower Bracket - Round 3", 11: "Upper Bracket - Round 4", 12: "Lower Bracket - Round 4",
+           13: "Lower Bracket - Round 5"}
+
+
+def playoff_overlay(match: str, meta: dict, overlay: dict) -> None:
+    """For a layout with the playoff bar: each alliance's name (on Einstein the division its teams came from, by the
+    divisions' team lists in data/tba) and the bracket label. Left as they are when the names cannot be found."""
+    tba = meta.get("tba") or {}
+    if tba.get("comp_level") == "sf" and tba.get("set") in BRACKET:
+        overlay["label"] = f"{BRACKET[tba['set']]} - Match {tba['set']}"
+    elif tba.get("comp_level") == "f":
+        overlay["label"] = f"Finals - Match {tba.get('number')}"
+    ev = meta.get("event_key") or match.split("_")[0]
+    p = ROOT / "data/tba" / f"event__{ev}.json"
+    divs = (json.loads(p.read_text()).get("data") or {}).get("division_keys") if p.exists() else None
+    names = {}
+    for dk in divs or []:
+        dp, tp = ROOT / "data/tba" / f"event__{dk}.json", ROOT / "data/tba" / f"event__{dk}__teams__simple.json"
+        if not (dp.exists() and tp.exists()):
+            continue
+        short = (json.loads(dp.read_text()).get("data") or {}).get("short_name")
+        teams = {int(t["team_number"]) for t in json.loads(tp.read_text()).get("data") or []}
+        for al in ("red", "blue"):
+            if short and any(int(t) in teams for t in meta["teams_schedule"][al]):
+                names[al] = short.upper()
+    if len(names) == 2:
+        overlay["alliance_names"] = names
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--match", default="2026onwat_qm22")
     ap.add_argument("--camera-from", default=None, help="match whose calibration.json gives the camera (default: --match)")
+    ap.add_argument("--calibration", default=None, metavar="JSON",
+                    help="read the camera from this calibration.json instead of data/out/<--camera-from or --match>/, for "
+                         "events whose fits are kept elsewhere (e.g. a run's output folder on the NAS). The venue and hub "
+                         "views still go by --camera-from or --match")
     ap.add_argument("--stills", type=int, default=0, help="N frames spread over the match")
     ap.add_argument("--clip", default=None, help="a:b source frames, consecutive")
     ap.add_argument("--out", required=True)
@@ -412,18 +451,46 @@ def main():
                     help="replay: the launches the pipeline detected in the real match. scripted: every robot shoots to its own "
                          "plan (shot_plan.py), so each ball has an owner and a known outcome, and the score bar counts them")
     ap.add_argument("--p-collect", type=float, default=0.45, help="chance a ball met by a robot's leading side is collected")
+    ap.add_argument("--fuel-seed", type=int, default=None,
+                    help="seed of the floor fuel's chances (which balls a robot collects) alone; default --seed. Another "
+                         "value re-deals those chances and nothing else: a yardstick for how much the totals move by chance")
     ap.add_argument("--no-contact", action="store_true", help="draw the tracks as they are, even where robots overlap each other or a structure")
     ap.add_argument("--flat", action="store_true", help="keep robots flat on the floor (no ride over the bumps)")
+    ap.add_argument("--fuel-floor", default="field", choices=["field", "bumps", "flat"],
+                    help="field (default since the second change of 19 Dec 2026): as bumps, and the balls also stop against the trench bases, "
+                         "the tower uprights and the alliance wall's faces, and roll onto or rest against the depots' "
+                         "tubes and the tower bases' plates (field_model.FieldSurface, ball_walls, flight_solids). "
+                         "bumps (the default from 19 Dec 2026, commit a197189): fuel on the floor and launched fuel stand "
+                         "on, roll over and bounce off the bumps as drawn; other parts not met; rebuilds such a job exactly. "
+                         "flat: the behaviour before, floor fuel on flat carpet height wherever it lies (sunk into the "
+                         "bumps), which rebuilds a job made before 19 Dec 2026 exactly")
+    ap.add_argument("--layout", default="auto", choices=["auto", *BC.LAYOUTS],
+                    help="the broadcast's screen layout (broadcast.LAYOUTS). auto: by the match's event (the 2026 "
+                         "Championship's divisions and Einstein have their own; everything else is Ontario's). A layout "
+                         "other than Ontario's also sets the field view's height and the bottom views' cameras and sizes")
     a = ap.parse_args()
 
     out = Path(a.out)
     (out / "tags").mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(a.seed)
-    cal = json.loads((ROOT / "data/out" / (a.camera_from or a.match) / "calibration.json").read_text())
+    cal = json.loads((Path(a.calibration) if a.calibration else ROOT / "data/out" / (a.camera_from or a.match) / "calibration.json").read_text())
     cam = {k: cal["camera"][k] for k in ("rvec", "tvec", "fx", "fy", "cx", "cy", "k")}
     fr = json.loads((ROOT / "data/dashboard" / a.match / "frames.json").read_text())
     meta = json.loads((ROOT / "data/dashboard" / a.match / "meta.json").read_text())
     fps, f0t, f1t = float(fr["fps"]), int(fr["tracks_f0"]), int(fr["tracks_f1"])
+    # Shift changes missing from the export (the bar's reading stopped, or the bar has no shift counter) are placed
+    # where the bar, its clock filled, changes shift (clock_fill.fill_hub_schedule), so that the hubs' lights, the
+    # robots' shooting and the bar's arrows agree. A match whose export has shifts 1-6 is left exactly as it is.
+    import clock_fill as CF
+    hub_fill = CF.fill_hub_schedule(meta, fr.get("overlay"), fps)
+    if hub_fill and hub_fill["filled"]:
+        meta = hub_fill.pop("meta")
+        print("hub schedule: placed " + ", ".join(
+            f"shift {g['shift']} at source frame {g['frame']} ({g['placed_by']}; active "
+            f"{'+'.join(al for al in ('red', 'blue') if g['active'][al] >= 0.5)}, from {g['active_from']})" for g in hub_fill["filled"])
+            + (f"; left {hub_fill['left']}" if hub_fill["left"] else ""))
+    else:
+        hub_fill = None
 
     if a.clip:
         c0, c1 = map(int, a.clip.split(":"))
@@ -511,6 +578,16 @@ def main():
 
     # ---- balls
     gone_at, ball_tracks, fuel_truth, scoring = None, None, None, None
+    # the floor the fuel stands on: the bumps as drawn (field_model), or the flat carpet of jobs built before 19 Dec 2026
+    # (field, from the second change of 19 Dec 2026: the bumps and the field's other parts, the trench bases, depots, towers and wall faces)
+    surf = None
+    if a.field == "v2" and a.fuel_floor == "bumps":
+        surf = FM.BallSurface(BALL_R)
+    elif a.field == "v2" and a.fuel_floor == "field":
+        surf = FM.FieldSurface(BALL_R)
+    fs_kw = dict(surface=surf) if surf is not None else {}
+    ss_kw = dict(fs_kw, solids=FM.flight_solids()) if a.fuel_floor == "field" and surf is not None else fs_kw
+    fseed = a.seed if a.fuel_seed is None else a.fuel_seed
     if a.field == "v2":
         # Fuel starts as staged, then fuel_sim pushes it around under the robots' real tracks from the start of the
         # match (invented physics: see fuel_sim.py). Collected balls are gone from that frame on.
@@ -520,6 +597,8 @@ def main():
         # before these frames is where it ended up; each ball that comes to roll on the floor joins the floor fuel.
         hub_list = [(G.HUB_BLUE[0], G.HUB_BLUE[1], 1.0), (G.HUB_RED[0], G.HUB_RED[1], -1.0)]
         hubs = [(hx - G.HUB_SIZE / 2, hy - G.HUB_SIZE / 2, hx + G.HUB_SIZE / 2, hy + G.HUB_SIZE / 2) for hx, hy in (G.HUB_BLUE, G.HUB_RED)]
+        if a.fuel_floor == "field":                   # what else stops a ball on the floor (field_model.ball_walls)
+            hubs = hubs + FM.ball_walls()
         rb = {slot: dict(x=tracks[slot][0], y=tracks[slot][1], yaw=tracks[slot][2], outer=robots[slot]["outer"]) for slot in robots}
         lf = fr["launches"]["fields"]
         real_shots = []                                   # (shot, info) for each usable launch of the real match
@@ -531,7 +610,7 @@ def main():
 
         def fly(pairs):
             shots_, info_ = [p_[0] for p_ in pairs], [dict(p_[1]) for p_ in pairs]
-            spos_, sstate_, sev_ = SS.simulate(shots_, hub_list, (L, W), fps, f0t, f_end, BALL_R, seed=a.seed)
+            spos_, sstate_, sev_ = SS.simulate(shots_, hub_list, (L, W), fps, f0t, f_end, BALL_R, seed=a.seed, **ss_kw)
             for info, e in zip(info_, sev_):
                 info.update({k: e[k] for k in KEEP if k in e})
             return shots_, info_, spos_, sstate_, sev_, [(e["handoff_frame"], *e["handoff"]) if "handoff" in e else None for e in sev_[:len(shots_)]]
@@ -546,8 +625,8 @@ def main():
             lit = hub_lit_fn(meta)
             humans = [(s_, dict(i_, kind="human_player", team=None)) for s_, i_ in real_shots if i_["human_player"]]
             log: list = []
-            FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs, None, seed=a.seed, p_collect=a.p_collect,
-                        capacity=10 ** 6, log=log)
+            FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs, None, seed=fseed, p_collect=a.p_collect,
+                        capacity=10 ** 6, log=log, **fs_kw)
             for rnd in range(3):
                 collect = {}
                 for f_, s_, _ in log:
@@ -560,9 +639,9 @@ def main():
                     if not i_["human_player"]:
                         by_slot.setdefault(i_["slot"], []).append(i_["launch_frame"])
                 log = []
-                xy, present, collected = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
-                                                     {k: sorted(v) for k, v in by_slot.items()}, seed=a.seed, spawns=spawns,
-                                                     p_collect=a.p_collect, log=log)
+                xy, present, collected, *zz = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
+                                                          {k: sorted(v) for k, v in by_slot.items()}, seed=fseed, spawns=spawns,
+                                                          p_collect=a.p_collect, log=log, **fs_kw)
                 print(f"plan round {rnd + 1}: {len(ps)} robot launches, collected {collected}")
             SP.classify(shot_info, spos, f0t, hub_xy, {0: "blue", 1: "red"}, lit)
             scoring = SP.summary(shot_info, slots_meta, prof)
@@ -581,14 +660,15 @@ def main():
             for row in fr["launches"]["rows"]:
                 r_ = dict(zip(lf, row))
                 by_slot.setdefault(r_["best_slot"] or r_["slot"], []).append(int(r_["launch_frame"]))
-            xy, present, collected = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
-                                                 {k: sorted(v) for k, v in by_slot.items()}, seed=a.seed, spawns=spawns,
-                                                 p_collect=a.p_collect)
+            xy, present, collected, *zz = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
+                                                      {k: sorted(v) for k, v in by_slot.items()}, seed=fseed, spawns=spawns,
+                                                      p_collect=a.p_collect, **fs_kw)
         n_hub = sum(i["aimed_at_hub"] for i in shot_info)
         print(f"shots: {len(shots)} launched by the last frame, {n_hub} at a hub, {sum('scored_frame' in i for i in shot_info)} went in, "
               f"{sum('exit_frame' in i for i in shot_info)} came out again, {sum(s_ is not None for s_ in spawns)} rolling on the floor, "
               f"{sum(i.get('left_field', False) for i in shot_info)} out of the field, stuck in a hub and pushed out: {sev[-1]['stuck_in_hub']}")
         n_fl = len(fl)
+        zz = zz[0] if zz else None                       # (F, N) ball centre heights, with the bumps
         STATE = {1: "flight", 2: "in_hub", 3: "floor", 4: "outside"}
 
         def shot_at(j):
@@ -599,7 +679,8 @@ def main():
                 if sstate[i, j] == 3:
                     if not present[i, n_fl + j]:
                         return None                  # collected by a robot
-                    return [float(xy[i, n_fl + j, 0]), float(xy[i, n_fl + j, 1]), BALL_R], "floor"
+                    return [float(xy[i, n_fl + j, 0]), float(xy[i, n_fl + j, 1]),
+                            BALL_R if zz is None else float(zz[i, n_fl + j])], "floor"
                 return [float(v) for v in spos[i, j]], STATE[int(sstate[i, j])]
             return fn
         at = lambda f: int(np.clip(f - f0t, 0, len(xy) - 1))                       # noqa: E731
@@ -608,21 +689,36 @@ def main():
             ks = {}
             for s_, f in zip(bfr, src):
                 for d in (-1, 0, 1):
-                    ks[s_ + d] = xy[at(f + d), n]
+                    ks[s_ + d] = xy[at(f + d), n] if zz is None else np.r_[xy[at(f + d), n], zz[at(f + d), n]]
             gone = [s_ for s_, f in zip(bfr, src) if not present[at(f), n]]
             gone_at.append(int(gone[0]) if gone else None)
             fs_ = sorted(ks)
             pts = np.array([ks[k] for k in fs_])
             fl[n][0], fl[n][1] = float(pts[0, 0]), float(pts[0, 1])                # where it is at the first frame
+            if zz is not None:
+                fl[n][2] = float(pts[0, 2])
             if np.abs(pts - pts[0]).max() < 1e-3:
                 continue
             keep = [i for i in range(len(fs_)) if i in (0, len(fs_) - 1) or np.abs(pts[i] - pts[i - 1]).max() > 2e-4
                     or np.abs(pts[i + 1] - pts[i]).max() > 2e-4]
-            ball_tracks[str(n)] = [[fs_[i], round(float(pts[i, 0]), 4), round(float(pts[i, 1]), 4)] for i in keep]
+            # keys [frame, x, y] or, with the bumps, [frame, x, y, z] (baku_render.js keys the height too)
+            ball_tracks[str(n)] = [[fs_[i]] + [round(float(v), 4) for v in pts[i]] for i in keep]
         fuel_truth = dict(source_frames=np.array(src), xy=np.stack([xy[at(f), :n_fl] for f in src]),
                           present=np.stack([present[at(f), :n_fl] for f in src]))
+        if zz is not None:                                # the height of each ball's centre (on a bump: above it)
+            fuel_truth["z"] = np.stack([zz[at(f), :n_fl] for f in src])
         print(f"fuel: {len(fl)} on the floor at the start, {int((~present[at(max(src)), :n_fl]).sum())} collected by the last frame "
               f"({collected}), {len(ball_tracks)} balls move in these frames")
+        if zz is not None:
+            ii_ = [at(f) for f in src]
+            up = (zz[ii_] > BALL_R + 1e-4) & present[ii_]
+            print(f"fuel on the bumps: {int(up.any(0).sum())} floor balls ride a bump at some point ({int(up.any(0)[:n_fl].sum())} "
+                  f"of the staged ones), {int(up.sum())} ball-frames off the carpet, highest centre "
+                  f"{float(zz[ii_].max()) / IN:.2f} in")
+            if a.fuel_floor == "field":
+                onb = up & FM.near_bump(xy[ii_][..., 0], xy[ii_][..., 1], BALL_R)
+                print(f"fuel on the field's other parts: {int((up & ~onb).any(0).sum())} floor balls on or against a depot "
+                      f"tube or a tower plate at some point, {int((up & ~onb).sum())} ball-frames")
     else:
         fl = floor_balls(rng)
     fl_at, fl_info = {}, {}                           # per launched ball: frame -> (xyz, state) or None
@@ -647,7 +743,21 @@ def main():
             vis.setdefault(nm, {})[s] = True
     flights = [j for j in fl_at if f"flight_{j}" in keys]
 
-    plan = SC.pinhole_plan(cam, supersample=a.supersample)
+    layout = BC.layout_for(a.match) if a.layout == "auto" else a.layout
+    screen = None
+    if layout != "ontario":
+        # The layout's field picture is taller than the pipeline's 540-row window (the championship's fills rows 0-702,
+        # the window being rows 160-699 of it): the render covers the whole picture, the same camera with its principal
+        # point moved down by the window's first row; the truth stays in the window's pixels.
+        lay = BC.LAYOUTS[layout]
+        y0, fh = lay["field"]["window_y0"], lay["field"]["rows"][1] - lay["field"]["rows"][0]
+        scam = dict(cam, cy=cam["cy"] + y0)
+        screen = dict(layout=layout, fitted=scam, size=[SC.OUT_W, fh], window_y0=y0,
+                      note="the field picture the render covers; 'fitted' (the window's camera) is the truth's")
+        plan = SC.pinhole_plan(scam, supersample=a.supersample, out_size=(SC.OUT_W, fh))
+        print(f"layout: {layout}; field picture {SC.OUT_W} x {fh}, the 540-row window from row {y0}")
+    else:
+        plan = SC.pinhole_plan(cam, supersample=a.supersample)
     venue = a.venue if a.venue != "auto" else VN.pick(a.camera_from or a.match)
     static = (FM.field_scene(out / "tags") + (VN.build(venue, a.seed, out / "tags", meta.get("teams_schedule"), people_clock(bfr, src, fps)) if venue != "plain" else FM.venue_waterloo())) \
         if a.field == "v2" else None
@@ -657,6 +767,15 @@ def main():
         print(f"people: {len(movers)} moving pieces, {sum(len(m['frames']) for m in movers):,} keys, {sum(len(m['faces']) for m in movers):,} faces")
         print(f"venue: {venue}, {sum(1 for o in static if o['role'] == 'venue')} still objects, "
               f"{sum(len(o['faces']) for o in static if o['role'] == 'venue' and o['kind'] == 'mesh'):,} faces")
+        if screen:
+            # The taller field picture looks above the far floor seats, where only the hall (venue.hall: ceiling,
+            # tiered seats, walls) stands; it is drawn in the bottom views only, so the field view showed black there.
+            # Shown in every view for these layouts (Ontario's 540 rows never reach it).
+            hall = [o for o in static if o.get("views_only")]
+            for o in hall:
+                o["views_only"] = False
+            if hall:
+                print(f"venue: the hall's {len(hall)} parts shown in the field view too (its picture reaches above the far seats)")
     cad = None
     if a.cad and a.field == "v2":
         n0 = len(static)
@@ -692,8 +811,10 @@ def main():
         print("hub lights: frames with a hub dark: " + ", ".join(f"{al} {len(v)}" for al, v in hub_lights["off"].items()))
     views, overlay = [], None
     if a.views == "auto" and a.field == "v2":
-        views = HC.views(a.camera_from or a.match)
+        views = HC.views(a.camera_from or a.match) if layout == "ontario" else HC.views_for_layout(BC.LAYOUTS[layout])
         overlay = broadcast_overlay(a.match, meta, fr)
+        if layout != "ontario" and BC.LAYOUTS[layout]["bar"].get("style") == "playoff":
+            playoff_overlay(a.match, meta, overlay)
         if scoring is not None:                      # the bars count the simulated balls, not the real match's
             overlay["read"] = SP.bar_read(overlay.get("read"), shot_info)
             overlay["fuel_from"] = "simulated"
@@ -717,6 +838,17 @@ def main():
         id_colors={"robot_" + slot: c for slot, c in zip(robots, ([1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]))}
                   | {"ball": [1, 1, 1], "tag": [0.5, 0.5, 0.5]},     # tags: so finish.py can redraw them where they show
     )
+    if surf is not None:                  # fuel on the bumps as drawn (absent: a job of the flat-floor fuel)
+        job["fuel_floor"] = a.fuel_floor
+    if overlay and overlay.get("read"):   # fill the gaps in the real bar's clock (clock_fill.py); gap-free jobs unchanged
+        if (cf := CF.fill(job)) and cf.get("gaps"):
+            overlay["clock_fill"] = cf
+    if overlay and hub_fill:              # which shift changes the export lacked and where they were placed
+        overlay["hub_schedule_fill"] = hub_fill
+    if screen:                            # only for a layout other than Ontario's: Ontario jobs stay as they were
+        job["layout"] = layout
+        job["camera"]["screen"] = screen
+        job["camera"]["cycles_polynomial"] = SC.cycles_polynomial(screen["fitted"], out_size=tuple(screen["size"]))
     (out / "job.json").write_text(json.dumps(job))
 
     # ---- 3D truth (the 2D truth is added by finish.py from the fitted camera and the rendered ID pass)
@@ -753,6 +885,13 @@ def main():
                  score_events=dict(alliance_fuel=fr.get("alliance_fuel"), final=meta.get("final"),
                                    note="the REAL match's fuel counts; with scripted shots they do not describe this video" if scoring else None),
                  scoring=scoring)
+    if surf is not None:
+        truth["fuel_floor"] = ("bumps: floor fuel and launched fuel stand on and roll over the bumps as drawn; a ball's "
+                               "xyz is its centre (on a bump, above the bump's surface, not the carpet)")
+        if a.fuel_floor == "field":
+            truth["fuel_floor"] = ("field: floor fuel and launched fuel stand on and roll over the bumps, the depots' tubes "
+                                   "and the tower bases' plates as drawn, and stop against the trench bases, the tower "
+                                   "uprights and the wall faces; a ball's xyz is its centre (above whatever it rests on)")
     if scoring is not None:
         truth["note"] = ("robot positions from the real match's tracks, moved where needed so robots touch but do not overlap each other "
                          "or the structures; ride over the bumps simulated; headings, robot shapes and floor fuel invented. "
@@ -767,6 +906,7 @@ def main():
                  "dropped through the hub's throat; 'counted' is false when that hub was dark at that moment. Frames are the "
                  "video's source frames: video frame 0 is source frame %d." % src[0],
             first_source_frame=src[0], scoring=scoring, launches=truth["launches"],
+            **({"hub_schedule_fill": hub_fill} if hub_fill else {}),
             bar=dict(fuel_from="simulated", **{k: (overlay or {}).get("read", {}).get(k) for k in
                                                ("red_fuel", "blue_fuel", "red_score", "blue_score")})), indent=1))
     if fuel_truth is not None:                # exact floor fuel per frame: xy in metres, present = still on the floor

@@ -21,7 +21,8 @@ def plot_fuel(inp, tl: pd.DataFrame, atl: pd.DataFrame, rf: pd.DataFrame, path) 
 
     fig = plt.figure(figsize=(20, 15), dpi=100)
     gs = fig.add_gridspec(3, 2, width_ratios=[1.35, 1], height_ratios=[1, 1, 0.95], hspace=0.42, wspace=0.22)
-    t = inp.frames / cfg.FPS
+    tf = inp.frames / cfg.FPS   # every frame fuel read (to FLIGHT_TAIL_S past the buzzer): the counting background
+    t = atl[atl.alliance == ALLIANCES[0]].frame.to_numpy() / cfg.FPS   # the timelines' frames (those of tracks.csv)
     shifts = [(n, a, b) for n, a, b in inp.periods if n != "post"]
     for k, al in enumerate(ALLIANCES):
         a = atl[atl.alliance == al]
@@ -32,7 +33,7 @@ def plot_fuel(inp, tl: pd.DataFrame, atl: pd.DataFrame, rf: pd.DataFrame, path) 
         edges = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0]))
         for i0, i1 in zip(edges[::2], edges[1::2]):
             for x in (ax, ax2):
-                x.axvspan(t[i0], t[min(i1, len(t) - 1)], color="#fff3c4", lw=0, zorder=0)
+                x.axvspan(tf[i0], tf[min(i1, len(tf) - 1)], color="#fff3c4", lw=0, zorder=0)
         for x in (ax, ax2):
             for n, f0, f1 in shifts:
                 x.axvline(f0 / cfg.FPS, color="#999999", lw=0.8, ls=":", zorder=1)

@@ -94,7 +94,12 @@ const frames = (n = 2) => new Promise((r) => { const f = () => (--n <= 0 ? r() :
 let replay = null, replay2 = null;
 const q = new URLSearchParams(location.search);
 if (q.get("size")) $("size").value = q.get("size");
-if (q.get("match")) $("match").value = q.get("match");
+if (q.get("match")) {
+  // any match on the site can be named: match=site:<id> (added to the menu when it is not one of the fixed entries)
+  const want = q.get("match"), sel = $("match");
+  if (/^(site|compact):[\w-]+$/.test(want) && ![...sel.options].some((o) => o.value === want)) sel.add(new Option(want, want));
+  sel.value = want;
+}
 if (q.get("site") === "1") $("siteMode").checked = true;
 if (q.get("hostui") === "1") $("hostUi").checked = true;
 if (q.get("fsfb") === "1") $("fsfb").checked = true;

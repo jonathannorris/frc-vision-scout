@@ -6,7 +6,8 @@
 The shots stage keeps no fit results on disk, so its classification cannot be re-run without decoding the video.
 The own-zone rule (shots.own_zone_rule) is applied to the FINAL launch table and needs only that table and the
 tracked robot positions, so applying it to a stored launches.csv gives the table a full re-run would give
-(the rest of the stage does not read `target`). Reads data/out/<match>/launches.csv, tracks.csv,
+(the rest of the stage does not read `target`). Launches after the last match frame are dropped, as shots.detect_launches
+drops them (match_window.py's rule). Reads data/out/<match>/launches.csv, tracks.csv,
 overlay_summary.json and shots_report.json; writes launches.csv (with target_fit / target_rule), shooting.csv,
 shots_summary.csv and shots_report.json through shots.write_outputs, the same code as shots.run. The report keeps
 the old detection_stats, frames, runtime_s and peak_rss_mb and gains a `relabel` record. The frame rate comes from
@@ -59,6 +60,11 @@ def relabel(match_id: str, verify: bool = True) -> dict:
     tracks = load_tracks(match_id)
     rob = S.RobotTable(tracks)
     L0 = read_launch_table(match_id)
+    # the match window, as shots.detect_launches applies it: no launch after the last match frame
+    ev = json.loads((od / "overlay_summary.json").read_text())["events"]
+    last = S.track_window(ev, S.video_frames(match_id))[1]
+    n_late = int((L0.launch_frame > last).sum())
+    L0 = L0[L0.launch_frame <= last].reset_index(drop=True)
     L = S.own_zone_rule(L0, rob)[S.LAUNCH_COLS]
     rep = S.write_outputs(match_id, L, old.get("detection_stats", {}), tracks, rob,
                           frames=old.get("frames", [rob.f0, rob.f1]), verify=verify)
@@ -66,7 +72,7 @@ def relabel(match_id: str, verify: bool = True) -> dict:
     rep["peak_rss_mb"] = old.get("peak_rss_mb")
     changed = L.target != L0.target
     rep["relabel"] = dict(method="own_zone_rule", at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                          launches_changed=int(changed.sum()),
+                          launches_changed=int(changed.sum()), after_buzzer_launches_dropped=n_late,
                           note="launch table relabelled from the stored launches.csv (shots_relabel.py); "
                                "detection_stats, frames, runtime_s and peak_rss_mb are the original run's")
     (od / "shots_report.json").write_text(json.dumps(rep, indent=2, default=S._json_default))

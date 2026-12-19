@@ -37,10 +37,7 @@ def structures():
             x, y, _ = P([cx, cy, 0.0])
             out.append((x, y, sx / 2, sy / 2, f"{al}_{name}"))
         add("hub", FM.HX, FM.CY, FM.HUB, FM.HUB)
-        for side, s in (("near", 1), ("far", -1)):
-            rail = FM.CY + s * FM.W / 2
-            inner = rail - s * FM.TRENCH_OPEN_W
-            add(f"trench_base_{side}", FM.HX, inner - s * FM.TRENCH_BASE_W / 2, FM.TRENCH_D, FM.TRENCH_BASE_W)
+        out += FM.trench_bases(al)              # the same boxes the fuel stops against (field_model, one source)
         yb = FM.W - G.TOWER_RED_Y
         off = G.TOWER_UPRIGHT_GAP / 2 + G.TOWER_UPRIGHT_T / 2
         for side, s in (("near", 1), ("far", -1)):

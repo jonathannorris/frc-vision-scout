@@ -540,14 +540,15 @@ function build() {
     for (const kd of mv.kids ?? []) addText(kd.name, kd.body, kd.height, kd.matrix, kd.mat, mv.role, null, ob);
   }
   if (moverDev !== null && moverDev > 0.002) notes.push(`people's keys do not run straight between frames: ${moverDev.toFixed(4)} m off at a midpoint`);
-  // floor fuel that moves: keys [frame, x, y] written in bulk (a key on every frame of motion, so curve shape is moot)
+  // floor fuel that moves: keys [frame, x, y] written in bulk (a key on every frame of motion, so curve shape is moot);
+  // jobs built with the fuel on the bumps (job.fuel_floor "bumps") key the height too: [frame, x, y, z]
   let movers = 0;
   for (const [i, ks] of Object.entries(fb.tracks ?? {})) {
     const ob = D.objects.get(`fuel_${i}`);
     ob.animation_data_create();
     const act = D.actions.new(`fuel_${i}_a`);
     ob.animation_data.action = act;
-    for (const axis of [0, 1]) {
+    for (const axis of (ks[0].length > 3 ? [0, 1, 2] : [0, 1])) {
       const fc = act.fcurve_ensure_for_datablock(ob, 'location', {index: axis});
       const co = new Float32Array(ks.length * 2);
       ks.forEach((k, n) => { co[2 * n] = k[0]; co[2 * n + 1] = k[1 + axis]; });
@@ -581,7 +582,42 @@ function build() {
 
   // animation: location and rotation keys, straight lines between them
   let nkeys = 0;
-  for (const [name, ks] of Object.entries(JOB.keys)) {
+  const tKeys = now();
+  // bulk_keys (false): write each object's keys in bulk (all frames of a curve at once, straight lines between them)
+  // instead of one keyframe_insert per key and then one interpolation write per key point: the same curves, but the
+  // per-key calls were most of a whole match's build (about 1.1 million keys)
+  for (const [name, ks] of (P.bulk_keys ? Object.entries(JOB.keys) : [])) {
+    const ob = DYN[name];
+    ob.rotation_mode = 'XYZ';
+    const byFrame = new Map();                 // keyframe_insert keeps one key a frame, the last written
+    for (const k of ks) byFrame.set(k[0], k);
+    const rows = [...byFrame.values()].sort((a, b) => a[0] - b[0]);
+    const n = rows.length;
+    if (!n) continue;
+    const lastRow = rows[n - 1];
+    ob.location = [lastRow[1], lastRow[2], lastRow[3]];
+    ob.rotation_euler = [lastRow[6] ?? 0.0, lastRow[5] ?? 0.0, lastRow[4]];
+    ob.animation_data_create();
+    const act = D.actions.new(`${name}_keys`);
+    ob.animation_data.action = act;
+    const lin = new Int32Array(n).fill(1);     // 1: LINEAR
+    const curve = (path, ax, val) => {
+      const fc = act.fcurve_ensure_for_datablock(ob, path, {index: ax});
+      const co = new Float32Array(n * 2);
+      for (let j = 0; j < n; j++) { co[2 * j] = rows[j][0]; co[2 * j + 1] = val(rows[j]); }
+      fc.keyframe_points.add(n);
+      fc.keyframe_points.foreach_set('co', co);
+      try { fc.keyframe_points.foreach_set('interpolation', lin); }
+      catch (e) { for (const kp of Array.from(fc.keyframe_points)) kp.interpolation = 'LINEAR'; }
+      fc.update();
+    };
+    for (let ax = 0; ax < 3; ax++) curve('location', ax, r => r[1 + ax]);
+    curve('rotation_euler', 0, r => r[6] ?? 0.0);
+    curve('rotation_euler', 1, r => r[5] ?? 0.0);
+    curve('rotation_euler', 2, r => r[4]);
+    nkeys += n;
+  }
+  for (const [name, ks] of (P.bulk_keys ? [] : Object.entries(JOB.keys))) {
     const ob = DYN[name];
     ob.rotation_mode = 'XYZ';
     for (const [bf, x, y, z, yaw, ry, rx] of ks) {      // robots also carry tilt: about y, then about x
@@ -598,6 +634,7 @@ function build() {
       fc.update();
     }
   }
+  const keysS = (now() - tKeys) / 1000;
 
   const cd = D.cameras.new('cam');
   const cam = D.objects.new('cam', cd);
@@ -647,12 +684,19 @@ function build() {
   scene.view_settings.look = 'None';
   scene.frame_start = 1;
   scene.frame_end = Math.max(...JOB.blender_frames) + 1;
-  return {objects: count, keys: nkeys, moving_fuel: movers, people: {pieces: (JOB.movers ?? []).length, keys: moverKeys}, cad: cadInfo};
+  const out = {objects: count, keys: nkeys, moving_fuel: movers, people: {pieces: (JOB.movers ?? []).length, keys: moverKeys}, cad: cadInfo};
+  if (P.build_times) out.keys_s = keysS;     // build_times (false): also record how long the keys took
+  return out;
 }
 
 let built = null;
 if (P.open) {
   await ba.session.open({path: P.open});
+  // the timer's text objects are found by name again, so a reopened scene's digits still change (build() fills TEXT)
+  for (const name of Object.keys(JOB.dynamic_text ?? {})) {
+    const cu = D.curves.get(name);
+    if (cu) TEXT[name] = cu; else notes.push(`open: no text curve ${name}; its digits will not change`);
+  }
 } else {
   await ba.session.reset({width: RES[0], height: RES[1], fps: Math.round(JOB.fps)});
   built = build();
@@ -810,6 +854,17 @@ function keyVisibility() {
     ob.keyframe_insert('hide_render', {frame: g});
     n += 2;
   }
+  // vis_tick (false): a speck far below the floor, shown on every other frame, so the set of objects Cycles renders
+  // changes on every frame of an animation render. Measured 18 Dec 2026 (nob_qm2_v2): the black balls (a whole ball
+  // drawn black, sometimes with a dark smear) never came on a frame where some object was shown or hidden, nor on the
+  // first frame of a run, only on frames where nothing but places changed with the scene kept on the card.
+  if (P.vis_tick) {
+    const tick = D.objects.new('vis_tick', D.meshes.get('unit_sphere'));
+    C.scene.collection.objects.link(tick);
+    tick.location = [0, 0, -500];
+    tick.scale = [0.0001, 0.0001, 0.0001];
+    for (const bf of frames) { tick.hide_render = bf % 2 === 0; tick.keyframe_insert('hide_render', {frame: bf}); n++; }
+  }
   KEYED = true;
   return n;
 }
@@ -865,7 +920,12 @@ function setView(v) {                       // call after setPass; returns the f
   r.pixel_aspect_x = v.lens.pixel_aspect[0];
   r.pixel_aspect_y = v.lens.pixel_aspect[1];
   for (const o of HALL) o.hide_render = false;
+  // view_samples (unset: the picture's samples): the views' own sample count; takes effect where the scene's settings
+  // are used as they stand (order 'sequence', or direct)
+  const keepSamples = scene.cycles.samples;
+  if (P.view_samples) scene.cycles.samples = P.view_samples;
   return () => {
+    if (P.view_samples) scene.cycles.samples = keepSamples;
     [scene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, r.pixel_aspect_x, r.pixel_aspect_y] = keep;
     for (const o of HALL) o.hide_render = true;
   };
@@ -924,6 +984,14 @@ if (P.profile) {
       const put = (target, obj) => { for (const [k, val] of Object.entries(obj ?? {})) attempt(`${v.name} ${k}`, () => { const old = target[k]; target[k] = val; undo.push(() => { target[k] = old; }); }); };
       put(cy, v.cycles); put(r, v.render); put(r.image_settings, v.image); put(C.view_layer, v.view_layer);
       if (v.samples) cy.samples = v.samples;
+      if (v.still) {                     // nothing moves: every object's keys are taken off for this variant (put back after)
+        for (const ob of Array.from(D.objects)) {
+          const ad = ob.animation_data;
+          if (!ad || !ad.action) continue;
+          const act = ad.action, slot = ad.action_slot;
+          attempt(`${v.name} still`, () => { ad.action = null; undo.push(() => { ad.action = act; attempt('slot back', () => { ad.action_slot = slot; }); }); });
+        }
+      }
       scene.frame_start = JOB.blender_frames[i0];
       scene.frame_end = JOB.blender_frames[i0] + n - 1;
       r.filepath = `${OUT}/${v.name}_b#####`;
@@ -991,7 +1059,8 @@ if (P.profile) {
   return res;
 }
 
-const kinds = P.id ? ['beauty', 'id'] : ['beauty'];
+// field (true): false renders only the job's other views (for timing them on their own)
+const kinds = P.field === false ? [] : P.id ? ['beauty', 'id'] : ['beauty'];
 let seqInfo = null;
 if (P.order === 'sequence') {
   // Every beauty picture, then every ID picture, each as animation renders: Blender keeps its evaluated scene and
@@ -1000,7 +1069,7 @@ if (P.order === 'sequence') {
   // something by hand (the timer's digits, a hub's lights), so about once a second.
   if (P.engine !== 'CYCLES') throw new Error("order 'sequence' is for Cycles");
   P.direct = true;
-  P.persistent = true;
+  P.persistent = P.seq_persistent ?? true;   // seq_persistent (true): false lets Cycles load the scene afresh each frame
   const keys = keyVisibility();
   const runs = [];
   for (const i of todo) {

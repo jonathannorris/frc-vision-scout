@@ -24,7 +24,7 @@ import cv2
 import numpy as np
 
 from .shots_fastfit import enabled as _fast_enabled
-from .video import iter_frames
+from .video import iter_frames, iter_frames_above
 
 H_LO, H_HI = 19, 34
 S_MIN, V_MIN = 70, 90
@@ -52,30 +52,150 @@ def yellow_mask(top_bgr: np.ndarray, ignore: np.ndarray) -> np.ndarray:
     return m
 
 
-def frame_blobs(m_cur, bg, ker3, ker2):
+def frame_blobs(m_cur, bg, ker3, ker2, amax: int | None = None):
+    amax = AREA_MAX if amax is None else amax
     mv = cv2.bitwise_and(m_cur, cv2.bitwise_not(cv2.dilate(bg, ker3)))
     mv = cv2.morphologyEx(mv, cv2.MORPH_OPEN, ker2)
     n, lab, st, cen = cv2.connectedComponentsWithStats(mv, connectivity=8)
     if _fast_enabled("cc"):
-        return components_list(st, cen)
+        return components_list(st, cen, amax)
     out = []
     for k in range(1, n):
         a = int(st[k, 4])
-        if AREA_MIN <= a <= AREA_MAX:
+        if AREA_MIN <= a <= amax:
             w, h = int(st[k, 2]), int(st[k, 3])
             out.append((float(cen[k, 0]), float(cen[k, 1]), a, w, h))
     return out
 
 
-def components_list(st, cen):
+def components_list(st, cen, amax: int | None = None):
     """The blob list of frame_blobs from connectedComponentsWithStats output, filtered with arrays (same values)."""
+    amax = AREA_MAX if amax is None else amax
     a = st[1:, 4]
-    k = np.nonzero((a >= AREA_MIN) & (a <= AREA_MAX))[0] + 1
+    k = np.nonzero((a >= AREA_MIN) & (a <= amax))[0] + 1
     return list(zip(cen[k, 0].tolist(), cen[k, 1].tolist(), st[k, 4].tolist(), st[k, 2].tolist(), st[k, 3].tolist()))
+
+
+# Rows above the field window (experiment 68, off by default): FRC_SHOTS_ABOVE_WINDOW=1 lets the launch finder also
+# read the camera picture above the 540-row field window on a layout that has one and whose score-bar graphics there
+# are masked (layout.above_rows / ABOVE_MASKS: today the championship's "cmp2026", rows 0-159). Blob rows stay in
+# canonical-frame pixels (v < 0 above the window), so the fits, launches.csv and the dashboard export's field_y0 shift
+# work unchanged. Every other stage, and every other layout, is unaffected; unset / 0 is the earlier behaviour.
+ABOVE_ENV = "FRC_SHOTS_ABOVE_WINDOW"
+# Largest blob area (experiment 68, off by default): FRC_SHOTS_AREA_MAX=<px> replaces AREA_MAX for the blob finder. On
+# the championship camera (low and close) a ball in flight with its motion blur covers about 380-780 px (Einstein
+# simulated match: 10th-90th percentile of the components AREA_MAX dropped), so the 360-px cap of the Ontario cameras
+# drops most of every near-side arc. Unset = AREA_MAX (the earlier behaviour).
+AREA_ENV = "FRC_SHOTS_AREA_MAX"
+# FRC_SHOTS_AREA_MAX=auto (experiment 69): the match's own camera fit picks the cap. The fit gives the area in px a
+# ball covers anywhere in the picture; the rule takes the median of that area over the field's floor plan at 2 m
+# (6.6 ft) above the floor, on every 0.25 m grid point whose image falls inside the 1920 x 540 field window. Above
+# threshold_px it is the championship's low, close camera and the cap is low_camera_cap; otherwise AREA_MAX. Measured
+# over every stored fit (experiment 69): Ontario cameras 132-219 px, championship day-1 camera 183-318 px, low camera
+# 361-678 px (matches with tracks; 354 px counting fits refused later). low_camera_cap 900: on the simulated Einstein
+# match caps of 500 / 700 / 900 / 1,200 / 1,600 px found 457 / 595 / 635 / 640 / 640 of 828 launches; 900 is where the
+# gain stops. A match with no camera fit keeps AREA_MAX. A dict (not upper-case numbers) so that shots_report.json's
+# parameter list stays as it was.
+_AUTO = {"height_m": 2.0, "grid_m": 0.25, "threshold_px": 335.0, "low_camera_cap": 900}
+
+
+def ball_area_median(cam) -> float:
+    """Median area in px of a ball's image at _AUTO height over the field grid points seen in the field window.
+
+    Area = pi * a * b of the ellipse the ball's outline projects to: a, b = image lengths of two ball radii across the
+    line of sight (one level, one tilted), projected with the fit's own fisheye model. No blur. NaN if no grid point
+    falls inside the window."""
+    from .field import FIELD_LENGTH, FIELD_WIDTH
+    from .shots_fit import BALL_R
+
+    g, z = _AUTO["grid_m"], _AUTO["height_m"]
+    xs, ys = np.meshgrid(np.arange(0.0, FIELD_LENGTH + 1e-9, g), np.arange(0.0, FIELD_WIDTH + 1e-9, g))
+    P = np.c_[xs.ravel(), ys.ravel(), np.full(xs.size, z)]
+    d = P - cam.center
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    e1 = np.cross(d, [0.0, 0.0, 1.0])
+    e1 /= np.linalg.norm(e1, axis=1, keepdims=True)
+    e2 = np.cross(d, e1)
+    e2 /= np.linalg.norm(e2, axis=1, keepdims=True)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        u0 = cam.project(P)
+        a = np.linalg.norm(cam.project(P + BALL_R * e1) - u0, axis=1)
+        b = np.linalg.norm(cam.project(P + BALL_R * e2) - u0, axis=1)
+    ok = np.isfinite(u0).all(1) & (u0[:, 0] >= 0) & (u0[:, 0] < 1920) & (u0[:, 1] >= 0) & (u0[:, 1] < TOP)
+    ok &= np.isfinite(a) & np.isfinite(b)
+    return float(np.median(np.pi * a[ok] * b[ok])) if ok.any() else float("nan")
+
+
+def auto_area_cap(cam) -> int:
+    """The cap FRC_SHOTS_AREA_MAX=auto gives a camera: low_camera_cap above the threshold, else AREA_MAX."""
+    a = ball_area_median(cam)
+    return int(_AUTO["low_camera_cap"]) if np.isfinite(a) and a > _AUTO["threshold_px"] else AREA_MAX
+
+
+def area_auto() -> bool:
+    import os
+
+    return os.environ.get(AREA_ENV, "").strip().lower() == "auto"
+
+
+def auto_area_info(match_id: str) -> dict:
+    """What FRC_SHOTS_AREA_MAX=auto decides for a match: {"cap", "ball_area_px", "threshold_px"} (and "note")."""
+    from .field import calibration_path, load_calibration
+
+    if not calibration_path(match_id).exists():
+        return {"cap": AREA_MAX, "ball_area_px": None, "threshold_px": _AUTO["threshold_px"], "note": "no camera fit"}
+    cam = load_calibration(match_id).camera
+    a = ball_area_median(cam)
+    return {"cap": auto_area_cap(cam), "ball_area_px": round(a, 1) if np.isfinite(a) else None,
+            "threshold_px": _AUTO["threshold_px"]}
+
+
+def area_max(match_id: str | None = None) -> int:
+    """The blob finder's largest blob area in px: FRC_SHOTS_AREA_MAX when set (a number, or "auto": the match's camera
+    fit decides, auto_area_info), else AREA_MAX."""
+    import os
+
+    v = os.environ.get(AREA_ENV, "").strip()
+    if not v:
+        return AREA_MAX
+    if v.lower() == "auto":
+        if match_id is None:
+            raise ValueError(f"{AREA_ENV}=auto needs the match id")
+        return int(auto_area_info(match_id)["cap"])
+    a = int(float(v))
+    if a < AREA_MIN:
+        raise ValueError(f"{AREA_ENV}={v}: expected a number of px >= AREA_MIN ({AREA_MIN}) or auto")
+    return a
+
+
+def above_window_rows(match_id: str) -> int:
+    """Rows above the field window the blob finder reads for this match: 0 unless FRC_SHOTS_ABOVE_WINDOW is on."""
+    import os
+
+    if os.environ.get(ABOVE_ENV, "").strip().lower() not in ("1", "true", "yes", "on"):
+        return 0
+    from .layout import above_rows, match_spec
+
+    return above_rows(match_spec(match_id))
 
 
 def detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
     """Yield (frame, [(u, v, area, w, h), ...]) for frames f_start..f_stop-1 (streaming)."""
+    above = above_window_rows(match_id)
+    amax = area_max(match_id)
+    if above:   # rows above the window: CPU masks on (above + 540)-row strips; no shared or GPU blobs
+        frames = iter_frames_above(match_id, above, start=max(0, f_start - H), stop=f_stop + H)
+        if _fast_enabled("prefetch"):
+            from .shots_fastfit import prefetch
+            frames = prefetch(frames)
+        from .shots_fastfit import MASK_THREADS
+        it = _blobs_from_frames(frames, f_start, progress, MASK_THREADS if _fast_enabled("mpool") else 0, above,
+                                amax)
+        if _fast_enabled("pipe"):
+            from .shots_fastfit import prefetch
+            it = prefetch(it, depth=256)
+        yield from it
+        return
     if shared_enabled():   # FRC_SHARE_BLOBS: the blobs the score-bar stage computed in its own video pass
         got = load_shared(match_id, f_start, f_stop)
         if got is not None:
@@ -87,7 +207,7 @@ def detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
         dev = _device()
         if dev is not None:   # GPU masks (shots_gpu.py); without a device the original code below runs
             from .shots_gpu import detect_blobs_gpu
-            yield from detect_blobs_gpu(match_id, f_start, f_stop, progress, dev)
+            yield from detect_blobs_gpu(match_id, f_start, f_stop, progress, dev, amax)
             return
     frames = iter_frames(match_id, start=max(0, f_start - H), stop=f_stop + H)
     if _fast_enabled("prefetch"):
@@ -95,7 +215,7 @@ def detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
         frames = prefetch(frames)
     from .shots_fastfit import MASK_THREADS
     threads = MASK_THREADS if _fast_enabled("mpool") else 0
-    it = _blobs_from_frames(frames, f_start, progress, threads)
+    it = _blobs_from_frames(frames, f_start, progress, threads, amax=amax)
     if _fast_enabled("pipe"):
         # the mask and component work below runs in its own thread (OpenCV releases the GIL), a few hundred frames
         # ahead of the caller, which links and fits in the meantime; the same operations on the same frames
@@ -104,21 +224,33 @@ def detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
     yield from it
 
 
-def _blobs_from_frames(frames, f_start: int, progress: int = 0, threads: int = 0):
+def _blobs_from_frames(frames, f_start: int, progress: int = 0, threads: int = 0, above: int = 0,
+                       amax: int | None = None):
     """The moving-yellow blobs of detect_blobs from an iterator of (frame index, BGR frame).
 
     threads > 1 ("mpool"): the per-frame mask and the per-frame component step run for several frames at once in a
     thread pool, each OpenCV call single-threaded (cv2.setNumThreads(1) while this runs; OpenCV's own splitting of
     one 1920x540 image over every core spent about twice the CPU time for the same work). The running background
-    count stays in frame order here; every value is the same as without the pool."""
-    ignore = np.zeros((TOP, 1920), bool)
+    count stays in frame order here; every value is the same as without the pool.
+
+    above > 0 (FRC_SHOTS_ABOVE_WINDOW): each frame is a strip of `above` rows above the field window plus the window
+    (video.iter_frames_above); blob rows are returned in canonical pixels (strip row - above).
+
+    amax: largest blob area in px (detect_blobs passes area_max(match_id)); None = area_max() without a match."""
+    top = TOP + above
+    ignore = np.zeros((top, 1920), bool)
     for x0, y0, x1, y1 in MASK_RECTS:
-        ignore[y0:y1, x0:x1] = True
+        ignore[y0 + above:y1 + above, x0:x1] = True
     ker3 = np.ones((3, 3), np.uint8)
     ker2 = np.ones((2, 2), np.uint8)
 
+    amax = area_max() if amax is None else amax
+
+    def shift(bl):
+        return bl if not above else [(u, v - above, a, w, h) for u, v, a, w, h in bl]
+
     def mask(fr):
-        m = yellow_mask(fr[:TOP], ignore)
+        m = yellow_mask(fr[:top], ignore)
         m = cv2.morphologyEx(m, cv2.MORPH_OPEN, ker2)
         return m, (m > 0).astype(np.uint8)
 
@@ -145,7 +277,7 @@ def _blobs_from_frames(frames, f_start: int, progress: int = 0, threads: int = 0
             masks = masks()
         buf: deque = deque()
         out: deque = deque()
-        count = np.zeros((TOP, 1920), np.uint8)
+        count = np.zeros((top, 1920), np.uint8)
         for i, m, m01 in masks:
             buf.append((i, m, m01))
             count += m01
@@ -158,17 +290,17 @@ def _blobs_from_frames(frames, f_start: int, progress: int = 0, threads: int = 0
                 continue
             bg = ((count >= BG_MIN).astype(np.uint8)) * 255
             if pool is None:
-                out.append((ci, frame_blobs(mc, bg, ker3, ker2)))
+                out.append((ci, frame_blobs(mc, bg, ker3, ker2, amax)))
             else:
-                out.append((ci, pool.submit(frame_blobs, mc, bg, ker3, ker2)))
+                out.append((ci, pool.submit(frame_blobs, mc, bg, ker3, ker2, amax)))
             while out and (pool is None or len(out) > 2 * threads):
                 ci, b = out.popleft()
-                yield ci, (b if pool is None else b.result())
+                yield ci, shift(b if pool is None else b.result())
                 if progress and ci % progress == 0:
                     print(f"  blobs: frame {ci}", flush=True)
         while out:
             ci, b = out.popleft()
-            yield ci, b.result()
+            yield ci, shift(b.result())
             if progress and ci % progress == 0:
                 print(f"  blobs: frame {ci}", flush=True)
     finally:
@@ -431,7 +563,7 @@ def _signature(match_id: str) -> dict:
     return {"video": p.name, "size": int(st.st_size), "mtime_ns": int(st.st_mtime_ns), "k": int(video_frame_step(match_id)),
             "layout": match_spec(match_id).as_dict(),   # frames are canonical frames (video.py): same layout, same blobs
             "H": H, "TOP": TOP, "BG_MIN": BG_MIN, "mask_rects": [list(r) for r in MASK_RECTS],
-            "hsv": [H_LO, H_HI, S_MIN, V_MIN], "area": [AREA_MIN, AREA_MAX]}
+            "hsv": [H_LO, H_HI, S_MIN, V_MIN], "area": [AREA_MIN, area_max(match_id)]}
 
 
 def pack_blobs(items: list) -> dict:
@@ -501,7 +633,7 @@ class BlobCollector:
 
         def work():
             try:
-                self.items.extend(_blobs_from_frames(frames(), 0, 0, th))
+                self.items.extend(_blobs_from_frames(frames(), 0, 0, th, amax=area_max(match_id)))
             except BaseException as e:  # noqa: BLE001 - reported by close()
                 self.err.append(e)
                 while self.q.get() is not self.END:   # drain so the producer never blocks
