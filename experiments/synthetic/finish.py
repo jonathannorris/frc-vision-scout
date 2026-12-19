@@ -17,6 +17,9 @@ When the job lists the broadcast's bottom views (job["views"]) and the render ha
 is put together as well (broadcast.py): field view, the two hub views in their borders, the bars with what the real
 match's bars showed. Stills are kept as full_<i>.png; a clip goes straight into broadcast.mp4 (the frames themselves
 are not kept: 3 MB each). The truth's pixel positions are the same in both, the field view being the frame's top.
+A job with another broadcast layout (job["layout"], broadcast.LAYOUTS; the 2026 Championship) has a taller field
+picture (job["camera"]["screen"]): the render covers all of it, the whole frame shows all of it, and field_<i>.png,
+frames.mp4 and the truth are its 1920 x 540 window (rows window_y0 .. window_y0 + 539 of the frame), as before.
 
 and one truth.json for the set: per frame and robot the team, alliance, field position, heading, the bumper point
 (the pixel of the robot's centre at bumper height, as the detector's labels define it), the box around the whole robot
@@ -90,7 +93,7 @@ def to_field(img, nearest=False):
     if c["lens"] == "pinhole":
         return cv2.remap(img, c["mx"], c["my"], cv2.INTER_NEAREST if nearest else cv2.INTER_LINEAR,
                          borderMode=cv2.BORDER_CONSTANT)
-    W, H, scale = c["W"], c["H"], c["scale"]
+    W, H, scale = c.get("FW", c["W"]), c.get("FH", c["H"]), c["scale"]
     x, y, w, h = [int(round(v * scale)) for v in c["crop"]]
     out = img[y:y + h, x:x + w]
     return cv2.resize(out, (W, H), interpolation=cv2.INTER_NEAREST if nearest else cv2.INTER_AREA) if scale != 1.0 else out
@@ -115,11 +118,18 @@ def do_frame(i, slots, source_frame):
     else:
         img = to_field(raw)
     idimg = to_field(idraw, nearest=True) if idraw is not None else None
+    whole, y0 = None, c.get("y0")
+    if y0 is not None:            # a layout's taller field picture: the truth's window is rows y0 .. y0 + H of it
+        whole, img = img, img[y0:y0 + H]
+        idimg = idimg[y0:y0 + H] if idimg is not None else None
     t2 = time.perf_counter(); t["lens"] = t2 - t1
     tags = 0
     if c["tag_plan"] and idimg is not None:
-        tags = TR.apply(img, c["tag_plan"], idimg, c["tag_colour"])
-    if c["degrade"]:
+        tags = TR.apply(img, c["tag_plan"], idimg, c["tag_colour"])      # in the window: the whole picture shows them too
+    if c["degrade"] and whole is not None:
+        whole = degrade(whole, c["rng"])
+        img = whole[y0:y0 + H]
+    elif c["degrade"]:
         img = degrade(img, c["rng"])
     t3 = time.perf_counter(); t["tags"] = t3 - t2
     cv2.imwrite(os.path.join(fd, f"field_{i:05d}.png"), img)
@@ -138,7 +148,7 @@ def do_frame(i, slots, source_frame):
         tb = time.perf_counter()
         if len(BC._CACHE) > 2:      # each drawn bar is 33 MB and the frames come in order: keep the last two only
             BC._CACHE.clear()
-        full = BC.compose(img, pics, c["job"], source_frame)
+        full = BC.compose(img if whole is None else whole, pics, c["job"], source_frame)
         t5 = time.perf_counter(); t["compose"] = t5 - tb
         if c["keep_full"]:
             cv2.imwrite(os.path.join(fd, f"full_{i:05d}.png"), full)
@@ -263,13 +273,16 @@ def main():
     fd = rd / (a.final or ("final_degraded" if a.degrade else "final"))
     fd.mkdir(exist_ok=True)
     W, H = SC.OUT_W, SC.OUT_H
+    screen = job["camera"].get("screen")      # a layout's taller field picture (build_job.py --layout), else None
+    if screen and a.background:
+        raise SystemExit("--background is not made for a job with a taller field picture (job.camera.screen)")
 
     lens = timing.get("lens", "pinhole")
     scale = float(timing.get("scale", 1.0))
     mx = my = None
     if lens == "pinhole":
         plan = SC.PinholePlan(**{k: job["camera"]["pinhole"][k] for k in ("width", "height", "f_px", "supersample")})
-        mx, my = SC.warp_maps(cam, plan)
+        mx, my = SC.warp_maps(cam, plan) if not screen else SC.warp_maps(screen["fitted"], plan, out_size=tuple(screen["size"]))
         if scale != 1.0:      # rendered smaller than planned: pixel centres scale about the picture corner
             mx, my = (mx + 0.5) * scale - 0.5, (my + 0.5) * scale - 0.5
         mx, my = mx.astype(np.float32), my.astype(np.float32)
@@ -325,7 +338,7 @@ def main():
         print(f"{'--fill-clock' if a.fill_clock else 'bar clock filled by build_job.py'}: {len(clock_rec['gaps'])} gaps filled, {clock_rec['frames_changed']} frames changed"
               + "".join(f"; source {g['filled_source_frames'][0]}-{g['filled_source_frames'][1]} (after {g['last_reading']})"
                         for g in clock_rec["gaps"]) + f"; shift: {clock_rec.get('shift')}")
-    slim_job = {k: job[k] for k in ("views", "overlay", "fps") if k in job}
+    slim_job = {k: job[k] for k in ("views", "overlay", "fps", "layout") if k in job}
     workers = max(1, a.workers)
     if a.degrade and workers > 1:
         print("--degrade draws its noise from one sequence in frame order: working in one process")
@@ -333,6 +346,8 @@ def main():
     ctx = dict(rd=str(rd), fd=str(fd), names=names, W=W, H=H, lens=lens, mx=mx, my=my, scale=scale, crop=timing.get("crop"),
                bgimg=bgimg, tag_plan=tag_plan, tag_colour=tag_colour, degrade=a.degrade, views=views,
                view_scale=view_scale, job=slim_job, keep_full=keep_full, id_cols=id_cols)
+    if screen:
+        ctx.update(y0=int(screen["window_y0"]), FW=int(screen["size"][0]), FH=int(screen["size"][1]))
     tasks = [(i, [r["slot"] for r in truth["frames"][i]["robots"]], job["source_frames"][i]) for i in todo]
     del job                                 # its animation keys are hundreds of MB, and not needed past this point
 
@@ -403,6 +418,11 @@ def main():
     truth["render"] = dict(folder=a.render, degraded=a.degrade, background=a.background, timing=timing,
                            full_frame=dict(size=[BC.W, BC.H], views=[dict(name=v["name"], place=v["place"], size=v["size"]) for v in views],
                                            note="field view at the top left; truth pixels are the same in the full frame") if views else None)
+    if screen and truth["render"]["full_frame"]:
+        truth["render"]["full_frame"].update(
+            layout=screen["layout"], field_rows=[0, int(screen["size"][1])], window_y0=int(screen["window_y0"]),
+            note=f"layout {screen['layout']}: the field picture fills rows 0-{int(screen['size'][1]) - 1}; truth pixels are "
+                 f"in its 1920 x 540 window (field_<i>.png): add {int(screen['window_y0'])} to y for the full frame")
     if clock_rec is not None:
         truth["render"]["bar_clock"] = clock_rec
     (fd / "truth.json").write_text(json.dumps(truth))

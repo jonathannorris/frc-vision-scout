@@ -60,6 +60,16 @@ uv run python experiments/synthetic/build_job.py --match <match> --camera-from <
   will see it, not a path on the Mac.
 - It writes `job.json` (about 115 MB), `truth3d.json`, `scoring_truth.json` and `tags/`. Read the printed summary:
   robot shots, scored, missed, passes, human-player throws.
+- The screen layout follows the real broadcast's (`--layout auto`, records in `broadcast.LAYOUTS`). Ontario events
+  keep the layout they always had; their jobs carry no `layout` key and come out byte for byte as before. The 2026
+  Championship divisions (`cmp2026`) and Einstein (`cmp2026_einstein`, the playoff bar with the alliances' division
+  names) have a taller field picture (rows 0-702, the truth's 540-row window from row 160), the bar at the top with
+  blue on the left, and their own bottom-view cameras. The printed `layout:` line says which was used. The venue's
+  hall (otherwise drawn in the bottom views only) is shown in their field view too. Their render plan is about twice
+  the pixels (11.2 MP for Daly against 5.5), with no change to `baku_render.js`; on the home PC's card the field
+  picture took 1.3 to 1.5 times as long (two frames). Measurements:
+  `data/work/synth_20261212/champs_layout_20261218/NOTES.md`. For a championship match pass its own calibration with
+  `--calibration` (the cmp2026 run's `out/<match>/calibration.json` on the NAS).
 
 ## 2. Test frames, then the owner's yes
 

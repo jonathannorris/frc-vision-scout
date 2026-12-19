@@ -41,6 +41,7 @@ import shot_sim as SS  # noqa: E402
 import field_art as FA  # noqa: E402
 import venue as VN  # noqa: E402
 import hub_cams as HC  # noqa: E402
+import broadcast as BC  # noqa: E402
 
 # hand-built parts that stay when the field structures come from the CAD: the floor and its lines, the tag pictures
 # (the CAD's tags are blank plates), the alliance wall's signs and lights and the fuel waiting in the outposts
@@ -383,6 +384,39 @@ def broadcast_overlay(match: str, meta: dict, fr: dict) -> dict:
                 read=fr.get("overlay"))
 
 
+# Double-elimination playoff matches (sf set number) as the 2026 Championship broadcast names them: "Lower Bracket -
+# Round 2 - Match 5" read on Einstein semifinal 5; the rest follow the bracket's standard order (not each checked).
+BRACKET = {1: "Upper Bracket - Round 1", 2: "Upper Bracket - Round 1", 3: "Upper Bracket - Round 1", 4: "Upper Bracket - Round 1",
+           5: "Lower Bracket - Round 2", 6: "Lower Bracket - Round 2", 7: "Upper Bracket - Round 2", 8: "Upper Bracket - Round 2",
+           9: "Lower Bracket - Round 3", 10: "Lower Bracket - Round 3", 11: "Upper Bracket - Round 4", 12: "Lower Bracket - Round 4",
+           13: "Lower Bracket - Round 5"}
+
+
+def playoff_overlay(match: str, meta: dict, overlay: dict) -> None:
+    """For a layout with the playoff bar: each alliance's name (on Einstein the division its teams came from, by the
+    divisions' team lists in data/tba) and the bracket label. Left as they are when the names cannot be found."""
+    tba = meta.get("tba") or {}
+    if tba.get("comp_level") == "sf" and tba.get("set") in BRACKET:
+        overlay["label"] = f"{BRACKET[tba['set']]} - Match {tba['set']}"
+    elif tba.get("comp_level") == "f":
+        overlay["label"] = f"Finals - Match {tba.get('number')}"
+    ev = meta.get("event_key") or match.split("_")[0]
+    p = ROOT / "data/tba" / f"event__{ev}.json"
+    divs = (json.loads(p.read_text()).get("data") or {}).get("division_keys") if p.exists() else None
+    names = {}
+    for dk in divs or []:
+        dp, tp = ROOT / "data/tba" / f"event__{dk}.json", ROOT / "data/tba" / f"event__{dk}__teams__simple.json"
+        if not (dp.exists() and tp.exists()):
+            continue
+        short = (json.loads(dp.read_text()).get("data") or {}).get("short_name")
+        teams = {int(t["team_number"]) for t in json.loads(tp.read_text()).get("data") or []}
+        for al in ("red", "blue"):
+            if short and any(int(t) in teams for t in meta["teams_schedule"][al]):
+                names[al] = short.upper()
+    if len(names) == 2:
+        overlay["alliance_names"] = names
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--match", default="2026onwat_qm22")
@@ -419,6 +453,10 @@ def main():
     ap.add_argument("--p-collect", type=float, default=0.45, help="chance a ball met by a robot's leading side is collected")
     ap.add_argument("--no-contact", action="store_true", help="draw the tracks as they are, even where robots overlap each other or a structure")
     ap.add_argument("--flat", action="store_true", help="keep robots flat on the floor (no ride over the bumps)")
+    ap.add_argument("--layout", default="auto", choices=["auto", *BC.LAYOUTS],
+                    help="the broadcast's screen layout (broadcast.LAYOUTS). auto: by the match's event (the 2026 "
+                         "Championship's divisions and Einstein have their own; everything else is Ontario's). A layout "
+                         "other than Ontario's also sets the field view's height and the bottom views' cameras and sizes")
     a = ap.parse_args()
 
     out = Path(a.out)
@@ -665,7 +703,21 @@ def main():
             vis.setdefault(nm, {})[s] = True
     flights = [j for j in fl_at if f"flight_{j}" in keys]
 
-    plan = SC.pinhole_plan(cam, supersample=a.supersample)
+    layout = BC.layout_for(a.match) if a.layout == "auto" else a.layout
+    screen = None
+    if layout != "ontario":
+        # The layout's field picture is taller than the pipeline's 540-row window (the championship's fills rows 0-702,
+        # the window being rows 160-699 of it): the render covers the whole picture, the same camera with its principal
+        # point moved down by the window's first row; the truth stays in the window's pixels.
+        lay = BC.LAYOUTS[layout]
+        y0, fh = lay["field"]["window_y0"], lay["field"]["rows"][1] - lay["field"]["rows"][0]
+        scam = dict(cam, cy=cam["cy"] + y0)
+        screen = dict(layout=layout, fitted=scam, size=[SC.OUT_W, fh], window_y0=y0,
+                      note="the field picture the render covers; 'fitted' (the window's camera) is the truth's")
+        plan = SC.pinhole_plan(scam, supersample=a.supersample, out_size=(SC.OUT_W, fh))
+        print(f"layout: {layout}; field picture {SC.OUT_W} x {fh}, the 540-row window from row {y0}")
+    else:
+        plan = SC.pinhole_plan(cam, supersample=a.supersample)
     venue = a.venue if a.venue != "auto" else VN.pick(a.camera_from or a.match)
     static = (FM.field_scene(out / "tags") + (VN.build(venue, a.seed, out / "tags", meta.get("teams_schedule"), people_clock(bfr, src, fps)) if venue != "plain" else FM.venue_waterloo())) \
         if a.field == "v2" else None
@@ -675,6 +727,15 @@ def main():
         print(f"people: {len(movers)} moving pieces, {sum(len(m['frames']) for m in movers):,} keys, {sum(len(m['faces']) for m in movers):,} faces")
         print(f"venue: {venue}, {sum(1 for o in static if o['role'] == 'venue')} still objects, "
               f"{sum(len(o['faces']) for o in static if o['role'] == 'venue' and o['kind'] == 'mesh'):,} faces")
+        if screen:
+            # The taller field picture looks above the far floor seats, where only the hall (venue.hall: ceiling,
+            # tiered seats, walls) stands; it is drawn in the bottom views only, so the field view showed black there.
+            # Shown in every view for these layouts (Ontario's 540 rows never reach it).
+            hall = [o for o in static if o.get("views_only")]
+            for o in hall:
+                o["views_only"] = False
+            if hall:
+                print(f"venue: the hall's {len(hall)} parts shown in the field view too (its picture reaches above the far seats)")
     cad = None
     if a.cad and a.field == "v2":
         n0 = len(static)
@@ -710,8 +771,10 @@ def main():
         print("hub lights: frames with a hub dark: " + ", ".join(f"{al} {len(v)}" for al, v in hub_lights["off"].items()))
     views, overlay = [], None
     if a.views == "auto" and a.field == "v2":
-        views = HC.views(a.camera_from or a.match)
+        views = HC.views(a.camera_from or a.match) if layout == "ontario" else HC.views_for_layout(BC.LAYOUTS[layout])
         overlay = broadcast_overlay(a.match, meta, fr)
+        if layout != "ontario" and BC.LAYOUTS[layout]["bar"].get("style") == "playoff":
+            playoff_overlay(a.match, meta, overlay)
         if scoring is not None:                      # the bars count the simulated balls, not the real match's
             overlay["read"] = SP.bar_read(overlay.get("read"), shot_info)
             overlay["fuel_from"] = "simulated"
@@ -740,6 +803,10 @@ def main():
             overlay["clock_fill"] = cf
     if overlay and hub_fill:              # which shift changes the export lacked and where they were placed
         overlay["hub_schedule_fill"] = hub_fill
+    if screen:                            # only for a layout other than Ontario's: Ontario jobs stay as they were
+        job["layout"] = layout
+        job["camera"]["screen"] = screen
+        job["camera"]["cycles_polynomial"] = SC.cycles_polynomial(screen["fitted"], out_size=tuple(screen["size"]))
     (out / "job.json").write_text(json.dumps(job))
 
     # ---- 3D truth (the 2D truth is added by finish.py from the fitted camera and the rendered ID pass)
