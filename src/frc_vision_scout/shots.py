@@ -128,6 +128,21 @@ RATE_WIN = 30               # frames (1 s) box window for rates
 BURST_GAP = 30              # frames
 BURST_PAD = 8               # frames
 BURST_MIN = 2               # launches: a lone launch (often a bounce or a misattributed fragment) is not shooting
+# Low-camera attribution (experiment 72, off by default): FRC_SHOTS_ATTRIB=auto applies it on the championship's low,
+# close camera (the camera-fit rule of FRC_SHOTS_AREA_MAX=auto: shots_detect.auto_area_info gives the low-camera cap),
+# =low on every camera (checks only), unset / off = the attribution above. On the simulated Einstein match (low
+# camera) 251 of 255 found launches without a shooter were 'ambiguous' and the best robot was the true shooter in 206;
+# the stream rule there gave 36 right and 12 wrong names. dchi2_min: the margin the best robot needs; stream: "on"
+# (resolve_by_stream as above), "same" (only among candidates of one alliance) or "off". FRC_SHOTS_ATTRIB_DCHI2 and
+# FRC_SHOTS_ATTRIB_STREAM override the two values (for experiments). A dict, so shots_report.json's parameters stay.
+_ATTRIB = {"dchi2_min": 4.0, "stream": "off"}
+ATTRIB_ENV = "FRC_SHOTS_ATTRIB"
+# Join across the window's top edge (experiment 72, off by default): with the rows above the window read, most second
+# detections on the simulated Einstein match were the two pieces of one ball meeting on one frame at the window's top
+# edge (the same blob, or two blobs ~15 px apart), which merge_fragments' "a ends before b starts" refused.
+# FRC_SHOTS_SEAM_MERGE=auto joins them whenever the rows above the window are read (see merge_fragments).
+_SEAM = {"overlap": 2, "px": 25.0, "edge_v": 25.0, "rms": 2.5}
+SEAM_ENV = "FRC_SHOTS_SEAM_MERGE"
 
 
 # ============================================================================ robots
@@ -311,7 +326,56 @@ def extract(match_id: str, f_start: int, f_stop: int, rm: RayModel, rob: RobotTa
     return out, stats
 
 
-def merge_fragments(frags: list[dict], rm: RayModel, rob: RobotTable, cal) -> list[dict]:
+def seam_mode(match_id: str | None = None) -> str:
+    """FRC_SHOTS_SEAM_MERGE: "off" (unset / off), "edge", "any", or auto = "edge" when the rows above the window are
+    read for this match (FRC_SHOTS_ABOVE_WINDOW), else "off"."""
+    import os
+
+    v = os.environ.get(SEAM_ENV, "").strip().lower()
+    if v in ("", "0", "off", "none"):
+        return "off"
+    if v == "auto":
+        if match_id is None:
+            raise ValueError(f"{SEAM_ENV}=auto needs the match id")
+        return "edge" if above_window_rows(match_id) else "off"
+    if v not in ("edge", "any"):
+        raise ValueError(f"{SEAM_ENV}={v!r}: expected off, auto, edge or any")
+    return v
+
+
+def seam_rms_limit(a: dict, b: dict) -> float:
+    """Joint free-fit rms (px) a seam join may have: the joint test's min(MERGE_RMS, 1.5 max(rms_free) + 0.5), raised to
+    _SEAM["rms"] (the acceptance's ACC_RMS_FREE). On the simulated Einstein match the pieces that met on one frame at
+    the edge had a joint rms of 1.9-3.2 px (median 2.2), most of them under the old 2.0."""
+    return max(min(MERGE_RMS, 1.5 * max(a["rms_free"], b["rms_free"]) + 0.5), min(float(_SEAM["rms"]), ACC_RMS_FREE))
+
+
+def seam_join(a: dict, b: dict, mode: str) -> tuple[np.ndarray, np.ndarray] | None:
+    """Union of a and b's points when b starts on a's last frames (merge_fragments' seam test), else None.
+    Shared frames get the mean of the two points."""
+    fa, fb = np.asarray(a["f"]), np.asarray(b["f"])
+    ov = int(fa[-1] - fb[0]) + 1
+    if ov < 1 or ov > int(_SEAM["overlap"]) or fb[-1] <= fa[-1]:
+        return None
+    ua, ub = np.asarray(a["uv"], float), np.asarray(b["uv"], float)
+    com, ia, ib = np.intersect1d(fa, fb, return_indices=True)
+    if len(com) != ov:   # a frame of the overlap missing in one piece
+        return None
+    if np.any(np.hypot(*(ua[ia] - ub[ib]).T) > float(_SEAM["px"])):
+        return None
+    if mode == "edge" and np.any(np.abs(np.r_[ua[ia, 1], ub[ib, 1]]) > float(_SEAM["edge_v"])):
+        return None
+    ka = np.ones(len(fa), bool)
+    ka[ia] = False
+    kb = np.ones(len(fb), bool)
+    kb[ib] = False
+    fr = np.r_[fa[ka], com, fb[kb]]
+    uv = np.r_[ua[ka], (ua[ia] + ub[ib]) / 2.0, ub[kb]]
+    o = np.argsort(fr, kind="stable")
+    return fr[o], uv[o]
+
+
+def merge_fragments(frags: list[dict], rm: RayModel, rob: RobotTable, cal, seam: str = "off") -> list[dict]:
     """Join fragments of one flight (a ball hidden for a while, or lost near its apex).
 
     A later fragment b joins an earlier flight a (a ends before b starts, gap <= MERGE_GAP) when
@@ -322,6 +386,13 @@ def merge_fragments(frags: list[dict], rm: RayModel, rob: RobotTable, cal) -> li
         frames apart, i.e. ~10-20 px apart in the image, which the joint fit rejects.
     The merged points are refitted and must still be accepted. Among several candidates the one with
     the smallest joint error wins.
+
+    seam "edge" / "any" (FRC_SHOTS_SEAM_MERGE, experiment 72): b may also start on a's last frames (an overlap of
+    up to _SEAM["overlap"] frames, b ending later) when every shared frame has the two points within _SEAM["px"]
+    ("edge": and the shared points within _SEAM["edge_v"] rows of the window's top edge, v = 0) and one free fit
+    takes the union (shared frames averaged) within seam_rms_limit (no launch-frame or velocity gate). With the
+    rows above the window read, a ball crossing the edge was seen as two pieces meeting on one frame, the same blob
+    or two blobs ~15 px apart.
     """
     flights: list[dict] = []
     for b in frags:
@@ -329,6 +400,15 @@ def merge_fragments(frags: list[dict], rm: RayModel, rob: RobotTable, cal) -> li
         fb = b["fit"]
         for ia in range(len(flights) - 1, -1, -1):
             a = flights[ia]
+            if seam != "off" and a["f"][-1] >= b["f"][0]:
+                j = seam_join(a, b, seam)
+                if j is not None:
+                    fr, uv = j
+                    _, _, rms, _ = fit_free(rm.rays(uv), (fr - fr[0]) / cfg.FPS, rm.C, rm.f)
+                    lim = seam_rms_limit(a, b)
+                    if rms <= lim and (best is None or rms / lim < best[0]):
+                        best = (rms / lim, ia, j)
+                continue
             if a["f"][-1] >= b["f"][0] or b["f"][0] - a["f"][-1] > MERGE_GAP:
                 continue
             fa = a["fit"]
@@ -347,13 +427,16 @@ def merge_fragments(frags: list[dict], rm: RayModel, rob: RobotTable, cal) -> li
                 if rms <= lim:
                     score = rms / lim
             if score is not None and (best is None or score < best[0]):
-                best = (score, ia)
+                best = (score, ia, None)
         merged = False
         if best is not None:
             ia = best[1]
             a = flights[ia]
-            fr = np.r_[a["f"], b["f"]]
-            uv = np.r_[a["uv"], b["uv"]]
+            if best[2] is not None:   # seam join: shared frames averaged
+                fr, uv = best[2]
+            else:
+                fr = np.r_[a["f"], b["f"]]
+                uv = np.r_[a["uv"], b["uv"]]
             u = fit_points(fr, uv, rm, rob)
             ok, _ = accept(u)
             if ok:
@@ -414,7 +497,12 @@ def hub_fits_many(flights: list[dict], rm: RayModel, rob: RobotTable) -> list[di
     return out
 
 
-def classify(fl: dict, rob: RobotTable, rm: RayModel, hf: dict | None = None) -> dict:
+def near_rivals(score: dict, order: list, dmin: float) -> list:
+    """Hypotheses within dmin (chi2 units) of the best one (order[0]): the launch stays unattributed if any."""
+    return [o for o in order[1:] if score[o][0] - score[order[0]][0] < dmin]
+
+
+def classify(fl: dict, rob: RobotTable, rm: RayModel, hf: dict | None = None, ap: dict | None = None) -> dict:
     """Choose launcher and target jointly.
 
     Hypotheses per robot r: 'hub' (anchored at r and constrained through r's own hub opening, chi2_hub[r])
@@ -471,7 +559,7 @@ def classify(fl: dict, rob: RobotTable, rm: RayModel, hf: dict | None = None) ->
     extrap = max(0.0, t_dec - t_last)
     # attribution margin: best score vs the best other robot
     dchi2 = (score[order[1]][0] - score[s][0]) if len(order) > 1 else 99.0
-    near = [o for o in order[1:] if score[o][0] - score[s][0] < DCHI2_MIN]
+    near = near_rivals(score, order, DCHI2_MIN if ap is None else ap["dchi2_min"])   # attrib_params
     age = int(rob.age[s][rob.idx(fL)])
     coasted = not bool(rob.det[s][rob.idx(fL)])
     slot, why = s, ""
@@ -513,7 +601,7 @@ def classify(fl: dict, rob: RobotTable, rm: RayModel, hf: dict | None = None) ->
     )
 
 
-def resolve_by_stream(flights: list[dict], rows: list[dict], cal) -> None:
+def resolve_by_stream(flights: list[dict], rows: list[dict], cal, mode: str = "on") -> None:
     """Attribute ambiguous flights by stream continuity (in place).
 
     A robot firing a burst sends its balls along nearly the same path. For a flight left unattributed
@@ -522,6 +610,8 @@ def resolve_by_stream(flights: list[dict], rows: list[dict], cal) -> None:
     flights of each candidate within +-STREAM_WIN frames. If one candidate's paths pass within
     STREAM_PX (median point distance) and every other candidate's are at least STREAM_RATIO times
     farther, the flight is given to that candidate (unassigned_reason 'stream')."""
+    if mode == "off":   # FRC_SHOTS_ATTRIB low camera (experiment 72)
+        return
     conf_idx = [k for k, r in enumerate(rows) if r["slot"] and r["unassigned_reason"] == ""]
     paths = {}
     for k in conf_idx:
@@ -536,6 +626,8 @@ def resolve_by_stream(flights: list[dict], rows: list[dict], cal) -> None:
         if r["slot"] or r["unassigned_reason"] != "ambiguous":
             continue
         cands = r["candidates"].split(";")
+        if mode == "same" and len({c[0] for c in cands if c in SLOTS}) > 1:
+            continue   # candidates of both alliances: not resolved by stream (experiment 72)
         pts = flights[k]["uv"]
         dist = {}
         for c in cands:
@@ -761,6 +853,32 @@ def _peak_rss_mb() -> float:
     return round(r / 2 ** 20 if sys.platform == "darwin" else r / 2 ** 10, 1)
 
 
+def attrib_params(match_id: str | None = None) -> dict:
+    """Attribution settings for a match: {"dchi2_min", "stream", "low_camera"} (FRC_SHOTS_ATTRIB, _ATTRIB)."""
+    import os
+
+    v = os.environ.get(ATTRIB_ENV, "").strip().lower()
+    today = {"dchi2_min": DCHI2_MIN, "stream": "on", "low_camera": None}
+    if v in ("", "0", "off", "none"):
+        return today
+    if v == "auto":
+        if match_id is None:
+            raise ValueError(f"{ATTRIB_ENV}=auto needs the match id")
+        from . import shots_detect as _sd
+        low = _sd.auto_area_info(match_id)["cap"] == int(_sd._AUTO["low_camera_cap"])
+    elif v in ("low", "1", "on"):
+        low = True
+    else:
+        raise ValueError(f"{ATTRIB_ENV}={v!r}: expected off, auto or low")
+    if not low:
+        return dict(today, low_camera=False)
+    d = os.environ.get("FRC_SHOTS_ATTRIB_DCHI2", "").strip()
+    st = os.environ.get("FRC_SHOTS_ATTRIB_STREAM", "").strip().lower() or _ATTRIB["stream"]
+    if st not in ("on", "off", "same"):
+        raise ValueError(f"FRC_SHOTS_ATTRIB_STREAM={st!r}: expected on, off or same")
+    return {"dchi2_min": float(d) if d else float(_ATTRIB["dchi2_min"]), "stream": st, "low_camera": True}
+
+
 def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | None = None,
                     verbose: bool = True) -> tuple[pd.DataFrame, dict]:
     cal = load_calibration(match_id)
@@ -780,6 +898,9 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
             rob.tail = f_stop - 1 - rob.f1
     frags, stats = extract(match_id, f_start, f_stop, rm, rob, verbose)
     stats["stream_frames"] = [int(f_start), int(f_stop - 1)]
+    ap = attrib_params(match_id)
+    if ap["low_camera"] is not None:   # FRC_SHOTS_ATTRIB (experiment 72): what the attribution used
+        stats["attribution"] = {k: ap[k] for k in ("dchi2_min", "stream", "low_camera")}
     above = above_window_rows(match_id)
     if above:   # FRC_SHOTS_ABOVE_WINDOW (experiment 68): blobs also read in the rows above the field window
         stats["above_window_rows"] = int(above)
@@ -789,17 +910,24 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
         stats["blob_area_max"] = int(amax)
     if _sd.area_auto():        # FRC_SHOTS_AREA_MAX unset / auto (experiments 69-70): what the camera fit decided
         stats["blob_area_auto"] = _sd.auto_area_info(match_id)
-    flights = merge_fragments(frags, rm, rob, cal)
+    seam = seam_mode(match_id)
+    if seam != "off":   # FRC_SHOTS_SEAM_MERGE (experiment 72)
+        stats["seam_merge"] = seam
+    flights = merge_fragments(frags, rm, rob, cal) if seam == "off" else merge_fragments(frags, rm, rob, cal, seam)
     stats["fragments"] = len(frags)
     stats["flights"] = len(flights)
     if FAST.enabled("batch"):
         hfs = hub_fits_many(flights, rm, rob)
-        rows = [classify(fl, rob, rm, hf) for fl, hf in zip(flights, hfs)]
+        rows = [classify(fl, rob, rm, hf, ap) if ap["low_camera"] else classify(fl, rob, rm, hf)
+                for fl, hf in zip(flights, hfs)]
     else:
-        rows = [classify(fl, rob, rm) for fl in flights]
+        rows = [classify(fl, rob, rm, ap=ap) if ap["low_camera"] else classify(fl, rob, rm) for fl in flights]
     for r in rows:
         r["stream_px"] = np.nan
-    resolve_by_stream(flights, rows, cal)
+    if ap["stream"] == "on":
+        resolve_by_stream(flights, rows, cal)
+    else:
+        resolve_by_stream(flights, rows, cal, ap["stream"])
     off = [(ev["auto_end"] + DISABLED_SLACK, ev["teleop_start"] - 1), (ev["match_end"] + DISABLED_SLACK, 10 ** 9)]
     for r in rows:
         r.setdefault("dupes", 0)
