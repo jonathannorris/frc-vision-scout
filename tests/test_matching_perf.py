@@ -170,3 +170,147 @@ def test_pseudo_reads_matches_reference():
     for tau in (0.0, 0.1, 0.2):
         assert IM.pseudo_reads(X, cache, tau, det) == _pseudo_reads_ref(X, cache, tau, det)
     assert IM.pseudo_reads(X, cache, 0.0, det)
+
+
+# ---------------------------------------------------------------------------- identity_match_model.one_match
+def test_batch_tensor_matches_to_tensor():
+    import torch
+
+    from frc_vision_scout import identity_match_model as MM
+
+    rng = np.random.default_rng(0)
+    for size in (196, 224):
+        for side in (100, 192, 196, 250):
+            imgs = [rng.integers(0, 256, (side, side, 3), dtype=np.uint8) for _ in range(7)]
+            a = torch.stack([MM.to_tensor(x, "dino", size) for x in imgs])
+            b = torch.stack([MM.to_tensor(np.ascontiguousarray(x[:, ::-1]), "dino", size) for x in imgs])
+            assert torch.equal(MM.batch_tensor(imgs, size), torch.cat([a, b]))
+
+
+def _tiny_models(MM):
+    import torch
+    import torch.nn as nn
+
+    class Tiny(nn.Module):
+        def __init__(self, d):
+            super().__init__()
+            self.conv = nn.Conv2d(3, d, kernel_size=14, stride=14)
+
+        def forward(self, x):
+            return self.conv(x).mean((2, 3))
+
+    torch.manual_seed(0)
+    M = object.__new__(MM.Models)
+    M.dev, M.size, M.thr = "cpu", 196, 0.5
+    M.m, M.fz = Tiny(8).eval(), Tiny(6).eval()
+    M.gate = types.SimpleNamespace(prob=lambda F_, G: 1 / (1 + np.exp(-(F_[:, 0] * 50 + G[:, 1]))))
+    M.ckpt, M.tag, M.model_id = "ck", "tiny", "tiny_id"
+    return M
+
+
+def _one_match_inputs(tmp_path, n_frames=700, m0=30):
+    rows = []
+    rng = np.random.default_rng(3)
+    for f in range(m0, m0 + n_frames):
+        for j, s in enumerate(["R1", "R2", "R3", "B1", "B2", "B3"]):
+            x0 = 100 + 280 * j + 20 * np.sin(f / 40 + j)
+            y0 = 200 + 60 * np.cos(f / 50 + j)
+            st = "detected" if (f + j) % 23 else "coasted"
+            rows.append(dict(frame=f, slot=s, status=st, x0=x0, y0=y0, x1=x0 + 60 + j, y1=y0 + 55, x_m=1.0, y_m=1.0))
+    tr = pd.DataFrame(rows)
+    tp = tmp_path / "tracks.csv"
+    tr.to_csv(tp, index=False)
+    det = tr[["frame", "x0", "y0", "x1", "y1"]].copy()
+    det["conf"] = rng.uniform(0.2, 1.0, len(det))
+    det.loc[det.index % 7 == 0, ["x0", "x1"]] += 30   # some detections that are not a slot's box
+    dp = tmp_path / "detections.csv"
+    det.to_csv(dp, index=False)
+    return tr, tp, dp, (m0, m0 + n_frames - 1)
+
+
+def _frame(i):
+    return np.random.default_rng(i).integers(0, 256, (540, 1920, 3), dtype=np.uint8)
+
+
+def test_one_match_pipeline_equals_serial(tmp_path, monkeypatch):
+    """crops.csv.gz, emb.npz and the gate equal the serial path's (every crop, emb() over all crops in row order,
+    256 at a time) bit for bit, with a batch boundary inside a frame's crops."""
+    from frc_vision_scout import identity_match_model as MM
+
+    M = _tiny_models(MM)
+    tr, tp, dp, ev = _one_match_inputs(tmp_path, n_frames=900)
+    monkeypatch.setattr(V, "iter_frames_selected",
+                        lambda m, frames, start=None, stop=None: ((i, _frame(i)) for i in range(start, stop)
+                                                                 if i in frames))
+    od = tmp_path / "od"
+    T_ = MM.one_match(M, "mX", tp, dp, ev, str(od))
+    C = pd.read_csv(od / "crops.csv.gz")
+    e = np.load(od / "emb.npz")["e"]
+    assert len(C) > 300 and C.frame.iloc[255] == C.frame.iloc[256]   # a frame's crops straddle two batches
+    imgs = [MM.jpeg(MM.cut(_frame(int(r.frame))[:MM.FH], (r.x0, r.y0, r.x1, r.y1))[0]) for r in C.itertuples()]
+    e_ref = M.emb(M.m, imgs, 196)
+    fz_ref = M.emb(M.fz, imgs, 196)
+    assert np.array_equal(e, e_ref.astype(np.float16))
+    p_ref = M.gate.prob(fz_ref, MM.geo(C))
+    assert np.array_equal(C.p_gate.to_numpy(), p_ref)
+    det = tr[(tr.status == "detected") & tr.frame.between(*ev)]
+    want = det[(det.frame - ev[0]) % 15 == 0]
+    assert list(zip(C.slot, C.frame)) == list(zip(want.slot, want.frame))
+    assert T_["n_q"] == len(C)
+
+
+def test_one_match_reader_error_is_raised_and_writes_nothing(tmp_path, monkeypatch):
+    from frc_vision_scout import identity_match_model as MM
+
+    M = _tiny_models(MM)
+    tr, tp, dp, ev = _one_match_inputs(tmp_path, n_frames=400)
+
+    def broken(m, frames, start=None, stop=None):
+        for k, i in enumerate(i for i in range(start, stop) if i in frames):
+            if k == 9:
+                raise OSError("decode failed")
+            yield i, _frame(i)
+
+    monkeypatch.setattr(V, "iter_frames_selected", broken)
+    od = tmp_path / "od"
+    try:
+        MM.one_match(M, "mX", tp, dp, ev, str(od))
+        raised = False
+    except OSError:
+        raised = True
+    assert raised
+    assert not (od / "crops.csv.gz").exists() and not (od / "emb.npz").exists()
+
+
+def test_one_match_gpu_error_stops_the_reader(tmp_path, monkeypatch):
+    import threading
+
+    from frc_vision_scout import identity_match_model as MM
+
+    M = _tiny_models(MM)
+    tr, tp, dp, ev = _one_match_inputs(tmp_path, n_frames=4500)   # 300 cropped frames
+    seen = []
+
+    def frames_(m, frames, start=None, stop=None):
+        for i in range(start, stop):
+            if i in frames:
+                seen.append(i)
+                yield i, np.full((540, 1920, 3), i % 251, np.uint8)
+
+    def boom(model, x):
+        raise RuntimeError("HIP error")
+
+    monkeypatch.setattr(V, "iter_frames_selected", frames_)
+    M.emb_batch = boom
+    od = tmp_path / "od"
+    try:
+        MM.one_match(M, "mX", tp, dp, ev, str(od))
+        raised = False
+    except RuntimeError:
+        raised = True
+    assert raised
+    assert not any(t.name.startswith("matcher-reader") for t in threading.enumerate())
+    # the reader stops within the batches already in flight (about 45 frames each, queue of one) instead of
+    # decoding all 300 cropped frames
+    assert len(seen) < 150
+    assert not (od / "crops.csv.gz").exists()
