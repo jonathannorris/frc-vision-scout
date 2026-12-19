@@ -672,7 +672,7 @@ export function nameKeyHtml(m) {
       <li>${r("R1", "R1", "U")}<span><b>Unknown</b>: the number is not shown, only the slot. The track was joined across a gap or next to a partner with no evidence since, or the evidence points to another team. The light strip on a timeline lane marks these moments: tap it to go there.</span></li>
       <li>${r("R1", teamShort(m.meta, "R1"), "C", " dash")}<span>A <b>dashed</b> label and a hollow marker: the position is estimated (not detected) at that moment.</span></li>
     </ul>
-    <p class="dim">Graded by the software (experiment 71), not checked by a person. On the 2D map and the video overlay; the 3D view still shows every number. A state shorter than half a second is shown as the one around it, so labels do not flicker. The team's statistics still count the whole track under one name.</p>
+    <p class="dim">Graded by the software (experiment 71), not checked by a person. On the 2D map, the video overlay and the 3D view. A state shorter than half a second is shown as the one around it, so labels do not flicker. The team's statistics still count the whole track under one name.</p>
   </details>`;
 }
 
