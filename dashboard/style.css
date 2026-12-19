@@ -167,6 +167,28 @@ main { padding: 12px 16px 40px; max-width: 1800px; margin: 0 auto; }
 .rc-head .eye { margin-left: auto; background: none; border: 1px solid var(--border); border-radius: 4px; font-size: 11px; color: var(--text-2); cursor: pointer; padding: 0 5px; }
 .rc-live { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 8px; font-size: 12px; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .rc-live .fuelv { grid-column: 1 / -1; }
+/* name certainty (matches exported with it; js/data.js nameBarHtml, js/playback.js nameKeyHtml / nameLiveHtml) */
+.name-cert { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 11.5px; color: var(--text-2); min-width: 0; }
+.nc-bar { flex: 1 1 60px; display: flex; height: 5px; min-width: 60px; max-width: 160px; border-radius: 3px; overflow: hidden; background: var(--surface-2); }
+.nc-bar i { display: block; height: 100%; }
+.nc-c { background: #cfd3da; } .nc-p { background: #6d727c; } .nc-u { background: repeating-linear-gradient(135deg, #3a3e45 0 2px, #2a2d33 2px 4px); }
+.nc-t { flex: 0 1 auto; min-width: 0; font-variant-numeric: tabular-nums; }
+.nc-t b { color: var(--text); font-weight: 650; }
+.name-cert.low .nc-t, .name-cert.low .nc-t b { color: var(--warn); }
+.name-cert.low .nc-bar { box-shadow: 0 0 0 1px var(--warn); }
+.rc-live .nm { grid-column: 1 / -1; }
+.nm-P { color: var(--text-2); } .nm-U { color: var(--warn); }
+.name-key-wrap { margin-top: 6px; }
+.name-key summary { cursor: pointer; color: var(--text-2); font-size: 12px; padding: 4px 0; min-height: 28px; display: list-item; }
+.name-key ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.name-key li { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: var(--text-2); }
+.name-key li b { color: var(--text); font-weight: 600; }
+.name-key p { font-size: 11.5px; margin: 6px 0 0; }
+.nk-lab { flex: none; min-width: 44px; text-align: center; font: 700 11px/1 system-ui, sans-serif; padding: 3px 4px; border-radius: 2px; margin-top: 1px; }
+.nk-C { background: var(--c); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.9); }
+.nk-P { background: #1c1d20; color: color-mix(in srgb, var(--c) 50%, #fff); box-shadow: inset 0 0 0 2px var(--c); }
+.nk-U { background: #1c1d20; color: #a9adb5; box-shadow: inset 0 0 0 1px rgba(160, 164, 172, 0.8); }
+.nk-C.dash { box-shadow: none; outline: 1.5px dashed rgba(255, 255, 255, 0.95); outline-offset: -2px; }
 .grade { display: inline-block; min-width: 18px; text-align: center; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 4px; color: #111; background: var(--text-3); }
 .grade.gA { background: var(--good); } .grade.gB { background: var(--ok); } .grade.gC { background: var(--warn); } .grade.gD { background: var(--serious); }
 .link { background: none; border: none; color: var(--focus); cursor: pointer; padding: 0; font-size: 13px; }
@@ -645,7 +667,7 @@ a.pn:hover { border-color: var(--text-3); }
   #view-play .player-pin, #autoMatch .player-pin { order: 0; }
   #videoMsg, #aVideoMsg { order: 1; } #vControls, #aVControls { order: 2; }
   #view-play .map-wrap, #autoMatch .map-wrap { order: 3; } #view-play .map-tools, #autoMatch .map-tools { order: 4; }
-  #robotPick, #aRobotPick { order: 5; } #transport, #aTransport { order: 6; } #fuelDetail { order: 7; } #robotDetail { order: 8; }
+  #robotPick, #aRobotPick, #nameKey { order: 5; } #transport, #aTransport { order: 6; } #fuelDetail { order: 7; } #robotDetail { order: 8; }
   #timelineWrap, #aScrubWrap { order: 9; } #robotCards, #aCards { order: 10; } #playOfficial { order: 11; }
   .side-col .map-wrap, .auto-map-col .map-wrap { max-width: none; }
 }
@@ -802,6 +824,7 @@ a.pn:hover { border-color: var(--text-3); }
   #view-play .side-col > #fieldHead { order: 1; }
   #view-play .side-col > #mapTools { order: 2; }
   #view-play .side-col > #robotPick { order: 3; }
+  #view-play .side-col > #nameKey { order: 3; }
   #view-play .side-col > #robotDetail { order: 4; }
   #view-play.pv-fit .field3d, #view-play.pv-fit .map-wrap { aspect-ratio: auto; height: var(--pv-fh); min-height: 0; }
   #view-play .live-strip { margin-top: 4px; }

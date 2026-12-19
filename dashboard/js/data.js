@@ -128,11 +128,17 @@ function decode(meta, fr) {
   // ---- tracks
   m.f0 = fr.tracks_f0; m.f1 = fr.tracks_f1;
   m.tracks = {};
+  const minRun = Math.max(1, Math.round(NAME_SMOOTH_S * (fps || 30)));
   for (const s of SLOTS) {
     const t = fr.tracks[s];
+    // name: the name state per frame for display (id_state smoothed, see smoothStates), or null when the export has
+    // no certainty fields (every page then draws as before)
+    const named = typeof t.id_state === "string" && t.id_state.length === (t.status || "").length;
     m.tracks[s] = { x: f32(t.x), y: f32(t.y), u: f32(t.u), v: f32(t.v), b0: f32(t.b0), b1: f32(t.b1),
-      b2: f32(t.b2), b3: f32(t.b3), sp: f32(t.sp), status: t.status, zone: t.zone };
+      b2: f32(t.b2), b3: f32(t.b3), sp: f32(t.sp), status: t.status, zone: t.zone,
+      name: named ? smoothStates(t.id_state, minRun) : null };
   }
+  m.hasNames = SLOTS.some((s) => m.tracks[s].name !== null);
   // ---- score bar
   const ov = fr.overlay || {};
   m.ov = {};
@@ -188,13 +194,15 @@ function decode(meta, fr) {
     const arr = m.ov[`${a}_arrow`];
     m.hubRuns[a] = arr ? runs(n, (i) => arr[i] === 1 && live(i)) : [];
   }
-  m.shootRuns = {}; m.coastRuns = {}; m.detRuns = {};
+  m.shootRuns = {}; m.coastRuns = {}; m.detRuns = {}; m.unknownRuns = {};
   for (const s of SLOTS) {
     const sh = m.shooting && m.shooting[s];
     m.shootRuns[s] = sh ? runs(n, (i) => sh.charCodeAt(i) === 49) : [];
     const st = m.tracks[s].status, f0 = m.f0;
     m.coastRuns[s] = runs(st.length, (i) => st[i] === "c").map(([a, b]) => [a + f0, b + f0]);
     m.detRuns[s] = runs(st.length, (i) => st[i] === "d").map(([a, b]) => [a + f0, b + f0]);
+    const nm = m.tracks[s].name; // stretches where the name shown is unknown (the timeline marks them)
+    m.unknownRuns[s] = nm ? runs(nm.length, (i) => nm[i] === "U").map(([a, b]) => [a + f0, b + f0]) : [];
   }
   // boundaries for PageUp/PageDown: phase and shift starts
   m.boundaries = m.phaseRuns.map((r) => r.start).filter((f) => f > 0);
@@ -211,6 +219,85 @@ export function trackAt(m, s, f) {
   return { x: t.x[i], y: t.y[i], u: t.u[i], v: t.v[i], box: [t.b0[i], t.b1[i], t.b2[i], t.b3[i]], sp: t.sp[i],
     coasted: st !== "d", zone: m.meta.zones[+t.zone[i]] };
 }
+
+// ---- how sure the name is, frame by frame (experiment 71, identity_certainty.py; export fields frames.json
+// tracks[slot].id_state / id_cert / id_ok and meta.identity_certainty). Graded by software from the evidence it has:
+// bumper numbers it read and the visual matcher's answers. Nobody checked these grades by hand.
+//   C confirmed  two or more bumper reads, a bumper read the visual match agrees with, or a strong visual match, on
+//                an unbroken stretch of track
+//   P probable   one bumper read, a weak visual match, the last robot left (both partners confirmed), the vote fill,
+//                or carried from the start with no evidence
+//   U unknown    carried through a risky join (a partner within 6.6 ft, or a gap of 0.5 s or more) with no evidence
+//                since, evidence for another team, or a vote fill with no vote
+// The page shows the team number for C and P (P drawn lighter) and the slot label (R1 ... B3) for U. Matches exported
+// without these fields have m.tracks[s].name === null and are drawn exactly as before.
+export const NAME_CLASS_STATE = { a: "C", b: "C", c: "C", h: "P", d: "P", w: "P", v: "P", e: "P", f: "U", g: "U", z: "U" };
+export const NAME_STATE_TEXT = { C: "confirmed by evidence", P: "probable", U: "unknown" };
+export const NAME_SMOOTH_S = 0.5;   // a state shorter than this between two others is shown as its neighbour's
+// Display smoothing only (the data are never changed): a run of one state shorter than minRun frames with another
+// state on both sides takes a neighbour's state, so labels do not flicker. Equal neighbours: theirs. Different
+// neighbours: the one nearer in certainty (C - P - U), on a tie the less certain one. Shortest runs first, the first
+// one on a tie, until none is left. Runs next to "-" (no track or no name) stay. Same rule as render.smooth_states.
+const NAME_RANK = { C: 0, P: 1, U: 2 };
+export function smoothStates(str, minRun) {
+  if (!str || !(minRun > 1)) return str || "";
+  let rs = [];
+  for (let i = 0; i < str.length;) { let j = i; while (j < str.length && str[j] === str[i]) j++; rs.push([str[i], j - i]); i = j; }
+  for (;;) {
+    let best = -1;
+    for (let k = 1; k < rs.length - 1; k++) {
+      const [c, n] = rs[k];
+      if (n >= minRun || !(c in NAME_RANK) || !(rs[k - 1][0] in NAME_RANK) || !(rs[k + 1][0] in NAME_RANK)) continue;
+      if (best < 0 || n < rs[best][1]) best = k;
+    }
+    if (best < 0) break;
+    const c = rs[best][0], a = rs[best - 1][0], b = rs[best + 1][0];
+    const da = Math.abs(NAME_RANK[a] - NAME_RANK[c]), db = Math.abs(NAME_RANK[b] - NAME_RANK[c]);
+    rs[best][0] = a === b ? a : da < db ? a : db < da ? b : NAME_RANK[a] > NAME_RANK[b] ? a : b;
+    const out = [];
+    for (const r of rs) { if (out.length && out[out.length - 1][0] === r[0]) out[out.length - 1][1] += r[1]; else out.push([r[0], r[1]]); }
+    rs = out;
+  }
+  return rs.map(([c, n]) => c.repeat(n)).join("");
+}
+// the name state shown for slot s at frame f: "C" | "P" | "U", or null (no certainty fields, no track or no name)
+export function nameAt(m, s, f) {
+  const nm = m.tracks[s] && m.tracks[s].name;
+  if (!nm) return null;
+  const c = nm[f - m.f0];
+  return c === "C" || c === "P" || c === "U" ? c : null;
+}
+// the moving label of slot s at frame f: { text, name }. name null: as before (team, else the slot). "U": the slot
+// label, never the team number
+export function moveLabel(m, s, f) {
+  const name = nameAt(m, s, f);
+  return { text: name === "U" ? s : teamShort(m.meta, s), name };
+}
+// per robot: seconds of named time confirmed / probable / unknown (meta.identity_certainty.robots[s].by_class_s), or
+// null when the export has none
+export function nameShares(meta, s) {
+  const r = meta && meta.identity_certainty && meta.identity_certainty.robots && meta.identity_certainty.robots[s];
+  if (!r || !(r.named_s > 0)) return null;
+  const sec = { C: 0, P: 0, U: 0 };
+  for (const [k, v] of Object.entries(r.by_class_s || {})) if (NAME_CLASS_STATE[k] && Number.isFinite(v)) sec[NAME_CLASS_STATE[k]] += v;
+  const tot = sec.C + sec.P + sec.U;
+  if (!(tot > 0)) return null;
+  return { named: r.named_s, C: sec.C, P: sec.P, U: sec.U, pc: sec.C / tot, pp: sec.P / tot, pu: sec.U / tot };
+}
+export const NAME_LOW_SHARE = 0.5;   // a robot with under half of its named time confirmed is marked "low"
+// a thin three-part bar (confirmed | probable | unknown) and the confirmed share, as HTML; "" without the fields
+export function nameBarHtml(meta, s, { long = false } = {}) {
+  const q = nameShares(meta, s);
+  if (!q) return "";
+  const p = (x) => `${Math.round(x * 100)}%`, w = (x) => `${(x * 100).toFixed(1)}%`;
+  const low = q.pc < NAME_LOW_SHARE;
+  const tip = `How sure the name ${teamText(meta, s)} is over its ${Math.round(q.named)} s on the field, graded by the software from its evidence (bumper numbers it read, the visual match): `
+    + `${p(q.pc)} confirmed by evidence (${Math.round(q.C)} s), ${p(q.pp)} probable (${Math.round(q.P)} s), ${p(q.pu)} unknown (${Math.round(q.U)} s; the map shows ${s} there, not the number). Not checked by a person.`;
+  return `<div class="name-cert${low ? " low" : ""}" title="${esc(tip)}"><span class="nc-bar" aria-hidden="true">`
+    + `<i class="nc-c" style="width:${w(q.pc)}"></i><i class="nc-p" style="width:${w(q.pp)}"></i><i class="nc-u" style="width:${w(q.pu)}"></i></span>`
+    + `<span class="nc-t">${long ? "Name " : ""}<b>${p(q.pc)}</b> confirmed${long ? ` · ${p(q.pp)} probable · ${p(q.pu)} unknown` : ""}</span></div>`;
+}
+
 export function shootingAt(m, s, f) {
   return !!(m.shooting && m.shooting[s] && m.shooting[s].charCodeAt(f) === 49);
 }
@@ -255,6 +342,8 @@ export function teamLabel(meta, s) {
 //   unknown     no team for this slot (the slot label is shown)
 // The page shows the team number alone in every label. "auto" and "unconfirmed" get the same small grey "A" mark
 // in headings and tables; its tooltip says how the team was named. No "?" is shown anywhere.
+// Matches exported with the per-frame name certainty (nameAt / moveLabel above) add to this, on the moving labels
+// only: a probable name is drawn lighter, an unknown one shows the slot label instead of the number.
 const METHOD_TEXT = {
   bumper_read: "read from the bumper in the video and entered by hand", override: "set by hand",
   auto_read: "read automatically from the bumper number",

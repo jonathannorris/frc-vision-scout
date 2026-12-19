@@ -15,6 +15,12 @@ Outputs (data/out/<match>/):
                 overlay values (clock, phase, shift and countdown, scores, fuel, which hub counts).
                 Robots whose status is "coasted" (position estimated across a detection gap) are drawn
                 hollow with a dashed ring, dashed label and dashed trail; detected robots are filled.
+                Name certainty (experiment 71; NameStates: the match's dashboard export id_state, else
+                identity_certainty's grades when the pipeline ran with FRC_IDENTITY_CERTAINTY): each label then
+                shows how sure the name is at that frame: filled = confirmed by evidence, outlined = probable,
+                the slot (R1 ... B3) in grey with no number = unknown; its border is dashed while the position is
+                estimated. States under 0.5 s between others are shown as a neighbour's (display only). Without
+                such data, or with --no-names, every label is drawn exactly as before.
                 Marker shape per robot number: 1 circle, 2 square, 3 triangle.
                 When shooting.csv exists (shots stage), a robot inside a detected launch burst gets eight
                 yellow rays around its marker on the camera view and the minimap (grey rays for robots
@@ -154,6 +160,136 @@ class SlotArrays:
 
     def i(self, frame: int) -> int:
         return frame - self.f0
+
+
+class NameStates:
+    """How sure each robot's name is, per frame (experiment 71, identity_certainty.py): "C" confirmed by evidence,
+    "P" probable, "U" unknown, "-" none, for frames f0..f1, smoothed for display (smooth_states). Read, never
+    recomputed with new logic, from (1) the match's dashboard export (frames.json tracks[slot].id_state) when it
+    carries the field and its detected / estimated status agrees with these tracks, else (2) identity_certainty's
+    own export_fields (the same grade the export would write) when the pipeline ran with the certainty setting
+    (identity_joins.json in the output folder) and the tracks are the output folder's. None of these: load() gives
+    None and the video is drawn exactly as before."""
+
+    def __init__(self, states: dict[str, str], f0: int, source: str):
+        self.f0, self.states, self.source = f0, states, source
+
+    def at(self, slot: str, frame: int) -> str | None:
+        s = self.states.get(slot)
+        i = frame - self.f0
+        if s is None or not (0 <= i < len(s)):
+            return None
+        c = s[i]
+        return c if c in "CPU" else None
+
+    @classmethod
+    def load(cls, match_id: str, tr: pd.DataFrame, f0: int, f1: int, own_tracks: bool = True,
+             fps: float | None = None) -> "NameStates | None":
+        import json
+        import os
+
+        fps = fps or cfg.FPS
+        k = max(1, int(round(NAME_SMOOTH_S * fps)))
+        n = f1 - f0 + 1
+        # (1) the dashboard export (same folder as dashboard_export.DASH_DIR)
+        dash = Path(os.environ.get("FRC_DASH_DIR") or cfg.PROJECT_ROOT / "data" / "dashboard") / match_id / "frames.json"
+        if dash.exists():
+            try:
+                fr = json.loads(dash.read_text())
+                tk = fr.get("tracks") or {}
+                if all(isinstance((tk.get(s) or {}).get("id_state"), str) for s in SLOTS):
+                    e0 = int(fr["tracks_f0"])
+                    if _export_agrees(tk, e0, tr):
+                        out = {}
+                        for s in SLOTS:
+                            st = tk[s]["id_state"]
+                            out[s] = "".join(st[f - e0] if 0 <= f - e0 < len(st) else "-" for f in range(f0, f1 + 1))
+                            out[s] = smooth_states(out[s], k)
+                        return cls(out, f0, f"export {dash}")
+                    print(f"name certainty: {dash} does not match these tracks; not used", flush=True)
+            except (ValueError, KeyError, TypeError) as e:
+                print(f"name certainty: {dash} unreadable ({e}); not used", flush=True)
+        # (2) graded from the pipeline output, as dashboard_export would (identity_certainty.export_fields)
+        if own_tracks and (out_dir(match_id) / "identity_joins.json").exists():
+            from .identity_certainty import export_fields
+
+            add, _ = export_fields(match_id, SLOTS, f0, f1, fps)
+            if all(len(add[s]["id_state"]) == n for s in SLOTS):
+                return cls({s: smooth_states(add[s]["id_state"], k) for s in SLOTS}, f0,
+                           "identity_certainty.export_fields")
+        return None
+
+
+def _export_agrees(tk: dict, e0: int, tr: pd.DataFrame, min_share: float = 0.99) -> bool:
+    """The export's status (d detected, c estimated) matches tracks.csv on at least min_share of the frames both
+    have, and covers at least 90% of the tracks' frames (an export of another run of the match is not used)."""
+    both = agree = mine = 0
+    for s in SLOTS:
+        st = (tk.get(s) or {}).get("status") or ""
+        g = tr[tr["slot"] == s].drop_duplicates("frame")
+        fr, det = g["frame"].to_numpy(int), (g["status"] == "detected").to_numpy()
+        ok = np.isfinite(g["x_m"].to_numpy(float)) if "x_m" in g else np.ones(len(g), bool)
+        fr, det = fr[ok], det[ok]
+        mine += len(fr)
+        i = fr - e0
+        inside = (i >= 0) & (i < len(st))
+        e = np.array([st[j] for j in i[inside]], dtype=object)
+        has = e != "-"
+        both += int(has.sum())
+        agree += int(((e[has] == "d") == det[inside][has]).sum())
+    return mine > 0 and both >= 0.9 * mine and agree >= min_share * both
+
+
+NAME_SMOOTH_S = 0.5   # a name state shorter than this between two others is shown as a neighbour's (display only)
+_NAME_RANK = {"C": 0, "P": 1, "U": 2}
+
+
+def smooth_states(s: str, min_run: int) -> str:
+    """Display smoothing of a per-frame name-state string (the data are never changed): a run of one state shorter
+    than min_run frames with another state on both sides takes a neighbour's state, so labels do not flicker. Equal
+    neighbours: theirs. Different: the one nearer in certainty (C - P - U), on a tie the less certain. Shortest runs
+    first (the first on a tie), until none is left; runs next to "-" or at the ends stay. Same rule as the site's
+    dashboard/js/data.js smoothStates."""
+    if not s or min_run <= 1:
+        return s or ""
+    rs: list[list] = []
+    for ch in s:
+        if rs and rs[-1][0] == ch:
+            rs[-1][1] += 1
+        else:
+            rs.append([ch, 1])
+    while True:
+        best = -1
+        for k in range(1, len(rs) - 1):
+            c, n = rs[k]
+            if n >= min_run or c not in _NAME_RANK or rs[k - 1][0] not in _NAME_RANK or rs[k + 1][0] not in _NAME_RANK:
+                continue
+            if best < 0 or n < rs[best][1]:
+                best = k
+        if best < 0:
+            break
+        c, a, b = rs[best][0], rs[best - 1][0], rs[best + 1][0]
+        da, db = abs(_NAME_RANK[a] - _NAME_RANK[c]), abs(_NAME_RANK[b] - _NAME_RANK[c])
+        rs[best][0] = a if a == b or da < db else b if db < da else (a if _NAME_RANK[a] > _NAME_RANK[b] else b)
+        merged: list[list] = []
+        for r in rs:
+            if merged and merged[-1][0] == r[0]:
+                merged[-1][1] += r[1]
+            else:
+                merged.append([r[0], r[1]])
+        rs = merged
+    return "".join(c * n for c, n in rs)
+
+
+def name_label(slot: str, team: str, state: str | None) -> tuple[str, str | None]:
+    """The moving label of a robot: (text, style). state None (no certainty data, or none at this frame): the team
+    as before, style None (drawn exactly as before). "C" / "P": the team number, drawn filled / outlined. "U": the
+    slot label (R1 ... B3), never the number, drawn grey."""
+    if state == "U":
+        return slot, "U"
+    if state in ("C", "P"):
+        return team, state
+    return team, None
 
 
 class FuelArrays:
@@ -360,11 +496,37 @@ def label_box(s, scale, thick=2):
     return w + 2 * LABEL_PAD, h + base + 2 * LABEL_PAD
 
 
-def draw_label(img, s, tl, slot, coasted, scale, thick=2):
+NAME_DARK = (32, 29, 28)      # BGR fill of probable / unknown labels
+NAME_GREY = (172, 168, 160)   # BGR border and text of unknown labels
+
+
+def draw_label(img, s, tl, slot, coasted, scale, thick=2, name=None):
+    """name None: as before (filled; dark with a dashed border while coasted). With a name style (name_label): the
+    fill says how sure the name is, the border's dashes say the position is estimated: "C" shade fill, white border;
+    "P" dark fill, shade border, light shade text; "U" dark fill, grey border, grey slot label."""
     w, h, base = text_size(s, scale, thick)
     x, y = tl
     shade = SHADE[slot]
     a, b = (int(x), int(y)), (int(x + w + 2 * LABEL_PAD), int(y + h + base + 2 * LABEL_PAD))
+    if name in ("C", "P", "U"):
+        if name == "C":
+            cv2.rectangle(img, a, b, shade, -1)
+            border, bt = (255, 255, 255), (2 if coasted else 1)
+            col = (20, 20, 20) if slot in LIGHT_SHADES else (255, 255, 255)
+        elif name == "P":
+            cv2.rectangle(img, a, b, NAME_DARK, -1)
+            border, bt = shade, 2
+            col = tuple(int(c + 0.5 * (255 - c)) for c in shade)
+        else:
+            cv2.rectangle(img, a, b, NAME_DARK, -1)
+            border, bt = NAME_GREY, 1
+            col = NAME_GREY
+        if coasted:
+            dashed_rect(img, a, b, border, max(2, bt))
+        else:
+            cv2.rectangle(img, a, b, border, bt)
+        text(img, s, (x + LABEL_PAD, y + LABEL_PAD + h), scale, col, thick)
+        return
     if coasted:
         cv2.rectangle(img, a, b, (45, 45, 45), -1)
         dashed_rect(img, a, b, shade, 2)
@@ -442,7 +604,7 @@ PHASE_LABEL = {"pre": "PRE-MATCH", "auto": "AUTO", "transition": "AUTO > TELEOP"
                "post": "MATCH OVER"}
 
 
-def draw_panel(img, ov: dict | None, frame: int, legend, fa: FuelArrays | None = None):
+def draw_panel(img, ov: dict | None, frame: int, legend, fa: FuelArrays | None = None, names_key: bool = False):
     x0, x1, y = PANEL_X0, OUT_W - 16, TOP_H
     ov = ov or {}
     phase = ov.get("phase") if isinstance(ov.get("phase"), str) else "pre"
@@ -483,7 +645,7 @@ def draw_panel(img, ov: dict | None, frame: int, legend, fa: FuelArrays | None =
     # --- legend: marker, slot, team, zone, speed
     ly = y + 300
     colw = (x1 - x0) // 2
-    for slot, lab, zone, coasted, spd in legend:
+    for slot, lab, zone, coasted, spd, *nm in legend:
         col, row = (0 if slot[0] == "R" else 1), int(slot[1]) - 1
         lx, yy = x0 + col * colw, ly + row * 42
         c = (lx + 14, yy + 12)
@@ -496,7 +658,12 @@ def draw_panel(img, ov: dict | None, frame: int, legend, fa: FuelArrays | None =
         if fu is not None:
             text(img, f"fuel {fu[0]}", (lx + 300, yy + 13), 0.6, (0, 225, 255), 1)
             text(img, f"({fu[1]}-{fu[2]})", (lx + 300, yy + 31), 0.55, (185, 185, 185), 1)
-        text(img, f"{slot} {lab}", (lx + 38, yy + 21), 0.8, (240, 240, 240), 2)
+        nm = nm[0] if nm else None
+        if nm == "U":   # name unknown: the slot only, and say so
+            text(img, slot, (lx + 38, yy + 21), 0.8, (150, 150, 150), 2)
+            text(img, "name unknown", (lx + 82, yy + 20), 0.5, (150, 150, 150), 1)
+        else:
+            text(img, f"{slot} {lab}", (lx + 38, yy + 21), 0.8, (185, 185, 185) if nm == "P" else (240, 240, 240), 2)
         if not zone and not spd:
             zone = "no track yet" if phase == "pre" else "no track"
         text(img, zone, (lx + 205, yy + 13), 0.55, (185, 185, 185), 1)
@@ -506,7 +673,11 @@ def draw_panel(img, ov: dict | None, frame: int, legend, fa: FuelArrays | None =
     text(img, "detected", (x0 + 28, ky + 7), 0.6, (200, 200, 200), 1)
     marker(img, (x0 + 140, ky), "circle", (200, 200, 200), 8, filled=False)
     dashed_circle(img, (x0 + 140, ky), 14, (200, 200, 200), 2)
-    text(img, "estimated (coasted): hollow, dashed trail", (x0 + 162, ky + 7), 0.6, (200, 200, 200), 1)
+    if names_key:   # shorter, to make room for the key to the name labels
+        text(img, "estimated: hollow, dashed", (x0 + 162, ky + 7), 0.6, (200, 200, 200), 1)
+        draw_name_key(img, x0 + 430, ky - 9)
+    else:
+        text(img, "estimated (coasted): hollow, dashed trail", (x0 + 162, ky + 7), 0.6, (200, 200, 200), 1)
     if fa is not None and fa.shoot:
         shoot_rays(img, (x0 + 12, ky + 34), 10, 16, SHOOT_BGR, 2)
         marker(img, (x0 + 12, ky + 34), "circle", (200, 200, 200), 7, filled=True)
@@ -525,9 +696,20 @@ def draw_panel(img, ov: dict | None, frame: int, legend, fa: FuelArrays | None =
     text(img, s, (OUT_W - w - 10, OUT_H - 10), 0.6, (160, 160, 160), 1)
 
 
+def draw_name_key(img, x, y):
+    """Key to the name labels: three sample labels and the word for each (graded by software, not by a person)."""
+    text(img, "name:", (x, y + 16), 0.55, (200, 200, 200), 1)
+    x += 52
+    for lab, st, word in (("123", "C", "confirmed"), ("123", "P", "probable"), ("R1", "U", "unknown")):
+        draw_label(img, lab, (x, y), "R1", False, 0.5, 1, name=st)
+        w, _ = label_box(lab, 0.5, 1)
+        text(img, word, (x + w + 5, y + 16), 0.5, (200, 200, 200), 1)
+        x += w + 5 + text_size(word, 0.5, 1)[0] + 14
+
+
 # ============================================================================ frame composition
 def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dict | None,
-                  fa: FuelArrays | None = None) -> np.ndarray:
+                  fa: FuelArrays | None = None, names: NameStates | None = None) -> np.ndarray:
     out = np.empty((OUT_H, OUT_W, 3), np.uint8)
     out[:TOP_H] = frame_bgr[FIELD_VIEW[1]:FIELD_VIEW[3], FIELD_VIEW[0]:FIELD_VIEW[2]]
     out[TOP_H:] = BG
@@ -552,8 +734,9 @@ def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dic
         draw_trail(out, field_to_minimap(xy), coast, SHADE[s], 3, mm_roi)
         c = bool(a["coasted"][i])
         spd = a["speed_mps"][i]
+        lab, st = name_label(s, lab, names.at(s, f) if names is not None else None)
         legend.append((s, lab, ZONE_SHORT.get(a["zone"][i], str(a["zone"][i])), c,
-                       fmt_ftps(spd) if np.isfinite(spd) else ""))
+                       fmt_ftps(spd) if np.isfinite(spd) else "") + ((st,) if names is not None else ()))
         box = np.array([a["x0"][i], a["y0"][i], a["x1"][i], a["y1"][i]])
         p = np.array([a["u_px"][i], a["v_px"][i]])
         top = None
@@ -566,12 +749,12 @@ def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dic
             w, h = label_box(lab, 0.75)
             # above the box, but never far above the marker (merged detections give tall boxes)
             ty = (max(top, p[1] - 60) if top is not None else p[1] - 18) - h - 3
-            cam_labels.append((s, lab, c, (p[0] - w / 2, ty, w, h)))
+            cam_labels.append((s, lab, c, st, (p[0] - w / 2, ty, w, h)))
         q = field_to_minimap([[a["x_m"][i], a["y_m"][i]]])[0]
         q = np.clip(q, [MM_X0, MM_Y0], [MM_X0 + MM_W - 1, MM_Y0 + MM_H - 1])
         mm_marks.append((s, q, c))
         w, h = label_box(lab, 0.65)
-        mm_labels.append((s, lab, c, (q[0] - w / 2, q[1] - 20 - h, w, h)))
+        mm_labels.append((s, lab, c, st, (q[0] - w / 2, q[1] - 20 - h, w, h)))
     for marks, size, ring, outline in ((cam_marks, 8, 15, (255, 255, 255)), (mm_marks, 11, 18, (0, 0, 0))):
         for s, p, c in marks:
             if fa is not None and fa.shooting(s, f):
@@ -584,15 +767,15 @@ def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dic
         obst = [(p[0] - rad, p[1] - rad, 2 * rad, 2 * rad) for _, p, _ in marks]
         anchor = {s: p for s, p, _ in marks}
         placed = place_labels([r for *_, r in labels], bounds, obst, [anchor[s] for s, *_ in labels])
-        for (s, lab, c, r), tl in zip(labels, placed):
+        for (s, lab, c, st, r), tl in zip(labels, placed):
             if abs(tl[0] - r[0]) > 4 or abs(tl[1] - r[1]) > 4:  # moved away: leader line to its robot
                 p = anchor[s]
                 q = (tl[0] + r[2] / 2, tl[1] + (r[3] if tl[1] + r[3] < p[1] else 0))
                 cv2.line(out, _pt(q), _pt(p), (20, 20, 20), 4, cv2.LINE_AA)
                 cv2.line(out, _pt(q), _pt(p), SHADE[s], 2, cv2.LINE_AA)
-        for (s, lab, c, r), tl in zip(labels, placed):
-            draw_label(out, lab, tl, s, c, scale)
-    draw_panel(out, ov, f, legend, fa)
+        for (s, lab, c, st, r), tl in zip(labels, placed):
+            draw_label(out, lab, tl, s, c, scale, name=st)
+    draw_panel(out, ov, f, legend, fa, names_key=names is not None)
     return out
 
 
@@ -607,7 +790,8 @@ def overlay_rows(match_id: str) -> dict[int, dict]:
     return {int(r["frame"]): r for r in ov.to_dict("records")}
 
 
-def render_video(match_id: str, tr: pd.DataFrame, path: Path, start: int, end: int) -> dict:
+def render_video(match_id: str, tr: pd.DataFrame, path: Path, start: int, end: int,
+                 names: NameStates | None = None) -> dict:
     ffmpeg = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
     sa = SlotArrays(tr, start, end)
     teams = slot_teams(tr)
@@ -622,7 +806,7 @@ def render_video(match_id: str, tr: pd.DataFrame, path: Path, start: int, end: i
     t0, n = time.time(), 0
     try:
         for f, fr in iter_frames(match_id, start=start, stop=end + 1):
-            proc.stdin.write(compose_frame(fr, f, sa, teams, mm_bg, ovr.get(f), fa).tobytes())
+            proc.stdin.write(compose_frame(fr, f, sa, teams, mm_bg, ovr.get(f), fa, names).tobytes())
             n += 1
             if n % 600 == 0:
                 print(f"  frame {f}  ({n}/{end - start + 1})  {time.time() - t0:.0f}s", flush=True)
@@ -839,7 +1023,7 @@ def outputs(match_id: str, video: bool = True) -> list[Path]:
 
 
 def run(match_id: str = DEFAULT_MATCH_ID, tracks: Path | None = None, start: int | None = None,
-        end: int | None = None, video: bool = True, preview: float | None = None) -> dict:
+        end: int | None = None, video: bool = True, preview: float | None = None, names: bool = True) -> dict:
     cfg.use_match(match_id)
     t0 = time.time()
     od = out_dir(match_id)
@@ -865,8 +1049,11 @@ def run(match_id: str = DEFAULT_MATCH_ID, tracks: Path | None = None, start: int
         if preview is not None:
             e = min(e, s + int(round(preview * cfg.FPS)) - 1)
         name = "review.mp4" if preview is None else "review_preview.mp4"
+        ns = NameStates.load(match_id, tr, s, e, own_tracks=tracks is None) if names else None
+        res["names"] = ns.source if ns is not None else None
+        print(f"name certainty: {ns.source if ns is not None else 'none (labels as before)'}", flush=True)
         print(f"rendering video frames {s}-{e} -> {od / name}", flush=True)
-        res["video"] = render_video(match_id, tr, od / name, s, e)
+        res["video"] = render_video(match_id, tr, od / name, s, e, ns)
         print(f"video: {res['video']}", flush=True)
     res["seconds"] = round(time.time() - t0, 1)
     return res
@@ -882,8 +1069,10 @@ def main(argv=None):
     ap.add_argument("--no-video", action="store_true", help="write only the figures")
     ap.add_argument("--preview", type=float, default=None, metavar="N",
                     help="render only N seconds of video to review_preview.mp4 (no figures)")
+    ap.add_argument("--no-names", action="store_true",
+                    help="draw every label as before, even when the match has name certainty data")
     a = ap.parse_args(argv)
-    run(a.match, a.tracks, a.start, a.end, video=not a.no_video, preview=a.preview)
+    run(a.match, a.tracks, a.start, a.end, video=not a.no_video, preview=a.preview, names=not a.no_names)
 
 
 if __name__ == "__main__":
