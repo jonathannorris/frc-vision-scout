@@ -1219,14 +1219,14 @@ Published, all ten (all four videos of each on the share bucket and in `VIDEOS.m
 |---|---|---|---|---|---|---|---|---|
 | `bar_qm46_v1` | 2026onbar_qm46, Barrie (side-on), arena backdrop | 4,937 | 788 | 478 | 310 | 0 | 112 (83) | 2 h 45 min |
 | `tor_qm48_v1` | 2026ontor_qm48, Toronto (closer, side-on), arena backdrop | 4,938 | 733 | 419 | 314 | 58 | 48 (42) | 2 h 35 min |
-| `ham_qm47_v2` | 2026onham_qm47, McMaster (side-on, high), gym | 5,000 | 692 | 406 | 286 | 163 | 30 (19) | 2 h 06 min |
+| `ham_qm47_v3` | 2026onham_qm47, McMaster (side-on, high), gym; render 2 | 5,000 | 648 | 426 | 222 | 170 | 30 (19) | 43 min |
 | `wel_qm7_v1` | 2026onwel_qm7, Welland (side-on, from further back), arena backdrop | 4,944 | 681 | 375 | 306 | 72 | 78 (55) | 2 h 24 min |
 | `cmp2_qm3_v1` | 2026oncmp2_qm3, championship division 2 (high, side-on), the hall's own arena | 4,935 | 726 | 401 | 325 | 95 | 20 (2) | 2 h 22 min |
 | `win_qm61_v1` | 2026onwin_qm61, Windsor (high, side-on), arena backdrop; ends at 0:09 | 4,688 | 645 | 394 | 251 | 107 | 45 (42) | 2 h 31 min |
 | `cmp1_qm60_v1` | 2026oncmp1_qm60, championship division 1 (high, side-on), the hall's own arena | 4,922 | 828 | 567 | 261 | 51 | 52 (30) | 2 h 31 min |
 | `nob_qm2_v3` | 2026onnob_qm2, North Bay (from the red end), gym | 4,928 | 597 | 416 | 181 | 11 | 30 (15) | 51 min |
 | `cmp_f1m1_v1` | 2026oncmp_f1m1, championship final 1 match 1 (high, side-on), the hall's own arena | 4,923 | 662 | 413 | 249 | 138 | 14 (9) | 2 h 27 min |
-| `wat_qm10_v1` | 2026onwat_qm10, Waterloo (high, side-on), gym; clock filled for the last 53 s | 4,933 | 685 | 471 | 214 | 0 | 80 (53) | 2 h 31 min |
+| `wat_qm10_v2` | 2026onwat_qm10, Waterloo (high, side-on), gym; render 2; clock filled for the last 53 s | 4,933 | 746 | 496 | 250 | 0 | 80 (55) | 49 min |
 
 Checked by Claude: the bar read by `bar_check.py` every 10th frame with every cell right (494 of 494 for Barrie and
 Toronto, 500 of 500 for McMaster, 495 of 495 for Welland, 494 of 494 for championship division 2, 469 of 469 for
@@ -1248,15 +1248,19 @@ with its truth recording that motion as rendered; like every published match, No
 balls in about one picture in seven (it was rendered without `vis_tick`); the plans of Barrie and Waterloo have no
 passes; division 1's blue fuel counter ends a little over its target (371 / 360); Barrie's blue fuel counter runs past
 its target (194 / 100 at 0:25) because the target changes when the real match's did, and Waterloo's red counter
-likewise (159 / 100 at the end, its real target turning to 360 only after the video ends); McMaster's bar has no shift
+likewise (199 / 100 at the end, its real target turning to 360 only after the video ends); McMaster's bar has no shift
 counter (the real export had none). Clock fill: where the real match's export has no clock reading (Waterloo's last
 53 s; McMaster's four stretches of 14.2 s, 12.8 s, 12.3 s and the last 3 s) the bar's clock, and at Waterloo the shift
 counter and arrows, are filled by `clock_fill.py` rather than read, and the truth files list the filled stretches;
 both clocks, read once a second, count down with no hold over 1.3 s outside the pause before the driver period and no
-upward jump. McMaster was re-finished that way and published as render 1b (its field pictures and field videos
-byte-identical to the first finish; only the broadcast videos and truth changed); its first version, with the clock
-gaps, stays on the bucket under the render 1 names. Not checked: the pipeline end to end on these matches, `score.py`,
-and the hub views (still no bumper reads).
+upward jump. Waterloo and McMaster are published as render 2 (`wat_qm10_v2`, `ham_qm47_v3`, rendered again on 18
+December with the hub shift-change repair, the bump-start fix and without the black-ball fault): the hubs now go dark
+and lit in turn to the end of the match (Waterloo's render 1 left the red hub dark from the last shift change to the
+end, so its red robots stopped shooting, 286 red robot shots against 347 now; McMaster's earlier versions never had a
+dark hub), and the black balls are gone (896 and 752 frames before, none now by the same scan). The earlier versions
+stay listed in `VIDEOS.md`: Waterloo render 1, McMaster render 1b (clock filled) and render 1 (with the clock gaps).
+Render 2's times in the table are one part's render, four parts at once. Not checked: the pipeline end to end on these
+matches, `score.py`, and the hub views (still no bumper reads).
 
 ### A faster render recipe, and the cause of the black balls (18 December)
 
