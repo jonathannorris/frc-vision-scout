@@ -180,25 +180,61 @@ def detect_and_pose(match_id: str, s0: int, e0: int) -> tuple[pd.DataFrame, list
 
 # ------------------------------------------------------------------------------------------------ assignment and reads
 def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
-    trf = {f: g for f, g in tr.groupby("frame")}
+    if not len(sc):
+        sc = sc.copy()
+        sc["slot"], sc["slot_team"], sc["d1"], sc["d2"], sc["assign"] = [], [], [], [], []
+        return sc
+    need_frames = set(sc["frame"].astype(int).tolist())
+    tr_sub = tr[tr["frame"].isin(need_frames)].reset_index(drop=True)
+    # project every needed tracked robot point once per valid end-camera view (2 OpenCV calls instead of per crop)
+    proj_by_view: dict[str, dict[tuple[int, str], tuple[np.ndarray, np.ndarray, np.ndarray, list, list]]] = {}
+    if len(tr_sub):
+        xyz = np.c_[tr_sub["x_m"].to_numpy(float), tr_sub["y_m"].to_numpy(float), np.full(len(tr_sub), 0.10)]
+        finite = np.isfinite(xyz).all(1)
+        tr_frames = tr_sub["frame"].to_numpy(int)
+        tr_al = tr_sub["alliance"].to_numpy()
+        tr_slots = tr_sub["slot"].tolist()
+        tr_teams = [int(t) if pd.notna(t) else -1 for t in tr_sub["team"]]
+        groups: dict[tuple[int, str], list[int]] = {}
+        for idx, (f_, al_) in enumerate(zip(tr_frames, tr_al)):
+            groups.setdefault((int(f_), al_), []).append(idx)
+        for v, p in pose.items():
+            if not p.get("ok"):
+                continue
+            uv = np.full((len(tr_sub), 2), np.nan, float)
+            front = np.zeros(len(tr_sub), bool)
+            if finite.any():
+                uv_f, fr_f = project(p, xyz[finite])
+                uv[finite] = uv_f
+                front[finite] = fr_f
+            x0v, y0v = VIEWS[v][0], VIEWS[v][1]
+            u_full = uv[:, 0] + x0v
+            v_full = uv[:, 1] + y0v
+            by_fa = {}
+            for key, idxs in groups.items():
+                ia = np.array(idxs, int)
+                by_fa[key] = (u_full[ia], v_full[ia], front[ia], [tr_slots[i] for i in idxs],
+                              [tr_teams[i] for i in idxs])
+            proj_by_view[v] = by_fa
     slot, team, d1s, d2s, amb = [], [], [], [], []
     for r in sc.itertuples():
-        g = trf.get(int(r.frame))
-        p = pose.get(r.view, {})
-        if g is None or not p.get("ok"):
+        by_fa = proj_by_view.get(r.view)
+        if by_fa is None:
             slot.append(""); team.append(-1); d1s.append(np.nan); d2s.append(np.nan); amb.append("no_pose")
             continue
-        g = g[g.alliance == r.alliance]
-        uv, front = project(p, np.c_[g.x_m.to_numpy(), g.y_m.to_numpy(), np.full(len(g), 0.10)])
-        x0v, y0v = VIEWS[r.view][0], VIEWS[r.view][1]
-        dd = np.hypot(uv[:, 0] + x0v - r.bx, uv[:, 1] + y0v - r.by)
-        dd[~front] = np.inf
+        ent = by_fa.get((int(r.frame), r.alliance))
+        if ent is None:
+            slot.append(""); team.append(-1); d1s.append(np.nan); d2s.append(np.nan); amb.append("no_pose")
+            continue
+        uf, vf, front, sls, tms = ent
+        dd = np.hypot(uf - r.bx, vf - r.by)
+        dd = np.where(front, dd, np.inf)
         o = np.argsort(dd)
-        dm, ds = dd[o[0]], (dd[o[1]] if len(o) > 1 else np.inf)
+        dm, ds = float(dd[o[0]]), (float(dd[o[1]]) if len(o) > 1 else np.inf)
         w = r.x1 - r.x0
         ok = dm <= max(25, 0.6 * w) and ds >= 2 * dm + 15
-        slot.append(g.slot.iloc[o[0]] if ok else "")
-        team.append(int(g.team.iloc[o[0]]) if ok and pd.notna(g.team.iloc[o[0]]) else -1)
+        slot.append(sls[o[0]] if ok else "")
+        team.append(tms[o[0]] if ok else -1)
         d1s.append(dm); d2s.append(ds)
         amb.append("ok" if ok else ("far" if dm > max(25, 0.6 * w) else "ambiguous"))
     sc = sc.copy()
