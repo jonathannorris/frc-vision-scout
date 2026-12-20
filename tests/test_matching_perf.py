@@ -536,3 +536,205 @@ def test_candidate_links_matches_reference_bit_for_bit():
         assert len(ref) > 100
         assert TM.candidate_links(T, d, keep_all) == ref   # same links, same order, same cost bits
     assert TM.candidate_links(T.iloc[:1], d) == _candidate_links_ref(T.iloc[:1], d) == []
+
+
+# ---------------------------------------------------------------------------- round 2 (experiment 79, 20 Dec 2026)
+# From the outside review's round 2 tests: matcher_reads' frame filter, the shared frozen DINOv2 prefix, the one decode
+# for main-view crops and end views. The solver's tests are in test_milp_fast.py.
+def test_matcher_reads_matches_reference():
+    from frc_vision_scout import identity_combine as IC
+
+    rng = np.random.default_rng(31)
+    slots = ["R1", "R2", "R3", "B1", "B2", "B3"]
+    det_rows, crops, dec_rows = [], [], []
+    for f in range(0, 600, 3):
+        for s in slots:
+            x0, y0 = rng.uniform(0, 1800), rng.uniform(0, 500)
+            box = (x0, y0, x0 + rng.uniform(20, 90), y0 + rng.uniform(20, 90))
+            det_rows.append(dict(frame=f, x0=box[0], y0=box[1], x1=box[2], y1=box[3], bx=(box[0] + box[2]) / 2,
+                                 by=box[3], conf=rng.uniform(0.2, 1.0)))
+            if f % 15 == 0:
+                jit = rng.normal(0, 0.3, 4) if rng.random() < 0.8 else rng.normal(0, 5, 4)
+                st = int(f // 150) if rng.random() < 0.9 else -1
+                crops.append(dict(slot=s, frame=f, stretch=st, gate_pass=bool(rng.random() < 0.8),
+                                  x0=box[0] + jit[0], y0=box[1] + jit[1], x1=box[2] + jit[2], y1=box[3] + jit[3]))
+                if st >= 0:
+                    dec_rows.append(dict(slot=s, frame=f, stretch=st, team=100 + slots.index(s),
+                                         smargin=float(rng.uniform(0.26, 0.6))))
+    det = pd.DataFrame(det_rows)
+    C = pd.DataFrame(crops)
+    D = pd.DataFrame(dec_rows)
+    labels = IC.piece_labels(D, tau=0.25)
+
+    # Reference implementation (pre-filter)
+    lo = {(str(s), int(k)): float(v)
+          for (s, k), v in D[(D.stretch >= 0) & D.team.notna()].groupby(["slot", "stretch"]).smargin.min().items()}
+    dfr = {f: g for f, g in det.groupby("frame")}
+    ref = []
+    for r in C[C.gate_pass & (C.stretch >= 0)].itertuples():
+        key = (str(r.slot), int(r.stretch))
+        t = labels.get(key)
+        if t is None:
+            continue
+        g = dfr.get(int(r.frame))
+        if g is None:
+            continue
+        b = g[["x0", "y0", "x1", "y1"]].to_numpy(float)
+        dd = np.abs(b - np.array([r.x0, r.y0, r.x1, r.y1])).sum(1)
+        i = int(dd.argmin())
+        if dd[i] > 2.0:
+            continue
+        al = "red" if r.slot[0] == "R" else "blue"
+        ref.append({"frame": int(r.frame), "u": round(float(g.bx.iloc[i]), 1), "v": round(float(g.by.iloc[i]), 1),
+                    "team": int(t), "margin": 99.0, "alliance": al, "det_conf": round(float(g.conf.iloc[i]), 3),
+                    "box": [round(float(x), 1) for x in b[i]], "source": "matcher",
+                    IC.PIECE_KEY: f"{key[0]}|{key[1]}", "piece_min_margin": round(lo.get(key, float("nan")), 4)})
+    got = IC.matcher_reads(C, labels, det, D)
+    assert len(got) > 20
+    assert got == ref
+
+
+def test_shared_prefix_matches_separate_bit_for_bit():
+    import copy
+    import torch
+    import torch.nn as nn
+    import torch.nn.functional as F
+
+    from frc_vision_scout import identity_match_model as MM
+
+    class FakeBlock(nn.Module):
+        def __init__(self, d):
+            super().__init__()
+            self.lin = nn.Linear(d, d)
+
+        def forward(self, x):
+            return x + torch.relu(self.lin(x))
+
+    class FakeDino(nn.Module):
+        def __init__(self, d=16, n_blocks=6):
+            super().__init__()
+            self.embeddings = nn.Conv2d(3, d, kernel_size=14, stride=14)
+            self.encoder = types.SimpleNamespace(layer=nn.ModuleList([FakeBlock(d) for _ in range(n_blocks)]))
+            self.layernorm = nn.LayerNorm(d)
+
+        def forward(self, pixel_values):
+            h = self.embeddings(pixel_values).flatten(2).transpose(1, 2)
+            for blk in self.encoder.layer:
+                h = blk(h)
+            return types.SimpleNamespace(last_hidden_state=self.layernorm(h))
+
+    class FakeBackbone(nn.Module):
+        def __init__(self, dino):
+            super().__init__()
+            self.m = dino
+            self.nreg = 0
+
+        def forward(self, x):
+            h = self.m(pixel_values=x).last_hidden_state
+            return torch.cat([h[:, 0], h[:, 1:].mean(1)], 1)
+
+    class FakeEmbedder(nn.Module):
+        def __init__(self, dino, head=True):
+            super().__init__()
+            self.backbone = FakeBackbone(dino)
+            self.head = nn.Linear(32, 8) if head else None
+
+        def forward(self, x):
+            f = self.backbone(x)
+            if self.head is not None:
+                f = self.head(f)
+            return F.normalize(f.float(), dim=1)
+
+    # Patch embeddings to return (B, N, D) as DINOv2 does
+    class PatchEmb(nn.Module):
+        def __init__(self, d):
+            super().__init__()
+            self.conv = nn.Conv2d(3, d, kernel_size=14, stride=14)
+
+        def forward(self, x):
+            return self.conv(x).flatten(2).transpose(1, 2)
+
+    torch.manual_seed(7)
+    d_fz = FakeDino(16, 6)
+    d_fz.embeddings = PatchEmb(16)
+    d_fz.forward = lambda pixel_values: types.SimpleNamespace(
+        last_hidden_state=d_fz.layernorm(
+            torch.nn.Sequential(*d_fz.encoder.layer)(d_fz.embeddings(pixel_values))))
+    d_m = copy.deepcopy(d_fz)
+    d_m.forward = lambda pixel_values: types.SimpleNamespace(
+        last_hidden_state=d_m.layernorm(
+            torch.nn.Sequential(*d_m.encoder.layer)(d_m.embeddings(pixel_values))))
+    # Fine-tune blocks 3..5 only (blocks 0..2 stay bitwise identical)
+    with torch.no_grad():
+        for b in d_m.encoder.layer[3:]:
+            b.lin.weight.add_(0.25)
+
+    M = object.__new__(MM.Models)
+    M.dev, M.size = "cpu", 196
+    M.m = FakeEmbedder(d_m, head=True).eval()
+    M.fz = FakeEmbedder(d_fz, head=False).eval()
+    M.shared_blocks = M._detect_shared_blocks()
+    assert M.shared_blocks == 3
+
+    x = torch.randn(8, 3, 196, 196)
+    e_ref = M.emb_batch(M.m, x)
+    f_ref = M.emb_batch(M.fz, x)
+    e_got, f_got = M.emb_both_batch(x, x)
+    assert torch.equal(e_got, e_ref)
+    assert torch.equal(f_got, f_ref)
+
+    # If embeddings differ, shared_blocks must drop to 0
+    with torch.no_grad():
+        d_m.embeddings.conv.weight.add_(1e-5)
+    assert M._detect_shared_blocks() == 0
+
+
+
+def test_endview_shared_decode_matches_separate(tmp_path, monkeypatch):
+    from frc_vision_scout import identity as I
+
+    rng = np.random.default_rng(19)
+    frames_map = {i: rng.integers(0, 256, (1080, 1920, 3), dtype=np.uint8) for i in range(100, 141)}
+
+    def fake_iter(m, frames, start=None, stop=None):
+        for i in range(start, stop):
+            if i in frames:
+                yield i, frames_map[i]
+
+    class FakeDet:
+        def _detect_batch_fast(self, buf_f):
+            # one synthetic detection in red view and one in blue view per frame
+            return [np.array([[100.0, 80.0, 200.0, 180.0, 0.9, 0.0, 150.0, 160.0],
+                              [1200.0, 90.0, 1320.0, 200.0, 0.85, 1.0, 1260.0, 180.0]], dtype=np.float32)
+                    for _ in buf_f]
+
+    monkeypatch.setattr(V, "iter_frames_selected", fake_iter)
+    monkeypatch.setattr(IE, "detector", lambda: FakeDet())
+    from frc_vision_scout import field_landmarks as FL
+
+    monkeypatch.setattr(FL, "detect_tags", lambda arr, scales=(2, 3): {})
+
+    d_main_ref = pd.DataFrame([
+        dict(frame=100, x0=50.0, y0=100.0, x1=130.0, y1=190.0, bx=90.0, by=180.0, alliance="red", conf=0.9),
+        dict(frame=120, x0=300.0, y0=120.0, x1=390.0, y1=210.0, bx=345.0, by=200.0, alliance="blue", conf=0.8),
+        dict(frame=140, x0=700.0, y0=150.0, x1=780.0, y1=230.0, bx=740.0, by=220.0, alliance="red", conf=0.85),
+    ])
+    d_main_got = d_main_ref.copy()
+
+    # Separate (old) path
+    main_crops_ref = I.cut_crops("mX", d_main_ref)
+    d_ev_ref, crops_ev_ref, pose_ref, _ = IE.detect_and_pose("mX", 100, 140)
+
+    # Combined single-decode path
+    d_ev_got, crops_ev_got, pose_got, _, main_crops_got = IE.detect_and_pose("mX", 100, 140, main_d=d_main_got)
+
+    assert d_main_got.to_csv(index=False) == d_main_ref.to_csv(index=False)
+    assert len(main_crops_got) == len(main_crops_ref)
+    for a, b in zip(main_crops_got, main_crops_ref):
+        assert np.array_equal(a, b)
+    assert d_ev_got.to_csv(index=False) == d_ev_ref.to_csv(index=False)
+    assert len(crops_ev_got) == len(crops_ev_ref)
+    for a, b in zip(crops_ev_got, crops_ev_ref):
+        assert np.array_equal(a, b)
+    assert pose_got == pose_ref
+

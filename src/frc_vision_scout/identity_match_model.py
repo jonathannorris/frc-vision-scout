@@ -321,12 +321,33 @@ class Models:
             self.size = int(cfg.get("size") or 196)
             self.m = self.m.to(self.dev).eval()
             self.fz = Embedder("base", 12, head=False).to(self.dev).eval()
+        self.shared_blocks = self._detect_shared_blocks()
         self.gate, self.thr = load_gate(files["gate"])
         self.tag = os.path.basename(os.path.normpath(files["run_dir"]))
         self.model_id = files["model_id"]
         self.load_s = round(time.time() - t, 2)
 
-    @torch.no_grad()
+    def _detect_shared_blocks(self) -> int:
+        """Count leading DINOv2 encoder blocks whose weights (along with embeddings) are bitwise identical between
+        self.m and self.fz when both run at 196 px. Verified with torch.equal at load time so shared-prefix execution
+        is guaranteed bit-for-bit identical to running both backbones independently."""
+        if self.size != 196 or not (hasattr(self.m, "backbone") and hasattr(self.fz, "backbone")):
+            return 0
+        bm = getattr(self.m.backbone, "m", None)
+        bf = getattr(self.fz.backbone, "m", None)
+        if bm is None or bf is None or not (hasattr(bm, "embeddings") and hasattr(bm, "encoder")):
+            return 0
+        if not all(torch.equal(p1, p2) for p1, p2 in zip(bm.embeddings.parameters(), bf.embeddings.parameters())):
+            return 0
+        k = 0
+        for b1, b2 in zip(bm.encoder.layer, bf.encoder.layer):
+            if all(torch.equal(p1, p2) for p1, p2 in zip(b1.parameters(), b2.parameters())):
+                k += 1
+            else:
+                break
+        return k
+
+    @torch.inference_mode()
     def emb(self, model, imgs, size, bs=256):
         out = []
         with _cudnn_scope():
@@ -341,7 +362,7 @@ class Models:
                 out.append(torch.nn.functional.normalize(e[:n] + e[n:], dim=1).cpu())
         return torch.cat(out).numpy().astype(np.float32) if out else np.zeros((0, 1), np.float32)
 
-    @torch.no_grad()
+    @torch.inference_mode()
     def emb_batch(self, model, x):
         """emb() of one batch already made by batch_tensor (originals then flips): the same calls, the same result."""
         with _cudnn_scope():
@@ -352,6 +373,52 @@ class Models:
             n = len(x) // 2
             return torch.nn.functional.normalize(e[:n] + e[n:], dim=1).cpu()
 
+    @torch.inference_mode()
+    def emb_both_batch(self, xs, xf):
+        """Embed one batch with both self.m (matcher) and self.fz (frozen gate backbone).
+        When xf is xs and self.shared_blocks > 0 (verified bitwise-identical embeddings + leading encoder blocks),
+        runs the frozen prefix once and branches into each model's remaining blocks: bit-for-bit identical to calling
+        emb_batch(self.m, xs) and emb_batch(self.fz, xf)."""
+        sb = getattr(self, "shared_blocks", 0)
+        if xf is not xs or sb <= 0:
+            return self.emb_batch(self.m, xs), self.emb_batch(self.fz, xf)
+        bm = self.m.backbone.m
+        bf = self.fz.backbone.m
+        nreg_m = self.m.backbone.nreg
+        nreg_f = self.fz.backbone.nreg
+        with _cudnn_scope():
+            x = xs.to(self.dev, non_blocking=True)
+            n = len(x) // 2
+            with torch.autocast(self.dev, dtype=torch.bfloat16):
+                h = bm.embeddings(x)
+                for blk in bm.encoder.layer[:sb]:
+                    h = blk(h)
+                    if isinstance(h, tuple):
+                        h = h[0]
+                hm = h
+                for blk in bm.encoder.layer[sb:]:
+                    hm = blk(hm)
+                    if isinstance(hm, tuple):
+                        hm = hm[0]
+                hm = bm.layernorm(hm)
+                fm = torch.cat([hm[:, 0], hm[:, 1 + nreg_m:].mean(1)], 1)
+                if self.m.head is not None:
+                    fm = self.m.head(fm)
+                e = F.normalize(fm.float(), dim=1)
+
+                hf = h
+                for blk in bf.encoder.layer[sb:]:
+                    hf = blk(hf)
+                    if isinstance(hf, tuple):
+                        hf = hf[0]
+                hf = bf.layernorm(hf)
+                ff = torch.cat([hf[:, 0], hf[:, 1 + nreg_f:].mean(1)], 1)
+                f = F.normalize(ff.float(), dim=1)
+            e = F.normalize(e, dim=1)
+            f = F.normalize(f, dim=1)
+            return (F.normalize(e[:n] + e[n:], dim=1).cpu(),
+                    F.normalize(f[:n] + f[n:], dim=1).cpu())
+
     def sync(self):
         if self.dev == "cuda":
             torch.cuda.synchronize()
@@ -361,7 +428,7 @@ class Models:
 def cut_match(m, tracks_path, det_path, events, rate=2.0):
     """The crop half of one_match: crops of every detected slot box every 1/rate s on the given tracks, with their
     geometry. Returns (C without p_gate/gate_pass/stretch, list of crop images, tracks, timing dict)."""
-    from .video import iter_frames
+    from .video import iter_frames_selected
 
     T = {}
     t = time.time()
@@ -372,9 +439,6 @@ def cut_match(m, tracks_path, det_path, events, rate=2.0):
     T["load"] = time.time() - t
     t = time.time()
     det = tr[(tr.status == "detected") & tr.x0.notna() & tr.frame.between(m0, m1)]
-    trf = {f: g for f, g in det.groupby("frame")}
-    dd = dt[dt.conf >= DET_CONF]
-    dtf = {f: g[["x0", "y0", "x1", "y1"]].to_numpy(float) for f, g in dd.groupby("frame")}
     step = int(round(FPS / rate))
     want = det[(det.frame - m0) % step == 0]
     want = want[np.maximum(want.x1 - want.x0, want.y1 - want.y0) >= 8]
@@ -383,12 +447,17 @@ def cut_match(m, tracks_path, det_path, events, rate=2.0):
     for i, r in enumerate(rows):
         need.setdefault(r["frame"], []).append(i)
     frames = sorted(need)
+    fs = set(frames)
+    dw = det[det.frame.isin(fs)]
+    trf = {f: (tuple(g.slot), g[["x0", "y0", "x1", "y1"]].to_numpy(float)) for f, g in dw.groupby("frame")}
+    dd = dt[(dt.conf >= DET_CONF) & dt.frame.isin(fs)]
+    dtf = {f: g[["x0", "y0", "x1", "y1"]].to_numpy(float) for f, g in dd.groupby("frame")}
     T["plan"] = time.time() - t
     t_dec = t_cut = 0.0
     imgs = [None] * len(rows)
-    k = n_dec = 0
+    n_dec = 0
     if frames:
-        it = iter_frames(m, start=frames[0], stop=frames[-1] + 1)
+        it = iter_frames_selected(m, fs, start=frames[0], stop=frames[-1] + 1)
         while True:
             t0 = time.time()
             try:
@@ -397,8 +466,6 @@ def cut_match(m, tracks_path, det_path, events, rate=2.0):
                 break
             t_dec += time.time() - t0
             n_dec += 1
-            if fi != frames[k]:
-                continue
             t0 = time.time()
             img = fr[:FH]
             for i in need[fi]:
@@ -409,9 +476,6 @@ def cut_match(m, tracks_path, det_path, events, rate=2.0):
                 oth = others_of(b, r["slot"], trf.get(fi), dtf.get(fi))
                 r.update(box_px=max(b[2] - b[0], b[3] - b[1]), x0=b[0], y0=b[1], x1=b[2], y1=b[3], **geometry(b, oth))
             t_cut += time.time() - t0
-            k += 1
-            if k == len(frames):
-                break
     T["decode"], T["cut"], T["frames_decoded"] = t_dec, t_cut, n_dec
     keep = [i for i in range(len(rows)) if imgs[i] is not None]
     rows = [rows[i] for i in keep]
@@ -463,18 +527,22 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
     dtf = {f: g[["x0", "y0", "x1", "y1"]].to_numpy(float) for f, g in dd.groupby("frame")}
     T["plan"] = time.time() - t
     BS = 256
-    # Decode, cut and the CPU half of the embedding run in a reader thread while the GPU embeds the batch before.
-    # The batches are emb()'s: the kept crops in row order, BS at a time, so every model call sees the same input as
-    # before. Rows are in frame order (tracks.csv is), so decode order is row order; otherwise run one after another.
+    # 3-stage pipeline:
+    #   1. reader thread: iter_frames_selected + cut + geometry (keeps video decode uninterrupted)
+    #   2. prep thread:   jpeg + batch_u8 + u8_tensor (keeps ~2.4 s of CPU work off both decode and GPU)
+    #   3. main thread:   emb_both_batch (shared DINOv2 frozen prefix when verified bitwise equal)
+    # Batches are the kept crops in row order, BS at a time, so every model call sees the exact same input as before.
     in_order = all(rows[i]["frame"] <= rows[i + 1]["frame"] for i in range(len(rows) - 1))
-    stats = {"decode": 0.0, "cut": 0.0, "prep": 0.0, "frames_decoded": 0}
-    kept, q, stop, err = [], queue.Queue(maxsize=1), threading.Event(), []
+    stats = {"decode": 0.0, "cut": 0.0, "prep": 0.0, "to_float": 0.0, "frames_decoded": 0}
+    kept, stop, err = [], threading.Event(), []
+    q_raw: queue.Queue = queue.Queue(maxsize=1)
+    q_ready: queue.Queue = queue.Queue(maxsize=1)
     DONE = object()
 
-    def put(item):
+    def put_q(q_, item):
         while not stop.is_set():
             try:
-                q.put(item, timeout=0.5)
+                q_.put(item, timeout=0.2)
                 return True
             except queue.Full:
                 pass
@@ -484,12 +552,8 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
         try:
             buf, bidx = [], []
 
-            def send():   # resized uint8 crops travel (a quarter of the float tensor's memory)
-                t0 = time.time()
-                us = batch_u8(buf, M.size)
-                uf = us if M.size == 196 else batch_u8(buf, 196)
-                stats["prep"] += time.time() - t0
-                ok = put((list(bidx), us, uf))
+            def send_raw():
+                ok = put_q(q_raw, (list(bidx), list(buf)))
                 buf.clear()
                 bidx.clear()
                 return ok
@@ -510,7 +574,7 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
                         r = rows[i]
                         b = r["box"]
                         crop, cb, si = cut(img, b)
-                        buf.append(jpeg(crop))
+                        buf.append(crop)
                         bidx.append(i)
                         oth = others_of(b, r["slot"], trf.get(fi), dtf.get(fi))
                         r.update(box_px=max(b[2] - b[0], b[3] - b[1]), x0=b[0], y0=b[1], x1=b[2], y1=b[3],
@@ -520,11 +584,11 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
                         while len(buf) > BS:   # a frame's crops may straddle a batch boundary
                             extra, extra_i = buf[BS:], bidx[BS:]
                             del buf[BS:], bidx[BS:]
-                            if not send():
+                            if not send_raw():
                                 return
                             buf.extend(extra)
                             bidx.extend(extra_i)
-                        if len(buf) == BS and not send():
+                        if len(buf) == BS and not send_raw():
                             return
             if not in_order and buf:   # emb()'s order: row order
                 o = np.argsort(bidx, kind="stable")
@@ -534,58 +598,104 @@ def one_match(M, m, tracks_path, det_path, events, od, rate=2.0):
                 for k0 in range(0, len(allb), BS):
                     buf.extend(allb[k0:k0 + BS])
                     bidx.extend(alli[k0:k0 + BS])
-                    if not send():
+                    if not send_raw():
                         return
             while len(buf) > BS:
                 extra, extra_i = buf[BS:], bidx[BS:]
                 del buf[BS:], bidx[BS:]
-                if not send():
+                if not send_raw():
                     return
                 buf.extend(extra)
                 bidx.extend(extra_i)
             if buf:
-                send()
+                send_raw()
         except BaseException as ex:  # noqa: BLE001 - raised again by the caller
             err.append(ex)
+            stop.set()
         finally:
-            put(DONE)
+            while True:
+                try:
+                    q_raw.put(DONE, timeout=0.2)
+                    break
+                except queue.Full:
+                    if stop.is_set():
+                        break
 
-    th = threading.Thread(target=reader, daemon=True, name=f"matcher-reader-{m}")
+    def prep():
+        try:
+            while not stop.is_set():
+                try:
+                    item = q_raw.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                if item is DONE:
+                    break
+                bidx, crops_b = item
+                t0 = time.time()
+                jpegs = [jpeg(c) for c in crops_b]
+                us = batch_u8(jpegs, M.size)
+                uf = us if M.size == 196 else batch_u8(jpegs, 196)
+                stats["prep"] += time.time() - t0
+                t0 = time.time()
+                xs = u8_tensor(us)
+                xf = xs if uf is us else u8_tensor(uf)
+                stats["to_float"] += time.time() - t0
+                if not put_q(q_ready, (bidx, xs, xf)):
+                    break
+        except BaseException as ex:  # noqa: BLE001 - raised again by the caller
+            err.append(ex)
+            stop.set()
+        finally:
+            while True:
+                try:
+                    q_ready.put(DONE, timeout=0.2)
+                    break
+                except queue.Full:
+                    if stop.is_set():
+                        break
+
+    th_r = threading.Thread(target=reader, daemon=True, name=f"matcher-reader-{m}")
+    th_p = threading.Thread(target=prep, daemon=True, name=f"matcher-prep-{m}")
     t_wall = time.time()
-    th.start()
-    e_parts, f_parts, t_m, t_f, t_prep = [], [], 0.0, 0.0, 0.0
+    th_r.start()
+    th_p.start()
+    e_parts, f_parts, t_gpu = [], [], 0.0
     try:
         while True:
-            item = q.get()
+            try:
+                item = q_ready.get(timeout=0.2)
+            except queue.Empty:
+                if stop.is_set():
+                    break
+                continue
             if item is DONE:
                 break
-            bidx, us, uf = item
+            bidx, xs, xf = item
             kept.extend(bidx)
             t0 = time.time()
-            xs = u8_tensor(us)
-            xf = xs if uf is us else u8_tensor(uf)
-            t_prep += time.time() - t0
-            M.sync()
-            t0 = time.time()
-            e_parts.append(M.emb_batch(M.m, xs))
-            M.sync()
-            t_m += time.time() - t0
-            t0 = time.time()
-            f_parts.append(M.emb_batch(M.fz, xf))
-            M.sync()
-            t_f += time.time() - t0
+            eb, fb = M.emb_both_batch(xs, xf)
+            e_parts.append(eb)
+            f_parts.append(fb)
+            t_gpu += time.time() - t0
     finally:
-        stop.set()   # on an error here the reader stops at its next frame instead of waiting on a full queue
-        th.join()
+        stop.set()   # on an error here both threads stop promptly instead of blocking on a full queue
+        for q_ in (q_raw, q_ready):
+            while True:
+                try:
+                    q_.get_nowait()
+                except queue.Empty:
+                    break
+        th_r.join()
+        th_p.join()
     if err:
         raise err[0]
     T["decode"], T["cut"], T["frames_decoded"] = stats["decode"], stats["cut"], stats["frames_decoded"]
-    T["resize"], T["to_float"], T["pipe_wall"] = stats["prep"], t_prep, time.time() - t_wall
+    T["resize"], T["to_float"], T["pipe_wall"] = stats["prep"], stats["to_float"], time.time() - t_wall
     rows = [rows[i] for i in kept]
     C = pd.DataFrame(rows).drop(columns=["box", "others"], errors="ignore")
     e = torch.cat(e_parts).numpy().astype(np.float32) if e_parts else np.zeros((0, 1), np.float32)
     fz = torch.cat(f_parts).numpy().astype(np.float32) if f_parts else np.zeros((0, 1), np.float32)
-    T["embed"], T["gate_features"] = t_m, t_f
+    T["embed"], T["gate_features"] = t_gpu, 0.0
     t = time.time()
     C["p_gate"] = M.gate.prob(fz, geo(C)) if len(C) else []
     C["gate_pass"] = C.p_gate >= M.thr
@@ -622,6 +732,7 @@ class Embedders:
                 x.size = int(cfg.get("size") or 196)
                 x.m = x.m.to(x.dev).eval()
             x.fz, x.gate, x.thr = self.models[0].fz, self.models[0].gate, self.models[0].thr
+            x.shared_blocks = x._detect_shared_blocks()
             x.tag = os.path.basename(os.path.normpath(f["run_dir"]))
             x.model_id = f["model_id"]
             self.models.append(x)

@@ -349,6 +349,7 @@ class Reader:
         self.pad = gc.pad_token_id if gc.pad_token_id is not None else tok.pad_token_id
         self.tok, self.model_name = tok, model
         self.candidates: list[int] = []
+        self._dec_cache: dict[int, tuple] = {}
         self.merged = bool(merge and adapter)
         self.fast = bool(fast)
         if self.fast:
@@ -391,6 +392,7 @@ class Reader:
         self.dec_in, self.tgt = dec_in.to(self.device), tgt.to(self.device)
         self.dec_mask = (self.tgt != -100).long()
         self.L, self.candidates = L, list(teams)
+        self._dec_cache = {}
 
     def pixels(self, images: list[np.ndarray]):
         from PIL import Image
@@ -400,21 +402,29 @@ class Reader:
     def score(self, pv) -> np.ndarray:
         """(n, K) log P of each candidate for a batch of preprocessed images."""
         torch, dev = self.torch, self.device
-        with torch.no_grad():
-            pv = pv.to(dev, self.dtype)
+        with torch.inference_mode():
+            pv = pv.to(dev, self.dtype, non_blocking=True)
             enc = self.model.encoder(pixel_values=pv).last_hidden_state
             if getattr(self.model, "enc_to_dec_proj", None) is not None:
                 enc = self.model.enc_to_dec_proj(enc)
             n, K = enc.shape[0], len(self.candidates)
-            di, tg, dm = self.dec_in.repeat(n, 1), self.tgt.repeat(n, 1), self.dec_mask.repeat(n, 1)
-            am = (di != self.pad).long() | (torch.arange(self.L, device=dev)[None] == 0).long()
+            cached = self._dec_cache.get(n)
+            if cached is None:
+                di = self.dec_in.repeat(n, 1)
+                tg = self.tgt.repeat(n, 1)
+                dm = self.dec_mask.repeat(n, 1)
+                am = (di != self.pad).long() | (torch.arange(self.L, device=dev)[None] == 0).long()
+                tg_c = tg.clamp(min=0)[..., None]
+                cached = (di, tg_c, dm, am)
+                self._dec_cache[n] = cached
+            di, tg_c, dm, am = cached
             if self.fast:   # encoder states once per image (see _share_cross_attention)
                 out = self.model.decoder(input_ids=di, attention_mask=am, encoder_hidden_states=enc, use_cache=False)
             else:
                 e2 = enc.repeat_interleave(K, 0)
                 out = self.model.decoder(input_ids=di, attention_mask=am, encoder_hidden_states=e2)
             lp = out.logits.float().log_softmax(-1)
-            g = lp.gather(-1, tg.clamp(min=0)[..., None])[..., 0] * dm
+            g = lp.gather(-1, tg_c)[..., 0] * dm
             return g.sum(-1).view(n, K).cpu().numpy()
 
 
@@ -641,7 +651,18 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
     reader = get_reader(s)   # first: fails fast when transformers / the model is missing
     load_s = reader.load_s if reader is not prev_reader else 0.0   # 0 when the model was already loaded
     t = time.time()
-    crops = cut_crops(match_id, d)
+    end_data = None
+    if s["endview"]:
+        from . import identity_endview
+
+        has_tracks = (s["end_pretrack"] in ("auto", "always")
+                      or identity_endview.tracks_path(match_id, s) is not None)
+        if has_tracks:
+            d_ev, crops_ev, pose_ev, tm_ev, crops = identity_endview.detect_and_pose(
+                match_id, int(sel["match_start"]), int(sel["match_end"]), main_d=d)
+            end_data = (d_ev, crops_ev, pose_ev, tm_ev)
+    if end_data is None:
+        crops = cut_crops(match_id, d)
     t_crop = time.time() - t
     reader.set_candidates(teams["red"] + teams["blue"])
     wset = WINDOW_SETS[s["windows"]]
@@ -679,9 +700,10 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
             if split:   # FRC_BATCH_PRETRACK_CPU: the tracker pass runs on a CPU worker of the batch
                 return split_main(match_id, sc, teams, s, sel, dict(
                     casc=casc, timing=timing, t_crop=t_crop, load_s=load_s, n_crops=int(len(d)),
-                    n_items=int(len(items)), main_s=time.time() - t0))
+                    n_items=int(len(items)), main_s=time.time() - t0, end_data=end_data))
             tracks, pre = pretrack(match_id, sc, teams, s, sel)
-        end_reads, end_meta = identity_endview.run(match_id, reader, teams, s, sel, tracks=tracks)
+        kw = {"end_data": end_data} if end_data is not None else {}
+        end_reads, end_meta = identity_endview.run(match_id, reader, teams, s, sel, tracks=tracks, **kw)
         if pre is not None:
             end_meta["pretrack"] = pre
     return _finish(match_id, reader, sc, teams, s, sel, casc, timing, t_crop, load_s, int(len(d)), int(len(items)),
@@ -784,7 +806,9 @@ def run_end(match_id: str) -> dict:
     load_s = st["load_s"] + (reader.load_s if reader is not prev_reader else 0.0)
     reader.set_candidates(teams["red"] + teams["blue"])
     tracks = pd.read_csv(out_dir(match_id) / "tracks.csv")
-    end_reads, end_meta = identity_endview.run(match_id, reader, teams, s, st["sel"], tracks=tracks)
+    end_data = st.get("end_data")
+    kw = {"end_data": end_data} if end_data is not None else {}
+    end_reads, end_meta = identity_endview.run(match_id, reader, teams, s, st["sel"], tracks=tracks, **kw)
     end_meta["pretrack"] = pre
     doc = _finish(match_id, reader, st["sc"], teams, s, st["sel"], st["casc"], st["timing"], st["t_crop"], load_s,
                   st["n_crops"], st["n_items"], end_reads, end_meta, pre, st["main_s"] + (time.time() - t0))

@@ -1,5 +1,8 @@
 # Matching and tracking pipeline performance: an outside review, and what was checked
 
+Two rounds: round 1 (19 Dec 2026, experiment 74) first; round 2 (20 Dec 2026, experiment 79) at the end, from
+"Round 2: what was checked" on.
+
 > **Where this came from.** The analysis below (from "Matching & Tracking Pipeline Performance Analysis" on) was
 > written by an outside model ("Google neon") on 19 Dec 2026, in its own worktree, together with code changes. It is
 > kept here as it was written, except that the PC's host name, file paths on it and its software build strings
@@ -229,3 +232,158 @@ On a typical non-fallback matcher-first match (`track_noreads` + `match` + `trac
 1. **Enable `FRC_BATCH_PRETRACK_CPU=1` on the GPU PC:** Recent batch runs (`side_matcher_first.log`) had this unset. Experiment 37 already confirmed it cuts batch wall time by ~17% with no extra RAM usage whenever the bumper-number reader runs with end views.
 2. **Tracklet/link reuse across matcher-first passes (`track_noreads` → `track_matched` → `track`):** Now that `track_noreads` is ~4 s and `candidate_links` is <0.1 s, caching prepared detections, tracklets, and `coincident_pairs` between passes would shave another ~1–2 s off each subsequent tracker pass if desired.
 3. **Reader (`identify`) optimization headroom:** When the fallback bumper-number reader runs, TrOCR-large inference (~27 s main + ~24 s end views) remains the single largest GPU cost. Because `FRC_IDENTITY_FAST=1`, `FRC_IDENTITY_MERGE_ADAPTER=1`, `FRC_IDENTITY_STEP=20`, and `FRC_IDENTITY_END_TIED=1` are already enabled by default, further exact speedups there would mainly come from GPU-side crop resizing/normalization (replacing PIL in `Reader.pixels()` if CPU preprocessing ever bottlenecks) or tuning `FRC_IDENTITY_BATCH` above 48 on the RX 9070 XT.
+
+---
+
+# Round 2: what was checked
+
+> **Where this came from.** The section after this block ("Round 2 Follow-Up") was written by the same outside model
+> on 20 Dec 2026, in its own worktree on top of `b74af62`, together with code changes. It is kept as it was written;
+> it named no host, path or build string. Its numbers and statements are its claims. Experiment 79
+> (`data/work/exp79_matching_round2_20261220/RESULTS.md`) checked each of its five changes on whole matches against
+> main on the GPU PC, with other jobs running there (a second experiment from about 12:38). All checks, proof
+> reading and judgements were made by a Claude agent; none was checked by a person.
+>
+> **Confirmed**
+> - Matcher stage `one_match` (shared frozen DINOv2 prefix, 3-stage pipeline): `crops.csv.gz`, `emb.npz` (every
+>   array equal) and `stretch_frames.csv.gz` identical on 17 of 17 matches (11 events, cmp2026 layout, 60 fps AV1 and
+>   H.264, 59.94 fps, every match starting after frame 0), in 3 rounds. Kept. Peak RSS +250-300 MB, as stated.
+> - `cut_match` decoding only its frames: 26,963 crops identical by bytes, shape and dtype on 17 of 17. Kept.
+> - `matcher_reads` frame filtering: the same 70,013 reads on 64 of 64 combined-naming matches. Kept.
+> - Identify (one decode for main-view crops and end views, 2-thread tags, cached decoder inputs,
+>   `inference_mode`): `auto_reads.json`, `auto_read_scores.csv`, `window_scores.npz`, `end_pose.json`,
+>   `end_scores.npz` and the pretrack's tracks identical on every run: 24 identify runs a side, end views on and off,
+>   `split` both ways, pretrack always and auto. Kept (but see Corrected).
+> - The solver's mathematics holds for this model (checked by reading the code): the network part (s, e, l) is
+>   totally unimodular once u is fixed, the collapse of interchangeable unread robots is exact (chains split in one
+>   way under u <= 1), and reduced-cost fixing is exact against a valid lower bound. The LP was 0/1 and proven
+>   optimal on 367 of 405 solves, and every one of those gave main's tracks.
+>
+> **Corrected**
+> - End views: "bit-identical" is not quite so. `end_crops.csv` and `end_scored.csv.gz` differ on most rows: the
+>   box corners by one float32 step (up to 2.4e-4 px) and `conf` by up to 3.7e-6 (the text said ~7e-7, boxes
+>   identical). Main's own `conf` varies that much from run to run (two main runs: up to 3.3e-6 on 75% of rows,
+>   boxes identical); the one-step box shift is from running the end-view detector before the reader. Reads, ties
+>   and scores are the same. Downstream nothing changes: the final tracker outputs (`tracks.csv`, identities,
+>   reports) are identical on 34 of 34 final passes, 10 of them with the views tracker, which reads these scores.
+> - "Exact zero-gap global optimum ... `tracks.csv` byte-identical 9 / 10": the reduced-cost core does prove
+>   optima, but where HiGHS had stopped within its 1e-4 gap the tracks then differ from main's: 8 of 97 matches in
+>   the final pass with reads, 1 of 64 with combined naming, 2 of 32 with the views tracker (none with no reads),
+>   every one with a better objective (by 0.03-5.2 out of about 32,000-41,000). Those differences are not better
+>   tracking: on the one differing combined match unseen time grew (240.43 -> 240.77 s), and one agent-judged moment
+>   (experiment 76) went from right to wrong, none the other way. So only the LP certificate is the default; the core
+>   is opt-in (`FRC_MILP_FAST=core`). The solver code was rewritten so that `FRC_MILP_FAST=0` is main's code path
+>   exactly and anything not proven falls back to main's model with main's settings and full time limit.
+>
+> **Not taken**: the reduced-cost core as default (above); the outside fallback through a collapsed model with
+> continuous s, e, l (replaced by main's own model).
+>
+> **Could not confirm**: the speed figures, which came from a quieter PC. Measured here with other jobs running
+> (load 5-13 on 16 threads):
+> - Matcher stage 7.74 -> 5.79 s a match (review: 7.91 -> 6.27 s); `cut_match` 7.8 -> 4.5 s.
+> - Identify with end views 69.9 -> 65.0 s a match (10 matches; review: 3.1-8.7 s saved on 3).
+> - Tracker passes with the LP certificate as default: no reads 9.28 -> 3.97 s, reads 10.14 -> 9.19 s, combined
+>   naming 16.98 -> 10.22 s, views 86.75 -> 52.27 s a pass. Where the LP is fractional (16 of 108 reads solves,
+>   6 of 68 combined) the default costs main's solve plus the LP (mean 4.1 s, at most 16.9 s).
+> - In the default combined-naming batch, about 21 s is saved per match (14.1 s of it in the three tracker passes).
+> - The review's solver-only figures with the core (reads 2.16x) were not the default's; the core variant measured
+>   7.22 -> 3.60 s solver time a reads pass.
+
+---
+
+# Round 2 Follow-Up (20 Dec 2026)
+
+Follow-up performance pass built on top of `main` (`b74af62`), which already includes all verified Round 1 changes from `perf/matching-pipeline` (`e2eb2e3`), combined naming by default (`4787de5`), and alliance views in the tracker (`7f3d943`).
+
+Every timing below was measured on the GPU PC (Ryzen 7 9800X3D, Radeon RX 9070 XT) with no game running and one unrelated single-worker CPU batch active (load average 5.3–9.3 on 16 threads).
+
+## Round 2 Summary
+
+With `perf/matching-pipeline` merged, ~93% of tracker time sat inside HiGHS MILP (`track_milp.py`), while under the default `combined` identity mode every match runs **3 tracker passes** (`track_noreads`, `identify.pretrack`, and final `track`), **1 matcher GPU pass** (`match`), and **1 full reader + end-view GPU pass** (`identify`).
+
+Round 2 implements and verifies **five improvements** separated into two clear tiers:
+
+| Tier | Component | Change | Measured Speedup (GPU PC) | Equivalence Verification |
+|---|---|---|---|---|
+| **Tier 1 (bit-identical)** | `identity_match_model.py` (`one_match`) | Self-verifying shared DINOv2 frozen prefix (`torch.equal` at load, keeping exact CPU `u8_tensor` + `cudnn=False`) + 3-stage pipeline (`reader` → `prep` → `GPU`) | **`7.91 s → 6.27 s/match` (-20.8%)** (6 matches; A/B+B/A earlier: `8.66 s → 6.94 s`, -19.9%); RSS `+310 MB` (`2.84 → 3.15 GB`) | **6/6 exact bit-for-bit** (`emb.npz` `np.array_equal`, `p_gate` `max_abs_diff == 0.0`, `crops.csv.gz` & `stretch_frames.csv.gz` identical) |
+| **Tier 1 (bit-identical)** | `identity_match_model.py` (`cut_match`) | `iter_frames_selected` + wanted-frame `trf`/`dtf` (matching `one_match`) | **`-40.0%` to `-49.6%`** (`12.14 → 7.29 s` AV1 60fps; `3.80 → 1.92 s` H.264 30fps) | **2/2 exact bit-for-bit** (`sha256` of crops & `C` identical) |
+| **Tier 1 (bit-identical)** | `identity.py` + `identity_endview.py` | Single shared sequential decode when `endview=1` (works for both `split=False` and `split=True`) + 2-thread `detect_tags` + cached decoder index tensors + `torch.inference_mode()` | **Saved `3.1 s` to `8.7 s/match`** (-5.0% to -12.5% of total `identify` wall time across 3 matches) | **3/3 bit-identical** `auto_reads.json`, `auto_read_scores.csv`, `window_scores.npz`, `end_pose.json`, `end_scores.npz` (note: `end_crops.csv` YOLO `conf` shifts `~7e-7` from running YOLO before vs after TrOCR initializes MIOpen; every box, keypoint, and `tied` flag is identical) |
+| **Tier 1 (bit-identical)** | `identity_combine.py` (`matcher_reads`) | Filter `det` to cropped frames + numpy arrays per frame (same pattern as `identity_match.pseudo_reads`) | `0.34 s → ~0.04 s` | **Exact `==`** (unit-tested against reference) |
+| **Tier 2 (exact zero-gap global optimum)** | `track_milp.py` (`FRC_MILP_FAST`, default on) | Symmetry collapse + **LP-first (`highs-ds`) with integrality/feasibility certificate** + **exact reduced-cost core sub-MILP** + Totally Unimodular `(s, e, l)` continuous fallback | **Solver only (14 matches):** `NOREADS` **`65.8 s → 3.57 s` (`18.4×`)**; `READS` **`90.7 s → 42.1 s` (`2.16×`)**. **Full `track.run()` (10 matches):** `NOREADS` **`74.6 s → 32.6 s` (`2.29×`)**; `READS` **`107.8 s → 74.2 s` (`1.45×`)** | **20/20 proven `mip_gap = 0.0` global optima** (17 `lp_exact`, 3 `rc_core_exact`). `tracks.csv` **byte-identical 10/10 (`NOREADS`) and 9/10 (`READS`)**; on the 1 differing `READS` match (`2026onnob_qm50`), `identities.json` is byte-identical and the new solver found a **strictly better** global optimum (`-0.27`) where `main` had stopped early (`gap = 7.6e-6`). `0` worse objectives. |
+
+---
+
+## Round 2 Detailed Findings & Measurements
+
+### 1. MILP Solver (`track_milp.py`) — LP-First + Exact Reduced-Cost Core + TU Flow
+
+#### Mathematical Basis (Zero Quality Loss, Provable `gap = 0`)
+1. **LP-first with integrality certificate:** Solving the LP relaxation with HiGHS dual simplex (`scipy.optimize.linprog(..., method="highs-ds")`) returns a basic optimal vertex. Whenever every variable is binary within `1e-6` and the rounded vector satisfies `A_eq x = b_eq` and `A_ub x <= b_ub` within `1e-6`, $x^*$ is **provably a zero-gap global optimum** of the MILP — skipping all MIP presolve, clique probing, cut generation, and branch-and-bound overhead.
+2. **Symmetry collapse:** Interchangeable unread teams of the same alliance (no read constraints and identical `app_cost` on every eligible tracklet) are collapsed into a single capacity-`cap` commodity (`cap ∈ {1, 2, 3}`). Because every node has capacity `u[i] <= 1`, any binary flow of `cap` units decomposes uniquely in $O(N)$ into `cap` node-disjoint chains.
+3. **Exact reduced-cost core sub-MILP (when the LP is fractional):** On the ~25–30% of `READS` matches with a fractional LP relaxation (typically 6–12 fractional `u` variables out of 2,000–10,000, and tiny LP–ILP gap `0.003–0.11` out of `32,000–41,000`), we use the LP dual reduced costs (`lower.marginals`, `upper.marginals`) to fix variables whose reduced cost exceeds a threshold $\tau \in \{0.5, 2.0\}$ (~78–88% of all variables), then solve the tiny core sub-MILP to `mip_rel_gap = 0.0` with only `u` binary. For fixed binary `u`, the constraint matrix on `(s, e, l)` is a split-node network incidence matrix (every column has one `+1` and one `-1`), which is **Totally Unimodular** for any integer `cap`. If the core optimal integer value $Z_{\text{UB}}$ satisfies $Z_{\text{UB}} - Z_{\text{LP}} < \tau$, then by Nemhauser–Wolsey reduced-cost fixing no fixed variable can change value without pushing the lower bound above $Z_{\text{UB}}$, **proving zero-gap global optimality over all 300k–400k variables**.
+4. **Safety net & switch:** If the core certificate does not trigger, `_solve_fast` falls back to the full collapsed TU-reduced-binary MILP (`u` binary, `s/e/l` continuous), and then all-integer MILP if any variable were ever fractional. `FRC_MILP_FAST=0` restores the original uncollapsed all-integer MILP verbatim for A/B checks.
+
+#### Isolated Solver Benchmark (14 Diverse Matches, `NOREADS` + `READS`)
+- **`NOREADS` (14 matches):** `main` `65.81 s` → `new` `3.57 s` (**`18.42×` faster**). **14/14 `lp_exact`**, **14/14 identical canonical paths**, `|d_obj| ≤ 8.4e-11`.
+- **`READS` (14 matches):**
+  - 10/14 solved directly by `lp_exact` (**10/10 identical paths**, `2.3×` faster than `main`).
+  - All 4 fractional-LP matches (`2026onbar_qm24`, `2026onnob_qm50`, `2026oncmp2_qm22`, `2026oncmp2_sf3m1`) were the exact 4 where `main` stopped early with `mip_gap > 0` (`7.6e-6` to `6.1e-5`). Reduced-cost core (`thresh=1.0`, keeping 18–23% of vars) proved **exact `gap = 0.0` global optimality** in **0.07–1.22 s** after the LP, finding strictly better objectives on **4/4** (`-1.46`, `-0.27`, `-2.46`, `-0.28`):
+
+| Match (`READS`) | `main` (`gap=1e-4`) | LP (`highs-ds`) | RC-core (`gap=0.0`) | Total New | `d_obj` vs `main` | `gap_cert` (`UB - LP`) |
+|---|---:|---:|---:|---:|---:|---:|
+| `2026onbar_qm24` | 1.28 s | 0.13 s | 0.067 s (18.8% vars) | **0.20 s (6.4×)** | **-1.46** (better) | 0.0027 < 1.0 |
+| `2026onnob_qm50` | 5.78 s | 1.19 s | 0.910 s (18.5% vars) | **2.10 s (2.75×)** | **-0.27** (better) | 0.0213 < 1.0 |
+| `2026oncmp2_qm22` | 9.21 s | 4.39 s | 1.220 s (22.0% vars) | **5.61 s (1.64×)** | **-2.46** (better) | 0.0047 < 1.0 |
+| `2026oncmp2_sf3m1` | 10.87 s | 6.18 s | 1.211 s (22.7% vars) | **7.39 s (1.47×)** | **-0.28** (better) | 0.1145 < 1.0 |
+
+#### Full End-to-End `track.run()` A/B Verification (10 Diverse Matches, `FRC_MILP_FAST=0` vs `1`)
+
+| Mode | `main` Total (`track.run`) | Round 2 Total (`track.run`) | End-to-End Speedup | `milp_s` Sum | `tracks.csv` Byte-Identical | `identities.json` Byte-Identical |
+|---|---:|---:|---:|---:|---:|---:|
+| **`NOREADS` (10 matches)** | 74.56 s | **32.57 s** | **2.29×** (-4.20 s/match) | 47.6 → 7.6 s (**6.3×**) | **10 / 10** | **10 / 10** |
+| **`READS` (10 matches)** | 107.84 s | **74.19 s** | **1.45×** (-3.37 s/match) | 66.9 → 34.8 s (**1.92×**) | **9 / 10** | **10 / 10** |
+
+*Note:* Under heavier batch concurrency (where Experiment 74 observed `main` HiGHS taking 42–59 s/pass and timing out at 300 s on `2026cur_qm109`), eliminating branch-and-bound on 100% of `NOREADS` and ~70%+ of `READS` (and cutting variables ~5× on the remaining fractional `READS` solves) yields substantially larger absolute savings than these lightly loaded single-process timings.
+
+---
+
+### 2. Matcher GPU Stage (`identity_match_model.py`) — Bit-for-Bit Identical
+
+- **Shared frozen prefix ALONE** (separated from Round 1's GPU-side normalization; keeping the exact CPU `u8_tensor` input and `cudnn=False`) has **`0.000e+00` max diff** on both `emb.npz` (FP16) and `fz` (FP32 → `p_gate`), cutting pure GPU forward time by **-14.5%** (`4.20 s → 3.59 s` on `r4d_base_onbar` with `freeze_blocks=3`; larger for models with `freeze_blocks=6`). `Models._detect_shared_blocks()` verifies `torch.equal` on `embeddings` and leading encoder blocks at load time.
+- **3-stage pipeline (`reader` → `prep` → `GPU`):** Offloads `jpeg` (`0.40 s`), `batch_u8` (`0.34 s`), and `u8_tensor` (`1.69 s`) out of both the decode thread and the GPU main thread.
+- **6-match A/B Verification (AV1 `.webm` 60/30fps + H.264 `.mp4` 60/30fps):**
+  - Swapped 4-round A/B+B/A (initial `pin_memory` build): `main` `8.66 s` → `new` `6.94 s/match` (-19.9%), 6/6 exact `0.0` diff, but ROCm `hipHostMalloc` increased peak RSS by `+1.06 GB`.
+  - Final build without `pin_memory()` (re-verified on the same 6 matches): `main` `7.91 s` → **`new` `6.27 s/match` (-20.8%)**, peak RSS `3,151 MB` (+310 MB over `main`'s `2,841 MB`), **6/6 exact bit-for-bit equality** (`emb_eq=True`, `p_gate_diff=0.0`, `crops_eq=True`).
+- **`cut_match()`:** switched `iter_frames` → `iter_frames_selected` + wanted-frame `trf`/`dtf`; **`-40.0%` to `-49.6%`**, 2/2 exact `sha256` match.
+
+---
+
+### 3. Bumper-Number Reader & End Views (`identity.py`, `identity_endview.py`)
+
+When `endview=1`, `identity.run()` previously decoded the entire match video sequentially in `cut_crops()` (`step=20`) and then decoded the exact same video a **second** time in `identity_endview.detect_and_pose()` (`step=10` + 24 pose frames), even though `detect_and_pose()` does not depend on `tracks` and every `step=20` frame is already in `step=10`.
+
+- Combining both into one `iter_frames_selected` pass (supporting both `split=False` and `split=True` via `SPLIT_STATE`), plus 2-thread `detect_tags`, cached decoder index tensors `(di, tg, dm, am)` in `Reader.score()`, and `torch.inference_mode()`:
+  - `2026onwat_qm22` (H.264 30fps): `60.8 s → 57.8 s` (**-3.1 s**, -5.0%)
+  - `2026onbar_qm24` (H.264 60fps): `54.6 s → 50.8 s` (**-3.8 s**, -6.9%)
+  - `2026oncmp1_f1m1` (AV1 60fps): `69.4 s → 60.7 s` (**-8.7 s**, -12.5%)
+- All final outputs (`auto_reads.json`, `auto_read_scores.csv`, `window_scores.npz`, `end_pose.json`, `end_scores.npz`) were **bit-for-bit identical** on 3/3 matches.
+
+---
+
+### 4. Round 2 Files Modified & Tests
+
+- `src/frc_vision_scout/track_milp.py` — LP-first (`highs-ds`) + symmetry collapse + exact reduced-cost core sub-MILP + TU continuous `(s, e, l)` fallback (`FRC_MILP_FAST`).
+- `src/frc_vision_scout/identity_match_model.py` — self-verifying shared DINOv2 frozen prefix, 3-stage `one_match` pipeline, `iter_frames_selected` in `cut_match`.
+- `src/frc_vision_scout/identity.py` & `src/frc_vision_scout/identity_endview.py` — shared single decode pass when `endview=1`, 2-thread `detect_tags`, cached decoder tensors, `torch.inference_mode()`.
+- `src/frc_vision_scout/identity_combine.py` — wanted-frame filtering in `matcher_reads()`.
+- `tests/test_matching_perf.py` — 4 new exactness unit tests (`test_matcher_reads_matches_reference`, `test_shared_prefix_matches_separate_bit_for_bit`, `test_milp_fast_matches_legacy_and_handles_fractional_lp`, `test_endview_shared_decode_matches_separate`); targeted suites pass (`test_matching_perf` 14/14, `test_batch_speed` 11/11, `test_identity_combine` 8/8, `test_identity_match` 33/33).
+
+---
+
+### 5. Ruled-Out Ideas (Measured & Rejected in Round 2)
+
+1. **TrOCR ViT-large encoder (`identity.py`, 86% of `Reader.score()` = ~22.5 s/match):** Already runs FlashAttention SDPA in FP16 (`239.8 ms/batch48` vs `827.8 ms` for `MATH`). `torch.compile` fails on the GPU PC (no C compiler); fused QKV gave negligible gain (`239.8 → 238.4 ms`) with `0.277` FP16 drift; `CUDAGraph` gave 0% gain (`240.4 ms`); larger batch sizes (`64–128`) saved only 4–5% while introducing `0.04–0.05` FP16 score drift and changing reads.
+2. **DINOv2 MIOpen (`cudnn=True`) in `identity_match_model.py`:** `6.96 s` warmup, only `0.07 s` steady-state gain, and `3.29e-3` embedding drift.
+3. **Hardware VA-API video decode (`ffmpeg -hwaccel vaapi`) & `cv2.setNumThreads`:** On 1080p60 AV1 `.webm`, VA-API took `26.3 s` vs `8.6 s` CPU `dav1d` and `3.7–7.0 s` OpenCV `iter_frames_selected`. NAS sequential read is `115 MB/s`, so I/O is not the bottleneck. `cv2.setNumThreads(0/1/4)` gave identical decode times across 6 AV1/H.264 matches.
+4. **ROCm `pin_memory()` on large float32 tensors:** Added `+1.06 GB` host RSS via `hipHostMalloc` with zero wall-clock gain once `u8_tensor` runs in the `prep` thread.
+5. **Minor CPU stages already fast:** `overlay.clean()` (`0.75 s`), `detect.py` CSV assembly (`0.07 s`), and `Reader` CPU preprocessing (`3.8 s`, completely hidden behind GPU scoring).
