@@ -16,15 +16,37 @@ one chain source -> tracklet -> ... -> tracklet -> sink, i.e. one robot for the 
              each team's reference histogram, where one exists)
 Solved with scipy's HiGHS MILP. With no reads the robots of an alliance are interchangeable and this
 reduces to a min-cost flow with 3 units per alliance.
+
+Fast exact solve (FRC_MILP_FAST, on unless set to 0/off; experiment 79, from an outside review): the same problem,
+solved to a proven optimum instead of HiGHS's 1e-4 relative gap, usually much faster.
+  1. Interchangeable robots collapse: robots of one alliance with no read anywhere and the same appearance cost on
+     every tracklet become one commodity carrying `cap` units (sum s = sum e = cap). Every tracklet still takes at most
+     one robot (u <= 1), so a 0/1 flow of cap units splits into cap tracklet-disjoint chains in exactly one way.
+  2. The LP relaxation first (HiGHS dual simplex). Its duals give a lower bound LB that is checked here, not taken from
+     the solver: LB = y.b + sum(min(d, 0)) with d = c - A'y and the inequality duals clipped to <= 0, a valid bound for
+     any y. When the LP solution is 0/1 within INT_TOL, its rounding satisfies every constraint exactly and
+     c.x - LB <= GAP_TOL, it is the optimum ("lp_exact").
+  3. Otherwise reduced-cost fixing against that bound: a variable whose reduced cost d_j exceeds tau cannot leave its
+     bound in any solution cheaper than LB + tau. The rest (the core) is solved with HiGHS at gap 0, only u integer:
+     for fixed 0/1 u, every s, e and l column has two nonzeros in the flow rows, and the rows split into {in rows,
+     source rows} and {out rows, sink rows} with two entries of one sign always in different parts and of opposite
+     signs in the same part, so that matrix is totally unimodular (Heller-Tompkins) and s, e and l are 0/1 at a vertex
+     (the vertex is re-taken by an LP with u fixed when HiGHS returns a non-vertex). If the core's value UB < LB + tau,
+     no fixed variable can change in an optimal solution and UB is the optimum ("rc_core_exact").
+  4. Anything not proven this way (LP or core not solved, the check failing) falls back to the original model,
+     solved exactly as before (FRC_MILP_FAST=0 does that always) with the full time limit ("legacy").
+Constraints that only involve u (node capacity, coincident pairs, track_views exclusive pairs) do not touch the
+network part; tracklets that cannot begin or end a chain (track_views: no seed) simply have no s/e variable.
 """
 from __future__ import annotations
 
+import os
 import time
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import Bounds, LinearConstraint, milp
-from scipy.sparse import coo_matrix
+from scipy.optimize import Bounds, LinearConstraint, linprog, milp
+from scipy.sparse import coo_matrix, vstack
 
 from . import config as cfg
 
@@ -34,6 +56,11 @@ K_LINKS = 20
 SEED_MIN_N = 2       # a chain may only start/end on a tracklet with >= 2 detections of conf >= 0.30
 LATE_COST = 1.5      # per second a chain starts after the first frame / ends before the last
 READ_BONUS = 200.0   # a tracklet with a bumper read must essentially always be used by that robot
+FAST_ENV = "FRC_MILP_FAST"
+INT_TOL = 1e-6           # an LP/MILP value within this of 0 or 1 counts as 0/1
+GAP_TOL = 1e-6           # the LP's 0/1 solution is taken when its cost is within this of the checked lower bound
+RC_TAUS = (0.5, 2.0, 8.0)   # reduced-cost fixing thresholds, tried in turn on a fractional LP
+FAST_SHARE = 0.5         # share of the time limit the fast steps may use before the original model is solved
 
 
 def _sig_along(C, i, j, v):
@@ -116,6 +143,250 @@ def coincident_pairs(tracks, tl: pd.DataFrame, d: pd.DataFrame) -> list[tuple[in
     return pairs
 
 
+def fast_enabled() -> bool:
+    """FRC_MILP_FAST: unset, empty, 1/on = the fast exact solve (module doc); 0/off = the original model only."""
+    v = os.environ.get(FAST_ENV, "").strip().lower()
+    if v in ("", "1", "on", "true", "yes"):
+        return True
+    if v in ("0", "off", "false", "no"):
+        return False
+    raise ValueError(f"{FAST_ENV}={v!r}: use 1/on or 0/off")
+
+
+def commodity_groups(commodities: list[tuple[str, object]], elig: dict, read_team: dict,
+                     app_cost: dict | None) -> list[tuple[str, list[int], object]]:
+    """[(alliance, [commodity index, ...], team of the first), ...]: robots of one alliance with no read anywhere and
+    exactly the same appearance cost on every tracklet of the alliance share one group; every read team is alone."""
+    read_teams = set(read_team.values())
+    groups, used = [], set()
+    for k, (al, team) in enumerate(commodities):
+        if k in used:
+            continue
+        used.add(k)
+        ks = [k]
+        if team not in read_teams:
+            for k2 in range(k + 1, len(commodities)):
+                al2, t2 = commodities[k2]
+                if k2 in used or al2 != al or t2 in read_teams:
+                    continue
+                if app_cost is None or all(app_cost.get((i, team), 0.0) == app_cost.get((i, t2), 0.0)
+                                           for i in elig[al]):
+                    ks.append(k2)
+                    used.add(k2)
+        groups.append((al, ks, team))
+    return groups
+
+
+def _build(groups, pal, elig, seeded, read_team, app_cost, sumc_of, f0_of, f1_of, f_first, f_last, links, pairs):
+    """The model with one commodity per group carrying len(ks) units (singleton groups: the original model's
+    variables, costs and rows, in the same order). Returns (c, is_u, A_eq, b_eq, A_ub, b_ub, U, S, E, L)."""
+    cost, is_u = [], []
+    U, S, E, L = {}, {}, {}, {}
+
+    def add(c, ui):
+        cost.append(c)
+        is_u.append(ui)
+        return len(cost) - 1
+
+    for g, (al, ks, team) in enumerate(groups):
+        p = pal[al]
+        for i in sorted(elig[al]):
+            if i in read_team and read_team[i] != team:
+                continue
+            reward = sumc_of[i] * p[i] ** 2
+            ac = app_cost.get((i, team), 0.0) if app_cost else 0.0
+            bonus = READ_BONUS if read_team.get(i) == team else 0.0
+            U[i, g] = add(-reward + ac - bonus, 1)
+            if i in seeded and p[i] >= 0.5:
+                S[i, g] = add(LATE_COST * max(0, f0_of[i] - f_first) / cfg.FPS, 0)
+                E[i, g] = add(LATE_COST * max(0, f_last - f1_of[i]) / cfg.FPS, 0)
+        for a, b, c in links:
+            if (a, g) in U and (b, g) in U:
+                L[a, b, g] = add(c, 0)
+    n = len(cost)
+    er, ec, ev, eb = [], [], [], []
+    inl, outl = {}, {}
+    for (a, b, g), j in L.items():
+        outl.setdefault((a, g), []).append(j)
+        inl.setdefault((b, g), []).append(j)
+    for (i, g), j in U.items():
+        r = len(eb)
+        cols = [j] + ([S[i, g]] if (i, g) in S else []) + inl.get((i, g), [])
+        er += [r] * len(cols)
+        ec += cols
+        ev += [1.0] + [-1.0] * (len(cols) - 1)
+        eb.append(0.0)
+        cols = [j] + ([E[i, g]] if (i, g) in E else []) + outl.get((i, g), [])
+        er += [r + 1] * len(cols)
+        ec += cols
+        ev += [1.0] + [-1.0] * (len(cols) - 1)
+        eb.append(0.0)
+    s_of = {g: [] for g in range(len(groups))}
+    e_of = {g: [] for g in range(len(groups))}
+    for (i, g), j in S.items():
+        s_of[g].append(j)
+    for (i, g), j in E.items():
+        e_of[g].append(j)
+    for g, (_, ks, _) in enumerate(groups):
+        for js in (s_of[g], e_of[g]):
+            er += [len(eb)] * len(js)
+            ec += js
+            ev += [1.0] * len(js)
+            eb.append(float(len(ks)))
+    ur, uc, ub = [], [], []
+    byi = {}
+    for (i, g), j in U.items():
+        byi.setdefault(i, []).append(j)
+    for i, js in byi.items():
+        if len(js) > 1:
+            ur += [len(ub)] * len(js)
+            uc += js
+            ub.append(1.0)
+    for a, b in pairs:
+        if len(byi.get(a, [])) and len(byi.get(b, [])):
+            js = byi[a] + byi[b]
+            ur += [len(ub)] * len(js)
+            uc += js
+            ub.append(1.0)
+    A_eq = coo_matrix((ev, (er, ec)), shape=(len(eb), n)).tocsr()
+    A_ub = coo_matrix((np.ones(len(uc)), (ur, uc)), shape=(len(ub), n)).tocsr()
+    return (np.array(cost, float), np.array(is_u, bool), A_eq, np.array(eb, float), A_ub, np.array(ub, float),
+            U, S, E, L)
+
+
+def _exact_01(x, A_eq, b_eq, A_ub, b_ub):
+    """The rounding of x when x is 0/1 within INT_TOL and its rounding satisfies every row exactly, else None.
+    (The matrices hold 0/+-1 and the right-hand sides whole numbers, so the products are exact.)"""
+    if x is None or not np.all(np.isfinite(x)):
+        return None
+    xr = np.round(x)
+    if np.abs(x - xr).max(initial=0.0) > INT_TOL or (xr < 0).any() or (xr > 1).any():
+        return None
+    if len(b_eq) and not np.array_equal(A_eq @ xr, b_eq):
+        return None
+    if len(b_ub) and (A_ub @ xr > b_ub).any():
+        return None
+    return xr
+
+
+def _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, budget: float, info: dict):
+    """The fast exact steps (module doc, 2 and 3). Returns the proven-optimal 0/1 vector, or None (info["why"])."""
+    t0 = time.time()
+
+    def left():
+        return budget - (time.time() - t0)
+
+    lp = linprog(c, A_ub=A_ub if len(b_ub) else None, b_ub=b_ub if len(b_ub) else None, A_eq=A_eq, b_eq=b_eq,
+                 bounds=(0, 1), method="highs-ds", options={"time_limit": max(1.0, left())})
+    info["lp_s"] = round(time.time() - t0, 2)
+    if lp.status != 0 or lp.x is None:
+        info["why"] = f"LP not solved: {lp.message}"
+        return None
+    y_eq = np.asarray(lp.eqlin.marginals, float)
+    y_ub = np.minimum(np.asarray(lp.ineqlin.marginals, float), 0.0) if len(b_ub) else np.zeros(0)
+    d = c - A_eq.T @ y_eq - (A_ub.T @ y_ub if len(b_ub) else 0.0)
+    lb = float(y_eq @ b_eq + y_ub @ b_ub + np.minimum(d, 0.0).sum())
+    info.update(lb=lb, lp=float(lp.fun))
+    xr = _exact_01(lp.x, A_eq, b_eq, A_ub, b_ub)
+    if xr is not None:
+        ubv = float(c @ xr)
+        info.update(ub=ubv, gap_cert=ubv - lb)
+        if ubv - lb <= GAP_TOL:
+            info["method"] = "lp_exact"
+            return xr
+    info["lp_fractional"] = xr is None
+    A_all = (vstack([A_eq, A_ub]) if len(b_ub) else A_eq).tocsc()
+    lo_all = np.concatenate([b_eq, np.full(len(b_ub), -np.inf)])
+    hi_all = np.concatenate([b_eq, b_ub])
+    for tau in RC_TAUS:
+        if left() < 1.0:
+            info["why"] = "fast time share used up"
+            return None
+        fix0, fix1 = d > tau, d < -tau
+        act = ~(fix0 | fix1)
+        xf = fix1.astype(float)
+        shift = A_all[:, ~act] @ xf[~act]
+        Aa = A_all[:, act]
+        r = milp(c[act], constraints=LinearConstraint(Aa, lo_all - shift, hi_all - shift),
+                 integrality=is_u[act].astype(int), bounds=Bounds(0, 1),
+                 options={"time_limit": max(1.0, left()), "mip_rel_gap": 0.0, "disp": False})
+        info.setdefault("cores", []).append({"tau": tau, "vars": int(act.sum()), "status": int(r.status),
+                                             "fun": None if r.x is None else float(r.fun)})
+        if r.status != 0 or r.x is None:
+            continue
+        xa = r.x
+        if np.abs(xa - np.round(xa)).max(initial=0.0) > INT_TOL:   # s, e, l not at a vertex: re-take it, u fixed
+            ua = np.round(xa) * is_u[act]
+            lo_b = np.where(is_u[act], ua, 0.0)
+            hi_b = np.where(is_u[act], ua, 1.0)
+            pl = linprog(c[act], bounds=np.column_stack([lo_b, hi_b]), method="highs-ds",
+                         options={"time_limit": max(1.0, left())}, **_rows_as_lp(Aa, lo_all - shift, hi_all - shift))
+            if pl.status != 0 or pl.x is None:
+                continue
+            xa = pl.x
+            info["cores"][-1]["vertex_retaken"] = True
+        x = xf.copy()
+        x[act] = xa
+        xr = _exact_01(x, A_eq, b_eq, A_ub, b_ub)
+        if xr is None:
+            continue
+        ubv = float(c @ xr)
+        info["cores"][-1]["ub"] = ubv
+        if ubv < lb + tau:
+            info.update(method="rc_core_exact", ub=ubv, gap_cert=ubv - lb, tau=tau, core_vars=int(act.sum()))
+            return xr
+    info["why"] = "no core proved"
+    return None
+
+
+def _rows_as_lp(A, lo, hi):
+    """linprog's A_eq/A_ub form of lo <= A x <= hi (rows with lo == hi as equalities)."""
+    eq = lo == hi
+    A = A.tocsr()
+    out = {}
+    if eq.any():
+        out.update(A_eq=A[np.flatnonzero(eq)], b_eq=hi[eq])
+    up = ~eq & np.isfinite(hi)
+    if up.any():
+        out.update(A_ub=A[np.flatnonzero(up)], b_ub=hi[up])
+    return out
+
+
+def _paths(xr, groups, U, S, L, f0_of, n_comm) -> dict:
+    """{commodity index: [tid, ...] in time order} from a proven 0/1 solution. A group of one robot: its used tracklets
+    (as the original). A group of cap robots: the cap chains (start at an s, follow the one used link out of each
+    tracklet), given to the group's robots in order of start frame (then tracklet id)."""
+    paths = {k: [] for k in range(n_comm)}
+    on = xr > 0.5
+    for g, (_, ks, _) in enumerate(groups):
+        used = [i for (i, g2), j in U.items() if g2 == g and on[j]]
+        if len(ks) == 1:
+            paths[ks[0]] = sorted(used, key=lambda i: f0_of[i])
+            continue
+        nxt = {}
+        for (a, b, g2), j in L.items():
+            if g2 == g and on[j]:
+                if a in nxt:
+                    raise RuntimeError(f"MILP fast: two links out of tracklet {a}")
+                nxt[a] = b
+        starts = sorted((i for (i, g2), j in S.items() if g2 == g and on[j]), key=lambda i: (f0_of[i], i))
+        if len(starts) != len(ks):
+            raise RuntimeError(f"MILP fast: {len(starts)} chain starts for {len(ks)} robots")
+        seen = set()
+        for k, i in zip(ks, starts):
+            ch = []
+            while i is not None:
+                if i in seen:
+                    raise RuntimeError(f"MILP fast: tracklet {i} on two chains")
+                seen.add(i)
+                ch.append(i)
+                i = nxt.get(i)
+            paths[k] = ch
+        if seen != set(used):
+            raise RuntimeError("MILP fast: chains do not cover the used tracklets")
+    return paths
+
+
 def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
           commodities: list[tuple[str, object]], read_team: dict[int, object],
           app_cost: dict[tuple[int, object], float] | None, log: dict, time_limit: float = 300,
@@ -140,6 +411,24 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
         log["milp_view_pairs"] = len(extra_pairs)
     log["milp_links"] = len(links)
     log["milp_coincident_pairs"] = len(pairs)
+    if fast_enabled():   # the fast exact solve (module doc); None = not proven, the original model below
+        groups = commodity_groups(commodities, elig, read_team, app_cost)
+        c, is_u, A_eq, b_eq, A_ub, b_ub, Uf, Sf, Ef, Lf = _build(groups, pal, elig, seeded, read_team, app_cost,
+                                                              sumc_of, f0_of, f1_of, f_first, f_last, links, pairs)
+        info: dict = {}
+        x = _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, FAST_SHARE * time_limit, info)
+        log["milp_fast"] = {"groups": [len(ks) for _, ks, _ in groups], "vars": int(len(c)),
+                            "int_vars": int(is_u.sum()), **{k: (round(v, 6) if isinstance(v, float) else v)
+                                                            for k, v in info.items()}}
+        if x is not None:
+            log["milp_method"] = info["method"]
+            log["milp_vars"] = int(len(c))
+            log["milp_constraints"] = int(len(b_eq) + len(b_ub))
+            log["milp_status"] = f"Optimal (proven, {info['method']})"
+            log["milp_objective"] = round(info["ub"], 2)
+            log["milp_s"] = round(time.time() - t0, 1)
+            return _paths(x, groups, Uf, Sf, Lf, f0_of, len(commodities))
+        log["milp_method"] = "legacy"
 
     cost = []
     var_info = []  # (kind, k, a, b)
