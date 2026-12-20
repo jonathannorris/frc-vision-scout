@@ -106,6 +106,10 @@ CSV_OPTIONAL = ("shooting.csv", "launches.csv", "fuel_timeline.csv", "fuel_allia
                 "robot_fuel.csv", "alliance_fuel.csv", "robot_summary.csv", "scouting_summary.csv",
                 "shots_summary.csv")
 JSON_OPTIONAL = ("overlay_summary.json", "match.json", "identities.json", "fuel_report.json", "identity.json")
+# read only when tracks.csv has the pos_state column (the tracker ran with FRC_VIEWS_TRACKER=1): the view boxes used and
+# the tracker's record of the view camera fits; without it the export is exactly as before
+VIEWS_SOURCES = {"view_positions.csv": lambda p: read_csv_stable(p, ("frame", "slot", "view", "x0", "y0", "x1", "y1")),
+                 "track_report.json": lambda p: read_json_stable(p)}
 HEAT_CELL_M = 0.25
 PATH_HZ = 10.0
 STD_FPS = (Fraction(24000, 1001), Fraction(24), Fraction(25), Fraction(30000, 1001), Fraction(30),
@@ -603,6 +607,10 @@ def load_sources(match_id: str, retries: int, wait: float) -> tuple[dict, dict]:
         if (od / name).exists():
             src[name], sig[name] = with_retries(lambda: read_json_stable(od / name), f"{match_id}/{name}",
                                                 retries, wait)
+    if src["tracks.csv"].has("pos_state"):   # alliance views in the tracker (track_views.py): only then read these
+        for name, rd in VIEWS_SOURCES.items():
+            if (od / name).exists():
+                src[name], sig[name] = with_retries(lambda: rd(od / name), f"{match_id}/{name}", retries, wait)
     return src, sig
 
 
@@ -841,6 +849,10 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
                                 "speed_mps", "status", "zone")}
     zix = {z: str(i) for i, z in enumerate(ZONES)}
     per_frame_count = Counter()
+    # alliance views in the tracker (track_views.py): pos_state per frame, d / v / c as tracks.csv, "-" no row (or no
+    # position), exactly where status has "-"; None (and nothing added to the export) without the column
+    pos = {s: ["-"] * n for s in SLOTS} if tr.has("pos_state") else None
+    cpos = tr.col("pos_state") if pos is not None else None
     for i, f in enumerate(tr_frames):
         s = c["slot"][i]
         if s not in per:
@@ -855,6 +867,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         if d["x"][f] is not None:
             status[s][f] = "d" if c["status"][i].strip() == "detected" else "c"
             zone[s][f] = zix.get(c["zone"][i].strip() or "outside", "5")
+            if pos is not None:   # a detected frame is "d" whatever the column says; else v when it says v
+                pos[s][f] = "d" if status[s][f] == "d" else ("v" if cpos[i].strip() == "v" else "c")
         t = c["team"][i].strip()
         if t:
             teams[s][t] += 1
@@ -1056,6 +1070,11 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "shooting": shoot, "fuel": fuel, "alliance_fuel": alliance_fuel_t,
         "overlay": overlay_steps, "launches": launches,
     }
+    if pos is not None:   # alliance views in the tracker: ADDED fields only (status and everything else unchanged)
+        add, vmeta = views_fields(pos, src, tf0, tf1, max(0, ms), me, fps, warnings)
+        for s in SLOTS:
+            frames["tracks"][s].update(add[s])
+        meta["alliance_views"] = vmeta
     from .identity_certainty import enabled as certainty_enabled
 
     if certainty_enabled():   # experiment 71, on by default: ADDED per-frame identity certainty (identity_certainty.py)
@@ -1066,6 +1085,58 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
             frames["tracks"][s].update(add[s])
         meta["identity_certainty"] = cmeta
     return meta, frames
+
+
+# ============================================================================ alliance views in the tracker
+VIEW_CODE = {"red": "r", "blue": "b"}
+
+
+def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps: float,
+                 warnings: list[str]) -> tuple[dict, dict]:
+    """The export's alliance-view fields (tracks.csv has pos_state: the tracker ran with FRC_VIEWS_TRACKER=1).
+    Per slot, added to frames.json tracks[slot]:
+      pos_state  one character per frame f0..f1 (index = frame - tracks_f0, exactly as status): d field detection,
+                 v seen in an alliance view only, c estimated, - no row. status is unchanged (a v frame stays "c").
+      pos_view   one character per v frame of pos_state, in frame order: r red view, b blue view.
+      pos_vbox   one [x0, y0, x1, y1] per v frame, in the same order: the robot's box in that alliance view, in video
+                 pixels of the published 1920x1080 frame (track_views.view_boxes: the used view observation, or
+                 interpolated between two at most 3 frames apart). The k-th "v" of pos_state is pos_view[k] /
+                 pos_vbox[k]. Both are left out when view_positions.csv is missing (a warning says so).
+    meta.json alliance_views: {"setting", "fits" {view: own | borrowed | none}, "borrowed_from" {view: match},
+    "view_seen_s" {slot: seconds of v in the match window}, "vbox_frame" [w, h]}."""
+    from . import track_views as TV
+
+    vp = src.get("view_positions.csv")
+    obs: dict[str, list] = {s: [] for s in SLOTS}
+    if vp is not None:
+        for f, s, v, a, b, c2, d in zip(vp.col("frame"), vp.col("slot"), vp.col("view"), vp.col("x0"), vp.col("y0"),
+                                        vp.col("x1"), vp.col("y1")):
+            if s in obs and num(a) is not None and num(d) is not None:
+                obs[s].append((int(float(f)), v.strip(), num(a), num(b), num(c2), num(d)))
+    else:
+        warnings.append("tracks.csv has pos_state but view_positions.csv is missing: no alliance-view boxes")
+    add, seen = {}, {}
+    for s in SLOTS:
+        ps = "".join(pos[s][tf0:tf1 + 1])
+        add[s] = {"pos_state": ps}
+        vf = [tf0 + k for k, ch in enumerate(ps) if ch == "v"]
+        seen[s] = round(sum(1 for f in vf if ms <= f < me) / fps, 2)
+        if vp is None:
+            continue
+        bx = TV.view_boxes(vf, obs[s])
+        if any(b is None for b in bx):
+            warnings.append(f"{s}: {sum(b is None for b in bx)} alliance-view frames without a view box")
+        add[s]["pos_view"] = "".join(VIEW_CODE.get(b[0], "-") if b else "-" for b in bx)
+        add[s]["pos_vbox"] = [[int(round(x)) for x in b[1:]] if b else None for b in bx]
+    vt = ((src.get("track_report.json") or {}).get("pipeline_log") or {}).get("views_tracker") or {}
+    ob = vt.get("observations") or {}
+    fits, borrowed = {}, {v: (b[0] if isinstance(b, list) and b else b) for v, b in (ob.get("borrowed") or {}).items()}
+    for v, fit in (ob.get("fits") or {}).items():
+        fits[v] = "own" if (isinstance(fit, list) and fit and fit[0]) else ("borrowed" if v in borrowed else "none")
+    rec = {"setting": "on", "fits": fits, "borrowed_from": borrowed, "view_seen_s": seen, "vbox_frame": [1920, 1080]}
+    if not fits:
+        rec["note"] = vt.get("skipped") or ob.get("skipped") or "no view camera fits recorded"
+    return add, rec
 
 
 # ============================================================================ how the fuel ranges and grades were made

@@ -250,6 +250,36 @@ def fill(view_k: np.ndarray, field_k: np.ndarray, n: int, step: int) -> np.ndarr
     return out
 
 
+def view_boxes(v_frames, obs: list[tuple]) -> list[tuple]:
+    """Where a robot is visible in an alliance view on each of its `v` frames (pos_state "v"): one (view, x0, y0, x1, y1)
+    per frame of v_frames, in order. obs: that robot's used view observations (view_positions.csv rows of its slot) as
+    (frame, view, x0, y0, x1, y1). A frame with an observation takes its box; a frame between two observations (fill:
+    at most VIEW_STEP frames apart) takes the box interpolated linearly between them when both are in the same view,
+    else the nearer one's (the earlier on a tie); a frame with an observation on one side only takes that one.
+    A v frame with no observation at all (should not happen) gets None. Boxes in canonical-frame pixels, which are the
+    broadcast video's own 1920x1080 pixels in the alliance views (layout.normalise moves only the field window)."""
+    ob = sorted((int(f), v, float(a), float(b), float(c), float(d)) for f, v, a, b, c, d in obs)
+    fr = np.array([o[0] for o in ob], int)
+    out = []
+    for f in v_frames:
+        f = int(f)
+        k = int(np.searchsorted(fr, f, side="right")) - 1   # last observation at or before f
+        lo = ob[k] if k >= 0 else None
+        hi = ob[k + 1] if k + 1 < len(ob) else None
+        if lo is not None and lo[0] == f:
+            out.append(lo[1:])
+        elif lo is not None and hi is not None and lo[1] == hi[1]:
+            w = (f - lo[0]) / (hi[0] - lo[0])
+            out.append((lo[1],) + tuple(lo[j] + w * (hi[j] - lo[j]) for j in range(2, 6)))
+        elif lo is not None and hi is not None:
+            out.append((lo if f - lo[0] <= hi[0] - f else hi)[1:])
+        elif lo is not None or hi is not None:
+            out.append((lo or hi)[1:])
+        else:
+            out.append(None)
+    return out
+
+
 def end_view_reads(match_id: str, o: pd.DataFrame, vtracks: list[dict], n_field: int, teams: dict,
                    margin: float, log: dict, det_offset: int | None = None) -> dict:
     """{view tracklet id: team} from the identify stage's scored end-view crops (module docstring), and counts.

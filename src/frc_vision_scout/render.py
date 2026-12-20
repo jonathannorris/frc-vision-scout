@@ -28,6 +28,13 @@ Outputs (data/out/<match>/):
                 its trail frozen there; its panel row says "not seen N s" (seconds since the last detection) in
                 place of zone and speed. Trails of the other frames leave not-seen points out. Shorter gaps are
                 drawn as estimated, as before. Display only: the tracks and statistics are unchanged.
+                Alliance views (only when tracks.csv has pos_state: the tracker ran with FRC_VIEWS_TRACKER=1): a
+                "v" frame (seen in an alliance view only) counts as seen: it breaks a run of estimated frames and
+                "not seen N s" counts from the last "d" or "v" frame. Such a robot is drawn on the minimap as seen
+                (filled, solid trail) with a small "V" badge; on the camera view nothing is drawn at its projected
+                spot: when view_positions.csv lies beside the tracks, an inset of that alliance view (a third of its
+                size, at the camera view's top corner on the view's own side; up for 0.5 s around such frames)
+                shows the robot's box and label where the view sees it. Without pos_state nothing changes.
                 Marker shape per robot number: 1 circle, 2 square, 3 triangle.
                 When shooting.csv exists (shots stage), a robot inside a detected launch burst gets eight
                 yellow rays around its marker on the camera view and the minimap (grey rays for robots
@@ -126,9 +133,11 @@ def load_tracks(path: Path) -> pd.DataFrame:
     if not path.exists():
         raise FileNotFoundError(f"{path} missing; run the tracker first (uv run python -m frc_vision_scout.track --match <id>)"
                                 " or pass --tracks")
-    df = pd.read_csv(path)
+    df = pd.read_csv(path, dtype={"pos_state": str})
     df["status"] = df["status"].fillna("coasted")
     df["zone"] = df["zone"].fillna("outside")
+    if "pos_state" in df:   # alliance views in the tracker (track_views.py): d / v / c, empty = absent
+        df["pos_state"] = df["pos_state"].fillna("")
     return df
 
 
@@ -192,8 +201,18 @@ def coast_run_length(coasted) -> np.ndarray:
 
 def not_seen_mask(coasted, fps: float) -> np.ndarray:
     """True for every frame of a coasted run longer than not_seen_frames(fps). coasted: one bool per frame, in frame
-    order with no frame missing (status "c" in the dashboard export; status != "detected" on a present track row)."""
+    order with no frame missing (status "c" in the dashboard export; status != "detected" on a present track row).
+    With alliance views in the tracker (pos_state present: tracks.csv column / frames.json tracks[slot].pos_state),
+    coasted is pos_state "c" only: a "v" frame (seen in an alliance view) counts as seen and breaks a run; "not seen
+    N s" then counts from the last "d" or "v" frame. pos_coasted() gives that input."""
     return coast_run_length(coasted) > not_seen_frames(fps)
+
+
+def pos_coasted(status: str, pos_state: str | None = None) -> np.ndarray:
+    """The not-seen rule's input from one slot's export strings (frames.json tracks[slot]): status "c", or with
+    pos_state, pos_state "c" (a "v" frame is seen)."""
+    s = pos_state if pos_state is not None else status
+    return np.frombuffer(s.encode(), np.uint8) == ord("c")
 
 
 class SlotArrays:
@@ -212,15 +231,21 @@ class SlotArrays:
         full = np.arange(lo, hi + 1)
         w = slice(f0 - lo, f1 - lo + 1)
         self.d: dict[str, dict[str, np.ndarray]] = {}
+        # alliance views in the tracker (pos_state, track_views.py): a "v" frame (seen in an alliance view only) counts
+        # as seen: it is drawn as seen, breaks a run of estimated frames and is where "not seen N s" counts from
+        self.has_views = "pos_state" in tr.columns
         for s in SLOTS:
             gf = tr[tr["slot"] == s].drop_duplicates("frame").set_index("frame").reindex(full)
             g = gf.iloc[w]
             a = {c: g[c].to_numpy(float) for c in ("x_m", "y_m", "u_px", "v_px", "x0", "y0", "x1", "y1", "speed_mps")}
             a["present"] = g["slot"].notna().to_numpy() & np.isfinite(a["x_m"])
-            a["coasted"] = (g["status"] != "detected").to_numpy() & a["present"]
-            a["zone"] = g["zone"].fillna("").to_numpy(object)
             pres_f = gf["slot"].notna().to_numpy() & np.isfinite(gf["x_m"].to_numpy(float))
-            coast_f = (gf["status"] != "detected").to_numpy() & pres_f
+            view_f = ((gf["pos_state"] == "v").to_numpy() & (gf["status"] != "detected").to_numpy() & pres_f
+                      if self.has_views else np.zeros(len(full), bool))
+            a["view"] = view_f[w]
+            a["coasted"] = (g["status"] != "detected").to_numpy() & a["present"] & ~a["view"]
+            a["zone"] = g["zone"].fillna("").to_numpy(object)
+            coast_f = (gf["status"] != "detected").to_numpy() & pres_f & ~view_f
             det_f = pres_f & ~coast_f
             depth = coast_depth(coast_f)
             a["not_seen"] = not_seen_mask(coast_f, fps)[w]
@@ -236,6 +261,102 @@ class SlotArrays:
 
     def i(self, frame: int) -> int:
         return frame - self.f0
+
+
+VIEW_INSET_SCALE = 1 / 3   # alliance-view inset on the camera picture: this share of the view's size
+VIEW_INSET_HOLD_S = 0.5    # the inset stays up this long around frames where a robot is drawn in it (no flicker)
+
+
+class ViewBoxes:
+    """Where robots seen in an alliance view only (pos_state "v") are visible in that view, per frame, for drawing:
+    boxes from view_positions.csv (the tracker's used view observations, beside tracks.csv; track_views.view_boxes
+    fills the frames between two), the view rectangles of the match's broadcast layout (views.layout_views) and,
+    per view, the window frames during which its inset is shown. load() gives None without pos_state or without
+    view_positions.csv: nothing is drawn differently."""
+
+    def __init__(self, boxes: dict[str, dict[int, tuple]], rects: dict[str, tuple], f0: int, n: int, fps: float):
+        self.boxes, self.rects, self.f0 = boxes, rects, f0
+        hold = int(round(VIEW_INSET_HOLD_S * fps))
+        self.show = {}
+        for v in rects:
+            on = np.zeros(n, bool)
+            for bs in boxes.values():
+                for f, b in bs.items():
+                    if b[0] == v and 0 <= f - f0 < n:
+                        on[max(0, f - f0 - hold):f - f0 + hold + 1] = True
+            self.show[v] = on
+
+    def at(self, slot: str, frame: int):
+        """(view, (x0, y0, x1, y1)) in canonical-frame pixels, or None."""
+        b = self.boxes.get(slot, {}).get(frame)
+        return (b[0], b[1:]) if b is not None and b[0] in self.rects else None
+
+    def shown(self, view: str, frame: int) -> bool:
+        i = frame - self.f0
+        return 0 <= i < len(self.show[view]) and bool(self.show[view][i])
+
+    @classmethod
+    def load(cls, match_id: str, tr: pd.DataFrame, positions: Path, f0: int, f1: int, fps: float):
+        if "pos_state" not in tr.columns or not Path(positions).is_file():
+            return None
+        from . import track_views as TV
+        from .views import match_views
+
+        lay = match_views(match_id)
+        if lay is None:
+            return None
+        vp = pd.read_csv(positions)
+        boxes = {}
+        for s in SLOTS:
+            g = tr[(tr["slot"] == s) & (tr["pos_state"] == "v") & (tr["status"] != "detected")]
+            vf = g["frame"].astype(int).tolist()
+            o = vp[vp["slot"] == s]
+            bx = TV.view_boxes(vf, list(zip(o["frame"], o["view"], o["x0"], o["y0"], o["x1"], o["y1"])))
+            boxes[s] = {f: b for f, b in zip(vf, bx) if b is not None}
+        return cls(boxes, dict(lay["views"]), f0, f1 - f0 + 1, fps)
+
+
+def view_inset(frame_bgr, rect) -> tuple[np.ndarray, float]:
+    """The alliance view's picture scaled by VIEW_INSET_SCALE, and the scale."""
+    x0, y0, x1, y1 = rect
+    w, h = int(round((x1 - x0) * VIEW_INSET_SCALE)), int(round((y1 - y0) * VIEW_INSET_SCALE))
+    return cv2.resize(frame_bgr[y0:y1, x0:x1], (w, h), interpolation=cv2.INTER_AREA), w / (x1 - x0)
+
+
+def draw_view_insets(out, frame_bgr, f: int, vb: ViewBoxes, items: list):
+    """Alliance-view insets on the camera picture, at its top corners (each view on the side it has in the broadcast),
+    with the boxes of the robots placed from that view in this frame. items: (slot, label, view, box, name state)."""
+    for v, rect in vb.rects.items():
+        if not vb.shown(v, f):
+            continue
+        pic, sc = view_inset(frame_bgr, rect)
+        h, w = pic.shape[:2]
+        left = (rect[0] + rect[2]) / 2 < OUT_W / 2
+        ox = 0 if left else OUT_W - w
+        out[0:h, ox:ox + w] = pic
+        col = ALLIANCE_BGR.get(v, (200, 200, 200))
+        cv2.rectangle(out, (ox, 0), (ox + w - 1, h - 1), col, 3)
+        cap = f"{v} alliance view"
+        tw, th, _ = text_size(cap, 0.5, 1)
+        cv2.rectangle(out, (ox + 4, h - th - 12), (ox + tw + 12, h - 4), (20, 20, 20), -1)
+        text(out, cap, (ox + 8, h - 8), 0.5, (235, 235, 235), 1)
+        for s, lab, vv, box, st in items:
+            if vv != v:
+                continue
+            a = (ox + (box[0] - rect[0]) * sc, (box[1] - rect[1]) * sc)
+            b = (ox + (box[2] - rect[0]) * sc, (box[3] - rect[1]) * sc)
+            cv2.rectangle(out, _pt(a), _pt(b), SHADE[s], 2, cv2.LINE_AA)
+            lw, lh = label_box(lab, 0.5, 1)
+            draw_label(out, lab, (int(np.clip((a[0] + b[0] - lw) / 2, ox, ox + w - lw)), int(max(0, a[1] - lh - 2))),
+                       s, False, 0.5, 1, name=st)
+
+
+def view_mark(img, c, color=(255, 255, 255)):
+    """Small mark beside a minimap marker: the robot is placed from an alliance view (a dark badge with a "V")."""
+    p = (int(c[0] + 13), int(c[1] - 13))
+    cv2.circle(img, p, 8, (20, 20, 20), -1, cv2.LINE_AA)
+    cv2.circle(img, p, 8, color, 1, cv2.LINE_AA)
+    text(img, "V", (p[0] - 5, p[1] + 5), 0.42, color, 1)
 
 
 class NameStates:
@@ -680,7 +801,8 @@ PHASE_LABEL = {"pre": "PRE-MATCH", "auto": "AUTO", "transition": "AUTO > TELEOP"
                "post": "MATCH OVER"}
 
 
-def draw_panel(img, ov: dict | None, frame: int, legend, fa: FuelArrays | None = None, names_key: bool = False):
+def draw_panel(img, ov: dict | None, frame: int, legend, fa: FuelArrays | None = None, names_key: bool = False,
+               view_key: bool = False):
     x0, x1, y = PANEL_X0, OUT_W - 16, TOP_H
     ov = ov or {}
     phase = ov.get("phase") if isinstance(ov.get("phase"), str) else "pre"
@@ -767,6 +889,10 @@ def draw_panel(img, ov: dict | None, frame: int, legend, fa: FuelArrays | None =
         text(img, "minimap as camera", (x0 + 600, ky + 66), 0.55, (150, 150, 150), 1)
     else:
         text(img, "minimap: red end left, far side on top (as camera)", (x0, ky + 34), 0.6, (150, 150, 150), 1)
+    if view_key:   # alliance views in the tracker: key to the minimap's view mark
+        view_mark(img, (x0 + 12 - 13, OUT_H - 16 + 13), (220, 220, 220))
+        text(img, "seen in an alliance view only (boxed in its inset)", (x0 + 24, OUT_H - 10),
+             0.5, (200, 200, 200), 1)
     s = f"frame {frame}  t {frame / cfg.FPS:.2f}s"
     w, _, _ = text_size(s, 0.6, 1)
     text(img, s, (OUT_W - w - 10, OUT_H - 10), 0.6, (160, 160, 160), 1)
@@ -785,7 +911,8 @@ def draw_name_key(img, x, y):
 
 # ============================================================================ frame composition
 def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dict | None,
-                  fa: FuelArrays | None = None, names: NameStates | None = None) -> np.ndarray:
+                  fa: FuelArrays | None = None, names: NameStates | None = None,
+                  vb: ViewBoxes | None = None) -> np.ndarray:
     out = np.empty((OUT_H, OUT_W, 3), np.uint8)
     out[:TOP_H] = frame_bgr[FIELD_VIEW[1]:FIELD_VIEW[3], FIELD_VIEW[0]:FIELD_VIEW[2]]
     out[TOP_H:] = BG
@@ -796,6 +923,7 @@ def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dic
     mm_roi = (MM_X0, MM_Y0, MM_X0 + MM_W, MM_Y0 + MM_H)
     legend, cam_labels, mm_labels, cam_marks, mm_marks = [], [], [], [], []
     faint = []   # robots not seen: drawn faint on the minimap only, at the last seen position
+    in_view = []   # robots placed from an alliance view (pos_state v): boxed in the view's inset, not on the camera view
     for s in SLOTS:
         a, lab = sa.d[s], teams[s]
         if not (0 <= i < sa.n) or not a["present"][i]:
@@ -823,6 +951,9 @@ def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dic
             pres = pres & ~ns[sl]   # no trail through not-seen frames
         uv = np.c_[a["u_px"][sl], a["v_px"][sl]]
         uv[~pres] = np.nan
+        vw = a.get("view")
+        if vb is not None and vw is not None:
+            uv[vw[sl]] = np.nan     # a view frame's projected spot is not drawn on the camera view
         xy = np.c_[a["x_m"][sl], a["y_m"][sl]]
         xy[~pres] = np.nan
         draw_trail(out, uv, coast, SHADE[s], 3, top_roi)
@@ -835,6 +966,11 @@ def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dic
         box = np.array([a["x0"][i], a["y0"][i], a["x1"][i], a["y1"][i]])
         p = np.array([a["u_px"][i], a["v_px"][i]])
         top = None
+        vat = vb.at(s, f) if (vb is not None and vw is not None and vw[i]) else None
+        if vat is not None:   # seen in an alliance view: its box goes in that view's inset; minimap as seen, marked
+            in_view.append((s, lab, vat[0], vat[1], st))
+            box[:] = np.nan
+            p[:] = np.nan
         if np.isfinite(box).all():
             cv2.rectangle(out, _pt(box[:2]), _pt(box[2:]), ALLIANCE_BGR["red" if s[0] == "R" else "blue"], 2,
                           cv2.LINE_AA)
@@ -870,9 +1006,15 @@ def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dic
                 cv2.line(out, _pt(q), _pt(p), SHADE[s], 2, cv2.LINE_AA)
         for (s, lab, c, st, r), tl in zip(labels, placed):
             draw_label(out, lab, tl, s, c, scale, name=st)
+    if vb is not None:   # alliance views: insets with the view-placed robots' boxes; their minimap markers marked
+        draw_view_insets(out, frame_bgr, f, vb, in_view)
+        vs = {s for s, *_ in in_view}
+        for s, q, _ in mm_marks:
+            if s in vs:
+                view_mark(out, q)
     if faint:   # the last loop above placed the minimap labels: keep the faint ones clear of them
         draw_not_seen(out, faint, mm_marks, [(tl[0], tl[1], r[2], r[3]) for (*_, r), tl in zip(labels, placed)], mm_roi)
-    draw_panel(out, ov, f, legend, fa, names_key=names is not None)
+    draw_panel(out, ov, f, legend, fa, names_key=names is not None, view_key=vb is not None)
     return out
 
 
@@ -909,7 +1051,7 @@ def overlay_rows(match_id: str) -> dict[int, dict]:
 
 
 def render_video(match_id: str, tr: pd.DataFrame, path: Path, start: int, end: int,
-                 names: NameStates | None = None) -> dict:
+                 names: NameStates | None = None, views: ViewBoxes | None = None) -> dict:
     ffmpeg = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
     sa = SlotArrays(tr, start, end)
     teams = slot_teams(tr)
@@ -924,7 +1066,7 @@ def render_video(match_id: str, tr: pd.DataFrame, path: Path, start: int, end: i
     t0, n = time.time(), 0
     try:
         for f, fr in iter_frames(match_id, start=start, stop=end + 1):
-            proc.stdin.write(compose_frame(fr, f, sa, teams, mm_bg, ovr.get(f), fa, names).tobytes())
+            proc.stdin.write(compose_frame(fr, f, sa, teams, mm_bg, ovr.get(f), fa, names, views).tobytes())
             n += 1
             if n % 600 == 0:
                 print(f"  frame {f}  ({n}/{end - start + 1})  {time.time() - t0:.0f}s", flush=True)
@@ -1170,8 +1312,12 @@ def run(match_id: str = DEFAULT_MATCH_ID, tracks: Path | None = None, start: int
         ns = NameStates.load(match_id, tr, s, e, own_tracks=tracks is None) if names else None
         res["names"] = ns.source if ns is not None else None
         print(f"name certainty: {ns.source if ns is not None else 'none (labels as before)'}", flush=True)
+        vb = ViewBoxes.load(match_id, tr, tpath.with_name("view_positions.csv"), s, e, cfg.FPS)
+        if vb is not None:
+            res["view_boxes"] = sum(len(b) for b in vb.boxes.values())
+            print(f"alliance views: {res['view_boxes']} robot frames boxed in the view insets", flush=True)
         print(f"rendering video frames {s}-{e} -> {od / name}", flush=True)
-        res["video"] = render_video(match_id, tr, od / name, s, e, ns)
+        res["video"] = render_video(match_id, tr, od / name, s, e, ns, vb)
         print(f"video: {res['video']}", flush=True)
     res["seconds"] = round(time.time() - t0, 1)
     return res
