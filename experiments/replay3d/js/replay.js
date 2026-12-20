@@ -118,7 +118,7 @@ const TEMPLATE = `
     <p>A prototype 3D replay of one match, rebuilt from what the match tracker measures in the broadcast video. The robots are generic models.</p>
     <h3>Measured from the video</h3>
     <ul>
-      <li>Each robot's position, frame by frame. A faded robot is at an estimated position. A robot not seen for over a second is a faint ghost waiting where it was last seen.</li>
+      <li>Each robot's position, frame by frame. A faded robot is at an estimated position. A robot not seen for over a second is a faint ghost in a dashed outline, waiting where it was last seen.</li>
       <li>Each detected launch: who launched, when, and where it came down. The software does not see every launch.</li>
       <li>The score bar: clock, shifts, scores and fuel counts. Each counted fuel flashes its hub.</li>
       <li>Bumper contacts (white rings) and each robot's fuel estimate.</li>

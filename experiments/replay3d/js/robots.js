@@ -9,10 +9,10 @@ import { COLORS, mergeByMaterial } from "./field.js";
 
 const BUMP_Z0 = 2.0 * IN, BUMP_Z1 = 7.0 * IN;
 // the three looks of a robot (setLook): seen (as drawn always), estimated (faded, on the coasted estimate) and not seen
-// (a faint ghost standing at its last seen position, see sim.js markNotSeen). Opacities of the model, its label and
-// the clear hopper walls
+// (a faint ghost in a dashed outline, standing at its last seen position, see sim.js markNotSeen). Opacities of the
+// model, its label and the clear hopper walls
 export const LOOK = { seen: 0, est: 1, ns: 2 };
-export const FADE = { est: { body: 0.42, label: 0.6, poly: 0.12 }, ns: { body: 0.16, label: 0.3, poly: 0.05 } };
+export const FADE = { est: { body: 0.42, label: 0.6, poly: 0.12 }, ns: { body: 0.3, label: 0.62, poly: 0.08 } };
 export const HOPPERS = {
   tall: { x0: -0.20, x1: 0.32, y0: -0.32, y1: 0.32, z0: 7.5 * IN, z1: 0.66 },
   low: { x0: -0.20, x1: 0.32, y0: -0.32, y1: 0.32, z0: 7.5 * IN, z1: 0.47 },
@@ -188,6 +188,18 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
   ring.position.z = 0.006;
   ring.visible = false;
   root.add(ring);
+  // not seen: a dashed outline of the robot's box in a light shade of the alliance colour, shown only on the ghost, so
+  // it can be found on the field without selecting it and does not read as a live robot (lines are one pixel wide at
+  // any size, so they stay crisp in a small view where the faint body alone blends into the field)
+  const boxG = new THREE.BoxGeometry(2 * H, 2 * H, TOP - BUMP_Z0);
+  const outline = new THREE.LineSegments(new THREE.EdgesGeometry(boxG),
+    new THREE.LineDashedMaterial({ color: new THREE.Color(lighten(css, 0.5)), dashSize: 0.12, gapSize: 0.07, transparent: true, opacity: 0, depthWrite: false }));
+  boxG.dispose();
+  outline.computeLineDistances();
+  outline.position.z = (TOP + BUMP_Z0) / 2;
+  outline.renderOrder = 9;
+  outline.visible = false;
+  root.add(outline);
 
   // the label's textures by name state (sim.js nameAt): "C" is today's label (also for null: a match without name
   // states), "P" / "U" are made on first use and kept. The one on the sprite is freed with the scene (replay.js
@@ -226,6 +238,8 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
         m.opacity = body0;
       }
       lab.material.opacity = lab0;
+      outline.visible = level === LOOK.ns;
+      outline.material.opacity = k;
       const cast = level !== LOOK.ns || k < 0.5;
       if (cast !== casting) { casting = cast; for (const o of casters) o.castShadow = cast && shadows; }
     },
