@@ -211,6 +211,23 @@ below finds that a team did not play:
    colour-histogram appearance cost (`track_appearance.py`) and the team reads as hard constraints.
 4. A Kalman filter and smoother in field metres fills gaps; frames with no assigned detection are `coasted`.
 
+### Stitching solve (`FRC_MILP_FAST`)
+
+Step 3 first solves the integer program's LP relaxation, with robots of one alliance that have no read and the same
+appearance costs merged into one. When that LP answer is already 0/1 and a lower bound computed from its duals
+proves it optimal, it is the answer. Otherwise the original program is solved exactly as before, with the same
+HiGHS settings and the full time limit. Experiment 79 (`data/work/exp79_matching_round2_20261220/RESULTS.md`)
+checked this on every solve it measured.
+
+| `FRC_MILP_FAST` | What runs |
+|---|---|
+| unset, empty, `1`, `on` | the default: the proven LP answer when there is one, else the original program |
+| `core` | also a reduced-cost "core" solve when the LP is fractional. Its answers are proven optima, so where HiGHS stops within its 1e-4 gap the tracks can differ from the original program's. Opt-in only; not the default because its quality bars were mixed in experiment 79 |
+| `0`, `off`, `no`, `false` | the original program only (main before experiment 79) |
+
+Any other value stops the tracker with an error. `track_report.json` records the method (`lp_exact`, `rc_core_exact`
+or `legacy`) and the certificate under `pipeline_log.milp_fast`.
+
 Team numbers enter only through reads: `bumper_reads.json` (manual reads) and, with automatic identity on,
 `auto_reads.json`. Without either, slots have no team (labels show `R1`..`B3`). See [identity.md](identity.md).
 
@@ -872,6 +889,13 @@ were merged and timed on the batch PC in experiment 37 (14 Dec 2026).
 The switches only act in the batch runner; `python -m frc_vision_scout.identity`, `run <match>` and direct calls are
 unchanged. The batch log's first line names them. A match stopped between the three identify tasks re-runs identify
 from the start.
+
+Since experiment 79 (20 Dec 2026) identify decodes each video once when end views are on: the main-view pass also
+cuts the end-view frames and runs the end-view detector on them. With `FRC_BATCH_PRETRACK_CPU=1` the state file
+between the tasks (`data/work/<match>/identity/split_state.pkl`, removed when the end views finish) therefore holds
+those crops: 37-81 MB a match instead of about 0.2 MB. The identify process's peak memory over a run of 8-10 matches
+was 0.6-0.9 GB higher (6.4 -> 7.0 GB with pretrack always, 5.8 -> 6.7 GB split), and identify took about 5 s less
+a match (experiment 79).
 
 Measured on the batch PC (AMD RX 9070 XT, 16 GB of memory, experiment 37, the 18 brand-new matches of experiment
 26, three workers, seeded fresh for every arm, videos read once beforehand):

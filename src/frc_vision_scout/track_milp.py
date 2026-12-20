@@ -24,7 +24,8 @@ optimum where one is found cheaply, else exactly as before.
      tracks.csv the same as the original model's on every match measured (no-reads, reads, combined and views passes).
   FRC_MILP_FAST=core: also step 3, the reduced-cost core, on a fractional LP. Its answers are proven optima, so where
      HiGHS stops within its 1e-4 gap they can differ from the original model's (better objective; experiment 79:
-     tracks.csv differed on 8 of 96 reads passes and 1 of 64 combined passes, quality bars mixed). Opt-in only.
+     tracks.csv differed on 8 of 97 reads, 1 of 64 combined and 2 of 32 views passes, and was not better tracking:
+     one bar worse, one judged moment right -> wrong). Opt-in only.
   FRC_MILP_FAST=0/off: the original model only.
   1. Interchangeable robots collapse: robots of one alliance with no read anywhere and the same appearance cost on
      every tracklet become one commodity carrying `cap` units (sum s = sum e = cap). Every tracklet still takes at most
