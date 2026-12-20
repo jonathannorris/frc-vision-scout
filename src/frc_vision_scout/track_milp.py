@@ -17,8 +17,15 @@ one chain source -> tracklet -> ... -> tracklet -> sink, i.e. one robot for the 
 Solved with scipy's HiGHS MILP. With no reads the robots of an alliance are interchangeable and this
 reduces to a min-cost flow with 3 units per alliance.
 
-Fast exact solve (FRC_MILP_FAST, on unless set to 0/off; experiment 79, from an outside review): the same problem,
-solved to a proven optimum instead of HiGHS's 1e-4 relative gap, usually much faster.
+Fast exact solve (FRC_MILP_FAST; experiment 79, from an outside review): the same problem, answered from a proven
+optimum where one is found cheaply, else exactly as before.
+  FRC_MILP_FAST unset, empty, 1/on: steps 1, 2 and 4 below (the default). The answer is taken only when the LP
+     relaxation is already 0/1 and proven optimal; otherwise the original model is solved as before. Experiment 79:
+     tracks.csv the same as the original model's on every match measured (no-reads, reads, combined and views passes).
+  FRC_MILP_FAST=core: also step 3, the reduced-cost core, on a fractional LP. Its answers are proven optima, so where
+     HiGHS stops within its 1e-4 gap they can differ from the original model's (better objective; experiment 79:
+     tracks.csv differed on 8 of 96 reads passes and 1 of 64 combined passes, quality bars mixed). Opt-in only.
+  FRC_MILP_FAST=0/off: the original model only.
   1. Interchangeable robots collapse: robots of one alliance with no read anywhere and the same appearance cost on
      every tracklet become one commodity carrying `cap` units (sum s = sum e = cap). Every tracklet still takes at most
      one robot (u <= 1), so a 0/1 flow of cap units splits into cap tracklet-disjoint chains in exactly one way.
@@ -33,8 +40,8 @@ solved to a proven optimum instead of HiGHS's 1e-4 relative gap, usually much fa
      signs in the same part, so that matrix is totally unimodular (Heller-Tompkins) and s, e and l are 0/1 at a vertex
      (the vertex is re-taken by an LP with u fixed when HiGHS returns a non-vertex). If the core's value UB < LB + tau,
      no fixed variable can change in an optimal solution and UB is the optimum ("rc_core_exact").
-  4. Anything not proven this way (LP or core not solved, the check failing) falls back to the original model,
-     solved exactly as before (FRC_MILP_FAST=0 does that always) with the full time limit ("legacy").
+  4. Anything not proven this way (LP fractional without the core, LP or core not solved, the check failing) falls
+     back to the original model, solved exactly as before with the full time limit ("legacy").
 Constraints that only involve u (node capacity, coincident pairs, track_views exclusive pairs) do not touch the
 network part; tracklets that cannot begin or end a chain (track_views: no seed) simply have no s/e variable.
 """
@@ -143,14 +150,22 @@ def coincident_pairs(tracks, tl: pd.DataFrame, d: pd.DataFrame) -> list[tuple[in
     return pairs
 
 
-def fast_enabled() -> bool:
-    """FRC_MILP_FAST: unset, empty, 1/on = the fast exact solve (module doc); 0/off = the original model only."""
+def fast_mode() -> str:
+    """FRC_MILP_FAST (module doc): unset, empty, 1/on/true/yes = "lp" (the default); core = "core"; 0/off/false/no =
+    "off". Anything else is an error (a typing mistake must not silently change the tracks)."""
     v = os.environ.get(FAST_ENV, "").strip().lower()
     if v in ("", "1", "on", "true", "yes"):
-        return True
+        return "lp"
+    if v == "core":
+        return "core"
     if v in ("0", "off", "false", "no"):
-        return False
-    raise ValueError(f"{FAST_ENV}={v!r}: use 1/on or 0/off")
+        return "off"
+    raise ValueError(f"{FAST_ENV}={v!r}: use 1/on, core, or 0/off")
+
+
+def fast_enabled() -> bool:
+    """The fast steps run at all (fast_mode() is not "off")."""
+    return fast_mode() != "off"
 
 
 def commodity_groups(commodities: list[tuple[str, object]], elig: dict, read_team: dict,
@@ -269,8 +284,9 @@ def _exact_01(x, A_eq, b_eq, A_ub, b_ub):
     return xr
 
 
-def _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, budget: float, info: dict):
-    """The fast exact steps (module doc, 2 and 3). Returns the proven-optimal 0/1 vector, or None (info["why"])."""
+def _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, budget: float, info: dict, core: bool = True):
+    """The fast exact steps (module doc, 2, and 3 when core). Returns the proven-optimal 0/1 vector, or None
+    (info["why"])."""
     t0 = time.time()
 
     def left():
@@ -295,6 +311,9 @@ def _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, budget: float, info: dict):
             info["method"] = "lp_exact"
             return xr
     info["lp_fractional"] = xr is None
+    if not core:
+        info["why"] = "LP not proven 0/1 optimal (core step off)"
+        return None
     A_all = (vstack([A_eq, A_ub]) if len(b_ub) else A_eq).tocsc()
     lo_all = np.concatenate([b_eq, np.full(len(b_ub), -np.inf)])
     hi_all = np.concatenate([b_eq, b_ub])
@@ -411,13 +430,14 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
         log["milp_view_pairs"] = len(extra_pairs)
     log["milp_links"] = len(links)
     log["milp_coincident_pairs"] = len(pairs)
-    if fast_enabled():   # the fast exact solve (module doc); None = not proven, the original model below
+    mode = fast_mode()
+    if mode != "off":   # the fast exact solve (module doc); None = not proven, the original model below
         groups = commodity_groups(commodities, elig, read_team, app_cost)
         c, is_u, A_eq, b_eq, A_ub, b_ub, Uf, Sf, Ef, Lf = _build(groups, pal, elig, seeded, read_team, app_cost,
                                                               sumc_of, f0_of, f1_of, f_first, f_last, links, pairs)
         info: dict = {}
-        x = _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, FAST_SHARE * time_limit, info)
-        log["milp_fast"] = {"groups": [len(ks) for _, ks, _ in groups], "vars": int(len(c)),
+        x = _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, FAST_SHARE * time_limit, info, core=mode == "core")
+        log["milp_fast"] = {"mode": mode, "groups": [len(ks) for _, ks, _ in groups], "vars": int(len(c)),
                             "int_vars": int(is_u.sum()), **{k: (round(v, 6) if isinstance(v, float) else v)
                                                             for k, v in info.items()}}
         if x is not None:

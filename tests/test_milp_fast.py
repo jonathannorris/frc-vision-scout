@@ -186,7 +186,8 @@ def _cases(tl):
 
 
 def _solve(monkeypatch, fast, *args, **kw):
-    monkeypatch.setenv("FRC_MILP_FAST", "1" if fast else "0")
+    """fast: True = the default ("1"), False = "0", or the setting's text ("core")."""
+    monkeypatch.setenv("FRC_MILP_FAST", fast if isinstance(fast, str) else ("1" if fast else "0"))
     log = {}
     p = TM.solve(*args, log, **kw)
     return p, log
@@ -197,17 +198,18 @@ def test_fast_never_worse_than_original_and_feasible(monkeypatch):
     for name, rt, ac, ep in _cases(tl):
         c, A, lo, hi, vi = original_model(tracks, tl, d, 0, 600, COMM, rt, ac, ep)
         p_old, l_old = _solve(monkeypatch, False, tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep)
-        p_new, l_new = _solve(monkeypatch, True, tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep)
-        o_old = check_in_original(c, A, lo, hi, paths_to_x(p_old, vi))
-        o_new = check_in_original(c, A, lo, hi, paths_to_x(p_new, vi))
-        assert o_new <= o_old + 1e-6, (name, o_new, o_old)
-        assert l_new["milp_method"] in ("lp_exact", "rc_core_exact"), (name, l_new)
-        assert "milp_method" not in l_old   # FRC_MILP_FAST=0: the original log
-        assert abs(l_new["milp_objective"] - round(o_new, 2)) <= 0.011
-        # read tracklets stay on their team's chain
-        for t, tm in rt.items():
-            k = [i for i, (_, team) in enumerate(COMM) if team == tm][0]
-            assert t in p_new[k], (name, t, tm)
+        for mode in (True, "core"):
+            p_new, l_new = _solve(monkeypatch, mode, tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep)
+            o_old = check_in_original(c, A, lo, hi, paths_to_x(p_old, vi))
+            o_new = check_in_original(c, A, lo, hi, paths_to_x(p_new, vi))
+            assert o_new <= o_old + 1e-6, (name, o_new, o_old)
+            assert l_new["milp_method"] in ("lp_exact", "rc_core_exact"), (name, l_new)
+            assert "milp_method" not in l_old   # FRC_MILP_FAST=0: the original log
+            assert abs(l_new["milp_objective"] - round(o_new, 2)) <= 0.011
+            # read tracklets stay on their team's chain
+            for t, tm in rt.items():
+                k = [i for i, (_, team) in enumerate(COMM) if team == tm][0]
+                assert t in p_new[k], (name, t, tm)
 
 
 def test_groups_collapse_only_unread_same_cost(monkeypatch):
@@ -283,7 +285,7 @@ def test_solve_falls_back_to_original_when_not_proven(monkeypatch):
     # 1. the check fails: GAP_TOL below zero and no tau
     monkeypatch.setattr(TM, "GAP_TOL", -1.0)
     monkeypatch.setattr(TM, "RC_TAUS", ())
-    p, lg = _solve(monkeypatch, True, tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep)
+    p, lg = _solve(monkeypatch, "core", tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep)
     assert lg["milp_method"] == "legacy" and lg["milp_fast"]["why"] == "no core proved"
     assert p == p_old and lg["milp_objective"] == l_old["milp_objective"]
     # 2. the LP is not solved
@@ -315,7 +317,7 @@ def test_core_non_vertex_is_re_taken(monkeypatch):
         return OptimizeResult(x=x, fun=r.fun, status=r.status, message=r.message, success=r.success)
 
     monkeypatch.setattr(TM, "milp", blur)
-    p_new, lg = _solve(monkeypatch, True, tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep)
+    p_new, lg = _solve(monkeypatch, "core", tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep)
     assert lg["milp_method"] == "rc_core_exact", lg
     assert any(cr.get("vertex_retaken") for cr in lg["milp_fast"]["cores"])
     monkeypatch.setattr(TM, "milp", real)
@@ -342,6 +344,36 @@ def test_view_tracklets_never_begin_or_end_a_chain(monkeypatch):
             assert not p or (p[0] not in nos and p[-1] not in nos)
         for a, b in (ep or []):
             assert not (any(a in p for p in p_new.values()) and any(b in p for p in p_new.values()))
+
+
+def test_setting_values(monkeypatch):
+    for v, want in (("", "lp"), ("1", "lp"), ("on", "lp"), ("core", "core"), ("CORE", "core"),
+                    ("0", "off"), ("off", "off")):
+        monkeypatch.setenv("FRC_MILP_FAST", v)
+        assert TM.fast_mode() == want, v
+        assert TM.fast_enabled() is (want != "off")
+
+
+def test_default_takes_only_a_proven_lp_and_else_solves_main_model(monkeypatch):
+    """Default ("1"): a fractional LP is not given to the core; the original model is solved, so the answer is main's.
+    With "core" the same case is proven by the core."""
+    from scipy.sparse import csr_matrix
+
+    c = np.array([-1.0, -1.0, -1.0, 5.0, 5.0])
+    A_ub = csr_matrix(np.array([[1, 1, 0, 0, 0], [0, 1, 1, 0, 0], [1, 0, 1, 0, 0]], float))
+    info = {}
+    assert TM._fast(c, np.ones(5, bool), csr_matrix(np.zeros((0, 5))), np.zeros(0), A_ub, np.ones(3), 30.0, info,
+                    core=False) is None
+    assert info["lp_fractional"] and info["why"].startswith("LP not proven")
+    tracks, tl, d = synthetic()
+    for name, rt, ac, ep in _cases(tl):
+        monkeypatch.setattr(TM, "GAP_TOL", -1.0)   # no LP answer is accepted: every solve is fractional-like
+        p, lg = _solve(monkeypatch, True, tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep)
+        assert lg["milp_method"] == "legacy" and lg["milp_fast"]["mode"] == "lp", name
+        p_old, l_old = _solve(monkeypatch, False, tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep)
+        assert p == p_old and lg["milp_objective"] == l_old["milp_objective"], name
+        p_c, lc = _solve(monkeypatch, "core", tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep)
+        assert lc["milp_method"] == "rc_core_exact", name
 
 
 def test_bad_setting_raises(monkeypatch):
