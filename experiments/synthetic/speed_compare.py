@@ -3,7 +3,8 @@
 The reference must be a complete range from vast/realism_pull.py. The
 other ranges must have the same field camera and frame indices. Account
 for the actual top-left origin when one render uses a border. Compare all
-ID pixels. A change of end-camera scale requires the same saved job.
+ID pixels in the common area. Count labels outside it separately.
+A change of end-camera scale requires the same saved job.
 Only in that case, compare those two views on the broadcast raster with
 the crop and interpolation used in finish.py, before colour correction.
 For timings, worker seconds need not add up to elapsed seconds.
@@ -22,6 +23,13 @@ def read(file):
     return json.loads(file.read_bytes())
 
 
+def team_pixels(bgr):
+    """The six RGB/CMY codes with the same L1 threshold as finish.robot_mask."""
+    ones = (bgr > 127).sum(axis=-1)
+    distance = np.minimum(bgr, 255-bgr).sum(axis=-1)
+    return (ones > 0) & (ones < 3) & (distance < 120)
+
+
 def summary(root):
     rec = read(root/'timing.json')
     p = rec['benchmark']
@@ -32,7 +40,21 @@ def summary(root):
                 sequence=[q['sequence'] for q in parts],
                 cycles=rec.get('cycles_settings'), decorative=len(rec.get('unsampled',[])),
                 size=rec.get('resolution'),scale=rec['scale'],view_scale=rec['view_scale'],
-                crop=rec.get('border_px'),notes=rec['notes'])
+                crop=rec.get('border_px'),ray_plan=rec.get('ray_plan'),notes=rec['notes'])
+
+
+def field_maps(root, item):
+    """Compare different field sensors on the fitted screen, before finishing."""
+    import render_camera as RC
+    import synth_camera as SC
+    camera = read(root.parent/'job.json')['camera']
+    screen = camera.get('screen',camera)
+    cam, size = screen['fitted'],screen.get('size',(SC.OUT_W,SC.OUT_H))
+    plan = SC.PinholePlan(**{k:camera['pinhole'][k] for k in ('width','height','f_px','supersample')})
+    raster = tuple(int(round(v*item['scale'],6)) for v in (plan.width,plan.height))
+    mask = SC.raster_maps(*SC.warp_maps(cam,plan,out_size=size),plan,raster,item['crop'])
+    beauty = RC.maps(cam,size,item['ray_plan']['beauty']) if item['ray_plan'] else mask
+    return beauty,mask
 
 
 def pair(ref,trial,idx,name,views=None):
@@ -62,6 +84,22 @@ def aligned(a,b,crop_a,crop_b):
     assert arrays[0].shape==arrays[1].shape and arrays[0].size
     return arrays,(x,y)
 
+
+def omitted_labels(raw, crop, origin, shape):
+    """Count the strip discarded by a crop, including any off-screen robots."""
+    x, y = origin
+    if crop:
+        x -= crop[0]
+        y -= crop[1]
+    h, w = shape[:2]
+    outside = cv2.inRange(raw, (0,0,0), (0,0,0)) == 0
+    outside[y:y+h, x:x+w] = False
+    colours = raw[outside]
+    return dict(pixels=outside.size-h*w, nonblack=len(colours),
+                white=int(np.all(colours == 255, axis=1).sum()),
+                robot_pixels=int(team_pixels(colours).sum()))
+
+
 def label(pic, title):
     image=cv2.copyMakeBorder(pic,26,0,0,0,cv2.BORDER_CONSTANT,value=(26,21,20))
     cv2.putText(image,title,(10,18),cv2.FONT_HERSHEY_SIMPLEX,.5,(240,244,246),1,cv2.LINE_AA)
@@ -89,6 +127,11 @@ def study(ref,trial,index,rows,items,path,views=None):
 
 def compare(dirs,out,tag,step=1,probe=None):
     items = [summary(d) for d in dirs]
+    sensors = None
+    if any(q['ray_plan'] for q in items):
+        if probe:
+            raise ValueError('Raw probe boxes are not shared across different field sensors')
+        sensors = [field_maps(d,q) for d,q in zip(dirs,items)]
     views = None
     if items[0]['view_scale'] != items[1]['view_scale']:
         if dirs[0].resolve().parent != dirs[1].resolve().parent:
@@ -108,13 +151,23 @@ def compare(dirs,out,tag,step=1,probe=None):
         checked = indices if kind=='id' else indices[::step]
         changed,byte_equal,peak,nonzero,over10,biggest,channels,total,diff2 = 0,0,0,0,0,0,0,0,0
         robot_count=robot_shift=0
+        omitted = {}
         gradient=np.zeros(2)
         for index in checked:
             fn=f'{kind}_{index:05d}.png'
             if store[0][fn]==store[1][fn] and boxes[0]==boxes[1]:
                 byte_equal+=1
             raw=pair(*dirs,index,kind,views)
-            (a,b),_=aligned(*raw,*boxes)
+            if sensors and kind=='beauty':
+                a,b = [cv2.remap(im,*maps[0],cv2.INTER_LINEAR) for im,maps in zip(raw,sensors)]
+            else:
+                (a,b),origin=aligned(*raw,*boxes)
+                if kind=='id' and boxes[0]!=boxes[1]:
+                    for side,im,crop in zip(('before','after'),raw,boxes):
+                        if im.shape!=a.shape:
+                            sums = omitted.setdefault(side,{})
+                            for k,v in omitted_labels(im,crop,origin,a.shape).items():
+                                sums[k] = sums.get(k,0)+v
             diff=cv2.absdiff(a,b)
             channels += diff.size
             mx=float(cv2.norm(diff,cv2.NORM_INF))
@@ -127,9 +180,17 @@ def compare(dirs,out,tag,step=1,probe=None):
                 over10+=int(cv2.countNonZero(cv2.cvtColor(cv2.compare(diff,(10,10,10,0),cv2.CMP_GT),cv2.COLOR_BGR2GRAY)))
                 total+=float(cv2.norm(diff,cv2.NORM_L1))
                 diff2+=float(cv2.norm(diff,cv2.NORM_L2SQR))
+                if kind=='id':
+                    # Check both sides. A disappearing team pixel matters too.
+                    changed_at = cv2.inRange(diff,(0,0,0),(0,0,0)) == 0
+                    colours = np.stack([im[changed_at] for im in (a,b)])
+                    robot_count += int(team_pixels(colours).any(axis=0).sum())
             if kind=='beauty':
                 mask=cv2.imread(str(dirs[0]/f'id_{index:05d}.png'))
-                (mask,_),_=aligned(mask,raw[1],boxes[0],boxes[1])
+                if sensors:
+                    mask = cv2.remap(mask,*sensors[0][1],cv2.INTER_NEAREST)
+                else:
+                    (mask,_),_=aligned(mask,raw[1],boxes[0],boxes[1])
                 # Team masks are the six saturated RGB/CMY colours. A
                 # white ball or grey marker is never a team.
                 on=(cv2.cvtColor(mask,cv2.COLOR_BGR2HSV)[:,:,1]>180).astype('uint8')
@@ -147,9 +208,15 @@ def compare(dirs,out,tag,step=1,probe=None):
         if kind=='beauty' and robot_count:
             counts[kind].update(robot_mae=round(robot_shift/robot_count/3,4),
                                 robot_gradient=(gradient/robot_count).round(4).tolist())
+        if kind=='id':
+            counts[kind]['changed_robot_pixels']=robot_count
+            if omitted:
+                counts[kind]['outside_overlap']=omitted
     if probe:
         study(*dirs,probe['index'],probe['regions'],items,out/f'{tag}.jpg',views)
     data=dict(before=items[0],after=items[1],change=counts,view_raster="broadcast" if views else "raw")
+    if sensors:
+        data['beauty_raster']='fitted screen'
     (out/f'{tag}.json').write_text(json.dumps(data,indent=1))
     print(tag,'s/frame',items[1]['wall_per_frame'],'MiB',items[1]['peak_mib'],'pass',items[1]['pass_s'])
     print(counts)

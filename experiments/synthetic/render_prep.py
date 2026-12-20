@@ -69,6 +69,8 @@ def main():
     ap.add_argument('--thin-flight',action='store_true')
     ap.add_argument('--merge-rigid',action='store_true')
     ap.add_argument('--border',type=int,metavar='PERCENT',help='use only the field rays needed at this scale')
+    ap.add_argument('--fisheye',action='store_true',help='opt in to a faster, differently sampled field picture '
+                    'on wide layouts. Keep the pinhole ID and hub cameras')
     a=ap.parse_args()
     a.out.mkdir(parents=True,exist_ok=False)
     job=json.loads((a.job/'job.json').read_bytes())
@@ -80,6 +82,13 @@ def main():
         from synth_camera import render_border
         job['border_plan'] = render_border(job['camera'],a.border)
         print(job['border_plan'])
+    if a.fisheye:
+        from render_camera import plan_job
+        plan = plan_job(job)
+        if plan:
+            job['ray_plan'] = plan
+        else:
+            print('Keeping the pinhole for this layout')
     for name in ['truth3d.json','pickups.json','floor_fuel.npz','look.json',
                  'robot_profiles.json','event_looks.json','scoring_truth.json']:
         if (a.job/name).exists():

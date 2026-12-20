@@ -13,6 +13,11 @@
 //         order ('frame'): 'frame' renders beauty then ID for each frame; 'pass' renders every beauty, then every ID
 //           'sequence' (Cycles; whole clips) renders each pass as animation renders, which is the fast way: use it
 //           with cad_twin. Pictures come out named <kind>_b<blender frame>.png; finish.py renames them.
+//         continuous (true for contiguous ranges): key the hub shaders and clocks. false restores manual updates
+//         png_compression (saved setting, normally 15): 0 to 100 for Blender's PNG writer.
+//           Baku 0.7.5's native sequence writer ignores this setting.
+//         ray_plan: optional field-only fisheye from render_camera.py (sequence only)
+//         sample_floor_curves (false): when building with fuel_instances, preserve the ungrouped floor keys
 //         cad_rules ([]): extra [part-name pattern, surface] rules for the CAD, tried before the job's own
 //         materials ({}): changes to the job's surfaces by name, e.g. {"red_glow": {"emission": 6}}, for trying a look
 //         cad_split (false): join the CAD's light-giving parts into a mesh of their own (see importCad)
@@ -43,6 +48,8 @@ const P = Object.assign({engine: 'CYCLES', samples: 16, device: 'CPU', lens: 'pi
                          cad: true, cad_join: true, cad_probe: false, cad_twin: false, cad_split: false},
                         fs.exists('params.json') ? JSON.parse(fs.read('params.json')) : {}, params);
 if (!P.job_dir) throw new Error('params.job_dir (absolute path of the job folder) is required');
+if (P.sample_floor_curves && (!P.fuel_instances || P.open))
+  throw new Error('sample_floor_curves requires building a new fuel_instances scene');
 const JOB = JSON.parse(fs.read('job.json'));
 const LOOK = JOB.event_look ?? {};
 // A per-event field exposure plus independent camera trims. The job is
@@ -498,6 +505,24 @@ function importCad(cad, col, MATS) {
   return info;
 }
 
+// The original floor balls use Blender's default Bezier interpolation.
+// Even very small changes over sparse keys can move a mask edge.
+function floorAction(ob, i, ks, sample) {
+  ob.animation_data_create();
+  const act = D.actions.new(`fuel_${i}_a`);
+  ob.animation_data.action = act;
+  for (const axis of (ks[0].length > 3 ? [0, 1, 2] : [0, 1])) {
+    const fc = act.fcurve_ensure_for_datablock(ob, 'location', {index: axis});
+    const co = new Float32Array(ks.length * 2);
+    ks.forEach((k, n) => { co[2 * n] = k[0]; co[2 * n + 1] = k[1 + axis]; });
+    fc.keyframe_points.add(ks.length);
+    fc.keyframe_points.foreach_set('co', co);
+    fc.update();
+    if (sample) sample(fc,axis);
+  }
+  return act;
+}
+
 // Optional fuel_instances. Keep a row of positions for every shutter
 // sample's neighbouring frames on the input mesh. Evaluate only one row
 // of instances on the output. Identity is the ball number throughout
@@ -540,15 +565,32 @@ function fuelBatch(col,prototype,register,mat,offset,n,group) {
       if (visible ? visible.has(f) : f>=first && f<stop) live[j] = 1;
     }
   }
+  const temp = P.sample_floor_curves && offset < fb.points.length ? D.objects.new('fuel_sample',null) : null;
+  const samples = temp && new Float32Array(2*(end-start+1));
   for (let j=0; j<n; j++) {
     const i = j+offset;
-    if (i<fb.points.length) write(j,fb.tracks?.[i] ?? [[start,...fb.points[i]]],start,fb.gone_at?.[i] ?? end+1);
-    else {
+    if (i<fb.points.length) {
+      const ks = fb.tracks?.[i];
+      write(j,ks ?? [[start,...fb.points[i]]],start,fb.gone_at?.[i] ?? end+1);
+      if (temp && ks) {
+        const act = floorAction(temp,i,ks,(fc,axis) => {
+          fc.convert_to_samples(start,end+1);
+          const points = fc.sampled_points;
+          if (points.length !== end-start+1) throw new Error('Incomplete fuel curve ' + i);
+          points.foreach_get('co',samples);
+          if (samples[0] !== start || samples[samples.length-2] !== end) throw new Error('Wrong fuel frame span');
+          for (let k=0; k<=end-start; k++) positions[3*(k*n+j)+axis] = samples[2*k+1];
+        });
+        temp.animation_data.action = null;
+        D.actions.remove(act);
+      }
+    } else {
       const b = flights[i-fb.points.length];
       if (JOB.keys[b.name].some(row => row.slice(4).some(Boolean))) throw new Error('Rotating fuel');
       write(j,JOB.keys[b.name],start,end+1,new Set(JOB.visible[b.name]));
     }
   }
+  if (temp) D.objects.remove(temp);
   const data = D.meshes.new('fuel_table');
   data.vertices.add(size);
   data.vertices.foreach_set('co',positions);
@@ -778,6 +820,7 @@ function build(field = null) {
     const source = addBall('fuel_source', [0,0,-500], 1, fb.mat, 'ball');
     packedFuel = fuelInstances(col,source,register,MATS[fb.mat]);
     scene['fuel_instances'] = 1;
+    if (P.sample_floor_curves) scene['sample_floor_curves'] = 1;
   }
   const cadInfo = field ? field.info : (JOB.cad && P.cad ? importCad(JOB.cad, col, MATS) : null);
   for (const s of JOB.static) {
@@ -873,18 +916,7 @@ function build(field = null) {
   // jobs built with the fuel on the bumps (job.fuel_floor "bumps") key the height too: [frame, x, y, z]
   let movers = 0;
   for (const [i, ks] of Object.entries(packedFuel ? {} : (fb.tracks ?? {}))) {
-    const ob = D.objects.get(`fuel_${i}`);
-    ob.animation_data_create();
-    const act = D.actions.new(`fuel_${i}_a`);
-    ob.animation_data.action = act;
-    for (const axis of (ks[0].length > 3 ? [0, 1, 2] : [0, 1])) {
-      const fc = act.fcurve_ensure_for_datablock(ob, 'location', {index: axis});
-      const co = new Float32Array(ks.length * 2);
-      ks.forEach((k, n) => { co[2 * n] = k[0]; co[2 * n + 1] = k[1 + axis]; });
-      fc.keyframe_points.add(ks.length);
-      fc.keyframe_points.foreach_set('co', co);
-      fc.update();
-    }
+    floorAction(D.objects.get(`fuel_${i}`),i,ks);
     movers++;
   }
 
@@ -1045,9 +1077,15 @@ let build_s = (now() - T0) / 1000;
 
 // ------------------------------------------------------------------------------------------------ render
 const scene = C.scene, r = scene.render;
+if (P.png_compression != null) {
+  if (!Number.isInteger(P.png_compression) || P.png_compression < 0 || P.png_compression > 100)
+    throw new Error('png_compression must be an integer in [0,100]');
+  r.image_settings.compression = P.png_compression;
+}
 const rasterPx = RES.map(v => Math.floor(v*P.percentage/100));
 const borderPx = P.border_px ?? (JOB.border_plan?.percentage === P.percentage ? JOB.border_plan.border_px : null);
-if (borderPx) {
+function setBorder(borderPx, rasterPx) {
+  if (!borderPx) { r.use_border = false; return; }
   const [x,y,u,v] = borderPx, [w,h] = rasterPx;
   if (P.lens !== 'pinhole' || !borderPx.every(Number.isInteger) ||
       !(0 <= x && x < u && u <= w && 0 <= y && y < v && v <= h)) throw new Error('Invalid pinhole border');
@@ -1060,6 +1098,44 @@ if (borderPx) {
   r.border_min_y = edge(h-v,h);
   r.border_max_y = edge(h-y,h);
   r.use_border = true;
+}
+if (borderPx) setBorder(borderPx,rasterPx);
+// A separate camera leaves the saved pinhole untouched for Workbench.
+// Apply after setPass/setView, which otherwise set the percentage again.
+const rayPlan = P.ray_plan ?? (P.order === 'sequence' && JOB.ray_plan);
+if (rayPlan && (P.order !== 'sequence' || P.lens !== 'pinhole' ||
+                Object.keys(rayPlan).join() !== 'beauty' || rayPlan.beauty.type !== 'PANO'))
+  throw new Error('ray_plan is for a separate fisheye field picture in a pinhole sequence');
+function setFieldLens(plan) {
+  const base = scene.camera;
+  const pose = JOB.camera.matrix_world.map(([x,y,z,t]) => [y,-x,z,t]);
+  if (JSON.stringify(pose) !== JSON.stringify(plan.matrix)) throw new Error('Wrong field pose in ray_plan');
+  const keep = [base, r.resolution_x, r.resolution_y, r.resolution_percentage, r.pixel_aspect_x, r.pixel_aspect_y];
+  const lens = D.cameras.new('field_fisheye');
+  const camera = D.objects.new('field_fisheye',lens);
+  scene.collection.objects.link(camera);
+  camera.matrix_world = Matrix(plan.matrix);
+  lens.clip_start = base.data.clip_start;
+  lens.clip_end = base.data.clip_end;
+  lens.sensor_fit = 'HORIZONTAL';
+  lens.sensor_width = 36;
+  lens.type = 'PANO';
+  lens.panorama_type = 'FISHEYE_LENS_POLYNOMIAL';
+  lens.fisheye_fov = plan.fov;
+  plan.polynomial.forEach((v,i) => {
+    const key = 'fisheye_polynomial_k' + i;
+    lens[key] = v;
+    if (lens[key] !== v) throw new Error('Unexpected render coefficient ' + key);
+  });
+  scene.camera = camera;
+  r.pixel_aspect_x = r.pixel_aspect_y = 1;
+  [r.resolution_x,r.resolution_y] = plan.size;
+  r.resolution_percentage = 100;
+  setBorder(plan.border,plan.size);
+  return () => {
+    [scene.camera,r.resolution_x,r.resolution_y,r.resolution_percentage,r.pixel_aspect_x,r.pixel_aspect_y] = keep;
+    setBorder(borderPx,rasterPx);
+  };
 }
 let checkedDevice = null;
 if (P.require_optix) {
@@ -1205,18 +1281,96 @@ const todo = P.frames ?? frames.map((_, i) => i).filter(i => !P.frame_range || (
 const times = [];
 let device = null;
 const pad = i => String(i).padStart(5, '0');
+const continuous = P.order === 'sequence' && todo.length > 0 && (P.continuous ??
+  (!P.frames && todo.length > 1 && todo.every((i,k) => !k || frames[i] === frames[todo[k-1]] + 1)));
+function hubState(bf) {
+  const lit = {};
+  for (const [al, off] of Object.entries(JOB.hub_lights?.off ?? {})) {
+    lit[al] = !(P.hub_off ? P.hub_off.includes(al) : off.includes(bf));
+  }
+  return lit;
+}
+
+// Install after loading the scene. Only create the clock readings used by
+// this worker. Keep the font, origin, material and letter spacing exactly
+// as in the stills, even when a change alters the width of the whole string.
+function animateDisplays() {
+  const span = todo.map(i => frames[i]);
+  if (span.some((f,i) => i && f <= span[i-1])) throw new Error('continuous needs increasing frames');
+  const changes = value => {
+    const rows = [];
+    for (const f of span) {
+      const v = value(f);
+      if (!rows.length || rows[rows.length-1][1] !== v) rows.push([f,v]);
+    }
+    return rows;
+  };
+  let readings = 0, switches = 0;
+  for (const [name, by] of Object.entries(JOB.dynamic_text ?? {})) {
+    const ob = D.objects.get(name);
+    const rows = changes(f => by[f]);
+    if (!ob || rows.some(([,s]) => typeof s !== 'string')) throw new Error('Incomplete clock ' + name);
+    const clocks = new Map();
+    for (const [,s] of rows) {
+      if (clocks.has(s)) continue;
+      const clock = clocks.size ? ob.copy() : ob;
+      if (clocks.size) {
+        clock.data = ob.data.copy();
+        scene.collection.objects.link(clock);
+        SINGLE.push(clock);
+        OBJS.push(clock);
+      }
+      clock.data.body = s;
+      clocks.set(s,clock);
+    }
+    readings += clocks.size;
+    for (const [s,clock] of clocks) {
+      let hidden = null;
+      for (const [f,text] of rows) {
+        if (hidden === (s !== text)) continue;
+        clock.hide_render = hidden = s !== text;
+        clock.keyframe_insert('hide_render',{frame:f});
+      }
+    }
+  }
+  for (const [al,names] of Object.entries(JOB.hub_lights?.mats ?? {})) {
+    const rows = changes(f => hubState(f)[al]);
+    switches += rows.length-1;
+    for (const name of names) {
+      const tree = D.materials.get(name)?.node_tree;
+      if (!tree) continue;  // an unused material may be absent from a saved scene
+      const inputs = tree.nodes.get('Principled BSDF').inputs;
+      const spec = JOB.materials[name];
+      tree.animation_data_create();
+      const action = D.actions.new(name + '_states');
+      tree.animation_data.action = action;
+      const key = (socket, index, on, off) => {
+        const path = inputs.get(socket).path_from_id('default_value');
+        const fc = action.fcurve_ensure_for_datablock(tree,path,{index});
+        const keys = fc.keyframe_points;
+        keys.add(rows.length);
+        keys.foreach_set('co',rows.flatMap(([f,lit]) => [f,lit ? on : off]));
+        for (const k of Array.from(keys)) k.interpolation = 'CONSTANT';
+        fc.update();
+      };
+      key('Emission Strength',0,spec.emission,0);
+      spec.color.forEach((v,i) => key('Base Color',i,v,JOB.hub_lights.off_color[i]));
+    }
+  }
+  return {readings,switches};
+}
 // What changes from frame to frame besides the keyframed motion. Returns which hubs are lit.
 function applyFrame(i, idPass) {
   const bf = frames[i];
   scene.frame_set(bf);
+  if (continuous) return hubState(bf);
   if (!KEYED) for (const ob of FLIGHT) ob.hide_render = !(VISIBLE[ob.name]?.has(bf));
   // A hub's lights are on only while it is active: JOB.hub_lights.off lists the frames each one is dark
   // (P.hub_off: ["red"] or ["blue"] forces one dark, to look at the dark state).
-  const lit = {};
+  const lit = hubState(bf);
   if (JOB.hub_lights) {
     for (const [al, names] of Object.entries(JOB.hub_lights.mats)) {
-      const dark = P.hub_off ? P.hub_off.includes(al) : JOB.hub_lights.off[al].includes(bf);
-      lit[al] = !dark;
+      const dark = !lit[al];
       if (idPass || HUB_DARK[al] === dark) continue;         // the ID pass does not use these surfaces; no change, no write
       HUB_DARK[al] = dark;
       for (const n of names) {
@@ -1289,8 +1443,7 @@ if (!P.open && P.cache_visibility) {
 function stateOf(i) {
   const bf = frames[i];
   const text = Object.entries(JOB.dynamic_text ?? {}).map(([, by]) => by[bf] ?? null);
-  const hubs = JOB.hub_lights ? Object.keys(JOB.hub_lights.mats).map(al => P.hub_off ? P.hub_off.includes(al) : JOB.hub_lights.off[al].includes(bf)) : [];
-  return JSON.stringify([text, hubs]);
+  return JSON.stringify([text, hubState(bf)]);
 }
 const RECS = {};
 async function renderOne(i, kind) {
@@ -1499,25 +1652,26 @@ let seqInfo = null;
 if (P.order === 'sequence') {
   // Every beauty picture, then every ID picture, each as animation renders: Blender keeps its evaluated scene and
   // Cycles its loaded data from frame to frame, which one render call per frame does not (measured: the CAD field
-  // cost 0.43 s on every call, even with nothing changed). A run of frames ends where the script has to change
-  // something by hand (the timer's digits, a hub's lights), so about once a second.
+  // cost 0.43 s on every call, even with nothing changed). Keying the displays avoids cutting each pass
+  // at every clock or light change.
   if (P.engine !== 'CYCLES') throw new Error("order 'sequence' is for Cycles");
   P.direct = true;
   P.persistent = P.seq_persistent ?? true;   // seq_persistent (true): false lets Cycles load the scene afresh each frame
   const setupTime = now();
   const keys = keyVisibility();
   const visTime = (now()-setupTime)/1000;
+  const displays = continuous ? animateDisplays() : null;
   const runs = [];
   for (const i of todo) {
     const last = runs[runs.length - 1];
-    const sig = stateOf(i);
-    if (last && last.sig === sig && frames[i] === frames[last.items[last.items.length - 1]] + 1 && last.items.length < (P.run_frames ?? 1000)) last.items.push(i);
+    const sig = continuous ? null : stateOf(i);
+    if (last && last.sig === sig && frames[i] === frames[last.items[last.items.length - 1]] + 1 && last.items.length < (P.run_frames ?? (continuous ? todo.length : 1000))) last.items.push(i);
     else runs.push({sig, items: [i]});
   }
   // The ID pass can only join adjacent frames. The changing timer and
   // hub colours are on black geometry in that pass. Leave cuts elsewhere.
   const idRuns = [];
-  if (P.group_id) for (const i of todo) {
+  if (P.group_id && !continuous) for (const i of todo) {
     const last = idRuns[idRuns.length-1];
     if (last && frames[i] === frames[last.items[last.items.length-1]] + 1 &&
         last.items.length < (P.run_frames ?? 1000)) last.items.push(i);
@@ -1546,13 +1700,16 @@ if (P.order === 'sequence') {
     }
     const res = await ba.render.sequence({out_dir: `${OUT}/${name}`, frame_start: a, frame_end: b, chunk_size: b - a + 1,
                                           device: r.engine === 'CYCLES' ? P.device : 'AUTO'});
+    if (P.native_optix && (res.engine !== r.engine || res.device !== (r.engine === 'CYCLES' ? 'OPTIX' : 'GPU')))
+      throw new Error('Unexpected sequence device ' + res.engine + ':' + res.device);
     seqDevices.add(`${res.engine ?? r.engine}:${res.device}`);
     for (const w of (res.warnings ?? []).slice(0, 3)) if (notes.length < 40) notes.push(`${name} ${a}-${b}: ${String(w).slice(0, 160)}`);
   };
   for (const kind of kinds) {
     const idPass = kind === 'id';
     setPass(idPass);
-    for (const run of (idPass && P.group_id ? idRuns : runs)) {
+    const restore = !idPass && rayPlan ? setFieldLens(rayPlan.beauty) : null;
+    for (const run of (idPass && idRuns.length ? idRuns : runs)) {
       const lit = applyFrame(run.items[0], idPass);
       scene.frame_start = frames[run.items[0]];
       scene.frame_end = frames[run.items[run.items.length - 1]];
@@ -1562,9 +1719,10 @@ if (P.order === 'sequence') {
       for (const i of run.items) {
         const rec = RECS[i] ??= {index: i, blender_frame: frames[i]};
         rec[kind + '_s'] = each;
-        if (!idPass) rec.hub_lights = lit;
+        if (!idPass) rec.hub_lights = continuous ? hubState(frames[i]) : lit;
       }
     }
+    if (restore) restore();
   }
   for (const v of VIEWS) {
     setPass(false);
@@ -1582,7 +1740,8 @@ if (P.order === 'sequence') {
   }
   [scene.frame_start, scene.frame_end, r.filepath] = keep;
   device = P.device;
-  seqInfo = {runs: runs.length, id_runs: P.group_id ? idRuns.length : runs.length,
+  seqInfo = {runs: runs.length, id_runs: idRuns.length || runs.length,
+             ...(displays ? {displays} : {}),
              visibility_keys: keys, cached_visibility: !!visSaved, visibility_s: visTime,
              named_by: 'blender_frame', via: seqVia === 'baku' ? 'ba.render.sequence' : 'bpy.ops.render.render',
              devices: [...seqDevices]};
@@ -1619,6 +1778,11 @@ if (fieldShutter != null || VIEWS.some(v => viewShutter(v) != null)) {
   info.view_shutter = Object.fromEntries(VIEWS.map(v => [v.name, viewShutter(v) ?? r.motion_blur_shutter]));
 }
 if (hasFuelInstances) info.fuel_instances = true;
+if (scene.keys().includes('sample_floor_curves')) info.sample_floor_curves = true;
+info.png_compression = r.image_settings.compression;
+if (seqInfo?.via === 'ba.render.sequence' && P.png_compression != null)
+  notes.push('png_compression is the Blender setting. Native 0.7.5 sequence PNGs still use level 15.');
+if (rayPlan) info.ray_plan = rayPlan;
 if (borderPx) {
   info.border_px = borderPx;
   info.raster_px = rasterPx;

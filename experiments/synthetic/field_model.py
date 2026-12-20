@@ -559,6 +559,14 @@ class BallSurface:
     def grad(self, x, y):
         return ball_rest_grad(x, y, self.r)
 
+    def height_grad(self, x, y, e=1e-3):
+        """Evaluate the same five rolling samples in one pass over the field."""
+        x, y = np.asarray(x, float), np.asarray(y, float)
+        if x.shape != y.shape:
+            x, y = np.broadcast_arrays(x, y)
+        z, xp, xm, yp, ym = self.height(np.stack((x, x+e, x-e, x, x)), np.stack((y, y, y, y+e, y-e)))
+        return z, (xp-xm)/(2*e), (yp-ym)/(2*e)
+
     def near(self, x, y):
         return near_bump(x, y, self.r + 0.01)
 
@@ -685,11 +693,22 @@ def _rect_d(x, y, x0, y0, x1, y1):
     return np.hypot(np.maximum(np.maximum(x0 - x, x - x1), 0.0), np.maximum(np.maximum(y0 - y, y - y1), 0.0))
 
 
+_STEPS = np.asarray(ball_steps()).T
+
+
 def step_rest_height(x, y, r=BALL_R):
     """Height of a ball's centre resting on or against the low parts (ball_steps), m; r where none is near. A ball whose
     centre is over a part sits on its top; one beside it, closer than r, rests on its top edge."""
     x, y = np.asarray(x, float), np.asarray(y, float)
-    z = np.full(np.broadcast(x, y).shape, float(r))
+    # Evaluate all 20 rectangles together for simulation batches. Bound
+    # the temporaries for callers passing entire histories or grids.
+    batch = np.broadcast(x, y)
+    if batch.size <= 8192:
+        x0, y0, x1, y1, h = _STEPS.reshape(5, -1, *([1]*batch.ndim))
+        d = _rect_d(x, y, x0, y0, x1, y1)
+        z = np.where(d < r, h + np.sqrt(np.maximum(r * r - d * d, 0.0)), -np.inf)
+        return np.maximum(r, z.max(axis=0))
+    z = np.full(batch.shape, float(r))
     for x0, y0, x1, y1, h in ball_steps():
         d = _rect_d(x, y, x0, y0, x1, y1)
         z = np.maximum(z, np.where(d < r, h + np.sqrt(np.maximum(r * r - d * d, 0.0)), -np.inf))
@@ -698,6 +717,9 @@ def step_rest_height(x, y, r=BALL_R):
 
 def near_steps(x, y, margin=BALL_R):
     x, y = np.asarray(x, float), np.asarray(y, float)
+    if x.ndim == y.ndim == 1 and max(x.size, y.size) <= 8192:
+        x0, y0, x1, y1, _ = _STEPS[:, :, None]
+        return np.any((x > x0-margin) & (x < x1+margin) & (y > y0-margin) & (y < y1+margin), axis=0)
     m = np.zeros(np.broadcast(x, y).shape, bool)
     for x0, y0, x1, y1, _ in ball_steps():
         m |= (x > x0 - margin) & (x < x1 + margin) & (y > y0 - margin) & (y < y1 + margin)

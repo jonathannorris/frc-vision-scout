@@ -75,11 +75,14 @@ def rodrigues(rvec):
     return np.eye(3) + np.sin(th) * K + (1 - np.cos(th)) * K @ K
 
 
-def project(cam: dict, xyz):
+def project(cam: dict, xyz, *, pointwise=False):
     """World points (N,3) -> full-frame pixels (N,2), the same maths as field.Camera.project."""
     xyz = np.atleast_2d(np.asarray(xyz, float))
     R = rodrigues(cam["rvec"])
-    Xc = xyz @ R.T + np.asarray(cam["tvec"], float)
+    # Batched 1x3 products preserve the rounding of separate single-point
+    # calls. A single Nx3 GEMM can change the last bit of unrounded truth.
+    rotated = (xyz[:, None, :] @ R.T)[:, 0] if pointwise else xyz @ R.T
+    Xc = rotated + np.asarray(cam["tvec"], float)
     z = Xc[:, 2]
     a, b = Xc[:, 0] / z, Xc[:, 1] / z
     r = np.hypot(a, b)
@@ -191,6 +194,10 @@ def render_border(camera: dict, percentage: int, guard: int = 16):
     x,y = raster_maps(mx,my,plan,(w,h))
     rect = [max(0,int(np.floor(x.min()))-guard),max(0,int(np.floor(y.min()))-guard),
             min(w,int(np.ceil(x.max()))+1+guard),min(h,int(np.ceil(y.max()))+1+guard)]
+    if 'screen' in camera:
+        # The same float32 origin preserves nearest-neighbour ID ties.
+        # Removing whole 32-pixel strips also keeps denoising aligned.
+        rect = [0,0,w-(w-rect[2])//32*32,h-(h-rect[3])//32*32]
     raster_maps(mx,my,plan,(w,h),rect)
     return dict(percentage=percentage,raster_px=[w,h],border_px=rect,guard=guard)
 

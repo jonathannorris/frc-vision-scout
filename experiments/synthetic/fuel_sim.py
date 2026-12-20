@@ -27,6 +27,7 @@ import numpy as np
 
 try:
     from scipy.spatial import cKDTree
+    from scipy.spatial.distance import cdist
 except Exception:  # noqa: BLE001
     cKDTree = None
 
@@ -83,8 +84,7 @@ def _roll(P, V, alive, dt, surface):
     r = surface.r
     steps = getattr(surface, "steps", False)    # FieldSurface: low parts too, and the speed kept depends on the edge
     for _ in range(MICRO):
-        z0 = surface.height(P[j, 0], P[j, 1])
-        gx, gy = surface.grad(P[j, 0], P[j, 1])
+        z0, gx, gy = surface.height_grad(P[j, 0], P[j, 1])
         top = z0 > r + 1e-4                                         # resting on the bump, not the carpet
         sp = np.hypot(V[j, 0], V[j, 1])
         k = (5.0 / 7.0) * G_ACC / (1.0 + gx * gx + gy * gy)         # rolling ball: (5/7) g sin(a), its level part
@@ -103,10 +103,11 @@ def _roll(P, V, alive, dt, surface):
         Pn = P[j] + V[j] * h
         z1 = surface.height(Pn[:, 0], Pn[:, 1])
         hit = ~top & (z1 > z0 + 1e-5)                               # from the carpet onto the lip's edge
-        if steps:
-            V[j[hit]] *= surface.keep(Pn[hit, 0], Pn[hit, 1])[:, None]
-        else:
-            V[j[hit]] *= LIP_KEEP
+        if hit.any():
+            if steps:
+                V[j[hit]] *= surface.keep(Pn[hit, 0], Pn[hit, 1])[:, None]
+            else:
+                V[j[hit]] *= LIP_KEEP
         P[j] = P[j] + V[j] * h
 
 
@@ -206,7 +207,7 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
                         V[j] -= (1 + 0.4) * vn * n
                     V[j] += n * rng.uniform(0.3, 1.2) * min(1.0, sp)
             # ball against ball
-            for _ in range(2):
+            for iteration in range(2):
                 pr = _pairs(P, alive, D * 0.985)
                 if not len(pr):
                     break
@@ -226,6 +227,15 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
                 imp = ((1 + REST_BALL) / 2 * vrel[app])[:, None] * n[app]
                 np.add.at(V, i[app], imp)
                 np.add.at(V, j[app], -imp)
+                # Only these balls moved or changed speed. If none can touch
+                # another live ball, all remaining pairs are still asleep.
+                # For a small contact set this check costs less than a new
+                # tree. Leave dense piles and collision ordering unchanged.
+                if iteration == 0 and cKDTree is not None and len(i) <= 5:
+                    touched = np.concatenate((i, j))
+                    close = cdist(P[touched], P[alive], "sqeuclidean") <= (D * 0.985) ** 2 + 1e-12
+                    if np.count_nonzero(close) == len(touched):  # each sees only itself
+                        break
             # roll and slow down
             if surface is None:
                 sp = np.hypot(*V.T)

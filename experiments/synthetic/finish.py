@@ -114,7 +114,8 @@ def required_names(timing, job):
 def to_field(img, nearest=False):
     c = CTX
     if c["lens"] == "pinhole":
-        return cv2.remap(img, c["mx"], c["my"], cv2.INTER_NEAREST if nearest else cv2.INTER_LINEAR,
+        maps = (c["mx"], c["my"]) if nearest else c["beauty_maps"]
+        return cv2.remap(img, *maps, cv2.INTER_NEAREST if nearest else cv2.INTER_LINEAR,
                          borderMode=cv2.BORDER_CONSTANT)
     W, H, scale = c.get("FW", c["W"]), c.get("FH", c["H"]), c["scale"]
     x, y, w, h = [int(round(v * scale)) for v in c["crop"]]
@@ -135,8 +136,11 @@ def do_frame(i, slots, source_frame, motion=None):
     t1 = time.perf_counter(); t["read"] = t1 - t0
     if raw is None or c["strict"] and idraw is None:
         raise OSError(f"Missing or unreadable field pass at index {i}")
-    if c["strict"] and (raw.shape[:2] != idraw.shape[:2] or
-                        (c["check_size"] and raw.shape[1::-1] != c["check_size"])):
+    if c["beauty_size"]:
+        if raw.shape[1::-1] != c["beauty_size"] or (idraw is not None and idraw.shape[1::-1] != c["check_size"]):
+            raise ValueError(f"Expected field {c['beauty_size']} and ID {c['check_size']} at {i}")
+    elif c["strict"] and (raw.shape[:2] != idraw.shape[:2] or
+                          (c["check_size"] and raw.shape[1::-1] != c["check_size"])):
         raise ValueError(f"Bad field or label size at {i}: {raw.shape} / {idraw.shape}")
     if raw.shape[2] == 4:                              # composite render over a real background
         rgb, al = to_field(raw[:, :, :3]), to_field(raw[:, :, 3]).astype(np.float32)[:, :, None] / 255
@@ -376,6 +380,16 @@ def main():
         elif scale != 1.0:      # rendered smaller than planned: pixel centres scale about the picture corner
             mx, my = (mx + 0.5) * scale - 0.5, (my + 0.5) * scale - 0.5
         mx, my = mx.astype(np.float32), my.astype(np.float32)
+    beauty_maps, beauty_size = (mx, my), None
+    if timing.get("ray_plan"):
+        import render_camera as RC
+        if lens != "pinhole" or set(timing["ray_plan"]) != {"beauty"}:
+            raise ValueError("Only field colour can override the pinhole camera")
+        check_size = check_size or (int(round(plan.width*scale,6)),int(round(plan.height*scale,6)))
+        src = screen or job["camera"]
+        raster = timing["ray_plan"]["beauty"]
+        beauty_maps = RC.maps(src["fitted"], src.get("size",(W,H)), raster)
+        beauty_size = RC.raw_size(raster)
     bgimg = cv2.imread(a.background) if a.background else None
     # field tags: too small to decode as rendered, so redrawn crisply where they show (tag_redraw.py)
     tag_colour = "tag" in job["id_colors"]
@@ -454,7 +468,8 @@ def main():
         print("--degrade draws its noise from one sequence in frame order: working in one process")
         workers = 1
     ctx = dict(rd=str(rd), fd=str(fd), names=names, W=W, H=H, lens=lens, mx=mx, my=my, scale=scale, crop=timing.get("crop"),
-               strict=a.strict, check_size=check_size, keep_stills=stills, field_pngs=not a.no_field_pngs,
+               strict=a.strict, check_size=check_size, beauty_maps=beauty_maps, beauty_size=beauty_size,
+               keep_stills=stills, field_pngs=not a.no_field_pngs,
                event_finish=response, strict_cover=bool(event.get("clear_ids")),
                bgimg=bgimg, tag_plan=tag_plan, tag_colour=tag_colour, degrade=a.degrade, views=views,
                view_scale=view_scale, job=slim_job, keep_full=keep_full, id_cols=id_cols)

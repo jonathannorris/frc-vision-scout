@@ -832,28 +832,30 @@ def main():
             return fn
         at = lambda f: int(np.clip(f - f0t, 0, len(xy) - 1))                       # noqa: E731
         gone_at, ball_tracks = [], {}
+        # All staged balls use the same key clock. Overlapping neighbours
+        # of consecutive frames take the last sample, just as for stills.
+        sample = {s+d: at(f+d) for s, f in zip(bfr, src) for d in (-1, 0, 1)}
+        fs_ = sorted(sample)
+        rows = np.array([sample[s] for s in fs_])
+        shown = np.array([at(f) for f in src])
         for n in range(len(fl)):
-            ks = {}
-            for s_, f in zip(bfr, src):
-                for d in (-1, 0, 1):
-                    ks[s_ + d] = xy[at(f + d), n] if zz is None else np.r_[xy[at(f + d), n], zz[at(f + d), n]]
-            gone = [s_ for s_, f in zip(bfr, src) if not present[at(f), n]]
-            gone_at.append(int(gone[0]) if gone else None)
-            fs_ = sorted(ks)
-            pts = np.array([ks[k] for k in fs_])
+            gone = np.flatnonzero(~present[shown, n])
+            gone_at.append(int(bfr[gone[0]]) if len(gone) else None)
+            pts = xy[rows, n]
+            if zz is not None:
+                pts = np.column_stack((pts, zz[rows, n]))
             fl[n][0], fl[n][1] = float(pts[0, 0]), float(pts[0, 1])                # where it is at the first frame
             if zz is not None:
                 fl[n][2] = float(pts[0, 2])
             if np.abs(pts - pts[0]).max() < 1e-3:
                 continue
-            keep = [i for i in range(len(fs_)) if i in (0, len(fs_) - 1) or np.abs(pts[i] - pts[i - 1]).max() > 2e-4
-                    or np.abs(pts[i + 1] - pts[i]).max() > 2e-4]
+            changed = np.abs(np.diff(pts, axis=0)).max(axis=1) > 2e-4
+            keep = np.flatnonzero(np.r_[True, changed] | np.r_[changed, True])
             # keys [frame, x, y] or, with the bumps, [frame, x, y, z] (baku_render.js keys the height too)
             ball_tracks[str(n)] = [[fs_[i]] + [round(float(v), 4) for v in pts[i]] for i in keep]
-        fuel_truth = dict(source_frames=np.array(src), xy=np.stack([xy[at(f), :n_fl] for f in src]),
-                          present=np.stack([present[at(f), :n_fl] for f in src]))
+        fuel_truth = dict(source_frames=np.array(src), xy=xy[shown, :n_fl], present=present[shown, :n_fl])
         if zz is not None:                                # the height of each ball's centre (on a bump: above it)
-            fuel_truth["z"] = np.stack([zz[at(f), :n_fl] for f in src])
+            fuel_truth["z"] = zz[shown, :n_fl]
         print(f"fuel: {len(fl)} on the floor at the start, {int((~present[at(max(src)), :n_fl]).sum())} collected by the last frame "
               f"({collected}), {len(ball_tracks)} balls move in these frames")
         if zz is not None:
@@ -1013,14 +1015,15 @@ def main():
                            outer=m["outer"], top=m["top"], bumper_uv=b.tolist(),
                            box_amodal=[float(uv[:, 0].min()), float(uv[:, 1].min()), float(uv[:, 0].max()), float(uv[:, 1].max())]))
         bs = []
-        for j in flights:
-            cur = fl_at[j](f)
-            if cur:
+        active = [(j, cur) for j in flights if (cur := fl_at[j](f))]
+        if active:
+            pixels = SC.project(cam, [cur[0] for _, cur in active], pointwise=True)
+            for (j, cur), pixel in zip(active, pixels):
                 if scoring is not None:               # the ball's own record is in 'launches', under the same flight number
                     bs.append(dict(flight=j, xyz=[round(v, 4) for v in cur[0]], state=cur[1],
-                                   uv=[round(float(v), 2) for v in SC.project(cam, [cur[0]])[0]], slot=fl_info[j].get("slot")))
+                                   uv=[round(float(v), 2) for v in pixel], slot=fl_info[j].get("slot")))
                 else:
-                    bs.append(dict(flight=j, xyz=cur[0], state=cur[1], uv=SC.project(cam, [cur[0]])[0].tolist(), **fl_info[j]))
+                    bs.append(dict(flight=j, xyz=cur[0], state=cur[1], uv=pixel.tolist(), **fl_info[j]))
         frames.append(dict(source_frame=f, blender_frame=s, t=(f - meta["events"]["match_start"]) / fps, robots=rs, flight_balls=bs))
     truth = dict(match=a.match, fps=fps, camera=cam, teams={s: robots[s]["team"] for s in robots}, contact=contact,
                  note="positions from the real match's tracks, moved where needed so robots touch but do not overlap each other "

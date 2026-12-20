@@ -4,7 +4,7 @@
 # EXTRA (unset: none): more params as JSON members, added after the recipe's (a later member wins), e.g.
 #   EXTRA='"open":"/root/blender/jobs/<job>/scene.blend"' to open a saved scene instead of building it
 cd /root/blender; export BAKU_GPU=1
-BA=/root/blender/baku/current/bin/ba; J=/root/blender/jobs/$1; TAG=$2
+BA=${BAKU_BIN:-/root/blender/baku/current/bin/ba}; J=/root/blender/jobs/$1; TAG=$2
 X=${EXTRA:+,$EXTRA}
 P="{\"job_dir\":\"$J\",\"engine\":\"CYCLES\",\"samples\":8,\"device\":\"GPU\",\"exposure\":-5,\"cycles\":{\"denoising_use_gpu\":true},\"percentage\":67,\"save\":false,\"order\":\"sequence\",\"cad_twin\":true,\"cad_split\":true,\"id_engine\":\"BLENDER_WORKBENCH\",\"tag\":\"$TAG\",\"frame_range\":[$3,$4]$X}"
 rm -rf $J/render_$TAG $J/render_$TAG.done

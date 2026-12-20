@@ -1,6 +1,7 @@
 #!/bin/bash
 # Remote companion to run_part.sh. Start only new tags, sample the GPU and keep wall time.
 # cd /root/blender && bash realism_range.sh job prefix lo hi parts
+# Set BAKU_VERSION=0.7.5 for the side-by-side installation. Leave current on 0.5.1.
 set -euo pipefail
 cd /root/blender
 job=$1; tag=$2; lo=$3; hi=$4; parts=$5
@@ -16,7 +17,7 @@ for ((k=0; k<parts; k++)); do
   test ! -e "logs/run_$tag$k.json"
 done
 avail=$(df -Pk . | tail -1 | awk '{print $4}')
-(( avail > 5000000 + (hi - lo)*3100 ))
+(( avail > 5000000 + (hi - lo)*5500 ))
 export CUDA_MPS_PIPE_DIRECTORY=/tmp/nvidia-mps CUDA_MPS_LOG_DIRECTORY=/tmp/nvidia-mps-log
 mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
 nvidia-cuda-mps-control -d
@@ -26,11 +27,26 @@ slots() {
   baku/current/bin/ba --session cfgrealism config.set --gpu_slots "$1" --persist true >/dev/null
   baku/current/bin/ba --session cfgrealism session.shutdown >/dev/null
 }
-if (( parts>4 )); then
-  trap 'echo quit | nvidia-cuda-mps-control; slots 4' EXIT
-  slots "$parts"
+if [[ ${BAKU_VERSION:-0.5.1} == 0.7.5 ]]; then
+  export BAKU_BIN=$PWD/baku/versions/0.7.5/bin/ba
+  test -x "$BAKU_BIN"
+  # Slots govern admission. A smaller resident limit also evicts workers
+  # between passes. Use one private file per run, never persist this version.
+  export BAKU_CONFIG=$PWD/$base.baku.json
+  reserve=0
+  if (( parts>5 )); then reserve=1200; fi
+  (set -C; printf '{"gpu_slots":%d,"max_gpu_sessions":%d,"gpu_min_free_mib":%d}\n' \
+    "$parts" "$parts" "$reserve" > "$BAKU_CONFIG")
+  extra='"seq_via":"baku","native_optix":true'
+else
+  [[ ${BAKU_VERSION:-0.5.1} == 0.5.1 ]]
+  if (( parts>4 )); then
+    trap 'echo quit | nvidia-cuda-mps-control; slots 4' EXIT
+    slots "$parts"
+  fi
+  extra='"require_optix":true'
 fi
-extra='"require_optix":true,"vis_tick":true,"open":"/root/blender/jobs/'$job'/scene.blend"'
+extra=$extra',"vis_tick":true,"open":"/root/blender/jobs/'$job'/scene.blend"'
 date +%s.%N > "$base.wall"
 for ((k=0; k<parts; k++)); do
   a=$(( lo+(hi-lo)*k/parts ))
