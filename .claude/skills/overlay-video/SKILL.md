@@ -13,7 +13,7 @@ it is. It needs numpy, Pillow and ffmpeg only. Background and results are in `ex
 ## Rules
 
 - **The Mac does not decode whole match videos** (16 GB of memory). Single frames (`--stills`) are fine on the Mac;
-  whole videos are drawn on the home PC's processor, about a minute a match.
+  whole videos are drawn on the home PC's processor, about 40 s a match.
 - **The home PC is shared.** Before starting anything there, check that no game is running and read the result before
   starting. The main session's agents take turns through the lock folder `/home/deck/frc-cmp-lock`: wait while it is
   held, never remove someone else's lock. `pc/overlay_lock_batch.sh` does the waiting, taking and releasing.
@@ -25,6 +25,24 @@ it is. It needs numpy, Pillow and ffmpeg only. Background and results are in `ex
   videos are stale: redraw, and say which export each video used.
 - The marks repeat the pipeline's labels, right or wrong. A wrong label seen in the video is a pipeline finding to
   report, not something to correct in the drawing.
+
+## Encoder and speed (from 20 December 2026, experiment 77)
+
+- **HEVC by default** (`--encoder auto`, the owner's choice): `libx265` superfast CRF 26 on the PC, Apple's hardware
+  `hevc_videotoolbox` `-q:v 46` on a Mac; tagged `hvc1` (Safari plays HEVC in mp4 only with that tag) and
+  `+faststart`. Aimed at about the broadcast's own bit rate (owner, 20 December: "mimic closer to the quality we get
+  from YouTube"): qualification 96 is 75 MB from the PC (2.8 Mbit/s; the source is 2.66 Mbit/s), 94 MB from the Mac,
+  where the H.264 files of before were 123-125 MB. Labels checked readable on the worst frames by a Claude agent.
+  Played in Safari 27.2 and Chrome 156 on the Mac; phones, Firefox and Windows not checked.
+- `--encoder libx264` writes the H.264 file of before, byte for byte. `--quality` (CRF, or `-q:v` on the Mac),
+  `--preset` and `--threads` override the defaults. `h264_vaapi` uses the PC's GPU: only while holding the GPU lock.
+  `hevc_vaapi` is not offered: on the PC's GPU its files decode to broken pictures.
+- Painting, decoding and encoding run at the same time; every painted frame is the same as before. About 38 s a
+  match on the PC (was about 70 s).
+- Batch scripts: `ENCODER=`, `QUALITY=`, `PRESET=`, `JOBS=` (matches at once, default 1) and `THREADS=` in the
+  environment pass through to `data_overlay.py`.
+- `render.py`'s review video: `FRC_RENDER_ENCODER` (default auto: `libx265` superfast CRF 24 with 4 threads, or
+  `hevc_videotoolbox`), `FRC_RENDER_QUALITY`; `libx264` gives the old file.
 
 ## What is drawn
 
@@ -135,7 +153,7 @@ ssh steammachine 'systemd-run --user --collect --unit=synth-overlay ~/frc-synth/
     "<event video folder on the NAS>" <output folder under synthetic_20261212> <file tag> <match> <match> ...'
 ```
 
-For each match it writes `<tag>_<match>_1080p.mp4` (105 to 132 MB), copies it to
+For each match it writes `<tag>_<match>_1080p.mp4` (HEVC, about 75 MB; H.264 105 to 132 MB with `ENCODER=libx264`), copies it to
 `FRC Match Tracker Data/synthetic_20261212/<output folder>/` on the NAS, compares md5 and removes the PC's copy. Progress is in `~/frc-synth/overlay/batch.log` and `lock.log`. One match by
 hand:
 
