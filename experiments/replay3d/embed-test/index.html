@@ -605,8 +605,10 @@ async function dnpSuite() {
 }
 // Name states (frames.json tracks[slot].id_state; the Ontario championship matches have them): the floating labels
 // and the card header follow how sure the software is of each robot's name, as the site's 2D map does. The test match
-// 2026oncmp2_qm75 at frame 1110 (37 s of video): R1 and B2 probable, B3 unknown, R2 / R3 / B1 confirmed (smoothed as the
-// replay shows them). Then a match whose export has no name states (2026onwat_qm27 from its site files): as before.
+// is 2026oncmp2_qm75; the frame tested is found in its own files, so a re-export of the match does not break the
+// checks: the middle of the first stretch where every robot's state has not changed for a second either side (so the
+// replay's half-second smoothing leaves it alone) and the six robots show all three states (confirmed, probable,
+// unknown). Then a match whose export has no name states (2026onwat_qm27 from its site files): as before.
 // The fake player owns the time (host clock): handle.seek and the player both take seconds from the match start.
 async function namesSuite() {
   const SL = ["R1", "R2", "R3", "B1", "B2", "B3"];
@@ -639,20 +641,35 @@ async function namesSuite() {
     const R = shadowOf(x.h);
     check("names (qm75): status.names true, the About panel's names item shown", x.h.status.names === true && !R.querySelector(".aboutNames").hidden,
       `status.names ${x.h.status.names}, item hidden ${R.querySelector(".aboutNames").hidden}`);
-    await seekFrame(x, 1110);
-    const dn = x.h.debugNames();
-    check("names (qm75, frame 1110): B3 unknown, its label the slot \"B3\", no team number", dn.B3.state === "U" && dn.B3.text === "B3", fmt(dn));
-    check("names (qm75, frame 1110): the bumper on the model reads the slot for the unknown B3, the team number for the others",
-      dn.B3.bumper === "B3" && ["R1", "R2", "R3", "B1", "B2"].every((s) => dn[s].bumper === team(x, s)), SL.map((s) => `${s} ${dn[s].bumper}`).join(", "));
-    check("names (qm75, frame 1110): R1 and B2 probable, labelled with their team numbers", dn.R1.state === "P" && dn.R1.text === team(x, "R1") && dn.B2.state === "P" && dn.B2.text === team(x, "B2"), fmt(dn));
-    check("names (qm75, frame 1110): B1, R2 and R3 confirmed, labelled with their team numbers", ["B1", "R2", "R3"].every((s) => dn[s].state === "C" && dn[s].text === team(x, s)), fmt(dn));
-    x.h.select("B3"); await frames(3);
-    const ct = R.querySelector(".cTeam"), b3 = [ct.textContent, ct.classList.contains("unk"), getComputedStyle(ct).color];
-    x.h.select("R1"); await frames(3);
-    const r1 = [ct.textContent, ct.classList.contains("unk"), getComputedStyle(ct).color];
-    x.h.select(null); await frames();
-    check("names (qm75, frame 1110): the card header follows the label: \"B3\" in grey for B3, the team number for R1", b3[0] === "B3" && b3[1] && r1[0] === team(x, "R1") && !r1[1] && b3[2] !== r1[2],
-      `B3: "${b3[0]}" unk ${b3[1]} ${b3[2]}; R1: "${r1[0]}" unk ${r1[1]} ${r1[2]}`);
+    // the frame to test: an index into id_state (frame tracks_f0 + index)
+    const ids = SL.map((s) => x.fr.tracks[s] && x.fr.tracks[s].id_state), w = Math.round(x.fr.fps);
+    let i0 = -1, i1 = -1;
+    if (ids.every((q) => typeof q === "string" && q.length === ids[0].length)) for (let i = w; i < ids[0].length - w; i++) {
+      const set = new Set();
+      let ok = true;
+      for (const q of ids) { const c = q[i]; if (c !== "C" && c !== "P" && c !== "U") { ok = false; break; } for (let k = i - w; k <= i + w; k++) if (q[k] !== c) { ok = false; break; } if (!ok) break; set.add(c); }
+      if (ok && set.size === 3) { if (i0 < 0) i0 = i; i1 = i; } else if (i0 >= 0) break;
+    }
+    if (i0 < 0) check("names (qm75): a frame where all three name states show, each steady for a second either side, is found to test", false, "none found");
+    else {
+      const i = (i0 + i1) >> 1, f = x.fr.tracks_f0 + i, want = {}, by = { C: [], P: [], U: [] };
+      SL.forEach((s, k) => { want[s] = ids[k][i]; by[want[s]].push(s); });
+      log(`names (qm75): testing frame ${f} (steady stretch of frames ${x.fr.tracks_f0 + i0} to ${x.fr.tracks_f0 + i1}): confirmed ${by.C.join(" ")}, probable ${by.P.join(" ")}, unknown ${by.U.join(" ")}`);
+      await seekFrame(x, f);
+      const dn = x.h.debugNames(), U = by.U[0], K = by.C[0];
+      check(`names (qm75, frame ${f}): unknown ${by.U.join(", ")}: the label is the slot, no team number`, by.U.every((s) => dn[s].state === "U" && dn[s].text === s), fmt(dn));
+      check(`names (qm75, frame ${f}): the bumper on the model reads the slot for the unknown, the team number for the others`,
+        SL.every((s) => dn[s].bumper === (want[s] === "U" ? s : team(x, s))), SL.map((s) => `${s} ${dn[s].bumper}`).join(", "));
+      check(`names (qm75, frame ${f}): probable ${by.P.join(", ")}: labelled with the team number`, by.P.every((s) => dn[s].state === "P" && dn[s].text === team(x, s)), fmt(dn));
+      check(`names (qm75, frame ${f}): confirmed ${by.C.join(", ")}: labelled with the team number`, by.C.every((s) => dn[s].state === "C" && dn[s].text === team(x, s)), fmt(dn));
+      x.h.select(U); await frames(3);
+      const ct = R.querySelector(".cTeam"), cu = [ct.textContent, ct.classList.contains("unk"), getComputedStyle(ct).color];
+      x.h.select(K); await frames(3);
+      const ck = [ct.textContent, ct.classList.contains("unk"), getComputedStyle(ct).color];
+      x.h.select(null); await frames();
+      check(`names (qm75, frame ${f}): the card header follows the label: "${U}" in grey for ${U}, the team number for ${K}`, cu[0] === U && cu[1] && ck[0] === team(x, K) && !ck[1] && cu[2] !== ck[2],
+        `${U}: "${cu[0]}" unk ${cu[1]} ${cu[2]}; ${K}: "${ck[0]}" unk ${ck[1]} ${ck[2]}`);
+    }
   }
   x = await mountSite("2026onwat_qm27");
   if (x) {
@@ -664,9 +681,7 @@ async function namesSuite() {
   player.t = keepT; player.playing = keepPlaying;
 }
 // Robots not seen (replay.js, sim.js markNotSeen): a robot is not seen for the whole of a run of estimated (status "c")
-// frames longer than round(fps) frames, and drawn as a ghost held at its last seen position. 2026oncmp2_qm96 (30 fps):
-// R3 (team 610) has a 267-frame run, absolute frames 480-746 (last seen at 479); at 545 it is 2.2 s since it was
-// detected, at 575 3.2 s. R1 is detected at 545. B3 is in a 10-frame run (540-549) at 545: estimated, not "not seen".
+// frames longer than round(fps) frames, and drawn as a ghost held at its last seen position. Tested on 2026oncmp2_qm96.
 // First mounted with our score bar shown (the full card, with its Position line), then as the site mounts it (the
 // one-line card, no Position line). The fake player owns the time, as in namesSuite.
 // Not seen, estimated, seen in an alliance camera. The cases are found in the match's own files by this page's own

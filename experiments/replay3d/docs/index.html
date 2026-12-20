@@ -886,7 +886,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
 
   <h3>Embed test</h3>
   <p><code>embed-test/index.html</code> is a deliberately hostile host page. It has global rules on every element, button and select, a rule aimed at the replay's own class, a fixed-size container in a tall scrolling page, and transport controls outside the replay. It offers 345 x 194, 690 x 388 (the same shape at twice the size), 345 x 280, 375 x 280, 320 x 200, 390 x 844, 844 x 390, 900 x 500 and 1280 x 720 stages, besides phone and wide ones. A match menu offers qm27 as site files or the compact file, a match with no tracks, the largest frames.json and a match from a further event (2026onnob qm34). The URL takes <code>t=</code> (start time), <code>cam=</code> (a camera id) and <code>run=sight</code>, which runs only the driver-station checks. In its site mode, with the team chips, camera menu and labels button shown only in full screen, a page-side camera select and labels checkbox are kept in step through <code>onCamera</code> and <code>onLabels</code>, and a fake player seeks the replay every frame under the host clock and logs the requests it receives. It also exercises mount and destroy cycles, two instances at once and a forced fallback full screen. Ten mount and destroy cycles, three times over, showed no WebGL context warnings and no heap growth.</p>
-  <p>Its self-test runs 88 checks on today's site files (89 on files that say where a robot was seen in an alliance camera), none failing. They cover:</p>
+  <p>Its self-test runs 89 checks on today's site files, none failing (88 where the test match's files do not say where a robot was seen in an alliance camera). They cover:</p>
   <ul class="small">
     <li>the computed touch-action in every mode, and synthetic touch pointer events, including cancels mid-gesture;</li>
     <li>that handle calls echo no callbacks, the host-clock requests, the scrub settling and the cost of <code>seek()</code>;</li>
@@ -894,7 +894,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
     <li>host <code>select()</code> with the chips hidden, the card's close button, and Follow robot;</li>
     <li>the camera and labels callbacks;</li>
     <li>a team that did not play, from a copy of the test match made in memory with one slot marked: the status, the DNP chip, that selecting the slot from the host, by its number key or by its chip selects nothing, the camera-menu label and the About text; and an unmarked match reporting no such slot;</li>
-    <li>name states, on 2026oncmp2 qm75 at frame 1110: <code>status.names</code>, the unknown B3 labelled "B3" on its label and its bumper, the probable and confirmed robots labelled with their team numbers, and the card header following the label; and a match without name states drawn as before;</li>
+    <li>name states, on 2026oncmp2 qm75 at a frame found in its own files, where all three states show and each has been steady for a second either side: <code>status.names</code>, the unknown robot labelled with its slot on its label and its bumper, the probable and confirmed robots labelled with their team numbers, and the card header following the label; and a match without name states drawn as before;</li>
     <li>robots not seen, on 2026oncmp2 qm96: R3 not seen at frame 545 for over 1 s and drawn at the same spot at 545, 575 and its last seen frame (479), R1 seen there, B3 in a 10-frame gap read as estimated, the card's "not seen 2.2 s" and dash, and the one-line card's speed place;</li>
     <li>the driver-station views: the sight check above at five box shapes from all six stations, the wide lens on a station view, the same lens with no jump after a drag, the lens following a change of box shape, and the usual lens back on another preset or Follow.</li>
   </ul>
@@ -930,7 +930,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
         <tr><td>Site files converted in the browser, first mount</td><td class="num">12 to 27 ms; 31 ms for the largest frames.json (2.1 MB)</td><td>timing</td></tr>
         <tr><td>Browser conversion vs build_data.py output</td><td class="num">deep-equal for 727 of 727 matches</td><td>test</td></tr>
         <tr><td>Mount and destroy cycles (browser)</td><td class="num">10 cycles x 3: no WebGL context warnings, no heap growth</td><td>test</td></tr>
-        <tr><td>Embed self-test (browser, synthetic input)</td><td class="num">88 checks (89 with alliance-camera data), 0 failing</td><td>test</td></tr>
+        <tr><td>Embed self-test (browser, synthetic input)</td><td class="num">89 checks (88 without alliance-camera data), 0 failing</td><td>test</td></tr>
         <tr><td>Driver-station sight check (browser): far-corner boxes partly in frame and not fully hidden</td><td class="num">6 stations x 5 box shapes, 0 failing</td><td>test</td></tr>
         <tr><td>Host-clock seek() cost (Chrome, 200,000 calls)</td><td class="num">about 0.02 µs per call</td><td>timing</td></tr>
       </tbody>
