@@ -69,12 +69,32 @@ given to no robot (dashed). In comparison mode a robot not seen on a side has no
 paired or counted as named differently. It needs only status, so it applies to every export. --draw-unseen draws every
 robot as before.
 
+Alliance cameras (20 December): exports whose tracker also used the two alliance camera pictures (the views under the
+field picture; frames.json tracks[slot].pos_state, one character a frame like status: d field detection, v seen only
+in an alliance camera, c estimated, - none; pos_view r / b and pos_vbox [x0, y0, x1, y1] in video pixels, one each per
+"v" in frame order; docs/pipeline.md, "Alliance views in the site data"). Where a slot's pos_state is as long as its
+status, the not-seen rule runs over pos_state in place of status, as render.py's not_seen_mask(pos_coasted(...)) and
+the site's stateAt do: only "c" is estimated, so a "v" frame breaks a gap, and "not seen N s" counts from the last "d"
+or "v" frame. A "v" robot is drawn as seen: a solid box in its alliance colour round pos_vbox, in the alliance camera
+picture (scaled from meta.alliance_views.vbox_frame to the drawing), its label (name certainty as for any robot) and
+speed above that box, and a violet "alliance cam" chip after the label; no dot on the field picture. Its SHOOTING or
+PASSING frame goes round that box; its launches keep their shooter, the launch line stays where the field picture saw
+the ball. Trails leave out "v" points (no segment to or from one). The --table cell's last line reads "N hub launches"
+with "alliance cam" on its right. In comparison mode the same for whichever export's geometry is drawn, and "v" frames
+are field positions like any other for the pairing. A key line is added top left; no label is put on that (taller)
+box, and labels may also go to the side of the spots above and below a box (place_label, as in comparison mode). A
+line is added to the comparison panel. Estimated frames next to "v" frames stay dashed boxes at the robot's
+spot on the field picture. Where pos_view or pos_vbox is out of step with pos_state, the "v" frames still count as
+seen but are drawn as estimated (dashed, at the field spot), with no camera box. Exports without pos_state, or
+--no-views, are drawn exactly as before.
+
 Needs only numpy and Pillow, and ffmpeg for video, so it runs on a rented machine as it is:
 
   data_overlay.py --data <folder with frames.json, meta.json> --video <match.mp4> --stills 620,2100,3560 --out <folder>
   data_overlay.py --data <folder> --video <match.mp4> --out-video overlay.mp4 [--small overlay_720p.mp4]
   data_overlay.py ... --no-certainty                  (names drawn as before even where the export grades them)
   data_overlay.py ... --draw-unseen                   (robots drawn at the estimated spot however long unseen)
+  data_overlay.py ... --no-views                      (pos_state, pos_view, pos_vbox ignored: as before 20 December)
   data_overlay.py --data <bumper export> --compare <visual export> --differences differences.csv --launches \
       --video <match.mp4> --out-video compare.mp4                  (or --stills 2600,3250 --out <folder>: JPEG)
 
@@ -110,6 +130,8 @@ UNSEEN_S = 1.0                  # a gap (run of "c") longer than this: the robot
 NAME_RANK = {"C": 0, "P": 1, "U": 2}
 NAME_DARK = (28, 29, 32)        # fill of probable and unknown labels (render.py's NAME_DARK)
 NAME_GREY = (160, 168, 172)     # border and text of unknown labels (render.py's NAME_GREY)
+CAM = (150, 100, 255)           # the chip of a robot seen only in an alliance camera picture ("v" in pos_state)
+CAM_WORD = "alliance cam"
 HERE = Path(__file__).resolve().parent
 
 
@@ -177,7 +199,7 @@ def smooth_states(s: str, min_run: int) -> str:
 
 class Match:
     def __init__(self, folder: Path, smooth: bool = True, corrected: Path | None = None, certainty: bool = True,
-                 hide_unseen: bool = True):
+                 hide_unseen: bool = True, views: bool = True):
         self.fr = json.loads((folder / "frames.json").read_text())
         self.meta = json.loads((folder / "meta.json").read_text())
         self.corrected = self._take_corrected(corrected) if corrected else None
@@ -185,6 +207,7 @@ class Match:
         self.n = int(self.fr["frames"])
         self.fps = float(self.fr["fps"])
         self.robots = {s: self.meta["robots"][s] for s in SLOTS if s in self.meta.get("robots", {})}
+        self.pos, self.vbox = self._views() if views else ({}, {})     # alliance cameras: none without pos_state
         fields = self.fr["launches"]["fields"]
         self.launches = [dict(zip(fields, r)) for r in self.fr["launches"]["rows"]]
         self.launches.sort(key=lambda r: r["launch_frame"])
@@ -199,10 +222,37 @@ class Match:
         self.box = {s: self._smooth_boxes(s) for s in self.robots} if smooth else {}
         self.names = self._name_states() if certainty else None
 
+    def _views(self):
+        """The alliance cameras' fields of each slot (as the site's posFields): pos_state where it is a string as long
+        as status (else the slot is drawn from status, as before), and per "v" frame (index frame - f0) its camera and
+        box, (view, [x0, y0, x1, y1]) scaled to the drawing, only where pos_view and pos_vbox have one entry per "v"."""
+        pos, vbox = {}, {}
+        vf = (self.meta.get("alliance_views") or {}).get("vbox_frame") or [W, H]
+        sx, sy = W / float(vf[0]), H / float(vf[1])
+        for s in SLOTS:
+            t = self.fr["tracks"].get(s) or {}
+            ps, st = t.get("pos_state"), t.get("status") or ""
+            if not isinstance(ps, str) or len(ps) != len(st):
+                continue
+            pos[s] = ps
+            idx = [i for i, ch in enumerate(ps) if ch == "v"]
+            pv, pb = t.get("pos_view"), t.get("pos_vbox")
+            if isinstance(pv, str) and isinstance(pb, list) and len(pv) == len(pb) == len(idx):
+                vbox[s] = {i: (pv[k], [pb[k][0] * sx, pb[k][1] * sy, pb[k][2] * sx, pb[k][3] * sy])
+                           for k, i in enumerate(idx)}
+        return pos, vbox
+
+    def in_view(self, slot, frame) -> bool:
+        """Seen only in an alliance camera at this frame ("v" in pos_state)."""
+        p = self.pos.get(slot)
+        i = frame - self.f0
+        return p is not None and 0 <= i < len(p) and p[i] == "v"
+
     def _coast_runs(self, slot):
         """Per track frame, two arrays: the place in the current unbroken run of "c" (estimated, carried over a gap;
-        1 on the run's first frame, 0 where the status is not "c"), and that whole run's length (0 where not "c")."""
-        st = (self.fr["tracks"].get(slot) or {}).get("status") or ""
+        1 on the run's first frame, 0 where the status is not "c"), and that whole run's length (0 where not "c").
+        Over pos_state where the slot has it (a "v" frame breaks a run), else over status."""
+        st = self.pos.get(slot) or (self.fr["tracks"].get(slot) or {}).get("status") or ""
         pos, run, k = np.zeros(len(st), int), np.zeros(len(st), int), 0
         for i, ch in enumerate(st):
             k = k + 1 if ch == "c" else 0
@@ -336,7 +386,12 @@ class Match:
         if sm is not None:
             o = sm[:, i]
             box = [t["u"][i] + o[0], t["v"][i] + o[1], t["u"][i] + o[2], t["v"][i] + o[3]]
-        return dict(u=t["u"][i], v=t["v"][i], box=box, sp=t["sp"][i], seen=t["status"][i] == "d" and t["b0"][i] is not None)
+        out = dict(u=t["u"][i], v=t["v"][i], box=box, sp=t["sp"][i],
+                   seen=t["status"][i] == "d" and t["b0"][i] is not None)
+        vb = (self.vbox.get(slot) or {}).get(i)
+        if vb:                                    # seen only in an alliance camera: seen, its box in that picture
+            out.update(box=list(vb[1]), seen=True, view=vb[0])
+        return out
 
     def period(self, frame):
         e = self.ev
@@ -423,6 +478,8 @@ def draw_trail(d, m: Match, s: str, frame: int) -> None:
     pts = [(k, m.track(s, k)) for k in range(first, frame + 1)]
     pts = [(k, (p["u"], p["v"])) for k, p in pts if p]
     for (ka, a), (kb, b) in zip(pts, pts[1:]):
+        if m.pos and (m.in_view(s, ka) or m.in_view(s, kb)):    # no segment to or from an alliance-camera point
+            continue
         d.line((*a, *b), fill=c + (int(40 + 170 * (kb - (frame - TRAIL)) / TRAIL),), width=3)
 
 
@@ -457,13 +514,36 @@ def draw_launch_lines(d, m: Match, frame: int, F: dict, launches: bool) -> None:
                       pad=(4, 2), anchor="mb")
 
 
+def label_tail(d, x: float, by: float, kind, view, F: dict) -> None:
+    """The chips after a robot's label: SHOOTING / PASSING / LAUNCHING while it launches, then "alliance cam" while it
+    is seen only in an alliance camera."""
+    if kind:
+        chip(d, (x, by), KWORD[kind], F["small"], KCOL[kind] + (245,), ink=(0, 0, 0), pad=(6, 5))
+        x += d.textlength(KWORD[kind], font=F["small"]) + 14
+    if view:
+        chip(d, (x, by), CAM_WORD, F["small"], CAM + (245,), ink=(255, 255, 255), pad=(6, 5))
+
+
 def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False, table: bool = False) -> None:
     d = ImageDraw.Draw(img, "RGBA")
     # ---- trails, then launches, then boxes and labels on top
     for s in m.robots:
         draw_trail(d, m, s, frame)
     draw_launch_lines(d, m, frame, F, launches)
-    placed, later = [], []
+    # the top-left box's size (drawn at the end)
+    lost = [m.label(s, frame)[0] for s in m.robots if m.track(s, frame) is None] if m.f0 <= frame < m.f0 + len(
+        m.fr["tracks"][next(iter(m.robots))]["u"]) else []
+    gone = [f"{m.label(s, frame)[0]} {m.coasting(s, frame) / m.fps:.0f} s" for s in m.robots
+            if m.track(s, frame) is not None and m.unseen(s, frame)]
+    dy = 17 if m.coast is not None else 0       # a line for the not-seen rule under the box key
+    y_cam = 64 + dy if m.vbox else None         # and one for the alliance cameras' boxes, if the export has them
+    dy += 17 if m.vbox else 0
+    y_lost = (82 if launches else 65) + dy
+    y_key, y_lost = (y_lost, y_lost + 22) if m.names else (None, y_lost)     # the key to the name labels, if graded
+    lines = (["no position: " + ", ".join(lost)] if lost else []) + (["not seen: " + ", ".join(gone)] if gone else [])
+    key_box = (6, 6, 388, y_lost + (21 * len(lines) if lines else 1))
+    # with alliance-camera boxes (a taller key box) no label is put on the key box; else as before
+    placed, later = ([key_box] if m.vbox else []), []
     order = sorted(((m.track(s, frame), s) for s in m.robots), key=lambda q: (q[0] is None, q[0]["v"] if q[0] else 0))
     for t, s in order:
         r = m.robots[s]
@@ -482,37 +562,45 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
             d.rectangle((x0, y0, x1, y1), outline=c + (255,), width=3)
         else:
             dashed_box(d, (x0, y0, x1, y1), c + (230,), 3)
-        d.ellipse((t["u"] - 5, t["v"] - 5, t["u"] + 5, t["v"] + 5), fill=c + (255,), outline=(255, 255, 255, 255), width=2)
+        view = t.get("view")                      # seen only in an alliance camera: no dot on the field picture
+        if not view:
+            d.ellipse((t["u"] - 5, t["v"] - 5, t["u"] + 5, t["v"] + 5), fill=c + (255,), outline=(255, 255, 255, 255),
+                      width=2)
         sp = "" if t["sp"] is None else f"{t['sp'] * FT:.0f} ft/s"
         lab, st = m.label(s, frame)
         text = f"{lab}  {sp}".strip()
         lw = d.textlength(text, font=F["label"]) + 12
         tw = lw + (d.textlength(KWORD[kind], font=F["small"]) + 14 if kind else 0)
+        tw += d.textlength(CAM_WORD, font=F["small"]) + 14 if view else 0
         cx = (x0 + x1) / 2
         up = 11 if kind else 5
-        spots = [y0 - up, y1 + up + 29] + [y0 - 5 - 30 * k for k in range(1, 5)]      # above, below, then further up
-        lx = min(max(2, cx - tw / 2), W - tw - 2)
-        for k, by in enumerate(spots):            # a label that would sit on another goes to the next free spot
-            box = (lx, by - 28, lx + tw, by)
-            if by - 28 >= 2 and not any(box[0] < q[2] and q[0] < box[2] and box[1] < q[3] and q[1] < box[3] for q in placed):
-                break
-        tie = (cx, by, cx, y0) if k > 1 else None  # moved away from its box: tie it back with a line
+        if m.vbox:                                # with alliance cameras (a taller key box): the spots of place_label,
+            lx, by, moved, _ = place_label(placed, (x0, y0, x1, y1), tw, up)    # which also tries them sideways
+            above = by <= y0
+            tie = (lx + lw / 2, by if above else by - 26, cx, y0 if above else y1) if moved else None
+        else:
+            spots = [y0 - up, y1 + up + 29] + [y0 - 5 - 30 * k for k in range(1, 5)]  # above, below, then further up
+            lx = min(max(2, cx - tw / 2), W - tw - 2)
+            for k, by in enumerate(spots):        # a label that would sit on another goes to the next free spot
+                box = (lx, by - 28, lx + tw, by)
+                if by - 28 >= 2 and not any(box[0] < q[2] and q[0] < box[2] and box[1] < q[3] and q[1] < box[3]
+                                            for q in placed):
+                    break
+            tie = (cx, by, cx, y0) if k > 1 else None  # moved away from its box: tie it back with a line
+            placed.append(box)
         if m.names:                               # graded names: every label after every box (below), so no box or
-            later.append((tie, c, lx, by, text, st, kind, lw))     # frame covers a dark probable or unknown label
+            later.append((tie, c, lx, by, text, st, kind, lw, view))   # frame covers a dark probable or unknown label
         else:                                     # as before: each label straight after its own box
             if tie:
                 d.line(tie, fill=c + (255,), width=2)
             name_chip(d, (lx, by), text, F["label"], c, st)
-            if kind:
-                chip(d, (lx + lw + 2, by), KWORD[kind], F["small"], KCOL[kind] + (245,), ink=(0, 0, 0), pad=(6, 5))
-        placed.append(box)
+            label_tail(d, lx + lw + 2, by, kind, view, F)
     for tie, c, *_ in later:
         if tie:
             d.line(tie, fill=c + (255,), width=2)
-    for tie, c, lx, by, text, st, kind, lw in later:
+    for tie, c, lx, by, text, st, kind, lw, view in later:
         name_chip(d, (lx, by), text, F["label"], c, st)
-        if kind:
-            chip(d, (lx + lw + 2, by), KWORD[kind], F["small"], KCOL[kind] + (245,), ink=(0, 0, 0), pad=(6, 5))
+        label_tail(d, lx + lw + 2, by, kind, view, F)
     # ---- the table under the field view: [alliance][robot][robot][robot] for red, then for blue
     for side, (al, x_lo, x_hi) in enumerate((("red", 0, 956), ("blue", 964, W)) if table else ()):
         slots = [s for s in m.robots if m.robots[s]["alliance"] == al]
@@ -547,25 +635,24 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
             if m.unseen(key, frame):              # in place of the launches line while the robot is not seen
                 d.text((x + 12, STRIP_Y + 66), f"not seen {m.coasting(key, frame) / m.fps:.0f} s", font=F["fine"],
                        fill=(255, 221, 0, 255))
+            elif m.in_view(key, frame):           # seen, but only in an alliance camera (the line shortened to fit)
+                d.text((x + 12, STRIP_Y + 66), f"{n_l} hub launches", font=F["fine"], fill=(160, 168, 180, 255))
+                d.text((x + cw - 12, STRIP_Y + 66), CAM_WORD, font=F["fine"], fill=CAM + (255,), anchor="ra")
             else:
                 d.text((x + 12, STRIP_Y + 66), f"{n_l} hub launches seen", font=F["fine"], fill=(160, 168, 180, 255))
     # ---- what this is, top left
     t = (frame - m.ev.get("match_start", 0)) / m.fps
-    lost = [m.label(s, frame)[0] for s in m.robots if m.track(s, frame) is None] if m.f0 <= frame < m.f0 + len(
-        m.fr["tracks"][next(iter(m.robots))]["u"]) else []
-    gone = [f"{m.label(s, frame)[0]} {m.coasting(s, frame) / m.fps:.0f} s" for s in m.robots
-            if m.track(s, frame) is not None and m.unseen(s, frame)]
-    dy = 17 if m.coast is not None else 0       # a line for the not-seen rule under the box key
-    y_lost = (82 if launches else 65) + dy
-    y_key, y_lost = (y_lost, y_lost + 22) if m.names else (None, y_lost)     # the key to the name labels, if graded
-    lines = (["no position: " + ", ".join(lost)] if lost else []) + (["not seen: " + ", ".join(gone)] if gone else [])
-    d.rectangle((6, 6, 388, y_lost + (21 * len(lines) if lines else 1)), fill=(12, 14, 18, 190))
+    d.rectangle(key_box, fill=(12, 14, 18, 190))
     for k, line in enumerate(lines):
         d.text((14, y_lost + 21 * k), line, font=F["fine"], fill=(255, 221, 0, 255))
     if y_key is not None:
         name_key(d, 14, y_key, F)
-    if dy:
+    if m.coast is not None:
         d.text((14, 64), "no box during a gap longer than 1 s (\"not seen\")", font=F["fine"], fill=(160, 168, 180, 255))
+    if y_cam is not None:
+        _, _, ex, _ = chip(d, (14, y_cam + 17), CAM_WORD, F["tiny"], CAM + (245,), pad=(3, 1))
+        d.text((ex + 5, y_cam), "seen only in an alliance camera", font=F["fine"],
+               fill=(160, 168, 180, 255))
     if launches:
         x = 14
         for word, col in (("shooting at hub", KCOL["hub"]), ("passing", KCOL["pass"]), ("target unknown", KCOL["unknown"])):
@@ -842,10 +929,12 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
         x0, y0, x1, y1 = t["box"]
         if kind == "v_only":                      # light: a thin dashed box, a small dot and a small grey "V team"
             dashed_box(d, (x0, y0, x1, y1), c + (200,), 2, dash=7)
-            d.ellipse((t["u"] - 3, t["v"] - 3, t["u"] + 3, t["v"] + 3), fill=c + (255,))
+            if not t.get("view"):
+                d.ellipse((t["u"] - 3, t["v"] - 3, t["u"] + 3, t["v"] + 3), fill=c + (255,))
             text = "V unknown" if v.name(sv, frame) == "U" else f"V {team_name(v.robots[sv]['team'])}"
             tw = d.textlength(text, font=F["small"]) + 12
             marks = truth_marks(C, kind, sb, sv, frame) if C.truth else []
+            marks = ([(CAM_WORD, CAM, (255, 255, 255))] if t.get("view") else []) + marks
             lx, by, moved, top = place_label(placed, (x0, y0, x1, y1), tw + marks_width(d, marks, F["small"]), 4, h=24, floor=floor, ceiling=ceiling)
             labels.append((kind, c, lx, by, moved, top, tw, text, ONLY + (225,), (0, 0, 0), None, None, marks, None))
             continue
@@ -862,7 +951,9 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
             d.rectangle((x0, y0, x1, y1), outline=c + (255,), width=3)
         else:
             dashed_box(d, (x0, y0, x1, y1), c + (230,), 3)
-        d.ellipse((t["u"] - 5, t["v"] - 5, t["u"] + 5, t["v"] + 5), fill=c + (255,), outline=(255, 255, 255, 255), width=2)
+        if not t.get("view"):                     # seen only in an alliance camera: no dot on the field picture
+            d.ellipse((t["u"] - 5, t["v"] - 5, t["u"] + 5, t["v"] + 5), fill=c + (255,), outline=(255, 255, 255, 255),
+                      width=2)
         sp = "" if t["sp"] is None else f"{t['sp'] * FT:.0f} ft/s"
         tb = team_name(b.robots[sb]["team"]) if sb else None
         tv = team_name(v.robots[sv]["team"]) if sv else None
@@ -886,6 +977,7 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
         tw = lw + (d.textlength(tag, font=F["small"]) + 14 if tag else 0)
         tw += d.textlength(KWORD[act_kind], font=F["small"]) + 14 if act_kind else 0
         marks = truth_marks(C, kind, sb, sv, frame) if C.truth else []
+        marks = ([(CAM_WORD, CAM, (255, 255, 255))] if t.get("view") else []) + marks
         tw += marks_width(d, marks, F["small"])
         up = 18 if kind == "diff" and act_kind else 11 if (act_kind or kind == "diff") else 5
         lx, by, moved, top = place_label(placed, (x0, y0, x1, y1), tw, up, floor=floor, ceiling=ceiling)
@@ -944,8 +1036,9 @@ def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
     col_w = (pw - 20) / 2
     rows = [act[i:i + 2] for i in range(0, len(act), 2)]
     graded = bool(b.names or C.v.names)          # an export grades its names: a line with the key to the name labels
+    cams = bool(b.vbox or C.v.vbox)              # an export has alliance-camera boxes: a line saying what they are
     h = 26 + 26 + 24 + sum(44 if any(s["note"] for s in r) else 24 for r in rows) + (24 if C.truth else 0) + \
-        (24 if graded else 0)
+        (24 if graded else 0) + (24 if cams else 0)
     d.rounded_rectangle((x0, y0, x0 + pw, y0 + h + 10), radius=8, fill=(12, 14, 18, 205))
     x, y = x0 + 10, y0 + 6
     t = (frame - b.ev.get("match_start", 0)) / C.fps
@@ -973,6 +1066,13 @@ def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
         ex = name_key(d, x, y + 2, F, "1234" if C.simulated else "610")
         d.text((ex + 6, y + 2), f"(names graded on side {sides}) · \"unknown\": a side's name unknown here, "
                "not counted as named differently", font=F["fine"], fill=(160, 168, 180, 255))
+        y += 24
+    if cams:
+        sides = " and ".join(w for w, mm in (("B", b), ("V", C.v)) if mm.vbox)
+        _, _, ex, _ = chip(d, (x, y + 22), CAM_WORD, F["small"], CAM + (240,), pad=(5, 2))
+        d.text((ex + 6, y + 3), "seen only in an alliance camera: its box drawn in that camera's picture "
+               f"(side {sides}'s alliance cameras; such a frame counts as seen)", font=F["fine"],
+               fill=(215, 220, 228, 255))
         y += 24
     tot = C.diff_seconds(C.hi)
     began = sum(1 for s in C.stretches if s["f0"] <= frame)
@@ -1062,15 +1162,20 @@ def main():
                     "gone unseen (as before 19 December), instead of leaving it out of gaps longer than a second")
     ap.add_argument("--no-certainty", action="store_true", help="draw every name as before even where the export grades "
                     "how sure it is (tracks[slot].id_state)")
+    ap.add_argument("--no-views", action="store_true", help="ignore the alliance cameras' fields (tracks[slot]."
+                    "pos_state, pos_view, pos_vbox): the not-seen rule over status and no alliance-camera boxes, as "
+                    "before 20 December")
     ap.add_argument("--frame-step", type=int, default=0, help="the pipeline read every k-th frame of the video (0: as the "
                     "pipeline decides, 1 up to 45 fps, else round(fps / 30), so 2 for the Championship's 60 fps videos)")
     a = ap.parse_args()
     m, F = Match(Path(a.data), smooth=not a.raw_boxes, corrected=Path(a.corrected) if a.corrected else None,
-                 certainty=not a.no_certainty, hide_unseen=not a.draw_unseen), fonts()
+                 certainty=not a.no_certainty, hide_unseen=not a.draw_unseen, views=not a.no_views), fonts()
     if m.corrected:
         print("corrected labels:", m.corrected, flush=True)
     if m.names:
         print(f"name certainty: drawn from the export's id_state (smoothed over runs under {NAME_SMOOTH_S} s)", flush=True)
+    if m.pos:
+        print(f"alliance cameras: pos_state for {len(m.pos)} slots, camera boxes for {len(m.vbox)}", flush=True)
     # the video's own frame rate, and which of its frames are the export's (the pipeline's video_frame_step)
     rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
                            "-of", "csv=p=0", a.video], capture_output=True, text=True).stdout.strip()
@@ -1083,7 +1188,7 @@ def main():
     C = None
     if a.compare:
         C = Compare(m, Match(Path(a.compare), smooth=not a.raw_boxes, certainty=not a.no_certainty,
-                             hide_unseen=not a.draw_unseen),
+                             hide_unseen=not a.draw_unseen, views=not a.no_views),
                     Path(a.differences) if a.differences else None,
                     a.match or m.id, float(afps))
         print(f"compare: frame step {step}, {len(C.stretches)} listed stretches, "

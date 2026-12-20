@@ -1718,6 +1718,79 @@ and uploaded as `overlay_<match>_v4_1080p.mp4` (each link answered 404 before an
 seen" item, the dashed-box item, the drawing's numbers), its limits and its note on what was checked were brought up
 to date by hand.
 
+**Robots seen only in an alliance camera (20 December).** The exports installed in `data/dashboard/` on 20 December
+add, for each robot, where it was seen at every frame: `pos_state` (`d` a detection in the field picture, `v` seen
+only in one of the two alliance cameras under the field, `c` the tracker's estimate, `-` no row), and for each `v`
+frame the camera (`pos_view`, red or blue) and the robot's box in that camera picture (`pos_vbox`, in the broadcast's
+1920 x 1080 pixels). `data_overlay.py` now uses them. A `v` frame counts as seen: it ends a gap, so the not-seen rule
+(more than 30 frames without a sighting at 30 fps, hidden for the whole gap) is counted on `pos_state` instead of the
+field detections alone, the same as `render.not_seen_mask` and the site. The robot's box is drawn round it in that
+camera picture, with its label and a violet "alliance cam" chip, no dot, and no trail for those frames; the key box
+gains a line for the chip, and labels are kept clear of the key box. `--no-views` draws as before; an export without
+the fields also draws as before. Claude checked:
+
+- the not-seen count per robot equals `render.not_seen_mask(pos_coasted(...))` frame by frame, for all 84 robots of
+  the 14 matches, with the cameras on and off; all 84 have the three fields in step;
+- 13 stills drawn without the fields or with `--no-views` are byte for byte the same as the 19 December script's (one
+  control with the cameras on differs, as it should);
+- the 6,074 camera boxes all sit below the field picture (row 540) and off the score bar; 244 cross the line between
+  the two camera pictures by 6 pixels or less, and 15 are smaller than 30 x 20 pixels.
+
+What it changes, over all 14 matches (robot-frames, 30 a second):
+
+| | Seen in field | Alliance cam | Estimated | Not seen |
+|---|---|---|---|---|
+| All 14, 19 December rule | 78.0% | - | 8.0% | 14.0% |
+| All 14, 20 December | 78.0% | 1.4% | 8.4% | 12.3% |
+| Team 610, 19 December rule | 75.5% | - | 9.3% | 15.1% |
+| Team 610, 20 December | 75.5% | 1.4% | 9.5% | 13.6% |
+| 610 in qualification 96, 19 December rule | 58.2% | - | 6.3% | 35.5% |
+| 610 in qualification 96, 20 December | 58.2% | 2.0% | 7.5% | 32.3% |
+
+The 431,484 robot-frames hold 572 camera-only runs; 290 of them start inside what was a gap of over a second. Launches
+drawn without a shooter (their shooter is not seen) fall from 517 to 483 of 3,662. Some estimated frames rise because
+a camera sighting splits a long gap into short ones that stay dashed. By match (not seen in brackets under the 19
+December rule on today's exports):
+
+
+| Match | Seen in field | Alliance cam | Estimated | Not seen (before) | 610 not seen before -> after | Launches without a shooter before -> after |
+|---|---|---|---|---|---|---|
+| qm8 | 84.1% | 0.5% | 7.8% | 7.6% (8.5%) | 9.5% -> 7.9% | 22 -> 21 of 178 |
+| qm13 | 77.5% | 1.6% | 6.7% | 14.1% (16.1%) | 17.1% -> 17.1% | 42 -> 31 of 262 |
+| qm29 | 78.1% | 0.3% | 8.9% | 12.7% (13.3%) | 24.4% -> 24.4% | 29 -> 29 of 163 |
+| qm41 | 79.1% | 1.7% | 6.0% | 13.2% (15.0%) | 7.2% -> 6.4% | 42 -> 42 of 206 |
+| qm46 | 79.8% | 0.8% | 7.4% | 12.0% (13.2%) | 12.9% -> 12.2% | 25 -> 24 of 356 |
+| qm53 | 76.0% | 0.6% | 8.6% | 14.8% (16.0%) | 13.5% -> 11.2% | 35 -> 34 of 263 |
+| qm59 | 77.0% | 0.4% | 10.0% | 12.6% (13.3%) | 10.0% -> 8.2% | 39 -> 36 of 286 |
+| qm67 | 83.0% | 0.6% | 7.3% | 9.0% (10.1%) | 19.4% -> 19.3% | 43 -> 43 of 292 |
+| qm75 | 79.0% | 0.8% | 9.6% | 10.6% (11.7%) | 5.9% -> 4.1% | 43 -> 43 of 275 |
+| qm85 | 79.0% | 1.2% | 8.5% | 11.3% (12.5%) | 16.9% -> 15.7% | 26 -> 26 of 210 |
+| qm96 | 69.5% | 6.0% | 8.7% | 15.8% (22.9%) | 35.5% -> 32.3% | 29 -> 24 of 256 |
+| sf4m1 | 77.6% | 2.9% | 10.3% | 9.2% (12.4%) | 14.3% -> 7.0% | 17 -> 14 of 277 |
+| sf6m1 | 76.5% | 1.2% | 9.1% | 13.2% (14.9%) | 12.8% -> 12.7% | 69 -> 63 of 289 |
+| sf9m1 | 75.6% | 0.8% | 8.5% | 15.0% (15.9%) | 9.9% -> 9.2% | 56 -> 53 of 349 |
+
+Team 610's 14 matches were redrawn with `--launches`, 1080p only, on the home PC's processor under the lock folder, at
+nice 19 and held to 4 of its 16 cores (lock taken 05:52:50, released 06:12:01: 19 min 11 s for the 14, 73 s to 90 s a
+match), while another session's tracking job ran on the same machine. The PC's copies of the exports were compared by
+md5 with `data/dashboard/` first; the 19 December script, exports and logs were kept beside them with a `.v4` ending.
+Every match exited 0 with the same frame count as its 19 December video (5,719 to 6,535; ffprobe on the NAS copies
+agrees), every file was copied to the NAS under `synthetic_20261212/overlay_610_views_20261220/` as
+`views_<match>_1080p.mp4` (102 to 138 MB) with matching md5, and uploaded as
+`overlay_<match>_v5_1080p.mp4` (each link answered 404 before, and 200 with the file's size after). The `_v4` videos
+stay on the bucket and in `VIDEOS.md`'s last section, off both pages. The overlay page's legend (an "alliance cam"
+item and its drawing, the solid, dashed and not-seen items), its limits and its note on what was checked were brought
+up to date by hand.
+
+Checked by Claude, from the finished videos: one frame from each of the 14 and a second from qualification 96, each at
+a moment when a robot is seen only in an alliance camera. All 15 camera boxes sit on a robot. The bumper number could
+be read in 4: it matches the label in qualification 29 (3543) and 46 (5031); in qualification 96 at frame 4000 the box
+is on 854 with the name still unknown (R1); in qualification 96 at frame 2683 the box labelled 610 is on 854, which is
+wrong (the camera-only run of frames 2670 to 2697 was given to 610's track). In the other 11 the number is too small or
+blurred to read. Not checked: whether the other camera-only sightings are on the right robot (only these 15 frames
+were looked at, and the names in 11 of them could not be read), how often a camera sighting is given to the wrong
+track, any video watched from start to finish, and the site and 3D view.
+
 ### Bumper reader against visual matcher, drawn on the match video (18 December)
 
 The owner: "Basically I want video overlay comparisons between the bumper method and visual method". The main
