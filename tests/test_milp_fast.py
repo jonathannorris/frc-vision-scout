@@ -351,3 +351,37 @@ def test_bad_setting_raises(monkeypatch):
     except ValueError:
         return
     raise AssertionError("no error")
+
+
+def test_time_share_used_up_falls_back_with_main_time_limit(monkeypatch):
+    """The fast steps get FAST_SHARE of the time limit; when it is used up the original model is solved with the
+    whole time limit, as main does (so a fallback's answer is main's)."""
+    from scipy.sparse import csr_matrix
+
+    c = np.array([-1.0, -1.0, -1.0, 5.0, 5.0])   # fractional LP: needs a core step, which has no time left
+    A_ub = csr_matrix(np.array([[1, 1, 0, 0, 0], [0, 1, 1, 0, 0], [1, 0, 1, 0, 0]], float))
+    info = {}
+    assert TM._fast(c, np.ones(5, bool), csr_matrix(np.zeros((0, 5))), np.zeros(0), A_ub, np.ones(3), 0.0,
+                    info) is None
+    assert info["why"] == "fast time share used up"
+
+    tracks, tl, d = synthetic()
+    _, rt, ac, ep = _cases(tl)[2]
+    p_old, l_old = _solve(monkeypatch, False, tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep)
+    seen = []
+    real = TM.milp
+
+    def spy(c, constraints=None, integrality=None, bounds=None, options=None):
+        seen.append(dict(options))
+        return real(c, constraints=constraints, integrality=integrality, bounds=bounds, options=options)
+
+    def no_time(*a, **k):
+        a[-1]["why"] = "fast time share used up"
+        return None
+
+    monkeypatch.setattr(TM, "milp", spy)
+    monkeypatch.setattr(TM, "_fast", no_time)
+    p, lg = _solve(monkeypatch, True, tracks, tl, d, 0, 600, COMM, rt, ac, extra_pairs=ep, time_limit=123)
+    assert lg["milp_method"] == "legacy" and lg["milp_fast"]["why"] == "fast time share used up"
+    assert [o["time_limit"] for o in seen] == [123] and seen[0]["mip_rel_gap"] == 1e-4
+    assert p == p_old
