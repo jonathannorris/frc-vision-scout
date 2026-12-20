@@ -3,9 +3,10 @@
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
 import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, isDoubtful, scoutRow, summaryRow, esc, fmtFtps, gradeTip,
-  nameAt, moveLabel, nameBarHtml, NAME_STATE_TEXT, notSeenAt, notSeenText, seenBarHtml, NOT_SEEN_S } from "./data.js";
+  nameAt, moveLabel, nameBarHtml, NAME_STATE_TEXT, notSeenAt, notSeenText, seenBarHtml, NOT_SEEN_S,
+  seenWord, VIEW_TEXT, VIEW_NAME } from "./data.js";
 import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays,
-  drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha } from "./draw.js";
+  drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
 import { teamLink, teamPageHref, nickname } from "./tba.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
@@ -401,13 +402,14 @@ export class Playback {
       }
       ctx.globalAlpha = 1;
       const [x, y] = T.px(cur.x, cur.y);
-      marks.push({ s, x: Math.min(Math.max(x, 2), w - 2), y: Math.min(Math.max(y, 2), h - 2), coasted: cur.coasted || maybe, maybe, faint, ns: !!ns });
+      marks.push({ s, x: Math.min(Math.max(x, 2), w - 2), y: Math.min(Math.max(y, 2), h - 2), coasted: cur.coasted || maybe, maybe, faint, ns: !!ns, view: !ns && cur.inView });
     }
     for (const k of marks) {
       ctx.globalAlpha = (sel && sel !== k.s ? 0.45 : 1) * k.faint;
       if (this.layers.shooting && !k.ns && shootingAt(m, k.s, f)) drawRays(ctx, k.x, k.y, size * 1.9, size * 3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : STYLE.shoot_color, Math.max(2, size * 0.28));
       if (sel === k.s) { ctx.beginPath(); ctx.arc(k.x, k.y, size * 2.4, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = "#111"; ctx.stroke(); }
       drawMarker(ctx, k.x, k.y, k.s, size, { coasted: k.coasted, outline: "#111", ring: size * 1.7 });
+      if (k.view) drawViewMark(ctx, k.x + size * 1.15, k.y + size * 1.05, size);   // seen in an alliance camera
       ctx.globalAlpha = 1;
     }
     if (this.layers.labels) {
@@ -434,7 +436,8 @@ export class Playback {
     if (nk) { nk.innerHTML = nameKeyHtml(m); nk.classList.toggle("hidden", !m.hasNames); }
     $("mapKey").innerHTML = `<span class="k"><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="#bbb" stroke="#fff" stroke-width="1.5"/></svg>detected</span>
       <span class="k"><svg width="18" height="18"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>estimated (coasted), dashed trail</span>
-      <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>faint: not seen (a gap over ${NOT_SEEN_S} s), shown where last seen</span>
+      <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>faint: not seen (a gap over ${NOT_SEEN_S} s), shown where last seen</span>${m.hasViews ? `
+      <span class="k" title="${esc(VIEW_KEY)}">${VIEW_MARK_SVG}${VIEW_TEXT} (under the field view)</span>` : ""}
       <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>shooting (detected launches)${falseTxt}</span>`;
   }
 
@@ -520,6 +523,10 @@ export class Playback {
       g.strokeStyle = "rgba(200,200,200,0.55)"; g.lineWidth = 1.25; g.setLineDash([2, 3]);
       g.beginPath(); for (const [a, b] of m.estRuns[s]) { g.moveTo(X(a), by); g.lineTo(X(b), by); } g.stroke();   // not seen: no line
       g.setLineDash([]);
+      if (m.viewRuns[s].length) {   // seen in an alliance camera: a thinner solid line
+        g.strokeStyle = withAlpha(slotColor(s), 0.75); g.lineWidth = 1;
+        g.beginPath(); for (const [a, b] of m.viewRuns[s]) { g.moveTo(X(a), by); g.lineTo(X(b), by); } g.stroke();
+      }
       // shooting intervals
       g.fillStyle = m.falseSlots.has(s) ? STYLE.shoot_false_color : slotColor(s);
       for (const [a, b] of m.shootRuns[s]) g.fillRect(X(a), y + 2, Math.max(1.5, X(b) - X(a)), hh - 6);
@@ -595,7 +602,7 @@ export class Playback {
     if (SLOTS.includes(row)) {
       const t = trackAt(m, row, f), fu = fuelAt(m, row, f);
       const ns = t && t.notSeen ? notSeenAt(m, row, f) : null;
-      s += `<br><b>${esc(teamText(m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} (position not drawn)` : t ? (t.coasted ? "position estimated" : "detected") : "no track"}`;
+      s += `<br><b>${esc(teamText(m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} (position not drawn)` : t ? (t.inView ? seenWord(t, true) : t.coasted ? "position estimated" : "detected") : "no track"}`;
       const nm = t ? nameAt(m, row, f) : null;
       if (nm) s += `<br>name ${NAME_STATE_TEXT[nm]}${nm === "U" ? ` (shown as ${row})` : ""}`;
       if (shootingAt(m, row, f)) s += ", shooting";
@@ -653,7 +660,7 @@ export class Playback {
       const zone = ns ? "–" : t ? (STYLE.zone_short[t.zone] || t.zone) : "no track";
       c.querySelector(".rc-live").innerHTML = `
         <span>${esc(zone)}</span><span>${t && !ns && Number.isFinite(t.sp) ? fmtFtps(t.sp) : "–"}</span>
-        <span class="${ns ? "ns" : t && t.coasted ? "est" : ""}">${ns ? notSeenText(ns) : t ? (t.coasted ? "estimated" : "detected") : ""}</span>
+        <span class="${ns ? "ns" : t && t.inView ? "vw" : t && t.coasted ? "est" : ""}"${t && t.inView ? ` title="${esc(VIEW_KEY)}"` : ""}>${ns ? notSeenText(ns) : seenWord(t)}</span>
         <span class="${sh ? "shoot" + (m.falseSlots.has(s) ? " false" : "") : "dim"}">${sh ? "shooting" : "not shooting"}</span>
         ${m.hasNames ? nameLiveHtml(t ? nameAt(m, s, f) : null, s) : ""}
         <span class="fuelv" title="running fuel estimate (counter time) with range">${fu ? `fuel ~${fu.est} <span class="dim">(${fu.low}–${fu.high})</span>` : "fuel –"}</span>`;
@@ -662,7 +669,9 @@ export class Playback {
 }
 
 // a robot not seen (in a gap over a second, data.js notSeenAt): its faint marker and label on the 2D and Auto maps
-export const NOT_SEEN_ALPHA = 0.4, NOT_SEEN_LABEL_ALPHA = 0.6;   // marker and trail; label (kept readable)
+export const NOT_SEEN_ALPHA = 0.4, NOT_SEEN_LABEL_ALPHA = 0.6;
+// seen only in one of the two alliance cameras under the field view (data.js stateAt "v"; matches tracked with them)
+export const VIEW_KEY = "Seen in alliance camera: the field camera does not see the robot here, but one of the two alliance cameras under it does, so its position is still measured. Drawn as seen, with a small camera mark.";   // marker and trail; label (kept readable)
 export const NOT_SEEN_KEY = `Not seen: the camera lost the robot here for more than ${NOT_SEEN_S} s. The software's guess of where it went is not drawn; a faint hollow marker stays where it was last seen, and its speed and zone show a dash.`;
 // the timeline's mark for "name unknown here" (top strip of a robot's lane)
 const UNKNOWN_MARK = "rgba(226,229,236,0.85)";
@@ -799,11 +808,12 @@ function stepLine(g, arr, X, Y, color, lw, skipNeg = false) {
 export function drawVideoOverlay(ctx, w, h, m, f, { layers, visible = () => true, selected = null }) {
   const S = w / SRC_W, sel = selected;
   const trailN = Math.round((STYLE.trail_s || 2) * m.fps);
-  const marks = [], labels = [];
+  const marks = [], labels = [], vmarks = [];
   if (layers.flights) drawFlights(ctx, S, m, f, visible, sel);
   for (const s of SLOTS) {
     if (!visible(s)) continue;
     const cur = trackAt(m, s, f);
+    if (cur && cur.inView) { if (cur.vbox) vmarks.push({ s, b: cur.vbox, maybe: isDoubtful(m.meta, s) }); continue; }   // in an alliance camera: its box there
     if (!cur || cur.notSeen || !Number.isFinite(cur.u)) continue;   // not seen (a gap over a second): nothing on the video
     const maybe = isDoubtful(m.meta, s);   // may not have played: dashed and fainter
     ctx.globalAlpha = (sel && sel !== s ? 0.4 : 1) * (maybe ? 0.6 : 1);
@@ -811,7 +821,7 @@ export function drawVideoOverlay(ctx, w, h, m, f, { layers, visible = () => true
       const pts = [];
       for (let k = f - trailN; k <= f; k++) {
         const t = trackAt(m, s, k);
-        pts.push(t && !t.notSeen && Number.isFinite(t.u) ? [t.u * S, t.v * S, t.coasted || maybe] : null);
+        pts.push(t && !t.notSeen && !t.inView && Number.isFinite(t.u) ? [t.u * S, t.v * S, t.coasted || maybe] : null);
       }
       drawTrail(ctx, pts, slotColor(s), Math.max(2, 3 * S * 1.4), 150 * S);
     }
@@ -860,6 +870,23 @@ export function drawVideoOverlay(ctx, w, h, m, f, { layers, visible = () => true
       drawLabel(ctx, L.text, p.x, p.y, L.s, L.coasted, fs, L.name);
       ctx.globalAlpha = 1;
     });
+  }
+  if (!vmarks.length) return marks;
+  // seen only in an alliance camera: the box in that camera's picture (pos_vbox, full-frame pixels), its label above
+  // it and the camera mark at its top right; nothing at the projected spot on the field picture
+  const fs = Math.max(10, Math.min(16, 15 * S * 1.2));
+  for (const k of vmarks) {
+    const [x0, y0, x1, y1] = k.b.map((v) => v * S);
+    ctx.globalAlpha = (sel && sel !== k.s ? 0.45 : 1) * (k.maybe ? 0.6 : 1);
+    ctx.lineWidth = sel === k.s ? 3 : 2; ctx.strokeStyle = allianceColor(k.s[0] === "R" ? "red" : "blue");
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    if (layers.labels) {
+      const { text: t, name } = moveLabel(m, k.s, f), sz = labelSize(ctx, t, fs);
+      drawLabel(ctx, t, (x0 + x1) / 2 - sz.w / 2, Math.max(0, y0 - sz.h - 3), k.s, false, fs, name);
+    }
+    drawViewMark(ctx, x1, y0, size);
+    ctx.globalAlpha = 1;
+    marks.push({ s: k.s, x: (x0 + x1) / 2, y: (y0 + y1) / 2, coasted: false, top: y0, maybe: k.maybe, view: true });
   }
   return marks;
 }

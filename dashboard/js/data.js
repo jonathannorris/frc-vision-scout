@@ -122,7 +122,7 @@ export async function loadMatch(id) {
   return p;
 }
 
-function decode(meta, fr) {
+export function decode(meta, fr) {
   const n = fr.frames, fps = meta.fps;
   const m = { id: meta.id, meta, n, fps, slots: SLOTS };
   // ---- tracks
@@ -137,11 +137,11 @@ function decode(meta, fr) {
     m.tracks[s] = { x: f32(t.x), y: f32(t.y), u: f32(t.u), v: f32(t.v), b0: f32(t.b0), b1: f32(t.b1),
       b2: f32(t.b2), b3: f32(t.b3), sp: f32(t.sp), status: t.status, zone: t.zone,
       name: named ? smoothStates(t.id_state, minRun) : null };
-    m.tracks[s].cDepth = coastDepth(t.status);       // for the "not seen" display rule (notSeenAt)
-    m.tracks[s].cRun = coastRunLength(t.status);
+    Object.assign(m.tracks[s], posFields(t));   // seen / estimated / not seen per frame (stateAt)
   }
   m.notSeenN = notSeenFrames(fps);
   m.hasNames = SLOTS.some((s) => m.tracks[s].name !== null);
+  m.hasViews = SLOTS.some((s) => m.tracks[s].pos !== null);   // alliance-camera fields present (pos_state)
   // ---- score bar
   const ov = fr.overlay || {};
   m.ov = {};
@@ -197,17 +197,19 @@ function decode(meta, fr) {
     const arr = m.ov[`${a}_arrow`];
     m.hubRuns[a] = arr ? runs(n, (i) => arr[i] === 1 && live(i)) : [];
   }
-  m.shootRuns = {}; m.coastRuns = {}; m.detRuns = {}; m.unknownRuns = {}; m.notSeenRuns = {}; m.estRuns = {};
+  m.shootRuns = {}; m.coastRuns = {}; m.detRuns = {}; m.unknownRuns = {}; m.notSeenRuns = {}; m.estRuns = {}; m.viewRuns = {};
   for (const s of SLOTS) {
     const sh = m.shooting && m.shooting[s];
     m.shootRuns[s] = sh ? runs(n, (i) => sh.charCodeAt(i) === 49) : [];
     const st = m.tracks[s].status, f0 = m.f0;
     m.coastRuns[s] = runs(st.length, (i) => st[i] === "c").map(([a, b]) => [a + f0, b + f0]);
     m.detRuns[s] = runs(st.length, (i) => st[i] === "d").map(([a, b]) => [a + f0, b + f0]);
-    const L = m.tracks[s].cRun, N = m.notSeenN;
+    const L = m.tracks[s].cRun, N = m.notSeenN, src = m.tracks[s].seenSrc;
     m.notSeenRuns[s] = runs(st.length, (i) => L[i] > N).map(([a, b]) => [a + f0, b + f0]);
     // estimated and still "seen" (gaps of at most a second): the timeline's dotted line; not seen: no line
-    m.estRuns[s] = runs(st.length, (i) => st[i] === "c" && L[i] <= N).map(([a, b]) => [a + f0, b + f0]);
+    m.estRuns[s] = runs(st.length, (i) => src[i] === "c" && L[i] <= N).map(([a, b]) => [a + f0, b + f0]);
+    // seen only in an alliance camera (pos_state "v"; [] without the field): a thin solid line
+    m.viewRuns[s] = m.tracks[s].pos ? runs(st.length, (i) => src[i] === "v").map(([a, b]) => [a + f0, b + f0]) : [];
     const nm = m.tracks[s].name; // stretches where the name shown is unknown (the timeline marks them)
     m.unknownRuns[s] = nm ? runs(nm.length, (i) => nm[i] === "U").map(([a, b]) => [a + f0, b + f0]) : [];
   }
@@ -223,8 +225,56 @@ export function trackAt(m, s, f) {
   if (i < 0 || i >= t.status.length) return null;
   const st = t.status[i];
   if (st === "-") return null;
+  const vk = t.vIdx ? t.vIdx[i] : -1;   // seen only in an alliance camera: index into pos_view / pos_vbox
   return { x: t.x[i], y: t.y[i], u: t.u[i], v: t.v[i], box: [t.b0[i], t.b1[i], t.b2[i], t.b3[i]], sp: t.sp[i],
-    coasted: st !== "d", zone: m.meta.zones[+t.zone[i]], notSeen: !!t.cRun && t.cRun[i] > m.notSeenN };
+    coasted: st !== "d" && vk < 0, zone: m.meta.zones[+t.zone[i]], notSeen: !!t.cRun && t.cRun[i] > m.notSeenN,
+    inView: vk >= 0, view: vk >= 0 && t.view ? t.view[vk] || null : null, vbox: vk >= 0 && t.vbox ? t.vbox[vk] || null : null,
+    state: stateAt(m, s, f) };
+}
+
+// ---- seen in an alliance camera (export fields frames.json tracks[slot].pos_state / pos_view / pos_vbox, written
+// only when the tracker ran with the alliance views; docs/pipeline.md "Alliance views in the site data").
+// pos_state: one character per frame like status: "d" field detection, "v" seen only in an alliance camera (the two
+// views under the field view), "c" estimated, "-" no row. The k-th "v" maps to pos_view[k] ("r" | "b") and
+// pos_vbox[k] ([x0, y0, x1, y1] in 1920x1080 video pixels). Rule: "v" counts as seen. The not-seen rule runs over
+// pos_state in place of status, so a "v" frame breaks a run of "c"; "not seen N s" counts from the last "d" or "v"
+// frame and the last seen position is the position there. Without pos_state (or with one whose length differs from
+// status) everything is worked out from status exactly as before.
+// Per track: pos (pos_state or null), seenSrc (the string the rule runs over), cDepth, cRun, vIdx (k per frame, -1
+// when not "v"; null without pos_state), view, vbox (null when missing or out of step with pos_state)
+export function posFields(t) {
+  const st = t.status || "";
+  const pos = typeof t.pos_state === "string" && t.pos_state.length === st.length ? t.pos_state : null;
+  const src = pos || st;
+  let vIdx = null, view = null, vbox = null;
+  if (pos) {
+    vIdx = new Int32Array(pos.length).fill(-1);
+    let k = 0;
+    for (let i = 0; i < pos.length; i++) if (pos[i] === "v") vIdx[i] = k++;
+    view = typeof t.pos_view === "string" && t.pos_view.length === k ? t.pos_view : null;
+    vbox = Array.isArray(t.pos_vbox) && t.pos_vbox.length === k ? t.pos_vbox : null;
+  }
+  return { pos, seenSrc: src, cDepth: coastDepth(src), cRun: coastRunLength(src), vIdx, view, vbox };
+}
+// THE one answer to "what state is this robot in at this frame", for the maps, the video overlay, the timeline and the
+// robot rows: "d" detected in the field view | "v" seen only in an alliance camera | "c" estimated (a gap of at most
+// a second) | "n" not seen (a gap over a second) | null no track
+export function stateAt(m, s, f) {
+  const t = m.tracks[s], i = f - m.f0;
+  if (!t || i < 0 || i >= t.status.length) return null;
+  const c = (t.seenSrc || t.status)[i];
+  if (c === "d" || c === "v") return c;
+  if (c !== "c") return null;
+  return t.cRun[i] > m.notSeenN ? "n" : "c";
+}
+export const VIEW_TEXT = "seen in alliance camera";
+export const VIEW_NAME = { r: "red", b: "blue" };
+// the robot-row word for a track point (trackAt): "detected" | "seen in alliance camera" | "estimated"; long = the
+// detail panel's wording ("estimated (not detected)", the camera's alliance)
+export function seenWord(t, long = false) {
+  if (!t) return "";
+  if (t.inView) return long && t.view ? `${VIEW_TEXT} (${VIEW_NAME[t.view]})` : VIEW_TEXT;
+  return t.coasted ? (long ? "estimated (not detected)" : "estimated") : "detected";
 }
 
 // ---- not seen (display rule of 19 Dec 2026, the same in the 3D view and the comparison overlay script):
@@ -268,8 +318,8 @@ export function notSeenAt(m, s, f) {
   if (!t || !t.cRun || i < 0 || i >= t.cRun.length) return null;
   if (!(t.cRun[i] > m.notSeenN)) return null;
   const k = t.cDepth[i];
-  const j = i - k;
-  const last = j >= 0 && t.status[j] === "d" ? { x: t.x[j], y: t.y[j], u: t.u[j], v: t.v[j] } : null;
+  const j = i - k, src = t.seenSrc || t.status;   // the last "d" (or "v") frame before the gap
+  const last = j >= 0 && (src[j] === "d" || src[j] === "v") ? { x: t.x[j], y: t.y[j], u: t.u[j], v: t.v[j] } : null;
   return { secs: k / m.fps, lastFrame: j + m.f0, last };
 }
 // "not seen 4 s" (whole seconds since the last detection; "<1 s" in the first second)
@@ -284,7 +334,8 @@ export function seenShare(m, s) {
   const cache = m.seenCache || (m.seenCache = {});
   if (s in cache) return cache[s];
   let seen = 0;
-  for (let f = a; f < b; f++) { const i = f - m.f0; if (i < 0 || i >= t.cDepth.length) continue; const st = t.status[i]; if (st === "d" || (st === "c" && t.cRun[i] <= m.notSeenN)) seen++; }
+  const src = t.seenSrc || t.status;
+  for (let f = a; f < b; f++) { const i = f - m.f0; if (i < 0 || i >= t.cDepth.length) continue; const st = src[i]; if (st === "d" || st === "v" || (st === "c" && t.cRun[i] <= m.notSeenN)) seen++; }
   return (cache[s] = seen / (b - a));
 }
 export const SEEN_LOW_SHARE = 0.5;   // a robot seen for under half the match is marked "low" (amber)
@@ -293,7 +344,7 @@ export function seenBarHtml(m, s) {
   const q = seenShare(m, s);
   if (q === null || isAbsent(m.meta, s) || !/[dc]/.test(m.tracks[s].status)) return "";   // did not play / no track
   const p = `${Math.round(q * 100)}%`, low = q < SEEN_LOW_SHARE;
-  const tip = `${teamText(m.meta, s)} was seen for ${p} of the match: detected, or estimated across a gap of at most ${NOT_SEEN_S} s. For the rest the camera did not see it and its position is not drawn as known.`;
+  const tip = `${teamText(m.meta, s)} was seen for ${p} of the match: detected${m.tracks[s].pos ? ", seen in an alliance camera" : ""}, or estimated across a gap of at most ${NOT_SEEN_S} s. For the rest the camera did not see it and its position is not drawn as known.`;
   return `<div class="seen-share${low ? " low" : ""}" title="${esc(tip)}"><span class="ss-bar" aria-hidden="true"><i style="width:${(q * 100).toFixed(1)}%"></i></span>`
     + `<span class="ss-t">seen <b>${p}</b> of the match</span></div>`;
 }

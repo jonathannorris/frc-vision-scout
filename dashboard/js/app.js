@@ -11,7 +11,7 @@
 // #/play/<m>[/<f>] -> #/match/<m>[/play/<f>], #/robots/<m> -> #/match/<m>/robots, #/auto/<m>[/<f>] -> #/match/<m>/auto[/<f>],
 // #/autoteam/<t> -> #/team/<t>/auto.
 import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, shootingAt, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, scoutRow, summaryRow, esc, ftNum, fmtFt, rangeNote, gradeTip, fuelCaveat,
-  nameAt, nameBarHtml, NAME_STATE_TEXT, notSeenAt, notSeenText, seenBarHtml } from "./data.js";
+  nameAt, nameBarHtml, NAME_STATE_TEXT, notSeenAt, notSeenText, seenBarHtml, seenWord } from "./data.js";
 import { setStyle, STYLE } from "./draw.js";
 import { Playback, shapeSvg } from "./playback.js";
 import { AutoView } from "./autoview.js";
@@ -259,7 +259,7 @@ class App {
     el.querySelector(".d-live").innerHTML = `
       <div class="kv"><span class="k">Speed</span><span class="v">${t && !ns && Number.isFinite(t.sp) ? ftNum(t.sp, 1) : "–"}<small> ft/s</small></span></div>
       <div class="kv"><span class="k">Zone</span><span class="v sm">${esc(zone)}</span></div>
-      <div class="kv"><span class="k">Position</span><span class="v sm ${ns ? "ns" : t && t.coasted ? "est" : ""}">${ns ? `${notSeenText(ns)} (shown where last seen)` : t ? (t.coasted ? "estimated (not detected)" : "detected") : "–"}</span></div>
+      <div class="kv"><span class="k">Position</span><span class="v sm ${ns ? "ns" : t && t.inView ? "vw" : t && t.coasted ? "est" : ""}">${ns ? `${notSeenText(ns)} (shown where last seen)` : t ? seenWord(t, true) : "–"}</span></div>
       ${m.hasNames ? (() => { const nm = t ? nameAt(m, s, f) : null; return `<div class="kv"><span class="k">Name</span><span class="v sm ${nm === "U" ? "nm-U" : nm === "P" ? "nm-P" : ""}" title="How sure the name is at this moment (graded by software from bumper reads and the visual match; not checked by a person)">${nm ? (nm === "U" ? `unknown (shown as ${s})` : NAME_STATE_TEXT[nm]) : "–"}</span></div>`; })() : ""}
       <div class="kv"><span class="k">Shooting</span><span class="v sm ${sh ? "shoot" : ""}">${sh ? (m.falseSlots.has(s) ? "launches detected (treated as false)" : "yes") : "no"}</span></div>
       <div class="kv wide"><span class="k">Fuel so far <span class="est-tag">estimate</span></span><span class="v">${fu ? `~${fu.est}` : "–"}<small>${fu ? ` range ${fu.low}–${fu.high}` : ""}</small></span>
