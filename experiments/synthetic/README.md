@@ -1870,6 +1870,13 @@ the HEVC picture is slightly softer in the crowd, text stays sharp; mean differe
 qualification 46 played and seeked from the bucket in the Claude app's browser (Chromium 156, on the Mac). Not
 checked: phones, Firefox, Windows, and any video watched from start to finish.
 
+**The overlay page shows only the latest set (20 December).** The owner: "Can you cleanup that tracker overlay
+artifact to just include the latest overlays and hide the rest, put the list of them at the top". The page now opens
+with the list of the 14 `_v6` videos, then the explanation. The `_v5` rows moved to `VIDEOS.md`'s last section (off
+both pages, still on the bucket). The two comparison sections (bumper reader against visual matcher on 26 real
+matches, and on the simulated matches) are hidden on that page with `<section hidden>`; their videos are still listed
+on the simulated-video page and nothing was removed from the bucket or the NAS.
+
 ### Bumper reader against visual matcher, drawn on the match video (18 December)
 
 The owner: "Basically I want video overlay comparisons between the bumper method and visual method". The main

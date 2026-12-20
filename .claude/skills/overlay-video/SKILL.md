@@ -180,11 +180,14 @@ A `.webm` match video works the same way (the batch script falls back to it).
    `wrangler r2 object put frc-share-clips/<name>.mp4 --file <path> --content-type video/mp4 --remote`
    Team 610's 14 championship overlays are numbered by redraw: `overlay_2026oncmp2_<match>_v6_1080p.mp4` (20 December,
    HEVC, same pictures as `_v5`; on the NAS as `overlay_610_hevc_20261220/hevc_<match>_1080p.mp4`), `_v5` (20 December,
-   alliance cameras, H.264, kept on the pages beside `_v6` for comparison; on the NAS as
+   alliance cameras, H.264, off the pages; on the NAS as
    `overlay_610_views_20261220/views_<match>_1080p.mp4`), earlier `_v4` (19 December,
    not-seen rule), `_v3` (name certainty), `_v2` (15 December). A redraw takes the next number; the old ones stay on
    the bucket and move to VIDEOS.md's last section. Check each new name answers 404 before uploading.
 2. Add the rows to `experiments/synthetic/VIDEOS.md`, then run `uv run python experiments/synthetic/videos_html.py`.
+   The overlay page shows only the latest set, with the list first on the page (the owner, 20 December: "just
+   include the latest overlays and hide the rest, put the list of them at the top"). The two comparison sections stay
+   in `overlay_page.html` as `<section hidden>` so their tables keep regenerating; remove `hidden` to show them again.
    It rewrites the table on the overlay page (`experiments/synthetic/overlay_page.html`, the artifact "Tracker
    overlay videos") and the list on the explainer page (`explainer.html`). Republish both artifacts, each from its
    own file as `index.html`.
