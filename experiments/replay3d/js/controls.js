@@ -8,6 +8,9 @@
 // input never change.
 import * as THREE from "./three.js";
 
+// the ease of every animated camera move: cubic in and out over 0..1
+const ease3 = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+
 export class OrbitCam {
   // signal: an AbortSignal that removes every listener this adds (the replay's destroy())
   constructor(camera, el, { bounds, signal } = {}) {
@@ -144,12 +147,18 @@ export class OrbitCam {
   setFollow(getPoint) {
     this.follow = getPoint;
     this.followOffset = new THREE.Vector3();
+    this._fe = null;
+  }
+  // following: move the target to the followed point over dur seconds with the cubic ease (instead of the usual quick
+  // catch-up), e.g. when the followed robot jumps from where it was last seen to where it is detected again
+  easeFollow(dur = 0.6) {
+    if (this.follow) this._fe = { from: this.target.clone(), t: 0, dur };
   }
   update(dt) {
     if (this.anim) {
       const a = this.anim;
       a.t += dt;
-      const u = Math.min(1, a.t / a.dur), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      const u = Math.min(1, a.t / a.dur), e = ease3(u);
       const ft = this.follow ? this.follow() : null;
       const tt = ft ? ft.clone() : a.to.t;
       this.target.lerpVectors(a.from.t, tt, e);
@@ -162,7 +171,13 @@ export class OrbitCam {
       const p = this.follow();
       if (p) {
         const goal = p.clone().add(this.followOffset);
-        this.target.lerp(goal, Math.min(1, dt * 6));
+        if (this._fe) {
+          const a = this._fe;
+          a.t += dt;
+          const u = Math.min(1, a.t / a.dur);
+          this.target.lerpVectors(a.from, goal, ease3(u));
+          if (u >= 1) this._fe = null;
+        } else this.target.lerp(goal, Math.min(1, dt * 6));
       }
     }
     const sp = Math.sin(this.pol);

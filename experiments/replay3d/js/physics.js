@@ -226,7 +226,8 @@ export function createFloor(geo, { R, robotHalf, fps }) {
     return true;
   }
 
-  // one video frame: from time f to f + 1. robots: [{ x0, y0, h0, x1, y1, h1, zTop, slot }] (pose at f and f + 1)
+  // one video frame: from time f to f + 1. robots: [{ x0, y0, h0, x1, y1, h1, zTop, slot, fresh }] (pose at f and f + 1;
+  // fresh: the box has just appeared, see below)
   function step(f, robots) {
     curF = f;
     // a ball a robot is about to touch wakes up
@@ -235,6 +236,9 @@ export function createFloor(geo, { R, robotHalf, fps }) {
       const v = Math.hypot(vx, vy);
       if (v > PHYS.ROBOT_VMAX) { vx *= PHYS.ROBOT_VMAX / v; vy *= PHYS.ROBOT_VMAX / v; }
       w = clamp(w, -PHYS.ROBOT_WMAX, PHYS.ROBOT_WMAX);
+      // a box that has just appeared (the robot is seen again after it was not seen, sim.js): balls under it are pushed
+      // out to its edge but given none of its speed in this first step, so they are not flung
+      if (r.fresh) { vx = 0; vy = 0; w = 0; }
       return { ...r, vx, vy, w, x: r.x0, y: r.y0, c: 1, s: 0 };
     });
     for (const r of rs) {

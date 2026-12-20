@@ -7,11 +7,19 @@
 // rootEl (no ids or styles reach the host page, no host styles reach in) and returns a handle; handle.destroy() stops
 // the render loop, frees the WebGL context and every listener and leaves rootEl empty. See mount() below for the
 // options and the handle, and the About panel for what is measured, inferred and simulated.
+//
+// Robots not seen (the same rule as the site's 2D map; sim.js markNotSeen): a robot is NOT SEEN for the whole of an
+// unbroken run of estimated (coasted, status "c") frames longer than round(1.0 * fps) frames; a shorter run stays
+// "estimated" (a faded robot on the coasted estimate) as before. A robot not seen is a faint ghost standing at its last
+// seen position and heading (faded in over 0.3 s), with its label and selection ring; no carried balls, flywheel glow,
+// roller spin or launch flash are drawn on it, and the simulation leaves it out of everything that needs its position
+// (pick-ups, chute feeds, unseen shots, ball physics, contacts). Its detected launches start at their own measured
+// launch point. The card reads "not seen 3.2 s" (seconds since it was last detected) and no speed.
 import * as THREE from "./three.js";
 import { ballAt } from "./physics.js";
 import { SLOTS, BALL_R, TOTAL_FUEL, makeGeo, decode, simulate, poseAt, nameAt } from "./sim.js";
 import { buildField } from "./field.js";
-import { buildRobot, hopperSlots } from "./robots.js";
+import { buildRobot, hopperSlots, LOOK } from "./robots.js";
 import { OrbitCam } from "./controls.js";
 import { buildFromSite } from "./sitedata.js";
 import { CSS } from "./replay-css.js";
@@ -22,6 +30,10 @@ const SPEEDS = [0.5, 1, 2, 4];
 // containers below these sizes get the compact layout (class "tiny"): height < TINY_H, or width < TINY_W with height
 // < TINY_W_H (so a phone's portrait full screen, 375 x 700+, keeps the normal phone layout)
 const TINY_H = 360, TINY_W = 420, TINY_W_H = 480;
+// a robot not seen fades from its seen look into the ghost look over this long (opacity only; it is already held)
+const GHOST_FADE_S = 0.3;
+// the card's "not seen" duration: one decimal, never "0.0" (it reads 0.1 s over the first frames of a not-seen run)
+const nsText = (v) => Math.max(0.1, v).toFixed(1);
 const CAMS = ["overview", "broadcast", "top", "red", "blue", "ds_R1", "ds_R2", "ds_R3", "ds_B1", "ds_B2", "ds_B3", "follow"];
 
 function fmtClock(s) {
@@ -106,7 +118,7 @@ const TEMPLATE = `
     <p>A prototype 3D replay of one match, rebuilt from what the match tracker measures in the broadcast video. The robots are generic models.</p>
     <h3>Measured from the video</h3>
     <ul>
-      <li>Each robot's position, frame by frame. A faded robot is at an estimated position.</li>
+      <li>Each robot's position, frame by frame. A faded robot is at an estimated position. A robot not seen for over a second is a faint ghost waiting where it was last seen.</li>
       <li>Each detected launch: who launched, when, and where it came down. The software does not see every launch.</li>
       <li>The score bar: clock, shifts, scores and fuel counts. Each counted fuel flashes its hub.</li>
       <li>Bumper contacts (white rings) and each robot's fuel estimate.</li>
@@ -244,6 +256,9 @@ const TEMPLATE = `
  *                 "C" | "P" | "U", or null on a match without name states; text the label's text; bumper the text on
  *                 the model's bumper. Whether labels are toggled on does not change it. A slot with no robot shown
  *                 (no measured track, or did not play) has { state: null, text: null, bumper: null }
+ *   debugSeen()   for tests: { R1: { notSeen, forS, x, y }, ... } as drawn at the last frame drawn: notSeen true while the
+ *                 robot is not seen (see the top of this file), forS the seconds since it was last detected (0 when
+ *                 seen), x / y where its model stands (field metres). A slot with no robot shown has all four null
  *   debugInput()  { pointers, gesture, touchAction, touchScroll, camera, az, pol, radius, fov, aspect }: for tests
  *   debugSight(id, points, rays)   for tests: for the preset `id` at the current size, whether each [x, y, z] is in
  *                 the frame and (rays true) reachable from the eye past the field's opaque pieces
@@ -437,7 +452,7 @@ export async function mount(rootEl, opts = {}) {
     status, destroy,
     play: () => {}, pause: () => {}, isPlaying: () => false, seek: () => {}, getTime: () => 0, range: { start: 0, end: 0 },
     setRate: () => {}, getRate: () => 1, setCamera: () => {}, getCamera: () => null, cameras: [], select: () => {}, getSelected: () => null,
-    setLabels: () => {}, getLabels: () => true, debugInput: () => null, debugSight: () => null, debugNames: () => null,
+    setLabels: () => {}, getLabels: () => true, debugInput: () => null, debugSight: () => null, debugNames: () => null, debugSeen: () => null,
     enterFullscreen, exitFullscreen, isFullscreen,
     get destroyed() { return dead; },
   };
@@ -1081,6 +1096,10 @@ export async function mount(rootEl, opts = {}) {
   }
   const poses = {};
   const bp = [0, 0, 0];
+  // the followed robot's not-seen state at the last frame drawn: when it changes (the robot is seen again and jumps
+  // from its ghost spot to the detected position, or a seek crosses a gap) the Follow camera eases over 0.6 s with the
+  // cubic ease of the other camera moves instead of its usual quick catch-up
+  let followNs = null;
   function updateScene(tt) {
     const fi = Math.max(0, Math.min(D.N - 1, Math.floor(tt)));
     // robots
@@ -1097,15 +1116,22 @@ export async function mount(rootEl, opts = {}) {
       R.body.position.z = Math.max(zc, (zf + zb) / 2, (zl + zr) / 2);
       R.body.rotation.y = -Math.atan2(zf - zb, 0.72);
       R.body.rotation.x = Math.atan2(zl - zr, 0.72);
-      R.setFaded(p.est);
-      const shooting = D.shoot[s][fi] === 1;
-      R.flyMat.emissiveIntensity = shooting ? 1.6 : 0;
-      R.fly.rotation.y += shooting ? 0.9 : 0;
-      R.roller.rotation.y += p.sp > 0.3 ? 0.5 : 0;
+      // seen / estimated (faded, on the coasted estimate) / not seen (a faint ghost at its last seen position, faded
+      // in over GHOST_FADE_S; no flywheel glow, no roller spin, no carried balls drawn, no launch flash)
+      R.setLook(p.ns ? LOOK.ns : p.est ? LOOK.est : LOOK.seen, p.ns ? p.nsS / GHOST_FADE_S : 1);
+      const shooting = D.shoot[s][fi] === 1, spin = shooting && !p.ns;
+      R.flyMat.emissiveIntensity = spin ? 1.6 : 0;
+      R.fly.rotation.y += spin ? 0.9 : 0;
+      R.roller.rotation.y += p.sp > 0.3 && !p.ns ? 0.5 : 0;
       R.label.visible = labelsOn;
       R.setName(nameAt(D, s, p.i));     // how sure the name is (null: no name states, the label as always)
       p.shooting = shooting;
     }
+    if (camMode === "follow" && selected) {
+      const ns = poses[selected].ns;
+      if (followNs !== null && ns !== followNs) ctl.easeFollow(0.6);
+      followNs = ns;
+    } else followNs = null;
     // flashes on launches
     for (const s of SLOTS) robots[s].flash.material.opacity = 0;
     let k = 0, kg = 0;
@@ -1117,7 +1143,8 @@ export async function mount(rootEl, opts = {}) {
       const z = F.z0 + F.vz * tau - 4.905 * tau * tau;
       if (F.ghost) { if (kg < MAXG) setBall(kg++, F.x0 + (F.x1 - F.x0) * u, F.y0 + (F.y1 - F.y0) * u, z, 1, GA); }
       else if (k < MAXB) setBall(k++, F.x0 + (F.x1 - F.x0) * u, F.y0 + (F.y1 - F.y0) * u, z);
-      if (!F.hp && F.kind !== "x" && tt - F.lf < 4) robots[F.src].flash.material.opacity = 0.9 * (1 - (tt - F.lf) / 4);
+      // the launch flash at the robot's hood; none for a flight from a robot not seen (it starts at the launch point)
+      if (!F.hp && F.kind !== "x" && !F.from && !poses[F.src].ns && tt - F.lf < 4) robots[F.src].flash.material.opacity = 0.9 * (1 - (tt - F.lf) / 4);
     }
     // floor fuel (simulated)
     // loose balls: positions from the physics keyframes (computed once at load, so any time t gives the same state)
@@ -1127,10 +1154,11 @@ export async function mount(rootEl, opts = {}) {
         ballAt(l, tt, bp);
         if (k < MAXB) setBall(k++, bp[0], bp[1], bp[2]);
       } else if (l.end === 1 && tt < l.t1 + (l.far ? Math.max(7, (l.far / 6) * fps) : 7)) {
-        // being taken in: move into the robot's intake (from up to 5 m away when it launched with an empty hopper)
+        // being taken in: move into the robot's intake (from up to 5 m away when it launched with an empty hopper), or
+        // for a launch by a robot not seen, to where that flight starts (tox, toy)
         const dur = l.far ? Math.max(7, (l.far / 6) * fps) : 7;
         const p = poses[SLOTS[l.by]], u = (tt - l.t1) / dur;
-        const ix = p.x + Math.cos(p.h) * 0.4, iy = p.y + Math.sin(p.h) * 0.4;
+        const ix = l.tox !== undefined ? l.tox : p.x + Math.cos(p.h) * 0.4, iy = l.tox !== undefined ? l.toy : p.y + Math.sin(p.h) * 0.4;
         if (k < MAXB) setBall(k++, l.x + (ix - l.x) * u, l.y + (iy - l.y) * u, BALL_R + 0.12 * u, 1 - 0.5 * u);
       } else if (l.end === 3 && tt < l.t1 + 15) {
         // back into an outpost through its floor opening
@@ -1142,7 +1170,8 @@ export async function mount(rootEl, opts = {}) {
     for (const s of SLOTS) {
       if (absent[s]) continue;
       const slots = slotsBy[D.robots[s].type];
-      const p = poses[s], n = Math.min(slots.length, S.hop[s][p.i] || 0);
+      // a robot not seen: its balls still count (fuel tally), none is drawn in the ghost
+      const p = poses[s], n = p.ns ? 0 : Math.min(slots.length, S.hop[s][p.i] || 0);
       const c = Math.cos(p.h), sn = Math.sin(p.h), z0 = robots[s].body.position.z;
       for (let j = 0; j < n && k < MAXB; j++) {
         const [lx, ly, lz] = slots[j];
@@ -1209,20 +1238,32 @@ export async function mount(rootEl, opts = {}) {
   // the spacing, k5 drops the fuel figure
   const topBtns = $("topbtns"), aboutBtn = $("aboutBtn");
   const KS = ["k1", "k2", "k3", "k4", "k5"];
+  // speedNs: the speed's place reads "not seen" for a robot not seen (else a dash): only where the Position line is
+  // hidden (the tiny and one-line cards) and "not seen" is no wider there than "88.8 ft/s", the widest speed
+  let speedNs = false;
+  const textW = (el) => { const rg = document.createRange(); rg.selectNodeContents(el); return rg.getBoundingClientRect().width; };
   function layoutCard() {
     cardDirty = false;
     const line = app.classList.contains("noscore");
     card.classList.toggle("line", line);
     card.classList.remove(...KS);
     card.style.width = "";
-    if (!line || card.hidden) return;
+    if (card.hidden) return;
+    {
+      const keepS = E.cSpeed.textContent;
+      E.cSpeed.textContent = "88.8 ft/s"; const w88 = textW(E.cSpeed);
+      E.cSpeed.textContent = "not seen"; const wNs = textW(E.cSpeed);
+      E.cSpeed.textContent = keepS;
+      speedNs = getComputedStyle($("cdTrack")).display === "none" && w88 > 0 && wNs <= w88 + 0.5;
+    }
+    if (!line) return;
     const ar = app.getBoundingClientRect(), tb = topBtns.getBoundingClientRect(), ab = aboutBtn.getBoundingClientRect();
     const left = parseFloat(getComputedStyle(hud).paddingLeft) || 10;
     const avail = Math.max(0, Math.floor(tb.left - ar.left - left - 6));
     const st = app.style;
     st.setProperty("--cT", `${ab.top - ar.top}px`); st.setProperty("--cL", `${left}px`); st.setProperty("--cH", `${ab.height}px`);
     st.setProperty("--cAv", `${avail}px`); st.setProperty("--cFs", getComputedStyle(fsb).fontSize);
-    const keep = [E.cSpeed.textContent, E.cFuelN.textContent, E.cFuelR.textContent, E.cTeam.textContent];
+    const keep = [E.cSpeed.textContent, E.cFuelN.textContent, E.cFuelR.textContent, E.cTeam.textContent, E.cTrack.textContent];
     // widest values: speed with two digits before the point; fuel figures as wide as this robot's largest in the match;
     // the header as the team number, or the slot label when that is longer (it shows while the name is unknown)
     let fmax = 0;
@@ -1230,6 +1271,7 @@ export async function mount(rootEl, opts = {}) {
     const f8 = "8".repeat(String(fmax).length);
     const tm = String(D.robots[selected].team || selected);
     E.cSpeed.textContent = "88.8 ft/s"; E.cFuelN.textContent = f8; E.cFuelR.textContent = ` (${f8}–${f8})`;
+    E.cTrack.textContent = "not seen 88.8 s";
     E.cTeam.textContent = tm;
     if (D.hasNames && tm !== selected) {
       const wTeam = E.cTeam.getBoundingClientRect().width;
@@ -1239,7 +1281,7 @@ export async function mount(rootEl, opts = {}) {
     let k = 0, w = card.scrollWidth;
     while (w > avail && k < KS.length) { card.classList.add(KS[k++]); w = card.scrollWidth; }
     card.style.width = `${Math.min(w, avail)}px`;
-    [E.cSpeed.textContent, E.cFuelN.textContent, E.cFuelR.textContent, E.cTeam.textContent] = keep;
+    [E.cSpeed.textContent, E.cFuelN.textContent, E.cFuelR.textContent, E.cTeam.textContent, E.cTrack.textContent] = keep;
   }
   function updateHUD(tt) {
     const fi = Math.max(0, Math.min(D.N - 1, Math.floor(tt)));
@@ -1261,7 +1303,7 @@ export async function mount(rootEl, opts = {}) {
     if (selected) {
       const p = poses[selected];
       const fu = D.fuel[selected][fi];
-      cardKey = `${selected}|${(p.sp * FT).toFixed(1)}|${fu ? fu.join(",") : ""}|${p.est}|${p.shooting}|${nameAt(D, selected, p.i)}`;
+      cardKey = `${selected}|${(p.sp * FT).toFixed(1)}|${fu ? fu.join(",") : ""}|${p.est}|${p.ns ? nsText(p.nsS) : "-"}|${p.shooting}|${nameAt(D, selected, p.i)}`;
     }
     const key = [phase, timer, stt, rs, bs, rf, bf, ra, ba, cardKey, Math.floor(tt / 3), about.hidden].join("|");
     if (key === hudKey && !cardDirty) return;
@@ -1291,12 +1333,13 @@ export async function mount(rootEl, opts = {}) {
       card.classList.toggle("blue", r.alliance !== "red");
       E.cSlot.textContent = `${r.alliance} ${selected[1]}`;
       if (cardDirty) layoutCard();
-      E.cSpeed.textContent = `${(p.sp * FT).toFixed(1)} ft/s`;
+      // not seen: no speed (a dash; "not seen" in its place where the Position line is hidden and it fits, layoutCard)
+      E.cSpeed.textContent = !p.ns ? `${(p.sp * FT).toFixed(1)} ft/s` : speedNs ? "not seen" : "–";
       E.cFuelN.textContent = fu ? `${fu[0]}` : "–";
       E.cFuelR.textContent = fu ? ` (${fu[1]}–${fu[2]})` : "";
-      E.cTrack.textContent = p.est ? "estimated" : "detected";
+      E.cTrack.textContent = p.ns ? `not seen ${nsText(p.nsS)} s` : p.est ? "estimated" : "detected";
       E.cType.textContent = r.type === "low" ? "low (fits under trench)" : "tall";
-      E.cTrack.className = p.est ? "cTrack est" : "cTrack";
+      E.cTrack.className = p.ns ? "cTrack ns" : p.est ? "cTrack est" : "cTrack";
       E.cShoot.hidden = !p.shooting;
     } else if (cardDirty) layoutCard();
   }
@@ -1372,6 +1415,11 @@ export async function mount(rootEl, opts = {}) {
     getLabels: () => labelsOn,
     debugSight,
     debugNames: () => Object.fromEntries(SLOTS.map((s) => [s, absent[s] ? { state: null, text: null, bumper: null } : robots[s].nameShown()])),
+    debugSeen: () => Object.fromEntries(SLOTS.map((s) => {
+      const p = poses[s];
+      if (absent[s] || !p) return [s, { notSeen: null, forS: null, x: null, y: null }];
+      return [s, { notSeen: p.ns, forS: p.ns ? +p.nsS.toFixed(3) : 0, x: robots[s].root.position.x, y: robots[s].root.position.y }];
+    })),
     debugInput: () => ({
       pointers: ctl.pointers.size, gesture: ctl.gesture, touchAction: getComputedStyle(canvas).touchAction,
       touchScroll: touchScroll(), camera: camMode, az: ctl.az, pol: ctl.pol, radius: ctl.radius, fov: camera.fov, aspect: camera.aspect,

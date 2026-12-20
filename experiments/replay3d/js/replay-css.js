@@ -101,6 +101,8 @@ export const CSS = `
 .r3d .card dt { font-size: 10px; color: var(--muted); margin: 0; }
 .r3d .card dd { margin: 0; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .r3d .cTrack.est { color: #c9b27a; }
+/* not seen (see replay.js): greyer than estimated */
+.r3d .cTrack.ns { color: var(--muted); }
 .r3d .cShoot { margin-top: 6px; font-size: 10px; font-weight: 800; letter-spacing: 0.08em; color: #111; background: var(--fuel); border-radius: 4px; padding: 2px 6px; display: inline-block; }
 
 /* ---------------------------------------------------------------- bottom bar */

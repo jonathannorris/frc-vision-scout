@@ -5,6 +5,8 @@
 // landing point), the broadcast score bar (clock, phase, shifts, scores, fuel counters, which hub counts) and the
 // per-robot running fuel estimate; where the export has it, how sure the software is of each robot's name, per frame
 // (name states, see nameAt; display only, the simulation never reads them).
+// From the per-frame flag: NOT SEEN, a run of estimated frames longer than one second (markNotSeen). The robot is then
+// held at its last seen position and heading; its coasted estimate is dropped.
 // INFERRED here: heading (direction of travel, smoothed, held when slow; turned toward the target while launching);
 // robot type (tall / low, from the team's measured trench passes over all its matches, see build_data.py); a launch
 // the software classed as a hub shot is drawn as a pass when the robot was outside its own ALLIANCE ZONE (G407).
@@ -167,6 +169,9 @@ export function decode(m, geo) {
     const sp = Float32Array.from(t.sp, (v) => v / 100);
     D.tracks[s] = { x, y, est, sp, n, name: decodeNames(t.ids, n, fps) };
   }
+  // not seen (see markNotSeen): from est only, before the launches are classed (a launch from a robot not seen is
+  // classed from its own measured launch point)
+  for (const s of SLOTS) markNotSeen(D.tracks[s], fps, !!D.absent[s]);
   // hasNames: the export grades the names (any robot shown has a name state); labels then follow nameAt()
   D.hasNames = SLOTS.some((s) => !D.absent[s] && !!D.tracks[s].name);
   D.shoot = {};
@@ -200,8 +205,45 @@ export function decode(m, geo) {
     D.fuel[s] = expand(cp.map((r) => [r[0], r[1] === null ? null : [r[1], r[2], r[3]]]), N);
   }
   computeHeadings(D);
+  // headings come from the raw track (so the jump to the detected position when the robot is seen again does not spin
+  // the model); then every not-seen frame holds the last seen frame's position and heading. The coasted estimate is
+  // not kept anywhere: nothing drawn or simulated can follow it
+  for (const s of SLOTS) {
+    const T = D.tracks[s];
+    for (let i = 0; i < T.n; i++) if (T.ns[i]) { const h = T.hold[i]; T.x[i] = T.x[h]; T.y[i] = T.y[h]; T.head[i] = T.head[h]; }
+  }
   return D;
 }
+
+// NOT SEEN (the same rule as the site's 2D map): a robot is not seen for the whole of an unbroken run of estimated
+// (coasted, status "c") frames longer than round(NOT_SEEN_S * fps) frames; a shorter run stays "estimated" as before,
+// drawn on its estimate. Runs are per track index. Sets on the track:
+//   ns    Uint8Array, 1 = not seen
+//   nsS   Float32Array, seconds since the last detected frame (1 / fps at a run's first frame; counted from the
+//         track's start when the run starts the track); 0 when seen
+//   hold  Int32Array, the frame whose position a frame is drawn at: the last frame before the run whose est is 0 (the
+//         run's first frame when the run starts the track) for a not-seen frame, else the frame itself
+// A track that is not shown (D.absent) gets no not-seen frames, so it is simulated exactly as before.
+export const NOT_SEEN_S = 1.0;
+export function markNotSeen(T, fps, none = false) {
+  const n = T.n, lim = Math.round(NOT_SEEN_S * fps);
+  const ns = new Uint8Array(n), nsS = new Float32Array(n), hold = new Int32Array(n);
+  for (let i = 0; i < n;) {
+    if (none || !T.est[i]) { hold[i] = i; i++; continue; }
+    let j = i;
+    while (j < n && T.est[j]) j++;
+    const long = j - i > lim, h = i > 0 ? i - 1 : i;
+    for (let k = i; k < j; k++) {
+      hold[k] = long ? h : k;
+      if (long) { ns[k] = 1; nsS[k] = (k - i + 1) / fps; }
+    }
+    i = j;
+  }
+  T.ns = ns; T.nsS = nsS; T.hold = hold;
+  return T;
+}
+// a launch point (metres) the replay can start a flight at: given and on the field
+const onField = (g, x, y) => x !== null && y !== null && Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= g.L && y >= 0 && y <= g.W;
 
 // Decide what each launch is in the view and where it comes down.
 //   kind "h": into the own HUB. Only from a robot inside its own ALLIANCE ZONE (G407) or a human player throw the
@@ -221,9 +263,15 @@ function classifyLaunches(D) {
     L.kind = L.tgt === "h" ? "h" : L.tgt === "p" ? "p" : "u";
     L.conv = false;
     if (!L.hp) {
+      // the robot's position at the launch; for a robot not seen then, the launch's own measured point (on the
+      // field), else the robot's last seen position. A not-seen launch's flight starts there (L.ns, L.fromPt)
       const T = D.tracks[L.src], i = clamp(L.lf - D.f0, 0, T.n - 1);
-      L.rx = T.x[i]; L.ry = T.y[i];
-      if (L.kind === "h" && !g.inOwnZone(L.al, T.x[i])) { L.kind = "p"; L.conv = true; }
+      L.ns = T.ns[i] === 1;
+      if (L.ns) {
+        L.fromPt = onField(g, L.lx, L.ly);
+        if (L.fromPt) { L.rx = L.lx; L.ry = L.ly; } else { L.rx = T.x[T.hold[i]]; L.ry = T.y[T.hold[i]]; }
+      } else { L.rx = T.x[i]; L.ry = T.y[i]; }
+      if (L.kind === "h" && !g.inOwnZone(L.al, L.rx)) { L.kind = "p"; L.conv = true; }
     }
     if (L.kind === "h") { [L.tx, L.ty] = g.hub[L.al]; continue; }
     if (plausible(L, L.conv)) { L.tx = L.dx; L.ty = L.dy; L.fitLand = true; continue; }
@@ -299,18 +347,21 @@ export function nameAt(D, s, i) {
   return c === "C" || c === "P" || c === "U" ? c : null;
 }
 
-// robot pose at fractional frame t (absolute video frame)
+// robot pose at fractional frame t (absolute video frame). est: estimated (coasted) frame; ns: not seen (also est,
+// see markNotSeen; the position is then the last seen one), nsS: seconds since the last detected frame (0 when seen)
 export function poseAt(D, s, t) {
   const T = D.tracks[s];
   let i = t - D.f0;
   if (i < 0) i = 0;
   if (i > T.n - 1) i = T.n - 1;
   const i0 = Math.floor(i), i1 = Math.min(T.n - 1, i0 + 1), u = i - i0;
-  const h = T.head[i0] + (T.head[i1] - T.head[i0]) * u;
+  // the short way round: the step from a held (not seen) heading to the detected one can be more than half a turn
+  const h = T.head[i0] + wrap(T.head[i1] - T.head[i0]) * u;
   const si = i / 3, s0 = Math.min(T.sp.length - 1, Math.floor(si)), s1 = Math.min(T.sp.length - 1, s0 + 1);
   return {
     x: T.x[i0] + (T.x[i1] - T.x[i0]) * u, y: T.y[i0] + (T.y[i1] - T.y[i0]) * u, h,
     est: T.est[i0] === 1, sp: T.sp[s0] + (T.sp[s1] - T.sp[s0]) * (si - s0), i: i0,
+    ns: T.ns[i0] === 1, nsS: T.nsS[i0],
   };
 }
 
@@ -400,6 +451,10 @@ function computeHeadings(D) {
 //  - passes, misses and hub exits come down with their arrival speed and then bounce, roll and rest (physics.js)
 //  - score-bar fuel no detected launch accounts for: one ball from a robot of that alliance inside its own alliance
 //    zone (one that is launching first, else the nearest to the hub); if none has a ball, the count only flashes
+//  - a robot NOT SEEN (markNotSeen) takes part in nothing that needs its position: no pick-up, no chute feed, not the
+//    human player's feeder, not the source of an unseen shot, no bumper box in the ball physics, no contact ring. Its
+//    detected launches stay (measured flights): from its hopper count, starting at the launch's measured point (else
+//    its last seen position) at its shooter height; with an empty hopper the floor ball is looked for around there
 export const LOOKAHEAD_S = 40;
 export const TAKE_R = 5.0;
 export const INTAKE_REACH = 0.35;                 // how far ahead of the bumper the intake grabs (assumed)
@@ -429,11 +484,15 @@ export function simulate(D) {
     }
     return false;
   };
-  function makeFlight(src, al, hp, lf, kind, tx, ty, obsT) {
+  // from: [x, y] where a launch by a robot not seen starts (its measured launch point, else the robot's last seen
+  // position; classifyLaunches), at that robot's shooter height; null: at the robot's shooter
+  function makeFlight(src, al, hp, lf, kind, tx, ty, obsT, from = null) {
     let x0, y0, z0;
     if (hp) {
       const o = g.outpost[al];
       x0 = al === "red" ? g.L + 0.35 : -0.35; y0 = o.y; z0 = 1.9; // behind the alliance wall at the outpost
+    } else if (from) {
+      [x0, y0] = from; z0 = D.robots[src].spec.shooterZ + g.groundZ(x0, y0);
     } else {
       const p = poseAt(D, src, lf);
       const sz = D.robots[src].spec.shooterZ;
@@ -477,8 +536,9 @@ export function simulate(D) {
   const launches = [];
   for (const L of D.launches) {
     if (L.lf < f0 || L.lf >= fEnd) continue;
-    const F = makeFlight(L.src, L.al, L.hp, L.lf, L.kind, L.tx, L.ty, (L.ef - L.lf) / fps);
-    F.L = L; F.conv = L.conv;
+    const from = !L.hp && L.ns ? [L.rx, L.ry] : null;
+    const F = makeFlight(L.src, L.al, L.hp, L.lf, L.kind, L.tx, L.ty, (L.ef - L.lf) / fps, from);
+    F.L = L; F.conv = L.conv; F.from = from;
     if (F.kind === "h") scatterHub(F);
     launches.push(F);
   }
@@ -516,14 +576,15 @@ export function simulate(D) {
       const c = Math.cos(th), sn = Math.sin(th);
       const rf = (41.93 * IN) / Math.sqrt(3);
       const r = Math.max(rf + BALL_R + 0.01, (g.HUB_HALF + BALL_R + 0.01) / Math.max(Math.abs(c), Math.abs(sn)));
-      const M = makeFlight(F.src, al, F.hp, F.lf, "m", hx + c * r, hy + sn * r, F.L ? (F.L.ef - F.L.lf) / fps : null);
-      Object.assign(F, M, { L: F.L, conv: F.conv, miss: true, rimN: [c, sn], near: nearSide });
+      const M = makeFlight(F.src, al, F.hp, F.lf, "m", hx + c * r, hy + sn * r, F.L ? (F.L.ef - F.L.lf) / fps : null, F.from);
+      Object.assign(F, M, { L: F.L, conv: F.conv, from: F.from, miss: true, rimN: [c, sn], near: nearSide });
     }
   }
-  // who most likely launched it: in its own zone, launching, else nearest to the hub (decided now for the look-ahead)
+  // who most likely launched it: in its own zone, launching, else nearest to the hub (decided now for the look-ahead).
+  // A robot not seen at f is never chosen (its position is not known)
   const inZoneRobots = (al, f) => SLOTS.filter((s) => D.robots[s].alliance === al && !D.absent[s]).map((s) => {
     const p = poseAt(D, s, f), [hx, hy] = hubXY(al);
-    return { s, p, ok: f >= f0 && f <= fEnd && g.inOwnZone(al, p.x), shooting: D.shoot[s][clamp(f, 0, N - 1)] === 1 || D.shoot[s][clamp(f - 20, 0, N - 1)] === 1, d: Math.hypot(p.x - hx, p.y - hy) };
+    return { s, p, ok: f >= f0 && f <= fEnd && !p.ns && g.inOwnZone(al, p.x), shooting: D.shoot[s][clamp(f, 0, N - 1)] === 1 || D.shoot[s][clamp(f - 20, 0, N - 1)] === 1, d: Math.hypot(p.x - hx, p.y - hy) };
   }).filter((q) => q.ok).sort((a, b) => (b.shooting - a.shooting) || (a.d - b.d));
   for (const u of unseen) {
     u.lf = Math.round(u.f - 1.1 * fps);       // launched ~1.1 s before it was counted
@@ -611,7 +672,12 @@ export function simulate(D) {
   const st = { ghost: 0, ghostHP: 0, far: 0, unseenFromRobot: 0, unseenFlashOnly: 0, pickups: 0,
     outpostFeeds: 0, robotToHP: 0, hpFromFloor: 0, corralIn: 0, missOff: 0, converted: launches.filter((F) => F.conv).length,
     convertedFitLand: launches.filter((F) => F.conv && F.L.fitLand).length, misses: launches.filter((F) => F.miss).length,
-    inactiveIn: S.stats.inactiveIn || 0, absorbed: 0 };
+    inactiveIn: S.stats.inactiveIn || 0, absorbed: 0,
+    // launches by a robot not seen: started at the launch's measured point, or at the robot's last seen position
+    nsLaunches: launches.filter((F) => F.from).length, nsFromPoint: launches.filter((F) => F.from && F.L.fromPt).length,
+    nsFromLastSeen: launches.filter((F) => F.from && !F.L.fromPt).length };
+  // not seen at absolute frame f (false outside the tracked range)
+  const nsAt = (s, f) => { const i = f - f0; return i >= 0 && i < n && D.tracks[s].ns[i] === 1; };
   const hw = ROBOT_HALF + 0.02;
   const slotIdx = Object.fromEntries(SLOTS.map((s, i) => [s, i]));
   const wants = (s, f) => hop[s] < Math.min(spec[s].cap, demand(s, f) + 3);
@@ -637,20 +703,27 @@ export function simulate(D) {
           const back = nearestFloor(o.x + (F.al === "red" ? -0.2 : 0.2), o.y, HP_BACK_R);
           if (back) { endLife(back, f, 3, -1); back.ox = o.x; back.oy = o.y; st.hpFromFloor++; fly(F, f); continue; }
           // or an own robot parked at the outpost fed the corral
-          const feeder = SLOTS.find((s) => !dnp[s] && D.robots[s].alliance === F.al && hop[s] > 0 && f >= f0 && f <= fEnd &&
+          const feeder = SLOTS.find((s) => !dnp[s] && D.robots[s].alliance === F.al && hop[s] > 0 && f >= f0 && f <= fEnd && !nsAt(s, f) &&
             Math.hypot(D.tracks[s].x[f - f0] - o.x, D.tracks[s].y[f - f0] - o.y) < 1.5);
           if (feeder) { hop[feeder]--; st.robotToHP++; fly(F, f); continue; }
           F.ghost = true; st.ghostHP++; S.flights.push(F);
           continue;
         }
         if (hop[F.src] > 0) { hop[F.src]--; fly(F, f); continue; }
+        // empty hopper: the nearest floor ball rolls in, to the robot, or for a robot not seen to the flight's start
         const i = clamp(f - f0, 0, n - 1), T = D.tracks[F.src];
-        const life = nearestFloor(T.x[i], T.y[i], TAKE_R);
-        if (life) { endLife(life, f, 1, slotIdx[F.src]); life.far = Math.hypot(life.x - T.x[i], life.y - T.y[i]); st.far++; fly(F, f); continue; }
+        const cx = F.from ? F.from[0] : T.x[i], cy = F.from ? F.from[1] : T.y[i];
+        const life = nearestFloor(cx, cy, TAKE_R);
+        if (life) {
+          endLife(life, f, 1, slotIdx[F.src]); life.far = Math.hypot(life.x - cx, life.y - cy); st.far++;
+          if (F.from) { life.tox = cx; life.toy = cy; }
+          fly(F, f); continue;
+        }
         F.ghost = true; st.ghost++; S.flights.push(F);
       } else if (e.k === "unseen") {
         const u = e.u;
-        let src = u.pre && hop[u.pre] > 0 && g.inOwnZone(u.al, poseAt(D, u.pre, f).x) ? u.pre : null;
+        const pp = u.pre ? poseAt(D, u.pre, f) : null;
+        let src = u.pre && hop[u.pre] > 0 && !pp.ns && g.inOwnZone(u.al, pp.x) ? u.pre : null;
         if (!src) { const c = inZoneRobots(u.al, f).filter((q) => hop[q.s] > 0); src = c.length ? c[0].s : null; }
         if (!src) { st.unseenFlashOnly++; continue; }
         hop[src]--; st.unseenFromRobot++;
@@ -694,10 +767,12 @@ export function simulate(D) {
         const T = D.tracks[s], x = T.x[i], y = T.y[i], h = T.head[i], al = D.robots[s].alliance;
         const c = Math.cos(h), sn = Math.sin(h);
         tokens[s] = Math.min(3, tokens[s] + spec[s].rate / fps);
+        feedT[s] = Math.max(0, feedT[s] - 1);
+        // not seen: no pick-up and no chute feed (its position is not known); the hopper count carries on
+        if (T.ns[i]) { hopArr[s][i] = hop[s]; continue; }
         const want = wants(s, f);
         // outpost chute: the human player releases fuel through the chute door to a robot at the outpost (G425 A)
         const o = g.outpost[al];
-        feedT[s] = Math.max(0, feedT[s] - 1);
         if (want && stock[al] > 0 && feedT[s] === 0 && Math.abs(x - o.x) < ROBOT_HALF + 0.3 && Math.abs(y - o.y) < 0.6) {
           stock[al]--; st.outpostFeeds++; feedT[s] = Math.round(fps / OUTPOST_FEED_RATE);
           const out = al === "red" ? 1 : -1;
@@ -730,7 +805,12 @@ export function simulate(D) {
       SLOTS.forEach((s, k) => {
         if (dnp[s]) return;                    // not on the field: no box to shove balls with
         const T = D.tracks[s];
-        rob.push({ slot: k, x0: T.x[i], y0: T.y[i], h0: T.head[i], x1: T.x[i + 1], y1: T.y[i + 1], h1: T.head[i + 1], zTop: spec[s].height });
+        // not seen at either end of the step: no box (its position is not known, and the jump when it is seen again
+        // must not sweep a box across the carpet)
+        if (T.ns[i] || T.ns[i + 1]) return;
+        // fresh: the first step after it was not seen (its box appears, perhaps on top of resting balls)
+        rob.push({ slot: k, x0: T.x[i], y0: T.y[i], h0: T.head[i], x1: T.x[i + 1], y1: T.y[i + 1], h1: T.head[i + 1], zTop: spec[s].height,
+          fresh: i > 0 && T.ns[i - 1] === 1 });
       });
       const moved = floor.step(f, rob);
       for (const b of moved) {
@@ -767,6 +847,7 @@ export function simulate(D) {
   for (let i = 1; i < n; i++) {
     for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) {
       const A = D.tracks[SLOTS[a]], B = D.tracks[SLOTS[b]];
+      if (A.ns[i] || A.ns[i - 1] || B.ns[i] || B.ns[i - 1]) continue;   // not seen: no contact with it
       const d = Math.hypot(A.x[i] - B.x[i], A.y[i] - B.y[i]);
       const dp = Math.hypot(A.x[i - 1] - B.x[i - 1], A.y[i - 1] - B.y[i - 1]);
       if (d < 2 * ROBOT_HALF + 0.03 && dp >= 2 * ROBOT_HALF + 0.03 && (dp - d) * fps > 0.3) {

@@ -526,6 +526,7 @@ async function selftest() {
   await stationSuite(h);
   await dnpSuite();
   await namesSuite();
+  await notSeenSuite();
   h = await remount();
   check("a match with no did-not-play slot: status.absent is an empty array", Array.isArray(h.status.absent) && h.status.absent.length === 0, JSON.stringify(h.status.absent));
   // per-frame seek cost
@@ -649,6 +650,72 @@ async function namesSuite() {
     check("names (qm27, no name states): status.names false, every state null, team numbers shown, no names item in About",
       x.h.status.names === false && SL.every((s) => dn[s].state === null && dn[s].text === team(x, s) && dn[s].bumper === team(x, s)) && R.querySelector(".aboutNames").hidden, `status.names ${x.h.status.names}; ${fmt(dn)}`);
   }
+  player.t = keepT; player.playing = keepPlaying;
+}
+// Robots not seen (replay.js, sim.js markNotSeen): a robot is not seen for the whole of a run of estimated (status "c")
+// frames longer than round(fps) frames, and drawn as a ghost held at its last seen position. 2026oncmp2_qm96 (30 fps):
+// R3 (team 610) has a 267-frame run, absolute frames 480-746 (last seen at 479); at 545 it is 2.2 s since it was
+// detected, at 575 3.2 s. R1 is detected at 545. B3 is in a 10-frame run (540-549) at 545: estimated, not "not seen".
+// First mounted with our score bar shown (the full card, with its Position line), then as the site mounts it (the
+// one-line card, no Position line). The fake player owns the time, as in namesSuite.
+async function notSeenSuite() {
+  const id = "2026oncmp2_qm96";
+  const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.json(); };
+  const keepT = player.t, keepPlaying = player.playing;
+  let fr, me;
+  try { [fr, me] = await Promise.all([get(`/data/dashboard/${id}/frames.json`), get(`/data/dashboard/${id}/meta.json`)]); }
+  catch (e) { check(`not seen: the site files of ${id} load`, false, e.message); return; }
+  const mountIt = async (ui) => {
+    doDestroy();
+    const o = options();
+    delete o.data;
+    Object.assign(o, { matchId: id, siteData: { frames: fr, meta: me } });
+    if (ui) o.ui = { ...o.ui, ...ui };
+    const h = replay = await mount($("stage"), o);
+    await sleep(300); await frames(3);
+    return h;
+  };
+  const ms = Number.isFinite(me.events && me.events.match_start) ? me.events.match_start : fr.tracks_f0;
+  const seekFrame = async (h, f) => { player.playing = false; h.pause(); player.t = (f + 0.25 - ms) / fr.fps; h.seek(player.t); await frames(3); };
+  const fmt = (d) => `notSeen ${d.notSeen}, forS ${d.forS}, at (${d.x === null ? "–" : d.x.toFixed(3)}, ${d.y === null ? "–" : d.y.toFixed(3)})`;
+  const same = (a, b) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
+  let h = await mountIt({ scoreBar: true });
+  const R = shadowOf(h);
+  await seekFrame(h, 479); const last = h.debugSeen().R3;
+  await seekFrame(h, 575); const r575 = h.debugSeen().R3;
+  await seekFrame(h, 545); const ds = h.debugSeen();
+  check("not seen (qm96, frame 545): R3 reads not seen, for over 1 s", ds.R3.notSeen === true && ds.R3.forS > 1, fmt(ds.R3));
+  check("not seen (qm96): R3 drawn at the same spot at frames 545 and 575 (inside its gap, a second apart), where it was last seen (frame 479)",
+    r575.notSeen === true && last.notSeen === false && same(ds.R3, r575) && same(ds.R3, last), `479: ${fmt(last)}; 545: ${fmt(ds.R3)}; 575: ${fmt(r575)}`);
+  check("not seen (qm96, frame 545): R1, detected there, reads seen", ds.R1.notSeen === false && ds.R1.forS === 0, fmt(ds.R1));
+  const ct = R.querySelector(".cTrack"), csp = R.querySelector(".cSpeed");
+  h.select("B3"); await frames(3);
+  const b3 = [ct.textContent, csp.textContent];
+  check("not seen (qm96, frame 545): B3, in a 10-frame gap, reads estimated, not \"not seen\" (debugSeen and the card's Position)", ds.B3.notSeen === false && b3[0] === "estimated" && /ft\/s$/.test(b3[1]),
+    `${fmt(ds.B3)}; card "${b3[0]}", speed "${b3[1]}"`);
+  h.select("R3"); await frames(3);
+  const r3 = [ct.textContent, csp.textContent, getComputedStyle(R.querySelector(".cdTrack")).display];
+  await seekFrame(h, 480); const first = ct.textContent;
+  // the Position line is shown on the full card and hidden on the tiny card (a small stage such as 375 x 280): where it
+  // is shown the speed is a dash; where it is hidden the speed's place may read "not seen" instead
+  check("not seen (qm96, frame 545, score bar shown): R3's card reads \"not seen 2.2 s\"; the speed a dash where the Position line shows, a dash or \"not seen\" where it is hidden",
+    r3[0] === "not seen 2.2 s" && (r3[2] !== "none" ? r3[1] === "–" : r3[1] === "–" || r3[1] === "not seen") && !/ft\/s/.test(r3[1]),
+    `Position "${r3[0]}" (${r3[2] === "none" ? "line hidden" : "line shown"}), speed "${r3[1]}"; at frame 480, the run's first: "${first}"`);
+  h.select(null);
+  // as the site mounts it: the one-line card (no Position line); "not seen" in the speed's place only if it is no
+  // wider than "88.8 ft/s" there, else a dash; the card keeps the width it measured
+  h = await mountIt(null);
+  const R2 = shadowOf(h), card = R2.querySelector(".card"), sp = R2.querySelector(".cSpeed");
+  await seekFrame(h, 900); h.select("R3"); await frames(3);
+  const w0 = card.style.width;
+  await seekFrame(h, 545);
+  const txt = sp.textContent, w1 = card.style.width;
+  const tw = (s) => { const k = sp.textContent; sp.textContent = s; const rg = document.createRange(); rg.selectNodeContents(sp); const v = rg.getBoundingClientRect().width; sp.textContent = k; return v; };
+  const w88 = tw("88.8 ft/s"), wNs = tw("not seen"), fits = wNs <= w88 + 0.5;
+  check("not seen (qm96, frame 545, one-line card): the speed's place reads \"not seen\" where that fits the width of \"88.8 ft/s\", else a dash; card width unchanged",
+    card.classList.contains("line") && getComputedStyle(R2.querySelector(".cdTrack")).display === "none" && txt === (fits ? "not seen" : "–") && w0 === w1 && w0 !== "",
+    `shows "${txt}"; "not seen" ${wNs.toFixed(1)} px, "88.8 ft/s" ${w88.toFixed(1)} px; card width ${w0} -> ${w1}`);
+  h.select(null);
   player.t = keepT; player.playing = keepPlaying;
 }
 // The driver-station views (ds_R1..ds_B3): their own wide lens, and the test of the brief. A robot-sized box (0.9 m

@@ -8,6 +8,11 @@ import { IN, ROBOT_FRAME, BUMPER_T, ROBOT_HALF, BALL_R, ROBOT_TYPES } from "./si
 import { COLORS, mergeByMaterial } from "./field.js";
 
 const BUMP_Z0 = 2.0 * IN, BUMP_Z1 = 7.0 * IN;
+// the three looks of a robot (setLook): seen (as drawn always), estimated (faded, on the coasted estimate) and not seen
+// (a faint ghost standing at its last seen position, see sim.js markNotSeen). Opacities of the model, its label and
+// the clear hopper walls
+export const LOOK = { seen: 0, est: 1, ns: 2 };
+export const FADE = { est: { body: 0.42, label: 0.6, poly: 0.12 }, ns: { body: 0.16, label: 0.3, poly: 0.05 } };
 export const HOPPERS = {
   tall: { x0: -0.20, x1: 0.32, y0: -0.32, y1: 0.32, z0: 7.5 * IN, z1: 0.66 },
   low: { x0: -0.20, x1: 0.32, y0: -0.32, y1: 0.32, z0: 7.5 * IN, z1: 0.47 },
@@ -194,17 +199,35 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
   // switching is two pointer changes, no texture is rebuilt per frame
   const bumpTex = { team: [tex, etex] };
   let bumpKey = "team";
-  let faded = null, nameState = null, nameKey = "C";
+  let lookKey = null, nameState = null, nameKey = "C";
+  // the meshes that cast a shadow when seen (a ghost casts none: a full shadow under a faint model reads as solid)
+  const casters = [];
+  body.traverse((o) => { if (o.isMesh && o.castShadow) casters.push(o); });
+  let casting = true;
   return {
     slot, team, alliance, type, root, body, roller, fly, flyMat: M.fly, label: lab, ring, flash,
-    setFaded(f) {
-      if (f === faded) return;
-      faded = f;
+    // level: LOOK.seen | LOOK.est (faded, on the coasted estimate) | LOOK.ns (not seen: a faint ghost at the last seen
+    // position). u (0..1, not seen only): how far into the ghost look, for a short fade at the start of a not-seen run.
+    // Opacity and depth writes only: a material's shader is rebuilt (needsUpdate) only when it turns transparent or
+    // opaque, never per frame
+    setLook(level, u = 1) {
+      const k = level === LOOK.ns ? Math.min(1, Math.max(0, u)) : 0;
+      const key = level === LOOK.ns ? `n${Math.round(k * 20)}` : level;
+      if (key === lookKey) return;
+      lookKey = key;
+      const mix = (a, b) => a + (b - a) * k;
+      const body0 = level === LOOK.est ? FADE.est.body : level === LOOK.ns ? mix(1, FADE.ns.body) : 1;
+      const lab0 = level === LOOK.est ? FADE.est.label : level === LOOK.ns ? mix(1, FADE.ns.label) : 1;
+      const poly0 = level === LOOK.est ? FADE.est.poly : level === LOOK.ns ? mix(0.28, FADE.ns.poly) : 0.28;
+      const tr = body0 < 1;
       for (const m of mats) {
-        if (m === M.poly) { m.opacity = f ? 0.12 : 0.28; continue; }
-        m.transparent = f; m.opacity = f ? 0.42 : 1; m.depthWrite = !f; m.needsUpdate = true;
+        if (m === M.poly) { m.opacity = poly0; continue; }
+        if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; }
+        m.opacity = body0;
       }
-      lab.material.opacity = f ? 0.6 : 1;
+      lab.material.opacity = lab0;
+      const cast = level !== LOOK.ns || k < 0.5;
+      if (cast !== casting) { casting = cast; for (const o of casters) o.castShadow = cast && shadows; }
     },
     // state: "C" | "P" | "U" | null (null: the label as always)
     setName(state) {
