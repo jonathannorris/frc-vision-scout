@@ -117,7 +117,12 @@ def project(po: dict, xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 # ------------------------------------------------------------------------------------------------ decode: pose + detect
-def detect_and_pose(match_id: str, s0: int, e0: int) -> tuple[pd.DataFrame, list, dict, dict]:
+def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None = None):
+    """Single sequential decode for end-view detection + pose; when `main_d` (identity.select_crops DataFrame) is
+    also passed, cuts the main-view crops in the same decode pass (saving a full second video decode) and returns
+    (end_df, end_crops, pose, timing, main_crops)."""
+    from concurrent.futures import ThreadPoolExecutor
+
     from .detect import NAMES, _prefetched
     from .field_landmarks import detect_tags
     from .video import iter_frames_selected
@@ -125,6 +130,23 @@ def detect_and_pose(match_id: str, s0: int, e0: int) -> tuple[pd.DataFrame, list
     det = detector()
     want = set(np.linspace(s0, e0, POSE_FRAMES).astype(int).tolist())
     needed = want | set(range(s0, e0 + 1, STEP))
+    lo, hi = s0, e0 + 1
+
+    main_crops: list | None = None
+    byf = None
+    if main_d is not None:
+        main_crops = [None] * len(main_d)
+        cx0 = np.zeros(len(main_d), int)
+        cy0 = np.zeros(len(main_d), int)
+        if len(main_d):
+            byf = main_d.groupby("frame").indices
+            X0, Y0, X1, Y1 = (main_d[c].to_numpy(float) for c in ("x0", "y0", "x1", "y1"))
+            FW, FH = cfg.FIELD_VIEW[2], cfg.FIELD_VIEW[3]
+            mf = [int(f) for f in byf]
+            needed |= set(mf)
+            lo = min(lo, min(mf))
+            hi = max(hi, max(mf) + 1)
+
     frames = {v: [] for v in VIEWS}
     rows, crops, buf_i, buf_f = [], [], [], []
     t0 = time.time()
@@ -154,11 +176,18 @@ def detect_and_pose(match_id: str, s0: int, e0: int) -> tuple[pd.DataFrame, list
         buf_i.clear()
         buf_f.clear()
 
-    for fi, fr in _prefetched(iter_frames_selected(match_id, needed, start=s0, stop=e0 + 1)):
+    for fi, fr in _prefetched(iter_frames_selected(match_id, needed, start=lo, stop=hi)):
+        if byf is not None and fi in byf:
+            for j in byf[fi]:
+                w, h = X1[j] - X0[j], Y1[j] - Y0[j]
+                xa, xb = int(max(0, X0[j] - .15 * w)), int(min(FW, X1[j] + .15 * w))
+                ya, yb = int(max(0, Y0[j] - .15 * h)), int(min(FH, Y1[j] + .15 * h))
+                main_crops[j] = fr[ya:yb, xa:xb].copy()
+                cx0[j], cy0[j] = xa, ya
         if fi in want:
             for v, (x0, y0, x1, y1) in VIEWS.items():
                 frames[v].append(fr[y0:y1, x0:x1])
-        if (fi - s0) % STEP:
+        if fi < s0 or fi > e0 or (fi - s0) % STEP:
             continue
         buf_i.append((fi, fr))
         buf_f.append(np.vstack([fr[540:1080], np.zeros((4, 1920, 3), np.uint8)]))
@@ -166,16 +195,24 @@ def detect_and_pose(match_id: str, s0: int, e0: int) -> tuple[pd.DataFrame, list
             flush()
     if buf_f:
         flush()
+    if main_d is not None:
+        main_d["cx0"], main_d["cy0"] = cx0, cy0
     t_det = time.time() - t0
     t1 = time.time()
     pose = {}
-    for v in VIEWS:
-        tags = detect_tags(np.array(frames[v]), scales=(2, 3))
-        pose[v] = solve_view(tags)
-        pose[v]["tags_seen"] = {str(k): t["n_detections"] for k, t in tags.items()}
+    views_list = list(VIEWS)
+    with ThreadPoolExecutor(max_workers=len(views_list)) as ex:
+        futs = {v: ex.submit(detect_tags, np.array(frames[v]), scales=(2, 3)) for v in views_list}
+        for v in views_list:
+            tags = futs[v].result()
+            pose[v] = solve_view(tags)
+            pose[v]["tags_seen"] = {str(k): t["n_detections"] for k, t in tags.items()}
     cols = ["frame", "view", "x0", "y0", "x1", "y1", "conf", "alliance", "bx", "by", "cx0", "cy0", "overlap"]
-    return pd.DataFrame(rows, columns=cols), crops, pose, {"decode_and_detect": round(t_det, 1),
-                                                         "pose": round(time.time() - t1, 1)}
+    df_ev = pd.DataFrame(rows, columns=cols)
+    tm = {"decode_and_detect": round(t_det, 1), "pose": round(time.time() - t1, 1)}
+    if main_d is not None:
+        return df_ev, crops, pose, tm, main_crops
+    return df_ev, crops, pose, tm
 
 
 # ------------------------------------------------------------------------------------------------ assignment and reads
@@ -260,9 +297,10 @@ def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
 
 
 def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
-        tracks: pd.DataFrame | None = None) -> tuple[list, dict]:
+        tracks: pd.DataFrame | None = None, end_data: tuple | None = None) -> tuple[list, dict]:
     """End-view reads for one match: (reads, meta for auto_reads.json "end_view"). tracks: rows of a tracks.csv
-    made in this run (identity.pretrack) to tie crops to, instead of a previous run's file."""
+    made in this run (identity.pretrack) to tie crops to, instead of a previous run's file.
+    end_data: optional precomputed (d, crops, pose, tm) from a shared decode pass with identity.run()."""
     from . import identity as I
 
     t0 = time.time()
@@ -280,7 +318,10 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
         meta.update(skipped="previous tracks have no detected rows", end_reads=0)
         return [], meta
     cfg.use_match(match_id)
-    d, crops, pose, tm = detect_and_pose(match_id, int(sel["match_start"]), int(sel["match_end"]))
+    if end_data is not None:
+        d, crops, pose, tm = end_data[0], end_data[1], end_data[2], dict(end_data[3])
+    else:
+        d, crops, pose, tm = detect_and_pose(match_id, int(sel["match_start"]), int(sel["match_end"]))
     wd = work_dir(match_id, "identity")
     (wd / "end_pose.json").write_text(json.dumps(pose, indent=1))
     tied = None
