@@ -118,8 +118,10 @@ def coincident_pairs(tracks, tl: pd.DataFrame, d: pd.DataFrame) -> list[tuple[in
 
 def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
           commodities: list[tuple[str, object]], read_team: dict[int, object],
-          app_cost: dict[tuple[int, object], float] | None, log: dict, time_limit: float = 300) -> dict:
-    """commodities: [(alliance, team_or_label), ...]. Returns {commodity index: [tid, ...] in time order}."""
+          app_cost: dict[tuple[int, object], float] | None, log: dict, time_limit: float = 300,
+          extra_pairs: list[tuple[int, int]] | None = None) -> dict:
+    """commodities: [(alliance, team_or_label), ...]. Returns {commodity index: [tid, ...] in time order}.
+    extra_pairs: more tracklet pairs that cannot both be used (track_views.exclusive_pairs; None = none)."""
     t0 = time.time()
     pal = {"red": tl.p_red.to_numpy(), "blue": 1 - tl.p_red.to_numpy()}
     elig = {al: set(tl.tid[pal[al] >= 0.3].astype(int)) for al in pal}
@@ -133,6 +135,9 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
                     for a, b, c in candidate_links(tl[tl.tid.isin(elig[al])], d, set(read_team))}.items())
     links = [(a, b, c) for (a, b), c in links]
     pairs = coincident_pairs(tracks, tl, d)
+    if extra_pairs:
+        pairs = sorted(set(pairs) | set(extra_pairs))
+        log["milp_view_pairs"] = len(extra_pairs)
     log["milp_links"] = len(links)
     log["milp_coincident_pairs"] = len(pairs)
 
