@@ -276,6 +276,40 @@ field camera cannot: behind its hub, behind people at the near guardrail, under 
 4. `FRC_VIEWS_TRACKER_READS=1` (also off by default) adds the reader's end-view crops that sit on a view piece as
    automatic reads (after the combined naming rule, as bumper evidence).
 
+Strict mode (experiment 76 part 3; on with the setting, `FRC_VIEWS_TRACKER_STRICT=0` gives part 2's looser rules).
+When view evidence is doubtful the robot stays "not seen":
+
+- Borrowed fits: of all the event's fits for that view, the one that agrees best with this match's own field
+  detections is taken, and only if it passes a check against them: each whole-box view detection is paired with the
+  nearest field detection of its frame (within 2 m, 6.6 ft); at least 200 pairs, at least 60% of detections paired,
+  median distance at most 0.65 m (2.1 ft). Otherwise that view gives nothing in the match (`borrowed_fit_refused` in
+  the report).
+- Boxes cut by the bottom of the view are not used at all (the bearing setting is off unless asked for).
+- Team: the identify stage's end-view reads (`identity/end_scored.csv.gz`, margin at least 5) on a view piece must not
+  name another team of the slot's alliance at least as often as the slot's own team. A contradicted piece is dropped;
+  in a match with no end-view reads every view piece is dropped (it cannot be checked).
+- Joins: a view piece whose chain joins two field detections further apart than 5.5 m/s (18 ft/s) x the time between
+  them + 0.5 m is dropped; so is one whose neighbourhood (+-15 frames) makes the robot faster than its own top speed
+  without views + 0.3 m/s (1 ft/s), or than 5.5 m/s (up to 3 rounds).
+- Seen twice (part 4): a view observation may not place a robot when it is another robot that the field camera sees
+  at that moment. Another robot's field detection (any slot, either alliance, within 2 frames) explains the
+  observation when, projected into the view, it lies within 0.7 box widths across of the box's bumper point and its
+  range from the view camera matches the range implied by the box's width (a 0.87 m, 2.9 ft robot; ratio 0.6-1.7).
+  An observation whose bumper colour is the other alliance's is refused by that alone. A view piece with half or more
+  of its observations explained is dropped; otherwise only those observations. The report's `views_tracker` log has
+  `seen_twice` (counts, dropped pieces, and `partners_elsewhere_tracklets`: kept pieces during which both alliance
+  partners are seen by the field camera at least 2 m away, as a note only), and the first views-on pass's measures
+  are written to `work/<match>/track/seen_twice_pass1.csv`.
+- Passes: the match is first tracked with the views off, which gives each robot's top speed without views. Each
+  views-on pass then leaves out what the checks refused in earlier passes and, for every robot whose top speed is more
+  than 0.3 m/s (1 ft/s) above its top speed without views, all of its view observations (if it has none left, all of
+  its alliance's: views can re-route joins far from any view frame). The stitching runs again without them, so no
+  chain is joined through a refused piece. A pass that refuses nothing is the result; when a robot is still faster
+  with nothing left to refuse, or after 4 views-on passes, the match is tracked with no view observation at all
+  (`pos_state` then only `d` and `c`). The report's `views_tracker` log has `passes` and
+  `top_speed_without_views_mps`. A match takes 2-6 trackings instead of one (about 43 s instead of 15 s of CPU on
+  the home PC, three at a time).
+
 Output with the setting on: `tracks.csv` keeps `status` exactly as before (a frame placed from a view is `coasted`,
 with no box) and gets a new last column `pos_state`: `d` a field detection was used, `v` seen in an alliance view
 only, `c` estimated, empty when absent. `view_positions.csv` lists every view observation used. With the setting off,
@@ -306,9 +340,12 @@ So the box of frame `f` is `pos_vbox[k]` (view `pos_view[k]`), where `k` is the 
 between two of them (at most 3 frames apart) take the box interpolated between them (`track_views.view_boxes`).
 `pos_view` / `pos_vbox` are left out, with a warning, when `view_positions.csv` is missing.
 
-`meta.json` gains `alliance_views`: `setting` ("on"), `fits` (per view: `own` its own camera fit, `borrowed` the
-event's usual fit, `none` no fit), `borrowed_from` (view -> match the fit came from), `view_seen_s` (per slot:
-seconds of `v` in the match window) and `vbox_frame` ([1920, 1080]).
+`meta.json` gains `alliance_views`: `setting` ("on"), `fits` (per view: `own` its own camera fit, `borrowed` another
+match's fit (in strict mode the one that passed the check against this match), `refused` a borrowed fit that failed
+that check, so the view gave nothing, `none` no fit), `borrowed_from` (view -> match the fit came from, also for a
+refused one), `view_seen_s` (per slot: seconds of `v` in the match window) and `vbox_frame` ([1920, 1080]). In strict
+mode also `used` (per view: true when any observation of that view is in the final tracks) and `all_views_left_out`
+(true when the match ended up tracked with no view observation).
 
 The rule for every display: **`v` counts as seen.** A `v` frame breaks a run of `c` frames, so the not-seen rule
 (every frame of an unbroken run of `c` longer than round(1.0 x fps) frames is not seen) runs over `pos_state` in place

@@ -48,7 +48,7 @@ def _pos_state(f, k):
     return "v" if (k in (0, 4) and 70 <= f < 140) else "c"
 
 
-def _add_views(od: Path):
+def _add_views(od: Path, strict: dict | None = None):
     tr = pd.read_csv(od / "tracks.csv")
     tr["pos_state"] = [_pos_state(f, TMW.SLOTS.index(s)) for f, s in zip(tr.frame, tr.slot)]
     tr.to_csv(od / "tracks.csv", index=False)
@@ -65,16 +65,16 @@ def _add_views(od: Path):
         w.writerows(rows)
     (od / "track_report.json").write_text(json.dumps({"pipeline_log": {"views_tracker": {"observations": {
         "fits": {"red": [True, 0.5, [15.7, 8.1, 0.8], None], "blue": [False, None, None, "too few tags"]},
-        "borrowed": {"blue": ["2026test_qm9", 12]}}}}}))
+        "borrowed": {"blue": ["2026test_qm9", 12]}}, **(strict or {})}}}))
 
 
-def _export(tmp: Path, views: bool, stale_views_file: bool = False, trim: bool = True):
+def _export(tmp: Path, views: bool, stale_views_file: bool = False, trim: bool = True, strict: dict | None = None):
     m = TMW._Monkey()
     od = tmp / "out" / MID
     try:
         TMW.make_source(od)
         if views:
-            _add_views(od)
+            _add_views(od, strict)
         elif stale_views_file:   # an earlier run's view file beside tracks.csv without pos_state: not read
             (od / "view_positions.csv").write_text("frame,slot,view,x0,y0,x1,y1\n1,R1,red,1,2,3,4\n")
         m(E, "OUT_DIR", tmp / "out")
@@ -197,3 +197,15 @@ def test_compose_frame_draws_the_view_inset():
     assert (out[h // 2, 10:20] == 90).all()                         # the inset is up, top left
     plain = R.compose_frame(frame, 108, sa, teams, mm, None, None, None, None)
     assert (plain[h // 2, 10:20] == 0).all()
+
+
+def test_strict_meta_reports_refused_fits_and_views_used():
+    with tempfile.TemporaryDirectory() as a:
+        meta, _, _, _ = _export(Path(a), views=True, strict={
+            "borrowed_fit_refused": ["blue"], "passes": [{"pass": 1, "all_views_left_out": False}]})
+    av = meta["alliance_views"]
+    assert av["fits"] == {"red": "own", "blue": "refused"} and av["borrowed_from"] == {"blue": "2026test_qm9"}
+    assert av["used"] == {"red": True, "blue": True} and av["all_views_left_out"] is False
+    with tempfile.TemporaryDirectory() as a:   # part 2's looser mode: no "used" fields
+        meta, _, _, _ = _export(Path(a), views=True)
+    assert "used" not in meta["alliance_views"] and "all_views_left_out" not in meta["alliance_views"]

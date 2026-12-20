@@ -367,6 +367,30 @@ def static_spots(d: pd.DataFrame, f_lo: int, f_hi: int) -> np.ndarray:
 POOL_ENV = "FRC_VIEWS_CAMERA_POOL"   # experiment 76: folder of <match>/view_cameras.json to borrow from (default out dir)
 
 
+def event_camera_pool(match_id: str, layout: str) -> dict:
+    """Experiment 76 part 3: per view, every usable fit (ok, passed the lens fold check) of the other matches of the
+    same event and layout, as (match, fit), sorted by match id. Read from FRC_VIEWS_CAMERA_POOL, else the out folder."""
+    from .config import OUT_DIR
+
+    root = Path(os.environ.get(POOL_ENV) or OUT_DIR)
+    ek = match_id.split("_", 1)[0]
+    fits: dict = {}
+    for p in sorted(root.glob(f"{ek}_*/{CAMERAS_FILE}")):
+        m = p.parent.name
+        if m == match_id:
+            continue
+        try:
+            d = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if d.get("layout") != layout:
+            continue
+        for v, c in (d.get("cameras") or {}).items():
+            if c.get("ok") and c.get("dist_ok", False) and c.get("camera_xyz_m"):
+                fits.setdefault(v, []).append((m, c))
+    return fits
+
+
 def event_cameras(match_id: str, layout: str, log: dict | None = None) -> dict:
     """Experiment 76: per view, a usable camera fit from the other matches of the same event and layout (the view
     cameras stay put during an event: the 42 fits of 2026oncmp1/oncmp2 agree within about 0.3 m), for a match whose own
@@ -427,8 +451,12 @@ def to_field(po: dict, uv: np.ndarray, z: float) -> np.ndarray:
 BOTTOM_RMIN_M = 1.0   # experiment 76: nearest a robot can be to a view camera (cameras stand outside the field)
 
 
+LAST_CAMS: dict = {}   # the camera fits observations() last used, by view (own or borrowed; for track_views.seen_twice)
+
+
 def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict, z: float = 0.10,
-                 cut_sd: float | None = None, bottom_ray: bool = False, borrow: bool = False) -> pd.DataFrame | None:
+                 cut_sd: float | None = None, bottom_ray: bool = False, borrow: bool = False,
+                 borrowed: dict | None = None) -> pd.DataFrame | None:
     """Usable view observations in field metres (frame, view, alliance, conf, fx, fy, cxx, cxy, cyy, x0..y1, w), or None
     when the match has no views, no view detections or no usable camera fit. Counts go into log.
     cut_sd (experiment 76): None = boxes touching a view edge are dropped (as before); a number = boxes cut by a SIDE
@@ -441,7 +469,9 @@ def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict
     ray segment from BOTTOM_RMIN_M to that point, with the segment's spread (uniform: length^2 / 12) along the ray and
     the usual pixel spread across it; marked cut_bottom = True.
     Boxes whose bumper point lies on a graphic are dropped either way.
-    borrow (experiment 76): a view without a usable fit of its own uses event_cameras' fit for that view."""
+    borrow (experiment 76): a view without a usable fit of its own uses event_cameras' fit for that view;
+    borrowed (part 3): {view: fit} chosen by the caller (track_views.pick_borrowed) instead of event_cameras' medoid;
+    a view without a fit of its own and not in borrowed then gives nothing."""
     from .config import out_dir
     from .track import X_MAX, X_MIN, Y_MAX, Y_MIN, shift_from_camera
 
@@ -456,11 +486,13 @@ def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict
         return None
     log["fits"] = {v: (c.get("ok"), c.get("rms_px"), c.get("camera_xyz_m"), c.get("why")) for v, c in cams["cameras"].items()}
     if borrow and not all((cams["cameras"].get(v) or {}).get("ok") for v in lay["views"]):
-        ev = event_cameras(match_id, lay["name"])
+        ev = event_cameras(match_id, lay["name"]) if borrowed is None else borrowed
         for v in lay["views"]:
             if not (cams["cameras"].get(v) or {}).get("ok") and v in ev:
                 cams["cameras"][v] = ev[v]
                 log.setdefault("borrowed", {})[v] = [ev[v]["borrowed_from"], ev[v]["borrow_pool"]]
+    global LAST_CAMS
+    LAST_CAMS = {v: c for v, c in cams["cameras"].items() if v in lay["views"] and (c or {}).get("ok")}
     d = pd.read_csv(p)
     d = d[(d.frame >= f_lo) & (d.frame <= f_hi)]
     log["view_detections"] = int(len(d))
