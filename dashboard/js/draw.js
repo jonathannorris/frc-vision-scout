@@ -161,6 +161,22 @@ export function drawMarker(ctx, x, y, slot, size, { coasted = false, outline = "
   ctx.restore();
 }
 
+// "seen in alliance camera" (data.js stateAt "v"): a small camera pictogram (body + lens) centred at x, y, about
+// 1.3 * size wide; light grey with a dark outline, so it reads on the light map and on video without shouting.
+// The same shape as VIEW_MARK_SVG (the keys).
+export function drawViewMark(ctx, x, y, size) {
+  const w = Math.max(9, size * 1.3), h = w * 0.62, bw = w * 0.68, r = Math.min(2, h * 0.25);
+  const x0 = x - w / 2, y0 = y - h / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(x0, y0, bw, h, r) : ctx.rect(x0, y0, bw, h);
+  ctx.moveTo(x0 + bw + w * 0.02, y - h * 0.12); ctx.lineTo(x0 + w, y0); ctx.lineTo(x0 + w, y0 + h); ctx.lineTo(x0 + bw + w * 0.02, y + h * 0.12); ctx.closePath();
+  ctx.lineJoin = "round"; ctx.lineWidth = 2.2; ctx.strokeStyle = "rgba(20,20,20,0.85)"; ctx.stroke();
+  ctx.fillStyle = "#e4e6ea"; ctx.fill();
+  ctx.restore();
+}
+export const VIEW_MARK_SVG = `<svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true"><path d="M2.5 2.5h7.5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-7.5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM11.5 5.2L14.5 3v6l-3-2.2z" fill="#e4e6ea" stroke="#141414" stroke-width="1.1" stroke-linejoin="round"/></svg>`;
+
 export function drawRays(ctx, x, y, r0, r1, color, lw = 3) {
   ctx.save();
   ctx.lineCap = "round";

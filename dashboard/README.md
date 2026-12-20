@@ -474,6 +474,32 @@ the exports and every statistic are unchanged (they still count the estimated po
   (`draw_not_seen`), and "not seen N s" in the panel row in place of zone and speed. Frames with no robot not seen in
   the 2 s trail window are byte-identical to the renderer before the rule.
 
+**Seen in alliance camera** (19 Dec 2026, experiment 75, branch `feat/site-view-seen`; export fields in
+`docs/pipeline.md`, "Alliance views in the site data"). When a slot has `pos_state` (same length as `status`), `v`
+there counts as seen; without it (every match installed so far) the page works from `status` exactly as before
+(checked by hashing the Playback map, timeline, cards, picker, detail panel and key, and the Auto map, scrubber and
+key, against main on 2026onwat_qm22).
+- The rule: the state of slot s at frame f is read from `pos_state` if present, else `status`: `d` detected, `v` seen
+  in an alliance camera, `c` estimated, `-` no track. The not-seen rule runs over that string: a robot is not seen for
+  the whole of any unbroken run of `c` longer than round(1.0 × fps) frames, so a `v` frame breaks a run. "Not seen
+  N s" counts from the last `d` or `v` frame, and the last-seen position is that frame's position. The seen share and
+  bar count `d`, `v`, and `c` in a run of at most a second. The k-th `v` (counting from 0) uses `pos_view[k]` (`r`
+  or `b`) and `pos_vbox[k]` (`[x0, y0, x1, y1]`, 1920×1080 video pixels); lists whose length differs from the `v`
+  count are ignored (the robot is still drawn as seen, with no box on the video).
+- One place answers "what state is this robot in at this frame": `stateAt(m, s, f)` in `js/data.js` returns `d`, `v`,
+  `c`, `n` (not seen) or null. `posFields(t)` decodes a slot (`pos`, `seenSrc`, `cDepth`, `cRun`, `vIdx`, `view`,
+  `vbox`); `trackAt` adds `inView`, `view`, `vbox`, `state` (and `coasted` is false on a `v` frame); `decode` adds
+  `m.hasViews` and `m.viewRuns`. Wording: `VIEW_TEXT` ("seen in alliance camera"), `seenWord(t, long)`.
+- 2D map and Auto map: a `v` robot is drawn at its tracked (x, y) as a filled marker at full strength, with a small
+  light-grey camera mark (`drawViewMark`, `js/draw.js`) at its lower right. Key line only when `m.hasViews`
+  (`VIEW_MARK_SVG`, "seen in alliance camera (under the field view)"); Help paragraph "Seen in alliance camera".
+- Readouts: card "seen in alliance camera", detail panel and tooltips "seen in alliance camera (red|blue)".
+- Timeline and Auto scrubber: a thin solid line in the robot's colour along `v` stretches.
+- Video overlay (local file): nothing at the projected spot (u, v); the box from `pos_vbox` in that alliance camera's
+  picture, in the alliance colour, with its label and the camera mark. Trails leave `v` points out. In "Field cam
+  only" mode that part of the frame is hidden, so the box is not visible.
+- Tests: `tests/dashboard/view_seen.test.mjs`. The 3D view (`js/replay3d/`) and `render.py` are not changed here.
+
 **Teams that did not play**: when the tracker's no-show rule finds that a scheduled team was not on the field
 (`docs/pipeline.md`, "When a robot does not show up"), the export sets `robots[slot].absent: true`,
 `absent_basis` (`rule`, `rule_dq` or `checked_list`), `absent_note` (one short sentence) and `absent_reason` (the

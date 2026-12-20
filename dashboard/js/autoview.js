@@ -8,10 +8,10 @@
 // key, "frcdash.autoFieldView"). By team stays 2D only.
 // The facts (zones in order, shooting bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime, gradeTip, fuelCaveat, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S } from "./data.js";
+import { SLOTS, loadMatch, trackAt, shootingAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime, gradeTip, fuelCaveat, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, seenWord, VIEW_TEXT } from "./data.js";
 import { STYLE, slotColor, slotShape, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize,
-  placeLabels, markerPath, withAlpha, OWN_COLORS } from "./draw.js";
-import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, NOT_SEEN_KEY } from "./playback.js";
+  placeLabels, markerPath, withAlpha, OWN_COLORS, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
+import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, NOT_SEEN_KEY, VIEW_KEY } from "./playback.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
 import { teamLink, tbaTeamLink, nickSpan, matchLink, offTag } from "./tba.js";
@@ -534,13 +534,14 @@ export class AutoView {
       const skip = m.notSeenRuns[s].length ? (k) => { const t = trackAt(m, s, k); return !!(t && t.notSeen); } : null;
       strokePath(ctx, T, this.pts[s], slotColor(s), { lw: sel === s ? 3.4 : 2.8, alpha: dim ? 0.35 : 1, upto: ns ? ns.lastFrame : f, skip });
       if (ns) { if (ns.last && Number.isFinite(ns.last.x)) { const [x, y] = T.px(ns.last.x, ns.last.y); marks.push({ s, x, y, coasted: true, ns: true }); } }
-      else if (cur && Number.isFinite(cur.x)) { const [x, y] = T.px(cur.x, cur.y); marks.push({ s, x, y, coasted: cur.coasted }); }
+      else if (cur && Number.isFinite(cur.x)) { const [x, y] = T.px(cur.x, cur.y); marks.push({ s, x, y, coasted: cur.coasted, view: cur.inView }); }
     }
     for (const k of marks) {
       ctx.globalAlpha = (sel && sel !== k.s ? 0.5 : 1) * (k.ns ? NOT_SEEN_ALPHA : 1);
       if (this.pb.layers.shooting && !k.ns && shootingAt(m, k.s, f)) drawRays(ctx, k.x, k.y, size * 1.9, size * 3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : STYLE.shoot_color, Math.max(2, size * 0.28));
       if (sel === k.s) { ctx.beginPath(); ctx.arc(k.x, k.y, size * 2.4, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = "#111"; ctx.stroke(); }
       drawMarker(ctx, k.x, k.y, k.s, size, { coasted: k.coasted, outline: "#111", ring: size * 1.7 });
+      if (k.view) drawViewMark(ctx, k.x + size * 1.15, k.y + size * 1.05, size);   // seen in an alliance camera
       ctx.globalAlpha = 1;
     }
     if (this.pb.layers.labels) {
@@ -556,7 +557,8 @@ export class AutoView {
     const m = this.m;
     $("aMapKey").innerHTML = `<span class="k"><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#bbb" stroke-width="2.5"/></svg>detected</span>
       <span class="k"><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#bbb" stroke-width="1.5" stroke-dasharray="4 4"/></svg>estimated (not detected)</span>
-      <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>faint: not seen (a gap over ${NOT_SEEN_S} s), shown where last seen</span>
+      <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>faint: not seen (a gap over ${NOT_SEEN_S} s), shown where last seen</span>${m.hasViews ? `
+      <span class="k" title="${esc(VIEW_KEY)}">${VIEW_MARK_SVG}${VIEW_TEXT} (under the field view)</span>` : ""}
       <span class="k"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="#111" stroke-width="1.3"/><circle cx="10" cy="10" r="4" fill="#bbb"/></svg>start (hollow = start estimated)</span>
       <span class="k"><svg width="12" height="12"><path d="M2 2L10 10M10 2L2 10" stroke="#bbb" stroke-width="2"/></svg>end of auto</span>
       <span class="k"><svg width="12" height="12"><circle cx="6" cy="6" r="3.6" fill="#fff" stroke="#bbb" stroke-width="1.8"/></svg>every ${TICK_S} s</span>
@@ -634,6 +636,10 @@ export class AutoView {
       g.beginPath(); for (const [a, b] of m.detRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.moveTo(X(Math.max(a, A.a0)), by); g.lineTo(X(Math.min(b, A.a1 - 1)), by); } g.stroke();
       g.strokeStyle = "rgba(220,220,220,0.6)"; g.lineWidth = 1.5; g.setLineDash([2, 3]);
       g.beginPath(); for (const [a, b] of m.estRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.moveTo(X(Math.max(a, A.a0)), by); g.lineTo(X(Math.min(b, A.a1 - 1)), by); } g.stroke();
+      if (m.viewRuns[s].length) {   // seen in an alliance camera: a thinner solid line
+        g.setLineDash([]); g.strokeStyle = withAlpha(slotColor(s), 0.85); g.lineWidth = 1.25;
+        g.beginPath(); for (const [a, b] of m.viewRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.moveTo(X(Math.max(a, A.a0)), by); g.lineTo(X(Math.min(b, A.a1 - 1)), by); } g.stroke();
+      }
       g.setLineDash([]);
       g.fillStyle = m.falseSlots.has(s) ? STYLE.shoot_false_color : STYLE.shoot_color;
       for (const [a, b] of m.shootRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.fillRect(X(Math.max(a, A.a0)), y + 7, Math.max(1.5, X(Math.min(b, A.a1 - 1)) - X(Math.max(a, A.a0))), hh - 12); }
@@ -653,7 +659,7 @@ export class AutoView {
         let s = `<b>${fmtS((f - A.a0) / A.fps)} s</b> of auto · frame ${f}`;
         if (SLOTS.includes(row)) {
           const t = trackAt(this.m, row, f), ns = t && t.notSeen ? notSeenAt(this.m, row, f) : null;
-          s += `<br><b>${esc(teamText(this.m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} (position not drawn)` : t ? `${t.coasted ? "position estimated" : "detected"}, ${esc(STYLE.zone_label[t.zone] || t.zone)}` : "no track"}`;
+          s += `<br><b>${esc(teamText(this.m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} (position not drawn)` : t ? `${t.inView ? seenWord(t, true) : t.coasted ? "position estimated" : "detected"}, ${esc(STYLE.zone_label[t.zone] || t.zone)}` : "no track"}`;
           if (shootingAt(this.m, row, f)) s += ", shooting";
         }
         return s;
