@@ -250,7 +250,7 @@ def guide_crossings(tracks, outer, fps):
     return result, stats
 
 
-def resolve(tracks, outer, fps, i1=None):
+def resolve(tracks, outer, fps, i1=None, *, rolling_start=False):
     """tracks: {slot: (x, y, yaw, ...)} arrays per track frame. outer: {slot: bumper outline side, m}.
     Returns {slot: (x, y)} with contact applied on frames 0..i1 (later frames keep the track), and a report."""
     slots = list(tracks)
@@ -262,6 +262,14 @@ def resolve(tracks, outer, fps, i1=None):
     X = {s: np.array(tracks[s][0], float).copy() for s in slots}
     Y = {s: np.array(tracks[s][1], float).copy() for s in slots}
     V = {s: [0.0, 0.0] for s in slots}
+    if rolling_start and i1 > 0:
+        # Some recordings start with robots already driving. Starting each
+        # chase at rest makes it overshoot the first stop and reverse while
+        # firing. Use a short measured secant with the same speed cap.
+        k = min(i1, max(1, round(.12 * fps)))
+        for s in slots:
+            v = np.array([X[s][k] - X[s][0], Y[s][k] - Y[s][0]]) * (fps / k)
+            V[s] = (v * (VMAX / max(VMAX, np.linalg.norm(v)))).tolist()
     dv_max = AMAX / fps
     before, after, pushes = {}, {}, 0
     P = {s: [float(X[s][0]), float(Y[s][0])] for s in slots}

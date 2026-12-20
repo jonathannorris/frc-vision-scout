@@ -106,6 +106,11 @@ def check(job_dir,rd,fd,out,indices=None,labels=None):
                 counts['checked_speeds'] += 1
             if 'load' in bot:
                 assert robot['held_fuel']==bot['load'][i]
+                if 'tray_load' in bot:
+                    lanes = [p['outlet'] for p in bot['parts'] if i in p.get('feed_at', ())]
+                    assert sorted(robot['feeding']) == sorted(lanes)
+                    assert robot['tray_fuel'] == bot['tray_load'][i] == bot['load'][i] - len(lanes)
+                    counts['feeding_balls'] += len(lanes)
                 for joint in bot['joints']:
                     k=joint['name']
                     assert keys[bot['name']+'_'+k][bf]==robot['joint_xyz'][k]+[robot['joint_yaw'][k]]

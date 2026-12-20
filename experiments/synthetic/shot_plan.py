@@ -67,6 +67,48 @@ def release(outlet, position, yaw, pitch, roll, target):
             float(position[2]+z))
 
 
+def bank_outlet(shooter, name):
+    """Shared definition for construction, animation and launch mechanics.
+
+    Coordinates are local to the chassis. A rotating mount lists its pivot
+    at exit height. Its tip is a further turret_radius along the barrel.
+    """
+    outlet = dict(xyz=shooter["outlets"][name])
+    if shooter["kind"] == "turret":
+        outlet.update(aim_pivot=True, turret_radius=shooter["turret_radius"])
+    return outlet
+
+
+def bank_aim(shooter, name, pose, velocity, goal, T):
+    """Resolve the *mechanical* aim, before shot error and drag.
+
+    A turning head leads for chassis motion. A fixed roller can set range
+    but cannot swivel or converge the outside lanes on the centre. Project
+    the desired displacement onto its one axis. Carry the platform velocity
+    over the flight, with a small allowance for air resistance.
+    """
+    import ride_sim
+    position, yaw, pitch, roll = pose
+    rot = ride_sim.rotation(yaw, pitch, roll)
+    outlet = bank_outlet(shooter, name)
+    drift = np.asarray(velocity) * (.94 * T)
+    aim = np.asarray(goal[:2]) - drift
+    origin = np.array(release(outlet, *pose, aim))
+    if shooter["kind"] == "turret":
+        theta = float(turret_angle(outlet, *pose, aim))
+        axis = aim - origin[:2]
+        axis = axis / max(np.linalg.norm(axis), 1e-6)
+        target = np.asarray(goal[:2])
+    else:
+        theta = None
+        beta = np.radians(shooter["bearing_deg"])
+        axis = rot[:2, :2] @ [np.cos(beta), np.sin(beta)]
+        axis /= np.linalg.norm(axis)
+        centre = (rot @ np.mean(list(shooter["outlets"].values()), axis=0) + position)[:2]
+        target = origin[:2] + drift + axis * np.dot(aim - centre, axis)
+    return origin, axis, target, theta
+
+
 def unfunded(info, pickups, limits):
     """Flight indices to remove before resimulating. Floor pickup at f counts before launch at f.
 
@@ -186,10 +228,23 @@ def plan(tracks: dict, slots: dict, hubs: dict, events: dict, lit, collect: dict
     return [s for s, _ in out], [i for _, i in out]
 
 
-def classify(info: list, spos: np.ndarray, f0: int, hubs: dict, hub_index: dict, lit) -> None:
+def classify(info: list, spos: np.ndarray, f0: int, hubs: dict, hub_index: dict, lit, *, through=None, states=None, fps=None) -> None:
     """Add each launch's outcome to its info dict, from what the physics did.
     spos: (F, N, 3) from shot_sim. hub_index: {0 or 1: alliance}, as given to shot_sim."""
     for j, inf in enumerate(info):
+        if through is not None:
+            # The right shutter neighbour exists only for exposure blur.
+            # Do not count a crossing on that sample or call a rising
+            # ball a miss just because its trajectory is still incomplete.
+            if inf.get("scored_frame", through) > through:
+                del inf["hub"], inf["scored_frame"]
+            for key in ("exit_frame", "handoff_frame", "rest_outside_frame"):
+                if inf.get(key, through) > through:
+                    del inf[key]
+            if ("scored_frame" not in inf and states[through-f0, j] == 1
+                    and through-inf["launch_frame"] < (inf["flight_time_s"]+.18)*fps):
+                inf["outcome"] = "in_flight"
+                continue
         if "scored_frame" in inf:
             al = hub_index[int(inf["hub"])]
             inf["scored_hub"] = al
@@ -241,6 +296,8 @@ def summary(info: list, slots: dict, prof: dict) -> dict:
                             missed=sum(i["outcome"] == "missed" for i in shots), missed_by_kind=kinds,
                             passes=sum(i.get("kind") == "pass" for i in mine),
                             passes_into_a_hub=sum(i["outcome"] == "scored_by_chance" for i in mine), shooter=prof.get(slot))
+        if "bank" in prof.get(slot, {}):
+            robots[slot]["unresolved_shots"] = sum(i["outcome"] == "in_flight" for i in shots)
     alliances = {}
     for al in ("red", "blue"):
         inh = [i for i in info if i.get("scored_hub") == al]
