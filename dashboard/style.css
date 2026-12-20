@@ -176,6 +176,16 @@ main { padding: 12px 16px 40px; max-width: 1800px; margin: 0 auto; }
 .nc-t b { color: var(--text); font-weight: 650; }
 .name-cert.low .nc-t, .name-cert.low .nc-t b { color: var(--warn); }
 .name-cert.low .nc-bar { box-shadow: 0 0 0 1px var(--warn); }
+/* share of the match the robot was seen (data.js seenBarHtml); under half: amber, like a low name bar */
+.seen-share { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 11.5px; color: var(--text-2); min-width: 0; }
+.ss-bar { flex: 1 1 60px; display: flex; height: 5px; min-width: 60px; max-width: 160px; border-radius: 3px; overflow: hidden;
+  background: repeating-linear-gradient(135deg, #3a3e45 0 2px, #2a2d33 2px 4px); }
+.ss-bar i { display: block; height: 100%; background: #cfd3da; }
+.ss-t { flex: 0 1 auto; min-width: 0; font-variant-numeric: tabular-nums; }
+.ss-t b { color: var(--text); font-weight: 650; }
+.seen-share.low .ss-t, .seen-share.low .ss-t b { color: var(--warn); }
+.seen-share.low .ss-bar { box-shadow: 0 0 0 1px var(--warn); }
+.ns { color: var(--warn); }   /* "not seen 4 s" in the live readouts */
 .rc-live .nm { grid-column: 1 / -1; }
 .nm-P { color: var(--text-2); } .nm-U { color: var(--warn); }
 .name-key-wrap { margin-top: 6px; }

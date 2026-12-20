@@ -8,10 +8,10 @@
 // key, "frcdash.autoFieldView"). By team stays 2D only.
 // The facts (zones in order, shooting bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime, gradeTip, fuelCaveat, moveLabel } from "./data.js";
+import { SLOTS, loadMatch, trackAt, shootingAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime, gradeTip, fuelCaveat, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S } from "./data.js";
 import { STYLE, slotColor, slotShape, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize,
   placeLabels, markerPath, withAlpha, OWN_COLORS } from "./draw.js";
-import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo } from "./playback.js";
+import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, NOT_SEEN_KEY } from "./playback.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
 import { teamLink, tbaTeamLink, nickSpan, matchLink, offTag } from "./tba.js";
@@ -155,11 +155,11 @@ export function autoPoints(r, auto, field, own = false) {
 }
 
 // path: detected segments solid, estimated (coasted) segments dashed and thinner; chevrons show the direction
-function strokePath(g, T, pts, color, { lw = 2.4, alpha = 1, chevrons = false, upto = Infinity } = {}) {
+function strokePath(g, T, pts, color, { lw = 2.4, alpha = 1, chevrons = false, upto = Infinity, skip = null } = {}) {
   g.save(); g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = color;
   for (let i = 1; i < pts.length; i++) {
     const p = pts[i - 1], q = pts[i];
-    if (!p || !q || q.f > upto) continue;
+    if (!p || !q || q.f > upto || (skip && (skip(p.f) || skip(q.f)))) continue;
     const est = !p.d || !q.d;
     g.globalAlpha = alpha * (est ? 0.6 : 1);
     g.setLineDash(est ? [Math.max(3, lw * 1.6), Math.max(3, lw * 1.6)] : []);
@@ -528,13 +528,17 @@ export class AutoView {
     for (const s of SLOTS) {
       if (!this.visible(s) || !this.pts[s] || !this.pts[s].length) continue;
       const dim = sel && sel !== s;
-      strokePath(ctx, T, this.pts[s], slotColor(s), { lw: sel === s ? 3.4 : 2.8, alpha: dim ? 0.35 : 1, upto: f });
-      const cur = trackAt(m, s, f);
-      if (cur && Number.isFinite(cur.x)) { const [x, y] = T.px(cur.x, cur.y); marks.push({ s, x, y, coasted: cur.coasted }); }
+      // not seen (data.js notSeenAt): the bold path stops at the last seen spot and leaves the not-seen stretches
+      // out; a faint hollow marker stays there
+      const cur = trackAt(m, s, f), ns = cur && cur.notSeen ? notSeenAt(m, s, f) : null;
+      const skip = m.notSeenRuns[s].length ? (k) => { const t = trackAt(m, s, k); return !!(t && t.notSeen); } : null;
+      strokePath(ctx, T, this.pts[s], slotColor(s), { lw: sel === s ? 3.4 : 2.8, alpha: dim ? 0.35 : 1, upto: ns ? ns.lastFrame : f, skip });
+      if (ns) { if (ns.last && Number.isFinite(ns.last.x)) { const [x, y] = T.px(ns.last.x, ns.last.y); marks.push({ s, x, y, coasted: true, ns: true }); } }
+      else if (cur && Number.isFinite(cur.x)) { const [x, y] = T.px(cur.x, cur.y); marks.push({ s, x, y, coasted: cur.coasted }); }
     }
     for (const k of marks) {
-      ctx.globalAlpha = sel && sel !== k.s ? 0.5 : 1;
-      if (this.pb.layers.shooting && shootingAt(m, k.s, f)) drawRays(ctx, k.x, k.y, size * 1.9, size * 3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : STYLE.shoot_color, Math.max(2, size * 0.28));
+      ctx.globalAlpha = (sel && sel !== k.s ? 0.5 : 1) * (k.ns ? NOT_SEEN_ALPHA : 1);
+      if (this.pb.layers.shooting && !k.ns && shootingAt(m, k.s, f)) drawRays(ctx, k.x, k.y, size * 1.9, size * 3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : STYLE.shoot_color, Math.max(2, size * 0.28));
       if (sel === k.s) { ctx.beginPath(); ctx.arc(k.x, k.y, size * 2.4, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = "#111"; ctx.stroke(); }
       drawMarker(ctx, k.x, k.y, k.s, size, { coasted: k.coasted, outline: "#111", ring: size * 1.7 });
       ctx.globalAlpha = 1;
@@ -543,7 +547,7 @@ export class AutoView {
       const items = marks.map((k) => { const { text: t, name } = moveLabel(m, k.s, f), sz = labelSize(ctx, t, fs); return { s: k.s, t, name, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
       const obst = marks.map((k) => ({ x: k.x - size * 1.7, y: k.y - size * 1.7, w: size * 3.4, h: size * 3.4 }));
       const placed = placeLabels(items, obst, [0, 0, w, h]);
-      items.forEach((it, i) => { ctx.globalAlpha = sel && sel !== it.s ? 0.55 : 1; drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs, it.name); });
+      items.forEach((it, i) => { ctx.globalAlpha = (sel && sel !== it.s ? 0.55 : 1) * (marks[i].ns ? NOT_SEEN_LABEL_ALPHA : 1); drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs, it.name); });
       ctx.globalAlpha = 1;
     }
     this.mMarks = marks;
@@ -552,6 +556,7 @@ export class AutoView {
     const m = this.m;
     $("aMapKey").innerHTML = `<span class="k"><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#bbb" stroke-width="2.5"/></svg>detected</span>
       <span class="k"><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#bbb" stroke-width="1.5" stroke-dasharray="4 4"/></svg>estimated (not detected)</span>
+      <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>faint: not seen (a gap over ${NOT_SEEN_S} s), shown where last seen</span>
       <span class="k"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="#111" stroke-width="1.3"/><circle cx="10" cy="10" r="4" fill="#bbb"/></svg>start (hollow = start estimated)</span>
       <span class="k"><svg width="12" height="12"><path d="M2 2L10 10M10 2L2 10" stroke="#bbb" stroke-width="2"/></svg>end of auto</span>
       <span class="k"><svg width="12" height="12"><circle cx="6" cy="6" r="3.6" fill="#fff" stroke="#bbb" stroke-width="1.8"/></svg>every ${TICK_S} s</span>
@@ -628,7 +633,7 @@ export class AutoView {
       g.lineWidth = 2.5; g.strokeStyle = withAlpha(slotColor(s), 0.85); g.setLineDash([]);
       g.beginPath(); for (const [a, b] of m.detRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.moveTo(X(Math.max(a, A.a0)), by); g.lineTo(X(Math.min(b, A.a1 - 1)), by); } g.stroke();
       g.strokeStyle = "rgba(220,220,220,0.6)"; g.lineWidth = 1.5; g.setLineDash([2, 3]);
-      g.beginPath(); for (const [a, b] of m.coastRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.moveTo(X(Math.max(a, A.a0)), by); g.lineTo(X(Math.min(b, A.a1 - 1)), by); } g.stroke();
+      g.beginPath(); for (const [a, b] of m.estRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.moveTo(X(Math.max(a, A.a0)), by); g.lineTo(X(Math.min(b, A.a1 - 1)), by); } g.stroke();
       g.setLineDash([]);
       g.fillStyle = m.falseSlots.has(s) ? STYLE.shoot_false_color : STYLE.shoot_color;
       for (const [a, b] of m.shootRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.fillRect(X(Math.max(a, A.a0)), y + 7, Math.max(1.5, X(Math.min(b, A.a1 - 1)) - X(Math.max(a, A.a0))), hh - 12); }
@@ -647,8 +652,8 @@ export class AutoView {
         const A = this.auto, f = Math.max(A.a0, Math.min(A.a1 - 1, Math.round(this.sc.f(x))));
         let s = `<b>${fmtS((f - A.a0) / A.fps)} s</b> of auto · frame ${f}`;
         if (SLOTS.includes(row)) {
-          const t = trackAt(this.m, row, f);
-          s += `<br><b>${esc(teamText(this.m.meta, row))}</b>: ${t ? `${t.coasted ? "position estimated" : "detected"}, ${esc(STYLE.zone_label[t.zone] || t.zone)}` : "no track"}`;
+          const t = trackAt(this.m, row, f), ns = t && t.notSeen ? notSeenAt(this.m, row, f) : null;
+          s += `<br><b>${esc(teamText(this.m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} (position not drawn)` : t ? `${t.coasted ? "position estimated" : "detected"}, ${esc(STYLE.zone_label[t.zone] || t.zone)}` : "no track"}`;
           if (shootingAt(this.m, row, f)) s += ", shooting";
         }
         return s;

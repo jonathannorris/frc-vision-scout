@@ -137,7 +137,10 @@ function decode(meta, fr) {
     m.tracks[s] = { x: f32(t.x), y: f32(t.y), u: f32(t.u), v: f32(t.v), b0: f32(t.b0), b1: f32(t.b1),
       b2: f32(t.b2), b3: f32(t.b3), sp: f32(t.sp), status: t.status, zone: t.zone,
       name: named ? smoothStates(t.id_state, minRun) : null };
+    m.tracks[s].cDepth = coastDepth(t.status);       // for the "not seen" display rule (notSeenAt)
+    m.tracks[s].cRun = coastRunLength(t.status);
   }
+  m.notSeenN = notSeenFrames(fps);
   m.hasNames = SLOTS.some((s) => m.tracks[s].name !== null);
   // ---- score bar
   const ov = fr.overlay || {};
@@ -194,13 +197,17 @@ function decode(meta, fr) {
     const arr = m.ov[`${a}_arrow`];
     m.hubRuns[a] = arr ? runs(n, (i) => arr[i] === 1 && live(i)) : [];
   }
-  m.shootRuns = {}; m.coastRuns = {}; m.detRuns = {}; m.unknownRuns = {};
+  m.shootRuns = {}; m.coastRuns = {}; m.detRuns = {}; m.unknownRuns = {}; m.notSeenRuns = {}; m.estRuns = {};
   for (const s of SLOTS) {
     const sh = m.shooting && m.shooting[s];
     m.shootRuns[s] = sh ? runs(n, (i) => sh.charCodeAt(i) === 49) : [];
     const st = m.tracks[s].status, f0 = m.f0;
     m.coastRuns[s] = runs(st.length, (i) => st[i] === "c").map(([a, b]) => [a + f0, b + f0]);
     m.detRuns[s] = runs(st.length, (i) => st[i] === "d").map(([a, b]) => [a + f0, b + f0]);
+    const L = m.tracks[s].cRun, N = m.notSeenN;
+    m.notSeenRuns[s] = runs(st.length, (i) => L[i] > N).map(([a, b]) => [a + f0, b + f0]);
+    // estimated and still "seen" (gaps of at most a second): the timeline's dotted line; not seen: no line
+    m.estRuns[s] = runs(st.length, (i) => st[i] === "c" && L[i] <= N).map(([a, b]) => [a + f0, b + f0]);
     const nm = m.tracks[s].name; // stretches where the name shown is unknown (the timeline marks them)
     m.unknownRuns[s] = nm ? runs(nm.length, (i) => nm[i] === "U").map(([a, b]) => [a + f0, b + f0]) : [];
   }
@@ -217,7 +224,78 @@ export function trackAt(m, s, f) {
   const st = t.status[i];
   if (st === "-") return null;
   return { x: t.x[i], y: t.y[i], u: t.u[i], v: t.v[i], box: [t.b0[i], t.b1[i], t.b2[i], t.b3[i]], sp: t.sp[i],
-    coasted: st !== "d", zone: m.meta.zones[+t.zone[i]] };
+    coasted: st !== "d", zone: m.meta.zones[+t.zone[i]], notSeen: !!t.cRun && t.cRun[i] > m.notSeenN };
+}
+
+// ---- not seen (display rule of 19 Dec 2026, the same in the 3D view and the comparison overlay script):
+// a robot is NOT SEEN for the WHOLE of any unbroken run of status "c" (position estimated) that is longer than
+// round(NOT_SEEN_S * fps) frames (30 at 30 fps). A run of that length or shorter stays "estimated" (hollow marker,
+// dashed), exactly as before. Needs only status, so it applies to every match. Display only: the data, exports and
+// statistics are unchanged (the statistics still count the estimated positions).
+// Page: nothing on the video for that robot from the first frame of the gap; on the 2D and Auto maps a faint hollow
+// marker held at the last seen position (the last "d" frame before the gap) whose trail does not grow; speed and
+// zone readouts show a dash. Same rule in Python: render.not_seen_mask.
+export const NOT_SEEN_S = 1.0;
+export const notSeenFrames = (fps) => Math.round(NOT_SEEN_S * (fps || 30));
+// per frame: how many frames into its current unbroken run of "c" (1 on the first estimated frame, 0 when not "c")
+export function coastDepth(status) {
+  const str = status || "", k = new Int32Array(str.length);
+  let r = 0;
+  for (let i = 0; i < str.length; i++) { r = str[i] === "c" ? r + 1 : 0; k[i] = r; }
+  return k;
+}
+// per frame: the length of the whole unbroken run of "c" the frame is in (0 when not "c")
+export function coastRunLength(status) {
+  const str = status || "", L = new Int32Array(str.length);
+  for (let i = 0; i < str.length;) {
+    if (str[i] !== "c") { i++; continue; }
+    let j = i; while (j < str.length && str[j] === "c") j++;
+    L.fill(j - i, i, j); i = j;
+  }
+  return L;
+}
+// per frame: 1 where not seen, else 0
+export function notSeenMask(status, fps) {
+  const L = coastRunLength(status), N = notSeenFrames(fps), out = new Uint8Array(L.length);
+  for (let i = 0; i < L.length; i++) out[i] = L[i] > N ? 1 : 0;
+  return out;
+}
+// slot s at frame f: null when seen (detected, in an estimated gap of at most a second, or no track), else
+// { secs: seconds since it was last detected, lastFrame, last: { x, y, u, v } at the last "d" frame before the gap,
+// or null when the gap starts the track }
+export function notSeenAt(m, s, f) {
+  const t = m.tracks[s], i = f - m.f0;
+  if (!t || !t.cRun || i < 0 || i >= t.cRun.length) return null;
+  if (!(t.cRun[i] > m.notSeenN)) return null;
+  const k = t.cDepth[i];
+  const j = i - k;
+  const last = j >= 0 && t.status[j] === "d" ? { x: t.x[j], y: t.y[j], u: t.u[j], v: t.v[j] } : null;
+  return { secs: k / m.fps, lastFrame: j + m.f0, last };
+}
+// "not seen 4 s" (whole seconds since the last detection; "<1 s" in the first second)
+export const notSeenText = (ns) => { const k = Math.floor(ns.secs + 1e-9); return `not seen ${k < 1 ? "<1" : k} s`; };
+// share of the match (match_start .. match_end, else the whole track) in which slot s was seen: detected, or in an
+// estimated gap of at most a second. No track counts as not seen. null without a track window
+export function seenShare(m, s) {
+  const t = m.tracks[s], ev = m.meta.events || {};
+  if (!t || !t.cRun) return null;
+  const a = Number.isFinite(ev.match_start) ? ev.match_start : m.f0, b = Number.isFinite(ev.match_end) ? ev.match_end : m.f0 + t.cDepth.length;
+  if (!(b > a)) return null;
+  const cache = m.seenCache || (m.seenCache = {});
+  if (s in cache) return cache[s];
+  let seen = 0;
+  for (let f = a; f < b; f++) { const i = f - m.f0; if (i < 0 || i >= t.cDepth.length) continue; const st = t.status[i]; if (st === "d" || (st === "c" && t.cRun[i] <= m.notSeenN)) seen++; }
+  return (cache[s] = seen / (b - a));
+}
+export const SEEN_LOW_SHARE = 0.5;   // a robot seen for under half the match is marked "low" (amber)
+// a thin bar with the share of the match the robot was seen, as HTML ("" without a track)
+export function seenBarHtml(m, s) {
+  const q = seenShare(m, s);
+  if (q === null || isAbsent(m.meta, s) || !/[dc]/.test(m.tracks[s].status)) return "";   // did not play / no track
+  const p = `${Math.round(q * 100)}%`, low = q < SEEN_LOW_SHARE;
+  const tip = `${teamText(m.meta, s)} was seen for ${p} of the match: detected, or estimated across a gap of at most ${NOT_SEEN_S} s. For the rest the camera did not see it and its position is not drawn as known.`;
+  return `<div class="seen-share${low ? " low" : ""}" title="${esc(tip)}"><span class="ss-bar" aria-hidden="true"><i style="width:${(q * 100).toFixed(1)}%"></i></span>`
+    + `<span class="ss-t">seen <b>${p}</b> of the match</span></div>`;
 }
 
 // ---- how sure the name is, frame by frame (experiment 71, identity_certainty.py; export fields frames.json
