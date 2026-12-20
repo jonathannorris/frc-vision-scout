@@ -99,6 +99,13 @@ Needs only numpy and Pillow, and ffmpeg for video, so it runs on a rented machin
       --video <match.mp4> --out-video compare.mp4                  (or --stills 2600,3250 --out <folder>: JPEG)
 
 Whole videos are not for the Mac (it must not decode whole matches): stills there, the video elsewhere.
+
+Speed (experiment 77, 20 December 2026; docs/reviews/2026-12-19-video-overlay-performance.md): decoding, painting and
+encoding run at the same time (run_frames: a reading thread, the painting in the main thread, a writing thread), the
+pictures travel as rgb0 so each is painted where it was read (rgb24 as before with --small, or if Pillow fails the
+start-up check rgb0_inplace_ok), and the painting keeps memos of text widths and bitmaps (Draw), the trail's points
+(Match.trail_arrays) and the launches' order. Every painted frame and the finished file are exactly as before (whole
+matches compared on the home PC in all four modes); the encoder settings are unchanged.
 """
 from __future__ import annotations
 
@@ -108,7 +115,9 @@ import csv
 import itertools
 import json
 import math
+import queue
 import subprocess
+import threading
 from fractions import Fraction
 from pathlib import Path
 
@@ -1325,10 +1334,13 @@ def main():
     # the video starts after time 0, and every mark is then drawn one frame early. With a frame step only every k-th
     # decoded frame is passed on (frames 0, k, 2k, ... are the export's 0, 1, 2, ...), and the video is written at the
     # analysis rate
+    # pictures as 4 bytes a pixel (rgb0: Pillow's own layout for RGB, so a frame is painted where it was read, with
+    # no copy in or out) unless Pillow fails the start-up check, or --small is asked for (its scaling stays on rgb24)
+    pix = "rgb0" if not a.small and rgb0_inplace_ok() else "rgb24"
     sel = [] if step == 1 else ["-vf", f"select=not(mod(n\\,{step}))"]
     dec = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", a.video] + sel + ["-fps_mode", "passthrough", "-f", "rawvideo",
-                            "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
-    base = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-framerate", fps,
+                            "-pix_fmt", pix, "-"], stdout=subprocess.PIPE, bufsize=0)
+    base = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", pix, "-s", f"{W}x{H}", "-framerate", fps,
             "-i", "-", "-i", a.video, "-map", "0:v", "-map", "1:a?", "-shortest"]
     encs = [subprocess.Popen(base + ["-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "copy", a.out_video],
                              stdin=subprocess.PIPE)]
@@ -1336,23 +1348,130 @@ def main():
         encs.append(subprocess.Popen(base + ["-vf", "scale=1280:720:flags=area", "-c:v", "libx264", "-b:v", "950k", "-maxrate",
                                              "1400k", "-bufsize", "2800k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k",
                                              a.small], stdin=subprocess.PIPE))
-    n = 0
-    while True:
-        raw = dec.stdout.read(W * H * 3)
-        if len(raw) < W * H * 3:
-            break
-        img = Image.frombuffer("RGB", (W, H), raw, "raw", "RGB", 0, 1).copy()
-        paint(img, n)
-        b = img.tobytes()
-        for e in encs:
-            e.stdin.write(b)
-        n += 1
-        if n % 500 == 0:
-            print(n, "frames", flush=True)
-    for e in encs:
-        e.stdin.close()
-        e.wait()
+    n = run_frames(dec, encs, paint, pix)
     print(f"{n} frames -> {a.out_video}" + (f" and {a.small}" if a.small else ""))
+
+
+def rgb0_image(buf: bytearray) -> Image.Image:
+    """A writable RGB picture whose pixels are buf itself (W x H x 4 bytes, rgb0: R, G, B and a byte not used)."""
+    img = Image.frombuffer("RGB", (W, H), buf, "raw", "RGBX", 0, 1)
+    img.readonly = 0
+    img._mode = "RGB"
+    return img
+
+
+def rgb0_inplace_ok() -> bool:
+    """Start-up check that painting a picture in place in an rgb0 buffer gives the same pixels as painting a copy of
+    it, with each kind of mark the overlay draws (blended box, outline, line, ellipse, rounded box, text)."""
+    try:
+        rng = np.random.default_rng(77)
+        rgb = rng.integers(0, 256, (H, W, 3), np.uint8)
+        buf = bytearray(np.concatenate([rgb, np.full((H, W, 1), 255, np.uint8)], 2).tobytes())
+        ref = Image.frombuffer("RGB", (W, H), rgb.tobytes(), "raw", "RGB", 0, 1).copy()
+        f = fonts()
+        for img in (ref, rgb0_image(buf)):
+            d = Draw(img)
+            d.rectangle((10, 10, 300, 120), fill=(12, 14, 18, 190))
+            d.rectangle((40.5, 30.25, 260.75, 200.5), outline=(255, 70, 70, 255), width=3)
+            d.line((5.5, 300.25, 900.75, 420.5), fill=(60, 160, 255, 130), width=3)
+            d.ellipse((500.2, 500.7, 510.2, 510.7), fill=(60, 160, 255, 255), outline=(255, 255, 255, 255), width=2)
+            d.rounded_rectangle((600.3, 600.6, 700.9, 630.1), radius=5, fill=(255, 70, 70, 225))
+            d.rounded_rectangle((600.3, 700.6, 700.9, 730.1), radius=5, fill=NAME_DARK + (235,), outline=(255, 70, 70, 255),
+                                width=2)
+            d.text((800.4, 700.6), "610  12 ft/s", font=f["label"], fill=(255, 255, 255, 255))
+            d.text((1900.0, 900.3), "grade A", font=f["cell"], fill=(160, 168, 180, 255), anchor="ra")
+        got = np.frombuffer(bytes(buf), np.uint8).reshape(H, W, 4)[:, :, :3]
+        return bool(np.array_equal(got, np.asarray(ref)))
+    except Exception:
+        return False
+
+
+def run_frames(dec, encs, paint, pix: str, nbuf: int = 6) -> int:
+    """Decode, paint and encode at the same time (experiment 77): a thread reads each decoded picture into one of nbuf
+    buffers, the main thread paints it, a thread writes it to the encoders; buffers come back to the reader once
+    written. Frames are painted and written in order, exactly as the one-thread loop did. Returns the frame count."""
+    size = W * H * (4 if pix == "rgb0" else 3)
+    free, full, done = queue.Queue(), queue.Queue(), queue.Queue()
+    for _ in range(nbuf):
+        b = bytearray(size)
+        free.put((b, rgb0_image(b) if pix == "rgb0" else None))
+    err = []
+
+    def reader():
+        try:
+            while True:
+                slot = free.get()
+                if slot is None:
+                    break
+                mv, got = memoryview(slot[0]), 0
+                while got < size:
+                    k = dec.stdout.readinto(mv[got:])
+                    if not k:
+                        break
+                    got += k
+                if got < size:
+                    break
+                full.put(slot)
+        except BaseException as e:                 # noqa: BLE001 (handed to the main thread)
+            err.append(e)
+        finally:
+            full.put(None)
+
+    def writer():
+        while True:
+            item = done.get()
+            if item is None:
+                break
+            slot, data = item
+            if not err:
+                try:
+                    for e in encs:
+                        e.stdin.write(data)
+                except BaseException as e:         # noqa: BLE001
+                    err.append(e)
+            if slot is not None:
+                free.put(slot)
+
+    tr, tw = threading.Thread(target=reader, daemon=True), threading.Thread(target=writer, daemon=True)
+    tr.start()
+    tw.start()
+    n = 0
+    try:
+        while not err:
+            slot = full.get()
+            if slot is None:
+                break
+            if pix == "rgb0":
+                paint(slot[1], n)
+                done.put((slot, slot[0]))
+            else:
+                img = Image.frombuffer("RGB", (W, H), slot[0], "raw", "RGB", 0, 1).copy()
+                free.put(slot)
+                paint(img, n)
+                done.put((None, img.tobytes()))
+            n += 1
+            if n % 500 == 0:
+                print(n, "frames", flush=True)
+    finally:
+        done.put(None)
+        tw.join()
+        if err or tr.is_alive():
+            dec.kill()
+            free.put(None)
+        tr.join()
+        dec.wait()
+        for e in encs:
+            try:
+                e.stdin.close()
+            except BrokenPipeError:
+                pass
+            e.wait()
+    if err:
+        raise err[0]
+    for e in encs:
+        if e.returncode:
+            raise SystemExit(f"ffmpeg (encoder) exited with code {e.returncode}")
+    return n
 
 
 if __name__ == "__main__":
