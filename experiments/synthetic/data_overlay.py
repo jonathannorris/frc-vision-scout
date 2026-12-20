@@ -104,8 +104,9 @@ Speed (experiment 77, 20 December 2026; docs/reviews/2026-12-19-video-overlay-pe
 encoding run at the same time (run_frames: a reading thread, the painting in the main thread, a writing thread), the
 pictures travel as rgb0 so each is painted where it was read (rgb24 as before with --small, or if Pillow fails the
 start-up check rgb0_inplace_ok), and the painting keeps memos of text widths and bitmaps (Draw), the trail's points
-(Match.trail_arrays) and the launches' order. Every painted frame and the finished file are exactly as before (whole
-matches compared on the home PC in all four modes); the encoder settings are unchanged.
+(Match.trail_arrays) and the launches' order. Every painted frame is exactly as before (whole matches compared on the
+home PC in all four modes). The video is HEVC by default (--encoder auto, below); --encoder libx264 writes the old
+file byte for byte.
 """
 from __future__ import annotations
 
@@ -117,6 +118,7 @@ import json
 import math
 import queue
 import subprocess
+import sys
 import threading
 from fractions import Fraction
 from pathlib import Path
@@ -1271,6 +1273,14 @@ def main():
                     "before 20 December")
     ap.add_argument("--frame-step", type=int, default=0, help="the pipeline read every k-th frame of the video (0: as the "
                     "pipeline decides, 1 up to 45 fps, else round(fps / 30), so 2 for the Championship's 60 fps videos)")
+    ap.add_argument("--encoder", default="auto", choices=ENCODERS, help="video encoder (default auto: HEVC, Apple's "
+                    "hardware hevc_videotoolbox on a Mac, else libx265; libx264 gives the file exactly as before experiment 77)")
+    ap.add_argument("--quality", "--crf", type=int, default=None, help="CRF for libx265 / libx264, QP for VAAPI, -q:v "
+                    "(1-100, higher is better) for VideoToolbox; default per encoder (ENC_QUALITY)")
+    ap.add_argument("--preset", default="", help="libx265 / libx264 preset (default: libx265 ENC_X265_PRESET, libx264 "
+                    "medium as before)")
+    ap.add_argument("--threads", type=int, default=0, help="software encoder threads (0: the encoder decides, as before; "
+                    "another number changes the file)")
     a = ap.parse_args()
     m, F = Match(Path(a.data), smooth=not a.raw_boxes, corrected=Path(a.corrected) if a.corrected else None,
                  certainty=not a.no_certainty, hide_unseen=not a.draw_unseen, views=not a.no_views), fonts()
@@ -1342,14 +1352,72 @@ def main():
                             "-pix_fmt", pix, "-"], stdout=subprocess.PIPE, bufsize=0)
     base = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", pix, "-s", f"{W}x{H}", "-framerate", fps,
             "-i", "-", "-i", a.video, "-map", "0:v", "-map", "1:a?", "-shortest"]
-    encs = [subprocess.Popen(base + ["-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "copy", a.out_video],
-                             stdin=subprocess.PIPE)]
+    enc = resolve_encoder(a.encoder)
+    pre, codec = encoder_args(enc, a.preset, a.quality, a.threads)
+    print(f"encoder: {enc} " + " ".join(codec), flush=True)
+    encs = [subprocess.Popen(base[:4] + pre + base[4:] + codec + ["-c:a", "copy", a.out_video], stdin=subprocess.PIPE)]
     if a.small:
         encs.append(subprocess.Popen(base + ["-vf", "scale=1280:720:flags=area", "-c:v", "libx264", "-b:v", "950k", "-maxrate",
                                              "1400k", "-bufsize", "2800k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k",
                                              a.small], stdin=subprocess.PIPE))
     n = run_frames(dec, encs, paint, pix)
     print(f"{n} frames -> {a.out_video}" + (f" and {a.small}" if a.small else ""))
+
+
+# Encoders (experiment 77). The default, auto, is HEVC: Apple's hardware encoder on a Mac, libx265 elsewhere, tagged
+# hvc1 (what Safari and QuickTime need for HEVC in mp4) with the index at the front of the file (+faststart) so a browser
+# can start playing before the whole file has come. libx264 with no --quality / --preset / --threads is the command
+# used before, so its file is byte-identical to the old one. The defaults aim at about the broadcast's own bit rate (the
+# owner's target of 20 December 2026: YouTube-like quality, about 2.5-3.5 Mbit/s), fastest first, with every label
+# still readable on the worst frames (judged by a Claude agent): libx265 superfast CRF 26 (75 MB for qualification
+# 96, 2.8 Mbit/s; ultrafast smeared changing digits), hevc_videotoolbox -q:v 46 (94 MB, 3.5 Mbit/s with the sound).
+# Measurements: docs/reviews/2026-12-19-video-overlay-performance.md, section "Encoders".
+# hevc_vaapi is left out: on the home PC's GPU its files decode to broken pictures (SSIM 0.25 against the painted
+# frames on qualification 96, at QP 18 to 24; ffmpeg's decoder reports CABAC errors).
+ENCODERS = ("auto", "hevc_videotoolbox", "libx265", "libx264", "h264_videotoolbox", "h264_vaapi")
+ENC_QUALITY = {"libx265": 26, "libx264": 21, "hevc_videotoolbox": 46, "h264_videotoolbox": 64, "h264_vaapi": 21}
+ENC_X265_PRESET = "superfast"
+VAAPI_DEVICE = "/dev/dri/renderD128"
+_probed: dict = {}
+
+
+def encoder_works(codec: str) -> bool:
+    """Whether this ffmpeg can encode one small frame with codec (a hardware encoder may be listed but not usable)."""
+    if codec not in _probed:
+        try:
+            _probed[codec] = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.04",
+                                             "-frames:v", "1", "-c:v", codec, "-pix_fmt", "nv12", "-f", "null", "-"],
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _probed[codec] = False
+    return _probed[codec]
+
+
+def resolve_encoder(name: str) -> str:
+    """auto: hevc_videotoolbox on a Mac where it works, else libx265 (never a GPU encoder that needs the GPU lock)."""
+    if name != "auto":
+        return name
+    return "hevc_videotoolbox" if sys.platform == "darwin" and encoder_works("hevc_videotoolbox") else "libx265"
+
+
+def encoder_args(enc: str, preset: str = "", quality: int | None = None, threads: int = 0) -> tuple[list, list]:
+    """(arguments before the input, codec arguments) for the 1080p video."""
+    q = ENC_QUALITY[enc] if quality is None else quality
+    if enc == "libx264":                        # exactly the old command unless something is asked for
+        return [], ["-c:v", "libx264"] + (["-preset", preset] if preset else []) + ["-crf", str(q)] + \
+            (["-threads", str(threads)] if threads else []) + ["-pix_fmt", "yuv420p"]
+    hevc = ["-tag:v", "hvc1"]
+    fast = ["-movflags", "+faststart"]
+    if enc == "libx265":
+        params = "log-level=error" + (f":pools={threads}" if threads else "")
+        return [], ["-c:v", "libx265", "-preset", preset or ENC_X265_PRESET, "-crf", str(q), "-x265-params", params,
+                    "-pix_fmt", "yuv420p"] + hevc + fast
+    if enc in ("hevc_videotoolbox", "h264_videotoolbox"):
+        return [], ["-c:v", enc, "-q:v", str(q), "-pix_fmt", "nv12" if enc.startswith("hevc") else "yuv420p"] + \
+            (hevc if enc.startswith("hevc") else []) + fast
+    if enc == "h264_vaapi":                     # the PC's GPU: only with the GPU lock held, by whoever runs it
+        return ["-vaapi_device", VAAPI_DEVICE], ["-vf", "format=nv12,hwupload", "-c:v", enc, "-qp", str(q)] + fast
+    raise SystemExit(f"unknown encoder {enc!r}; choose one of {', '.join(ENCODERS)}")
 
 
 def rgb0_image(buf: bytearray) -> Image.Image:
