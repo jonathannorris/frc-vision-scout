@@ -252,6 +252,47 @@ Why this form and size (experiment 38, 14 Dec 2026; numbers in `data/work/exp38_
 Not corrected: the end-camera points used by the bumper reader, and the detector's training labels (the cleaner
 fix is to label the point at the true centre of the bumper ring and retrain).
 
+### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, off by default)
+
+The broadcast's two alliance views (the low corner cameras shown under the field view) often show a robot that the
+field camera cannot: behind its hub, behind people at the near guardrail, under the near trench. With
+`FRC_VIEWS_TRACKER=1` the tracker uses them while it builds and joins track pieces (`track_views.py`; experiment 76,
+`data/work/exp76_alliance_views_tracker_20261219/`):
+
+1. A GPU view pass per match, before the tracker: `python -m frc_vision_scout.views --match <m>[,<m>...]` writes
+   `view_detections.csv` and `view_cameras.json` (a camera fit per view from its AprilTags; about 13-19 s a match on
+   the home PC's Radeon RX 9070 XT, a second decode of the video). With the setting on, a lens fit that folds inside
+   the view is refitted with the layout's lens prior.
+2. View detections that a field detection already explains are dropped; the rest become view track pieces with an
+   honest uncertainty (poor along the camera's line of sight). Boxes cut by the bottom of the view or by the score bar
+   are kept as a bearing along the camera ray (`FRC_VIEWS_TRACKER_BEARING`, on with the setting; `0` drops them).
+   A view whose own fit failed (often only two tags are found, e.g. the blue view in most of 2026oncmp1) borrows the
+   event's usual fit for that view from the other matches' `view_cameras.json` (`FRC_VIEWS_TRACKER_BORROW`, on with
+   the setting; `FRC_VIEWS_CAMERA_POOL` names another folder to borrow from). So run the view pass for the whole event
+   before the tracker. A fixed object that the detector keeps finding at one spot of a view (low confidence, never
+   explained by the field camera) is dropped.
+3. The stitching program may join field piece -> view piece -> field piece; view pieces never start or end a chain,
+   and two pieces on the same spot cannot both be used. The smoother uses the view positions as measurements.
+4. `FRC_VIEWS_TRACKER_READS=1` (also off by default) adds the reader's end-view crops that sit on a view piece as
+   automatic reads (after the combined naming rule, as bumper evidence).
+
+Output with the setting on: `tracks.csv` keeps `status` exactly as before (a frame placed from a view is `coasted`,
+with no box) and gets a new last column `pos_state`: `d` a field detection was used, `v` seen in an alliance view
+only, `c` estimated, empty when absent. `view_positions.csv` lists every view observation used. With the setting off,
+`tracks.csv` and the naming files are the same bytes as before (checked on 14 matches).
+
+Readers that need to know `pos_state`: anything that treats coasted frames as "not seen" must count `v` frames as
+seen. Today that is `render.not_seen_mask` (overlay videos), the site's match page and 3D view (from `frames.json`,
+which `dashboard_export` does not yet carry `pos_state` into), and the stats pages. Until they learn it, a view-seen
+frame shows as estimated.
+
+Measured (experiment 76, 42 Ontario championship matches): robot time not seen by the displays' rule falls 14.8%
+(12.4% -> 10.6% of robot time; 17.8% on the 14 development matches, 13.2% on 28 others), time more than 1 s into a
+gap 18.3%; the hub/bump/trench zones' not-seen time 15.4%. Names and certainty grades barely change (confirmed +
+probable -0.03 points), no owner-judged stretch gets worse, the tracker takes no longer, the view pass adds about
+15 s a match. Off by default: on the simulated matches the gain on view-seen frames was 20% (with the right
+cameras), short of the bar set beforehand. See the experiment's RESULTS.md.
+
 ### When a robot does not show up (no-show rule)
 
 The schedule always names three teams per alliance, but sometimes only two robots play. Before this rule the

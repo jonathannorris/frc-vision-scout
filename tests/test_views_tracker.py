@@ -1,0 +1,191 @@
+"""Alliance views inside the tracker (track_views.py, FRC_VIEWS_TRACKER; experiment 76)."""
+import numpy as np
+import pandas as pd
+import pytest
+
+from frc_vision_scout import track_views as TV
+
+
+def _obs(rows):
+    o = pd.DataFrame(rows, columns=["frame", "view", "alliance", "fx", "fy", "cxx", "cxy", "cyy", "bx", "by",
+                                    "x0", "y0", "x1", "y1", "conf"])
+    return o
+
+
+def _det(rows):
+    return pd.DataFrame(rows, columns=["frame", "fx", "fy", "p_red", "conf", "cxx", "cxy", "cyy"])
+
+
+def test_switches(monkeypatch):
+    monkeypatch.delenv(TV.ENV, raising=False)
+    monkeypatch.delenv(TV.READS_ENV, raising=False)
+    assert not TV.enabled() and not TV.reads_enabled()
+    monkeypatch.setenv(TV.ENV, "1")
+    assert TV.enabled()
+    monkeypatch.setenv(TV.ENV, "off")
+    assert not TV.enabled()
+    monkeypatch.setenv(TV.ENV, "maybe")
+    with pytest.raises(ValueError):
+        TV.enabled()
+    for env, fn in ((TV.BEARING_ENV, TV.bearing_enabled), (TV.BORROW_ENV, TV.borrow_enabled)):   # unset = on
+        monkeypatch.delenv(env, raising=False)
+        assert fn()
+        monkeypatch.setenv(env, "0")
+        assert not fn()
+
+
+def test_claim_rules():
+    o = _obs([
+        # 0: same-alliance field detection 0.8 m away -> claimed
+        (10, "red", "red", 5.0, 4.0, 0.1, 0.0, 0.1, 400, 800, 350, 760, 450, 840, 0.9),
+        # 1: same alliance 2.5 m away along a depth-poor axis (big cxx) -> claimed by Mahalanobis
+        (10, "red", "red", 9.0, 2.0, 4.0, 0.0, 0.1, 600, 800, 550, 760, 650, 840, 0.9),
+        # 2: nothing near -> kept
+        (10, "red", "red", 12.0, 7.0, 0.1, 0.0, 0.1, 800, 800, 750, 760, 850, 840, 0.9),
+        # 3: other-alliance detection 0.4 m away -> claimed (the same robot coloured differently)
+        (11, "red", "red", 3.0, 3.0, 0.1, 0.0, 0.1, 300, 800, 250, 760, 350, 840, 0.9),
+        # 4: same-alliance detection 0.8 m away but conf below CLAIM_CONF -> kept
+        (12, "red", "red", 3.0, 3.0, 0.1, 0.0, 0.1, 300, 800, 250, 760, 350, 840, 0.9),
+    ])
+    d = _det([(10, 5.8, 4.0, 1.0, 0.9, 0.01, 0.0, 0.01), (10, 6.5, 2.0, 1.0, 0.9, 0.01, 0.0, 0.01),
+              (11, 3.3, 3.25, 0.0, 0.9, 0.01, 0.0, 0.01), (12, 3.8, 3.0, 1.0, 0.05, 0.01, 0.0, 0.01)])
+    assert TV.claim(o, d).tolist() == [True, True, False, True, False]
+
+
+def test_fill():
+    n = 12
+    field = np.zeros(n, bool)
+    field[10] = True
+    out = TV.fill(np.array([0, 3, 9]), field, n, 3)
+    # 0..3 filled (gap of 3), 3..9 not (gap of 6), 9 itself, 10 is a field frame
+    assert out.tolist() == [True, True, True, True, False, False, False, False, False, True, False, False]
+    assert not TV.fill(np.array([], int), field, n, 3).any()
+
+
+def test_exclusive_pairs():
+    # field tracklet 0 and view tracklets 1 (same spot as 0), 2 (2 m away), 3 (same spot as 1, other view)
+    D = pd.DataFrame({"fx": [1.0, 1.0, 1.0, 1.2, 1.2, 3.0, 3.0, 1.3, 1.3],
+                      "fy": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]})
+    tracks = [{"dets": [0, 1, 2], "frames": [10, 13, 16]},
+              {"dets": [3, 4], "frames": [13, 16]},
+              {"dets": [5, 6], "frames": [13, 16]},
+              {"dets": [7, 8], "frames": [13, 16]}]
+    assert TV.exclusive_pairs(tracks, 1, D) == [(0, 1), (0, 3), (1, 3)]
+
+
+def test_summarise_view_tracklets_never_seed():
+    tl = pd.DataFrame({"tid": [0, 1, 2], "sumc": [4.0, 4.0, 2.0], "nseed": [5, 5, 3]})
+    out = TV.summarise(tl, 1)
+    assert out.sumc.tolist() == [4.0, 4.0 * TV.VIEW_REWARD, 2.0 * TV.VIEW_REWARD]
+    assert out.nseed.tolist() == [5, 0, 0]
+
+
+def test_end_view_reads(tmp_path, monkeypatch):
+    from frc_vision_scout import config as cfg
+
+    monkeypatch.setattr(cfg, "WORK_DIR", tmp_path)
+    (tmp_path / "m1" / "identity").mkdir(parents=True)
+    pd.DataFrame({"frame": [30, 30, 33, 60], "view": ["red"] * 4, "alliance": ["red", "red", "red", "red"],
+                  "bx": [400.0, 900.0, 410.0, 400.0], "by": [800.0, 800.0, 800.0, 800.0],
+                  "pred": [254, 254, 1114, 1114], "margin": [12.0, 15.0, 3.0, 20.0]}).to_csv(
+        tmp_path / "m1" / "identity" / "end_scored.csv.gz", index=False)
+    o = pd.DataFrame({"frame": [30, 33, 60], "alliance": ["red"] * 3, "bx": [405.0, 410.0, 402.0],
+                      "by": [802.0, 800.0, 800.0], "w": [100.0, 100.0, 100.0]})
+    # view rows 0..2 carry dets 500..502 (500 field detections); view tracklets get ids 10 and 11 (10 field tracklets)
+    vtr = [{"dets": [500, 501], "frames": [30, 33]}, {"dets": [502], "frames": [60]}]
+    log = {}
+    lab = TV.end_view_reads("m1", o, vtr, 10, {"red": [254, 1114, 33], "blue": [1, 2, 3]}, 10.0, log, det_offset=500)
+    # frame 30: the crop at 400 sits on tracklet 10 (the one at 900 on nothing); frame 33 below the margin;
+    # frame 60: tracklet 11
+    assert lab == {10: 254, 11: 1114}
+    assert log["end_crops_on_view_tracklets"] == 2
+
+
+def test_distortion_fold_check():
+    from frc_vision_scout import views as V
+
+    K = [[670, 0, 478], [0, 670, 270], [0, 0, 1]]
+    size = (956, 540)
+    assert V.distortion_ok(K, [-0.36, 0.09], size)           # the usual barrel lens: monotonic to the corners
+    assert V.distortion_ok(K, [0.0, 0.0], size)
+    assert V.distortion_ok(K, V.LENS_PRIOR["split"], size)
+    assert not V.distortion_ok(K, [-0.062, -0.606], size)     # 2026oncmp2_qm96 red, 19 Dec: folds near the edge
+    assert not V.distortion_ok(K, [0.14, -2.6], size)
+
+
+def test_observation_cut_rules(tmp_path, monkeypatch):
+    """Side-cut boxes kept (cut_sd), bottom-cut boxes (view bottom or graphic top) dropped; cut_sd None = as before."""
+    import json
+
+    from frc_vision_scout import config as cfg
+    from frc_vision_scout import views as V
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path)
+    (tmp_path / "m1").mkdir()
+    lay = {"name": "t", "views": {"red": (0, 540, 956, 1080)}, "masks": [(450, 905, 1470, 1080)]}
+    monkeypatch.setattr(V, "match_views", lambda m: lay)
+    cam = {"ok": True, "K": [[670, 0, 478], [0, 670, 270], [0, 0, 1]], "dist": [0, 0, 0, 0, 0],
+           "rvec": [0, 0, 0], "tvec": [0, 0, 0]}
+    (tmp_path / "m1" / V.CAMERAS_FILE).write_text(json.dumps({"cameras": {"red": cam}}))
+    rows = [  # frame, x0, y0, x1, y1, bx, by
+        (1, 300, 800, 400, 860, 350, 850),    # inside
+        (2, 0, 800, 100, 860, 50, 850),       # cut at the left edge: kept as cut
+        (3, 600, 850, 700, 905, 650, 890),    # bottom on the score graphic's top: dropped
+        (4, 100, 1000, 200, 1080, 150, 1060),  # bottom on the view's bottom: dropped
+    ]
+    pd.DataFrame([dict(frame=f, view="red", x0=a, y0=b, x1=c, y1=d, alliance="red", conf=0.9, bx=e, by=g)
+                  for f, a, b, c, d, e, g in rows]).to_csv(tmp_path / "m1" / V.DETECTIONS_FILE, index=False)
+    monkeypatch.setattr(V, "to_field", lambda po, uv, z: np.c_[np.asarray(uv, float)[:, 0] / 100 + 2,
+                                                              np.asarray(uv, float)[:, 1] / 100 - 1])
+    monkeypatch.setattr(V, "camera_xy", lambda po: np.array([0.0, 0.0]))
+    log = {}
+    o = V.observations("m1", 0, 10, 0.0, log, cut_sd=0.6)
+    assert sorted(o.frame.tolist()) == [1, 2] and o.set_index("frame").cut.to_dict() == {1: False, 2: True}
+    assert log["bottom_cut_dropped"] == 2
+    o0 = V.observations("m1", 0, 10, 0.0, {})
+    assert sorted(o0.frame.tolist()) == [1, 3]
+    # bearing mode: bottom-cut boxes kept at the middle of [BOTTOM_RMIN_M, projected range] on the ray, spread along it
+    ob = V.observations("m1", 0, 10, 0.0, {}, cut_sd=0.6, bottom_ray=True).set_index("frame")
+    assert sorted(ob.index.tolist()) == [1, 2, 3, 4] and ob.cut_bottom.to_dict() == {1: False, 2: False, 3: True, 4: True}
+    p3 = np.array([650 / 100 + 2, 350 / 100 - 1])              # frame 3's projected bumper point (camera at 0, 0)
+    r3 = np.hypot(*p3)
+    mid = (V.BOTTOM_RMIN_M + r3) / 2
+    assert np.allclose([ob.fx[3], ob.fy[3]], p3 * mid / r3)
+    u = p3 / r3
+    Cb = np.array([[ob.cxx[3], ob.cxy[3]], [ob.cxy[3], ob.cyy[3]]])
+    assert np.isclose(u @ Cb @ u, (r3 - V.BOTTOM_RMIN_M) ** 2 / 12 + V.FLOOR_SD ** 2)
+
+
+def test_event_cameras_borrow(tmp_path, monkeypatch):
+    import json
+    from frc_vision_scout import views as V
+
+    monkeypatch.setenv(V.POOL_ENV, str(tmp_path))
+
+    def put(m, layout, cams):
+        (tmp_path / m).mkdir()
+        (tmp_path / m / V.CAMERAS_FILE).write_text(json.dumps({"layout": layout, "cameras": cams}))
+
+    ok = lambda x: {"ok": True, "dist_ok": True, "camera_xyz_m": [x, 8.4, 0.75]}   # noqa: E731
+    put("2026ev_qm1", "split", {"red": ok(16.0), "blue": {"ok": False, "why": "2 tags"}})
+    put("2026ev_qm2", "split", {"red": ok(15.9), "blue": ok(0.8)})
+    put("2026ev_qm3", "split", {"red": ok(17.5), "blue": {**ok(0.7), "dist_ok": False}})   # folding lens: not lent
+    put("2026ev_qm4", "cmp2026", {"red": ok(16.0)})                                       # other layout
+    put("2026other_qm1", "split", {"red": ok(10.0)})                                     # other event
+    ev = V.event_cameras("2026ev_qm9", "split")
+    assert ev["red"]["borrowed_from"] == "2026ev_qm1" and ev["red"]["borrow_pool"] == 3   # medoid of 16.0, 15.9, 17.5
+    assert ev["blue"]["borrowed_from"] == "2026ev_qm2" and ev["blue"]["borrow_pool"] == 1
+    assert V.event_cameras("2026ev_qm4", "cmp2026") == {}                                  # only itself in that layout
+
+
+def test_static_spots():
+    from frc_vision_scout import views as V
+
+    f = np.arange(0, 3000, V.VIEW_STEP)
+    rows = [("blue", 1890.0 + (i % 3), 1060.0, fr) for i, fr in enumerate(f[::2])]          # fixed thing, half the frames
+    rows += [("blue", 1400.0 + fr / 10, 850.0, fr) for fr in f[:300]]                          # a moving robot
+    rows += [("red", 500.0, 800.0, fr) for fr in f[:400]]                                      # a robot parked early on
+    d = pd.DataFrame(rows, columns=["view", "bx", "by", "frame"])
+    st = V.static_spots(d, 0, 3000)
+    n1 = len(f[::2])
+    assert (st[:n1] == 0).all() and (st[n1:] == -1).all()

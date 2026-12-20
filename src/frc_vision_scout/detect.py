@@ -297,7 +297,10 @@ class YoloRobotDetector:
 
     def detect_batch(self, frames: list[np.ndarray]) -> list[list[dict]]:
         CROP_Y0, CROP_Y1 = self.band or (globals()["CROP_Y0"], globals()["CROP_Y1"])
-        crops = [f[CROP_Y0:CROP_Y1] for f in frames]
+        return self.detect_crops([f[CROP_Y0:CROP_Y1] for f in frames], CROP_Y0)
+
+    def detect_crops(self, crops: list[np.ndarray], CROP_Y0: int) -> list[list[dict]]:
+        """Detections on full-width crops whose first row is frame row CROP_Y0 (frame pixels out)."""
         h, w = crops[0].shape[:2]
         if self.fast and h % 32 == 0 and w == self.imgsz:   # else (band height not a multiple of 32): predict path
             return [self._to_dicts(a[:, :4], a[:, 4], a[:, 5].astype(int), a[:, 6:8], CROP_Y0)

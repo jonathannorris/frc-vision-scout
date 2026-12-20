@@ -853,6 +853,34 @@ def merge_auto_reads(auto_reads: list[dict], read_team: dict, hand_log: dict, tr
     return out, src, auto_log
 
 
+def _view_reads(match_id: str, dv: pd.DataFrame, tracks_m, n_field: int, n_det: int, teams: dict, auto: dict,
+                read_team: dict, read_source: dict, log: dict) -> tuple[dict, dict]:
+    """FRC_VIEWS_TRACKER_READS (track_views.end_view_reads): end-view reads on view tracklets, added as automatic
+    reads. A label is dropped when a tracklet already labelled with the same team overlaps it in time (hand and earlier
+    automatic reads win)."""
+    from . import track_views as TV
+
+    rlog: dict = {}
+    s = auto.get("settings") or {}
+    margin = float(s.get("end_read_margin", s.get("read_margin", 10.0)))
+    lab = TV.end_view_reads(match_id, dv, tracks_m[n_field:], n_field, teams, margin, rlog, det_offset=n_det)
+    span: dict = {}
+    for t, tm in read_team.items():
+        span.setdefault(int(tm), []).append((tracks_m[t]["frames"][0], tracks_m[t]["frames"][-1]))
+    out, src, dropped = dict(read_team), dict(read_source or {}), []
+    for t, tm in sorted(lab.items()):
+        f0, f1 = tracks_m[t]["frames"][0], tracks_m[t]["frames"][-1]
+        if any(a <= f1 and f0 <= b for a, b in span.get(tm, [])):
+            dropped.append(int(t))
+            continue
+        out[t] = tm
+        src[t] = "auto"
+        span.setdefault(int(tm), []).append((f0, f1))
+    rlog.update(end_margin=margin, used=len(lab) - len(dropped), dropped_same_team_overlapping=dropped)
+    log.setdefault("views_tracker", {})["end_view_reads"] = rlog
+    return out, src
+
+
 def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
         auto_identity: bool | None = None, position_offset: float | None = None,
         identity_source: str | None = None) -> dict:
@@ -909,6 +937,26 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     log["tracklets"] = int(len(tl))
     log["tracklets_seeded"] = int((tl.nseed >= SEED_MIN_N).sum())
     print(f"{len(d)} detections -> {len(tl)} tracklets ({time.time() - t_start:.0f}s)", flush=True)
+    # alliance views in the tracker (track_views.py, FRC_VIEWS_TRACKER=1; off: tracks_m/tl_m/d_m are tracks/tl/d and
+    # nothing below differs from before the setting existed)
+    from . import track_views as TV
+
+    tracks_m, tl_m, d_m, view_pairs, dv, n_field = tracks, tl, d, None, None, len(tracks)
+    if TV.enabled():
+        vlog: dict = {}
+        dv = TV.prepare(match_id, f_lo, f_end, d, position_offset, vlog)
+        if dv is not None:
+            vtr = TV.tracklets(dv, len(d))
+            dv["det_id"] = np.arange(len(d), len(d) + len(dv))
+            d_m = pd.concat([d, dv[[c for c in dv.columns if c in d.columns or c in ("view",)]]], ignore_index=True)
+            tracks_m = tracks + vtr
+            tl_m = TV.summarise(summarise_tracklets(tracks_m, d_m), n_field)
+            view_pairs = TV.exclusive_pairs(tracks_m, n_field, d_m)
+            vlog.update(view_tracklets=len(vtr), view_tracklet_observations=int(sum(len(t["dets"]) for t in vtr)),
+                        exclusive_pairs=len(view_pairs))
+        log["views_tracker"] = vlog
+        print(f"alliance views in the tracker: {vlog.get('unclaimed', 0)} unclaimed observations -> "
+              f"{vlog.get('view_tracklets', 0)} view tracklets", flush=True)
 
     feats = None
     app_cost = None
@@ -950,6 +998,10 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
             clog.update(pieces=mr["pieces"], pieces_labelled=mr["pieces_labelled"],
                         file=_rel_project(Path(mr["file"]), PROJECT_ROOT))
         alog["combine"] = clog
+        if dv is not None and TV.reads_enabled():   # after the combined rule (field tracklets only); bumper evidence
+            read_team, read_source = _view_reads(match_id, dv, tracks_m, n_field, len(d), teams, auto, read_team,
+                                                 read_source, log)
+            bumper_team.update({t: tm for t, tm in read_team.items() if t >= n_field})
         auto = {**auto, "source": "combined", "combine": clog}
         log["auto_reads"] = alog
         print(f"automatic reads: {len(auto['reads'])} -> {alog['auto_tracklets_used']} tracklets; matcher reads "
@@ -1001,15 +1053,15 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
         log["appearance"] = app_log
     from .track_milp import solve
 
-    paths = solve(tracks, tl, d, f_lo, f_end, commodities, read_team, app_cost, log)
+    paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, log, extra_pairs=view_pairs)
     # no-show rule (track_noshow.py): an alliance whose third robot the detector never sees together with the other
     # two, and whose only unread team has a weak chain, played with two robots; that team's chain is dropped and the
     # alliance stitched again with two chains. Decision "none" for both alliances leaves everything as before.
     # Also: a team the official record disqualified, and a team listed in no_show_checks.json (checked on video).
     from .track_noshow import LIST_FILE, alliance_presence, chain_share, checked_list, checked_played, decide, disqualified
 
-    chain_frames = {team: {f for tid in paths[k] for f in tracks[tid]["frames"]}
-                    for k, (_, team) in enumerate(commodities)}
+    chain_frames = {team: {f for tid in paths[k] if tid < n_field for f in tracks[tid]["frames"]}
+                    for k, (_, team) in enumerate(commodities)}   # field tracklets only (view tracklets: track_views)
     no_show_labels = read_team if bumper_team is None else bumper_team   # combined: matcher labels are not reads here
     read_teams = {team for k, (_, team) in enumerate(commodities)
                   if any(no_show_labels.get(t) == team for t in paths[k])}
@@ -1036,6 +1088,8 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
             p = paths[k]
             dets = {}
             for tid in p:
+                if tid >= n_field:   # a view tracklet (track_views): its observations are not field detections
+                    continue
                 for i, f in zip(tracks[tid]["dets"], tracks[tid]["frames"]):
                     dets[f] = i
             fs = sorted(dets)
@@ -1054,7 +1108,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
         if app is not None and app_mode != "off":
             app_cost, _ = team_appearance_cost(app, tracks, read_team, commodities, unread=app_mode)
         rlog: dict = {}
-        paths = solve(tracks, tl, d, f_lo, f_end, commodities, read_team, app_cost, rlog)
+        paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, rlog, extra_pairs=view_pairs)
         # the alliance that kept three robots keeps its first-stitching chains (the re-stitch is only for the emptied
         # one), unless a tracklet would then sit on two chains
         kept = {k: first_paths[first_comm.index(c)] if c[0] not in absent else paths[k] for k, c in enumerate(commodities)}
@@ -1082,6 +1136,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
         print(f"no-show rule: {', '.join(f'{al} {t}' for al, t in absent.items())} judged absent; alliance "
               f"re-stitched with two robots", flush=True)
     slot_dets, slot_team, slot_paths = {}, {}, {}
+    slot_vdets: dict = {}
     absent_slots = {}
     for al in ALLIANCES:
         info = slot_info(paths, commodities, al)
@@ -1104,6 +1159,9 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
         for k, (_, dets, p, team) in enumerate(info):
             slot = f"{al[0].upper()}{k + 1}"
             slot_dets[slot], slot_team[slot], slot_paths[slot] = dets, team, p
+            if dv is not None:   # the chain's view observations (row index into dv), by frame
+                slot_vdets[slot] = {f: i - len(d) for tid in p if tid >= n_field
+                                    for i, f in zip(tracks_m[tid]["dets"], tracks_m[tid]["frames"])}
             log[f"{slot}_tracklets"] = len(p)
             if absent.get(al) == team:
                 absent_slots[slot] = {"team": int(team), "reason": noshow[al]["reason"],
@@ -1114,6 +1172,9 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     d_cxx = d.cxx.to_numpy(float) + 0.01
     d_cxy = d.cxy.to_numpy(float)
     d_cyy = d.cyy.to_numpy(float) + 0.01
+    if dv is not None:
+        dv_F = dv[["fx", "fy"]].to_numpy(float)
+        dv_cxx, dv_cxy, dv_cyy = dv.cxx.to_numpy(float), dv.cxy.to_numpy(float), dv.cyy.to_numpy(float)
     rejected = {}
     meas = {}
     XS, USED = {}, {}
@@ -1125,6 +1186,8 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
         for f, i in slot_dets[slot].items():
             cxy_i = d_cxy[i]
             meas[slot][f] = (F[i], np.array([[d_cxx[i], cxy_i], [cxy_i, d_cyy[i]]]))
+        for f, j in slot_vdets.get(slot, {}).items():   # view observations (track_views; never in a field frame)
+            meas[slot][f] = (dv_F[j], np.array([[dv_cxx[j], dv_cxy[j]], [dv_cxy[j], dv_cyy[j]]]))
         XS[slot], USED[slot] = smooth_slot(frames, meas[slot], stop_frame=m_end)
     # coasted stretches: physical constraints (not inside a hub, not overlapping another robot)
     pseudo = {s: {} for s in SLOTS}
@@ -1150,6 +1213,8 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     d_y1 = d.y1.to_numpy(float)
     d_conf = d.conf.to_numpy(float)
     slot_dfs = []
+    view_rows: list = []
+    from .views import VIEW_STEP
     n_out = len(frames_out)
     for slot in SLOTS:
         dets = slot_dets[slot]
@@ -1192,29 +1257,49 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
             "x0": x0_o, "y0": y0_o, "x1": x1_o, "y1": y1_o, "det_conf": cf_o,
             "status": st_o, "zone": zones[out_start:],
         }))
+        if dv is not None:   # track_views: pos_state d / v / c, and the view observations used
+            vd = slot_vdets.get(slot, {})
+            vk = np.array([j for j, f in enumerate(frames_out.tolist()) if used_o[j] and f in vd], int)
+            seen_v = TV.fill(vk, st_o == "detected", n_out, VIEW_STEP)
+            slot_dfs[-1]["pos_state"] = np.where(st_o == "detected", "d", np.where(seen_v, "v", "c"))
+            for j in vk.tolist():
+                r = dv.iloc[vd[int(frames_out[j])]]
+                view_rows.append({"frame": int(frames_out[j]), "slot": slot, "view": r.view, "x0": r.x0, "y0": r.y0,
+                                  "x1": r.x1, "y1": r.y1, "conf": r.conf, "fx": round(float(r.fx), 3),
+                                  "fy": round(float(r.fy), 3), "cut": int(bool(r.cut))})
     log["innovation_outliers_rejected"] = rejected
     tr = pd.concat(slot_dfs, ignore_index=True)
     for c in COLUMNS:
         if c not in tr:
             tr[c] = None
+    if dv is not None:
+        tr["pos_state"] = tr["pos_state"].fillna("")
+        log["views_tracker"]["robot_frames_view_seen"] = int((tr.pos_state == "v").sum())
+        log["views_tracker"]["view_observations_used"] = len(view_rows)
 
     # ---- identities
     from .track_identity import assign_identities
 
     if auto is None:
-        ident = assign_identities(match_id, tr, slot_team, slot_paths, read_team, reads, tracks,
+        ident = assign_identities(match_id, tr, slot_team, slot_paths, read_team, reads, tracks_m,
                                   absent=absent_slots or None, doubt=doubt or None)
     else:
-        ident = assign_identities(match_id, tr, slot_team, slot_paths, read_team, reads, tracks,
+        ident = assign_identities(match_id, tr, slot_team, slot_paths, read_team, reads, tracks_m,
                                   auto={**auto, "read_source": read_source, "no_show": noshow},
                                   absent=absent_slots or None, doubt=doubt or None)
     tr["team"] = tr.slot.map(lambda s: ident[s]["team"]).astype("Int64")
-    tr = tr[COLUMNS].sort_values(["frame", "slot"], key=lambda s: s.map(SLOTS.index) if s.name == "slot" else s)
+    tr = tr[COLUMNS + (["pos_state"] if dv is not None else [])].sort_values(
+        ["frame", "slot"], key=lambda s: s.map(SLOTS.index) if s.name == "slot" else s)
     for c in ("x_m", "y_m", "vx_mps", "vy_mps", "speed_mps"):
         tr[c] = tr[c].astype(float).round(3)
     for c in ("u_px", "v_px", "x0", "y0", "x1", "y1"):
         tr[c] = tr[c].astype(float).round(1)
     tr.to_csv(od / "tracks.csv", index=False)
+    if dv is not None:
+        pd.DataFrame(view_rows, columns=["frame", "slot", "view", "x0", "y0", "x1", "y1", "conf", "fx", "fy", "cut"]).sort_values(
+            ["frame", "slot"]).to_csv(od / "view_positions.csv", index=False)
+    elif (od / "view_positions.csv").exists() and TV.enabled():
+        (od / "view_positions.csv").unlink()
     auto_summary = ident.pop("_automatic", None)
     (od / "identities.json").write_text(json.dumps(ident, indent=2, default=_json_default))
     if auto_summary is not None:
@@ -1234,7 +1319,10 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     from .identity_certainty import enabled as certainty_enabled, write_joins
 
     if certainty_enabled():   # experiment 71 (on by default; FRC_IDENTITY_CERTAINTY=0 turns it off): the chains' joins
-        write_joins(od / "identity_joins.json", slot_paths, tracks)
+        write_joins(od / "identity_joins.json", slot_paths, tracks_m)
+    if dv is not None:
+        tl_m[tl_m.tid >= n_field].assign(view=[t["view"] for t in tracks_m[n_field:]]).to_csv(
+            wd / "view_tracklets.csv", index=False)
 
     from .track_report import robot_summary, verify
 
@@ -1243,7 +1331,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     summ.to_csv(od / "robot_summary.csv", index=False)
     rep = verify(match_id, tr, d, cal, ev, feats, slot_dets, log)
     if reads:
-        rep["identity"]["read_holdout"] = read_holdout(tracks, tl, d, f_lo, f_end, commodities, reads, teams,
+        rep["identity"]["read_holdout"] = read_holdout(tracks_m, tl_m, d_m, f_lo, f_end, commodities, reads, teams,
                                                        feats, use_appearance)
     else:
         rep["identity"]["read_holdout"] = {"skipped": "no bumper reads"}
