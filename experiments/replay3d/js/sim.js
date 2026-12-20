@@ -167,13 +167,22 @@ export function decode(m, geo) {
     const est = new Uint8Array(n);
     for (const [a, b] of t.est) for (let f = a; f < b; f++) if (f - f0 >= 0 && f - f0 < n) est[f - f0] = 1;
     const sp = Float32Array.from(t.sp, (v) => v / 100);
-    D.tracks[s] = { x, y, est, sp, n, name: decodeNames(t.ids, n, fps) };
+    // view: 1 on frames where the robot was seen only in an alliance camera (never est; null when the export has no
+    // such field). Those frames are seen frames: solid robot at its tracked position, and they break a not-seen run
+    let view = null;
+    if (Array.isArray(t.view)) {
+      view = new Uint8Array(n);
+      for (const [a, b] of t.view) for (let f = a; f < b; f++) if (f - f0 >= 0 && f - f0 < n) view[f - f0] = 1;
+    }
+    D.tracks[s] = { x, y, est, sp, n, name: decodeNames(t.ids, n, fps), view };
   }
   // not seen (see markNotSeen): from est only, before the launches are classed (a launch from a robot not seen is
   // classed from its own measured launch point)
   for (const s of SLOTS) markNotSeen(D.tracks[s], fps, !!D.absent[s]);
   // hasNames: the export grades the names (any robot shown has a name state); labels then follow nameAt()
   D.hasNames = SLOTS.some((s) => !D.absent[s] && !!D.tracks[s].name);
+  // hasViews: the export says where a robot was seen only in an alliance camera (the card then has a third wording)
+  D.hasViews = SLOTS.some((s) => !D.absent[s] && !!D.tracks[s].view);
   D.shoot = {};
   D.shootRuns = {};
   for (const s of SLOTS) {
@@ -216,7 +225,8 @@ export function decode(m, geo) {
 }
 
 // NOT SEEN (the same rule as the site's 2D map): a robot is not seen for the whole of an unbroken run of estimated
-// (coasted, status "c") frames longer than round(NOT_SEEN_S * fps) frames; a shorter run stays "estimated" as before,
+// (coasted, status "c"; where the export has pos_state, its "c", so a frame seen only in an alliance camera breaks
+// the run) frames longer than round(NOT_SEEN_S * fps) frames; a shorter run stays "estimated" as before,
 // drawn on its estimate. Runs are per track index. Sets on the track:
 //   ns    Uint8Array, 1 = not seen
 //   nsS   Float32Array, seconds since the last detected frame (1 / fps at a run's first frame; counted from the
@@ -348,7 +358,8 @@ export function nameAt(D, s, i) {
 }
 
 // robot pose at fractional frame t (absolute video frame). est: estimated (coasted) frame; ns: not seen (also est,
-// see markNotSeen; the position is then the last seen one), nsS: seconds since the last detected frame (0 when seen)
+// see markNotSeen; the position is then the last seen one), nsS: seconds since the last seen frame (0 when seen);
+// view: seen only in an alliance camera at this frame (a seen frame, never est)
 export function poseAt(D, s, t) {
   const T = D.tracks[s];
   let i = t - D.f0;
@@ -361,7 +372,7 @@ export function poseAt(D, s, t) {
   return {
     x: T.x[i0] + (T.x[i1] - T.x[i0]) * u, y: T.y[i0] + (T.y[i1] - T.y[i0]) * u, h,
     est: T.est[i0] === 1, sp: T.sp[s0] + (T.sp[s1] - T.sp[s0]) * (si - s0), i: i0,
-    ns: T.ns[i0] === 1, nsS: T.nsS[i0],
+    ns: T.ns[i0] === 1, nsS: T.nsS[i0], view: !!T.view && T.view[i0] === 1,
   };
 }
 

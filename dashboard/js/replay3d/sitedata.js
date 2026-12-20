@@ -157,7 +157,14 @@ export function buildFromSite(frames, meta, field, teamTypes = null, matchId = n
     const spAll = t.sp || [], sp = [];
     for (let i = 0; i < spAll.length; i += 3) sp.push(pyRound((spAll[i] || 0) * 100));
     const status = typeof t.status === "string" ? t.status : "";
-    tr[s] = { n, x: deltas(xs), y: deltas(ys), est: runs(status, "c", f0), gap: runs(status, "-", f0), sp };
+    // where the robot was seen (frames.json tracks[slot].pos_state, written only when the tracker used the two alliance
+    // cameras; indexed like status): d field detection, v seen only in an alliance camera, c estimated, - no row. A v
+    // frame is c in status but counts as seen, so the estimated runs (est, which the not-seen rule runs over) come from
+    // pos_state when it is there and as long as status, and the v runs are carried as view. Without it: status alone,
+    // and the output is as before
+    const pos = typeof t.pos_state === "string" && t.pos_state.length === status.length ? t.pos_state : null;
+    tr[s] = { n, x: deltas(xs), y: deltas(ys), est: runs(pos || status, "c", f0), gap: runs(status, "-", f0), sp };
+    if (pos) tr[s].view = runs(pos, "v", f0);
     // how sure the name is, per frame (frames.json tracks[slot].id_state: C confirmed, P probable, U unknown, "-" no
     // track or no name; indexed like status), as run-length pairs [[char, length], ...] of the raw string (decode()
     // smooths it for display). Only added when the export has it, so every other match converts as before

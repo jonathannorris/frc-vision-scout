@@ -11,7 +11,7 @@
      in full screen (a page-side camera menu and labels checkbox above the stage, kept in step by onCamera / onLabels), keyboard
      none, a fake video player that calls seek() every animation frame and answers the replay's requests.
      Query: size= (phone | s375 | s345 | s345w | s690w | s320 | p390 | l844 | s900 | wide | hd), match=, t= (start time, s), site=1, hostui=1,
-     fsfb=1, auto=0, touch=, cam= (a camera id), run=cycles|two|selftest|sight (sight: the driver-station views only) -->
+     fsfb=1, auto=0, touch=, cam= (a camera id), dir= (a folder of per-match site files, used for the matches found in it), run=cycles|two|selftest|sight|notseen (sight: the driver-station views only; notseen: the not-seen checks only) -->
 <style>
   :root { font-size: 19px; color: #222; }
   html { background: #f3ead6; }
@@ -93,6 +93,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const frames = (n = 2) => new Promise((r) => { const f = () => (--n <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 let replay = null, replay2 = null;
 const q = new URLSearchParams(location.search);
+// dir=: another folder of per-match site files on this server (a path from the server's root; for test data that is
+// not installed on the site). A match found there (its meta.json answers) is read from it; every other match, and
+// the field file, from /data/dashboard as always
+const DIR = /^\/[\w\-./]+$/.test(q.get("dir") || "") && !(q.get("dir") || "").includes("..") ? q.get("dir").replace(/\/+$/, "") : null;
+const inDir = new Set();
+const siteOf = (id) => (inDir.has(id) ? DIR : "/data/dashboard");
+if (DIR) {
+  const ids = new Set(document.documentElement.innerHTML.match(/2026[a-z0-9]+_[a-z0-9]+/g) || []);
+  const m0 = (q.get("match") || "").split(":").pop(); if (m0) ids.add(m0);
+  await Promise.all([...ids].map(async (id) => { try { if ((await fetch(`${DIR}/${id}/meta.json`, { method: "HEAD" })).ok) inDir.add(id); } catch (e) { /* not there */ } }));
+}
 if (q.get("size")) $("size").value = q.get("size");
 if (q.get("match")) {
   // any match on the site can be named: match=site:<id> (added to the menu when it is not one of the fixed entries)
@@ -164,7 +175,7 @@ function options(extra = {}) {
       onRequestRate: (x) => { C.onRequestRate++; log(`onRequestRate(${x})`); if ($("answer").checked) hostRate(x); },
     }, extra);
   }
-  if (kind === "site") o.siteData = { frames: `/data/dashboard/${id}/frames.json`, meta: `/data/dashboard/${id}/meta.json` };
+  if (kind === "site") o.siteData = { frames: `${siteOf(id)}/${id}/frames.json`, meta: `${siteOf(id)}/${id}/meta.json` };
   else o.data = { match: `../data/${id}.json` };
   return o;
 }
@@ -547,7 +558,7 @@ async function dnpSuite() {
   const id = kind === "site" ? id0 : "2026onwat_qm27", S = "B2";
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.json(); };
   let fr, me;
-  try { [fr, me] = await Promise.all([get(`/data/dashboard/${id}/frames.json`), get(`/data/dashboard/${id}/meta.json`)]); }
+  try { [fr, me] = await Promise.all([get(`${siteOf(id)}/${id}/frames.json`), get(`${siteOf(id)}/${id}/meta.json`)]); }
   catch (e) { check("did not play: the test match's site files load", false, e.message); return; }
   const fr2 = structuredClone(fr), me2 = structuredClone(me);
   me2.robots[S].absent = true; me2.robots[S].absent_reason = "did not play: self-test copy";
@@ -603,7 +614,7 @@ async function namesSuite() {
   const keepT = player.t, keepPlaying = player.playing;
   const mountSite = async (id) => {
     let fr, me;
-    try { [fr, me] = await Promise.all([get(`/data/dashboard/${id}/frames.json`), get(`/data/dashboard/${id}/meta.json`)]); }
+    try { [fr, me] = await Promise.all([get(`${siteOf(id)}/${id}/frames.json`), get(`${siteOf(id)}/${id}/meta.json`)]); }
     catch (e) { check(`names: the site files of ${id} load`, false, e.message); return null; }
     doDestroy();
     const o = options();
@@ -658,12 +669,16 @@ async function namesSuite() {
 // detected, at 575 3.2 s. R1 is detected at 545. B3 is in a 10-frame run (540-549) at 545: estimated, not "not seen".
 // First mounted with our score bar shown (the full card, with its Position line), then as the site mounts it (the
 // one-line card, no Position line). The fake player owns the time, as in namesSuite.
+// Not seen, estimated, seen in an alliance camera. The cases are found in the match's own files by this page's own
+// copy of the rule (not the replay's), so the suite holds on files with and without pos_state: the string the rule
+// runs over is pos_state when it is there and as long as status, else status; a robot is not seen for the whole of a
+// run of "c" longer than round(fps) frames; "v" (seen only in an alliance camera) is a seen frame.
 async function notSeenSuite() {
   const id = "2026oncmp2_qm96";
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.json(); };
   const keepT = player.t, keepPlaying = player.playing;
   let fr, me;
-  try { [fr, me] = await Promise.all([get(`/data/dashboard/${id}/frames.json`), get(`/data/dashboard/${id}/meta.json`)]); }
+  try { [fr, me] = await Promise.all([get(`${siteOf(id)}/${id}/frames.json`), get(`${siteOf(id)}/${id}/meta.json`)]); }
   catch (e) { check(`not seen: the site files of ${id} load`, false, e.message); return; }
   const mountIt = async (ui) => {
     doDestroy();
@@ -675,44 +690,81 @@ async function notSeenSuite() {
     await sleep(300); await frames(3);
     return h;
   };
-  const ms = Number.isFinite(me.events && me.events.match_start) ? me.events.match_start : fr.tracks_f0;
-  const seekFrame = async (h, f) => { player.playing = false; h.pause(); player.t = (f + 0.25 - ms) / fr.fps; h.seek(player.t); await frames(3); };
-  const fmt = (d) => `notSeen ${d.notSeen}, forS ${d.forS}, at (${d.x === null ? "–" : d.x.toFixed(3)}, ${d.y === null ? "–" : d.y.toFixed(3)})`;
+  const SL = ["R1", "R2", "R3", "B1", "B2", "B3"], f0 = fr.tracks_f0, fps = fr.fps, lim = Math.round(fps);
+  const ev = me.events || {};
+  const ms = Number.isFinite(ev.match_start) ? ev.match_start : f0;
+  const hasPos = (s) => { const t = fr.tracks[s]; return !!t && typeof t.pos_state === "string" && t.pos_state.length === (t.status || "").length; };
+  const srcOf = (s) => { const t = fr.tracks[s]; return !t || typeof t.status !== "string" ? "" : hasPos(s) ? t.pos_state : t.status; };
+  const cRuns = (str) => { const out = []; for (let i = 0; i < str.length;) { if (str[i] !== "c") { i++; continue; } let j = i; while (j < str.length && str[j] === "c") j++; out.push([i, j]); i = j; } return out; };
+  const runs = Object.fromEntries(SL.map((s) => [s, cRuns(srcOf(s))]));
+  const lo = ms - f0 + 30, hi = (Number.isFinite(ev.match_end) ? ev.match_end : f0 + srcOf("R1").length) - f0 - 30;   // inside the match
+  const seen = (c) => c === "d" || c === "v";
+  // A: a slot in a run of "c" of at least 100 frames that follows a seen frame; frames A.a - 1 (last seen), A.a + 65, A.a + 95
+  let A = null, G = null, V = null;
+  for (const s of SL) { for (const [a, b] of runs[s]) if (!A && b - a >= 100 && b - a > lim && a - 1 >= lo && b <= hi && seen(srcOf(s)[a - 1])) A = { s, a, b }; }
+  // G: a slot in the middle of a run of "c" of 6 frames to round(fps) frames (estimated, still seen)
+  for (const s of SL) { for (const [a, b] of runs[s]) if (!G && b - a >= 6 && b - a <= lim && a >= lo && b <= hi) G = { s, i: (a + b) >> 1, len: b - a }; }
+  // V (files with pos_state only): a "v" frame more than a second into a run of status "c" longer than a second, which
+  // the rule over status alone would have called not seen
+  for (const s of SL) {
+    if (V || !hasPos(s)) continue;
+    const st = fr.tracks[s].status, ps = fr.tracks[s].pos_state;
+    for (const [a, b] of cRuns(st)) { if (V || b - a <= lim || a < lo || b > hi) continue; for (let i = a + lim + 5; i < b - 2; i++) if (ps[i] === "v" && ps[i + 1] === "v") { V = { s, i, a, b }; break; } }
+  }
+  const seekFrame = async (h, f) => { player.playing = false; h.pause(); player.t = (f + 0.25 - ms) / fps; h.seek(player.t); await frames(3); };
+  const fmt = (d) => `notSeen ${d.notSeen}, forS ${d.forS}, est ${d.est}, view ${d.view}, at (${d.x === null ? "–" : d.x.toFixed(3)}, ${d.y === null ? "–" : d.y.toFixed(3)})`;
   const same = (a, b) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
+  const files = SL.some(hasPos) ? "files with pos_state" : "files without pos_state";
+  if (!A) { check(`not seen (qm96, ${files}): a run of estimated frames of 100 or more is found to test`, false, "none found"); return; }
+  const fa = A.a + f0, fA = fa + 65, fB = fa + 95, want = `not seen ${((65 + 1) / fps).toFixed(1)} s`;
+  log(`not seen (qm96, ${files}): testing ${A.s} in its gap of frames ${fa} to ${A.b + f0 - 1} at frame ${fA}` + (G ? `; ${G.s} in a ${G.len}-frame gap at frame ${G.i + f0}` : "") + (V ? `; ${V.s} seen in an alliance camera at frame ${V.i + f0}, ${V.i - V.a + 1} frames into a run of status "c" (frames ${V.a + f0} to ${V.b + f0 - 1})` : ""));
   let h = await mountIt({ scoreBar: true });
   const R = shadowOf(h);
-  await seekFrame(h, 479); const last = h.debugSeen().R3;
-  await seekFrame(h, 575); const r575 = h.debugSeen().R3;
-  await seekFrame(h, 545); const ds = h.debugSeen();
-  check("not seen (qm96, frame 545): R3 reads not seen, for over 1 s", ds.R3.notSeen === true && ds.R3.forS > 1, fmt(ds.R3));
-  check("not seen (qm96): R3 drawn at the same spot at frames 545 and 575 (inside its gap, a second apart), where it was last seen (frame 479)",
-    r575.notSeen === true && last.notSeen === false && same(ds.R3, r575) && same(ds.R3, last), `479: ${fmt(last)}; 545: ${fmt(ds.R3)}; 575: ${fmt(r575)}`);
-  check("not seen (qm96, frame 545): R1, detected there, reads seen", ds.R1.notSeen === false && ds.R1.forS === 0, fmt(ds.R1));
+  await seekFrame(h, fa - 1); const last = h.debugSeen()[A.s];
+  await seekFrame(h, fB); const rB = h.debugSeen()[A.s];
+  await seekFrame(h, fA); const ds = h.debugSeen();
+  check(`not seen (qm96, frame ${fA}): ${A.s} reads not seen, for over 1 s`, ds[A.s].notSeen === true && ds[A.s].forS > 1, fmt(ds[A.s]));
+  check(`not seen (qm96): ${A.s} drawn at the same spot at frames ${fA} and ${fB} (inside its gap, a second apart), where it was last seen (frame ${fa - 1})`,
+    rB.notSeen === true && last.notSeen === false && same(ds[A.s], rB) && same(ds[A.s], last), `${fa - 1}: ${fmt(last)}; ${fA}: ${fmt(ds[A.s])}; ${fB}: ${fmt(rB)}`);
+  const D1 = SL.find((s) => s !== A.s && srcOf(s)[fA - f0] === "d");
+  if (D1) check(`not seen (qm96, frame ${fA}): ${D1}, detected there, reads seen`, ds[D1].notSeen === false && ds[D1].forS === 0 && ds[D1].est === false && ds[D1].view === false, fmt(ds[D1]));
+  else log(`not seen (qm96, frame ${fA}): no other robot is detected in the field view there; that check is skipped`);
   const ct = R.querySelector(".cTrack"), csp = R.querySelector(".cSpeed");
-  h.select("B3"); await frames(3);
-  const b3 = [ct.textContent, csp.textContent];
-  check("not seen (qm96, frame 545): B3, in a 10-frame gap, reads estimated, not \"not seen\" (debugSeen and the card's Position)", ds.B3.notSeen === false && b3[0] === "estimated" && /ft\/s$/.test(b3[1]),
-    `${fmt(ds.B3)}; card "${b3[0]}", speed "${b3[1]}"`);
-  h.select("R3"); await frames(3);
-  const r3 = [ct.textContent, csp.textContent, getComputedStyle(R.querySelector(".cdTrack")).display];
-  await seekFrame(h, 480); const first = ct.textContent;
+  h.select(A.s); await frames(3);
+  const rA = [ct.textContent, csp.textContent, getComputedStyle(R.querySelector(".cdTrack")).display];
+  await seekFrame(h, fa); const first = ct.textContent;
   // the Position line is shown on the full card and hidden on the tiny card (a small stage such as 375 x 280): where it
   // is shown the speed is a dash; where it is hidden the speed's place may read "not seen" instead
-  check("not seen (qm96, frame 545, score bar shown): R3's card reads \"not seen 2.2 s\"; the speed a dash where the Position line shows, a dash or \"not seen\" where it is hidden",
-    r3[0] === "not seen 2.2 s" && (r3[2] !== "none" ? r3[1] === "–" : r3[1] === "–" || r3[1] === "not seen") && !/ft\/s/.test(r3[1]),
-    `Position "${r3[0]}" (${r3[2] === "none" ? "line hidden" : "line shown"}), speed "${r3[1]}"; at frame 480, the run's first: "${first}"`);
+  check(`not seen (qm96, frame ${fA}, score bar shown): ${A.s}'s card reads "${want}"; the speed a dash where the Position line shows, a dash or "not seen" where it is hidden`,
+    rA[0] === want && (rA[2] !== "none" ? rA[1] === "–" : rA[1] === "–" || rA[1] === "not seen") && !/ft\/s/.test(rA[1]),
+    `Position "${rA[0]}" (${rA[2] === "none" ? "line hidden" : "line shown"}), speed "${rA[1]}"; at frame ${fa}, the run's first: "${first}"`);
+  if (G) {
+    await seekFrame(h, G.i + f0); h.select(G.s); await frames(3);
+    const g = h.debugSeen()[G.s], gc = [ct.textContent, csp.textContent];
+    check(`not seen (qm96, frame ${G.i + f0}): ${G.s}, in a ${G.len}-frame gap, reads estimated, not "not seen" (debugSeen and the card's Position)`,
+      g.notSeen === false && g.est === true && gc[0] === "estimated" && /ft\/s$/.test(gc[1]), `${fmt(g)}; card "${gc[0]}", speed "${gc[1]}"`);
+  } else log("not seen (qm96): no short gap of 6 frames or more found; that check is skipped");
+  if (V) {
+    const t = fr.tracks[V.s];
+    await seekFrame(h, V.i + f0); h.select(V.s); await frames(3);
+    const v = h.debugSeen()[V.s], vc = [ct.textContent, csp.textContent];
+    const dx = Math.hypot(v.x - t.x[V.i], v.y - t.y[V.i]);
+    check(`alliance camera (qm96, frame ${V.i + f0}): ${V.s}, seen only in an alliance camera ${V.i - V.a + 1} frames into a run of status "c", reads seen (not a ghost, not estimated), at its tracked position; the card's Position reads "alliance camera" with a speed`,
+      v.notSeen === false && v.est === false && v.view === true && v.forS === 0 && dx < 0.25 && vc[0] === "alliance camera" && /ft\/s$/.test(vc[1]),
+      `${fmt(v)}; track (${t.x[V.i].toFixed(3)}, ${t.y[V.i].toFixed(3)}), ${dx.toFixed(3)} m apart; card "${vc[0]}", speed "${vc[1]}"`);
+  } else log(`alliance camera (qm96, ${files}): ${SL.some(hasPos) ? "no alliance-camera frame deep in a long gap found" : "nothing to test"}; that check is skipped`);
   h.select(null);
   // as the site mounts it: the one-line card (no Position line); "not seen" in the speed's place only if it is no
   // wider than "88.8 ft/s" there, else a dash; the card keeps the width it measured
   h = await mountIt(null);
   const R2 = shadowOf(h), card = R2.querySelector(".card"), sp = R2.querySelector(".cSpeed");
-  await seekFrame(h, 900); h.select("R3"); await frames(3);
+  await seekFrame(h, fa - 1); h.select(A.s); await frames(3);
   const w0 = card.style.width;
-  await seekFrame(h, 545);
+  await seekFrame(h, fA);
   const txt = sp.textContent, w1 = card.style.width;
   const tw = (s) => { const k = sp.textContent; sp.textContent = s; const rg = document.createRange(); rg.selectNodeContents(sp); const v = rg.getBoundingClientRect().width; sp.textContent = k; return v; };
   const w88 = tw("88.8 ft/s"), wNs = tw("not seen"), fits = wNs <= w88 + 0.5;
-  check("not seen (qm96, frame 545, one-line card): the speed's place reads \"not seen\" where that fits the width of \"88.8 ft/s\", else a dash; card width unchanged",
+  check(`not seen (qm96, frame ${fA}, one-line card): the speed's place reads "not seen" where that fits the width of "88.8 ft/s", else a dash; card width unchanged`,
     card.classList.contains("line") && getComputedStyle(R2.querySelector(".cdTrack")).display === "none" && txt === (fits ? "not seen" : "–") && w0 === w1 && w0 !== "",
     `shows "${txt}"; "not seen" ${wNs.toFixed(1)} px, "88.8 ft/s" ${w88.toFixed(1)} px; card width ${w0} -> ${w1}`);
   h.select(null);
@@ -782,6 +834,7 @@ if (q.get("auto") !== "0") replay = await doMount();
 if (q.get("run") === "cycles") $("cycles").click();
 if (q.get("run") === "two") $("two").click();
 if (q.get("run") === "selftest") selftest();
+if (q.get("run") === "notseen") { fails = 0; $("siteMode").checked = true; $("touch").value = ""; $("fsfb").checked = true; log("---- not seen / alliance camera"); await notSeenSuite(); log(`---- done: ${fails} failed`); }
 if (q.get("run") === "sight") { fails = 0; log("---- driver-station views"); await stationSuite(replay); log(`---- done: ${fails} failed`); }
 </script>
 </body>

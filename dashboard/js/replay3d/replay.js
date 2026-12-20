@@ -9,7 +9,8 @@
 // options and the handle, and the About panel for what is measured, inferred and simulated.
 //
 // Robots not seen (the same rule as the site's 2D map; sim.js markNotSeen): a robot is NOT SEEN for the whole of an
-// unbroken run of estimated (coasted, status "c") frames longer than round(1.0 * fps) frames; a shorter run stays
+// unbroken run of estimated (coasted, status "c") frames longer than round(1.0 * fps) frames (a frame seen only in an
+// alliance camera, pos_state "v", is a seen frame and breaks the run; sitedata.js); a shorter run stays
 // "estimated" (a faded robot on the coasted estimate) as before. A robot not seen is a faint ghost standing at its last
 // seen position and heading (faded in over 0.3 s), with its label and selection ring; no carried balls, flywheel glow,
 // roller spin or launch flash are drawn on it, and the simulation leaves it out of everything that needs its position
@@ -30,6 +31,8 @@ const SPEEDS = [0.5, 1, 2, 4];
 // containers below these sizes get the compact layout (class "tiny"): height < TINY_H, or width < TINY_W with height
 // < TINY_W_H (so a phone's portrait full screen, 375 x 700+, keeps the normal phone layout)
 const TINY_H = 360, TINY_W = 420, TINY_W_H = 480;
+// the card's Position wording on a frame where the robot was seen only in an alliance camera (a seen frame)
+const VIEW_TEXT = "alliance camera";
 // a robot not seen fades from its seen look into the ghost look over this long (opacity only; it is already held)
 const GHOST_FADE_S = 0.3;
 // the card's "not seen" duration: one decimal, never "0.0" (it reads 0.1 s over the first frames of a not-seen run)
@@ -256,7 +259,8 @@ const TEMPLATE = `
  *                 "C" | "P" | "U", or null on a match without name states; text the label's text; bumper the text on
  *                 the model's bumper. Whether labels are toggled on does not change it. A slot with no robot shown
  *                 (no measured track, or did not play) has { state: null, text: null, bumper: null }
- *   debugSeen()   for tests: { R1: { notSeen, forS, x, y }, ... } as drawn at the last frame drawn: notSeen true while the
+ *   debugSeen()   for tests: { R1: { notSeen, forS, x, y, est, view }, ... } (est: on an estimated frame; view: seen only
+ *                 in an alliance camera at that frame) as drawn at the last frame drawn: notSeen true while the
  *                 robot is not seen (see the top of this file), forS the seconds since it was last detected (0 when
  *                 seen), x / y where its model stands (field metres). A slot with no robot shown has all four null
  *   debugInput()  { pointers, gesture, touchAction, touchScroll, camera, az, pol, radius, fov, aspect }: for tests
@@ -1272,6 +1276,11 @@ export async function mount(rootEl, opts = {}) {
     const tm = String(D.robots[selected].team || selected);
     E.cSpeed.textContent = "88.8 ft/s"; E.cFuelN.textContent = f8; E.cFuelR.textContent = ` (${f8}–${f8})`;
     E.cTrack.textContent = "not seen 88.8 s";
+    if (D.hasViews) {   // or the alliance-camera wording, where that is the wider one
+      const wNs = E.cTrack.getBoundingClientRect().width;
+      E.cTrack.textContent = VIEW_TEXT;
+      if (E.cTrack.getBoundingClientRect().width < wNs) E.cTrack.textContent = "not seen 88.8 s";
+    }
     E.cTeam.textContent = tm;
     if (D.hasNames && tm !== selected) {
       const wTeam = E.cTeam.getBoundingClientRect().width;
@@ -1337,7 +1346,7 @@ export async function mount(rootEl, opts = {}) {
       E.cSpeed.textContent = !p.ns ? `${(p.sp * FT).toFixed(1)} ft/s` : speedNs ? "not seen" : "–";
       E.cFuelN.textContent = fu ? `${fu[0]}` : "–";
       E.cFuelR.textContent = fu ? ` (${fu[1]}–${fu[2]})` : "";
-      E.cTrack.textContent = p.ns ? `not seen ${nsText(p.nsS)} s` : p.est ? "estimated" : "detected";
+      E.cTrack.textContent = p.ns ? `not seen ${nsText(p.nsS)} s` : p.est ? "estimated" : p.view ? VIEW_TEXT : "detected";
       E.cType.textContent = r.type === "low" ? "low (fits under trench)" : "tall";
       E.cTrack.className = p.ns ? "cTrack ns" : p.est ? "cTrack est" : "cTrack";
       E.cShoot.hidden = !p.shooting;
@@ -1418,7 +1427,7 @@ export async function mount(rootEl, opts = {}) {
     debugSeen: () => Object.fromEntries(SLOTS.map((s) => {
       const p = poses[s];
       if (absent[s] || !p) return [s, { notSeen: null, forS: null, x: null, y: null }];
-      return [s, { notSeen: p.ns, forS: p.ns ? +p.nsS.toFixed(3) : 0, x: robots[s].root.position.x, y: robots[s].root.position.y }];
+      return [s, { notSeen: p.ns, forS: p.ns ? +p.nsS.toFixed(3) : 0, x: robots[s].root.position.x, y: robots[s].root.position.y, est: p.est, view: p.view }];
     })),
     debugInput: () => ({
       pointers: ctl.pointers.size, gesture: ctl.gesture, touchAction: getComputedStyle(canvas).touchAction,

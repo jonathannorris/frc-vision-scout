@@ -220,8 +220,14 @@ def build(match: str, types: dict | None = None) -> dict:
                     last = v
         sp = [int(round((v or 0) * 100)) for v in t["sp"][::3]]
         status = t["status"]
-        tr[s] = {"n": n, "x": deltas(xs), "y": deltas(ys), "est": runs(status, "c", f0), "gap": runs(status, "-", f0),
-                 "sp": sp}
+        # seen in an alliance camera (tracks[slot].pos_state, indexed like status; "v" counts as seen): as sitedata.js,
+        # the estimated runs come from pos_state when the export has it, and the "v" runs are carried as view
+        pos = t.get("pos_state")
+        pos = pos if isinstance(pos, str) and len(pos) == len(status) else None
+        tr[s] = {"n": n, "x": deltas(xs), "y": deltas(ys), "est": runs(pos or status, "c", f0),
+                 "gap": runs(status, "-", f0), "sp": sp}
+        if pos:
+            tr[s]["view"] = runs(pos, "v", f0)
         # how sure the name is, per frame (tracks[slot].id_state, indexed like status): run-length pairs of the raw
         # string, as sitedata.js. Only added when the export has it
         ids = t.get("id_state")
