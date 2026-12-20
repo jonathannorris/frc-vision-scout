@@ -1853,6 +1853,23 @@ blurred to read. Not checked: whether the other camera-only sightings are on the
 were looked at, and the names in 11 of them could not be read), how often a camera sighting is given to the wrong
 track, any video watched from start to finish, and the site and 3D view.
 
+**The same 14 as HEVC files (20 December, `_v6`).** The owner asked for the 14 to be drawn again with the faster
+overlay code once it was merged (`b035147`), which writes HEVC by default (the owner: "I want hevc", "We don't need
+super high quality renders as these should mimic closer to the quality we get from YouTube"). The site data for the
+14 had not changed since `_v5` (the PC's `frames.json` and `meta.json` matched `data/dashboard/` by md5 for all 14), so
+the pictures are the same and only the file differs. One batch on the home PC (`pc/overlay_batch.sh`, called directly,
+pinned to four cores at low priority, `--launches`, default encoder `libx265` superfast CRF 26, tag `hvc1`,
+faststart): 16 min 12 s for the 14, 63 to 73 s a match (the 36 s a match measured in the speed review used more
+cores). It was the first real run of the edited batch scripts and showed no fault. Every file has the frame count and
+length of its `_v5` file. Sizes are 71.8 to 91.7 MB (2.7 to 3.8 Mbit/s) against 102 to 138 MB, 1,115 MB in all against
+1,672 MB. On the NAS as `synthetic_20261212/overlay_610_hevc_20261220/hevc_2026oncmp2_<match>_1080p.mp4`, on the
+bucket as `overlay_2026oncmp2_<match>_v6_1080p.mp4` (each link 404 before, 200 with the file's size after). The `_v5`
+files stay on both pages beside them for comparison. Checked by Claude agents, not by a person: one frame by exact
+index from qualification 46, qualification 96 and playoff match 6 in both files (boxes, labels and marks the same;
+the HEVC picture is slightly softer in the crowd, text stays sharp; mean difference 2.5 to 3.5 levels of 255), and
+qualification 46 played and seeked from the bucket in the Claude app's browser (Chromium 156, on the Mac). Not
+checked: phones, Firefox, Windows, and any video watched from start to finish.
+
 ### Bumper reader against visual matcher, drawn on the match video (18 December)
 
 The owner: "Basically I want video overlay comparisons between the bumper method and visual method". The main
