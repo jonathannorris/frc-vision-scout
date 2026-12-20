@@ -441,6 +441,39 @@ matcher); nobody checked them by hand, and the page says "confirmed by evidence"
   (checked by hashing the map, timeline, cards, picker, detail panel and Robots view against main on 2026onwat_qm22).
   Tests: `node --test tests/dashboard` (`name_certainty.test.mjs`).
 
+**Not seen: a gap longer than a second is not drawn as known** (19 Dec 2026, experiment 75; the same rule in the 3D
+view and the comparison-overlay script). A robot is *not seen* for the whole of any unbroken run of `status` `c`
+(position estimated) longer than round(1.0 × fps) frames (30 at 30 fps); a run of that length or shorter stays
+"estimated" (hollow marker, dashed) as before. It needs only `status`, so it applies to every match. Display only:
+the exports and every statistic are unchanged (they still count the estimated positions).
+- Helpers in `js/data.js`: `NOT_SEEN_S` (1.0), `notSeenFrames(fps)`, `coastDepth(status)`, `coastRunLength(status)`,
+  `notSeenMask(status, fps)`, `notSeenAt(m, s, f)` (`{ secs, lastFrame, last }`, `secs` counted from the last
+  detected frame), `notSeenText` ("not seen 4 s", "<1 s" in the first second), `seenShare(m, s)`, `seenBarHtml(m, s)`;
+  `decode` adds `m.tracks[s].cDepth` / `cRun`, `m.notSeenN`, `m.notSeenRuns`, `m.estRuns`, and `trackAt` returns
+  `notSeen`. The renderer's copy is `render.not_seen_mask` (see below).
+- Video overlay (Playback and Auto, local file): nothing for that robot (no box, marker, label, trail or rays) from
+  the first frame of the gap; other frames' trails leave not-seen points out.
+- 2D map and Auto map: a faint hollow marker (`NOT_SEEN_ALPHA` 0.4; its label, which follows the name rules, 0.6)
+  held at the last detected position before the gap; its trail stays frozen there and grows no further. When the
+  robot is seen again the marker jumps to it: no line is drawn across the gap (clearer on a phone than a dashed
+  link). The Auto map's bold "driven so far" path also leaves not-seen stretches out; its faint whole-auto path (the
+  exported `meta.auto` summary, estimated parts dashed) is unchanged.
+- Readouts: speed and zone show "–" in the robot cards and the detail panel; the card and the detail panel say
+  "not seen N s"; the timeline and Auto-scrubber tooltips say so too.
+- Timeline and Auto scrubber: the lane's dotted "estimated" baseline is drawn only for gaps of at most a second; a
+  not-seen stretch has no baseline.
+- Robot cards (Playback) and the detail panel: a bar with the share of the match (match_start .. match_end) the robot
+  was seen (detected, or in a gap of at most a second; no track counts as not seen), amber under 50% like a low
+  name bar. Not on the Robots tab cards, which load only `meta.json` (the share needs `frames.json`, or a new export
+  field). No bar for a robot that did not play.
+- Key: one line under the 2D maps ("faint: not seen (a gap over 1 s), shown where last seen") and a "Not seen" paragraph
+  in Help. Tests: `tests/dashboard/not_seen.test.mjs`, `tests/test_render_not_seen.py`.
+- Review video (`render.py`): the same rule (`NOT_SEEN_S`, `not_seen_frames`, `coast_depth`, `coast_run_length`,
+  `not_seen_mask`; `SlotArrays` works it out over each slot's whole track and adds `not_seen`, `ns_depth`,
+  `last_x_m`, `last_y_m`); nothing on the camera view, a faint marker and label at the last seen spot on the minimap
+  (`draw_not_seen`), and "not seen N s" in the panel row in place of zone and speed. Frames with no robot not seen in
+  the 2 s trail window are byte-identical to the renderer before the rule.
+
 **Teams that did not play**: when the tracker's no-show rule finds that a scheduled team was not on the field
 (`docs/pipeline.md`, "When a robot does not show up"), the export sets `robots[slot].absent: true`,
 `absent_basis` (`rule`, `rule_dq` or `checked_list`), `absent_note` (one short sentence) and `absent_reason` (the

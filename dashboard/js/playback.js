@@ -3,7 +3,7 @@
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
 import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, isDoubtful, scoutRow, summaryRow, esc, fmtFtps, gradeTip,
-  nameAt, moveLabel, nameBarHtml, NAME_STATE_TEXT } from "./data.js";
+  nameAt, moveLabel, nameBarHtml, NAME_STATE_TEXT, notSeenAt, notSeenText, seenBarHtml, NOT_SEEN_S } from "./data.js";
 import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays,
   drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha } from "./draw.js";
 import { teamLink, teamPageHref, nickname } from "./tba.js";
@@ -372,7 +372,7 @@ export class Playback {
     if (sel && this.visible(sel)) {
       const pts = [];
       const start = Math.max(m.f0, m.meta.events.match_start ?? m.f0);
-      for (let k = start; k <= f; k += 2) { const t = trackAt(m, sel, k); pts.push(t && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted] : null); }
+      for (let k = start; k <= f; k += 2) { const t = trackAt(m, sel, k); pts.push(t && !t.notSeen && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted] : null); }
       ctx.save(); ctx.globalAlpha = 0.55; ctx.strokeStyle = slotColor(sel); ctx.lineWidth = 1.5;
       for (let i = 1; i < pts.length; i++) {
         const p = pts[i - 1], q = pts[i]; if (!p || !q) continue;
@@ -384,23 +384,28 @@ export class Playback {
     const marks = [];
     for (const s of SLOTS) {
       if (!this.visible(s)) continue;
-      const cur = trackAt(m, s, f);
+      let cur = trackAt(m, s, f), ns = null, fEnd = f;
+      if (cur && cur.notSeen) {   // not seen (a gap over a second, data.js notSeenAt): faint, held at the last seen position, trail frozen
+        ns = notSeenAt(m, s, f);
+        if (!ns || !ns.last || !Number.isFinite(ns.last.x)) continue;
+        cur = { ...cur, x: ns.last.x, y: ns.last.y, coasted: true }; fEnd = ns.lastFrame;
+      }
       if (!cur || !Number.isFinite(cur.x)) continue;
       // a robot that may not have played (possible no-show): drawn dashed and fainter, like an estimated position
-      const maybe = isDoubtful(m.meta, s);
-      ctx.globalAlpha = (sel && sel !== s ? 0.45 : 1) * (maybe ? 0.6 : 1);
+      const maybe = isDoubtful(m.meta, s), faint = (ns ? NOT_SEEN_ALPHA : 1) * (maybe ? 0.6 : 1);
+      ctx.globalAlpha = (sel && sel !== s ? 0.45 : 1) * faint;
       if (this.layers.trails) {
         const pts = [];
-        for (let k = f - trailN; k <= f; k++) { const t = trackAt(m, s, k); pts.push(t && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted || maybe] : null); }
+        for (let k = fEnd - trailN; k <= fEnd; k++) { const t = trackAt(m, s, k); pts.push(t && !t.notSeen && Number.isFinite(t.x) ? [...T.px(t.x, t.y), t.coasted || maybe] : null); }
         drawTrail(ctx, pts, slotColor(s), 2.5, T.s * 3);
       }
       ctx.globalAlpha = 1;
       const [x, y] = T.px(cur.x, cur.y);
-      marks.push({ s, x: Math.min(Math.max(x, 2), w - 2), y: Math.min(Math.max(y, 2), h - 2), coasted: cur.coasted || maybe, maybe });
+      marks.push({ s, x: Math.min(Math.max(x, 2), w - 2), y: Math.min(Math.max(y, 2), h - 2), coasted: cur.coasted || maybe, maybe, faint, ns: !!ns });
     }
     for (const k of marks) {
-      ctx.globalAlpha = (sel && sel !== k.s ? 0.45 : 1) * (k.maybe ? 0.6 : 1);
-      if (this.layers.shooting && shootingAt(m, k.s, f)) drawRays(ctx, k.x, k.y, size * 1.9, size * 3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : STYLE.shoot_color, Math.max(2, size * 0.28));
+      ctx.globalAlpha = (sel && sel !== k.s ? 0.45 : 1) * k.faint;
+      if (this.layers.shooting && !k.ns && shootingAt(m, k.s, f)) drawRays(ctx, k.x, k.y, size * 1.9, size * 3, m.falseSlots.has(k.s) ? STYLE.shoot_false_color : STYLE.shoot_color, Math.max(2, size * 0.28));
       if (sel === k.s) { ctx.beginPath(); ctx.arc(k.x, k.y, size * 2.4, 0, Math.PI * 2); ctx.lineWidth = 2.5; ctx.strokeStyle = "#111"; ctx.stroke(); }
       drawMarker(ctx, k.x, k.y, k.s, size, { coasted: k.coasted, outline: "#111", ring: size * 1.7 });
       ctx.globalAlpha = 1;
@@ -410,7 +415,7 @@ export class Playback {
       const items = marks.map((k) => { const { text: t, name } = moveLabel(m, k.s, f), sz = labelSize(ctx, t, fs); return { s: k.s, t, name, c: k.coasted, x: k.x - sz.w / 2, y: k.y - size * 1.9 - sz.h, w: sz.w, h: sz.h, anchor: [k.x, k.y] }; });
       const obst = marks.map((k) => ({ x: k.x - size * 1.7, y: k.y - size * 1.7, w: size * 3.4, h: size * 3.4 }));
       const placed = placeLabels(items, obst, [0, 0, w, h]);
-      items.forEach((it, i) => { ctx.globalAlpha = sel && sel !== it.s ? 0.55 : 1; drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs, it.name); });
+      items.forEach((it, i) => { ctx.globalAlpha = (sel && sel !== it.s ? 0.55 : 1) * (marks[i].ns ? NOT_SEEN_LABEL_ALPHA : 1); drawLabel(ctx, it.t, placed[i].x, placed[i].y, it.s, it.c, fs, it.name); });
       ctx.globalAlpha = 1;
     }
     this.mMarks = marks;
@@ -429,6 +434,7 @@ export class Playback {
     if (nk) { nk.innerHTML = nameKeyHtml(m); nk.classList.toggle("hidden", !m.hasNames); }
     $("mapKey").innerHTML = `<span class="k"><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="#bbb" stroke="#fff" stroke-width="1.5"/></svg>detected</span>
       <span class="k"><svg width="18" height="18"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>estimated (coasted), dashed trail</span>
+      <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>faint: not seen (a gap over ${NOT_SEEN_S} s), shown where last seen</span>
       <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>shooting (detected launches)${falseTxt}</span>`;
   }
 
@@ -512,7 +518,7 @@ export class Playback {
       g.strokeStyle = withAlpha(slotColor(s), 0.75); g.lineWidth = 2; g.setLineDash([]);
       g.beginPath(); for (const [a, b] of m.detRuns[s]) { g.moveTo(X(a), by); g.lineTo(X(b), by); } g.stroke();
       g.strokeStyle = "rgba(200,200,200,0.55)"; g.lineWidth = 1.25; g.setLineDash([2, 3]);
-      g.beginPath(); for (const [a, b] of m.coastRuns[s]) { g.moveTo(X(a), by); g.lineTo(X(b), by); } g.stroke();
+      g.beginPath(); for (const [a, b] of m.estRuns[s]) { g.moveTo(X(a), by); g.lineTo(X(b), by); } g.stroke();   // not seen: no line
       g.setLineDash([]);
       // shooting intervals
       g.fillStyle = m.falseSlots.has(s) ? STYLE.shoot_false_color : slotColor(s);
@@ -588,7 +594,8 @@ export class Playback {
     if (row === "red" || row === "blue") s += `<br>${row} hub ${o[`${row}_arrow`] === 1 ? "counting" : "not counting"}`;
     if (SLOTS.includes(row)) {
       const t = trackAt(m, row, f), fu = fuelAt(m, row, f);
-      s += `<br><b>${esc(teamText(m.meta, row))}</b>: ${t ? (t.coasted ? "position estimated" : "detected") : "no track"}`;
+      const ns = t && t.notSeen ? notSeenAt(m, row, f) : null;
+      s += `<br><b>${esc(teamText(m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} (position not drawn)` : t ? (t.coasted ? "position estimated" : "detected") : "no track"}`;
       const nm = t ? nameAt(m, row, f) : null;
       if (nm) s += `<br>name ${NAME_STATE_TEXT[nm]}${nm === "U" ? ` (shown as ${row})` : ""}`;
       if (shootingAt(m, row, f)) s += ", shooting";
@@ -625,6 +632,7 @@ export class Playback {
           <button type="button" class="eye" data-eye="${s}" title="Show / hide on video, map and timeline"></button></div>
           ${m.meta.robots[s].team && nickname(teamLabel(m.meta, s), m.meta.event_key) ? `<div class="rc-nick" title="${esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}">${teamPageHref(teamLabel(m.meta, s)) ? `<a class="teamlink" href="${teamPageHref(teamLabel(m.meta, s))}">${esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}</a>` : esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}</div>` : ""}
           ${nameBarHtml(m.meta, s)}
+          ${seenBarHtml(m, s)}
           <div class="rc-live"></div></div>`;
       }).join("");
       el.onclick = (e) => {
@@ -641,10 +649,11 @@ export class Playback {
       c.classList.toggle("is-sel", this.selected === s);
       c.classList.toggle("off", !this.visible(s));
       c.querySelector(".eye").textContent = this.visible(s) ? "hide" : "show";
-      const zone = t ? (STYLE.zone_short[t.zone] || t.zone) : "no track";
+      const ns = t && t.notSeen ? notSeenAt(m, s, f) : null;   // not seen: no zone or speed, say for how long
+      const zone = ns ? "–" : t ? (STYLE.zone_short[t.zone] || t.zone) : "no track";
       c.querySelector(".rc-live").innerHTML = `
-        <span>${esc(zone)}</span><span>${t && Number.isFinite(t.sp) ? fmtFtps(t.sp) : "–"}</span>
-        <span class="${t && t.coasted ? "est" : ""}">${t ? (t.coasted ? "estimated" : "detected") : ""}</span>
+        <span>${esc(zone)}</span><span>${t && !ns && Number.isFinite(t.sp) ? fmtFtps(t.sp) : "–"}</span>
+        <span class="${ns ? "ns" : t && t.coasted ? "est" : ""}">${ns ? notSeenText(ns) : t ? (t.coasted ? "estimated" : "detected") : ""}</span>
         <span class="${sh ? "shoot" + (m.falseSlots.has(s) ? " false" : "") : "dim"}">${sh ? "shooting" : "not shooting"}</span>
         ${m.hasNames ? nameLiveHtml(t ? nameAt(m, s, f) : null, s) : ""}
         <span class="fuelv" title="running fuel estimate (counter time) with range">${fu ? `fuel ~${fu.est} <span class="dim">(${fu.low}–${fu.high})</span>` : "fuel –"}</span>`;
@@ -652,6 +661,9 @@ export class Playback {
   }
 }
 
+// a robot not seen (in a gap over a second, data.js notSeenAt): its faint marker and label on the 2D and Auto maps
+export const NOT_SEEN_ALPHA = 0.4, NOT_SEEN_LABEL_ALPHA = 0.6;   // marker and trail; label (kept readable)
+export const NOT_SEEN_KEY = `Not seen: the camera lost the robot here for more than ${NOT_SEEN_S} s. The software's guess of where it went is not drawn; a faint hollow marker stays where it was last seen, and its speed and zone show a dash.`;
 // the timeline's mark for "name unknown here" (top strip of a robot's lane)
 const UNKNOWN_MARK = "rgba(226,229,236,0.85)";
 // a robot card's live name state (matches with the name certainty)
@@ -792,14 +804,14 @@ export function drawVideoOverlay(ctx, w, h, m, f, { layers, visible = () => true
   for (const s of SLOTS) {
     if (!visible(s)) continue;
     const cur = trackAt(m, s, f);
-    if (!cur || !Number.isFinite(cur.u)) continue;
+    if (!cur || cur.notSeen || !Number.isFinite(cur.u)) continue;   // not seen (a gap over a second): nothing on the video
     const maybe = isDoubtful(m.meta, s);   // may not have played: dashed and fainter
     ctx.globalAlpha = (sel && sel !== s ? 0.4 : 1) * (maybe ? 0.6 : 1);
     if (layers.trails) {
       const pts = [];
       for (let k = f - trailN; k <= f; k++) {
         const t = trackAt(m, s, k);
-        pts.push(t && Number.isFinite(t.u) ? [t.u * S, t.v * S, t.coasted || maybe] : null);
+        pts.push(t && !t.notSeen && Number.isFinite(t.u) ? [t.u * S, t.v * S, t.coasted || maybe] : null);
       }
       drawTrail(ctx, pts, slotColor(s), Math.max(2, 3 * S * 1.4), 150 * S);
     }

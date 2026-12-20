@@ -21,6 +21,13 @@ Outputs (data/out/<match>/):
                 the slot (R1 ... B3) in grey with no number = unknown; its border is dashed while the position is
                 estimated. States under 0.5 s between others are shown as a neighbour's (display only). Without
                 such data, or with --no-names, every label is drawn exactly as before.
+                Not seen (not_seen_mask; the same display rule as the match page and the 3D view): a robot is not
+                seen for the whole of any unbroken run of "coasted" longer than round(1.0 * fps) frames. Nothing is
+                drawn for it on the camera view (no box, marker, label, trail or rays) from the first frame of such
+                a gap; on the minimap a faint hollow marker and label stay at the last detected position, with
+                its trail frozen there; its panel row says "not seen N s" (seconds since the last detection) in
+                place of zone and speed. Trails of the other frames leave not-seen points out. Shorter gaps are
+                drawn as estimated, as before. Display only: the tracks and statistics are unchanged.
                 Marker shape per robot number: 1 circle, 2 square, 3 triangle.
                 When shooting.csv exists (shots stage), a robot inside a detected launch burst gets eight
                 yellow rays around its marker on the camera view and the minimap (grey rays for robots
@@ -143,20 +150,89 @@ def slot_teams(tr: pd.DataFrame) -> dict[str, str]:
     return out
 
 
-class SlotArrays:
-    """Per-slot numpy arrays indexed by (frame - f0) for fast per-frame lookup."""
+# ---- not seen (display rule of 19 Dec 2026, the same as the match page's js/data.js notSeenMask and the 3D view):
+# a robot is NOT SEEN for the WHOLE of any unbroken run of "coasted" frames longer than round(NOT_SEEN_S * fps)
+# frames (30 at 30 fps); a run of that length or shorter stays "estimated" as before. A frame with no track row
+# breaks a run. "Not seen N s" counts from the last detected frame.
+NOT_SEEN_S = 1.0
 
-    def __init__(self, tr: pd.DataFrame, f0: int, f1: int):
+
+def not_seen_frames(fps: float) -> int:
+    """round(NOT_SEEN_S * fps), halves rounded up like JavaScript's Math.round."""
+    return int(np.floor(NOT_SEEN_S * float(fps) + 0.5))
+
+
+def coast_depth(coasted) -> np.ndarray:
+    """Per frame: how many frames into its unbroken run of coasted frames (1 on the first, 0 when not coasted)."""
+    c = np.asarray(coasted, bool)
+    out = np.zeros(len(c), int)
+    r = 0
+    for i, v in enumerate(c):
+        r = r + 1 if v else 0
+        out[i] = r
+    return out
+
+
+def coast_run_length(coasted) -> np.ndarray:
+    """Per frame: the length of the whole unbroken run of coasted frames it is in (0 when not coasted)."""
+    c = np.asarray(coasted, bool)
+    out = np.zeros(len(c), int)
+    i = 0
+    while i < len(c):
+        if not c[i]:
+            i += 1
+            continue
+        j = i
+        while j < len(c) and c[j]:
+            j += 1
+        out[i:j] = j - i
+        i = j
+    return out
+
+
+def not_seen_mask(coasted, fps: float) -> np.ndarray:
+    """True for every frame of a coasted run longer than not_seen_frames(fps). coasted: one bool per frame, in frame
+    order with no frame missing (status "c" in the dashboard export; status != "detected" on a present track row)."""
+    return coast_run_length(coasted) > not_seen_frames(fps)
+
+
+class SlotArrays:
+    """Per-slot numpy arrays indexed by (frame - f0) for fast per-frame lookup. not_seen, ns_depth (frames since the
+    last detection) and last_* (the last detected position before the gap, NaN when the gap starts the track) follow
+    the not-seen rule, worked out over the slot's whole track so a window that starts or ends inside a gap agrees
+    with the full video."""
+
+    def __init__(self, tr: pd.DataFrame, f0: int, f1: int, fps: float | None = None):
         self.f0, self.n = f0, f1 - f0 + 1
+        fps = cfg.FPS if fps is None else fps
         idx = np.arange(f0, f1 + 1)
+        fr = tr["frame"]
+        lo = int(min(f0, fr.min())) if len(fr) else f0
+        hi = int(max(f1, fr.max())) if len(fr) else f1
+        full = np.arange(lo, hi + 1)
+        w = slice(f0 - lo, f1 - lo + 1)
         self.d: dict[str, dict[str, np.ndarray]] = {}
         for s in SLOTS:
-            g = tr[tr["slot"] == s].drop_duplicates("frame").set_index("frame").reindex(idx)
+            gf = tr[tr["slot"] == s].drop_duplicates("frame").set_index("frame").reindex(full)
+            g = gf.iloc[w]
             a = {c: g[c].to_numpy(float) for c in ("x_m", "y_m", "u_px", "v_px", "x0", "y0", "x1", "y1", "speed_mps")}
             a["present"] = g["slot"].notna().to_numpy() & np.isfinite(a["x_m"])
             a["coasted"] = (g["status"] != "detected").to_numpy() & a["present"]
             a["zone"] = g["zone"].fillna("").to_numpy(object)
+            pres_f = gf["slot"].notna().to_numpy() & np.isfinite(gf["x_m"].to_numpy(float))
+            coast_f = (gf["status"] != "detected").to_numpy() & pres_f
+            det_f = pres_f & ~coast_f
+            depth = coast_depth(coast_f)
+            a["not_seen"] = not_seen_mask(coast_f, fps)[w]
+            a["ns_depth"] = depth[w]
+            j = np.arange(len(full)) - depth                    # the frame before the run
+            ok = (j >= 0) & det_f[np.clip(j, 0, None)] & (depth > 0)
+            jj = np.clip(j, 0, None)
+            for c in ("x_m", "y_m"):
+                v = gf[c].to_numpy(float)[jj]
+                a["last_" + c] = np.where(ok, v, np.nan)[w]
             self.d[s] = a
+        self.fps = fps
 
     def i(self, frame: int) -> int:
         return frame - self.f0
@@ -719,13 +795,32 @@ def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dic
     top_roi = (0, 0, OUT_W, TOP_H)
     mm_roi = (MM_X0, MM_Y0, MM_X0 + MM_W, MM_Y0 + MM_H)
     legend, cam_labels, mm_labels, cam_marks, mm_marks = [], [], [], [], []
+    faint = []   # robots not seen: drawn faint on the minimap only, at the last seen position
     for s in SLOTS:
         a, lab = sa.d[s], teams[s]
         if not (0 <= i < sa.n) or not a["present"][i]:
             legend.append((s, lab, "", False, ""))
             continue
+        ns = a.get("not_seen")
+        if ns is not None and ns[i]:
+            lab, st = name_label(s, lab, names.at(s, f) if names is not None else None)
+            secs = int(np.floor(a["ns_depth"][i] / sa.fps + 1e-9))
+            legend.append((s, lab, f"not seen {secs if secs >= 1 else '<1'} s", True, "") + ((st,) if names is not None else ()))
+            q = np.array([a["last_x_m"][i], a["last_y_m"][i]])
+            if np.isfinite(q).all():
+                j = i - int(a["ns_depth"][i])                    # the last detected frame (window index)
+                sl = slice(max(0, j - ntrail), j + 1) if j >= 0 else slice(0, 0)
+                pres, coast = a["present"][sl] & ~ns[sl], a["coasted"][sl]
+                xy = np.c_[a["x_m"][sl], a["y_m"][sl]]
+                xy[~pres] = np.nan
+                q = np.clip(field_to_minimap([q])[0], [MM_X0, MM_Y0], [MM_X0 + MM_W - 1, MM_Y0 + MM_H - 1])
+                w, h = label_box(lab, 0.65)
+                faint.append((s, q, field_to_minimap(xy), coast, lab, st, (q[0] - w / 2, q[1] - 20 - h, w, h)))
+            continue
         sl = slice(max(0, i - ntrail), i + 1)
         pres, coast = a["present"][sl], a["coasted"][sl]
+        if ns is not None:
+            pres = pres & ~ns[sl]   # no trail through not-seen frames
         uv = np.c_[a["u_px"][sl], a["v_px"][sl]]
         uv[~pres] = np.nan
         xy = np.c_[a["x_m"][sl], a["y_m"][sl]]
@@ -775,8 +870,31 @@ def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dic
                 cv2.line(out, _pt(q), _pt(p), SHADE[s], 2, cv2.LINE_AA)
         for (s, lab, c, st, r), tl in zip(labels, placed):
             draw_label(out, lab, tl, s, c, scale, name=st)
+    if faint:   # the last loop above placed the minimap labels: keep the faint ones clear of them
+        draw_not_seen(out, faint, mm_marks, [(tl[0], tl[1], r[2], r[3]) for (*_, r), tl in zip(labels, placed)], mm_roi)
     draw_panel(out, ov, f, legend, fa, names_key=names is not None)
     return out
+
+
+NOT_SEEN_ALPHA = 0.4   # how strongly a not-seen robot is drawn on the minimap
+
+
+def draw_not_seen(out, faint, marks, label_rects, roi):
+    """Not-seen robots on the minimap, faint: frozen trail, hollow marker at the last seen position, label placed
+    clear of the other robots and labels. Blended into the minimap only."""
+    x0, y0, x1, y1 = roi
+    before = out[y0:y1, x0:x1].copy()
+    for s, q, trail, coast, *_ in faint:
+        draw_trail(out, trail, coast, SHADE[s], 3, roi)
+        marker(out, q, SHAPES[s[1]], SHADE[s], 11, filled=False, outline=(0, 0, 0))
+        dashed_circle(out, q, 18, SHADE[s], 2)
+    rad = 19
+    obst = [(p[0] - rad, p[1] - rad, 2 * rad, 2 * rad) for _, p, _ in marks] + \
+        [(q[0] - rad, q[1] - rad, 2 * rad, 2 * rad) for _, q, *_ in faint] + list(label_rects)
+    placed = place_labels([r for *_, r in faint], roi, obst, [q for _, q, *_ in faint])
+    for (s, q, _, _, lab, st, r), tl in zip(faint, placed):
+        draw_label(out, lab, tl, s, True, 0.65, name=st)
+    out[y0:y1, x0:x1] = cv2.addWeighted(out[y0:y1, x0:x1], NOT_SEEN_ALPHA, before, 1 - NOT_SEEN_ALPHA, 0)
 
 
 # ============================================================================ video
