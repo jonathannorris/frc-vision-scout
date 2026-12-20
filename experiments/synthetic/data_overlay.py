@@ -103,9 +103,11 @@ Whole videos are not for the Mac (it must not decode whole matches): stills ther
 from __future__ import annotations
 
 import argparse
+import bisect
 import csv
 import itertools
 import json
+import math
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -148,6 +150,64 @@ def font(size: int, bold: bool = True):
             if (p / n).exists():
                 return ImageFont.truetype(str(p / n), size)
     return ImageFont.load_default(size)
+
+
+class Draw(ImageDraw.ImageDraw):
+    """ImageDraw.Draw(img, "RGBA") with three memos, each a cache of a pure function called with exactly the
+    arguments Pillow's own call would use, so every pixel is the same (experiment 77, 20 December 2026): text widths
+    by (font, text); text bitmaps by (font, text, anchor, mode, ink, start), the start being the exact fractional
+    position Pillow passes (no rounding: labels that move get no hit, the fixed texts of the key and panels do); and
+    the ink of a line's colour. Anything else (multi-line text, a stroke, other fonts) goes to Pillow as before."""
+
+    _lens: dict = {}
+    _masks: dict = {}
+    _inks: dict = {}
+    MAX_MASKS = 4096
+
+    def __init__(self, img: Image.Image):
+        super().__init__(img, "RGBA")
+
+    def textlength(self, text, font=None, *args, **kw):
+        if args or kw or font is None:
+            return super().textlength(text, font, *args, **kw)
+        key = (font, text)
+        w = self._lens.get(key)
+        if w is None:
+            w = self._lens[key] = super().textlength(text, font)
+        return w
+
+    def text(self, xy, text, fill=None, font=None, anchor=None, *args, **kw):
+        if args or kw or not isinstance(font, ImageFont.FreeTypeFont) or not isinstance(text, str) or "\n" in text:
+            return super().text(xy, text, fill, font, anchor, *args, **kw)
+        # ImageDraw.text for one line of plain text (Pillow 13): ink of the fill, anchor "la" when none, the bitmap
+        # from font.getmask2 at the fractional start, pasted at the integer position plus the bitmap's offset
+        ink, fill_ink = self._getink(fill)
+        ink = fill_ink if ink is None else ink
+        if ink is None:
+            return None
+        anchor = anchor or "la"
+        start = (math.modf(xy[0])[0], math.modf(xy[1])[0])
+        key = (font, text, anchor, self.fontmode, ink, start)
+        hit = self._masks.get(key)
+        if hit is None:
+            if len(self._masks) >= self.MAX_MASKS:
+                self._masks.clear()
+            hit = self._masks[key] = font.getmask2(text, self.fontmode, None, None, None, 0, anchor, ink, start,
+                                                   stroke_filled=True)
+        mask, off = hit
+        self.draw.draw_bitmap((int(xy[0]) + off[0], int(xy[1]) + off[1]), mask, ink)
+        return None
+
+    def line(self, xy, fill=None, width=1, joint=None):
+        if joint is not None or not isinstance(fill, tuple):
+            return super().line(xy, fill, width, joint)
+        key = (self.im.mode, fill)
+        ink = self._inks.get(key)
+        if ink is None:
+            ink = self._inks[key] = self._getink(fill)[0]
+        if ink is not None and width != 0:
+            self.draw.draw_lines(xy, ink, width)
+        return None
 
 
 def at(series, frame):
@@ -221,6 +281,31 @@ class Match:
         self.act = {s: self._activity(s) for s in SLOTS}
         self.box = {s: self._smooth_boxes(s) for s in self.robots} if smooth else {}
         self.names = self._name_states() if certainty else None
+        # for drawing only (experiment 77): launch frames in order and the running largest end_frame + FADE, so a
+        # frame's launches are found by bisection; and per slot the trail's inputs (see trail_arrays)
+        self.launch_f0 = [L["launch_frame"] for L in self.launches]
+        self.launch_reach = list(itertools.accumulate((L["end_frame"] + FADE for L in self.launches), max))
+        self._trail = {}
+
+    def trail_arrays(self, slot):
+        """What draw_trail reads per frame, worked out once per slot from the same functions it used to call: the
+        tracked point (u, v) where track() has one (else None), unseen() and in_view() per track index, and per index
+        the latest index at or before it that is unseen (-1 if none). None when the export has no track."""
+        if slot not in self._trail:
+            t = self.fr["tracks"].get(slot)
+            if t is None:
+                self._trail[slot] = None
+            else:
+                n = len(t["u"])
+                pts = [None if t["u"][i] is None else (t["u"][i], t["v"][i]) for i in range(n)]
+                c = (self.coast or {}).get(slot)
+                nc = len(c[1]) if c is not None else 0
+                gone = [self.unseen(slot, self.f0 + i) for i in range(nc)]
+                last = list(itertools.accumulate((i if g else -1 for i, g in enumerate(gone)), max))
+                p = self.pos.get(slot)
+                view = [self.in_view(slot, self.f0 + i) for i in range(len(p))] if p is not None else []
+                self._trail[slot] = (pts, gone, last, view)
+        return self._trail[slot]
 
     def _views(self):
         """The alliance cameras' fields of each slot (as the site's posFields): pos_state where it is a string as long
@@ -469,32 +554,42 @@ def draw_trail(d, m: Match, s: str, frame: int) -> None:
     """The last TRAIL frames of one robot's track, fading towards the past."""
     c = COL[m.robots[s]["alliance"]]
     first = max(m.f0, frame - TRAIL)
+    ta = m.trail_arrays(s)                        # the same points and flags as track(), unseen(), in_view() give
+    if ta is None:                                # (experiment 77: read from lists made once, not per frame)
+        return
+    pts_all, gone, last, view = ta
+    f0 = m.f0
     if m.coast is not None:                       # not through not-seen frames: none while not seen, and after it
-        if m.unseen(s, frame):                    # starts fresh where the robot was last not seen
+        if 0 <= frame - f0 < len(gone) and gone[frame - f0]:     # starts fresh where the robot was last not seen
             return
-        back = next((j for j in range(frame - 1, first - 1, -1) if m.unseen(s, j)), None)
-        if back is not None:
+        j = min(frame - 1 - f0, len(gone) - 1)    # the latest not-seen frame from first to frame - 1, if any
+        back = last[j] + f0 if j >= 0 and last[j] >= 0 else None
+        if back is not None and back >= first:
             first = back + 1
-    pts = [(k, m.track(s, k)) for k in range(first, frame + 1)]
-    pts = [(k, (p["u"], p["v"])) for k, p in pts if p]
+    n = len(pts_all)
+    pts = [(k, pts_all[k - f0]) for k in range(max(first, f0), min(frame, f0 + n - 1) + 1) if pts_all[k - f0]]
+    nv = len(view)
     for (ka, a), (kb, b) in zip(pts, pts[1:]):
-        if m.pos and (m.in_view(s, ka) or m.in_view(s, kb)):    # no segment to or from an alliance-camera point
-            continue
+        if m.pos and ((0 <= ka - f0 < nv and view[ka - f0]) or (0 <= kb - f0 < nv and view[kb - f0])):
+            continue                              # no segment to or from an alliance-camera point
         d.line((*a, *b), fill=c + (int(40 + 170 * (kb - (frame - TRAIL)) / TRAIL),), width=3)
 
 
 def draw_launch_lines(d, m: Match, frame: int, F: dict, launches: bool) -> None:
     """Each detected launch as a line growing over its frames and fading after (only with launches on)."""
+    if not launches:
+        return
+    # only launches begun by this frame and not yet faded can be drawn or be a robot's newest: those from the first
+    # whose running largest end_frame + FADE reaches this frame (launches are in launch-frame order) up to the last
+    # begun; the loops below are the same as over all launches (experiment 77)
+    hi = bisect.bisect_right(m.launch_f0, frame)
+    lo = bisect.bisect_left(m.launch_reach, frame, 0, hi)
     newest = {}
-    for L in m.launches:
-        if L["launch_frame"] > frame:
-            break
+    for L in m.launches[lo:hi]:
         if L["slot"] and frame <= L["end_frame"] and not m.unseen(L["slot"], L["launch_frame"]):
             newest[L["slot"]] = L["launch_frame"]
-    for L in (m.launches if launches else []):
+    for L in m.launches[lo:hi]:
         f0, f1 = L["launch_frame"], L["end_frame"]
-        if f0 > frame:
-            break
         if frame > f1 + FADE or None in (L["u0"], L["v0"], L["u1"], L["v1"]):
             continue
         p = min(1.0, (frame - f0 + 1) / max(1, f1 - f0))
@@ -525,7 +620,7 @@ def label_tail(d, x: float, by: float, kind, view, F: dict) -> None:
 
 
 def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False, table: bool = False) -> None:
-    d = ImageDraw.Draw(img, "RGBA")
+    d = Draw(img)
     # ---- trails, then launches, then boxes and labels on top
     for s in m.robots:
         draw_trail(d, m, s, frame)
@@ -896,7 +991,7 @@ def place_label(placed: list, box, tw: float, up: int, h: int = 28, floor: float
 
 
 def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bool = False) -> None:
-    d = ImageDraw.Draw(img, "RGBA")
+    d = Draw(img)
     b, v = C.b, C.v
     rows = C.rows.get(frame, [])
     # ---- trails (the bumper export's; the visual export's for a robot only it has here), launches, then robots
