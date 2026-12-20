@@ -564,3 +564,12 @@ December from the exports with the own-zone pass rule, every label a team number
 | 15 Dec | Qualification 29 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm29_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v2_1080p.mp4) | 116.9 |
 | 15 Dec | Qualification 13 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm13_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v2_1080p.mp4) | 105.1 |
 | 15 Dec | Qualification 8 | Shooting and passing marks, own-zone pass rule | 1920 x 1080 | [overlay_2026oncmp2_qm8_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v2_1080p.mp4) | 114.3 |
+
+Review clips from the second realism session on qualification 75 (20 December), uploaded at the owner's request so
+they can be shared. Work in progress, so not on the pages. Each is the finished broadcast frame of the simulated
+match; the score bar carries small marks and six team icons cut from one real broadcast frame.
+
+| Date | Match | What | Size | File | MB |
+|---|---|---|---|---|---|
+| 20 Dec | Qualification 75 | Simulated, 20 s: shooters per robot (610's two turret heads, 2852's single stream, 8089 in groups) | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_01_shooters_20s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_01_shooters_20s.mp4) | 7.6 |
+| 20 Dec | Qualification 75 | Simulated, 20 s: carpet matched to each camera's light, seams, scuffs, ball shadows | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_02_carpet_20s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_02_carpet_20s.mp4) | 8.7 |
