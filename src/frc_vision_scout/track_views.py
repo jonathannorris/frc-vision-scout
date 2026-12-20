@@ -110,6 +110,17 @@ SPEED_WINDOW = 15          # (18 ft/s), is dropped and the slot smoothed again (
 SPEED_ROUNDS = 3
 BRIDGE_TOL_M = 0.5         # a view tracklet bridging two field detections of its chain further apart than
                            # SPEED_CAP x gap + this is a join no robot can make: dropped
+SEEN2_U = 0.7              # seen twice: another robot's field detection projects into the view within this x box
+                           # widths of the observation's bumper point across ...
+SEEN2_W_M = 0.87           # ... at a range from the view camera matching the box: range from the box width with
+SEEN2_RMIN, SEEN2_RMAX = 0.6, 1.7   # this robot width (m), the detection's range / it within these
+SEEN2_FRAMES = 2           # the other robot's field detection within this many frames
+SEEN2_SHARE = 0.5          # a view tracklet with at least this share of its observations explained is dropped whole
+ELIM_SHARE = 0.8           # elimination note: both partners detected elsewhere on at least this share of its frames
+ELIM_M = 2.0               # ... at least this far from the view position
+DETAILS: list = []         # seen_twice's per-observation measures of the last call (track.run writes pass 1's)
+DETAIL_COLUMNS = ["slot", "tid", "frame", "row", "view", "colour_other", "du_w", "y_slot", "range_ratio"]
+FITS: dict = {}            # strict mode: the camera fit of each view the match uses (set by prepare)
 MAX_PASSES = 4             # strict mode: views-on passes before the match is tracked with no view observation
 # set by each strict pass of track._run, read by track.run: observations refused by the checks, the view observations
 # on each slot, and every view observation of the match
@@ -226,6 +237,8 @@ def prepare(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: floa
             obs = obs[~obs.view.isin(bad)].reset_index(drop=True)
             if not len(obs):
                 return None
+    global FITS
+    FITS = {v: c for v, c in views.LAST_CAMS.items() if v in set(obs.view)}
     cl = claim(obs, d)
     log["claimed_by_field_detection"] = int(cl.sum())
     drop = np.zeros(len(obs), bool)
@@ -410,6 +423,108 @@ def team_check(sc: pd.DataFrame | None, pieces: dict, dv: pd.DataFrame, slot_tea
                 rep["contradicted"].append([slot, int(tid), {str(k): v for k, v in votes.items()}])
     log.update(rep)
     return out
+
+
+def seen_twice(pieces: dict, dv: pd.DataFrame, slot_dets: dict, d: pd.DataFrame, fits: dict, lay: dict | None,
+               log: dict) -> tuple[set, set]:
+    """Strict mode: view observations that are another robot seen twice. A view observation placed on slot X is
+    explained by robot Y (any other slot, either alliance) when Y has a field detection within SEEN2_FRAMES frames
+    that, projected into that view with the view's fit, lies within SEEN2_U box widths of the observation's bumper
+    point across, at a range from the view camera that matches the box: Y's range over the range implied by the box
+    width (a SEEN2_W_M wide robot) within [SEEN2_RMIN, SEEN2_RMAX]. Across the line of sight a view is sharp; along it,
+    the box's ground point is not (a vertical pixel test or a field-distance test with the view's long covariance
+    explained right placements too), so depth comes from the box size. An observation whose bumper colour is the other
+    alliance's is explained by that alone. Such an observation can support Y; it cannot place X. A view tracklet with
+    SEEN2_SHARE or more of its observations explained is dropped whole; otherwise only the explained observations are
+    refused.
+    Returns (tracklets dropped, dv rows refused). log: counts, the dropped tracklets, and the elimination note (a kept
+    tracklet during which both alliance partners of X have field detections at least ELIM_M away on ELIM_SHARE of its
+    frames: supporting evidence only, nothing is decided on it)."""
+    from . import views
+    from .identity_endview import project
+
+    gone, refused = set(), set()
+    rows, elim = [], []
+    DETAILS.clear()
+    if dv is None or not len(dv):
+        return gone, refused
+    DF = d[["fx", "fy"]].to_numpy(float)
+    det_at = {s: (np.array(sorted(fd), int), fd) for s, fd in slot_dets.items() if fd}
+    n_col = n_px = 0
+
+    def near_det(s, f):
+        fs, fd = det_at.get(s, (None, None))
+        if fs is None or not len(fs):
+            return None
+        k = int(np.searchsorted(fs, f))
+        best = None
+        for q in (k - 1, k):
+            if 0 <= q < len(fs) and abs(int(fs[q]) - f) <= SEEN2_FRAMES and (best is None or abs(int(fs[q]) - f) <
+                                                                              abs(best - f)):
+                best = int(fs[q])
+        return None if best is None else fd[best]
+
+    for slot, pcs in pieces.items():
+        al = "red" if slot[0] == "R" else "blue"
+        others = [s for s in det_at if s != slot]
+        partners = [s for s in det_at if s != slot and s[0] == slot[0]]
+        for tid, obs in pcs.items():
+            expl = []
+            for f, j in obs:
+                r = dv.iloc[j]
+                why = None
+                colour = str(r.alliance) in ("red", "blue") and str(r.alliance) != al
+                po = fits.get(r.view)
+                w = max(float(r.x1 - r.x0), 1.0)
+                best, ys, best_ratio = np.inf, "", np.nan
+                if po is not None and lay is not None:
+                    x0, y0 = lay["views"][r.view][:2]
+                    cxy = views.camera_xy(po)
+                    r_w = float(po["K"][0][0]) * SEEN2_W_M / w   # the box's range from its width
+                    for s in others:
+                        i = near_det(s, int(f))
+                        if i is None:
+                            continue
+                        uv, front = project(po, np.array([[DF[i, 0], DF[i, 1], 0.10]]))
+                        if not front[0]:
+                            continue
+                        du = abs(uv[0, 0] + x0 - r.bx) / w
+                        ratio = float(np.hypot(*(DF[i] - cxy))) / r_w
+                        ok = SEEN2_RMIN <= ratio <= SEEN2_RMAX
+                        if ok and du < best:
+                            best, ys, best_ratio = du, s, ratio
+                if colour:
+                    why = "colour"
+                elif best <= SEEN2_U:
+                    why = f"px:{ys}"
+                DETAILS.append((slot, int(tid), int(f), int(j), str(r.view), bool(colour), round(float(best), 3), ys,
+                                round(float(best_ratio), 3)))
+                if why:
+                    expl.append((j, why))
+                    n_col += why == "colour"
+                    n_px += why.startswith("px")
+            share = len(expl) / max(len(obs), 1)
+            if expl and share >= SEEN2_SHARE:
+                gone.add(tid)
+                refused |= {j for _, j in obs}
+                rows.append([slot, int(tid), len(obs), len(expl), sorted({w for _, w in expl})[:4]])
+            elif expl:
+                refused |= {j for j, _ in expl}
+                rows.append([slot, int(tid), len(obs), len(expl), "observations only"])
+            else:   # kept: are both alliance partners seen by the field camera elsewhere meanwhile? (note only)
+                fr = [int(f) for f, _ in obs]
+                if len(partners) == 2 and fr:
+                    ok = 0
+                    for f, j in obs:
+                        r = dv.iloc[j]
+                        ii = [near_det(s, int(f)) for s in partners]
+                        ok += all(i is not None and np.hypot(*(DF[i] - [r.fx, r.fy])) >= ELIM_M for i in ii)
+                    if ok / len(obs) >= ELIM_SHARE:
+                        elim.append([slot, int(tid), len(obs)])
+    log.update(explained_colour=n_col, explained_px=n_px, tracklets_dropped=len(gone),
+               observations_refused=len(refused), refused=rows[:60], partners_elsewhere_tracklets=len(elim),
+               kept_tracklets=sum(len(p) for p in pieces.values()) - len(gone))
+    return gone, refused
 
 
 def bridge_check(pieces: dict, slot_dets: dict, F: np.ndarray, fps: float, log: list) -> set:

@@ -270,3 +270,33 @@ def test_bridge_check_refuses_a_join_no_robot_can_make():
 
 def test_obs_key_is_stable():
     assert TV.obs_key("red", 12.0, 401.04, 800.26) == TV.obs_key("red", 12, 401.0, 800.3)
+
+
+def test_seen_twice_refuses_a_view_box_that_is_another_robot():
+    # a view whose camera looks along +x from (0, 4): fake fit = pinhole with no distortion
+    import cv2
+    R = np.array([[0, -1, 0], [0, 0, -1], [1, 0, 0]], float)            # camera x = -field y, y = -z, z = field x
+    cam = np.array([0.0, 4.0, 1.0])
+    po = {"K": [[500, 0, 300], [0, 500, 150], [0, 0, 1]], "dist": [0, 0, 0, 0, 0],
+          "rvec": cv2.Rodrigues(R)[0].ravel().tolist(), "tvec": (-R @ cam).tolist(), "ok": True}
+    lay = {"views": {"red": (0, 700, 600, 1000)}}
+    from frc_vision_scout.identity_endview import project
+    uv, _ = project(po, np.array([[6.0, 4.0, 0.10]]))                   # robot Y at (6, 4), seen by the field camera
+    bx, by = uv[0, 0], uv[0, 1] + 700
+    dv = pd.DataFrame([dict(frame=f, view="red", alliance="red", bx=bx, by=by, x0=bx - 40, x1=bx + 40, y0=by - 60,
+                            y1=by, fx=9.0, fy=4.0, cxx=4.0, cxy=0.0, cyy=0.05) for f in (10, 13, 16)] +
+                      [dict(frame=f, view="red", alliance="blue", bx=100, by=900, x0=60, x1=140, y0=840, y1=900,
+                            fx=3.0, fy=1.0, cxx=1.0, cxy=0.0, cyy=0.05) for f in (40, 43)])
+    d = _det([(f, 6.0, 4.0, 1.0, 0.9, 0.04, 0.0, 0.04) for f in range(0, 50)])
+    slot_dets = {"R2": {f: f for f in range(0, 50)}, "R1": {}}
+    pieces = {"R1": {7: [(10, 0), (13, 1), (16, 2)]}, "R3": {8: [(40, 3), (43, 4)]}}
+    log: dict = {}
+    gone, refused = TV.seen_twice(pieces, dv, slot_dets, d, {"red": po}, lay, log)
+    assert gone == {7, 8} and refused == {0, 1, 2, 3, 4}
+    assert log["explained_colour"] == 2 and log["explained_px"] == 3
+    far = dv.assign(bx=dv.bx + 300, x0=dv.x0 + 300, x1=dv.x1 + 300)    # beside Y across the line of sight
+    assert TV.seen_twice({"R1": {7: [(10, 0), (13, 1), (16, 2)]}}, far, slot_dets, d, {"red": po}, lay, {}) == (set(), set())
+    big = dv.assign(x0=dv.bx - 120, x1=dv.bx + 120)   # in line, but the box is a robot much nearer than Y (X in front)
+    assert TV.seen_twice({"R1": {7: [(10, 0), (13, 1), (16, 2)]}}, big, slot_dets, d, {"red": po}, lay, {}) == (set(), set())
+    part = pd.concat([far.iloc[:2], dv.iloc[2:3]], ignore_index=True)    # 1 of 3 explained: only that one refused
+    assert TV.seen_twice({"R1": {7: [(10, 0), (13, 1), (16, 2)]}}, part, slot_dets, d, {"red": po}, lay, {}) == (set(), {2})

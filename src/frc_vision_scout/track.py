@@ -932,6 +932,9 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
         TV.LAST_DROP, TV.LAST_SLOT_OBS, TV.LAST_ALL = frozenset(), {}, frozenset()
         last = every is not None
         rep = one(every if last else drop)
+        if k == 0 and TV.DETAILS:   # the seen-twice measures of the first views-on pass, for checking the check
+            pd.DataFrame(TV.DETAILS, columns=TV.DETAIL_COLUMNS).to_csv(
+                work_dir(match_id, "track") / "seen_twice_pass1.csv", index=False)
         sp = top(od / "tracks.csv")
         rising = sorted(s for s, v in sp.items() if np.isfinite(v) and v > ref.get(s, np.inf) + TV.SPEED_MARGIN)
         checks = set(TV.LAST_DROP) - drop
@@ -944,7 +947,10 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
                 if s[0] in {r[0] for r in rising}:
                     speed |= TV.LAST_SLOT_OBS[s]
             speed -= drop | checks
+        s2 = ((rep.get("pipeline_log") or {}).get("views_tracker") or {}).get("seen_twice") or {}
         passes.append({"pass": k + 1, "observations_left_out": len(every if last else drop),
+                       "seen_twice": {q: s2.get(q) for q in ("explained_colour", "explained_px",
+                                                             "tracklets_dropped", "observations_refused")},
                        "all_views_left_out": last, "refused_by_checks": len(checks),
                        "slots_faster_than_without_views": {s: [round(ref[s], 2), round(sp[s], 2)] for s in rising},
                        "refused_for_speed": len(speed), "runtime_s": rep.get("runtime_s")})
@@ -1260,6 +1266,22 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         gone = TV.team_check(TV.load_end_reads(match_id, m_start, m_end), vpieces, dv, slot_team, teams, tlog)
         log["views_tracker"]["team_check"] = tlog
         log["views_tracker"]["dropped_team"] = len(gone)
+        slog: dict = {}
+        from .views import match_views
+
+        s_gone, s_rows = TV.seen_twice(vpieces, dv, slot_dets, d, TV.FITS, match_views(match_id), slog)
+        log["views_tracker"]["seen_twice"] = slog
+        gone |= s_gone
+        for slot in vpieces:   # explained observations of kept tracklets: refused one by one
+            for tid, ob in vpieces[slot].items():
+                if tid in s_gone:
+                    continue
+                for f, j in [x for x in ob if x[1] in s_rows]:
+                    if slot_vdets[slot].get(f) == j:
+                        slot_vdets[slot].pop(f)
+                    view_refused.add(j)
+                vpieces[slot][tid] = [x for x in ob if x[1] not in s_rows]
+            vpieces[slot] = {t: ob for t, ob in vpieces[slot].items() if ob}
         blog: list = []
         gone |= TV.bridge_check(vpieces, slot_dets, d[["fx", "fy"]].to_numpy(float), cfg.FPS, blog)
         log["views_tracker"]["bridge_check"] = blog

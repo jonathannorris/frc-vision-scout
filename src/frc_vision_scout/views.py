@@ -451,6 +451,9 @@ def to_field(po: dict, uv: np.ndarray, z: float) -> np.ndarray:
 BOTTOM_RMIN_M = 1.0   # experiment 76: nearest a robot can be to a view camera (cameras stand outside the field)
 
 
+LAST_CAMS: dict = {}   # the camera fits observations() last used, by view (own or borrowed; for track_views.seen_twice)
+
+
 def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict, z: float = 0.10,
                  cut_sd: float | None = None, bottom_ray: bool = False, borrow: bool = False,
                  borrowed: dict | None = None) -> pd.DataFrame | None:
@@ -488,6 +491,8 @@ def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict
             if not (cams["cameras"].get(v) or {}).get("ok") and v in ev:
                 cams["cameras"][v] = ev[v]
                 log.setdefault("borrowed", {})[v] = [ev[v]["borrowed_from"], ev[v]["borrow_pool"]]
+    global LAST_CAMS
+    LAST_CAMS = {v: c for v, c in cams["cameras"].items() if v in lay["views"] and (c or {}).get("ok")}
     d = pd.read_csv(p)
     d = d[(d.frame >= f_lo) & (d.frame <= f_hi)]
     log["view_detections"] = int(len(d))
