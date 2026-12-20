@@ -124,24 +124,30 @@ def matcher_reads(C: pd.DataFrame, labels: dict, det: pd.DataFrame, D: pd.DataFr
     if D is not None:
         q = D[(D.stretch >= 0) & D.team.notna()]
         lo = {(str(s), int(k)): float(v) for (s, k), v in q.groupby(["slot", "stretch"]).smargin.min().items()}
-    dfr = {f: g for f, g in det.groupby("frame")}
     reads = []
-    for r in C[C.gate_pass & (C.stretch >= 0)].itertuples():
+    Cg = C[C.gate_pass & (C.stretch >= 0)]
+    if not len(Cg):
+        return reads
+    need_f = frozenset(Cg.frame.astype(int).tolist())
+    det_w = det[det.frame.isin(need_f)]
+    dfr = {int(f): (g[["x0", "y0", "x1", "y1"]].to_numpy(float), g.bx.to_numpy(float), g.by.to_numpy(float),
+                    g.conf.to_numpy(float)) for f, g in det_w.groupby("frame")}
+    for r in Cg.itertuples():
         key = (str(r.slot), int(r.stretch))
         t = labels.get(key)
         if t is None:
             continue
-        g = dfr.get(int(r.frame))
-        if g is None:
+        ent = dfr.get(int(r.frame))
+        if ent is None:
             continue
-        b = g[["x0", "y0", "x1", "y1"]].to_numpy(float)
+        b, bx, by, cf = ent
         dd = np.abs(b - np.array([r.x0, r.y0, r.x1, r.y1])).sum(1)
         i = int(dd.argmin())
         if dd[i] > 2.0:
             continue
         al = "red" if r.slot[0] == "R" else "blue"
-        reads.append({"frame": int(r.frame), "u": round(float(g.bx.iloc[i]), 1), "v": round(float(g.by.iloc[i]), 1),
-                      "team": int(t), "margin": 99.0, "alliance": al, "det_conf": round(float(g.conf.iloc[i]), 3),
+        reads.append({"frame": int(r.frame), "u": round(float(bx[i]), 1), "v": round(float(by[i]), 1),
+                      "team": int(t), "margin": 99.0, "alliance": al, "det_conf": round(float(cf[i]), 3),
                       "box": [round(float(x), 1) for x in b[i]], "source": "matcher",
                       PIECE_KEY: f"{key[0]}|{key[1]}", "piece_min_margin": round(lo.get(key, float("nan")), 4)})
     return reads
