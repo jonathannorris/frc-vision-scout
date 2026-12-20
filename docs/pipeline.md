@@ -282,9 +282,44 @@ only, `c` estimated, empty when absent. `view_positions.csv` lists every view ob
 `tracks.csv` and the naming files are the same bytes as before (checked on 14 matches).
 
 Readers that need to know `pos_state`: anything that treats coasted frames as "not seen" must count `v` frames as
-seen. Today that is `render.not_seen_mask` (overlay videos), the site's match page and 3D view (from `frames.json`,
-which `dashboard_export` does not yet carry `pos_state` into), and the stats pages. Until they learn it, a view-seen
-frame shows as estimated.
+seen. `render.py` (the review video) does (`pos_coasted`, `not_seen_mask`); the site's match page, its 3D view and
+the simulated-video tools still read `status` only, so for them a view-seen frame shows as estimated until they learn
+the fields below.
+
+#### Alliance views in the site data (for the match page, the 3D view and the simulated-video tools)
+
+Written by `dashboard_export` only when `tracks.csv` has `pos_state` (the tracker ran with `FRC_VIEWS_TRACKER=1`).
+Without it nothing below exists and the files are byte for byte as before. Every older field, `status` included, is
+unchanged: a frame placed from a view is still `c` in `status`.
+
+`frames.json`, per slot in `tracks[slot]`:
+
+| Field | Type | Indexing | Meaning |
+|---|---|---|---|
+| `pos_state` | string | one character per frame, index = frame - `tracks_f0` (exactly as `status`) | `d` field detection, `v` seen in an alliance view only, `c` estimated, `-` no row. `d` and `-` are where `status` has them; `v` only where `status` has `c` |
+| `pos_view` | string | one character per `v` of `pos_state`, in frame order | `r` red alliance view, `b` blue alliance view |
+| `pos_vbox` | list of `[x0, y0, x1, y1]` | one entry per `v` of `pos_state`, in frame order | the robot's box in that view, integer video pixels of the 1920x1080 frame (the whole broadcast frame, not the field window) |
+
+So the box of frame `f` is `pos_vbox[k]` (view `pos_view[k]`), where `k` is the number of `v` characters in
+`pos_state` before index `f - tracks_f0`; the trim to the match window keeps the three in step
+(`match_window.slice_track`). Boxes come from the view detections the tracker used (`view_positions.csv`); the frames
+between two of them (at most 3 frames apart) take the box interpolated between them (`track_views.view_boxes`).
+`pos_view` / `pos_vbox` are left out, with a warning, when `view_positions.csv` is missing.
+
+`meta.json` gains `alliance_views`: `setting` ("on"), `fits` (per view: `own` its own camera fit, `borrowed` the
+event's usual fit, `none` no fit), `borrowed_from` (view -> match the fit came from), `view_seen_s` (per slot:
+seconds of `v` in the match window) and `vbox_frame` ([1920, 1080]).
+
+The rule for every display: **`v` counts as seen.** A `v` frame breaks a run of `c` frames, so the not-seen rule
+(every frame of an unbroken run of `c` longer than round(1.0 x fps) frames is not seen) runs over `pos_state` in place
+of `status` when `pos_state` is present. "Not seen N s" counts from the last `d` or `v` frame, and the last seen
+position is the position at that frame. Draw a `v` robot at its tracked position (`x`, `y`) as seen, with a mark saying
+it comes from an alliance view; on the video, draw its box from `pos_vbox` in that alliance view, not at its projected
+spot (`u`, `v`) on the field picture.
+
+Size (the 222 matches of the Ontario championship): the three fields add a median 38 KB to a frames.json of about
+1.7 MB (31 to 96 KB, mostly `pos_state`); compressed, about 2.5 KB on 390 KB. `alliance_views` in meta.json is
+about 170 bytes.
 
 Measured (experiment 76, 42 Ontario championship matches): robot time not seen by the displays' rule falls 14.8%
 (12.4% -> 10.6% of robot time; 17.8% on the 14 development matches, 13.2% on 28 others), time more than 1 s into a
@@ -292,6 +327,15 @@ gap 18.3%; the hub/bump/trench zones' not-seen time 15.4%. Names and certainty g
 probable -0.03 points), no owner-judged stretch gets worse, the tracker takes no longer, the view pass adds about
 15 s a match. Off by default: on the simulated matches the gain on view-seen frames was 20% (with the right
 cameras), short of the bar set beforehand. See the experiment's RESULTS.md.
+
+Whole event with the setting on (experiment 76 part 2, 222 matches, not installed): not-seen robot time falls 13.1%
+(12.4% -> 10.7%; lower in 221 of 222 matches and for all 99 teams), 3,150 robot-seconds come from the views. In a
+re-sample of 64 moments where the new and installed positions differ by more than 3.3 ft, judged on stills by a
+Claude agent, the new position was right in 3 and the installed one in 2 (52 undecidable); with a borrowed camera
+fit the new position was never the one shown right, and 2 moments put a robot at another robot's spot (one bottom-cut
+view box, one borrowed fit on a differently framed view), the most the second bar allowed. The first bar set
+beforehand (new right at least twice as often as installed) was not met, so the setting stays off by default. See
+RESULTS.md part 2.
 
 ### When a robot does not show up (no-show rule)
 
