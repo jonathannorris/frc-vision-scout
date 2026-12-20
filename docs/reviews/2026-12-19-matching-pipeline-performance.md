@@ -257,7 +257,7 @@ On a typical non-fallback matcher-first match (`track_noreads` + `match` + `trac
 > - The solver's mathematics holds for this model (checked by reading the code): the network part (s, e, l) is
 >   totally unimodular once u is fixed, the collapse of interchangeable unread robots is exact (chains split in one
 >   way under u <= 1), and reduced-cost fixing is exact against a valid lower bound. The LP was 0/1 and proven
->   optimal on 363 of 401 solves, and every one of those gave main's tracks.
+>   optimal on 367 of 405 solves, and every one of those gave main's tracks.
 >
 > **Corrected**
 > - End views: "bit-identical" is not quite so. `end_crops.csv` and `end_scored.csv.gz` differ on most rows: the
