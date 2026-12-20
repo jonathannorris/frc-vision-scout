@@ -80,7 +80,8 @@ def tag_pixels(idimg: np.ndarray) -> np.ndarray:
     return (i.min(axis=2) > 60) & (i.max(axis=2) < 215) & (i.max(axis=2) - i.min(axis=2) < 30)
 
 
-def apply(img: np.ndarray, tags: list[dict], idimg: np.ndarray | None, tag_colour: bool = True) -> int:
+def apply(img: np.ndarray, tags: list[dict], idimg: np.ndarray | None, tag_colour: bool = True,
+          strict_cover: bool = False) -> int:
     """Redraw the tags into img (changed in place). idimg: the frame's ID mask, or None to redraw every tag whole.
     tag_colour: the mask marks tags (jobs built from 14 December 2026); if not, a tag counts as visible wherever the
     mask is black. Returns how many tags were redrawn."""
@@ -90,7 +91,9 @@ def apply(img: np.ndarray, tags: list[dict], idimg: np.ndarray | None, tag_colou
         vis = t["cover"]
         if idimg is not None:
             if tag_colour:
-                m = cv2.dilate(tag_pixels(idimg[y0:y1, x0:x1]).astype(np.uint8), np.ones((3, 3), np.uint8))
+                m = tag_pixels(idimg[y0:y1, x0:x1]).astype(np.uint8)
+                if not strict_cover:
+                    m = cv2.dilate(m, np.ones((3, 3), np.uint8))
             else:                                                            # the mask is coarser than the picture
                 m = cv2.erode((idimg[y0:y1, x0:x1].max(axis=2) < 60).astype(np.uint8), np.ones((3, 3), np.uint8))
             vis = vis * m

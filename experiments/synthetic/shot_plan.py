@@ -39,34 +39,108 @@ def profiles(slots: dict, seed: int) -> dict:
     return out
 
 
+def turret_angle(outlet, position, yaw, pitch, roll, target):
+    """Azimuth of the target about the rotary axis, in the chassis plane."""
+    if not outlet.get('aim_pivot'):
+        return np.arctan2(target[1]-position[1],target[0]-position[0])-yaw
+    import ride_sim
+    rot = ride_sim.rotation(yaw,pitch,roll)
+    offset = np.asarray(target)[:2] - (rot @ outlet['xyz'] + position)[:2]
+    u,v = np.linalg.solve(rot[:2,:2],offset)
+    return np.arctan2(v,u)
+
+
+def release(outlet, position, yaw, pitch, roll, target):
+    """Outlet in robot coordinates including ride, pitch positive nose-up.
+
+    A rotating head points at the planned target. The fixed exit of the
+    other designs stays on the launcher end even if the robot strafes.
+    """
+    x,y,z = outlet["xyz"]
+    reach = outlet.get("turret_radius",0.)
+    if reach:
+        a = turret_angle(outlet,position,yaw,pitch,roll,target)
+        x,y = x+reach*np.cos(a),y+reach*np.sin(a)
+    y,z = y*np.cos(roll)-z*np.sin(roll), z*np.cos(roll)+y*np.sin(roll)
+    x,z = x*np.cos(pitch)-z*np.sin(pitch), z*np.cos(pitch)+x*np.sin(pitch)
+    return (float(position[0]+x*np.cos(yaw)-y*np.sin(yaw)),float(position[1]+x*np.sin(yaw)+y*np.cos(yaw)),
+            float(position[2]+z))
+
+
+def unfunded(info, pickups, limits):
+    """Flight indices to remove before resimulating. Floor pickup at f counts before launch at f.
+
+    Test every prefix, including simultaneous launches and empty-then-refilled bins.
+    Each removed shot can affect later floor traffic, so callers must repeat the check.
+    """
+    held = {s: PRELOAD for s in limits}
+    missing = set()
+    events = [(int(f), -1, s) for f, s, _ in pickups]
+    events.extend((int(r["launch_frame"]), j, r["slot"]) for j, r in enumerate(info) if not r["human_player"])
+    for _, j, s in sorted(events):
+        if j < 0:
+            held[s] += 1
+            if held[s] > limits[s]:
+                raise ValueError(f"Floor collected past capacity for {s}")
+        elif held[s]:
+            held[s] -= 1
+        else:
+            missing.add(j)
+    return missing
+
+
 def plan(tracks: dict, slots: dict, hubs: dict, events: dict, lit, collect: dict, fps: float, f0: int, f_last: int,
-         prof: dict, seed: int, field) -> tuple[list, list]:
+         prof: dict, seed: int, field, limits=None, outlets=None, tray_reach=None) -> tuple[list, list]:
     """tracks: {slot: (x, y, yaw, speed) arrays from frame f0}. hubs: {alliance: (x, y)}. lit(alliance, frame) -> bool.
     collect: {slot: frames at which the robot took a ball off the floor}.
+    tray_reach: optional available reach of the pickup roller at each frame, in metres.
     Returns (shots for shot_sim.simulate, one info dict per shot), both sorted by launch frame."""
     Lf, Wf = field
     out = []
     for slot, (x, y, _yaw, sp) in tracks.items():
         p, al = prof[slot], slots[slot]["alliance"]
+        # A fixed launcher may fire out the back, or over the intake.
+        # Use the nominal axis only to open a shooting window. The aim
+        # and ball scatter are still simulated rather than copied from video.
+        outlet = (outlets or {}).get(slot)
+        reach = (tray_reach or {}).get(slot)
+        blocked = ((np.asarray(reach) < outlet["feed_clearance_m"]) if reach is not None
+                   and outlet and "feed_clearance_m" in outlet else None)
+        if outlet:
+            forward = np.radians(outlet.get('bearing_deg',180))
+            alignment = np.cos(np.radians(outlet.get('arc_deg',38.)))
+
+        def lined_up(u,v):
+            if not outlet or 'turret_radius' in outlet:
+                return True
+            axis = _yaw[i]+forward
+            return u*np.cos(axis)+v*np.sin(axis) >= alignment*np.hypot(u,v)
+
+        capacity = limits[slot] if limits else CAPACITY
         hx, hy = hubs[al]
         g = np.random.default_rng([seed, 11, int(slots[slot]["team"])])
         cf, ci = sorted(collect.get(slot, [])), 0
         hopper, settled, next_ok, pass_left = PRELOAD, 0, 0, 0
         for f in range(f0, min(f_last, f0 + len(x) - 1) + 1):
             while ci < len(cf) and cf[ci] <= f:
-                hopper, ci = min(CAPACITY, hopper + 1), ci + 1
+                hopper, ci = min(capacity, hopper + 1), ci + 1
             in_play = events["match_start"] <= f < events["auto_end"] - 6 or events["teleop_start"] <= f < events["match_end"] - 6
-            if not in_play or hopper == 0:
+            # A closed tray can strand the last few balls at the outer lip.
+            # Keep them on board until the tray can extend again. Never add
+            # a dummy load or remove unlaunched balls from the budget.
+            held = outlet["trapped_balls"] if blocked is not None and blocked[f-f0] else 0
+            if not in_play or hopper <= held:
                 settled, pass_left = 0, 0
                 continue
             i = f - f0
             px, py, v = float(x[i]), float(y[i]), float(sp[i])
             d = float(np.hypot(px - hx, py - hy))
             u = np.array([hx - px, hy - py]) / max(d, 1e-6)
-            if lit(al, f) and 1.7 < d < p["max_range_m"] and v < 1.2:
+            if (lit(al,f) and (outlet or {}).get('min_range_m',1.7) < d < p["max_range_m"]
+                    and v < (outlet or {}).get('max_speed_mps',1.2) and lined_up(hx-px,hy-py)):
                 settled += 1
                 pass_left = 0
-                if settled < int(0.3 * fps) or f < next_ok:
+                if settled < int((outlet.get('settle_s',.19) if outlet else .30) * fps) or f < next_ok:
                     continue
                 wild = g.random() < p["wild_share"]                    # a misfeed: the ball comes out anyhow
                 sigma = (p["scatter_m"] * max(0.6, d / 3.05) + 0.15 * v) * (4.0 if wild else 1.0)
@@ -80,6 +154,11 @@ def plan(tracks: dict, slots: dict, hubs: dict, events: dict, lit, collect: dict
                                  aim_bias_m=round(float(bias), 3), wild=bool(wild), flight_time_s=round(T, 3))))
                 hopper -= 1
                 next_ok = f + max(1, int(round(fps / p["rate_per_s"] * g.uniform(0.7, 1.4))))
+                # A sparse hopper can leave the last few balls waiting for
+                # the next feed. Delay that transition once, even if the
+                # robot stays aimed. The balls remain in the actual ledger.
+                if outlet and hopper == outlet.get("tail_balls"):
+                    next_ok += int(round(float(outlet["tail_delay_s"]) * fps))
                 continue
             settled = 0
             if pass_left == 0 and d > 6.5 and hopper >= 6 and v < 1.8 and g.random() < 0.6 * p["pass_keenness"] / fps:
@@ -87,6 +166,9 @@ def plan(tracks: dict, slots: dict, hubs: dict, events: dict, lit, collect: dict
             if pass_left and f >= next_ok and d > 5.0:
                 ang, r = g.uniform(0, 2 * np.pi), g.uniform(1.6, 3.2)        # a spot near its own hub, on the floor
                 tx, ty = float(np.clip(hx + r * np.cos(ang), 0.6, Lf - 0.6)), float(np.clip(hy + r * np.sin(ang), 0.6, Wf - 0.6))
+                if not lined_up(tx-px,ty-py):
+                    pass_left = 0
+                    continue
                 dd = float(np.hypot(tx - px, ty - py))
                 if dd > 10.0:                                                # a lob only carries so far
                     tx, ty, dd = px + (tx - px) * 10.0 / dd, py + (ty - py) * 10.0 / dd, 10.0

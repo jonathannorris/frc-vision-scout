@@ -1442,6 +1442,68 @@ Einstein's balls brighter, our carpet grain 2 to 8 times too strong); no people 
 match counts 448 balls where the real one had 1,259; `finish.py` would let a missing picture shift the video against
 the truth without an error; score-bar targets are copied from the real bar.
 
+### A realism study on one match, by the same outside model (19 December)
+
+The owner asked for a long Codex run (GPT-6.3-Astra, goal mode, one rented RTX card with a spending cap) to make one
+team 610 match, `2026oncmp2_qm75`, look as close to its real broadcast as it could, and to speed the render up. It
+ran about 5 h 15 min and ended by itself. Its own report, notes and comparison sheets are in
+`data/work/synth_20261212/codex_realism_20261219/` (`REPORT.md`, `RUN.md` to repeat it, `CHANGES.md` file by file);
+the jobs, movies and the training package are on the work disk under `frc-synth-work/codex_realism/`. None of that is
+in the repository: the sheets show real broadcast pictures, and the new broadcast movie carries small marks and six
+team icons cut from a real frame (`broadcast_marks.py` cuts them at run time on the Mac; no picture is stored here).
+
+Everything below is **Codex's measurement, not re-checked by Claude**, except where it says so.
+
+What it built (all opt-in; the earlier recipe keeps its defaults):
+
+- **Six team-specific robots** in place of the stand-in kit: `robot_profiles.json` (one description per team),
+  `competition_kit.py` (upper structures on the kit drive), `sleeve.py` (bumper cloth and digits from geometry),
+  put on a job with `apply_look.py --profiles`.
+- **A look per event**: `event_looks.json` + `event_look.py` (venue, lamps, carpet, metal, nets, camera fits) and
+  `finish_camera.py` (lens falloff, response curve, grain, compression); `venue.py`, `people.py`, `broadcast.py`,
+  `tag_redraw.py`, `synth_camera.py` changed to serve it.
+- **Headings read from the real video** in place of travel direction: `heading_study.py`, `heading_views.py`;
+  `build_job.py --headings-file`. Also per-robot hoppers and intakes (`fuel_sim.py`, `shot_plan.py`,
+  `contact_sim.py`, `build_job.py --hopper-profiles` and related switches).
+- **A faster render**: `render_prep.py` (rigid parts merged 279 -> 12 objects, flight keys 947,700 -> 242,111, a
+  cropped field render), `baku_render.js` (instanced fuel in 18 groups, grouped ID frames, a reusable field scene, an
+  OptiX guard), `vast/realism_range.sh`, `vast/realism_pull.py`, and `finish.py --strict` / `--no-field-pngs`.
+- **Checks and exports**: `truth_check.py`, `replay_check.py`, `sequence_check.py`, `camera_study.py`,
+  `hub_study.py`, `realism_refs.py`, `realism_study.py`, `realism_score.py`, `identity_study.py`,
+  `speed_compare.py`, `matcher_crops.py`, `training_archive.py`; `truth_pack.py` gained a precise whole-match pack.
+
+| Measure | Before | After |
+|---|---|---|
+| Median robot crop colour error, 102 matched crops | 30.85 | 12.18 |
+| Same, team 610 | 28.39 | 10.13 |
+| Right robot of three by simple image features, 211 real crops from 18 other matches | 103 | 168 |
+| Heading miss against the real crops | 61.9 deg | 11.3 deg |
+| Tracker detections more than 2 ft from the replay, of 23,444 | 1,782 | 196 |
+| Render time, the same 24 stills, per still | 6.32 s | 5.24 s (17.1% faster) |
+| A 240-frame test | 160.4 s | 111.4 s |
+
+The whole match (4,943 frames) rendered on OptiX with 5 workers in 44 min 18 s, about $0.55 to $0.59 of rental; its
+estimate for 24 such matches is about $14, plus 15 to 35 min of review per repeat match and 2 to 4.5 h of modelling
+per six new teams. Tried and rejected after measuring: turning off sampling of decorative lamps, the OptiX
+denoiser, lower bounce caps.
+
+Checked by Claude: two comparison sheets viewed (the six robots, and one whole frame at 1:23 left: the new robots
+and lighting are clearly closer to the broadcast); the whole-match movie is 1920 x 1080 with 4,943 frames; every
+changed Python, JSON and shell file compiles or parses, and `baku_render.js` parses when wrapped the way Baku runs
+it; the changed files hold no private paths, hosts or keys. The rented machine was destroyed; the run cost about
+$3.20 of a $4.50 cap.
+
+Not checked, or not done:
+
+- Codex's numbers above, its claim that the earlier recipe still builds byte for byte the same (its own test:
+  `compatibility.json`, a 300-frame build of this match with no differences on the files it compared), and its
+  evidence that the timings ran on OptiX.
+- The trained visual matcher was not run on the new crops; the identity test used simple image features only.
+- It says the render can still be told from the broadcast: repeated spectators, no reflections in the glass, 2935
+  too full of balls, blue robots confused when bumpers are hidden. Simulated scores are 190 and 355 against the real
+  353 and 626.
+- No existing simulated match was re-rendered with the new look.
+
 ### The recorded data drawn on a real match video (14 December)
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the provincial

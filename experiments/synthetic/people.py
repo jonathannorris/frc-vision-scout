@@ -669,9 +669,15 @@ class Figure:
         if lk.get("number"):
             M = np.eye(4)
             M[:3, 0], M[:3, 1], M[:3, 2] = [0, -1, 0], [0, 0, 1], [-1, 0, 0]
-            M[:3, 3] = c + [-depth, 0, 0.02 * k]
+            M[:3, 3] = c + [-depth, 0, lk.get("number_rise",0.02) * k]
             mat = "print_black" if any(t in lk["shirt"] for t in ("white", "yellow", "sky", "pink", "orange")) else "print_white"
-            self.text = dict(body=str(lk["number"]), height=0.105 * k, mat=mat, rest=M)
+            self.text = dict(body=str(lk["number"]), height=lk.get("number_size",0.105) * k, mat=mat, rest=M)
+            if lk.get("shirt_print"):
+                # Small bars of ink on the back of a team shirt. Keep them
+                # attached to the torso as it leans, turns or walks.
+                for x,z,wid,hgt in lk["shirt_print"]:
+                    bag.add(mat,[c + [-depth, k*(x+a*wid*.5), k*(z+b*hgt*.5)]
+                                 for a,b in ((1,-1),(-1,-1),(-1,1),(1,1))],[[0,1,2,3]])
         elif lk.get("patch"):
             hw_, hh = 0.085 * k, 0.050 * k
             bag.add(lk["patch"], [c + [-depth, sy * hw_, 0.03 * k + sz * hh] for sy, sz in ((1, -1), (-1, -1), (-1, 1), (1, 1))], [[0, 1, 2, 3]])

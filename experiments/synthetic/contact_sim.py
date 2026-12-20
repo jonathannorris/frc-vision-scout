@@ -128,6 +128,128 @@ def overlaps(P, yaw, half, boxes, field, tol=0.002):
     return out
 
 
+def guide_crossings(tracks, outer, fps):
+    """Estimate a feasible approach to each narrow passage from both sides.
+
+    A projected centre on a slope often falls on the solid trench base. A
+    causal follower then drives into its end and can spend seconds pushing on
+    the wrong side. Choose a lane from the crossing, align in advance and
+    let resolve() do contacts, speed and acceleration as usual. Similarly,
+    square up to enter the narrow space between the wall and tower posts.
+    The returned yaw *must* be used in the ride, fuel, pictures and truth.
+    """
+    from scipy.ndimage import gaussian_filter1d, maximum_filter1d, minimum_filter1d
+
+    def intervals(mask):
+        starts = np.flatnonzero(np.diff(np.r_[False, mask, False]))
+        return (slice(a, b) for a, b in starts.reshape(-1, 2))
+
+    def nearest(delta, seconds):
+        # Extend each correction a little way back along the approach.
+        span = 2 * round(fps * seconds) + 1
+        spread = maximum_filter1d(np.maximum(delta, 0), span) + minimum_filter1d(np.minimum(delta, 0), span)
+        return gaussian_filter1d(.52*delta + .48*spread, .127*fps)
+
+    result, stats = {}, {}
+    boxes = structures()
+    # Spread a bumper-to-bumper correction into the approach to a close
+    # pass. An early shove in the causal solver can otherwise put a robot on
+    # the wrong side of a hub for a second or more.
+    slots = list(tracks)
+    n = min(len(tracks[s][0]) for s in slots)
+    corrections = {s: np.zeros((n,2)) for s in slots}
+    for i,s in enumerate(slots):
+        for t in slots[i+1:]:
+            pair = np.array(tracks[s][:2]).T[:n] - np.array(tracks[t][:2]).T[:n]
+            radius = .57*(outer[s]+outer[t])
+            sep = np.linalg.norm(pair,axis=1)
+            for seg in intervals(sep < radius+.12):
+                k = seg.start + int(np.argmin(sep[seg]))
+                depth = radius-sep[k]
+                if depth < .005:
+                    continue
+                a,b = max(0,k-round(.31*fps)),min(n-1,k+round(.31*fps))
+                vx,vy = pair[b]-pair[a]
+                normal = np.array([-vy,vx])
+                if np.hypot(vx,vy) < .63:
+                    normal = pair[k].copy()
+                if normal@pair[k] < 0:
+                    normal *= -1
+                normal /= max(.0001,np.linalg.norm(normal))
+                sl = slice(max(0,seg.start-round(.46*fps)),min(n,seg.stop+round(.46*fps)))
+                gap = np.maximum(0,radius-sep[sl])
+                kernel = np.exp(-.5*((np.arange(sl.start,sl.stop)-k)/(.263*fps))**2)
+                delta = np.maximum(gap,depth*kernel)[:,None]*.52*normal
+                corrections[s][sl] += delta
+                corrections[t][sl] -= delta
+    for slot, (x, y, yaw, *other) in tracks.items():
+        x, y, yaw = (v.copy() for v in (x, y, yaw))
+        shift = gaussian_filter1d(corrections[slot], .112*fps, axis=0)
+        x[:n] += shift[:,0]
+        y[:n] += shift[:,1]
+        half = .5*outer[slot]
+        cross, tower = 0, 0
+        # x distance from the wall at each station, and the span of its posts.
+        for al in ('blue','red'):
+            posts = [b for b in boxes if b[4].startswith(al+'_tower_')]
+            blue = al == 'blue'
+            wall = x if blue else FM.L - x
+            room = min((cx if blue else FM.L - cx) - hx for cx, _, hx, _, _ in posts)
+            y0 = min(cy - hy for _, cy, _, hy, _ in posts)
+            y1 = max(cy + hy for _, cy, _, hy, _ in posts)
+            toward = np.minimum(y-y0, y1-y)
+            dx = np.zeros_like(x)
+            for seg in intervals((toward > -half-.14) & (wall < room + .3)):
+                if np.min(wall[seg]) > .81*room or np.max(toward[seg]) < -.26 or room < 2*half+.02:
+                    continue
+                tower += 1
+                dx[seg] = .5*room - wall[seg]
+                k = np.arange(len(x))
+                fade = np.clip(1-np.maximum(seg.start-k, k-seg.stop+1)/(.415*fps), 0, 1)
+                fade *= fade*(3-2*fade)
+                square = np.rint(np.median(yaw[seg])/(.5*math.pi))*(.5*math.pi)
+                yaw += fade*(square-yaw)
+            x += nearest(dx, .16) * (1 if blue else -1)
+        # Three solids share one x extent. The four free intervals between
+        # them correspond to the two trenches and the two bump crossings.
+        reach = half*(np.abs(np.cos(yaw))+np.abs(np.sin(yaw)))
+        d = np.zeros_like(y)
+        dx = np.zeros_like(x)
+        for cx in (FM.HX, FM.L-FM.HX):
+            solids = sorted((cy-hy, cy+hy) for bx,cy,hx,hy,_ in boxes if abs(bx-cx)<1e-5)
+            lanes = list(zip([0.] + [b for a,b in solids], [a for a,b in solids]+[FM.W]))
+            for seg in intervals(np.abs(x-cx) < FM.HUB/2 + reach+.085):
+                across = x[seg]-cx
+                if np.min(np.abs(across)) > FM.HUB/2+.018:
+                    # Entering from the side, remaining outside the structure.
+                    gap = np.maximum(0., FM.HUB/2+reach[seg]+.012-np.abs(across))
+                    close = np.zeros_like(gap)
+                    for a,b in solids:
+                        close = np.maximum(close, np.clip((np.minimum(y[seg]-a,b-y[seg])+reach[seg])/.32,0.,1.))
+                    dx[seg] = np.sign(across)*gap*close
+                    continue
+                cross += 1
+                yy = y[seg]
+                h = reach[seg] + .021
+                focus = np.clip(1.42-np.abs(across),.2,1.)
+                choices = [np.clip(yy, a+np.minimum(h, .5*(b-a)), b-np.minimum(h,.5*(b-a)))-yy
+                           for a,b in lanes]
+                d[seg] = min(choices,key=lambda c: np.sum(c*c*focus))
+        y += nearest(d, .185)
+        x += nearest(dx, .216)
+        # No sharp changes at the edges of the approach interval.
+        yaw = gaussian_filter1d(yaw, .072*fps)
+        rate = math.radians(205)/fps
+        for a in (yaw, yaw[::-1]):
+            for i in range(1,len(a)):
+                a[i] = min(max(a[i], a[i-1]-rate), a[i-1]+rate)
+        x = np.clip(x, reach, FM.L-reach)
+        y = np.clip(y, reach, FM.W-reach)
+        result[slot] = (x, y, yaw, *other)
+        stats[slot] = dict(lanes=cross, towers=tower)
+    return result, stats
+
+
 def resolve(tracks, outer, fps, i1=None):
     """tracks: {slot: (x, y, yaw, ...)} arrays per track frame. outer: {slot: bumper outline side, m}.
     Returns {slot: (x, y)} with contact applied on frames 0..i1 (later frames keep the track), and a report."""

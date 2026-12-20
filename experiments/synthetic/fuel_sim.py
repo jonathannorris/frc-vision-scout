@@ -117,6 +117,9 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
     spawns: [(frame, x, y, vx, vy) or None], balls that join the floor at that frame already rolling (launched fuel that
     has come down, from shot_sim.py); they follow the N starting balls in the output, one column each, absent until then.
     log: a list that gets one (frame, slot, ball index) per ball collected.
+    A robot that supplies 'intake_width' scoops only at its +X mouth,
+    including a half-radius at either edge. It can catch a ball rolling
+    into a stationary intake. Other edges still deflect the ball.
     surface: field_model.BallSurface (the bumps); None keeps every ball on the flat floor (the behaviour before 19 Dec
     2026, number for number).
     Returns xy (F, N, 2) and present (F, N) for frames f_start..f_end inclusive, and collected {slot: count}; with
@@ -141,6 +144,7 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
     D = 2 * ball_r
     dt = 1.0 / fps / SUB
     hopper = {s: preload for s in robots}
+    limits = capacity if isinstance(capacity, dict) else {s: capacity for s in robots}
     collected = {s: 0 for s in robots}
     launches = {s: list(v) for s, v in (launches or {}).items()}
     for fi in range(F):
@@ -168,7 +172,13 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
                 h = r["outer"] / 2 + ball_r
                 d = P - [x, y]
                 lx, ly = d[:, 0] * c + d[:, 1] * sn, -d[:, 0] * sn + d[:, 1] * c
-                hit = np.flatnonzero(alive & (np.abs(lx) < h) & (np.abs(ly) < h))
+                inside = (np.abs(lx) < h) & (np.abs(ly) < h)
+                if "tray_reach" in r and hopper[s] < limits[s]:
+                    # The spinning roller can pick up a ball in front of the
+                    # bumper. If it passes over it, only the bumper deflects it.
+                    lip = h + min(r["tray_reach"][i0],r["tray_reach"][i1])
+                    inside |= ((lx >= h) & (lx < lip) & (np.abs(ly)<.5*(r["intake_width"]+ball_r)))
+                hit = np.flatnonzero(alive & inside)
                 if not len(hit):
                     continue
                 sp = np.hypot(*vel)
@@ -177,12 +187,18 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
                     nl = np.array([np.sign(lx[j]) or 1.0, 0.0]) if px < py else np.array([0.0, np.sign(ly[j]) or 1.0])
                     n = np.array([nl[0] * c - nl[1] * sn, nl[0] * sn + nl[1] * c])      # outward, field frame
                     leading = sp > 0.3 and (vel @ n) / sp > 0.5
-                    if leading and hopper[s] < capacity and rng.random() < p_collect:
+                    if "intake_width" in r:
+                        approach = (vel - V[j]) @ n
+                        leading = (nl[0] > 0 and abs(ly[j]) < .5*(r["intake_width"] + ball_r)
+                                   and (approach > .12 or vel @ n > .18))
+                    if leading and hopper[s] < limits[s] and rng.random() < p_collect:
                         alive[j] = False
                         hopper[s] += 1
                         collected[s] += 1
                         if log is not None:
                             log.append((f_start + fi + 1, s, int(j)))
+                        continue
+                    if px < 0:     # uncollected ball under a tray
                         continue
                     P[j] += n * (min(px, py) + 1e-3)
                     vn = (V[j] - vel) @ n

@@ -1,0 +1,56 @@
+#!/bin/bash
+# Remote companion to run_part.sh. Start only new tags, sample the GPU and keep wall time.
+# cd /root/blender && bash realism_range.sh job prefix lo hi parts
+set -euo pipefail
+cd /root/blender
+job=$1; tag=$2; lo=$3; hi=$4; parts=$5
+[[ $job =~ ^[a-z0-9_]+$ && $tag =~ ^[a-z0-9_]+$ && $lo =~ ^[0-9]+$ && $hi =~ ^[0-9]+$ && $parts =~ ^[1-6]$ ]]
+(( hi - lo >= parts ))
+dir=jobs/$job
+base=logs/$tag
+test -f "$dir/scene.blend"
+test ! -e "$base.wall"
+for ((k=0; k<parts; k++)); do
+  test ! -e "$dir/render_$tag$k"
+  test ! -e "$dir/render_$tag$k.done"
+  test ! -e "logs/run_$tag$k.json"
+done
+avail=$(df -Pk . | tail -1 | awk '{print $4}')
+(( avail > 5000000 + (hi - lo)*3100 ))
+export CUDA_MPS_PIPE_DIRECTORY=/tmp/nvidia-mps CUDA_MPS_LOG_DIRECTORY=/tmp/nvidia-mps-log
+mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
+nvidia-cuda-mps-control -d
+trap 'echo quit | nvidia-cuda-mps-control' EXIT
+# Baku has a persisted limit of four on the prepared image. Restore it on exit if changed.
+slots() {
+  baku/current/bin/ba --session cfgrealism config.set --gpu_slots "$1" --persist true >/dev/null
+  baku/current/bin/ba --session cfgrealism session.shutdown >/dev/null
+}
+if (( parts>4 )); then
+  trap 'echo quit | nvidia-cuda-mps-control; slots 4' EXIT
+  slots "$parts"
+fi
+extra='"require_optix":true,"vis_tick":true,"open":"/root/blender/jobs/'$job'/scene.blend"'
+date +%s.%N > "$base.wall"
+for ((k=0; k<parts; k++)); do
+  a=$(( lo+(hi-lo)*k/parts ))
+  b=$(( lo+(hi-lo)*(k+1)/parts ))
+  EXTRA="$extra${EXTRA:+,$EXTRA}" nohup ./run_part.sh "$job" "$tag$k" "$a" "$b" > "logs/run_$tag$k.out" 2>&1 </dev/null &
+  sleep 1
+done
+while true; do
+  n=0
+  for ((k=0; k<parts; k++)); do
+    if [[ -s "$dir/render_$tag$k.done" ]]; then n=$((n+1)); fi
+  done
+  nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu,power.draw --format=csv,nounits,noheader >> "$base.gpu"
+  if (( n==parts )); then break; fi
+  sleep 2
+done
+date +%s.%N >> "$base.wall"
+wait
+for ((k=0; k<parts; k++)); do
+  cat "$dir/render_$tag$k.done"
+  grep -q '^exit 0 ' "$dir/render_$tag$k.done"
+done
+echo success >> "$base.wall"

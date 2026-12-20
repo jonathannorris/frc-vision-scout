@@ -1,0 +1,213 @@
+"""Fetch a new, complete OptiX range and verify all four passes without a directory walk.
+
+The remote realism_range.sh creates disjoint jobs/prefixK records. Combine
+them into one render_PREFIX on the fast disk. Only read exact names from
+the server, never extract paths, links, permissions or executable scripts.
+A retry skips the checked complete parts and rechecks existing local files.
+Run from the Mac with --job /path/to/newjob --tag prefix --span LO:HI --parts 4.
+Optional --prefetch id (or view_red or view_blue) fetches the passes
+*before* that pass once it has begun on every worker. This produces no
+timing.json. Always run again without --prefetch to validate every part.
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tarfile
+import time
+
+PASSES = ('beauty', 'id', 'view_red', 'view_blue')
+
+
+def transfer(requests, hashes):
+    """Stream regular files by exact name over one SSH session, no directory listings."""
+    cmd = ['ssh', '-o', 'ServerAliveInterval=25', 'frc-codex',
+           'cd /root/blender && tar cf - --no-recursion --verbatim-files-from -T -']
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        # Keep each batch small enough that the list fits down the input pipe.
+        proc.stdin.write(('\n'.join(requests) + '\n').encode())
+        proc.stdin.close()
+        try:
+            with tarfile.open(fileobj=proc.stdout, mode='r|', bufsize=262144) as archive:
+                seen = set()
+                for member in archive:
+                    if (not member.isfile() or member.name not in requests or member.name in seen
+                            or member.size < 1 or member.size > 16_000_000):
+                        raise RuntimeError(member.name)
+                    data = archive.extractfile(member).read()
+                    fn = requests[member.name]
+                    value = hashlib.sha256(data).hexdigest()
+                    if fn.suffix == '.png' and not (data.startswith(b'\x89PNG\r\n\x1a\n')
+                                                     and data.endswith(b'IEND\xaeB`\x82')):
+                        raise ValueError(fn)
+                    if fn.exists():
+                        if digest(fn) != value:
+                            raise ValueError(f'local and remote files differ: {fn}')
+                    else:
+                        tmp = fn.with_suffix(fn.suffix+'.partial')
+                        tmp.write_bytes(data)
+                        tmp.replace(fn)
+                    hashes[fn.name] = value
+                    seen.add(member.name)
+            proc.stdout.read()
+        except BaseException:
+            proc.stdout.close()
+            raise
+        if proc.wait() or set(requests) != seen:
+            raise RuntimeError(f'failed transfer, missing {len(set(requests)-seen)} files')
+
+
+def digest(fn):
+    return hashlib.sha256(fn.read_bytes()).hexdigest()
+
+
+def batches(todo, hashes, hs, nbytes=0, chunk=480):
+    """Keep partial progress after a disconnect. One writer per tag."""
+    free = shutil.disk_usage(hs.parent).free
+    need = sum(2_000_000 if f.name.startswith('beauty') else
+               100_000 if f.name.startswith('id') else 1_200_000 for f in todo.values())
+    if free < need + 5_000_000_000:
+        raise OSError(f'Need at least {need + 5_000_000_000} free bytes, got {free}')
+    names = list(todo)
+    for b in range(0, len(todo), chunk):
+        batch = {n: todo[n] for n in names[b:b+chunk]}
+        t = time.perf_counter()
+        try:
+            transfer(batch, hashes)
+        finally:
+            tmp = hs.with_suffix('.partial')
+            tmp.write_text(json.dumps(hashes, sort_keys=True, indent=1))
+            tmp.replace(hs)
+        size = sum(f.stat().st_size for f in batch.values())
+        nbytes += size
+        print('checked', b+len(batch), '/', len(todo), 'PNGs', round(nbytes/1e9, 3), 'GB',
+              round(size/1e6/(time.perf_counter()-t),2),'MB/s',flush=True)
+    return nbytes
+
+
+def prefetch(job_dir, rd, prefix, span, k, phase, hashes, hs):
+    """Sequence order on run_part.sh only. The first file in a later
+    pass proves all earlier render calls have returned on that worker.
+    Save the mapping so no prefetched image can silently change its index.
+    """
+    job = json.loads((job_dir/'job.json').read_bytes())
+    frames = job['blender_frames']
+    if [v['name'] for v in job['views']] != list(PASSES[2:]):
+        raise ValueError('Expected the Ontario three-camera order')
+    lo, hi = span
+    if not (0 <= lo < hi <= len(frames) and hi-lo >= k):
+        raise ValueError(span)
+    take = PASSES[:PASSES.index(phase)]
+    pre = rd/'prefetch.json'
+    mapping = json.loads(pre.read_text()) if pre.exists() else {}
+    checks, todo = [], {}
+    for p in range(k):
+        a = lo+(hi-lo)*p//k
+        b = lo+(hi-lo)*(p+1)//k
+        checks.append(f'test -s {prefix}{p}/{phase}_b{int(frames[a]):05d}.png')
+        for i in range(a,b):
+            if not (0 < frames[i] < 1_000_000):
+                raise ValueError(frames[i])
+            for name in take:
+                remote = f'{prefix}{p}/{name}_b{frames[i]:05d}.png'
+                local = rd/f'{name}_{i:05d}.png'
+                if mapping.setdefault(local.name,remote) != remote:
+                    raise ValueError(f'Check job, range and worker count for {local}')
+                if local.name not in hashes or not local.exists() or digest(local) != hashes[local.name]:
+                    todo[remote] = local
+    status = subprocess.run(['ssh', 'frc-codex', 'cd /root/blender && '+' && '.join(checks)],
+                            stdin=subprocess.DEVNULL)
+    if status.returncode:
+        raise SystemExit('Later pass not yet confirmed on every worker. No transfer.')
+    pre.write_text(json.dumps(mapping,indent=1))
+    start = time.perf_counter()
+    n = batches(todo,hashes,hs)
+    row = dict(phase=phase,images=len(todo),seconds=time.perf_counter()-start,png_bytes=n)
+    print(row)
+    with (rd/'prefetch.jsonl').open('a') as f:
+        f.write(json.dumps(row)+'\n')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--job', type=Path, required=True)
+    ap.add_argument('--tag', required=True)
+    ap.add_argument('--span', required=True)
+    ap.add_argument('--parts', type=int, required=True)
+    ap.add_argument('--prefetch', choices=PASSES[1:])
+    a = ap.parse_args()
+    tag, job, k = a.tag, a.job.name, a.parts
+    lo, hi = map(int, a.span.split(':'))
+    assert re.fullmatch('[a-zA-Z0-9_]+', tag) and re.fullmatch('[a-zA-Z0-9_]+', job)
+    assert 1 <= k <= 6 and hi > lo >= 0
+    rd = a.job / ('render_' + tag)
+    assert (a.job / 'job.json').is_file()
+    rd.mkdir(exist_ok=True)
+    hs = rd/'checksums.json'
+    if (rd/'timing.json').exists():
+        raise SystemExit('already pulled, use a fresh tag')
+    hashes = json.loads(hs.read_text()) if hs.exists() else {}
+    prefix = f'jobs/{job}/render_{tag}'
+    if a.prefetch:
+        prefetch(a.job,rd,prefix,(lo,hi),k,a.prefetch,hashes,hs)
+        return
+    pre = rd/'prefetch.json'
+    mapping = json.loads(pre.read_text()) if pre.exists() else {}
+    t0 = time.perf_counter()
+    want = {f'logs/{tag}.{ext}': rd/ext for ext in ('wall', 'gpu', 'out')}
+    want.update({f'{prefix}{p}/timing.json': rd/f'part{p}.json' for p in range(k)})
+    transfer(want, hashes)
+    start, end, flag = (rd/'wall').read_text().strip().splitlines()
+    assert flag == 'success'
+    seconds = float(end)-float(start)
+    samples = [list(map(float, row.split(',')[1:])) for row in (rd/'gpu').read_text().splitlines()]
+    peak = max(s[0] for s in samples)
+    busy = sum(s[1] for s in samples)/len(samples)
+    parts = [json.loads((rd/f'part{p}.json').read_text()) for p in range(k)]
+    ref = parts[0]
+    todo, frames, nbytes = {}, [], 0
+    passes = PASSES
+    for p, record in enumerate(parts):
+        assert record['tag'] == tag+str(p) and record['sequence']['via'] == 'bpy.ops.render.render'
+        assert record['engine'] == 'CYCLES' and record['order'] == 'sequence'
+        gpu = record['compute']
+        assert gpu['backend'] == 'OPTIX' and gpu['render'] == 'GPU'
+        assert [x[1] for x in gpu['devices'] if x[2]] == ['OPTIX']
+        for key in ('samples','views','lens','resolution','view_scale','scale','exposure','compute','border_px',
+                    'view_exposure','shutter','view_shutter','through_id','solid_glass'):
+            assert record.get(key) == ref.get(key)
+        for frame in record['frames']:
+            i, bf = frame['index'], frame['blender_frame']
+            assert i == lo+len(frames) and lo <= i < hi and 0 < bf < 1000000
+            frames.append(frame)
+            for name in passes:
+                fn = rd / f'{name}_{i:05d}.png'
+                remote = f'{prefix}{p}/{name}_b{bf:05d}.png'
+                if mapping.pop(fn.name,remote) != remote:
+                    raise ValueError(f'Prefetched wrong source for {fn.name}')
+                if fn.name not in hashes or not fn.exists() or digest(fn) != hashes[fn.name]:
+                    todo[remote] = fn
+                else:
+                    nbytes += fn.stat().st_size
+    assert len(frames) == hi-lo
+    count = len(frames)
+    if mapping:
+        raise ValueError('Prefetched files from another range')
+    nbytes = batches(todo,hashes,hs,nbytes)
+    prelog = rd/'prefetch.jsonl'
+    early = [json.loads(row) for row in prelog.read_text().splitlines()] if prelog.exists() else []
+    perf = dict(count=count, parts=k, wall_s=seconds, wall_per_frame=seconds/count, busy_pct=busy,
+                peak_mib=peak, png_bytes=nbytes, pull_s=time.perf_counter()-t0,
+                prefetch=early,
+                pass_s={key:sum(f[key+'_s'] for f in frames)/count for key in passes},
+                run_s=[q['total_s'] for q in parts], device=ref['compute'])
+    print(json.dumps(perf, indent=1))
+    (rd/'timing.json').write_text(json.dumps(dict(ref, tag=tag, frames=frames, total_s=seconds, benchmark=perf),
+                                              indent=1))
+
+
+if __name__ == '__main__':
+    main()

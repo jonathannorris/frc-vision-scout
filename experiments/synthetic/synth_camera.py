@@ -154,6 +154,47 @@ def warp_maps(cam: dict, plan: PinholePlan, out_size=(OUT_W, OUT_H)):
     return mx, my
 
 
+def raster_maps(mx, my, plan: PinholePlan, raw_size, border=None):
+    """Project a horizontal-fit camera on the *integer* Blender raster.
+
+    Both axes use the sensor scale from the actual width. The optical
+    centre remains the centre of the actual raster even if Blender
+    truncates the width and height differently. A render border changes
+    only the array origin. It never changes the focal length or framing.
+    Border uses top-left, right/bottom exclusive pixel coordinates.
+    """
+    w,h = raw_size
+    x,y,x1,y1 = border or (0,0,w,h)
+    if not (0 <= x < x1 <= w and 0 <= y < y1 <= h):
+        raise ValueError(f"Invalid border {border} for {raw_size}")
+    scale = w/plan.width
+    u = ((mx.astype(float)-plan.cx)*scale + (w-1)/2 - x).astype(np.float32)
+    v = ((my.astype(float)-plan.cy)*scale + (h-1)/2 - y).astype(np.float32)
+    if not (0 <= u.min() and u.max() <= x1-x-1 and 0 <= v.min() and v.max() <= y1-y-1):
+        raise ValueError("Render border does not cover all output samples")
+    return u, v
+
+
+def render_border(camera: dict, percentage: int, guard: int = 16):
+    """Integer, right and bottom exclusive render border for a pinhole job.
+
+    Use exactly the same rays that finish.py samples, even for a taller
+    screen layout. Keep extra coverage for interpolation and denoising.
+    """
+    if not 1 <= percentage <= 100 or guard < 2:
+        raise ValueError('Check resolution percentage and guard pixels')
+    plan = PinholePlan(**{k: camera['pinhole'][k] for k in ('width','height','f_px','supersample')})
+    screen = camera.get('screen',camera)
+    size = tuple(screen.get('size',(OUT_W,OUT_H)))
+    w,h = plan.width*percentage//100,plan.height*percentage//100
+    mx,my = warp_maps(screen['fitted'],plan,out_size=size)
+    x,y = raster_maps(mx,my,plan,(w,h))
+    rect = [max(0,int(np.floor(x.min()))-guard),max(0,int(np.floor(y.min()))-guard),
+            min(w,int(np.ceil(x.max()))+1+guard),min(h,int(np.ceil(y.max()))+1+guard)]
+    raster_maps(mx,my,plan,(w,h),rect)
+    return dict(percentage=percentage,raster_px=[w,h],border_px=rect,guard=guard)
+
+
 def cycles_polynomial(cam: dict, out_size=(OUT_W, OUT_H), sensor_width: float = 36.0) -> dict:
     """Blender Cycles FISHEYE_LENS_POLYNOMIAL settings approximating the fitted lens.
 

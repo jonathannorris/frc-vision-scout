@@ -417,9 +417,35 @@ def playoff_overlay(match: str, meta: dict, overlay: dict) -> None:
         overlay["alliance_names"] = names
 
 
+def load_headings(path, match, first, fps, meta, fr):
+    """Check the sparse image study before applying any yaw to the physics.
+
+    A missing slot keeps its direction-of-travel fallback. A file belonging to
+    a different recording, team or clock must never silently pass.
+    """
+    result = {}
+    if not path:
+        return result
+    study = json.loads(path.read_bytes())
+    if study['match'] != match or first != study['first'] or abs(float(study['fps']) - fps) > 1e-5:
+        raise ValueError("Heading study and tracking export have different match or clock")
+    for s, row in study['tracks'].items():
+        if s not in meta['slots'] or str(row['team']) != str(meta['robots'][s]['team']):
+            raise ValueError(f"Heading study team mismatch for {s}")
+        yaw = np.asarray(row["yaw"], float)
+        if yaw.shape != (len(fr['tracks'][s]['x']),) or not np.isfinite(yaw).all():
+            raise ValueError(f"Missing or invalid yaw for {s}")
+        if np.any(np.abs(np.diff(yaw)) * fps > np.radians(210.)):
+            raise ValueError(f"Impossible turn or wrapped angle at {s}. Pass continuous radians")
+        result[s] = yaw
+    return result
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--match", default="2026onwat_qm22")
+    ap.add_argument("--dashboard", type=Path, default=ROOT/"data/dashboard",
+                    help="read MATCH/{frames,meta}.json from this export snapshot")
     ap.add_argument("--camera-from", default=None, help="match whose calibration.json gives the camera (default: --match)")
     ap.add_argument("--calibration", default=None, metavar="JSON",
                     help="read the camera from this calibration.json instead of data/out/<--camera-from or --match>/, for "
@@ -450,11 +476,23 @@ def main():
     ap.add_argument("--shots", default="replay", choices=["replay", "scripted"],
                     help="replay: the launches the pipeline detected in the real match. scripted: every robot shoots to its own "
                          "plan (shot_plan.py), so each ball has an owner and a known outcome, and the score bar counts them")
+    ap.add_argument("--pickup-log", action="store_true",
+                    help="save the scripted run's final floor collections and releases to pickups.json for animated loads")
+    ap.add_argument("--hopper-profiles", type=Path, help="team description JSON with physical bin limits. "
+                    "Resimulate until pickups fund every scripted launch. Implies --pickup-log")
+    ap.add_argument("--intake-fuel", action="store_true", help="collect only through the front roller of profiled "
+                    "robots and release from the launcher, including the chassis tilt. Requires --hopper-profiles")
+    ap.add_argument("--headings-file", type=Path, help="use heading_study.py estimates for contact, suspension, "
+                    "fuel simulation, rendering and truth. Unlisted slots keep their direction of travel")
     ap.add_argument("--p-collect", type=float, default=0.45, help="chance a ball met by a robot's leading side is collected")
+    ap.add_argument("--aimed-fuel", action="store_true", help="use the per-team shooting direction and burst rate with --intake-fuel")
+    ap.add_argument("--reach-intakes", action="store_true", help="allow pickup under extended scoop rollers with --intake-fuel")
     ap.add_argument("--fuel-seed", type=int, default=None,
                     help="seed of the floor fuel's chances (which balls a robot collects) alone; default --seed. Another "
                          "value re-deals those chances and nothing else: a yardstick for how much the totals move by chance")
     ap.add_argument("--no-contact", action="store_true", help="draw the tracks as they are, even where robots overlap each other or a structure")
+    ap.add_argument("--guide-crossings", action="store_true", help="anticipate close passes and line up with the "
+                    "nearest free lane before driving through a trench or behind a tower. Needs the surrounding track")
     ap.add_argument("--flat", action="store_true", help="keep robots flat on the floor (no ride over the bumps)")
     ap.add_argument("--fuel-floor", default="field", choices=["field", "bumps", "flat"],
                     help="field (default since the second change of 19 Dec 2026): as bumps, and the balls also stop against the trench bases, "
@@ -469,14 +507,26 @@ def main():
                          "Championship's divisions and Einstein have their own; everything else is Ontario's). A layout "
                          "other than Ontario's also sets the field view's height and the bottom views' cameras and sizes")
     a = ap.parse_args()
+    if a.aimed_fuel and not a.intake_fuel:
+        ap.error("--aimed-fuel needs --intake-fuel")
+    if a.reach_intakes and not a.intake_fuel:
+        ap.error("--reach-intakes needs --intake-fuel")
+    if a.intake_fuel and not a.hopper_profiles:
+        ap.error("--intake-fuel requires --hopper-profiles")
+    if a.guide_crossings and (a.no_contact or a.field != "v2"):
+        ap.error("--guide-crossings needs contacts and --field v2")
+    if a.hopper_profiles:
+        a.pickup_log = True
+    if a.pickup_log and (a.shots != "scripted" or a.field != "v2"):
+        ap.error("--pickup-log needs --field v2 --shots scripted")
 
     out = Path(a.out)
     (out / "tags").mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(a.seed)
     cal = json.loads((Path(a.calibration) if a.calibration else ROOT / "data/out" / (a.camera_from or a.match) / "calibration.json").read_text())
     cam = {k: cal["camera"][k] for k in ("rvec", "tvec", "fx", "fy", "cx", "cy", "k")}
-    fr = json.loads((ROOT / "data/dashboard" / a.match / "frames.json").read_text())
-    meta = json.loads((ROOT / "data/dashboard" / a.match / "meta.json").read_text())
+    fr = json.loads((a.dashboard / a.match / "frames.json").read_text())
+    meta = json.loads((a.dashboard / a.match / "meta.json").read_text())
     fps, f0t, f1t = float(fr["fps"]), int(fr["tracks_f0"]), int(fr["tracks_f1"])
     # Shift changes missing from the export (the bar's reading stopped, or the bar has no shift counter) are placed
     # where the bar, its clock filled, changes shift (clock_fill.fill_hub_schedule), so that the hubs' lights, the
@@ -510,6 +560,7 @@ def main():
         return robot_model(m["team"], m["alliance"], g, max_top=max_top)
 
     robots, tracks = {}, {}
+    observed = load_headings(a.headings_file, a.match, f0t, fps, meta, fr)
     skip = {v for v in a.exclude_slots.split(",") if v}
     for slot in meta["slots"]:
         if slot in skip:
@@ -520,6 +571,9 @@ def main():
         idx = np.arange(len(x))
         x, y = np.interp(idx, idx[ok], x[ok]), np.interp(idx, idx[ok], y[ok])
         yaw, sp = headings(x, y, fps)
+        if slot in observed:
+            yaw = observed[slot]
+            print(f"heading {slot}: estimated from the robot's appearance")
         tracks[slot] = (x, y, yaw, sp)
         st = t.get("status") or ""                      # 'd' = detected in that frame, 'c' = coasted by the filter
         if st:
@@ -531,7 +585,21 @@ def main():
     # contact: robots pushed out of each other and out of the structures (contact_sim), from the first track frame
     contact = None
     if a.field == "v2" and not a.no_contact:
-        new, contact = CS.resolve(tracks, {s_: robots[s_]["outer"] for s_ in robots}, fps, max(src) - f0t + 2)
+        outer = {s_: robots[s_]["outer"] for s_ in robots}
+        if a.guide_crossings:
+            measured = tracks
+            tracks, guides = CS.guide_crossings(tracks, outer, fps)
+        new, contact = CS.resolve(tracks, outer, fps, max(src) - f0t + 2)
+        if a.guide_crossings:
+            n = contact["frames"]
+            delta = {k: np.hypot(x[:n]-measured[k][0][:n], y[:n]-measured[k][1][:n]) for k,(x,y) in new.items()}
+            contact.update(guided=guides, guide_offset_m=contact["max_moved_m"],
+                           max_moved_m={k: float(v.max()) for k,v in delta.items()},
+                           track_error_m_p50_p90_p95_p99_max=np.percentile(np.concatenate(list(delta.values())),
+                                                                          [50,90,95,99,100]).tolist(),
+                           fraction_over_ft=float(np.mean(np.concatenate(list(delta.values()))>.3048)),
+                           note="Overlap counts before contact compare guided paths. Distances use input tracks. "
+                                "Heading estimates turn square to pass behind tower posts.")
         for slot, (x, y) in new.items():
             tracks[slot] = (x, y, tracks[slot][2], np.hypot(np.gradient(x), np.gradient(y)) * fps)
         print(f"contact: {contact['pushes']} pushes over {contact['frames']} frames; overlapping frames before "
@@ -620,19 +688,75 @@ def main():
             # floor depends on what was launched, so the two simulations are run in turn: floor alone, plan, fly,
             # floor with the launched balls, plan again from those collections, fly, floor again.
             slots_meta = {s_: meta["robots"][s_] for s_ in robots}
+            limits = None
+            outlets = {}
+            if a.hopper_profiles:
+                desc = json.loads(a.hopper_profiles.read_text())
+                limits = {s: int(desc.get(str(r["team"]), {}).get("hopper", {}).get("capacity", SP.CAPACITY))
+                          for s, r in slots_meta.items()}
+                if min(limits.values()) < SP.PRELOAD:
+                    raise ValueError("A bin must hold the starting preload")
+                print("Load limits:", limits)
+                if a.intake_fuel:
+                    for slot, r in slots_meta.items():
+                        model = desc.get(str(r["team"]))
+                        if model is None:
+                            continue
+                        width = float(model["intake"].get("opening", .62))
+                        if not 0 < width < rb[slot]["outer"]:
+                            raise ValueError("Intake must fit between the corners")
+                        rb[slot]["intake_width"] = width
+                        outlets[slot] = model["outlet"]
+                    print("Intake and release geometry:", outlets)
+                    if a.reach_intakes:
+                        from apply_look import tray_reach
+                        tray_reach(rb,slots_meta,desc,fps)
             prof = SP.profiles(slots_meta, a.seed)
+            tray_reach_by_slot = {s: body.get("tray_reach") for s,body in rb.items()} if a.reach_intakes else {}
+            if a.aimed_fuel:
+                for s, outlet in outlets.items():
+                    if ("feed_clearance_m" in outlet or "trapped_balls" in outlet) and not (
+                        isinstance(outlet.get("trapped_balls"),int) and 0 < outlet["trapped_balls"] < limits[s] and
+                        0 < outlet.get("feed_clearance_m",0) < desc[str(slots_meta[s]["team"])]["intake"].get("travel",0)):
+                        raise ValueError(f'Invalid tray feed geometry for {s}')
+                    if ("tail_balls" in outlet or "tail_delay_s" in outlet) and not (
+                        0 < outlet.get("tail_balls", 0) < limits[s] and
+                        0 <= outlet.get("tail_delay_s", -1.) <= 10.):
+                        raise ValueError(f'Invalid hopper feed delay for {s}')
+                    for key in ('rate_per_s','scatter_m','range_bias_m','max_range_m'):
+                        if key in outlet:
+                            prof[s][key] = float(outlet[key])
+                    if not (0 < prof[s]['rate_per_s'] <= fps and prof[s]['scatter_m'] >= 0
+                            and 0 < outlet.get('min_range_m',1.7) < prof[s]['max_range_m']
+                            and np.isfinite(prof[s]['range_bias_m'])
+                            and 0 < outlet.get('settle_s',.19) < 5
+                            and 0 < outlet.get('arc_deg',38.) <= 180):
+                        raise ValueError(f'Invalid shooting parameters for {s}')
             hub_xy = dict(blue=G.HUB_BLUE, red=G.HUB_RED)
             lit = hub_lit_fn(meta)
             humans = [(s_, dict(i_, kind="human_player", team=None)) for s_, i_ in real_shots if i_["human_player"]]
             log: list = []
             FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs, None, seed=fseed, p_collect=a.p_collect,
                         capacity=10 ** 6, log=log, **fs_kw)
-            for rnd in range(3):
-                collect = {}
-                for f_, s_, _ in log:
-                    collect.setdefault(s_, []).append(f_)
-                ps, pi = SP.plan(tracks, slots_meta, hub_xy, meta["events"], lit, collect, fps, f0t, max(src), prof, a.seed, (L, W))
-                pairs = sorted(list(zip(ps, pi)) + humans, key=lambda p_: p_[0]["frame"])
+            rnd, removed = 0, 0
+            while True:
+                if rnd < 3:
+                    collect = {}
+                    for f_, s_, _ in log:
+                        collect.setdefault(s_, []).append(f_)
+                    ps, pi = SP.plan(tracks, slots_meta, hub_xy, meta["events"], lit, collect, fps, f0t, max(src),
+                                     prof, a.seed, (L, W), limits=limits, outlets=outlets if a.aimed_fuel else None,
+                                     tray_reach=tray_reach_by_slot)
+                    for sh, info in zip(ps,pi):
+                        slot = info["slot"]
+                        if slot not in outlets:
+                            continue
+                        frame = sh["frame"]
+                        bx, by, yaw, _ = pose(slot,frame)
+                        bz, pitch, roll = tilt(slot,frame)
+                        origin = SP.release(outlets[slot],(bx,by,bz),yaw,pitch,roll,sh["target"])
+                        sh["p0"] = info["release_xyz"] = origin
+                    pairs = sorted(list(zip(ps, pi)) + humans, key=lambda p_: p_[0]["frame"])
                 shots, shot_info, spos, sstate, sev, spawns = fly(pairs)
                 by_slot = {}
                 for i_ in shot_info:
@@ -641,9 +765,32 @@ def main():
                 log = []
                 xy, present, collected, *zz = FS.simulate(np.array(fl)[:, :2], rb, f0t, f_end, fps, BALL_R, (L, W), hubs,
                                                           {k: sorted(v) for k, v in by_slot.items()}, seed=fseed, spawns=spawns,
-                                                          p_collect=a.p_collect, log=log, **fs_kw)
-                print(f"plan round {rnd + 1}: {len(ps)} robot launches, collected {collected}")
+                                                          p_collect=a.p_collect, log=log, capacity=limits or SP.CAPACITY, **fs_kw)
+                rnd += 1
+                print(f"plan round {rnd}: {len(pairs)-len(humans)} robot launches, collected {collected}")
+                if rnd < 3:
+                    continue
+                if not limits or not (drop := SP.unfunded(shot_info, log, limits)):
+                    break
+                # Strictly shrinking list, so this terminates even for a pathological plan.
+                pairs = [pair for j, pair in enumerate(pairs) if j not in drop]
+                removed += len(drop)
+                print(f"Load check: resimulating without {len(drop)} empty launches ({removed} removed so far)")
             SP.classify(shot_info, spos, f0t, hub_xy, {0: "blue", 1: "red"}, lit)
+            if a.pickup_log:
+                # Use the actual final floor run, not the preceding planner's estimate.
+                # Keep events before a clip starts, so the opening load is well defined.
+                (out / "pickups.json").write_text(json.dumps(dict(
+                    **(dict(intake_width={s: r.get("intake_width") for s,r in rb.items()},
+                            outlets=outlets,p_collect=a.p_collect,aimed_fuel=a.aimed_fuel,
+                            reach_intakes=a.reach_intakes) if a.intake_fuel else {}),
+                    match=a.match, first=f0t, last=max(src), preload=SP.PRELOAD, capacity=limits or SP.CAPACITY,
+                    balanced=bool(limits), launches_removed=removed, passes=rnd,
+                    staged=len(fl), teams={k: str(v["team"]) for k, v in slots_meta.items()},
+                    pickups=log, launches=[[v["launch_frame"], v["slot"], j] for j, v in enumerate(shot_info)
+                                            if not v["human_player"]],
+                    note="Rows are [source frame, slot, ball index]. Pickup indices start at zero for staged balls "
+                         "then staged + flight. Release indices are flights. Pickups precede releases on a frame.")))
             scoring = SP.summary(shot_info, slots_meta, prof)
             # fuel on board at the end, from the last floor run: preload + collected - launched (never below zero in the plan,
             # but the last floor run can differ a little from the one the plan was made from)
@@ -898,6 +1045,12 @@ def main():
                          "Launches are scripted (shot_plan.py): every robot launch has its robot, and its outcome is what the "
                          "physics did (shot_sim.py). 'scoring' has the totals per robot; 'launches' has every ball. Human "
                          "players' throws are the real match's detected ones, replayed.")
+    if observed:
+        truth["appearance_headings"] = sorted(set(observed) & set(robots))
+        truth["note"] = truth["note"].replace("headings, robot shapes", "headings estimated for "
+                          + ", ".join(truth["appearance_headings"]) + " and inferred from motion for the others; robot shapes")
+    if a.guide_crossings:
+        truth["note"] += " Narrow passages and close passes use the surrounding track to plan a way through."
     (out / "truth3d.json").write_text(json.dumps(truth))
     if scoring is not None:                   # the scoring truth alone, small enough to hand around
         (out / "scoring_truth.json").write_text(json.dumps(dict(

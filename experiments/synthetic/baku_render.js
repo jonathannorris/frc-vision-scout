@@ -24,6 +24,7 @@
 //         frames [indices into job.blender_frames] (all)   percentage (100)   tag   open (path of a saved scene.blend
 //         to reuse instead of building)   save (true: writes <job_dir>/scene.blend after building)
 //         cycles {name: value} extra Cycles settings for the beauty pass, e.g. {"denoising_use_gpu": true}
+//         require_optix (false): fail closed before rendering if the active Cycles backend is not GPU-only OptiX.
 //         id_engine (the engine): 'BLENDER_WORKBENCH' draws the ID mask with flat object colours instead of Cycles,
 //           0.05 s a mask against 0.38 s on an RTX 4090; use it with order 'sequence' or 'pass' (the engine is
 //           switched once per pass)
@@ -43,6 +44,10 @@ const P = Object.assign({engine: 'CYCLES', samples: 16, device: 'CPU', lens: 'pi
                         fs.exists('params.json') ? JSON.parse(fs.read('params.json')) : {}, params);
 if (!P.job_dir) throw new Error('params.job_dir (absolute path of the job folder) is required');
 const JOB = JSON.parse(fs.read('job.json'));
+const LOOK = JOB.event_look ?? {};
+// A per-event field exposure plus independent camera trims. The job is
+// opt-in, so existing jobs keep the exact setting from the launcher.
+const FIELD_EV = P.field_ev ?? LOOK.exposure ?? P.exposure;
 for (const [k, v] of Object.entries(P.materials ?? {})) JOB.materials[k] = {...JOB.materials[k], ...v};   // try a surface without rebuilding the job
 if (P.cad_rules && JOB.cad) JOB.cad.rules = [...P.cad_rules, ...(JOB.cad.rules ?? [])];   // tried first, before the job's own
 if (P.log_level) await ba.config.set({log_level: P.log_level});      // the daemon's log, for looking into a slow render
@@ -88,6 +93,100 @@ function makeMaterial(name, spec) {
     b.inputs.get('Emission Color').default_value = rgba;
     b.inputs.get('Emission Strength').default_value = spec.emission;
   }
+  if (spec.wall_pool) {
+    // A pool of light on a remote camera-only wall. Work in world
+    // coordinates so both end cameras see it in the same place.
+    const pool = spec.wall_pool;
+    const geom = nt.nodes.new('ShaderNodeNewGeometry');
+    const delta = nt.nodes.new('ShaderNodeVectorMath');
+    delta.operation = 'SUBTRACT';
+    nt.links.new(geom.outputs.get('Position'), delta.inputs[0]);
+    delta.inputs[1].default_value = pool.center;
+    const scaled = nt.nodes.new('ShaderNodeVectorMath');
+    scaled.operation = 'MULTIPLY';
+    nt.links.new(delta.outputs[0], scaled.inputs[0]);
+    scaled.inputs[1].default_value = pool.radii.map(x => 1/x);
+    const d = nt.nodes.new('ShaderNodeVectorMath');
+    d.operation = 'DOT_PRODUCT';
+    nt.links.new(scaled.outputs[0], d.inputs[0]);
+    nt.links.new(scaled.outputs[0], d.inputs[1]);
+    const curve = nt.nodes.new('ShaderNodeMath');
+    curve.operation = 'POWER';
+    curve.inputs[0].default_value = .606531;
+    nt.links.new(d.outputs.get('Value'), curve.inputs[1]);
+    const energy = nt.nodes.new('ShaderNodeMath');
+    energy.operation = 'MULTIPLY_ADD';
+    energy.inputs[1].default_value = pool.strength;
+    energy.inputs[2].default_value = spec.emission;
+    nt.links.new(curve.outputs[0], energy.inputs[0]);
+    nt.links.new(energy.outputs[0], b.inputs.get('Emission Strength'));
+  }
+  if (spec.cloth) {
+    // Soft scuffs at two scales, locked to the moving pad in metres.
+    const coord = nt.nodes.new('ShaderNodeTexCoord');
+    const wear = nt.nodes.new('ShaderNodeTexNoise');
+    wear.inputs.get('Scale').default_value = 12.0;
+    wear.inputs.get('Detail').default_value = 4;
+    wear.inputs.get('Roughness').default_value = .68;
+    nt.links.new(coord.outputs.get('Object'), wear.inputs.get('Vector'));
+    const val = nt.nodes.new('ShaderNodeMath');
+    val.operation = 'MULTIPLY_ADD';
+    val.inputs[1].default_value = 1.85 * spec.cloth;
+    val.inputs[2].default_value = 1.0 - .925 * spec.cloth;
+    nt.links.new(wear.outputs.get('Fac'), val.inputs[0]);
+    const hsv = nt.nodes.new('ShaderNodeHueSaturation');
+    hsv.inputs.get('Color').default_value = rgba;
+    nt.links.new(val.outputs[0], hsv.inputs.get('Value'));
+    nt.links.new(hsv.outputs.get('Color'), b.inputs.get('Base Color'));
+    const bump = nt.nodes.new('ShaderNodeBump');
+    bump.inputs.get('Strength').default_value = .27;
+    bump.inputs.get('Distance').default_value = .0017;
+    nt.links.new(wear.outputs.get('Fac'), bump.inputs.get('Height'));
+    nt.links.new(bump.outputs.get('Normal'), b.inputs.get('Normal'));
+  }
+  if (spec.tread) {
+    // Shallow alternating raised lozenges on the station end panels. Use
+    // the world YZ plane so mirrored parts and joined meshes agree. This
+    // changes the shading normal only. The ID surface stays with the CAD.
+    const {pitch, relief, strength} = spec.tread;
+    if (!(pitch > 0 && relief >= 0 && strength >= 0)) throw new Error('Bad tread size');
+    const geo = nt.nodes.new('ShaderNodeNewGeometry');
+    const math = (op,a,c) => {
+      const n = nt.nodes.new('ShaderNodeMath');
+      n.operation = op;
+      for (const [i,u] of [[0,a],[1,c]]) {
+        if (u == null) continue;
+        if (typeof u === 'number') n.inputs[i].default_value = u;
+        else nt.links.new(u,n.inputs[i]);
+      }
+      return n.outputs[0];
+    };
+    const diagonal = sign => {
+      const dot = nt.nodes.new('ShaderNodeVectorMath');
+      dot.operation = 'DOT_PRODUCT';
+      nt.links.new(geo.outputs.get('Position'),dot.inputs[0]);
+      dot.inputs[1].default_value = [0,Math.SQRT1_2/pitch,sign*Math.SQRT1_2/pitch];
+      return dot.outputs.get('Value');
+    };
+    const u = diagonal(1), v = diagonal(-1);
+    const distance = (x,k,phase) => math('MULTIPLY',k,
+      math('ABSOLUTE',math('SUBTRACT',math('FRACT',math('ADD',x,phase)),.5)));
+    const ridge = (a,c,p) => math('SUBTRACT',1,
+      math('ADD',distance(a,2.65,p),distance(c,11.5,p)));
+    const profile = math('MAXIMUM',0,math('MAXIMUM',ridge(u,v,0),ridge(v,u,.5)));
+    const bump = nt.nodes.new('ShaderNodeBump');
+    bump.inputs.get('Distance').default_value = relief;
+    bump.inputs.get('Strength').default_value = strength;
+    nt.links.new(profile,bump.inputs.get('Height'));
+    nt.links.new(bump.outputs.get('Normal'),b.inputs.get('Normal'));
+    if (spec.tread.edge) {
+      // The burnished tops also pick up more light than the dull face
+      // when viewed almost edge on down the guardrail.
+      const energy = math('ADD',spec.emission ?? 0,math('MULTIPLY',profile,spec.tread.edge));
+      b.inputs.get('Emission Color').default_value = rgba;
+      nt.links.new(energy,b.inputs.get('Emission Strength'));
+    }
+  }
   if (spec.carpet) {                     // carpet: large soft patches and a fine speckle in the colour, pile as a bump
     const geo = nt.nodes.new('ShaderNodeNewGeometry');
     const mk = (scale, detail) => {
@@ -112,11 +211,12 @@ function makeMaterial(name, spec) {
     const hsv = nt.nodes.new('ShaderNodeHueSaturation');      // brightness of the carpet's colour follows the noise
     hsv.inputs.get('Color').default_value = [...spec.color, 1];
     // the noise is faint (about 0.05 either side of 0.5): 5 times that gives the grain a camera sees on worn carpet
-    nt.links.new(math('MAXIMUM', math('ADD', math('MULTIPLY', fac, 5.0), -1.5), 0.25), hsv.inputs.get('Value'));
+    const gain = spec.grain ?? 5.0;
+    nt.links.new(math('MAXIMUM', math('ADD', math('MULTIPLY', fac, gain), 1-.5*gain), 0.25), hsv.inputs.get('Value'));
     nt.links.new(hsv.outputs.get('Color'), b.inputs.get('Base Color'));
     const bump = nt.nodes.new('ShaderNodeBump');
-    bump.inputs.get('Strength').default_value = 0.35;
-    bump.inputs.get('Distance').default_value = 0.004;
+    bump.inputs.get('Strength').default_value = spec.pile ?? 0.35;
+    bump.inputs.get('Distance').default_value = spec.depth ?? 0.004;
     nt.links.new(fine.outputs.get('Fac'), bump.inputs.get('Height'));
     nt.links.new(bump.outputs.get('Normal'), b.inputs.get('Normal'));
   }
@@ -172,6 +272,10 @@ function imageMaterial(name, path) {
   tex.interpolation = /\/tag\d+\.png$/.test(path) ? 'Closest' : 'Linear';   // tags stay crisp; printed graphics are smoothed
   nt.links.new(tex.outputs.get('Color'), b.inputs.get('Base Color'));
   b.inputs.get('Roughness').default_value = 0.6;
+  if (LOOK.tag_gain && /\/tag\d+\.png$/.test(path)) {
+    nt.links.new(tex.outputs.get('Color'), b.inputs.get('Emission Color'));
+    b.inputs.get('Emission Strength').default_value = LOOK.tag_gain;
+  }
   return m;
 }
 
@@ -293,12 +397,34 @@ function importCad(cad, col, MATS) {
     info.total_s = (now() - t) / 1000;
     return info;
   }
+  // Keep the CAD's transparent sheets separate before joining. Workbench
+  // reads a single object colour and cannot see through a Principled shader.
+  // Use the actual material slots *after* part-specific replacements.
+  const clear = new Set();
+  if (LOOK.clear_ids) {
+    const glass = new Set(Array.from(D.materials).filter(m => {
+      const a = m.node_tree?.nodes.get('Principled BSDF')?.inputs.get('Alpha');
+      return a && !a.is_linked && a.default_value < .999;
+    }).map(m => m.name));
+    const names = {};
+    for (const o of meshes) {
+      const slots = Array.from(o.material_slots).map(s => s.material?.name);
+      if (!slots.some(n => glass.has(n))) continue;
+      if (!slots.every(n => glass.has(n))) throw new Error('Mixed CAD panel: ' + o.name);
+      clear.add(o);
+      for (const n of slots) names[n] = (names[n] ?? 0) + 1;
+    }
+    info.sheets = {count: clear.size, slots: names};
+    if (!clear.size) throw new Error('No transparent CAD sheets found');
+  }
   let obs = meshes;
   if (P.cad_join && meshes.length > 1) {
     // One mesh for the field, and with cad_split a second small one for the parts that give off light: Cycles lists
     // light-giving triangles afresh every frame by going through every triangle of any mesh that has such a surface.
-    const groups = P.cad_split ? [['cad_field', meshes.filter(o => !glowing.has(o))], ['cad_lights', meshes.filter(o => glowing.has(o))]]
-                               : [['cad_field', meshes]];
+    const solid = clear.size ? meshes.filter(o => !clear.has(o)) : meshes;
+    const groups = P.cad_split ? [['cad_field', solid.filter(o => !glowing.has(o))], ['cad_lights', solid.filter(o => glowing.has(o))]]
+                               : [['cad_field', solid]];
+    if (clear.size) groups.push(['cad_sheets', Array.from(clear)]);
     const made = [];
     let ok = true;
     for (const [nm, group] of groups) {
@@ -342,6 +468,10 @@ function importCad(cad, col, MATS) {
     b.inputs.get('Metallic').default_value = metal;
     b.inputs.get('Roughness').default_value = rough;
     if (look === 'clear') attempt('cad surface_render_method', () => { m.surface_render_method = 'BLENDED'; });
+    if (look === 'clear' && LOOK.acrylic) {
+      b.inputs.get('Alpha').default_value = Math.min(1, alpha*LOOK.acrylic.opacity);
+      b.inputs.get('Base Color').default_value = [...LOOK.acrylic.tint, 1];
+    }
     looks[m.name] = [look, ...c.slice(0, 3).map(v => Math.round(v * 1000) / 1000), Math.round(alpha * 100) / 100];
   }
   if (P.cad_twin && obs[0]?.name === 'cad_field') {
@@ -355,6 +485,7 @@ function importCad(cad, col, MATS) {
     obs.push(twin);
   }
   for (const ob of obs) {
+    if (ob.name === 'cad_sheets' || clear.has(ob)) ob['through'] = 1;
     ob['role'] = 'field';
     ob['idkey'] = 'none';
     ob['mats'] = JSON.stringify(Array.from(ob.material_slots).map(sl => sl.material ? sl.material.name : null));
@@ -367,10 +498,175 @@ function importCad(cad, col, MATS) {
   return info;
 }
 
-function build() {
+// Optional fuel_instances. Keep a row of positions for every shutter
+// sample's neighbouring frames on the input mesh. Evaluate only one row
+// of instances on the output. Identity is the ball number throughout
+// the match. Visibility is a separate attribute so a pickup never sends
+// a sphere streaking off to some distant hiding place.
+function fuelInstances(col, prototype, register, mat) {
+  const t = now(), n = JOB.floor_balls.points.length+JOB.flight_balls.length;
+  // Keep each buffer below a million coordinates on Baku's JS bridge.
+  const width = Math.max(1,Math.floor(990000/(3*(JOB.blender_frames.length+2))));
+  let groups = 0;
+  for (let offset=0; offset<n; offset+=width) {
+    fuelBatch(col,prototype,register,mat,offset,Math.min(n-offset,width),groups++);
+  }
+  return {balls:n,groups,seconds:(now()-t)/1000};
+}
+
+function fuelBatch(col,prototype,register,mat,offset,n,group) {
+  const fb = JOB.floor_balls, flights = JOB.flight_balls;
+  const frames = JOB.blender_frames;
+  const start = frames[0]-1, end = frames[frames.length-1]+1;
+  const size = (end-start+1)*n;
+  if (!(n > 0 && size < 16000000 && frames.every((f,i) => f === i+start+1) &&
+        flights.every(b => b.mat === fb.mat && b.r === fb.r))) {
+    throw new Error('Instancing requires a continuous clip, one size and less than 16M ball-frames');
+  }
+  const positions = new Float32Array(3*size), live = new Float32Array(size);
+  function write(i, keys, first, stop, visible) {
+    if (!keys.length) throw new Error('Missing fuel path ' + i);
+    const z0 = fb.points[i+offset]?.[2] ?? fb.r;
+    let k = 0;
+    for (let f = start; f <= end; f++) {
+      const j = (f-start)*n + i;
+      while (k+1 < keys.length && keys[k+1][0] <= f) k++;
+      const a = keys[k], b = keys[k+1] ?? a;
+      const blend = a === b ? 0 : Math.max(0,(f-a[0])/(b[0]-a[0]));
+      for (let c = 0; c < 3; c++) {
+        const x = a[c+1] ?? z0, y = b[c+1] ?? z0;
+        positions[3*j+c] = x+blend*(y-x);
+      }
+      if (visible ? visible.has(f) : f>=first && f<stop) live[j] = 1;
+    }
+  }
+  for (let j=0; j<n; j++) {
+    const i = j+offset;
+    if (i<fb.points.length) write(j,fb.tracks?.[i] ?? [[start,...fb.points[i]]],start,fb.gone_at?.[i] ?? end+1);
+    else {
+      const b = flights[i-fb.points.length];
+      if (JOB.keys[b.name].some(row => row.slice(4).some(Boolean))) throw new Error('Rotating fuel');
+      write(j,JOB.keys[b.name],start,end+1,new Set(JOB.visible[b.name]));
+    }
+  }
+  const data = D.meshes.new('fuel_table');
+  data.vertices.add(size);
+  data.vertices.foreach_set('co',positions);
+  data.attributes.new('in_play','FLOAT','POINT').data.foreach_set('value',live);
+  data.materials.append(null);
+  data.update();
+  const ob = D.objects.new('field_fuel',data);
+  col.objects.link(ob);
+  register(ob,'ball','ball',mat);
+  const nt = D.node_groups.new('FuelSamples_'+group,'GeometryNodeTree');
+  for (const way of ['INPUT','OUTPUT']) nt.interface.new_socket('Geometry',{in_out:way,socket_type:'NodeSocketGeometry'});
+  const node = name => nt.nodes.new(name);
+  const wire = (socket, value) => {
+    if (typeof value === 'number') socket.default_value = value;
+    else nt.links.new(value,socket);
+  };
+  const scalar = (op,a,b) => {
+    const m = node('ShaderNodeMath');
+    m.operation = op;
+    wire(m.inputs[0],a);
+    if (b !== undefined) wire(m.inputs[1],b);
+    return m.outputs[0];
+  };
+  const vector = (op,a,b) => {
+    const m = node('ShaderNodeVectorMath');
+    m.operation = op;
+    wire(m.inputs[0],a);
+    wire(op==='SCALE' ? m.inputs.get('Scale') : m.inputs[1],b);
+    return m.outputs[0];
+  };
+  const table = node('NodeGroupInput').outputs.get('Geometry');
+  const index = node('GeometryNodeInputIndex').outputs.get('Index');
+  const position = node('GeometryNodeInputPosition').outputs.get('Position');
+  const flag = node('GeometryNodeInputNamedAttribute');
+  flag.data_type = 'FLOAT';
+  flag.inputs.get('Name').default_value = 'in_play';
+  const sample = (type,row,value) => {
+    const s = node('GeometryNodeSampleIndex');
+    s.data_type = type;
+    s.domain = 'POINT';
+    wire(s.inputs.get('Geometry'),table);
+    wire(s.inputs.get('Value'),value);
+    wire(s.inputs.get('Index'),scalar('ADD',scalar('MULTIPLY',row,n),index));
+    return s.outputs.get('Value');
+  };
+  const frame = scalar('SUBTRACT',node('GeometryNodeInputSceneTime').outputs.get('Frame'),start);
+  const lower = scalar('FLOOR',frame);
+  const a = sample('FLOAT_VECTOR',lower,position);
+  const b = sample('FLOAT_VECTOR',scalar('ADD',lower,1),position);
+  const p = vector('ADD',a,vector('SCALE',vector('SUBTRACT',b,a),scalar('FRACT',frame)));
+  const active = sample('FLOAT',scalar('ROUND',frame),flag.outputs.get('Attribute'));
+  const row = node('GeometryNodeMeshLine');
+  row.inputs.get('Count').default_value = n;
+  const set = node('GeometryNodeSetPosition');
+  wire(set.inputs.get('Geometry'),row.outputs.get('Mesh'));
+  wire(set.inputs.get('Position'),p);
+  const src = node('GeometryNodeObjectInfo');
+  src.transform_space = 'ORIGINAL';
+  src.inputs.get('Object').default_value = prototype;
+  const shade = node('GeometryNodeSetMaterial');
+  shade.name = 'FuelSurface';
+  wire(shade.inputs.get('Geometry'),src.outputs.get('Geometry'));
+  shade.inputs.get('Material').default_value = mat;
+  const instances = node('GeometryNodeInstanceOnPoints');
+  wire(instances.inputs.get('Points'),set.outputs.get('Geometry'));
+  wire(instances.inputs.get('Selection'),active);
+  wire(instances.inputs.get('Instance'),shade.outputs.get('Geometry'));
+  instances.inputs.get('Scale').default_value = [fb.r,fb.r,fb.r];
+  wire(node('NodeGroupOutput').inputs.get('Geometry'),instances.outputs.get('Instances'));
+  ob.modifiers.new('Per frame','NODES').node_group = nt;
+}
+
+// Cache exactly the imported and joined field. Keep the event lights,
+// crowd, cameras, newly drawn marker images and animation out of the
+// template. Fail closed on changes affecting the CAD or its materials.
+async function preparedField() {
+  if (!JOB.cad || !P.cad || P.cad_probe || !P.cad_join || (P.save_field && P.field_template)) {
+    throw new Error('Choose one field cache mode with a joined CAD job');
+  }
+  const surfaces = {};
+  for (const [,name] of [...(JOB.cad.rules ?? []),...(JOB.cad.recolor ?? [])]) {
+    if (name == null) continue;
+    for (const alliance of ['red','blue']) {
+      const key = name.replace('{al}',alliance);
+      if (!JOB.materials[key]) throw new Error('Missing CAD material ' + key);
+      surfaces[key] = JOB.materials[key];
+    }
+  }
+  const stamp = JSON.stringify([1,JOB.cad,LOOK.clear_ids,LOOK.acrylic,P.cad_split,P.cad_twin,surfaces]);
+  const t = now();
+  if (P.field_template) {
+    await ba.session.open({path:P.field_template});
+    const s = C.scene;
+    if (!s.keys().includes('field_stamp') || s['field_stamp'] !== stamp ||
+        !D.objects.get('cad_field') || D.objects.get('cam')) throw new Error('Mismatched field template');
+    const info = JSON.parse(s['field_detail']);
+    if (info.triangles && D.objects.get('cad_field').data.polygons.length !== info.triangles) {
+      throw new Error('Incomplete field template');
+    }
+    return {surfaces,info:{...info,template:P.field_template,original_s:info.total_s,total_s:(now()-t)/1000}};
+  }
+  const mats = {};
+  for (const [n,v] of Object.entries(surfaces)) mats[n] = makeMaterial(n,v);
+  const info = importCad(JOB.cad, C.scene.collection, mats);
+  if (!D.objects.get('cad_field')) throw new Error('Can only save a joined field');
+  C.scene['field_stamp'] = stamp;
+  C.scene['field_detail'] = JSON.stringify(info);
+  await ba.session.save({path:`${P.job_dir}/field.template.blend`});
+  info.save_s = (now()-t)/1000-info.total_s;
+  return {surfaces,info};
+}
+
+function build(field = null) {
   const scene = C.scene, col = scene.collection;
   const MATS = {};
-  for (const [n, s] of Object.entries(JOB.materials)) MATS[n] = makeMaterial(n, s);
+  for (const [n, s] of Object.entries(JOB.materials)) {
+    MATS[n] = (field?.surfaces[n] && D.materials.get(n)) || makeMaterial(n, s);
+  }
   for (const [n, c] of Object.entries(JOB.id_colors)) flatMaterial('id_' + n, c);
   flatMaterial('id_none', [0, 0, 0]);
 
@@ -389,6 +685,8 @@ function build() {
     ob['role'] = role;
     ob['idkey'] = idkey || 'none';
     ob['mat'] = mat.name;
+    if (LOOK.clear_ids && (role === 'field' || role === 'robot') &&
+        (JOB.materials[mat.name]?.alpha ?? 1) < .999) ob['through'] = 1;
     count++;
   }
   function place(ob, loc, yaw, scale, parent) {
@@ -428,10 +726,24 @@ function build() {
     const ob = D.objects.new(name, m);
     col.objects.link(ob);
     if (parent) ob.parent = parent;
-    register(ob, role, idkey, MATS[mat]);
+    if (opts.mats) {
+      if (opts.fmat.length !== faces.length) throw new Error('Mismatched mesh surfaces: ' + name);
+      for (let i = 1; i < opts.mats.length; ++i) m.materials.append(null);
+      m.polygons.foreach_set('material_index',opts.fmat);
+      opts.mats.forEach((n,i) => {
+        const slot = ob.material_slots[i];
+        slot.link = 'OBJECT';
+        slot.material = MATS[n];
+      });
+      ob['role'] = role;
+      ob['idkey'] = idkey ?? 'none';
+      ob['mats'] = JSON.stringify(opts.mats);
+      count++;
+    } else register(ob, role, idkey, MATS[mat]);
     // opts.camera_only: seen by cameras but by no other ray, so it neither lights nor shades the rest (the hall
     // around the field, which only the bottom views look at)
     if (opts.views_only) ob['views_only'] = 1;     // drawn only in the job's other views (hidden while the field view renders)
+    if (opts.through) ob['through'] = 1;
     if (opts.camera_only) for (const k of ['visible_diffuse', 'visible_glossy', 'visible_transmission', 'visible_volume_scatter', 'visible_shadow']) attempt('camera_only ' + k, () => { ob[k] = false; });
     if (opts.instance) {
       const twin = D.objects.new(name + '_twin', m);
@@ -460,7 +772,14 @@ function build() {
     return ob;
   }
 
-  const cadInfo = JOB.cad && P.cad ? importCad(JOB.cad, col, MATS) : null;
+  const fb = JOB.floor_balls;
+  let packedFuel = null;
+  if (P.fuel_instances) {
+    const source = addBall('fuel_source', [0,0,-500], 1, fb.mat, 'ball');
+    packedFuel = fuelInstances(col,source,register,MATS[fb.mat]);
+    scene['fuel_instances'] = 1;
+  }
+  const cadInfo = field ? field.info : (JOB.cad && P.cad ? importCad(JOB.cad, col, MATS) : null);
   for (const s of JOB.static) {
     if (s.kind === 'box') addBox(s.name, s.loc, s.size, s.yaw ?? 0.0, s.mat, s.role);
     else if (s.kind === 'quad') addQuad(s.name, s.corners, s.image ? imageMaterial(s.name, `${P.job_dir}/tags/${s.image}`) : MATS[s.mat], s.role, s.idkey);
@@ -468,22 +787,30 @@ function build() {
     else if (s.kind === 'ball') addBall(s.name, s.loc, s.r, s.mat, s.role, 'none');
     else if (s.kind === 'text') addText(s.name, s.body, s.height, s.matrix, s.mat, s.role, null, null);
   }
-  const fb = JOB.floor_balls;
-  fb.points.forEach((p, i) => addBall(`fuel_${i}`, p, fb.r, fb.mat, 'ball'));
+  if (!packedFuel) fb.points.forEach((p, i) => addBall(`fuel_${i}`, p, fb.r, fb.mat, 'ball'));
   const DYN = {};
   for (const r of JOB.robots) {
     const root = D.objects.new(r.name, null);
     col.objects.link(root);
     DYN[r.name] = root;
+    const joints = {};
+    for (const j of r.joints ?? []) {
+      const name = r.name + '_' + j.name;
+      const ob = D.objects.new(name, null);
+      place(ob, j.loc, 0, [1,1,1], root);
+      DYN[name] = joints[j.name] = ob;
+    }
     r.parts.forEach((p, i) => {
       const nm = `${r.name}_${i}`;
-      if (p.kind === 'box') addBox(nm, p.loc, p.size, 0.0, p.mat, 'robot', r.name, root);
-      else if (p.kind === 'ball') addBall(nm, p.loc, p.r, p.mat, 'robot', r.name, root);
-      else if (p.kind === 'text') addText(nm, p.body, p.height, p.matrix, p.mat, 'robot', r.name, root, p.bold);
-      else if (p.kind === 'mesh') addMesh(nm, p.verts, p.faces, p.mat, 'robot', r.name, root, {smooth: p.smooth});
+      const parent = p.joint ? joints[p.joint] : root;
+      if (!parent) throw new Error('Missing joint on ' + nm);
+      if (p.kind === 'box') addBox(nm, p.loc, p.size, 0.0, p.mat, 'robot', r.name, parent);
+      else if (p.kind === 'ball') addBall(nm, p.loc, p.r, p.mat, 'robot', r.name, parent);
+      else if (p.kind === 'text') addText(nm, p.body, p.height, p.matrix, p.mat, 'robot', r.name, parent, p.bold);
+      else if (p.kind === 'mesh') addMesh(nm, p.verts, p.faces, p.mat, 'robot', r.name, parent, p);
     });
   }
-  for (const b of JOB.flight_balls) DYN[b.name] = addBall(b.name, [0, 0, -5], b.r, b.mat, 'ball');
+  if (!packedFuel) for (const b of JOB.flight_balls) DYN[b.name] = addBall(b.name, [0, 0, -5], b.r, b.mat, 'ball');
   // people's moving pieces (job.movers): a mesh with several surfaces and its own place and turn at chosen frames,
   // straight lines between them. Each has a second user far below the floor, as addMesh's instance does, so Cycles
   // keeps one search structure per piece and only moves it. In the mask pass they are black, like the still venue.
@@ -505,9 +832,11 @@ function build() {
       return ob;
     };
     const ob = mk(mv.name);
-    const twin = mk(mv.name + '_twin');
-    twin.location = [0, 0, -500];
-    twin.scale = [0.0001, 0.0001, 0.0001];
+    if (!P.single_movers) {
+      const twin = mk(mv.name + '_twin');
+      twin.location = [0, 0, -500];
+      twin.scale = [0.0001, 0.0001, 0.0001];
+    }
     ob.rotation_mode = 'QUATERNION';
     ob.location = mv.loc[0];
     ob.rotation_quaternion = mv.quat[0];
@@ -543,7 +872,7 @@ function build() {
   // floor fuel that moves: keys [frame, x, y] written in bulk (a key on every frame of motion, so curve shape is moot);
   // jobs built with the fuel on the bumps (job.fuel_floor "bumps") key the height too: [frame, x, y, z]
   let movers = 0;
-  for (const [i, ks] of Object.entries(fb.tracks ?? {})) {
+  for (const [i, ks] of Object.entries(packedFuel ? {} : (fb.tracks ?? {}))) {
     const ob = D.objects.get(`fuel_${i}`);
     ob.animation_data_create();
     const act = D.actions.new(`fuel_${i}_a`);
@@ -562,10 +891,13 @@ function build() {
   JOB.lights.forEach((l, i) => {
     const ld = D.lights.new(`light_${i}`, 'AREA');
     ld.size = l.size;
+    if (l.size_y) { ld.shape = 'RECTANGLE'; ld.size_y = l.size_y; }
+    if (l.spread) ld.spread = l.spread;
     ld.energy = l.power;
     ld.color = l.color;
     const lo = D.objects.new(`light_${i}`, ld);
     lo.location = l.loc;
+    if (l.angles) lo.rotation_euler = l.angles;
     col.objects.link(lo);
   });
   const world = D.worlds.new('world');
@@ -587,6 +919,7 @@ function build() {
   // instead of one keyframe_insert per key and then one interpolation write per key point: the same curves, but the
   // per-key calls were most of a whole match's build (about 1.1 million keys)
   for (const [name, ks] of (P.bulk_keys ? Object.entries(JOB.keys) : [])) {
+    if (packedFuel && name.startsWith('flight_')) continue;
     const ob = DYN[name];
     ob.rotation_mode = 'XYZ';
     const byFrame = new Map();                 // keyframe_insert keeps one key a frame, the last written
@@ -612,12 +945,16 @@ function build() {
       fc.update();
     };
     for (let ax = 0; ax < 3; ax++) curve('location', ax, r => r[1 + ax]);
-    curve('rotation_euler', 0, r => r[6] ?? 0.0);
-    curve('rotation_euler', 1, r => r[5] ?? 0.0);
-    curve('rotation_euler', 2, r => r[4]);
+    if (!JOB.compact_flight || !name.startsWith('flight_') ||
+        rows.some(r => r[4] || r[5] || r[6])) {
+      curve('rotation_euler', 0, r => r[6] ?? 0.0);
+      curve('rotation_euler', 1, r => r[5] ?? 0.0);
+      curve('rotation_euler', 2, r => r[4]);
+    }
     nkeys += n;
   }
   for (const [name, ks] of (P.bulk_keys ? [] : Object.entries(JOB.keys))) {
+    if (packedFuel && name.startsWith('flight_')) continue;
     const ob = DYN[name];
     ob.rotation_mode = 'XYZ';
     for (const [bf, x, y, z, yaw, ry, rx] of ks) {      // robots also carry tilt: about y, then about x
@@ -686,6 +1023,7 @@ function build() {
   scene.frame_end = Math.max(...JOB.blender_frames) + 1;
   const out = {objects: count, keys: nkeys, moving_fuel: movers, people: {pieces: (JOB.movers ?? []).length, keys: moverKeys}, cad: cadInfo};
   if (P.build_times) out.keys_s = keysS;     // build_times (false): also record how long the keys took
+  if (packedFuel) out.fuel_instances = packedFuel;
   return out;
 }
 
@@ -698,40 +1036,108 @@ if (P.open) {
     if (cu) TEXT[name] = cu; else notes.push(`open: no text curve ${name}; its digits will not change`);
   }
 } else {
-  await ba.session.reset({width: RES[0], height: RES[1], fps: Math.round(JOB.fps)});
-  built = build();
-  if (P.save) await ba.session.save({path: `${P.job_dir}/scene.blend`});
+  if (!P.field_template) await ba.session.reset({width: RES[0], height: RES[1], fps: Math.round(JOB.fps)});
+  const field = (P.save_field || P.field_template) ? await preparedField() : null;
+  built = build(field);
+  if (P.save && !P.cache_visibility) await ba.session.save({path: `${P.job_dir}/scene.blend`});
 }
-const build_s = (now() - T0) / 1000;
+let build_s = (now() - T0) / 1000;
 
 // ------------------------------------------------------------------------------------------------ render
 const scene = C.scene, r = scene.render;
+const rasterPx = RES.map(v => Math.floor(v*P.percentage/100));
+const borderPx = P.border_px ?? (JOB.border_plan?.percentage === P.percentage ? JOB.border_plan.border_px : null);
+if (borderPx) {
+  const [x,y,u,v] = borderPx, [w,h] = rasterPx;
+  if (P.lens !== 'pinhole' || !borderPx.every(Number.isInteger) ||
+      !(0 <= x && x < u && u <= w && 0 <= y && y < v && v <= h)) throw new Error('Invalid pinhole border');
+  // Blender works up from the bottom and floors the window units.
+  // A fractional guard keeps exact integer edges clear of roundoff.
+  const edge = (i,n) => i === 0 ? 0.0 : Math.min(1,(i+.125)/n);
+  r.use_crop_to_border = true;
+  r.border_min_x = edge(x,w);
+  r.border_max_x = edge(u,w);
+  r.border_min_y = edge(h-v,h);
+  r.border_max_y = edge(h-y,h);
+  r.use_border = true;
+}
+let checkedDevice = null;
+if (P.require_optix) {
+  const pref = C.preferences.addons.get('cycles').preferences;
+  checkedDevice = {backend: pref.compute_device_type, devices: Array.from(pref.devices).map(d => [d.name, d.type, d.use])};
+  const selected = checkedDevice.devices.filter(d => d[2]);
+  if (P.engine !== 'CYCLES' || P.device !== 'GPU' || checkedDevice.backend !== 'OPTIX' ||
+      !selected.some(d => d[1] === 'OPTIX') || selected.some(d => d[1] === 'CPU')) {
+    throw new Error('OptiX required: ' + JSON.stringify(checkedDevice));
+  }
+}
 const OBJS = Array.from(D.objects).filter(o => o.keys().includes('role'));
 const CADOBJS = OBJS.filter(o => o.keys().includes('mats')).map(o => [o, JSON.parse(o['mats'])]);   // several slots each
 const SINGLE = OBJS.filter(o => !o.keys().includes('mats'));
 const LIGHTS = Array.from(D.objects).filter(o => o.type === 'LIGHT');
 const bgNode = scene.world.node_tree.nodes.get('Background');
 const composite = P.mode === 'composite';
+const visSaved = P.open && scene.keys().includes('visibility_count');
+if (visSaved && (scene['visibility_length'] !== JOB.blender_frames.length ||
+    !!scene['visibility_tick'] !== !!P.vis_tick)) throw new Error('Incompatible saved visibility');
 const VISIBLE = {};
-for (const [n, v] of Object.entries(JOB.visible)) VISIBLE[n] = new Set(v);
-const FLIGHT = JOB.flight_balls.map(b => D.objects.get(b.name));
+if (!visSaved) for (const [n, v] of Object.entries(JOB.visible)) VISIBLE[n] = new Set(v);
+const hasFuelInstances = scene.keys().includes('fuel_instances');
+const FLIGHT = visSaved || hasFuelInstances ? [] : JOB.flight_balls.map(b => D.objects.get(b.name));
+// Onboard balls and elastic covers belong to the robot in the ID pass.
+// Use the same visibility changes for single frames and for keyed runs.
+for (const r of JOB.robots) if (r.load && !visSaved) {
+  if (r.load.length !== JOB.blender_frames.length) throw new Error('Incomplete load history: ' + r.name);
+  r.parts.forEach((p, j) => {
+    if (p.load_from === undefined) return;
+    const nm = r.name + '_' + j;
+    const ob = D.objects.get(nm);
+    if (!ob) throw new Error('Missing part ' + nm);
+    FLIGHT.push(ob);
+    VISIBLE[nm] = new Set(JOB.blender_frames.filter((bf, i) =>
+      r.load[i] >= p.load_from && (p.load_until === undefined || r.load[i] < p.load_until)));
+  });
+}
+const THROUGH = OBJS.filter(o => o.keys().includes('through') && o['through']);
 // floor fuel a robot drove over is gone from that frame on: floor_balls.gone_at[i] is a blender frame or null
-const GONE = (JOB.floor_balls.gone_at ?? []).map((g, i) => [g, D.objects.get(`fuel_${i}`)]).filter(e => e[0] !== null);
+const GONE = hasFuelInstances || visSaved ? [] : (JOB.floor_balls.gone_at ?? []).map((g, i) => [g, D.objects.get(`fuel_${i}`)]).filter(e => e[0] !== null);
+// Glowing ink, robot lamps, phones and spectator props need to show
+// to the camera. Test omitting them from direct light sampling. Keep
+// the field lamps, active hub shaders and all physical lights.
+const unsampled = [];
+if (P.decorative_only) {
+  for (const [name, spec] of Object.entries(JOB.materials)) {
+    if (!spec.emission || !/^(hall_|far_|lamp_|led_|sleeve_|vinyl$|newsprint$|powder$|perforated$|laser$|rsl$|handheld_|screen|timer_led|bumper_number|red_led|blue_led|red_stack|blue_stack)/.test(name)) continue;
+    const mat = D.materials.get(name);
+    if (!mat) continue;
+    mat.cycles.emission_sampling = 'NONE';
+    if (mat.cycles.emission_sampling !== 'NONE') throw new Error('Emission setting failed on ' + name);
+    unsampled.push(name);
+  }
+  if (!unsampled.length) throw new Error('No decorative emitters found');
+}
 
 function setPass(idPass) {
+  if (hasFuelInstances) {
+    for (const nt of Array.from(D.node_groups).filter(g => g.name.startsWith('FuelSamples_'))) {
+      const shade = nt.nodes.get('FuelSurface');
+      shade.inputs.get('Material').default_value = D.materials.get(idPass ? 'id_ball' : JOB.floor_balls.mat);
+    }
+  }
+  for (const ob of THROUGH) ob.hide_render = idPass && !(P.solid_glass && ob['role'] === 'field');
   r.film_transparent = composite && !idPass;
   r.image_settings.color_mode = r.film_transparent ? 'RGBA' : 'RGB';
   r.use_motion_blur = P.blur && !idPass;
   scene.view_settings.view_transform = idPass ? 'Raw' : 'Standard';   // id colours must come out as written
-  scene.view_settings.exposure = idPass ? 0 : P.exposure;
+  scene.view_settings.exposure = idPass ? 0 : FIELD_EV;
   for (const ob of SINGLE) {
     ob.material_slots[0].material = D.materials.get(idPass ? 'id_' + ob['idkey'] : ob['mat']);
     ob.is_holdout = composite && !idPass && (ob['role'] === 'field' || ob['role'] === 'venue');
   }
   for (const [ob, mats] of CADOBJS) {
-    const none = D.materials.get('id_none');
-    mats.forEach((n, i) => { ob.material_slots[i].material = idPass ? none : (n ? D.materials.get(n) : null); });
-    ob.is_holdout = composite && !idPass;
+    const id = D.materials.get('id_' + ob['idkey']);
+    mats.forEach((n, i) => { ob.material_slots[i].material = idPass ? id : (n ? D.materials.get(n) : null); });
+    ob.is_holdout = composite && !idPass && ob['role'] !== 'robot';
   }
   bgNode.inputs.get('Strength').default_value = idPass ? 0.0 : JOB.world.strength;
   for (const o of LIGHTS) o.hide_render = idPass;
@@ -828,10 +1234,11 @@ function applyFrame(i, idPass) {
   return lit;
 }
 const HUB_DARK = {};
-let KEYED = false;
+let KEYED = !!visSaved;
 // For an animation render nothing can be set by script between frames, so what appears and disappears is keyed:
 // balls in flight (seen only while flying) and floor fuel a robot drove over (gone from then on).
 function keyVisibility() {
+  if (KEYED) return scene['visibility_count'];
   let n = 0;
   const first = frames[0];
   for (const ob of FLIGHT) {
@@ -867,6 +1274,16 @@ function keyVisibility() {
   }
   KEYED = true;
   return n;
+}
+if (!P.open && P.cache_visibility) {
+  const t = now();
+  scene['visibility_count'] = keyVisibility();
+  scene['visibility_length'] = frames.length;
+  scene['visibility_tick'] = P.vis_tick ? 1 : 0;
+  scene.frame_set(frames[0]);
+  built.visibility_s = (now() - t) / 1000;
+  if (P.save) await ba.session.save({path: `${P.job_dir}/scene.blend`});
+  build_s = (now() - T0) / 1000;
 }
 // What a script still has to set by hand at a frame: the timer's digits and which hubs are lit.
 function stateOf(i) {
@@ -909,11 +1326,25 @@ async function renderOne(i, kind) {
 const VIEWS = (P.views === false || P.engine !== 'CYCLES') ? [] : (JOB.views ?? []).filter(v => D.objects.get('cam_' + v.name));
 const VIEW_PCT = P.view_percentage ?? P.percentage;
 // What only those views show (the hall beyond the field camera's picture) stays hidden for the field view's passes.
+// Shutter duration in frame intervals. Keep the samples centred on the
+// same instant as the ID image. Each end camera has its own exposure time.
+const fieldShutter = P.shutter ?? LOOK.shutter;
+function checkedShutter(value) {
+  if (!(Number.isFinite(value) && value > 0 && value <= 1)) throw new Error('Shutter must be in (0,1] frames');
+  return value;
+}
+if (fieldShutter != null) r.motion_blur_shutter = checkedShutter(fieldShutter);
+const viewShutter = v => P.view_shutter?.[v.name] ?? LOOK.view_shutter?.[v.name];
 const HALL = Array.from(D.objects).filter(o => o['views_only']);
 for (const o of HALL) o.hide_render = true;
 function setView(v) {                       // call after setPass; returns the function that puts the field camera back
+  if (borderPx) r.use_border = false;
   const keep = [scene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, r.pixel_aspect_x, r.pixel_aspect_y];
   scene.camera = D.objects.get('cam_' + v.name);
+  scene.view_settings.exposure = P.view_ev?.[v.name] ?? LOOK.view_exposure?.[v.name] ?? FIELD_EV;
+  const keepShutter = r.motion_blur_shutter;
+  const shutter = viewShutter(v);
+  if (shutter != null) r.motion_blur_shutter = checkedShutter(shutter);
   r.resolution_x = v.lens.render_size[0];
   r.resolution_y = v.lens.render_size[1];
   r.resolution_percentage = VIEW_PCT;
@@ -925,7 +1356,10 @@ function setView(v) {                       // call after setPass; returns the f
   const keepSamples = scene.cycles.samples;
   if (P.view_samples) scene.cycles.samples = P.view_samples;
   return () => {
+    if (borderPx) r.use_border = true;
     if (P.view_samples) scene.cycles.samples = keepSamples;
+    if (shutter != null) r.motion_blur_shutter = keepShutter;
+    scene.view_settings.exposure = FIELD_EV;
     [scene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, r.pixel_aspect_x, r.pixel_aspect_y] = keep;
     for (const o of HALL) o.hide_render = true;
   };
@@ -1070,13 +1504,24 @@ if (P.order === 'sequence') {
   if (P.engine !== 'CYCLES') throw new Error("order 'sequence' is for Cycles");
   P.direct = true;
   P.persistent = P.seq_persistent ?? true;   // seq_persistent (true): false lets Cycles load the scene afresh each frame
+  const setupTime = now();
   const keys = keyVisibility();
+  const visTime = (now()-setupTime)/1000;
   const runs = [];
   for (const i of todo) {
     const last = runs[runs.length - 1];
     const sig = stateOf(i);
     if (last && last.sig === sig && frames[i] === frames[last.items[last.items.length - 1]] + 1 && last.items.length < (P.run_frames ?? 1000)) last.items.push(i);
     else runs.push({sig, items: [i]});
+  }
+  // The ID pass can only join adjacent frames. The changing timer and
+  // hub colours are on black geometry in that pass. Leave cuts elsewhere.
+  const idRuns = [];
+  if (P.group_id) for (const i of todo) {
+    const last = idRuns[idRuns.length-1];
+    if (last && frames[i] === frames[last.items[last.items.length-1]] + 1 &&
+        last.items.length < (P.run_frames ?? 1000)) last.items.push(i);
+    else idRuns.push({items:[i]});
   }
   const keep = [scene.frame_start, scene.frame_end, r.filepath];
   // One run of frames as one animation render. Baku 0.5 lets a script call Blender's own operator, which writes
@@ -1086,6 +1531,10 @@ if (P.order === 'sequence') {
   let seqVia = P.seq_via ?? 'auto';
   const seqDevices = new Set();
   const renderRun = async (name, a, b) => {
+    if (checkedDevice && name !== 'id') {
+      if (r.engine !== 'CYCLES' || scene.cycles.device !== 'GPU') throw new Error('Expected Cycles GPU for ' + name);
+      checkedDevice.render = scene.cycles.device;
+    }
     if (seqVia !== 'baku') {
       r.filepath = `${OUT}/${name}_b#####`;                       // named by Blender frame; finish.py renames to the index
       try { bpy.ops.render.render({animation: true}); return; }
@@ -1103,7 +1552,7 @@ if (P.order === 'sequence') {
   for (const kind of kinds) {
     const idPass = kind === 'id';
     setPass(idPass);
-    for (const run of runs) {
+    for (const run of (idPass && P.group_id ? idRuns : runs)) {
       const lit = applyFrame(run.items[0], idPass);
       scene.frame_start = frames[run.items[0]];
       scene.frame_end = frames[run.items[run.items.length - 1]];
@@ -1133,7 +1582,9 @@ if (P.order === 'sequence') {
   }
   [scene.frame_start, scene.frame_end, r.filepath] = keep;
   device = P.device;
-  seqInfo = {runs: runs.length, visibility_keys: keys, named_by: 'blender_frame', via: seqVia === 'baku' ? 'ba.render.sequence' : 'bpy.ops.render.render',
+  seqInfo = {runs: runs.length, id_runs: P.group_id ? idRuns.length : runs.length,
+             visibility_keys: keys, cached_visibility: !!visSaved, visibility_s: visTime,
+             named_by: 'blender_frame', via: seqVia === 'baku' ? 'ba.render.sequence' : 'bpy.ops.render.render',
              devices: [...seqDevices]};
 } else if (P.order === 'pass') {
   // every beauty picture, then every ID picture: surfaces are swapped once per run, not twice per frame, and the
@@ -1157,9 +1608,28 @@ setPass(false);
 
 const scale = P.percentage / 100;
 const info = {tag: TAG, engine: P.engine, device: device ?? P.device, samples: P.samples, lens: P.lens, mode: P.mode,
-              motion_blur: P.blur, denoise: P.denoise, exposure: P.exposure, resolution: [Math.round(RES[0] * scale), Math.round(RES[1] * scale)],
+              motion_blur: P.blur, denoise: P.denoise, exposure: FIELD_EV, resolution: [Math.round(RES[0] * scale), Math.round(RES[1] * scale)],
+              view_exposure: Object.fromEntries(VIEWS.map(v => [v.name,P.view_ev?.[v.name] ?? LOOK.view_exposure?.[v.name] ?? FIELD_EV])),
+              through_id: THROUGH.map(o => o.name), solid_glass: !!P.solid_glass,
               crop: P.lens === 'pinhole' ? null : lensPlan.crop, scale, blender: 'Baku 5.3', scene_build_s: Math.round(build_s * 100) / 100,
               built, sequence: seqInfo, order: P.order, views: VIEWS.map(v => v.name), view_scale: VIEW_PCT / 100, frames: times, total_s: Math.round(now() - T0) / 1000, notes};
+if (checkedDevice) info.compute = checkedDevice;
+if (fieldShutter != null || VIEWS.some(v => viewShutter(v) != null)) {
+  info.shutter = r.motion_blur_shutter;
+  info.view_shutter = Object.fromEntries(VIEWS.map(v => [v.name, viewShutter(v) ?? r.motion_blur_shutter]));
+}
+if (hasFuelInstances) info.fuel_instances = true;
+if (borderPx) {
+  info.border_px = borderPx;
+  info.raster_px = rasterPx;
+}
+if (P.require_optix) {
+  info.cycles_settings = {};
+  for (const k of ['denoiser','denoising_use_gpu','denoising_prefilter','max_bounces','diffuse_bounces',
+                   'glossy_bounces','transmission_bounces','transparent_max_bounces','volume_bounces',
+                   'caustics_reflective','caustics_refractive']) info.cycles_settings[k] = scene.cycles[k];
+  info.unsampled = unsampled;
+}
 fs.write(`render_${TAG}/timing.json`, JSON.stringify(info, null, 1));
 const mean = k => times.length ? Math.round(times.reduce((s, t) => s + t[k], 0) / times.length * 1000) / 1000 : null;
 return {out: OUT, frames: times.length, build_s: info.scene_build_s, built, device: info.device,

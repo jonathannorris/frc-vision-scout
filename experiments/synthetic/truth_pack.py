@@ -26,6 +26,8 @@ def main():
     ap.add_argument("--render", required=True)
     ap.add_argument("--out", default=None)
     ap.add_argument("--final", default="final", help="the finished folder's name in the render folder")
+    ap.add_argument("--precise", action="store_true",
+                    help="preserve full poses, projected bounds and loads for a continuous match")
     a = ap.parse_args()
     jd = Path(a.job)
     fd = jd / a.render / a.final
@@ -33,14 +35,26 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     t = json.loads((fd / "truth.json").read_text())
     frames = t["frames"]
+    if a.precise:
+        if not frames or any(f["source_frame"] != frames[0]["source_frame"]+i or
+                             f.get("video_frame",i) != i for i,f in enumerate(frames)):
+            ap.error("--precise requires continuous frames")
+        if any(f.get("job_index",i)!=i for i,f in enumerate(frames)):
+            ap.error("Supply the full match so that the copied scoring timeline agrees")
+        if (jd/"job.json").is_file():
+            expected = json.loads((jd/"job.json").read_bytes())["source_frames"]
+            if [f["source_frame"] for f in frames] != expected:
+                ap.error("Scoring and position coverage must match")
     slots: dict[str, dict] = {}
     for fr in frames:
         for r in fr["robots"]:
             s = slots.setdefault(r["slot"], dict(team=r["team"], alliance=r["alliance"], x=[], y=[], yaw=[], speed=[], visible_px=[], box_visible=[]))
-            s["x"].append(round(r["x"], 3))
-            s["y"].append(round(r["y"], 3))
-            s["yaw"].append(round(r["yaw"], 3))
-            s["speed"].append(round(r["speed"], 3))
+            for key in ("x","y","yaw","speed"):
+                s[key].append(r[key] if a.precise else round(r[key], 3))
+            if a.precise:
+                for key in ("z","pitch","roll","box_amodal","bumper_uv","held_fuel","joint_xyz","joint_yaw"):
+                    if key in r:
+                        s.setdefault(key,[]).append(r[key])
             s["visible_px"].append(r.get("visible_px"))
             s["box_visible"].append(r.get("box_visible"))
     pack = dict(match=t["match"], simulated=True, fps=t["fps"], frames=len(frames), first_source_frame=frames[0]["source_frame"],
@@ -49,6 +63,13 @@ def main():
                      "in m/s. visible_px is the robot's pixel count in the 1920 x 540 field view (0 = fully hidden); box_visible is "
                      "its visible box there [x0, y0, x1, y1]. The positions are exact: they are what was drawn.",
                 camera=t["camera"], robots=slots)
+    if a.precise:
+        for s in slots.values():
+            if any(len(v)!=len(frames) for v in s.values() if isinstance(v,list)):
+                raise ValueError(f"Incomplete truth for team {s['team']}")
+        pack["note"] += (" No rounding. z, pitch, roll, joint_xyz and joint_yaw use metres and radians. "
+                         "box_visible is half-open. box_amodal is a floating-point projected envelope. "
+                         "The visible raster is evaluated at shutter centre. held_fuel is a count.")
     bar_clock = (t.get("render") or {}).get("bar_clock")        # finish.py --fill-clock: what the bar's clock shows
     if bar_clock is not None:
         pack["bar_clock"] = bar_clock

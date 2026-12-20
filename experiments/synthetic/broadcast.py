@@ -7,8 +7,9 @@ the pipeline's read of the real match's bars (timer, scores, fuel counts and tar
 arrows), each value holding from its source frame until the next. Where the job has no read, only the timer is drawn,
 from the match's events.
 
-Drawn here in a system font: no logo, avatar or artwork of FIRST's, a sponsor's or a team's is used. The two logo
-boxes carry plain words, the team boxes plain numbers.
+Drawn here in a system font. By default the two logo boxes carry plain words,
+the team boxes plain numbers. The optional local Ontario marks supplied by
+finish.py add small fixed graphics to the bar after checking the lineup.
 
 Other broadcasts lay the frame out differently. LAYOUTS (at the end) holds one record per measured layout: where the
 field view, the bottom views, the bar and the fixed graphics sit, the bar's side and style, the fixed graphics'
@@ -238,10 +239,69 @@ def bars(job: dict, s: dict) -> Image.Image:
         _arrow(d, 302, 968, 346, 1011, right=False)
     if s["blue_arrow"]:
         _arrow(d, 1573, 968, 1617, 1011, right=True)
+    if job.get("bar_marks"):
+        d.rectangle([450,960,779,967],fill=RED)
+        d.rectangle([1140,960,1469,967],fill=BLUE)
+        for where,icon in job["bar_marks"]:
+            img.paste(icon,where)
     return img
 
 
 _CACHE: dict = {}
+
+
+def _patches(rgba):
+    """Precompute the same float32 alpha blend on non-empty screen tiles.
+
+    Merge horizontal spans across rows. A thin border otherwise turns
+    the whole lower half into work. No content or antialiasing threshold.
+    """
+    stride = 24
+    spans = {}
+    regions = []
+    for y in range(0,len(rgba),stride):
+        active = np.any(rgba[y:y+stride,:,3],axis=0)
+        ends = np.flatnonzero(np.diff(active,prepend=False,append=False))
+        for left,right in ends.reshape(-1,2):
+            pair = (left,right)
+            last = spans.get(pair)
+            if last and last[1]==y:
+                last[1] += stride
+            else:
+                spans[pair] = [y,y+stride,left,right]
+                regions.append(spans[pair])
+    out = []
+    for y,v,x,u in regions:
+        part = rgba[y:v,x:u]
+        rgb = part[:,:,2::-1].astype(np.float32)
+        alpha = part[:,:,3:4].astype(np.float32)/255
+        out.append((y,v,x,u,1-alpha,rgb*alpha))
+    return out
+
+
+def _over(out, parts):
+    for y,v,x,u,behind,front in parts:
+        part = out[y:v,x:u]
+        if np.any(behind):
+            part[:] = np.clip(part.astype(np.float32)*behind+front,0,255)
+        else:
+            part[:] = front
+    return out
+
+
+def _apply(out, key, job, state):
+    compact = job.get("compact_bars",False)
+    key = (key,compact)
+    if key not in _CACHE:
+        if len(_CACHE) > 16:
+            _CACHE.clear()
+        rgba = np.asarray(bars(job,state))
+        _CACHE[key] = _patches(rgba) if compact else (
+            rgba[:,:,2::-1].astype(np.float32),rgba[:,:,3:4].astype(np.float32)/255)
+    if compact:
+        return _over(out,_CACHE[key])
+    bgr, al = _CACHE[key]
+    return np.clip(out.astype(np.float32)*(1-al)+bgr*al,0,255).astype(np.uint8)
 
 
 def compose(field: np.ndarray, views: dict, job: dict, frame: int) -> np.ndarray:
@@ -260,13 +320,7 @@ def compose(field: np.ndarray, views: dict, job: dict, frame: int) -> np.ndarray
         out[y:y + h, x:x + w] = img[:h, :w]
     s = state(job, frame)
     key = (id(job), tuple(sorted(s.items(), key=lambda kv: kv[0])))
-    if key not in _CACHE:                            # the bars change about once a second: draw them once per change
-        if len(_CACHE) > 16:
-            _CACHE.clear()
-        rgba = np.asarray(bars(job, s))
-        _CACHE[key] = (rgba[:, :, 2::-1].astype(np.float32), rgba[:, :, 3:4].astype(np.float32) / 255)
-    bgr, al = _CACHE[key]
-    return np.clip(out.astype(np.float32) * (1 - al) + bgr * al, 0, 255).astype(np.uint8)
+    return _apply(out,key,job,s)
 
 
 def view_picture(raw: np.ndarray, v: dict, scale: float) -> np.ndarray:
@@ -460,10 +514,4 @@ def layout_compose(field: np.ndarray, views: dict, job: dict, frame: int, L: dic
         out[y:y + h, x:x + w] = img[:h, :w]
     s = state(job, frame)
     key = (id(job), job["layout"], tuple(sorted(s.items(), key=lambda kv: kv[0])))
-    if key not in _CACHE:
-        if len(_CACHE) > 16:
-            _CACHE.clear()
-        rgba = np.asarray(bars(job, s))
-        _CACHE[key] = (rgba[:, :, 2::-1].astype(np.float32), rgba[:, :, 3:4].astype(np.float32) / 255)
-    bgr, al = _CACHE[key]
-    return np.clip(out.astype(np.float32) * (1 - al) + bgr * al, 0, 255).astype(np.uint8)
+    return _apply(out,key,job,s)

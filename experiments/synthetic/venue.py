@@ -338,34 +338,109 @@ def drive_teams(bag, rng, shirts=None, teams=None):
                        motion=dict(kind="coach", axis=(0, 1), limits=(-0.45, 0.45)) if coach else "watch")
 
 
-def hall(rng):
+def trusses(bag, rng, ceiling, row):
+    """Long fluorescent strips and the separate black stage truss above the field."""
+    x0, x1, y0, y1, z = ceiling
+    bays = row.get('bays',np.arange(y0+5.,y1-1.,row.get('spacing',7.9)))
+    for y in bays:
+        for x in np.arange(x0+3., x1-1., row.get('pitch',3.1)):
+            if abs(x-CX) > row.get('half_span',float('inf')):
+                continue
+            if rng.random() < row.get('density',.81):
+                if row.get('lengthwise'):
+                    length = row.get('length',2.3)
+                    if row.get('drops'):
+                        # Suspended strips under the transverse beam. The
+                        # visible face has a short angled lower return.
+                        drop = row['drops']
+                        def strip(mat, dx, dy):
+                            bag.tube(mat,[(x,y+length*.5+dy,z-.31),
+                                          (x,y+dy,z-.41),(x,y-length*.12+dy,z-.41-drop)],
+                                     [(.044,dx)]*3,6)
+                        strip('hall_beam',.131,-.094)
+                        strip('hall_fixture',.089,0.)
+                    else:
+                        bag.box('hall_fixture', x, y, z-.64, .157, length, .067)
+                        bag.box('hall_beam', x, y, z-.57, .208,length+.19,.080)
+                else:
+                    bag.box('hall_fixture', x, y, z-.46, row.get('length',2.46), .18, .067)
+                    bag.box('hall_beam', x, y, z-.39, 2.5,.31,.08)
+        for x in np.arange(-18.,37.,4.2):
+            bag.tube('hall_beam',[(x,y-2,z-.85),(x+2.1,y-2,z-.14),(x+4.2,y-2,z-.85)],
+                     [.072]*3,5,(0.,1.,0.))
+    for x,y in row.get('floods',[]):
+        bag.box('hall_black',x,y,z-.83,1.52,.85,.18)
+        bag.box('hall_fixture',x,y,z-.87,1.2,.723,.054)
+    # The bright faces hang below the cross beams. They are visible only
+    # to the end cameras. Real area lights illuminate the field separately.
+    for x,y,h,radius in row.get('spots',[]):
+        bag.tube('hall_black',[(x,y,h+.09),(x,y,z-.08)],[.023,.023],5)
+        bag.box('hall_black',x,y,h+.045,.37,.42,.44)
+        bag.ball('hall_spot',[x,y+.15,h-.025],(radius,radius,radius*.69),9,5)
+    # An open web looks different from a painted beam across the lights.
+    for x in row.get('webs',[]):
+        for height in (z-1.35,z-.24):
+            bag.box('hall_beam',x,-12,height,.12,34.,.102)
+        for y in np.arange(-28.5,3.9,2.4):
+            bag.tube('hall_beam',[(x,y,z-1.32),(x,y+1.2,z-.19),(x,y+2.4,z-1.32)],
+                     [.047]*3,5,(1.,0.,0.))
+    for y in row.get('truss_y',[-7,12]):
+        for ddy, dz in [(-.31,.0),(.31,.0),(0,.48)]:
+            bag.box('hall_black',CX,y+ddy,z-2.25+dz,31.,.085,.079)
+        for x in np.arange(-6,23,1.25):
+            bag.tube('hall_black',[(x,y-.31,z-2.2),(x+.63,y,z-1.75),(x+1.25,y-.31,z-2.2)],
+                     [.041]*3,4,(0.,1.,0.))
+        for x in np.arange(-9.,27.,2.9):
+            bag.box('hall_black',x,y,z-2.79,.41,.43,.67)
+            bag.ball('hall_spot',[x,y+.07,z-2.82],(.162,.178,.113),9,5)
+            if rng.random()<.29:
+                bag.box('hall_black',x+.48,y,z-3.08,.49,.48,.85)
+    for x in (-3.,19.):
+        for y in np.arange(-16.,15.,7.3):
+            bag.ball('hall_spot',[x,y,z-2.75],.12,8,5)
+            bag.tube('hall_black',[(x,y,z-2.66),(x,y,z-.32)],[.043]*2,5)
+
+
+def hall(rng, layout=None):
     """What the bottom cameras see beyond the field camera's picture: the ceiling with its beams and rows of lights,
     walls, tiered seats with a dim crowd behind the far floor seats, a black drape with a blank banner beyond the
     red end. Laid out by eye from the championship's hub views, not measured. Drawn in those views only."""
     bag = Bag()
     X0, X1, Y0, Y1, ZC = -46.0, 64.0, -58.0, 30.0, 11.0
     bag.box("hall_ceiling", (X0 + X1) / 2, (Y0 + Y1) / 2, ZC, X1 - X0, Y1 - Y0, 0.2)
+    depth = (layout or {}).get("beam_depth", .9)
     for y in np.arange(Y0 + 4, Y1, 8.0):                                   # beams across the hall, lights hung under the bays
-        bag.box("hall_beam", (X0 + X1) / 2, y, ZC - 0.9, X1 - X0, 0.35, 0.9)
+        bag.box("hall_beam", (X0 + X1) / 2, y, ZC - depth, X1 - X0, 0.35, depth)
     for x in np.arange(X0 + 5, X1, 11.0):
         bag.box("hall_beam", x, (Y0 + Y1) / 2, ZC - 0.55, 0.30, Y1 - Y0, 0.55)
-    for y in np.arange(Y0 + 8, Y1 - 2, 8.0):
+    if layout:
+        trusses(bag, rng, (X0,X1,Y0,Y1,ZC), layout)
+    for y in (() if layout else np.arange(Y0 + 8, Y1 - 2, 8.0)):
         for x in np.arange(X0 + 2.5, X1 - 2, 5.5):
             if rng.random() < 0.9:
                 bag.box("hall_fixture", x + rng.normal(0, 0.05), y, ZC - 0.50, 0.35, 1.5, 0.08)
-    for i in range(16):                                                    # a few spotlights aimed at the field
+    for i in range(0 if layout else 16):                                     # a few spotlights aimed at the field
         bag.ball("hall_spot", [rng.uniform(-6, 24), rng.choice([-13.0, -6.0, 15.0]) + rng.normal(0, 0.3), ZC - 1.3], 0.16, 8, 5)
     for nm, cx, cy, sx, sy in (("far", (X0 + X1) / 2, Y0, X1 - X0, 0.3), ("near", (X0 + X1) / 2, Y1, X1 - X0, 0.3),
                                ("left", X0, (Y0 + Y1) / 2, 0.3, Y1 - Y0), ("right", X1, (Y0 + Y1) / 2, 0.3, Y1 - Y0)):
         bag.box("hall_wall", cx, cy, 0.0, sx, sy, ZC)
     # tiered seats behind the floor seats, and the wall above them
     crowd = Bag()
-    stands(crowd, rng, -30.0, 48.0, -20.5, 0.7, 14, fill=0.42, rise=0.42, run=0.85, seat="hall_riser", dim=True,
+    stands(crowd, rng, -30.0, 48.0, -20.5, 0.7, 14, fill=(layout or {}).get("fill",0.42), rise=0.42, run=0.85, seat="hall_riser", dim=True,
            crowd_shirts=("shirt_red", "shirt_orange", "shirt_blue", "shirt_black", "shirt_green"), riser="hall_riser")
     bag.box("hall_back", 9.0, -33.2, 0.0, 78.0, 0.3, ZC)
     # the black drape across the hall beyond the red end, with a blank banner hung in front of it (no logo is drawn)
     bag.box("hall_black", 27.0, -5.5, 0.0, 0.1, 28.0, 7.5)
     bag.box("hall_banner", 26.8, -5.0, 4.4, 0.03, 1.5, 2.0)
+    for x in (layout or {}).get("aisles",[]):
+        for off in (-.56,.56):
+            for j in range(13):
+                y,z = -20.5-j*.85, .72+j*.42
+                if j%3==0:
+                    bag.box("hall_beam",x+off,y,z,.054,.058,.91)
+                bag.tube("hall_beam",[(x+off,y,z+.91),(x+off,y-.85,z+1.33)],
+                         [.033,.033],5,(1.,0.,0.))
+        bag.box("hall_beam",x,-31.5,6.87,2.18,.072,.08)
     return bag.objects("hall", camera_only=True, views_only=True) + crowd.objects("hallcrowd", camera_only=True, views_only=True)
 
 
@@ -398,7 +473,99 @@ def stands(bag, rng, x0, x1, y_front, z0, rows, fill=0.6, rise=0.40, run=0.85, t
 
 
 # ------------------------------------------------------------------------------------------------ the two venues
-def arena(rng, tex_dir: Path, teams=None):
+def rail_cast(bag, rng, layout):
+    """Place rail-side roles, with optional team slot, height and walking range."""
+    x,y = layout["camera"]
+    camera_rig(bag, x, y, -np.pi/2)
+    bag.tube("tripod",[(x-.20,y+.32,1.25),(x-.20,y+.32,.41),(x-.14,y+.24,.16),
+                       (x+.15,y+.37,.03),(x+.66,y+.59,.03)],[.016]*5,5)
+    for p in layout["people"]:
+        lk = look(rng, shirt=p.get('shirt','shirt_black'), kind=p.get('kind','staff'),
+                  number=layout['numbers'].get(p.get('slot')), arms=p.get('arms','down'),
+                  pants=p.get('pants','pants_black'))
+        lk.update(p.get('dress',{}))
+        motion = p.get('motion','watch')
+        if 'pace' in p:
+            motion = dict(kind=p.get('motion','pacer'), axis=(1,0), limits=p['pace'])
+        person(bag, rng, p['x'], p['y'], np.radians(p.get('yaw',-90)), lk=lk, motion=motion)
+    # Irregular chair backs and cables below the scorers are visible through the boards.
+    for x in np.arange(2.,15.,.76):
+        bag.box("chair_dark", x, -2.78, .0, .037,.045,.76)
+        bag.box("chair_dark", x, -2.79, .74, .44,.044,.027)
+    for y in (-2.7,10.7):
+        for x in np.arange(.48,16.,1.6):
+            bag.box("device_grey", x,y,-.029,.012,2.32,.001)
+    for x in (3.8,12.6):
+        bag.box("device_dark",x,-3.16,.75,.56,.08,.42)
+        bag.box("screen",x,-3.108,.79,.49,.01,.33)
+    # Tread on the rubber cable protector.
+    for i,y in enumerate(np.arange(8.69,13.4,.102)):
+        for s in (-1,1):
+            bag.box("device_dark",8.68+s*.191,y,.006,.046,.071,.005)
+        if i%7==0:
+            bag.box('rubber_mat',8.68,y,.006,.37,.008,.007)
+    if layout.get('rail_trim'):
+        # Chair sockets, cases and coiled leads just outside the low clear rail.
+        for x in np.arange(1.,16.,1.21):
+            bag.box('device_dark',x,8.245,.039,.044,.036,.117)
+            bag.box('steel_rail',x,8.252,.071,.029,.023,.042)
+        for x in (1.95,5.17,10.68,14.96):
+            for j in range(3):
+                lead=[(x+u+.038*j,8.377+.071*np.sin(u*6.+j),.014+.009*j) for u in np.linspace(-.56,.56,18)]
+                bag.tube('rubber_mat',lead,[.008]*len(lead),5,(0.,0.,1.))
+        for x in np.arange(1.05,16.1,.598):
+            if 7.3 < x < 10.1:
+                continue
+            bag.tube('chair_white',[(x-.19,13.06,.83),(x-.19,13.06,.983),
+                                    (x,13.06,1.003),(x+.19,13.06,.983),(x+.19,13.06,.83)],
+                     [.021]*5,5,(0.,1.,0.))
+            for xx in (-.13,-.056,.056,.13):
+                bag.box('chair_white',x+xx,13.06,.836,.028,.029,.144)
+    if layout.get('rail_equipment'):
+        # The near guardrail carries a short receiver, two upright posts
+        # and two displays. These mask a small part of a passing bumper.
+        for s in (-1,1):
+            x = CX+s*1.15
+            bag.box('steel_rail',x,8.13,.442, .046,.056,.117)
+            bag.box('device_dark',x,8.152,.45, .08,.041,.035)
+            bag.box('cart_red',x,8.176,.464, .032,.029,.026)
+        bag.box('paper',CX,8.125,.431,2.37,.023,.082)
+        bag.box('steel_rail',CX,8.137,.427,2.49,.038,.021)
+        for x in (W*.025,12.33):
+            bag.box('device_dark',x,8.24,0,.032,.039,.67)
+            bag.box('device_grey',x,8.247,.606,.049,.064,.047)
+            bag.box('steel_rail',x,8.3,.021,.266,.313,.019)
+        for x in (FM.HX-.8,L-FM.HX+.8):
+            bag.box('screen',x,W+.381,1.029,.375,.003,.175)
+            bag.box('chair_dark',x,W+.384,1.056,.302,.002,.116)
+            for j in range(4):
+                bag.box('paper',x+.159-.039*j,W+.387,1.038,.017,.002,.005)
+        # A flight case, a crate of leads and brackets on the far side.
+        for x,y,length,c in ((15.41,-.59,.881,'cart_red'),(.91,-.636,.946,'cart_grey')):
+            bag.box(c,x,y,.09,length,.467,.475)
+            for h in (.086,.472,.552):
+                bag.box('steel_rail',x,y+.243,h,length+.016,.026,.018)
+            for s in (-1,1):
+                bag.box('steel_rail',x+s*length*.48,y+.247,.089,.022,.027,.467)
+                bag.box('device_dark',x+s*length*.375,y+.171,.006,.071,.075,.083)
+                bag.box('device_grey',x+s*.219,y+.252,.421,.037,.01,.077)
+        for xx in (7.62,8.11):
+            bag.box('steel_rail',xx,-1.18,.02,.022,.025,1.026)
+            bag.box('device_dark',xx,-1.156,.853,.078,.038,.103)
+        for h in (.112,.527,.961):
+            bag.box('steel_rail',7.868,-1.179,h,.502,.019,.022)
+        bag.box('cart_red',7.865,-1.223,.021,.395,.217,.36)
+        bag.box('device_grey',7.87,-1.223,.598,.401,.14,.283)
+        bag.box('screen',7.87,-1.15,.627,.366,.018,.208)
+        # Low seats in the two breaks in the crowd.
+        cast_rng = np.random.default_rng(layout.get('seed',1)+637)
+        for row in layout.get('seated',[]):
+            lk = look(cast_rng,shirt=row['shirt'],number=layout["numbers"].get(row.get('slot')))
+            lk.update(row.get('dress',{}))
+            seated(bag,cast_rng,row['x'],row['y'],-np.pi/2,lk,mat='chair_dark')
+
+
+def arena(rng, tex_dir: Path, teams=None, layout=None):
     """The Ontario championship's Technology division field, as its camera shows it."""
     bag = Bag()
     o = [FM.box("arena_floor", CX, CY - 2.0, -0.05, 90, 70, 0.02, "concrete", role=V)]
@@ -412,11 +579,14 @@ def arena(rng, tex_dir: Path, teams=None):
           FM.box("ramp", 8.68, 10.8, -0.03, 0.46, 5.4, 0.035, "ramp_orange", role=V),
           FM.box("ramp_tape_l", 10.02, 11.9, -0.03, 0.06, 3.0, 0.016, "tape_blue_floor", role=V),
           FM.box("ramp_tape_r", 7.40, 11.9, -0.03, 0.06, 3.0, 0.016, "tape_blue_floor", role=V)]
-    camera_rig(bag, 8.15, 8.95, -np.pi / 2)
+    if layout:
+        rail_cast(bag,rng,layout)
+    else:
+        camera_rig(bag, 8.15, 8.95, -np.pi / 2)
     # field staff and waiting students at the near rail
-    for x, y, shirt, kw in ((14.2, 10.0, "shirt_grey", {}), (13.6, 10.1, "shirt_red", {}), (12.8, 10.15, "shirt_sky", {}),
+    for x, y, shirt, kw in (() if layout else ((14.2, 10.0, "shirt_grey", {}), (13.6, 10.1, "shirt_red", {}), (12.8, 10.15, "shirt_sky", {}),
                             (5.3, 10.0, "shirt_pink", {}), (4.25, 10.1, "shirt_black", {}), (3.9, 9.05, None, dict(stripes=True)),
-                            (3.2, 10.2, "shirt_black", {}), (11.2, 8.75, None, dict(stripes=True)), (0.9, 9.4, "shirt_navy", {})):
+                            (3.2, 10.2, "shirt_black", {}), (11.2, 8.75, None, dict(stripes=True)), (0.9, 9.4, "shirt_navy", {}))):
         # the two referees pace along the rail and stop to watch; the others stand and look about
         pace = dict(kind="pacer", axis=(1, 0), limits=(-1.6, 1.8) if x < 8 else (-1.5, 1.9))
         person(bag, rng, x, y, -np.pi / 2, lk=look(rng, kind="referee") if kw else look(rng, shirt=shirt, kind="staff"),
@@ -436,7 +606,7 @@ def arena(rng, tex_dir: Path, teams=None):
     for x in np.arange(-5.0, 22.0, 0.56):
         if 7.6 < x < 9.8:
             continue
-        if rng.random() < 0.14:
+        if rng.random() < (layout or {}).get('near_seats',.14):
             seated(bag, rng, x, 13.85, -np.pi / 2, look(rng, shirt=str(rng.choice(["shirt_white", "shirt_black", "shirt_navy"]))))
         else:
             chair(bag, x, 13.85, -np.pi / 2)
@@ -469,7 +639,8 @@ def arena(rng, tex_dir: Path, teams=None):
         x = rng.uniform(-8, 24)
         person(bag, rng, x, rng.uniform(-8.4, -6.9), np.pi / 2, lk=look(rng, arms=str(rng.choice(["down", "down", "pockets", "phone"]))),
                motion=dict(kind="walker", axis=(1, 0), limits=(-8.0 - x, 24.0 - x)))
-    drive_teams(bag, rng, teams=teams)
+    shirts = {(al,i):shirt for al,group in (layout or {}).get('drive',{}).items() for i,shirt in enumerate(group)}
+    drive_teams(bag, rng, shirts=shirts, teams=teams)
     # behind the alliance walls: carts, a tool chest, people waiting
     for x, y in ((-2.6, 1.0), (-2.9, 6.2), (19.2, 2.0), (19.4, 7.0)):
         bag.box("cart_grey", x, y, 0.25, 0.75, 1.1, 0.06, rng.uniform(-0.3, 0.3))
@@ -485,7 +656,7 @@ def arena(rng, tex_dir: Path, teams=None):
     for i in range(40):
         person(bag, rng, rng.uniform(-24, 42), -8.1 - rng.integers(0, 10) + rng.normal(0, 0.1), rng.uniform(0, 2 * np.pi),
                lk=far(look(rng)), low=True)
-    return o + field_side(rng) + bag.objects("arena") + hall(np.random.default_rng(rng.integers(1 << 31)))
+    return o + field_side(rng) + bag.objects("arena") + hall(np.random.default_rng(rng.integers(1 << 31)), (layout or {}).get('hall'))
 
 
 def gym(rng, tex_dir: Path, teams=None):
@@ -518,14 +689,15 @@ def pick(match_key: str) -> str:
     return next((v for k, v in BY_EVENT.items() if match_key.startswith(k)), "arena")
 
 
-def build(venue: str, seed: int, tex_dir: Path, teams=None, clock=None) -> list[dict]:
+def build(venue: str, seed: int, tex_dir: Path, teams=None, clock=None, layout=None) -> list[dict]:
     """job["static"] entries for the venue. Its random choices have their own generator, so adding or changing a
     venue never changes the robots, the fuel or the truth of a job.
     clock: dict(bf=[the job's render frames], t=[their times in seconds]): people then move, and their moving
     pieces come back among the entries with kind "mover" (see people.Figure.emit). Without it everyone is still."""
     Bag.clock = clock
     try:
-        return VENUES[venue](np.random.default_rng([seed, 20261213]), Path(tex_dir), teams)
+        params = {} if layout is None else dict(layout=layout)
+        return VENUES[venue](np.random.default_rng([seed, 20261213]), Path(tex_dir), teams, **params)
     finally:
         Bag.clock = None
 
