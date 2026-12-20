@@ -27,11 +27,22 @@ def test_switches(monkeypatch):
     monkeypatch.setenv(TV.ENV, "maybe")
     with pytest.raises(ValueError):
         TV.enabled()
-    for env, fn in ((TV.BEARING_ENV, TV.bearing_enabled), (TV.BORROW_ENV, TV.borrow_enabled)):   # unset = on
+    for env, fn in ((TV.BORROW_ENV, TV.borrow_enabled), (TV.STRICT_ENV, TV.strict)):   # unset = on
         monkeypatch.delenv(env, raising=False)
         assert fn()
         monkeypatch.setenv(env, "0")
         assert not fn()
+    # bearings (part 3): unset = off in strict mode, on with strict off; set explicitly = as set
+    monkeypatch.delenv(TV.STRICT_ENV, raising=False)
+    monkeypatch.delenv(TV.BEARING_ENV, raising=False)
+    assert not TV.bearing_enabled()
+    monkeypatch.setenv(TV.STRICT_ENV, "0")
+    assert TV.bearing_enabled()
+    monkeypatch.setenv(TV.BEARING_ENV, "0")
+    assert not TV.bearing_enabled()
+    monkeypatch.delenv(TV.STRICT_ENV, raising=False)
+    monkeypatch.setenv(TV.BEARING_ENV, "1")
+    assert TV.bearing_enabled()
 
 
 def test_claim_rules():
@@ -189,3 +200,73 @@ def test_static_spots():
     st = V.static_spots(d, 0, 3000)
     n1 = len(f[::2])
     assert (st[:n1] == 0).all() and (st[n1:] == -1).all()
+
+
+# ---- part 3: strict checks
+def test_fit_agreement_passes_a_fit_that_matches_the_field_camera():
+    rng = np.random.default_rng(0)
+    n = 400
+    fr = np.repeat(np.arange(n), 1)
+    d = _det([(f, 5.0 + 0.01 * f, 4.0, 1.0, 0.9, 0.04, 0.0, 0.04) for f in fr])
+    good = pd.DataFrame({"frame": fr, "view": "red", "fx": d.fx + rng.normal(0, 0.3, n), "fy": d.fy + rng.normal(0, 0.3, n),
+                         "cut": False, "cut_bottom": False})
+    bad = good.assign(view="blue", fx=good.fx + 1.4)
+    ag = TV.fit_agreement(pd.concat([good, bad], ignore_index=True), d)
+    assert ag["red"]["pass"] and ag["red"]["med_m"] < 0.5
+    assert not ag["blue"]["pass"] and ag["blue"]["med_m"] > 1.0
+    few = good.iloc[:TV.BORROW_N_MIN - 1]
+    assert not TV.fit_agreement(few, d)["red"]["pass"]            # too few to judge
+    cut = good.assign(cut=True)
+    assert TV.fit_agreement(cut, d)["red"]["n"] == 0              # cut boxes are not used for the check
+
+
+def _dv(rows):
+    return pd.DataFrame(rows, columns=["frame", "view", "bx", "by", "x0", "x1"])
+
+
+def test_team_check_drops_a_piece_read_as_another_team():
+    dv = _dv([(100, "red", 400, 800, 360, 440), (103, "red", 402, 800, 362, 442), (200, "red", 600, 800, 560, 640)])
+    teams = {"red": [610, 854, 4917], "blue": [1, 2, 3]}
+    pieces = {"R3": {50: [(100, 0), (103, 1)]}, "R1": {51: [(200, 2)]}}
+    m = TV.TEAM_MARGIN
+    sc = pd.DataFrame([(101, "red", 401, 800, 854, m + 1), (102, "red", 401, 801, 854, m + 2),   # 854 on R3's piece
+                       (101, "red", 401, 800, 610, m - 1),                                          # below the margin
+                       (200, "red", 600, 800, 854, m + 1), (201, "red", 600, 800, 4917, m + 1)],    # R1: 854 vs 4917
+                      columns=["frame", "view", "bx", "by", "pred", "margin"])
+    log: dict = {}
+    gone = TV.team_check(sc[sc.margin >= m], pieces, dv, {"R3": 610, "R1": 854}, teams, log)
+    assert gone == {50, 51} and log["with_reads"] == 2             # R1: one read of 854, one of 4917: a tie drops
+    # one more read of its own team: R1 is kept
+    log2: dict = {}
+    sc2 = pd.concat([sc, pd.DataFrame([(200, "red", 600, 800, 854, m + 3)], columns=sc.columns)])
+    assert TV.team_check(sc2[sc2.margin >= m], pieces, dv, {"R3": 610, "R1": 854}, teams, log2) == {50}
+    # no end-view reads file: nothing can be checked, every piece is dropped
+    assert TV.team_check(None, pieces, dv, {"R3": 610, "R1": 854}, teams, {}) == {50, 51}
+
+
+def test_speed_check_drops_pieces_that_make_a_robot_too_fast():
+    frames = np.arange(0, 100)
+    x0 = np.zeros((100, 4)); x0[:, 2] = 2.0                            # 2 m/s without views
+    xs = x0.copy(); xs[40:46, 2] = 4.0                                 # 4 m/s near the piece at 42-44
+    pieces = {"R1": {7: [(42, 0), (44, 1)], 8: [(80, 2)]}}
+    log: list = []
+    assert TV.speed_check(frames, {"R1": xs}, {"R1": x0}, pieces, 0, 99, log) == {7}
+    xs2 = x0.copy(); xs2[40:46, 2] = 2.0 + TV.SPEED_MARGIN / 2
+    assert TV.speed_check(frames, {"R1": xs2}, {"R1": x0}, pieces, 0, 99, []) == set()
+    x0f = x0.copy(); x0f[:, 2] = 7.0                                    # above the cap even without views
+    assert TV.speed_check(frames, {"R1": x0f}, {"R1": x0f}, pieces, 0, 99, []) == {7, 8}
+
+
+def test_bridge_check_refuses_a_join_no_robot_can_make():
+    F = np.array([[1.0, 1.0], [1.5, 1.0], [12.0, 1.0]])                 # field detections
+    slot_dets = {"R1": {100: 0, 130: 1, 160: 2}}
+    near = {"R1": {5: [(110, 0), (120, 1)]}}                             # bridges 100 -> 130: 0.5 m in 1 s
+    far = {"R1": {6: [(140, 0), (150, 1)]}}                               # bridges 130 -> 160: 10.5 m in 1 s
+    log: list = []
+    assert TV.bridge_check(near, slot_dets, F, 30.0, log) == set()
+    assert TV.bridge_check(far, slot_dets, F, 30.0, log) == {6} and len(log) == 1
+    assert TV.bridge_check({"R1": {7: [(170, 0)]}}, slot_dets, F, 30.0, []) == set()   # nothing after it: not a bridge
+
+
+def test_obs_key_is_stable():
+    assert TV.obs_key("red", 12.0, 401.04, 800.26) == TV.obs_key("red", 12, 401.0, 800.3)

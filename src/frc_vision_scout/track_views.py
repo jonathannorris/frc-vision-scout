@@ -52,6 +52,18 @@ ties a read to the robot's field detection). They are added after the combined n
 bumper evidence; a view tracklet's read is dropped when a tracklet already labelled with the same team overlaps it in
 time (hand reads, automatic reads and matcher labels win). Experiment 76: few view tracklets get one (the views' end
 crops are mostly of robots the field camera also sees, whose observations are claimed).
+
+Strict mode (experiment 76 part 3; on with FRC_VIEWS_TRACKER=1, FRC_VIEWS_TRACKER_STRICT=0 = the looser part-2 rules
+above). When view evidence is doubtful the robot stays "not seen":
+- borrowed fits: pick_borrowed takes the event fit that agrees best with this match's field detections, and
+  fit_agreement refuses it unless it passes (BORROW_*); a refused view gives nothing in the match;
+- bottom-cut boxes are not used (bearing_enabled is off unless FRC_VIEWS_TRACKER_BEARING=1);
+- team_check: end-view reads (margin >= TEAM_MARGIN) on a view tracklet must not name another team of the slot's
+  alliance as often as the slot's team; no reads file = every view tracklet dropped;
+- bridge_check: a view tracklet whose chain joins two field detections no robot could link (SPEED_CAP) is dropped;
+  speed_check: one that makes the robot faster near it than its own top speed without views + SPEED_MARGIN;
+- track.run tracks the match with views off first, then in views-on passes that leave out every refused observation
+  and the view observations of any robot whose top speed rises by more than SPEED_MARGIN (see track.run).
 """
 from __future__ import annotations
 
@@ -64,6 +76,7 @@ ENV = "FRC_VIEWS_TRACKER"
 READS_ENV = "FRC_VIEWS_TRACKER_READS"
 BEARING_ENV = "FRC_VIEWS_TRACKER_BEARING"
 BORROW_ENV = "FRC_VIEWS_TRACKER_BORROW"
+STRICT_ENV = "FRC_VIEWS_TRACKER_STRICT"
 CLAIM_CONF = 0.10
 CLAIM_M = 1.0
 CLAIM_CHI2 = 9.21          # chi-square, 2 degrees of freedom, 99 %
@@ -79,6 +92,30 @@ CUT_SD = 0.60              # m across the camera's ray for boxes cut by a view's
 OBS_EXTRA_VAR = 0.07       # m^2 added per axis: floor 0.40 m in all (views.FLOOR_SD 0.30 + this). Measured 19 Dec on 14
                            # Ontario matches: view vs isolated field detection of the same robot, median 0.50 m, 90th
                            # percentile 1.2-1.5 m, so a 0.30 m floor was too sure of itself
+# Strict checks (experiment 76 part 3; FRC_VIEWS_TRACKER_STRICT, on with the setting). Thresholds fixed on the
+# development moments (parts 1 and 2) before the fresh test sample was drawn (the experiment's PROGRESS.md).
+BORROW_PAIR_MAX_M = 2.0    # agreement of a view fit with the field camera: each whole-box view observation in a frame
+BORROW_MED_MAX_M = 0.65    # with field detections pairs with the nearest one if within BORROW_PAIR_MAX_M; a borrowed
+BORROW_PAIRED_MIN = 0.60   # fit (the best of the event's pool, pick_borrowed) is used only when the median paired
+BORROW_N_MIN = 200         # distance is at most BORROW_MED_MAX_M, at least BORROW_PAIRED_MIN of the observations pair
+                           # and at least BORROW_N_MIN observations have field detections in their frame. Own fits on
+                           # the 222 Ontario matches: median 0.49-0.55 m, 95th percentile 0.67-0.86 m; paired 5th
+                           # percentile 0.72-0.75
+TEAM_MARGIN = 5.0          # end-view reads (identify stage, end_scored.csv.gz) with at least this margin count
+TEAM_FRAMES = 3            # a read sits on a view tracklet: same view, within this many frames of one of its
+                           # observations, within max(READ_PX, 0.3 box width) px of it
+SPEED_MARGIN = 0.3         # m/s (1 ft/s): a view tracklet whose neighbourhood (SPEED_WINDOW frames either side) makes
+SPEED_CAP = 5.5            # the slot faster than its own fastest without views + SPEED_MARGIN, or than SPEED_CAP m/s
+SPEED_WINDOW = 15          # (18 ft/s), is dropped and the slot smoothed again (at most SPEED_ROUNDS times)
+SPEED_ROUNDS = 3
+BRIDGE_TOL_M = 0.5         # a view tracklet bridging two field detections of its chain further apart than
+                           # SPEED_CAP x gap + this is a join no robot can make: dropped
+MAX_PASSES = 4             # strict mode: views-on passes before the match is tracked with no view observation
+# set by each strict pass of track._run, read by track.run: observations refused by the checks, the view observations
+# on each slot, and every view observation of the match
+LAST_DROP: frozenset = frozenset()
+LAST_SLOT_OBS: dict = {}
+LAST_ALL: frozenset = frozenset()
 
 
 def _flag(name: str) -> bool:
@@ -95,10 +132,21 @@ def enabled() -> bool:
     return _flag(ENV)
 
 
+def strict() -> bool:
+    """FRC_VIEWS_TRACKER_STRICT (experiment 76 part 3): the strict checks (borrowed fits checked against this match's
+    field detections, no placement from a bottom-cut box, a view tracklet's team checked against end-view reads,
+    view tracklets dropped where they make a robot too fast). Unset = on (with FRC_VIEWS_TRACKER on); 0/off = the
+    part-2 behaviour, for comparison only."""
+    return os.environ.get(STRICT_ENV, "").strip() == "" or _flag(STRICT_ENV)
+
+
 def bearing_enabled() -> bool:
     """FRC_VIEWS_TRACKER_BEARING: robots cut at the bottom of a view kept as a bearing (views.observations bottom_ray).
-    Unset = on (with FRC_VIEWS_TRACKER on); 0/off = such boxes are dropped."""
-    return os.environ.get(BEARING_ENV, "").strip() == "" or _flag(BEARING_ENV)
+    Unset = off in strict mode (a bearing alone never places a robot; one that a field detection explains adds
+    nothing), on otherwise; 1/on or 0/off overrides."""
+    if os.environ.get(BEARING_ENV, "").strip() == "":
+        return not strict()
+    return _flag(BEARING_ENV)
 
 
 def borrow_enabled() -> bool:
@@ -149,18 +197,35 @@ def claim(obs: pd.DataFrame, d: pd.DataFrame) -> np.ndarray:
     return out
 
 
-def prepare(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: float, log: dict) -> pd.DataFrame | None:
+def obs_key(view, frame, bx, by) -> tuple:
+    """A view observation's identity across the strict mode's two passes."""
+    return (str(view), int(frame), round(float(bx), 1), round(float(by), 1))
+
+
+def prepare(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: float, log: dict,
+            dropk: frozenset | None = None) -> pd.DataFrame | None:
     """Unclaimed view observations as detection rows shaped like track.prepare_detections' output (frame, bx, by,
     x0..y1, conf, alliance, p_red, w, fx, fy, cxx, cxy, cyy) plus view; det_id is set by the caller. None when the
     match has no usable views."""
     from . import views
 
     vlog: dict = {}
+    picked = pick_borrowed(match_id, f_lo, f_hi, d, offset_m, log) if strict() and borrow_enabled() else None
     obs = views.observations(match_id, f_lo, f_hi, offset_m, vlog, cut_sd=CUT_SD, bottom_ray=bearing_enabled(),
-                             borrow=borrow_enabled())
+                             borrow=borrow_enabled(), borrowed=picked)
     log["observations"] = vlog
     if obs is None or not len(obs):
         return None
+    if strict():   # every view's agreement with the field camera, logged; a borrowed fit that disagrees is not used
+        ag = fit_agreement(obs, d)
+        log["fit_agreement"] = ag
+        borrowed = vlog.get("borrowed") or {}
+        bad = [v for v in borrowed if not ag.get(v, {}).get("pass", False)]
+        if bad:
+            log["borrowed_fit_refused"] = bad
+            obs = obs[~obs.view.isin(bad)].reset_index(drop=True)
+            if not len(obs):
+                return None
     cl = claim(obs, d)
     log["claimed_by_field_detection"] = int(cl.sum())
     drop = np.zeros(len(obs), bool)
@@ -175,6 +240,10 @@ def prepare(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: floa
                 fixed.append([str(r.view), int(obs.bx[m].median()), int(obs.by[m].median()), int(m.sum()),
                               round(float(cl[m].mean()), 2), round(float(r.spot_conf), 2)])
         log["static_spots_dropped"] = fixed
+    if dropk:   # strict mode's second pass: the observations the first pass's checks refused
+        gone = np.array([obs_key(*k) in dropk for k in zip(obs.view, obs.frame, obs.bx, obs.by)], bool)
+        log["dropped_by_first_pass"] = int((gone & ~cl & ~drop).sum())
+        drop |= gone
     o = obs[~cl & ~drop].reset_index(drop=True)
     log["unclaimed"] = int(len(o))
     if not len(o):
@@ -184,6 +253,208 @@ def prepare(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: floa
     o["cxx"] = o.cxx + OBS_EXTRA_VAR
     o["cyy"] = o.cyy + OBS_EXTRA_VAR
     return o.sort_values(["frame", "view", "bx"]).reset_index(drop=True)
+
+
+def _agree(po: dict, uv: np.ndarray, fr: np.ndarray, offset_m: float, by: dict, DF: np.ndarray) -> tuple:
+    """(n, paired share, median paired distance) of view bumper points uv (view pixels) at frames fr under fit po."""
+    from . import views
+    from .track import shift_from_camera
+
+    xy = views.to_field(po, uv, 0.10)
+    if offset_m:
+        xy = shift_from_camera(xy, views.camera_xy(po), offset_m)
+    e = []
+    for f, (x, y) in zip(fr, xy):
+        idx = by.get(int(f))
+        if idx is not None and np.isfinite(x):
+            e.append(float(np.min(np.hypot(DF[idx, 0] - x, DF[idx, 1] - y))))
+    e = np.array(e)
+    pe = e[e <= BORROW_PAIR_MAX_M]
+    return int(len(e)), (float(len(pe) / len(e)) if len(e) else 0.0), (float(np.median(pe)) if len(pe) else float("nan"))
+
+
+def pick_borrowed(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: float, log: dict) -> dict:
+    """Strict mode: for each view without a usable fit of its own, the fit of the event's pool (views.event_camera_pool)
+    that puts this match's whole-box view detections nearest the field camera's detections of the same frames (the
+    smallest median paired distance among fits pairing at least BORROW_PAIRED_MIN); its agreement is checked again
+    in prepare (fit_agreement) before it is used. {} when nothing needs borrowing."""
+    from . import views
+    from .config import out_dir
+
+    lay = views.match_views(match_id)
+    cams = views.load_cameras(match_id)
+    p = out_dir(match_id) / views.DETECTIONS_FILE
+    if lay is None or cams is None or not p.exists():
+        return {}
+    need = [v for v in lay["views"] if not (cams["cameras"].get(v) or {}).get("ok")]
+    if not need:
+        return {}
+    pool = views.event_camera_pool(match_id, lay["name"])
+    vd = pd.read_csv(p)
+    vd = vd[(vd.frame >= f_lo) & (vd.frame <= f_hi) & (vd.conf >= views.MIN_CONF)]
+    by = d.groupby("frame").indices
+    DF = d[["fx", "fy"]].to_numpy(float)
+    out, rep = {}, {}
+    for v in need:
+        x0, y0, x1, y1 = lay["views"][v]
+        e = views.EDGE_PX
+        g = vd[(vd.view == v) & (vd.x0 > x0 + e) & (vd.x1 < x1 - e) & (vd.y1 < y1 - e)]
+        uv = g[["bx", "by"]].to_numpy(float) - [x0, y0]
+        fr = g.frame.to_numpy(int)
+        best = None
+        for m, c in pool.get(v, []):
+            n, pr, md = _agree(c, uv, fr, offset_m, by, DF)
+            key = (md if pr >= BORROW_PAIRED_MIN and np.isfinite(md) else 99.0, m)
+            if best is None or key < best[0]:
+                best = (key, m, c, n, pr, md)
+        if best is not None:
+            out[v] = {**best[2], "borrowed_from": best[1], "borrow_pool": len(pool.get(v, []))}
+            rep[v] = {"from": best[1], "pool": len(pool.get(v, [])), "n": best[3], "paired": round(best[4], 3),
+                      "med_m": round(best[5], 3) if np.isfinite(best[5]) else None}
+    log["borrow_pick"] = rep
+    return out
+
+
+def fit_agreement(obs: pd.DataFrame, d: pd.DataFrame) -> dict:
+    """Per view: how well its camera fit puts robots where the field camera sees them in this match. Each observation
+    (whole boxes only) in a frame with field detections is paired with the nearest one (either alliance);
+    n = such observations, paired = share within BORROW_PAIR_MAX_M, med_m = median distance of the paired ones.
+    pass: n >= BORROW_N_MIN, paired >= BORROW_PAIRED_MIN and med_m <= BORROW_MED_MAX_M. A fit borrowed from another
+    match of a view framed differently (2026oncmp2_qm2's red view) puts robots metres from the field camera's."""
+    out: dict = {}
+    if not len(obs):
+        return out
+    by = d.groupby("frame").indices
+    DF = d[["fx", "fy"]].to_numpy(float)
+    keep = np.ones(len(obs), bool)   # whole boxes only: cut ones sit off the robot's centre by design
+    for c in ("cut", "cut_bottom"):
+        if c in obs:
+            keep &= ~obs[c].to_numpy(bool)
+    for v in sorted(obs.view.unique()):
+        m = (obs.view == v).to_numpy() & keep
+        e = []
+        for f, x, y in zip(obs.frame.to_numpy(int)[m], obs.fx.to_numpy(float)[m], obs.fy.to_numpy(float)[m]):
+            idx = by.get(int(f))
+            if idx is not None:
+                e.append(float(np.min(np.hypot(DF[idx, 0] - x, DF[idx, 1] - y))))
+        e = np.array(e)
+        n = int(len(e))
+        pe = e[e <= BORROW_PAIR_MAX_M]
+        share = float(len(pe) / n) if n else 0.0
+        med = float(np.median(pe)) if len(pe) else float("nan")
+        out[v] = {"n": n, "paired": round(share, 3), "med_m": round(med, 3) if len(pe) else None,
+                  "pass": bool(n >= BORROW_N_MIN and share >= BORROW_PAIRED_MIN and len(pe) and med <= BORROW_MED_MAX_M)}
+    return out
+
+
+def load_end_reads(match_id: str, m_start: int, m_end: int) -> pd.DataFrame | None:
+    """The identify stage's scored end-view crops (end_scored.csv.gz) in the match period with margin >= TEAM_MARGIN;
+    None when the file is missing (the match had no end-view reads)."""
+    from .config import work_dir
+
+    p = work_dir(match_id, "identity") / "end_scored.csv.gz"
+    if not p.exists():
+        return None
+    sc = pd.read_csv(p, usecols=lambda c: c in ("frame", "view", "bx", "by", "x0", "x1", "alliance", "pred", "margin"))
+    return sc[(sc.frame >= m_start) & (sc.frame <= m_end) & (sc.margin >= TEAM_MARGIN)].reset_index(drop=True)
+
+
+def team_check(sc: pd.DataFrame | None, pieces: dict, dv: pd.DataFrame, slot_team: dict, teams: dict, log: dict) -> set:
+    """View tracklets whose team is contradicted by end-view bumper reads (strict mode). pieces: slot -> {tid: [(frame,
+    dv row)]} of the view tracklets on the slot's chain. A read on a piece (same view, within TEAM_FRAMES frames and
+    max(READ_PX, 0.3 box width) px of one of its observations) of a team of the slot's alliance counts for that team.
+    A piece is dropped when a read names another team of its alliance and the slot's own team has no more reads
+    on it than that team. No end-view reads at all (file missing): every piece is dropped (cannot be checked)."""
+    out: set = set()
+    rep = {"no_reads_file": sc is None, "pieces": 0, "with_reads": 0, "contradicted": [], "unchecked_dropped": 0}
+    team_al = {int(t): al for al in teams for t in teams[al]}
+    if sc is not None:
+        S = {v: g for v, g in sc.groupby("view")}
+    OB = dv[["bx", "by"]].to_numpy(float)
+    W = (dv.x1 - dv.x0).to_numpy(float)
+    VW = dv.view.to_numpy()
+    for slot, pcs in pieces.items():
+        team = slot_team.get(slot)
+        al = "red" if slot[0] == "R" else "blue"
+        for tid, obs in pcs.items():
+            rep["pieces"] += 1
+            if sc is None:
+                out.add(tid)
+                rep["unchecked_dropped"] += 1
+                continue
+            votes: dict = {}
+            fr = np.array([f for f, _ in obs], int)
+            js = np.array([j for _, j in obs], int)
+            g = S.get(VW[js[0]])
+            if g is None:
+                continue
+            g = g[(g.frame >= fr.min() - TEAM_FRAMES) & (g.frame <= fr.max() + TEAM_FRAMES)]
+            for r in g.itertuples():
+                k = int(np.argmin(np.abs(fr - r.frame)))
+                if abs(int(fr[k]) - int(r.frame)) > TEAM_FRAMES:
+                    continue
+                j = js[k]
+                if np.hypot(OB[j, 0] - r.bx, OB[j, 1] - r.by) > max(READ_PX, 0.3 * W[j]):
+                    continue
+                tm = int(r.pred)
+                if team_al.get(tm) != al:
+                    continue
+                votes[tm] = votes.get(tm, 0) + 1
+            if not votes:
+                continue
+            rep["with_reads"] += 1
+            own = votes.get(int(team), 0) if team is not None else 0
+            other = max((n for tm, n in votes.items() if tm != team), default=0)
+            if other >= 1 and own <= other:
+                out.add(tid)
+                rep["contradicted"].append([slot, int(tid), {str(k): v for k, v in votes.items()}])
+    log.update(rep)
+    return out
+
+
+def bridge_check(pieces: dict, slot_dets: dict, F: np.ndarray, fps: float, log: list) -> set:
+    """View tracklets (strict mode) whose chain joins two field detections (the last before the tracklet, the first
+    after it) further apart than SPEED_CAP x the time between them + BRIDGE_TOL_M: a join no robot can make."""
+    out: set = set()
+    for slot, pcs in pieces.items():
+        fs = np.array(sorted(slot_dets.get(slot, {})), int)
+        if not len(fs):
+            continue
+        for tid, obs in pcs.items():
+            a, b = min(f for f, _ in obs), max(f for f, _ in obs)
+            k0 = int(np.searchsorted(fs, a)) - 1
+            k1 = int(np.searchsorted(fs, b, side="right"))
+            if k0 < 0 or k1 >= len(fs):
+                continue
+            f0, f1 = int(fs[k0]), int(fs[k1])
+            i0, i1 = slot_dets[slot][f0], slot_dets[slot][f1]
+            dist = float(np.hypot(*(F[i1] - F[i0])))
+            dt = (f1 - f0) / fps
+            if dist > SPEED_CAP * dt + BRIDGE_TOL_M:
+                out.add(tid)
+                log.append([slot, int(tid), f0, f1, round(dist, 2), round(dt, 2)])
+    return out
+
+
+def speed_check(frames: np.ndarray, XS: dict, X0: dict, pieces: dict, a: int, b: int, log: list) -> set:
+    """View tracklets (strict mode) near which the slot moves faster than without views + SPEED_MARGIN, or faster than
+    SPEED_CAP: a view placement that does not fit the field detections next to it. XS: slot -> smoothed states with
+    views; X0: slot -> without views; pieces: slot -> {tid: [(frame, dv row)]}; a, b: match period (frames)."""
+    out: set = set()
+    inm = (frames >= a) & (frames <= b)
+    for slot, pcs in pieces.items():
+        if not pcs or slot not in XS:
+            continue
+        sp = np.hypot(XS[slot][:, 2], XS[slot][:, 3])
+        s0 = np.hypot(X0[slot][:, 2], X0[slot][:, 3])
+        lim = min(float(np.nanmax(np.where(inm, s0, np.nan))) + SPEED_MARGIN, SPEED_CAP) if inm.any() else SPEED_CAP
+        for tid, obs in pcs.items():
+            fr = [f for f, _ in obs]
+            w = inm & (frames >= min(fr) - SPEED_WINDOW) & (frames <= max(fr) + SPEED_WINDOW)
+            if w.any() and float(np.nanmax(sp[w])) > lim:
+                out.add(tid)
+                log.append([slot, int(tid), round(float(np.nanmax(sp[w])), 2), round(lim, 2)])
+    return out
 
 
 def tracklets(o: pd.DataFrame, offset: int) -> list[dict]:

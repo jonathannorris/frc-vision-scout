@@ -884,6 +884,89 @@ def _view_reads(match_id: str, dv: pd.DataFrame, tracks_m, n_field: int, n_det: 
 def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
         auto_identity: bool | None = None, position_offset: float | None = None,
         identity_source: str | None = None) -> dict:
+    """Track one match (see _run for the arguments).
+
+    With alliance views in the tracker in strict mode (track_views.strict, experiment 76 part 3) the match is tracked
+    in passes. Pass 0 has the views off: each slot's top speed without views. Then views-on passes: each one leaves
+    out the view observations that earlier passes refused (a team contradicted by end-view reads, a join no robot can
+    make, a robot made too fast near a view piece) and, for every slot whose top speed is more than
+    track_views.SPEED_MARGIN above its pass-0 top speed, all of that slot's view observations (or, when it has none
+    left, all of its alliance's); the stitching runs again without them, so no chain is joined through a refused view
+    piece. A pass that refuses nothing is the result; when nothing is left to refuse but a slot is still faster, or
+    after track_views.MAX_PASSES, the match is tracked with no view observation at all."""
+    from . import track_views as TV
+
+    args = (match_id, use_appearance, sheet, split, auto_identity, position_offset, identity_source)
+    if not (TV.enabled() and TV.strict()):
+        return _run(*args)
+    od = out_dir(match_id)
+    state = work_dir(match_id, "track") / "last_run.json"
+    prev_state = state.read_bytes() if state.exists() else None
+
+    def one(drop=None, views=True):
+        if prev_state is not None:   # every pass is compared with the previous run, not with the pass before
+            state.write_bytes(prev_state)
+        elif state.exists():
+            state.unlink()
+        old = os.environ.get(TV.ENV)
+        if not views:
+            os.environ[TV.ENV] = "0"
+        try:
+            return _run(*args[:2], False, *args[3:], _view_drop=drop)
+        finally:
+            if old is None:
+                os.environ.pop(TV.ENV, None)
+            else:
+                os.environ[TV.ENV] = old
+
+    def top(path):
+        t = pd.read_csv(path, usecols=["slot", "speed_mps"])
+        return t.groupby("slot").speed_mps.max().to_dict()
+
+    one(views=False)
+    ref = top(od / "tracks.csv")
+    drop: frozenset = frozenset()
+    every: frozenset | None = None   # set when the next pass is the last: no view observation at all
+    passes: list = []
+    for k in range(TV.MAX_PASSES + 1):
+        TV.LAST_DROP, TV.LAST_SLOT_OBS, TV.LAST_ALL = frozenset(), {}, frozenset()
+        last = every is not None
+        rep = one(every if last else drop)
+        sp = top(od / "tracks.csv")
+        rising = sorted(s for s, v in sp.items() if np.isfinite(v) and v > ref.get(s, np.inf) + TV.SPEED_MARGIN)
+        checks = set(TV.LAST_DROP) - drop
+        speed: set = set()
+        for s in rising:
+            speed |= TV.LAST_SLOT_OBS.get(s, set())
+        speed -= drop | checks
+        if rising and not speed:   # the slot got faster through other slots' views: its alliance's views go
+            for s in TV.LAST_SLOT_OBS:
+                if s[0] in {r[0] for r in rising}:
+                    speed |= TV.LAST_SLOT_OBS[s]
+            speed -= drop | checks
+        passes.append({"pass": k + 1, "observations_left_out": len(every if last else drop),
+                       "all_views_left_out": last, "refused_by_checks": len(checks),
+                       "slots_faster_than_without_views": {s: [round(ref[s], 2), round(sp[s], 2)] for s in rising},
+                       "refused_for_speed": len(speed), "runtime_s": rep.get("runtime_s")})
+        if last or not (checks or rising):
+            break
+        drop = drop | frozenset(checks | speed)
+        if (rising and not speed) or k + 1 >= TV.MAX_PASSES:   # still faster without its alliance's views, or too
+            every = drop | TV.LAST_ALL                          # many passes: tracked without any view observation
+    rep.setdefault("pipeline_log", {}).setdefault("views_tracker", {})["passes"] = passes
+    rep["pipeline_log"]["views_tracker"]["top_speed_without_views_mps"] = {s: round(v, 3) for s, v in ref.items()}
+    (od / "track_report.json").write_text(json.dumps(rep, indent=2, default=_json_default))
+    if sheet:
+        from .track_appearance import identity_sheet
+
+        ident = json.loads((od / "identities.json").read_text())
+        identity_sheet(match_id, pd.read_csv(od / "tracks.csv"), ident)
+    return rep
+
+
+def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: bool = True,
+         auto_identity: bool | None = None, position_offset: float | None = None,
+         identity_source: str | None = None, _view_drop: frozenset | None = None) -> dict:
     """auto_identity: use automatic team reads (identity.py) besides bumper_reads.json; None = the
     FRC_IDENTITY_AUTO environment variable (off when unset).
     position_offset: metres each detection is moved away from the camera (see POSITION_OFFSET_M); None = the
@@ -944,7 +1027,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     tracks_m, tl_m, d_m, view_pairs, dv, n_field = tracks, tl, d, None, None, len(tracks)
     if TV.enabled():
         vlog: dict = {}
-        dv = TV.prepare(match_id, f_lo, f_end, d, position_offset, vlog)
+        dv = TV.prepare(match_id, f_lo, f_end, d, position_offset, vlog, dropk=_view_drop)
         if dv is not None:
             vtr = TV.tracklets(dv, len(d))
             dv["det_id"] = np.arange(len(d), len(d) + len(dv))
@@ -1167,6 +1250,25 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
                 absent_slots[slot] = {"team": int(team), "reason": noshow[al]["reason"],
                                       "basis": noshow[al].get("basis"), "note": noshow[al].get("note")}
 
+    vpieces: dict = {}
+    view_refused: set = set()   # dv rows of view tracklets the strict checks refused (left out of a second pass)
+    if dv is not None and TV.strict():   # track_views strict mode: each slot's view tracklets, team-checked
+        for slot, p in slot_paths.items():
+            vpieces[slot] = {int(tid): [(int(f), int(i) - len(d)) for i, f in zip(tracks_m[tid]["dets"], tracks_m[tid]["frames"])]
+                             for tid in p if tid >= n_field}
+        tlog: dict = {}
+        gone = TV.team_check(TV.load_end_reads(match_id, m_start, m_end), vpieces, dv, slot_team, teams, tlog)
+        log["views_tracker"]["team_check"] = tlog
+        log["views_tracker"]["dropped_team"] = len(gone)
+        blog: list = []
+        gone |= TV.bridge_check(vpieces, slot_dets, d[["fx", "fy"]].to_numpy(float), cfg.FPS, blog)
+        log["views_tracker"]["bridge_check"] = blog
+        log["views_tracker"]["dropped_bridge"] = len(blog)
+        for slot in vpieces:
+            for tid in [t for t in vpieces[slot] if t in gone]:
+                for f, j in vpieces[slot].pop(tid):
+                    slot_vdets[slot].pop(f, None)
+                    view_refused.add(j)
     frames = np.arange(f_lo, f_end + 1)
     F = d[["fx", "fy"]].to_numpy(float)
     d_cxx = d.cxx.to_numpy(float) + 0.01
@@ -1203,6 +1305,37 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
                 pseudo[s].update(v)
                 XS[s], USED[s] = smooth_slot(frames, meas[s], pseudo[s], stop_frame=m_end)
     clog["pseudo_measurement_frames"] = {s: len(v) for s, v in pseudo.items()}
+    if any(vpieces.values()):   # track_views strict mode: drop view tracklets that make a robot too fast; smooth again
+        X0 = {}
+        for slot, pcs in vpieces.items():
+            if pcs:
+                vf = {f for o in pcs.values() for f, _ in o}
+                X0[slot] = smooth_slot(frames, {f: m for f, m in meas[slot].items() if f not in vf}, stop_frame=m_end)[0]
+        slog: list = []
+        for _ in range(TV.SPEED_ROUNDS):
+            gone = TV.speed_check(frames, XS, X0, vpieces, m_start, m_end, slog)
+            if not gone:
+                break
+            for slot in vpieces:
+                for tid in [t for t in vpieces[slot] if t in gone]:
+                    for f, j in vpieces[slot].pop(tid):
+                        slot_vdets[slot].pop(f, None)
+                        meas[slot].pop(f, None)
+                        view_refused.add(j)
+            pseudo = {s: {} for s in SLOTS}
+            for slot in SLOTS:
+                if slot not in absent_slots:
+                    XS[slot], USED[slot] = smooth_slot(frames, meas[slot], stop_frame=m_end)
+            for it in range(CONSTRAINT_ITERS):
+                new = constraint_pseudo(frames, XS, USED, cam_xy)
+                if not any(new.values()):
+                    break
+                for s, v in new.items():
+                    if v:
+                        pseudo[s].update(v)
+                        XS[s], USED[s] = smooth_slot(frames, meas[s], pseudo[s], stop_frame=m_end)
+        log["views_tracker"]["speed_check"] = slog
+        log["views_tracker"]["dropped_speed"] = len(slog)
     log["coast_constraints"] = clog
     frames_out = frames[frames >= m_start]
     t_out = np.round(frames_out / cfg.FPS, 4)
@@ -1272,6 +1405,17 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     for c in COLUMNS:
         if c not in tr:
             tr[c] = None
+    if dv is not None and TV.strict():   # the first pass's refusals, for track.run's second pass
+        def keys(rows):
+            return frozenset(TV.obs_key(*dv.loc[j, ["view", "frame", "bx", "by"]]) for j in rows)
+
+        TV.LAST_DROP = keys(view_refused)
+        TV.LAST_SLOT_OBS = {s: set(keys([j for p in vpieces[s].values() for _, j in p])) for s in vpieces}
+        TV.LAST_ALL = keys(range(len(dv)))
+    if dv is None and TV.enabled() and TV.strict():   # strict mode with no view observation left: same columns
+        tr["pos_state"] = np.where(tr.slot.isin(list(absent_slots or [])), "",
+                                   np.where(tr.status == "detected", "d", "c"))
+        log.setdefault("views_tracker", {})["robot_frames_view_seen"] = 0
     if dv is not None:
         tr["pos_state"] = tr["pos_state"].fillna("")
         log["views_tracker"]["robot_frames_view_seen"] = int((tr.pos_state == "v").sum())
@@ -1288,7 +1432,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
                                   auto={**auto, "read_source": read_source, "no_show": noshow},
                                   absent=absent_slots or None, doubt=doubt or None)
     tr["team"] = tr.slot.map(lambda s: ident[s]["team"]).astype("Int64")
-    tr = tr[COLUMNS + (["pos_state"] if dv is not None else [])].sort_values(
+    tr = tr[COLUMNS + (["pos_state"] if "pos_state" in tr else [])].sort_values(
         ["frame", "slot"], key=lambda s: s.map(SLOTS.index) if s.name == "slot" else s)
     for c in ("x_m", "y_m", "vx_mps", "vy_mps", "speed_mps"):
         tr[c] = tr[c].astype(float).round(3)

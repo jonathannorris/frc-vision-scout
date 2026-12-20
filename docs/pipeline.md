@@ -276,6 +276,31 @@ field camera cannot: behind its hub, behind people at the near guardrail, under 
 4. `FRC_VIEWS_TRACKER_READS=1` (also off by default) adds the reader's end-view crops that sit on a view piece as
    automatic reads (after the combined naming rule, as bumper evidence).
 
+Strict mode (experiment 76 part 3; on with the setting, `FRC_VIEWS_TRACKER_STRICT=0` gives part 2's looser rules).
+When view evidence is doubtful the robot stays "not seen":
+
+- Borrowed fits: of all the event's fits for that view, the one that agrees best with this match's own field
+  detections is taken, and only if it passes a check against them: each whole-box view detection is paired with the
+  nearest field detection of its frame (within 2 m, 6.6 ft); at least 200 pairs, at least 60% of detections paired,
+  median distance at most 0.65 m (2.1 ft). Otherwise that view gives nothing in the match (`borrowed_fit_refused` in
+  the report).
+- Boxes cut by the bottom of the view are not used at all (the bearing setting is off unless asked for).
+- Team: the identify stage's end-view reads (`identity/end_scored.csv.gz`, margin at least 5) on a view piece must not
+  name another team of the slot's alliance at least as often as the slot's own team. A contradicted piece is dropped;
+  in a match with no end-view reads every view piece is dropped (it cannot be checked).
+- Joins: a view piece whose chain joins two field detections further apart than 5.5 m/s (18 ft/s) x the time between
+  them + 0.5 m is dropped; so is one whose neighbourhood (+-15 frames) makes the robot faster than its own top speed
+  without views + 0.3 m/s (1 ft/s), or than 5.5 m/s (up to 3 rounds).
+- Passes: the match is first tracked with the views off, which gives each robot's top speed without views. Each
+  views-on pass then leaves out what the checks refused in earlier passes and, for every robot whose top speed is more
+  than 0.3 m/s (1 ft/s) above its top speed without views, all of its view observations (if it has none left, all of
+  its alliance's: views can re-route joins far from any view frame). The stitching runs again without them, so no
+  chain is joined through a refused piece. A pass that refuses nothing is the result; when a robot is still faster
+  with nothing left to refuse, or after 4 views-on passes, the match is tracked with no view observation at all
+  (`pos_state` then only `d` and `c`). The report's `views_tracker` log has `passes` and
+  `top_speed_without_views_mps`. A match takes 2-6 trackings instead of one (about 43 s instead of 15 s of CPU on
+  the home PC, three at a time).
+
 Output with the setting on: `tracks.csv` keeps `status` exactly as before (a frame placed from a view is `coasted`,
 with no box) and gets a new last column `pos_state`: `d` a field detection was used, `v` seen in an alliance view
 only, `c` estimated, empty when absent. `view_positions.csv` lists every view observation used. With the setting off,
