@@ -66,8 +66,10 @@ from __future__ import annotations
 
 import argparse
 import queue
+import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from functools import lru_cache
@@ -101,6 +103,46 @@ FONT = cv2.FONT_HERSHEY_DUPLEX
 TRAIL_S = 2.0
 PRE_ROLL_S = 2.0
 FFMPEG_PRESET, FFMPEG_THREADS = "fast", 4  # keep the encoder from saturating the machine
+# The review video's encoder (experiment 77): FRC_RENDER_ENCODER, default auto = HEVC (Apple's hardware hevc_videotoolbox
+# on a Mac, else libx265 superfast with 4 worker threads), tagged hvc1 for Safari; libx264 gives the command used before.
+# Defaults aim at about the broadcast's own bit rate (the owner's target of 20 December 2026: YouTube-like quality):
+# libx265 CRF 24 gave 63 MB (2.7 Mbit/s) on qualification 89, the old libx264 file 61.5 MB.
+# FRC_RENDER_QUALITY overrides the CRF / -q:v. (hevc_vaapi is left out: on the home PC's GPU its files decode to
+# broken pictures, experiment 77.)
+RENDER_ENCODERS = ("auto", "hevc_videotoolbox", "libx265", "libx264", "h264_videotoolbox")
+RENDER_QUALITY = {"libx265": 24, "libx264": 23, "hevc_videotoolbox": 46, "h264_videotoolbox": 62}
+RENDER_X265_PRESET = "superfast"
+_enc_probed: dict = {}
+
+
+def _encoder_works(ffmpeg: str, codec: str) -> bool:
+    if codec not in _enc_probed:
+        try:
+            _enc_probed[codec] = subprocess.run([ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.04",
+                                                 "-frames:v", "1", "-c:v", codec, "-pix_fmt", "nv12", "-f", "null", "-"],
+                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _enc_probed[codec] = False
+    return _enc_probed[codec]
+
+
+def render_encoder_args(ffmpeg: str, encoder: str = "", quality: str = "") -> tuple[str, list, list]:
+    """(encoder, arguments before the input, codec arguments) for render_video, from FRC_RENDER_ENCODER and
+    FRC_RENDER_QUALITY unless given."""
+    enc = encoder or os.environ.get("FRC_RENDER_ENCODER", "").strip() or "auto"
+    if enc == "auto":
+        enc = "hevc_videotoolbox" if sys.platform == "darwin" and _encoder_works(ffmpeg, "hevc_videotoolbox") else "libx265"
+    if enc not in RENDER_ENCODERS:
+        raise ValueError(f"unknown FRC_RENDER_ENCODER {enc!r}; choose one of {', '.join(RENDER_ENCODERS)}")
+    q = str(quality or os.environ.get("FRC_RENDER_QUALITY", "").strip() or RENDER_QUALITY[enc])
+    if enc == "libx264":
+        return enc, [], ["-c:v", "libx264", "-preset", FFMPEG_PRESET, "-crf", q, "-threads", str(FFMPEG_THREADS),
+                         "-pix_fmt", "yuv420p"]
+    if enc == "libx265":
+        return enc, [], ["-c:v", "libx265", "-preset", RENDER_X265_PRESET, "-crf", q, "-x265-params",
+                         f"log-level=error:pools={FFMPEG_THREADS}", "-pix_fmt", "yuv420p", "-tag:v", "hvc1"]
+    hevc = enc.startswith("hevc")
+    return enc, [], ["-c:v", enc, "-q:v", q, "-pix_fmt", "nv12" if hevc else "yuv420p"] + (["-tag:v", "hvc1"] if hevc else [])
 
 OUT_W, OUT_H = 1920, 1080
 TOP_H = FIELD_VIEW[3] - FIELD_VIEW[1]  # 540
@@ -1102,9 +1144,9 @@ def render_video(match_id: str, tr: pd.DataFrame, path: Path, start: int, end: i
     ovr = overlay_rows(match_id)
     fa = FuelArrays(match_id, start, end)
     tmp = path.with_name(path.stem + ".partial.mp4")
-    cmd = [ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{OUT_W}x{OUT_H}",
-           "-r", str(cfg.match_fps_fraction(match_id)), "-i", "-", "-c:v", "libx264", "-preset", FFMPEG_PRESET, "-crf", "23",
-           "-threads", str(FFMPEG_THREADS), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(tmp)]
+    enc, pre, codec = render_encoder_args(ffmpeg)
+    cmd = [ffmpeg, "-y", "-loglevel", "error"] + pre + ["-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{OUT_W}x{OUT_H}",
+           "-r", str(cfg.match_fps_fraction(match_id)), "-i", "-"] + codec + ["-movflags", "+faststart", str(tmp)]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     t0, n = time.time(), 0
     # decode, draw and encode at the same time (experiment 77): a thread decodes (iter_frames), this thread draws each
@@ -1175,7 +1217,7 @@ def render_video(match_id: str, tr: pd.DataFrame, path: Path, start: int, end: i
     if rc != 0:
         raise RuntimeError(f"ffmpeg exited with code {rc}")
     tmp.replace(path)
-    return dict(path=str(path), frames=n, first=start, last=start + n - 1, seconds=round(time.time() - t0, 1))
+    return dict(path=str(path), frames=n, first=start, last=start + n - 1, seconds=round(time.time() - t0, 1), encoder=enc)
 
 
 # ============================================================================ figures

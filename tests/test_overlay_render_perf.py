@@ -507,5 +507,28 @@ def test_render_video_threaded_same_frames(tmp_path, monkeypatch):
     assert got == ref
 
 
+# ---------------------------------------------------------------------------------------------- encoders
+def test_encoder_choices():
+    """auto is HEVC (hvc1, +faststart); libx264 with nothing else asked is the command used before, so its file is
+    byte-identical to the old one (whole matches compared on the PC); render.py's libx264 likewise."""
+    assert DO.encoder_args("libx264") == ([], ["-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p"])
+    auto = DO.resolve_encoder("auto")
+    assert auto == ("hevc_videotoolbox" if sys.platform == "darwin" and DO.encoder_works("hevc_videotoolbox") else "libx265")
+    for enc in ("libx265", "hevc_videotoolbox"):
+        pre, args = DO.encoder_args(enc)
+        assert pre == [] and args[args.index("-c:v") + 1] == enc and args[args.index("-tag:v") + 1] == "hvc1"
+        assert args[args.index("-movflags") + 1] == "+faststart"
+    assert DO.encoder_args("h264_vaapi")[0] == ["-vaapi_device", DO.VAAPI_DEVICE]
+    assert "hevc_vaapi" not in DO.ENCODERS
+    pre, args = DO.encoder_args("libx265", threads=6)
+    assert "log-level=error:pools=6" in args and args[args.index("-preset") + 1] == DO.ENC_X265_PRESET
+    assert DO.encoder_args("hevc_videotoolbox", quality=55)[1][3] == "55"
+    enc, pre, args = R.render_encoder_args("ffmpeg", "libx264")
+    assert (enc, pre, args) == ("libx264", [], ["-c:v", "libx264", "-preset", "fast", "-crf", "23", "-threads", "4",
+                                               "-pix_fmt", "yuv420p"])
+    enc, pre, args = R.render_encoder_args("ffmpeg", "libx265")
+    assert args[args.index("-tag:v") + 1] == "hvc1" and "log-level=error:pools=4" in args
+
+
 if __name__ == "__main__":
     print("run with pytest, or data/work/exp70_low_camera_rerun_20261219/scripts/run_tests_nopytest.py")
