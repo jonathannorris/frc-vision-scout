@@ -94,6 +94,8 @@ def main():
         if (a.job/name).exists():
             shutil.copy2(a.job/name,a.out/name)
     shutil.copytree(a.job/'tags',a.out/'tags')
+    if (a.job/'surfaces').is_dir():
+        shutil.copytree(a.job/'surfaces', a.out/'surfaces')
     with (a.out/'job.json').open('x') as f:
         json.dump(job,f,separators=(',',':'),allow_nan=False)
     print('job.json bytes',(a.job/'job.json').stat().st_size,'to',(a.out/'job.json').stat().st_size)

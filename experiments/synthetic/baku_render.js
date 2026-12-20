@@ -85,6 +85,52 @@ function principled(m) {
   return [nt, b];
 }
 
+// The floor and all eight strips share the same physical map. World
+// positions keep the roll edges continuous across separate mesh objects.
+const floorImages = new Map();
+function wovenFloor(nt, b, spec) {
+  const map = spec.weave_map;
+  const geo = nt.nodes.new('ShaderNodeNewGeometry');
+  const norm = nt.nodes.new('ShaderNodeVectorMath');
+  norm.operation = 'MULTIPLY';
+  norm.inputs[1].default_value = [1/map.span[0],1/map.span[1],1];
+  nt.links.new(geo.outputs.get('Position'), norm.inputs[0]);
+  const shift = nt.nodes.new('ShaderNodeVectorMath');
+  shift.operation = 'ADD';
+  shift.inputs[1].default_value = [.5-map.centre[0]/map.span[0],.5-map.centre[1]/map.span[1],0];
+  nt.links.new(norm.outputs[0], shift.inputs[0]);
+  const tex = nt.nodes.new('ShaderNodeTexImage');
+  const path = P.job_dir + '/surfaces/' + map.image;
+  if (!floorImages.has(path)) floorImages.set(path, D.images.load(path));
+  tex.image = floorImages.get(path);
+  tex.interpolation = 'Linear';
+  tex.extension = 'EXTEND';
+  nt.links.new(shift.outputs[0],tex.inputs.get('Vector'));
+  let color = tex.outputs.get('Color');
+  if (spec.occlusion && spec.occlusion[1] > 0) {
+    const ao = nt.nodes.new('ShaderNodeAmbientOcclusion');
+    ao.inputs.get('Distance').default_value = spec.occlusion[0];
+    ao.samples = 2;
+    const dark = nt.nodes.new('ShaderNodeMath');
+    dark.operation = 'MULTIPLY_ADD';
+    dark.inputs[1].default_value = spec.occlusion[1];
+    dark.inputs[2].default_value = 1-spec.occlusion[1];
+    nt.links.new(ao.outputs.get('AO'),dark.inputs[0]);
+    const mult = nt.nodes.new('ShaderNodeVectorMath');
+    mult.operation = 'SCALE';
+    nt.links.new(dark.outputs[0],mult.inputs.get('Scale'));
+    nt.links.new(color,mult.inputs[0]);
+    color = mult.outputs[0];
+  }
+  nt.links.new(color, b.inputs.get('Base Color'));
+  if (spec.sheen) b.inputs.get('Sheen Weight').default_value = spec.sheen;
+  const bump = nt.nodes.new('ShaderNodeBump');
+  bump.inputs.get('Strength').default_value = spec.pile;
+  bump.inputs.get('Distance').default_value = spec.depth;
+  nt.links.new(tex.outputs.get('Color'), bump.inputs.get('Height'));
+  nt.links.new(bump.outputs.get('Normal'), b.inputs.get('Normal'));
+}
+
 function makeMaterial(name, spec) {
   const m = D.materials.new(name);
   const [nt, b] = principled(m);
@@ -194,7 +240,9 @@ function makeMaterial(name, spec) {
       nt.links.new(energy,b.inputs.get('Emission Strength'));
     }
   }
-  if (spec.carpet) {                     // carpet: large soft patches and a fine speckle in the colour, pile as a bump
+  if (spec.weave_map) {
+    wovenFloor(nt, b, spec);
+  } else if (spec.carpet) {               // carpet: large soft patches and a fine speckle in the colour, pile as a bump
     const geo = nt.nodes.new('ShaderNodeNewGeometry');
     const mk = (scale, detail) => {
       const n = nt.nodes.new('ShaderNodeTexNoise');
@@ -277,7 +325,20 @@ function imageMaterial(name, path) {
   const tex = nt.nodes.new('ShaderNodeTexImage');
   tex.image = D.images.load(path);
   tex.interpolation = /\/tag\d+\.png$/.test(path) ? 'Closest' : 'Linear';   // tags stay crisp; printed graphics are smoothed
-  nt.links.new(tex.outputs.get('Color'), b.inputs.get('Base Color'));
+  let ink = tex.outputs.get('Color');
+  const printed = LOOK.detail?.field?.print;
+  if (printed && /_(hub_graphic_|tower_graphic)/.test(name)) {
+    // The signs are ink on matte vinyl. They do not have the gamut of
+    // the artwork submitted for printing. Keep the marker textures intact.
+    const key = name.includes('_hub_') ? 'hub' : 'tower';
+    const tint = nt.nodes.new('ShaderNodeVectorMath');
+    tint.operation = 'MULTIPLY_ADD';
+    tint.inputs[1].default_value = printed[key];
+    tint.inputs[2].default_value = printed.floor;
+    nt.links.new(ink,tint.inputs[0]);
+    ink = tint.outputs[0];
+  }
+  nt.links.new(ink, b.inputs.get('Base Color'));
   b.inputs.get('Roughness').default_value = 0.6;
   if (LOOK.tag_gain && /\/tag\d+\.png$/.test(path)) {
     nt.links.new(tex.outputs.get('Color'), b.inputs.get('Emission Color'));
@@ -703,6 +764,50 @@ async function preparedField() {
   return {surfaces,info};
 }
 
+// Applied AFTER opening or writing the geometry template. The template
+// retains its original materials. The resulting scene contains the new
+// shaders. Never merge a clear panel back into the opaque ID collection.
+function finishField(info, look) {
+  if (!info?.sheets) throw new Error('Panel finish requires separate transparent field sheets');
+  // Recolour only the opaque CAD surfaces that the job already
+  // identified as alliance paint. The bumpers have their own material.
+  for (const [name,description] of Object.entries(info.materials)) {
+    const paint = look.paint?.[description[0]];
+    if (!paint) continue;
+    const [,b] = principled(D.materials.get(name));
+    b.inputs.get('Base Color').default_value = [...paint.color,1];
+    b.inputs.get('Roughness').default_value = paint.rough;
+  }
+  for (const name of Object.keys(info.sheets.slots)) {
+    const m = D.materials.get(name);
+    if (!m) throw new Error('Missing field sheet ' + name);
+    const [nt,b] = principled(m);
+    const glass = look.panels[name] ?? look.panels.other;
+    if (!glass) continue;
+    // Preserve straight sight lines. Use the true reflected rays at
+    // grazing angles. Alpha is per face (two interfaces in each sheet).
+    // A straight transparent bounce on the front never entered the
+    // dielectric. A Fresnel node at the back would send it into
+    // total internal reflection. Use the symmetric Schlick falloff.
+    const facing = nt.nodes.new('ShaderNodeLayerWeight');
+    facing.inputs.get('Blend').default_value = 0.5;
+    const f = nt.nodes.new('ShaderNodeMath');
+    f.operation = 'POWER';
+    f.inputs[1].default_value = 5;
+    nt.links.new(facing.outputs.get('Facing'),f.inputs[0]);
+    const coverage = nt.nodes.new('ShaderNodeMath');
+    coverage.operation = 'MULTIPLY_ADD';
+    coverage.inputs[1].default_value = glass.gain;
+    coverage.inputs[2].default_value = glass.base;
+    coverage.use_clamp = true;
+    nt.links.new(f.outputs[0],coverage.inputs[0]);
+    nt.links.new(coverage.outputs[0],b.inputs.get('Alpha'));
+    b.inputs.get('Base Color').default_value = [...glass.tint,1];
+    b.inputs.get('Metallic').default_value = glass.metal;
+    b.inputs.get('Roughness').default_value = glass.rough;
+  }
+}
+
 function build(field = null) {
   const scene = C.scene, col = scene.collection;
   const MATS = {};
@@ -823,6 +928,7 @@ function build(field = null) {
     if (P.sample_floor_curves) scene['sample_floor_curves'] = 1;
   }
   const cadInfo = field ? field.info : (JOB.cad && P.cad ? importCad(JOB.cad, col, MATS) : null);
+  if (LOOK.detail?.field) finishField(cadInfo, LOOK.detail.field);
   for (const s of JOB.static) {
     if (s.kind === 'box') addBox(s.name, s.loc, s.size, s.yaw ?? 0.0, s.mat, s.role);
     else if (s.kind === 'quad') addQuad(s.name, s.corners, s.image ? imageMaterial(s.name, `${P.job_dir}/tags/${s.image}`) : MATS[s.mat], s.role, s.idkey);
@@ -1163,15 +1269,17 @@ const FLIGHT = visSaved || hasFuelInstances ? [] : JOB.flight_balls.map(b => D.o
 // Onboard balls and elastic covers belong to the robot in the ID pass.
 // Use the same visibility changes for single frames and for keyed runs.
 for (const r of JOB.robots) if (r.load && !visSaved) {
-  if (r.load.length !== JOB.blender_frames.length) throw new Error('Incomplete load history: ' + r.name);
+  const tray = r.tray_load ?? r.load;
+  if (r.load.length !== JOB.blender_frames.length || tray.length !== r.load.length) throw new Error('Incomplete load history: ' + r.name);
   r.parts.forEach((p, j) => {
-    if (p.load_from === undefined) return;
+    if (p.load_from === undefined && !p.feed_at) return;
     const nm = r.name + '_' + j;
     const ob = D.objects.get(nm);
     if (!ob) throw new Error('Missing part ' + nm);
     FLIGHT.push(ob);
-    VISIBLE[nm] = new Set(JOB.blender_frames.filter((bf, i) =>
-      r.load[i] >= p.load_from && (p.load_until === undefined || r.load[i] < p.load_until)));
+    VISIBLE[nm] = new Set(p.feed_at ? p.feed_at.map(i => JOB.blender_frames[i]) :
+      JOB.blender_frames.filter((bf, i) =>
+        tray[i] >= p.load_from && (p.load_until === undefined || tray[i] < p.load_until)));
   });
 }
 const THROUGH = OBJS.filter(o => o.keys().includes('through') && o['through']);

@@ -68,11 +68,11 @@ def _pairs(P, alive, d):
     return pr[dist < d]
 
 
-def _roll(P, V, alive, dt, surface):
+def _roll(P, V, alive, dt, surface, *, active_only=False):
     """One physics step of rolling, with the bumps: balls away from them as on the flat floor; balls on or by a bump
     in MICRO finer steps, pushed down the slope of the surface their centre rides on and slowed by rolling."""
     nb = alive & surface.near(P[:, 0], P[:, 1])
-    far = np.flatnonzero(~nb)
+    far = np.flatnonzero(alive & ~nb if active_only else ~nb)
     sp = np.hypot(*V[far].T)
     new = np.maximum(sp - DECEL * dt, 0.0)
     V[far] *= np.where(sp > 0, new / np.maximum(sp, 1e-9), 0.0)[:, None]
@@ -112,12 +112,14 @@ def _roll(P, V, alive, dt, surface):
 
 
 def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=None, seed=0, p_collect=0.45,
-             preload=8, capacity=45, spawns=(), log=None, surface=None):
+             preload=8, capacity=45, spawns=(), log=None, surface=None, *, exchange=None):
     """P0: (N, 2) starting positions. robots: {slot: dict(x, y, yaw arrays indexed from f_start, outer)}.
     field: (length, width). boxes: [(x0, y0, x1, y1)] solid obstacles. launches: {slot: sorted frames}.
     spawns: [(frame, x, y, vx, vy) or None], balls that join the floor at that frame already rolling (launched fuel that
     has come down, from shot_sim.py); they follow the N starting balls in the output, one column each, absent until then.
     log: a list that gets one (frame, slot, ball index) per ball collected.
+    exchange: optional frame callback that debits the live hopper for actual
+    releases and supplies newly rolling balls as (flight index, x/y/vx/vy).
     A robot that supplies 'intake_width' scoops only at its +X mouth,
     including a half-radius at either edge. It can catch a ball rolling
     into a stationary intake. Other edges still deflect the ball.
@@ -126,6 +128,10 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
     Returns xy (F, N, 2) and present (F, N) for frames f_start..f_end inclusive, and collected {slot: count}; with
     surface= also z (F, N), the height of each ball's centre."""
     rng = np.random.default_rng(seed)
+    if exchange is not None:
+        if launches or len(spawns):
+            raise ValueError("Live feeds replace precomputed releases and arrivals")
+        spawns = [None] * exchange.count
     P = np.array(P0, float).reshape(-1, 2).copy()
     n0 = len(P)
     P = np.vstack([P, np.full((len(spawns), 2), -50.0) + 0.4 * np.arange(len(spawns))[:, None]])   # parked far away, apart
@@ -149,6 +155,9 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
     collected = {s: 0 for s in robots}
     launches = {s: list(v) for s, v in (launches or {}).items()}
     for fi in range(F):
+        if exchange is not None:
+            for i, (x_, y_, vx_, vy_) in exchange.step(f_start + fi, hopper):
+                P[n0+i], V[n0+i], alive[n0+i] = (x_, y_), (vx_, vy_), True
         for j, (x_, y_, vx_, vy_) in spawn_at.get(f_start + fi, ()):
             P[j], V[j], alive[j] = (x_, y_), (vx_, vy_), True
         xy[fi], present[fi] = P, alive
@@ -190,8 +199,14 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
                     leading = sp > 0.3 and (vel @ n) / sp > 0.5
                     if "intake_width" in r:
                         approach = (vel - V[j]) @ n
-                        leading = (nl[0] > 0 and abs(ly[j]) < .5*(r["intake_width"] + ball_r)
-                                   and (approach > .12 or vel @ n > .18))
+                        mouth = nl[0] > 0 and abs(ly[j]) < .5*(r["intake_width"] + ball_r)
+                        leading = mouth and (approach > .12 or vel @ n > .18)
+                        if exchange is not None and mouth:
+                            # The tip sweeps sideways as well as translating.
+                            # A powered roller can also draw in a resting ball
+                            # touching it, even while the driver stands still.
+                            closing = approach - dyaw * fps * ly[j]
+                            leading = closing > -.07 or leading
                     if leading and hopper[s] < limits[s] and rng.random() < p_collect:
                         alive[j] = False
                         hopper[s] += 1
@@ -243,7 +258,7 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
                 V *= np.where(sp > 0, new / np.maximum(sp, 1e-9), 0.0)[:, None]
                 P += V * dt
             else:
-                _roll(P, V, alive, dt, surface)
+                _roll(P, V, alive, dt, surface, active_only=exchange is not None)
             # walls
             for ax, hi in ((0, Lf), (1, Wf)):
                 lo_hit, hi_hit = P[:, ax] < ball_r, P[:, ax] > hi - ball_r

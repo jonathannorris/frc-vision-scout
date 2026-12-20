@@ -55,6 +55,7 @@ header p { margin: 0; color: var(--on-brand-muted); max-width: 60ch; }
 header .meta { font: 400 0.78rem/1.4 var(--font-data); margin-top: 14px; }
 main { padding: 20px 16px 56px; display: flex; flex-direction: column; gap: 34px; }
 section { display: flex; flex-direction: column; gap: 12px; }
+section[hidden] { display: none; }
 h2 { font: 600 1.3rem/1.2 var(--font-display); margin: 0; text-wrap: balance; }
 p, ul, ol { margin: 0; max-width: 65ch; }
 ul, ol { padding-left: 1.3rem; display: flex; flex-direction: column; gap: 6px; }
@@ -83,10 +84,40 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <div class="in">
     <h1>Tracker overlay videos</h1>
     <p>What FRC Vision Scout recorded for a match, drawn on that match's own video.</p>
-    <p class="meta">Team 610 · Ontario provincial championship, Technology division · 14 matches · and 26 matches drawn with two ways of naming the robots · updated 20 Dec 2026</p>
+    <p class="meta">Team 610 · Ontario provincial championship, Technology division · 14 matches · updated 20 Dec 2026</p>
   </div>
 </header>
 <main>
+
+<section>
+  <h2>The videos</h2>
+  <p>Each is a whole match, a little over three minutes, at the broadcast's own size (1920 x 1080).</p>
+  <p>These are the latest drawing of each match, made on 20 December. Earlier drawings are no longer listed here.</p>
+  <div class="card scroll">
+<!-- overlays:start -->
+    <table>
+      <thead><tr><th>Match</th><th>Video</th></tr></thead>
+      <tbody>
+        <tr><td>Qualification 8</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v6_1080p.mp4">Watch</a> <small>78 MB</small></td></tr>
+        <tr><td>Qualification 13</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v6_1080p.mp4">Watch</a> <small>73 MB</small></td></tr>
+        <tr><td>Qualification 29</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v6_1080p.mp4">Watch</a> <small>77 MB</small></td></tr>
+        <tr><td>Qualification 41</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_v6_1080p.mp4">Watch</a> <small>74 MB</small></td></tr>
+        <tr><td>Qualification 46</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_v6_1080p.mp4">Watch</a> <small>81 MB</small></td></tr>
+        <tr><td>Qualification 53</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_v6_1080p.mp4">Watch</a> <small>72 MB</small></td></tr>
+        <tr><td>Qualification 59</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_v6_1080p.mp4">Watch</a> <small>78 MB</small></td></tr>
+        <tr><td>Qualification 67</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_v6_1080p.mp4">Watch</a> <small>72 MB</small></td></tr>
+        <tr><td>Qualification 75</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v6_1080p.mp4">Watch</a> <small>85 MB</small></td></tr>
+        <tr><td>Qualification 85</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_v6_1080p.mp4">Watch</a> <small>81 MB</small></td></tr>
+        <tr><td>Qualification 96</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_v6_1080p.mp4">Watch</a> <small>78 MB</small></td></tr>
+        <tr><td>Playoff match 4</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_v6_1080p.mp4">Watch</a> <small>87 MB</small></td></tr>
+        <tr><td>Playoff match 6</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_v6_1080p.mp4">Watch</a> <small>92 MB</small></td></tr>
+        <tr><td>Playoff match 9</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_v6_1080p.mp4">Watch</a> <small>88 MB</small></td></tr>
+      </tbody>
+    </table>
+<!-- overlays:end -->
+  </div>
+  <p>The videos show the event's broadcast picture and sit on a public bucket: anyone with a link can watch that file.</p>
+</section>
 
 <section>
   <p>The tracker turns a match broadcast into data: where each robot was, how fast it moved, when it launched fuel and at what. In a table those numbers look fine even when they are wrong. These videos put every recorded number back on the picture it came from, so a mistake is something you can see.</p>
@@ -181,36 +212,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <p class="found"><b>Found this way.</b> Watching these, the owner saw robots shooting from their own zone marked as passes. That was 288 launches across the 14 matches. The tracker's rule was fixed and the videos below were drawn again from the corrected data.</p>
 </section>
 
-<section>
-  <h2>The videos</h2>
-  <p>Each is a whole match, a little over three minutes, at the broadcast's own size (1920 x 1080).</p>
-  <div class="card scroll">
-<!-- overlays:start -->
-    <table>
-      <thead><tr><th>Match</th><th>Video</th></tr></thead>
-      <tbody>
-        <tr><td>Qualification 8</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v5_1080p.mp4">Watch</a> <small>119 MB</small></td></tr>
-        <tr><td>Qualification 13</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v5_1080p.mp4">Watch</a> <small>102 MB</small></td></tr>
-        <tr><td>Qualification 29</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v5_1080p.mp4">Watch</a> <small>114 MB</small></td></tr>
-        <tr><td>Qualification 41</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_v5_1080p.mp4">Watch</a> <small>121 MB</small></td></tr>
-        <tr><td>Qualification 46</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_v5_1080p.mp4">Watch</a> <small>123 MB</small></td></tr>
-        <tr><td>Qualification 53</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_v5_1080p.mp4">Watch</a> <small>106 MB</small></td></tr>
-        <tr><td>Qualification 59</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_v5_1080p.mp4">Watch</a> <small>113 MB</small></td></tr>
-        <tr><td>Qualification 67</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_v5_1080p.mp4">Watch</a> <small>104 MB</small></td></tr>
-        <tr><td>Qualification 75</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v5_1080p.mp4">Watch</a> <small>125 MB</small></td></tr>
-        <tr><td>Qualification 85</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_v5_1080p.mp4">Watch</a> <small>119 MB</small></td></tr>
-        <tr><td>Qualification 96</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_v5_1080p.mp4">Watch</a> <small>126 MB</small></td></tr>
-        <tr><td>Playoff match 4</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_v5_1080p.mp4">Watch</a> <small>131 MB</small></td></tr>
-        <tr><td>Playoff match 6</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_v5_1080p.mp4">Watch</a> <small>138 MB</small></td></tr>
-        <tr><td>Playoff match 9</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_v5_1080p.mp4">Watch</a> <small>131 MB</small></td></tr>
-      </tbody>
-    </table>
-<!-- overlays:end -->
-  </div>
-  <p>The videos show the event's broadcast picture and sit on a public bucket: anyone with a link can watch that file.</p>
-</section>
-
-<section>
+<section hidden>
   <h2>Bumper reader against visual matcher</h2>
   <p>FRC Vision Scout can name a robot in two ways. The <b>bumper reader</b> reads the team number printed on the robot's bumpers. The <b>visual matcher</b> names it by how it looks, comparing it with photos of each team's robot. These videos show both names on the same match, so you can see where they differ and judge which one is right.</p>
   <p>Both methods start from the same robot detections and the same camera fit. These videos compare the naming only, not the detection.</p>
@@ -310,7 +312,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <p>Named differently: seconds of robot time in the listed stretches, out of all the robot time the two sides could pair. The videos show the event's broadcast picture and sit on a public bucket: anyone with a link can watch that file.</p>
 </section>
 
-<section>
+<section hidden>
   <h2>Simulated matches: bumper reader against visual matcher (truth known)</h2>
   <p>The same comparison on twelve simulated matches, where it is known which robot is which. The robots are rendered: a robot wearing number N is <b>not</b> the real team N, and each video says so in its top-left corner. B is the bumper reader, V the visual matcher, as above.</p>
   <ul>
@@ -354,7 +356,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li>The grade says how sure the tracker is, not whether it is right. A confirmed label can still be on the wrong robot.</li>
     <li>Climbing is not tracked.</li>
   </ul>
-  <p class="note">Checked so far, by Claude agents and not by a person: the frame count of all 14 videos redrawn on 20 December for the alliance cameras (each the same as the 19 December video of that match), and 15 single frames, one from each video and a second from qualification 96, at a moment when a robot is seen only in an alliance camera. All 15 camera boxes sit on a robot. The bumper number could be read in 4: in qualification 29 (3543) and 46 (5031) it matches the label, in qualification 96 at 133 s the box is on 854 with its name still unknown, and in qualification 96 at 89 s the box labelled 610 is on 854 (wrong). In the other 11 the number is too small or blurred to read, so those names are not checked. Nobody has watched any of the 14 from start to finish.</p>
+  <p class="note">Checked so far, by Claude agents and not by a person: the frame count of all 14 videos redrawn on 20 December for the alliance cameras (each the same as the 19 December video of that match), and 15 single frames, one from each video and a second from qualification 96, at a moment when a robot is seen only in an alliance camera. All 15 camera boxes sit on a robot. The bumper number could be read in 4: in qualification 29 (3543) and 46 (5031) it matches the label, in qualification 96 at 133 s the box is on 854 with its name still unknown, and in qualification 96 at 89 s the box labelled 610 is on 854 (wrong). In the other 11 the number is too small or blurred to read, so those names are not checked. For the HEVC files: the frame count of all 14 (each the same as its H.264 file), one frame from each of three matches compared with the H.264 file (same boxes, labels and marks; slightly softer crowd, sharp text), and one file played from this page's link in a Chromium browser on a Mac. Phones, Firefox and Windows were not checked. Nobody has watched any of the 14 from start to finish.</p>
 </section>
 
 <section>

@@ -99,14 +99,27 @@ Needs only numpy and Pillow, and ffmpeg for video, so it runs on a rented machin
       --video <match.mp4> --out-video compare.mp4                  (or --stills 2600,3250 --out <folder>: JPEG)
 
 Whole videos are not for the Mac (it must not decode whole matches): stills there, the video elsewhere.
+
+Speed (experiment 77, 20 December 2026; docs/reviews/2026-12-19-video-overlay-performance.md): decoding, painting and
+encoding run at the same time (run_frames: a reading thread, the painting in the main thread, a writing thread), the
+pictures travel as rgb0 so each is painted where it was read (rgb24 as before with --small, or if Pillow fails the
+start-up check rgb0_inplace_ok), and the painting keeps memos of text widths and bitmaps (Draw), the trail's points
+(Match.trail_arrays) and the launches' order. Every painted frame is exactly as before (whole matches compared on the
+home PC in all four modes). The video is HEVC by default (--encoder auto, below); --encoder libx264 writes the old
+file byte for byte.
 """
 from __future__ import annotations
 
 import argparse
+import bisect
 import csv
 import itertools
 import json
+import math
+import queue
 import subprocess
+import sys
+import threading
 from fractions import Fraction
 from pathlib import Path
 
@@ -148,6 +161,64 @@ def font(size: int, bold: bool = True):
             if (p / n).exists():
                 return ImageFont.truetype(str(p / n), size)
     return ImageFont.load_default(size)
+
+
+class Draw(ImageDraw.ImageDraw):
+    """ImageDraw.Draw(img, "RGBA") with three memos, each a cache of a pure function called with exactly the
+    arguments Pillow's own call would use, so every pixel is the same (experiment 77, 20 December 2026): text widths
+    by (font, text); text bitmaps by (font, text, anchor, mode, ink, start), the start being the exact fractional
+    position Pillow passes (no rounding: labels that move get no hit, the fixed texts of the key and panels do); and
+    the ink of a line's colour. Anything else (multi-line text, a stroke, other fonts) goes to Pillow as before."""
+
+    _lens: dict = {}
+    _masks: dict = {}
+    _inks: dict = {}
+    MAX_MASKS = 4096
+
+    def __init__(self, img: Image.Image):
+        super().__init__(img, "RGBA")
+
+    def textlength(self, text, font=None, *args, **kw):
+        if args or kw or font is None:
+            return super().textlength(text, font, *args, **kw)
+        key = (font, text)
+        w = self._lens.get(key)
+        if w is None:
+            w = self._lens[key] = super().textlength(text, font)
+        return w
+
+    def text(self, xy, text, fill=None, font=None, anchor=None, *args, **kw):
+        if args or kw or not isinstance(font, ImageFont.FreeTypeFont) or not isinstance(text, str) or "\n" in text:
+            return super().text(xy, text, fill, font, anchor, *args, **kw)
+        # ImageDraw.text for one line of plain text (Pillow 13): ink of the fill, anchor "la" when none, the bitmap
+        # from font.getmask2 at the fractional start, pasted at the integer position plus the bitmap's offset
+        ink, fill_ink = self._getink(fill)
+        ink = fill_ink if ink is None else ink
+        if ink is None:
+            return None
+        anchor = anchor or "la"
+        start = (math.modf(xy[0])[0], math.modf(xy[1])[0])
+        key = (font, text, anchor, self.fontmode, ink, start)
+        hit = self._masks.get(key)
+        if hit is None:
+            if len(self._masks) >= self.MAX_MASKS:
+                self._masks.clear()
+            hit = self._masks[key] = font.getmask2(text, self.fontmode, None, None, None, 0, anchor, ink, start,
+                                                   stroke_filled=True)
+        mask, off = hit
+        self.draw.draw_bitmap((int(xy[0]) + off[0], int(xy[1]) + off[1]), mask, ink)
+        return None
+
+    def line(self, xy, fill=None, width=1, joint=None):
+        if joint is not None or not isinstance(fill, tuple):
+            return super().line(xy, fill, width, joint)
+        key = (self.im.mode, fill)
+        ink = self._inks.get(key)
+        if ink is None:
+            ink = self._inks[key] = self._getink(fill)[0]
+        if ink is not None and width != 0:
+            self.draw.draw_lines(xy, ink, width)
+        return None
 
 
 def at(series, frame):
@@ -221,6 +292,31 @@ class Match:
         self.act = {s: self._activity(s) for s in SLOTS}
         self.box = {s: self._smooth_boxes(s) for s in self.robots} if smooth else {}
         self.names = self._name_states() if certainty else None
+        # for drawing only (experiment 77): launch frames in order and the running largest end_frame + FADE, so a
+        # frame's launches are found by bisection; and per slot the trail's inputs (see trail_arrays)
+        self.launch_f0 = [L["launch_frame"] for L in self.launches]
+        self.launch_reach = list(itertools.accumulate((L["end_frame"] + FADE for L in self.launches), max))
+        self._trail = {}
+
+    def trail_arrays(self, slot):
+        """What draw_trail reads per frame, worked out once per slot from the same functions it used to call: the
+        tracked point (u, v) where track() has one (else None), unseen() and in_view() per track index, and per index
+        the latest index at or before it that is unseen (-1 if none). None when the export has no track."""
+        if slot not in self._trail:
+            t = self.fr["tracks"].get(slot)
+            if t is None:
+                self._trail[slot] = None
+            else:
+                n = len(t["u"])
+                pts = [None if t["u"][i] is None else (t["u"][i], t["v"][i]) for i in range(n)]
+                c = (self.coast or {}).get(slot)
+                nc = len(c[1]) if c is not None else 0
+                gone = [self.unseen(slot, self.f0 + i) for i in range(nc)]
+                last = list(itertools.accumulate((i if g else -1 for i, g in enumerate(gone)), max))
+                p = self.pos.get(slot)
+                view = [self.in_view(slot, self.f0 + i) for i in range(len(p))] if p is not None else []
+                self._trail[slot] = (pts, gone, last, view)
+        return self._trail[slot]
 
     def _views(self):
         """The alliance cameras' fields of each slot (as the site's posFields): pos_state where it is a string as long
@@ -469,32 +565,42 @@ def draw_trail(d, m: Match, s: str, frame: int) -> None:
     """The last TRAIL frames of one robot's track, fading towards the past."""
     c = COL[m.robots[s]["alliance"]]
     first = max(m.f0, frame - TRAIL)
+    ta = m.trail_arrays(s)                        # the same points and flags as track(), unseen(), in_view() give
+    if ta is None:                                # (experiment 77: read from lists made once, not per frame)
+        return
+    pts_all, gone, last, view = ta
+    f0 = m.f0
     if m.coast is not None:                       # not through not-seen frames: none while not seen, and after it
-        if m.unseen(s, frame):                    # starts fresh where the robot was last not seen
+        if 0 <= frame - f0 < len(gone) and gone[frame - f0]:     # starts fresh where the robot was last not seen
             return
-        back = next((j for j in range(frame - 1, first - 1, -1) if m.unseen(s, j)), None)
-        if back is not None:
+        j = min(frame - 1 - f0, len(gone) - 1)    # the latest not-seen frame from first to frame - 1, if any
+        back = last[j] + f0 if j >= 0 and last[j] >= 0 else None
+        if back is not None and back >= first:
             first = back + 1
-    pts = [(k, m.track(s, k)) for k in range(first, frame + 1)]
-    pts = [(k, (p["u"], p["v"])) for k, p in pts if p]
+    n = len(pts_all)
+    pts = [(k, pts_all[k - f0]) for k in range(max(first, f0), min(frame, f0 + n - 1) + 1) if pts_all[k - f0]]
+    nv = len(view)
     for (ka, a), (kb, b) in zip(pts, pts[1:]):
-        if m.pos and (m.in_view(s, ka) or m.in_view(s, kb)):    # no segment to or from an alliance-camera point
-            continue
+        if m.pos and ((0 <= ka - f0 < nv and view[ka - f0]) or (0 <= kb - f0 < nv and view[kb - f0])):
+            continue                              # no segment to or from an alliance-camera point
         d.line((*a, *b), fill=c + (int(40 + 170 * (kb - (frame - TRAIL)) / TRAIL),), width=3)
 
 
 def draw_launch_lines(d, m: Match, frame: int, F: dict, launches: bool) -> None:
     """Each detected launch as a line growing over its frames and fading after (only with launches on)."""
+    if not launches:
+        return
+    # only launches begun by this frame and not yet faded can be drawn or be a robot's newest: those from the first
+    # whose running largest end_frame + FADE reaches this frame (launches are in launch-frame order) up to the last
+    # begun; the loops below are the same as over all launches (experiment 77)
+    hi = bisect.bisect_right(m.launch_f0, frame)
+    lo = bisect.bisect_left(m.launch_reach, frame, 0, hi)
     newest = {}
-    for L in m.launches:
-        if L["launch_frame"] > frame:
-            break
+    for L in m.launches[lo:hi]:
         if L["slot"] and frame <= L["end_frame"] and not m.unseen(L["slot"], L["launch_frame"]):
             newest[L["slot"]] = L["launch_frame"]
-    for L in (m.launches if launches else []):
+    for L in m.launches[lo:hi]:
         f0, f1 = L["launch_frame"], L["end_frame"]
-        if f0 > frame:
-            break
         if frame > f1 + FADE or None in (L["u0"], L["v0"], L["u1"], L["v1"]):
             continue
         p = min(1.0, (frame - f0 + 1) / max(1, f1 - f0))
@@ -525,7 +631,7 @@ def label_tail(d, x: float, by: float, kind, view, F: dict) -> None:
 
 
 def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False, table: bool = False) -> None:
-    d = ImageDraw.Draw(img, "RGBA")
+    d = Draw(img)
     # ---- trails, then launches, then boxes and labels on top
     for s in m.robots:
         draw_trail(d, m, s, frame)
@@ -896,7 +1002,7 @@ def place_label(placed: list, box, tw: float, up: int, h: int = 28, floor: float
 
 
 def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bool = False) -> None:
-    d = ImageDraw.Draw(img, "RGBA")
+    d = Draw(img)
     b, v = C.b, C.v
     rows = C.rows.get(frame, [])
     # ---- trails (the bumper export's; the visual export's for a robot only it has here), launches, then robots
@@ -1167,6 +1273,14 @@ def main():
                     "before 20 December")
     ap.add_argument("--frame-step", type=int, default=0, help="the pipeline read every k-th frame of the video (0: as the "
                     "pipeline decides, 1 up to 45 fps, else round(fps / 30), so 2 for the Championship's 60 fps videos)")
+    ap.add_argument("--encoder", default="auto", choices=ENCODERS, help="video encoder (default auto: HEVC, Apple's "
+                    "hardware hevc_videotoolbox on a Mac, else libx265; libx264 gives the file exactly as before experiment 77)")
+    ap.add_argument("--quality", "--crf", type=int, default=None, help="CRF for libx265 / libx264, QP for VAAPI, -q:v "
+                    "(1-100, higher is better) for VideoToolbox; default per encoder (ENC_QUALITY)")
+    ap.add_argument("--preset", default="", help="libx265 / libx264 preset (default: libx265 ENC_X265_PRESET, libx264 "
+                    "medium as before)")
+    ap.add_argument("--threads", type=int, default=0, help="software encoder threads (0: the encoder decides, as before; "
+                    "another number changes the file)")
     a = ap.parse_args()
     m, F = Match(Path(a.data), smooth=not a.raw_boxes, corrected=Path(a.corrected) if a.corrected else None,
                  certainty=not a.no_certainty, hide_unseen=not a.draw_unseen, views=not a.no_views), fonts()
@@ -1230,34 +1344,202 @@ def main():
     # the video starts after time 0, and every mark is then drawn one frame early. With a frame step only every k-th
     # decoded frame is passed on (frames 0, k, 2k, ... are the export's 0, 1, 2, ...), and the video is written at the
     # analysis rate
+    # pictures as 4 bytes a pixel (rgb0: Pillow's own layout for RGB, so a frame is painted where it was read, with
+    # no copy in or out) unless Pillow fails the start-up check, or --small is asked for (its scaling stays on rgb24)
+    pix = "rgb0" if not a.small and rgb0_inplace_ok() else "rgb24"
     sel = [] if step == 1 else ["-vf", f"select=not(mod(n\\,{step}))"]
     dec = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", a.video] + sel + ["-fps_mode", "passthrough", "-f", "rawvideo",
-                            "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
-    base = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-framerate", fps,
+                            "-pix_fmt", pix, "-"], stdout=subprocess.PIPE, bufsize=0)
+    base = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", pix, "-s", f"{W}x{H}", "-framerate", fps,
             "-i", "-", "-i", a.video, "-map", "0:v", "-map", "1:a?", "-shortest"]
-    encs = [subprocess.Popen(base + ["-c:v", "libx264", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "copy", a.out_video],
-                             stdin=subprocess.PIPE)]
+    enc = resolve_encoder(a.encoder)
+    pre, codec = encoder_args(enc, a.preset, a.quality, a.threads)
+    print(f"encoder: {enc} " + " ".join(codec), flush=True)
+    encs = [subprocess.Popen(base[:4] + pre + base[4:] + codec + ["-c:a", "copy", a.out_video], stdin=subprocess.PIPE)]
     if a.small:
         encs.append(subprocess.Popen(base + ["-vf", "scale=1280:720:flags=area", "-c:v", "libx264", "-b:v", "950k", "-maxrate",
                                              "1400k", "-bufsize", "2800k", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k",
                                              a.small], stdin=subprocess.PIPE))
-    n = 0
-    while True:
-        raw = dec.stdout.read(W * H * 3)
-        if len(raw) < W * H * 3:
-            break
-        img = Image.frombuffer("RGB", (W, H), raw, "raw", "RGB", 0, 1).copy()
-        paint(img, n)
-        b = img.tobytes()
-        for e in encs:
-            e.stdin.write(b)
-        n += 1
-        if n % 500 == 0:
-            print(n, "frames", flush=True)
-    for e in encs:
-        e.stdin.close()
-        e.wait()
+    n = run_frames(dec, encs, paint, pix)
     print(f"{n} frames -> {a.out_video}" + (f" and {a.small}" if a.small else ""))
+
+
+# Encoders (experiment 77). The default, auto, is HEVC: Apple's hardware encoder on a Mac, libx265 elsewhere, tagged
+# hvc1 (what Safari and QuickTime need for HEVC in mp4) with the index at the front of the file (+faststart) so a browser
+# can start playing before the whole file has come. libx264 with no --quality / --preset / --threads is the command
+# used before, so its file is byte-identical to the old one. The defaults aim at about the broadcast's own bit rate (the
+# owner's target of 20 December 2026: YouTube-like quality, about 2.5-3.5 Mbit/s), fastest first, with every label
+# still readable on the worst frames (judged by a Claude agent): libx265 superfast CRF 26 (75 MB for qualification
+# 96, 2.8 Mbit/s; ultrafast smeared changing digits), hevc_videotoolbox -q:v 46 (94 MB, 3.5 Mbit/s with the sound).
+# Measurements: docs/reviews/2026-12-19-video-overlay-performance.md, section "Encoders".
+# hevc_vaapi is left out: on the home PC's GPU its files decode to broken pictures (SSIM 0.25 against the painted
+# frames on qualification 96, at QP 18 to 24; ffmpeg's decoder reports CABAC errors).
+ENCODERS = ("auto", "hevc_videotoolbox", "libx265", "libx264", "h264_videotoolbox", "h264_vaapi")
+ENC_QUALITY = {"libx265": 26, "libx264": 21, "hevc_videotoolbox": 46, "h264_videotoolbox": 64, "h264_vaapi": 21}
+ENC_X265_PRESET = "superfast"
+VAAPI_DEVICE = "/dev/dri/renderD128"
+_probed: dict = {}
+
+
+def encoder_works(codec: str) -> bool:
+    """Whether this ffmpeg can encode one small frame with codec (a hardware encoder may be listed but not usable)."""
+    if codec not in _probed:
+        try:
+            _probed[codec] = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.04",
+                                             "-frames:v", "1", "-c:v", codec, "-pix_fmt", "nv12", "-f", "null", "-"],
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _probed[codec] = False
+    return _probed[codec]
+
+
+def resolve_encoder(name: str) -> str:
+    """auto: hevc_videotoolbox on a Mac where it works, else libx265 (never a GPU encoder that needs the GPU lock)."""
+    if name != "auto":
+        return name
+    return "hevc_videotoolbox" if sys.platform == "darwin" and encoder_works("hevc_videotoolbox") else "libx265"
+
+
+def encoder_args(enc: str, preset: str = "", quality: int | None = None, threads: int = 0) -> tuple[list, list]:
+    """(arguments before the input, codec arguments) for the 1080p video."""
+    q = ENC_QUALITY[enc] if quality is None else quality
+    if enc == "libx264":                        # exactly the old command unless something is asked for
+        return [], ["-c:v", "libx264"] + (["-preset", preset] if preset else []) + ["-crf", str(q)] + \
+            (["-threads", str(threads)] if threads else []) + ["-pix_fmt", "yuv420p"]
+    hevc = ["-tag:v", "hvc1"]
+    fast = ["-movflags", "+faststart"]
+    if enc == "libx265":
+        params = "log-level=error" + (f":pools={threads}" if threads else "")
+        return [], ["-c:v", "libx265", "-preset", preset or ENC_X265_PRESET, "-crf", str(q), "-x265-params", params,
+                    "-pix_fmt", "yuv420p"] + hevc + fast
+    if enc in ("hevc_videotoolbox", "h264_videotoolbox"):
+        return [], ["-c:v", enc, "-q:v", str(q), "-pix_fmt", "nv12" if enc.startswith("hevc") else "yuv420p"] + \
+            (hevc if enc.startswith("hevc") else []) + fast
+    if enc == "h264_vaapi":                     # the PC's GPU: only with the GPU lock held, by whoever runs it
+        return ["-vaapi_device", VAAPI_DEVICE], ["-vf", "format=nv12,hwupload", "-c:v", enc, "-qp", str(q)] + fast
+    raise SystemExit(f"unknown encoder {enc!r}; choose one of {', '.join(ENCODERS)}")
+
+
+def rgb0_image(buf: bytearray) -> Image.Image:
+    """A writable RGB picture whose pixels are buf itself (W x H x 4 bytes, rgb0: R, G, B and a byte not used)."""
+    img = Image.frombuffer("RGB", (W, H), buf, "raw", "RGBX", 0, 1)
+    img.readonly = 0
+    img._mode = "RGB"
+    return img
+
+
+def rgb0_inplace_ok() -> bool:
+    """Start-up check that painting a picture in place in an rgb0 buffer gives the same pixels as painting a copy of
+    it, with each kind of mark the overlay draws (blended box, outline, line, ellipse, rounded box, text)."""
+    try:
+        rng = np.random.default_rng(77)
+        rgb = rng.integers(0, 256, (H, W, 3), np.uint8)
+        buf = bytearray(np.concatenate([rgb, np.full((H, W, 1), 255, np.uint8)], 2).tobytes())
+        ref = Image.frombuffer("RGB", (W, H), rgb.tobytes(), "raw", "RGB", 0, 1).copy()
+        f = fonts()
+        for img in (ref, rgb0_image(buf)):
+            d = Draw(img)
+            d.rectangle((10, 10, 300, 120), fill=(12, 14, 18, 190))
+            d.rectangle((40.5, 30.25, 260.75, 200.5), outline=(255, 70, 70, 255), width=3)
+            d.line((5.5, 300.25, 900.75, 420.5), fill=(60, 160, 255, 130), width=3)
+            d.ellipse((500.2, 500.7, 510.2, 510.7), fill=(60, 160, 255, 255), outline=(255, 255, 255, 255), width=2)
+            d.rounded_rectangle((600.3, 600.6, 700.9, 630.1), radius=5, fill=(255, 70, 70, 225))
+            d.rounded_rectangle((600.3, 700.6, 700.9, 730.1), radius=5, fill=NAME_DARK + (235,), outline=(255, 70, 70, 255),
+                                width=2)
+            d.text((800.4, 700.6), "610  12 ft/s", font=f["label"], fill=(255, 255, 255, 255))
+            d.text((1900.0, 900.3), "grade A", font=f["cell"], fill=(160, 168, 180, 255), anchor="ra")
+        got = np.frombuffer(bytes(buf), np.uint8).reshape(H, W, 4)[:, :, :3]
+        return bool(np.array_equal(got, np.asarray(ref)))
+    except Exception:
+        return False
+
+
+def run_frames(dec, encs, paint, pix: str, nbuf: int = 6) -> int:
+    """Decode, paint and encode at the same time (experiment 77): a thread reads each decoded picture into one of nbuf
+    buffers, the main thread paints it, a thread writes it to the encoders; buffers come back to the reader once
+    written. Frames are painted and written in order, exactly as the one-thread loop did. Returns the frame count."""
+    size = W * H * (4 if pix == "rgb0" else 3)
+    free, full, done = queue.Queue(), queue.Queue(), queue.Queue()
+    for _ in range(nbuf):
+        b = bytearray(size)
+        free.put((b, rgb0_image(b) if pix == "rgb0" else None))
+    err = []
+
+    def reader():
+        try:
+            while True:
+                slot = free.get()
+                if slot is None:
+                    break
+                mv, got = memoryview(slot[0]), 0
+                while got < size:
+                    k = dec.stdout.readinto(mv[got:])
+                    if not k:
+                        break
+                    got += k
+                if got < size:
+                    break
+                full.put(slot)
+        except BaseException as e:                 # noqa: BLE001 (handed to the main thread)
+            err.append(e)
+        finally:
+            full.put(None)
+
+    def writer():
+        while True:
+            item = done.get()
+            if item is None:
+                break
+            slot, data = item
+            if not err:
+                try:
+                    for e in encs:
+                        e.stdin.write(data)
+                except BaseException as e:         # noqa: BLE001
+                    err.append(e)
+            if slot is not None:
+                free.put(slot)
+
+    tr, tw = threading.Thread(target=reader, daemon=True), threading.Thread(target=writer, daemon=True)
+    tr.start()
+    tw.start()
+    n = 0
+    try:
+        while not err:
+            slot = full.get()
+            if slot is None:
+                break
+            if pix == "rgb0":
+                paint(slot[1], n)
+                done.put((slot, slot[0]))
+            else:
+                img = Image.frombuffer("RGB", (W, H), slot[0], "raw", "RGB", 0, 1).copy()
+                free.put(slot)
+                paint(img, n)
+                done.put((None, img.tobytes()))
+            n += 1
+            if n % 500 == 0:
+                print(n, "frames", flush=True)
+    finally:
+        done.put(None)
+        tw.join()
+        if err or tr.is_alive():
+            dec.kill()
+            free.put(None)
+        tr.join()
+        dec.wait()
+        for e in encs:
+            try:
+                e.stdin.close()
+            except BrokenPipeError:
+                pass
+            e.wait()
+    if err:
+        raise err[0]
+    for e in encs:
+        if e.returncode:
+            raise SystemExit(f"ffmpeg (encoder) exited with code {e.returncode}")
+    return n
 
 
 if __name__ == "__main__":

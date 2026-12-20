@@ -85,8 +85,28 @@ def simulate(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0, surface=No
     a ball bounces off; empty before the second change of 19 Dec 2026 (--fuel-floor bumps or flat), as it was.
     Returns pos (F, N, 3; NaN while a ball is not in play), state (F, N; 0 none, 1 flight, 2 in a hub, 3 handed to the
     floor simulation, 4 at rest outside the field) and events, one dict per shot."""
+    return next(trajectory(shots, hubs, field, fps, f_start, f_end, ball_r, seed, surface, solids))
+
+
+def trajectory(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0, surface=None, solids=(), *,
+               coupled=False, returns=None):
+    """The same integrator can also work in step with the floor.
+
+    With coupled=True, yield (frame, possible launches, floor arrivals)
+    before exposing each frame. The caller sends back only the indices
+    which the feeders actually supplied. In either mode the last yield
+    is the complete (positions, states, events) result.
+    """
     rng = np.random.default_rng(seed)
     N, F = len(shots), f_end - f_start + 1
+    if returns is not None:
+        # The four exits face the neutral zone. The roller takes a slightly
+        # different bite as the ball squeezes through next to its neighbours.
+        # Use an independent stream so the return never re-rolls a shot.
+        if not (0 <= returns['speed_sd'] <= .45 and 0 <= returns['angle_sd_deg'] <= 40 and
+                0 <= returns['pitch_sd_deg'] <= 20 and 0 <= returns['splay_deg'] <= 45):
+            raise ValueError('Hub return spread out of range')
+        variance = np.random.default_rng([seed, 403]).normal(size=(N,3)).clip(-2.5,2.5)
     Lf, Wf = field
     R = ball_r
     k = 0.5 * RHO * CD * np.pi * R * R / MASS
@@ -95,13 +115,19 @@ def simulate(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0, surface=No
     state_f = np.zeros((F, N), np.uint8)
     ev = [dict(launch_frame=int(s["frame"])) for s in shots]
     if N == 0:
-        return pos, state_f, ev
+        if coupled:
+            for f in range(f_start, f_end + 1):
+                yield f, (), []
+            ev.append(dict(stuck_in_hub=0))
+        yield pos, state_f, ev
+        return
     p0 = np.array([s["p0"] for s in shots], float)
     tgt = np.array([s["target"] for s in shots], float)
     sig = np.array([s.get("aim_sigma", 0.0) for s in shots])
     tgt[:, :2] += rng.normal(0, 1, (N, 2)) * sig[:, None]
     T = np.array([s["T"] for s in shots], float)
     v0 = _solve_launch(p0, tgt, T, k)
+    arrivals = []
     launch = np.array([s["frame"] for s in shots])
     P, V = p0.copy(), v0.copy()
     st = np.zeros(N, int)
@@ -133,6 +159,11 @@ def simulate(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0, surface=No
     for fi in range(F):
         f = f_start + fi
         new = np.flatnonzero((st == 0) & (launch == f))
+        if coupled:
+            new = yield f, new, arrivals
+            arrivals = []
+            for j in new:
+                ev[j]["velocity_xyz_mps"] = v0[j].tolist()
         st[new] = 1
         act = st > 0
         pos[fi, act] = P[act]
@@ -333,6 +364,25 @@ def simulate(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0, surface=No
                     st[jj] = 1
                     for q, left in zip(jj, u[gone] > H):
                         if left:
+                            if returns is not None and 'exit_frame' not in ev[q]:
+                                # The roller's impulse is applied at release, after
+                                # crossing the scoring throat. Keep the incoming
+                                # lateral drift and the ramp's downward slope.
+                                sign = HS[hub_of[q]]
+                                prior = V[q].copy()
+                                horizontal = np.hypot(prior[0],prior[1])
+                                offset = np.clip((P[q,1]-HY[hub_of[q]])/LANES[-1], -1., 1.)
+                                dv, da, dp = variance[q]
+                                speed = np.linalg.norm(prior) * max(.34,1+dv*returns['speed_sd'])
+                                bearing = np.arctan2(prior[1],abs(prior[0])) + np.radians(
+                                    da*returns['angle_sd_deg'] + offset*returns['splay_deg'])
+                                bearing = np.clip(bearing,-1.17,1.17)
+                                pitch = np.arctan2(prior[2],horizontal) + np.radians(dp*returns['pitch_sd_deg'])
+                                pitch = np.clip(pitch,-.9,.28)
+                                V[q] = speed * np.array([sign*np.cos(bearing)*np.cos(pitch),
+                                                        np.sin(bearing)*np.cos(pitch),np.sin(pitch)])
+                                ev[q]['exit_xyz'] = P[q].tolist()
+                                ev[q]['exit_velocity_mps'] = V[q].tolist()
                             ev[q].setdefault("exit_frame", f + 1)
 
             # ---- ball against ball
@@ -375,6 +425,8 @@ def simulate(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0, surface=No
                 st[q] = 3
                 ev[q]["handoff_frame"] = f + 1
                 ev[q]["handoff"] = [float(P[q, 0]), float(P[q, 1]), float(V[q, 0]), float(V[q, 1])]
+                if coupled:
+                    arrivals.append((int(q), ev[q]["handoff"]))
             rest = ~inside[fl] & low & (np.linalg.norm(V[fl], axis=1) < 0.08)
             for q in fl[rest]:
                 st[q] = 4
@@ -384,4 +436,4 @@ def simulate(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0, surface=No
         ev[q]["final_state"] = int(st[q])
         ev[q]["left_field"] = bool(not inside[q])
     ev.append(dict(stuck_in_hub=stuck))
-    return pos, state_f, ev
+    yield pos, state_f, ev

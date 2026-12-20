@@ -55,7 +55,9 @@ Figures cover the match period (match_start .. match_end from the overlay), clip
 
 The minimap background is drawn once with matplotlib (field.draw_field); robots are drawn per frame
 with OpenCV; frames are streamed one at a time from the video and piped to ffmpeg (libx264, preset
-"fast", CRF 23, 4 threads). Labels are placed greedily so they overlap neither each other nor any
+"fast", CRF 23, 4 threads). Decoding, drawing and encoding run at the same time (experiment 77: a decoding
+thread, drawing into reused buffers, a writing thread; trail points worked out once per slot), with exactly the
+same frames as the one-thread loop. Labels are placed greedily so they overlap neither each other nor any
 robot marker; a label pushed away from its robot gets a leader line. Frames before match start
 (the 2 s pre-roll) have no robots: tracks begin at match start.
 qm31 full render (5160 frames): ~53 s on an M4, peak RSS ~440 MB, review.mp4 ~67 MB.
@@ -63,9 +65,14 @@ qm31 full render (5160 frames): ~53 s on an M4, peak RSS ~440 MB, review.mp4 ~67
 from __future__ import annotations
 
 import argparse
+import queue
+import os
 import shutil
 import subprocess
+import sys
+import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -96,6 +103,46 @@ FONT = cv2.FONT_HERSHEY_DUPLEX
 TRAIL_S = 2.0
 PRE_ROLL_S = 2.0
 FFMPEG_PRESET, FFMPEG_THREADS = "fast", 4  # keep the encoder from saturating the machine
+# The review video's encoder (experiment 77): FRC_RENDER_ENCODER, default auto = HEVC (Apple's hardware hevc_videotoolbox
+# on a Mac, else libx265 superfast with 4 worker threads), tagged hvc1 for Safari; libx264 gives the command used before.
+# Defaults aim at about the broadcast's own bit rate (the owner's target of 20 December 2026: YouTube-like quality):
+# libx265 CRF 24 gave 63 MB (2.7 Mbit/s) on qualification 89, the old libx264 file 61.5 MB.
+# FRC_RENDER_QUALITY overrides the CRF / -q:v. (hevc_vaapi is left out: on the home PC's GPU its files decode to
+# broken pictures, experiment 77.)
+RENDER_ENCODERS = ("auto", "hevc_videotoolbox", "libx265", "libx264", "h264_videotoolbox")
+RENDER_QUALITY = {"libx265": 24, "libx264": 23, "hevc_videotoolbox": 46, "h264_videotoolbox": 62}
+RENDER_X265_PRESET = "superfast"
+_enc_probed: dict = {}
+
+
+def _encoder_works(ffmpeg: str, codec: str) -> bool:
+    if codec not in _enc_probed:
+        try:
+            _enc_probed[codec] = subprocess.run([ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.04",
+                                                 "-frames:v", "1", "-c:v", codec, "-pix_fmt", "nv12", "-f", "null", "-"],
+                                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _enc_probed[codec] = False
+    return _enc_probed[codec]
+
+
+def render_encoder_args(ffmpeg: str, encoder: str = "", quality: str = "") -> tuple[str, list, list]:
+    """(encoder, arguments before the input, codec arguments) for render_video, from FRC_RENDER_ENCODER and
+    FRC_RENDER_QUALITY unless given."""
+    enc = encoder or os.environ.get("FRC_RENDER_ENCODER", "").strip() or "auto"
+    if enc == "auto":
+        enc = "hevc_videotoolbox" if sys.platform == "darwin" and _encoder_works(ffmpeg, "hevc_videotoolbox") else "libx265"
+    if enc not in RENDER_ENCODERS:
+        raise ValueError(f"unknown FRC_RENDER_ENCODER {enc!r}; choose one of {', '.join(RENDER_ENCODERS)}")
+    q = str(quality or os.environ.get("FRC_RENDER_QUALITY", "").strip() or RENDER_QUALITY[enc])
+    if enc == "libx264":
+        return enc, [], ["-c:v", "libx264", "-preset", FFMPEG_PRESET, "-crf", q, "-threads", str(FFMPEG_THREADS),
+                         "-pix_fmt", "yuv420p"]
+    if enc == "libx265":
+        return enc, [], ["-c:v", "libx265", "-preset", RENDER_X265_PRESET, "-crf", q, "-x265-params",
+                         f"log-level=error:pools={FFMPEG_THREADS}", "-pix_fmt", "yuv420p", "-tag:v", "hvc1"]
+    hevc = enc.startswith("hevc")
+    return enc, [], ["-c:v", enc, "-q:v", q, "-pix_fmt", "nv12" if hevc else "yuv420p"] + (["-tag:v", "hvc1"] if hevc else [])
 
 OUT_W, OUT_H = 1920, 1080
 TOP_H = FIELD_VIEW[3] - FIELD_VIEW[1]  # 540
@@ -607,6 +654,7 @@ def text(img, s, org, scale=0.8, color=(235, 235, 235), thick=2, font=FONT):
     cv2.putText(img, s, _pt(org), font, scale, color, thick, cv2.LINE_AA)
 
 
+@lru_cache(maxsize=4096)
 def text_size(s, scale, thick, font=FONT):
     (w, h), base = cv2.getTextSize(s, font, scale, thick)
     return w, h, base
@@ -629,20 +677,24 @@ def draw_trail(img, pts: np.ndarray, coasted: np.ndarray, color, thick, roi):
     if x1 <= x0 or y1 <= y0:
         return
     sub = img[y0:y1, x0:x1]
-    off = np.array([x0, y0], float)
+    # the same arithmetic as on numpy rows, on Python floats (float64 either way; experiment 77): the points less the
+    # box's corner, the segment's length by np.hypot, the rounding of _pt
+    ok_l, co_l = ok.tolist(), np.asarray(coasted, bool).tolist()
+    rel = (pts - np.array([x0, y0], float)).tolist()
     for lo, hi, alpha in ((0.0, 1 / 3, 0.22), (1 / 3, 2 / 3, 0.5), (2 / 3, 1.01, 1.0)):
-        segs = [k for k in range(1, n) if ok[k] and ok[k - 1] and lo <= k / (n - 1) < hi]
+        segs = [k for k in range(1, n) if ok_l[k] and ok_l[k - 1] and lo <= k / (n - 1) < hi]
         if not segs:
             continue
         layer = sub.copy() if alpha < 1 else sub
         for k in segs:
-            p, q = pts[k - 1] - off, pts[k] - off
-            if np.hypot(*(q - p)) > 150:  # jump (identity swap / re-acquire): no long chord
+            p, q = rel[k - 1], rel[k]
+            if np.hypot(q[0] - p[0], q[1] - p[1]) > 150:  # jump (identity swap / re-acquire): no long chord
                 continue
-            if coasted[k] or coasted[k - 1]:
+            if co_l[k] or co_l[k - 1]:
                 dashed_line(layer, p, q, color, max(1, thick - 1), dash=4, gap=4)
             else:
-                cv2.line(layer, _pt(p), _pt(q), color, thick, cv2.LINE_AA)
+                cv2.line(layer, (int(round(p[0])), int(round(p[1]))), (int(round(q[0])), int(round(q[1]))), color, thick,
+                         cv2.LINE_AA)
         if alpha < 1:
             cv2.addWeighted(layer, alpha, sub, 1 - alpha, 0, dst=sub)
 
@@ -666,20 +718,23 @@ def place_labels(rects, bounds, obstacles=(), anchors=None):
         if anchors is not None:
             offs.append((0, anchors[i][1] + 20 - y))
         offs.sort(key=lambda o: np.hypot(o[0], o[1] * (1.5 if o[1] > 0 else 1.0)))
+        # np.clip(v, lo, hi) of one number is min(max(v, lo), hi), also when lo > hi (experiment 77: the same
+        # numbers without numpy's per-call cost)
+        cx, cy = bx1 - w, by1 - h
         best = None
         for dx, dy in offs:
-            r = (float(np.clip(x + dx, bx0, bx1 - w)), float(np.clip(y + dy, by0, by1 - h)), w, h)
+            r = (float(min(max(x + dx, bx0), cx)), float(min(max(y + dy, by0), cy)), w, h)
             if _free(r, placed) and _free(r, obstacles):
                 best = r
                 break
         if best is None:  # crowded: avoid other labels at least
             for dx, dy in offs:
-                r = (float(np.clip(x + dx, bx0, bx1 - w)), float(np.clip(y + dy, by0, by1 - h)), w, h)
+                r = (float(min(max(x + dx, bx0), cx)), float(min(max(y + dy, by0), cy)), w, h)
                 if _free(r, placed):
                     best = r
                     break
         if best is None:
-            best = (float(np.clip(x, bx0, bx1 - w)), float(np.clip(y, by0, by1 - h)), w, h)
+            best = (float(min(max(x, bx0), cx)), float(min(max(y, by0), cy)), w, h)
         placed.append(best)
         out.append(best[:2])
     return out
@@ -688,6 +743,7 @@ def place_labels(rects, bounds, obstacles=(), anchors=None):
 LABEL_PAD = 4
 
 
+@lru_cache(maxsize=4096)
 def label_box(s, scale, thick=2):
     w, h, base = text_size(s, scale, thick)
     return w + 2 * LABEL_PAD, h + base + 2 * LABEL_PAD
@@ -910,13 +966,49 @@ def draw_name_key(img, x, y):
 
 
 # ============================================================================ frame composition
+def trail_points(sa: SlotArrays, s: str, hide_view: bool):
+    """A slot's trail points over the whole window, camera view (n, 2) and minimap (n, 2), NaN where compose_frame
+    leaves a point out (not present, not seen; on the camera view also a view frame when hide_view), worked out once
+    and sliced per frame (experiment 77). Element by element the same arithmetic as on each frame's slice."""
+    cache = sa.__dict__.setdefault("_trail_pts", {})
+    key = (s, hide_view)
+    if key not in cache:
+        a = sa.d[s]
+        pres = a["present"]
+        if a.get("not_seen") is not None:
+            pres = pres & ~a["not_seen"]   # no trail through not-seen frames
+        uv = np.c_[a["u_px"], a["v_px"]]
+        uv[~pres] = np.nan
+        if hide_view:
+            uv[a["view"]] = np.nan         # a view frame's projected spot is not drawn on the camera view
+        xy = np.c_[a["x_m"], a["y_m"]]
+        xy[~pres] = np.nan
+        cache[key] = (uv, field_to_minimap(xy))
+    return cache[key]
+
+
+def bottom_background(mm_bg) -> np.ndarray:
+    """The bottom half before any drawing: BG with the minimap background in place (copied in per frame)."""
+    bot = np.empty((OUT_H - TOP_H, OUT_W, 3), np.uint8)
+    bot[:] = BG
+    bot[MM_Y0 - TOP_H:MM_Y0 - TOP_H + MM_H, MM_X0:MM_X0 + MM_W] = mm_bg
+    return bot
+
+
 def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dict | None,
                   fa: FuelArrays | None = None, names: NameStates | None = None,
-                  vb: ViewBoxes | None = None) -> np.ndarray:
-    out = np.empty((OUT_H, OUT_W, 3), np.uint8)
+                  vb: ViewBoxes | None = None, out: np.ndarray | None = None,
+                  bottom: np.ndarray | None = None) -> np.ndarray:
+    """One review-video frame. out (OUT_H x OUT_W x 3 uint8) is written over whole when given; bottom: the
+    bottom_background(mm_bg) to copy in (the same pixels as filling BG and pasting mm_bg)."""
+    if out is None:
+        out = np.empty((OUT_H, OUT_W, 3), np.uint8)
     out[:TOP_H] = frame_bgr[FIELD_VIEW[1]:FIELD_VIEW[3], FIELD_VIEW[0]:FIELD_VIEW[2]]
-    out[TOP_H:] = BG
-    out[MM_Y0:MM_Y0 + MM_H, MM_X0:MM_X0 + MM_W] = mm_bg
+    if bottom is not None:
+        out[TOP_H:] = bottom
+    else:
+        out[TOP_H:] = BG
+        out[MM_Y0:MM_Y0 + MM_H, MM_X0:MM_X0 + MM_W] = mm_bg
     ntrail = int(round(TRAIL_S * cfg.FPS))
     i = sa.i(f)
     top_roi = (0, 0, OUT_W, TOP_H)
@@ -946,18 +1038,11 @@ def compose_frame(frame_bgr, f: int, sa: SlotArrays, teams: dict, mm_bg, ov: dic
                 faint.append((s, q, field_to_minimap(xy), coast, lab, st, (q[0] - w / 2, q[1] - 20 - h, w, h)))
             continue
         sl = slice(max(0, i - ntrail), i + 1)
-        pres, coast = a["present"][sl], a["coasted"][sl]
-        if ns is not None:
-            pres = pres & ~ns[sl]   # no trail through not-seen frames
-        uv = np.c_[a["u_px"][sl], a["v_px"][sl]]
-        uv[~pres] = np.nan
+        coast = a["coasted"][sl]
         vw = a.get("view")
-        if vb is not None and vw is not None:
-            uv[vw[sl]] = np.nan     # a view frame's projected spot is not drawn on the camera view
-        xy = np.c_[a["x_m"][sl], a["y_m"][sl]]
-        xy[~pres] = np.nan
-        draw_trail(out, uv, coast, SHADE[s], 3, top_roi)
-        draw_trail(out, field_to_minimap(xy), coast, SHADE[s], 3, mm_roi)
+        uv, mm = trail_points(sa, s, vb is not None and vw is not None)
+        draw_trail(out, uv[sl], coast, SHADE[s], 3, top_roi)
+        draw_trail(out, mm[sl], coast, SHADE[s], 3, mm_roi)
         c = bool(a["coasted"][i])
         spd = a["speed_mps"][i]
         lab, st = name_label(s, lab, names.at(s, f) if names is not None else None)
@@ -1059,24 +1144,80 @@ def render_video(match_id: str, tr: pd.DataFrame, path: Path, start: int, end: i
     ovr = overlay_rows(match_id)
     fa = FuelArrays(match_id, start, end)
     tmp = path.with_name(path.stem + ".partial.mp4")
-    cmd = [ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{OUT_W}x{OUT_H}",
-           "-r", str(cfg.match_fps_fraction(match_id)), "-i", "-", "-c:v", "libx264", "-preset", FFMPEG_PRESET, "-crf", "23",
-           "-threads", str(FFMPEG_THREADS), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(tmp)]
+    enc, pre, codec = render_encoder_args(ffmpeg)
+    cmd = [ffmpeg, "-y", "-loglevel", "error"] + pre + ["-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{OUT_W}x{OUT_H}",
+           "-r", str(cfg.match_fps_fraction(match_id)), "-i", "-"] + codec + ["-movflags", "+faststart", str(tmp)]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     t0, n = time.time(), 0
+    # decode, draw and encode at the same time (experiment 77): a thread decodes (iter_frames), this thread draws each
+    # frame into one of NBUF reused buffers, a thread writes them to ffmpeg in order; a buffer is drawn into again only
+    # after it was written. The frames and their order are those of the one-thread loop.
+    nbuf = 6
+    bottom = bottom_background(mm_bg)
+    frames, free, done, err = queue.Queue(maxsize=4), queue.Queue(), queue.Queue(), []
+    for _ in range(nbuf):
+        free.put(np.empty((OUT_H, OUT_W, 3), np.uint8))
+    stop = threading.Event()
+
+    def decoder():
+        try:
+            for item in iter_frames(match_id, start=start, stop=end + 1):
+                while not stop.is_set():
+                    try:
+                        frames.put(item, timeout=0.5)
+                        break
+                    except queue.Full:
+                        pass
+                if stop.is_set():
+                    break
+        except BaseException as e:   # noqa: BLE001 (raised in the main thread)
+            err.append(e)
+        finally:
+            frames.put(None)
+
+    def writer():
+        while True:
+            buf = done.get()
+            if buf is None:
+                break
+            if not err:
+                try:
+                    proc.stdin.write(buf)
+                except BaseException as e:   # noqa: BLE001
+                    err.append(e)
+            free.put(buf)
+
+    td, tw = threading.Thread(target=decoder, daemon=True), threading.Thread(target=writer, daemon=True)
+    td.start()
+    tw.start()
     try:
-        for f, fr in iter_frames(match_id, start=start, stop=end + 1):
-            proc.stdin.write(compose_frame(fr, f, sa, teams, mm_bg, ovr.get(f), fa, names, views).tobytes())
+        while not err:
+            item = frames.get()
+            if item is None:
+                break
+            f, fr = item
+            buf = free.get()
+            done.put(compose_frame(fr, f, sa, teams, mm_bg, ovr.get(f), fa, names, views, out=buf, bottom=bottom))
             n += 1
             if n % 600 == 0:
                 print(f"  frame {f}  ({n}/{end - start + 1})  {time.time() - t0:.0f}s", flush=True)
     finally:
+        stop.set()
+        done.put(None)
+        tw.join()
+        while td.is_alive():         # let the decoder see the stop and end
+            try:
+                frames.get(timeout=0.5)
+            except queue.Empty:
+                pass
         proc.stdin.close()
         rc = proc.wait()
+    if err:
+        raise err[0]
     if rc != 0:
         raise RuntimeError(f"ffmpeg exited with code {rc}")
     tmp.replace(path)
-    return dict(path=str(path), frames=n, first=start, last=start + n - 1, seconds=round(time.time() - t0, 1))
+    return dict(path=str(path), frames=n, first=start, last=start + n - 1, seconds=round(time.time() - t0, 1), encoder=enc)
 
 
 # ============================================================================ figures

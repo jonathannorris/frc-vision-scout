@@ -278,6 +278,10 @@ def net(spec, bounds, balls):
     # ball arrives without outlining half a dozen future balls.
     levels.update(k for k in (first+1,second+1,*range(second+4,hp['capacity']+1,3))
                   if k<=hp['capacity'])
+    if hp.get('front_bias', 0) > .5:
+        # A queue at the intake can reach a second tier before the
+        # entire bottom row is filled. Keep the empty net slack.
+        levels.update(range(5, hp['capacity']+1, 4))
     levels = sorted(levels)
     out = []
     for low, high in zip(levels, levels[1:]):
@@ -321,6 +325,22 @@ def net(spec, bounds, balls):
             for x,yy,z in cloth(np.ones_like(v),v):
                 k.wire('net_cord',(x,yy,z),(x-.011,yy*.96,lip-.048),.012,.0021)
             k.wire('net_cord',(x1-.011,-y*.96,lip-.048),(x1-.011,y*.96,lip-.048),.021,.0039)
+        if 'front_mesh' in hp:
+            # A curtain between the top net and the intake cross tube.
+            # Follow the moving top edge and leave the roller mouth open.
+            front = hp['front_mesh']
+            bottom = lip - front['drop']
+            if bottom <= hp['bottom'] + 2*balls[0]['r'] or bottom >= lip:
+                raise ValueError('Front mesh must clear the feed opening')
+            if not .012 <= front['pitch'] <= lip-bottom or not 0 < front['cord'] < .005:
+                raise ValueError('Expected a positive cord radius and spacing for the front mesh')
+            for u, v, edge in yarns(lip-bottom, 2*y, front['pitch'], hp.get('weave','diamond')):
+                upper = cloth(np.ones_like(u), v)
+                lower = np.c_[np.full_like(u,x1+.004), (2*v-1)*y, bottom-.007*np.sin(pi*v)]
+                drape = upper*(1-u[:,None]) + lower*u[:,None]
+                drape[:,0] += .006*np.sin(pi*u)*np.sin(pi*v)
+                thickness = front['cord']*(1.55 if edge else 1.)
+                k.tube('net_cord',drape,[thickness]*len(u),4,ref=(1,0,0))
         for p in k.parts():
             p.update(load_from=low,load_until=high)
             out.append(p)
@@ -432,9 +452,10 @@ def hopper(k, spec, outer, balls):
         if end < x1:
             k.bar('brushed',(end,y,low),(x1,y,low+.024),.014)
     if 'front_card' in spec['details']:
-        k.card((x1+.011,-.122,.368), (1,0,0), .19,.191,'white',4)
+        height = hp.get('card_z', .368)
+        k.card((x1+.011,-.122,height), (1,0,0), .19,.191,'white',4)
         for yy in (-.216,-.027):
-            k.bar('brushed',(x1+.01,yy,.221),(x1+.01,yy,.466),.004)
+            k.bar('brushed',(x1+.01,yy,.221),(x1+.01,yy,max(.466,height+.096)),.004)
         k.wire('abs', (x1,-width,lip),(x1,width,lip),.012,.0073)
         # Thin fishing line at the outer corners of the hopper.
         for s in (-1,1):
@@ -446,7 +467,7 @@ def hopper(k, spec, outer, balls):
         k.sheet('rose',[(x1+.013,-.31,low+.041),(x1+.013,.31,low+.041),
                         (x1+.009,.31,.359),(x1+.009,-.31,.359)])
         k.bar('anod_red',(x1+.018,-.304,.277),(x1+.018,.304,.277),.003,.017)
-        k.bar('brushed',(x1+.015,-width,.225),(x1+.015,width,.225),.023,.037)
+        k.bar('brushed',(x1+.015,-width,.225),(x1+.015,width,.225),.023,hp.get('rail_height',.037))
         k.bar('brushed',(x1+.015,-width,.381),(x1+.015,width,.381),.007,.009)
         for s in (-1,1):
             k.box('anod_red',x1+.004,s*.228,.255,.012,.074,.089)
@@ -480,7 +501,7 @@ def intake(k, spec, bounds, outer, team):
     roller_x = reach-.009 if style != 'channel' else reach-.018
     if style == 'channel':
         k.roller(roller_x,z+.002,.022,'tyre',.308,9,'black_oxide')
-        k.bar('brushed',(roller_x+.019,-.318,z+.035),(roller_x+.019,.318,z+.035),.017,.035)
+        k.bar('brushed',(roller_x+.019,-.318,z+.035),(roller_x+.019,.318,z+.035),.017,spec['hopper'].get('rail_height',.035))
         k.bar('rib_red',(roller_x+.023,-.29,.178),(roller_x+.023,.29,.178),.013,.009)
         front=roller_x+.019
         k.sheet('clear_guard',[(front,-.319,z+.029),(front,.319,z+.029),
@@ -502,7 +523,7 @@ def intake(k, spec, bounds, outer, team):
         for yy in np.linspace(-.262,.262,8):
             k.cyl('black_oxide',(roller_x+.036,yy,z+.03),(roller_x+.039,yy,z+.03),.0039)
     else:
-        k.roller(roller_x,z,.044 if style=='comb' else .027,it['roller'],.309,
+        k.roller(roller_x,z,it.get('radius',.044) if style=='comb' else .027,it['roller'],.309,
                  12,'salmon' if style == 'comb' else 'black_oxide')
         k.roller(roller_x-.006,z+.071,.011,'machined',.325)
     for s in (-1,1):
@@ -532,6 +553,14 @@ def intake(k, spec, bounds, outer, team):
             k.cyl('machined',(roller_x,s*.302,z+.095),(roller_x,cy,z+.095),.013)
             k.wire('coax',(-.26,cy,.327),(.083,cy,.341),.014,.005)
             k.gear(roller_x,cy,z+.075,.023,'brushed',teeth=3)
+            if 'front_mesh' in spec['hopper']:
+                # The pale end cheeks carry the two silver cross tubes.
+                xx = roller_x
+                k.extrude(arm,[(xx-.034,cy,z-.004),(xx-.033,cy,z+.125),
+                               (xx+.002,cy,z+.15),(xx+.026,cy,z+.134),
+                               (xx+.026,cy,z+.002),(xx,cy,z-.018)],[0,s*.012,0])
+                for dz in (.003,.071,.105,.131):
+                    k.cyl('black_oxide',(xx,cy+s*.012,z+dz),(xx,cy+s*.017,z+dz),.005,8)
         elif style == 'comb':
             k.gusset(cy,[(roller_x-.172,.215),(roller_x+.019,.199),(roller_x,.308)],'brushed',s)
             k.bar('machined', (roller_x,cy,z), (roller_x-.004,cy,lip-.007),.018)
@@ -661,24 +690,105 @@ def launcher_frame(k, x, width, height, accent, rng, cable, braces=True):
     k.bar(accent,(x,-width,height-.012),(x,width,height-.012),.023,.019)
 
 
+def swivel(base, name, centre, reach):
+    """Compact rotating upper cassette. Its own +X points along the shot.
+
+    Keep the cable bows and side drives on the chassis. The hood rails,
+    pressure roller, flywheel and their belt all turn with the upper race.
+    """
+    x, y, z = centre
+    for off, r, h, mat in [(-.272,.103,.045,'black_oxide'),(-.227,.136,.014,'brushed'),
+                          (-.213,.138,.014,'black_oxide'),(-.199,.133,.008,'machined')]:
+        base.cyl(mat,(x,y,z+off),(x,y,z+off+h),r,32)
+    head = Assembly()
+    head.cyl('abs',(0,0,z-.191),(0,0,z-.175),.129,32)
+    for t in np.linspace(0,2*pi,14,endpoint=False):
+        a,b = .12*cos(t),.12*sin(t)
+        head.cyl('brushed',(a,b,z-.175),(a,b,z-.169),.004,6)
+    # Two transverse shafts leave a gap for the rising ball.
+    front, back = reach+.039, reach-.145
+    head.roller(front,z-.132,.034,'black_oxide',.089,3,'tyre')
+    head.roller(back,z-.116,.031,'abs',.087,4,'tyre')
+    head.bar('fabricator',(back,-.098,z-.066),(back,.098,z-.066),.014,.013)
+    for s in (-1,1):
+        v = s*.088
+        head.gusset(v,[(back,z-.167),(front,z-.169),(back,z-.071)],'fabricator',s)
+        head.gear(back,s*.097,z-.116,.024,'machined','black_oxide',6)
+        head.gear(front,s*.098,z-.132,.019,'brushed','abs',5)
+        for dz in (-.021,.021):
+            head.bar('belt',(back,s*.106,z-.116+dz),(front,s*.106,z-.132+dz),.006,.009)
+        path = [(back-.011,z-.154),(back-.012,z-.106),(back+.008,z-.074),
+                (back+.038,z-.052),(reach-.052,z-.044),(reach+.012,z-.048)]
+        head.sheet('clear_guard',[(u,v,h) for u,h in path] + [(front,v,z-.166)])
+        head.tube('brushed',[(u,v,h) for u,h in path],[.005]*len(path),7,ref=(0,1,0))
+        head.wire('coax',(back,v,z-.102),(.061,v,z-.157),.026,.004)
+        head.cyl('machined',(front,v,z-.132),(front,v+s*.019,z-.132),.023,12)
+        head.bar('machined',(front,v,z-.15),(path[-1][0],v,path[-1][1]),.012,.011)
+        head.bar('black_oxide',(back,v,z-.075),(front,v,z-.127),.012,.013)
+        for u,h in path[2:]:
+            head.cyl('perforated',(u,v,h),(u,v+s*.009,h),.005,6)
+            head.cyl('abs',(u,v,h),(u,v+s*.010,h),.0028,6)
+    # Rolled dark hood with separate tracks and a radiused metal lip.
+    # The transverse hardware sits behind the ball at release. The end
+    # plates and quadrant drives are outboard of its two tangents.
+    for (u,h),(u1,h1) in zip(path[:3],path[1:4]):
+        head.sheet('shroud',[(u,-.087,h),(u,.087,h),(u1,.087,h1),(u1,-.087,h1)])
+    head.roller(back+.033,z-.052,.008,'brushed',.08,5,'black_oxide')
+    for s in (-1,1):
+        for width in (.036,.073):
+            rail = [(u-.006,s*width,h+.004) for u,h in path[:4]]
+            head.tube('brushed',rail,[.004]*4,6,ref=(0,1,0))
+        outer = [(u,s*.097,h+.005) for u,h in path[1:]]
+        head.tube('machined',outer,[.0065]*len(outer),8,ref=(0,1,0))
+        head.bar('brushed',(back,s*.099,z-.108),(reach-.047,s*.099,z-.045),.009,.013)
+        head.bar('brushed',(front,s*.097,z-.128),(reach-.047,s*.097,z-.045),.009,.011)
+        head.gear(reach-.052,s*.099,z-.061,.021,'machined','abs',5)
+        head.wire('coax',(front,s*.112,z-.131),(reach-.052,s*.112,z-.061),.035,.004)
+    return dict(name='head_'+name, loc=[x,y,0.], motion='aim', outlet=name), head
+
+
+def exit_wheels(k, bank):
+    """The marks on one broad shaft are wheel treads, not separate turrets."""
+    trim = bank['trim']
+    sign = cos(np.radians(bank['bearing_deg']))
+    for x,y,z in bank['outlets'].values():
+        axle = x + .064*sign
+        h = z - .104
+        k.cyl('fabricator',(axle,y-.079,h),(axle,y+.079,h),.012,10)
+        for a in (-.045,0,.045):
+            k.cyl('tyre',(axle,y+a-.018,h),(axle,y+a+.018,h),.034,16)
+            k.cyl(trim,(axle,y+a-.005,h),(axle,y+a+.005,h),.035,16)
+        k.cyl('black_oxide',(x-.071*sign,y-.071,h-.018),(x-.071*sign,y+.071,h-.018),.037,16)
+        for s in (-1,1):
+            v = y+s*.078
+            path = [(x-.092*sign,v,h-.074),(x-.094*sign,v,h-.014),
+                    (x-.078*sign,v,h+.022),(x-.043*sign,v,h+.045),(x+.009*sign,v,h+.051)]
+            k.tube(trim,path,[.005]*len(path),6,ref=(0,1,0))
+            k.bar('brushed',path[-1],(axle,v,h),.009,.006)
+            k.cyl('machined',(axle,v,h),(axle,v-s*.007,h),.018,10)
+            k.cyl('black_oxide',(axle,v,h),(axle,v+s*.002,h),.008,6)
+
+
 def twin(k, spec, rng):
     """Dual open wheel bays, curved pneumatic hoses, side bearing plates."""
-    launcher_frame(k,-.264,.303,.449,'machined',rng,'coax')
+    bank = spec.get('working_shooter')
+    launcher_frame(k,-.264,.303,.347 if bank else .449,'machined',rng,'coax')
     for s in (-1,1):
-        # Two roof rails over the shooter and a pair of grooved grey flanges on the outer plate.
-        for u in (.051,.259):
-            k.bar('machined',(-.363,s*u,.366),(-.181,s*u,.501),.015,.022)
-            k.bar('brushed',(-.327,s*u,.193),(-.334,s*u,.387),.023)
-            k.bar('black_oxide',(-.188,s*u,.499),(-.177,s*u,.215),.021)
-            k.bar('black_oxide',(-.323,s*u,.258),(-.187,s*u,.45),.011,.013)
-            k.gusset(s*u,[(-.369,.327),(-.145,.492),(-.254,.323)],'fabricator',s)
-        # Annular roller bands separated by silver bearing hardware.
-        for j in range(3):
-            x, z = -.332+j*.062, .292+j*.077
-            k.cyl('black_oxide',(x,.041*s,z),(x,.277*s,z),.045,16)
-            for y in (.074,.137,.214):
-                k.cyl('tyre',(x,y*s,z),(x,(y+.035)*s,z),.054,16)
-            k.gear(x,s*.268,z,.038,'machined',teeth=6)
+        if not bank:
+            # Two roof rails over the shooter and a pair of grooved grey flanges on the outer plate.
+            for u in (.051,.259):
+                k.bar('machined',(-.363,s*u,.366),(-.181,s*u,.501),.015,.022)
+                k.bar('brushed',(-.327,s*u,.193),(-.334,s*u,.387),.023)
+                k.bar('black_oxide',(-.188,s*u,.499),(-.177,s*u,.215),.021)
+                k.bar('black_oxide',(-.323,s*u,.258),(-.187,s*u,.45),.011,.013)
+                k.gusset(s*u,[(-.369,.327),(-.145,.492),(-.254,.323)],'fabricator',s)
+            # Annular roller bands separated by silver bearing hardware.
+            for j in range(3):
+                x, z = -.332+j*.062, .292+j*.077
+                k.cyl('black_oxide',(x,.041*s,z),(x,.277*s,z),.045,16)
+                for y in (.074,.137,.214):
+                    k.cyl('tyre',(x,y*s,z),(x,(y+.035)*s,z),.054,16)
+                k.gear(x,s*.268,z,.038,'machined',teeth=6)
         for j in range(2):
             x = -.341+j*.094
             k.gear(x,s*.318,.361+.078*j,.039,'machined')
@@ -687,38 +797,56 @@ def twin(k, spec, rng):
                (-.057,s*.362,.421),(.101,s*.361,.426),(.248,s*.352,.395),(.342,s*.335,.308)]
         if 'arcs' in spec['details']:
             pts.append((.393,s*.339,.246))
-            k.tube('powder',pts,[.009]*len(pts),8)
+            k.tube('brushed' if bank else 'powder',pts,[.009]*len(pts),8)
             k.wire('coax',(-.172,.358*s,.329),(.045,.352*s,.301),.063,.005)
             k.gear(-.114,s*.354,.326,.032,'anod_red')
             k.wire('wire_red',(-.22,s*.323,.252),(-.042,s*.349,.356),.045,.006)
             k.gusset(s*.338,[(-.321,.29),(-.19,.222),(-.156,.366)],'brushed',s)
-        k.cyl('intake_blue',(-.17,s*.19,.188),(-.17,s*.19,.451),.038)
-        for y in np.linspace(.025,.261,4):
-            k.bar('fabricator',(-.311,s*y,.414),(-.184,s*y,.508),.013)
-    k.roller(-.201,.489,.012,'machined',.286,5,'black')
-    k.roller(-.313,.386,.014,'machined',.282)
-    for y in (-.254,-.204,-.148,.148,.204,.254):
-        k.bar('perforated',(-.192,y,.496),(-.278,y,.426),.007,.014)
-        k.cyl('black_oxide',(-.227,y,.463),(-.227,y,.478),.0054,6)
+        if bank:
+            # Translucent cheek plate over the lower drive. The top of
+            # the cassette remains free to swivel inside the frame.
+            v = s * .324
+            k.sheet('tinted',[(-.359,v,.245),(-.34,v,.361),(-.214,v,.448),
+                              (-.151,v,.407),(-.115,v,.224)])
+            k.bar('machined',(-.352,v,.361),(-.218,v,.439),.015,.009)
+            k.bar('brushed',(-.296,v,.302),(-.21,v,.435),.013,.017)
+            k.bar('fabricator',(-.13,v,.251),(-.187,v,.413),.017,.015)
+            k.wire('powder',(-.326,v,.285),(-.19,v,.332),.017,.004)
+            for u in np.linspace(0,1,7):
+                k.cyl('black_oxide',(-.352+.134*u,v,.361+.078*u),
+                      (-.352+.134*u,v+.009*s,.361+.078*u),.004,6)
+        if not bank:
+            k.cyl('intake_blue',(-.17,s*.19,.188),(-.17,s*.19,.451),.038)
+            for y in np.linspace(.025,.261,4):
+                k.bar('fabricator',(-.311,s*y,.414),(-.184,s*y,.508),.013)
+    if not bank:
+        k.roller(-.201,.489,.012,'machined',.286,5,'black')
+        k.roller(-.313,.386,.014,'machined',.282)
+        for y in (-.254,-.204,-.148,.148,.204,.254):
+            k.bar('perforated',(-.192,y,.496),(-.278,y,.426),.007,.014)
+            k.cyl('black_oxide',(-.227,y,.463),(-.227,y,.478),.0054,6)
     # The launcher end reads as two dark bays with a pair of windows
     # above the rollers, a narrow post and a full-width cloth lip.
-    k.bar('shroud',(-.356,-.307,.487),(-.356,.307,.487),.019,.033)
+    if not bank:
+        k.bar('shroud',(-.356,-.307,.487),(-.356,.307,.487),.019,.033)
     for s in (-1,1):
-        k.bar('abs',(-.342,s*.298,.32),(-.35,s*.298,.507),.017)
+        k.bar('abs',(-.342,s*.298,.32),(-.35,s*.298,.371 if bank else .507),.017)
         k.sheet('tinted',[(-.368,s*.021,.352),(-.368,s*.299,.352),
-                          (-.362,s*.299,.485),(-.362,s*.021,.485)])
+                          (-.362,s*.299,.379 if bank else .485),(-.362,s*.021,.379 if bank else .485)])
         k.box('black_oxide',-.371,s*.158,.26,.018,.244,.104)
-        for h in (.381,.433):
+        for h in ((.335,) if bank else (.381,.433)):
             k.bar('fabricator',(-.36,s*.12,h-.025),(-.353,s*.255,h+.018),.015,.011)
             k.cyl('machined',(-.355,s*.117,h),(-.381,s*.117,h),.01,7)
         k.wire('brushed',(-.385,s*.055,.355),(-.39,s*.291,.336),.016,.004)
         for x in (-.338,-.253,-.155):
             k.wire('coax',(x,s*.32,.169),(x+.047,s*.323,.354),.031,.004)
     for s in (-1,1):
-        k.bar('black_oxide',(-.218,s*.284,.488),(-.034,s*.284,.511),.014)
-        k.bar('machined',(-.191,s*.085,.47),(-.044,s*.085,.481),.008)
+        if not bank:
+            k.bar('black_oxide',(-.218,s*.284,.488),(-.034,s*.284,.511),.014)
+            k.bar('machined',(-.191,s*.085,.47),(-.044,s*.085,.481),.008)
         k.gear(-.216,s*.327,.371,.026,'black_oxide')
-        k.wire('coax',(-.234,s*.264,.466),(-.023,s*.257,.446),.028,.007)
+        if not bank:
+            k.wire('coax',(-.234,s*.264,.466),(-.023,s*.257,.446),.028,.007)
     k.box('abs',-.324,0,.169,.026,.527,.081)
     if 'rear_lamp' in spec['details']:
         k.box('abs',-.377,-.161,.196,.037,.058,.146)
@@ -726,21 +854,22 @@ def twin(k, spec, rng):
         k.cyl('lamp_tail',(-.402,-.161,.301),(-.41,-.161,.301),.022,12)
         k.cyl('lamp_amber',(-.41,-.161,.301),(-.413,-.161,.301),.014,12)
         k.wire('powder',(-.362,-.126,.25),(-.362,.082,.25),.059,.0042)
-    k.bar('black_oxide',(-.385,0,.186),(-.378,0,.495),.025)
+    k.bar('black_oxide',(-.385,0,.186),(-.378,0,.366 if bank else .495),.025)
     k.bar('brushed',(-.376,-.318,.36),(-.376,.318,.36),.017,.013)
     for s in (-1,1):
         k.bar('brushed',(-.362,.154*s,.178),(-.362,.157*s,.371),.018)
         if 'twin_gear' in spec['details']:
             for xx,zz in ((-.278,.402),(-.212,.457)):
                 k.gear(xx,.354*s,zz,.03,'machined','black_oxide',6)
-            # Curved edge of the shooter guide, proud of the roller stacks.
-            for j in range(3):
-                y=s*(.072+j*.082)
-                k.tube('punched_rail',[(-.36,y,.354),(-.311,y,.421),(-.268,y,.478),
-                                        (-.221,y,.494),(-.176,y,.502)],[.006]*5,6,ref=(0,1,0))
-                k.bar('machined',(-.321,y,.413),(-.222,y,.476),.014,.009)
-                for x,z in ((-.309,.424),(-.263,.48),(-.202,.499)):
-                    k.cyl('fabricator',(x,y,z-.005),(x,y,z+.008),.0045,6)
+            if not bank:
+                # Curved edge of the shooter guide, proud of the roller stacks.
+                for j in range(3):
+                    y=s*(.072+j*.082)
+                    k.tube('punched_rail',[(-.36,y,.354),(-.311,y,.421),(-.268,y,.478),
+                                            (-.221,y,.494),(-.176,y,.502)],[.006]*5,6,ref=(0,1,0))
+                    k.bar('machined',(-.321,y,.413),(-.222,y,.476),.014,.009)
+                    for x,z in ((-.309,.424),(-.263,.48),(-.202,.499)):
+                        k.cyl('fabricator',(x,y,z-.005),(x,y,z+.008),.0045,6)
             k.wire('powder',(-.395,.029*s,.338),(-.398,s*.268,.327),.015,.007)
             k.bar('powder',(-.392,.26*s,.348),(-.382,.355*s,.34),.017,.012)
             k.bar('machined',(-.38,.342*s,.342),(-.278,.36*s,.383),.017,.023)
@@ -751,6 +880,8 @@ def twin(k, spec, rng):
             k.cyl('brushed',(-.389,.306*s,.186),(-.389,.306*s,.336),.008,8)
             k.wire('coax',(-.397,s*.137,.181),(-.393,s*.099,.32),.04,.005)
     beacon(k,(-.305,-.294,.424))
+    if bank:
+        return [swivel(k, name, centre, bank['turret_radius']) for name,centre in bank['outlets'].items()]
 
 
 def placard(k, spec, rng):
@@ -929,6 +1060,10 @@ def crossbar(k, spec, rng):
 def turret(k, spec, rng):
     """Turntable in the chassis and a separately keyed rotating head."""
     a,b = -.228,.0
+    bank = spec.get('working_shooter')
+    if bank:
+        (name,) = bank['outlets']
+        a,b,_ = bank['outlets'][name]
     for s in (-1,1):
         for x in (a+.108, a-.111):
             k.bar('brushed',(x,.147*s,.152),(x,.147*s,.357),.031)
@@ -993,24 +1128,52 @@ def turret(k, spec, rng):
     head.bar('machined',(-.085,-.11,.539),(-.085,.11,.539),.015)
     head.bar('machined',(-.099,-.11,.518),(-.099,.11,.518),.011)
     beacon(k,(a-.084,.215,.32))
-    return dict(name='head', loc=[a,b,0], motion='aim'), head
+    joint = dict(name='head', loc=[a,b,0], motion='aim')
+    if bank:
+        joint['outlet'] = name
+        u = bank['turret_radius']
+        z = bank['outlets'][name][2]
+        for v in (-.082,.082):
+            head.tube('brushed',[(u-.176,v,z-.13),(u-.162,v,z-.077),
+                                 (u-.121,v,z-.042),(u-.025,v,z-.031)],[.006]*4,7,ref=(0,1,0))
+    return joint, head
 
 
 LAUNCHERS = dict(twin=twin, hood=hood, salmon=salmon, crossbar=crossbar, placard=placard, turret=turret)
 
 
-def build(spec, team, alliance, outer, radius, seed=2718):
+def build(spec, team, alliance, outer, radius, seed=2718, *, team_shooters=False):
     base = Assembly()
     rng = np.random.default_rng([seed, int(team)])
     materials = dict(SURFACES)
     frame = outer-2*RK.BUMPER_T
     RK._base(base,frame,rng,spec["drive_accent"])
+    tray = spec.get('working_tray', {}) if team_shooters else {}
+    for key in ('cloth', 'number'):
+        if key in tray:
+            spec = {**spec, key: {**spec[key], **tray[key]}}
     sleeve.sew(base, spec, outer, team, alliance, rng, materials)
+    if team_shooters:
+        from shooter_feed import hopper as working_hopper
+        bank = spec['shooter']
+        mesh = bank.get('mesh', {})
+        if not mesh.keys() <= {'pitch', 'cord'}:
+            raise ValueError("Expected mesh pitch or cord radius")
+        hp = {**working_hopper(spec), **mesh}
+        it = spec['intake'].copy()
+        for name in ('front_bias', 'rail_height', 'card_z', 'edge_sag', 'sag', 'ruffle', 'front_mesh'):
+            if name in tray:
+                hp[name] = tray[name]
+        if 'roller_z' in tray:
+            it.update(z=tray['roller_z'], radius=tray['roller_r'])
+        spec = dict(spec, working_shooter=bank, hopper=hp, intake=it)
     balls = slots(spec,radius,rng)
     sled = Assembly()
     bounds = hopper(sled,spec,outer,balls)
     intake(sled,spec,bounds,outer,team)
     moving = LAUNCHERS[spec['launcher']](base,spec,rng)
+    if team_shooters and spec['shooter']['kind'] != 'turret':
+        exit_wheels(base,spec['shooter'])
     moving_bin = sled.parts()+net(spec,bounds,balls)+balls
     joints = []
     travel = spec['intake'].get('travel',0.)
@@ -1024,13 +1187,25 @@ def build(spec, team, alliance, outer, radius, seed=2718):
         joints.append(dict(name='scoop',loc=[0.,0.,0.],motion='slide',travel=travel))
         moving_bin = [dict(p,joint='scoop') for p in moving_bin]
     parts = base.parts()+moving_bin
-    if moving:
-        joint, head = moving
+    for joint, head in (moving if isinstance(moving,list) else [moving] if moving else []):
         joints.append(joint)
         parts += [dict(p,joint=joint['name']) for p in head.parts()]
+    if team_shooters:
+        bank = spec['shooter']
+        expected = set(bank['outlets']) if bank['kind']=='turret' else set()
+        if {j.get('outlet') for j in joints if j['motion']=='aim'} != expected:
+            raise ValueError('The selected launcher and the moving exits disagree')
     # Keep a finish change on one team's components local to that robot.
     # Preserve the mask policy of its surface in mixed-material meshes.
-    for name, changes in spec.get('finishes', {}).items():
+    finishes = dict(spec.get('finishes', {}))
+    opacity = tray.get('opacity', {})
+    for name, alpha in opacity.items():
+        # Only thin sheets already marked as see-through in both the
+        # colour mesh and the ID pass. Never turn a solid part invisible.
+        if name not in CLEAR or not 0 < alpha < 1:
+            raise ValueError(f'Invalid transparent sheet finish for {name}')
+        finishes.setdefault(name, {})
+    for name, changes in finishes.items():
         if 'alpha' in changes or name not in SURFACES:
             raise ValueError(f'Expected a known finish without a visibility change: {name}')
         key = f'team_{team}_{name}'
@@ -1038,6 +1213,10 @@ def build(spec, team, alliance, outer, radius, seed=2718):
         if not matched:
             raise ValueError(f'Unused finish: {team} {name}')
         materials[key] = {**SURFACES[name], **changes}
+        if name in opacity:
+            if any(not p.get('through') for p in matched):
+                raise ValueError(f'Solid component shares transparent sheet {name}')
+            materials[key]['alpha'] = opacity[name]
         for p in matched:
             p['mat'] = key
     return materials, parts, joints

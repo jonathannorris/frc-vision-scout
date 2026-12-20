@@ -369,15 +369,16 @@ class Motion:
       idle     stands: the body sways a little from the hips, the head looks about (two moving parts)
       watch    the same, livelier: someone following their robot
       seated   the same, calmer
+      operate  a camera operator leaning over two fixed grips
       pacer    a referee: walks a few steps along a line, stops facing the field, looks about, now and then raises an arm
       walker   walks back and forth along a longer line with short stops
       coach    shifts sideways a step or two, points at the field now and then"""
 
-    FULL = ("pacer", "walker", "coach")
+    FULL = ("pacer", "walker", "coach", "operate")
 
     def __init__(self, rng, fig, kind, axis=(1.0, 0.0), limits=(-1.5, 1.5)):
         self.kind, self.fig = kind, fig
-        self.amp = dict(idle=1.0, watch=1.7, seated=0.7, pacer=1.0, walker=0.8, coach=1.5)[kind]
+        self.amp = dict(idle=1.0, watch=1.7, seated=0.7, pacer=1.0, walker=0.8, coach=1.5, operate=.7)[kind]
         self.w = {n: Wobble(rng, p) for n, p in (("lean", 7.0), ("side", 8.0), ("twist", 10.0), ("turn", 6.0), ("nod", 5.0), ("shift", 9.0))}
         self.glance = Pulses(rng, (6.0, 22.0), (1.0, 2.5))
         self.full = kind in self.FULL
@@ -397,6 +398,12 @@ class Motion:
         gw, gv = self.glance(t)
         st = dict(lean=0.020 * a * w["lean"](t), side=0.012 * a * w["side"](t), twist=0.05 * a * w["twist"](t),
                   turn=0.22 * a * w["turn"](t) + 0.6 * gw * gv, nod=0.05 * w["nod"](t))
+        if self.kind == "operate":
+            # Keep both feet planted. The full rig recomputes elbow bends
+            # as the shoulders move, while the grips stay on the tripod.
+            st["turn"] *= .26
+            st["nod"] += .08
+            return st
         if not self.full:
             return st
         s, yaw, D, env, sgn = self.path(t)
@@ -494,7 +501,9 @@ class Figure:
         lk, k, w, H = self.lk, self.k, self.w, self.lk["h"]
         sp = lambda f: hipc + Rt @ self.spine_l(f)     # noqa: E731
         pole, hand, arms = np.array([-0.5, s * 0.8, -0.3]), True, lk["arms"]
-        if self.sit:
+        if lk.get("cheering") in (s, "both"):
+            tgt, pole = S + [.161*k, s*.059*k, .42*k], np.array([.3, s*.8, -.3])
+        elif self.sit:
             if lk["sit"] == "phone":
                 tgt, pole = S + [0.27 * k, -s * 0.13 * k, -0.20 * k], np.array([-0.2, s * 0.6, -0.8])
             elif lk["sit"] == "forward":
@@ -512,6 +521,13 @@ class Figure:
             tgt, pole = hipc + [-0.135 * w, s * 0.03 * w, 0.035 * H], np.array([-0.3, s * 1.0, 0.1])
         elif arms == "tablet":
             tgt, pole = sp(0.42) + [0.285 * k, s * 0.105 * k, 0.0], np.array([-0.4, s * 0.8, -0.6])
+        elif arms == "operate":
+            point = np.asarray(lk["grips"][0 if s == 1 else 1])
+            tgt = self.F.R.T @ (point - self.F.o)
+            pole = np.array([-.13, s*.39, -1.])
+        elif arms == "photo":
+            tgt = sp(.98) + [.247*k,s*.083*k,(.097 if s < 0 else .062)*k]
+            pole = np.array([-.05, s*.54, -.8])
         elif arms == "phone" and s == lk["weight"]:
             tgt, pole = sp(0.93) + [0.330 * k, s * 0.060 * k, 0.03 * k], np.array([0.0, s * 0.7, -0.9])
         else:                                               # hanging: a little out from the body, the elbow eased
@@ -593,7 +609,7 @@ class Figure:
                  (0.140 * sw * w, 0.088 * w), (0.060 * k, 0.062 * k)]
         pts = [spine(f) for f in (0.10, 0.30, 0.56, 0.80, 0.92, 1.0)]
         if lk["stripes"]:
-            B["torso"].striped_tube(("shirt_black", "shirt_white"), pts, radii, 16, (1.0, 0, 0))
+            B["torso"].striped_tube(("shirt_black", "shirt_white"), pts, radii, lk.get("stripe_count",16), (1.0, 0, 0))
         else:
             B["torso"].tube(lk["shirt"], pts, radii, n, (1.0, 0, 0))
         if lk["top"] == "hoodie" and n > 6:                # the hood, lying on the back of the neck
@@ -602,9 +618,41 @@ class Figure:
         hl = dict(lk, turn=0.0)
         _limb(B["head"], I, lk["skin"], [np.array([0, 0, -0.03 * k]), self.head_c - [0.01 * k, 0, 0.07 * k]], [0.050 * k, 0.047 * k], 8)
         _head(B["head"], I, hl, self.head_c, k, low)
+        if lk.get("headset"):
+            h = self.head_c
+            for s in (-1,1):
+                B["head"].ball("handheld", h+[0,s*.088*k,.003], [.049*k,.024*k,.055*k], 8, 5)
+            B["head"].tube("handheld", [h+[0,.101*k*np.cos(a),.134*k*np.sin(a)]
+                                        for a in np.linspace(0,np.pi,9)], [.012*k]*9, 5)
+            B["head"].tube("handheld", [h+[0.,-.094,.007],h+[.093,-.085,-.04],
+                                        h+[.117,-.024,-.044]],[.005]*3,5)
         self.text = None
+        if low and lk.get("crowd"):
+            # One bend and four sides are enough at the back of the hall.
+            # Keep the elbow solved for this pose, including the hands up
+            # in the standing groups. These weld into the static row.
+            for s in (-1, 1):
+                S, E, Wr = j[s]["S"], j[s]["E"], j[s]["Wr"]
+                arm = lk["shirt"] if lk["top"] != "tee" else lk["skin"]
+                B["torso"].tube(lk["shirt"], [S, E], [.071*w, .051*w], 4, _ref_for(S, E))
+                B["torso"].tube(arm, [E, Wr], [.052*w, .036*w], 4, _ref_for(E, Wr))
+                if lk.get("cheering") in (s, "both"):
+                    B["torso"].tube(lk["skin"], [Wr, Wr + [0,0,.102*k]], [.04*w, .051*w], 4)
+            if lk["style"] in ("ponytail", "long"):
+                B["head"].tube(lk["hair"], [self.head_c + [-.05,0,.03],
+                                            self.head_c + [-.098,0,-.21]], [.083*k,.044*k], 5, (1,0,0))
         if not low:
             self._back_print(B["torso"], spine)
+            if lk.get("radio"):
+                belt = spine(.165)
+                B["torso"].tube("pants_black",[belt-[0,0,.02],belt+[0,0,.027]],
+                                [(.195*w,.139*w*belly)]*2,12,(1,0,0))
+                pack = belt+[-.104*w,.136*w,.021*k]
+                B["torso"].box("handheld", *pack, .068,.079,.108)
+                B["torso"].tube("handheld",[pack+[0,0,.096],pack+[0,.026,.245]], [.008,.005],5)
+            if lk.get("strap"):
+                B["torso"].tube("tripod",[spine(f)+[-.148*w,(f-.56)*.369*w,0]
+                                          for f in (.95,.77,.53,.33,.1)],[(.019,.028)]*5,6)
             hold = None
             for s in (-1, 1):
                 S, E, Wr = j[s]["S"], j[s]["E"], j[s]["Wr"]
@@ -613,7 +661,8 @@ class Figure:
                 cut = S + (E - S) * 0.62
                 ua, fa = B[f"uarm{s}"], B[f"farm{s}"]
                 if lk["stripes"]:
-                    ua.striped_tube(("shirt_black", "shirt_white"), [S, cut], [(0.051 * w, 0.051 * w), (0.050 * w, 0.050 * w)], 8, _ref_for(S, cut))
+                    stripes = 12 if lk.get("stripe_count",16)>16 else 8
+                    ua.striped_tube(("shirt_black", "shirt_white"), [S, cut], [(0.051 * w, 0.051 * w), (0.050 * w, 0.050 * w)], stripes, _ref_for(S, cut))
                 else:
                     _limb(ua, I, shirt, [S, cut] if not long else [S, cut, E], [0.051 * w * loose, 0.050 * w * loose] + ([0.045 * w * loose] if long else []), 8)
                 if long:
@@ -635,6 +684,12 @@ class Figure:
                 c = spine(0.42) + [0.330 * k, 0, 0.03 * k]
                 B["torso"].box("handheld", c[0], c[1], c[2], 0.19, 0.26, 0.012)
                 B["torso"].box("handheld_screen", c[0], c[1], c[2] + 0.012, 0.17, 0.24, 0.002)
+            elif not self.sit and lk["arms"] == "photo":
+                c = spine(.98)+[.233*k,0,.122*k]
+                B["torso"].box("handheld", c[0], c[1], c[2]-.054*k, .084*k,.163*k,.117*k)
+                B["torso"].tube("handheld", [c+[u*k,0,0] for u in (.018,.145,.164)],
+                                [.052*k,.052*k,.067*k],10,(0,0,1))
+                B["torso"].tube("handheld_screen",[c-[.041,0,0],c-[.047,0,0]],[.031*k]*2,6)
         # which piece each bone's geometry rides on
         if self.rig == "full":
             ride = {b: b for b in BONES}
@@ -678,6 +733,11 @@ class Figure:
                 for x,z,wid,hgt in lk["shirt_print"]:
                     bag.add(mat,[c + [-depth, k*(x+a*wid*.5), k*(z+b*hgt*.5)]
                                  for a,b in ((1,-1),(-1,-1),(-1,1),(1,1))],[[0,1,2,3]])
+        elif lk.get("shirt_print"):
+            for x,z,wid,hgt in lk["shirt_print"]:
+                bag.add(lk.get("patch") or "print_white",
+                        [c + [-depth, k*(x+a*wid*.5), k*(z+b*hgt*.5)]
+                         for a,b in ((1,-1),(-1,-1),(-1,1),(1,1))],[[0,1,2,3]])
         elif lk.get("patch"):
             hw_, hh = 0.085 * k, 0.050 * k
             bag.add(lk["patch"], [c + [-depth, sy * hw_, 0.03 * k + sz * hh] for sy, sz in ((1, -1), (-1, -1), (-1, 1), (1, 1))], [[0, 1, 2, 3]])

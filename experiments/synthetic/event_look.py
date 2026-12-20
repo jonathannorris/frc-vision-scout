@@ -71,6 +71,9 @@ def surroundings(job, truth, seating, tags, cache, dashboard=None):
     teams = meta.get('teams_schedule')
     clock = BJ.people_clock(job['blender_frames'],job['source_frames'],job['fps'])
     layout = dict(seating, numbers=truth['teams'])
+    throwers = [p for p in job['movers'] if p.get('outpost')]
+    if throwers:
+        layout['outpost'] = True
     stamp = hashlib.sha256(json.dumps([job['match'],teams,layout,clock],sort_keys=True).encode())
     for fname in (__file__,venue.__file__,people.__file__):
         stamp.update(Path(fname).read_bytes())
@@ -89,7 +92,7 @@ def surroundings(job, truth, seating, tags, cache, dashboard=None):
             temp.replace(entry)
     job['static'] = [p for p in job['static'] if p['role']!='venue']
     job['static'].extend(p for p in objects if p['kind']!='mover')
-    job['movers'] = [p for p in objects if p['kind']=='mover']
+    job['movers'] = [p for p in objects if p['kind']=='mover'] + throwers
     print('Venue',len(job['movers']),'moving pieces',flush=True)
     return key
 
@@ -119,12 +122,14 @@ def hub_liners(job, spec):
     job['static'].extend(dict(o,role='field') for o in bag.objects('liner'))
 
 
-def apply(job, truth, event, file, tags, cache=None, dashboard=None):
+def apply(job, truth, event, file, tags, cache=None, dashboard=None, *, arena=False):
     import synth_camera as SC
 
     spec = json.loads(file.read_bytes())[event]
     if not job['match'].startswith(event+'_'):
         raise ValueError(f'{event} is not the event for {job["match"]}')
+    if arena:
+        spec['seating'].update(spec['detail']['arena']['seating'])
     runtime = dict(spec['cameras'], event=event, clear_ids=spec.get('clear_ids',True))
     for k in ('acrylic','finish','tag_gain'):
         if k in spec:

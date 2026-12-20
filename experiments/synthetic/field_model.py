@@ -876,6 +876,63 @@ def tags(tag_dir: Path):
 
 
 # ------------------------------------------------------------------------------------------------ fuel
+def settle_fuel(pen):
+    """Lay out the 360 central balls after the two rails and divider lift.
+
+    Each half of the reset pen has 180 balls. Start with roughly parallel
+    rows, relax the centres against each other and the guides. Use a
+    separate seed so the depot layout and robot design do not change.
+    """
+    from scipy.optimize import minimize
+    from scipy.spatial.distance import pdist
+
+    rng = np.random.default_rng(pen["seed"])
+    span_x, span_y = np.asarray(pen["span_in"],float)*IN
+    box = np.array([span_x,(span_y-NEUTRAL_GAP)/2])
+    if not (0 < span_x <= 72*IN and 0 < span_y <= 206*IN):
+        raise ValueError("Expected a reset rectangle up to 72 by 206 in")
+    nx,ny = N_NEUTRAL
+    if ny % 2:
+        raise ValueError("Unequal reset halves")
+    n = nx*(ny//2)
+    lo,hi = np.triu_indices(n,1)
+
+    def contact(q):
+        p = q.reshape(-1,2)
+        delta = p[lo]-p[hi]
+        sq = np.einsum("ij,ij->i",delta,delta)
+        near = sq < diameter**2
+        d = np.sqrt(sq[near]+1.e-20)
+        overlap = d-diameter
+        normal = (overlap/d)[:,None]*delta[near]
+        g = np.zeros_like(p)
+        np.add.at(g,lo[near],normal)
+        np.add.at(g,hi[near],-normal)
+        return .5*(overlap@overlap),g.ravel()
+
+    # Optimise in ball diameters, keeping centres half a diameter
+    # away from the boundaries. Leave a little margin for roundoff.
+    free = box/BALL_D-1
+    bounds = [(-v/2,v/2) for v in free]*n
+    rows = np.mgrid[0:nx,0:ny//2].reshape(2,-1).T
+    target = (rows/[nx-1,ny//2-1]-.5)*free
+    result = []
+    for side in (-1,1):
+        for _ in range(6):
+            p = target + rng.normal(0,.192,size=target.shape)
+            for diameter in (.978,1.002):
+                sol = minimize(contact,p.ravel(),method="L-BFGS-B",jac=True,bounds=bounds,
+                               options=dict(gtol=1e-8,ftol=1e-11,maxiter=480))
+                p = sol.x.reshape(-1,2)
+            if pdist(p).min() > 1.0001:
+                break
+        else:
+            raise ValueError("Fuel does not fit in the reset pen without overlap")
+        p = p*BALL_D + [CX,CY + side*(box[1]+NEUTRAL_GAP)/2]
+        result.extend([[float(x),float(y),BALL_R] for x,y in p])
+    return result
+
+
 def starting_fuel(rng=None, jitter=0.003):
     """Floor fuel as staged before the match: the block in the neutral zone (12 x 30, split by the divider gap
     along the carpet seam) and 24 in each depot. Returns [[x, y, z], ...]. The outposts' fuel is in their chutes

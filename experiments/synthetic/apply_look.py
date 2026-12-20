@@ -191,7 +191,7 @@ def slide_keys(robot, poses, job, events, desc, travel):
     return np.round(end-.041,6)
 
 
-def aim_keys(slot, rows, times, outlet, hub, launches, fps):
+def aim_keys(slot, rows, times, outlet, hub, launches, fps, outlet_name=None):
     """Track the hub between shots. At a pass, turn to the actual release.
 
     The flight record contains the tip of the muzzle in field coordinates.
@@ -209,12 +209,16 @@ def aim_keys(slot, rows, times, outlet, hub, launches, fps):
     for r in launches:
         if r.get('slot')!=slot or r['launch_frame'] not in bytime or 'release_xyz' not in r:
             continue
+        if outlet_name is not None and r.get('outlet') != outlet_name:
+            continue
         i = bytime[r['launch_frame']]
         xyz, yaw, pitch, roll = pose(rows[i])
         tip = RS.rotation(yaw,pitch,roll).T @ (np.asarray(r['release_xyz'])-xyz) - centre
         if abs(tip[2]) > 1.e-5 or abs(np.linalg.norm(tip[:2])-radius) > 1.e-5:
             raise ValueError(f'Rebuild physics after moving the outlet of {slot}')
         theta = np.arctan2(tip[1],tip[0])
+        if outlet_name is not None and abs(np.angle(np.exp(1j*(theta-r['turret_angle_rad'])))) > 1.e-6:
+            raise ValueError(f'Turret angle and release disagree for {slot} {outlet_name}')
         anchors[i] = np.angle(np.exp(1j*(theta-target[i])))
     offsets = np.zeros_like(target)
     ramp = max(1,round(.52*fps))
@@ -254,10 +258,14 @@ def joint_keys(robot, poses, job, events, desc, launches):
         data=np.zeros((len(rows),4))
         data[:,:3]=joint['loc']
         if joint['motion']=='aim':
-            outlet = desc[str(robot['team'])]['outlet']
+            from shot_plan import bank_outlet
+            spec = desc[str(robot['team'])]
+            lane = joint.get('outlet')
+            outlet = bank_outlet(spec['shooter'],lane) if lane is not None else spec['outlet']
             if not np.allclose(joint['loc'][:2],outlet['xyz'][:2]):
                 raise ValueError('Check turret centre')
-            data[:,3]=aim_keys(robot['slot'],rows,job['source_frames'],outlet,hub,launches,fps=job['fps'])
+            data[:,3]=aim_keys(robot['slot'],rows,job['source_frames'],outlet,hub,launches,fps=job['fps'],
+                               outlet_name=lane)
         elif joint['motion']=='slide':
             data[:,0]=slide_keys(robot,poses,job,events,desc,joint['travel'])
         else:
@@ -278,6 +286,52 @@ def hull(pts):
     return pts[ConvexHull(pts).vertices]
 
 
+def stage_feeders(robot, bank, motion, job, launches):
+    """Move a funded ball to its rollers for the frame before release.
+
+    A ball collected on the launch frame itself has no earlier onboard
+    sample. Leave it on the floor. Keep a tightly packed ball in the bin
+    when there isn't room at the mouth of the launcher.
+    """
+    radius = job['floor_balls']['r']
+    indices = {f: i for i, f in enumerate(job['source_frames'])}
+    tray = robot['tray_load'] = robot['load'].copy()
+    pack = np.asarray([p['loc'] for p in robot['parts'] if p['kind'] == 'ball'])
+    slide = motion.get('scoop', np.zeros((len(tray),4)))[:, :3]
+    feeds = {}
+    for name, (x, y, z) in bank['outlets'].items():
+        # At this shutter the centre is just below the end of the hood.
+        h = min(z - .095, FM.TRENCH_OPEN_H - radius - .005)
+        part = dict(kind='ball', mat='held_foam', r=radius, outlet=name, feed_at=[])
+        if bank['kind'] == 'turret':
+            part['joint'], = [j['name'] for j in robot['joints'] if j.get('outlet') == name]
+            part['loc'] = [bank['turret_radius'] - .049, 0., h]
+        else:
+            part['loc'] = [x - .024*np.cos(np.radians(bank['bearing_deg'])), y, h]
+        feeds[name] = part
+    occupied = {}
+    for record in launches:
+        if record.get('slot') != robot['slot']:
+            continue
+        i = indices.get(record['launch_frame'] - 1)
+        if i is None or not tray[i]:
+            continue
+        part = feeds[record['outlet']]
+        pt = np.asarray(part['loc'])
+        if 'joint' in part:
+            transform = motion[part['joint']][i]
+            pt = RS.rotation(transform[3],0,0) @ pt + transform[:3]
+        if np.any(np.linalg.norm(pack[:tray[i]-1]+slide[i]-pt, axis=1) < 2*radius):
+            continue
+        others = occupied.setdefault(i, [])
+        if any(np.linalg.norm(pt-q) < 2*radius for q in others):
+            raise ValueError("Neighbouring feeders overlap")
+        others.append(pt)
+        part['feed_at'].append(i)
+        tray[i] -= 1
+    robot['parts'].extend(p for p in feeds.values() if p['feed_at'])
+
+
 def envelope(robot, poses, motion, cam, exact):
     """Compare the same projected part vertices as the render uses at shutter centre.
 
@@ -296,17 +350,33 @@ def envelope(robot, poses, motion, cam, exact):
         parts_by_joint[p.get('joint')].append((p,pts))
     bound = (lambda p:p) if exact else hull
     sets = {}
+    tray = robot.get('tray_load', robot['load'])
+    feeding = {}
     for joint, parts in parts_by_joint.items():
-        fixed = bound(np.vstack([v for p,v in parts if 'load_from' not in p]))
+        fixed = bound(np.vstack([v for p,v in parts if 'load_from' not in p and 'feed_at' not in p]))
         moving = [(p,v) for p,v in parts if 'load_from' in p]
+        for part, verts in parts:
+            for i in part.get('feed_at', ()):
+                feeding.setdefault(i, []).append((joint,part['outlet'],verts))
         sets[joint] = {}
-        for held in set(robot['load']):
+        for held in set(tray):
             active = [v for p,v in moving if p['load_from'] <= held < p.get('load_until',np.inf)]
             sets[joint][held] = bound(np.vstack([fixed]+active)) if active else fixed
     errors = []
-    for i, (q,held) in enumerate(zip(poses, robot['load'], strict=True)):
-        q['held_fuel'] = held
+    for i, (q,held) in enumerate(zip(poses, tray, strict=True)):
+        q['held_fuel'] = robot['load'][i]
         parts = [sets[None][held]]
+        if 'tray_load' in robot:
+            q['tray_fuel'] = held
+            q['feeding'] = []
+            for joint, lane, verts in feeding.get(i, ()):
+                if joint:
+                    tf = motion[joint][i]
+                    verts = verts @ RS.rotation(tf[3],0,0).T + tf[:3]
+                q['feeding'].append(lane)
+                parts.append(verts)
+            if held + len(q['feeding']) != q['held_fuel']:
+                raise ValueError('Feeder and load counts disagree')
         if motion:
             q['joint_yaw'] = {}
             q['joint_xyz'] = {}
@@ -318,7 +388,7 @@ def envelope(robot, poses, motion, cam, exact):
                 if angle:
                     mesh=mesh @ RS.rotation(angle,0,0).T
                 parts.append(mesh+loc)
-        shape=np.vstack(parts) if motion else parts[0]
+        shape=np.vstack(parts) if len(parts)>1 else parts[0]
         q['top'] = float(shape[:,2].max())
         if q['top'] >= FM.TRENCH_OPEN_H:
             raise ValueError(f'{robot["slot"]} too tall on level ground')
@@ -376,6 +446,8 @@ def reskin(job, truth, events, desc, exact=False):
         if team != events['teams'][s]:
             raise ValueError(f'Wrong team for {s}')
         if team not in desc:
+            if events.get('live_feed'):
+                raise ValueError(f'Missing live shooter model for {team}')
             print('Retaining original model for',team)
             continue
         spec,rows = desc[team],poses[s]
@@ -385,22 +457,34 @@ def reskin(job, truth, events, desc, exact=False):
         keys = [[q['x'], q['y'], q['z'], q['yaw'], -q['pitch'], q['roll']] for q in rows]
         if not np.allclose([root[f] for f in bf],keys,rtol=0,atol=1e-8):
             raise ValueError(f'Pose and animation disagree for {s}')
-        if events['capacity'][s] != spec['hopper']['capacity']:
+        live = events.get('live_feed',False)
+        if live and events['shooters'][s] != spec.get('shooter'):
+            raise ValueError(f'Shooter changed since physics run for {team}')
+        capacity = spec['hopper']['capacity']
+        if live:
+            from shooter_feed import hopper
+            capacity = hopper(spec)['capacity']
+        if events['capacity'][s] != capacity:
             raise ValueError('Capacity changed since physics run')
-        mats, parts, joints = CK.build(spec,team,robot['alliance'],rows[0]['outer'],job['floor_balls']['r'])
+        mats, parts, joints = CK.build(spec,team,robot['alliance'],rows[0]['outer'],job['floor_balls']['r'],
+                                       team_shooters=live)
         job['materials'].update(mats)
         for p in parts:
             if p['mat'] not in job['materials']:
                 raise KeyError(p['mat'])
         robot.update(parts=parts, joints=joints, load=counts[s])
         motion = joint_keys(robot,poses,job,events,desc,truth.get('launches',[]))
+        if live:
+            stage_feeders(robot, spec['shooter'], motion, job, truth['launches'])
         envelope(robot,rows,motion,truth['camera'],exact)
         summary[s] = dict(team=team, min=min(counts[s]), max=max(counts[s]), end=counts[s][-1],
-                          capacity=spec['hopper']['capacity'], first=counts[s][0],
+                          capacity=capacity, first=counts[s][0],
                           height_in=round(max(q['top'] for q in rows)/.0254,2), mechanism=spec['launcher'],
                           vertices=sum(len(p.get('verts',[])) for p in parts))
         if 'scoop' in motion:
             summary[s]['scoop_slide_in'] = np.round(np.percentile((motion['scoop'][:,0]+.041)/.0254,[0,50,100]),2).tolist()
+        if live:
+            summary[s]['shooter'] = spec['shooter']
         print(s,summary[s],flush=True)
     replay_speeds(truth)
     truth['competition'] = dict(models=summary, all_vertices=exact, balanced=events['balanced'],
@@ -421,6 +505,8 @@ def main():
     ap.add_argument('--out',type=Path,required=True)
     ap.add_argument('--profiles',type=Path)
     ap.add_argument('--event',help='event key to look up in the settings file')
+    ap.add_argument('--venue-detail', choices=('carpet','field','arena'),
+                    help='add the selected set of event-specific details after the regular look')
     ap.add_argument('--settings',type=Path,default=Path(__file__).with_name('event_looks.json'))
     ap.add_argument('--keep-field-camera', action='store_true', help='retain the physics job field calibration')
     ap.add_argument('--venue-cache',type=Path,help='external directory to reuse generated arena geometry and motion')
@@ -429,6 +515,8 @@ def main():
     args = ap.parse_args()
     if not (args.profiles or args.event):
         ap.error('specify --profiles or --event or both')
+    if args.venue_detail and not args.event:
+        ap.error('--venue-detail requires --event')
     t = time.perf_counter()
     src, dst = args.job, args.out
     dst.mkdir(parents=True,exist_ok=False)
@@ -454,7 +542,12 @@ def main():
     shutil.copytree(src/'tags',dst/'tags')
     if args.event:
         import event_look
-        rec['event'] = event_look.apply(job,truth,args.event,args.settings,dst/'tags',args.venue_cache,args.dashboard)
+        rec['event'] = event_look.apply(job,truth,args.event,args.settings,dst/'tags',args.venue_cache,args.dashboard,
+                                        arena=args.venue_detail=='arena')
+        if args.venue_detail:
+            import arena_detail
+            layers = load_json(args.settings)[args.event]['detail']
+            arena_detail.apply(job, truth, layers, args.venue_detail, dst)
         shutil.copy2(args.settings,dst/'event_looks.json')
     for name, data in [('job',job),('truth3d',truth)]:
         with (dst/f'{name}.json').open('w') as stream:

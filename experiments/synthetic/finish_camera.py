@@ -128,6 +128,35 @@ def falloff(width, height, cx, cy, rx, ry, strength):
     return cv2.cvtColor(1.-strength*d/(1.+d), cv2.COLOR_GRAY2BGR)
 
 
+def fixture_scatter(img, lights):
+    """Light scattered by a lens when a bright stage lamp is in view.
+
+    Its projected face only defines a search area. Use the energy and
+    centroid of the actual clipped pixels, so a hidden lamp adds nothing.
+    The very broad secondary component is much weaker than the core.
+    """
+    h, w = img.shape[:2]
+    for u, v, radius, sigma, rgb in lights:
+        r = int(np.ceil(5*sigma + radius))
+        x, y = max(0,round(u)-r), max(0,round(v)-r)
+        area = img[y:min(h,round(v)+r+1), x:min(w,round(u)+r+1)]
+        if not area.size:
+            continue
+        yy, xx = np.ogrid[y:y+area.shape[0], x:x+area.shape[1]]
+        near = (xx-u)**2 + (yy-v)**2 <= (radius*1.4)**2
+        core = cv2.cvtColor(area,cv2.COLOR_BGR2GRAY).astype(np.float32)
+        light = np.clip((core-204)/46,0,1) * near
+        weight = light.sum()
+        if weight < 1:
+            continue
+        a,b = (light*xx).sum()/weight, (light*yy).sum()/weight
+        scale = min(1.,weight/(np.pi*radius**2*.71))
+        d = ((xx-a)**2 + (yy-b)**2).astype(np.float32) / sigma**2
+        fall = (.86*np.exp(-.5*d) + .14*np.exp(-.116*d)) * scale
+        spill = fall[:,:,None]*np.asarray(rgb[::-1],np.float32)
+        cv2.add(area,spill,dst=area,dtype=cv2.CV_8U)
+
+
 def finish_view(img, spec, name, source, ids=None, colors=None, motion=None):
     """Per-camera response on BGR 8-bit values, before the graphic bars."""
     row = spec.get(name)
@@ -164,6 +193,8 @@ def finish_view(img, spec, name, source, ids=None, colors=None, motion=None):
         bleed = cv2.GaussianBlur(bright,(0,0),radius*.5)
         bleed = cv2.resize(bleed,(w,h),interpolation=cv2.INTER_LINEAR)
         out = cv2.addWeighted(out,1.,cv2.cvtColor(bleed,cv2.COLOR_GRAY2BGR),gain,0)
+    if style.get("fixture_scatter"):
+        fixture_scatter(out, style["fixture_scatter"])
     if style.get("soft",0)>0:
         out = cv2.GaussianBlur(out,(0,0),style["soft"])
     if style.get("sharp",0)>0:
