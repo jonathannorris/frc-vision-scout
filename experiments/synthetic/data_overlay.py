@@ -58,11 +58,23 @@ a key to the three labels is added top left. In comparison mode a robot whose na
 labelled "unknown" in grey and not counted as named differently. The dashed box still means an estimated position.
 Exports without id_state, or --no-certainty, are drawn exactly as before.
 
+Not seen (19 December, the main session's whole-gap rule): a gap is an unbroken run of status "c" (position estimated,
+the detector did not see the robot). A gap LONGER than round(1.0 s * fps) frames (31 frames or more at 30 fps) makes
+the robot "not seen" for the WHOLE gap, from its first frame; a gap of 30 frames or fewer stays "estimated" (dashed
+box) for all its frames. The export is complete, so the gap's length is known on its first frame. While not seen
+nothing is drawn for the robot on the picture: no box, label, speed, launch frame, and no trail (the trail starts
+afresh when it is seen again). It is listed as "not seen: 610 4 s" in the top-left box, and its --table cell says
+"not seen 4 s", counted from its last detected frame. A launch whose robot is not seen at the launch frame is drawn as
+given to no robot (dashed). In comparison mode a robot not seen on a side has no position on that side, so it is not
+paired or counted as named differently. It needs only status, so it applies to every export. --draw-unseen draws every
+robot as before.
+
 Needs only numpy and Pillow, and ffmpeg for video, so it runs on a rented machine as it is:
 
   data_overlay.py --data <folder with frames.json, meta.json> --video <match.mp4> --stills 620,2100,3560 --out <folder>
   data_overlay.py --data <folder> --video <match.mp4> --out-video overlay.mp4 [--small overlay_720p.mp4]
   data_overlay.py ... --no-certainty                  (names drawn as before even where the export grades them)
+  data_overlay.py ... --draw-unseen                   (robots drawn at the estimated spot however long unseen)
   data_overlay.py --data <bumper export> --compare <visual export> --differences differences.csv --launches \
       --video <match.mp4> --out-video compare.mp4                  (or --stills 2600,3250 --out <folder>: JPEG)
 
@@ -94,6 +106,7 @@ KCOL = dict(hub=(255, 221, 0), **{"pass": (40, 225, 120)}, unknown=(222, 226, 23
 KWORD = dict(hub="SHOOTING", **{"pass": "PASSING"}, unknown="LAUNCHING")
 STRIP_Y, STRIP_H = 546, 84      # the table, over the top of the two hub views
 NAME_SMOOTH_S = 0.5             # a name state shorter than this between two others is shown as a neighbour's
+UNSEEN_S = 1.0                  # a gap (run of "c") longer than this: the robot is "not seen" and not drawn all through it
 NAME_RANK = {"C": 0, "P": 1, "U": 2}
 NAME_DARK = (28, 29, 32)        # fill of probable and unknown labels (render.py's NAME_DARK)
 NAME_GREY = (160, 168, 172)     # border and text of unknown labels (render.py's NAME_GREY)
@@ -163,7 +176,8 @@ def smooth_states(s: str, min_run: int) -> str:
 
 
 class Match:
-    def __init__(self, folder: Path, smooth: bool = True, corrected: Path | None = None, certainty: bool = True):
+    def __init__(self, folder: Path, smooth: bool = True, corrected: Path | None = None, certainty: bool = True,
+                 hide_unseen: bool = True):
         self.fr = json.loads((folder / "frames.json").read_text())
         self.meta = json.loads((folder / "meta.json").read_text())
         self.corrected = self._take_corrected(corrected) if corrected else None
@@ -179,9 +193,37 @@ class Match:
                              for s in SLOTS}
         self.ev = self.meta.get("events", {})
         self.id = self.meta.get("id", folder.name)
+        self.unseen_after = int(round(UNSEEN_S * self.fps))
+        self.coast = {s: self._coast_runs(s) for s in SLOTS} if hide_unseen else None   # slot -> (place, gap length)
         self.act = {s: self._activity(s) for s in SLOTS}
         self.box = {s: self._smooth_boxes(s) for s in self.robots} if smooth else {}
         self.names = self._name_states() if certainty else None
+
+    def _coast_runs(self, slot):
+        """Per track frame, two arrays: the place in the current unbroken run of "c" (estimated, carried over a gap;
+        1 on the run's first frame, 0 where the status is not "c"), and that whole run's length (0 where not "c")."""
+        st = (self.fr["tracks"].get(slot) or {}).get("status") or ""
+        pos, run, k = np.zeros(len(st), int), np.zeros(len(st), int), 0
+        for i, ch in enumerate(st):
+            k = k + 1 if ch == "c" else 0
+            pos[i] = k
+        for i in range(len(st) - 1, -1, -1):        # the length of a run is its last frame's place, carried back
+            run[i] = 0 if not pos[i] else pos[i] if i == len(st) - 1 or not pos[i + 1] else run[i + 1]
+        return pos, run
+
+    def coasting(self, slot, frame) -> int:
+        """Frames the robot has been unseen at this frame (its place in the current run of "c"), 0 when seen."""
+        c = (self.coast or {}).get(slot)
+        i = frame - self.f0
+        return int(c[0][i]) if c is not None and 0 <= i < len(c[0]) else 0
+
+    def unseen(self, slot, frame) -> bool:
+        """Not seen: inside an unbroken run of "c" longer than round(UNSEEN_S * fps) frames (31 or more at 30 fps),
+        for the whole run from its first frame. A run of 30 frames or fewer stays "estimated" (dashed box). Always
+        False with --draw-unseen."""
+        c = (self.coast or {}).get(slot)
+        i = frame - self.f0
+        return bool(c is not None and 0 <= i < len(c[1]) and c[1][i] > self.unseen_after)
 
     def _name_states(self):
         """Each slot's smoothed name state string, indexed like status (frame - f0), when the export has id_state for
@@ -264,7 +306,7 @@ class Match:
     def _activity(self, slot):
         """Per frame: None, or "hub" / "pass" / "unknown" while the export has this robot launching."""
         a = [None] * self.n
-        mine = [L for L in self.launches if L["slot"] == slot]
+        mine = [L for L in self.launches if L["slot"] == slot and not self.unseen(slot, L["launch_frame"])]
         flag = self.fr.get("shooting", {}).get(slot, "")
         i = 0
         while i < len(flag):                      # the export's bursts: the word of the nearest launch in the burst
@@ -371,7 +413,14 @@ def name_key(d, x: float, y: float, F: dict, team: str = "123") -> float:
 def draw_trail(d, m: Match, s: str, frame: int) -> None:
     """The last TRAIL frames of one robot's track, fading towards the past."""
     c = COL[m.robots[s]["alliance"]]
-    pts = [(k, m.track(s, k)) for k in range(max(m.f0, frame - TRAIL), frame + 1)]
+    first = max(m.f0, frame - TRAIL)
+    if m.coast is not None:                       # not through not-seen frames: none while not seen, and after it
+        if m.unseen(s, frame):                    # starts fresh where the robot was last not seen
+            return
+        back = next((j for j in range(frame - 1, first - 1, -1) if m.unseen(s, j)), None)
+        if back is not None:
+            first = back + 1
+    pts = [(k, m.track(s, k)) for k in range(first, frame + 1)]
     pts = [(k, (p["u"], p["v"])) for k, p in pts if p]
     for (ka, a), (kb, b) in zip(pts, pts[1:]):
         d.line((*a, *b), fill=c + (int(40 + 170 * (kb - (frame - TRAIL)) / TRAIL),), width=3)
@@ -383,7 +432,7 @@ def draw_launch_lines(d, m: Match, frame: int, F: dict, launches: bool) -> None:
     for L in m.launches:
         if L["launch_frame"] > frame:
             break
-        if L["slot"] and frame <= L["end_frame"]:
+        if L["slot"] and frame <= L["end_frame"] and not m.unseen(L["slot"], L["launch_frame"]):
             newest[L["slot"]] = L["launch_frame"]
     for L in (m.launches if launches else []):
         f0, f1 = L["launch_frame"], L["end_frame"]
@@ -394,6 +443,8 @@ def draw_launch_lines(d, m: Match, frame: int, F: dict, launches: bool) -> None:
         p = min(1.0, (frame - f0 + 1) / max(1, f1 - f0))
         a = 255 if frame <= f1 else int(255 * (1 - (frame - f1) / FADE))
         owner = L["slot"] if L["slot"] in m.robots else None
+        if owner and m.unseen(owner, f0):          # its robot not seen at the launch: drawn as given to no robot
+            owner = None
         c = KCOL[KIND.get(L["target"], "unknown")] + (a if owner else a * 3 // 4,)
         p0, p1 = (L["u0"], L["v0"]), (L["u0"] + (L["u1"] - L["u0"]) * p, L["v0"] + (L["v1"] - L["v0"]) * p)
         d.line((*p0, *p1), fill=(0, 0, 0, a // 2), width=6 if owner else 4)
@@ -416,7 +467,7 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
     order = sorted(((m.track(s, frame), s) for s in m.robots), key=lambda q: (q[0] is None, q[0]["v"] if q[0] else 0))
     for t, s in order:
         r = m.robots[s]
-        if not t:
+        if not t or m.unseen(s, frame):           # no position, or in a gap longer than a second: nothing drawn
             continue
         c = COL[r["alliance"]]
         if None in t["box"]:                      # raw boxes: none while the position is carried over a gap, so a stand-in
@@ -493,23 +544,33 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
             n_l = sum(1 for f in m.hub_launches[key] if f <= frame)
             if v:
                 d.text((x + 12, STRIP_Y + 46), f"≈ {v[0]} fuel  ({v[1]}–{v[2]})", font=F["cell"], fill=(255, 221, 0, 255))
-            d.text((x + 12, STRIP_Y + 66), f"{n_l} hub launches seen", font=F["fine"], fill=(160, 168, 180, 255))
+            if m.unseen(key, frame):              # in place of the launches line while the robot is not seen
+                d.text((x + 12, STRIP_Y + 66), f"not seen {m.coasting(key, frame) / m.fps:.0f} s", font=F["fine"],
+                       fill=(255, 221, 0, 255))
+            else:
+                d.text((x + 12, STRIP_Y + 66), f"{n_l} hub launches seen", font=F["fine"], fill=(160, 168, 180, 255))
     # ---- what this is, top left
     t = (frame - m.ev.get("match_start", 0)) / m.fps
     lost = [m.label(s, frame)[0] for s in m.robots if m.track(s, frame) is None] if m.f0 <= frame < m.f0 + len(
         m.fr["tracks"][next(iter(m.robots))]["u"]) else []
-    y_lost = 82 if launches else 65
+    gone = [f"{m.label(s, frame)[0]} {m.coasting(s, frame) / m.fps:.0f} s" for s in m.robots
+            if m.track(s, frame) is not None and m.unseen(s, frame)]
+    dy = 17 if m.coast is not None else 0       # a line for the not-seen rule under the box key
+    y_lost = (82 if launches else 65) + dy
     y_key, y_lost = (y_lost, y_lost + 22) if m.names else (None, y_lost)     # the key to the name labels, if graded
-    d.rectangle((6, 6, 388, y_lost + (21 if lost else 1)), fill=(12, 14, 18, 190))
-    if lost:
-        d.text((14, y_lost), "no position: " + ", ".join(lost), font=F["fine"], fill=(255, 221, 0, 255))
+    lines = (["no position: " + ", ".join(lost)] if lost else []) + (["not seen: " + ", ".join(gone)] if gone else [])
+    d.rectangle((6, 6, 388, y_lost + (21 * len(lines) if lines else 1)), fill=(12, 14, 18, 190))
+    for k, line in enumerate(lines):
+        d.text((14, y_lost + 21 * k), line, font=F["fine"], fill=(255, 221, 0, 255))
     if y_key is not None:
         name_key(d, 14, y_key, F)
+    if dy:
+        d.text((14, 64), "no box during a gap longer than 1 s (\"not seen\")", font=F["fine"], fill=(160, 168, 180, 255))
     if launches:
         x = 14
         for word, col in (("shooting at hub", KCOL["hub"]), ("passing", KCOL["pass"]), ("target unknown", KCOL["unknown"])):
-            d.rectangle((x, 68, x + 10, 78), fill=col + (255,))
-            d.text((x + 15, 65), word, font=F["fine"], fill=(215, 220, 228, 255))
+            d.rectangle((x, 68 + dy, x + 10, 78 + dy), fill=col + (255,))
+            d.text((x + 15, 65 + dy), word, font=F["fine"], fill=(215, 220, 228, 255))
             x += 15 + d.textlength(word, font=F["fine"]) + 14
     d.text((14, 10), f"Vision Scout data · {m.id}", font=F["cell"], fill=(255, 255, 255, 255))
     d.text((14, 30), f"frame {frame} · {m.period(frame)}" + (f" · {t:.1f} s" if 0 <= t else ""), font=F["fine"],
@@ -544,6 +605,8 @@ class Compare:
       v_only  the other way round
       unknown both have it and an export that grades its names (id_state) has this robot's name unknown here: shown
               as unknown and not counted as named differently (never happens without the field).
+    A robot not seen on a side (Match.unseen: in a gap longer than a second) has no position on that side here, so it
+    is never paired: it is not drawn for that side, and the moment is not counted as named differently.
     Geometry (box, dot, trail, launch marks) is the bumper export's, except for v_only robots, which use the visual's.
     The disagreement stretches of the experiment's differences.csv for this match are numbered by start frame and
     tied to the robot in the bumper slot they name."""
@@ -599,7 +662,7 @@ class Compare:
             i = f - m.f0
             if r["alliance"] != alliance or t is None or i < 0 or i >= len(t["u"]):
                 continue
-            if t["u"][i] is not None and t["x"][i] is not None and t["y"][i] is not None:
+            if t["u"][i] is not None and t["x"][i] is not None and t["y"][i] is not None and not m.unseen(s, f):
                 out[s] = (t["x"][i], t["y"][i])
         return out
 
@@ -919,6 +982,8 @@ def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
            font=F["cell"], fill=(255, 255, 255, 255))
     lost = [b.label(s, frame)[0] for s in b.robots if b.track(s, frame) is None] \
         if b.f0 <= frame < b.f0 + Compare._len(b) else []
+    lost += [f"{b.label(s, frame)[0]} (not seen {b.coasting(s, frame) / b.fps:.0f} s)" for s in b.robots
+             if b.track(s, frame) is not None and b.unseen(s, frame)]
     if lost:
         d.text((x0 + pw - 10, y + 2), "no position (bumper export): " + ", ".join(lost), font=F["fine"],
                fill=(255, 221, 0, 255), anchor="ra")
@@ -993,13 +1058,15 @@ def main():
                     "the truth.csv.gz splice_folds.py wrote next to the spliced export)")
     ap.add_argument("--simulated", default="", help="with --compare: the simulated job's name; a fixed caption says the "
                     "match is simulated")
+    ap.add_argument("--draw-unseen", action="store_true", help="draw a robot at its estimated spot however long it has "
+                    "gone unseen (as before 19 December), instead of leaving it out of gaps longer than a second")
     ap.add_argument("--no-certainty", action="store_true", help="draw every name as before even where the export grades "
                     "how sure it is (tracks[slot].id_state)")
     ap.add_argument("--frame-step", type=int, default=0, help="the pipeline read every k-th frame of the video (0: as the "
                     "pipeline decides, 1 up to 45 fps, else round(fps / 30), so 2 for the Championship's 60 fps videos)")
     a = ap.parse_args()
     m, F = Match(Path(a.data), smooth=not a.raw_boxes, corrected=Path(a.corrected) if a.corrected else None,
-                 certainty=not a.no_certainty), fonts()
+                 certainty=not a.no_certainty, hide_unseen=not a.draw_unseen), fonts()
     if m.corrected:
         print("corrected labels:", m.corrected, flush=True)
     if m.names:
@@ -1015,7 +1082,8 @@ def main():
     afps = native / step                                   # analysis frames per second of video
     C = None
     if a.compare:
-        C = Compare(m, Match(Path(a.compare), smooth=not a.raw_boxes, certainty=not a.no_certainty),
+        C = Compare(m, Match(Path(a.compare), smooth=not a.raw_boxes, certainty=not a.no_certainty,
+                             hide_unseen=not a.draw_unseen),
                     Path(a.differences) if a.differences else None,
                     a.match or m.id, float(afps))
         print(f"compare: frame step {step}, {len(C.stretches)} listed stretches, "

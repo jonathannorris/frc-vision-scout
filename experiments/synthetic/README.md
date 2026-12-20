@@ -1650,6 +1650,74 @@ not a person's), and the comparison mode on a pair where both exports are graded
 side). The overlay page's own text (the legend of marks, the limits and the note on what was checked) was brought up
 to date by hand the same day; `videos_html.py` rewrites only the tables.
 
+**A robot not seen for over a second is not drawn (19 December).** Prompted by the owner's note on qualification 96 at
+video frame 545 (17.9 s), where team 610 was drawn on the tracker's guess: it had not been detected since frame 479.
+The main session's rule, the whole-gap rule: a gap is an unbroken run of `status` "c" (no detection, position
+estimated) in the export. A gap longer than round(1.0 s x fps) frames, so 31 frames or more at 30 fps, makes the robot
+"not seen" for the whole gap, from the gap's first frame to its last. A gap of 30 frames or fewer is drawn as before,
+a dashed box all through. The export is complete, so the gap's length is known on its first frame and nothing drifts
+along the guess first. While a robot is not seen, `data_overlay.py` draws no box, label, speed, SHOOTING or PASSING
+frame and no trail for it, and its trail starts afresh when it is seen again. The top-left box gets a key line ('no
+box during a gap longer than 1 s ("not seen")') and lists it as "not seen: 610 2 s", the time counted from its last
+detected frame (rounded to the second, so the first half second of a gap reads "0 s"). Its `--table` cell says "not
+seen N s" in place of the launches line. A launch whose robot is not seen at the launch frame is drawn as a launch
+given to no robot (dashed, no number), and gives the robot no SHOOTING or PASSING frame; the hub-launch counts in the
+table still use the export's attribution. In comparison mode a robot not seen on a side has no position on that side,
+so it is never paired and that moment is not counted as named differently. The rule needs only `status`, so it applies
+to every export, graded or not. `--draw-unseen` draws every robot as before: Claude compared the md5 of 6 stills with
+the committed script of the name-certainty change (a graded and an ungraded match, with and without `--table`,
+`--compare` in both directions), all 6 identical. Nothing in `render.py` or the site's code had this rule before; the
+boundary (30 frames dashed, 31 not seen) is this script's and the site and 3D view would have to copy it to agree. A
+first version that hid a robot only from a gap's 31st frame on was replaced the same day, before any video was
+uploaded.
+
+In qualification 96, 610 (R3) was detected up to frame 479, then not from 480 to 746 (267 frames, 8.9 s), and again
+from 747. Under the rule it is drawn solid at 479 and not at all from 480 through 746, back with a fresh trail at 747.
+Its later gap of 12 frames (835 to 846) stays dashed. Its launches at frames 900 and 906 fall in a 42-frame gap (876
+to 917), so both are drawn without a shooter.
+
+Share of robot-frames in the 14 exports under the rule (all six slots, the track window; every robot has a position in
+every frame), with team 610 alone, and the launches given to a robot that are now drawn without one:
+
+| Match | Seen | Estimated (gaps of 1 s or less) | Not seen | 610 seen | 610 estimated | 610 not seen | Launches without a shooter |
+|---|---|---|---|---|---|---|---|
+| qm8 | 84.1% | 7.7% | 8.2% | 78.5% | 13.6% | 7.9% | 22 of 176 |
+| qm13 | 77.9% | 6.7% | 15.5% | 74.3% | 8.6% | 17.1% | 28 of 251 |
+| qm29 | 78.2% | 8.7% | 13.1% | 62.5% | 13.1% | 24.4% | 29 of 162 |
+| qm41 | 79.3% | 6.0% | 14.8% | 84.4% | 8.4% | 7.2% | 38 of 199 |
+| qm46 | 79.9% | 7.0% | 13.1% | 80.9% | 6.2% | 12.9% | 24 of 356 |
+| qm53 | 76.2% | 8.1% | 15.7% | 78.4% | 8.6% | 13.0% | 35 of 263 |
+| qm59 | 77.1% | 9.7% | 13.1% | 75.0% | 15.4% | 9.6% | 37 of 284 |
+| qm67 | 82.9% | 6.8% | 10.3% | 72.3% | 8.5% | 19.2% | 43 of 293 |
+| qm75 | 79.1% | 8.9% | 12.1% | 85.1% | 8.9% | 5.9% | 45 of 276 |
+| qm85 | 79.2% | 8.7% | 12.1% | 74.3% | 10.3% | 15.4% | 24 of 209 |
+| qm96 | 70.1% | 8.2% | 21.7% | 53.7% | 6.1% | 40.1% | 31 of 248 |
+| sf4m1 | 77.8% | 10.0% | 12.2% | 76.9% | 11.7% | 11.4% | 19 of 276 |
+| sf6m1 | 76.7% | 8.8% | 14.5% | 79.1% | 8.1% | 12.8% | 68 of 290 |
+| sf9m1 | 76.0% | 8.5% | 15.5% | 82.7% | 7.5% | 9.8% | 59 of 351 |
+| **All 14** | 78.1% | 8.1% | 13.7% | 75.4% | 9.6% | 15.0% | 502 of 3,634 |
+
+Under the first version (hidden only from a gap's 31st frame) the not-seen share was 3.4% to 14.8% a match and 32.0%
+for 610 in qualification 96; counting whole gaps adds each long gap's first second.
+
+Checked by Claude: 7 stills of qualification 96 drawn on the Mac (frames 479, 480, 495 and 747, a `--table` still at
+545, a short 12-frame gap still dashed at frame 840, both launches at 900 and 906 without a shooter at 909), and from
+the finished videos frames 479, 480, 545, 746 and 747 of qualification 96 (610 solid at 479, gone from 480 to 746,
+back at 747) and one frame each from qualification 8, 29, 41, 53 and 85 and playoff match 9 at a moment when a robot
+is not seen: in each the robot is left out and listed top left, and nothing else changed. Not checked: the other 7
+videos (qualification 13, 46, 59, 67 and 75, playoff matches 4 and 6), whether the tracker's guess during a long gap
+was in fact wrong (the rule hides it either way), and the site and 3D view, which do not use this rule.
+
+Team 610's 14 matches were redrawn from the same exports as the `_v3` videos (`data/dashboard/<match>/` of 19
+December; Claude compared the PC's copies by md5 first, all the same), with `--launches`, 1080p only, on the home PC's
+processor under the lock folder, at nice 19 and held to 4 of its 16 cores: 16 min 48 s for the 14, 63 s to 84 s a
+match. Every match exited 0 with as many frames as its export (5,719 to 6,535), every file was copied to the NAS under
+`synthetic_20261212/overlay_610_unseen2_20261219/` as `unseen2_<match>_1080p.mp4` (102 to 138 MB) with matching md5,
+and uploaded as `overlay_<match>_v4_1080p.mp4` (each link answered 404 before and its file size after). The `_v3` and
+`_v2` videos stay on the bucket and in `VIDEOS.md`'s last section, off both pages. The overlay page's legend (a "not
+seen" item, the dashed-box item, the drawing's numbers), its limits and its note on what was checked were brought up
+to date by hand.
+
 ### Bumper reader against visual matcher, drawn on the match video (18 December)
 
 The owner: "Basically I want video overlay comparisons between the bumper method and visual method". The main

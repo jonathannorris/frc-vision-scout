@@ -30,7 +30,7 @@ it is. It needs numpy, Pillow and ffmpeg only. Background and results are in `ex
 
 | Option | Adds |
 |---|---|
-| (none) | Each robot's box in its alliance colour (solid where the detector saw it in that frame, dashed where the position was carried over a gap), a dot at the tracked point, team number, speed in ft/s, the last 1.5 s of its track. Box sizes are averaged over 7 frames each side |
+| (none) | Each robot's box in its alliance colour (solid where the detector saw it in that frame, dashed where the position was carried over a gap of a second or less; longer gaps: "not seen" below), a dot at the tracked point, team number, speed in ft/s, the last 1.5 s of its track. Box sizes are averaged over 7 frames each side |
 | `--launches` | A second frame round a robot and a word while it launches: SHOOTING (yellow, at its own hub), PASSING (green), LAUNCHING (grey, no target in the export). Each detected launch as a line: solid with the team number when the export gave it to a robot, dashed when not |
 | `--table` | Under the field view: fuel estimate with its range, hub launches so far and the confidence grade per robot |
 | `--raw-boxes` | Boxes exactly as exported, no smoothing |
@@ -40,6 +40,8 @@ it is. It needs numpy, Pillow and ffmpeg only. Background and results are in `ex
 | `--differences <csv>`, `--match <id>` | With `--compare`: the stretches table of the comparison (experiment 56's `tables/differences.csv`), its rows for this match listed while active |
 | (name certainty, automatic) | Where the export grades each robot's name per frame (`frames.json` `tracks[slot].id_state`, all six slots: C confirmed, P probable, U unknown, - none; the Ontario championship's exports from 19 December on), every team number drawn for a robot follows it, as the main renderer does. Runs shorter than 0.5 s take a neighbour's state first (`smooth_states`, copied from `render.py`). Confirmed: filled label, as before. Probable: dark label with an alliance-colour border. Unknown: the slot (R1 ... B3) in grey, never a number. "-" or no field: as before. Applies to the box label, the launch line's number, the "no position" list and the `--table` cell ("name probable" / "name unknown" there). A key ("name: 123 confirmed, 123 probable, R1 unknown") is added top left, and labels are drawn after all boxes so no frame covers one. Exports without the field draw byte for byte as before |
 | `--no-certainty` | Ignore `id_state`: every name drawn as before (checked on 19 December: same md5 as the old script on an Ontario export) |
+| (not seen, automatic) | The whole-gap rule of 19 December. A gap is an unbroken run of `status` "c" (position estimated, no detection). A gap longer than round(1.0 s x fps) frames (31 or more at 30 fps) makes the robot "not seen" for the whole gap, from its first frame: no box, label, speed, SHOOTING/PASSING frame or trail (the trail starts afresh when it is seen again). A gap of 30 frames or fewer is drawn dashed as before. The top-left box gets a key line and lists "not seen: 610 4 s"; the `--table` cell says "not seen 4 s" in place of the launches line; the time counts from the last detected frame. A launch whose robot is not seen at its launch frame is drawn as given to no robot (dashed, no number). Needs only `status`, so it applies to every export |
+| `--draw-unseen` | Draw every robot at its estimated spot however long the gap, as before 19 December (checked: same md5 as commit 9f7d25d on 6 stills: graded and ungraded match, with and without `--table`, both `--compare` directions) |
 
 ## Comparison mode: two namings of one match (`--compare`)
 
@@ -57,6 +59,9 @@ two ways (experiment 56: bumper reader in `out_bumper/dashboard/<match>/`, visua
   grey label `B unknown | V 8393` (or `unknown`), not counted in the robot-seconds named differently. A "same" or
   "B only" label is outlined while either side's name is only probable; a light visual-only robot reads `V unknown`.
   The panel gets a line with the name key and says which side is graded. Without the field, nothing changes.
+- A robot not seen on a side (the whole-gap rule above) has no position on that side, so it is never paired: it is
+  not drawn for that side, and that moment is not counted as named differently. The panel lists it as
+  "610 (not seen 2 s)" with the robots that have no position.
 - A panel under the field view (`meta.field_view`): legend, robot-seconds named differently so far, and each active
   stretch with "Claude check: …" (the Claude agent's judgement in `differences.csv`) and its note. Judgements are
   Claude's, never the owner's: keep that wording.

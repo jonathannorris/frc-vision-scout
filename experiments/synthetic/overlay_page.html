@@ -83,7 +83,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <div class="in">
     <h1>Tracker overlay videos</h1>
     <p>What FRC Vision Scout recorded for a match, drawn on that match's own video.</p>
-    <p class="meta">Team 610 · Ontario provincial championship, Technology division · 14 matches · and 26 matches drawn with two ways of naming the robots · updated 18 Dec 2026</p>
+    <p class="meta">Team 610 · Ontario provincial championship, Technology division · 14 matches · and 26 matches drawn with two ways of naming the robots · updated 19 Dec 2026</p>
   </div>
 </header>
 <main>
@@ -96,7 +96,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 <section>
   <h2>How to read one</h2>
   <figure class="card">
-    <svg viewBox="0 0 360 250" role="img" aria-label="A drawing of the marks: a blue robot in a solid box with a yellow frame and the word SHOOTING, a blue robot with a green frame and the word PASSING, a red robot in a dashed box, each with a team number and speed label, a trail behind one robot, and launch lines.">
+    <svg viewBox="0 0 360 250" role="img" aria-label="A drawing of the marks: a blue robot in a solid box with a yellow frame and the word SHOOTING, a blue robot with a green frame and the word PASSING, a red robot in a dashed box, each with a team number and speed label, a trail behind one robot, launch lines, and a yellow line at the top left listing a robot that is not seen.">
       <rect width="360" height="250" rx="8" fill="#1b2420"/>
       <g font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="10" font-weight="500">
         <!-- trail, then launch lines, then boxes and labels, as the video draws them -->
@@ -127,24 +127,29 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <circle cx="281" cy="210" r="3.5" fill="#ff4646" stroke="#fff" stroke-width="1"/>
         <rect x="240" y="148" width="82" height="16" rx="3" fill="#ff4646"/><text x="246" y="159.5" fill="#fff">2852  3 ft/s</text>
 
-        <!-- numbered callouts, keyed to the list under the drawing -->
+        <!-- a robot not seen: not drawn, listed in the top-left box -->
+        <text x="12" y="22" fill="#ffdd00">not seen: 4917 3 s</text>
+
+        <!-- numbered callouts, keyed to the list under the drawing (5, how sure the name is, has no mark here) -->
         <g font-size="10" font-weight="500" text-anchor="middle">
           <circle cx="24" cy="150" r="8" fill="#fdfdfd"/><text x="24" y="153.5" fill="#121a17">1</text>
           <circle cx="330" cy="194" r="8" fill="#fdfdfd"/><text x="330" y="197.5" fill="#121a17">2</text>
-          <circle cx="20" cy="108" r="8" fill="#fdfdfd"/><text x="20" y="111.5" fill="#121a17">3</text>
-          <circle cx="42" cy="212" r="8" fill="#fdfdfd"/><text x="42" y="215.5" fill="#121a17">4</text>
-          <circle cx="184" cy="108" r="8" fill="#fdfdfd"/><text x="184" y="111.5" fill="#121a17">5</text>
-          <circle cx="346" cy="40" r="8" fill="#fdfdfd"/><text x="346" y="43.5" fill="#121a17">6</text>
-          <circle cx="110" cy="80" r="8" fill="#fdfdfd"/><text x="110" y="83.5" fill="#121a17">7</text>
-          <circle cx="224" cy="212" r="8" fill="#fdfdfd"/><text x="224" y="215.5" fill="#121a17">8</text>
+          <circle cx="130" cy="18" r="8" fill="#fdfdfd"/><text x="130" y="21.5" fill="#121a17">3</text>
+          <circle cx="20" cy="108" r="8" fill="#fdfdfd"/><text x="20" y="111.5" fill="#121a17">4</text>
+          <circle cx="42" cy="212" r="8" fill="#fdfdfd"/><text x="42" y="215.5" fill="#121a17">6</text>
+          <circle cx="184" cy="108" r="8" fill="#fdfdfd"/><text x="184" y="111.5" fill="#121a17">7</text>
+          <circle cx="346" cy="40" r="8" fill="#fdfdfd"/><text x="346" y="43.5" fill="#121a17">8</text>
+          <circle cx="110" cy="80" r="8" fill="#fdfdfd"/><text x="110" y="83.5" fill="#121a17">9</text>
+          <circle cx="224" cy="212" r="8" fill="#fdfdfd"/><text x="224" y="215.5" fill="#121a17" font-size="9">10</text>
         </g>
       </g>
     </svg>
     <ol>
       <li><b>Solid box.</b> The detector saw the robot in this frame. Red and blue are the alliances.</li>
-      <li><b>Dashed box.</b> No detection in this frame: the tracker is carrying the position across a gap.</li>
+      <li><b>Dashed box.</b> No detection in this frame: the tracker is carrying the position across a short gap, one second or less.</li>
+      <li><b>Not seen.</b> When a gap without a detection lasts longer than one second, the robot is not drawn at all for the whole gap, from the frame it was lost until it is seen again: no box, label, trail or SHOOTING or PASSING frame. The top-left box lists it as "not seen" with the time since it was last detected.</li>
       <li><b>Label.</b> Team number and speed in ft/s. The dot in the box is the point being tracked.</li>
-      <li><b>How sure the name is</b> (the 14 provincial championship videos, redrawn 19 December). A filled label means the name is confirmed. An outlined label means it is probable. A grey label with a slot such as B3 and no team number means the tracker does not know which robot this is at that moment.</li>
+      <li><b>How sure the name is</b> (the 14 provincial championship videos, redrawn 19 December; every label in this drawing is a confirmed one). A filled label means the name is confirmed. An outlined label means it is probable. A grey label with a slot such as B3 and no team number means the tracker does not know which robot this is at that moment.</li>
       <li><b>Trail.</b> Where the tracked point was over the last 1.5 seconds.</li>
       <li><b>Yellow frame, SHOOTING.</b> The tracker has this robot launching at its own hub.</li>
       <li><b>Green frame, PASSING.</b> The tracker has it passing. Grey and LAUNCHING means it found a launch and no target.</li>
@@ -160,7 +165,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>A box that is not on a robot</b>, or slides off one: the detection or the track is wrong there.</li>
     <li><b>A team number that does not match the bumpers</b>: the tracker has the wrong robot.</li>
     <li><b>A trail that jumps across the field</b>: the track was lost or swapped with another robot's.</li>
-    <li><b>Long stretches of dashed box</b>: the robot was hidden or missed, and its position is a guess.</li>
+    <li><b>A robot that is not drawn for long stretches</b>: it was hidden or missed, and the tracker does not know where it was.</li>
     <li><b>A speed no robot drives</b>: the position is jumping, not the robot.</li>
     <li><b>A word that does not match the robot</b>: SHOOTING while it is only driving, or PASSING while it fires at its hub.</li>
   </ul>
@@ -175,20 +180,20 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <table>
       <thead><tr><th>Match</th><th>Video</th></tr></thead>
       <tbody>
-        <tr><td>Qualification 8</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v3_1080p.mp4">Watch</a> <small>114 MB</small></td></tr>
-        <tr><td>Qualification 13</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v3_1080p.mp4">Watch</a> <small>105 MB</small></td></tr>
-        <tr><td>Qualification 29</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v3_1080p.mp4">Watch</a> <small>116 MB</small></td></tr>
-        <tr><td>Qualification 41</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_v3_1080p.mp4">Watch</a> <small>113 MB</small></td></tr>
-        <tr><td>Qualification 46</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_v3_1080p.mp4">Watch</a> <small>114 MB</small></td></tr>
-        <tr><td>Qualification 53</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_v3_1080p.mp4">Watch</a> <small>110 MB</small></td></tr>
-        <tr><td>Qualification 59</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_v3_1080p.mp4">Watch</a> <small>116 MB</small></td></tr>
-        <tr><td>Qualification 67</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_v3_1080p.mp4">Watch</a> <small>106 MB</small></td></tr>
-        <tr><td>Qualification 75</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v3_1080p.mp4">Watch</a> <small>123 MB</small></td></tr>
-        <tr><td>Qualification 85</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_v3_1080p.mp4">Watch</a> <small>121 MB</small></td></tr>
-        <tr><td>Qualification 96</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_v3_1080p.mp4">Watch</a> <small>129 MB</small></td></tr>
-        <tr><td>Playoff match 4</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_v3_1080p.mp4">Watch</a> <small>124 MB</small></td></tr>
-        <tr><td>Playoff match 6</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_v3_1080p.mp4">Watch</a> <small>131 MB</small></td></tr>
-        <tr><td>Playoff match 9</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_v3_1080p.mp4">Watch</a> <small>125 MB</small></td></tr>
+        <tr><td>Qualification 8</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_v4_1080p.mp4">Watch</a> <small>119 MB</small></td></tr>
+        <tr><td>Qualification 13</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_v4_1080p.mp4">Watch</a> <small>102 MB</small></td></tr>
+        <tr><td>Qualification 29</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_v4_1080p.mp4">Watch</a> <small>114 MB</small></td></tr>
+        <tr><td>Qualification 41</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_v4_1080p.mp4">Watch</a> <small>122 MB</small></td></tr>
+        <tr><td>Qualification 46</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_v4_1080p.mp4">Watch</a> <small>123 MB</small></td></tr>
+        <tr><td>Qualification 53</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_v4_1080p.mp4">Watch</a> <small>107 MB</small></td></tr>
+        <tr><td>Qualification 59</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_v4_1080p.mp4">Watch</a> <small>113 MB</small></td></tr>
+        <tr><td>Qualification 67</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_v4_1080p.mp4">Watch</a> <small>104 MB</small></td></tr>
+        <tr><td>Qualification 75</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_v4_1080p.mp4">Watch</a> <small>125 MB</small></td></tr>
+        <tr><td>Qualification 85</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_v4_1080p.mp4">Watch</a> <small>118 MB</small></td></tr>
+        <tr><td>Qualification 96</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_v4_1080p.mp4">Watch</a> <small>125 MB</small></td></tr>
+        <tr><td>Playoff match 4</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_v4_1080p.mp4">Watch</a> <small>132 MB</small></td></tr>
+        <tr><td>Playoff match 6</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_v4_1080p.mp4">Watch</a> <small>138 MB</small></td></tr>
+        <tr><td>Playoff match 9</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_v4_1080p.mp4">Watch</a> <small>131 MB</small></td></tr>
       </tbody>
     </table>
 <!-- overlays:end -->
@@ -335,10 +340,11 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li>The overlay repeats the tracker's labels. A wrong label on the video is a tracker mistake, not a drawing mistake.</li>
     <li>Box sizes are averaged over about half a second so they do not jump from frame to frame. The dot and the trail are not smoothed.</li>
     <li>All 14 provincial championship videos were redrawn on 19 December from the data installed that day, with names that combine the bumper reader and the visual matcher. A team number is hidden while the name is unknown: between 2.5% (qualification 8) and 18.8% (qualification 96) of the robot-frames in a match. Another 18% to 31% are drawn as probable.</li>
+    <li>A robot is left out during every gap longer than one second without a detection. That is between 8.2% (qualification 8) and 21.7% (qualification 96) of the robot-frames in a match. Team 610 is not seen for 40% of qualification 96. A launch from a robot that is not seen at that moment is drawn without a shooter, as a dashed line: 502 of the 3,634 launches the tracker gave to a robot in the 14 matches.</li>
     <li>The grade says how sure the tracker is, not whether it is right. A confirmed label can still be on the wrong robot.</li>
     <li>Climbing is not tracked.</li>
   </ul>
-  <p class="note">Checked so far, by Claude agents and not by a person: frame count of all 14 redrawn videos, and one frame from 6 of them at a moment with probable and unknown names. The other 8 were not looked at, and nobody has watched any of the 14 from start to finish.</p>
+  <p class="note">Checked so far, by Claude agents and not by a person: frame count of all 14 videos redrawn for the "not seen" rule, five frames from qualification 96 around team 610's long gap (the frame before it, its first frame, 17.9 s, its last frame, and the frame it is seen again), and one frame from each of 6 others (qualification 8, 29, 41, 53 and 85, playoff match 9) at a moment when a robot is not seen. The other 7 were not looked at, and nobody has watched any of the 14 from start to finish.</p>
 </section>
 
 <section>
