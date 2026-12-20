@@ -140,6 +140,33 @@ picture, mask and both hub views). A part is done when `jobs/<job>/render_part<k
 Without the options, `./start_parts.sh <job> <frames>` is the recipe of 14 December: four parts that each build the
 scene themselves (about 19 minutes each) and take turns on the card.
 
+### The newer recipe (19 and 20 December 2026): realism look, range launcher, cheaper render
+
+Two Codex runs on `2026oncmp2_qm75` and one on render cost added a second path. It is not yet the default for other
+matches: the owner wants one rendering called final before anything is re-rendered. The commands live in three
+private run notes (not in the repo): `data/work/synth_20261212/codex_realism_20261219/RUN.md`,
+`.../codex_realism2_20261220/RUN.md` and `.../codex_perf_20261220/RUN.md`. In short:
+
+- **Job:** `build_job.py` with `--headings-file`, `--hopper-profiles robot_profiles.json`, `--aimed-fuel`,
+  `--intake-fuel`, and for the per-team shooters `--team-shooters` (plus `--driver-cues`, `--hub-returns`,
+  `--outpost-cues`, `--rolling-start`, `--fuel-pen`, `--position-marks` where the match has them). Then
+  `apply_look.py --profiles ... --event <event> --venue-detail arena` and
+  `render_prep.py --thin-flight --merge-rigid --border 67`.
+- **Render:** `vast/realism_range.sh` in place of `start_parts.sh`, with `BAKU_VERSION=0.7.5` (it writes a private
+  Baku configuration with `gpu_slots` and `max_gpu_sessions` equal to the worker count; never rely on 0.7.5's
+  installed limit of three sessions, and never pass `"require_optix":true` or `--persist` under 0.7.5). Five workers
+  on a 24 GB card; six fitted the Ontario scene of 19 December only. For a Championship layout build the scene with
+  `"cache_visibility":true,"fuel_instances":true,"sample_floor_curves":true`: that halves the render.
+- **Device proof:** every range's record must list `CYCLES:OPTIX` and `BLENDER_WORKBENCH:GPU`.
+- **Pull:** `vast/realism_pull.py --host <alias> --webp` (add `--native` for early pulls under 0.7.5): lossless,
+  about a third of the bytes. The host needs Python 3 with Pillow and WebP.
+- **Finish:** `finish.py --strict --integer-raster`. Never mix labels from an older finish without
+  `--integer-raster` with pictures from a newer one.
+- **Measured by Codex on one RTX 4090:** Ontario about 41 to 44 min and $0.42 to $0.54 a match, Championship 44 min
+  and $0.44 (was 111 min and $1.22).
+- **Not yet done:** the merged render script (realism and cost changes together) has not rendered a frame. Start the
+  next rented render with a short clip and check labels, truth, the timer and both hub lights before the whole match.
+
 ## 5. Copy the pictures to the NAS, check, destroy
 
 ```bash

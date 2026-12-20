@@ -1504,6 +1504,98 @@ Not checked, or not done:
   353 and 626.
 - No existing simulated match was re-rendered with the new look.
 
+### A second realism pass: how each robot shoots, the carpet, the field and the people (20 December)
+
+The owner asked for the same kind of Codex run to keep going on `2026oncmp2_qm75`: "Some robots shoot multiple balls
+at once from a wide shooter. And others shoot from a single (or in 610 case multiple) turreted shooters", plus the
+carpet and "anything in and around the field". It ran 6 h 4 min on one rented RTX 4090 and ended by itself. Its report
+and sheets are in `data/work/synth_20261212/codex_realism2_20261220/` (`REPORT.md`, `RUN.md`, `SHOOTERS.md`,
+`TRIALS.md`); jobs, movies and the training package are on the work disk under `frc-synth-work/codex_realism2/`.
+Six short review clips went to the owner as each piece was finished, then one whole-match render (`VIDEOS.md`, last
+section). As before, the sheets and the score bar's small marks come from real frames and stay out of the repository.
+
+Everything below is **Codex's measurement** unless it says "checked by Claude".
+
+What it built (all behind options; the earlier recipes keep their defaults):
+
+- **A shooter per team**, read from the real video of several matches: 610 has two heads that aim separately, about
+  13 inches apart; 2935 a wide hood with two paths; 8089 and 10554 wide rollers with three; 2852 one turning head;
+  9098 one fast fixed stream. `robot_profiles.json` holds the descriptions, `shooter_feed.py` the feed (it cannot
+  release a ball the tray does not hold), `shot_plan.py` and `shot_sim.py` the aim and flight, `competition_kit.py`
+  and `apply_look.py` the moving parts. `build_job.py --team-shooters` switches it on, with `--driver-cues`,
+  `--hub-returns`, `--outpost-cues`, `--rolling-start`, `--fuel-pen` and `--position-marks`.
+- **Human players** who reach, lift and throw (`outpost.py`).
+- **Carpet, field and hall for this venue** (`arena_detail.py`, `arena_venue.py`, `event_looks.json`,
+  `people.py`, `venue.py`, `finish_camera.py`): carpet colour and grain per camera, wheel tracks, tape, glass
+  reflections, field paint, camera crew, desk, seating, lamps. `apply_look.py --venue-detail carpet|field|arena`.
+- **Checks**: `shooter_check.py`, `pile_check.py`, `carpet_study.py`, `field_study.py`, and a per-frame load check
+  in `truth_check.py`.
+
+| Measure | 19 December | 20 December | Real match |
+|---|---|---|---|
+| Simulated fuel score, red / blue | 190 / 355 | 323 / 625 | 353 / 626 |
+| Average gap on the score timeline, red / blue | 74 / 66 balls | 20 / 18 balls | |
+| Carpet colour gap in the finished movie, wide / red / blue view | 17.3 / 12.2 / 11.2 | 5.7 / 6.7 / 7.0 | |
+| Whole match on one RTX 4090, five workers | 44 min 18 s | 43 min 40 s | |
+| Peak card memory | 18,176 MiB | 20,149 MiB | |
+
+The whole match (4,943 frames) passed its truth checks; rent and picture traffic about $0.54, or $0.66 counting the
+time the card waited for transfers.
+
+Checked by Claude: the whole-match movie is 1920 x 1080 H.264 with 4,943 frames; four frames looked at (12 s, 55 s,
+100 s, 148 s) are coherent, with the score bar, both hub views and people in place; with the old options the
+Championship job `2026dal_qm45` builds byte for byte as it did before this code (39 files, SHA-256); the changed
+files compile and hold no private paths, hosts or keys. The rented machine was destroyed.
+
+Not checked, or still wrong by Codex's own account:
+
+- Its numbers above, and its shooter readings (it rates them high for 610's two heads, 2852 and 9098's single
+  stream, moderate for exactly three paths on 8089 and 10554, lower for 9098 being fixed).
+- 10554 picks up too few balls at the wall late in the match; red runs short; blue gets up to 65 ahead mid-match.
+- Piles of balls look too yellow and bright; the stands repeat and the crowd stands still; shadows under bumpers are
+  too dark.
+- With the lower half hidden, a simple image test confuses 610 with 9098 or 2935. No gain in telling robots apart
+  was shown, and the trained visual matcher was not run.
+- Only this match and this venue. No other simulated match was re-rendered: the owner wants one rendering called
+  final first.
+
+### The render made cheaper: section 4 of the performance review, implemented (20 December)
+
+A second Codex run the same day implemented and measured the six changes proposed in section 4 of
+`docs/reviews/2026-12-19-blender-pipeline-performance.md`, on `2026oncmp2_qm75` and the Championship job
+`2026dal_qm45`, on its own rented RTX 4090. Report: `data/work/synth_20261212/codex_perf_20261220/REPORT.md`
+(`RUN.md` has the commands); plain summary: `docs/reviews/2026-12-20-blender-performance-results-round2.md`.
+
+| Per match (Codex's measurement) | Before | After |
+|---|---|---|
+| Championship (Daly), whole match rendered | 111 min, 21.9 GB, $1.22 | 44 min, 5.2 GB, $0.44 |
+| Ontario, projected from 240-frame pairs | 44 min, 15.3 GB, $0.56 | 41 min, 5.3 GB, $0.42 |
+| Job build on the Mac, Ontario / Championship | 713 s / 207 s | 247 s / 92 s |
+
+What changed in the code:
+
+- **On by default:** the faster job build (`build_job.py`, `field_model.py`, `fuel_sim.py`, `synth_camera.py`; same
+  bytes out); the timer and hub lights keyed in the scene, so each pass of a contiguous range renders in one call
+  per worker (`baku_render.js`, `"continuous":false` restores the cuts); for wide layouts, `render_prep.py --border 67`
+  keeps the picture's origin and drops only unused rows.
+- **Options:** `BAKU_VERSION=0.7.5` in `vast/realism_range.sh` (private settings with `gpu_slots` and
+  `max_gpu_sessions` equal to the worker count; with the installed limit of three sessions 0.7.5 is 45 to 53%
+  slower, with them it is 5 to 10% slower than 0.5.1, masks identical, which is inside the owner's 10% limit);
+  `vast/realism_pull.py --webp` (lossless packed transfer, 65 to 76% fewer bytes, `vast/webp_stream.py`);
+  `"sample_floor_curves":true` when building a scene with grouped fuel (this is what halves the Championship
+  render); `render_prep.py --fisheye` (faster field picture, visibly different, off).
+- **Tried and dropped:** no light sampling on camera-only emitters, a re-aimed ID camera, binary upload of fuel and
+  keys, CAD decimation.
+
+Checked by Claude: the records behind the headline rows; three comparison sheets; the Mac-side code read; the
+Championship job built from the original code and from the new code gives the same 39 files (204 s against 91 s);
+after merging with the realism code, the same Championship job again gives those 39 files and the realism job (test 54 recipe) gives the same 41 files as the job that was rendered, in 104 s. **Not re-run by Claude:** any GPU timing or mask comparison, and
+the merged `baku_render.js` has not rendered a frame yet (both rented machines were gone by then), so the first
+rented render with it starts with a short checked clip.
+
+One open fault: on the rebuilt Championship scene a thin strip of background along the far rail is brighter on some
+frames; cause unknown; no robot pixel involved.
+
 ### The recorded data drawn on a real match video (14 December)
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the provincial
