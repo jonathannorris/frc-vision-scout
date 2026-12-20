@@ -641,6 +641,23 @@ def _decode(frames: dict, n: int) -> tuple[dict, dict, dict]:
     return per, status, zone
 
 
+V_ONLY_KEYS = ("pos_view", "pos_vbox")   # one entry per "v" of pos_state (dashboard_export.views_fields), not per frame
+
+
+def slice_track(t: dict, a: int, b: int) -> dict:
+    """One slot's frames.json track arrays kept for indexes a..b-1 (frame - tracks_f0). Per-frame arrays are sliced;
+    pos_view / pos_vbox (one entry per "v" of pos_state) keep the entries of the v frames kept."""
+    out = {k: (v[a:b] if b > a else v[:0]) for k, v in t.items() if k not in V_ONLY_KEYS}
+    ps = t.get("pos_state")
+    if isinstance(ps, str):
+        k0 = ps[:max(a, 0)].count("v")
+        k1 = k0 + (ps[a:b].count("v") if b > a else 0)
+        for k in V_ONLY_KEYS:
+            if k in t:
+                out[k] = t[k][k0:k1]
+    return out
+
+
 def match_trim(meta: dict, frames: dict) -> tuple[dict, dict, dict]:
     """(meta, frames, info) with only the match window kept (see the module docstring). Inputs are not changed.
     info: {"applied": bool, "reason", "changed": bool, "removed": {...}, "not_recomputed": [...]}"""
@@ -670,7 +687,7 @@ def match_trim(meta: dict, frames: dict) -> tuple[dict, dict, dict]:
             removed["track_frames_before"] = max(0, min(lo, f1 + 1) - f0)
             removed["track_frames_after"] = max(0, f1 - max(hi, f0 - 1))
             a, b = lo - f0, hi - f0 + 1
-            fr["tracks"] = {s: {k: (v[a:b] if b > a else v[:0]) for k, v in (t or {}).items()} for s, t in tracks.items()}
+            fr["tracks"] = {s: slice_track(t or {}, a, b) for s, t in tracks.items()}
         fr["tracks_f0"], fr["tracks_f1"] = lo, hi
     # ---- shooting flags: "-" (no data) outside the window
     if frames.get("shooting"):
