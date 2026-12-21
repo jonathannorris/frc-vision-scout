@@ -120,13 +120,14 @@ def test_stall_with_rewind_is_cut_exactly():
 def test_rewind_after_a_stuttering_picture_starts_where_the_clock_stood():
     """2026oncmp2_qm95: the clock stands at 1:46 from frame 1808 while the picture still moves a little (not unmoved)
     until 2002, stands still to 2059 and then replays from 504 frames back. The cut starts where the clock stood (by
-    the replayed clock: within its second), not where the picture stood still; its length is the offset."""
+    the replayed clock, then where the boxes stop matching the replay), not where the picture stood still; its length
+    is the offset."""
     ov, det, ev, truth = build([(1808, "stutter_rewind", 57, (250, 194))])
     (ts, te), = truth
     r = ST.detect(ov, ev, FPS, det)
     (s, e), = r["cuts"]
     assert e - s == te - ts, (r["cuts"], truth)
-    assert ts <= s <= ts + 30, (r["cuts"], truth)
+    assert ts <= s <= ts + 3, (r["cuts"], truth)    # where the picture stops matching the replay
     st, = [x for x in r["stalls"] if x["applied"]]
     assert ts + 194 <= st["picture"]["frozen_from_picture"] <= ts + 196   # where the picture stood still
     ck = ST.clock_check(ov, ev, FPS, r["cuts"])
