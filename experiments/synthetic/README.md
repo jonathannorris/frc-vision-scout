@@ -2239,6 +2239,46 @@ videos (qualification 13: 1500, 3900; qualification 75: 3205, 4500; qualificatio
 and the labels and alliance-camera boxes are where the stills had them. **Not checked:** every frame of every
 video; playback on a phone; the strip on a simulated match (truth marks) and on a layout without alliance pictures.
 
+#### Team 610's 35 district matches: plain overlays and the same comparison (21 December)
+
+The owner asked for overlay videos of all of 610's matches once they had been through the latest pipeline, and for
+the field-view-only comparison on the same matches. The main session's experiment 80 rebuilt North Bay (16 matches)
+and Waterloo (19) on the night of 20 December and staged each match twice
+(`data/work/exp80_district_rerun_20261220/staged/`, alliance cameras in use, the build the site is given, and
+`staged_field_only/`). Drawn on the home PC from those two folders, 70 videos, 1080p HEVC with sound:
+
+- **Plain overlays** (`data_overlay.py --launches`): `overlay_<match>_1080p.mp4`, on the NAS under
+  `FRC Match Tracker Data/overlay_610_district_20261221/`, same name on the bucket. About 70 s a match on four
+  cores (07:10 to 07:52 for 35).
+- **Field view only against alliance cameras** (two-line strip): `viewscompare_v2_<match>_1080p.mp4` under
+  `FRC Match Tracker Data/overlay_views_compare_district_20261221/`, on the bucket as
+  `overlay_<match>_viewscompare_v2_1080p.mp4` (07:52 to 08:34 for 35).
+
+`pc/overlay_views_batch.sh` and `pc/overlay_views_stills.sh` now take `EXPORTS=<folder>` (default `exports`) and
+`MODE=plain`, and look the video up in the match's own event folder, so one script draws both sets for any event.
+With the encoder left to pick its own thread count the PC's load average went to 12 on four cores; `THREADS=4`
+keeps it near 8 at the same 70 s a match.
+
+What the numbers say (robot-seconds over the whole match, from the two exports with the overlay's own pairing; they
+equal what each run log prints): no robot is named differently by the two sides in any of the 35 matches. "A only"
+is 20 to 103 at North Bay (11 to 70 of it camera sightings) and 1 to 19 at Waterloo. North Bay's blue alliance
+camera is fitted about 3 ft (0.92 m) off in one direction (the main session's finding), so part of North Bay's "A
+only" is one robot the two sides place more than 2.5 ft apart. "A named, F unknown" reaches 64 at Waterloo
+qualification 30 and 51 at North Bay qualification 7. Nobody has judged which side is right. Many robots carry a
+slot label instead of a team number in these matches: the exports do not know the name at those frames.
+
+In nine of the Waterloo videos (qualification 33, 40 and 43, playoff matches 3, 8, 11 and 13, finals 1 and 3) the
+broadcast picture stalls twice for about 9 to 10 seconds and then repeats a few seconds, so the match window is
+about 184 s of video instead of 164 s (the main session checked Final 1 from the clock readings). The overlays draw
+those frames as recorded.
+
+Checked by Claude, not by a person: three stills before the batch (North Bay qualification 3, Waterloo
+qualification 2 in both styles), one frame of a finished video of each kind (North Bay qualification 22), the frame
+count of all 35 comparison videos against their exports, each NAS copy's md5 against the PC's, each bucket file's
+size against the NAS copy, and that all 136 links on the overlay page answer. `videos_html.py` now writes one table
+an event on the overlay page (plain and comparison alike), and the provincials overlay table in `VIDEOS.md` has an
+Event column for that.
+
 ### Bumper reader against visual matcher on simulated matches, marked by truth (18 December)
 
 The comparison videos above, redrawn on the ten simulated matches of the 18 December batch, where it is known which

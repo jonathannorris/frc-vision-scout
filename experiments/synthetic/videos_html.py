@@ -1,13 +1,14 @@
 """Rewrite the video list in explainer.html from VIDEOS.md.
 
 VIDEOS.md is the list of record. This turns each of its tables into a table on the explainer page, between the two
-`videos:start` / `videos:end` comment lines, and its overlay table into the table on the overlay page
-(overlay_page.html, between `overlays:start` / `overlays:end`), so neither page is edited by hand when a video is
-added. The bumper-against-visual comparison table (the one with a Stretches column) goes to its own place on the
+`videos:start` / `videos:end` comment lines, and its overlay tables (a Match and an Event column) into one table
+an event on the overlay page (overlay_page.html, between `overlays:start` / `overlays:end`), so neither page is
+edited by hand when a video is added. The bumper-against-visual comparison table (the one with a Stretches column) goes to its own place on the
 overlay page, between `compare:start` / `compare:end`, one table an event. The same comparison on simulated matches
 with truth known (the table with a "V wrong" column) goes between `simcompare:start` / `simcompare:end`. The
 field-view-only against alliance-camera comparison (the table with an "A only" column, 20 December) goes between
-`viewscompare:start` / `viewscompare:end` on the overlay page only; it is left out of the explainer's list.
+`viewscompare:start` / `viewscompare:end` on the overlay page only, one table an event; it is left out of the
+explainer's list.
 
     uv run python experiments/synthetic/videos_html.py          # rewrite both pages in place
     uv run python experiments/synthetic/videos_html.py --check  # exit 1 if either page is out of date
@@ -91,28 +92,34 @@ def match_order(label: str):
 
 
 def render_overlays(md: str) -> str:
-    """The overlay page's table: one row a match and kind, in match order. The "Drawn" column is left out when
-    every row would say the same thing; a row with one video gets a plain "Watch" link, one with several a link a size."""
-    out = []
+    """The overlay page's tables: one an event (the table's Event column), one row a match and kind, in match order.
+    The "Drawn" column is left out when every row would say the same thing; a row with one video gets a plain
+    "Watch" link, one with several a link a size."""
+    events: dict = {}
     for head, _, cols, rows in sections(md):
-        if "Match" not in cols or "Stretches" in cols or "A only" in cols:
+        if "Match" not in cols or "Event" not in cols or "Stretches" in cols or "A only" in cols:
             continue
         ix = {c: i for i, c in enumerate(cols)}
         groups: dict = {}
         for r in rows:
-            groups.setdefault((r[ix["Match"]], r[ix["What"]]), []).append(r)
-        for (match, what), rs in sorted(groups.items(), key=lambda g: (match_order(g[0][0]), "Tracks only" in g[0][1])):
+            events.setdefault(r[ix["Event"]], [])        # events in the order the list names them
+            groups.setdefault((r[ix["Event"]], r[ix["Match"]], r[ix["What"]]), []).append(r)
+        for (event, match, what), rs in sorted(groups.items(), key=lambda g: (match_order(g[0][1]), "Tracks only" in g[0][2])):
             links = []
             for r in sorted(rs, key=lambda r: int(r[ix["Size"]].split(" x ")[0])):
                 m = LINK.search(r[ix["File"]])
                 word = "Watch" if len(rs) == 1 else r[ix["Size"]].split(" x ")[-1] + "p"
                 links.append(f'<a href="{m.group(2)}">{word}</a> <small>{float(r[ix["MB"]]):.0f} MB</small>')
-            out.append((match, what.split(",")[0], " &nbsp; ".join(links)))
-    kinds = len({d for _, d, _ in out}) > 1
-    o = ["    <table>\n      <thead><tr><th>Match</th>" + ("<th>Drawn</th>" if kinds else "") + "<th>Video</th></tr></thead>\n      <tbody>"]
-    for match, drawn, links in out:
-        o.append(f"        <tr><td>{text(match)}</td>" + (f"<td>{text(drawn)}</td>" if kinds else "") + f"<td>{links}</td></tr>")
-    o.append("      </tbody>\n    </table>")
+            events.setdefault(event, []).append((match, what.split(",")[0], " &nbsp; ".join(links)))
+    kinds = len({d for out in events.values() for _, d, _ in out}) > 1
+    o = []
+    for event, out in events.items():
+        o.append(f"    <h3>{text(event)} ({len(out)} matches)</h3>")
+        o.append('    <div class="card scroll">\n    <table>\n      <thead><tr><th>Match</th>' + ("<th>Drawn</th>" if kinds else "")
+                 + "<th>Video</th></tr></thead>\n      <tbody>")
+        for match, drawn, links in out:
+            o.append(f"        <tr><td>{text(match)}</td>" + (f"<td>{text(drawn)}</td>" if kinds else "") + f"<td>{links}</td></tr>")
+        o.append("      </tbody>\n    </table>\n    </div>")
     return "\n".join(o)
 
 
@@ -166,16 +173,22 @@ VIEWS_COLS = ("Named differently", "A only", "A only in a camera", "F only", "A 
 
 
 def render_views(md: str) -> str:
-    """The overlay page's table of the field-view-only against alliance-camera comparison (a table with an "A only"
-    column): one row a match in match order, one "Watch" link each, with the robot-seconds of each counter."""
-    o = []
+    """The overlay page's tables of the field-view-only against alliance-camera comparison (a table with an "A only"
+    column): one table an event, one row a match in match order, one "Watch" link each, with the robot-seconds of
+    each counter."""
+    events: dict = {}
     for head, _, cols, rows in sections(md):
         if "A only" not in cols:
             continue
         ix = {c: i for i, c in enumerate(cols)}
+        for r in rows:
+            events.setdefault(r[ix["Event"]], []).append((ix, r))
+    o = []
+    for event, rs in events.items():
+        o.append(f"    <h3>{text(event)} ({len(rs)} matches)</h3>")
         o.append('    <div class="card scroll">\n    <table>\n      <thead><tr><th>Match</th><th>Video</th>'
                  + "".join(f'<th class="n">{text(c)}</th>' for c in VIEWS_COLS) + "</tr></thead>\n      <tbody>")
-        for r in sorted(rows, key=lambda r: match_order(r[ix["Match"]])):
+        for ix, r in sorted(rs, key=lambda x: match_order(x[1][x[0]["Match"]])):
             m = LINK.search(r[ix["File"]])
             o.append(f'        <tr><td>{text(r[ix["Match"]])}</td><td><a href="{m.group(2)}">Watch</a> '
                      f'<small>{float(r[ix["MB"]]):.0f} MB</small></td>'

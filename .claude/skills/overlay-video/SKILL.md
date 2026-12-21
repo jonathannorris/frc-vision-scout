@@ -138,13 +138,26 @@ systemd-run --user --collect --unit=overlay-views-v2 nice -n 19 taskset -c 12-15
     ~/frc-synth/overlay_views/overlay_views_batch.sh overlay_views_compare_20261220 viewscompare_v2 [match ...]
 ```
 
+For another event or another pair of exports (21 December, team 610's 35 district matches from experiment 80's
+`staged/` and `staged_field_only/`), copy them to `<folder>/looks/<match>/` and `<folder>/field_only/<match>/` on the
+PC and set `EXPORTS=<folder>`; `MODE=plain` draws the plain overlay of `looks/` with the same script. The video is
+looked up in the match's own event folder on the NAS. Set `THREADS=4` with four cores, or the PC's load average
+climbs past 10:
+
+```bash
+systemd-run --user --collect --unit=overlay-district --setenv=EXPORTS=exports_district --setenv=THREADS=4 \
+    nice -n 19 taskset -c 12-15 bash -c "MODE=plain ~/frc-synth/overlay_views/overlay_views_batch.sh overlay_610_district_20261221 overlay; \
+    MODE=compare ~/frc-synth/overlay_views/overlay_views_batch.sh overlay_views_compare_district_20261221 viewscompare_v2"
+```
+
 The batch skips a video already on the NAS, stops under about 4.3 GB free, writes `<tag>_<match>_1080p.mp4`
 to `FRC Match Tracker Data/overlay_views_compare_20261220/` with an md5 check and logs to `batch.log`. The current
 set is the two-line-strip redraw, tag `viewscompare_v2` (bucket: `overlay_<match>_viewscompare_v2_1080p.mp4`); the
 first set (`viewscompare`, full legend) stays on the NAS and the bucket, listed in `VIDEOS.md`'s last section. The
 current set is listed in `VIDEOS.md`'s section "Field view only against the
-alliance-camera tracker"; `videos_html.py` writes its table between `viewscompare:start` / `viewscompare:end` on the
-overlay page (not on the explainer page).
+alliance-camera tracker"; `videos_html.py` writes one table an event between `viewscompare:start` /
+`viewscompare:end` on the overlay page (not on the explainer page), and one table an event of the plain overlays
+between `overlays:start` / `overlays:end` (tables in `VIDEOS.md` with a Match and an Event column).
 
 ## Simulated matches with truth known (`--truth-a`, `--truth-b`, `--simulated`)
 

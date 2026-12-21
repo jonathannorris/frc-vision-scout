@@ -11,28 +11,36 @@
 # Expects, in ~/frc-synth/overlay_views: code/data_overlay.py, exports/looks/<match>/ and exports/field_only/<match>/
 # (meta.json + frames.json, copied from exp81's staged_looks and staged_field_only). Log: batch.log, run_<match>.log.
 # ENCODER=, QUALITY=, PRESET=, THREADS= pass through to data_overlay.py as in overlay_compare_batch.sh.
+# From 21 December (team 610's 35 district matches, experiment 80), two more settings in the environment:
+#   EXPORTS=<folder>  take the exports from <folder>/looks and <folder>/field_only instead of exports/ (the
+#                     district set: exports_district, copied from exp80's staged and staged_field_only)
+#   MODE=plain        draw the plain overlay of <folder>/looks/<match> (no --compare), as overlay_batch.sh does
+# The match video is looked up in the NAS folder of the match's own event ("<event key> - <name>").
 cd ~/frc-synth/overlay_views || exit 1
 PY=~/frc-train/venv/bin/python
-VD="$HOME/nas/Backup/FRC 2026 Match Videos/2026oncmp2 - OPC - Technology"
+VROOT="$HOME/nas/Backup/FRC 2026 Match Videos"
+EXP="${EXPORTS:-exports}"; MODE="${MODE:-compare}"
 DST="$HOME/nas/Backup/FRC Match Tracker Data/$1"
 TAG="$2"; shift 2
 MATCHES=("$@")
-[ ${#MATCHES[@]} -gt 0 ] || mapfile -t MATCHES < <(ls exports/looks)
+[ ${#MATCHES[@]} -gt 0 ] || mapfile -t MATCHES < <(ls "$EXP/looks")
 ENC=(); [ -n "${ENCODER:-}" ] && ENC+=(--encoder "$ENCODER"); [ -n "${QUALITY:-}" ] && ENC+=(--quality "$QUALITY")
 [ -n "${PRESET:-}" ] && ENC+=(--preset "$PRESET"); [ -n "${THREADS:-}" ] && ENC+=(--threads "$THREADS")
 mkdir -p out "$DST"
-echo "start $(date +%T) ${#MATCHES[@]} matches -> $DST" >> batch.log
+echo "start $(date +%T) ${#MATCHES[@]} matches, $MODE, from $EXP -> $DST" >> batch.log
 for M in "${MATCHES[@]}"; do
   f="${TAG}_${M}_1080p.mp4"
   if [ -e "$DST/$f" ]; then echo "$M $f already on the NAS, not drawn" >> batch.log; continue; fi
   free=$(df --output=avail -k "$HOME" | tail -1)
   if [ "$free" -lt 4500000 ]; then echo "$M stop: only $((free / 1024)) MB free in the home folder" >> batch.log; break; fi
+  VD=$(ls -d "$VROOT/${M%%_*} - "* 2>/dev/null | head -1)
   V="$VD/$M.mp4"; [ -f "$V" ] || V="$VD/$M.webm"
   if [ ! -f "$V" ]; then echo "$M no video in $VD" >> batch.log; continue; fi
+  CMP=(--compare "$EXP/field_only/$M" --side-a "A,with alliance cameras" --side-b "F,field view only")
+  [ "$MODE" = plain ] && CMP=()
   echo "$M start $(date +%T)" >> batch.log
   s=$(date +%s)
-  $PY code/data_overlay.py --data "exports/looks/$M" --compare "exports/field_only/$M" \
-      --side-a "A,with alliance cameras" --side-b "F,field view only" --launches "${ENC[@]}" \
+  $PY code/data_overlay.py --data "$EXP/looks/$M" "${CMP[@]}" --launches "${ENC[@]}" \
       --video "$V" --out-video "out/$f" > "run_$M.log" 2>&1
   rc=$?
   echo "$M exit $rc $(( $(date +%s) - s )) s $(tail -1 run_$M.log)" >> batch.log
