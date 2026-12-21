@@ -1658,10 +1658,18 @@ frame of each match's clip; by the main session, all twelve (checksums, counts w
 `visible_px` and `box_visible` on 23,766 robot-frames, 0 mismatches). The real match window could not be checked for
 Durham, Daly and Einstein. No person has reviewed them.
 
-**Known faults and limits.** Every ball on the floor is drawn black in the field picture for 32 frames in three
-matches (Georgian 3564 to 3575, McMaster 3990 to 3994 and 4882 to 4894, Windsor 4458 and 4459); the truth is not
-affected; found by a scan of every frame of all twelve field videos on the home PC, which found none in the other
-nine; a re-render is in progress. Single black balls were not scanned for. The provincials final's winner is
+**Known faults and limits.** In the first versions every ball on the floor was drawn black in the field picture for
+32 frames in three matches (Georgian 3564 to 3575, McMaster 3990 to 3994 and 4882 to 4894, Windsor 4458 and 4459);
+found by a scan of every frame of all twelve field videos on the home PC, which found none in the other nine.
+Corrected on 21 December (packages and videos with `_r2` in the name; truth, labels and masks byte-identical). The
+fault is not understood: the same saved scene rendered again in full went black at other frames (Georgian 4415 to
+4424, McMaster 3649 to 3675) though `vis_tick` was on, so it comes and goes with the state of a long GPU render of
+the instanced balls. The workaround is a check and repair step before finishing: `vast/fuel_guard.py` compares the
+raw field colour with the white ball IDs, a flagged stretch is rendered again alone
+(`FRESH_FIELD=1 realism_range.sh`, pulled with `realism_pull.py --field-only`) and staged in place of the bad
+frames. A plain range without the guard can still go wrong. A Codex agent's scan for single black balls in the
+other matches gave 47 candidates (37 Daly, 10 Einstein), all yellow balls with dark edges by its review; not
+checked by this session. The provincials final's winner is
 reversed. No climbs at Einstein. Crowds are sparse or repeat. Look-alike tests against real crops are weak for
 several robots (the agents' own numbers: 62% of 1,536 crops for agent 1's 24 models, 484 of 864 for agent 2's,
 24 of 71 at Einstein). Provincials Science and Final 1 share teams with the reference match, so they belong on the

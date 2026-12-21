@@ -212,6 +212,7 @@ def main():
     ap.add_argument('--window', help='pull just LO:HI within a completed range to a separate part folder')
     ap.add_argument('--parts', type=int, required=True)
     ap.add_argument('--view-ids', action='store_true', help='also require the two Cycles alliance ID passes (view_ids)')
+    ap.add_argument('--field-only', action='store_true', help='require just field colour and ID (FRESH_FIELD=1 retry)')
     ap.add_argument('--host', default='frc-codex', help='SSH alias for this job')
     ap.add_argument('--webp', action='store_true', help='transfer lossless RGB via webp_stream.py, '
                     'check pixel hashes and restore PNGs. Use the same flag on retries and prefetch')
@@ -219,6 +220,8 @@ def main():
     ap.add_argument('--native', action='store_true', help='prefetch ba.render.sequence paths (0.7.5). '
                     'A complete pull detects these from the worker records')
     a = ap.parse_args()
+    if a.field_only and (a.prefetch or a.view_ids):
+        ap.error('--field-only needs a completed range without views')
     if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_.-]*', a.host):
         ap.error('Expected an SSH alias')
     tag, job, k = a.tag, a.job.name, a.parts
@@ -266,7 +269,11 @@ def main():
     if a.view_ids and declared and declared != END_IDS:
         raise ValueError('--view-ids expects the id_view_red and id_view_blue passes')
     passes = PASSES + (END_IDS if a.view_ids else declared)
-    if passes not in (PASSES, PASSES + END_IDS, PASSES + VIEW_IDS):
+    if a.field_only:
+        if declared or ref['views']:
+            raise ValueError('Expected a completed field-only range without views')
+        passes = PASSES[:2]
+    elif passes not in (PASSES, PASSES + END_IDS, PASSES + VIEW_IDS):
         raise ValueError('Unexpected view ID names')
     for p, record in enumerate(parts):
         assert record['tag'] == tag+str(p)

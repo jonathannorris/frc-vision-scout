@@ -792,24 +792,38 @@ not by a person: frame count of each video against its truth file, checksums aga
 one stills sheet and one frame of a 20 s clip per match looked at. Known weak points: sparse or repeating crowds,
 plain backgrounds in some alliance camera pictures, several robot pairs that look alike, the provincials final's
 winner reversed, no climbs at Einstein. A render fault found after upload: every ball on the floor
-is drawn black in the field picture of Georgian qualification 46 for frames 3564 to 3575, of McMaster
+was drawn black in the field picture of Georgian qualification 46 for frames 3564 to 3575, of McMaster
 qualification 47 for frames 3990 to 3994 and 4882 to 4894, and of Windsor qualification 61 for frames 4458 and 4459
-(32 frames in three matches; the truth is not affected; none in the other nine by a scan of every frame).
+(32 frames in three matches; none in the other nine by a scan of every frame). Those three were corrected on
+21 December (`_r2` in the name; Georgian and McMaster rendered again in full, Windsor's last 782 frames): the rows
+below link the corrected videos. The truth, labels and masks in their packages are byte-identical to the first
+versions. Checked by Claude on the corrected videos: every frame of the three field pictures scanned for a sudden
+loss of yellow (largest drop 6.5%; the old fault is a 93% drop), nine frames looked at, the packages' full truth
+check clean. The first versions stay on the bucket under their old names (table after this one).
 
 | Date | Event | Match | Frames | Simulated score | Real score | Size | File | MB | Real match |
 |---|---|---|---|---|---|---|---|---|---|
-| 21 Dec | McMaster | Qualification 47 | 5,000 | 378–391 | 423–458 | 1920 x 1080 | [sim_2026onham_qm47_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_1080p.mp4) | 57.3 | [YouTube](https://www.youtube.com/watch?v=jStlDYyqgvQ) |
+| 21 Dec | McMaster | Qualification 47 | 5,000 | 378–391 | 423–458 | 1920 x 1080 | [sim_2026onham_qm47_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_r2_1080p.mp4) | 57.2 | [YouTube](https://www.youtube.com/watch?v=jStlDYyqgvQ) |
 | 21 Dec | North Bay | Qualification 2 | 4,928 | 213–231 | 221–278 | 1920 x 1080 | [sim_2026onnob_qm2_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_events13_broadcast_1080p.mp4) | 45.8 | [YouTube](https://www.youtube.com/watch?v=GEyNJ6DRXhA) |
 | 21 Dec | Humber | Qualification 48 | 4,938 | 302–246 | 281–220 | 1920 x 1080 | [sim_2026ontor_qm48_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_1080p.mp4) | 54.5 | [YouTube](https://www.youtube.com/watch?v=IxGBsgKpUCM) |
 | 21 Dec | Durham | Qualification 55 | 4,932 | 231–253 | 205–242 | 1920 x 1080 | [sim_2026onosh_qm55_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_1080p.mp4) | 44.3 | [YouTube](https://www.youtube.com/watch?v=9i1aTucX8yw) |
 | 21 Dec | Waterloo | Qualification 10 | 4,933 | 103–406 | 117–439 | 1920 x 1080 | [sim_2026onwat_qm10_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_1080p.mp4) | 53.7 | [YouTube](https://www.youtube.com/watch?v=QKNhqpfIC3s) |
-| 21 Dec | Windsor | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_1080p.mp4) | 49.1 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
-| 21 Dec | Georgian | Qualification 46 | 4,937 | 405–144 | 381–133 | 1920 x 1080 | [sim_2026onbar_qm46_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_1080p.mp4) | 43.5 | [YouTube](https://www.youtube.com/watch?v=92Bcjy9bIdg) |
+| 21 Dec | Windsor | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_r2_1080p.mp4) | 49.1 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
+| 21 Dec | Georgian | Qualification 46 | 4,937 | 405–144 | 381–133 | 1920 x 1080 | [sim_2026onbar_qm46_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_r2_1080p.mp4) | 43.4 | [YouTube](https://www.youtube.com/watch?v=92Bcjy9bIdg) |
 | 21 Dec | Niagara | Qualification 7 | 4,944 | 215–280 | 218–276 | 1920 x 1080 | [sim_2026onwel_qm7_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_1080p.mp4) | 47.2 | [YouTube](https://www.youtube.com/watch?v=SZdBvGmeDbU) |
 | 21 Dec | Ontario provincials, Science division | Qualification 60 | 4,922 | 305–599 | 286–671 | 1920 x 1080 | [sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4) | 79.1 | [YouTube](https://www.youtube.com/watch?v=LZoTg5gRqk0) |
 | 21 Dec | Ontario provincials, finals | Final 1 | 4,923 | 553–572 | 645–609 | 1920 x 1080 | [sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4) | 79.4 | [YouTube](https://www.youtube.com/watch?v=K2fXTipwTaA) |
 | 21 Dec | FRC Championship, Daly division | Qualification 45 | 4,984 | 382–290 | 387–280 | 1920 x 1080 | [sim_2026dal_qm45_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_1080p.mp4) | 242.5 | [YouTube](https://www.youtube.com/watch?v=ql98G-RPj8U) |
 | 21 Dec | FRC Championship, Einstein | Semifinal 5 | 4,989 | 643–607 | 672–589 (last live display) | 1920 x 1080 | [sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4) | 300.5 | [YouTube](https://www.youtube.com/watch?v=69eTAwJfLGY) |
+
+First versions of three events13 matches, replaced on 21 December by the corrected `_r2` videos (floor balls black for
+32 frames in all; kept so links already shared keep working):
+
+| Date | Event | Match | Frames | Simulated score | Real score | Size | File | MB | Real match |
+|---|---|---|---|---|---|---|---|---|---|
+| 21 Dec | McMaster | Qualification 47 | 5,000 | 378–391 | 423–458 | 1920 x 1080 | [sim_2026onham_qm47_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_1080p.mp4) | 57.3 | [YouTube](https://www.youtube.com/watch?v=jStlDYyqgvQ) |
+| 21 Dec | Windsor | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_1080p.mp4) | 49.1 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
+| 21 Dec | Georgian | Qualification 46 | 4,937 | 405–144 | 381–133 | 1920 x 1080 | [sim_2026onbar_qm46_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_1080p.mp4) | 43.5 | [YouTube](https://www.youtube.com/watch?v=92Bcjy9bIdg) |
 
 Replaced on 21 December by the stall-cut redraws above (the plain overlays of the ten Waterloo matches drawn before
 the broadcast stalls were cut from match time; they stay on the bucket so links already shared keep working):

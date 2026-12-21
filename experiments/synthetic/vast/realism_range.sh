@@ -47,6 +47,11 @@ else
   extra='"require_optix":true'
 fi
 extra=$extra',"vis_tick":true,"open":"/root/blender/jobs/'$job'/scene.blend"'
+# Use a new tag for a fuel_guard.py retry. Reload Cycles each frame only on
+# the suspect stretch. Keep motion blur and repeat the Workbench witness.
+if [[ ${FRESH_FIELD:-0} == 1 ]]; then
+  EXTRA="${EXTRA:+$EXTRA,}"'"views":false,"view_ids":false,"seq_persistent":false'
+fi
 date +%s.%N > "$base.wall"
 for ((k=0; k<parts; k++)); do
   a=$(( lo+(hi-lo)*k/parts ))
