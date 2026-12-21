@@ -31,7 +31,11 @@ def _read(f, slot_x, team):
 
 def test_on_by_default(monkeypatch):
     monkeypatch.delenv("FRC_IDENTITY_CERTAINTY", raising=False)
-    assert IC.enabled() and IC.bar() == "abc" and IC.variant() == "segment"   # on by default since 19 Dec 2026
+    monkeypatch.delenv("FRC_IDENTITY_CERTAINTY_RULES", raising=False)
+    assert IC.enabled() and IC.variant() == "segment"   # on by default since 19 Dec 2026
+    assert IC.rules() == 2 and IC.bar() == "abcn"       # rules 2 by default since experiment 87
+    monkeypatch.setenv("FRC_IDENTITY_CERTAINTY_RULES", "1")
+    assert IC.rules() == 1 and IC.bar() == "abc"
     monkeypatch.setenv("FRC_IDENTITY_CERTAINTY", "0")
     assert not IC.enabled()
     monkeypatch.setenv("FRC_IDENTITY_CERTAINTY", "1")
@@ -111,7 +115,8 @@ def test_elimination_and_fill():
 
 def test_states_and_joins_file(tmp_path):
     assert IC.STATE["a"] == "C" and IC.STATE["h"] == "P" and IC.STATE["d"] == "P" and IC.STATE["f"] == "U" and IC.STATE["z"] == "U"
-    assert set(IC.STATE) == set(IC.CLASSES) | {"-"}
+    assert set(IC.STATE2) == set(IC.CLASSES) | {"-"} and set(IC.STATE) == set(IC.CLASSES) - {"n", "k"} | {"-"}
+    assert all(IC.STATE2[k] == "U" for k in "vefgz") and IC.STATE2["n"] == "C" and IC.STATE2["k"] == IC.STATE2["h"] == "P"
     tracks = [{"frames": [0, 1, 2]}, {"frames": [10, 11]}, {"frames": [5, 6]}]
     IC.write_joins(tmp_path / "j.json", {"R1": [0, 1], "R2": [2]}, tracks)
     j = json.loads((tmp_path / "j.json").read_text())["slots"]
@@ -119,3 +124,73 @@ def test_states_and_joins_file(tmp_path):
     T = _tracks(n=10)
     T.loc[(T.slot == "R1") & T.frame.between(3, 5), "status"] = "coasted"
     assert IC.fallback_joins(T)["R1"] == [[6, 3]]
+
+
+# ------------------------------------------------------------------ rules 2 (experiment 87): weaker crops as votes
+def _votes(*rows):
+    """(frame, slot, team, weight, n): n votes on consecutive frames"""
+    return pd.DataFrame([(f + i, s, t, w) for f, s, t, w, n in rows for i in range(n)], columns=IC.VOTE_COLS)
+
+
+def _cls2(T, reads, votes, **kw):
+    return IC.grade(T, reads, None, joins=kw.pop("joins", {}), votes=votes, **kw).groupby("slot").cls.first().to_dict()
+
+
+def test_every_class_has_a_grade_in_each_rule_set():
+    assert set(IC.STATE2) == set(IC.CLASSES + "-") == set(IC.DESCRIPTION)
+    assert set(IC.STATE) == set(IC.CLASSES + "-") - {"n", "k"}
+
+
+def test_votes_support_a_name():
+    T, one = _tracks(), [_read(50, 2.0, 11)]
+    assert _cls2(T, one, _votes())["R1"] == "h"                                   # no votes: as rules 1
+    assert _cls2(T, one, _votes((60, "R1", 11, 2, 2)))["R1"] == "n"               # one read + weight 4
+    assert _cls2(T, one, _votes((60, "R1", 11, 1, 3)))["R1"] == "h"               # weight 3 is not enough
+    assert _cls2(T, one, _votes((60, "R1", 11, 2, 2), (80, "R1", 12, 2, 1)))["R1"] == "h"   # 4 of 6 < 3/4
+    assert _cls2(T, one, _votes((60, "R1", 12, 3, 5)))["R1"] == "h"               # weak votes against do not undo a read
+    assert _cls2(T, [], _votes((60, "R1", 11, 2, 4)))["R1"] == "k"                # no read, weight 8
+    assert _cls2(T, [], _votes((60, "R1", 11, 2, 3)))["R1"] == "e"
+    assert _cls2(T, [_read(50, 2.0, 11), _read(60, 2.0, 12)], _votes((60, "R1", 11, 3, 9)))["R1"] == "g"   # a read against stays a conflict
+
+
+def test_a_vote_fill_name_needs_twice_the_votes():
+    T = _tracks()
+    assert _cls2(T, [], _votes((60, "R1", 11, 2, 7)), fills={"R1": "v"})["R1"] == "v"     # weight 14: v, unknown
+    assert _cls2(T, [], _votes((60, "R1", 11, 2, 8)), fills={"R1": "v"})["R1"] == "k"     # weight 16
+
+
+def test_votes_count_on_their_own_segment_only():
+    T = _tracks()
+    G = IC.grade(T, [], None, joins={"R1": [[100, 20]]}, votes=_votes((20, "R1", 11, 3, 4)))
+    g = G.set_index(["slot", "frame"]).cls
+    assert g[("R1", 50)] == "k" and g[("R1", 150)] == "f"
+
+
+def test_elimination_with_votes_never_over_a_contested_fill():
+    T = _tracks()
+    v = _votes((20, "R1", 11, 3, 4), (20, "R2", 12, 3, 4))
+    assert _cls2(T, [], v) == {"R1": "k", "R2": "k", "R3": "d"}
+    assert _cls2(T, [], v, fills={"R3": "v"})["R3"] == "d"
+    assert _cls2(T, [], v, fills={"R3": "z"})["R3"] == "z"
+
+
+def test_attach_votes_by_box_overlap_and_margin():
+    T = _tracks(20)
+    T["x0"], T["y0"], T["x1"], T["y1"] = T.u_px - 30, T.v_px - 40, T.u_px + 30, T.v_px
+    S = pd.DataFrame([dict(frame=5, alliance="red", x0=171., y0=360., x1=231., y1=400., pred=11, margin=m) for m in (3.9, 4.0, 6.0, 9.9, 10.0)]
+                     + [dict(frame=6, alliance="blue", x0=171., y0=360., x1=231., y1=400., pred=11, margin=6.0),
+                        dict(frame=7, alliance="red", x0=300., y0=360., x1=360., y1=400., pred=11, margin=6.0)])
+    V = IC.attach_votes(T, S)
+    assert V.slot.tolist() == ["R1"] * 3 and sorted(V.weight) == [1, 2, 3] and set(V.ev_team) == {11}
+    V = IC.attach_votes(T, S.assign(doubt=1))   # doubted crops: the read (margin 10) votes too, all with weight 1
+    assert len(V) == 4 and set(V.weight) == {1}
+    assert IC.attach_votes(T, None).empty
+
+
+def test_doubted_reads_are_votes_only():
+    T = _tracks()
+    d = [{**_read(50, 2.0, 11), "doubt": 1}, {**_read(60, 2.0, 11), "doubt": 1}]
+    assert _cls2(T, d, _votes((50, "R1", 11, 1, 2)))["R1"] == "e"          # two doubted reads confirm nothing
+    assert _cls2(T, d + [_read(70, 2.0, 11)], _votes())["R1"] == "h"
+    assert _cls2(T, [{**_read(50, 2.0, 12), "doubt": 1}, _read(60, 2.0, 11)], _votes())["R1"] == "h"   # and contradict nothing
+    assert set(IC.grade(T, d, None, joins={}).query("slot == 'R1'").cls) == {"b"}   # rules 1 as before

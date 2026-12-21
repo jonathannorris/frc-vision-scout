@@ -375,6 +375,9 @@ export function seenBarHtml(m, s) {
 //                or carried from the start with no evidence
 //   U unknown    carried through a risky join (a partner within 6.6 ft, or a gap of 0.5 s or more) with no evidence
 //                since, evidence for another team, or a vote fill with no vote
+// Rules 2 (experiment 87) also count weaker bumper crops as votes: one read plus votes is C, votes alone P, and a vote
+// fill or a carried name with no support on the stretch is U. Such exports name the grade of every class themselves
+// (meta.identity_certainty.class_state); the table below is for exports without it.
 // The page shows the team number for C and P (P drawn lighter) and the slot label (R1 ... B3) for U. Matches exported
 // without these fields have m.tracks[s].name === null and are drawn exactly as before.
 export const NAME_CLASS_STATE = { a: "C", b: "C", c: "C", h: "P", d: "P", w: "P", v: "P", e: "P", f: "U", g: "U", z: "U" };
@@ -424,8 +427,8 @@ export function moveLabel(m, s, f) {
 export function nameShares(meta, s) {
   const r = meta && meta.identity_certainty && meta.identity_certainty.robots && meta.identity_certainty.robots[s];
   if (!r || !(r.named_s > 0)) return null;
-  const sec = { C: 0, P: 0, U: 0 };
-  for (const [k, v] of Object.entries(r.by_class_s || {})) if (NAME_CLASS_STATE[k] && Number.isFinite(v)) sec[NAME_CLASS_STATE[k]] += v;
+  const sec = { C: 0, P: 0, U: 0 }, of = meta.identity_certainty.class_state || NAME_CLASS_STATE;
+  for (const [k, v] of Object.entries(r.by_class_s || {})) if (sec[of[k]] !== undefined && Number.isFinite(v)) sec[of[k]] += v;
   const tot = sec.C + sec.P + sec.U;
   if (!(tot > 0)) return null;
   return { named: r.named_s, C: sec.C, P: sec.P, U: sec.U, pc: sec.C / tot, pp: sec.P / tot, pu: sec.U / tot };
