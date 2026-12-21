@@ -16,6 +16,8 @@
 #                     district set: exports_district, copied from exp80's staged and staged_field_only)
 #   MODE=plain        draw the plain overlay of <folder>/looks/<match> (no --compare), as overlay_batch.sh does
 # The match video is looked up in the NAS folder of the match's own event ("<event key> - <name>").
+#   VIDEOS=<pattern>  take the video from this path instead, with %M for the match key (simulated matches, whose
+#                     videos are not in the NAS event folders), e.g. VIDEOS="$HOME/x/runs/s16_%M/videos/%M.mp4"
 cd ~/frc-synth/overlay_views || exit 1
 PY=~/frc-train/venv/bin/python
 VROOT="$HOME/nas/Backup/FRC 2026 Match Videos"
@@ -35,6 +37,7 @@ for M in "${MATCHES[@]}"; do
   if [ "$free" -lt 4500000 ]; then echo "$M stop: only $((free / 1024)) MB free in the home folder" >> batch.log; break; fi
   VD=$(ls -d "$VROOT/${M%%_*} - "* 2>/dev/null | head -1)
   V="$VD/$M.mp4"; [ -f "$V" ] || V="$VD/$M.webm"
+  [ -n "${VIDEOS:-}" ] && V="${VIDEOS//%M/$M}"
   if [ ! -f "$V" ]; then echo "$M no video in $VD" >> batch.log; continue; fi
   CMP=(--compare "$EXP/field_only/$M" --side-a "A,with alliance cameras" --side-b "F,field view only")
   [ "$MODE" = plain ] && CMP=()
