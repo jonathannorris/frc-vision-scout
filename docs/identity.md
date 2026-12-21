@@ -719,6 +719,36 @@ published names were 41.5% confirmed and 34.8% unknown. The owner-checked items 
 on hard stretches than the matcher-based estimate: 425 of 11,362 confirmed owner frames were wrong (3.7%), on items
 picked where the two methods disagree. A match named by the reader alone is graded on bumper reads only.
 
+#### Rules 2 (experiment 87, 21 Dec 2026, the default)
+
+Exact truth from simulated matches showed that "probable" hid two very different things. A robot with one bumper read
+was nearly always right. A robot named by the vote fill, or carried along with nothing to support the name on that
+stretch, was wrong for a large part of the time. At the same time many "unknown" stretches had weaker bumper crops
+(margin 4 to 10, never used as reads) that all named the right robot. Rules 2 count those weaker crops as votes on each
+stretch. A vote weighs 1 (margin 4 to 5), 2 (5 to 7) or 3 (7 to 10), and the shown name must hold at least three
+quarters of the weight against the best other name.
+
+| State | Classes under rules 2 |
+|---|---|
+| Confirmed (`C`) | a, b and c as before; n: one bumper read and votes of weight 4 or more |
+| Probable (`P`) | h, d and w as before; k: no read, but votes of weight 8 or more (16 on a robot named by the vote fill, because its name was picked from the same votes) |
+| Unknown (`U`) | f, g and z as before; v and e: a vote-fill or carried name that nothing on the stretch supports |
+
+Elimination also accepts partners in n and k. It never names a robot whose own crops contest the name (z).
+`FRC_IDENTITY_CERTAINTY_RULES=1` restores the table above it.
+
+#### Doubted reads (experiment 87, 21 Dec 2026, on by default)
+
+Drive-team members at the near rail can carry their team number on a dark shirt, and the reader gives that number to
+the robot behind them. The identify stage now measures the colours in each main-view crop's best window. A crop with
+almost no bumper colour (under 30% in every horizontal strip) and many dark pixels (30% or more) is marked as doubted.
+
+Most doubted crops on real video are true bumpers: dark navy covers, or bumpers in shade. So the mark removes nothing.
+The tracker uses the reads as before, and only the certainty grades change: a doubted read counts as one weak vote
+instead of a read. `auto_read_scores.csv` has the measures (`strip`, `dark`) and the mark (`doubt`). End views are not
+measured. `FRC_IDENTITY_DOUBT=0` turns the mark off. Matches read before this change have no marks and are graded
+without them.
+
 ## Summary: live against experiment
 
 | Piece | Status |
@@ -733,3 +763,4 @@ picked where the two methods disagree. A match named by the reader alone is grad
 | Matcher first, reader as fallback | In the package behind `--identity-mode matcher_first` (14 Dec 2026); not used on the site |
 | Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; the Ontario championship's 222 matches on the site; the reader alone where the matcher cannot be used |
 | Name certainty grades | On by default since 19 Dec 2026; on the site for the Ontario championship |
+| Name certainty rules 2 and doubted reads | On by default in the code since experiment 87 (21 Dec 2026); the site's matches were graded with rules 1 until they are exported again |

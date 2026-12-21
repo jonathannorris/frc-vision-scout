@@ -38,6 +38,21 @@ on experiment 71's proxy (a strong matcher answer on the same robot) 1.6-2.2% of
 counts evidence anywhere in the segment (the track is unbroken in between, so a read 3 s later names the robot now
 too); "forward" counts only evidence at or before the frame. Confirmed for id_ok = class in the bar
 (FRC_IDENTITY_CERTAINTY_BAR, default the confirmed classes).
+
+RULES 2 (experiment 87, 21 Dec 2026; on by default, FRC_IDENTITY_CERTAINTY_RULES=1 = everything above, unchanged).
+Fitted on simulated matches with exact truth and thinned bumper reads: a name that no bumper on the stretch supports was
+wrong 10-20% of the time (vote fill, carried), and many "unknown" stretches had weaker crops that all named the robot.
+So the reader's weaker crops (margin 4 to 10; never reads for the tracker) now count as votes on each segment: a crop's
+vote weighs 1 (margin 4-5), 2 (5-7) or 3 (7-10); W = the shown name's sum, X = the best other name's (attach_votes: field
+crops by box overlap, end-view crops by the end camera's pose on the final tracks; none with a partner within 1.0 m).
+Doubted crops (identity.py: hardly any bumper colour and many dark pixels, as a number on a dark shirt has) are not
+counted as reads here, whatever their margin: each is a vote of weight 1. The tracker still uses them as reads.
+  n  one read of T and W >= VOTE_READ (4), W >= VOTE_SHARE (0.75) of W + X                      confirmed
+  k  no read, W >= VOTE_MIN (8) with the same share; VOTE_FILL (16) on a robot named by the vote fill,
+     whose name was picked from these very votes                                                 probable
+  v, e: a vote-fill or carried name with no support on the segment is now unknown (was probable).
+Elimination (d) also takes n and k partners, but never names a robot whose own crops contest its name (z): on real video
+that was a robot of the other alliance. a b c h w g f z keep their meaning and state.
 """
 from __future__ import annotations
 
@@ -50,14 +65,27 @@ import pandas as pd
 
 PARTNER_M, OVERLAP_M, GAP_F = 2.0, 1.0, 15
 READ_PX, MATCH_M, TAU, MIN_STRONG, SPAN_F = 25.0, 0.75, 0.25, 3, 30
-CLASSES = "abhcwdvefgz"
+VOTE_LO, VOTE_HI = 4.0, 10.0
+VOTE_MIN, VOTE_FILL, VOTE_READ, VOTE_SHARE = 8, 16, 4, 0.75
+CLASSES = "abnhckwdvefgz"
 DESCRIPTION = {"a": "bumper read and matcher agree", "b": "two or more bumper reads", "h": "one bumper read",
                "c": "matcher (strong: 3+ gate-passed answers over 1 s+, margin 0.25+)", "w": "matcher (weak)",
                "d": "by elimination", "v": "vote fill", "z": "vote fill with no vote or a tie",
                "e": "carried (no evidence on this segment)", "f": "carried through a risky join, no evidence since",
+               "n": "one bumper read, weaker bumper crops agree", "k": "weaker bumper crops agree (no confident read)",
                "g": "evidence in conflict", "-": "no track or no name"}
 STATE = {**{k: "C" for k in "abc"}, **{k: "P" for k in "hdwve"}, **{k: "U" for k in "fgz"}, "-": "-"}
+STATE2 = {**{k: "C" for k in "abcn"}, **{k: "P" for k in "hkdw"}, **{k: "U" for k in "vefgz"}, "-": "-"}
 DEFAULT_BAR = "abc"
+DEFAULT_BAR2 = "abcn"
+
+
+def rules() -> int:
+    """FRC_IDENTITY_CERTAINTY_RULES: 2 (default, experiment 87) or 1 (experiment 71's)."""
+    v = os.environ.get("FRC_IDENTITY_CERTAINTY_RULES", "").strip() or "2"
+    if v not in ("1", "2"):
+        raise ValueError(f"FRC_IDENTITY_CERTAINTY_RULES must be 1 or 2, not {v!r}")
+    return int(v)
 
 
 def enabled() -> bool:
@@ -72,7 +100,7 @@ def enabled() -> bool:
 
 
 def bar() -> str:
-    return os.environ.get("FRC_IDENTITY_CERTAINTY_BAR", "").strip() or DEFAULT_BAR
+    return os.environ.get("FRC_IDENTITY_CERTAINTY_BAR", "").strip() or (DEFAULT_BAR2 if rules() == 2 else DEFAULT_BAR)
 
 
 def variant() -> str:
@@ -205,6 +233,56 @@ def attach_matcher(T: pd.DataFrame, D: pd.DataFrame | None, C: pd.DataFrame | No
     return pd.DataFrame(rows, columns=["frame", "slot", "ev_team", "strong"])
 
 
+VOTE_COLS = ["frame", "slot", "ev_team", "weight"]
+
+
+def attach_votes(T: pd.DataFrame, scores: pd.DataFrame | None, end: pd.DataFrame | None = None,
+                 pose: dict | None = None, iou_min: float = 0.6) -> pd.DataFrame:
+    """Rules 2: the scored bumper crops with VOTE_LO <= margin < VOTE_HI tied to the final tracks. Field crops
+    (auto_read_scores.csv): the detected box of the same alliance they overlap best, IoU >= iou_min; doubted
+    crops vote at any margin from VOTE_LO up, with weight 1. End-view crops (end_scored.csv.gz): identity_endview.assign with the end cameras' pose."""
+    out = []
+    def pick(S):
+        d = S.doubt == 1 if "doubt" in S else False
+        return S[(S.margin >= VOTE_LO) & ((S.margin < VOTE_HI) | d)].assign(doubt=lambda x: x.get("doubt", 0))
+    if scores is not None and len(scores) and "x0" in T:
+        S = pick(scores)[["frame", "alliance", "x0", "y0", "x1", "y1", "pred", "margin", "doubt"]]
+        S = S.reset_index(drop=True).reset_index(names="k")
+        t = T[(T.status == "detected") & T.x0.notna()][["frame", "slot", "alliance", "x0", "y0", "x1", "y1"]]
+        J = S.merge(t, on=["frame", "alliance"], suffixes=("", "_t"))
+        ix = np.clip(np.minimum(J.x1, J.x1_t) - np.maximum(J.x0, J.x0_t), 0, None) \
+            * np.clip(np.minimum(J.y1, J.y1_t) - np.maximum(J.y0, J.y0_t), 0, None)
+        J["iou"] = ix / ((J.x1 - J.x0) * (J.y1 - J.y0) + (J.x1_t - J.x0_t) * (J.y1_t - J.y0_t) - ix)
+        out.append(J[J.iou >= iou_min].sort_values("iou", ascending=False).drop_duplicates("k"))
+    if end is not None and len(end) and pose and any(p.get("ok") for p in pose.values()):
+        from .identity_endview import assign
+
+        E = pick(end).drop(columns=["slot", "slot_team", "d1", "d2", "assign"], errors="ignore").reset_index(drop=True)
+        t = T[T.x_m.notna() & (T.status == "detected")]
+        if len(E) and len(t):
+            A = assign(E, pose, t)
+            out.append(A[A["assign"] == "ok"])
+    out = [o for o in out if len(o)]
+    if not out:
+        return pd.DataFrame(columns=VOTE_COLS)
+    V = pd.concat([o[["frame", "slot", "pred", "margin", "doubt"]] for o in out], ignore_index=True)
+    return pd.DataFrame({"frame": V.frame.astype(int), "slot": V.slot, "ev_team": V.pred.astype(int),
+                         "weight": np.where((V.margin < 5) | (V.doubt == 1), 1, np.where(V.margin < 7, 2, 3))})
+
+
+def _with_votes(c: str, vt, vw, t: int, need: int = VOTE_MIN) -> str:
+    """Rules 2: a segment's class from its reads / matcher class and its votes (teams vt, weights vw); need: the vote
+    weight that supports a name without a read."""
+    W = float(vw[vt == t].sum())
+    X = max((float(vw[vt == o].sum()) for o in set(vt.tolist()) - {t}), default=0.0)
+    maj = W > 0 and W >= VOTE_SHARE * (W + X)
+    if c == "h":
+        return "n" if W >= VOTE_READ and maj else "h"
+    if c in ("", "w") and W >= need and maj:
+        return "k"
+    return c
+
+
 def _cls(rt, rf, mt, mf, ms, t):
     ro = int((rt != t).sum())
     ra = int((rt == t).sum())
@@ -228,14 +306,21 @@ def _cls(rt, rf, mt, mf, ms, t):
 
 def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.DataFrame | None = None,
           joins: dict | None = None, fills: dict | None = None, mode: str = "segment",
-          tau: float = TAU) -> pd.DataFrame:
-    """Per tracks row: frame, slot, team, seg, cls. reads None / D None leave that kind of evidence out (one method
+          tau: float = TAU, votes: pd.DataFrame | None = None) -> pd.DataFrame:
+    """votes: attach_votes' rows = grade by rules 2 (an empty frame when there are none); None = rules 1.
+    Per tracks row: frame, slot, team, seg, cls. reads None / D None leave that kind of evidence out (one method
     graded alone). fills: slot -> "v" or "z" for slots named by the vote fill."""
     T = T[T.x_m.notna()][["frame", "slot", "team", "alliance", "x_m", "y_m", "u_px", "v_px", "status"]].copy()
     T = segments(T, joins if joins is not None else fallback_joins(T))
     ok = T[~T.near][["slot", "frame", "seg"]]
+    r2 = votes is not None
+    if r2:
+        reads = [r for r in reads or [] if not r.get("doubt")]   # doubted reads are among the votes
     R = attach_reads(T, reads or []).merge(ok, on=["slot", "frame"])
     M = attach_matcher(T, D, C, tau).merge(ok, on=["slot", "frame"])
+    V = votes.merge(ok, on=["slot", "frame"]) if r2 else None
+    Vg = {k: g for k, g in V.groupby(["slot", "seg"])} if r2 else {}
+    fills = fills or {}
     n = len(T)
     cls = np.full(n, "", object)
     team, fr = T.team.to_numpy(), T.frame.to_numpy()
@@ -253,21 +338,29 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
         mt = m.ev_team.to_numpy(int) if m is not None else e0
         mf = m.frame.to_numpy(int) if m is not None else e0
         ms = m.strong.to_numpy(bool) if m is not None else np.array([], bool)
+        v = Vg.get((s, k))
+        vt, vw = (v.ev_team.to_numpy(int), v.weight.to_numpy(float)) if v is not None else (e0, e0)
+        vf = v.frame.to_numpy(int) if v is not None else e0
+        need = VOTE_FILL if fills.get(s) else VOTE_MIN
         if mode == "segment":
-            cls[idx] = _cls(rt, rf, mt, mf, ms, t)
+            c = _cls(rt, rf, mt, mf, ms, t)
+            cls[idx] = _with_votes(c, vt, vw, t, need) if r2 else c
         else:
             for i in idx:
                 a, b = rf <= fr[i], mf <= fr[i]
-                cls[i] = _cls(rt[a], rf[a], mt[b], mf[b], ms[b], t)
+                c = _cls(rt[a], rf[a], mt[b], mf[b], ms[b], t)
+                q = vf <= fr[i]
+                cls[i] = _with_votes(c, vt[q], vw[q], t, need) if r2 else c
     T["cls"] = cls
     P = T.pivot_table(index="frame", columns="slot", values="cls", aggfunc="first")
     sl, first = T.slot.to_numpy(), (T.seg.to_numpy() == 0)
     out = cls.copy()
-    fills = fills or {}
+    sure = ("a", "b", "h", "c") + (("n", "k") if r2 else ())
     for i in np.where((cls == "") | (cls == "w"))[0]:
         s, f = sl[i], fr[i]
         partners = [o for o in P.columns if o[0] == s[0] and o != s]
-        if len(partners) == 2 and f in P.index and all(P.at[f, o] in ("a", "b", "h", "c") for o in partners):
+        contested = r2 and fills.get(s) == "z"   # the crops of this robot name another team: elimination does not cure that
+        if len(partners) == 2 and not contested and f in P.index and all(P.at[f, o] in sure for o in partners):
             out[i] = "d"
         elif cls[i] == "":
             out[i] = fills.get(s) or ("e" if first[i] else "f")
@@ -314,6 +407,12 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
     D = pd.read_csv(md / "decide.csv.gz") if (md / "decide.csv.gz").exists() else None
     C = pd.read_csv(md / "crops.csv.gz", usecols=["slot", "frame", "gate_pass"]) if (md / "crops.csv.gz").exists() \
         else None
+    V = None
+    if rules() == 2:
+        sp, wi = od / "auto_read_scores.csv", Path(cfg.WORK_DIR) / match_id / "identity"
+        ep, pp = wi / "end_scored.csv.gz", wi / "end_pose.json"
+        V = attach_votes(T, pd.read_csv(sp) if sp.exists() else None, pd.read_csv(ep) if ep.exists() else None,
+                         json.loads(pp.read_text()) if pp.exists() else None)
     jp = od / "identity_joins.json"
     joins = json.loads(jp.read_text())["slots"] if jp.exists() else None
     ij = json.loads((od / "identity.json").read_text()) if (od / "identity.json").exists() else None
@@ -327,7 +426,8 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
         reads = fm.reads_kept(reads)
         D = fm.drop_rows(D) if D is not None else None
         C = fm.drop_rows(C) if C is not None else None
-    return {"T": T, "reads": reads, "D": D, "C": C, "joins": joins, "fills": fills_of(ij), "fm": fm}
+        V = fm.drop_rows(V) if V is not None else None
+    return {"T": T, "reads": reads, "D": D, "C": C, "joins": joins, "fills": fills_of(ij), "fm": fm, "votes": V}
 
 
 def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
@@ -336,8 +436,9 @@ def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
     frame, indexed as "status"): class letter or '-'; C / P / U or '-'; '1' confirmed, '0' not, '-' no track or no
     name. And the meta summary per robot."""
     I = load_inputs(match_id, od)
-    G = grade(I["T"], I["reads"], I["D"], I["C"], I["joins"], I["fills"], variant())
+    G = grade(I["T"], I["reads"], I["D"], I["C"], I["joins"], I["fills"], variant(), votes=I["votes"])
     b = set(bar())
+    state = STATE2 if I["votes"] is not None else STATE
     tracks, summ = {}, {}
     n = tf1 - tf0 + 1
     for s in slots:
@@ -346,7 +447,7 @@ def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
         for f, k in zip(g.frame.to_numpy(), g.cls.to_numpy()):
             if tf0 <= f <= tf1:
                 c[f - tf0] = k
-        tracks[s] = {"id_cert": "".join(c), "id_state": "".join(STATE[k] for k in c),
+        tracks[s] = {"id_cert": "".join(c), "id_state": "".join(state[k] for k in c),
                      "id_ok": "".join("-" if k == "-" else ("1" if k in b else "0") for k in c)}
         named = [k for k in c if k != "-"]   # cut frames carry '-' here: the seconds are match time only
         summ[s] = {"named_s": round(len(named) / fps, 1),
@@ -354,10 +455,11 @@ def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
                    "by_class_s": {k: round(named.count(k) / fps, 1) for k in CLASSES if k in named}}
         if not I["fm"].empty:   # shown during a cut: the class of the frame before it (the frozen picture's)
             tracks[s] = {k: I["fm"].hold_string(v, tf0) for k, v in tracks[s].items()}
-    meta = {"rule": "identity_certainty.py (experiment 71)", "bar": "".join(sorted(b)), "variant": variant(),
+    meta = {"rule": "identity_certainty.py (experiment 71)" if I["votes"] is None else
+            "identity_certainty.py rules 2 (experiments 71 and 87)", "bar": "".join(sorted(b)), "variant": variant(),
             "joins": "identity_joins.json" if I["joins"] is not None else "fallback (first detected frame after a coast)",
             "matcher_decision": I["D"] is not None,
-            "classes": {k: DESCRIPTION[k] for k in CLASSES + "-"},
+            "classes": {k: DESCRIPTION[k] for k in CLASSES + "-" if k in state},
             "states": {"C": "confirmed", "P": "probable", "U": "unknown", "-": "no track or no name"},
             "robots": summ}
     return tracks, meta

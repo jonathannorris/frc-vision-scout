@@ -769,6 +769,9 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   the batch default), `FRC_IDENTITY_STEP` (10 in the code, 20 as the batch default), `FRC_IDENTITY_MARGIN` (10), `FRC_IDENTITY_FILL_MARGIN` (4),
   `FRC_IDENTITY_MIN_BOX_W`, `FRC_IDENTITY_MAX_OVERLAP`, `FRC_IDENTITY_DEVICE`, `FRC_IDENTITY_BATCH` (48),
   `FRC_IDENTITY_MODEL`; the same names as flags of `python -m frc_vision_scout.identity`.
+- Doubted reads (`FRC_IDENTITY_DOUBT`, on by default since 21 Dec 2026, `0` = off): a main-view crop whose best window
+  has almost no bumper colour and many dark pixels is marked. The tracker uses it as before; the certainty grades count
+  it as a weak vote ([identity.md](identity.md#doubted-reads-experiment-87-21-dec-2026-on-by-default)).
 - Speed: `FRC_IDENTITY_FAST=1` shares each image's encoder states among the six candidates (same reads up to FP16
   rounding; ten McMaster matches 873 s to 647 s). The batch runner turns it on by default. `FRC_IDENTITY_CASCADE`
   is faster still but loses reads exactly where robots are hard to read and is not recommended.
@@ -1016,10 +1019,14 @@ that fell back to the reader is graded on bumper reads alone.
 | Setting | Default | Meaning |
 |---|---|---|
 | `FRC_IDENTITY_CERTAINTY` | on | `0`, `off`, `false` or `no` turn it off: no joins file and no added export fields |
-| `FRC_IDENTITY_CERTAINTY_BAR` | `abc` | the classes that count as confirmed |
+| `FRC_IDENTITY_CERTAINTY_RULES` | `2` | `1` grades as before experiment 87 (21 Dec 2026): weaker bumper crops do not count, and unsupported vote-fill and carried names are probable |
+| `FRC_IDENTITY_CERTAINTY_BAR` | `abcn` (`abc` with rules 1) | the classes that count as confirmed |
 | `FRC_IDENTITY_CERTAINTY_VARIANT` | `segment` | `forward` is the experiment's other variant |
 
-The exact output from before 19 Dec 2026 is `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0`.
+The exact output from before 19 Dec 2026 is `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0 FRC_IDENTITY_DOUBT=0`.
+
+Rules 2 need no new run of the tracker or the reader: they read `auto_read_scores.csv` and the end views' stored
+scores, so exporting a match again is enough.
 
 ### Matcher first, reader as fallback (`--identity-mode matcher_first`)
 
