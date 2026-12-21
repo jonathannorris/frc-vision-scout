@@ -197,16 +197,30 @@ def held(xy: np.ndarray, n: int) -> np.ndarray:
 
 
 def load_inputs(match_id: str) -> Inputs:
+    """The model's inputs. Broadcast stalls (stalls.py; FRC_STALL_CUT=0 off): the model works on MATCH frames, the
+    cut frames left out (the score bar held at its reading before each cut, so the increase across a cut is counted
+    once, on the first match frame after it); extra["fm"] is the FrameMap and run() writes video frames."""
     from .overlay import load_overlay, load_summary
     from .shots import load_launches, load_shooting
+    from . import stalls as ST
 
     from .match_window import FINAL_MAX_S
 
     od = out_dir(match_id)
+    fm = ST.frame_map(match_id)
     tr = pd.read_csv(od / "tracks.csv", usecols=["frame", "t", "slot", "team", "alliance", "x_m", "y_m"])
-    ov = load_overlay(match_id).drop_duplicates("frame").set_index("frame")
+    ov = load_overlay(match_id).drop_duplicates("frame")
     summ = load_summary(match_id)
     ev = summ["events"]
+    if not fm.empty:
+        ov = fm.to_match_rows(ST.hold_overlay(ov.sort_values("frame"), fm)).reset_index(drop=True)
+        tr = fm.to_match_rows(tr).reset_index(drop=True)
+        ev = {k: (int(fm.to_m(v)) if isinstance(v, (int, np.integer)) and not isinstance(v, bool) else v)
+              for k, v in ev.items()}
+        summ = {**summ, "events": ev,
+                "shift_changes": [{**c, "frame": int(fm.to_m(c["frame"]))}
+                                  for c in ST.clean_shift_changes(summ.get("shift_changes"), fm)]}
+    ov = ov.set_index("frame")
     f0, f_tr = int(tr.frame.min()), int(tr.frame.max())
     # The tracks end at the last frame before the buzzer (track.track_window, since 18 Dec 2026). The score bar still
     # counts balls after it: in flight or draining (2026oncmp2 sf6m1: blue +14 on the buzzer frame itself), or all at
@@ -255,9 +269,17 @@ def load_inputs(match_id: str) -> Inputs:
             since_on[i] = i - last
         counting[al] = (since_on <= tail) & (frames >= ev["match_start"]) & (frames <= end_bar)
     L = load_launches(match_id)
+    if not fm.empty:   # launches in a cut were dropped by the shots stage; frames as match frames
+        L = fm.to_match_rows(L, "launch_frame")
+        for c in ("first_frame", "end_frame"):
+            if c in L:
+                L[c] = fm.to_m(L[c].to_numpy(np.int64))
+        L = L.reset_index(drop=True)
     hub = L[(L.target == "own_hub") & (L.unassigned_reason != "robots_disabled") &
             (L.launch_frame >= f0) & (L.launch_frame <= f1)].copy().reset_index(drop=True)
     sh = load_shooting(match_id)
+    if not fm.empty:
+        sh = fm.to_match_rows(sh).reset_index(drop=True)
     rep = json.loads((od / "shots_report.json").read_text()) if (od / "shots_report.json").exists() else {}
     lowprec = []
     pr = rep.get("verification", {}).get("truth", {}).get("per_robot", {})
@@ -278,7 +300,7 @@ def load_inputs(match_id: str) -> Inputs:
         t = meta.loc[meta.slot == s, "team"].dropna()
         teams[s] = int(t.mode().iloc[0]) if len(t) else None
     return Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ), hub, L,
-                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr))
+                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm))
 
 
 def alliance_of(src: str) -> str:
@@ -1264,15 +1286,18 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
             NOTES[s] = txt
     rf_out = rf.drop(columns=[c for c in rf.columns if c.startswith(("sc_", "_range"))])
     ss = scouting_summary(inp, rf)
+    from .fuel_plot import plot_fuel
+
+    plot_fuel(inp, tl, atl, rf, od / "fuel.png")   # in match time (a stall's cut frames are left out)
+    fm = inp.extra.get("fm")
+    if fm is not None and not fm.empty:   # broadcast stalls: every file written in video frames
+        rf_out, tl, atl, rep = to_video_frames(fm, rf_out, tl, atl, rep)
     rf_out.to_csv(od / "robot_fuel.csv", index=False)
     af.drop(columns=["check_sum_ok"]).to_csv(od / "alliance_fuel.csv", index=False)
     tl.to_csv(od / "fuel_timeline.csv", index=False)
     atl.to_csv(od / "fuel_alliance_timeline.csv", index=False)
     ss.to_csv(od / "scouting_summary.csv", index=False)
     (od / "scouting_summary.md").write_text(summary_md(ss, af, rep))
-    from .fuel_plot import plot_fuel
-
-    plot_fuel(inp, tl, atl, rf, od / "fuel.png")
     rep["runtime_s"] = round(time.time() - t0, 1)
     rep["peak_rss_mb"] = _peak_rss_mb()
     (od / "fuel_report.json").write_text(json.dumps(rep, indent=1, default=_jd))
@@ -1282,6 +1307,51 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
               f"auto {r.auto_fuel_est} ({r.auto_fuel_low}-{r.auto_fuel_high})  share {r.share_of_alliance_fuel:.0%}  "
               f"conf {r.confidence}", flush=True)
     return rep
+
+
+def to_video_frames(fm, rf: pd.DataFrame, tl: pd.DataFrame, atl: pd.DataFrame, rep: dict):
+    """The model ran on match frames (broadcast stalls, load_inputs): robot_fuel start/end frames, the timelines
+    (cut frames added back, each holding the row of the last frame before its cut) and the report's frames back in
+    video frames. Totals do not change."""
+    from . import stalls as ST
+
+    rf = rf.copy()
+    for c in ("start_frame", "end_frame"):
+        rf[c] = fm.to_v(rf[c].to_numpy(np.int64))
+
+    def timeline(df, key):
+        df = df.copy()
+        df["frame"] = fm.to_v(df.frame.to_numpy(np.int64))
+        add = []
+        lo, hi = int(df.frame.min()), int(df.frame.max())
+        for s, e in fm.cuts:
+            if s - 1 < lo or s > hi:
+                continue
+            src = df[df.frame == s - 1]
+            fr = np.arange(s, e)
+            r = src.loc[src.index.repeat(len(fr))].reset_index(drop=True)
+            r["frame"] = np.tile(fr, len(src))
+            add.append(r)
+        out = pd.concat([df] + add, ignore_index=True) if add else df
+        out["t"] = np.round(out.frame.to_numpy() / cfg.FPS, 4)
+        order = np.lexsort((out[key].map(key_order(key)).to_numpy(), out.frame.to_numpy()))
+        return out.iloc[order].reset_index(drop=True)
+
+    def key_order(key):
+        return {s: i for i, s in enumerate(SLOTS)} if key == "slot" else {"red": 0, "blue": 1}
+
+    tl, atl = timeline(tl, "slot"), timeline(atl, "alliance")
+    rep = dict(rep)
+    rep["frames_match_time"] = rep.get("frames")
+    rep["frames"] = [int(fm.to_v(f)) for f in rep["frames"]]
+    for al, u in (rep.get("unattributed") or {}).items():
+        for ep in u.get("episodes", []):
+            ep["counter_frames"] = [int(fm.to_v(f)) for f in ep["counter_frames"]]
+    rep["broadcast_stalls"] = {"rule": ST.RULE, **fm.as_dict(),
+                               "how": "the model ran on match frames (cut frames left out, the score bar held at its "
+                                      "reading before each cut); frames in the files written are video frames; "
+                                      "bursts and kernel figures are in match frames"}
+    return rf, tl, atl, rep
 
 
 OUTPUTS = ["fuel_timeline.csv", "fuel_alliance_timeline.csv", "robot_fuel.csv", "alliance_fuel.csv",

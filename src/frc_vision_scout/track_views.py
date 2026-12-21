@@ -214,10 +214,11 @@ def obs_key(view, frame, bx, by) -> tuple:
 
 
 def prepare(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: float, log: dict,
-            dropk: frozenset | None = None) -> pd.DataFrame | None:
+            dropk: frozenset | None = None, fmap=None) -> pd.DataFrame | None:
     """Unclaimed view observations as detection rows shaped like track.prepare_detections' output (frame, bx, by,
     x0..y1, conf, alliance, p_red, w, fx, fy, cxx, cxy, cyy) plus view; det_id is set by the caller. None when the
-    match has no usable views."""
+    match has no usable views. fmap: a stalls.FrameMap; observations in its cut (and unseen) frames are left out
+    (video frames kept)."""
     from . import views
 
     vlog: dict = {}
@@ -225,6 +226,10 @@ def prepare(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: floa
     obs = views.observations(match_id, f_lo, f_hi, offset_m, vlog, cut_sd=CUT_SD, bottom_ray=bearing_enabled(),
                              borrow=borrow_enabled(), borrowed=picked)
     log["observations"] = vlog
+    if obs is not None and len(obs) and fmap is not None and not fmap.empty:   # broadcast stalls (stalls.py)
+        gone = fmap.dropped(obs.frame.to_numpy())
+        log["stall_observations_left_out"] = int(gone.sum())
+        obs = obs[~gone].reset_index(drop=True)
     if obs is None or not len(obs):
         return None
     if strict():   # every view's agreement with the field camera, logged; a borrowed fit that disagrees is not used
@@ -667,7 +672,7 @@ def view_boxes(v_frames, obs: list[tuple]) -> list[tuple]:
 
 
 def end_view_reads(match_id: str, o: pd.DataFrame, vtracks: list[dict], n_field: int, teams: dict,
-                   margin: float, log: dict, det_offset: int | None = None) -> dict:
+                   margin: float, log: dict, det_offset: int | None = None, fmap=None) -> dict:
     """{view tracklet id: team} from the identify stage's scored end-view crops (module docstring), and counts.
     n_field: the first view tracklet's id (the number of field tracklets); det_offset: the number added to view rows'
     indices in the tracklets' dets (tracklets(o, offset): the number of field detections; None = n_field)."""
@@ -680,6 +685,8 @@ def end_view_reads(match_id: str, o: pd.DataFrame, vtracks: list[dict], n_field:
         return {}
     sc = pd.read_csv(p)
     sc = sc[sc.margin >= margin]
+    if fmap is not None and not fmap.empty:   # broadcast stalls: no crops of cut frames; frames as the tracklets' (match)
+        sc = fmap.to_match_rows(sc)
     team_al = {int(t): al for al in teams for t in teams[al]}
     log["end_crops_at_margin"] = int(len(sc))
     pos = {}

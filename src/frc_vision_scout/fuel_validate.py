@@ -39,6 +39,13 @@ def _partner_evidence(inp, al: str, shooter: str) -> np.ndarray:
     return np.stack([E[j] for j, s in enumerate(S) if s != shooter]).sum(0), E[S.index("HP")]
 
 
+def _m(inp, f: int) -> int:
+    """a hand-labelled video frame as the frame the fuel model works on (match frames when a broadcast stall was cut,
+    fuel.load_inputs)"""
+    fm = inp.extra.get("fm")
+    return int(f) if fm is None or fm.empty else int(fm.to_m(int(f)))
+
+
 def solo_windows(inp, K: np.ndarray) -> tuple[list, list]:
     from .fuel import AL_SLOTS
 
@@ -50,7 +57,7 @@ def solo_windows(inp, K: np.ndarray) -> tuple[list, list]:
     lag_lo, lag_hi = int(nz.min()), int(nz.max())
     wins, skipped = [], []
     for c in T["clips"]:
-        a = int(c["start"])
+        a = _m(inp, int(c["start"]))
         for al, slots in AL_SLOTS.items():
             lab = {s: c["robots"].get(s, {}) for s in slots}
             sh = [s for s in slots if lab[s].get("shooting") is True and lab[s].get("target", "own_hub") in ("own_hub", "")]
@@ -124,7 +131,7 @@ def two_shooter(inp, results: dict) -> dict:
     out = dict(available=True, method=E.get("method", ""), windows=[])
     for w in E["windows"]:
         al = w["alliance"]
-        a, b = w["launch_frames"]
+        a, b = (_m(inp, x) for x in w["launch_frames"])
         rec = dict(id=w["id"], alliance=al, launch_frames=[a, b], eye=w["eye_fraction"], eye_note=w.get("note", ""),
                    eye_uncertainty=w.get("uncertainty"), method={})
         for k, r in results.items():
