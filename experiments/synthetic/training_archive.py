@@ -121,7 +121,7 @@ SHA256SUMS contains a digest for every other file, relative to this directory.
 """
 
 
-def package(final, out, review=None, alliance_masks=False, *, views=False, alliance=False):
+def package(final, out, review=None, alliance_masks=False, *, views=False, alliance=False, readme=None):
     final = final.resolve()
     match, count, names, crops = inputs(final)
     extra = {}
@@ -195,7 +195,7 @@ def package(final, out, review=None, alliance_masks=False, *, views=False, allia
                  "sparse = fewer than 18% of the projected box pixels visible.\n"
                  "crowded = more than half as many neighbouring pixels as target pixels\n"
                  "in the square. These flags are for review. No flagged image was removed.\n")
-    extra["README.txt"] = note.encode()
+    extra["README.txt"] = note.encode() if readme is None else readme
     size = sum((final / n).stat().st_size for n in names)
     out.parent.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(out.parent).free < size + 5_000_000_000:

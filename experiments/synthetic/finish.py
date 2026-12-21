@@ -90,12 +90,12 @@ def _init_worker(ctx, threads):
         cv2.setNumThreads(threads)
 
 
-def required_names(timing, job):
+def required_names(timing, job, field_only=False):
     """Exact paths from the checked pull. No scans or renames in this mode."""
     if not timing.get("frames"):
         raise ValueError("--strict needs timing.json including frames")
     names = set()
-    cameras = [v["name"] for v in job.get("views",[])]
+    cameras = [] if field_only else [v["name"] for v in job.get("views",[])]
     if timing.get("views",[]) != cameras:
         raise ValueError("Expected one image for each view in the job")
     for record in timing["frames"]:
@@ -136,15 +136,24 @@ def _compose(c, i, field, pics, source_frame, t):
     return full
 
 
-def _steady_results(rows, ctx, poses):
+def _steady_results(rows, ctx, poses, reuse=None):
     """Apply the centred filter before saving or compositing either colour output."""
     from steady_robots import centred, quiet_labels
 
     frames = ((i, img, quiet_labels(labels, poses, i), data) for i, img, labels, data in rows)
-    for i, img, (pics, source, stats, tags, t) in centred(frames):
+    for i, img, (pics, source, stats, tags, t, whole) in centred(frames):
         if ctx["field_pngs"] and not cv2.imwrite(os.path.join(ctx["fd"], f"field_{i:05d}.png"), img):
             raise OSError(f"Could not save field PNG at index {i}")
-        full = _compose(ctx, i, img, pics, source, t) if pics is not None else None
+        field = img
+        if whole is not None:
+            # Never write through a view into the centred filter's history.
+            field = whole.copy()
+            y = ctx["y0"]
+            field[y:y+ctx["H"]] = img
+        if reuse is not None:
+            full = reuse.frame(i, field, source)
+        else:
+            full = _compose(ctx, i, field, pics, source, t) if pics is not None else None
         yield i, img, full, stats, tags, True, t
 
 
@@ -155,7 +164,8 @@ def do_frame(i, slots, source_frame, motion=None):
     rd, fd, names, W, H = c["rd"], c["fd"], c["names"], c["W"], c["H"]
     t = {}
     t0 = time.perf_counter()
-    raw = cv2.imread(os.path.join(rd, f"beauty_{i:05d}.png"), cv2.IMREAD_UNCHANGED)
+    raw = (c["records"].image(i) if c.get("records") else
+           cv2.imread(os.path.join(rd, f"beauty_{i:05d}.png"), cv2.IMREAD_UNCHANGED))
     ipn = f"id_{i:05d}.png"
     idraw = cv2.imread(os.path.join(rd, ipn)) if ipn in names else None
     t1 = time.perf_counter(); t["read"] = t1 - t0
@@ -235,7 +245,7 @@ def do_frame(i, slots, source_frame, motion=None):
             stats[s] = (int(n), box)
     t["mask"] = time.perf_counter() - t6
     if labels is not None:
-        return i, img, labels, (pics if c["views"] else None, source_frame, stats, tags, t)
+        return i, img, labels, (pics if c["views"] else None, source_frame, stats, tags, t, whole)
     return i, img, full, stats, tags, idimg is not None, t
 
 
@@ -255,6 +265,8 @@ class Encoder:
             crf = ONTARIO_CRF
             vf = (scale + ":out_color_matrix=bt709:out_range=tv,"
                   "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709")
+            if pix_fmt == "yuv420p":
+                vf = vf.split(",", 1)[1]  # Already in limited-range BT.709
             cmd += ["-vf", vf, "-x264-params", "no-deblock=1", "-threads", "5"]
         elif width:
             cmd += ["-vf", scale]
@@ -320,6 +332,7 @@ def main():
     ap.add_argument("--bar-marks", type=Path, help="local graphics for Ontario from broadcast_marks.py")
     ap.add_argument("--steady-robots", action="store_true",
                     help="centre a five-frame filter on slow robot interiors before encoding (strict field jobs)")
+    ap.add_argument("--reuse-broadcast", type=Path, help="reuse non-field samples from a matching base broadcast")
     ap.add_argument("--compact-bars", action="store_true", help="alpha-blend only the visible overlay regions")
     process = ap.add_mutually_exclusive_group()
     process.add_argument("--response", type=Path, help="override the event finish with a camera settings JSON")
@@ -336,6 +349,8 @@ def main():
                     help="where the real match's bar has no clock reading (the clock would stand still), fill the clock, "
                          "shift counter and arrows by clock_fill.py; recorded in truth.json")
     a = ap.parse_args()
+    if a.reuse_broadcast and not (a.strict and a.video and a.steady_robots and not a.video_width):
+        ap.error("--reuse-broadcast needs --strict --video --steady-robots and native size")
     if a.no_field_pngs and not (a.video and a.strict):
         ap.error("--no-field-pngs needs --video --strict")
     if a.ontario_video and not (a.video and a.strict):
@@ -348,7 +363,7 @@ def main():
     truth = json.loads((jd / "truth3d.json").read_text())
     timing = json.loads((rd / "timing.json").read_text()) if (rd / "timing.json").exists() else {}
     # the render folder holds thousands of pictures: list it once (each look-up on the NAS is a slow network call)
-    names = required_names(timing,job) if a.strict else os.listdir(rd)
+    names = required_names(timing,job,bool(a.reuse_broadcast)) if a.strict else os.listdir(rd)
     if not timing and any(fnmatch.fnmatchcase(n, "beauty_*.png") for n in names):
         # without the render's own record the scale is unknown; a guess of 1 once put a whole match in a corner of the frame
         first = cv2.imread(str(rd / sorted(n for n in names if fnmatch.fnmatchcase(n, "beauty_*.png"))[0]), cv2.IMREAD_UNCHANGED)
@@ -444,10 +459,13 @@ def main():
                         np.any(np.diff(np.asarray(job["source_frames"])[todo])!=1)):
             ap.error("Video needs continuous frames at the source frame rate")
 
-    if a.steady_robots and (not a.strict or screen):
-        ap.error("--steady-robots supports --strict jobs with a 1920 x 540 field camera")
+    if a.steady_robots and (not a.strict or (screen and (screen["size"][0] != W or
+            not 0 <= screen["window_y0"] <= screen["size"][1] - H))):
+        ap.error("--steady-robots needs a strict job with a registered 1920 x 540 window")
     broadcast_enc, frames_enc = [], []
-    if views and a.video:
+    if a.reuse_broadcast:
+        broadcast_enc.append(Encoder(fd / "broadcast.mp4", (BC.W, BC.H), fps_i, "yuv420p", 21, ontario=a.ontario_video))
+    elif views and a.video:
         # Use exactly the RGB input of the reference PNG encode for both
         # Ontario streams. The BGR conversion path rounds chroma differently.
         full_fmt = "rgb24" if a.ontario_video else "bgr24"
@@ -502,6 +520,11 @@ def main():
                view_scale=view_scale, job=slim_job, keep_full=keep_full, id_cols=id_cols)
     if screen:
         ctx.update(y0=int(screen["window_y0"]), FW=int(screen["size"][0]), FH=int(screen["size"][1]))
+    if timing.get("packed_beauty"):
+        from vast.field_records import FieldRecords
+        if workers != 1 or not a.reuse_broadcast:
+            ap.error("Stored WebP records need serial --reuse-broadcast")
+        ctx["records"] = FieldRecords(rd)
     tasks = [(i, [r["slot"] for r in truth["frames"][i]["robots"]], job["source_frames"][i],
               FC.velocities(truth["frames"],i) if response and not screen else None) for i in todo]
     if a.steady_robots:
@@ -535,14 +558,18 @@ def main():
     done = []
     try:
         tw = time.perf_counter()
-        rows = _steady_results(results(), ctx, poses) if a.steady_robots else results()
+        reuse = None
+        if a.reuse_broadcast:
+            from reuse_broadcast import Reuse
+            reuse = Reuse(a.reuse_broadcast, todo, slim_job, a.ontario_video)
+        rows = _steady_results(results(), ctx, poses, reuse) if a.steady_robots else results()
         for i, img, full, stats, tags, has_id, t in rows:
             t_main["wait_for_frames"] += time.perf_counter() - tw
             stage.update(t)
             tags_drawn += tags
             te = time.perf_counter()
             if full is not None:
-                fb = (cv2.cvtColor(full, cv2.COLOR_BGR2RGB) if a.ontario_video else full).tobytes()
+                fb = (cv2.cvtColor(full, cv2.COLOR_BGR2RGB) if a.ontario_video and not reuse else full).tobytes()
                 for e in broadcast_enc:
                     e.put(fb)
             if frames_enc:
@@ -569,7 +596,11 @@ def main():
                     fr["video_frame"] = len(frames_out)
             frames_out.append(fr)
             done.append(i)
+            if a.profile and len(done) % 250 == 0:
+                print(f"processed {len(done)}/{len(todo)}", flush=True)
             tw = time.perf_counter()
+        if reuse:
+            reuse.close()
     except BaseException:
         for e in broadcast_enc + frames_enc:
             e.abandon()
@@ -581,7 +612,7 @@ def main():
     t_main["finish_encoders"] += time.perf_counter() - te
     truth["frames"] = frames_out
     if a.strict and a.video:
-        truth["video"] = dict(field="frames.mp4",broadcast="broadcast.mp4" if views else None,
+        truth["video"] = dict(field="frames.mp4",broadcast="broadcast.mp4" if views or a.reuse_broadcast else None,
                               frame_index="video_frame is zero based, job_index selects the raw passes",
                               field_pngs=not a.no_field_pngs)
         if a.ontario_video:

@@ -57,7 +57,9 @@ for ((k=0; k<parts; k++)); do
   a=$(( lo+(hi-lo)*k/parts ))
   b=$(( lo+(hi-lo)*(k+1)/parts ))
   EXTRA="$extra${EXTRA:+,$EXTRA}" nohup ./run_part.sh "$job" "$tag$k" "$a" "$b" > "logs/run_$tag$k.out" 2>&1 </dev/null &
-  sleep 1
+  # Five OptiX workers opening the scene at once failed with illegal memory
+  # access (Daly, 21 December). Five seconds between starts fixed it.
+  sleep "${STAGGER:-5}"
 done
 while true; do
   n=0

@@ -1669,6 +1669,19 @@ video (a second encode, 43.4 to 46.6 dB by the agent's measure) through `finish.
 raw end-view colour if a match may need its field redone. Daly and Einstein use the screen layout, which the
 steadying filter first refused; the agent added a window-safe path for it. Both are delivered.
 
+To redo only the field picture of a finished match:
+1. Render with `BAKU_VERSION=0.7.5 vast/realism_range.sh` and `EXTRA='"view_percentage":100,"group_id":true,
+   "field_aa":{"samples":16},"cycles":{"denoising_use_gpu":true},"views":false,"id":false'` (one line). Workers now start five seconds apart (`STAGGER`), because five OptiX workers opening Daly's scene at
+   once failed.
+2. Pull with `realism_pull.py --colour-only --webp --keep-records`. It keeps the small lossless `.wpr` records
+   (`vast/field_records.py`) instead of PNGs. Link the match's saved `id_*.png` files into the render folder.
+3. Check with `fuel_guard.py --kept-ids --reference <first render>`; repair stretches go in with `--replace`/`--stage`.
+4. Finish with `finish.py --strict --video --steady-robots --reuse-broadcast <first broadcast.mp4>`
+   (`reuse_broadcast.py`). `package(..., readme=...)` in `training_archive.py` takes the first README plus a dated note.
+
+`vast/test_records.py` covers the records and the guard. The run's own scripts (queues, early transfers, package
+comparison) are archived in `data/work/synth_20261212/s16_20261221/scripts/`.
+
 **Known faults and limits.** In the first versions every ball on the floor was drawn black in the field picture for
 32 frames in three matches (Georgian 3564 to 3575, McMaster 3990 to 3994 and 4882 to 4894, Windsor 4458 and 4459);
 found by a scan of every frame of all twelve field videos on the home PC, which found none in the other nine.

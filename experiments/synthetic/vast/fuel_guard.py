@@ -37,15 +37,25 @@ def measure(image, ids):
                 suspect=pixels >= 25 and yellow*2 < pixels)
 
 
-def load(path):
+def load(path, kept_ids=False):
     timing = json.loads((path/'timing.json').read_bytes())
+    expected = {'CYCLES:OPTIX'} if kept_ids else {'CYCLES:OPTIX', 'BLENDER_WORKBENCH:GPU'}
     if (not timing['frames'] or timing['lens'] != 'pinhole' or
-            set(timing['sequence']['devices']) != {'CYCLES:OPTIX', 'BLENDER_WORKBENCH:GPU'}):
+            set(timing['sequence']['devices']) != expected):
         raise ValueError(f'Expected an OptiX range with Workbench IDs in {path}')
     return timing
 
 
 def scan(root, timing, replacements, reference):
+    records = None
+    if timing.get('packed_beauty'):
+        if __package__:
+            from .field_records import FieldRecords
+        else:
+            import sys
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from field_records import FieldRecords
+        records = FieldRecords(root)
     for row in timing['frames']:
         i = row['index']
         name = f'id_{i:05d}.png'
@@ -56,7 +66,9 @@ def scan(root, timing, replacements, reference):
         if reference and (reference/name).read_bytes() != data:
             raise ValueError(f'Reference ID differs at {i}')
         ids = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-        picture = cv2.imread(str(source/f'beauty_{i:05d}.png'))
+        picture = records.image(i) if records and source == root else None
+        if records is None or source != root:
+            picture = cv2.imread(str(source/f'beauty_{i:05d}.png'))
         yield dict(index=i, **measure(picture, ids))
 
 
@@ -68,8 +80,17 @@ def stage(dest, root, timing, replacements):
         i = row['index']
         for kind in passes:
             source = replacements.get(i, root) if kind == 'beauty' else root
+            if kind == 'beauty' and timing.get('packed_beauty'):
+                packed = f'beauty_{i:05d}.wpr'
+                os.link(root/packed, dest/packed)
+                hashes[packed] = hashlib.sha256((dest/packed).read_bytes()).hexdigest()
+                if source == root:
+                    continue
             name = f'{kind}_{i:05d}.png'
-            os.link(source/name, dest/name)
+            if (source/name).is_symlink():
+                (dest/name).symlink_to((source/name).resolve())
+            else:
+                os.link(source/name, dest/name)
             hashes[name] = hashlib.sha256((dest/name).read_bytes()).hexdigest()
     (dest/'checksums.json').write_text(json.dumps(hashes, sort_keys=True))
     timing['field_retries'] = {i: d.name for i, d in replacements.items()}
@@ -81,12 +102,15 @@ def main():
     parser.add_argument('render', type=Path)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--reference', type=Path, help='compare every field ID byte for byte')
+    parser.add_argument('--kept-ids', action='store_true', help='require a reference with the colour-only OptiX pass')
     parser.add_argument('--replace', action='append', default=[], metavar='FIRST:STOP:RETRY_DIR')
     parser.add_argument('--stage', type=Path)
     args = parser.parse_args()
     cv2.setNumThreads(1)
     root = args.render.resolve()
-    timing = load(root)
+    if args.kept_ids and not args.reference:
+        parser.error('--kept-ids requires --reference')
+    timing = load(root, args.kept_ids)
     frames = {f['index']: f['blender_frame'] for f in timing['frames']}
     replacements = {}
     if bool(args.replace) != bool(args.stage):
@@ -97,7 +121,7 @@ def main():
         retry = load(path)
         if path.parent != root.parent or path == root or retry['views'] or int(a) >= int(b):
             parser.error('Expected a separate field-only retry in the same job and a nonempty span')
-        for key in ('samples','exposure','resolution','motion_blur','shutter','border_px','raster_px','scale','denoise'):
+        for key in ('samples','field_aa','exposure','resolution','motion_blur','shutter','border_px','raster_px','scale','denoise'):
             if timing.get(key) != retry.get(key):
                 parser.error(f'Retry setting differs: {key}')
         witness = {f['index']: f['blender_frame'] for f in retry['frames']}

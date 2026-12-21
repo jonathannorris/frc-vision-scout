@@ -66,7 +66,9 @@ def unpack(data, previous, kind):
 
 
 def save_received(fn, data, hashes, packed=None, previous=None, kind=None):
-    if packed is not None:
+    if packed is not None and fn.suffix == '.wpr':
+        _, record = decode_record(data, previous, kind)
+    elif packed is not None:
         data, record = unpack(data,previous,kind)
     value = hashlib.sha256(data).hexdigest()
     if fn.suffix == '.png' and not (data.startswith(b'\x89PNG\r\n\x1a\n') and data.endswith(b'IEND\xaeB`\x82')):
@@ -213,6 +215,8 @@ def main():
     ap.add_argument('--parts', type=int, required=True)
     ap.add_argument('--view-ids', action='store_true', help='also require the two Cycles alliance ID passes (view_ids)')
     ap.add_argument('--field-only', action='store_true', help='require just field colour and ID (FRESH_FIELD=1 retry)')
+    ap.add_argument('--colour-only', action='store_true', help='OptiX field colour with previously saved IDs')
+    ap.add_argument('--keep-records', action='store_true', help='retain verified lossless WebP records for serial finishing')
     ap.add_argument('--host', default='frc-codex', help='SSH alias for this job')
     ap.add_argument('--webp', action='store_true', help='transfer lossless RGB via webp_stream.py, '
                     'check pixel hashes and restore PNGs. Use the same flag on retries and prefetch')
@@ -220,6 +224,11 @@ def main():
     ap.add_argument('--native', action='store_true', help='prefetch ba.render.sequence paths (0.7.5). '
                     'A complete pull detects these from the worker records')
     a = ap.parse_args()
+    if a.keep_records and not (a.webp and a.colour_only and not a.window):
+        ap.error('--keep-records needs a complete --colour-only --webp range')
+    ext = 'wpr' if a.keep_records else 'png'
+    if a.colour_only and (a.field_only or a.prefetch or a.view_ids):
+        ap.error('--colour-only needs a completed range without views or ID')
     if a.field_only and (a.prefetch or a.view_ids):
         ap.error('--field-only needs a completed range without views')
     if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_.-]*', a.host):
@@ -269,10 +278,10 @@ def main():
     if a.view_ids and declared and declared != END_IDS:
         raise ValueError('--view-ids expects the id_view_red and id_view_blue passes')
     passes = PASSES + (END_IDS if a.view_ids else declared)
-    if a.field_only:
+    if a.field_only or a.colour_only:
         if declared or ref['views']:
             raise ValueError('Expected a completed field-only range without views')
-        passes = PASSES[:2]
+        passes = PASSES[:1 if a.colour_only else 2]
     elif passes not in (PASSES, PASSES + END_IDS, PASSES + VIEW_IDS):
         raise ValueError('Unexpected view ID names')
     for p, record in enumerate(parts):
@@ -282,10 +291,12 @@ def main():
         seq = record['sequence']
         assert seq['via'] == ref['sequence']['via']
         native = seq['via'] == 'ba.render.sequence'
+        if a.colour_only:
+            assert native and not record['views'] and all('id_s' not in f for f in record['frames'])
         if native:
             # Baku 0.7 reports the actual render device on the sequence,
             # not through the Blender preferences used by 0.5.
-            assert set(seq['devices']) == {'CYCLES:OPTIX', 'BLENDER_WORKBENCH:GPU'}
+            assert set(seq['devices']) == ({'CYCLES:OPTIX'} if a.colour_only else {'CYCLES:OPTIX', 'BLENDER_WORKBENCH:GPU'})
             gpu = dict(backend='OPTIX', render='GPU', sequence=seq['devices'])
         else:
             assert seq['via'] == 'bpy.ops.render.render'
@@ -305,7 +316,7 @@ def main():
             if not first <= i < last:
                 continue
             for name in passes:
-                fn = rd / f'{name}_{i:05d}.png'
+                fn = rd / f'{name}_{i:05d}.{ext}'
                 remote = source_name(prefix,p,name,bf,native)
                 if mapping.pop(fn.name,remote) != remote:
                     raise ValueError(f'Prefetched wrong source for {fn.name}')
@@ -327,12 +338,14 @@ def main():
                 pass_s={key:sum(f[key+'_s'] for f in frames)/count for key in passes},
                 run_s=[q['total_s'] for q in parts], device=gpu)
     if packed is not None:
-        if set(packed) != {f'{name}_{i:05d}.png' for name in passes for i in range(first,last)}:
+        if set(packed) != {f'{name}_{i:05d}.{ext}' for name in passes for i in range(first,last)}:
             raise ValueError('Incomplete packed picture manifest')
         perf.update(transfer='lossless WebP', source_png_bytes=sum(r[0] for r in packed.values()),
                     transfer_bytes=sum(r[1] for r in packed.values()), deltas=sum(r[3] for r in packed.values()))
     if a.window:
         perf.update(window=[first,last], range_count=hi-lo, wall_per_frame=seconds/(hi-lo))
+    if a.keep_records:
+        ref['packed_beauty'] = True
     print(json.dumps(perf, indent=1))
     (rd/'timing.json').write_text(json.dumps(dict(ref, tag=tag, frames=frames, total_s=seconds, benchmark=perf),
                                               indent=1))

@@ -162,6 +162,9 @@ private run notes (not in the repo): `data/work/synth_20261212/codex_realism_202
   about a third of the bytes. The host needs Python 3 with Pillow and WebP.
 - **Finish:** `finish.py --strict --integer-raster`. Never mix labels from an older finish without
   `--integer-raster` with pictures from a newer one.
+- **Shimmer fix (default since 21 December 2026):** add `"field_aa":{"samples":16}` to `EXTRA` and
+  `--steady-robots` to `finish.py`. To redo only the field of a finished match, follow "To redo only the field
+  picture" in `experiments/synthetic/README.md`. Keep the raw end-view colour until the owner has accepted a match.
 - **Measured by Codex on one RTX 4090:** Ontario about 41 to 44 min and $0.42 to $0.54 a match, Championship 44 min
   and $0.44 (was 111 min and $1.22).
 - **Not yet done:** the merged render script (realism and cost changes together) has not rendered a frame. Start the
