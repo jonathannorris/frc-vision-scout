@@ -120,6 +120,7 @@ a { color: var(--accent); text-underline-offset: 2px; }
 .latest dl div { display: flex; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
 .latest dt { flex: 0 0 8.4rem; font: 500 0.74rem/1.7 var(--font-data); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .latest dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; }
+.latest .watch { display: flex; flex-wrap: wrap; gap: 6px 22px; }
 .latest .watch a { font-weight: 600; }
 a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 /* The older video lists stay on the page, folded away. */
@@ -140,7 +141,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 
 <section class="latest" id="latest">
   <h2>Latest: one match for each of twelve events (21 December)</h2>
-  <p>Twelve whole matches rendered on the night of 20 to 21 December, each drawn in its event's own broadcast layout with six robots modelled on the teams that played. Each still is a frame of the simulated field picture. The video is the whole broadcast screen: the field, both alliance cameras and the score bar. Scores are red then blue.</p>
+  <p>Twelve whole matches rendered on the night of 20 to 21 December, each drawn in its event's own broadcast layout with six robots modelled on the teams that played. Each still is a frame of the simulated field picture. The simulated video is the whole broadcast screen: the field, both alliance cameras and the score bar. Beside it is the real match it was made from, on YouTube, to compare. Scores are red then blue.</p>
   <p class="note">In McMaster, Windsor and Georgian every ball on the floor turns black for a moment, 32 frames in all (times are on their cards). Corrected videos are being rendered. The truth files are not affected.</p>
   <div class="group">
     <h3>Ontario district events <span>8 matches</span></h3>
@@ -156,7 +157,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Length</dt><dd>2:47 <small>5,000 frames</small></dd></div>
         </dl>
       <p class="note">Every floor ball is drawn black for two short moments: at 2:13 (5 frames) and at 2:43 (13 frames).</p>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 57.3 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 57.3 MB</small></span><span><a href="https://www.youtube.com/watch?v=jStlDYyqgvQ">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onnob-qm2">
@@ -169,7 +170,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>221–278</dd></div>
           <div><dt>Length</dt><dd>2:44 <small>4,928 frames</small></dd></div>
         </dl>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 45.8 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 45.8 MB</small></span><span><a href="https://www.youtube.com/watch?v=GEyNJ6DRXhA">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-ontor-qm48">
@@ -182,7 +183,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>281–220</dd></div>
           <div><dt>Length</dt><dd>2:45 <small>4,938 frames</small></dd></div>
         </dl>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 54.5 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 54.5 MB</small></span><span><a href="https://www.youtube.com/watch?v=IxGBsgKpUCM">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onosh-qm55">
@@ -195,7 +196,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>205–242</dd></div>
           <div><dt>Length</dt><dd>2:44 <small>4,932 frames</small></dd></div>
         </dl>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 44.3 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 44.3 MB</small></span><span><a href="https://www.youtube.com/watch?v=9i1aTucX8yw">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onwat-qm10">
@@ -208,7 +209,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>117–439</dd></div>
           <div><dt>Length</dt><dd>2:44 <small>4,933 frames</small></dd></div>
         </dl>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 53.7 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 53.7 MB</small></span><span><a href="https://www.youtube.com/watch?v=QKNhqpfIC3s">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onwin-qm61">
@@ -222,7 +223,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Length</dt><dd>2:36 <small>4,688 frames</small></dd></div>
         </dl>
       <p class="note">Every floor ball is drawn black for 2 frames at 2:29.</p>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 49.1 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 49.1 MB</small></span><span><a href="https://www.youtube.com/watch?v=FXnNemWEjvg">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onbar-qm46">
@@ -236,7 +237,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Length</dt><dd>2:45 <small>4,937 frames</small></dd></div>
         </dl>
       <p class="note">Every floor ball is drawn black for 12 frames at 1:59.</p>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 43.5 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 43.5 MB</small></span><span><a href="https://www.youtube.com/watch?v=92Bcjy9bIdg">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onwel-qm7">
@@ -249,7 +250,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>218–276</dd></div>
           <div><dt>Length</dt><dd>2:45 <small>4,944 frames</small></dd></div>
         </dl>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 47.2 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 47.2 MB</small></span><span><a href="https://www.youtube.com/watch?v=SZdBvGmeDbU">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
   </div>
@@ -266,7 +267,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>286–671</dd></div>
           <div><dt>Length</dt><dd>2:44 <small>4,922 frames</small></dd></div>
         </dl>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 79.1 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 79.1 MB</small></span><span><a href="https://www.youtube.com/watch?v=LZoTg5gRqk0">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-oncmp-f1m1">
@@ -280,7 +281,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Length</dt><dd>2:44 <small>4,923 frames</small></dd></div>
         </dl>
       <p class="note">The simulated winner is the wrong alliance: blue wins here by 9, red won the real match by 36.</p>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 79.4 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 79.4 MB</small></span><span><a href="https://www.youtube.com/watch?v=K2fXTipwTaA">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
   </div>
@@ -297,7 +298,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>387–280</dd></div>
           <div><dt>Length</dt><dd>2:46 <small>4,984 frames</small></dd></div>
         </dl>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 242.5 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 242.5 MB</small></span><span><a href="https://www.youtube.com/watch?v=ql98G-RPj8U">Watch the real match</a> <small>YouTube, FIRSTRoboticsCompetition</small></span></p>
       </div>
     </article>
     <article class="match" id="m-cmptx-sf5m1">
@@ -311,7 +312,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Length</dt><dd>2:46 <small>4,989 frames</small></dd></div>
         </dl>
       <p class="note">No robot climbs at the end.</p>
-        <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 300.5 MB</small></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4">Watch the simulated match</a> <small>1080p, 300.5 MB</small></span><span><a href="https://www.youtube.com/watch?v=69eTAwJfLGY">Watch the real match</a> <small>YouTube, FIRSTRoboticsCompetition</small></span></p>
       </div>
     </article>
   </div>
