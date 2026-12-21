@@ -65,6 +65,7 @@ def relabel(match_id: str, verify: bool = True) -> dict:
     last = S.track_window(ev, S.video_frames(match_id))[1]
     n_late = int((L0.launch_frame > last).sum())
     L0 = L0[L0.launch_frame <= last].reset_index(drop=True)
+    L0 = S.drop_stall_launches(match_id, L0, {})   # broadcast stalls (stalls.py), as detect_launches drops them
     L = S.own_zone_rule(L0, rob)[S.LAUNCH_COLS]
     rep = S.write_outputs(match_id, L, old.get("detection_stats", {}), tracks, rob,
                           frames=old.get("frames", [rob.f0, rob.f1]), verify=verify)

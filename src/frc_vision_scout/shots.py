@@ -730,9 +730,21 @@ def box_rate(counts: np.ndarray, win: int = RATE_WIN) -> np.ndarray:
     return np.convolve(counts, k, mode="same")
 
 
-def shooting_table(launches: pd.DataFrame, tracks: pd.DataFrame, rob: RobotTable) -> pd.DataFrame:
-    frames = np.arange(rob.f0, rob.f1 + 1)
-    n = len(frames)
+def shooting_table(launches: pd.DataFrame, tracks: pd.DataFrame, rob: RobotTable, fm=None) -> pd.DataFrame:
+    """fm: a stalls.FrameMap (broadcast stalls). Its cut frames are not match time: rates, bursts and confidences are
+    computed over the match frames only (the frames on either side of a cut consecutive) and the cut frames' rows say
+    not shooting, rate 0."""
+    vframes = np.arange(rob.f0, rob.f1 + 1)
+    keep = np.ones(len(vframes), bool) if fm is None or fm.empty else ~fm.in_cut(vframes)
+    kidx = np.flatnonzero(keep)                    # match frame k -> row of the video frame
+    pos = np.cumsum(keep) - 1                      # video row -> match frame index (valid where keep)
+    n = len(kidx)
+    nv = len(vframes)
+
+    def at(f):   # the match-frame index of a launch frame, or -1 (outside the tracked frames, or in a cut)
+        i = int(f) - rob.f0
+        return int(pos[i]) if 0 <= i < nv and keep[i] else -1
+
     rows = {}
     shoot_any = {}
     per = {}
@@ -740,7 +752,7 @@ def shooting_table(launches: pd.DataFrame, tracks: pd.DataFrame, rob: RobotTable
         L = launches[launches.slot == s]
         cnt = {k: np.zeros(n) for k in ("all", "own_hub", "pass")}
         for _, r in L.iterrows():
-            i = int(r.launch_frame) - rob.f0
+            i = at(r.launch_frame)
             if 0 <= i < n:
                 cnt["all"][i] += 1
                 if r.target in ("own_hub", "pass"):
@@ -748,11 +760,16 @@ def shooting_table(launches: pd.DataFrame, tracks: pd.DataFrame, rob: RobotTable
         amb = np.zeros(n)
         for _, r in launches[(launches.slot.fillna("") == "") &
                              launches.candidates.str.contains(s, regex=False)].iterrows():
-            i = int(r.launch_frame) - rob.f0
+            i = at(r.launch_frame)
             if 0 <= i < n:
                 amb[i] += 1
         sh = np.zeros(n, bool)
-        lf = np.sort(L.launch_frame.to_numpy(int) - rob.f0)
+        if keep.all():
+            lf = np.sort(L.launch_frame.to_numpy(int) - rob.f0)
+        else:   # match-frame indices (launches in a cut left out); outside the tracked frames: the distance to them
+            v = L.launch_frame.to_numpy(int) - rob.f0
+            lf = np.sort(np.array([x if x < 0 else (n + x - nv if x >= nv else int(pos[x]))
+                                   for x in v if x < 0 or x >= nv or keep[x]], int))
         if len(lf):
             start = prev = lf[0]
             k = 1
@@ -771,16 +788,24 @@ def shooting_table(launches: pd.DataFrame, tracks: pd.DataFrame, rob: RobotTable
                     k = 1
         shoot_any[s] = sh
         per[s] = dict(rate=box_rate(cnt["all"]), hub=box_rate(cnt["own_hub"]), pas=box_rate(cnt["pass"]),
-                      amb=box_rate(amb), sh=sh, mconf=_mean_conf(L, n, rob.f0))
+                      amb=box_rate(amb), sh=sh, mconf=_mean_conf(L, n, rob.f0, at if not keep.all() else None))
+
+    def full(a, fill):   # match-frame values back on the video frames, cut frames = fill
+        if keep.all():
+            return a
+        out = np.full(nv, fill, dtype=a.dtype)
+        out[kidx] = a
+        return out
+
     for s in SLOTS:
-        det = rob.det[s]
-        age = rob.age[s]
+        det = rob.det[s][kidx]
+        age = rob.age[s][kidx]
         # another robot shooting within 1.5 m at the same time lowers the confidence
         close_shooter = np.zeros(n, bool)
         for o in SLOTS:
             if o == s:
                 continue
-            dist = np.hypot(*(rob.xy[s] - rob.xy[o]).T)
+            dist = np.hypot(*(rob.xy[s][kidx] - rob.xy[o][kidx]).T)
             close_shooter |= (dist < 1.5) & shoot_any[o]
         conf = np.where(det, 1.0, np.where(age <= COAST_LONG, 0.75, 0.5))
         conf = conf * np.where(close_shooter, 0.6, 1.0)
@@ -788,9 +813,9 @@ def shooting_table(launches: pd.DataFrame, tracks: pd.DataFrame, rob: RobotTable
         conf = conf * np.where(p["sh"], 0.5 + 0.5 * p["mconf"], 1.0)
         conf = conf * np.where(p["amb"] > 0, 0.7, 1.0)
         rows[s] = pd.DataFrame(dict(
-            frame=frames, slot=s, shooting=p["sh"], rate_bps=np.round(p["rate"], 3),
-            hub_rate_bps=np.round(p["hub"], 3), pass_rate_bps=np.round(p["pas"], 3), conf=np.round(conf, 3),
-            ambiguous_rate_bps=np.round(p["amb"], 3)))
+            frame=vframes, slot=s, shooting=full(p["sh"], False), rate_bps=np.round(full(p["rate"], 0.0), 3),
+            hub_rate_bps=np.round(full(p["hub"], 0.0), 3), pass_rate_bps=np.round(full(p["pas"], 0.0), 3),
+            conf=np.round(full(conf, 0.0), 3), ambiguous_rate_bps=np.round(full(p["amb"], 0.0), 3)))
     sh = pd.concat(rows.values())
     base = tracks[["frame", "t", "slot", "team", "alliance"]]
     out = base.merge(sh, on=["frame", "slot"], how="left")
@@ -801,11 +826,11 @@ def shooting_table(launches: pd.DataFrame, tracks: pd.DataFrame, rob: RobotTable
                 "conf", "ambiguous_rate_bps"]]
 
 
-def _mean_conf(L: pd.DataFrame, n: int, f0: int) -> np.ndarray:
+def _mean_conf(L: pd.DataFrame, n: int, f0: int, at=None) -> np.ndarray:
     s = np.zeros(n)
     c = np.zeros(n)
     for _, r in L.iterrows():
-        i = int(r.launch_frame) - f0
+        i = int(r.launch_frame) - f0 if at is None else at(r.launch_frame)
         if 0 <= i < n:
             s[i] += r.conf
             c[i] += 1
@@ -816,9 +841,14 @@ def _mean_conf(L: pd.DataFrame, n: int, f0: int) -> np.ndarray:
 
 # ============================================================================ summary
 def periods(match_id: str) -> list[tuple[str, int, int]]:
+    """(name, first frame, end frame) of auto and each shift (video frames). Shift changes read in a broadcast
+    stall's cut (stalls.py: the replay shows the score bar of moments already shown) are left out."""
+    from . import stalls as ST
+
     summ = json.loads((out_dir(match_id) / "overlay_summary.json").read_text())
     ev = summ["events"]
-    ch = {c["shift"]: c["frame"] for c in summ["shift_changes"] if c["shift"] >= 1}
+    sc = ST.clean_shift_changes(summ["shift_changes"], ST.frame_map(match_id))
+    ch = {c["shift"]: c["frame"] for c in sc if c["shift"] >= 1}
     out = [("auto", ev["match_start"], ev["auto_end"])]
     ks = sorted(ch)
     for i, k in enumerate(ks):
@@ -946,7 +976,23 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
     stats["match_window"] = {"last_match_frame": int(last), "after_buzzer_launches_dropped": int(late.sum()),
                              "after_buzzer_attributed_dropped": int((late & (L.slot.fillna("") != "")).sum())}
     L = L[~late].reset_index(drop=True)
+    L = drop_stall_launches(match_id, L, stats)
     return L, stats
+
+
+def drop_stall_launches(match_id: str, L: pd.DataFrame, stats: dict) -> pd.DataFrame:
+    """Launches whose launch frame lies in a broadcast stall's cut (stalls.py) are dropped: the frozen picture shows
+    no flight and the replay shows flights already counted before the freeze. Recorded in stats["broadcast_stalls"]."""
+    from . import stalls as ST
+
+    fm = ST.frame_map(match_id)
+    if fm.empty or not len(L):
+        return L
+    gone = fm.in_cut(L.launch_frame.to_numpy(int))
+    stats["broadcast_stalls"] = {"rule": ST.RULE, "cuts": [list(c) for c in fm.cuts],
+                                 "launches_in_cuts_dropped": int(gone.sum()),
+                                 "attributed_dropped": int((gone & (L.slot.fillna("") != "")).sum())}
+    return L[~gone].reset_index(drop=True)
 
 
 def dedupe_rows(rows: list[dict]) -> tuple[list[dict], int]:
@@ -1010,7 +1056,9 @@ def write_outputs(match_id: str, L: pd.DataFrame, stats: dict, tracks: pd.DataFr
     suffix = "_partial" if partial else ""
     wd = work_dir(match_id, "shots")
     L.to_csv((wd if partial else od) / f"launches{suffix}.csv", index=False)
-    S = shooting_table(L, tracks, rob)
+    from . import stalls as ST
+
+    S = shooting_table(L, tracks, rob, ST.frame_map(match_id))
     S.to_csv((wd if partial else od) / f"shooting{suffix}.csv", index=False)
     summ = summary_table(match_id, L, S, rob)
     summ.to_csv((wd if partial else od) / f"shots_summary{suffix}.csv", index=False)

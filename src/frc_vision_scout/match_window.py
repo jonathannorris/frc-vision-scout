@@ -745,18 +745,24 @@ def match_trim(meta: dict, frames: dict) -> tuple[dict, dict, dict]:
     ovd = {k: expand(v, n) for k, v in (frames.get("overlay") or {}).items() if k in ("phase", "shift_num")}
     fps, ev = meta.get("fps"), meta.get("events") or {}
     robots = {s: dict(r) for s, r in (meta.get("robots") or {}).items()}
+    # broadcast stalls (stalls.py; meta broadcast_stalls from the export): cut frames are not match time
+    from . import stalls as ST
+
+    cut = ST.frame_map_of(meta.get("broadcast_stalls"))
     if has_tracks:
         per, status, zone = _decode(fr, n)
         period = E.period_of_frames(ovd, n)
+        if not cut.empty:
+            period = [None if cut.in_cut(f) else p for f, p in enumerate(period)]
         for s in SLOTS:
             if s in robots:
                 robots[s].update(E.robot_window_stats(per[s], status[s], zone[s], period, win["match_start"], me,
-                                                      fps, n))
+                                                      fps, n, cut))
         auto = E.auto_section(per, status, zone, {s: (robots.get(s) or {}).get("alliance") or E_alliance(s)
                                                  for s in SLOTS},
                               {s: (robots.get(s) or {}).get("team") for s in SLOTS}, fr.get("shooting"),
                               fr.get("launches"), m["tables"], ovd, ev, fps, n,
-                              set(meta.get("launches_false_slots") or []))
+                              set(meta.get("launches_false_slots") or []), cut)
         if auto is not None:
             for s in SLOTS:
                 if (robots.get(s) or {}).get("doubtful") and s in (auto.get("robots") or {}):
@@ -786,6 +792,11 @@ def match_trim(meta: dict, frames: dict) -> tuple[dict, dict, dict]:
         closing = closing_record(cl, facts, folded, last)
     m["match_window"] = {**win, "applied": True, "removed": removed, "not_recomputed": nr, "closing": closing,
                          "bar": bar}
+    if not cut.empty:   # the frames inside the window that are not match time, and the match's length without them
+        pf = pipeline_fps(meta) or meta.get("fps")
+        m["match_window"].update(cuts=[list(c) for c in cut.cuts], cut_rule=(meta.get("broadcast_stalls") or {}).get("rule"),
+                                 match_frames=cut.kept(first, last + 1),
+                                 match_s=round(cut.kept(first, last + 1) / pf, 2) if pf else None)
     changed = _body(m) != _body(meta) or json.dumps(fr, sort_keys=True) != json.dumps(frames, sort_keys=True)
     if changed:
         m["exported_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")

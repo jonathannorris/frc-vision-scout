@@ -994,6 +994,10 @@ def track_stats(m: str) -> dict:
     fps = float(cfg.match_fps_fraction(m))
     if ev.get("match_start") is not None and ev.get("match_end") is not None:
         t = t[(t.frame >= ev["match_start"]) & (t.frame < ev["match_end"])]
+    from . import stalls as ST
+    fm = ST.frame_map_of((pl.get("broadcast_stalls") or {}))   # broadcast stalls: held rows are not match time
+    if fm.cuts:
+        t = t[~fm.in_cut(t.frame.to_numpy())]
     slots = {}
     for s, g in t.groupby("slot", sort=False):
         slots[s] = _slot_tracking(g.sort_values("frame").status.to_numpy(), fps, (cov.get(s) or {}).get("n_gaps"))

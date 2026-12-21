@@ -128,6 +128,11 @@ export function decode(meta, fr) {
   // ---- tracks
   m.f0 = fr.tracks_f0; m.f1 = fr.tracks_f1;
   m.tracks = {};
+  // broadcast stalls (stalls.py, export meta.broadcast_stalls / match_window.cuts): video frames [a, b) that are not
+  // match time (a frozen picture and a replay of footage already shown). Every per-frame field holds the frame before
+  // the cut there; they are left out of the seen share and of the length of a not-seen gap. [] for other matches.
+  m.cuts = ((meta.broadcast_stalls || {}).cuts || (meta.match_window || {}).cuts || []).filter((c) => Array.isArray(c) && c[1] > c[0]);
+  m.cutMask = m.cuts.length ? cutMask(m.cuts, fr.tracks_f0, (fr.tracks[SLOTS[0]] || {}).status || "") : null;
   const minRun = Math.max(1, Math.round(NAME_SMOOTH_S * (fps || 30)));
   for (const s of SLOTS) {
     const t = fr.tracks[s];
@@ -137,7 +142,7 @@ export function decode(meta, fr) {
     m.tracks[s] = { x: f32(t.x), y: f32(t.y), u: f32(t.u), v: f32(t.v), b0: f32(t.b0), b1: f32(t.b1),
       b2: f32(t.b2), b3: f32(t.b3), sp: f32(t.sp), status: t.status, zone: t.zone,
       name: named ? smoothStates(t.id_state, minRun) : null };
-    Object.assign(m.tracks[s], posFields(t));   // seen / estimated / not seen per frame (stateAt)
+    Object.assign(m.tracks[s], posFields(t, m.cutMask));   // seen / estimated / not seen per frame (stateAt)
   }
   m.notSeenN = notSeenFrames(fps);
   m.hasNames = SLOTS.some((s) => m.tracks[s].name !== null);
@@ -242,7 +247,13 @@ export function trackAt(m, s, f) {
 // status) everything is worked out from status exactly as before.
 // Per track: pos (pos_state or null), seenSrc (the string the rule runs over), cDepth, cRun, vIdx (k per frame, -1
 // when not "v"; null without pos_state), view, vbox (null when missing or out of step with pos_state)
-export function posFields(t) {
+// per track frame (index = frame - f0): 1 inside a broadcast stall's cut, else 0
+export function cutMask(cuts, f0, status) {
+  const k = new Uint8Array((status || "").length);
+  for (const [a, b] of cuts) for (let f = Math.max(a, f0); f < b && f - f0 < k.length; f++) k[f - f0] = 1;
+  return k;
+}
+export function posFields(t, skip = null) {
   const st = t.status || "";
   const pos = typeof t.pos_state === "string" && t.pos_state.length === st.length ? t.pos_state : null;
   const src = pos || st;
@@ -254,7 +265,7 @@ export function posFields(t) {
     view = typeof t.pos_view === "string" && t.pos_view.length === k ? t.pos_view : null;
     vbox = Array.isArray(t.pos_vbox) && t.pos_vbox.length === k ? t.pos_vbox : null;
   }
-  return { pos, seenSrc: src, cDepth: coastDepth(src), cRun: coastRunLength(src), vIdx, view, vbox };
+  return { pos, seenSrc: src, cDepth: coastDepth(src, skip), cRun: coastRunLength(src, skip), vIdx, view, vbox };
 }
 // THE one answer to "what state is this robot in at this frame", for the maps, the video overlay, the timeline and the
 // robot rows: "d" detected in the field view | "v" seen only in an alliance camera | "c" estimated (a gap of at most
@@ -287,20 +298,21 @@ export function seenWord(t, long = false) {
 // zone readouts show a dash. Same rule in Python: render.not_seen_mask.
 export const NOT_SEEN_S = 1.0;
 export const notSeenFrames = (fps) => Math.round(NOT_SEEN_S * (fps || 30));
-// per frame: how many frames into its current unbroken run of "c" (1 on the first estimated frame, 0 when not "c")
-export function coastDepth(status) {
+// per frame: how many frames into its current unbroken run of "c" (1 on the first estimated frame, 0 when not "c").
+// skip (cutMask): frames of a broadcast stall's cut add nothing (they are not match time)
+export function coastDepth(status, skip = null) {
   const str = status || "", k = new Int32Array(str.length);
   let r = 0;
-  for (let i = 0; i < str.length; i++) { r = str[i] === "c" ? r + 1 : 0; k[i] = r; }
+  for (let i = 0; i < str.length; i++) { r = str[i] === "c" ? r + (skip && skip[i] ? 0 : 1) : 0; k[i] = r; }
   return k;
 }
-// per frame: the length of the whole unbroken run of "c" the frame is in (0 when not "c")
-export function coastRunLength(status) {
+// per frame: the length of the whole unbroken run of "c" the frame is in (0 when not "c"); skip as coastDepth
+export function coastRunLength(status, skip = null) {
   const str = status || "", L = new Int32Array(str.length);
   for (let i = 0; i < str.length;) {
     if (str[i] !== "c") { i++; continue; }
-    let j = i; while (j < str.length && str[j] === "c") j++;
-    L.fill(j - i, i, j); i = j;
+    let j = i, len = 0; while (j < str.length && str[j] === "c") { if (!(skip && skip[j])) len++; j++; }
+    L.fill(len, i, j); i = j;
   }
   return L;
 }
@@ -333,10 +345,15 @@ export function seenShare(m, s) {
   if (!(b > a)) return null;
   const cache = m.seenCache || (m.seenCache = {});
   if (s in cache) return cache[s];
-  let seen = 0;
-  const src = t.seenSrc || t.status;
-  for (let f = a; f < b; f++) { const i = f - m.f0; if (i < 0 || i >= t.cDepth.length) continue; const st = src[i]; if (st === "d" || st === "v" || (st === "c" && t.cRun[i] <= m.notSeenN)) seen++; }
-  return (cache[s] = seen / (b - a));
+  let seen = 0, cut = 0;
+  const src = t.seenSrc || t.status, K = m.cutMask;
+  for (let f = a; f < b; f++) {
+    const i = f - m.f0;
+    if (K && i >= 0 && i < K.length && K[i]) { cut++; continue; }   // a broadcast stall's cut: not match time
+    if (i < 0 || i >= t.cDepth.length) continue;
+    const st = src[i]; if (st === "d" || st === "v" || (st === "c" && t.cRun[i] <= m.notSeenN)) seen++;
+  }
+  return (cache[s] = seen / (b - a - cut));
 }
 export const SEEN_LOW_SHARE = 0.5;   // a robot seen for under half the match is marked "low" (amber)
 // a thin bar with the share of the match the robot was seen, as HTML ("" without a track)

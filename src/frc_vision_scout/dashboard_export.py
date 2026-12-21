@@ -638,7 +638,7 @@ def staleness(match_id: str, sig: dict) -> list[str]:
     return out
 
 
-def bar_period_counts(ovd: dict, ev: dict, shift_changes, fps: float, warnings: list[str]) -> dict | None:
+def bar_period_counts(ovd: dict, ev: dict, shift_changes, fps: float, warnings: list[str], fm=None) -> dict | None:
     """Score-bar fuel counted in each period by counting time: the counter at the bar's own shift boundaries (auto =
     the counter at the start of shift 1, i.e. including the disabled pause, like the official auto count; shift 6
     ends with the bar's final reading). {alliance: {"auto", "shift1".."shift6", "total": n}}; None when the bar's
@@ -652,7 +652,8 @@ def bar_period_counts(ovd: dict, ev: dict, shift_changes, fps: float, warnings: 
     if sorted(starts) != [1, 2, 3, 4, 5, 6] or end is None:
         return None
     edges = [starts[k] for k in range(1, 7)] + [int(end)]
-    durs = [(b - a) / fps for a, b in zip(edges, edges[1:])]
+    # match time: a broadcast stall's cut frames (stalls.py; fm) are not part of a shift
+    durs = [((b - a) if fm is None or fm.empty else fm.kept(a, b)) / fps for a, b in zip(edges, edges[1:])]
     if any(abs(d - e) > 1.0 for d, e in zip(durs, TBA.BAR_SHIFT_S)):
         warnings.append("score-bar shift lengths " + ", ".join(f"{d:.1f}" for d in durs) + " s are not the expected "
                         "10/25/25/25/25/30 s: official-vs-bar fuel by period not computed")
@@ -681,7 +682,8 @@ def bar_period_counts(ovd: dict, ev: dict, shift_changes, fps: float, warnings: 
 
 
 def tba_section(match_id: str, minfo: dict, tba_events: dict, ovd: dict, ev: dict, osum: dict, fps: float,
-                tables: dict, team_of: dict, warnings: list[str]) -> tuple[str | None, str | None, dict | None, str]:
+                tables: dict, team_of: dict, warnings: list[str],
+                fm=None) -> tuple[str | None, str | None, dict | None, str]:
     """(event_key, tba_match_key, meta["tba"] or None, status text). Cross-checks go to warnings."""
     ek = minfo.get("event_key") if isinstance(minfo.get("event_key"), str) else None
     if ek and not TBA.EVENT_KEY_RE.match(ek):
@@ -698,7 +700,7 @@ def tba_section(match_id: str, minfo: dict, tba_events: dict, ovd: dict, ev: dic
     if m is None:
         return ek, mk, None, (status if not raw or not raw.get("matches") else f"{mk} not in TBA's match list")
     d = TBA.match_detail(m)
-    bar = bar_period_counts(ovd, ev, osum.get("shift_changes"), fps, warnings)
+    bar = bar_period_counts(ovd, ev, osum.get("shift_changes"), fps, warnings, fm)
     launch = {}
     for r in tables.get("alliance_fuel", []):
         if r.get("alliance") in ("red", "blue") and r.get("period"):
@@ -765,11 +767,14 @@ def period_of_frames(ovd: dict, n: int) -> list:
 
 
 def robot_window_stats(d: dict, status: list, zone: list, period: list, ms: int, me: int, fps: float,
-                       n: int) -> dict:
+                       n: int, cut=None) -> dict:
     """One robot's heat grid, 10 Hz path and zone seconds per period over the match, frames max(0, ms) .. me - 1
     (the match start, or the first video frame when the video starts later, to the last frame before the buzzer).
     d: per-frame "x", "y" (metres, None where untracked); status / zone: per-frame codes. Shared with match_window.py,
-    which recomputes these from a published frames.json."""
+    which recomputes these from a published frames.json. cut: a stalls.FrameMap; its cut frames (broadcast stalls,
+    not match time) add nothing to the heat grid or the zone seconds (the path keeps its 10 Hz steps in video
+    frames; there the robots hold their last position before the cut)."""
+    incut = (lambda f: False) if cut is None or cut.empty else (lambda f: bool(cut.in_cut(f)))
     nx, ny = math.ceil(G.FIELD_LENGTH / HEAT_CELL_M), math.ceil(G.FIELD_WIDTH / HEAT_CELL_M)
     step = max(1, round(fps / PATH_HZ))
     p0 = max(0, ms)   # first path frame: the match start, or the first video frame when the video starts later
@@ -782,17 +787,40 @@ def robot_window_stats(d: dict, status: list, zone: list, period: list, ms: int,
             if (f - p0) % step == 0:
                 px.append(None), py.append(None), pc.append("-")
             continue
+        if (f - p0) % step == 0:
+            px.append(round(x, 2)), py.append(round(y, 2)), pc.append(status[f])
+        if incut(f):
+            continue
         ix = min(nx - 1, max(0, int(x / HEAT_CELL_M)))
         iy = min(ny - 1, max(0, int(y / HEAT_CELL_M)))
         heat[iy * nx + ix] += 1
         p = period[f]
         if p:
             zsec.setdefault(p, [0.0] * len(ZONES))[int(zone[f])] += 1.0 / fps
-        if (f - p0) % step == 0:
-            px.append(round(x, 2)), py.append(round(y, 2)), pc.append(status[f])
     return {"heat": {"cell_m": HEAT_CELL_M, "nx": nx, "ny": ny, "frames": heat},
             "path": {"f0": p0, "step": step, "x": px, "y": py, "status": "".join(pc)},
             "zone_seconds_by_period": {k: [round(v, 2) for v in vs] for k, vs in zsec.items()}}
+
+
+def stall_export(rec: dict, fm, ev: dict, fps: float) -> dict:
+    """meta.json broadcast_stalls: the stall rule's result (stalls.py) for the page and for later stages. cuts:
+    [[first, end), ...] video frames that are not match time (in them every per-frame field holds the frame before
+    the cut); match_s: the match's length in match time."""
+    ms, me = ev.get("match_start"), ev.get("match_end")
+    win = (me - max(0, ms)) if ms is not None and me is not None else None
+    return {"rule": rec.get("rule"), "cuts": [list(c) for c in fm.cuts], "unseen": [list(c) for c in fm.unseen],
+            "cut_frames": fm.total, "cut_s": round(fm.total / fps, 2),
+            "window_s": round(win / fps, 2) if win is not None else None,
+            "match_s": round(fm.kept(max(0, ms), me) / fps, 2) if win is not None else None,
+            "stalls": [{k: x.get(k) for k in ("kind", "period", "first_frame", "end_frame", "frames", "seconds",
+                                               "frozen", "rewind_frame", "offset_frames", "replay", "unseen", "how",
+                                               "applied")} | {"clock": {k: (x.get("clock") or {}).get(k) for k in
+                                                                         ("frozen_value", "resumed_value",
+                                                                          "offset_frames", "spread_frames")}}
+                       for x in rec.get("stalls") or []],
+            "notes": rec.get("notes") or [],
+            "how": "frames stay video frames (the page seeks the video by frame); cut frames hold the last frame "
+                   "before the cut and are left out of every count, share and length"}
 
 
 def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
@@ -825,6 +853,12 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     fps_frac, fps_src = choose_fps(video, data_fps(ov_frames, [num(v) for v in ov.col("t")]), warnings, frame_step)
     fps = float(fps_frac)
 
+    # broadcast stalls (stalls.py, on by default; FRC_STALL_CUT=0 off): frames cut from match time
+    from . import stalls as ST
+
+    stall_rec = ST.for_match(match_id, OUT_DIR / match_id)
+    fm = ST.frame_map(match_id, OUT_DIR / match_id)
+
     # ---------------- overlay (score bar) as change points
     ovd = {k: [None] * n for k in OVERLAY_INT + OVERLAY_BOOL + ("phase",)}
     cols = {k: ov.col(k) for k in ovd if ov.has(k)}
@@ -837,6 +871,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
                 ovd[k][f] = v or None
             else:
                 ovd[k][f] = ival(v)
+    if not fm.empty:   # in a cut the score bar shows what it showed on the frame before (the frozen picture)
+        ovd = {k: fm.hold_list(v) for k, v in ovd.items()}
     overlay_steps = {k: steps(v) for k, v in ovd.items() if k in cols}
 
     # ---------------- tracks per slot
@@ -877,6 +913,12 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     odd = [f for f, k in per_frame_count.items() if k != len(SLOTS)]
     if odd:
         raise Unstable(f"tracks.csv: {len(odd)} frames without exactly six robots (half-written?)")
+    if not fm.empty:   # cut frames hold the frame before the cut (as tracks.csv since the stall rule; older files too)
+        for s_ in SLOTS:
+            per[s_] = {k: fm.hold_list(v) for k, v in per[s_].items()}
+            status[s_], zone[s_] = fm.hold_list(status[s_]), fm.hold_list(zone[s_])
+            if pos is not None:
+                pos[s_] = fm.hold_list(pos[s_])
     team_of = {}
     for s in SLOTS:
         if teams[s]:
@@ -959,6 +1001,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     ms = ev.get("match_start") if ev.get("match_start") is not None else tf0
     me = ev.get("match_end") if ev.get("match_end") is not None else tf1 + 1
     period = period_of_frames(ovd, n)
+    if not fm.empty:   # cut frames belong to no period (zone seconds, hub-active shares)
+        period = [None if fm.in_cut(f) else p for f, p in enumerate(period)]
     hub_active: dict[str, dict[str, float]] = {}
     for al in ("red", "blue"):
         arr, tot, on = ovd.get(f"{al}_arrow"), Counter(), Counter()
@@ -968,7 +1012,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
                 on[period[f]] += 1 if arr[f] == 1 else 0
         hub_active[al] = {p: round(on[p] / tot[p], 3) for p in tot}
     robots = {s: {"slot": s, "team": team_of[s], "alliance": alliance[s],
-                  **robot_window_stats(per[s], status[s], zone[s], period, ms, me, fps, n)} for s in SLOTS}
+                  **robot_window_stats(per[s], status[s], zone[s], period, ms, me, fps, n, fm)} for s in SLOTS}
 
     # ---------------- tables
     tables = {}
@@ -1012,7 +1056,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     false_slots = (rep.get("low_precision_slots", [])
                    if "lowprec=false" in str(rep.get("estimate_config", "")) else [])
     auto = auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, ovd, ev, fps, n,
-                        set(false_slots))
+                        set(false_slots), fm)
     if auto is not None and doubt:   # the Auto view's per-robot facts are numbers too: left out for doubtful robots
         for s in doubt:
             if s in (auto.get("robots") or {}):
@@ -1024,8 +1068,10 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         warnings.append("shooting.csv missing: no shooting markers")
     if fuel is None:
         warnings.append("fuel_timeline.csv missing: no per-robot fuel estimates")
+    if not fm.empty:   # shift changes read in a cut (the replay's score bar) are left out
+        osum = {**osum, "shift_changes": ST.clean_shift_changes(osum.get("shift_changes"), fm)}
     event_key, tba_match_key, tba, tba_status = tba_section(match_id, minfo, tba_events or {}, ovd, ev, osum, fps,
-                                                            tables, team_of, warnings)
+                                                            tables, team_of, warnings, fm)
     youtube = youtube_section(minfo, tba, yt, warnings)
 
     meta = {
@@ -1041,6 +1087,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         **({"broadcast": bspec.as_dict()} if not bspec.standard else {}),
         "events": ev, "events_t": osum.get("events_t"), "final": osum.get("final"),
         "shift_changes": osum.get("shift_changes"),
+        **({"broadcast_stalls": stall_export(stall_rec, fm, ev, fps)} if stall_rec.get("applied") else {}),
         "hub_active_by_period": hub_active,  # share of the period's frames with that alliance's hub arrow on
         "teams_schedule": minfo.get("teams"), "official": minfo.get("official"),
         # The Blue Alliance: keys (for links; from match.json, so present without network), the official result and
@@ -1071,7 +1118,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "overlay": overlay_steps, "launches": launches,
     }
     if pos is not None:   # alliance views in the tracker: ADDED fields only (status and everything else unchanged)
-        add, vmeta = views_fields(pos, src, tf0, tf1, max(0, ms), me, fps, warnings)
+        add, vmeta = views_fields(pos, src, tf0, tf1, max(0, ms), me, fps, warnings, fm)
         for s in SLOTS:
             frames["tracks"][s].update(add[s])
         meta["alliance_views"] = vmeta
@@ -1092,7 +1139,7 @@ VIEW_CODE = {"red": "r", "blue": "b"}
 
 
 def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps: float,
-                 warnings: list[str]) -> tuple[dict, dict]:
+                 warnings: list[str], fm=None) -> tuple[dict, dict]:
     """The export's alliance-view fields (tracks.csv has pos_state: the tracker ran with FRC_VIEWS_TRACKER=1).
     Per slot, added to frames.json tracks[slot]:
       pos_state  one character per frame f0..f1 (index = frame - tracks_f0, exactly as status): d field detection,
@@ -1119,12 +1166,20 @@ def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps
                 obs[s].append((int(float(f)), v.strip(), num(a), num(b), num(c2), num(d)))
     else:
         warnings.append("tracks.csv has pos_state but view_positions.csv is missing: no alliance-view boxes")
+    if fm is not None and not fm.empty:   # broadcast stalls: a cut frame holds the box of the frame before the cut
+        for s in SLOTS:
+            last = {o[0]: o for o in obs[s]}
+            for a, b in fm.cuts:
+                o = last.get(a - 1)
+                if o is not None:
+                    obs[s] += [(f,) + o[1:] for f in range(a, b)]
+            obs[s].sort(key=lambda o: o[0])
     add, seen = {}, {}
     for s in SLOTS:
         ps = "".join(pos[s][tf0:tf1 + 1])
         add[s] = {"pos_state": ps}
         vf = [tf0 + k for k, ch in enumerate(ps) if ch == "v"]
-        seen[s] = round(sum(1 for f in vf if ms <= f < me) / fps, 2)
+        seen[s] = round(sum(1 for f in vf if ms <= f < me and not (fm is not None and fm.in_cut(f))) / fps, 2)
         if vp is None:
             continue
         bx = TV.view_boxes(vf, obs[s])
@@ -1278,7 +1333,7 @@ def _merge_short(runs: list[list], min_len: int) -> list[list]:
 
 
 def auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, ovd, ev, fps, n,
-                 false_slots) -> dict | None:
+                 false_slots, cut=None) -> dict | None:
     """Facts about each robot's autonomous routine (all in metres / seconds; the dashboard words and converts
     them). The auto window is the overlay's 'auto' phase (frames a0 .. a1 - 1)."""
     phase = ovd.get("phase") or []
@@ -1310,6 +1365,8 @@ def auto_section(per, status, zone, alliance, team_of, shoot, launches, tables, 
     for s in SLOTS:
         d, al = per[s], alliance[s]
         frames = [f for f in range(a0, min(a1, n)) if d["x"][f] is not None and d["y"][f] is not None]
+        if cut is not None and not cut.empty:   # broadcast stalls: cut frames are not match time
+            frames = [f for f in frames if not cut.in_cut(f)]
         if not frames:
             robots[s] = {"slot": s, "team": team_of[s], "alliance": al, "has_track": False}
             continue

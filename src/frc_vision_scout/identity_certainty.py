@@ -83,12 +83,15 @@ def variant() -> str:
 
 
 # ------------------------------------------------------------------ joins
-def write_joins(path: Path, slot_paths: dict, tracks: list) -> None:
-    """identity_joins.json: per slot, [frame, gap_frames] at each join of its chain (sorted by piece start)."""
+def write_joins(path: Path, slot_paths: dict, tracks: list, to_video=None) -> None:
+    """identity_joins.json: per slot, [frame, gap_frames] at each join of its chain (sorted by piece start).
+    to_video: the tracker worked on match frames (broadcast stalls, stalls.py): the frame written is the video frame,
+    the gap stays in match frames (cut frames are not a gap)."""
     out = {}
+    tv = to_video or (lambda f: f)
     for s, p in slot_paths.items():
         pcs = sorted((tracks[t]["frames"][0], tracks[t]["frames"][-1]) for t in p)
-        out[s] = [[int(b0), int(b0 - a1 - 1)] for (_, a1), (b0, _) in zip(pcs, pcs[1:])]
+        out[s] = [[int(tv(int(b0))), int(b0 - a1 - 1)] for (_, a1), (b0, _) in zip(pcs, pcs[1:])]
     path.write_text(json.dumps({"_doc": "experiment 71 identity_certainty: per slot [frame, gap_frames] of every join "
                                         "of its track pieces", "slots": out}))
 
@@ -316,7 +319,15 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
     ij = json.loads((od / "identity.json").read_text()) if (od / "identity.json").exists() else None
     if ((ij or {}).get("combined") or {}).get("fallback"):   # the names came from the reader alone
         D = C = None
-    return {"T": T, "reads": reads, "D": D, "C": C, "joins": joins, "fills": fills_of(ij)}
+    from . import stalls as ST
+
+    fm = ST.frame_map(match_id, od)
+    if not fm.empty:   # broadcast stalls (stalls.py): cut frames are not match time; no evidence and no seconds there
+        T = T[~fm.in_cut(T.frame.to_numpy())].reset_index(drop=True)
+        reads = fm.reads_kept(reads)
+        D = fm.drop_rows(D) if D is not None else None
+        C = fm.drop_rows(C) if C is not None else None
+    return {"T": T, "reads": reads, "D": D, "C": C, "joins": joins, "fills": fills_of(ij), "fm": fm}
 
 
 def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
@@ -337,10 +348,12 @@ def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
                 c[f - tf0] = k
         tracks[s] = {"id_cert": "".join(c), "id_state": "".join(STATE[k] for k in c),
                      "id_ok": "".join("-" if k == "-" else ("1" if k in b else "0") for k in c)}
-        named = [k for k in c if k != "-"]
+        named = [k for k in c if k != "-"]   # cut frames carry '-' here: the seconds are match time only
         summ[s] = {"named_s": round(len(named) / fps, 1),
                    "confirmed_s": round(sum(1 for k in named if k in b) / fps, 1),
                    "by_class_s": {k: round(named.count(k) / fps, 1) for k in CLASSES if k in named}}
+        if not I["fm"].empty:   # shown during a cut: the class of the frame before it (the frozen picture's)
+            tracks[s] = {k: I["fm"].hold_string(v, tf0) for k, v in tracks[s].items()}
     meta = {"rule": "identity_certainty.py (experiment 71)", "bar": "".join(sorted(b)), "variant": variant(),
             "joins": "identity_joins.json" if I["joins"] is not None else "fallback (first detected frame after a coast)",
             "matcher_decision": I["D"] is not None,
