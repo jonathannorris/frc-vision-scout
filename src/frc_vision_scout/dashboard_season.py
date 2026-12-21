@@ -46,7 +46,8 @@ These files are only read here, never fetched: run `python -m frc_vision_scout.s
 
 Extras (added keys, from data/analysis/robot_match_extras_v1.csv, see frc_vision_scout.dashboard_extras; joined on match
 id + slot, so the site's own team, events and matches decide who gets them; a slot whose alliance differs from the
-file's is not joined). Without the file, or for matches it does not cover, the values are null / 0:
+file's is not joined, and where the file names another team for a slot, the site's team takes the row of its own
+alliance that names it, or nothing). Without the file, or for matches it does not cover, the values are null / 0:
   STATS     pass_own        mean per match of passes toward its own alliance zone (broad count), over extras_n
             pass_own_land   mean per match of those seen landing inside its own zone (strict count)
             dead_s          mean seconds per match sitting still for no visible reason
@@ -70,7 +71,7 @@ Added key in totals{...} of the season and of each event, only when at least one
             high; for those matches the sum of highs can exceed the score-bar fuel (three partners cannot all be at
             their high at once), so the page shows no summed range for a group that has this key.
 The slot rows are the same ones the season STATS are built from (the site's own team per slot, the extras joined on
-match id + slot), so the per-match numbers add up to the team averages. null = no value (e.g. extras not analysed).
+match id + slot, following the team where slots changed), so the per-match numbers add up to the team averages. null = no value (e.g. extras not analysed).
 """
 from __future__ import annotations
 
@@ -286,6 +287,12 @@ def _join_extras(mid: str, rows: list[dict], extras: dict) -> None:
     """add pass_own / pass_own_land / dead_s (None without data) and xtra (joined) to the slot rows of a match"""
     for r in rows:
         x = extras.get((mid, r["slot"]))
+        team = str(r["team"]) if r.get("team") not in (None, "") else ""
+        if team and (x is None or (x.get("team") and x["team"] != team)):
+            # a later export moved the teams between slots: follow the team inside its alliance, never the slot
+            named = [e for e in (extras.get((mid, s)) for s in SLOTS)
+                     if e and e.get("team") == team and (not e.get("alliance") or e["alliance"] == r["alliance"])]
+            x = named[0] if len(named) == 1 else None
         ok = (bool(x) and (not x.get("alliance") or x["alliance"] == r["alliance"]) and not r.get("absent")
               and not r.get("doubt"))
         r["xtra"] = ok

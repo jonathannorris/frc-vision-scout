@@ -4,9 +4,10 @@
     uv run python -m frc_vision_scout.dashboard_extras check     # read it back and print a summary, write nothing
 
 `build` reads two finished analyses (read only, never changed) and writes one small, stable file that
-dashboard_season.py joins on (match id, slot) when it builds season.json. The season build uses the site's own
-team for each slot (meta.json), its own event filter and minimum-match rule; the team column here is only the
-analysis's attribution, kept for checking.
+dashboard_season.py joins on (match id, slot) when it builds season.json, and follows the team when a later export
+has put the same teams in other slots of the alliance: a row whose team differs from the site's team for that slot
+is not used there; the site's team takes the row of its own alliance that names it, or gets no value. The season
+build uses the site's own team for each slot (meta.json), its own event filter and minimum-match rule.
 
 Sources (2026-12-06b, 758 matches in 12 events; same rules, re-run over the earlier 711 plus Mary Ward, Durham and
 the McMaster re-run, in out_20261206b/ of each analysis folder):
@@ -75,8 +76,10 @@ def _team(v) -> str:
 
 
 def load_extras(path: Path | None = None) -> tuple[dict, dict | None]:
-    """({(match, slot): {"alliance", "pass_own", "pass_own_land", "dead_s"}}, info) from the extras file;
-    ({}, None) when it does not exist or cannot be read (the season build then gives nulls)."""
+    """({(match, slot): {"alliance", "team", "pass_own", "pass_own_land", "dead_s"}}, info) from the extras file;
+    ({}, None) when it does not exist or cannot be read (the season build then gives nulls). "team" is the team the
+    analysis measured in that slot ("" when it had none); the season build uses it to follow a team whose slot
+    changed in a later export."""
     p = Path(path) if path else default_extras_path()
     out: dict = {}
     try:
@@ -85,6 +88,7 @@ def load_extras(path: Path | None = None) -> tuple[dict, dict | None]:
                 if not r.get("match") or not r.get("slot"):
                     continue
                 out[(r["match"], r["slot"])] = {"alliance": r.get("alliance") or None,
+                                                "team": _team(r.get("team")),
                                                 "pass_own": _f(r.get("pass_own")),
                                                 "pass_own_land": _f(r.get("pass_own_land")),
                                                 "dead_s": _f(r.get("dead_s"))}
