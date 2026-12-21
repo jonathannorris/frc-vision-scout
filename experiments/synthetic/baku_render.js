@@ -31,6 +31,8 @@ return (async () => {
 //         frames [indices into job.blender_frames] (all)   percentage (100)   tag   open (path of a saved scene.blend
 //         to reuse instead of building)   save (true: writes <job_dir>/scene.blend after building)
 //         cycles {name: value} extra Cycles settings for the beauty pass, e.g. {"denoising_use_gpu": true}
+//         field_aa (sequence only, off by default): override samples and Cycles filter settings for field colour
+//           alone, e.g. {"samples":16,"filter_width":2}. Restored before the ID and end cameras.
 //         require_optix (false): fail closed before rendering if the active Cycles backend is not GPU-only OptiX.
 //         id_engine (the engine): 'BLENDER_WORKBENCH' draws the ID mask with flat object colours instead of Cycles,
 //           0.05 s a mask against 0.38 s on an RTX 4090; use it with order 'sequence' or 'pass' (the engine is
@@ -1901,6 +1903,15 @@ if (P.order === 'sequence') {
   for (const kind of kinds) {
     const idPass = kind === 'id';
     setPass(idPass);
+    const fieldSettings = {};
+    if (!idPass && P.field_aa) {
+      for (const [key, value] of Object.entries(P.field_aa)) {
+        if (!['samples', 'pixel_filter_type', 'filter_width'].includes(key))
+          throw new Error('Unknown field_aa option ' + key);
+        fieldSettings[key] = scene.cycles[key];
+        scene.cycles[key] = value;
+      }
+    }
     const restore = !idPass && rayPlan ? setFieldLens(rayPlan.beauty) : null;
     for (const run of (idPass && idRuns.length ? idRuns : runs)) {
       const lit = applyFrame(run.items[0], idPass);
@@ -1916,6 +1927,7 @@ if (P.order === 'sequence') {
       }
     }
     if (restore) restore();
+    for (const [key, value] of Object.entries(fieldSettings)) scene.cycles[key] = value;
   }
   for (const [v, pass, mask] of viewPasses) {
     const back = beginView(v, mask);
@@ -1999,6 +2011,7 @@ if (maskViews) info.mask_views = maskViews;
 if (P.view_ids && suffixIds) info.view_id_persistent = P.view_id_persistent ?? !!P.persistent;
 if (P.view_id_color) info.view_id_color = true;
 if (checkedDevice) info.compute = checkedDevice;
+if (P.field_aa && P.order === 'sequence' && kinds.includes('beauty')) info.field_aa = P.field_aa;
 if (P.ids_only) info.ids_only = true;
 if (P.object_view_ids) info.object_view_ids = true;
 if (P.fresh_view_ids) info.fresh_view_ids = true;

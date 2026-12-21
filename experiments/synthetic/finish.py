@@ -123,6 +123,31 @@ def to_field(img, nearest=False):
     return cv2.resize(out, (W, H), interpolation=cv2.INTER_NEAREST if nearest else cv2.INTER_AREA) if scale != 1.0 else out
 
 
+def _compose(c, i, field, pics, source_frame, t):
+    tb = time.perf_counter()
+    if len(BC._CACHE) > 2:      # each drawn bar is 33 MB and the frames come in order: keep the last two only
+        BC._CACHE.clear()
+    full = BC.compose(field, pics, c["job"], source_frame)
+    t5 = time.perf_counter(); t["compose"] = t5 - tb
+    if c["keep_full"] or i in c["keep_stills"]:
+        if not cv2.imwrite(os.path.join(c["fd"], f"full_{i:05d}.png"), full):
+            raise OSError(f"Could not save full PNG at index {i}")
+        t["write_png"] += time.perf_counter() - t5
+    return full
+
+
+def _steady_results(rows, ctx, poses):
+    """Apply the centred filter before saving or compositing either colour output."""
+    from steady_robots import centred, quiet_labels
+
+    frames = ((i, img, quiet_labels(labels, poses, i), data) for i, img, labels, data in rows)
+    for i, img, (pics, source, stats, tags, t) in centred(frames):
+        if ctx["field_pngs"] and not cv2.imwrite(os.path.join(ctx["fd"], f"field_{i:05d}.png"), img):
+            raise OSError(f"Could not save field PNG at index {i}")
+        full = _compose(ctx, i, img, pics, source, t) if pics is not None else None
+        yield i, img, full, stats, tags, True, t
+
+
 def do_frame(i, slots, source_frame, motion=None):
     """Everything for frame i that does not depend on other frames. Returns the field picture, the whole frame (or
     None), each robot slot's (visible pixels, visible box), how many tags were redrawn, and the time per stage."""
@@ -172,7 +197,7 @@ def do_frame(i, slots, source_frame, motion=None):
             img = FC.finish_view(img,c["event_finish"],"field",source_frame,idimg,c["id_cols"],motion)
         t["field_response"] = time.perf_counter() - t3
         t3 += t["field_response"]
-    if c["field_pngs"] and not cv2.imwrite(os.path.join(fd, f"field_{i:05d}.png"), img):
+    if not c.get("steady") and c["field_pngs"] and not cv2.imwrite(os.path.join(fd, f"field_{i:05d}.png"), img):
         raise OSError(f"Could not save field PNG at index {i}")
     t4 = time.perf_counter(); t["write_png"] = t4 - t3
     full = None
@@ -192,20 +217,16 @@ def do_frame(i, slots, source_frame, motion=None):
                     pic = FC.finish_view(pic,c["event_finish"],v["name"],source_frame)
                     t["view_response"] = t.get("view_response",0) + time.perf_counter()-ta
                 pics[v["name"]] = degrade(pic, c["rng"]) if c["degrade"] else pic
-        tb = time.perf_counter()
-        if len(BC._CACHE) > 2:      # each drawn bar is 33 MB and the frames come in order: keep the last two only
-            BC._CACHE.clear()
-        full = BC.compose(img if whole is None else whole, pics, c["job"], source_frame)
-        t5 = time.perf_counter(); t["compose"] = t5 - tb
-        if c["keep_full"] or i in c["keep_stills"]:
-            if not cv2.imwrite(os.path.join(fd, f"full_{i:05d}.png"), full):
-                raise OSError(f"Could not save full PNG at index {i}")
-            t["write_png"] += time.perf_counter() - t5
+        if not c.get("steady"):
+            full = _compose(c, i, img if whole is None else whole, pics, source_frame, t)
     t6 = time.perf_counter()
     stats = {}
+    labels = np.zeros((H, W), np.uint8) if c.get("steady") else None
     if idimg is not None:
         for s in slots:
             m = robot_mask(idimg, c["id_cols"]["robot_" + s])
+            if labels is not None:
+                labels[m] = c["steady"][s]
             n = cv2.countNonZero(m.view(np.uint8))
             box = None
             if n:
@@ -213,6 +234,8 @@ def do_frame(i, slots, source_frame, motion=None):
                 box = [int(x), int(y), int(x + w), int(y + h)]
             stats[s] = (int(n), box)
     t["mask"] = time.perf_counter() - t6
+    if labels is not None:
+        return i, img, labels, (pics if c["views"] else None, source_frame, stats, tags, t)
     return i, img, full, stats, tags, idimg is not None, t
 
 
@@ -295,6 +318,8 @@ def main():
     ap.add_argument("--integer-raster", action="store_true", help="match the pinhole rays to the truncated "
                     "Blender raster. Implied by an event with integer_raster or a recorded pixel border")
     ap.add_argument("--bar-marks", type=Path, help="local graphics for Ontario from broadcast_marks.py")
+    ap.add_argument("--steady-robots", action="store_true",
+                    help="centre a five-frame filter on slow robot interiors before encoding (strict field jobs)")
     ap.add_argument("--compact-bars", action="store_true", help="alpha-blend only the visible overlay regions")
     process = ap.add_mutually_exclusive_group()
     process.add_argument("--response", type=Path, help="override the event finish with a camera settings JSON")
@@ -419,6 +444,8 @@ def main():
                         np.any(np.diff(np.asarray(job["source_frames"])[todo])!=1)):
             ap.error("Video needs continuous frames at the source frame rate")
 
+    if a.steady_robots and (not a.strict or screen):
+        ap.error("--steady-robots supports --strict jobs with a 1920 x 540 field camera")
     broadcast_enc, frames_enc = [], []
     if views and a.video:
         # Use exactly the RGB input of the reference PNG encode for both
@@ -477,6 +504,11 @@ def main():
         ctx.update(y0=int(screen["window_y0"]), FW=int(screen["size"][0]), FH=int(screen["size"][1]))
     tasks = [(i, [r["slot"] for r in truth["frames"][i]["robots"]], job["source_frames"][i],
               FC.velocities(truth["frames"],i) if response and not screen else None) for i in todo]
+    if a.steady_robots:
+        codes = {bot["slot"]: bot["id"] for bot in job["robots"]}
+        ctx["steady"] = codes
+        poses = {i: {codes[r["slot"]]: (*r["bumper_uv"], r["yaw"]) for r in truth["frames"][i]["robots"]}
+                 for i in todo}
     del job                                 # its animation keys are hundreds of MB, and not needed past this point
 
     stage = collections.Counter()
@@ -503,7 +535,8 @@ def main():
     done = []
     try:
         tw = time.perf_counter()
-        for i, img, full, stats, tags, has_id, t in results():
+        rows = _steady_results(results(), ctx, poses) if a.steady_robots else results()
+        for i, img, full, stats, tags, has_id, t in rows:
             t_main["wait_for_frames"] += time.perf_counter() - tw
             stage.update(t)
             tags_drawn += tags
