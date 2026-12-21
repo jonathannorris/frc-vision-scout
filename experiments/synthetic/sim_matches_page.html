@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Latest simulated matches</title>
+<meta name="claude:search" content="Twelve simulated FRC matches from FRC Vision Scout, rendered in Blender on 20 and 21 December 2026: one match for each of eight Ontario district events, two from Ontario provincials and two from the Championship in Houston. Each card shows a still of the simulated field, the six teams, the simulated and real scores, and a link to the whole match video. Also called the simulated match list or synthetic match videos.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<!--
+  Source of the "Latest simulated matches" artifact: this file plus the twelve stills in sim_matches_images/
+  (published under the same relative path). The stills are frames of each match's clean field render (no score
+  bar). Keep out: frames of the event broadcast, the real-and-simulated stills sheets, host names, paths.
+  When a corrected video replaces one, change that card's link, size and note by hand.
+-->
+<style>
+/* Layout: one reading column, phone first; each match is a card with its wide field still on top.
+   Palette and type: the same team 610 dark green as the other FRC Vision Scout pages; red and blue are the
+   alliance colours and are used only for team numbers. */
+:root {
+  --bg: #f3f6f4;
+  --surface: #ffffff;
+  --ink: #121a17;
+  --muted: #55625c;
+  --line: #d7dfdb;
+  --brand: #047052;
+  --on-brand: #fdfdfd;
+  --on-brand-muted: #d6ebe3;
+  --accent: #047052;
+  --accent-soft: #cde5db;
+  --warn: #a86400;
+  --red: #b3261e;
+  --red-soft: #f7dedb;
+  --blue: #1d56b8;
+  --blue-soft: #dbe6f8;
+  --font-display: "Space Grotesk", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b0f0d; --surface: #151b18; --ink: #e6ece9; --muted: #98a59f; --line: #27312d;
+    --accent: #3dbb93; --accent-soft: #123d31; --warn: #e2a440;
+    --red: #ff8f85; --red-soft: #45201d; --blue: #8fb6ff; --blue-soft: #1b2c4d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b0f0d; --surface: #151b18; --ink: #e6ece9; --muted: #98a59f; --line: #27312d;
+  --accent: #3dbb93; --accent-soft: #123d31; --warn: #e2a440;
+  --red: #ff8f85; --red-soft: #45201d; --blue: #8fb6ff; --blue-soft: #1b2c4d;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.55 var(--font-body); }
+header { background: var(--brand); color: var(--on-brand); padding: 28px 16px 24px; }
+header .in { max-width: 720px; margin: 0 auto; }
+main { max-width: 752px; margin: 0 auto; }
+header h1 { font: 600 1.9rem/1.15 var(--font-display); margin: 0 0 8px; text-wrap: balance; }
+header p { margin: 0; color: var(--on-brand-muted); max-width: 60ch; }
+header .meta { font: 400 0.78rem/1.4 var(--font-data); margin-top: 14px; }
+main { padding: 20px 16px 56px; display: flex; flex-direction: column; gap: 34px; }
+section { display: flex; flex-direction: column; gap: 12px; }
+h2 { font: 600 1.3rem/1.2 var(--font-display); margin: 0; text-wrap: balance; }
+h3 { font: 600 1.08rem/1.2 var(--font-display); margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+h3 span, h4 span { font: 400 0.78rem/1.3 var(--font-data); color: var(--muted); }
+p, ul { margin: 0; max-width: 65ch; }
+ul { padding-left: 1.3rem; display: flex; flex-direction: column; gap: 6px; }
+a { color: var(--accent); text-underline-offset: 2px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+small { color: var(--muted); font-size: 0.86em; }
+.group { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.sub { color: var(--muted); font-size: 0.92rem; }
+.match { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.still { display: block; background: #0b0f0d; }
+.still img { display: block; width: 100%; height: auto; max-width: 100%; }
+.body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+h4 { font: 600 1.02rem/1.25 var(--font-display); margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.teams { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lab { font: 500 0.7rem/1 var(--font-data); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.lab:not(:first-child) { margin-left: 6px; }
+.team { font: 500 0.8rem/1 var(--font-data); padding: 4px 7px; border-radius: 5px; font-variant-numeric: tabular-nums; }
+.team.red { color: var(--red); background: var(--red-soft); }
+.team.blue { color: var(--blue); background: var(--blue-soft); }
+dl { margin: 0; display: flex; flex-direction: column; }
+dl div { display: flex; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+dt { flex: 0 0 8.4rem; font: 500 0.74rem/1.7 var(--font-data); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+dd { margin: 0; font-variant-numeric: tabular-nums; min-width: 0; }
+.note { border-left: 3px solid var(--warn); padding: 2px 0 2px 12px; color: var(--muted); font-size: 0.92rem; }
+.watch { padding-top: 2px; }
+.watch a { font-weight: 600; }
+footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+footer p + p { margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="in">
+    <h1>Latest simulated matches</h1>
+    <p>Twelve whole FRC matches rendered in Blender, one for each of twelve 2026 events, each drawn in that event's own broadcast layout with six robots modelled on the teams that played.</p>
+    <p class="meta">12 matches · 12 events · rendered 20 to 21 Dec 2026 · updated 21 Dec 2026</p>
+  </div>
+</header>
+<main>
+  <section>
+    <h2>The matches</h2>
+    <p>Each still is a frame of the simulated field picture. The video is the whole broadcast screen: the field, both alliance cameras and the score bar. Scores are red then blue.</p>
+    <div class="group">
+      <h3>Ontario district events <span>8 matches</span></h3>
+      <p class="sub">Eight district events, one qualification match each.</p>
+      <article class="match" id="m-onham-qm47">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026onham_qm47.jpg" width="960" height="270" alt="Simulated field picture, McMaster University qualification 47" loading="lazy"></a>
+        <div class="body">
+          <h4>McMaster University <span>Qualification 47</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">3560</span><span class="team red">11428</span><span class="team red">2056</span><span class="lab">Blue</span><span class="team blue">5406</span><span class="team blue">1229</span><span class="team blue">1325</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>378–391</dd></div>
+            <div><dt>Real score</dt><dd>423–458</dd></div>
+            <div><dt>Length</dt><dd>2:47 <small>5,000 frames</small></dd></div>
+          </dl>
+        <p class="note">Every floor ball is drawn black for two short moments: at 2:13 (5 frames) and at 2:43 (13 frames).</p>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 57.3 MB</small></p>
+        </div>
+      </article>
+      <article class="match" id="m-onnob-qm2">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026onnob_qm2.jpg" width="960" height="270" alt="Simulated field picture, North Bay qualification 2" loading="lazy"></a>
+        <div class="body">
+          <h4>North Bay <span>Qualification 2</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">8884</span><span class="team red">9580</span><span class="team red">7520</span><span class="lab">Blue</span><span class="team blue">7480</span><span class="team blue">8729</span><span class="team blue">10015</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>213–231</dd></div>
+            <div><dt>Real score</dt><dd>221–278</dd></div>
+            <div><dt>Length</dt><dd>2:44 <small>4,928 frames</small></dd></div>
+          </dl>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 45.8 MB</small></p>
+        </div>
+      </article>
+      <article class="match" id="m-ontor-qm48">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026ontor_qm48.jpg" width="960" height="270" alt="Simulated field picture, Humber Polytechnic qualification 48" loading="lazy"></a>
+        <div class="body">
+          <h4>Humber Polytechnic <span>Qualification 48</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">11270</span><span class="team red">5719</span><span class="team red">4039</span><span class="lab">Blue</span><span class="team blue">8850</span><span class="team blue">9562</span><span class="team blue">2935</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>302–246</dd></div>
+            <div><dt>Real score</dt><dd>281–220</dd></div>
+            <div><dt>Length</dt><dd>2:45 <small>4,938 frames</small></dd></div>
+          </dl>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 54.5 MB</small></p>
+        </div>
+      </article>
+      <article class="match" id="m-onosh-qm55">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026onosh_qm55.jpg" width="960" height="270" alt="Simulated field picture, Durham College qualification 55" loading="lazy"></a>
+        <div class="body">
+          <h4>Durham College <span>Qualification 55</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">188</span><span class="team red">7757</span><span class="team red">7480</span><span class="lab">Blue</span><span class="team blue">1241</span><span class="team blue">9589</span><span class="team blue">5596</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>231–253</dd></div>
+            <div><dt>Real score</dt><dd>205–242</dd></div>
+            <div><dt>Length</dt><dd>2:44 <small>4,932 frames</small></dd></div>
+          </dl>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 44.3 MB</small></p>
+        </div>
+      </article>
+      <article class="match" id="m-onwat-qm10">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026onwat_qm10.jpg" width="960" height="270" alt="Simulated field picture, University of Waterloo qualification 10" loading="lazy"></a>
+        <div class="body">
+          <h4>University of Waterloo <span>Qualification 10</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">1334</span><span class="team red">11227</span><span class="team red">8764</span><span class="lab">Blue</span><span class="team blue">4678</span><span class="team blue">2609</span><span class="team blue">5409</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>103–406</dd></div>
+            <div><dt>Real score</dt><dd>117–439</dd></div>
+            <div><dt>Length</dt><dd>2:44 <small>4,933 frames</small></dd></div>
+          </dl>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 53.7 MB</small></p>
+        </div>
+      </article>
+      <article class="match" id="m-onwin-qm61">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026onwin_qm61.jpg" width="960" height="270" alt="Simulated field picture, Windsor Essex Great Lakes qualification 61" loading="lazy"></a>
+        <div class="body">
+          <h4>Windsor Essex Great Lakes <span>Qualification 61</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">10611</span><span class="team red">5912</span><span class="team red">865</span><span class="lab">Blue</span><span class="team blue">2702</span><span class="team blue">4940</span><span class="team blue">4678</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>156–427</dd></div>
+            <div><dt>Real score</dt><dd>158–496 <small>when the real broadcast cuts away with 9 s left, where this video stops</small></dd></div>
+            <div><dt>Length</dt><dd>2:36 <small>4,688 frames</small></dd></div>
+          </dl>
+        <p class="note">Every floor ball is drawn black for 2 frames at 2:29.</p>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 49.1 MB</small></p>
+        </div>
+      </article>
+      <article class="match" id="m-onbar-qm46">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026onbar_qm46.jpg" width="960" height="270" alt="Simulated field picture, Georgian College qualification 46" loading="lazy"></a>
+        <div class="body">
+          <h4>Georgian College <span>Qualification 46</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">865</span><span class="team red">4951</span><span class="team red">7558</span><span class="lab">Blue</span><span class="team blue">1310</span><span class="team blue">10611</span><span class="team blue">5031</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>405–144</dd></div>
+            <div><dt>Real score</dt><dd>381–133</dd></div>
+            <div><dt>Length</dt><dd>2:45 <small>4,937 frames</small></dd></div>
+          </dl>
+        <p class="note">Every floor ball is drawn black for 12 frames at 1:59.</p>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 43.5 MB</small></p>
+        </div>
+      </article>
+      <article class="match" id="m-onwel-qm7">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026onwel_qm7.jpg" width="960" height="270" alt="Simulated field picture, Niagara College qualification 7" loading="lazy"></a>
+        <div class="body">
+          <h4>Niagara College <span>Qualification 7</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">1360</span><span class="team red">919</span><span class="team red">10514</span><span class="lab">Blue</span><span class="team blue">6978</span><span class="team blue">6854</span><span class="team blue">3683</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>215–280</dd></div>
+            <div><dt>Real score</dt><dd>218–276</dd></div>
+            <div><dt>Length</dt><dd>2:45 <small>4,944 frames</small></dd></div>
+          </dl>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 47.2 MB</small></p>
+        </div>
+      </article>
+    </div>
+    <div class="group">
+      <h3>Ontario provincials <span>2 matches</span></h3>
+      <p class="sub">A Science division qualification match and the first match of the finals.</p>
+      <article class="match" id="m-oncmp1-qm60">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026oncmp1_qm60.jpg" width="960" height="270" alt="Simulated field picture, Science division qualification 60" loading="lazy"></a>
+        <div class="body">
+          <h4>Science division <span>Qualification 60</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">7902</span><span class="team red">4976</span><span class="team red">1334</span><span class="lab">Blue</span><span class="team blue">3161</span><span class="team blue">865</span><span class="team blue">2056</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>300–599</dd></div>
+            <div><dt>Real score</dt><dd>286–671</dd></div>
+            <div><dt>Length</dt><dd>2:44 <small>4,922 frames</small></dd></div>
+          </dl>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 79.1 MB</small></p>
+        </div>
+      </article>
+      <article class="match" id="m-oncmp-f1m1">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026oncmp_f1m1.jpg" width="960" height="270" alt="Simulated field picture, Finals final 1" loading="lazy"></a>
+        <div class="body">
+          <h4>Finals <span>Final 1</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">1114</span><span class="team red">2056</span><span class="team red">7712</span><span class="lab">Blue</span><span class="team blue">8349</span><span class="team blue">7558</span><span class="team blue">9785</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>553–562</dd></div>
+            <div><dt>Real score</dt><dd>645–609</dd></div>
+            <div><dt>Length</dt><dd>2:44 <small>4,923 frames</small></dd></div>
+          </dl>
+        <p class="note">The simulated winner is the wrong alliance: blue wins here by 9, red won the real match by 36.</p>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 79.4 MB</small></p>
+        </div>
+      </article>
+    </div>
+    <div class="group">
+      <h3>Championship in Houston <span>2 matches</span></h3>
+      <p class="sub">Two matches in the Championship's own screen layout.</p>
+      <article class="match" id="m-dal-qm45">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026dal_qm45.jpg" width="960" height="270" alt="Simulated field picture, Daly division qualification 45" loading="lazy"></a>
+        <div class="body">
+          <h4>Daly division <span>Qualification 45</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">1058</span><span class="team red">4674</span><span class="team red">6391</span><span class="lab">Blue</span><span class="team blue">1538</span><span class="team blue">1727</span><span class="team blue">10213</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>377–275</dd></div>
+            <div><dt>Real score</dt><dd>387–280</dd></div>
+            <div><dt>Length</dt><dd>2:46 <small>4,984 frames</small></dd></div>
+          </dl>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 242.5 MB</small></p>
+        </div>
+      </article>
+      <article class="match" id="m-cmptx-sf5m1">
+        <a class="still" href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4"><img src="sim_matches_images/2026cmptx_sf5m1.jpg" width="960" height="270" alt="Simulated field picture, Einstein semifinal 5" loading="lazy"></a>
+        <div class="body">
+          <h4>Einstein <span>Semifinal 5</span></h4>
+          <div class="teams"><span class="lab">Red</span><span class="team red">7407</span><span class="team red">5940</span><span class="team red">9470</span><span class="lab">Blue</span><span class="team blue">3506</span><span class="team blue">6329</span><span class="team blue">2056</span></div>
+          <dl>
+            <div><dt>Simulated score</dt><dd>633–602</dd></div>
+            <div><dt>Real score</dt><dd>672–589 <small>on the last live display; the simulated figures count fuel only</small></dd></div>
+            <div><dt>Length</dt><dd>2:46 <small>4,989 frames</small></dd></div>
+          </dl>
+        <p class="note">No robot climbs at the end.</p>
+          <p class="watch"><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4">Watch the whole match</a> <small>1080p, 300.5 MB</small></p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section>
+    <h2>What they are for</h2>
+    <p>Each match replays a real match's tracked robot paths in a 3D scene and renders it through that event's camera. Because the scene is ours, every frame comes with exact answers: where each robot is, which pixels it covers in all three camera pictures, and who launched every ball and whether it scored. The tracker and the visual matcher can be scored against those answers, which no real video gives.</p>
+    <p>The answer files are kept private with the project and are not linked here.</p>
+  </section>
+
+  <section>
+    <h2>Known faults and limits</h2>
+    <ul>
+      <li><strong>Black floor balls in three videos.</strong> In McMaster, Windsor and Georgian every ball on the floor turns black for a moment, 32 frames in all (times are on their cards). Corrected videos are being rendered. The answer files are not affected.</li>
+      <li>The simulated score differs from the real one in every match, and in the provincials final the winner is reversed.</li>
+      <li>Robots follow the real paths only roughly where the real tracks were uncertain, and steer around walls and each other.</li>
+      <li>Several robots look too much alike, and crowds are sparse or repeat.</li>
+      <li>Eight teams appear at more than one event (865, 1334, 2056, 2935, 4678, 7480, 7558 and 10611), each modelled separately per event.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>Rendered by three Codex agents on rented graphics cards. Checked by the agents and by Claude: frame counts, score-bar readings, and the answer files against the pictures. The black-ball frames were found by a scan of every frame of all twelve videos. No person has reviewed these videos yet.</p>
+    <p>FRC Vision Scout · team 610</p>
+  </footer>
+</main>
+</body>
+</html>
