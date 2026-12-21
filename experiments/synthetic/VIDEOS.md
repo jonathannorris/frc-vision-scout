@@ -842,8 +842,11 @@ changed, both videos' frame counts against truth, the full truth check clean (29
 robots driving onto the ball block at the start of Final 1; 4% to 8% in the others), one old/new frame with a robot
 enlarged looked at for each match, and the frame-to-frame change inside robots moving under 0.1 ft/s (five 3 s
 windows a match, mean luma step out of 255): 0.96 to 1.69 before, 0.50 to 1.17 after, 26% to 51% lower in every
-match. Daly and Einstein are still the first versions. The earlier videos stay on the bucket (second table after
-this one).
+match. Einstein followed that evening, rendered in two parts on the two machines (frames 0 to 1299 and 1300 to 4988) with
+no black balls found by the guard; the same checks by Claude are clean (29,934 robot-frames, 0 mismatches, 0 bad
+checksums; largest yellow drop 16% at the start of the match; still-robot change 1.70 before, 1.06 after), and the
+four frames across the join show no jump. Daly is still the first version. The earlier videos stay on the bucket
+(second table after this one).
 
 | Date | Event | Match | Frames | Simulated score | Real score | Size | File | MB | Real match |
 |---|---|---|---|---|---|---|---|---|---|
@@ -858,7 +861,7 @@ this one).
 | 21 Dec | Ontario provincials, Science division | Qualification 60 | 4,922 | 305–599 | 286–671 | 1920 x 1080 | [sim_2026oncmp1_qm60_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_s16_1080p.mp4) | 76.1 | [YouTube](https://www.youtube.com/watch?v=LZoTg5gRqk0) |
 | 21 Dec | Ontario provincials, finals | Final 1 | 4,923 | 553–572 | 645–609 | 1920 x 1080 | [sim_2026oncmp_f1m1_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_s16_1080p.mp4) | 76.6 | [YouTube](https://www.youtube.com/watch?v=K2fXTipwTaA) |
 | 21 Dec | FRC Championship, Daly division | Qualification 45 | 4,984 | 382–290 | 387–280 | 1920 x 1080 | [sim_2026dal_qm45_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_1080p.mp4) | 242.5 | [YouTube](https://www.youtube.com/watch?v=ql98G-RPj8U) |
-| 21 Dec | FRC Championship, Einstein | Semifinal 5 | 4,989 | 643–607 | 672–589 (last live display) | 1920 x 1080 | [sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4) | 300.5 | [YouTube](https://www.youtube.com/watch?v=69eTAwJfLGY) |
+| 21 Dec | FRC Championship, Einstein | Semifinal 5 | 4,989 | 643–607 | 672–589 (last live display) | 1920 x 1080 | [sim_2026cmptx_sf5m1_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_s16_1080p.mp4) | 286.5 | [YouTube](https://www.youtube.com/watch?v=69eTAwJfLGY) |
 
 First versions of three events13 matches, replaced on 21 December by the corrected `_r2` videos (floor balls black for
 32 frames in all; kept so links already shared keep working):
@@ -917,6 +920,7 @@ picture with 8 samples and no steadying filter):
 | 21 Dec | Niagara | Qualification 7 | 4,944 | 215–280 | 218–276 | 1920 x 1080 | [sim_2026onwel_qm7_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_1080p.mp4) | 47.2 | [YouTube](https://www.youtube.com/watch?v=SZdBvGmeDbU) |
 | 21 Dec | Ontario provincials, Science division | Qualification 60 | 4,922 | 305–599 | 286–671 | 1920 x 1080 | [sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4) | 79.1 | [YouTube](https://www.youtube.com/watch?v=LZoTg5gRqk0) |
 | 21 Dec | Ontario provincials, finals | Final 1 | 4,923 | 553–572 | 645–609 | 1920 x 1080 | [sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4) | 79.4 | [YouTube](https://www.youtube.com/watch?v=K2fXTipwTaA) |
+| 21 Dec | FRC Championship, Einstein | Semifinal 5 | 4,989 | 643–607 | 672–589 (last live display) | 1920 x 1080 | [sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4) | 300.5 | [YouTube](https://www.youtube.com/watch?v=69eTAwJfLGY) |
 
 Replaced late on 21 December by the redraws above: the first stall-cut plain overlay of provincials qualification
 46 (its first stall was not cut), and the comparison videos of the five provincials matches with stalls, drawn
