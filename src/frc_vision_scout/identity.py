@@ -72,6 +72,14 @@ so with all three at their old values the outputs are byte-identical to the code
                                the tracker on this run's main-view reads first (inside the stage, no identity sheet)
                                and tie the end-view crops to those tracks; 'always' = do that even when earlier
                                tracks exist; '' or 0 = off (end views skipped without tracks, as before).
+Doubted crops (experiment 87, 21 Dec 2026; on by default, FRC_IDENTITY_DOUBT=0 = as before): drive-team members at the
+near rail can carry their team number on a dark shirt, and the reader takes it for the number of the robot behind them.
+Each field crop's best window is measured (bumper_colour): `strip` = the largest share of pixels in the alliance's
+bumper colour in any horizontal strip 0.18 box heights tall, `dark` = the share of pixels with brightness (HSV V) under
+60. strip < 0.30 and dark >= 0.30 together = doubt. On real video most doubted crops are true dark navy or shaded
+bumpers, so NOTHING changes for the tracker: reads and vote fill use them as before. Only the certainty grades
+(identity_certainty, rules 2) count them as weak votes instead of reads. auto_read_scores.csv gets the columns strip,
+dark and doubt, a doubted read in auto_reads.json carries "doubt": 1. End views are not measured.
 PIPELINE_DEFAULTS below are what the batch runner (`batch run` with identity on) and the single-match command
 (`frc-vision-scout run|identify` with identity on) put in the environment when a variable is not set at all
 (apply_pipeline_defaults). Set a variable explicitly to keep an old value, e.g. FRC_IDENTITY_STEP=10.
@@ -101,7 +109,7 @@ DEFAULTS = {"step": 10, "windows": "all", "min_conf": 0.3, "min_box_w": 0.0, "ma
             "read_margin": 10.0, "fill_margin": 4.0, "device": "auto", "batch": 48, "model": MODEL, "threads": 4,
             "fast": 0, "cascade": "", "cascade_iou": 0.2,
             "adapter": "", "endview": 0, "end_margin": None, "endview_tracks": "",
-            "merge_adapter": 0, "end_tied": 0, "end_pretrack": ""}
+            "merge_adapter": 0, "end_tied": 0, "end_pretrack": "", "doubt": 1}
 # Defaults of the batch runner and the single-match command when identity is on (apply_pipeline_defaults); the
 # code's own defaults above stay the old values. Experiment 23 (2026-12-13) measured MERGE_ADAPTER, STEP and END_TIED
 # on real runs; experiment 24 (2026-12-13) added END_PRETRACK=auto after a fresh-match check through the batch runner
@@ -126,7 +134,8 @@ _ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDV
         "threads": ("FRC_IDENTITY_THREADS", int), "fast": ("FRC_IDENTITY_FAST", int),
         "cascade": ("FRC_IDENTITY_CASCADE", str), "cascade_iou": ("FRC_IDENTITY_CASCADE_IOU", float),
         "merge_adapter": ("FRC_IDENTITY_MERGE_ADAPTER", _flag), "end_tied": ("FRC_IDENTITY_END_TIED", _flag),
-        "end_pretrack": ("FRC_IDENTITY_END_PRETRACK", str)}
+        "end_pretrack": ("FRC_IDENTITY_END_PRETRACK", str),
+        "doubt": ("FRC_IDENTITY_DOUBT", lambda v: int(str(v).strip().lower() not in ("0", "off", "false", "no")))}
 # window sets: name -> list of (window name, width fraction or None for the whole band, x start fraction)
 _W45 = [round(x, 2) for x in np.arange(0, 1 - 0.45 + 1e-6, 0.12)]   # 0, .12, .24, .36, .48
 _W65 = [round(x, 2) for x in np.arange(0, 1 - 0.65 + 1e-6, 0.12)]   # 0, .12, .24
@@ -588,12 +597,62 @@ def summarise(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, window_n
     return out
 
 
+# ============================================================================ is the number on a bumper? doubted crops (experiment 87)
+BUMPER_STRIP_H, DOUBT_STRIP, DOUBT_DARK = 0.18, 0.30, 0.30   # strip height / box height; the two thresholds
+_WINDOW_XW = {n: (x, wf or 1.0) for ws in WINDOW_SETS.values() for n, wf, x in ws}
+
+
+def bumper_pixels(hsv: np.ndarray, alliance: str) -> np.ndarray:
+    """Pixels (OpenCV HSV, uint8) in the alliance's bumper colour, dark and washed-out bumpers included."""
+    H, S, V = hsv[..., 0].astype(int), hsv[..., 1], hsv[..., 2]
+    if alliance == "blue":
+        return (H >= 95) & (H <= 135) & (S >= 70) & (V >= 35)
+    return ((H <= 10) | (H >= 160)) & (S >= 80) & (V >= 45)
+
+
+def bumper_colour(c: np.ndarray, r, window: str) -> tuple[float, float]:
+    """(strip, dark) of one crop in the window the reader read best (module doc). r: x0 y0 x1 y1 cx0 cy0 alliance.
+    (nan, nan) when the window is too small to measure: such a crop is not doubted."""
+    import cv2
+
+    w, h = r.x1 - r.x0, r.y1 - r.y0
+    xs, wf = _WINDOW_XW.get(window, (0.0, 1.0))
+    xa = r.x0 - .05 * w + xs * 1.1 * w - r.cx0
+    ya, yb = r.y0 + .45 * h - r.cy0, r.y1 + .08 * h - r.cy0
+    v = c[int(round(max(ya, 0))):int(round(min(yb, c.shape[0]))),
+          int(round(max(xa, 0))):int(round(min(xa + wf * 1.1 * w, c.shape[1])))]
+    if v.shape[0] < 6 or v.shape[1] < 6:
+        return float("nan"), float("nan")
+    hsv = cv2.cvtColor(v, cv2.COLOR_BGR2HSV)
+    rows = bumper_pixels(hsv, r.alliance).mean(1)
+    k = min(len(rows), max(4, int(round(BUMPER_STRIP_H * h))))
+    return float(np.convolve(rows, np.ones(k) / k, "valid").max()), float((hsv[..., 2] < 60).mean())
+
+
+def mark_doubt(sc: pd.DataFrame, crops: list, S: np.ndarray, items: list, teams: dict, min_margin: float) -> pd.DataFrame:
+    """Adds strip, dark and doubt to summarise()'s rows with margin >= min_margin (sc.index = crop rows)."""
+    six = teams["red"] + teams["blue"]
+    A = S - np.median(S, axis=0)
+    best: dict = {}
+    want = sc[sc.margin >= min_margin]
+    pred = {i: six.index(int(t)) for i, t in zip(want.index, want.pred)}
+    for row, (i, name) in zip(A, items):
+        if i in pred and (i not in best or row[pred[i]] > best[i][0]):
+            best[i] = (row[pred[i]], name)
+    m = {r.Index: bumper_colour(crops[r.Index], r, best[r.Index][1]) for r in want.itertuples()}
+    sc = sc.copy()
+    sc["strip"] = [round(m[i][0], 3) if i in m else np.nan for i in sc.index]
+    sc["dark"] = [round(m[i][1], 3) if i in m else np.nan for i in sc.index]
+    sc["doubt"] = ((sc.strip < DOUBT_STRIP) & (sc.dark >= DOUBT_DARK)).astype(int)
+    return sc
+
+
 def reads_from_scores(sc: pd.DataFrame, read_margin: float) -> list[dict]:
     s = sc[sc.margin >= read_margin]
     return [{"frame": int(r.frame), "u": round(float(r.bx), 1), "v": round(float(r.by), 1), "team": int(r.pred),
              "margin": round(float(r.margin), 2), "alliance": r.alliance, "det_conf": round(float(r.conf), 3),
              "box": [round(float(r.x0), 1), round(float(r.y0), 1), round(float(r.x1), 1), round(float(r.y1), 1)],
-             "source": "automatic"} for r in s.itertuples()]
+             "source": "automatic", **({"doubt": 1} if getattr(r, "doubt", 0) == 1 else {})} for r in s.itertuples()]
 
 
 SCORE_COLS = ["frame", "alliance", "conf", "x0", "y0", "x1", "y1", "bx", "by", "overlap", "n_windows", "pred",
@@ -608,7 +667,8 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     reads = reads_from_scores(sc, s["read_margin"])
     if end_reads is not None:
         reads = reads + end_reads
-    cols = SCORE_COLS + [c for c in sc.columns if c.startswith("s") and c[1:].isdigit()]
+    cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt") if c in sc] \
+        + [c for c in sc.columns if c.startswith("s") and c[1:].isdigit()]
     sc[cols].to_csv(od / SCORES_FILE, index=False)
     per_team = {str(t): int(sum(r["team"] == t for r in reads)) for al in ("red", "blue") for t in teams[al]}
     st = {k: s[k] for k in ("step", "windows", "min_conf", "min_box_w", "max_overlap", "read_margin", "fill_margin")}
@@ -690,6 +750,8 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
                         box=d[["x0", "y0", "x1", "y1"]].to_numpy(float), bpt=d[["bx", "by"]].to_numpy(float),
                         alliance=d.alliance.to_numpy().astype(str), conf=d.conf.to_numpy(float), overlap=d.overlap.to_numpy(float))
     sc = summarise(d, S, items, teams) if len(items) else d.iloc[:0].assign(pred=[], second=[], margin=[])
+    if s["doubt"] and len(items):
+        sc = mark_doubt(sc, crops, S, items, teams, min(float(s["fill_margin"]), float(s["read_margin"])))
     end_reads, end_meta, pre = None, None, None
     if s["endview"]:   # FRC_IDENTITY_ENDVIEW: end-camera reads, same reader (candidates already set)
         from . import identity_endview
