@@ -22,7 +22,8 @@ take() {
   log "gpu lock taken ($1)"
 }
 source scripts/env86.sh
-ALL=$(paste -sd, scripts/all12.txt)
+M=($(cat scripts/all12.txt))   # the twelve keys (one line, separated by spaces)
+ALL=$(IFS=,; echo "${M[*]}")   # views takes them separated by commas
 hold() {   # name, time limit s, command...
   local name=$1 lim=$2; shift 2
   [ -f logs/$name.done ] && { log "$name already done"; return 0; }
@@ -35,7 +36,7 @@ hold() {   # name, time limit s, command...
 }
 hold views 900 python -m frc_vision_scout.views --match $ALL
 for i in 1 2 3; do   # four matches a hold; batch takes its match list separated by spaces
-  chunk=$(sed -n "$(( (i-1)*4+1 )),$(( i*4 ))p" scripts/all12.txt | paste -sd' ')
+  chunk="${M[@]:$(( (i-1)*4 )):4}"
   hold detid$i 1200 python -m frc_vision_scout.batch run --matches $chunk --identity --identity-mode reader --until identify \
       --workers 1 --detect-cudnn off --nas $X/empty_nas
 done

@@ -17,5 +17,7 @@ export FRC_IDENTITY_MARGIN=10 FRC_IDENTITY_ENDVIEW=1
 export FRC_IDENTITY_ADAPTER=$HOME/frc-match-tracker/data/work/identity_models/ft_legible_r8_ckpt_step003200.pt
 export FRC_VIEWS_TRACKER=${X86_VIEWS:-1}
 export FRC_DETECT_CUDNN=off
+# the stand-alone view pass reads FRC_DETECT_DEVICE itself (unset = CPU); the batch sets auto on its own
+export FRC_DETECT_DEVICE=auto
 mkdir -p $TMPDIR $MPLCONFIGDIR $YOLO_CONFIG_DIR
-if [ "$1" = cpu ]; then export CUDA_VISIBLE_DEVICES="" HIP_VISIBLE_DEVICES=""; fi
+if [ "$1" = cpu ]; then export CUDA_VISIBLE_DEVICES="" HIP_VISIBLE_DEVICES="" FRC_DETECT_DEVICE=cpu; fi

@@ -17,7 +17,9 @@ Rules, fixed before any result was looked at:
   (box_amodal). Share visible here = visible_px / (area of box_amodal inside the picture), divided by that robot's
   usual value of the same ratio when nothing hides it (the 90th percentile over the match, per bin of heading
   relative to the camera's line (15 degrees, modulo 90: a square robot fills less of its box seen corner-on) and
-  third of the picture rows (how steeply the camera looks down)), capped at 1. Bands:
+  third of the picture rows (how steeply the camera looks down), over the frames where the robot is moving, so that
+  a robot parked behind a person does not set its own "nothing hidden" level), capped at 1. It is an estimate, good
+  to about a tenth: the bands are for splitting results, not exact shares. Bands:
   hidden (0 pixels), mostly hidden (share < 1/3, or fewer than 150 pixels), partly hidden (1/3 to 0.8), clear (0.8+).
   FINDABLE = partly hidden or clear. This mirrors the real test set of experiment 83, where "fully hidden" and
   "mostly hidden (under about a third visible)" robots are not in the detector's denominator.
@@ -105,10 +107,14 @@ def load_truth(m):
         rowc = (ba[:, 1] + ba[:, 3]) / 2
         cuts = np.nanpercentile(rowc[inside], [33.3, 66.7]) if inside.any() else [180, 360]
         rb = np.digitize(np.nan_to_num(rowc, nan=cuts[0]), cuts)
-        ref_all = np.nanpercentile(fill[inside], 90) if inside.any() and np.isfinite(fill[inside]).any() else np.nan
+        # ... taken over the frames where the robot is MOVING (0.5 m/s or more): a robot parked behind a person or a
+        # post for a minute would otherwise set its own "nothing hidden" level in that bin and look fully visible
+        mv = inside & np.isfinite(fill) & (d["speed"] >= 0.5)
+        base = mv if mv.sum() >= 200 else (inside & np.isfinite(fill))
+        ref_all = np.percentile(fill[base], 90) if base.any() else np.nan
         ref = np.full(E, ref_all)
         for b in range(6):
-            k = inside & (yb == b) & np.isfinite(fill)
+            k = base & (yb == b)
             if k.sum() >= 50:
                 ref[yb == b] = np.percentile(fill[k], 90)
             for r3 in range(3):

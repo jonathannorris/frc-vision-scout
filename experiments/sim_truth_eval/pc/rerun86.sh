@@ -18,20 +18,28 @@ R=$X/runs/$run; mkdir -p $R/videos $R/out/$m $R/work $R/dash $R/tables $R/logs
 cp -n "$vid" $R/videos/$m.mp4
 [ -f $R/out/$m/landmark_picks.json ] || { [ -f data/out/$m/landmark_picks.json ] && cp data/out/$m/landmark_picks.json $R/out/$m/; }
 export X86_OUT=$R/out X86_WORK=$R/work X86_DASH=$R/dash X86_TABLES=$R/tables X86_VIDEOS=$R/videos
+calm() { while [ "$(cut -d. -f1 /proc/loadavg)" -ge 10 ]; do sleep 30; done; }; calm
 ( source scripts/env86.sh cpu; python scripts/prep86.py $m >/dev/null
   python -m frc_vision_scout.batch run --matches $m --until calibration --workers 1 --nas $X/empty_nas ) > $R/logs/pre_$m.log 2>&1
 if [ -n "$who" ]; then ( source scripts/env86.sh cpu; python -m frc_vision_scout.batch approve-calibration $m --by "$who" ) >> $R/logs/pre_$m.log 2>&1
 else echo "look at $R/out/$m/calibration_overlay.png, then run again with --approve \"<who looked>\""; exit 2; fi
-while pgrep -af "[S]teamLaunch|[r]eaper.*AppId" | grep -q .; do sleep 60; done
-until mkdir $L 2>/dev/null; do sleep 20; done
-echo "exp86 rerun $m $$ $(date +%FT%T)" > $L/owner; trap 'rm -f $L/owner; rmdir $L' EXIT
-( source scripts/env86.sh
-  timeout 600 python -m frc_vision_scout.views --match $m
+game() { pgrep -af "[S]teamLaunch|[r]eaper.*AppId" | grep -q .; }
+while :; do   # the shared GPU lock: never while a game runs, one GPU job at a time, removes only its own lock
+  while game; do sleep 60; done; calm
+  until mkdir $L 2>/dev/null; do sleep 20; done
+  echo "exp86 rerun $m $$ $(date +%FT%T)" > $L/owner
+  if game; then rm -f $L/owner; rmdir $L; sleep 60; else break; fi
+done
+trap 'rm -f $L/owner; rmdir $L' EXIT
+( source scripts/env86.sh gpu
+  timeout 600 python -m frc_vision_scout.views --match $m &&
   timeout 900 python -m frc_vision_scout.batch run --matches $m --identity --identity-mode reader --until identify --workers 1 \
       --detect-cudnn off --nas $X/empty_nas ) > $R/logs/gpu_$m.log 2>&1; rc=$?
 rm -f $L/owner; rmdir $L; trap - EXIT
-[ $rc = 0 ] || { echo "GPU step failed (rc $rc): $R/logs/gpu_$m.log"; exit 1; }
+[ $rc = 0 ] || { echo "GPU step failed (rc $rc): $R/logs/gpu_$m.log; no more GPU work"; exit 1; }
+calm
 ( source scripts/env86.sh cpu
-  python -m frc_vision_scout.batch run --matches $m --identity --identity-mode reader --from track --workers 1 --nas $X/empty_nas
-  for s in cal86 bar86 score86 agg86 launch86 reads86 views86; do python scripts/$s.py $m; done ) > $R/logs/post_$m.log 2>&1
-echo "done: tables in $R/tables, logs in $R/logs"
+  python -m frc_vision_scout.batch run --matches $m --identity --identity-mode reader --from track --workers 1 --nas $X/empty_nas &&
+  for s in cal86 bar86 score86 agg86 launch86 reads86 views86; do python scripts/$s.py $m || exit 1; done ) > $R/logs/post_$m.log 2>&1; rc=$?
+[ $rc = 0 ] || { echo "CPU stages or scoring failed (rc $rc): $R/logs/post_$m.log"; exit 1; }
+echo "done: tables in $R/tables (summary.json, launch_summary.json, reads_summary.json, calibration.csv, ...), logs in $R/logs"

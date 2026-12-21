@@ -6,7 +6,8 @@
 Three questions, each against the packages' own alliance-camera truth (views/, ends/ or alliance/ index):
 
 1. The view detector: of the robots truly visible in a view (visible pixels after graphics; bands 150-600, 600-2500,
-   2500+ pixels; under 150 pixels is not counted as findable), how many have a view detection at confidence >= 0.3
+   2500+ pixels; under 150 pixels is not counted as findable; only the frames the view pass looks at, every third),
+   how many have a view detection at confidence >= 0.3
    with IoU >= 0.5 on the truth visible box; and how many view detections sit on no robot at all (IoU < 0.1 with
    every truth box in that view).
 2. The view camera fit: every truth bumper point (0.10 m above the floor, where the robot truly shows in the view)
@@ -82,6 +83,12 @@ def one(m, od, tdir):
     else:
         res["pipeline_layout"] = cams_p.get("layout")
         dets = dets[(dets.frame >= 0) & (dets.frame < E)]
+        # the view pass looks at every third frame (views.VIEW_STEP): score only the frames it looked at
+        fr_all = np.unique(dets.frame.to_numpy())
+        step = int(np.gcd.reduce(np.diff(fr_all))) if len(fr_all) > 2 else 1
+        looked = np.zeros(E, bool)
+        looked[(int(fr_all.min()) % step if len(fr_all) else 0)::step] = True
+        res["view_pass_step_frames"] = step
         from frc_vision_scout import views as V
 
         for v, o in VT.items():
@@ -120,7 +127,7 @@ def one(m, od, tdir):
                 for s in L.SLOTS:
                     px = o["robots"][s]["px"]
                     for lo, hi, name in ((150, 600, "150-600 px"), (600, 2500, "600-2500 px"), (2500, 1e12, "2500+ px")):
-                        k = (px >= lo) & (px < hi)
+                        k = (px >= lo) & (px < hi) & looked
                         det_rows.append({"match": m, "view": v, "slot": s, "own_alliance_view": R[s]["alliance"] == v, "threshold": thr, "band": name,
                                          "robot_frames": int(k.sum()), "found": int((found[s] & k).sum())})
                 det_rows.append({"match": m, "view": v, "slot": "", "own_alliance_view": None, "threshold": thr, "band": "detections",
@@ -129,7 +136,7 @@ def one(m, od, tdir):
             if cp.get("ok"):
                 for s in L.SLOTS:
                     t = o["robots"][s]
-                    k = np.isfinite(t["uv"][:, 0]) & (t["px"] >= 600)
+                    k = np.isfinite(t["uv"][:, 0]) & (t["px"] >= 600) & looked
                     if not k.any():
                         continue
                     xy = V.to_field(cp, t["uv"][k], 0.10)
