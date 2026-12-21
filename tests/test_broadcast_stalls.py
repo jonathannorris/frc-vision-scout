@@ -134,6 +134,37 @@ def test_rewind_after_a_stuttering_picture_starts_where_the_clock_stood():
     assert abs(ck["teleop"]) <= 31, ck
 
 
+def test_short_rewind_after_a_long_hold_is_cut():
+    """2026oncmp2_qm46: the picture freezes 29 frames after the clock ticked to V, then replays from 6 frames before
+    that tick, so the higher reading shows for only 6 frames (under MIN_RUN_F) before V and V - 1. The frozen picture
+    and the replayed boxes confirm the rewind: cut exactly, and the held clock is not also listed as a pause."""
+    at = TS + 30 * 40 + 29
+    ov, det, ev, truth = build([(at, "rewind", 130, 35)])
+    V = float(ov.timer_s.iloc[at - 1])
+    assert (ov.timer_s.iloc[at + 130:at + 136] == V + 1).all() and ov.timer_s.iloc[at + 136] == V
+    r = ST.detect(ov, ev, FPS, det)
+    assert r["cuts"] == [list(truth[0])], (r["cuts"], truth)
+    assert [s["kind"] for s in r["stalls"]] == ["stall_rewind"], r["stalls"]
+    ck = ST.clock_check(ov, ev, FPS, r["cuts"])
+    assert abs(ck["teleop"]) <= 2, ck
+    # without the picture the short rise is not trusted
+    r0 = ST.detect(ov, ev, FPS, None)
+    assert not any(s.get("kind") == "stall_rewind" and s.get("applied") for s in r0["stalls"])
+    assert any("under" in n and "no detections" in n for n in r0["notes"])
+
+
+def test_short_rise_after_a_field_stop_is_not_cut():
+    # the clock holds for 10 s with a moving picture and reads one higher for 6 frames near the end of the hold (a
+    # misread), then V again and V - 1: no frozen picture, so neither a rewind nor a pause
+    ov, det, ev, _ = build([(3000, "stop", 300, 0)])
+    V = ov.timer_s.iloc[3100]
+    ov.loc[3270:3275, "timer_s"] = V + 1
+    assert ST.find_rewinds(ov.frame, ov.timer_s, ev["teleop_start"], ev["match_end"], FPS)[0]["short_rise"]
+    r = ST.detect(ov, ev, FPS, det)
+    assert r["cuts"] == [], r
+    assert any("does not show a rewind" in n for n in r["notes"]), r["notes"]
+
+
 def test_rewind_found_from_the_clock_alone():
     ov, det, ev, truth = build([(2000, "rewind", 200, 100)])
     r = ST.detect(ov, ev, FPS, None)

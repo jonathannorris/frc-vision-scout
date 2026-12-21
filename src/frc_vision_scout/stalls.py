@@ -28,7 +28,10 @@ MIN_RUN_F frames are misreads. Two kinds of stall are cut:
      frame whose boxes no longer match the replay's o frames later (median over SPLIT_RUN frames over SPLIT_PX, or
      three times the distance on the live frames before). o is refined to the offset in o +- REFINE_F at which the replayed
      frames' boxes best match the frames shown o earlier. Without detections, s = max(r - o, the first frame after
-     the score bar's last change before r).
+     the score bar's last change before r). A rise whose higher reading shows for only NOISE_F to MIN_RUN_F - 1
+     frames (the picture went back less than a second before V's tick) counts only after V held 1 s + HOLD_MIN_S or
+     longer, with detections showing a frozen picture of HOLD_MIN_S or more before r and the replayed frames clearly
+     matching the frames o earlier (2026oncmp2_qm46); otherwise it is a misread and the held clock is handled as B.
   B. stall_pause. A steady reading V that began with a tick (the reading before was V + 1) holds 1 s + HOLD_MIN_S or
      longer and is followed by V - 1 (no rewind): the clock's delay D = (tick of V - 1) - (tick of V) - 1 s. Only
      with a frozen picture: the longest unmoved stretch [s, r) inside the held reading must be at least D - HOLD_SLACK_S
@@ -291,8 +294,18 @@ def find_rewinds(frames, timer, lo: int, hi: int, fps: float) -> list[dict]:
         j = i + 1
         while j < len(rs) and rs[j][3] < MIN_RUN_F:
             j += 1
+        short = False
         if j >= len(rs) or rs[j][0] < V + REWIND_MIN_S:
-            continue
+            # a short rise after a long hold: the picture went back less than a second before V's tick, so the
+            # higher reading shows for fewer than MIN_RUN_F frames (2026oncmp2_qm46: 106 held 5.3 s, 107 for 6
+            # frames, then 106 and 105 a second apart). Kept only as a candidate: detect() cuts it only when the
+            # picture was frozen and the replayed frames match the frames shown o earlier.
+            k = i + 1
+            while k < len(rs) and rs[k][3] < NOISE_F:
+                k += 1
+            if k >= len(rs) or rs[k][0] < V + REWIND_MIN_S or b - a < (1 + HOLD_MIN_S) * fps:
+                continue
+            short = True
         r = b   # the first frame after the frozen clock's last reading
         # the countdown after r: values W, W-1, ..., V (short readings skipped)
         seq = [x for x in rs[i + 1:] if x[3] >= NOISE_F]
@@ -336,7 +349,8 @@ def find_rewinds(frames, timer, lo: int, hi: int, fps: float) -> list[dict]:
         if offs.max() - offs.min() > TICK_SPREAD_F or not 0 < np.median(offs) <= max_f:
             continue
         out.append({"r": int(r), "V": V, "W": W, "stuck_from": int(a), "o_clock": int(round(float(np.median(offs)))),
-                    "ticks": ticks, "spread": int(offs.max() - offs.min()), "next_tick": next_tick})
+                    "ticks": ticks, "spread": int(offs.max() - offs.min()), "next_tick": next_tick,
+                    "short_rise": short})
     return out
 
 
@@ -532,6 +546,7 @@ def detect(ov, events: dict, fps: float, det=None) -> dict:
     periods = [("auto", int(ev["match_start"]), int(ev["auto_end"])),
                ("teleop", int(ev["teleop_start"]), int(ev["match_end"]))]
     for name, lo, hi in periods:
+        short_cuts: list = []   # (first frame of V, r) of the short-rise rewinds cut: their held clock is not a pause
         for rw in find_rewinds(fr, tm, max(0, lo), hi, fps):
             r, o = rw["r"], rw["o_clock"]
             lo_s = max(rw["stuck_from"] + 1, r - o)
@@ -546,6 +561,15 @@ def detect(ov, events: dict, fps: float, det=None) -> dict:
                 pic = {"source": "detections.csv", "frozen_from": int(s), "frozen_frames": int(r - s),
                        "offset_refined": ref}
                 how = "clock rewind; freeze start and offset from the field camera's detections"
+                if rw.get("short_rise") and not (r - s >= HOLD_MIN_S * fps and ref.get("used")):
+                    out["notes"].append(f"clock rose to {rw['W']:g} for under {MIN_RUN_F} frames at {r} after "
+                                        f"holding {rw['V']:g}: the picture does not show a rewind (frozen {r - s} "
+                                        "frames, replay match not clear), not cut")
+                    continue
+            elif rw.get("short_rise"):
+                out["notes"].append(f"clock rose to {rw['W']:g} for under {MIN_RUN_F} frames at {r} and no "
+                                    "detections to check the picture: not cut")
+                continue
             else:
                 lc = bar_last_change(fr, cols, r)
                 s = max(lo_s, (lc + 1) if lc is not None else lo_s)
@@ -567,6 +591,9 @@ def detect(ov, events: dict, fps: float, det=None) -> dict:
                 pic["frozen_from"] = int(s)
                 pic["moved_from_clock"] = f"the clock stood still before the picture did: the freeze starts {how_s}"
             e = s + o
+            if rw.get("short_rise"):
+                how += "; the resumed (higher) reading shows for under MIN_RUN_F frames, confirmed by the picture"
+                short_cuts.append((rw["stuck_from"], r))
             st = {"kind": "stall_rewind", "period": name, "first_frame": int(s), "end_frame": int(e),
                   "frames": int(e - s), "seconds": round((e - s) / fps, 2),
                   "frozen": [int(s), int(r)], "rewind_frame": int(r), "offset_frames": int(o),
@@ -587,6 +614,8 @@ def detect(ov, events: dict, fps: float, det=None) -> dict:
             out["stalls"].append(st)
             out["cuts"].append([int(s), int(e)])
         for hd in find_holds(fr, tm, max(0, lo), hi, fps):
+            if any(a0 <= hd["tick"] < r0 for a0, r0 in short_cuts):
+                continue
             D = hd["delay"]
             base = {"kind": "stall_pause" if hd["next"] == hd["V"] - 1 else "freeze_skip", "period": name,
                     "clock": {"held_value": hd["V"], "next_value": hd["next"], "held_from": hd["tick"],

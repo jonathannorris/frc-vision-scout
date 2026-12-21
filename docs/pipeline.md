@@ -220,7 +220,9 @@ Those frames are not match time. `stalls.py` finds them from the score bar's clo
 value too long and then counts on) and the field camera's detections (a frozen picture gives the same boxes frame
 after frame), and cuts `[s, e)`: frame `s - 1` and frame `e` show consecutive moments of the match. When the picture
 still moves a little after the clock has stopped (it stutters before it stands still), the cut starts where the
-replayed clock shows the live clock would have ticked on, not where the picture stood still. In every stage
+replayed clock shows the live clock would have ticked on, not where the picture stood still. When the picture
+goes back less than a second before a tick, the higher clock reading shows for only a few frames; that counts as
+a rewind only after a long hold, with a frozen picture and replayed boxes that clearly match (2026oncmp2_qm46). In every stage
 the cut frames are left out of match time: the tracker links, stitches and smooths on match frames (the frames on
 either side of a cut are consecutive), launches in a cut are dropped, fuel runs on match frames, and robot distance,
 speeds, zone seconds, seen shares, identity seconds, shooting seconds, period lengths and hub-active shares count only
