@@ -211,6 +211,23 @@ below finds that a team did not play:
    colour-histogram appearance cost (`track_appearance.py`) and the team reads as hard constraints.
 4. A Kalman filter and smoother in field metres fills gaps; frames with no assigned detection are `coasted`.
 
+### Broadcast stalls (`FRC_STALL_CUT`, on by default since 21 Dec 2026)
+
+Some broadcasts freeze inside a match and then play on from a moment a few seconds before the one they froze on
+(experiment 85: 27 of the 78 Waterloo matches, qm32-qm44 and the playoffs from sf3m1, about 20 s of extra video per
+match; also matches of oncmp1, oncmp2, onham, onsca, onwel and onwin). Others freeze and resume where they stopped.
+Those frames are not match time. `stalls.py` finds them from the score bar's clock (it goes up again, or holds one
+value too long and then counts on) and the field camera's detections (a frozen picture gives the same boxes frame
+after frame), and cuts `[s, e)`: frame `s - 1` and frame `e` show consecutive moments of the match. In every stage
+the cut frames are left out of match time: the tracker links, stitches and smooths on match frames (the frames on
+either side of a cut are consecutive), launches in a cut are dropped, fuel runs on match frames, and robot distance,
+speeds, zone seconds, seen shares, identity seconds, shooting seconds, period lengths and hub-active shares count only
+match frames. Frame numbers stay video frames everywhere (the page seeks the video by frame); every per-frame file
+and field holds the frame before the cut inside it (`tracks.csv` keeps six rows per video frame). `meta.json` gets
+`broadcast_stalls` (the stalls, how they were found, `cuts`) and `match_window.cuts` / `match_s`.
+`uv run python -m frc_vision_scout.stalls survey --root data/out --csv stalls.csv` lists them read only.
+`FRC_STALL_CUT=0` turns the rule off (every stage as before).
+
 ### Stitching solve (`FRC_MILP_FAST`)
 
 Step 3 first solves the integer program's LP relaxation, with robots of one alliance that have no read and the same
