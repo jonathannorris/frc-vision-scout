@@ -785,9 +785,10 @@ Einstein), simulated against the real match. Checked by Claude,
 not by a person: frame count of each video against its truth file, checksums against each package's own list,
 one stills sheet and one frame of a 20 s clip per match looked at. Known weak points: sparse or repeating crowds,
 plain backgrounds in some alliance camera pictures, several robot pairs that look alike, the provincials final's
-winner reversed, no climbs at Einstein. A render fault found after upload by the main session's scan: every ball on the floor
-is drawn black in the field picture of Georgian qualification 46 for frames 3564 to 3575 and of McMaster
-qualification 47 for frames 3990 to 3994 and 4882 to 4894 (30 frames; the truth is not affected).
+winner reversed, no climbs at Einstein. A render fault found after upload: every ball on the floor
+is drawn black in the field picture of Georgian qualification 46 for frames 3564 to 3575, of McMaster
+qualification 47 for frames 3990 to 3994 and 4882 to 4894, and of Windsor qualification 61 for frames 4458 and 4459
+(32 frames in three matches; the truth is not affected; none in the other nine by a scan of every frame).
 
 | Date | Event | Match | Frames | Simulated score | Real score | Size | File | MB |
 |---|---|---|---|---|---|---|---|---|

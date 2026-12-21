@@ -1596,6 +1596,94 @@ rented render with it starts with a short checked clip.
 One open fault: on the rebuilt Championship scene a thin strip of background along the far rail is brighter on some
 frames; cause unknown; no robot pixel involved.
 
+### Twelve events in one night: per-event robots, layouts and venues (20 to 21 December)
+
+The owner asked for one whole simulated match for each Ontario district event, the two Ontario provincials events and
+two Houston events, each with that event's real screen layout and six robots modelled on that event's real robots,
+as ground-truth matches to test models against. Three Codex agents (model `gpt-6.3-astra`) worked one rented
+RTX 4090 each from 22:30 on 20 December to about 07:45 on 21 December, four matches an agent, in the new look of
+19 and 20 December. All twelve finished and were packaged. Rented-card cost of the night: about $15.15 of Vast credit.
+
+| Match | Event | Frames | Simulated score | Real score |
+|---|---|---:|---|---|
+| `2026onham_qm47` | McMaster | 5,000 | 378–391 | 423–458 |
+| `2026onnob_qm2` | North Bay | 4,928 | 213–231 | 221–278 |
+| `2026ontor_qm48` | Humber | 4,938 | 302–246 | 281–220 |
+| `2026onosh_qm55` | Durham | 4,932 | 231–253 | 205–242 |
+| `2026onwat_qm10` | Waterloo | 4,933 | 103–406 | 117–439 |
+| `2026onwin_qm61` | Windsor | 4,688 | 156–427 | 158–496 (at the broadcast's cut, 9 s left) |
+| `2026onbar_qm46` | Georgian | 4,937 | 405–144 | 381–133 |
+| `2026onwel_qm7` | Niagara | 4,944 | 215–280 | 218–276 |
+| `2026oncmp1_qm60` | Ontario provincials, Science division | 4,922 | 300–599 | 286–671 |
+| `2026oncmp_f1m1` | Ontario provincials, Final 1 | 4,923 | 553–562 | 645–609 (winner reversed) |
+| `2026dal_qm45` | Houston, Daly division | 4,984 | 377–275 | 387–280 |
+| `2026cmptx_sf5m1` | Houston, Einstein semifinal 5 | 4,989 | 633–602 fuel | 672–589 at the last live display |
+
+Red first. Card time 54 to 94 minutes a match. The packages (one zip a match: `broadcast.mp4`, the clean field
+picture `frames.mp4`, `truth.json`, `positions_truth.json`, `scoring_truth.json`, robot masks for every frame of
+all three cameras, matcher crops, a guide and checksums) are private and listed with sizes, checksums and cautions
+in `data/work/synth_20261212/events13_20261220/PACKAGES.md`; the whole videos are in `VIDEOS.md`. The agents'
+reports (how each robot was modelled, how fast each shoots, every check) are `a1/`, `a2/`, `a3/REPORT.md` beside it.
+
+**What is new in the code** (merged into one code base on 21 December, commit `a6b5ab1`):
+
+- `robot_profiles_<event>.json` (78 profiles of 67 teams with the reference match's) and `event_looks_<event>.json`
+  (camera fits, venue, seating, fuel pen, hub returns) for each of the twelve events. Eight teams are modelled at
+  more than one event, each appearance on its own: 865 (3), 2056 (4), 1334, 2935, 4678, 7480, 7558, 10611 (2 each).
+- District venues (`district_gym.py`), the district score bar (`district_bar.py`), new robot mechanisms
+  (`district_kit.py`, `preload_rack.py`, `modular_rack.py`, `modular_launcher.py`), exact flight truth
+  (`precise_flights.py`).
+- Truth for the two alliance cameras, in three formats because each agent made its own: `view_truth.py`
+  (`views/` in the package: McMaster, North Bay, Humber, Durham), `district_alliance_truth.py` (`ends/`: Waterloo,
+  Windsor, Georgian, Niagara) and `alliance_truth.py` (`alliance/`: both provincials events and both Houston events).
+  `training_archive.py` packages each (`--views`, `--alliance-masks`, `--alliance`). Each package's own index file
+  gives the layout; they were not renamed to one form.
+- `baku_render.js`, `vast/probe.js` and `vast/ray_probe.js` are wrapped in `return (async () => { ... })();` so
+  `node --check` can read them. A wrapped script returns its result as before (checked by Claude with a two-line
+  script on the home PC's Baku 0.7.2).
+- `replay_2026.py` with `replay_sources/` recovers the exact script text an overnight job recorded, for rebuilding
+  one of the twelve to the byte. New work uses the live script.
+
+**Proof that one code base still makes all twelve** (the merge agent's, repeated in part by Claude): the reference job
+of `2026oncmp2_qm75` rebuilt to 47 of 47 identical files; the twelve match jobs to 590 of 602 identical files, the
+other twelve differing only in the build time recorded in `look.json`; the truth of three packages (Durham, Georgian,
+Daly) re-made to 61,327 of 61,327 identical zip members; 78 Python files compile, the JavaScript passes
+`node --check`. Claude read all 20 checksum lists (62,128 of 62,140 pairs equal, the twelve `look.json`), compiled
+the files again, and rebuilt Georgian itself: 50 of 51 files identical, `look.json` differing only in `elapsed_s`.
+Not tested by the merge: a fresh render with the merged script (the first is the black-ball re-render below).
+
+**Checked on the packages**: by the agents, every score-bar reading, positions and masks, launches against fuel
+totals; by Claude, eight packages (zip test, frame counts of both videos against truth and masks, checksums) and a
+frame of each match's clip; by the main session, all twelve (checksums, counts with no off-by-one, masks against
+`visible_px` and `box_visible` on 23,766 robot-frames, 0 mismatches). The real match window could not be checked for
+Durham, Daly and Einstein. No person has reviewed them.
+
+**Known faults and limits.** Every ball on the floor is drawn black in the field picture for 32 frames in three
+matches (Georgian 3564 to 3575, McMaster 3990 to 3994 and 4882 to 4894, Windsor 4458 and 4459); the truth is not
+affected; found by a scan of every frame of all twelve field videos on the home PC, which found none in the other
+nine; a re-render is in progress. Single black balls were not scanned for. The provincials final's winner is
+reversed. No climbs at Einstein. Crowds are sparse or repeat. Look-alike tests against real crops are weak for
+several robots (the agents' own numbers: 62% of 1,536 crops for agent 1's 24 models, 484 of 864 for agent 2's,
+24 of 71 at Einstein). Provincials Science and Final 1 share teams with the reference match, so they belong on the
+test side of a mixed split; keep every frame of a match in one split.
+
+**Building a match for another event** (the merge agent's recipe, checked against its rebuild runner):
+
+1. Write `robot_profiles_<event>.json` (keyed by team) and `event_looks_<event>.json` (keyed by event: field and
+   alliance camera fits, materials, seating, venue detail, fuel pen, hub returns). Exported tracks, calibration,
+   headings, cues, corrections, art and score-bar marks stay private.
+2. `build_job.py --match … --dashboard … --camera-from … --calibration … --clip START:STOP --art … --cad … --out …
+   --hopper-profiles <robots> --fuel-pen <event file> --hub-returns <event file>` with `--shots scripted --fuel-floor
+   field --venue auto --guide-crossings --intake-fuel --aimed-fuel --reach-intakes --p-collect .94 --team-shooters
+   --rolling-start`, plus `--headings-file`, `--driver-cues`, `--outpost-cues`, `--position-marks` as the match has
+   them (`--sim-targets`, `--sync-wall-clock`, `--precise-flight-truth` are optional).
+3. `apply_look.py --job <physics> --out <look> --all-vertices --profiles <robots> --event <event> --settings <event
+   file> --dashboard … --venue-detail arena` (`--keep-field-camera` keeps the physics calibration), then
+   `render_prep.py --job <look> --out <job> --thin-flight --merge-rigid --border 67` and `shooter_check.py`.
+4. Choose the alliance-camera truth format before rendering (`view_ids`, `view_percentage` 100), render as in the
+   20 December recipe, finish strictly, then `truth_check.py --labels`, the matching camera exporter,
+   `truth_pack.py --precise`, `matcher_crops.py --rate 2` and `training_archive.py` with the matching option.
+
 ### The recorded data drawn on a real match video (14 December)
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the provincial

@@ -167,6 +167,19 @@ private run notes (not in the repo): `data/work/synth_20261212/codex_realism_202
 - **Not yet done:** the merged render script (realism and cost changes together) has not rendered a frame. Start the
   next rented render with a short clip and check labels, truth, the timer and both hub lights before the whole match.
 
+### A match of another event (21 December 2026)
+
+Twelve events were made in one night with per-event files: `robot_profiles_<event>.json` (six robots modelled on
+that event's real robots) and `event_looks_<event>.json` (camera fits, venue, seating, fuel pen, hub returns). For a
+new event write both, then follow "Building a match for another event" in `experiments/synthetic/README.md` (the
+section "Twelve events in one night"): `build_job.py` with `--hopper-profiles`, `--fuel-pen`, `--hub-returns`,
+`apply_look.py --profiles … --event … --settings …`, `render_prep.py --thin-flight --merge-rigid --border 67`. Pick
+the alliance-camera truth exporter before rendering (`view_truth.py`, `district_alliance_truth.py` or
+`alliance_truth.py`; `training_archive.py --views | --alliance-masks | --alliance`). To rebuild one of the twelve to
+the byte, run `replay_2026.py --job <job>` in place of copying the render script. After any whole-match render, scan
+every frame of the field video for black floor balls (a short run of frames with every floor ball black was found
+in three of the twelve; `vis_tick` does not rule it out).
+
 ## 5. Copy the pictures to the NAS, check, destroy
 
 ```bash
