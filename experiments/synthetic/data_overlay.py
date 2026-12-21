@@ -41,7 +41,9 @@ visual matcher" without --side-a / --side-b), and on the right frame, period and
 robot-seconds, so far and (in brackets) of the whole match: named differently, each side's position only it has, and
 named on one side, unknown on the other, each way; with --truth-a / --truth-b each side's wrong by truth; on its right,
 where room is left, the --differences stretches active now in short form ("#3 B 610 | V 854: Claude check: B right"),
-else the robots with no position on either side, cut to fit. No label is put on the strip. The marks on the robots
+else the robots with no position on either side, cut to fit. No label is put on the strip. Where the export lists
+broadcast stalls (meta.broadcast_stalls.cuts, experiment 85) the strip says "broadcast stall, not match time" during
+one, the match time stands still through it and leaves it out afterwards, and the running totals do not count it. The marks on the robots
 are the same either way. --legend draws the full panel as before under the field view instead (the legend with
 sample labels, now taken from this match's own teams, the counts, the stretches with the Claude agent's judgement
 and note); the simulated caption top left (--simulated) is drawn in both.
@@ -313,6 +315,9 @@ class Match:
                              for s in SLOTS}
         self.ev = self.meta.get("events", {})
         self.id = self.meta.get("id", folder.name)
+        # broadcast stalls (experiment 85): stretches [first frame, end frame) where the broadcast froze or replayed, cut
+        # from match time by the pipeline; the export holds the frame before the cut all the way through it
+        self.cuts = sorted((int(c[0]), int(c[1])) for c in (self.meta.get("broadcast_stalls") or {}).get("cuts") or [])
         self.unseen_after = int(round(UNSEEN_S * self.fps))
         self.coast = {s: self._coast_runs(s) for s in SLOTS} if hide_unseen else None   # slot -> (place, gap length)
         self.act = {s: self._activity(s) for s in SLOTS}
@@ -514,6 +519,19 @@ class Match:
         if vb:                                    # seen only in an alliance camera: seen, its box in that picture
             out.update(box=list(vb[1]), seen=True, view=vb[0])
         return out
+
+    def when(self, frame) -> str:
+        """The strip's "frame N · period · match time". Inside a broadcast stall it says so and the time stands still;
+        after one, the time leaves the cut frames out, so it stays the match clock. No cuts: as before."""
+        f = frame
+        for c0, c1 in self.cuts:
+            if c0 <= frame < c1:
+                t = (c0 - self.ev.get("match_start", 0) - sum(b - a for a, b in self.cuts if b <= c0)) / self.fps
+                return f"frame {frame} · broadcast stall, not match time" + (f" · {t:.1f} s" if 0 <= t else "")
+            if c1 <= frame:
+                f -= c1 - c0
+        t = (f - self.ev.get("match_start", 0)) / self.fps
+        return f"frame {frame} · {self.period(frame)}" + (f" · {t:.1f} s" if 0 <= t else "")
 
     def period(self, frame):
         e = self.ev
@@ -792,7 +810,7 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
             d.text((x + 15, 65 + dy), word, font=F["fine"], fill=(215, 220, 228, 255))
             x += 15 + d.textlength(word, font=F["fine"]) + 14
     d.text((14, 10), f"Vision Scout data · {m.id}", font=F["cell"], fill=(255, 255, 255, 255))
-    d.text((14, 30), f"frame {frame} · {m.period(frame)}" + (f" · {t:.1f} s" if 0 <= t else ""), font=F["fine"],
+    d.text((14, 30), m.when(frame), font=F["fine"],
            fill=(215, 220, 228, 255))
     d.text((14, 47), "solid box seen · dashed estimated · dot tracked point", font=F["fine"], fill=(160, 168, 180, 255))
 
@@ -892,6 +910,9 @@ class Compare:
                 only_n[0, f - lo] += len(pb) - len(used_b)
                 only_n[1, f - lo] += len(pv) - len(used_v)
             self.rows[f] = out
+        for c0, c1 in sorted(set(b.cuts) | set(v.cuts)):     # a broadcast stall on either side is not match time: the
+            i0, i1 = max(0, c0 - lo), max(0, min(hi, c1) - lo)   # marks are still drawn there, the totals leave it out
+            diff_n[i0:i1] = 0; only_n[:, i0:i1] = 0; half_n[:, i0:i1] = 0
         self.diff_cum = np.cumsum(diff_n)
         self.only_cum = np.cumsum(only_n, axis=1)
         self.half_cum = np.cumsum(half_n, axis=1)
@@ -1248,7 +1269,7 @@ def draw_slim_strip(d, C: Compare, frame: int, F: dict) -> None:
     x, xr = x0 + 10, x1 - 10
     head = f"SIMULATED {C.simulated} (run as {b.id})" if C.simulated else b.id
     t = (frame - b.ev.get("match_start", 0)) / C.fps
-    right = f"frame {frame} · {b.period(frame)}" + (f" · {t:.1f} s" if 0 <= t else "")
+    right = b.when(frame)
     rw = d.textlength(right, font=F["slim"])
     d.text((xr, y0 + 6), right, font=F["slim"], fill=(215, 220, 228, 255), anchor="ra")
     d.text((x, y0 + 4), fit_text(d, f"{head} · {la} = {pa} · {lb} = {pb}", F["slim_b"], xr - x - rw - 24),
@@ -1345,7 +1366,7 @@ def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
     else:
         d.text((x, y), f"{head} · names from the bumper-number reader (B) and the visual matcher (V)", font=F["cell_b"],
                fill=(255, 255, 255, 255))
-    d.text((x0 + pw - 10, y + 2), f"frame {frame} · {b.period(frame)}" + (f" · {t:.1f} s" if 0 <= t else ""),
+    d.text((x0 + pw - 10, y + 2), b.when(frame),
            font=F["cell"], fill=(215, 220, 228, 255), anchor="ra")
     y += 26
     # legend: what each label means
