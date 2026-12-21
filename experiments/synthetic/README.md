@@ -1667,7 +1667,7 @@ sequence field colour pass and `finish.py --steady-robots`. The ten Ontario matc
 pictures had been deleted after the first finish, so each new `broadcast.mp4` reuses those windows from the first
 video (a second encode, 43.4 to 46.6 dB by the agent's measure) through `finish.py --reuse-broadcast`. Keep the
 raw end-view colour if a match may need its field redone. Daly and Einstein use the screen layout, which the
-steadying filter first refused; the agent added a window-safe path for it. Einstein is delivered, Daly not yet.
+steadying filter first refused; the agent added a window-safe path for it. Both are delivered.
 
 **Known faults and limits.** In the first versions every ball on the floor was drawn black in the field picture for
 32 frames in three matches (Georgian 3564 to 3575, McMaster 3990 to 3994 and 4882 to 4894, Windsor 4458 and 4459);

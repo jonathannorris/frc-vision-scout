@@ -845,8 +845,10 @@ windows a match, mean luma step out of 255): 0.96 to 1.69 before, 0.50 to 1.17 a
 match. Einstein followed that evening, rendered in two parts on the two machines (frames 0 to 1299 and 1300 to 4988) with
 no black balls found by the guard; the same checks by Claude are clean (29,934 robot-frames, 0 mismatches, 0 bad
 checksums; largest yellow drop 16% at the start of the match; still-robot change 1.70 before, 1.06 after), and the
-four frames across the join show no jump. Daly is still the first version. The earlier videos stay on the bucket
-(second table after this one).
+four frames across the join show no jump. Daly was the last (delivered 18:47): 29,904 robot-frames, 0
+mismatches, 0 bad checksums, no black balls, largest yellow drop 7%. Its still-robot change fell least, 3.91 to 3.32,
+because its camera grain moves every pixel, bare carpet included. The earlier videos stay on the bucket (second table
+after this one).
 
 | Date | Event | Match | Frames | Simulated score | Real score | Size | File | MB | Real match |
 |---|---|---|---|---|---|---|---|---|---|
@@ -860,7 +862,7 @@ four frames across the join show no jump. Daly is still the first version. The e
 | 21 Dec | Niagara | Qualification 7 | 4,944 | 215–280 | 218–276 | 1920 x 1080 | [sim_2026onwel_qm7_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_s16_1080p.mp4) | 45.4 | [YouTube](https://www.youtube.com/watch?v=SZdBvGmeDbU) |
 | 21 Dec | Ontario provincials, Science division | Qualification 60 | 4,922 | 305–599 | 286–671 | 1920 x 1080 | [sim_2026oncmp1_qm60_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_s16_1080p.mp4) | 76.1 | [YouTube](https://www.youtube.com/watch?v=LZoTg5gRqk0) |
 | 21 Dec | Ontario provincials, finals | Final 1 | 4,923 | 553–572 | 645–609 | 1920 x 1080 | [sim_2026oncmp_f1m1_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_s16_1080p.mp4) | 76.6 | [YouTube](https://www.youtube.com/watch?v=K2fXTipwTaA) |
-| 21 Dec | FRC Championship, Daly division | Qualification 45 | 4,984 | 382–290 | 387–280 | 1920 x 1080 | [sim_2026dal_qm45_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_1080p.mp4) | 242.5 | [YouTube](https://www.youtube.com/watch?v=ql98G-RPj8U) |
+| 21 Dec | FRC Championship, Daly division | Qualification 45 | 4,984 | 382–290 | 387–280 | 1920 x 1080 | [sim_2026dal_qm45_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_s16_1080p.mp4) | 228.4 | [YouTube](https://www.youtube.com/watch?v=ql98G-RPj8U) |
 | 21 Dec | FRC Championship, Einstein | Semifinal 5 | 4,989 | 643–607 | 672–589 (last live display) | 1920 x 1080 | [sim_2026cmptx_sf5m1_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_s16_1080p.mp4) | 286.5 | [YouTube](https://www.youtube.com/watch?v=69eTAwJfLGY) |
 
 First versions of three events13 matches, replaced on 21 December by the corrected `_r2` videos (floor balls black for
@@ -906,7 +908,7 @@ were cut (both sides count the stalled picture as match time):
 | 21 Dec | Ontario district, University of Waterloo | Final 3 | Field view only against alliance cameras | 0.0 | 5.7 | 3.7 | 0.0 | 0.0 | 0.0 | 1920 x 1080 | [overlay_2026onwat_f1m3_viewscompare_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026onwat_f1m3_viewscompare_v2_1080p.mp4) | 88.0 |
 
 The tracker's data drawn on the ten Ontario `_s16` videos and Einstein's (21 December evening, the owner's request),
-linked from the match cards on the simulated video page. Daly's follows when its re-render is done. Data: experiment 87's exports (`s16_exports/`, the pipeline as installed at
+linked from the match cards on the simulated video page. Daly's follows when the tracker has run on its new video. Data: experiment 87's exports (`s16_exports/`, the pipeline as installed at
 main `50a8845`; names from the bumper reader alone, no photo library, no visual matcher). Drawn on the home PC by
 `pc/overlay_s16_sim.sh` (`data_overlay.py --launches`, HEVC). The naming figures are shares of the robot-seconds the
 tracker showed, scored against the exact truth by the main session (`tables/oldnew.csv`, `oldnew_einstein.csv`), not
@@ -946,6 +948,7 @@ picture with 8 samples and no steadying filter):
 | 21 Dec | Ontario provincials, Science division | Qualification 60 | 4,922 | 305–599 | 286–671 | 1920 x 1080 | [sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4) | 79.1 | [YouTube](https://www.youtube.com/watch?v=LZoTg5gRqk0) |
 | 21 Dec | Ontario provincials, finals | Final 1 | 4,923 | 553–572 | 645–609 | 1920 x 1080 | [sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4) | 79.4 | [YouTube](https://www.youtube.com/watch?v=K2fXTipwTaA) |
 | 21 Dec | FRC Championship, Einstein | Semifinal 5 | 4,989 | 643–607 | 672–589 (last live display) | 1920 x 1080 | [sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4) | 300.5 | [YouTube](https://www.youtube.com/watch?v=69eTAwJfLGY) |
+| 21 Dec | FRC Championship, Daly division | Qualification 45 | 4,984 | 382–290 | 387–280 | 1920 x 1080 | [sim_2026dal_qm45_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_1080p.mp4) | 242.5 | [YouTube](https://www.youtube.com/watch?v=ql98G-RPj8U) |
 
 Replaced late on 21 December by the redraws above: the first stall-cut plain overlay of provincials qualification
 46 (its first stall was not cut), and the comparison videos of the five provincials matches with stalls, drawn
