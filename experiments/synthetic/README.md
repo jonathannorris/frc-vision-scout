@@ -2098,6 +2098,86 @@ Nothing had to be redrawn.
 - How the videos play on a phone over mobile data (150+ MB each).
 - Box sizes and speeds on the visual side, which are not drawn.
 
+### Field view only against the alliance-camera tracker, drawn on the match video (20 December)
+
+The main session's experiment 81 left two complete site exports of team 610's 14 provincial-championship matches,
+with the same frame ranges: the tracker on the field picture only (`staged_field_only/<match>/`), and a trial build
+that also uses the two alliance camera pictures under the field plus an appearance check (`staged_looks/<match>/`;
+not installed on the site). The comparison mode got named sides so it can draw this pair: `--data` the
+alliance-camera export (side A, its geometry drawn, camera boxes included), `--compare` the field-only one (side F).
+
+**What changed in `data_overlay.py`.**
+
+| Flag | What |
+|---|---|
+| `--side-a "<letter>,<phrase>"`, `--side-b "<letter>,<phrase>"` | Name the `--data` and `--compare` sides. Every B / V becomes the letter (`A 610 \| F 854`, `A only`, the light `F 854`, `A unknown \| F 854`, truth chips); the phrases go in the panel's header and legend and in a caption top left |
+
+- The pairing is unchanged (per frame and alliance on field position, 0.75 m), so "A only" also covers a robot that
+  F has lost and one that the two put more than 0.75 m apart; the same team can be "A only" and "F only" at once.
+- The legend takes two lines in this mode, with an entry for the light robot only F has.
+- The counts line gives robot-seconds so far and, in brackets, of the whole match: named differently, A only, F only,
+  A named F unknown, F named A unknown (`Compare.only_seconds`, `Compare.half_seconds`). A pair unknown on both sides
+  is not counted.
+- "No position" lists both sides, on the right of the alliance-camera key line.
+- Without `--differences` the stretch parts and the "Claude check" note are left out.
+- The caption, 26 px bold, sits left of the Ontario title bar. No label is put on the panel or the caption.
+- The panel covers rows 546 to 706, the top of the alliance camera pictures. Camera boxes in these 14 exports start
+  at row 782 or lower, so none is covered.
+- Without the two options nothing changes. The code before and after drew 4 comparison stills of experiment 56
+  (qualification 53 frames 2600 and 3250, Daly qualification 81 frames 2603 and 5040, stretches active, 60 fps
+  frame step) and one plain still (`--launches --table`): all 5 had the same md5, checked by Claude on the PC after
+  the last change.
+
+**The batch.** `pc/overlay_views_batch.sh` on the home PC, in `~/frc-synth/overlay_views/`, as a
+`systemd-run --user` unit under `nice -n 19 taskset -c 12-15` (processor only, no lock folder, one match at a time),
+20:01 to 20:19 on 20 December. 64 to 79 s a match. HEVC (libx265 superfast CRF 26, the default), 1080p, the
+broadcast's sound. Each video went to the NAS (`FRC Match Tracker Data/overlay_views_compare_20261220/
+viewscompare_<match>_1080p.mp4`), md5 compared, then removed from the PC. On the share bucket as
+`overlay_<match>_viewscompare_1080p.mp4`, in `VIDEOS.md` and on the overlay page (`viewscompare:start` / `:end`).
+
+**Checked by Claude.**
+
+- ffprobe on all 14: HEVC tagged hvc1, 1920 x 1080, 30 fps, sound present (AAC; Opus for qualification 96, whose
+  source is WebM). The frame count equals the source video's own packet count (`ffprobe -count_packets`) on every
+  match (5,719 to 6,535), and the duration is within 0.08 s of the source.
+- Each upload: the address answered 404 before, and a HEAD request answered 200 with the file's byte length after.
+- 8 frames pulled from 4 finished videos (qualification 13: 1500, 3900; qualification 75: 3205, 4500; qualification 96:
+  2690, 5190; playoff 4: 930, 2537), looked at: each lands on its export frame (the panel's frame number and the
+  broadcast clock agree with the stills of stage 1), labels sit at their robots, the panel's text reads cleanly.
+- 14 stills before the batch (qualifications 13, 75, 96 and playoff 4), chosen where the sides differ.
+
+**Robot-seconds over each whole match** (from the Compare rows, the same counts as the video's panel):
+
+| Match | Named differently | A only | A only in a camera | F only | A named F unknown | F named A unknown | Both unknown | MB |
+|---|---|---|---|---|---|---|---|---|
+| Qualification 8 | 0.0 | 5.6 | 1.8 | 0.0 | 0.0 | 0.0 | 19.3 | 76.8 |
+| Qualification 13 | 0.0 | 20.7 | 12.7 | 6.0 | 11.1 | 0.7 | 68.4 | 71.8 |
+| Qualification 29 | 0.0 | 6.3 | 1.4 | 2.1 | 0.1 | 1.5 | 47.7 | 76.2 |
+| Qualification 41 | 0.0 | 18.8 | 14.9 | 0.3 | 2.4 | 0.1 | 53.2 | 73.1 |
+| Qualification 46 | 0.0 | 12.7 | 7.8 | 1.1 | 0.8 | 0.4 | 69.5 | 80.0 |
+| Qualification 53 | 0.0 | 12.8 | 4.4 | 2.6 | 0.1 | 0.2 | 60.9 | 70.8 |
+| Qualification 59 | 0.0 | 5.9 | 1.7 | 0.1 | 0.4 | 1.1 | 84.1 | 77.0 |
+| Qualification 67 | 0.0 | 12.5 | 3.9 | 0.2 | 0.1 | 3.5 | 50.0 | 71.1 |
+| Qualification 75 | 0.0 | 16.9 | 4.9 | 4.3 | 4.3 | 2.1 | 82.9 | 83.0 |
+| Qualification 85 | 0.0 | 16.2 | 9.8 | 6.6 | 1.7 | 0.2 | 73.8 | 79.7 |
+| Qualification 96 | 1.6 | 85.3 | 67.1 | 14.1 | 28.0 | 4.9 | 78.2 | 78.1 |
+| Playoff 4 | 0.0 | 39.6 | 24.7 | 6.4 | 4.2 | 0.6 | 44.6 | 85.5 |
+| Playoff 6 | 0.0 | 18.1 | 7.9 | 3.4 | 0.1 | 0.0 | 22.8 | 90.1 |
+| Playoff 9 | 0.0 | 10.1 | 4.3 | 3.5 | 1.9 | 0.0 | 35.3 | 85.8 |
+| **All 14** | 1.6 | 281.5 | 167.3 | 50.7 | 55.2 | 15.3 | 790.7 | 1099 |
+
+- Named differently is 1.6 robot-seconds in all: qualification 96, frames 5168 to 5214, where A names the robot 610
+  and F names it 854. Most differences between the two show up as a name unknown on one side or as a position only
+  one side has.
+- 167 of the 282 robot-seconds "A only" are robots A has in an alliance camera picture at that frame. Qualification
+  96 alone has 85 (67 in a camera).
+
+**Not checked:**
+
+- Every frame of every video: 8 frames in 4 videos, plus the 14 stills.
+- Which side is right. Nobody has judged it.
+- Playback on a phone or over mobile data (70 to 90 MB each).
+
 ### Bumper reader against visual matcher on simulated matches, marked by truth (18 December)
 
 The comparison videos above, redrawn on the ten simulated matches of the 18 December batch, where it is known which

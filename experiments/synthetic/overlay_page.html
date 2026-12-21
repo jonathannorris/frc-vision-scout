@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>Tracker overlay videos</title>
-<meta name="claude:search" content="Overlay videos from FRC Vision Scout: what the tracker recorded for a match, drawn on that match's own broadcast video. The page explains how to read the boxes, team numbers, speeds, trails and shooting or passing marks, what to look for to judge how well the tracker works, and links the videos for team 610's 14 matches at the Ontario provincial championship. It also links 26 comparison videos where each robot is named both by reading its bumper number and by matching its look, with the disagreements marked, and 12 simulated matches where the true identity of every robot is known, with each name marked right or wrong. A tracking check, a scouting data review.">
+<meta name="claude:search" content="Overlay videos from FRC Vision Scout: what the tracker recorded for a match, drawn on that match's own broadcast video. The page explains how to read the boxes, team numbers, speeds, trails and shooting or passing marks, what to look for to judge how well the tracker works, and links the videos for team 610's 14 matches at the Ontario provincial championship. It also links 26 comparison videos where each robot is named both by reading its bumper number and by matching its look, with the disagreements marked, and 12 simulated matches where the true identity of every robot is known, with each name marked right or wrong. It also links 14 videos comparing the field-view-only tracker with a trial tracker that also uses the alliance camera pictures. A tracking check, a scouting data review.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
 <!--
   Source of the "Tracker overlay videos" artifact (one file, no images).
-  The tables between the overlays:start / overlays:end, compare:start / compare:end and simcompare:start /
-  simcompare:end lines are written by videos_html.py from VIDEOS.md: add the video to VIDEOS.md, run that script,
+  The tables between the overlays:start / overlays:end, compare:start / compare:end, simcompare:start /
+  simcompare:end and viewscompare:start / viewscompare:end lines are written by videos_html.py from VIDEOS.md: add the video to VIDEOS.md, run that script,
   republish. Do not edit those tables by hand.
   Keep out: frames of the event broadcast shown on the page, host names, paths.
 -->
@@ -117,6 +117,44 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 <!-- overlays:end -->
   </div>
   <p>The videos show the event's broadcast picture and sit on a public bucket: anyone with a link can watch that file.</p>
+</section>
+
+<section>
+  <h2>Field view only against alliance cameras</h2>
+  <p>The same 14 matches tracked twice: once from the field picture alone (F), and once by a tracker that also uses the two alliance camera pictures under the field (A). Each video shows both on the broadcast, so you can see where they place or name a robot differently.</p>
+  <p>The alliance-camera side is a trial build from 20 December that also checks how each robot looks. It is not the data on the site. Nobody has judged which side is right.</p>
+  <ul>
+    <li><b>Plain label.</b> Both trackers have this robot in the same place with the same team.</li>
+    <li><b>Magenta ring, "A … | F …".</b> Both have a robot here, named differently.</li>
+    <li><b>Grey "A only".</b> Only the alliance-camera tracker has a position for this robot here: the field-only tracker has none within 0.75 m (about 2.5 ft). Often it is the same robot that the field-only tracker has lost or placed elsewhere.</li>
+    <li><b>Thin dashed box, small grey "F …".</b> Only the field-only tracker has a position here.</li>
+    <li><b>Violet "alliance cam".</b> The alliance-camera tracker found the robot in a camera picture, not on the field. Its box is drawn in that picture.</li>
+    <li><b>Counters</b> in the panel under the field, in robot-seconds so far, with the whole match in brackets: named differently, A only, F only, and a robot named on one side while the other does not know its name.</li>
+  </ul>
+  <p>The numbers are robot-seconds over the whole match. "A only in a camera" is the part of "A only" that comes from camera sightings.</p>
+<!-- viewscompare:start -->
+    <div class="card scroll">
+    <table>
+      <thead><tr><th>Match</th><th>Video</th><th class="n">Named differently</th><th class="n">A only</th><th class="n">A only in a camera</th><th class="n">F only</th><th class="n">A named F unknown</th><th class="n">F named A unknown</th></tr></thead>
+      <tbody>
+        <tr><td>Qualification 8</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_viewscompare_1080p.mp4">Watch</a> <small>77 MB</small></td><td class="n">0.0</td><td class="n">5.6</td><td class="n">1.8</td><td class="n">0.0</td><td class="n">0.0</td><td class="n">0.0</td></tr>
+        <tr><td>Qualification 13</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_viewscompare_1080p.mp4">Watch</a> <small>72 MB</small></td><td class="n">0.0</td><td class="n">20.7</td><td class="n">12.7</td><td class="n">6.0</td><td class="n">11.1</td><td class="n">0.7</td></tr>
+        <tr><td>Qualification 29</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_viewscompare_1080p.mp4">Watch</a> <small>76 MB</small></td><td class="n">0.0</td><td class="n">6.3</td><td class="n">1.4</td><td class="n">2.1</td><td class="n">0.1</td><td class="n">1.5</td></tr>
+        <tr><td>Qualification 41</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_viewscompare_1080p.mp4">Watch</a> <small>73 MB</small></td><td class="n">0.0</td><td class="n">18.8</td><td class="n">14.9</td><td class="n">0.3</td><td class="n">2.4</td><td class="n">0.1</td></tr>
+        <tr><td>Qualification 46</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_viewscompare_1080p.mp4">Watch</a> <small>80 MB</small></td><td class="n">0.0</td><td class="n">12.7</td><td class="n">7.8</td><td class="n">1.1</td><td class="n">0.8</td><td class="n">0.4</td></tr>
+        <tr><td>Qualification 53</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_viewscompare_1080p.mp4">Watch</a> <small>71 MB</small></td><td class="n">0.0</td><td class="n">12.8</td><td class="n">4.4</td><td class="n">2.6</td><td class="n">0.1</td><td class="n">0.2</td></tr>
+        <tr><td>Qualification 59</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_viewscompare_1080p.mp4">Watch</a> <small>77 MB</small></td><td class="n">0.0</td><td class="n">5.9</td><td class="n">1.7</td><td class="n">0.1</td><td class="n">0.4</td><td class="n">1.1</td></tr>
+        <tr><td>Qualification 67</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_viewscompare_1080p.mp4">Watch</a> <small>71 MB</small></td><td class="n">0.0</td><td class="n">12.5</td><td class="n">3.9</td><td class="n">0.2</td><td class="n">0.1</td><td class="n">3.5</td></tr>
+        <tr><td>Qualification 75</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_viewscompare_1080p.mp4">Watch</a> <small>83 MB</small></td><td class="n">0.0</td><td class="n">16.9</td><td class="n">4.9</td><td class="n">4.3</td><td class="n">4.3</td><td class="n">2.1</td></tr>
+        <tr><td>Qualification 85</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_viewscompare_1080p.mp4">Watch</a> <small>80 MB</small></td><td class="n">0.0</td><td class="n">16.2</td><td class="n">9.8</td><td class="n">6.6</td><td class="n">1.7</td><td class="n">0.2</td></tr>
+        <tr><td>Qualification 96</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_viewscompare_1080p.mp4">Watch</a> <small>78 MB</small></td><td class="n">1.6</td><td class="n">85.3</td><td class="n">67.1</td><td class="n">14.1</td><td class="n">28.0</td><td class="n">4.9</td></tr>
+        <tr><td>Playoff match 4</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_viewscompare_1080p.mp4">Watch</a> <small>86 MB</small></td><td class="n">0.0</td><td class="n">39.6</td><td class="n">24.7</td><td class="n">6.4</td><td class="n">4.2</td><td class="n">0.6</td></tr>
+        <tr><td>Playoff match 6</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_viewscompare_1080p.mp4">Watch</a> <small>90 MB</small></td><td class="n">0.0</td><td class="n">18.1</td><td class="n">7.9</td><td class="n">3.4</td><td class="n">0.1</td><td class="n">0.0</td></tr>
+        <tr><td>Playoff match 9</td><td><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_viewscompare_1080p.mp4">Watch</a> <small>86 MB</small></td><td class="n">0.0</td><td class="n">10.1</td><td class="n">4.3</td><td class="n">3.5</td><td class="n">1.9</td><td class="n">0.0</td></tr>
+      </tbody>
+    </table>
+    </div>
+<!-- viewscompare:end -->
 </section>
 
 <section>

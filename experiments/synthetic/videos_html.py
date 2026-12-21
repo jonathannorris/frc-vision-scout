@@ -5,7 +5,9 @@ VIDEOS.md is the list of record. This turns each of its tables into a table on t
 (overlay_page.html, between `overlays:start` / `overlays:end`), so neither page is edited by hand when a video is
 added. The bumper-against-visual comparison table (the one with a Stretches column) goes to its own place on the
 overlay page, between `compare:start` / `compare:end`, one table an event. The same comparison on simulated matches
-with truth known (the table with a "V wrong" column) goes between `simcompare:start` / `simcompare:end`.
+with truth known (the table with a "V wrong" column) goes between `simcompare:start` / `simcompare:end`. The
+field-view-only against alliance-camera comparison (the table with an "A only" column, 20 December) goes between
+`viewscompare:start` / `viewscompare:end` on the overlay page only; it is left out of the explainer's list.
 
     uv run python experiments/synthetic/videos_html.py          # rewrite both pages in place
     uv run python experiments/synthetic/videos_html.py --check  # exit 1 if either page is out of date
@@ -50,6 +52,8 @@ def text(s: str) -> str:
 def render(md: str) -> str:
     o, n = [], 0
     for head, intro, cols, rows in sections(md):
+        if "A only" in cols:                    # the views comparison: on the overlay page only
+            continue
         o.append(f"  <h3>{text(head)}</h3>")
         if intro:
             o.append(f"  <p>{text(intro)}</p>")
@@ -91,7 +95,7 @@ def render_overlays(md: str) -> str:
     every row would say the same thing; a row with one video gets a plain "Watch" link, one with several a link a size."""
     out = []
     for head, _, cols, rows in sections(md):
-        if "Match" not in cols or "Stretches" in cols:
+        if "Match" not in cols or "Stretches" in cols or "A only" in cols:
             continue
         ix = {c: i for i, c in enumerate(cols)}
         groups: dict = {}
@@ -158,9 +162,32 @@ def render_sim(md: str) -> str:
     return "\n".join(o)
 
 
+VIEWS_COLS = ("Named differently", "A only", "A only in a camera", "F only", "A named F unknown", "F named A unknown")
+
+
+def render_views(md: str) -> str:
+    """The overlay page's table of the field-view-only against alliance-camera comparison (a table with an "A only"
+    column): one row a match in match order, one "Watch" link each, with the robot-seconds of each counter."""
+    o = []
+    for head, _, cols, rows in sections(md):
+        if "A only" not in cols:
+            continue
+        ix = {c: i for i, c in enumerate(cols)}
+        o.append('    <div class="card scroll">\n    <table>\n      <thead><tr><th>Match</th><th>Video</th>'
+                 + "".join(f'<th class="n">{text(c)}</th>' for c in VIEWS_COLS) + "</tr></thead>\n      <tbody>")
+        for r in sorted(rows, key=lambda r: match_order(r[ix["Match"]])):
+            m = LINK.search(r[ix["File"]])
+            o.append(f'        <tr><td>{text(r[ix["Match"]])}</td><td><a href="{m.group(2)}">Watch</a> '
+                     f'<small>{float(r[ix["MB"]]):.0f} MB</small></td>'
+                     + "".join(f'<td class="n">{text(r[ix[c]])}</td>' for c in VIEWS_COLS) + "</tr>")
+        o.append("      </tbody>\n    </table>\n    </div>")
+    return "\n".join(o)
+
+
 PAGES = (("explainer.html", START, END, render), ("overlay_page.html", "<!-- overlays:start -->", "<!-- overlays:end -->", render_overlays),
          ("overlay_page.html", "<!-- compare:start -->", "<!-- compare:end -->", render_compare),
-         ("overlay_page.html", "<!-- simcompare:start -->", "<!-- simcompare:end -->", render_sim))
+         ("overlay_page.html", "<!-- simcompare:start -->", "<!-- simcompare:end -->", render_sim),
+         ("overlay_page.html", "<!-- viewscompare:start -->", "<!-- viewscompare:end -->", render_views))
 
 
 def main():

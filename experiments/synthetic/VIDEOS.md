@@ -116,6 +116,37 @@ robot-seconds in the match.
 | 18 Dec | Championship, Daly division | Qualification 111 | Bumper reader against visual matcher | 6 | 110.1 of 1,007 s | 3 | 0 | 3 | 1920 x 1080 | [overlay_2026dal_qm111_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm111_compare_1080p.mp4) | 167.9 |
 | 18 Dec | Championship, Daly division | Qualification 125 | Bumper reader against visual matcher | 4 | 6.2 of 1,021 s | 2 | 2 | 0 | 1920 x 1080 | [overlay_2026dal_qm125_compare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026dal_qm125_compare_1080p.mp4) | 155.3 |
 
+## Field view only against the alliance-camera tracker, drawn on real match video (14 matches)
+
+Team 610's 14 matches at the provincial championship, each tracked twice and drawn in one video by `data_overlay.py
+--compare --side-a "A,With alliance cameras" --side-b "F,Field view only"` (20 December). "F" is the tracker that uses
+the field picture only. "A" also uses the two alliance camera pictures under the field; it is a trial build from
+experiment 81 that also checks how each robot looks, and it is not installed on the site. Robots are paired per frame
+on field position as in the comparison above. A magenta ring and `A 610 | F 854` mark a robot the two name
+differently. A grey "A only" tag marks a robot only A has a position for (no F robot within 0.75 m, about 2.5 ft),
+often one F has lost or placed elsewhere; a thin dashed box with a small grey "F 854" is a robot only F has. A violet
+"alliance cam" chip marks a robot A found in a camera picture, its box drawn there. Nobody has judged which side is
+right. Numbers are robot-seconds over the whole match: "A only in a camera" is the part of "A only" from camera
+sightings; "A named F unknown" is a pair whose name A gives and F does not know (and the other way round); a pair
+unknown on both sides is not counted. Each is the whole match video (3 min 10 s to 3 min 38 s), HEVC, with sound.
+
+| Date | Event | Match | What | Named differently | A only | A only in a camera | F only | A named F unknown | F named A unknown | Size | File | MB |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 20 Dec | Ontario provincial championship | Qualification 8 | Field view only against alliance cameras | 0.0 | 5.6 | 1.8 | 0.0 | 0.0 | 0.0 | 1920 x 1080 | [overlay_2026oncmp2_qm8_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm8_viewscompare_1080p.mp4) | 76.8 |
+| 20 Dec | Ontario provincial championship | Qualification 13 | Field view only against alliance cameras | 0.0 | 20.7 | 12.7 | 6.0 | 11.1 | 0.7 | 1920 x 1080 | [overlay_2026oncmp2_qm13_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm13_viewscompare_1080p.mp4) | 71.8 |
+| 20 Dec | Ontario provincial championship | Qualification 29 | Field view only against alliance cameras | 0.0 | 6.3 | 1.4 | 2.1 | 0.1 | 1.5 | 1920 x 1080 | [overlay_2026oncmp2_qm29_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm29_viewscompare_1080p.mp4) | 76.2 |
+| 20 Dec | Ontario provincial championship | Qualification 41 | Field view only against alliance cameras | 0.0 | 18.8 | 14.9 | 0.3 | 2.4 | 0.1 | 1920 x 1080 | [overlay_2026oncmp2_qm41_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm41_viewscompare_1080p.mp4) | 73.1 |
+| 20 Dec | Ontario provincial championship | Qualification 46 | Field view only against alliance cameras | 0.0 | 12.7 | 7.8 | 1.1 | 0.8 | 0.4 | 1920 x 1080 | [overlay_2026oncmp2_qm46_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm46_viewscompare_1080p.mp4) | 80.0 |
+| 20 Dec | Ontario provincial championship | Qualification 53 | Field view only against alliance cameras | 0.0 | 12.8 | 4.4 | 2.6 | 0.1 | 0.2 | 1920 x 1080 | [overlay_2026oncmp2_qm53_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm53_viewscompare_1080p.mp4) | 70.8 |
+| 20 Dec | Ontario provincial championship | Qualification 59 | Field view only against alliance cameras | 0.0 | 5.9 | 1.7 | 0.1 | 0.4 | 1.1 | 1920 x 1080 | [overlay_2026oncmp2_qm59_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm59_viewscompare_1080p.mp4) | 77.0 |
+| 20 Dec | Ontario provincial championship | Qualification 67 | Field view only against alliance cameras | 0.0 | 12.5 | 3.9 | 0.2 | 0.1 | 3.5 | 1920 x 1080 | [overlay_2026oncmp2_qm67_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm67_viewscompare_1080p.mp4) | 71.1 |
+| 20 Dec | Ontario provincial championship | Qualification 75 | Field view only against alliance cameras | 0.0 | 16.9 | 4.9 | 4.3 | 4.3 | 2.1 | 1920 x 1080 | [overlay_2026oncmp2_qm75_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_viewscompare_1080p.mp4) | 83.0 |
+| 20 Dec | Ontario provincial championship | Qualification 85 | Field view only against alliance cameras | 0.0 | 16.2 | 9.8 | 6.6 | 1.7 | 0.2 | 1920 x 1080 | [overlay_2026oncmp2_qm85_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm85_viewscompare_1080p.mp4) | 79.7 |
+| 20 Dec | Ontario provincial championship | Qualification 96 | Field view only against alliance cameras | 1.6 | 85.3 | 67.1 | 14.1 | 28.0 | 4.9 | 1920 x 1080 | [overlay_2026oncmp2_qm96_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm96_viewscompare_1080p.mp4) | 78.1 |
+| 20 Dec | Ontario provincial championship | Playoff match 4 | Field view only against alliance cameras | 0.0 | 39.6 | 24.7 | 6.4 | 4.2 | 0.6 | 1920 x 1080 | [overlay_2026oncmp2_sf4m1_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf4m1_viewscompare_1080p.mp4) | 85.5 |
+| 20 Dec | Ontario provincial championship | Playoff match 6 | Field view only against alliance cameras | 0.0 | 18.1 | 7.9 | 3.4 | 0.1 | 0.0 | 1920 x 1080 | [overlay_2026oncmp2_sf6m1_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf6m1_viewscompare_1080p.mp4) | 90.1 |
+| 20 Dec | Ontario provincial championship | Playoff match 9 | Field view only against alliance cameras | 0.0 | 10.1 | 4.3 | 3.5 | 1.9 | 0.0 | 1920 x 1080 | [overlay_2026oncmp2_sf9m1_viewscompare_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_sf9m1_viewscompare_1080p.mp4) | 85.8 |
+
 ## Recorded data drawn on real match video: team 610 at the provincial championship (2026oncmp2)
 
 The pipeline's recorded data for a match, drawn on that match's own broadcast video by `data_overlay.py`. These show
