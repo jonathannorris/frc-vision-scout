@@ -35,14 +35,24 @@ def hopper(spec):
 def validate(spec, diameter, fps):
     bank = spec["shooter"]
     kind = bank["kind"]
+    if kind == "spill":
+        from preload_rack import validate as check_rack
+        return check_rack(spec, diameter, fps)
+    if kind == "none":
+        if bank["outlets"] or bank["rate_per_s"] or hopper(spec)["capacity"] != plan.PRELOAD:
+            raise ValueError("A sealed robot has only its preload and no feed or outlets")
+        return bank
     xyz = np.array(list(bank["outlets"].values()), float)
     n = len(xyz)
     if kind not in ("turret", "wide", "fixed") or not n or xyz.shape != (n, 3):
         raise ValueError("Expected one or more named outlets")
     if not np.isfinite(xyz).all() or np.any(xyz[:, 2] < diameter):
         raise ValueError("Invalid outlet position")
-    if not (0 < bank["rate_per_s"] <= fps and 0 < bank["max_speed_mps"] < 10 and 0 < bank["settle_s"] < 2):
+    rate_ok = bank["rate_per_s"] == 0 if bank.get("inactive") else 0 < bank["rate_per_s"] <= fps
+    if not (rate_ok and 0 < bank["max_speed_mps"] < 10 and 0 < bank["settle_s"] < 2):
         raise ValueError("Invalid feed rate, shooting speed or settling time")
+    if not 0 <= bank.get("motion_error_s", .15) < 1:
+        raise ValueError("Invalid time uncertainty for a moving shooter")
     if not .75 <= bank["rim_time_s"] <= 1.4:
         raise ValueError("Expected the flight time to the rim for a 10 ft shot")
     if "tail_balls" in bank or "tail_delay_s" in bank:
@@ -59,6 +69,8 @@ def validate(spec, diameter, fps):
         raise ValueError("Fixed banks require a chassis axis and a firing sector")
     if kind == "wide":
         weights = np.array(bank["volley_weights"])
+        if not 0 <= bank.get("recovery_per_ball", 0) <= 1:
+            raise ValueError("Use a fraction for the load-dependent part of roller recovery")
         if (n < 2 or weights.shape != (n,) or weights.min() < 0 or not np.isclose(weights.sum(), 1.)
                 or not 0 <= bank["stagger_s"] <= .14):
             raise ValueError("Specify probabilities for one through N balls per pulse")
@@ -100,7 +112,14 @@ def _pulses(bank, modes, fps, rng, rates=None):
                         ready[name] = i + max(1, round(.095 * fps))
                 if batch:
                     yield launch, mode, sorted(batch)
-                launch += max(stagger + 1, round(fps * mean / rate(launch) * rng.uniform(.71, 1.29)))
+                # A heavily loaded roller can take longer to recover after
+                # a full row than after a single ball. Keep its nominal rate.
+                weight = bank.get("recovery_per_ball", 0)
+                load = mean + weight * (count - mean)
+                jitter = rng.uniform(.71, 1.29)
+                if weight:
+                    jitter += (1 - jitter) * (.7 * weight)
+                launch += max(stagger + 1, round(fps * load / rate(launch) * jitter))
         else:
             # Each wheel set can recover independently. Nearby starts on
             # separate heads share a volley label, never a firing clock.
@@ -204,6 +223,12 @@ def schedule(tracks, ride, slots, banks, outlets, profiles, hubs, events, lit, h
     for slot, meta in slots.items():
         bank, prof = banks[slot], profiles[slot]
         prof.update(rate_per_s=bank["rate_per_s"], bank=bank)
+        if bank["kind"] == "spill":
+            from preload_rack import drops
+            pairs.extend(drops(tracks[slot], ride[slot], slot, meta, bank, f0, last, fps))
+            continue
+        if bank["kind"] == "none" or bank.get("inactive"):
+            continue
         al = meta["alliance"]
         rng = np.random.default_rng([seed, 31, int(meta["team"])])
         x, y, yaw, speed = tracks[slot]
@@ -234,7 +259,8 @@ def schedule(tracks, ride, slots, banks, outlets, profiles, hubs, events, lit, h
                 # Keep the original per-team range bias and distance/speed
                 # scatter. A common wheel bank shares most of each error.
                 wild = rng.random() < prof["wild_share"]
-                sigma = (prof["scatter_m"] * max(.6, d / 3.05) + .15 * speed[i]) * (4 if wild else 1)
+                time_error = bank.get("motion_error_s", .15)
+                sigma = (prof["scatter_m"] * max(.6, d / 3.05) + time_error * speed[i]) * (4 if wild else 1)
                 bias = prof["range_bias_m"] * d / 3.05
                 share = .94 if bank["kind"] == "wide" else 0.
                 miss = shared * share + rng.normal(size=2) * np.sqrt(1 - share**2)
@@ -309,6 +335,9 @@ def simulate(pairs, banks, limits, staged, robots, hub_list, boxes, field, f0, f
     trajectory = flight.trajectory([shot for shot, _ in pairs], hub_list, field, fps, f0, f_end,
                                    radius, seed, surface, solids, coupled=True, returns=returns)
     stream = Feed(pairs, banks, limits, trajectory, fps)
+    for s, bank in banks.items():
+        if bank["kind"] == "spill":
+            robots[s] = dict(robots[s], no_intake=True)
     log = []
     xy, present, counts, *z = floor.simulate(
         np.asarray(staged)[:, :2], robots, f0, f_end, fps, radius, field, boxes, seed=floor_seed,

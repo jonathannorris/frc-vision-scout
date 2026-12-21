@@ -45,6 +45,21 @@ def floor_height(x, y):
     return np.where(in_y, np.where(dx <= half, ramp, foot), 0.0)
 
 
+def apply_lift(ride, marks, first):
+    """Add observed tower motion before computing ball poses and labels."""
+    samples = np.asarray(marks, float)
+    if (samples.ndim != 2 or samples.shape[1] != 4 or len(samples) < 3
+            or not np.isfinite(samples).all() or np.any(samples[[0, -1], 1:] != 0)
+            or np.any(samples[:, 1] < 0) or np.any(np.abs(samples[:, 2:]) >= 90)):
+        raise ValueError("Expected [frame, lift_m, pitch_deg, roll_deg] with zero endpoints")
+    frames = samples[:, 0] - first
+    if (np.any(frames % 1) or np.any(np.diff(frames) <= 0)
+            or frames[0] < 0 or frames[-1] >= len(ride[0])):
+        raise ValueError("Unordered or out-of-range lift marks")
+    for curve, values in zip(ride, (samples[:, 1], np.radians(samples[:, 2]), np.radians(samples[:, 3]))):
+        curve += np.interp(np.arange(len(curve)), frames, values)
+
+
 def ride(x, y, yaw, fps, frame, i0=0, i1=None):
     """x, y, yaw: the track, one value per video frame. frame: the robot's frame side, m.
     Returns z (height of the robot's floor origin), pitch (nose up) and roll (left side up), radians, per frame;

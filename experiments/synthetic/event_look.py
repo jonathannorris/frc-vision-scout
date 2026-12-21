@@ -75,6 +75,10 @@ def surroundings(job, truth, seating, tags, cache, dashboard=None):
     if throwers:
         layout['outpost'] = True
     stamp = hashlib.sha256(json.dumps([job['match'],teams,layout,clock],sort_keys=True).encode())
+    # Keep cache invalidation tied to the entire live implementation.
+    # Only the provenance field in a replay uses the original source revision.
+    from replay_2026 import cast_key
+    recorded = cast_key(stamp.copy(), job['match'], Path(people.__file__))
     for fname in (__file__,venue.__file__,people.__file__):
         stamp.update(Path(fname).read_bytes())
     key = stamp.hexdigest()
@@ -94,7 +98,7 @@ def surroundings(job, truth, seating, tags, cache, dashboard=None):
     job['static'].extend(p for p in objects if p['kind']!='mover')
     job['movers'] = [p for p in objects if p['kind']=='mover'] + throwers
     print('Venue',len(job['movers']),'moving pieces',flush=True)
-    return key
+    return recorded or key
 
 
 def hub_liners(job, spec):
@@ -126,6 +130,11 @@ def apply(job, truth, event, file, tags, cache=None, dashboard=None, *, arena=Fa
     import synth_camera as SC
 
     spec = json.loads(file.read_bytes())[event]
+    if spec.get("playoff_names"):
+        names = spec["playoff_names"]
+        if set(names) != {"red", "blue"}:
+            raise ValueError("Expected both playoff names")
+        job["overlay"].update(playoff_style=True, alliance_names=names)
     if not job['match'].startswith(event+'_'):
         raise ValueError(f'{event} is not the event for {job["match"]}')
     if arena:

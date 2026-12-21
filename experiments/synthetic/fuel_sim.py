@@ -183,7 +183,8 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
                 d = P - [x, y]
                 lx, ly = d[:, 0] * c + d[:, 1] * sn, -d[:, 0] * sn + d[:, 1] * c
                 inside = (np.abs(lx) < h) & (np.abs(ly) < h)
-                if "tray_reach" in r and hopper[s] < limits[s]:
+                powered = not r.get("no_intake") and ("intake_stop" not in r or f_start + fi + 1 < r["intake_stop"])
+                if "tray_reach" in r and powered and hopper[s] < limits[s]:
                     # The spinning roller can pick up a ball in front of the
                     # bumper. If it passes over it, only the bumper deflects it.
                     lip = h + min(r["tray_reach"][i0],r["tray_reach"][i1])
@@ -207,7 +208,7 @@ def simulate(P0, robots, f_start, f_end, fps, ball_r, field, boxes=(), launches=
                             # touching it, even while the driver stands still.
                             closing = approach - dyaw * fps * ly[j]
                             leading = closing > -.07 or leading
-                    if leading and hopper[s] < limits[s] and rng.random() < p_collect:
+                    if leading and powered and hopper[s] < limits[s] and rng.random() < p_collect:
                         alive[j] = False
                         hopper[s] += 1
                         collected[s] += 1

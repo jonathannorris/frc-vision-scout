@@ -1,0 +1,22 @@
+{
+  "source": "65d2197beefc7d7eb87958fb7c9477a22606d60275810f92dcc3816be9bdd549",
+  "result": "40c37fea407aaa15e193770d2a7ed1b3c410bd0ba5d8597c3b22eedb9e6a2576",
+  "edits": [
+    [1, 2, ""],
+    [44, 46, "//           pass only, Cycles only, as <name>_<i>.png; view_percentage sets their size (default: percentage)\n"],
+    [1308, 1308, "function setPass(idPass, fisheyeID = false) {\n"],
+    [1332, 1332, "  const want = idPass && !fisheyeID ? (P.id_engine ?? P.engine) : P.engine;  // Workbench only supports the pinhole\n"],
+    [1362, 1362, "    cy.pixel_filter_type = idPass ? 'BOX' : 'BLACKMAN_HARRIS';\n"],
+    [1592, 1603, "const viewPasses = P.ids_only ? [] : VIEWS.map(v => [v, v.name, false]);\nif (P.view_ids) for (const v of VIEWS) viewPasses.push([v, 'id_' + v.name, true]);\n"],
+    [1620, 1621, "  scene.camera = D.objects.get('cam_' + v.name);\n  scene.view_settings.exposure = P.view_ev?.[v.name] ?? LOOK.view_exposure?.[v.name] ?? FIELD_EV;\n"],
+    [1634, 1635, "  if (P.view_samples) scene.cycles.samples = P.view_samples;\n"],
+    [1638, 1638, "    if (P.view_samples) scene.cycles.samples = keepSamples;\n"],
+    [1699, 1727, ""],
+    [1838, 1843, "const kinds = P.field === false ? [] : P.ids_only ? ['id'] : P.id ? ['beauty', 'id'] : ['beauty'];\n"],
+    [1933, 1948, ""],
+    [1973, 1985, ""],
+    [1995, 1995, ""],
+    [1997, 2000, ""],
+    [2031, 2031, ""]
+  ]
+}

@@ -1168,16 +1168,44 @@ def build(spec, team, alliance, outer, radius, seed=2718, *, team_shooters=False
             it.update(z=tray['roller_z'], radius=tray['roller_r'])
         spec = dict(spec, working_shooter=bank, hopper=hp, intake=it)
     balls = slots(spec,radius,rng)
+    if spec['launcher'] == 'enclosed':
+        from modular_launcher import enclosure
+        if not team_shooters or bank['kind'] not in ('none', 'spill') or spec['intake'].get('travel'):
+            raise ValueError('Expected an enclosed body without a launcher or slide')
+        enclosure(base,spec['mount'])
+        if bank['kind'] == 'spill':
+            from preload_rack import parts as rack_parts
+            balls, joints = rack_parts(bank,radius)
+            return materials, base.parts()+balls, joints
+        return materials, base.parts()+balls, []
     sled = Assembly()
     bounds = hopper(sled,spec,outer,balls)
-    intake(sled,spec,bounds,outer,team)
-    moving = LAUNCHERS[spec['launcher']](base,spec,rng)
+    if spec.get('basket_frame'):
+        from district_kit import basket
+        basket(sled,spec,bounds)
+    folding = spec['intake']['style']=='fold'
+    if not folding:
+        intake(sled,spec,bounds,outer,team)
+    if spec['launcher']=='cradle':
+        from district_kit import cradle
+        moving = cradle(base,spec,rng)
+    elif spec['launcher'] == 'rack':
+        from modular_rack import assemble
+        moving = assemble(base, sled, spec, bounds, rng, team)
+    elif spec['launcher'] == 'modular':
+        from modular_launcher import assemble
+        moving = assemble(base,sled,bounds,spec,rng)
+    else:
+        moving = LAUNCHERS[spec['launcher']](base,spec,rng)
+    if folding:
+        from district_kit import fold
+        moving = (moving if isinstance(moving,list) else [moving] if moving else []) + [fold(spec,outer)]
     if team_shooters and spec['shooter']['kind'] != 'turret':
         exit_wheels(base,spec['shooter'])
     moving_bin = sled.parts()+net(spec,bounds,balls)+balls
     joints = []
     travel = spec['intake'].get('travel',0.)
-    if travel:
+    if travel and not folding:
         # Paired telescoping ways engage at full extension.
         for side in (-1,1):
             y = .309*side

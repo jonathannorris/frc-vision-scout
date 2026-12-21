@@ -42,6 +42,9 @@ from frc_vision_scout.overlay import REGIONS, REJECT_DIST, TEAM_SLOTS, GlyphClas
 
 def canonical(fr: np.ndarray, job: dict) -> np.ndarray:
     """The frame as the pipeline's reader sees it: a layout other than Ontario's normalised as the pipeline does."""
+    if (job.get("overlay") or {}).get("bar_style") == "large_top":
+        from frc_vision_scout import layout as LY
+        return LY.normalise(fr, LY.spec_from(dict(bar="large_top", field_y0=0, end_views=True)))
     if not job.get("layout"):
         return fr
     from frc_vision_scout import layout as LY
@@ -49,6 +52,8 @@ def canonical(fr: np.ndarray, job: dict) -> np.ndarray:
 
 
 def teams_read(job: dict) -> bool:
+    if (job.get("overlay") or {}).get("playoff_style"):
+        return False
     return not (job.get("layout") and BC.LAYOUTS[job["layout"]]["bar"].get("style") == "playoff"
                 and (job.get("overlay") or {}).get("alliance_names"))
 

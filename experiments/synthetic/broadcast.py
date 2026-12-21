@@ -182,10 +182,13 @@ def bars(job: dict, s: dict) -> Image.Image:
     if job.get("layout"):                            # another broadcast's layout (LAYOUTS); none: Ontario, below
         return layout_bars(job, s, LAYOUTS[job["layout"]])
     ov = job.get("overlay") or {}
+    if ov.get("bar_style") == "large_top":
+        import district_bar
+        return district_bar.draw(job, s)
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     # the event's name
-    d.rectangle([398, 15, 1522, 67], fill=INK + (242,))
+    d.rectangle(ov.get("title_bounds", [398, 15, 1522, 67]), fill=INK + (242,))
     _text(d, (960, 42), ov.get("title", ""), font("regular", 27), WHITE)
     # the borders round the two hub views
     d.rectangle([0, 540, 959, 544], fill=RED)
@@ -239,10 +242,22 @@ def bars(job: dict, s: dict) -> Image.Image:
         _arrow(d, 302, 968, 346, 1011, right=False)
     if s["blue_arrow"]:
         _arrow(d, 1573, 968, 1617, 1011, right=True)
+    if ov.get("playoff_style"):
+        # Provincials finals have a name above the three teams and no side boxes.
+        for al, x0, colour, dark, centres in (
+                ("red", 450, RED, RED_DARK, (522, 632, 742)),
+                ("blue", 1140, BLUE, BLUE_DARK, (1213, 1323, 1432))):
+            d.rectangle([x0, 960, x0+329, 967], fill=colour)
+            d.rectangle([x0, 968, x0+329, 1064], fill=dark)
+            _text(d, (x0+165, 997), ov["alliance_names"][al], font("bold", 44), WHITE)
+            for cx, team in zip(centres, teams[al]):
+                _text(d, (cx, 1047), str(team), font("regular", 22), WHITE)
     if job.get("bar_marks"):
         d.rectangle([450,960,779,967],fill=RED)
         d.rectangle([1140,960,1469,967],fill=BLUE)
         for where,icon in job["bar_marks"]:
+            if ov.get("playoff_style") and where[1] == 980:
+                where = (where[0], 1029)
             img.paste(icon,where)
     return img
 
@@ -496,6 +511,12 @@ def layout_bars(job: dict, s: dict, L: dict) -> Image.Image:
     bar = _small_bar(job, s, L)
     dy = int(L["bar"].get("dy", 0))
     img.alpha_composite(bar, dest=(0, 900 + dy), source=(0, 900))   # the small bar lies in rows 900-1079
+    if job.get("bar_marks"):
+        d = ImageDraw.Draw(img)
+        for x,colour in ((450,BLUE),(1140,RED)):
+            d.rectangle([x,960+dy,x+329,967+dy],fill=colour)
+        for where,icon in job["bar_marks"]:
+            img.paste(icon,where)
     return img
 
 

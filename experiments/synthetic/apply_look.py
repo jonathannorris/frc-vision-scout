@@ -266,8 +266,23 @@ def joint_keys(robot, poses, job, events, desc, launches):
                 raise ValueError('Check turret centre')
             data[:,3]=aim_keys(robot['slot'],rows,job['source_frames'],outlet,hub,launches,fps=job['fps'],
                                outlet_name=lane)
+        elif joint['motion']=='spill':
+            from preload_rack import displacement
+            bank = desc[str(robot['team'])]['shooter']
+            data[:,0] = displacement(job['source_frames'], bank,
+                                     (r for r in launches if r['slot'] == robot['slot']))
         elif joint['motion']=='slide':
             data[:,0]=slide_keys(robot,poses,job,events,desc,joint['travel'])
+        elif joint['motion']=='fold':
+            from scipy.ndimage import gaussian_filter1d, maximum_filter1d
+            s, fps = robot['slot'], job['fps']
+            frames = [f for f,slot,_ in events['pickups'] if s==slot]
+            collecting = np.isin(job['source_frames'],frames).astype(float)
+            down = gaussian_filter1d(maximum_filter1d(collecting,round(1.9*fps)),.115*fps)
+            travel = joint['travel']
+            end = motor_limit(slide_limit(poses,s,desc,travel),fps)
+            limit = np.arccos(np.clip(1.-(travel-end)/joint['length'],0.,1.))
+            data = np.c_[data,-np.maximum(limit,1.39*(1.-down))]
         else:
             raise ValueError(joint['motion'])
         mapping[name]=np.round(data,6)
@@ -286,7 +301,7 @@ def hull(pts):
     return pts[ConvexHull(pts).vertices]
 
 
-def stage_feeders(robot, bank, motion, job, launches):
+def stage_feeders(robot, bank, motion, job, launches, above_trench=False):
     """Move a funded ball to its rollers for the frame before release.
 
     A ball collected on the launch frame itself has no earlier onboard
@@ -296,12 +311,14 @@ def stage_feeders(robot, bank, motion, job, launches):
     radius = job['floor_balls']['r']
     indices = {f: i for i, f in enumerate(job['source_frames'])}
     tray = robot['tray_load'] = robot['load'].copy()
+    if bank['kind'] == 'spill':
+        return
     pack = np.asarray([p['loc'] for p in robot['parts'] if p['kind'] == 'ball'])
     slide = motion.get('scoop', np.zeros((len(tray),4)))[:, :3]
     feeds = {}
     for name, (x, y, z) in bank['outlets'].items():
         # At this shutter the centre is just below the end of the hood.
-        h = min(z - .095, FM.TRENCH_OPEN_H - radius - .005)
+        h = z - .095 if above_trench else min(z - .095, FM.TRENCH_OPEN_H - radius - .005)
         part = dict(kind='ball', mat='held_foam', r=radius, outlet=name, feed_at=[])
         if bank['kind'] == 'turret':
             part['joint'], = [j['name'] for j in robot['joints'] if j.get('outlet') == name]
@@ -332,7 +349,30 @@ def stage_feeders(robot, bank, motion, job, launches):
     robot['parts'].extend(p for p in feeds.values() if p['feed_at'])
 
 
-def envelope(robot, poses, motion, cam, exact):
+def check_tall_clearance(world, slot, i):
+    """A tall machine must stay completely clear of all four overhead arms.
+
+    Include the arm brackets, base width and an inch of horizontal clearance.
+    When plan bounds overlap, accept only a separating plane between the
+    entire moving mesh and the overhead box. A low bumper can pass beneath.
+    """
+    reach = FM.TRENCH_OPEN_W + FM.TRENCH_BASE_W + FM.IN
+    if world[:,1].min() > reach and world[:,1].max() < FM.W - reach:
+        return
+    for x in (FM.HX, FM.L - FM.HX):
+        if world[:,0].min() < x + 4.5*FM.IN and world[:,0].max() > x - 4.5*FM.IN:
+            for side in (-1, 1):
+                y = side * (world[:,1] - (reach if side < 0 else FM.W - reach))
+                if y.max() < 0:
+                    continue
+                dx = x - world[:,0]
+                z = world[:,2] - FM.TRENCH_OPEN_H
+                if not any((sx*dx + sy*y + sz*z).max() < -abs(sx)*4.5*FM.IN
+                           for sx in (0,1,-1) for sy in (1,0) for sz in (.5,1,2,0)):
+                    raise ValueError(f'{slot} too tall to cross the trench at index {i}')
+
+
+def envelope(robot, poses, motion, cam, exact, above_trench=False):
     """Compare the same projected part vertices as the render uses at shutter centre.
 
     A convex hull is sufficient in a pinhole image. For final numbers the
@@ -353,7 +393,9 @@ def envelope(robot, poses, motion, cam, exact):
     tray = robot.get('tray_load', robot['load'])
     feeding = {}
     for joint, parts in parts_by_joint.items():
-        fixed = bound(np.vstack([v for p,v in parts if 'load_from' not in p and 'feed_at' not in p]))
+        # A loose load can move relative to the deck without a moving tray.
+        rigid = [v for p,v in parts if 'load_from' not in p and 'feed_at' not in p]
+        fixed = bound(np.vstack(rigid)) if rigid else np.empty((0,3))
         moving = [(p,v) for p,v in parts if 'load_from' in p]
         for part, verts in parts:
             for i in part.get('feed_at', ()):
@@ -385,16 +427,23 @@ def envelope(robot, poses, motion, cam, exact):
                 q['joint_yaw'][name] = angle
                 q['joint_xyz'][name] = loc.tolist()
                 mesh=sets[name][held]
-                if angle:
+                if values.shape[1] == 5:
+                    pitch = -float(values[i,4])
+                    q.setdefault('joint_pitch',{})[name] = pitch
+                    mesh=mesh @ RS.rotation(angle,pitch,0).T
+                elif angle:
                     mesh=mesh @ RS.rotation(angle,0,0).T
                 parts.append(mesh+loc)
         shape=np.vstack(parts) if len(parts)>1 else parts[0]
         q['top'] = float(shape[:,2].max())
-        if q['top'] >= FM.TRENCH_OPEN_H:
+        if q['top'] >= FM.TRENCH_OPEN_H and not above_trench:
             raise ValueError(f'{robot["slot"]} too tall on level ground')
         R = RS.rotation(q['yaw'],q['pitch'],q['roll'])
         origin = [q['x'],q['y'],q['z']]
-        uv = SC.project(cam, shape @ R.T + origin)
+        world = shape @ R.T + origin
+        if above_trench:
+            check_tall_clearance(world, robot['slot'], i)
+        uv = SC.project(cam, world)
         q['box_amodal'] = [*uv.min(0).tolist(), *uv.max(0).tolist()]
         body_uv = SC.project(cam, [R @ [0,0,.10] + origin])[0]
         errors.append(float(np.max(abs(body_uv - np.array(q['bumper_uv'])))))
@@ -474,9 +523,10 @@ def reskin(job, truth, events, desc, exact=False):
                 raise KeyError(p['mat'])
         robot.update(parts=parts, joints=joints, load=counts[s])
         motion = joint_keys(robot,poses,job,events,desc,truth.get('launches',[]))
+        above_trench = spec.get('above_trench', False)
         if live:
-            stage_feeders(robot, spec['shooter'], motion, job, truth['launches'])
-        envelope(robot,rows,motion,truth['camera'],exact)
+            stage_feeders(robot, spec['shooter'], motion, job, truth['launches'],above_trench)
+        envelope(robot,rows,motion,truth['camera'],exact,above_trench)
         summary[s] = dict(team=team, min=min(counts[s]), max=max(counts[s]), end=counts[s][-1],
                           capacity=capacity, first=counts[s][0],
                           height_in=round(max(q['top'] for q in rows)/.0254,2), mechanism=spec['launcher'],
@@ -547,6 +597,20 @@ def main():
         if args.venue_detail:
             import arena_detail
             layers = load_json(args.settings)[args.event]['detail']
+            if 'title_bounds' in layers:
+                job['overlay']['title_bounds'] = layers['title_bounds']
+            if 'bar_style' in layers:
+                job['overlay']['bar_style'] = layers['bar_style']
+                if 'featured_team' in layers:
+                    job['overlay']['featured_team'] = layers['featured_team']
+            if layers.get('sync_display_clock'):
+                import broadcast
+                for bf,src in zip(job['blender_frames'],job['source_frames'],strict=True):
+                    value = broadcast.state(job,src)['timer_s']
+                    if value is not None:
+                        mm,ss = divmod(int(value),60)
+                        for side in ('red','blue'):
+                            job['dynamic_text'][f'match_timer_{side}_digits'][str(bf)] = f'{mm:02d}:{ss:02d}'
             arena_detail.apply(job, truth, layers, args.venue_detail, dst)
         shutil.copy2(args.settings,dst/'event_looks.json')
     for name, data in [('job',job),('truth3d',truth)]:

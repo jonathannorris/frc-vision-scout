@@ -1,3 +1,5 @@
+// Return the asynchronous result to Baku. This also lets Node check the script as CommonJS.
+return (async () => {
 // Render a job written by build_job.py with Baku (https://anoma.ly/baku/): a warm headless Blender 5.3 driven by
 // JavaScript ("Psychoscript", the bpy API without Python). The Baku twin of blender_render.py.
 //
@@ -39,7 +41,9 @@
 //
 // A params.json in the job folder is read too (the command line wins); it saves shell quoting.
 //         views (true): also render the job's other cameras (job.views: the broadcast's two bottom views), beauty
-//           pass only, Cycles only, as <name>_<i>.png; view_percentage sets their size (default: percentage)
+//           Cycles only, as <name>_<i>.png. view_percentage sets their size (default: percentage)
+//         view_ids (false): single-sample masks through the end lenses. view_id_color and mask_views
+//           use <name>_id. object_view_ids, fresh_view_ids and ids_only use id_<name>.
 // Writes <job_dir>/render_<tag>/beauty_<i>.png, id_<i>.png and timing.json, the layout finish.py reads.
 // Knows nothing about the game: it draws the boxes, quads, balls, texts, lights and camera the job lists.
 
@@ -1301,7 +1305,7 @@ if (P.decorative_only) {
   if (!unsampled.length) throw new Error('No decorative emitters found');
 }
 
-function setPass(idPass) {
+function setPass(idPass, fisheyeId = false) {
   if (hasFuelInstances) {
     for (const nt of Array.from(D.node_groups).filter(g => g.name.startsWith('FuelSamples_'))) {
       const shade = nt.nodes.get('FuelSurface');
@@ -1325,7 +1329,7 @@ function setPass(idPass) {
   }
   bgNode.inputs.get('Strength').default_value = idPass ? 0.0 : JOB.world.strength;
   for (const o of LIGHTS) o.hide_render = idPass;
-  const want = idPass ? (P.id_engine ?? P.engine) : P.engine;      // the mask can be drawn by a cheaper engine (id_engine)
+  const want = idPass && !fisheyeId ? (P.id_engine ?? P.engine) : P.engine;
   if (r.engine !== want) r.engine = want;                          // writing it, even unchanged, makes Blender drop its loaded render data
   if (idPass && want === 'BLENDER_WORKBENCH') {
     // Flat object colours, no anti-aliasing: the same mask as the Cycles one to within a pixel or so a robot
@@ -1355,7 +1359,7 @@ function setPass(idPass) {
     cy.use_adaptive_sampling = false;
     cy.use_denoising = !idPass && P.denoise;
     cy.max_bounces = idPass ? 0 : 4;
-    cy.pixel_filter_type = idPass ? 'BOX' : 'BLACKMAN_HARRIS';
+    cy.pixel_filter_type = fisheyeId && suffixIds ? 'GAUSSIAN' : idPass ? 'BOX' : 'BLACKMAN_HARRIS';
     cy.filter_width = idPass ? 0.01 : 1.5;
     if (!idPass) for (const [k, v] of Object.entries(P.cycles)) cy[k] = v;
   } else if (want === 'BLENDER_WORKBENCH') {
@@ -1583,8 +1587,20 @@ async function renderOne(i, kind) {
     rec.clipped_pct = res.stats?.clipped_pct;
   }
 }
-// The job's other cameras (the broadcast's bottom views): the same frames, beauty pass only.
+// Optional view_ids uses the identical Cycles polynomial camera and raster with flat ID materials.
 const VIEWS = (P.views === false || P.engine !== 'CYCLES') ? [] : (JOB.views ?? []).filter(v => D.objects.get('cam_' + v.name));
+// District jobs use either suffixes with a Gaussian filter, or prefixes
+// with a box filter. The latter is also the championship file convention.
+const maskViews = P.mask_views;
+const suffixIds = !!(maskViews || P.view_id_color || P.view_id_persistent != null ||
+  ['2026onham','2026onnob','2026ontor','2026onosh'].includes(LOOK.event));
+const districtPrefix = ['2026onwat','2026onwin','2026onbar','2026onwel'].includes(LOOK.event);
+const viewPasses = P.ids_only || maskViews ? [] : VIEWS.map(v => [v, v.name, false]);
+if (P.view_ids && !suffixIds) for (const v of VIEWS) {
+  const name = 'id_' + v.name;
+  const camera = districtPrefix ? {...v, sourceCamera:v.name, name} : v;
+  viewPasses.push([camera, name, true]);
+}
 const VIEW_PCT = P.view_percentage ?? P.percentage;
 // What only those views show (the hall beyond the field camera's picture) stays hidden for the field view's passes.
 // Shutter duration in frame intervals. Keep the samples centred on the
@@ -1601,8 +1617,8 @@ for (const o of HALL) o.hide_render = true;
 function setView(v) {                       // call after setPass; returns the function that puts the field camera back
   if (borderPx) r.use_border = false;
   const keep = [scene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, r.pixel_aspect_x, r.pixel_aspect_y];
-  scene.camera = D.objects.get('cam_' + v.name);
-  scene.view_settings.exposure = P.view_ev?.[v.name] ?? LOOK.view_exposure?.[v.name] ?? FIELD_EV;
+  scene.camera = D.objects.get('cam_' + (v.sourceCamera ?? v.name));
+  scene.view_settings.exposure = v.sourceCamera ? 0 : P.view_ev?.[v.name] ?? LOOK.view_exposure?.[v.name] ?? FIELD_EV;
   const keepShutter = r.motion_blur_shutter;
   const shutter = viewShutter(v);
   if (shutter != null) r.motion_blur_shutter = checkedShutter(shutter);
@@ -1615,36 +1631,100 @@ function setView(v) {                       // call after setPass; returns the f
   // view_samples (unset: the picture's samples): the views' own sample count; takes effect where the scene's settings
   // are used as they stand (order 'sequence', or direct)
   const keepSamples = scene.cycles.samples;
-  if (P.view_samples) scene.cycles.samples = P.view_samples;
+  if (v.sourceCamera) scene.cycles.samples = 1;
+  else if (P.view_samples) scene.cycles.samples = P.view_samples;
   return () => {
     if (borderPx) r.use_border = true;
-    if (P.view_samples) scene.cycles.samples = keepSamples;
+    if (P.view_samples || v.sourceCamera) scene.cycles.samples = keepSamples;
     if (shutter != null) r.motion_blur_shutter = keepShutter;
     scene.view_settings.exposure = FIELD_EV;
     [scene.camera, r.resolution_x, r.resolution_y, r.resolution_percentage, r.pixel_aspect_x, r.pixel_aspect_y] = keep;
     for (const o of HALL) o.hide_render = true;
   };
 }
-async function renderView(i, v) {
+// One shared shader reads the object ID for every end-view ray. Use a
+// nonzero neutral background so a missing emission cannot pass as scenery.
+function objectMaskShader() {
+  if (objectMaskShader.material) return objectMaskShader.material;
+  const mat = flatMaterial('end_mask_override', [1,1,1]);
+  const nt = mat.node_tree;
+  const object = nt.nodes.new('ShaderNodeObjectInfo');
+  nt.links.new(object.outputs.get('Color'), nt.nodes.get('Emission').inputs.get('Color'));
+  for (const ob of OBJS) ob.color = [...(JOB.id_colors[ob['idkey']] ?? [.25,.25,.25]), 1];
+  objectMaskShader.material = mat;
+  return mat;
+}
+function beginView(v, mask) {
+  setPass(mask, mask);
+  if (mask && P.fresh_view_ids) r.use_persistent_data = false;
+  const back = setView(v);
+  if (mask) {
+    scene.view_settings.exposure = 0;
+    scene.cycles.samples = 1;
+    if (P.object_view_ids) {
+      const layer = scene.view_layers[0];
+      layer.material_override = objectMaskShader();
+      bgNode.inputs.get('Color').default_value = [.25,.25,.25,1];
+      bgNode.inputs.get('Strength').default_value = 1;
+      return () => {
+        layer.material_override = null;
+        bgNode.inputs.get('Color').default_value = [...JOB.world.color,1];
+        bgNode.inputs.get('Strength').default_value = 0;
+        back();
+      };
+    }
+  }
+  return back;
+}
+async function renderView(i, v, pass, mask) {
   const rec = RECS[i] ??= {index: i, blender_frame: frames[i]};
-  applyFrame(i, false);
+  applyFrame(i, mask);
   const t = now();
-  const path = `${OUT}/${v.name}_${pad(i)}.png`;
+  const path = `${OUT}/${pass}_${pad(i)}.png`;
   if (P.direct || P.via === 'ops') {
     r.filepath = path;
     bpy.ops.render.render({write_still: true});
   } else {
-    await ba.render.frame({path, preset: 'scene', engine: P.engine, samples: P.samples, percentage: VIEW_PCT, device: P.device});
+    const result = await ba.render.frame({path, preset: 'scene', engine: P.engine, samples: mask ? 1 : P.samples, percentage: VIEW_PCT, device: P.device});
+    if (mask && P.native_optix && result.device !== 'OPTIX') throw new Error('Expected OptiX for ' + pass);
   }
-  rec[v.name + '_s'] = Math.round(now() - t) / 1000;
+  rec[pass + '_s'] = Math.round(now() - t) / 1000;
 }
 async function renderViews() {
-  for (const v of VIEWS) {
-    setPass(false);
-    const back = setView(v);
-    for (const i of todo) await renderView(i, v);
+  for (const [v, pass, mask] of viewPasses) {
+    const back = beginView(v, mask);
+    for (const i of todo) await renderView(i, v, pass, mask);
     back();
   }
+}
+
+// All opaque surfaces share the same shader. A grey field makes a lost
+// shader visible in the label audit. Only the object supplies a team code.
+let objectIdInk = null;
+function colourViewObjects() {
+  if (!objectIdInk) {
+    objectIdInk = flatMaterial('camera_object_ink', [1, 1, 1]);
+    const nt = objectIdInk.node_tree;
+    const e = Array.from(nt.nodes).find(n => n.type === 'EMISSION');
+    const info = nt.nodes.new('ShaderNodeObjectInfo');
+    nt.links.new(info.outputs.get('Color'), e.inputs.get('Color'));
+  }
+  for (const ob of OBJS) {
+    ob.color = [...(JOB.id_colors[ob['idkey']] ?? [.25, .25, .25]), 1];
+    for (const slot of Array.from(ob.material_slots)) slot.material = objectIdInk;
+  }
+}
+
+// view_ids uses the very same polynomial lens, framing and camera for a
+// single flat sample at shutter centre. Workbench cannot trace this lens.
+function setViewId(v) {
+  setPass(true, true);
+  if (P.view_id_color) colourViewObjects();
+  const restore = setView(v);
+  scene.view_settings.exposure = 0;
+  scene.cycles.samples = 1;
+  for (const ob of THROUGH) if (!P.solid_glass || ob['role'] !== 'field') ob.hide_render = true;
+  return restore;
 }
 if (P.profile) {
   // Where a frame's time goes: the same picture rendered again and again with one thing changed at a time.
@@ -1755,7 +1835,12 @@ if (P.profile) {
 }
 
 // field (true): false renders only the job's other views (for timing them on their own)
-const kinds = P.field === false ? [] : P.id ? ['beauty', 'id'] : ['beauty'];
+// Repeat the field ID and selected end masks from an existing sequence.
+if (maskViews && (!P.view_ids || !P.open || P.order !== 'sequence' ||
+    !maskViews.length || !maskViews.every(n => VIEWS.some(v => v.name === n)))) {
+  throw new Error('mask_views needs named cameras in a saved view_ids sequence');
+}
+const kinds = maskViews ? ['id'] : P.field === false ? [] : P.ids_only ? ['id'] : P.id ? ['beauty', 'id'] : ['beauty'];
 let seqInfo = null;
 if (P.order === 'sequence') {
   // Every beauty picture, then every ID picture, each as animation renders: Blender keeps its evaluated scene and
@@ -1832,17 +1917,32 @@ if (P.order === 'sequence') {
     }
     if (restore) restore();
   }
-  for (const v of VIEWS) {
-    setPass(false);
-    const back = setView(v);
+  for (const [v, pass, mask] of viewPasses) {
+    const back = beginView(v, mask);
     for (const run of runs) {
-      applyFrame(run.items[0], false);
+      applyFrame(run.items[0], mask);
       scene.frame_start = frames[run.items[0]];
       scene.frame_end = frames[run.items[run.items.length - 1]];
       const t = now();
-      await renderRun(v.name, scene.frame_start, scene.frame_end);
+      await renderRun(pass, scene.frame_start, scene.frame_end);
       const each = Math.round((now() - t) / run.items.length) / 1000;
-      for (const i of run.items) (RECS[i] ??= {index: i, blender_frame: frames[i]})[v.name + '_s'] = each;
+      for (const i of run.items) (RECS[i] ??= {index: i, blender_frame: frames[i]})[pass + '_s'] = each;
+    }
+    back();
+  }
+  if (P.view_ids && suffixIds) for (const v of VIEWS) {
+    if (maskViews && !maskViews.includes(v.name)) continue;
+    if (P.view_id_persistent != null) P.persistent = P.view_id_persistent;
+    const back = setViewId(v);
+    const name = v.name + '_id';
+    for (const run of (idRuns.length ? idRuns : runs)) {
+      applyFrame(run.items[0], true);
+      scene.frame_start = frames[run.items[0]];
+      scene.frame_end = frames[run.items[run.items.length - 1]];
+      const t = now();
+      await renderRun(name, scene.frame_start, scene.frame_end);
+      const each = Math.round((now() - t) / run.items.length) / 1000;
+      for (const i of run.items) RECS[i][name + '_s'] = each;
     }
     back();
   }
@@ -1870,6 +1970,19 @@ if (P.order === 'sequence') {
   }
   await renderViews();
 }
+if (P.view_ids && suffixIds && P.order !== 'sequence') for (const v of VIEWS) {
+  const back = setViewId(v);
+  const name = v.name + '_id';
+  for (const i of todo) {
+    applyFrame(i, true);
+    const t = now();
+    const res = await ba.render.frame({path: `${OUT}/${name}_${pad(i)}.png`, preset: 'scene',
+      engine: 'CYCLES', samples: 1, percentage: VIEW_PCT, device: 'GPU'});
+    if (res.device !== 'OPTIX') throw new Error('Expected OptiX for ' + name);
+    RECS[i][name + '_s'] = Math.round(now() - t) / 1000;
+  }
+  back();
+}
 for (const i of todo) times.push(RECS[i]);
 setPass(false);
 
@@ -1879,8 +1992,16 @@ const info = {tag: TAG, engine: P.engine, device: device ?? P.device, samples: P
               view_exposure: Object.fromEntries(VIEWS.map(v => [v.name,P.view_ev?.[v.name] ?? LOOK.view_exposure?.[v.name] ?? FIELD_EV])),
               through_id: THROUGH.map(o => o.name), solid_glass: !!P.solid_glass,
               crop: P.lens === 'pinhole' ? null : lensPlan.crop, scale, blender: 'Baku 5.3', scene_build_s: Math.round(build_s * 100) / 100,
+              ...(P.view_ids && !suffixIds && districtPrefix ? {view_ids: VIEWS.map(v => 'id_'+v.name)} : {}),
               built, sequence: seqInfo, order: P.order, views: VIEWS.map(v => v.name), view_scale: VIEW_PCT / 100, frames: times, total_s: Math.round(now() - T0) / 1000, notes};
+if (P.view_ids && suffixIds) info.view_ids = (maskViews ?? VIEWS.map(v => v.name)).map(n => n + '_id');
+if (maskViews) info.mask_views = maskViews;
+if (P.view_ids && suffixIds) info.view_id_persistent = P.view_id_persistent ?? !!P.persistent;
+if (P.view_id_color) info.view_id_color = true;
 if (checkedDevice) info.compute = checkedDevice;
+if (P.ids_only) info.ids_only = true;
+if (P.object_view_ids) info.object_view_ids = true;
+if (P.fresh_view_ids) info.fresh_view_ids = true;
 if (fieldShutter != null || VIEWS.some(v => viewShutter(v) != null)) {
   info.shutter = r.motion_blur_shutter;
   info.view_shutter = Object.fromEntries(VIEWS.map(v => [v.name, viewShutter(v) ?? r.motion_blur_shutter]));
@@ -1907,3 +2028,4 @@ const mean = k => times.length ? Math.round(times.reduce((s, t) => s + t[k], 0) 
 return {out: OUT, frames: times.length, build_s: info.scene_build_s, built, device: info.device,
         beauty_s_mean: mean('beauty_s'), id_s_mean: P.id ? mean('id_s') : null,
         views_s_mean: Object.fromEntries(VIEWS.map(v => [v.name, mean(v.name + '_s')])), notes};
+})();

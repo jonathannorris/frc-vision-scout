@@ -24,10 +24,12 @@ import tarfile
 import time
 
 PASSES = ('beauty', 'id', 'view_red', 'view_blue')
+VIEW_IDS = ('view_red_id', 'view_blue_id')
+END_IDS = ('id_view_red', 'id_view_blue')
 
 
-def unpack(data, previous, kind):
-    """Verify a lossless RGB record before recreating the local PNG."""
+def decode_record(data, previous, kind):
+    """Verify a lossless RGB record before passing it on to a local consumer."""
     import cv2
     import numpy as np
 
@@ -50,10 +52,17 @@ def unpack(data, previous, kind):
     if hashlib.sha256(cv2.cvtColor(bgr,cv2.COLOR_BGR2RGB)).digest() != checksum:
         raise ValueError('Pixel checksum mismatch')
     previous[kind] = bgr
+    return bgr, [size, len(data), checksum.hex(), delta]
+
+
+def unpack(data, previous, kind):
+    """Verify a lossless RGB record before recreating the local PNG."""
+    import cv2
+    bgr, record = decode_record(data, previous, kind)
     ok, png = cv2.imencode('.png', bgr)
     if not ok:
         raise ValueError('Could not write PNG')
-    return png.tobytes(), [size, len(data), checksum.hex(), delta]
+    return png.tobytes(), record
 
 
 def save_received(fn, data, hashes, packed=None, previous=None, kind=None):
@@ -87,7 +96,7 @@ def transfer(requests, hashes, host, packed=None):
             pending, previous = deque(), {}
             with ExitStack() as stack, tarfile.open(fileobj=proc.stdout, mode='r|', bufsize=262144) as archive:
                 # Keep each pass in order. Limit pending work on slow disks.
-                pools = {k:stack.enter_context(ThreadPoolExecutor(1)) for k in PASSES} if packed is not None else {}
+                pools = {k:stack.enter_context(ThreadPoolExecutor(1)) for k in PASSES + VIEW_IDS + END_IDS} if packed is not None else {}
                 seen = set()
                 for member in archive:
                     if (not member.isfile() or member.name not in requests or member.name in seen
@@ -200,7 +209,9 @@ def main():
     ap.add_argument('--job', type=Path, required=True)
     ap.add_argument('--tag', required=True)
     ap.add_argument('--span', required=True)
+    ap.add_argument('--window', help='pull just LO:HI within a completed range to a separate part folder')
     ap.add_argument('--parts', type=int, required=True)
+    ap.add_argument('--view-ids', action='store_true', help='also require the two Cycles alliance ID passes (view_ids)')
     ap.add_argument('--host', default='frc-codex', help='SSH alias for this job')
     ap.add_argument('--webp', action='store_true', help='transfer lossless RGB via webp_stream.py, '
                     'check pixel hashes and restore PNGs. Use the same flag on retries and prefetch')
@@ -215,6 +226,12 @@ def main():
     assert re.fullmatch('[a-zA-Z0-9_]+', tag) and re.fullmatch('[a-zA-Z0-9_]+', job)
     assert 1 <= k <= 8 and hi > lo >= 0
     rd = a.job / ('render_' + tag)
+    first, last = lo, hi
+    if a.window:
+        first, last = map(int, a.window.split(':'))
+        if a.prefetch or not lo <= first < last <= hi:
+            ap.error('Window needs a completed range containing the requested frames')
+        rd = a.job / f'render_{tag}_{first}_{last}'
     assert (a.job / 'job.json').is_file()
     rd.mkdir(exist_ok=True)
     hs = rd/'checksums.json'
@@ -244,9 +261,16 @@ def main():
     parts = [json.loads((rd/f'part{p}.json').read_text()) for p in range(k)]
     ref = parts[0]
     todo, frames, nbytes = {}, [], 0
-    passes = PASSES
+    # Early prefix-style workers only recorded the two pass times.
+    declared = tuple(ref.get('view_ids', ()))
+    if a.view_ids and declared and declared != END_IDS:
+        raise ValueError('--view-ids expects the id_view_red and id_view_blue passes')
+    passes = PASSES + (END_IDS if a.view_ids else declared)
+    if passes not in (PASSES, PASSES + END_IDS, PASSES + VIEW_IDS):
+        raise ValueError('Unexpected view ID names')
     for p, record in enumerate(parts):
         assert record['tag'] == tag+str(p)
+        assert tuple(record.get('view_ids', ())) == declared
         assert record['engine'] == 'CYCLES' and record['order'] == 'sequence'
         seq = record['sequence']
         assert seq['via'] == ref['sequence']['via']
@@ -261,14 +285,18 @@ def main():
             gpu = record['compute']
             assert gpu['backend'] == 'OPTIX' and gpu['render'] == 'GPU'
             assert [x[1] for x in gpu['devices'] if x[2]] == ['OPTIX']
-        for key in ('samples','views','lens','resolution','view_scale','scale','exposure','compute','border_px',
+        for key in ('samples','views','view_ids','lens','resolution','view_scale','scale','exposure','compute','border_px',
                     'view_exposure','shutter','view_shutter','through_id','solid_glass',
                     'png_compression','ray_plan'):
             assert record.get(key) == ref.get(key)
         for frame in record['frames']:
+            if any((name + '_s' in frame) != (name in passes) for name in END_IDS + VIEW_IDS):
+                raise ValueError('Use --view-ids exactly when the render includes both alliance masks')
             i, bf = frame['index'], frame['blender_frame']
             assert i == lo+len(frames) and lo <= i < hi and 0 < bf < 1000000
             frames.append(frame)
+            if not first <= i < last:
+                continue
             for name in passes:
                 fn = rd / f'{name}_{i:05d}.png'
                 remote = source_name(prefix,p,name,bf,native)
@@ -279,6 +307,7 @@ def main():
                 else:
                     nbytes += fn.stat().st_size
     assert len(frames) == hi-lo
+    frames = frames[first-lo:last-lo]
     count = len(frames)
     if mapping:
         raise ValueError('Prefetched files from another range')
@@ -291,10 +320,12 @@ def main():
                 pass_s={key:sum(f[key+'_s'] for f in frames)/count for key in passes},
                 run_s=[q['total_s'] for q in parts], device=gpu)
     if packed is not None:
-        if set(packed) != {f'{name}_{i:05d}.png' for name in PASSES for i in range(lo,hi)}:
+        if set(packed) != {f'{name}_{i:05d}.png' for name in passes for i in range(first,last)}:
             raise ValueError('Incomplete packed picture manifest')
         perf.update(transfer='lossless WebP', source_png_bytes=sum(r[0] for r in packed.values()),
                     transfer_bytes=sum(r[1] for r in packed.values()), deltas=sum(r[3] for r in packed.values()))
+    if a.window:
+        perf.update(window=[first,last], range_count=hi-lo, wall_per_frame=seconds/(hi-lo))
     print(json.dumps(perf, indent=1))
     (rd/'timing.json').write_text(json.dumps(dict(ref, tag=tag, frames=frames, total_s=seconds, benchmark=perf),
                                               indent=1))

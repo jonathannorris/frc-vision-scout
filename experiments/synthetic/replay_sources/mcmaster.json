@@ -1,0 +1,12 @@
+{
+  "source": "b0065ec9d62b99dca6a69a45a79cc33fed5c0d9e1e5f862e92e34ea1fbd8371e",
+  "result": "8f43a6b4f1cb6f24d0fd89aa638e85c53cd10d713f4002d78b102e43911d2b5d",
+  "edits": [
+    [1650, 1666, ""],
+    [1671, 1671, ""],
+    [1787, 1793, "const kinds = P.field === false ? [] : P.id ? ['beauty', 'id'] : ['beauty'];\n"],
+    [1870, 1870, "  for (const v of VIEWS) {\n"],
+    [1885, 1886, ""],
+    [1947, 1950, "if (P.view_ids) info.view_ids = VIEWS.map(v => v.name + '_id');\n"]
+  ]
+}

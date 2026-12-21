@@ -22,7 +22,7 @@ def requests(lines):
     root = Path('jobs').resolve()
     for line in lines:
         path = Path(line.rstrip('\n'))
-        match = re.fullmatch(r'jobs/\w+/render_\w+/(beauty|id|view_red|view_blue)(?:_b|/frame_)(\d{4,6})\.png', str(path))
+        match = re.fullmatch(r'jobs/\w+/render_\w+/(beauty|id|id_view_(?:red|blue)|view_(?:red|blue)(?:_id)?)(?:_b|/frame_)(\d{4,6})\.png', str(path))
         if not match or not path.resolve().is_relative_to(root) or not path.is_file():
             raise ValueError(path)
         kind, frame = match[1], int(match[2])

@@ -447,6 +447,7 @@ def apply_position_marks(study, match, first, fps, meta, tracks, observed):
     The wide camera loses the near bumper behind the rail. A visible upper
     corner can still locate the robot. The file contains sparse corrections
     in field metres, with zero endpoints so other stretches stay untouched.
+    A correction measured through the final sample may set through_end.
     All later stages, including intakes and truth, use the corrected path.
     """
     if study['match'] != match or study['first'] != first or study['fps'] != fps:
@@ -458,7 +459,9 @@ def apply_position_marks(study, match, first, fps, meta, tracks, observed):
         x, y, yaw, _ = tracks[slot]
         marks = np.asarray(row['delta_xy_m'], float)
         if (marks.ndim != 2 or marks.shape[1] != 3 or len(marks) < 3
-                or not np.isfinite(marks).all() or np.any(marks[[0, -1], 1:] != 0)):
+                or not np.isfinite(marks).all() or np.any(marks[0, 1:] != 0)
+                or (np.any(marks[-1, 1:] != 0) and not (
+                    row.get("through_end") is True and marks[-1, 0] == first + len(x) - 1))):
             raise ValueError(f"Expected [frame, dx, dy] with zero end offsets for {slot}")
         frames = marks[:, 0] - first
         if (np.any(frames != np.floor(frames)) or np.any(np.diff(frames) <= 0)
@@ -520,6 +523,12 @@ def main():
     ap.add_argument("--aimed-fuel", action="store_true", help="use the per-team shooting direction and burst rate with --intake-fuel")
     ap.add_argument("--team-shooters", action="store_true",
                     help="use the named outlets, independent turret feeds and wide volleys in each profile with --aimed-fuel")
+    ap.add_argument("--precise-flight-truth", action="store_true",
+                    help="keep team shooter ball positions at motion key precision for later camera refits")
+    ap.add_argument("--sim-targets", action="store_true",
+                    help="advance the recorded fuel targets when the simulated fuel reaches each threshold")
+    ap.add_argument("--sync-wall-clock", action="store_true",
+                    help="use the broadcast clock after filling gaps for both station displays")
     ap.add_argument("--driver-cues", type=Path,
                     help="observed feed pauses and slower rates in source frames (JSON), with --team-shooters")
     ap.add_argument("--rolling-start", action="store_true",
@@ -607,11 +616,20 @@ def main():
         bfr = [3 * i + 2 for i in range(len(src))]       # spaced so each still has its own neighbours for blur
 
     # ---- robots
+    footprints = json.loads(a.hopper_profiles.read_text()) if a.hopper_profiles else {}
     def make_robot(slot, max_top=None):
         m = meta["robots"][slot]
         g = np.random.default_rng([a.seed, int(m["team"])])
         if a.robots == "kit" and a.field == "v2":
-            return RK.build(m["team"], m["alliance"], g, BALL_R, max_top=max_top)
+            footprint = footprints.get(str(m["team"]), {})
+            frame_m = footprint.get("frame_m") if a.team_shooters else None
+            robot = RK.build(m["team"], m["alliance"], g, BALL_R, max_top=max_top, frame_m=frame_m)
+            width = footprint.get("bumper_width_m")
+            if width is not None:
+                if not .60 < width < 1.:
+                    raise ValueError("Invalid outside bumper width")
+                robot.update(frame=width-2*RK.BUMPER_T, outer=width)
+            return robot
         return robot_model(m["team"], m["alliance"], g, max_top=max_top)
 
     robots, tracks = {}, {}
@@ -686,6 +704,8 @@ def main():
         else:
             ride[slot] = RS.ride(*tracks[slot][:3], fps, robots[slot]["frame"], min(src) - f0t - 2, max(src) - f0t + 2)
             z, pt, rl = ride[slot]
+            if a.position_marks and 'lift' in marks['tracks'].get(slot, {}):
+                RS.apply_lift(ride[slot], marks['tracks'][slot]['lift'], f0t)
             print(f"ride {slot}: highest {z.max() / 0.0254:.1f} in, steepest pitch {np.degrees(np.abs(pt).max()):.1f} deg, "
                   f"roll {np.degrees(np.abs(rl).max()):.1f} deg, frames off the flat floor {(z > 0.01).sum()}")
 
@@ -792,7 +812,9 @@ def main():
                     for key in ('rate_per_s','scatter_m','range_bias_m','max_range_m'):
                         if key in outlet:
                             prof[s][key] = float(outlet[key])
-                    if not (0 < prof[s]['rate_per_s'] <= fps and prof[s]['scatter_m'] >= 0
+                    idle = a.team_shooters and desc[str(slots_meta[s]["team"])]["shooter"].get("inactive")
+                    rate_ok = prof[s]['rate_per_s'] == 0 if idle else 0 < prof[s]['rate_per_s'] <= fps
+                    if not (rate_ok and prof[s]['scatter_m'] >= 0
                             and 0 < outlet.get('min_range_m',1.7) < prof[s]['max_range_m']
                             and np.isfinite(prof[s]['range_bias_m'])
                             and 0 < outlet.get('settle_s',.19) < 5
@@ -809,6 +831,12 @@ def main():
                 if a.driver_cues:
                     cues = json.loads(a.driver_cues.read_text())
                     holds, slow = feed.driver_cues(cues, a.match, fps, slots_meta, banks)
+                    for s, cue in cues["robots"].items():
+                        if "intake_stop" in cue:
+                            stop = cue["intake_stop"]
+                            if type(stop) is not int or not f0t <= stop <= max(src):
+                                raise ValueError(f"Invalid intake stop in {s}")
+                            rb[s]["intake_stop"] = stop
                 returns = None
                 if a.hub_returns:
                     returns = json.loads(a.hub_returns.read_text())[a.match.split('_')[0]]['hub_returns']
@@ -1079,6 +1107,16 @@ def main():
         if scoring is not None:                      # the bars count the simulated balls, not the real match's
             overlay["read"] = SP.bar_read(overlay.get("read"), shot_info)
             overlay["fuel_from"] = "simulated"
+            if a.sim_targets:
+                for al in ("red", "blue"):
+                    key = f"{al}_fuel_target"
+                    targets = list(dict.fromkeys(t for _, t in overlay["read"].get(key, []) if t))
+                    if targets and targets == sorted(targets):
+                        steps = [[0, targets[0]]]
+                        for f, count in overlay["read"][f"{al}_fuel"]:
+                            if len(steps) < len(targets) and count >= steps[-1][1]:
+                                steps.append([f, targets[len(steps)]])
+                        overlay["read"][key] = steps
         print(f"views: {', '.join(v['name'] for v in views)} (cameras fitted from {views[0]['fitted_from']}); "
               f"score bar: {'fuel and scores from the simulated balls' if scoring is not None else 'the real match as the pipeline read it' if overlay['read'] else 'no read of the real one, timer only'}")
     job = dict(
@@ -1108,6 +1146,11 @@ def main():
             overlay["clock_fill"] = cf
     if overlay and hub_fill:              # which shift changes the export lacked and where they were placed
         overlay["hub_schedule_fill"] = hub_fill
+    if a.sync_wall_clock and overlay and dynamic_text:
+        for s, f in zip(bfr, src):
+            seconds = BC.state(job, f)["timer_s"]
+            if seconds is not None:
+                clock[s] = f"{int(seconds) // 60:02d}:{int(seconds) % 60:02d}"
     if screen:                            # only for a layout other than Ontario's: Ontario jobs stay as they were
         job["layout"] = layout
         job["camera"]["screen"] = screen
@@ -1132,8 +1175,8 @@ def main():
         if a.team_shooters and on_frame[f]:
             now = [fl_at[j](f) for j in on_frame[f]]
             uv = SC.project(cam, [p for p, _ in now])
-            bs = [dict(flight=j, xyz=[round(v, 4) for v in coords], state=state,
-                       uv=[round(float(v), 2) for v in point], slot=fl_info[j].get("slot"))
+            bs = [dict(flight=j, xyz=list(coords) if a.precise_flight_truth else [round(v, 4) for v in coords], state=state,
+                       uv=point.tolist() if a.precise_flight_truth else [round(float(v), 2) for v in point], slot=fl_info[j].get("slot"))
                   for j, (coords, state), point in zip(on_frame[f], now, uv)]
         active = [] if a.team_shooters else [(j, cur) for j in flights if (cur := fl_at[j](f))]
         if active:

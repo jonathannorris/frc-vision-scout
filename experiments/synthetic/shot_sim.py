@@ -401,6 +401,18 @@ def trajectory(shots, hubs, field, fps, f_start, f_end, ball_r, seed=0, surface=
                     imp = ((1 + E_BALL) / 2 * vrel[app])[:, None] * n[app]
                     np.add.at(V, a[ii][app], -imp)
                     np.add.at(V, a[jj][app], imp)
+                    if returns and returns.get("check_after_contact"):
+                        # Separation itself can push a centre down through the hole
+                        # after the funnel test on the last substep of a frame.
+                        for q in np.unique(a[np.r_[ii, jj]]):
+                            if st[q] != 1 or P[q, 2] >= THROAT_Z or prev[np.searchsorted(a, q), 2] < THROAT_Z:
+                                continue
+                            for kk in range(len(hubs)):
+                                if np.hypot(*local(q, kk)) < THROAT_R:
+                                    st[q], hub_of[q], in_since[q] = 2, kk, f + 0.0
+                                    ev[q].setdefault("scored_frame", f + 1)
+                                    ev[q]["hub"] = kk
+                                    break
 
         # ---- end of the frame: hand settled balls on, retire the ones that left the field
         fl = np.flatnonzero(st == 1)

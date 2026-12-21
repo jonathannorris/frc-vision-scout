@@ -1,0 +1,870 @@
+{
+ "7902": {
+  "bumper_width_m": 0.873,
+  "number": {
+   "width": 0.318,
+   "height": 0.106,
+   "thickness": 0.209,
+   "spacing": 0.009,
+   "shape": "tall",
+   "slant": 0.035,
+   "positions": [
+    null,
+    0.012,
+    null,
+    -0.009
+   ]
+  },
+  "cloth": {
+   "gain": 0.95,
+   "wear": 1.05,
+   "seam": 0.337
+  },
+  "drive_accent": "fabricator",
+  "hopper": {
+   "capacity": 37,
+   "columns": 4,
+   "center": 0.114,
+   "bottom": 0.145,
+   "wall": "mesh",
+   "rim": 0.473,
+   "cord": 0.0016,
+   "pitch": 0.038,
+   "ceiling": 0.553,
+   "sag": 0.08195,
+   "ruffle": 0.0095,
+   "weave": "diamond",
+   "front_bias": 0.11
+  },
+  "intake": {
+   "arm": "fabricator",
+   "roller": "tyre",
+   "style": "apron",
+   "z": 0.166,
+   "travel": 0.158,
+   "opening": 0.665,
+   "rest": 0.65,
+   "bumper_gap": 0.584
+  },
+  "details": [],
+  "launcher": "modular",
+  "mount": {
+   "half_width": 0.236,
+   "deck": 0.436,
+   "trim": "brushed",
+   "rail": "black_oxide",
+   "slide": [
+    0.398,
+    "black_oxide"
+   ],
+   "apron": [
+    0.675,
+    0.247,
+    0.327,
+    "white"
+   ],
+   "tray_light": [
+    0.41,
+    0.095,
+    "lamp_ice"
+   ],
+   "side": "lean",
+   "posts": 3,
+   "lamp": [
+    0.484,
+    0.195,
+    "lamp_ice"
+   ]
+  },
+  "finishes": {
+   "lamp_ice": {
+    "color": [
+     0.24,
+     0.96,
+     1.0
+    ],
+    "emission": 43
+   }
+  },
+  "shooter": {
+   "kind": "fixed",
+   "outlets": {
+    "centre": [
+     -0.267,
+     0,
+     0.563
+    ]
+   },
+   "rate_per_s": 7.5,
+   "max_speed_mps": 1.3,
+   "settle_s": 0.22,
+   "rim_time_s": 0.96,
+   "tail_balls": 3,
+   "tail_delay_s": 0.32,
+   "evidence": [
+    "qm60:1637",
+    "qm60:1123",
+    "qm60:4246",
+    "qm47:3509",
+    "qm54:5151"
+   ],
+   "bearing_deg": 180,
+   "arc_deg": 12,
+   "trim": "brushed"
+  },
+  "outlet": {
+   "xyz": [
+    -0.267,
+    0,
+    0.563
+   ],
+   "rate_per_s": 7.5,
+   "scatter_m": 0.167,
+   "range_bias_m": 0.0,
+   "bearing_deg": 180,
+   "arc_deg": 12,
+   "min_range_m": 1.58,
+   "max_range_m": 5.9,
+   "max_speed_mps": 1.3
+  },
+  "evidence": [
+   "qm60:1637",
+   "qm60:1123",
+   "qm60:4246",
+   "qm47:3509",
+   "qm54:5151"
+  ]
+ },
+ "4976": {
+  "bumper_width_m": 0.851,
+  "number": {
+   "width": 0.418,
+   "height": 0.103,
+   "thickness": 0.218,
+   "spacing": 0.008,
+   "shape": "sport",
+   "slant": 0.068,
+   "positions": [
+    null,
+    0.012,
+    -0.017,
+    0.005
+   ]
+  },
+  "cloth": {
+   "gain": 0.89,
+   "wear": 0.83,
+   "seam": 0.33
+  },
+  "drive_accent": "black_oxide",
+  "hopper": {
+   "capacity": 28,
+   "columns": 3,
+   "center": 0.104,
+   "bottom": 0.16,
+   "wall": "sling",
+   "rim": 0.436,
+   "cord": 0.0015,
+   "pitch": 0.049,
+   "ceiling": 0.553,
+   "sag": 0.07777,
+   "ruffle": 0.0075,
+   "weave": "diamond",
+   "front_bias": 0.11
+  },
+  "intake": {
+   "arm": "black_oxide",
+   "roller": "tyre",
+   "style": "comb",
+   "z": 0.181,
+   "travel": 0.097,
+   "opening": 0.624,
+   "rest": 0.65,
+   "bumper_gap": 0.582
+  },
+  "details": [],
+  "launcher": "modular",
+  "mount": {
+   "harness": [
+    "wire_red",
+    0.115
+   ],
+   "half_width": 0.234,
+   "deck": 0.332,
+   "trim": "fabricator",
+   "rail": "abs",
+   "apron": [
+    0.563,
+    0.178,
+    0.328,
+    "placard"
+   ],
+   "side": "shield",
+   "panel": "rib_red",
+   "hood": "cheek",
+   "ring": "black_oxide",
+   "cable": "wire_red",
+   "plate": [
+    -0.11,
+    0.249,
+    0.2,
+    0.13,
+    "intake_blue",
+    "box"
+   ]
+  },
+  "finishes": {
+   "rib_red": {
+    "color": [
+     0.31,
+     0.018,
+     0.019
+    ]
+   },
+   "salmon": {
+    "color": [
+     0.066,
+     0.053,
+     0.057
+    ]
+   },
+   "fabricator": {
+    "color": [
+     0.058,
+     0.076,
+     0.142
+    ]
+   }
+  },
+  "shooter": {
+   "kind": "turret",
+   "outlets": {
+    "centre": [
+     -0.18,
+     0,
+     0.562
+    ]
+   },
+   "rate_per_s": 5.5,
+   "max_speed_mps": 1.22,
+   "settle_s": 0.25,
+   "rim_time_s": 0.96,
+   "tail_balls": 3,
+   "tail_delay_s": 0.46,
+   "evidence": [
+    "qm60:306",
+    "qm60:1873",
+    "qm15:3516",
+    "qm39:2517"
+   ],
+   "turret_radius": 0.054
+  },
+  "outlet": {
+   "xyz": [
+    -0.18,
+    0,
+    0.562
+   ],
+   "rate_per_s": 5.5,
+   "scatter_m": 0.212,
+   "range_bias_m": 0.0,
+   "bearing_deg": 180,
+   "arc_deg": 12,
+   "min_range_m": 1.58,
+   "max_range_m": 5.9,
+   "max_speed_mps": 1.22
+  },
+  "evidence": [
+   "qm60:306",
+   "qm60:1873",
+   "qm15:3516",
+   "qm39:2517"
+  ]
+ },
+ "1334": {
+  "bumper_width_m": 0.864,
+  "number": {
+   "width": 0.409,
+   "height": 0.101,
+   "thickness": 0.151,
+   "spacing": 0.012,
+   "shape": "wide",
+   "slant": 0.025,
+   "positions": [
+    null,
+    0.118,
+    0.041,
+    -0.109
+   ]
+  },
+  "cloth": {
+   "gain": 1.02,
+   "wear": 0.72,
+   "seam": 0.338
+  },
+  "drive_accent": "rib_red",
+  "hopper": {
+   "capacity": 30,
+   "columns": 3,
+   "center": 0.116,
+   "bottom": 0.165,
+   "wall": "rose",
+   "rim": 0.486,
+   "cord": 0,
+   "pitch": 0.06,
+   "ceiling": 0.553,
+   "sag": 0.07568,
+   "ruffle": 0.0065,
+   "weave": "diamond",
+   "front_bias": 0.11
+  },
+  "intake": {
+   "arm": "rib_red",
+   "roller": "tyre",
+   "style": "open",
+   "z": 0.144,
+   "travel": 0.13,
+   "opening": 0.652,
+   "rest": 0.65,
+   "bumper_gap": 0.611
+  },
+  "details": [],
+  "launcher": "modular",
+  "mount": {
+   "half_width": 0.286,
+   "deck": 0.403,
+   "trim": "rib_red",
+   "cable": "wire_red",
+   "rail": "black_oxide",
+   "slide": [
+    0.472,
+    "black_oxide"
+   ],
+   "side": "lean",
+   "brace_light": "lamp_tail",
+   "apron": [
+    0.568,
+    0.246,
+    0.345,
+    "box"
+   ],
+   "web": [
+    6,
+    "black_oxide"
+   ],
+   "drum": [
+    "orange_print",
+    0.052,
+    3
+   ]
+  },
+  "finishes": {
+   "rib_red": {
+    "color": [
+     0.51,
+     0.016,
+     0.011
+    ]
+   },
+   "orange_print": {
+    "color": [
+     0.962,
+     0.097,
+     0.022
+    ],
+    "emission": 2.5
+   },
+   "lamp_tail": {
+    "emission": 38
+   }
+  },
+  "shooter": {
+   "kind": "wide",
+   "outlets": {
+    "left": [
+     -0.236,
+     0.162,
+     0.562
+    ],
+    "centre": [
+     -0.236,
+     0,
+     0.562
+    ],
+    "right": [
+     -0.236,
+     -0.162,
+     0.562
+    ]
+   },
+   "rate_per_s": 10.1,
+   "max_speed_mps": 1.28,
+   "settle_s": 0.2,
+   "rim_time_s": 0.96,
+   "tail_balls": 3,
+   "tail_delay_s": 0.19,
+   "evidence": [
+    "qm60:3336",
+    "qm60:1815",
+    "qm68:3452",
+    "qm46:436"
+   ],
+   "bearing_deg": 0,
+   "arc_deg": 12,
+   "trim": "rib_red",
+   "volley_weights": [
+    0.29,
+    0.43,
+    0.28
+   ],
+   "stagger_s": 0.054
+  },
+  "outlet": {
+   "xyz": [
+    -0.236,
+    0,
+    0.562
+   ],
+   "rate_per_s": 10.1,
+   "scatter_m": 0.192,
+   "range_bias_m": 0.0,
+   "bearing_deg": 0,
+   "arc_deg": 12,
+   "min_range_m": 1.58,
+   "max_range_m": 5.9,
+   "max_speed_mps": 1.28
+  },
+  "evidence": [
+   "qm60:3336",
+   "qm60:1815",
+   "qm68:3452",
+   "qm46:436"
+  ]
+ },
+ "3161": {
+  "bumper_width_m": 0.868,
+  "number": {
+   "width": 0.268,
+   "height": 0.102,
+   "thickness": 0.234,
+   "spacing": 0.005,
+   "shape": "athletic",
+   "slant": 0.139,
+   "positions": [
+    -0.201,
+    0.195,
+    -0.188,
+    0.191
+   ]
+  },
+  "cloth": {
+   "gain": 0.98,
+   "wear": 1.24,
+   "seam": 0.355
+  },
+  "drive_accent": "machined",
+  "hopper": {
+   "capacity": 40,
+   "columns": 4,
+   "center": 0.134,
+   "bottom": 0.137,
+   "wall": "mesh",
+   "rim": 0.488,
+   "cord": 0.002,
+   "pitch": 0.035,
+   "ceiling": 0.553,
+   "sag": 0.08556,
+   "ruffle": 0.0112,
+   "weave": "diamond",
+   "front_bias": 0.11
+  },
+  "intake": {
+   "arm": "machined",
+   "roller": "tyre",
+   "style": "apron",
+   "z": 0.205,
+   "travel": 0.154,
+   "opening": 0.659,
+   "rest": 0.65
+  },
+  "details": [
+   "mesh_skirt",
+   "braid"
+  ],
+  "launcher": "modular",
+  "mount": {
+   "half_width": 0.209,
+   "deck": 0.345,
+   "trim": "machined",
+   "rail": "black_oxide",
+   "tray_drive": [
+    0.345,
+    0.162,
+    0.064,
+    "powder"
+   ],
+   "side": "truss",
+   "hood": "fan",
+   "web": [
+    4,
+    "brushed"
+   ],
+   "ring": "brushed",
+   "apron": [
+    0.578,
+    0.101,
+    0.252,
+    "box"
+   ]
+  },
+  "finishes": {
+   "machined": {
+    "emission": 1.44
+   }
+  },
+  "shooter": {
+   "kind": "turret",
+   "outlets": {
+    "centre": [
+     -0.224,
+     0,
+     0.58
+    ]
+   },
+   "rate_per_s": 8.65,
+   "max_speed_mps": 2.06,
+   "settle_s": 0.12,
+   "rim_time_s": 1.01,
+   "tail_balls": 3,
+   "tail_delay_s": 0.19,
+   "evidence": [
+    "qm60:2563",
+    "qm60:1228",
+    "qm60:4518",
+    "sf7m1:2817",
+    "qm92:2178"
+   ],
+   "turret_radius": 0.057
+  },
+  "outlet": {
+   "xyz": [
+    -0.224,
+    0,
+    0.58
+   ],
+   "rate_per_s": 8.65,
+   "scatter_m": 0.123,
+   "range_bias_m": 0.0,
+   "bearing_deg": 180,
+   "arc_deg": 12,
+   "min_range_m": 1.58,
+   "max_range_m": 5.9,
+   "max_speed_mps": 2.06
+  },
+  "evidence": [
+   "qm60:2563",
+   "qm60:1228",
+   "qm60:4518",
+   "sf7m1:2817",
+   "qm92:2178"
+  ],
+  "working_tray": {
+   "opacity": {
+    "tinted": 0.115
+   }
+  }
+ },
+ "865": {
+  "bumper_width_m": 0.842,
+  "number": {
+   "width": 0.208,
+   "height": 0.098,
+   "thickness": 0.158,
+   "spacing": 0.009,
+   "shape": "wide",
+   "slant": 0.012,
+   "positions": [
+    -0.02,
+    0.175,
+    0,
+    -0.17
+   ]
+  },
+  "cloth": {
+   "gain": 0.82,
+   "wear": 0.68,
+   "seam": 0.35
+  },
+  "drive_accent": "brushed",
+  "hopper": {
+   "capacity": 35,
+   "columns": 4,
+   "center": 0.118,
+   "bottom": 0.151,
+   "wall": "clear",
+   "rim": 0.459,
+   "cord": 0,
+   "pitch": 0.048,
+   "ceiling": 0.553,
+   "sag": 0.07492,
+   "ruffle": 0.0061,
+   "weave": "diamond",
+   "front_bias": 0.11
+  },
+  "intake": {
+   "arm": "brushed",
+   "roller": "gum",
+   "style": "channel",
+   "z": 0.195,
+   "travel": 0.147,
+   "opening": 0.665,
+   "rest": 0.65
+  },
+  "details": [
+   "belt_drive"
+  ],
+  "launcher": "modular",
+  "mount": {
+   "half_width": 0.294,
+   "deck": 0.366,
+   "trim": "brushed",
+   "rail": "machined",
+   "side": "truss",
+   "hood": "bare",
+   "ring": "lamp_green",
+   "head_light": "lamp_green",
+   "web": [
+    8,
+    "machined"
+   ],
+   "tray_truss": [
+    0.152,
+    5,
+    "brushed"
+   ],
+   "tray_drive": [
+    0.239,
+    0.23,
+    0.036,
+    "machined"
+   ],
+   "apron": [
+    0.602,
+    0.079,
+    0.29,
+    "box"
+   ]
+  },
+  "finishes": {
+   "lamp_green": {
+    "color": [
+     0.031,
+     1.0,
+     0.196
+    ],
+    "emission": 52
+   },
+   "rib_red": {
+    "color": [
+     0.145,
+     0.136,
+     0.139
+    ]
+   }
+  },
+  "shooter": {
+   "kind": "turret",
+   "outlets": {
+    "centre": [
+     -0.207,
+     0,
+     0.563
+    ]
+   },
+   "rate_per_s": 7.45,
+   "max_speed_mps": 1.91,
+   "settle_s": 0.136,
+   "rim_time_s": 0.96,
+   "tail_balls": 3,
+   "tail_delay_s": 0.25,
+   "evidence": [
+    "qm60:2623",
+    "qm60:4578",
+    "qm60:3826",
+    "qm38:3824",
+    "qm68:721"
+   ],
+   "turret_radius": 0.054
+  },
+  "outlet": {
+   "xyz": [
+    -0.207,
+    0,
+    0.563
+   ],
+   "rate_per_s": 7.45,
+   "scatter_m": 0.135,
+   "range_bias_m": 0.0,
+   "bearing_deg": 180,
+   "arc_deg": 12,
+   "min_range_m": 1.58,
+   "max_range_m": 5.9,
+   "max_speed_mps": 1.91
+  },
+  "evidence": [
+   "qm60:2623",
+   "qm60:4578",
+   "qm60:3826",
+   "qm38:3824",
+   "qm68:721"
+  ]
+ },
+ "2056": {
+  "bumper_width_m": 0.888,
+  "number": {
+   "width": 0.371,
+   "height": 0.1,
+   "thickness": 0.151,
+   "spacing": 0.009,
+   "shape": "wide",
+   "slant": 0.111,
+   "positions": [
+    null,
+    -0.006,
+    0,
+    0.009
+   ]
+  },
+  "cloth": {
+   "gain": 1.09,
+   "wear": 0.77,
+   "seam": 0.324,
+   "blue": [
+    0.105,
+    0.205,
+    0.475
+   ]
+  },
+  "drive_accent": "machined",
+  "hopper": {
+   "capacity": 41,
+   "columns": 4,
+   "center": 0.14,
+   "bottom": 0.141,
+   "wall": "clear",
+   "rim": 0.467,
+   "cord": 0.00116,
+   "pitch": 0.045,
+   "ceiling": 0.553,
+   "sag": 0.07663,
+   "ruffle": 0.0069,
+   "weave": "diamond",
+   "front_bias": 0.11
+  },
+  "intake": {
+   "arm": "machined",
+   "roller": "tyre",
+   "style": "apron",
+   "z": 0.16,
+   "travel": 0.182,
+   "opening": 0.675,
+   "rest": 0.65,
+   "bumper_gap": 0.626
+  },
+  "details": [],
+  "launcher": "modular",
+  "mount": {
+   "half_width": 0.305,
+   "deck": 0.365,
+   "trim": "machined",
+   "apron": [
+    0.706,
+    0.119,
+    0.327,
+    "white"
+   ],
+   "strip": [
+    0.334,
+    0.118,
+    "powder"
+   ],
+   "slide": [
+    0.301,
+    "brushed"
+   ],
+   "side": "lean",
+   "hood": "scoop",
+   "posts": 2,
+   "plate": [
+    0.173,
+    0.441,
+    0.259,
+    0.118,
+    "powder",
+    "white"
+   ],
+   "head_light": "lamp_ice",
+   "light_width": 0.034,
+   "ring": "black_oxide"
+  },
+  "finishes": {
+   "lamp_ice": {
+    "color": [
+     0.082,
+     0.182,
+     1.0
+    ],
+    "emission": 168
+   },
+   "machined": {
+    "emission": 1.16
+   }
+  },
+  "shooter": {
+   "kind": "turret",
+   "outlets": {
+    "centre": [
+     -0.235,
+     0,
+     0.571
+    ]
+   },
+   "rate_per_s": 11.45,
+   "max_speed_mps": 2.6,
+   "settle_s": 0.11,
+   "rim_time_s": 0.935,
+   "tail_balls": 3,
+   "tail_delay_s": 0.125,
+   "evidence": [
+    "qm60:4986",
+    "qm60:3899",
+    "qm60:1247",
+    "qm81:3910",
+    "qm14:2292"
+   ],
+   "turret_radius": 0.054
+  },
+  "outlet": {
+   "xyz": [
+    -0.235,
+    0,
+    0.571
+   ],
+   "rate_per_s": 11.45,
+   "scatter_m": 0.094,
+   "range_bias_m": 0.0,
+   "bearing_deg": 180,
+   "arc_deg": 12,
+   "min_range_m": 1.58,
+   "max_range_m": 5.9,
+   "max_speed_mps": 2.6
+  },
+  "evidence": [
+   "qm60:4986",
+   "qm60:3899",
+   "qm60:1247",
+   "qm81:3910",
+   "qm14:2292"
+  ]
+ }
+}

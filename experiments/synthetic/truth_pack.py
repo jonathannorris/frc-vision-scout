@@ -52,7 +52,7 @@ def main():
             for key in ("x","y","yaw","speed"):
                 s[key].append(r[key] if a.precise else round(r[key], 3))
             if a.precise:
-                for key in ("z","pitch","roll","box_amodal","bumper_uv","held_fuel","joint_xyz","joint_yaw"):
+                for key in ("z","pitch","roll","box_amodal","bumper_uv","held_fuel","joint_xyz","joint_yaw","joint_pitch"):
                     if key in r:
                         s.setdefault(key,[]).append(r[key])
             s["visible_px"].append(r.get("visible_px"))

@@ -204,6 +204,8 @@ def upper_hall(bag, cfg):
         bag.box('hall_black',x,y+.071,end+.396,.782,.058,.613)
         for a,b in ((-.27,.815),(.15,.75),(-.088,.66),(.10,.9)):
             bag.box('stage_cyan',x+a,y+.106,end+b,.139,.018,.079)
+    if 'gallery_pose' in cfg:
+        start = {m:len(v) for m,v in bag.v.items()}
     bag.box('hall_black',-24.28,-20.44,0.,.35,13.6,8.75)
     bag.box('hall_wall',-24.07,-20.66,3.75,.19,9.37,4.68)
     for i in range(9):
@@ -216,6 +218,15 @@ def upper_hall(bag, cfg):
             bag.box('hall_black',-23.75,yw,4.977,.16,.35,.588)
     for z in (4.81,7.62,7.87):
         bag.box('hall_beam',-23.78,-20.88,z,.187,9.01,.139)
+    if 'gallery_pose' in cfg:
+        # Place the window bank on another wall. Centre in metres, yaw in degrees.
+        x,y,z,angle = cfg['gallery_pose']
+        c,s = np.cos(np.radians(angle)),np.sin(np.radians(angle))
+        for mat,verts in bag.v.items():
+            i = start.get(mat,0)
+            if i < len(verts):
+                local = np.asarray(verts[i:]) - [-23.94,-20.9,6.285]
+                verts[i:] = np.round(local @ [[c,s,0],[-s,c,0],[0,0,1]] + [x,y,z],4).tolist()
     # Speakers suspended from the lighting trusses, individually pitched.
     for x,y in ((-.631,-5.04),(15.681,-6.11)):
         for d in (-.26,.26):
@@ -278,9 +289,26 @@ def apply(job, cfg, dst):
     for name,spec in cfg['materials'].items():
         job['materials'].setdefault(name, {}).update(spec)
     objects = bag.objects('sideline')
+    if 'gym' in cfg:
+        from district_gym import gym
+        room = venue.Bag()
+        gym(room,cfg['gym'])
+        objects.extend(room.objects('gym',camera_only=True,views_only=not cfg['gym'].get('show_field',False)))
+        if 'curtain' in cfg['gym']:
+            from district_gym import curtain
+            screen = venue.Bag()
+            curtain(screen,cfg['gym']['curtain'])
+            objects.extend(screen.objects('curtain',camera_only=True))
+    if cfg.get('drape_panels'):
+        drapes = venue.Bag()
+        for panel in cfg['drape_panels']:
+            drapes.box(*panel)
+        objects.extend(drapes.objects('drapes',camera_only=True))
     if 'audience' in cfg['seating']:
         room = venue.Bag()
         upper_hall(room,cfg['seating']['audience'])
+        for panel in cfg.get('gallery_panels', ()):
+            room.box(*panel)
         objects.extend(room.objects('gallery',camera_only=True,views_only=True))
         extra = venue.Bag()
         outside(extra)

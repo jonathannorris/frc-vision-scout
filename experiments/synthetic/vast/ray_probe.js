@@ -1,3 +1,5 @@
+// Return the asynchronous result to Baku. This also lets Node check the script as CommonJS.
+return (async () => {
 // Empty-scene check of the actual rays traced by Cycles. The world returns
 // a linear encoding of the incoming unit vector. There are no scene assets.
 // The caller supplies a plan, the camera pose and a new output path.
@@ -77,3 +79,4 @@ if (params.native_optix) {
   bpy.ops.render.render({write_still:true});
 }
 return {gpu,plan:q,samples:sc.cycles.samples,filter:sc.cycles.pixel_filter_type,filter_width:sc.cycles.filter_width,path:r.filepath};
+})();

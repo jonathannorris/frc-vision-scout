@@ -48,6 +48,11 @@ def atlas(source, out, step=15, loads=(0,.30,.69,1.), original=None, elevation=1
     deck = dict(kind='box',name='study_carpet',role='field',mat='carpet',
                 loc=[centre[0],centre[1],-.018],size=[23.,17.,.036])
     keys, bots = {}, []
+    # Only the gym studies posed tray loads independently of the live feed.
+    # Other studies used the original keyed feeder parts in their galleries.
+    gym = data.get('event_look', {}).get('event') in {
+        '2026onham', '2026onnob', '2026ontor', '2026onosh'
+    }
     for i,bot in enumerate(data['robots']):
         name = bot['name']
         x, y = centre[:2]+[metres*((n-1)/2-i),0]
@@ -55,9 +60,16 @@ def atlas(source, out, step=15, loads=(0,.30,.69,1.), original=None, elevation=1
         keys[name] = [[f,x,y,0.,angle-np.radians(az)] for f,(az,_) in zip(times,samples)]
         cap = max((p.get('load_from',0) for p in bot['parts'] if p['kind']=='ball'),default=0)
         bot['load'] = [round(frac*cap) for az,frac in samples]
+        if gym and 'tray_load' in bot:
+            # Atlas poses have no outgoing flights or indexed feeder samples.
+            bot['tray_load'] = bot['load']
+            bot['parts'] = [p for p in bot['parts'] if 'feed_at' not in p]
         for j in bot.get('joints',[]):
             if j['motion']=='slide':
                 keys[name+'_'+j['name']] = [[f,j['travel']*(.37+.61*frac)-.041,0.,0.,0.]
+                                             for f,(_,frac) in zip(times,samples)]
+            elif j['motion']=='fold':
+                keys[name+'_'+j['name']] = [[f,*j['loc'],0.,-1.39 if frac in (0.,1.) else 0.]
                                              for f,(_,frac) in zip(times,samples)]
             else:
                 keys[name+'_'+j['name']] = [[f,*j['loc'],.26] for f in times]

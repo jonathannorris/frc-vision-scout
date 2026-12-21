@@ -121,11 +121,67 @@ SHA256SUMS contains a digest for every other file, relative to this directory.
 """
 
 
-def package(final, out, review=None):
+def package(final, out, review=None, alliance_masks=False, *, views=False, alliance=False):
     final = final.resolve()
     match, count, names, crops = inputs(final)
     extra = {}
     note = NOTE
+    if views:
+        import view_truth
+        more, guide = view_truth.archive(final, match, count)
+        names.extend(more)
+        note += guide
+    if alliance_masks:
+        index = json.loads((final / "ends/index.json").read_bytes())
+        field = json.loads((final / "masks/index.json").read_bytes())
+        if index["match"] != match or index["ids"] != field["ids"] or len(index["frames"]) != count:
+            raise ValueError("End camera legend or clock mismatch")
+        names.append("ends/index.json")
+        for i, (row, f) in enumerate(zip(index["frames"], field["frames"], strict=True)):
+            if any(row[k] != f[k] for k in ("source_frame","job_index","video_frame","blender_frame")):
+                raise ValueError(f"Wrong end camera frame {i}")
+            for key in ("view_red","view_blue"):
+                path = f"{key}_{i:05d}.png"
+                if row[key]["file"] != path or not (final/"ends"/path).is_file():
+                    raise ValueError(f"Missing or misnamed end camera mask {path}")
+                names.append("ends/"+path)
+        note += (f"\n{match} at {index['fps']} fps. Video frame 0 is source frame "
+                 f"{index['frames'][0]['source_frame']}. Last video frame is {count-1}.\n"
+                 "Field video is 1920 x 540. End masks and boxes use the local window\n"
+                 "in broadcast.mp4 after graphics. Read ends/index.json for the lens,\n"
+                 "frame mapping, visible boxes, robot positions and ID filenames.\n")
+        for v in index["views"]:
+            note += f"{v['name']} has size {v['size']} and upper left at {v['place']}.\n"
+            # The first district guide predates the physical-end annotation.
+            if "matrix_world" in v and match != "2026onwat_qm10":
+                near = "red" if v["matrix_world"][0][3] > 8.27 else "blue"
+                note += f"The window name follows the border. The camera is at the {near} end.\n"
+    if alliance:
+        index = json.loads((final/"alliance/index.json").read_bytes())
+        masks = json.loads((final/"masks/index.json").read_bytes())
+        camera_names = [v["name"] for v in index["cameras"]]
+        if (set(camera_names) != {"view_red", "view_blue"} or len(camera_names) != 2 or index["match"] != match
+                or index["ids"] != masks["ids"] or len(index["frames"]) != count):
+            raise ValueError("Alliance masks must match the field labels")
+        names.append("alliance/index.json")
+        for j, (frame, field) in enumerate(zip(index["frames"], masks["frames"])):
+            if any(frame[k] != field[k] for k in ("video_frame", "blender_frame", "source_frame", "job_index")):
+                raise ValueError(f"Wrong camera time at {j}")
+            for view in camera_names:
+                name = f"alliance/{view}_{j:05d}.png"
+                bots = frame[view]["robots"]
+                if (frame[view]["file"] != Path(name).name or len(bots) != len(index["ids"])
+                        or any(bots[r["slot"]]["id"] != int(code) or str(bots[r["slot"]]["team"]) != r["team"]
+                               for code, r in index["ids"].items())
+                        or not (final/name).is_file() or (final/name).resolve() != final/name):
+                    raise ValueError(f"Bad alliance mask record at {j} for {view}")
+                names.append(name)
+        note += (f"\nThe {index['layout']} layout has a 1920 x 540 field window beginning at "
+                 f"broadcast row {index['field_y0']}. Its labels refer to frames.mp4 before graphics.\n"
+                 f"Video frame 0 corresponds to source frame {index['frames'][0]['source_frame']}. "
+                 "All three cameras share this timeline. See alliance/index.json for camera positions, "
+                 "masks and boxes in each end view, excluding opaque graphics. Use the place offsets "
+                 "to move from local pixel coordinates to broadcast.mp4.\n")
     if review:
         data = json.loads(review.read_bytes())
         if (data["index_sha256"] != file_hash(final / "matcher/index.json") or
@@ -181,8 +237,12 @@ def main():
     parser.add_argument("--final", type=Path, required=True, help="Finished full-match folder")
     parser.add_argument("--out", type=Path, required=True, help="New private ZIP file")
     parser.add_argument("--review", type=Path, help="Optional Q75 study flags and input index digest")
+    parser.add_argument("--views", action="store_true", help="Include checked close-camera and broadcast masks")
+    parser.add_argument("--alliance-masks", action="store_true", help="Include both verified district_alliance_truth.py exports")
+    parser.add_argument("--alliance", action="store_true", help="Include both views from alliance_truth.py")
     args = parser.parse_args()
-    print(json.dumps(package(args.final, args.out, args.review), indent=1))
+    print(json.dumps(package(args.final, args.out, args.review, args.alliance_masks, views=args.views,
+                             alliance=args.alliance), indent=1))
 
 
 if __name__ == "__main__":

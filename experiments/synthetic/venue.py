@@ -736,7 +736,11 @@ def arena(rng, tex_dir: Path, teams=None, layout=None):
     # beyond the far aisle: rows of chairs on the floor with the crowd, and people standing among them (the arena's
     # own stands are above the top of this camera's picture)
     if audience:
-        fan_sections(bag, rng, -21., 38., -8.6, audience)
+        lower = audience.get('lower_tiers')
+        if lower:
+            fan_sections(bag, rng, *lower['bounds'], dict(audience, **lower), tiers=True)
+        else:
+            fan_sections(bag, rng, -21., 38., -8.6, audience)
         room = dict(layout['hall'], audience=audience)
         return o + field_side(rng, displays=not sideline) + bag.objects("arena") + hall(np.random.default_rng(rng.integers(1 << 31)),room)
     stands(bag, rng, -24.0, 42.0, -8.6, 0.0, 10, fill=0.5, rise=0.0, run=1.0, seat="far_chair_white", dim=True,

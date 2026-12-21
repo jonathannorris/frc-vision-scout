@@ -1,0 +1,7 @@
+{
+  "source": "eec8734aed3c554df22369b828fbe8548b14916b7ea094c8283544c60870bb9f",
+  "result": "712cfbf1509ffa8815c7cac88f6df875597ddd4548f5152d5c793cc77feb7a62",
+  "edits": [
+    [739, 743, "        fan_sections(bag, rng, -21., 38., -8.6, audience)\n"]
+  ]
+}

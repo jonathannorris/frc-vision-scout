@@ -619,9 +619,13 @@ def _assemble(prof, alliance, seed, ball_r, f, z_cap):
     return k, balls
 
 
-def build(team, alliance, rng, ball_r, max_top=None):
+def build(team, alliance, rng, ball_r, max_top=None, *, frame_m=None):
     """The robot as the job's part list: one mesh per surface, the loose fuel, and the bumper numbers."""
     prof = PROFILES.get(str(team)) or _generic(rng)
+    if frame_m is not None:
+        if not .52 <= frame_m <= .80:
+            raise ValueError("Expected a square chassis width in metres, without bumpers")
+        prof = dict(prof, frame=frame_m)
     frame = prof["frame"]
     outer = frame + 2 * BUMPER_T
     seed = int(rng.integers(2 ** 31))

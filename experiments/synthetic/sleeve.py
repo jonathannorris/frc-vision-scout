@@ -127,15 +127,16 @@ def sew(k, spec, outer, team, alliance, rng, materials):
     # The roller opening controls pickups. A raised tray can collect
     # over a continuous numbered bumper. Only cut an actual pad gap.
     gap = spec['intake'].get('bumper_gap', 0)/2
-    if gap and (gap >= flat or mark['positions'][0] is not None):
-        raise ValueError('Front opening needs two short pads and no central number')
+    opening = spec['intake'].get('gap_face', 0)
+    if gap and (opening not in range(4) or gap >= flat or mark['positions'][opening] is not None):
+        raise ValueError('Bumper opening needs two short pads and no central number')
     for side, n in enumerate(NORMALS):
         r = NORMALS[(side+1) % 4]
         along = np.linspace(-flat, flat, 69)
-        if side == 0 and gap:
+        if side == opening and gap:
             # Keep a real aperture under the roller, cap both ends of the cut sleeve.
             along = np.r_[np.linspace(-flat, -gap, 10), np.linspace(gap, flat, 10)]
-            skip.add(9)
+            skip.add(len(verts)//m+9)
         for u in along:
             for z, offset in profiles:
                 verts.append(n*(h-offset+outward(side, u, z)) + r*u + UP*(Z0+z))
@@ -157,7 +158,7 @@ def sew(k, spec, outer, team, alliance, rng, materials):
         if 'join' in band:
             seams.append(band['join'])
         for u in seams:
-            if face == 0 and gap and abs(u) <= gap+.005:
+            if face == opening and gap and abs(u) <= gap+.005:
                 continue
             for shift, label, r in [(0, "_edge", .0021), (.0038, "_fade", .0013)]:
                 if u == band.get('join'):
@@ -169,7 +170,7 @@ def sew(k, spec, outer, team, alliance, rng, materials):
             u = rng.uniform(-flat+.04, flat-.04)
             z = rng.choice([.013, .023, .034, .108, .123]) + rng.uniform(-.005, .005)
             length = rng.uniform(.004, .034)
-            if face == 0 and gap and -gap-length <= u <= gap:
+            if face == opening and gap and -gap-length <= u <= gap:
                 continue
             k.bar(mat+('_fade' if rng.random() < .7 else '_edge'), surface(face, u, z, .001),
                   surface(face, u+length, z+rng.uniform(-.004,.004), .001), .0013, rng.uniform(.001,.004))

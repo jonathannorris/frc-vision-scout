@@ -113,7 +113,10 @@ def check(job_dir,rd,fd,out,indices=None,labels=None):
                     counts['feeding_balls'] += len(lanes)
                 for joint in bot['joints']:
                     k=joint['name']
-                    assert keys[bot['name']+'_'+k][bf]==robot['joint_xyz'][k]+[robot['joint_yaw'][k]]
+                    expected=robot['joint_xyz'][k]+[robot['joint_yaw'][k]]
+                    if k in robot.get('joint_pitch',{}):
+                        expected.append(-robot['joint_pitch'][k])
+                    assert keys[bot['name']+'_'+k][bf]==expected
             xyz=np.array([robot['x'],robot['y'],robot['z']])
             R=ride_sim.rotation(robot['yaw'],robot['pitch'],robot['roll'])
             centre=SC.project(camera,[xyz+.10*R[:,2]])[0]

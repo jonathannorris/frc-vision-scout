@@ -1,0 +1,826 @@
+{
+ "1334": {
+  "frame_m": 0.71646,
+  "number": {
+   "shape": "wide",
+   "width": 0.418,
+   "height": 0.097,
+   "spacing": 0.01,
+   "thickness": 0.218,
+   "slant": 0.028,
+   "positions": [
+    null,
+    -0.018,
+    0.005,
+    -0.008
+   ]
+  },
+  "cloth": {
+   "wear": 0.55,
+   "seam": 0.31,
+   "gain": 0.8,
+   "red": [
+    0.46,
+    0.051,
+    0.065
+   ]
+  },
+  "intake": {
+   "arm": "rib_red",
+   "roller": "tyre",
+   "style": "open",
+   "z": 0.133,
+   "opening": 0.594,
+   "bumper_gap": 0.594,
+   "travel": 0.117,
+   "rest": 0.63
+  },
+  "hopper": {
+   "columns": 3,
+   "capacity": 22,
+   "center": 0.1927,
+   "bottom": 0.146,
+   "rim": 0.401,
+   "wall": "clear",
+   "ceiling": 0.555,
+   "cord": 0.0,
+   "pitch": 0.038
+  },
+  "drive_accent": "rib_red",
+  "launcher": "rack",
+  "details": [],
+  "rack": {
+   "frame": "anod_red",
+   "accent": "rib_red",
+   "drive": "truss",
+   "span": 0.59,
+   "basket": {
+    "rail": "anod_red",
+    "stripes": 6,
+    "screen": "clear_guard",
+    "card": "white"
+   },
+   "drum": "rib_red",
+   "radius": 0.049,
+   "treads": 2,
+   "strut": "anod_red",
+   "lean": 0.06,
+   "beacon": "lamp_amber"
+  },
+  "shooter": {
+   "kind": "wide",
+   "outlets": {
+    "left": [
+     -0.257,
+     0.164,
+     0.568
+    ],
+    "middle": [
+     -0.257,
+     0.0,
+     0.568
+    ],
+    "right": [
+     -0.257,
+     -0.164,
+     0.568
+    ]
+   },
+   "rate_per_s": 8.3,
+   "max_speed_mps": 1.6,
+   "settle_s": 0.16,
+   "rim_time_s": 0.97,
+   "tail_balls": 2,
+   "tail_delay_s": 0.19,
+   "bearing_deg": 0,
+   "arc_deg": 13,
+   "trim": "rib_red",
+   "volley_weights": [
+    0.43,
+    0.38,
+    0.19
+   ],
+   "stagger_s": 0.065
+  },
+  "outlet": {
+   "xyz": [
+    -0.257,
+    0.0,
+    0.568
+   ],
+   "rate_per_s": 8.3,
+   "scatter_m": 0.315,
+   "bearing_deg": 0,
+   "arc_deg": 13,
+   "min_range_m": 1.52,
+   "max_range_m": 5.9,
+   "max_speed_mps": 1.6
+  },
+  "evidence": [
+   "qm10:1768",
+   "qm10:2831",
+   "qm10:4815",
+   "qm16:2397",
+   "qm16:2328"
+  ],
+  "finishes": {
+   "rib_red": {
+    "color": [
+     0.359,
+     0.018,
+     0.016
+    ]
+   },
+   "held_foam": {
+    "color": [
+     0.805,
+     0.708,
+     0.037
+    ]
+   }
+  }
+ },
+ "11227": {
+  "frame_m": 0.7063,
+  "number": {
+   "shape": "tall",
+   "width": 0.286,
+   "height": 0.104,
+   "spacing": 0.012,
+   "thickness": 0.24,
+   "slant": 0.146,
+   "positions": [
+    null,
+    0.173,
+    0.18,
+    0.169
+   ]
+  },
+  "cloth": {
+   "wear": 0.31,
+   "seam": 0.303,
+   "gain": 0.86,
+   "red": [
+    0.46,
+    0.051,
+    0.065
+   ]
+  },
+  "intake": {
+   "arm": "machined",
+   "roller": "gum",
+   "style": "channel",
+   "z": 0.128,
+   "opening": 0.56,
+   "bumper_gap": 0.56,
+   "travel": 0.129,
+   "rest": 0.47
+  },
+  "hopper": {
+   "columns": 3,
+   "capacity": 25,
+   "center": 0.1927,
+   "bottom": 0.146,
+   "rim": 0.507,
+   "wall": "clear",
+   "ceiling": 0.555,
+   "cord": 0.0,
+   "pitch": 0.038
+  },
+  "drive_accent": "gum",
+  "launcher": "rack",
+  "details": [],
+  "rack": {
+   "frame": "brushed",
+   "accent": "gum",
+   "drive": "chains",
+   "span": 0.625,
+   "basket": {
+    "rail": "powder",
+    "diagonal": "machined",
+    "lift": 0.04
+   },
+   "ribs": 5,
+   "shafts": 4,
+   "beacon": "lamp_amber"
+  },
+  "shooter": {
+   "kind": "wide",
+   "outlets": {
+    "left": [
+     -0.227,
+     0.164,
+     0.57
+    ],
+    "middle": [
+     -0.227,
+     0.0,
+     0.57
+    ],
+    "right": [
+     -0.227,
+     -0.164,
+     0.57
+    ]
+   },
+   "rate_per_s": 7.2,
+   "max_speed_mps": 1.6,
+   "settle_s": 0.16,
+   "rim_time_s": 0.97,
+   "tail_balls": 2,
+   "tail_delay_s": 0.19,
+   "bearing_deg": 0,
+   "arc_deg": 13,
+   "trim": "gum",
+   "volley_weights": [
+    0.43,
+    0.38,
+    0.19
+   ],
+   "stagger_s": 0.065
+  },
+  "outlet": {
+   "xyz": [
+    -0.227,
+    0.0,
+    0.57
+   ],
+   "rate_per_s": 7.2,
+   "scatter_m": 0.298,
+   "bearing_deg": 0,
+   "arc_deg": 13,
+   "min_range_m": 1.52,
+   "max_range_m": 5.9,
+   "max_speed_mps": 1.6
+  },
+  "evidence": [
+   "qm10:3502",
+   "qm10:4125",
+   "qm10:4395",
+   "qm14:2499",
+   "qm18:1621"
+  ],
+  "finishes": {
+   "gum": {
+    "color": [
+     0.87,
+     0.72,
+     0.076
+    ]
+   },
+   "held_foam": {
+    "color": [
+     0.805,
+     0.708,
+     0.037
+    ]
+   }
+  }
+ },
+ "8764": {
+  "frame_m": 0.72662,
+  "number": {
+   "shape": "sport",
+   "width": 0.34,
+   "height": 0.098,
+   "spacing": 0.006,
+   "thickness": 0.151,
+   "slant": 0.024,
+   "positions": [
+    0,
+    0.047,
+    -0.01,
+    -0.026
+   ]
+  },
+  "cloth": {
+   "wear": 0.88,
+   "seam": 0.324,
+   "gain": 0.91,
+   "red": [
+    0.575,
+    0.094,
+    0.094
+   ]
+  },
+  "intake": {
+   "arm": "brushed",
+   "roller": "tyre",
+   "style": "apron",
+   "z": 0.197,
+   "opening": 0.621,
+   "bumper_gap": 0,
+   "travel": 0.077,
+   "rest": 0.63
+  },
+  "hopper": {
+   "columns": 2,
+   "capacity": 12,
+   "center": 0.2695,
+   "bottom": 0.146,
+   "rim": 0.291,
+   "wall": "clear",
+   "ceiling": 0.447,
+   "cord": 0.0,
+   "pitch": 0.038
+  },
+  "drive_accent": "fabricator",
+  "launcher": "rack",
+  "details": [],
+  "rack": {
+   "frame": "machined",
+   "accent": "fabricator",
+   "drive": "plain",
+   "span": 0.426,
+   "basket": {
+    "rail": "brushed",
+    "panel": "clear_guard",
+    "lift": -0.018
+   },
+   "drum": "black_oxide",
+   "radius": 0.05,
+   "tread": "salmon",
+   "treads": 7,
+   "back": "abs"
+  },
+  "shooter": {
+   "kind": "wide",
+   "outlets": {
+    "left": [
+     -0.178,
+     0.082,
+     0.54
+    ],
+    "right": [
+     -0.178,
+     -0.082,
+     0.54
+    ]
+   },
+   "rate_per_s": 3.85,
+   "max_speed_mps": 1.6,
+   "settle_s": 0.16,
+   "rim_time_s": 0.97,
+   "tail_balls": 2,
+   "tail_delay_s": 0.19,
+   "bearing_deg": 180,
+   "arc_deg": 13,
+   "trim": "fabricator",
+   "volley_weights": [
+    0.58,
+    0.42
+   ],
+   "stagger_s": 0.065
+  },
+  "outlet": {
+   "xyz": [
+    -0.178,
+    0.0,
+    0.54
+   ],
+   "rate_per_s": 3.85,
+   "scatter_m": 0.43,
+   "bearing_deg": 180,
+   "arc_deg": 13,
+   "min_range_m": 1.52,
+   "max_range_m": 5.9,
+   "max_speed_mps": 1.6
+  },
+  "evidence": [
+   "qm10:2461",
+   "qm10:4963",
+   "qm32:2798",
+   "qm50:4887"
+  ],
+  "finishes": {
+   "frost": {
+    "color": [
+     0.2,
+     0.51,
+     0.72
+    ]
+   },
+   "salmon": {
+    "color": [
+     0.94,
+     0.34,
+     0.17
+    ]
+   },
+   "held_foam": {
+    "color": [
+     0.805,
+     0.708,
+     0.037
+    ]
+   }
+  }
+ },
+ "4678": {
+  "frame_m": 0.70122,
+  "number": {
+   "shape": "athletic",
+   "width": 0.329,
+   "height": 0.103,
+   "spacing": 0.01,
+   "thickness": 0.318,
+   "slant": 0.225,
+   "positions": [
+    null,
+    -0.054,
+    0,
+    0.038
+   ]
+  },
+  "cloth": {
+   "wear": 0.26,
+   "seam": 0.324,
+   "gain": 0.89,
+   "blue": [
+    0.052,
+    0.083,
+    0.281
+   ]
+  },
+  "intake": {
+   "arm": "fabricator",
+   "roller": "black_oxide",
+   "style": "internal",
+   "z": 0.126,
+   "opening": 0.614,
+   "bumper_gap": 0.614,
+   "travel": 0.063,
+   "rest": 0.55
+  },
+  "hopper": {
+   "columns": 3,
+   "capacity": 30,
+   "center": 0.1927,
+   "bottom": 0.146,
+   "rim": 0.528,
+   "wall": "clear",
+   "ceiling": 0.555,
+   "cord": 0.0,
+   "pitch": 0.038
+  },
+  "drive_accent": "brushed",
+  "launcher": "rack",
+  "details": [],
+  "rack": {
+   "frame": "machined",
+   "accent": "brushed",
+   "drive": "truss",
+   "span": 0.604,
+   "basket": {
+    "rail": "brushed",
+    "led": "lamp_green",
+    "led_width": 0.033,
+    "diodes": true,
+    "cross_shafts": [
+     0.246,
+     0.316,
+     0.377
+    ],
+    "screen": "clear_guard",
+    "lift": 0.066
+   },
+   "drum": "salmon",
+   "treads": 0,
+   "stencil": "black_oxide",
+   "shafts": 5,
+   "beacon": "lamp_ice",
+   "back": "black_oxide"
+  },
+  "shooter": {
+   "kind": "wide",
+   "outlets": {
+    "left": [
+     -0.252,
+     0.082,
+     0.589
+    ],
+    "right": [
+     -0.252,
+     -0.082,
+     0.589
+    ]
+   },
+   "rate_per_s": 8.9,
+   "max_speed_mps": 1.6,
+   "settle_s": 0.16,
+   "rim_time_s": 0.97,
+   "tail_balls": 2,
+   "tail_delay_s": 0.19,
+   "bearing_deg": 180,
+   "arc_deg": 13,
+   "trim": "brushed",
+   "volley_weights": [
+    0.58,
+    0.42
+   ],
+   "stagger_s": 0.065
+  },
+  "outlet": {
+   "xyz": [
+    -0.252,
+    0.0,
+    0.589
+   ],
+   "rate_per_s": 8.9,
+   "scatter_m": 0.19,
+   "bearing_deg": 180,
+   "arc_deg": 13,
+   "min_range_m": 1.52,
+   "max_range_m": 5.9,
+   "max_speed_mps": 1.6
+  },
+  "evidence": [
+   "qm10:2539",
+   "qm10:3946",
+   "qm10:2505",
+   "qm5:3977",
+   "qm5:4598"
+  ],
+  "finishes": {
+   "lamp_green": {
+    "color": [
+     0.038,
+     1.0,
+     0.306
+    ],
+    "emission": 98.0
+   },
+   "held_foam": {
+    "color": [
+     0.805,
+     0.708,
+     0.037
+    ]
+   }
+  }
+ },
+ "2609": {
+  "frame_m": 0.71138,
+  "number": {
+   "shape": "tall",
+   "width": 0.282,
+   "height": 0.102,
+   "spacing": 0.008,
+   "thickness": 0.207,
+   "slant": -0.015,
+   "positions": [
+    0,
+    0.11,
+    -0.064,
+    -0.096
+   ]
+  },
+  "cloth": {
+   "wear": 0.48,
+   "seam": 0.33099999999999996,
+   "gain": 0.88,
+   "blue": [
+    0.033,
+    0.049,
+    0.203
+   ]
+  },
+  "intake": {
+   "arm": "machined",
+   "roller": "gum",
+   "style": "apron",
+   "z": 0.187,
+   "opening": 0.621,
+   "bumper_gap": 0,
+   "travel": 0.114,
+   "rest": 0.63
+  },
+  "hopper": {
+   "columns": 3,
+   "capacity": 19,
+   "center": 0.1927,
+   "bottom": 0.146,
+   "rim": 0.349,
+   "wall": "clear",
+   "ceiling": 0.472,
+   "cord": 0.0,
+   "pitch": 0.038
+  },
+  "drive_accent": "intake_blue",
+  "launcher": "rack",
+  "details": [],
+  "rack": {
+   "frame": "brushed",
+   "accent": "intake_blue",
+   "drive": "plain",
+   "span": 0.482,
+   "basket": {
+    "rail": "brushed",
+    "diagonal": "machined",
+    "screen": "tinted",
+    "lift": 0.028
+   },
+   "bridge": {
+    "width": 0.322,
+    "height": 0.496,
+    "depth": 0.238,
+    "face": "fabricator",
+    "opening": 0.045
+   },
+   "drum": "brushed",
+   "radius": 0.023,
+   "cheek": "clear_guard",
+   "strut": "machined"
+  },
+  "shooter": {
+   "kind": "fixed",
+   "outlets": {
+    "single": [
+     -0.209,
+     0.072,
+     0.509
+    ]
+   },
+   "rate_per_s": 5.2,
+   "max_speed_mps": 1.6,
+   "settle_s": 0.16,
+   "rim_time_s": 0.97,
+   "tail_balls": 2,
+   "tail_delay_s": 0.19,
+   "bearing_deg": 180,
+   "arc_deg": 13,
+   "trim": "intake_blue"
+  },
+  "outlet": {
+   "xyz": [
+    -0.209,
+    0.072,
+    0.509
+   ],
+   "rate_per_s": 5.2,
+   "scatter_m": 0.25,
+   "bearing_deg": 180,
+   "arc_deg": 13,
+   "min_range_m": 1.52,
+   "max_range_m": 5.9,
+   "max_speed_mps": 1.6
+  },
+  "evidence": [
+   "qm10:347",
+   "qm10:3413",
+   "qm13:2173",
+   "qm34:1212"
+  ],
+  "finishes": {
+   "held_foam": {
+    "color": [
+     0.805,
+     0.708,
+     0.037
+    ]
+   }
+  }
+ },
+ "5409": {
+  "frame_m": 0.72916,
+  "number": {
+   "shape": "round",
+   "width": 0.328,
+   "height": 0.105,
+   "spacing": 0.008,
+   "thickness": 0.181,
+   "slant": -0.025,
+   "positions": [
+    0,
+    0.052,
+    0,
+    -0.026
+   ]
+  },
+  "cloth": {
+   "wear": 0.39,
+   "seam": 0.317,
+   "gain": 0.89,
+   "blue": [
+    0.046,
+    0.061,
+    0.248
+   ]
+  },
+  "intake": {
+   "arm": "black_oxide",
+   "roller": "fabricator",
+   "style": "channel",
+   "z": 0.184,
+   "opening": 0.621,
+   "bumper_gap": 0,
+   "travel": 0.167,
+   "rest": 0.63
+  },
+  "hopper": {
+   "columns": 4,
+   "capacity": 41,
+   "center": 0.116,
+   "bottom": 0.146,
+   "rim": 0.535,
+   "wall": "clear",
+   "ceiling": 0.555,
+   "cord": 0.0,
+   "pitch": 0.038
+  },
+  "drive_accent": "gum",
+  "launcher": "rack",
+  "details": [],
+  "rack": {
+   "frame": "black_oxide",
+   "accent": "gum",
+   "drive": "hoop",
+   "span": 0.653,
+   "basket": {
+    "rail": "fabricator",
+    "panel": "clear_guard",
+    "screen": "clear_guard",
+    "legend": "gum",
+    "lettering": "HYDRA",
+    "lift": 0.017
+   },
+   "ribs": 5,
+   "cheek": "abs",
+   "cover": "abs",
+   "beacon": "lamp_amber"
+  },
+  "shooter": {
+   "kind": "wide",
+   "outlets": {
+    "left": [
+     -0.246,
+     0.164,
+     0.595
+    ],
+    "middle": [
+     -0.246,
+     0.0,
+     0.595
+    ],
+    "right": [
+     -0.246,
+     -0.164,
+     0.595
+    ]
+   },
+   "rate_per_s": 12.1,
+   "max_speed_mps": 2.0,
+   "settle_s": 0.16,
+   "rim_time_s": 0.97,
+   "tail_balls": 2,
+   "tail_delay_s": 0.19,
+   "bearing_deg": 180,
+   "arc_deg": 13,
+   "trim": "gum",
+   "volley_weights": [
+    0.43,
+    0.38,
+    0.19
+   ],
+   "stagger_s": 0.065
+  },
+  "outlet": {
+   "xyz": [
+    -0.246,
+    0.0,
+    0.595
+   ],
+   "rate_per_s": 12.1,
+   "scatter_m": 0.17,
+   "bearing_deg": 180,
+   "arc_deg": 13,
+   "min_range_m": 1.52,
+   "max_range_m": 5.9,
+   "max_speed_mps": 2.0
+  },
+  "evidence": [
+   "qm10:557",
+   "qm10:2020",
+   "qm10:2375",
+   "qm2:4182",
+   "qm22:3581"
+  ],
+  "finishes": {
+   "gum": {
+    "color": [
+     0.994,
+     0.81,
+     0.084
+    ],
+    "emission": 1.78
+   },
+   "held_foam": {
+    "color": [
+     0.805,
+     0.708,
+     0.037
+    ]
+   }
+  }
+ }
+}

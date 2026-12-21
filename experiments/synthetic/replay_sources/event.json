@@ -1,0 +1,8 @@
+{
+  "source": "54b7fc4e0330ef88ae4347356c2ef97ac7fd55a9c8d5e93e6db74672e106b3a2",
+  "result": "5e1e62ebc97647f638a933607d336e9d69bf89100cc224f9807ad7bb709c20ae",
+  "edits": [
+    [78, 81, ""],
+    [101, 101, "    return key\n"]
+  ]
+}
