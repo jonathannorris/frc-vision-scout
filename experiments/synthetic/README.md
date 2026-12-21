@@ -673,7 +673,7 @@ but the mask would be taken at one jittered sample, not at pixel centres); Baku 
 (HIP-RT; needs a download the owner has not been asked about); a second Baku session on the same card. A sub-agent's
 survey of these and more, with sources, is in the shared notes folder as `render-speed-research.md`.
 
-**A whole match.** Qualification 75 of the Ontario championship's second field (`2026oncmp2_qm75`), match start to
+**A whole match.** Qualification 75 of the Ontario provincials' second field (`2026oncmp2_qm75`), match start to
 match end: 4,943 frames, 1,346 objects, 445 launches, the event's one stored camera fit (from qualification 27),
 picture 1907 x 779 before the lens warp. One scene build (125 s; the 43 MB job takes longer to lay out than the
 autonomous clip's), then 168 animation runs per pass: 0.76 s a picture and 0.12 s a mask on average, 75 minutes in
@@ -686,7 +686,7 @@ surfaces changed. Checked by Claude on an eight-frame contact sheet. Both runs h
 
 **The whole match, third render: new robots and the arena.** The owner approved six single frames (rendered on the
 home PC at these settings) and the match was rendered again on 13 December with the second robot kit and the
-championship arena's surroundings, on a rented RTX 4090 (host CPU an EPYC 9374F) with OptiX, checked on the card
+provincials arena's surroundings, on a rented RTX 4090 (host CPU an EPYC 9374F) with OptiX, checked on the card
 before the run. Same settings as before (8 samples, two-thirds size): 1,412 objects, scene build 253 s, then
 0.45 s a picture and 0.29 s a mask on average, 66 minutes in all (3,978 s), 7.4 GB of raw frames. Against the home
 PC's first two renders the picture is faster (0.76 s there) and the mask slower (0.12 s there); the scene is not the
@@ -743,7 +743,7 @@ numbers. `robot_kit.py` was rewritten around the parts a real robot is made of:
   the bumper (two arms, a wheeled roller, a clear guard), a turret, a leaning cover, loose clutter, light strips,
   and the orange signal light every robot carries.
 
-New profiles, written by Claude from the photos, for the championship match's teams:
+New profiles, written by Claude from the photos, for the provincials match's teams:
 
 | Team | Photos looked at | Built as |
 |---|---|---|
@@ -756,9 +756,9 @@ The five Waterloo profiles were rewritten with the new parts. A team with no pho
 together from the kit with layout, sizes and colours drawn at random, instead of copying another team's robot.
 
 Everything but the fuel and the numbers is merged into one mesh per surface, so a robot is 30 to 47 objects and
-1,200 to 1,950 faces. Cost in the render, six full-size stills of the championship match at 16 samples on a rented
+1,200 to 1,950 faces. Cost in the render, six full-size stills of the provincials match at 16 samples on a rented
 RTX 4080 Super with OptiX, one run each: 2.29 s a picture and 1.31 s a mask with the new robots, 2.36 s and 1.40 s
-with the old ones (the old job has 100 more objects), so no slower. The whole championship match has since been
+with the old ones (the old job has 100 more objects), so no slower. The whole provincials match has since been
 rendered with them (section 8, "The whole match, third render").
 
 `robot_kit.py --teams 10554,2852 --out kit.jpg` draws robots flat-shaded from three sides in a few seconds, for
@@ -768,7 +768,7 @@ machine but the real ones are darker and more tightly packed than the kit draws 
 
 Not done: mechanisms do not move (no intake dropping, no wheels turning, fuel in a hopper never changes); headings
 are still invented; a robot that drives under a trench arm is squeezed to fit, as before (all six in the
-championship match, to 18 to 21 in); the signal light does not blink. `cv_render.py` and `blender_render.py` do not
+provincials match, to 18 to 21 in); the signal light does not blink. `cv_render.py` and `blender_render.py` do not
 draw mesh parts, so with this kit they would show only a robot's fuel and numbers; they were not updated (the Baku
 renderer is the one in use).
 
@@ -779,7 +779,7 @@ then the scene had a floor, a table and a dark wall. `venue.py` now lays out two
 of that event's field camera, with positions read off the picture through the fitted camera (estimates to about a
 foot, not a survey):
 
-- **Arena** (the Ontario championship, Technology division; used for any event nobody has laid out). A sealed
+- **Arena** (the Ontario provincials, Technology division; used for any event nobody has laid out). A sealed
   concrete floor; the scoring table with monitors, laptops and clutter and a row of people seated behind it; rows of
   seated students either side; drive teams of three behind each driver station; field staff, two referees and a
   broadcast camera on its tripod at the near rail; floor boards, mats and the orange cable ramp; a see-through black
@@ -798,7 +798,7 @@ no sponsor's or FIRST's artwork is used for it.
 
 **Cost in the render.** Everything is merged into one mesh per surface, so a venue adds about forty objects however
 many people it holds, and each mesh asks the renderer for a second user (`"instance": true`), the same device as
-`cad_twin`, so Cycles builds its search structure once. Four half-size stills of the championship match at 16
+`cad_twin`, so Cycles builds its search structure once. Four half-size stills of the provincials match at 16
 samples took 0.93 s a picture with the arena against 0.86 s with the bare surroundings (one run each, on a rented
 RTX 4090 with OptiX; a whole clip has not been timed). The venue's random choices have their own generator: the
 3D truth of the stills job is identical with and without it.
@@ -823,13 +823,13 @@ video. Status: one whole match rendered this way on 14 December ("The whole matc
 **The frame.** The broadcast is 1920 x 1080: the field view on top (1920 x 540, unchanged), under it the red hub's
 view on the left and the blue hub's on the right, each 955 x 535 inside a 5-pixel border in its alliance's colour,
 with a title bar over the field view and the score bar over the bottom views (measured by Claude on real frames of
-the championship's qualification 75).
+the provincials' qualification 75).
 
 **The two cameras** (`hub_cams.py`). Each was fitted by Claude to one real frame from hand-picked points (the hub's
 corners and band, the tower's uprights, a trench corner), with the pipeline's lens model, one distortion term, both
 cameras sharing the lens. Fit error on those points: 5 px for red and 10 px for blue (root mean square), so they
 are look-alikes, not calibrations. Both came out just outside the near guardrail, about 3 ft from their alliance
-wall and 2 ft 8 in up, looking across the field at their hub. Other events get the championship's cameras. The
+wall and 2 ft 8 in up, looking across the field at their hub. Other events get the provincials' cameras. The
 renderer draws these views with Cycles' polynomial fisheye at their final shape, so nothing is warped afterwards
 (the lens polynomial is within 3.3 px of the fitted model). They are pictures only: no mask pass and no truth is
 made for them. Job option `--views auto|none`; render params `views` and `view_percentage`.
@@ -860,7 +860,7 @@ sit back, look at a phone or lean forward. `people.py --out lineup.jpg` draws a 
 clip straight into `broadcast.mp4` (and `broadcast_<w>w.mp4`). The field frames and the truth are unchanged; truth
 pixels are the same in the whole frame because the field view is its top.
 
-**Measured** (three stills of the championship's qualification 75 on the PC's AMD card, production settings, one
+**Measured** (three stills of the provincials' qualification 75 on the PC's AMD card, production settings, one
 run): 1.5 s a field picture, 0.75 s a mask, about 1.0 s for each bottom view (1.2 s at full size against 1.0 s at
 two-thirds, so their cost is mostly not pixels). The sequence route gives the same frames as stills (mean
 difference 0.05 brightness levels). Checked by eye by Claude against the real frame of the same moment: layout,
@@ -879,7 +879,7 @@ its hips, feet, hands and head are at any moment, and arms and legs follow by tw
 | One field-crew member, ten people in the far aisle | walk back and forth along a line with short stops | 11 |
 | The far crowd, the tiered seats | still | 0 |
 
-In the championship arena that is 103 moving people in 377 pieces (70,671 faces). Everything is a fixed function of
+In the provincials arena that is 103 moving people in 377 pieces (70,671 faces). Everything is a fixed function of
 the match video's time and each person's own random numbers, so a job always gives the same motion, and stills and
 clips of the same moment agree. The job carries each piece's place and turn at chosen frames (`job["movers"]`:
 sampled every third frame, then thinned where a straight line is within 3 mm and half a degree); the renderer
@@ -934,7 +934,7 @@ no detector has been scored on it. The bottom views still have no mask or truth.
 
 **Not done:** no mask or truth for the bottom views; FIRST's and sponsors' marks and team avatars in
 the bars are plain words and numbers; the real cameras' softness, glare and exposure are not imitated; only the
-championship's bottom cameras and hall are laid out; a whole match has not been rendered with any of this.
+provincials' bottom cameras and hall are laid out; a whole match has not been rendered with any of this.
 
 ### Scoring truth: scripted shooting (14 December)
 
@@ -1169,7 +1169,7 @@ person in front of it.
 Corrected the same day: the tag's quad stands 8 mm proud of its surface so the render does not flicker, and the first
 redraw put the tag there. Test frames through the North Bay camera showed it: decoded centres about 0.7 px from the
 stored camera, in opposite directions for tags facing opposite ways. The redraw now uses the tag's true position
-(`true_corners`). Decoded centres are then within 0.18 px of each event's stored camera for the championship job
+(`true_corners`). Decoded centres are then within 0.18 px of each event's stored camera for the provincials job
 (tags 2, 11, 21, 24, four frames), 0.32 px for North Bay (tags 2, 9, 10, 11, 22, two frames) and 0.22 px for McMaster
 (tags 2, 11, 21, 24, two frames).
 
@@ -1189,7 +1189,7 @@ tracks through that event's own stored camera; the two new cameras were shown to
 
 | Job | Match driven, camera | Frames | Robot shots | Scored | Missed | Passes | Human-player throws (into a hub) | Render | Rented |
 |---|---|---|---|---|---|---|---|---|---|
-| `cmp2_qm75_v6` | 2026oncmp2_qm75, championship camera (side-on, arena) | 4,943 | 751 | 517 | 234 | 73 | 13 | 2 h 21 min | 2 h 44 min at $0.464 an hour |
+| `cmp2_qm75_v6` | 2026oncmp2_qm75, provincials camera (side-on, arena) | 4,943 | 751 | 517 | 234 | 73 | 13 | 2 h 21 min | 2 h 44 min at $0.464 an hour |
 | `nob_qm18_v1` | 2026onnob_qm18, North Bay camera (end-on from the red end, gym) | 4,924 | 422 | 267 | 155 | 99 | 30 (18) | 2 h 17 min | 2 h 50 min at $0.464 |
 | `ham_qm22_v1` | 2026onham_qm22, McMaster camera (side-on and high, gym) | 4,978 | 595 | 326 | 269 | 72 | 47 (36) | 2 h 02 min | 2 h 35 min at $0.454 |
 
@@ -1209,17 +1209,17 @@ Checked by Claude on each finished match:
 | Tag redraws (tags in view x frames where any of the tag shows) | 53,168 (11 tags) | 68,936 (16) | 59,727 (18) |
 
 Not checked: the pipeline end to end on any of the three (the main session's test), the hub views (they still give no
-bumper reads; the two new matches use the championship's hub-camera fit because only that event has one), and
+bumper reads; the two new matches use the provincials' hub-camera fit because only that event has one), and
 `score.py` on a whole match.
 
-Files: `data/work/synth_20261212/<job>/<render>/final/` (`render_match720v6` for the championship job,
+Files: `data/work/synth_20261212/<job>/<render>/final/` (`render_match720v6` for the provincials job,
 `render_match720` for the other two; the folders are links to the NAS): `broadcast.mp4`, `broadcast_1280w.mp4`,
 `frames.mp4`, `frames_1280w.mp4`, `field_<i>.png`, `positions_truth.json`, `scoring_truth.json`, `truth.json`. The
 twelve videos are on the share bucket and in `VIDEOS.md`.
 
 Two things went wrong and were put right:
 
-- The first assembly of the championship match ran without the render's `timing.json` (the copy-back script kept the
+- The first assembly of the provincials match ran without the render's `timing.json` (the copy-back script kept the
   four parts' records in the scratch folder only), so `finish.py` took the scale as 1 and wrote every frame shrunk
   into the top-left corner. The line "field tags redrawn 0 times" gave it away. The merged record is now written into
   the render folder, `finish.py` stops when it is missing and the pictures are not the planned size, and the match
@@ -1250,20 +1250,20 @@ Published, all ten (all four videos of each on the share bucket and in `VIDEOS.m
 | `tor_qm48_v1` | 2026ontor_qm48, Toronto (closer, side-on), arena backdrop | 4,938 | 733 | 419 | 314 | 58 | 48 (42) | 2 h 35 min |
 | `ham_qm47_v3` | 2026onham_qm47, McMaster (side-on, high), gym; render 2 | 5,000 | 648 | 426 | 222 | 170 | 30 (19) | 43 min |
 | `wel_qm7_v1` | 2026onwel_qm7, Welland (side-on, from further back), arena backdrop | 4,944 | 681 | 375 | 306 | 72 | 78 (55) | 2 h 24 min |
-| `cmp2_qm3_v1` | 2026oncmp2_qm3, championship division 2 (high, side-on), the hall's own arena | 4,935 | 726 | 401 | 325 | 95 | 20 (2) | 2 h 22 min |
+| `cmp2_qm3_v1` | 2026oncmp2_qm3, provincials Technology division (high, side-on), the hall's own arena | 4,935 | 726 | 401 | 325 | 95 | 20 (2) | 2 h 22 min |
 | `win_qm61_v1` | 2026onwin_qm61, Windsor (high, side-on), arena backdrop; ends at 0:09 | 4,688 | 645 | 394 | 251 | 107 | 45 (42) | 2 h 31 min |
-| `cmp1_qm60_v1` | 2026oncmp1_qm60, championship division 1 (high, side-on), the hall's own arena | 4,922 | 828 | 567 | 261 | 51 | 52 (30) | 2 h 31 min |
+| `cmp1_qm60_v1` | 2026oncmp1_qm60, provincials Science division (high, side-on), the hall's own arena | 4,922 | 828 | 567 | 261 | 51 | 52 (30) | 2 h 31 min |
 | `nob_qm2_v3` | 2026onnob_qm2, North Bay (from the red end), gym | 4,928 | 597 | 416 | 181 | 11 | 30 (15) | 51 min |
-| `cmp_f1m1_v1` | 2026oncmp_f1m1, championship final 1 match 1 (high, side-on), the hall's own arena | 4,923 | 662 | 413 | 249 | 138 | 14 (9) | 2 h 27 min |
+| `cmp_f1m1_v1` | 2026oncmp_f1m1, provincials final 1 match 1 (high, side-on), the hall's own arena | 4,923 | 662 | 413 | 249 | 138 | 14 (9) | 2 h 27 min |
 | `wat_qm10_v2` | 2026onwat_qm10, Waterloo (high, side-on), gym; render 2; clock filled for the last 53 s | 4,933 | 746 | 496 | 250 | 0 | 80 (55) | 49 min |
 
 Checked by Claude: the bar read by `bar_check.py` every 10th frame with every cell right (494 of 494 for Barrie and
-Toronto, 500 of 500 for McMaster, 495 of 495 for Welland, 494 of 494 for championship division 2, 469 of 469 for
+Toronto, 500 of 500 for McMaster, 495 of 495 for Welland, 494 of 494 for provincials Technology division, 469 of 469 for
 Windsor, 493 of 493 for division 1, North Bay and the final, 494 of 494 for Waterloo; team numbers all right); all
 four videos of a match have the same frame count at 30 frames a second; eight frames of each broadcast video looked at
 (and the first 40 frames of North Bay and division 1), and its clock read once a second. Known limits: Barrie, Toronto
 and Welland use the arena backdrop, though their real venues look different; every hub view uses the Ontario
-championship's hub-camera fit (its own only for division 2); Windsor's real recording stops with 0:09 on the clock, so
+provincials' hub-camera fit (its own only for division 2); Windsor's real recording stops with 0:09 on the clock, so
 its simulated match ends there too (2 min 36 s; the bar holds 0:09 for its last 14 frames), a short recording, not a
 clock fault; robots that begin the match on a bump can jolt in the first second (in Barrie, Welland, Windsor and
 division 1 the pose data shows at most 7.5 in of lift and 20 degrees of tilt, the robots staying on their wheels;
@@ -1686,8 +1686,8 @@ test side of a mixed split; keep every frame of a match in one split.
 
 ### The recorded data drawn on a real match video (14 December)
 
-The owner asked for a video of what the main session records, laid over the match's own video, for the provincial
-championship's qualification 75, and settled on plain 2D drawing instead of a Blender render. `data_overlay.py` does
+The owner asked for a video of what the main session records, laid over the match's own video, for the Ontario
+provincials' qualification 75, and settled on plain 2D drawing instead of a Blender render. `data_overlay.py` does
 it from the dashboard export of a match (`frames.json`, `meta.json`) and the broadcast video. It measures nothing:
 every mark is a number the export holds, drawn where the export says it is.
 
@@ -1741,7 +1741,7 @@ robots were as likely). So a robot can be launching with no mark: only launches 
 Checked by Claude on six frames (438, 589, 1,234, 1,918, 2,799, 3,567): the words and frames are on the robots the
 export names. Not checked: whether the robot was really shooting or passing in the picture.
 
-**All of team 610's matches at the provincial championship (15 December).** The owner asked for the same overlay on
+**All of team 610's matches at the Ontario provincials (15 December).** The owner asked for the same overlay on
 every 610 match there: 14 have an export and a video (qualification 8, 13, 29, 41, 46, 53, 59, 67, 75, 85, 96 and
 playoff sf4m1, sf6m1, sf9m1). The other 13 were drawn in one batch on the home PC's processor in 15 minutes (about
 1 minute 10 seconds a match), each video with as many frames as its export (5,719 to 6,535). They are on the NAS under
@@ -1844,7 +1844,7 @@ The second line decodes the whole video, so it is run on the PC, not the Mac. It
 
 **Labels that say how sure the name is (19 December).** The owner found the overlays accepted low-certainty name
 matches too readily. The decision: grade every named frame and stop drawing a team number while the name is unknown.
-The dashboard's exports of the 222 Ontario championship matches were re-installed that day with the combined names
+The dashboard's exports of the 222 Ontario provincials matches were re-installed that day with the combined names
 (bumper reader plus visual matcher, experiment 71) and a grade per robot and frame (`frames.json`
 `tracks[slot].id_state`: confirmed, probable, unknown, none). `data_overlay.py` now follows it as the main renderer
 does: states shorter than 0.5 s take a neighbour's state first (the same smoothing as `render.py`; Claude compared
@@ -2062,7 +2062,7 @@ on the simulated-video page and nothing was removed from the bucket or the NAS.
 The owner: "Basically I want video overlay comparisons between the bumper method and visual method". The main
 session's experiment 56 named the robots of 26 matches two ways from the same detections, camera fit and video:
 by the bumper-number reader, and by the new appearance ("visual") matcher. The 26 matches are team 610's 14 at the
-provincial championship and 12 Daly-division matches of the world Championship that had been flagged for an
+Ontario provincials and 12 Daly-division matches of the world Championship that had been flagged for an
 identity check. It kept both dashboard exports
 (`exp56_matcher_v2_20261218/out_bumper/dashboard/<match>/`, `out_visual/dashboard/<match>/` on the NAS) and listed
 218 stretches where the names differ (`tables/differences.csv`). A Claude agent judged each stretch from three
