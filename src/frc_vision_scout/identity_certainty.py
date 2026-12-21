@@ -460,6 +460,7 @@ def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
             "joins": "identity_joins.json" if I["joins"] is not None else "fallback (first detected frame after a coast)",
             "matcher_decision": I["D"] is not None,
             "classes": {k: DESCRIPTION[k] for k in CLASSES + "-" if k in state},
+            "class_state": {k: state[k] for k in CLASSES if k in state},   # what the site sums by_class_s with
             "states": {"C": "confirmed", "P": "probable", "U": "unknown", "-": "no track or no name"},
             "robots": summ}
     return tracks, meta

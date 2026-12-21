@@ -77,6 +77,18 @@ test("per-robot shares and the bar; low confirmed share is marked; nothing witho
   for (const s of ["R1", "R2"]) assert.doesNotMatch(nameBarHtml(m.meta, s), /\?/);
 });
 
+test("an export that names the grade of every class is summed by its own list", () => {
+  const m = match(), c = m.meta.identity_certainty;
+  c.class_state = { b: "C", n: "C", h: "P", k: "P", v: "U", e: "U" };   // rules 2: v and e are unknown, n and k are new
+  c.robots.R1 = { named_s: 10, by_class_s: { b: 3, n: 2, k: 1, h: 1, v: 2, e: 1 } };
+  const q = nameShares(m.meta, "R1");
+  assert.deepEqual([q.C, q.P, q.U], [5, 2, 3]);
+  delete c.class_state;   // an older export: as before, v and e probable
+  c.robots.R1.by_class_s = { b: 3, h: 1, v: 2, e: 1, f: 1 };
+  const o = nameShares(m.meta, "R1");
+  assert.deepEqual([o.C, o.P, o.U], [3, 4, 1]);
+});
+
 test("the key exists only with the fields and never says the owner confirmed anything", () => {
   assert.equal(nameKeyHtml(match({ named: false })), "");
   const k = nameKeyHtml(match());

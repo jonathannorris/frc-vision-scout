@@ -136,6 +136,11 @@ def _cls2(T, reads, votes, **kw):
     return IC.grade(T, reads, None, joins=kw.pop("joins", {}), votes=votes, **kw).groupby("slot").cls.first().to_dict()
 
 
+def test_every_class_has_a_grade_in_each_rule_set():
+    assert set(IC.STATE2) == set(IC.CLASSES + "-") == set(IC.DESCRIPTION)
+    assert set(IC.STATE) == set(IC.CLASSES + "-") - {"n", "k"}
+
+
 def test_votes_support_a_name():
     T, one = _tracks(), [_read(50, 2.0, 11)]
     assert _cls2(T, one, _votes())["R1"] == "h"                                   # no votes: as rules 1
