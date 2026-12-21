@@ -218,7 +218,9 @@ Some broadcasts freeze inside a match and then play on from a moment a few secon
 match; also matches of oncmp1, oncmp2, onham, onsca, onwel and onwin). Others freeze and resume where they stopped.
 Those frames are not match time. `stalls.py` finds them from the score bar's clock (it goes up again, or holds one
 value too long and then counts on) and the field camera's detections (a frozen picture gives the same boxes frame
-after frame), and cuts `[s, e)`: frame `s - 1` and frame `e` show consecutive moments of the match. In every stage
+after frame), and cuts `[s, e)`: frame `s - 1` and frame `e` show consecutive moments of the match. When the picture
+still moves a little after the clock has stopped (it stutters before it stands still), the cut starts where the
+replayed clock shows the live clock would have ticked on, not where the picture stood still. In every stage
 the cut frames are left out of match time: the tracker links, stitches and smooths on match frames (the frames on
 either side of a cut are consecutive), launches in a cut are dropped, fuel runs on match frames, and robot distance,
 speeds, zone seconds, seen shares, identity seconds, shooting seconds, period lengths and hub-active shares count only

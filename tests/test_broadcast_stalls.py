@@ -45,8 +45,20 @@ def build(edits=(), misreads=(), n_extra=0, still=()):
                 clock_hold[len(moments)] = None
                 k += 1
                 continue
+            if kind == "stutter_rewind":   # the clock stands, the picture still moves a little, then a rewind
+                st_len = off[1]
+                for j in range(st_len):
+                    moments.append(("stop", last, j))
+                length_all, off = st_len + length, off[0]
+            else:
+                length_all = length
             for _ in range(length):
                 moments.append(("frozen", last))
+            if kind == "stutter_rewind":
+                m = last - off + 1
+                cuts.append((at, at + length_all + off))
+                k += 1
+                continue
             if kind == "rewind":
                 m = last - off + 1
                 cuts.append((at, at + length + off))
@@ -103,6 +115,22 @@ def test_stall_with_rewind_is_cut_exactly():
     ck = ST.clock_check(ov, ev, FPS, r["cuts"])
     assert abs(ck["teleop"]) <= 2 and abs(ck["auto"]) <= 2, ck
     assert ST.clock_check(ov, ev, FPS)["teleop"] > 600
+
+
+def test_rewind_after_a_stuttering_picture_starts_where_the_clock_stood():
+    """2026oncmp2_qm95: the clock stands at 1:46 from frame 1808 while the picture still moves a little (not unmoved)
+    until 2002, stands still to 2059 and then replays from 504 frames back. The cut starts where the clock stood (by
+    the replayed clock: within its second), not where the picture stood still; its length is the offset."""
+    ov, det, ev, truth = build([(1808, "stutter_rewind", 57, (250, 194))])
+    (ts, te), = truth
+    r = ST.detect(ov, ev, FPS, det)
+    (s, e), = r["cuts"]
+    assert e - s == te - ts, (r["cuts"], truth)
+    assert ts <= s <= ts + 30, (r["cuts"], truth)
+    st, = [x for x in r["stalls"] if x["applied"]]
+    assert ts + 194 <= st["picture"]["frozen_from_picture"] <= ts + 196   # where the picture stood still
+    ck = ST.clock_check(ov, ev, FPS, r["cuts"])
+    assert abs(ck["teleop"]) <= 31, ck
 
 
 def test_rewind_found_from_the_clock_alone():
