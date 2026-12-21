@@ -228,6 +228,7 @@ def _run_tracker(match_start: int, match_end: int, n_video: int):
             track.run(m, use_appearance=False, sheet=False, auto_identity=False, position_offset=0.0)
             tr = pd.read_csv(od / "tracks.csv")
             rep = json.loads((od / "track_report.json").read_text())
+            seen["summary"] = pd.read_csv(od / "robot_summary.csv")
             return tr, rep, seen
     finally:
         p.close()
@@ -246,6 +247,28 @@ def test_tracker_writes_the_match_only_with_a_lead_in_inside_the_video():
     # slot order from the start positions: far side first
     first = tr[tr.frame == ms].set_index("slot")
     assert first.loc["R1", "y_m"] < first.loc["R2", "y_m"] < first.loc["R3", "y_m"]
+
+
+def test_robot_summary_reads_the_written_tracks():
+    """robot_summary.csv is computed from the rows tracks.csv holds (rounded to 1 mm, 1 mm/s), as before the stall
+    cut: experiment 85 found the summary taken from the unrounded rows, 0.1 m off in some distances"""
+    from frc_vision_scout import track_report as TR
+    got = {}
+    orig = TR.robot_summary
+
+    def spy(mid, tr, ev, **k):
+        got["tr"] = tr.copy()
+        return orig(mid, tr, ev, **k)
+    p = _Patch()
+    try:
+        p.setattr(TR, "robot_summary", spy)
+        tr, rep, seen = _run_tracker(100, 400, 520)
+    finally:
+        p.close()
+    a = got["tr"].sort_values(["frame", "slot"]).reset_index(drop=True)
+    b = tr.sort_values(["frame", "slot"]).reset_index(drop=True)
+    for c in ("x_m", "y_m", "speed_mps"):
+        assert np.array_equal(a[c].to_numpy(float), b[c].to_numpy(float)), c
 
 
 def test_tracker_lead_in_clamped_when_the_video_starts_late():

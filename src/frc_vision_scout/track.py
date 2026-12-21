@@ -1561,6 +1561,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     for c in ("u_px", "v_px", "x0", "y0", "x1", "y1"):
         tr[c] = tr[c].astype(float).round(1)
     tr.to_csv(od / "tracks.csv", index=False)
+    # the summary, checks and sheet below read the written rows (rounded, final teams), as before the stall cut
+    tr_kept = tr if fm.empty else tr[~fm.in_cut(tr.frame.to_numpy())]
     if dv is not None:
         pd.DataFrame(view_rows, columns=["frame", "slot", "view", "x0", "y0", "x1", "y1", "conf", "fx", "fy", "cut"]).sort_values(
             ["frame", "slot"]).to_csv(od / "view_positions.csv", index=False)
