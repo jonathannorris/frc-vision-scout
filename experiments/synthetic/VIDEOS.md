@@ -827,18 +827,36 @@ versions. Checked by Claude on the corrected videos: every frame of the three fi
 loss of yellow (largest drop 6.5%; the old fault is a 93% drop), nine frames looked at, the packages' full truth
 check clean. The first versions stay on the bucket under their old names (table after this one).
 
+The ten Ontario matches were rendered again on the afternoon of 21 December to cut the shimmer on the robots
+(`_s16` in the name): the field colour picture with 16 samples a pixel in place of 8 (`field_aa`), finished with
+`finish.py --steady-robots` (a five-frame filter on the inside of robots that are nearly still). The field IDs, the
+alliance-camera pictures and all truth files were kept: in each new `broadcast.mp4` the alliance-camera windows are
+taken from the earlier video (encoded a second time; the agent measured 43.4 to 46.6 dB against the earlier
+windows), the rest is composed fresh. Made by a Codex agent on two rented RTX 4090 machines, every worker recorded
+as `CYCLES:OPTIX`. The black-ball fault came back in five of the ten renders (Waterloo 37 frames, Windsor 38,
+Humber 59, provincials Science 18 and Final 1 five); the guard caught each and the agent rendered those stretches
+again before finishing. Checked by Claude on all ten new packages: zip test, same member names and order as the
+package each replaces with only `broadcast.mp4`, `frames.mp4`, the matcher crops, `README.txt` and `SHA256SUMS`
+changed, both videos' frame counts against truth, the full truth check clean (294,870 robot-frames, 0 mismatches,
+0 bad checksums), every frame of each new field video scanned for a sudden loss of yellow (largest drop 17%, two
+robots driving onto the ball block at the start of Final 1; 4% to 8% in the others), one old/new frame with a robot
+enlarged looked at for each match, and the frame-to-frame change inside robots moving under 0.1 ft/s (five 3 s
+windows a match, mean luma step out of 255): 0.96 to 1.69 before, 0.50 to 1.17 after, 26% to 51% lower in every
+match. Daly and Einstein are still the first versions. The earlier videos stay on the bucket (second table after
+this one).
+
 | Date | Event | Match | Frames | Simulated score | Real score | Size | File | MB | Real match |
 |---|---|---|---|---|---|---|---|---|---|
-| 21 Dec | McMaster | Qualification 47 | 5,000 | 378–391 | 423–458 | 1920 x 1080 | [sim_2026onham_qm47_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_r2_1080p.mp4) | 57.2 | [YouTube](https://www.youtube.com/watch?v=jStlDYyqgvQ) |
-| 21 Dec | North Bay | Qualification 2 | 4,928 | 213–231 | 221–278 | 1920 x 1080 | [sim_2026onnob_qm2_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_events13_broadcast_1080p.mp4) | 45.8 | [YouTube](https://www.youtube.com/watch?v=GEyNJ6DRXhA) |
-| 21 Dec | Humber | Qualification 48 | 4,938 | 302–246 | 281–220 | 1920 x 1080 | [sim_2026ontor_qm48_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_1080p.mp4) | 54.5 | [YouTube](https://www.youtube.com/watch?v=IxGBsgKpUCM) |
-| 21 Dec | Durham | Qualification 55 | 4,932 | 231–253 | 205–242 | 1920 x 1080 | [sim_2026onosh_qm55_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_1080p.mp4) | 44.3 | [YouTube](https://www.youtube.com/watch?v=9i1aTucX8yw) |
-| 21 Dec | Waterloo | Qualification 10 | 4,933 | 103–406 | 117–439 | 1920 x 1080 | [sim_2026onwat_qm10_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_1080p.mp4) | 53.7 | [YouTube](https://www.youtube.com/watch?v=QKNhqpfIC3s) |
-| 21 Dec | Windsor | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_r2_1080p.mp4) | 49.1 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
-| 21 Dec | Georgian | Qualification 46 | 4,937 | 405–144 | 381–133 | 1920 x 1080 | [sim_2026onbar_qm46_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_r2_1080p.mp4) | 43.4 | [YouTube](https://www.youtube.com/watch?v=92Bcjy9bIdg) |
-| 21 Dec | Niagara | Qualification 7 | 4,944 | 215–280 | 218–276 | 1920 x 1080 | [sim_2026onwel_qm7_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_1080p.mp4) | 47.2 | [YouTube](https://www.youtube.com/watch?v=SZdBvGmeDbU) |
-| 21 Dec | Ontario provincials, Science division | Qualification 60 | 4,922 | 305–599 | 286–671 | 1920 x 1080 | [sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4) | 79.1 | [YouTube](https://www.youtube.com/watch?v=LZoTg5gRqk0) |
-| 21 Dec | Ontario provincials, finals | Final 1 | 4,923 | 553–572 | 645–609 | 1920 x 1080 | [sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4) | 79.4 | [YouTube](https://www.youtube.com/watch?v=K2fXTipwTaA) |
+| 21 Dec | McMaster | Qualification 47 | 5,000 | 378–391 | 423–458 | 1920 x 1080 | [sim_2026onham_qm47_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_s16_1080p.mp4) | 54.8 | [YouTube](https://www.youtube.com/watch?v=jStlDYyqgvQ) |
+| 21 Dec | North Bay | Qualification 2 | 4,928 | 213–231 | 221–278 | 1920 x 1080 | [sim_2026onnob_qm2_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_events13_broadcast_s16_1080p.mp4) | 43.6 | [YouTube](https://www.youtube.com/watch?v=GEyNJ6DRXhA) |
+| 21 Dec | Humber | Qualification 48 | 4,938 | 302–246 | 281–220 | 1920 x 1080 | [sim_2026ontor_qm48_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_s16_1080p.mp4) | 52.3 | [YouTube](https://www.youtube.com/watch?v=IxGBsgKpUCM) |
+| 21 Dec | Durham | Qualification 55 | 4,932 | 231–253 | 205–242 | 1920 x 1080 | [sim_2026onosh_qm55_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_s16_1080p.mp4) | 42.3 | [YouTube](https://www.youtube.com/watch?v=9i1aTucX8yw) |
+| 21 Dec | Waterloo | Qualification 10 | 4,933 | 103–406 | 117–439 | 1920 x 1080 | [sim_2026onwat_qm10_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_s16_1080p.mp4) | 51.3 | [YouTube](https://www.youtube.com/watch?v=QKNhqpfIC3s) |
+| 21 Dec | Windsor | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_s16_1080p.mp4) | 46.9 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
+| 21 Dec | Georgian | Qualification 46 | 4,937 | 405–144 | 381–133 | 1920 x 1080 | [sim_2026onbar_qm46_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_s16_1080p.mp4) | 41.6 | [YouTube](https://www.youtube.com/watch?v=92Bcjy9bIdg) |
+| 21 Dec | Niagara | Qualification 7 | 4,944 | 215–280 | 218–276 | 1920 x 1080 | [sim_2026onwel_qm7_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_s16_1080p.mp4) | 45.4 | [YouTube](https://www.youtube.com/watch?v=SZdBvGmeDbU) |
+| 21 Dec | Ontario provincials, Science division | Qualification 60 | 4,922 | 305–599 | 286–671 | 1920 x 1080 | [sim_2026oncmp1_qm60_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_s16_1080p.mp4) | 76.1 | [YouTube](https://www.youtube.com/watch?v=LZoTg5gRqk0) |
+| 21 Dec | Ontario provincials, finals | Final 1 | 4,923 | 553–572 | 645–609 | 1920 x 1080 | [sim_2026oncmp_f1m1_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_s16_1080p.mp4) | 76.6 | [YouTube](https://www.youtube.com/watch?v=K2fXTipwTaA) |
 | 21 Dec | FRC Championship, Daly division | Qualification 45 | 4,984 | 382–290 | 387–280 | 1920 x 1080 | [sim_2026dal_qm45_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_1080p.mp4) | 242.5 | [YouTube](https://www.youtube.com/watch?v=ql98G-RPj8U) |
 | 21 Dec | FRC Championship, Einstein | Semifinal 5 | 4,989 | 643–607 | 672–589 (last live display) | 1920 x 1080 | [sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4) | 300.5 | [YouTube](https://www.youtube.com/watch?v=69eTAwJfLGY) |
 
@@ -883,6 +901,22 @@ were cut (both sides count the stalled picture as match time):
 | 21 Dec | Ontario district, University of Waterloo | Final 1 | Field view only against alliance cameras | 0.0 | 4.1 | 3.7 | 0.0 | 0.0 | 0.0 | 1920 x 1080 | [overlay_2026onwat_f1m1_viewscompare_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026onwat_f1m1_viewscompare_v2_1080p.mp4) | 86.2 |
 | 21 Dec | Ontario district, University of Waterloo | Final 2 | Field view only against alliance cameras | 0.0 | 1.9 | 0.5 | 0.0 | 0.0 | 0.0 | 1920 x 1080 | [overlay_2026onwat_f1m2_viewscompare_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026onwat_f1m2_viewscompare_v2_1080p.mp4) | 89.8 |
 | 21 Dec | Ontario district, University of Waterloo | Final 3 | Field view only against alliance cameras | 0.0 | 5.7 | 3.7 | 0.0 | 0.0 | 0.0 | 1920 x 1080 | [overlay_2026onwat_f1m3_viewscompare_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026onwat_f1m3_viewscompare_v2_1080p.mp4) | 88.0 |
+
+Replaced on the afternoon of 21 December by the shimmer re-renders above (`_s16`; same truth, earlier field
+picture with 8 samples and no steadying filter):
+
+| Date | Event | Match | Frames | Simulated score | Real score | Size | File | MB | Real match |
+|---|---|---|---|---|---|---|---|---|---|
+| 21 Dec | McMaster | Qualification 47 | 5,000 | 378–391 | 423–458 | 1920 x 1080 | [sim_2026onham_qm47_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_r2_1080p.mp4) | 57.2 | [YouTube](https://www.youtube.com/watch?v=jStlDYyqgvQ) |
+| 21 Dec | North Bay | Qualification 2 | 4,928 | 213–231 | 221–278 | 1920 x 1080 | [sim_2026onnob_qm2_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_events13_broadcast_1080p.mp4) | 45.8 | [YouTube](https://www.youtube.com/watch?v=GEyNJ6DRXhA) |
+| 21 Dec | Humber | Qualification 48 | 4,938 | 302–246 | 281–220 | 1920 x 1080 | [sim_2026ontor_qm48_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_1080p.mp4) | 54.5 | [YouTube](https://www.youtube.com/watch?v=IxGBsgKpUCM) |
+| 21 Dec | Durham | Qualification 55 | 4,932 | 231–253 | 205–242 | 1920 x 1080 | [sim_2026onosh_qm55_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_1080p.mp4) | 44.3 | [YouTube](https://www.youtube.com/watch?v=9i1aTucX8yw) |
+| 21 Dec | Waterloo | Qualification 10 | 4,933 | 103–406 | 117–439 | 1920 x 1080 | [sim_2026onwat_qm10_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_1080p.mp4) | 53.7 | [YouTube](https://www.youtube.com/watch?v=QKNhqpfIC3s) |
+| 21 Dec | Windsor | Qualification 61 | 4,688 | 156–427 | 158–496 at the broadcast cut | 1920 x 1080 | [sim_2026onwin_qm61_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_r2_1080p.mp4) | 49.1 | [YouTube](https://www.youtube.com/watch?v=FXnNemWEjvg) |
+| 21 Dec | Georgian | Qualification 46 | 4,937 | 405–144 | 381–133 | 1920 x 1080 | [sim_2026onbar_qm46_events13_broadcast_r2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_r2_1080p.mp4) | 43.4 | [YouTube](https://www.youtube.com/watch?v=92Bcjy9bIdg) |
+| 21 Dec | Niagara | Qualification 7 | 4,944 | 215–280 | 218–276 | 1920 x 1080 | [sim_2026onwel_qm7_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_1080p.mp4) | 47.2 | [YouTube](https://www.youtube.com/watch?v=SZdBvGmeDbU) |
+| 21 Dec | Ontario provincials, Science division | Qualification 60 | 4,922 | 305–599 | 286–671 | 1920 x 1080 | [sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_1080p.mp4) | 79.1 | [YouTube](https://www.youtube.com/watch?v=LZoTg5gRqk0) |
+| 21 Dec | Ontario provincials, finals | Final 1 | 4,923 | 553–572 | 645–609 | 1920 x 1080 | [sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4) | 79.4 | [YouTube](https://www.youtube.com/watch?v=K2fXTipwTaA) |
 
 Replaced late on 21 December by the redraws above: the first stall-cut plain overlay of provincials qualification
 46 (its first stall was not cut), and the comparison videos of the five provincials matches with stalls, drawn
