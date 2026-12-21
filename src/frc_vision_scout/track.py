@@ -1086,8 +1086,10 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     if not fm.empty:
         rec = ST.for_match(match_id)
         log["broadcast_stalls"] = {"rule": ST.RULE, **fm.as_dict(), "cut_s": rec.get("cut_s"),
-                                   "stalls": [{k: x[k] for k in ("first_frame", "end_frame", "frozen", "rewind_frame",
-                                                                 "offset_frames", "how")} for x in rec["stalls"]]}
+                                   # a hold the rule did not cut has no frames (None here)
+                                   "stalls": [{k: x.get(k) for k in ("first_frame", "end_frame", "frozen",
+                                                                     "rewind_frame", "offset_frames", "how")}
+                                              for x in rec["stalls"]]}
         f_lo, f_end, m_start, m_end = (int(fm.to_m(x)) for x in (f_lo, f_end, m_start, m_end))
         print(f"broadcast stalls: {fm.total} frames cut ({', '.join(f'{a}-{b - 1}' for a, b in fm.cuts)}); tracking "
               f"match frames {f_lo}..{f_end}", flush=True)

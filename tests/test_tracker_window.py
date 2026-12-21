@@ -271,6 +271,29 @@ def test_robot_summary_reads_the_written_tracks():
         assert np.array_equal(a[c].to_numpy(float), b[c].to_numpy(float)), c
 
 
+def test_tracker_runs_with_a_cut_beside_a_hold_that_was_not_cut():
+    """a match with one cut and also a held clock the rule did not cut (its record has no frames: 2026oncmp2_qm46,
+    "picture not frozen for the clock's delay") tracks, and the report lists both records (experiment 85 part 2:
+    the tracker stopped with KeyError 'first_frame' there)"""
+    from frc_vision_scout import stalls as ST
+    cut = {"kind": "stall_rewind", "period": "teleop", "first_frame": 200, "end_frame": 230, "frames": 30,
+           "frozen": [200, 220], "rewind_frame": 220, "offset_frames": 30, "how": "test", "applied": True}
+    held = {"kind": "stall_pause", "period": "teleop", "applied": False, "frozen": [300, 310],
+            "clock": {"held_value": 50.0, "next_value": 49.0, "held_from": 295, "next_tick": 330, "delay_frames": 5},
+            "note": "picture not frozen for the clock's delay"}
+    res = {"rule": ST.RULE, "applied": True, "reason": "", "stalls": [held, cut], "cuts": [[200, 230]], "unseen": [],
+           "cut_frames": 30, "cut_s": 1.0, "notes": [], "fps": 30}
+    p = _Patch()
+    try:
+        p.setattr(ST, "for_match", lambda mid, od=None: res)
+        tr, rep, seen = _run_tracker(100, 400, 520)
+    finally:
+        p.close()
+    got = rep["pipeline_log"]["broadcast_stalls"]["stalls"]
+    assert [x["first_frame"] for x in got] == [None, 200] and got[1]["offset_frames"] == 30
+    assert tr.frame.min() == 100 and tr.frame.max() == 399 and tr.frame.nunique() == 300   # video frames, cut held
+
+
 def test_tracker_lead_in_clamped_when_the_video_starts_late():
     for ms in (15, -10):               # 0.5 s into the video (like 2026oncmp2_qm85), and before the video
         me, n = ms + 300, ms + 420
