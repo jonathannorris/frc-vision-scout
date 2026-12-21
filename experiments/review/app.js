@@ -9,10 +9,13 @@
  * deleted when all are empty. Documents from version "c" have no can't-tell fields and load as none marked.
  * Both are mirrored into localStorage, which is the store when the db is not available.
  * Nothing is ever written on load. All stored and loaded values are shown with textContent.
+ *
+ * The page has a second part, "Detector check" (DetectorCheck, further down), and a switch between the two (at the
+ * end). They share helpers only: each has its own cases, collections and device copies.
  */
 "use strict";
 
-(function () {
+const RobotId = (function () {
   const PAGE_VERSION = "exp57-review-2026-12-18g";
   const LS_ANSWERS = "robotIdReview.answers.v1";
   const LS_MARKS = "robotIdReview.marks.v1";
@@ -1447,6 +1450,7 @@
   /* ------------------------------------------------------------------ keyboard (desktop) */
 
   function onKey(e) {
+    if ($("robot-mode").hidden) return;   // the other part of the page is showing
     if (!$("zoom").hidden) {
       if (e.key === "Escape") closeZoom();
       return;
@@ -1537,6 +1541,705 @@
     renderProgress();
     renderStore();
     showView("case");
+  }
+
+  /* shown again after Detector check: widths are measured while visible, so what loaded meanwhile is drawn again */
+  function shown() {
+    if (S.cases.length) refreshAll();
+  }
+
+  return { start, shown, util: { el, lsGet, lsSet, fetchJson, snapDocs } };
+})();
+
+/* ====================================================================== Detector check
+ *
+ * One picture, one question, two to four big buttons. Cases come from detector_cases.json; a tap on an option saves
+ * it and moves on to the next unanswered case. Cases about a team show small reference photos of it, listed in
+ * detector_teams.json: from the site's photo library, approved by a Claude agent, not by a person.
+ *
+ * Saving: one db document per case, "detector_marks/<set>_<case id>", written only when the owner taps an option,
+ * clears one or saves a comment. Clearing writes option null; nothing is ever deleted. Each set's documents are
+ * mirrored into localStorage, which is the store when the db is not available. Nothing is written on load.
+ */
+const DetectorCheck = (function () {
+  const { el, lsGet, lsSet, fetchJson, snapDocs } = RobotId.util;
+  const PAGE_VERSION = "detector-check-2026-12-21a";
+  const COLLECTION = "detector_marks";
+  const LS_PREFIX = "detectorCheck.marks.v1.";
+  const LOAD_LIMIT_MS = 10000;
+  const MAX_CASES = 60;
+  const TAP_GUARD_MS = 350;   // a double tap must not answer the next case too
+  const KINDS = ["box", "place", "name"];
+
+  const S = {
+    set: "",
+    cases: [],
+    byId: new Map(),
+    teams: {},               // team number -> event -> picture paths (detector_teams.json)
+    dropped: 0,              // cases in the file that failed the checks, so are not shown
+    error: "",
+    marks: new Map(),        // case id -> document
+    status: new Map(),       // case id -> "saved" | "saving" | "device" | "error"
+    touched: new Map(),      // case id -> Set of fields ("option", "comment") changed before the db was read
+    store: "connecting",     // "connecting" | "loading" | "db" | "device" | "load_failed"
+    db: null,
+    dbStarted: false,
+    idx: 0,
+    trail: [],               // indexes of the cases seen before this one, for Back
+    moved: false,            // the owner has done something, so a late db load must not change the case
+    end: false,
+    pic: "img",              // which picture shows: "img" | "clean" | "wide"
+    readyAt: 0,
+    onRobot: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  /* ------------------------------------------------------------------ the case file: checked field by field */
+
+  const text = (v, max) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : null);
+  const token = (v, max) => (typeof v === "string" && v.length <= max && /^[A-Za-z0-9_-]+$/.test(v) ? v : null);
+  const picture = (v) => (typeof v === "string" && /^detector\/[a-z0-9_]+\.jpg$/.test(v) ? v : null);
+
+  function cleanCase(d) {
+    if (!d || typeof d !== "object" || !Array.isArray(d.options) || d.options.length < 2 || d.options.length > 4) return null;
+    const options = d.options.map((o) => ({ key: token(o && o.key, 40), label: text(o && o.label, 80) }));
+    const c = {
+      id: token(d.id, 40),
+      kind: KINDS.includes(d.kind) ? d.kind : null,
+      match: token(d.match, 60),
+      match_label: text(d.match_label, 80),
+      t: Number.isFinite(d.t) ? d.t : null,
+      clock: text(d.clock, 40),
+      question: text(d.question, 200),
+      options,
+      img: picture(d.img),
+      wide: picture(d.wide),
+      clean: picture(d.clean),
+    };
+    if (Object.values(c).includes(null) || options.some((o) => !o.key || !o.label)) return null;
+    return new Set(options.map((o) => o.key)).size === options.length ? c : null;
+  }
+
+  /* reference photos: { set, teams: { "<team>": { "<event>": [paths] } } }; without the file no photos show */
+  function cleanTeams(d, set) {
+    const out = {};
+    if (!d || d.set !== set || !d.teams || typeof d.teams !== "object") return out;
+    for (const [team, events] of Object.entries(d.teams)) {
+      if (!/^\d{1,5}$/.test(team) || !events || typeof events !== "object") continue;
+      const m = new Map();
+      for (const [ev, paths] of Object.entries(events)) if (Array.isArray(paths)) m.set(ev, paths.filter(picture).slice(0, 3));
+      out[team] = m;
+    }
+    return out;
+  }
+
+  /* the teams a case is about: the numbers among its options, or in the question */
+  function teamsOf(c) {
+    if (c.kind === "name") return c.options.map((o) => o.key).filter((k) => /^\d{1,5}$/.test(k));
+    if (c.kind === "place") return c.question.match(/\b\d{1,5}\b/g) || [];
+    return [];
+  }
+
+  /* photos of a team for a case: those chosen for the case's event, else any */
+  function refs(c, team) {
+    const m = Object.prototype.hasOwnProperty.call(S.teams, team) ? S.teams[team] : null;
+    return m ? m.get(c.match.split("_")[0]) || [...m.values()][0] || [] : [];
+  }
+
+  async function load() {
+    S.error = "";
+    try {
+      const [d, t] = await Promise.all([fetchJson("detector_cases.json"), fetchJson("detector_teams.json").catch(() => null)]);
+      const set = d && token(d.set, 60);
+      if (!set || !Array.isArray(d.cases)) throw new Error("not a case file");
+      const cases = [], byId = new Map();
+      for (const raw of d.cases) {
+        const c = cases.length < MAX_CASES ? cleanCase(raw) : null;
+        if (!c || byId.has(c.id)) continue;
+        byId.set(c.id, c);
+        cases.push(c);
+      }
+      if (!cases.length) throw new Error("no usable cases");
+      Object.assign(S, { set, cases, byId, teams: cleanTeams(t, set), dropped: d.cases.length - cases.length });
+      loadLocal();
+      S.idx = Math.max(0, S.cases.findIndex((c) => !answered(c)));
+      S.end = left() === 0;
+      return true;
+    } catch (e) {
+      console.warn("detector cases:", e && e.message ? e.message : e);
+      S.error = "The cases could not be loaded.";
+      return false;
+    }
+  }
+
+  /* ------------------------------------------------------------------ documents and the device copy */
+
+  function cleanMark(id, d) {
+    const c = S.byId.get(id);
+    if (!c || !d || typeof d !== "object" || d.set !== S.set) return null;
+    if (d.option !== null && !c.options.some((o) => o.key === d.option)) return null;
+    const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+    return {
+      set: S.set,
+      case_id: id,
+      kind: c.kind,
+      match: c.match,
+      option: d.option,
+      comment: str(d.comment, 1000),
+      answered_at: d.option === null ? null : str(d.answered_at, 40),
+      updated_at: str(d.updated_at, 40),
+      page_version: str(d.page_version, 60),
+    };
+  }
+
+  function loadLocal() {
+    try {
+      const o = JSON.parse(lsGet(LS_PREFIX + S.set) || "{}");
+      for (const [id, d] of Object.entries(o.marks || {})) {
+        const m = cleanMark(id, d);
+        if (m) { S.marks.set(id, m); S.status.set(id, "device"); }
+      }
+    } catch (e) { /* a damaged copy is ignored */ }
+  }
+
+  function mirror() {
+    return lsSet(LS_PREFIX + S.set, JSON.stringify({ version: 1, saved_at: new Date().toISOString(), marks: Object.fromEntries(S.marks) }));
+  }
+
+  function answered(c) {
+    const m = S.marks.get(c.id);
+    return !!(m && m.option !== null);
+  }
+
+  function left() {
+    return S.cases.filter((c) => !answered(c)).length;
+  }
+
+  function count(st) {
+    let n = 0;
+    for (const v of S.status.values()) if (v === st) n++;
+    return n;
+  }
+
+  /* ------------------------------------------------------------------ db */
+
+  function startDb() {
+    if (S.dbStarted) return;
+    S.dbStarted = true;
+    const none = () => { S.store = "device"; renderTop(); };
+    const c = window.claude;
+    if (!c || typeof c.use !== "function") { none(); return; }
+    let p;
+    try { p = c.use("db"); } catch (e) { p = null; }
+    Promise.resolve(p).then((db) => {
+      if (!db) { none(); return; }
+      S.db = db;
+      loadFromDb();
+    }, none);
+  }
+
+  function loadFromDb() {
+    S.store = "loading";
+    renderTop();
+    let timer = null;
+    const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timed out after 10 s")), LOAD_LIMIT_MS); });
+    let q;
+    try { q = S.db.collection(COLLECTION).get(); } catch (e) { q = Promise.reject(e); }
+    Promise.race([q, limit]).then((snap) => {
+      clearTimeout(timer);
+      merge(snapDocs(snap && Array.isArray(snap.docs) ? snap.docs : []));
+      S.store = "db";
+      for (const id of S.touched.keys()) enqueue(id);   // taps made this visit while the db could not be read
+      S.touched.clear();
+      if (!S.moved) {
+        S.idx = Math.max(0, S.cases.findIndex((c) => !answered(c)));
+        S.end = left() === 0;
+        render();
+      } else {
+        renderTop();
+        renderAnswer();
+      }
+    }).catch((e) => {
+      clearTimeout(timer);
+      console.warn("could not load saved answers:", e && e.message ? e.message : e);
+      S.store = "load_failed";
+      renderTop();
+    });
+  }
+
+  function merge(docs) {
+    for (const [id, data] of docs) {
+      const d = cleanMark(id, data);
+      if (!d) continue;
+      const local = S.marks.get(id), t = S.touched.get(id);
+      if (t) {   // changed this visit: what was changed wins, the other field comes from the db
+        if (!t.has("option")) { local.option = d.option; local.answered_at = d.answered_at; }
+        if (!t.has("comment")) local.comment = d.comment;
+      } else if (local && local.updated_at > d.updated_at && (local.option !== d.option || local.comment !== d.comment)) {
+        S.status.set(id, "device");
+      } else {
+        S.marks.set(id, d);
+        S.status.set(id, "saved");
+      }
+    }
+    mirror();
+  }
+
+  /* one write at a time per document; the document as it stands when its turn comes is what is written */
+  const busy = new Set(), again = new Set();
+
+  async function enqueue(id) {
+    if (busy.has(id)) { again.add(id); return; }
+    busy.add(id);
+    let st;
+    do {
+      again.delete(id);
+      S.status.set(id, "saving");
+      renderTop();
+      try {
+        await S.db.doc(COLLECTION + "/" + S.set + "_" + id).set(Object.assign({}, S.marks.get(id)));
+        st = "saved";
+      } catch (e) {
+        console.warn("saving", id, "failed:", e && e.message ? e.message : e);
+        st = "error";
+      }
+    } while (again.has(id));
+    busy.delete(id);
+    S.status.set(id, st);
+    renderTop();
+  }
+
+  function saveAll(st) {
+    for (const [id, v] of [...S.status]) if (v === st) keep(id);
+  }
+
+  function keep(id) {
+    const mirrored = mirror();
+    if (S.store === "db") enqueue(id);
+    else S.status.set(id, mirrored ? "device" : "error");
+  }
+
+  /* field "option" or "comment" */
+  function change(c, field, value) {
+    const now = new Date().toISOString();
+    const m = Object.assign({ set: S.set, case_id: c.id, kind: c.kind, match: c.match, option: null, comment: "",
+      answered_at: null }, S.marks.get(c.id), { [field]: value, updated_at: now, page_version: PAGE_VERSION });
+    if (field === "option") m.answered_at = value === null ? null : now;
+    S.marks.set(c.id, m);
+    S.moved = true;
+    if (S.store !== "db") {
+      if (!S.touched.has(c.id)) S.touched.set(c.id, new Set());
+      S.touched.get(c.id).add(field);
+    }
+    keep(c.id);
+    renderTop();
+  }
+
+  /* ------------------------------------------------------------------ pictures: the next ones are fetched early */
+
+  const pics = new Map();   // path -> { img, state: "loading" | "ok" | "failed" }
+
+  /* retry: fetch a picture that failed once more (only on a tap or a new case, never by itself) */
+  function getPic(path, retry) {
+    let p = pics.get(path);
+    if (!p || (retry && p.state === "failed")) {
+      const img = el("img", { alt: "", draggable: "false" });
+      p = { img, state: "loading" };
+      pics.set(path, p);
+      const done = (state) => () => { 
+        p.state = state;
+        if (current() && current()[S.pic] === path) renderPic();
+        else if (zoomRef && zoomRef.paths.includes(path)) drawZoom();
+      };
+      img.addEventListener("load", done("ok"));
+      img.addEventListener("error", done("failed"));
+      img.src = path;
+    }
+    return p;
+  }
+
+  function preload() {
+    const c = current();
+    const want = [c.img, c.clean, c.wide];
+    let i = S.idx;
+    for (let k = 0; k < 3; k++) {
+      i = nextUnanswered(i);
+      if (i < 0 || i === S.idx) break;
+      const n = S.cases[i];
+      want.push(n.img, n.clean, ...teamsOf(n).flatMap((team) => refs(n, team)));
+    }
+    if (S.trail.length) want.push(S.cases[S.trail[S.trail.length - 1]].img);
+    for (const path of [...pics.keys()]) if (!want.includes(path)) pics.delete(path);
+    /* the picture on screen first, the rest once it is there */
+    const rest = () => want.forEach((path) => { if (!pics.has(path)) getPic(path); });
+    const first = getPic(c.img, true);
+    if (first.state === "loading") first.img.addEventListener("load", () => { if (current() === c) rest(); });
+    else rest();
+  }
+
+  /* ------------------------------------------------------------------ moving between cases */
+
+  function current() {
+    return S.end ? null : S.cases[S.idx];
+  }
+
+  function nextUnanswered(from) {
+    const n = S.cases.length;
+    for (let k = 1; k < n; k++) if (!answered(S.cases[(from + k) % n])) return (from + k) % n;
+    return -1;
+  }
+
+  /* i: a case index, or -1 for the end screen; back: going back, so the trail does not grow */
+  function go(i, back) {
+    if (!back && !S.end) S.trail.push(S.idx);
+    S.moved = true;
+    S.end = i < 0;
+    if (i >= 0) S.idx = i;
+    render();
+  }
+
+  function goBack() {
+    if (S.trail.length) go(S.trail.pop(), true);
+    else if (S.end) go(S.cases.length - 1, true);
+    else if (S.idx > 0) go(S.idx - 1, true);
+  }
+
+  /* an answered case (reached with Back) steps to the one after it; an unanswered one is skipped */
+  function goOn() {
+    const c = current();
+    if (!c) return;
+    if (!answered(c)) {
+      const i = nextUnanswered(S.idx);
+      if (i >= 0) go(i);
+    } else {
+      go(S.idx + 1 < S.cases.length ? S.idx + 1 : nextUnanswered(S.idx));
+    }
+  }
+
+  function answer(key) {
+    const c = current();
+    if (!c || Date.now() < S.readyAt || getPic(c.img).state !== "ok") return;
+    change(c, "option", key);
+    renderAnswer();
+    S.readyAt = Infinity;   // no second tap while the chosen button shows
+    setTimeout(() => { if (current() === c) go(nextUnanswered(S.idx)); }, 160);
+  }
+
+  /* ------------------------------------------------------------------ drawing */
+
+  function render() {
+    renderTop();
+    const c = current();
+    $("d-case").hidden = !c;
+    $("d-end").hidden = !!c || !S.cases.length;
+    if (!c) {
+      $("d-where").textContent = "Detector check";
+      $("d-clock").textContent = "";
+      if (S.cases.length) {
+        $("d-end-title").textContent = "All done";
+        $("d-end-text").textContent = "You answered all " + S.cases.length + " cases.";
+      }
+      return;
+    }
+    const hadFocus = $("d-options").contains(document.activeElement);
+    S.pic = "img";
+    S.readyAt = Date.now() + TAP_GUARD_MS;
+    $("d-where").textContent = c.match_label;
+    $("d-clock").textContent = c.clock;
+    $("d-question").textContent = c.question;
+    renderRefs(c);
+    const box = $("d-options");
+    box.textContent = "";
+    box.className = "det-options n" + c.options.length + (c.kind === "name" && teamsOf(c).length === 2 ? " teams" : "") + (c.options.some((o) => o.label.length > 18) ? " long" : "");
+    for (const o of c.options) {
+      box.appendChild(el("button", { type: "button", class: "det-option", "data-key": o.key, text: o.label, onclick: () => answer(o.key) }));
+    }
+    renderAnswer();
+    preload();
+    renderPic();
+    if (hadFocus) $("d-question").focus({ preventScroll: true });
+    $("detector-mode").scrollTop = 0;
+  }
+
+  /* small photos of the teams in question; for two teams, each group sits above that team's button */
+  function renderRefs(c) {
+    const box = $("d-refs"), teams = teamsOf(c);
+    box.textContent = "";
+    box.hidden = !teams.length;
+    for (const team of teams) {
+      const paths = refs(c, team), g = el("div", { class: "det-ref", role: "group", "aria-label": "Photos of " + team });
+      g.appendChild(el("span", { class: "det-ref-team", text: team }));
+      if (!paths.length) g.appendChild(el("span", { class: "det-ref-none", text: "no photo" }));
+      paths.forEach((path, i) => g.appendChild(el("button", { type: "button", class: "det-ref-btn", "aria-label": "Enlarge photo " + (i + 1) + " of " + team,
+        onclick: () => openZoom({ team, paths, i }) }, el("img", { src: path, alt: "", draggable: "false" }))));
+      box.appendChild(g);
+    }
+  }
+
+  function renderAnswer() {
+    const c = current();
+    if (!c) return;
+    const m = S.marks.get(c.id);
+    for (const b of $("d-options").children) {
+      const on = !!m && m.option === b.getAttribute("data-key");
+      b.classList.toggle("chosen", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    $("d-clear").hidden = !answered(c);
+    $("d-skip").textContent = answered(c) ? "Next" : "Skip";
+    $("d-skip").disabled = !answered(c) && nextUnanswered(S.idx) < 0;
+    $("d-back").disabled = !S.trail.length && S.idx === 0;
+    const has = !!(m && m.comment);
+    $("d-comment").classList.toggle("has", has);
+    $("d-comment").setAttribute("aria-label", has ? "Comment (this case has one)" : "Comment");
+  }
+
+  function renderPic() {
+    const c = current();
+    if (!c) return;
+    const p = getPic(c[S.pic]), btn = $("d-pic"), msg = $("d-pic-msg");
+    btn.textContent = "";
+    if (p.state === "ok") btn.appendChild(p.img);
+    btn.disabled = p.state !== "ok";
+    msg.hidden = p.state === "ok";
+    msg.textContent = "";
+    if (p.state === "loading") msg.textContent = "Loading…";
+    if (p.state === "failed") {
+      msg.appendChild(document.createTextNode("Picture did not load "));
+      msg.appendChild(el("button", { type: "button", class: "btn btn-small", onclick: renderPicAgain }, "Try again"));
+    }
+    /* no answer without having seen the picture */
+    const seen = getPic(c.img).state === "ok";
+    for (const b of $("d-options").children) b.disabled = !seen;
+    const marks = S.pic === "clean" ? "Show marks" : "Hide marks";
+    $("d-marks").textContent = marks;
+    $("d-marks").disabled = S.pic === "wide";
+    $("d-wide").textContent = S.pic === "wide" ? "Close-up" : "Wide view";
+    if (!$("d-zoom").hidden) drawZoom();
+  }
+
+  function renderPicAgain() {
+    getPic(current()[S.pic], true);
+    renderPic();
+  }
+
+  function showPic(which) {
+    S.pic = S.pic === which ? "img" : which;
+    renderPic();
+  }
+
+  /* progress, and one line on saving: a problem and its button, or a quiet "Saved" */
+  function renderTop() {
+    const n = S.cases.length, done = n - left();
+    $("d-progress").textContent = n ? done + " of " + n + " done" : "";
+    $("d-fill").style.width = n ? (100 * done / n).toFixed(1) + "%" : "0";
+    const errors = count("error"), device = count("device");
+    let t = "", act = null, bad = true;
+    if (!n) { t = S.error; act = ["Try again", restart]; }
+    else if (errors) { t = errors + " not saved"; act = ["Try again", () => saveAll("error")]; }
+    else if (S.store === "load_failed") { t = "Could not load saved answers"; act = ["Try again", loadFromDb]; }
+    else if (S.store === "device") { t = "Answers are only on this device"; act = ["Copy", copy]; }
+    else if (S.store !== "db") { t = "Connecting…"; bad = false; }
+    else if (device) { t = device + " only on this device"; act = ["Save", () => saveAll("device")]; }
+    else { t = count("saving") ? "Saving…" : S.status.size ? "Saved" : ""; bad = false; }
+    if (S.dropped && !act) { t += (t ? " · " : "") + S.dropped + (S.dropped === 1 ? " case" : " cases") + " could not be shown"; }
+    $("d-store-text").textContent = t;
+    $("d-store").className = "det-store" + (bad ? " warn" : t.startsWith("Saved") ? " ok" : "");
+    const b = $("d-store-btn");
+    b.hidden = !act;
+    if (act) { b.textContent = act[0]; b.onclick = act[1]; }
+  }
+
+  async function restart() {
+    $("d-store-text").textContent = "Loading…";
+    if (await load()) startDb();
+    render();
+  }
+
+  /* ------------------------------------------------------------------ zoom */
+
+  let zoomed = false, zoomRef = null;   // zoomRef: { team, paths, i } while a reference photo is enlarged
+
+  function openZoom(ref) {
+    zoomed = false;
+    zoomRef = ref || null;
+    $("d-zoom").hidden = false;
+    drawZoom();
+    $("d-zoom-close").focus();
+  }
+
+  function closeZoom() {
+    $("d-zoom").hidden = true;
+    $("d-zoom-stage").textContent = "";
+    zoomRef = null;
+    $("d-pic").focus({ preventScroll: true });
+  }
+
+  function zoomOther() {
+    if (zoomRef) { zoomRef.i = (zoomRef.i + 1) % zoomRef.paths.length; drawZoom(); }
+    else showPic("clean");
+  }
+
+  /* fx, fy: the point of the picture (0 to 1) to keep in the middle */
+  function drawZoom(fx, fy) {
+    const stage = $("d-zoom-stage"), sc = $("d-zoom-scroll"), other = $("d-zoom-marks");
+    const path = zoomRef ? zoomRef.paths[zoomRef.i] : current()[S.pic], p = getPic(path);
+    $("d-zoom-caption").textContent = zoomRef ? zoomRef.team + " · " + (zoomRef.i + 1) + " of " + zoomRef.paths.length + " · Claude-checked" : "";
+    other.textContent = zoomRef ? "Next photo" : $("d-marks").textContent;
+    other.hidden = zoomRef ? zoomRef.paths.length < 2 : S.pic === "wide";
+    stage.textContent = "";
+    if (p.state !== "ok") return;   // drawn once it is there
+    const vw = sc.clientWidth, vh = sc.clientHeight, w = p.img.naturalWidth, h = p.img.naturalHeight;
+    const width = Math.min(vw, vh * w / h) * (zoomed ? 3 : 1);
+    stage.style.width = Math.round(width) + "px";
+    stage.classList.toggle("zoomed", zoomed);
+    const img = el("img", { src: path, alt: "", draggable: "false" });
+    img.addEventListener("click", (e) => {
+      const r = img.getBoundingClientRect();
+      zoomed = !zoomed;
+      drawZoom((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+    });
+    stage.appendChild(img);
+    $("d-zoom-toggle").textContent = zoomed ? "Fit" : "Zoom in";
+    sc.scrollLeft = width * (fx === undefined ? 0.5 : fx) - vw / 2;
+    sc.scrollTop = width * h / w * (fy === undefined ? 0.5 : fy) - vh / 2;
+  }
+
+  /* ------------------------------------------------------------------ comment */
+
+  let commentCase = null;
+
+  function openComment() {
+    commentCase = current();
+    if (!commentCase) return;
+    const m = S.marks.get(commentCase.id);
+    $("d-comment-input").value = m ? m.comment : "";
+    $("d-sheet").hidden = false;
+    $("d-comment-input").focus();
+  }
+
+  function closeComment(save) {
+    const c = commentCase, value = $("d-comment-input").value.trim().slice(0, 1000);
+    commentCase = null;
+    $("d-sheet").hidden = true;
+    const m = c && S.marks.get(c.id);
+    if (save && c && value !== (m ? m.comment : "")) change(c, "comment", value);
+    renderAnswer();
+    $("d-comment").focus({ preventScroll: true });
+  }
+
+  /* ------------------------------------------------------------------ copy */
+
+  async function copy() {
+    const marks = S.cases.filter((c) => S.marks.has(c.id)).map((c) => Object.assign({}, S.marks.get(c.id), { saved: S.status.get(c.id) === "saved" }));
+    const json = JSON.stringify({ set: S.set, page_version: PAGE_VERSION, copied_at: new Date().toISOString(), marks }, null, 1);
+    try {
+      await navigator.clipboard.writeText(json);
+      $("d-copy-status").textContent = "Copied.";
+      if (!S.end) { $("d-store-btn").textContent = "Copied"; setTimeout(renderTop, 1500); }
+    } catch (e) {   // not allowed here: show the text on the end screen, selected
+      if (!S.end) go(-1);
+      if (left()) { $("d-end-title").textContent = "Your answers"; $("d-end-text").textContent = ""; }
+      const ta = $("d-copy-fallback");
+      ta.value = json;
+      ta.hidden = false;
+      ta.focus();
+      ta.select();
+      $("d-copy-status").textContent = "Copy the selected text.";
+    }
+  }
+
+  /* ------------------------------------------------------------------ wiring */
+
+  function onKey(e) {
+    if ($("detector-mode").hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!$("d-zoom").hidden) { if (e.key === "Escape") closeZoom(); return; }
+    if (!$("d-sheet").hidden) { if (e.key === "Escape") closeComment(false); return; }
+    if (e.target && e.target.tagName === "TEXTAREA") return;
+    const c = current();
+    if (e.key === "ArrowLeft") goBack();
+    else if (!c) return;
+    else if (e.key >= "1" && e.key <= "4") { const o = c.options[Number(e.key) - 1]; if (o && !e.repeat) answer(o.key); }
+    else if (e.key === "ArrowRight") goOn();
+    else if (e.key === "h" && S.pic !== "wide") showPic("clean");
+    else if (e.key === "w") showPic("wide");
+  }
+
+  function wire() {
+    const on = (id, f) => $(id).addEventListener("click", f);
+    on("d-back", goBack);
+    on("d-skip", goOn);
+    on("d-marks", () => showPic("clean"));
+    on("d-wide", () => showPic("wide"));
+    on("d-clear", () => { const c = current(); if (c) { change(c, "option", null); renderAnswer(); } });
+    on("d-pic", () => openZoom());
+    on("d-zoom-close", closeZoom);
+    on("d-zoom-toggle", () => { zoomed = !zoomed; drawZoom(); });
+    on("d-zoom-marks", zoomOther);
+    on("d-comment", openComment);
+    on("d-comment-cancel", () => closeComment(false));
+    on("d-comment-save", () => closeComment(true));
+    on("d-end-back", goBack);
+    on("d-end-copy", copy);
+    on("d-end-robot", () => S.onRobot && S.onRobot());
+    window.addEventListener("resize", () => { if (!$("d-zoom").hidden) drawZoom(); });
+    document.addEventListener("keydown", onKey);
+  }
+
+  function shown() {
+    if (S.cases.length) startDb();
+    render();
+  }
+
+  return { load, shown, wire, left, set: () => S.set, onRobot: (f) => { S.onRobot = f; } };
+})();
+
+/* ====================================================================== the switch between the two parts
+ *
+ * Opens on Detector check while it has unanswered cases, unless the owner last chose Robot ID for this same set of
+ * cases on this device. Each part starts when it is first shown.
+ */
+(function () {
+  const { lsGet, lsSet } = RobotId.util;
+  const LS_MODE = "reviewPage.mode.v1";
+  const FILE_LIMIT_MS = 8000;
+  const $ = (id) => document.getElementById(id);
+  let mode = null, robotStarted = false, robotScroll = 0;
+
+  function show(m) {
+    if (m === mode) return;
+    if (mode === "robot") robotScroll = window.scrollY;
+    mode = m;
+    $("mode-wait").hidden = true;
+    for (const [name, id] of [["robot", "robot-mode"], ["detector", "detector-mode"]]) {
+      $(id).hidden = name !== m;
+      $("mode-" + name).setAttribute("aria-pressed", name === m ? "true" : "false");
+    }
+    document.documentElement.classList.toggle("in-detector", m === "detector");
+    if (m === "detector") DetectorCheck.shown();
+    else if (robotStarted) { RobotId.shown(); window.scrollTo(0, robotScroll); }
+    else { robotStarted = true; RobotId.start(); }
+  }
+
+  function choose(m) {
+    show(m);
+    lsSet(LS_MODE, JSON.stringify({ mode: m, set: DetectorCheck.set() }));
+  }
+
+  async function start() {
+    DetectorCheck.wire();
+    DetectorCheck.onRobot(() => choose("robot"));
+    $("mode-robot").addEventListener("click", () => choose("robot"));
+    $("mode-detector").addEventListener("click", () => choose("detector"));
+    const loading = DetectorCheck.load();
+    loading.then(() => { if (mode === "detector") DetectorCheck.shown(); });   // the tab was opened before the file came
+    const ok = await Promise.race([loading, new Promise((r) => setTimeout(() => r(false), FILE_LIMIT_MS))]);
+    if (mode) return;   // already chosen by a tap
+    let last = {};
+    try { last = JSON.parse(lsGet(LS_MODE) || "{}") || {}; } catch (e) { /* no choice kept */ }
+    if ((last.mode === "robot" || last.mode === "detector") && (!ok || last.set === DetectorCheck.set())) show(last.mode);
+    else show(ok && DetectorCheck.left() > 0 ? "detector" : "robot");
   }
 
   start();

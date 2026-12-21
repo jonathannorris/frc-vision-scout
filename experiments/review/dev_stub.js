@@ -2,7 +2,8 @@
  * published. To use it, serve a copy of the page whose HTML loads dev_stub.js before app.js.
  *
  * Mode from the page URL's query: ?stub=ok (default), ?stub=null (db unavailable), ?stub=slow (load takes 15 s, so
- * the page's 10 s limit fires), ?stub=fail (load rejects), ?stub=writefail (every write rejects).
+ * the page's 10 s limit fires), ?stub=fail (load rejects), ?stub=writefail (every write rejects). devStubMode("ok") in
+ * the console switches it while the page is open.
  * Documents persist in localStorage under "devStub.db" so a reload shows what was "saved". ?seed=oldmarks (once)
  * stores version "c" marks documents without the can't-tell fields, to test that they still load. ?seed=removed
  * (once) stores documents for a removed case and removed photos (see below).
@@ -10,7 +11,8 @@
 "use strict";
 
 (function () {
-  const mode = new URLSearchParams(location.search).get("stub") || "ok";
+  let mode = new URLSearchParams(location.search).get("stub") || "ok";
+  window.devStubMode = (m) => { mode = m; };   // switch while the page is open, e.g. to let a retry succeed
   const KEY = "devStub.db";
   const log = (...a) => console.log("[dev stub]", ...a);
 
@@ -91,7 +93,7 @@
           await wait(250);
           if (mode === "writefail") throw new Error("stub write refused");
           const all = readAll(); all[path] = JSON.parse(JSON.stringify(data)); writeAll(all);
-          log("set", path, data.answer_kind, data.answer_team);
+          log("set", path, data.answer_kind, data.answer_team, data.option);
         },
         async delete() {
           await wait(250);
