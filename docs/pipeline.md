@@ -226,7 +226,9 @@ match frames. Frame numbers stay video frames everywhere (the page seeks the vid
 and field holds the frame before the cut inside it (`tracks.csv` keeps six rows per video frame). `meta.json` gets
 `broadcast_stalls` (the stalls, how they were found, `cuts`) and `match_window.cuts` / `match_s`.
 `uv run python -m frc_vision_scout.stalls survey --root data/out --csv stalls.csv` lists them read only.
-`FRC_STALL_CUT=0` turns the rule off (every stage as before).
+`FRC_STALL_CUT=0` turns the rule off (every stage as before). One known gap, left as is: the batch's per-match
+detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
+match window, cut frames included; its tracking statistics leave the cuts out. These are run diagnostics, not records.
 
 ### Stitching solve (`FRC_MILP_FAST`)
 
