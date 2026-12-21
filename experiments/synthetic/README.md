@@ -2100,7 +2100,7 @@ Nothing had to be redrawn.
 
 ### Field view only against the alliance-camera tracker, drawn on the match video (20 December)
 
-The main session's experiment 81 left two complete site exports of team 610's 14 provincial-championship matches,
+The main session's experiment 81 left two complete site exports of team 610's 14 matches at provincials,
 with the same frame ranges: the tracker on the field picture only (`staged_field_only/<match>/`), and a trial build
 that also uses the two alliance camera pictures under the field plus an appearance check (`staged_looks/<match>/`;
 not installed on the site). The comparison mode got named sides so it can draw this pair: `--data` the
@@ -2177,6 +2177,67 @@ viewscompare_<match>_1080p.mp4`), md5 compared, then removed from the PC. On the
 - Every frame of every video: 8 frames in 4 videos, plus the 14 stills.
 - Which side is right. Nobody has judged it.
 - Playback on a phone or over mobile data (70 to 90 MB each).
+
+#### The two-line strip, redrawn as `_v2` (20 December evening)
+
+The owner, on the first set: "why is there so much text on the overlay's. and why does this one say 2056 when that
+robot isn't playing" ("2056" was the legend's sample label) and "cut it down to just one or two lines".
+
+- **Default panel, every comparison mode** (with or without `--side-a` / `--side-b`): a dark strip of two lines in
+  the lowest 62 rows of the field picture (`meta.field_view`), rows 478 to 540 on the provincials layout, over the
+  near barrier and the audience. Nothing is drawn over the alliance camera pictures. Line 1: the match, "A = with
+  alliance cameras · F = field view only" (or "B = bumper-number reader · V = visual matcher"), and frame, period and
+  time on the right (bold 21 px). Line 2 (20 px): robot-seconds so far and, in brackets, of the whole match: named
+  differently, A only, F only, A named F unknown, F named A unknown; with truth marks each side's wrong by truth. On
+  its right, where room is left: the active `--differences` stretches in short form (`#8 B 9098 | V 9589: Claude
+  check: visual right`), else the robots with no position on either side, cut by whole entries.
+- No key, no sample labels, no caption top left. The marks on the robots are unchanged. The overlay page's list is
+  now the key.
+- **Where, checked:** every frame of the 14 exports was run through the drawing code (71,914 frames, 380,649
+  robot-frames): no robot box and no label reaches into the strip; the lowest box on the field picture ends at row
+  359. Labels are kept off the strip.
+- **Championship layout** (score bar on top, `meta.broadcast.bar` ending `_top`): that field picture ends at the
+  near field edge, and a box reached into its lowest 62 rows in 58% of Daly qualification 81's frames. There the
+  strip goes just under the field picture (rows 700 to 762, the arch): a box reaches into it in 2.6% of frames, no
+  label. One still checked.
+- **`--legend`** draws the old full panel instead. Its sample labels are now this match's own teams (610 first when
+  it plays); a simulated match keeps 1234 and 5678.
+- Plain overlays (no `--compare`) are byte-identical before and after: two stills (qualification 53 frame 2600 with
+  `--table`, and qualification 96 frame 5178 from the alliance-camera export), `pc/overlay_plain_md5.sh`.
+
+The batch ran again as `viewscompare_v2` (same script, same settings): NAS
+`overlay_views_compare_20261220/viewscompare_v2_<match>_1080p.mp4`, bucket
+`overlay_<match>_viewscompare_v2_1080p.mp4`. The first set stays on the NAS and the bucket, listed in `VIDEOS.md`'s
+last section.
+
+**The `_v2` batch:** 22:16:59 to 22:34:13 on 20 December, 65 to 102 s a match (another session's job shared the
+PC), all exit 0, each copied to the NAS with the same md5. All 14 on the bucket: the address answered 404 before,
+and HEAD answered 200 with the file's byte length after.
+
+| Match | Frames | MB |
+|---|---|---|
+| Qualification 8 | 5,722 | 78.5 |
+| Qualification 13 | 5,721 | 73.5 |
+| Qualification 29 | 6,524 | 77.4 |
+| Qualification 41 | 6,511 | 75.1 |
+| Qualification 46 | 6,532 | 82.1 |
+| Qualification 53 | 5,719 | 72.3 |
+| Qualification 59 | 5,721 | 78.8 |
+| Qualification 67 | 5,722 | 72.6 |
+| Qualification 75 | 5,721 | 85.4 |
+| Qualification 85 | 6,535 | 81.6 |
+| Qualification 96 | 6,501 | 79.4 |
+| Playoff 4 | 5,721 | 88.1 |
+| Playoff 6 | 5,721 | 91.5 |
+| Playoff 9 | 5,721 | 88.2 |
+| **All 14** | 84,092 | 1,124.5 |
+
+**Checked by Claude:** ffprobe on all 14 (HEVC hvc1, 1920 x 1080, 30 fps; frame count equal to the source's packet
+count; duration within 0.08 s of the source; AAC sound, Opus for qualification 96). 8 frames pulled from 4 finished
+videos (qualification 13: 1500, 3900; qualification 75: 3205, 4500; qualification 96: 2690, 5178; playoff 4: 930,
+2537): each strip shows its own frame number, the strip sits at rows 478 to 540 with nothing over the camera pictures,
+and the labels and alliance-camera boxes are where the stills had them. **Not checked:** every frame of every
+video; playback on a phone; the strip on a simulated match (truth marks) and on a layout without alliance pictures.
 
 ### Bumper reader against visual matcher on simulated matches, marked by truth (18 December)
 

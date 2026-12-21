@@ -56,7 +56,8 @@ it is. It needs numpy, Pillow and ffmpeg only. Background and results are in `ex
 | `--frame-step <k>` | Every k-th video frame is an export frame. Default: as the pipeline decides (1 up to 45 fps, else round(fps / 30), so 2 for the Championship's 60 fps videos). Videos up to 45 fps are drawn exactly as before |
 | `--compare <folder>` | Comparison mode, below. `--data` is then the first export (the bumper reader's), this the second (the visual matcher's) |
 | `--differences <csv>`, `--match <id>` | With `--compare`: the stretches table of the comparison (experiment 56's `tables/differences.csv`), its rows for this match listed while active |
-| `--side-a "<letter>,<phrase>"`, `--side-b "<letter>,<phrase>"` | With `--compare`: name the two sides (`--data` first) instead of bumper (B) and visual (V): letters in the labels, phrases in the panel and a caption top left, and extra counters (below). Neither given: drawn exactly as before |
+| `--side-a "<letter>,<phrase>"`, `--side-b "<letter>,<phrase>"` | With `--compare`: name the two sides (`--data` first) instead of bumper (B) and visual (V): letters in the labels, phrases in the strip's first line, and extra counters (below) |
+| `--legend` | With `--compare`: the old full panel under the field view (key with sample labels from this match's own teams, counts, stretches) in place of the default two-line strip |
 | (name certainty, automatic) | Where the export grades each robot's name per frame (`frames.json` `tracks[slot].id_state`, all six slots: C confirmed, P probable, U unknown, - none; the Ontario championship's exports from 19 December on), every team number drawn for a robot follows it, as the main renderer does. Runs shorter than 0.5 s take a neighbour's state first (`smooth_states`, copied from `render.py`). Confirmed: filled label, as before. Probable: dark label with an alliance-colour border. Unknown: the slot (R1 ... B3) in grey, never a number. "-" or no field: as before. Applies to the box label, the launch line's number, the "no position" list and the `--table` cell ("name probable" / "name unknown" there). A key ("name: 123 confirmed, 123 probable, R1 unknown") is added top left, and labels are drawn after all boxes so no frame covers one. Exports without the field draw byte for byte as before |
 | `--no-certainty` | Ignore `id_state`: every name drawn as before (checked on 19 December: same md5 as the old script on an Ontario export) |
 | (not seen, automatic) | The whole-gap rule of 19 December. A gap is an unbroken run of `status` "c" (position estimated, no detection). A gap longer than round(1.0 s x fps) frames (31 or more at 30 fps) makes the robot "not seen" for the whole gap, from its first frame: no box, label, speed, SHOOTING/PASSING frame or trail (the trail starts afresh when it is seen again). A gap of 30 frames or fewer is drawn dashed as before. The top-left box gets a key line and lists "not seen: 610 4 s"; the `--table` cell says "not seen 4 s" in place of the launches line; the time counts from the last detected frame. A launch whose robot is not seen at its launch frame is drawn as given to no robot (dashed, no number). Needs only `status`, so it applies to every export |
@@ -114,26 +115,34 @@ also uses the two alliance camera pictures (`staged_looks/<match>/`, side A), `-
 - Labels read `A 610 | F 854`, `A only`, a light `F 854`, `A unknown | F 854`. The pairing is unchanged (per frame
   and alliance on field position, 0.75 m), so "A only" also covers one robot that the two trackers put more than
   0.75 m apart.
-- The panel's legend takes two lines (with an entry for the light F robot). Its counts line gives robot-seconds so
-  far and, in brackets, of the whole match: named differently, A only, F only, A named F unknown, F named A unknown
-  (a pair whose name is unknown on both sides is not counted). "No position" lists both sides, on the right of the
-  alliance-camera key line. Without `--differences` the stretch parts and the "Claude check" note are left out.
-- A fixed caption top left names both sides, big enough for a phone. No label is put on the panel or the caption.
-- Old outputs unchanged without the options (checked: same md5 on 4 comparison stills of experiment 56 and one plain
-  still, before and after).
+- Panel (every comparison mode, since the evening of 20 December, after the owner asked for "just one or two
+  lines"): a slim dark strip of two lines in the lowest 62 rows of the field picture (rows 478 to 540 on the
+  provincials layout: near barrier and audience, never over the alliance camera pictures; on the Championship
+  layout, score bar on top, just under the field picture instead). Line 1: match, "A = with alliance cameras · F =
+  field view only" (or B / V), frame, period, time. Line 2: robot-seconds so far and, in brackets, of the whole
+  match: named differently, A only, F only, A named F unknown, F named A unknown (a pair unknown on both sides is
+  not counted); on its right, if room is left, the active `--differences` stretch in short form, else the robots
+  with no position. No key and no sample labels on the picture: the overlay page's list is the key. No label is
+  put on the strip (none reached it in any frame of the 14 provincials matches).
+- `--legend` brings back the old full panel and its key (sample labels from this match's teams; never a team
+  that is not playing). The simulated caption (`--simulated`) is drawn either way.
+- Plain overlays (no `--compare`) are unchanged (checked: same md5 on two plain stills before and after,
+  `pc/overlay_plain_md5.sh` on the PC with `code_before/` and `code/`).
 
 On the home PC, in `~/frc-synth/overlay_views/` (`code/data_overlay.py`, `exports/looks/<match>/`,
 `exports/field_only/<match>/`, scripts copied from `pc/`), processor only, no lock folder:
 
 ```bash
-./overlay_views_stills.sh stills 2026oncmp2_qm96:5190,3900           # a few seeks each
-systemd-run --user --collect --unit=overlay-views nice -n 19 taskset -c 12-15 \
-    ~/frc-synth/overlay_views/overlay_views_batch.sh overlay_views_compare_20261220 viewscompare [match ...]
+./overlay_views_stills.sh stills 2026oncmp2_qm96:5178,3900           # a few seeks each
+systemd-run --user --collect --unit=overlay-views-v2 nice -n 19 taskset -c 12-15 \
+    ~/frc-synth/overlay_views/overlay_views_batch.sh overlay_views_compare_20261220 viewscompare_v2 [match ...]
 ```
 
-The batch skips a video already on the NAS, stops under about 4.3 GB free, writes `viewscompare_<match>_1080p.mp4`
-to `FRC Match Tracker Data/overlay_views_compare_20261220/` with an md5 check and logs to `batch.log`. On the bucket
-the name is `overlay_<match>_viewscompare_1080p.mp4`, listed in `VIDEOS.md`'s section "Field view only against the
+The batch skips a video already on the NAS, stops under about 4.3 GB free, writes `<tag>_<match>_1080p.mp4`
+to `FRC Match Tracker Data/overlay_views_compare_20261220/` with an md5 check and logs to `batch.log`. The current
+set is the two-line-strip redraw, tag `viewscompare_v2` (bucket: `overlay_<match>_viewscompare_v2_1080p.mp4`); the
+first set (`viewscompare`, full legend) stays on the NAS and the bucket, listed in `VIDEOS.md`'s last section. The
+current set is listed in `VIDEOS.md`'s section "Field view only against the
 alliance-camera tracker"; `videos_html.py` writes its table between `viewscompare:start` / `viewscompare:end` on the
 overlay page (not on the explainer page).
 

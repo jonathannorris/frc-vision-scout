@@ -6,7 +6,8 @@
 #   overlay_views_batch.sh <NAS output folder under "FRC Match Tracker Data"> <file tag> [match ...]
 # No match given: every match in exports/looks/. Priority and cores are set outside, by the caller, e.g.
 #   systemd-run --user --collect --unit=overlay-views nice -n 19 taskset -c 12-15 \
-#       ~/frc-synth/overlay_views/overlay_views_batch.sh overlay_views_compare_20261220 viewscompare
+#       ~/frc-synth/overlay_views/overlay_views_batch.sh overlay_views_compare_20261220 viewscompare_v2
+# (the redraw of 20 December evening, slim two-line strip; the first set, tag viewscompare, had the full legend)
 # Expects, in ~/frc-synth/overlay_views: code/data_overlay.py, exports/looks/<match>/ and exports/field_only/<match>/
 # (meta.json + frames.json, copied from exp81's staged_looks and staged_field_only). Log: batch.log, run_<match>.log.
 # ENCODER=, QUALITY=, PRESET=, THREADS= pass through to data_overlay.py as in overlay_compare_batch.sh.
@@ -31,7 +32,7 @@ for M in "${MATCHES[@]}"; do
   echo "$M start $(date +%T)" >> batch.log
   s=$(date +%s)
   $PY code/data_overlay.py --data "exports/looks/$M" --compare "exports/field_only/$M" \
-      --side-a "A,With alliance cameras" --side-b "F,Field view only" --launches "${ENC[@]}" \
+      --side-a "A,with alliance cameras" --side-b "F,field view only" --launches "${ENC[@]}" \
       --video "$V" --out-video "out/$f" > "run_$M.log" 2>&1
   rc=$?
   echo "$M exit $rc $(( $(date +%s) - s )) s $(tail -1 run_$M.log)" >> batch.log

@@ -16,6 +16,6 @@ for spec in "$@"; do
   if [ ! -f "$V" ]; then echo "$M no video in $VD"; continue; fi
   s=$(date +%s%N)
   nice -n 19 taskset -c 12-15 $PY code/data_overlay.py --data "exports/looks/$M" --compare "exports/field_only/$M" \
-      --side-a "A,With alliance cameras" --side-b "F,Field view only" --launches --video "$V" --stills "$FR" --out "$OUT"
+      --side-a "A,with alliance cameras" --side-b "F,field view only" --launches --video "$V" --stills "$FR" --out "$OUT"
   echo "$M: $(( ($(date +%s%N) - s) / 1000000 )) ms for $(echo "$FR" | tr ',' '\n' | wc -l) stills"
 done

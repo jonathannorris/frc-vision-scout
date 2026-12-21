@@ -30,22 +30,32 @@ Comparison mode (--compare, 18 December 2026): the same match exported twice fro
 video, once with the robots named by the bumper-number reader (--data) and once by the visual (appearance) matcher
 (--compare). One video: robots both sides name alike get the usual label; a robot they name differently gets a ring
 and a label "B <team> | V <team>" in magenta (no team on one side counts as different); robots are paired across the
-two exports per frame on field position (see Compare). A panel under the field view gives the legend, the running
-robot-seconds named differently, and the stretches of the experiment's differences.csv (--differences) active now
-with the Claude agent's judgement and note. Geometry and launch marks are the bumper export's.
+two exports per frame on field position (see Compare). Geometry and launch marks are the bumper export's.
+
+The panel (20 December evening, after the owner's "cut it down to just one or two lines"): by default a slim dark
+strip of two lines in the lowest rows of the field picture (meta.field_view; the near barrier and the audience), so
+nothing is drawn over the alliance-camera pictures (on the Championship layout, score bar on top, whose field picture
+ends at the near field edge: just under the field picture, slim_strip_box), with no key and no sample labels (draw_slim_strip). Line 1: the
+match, what the two sides are ("A = with alliance cameras · F = field view only"; "B = bumper-number reader · V =
+visual matcher" without --side-a / --side-b), and on the right frame, period and time. Line 2: the running
+robot-seconds, so far and (in brackets) of the whole match: named differently, each side's position only it has, and
+named on one side, unknown on the other, each way; with --truth-a / --truth-b each side's wrong by truth; on its right,
+where room is left, the --differences stretches active now in short form ("#3 B 610 | V 854: Claude check: B right"),
+else the robots with no position on either side, cut to fit. No label is put on the strip. The marks on the robots
+are the same either way. --legend draws the full panel as before under the field view instead (the legend with
+sample labels, now taken from this match's own teams, the counts, the stretches with the Claude agent's judgement
+and note); the simulated caption top left (--simulated) is drawn in both.
 
 Named sides (--side-a, --side-b, with --compare; 20 December 2026): any two exports of one match, each side given as
 "<letter>,<phrase>", e.g. --data the tracker with the alliance cameras (--side-a "A,With alliance cameras") and
 --compare the field-view-only tracker (--side-b "F,Field view only"). Every B / V in the drawing becomes the letters
-("A 610 | F 1114", "A only", the light "F 1114", "A unknown | F 854", truth marks); the panel's header and legend name
-the sides with the phrases (the legend takes a second line, with its own entry for the light robot only the --compare
-side has), its counts line adds each side's robot-seconds with a position only it has (Compare.only_seconds, so far
-and of the whole match) next to the robot-seconds named differently, and those of pairs named on one side and
-unknown on the other, each way (Compare.half_seconds; both unknown: not counted); the "no position" list covers both
-sides ("no position · A: 610 (not seen 2 s) · F: ...") on the right of the last key line, and without --differences the stretches' parts
-and the "Claude check" note are left out. A fixed caption top left (left of the Ontario title bar) names the two sides
-in a size readable on a phone. No label is put on the panel or the caption (labels of robots seen only in an alliance
-camera stay under the panel). Without the two options everything is drawn exactly as before.
+("A 610 | F 1114", "A only", the light "F 1114", "A unknown | F 854", truth marks) and the strip's first line names
+the sides with the phrases. The counts of each side's robot-seconds with a position only it has (Compare.only_seconds)
+and of pairs named on one side and unknown on the other (Compare.half_seconds; both unknown: not counted) are on the
+strip's second line. With --legend, the full panel's header and legend name the sides (the legend takes a second
+line, with its own entry for the light robot only the --compare side has), the "no position" list covers both sides
+on the right of the last key line, without --differences the stretches' parts and the "Claude check" note are left
+out, and no label is put on the panel (labels of robots seen only in an alliance camera stay under it).
 
 Truth marks (--truth-a, --truth-b, with --compare; 18 December 2026): for simulated matches, where who each robot really
 is is known. Each is a per-frame table of one side (experiment 64's <job>__<side>.csv.gz: frame, track_id, team,
@@ -53,7 +63,7 @@ right, truth_team, x_m, y_m), keyed by that side's export slots; it is checked a
 and field position) and the run stops if they do not agree. Each robot's label then carries a mark per side: a green
 tick where the name is right by truth, a red cross where wrong (with the true number when neither side is right), a
 grey "?" where the track is on no truth robot. One tick where both sides name it the same and agree on right or wrong.
-A line in the panel gives each side's robot-seconds wrong by truth so far. --simulated <name> adds a fixed caption
+The strip's second line (or a line in the --legend panel) gives each side's robot-seconds wrong by truth so far. --simulated <name> adds a fixed caption
 saying the match is simulated (a robot wearing N is not the real team N). Without these options nothing changes.
 
 --frame-step (default: as the pipeline decides, 2 for 60 fps videos) takes every k-th frame of the video, as the
@@ -61,7 +71,7 @@ pipeline did, so the Championship's 60 fps videos line up; videos up to 45 fps a
 
 Name certainty (19 December 2026): where the export grades how sure each robot's name is per frame (frames.json
 tracks[slot].id_state, one character a frame like status: C confirmed, P probable, U unknown, - none; experiment
-71's identity_certainty, so far the 2026 Ontario championship's exports), every place a robot's team number is drawn
+71's identity_certainty, so far the 2026 Ontario provincials' exports), every place a robot's team number is drawn
 follows it, as the main renderer (src/frc_vision_scout/render.py) does. States are smoothed for display first: a run
 shorter than 0.5 s takes a neighbour's state (smooth_states, copied from render.py). Confirmed: the filled label with
 the team number, as before. Probable: an outlined label (dark, alliance-colour border) with the team number. Unknown:
@@ -96,7 +106,7 @@ the ball. Trails leave out "v" points (no segment to or from one). The --table c
 with "alliance cam" on its right. In comparison mode the same for whichever export's geometry is drawn, and "v" frames
 are field positions like any other for the pairing. A key line is added top left; no label is put on that (taller)
 box, and labels may also go to the side of the spots above and below a box (place_label, as in comparison mode). A
-line is added to the comparison panel. Estimated frames next to "v" frames stay dashed boxes at the robot's
+line is added to the --legend comparison panel. Estimated frames next to "v" frames stay dashed boxes at the robot's
 spot on the field picture. Where pos_view or pos_vbox is out of step with pos_state, the "v" frames still count as
 seen but are drawn as estimated (dashed, at the field spot), with no camera box. Exports without pos_state, or
 --no-views, are drawn exactly as before.
@@ -111,7 +121,8 @@ Needs only numpy and Pillow, and ffmpeg for video, so it runs on a rented machin
   data_overlay.py --data <bumper export> --compare <visual export> --differences differences.csv --launches \
       --video <match.mp4> --out-video compare.mp4                  (or --stills 2600,3250 --out <folder>: JPEG)
   data_overlay.py --data <export with alliance cameras> --compare <field-only export> --launches \
-      --side-a "A,With alliance cameras" --side-b "F,Field view only" --video <match.mp4> --out-video compare.mp4
+      --side-a "A,with alliance cameras" --side-b "F,field view only" --video <match.mp4> --out-video compare.mp4
+  data_overlay.py ... --compare <export> --legend      (the full panel with the key under the field view, as before)
 
 Whole videos are not for the Mac (it must not decode whole matches): stills there, the video elsewhere.
 
@@ -824,6 +835,7 @@ class Compare:
     # with --side-a / --side-b: ((letter, phrase) of the --data side, (letter, phrase) of the --compare side); None
     # draws the words of the bumper-against-visual comparison exactly as before
     sides = None
+    legend = False                       # with --legend: the full panel under the field view in place of the slim strip
 
     @property
     def la(self) -> str:                 # the letters in the labels: B and V unless --side-a / --side-b name the sides
@@ -832,6 +844,23 @@ class Compare:
     @property
     def lb(self) -> str:
         return self.sides[1][0] if self.sides else "V"
+
+    @property
+    def phrases(self) -> tuple:          # what the two sides are, in words
+        return (self.sides[0][1], self.sides[1][1]) if self.sides else ("bumper-number reader", "visual matcher")
+
+    def samples(self) -> tuple:
+        """Two team numbers for the --legend panel's sample labels: this match's own teams (610 first if it plays),
+        never a team that is not in the match; 1234 and 5678 on a simulated match (no real team's number)."""
+        if self.simulated:
+            return "1234", "5678"
+        teams = []
+        for r in list(self.b.robots.values()) + list(self.v.robots.values()):
+            t = team_name(r["team"])
+            if t != "unnamed" and t not in teams:
+                teams.append(t)
+        teams.sort(key=lambda t: t != "610")
+        return (teams[0], teams[1]) if len(teams) > 1 else ("1234", "5678")
 
     def __init__(self, b: Match, v: Match, diffs: Path | None, match_id: str, fps: float):
         self.b, self.v, self.fps = b, v, fps
@@ -1069,9 +1098,11 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
     items.sort(key=lambda q: q[0]["v"])
     placed, labels = [], []
     la, lb = C.la, C.lb                           # the sides' letters: B and V unless --side-a / --side-b
-    if C.sides:                                   # sides named: no label on the panel (it would be drawn over) or on
-        px0, py0, pw, ph = compare_panel_geom(C, frame)[:4]          # the caption; labels of robots seen only in an
-        placed += [(px0, py0, px0 + pw, py0 + ph + 10), sides_caption_box(d, C, F)]   # alliance camera go under it
+    if not C.legend:                              # no label on the strip at the bottom of the field picture
+        placed.append(slim_strip_box(C))
+    elif C.sides:                                 # --legend, sides named: no label on the panel (it would be drawn
+        px0, py0, pw, ph = compare_panel_geom(C, frame)[:4]          # over); labels of robots seen only in an
+        placed.append((px0, py0, px0 + pw, py0 + ph + 10))          # alliance camera go under it
     fv = b.meta.get("field_view") or [0, 0, W, 540]
     floor = int(fv[3]) + 6 - 3 if C.simulated else H - 2      # simulated mode: no label under the panel's top edge
     # simulated mode, a layout with the score bar above the field window (the 2026 Championship's): no label over the
@@ -1164,7 +1195,10 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
             chip(d, (x, by), KWORD[act_kind], F["small"], KCOL[act_kind] + (245,), ink=(0, 0, 0), pad=(6, 5))
             x += d.textlength(KWORD[act_kind], font=F["small"]) + 14
         draw_marks(d, x, by, marks, F["small"])
-    draw_compare_panel(d, C, frame, F)
+    if C.legend:
+        draw_compare_panel(d, C, frame, F)
+    else:
+        draw_slim_strip(d, C, frame, F)
     # simulated: a fixed caption top left, over the crowd: left of the Ontario title bar (x 398 on); in the 2026
     # Championship layout above its top bar's fuel counter (row 68 on) and left of its middle part (x 450 on)
     if C.simulated:
@@ -1172,8 +1206,6 @@ def draw_compare(img: Image.Image, C: Compare, frame: int, F: dict, launches: bo
         d.text((14, 9), f"SIMULATED MATCH · {C.simulated}", font=F["cell_b"], fill=(255, 221, 0, 255))
         d.text((14, 32), "rendered robots: a robot wearing number N", font=F["fine"], fill=(215, 220, 228, 255))
         d.text((14, 46), "is not the real team N", font=F["fine"], fill=(215, 220, 228, 255))
-    if C.sides:                                   # the two sides named: a fixed caption top left, readable on a phone
-        draw_sides_caption(d, C, F)
 
 
 def fit_text(d, text: str, f, width: float) -> str:
@@ -1184,43 +1216,96 @@ def fit_text(d, text: str, f, width: float) -> str:
     return text.rstrip() + "…"
 
 
-SIDES_CAPTION_W = 386                # the sides' caption, top left: x 6 to at most 392, left of the Ontario title bar
-_caption_fonts: dict = {}
+SLIM_H = 62          # the slim strip: two lines (bold 21, regular 20) in the lowest rows of the field picture
 
 
-def sides_caption_font(d, C: Compare):
-    """The largest bold size (26 down to 16) at which both caption lines, a letter chip and its side's phrase, fit."""
-    key = tuple(C.sides)
-    if key not in _caption_fonts:
-        for size in (26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16):
-            f = font(size)
-            if max(d.textlength(lt, font=f) + 12 + 8 + d.textlength(ph, font=f) for lt, ph in C.sides) \
-                    <= SIDES_CAPTION_W - 20:
+def slim_strip_box(C: Compare) -> tuple:
+    """The slim strip's box, the whole width of the field picture (meta.field_view). Ontario layout (and any layout
+    without the score bar on top): the picture's lowest SLIM_H rows, the near barrier and the audience, so nothing goes
+    over the alliance-camera pictures under it (no robot box reached there in any frame of the 14 provincials matches).
+    The Championship layout (meta.broadcast.bar ending "_top"): that field picture ends at the near field edge, where
+    robots drive (a box reached into its lowest rows in 58 % of 2026dal_qm81's frames), so the strip goes just under it
+    (the arch between the field and the pictures below), or inside its bottom if the frame has no room there."""
+    fv = C.b.meta.get("field_view") or [0, 0, W, 540]
+    x0, x1, y1 = int(fv[0]), int(fv[2]), int(fv[3])
+    if str((C.b.meta.get("broadcast") or {}).get("bar", "")).endswith("_top") and y1 + SLIM_H <= H:
+        return (x0, y1, x1, y1 + SLIM_H)
+    return (x0, y1 - SLIM_H, x1, y1)
+
+
+def draw_slim_strip(d, C: Compare, frame: int, F: dict) -> None:
+    """The comparison's default panel: two lines on a dark translucent strip (slim_strip_box), no key, no sample labels.
+    Line 1: the match and what the two sides are, and on the right frame, period and time. Line 2: the running
+    robot-seconds (so far, whole match in brackets): named differently, each side's position only it has, and (where an
+    export grades its names) named on one side, unknown on the other, each way; with --truth-a / --truth-b each side's
+    wrong by truth. On its right, if room is left: the --differences stretches active now in short form, else the
+    robots with no position on either side, cut to fit."""
+    b, v = C.b, C.v
+    x0, y0, x1, y1 = slim_strip_box(C)
+    d.rectangle((x0, y0, x1, y1), fill=(12, 14, 18, 205))
+    la, lb = C.la, C.lb
+    pa, pb = C.phrases
+    x, xr = x0 + 10, x1 - 10
+    head = f"SIMULATED {C.simulated} (run as {b.id})" if C.simulated else b.id
+    t = (frame - b.ev.get("match_start", 0)) / C.fps
+    right = f"frame {frame} · {b.period(frame)}" + (f" · {t:.1f} s" if 0 <= t else "")
+    rw = d.textlength(right, font=F["slim"])
+    d.text((xr, y0 + 6), right, font=F["slim"], fill=(215, 220, 228, 255), anchor="ra")
+    d.text((x, y0 + 4), fit_text(d, f"{head} · {la} = {pa} · {lb} = {pb}", F["slim_b"], xr - x - rw - 24),
+           font=F["slim_b"], fill=(255, 255, 255, 255))
+    (oa, ob), (ta_, tb_) = C.only_seconds(frame), C.only_seconds(C.hi)
+    line = (f"so far (whole match), robot-s: named differently {C.diff_seconds(frame):.1f} ({C.diff_seconds(C.hi):.1f})"
+            f" · {la} only {oa:.1f} ({ta_:.1f}) · {lb} only {ob:.1f} ({tb_:.1f})")
+    if b.names or v.names:
+        (ha, hb), (tha, thb) = C.half_seconds(frame), C.half_seconds(C.hi)
+        line += f" · {la} named, {lb} unknown {ha:.1f} ({tha:.1f}) · {lb} named, {la} unknown {hb:.1f} ({thb:.1f})"
+    if C.truth:
+        ta, tv = C.truth
+        line += (f" · wrong by truth {la} {ta.wrong_s(frame):.1f} ({ta.wrong_s(C.hi):.1f})"
+                 f" · {lb} {tv.wrong_s(frame):.1f} ({tv.wrong_s(C.hi):.1f})")
+    y = y0 + 32
+    line = fit_text(d, line, F["slim"], xr - x)
+    d.text((x, y), line, font=F["slim"], fill=(255, 255, 255, 255))
+    room = xr - x - d.textlength(line, font=F["slim"]) - 30
+    if room < 120:
+        return
+    act = C.active(frame)
+    if act:                                       # the listed stretches active now, short
+        parts = []
+        for s in act:
+            word = JUDGED.get(s["judged"])
+            if C.sides and s["judged"] in ("bumper", "visual"):
+                word = f"{la if s['judged'] == 'bumper' else lb} right"
+            jt = ("by truth: " + (TRUTH_WORD.get(s["judged"], "") or "unknown")) if C.truth else \
+                ("Claude check: " + (word or "not judged"))
+            parts.append(f"#{s['k']} {la} {s['bt']} | {lb} {s['vt']}: {jt}")
+        d.text((xr, y + 2), fit_text(d, " · ".join(parts), F["fine_slim"], room), font=F["fine_slim"],
+               fill=WARN + (255,), anchor="ra")
+        return
+    sides = []                                    # each side's robots with no position now: (name, seconds unseen)
+    for w, mm in ((la, b), (lb, v)):
+        ls = [(mm.label(s, frame)[0], None) for s in mm.robots if mm.track(s, frame) is None] \
+            if mm.f0 <= frame < mm.f0 + Compare._len(mm) else []
+        ls += [(mm.label(s, frame)[0], mm.coasting(s, frame) / mm.fps) for s in mm.robots
+               if mm.track(s, frame) is not None and mm.unseen(s, frame)]
+        if ls:
+            sides.append((w, ls))
+    if not sides:
+        return
+    # whole entries only: with the time unseen if it all fits, else the names, else as many names as fit and "…"
+    full = "no position · " + " · ".join(f"{w}: " + ", ".join(n + ("" if u is None else f" (not seen {u:.0f} s)")
+                                                              for n, u in ls) for w, ls in sides)
+    text = full if d.textlength(full, font=F["fine_slim"]) <= room else None
+    if text is None:
+        names = [f"{w}: {n}" if k == 0 else n for w, ls in sides for k, (n, _) in enumerate(ls)]
+        for j in range(len(names), 0, -1):
+            t2 = "no position · " + ", ".join(names[:j]).replace(", " + lb + ":", " · " + lb + ":") + \
+                ("" if j == len(names) else " …")
+            if d.textlength(t2, font=F["fine_slim"]) <= room:
+                text = t2
                 break
-        _caption_fonts[key] = f
-    return _caption_fonts[key]
-
-
-def sides_caption_box(d, C: Compare, F: dict) -> tuple:
-    """Where the caption naming the two sides goes (with --side-a / --side-b): top left over the crowd, under the
-    simulated caption if there is one."""
-    f = sides_caption_font(d, C)
-    w = max(d.textlength(lt, font=f) + 12 + 8 + d.textlength(ph, font=f) for lt, ph in C.sides) + 20
-    y0 = 66 if C.simulated else 6
-    return (6, y0, 6 + w, y0 + 2 * (f.size + 10) + 10)
-
-
-def draw_sides_caption(d, C: Compare, F: dict) -> None:
-    """A fixed caption, big enough for a phone: each side's letter in a white chip and its phrase (first the --data
-    side, then the --compare side)."""
-    f = sides_caption_font(d, C)
-    x0, y0, x1, y1 = sides_caption_box(d, C, F)
-    d.rectangle((x0, y0, x1, y1), fill=(12, 14, 18, 215))
-    y = y0 + 5
-    for (lt, ph), ink in zip(C.sides, ((255, 255, 255), (215, 220, 228))):
-        _, cy0, ex, cy1 = chip(d, (x0 + 8, y + f.size + 8), lt, f, (255, 255, 255, 240), ink=(0, 0, 0), pad=(6, 4))
-        d.text((ex + 8, cy0 + 4 - 1), ph, font=f, fill=ink + (255,))
-        y += f.size + 10
+    if text:
+        d.text((xr, y + 2), text, font=F["fine_slim"], fill=(255, 221, 0, 255), anchor="ra")
 
 
 def compare_panel_geom(C: Compare, frame: int) -> tuple:
@@ -1240,8 +1325,8 @@ def compare_panel_geom(C: Compare, frame: int) -> tuple:
 
 def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
     """Just under the field view, across the frame: what this is, the legend, the running counts, and the listed
-    stretches active now in two columns. It covers only the top of the views below the field (roof at the provincial
-    championship, wall and crowd at the Championship), not the field. With --side-a / --side-b the words name the two
+    stretches active now in two columns (--legend only; the default is draw_slim_strip). It covers only the top of the
+    views below the field (roof at provincials, wall and crowd at the Championship), not the field. With --side-a / --side-b the words name the two
     sides as given, the legend takes two lines (the robot only the --compare side has gets its own entry), the counts
     add each side's robot-seconds with a position only it has, and the stretches' parts are left out without a table."""
     b = C.b
@@ -1265,7 +1350,7 @@ def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
     y += 26
     # legend: what each label means
     lx = x
-    n1, n2 = ("1234", "5678") if C.simulated else ("610", "2056")     # no real team's number on a simulated match
+    n1, n2 = C.samples()                         # this match's own teams; 1234, 5678 on a simulated match
     if named:
         legend = (((n1, COL["red"] + (225,), (255, 255, 255), "both trackers give it the same name", F["small"]),
                    (f"{la} {n1} | {lb} {n2}", WARN + (240,), (0, 0, 0), "magenta ring: the two trackers name this "
@@ -1293,7 +1378,7 @@ def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
     free = None
     if graded:
         sides = " and ".join(w for w, mm in ((la, b), (lb, C.v)) if mm.names)
-        ex = name_key(d, x, y + 2, F, "1234" if C.simulated else "610")
+        ex = name_key(d, x, y + 2, F, n1)
         gt = f"(names graded on side {sides}) · \"unknown\": a side's name unknown here, not counted as named differently"
         d.text((ex + 6, y + 2), gt, font=F["fine"], fill=(160, 168, 180, 255))
         free = (y, ex + 6 + d.textlength(gt, font=F["fine"]))     # sides named: the "no position" list goes on the
@@ -1388,7 +1473,7 @@ def draw_compare_panel(d, C: Compare, frame: int, F: dict) -> None:
 
 def fonts() -> dict:
     return dict(label=font(20), small=font(16), tiny=font(14), team=font(30), cell=font(17, False), fine=font(14, False),
-                cell_b=font(17), key=font(13, False))
+                cell_b=font(17), key=font(13, False), slim_b=font(21), slim=font(20, False), fine_slim=font(18, False))
 
 
 def main():
@@ -1416,11 +1501,14 @@ def main():
     ap.add_argument("--simulated", default="", help="with --compare: the simulated job's name; a fixed caption says the "
                     "match is simulated")
     ap.add_argument("--side-a", default="", help="with --compare: \"<letter>,<phrase>\" naming the --data side (e.g. "
-                    "\"A,With alliance cameras\"): the letter in the labels (\"A 610 | F 1114\", \"A only\"), the phrase in "
-                    "the panel and a caption; the panel also counts each side's robot-seconds with a position only it "
+                    "\"A,with alliance cameras\"): the letter in the labels (\"A 610 | F 1114\", \"A only\"), the phrase in "
+                    "the panel's first line; the panel also counts each side's robot-seconds with a position only it "
                     "has. Neither given: the bumper (B) and visual (V) words, as before")
     ap.add_argument("--side-b", default="", help="with --compare: \"<letter>,<phrase>\" naming the --compare side (e.g. "
-                    "\"F,Field view only\")")
+                    "\"F,field view only\")")
+    ap.add_argument("--legend", action="store_true", help="with --compare: the full panel under the field view (key to "
+                    "the labels with sample labels from this match's teams, counts, stretches), as before 20 December "
+                    "evening, in place of the two-line strip at the bottom of the field picture")
     ap.add_argument("--draw-unseen", action="store_true", help="draw a robot at its estimated spot however long it has "
                     "gone unseen (as before 19 December), instead of leaving it out of gaps longer than a second")
     ap.add_argument("--no-certainty", action="store_true", help="draw every name as before even where the export grades "
@@ -1471,6 +1559,7 @@ def main():
             print(f"truth: wrong by truth {C.truth[0].wrong_s(C.hi):.1f} robot-s (--data side), "
                   f"{C.truth[1].wrong_s(C.hi):.1f} robot-s (--compare side)", flush=True)
         C.simulated = a.simulated
+        C.legend = a.legend
         if a.side_a or a.side_b:                           # the two sides named: their words instead of B and V
             def side(arg, default):
                 letter, _, phrase = (arg or default).partition(",")
@@ -1485,8 +1574,8 @@ def main():
                   f"position on one side only: {oa:.1f} robot-s {C.sides[0][0]}, {ob:.1f} robot-s {C.sides[1][0]}; "
                   f"named on one side, unknown on the other: {ha:.1f} robot-s {C.sides[0][0]} named, {hb:.1f} robot-s "
                   f"{C.sides[1][0]} named", flush=True)
-    elif a.truth_a or a.truth_b or a.simulated or a.side_a or a.side_b:
-        raise SystemExit("--truth-a, --truth-b, --simulated, --side-a and --side-b need --compare")
+    elif a.truth_a or a.truth_b or a.simulated or a.side_a or a.side_b or a.legend:
+        raise SystemExit("--truth-a, --truth-b, --simulated, --side-a, --side-b and --legend need --compare")
     paint = (lambda img, f: draw_compare(img, C, f, F, a.launches)) if C else \
         (lambda img, f: draw(img, m, f, F, a.launches, a.table))
     if a.stills:
