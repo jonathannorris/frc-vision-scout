@@ -10,6 +10,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<nav class="mode-switch" id="mode-switch" aria-label="What to review">
+  <button type="button" id="mode-robot" aria-pressed="false">Robot ID</button>
+  <button type="button" id="mode-detector" aria-pressed="false">Detector check</button>
+</nav>
+<p class="mode-wait" id="mode-wait">Loading…</p>
+
+<div id="robot-mode" hidden>
 <div class="wrap" id="wrap">
   <header class="topbar" id="topbar">
     <div class="topbar-row">
@@ -125,6 +132,78 @@
   </div>
 
   <p class="load-error" id="load-error" hidden></p>
+</div>
+</div>
+
+<div class="det" id="detector-mode" hidden>
+  <header class="det-top">
+    <div class="det-line">
+      <h1 id="d-where"></h1>
+      <span class="det-progress" id="d-progress" aria-live="polite"></span>
+    </div>
+    <div class="progress-bar" aria-hidden="true"><div class="progress-fill" id="d-fill"></div></div>
+    <div class="det-store" id="d-store">
+      <span class="det-clock" id="d-clock"></span>
+      <span id="d-store-text" aria-live="polite"></span>
+      <button type="button" class="btn btn-small" id="d-store-btn" hidden></button>
+    </div>
+  </header>
+
+  <main class="det-case" id="d-case" hidden>
+    <div class="det-pic">
+      <button type="button" class="det-pic-btn" id="d-pic" aria-label="Zoom the picture"></button>
+      <p class="det-pic-msg" id="d-pic-msg" aria-live="polite" hidden></p>
+    </div>
+    <div class="det-panel">
+      <div class="det-ask">
+        <h2 id="d-question" tabindex="-1"></h2>
+        <button type="button" class="btn btn-small" id="d-clear" hidden>Clear</button>
+      </div>
+      <div class="det-refs" id="d-refs" hidden></div>
+      <div class="det-options" id="d-options" role="group" aria-labelledby="d-question"></div>
+      <div class="det-tools">
+        <button type="button" class="btn" id="d-back">Back</button>
+        <button type="button" class="btn" id="d-marks">Hide marks</button>
+        <button type="button" class="btn" id="d-wide">Wide view</button>
+        <button type="button" class="btn btn-comment" id="d-comment">Comment<span class="dot" aria-hidden="true"></span></button>
+        <button type="button" class="btn" id="d-skip">Skip</button>
+      </div>
+    </div>
+  </main>
+
+  <main class="det-end" id="d-end" hidden>
+    <h2 id="d-end-title" tabindex="-1"></h2>
+    <p id="d-end-text"></p>
+    <div class="det-end-buttons">
+      <button type="button" class="btn" id="d-end-back">Go back</button>
+      <button type="button" class="btn" id="d-end-copy">Copy answers</button>
+      <button type="button" class="btn" id="d-end-robot">Robot ID</button>
+    </div>
+    <p class="copy-status" id="d-copy-status" aria-live="polite"></p>
+    <textarea id="d-copy-fallback" class="copy-fallback" readonly hidden aria-label="Your answers as text"></textarea>
+  </main>
+
+  <div class="zoom" id="d-zoom" hidden role="dialog" aria-modal="true" aria-label="Zoomed picture">
+    <div class="zoom-bar det-zoom-bar">
+      <span class="det-zoom-caption" id="d-zoom-caption"></span>
+      <button type="button" class="btn btn-small" id="d-zoom-marks">Hide marks</button>
+      <button type="button" class="btn btn-small" id="d-zoom-toggle">Zoom in</button>
+      <button type="button" class="btn btn-small" id="d-zoom-close">Close</button>
+    </div>
+    <div class="zoom-scroll" id="d-zoom-scroll"><div class="zoom-stage det-zoom-stage" id="d-zoom-stage"></div></div>
+  </div>
+
+  <div class="sheet" id="d-sheet" hidden>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="d-sheet-title">
+      <h2 id="d-sheet-title">Comment</h2>
+      <textarea id="d-comment-input" maxlength="1000" rows="4" aria-labelledby="d-sheet-title"></textarea>
+      <div class="sheet-foot">
+        <span class="comment-count"></span>
+        <button type="button" class="btn" id="d-comment-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="d-comment-save">Save</button>
+      </div>
+    </div>
+  </div>
 </div>
 <script src="app.js"></script>
 </body>

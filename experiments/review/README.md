@@ -9,6 +9,7 @@ experiment 56 where the bumper reader and the visual matcher name the same robot
 |---|---|
 | `index.html`, `style.css`, `app.js` | The page: plain HTML, CSS and JavaScript, no build step, no outside files. |
 | `build_pack.py` | Builds the data pack beside the page: `cases.json`, `teams.json`, `cases/<case id>.jpg`, `teams/<team>.jpg`. |
+| `detector_cases.json`, `detector_teams.json`, `detector/` | The Detector check pack; only in the publishable folder, see "Detector check". |
 | `check_pack.mjs` | Checks a built pack with node: ids, order, sheets, cell geometry, publishing limits. |
 | `dev_stub.js` | A fake db for local tests only. `index.html` does not load it and it is never published. |
 
@@ -168,9 +169,43 @@ f4_set_aside.py` takes such cases out of the queue without a rebuild:
   on a set-aside case moves on to `resume_id`.
 - No database document was written, changed or deleted.
 
+## Detector check (experiment 88, 21 Dec 2026)
+
+A second set of cases on the same page, behind the switch at the top: one picture, one question, two to four big buttons.
+It shares nothing with the Robot ID part but helpers: own case file, own collection, own device copies. Robot ID starts
+only when it is first shown.
+
+- **Which part opens:** Detector check while it has unanswered cases, else Robot ID. Tapping the switch is remembered on
+  the device (`reviewPage.mode.v1`) for that set of cases; a new set starts from the rule again. Without a readable
+  case file the page opens on Robot ID.
+- **Case file:** `detector_cases.json`, `{set, title, cases: [{id, kind: box|place|name, match, match_label, t, clock,
+  question, options: [{key, label}], img, wide, clean}]}`. At most 60 cases, 2 to 4 options. Every field is checked:
+  picture paths must match `detector/[a-z0-9_]+\.jpg`, keys and ids `[A-Za-z0-9_-]+`; a case that fails is left out and
+  the page says how many were. Unknown fields are ignored. `t` is not shown.
+- **Reference photos:** `detector_teams.json`, `{set, teams: {"<team>": {"<event>": [up to 3 pictures]}}}`, each a `data:` picture (or a path; a version of the page may hold at most 512 files), shown for the
+  numbers among a `name` case's option keys and in a `place` case's question; the case's event picks the list. The
+  photos come from the site's photo library (status approved, rule number_visible). **A Claude agent approved them, not
+  the owner or any other person**; the enlarged view says "Claude-checked". A team without photos shows
+  "no photo".
+- **Nothing on the page, in the files or in the documents may say where a box came from.** The answer key stays out.
+
+Saving, one document per case, `detector_marks/<set>_<case id>`:
+
+    { set, case_id, kind, match, option: <option key or null>, comment, answered_at: <ISO time of the tap or null>,
+      updated_at: <ISO time of the last change>, page_version }
+
+- Written only when the owner taps an option, taps "Clear" or saves a comment. `option: null` means not answered (cleared,
+  or only a comment so far). Nothing is ever deleted. The set is in the document name, so a later set that reuses case
+  ids cannot overwrite this one.
+- Loading, the 10 s limit, device copies (`detectorCheck.marks.v1.<set>`), "Not saved" with "Try again", and "only on
+  this device" with "Save" follow the Robot ID part. The newer of the device copy and the document wins. Changes made
+  before the database was read are written once it is; a comment made then keeps an answer already stored.
+- Database rule: none is needed when the page declares `db` without `rules` (the owner may read and write every path).
+  If the declaration has rules, add `{path: "detector_marks", read: "owner", write: "owner"}`.
+
 ## Testing locally
 
 Serve the site folder (`python3 -m http.server`) and open `index.html` (no db: device-only mode). To test saving,
 serve a copy of the page whose HTML loads `dev_stub.js` before `app.js`; `?stub=null|slow|fail|writefail` switch the
-stub's behaviour, and `&seed=oldmarks` (one load only) stores version "c" marks documents to check that they still load;
+stub's behaviour (`devStubMode("ok")` in the console switches it on an open page), and `&seed=oldmarks` (one load only) stores version "c" marks documents to check that they still load;
 `&seed=removed` (one load only) stores documents for a removed case and for removed photos of a kept case.
