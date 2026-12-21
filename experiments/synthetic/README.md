@@ -1614,10 +1614,10 @@ RTX 4090 each from 22:30 on 20 December to about 07:45 on 21 December, four matc
 | `2026onwin_qm61` | Windsor | 4,688 | 156–427 | 158–496 (at the broadcast's cut, 9 s left) |
 | `2026onbar_qm46` | Georgian | 4,937 | 405–144 | 381–133 |
 | `2026onwel_qm7` | Niagara | 4,944 | 215–280 | 218–276 |
-| `2026oncmp1_qm60` | Ontario provincials, Science division | 4,922 | 300–599 | 286–671 |
-| `2026oncmp_f1m1` | Ontario provincials, Final 1 | 4,923 | 553–562 | 645–609 (winner reversed) |
-| `2026dal_qm45` | Houston, Daly division | 4,984 | 377–275 | 387–280 |
-| `2026cmptx_sf5m1` | Houston, Einstein semifinal 5 | 4,989 | 633–602 fuel | 672–589 at the last live display |
+| `2026oncmp1_qm60` | Ontario provincials, Science division | 4,922 | 305–599 | 286–671 |
+| `2026oncmp_f1m1` | Ontario provincials, Final 1 | 4,923 | 553–572 | 645–609 (winner reversed) |
+| `2026dal_qm45` | Houston, Daly division | 4,984 | 382–290 | 387–280 |
+| `2026cmptx_sf5m1` | Houston, Einstein semifinal 5 | 4,989 | 643–607 | 672–589 at the last live display |
 
 Red first. Card time 54 to 94 minutes a match. The packages (one zip a match: `broadcast.mp4`, the clean field
 picture `frames.mp4`, `truth.json`, `positions_truth.json`, `scoring_truth.json`, robot masks for every frame of
