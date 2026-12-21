@@ -218,7 +218,9 @@ Some broadcasts freeze inside a match and then play on from a moment a few secon
 match; also matches of oncmp1, oncmp2, onham, onsca, onwel and onwin). Others freeze and resume where they stopped.
 Those frames are not match time. `stalls.py` finds them from the score bar's clock (it goes up again, or holds one
 value too long and then counts on) and the field camera's detections (a frozen picture gives the same boxes frame
-after frame), and cuts `[s, e)`: frame `s - 1` and frame `e` show consecutive moments of the match. In every stage
+after frame), and cuts `[s, e)`: frame `s - 1` and frame `e` show consecutive moments of the match. When the picture
+still moves a little after the clock has stopped (it stutters before it stands still), the cut starts where the
+replayed clock shows the live clock would have ticked on, not where the picture stood still. In every stage
 the cut frames are left out of match time: the tracker links, stitches and smooths on match frames (the frames on
 either side of a cut are consecutive), launches in a cut are dropped, fuel runs on match frames, and robot distance,
 speeds, zone seconds, seen shares, identity seconds, shooting seconds, period lengths and hub-active shares count only
@@ -226,7 +228,9 @@ match frames. Frame numbers stay video frames everywhere (the page seeks the vid
 and field holds the frame before the cut inside it (`tracks.csv` keeps six rows per video frame). `meta.json` gets
 `broadcast_stalls` (the stalls, how they were found, `cuts`) and `match_window.cuts` / `match_s`.
 `uv run python -m frc_vision_scout.stalls survey --root data/out --csv stalls.csv` lists them read only.
-`FRC_STALL_CUT=0` turns the rule off (every stage as before).
+`FRC_STALL_CUT=0` turns the rule off (every stage as before). One known gap, left as is: the batch's per-match
+detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
+match window, cut frames included; its tracking statistics leave the cuts out. These are run diagnostics, not records.
 
 ### Stitching solve (`FRC_MILP_FAST`)
 

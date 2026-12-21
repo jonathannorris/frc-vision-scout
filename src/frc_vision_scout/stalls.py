@@ -22,7 +22,11 @@ MIN_RUN_F frames are misreads. Two kinds of stall are cut:
      of each other. The frozen picture is found in the field camera's detections (detections.csv; the same image
      gives the same boxes): the freeze starts at s, the first frame of the run of frames up to r - 1 whose boxes did
      not move from the frame before (STATIC_SHARE of the boxes within STATIC_PX; single re-encoded frames allowed),
-     with s >= the first frame of V and s >= r - o. o is refined to the offset in o +- REFINE_F at which the replayed
+     with s >= the first frame of V and s >= r - o. The live clock had left V by t - o, where t is the replay's tick
+     to V - 1: when the unmoved picture starts more than HOLD_SLACK_S after that, s = t - o (the picture stuttered with
+     the clock already standing; 2026oncmp2_qm95, 2026onwat_qm40, 2026onwat_f1m3), or, inside that second, at the first
+     frame whose boxes no longer match the replay's o frames later (median over SPLIT_RUN frames over SPLIT_PX, or
+     three times the distance on the live frames before). o is refined to the offset in o +- REFINE_F at which the replayed
      frames' boxes best match the frames shown o earlier. Without detections, s = max(r - o, the first frame after
      the score bar's last change before r).
   B. stall_pause. A steady reading V that began with a tick (the reading before was V + 1) holds 1 s + HOLD_MIN_S or
@@ -75,6 +79,8 @@ STATIC_BREAK = 2         # the freeze search back from the rewind stops at this 
                          # picture has single re-encoded frames: f1m1 frames 1902 and 2000)
 REFINE_F = 8             # frames: o is refined from the detections within +- this of the clock's offset
 MATCH_CAP_PX = 60.0      # px: a replayed box with no box this near in the frame o earlier counts this much
+SPLIT_PX = 8.0           # px: the picture before a stall stops matching its replay where boxes are this far apart
+SPLIT_RUN = 5            # frames: ... as the median over this many frames (single noisy frames ignored)
 HOLD_MIN_S = 1.0         # s: a held clock (a pause without a rewind) holds its value at least this much longer than 1 s
 HOLD_SLACK_S = 0.5       # s: the frozen picture of a held clock is at most this much shorter than the clock's delay
 FREEZE_MIN_S = 1.5       # s: survey only, a freeze without a rewind: boxes unmoved this long with the clock standing
@@ -295,7 +301,8 @@ def find_rewinds(frames, timer, lo: int, hi: int, fps: float) -> list[dict]:
         W = seq[0][0]   # the resumed clock (its first reading held NOISE_F frames or more)
         chain, ok = {}, False
         want = W
-        for v, a2, _, _ in seq[1:]:
+        k_v = None
+        for k, (v, a2, _, _) in enumerate(seq[1:], 1):
             if a2 - r > max_f:
                 break
             if v == want:
@@ -304,12 +311,20 @@ def find_rewinds(frames, timer, lo: int, hi: int, fps: float) -> list[dict]:
                 want = v
                 chain[v] = a2
                 if v == V:
-                    ok = True
+                    ok, k_v = True, k
                     break
                 continue
             break   # anything else: not a countdown through to V
         if not ok or W <= V:
             continue
+        # the replay's next tick, to V - 1: the moment the live clock left V (the freeze began by then)
+        next_tick = None
+        for v, a2, _, _ in seq[k_v + 1:]:
+            if v == V:
+                continue
+            if v == V - 1 and a2 < hi:
+                next_tick = int(a2)
+            break
         ticks = []
         for u in sorted(chain, reverse=True):
             t = _tick_before(rs, i if u == V else i - 1, u)
@@ -321,7 +336,7 @@ def find_rewinds(frames, timer, lo: int, hi: int, fps: float) -> list[dict]:
         if offs.max() - offs.min() > TICK_SPREAD_F or not 0 < np.median(offs) <= max_f:
             continue
         out.append({"r": int(r), "V": V, "W": W, "stuck_from": int(a), "o_clock": int(round(float(np.median(offs)))),
-                    "ticks": ticks, "spread": int(offs.max() - offs.min())})
+                    "ticks": ticks, "spread": int(offs.max() - offs.min()), "next_tick": next_tick})
     return out
 
 
@@ -453,6 +468,19 @@ def longest_freeze(boxes: Boxes, a: int, b: int) -> tuple[int, int] | None:
     return best
 
 
+def replay_split(boxes: Boxes, a: int, b: int, o: int, base_from: int) -> int | None:
+    """the first frame f in [a, b] from which the picture no longer shows what the replay shows o frames later: the
+    median box distance between f .. f + SPLIT_RUN - 1 and the frames o later is over max(SPLIT_PX, 3 x the distance
+    on live frames [base_from, a)); None when it stays under that to b"""
+    base = [boxes.setdist(f, f + o) for f in range(base_from, a)]
+    lim = max(SPLIT_PX, 3 * float(np.median(base))) if base else SPLIT_PX
+    d = [boxes.setdist(f, f + o) for f in range(a, b + SPLIT_RUN)]
+    for k in range(0, b - a + 1):
+        if float(np.median(d[k:k + SPLIT_RUN])) > lim:
+            return a + k
+    return None
+
+
 def refine_offset(boxes: Boxes, r: int, s: int, o: int) -> tuple[int, dict]:
     """the offset in o +- REFINE_F whose replayed frames [r, min(r + 60, s + o')) best match the frames o' earlier"""
     cost = {}
@@ -523,13 +551,29 @@ def detect(ov, events: dict, fps: float, det=None) -> dict:
                 s = max(lo_s, (lc + 1) if lc is not None else lo_s)
                 pic = {"source": "score bar", "bar_last_change": lc}
                 how = "clock rewind; freeze start from the score bar's last change (no detections)"
+            # the picture may stutter (moving a little, so not unmoved) for a while before it stands still, with the
+            # clock already held: the freeze began by the moment the live clock left V, which the replay shows at
+            # next_tick (2026oncmp2_qm95: clock held from 1808, picture unmoved only from 2002)
+            lim = None if rw.get("next_tick") is None else rw["next_tick"] - o
+            if lim is not None and s - lim > HOLD_SLACK_S * fps:
+                pic["frozen_from_picture"] = int(s)
+                s = max(lo_s, lim)
+                how_s = "where the replayed clock leaves the frozen value"
+                if boxes is not None and boxes.by:   # within that second: where the picture stops matching the replay
+                    s2 = replay_split(boxes, max(lo_s, rw["stuck_from"]), s, o, max(r - o, rw["stuck_from"] - int(fps)))
+                    if s2 is not None:
+                        s, how_s = s2, ("where the picture stops matching the replay, inside the second before the "
+                                        "replayed clock leaves the frozen value")
+                pic["frozen_from"] = int(s)
+                pic["moved_from_clock"] = f"the clock stood still before the picture did: the freeze starts {how_s}"
             e = s + o
             st = {"kind": "stall_rewind", "period": name, "first_frame": int(s), "end_frame": int(e),
                   "frames": int(e - s), "seconds": round((e - s) / fps, 2),
                   "frozen": [int(s), int(r)], "rewind_frame": int(r), "offset_frames": int(o),
                   "replay": [int(r), int(max(r, e))], "how": how,
                   "clock": {"frozen_value": rw["V"], "resumed_value": rw["W"], "frozen_value_from": rw["stuck_from"],
-                            "offset_frames": rw["o_clock"], "ticks": rw["ticks"], "spread_frames": rw["spread"]},
+                            "offset_frames": rw["o_clock"], "ticks": rw["ticks"], "spread_frames": rw["spread"],
+                            "next_tick": rw.get("next_tick")},
                   "picture": pic}
             if e < r:   # the picture resumed later than it stopped: [e, r) is match time with no picture
                 st["unseen"] = [int(e), int(r)]

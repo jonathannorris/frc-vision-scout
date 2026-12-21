@@ -1086,8 +1086,10 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     if not fm.empty:
         rec = ST.for_match(match_id)
         log["broadcast_stalls"] = {"rule": ST.RULE, **fm.as_dict(), "cut_s": rec.get("cut_s"),
-                                   "stalls": [{k: x[k] for k in ("first_frame", "end_frame", "frozen", "rewind_frame",
-                                                                 "offset_frames", "how")} for x in rec["stalls"]]}
+                                   # a hold the rule did not cut has no frames (None here)
+                                   "stalls": [{k: x.get(k) for k in ("first_frame", "end_frame", "frozen",
+                                                                     "rewind_frame", "offset_frames", "how")}
+                                              for x in rec["stalls"]]}
         f_lo, f_end, m_start, m_end = (int(fm.to_m(x)) for x in (f_lo, f_end, m_start, m_end))
         print(f"broadcast stalls: {fm.total} frames cut ({', '.join(f'{a}-{b - 1}' for a, b in fm.cuts)}); tracking "
               f"match frames {f_lo}..{f_end}", flush=True)
@@ -1561,6 +1563,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     for c in ("u_px", "v_px", "x0", "y0", "x1", "y1"):
         tr[c] = tr[c].astype(float).round(1)
     tr.to_csv(od / "tracks.csv", index=False)
+    # the summary, checks and sheet below read the written rows (rounded, final teams), as before the stall cut
+    tr_kept = tr if fm.empty else tr[~fm.in_cut(tr.frame.to_numpy())]
     if dv is not None:
         pd.DataFrame(view_rows, columns=["frame", "slot", "view", "x0", "y0", "x1", "y1", "conf", "fx", "fy", "cut"]).sort_values(
             ["frame", "slot"]).to_csv(od / "view_positions.csv", index=False)
