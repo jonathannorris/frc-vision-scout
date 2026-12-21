@@ -804,3 +804,9 @@ qualification 47 for frames 3990 to 3994 and 4882 to 4894, and of Windsor qualif
 | 21 Dec | Ontario provincials, finals | Final 1 | 4,923 | 553–572 | 645–609 | 1920 x 1080 | [sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_1080p.mp4) | 79.4 | [YouTube](https://www.youtube.com/watch?v=K2fXTipwTaA) |
 | 21 Dec | FRC Championship, Daly division | Qualification 45 | 4,984 | 382–290 | 387–280 | 1920 x 1080 | [sim_2026dal_qm45_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_1080p.mp4) | 242.5 | [YouTube](https://www.youtube.com/watch?v=ql98G-RPj8U) |
 | 21 Dec | FRC Championship, Einstein | Semifinal 5 | 4,989 | 643–607 | 672–589 (last live display) | 1920 x 1080 | [sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_1080p.mp4) | 300.5 | [YouTube](https://www.youtube.com/watch?v=69eTAwJfLGY) |
+
+Review clips of render tests (simulated pictures only; not on the pages):
+
+| Date | Match | What | Size | File | MB |
+|---|---|---|---|---|---|
+| 21 Dec | Waterloo qualification 10, frames 1740 to 2039 | Shimmer test: the delivered field picture (8 samples) above the same 10 seconds at 16 samples with the steady-robot filter, and both enlarged three times on robots 5409 and 2609 | 1920 x 1824 | [sim_2026onwat_qm10_shimmer_before_after_20261221.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_shimmer_before_after_20261221.mp4) | 12.7 |
