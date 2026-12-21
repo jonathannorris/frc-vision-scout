@@ -315,6 +315,11 @@ class Match:
                              for s in SLOTS}
         self.ev = self.meta.get("events", {})
         self.id = self.meta.get("id", folder.name)
+        # The key sits top left. With the large score bar across the top (Durham) it would cover the red half of the bar,
+        # so it goes under the field picture instead, on the ceiling of the red alliance view, when there is one.
+        look = self.meta.get("broadcast") or {}
+        self.key_top = ((self.meta.get("field_view") or [0, 0, W, 540])[3]
+                        if look.get("bar") == "large_top" and look.get("end_views") else 0)
         # broadcast stalls (experiment 85): stretches [first frame, end frame) where the broadcast froze or replayed, cut
         # from match time by the pipeline; the export holds the frame before the cut all the way through it
         self.cuts = sorted((int(c[0]), int(c[1])) for c in (self.meta.get("broadcast_stalls") or {}).get("cuts") or [])
@@ -685,13 +690,14 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
         m.fr["tracks"][next(iter(m.robots))]["u"]) else []
     gone = [f"{m.label(s, frame)[0]} {m.coasting(s, frame) / m.fps:.0f} s" for s in m.robots
             if m.track(s, frame) is not None and m.unseen(s, frame)]
+    oy = m.key_top                              # 0, or under the field picture where the score bar is at the top
     dy = 17 if m.coast is not None else 0       # a line for the not-seen rule under the box key
-    y_cam = 64 + dy if m.vbox else None         # and one for the alliance cameras' boxes, if the export has them
+    y_cam = oy + 64 + dy if m.vbox else None         # and one for the alliance cameras' boxes, if the export has them
     dy += 17 if m.vbox else 0
-    y_lost = (82 if launches else 65) + dy
+    y_lost = oy + (82 if launches else 65) + dy
     y_key, y_lost = (y_lost, y_lost + 22) if m.names else (None, y_lost)     # the key to the name labels, if graded
     lines = (["no position: " + ", ".join(lost)] if lost else []) + (["not seen: " + ", ".join(gone)] if gone else [])
-    key_box = (6, 6, 388, y_lost + (21 * len(lines) if lines else 1))
+    key_box = (6, oy + 6, 388, y_lost + (21 * len(lines) if lines else 1))
     # with alliance-camera boxes (a taller key box) no label is put on the key box; else as before
     placed, later = ([key_box] if m.vbox else []), []
     order = sorted(((m.track(s, frame), s) for s in m.robots), key=lambda q: (q[0] is None, q[0]["v"] if q[0] else 0))
@@ -798,7 +804,7 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
     if y_key is not None:
         name_key(d, 14, y_key, F)
     if m.coast is not None:
-        d.text((14, 64), "no box during a gap longer than 1 s (\"not seen\")", font=F["fine"], fill=(160, 168, 180, 255))
+        d.text((14, oy + 64), "no box during a gap longer than 1 s (\"not seen\")", font=F["fine"], fill=(160, 168, 180, 255))
     if y_cam is not None:
         _, _, ex, _ = chip(d, (14, y_cam + 17), CAM_WORD, F["tiny"], CAM + (245,), pad=(3, 1))
         d.text((ex + 5, y_cam), "seen only in an alliance camera", font=F["fine"],
@@ -806,13 +812,13 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
     if launches:
         x = 14
         for word, col in (("shooting at hub", KCOL["hub"]), ("passing", KCOL["pass"]), ("target unknown", KCOL["unknown"])):
-            d.rectangle((x, 68 + dy, x + 10, 78 + dy), fill=col + (255,))
-            d.text((x + 15, 65 + dy), word, font=F["fine"], fill=(215, 220, 228, 255))
+            d.rectangle((x, oy + 68 + dy, x + 10, oy + 78 + dy), fill=col + (255,))
+            d.text((x + 15, oy + 65 + dy), word, font=F["fine"], fill=(215, 220, 228, 255))
             x += 15 + d.textlength(word, font=F["fine"]) + 14
-    d.text((14, 10), f"Vision Scout data · {m.id}", font=F["cell"], fill=(255, 255, 255, 255))
-    d.text((14, 30), m.when(frame), font=F["fine"],
+    d.text((14, oy + 10), f"Vision Scout data · {m.id}", font=F["cell"], fill=(255, 255, 255, 255))
+    d.text((14, oy + 30), m.when(frame), font=F["fine"],
            fill=(215, 220, 228, 255))
-    d.text((14, 47), "solid box seen · dashed estimated · dot tracked point", font=F["fine"], fill=(160, 168, 180, 255))
+    d.text((14, oy + 47), "solid box seen · dashed estimated · dot tracked point", font=F["fine"], fill=(160, 168, 180, 255))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
