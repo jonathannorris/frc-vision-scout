@@ -182,7 +182,7 @@ only when it is first shown.
   question, options: [{key, label}], img, wide, clean}]}`. At most 60 cases, 2 to 4 options. Every field is checked:
   picture paths must match `detector/[a-z0-9_]+\.jpg`, keys and ids `[A-Za-z0-9_-]+`; a case that fails is left out and
   the page says how many were. Unknown fields are ignored. `t` is not shown.
-- **Reference photos:** `detector_teams.json`, `{set, teams: {"<team>": {"<event>": [up to 3 paths]}}}`, shown for the
+- **Reference photos:** `detector_teams.json`, `{set, teams: {"<team>": {"<event>": [up to 3 pictures]}}}`, each a `data:` picture (or a path; a version of the page may hold at most 512 files), shown for the
   numbers among a `name` case's option keys and in a `place` case's question; the case's event picks the list. The
   photos come from the site's photo library (status approved, rule number_visible). **A Claude agent approved them, not
   the owner or any other person**; the enlarged view says "Claude-checked". A team without photos shows

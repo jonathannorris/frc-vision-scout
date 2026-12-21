@@ -1600,6 +1600,8 @@ const DetectorCheck = (function () {
   const text = (v, max) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : null);
   const token = (v, max) => (typeof v === "string" && v.length <= max && /^[A-Za-z0-9_-]+$/.test(v) ? v : null);
   const picture = (v) => (typeof v === "string" && /^detector\/[a-z0-9_]+\.jpg$/.test(v) ? v : null);
+  /* a reference photo is a path or the picture itself: a version of the page may hold at most 512 files */
+  const refPicture = (v) => picture(v) || (typeof v === "string" && v.length < 200000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(v) ? v : null);
 
   function cleanCase(d) {
     if (!d || typeof d !== "object" || !Array.isArray(d.options) || d.options.length < 2 || d.options.length > 4) return null;
@@ -1621,14 +1623,14 @@ const DetectorCheck = (function () {
     return new Set(options.map((o) => o.key)).size === options.length ? c : null;
   }
 
-  /* reference photos: { set, teams: { "<team>": { "<event>": [paths] } } }; without the file no photos show */
+  /* reference photos: { set, teams: { "<team>": { "<event>": [paths or data: pictures] } } }; without the file no photos show */
   function cleanTeams(d, set) {
     const out = {};
     if (!d || d.set !== set || !d.teams || typeof d.teams !== "object") return out;
     for (const [team, events] of Object.entries(d.teams)) {
       if (!/^\d{1,5}$/.test(team) || !events || typeof events !== "object") continue;
       const m = new Map();
-      for (const [ev, paths] of Object.entries(events)) if (Array.isArray(paths)) m.set(ev, paths.filter(picture).slice(0, 3));
+      for (const [ev, paths] of Object.entries(events)) if (Array.isArray(paths)) m.set(ev, paths.filter(refPicture).slice(0, 3));
       out[team] = m;
     }
     return out;
