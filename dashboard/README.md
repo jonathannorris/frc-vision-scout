@@ -57,10 +57,10 @@ event files already loaded, no extra request), the data-warnings chip when there
 | `/team/<n>[/compare\|auto]` | Team: tabs **Matches** (default), **Compare matches**, **Auto routines** | Matches: `season.json`, `season_matches.json`; the other two: every `meta.json` of the team's matches |
 | `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Settings / training"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
 
-Older route names are translated too: `#/home` -> `#/`, `#/home/<event>` ->
-`#/event/<event>`, `#/play/<id>[/<frame>]` -> `#/match/<id>[/play/<frame>]`, `#/robots/<id>` ->
-`#/match/<id>/robots`, `#/auto/<id>[/<frame>]` -> `#/match/<id>/auto[/<frame>]`, `#/autoteam/<n>` ->
-`#/team/<n>/auto`; `#/team/<n>` keeps its address and now opens the team's season page (the old side-by-side cards
+Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
+`/event/<event>`, `#/play/<id>[/<frame>]` -> `/match/<id>[/play/<frame>]`, `#/robots/<id>` ->
+`/match/<id>/robots`, `#/auto/<id>[/<frame>]` -> `/match/<id>/auto[/<frame>]`, `#/autoteam/<n>` ->
+`/team/<n>/auto`; `/team/<n>` keeps its address and now opens the team's season page (the old side-by-side cards
 are its Compare matches tab). A frame link: `/match/qm31/play/2034`, `/match/qm31/auto/400`.
 
 - **Event > Matches**: The Blue Alliance's layout: Qualifications, then Playoffs, every official match in the event's
@@ -410,7 +410,7 @@ wording, "Grades A–D are an older check and do not follow these ranges.", and 
 
 **Compare matches** (`/team/<team>/compare`, a tab of the team page): the same card for every match the team
 played, side by side on shared scales, and a metrics x matches table, with the team's TBA event panel. Every team number or nickname shown anywhere (robot cards, detail panel, tables,
-official results, partners/opponents, Auto and Teams views) is a link to that team's page here (`<a href="#/team/N">`,
+official results, partners/opponents, Auto and Teams views) is a link to that team's page here (`<a href="/team/N">`,
 so keyboard, middle-click and Back work; clicking it inside a robot card does not select the card). A team that has
 no page (not in any analysed match, i.e. not in `index.json` `teams`) keeps its link to The Blue Alliance instead; the
 team's page and the detail panel keep a small labelled "The Blue Alliance" / "TBA" link.
@@ -720,7 +720,7 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
 ```
 dashboard/app.html, style.css        the app: page and styles (dark theme)
 dashboard/index.html, landing.css    the landing page (the front door); js/landing.js (clip, search fields, counts),
-                                      js/front-door.js (old "/#/..." links -> app.html), img/landing/, landing_clip.py
+                                      js/front-door.js (old "/#/..." links -> the app), img/landing/, landing_clip.py
                                       (makes the clip and clip.json), landing_bake.py (writes the data into index.html)
 dashboard/js/app.js                   routing (and old-link redirects), selection, keyboard, detail panel, Robots and
                                       Compare matches views
@@ -738,7 +738,7 @@ dashboard/js/stats.js                 robot cards, charts, mini field (heatmap/p
 dashboard/js/draw.js                  field drawing, markers, trails, labels
 dashboard/js/data.js                  loading and decoding of the exported JSON; display units (m -> ft)
 dashboard/js/tba.js                   TBA links, official result / per-period tables, team event panel and match list
-dashboard/js/training.js              Training data: robot photos (#/training), review marks kept in the browser
+dashboard/js/training.js              Training data: robot photos (/training), review marks kept in the browser
 dashboard/js/field3d.js               Playback's field switch (3D | 2D) and the 3D replay's mount, clock sync, fall back
 dashboard/js/replay3d/*.js            the 3D replay: copies of experiments/replay3d/js/ (never edit; copy_replay3d.py)
 dashboard/copy_replay3d.py            copies the replay's twelve modules into dashboard/js/replay3d/
