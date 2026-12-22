@@ -46,6 +46,8 @@ Do its camera fits beforehand, outside the queue, so somebody can look at them:
 1. `batch prepare`, then `batch run --identity --until calibration --max-auto-calibrations 90` in a data folder of its own (CPU).
 2. Look at the overlay of the event's first fit. If only a tag or two could be read the fit can be badly wrong (2026nccab:
    camera 18 m up); write the tags' pixel centres to `out/<match>/landmark_picks.json` and fit again.
+   A small rms is not enough: without the centre line or a tag nothing holds the fit sideways (four matches of 2026nccab were
+   8-13 px off with rms 0.4). Look at the centre line and the tags in every overlay, enlarged.
 3. `batch approve-calibration <match> --by "who looked"`. Every other match then keeps that camera position and only aims and zooms.
 4. In `queue.json`: `"seed_from": "<that out folder>", "seed_until": "calibration"`. The queue detects the robots itself and leaves
    out a match whose fit puts them where robots cannot be.
