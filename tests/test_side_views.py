@@ -150,3 +150,84 @@ def test_switch_and_layouts(monkeypatch, tmp_path):
     assert geometry("split")["views"] is VIEWS and geometry("cmp")["side"]
     monkeypatch.setenv(SV.ENV, "off")
     assert not L.has_end_views("cmp") and V.match_views("cmp") is None
+
+
+# ---------------------------------------------------------------------------- through the stages
+def _stage_setup(monkeypatch, tmp_path):
+    """A cmp2026 match of 40 s whose blue camera turns at frame 600; one robot and one crowd box in every frame."""
+    from frc_vision_scout import config, identity_endview as EV, video
+
+    monkeypatch.delenv(SV.ENV, raising=False)
+    monkeypatch.setattr(config, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(config, "FPS", 30.0)
+    (tmp_path / "m").mkdir()
+    (tmp_path / "m" / "match.json").write_text(json.dumps({"broadcast": CMP.as_dict()}))
+    a, b = {**_camera(*BLUE)}, {**_camera("blue", BLUE[1], (4.6, 3.2, 1.0))}
+    from frc_vision_scout.identity_endview import project
+
+    at = lambda f: a if f < 600 else b                                                       # noqa: E731
+    robot = (1.8, 3.6)                                                                       # left of the banner
+
+    def frame(f):
+        fr = np.random.default_rng(1).integers(60, 255, (1080, 1920, 3), np.uint8)
+        fr[1012:1064, 623:1297] = 18
+        fr[760:762] = f // 256, f % 256, 0                                                  # the frame's number, for the stubs
+        return fr
+
+    num = lambda p: int(p[0, 0, 0]) * 256 + int(p[0, 0, 1])                                  # noqa: E731
+    monkeypatch.setattr(SV, "read_tags", lambda pic: _tags(at(num(pic[8:])), noise=0.1, seed=num(pic[8:])) if pic.shape[1] == 935 else {})
+
+    def boxes(f):
+        (u, v) = project(at(f), np.array([[*robot, 0.10]]))[0][0] + SV.RECTS["blue"][:2]
+        w = SV.FOCAL * SV.ROBOT_W_M / np.hypot(robot[0] - BLUE[1][0], robot[1] - BLUE[1][1])
+        return [(u - w / 2, v - w, u + w / 2, v + 9, u, v), (700, 850, 820, 930, 760, 915)]   # robot; crowd
+
+    class Det:
+        def _detect_batch_fast(self, fs):
+            assert all(x.shape == (384, 1920, 3) for x in fs)
+            return [np.array([[x0, y0 - 704, x1, y1 - 704, 0.8, 0, u, v - 704] for x0, y0, x1, y1, u, v in boxes(num(x[56:]))]) for x in fs]
+
+        def detect_crops(self, fs, y):
+            return [[dict(x0=x0, y0=y0, x1=x1, y1=y1, alliance="red", conf=0.8, bx=u, by=v) for x0, y0, x1, y1, u, v in
+                     boxes(num(x[56:]))] for x in fs]
+
+    def frames(m, want, start=None, stop=None, side_views=False):
+        assert side_views
+        return ((f, frame(f)) for f in sorted(want))
+
+    monkeypatch.setattr(video, "iter_frames_selected", frames)
+    monkeypatch.setattr(EV, "detector", lambda m=None: Det())
+    return EV, Det(), frame, robot
+
+
+def test_bumper_reader_ties_side_view_crops_to_the_right_stretch(monkeypatch, tmp_path):
+    EV, _, _, robot = _stage_setup(monkeypatch, tmp_path)
+    d, crops, pose, _ = EV.detect_and_pose("m", 0, 1199)
+    assert len(d) == len(crops) and set(d["view"]) == {"blue", "blue2"} and not pose["red"]["ok"]
+    assert abs(pose["blue"]["banner"][0] - 623) <= 5
+    end, start = pose["blue"]["f1"], pose["blue2"]["f0"]
+    assert end < 600 <= start and not d.frame.between(end + 1, start - 1).any()              # nothing from the unplaced part
+    tr = pd.DataFrame([dict(frame=f, slot="R1", team=1, alliance="red", x_m=robot[0], y_m=robot[1], status="detected")
+                       for f in range(0, 1200, 10)])
+    al = d.alliance.iloc[0]
+    out = EV.assign(d, pose, tr.assign(alliance=al))
+    assert (out["assign"] == "ok").all() and out.d1.max() < 3
+    assert EV.settle_pose(pose, d, tr)["blue"]["ok"]
+
+
+def test_view_pass_gives_the_tracker_robots_only(monkeypatch, tmp_path):
+    _, det, frame, robot = _stage_setup(monkeypatch, tmp_path)
+    vp = V.ViewPass(det, V.match_views("m"), (0, 1199), (0, 1199), 16)
+    for f in range(1200):
+        if f % 3 == 0 or f in vp.tag_at:
+            vp.add(f, frame(f))
+    vp.finish(tmp_path / "m")
+    doc = json.loads((tmp_path / "m" / "view_cameras.json").read_text())
+    assert doc["boxes_found"] == 800 and 350 < doc["boxes_kept"] <= 400
+    lay = V.match_views("m")
+    assert set(lay["views"]) == {"blue", "blue2", "red"} and lay["masks"] == [tuple(doc["banner"])]
+    log = {}
+    o = V.observations("m", 0, 1199, 0.0, log, cut_sd=0.6, borrow=True, borrowed={})
+    assert o is not None, log
+    assert np.hypot(o.fx - robot[0], o.fy - robot[1]).max() < 0.1
+    assert V.event_cameras("m", "cmp2026") == {} and V.event_camera_pool("m", "cmp2026") == {}
