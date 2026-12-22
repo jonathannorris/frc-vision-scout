@@ -25,10 +25,10 @@ export function seasonWeek(key, start) {
   return w > 0 && w <= 8 ? w : null;
 }
 
-// "District championship", with its division or half of the state where it has them; Ontario's are the provincials
+// "District champs", with its division or half of the state where it has them; Ontario's are the provincials
 function champName(code, name) {
   const part = / - (.+?) Division/.exec(name) || /\b(Northern|Southern) State\b/.exec(name);
-  return PROVINCIALS[code] || `District championship${part ? `, ${part[1].replace(/ Foundation$/, "")}` : ""}`;
+  return PROVINCIALS[code] || `District champs${part ? `, ${part[1].replace(/ Foundation$/, "")}` : ""}`;
 }
 
 const shortDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -54,6 +54,20 @@ export function groupLines(lines, by) {
   return [...heads].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b, "en", { numeric: true }));
 }
 
+// the event's matches as a small chart: a bar for every official match in order, as tall as the winning score (one scale for
+// all events), in the winner's colour, brighter for playoffs, grey when the match is not tracked here
+const ORDER = { qm: 0, ef: 1, qf: 1, sf: 1, f: 2 };
+export function bars(official, tracked) {
+  return (official || []).filter((m) => m.played && m.red.score >= 0 && m.blue.score >= 0)
+    .sort((a, b) => (ORDER[a.comp_level] ?? 1) - (ORDER[b.comp_level] ?? 1) || a.set - b.set || a.number - b.number)
+    .map((m) => ({ top: Math.max(m.red.score, m.blue.score), cls: tracked.has(m.key) ? `${m.winner || "tie"}${m.comp_level === "qm" ? "" : " po"}` : "none" }));
+}
+function spark(list, scale) {
+  const d = {}, n = Math.max(24, list.length);
+  list.forEach((b, i) => { (d[b.cls] = d[b.cls] || []).push(`M${i} 100V${(100 - (b.top / scale) * 100).toFixed(0)}h.8V100`); });
+  return `<svg viewBox="0 0 ${n} 100" preserveAspectRatio="none" aria-hidden="true">${Object.entries(d).map(([c, v]) => `<path class="${c}" d="${v.join("")}"/>`).join("")}</svg>`;
+}
+
 export class EventsView {
   constructor(app) { this.app = app; this.by = "district"; try { if (localStorage.getItem("eventsBy") === "week") this.by = "week"; } catch { /* no storage */ } }
 
@@ -66,7 +80,7 @@ export class EventsView {
     }
     const tracked = new Set(index.matches.map((m) => m.id)), all = season.season;
     this.lines = Object.keys(season.events).filter(Boolean).map((k) => ({
-      ...eventLine(k, { ...season.events[k], ...(index.events[k] || {}), type: ((TBA.events[k] || {}).event || {}).type }), n: season.events[k].matches, official: officialCount(k),
+      ...eventLine(k, { ...season.events[k], ...(index.events[k] || {}), type: ((TBA.events[k] || {}).event || {}).type }), n: season.events[k].matches, official: officialCount(k), bars: bars((TBA.events[k] || {}).matches, tracked),
     }));
     const nOff = this.lines.reduce((a, l) => a + (l.official || 0), 0);
     const inSeason = new Set(season.match_ids || []), missing = [...tracked].filter((id) => !inSeason.has(id)).length, gone = [...inSeason].filter((id) => !tracked.has(id)).length;
@@ -86,16 +100,15 @@ export class EventsView {
 
   list() {
     for (const b of document.querySelectorAll("#evsBy [data-by]")) { b.classList.toggle("on", b.dataset.by === this.by); b.setAttribute("aria-pressed", String(b.dataset.by === this.by)); }
+    const scale = Math.max(1, ...this.lines.flatMap((l) => l.bars.map((b) => b.top)));
     // a full season is a long scroll on a phone: there the groups start folded, and open at a tap
     const open = this.lines.length <= 40 || !window.matchMedia("(max-width: 700px)").matches ? " open" : "";
     $("evsList").innerHTML = groupLines(this.lines, this.by).map(([head, lines]) => `<details${open}><summary><h2>${esc(head)}</h2><span class="c">${plural(lines.length, "event")}</span><span class="m">Matches</span></summary>
-      <ul>${lines.map((l) => this.line(l)).join("")}</ul></details>`).join("");
+      <ul>${lines.map((l) => this.line(l, scale)).join("")}</ul></details>`).join("");
   }
 
-  // the number of matches; "37 of 71" only where more than a tenth of the event is missing, so a gap stands out
-  line(l) {
+  line(l, scale) {
     const mid = this.by === "week" ? (l.district === CHAMPS ? "" : l.district) : l.week ? `Week ${l.week}` : l.district === CHAMPS || !l.start ? "" : shortDay(l.start);
-    const part = l.official && l.n < 0.9 * l.official;
-    return `<li><a href="/event/${encodeURIComponent(l.key)}"><b>${esc(l.name)}</b><span class="mid">${esc(mid)}</span><span class="n">${part ? `${int(l.n)} of ${int(l.official)}` : int(l.n)}</span></a></li>`;
+    return `<li><a href="/event/${encodeURIComponent(l.key)}"${l.official ? ` title="${int(l.n)} of ${int(l.official)} matches tracked"` : ""}><b>${esc(l.name)}</b>${spark(l.bars, scale)}<span class="mid">${esc(mid)}</span><span class="n">${int(l.n)}</span></a></li>`;
   }
 }

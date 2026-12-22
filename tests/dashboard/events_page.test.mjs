@@ -1,7 +1,7 @@
 // The Events page's index (dashboard/js/events.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventLine, groupLines, seasonWeek } from "../../dashboard/js/events.js";
+import { bars, eventLine, groupLines, seasonWeek } from "../../dashboard/js/events.js";
 
 test("weeks as The Blue Alliance counts them in 2026", () => {
   for (const [day, week] of [["2026-03-06", 1], ["2026-03-12", 2], ["2026-03-20", 3], ["2026-03-26", 4], ["2026-04-08", 6], ["2026-04-19", 7]]) assert.equal(seasonWeek("2026onx", day), week, day);
@@ -25,8 +25,14 @@ test("by week: in order, Houston last", () => {
 
 test("a district's championship is in its district", () => {
   const at = (k, n) => { const l = line(k, n, "2026-04-15", "District Championship"); return `${l.district}: ${l.name}`; };
-  assert.equal(at("2026txcmp1", "FIRST In Texas District Championship - Mercury Division"), "Texas: District championship, Mercury");
-  assert.equal(at("2026cancmp", "FIRST California Northern State Championship"), "California: District championship, Northern");
-  assert.equal(at("2026cascmp", "FIRST California Southern State Championship presented by Qualcomm"), "California: District championship, Southern");
-  assert.equal(at("2026necmp", "New England FIRST District Championship"), "New England: District championship");
+  assert.equal(at("2026txcmp1", "FIRST In Texas District Championship - Mercury Division"), "Texas: District champs, Mercury");
+  assert.equal(at("2026cancmp", "FIRST California Northern State Championship"), "California: District champs, Northern");
+  assert.equal(at("2026cascmp", "FIRST California Southern State Championship presented by Qualcomm"), "California: District champs, Southern");
+  assert.equal(at("2026necmp", "New England FIRST District Championship"), "New England: District champs");
+});
+
+test("bars: played matches in order, tracked or not, playoffs marked", () => {
+  const m = (key, comp_level, number, red, blue, played = true) => ({ key, comp_level, set: 1, number, played, winner: red > blue ? "red" : "blue", red: { score: red }, blue: { score: blue } });
+  assert.deepEqual(bars([m("f1", "f", 1, 80, 200), m("q2", "qm", 2, 10, 300), m("q1", "qm", 1, 100, 50), m("q3", "qm", 3, -1, -1, false)], new Set(["q1", "f1"])),
+    [{ top: 100, cls: "red" }, { top: 300, cls: "none" }, { top: 200, cls: "blue po" }]);
 });
