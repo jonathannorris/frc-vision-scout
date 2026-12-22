@@ -956,7 +956,33 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 #evsList .none { fill: #4a4f59; opacity: 1; }
 #evsList .mid, #evsList .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #evsList .n { text-align: right; }
-#view-events details.more { margin-top: 10px; }
 @media (max-width: 700px) { #evsList a { grid-template-columns: minmax(0, 1fr) 66px 44px 24px; gap: 8px; } #evsList b { font-size: 14px; } }
 @media (min-width: 960px) { #view-events h1 { font-size: 40px; } }
 @media (pointer: coarse) { #evsList a { min-height: 40px; } #evsList summary { min-height: 44px; align-items: center; padding: 0; } }
+
+/* the season in numbers (js/seasonnumbers.js) */
+.sn { margin-top: 34px; }
+.sn h2 { margin: 0 0 10px; font: 600 26px/1.2 var(--narrow); font-stretch: condensed; }
+.sn p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--text-2); }
+.sn p b { font: 600 26px/1.15 var(--narrow); font-stretch: condensed; color: var(--text); font-variant-numeric: tabular-nums; }
+.sn-fuel { position: relative; border-bottom: 2px solid var(--text-3); }
+.sn-fuel p b { display: block; font-size: 46px; line-height: 1; color: var(--shoot); }
+.sn-fuel p span { display: block; font-size: 13px; }
+.sn-fuel canvas { display: block; width: 100%; height: 210px; touch-action: pan-y; cursor: pointer; }
+.sn-two { display: grid; gap: 28px 56px; margin-top: 26px; }
+.sn-road { position: relative; height: 34px; margin: 8px 0 4px; }
+.sn-road::before { content: ""; position: absolute; left: 0; right: 0; top: 22px; border-top: 3px dotted var(--text-3); }
+.sn-done { position: absolute; left: 0; top: 22px; width: 0; border-top: 3px solid var(--text); transition: width 2.4s cubic-bezier(0.3, 0, 0.2, 1); }
+.sn-road i { position: absolute; top: 18px; width: 3px; height: 11px; background: var(--text-2); }
+.sn-bot { position: absolute; left: 0; top: 4px; width: 28px; height: 20px; margin-left: -28px; transform: translateX(28px); transition: left 2.4s cubic-bezier(0.3, 0, 0.2, 1), transform 2.4s; /* a robot: frame, red bumper, a ball on board */
+  background: radial-gradient(circle at 9px 5px, var(--shoot) 0 3.6px, transparent 4px), radial-gradient(circle at 17px 6px, var(--shoot) 0 3.6px, transparent 4px), linear-gradient(var(--al-red), var(--al-red)) 0 100% / 100% 8px no-repeat, linear-gradient(#8a8f98, #8a8f98) 50% 7px / 20px 6px no-repeat; }
+.sn-two.go .sn-done { width: var(--to); } .sn-two.go .sn-bot { left: var(--to); transform: none; }
+.sn .sn-ends { display: flex; justify-content: space-between; font-size: 13px; }
+.sn-days { display: flex; gap: 3px; margin: 6px 0 14px; }
+.sn-days i { flex: 1 1 0; height: 16px; background: var(--surface-2); overflow: hidden; }
+.sn-days b { display: block; height: 100%; background: #c9ccd2; transform: scaleX(0); transform-origin: left; transition: transform 1.2s 0.2s ease-out; } .sn-days.shoot b { background: var(--shoot); }
+.sn-two.go .sn-days b { transform: none; }
+.sn-small { margin: 26px 0 0; padding: 14px 0 0; list-style: none; border-top: 1px solid var(--border); display: grid; gap: 8px 40px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+@media (min-width: 700px) { .sn-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sn-small { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sn-fuel p { position: absolute; left: 0; top: 0; pointer-events: none; } .sn-fuel canvas { height: 270px; } .sn-fuel p b { font-size: 60px; } }
+@media (min-width: 960px) { .sn-small { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .sn-done, .sn-bot, .sn-days b { transition: none; } }

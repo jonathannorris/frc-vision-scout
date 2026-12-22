@@ -4,7 +4,8 @@
 import { esc } from "./data.js";
 import { TBA } from "./tba.js";
 import { eventLine, groupLines, isHouston, whenOf } from "./eventnames.js";
-import { loadSeason, seasonTiles, officialCount, int, plural } from "./home.js";
+import { loadSeason, officialCount, int, plural } from "./home.js";
+import { seasonNumbers } from "./seasonnumbers.js";
 
 const $ = (id) => document.getElementById(id);
 // the event's matches as a small chart: a bar for every official match in order, as tall as the winning score (one scale for
@@ -44,11 +45,11 @@ export class EventsView {
           <button type="button" data-by="district">By district</button><button type="button" data-by="week">By week</button></div>
       </div>
       <div id="evsList"></div>
-      <details class="more"><summary><h2>More season numbers <span class="est-tag">tracked</span></h2></summary>
-        ${missing || gone ? `<p class="note diff">These numbers cover ${plural(inSeason.size, "match", "matches")}; the match list has ${int(tracked.size)}. They match again after the next export.</p>` : ""}
-        <div class="home-tiles">${seasonTiles(all, all.events)}</div></details>`;
+      ${missing || gone ? `<p class="note diff">The numbers below cover ${plural(inSeason.size, "match", "matches")}; the match list has ${int(tracked.size)}. They match again after the next export.</p>` : ""}
+      <section class="sn" id="seasonNumbers"></section>`;
     $("evsBy").onclick = (e) => { const b = e.target.closest("[data-by]"); if (!b) return; this.by = b.dataset.by; try { localStorage.setItem("eventsBy", this.by); } catch { /* no storage */ } this.list(); };
     this.list();
+    seasonNumbers($("seasonNumbers"), all);
   }
 
   list() {

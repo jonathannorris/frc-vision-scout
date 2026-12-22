@@ -51,7 +51,7 @@ event files already loaded, no extra request), the data-warnings chip when there
 
 | Route | Page | Loads (besides `index.json`, `field.json` and the TBA event files, which every page has) |
 | --- | --- | --- |
-| `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups start folded on a phone; "More season numbers" folded | `season.json` |
+| `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups start folded on a phone. Below it "The season in numbers" (`js/seasonnumbers.js`): a pile of balls for the fuel scored (official total; one ball is a round number of fuel), miles driven against a real distance from Toronto, match and shooting time in days, and the other season figures as text | `season.json` |
 | `/event/<event>[/<tab>]` | Event: tabs **Matches** (default), **Rankings**, **Teams**, **Numbers** | `season.json`, `season_matches.json` |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
 | `/teams` | Teams: searchable list of every team with tracked matches, then the season ranking table (event selector) | `season.json` |
@@ -727,6 +727,7 @@ dashboard/js/app.js                   routing (and old-link redirects), selectio
                                       Compare matches views
 dashboard/js/route.js                 addresses: the list of pages, old links, following links without a reload
 dashboard/js/events.js                Events page
+dashboard/js/seasonnumbers.js         the season in numbers, under the event index
 dashboard/js/eventnames.js            event names, districts and weeks (Events page and the landing page's event search)
 dashboard/js/home.js                  season.json / season_matches.json loading, season / event number
                                       tiles, team ranking table
