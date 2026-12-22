@@ -762,11 +762,11 @@ get no bonus, because the splits are different ways to write one text and their 
 
 It is **off by default** (`own`), because it failed the rule written down before the test:
 
-- Hurt numbers gain a lot. 9584 went from 0 to 65-158 reads a match, 7659 from 0-13 to 95-149, and on real matches
-  confirmed time rose in total. No robot was confirmed under a wrong name in the pictures looked at.
-- Other numbers lose some reads, because a rival's unlikely number gains more from the extra splits. That hurts where
-  reads are few: two provincials matches lost 4% of their confirmed time (the limit was 2%), and in `2026nccab_qm22` a
-  robot that did not play was no longer recognised as absent.
+- Hurt numbers gain a lot. 9584 went from 0 to 65-158 reads a match, 7659 from 0-13 to 95-149, and on 22 real matches
+  confirmed time rose from 13,753 to 14,477 s. Every newly confirmed name that could be checked on pictures was right.
+- Other numbers lose some reads. That hurts where reads are few: two provincials matches lost 4% of their confirmed time
+  (the limit was 2%), and in `2026nccab_qm22` a robot that did not play was no longer recognised as absent, so three
+  robots with right confirmed names (76 s) got wrong ones, graded unknown.
 - On the ten simulated matches confirmed wrong names went from 0.63 to 0.97 s. The rule allowed no rise.
 
 The likely cure is to count a read when either scoring gives margin 10. On the nine calibration matches that keeps every
