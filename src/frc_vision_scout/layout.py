@@ -188,9 +188,16 @@ def _resize(img: np.ndarray, w: int, h: int) -> np.ndarray:
     return cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA if shrink else cv2.INTER_LINEAR)
 
 
-def normalise(frame: np.ndarray, spec: Spec) -> np.ndarray:
+SIDE_VIEW_ROWS = (704, 1080)    # cmp2026: the rows that hold the two side views (below the stone strip's top row)
+
+
+def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.ndarray:
     """Canonical frame of a frame drawn in layout `spec` (see the module docstring). The standard layout returns
-    `frame` itself."""
+    `frame` itself.
+
+    The canonical score-bar rectangles (rows 957-1063) lie on top of cmp2026's side views, so in a canonical frame the
+    pasted bar pieces cover parts of them. side_views=True is for the stages that look at the side views and not at the
+    bar: rows SIDE_VIEW_ROWS of a cmp2026 frame stay as broadcast. No other layout changes."""
     if spec.standard:
         return frame
     out = frame.copy()
@@ -210,6 +217,9 @@ def normalise(frame: np.ndarray, spec: Spec) -> np.ndarray:
             cx0, cy0, cx1, cy1 = CANON[k]
             sx0, sy0, sx1, sy1 = geo[k]
             out[cy0:cy1, cx0:cx1] = _resize(frame[sy0:sy1, sx0:sx1], cx1 - cx0, cy1 - cy0)
+    if side_views and spec == COMPOSITES["cmp2026"]:
+        a, b = SIDE_VIEW_ROWS
+        out[a:b] = frame[a:b]
     return out
 
 

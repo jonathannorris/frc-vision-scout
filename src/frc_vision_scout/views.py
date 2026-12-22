@@ -728,7 +728,7 @@ def run(match_id: str, det=None) -> dict | None:
     det = det or YoloRobotDetector(weights_for(match_id))
     lo, hi = window(a, b)
     vp = ViewPass(det, lay, (lo, hi), (a, b), det.default_batch())
-    for i, fr in iter_frames(match_id, start=lo, stop=hi + 1):
+    for i, fr in iter_frames(match_id, start=lo, stop=hi + 1, side_views=True):
         vp.add(i, fr)
     out = vp.finish(out_dir(match_id))
     out["seconds"] = round(time.time() - t0, 1)
