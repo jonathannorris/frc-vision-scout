@@ -77,8 +77,7 @@ Season robot types for the 3D view are an export, never edited by hand:
 - Checked at 375 px first, then desktop, as above. Look at one match with name grades (for example `2026onwel_qm9`) and one
   without (`2026onham_qm22`).
 - Old links still redirect (see the route table in `dashboard/README.md`).
-- The front door still works: `/` shows the landing page (3D replay as the main picture, or the flat field when 3D
-  cannot start); an old link such as `/#/team/610` lands on `app.html#/team/610`; the app's name link returns to `/`.
-  See "Two pages: the front door and the app" in `dashboard/README.md`. After the featured match is re-exported:
-  `python3 dashboard/landing_hero.py`.
+- The front door still works: `/` shows the landing page and its clip plays with the boxes on the robots; an old link such as `/#/team/610` lands on `app.html#/team/610`; the app's name link returns to `/`.
+  See "Two pages: the front door and the app" in `dashboard/README.md`. After an event is published or re-run:
+  `python3 dashboard/landing_bake.py`.
 - To put it live, use the `publish-site` skill (`wrangler deploy` runs `hosting/build.py`).
