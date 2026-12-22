@@ -28,20 +28,13 @@ a referee or a camera operator, the tracker can join the wrong pieces and the la
 ## What the live pipeline does today
 
 New runs with `--identity` name robots with the reader and the matcher together
-([combined naming](#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026)). On the site,
-as of 22 Dec 2026 (1,967 matches):
-
-| Events | Named by |
-|---|---|
-| Ontario provincials | Reader and matcher together, all 222 matches |
-| Niagara, North Bay, Waterloo | Together in 66 of 69, 48 of 61 and 49 of 78 matches; the reader alone in the rest |
-| Half Moon Bay, Cabarrus | Together in 41 of 66 and 41 of 71 matches; the reader alone in the rest |
-| Durham, Georgian, Humber, McMaster, Windsor; Houston | The reader alone |
-
-In "the rest" the matcher could not be used, as a rule because a team of the match had no photo yet, which is why most of an
-event's first matches are there. Six of Waterloo's kept an older export. All were read with the old scoring of a number
-([below](#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-the-default)). The reader's part, which runs on
-every match either way:
+([combined naming](#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026)). On the
+site only part of the matches are: the table in the [README](../README.md#status-and-limits) says for every event how many
+were named by both together, how a number was scored and how sure the names are. Where the matcher could not be used, as a
+rule because a team of the match had no photo yet, the reader worked alone; most of an event's first matches are like that.
+The two ways of scoring a number are described
+[below](#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-the-default). The reader's part, which runs on every
+match either way:
 
 ```mermaid
 flowchart TD
@@ -694,8 +687,8 @@ What it measured on the Ontario provincials (222 matches; judged by a Claude age
 | Simulated matches, robot-seconds wrong of 11,822 | 25.1 | 20.7 (within noise) |
 
 It named no team twice and left no line-up team out. It costs about 36 s of process time per match at low load and
-about 48 s when the PC is shared. Those 222 matches are on the site with combined names; which other events have them is in the
-[table above](#what-the-live-pipeline-does-today).
+about 48 s when the PC is shared. Those 222 matches are on the site with combined names; for the other events see the
+[README](../README.md#status-and-limits).
 
 **The default.** `batch run --identity` uses combined naming with nothing set. `--identity-mode reader` (or
 `FRC_IDENTITY_MODE=reader`) is the reader alone, file for file as before. Where the matcher cannot be used, a match is
@@ -809,7 +802,7 @@ All looks at pictures were a Claude agent's, not a person's.
 | Robot photo library | Built and shown on the site's training page; the matcher compares robots with it |
 | Same-robot matcher | Four rounds finished 12 Dec 2026; in the pipeline through combined naming since 19 Dec 2026 |
 | Matcher first, reader as fallback | In the package behind `--identity-mode matcher_first` (14 Dec 2026); not used on the site |
-| Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; on the site in 467 matches of the provincials, Niagara, North Bay, Waterloo, Half Moon Bay and Cabarrus; the reader alone where the matcher cannot be used |
-| Name certainty grades | On by default since 19 Dec 2026; on the site for 561 of 1,967 matches (22 Dec 2026): the provincials, Niagara, North Bay, 72 of 78 Waterloo matches, Half Moon Bay and Cabarrus |
-| Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); the site's matches were read the old way until their names are run again |
-| Name certainty rules 2 and doubted reads | On by default since experiment 87 (21 Dec 2026). All 561 graded matches on the site have rules 2; the provincials, North Bay and Waterloo were graded again without the doubted-read marks (experiment 90) |
+| Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits); the reader alone where the matcher cannot be used |
+| Name certainty grades | On by default since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits) |
+| Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); events on the site read this way: [README](../README.md#status-and-limits), "Bumper scoring" |
+| Name certainty rules 2 and doubted reads | On by default since experiment 87 (21 Dec 2026). All graded matches on the site have rules 2; the provincials, North Bay and Waterloo were graded again without the doubted-read marks (experiment 90) |

@@ -45,7 +45,7 @@ Other layouts are recognised and redrawn into this one before any stage reads a 
 | Layout | Where | What is different |
 |---|---|---|
 | Large score bar, bar along the top, full-frame field camera | Some Durham and Humber matches | Few or no bumper reads on the full-frame ones |
-| Houston championship composite | Houston, Half Moon Bay | Field camera on the other side of the field, blue on the left, detector weights of its own; its side views are not used |
+| Houston championship composite | Houston, and the California events | Field camera on the other side of the field, blue on the left, detector weights of its own; its side views are not used |
 | One camera under a tall score bar | Cabarrus | No alliance views |
 
 Videos with none of these layouts or without a score bar are set aside.
@@ -91,8 +91,8 @@ truth labels behind several of them were made by Claude agents from video frames
 | Alliance views | video, `view_cameras.json`, `view_detections.csv` | Each view's camera is placed from its AprilTags, since 22 Dec 2026 also from a darkened copy and with the lens known from other events. | 61 of 72 real views without a camera now get one. On 20 simulated views the floor error is 0.3 ft at the median. At the provincials the views cut unseen robot time by 7.2%; of 80 judged moments the new position was right in 37 and the old in 6 (a Claude agent's look). |
 | Bumper reader | crops, `auto_reads.json` | TrOCR large (published) with a small adapter trained here, choosing among the scheduled team numbers. Each number is scored two ways; a read counts when either is sure. | 243 of 249 readable moments right on a nine-match truth set (10 Dec, old scoring). The second scoring gave 5.6% more confirmed names and 19% less unknown time on 18 fresh real matches, with no wrong name confirmed. |
 | Visual matcher | crops and photo library, `matcher/decision.json` | DINOv2 fine-tuned here on 83,038 images of 497 teams: which of the alliance's three robots does this one look like? | Bumper digits painted out, teams never seen in training: 97.9% per tracked robot in Ontario, 98.1% on a small Houston set. |
-| Combined naming and grades | both, `identity.json`, `id_state` in the export | Rules: a confident read wins; else a clear matcher answer over the whole piece; else elimination or a vote. Every moment is graded confirmed, probable or unknown. | On 49 stretches the owner judged: 43 right, against 25 for the reader alone. On ten simulated matches the name shown is right 92.9% of the time. On the site: 68% confirmed, 20% probable, 12% unknown over 561 graded matches. |
-| Tracking | detections and names, `tracks.csv` | Hand-built: short tracklets stitched into six chains by one integer program, fewer for an absent team; names are constraints; Kalman smoothing; gaps marked as estimated. Every position is moved 0.49 ft (0.15 m) away from the camera, because the detector marks the near side of a robot. | Position on twelve simulated matches: median 0.56 ft (0.17 m) off. Robots unseen for more than a second: 9.4% of robot time at Niagara, 14.6% at Half Moon Bay, 7.7% at Cabarrus. Distance travelled read about 10% low in the one test made (14 Dec). |
+| Combined naming and grades | both, `identity.json`, `id_state` in the export | Rules: a confident read wins; else a clear matcher answer over the whole piece; else elimination or a vote. Every moment is graded confirmed, probable or unknown. | On 49 stretches the owner judged: 43 right, against 25 for the reader alone. On ten simulated matches the name shown is right 92.9% of the time. Shares per event: [README](../README.md#status-and-limits). |
+| Tracking | detections and names, `tracks.csv` | Hand-built: short tracklets stitched into six chains by one integer program, fewer for an absent team; names are constraints; Kalman smoothing; gaps marked as estimated. Every position is moved 0.49 ft (0.15 m) away from the camera, because the detector marks the near side of a robot. | Position on twelve simulated matches: median 0.56 ft (0.17 m) off. Robots unseen for more than a second: per event in the [README](../README.md#status-and-limits). Distance travelled read about 10% low in the one test made (14 Dec). |
 | Shots | video and tracks, `launches.csv` | Physics fit: moving yellow pixels linked into tracks, each fitted as a ballistic flight from a robot, a human player or a hub exit. | Sees 31 of 49 labelled launches (63%) on ten truth-set matches; 84 of 99 reported hub launches (85%) are real. The software does not see every launch. Against the score bar's exact counter over 727 matches (14 Dec 2026), detected hub launches are 76% of counted balls overall, and 53% where one robot shoots alone (29% at 5 or more balls a second): dense streams are undercounted most. On five simulated matches 49% of launches are found and given to the right robot. A second counter in the alliance views reaches 81% there, but fast shooters come out about a fifth short on real video, so it is switched off (`FRC_VIEW_LAUNCHES`). |
 | Fuel | counter and launches, `robot_fuel.csv` | Statistical split fitted per match: each counter increase shared by launch evidence in a fitted lag window. The low-high range allows for launches that were not seen and for one robot's launches being seen less often than a partner's (experiment 40, 14 Dec 2026); the grade A to D says how wide that range is beside the estimate. | Alliance totals equal the score bar. Team fuel per match agrees with Statbotics fuel ratings at 0.94 over 334 team-events (0.61 at the far-camera event). It squeezes teams together: weak teams get about 5 to 11 balls too many, strong teams 7 to 12 too few. |
 | Passes, dead time | tracks and launches | Fixed rules with thresholds set by eye checks (below). | Pass rule: 35 of 40 right in a Claude eye check. Dead time: 21 of 28 reported stretches real on the ten labelled matches (7 Dec, a Claude agent's look). |
@@ -224,7 +224,7 @@ flowchart TD
   network addresses, local paths; one hit stops the run), uploads photos and match files before `index.json`, keeps
   the replaced index in a history folder, and deletes nothing unless asked. `--verify` fetches every file back
   through the site and compares.
-- Size as of 22 Dec 2026: 1,967 matches, about 3.5 GB of site data. R2's free allowance is 10 GB.
+- Size: about 1.9 GB of site data per 1,000 matches. R2's free allowance is 10 GB.
 
 ## The 3D replay
 
@@ -317,21 +317,16 @@ The architecture page keeps the full list. The ones that shaped the design:
 
 As of 22 Dec 2026:
 
-- **On the site:** 1,967 matches from 22 official in-season events, 745 teams: 752 from 11 Ontario events, 1,078 from the
-  nine fields of the Houston championship, 66 from Half Moon Bay and 71 from Cabarrus.
-- **Most of them were made with older versions.** None has been through detector version 4 or the two-way bumper scoring.
-  Niagara, Half Moon Bay and Cabarrus (22 Dec) have combined naming and name grades. So do the provincials, North Bay and
-  72 of 78 Waterloo matches (21 Dec), where a match could use the matcher. The other five Ontario events and Houston are named
-  by the reader alone and have no grades. The queue is running the Ontario events again.
-- **Names:** every robot has a team number given by software, and none is confirmed by a person. 721 matches are flagged
-  for an identity check. In the 386 flagged Houston matches, a check by AI models found 251 of 2,315 robots likely misnamed
-  for at least part of the match (18 Dec 2026); nothing was changed from it.
-- **Absent robots:** 69 in 66 matches have no track or stats. The software found 39, Claude agents 29 on video stills, and
-  the owner pointed out one. 33 more in 31 matches are marked "may not have played" and left out of averages
+- **What is on the site,** which version made each event, the shares of confirmed names and unseen time, flagged matches,
+  absent robots and missing matches: the generated table in the [README](../README.md#status-and-limits). It is the only
+  place that keeps them. The queue is running the Ontario events again.
+- **Names:** every robot has a team number given by software, and none is confirmed by a person. In the 386 flagged Houston
+  matches, a check by AI models found 251 of 2,315 robots likely misnamed for at least part of the match (18 Dec
+  2026); nothing was changed from it.
+- **Absent robots** have no track or stats; those that "may not have played" are left out of averages
   ([pipeline.md](pipeline.md#when-a-robot-does-not-show-up-no-show-rule)).
-- **Not on the site:** 133 of 2,100 official matches. 75 are in Ontario, 34 of them at Durham (a layout that gives almost
-  no bumper reads, or no score bar). 57 are in Houston, mostly for camera fits that could not be trusted. One is at Half
-  Moon Bay (camera on the stands).
+- **Why matches are missing:** at Durham a layout that gives almost no bumper reads, or no score bar; in Houston mostly camera
+  fits that could not be trusted; in California two semifinals whose camera turns away.
 - **Fuel:** no real match has a true count per robot to check the split against. In Houston the score bar reads a median of
   10 balls below the official total per alliance, and 447 low-camera matches still have the older launch setting because
   their videos have to be fetched again. At Cabarrus fuel by period is missing in 55 matches.

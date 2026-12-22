@@ -54,7 +54,7 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    (`landmarks.json`, then `uv run python -m frc_vision_scout.field --match <id>`). `layout_unsupported` and `no_bar`
    videos are set aside; count and report them.
 
-   An event outside Ontario may use another screen layout: Houston's (Half Moon Bay) and a one-camera layout with a tall
+   An event outside Ontario may use another screen layout: Houston's (Half Moon Bay, Pinnacles) and a one-camera layout with a tall
    score bar (Cabarrus) are known (`docs/pipeline.md`, "The broadcast frame"). A new layout needs work in `layout.py` first.
    Houston's layout needs its own detector weights file.
 
@@ -98,8 +98,8 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
 
 8. **Publish** with the `publish-site` skill (dry run first).
 
-9. **Docs.** The event table and counts in `README.md` ("Status and limits"), "Where things stand" in
-   `docs/architecture.md`, and a run entry (the `report-results` skill). In the queue, set the event to `"new"` under `site` in
+9. **Docs.** Change or add the event's row in `docs/site_versions.json`, run `python3 hosting/site_counts.py --write`, add a run
+   entry (the `report-results` skill), and refresh the homepage (`docs/keeping-docs-current.md`, "An event"). In the queue, set the event to `"new"` under `site` in
    `queue_page.json`.
 
 ## Report

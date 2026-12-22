@@ -127,34 +127,50 @@ for the identity work, [docs/season-queue.md](docs/season-queue.md) for running 
 
 ## Status and limits
 
-As of 22 Dec 2026 the site has 1,967 matches, 745 teams and 22 official in-season events:
+This table is the one place that says which version made which event. The part between the markers is written by
+`python3 hosting/site_counts.py --write`; what each column means is below it.
 
-| Events | On the site | Made with |
-|---|---|---|
-| Niagara | 69 of 69 matches | Detector version 3, combined naming, alliance views, name grades |
-| Half Moon Bay (California), Cabarrus (North Carolina) | 66 of 67, 71 of 71 | Houston weights at Half Moon Bay, version 3 at Cabarrus; combined naming, name grades; no usable alliance views |
-| Ontario provincials, North Bay, Waterloo | 222 of 231, 61 of 65, 78 of 78 | Version 3; combined naming where it was possible, alliance views, name grades (6 Waterloo and, for the views, 4 provincials matches are older) |
-| Durham, Georgian, Humber, McMaster, Windsor | 322 of 384 | Version 3; the bumper reader alone, no alliance-view positions, no name grades |
-| Houston championship, nine fields | 1,078 of 1,135 | Houston weights; the bumper reader alone, no name grades |
+<!-- site-counts:events (generated, do not edit by hand) -->
+As of 22 Dec 2026 the site has 2,037 matches, 761 teams and 23 official in-season events:
 
-**Most of the site is therefore older than the code.** No match on it was made with detector version 4 or the newest
-bumper scoring, both of 22 Dec 2026. The Ontario events are being run again in the background.
+| Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Names confirmed / probable / unknown | Robots not seen |
+|---|---|---|---|---|---|---|---|
+| Pinnacles (California) | 70 of 71 | Houston weights | two-way | 65 | none | 77 / 17 / 6% | 10.8% |
+| Half Moon Bay (California) | 66 of 67 | Houston weights | old | 41 | none | 69 / 19 / 12% | 14.2% |
+| Cabarrus (North Carolina) | 71 of 71 | Version 3 | old | 41 | none | 58 / 20 / 22% | 7.7% |
+| Niagara | 69 of 69 | Version 3 | old | 66 | 68 | 79 / 14 / 7% | 9.4% |
+| Ontario provincials | 222 of 231 | Version 3 | old | 222 | 199 | 71 / 20 / 9% | 11.3% |
+| North Bay | 61 of 65 | Version 3 | old | 48 | 59 | 55 / 27 / 18% | 18.4% |
+| Waterloo | 78 of 78 | Version 3 | old | 49 | 72 | 71 / 15 / 14% (72 matches) | 5.4% |
+| Durham | 37 of 71 | Version 3 | old | none | none | not graded | 6.6% |
+| Georgian | 77 of 79 | Version 3 | old | none | none | not graded | 6.9% |
+| Humber | 70 of 74 | Version 3 | old | none | none | not graded | 8.9% |
+| McMaster | 57 of 75 | Version 3 | old | none | none | not graded | 6.0% |
+| Windsor | 81 of 85 | Version 3 | old | none | none | not graded | 9.4% |
+| Houston championship | 1,078 of 1,135 | Houston weights | old | none | none | not graded | 13.4% |
 
-- Every robot has a team number, given by software; no person has confirmed them. 721 matches are flagged for a check
-  of the names. Robots that did not play (69, in 66 matches) have no track or stats. Another 33 robots in 31 matches "may
-  not have played": their numbers are left out of tables, averages and rankings.
+- **Newest versions:** made with detector version 4: none yet. Read with the two-way bumper scoring: Pinnacles.
+- **Names:** over the 631 matches with grades 69 / 19 / 11% of named time is confirmed, probable and unknown.
+  723 matches are flagged for a check of the names.
+- **Robots that did not play:** 80 in 77 matches have no track or stats (found by the software 44, by a Claude
+  agent on the video 35, by the owner 1). 33 more in 31 matches "may not have played" and are left out of averages.
+- **Not on the site:** 134 of 2,171 official matches (75 in Ontario, 57 in Houston, 2 in California).
+<!-- /site-counts:events -->
+
+- **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
+  reader alone: they were made before the matcher, or a team had no photo yet. "Not seen" is the share of robot time in gaps longer than a second. Houston's screen layout has
+  detector weights of its own, and no usable alliance views. A match keeps its versions until it is run again.
+- Every robot has a team number, given by software; no person has confirmed them.
 - One match takes about 2.5 minutes in the background queue on a Linux PC with an AMD Radeon RX 9070 XT (Niagara,
   22 Dec 2026). The target is about one match length, roughly 160 s.
 
 Honest limits:
 
-- **Identity** is the weakest part. Over the 561 matches with grades, 68% of named time is confirmed, 20% probable and
-  12% unknown; the site shows no number while a name is unknown. "Confirmed" means by the software's own evidence. On
-  stretches the owner judged at the provincials, the combined names were right on 43 of 49, the reader alone on 25. On ten
-  simulated matches the current code names robots rightly 92.9% of the time, but it was partly built on those matches. A
-  new event starts weak, until its photo library has grown.
-- **Seeing robots**: a robot goes unseen for 9.4% of the time at Niagara, 14.6% at Half Moon Bay and 7.7% at Cabarrus,
-  mostly behind people at the near rail, a hub or another robot. In checked real frames most undetected robots could not
+- **Identity** is the weakest part (shares in the table). The site shows no number while a name is unknown, and "confirmed"
+  means by the software's own evidence. On stretches the owner judged at the provincials, the combined names were right on
+  43 of 49, the reader alone on 25. On ten simulated matches the current code names robots rightly 92.9% of the time, but
+  it was partly built on those matches. A new event starts weak, until its photo library has grown.
+- **Seeing robots**: robots go unseen for part of every match (last column of the table), mostly behind people at the near rail, a hub or another robot. In checked real frames most undetected robots could not
   be seen at all.
 - **Launches**: the software does not see every launch or every pass. On ten labelled matches it saw 31 of 49 launches;
   84 of 99 hub launches it reported were real. A second counter in the alliance views finds far more, but fast shooters
@@ -165,9 +181,9 @@ Honest limits:
 - **Heading** is not measured on the site: the 3D replay turns robots the way they drive and shoot. A study read the angle
   of the chassis from single pictures (two cameras agree within 15 degrees 89% of the time on 16 real matches). It is not in
   the pipeline, and which side is the front is not reliable.
-- **Coverage**: 133 of the 2,100 official matches at these events are missing: 75 in Ontario (34 of them at Durham, where
-  many videos give almost no bumper reads or have no score bar), 57 in Houston, mostly for camera fits that could not be
-  trusted, and one at Half Moon Bay. Passes and dead time cover 727 Ontario matches only.
+- **Coverage**: some official matches are missing. The largest group in Ontario is Durham's, where many videos give almost no
+  bumper reads or have no score bar; Houston's are held mostly for camera fits that could not be trusted. Passes and dead
+  time cover 727 Ontario matches only.
 - **Game-specific parts**: the detector, the field model and camera fit, the score-bar reader, and the launch and
   fuel logic are all built for REBUILT. These are the parts that would need redoing for another season's game.
 
@@ -181,7 +197,7 @@ review videos.
 |---|---|
 | [`src/frc_vision_scout/`](src/frc_vision_scout/) | The pipeline package: `overlay*` score bar, `field*` calibration, `detect*` detector, `identity*` team names (reader, matcher, grades), `view*` alliance views, `track*` tracker, `stalls` broadcast freezes, `shots*` launches, `fuel*` fuel split, `render` review outputs, `dashboard_*` export, `batch` event runner, `season_queue` background queue, `tba` and `statbotics` clients, `cli` |
 | [`dashboard/`](dashboard/) | The static website (HTML, CSS, JavaScript, no build step) and a local server, `server.py` |
-| [`hosting/`](hosting/) | Cloudflare Worker, site build, data sync with its privacy check, and the script that brings an event in from the batch machine |
+| [`hosting/`](hosting/) | Cloudflare Worker, site build, data sync with its privacy check, the script that brings an event in from the batch machine, and the one that counts the site for the docs |
 | [`experiments/replay3d/`](experiments/replay3d/) | The three.js 3D replay, developed here and copied into `dashboard/js/replay3d/` |
 | [`experiments/synthetic/`](experiments/synthetic/) | Simulated matches with exact truth, and the overlay videos |
 | [`experiments/sim_truth_eval/`](experiments/sim_truth_eval/) | Scores each stage against the simulated matches |
