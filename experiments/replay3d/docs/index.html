@@ -185,11 +185,11 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <h1>How the 3D match replay works</h1>
   <p class="lede">A browser replay of one match, rebuilt from what the match tracker measures in the broadcast video. Six robots, drawn to resemble each team's kind of machine and carrying their team numbers, drive the measured tracks on a field built in code. The 504 balls are simulated around the measured launches and the score bar.</p>
   <div class="facts">
-    <span>match <b>2026onwat qm27</b></span>
-    <span>matches loaded <b>1</b></span>
+    <span>example match <b>2026onwat qm27</b></span>
+    <span>matches on the site <b>1,967</b></span>
     <span>balls <b>504</b>, all simulated</span>
     <span>3D library <b>three.js r170</b></span>
-    <span>public site <b>not yet</b></span>
+    <span>public site <b>live</b></span>
   </div>
   <div class="legend">
     <span><span class="tag m">measured</span> from the video</span>
@@ -218,15 +218,15 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 <!-- ================================================================== 1 -->
 <section id="what">
   <h2>What it is</h2>
-  <p>The replay is a set of static files: ten JavaScript modules and a few JSON files. At its centre is an embeddable component, <code>js/replay.js</code>, whose one function <code>mount()</code> builds the whole replay inside any empty element of a host page. A 20-line stand-alone page uses the same component. It loads one match, works out where every ball is at every moment, and then plays the match back in 3D. You can pause, scrub, change speed and look from any angle.</p>
+  <p>The replay is a set of static files: thirteen JavaScript modules and a few JSON files. At its centre is an embeddable component, <code>js/replay.js</code>, whose one function <code>mount()</code> builds the whole replay inside any empty element of a host page. A 20-line stand-alone page uses the same component. It loads one match, works out where every ball is at every moment, and then plays the match back in 3D. You can pause, scrub, change speed and look from any angle.</p>
   <p>It is for watching a match from any angle with the tracker's measurements in place: where each robot drove <span class="tag m">measured</span>, where each detected launch came from and came down <span class="tag m">measured</span>, and how that lines up with the fuel counter on the broadcast score bar <span class="tag m">measured</span>. Robot heading, robot type and every ball you see are not in the video data and are filled in <span class="tag i">inferred</span> <span class="tag s">simulated</span>.</p>
   <div class="panel">
     <h3 style="margin:0">Status</h3>
     <ul class="small">
-      <li>Prototype. One match is loaded: <b>2026onwat qm27</b> (Qual 27). Red: 772, 7058, 11227. Blue: 1334, 4946, 4917.</li>
+      <li>Prototype, live on the project's public site since December 2026. It is the match page's field view, with the 2D map one tap away, and it plays on the landing page. The site feeds it each match's own files (see <a href="#embedding">Embedding</a>).</li>
+      <li>This page uses one example match: <b>2026onwat qm27</b> (Qual 27). Red: 772, 7058, 11227. Blue: 1334, 4946, 4917.</li>
       <li>The team numbers in this match were read from the bumpers by the software and not checked by hand. The replay's About panel says so too.</li>
       <li>The robots are drawn from one kit of parts to resemble each team's kind of robot, not as exact models, in two sizes, tall and low, with the team number on all four bumpers and on a label above.</li>
-      <li>Not on the public site at the time of writing. The site side plans to put it into the site's match page, feeding it that page's own match files (see <a href="#embedding">Embedding</a>).</li>
       <li>The stand-alone page has no match picker. It opens the default match in <code>data/index.json</code>, or <code>?match=&lt;id&gt;</code> for any match listed there.</li>
       <li>Climbing is not shown.</li>
     </ul>
@@ -266,7 +266,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <text class="d-s" x="514" y="102">launch bursts per robot</text>
         <text class="d-s" x="514" y="118">detected launches: launch / landing pts</text>
         <text class="d-s" x="514" y="134">score bar overlay per frame</text>
-        <text class="d-m" x="514" y="160">meta.json</text><text class="d-s" x="606" y="160">216 kB for qm27</text>
+        <text class="d-m" x="514" y="160">meta.json</text><text class="d-s" x="606" y="160">225 kB for qm27</text>
         <text class="d-s" x="514" y="178">teams, events, shifts, official scores</text>
 
         <line class="d-line" x1="160" y1="110" x2="198" y2="110" marker-end="url(#arr1)"/>
@@ -290,7 +290,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <rect class="d-box" x="200" y="240" width="260" height="180" rx="3"/>
         <text class="d-t" x="330" y="264" text-anchor="middle">Replay files (path 1)</text>
         <text class="d-m" x="214" y="290">&lt;match&gt;.json</text>
-        <text class="d-s" x="214" y="306">about 235 kB, 48 kB gz; optional</text>
+        <text class="d-s" x="214" y="306">about 250 kB, 49 kB gz; optional</text>
         <text class="d-m" x="214" y="332">team_types.json</text>
         <text class="d-s" x="214" y="348">tall / low per team; both paths</text>
         <text class="d-m" x="214" y="374">field.json</text>
@@ -342,10 +342,10 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
       </tbody>
     </table>
   </div>
-  <p class="small muted">For qm27 the 1.7 MB <code>frames.json</code> and 216 kB <code>meta.json</code> become one 236 kB file, 48 kB gzipped. Over all 727 matches the files average about 235 kB (48 kB gzipped), and building all of them takes about 20 s. Rescanning every match for robot types adds about 15 s.</p>
-  <p><code>js/sitedata.js</code> exports <code>buildFromSite(frames, meta, field, teamTypes, matchId)</code>, a line-for-line port of the conversion in <code>build_data.py</code>. It even copies Python's rounding of exact halves to the even neighbour. For all 727 matches its output is deep-equal to the Python output, so qm27 simulates identically by both paths. In the browser the conversion took 12 to 27 ms on first mount, and 31 ms for the largest <code>frames.json</code> (2.1 MB). With path 2 the site needs no second copy of every match, about 164 MB of per-match files. Without <code>teamTypes</code>, every robot is drawn tall.</p>
-  <p><b>A team that did not play.</b> The site marks a no-show in <code>meta.json</code>: <code>robots[slot].absent</code> is true, with a reason in <code>absent_reason</code>, while the team number stays. In <code>frames.json</code> that slot's track is empty in every frame and nothing is credited to it. <code>buildFromSite</code> keeps the mark on the robot and gives the slot an empty track, no trench passes, no launch bursts and no fuel estimate. A launch row that names the slot is left out and counted under <code>absent_slot</code> with the other left-out rows. A slot with no mark whose track has no position at all also gets an empty track, so it is not drawn at the field's corner. Every other match converts exactly as before: the output for all 727 matches is unchanged. <code>build_data.py</code> does not handle the mark yet.</p>
-  <p><b>How sure the name is.</b> Newer exports grade each robot's name frame by frame in <code>frames.json</code> <code>tracks[slot].id_state</code>, one character per frame like <code>status</code>: C confirmed by evidence, P probable, U unknown, "-" no track or no name. So far only the 222 Ontario championship matches have it. Both converters carry it as <code>tracks[slot].ids</code>, run-length pairs of the raw string, and only when it is there and as long as <code>status</code>. The 1,608 matches without it convert to exactly the same output as before. For the 222 with it, <code>ids</code> is the only addition, and it expands back to the original string for every slot with a track. <code>decode()</code> smooths it for display with a copy of the site's <code>smoothStates</code> (a state shorter than 0.5 s between two others takes a neighbour's state), which gives the same result as the site's on all 1,332 strings. The simulation never reads it.</p>
+  <p class="small muted">For qm27 the 1.7 MB <code>frames.json</code> and 225 kB <code>meta.json</code> become one 224 kB file, 49 kB gzipped. Over a sample of 31 matches the files average about 250 kB. Building 727 matches took about 20 s. Rescanning every match for robot types adds about 15 s.</p>
+  <p><code>js/sitedata.js</code> exports <code>buildFromSite(frames, meta, field, teamTypes, matchId)</code>, a line-for-line port of the conversion in <code>build_data.py</code>. It even copies Python's rounding of exact halves to the even neighbour. Its output had the same values as the Python output for all 727 matches there were when it was written, and again for a sample of 31 of today's 1,967, so qm27 simulates identically by both paths. In the browser the conversion takes 27 to 36 ms on a first mount and 2 to 3 ms once the code is warm. With path 2 the site needs no second copy of every match, roughly 490 MB of per-match files. Without <code>teamTypes</code>, every robot is drawn tall.</p>
+  <p><b>A team that did not play.</b> The site marks a no-show in <code>meta.json</code>: <code>robots[slot].absent</code> is true, with a reason in <code>absent_reason</code>, while the team number stays. In <code>frames.json</code> that slot's track is empty in every frame and nothing is credited to it. <code>buildFromSite</code> keeps the mark on the robot and gives the slot an empty track, no trench passes, no launch bursts and no fuel estimate. A launch row that names the slot is left out and counted under <code>absent_slot</code> with the other left-out rows. A slot with no mark whose track has no position at all also gets an empty track, so it is not drawn at the field's corner. Every other match converts exactly as before. <code>build_data.py</code> uses the mark only when it works out robot types; it does not carry it into the compact file yet.</p>
+  <p><b>How sure the name is.</b> Newer exports grade each robot's name frame by frame in <code>frames.json</code> <code>tracks[slot].id_state</code>, one character per frame like <code>status</code>: C confirmed by evidence, P probable, U unknown, "-" no track or no name. In December 2026, 561 of the site's 1,967 matches have it. Both converters carry it as <code>tracks[slot].ids</code>, run-length pairs of the raw string, and only when it is there and as long as <code>status</code>. Matches without it convert to exactly the same output as before. For the first 222 matches that had it, <code>ids</code> was the only addition, and it expanded back to the original string for every slot with a track. <code>decode()</code> smooths it for display with a copy of the site's <code>smoothStates</code> (a state shorter than 0.5 s between two others takes a neighbour's state), which gave the same result as the site's on all 1,332 strings of those matches. The simulation never reads it.</p>
 </section>
 
 <!-- ================================================================== 3 -->
@@ -358,20 +358,21 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
       <tbody>
         <tr><td>index.html</td><td class="wide">Stand-alone page shell: one empty full-window element and the bootstrap script.</td><td>js/main.js</td><td>–</td><td class="num">20 lines</td></tr>
         <tr><td>js/main.js</td><td class="wide">Stand-alone bootstrap: reads <code>data/index.json</code>, <code>?match=</code> and the hash options, and calls <code>mount()</code> with the prebuilt files (path 1).</td><td>replay</td><td>none</td><td class="num">35 lines</td></tr>
-        <tr><td>js/replay.js</td><td class="wide">The real entry point. <code>mount()</code> builds the UI in a shadow root, loads the data (either path), runs <code>decode</code> and <code>simulate</code>, builds the scene, cameras, timeline, score bar, robot card, About panel, keys and full screen, runs the per-frame loop, and returns a handle. <code>destroy()</code> frees all of it.</td><td>three, physics (ballAt), sim, field, robots, controls, sitedata, replay-css</td><td>mount</td><td class="num">~1,430 lines</td></tr>
+        <tr><td>js/replay.js</td><td class="wide">The real entry point. <code>mount()</code> builds the UI in a shadow root, loads the data (either path), runs <code>decode</code> and <code>simulate</code>, builds the scene, cameras, timeline, score bar, robot card, About panel, keys and full screen, runs the per-frame loop, and returns a handle. <code>destroy()</code> frees all of it.</td><td>three, physics (ballAt), sim, field, look, robots, controls, sitedata, replay-css</td><td>mount</td><td class="num">~1,500 lines</td></tr>
         <tr><td>js/replay-css.js</td><td class="wide">All of the replay's styling, put inside its shadow root under <code>.r3d</code> (<code>all: initial</code>). Layout classes follow the container's size, not the window's, including a compact layout for small boxes and the one-line robot card.</td><td>none</td><td>CSS</td><td class="num">~330 lines</td></tr>
-        <tr><td>js/sitedata.js</td><td class="wide">Path 2: the site's <code>frames.json</code> and <code>meta.json</code> converted in the browser exactly as <code>build_data.py</code> does. No DOM, no side effects.</td><td>sim (SLOTS)</td><td>buildFromSite</td><td class="num">~205 lines</td></tr>
-        <tr><td>js/sim.js</td><td class="wide">Geometry helpers (with the driver-station spans), decoding, launch classing, heading, and the fuel simulation with its accounting. <code>decode</code> copies its input. A robot with no track is parked behind its station and left out; so is a robot whose team did not play, which also carries no fuel.</td><td>physics (createFloor)</td><td class="wide">SLOTS, unit and rule constants, ROBOT_TYPES, makeGeo, decode, markNotSeen, NOT_SEEN_S, poseAt, simulate, smoothStates, nameAt</td><td class="num">~870 lines</td></tr>
-        <tr><td>js/physics.js</td><td class="wide">Ball physics on a fixed step: colliders, kinematic robots, ball on ball, keyframes.</td><td>none</td><td>PHYS, createFloor, ballAt</td><td class="num">~360 lines</td></tr>
-        <tr><td>js/field.js</td><td class="wide">The field from primitives: carpet, tape, guardrails, alliance walls and driver stations, hubs, bumps, trenches, towers, depots, outposts, AprilTags; merges static meshes by material.</td><td>three, sim (IN), look</td><td>COLORS, buildField, mergeByMaterial</td><td class="num">~480 lines</td></tr>
-        <tr><td>js/look.js</td><td class="wide">The light and the surfaces: a small environment map, the carpet, tag and net textures, the clear plastic, and the soft contact shading under robots and balls.</td><td>three</td><td>makeEnvironment, contactMaterial, clearMaterial, netTexture</td><td class="num">~240 lines</td></tr>
-        <tr><td>js/robots.js</td><td class="wide">The robot kit: bumpers with team numbers, drive base, mechanism, shooter, hopper and intake, put together per team; turrets, launch wheels and rollers that turn; the floating label in its three name styles; the heap of carried fuel.</td><td>three, sim, look, teamlooks</td><td>LOOK, FADE, buildRobot, hopperSlots</td><td class="num">~620 lines</td></tr>
-        <tr><td>js/people.js</td><td class="wide">The drivers and human players: 14 simple figures in one mesh, always the same.</td><td>three, sim, look</td><td>people</td><td class="num">~130 lines</td></tr>
-        <tr><td>js/teamlooks.js</td><td class="wide">One short row per team (67 teams): shooter kind, hopper walls, intake and colours. Written by <code>build_teamlooks.py</code> from the project's own robot descriptions.</td><td>none</td><td>TEAM_LOOKS</td><td class="num">~80 lines</td></tr>
+        <tr><td>js/sitedata.js</td><td class="wide">Path 2: the site's <code>frames.json</code> and <code>meta.json</code> converted in the browser exactly as <code>build_data.py</code> does. No DOM, no side effects.</td><td>sim (SLOTS)</td><td>buildFromSite</td><td class="num">~210 lines</td></tr>
+        <tr><td>js/sim.js</td><td class="wide">Geometry helpers (with the driver-station spans), decoding, launch classing, heading, turret directions, how solid each robot is drawn, which model and shooter a team gets, and the fuel simulation with its accounting. <code>decode</code> copies its input. A robot with no track is parked behind its station and left out; so is a robot whose team did not play, which also carries no fuel.</td><td>physics (createFloor, createHubs), teamlooks</td><td class="wide">SLOTS, unit and rule constants, ROBOT_TYPES, makeGeo, decode, markNotSeen, NOT_SEEN_S, markShown, lookRow, modelOf, shooterOf, computeHeadings, poseAt, simulate, smoothStates, nameAt</td><td class="num">~1,100 lines</td></tr>
+        <tr><td>js/physics.js</td><td class="wide">Ball physics on a fixed step: colliders, kinematic robots, ball on ball, keyframes, and the way through the hubs.</td><td>none</td><td>PHYS, createFloor, HUB_IN, createHubs, ballAt</td><td class="num">~510 lines</td></tr>
+        <tr><td>js/field.js</td><td class="wide">The field from primitives: carpet, tape, guardrails, alliance walls and driver stations, hubs, bumps, trenches, towers, depots, outposts, AprilTags; merges static meshes by material.</td><td>three, sim (IN), look, physics (HUB_IN), people</td><td>COLORS, CARPET, buildField, mergeByMaterial</td><td class="num">~500 lines</td></tr>
+        <tr><td>js/look.js</td><td class="wide">The light and the surfaces: a small environment map, the carpet, tag and net textures, the clear plastic, and the soft contact shading under robots and balls.</td><td>three</td><td class="wide">makeEnvironment, carpetMaterial, hallFloor, atlasTexture, diamondTexture, netTexture, clearMaterial, contactMaterial and small helpers</td><td class="num">~240 lines</td></tr>
+        <tr><td>js/robots.js</td><td class="wide">The robot kit: bumpers with team numbers, drive base, mechanism, shooter, hopper and intake, put together per team; turrets, launch wheels and rollers that turn; the floating label in its three name styles; the heap of carried fuel.</td><td>three, sim, look</td><td>HOPPERS, labelTexture, buildRobot, hopperSlots</td><td class="num">~630 lines</td></tr>
+        <tr><td>js/people.js</td><td class="wide">The drivers and human players: 14 simple figures in one mesh, always the same.</td><td>three, look</td><td>peopleGeometry</td><td class="num">~130 lines</td></tr>
+        <tr><td>js/teamlooks.js</td><td class="wide">One short row per described team (67 teams): shooter kind, lanes, hopper walls, intake and colours; and the generic type of 165 more, with their toned-down colours and the events where a robot was another type. Written by <code>build_teamlooks.py</code>.</td><td>none</td><td class="wide">TEAM_LOOKS, TEAM_TYPES, TYPE_COLOURS, EVENT_TYPES</td><td class="num">~90 lines</td></tr>
         <tr><td>js/controls.js</td><td class="wide">Own orbit camera for a z-up world, animated presets, follow. Its listeners can all be removed. When embedded, wheel zoom needs ctrl or cmd, and touch has a page-scroll mode: vertical swipes scroll the page, sideways drags turn, two fingers pinch, pan or tilt. <code>goTo()</code> takes an optional lens angle and animates it with the move; <code>easeFollow()</code> eases the followed target over a jump.</td><td>three</td><td>OrbitCam</td><td class="num">~190 lines</td></tr>
         <tr><td>js/three.js</td><td>The only place three.js is loaded (r170, pinned, from a CDN).</td><td>three.js r170</td><td>everything from three</td><td class="num">4 lines</td></tr>
-        <tr><td>build_data.py</td><td class="wide">Offline: site files to replay files; robot types over all matches; <code>--check</code> sanity report.</td><td>Python standard library</td><td>–</td><td class="num">~345 lines</td></tr>
-        <tr><td>embed-test/index.html</td><td class="wide">A deliberately hostile host page for testing the embed. It has aggressive global styles, external controls and a site mode with a fake player and the host clock. Site mode hides the team chips, camera menu and labels button until full screen, and a page-side camera menu and labels checkbox are kept in step through the callbacks. It also has extra stages (among them 345 x 194, 690 x 388, 345 x 280, 390 x 844, 844 x 390 and 1280 x 720), a match menu, <code>t=</code> and <code>cam=</code> URL parameters, a tall scrolling page, mount and destroy cycles, two instances, a forced full-screen fallback, a driver-station sight check (<code>run=sight</code>) and an 88-check self-test.</td><td>js/replay.js</td><td>–</td><td class="num">~785 lines</td></tr>
+        <tr><td>build_data.py</td><td class="wide">Offline: site files to replay files; robot types over all matches; <code>--check</code> sanity report.</td><td>Python standard library</td><td>–</td><td class="num">~350 lines</td></tr>
+        <tr><td>build_teamlooks.py</td><td class="wide">Offline: writes <code>js/teamlooks.js</code> from the project's robot descriptions, <code>team_types_seen.json</code> (types read from photos) and <code>team_types_pipeline.json</code> (types read from match video), and decides which reading counts.</td><td>Python standard library</td><td>–</td><td class="num">~220 lines</td></tr>
+        <tr><td>embed-test/index.html</td><td class="wide">A deliberately hostile host page for testing the embed. It has aggressive global styles, external controls and a site mode with a fake player and the host clock. Site mode hides the team chips, camera menu and labels button until full screen, and a page-side camera menu and labels checkbox are kept in step through the callbacks. It also has extra stages (among them 345 x 194, 690 x 388, 345 x 280, 390 x 844, 844 x 390 and 1280 x 720), a match menu, <code>t=</code> and <code>cam=</code> URL parameters, a tall scrolling page, mount and destroy cycles, two instances, a forced full-screen fallback, a driver-station sight check (<code>run=sight</code>) and an 89-check self-test.</td><td>js/replay.js</td><td>–</td><td class="num">~860 lines</td></tr>
       </tbody>
     </table>
   </div>
@@ -441,7 +442,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <text class="d-m" x="568" y="256">renderer.render</text>
         <text class="d-m" x="568" y="284">updateHUD(t)</text>
         <text class="d-s" x="568" y="300">score bar, robot card, About</text>
-        <text class="d-s" x="568" y="340">about 2.5 ms of work per frame</text>
+        <text class="d-s" x="568" y="340">about 1 ms of work per frame</text>
         <path class="d-line" d="M755,290 C778,290 778,48 757,48" marker-end="url(#arr2)"/>
 
         <line class="d-line" x1="515" y1="200" x2="553" y2="200" marker-end="url(#arr2)"/>
@@ -461,7 +462,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
       <h3><span class="tag m">measured</span></h3>
       <p class="small muted">From the broadcast video, by the tracker pipeline.</p>
       <ul>
-        <li>Each robot's position, frame by frame. A faded robot is at an estimated (coasted) position. A robot is <b>not seen</b> for the whole of a run of estimated frames longer than one second (more than round(fps) frames; the same rule as the site's 2D map): it is a faint ghost in a dashed outline of the alliance colour (so it can be found in a small view without being taken for a live robot), held at its last seen position and heading, and fades out there as the robot fades in where it is seen again. Its coasted estimate is not used anywhere. Where the export says a robot was seen only in one of the two alliance cameras under the field view (<code>tracks[slot].pos_state</code>, character <code>v</code>; such a frame is still <code>c</code> in <code>status</code>), that frame is a seen frame: the robot is solid at its tracked position, the frame breaks a not-seen run, and the card's Position line reads "alliance camera". The rule then runs over <code>pos_state</code> in place of <code>status</code>; a match without the field is read from <code>status</code> exactly as before.</li>
+        <li>Each robot's position, frame by frame. A faded robot is at an estimated (coasted) position. A robot is <b>not seen</b> for the whole of a run of estimated frames longer than one second (more than round(fps) frames; the same rule as the site's 2D map): it is a faint ghost in a dashed outline of the alliance colour (so it can be found in a small view without being taken for a live robot), held at its last seen position and heading, and fades out there before the robot fades in where it is seen again. Changes between solid, faded and ghost are eased over about 0.3 s, an estimate of up to 0.5 s stays solid, and a sighting shorter than 0.4 s between two not-seen stretches stays a ghost, so robots do not flicker or pop. Its coasted estimate is not used anywhere. Where the export says a robot was seen only in one of the two alliance cameras under the field view (<code>tracks[slot].pos_state</code>, character <code>v</code>; such a frame is still <code>c</code> in <code>status</code>), that frame is a seen frame: the robot is solid at its tracked position, the frame breaks a not-seen run, and the card's Position line reads "alliance camera". The rule then runs over <code>pos_state</code> in place of <code>status</code>; a match without the field is read from <code>status</code> exactly as before.</li>
         <li>Each detected launch: who, when, the fitted launch and landing points, and the pipeline's target class. The software does not see every launch.</li>
         <li>Launch bursts per robot.</li>
         <li>The score bar: clock, phase, shifts, scores, fuel counts, which hub counts. Each counted fuel flashes its hub. From the match's last frame on, it shows the match's final scores and fuel from the site's <code>meta.final</code>, as the match page does; where the broadcast's bar froze before the buzzer, it then reads 0:00, end game, both hubs counting.</li>
@@ -518,8 +519,8 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 
   <h3>Launches become flights</h3>
   <ul>
-    <li>Each detected launch <span class="tag m">measured</span> starts at the robot's measured position at the launch frame, from the shooter height of its type: 28.3 in for tall, 19.7 in for low <span class="tag s">simulated</span>. A launch by a robot that is not seen then starts at the launch's own measured launch point (the robot's last seen position when that point is missing or off the field), and that point also decides hub shot or pass. Human-player throws start behind the alliance wall at the outpost.</li>
-    <li>Hub shots end at the hub opening (72 in). Each scoring shot ends at its own point inside the hexagon, spread wider along the shot than across it and kept within 15.7 in (0.40 m) of the centre so the ball clears the rim <span class="tag s">simulated</span>; in qm27 the 489 scoring shots end 8.9 in (0.23 m) from the centre on average. The spread has its own seed and only moves the drawn end point, so flight times, the pairing with the score bar and the ball physics do not change. A robot hub shot from outside its own alliance zone is redrawn as a pass <span class="tag i">inferred</span>. The zone test uses the generic robot's half-width, 17 in, so "bumpers partly inside" is literal.</li>
+    <li>Each detected launch <span class="tag m">measured</span> starts at the robot's measured position at the launch frame, at the outlet of its shooter (the lane or turret its model has), from the shooter height of its type: 28.3 in for tall, 19.7 in for low <span class="tag s">simulated</span>. A launch by a robot that is not seen then starts at the launch's own measured launch point (the robot's last seen position when that point is missing or off the field), and that point also decides hub shot or pass. Human-player throws start behind the alliance wall at the outpost.</li>
+    <li>Hub shots end at the hub opening (72 in). Each scoring shot ends at its own point inside the hexagon, spread wider along the shot than across it and kept within 15.7 in (0.40 m) of the centre so the ball clears the rim <span class="tag s">simulated</span>; in qm27 the 488 scoring shots end 9.0 in (0.23 m) from the centre on average. Balls from the lanes of a wide shooter keep their order across the hub. The spread has its own seed and does not change flight times or the pairing with the score bar; from its end point the ball goes on down the hub (see Hub exits). A robot hub shot from outside its own alliance zone is redrawn as a pass <span class="tag i">inferred</span>. The zone test uses the generic robot's half-width, 17 in, so "bumpers partly inside" is literal.</li>
     <li>Passes and converted shots land at the fitted landing point <span class="tag m">measured</span> when it is plausible: on the carpet, at least 0.5 ft (0.15 m) from the edges, 1 ft (0.3 m) clear of both hubs, and, for converted shots, on the robot's own half. Otherwise they land in the robot's own alliance zone, 3 to 9 ft (1.0 to 2.8 m) beyond its hub <span class="tag s">simulated</span>.</li>
     <li>A launch of unknown target with no usable landing point lands 10 ft (3 m) ahead of the robot, toward its hub <span class="tag s">simulated</span>.</li>
     <li>Arc heights are made up <span class="tag s">simulated</span>: hub shots peak at 8.5 to 12.5 ft (2.6 to 3.8 m), passes at 6.6 to 16.4 ft (2.0 to 5.0 m), and at least 12.1 ft (3.7 m) when the path passes near a hub, to clear its net. Flight time follows the measured launch-to-end time, held within 0.9 to 1.25 times the ballistic time.</li>
@@ -563,7 +564,7 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
   <p>A robot that is not seen takes part in nothing that needs its position: no pick-ups, no chute feed, never the human player's feeder or the robot given counted fuel with no detected launch, no bumper box in the ball physics and no contact rings. Its detected launches stay, as above, and take their ball from its hopper count; with the hopper empty, the floor ball is looked for around the flight's start. When it is seen again its bumper box appears where it is detected; balls under it are pushed out to its edge, given none of its speed in that first step.</p>
 
   <h3>Hub exits <span class="tag s">simulated</span></h3>
-  <p>A ball in a hub is simulated the whole way: over the rim, down the clear funnel, through the throat, down the ramp, under the roller, along one of four lanes and out over the lip on the neutral-zone face, bumping into the other balls on the way. It takes about 1 s from the rim to the carpet side (at most 2.8 s in 44 matches). The inside sizes are the ones the project's Blender work uses; the roller's speed and the bounces are estimates.</p>
+  <p>A ball in a hub is simulated the whole way: over the rim, down the clear funnel, through the throat, down the ramp, under the roller, along one of four lanes and out over the lip on the neutral-zone face, bumping into the other balls on the way. It takes about 1 s from the rim to the carpet side (at most 2.9 s in the 74 matches checked). The inside sizes are the ones the project's Blender work uses; the roller's speed and the bounces are estimates.</p>
 </section>
 
 <!-- ================================================================== 6 -->
@@ -585,7 +586,7 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
   <h3>What a ball can hit</h3>
   <ul>
     <li>Guardrails and alliance walls, treated as tall enough to keep every ball in. A ball whose centre was pushed past a wall is put back and counted as a wall clamp.</li>
-    <li>Hub bodies and the hexagonal funnel up to the 72 in opening (treated as a cylinder through its corners), so nothing rests on a hub or hangs in its funnel; the hub net on the neutral-zone side.</li>
+    <li>Hub bodies and the hexagonal funnel up to the 72 in opening (treated as a cylinder through its corners), so a loose ball never rests on a hub or hangs in its funnel (a ball that goes in follows the separate path under Hub exits); the hub net on the neutral-zone side.</li>
     <li>Trench parts: the base along the bump, the post, the arm across the lane (22.25 in clear underneath) and its support at the guardrail.</li>
     <li>Tower uprights, depot barriers (1.125 in, a fast ball hops over), and the bump ramps, which balls roll up and down.</li>
     <li>Robot bumpers, as above.</li>
@@ -645,8 +646,8 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
     <div class="panel">
       <h3 style="margin:0">Still scaled by eye</h3>
       <ul class="small">
-        <li>Hub roof (47 to 40 in square, up to 57 in), funnel bottom (32 in across the flats), inner opening (23.3 in), net loop height (65 in).</li>
-        <li>Hub exits (four 8.5 x 7 in openings, 30 to 39.5 in up) and the internal ramp.</li>
+        <li>Hub roof (47 to 40 in square, up to 57 in), net loop height (65 in).</li>
+        <li>Hub exits (four 8.5 x 7 in openings, 30 to 39.5 in up). The throat (26.8 in across the flats), ramp and lanes inside follow the project's Blender model.</li>
         <li>Trench arm section (5.8 x 4 in), post base, brackets and pivot, guardrail support.</li>
         <li>Bump ramp run (20 in; the real bump is a sharper ridge), outpost chute length.</li>
         <li>The station 1 / station 2 boundary, and driver-station shelf height and supports. Sign, light stack and timer are scaled off the Field Manual's figures.</li>
@@ -687,14 +688,14 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
 
   <h3 id="robot-type">Robot type: tall or low <span class="tag i">inferred</span></h3>
   <p>A team's type comes from its measured tracks over all its matches on the site, not from this match alone. A <b>trench pass</b> is a stretch of track that enters a trench footprint from one side, stays in the lane under the arm (robot centre within 4.6 ft, 1.40 m, of the guardrail), and leaves on the other side, with at least 60% of the frames around it detected rather than coasted. A coasted track is a straight line and can cut through anything.</p>
-  <p>A team is <b>low</b> when it has trench passes in at least 2 matches and in at least 10% of its tracked matches; otherwise it is <b>tall</b>. In the data the split falls between 7% and 14% of matches. A tall team's occasional pass is most likely a tracking error or a wrong team label. This is a rule of thumb, not a measurement of the robot.</p>
+  <p>A team is <b>low</b> when it has trench passes in at least 2 matches and in at least 10% of its tracked matches; otherwise it is <b>tall</b>. With 698 teams the split is no longer clean: a few tall teams with a single pass in under ten matches sit at 11 to 17%, about where the lowest low teams are (11 to 14%). A tall team's occasional pass is most likely a tracking error or a wrong team label. This is a rule of thumb, not a measurement of the robot.</p>
   <div class="tablewrap">
     <table>
       <thead><tr><th>Result over all matches</th><th>Teams</th><th>Trench passes</th></tr></thead>
       <tbody>
-        <tr><td>low</td><td class="num">94</td><td class="num">4,845</td></tr>
-        <tr><td>tall</td><td class="num">26</td><td class="num">23</td></tr>
-        <tr><td>total</td><td class="num">120</td><td class="num">4,868</td></tr>
+        <tr><td>low</td><td class="num">593</td><td class="num">20,839</td></tr>
+        <tr><td>tall</td><td class="num">105</td><td class="num">48</td></tr>
+        <tr><td>total</td><td class="num">698</td><td class="num">20,887</td></tr>
       </tbody>
     </table>
   </div>
@@ -732,7 +733,7 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
   <h3>Lenses</h3>
   <p>Every view except the driver stations uses the usual lens: 40 degrees top to bottom, or 52 degrees when the box is portrait (width under 0.9 times the height). The driver-station views use a wide lens closer to what a driver sees: 105 degrees across, turned into the vertical angle for the box's shape, <code>vertical = 2 atan(tan(52.5°) / aspect)</code>, capped at 110 degrees so a tall portrait box does not stretch into a near-fisheye. That is about 73 degrees top to bottom at 16:9, 93 degrees at 345 x 280, and the 110-degree cap on a phone in portrait, where the view is then only about 67 degrees across.</p>
   <p>Choosing any other preset, Follow included, animates the lens back to the usual one. A drag, pinch or wheel from a station view goes to Free and keeps the wide lens, so the picture does not jump; a change of box shape re-computes whichever lens is on. A free camera set with <code>look</code> always uses the usual lens.</p>
-  <p>Why 2 ft 2 in (0.65 m): further back than about 2 ft 4 in (0.7 m), the solid tower wall next to station 3 hides the far corner on the depot side completely. The embed test's sight check puts a robot-sized box, 2 ft 11 in x 2 ft 11 in x 1 ft 8 in (0.9 x 0.9 x 0.5 m), in each of the two far corners of the station's own zone and tests 18 points on each. A point counts as in frame by projection; it counts as hidden when a straight line from the eye hits a solid field piece (glass, nets and the hub funnel do not count). At 345 x 194, 345 x 280, 390 x 844, 844 x 390 and 1280 x 720, from all six stations, both boxes are at least partly in frame and not fully hidden. In landscape both boxes are wholly in frame; the corner on the station's own side is fully unobstructed, while 22 to 44% of the other corner is unobstructed from stations 1 and 2, and 33% of the depot-side corner from station 3. In portrait the boxes are only partly in frame, in the worst case 11% of the points.</p>
+  <p>Why 2 ft 2 in (0.65 m): further back than about 2 ft 4 in (0.7 m), the solid tower wall next to station 3 hides the far corner on the depot side completely. The embed test's sight check puts a robot-sized box, 2 ft 11 in x 2 ft 11 in x 1 ft 8 in (0.9 x 0.9 x 0.5 m), in each of the two far corners of the station's own zone and tests 18 points on each. A point counts as in frame by projection; it counts as hidden when a straight line from the eye hits a solid field piece (glass, nets and the hub funnel do not count). At 345 x 194, 345 x 280, 390 x 844, 844 x 390 and 1280 x 720, from all six stations, both boxes are at least partly in frame and not fully hidden. In landscape both boxes are wholly in frame; the corner on the station's own side is fully unobstructed, while of the other corner 17% is unobstructed from station 1 and 50% from station 2, and 39% of the depot-side corner from station 3. In portrait the boxes are only partly in frame, in the worst case 11% of the points.</p>
   <ul>
     <li><b>Timeline.</b> A scrub bar coloured by phase (auto, transition shift, shifts 1 to 4 coloured by which hub counts, end game) with a tick for every detected launch, red above and blue below. Drag to scrub. Speeds 0.5x, 1x, 2x, 4x. Under the host clock the play button, scrub bar, speed button and keys only send requests to the host (see <a href="#embedding">Embedding</a>).</li>
     <li><b>Keys.</b> Space or K plays and pauses; arrows jump 5 s (1 s with shift); 1 to 6 select a robot; Esc or 0 clears. Embedded, keys act only while the replay has focus (click the view first); the stand-alone page listens on the whole window. A host can also turn keys off.</li>
@@ -882,7 +883,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
 
   <h3>Matches that cannot be replayed in full</h3>
   <ul>
-    <li><b>No tracks</b> (<code>status.level</code> "none"). The replay mounts without error and shows the field, the score bar and the human-player throws, with a plain message; <code>status.ok</code> is false with a reason. This applies to the 15 matches of one event (2026ontor) that have no measured tracks.</li>
+    <li><b>No tracks</b> (<code>status.level</code> "none"). The replay mounts without error and shows the field, the score bar and the human-player throws, with a plain message; <code>status.ok</code> is false with a reason. No match on the site is in this state today; an early export of one event was.</li>
     <li><b>Some tracks</b> ("partial"). The robots without a track are not shown and take no part in the simulation.</li>
     <li><b>A team that did not play</b> (still "full" when the others are tracked). This is not a gap in the data: the robot is not shown, its chip and its camera-menu station are marked DNP, the About panel says the team did not play, and <code>status.absent</code> names the slot. The message about missing robots counts only the robots that played.</li>
     <li><b>No detected launches</b> ("partial"). Robots drive and the score bar's counted fuel is drawn as shots. No match on the site is in this state: every one has detected launches.</li>
@@ -890,7 +891,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
   <p class="small muted">In small boxes the message is cut to its first sentence, to keep the middle of the field clear.</p>
 
   <h3>Embed test</h3>
-  <p><code>embed-test/index.html</code> is a deliberately hostile host page. It has global rules on every element, button and select, a rule aimed at the replay's own class, a fixed-size container in a tall scrolling page, and transport controls outside the replay. It offers 345 x 194, 690 x 388 (the same shape at twice the size), 345 x 280, 375 x 280, 320 x 200, 390 x 844, 844 x 390, 900 x 500 and 1280 x 720 stages, besides phone and wide ones. A match menu offers qm27 as site files or the compact file, a match with no tracks, the largest frames.json and a match from a further event (2026onnob qm34). The URL takes <code>t=</code> (start time), <code>cam=</code> (a camera id) and <code>run=sight</code>, which runs only the driver-station checks. In its site mode, with the team chips, camera menu and labels button shown only in full screen, a page-side camera select and labels checkbox are kept in step through <code>onCamera</code> and <code>onLabels</code>, and a fake player seeks the replay every frame under the host clock and logs the requests it receives. It also exercises mount and destroy cycles, two instances at once and a forced fallback full screen. Ten mount and destroy cycles, three times over, showed no WebGL context warnings and no heap growth.</p>
+  <p><code>embed-test/index.html</code> is a deliberately hostile host page. It has global rules on every element, button and select, a rule aimed at the replay's own class, a fixed-size container in a tall scrolling page, and transport controls outside the replay. It offers 345 x 194, 690 x 388 (the same shape at twice the size), 345 x 280, 375 x 280, 320 x 200, 390 x 844, 844 x 390, 900 x 500 and 1280 x 720 stages, besides phone and wide ones. A match menu offers qm27 as site files or the compact file, a match that had no tracks in an early export, the largest frames.json and a match from a further event (2026onnob qm34). The URL takes <code>t=</code> (start time), <code>cam=</code> (a camera id) and <code>run=sight</code>, which runs only the driver-station checks. In its site mode, with the team chips, camera menu and labels button shown only in full screen, a page-side camera select and labels checkbox are kept in step through <code>onCamera</code> and <code>onLabels</code>, and a fake player seeks the replay every frame under the host clock and logs the requests it receives. It also exercises mount and destroy cycles, two instances at once and a forced fallback full screen. Ten mount and destroy cycles, three times over, showed no WebGL context warnings and no heap growth.</p>
   <p>Its self-test runs 89 checks on today's site files, none failing (88 where the test match's files do not say where a robot was seen in an alliance camera). They cover:</p>
   <ul class="small">
     <li>the computed touch-action in every mode, and synthetic touch pointer events, including cancels mid-gesture;</li>
@@ -909,31 +910,30 @@ player.on("pause", () =&gt; replay.pause());</pre>
 <!-- ================================================================== 9 -->
 <section id="numbers">
   <h2>Numbers for qm27 and the 30-match test</h2>
-  <p>From test runs in Node (headless) unless marked. The browser and Node give slightly different physics counts because the physics amplifies tiny differences in floating-point maths between JavaScript engines; within one browser the result is always the same.</p>
+  <p>From test runs in Node (headless) unless marked. The browser and Node give slightly different physics counts because the physics amplifies tiny differences in floating-point maths between JavaScript engines; within one browser the result is always the same. The counts and the load timing were measured again on 22 December 2026, with the balls going through the hubs and each team's own shooter; the scrub check, the mount cycles and the seek() cost are from earlier runs.</p>
   <div class="tablewrap">
     <table>
       <thead><tr><th>What</th><th>Value</th><th>Kind</th></tr></thead>
       <tbody>
-        <tr><td>Detected launches in the file</td><td class="num">640</td><td><span class="tag m">measured</span></td></tr>
-        <tr><td>Robot launches classed as hub shots, drawn as passes (G407)</td><td class="num">44 of 375</td><td><span class="tag i">inferred</span></td></tr>
-        <tr><td>Detected hub shots left without a score-bar count</td><td class="num">24</td><td><span class="tag i">inferred</span></td></tr>
-        <tr><td>&nbsp;&nbsp;drawn as misses (21 of them human-player throws)</td><td class="num">22</td><td><span class="tag i">inferred</span></td></tr>
+        <tr><td>Detected launches in the file</td><td class="num">627</td><td><span class="tag m">measured</span></td></tr>
+        <tr><td>Robot launches classed as hub shots, drawn as passes (G407)</td><td class="num">50 of 389</td><td><span class="tag i">inferred</span></td></tr>
+        <tr><td>Detected hub shots left without a score-bar count</td><td class="num">26</td><td><span class="tag i">inferred</span></td></tr>
+        <tr><td>&nbsp;&nbsp;drawn as misses (21 of them human-player throws)</td><td class="num">24</td><td><span class="tag i">inferred</span></td></tr>
         <tr><td>&nbsp;&nbsp;arriving while their hub did not count</td><td class="num">2</td><td><span class="tag i">inferred</span></td></tr>
-        <tr><td>Counted fuel with no detected launch</td><td class="num">126</td><td><span class="tag i">inferred</span></td></tr>
+        <tr><td>Counted fuel with no detected launch</td><td class="num">121</td><td><span class="tag i">inferred</span></td></tr>
         <tr><td>Empty-hopper launches filled by a floor ball rolling in</td><td class="num">61</td><td><span class="tag s">simulated</span></td></tr>
-        <tr><td>Launches drawn faint</td><td class="num">0</td><td><span class="tag s">simulated</span></td></tr>
-        <tr><td>Pick-ups</td><td class="num">609</td><td><span class="tag s">simulated</span></td></tr>
-        <tr><td>Bumper shoves</td><td class="num">3,284 (2,983 in the browser)</td><td><span class="tag s">simulated</span></td></tr>
-        <tr><td>Launched balls that bounced</td><td class="num">273</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Launches drawn faint</td><td class="num">10</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Pick-ups</td><td class="num">591</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Bumper shoves</td><td class="num">2,741</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Launched balls that bounced</td><td class="num">256</td><td><span class="tag s">simulated</span></td></tr>
         <tr><td>Balls accounted for, lowest / highest / at the end</td><td class="num">504 / 504 / 504, in qm27 and 30 other matches</td><td><span class="tag s">simulated</span></td></tr>
-        <tr><td>Wall clamps</td><td class="num">1 in qm27; 12,817 over 31 matches</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Wall clamps</td><td class="num">15 in qm27; 357 over 30 other matches</td><td><span class="tag s">simulated</span></td></tr>
         <tr><td>Scrub check: state reached by playing vs by jumping (browser)</td><td class="num">240 comparisons, 0 mismatches</td><td>test</td></tr>
-        <tr><td>Simulation at load (browser, development Mac)</td><td class="num">717 ms desktop, 1,254 ms phone size</td><td>timing</td></tr>
-        <tr><td>&nbsp;&nbsp;the same without the ball physics</td><td class="num">94 ms, 149 ms</td><td>timing</td></tr>
-        <tr><td>Work per rendered frame (browser)</td><td class="num">about 2.5 ms</td><td>timing</td></tr>
-        <tr><td>Ball keyframe memory</td><td class="num">5.4 to 5.6 MB</td><td>timing</td></tr>
-        <tr><td>Site files converted in the browser, first mount</td><td class="num">12 to 27 ms; 31 ms for the largest frames.json (2.1 MB)</td><td>timing</td></tr>
-        <tr><td>Browser conversion vs build_data.py output</td><td class="num">deep-equal for 727 of 727 matches</td><td>test</td></tr>
+        <tr><td>Simulation at load (browser, development Mac)</td><td class="num">about 1.2 s on a first mount, 0.55 s once warm</td><td>timing</td></tr>
+        <tr><td>Work per rendered frame (browser)</td><td class="num">about 1 ms</td><td>timing</td></tr>
+        <tr><td>Ball keyframe memory</td><td class="num">5.1 to 5.3 MB</td><td>timing</td></tr>
+        <tr><td>Site files converted in the browser, first mount</td><td class="num">27 to 36 ms (2 to 3 ms once warm)</td><td>timing</td></tr>
+        <tr><td>Browser conversion vs build_data.py output</td><td class="num">same values for 727 of 727 matches, and for 31 of 31 on today's data</td><td>test</td></tr>
         <tr><td>Mount and destroy cycles (browser)</td><td class="num">10 cycles x 3: no WebGL context warnings, no heap growth</td><td>test</td></tr>
         <tr><td>Embed self-test (browser, synthetic input)</td><td class="num">89 checks (88 without alliance-camera data), 0 failing</td><td>test</td></tr>
         <tr><td>Driver-station sight check (browser): far-corner boxes partly in frame and not fully hidden</td><td class="num">6 stations x 5 box shapes, 0 failing</td><td>test</td></tr>
@@ -941,7 +941,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
       </tbody>
     </table>
   </div>
-  <p class="small muted">Nearly all of the 12,817 wall clamps are in two matches where a measured track sits against a wall and keeps pushing balls into it. On phones the owner reports informally that it "loads pretty quickly"; there is no measured phone timing.</p>
+  <p class="small muted">The most wall clamps in one of the 30 matches is 66; they happen where a measured track sits against a wall and keeps pushing balls into it. On phones the owner reports informally that it "loads pretty quickly"; there is no measured phone timing.</p>
 </section>
 
 <!-- ================================================================== 10 -->
@@ -949,10 +949,10 @@ player.on("pause", () =&gt; replay.pause());</pre>
   <h2>Hosting notes</h2>
   <ul>
     <li>Static files only: no server code, no database. Any static host works.</li>
-    <li>three.js r170 is imported, pinned, from a CDN in exactly one file, <code>js/three.js</code>. The site will keep loading it from there and allow that one file in its content security policy. Nothing else is fetched from outside.</li>
-    <li>On the site, the plan is path 2: the match page mounts the replay with its own <code>frames.json</code> and <code>meta.json</code> and the site's <code>field.json</code>. That avoids about 164 MB of duplicate per-match files. <code>team_types.json</code> stays one season file built offline by <code>build_data.py</code>.</li>
-    <li>The stand-alone page still uses path 1, the prebuilt files from <code>build_data.py</code> (all 727 in about 20 s, about 235 kB each, 48 kB gzipped), with <code>index.json</code> listing label, event and teams for every built match.</li>
-    <li>The host page's requirements are listed under <a href="#embedding">Embedding</a>. Not on the public site at the time of writing; the site side plans the integration into its match page.</li>
+    <li>three.js r170 is imported, pinned, from a CDN in exactly one file, <code>js/three.js</code>. The site loads it from there and allows that one file in its content security policy. Nothing else is fetched from outside.</li>
+    <li>The site uses path 2: the match page mounts the replay with its own <code>frames.json</code> and <code>meta.json</code> and the site's <code>field.json</code>. That avoids roughly 490 MB of duplicate per-match files. <code>team_types.json</code> stays one season file built offline by <code>build_data.py</code>.</li>
+    <li>The stand-alone page still uses path 1, the prebuilt files from <code>build_data.py</code> (about 250 kB each, 49 kB gzipped), with <code>index.json</code> listing label, event and teams for every built match.</li>
+    <li>The host page's requirements are listed under <a href="#embedding">Embedding</a>.</li>
   </ul>
 </section>
 
@@ -963,7 +963,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
     <div class="limit"><h3>Heading is a guess <span class="tag i">inferred</span></h3><p>Robots face the way they drive. A robot that strafes or drives backwards looks as if it spins, and its intake points the wrong way, which also changes what it picks up.</p></div>
     <div class="limit"><h3>Balls roll in for empty-hopper launches <span class="tag s">simulated</span></h3><p>When the simulated hopper is empty at a detected launch, a floor ball from up to 16.4 ft (5 m) away slides into the intake. In qm27 this happened 61 times.</p></div>
     <div class="limit"><h3>Faint human-player throws <span class="tag s">simulated</span></h3><p>When an outpost is empty and no ball or robot is near it, a measured throw is drawn faint and vanishes. None in qm27; it happens in other matches.</p></div>
-    <div class="limit"><h3>Robots jump when seen again <span class="tag m">measured</span></h3><p>A robot not seen waits where it was last seen. When the tracker finds it again it jumps to the detected position, typically 5 ft (1.5 m) away and 13.5 ft (4.1 m) for one gap in ten, over 65 sampled matches. In that sample 12% of robot frames and 8% of robot launches are not seen.</p></div>
+    <div class="limit"><h3>Robots move while not seen <span class="tag m">measured</span></h3><p>A robot not seen waits where it was last seen. When the tracker finds it again it fades out there and fades in at the detected position, typically 5 ft (1.5 m) away and 13.5 ft (4.1 m) for one gap in ten, over 65 sampled matches. In that sample 8% of robot launches were not seen. In a sample of 30 of today's matches, robots are not seen for 11.6% of their time.</p></div>
     <div class="limit"><h3>Balls jitter when pinned <span class="tag s">simulated</span></h3><p>A ball caught between a robot and a wall is pushed both ways every step and shakes.</p></div>
     <div class="limit"><h3>Balls do not stack <span class="tag s">simulated</span></h3><p>Ball-on-ball contact only pushes balls apart on the carpet; piles spread out flat.</p></div>
     <div class="limit"><h3>Tall robots through the trench arm <span class="tag i">inferred</span></h3><p>On a few tracks a robot typed tall drives under the 22.25 in arm, so the model passes through it. The type rule allows a tall team the odd measured pass.</p></div>
@@ -971,10 +971,10 @@ player.on("pause", () =&gt; replay.pause());</pre>
     <div class="limit"><h3>Which team stands in which station</h3><p>Teams are placed in driver stations in score-bar order. Nothing in the manual ties the two, so a station view or sign may show the wrong team.</p></div>
     <div class="limit"><h3>Driver-station views chosen by eye</h3><p>The eye 2 ft 2 in (0.65 m) behind the wall and 5 ft 5 in (1.65 m) up, the aim and the 105-degree lens are choices, not measurements of a real driver. The sight check only shows that both far corners of the zone are partly visible; it does not test the robots or balls in between.</p></div>
     <div class="limit"><h3>Scaled-by-eye details</h3><p>Several hub and trench details have no dimension in the drawings and are scaled from them; see <a href="#field">the list above</a>.</p></div>
-    <div class="limit"><h3>Phone performance</h3><p>Only reported informally by the owner ("loads pretty quickly"). There is no timing from a real phone: the phone-size timing above was taken on the development Mac, at phone size.</p></div>
+    <div class="limit"><h3>Phone performance</h3><p>Only reported informally by the owner ("loads pretty quickly"). There is no timing from a real phone: the timings above were taken on the development Mac.</p></div>
     <div class="limit"><h3>Touch tested with synthetic events only</h3><p>The embedded touch gestures (page scroll, sideways turn, pinch, two-finger tilt) were tested with synthetic pointer events in the embed test, not with real fingers on a phone.</p></div>
     <div class="limit"><h3>Real full screen untested</h3><p>The fill-the-window fallback has been tested. The path through the browser's own Fullscreen API has not yet been tested in a real browser window.</p></div>
-    <div class="limit"><h3>Launches the software does not see</h3><p>The software does not see every launch. Counted fuel with no detected launch is drawn from a likely robot (126 in qm27), and launches that were neither seen nor counted do not appear at all.</p></div>
+    <div class="limit"><h3>Launches the software does not see</h3><p>The software does not see every launch. Counted fuel with no detected launch is drawn from a likely robot (118 in qm27; for 3 more no robot had a ball, so only the hub flashes), and launches that were neither seen nor counted do not appear at all.</p></div>
   </div>
 </section>
 
