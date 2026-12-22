@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from frc_vision_scout.track_noshow import (EMPTY_GE3, EMPTY_MAX_SHARE, FLAG_GE3, MAX_SHARE, alliance_presence,
+from frc_vision_scout.track_noshow import (EMPTY_GE3, EMPTY_MAX_SHARE, FLAG_GE3, MAX_SHARE, absent_teams, alliance_presence,
                                            chain_share, checked_list, checked_played, decide, disqualified,
                                            doubt_note, doubtful_teams)
 
@@ -104,6 +104,25 @@ def test_listed_team_is_emptied_whatever_the_detector_says():
     r = decide(_presence(0.9), TEAMS, {111, 222, 333, 444, 555, 666}, shares,
                listed={333: {**e, "page_note": "Not on the field (short).", "confirmation": "the owner saw two"}})
     assert r["red"]["note"] == "Not on the field (short)." and "the owner saw two" in r["red"]["reason"]
+
+
+def test_list_may_name_two_robots_of_an_alliance():
+    # 2026cahal qm14: one red robot on the field
+    shares = {111: 0.9, 222: 0.1, 333: 0.03, 444: 0.9, 555: 0.9, 666: 0.9}
+    e = {"checked_by": "Claude agents", "date": "22 Dec 2026", "method": "nine stills"}
+    one = decide(_presence(0.0), TEAMS, {444, 555, 666}, shares, listed={222: {"team": 222, **e}})["red"]
+    assert "absent_teams" not in one and list(absent_teams(one)) == [222]                  # one: the record as before
+    r = decide(_presence(0.0), TEAMS, {444, 555, 666}, shares,
+               listed={222: {"team": 222, **e, "note": "n222"}, 333: {"team": 333, **e, "note": "n333"}})
+    a = absent_teams(r["red"])
+    assert r["red"]["decision"] == "empty" and list(a) == [222, 333] and "doubtful_teams" not in r["red"]
+    assert "n222" in a[222]["reason"] and "n333" in a[333]["reason"] and "team 333" in a[333]["reason"]
+    assert "Claude agents" in a[333]["note"] and absent_teams(r["blue"]) == {}
+    three = decide(_presence(0.0), TEAMS, {444, 555, 666}, shares, listed={t: {"team": t, **e} for t in (111, 222, 333)})
+    assert list(absent_teams(three["red"])) == [111, 222] and "2 per alliance" in three["red"]["reason"]
+    # the rule alone never empties two
+    r = decide(_presence(0.0), TEAMS, {111, 444, 555, 666}, shares)["red"]
+    assert r["decision"] == "flag" and absent_teams(r) == {}
 
 
 def test_reading_the_official_record_and_the_list():

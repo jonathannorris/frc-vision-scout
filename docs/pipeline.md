@@ -490,6 +490,8 @@ flowchart TD
   also records what the rule alone would have decided. Format: `{"absent": [{"team", "alliance", "checked_by",
   "date", "method", "confirmation", "page_note", "note"}]}`; only `team` is required. Unless `confirmation` says
   otherwise, the page and `identity.json` say the entry is not confirmed by a person.
+  The list may name two robots of one alliance (2026cahal qm14: one red robot played); both slots are emptied and
+  `identity.json` gets `absent_teams` with a reason for each. The rule by itself never empties more than one.
 - The checked list can also clear a flag: `"played": [{"alliance", "checked_by", "date", "method", "confirmation",
   "note"}]` says that someone looked at the video and saw all three robots of that colour. The alliance then gets
   no flag and no doubtful robot (it also overrides an emptying by the rule alone; a team listed as absent wins).

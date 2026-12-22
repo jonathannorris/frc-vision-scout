@@ -253,6 +253,8 @@ def automatic_fill_and_flags(match_id: str, tr: pd.DataFrame, out: dict, auto: d
         if ns.get("decision") == "empty":
             alliances[al]["no_show"] = {"absent_team": ns["absent_team"], "basis": ns.get("basis"),
                                         "note": ns.get("note"), "reason": ns["reason"], "evidence": ns["evidence"]}
+            if ns.get("absent_teams"):   # added key: the checked list named two robots of this alliance
+                alliances[al]["no_show"]["absent_teams"] = {str(t): v for t, v in ns["absent_teams"].items()}
         elif ns.get("decision") == "flag":
             reasons.append(ns["reason"])
             alliances[al]["no_show"] = {"possible": True, "evidence": ns["evidence"]}

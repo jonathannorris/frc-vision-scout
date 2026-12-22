@@ -151,8 +151,10 @@ def detect_band(match_id: str, from_calibration: bool | None = None) -> tuple[in
 # A composite broadcast layout (layout.COMPOSITES) may have its own detector weights, in the same models folder as
 # robot_pose.pt. Experiment 49: "cmp2026" (2026 Championship, Houston) uses weights fine-tuned on Houston frames
 # labelled by a Claude agent. Every other match (the standard layout, the Ontario variants) keeps robot_pose.pt.
-# FRC_DETECT_LAYOUT_WEIGHTS=off turns this off (every match uses robot_pose.pt / --weights).
-LAYOUT_WEIGHTS = {"cmp2026": "robot_pose_cmp2026.pt"}
+# "cmp2026_full" is the same broadcast and field camera with the two side views switched off.
+# FRC_DETECT_LAYOUT_WEIGHTS=off turns this off (every match uses robot_pose.pt / --weights); =require makes a missing
+# file an error instead of a printed note (the season queue sets it, so an event is never detected with the wrong one).
+LAYOUT_WEIGHTS = {"cmp2026": "robot_pose_cmp2026.pt", "cmp2026_full": "robot_pose_cmp2026.pt"}
 LAYOUT_WEIGHTS_ENV = "FRC_DETECT_LAYOUT_WEIGHTS"
 
 
@@ -168,13 +170,16 @@ def weights_for(match_id: str, default: Path | None = None) -> Path:
     """Detector weights for a match: LAYOUT_WEIGHTS of its composite layout when that file exists (and
     FRC_DETECT_LAYOUT_WEIGHTS is not off), else `default` (DEFAULT_WEIGHTS)."""
     default = Path(default) if default is not None else DEFAULT_WEIGHTS
-    if _env_flag(LAYOUT_WEIGHTS_ENV) is False:
+    require = os.environ.get(LAYOUT_WEIGHTS_ENV, "").strip().lower() == "require"
+    if not require and _env_flag(LAYOUT_WEIGHTS_ENV) is False:
         return default
     f = LAYOUT_WEIGHTS.get(layout_name(match_id) or "")
     if f is None:
         return default
     p = DEFAULT_WEIGHTS.parent / f
     if not p.exists():
+        if require:
+            raise FileNotFoundError(f"layout weights required but missing: {p.name} ({match_id})")
         print(f"{match_id}: layout weights {p} missing; using {default}", flush=True)
         return default
     return p

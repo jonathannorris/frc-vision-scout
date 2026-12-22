@@ -46,12 +46,32 @@ Do its camera fits beforehand, outside the queue, so somebody can look at them:
 1. `batch prepare`, then `batch run --identity --until calibration --max-auto-calibrations 90` in a data folder of its own (CPU).
 2. Look at the overlay of the event's first fit. If only a tag or two could be read the fit can be badly wrong (2026nccab:
    camera 18 m up); write the tags' pixel centres to `out/<match>/landmark_picks.json` and fit again.
+   A small rms is not enough: without the centre line or a tag nothing holds the fit sideways (four matches of 2026nccab were
+   8-13 px off with rms 0.4). Look at the centre line and the tags in every overlay, enlarged.
 3. `batch approve-calibration <match> --by "who looked"`. Every other match then keeps that camera position and only aims and zooms.
 4. In `queue.json`: `"seed_from": "<that out folder>", "seed_until": "calibration"`. The queue detects the robots itself and leaves
    out a match whose fit puts them where robots cannot be.
 
 An event set up this way is passed over until each of its fits has been looked at (step 3); the queue does the next one and
 comes back to it by itself.
+
+### A second pass over some matches
+
+For matches worth doing again with newer code, for example with a better alliance-camera fit, while detections, score bar and field
+camera are reused:
+
+```json
+{"event": "2026onwel", "run": "2026onwel-views", "matches": ["2026onwel_qm31"], "seed_from": "<stored out folder>",
+ "library_from": "<photo store of the first run>", "env": {"FRC_VIEWS_CAMERA_POOL": "<first run's view_cameras.json files>"}, "pack": true}
+```
+
+- Results go to `staged/<run>/` and `packs/<run>.tar.gz`; the first run's stay as they are.
+- **The photo store matters.** A match is compared with photos from the matches before it. Without the first run's store only the few
+  matches of this pass would count, and names would get worse. The store is `<root>/<event>/<model>/matches/`; it is copied when the
+  queue has none for the event. Check it against the first run: `identity_library.Library(...).version()` must give the
+  `library` record of each match's stored `matcher/decision.json`.
+- `FRC_VIEWS_CAMERA_POOL` is where a match without an own camera borrows one from; by default that is only this pass's matches.
+- The first pass's `out/` and `work/` folders must be packed and gone, else the queue stops with an error.
 
 ### The progress page
 
@@ -76,4 +96,6 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
 - The view pass needs `FRC_DETECT_DEVICE` set: unset means CPU (about 127 s a match instead of 15). The queue sets it.
 - The bumper reader's adapter and end views are opt-in in the code (`FRC_IDENTITY_ADAPTER`, `FRC_IDENTITY_ENDVIEW`); they are
   set in `queue.json`.
+- A layout with detector weights of its own (`detect.LAYOUT_WEIGHTS`, today Houston's and Half Moon Bay's) needs that file in
+  `data/work/models/`. The queue sets `FRC_DETECT_LAYOUT_WEIGHTS=require`, so a missing file stops it with an error.
 - If the matcher's files are missing, the batch would name every match by the reader alone. The queue stops with an error instead.
