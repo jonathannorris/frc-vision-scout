@@ -56,7 +56,7 @@ for m in ms:
         if s == "detect" and os.environ.get("FAKE_ROBOTS") == m: st["verdict"] = "needs_calibration"
         if s == "export":
             (dash / m).mkdir(parents=True, exist_ok=True)
-            for f in ("meta.json", "frames.json"): (dash / m / f).write_text(json.dumps([m, f]))
+            for f in ("meta.json", "frames.json"): (dash / m / f).write_text(json.dumps([m, f] + ([os.environ["MARK"]] if "MARK" in os.environ else [])))
         st["stages"][s] = {"status": "ok", "result": {"device": "cuda"}}; put(p, st); did(m, s)
 '''
 
@@ -345,6 +345,39 @@ def test_progress_page_is_kept_up_to_date(tmp_path):
     assert "| 4 of 4 | Finished, being checked | No |" in t
     assert str(tmp_path) not in t and sorted(x.name for x in nas.iterdir()) == ["QUEUE.md", "other.txt"]
     assert (nas / "other.txt").read_text() == "mine"
+
+
+def test_second_pass_over_some_matches(tmp_path):
+    """Matches of an event run again from their stored inputs, with the first run's photo store and settings of their own."""
+    lib = tmp_path / "first" / "2026test" / "model" / "matches"
+    lib.mkdir(parents=True)
+    (lib / "2026test_qm1.json").write_text("photos")
+    root = setup(tmp_path, pack=True)
+    again = [MS[1], MS[3]]
+    c = json.loads((root / "queue.json").read_text())
+    c["events"].append({"event": "2026test", "run": "2026test-views", "matches": again, "seed_from": str(tmp_path / "seed"),
+                        "pack": True, "library_from": str(tmp_path / "first"), "env": {"MARK": "second"}})
+    (root / "queue.json").write_text(json.dumps(c))
+    (root / "queue_page.json").write_text(json.dumps({"path": str(tmp_path / "QUEUE.md"), "names": {"2026test": "Test"}}))
+    if not sys.platform.startswith("linux"):                      # without GNU tar's compare the first pass's folders stay,
+        assert start(root).wait(60) == 1                          # and a second pass never starts on top of them
+        assert "still has folders of an earlier pass" in json.loads((root / "state.json").read_text())["stopped_why"]
+        return
+    assert start(root).wait(90) == 0
+    for m in MS:                                                  # the first pass's results are untouched
+        assert json.loads((root / "staged/2026test" / m / "meta.json").read_text()) == [m, "meta.json"]
+    s2 = root / "staged/2026test-views"
+    assert sorted(x.name for x in s2.iterdir()) == again
+    assert json.loads((s2 / MS[1] / "meta.json").read_text()) == [MS[1], "meta.json", "second"]
+    assert (root / "data/work/library_match/2026test/model/matches/2026test_qm1.json").read_text() == "photos"
+    assert [x.split()[0] for x in did(root) if " views" in x] == MS + again
+    assert {p.name for p in (root / "packs").glob("*.tar.gz")} == {"2026test.tar.gz", "2026test-views.tar.gz"}
+    t = (tmp_path / "QUEUE.md").read_text()
+    assert "| Test | `2026test` | 4 of 4 |" in t and "| Test, second pass | `2026test` | 2 of 2 |" in t
+    st = SQ.Queue(root).status()
+    assert "2026test: 4 done" in st and "2026test-views: 2 done" in st
+    n = len(did(root))
+    assert start(root).wait(60) == 0 and len(did(root)) == n
 
 
 def test_event_waits_until_its_camera_fits_are_looked_at(tmp_path):

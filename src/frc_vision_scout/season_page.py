@@ -110,7 +110,7 @@ def render(events: list[dict], page: dict, now: list, later: list, stopped: str 
             s = "Next" if e is next_ else "Waiting"
             if e["cameras"]:
                 s += ", cameras being set up"
-        out.append(f"| {names.get(k, k)} | `{k}` | {e['done']} of {e['total']} | {s} | {SITE.get(site.get(k), 'No')} |")
+        out.append(f"| {names.get(k, k)}{', second pass' if e.get('second') else ''} | `{k}` | {e['done']} of {e['total']} | {s} | {SITE.get(site.get(k), 'No')} |")
     out.append("")
     if any(site.get(e["key"]) == "older" for e in events):
         out.append('- "Older version" means the event is on the site from an earlier tracker and is being run again.')

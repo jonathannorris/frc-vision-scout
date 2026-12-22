@@ -13,6 +13,9 @@
   reads   identify, then track_noreads + match (GPU)
   final   match_decide .. trim (CPU), in schedule order: a match's photo library is the matches before it
   staged  meta.json + frames.json copied to <root>/staged/<event>/<match>/ when the match is complete
+  A second pass over some matches of an event (new camera fits, names again): an entry with "run" (its own name; staged/<run>/,
+  packs/<run>.tar.gz), "matches", "library_from" (the matcher's photo store of the first run: a match uses the photos of the
+  matches before it, also of those that are not run again) and "env" (settings of this entry only, e.g. FRC_VIEWS_CAMERA_POOL)
   pack    with "pack": true for the event, its working folders become one checked packs/<event>.tar.gz ("keep_folders": true
           leaves the folders too); with `packs_to` set, a compared copy goes there
 
@@ -237,9 +240,10 @@ class Queue:
         self.out, self.work, self.dash = (self.data / x for x in ("out", "work", "dash"))
         self.lock = GpuLock(Path(self.cfg["lock"]), self.root)
         self.state = read_json(self.root / "state.json") or {}
-        for k, v in (("tries", {}), ("left_out", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}),
+        for k, v in (("tries", {}), ("left_out", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}), ("begun", {}),
                      ("yields", [])):
             self.state.setdefault(k, v)
+        self.ev: dict = {}                            # the entry being run
         self.child: subprocess.Popen | None = None
         self.stopping = False
         self.last_give = 0.0
@@ -286,11 +290,17 @@ class Queue:
         else:
             self.save()
 
-    def staged_dir(self, m: str) -> Path:
-        return self.root / "staged" / m.split("_", 1)[0] / m
+    @staticmethod
+    def rid(ev: dict) -> str:
+        """The name an entry goes by: its "run", else the event key."""
+        return ev.get("run") or ev["event"]
 
-    def staged(self, m: str) -> bool:
-        d = self.staged_dir(m)
+    def staged_dir(self, m: str, ev: dict | None = None) -> Path:
+        ev = ev or self.ev
+        return self.root / "staged" / (self.rid(ev) if ev else m.split("_", 1)[0]) / m
+
+    def staged(self, m: str, ev: dict | None = None) -> bool:
+        d = self.staged_dir(m, ev)
         return (d / "meta.json").exists() and (d / "frames.json").exists()
 
     # ----------------------------------------------------------------- giving way
@@ -414,6 +424,7 @@ class Queue:
         e.update(FRC_OUT_DIR=str(self.out), FRC_WORK_DIR=str(self.work), FRC_DASH_DIR=str(self.dash),
                  FRC_MATCHER_LIBRARY=str(self.work / "library_match"), TMPDIR=str(t), MPLCONFIGDIR=str(t / "mpl"),
                  YOLO_CONFIG_DIR=str(t / "yolo"), PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1")
+        e.update({k: str(v) for k, v in (self.ev.get("env") or {}).items()})
         e.setdefault("FRC_DETECT_LAYOUT_WEIGHTS", "require")      # a missing file is an error, never another detector
         if gpu:
             e["FRC_DETECT_DEVICE"] = "cuda:0"     # unset means CPU for the view pass (detect.resolve_device)
@@ -795,10 +806,10 @@ class Queue:
     def pack(self, ev: dict) -> None:
         """A finished event's out/ and work/ folders into packs/<event>.tar.gz; the folders go only after tar has compared
         every file in the pack with the one on disk. staged/, dash/ and the photo library stay."""
-        e = ev["event"]
+        e, ek = self.rid(ev), ev["event"]
         p, tmp = self.root / "packs" / f"{e}.tar.gz", self.root / "packs" / f".{e}.tmp"
         p.parent.mkdir(exist_ok=True)
-        dirs = [str(d.relative_to(self.data)) for b in (self.out, self.work) for d in sorted(b.glob(f"{e}_*"))]
+        dirs = [str(d.relative_to(self.data)) for b in (self.out, self.work) for d in sorted(b.glob(f"{ek}_*"))]
         while dirs:
             self.wait_clear()
             try:
@@ -851,10 +862,11 @@ class Queue:
             pg = read_json(self.root / "queue_page.json")
             if not pg or not pg.get("path"):
                 return
-            ev = [{"key": e["event"], "total": len(ms), "done": sum(self.staged(m) for m in ms),
-                   "set_aside": [m for m in ms if self.left_out(m) and not self.staged(m)],
-                   "finished": e["event"] in self.state["events_done"], "now": e["event"] == self.state.get("event"),
-                   "cameras": bool(e["event"] not in self.state["events_done"] and self.fits_open(e))}
+            ev = [{"key": e["event"], "run": self.rid(e), "second": "run" in e, "total": len(ms),
+                   "done": sum(self.staged(m, e) for m in ms),
+                   "set_aside": [m for m in ms if self.left_out(m) and not self.staged(m, e)],
+                   "finished": self.rid(e) in self.state["events_done"], "now": self.rid(e) == self.state.get("event"),
+                   "cameras": bool(self.rid(e) not in self.state["events_done"] and self.fits_open(e))}
                   for e in self.cfg["events"] for ms in [self.matches(e)]]
             waiting = max(0, sum(not e["finished"] for e in ev) - 1)
             now_, later, moved = SP.lists(pg, {e["key"] for e in ev}, waiting, self.state.get("page_moved") or [])
@@ -888,7 +900,7 @@ class Queue:
         """The first open event whose camera fits are all looked at; waits when every open one still needs that."""
         said = None
         while True:
-            todo = [e for e in self.cfg["events"] if e["event"] not in self.state["events_done"]]
+            todo = [e for e in self.cfg["events"] if self.rid(e) not in self.state["events_done"]]
             if not todo:
                 return None
             wait = {}
@@ -896,17 +908,48 @@ class Queue:
                 n = len(self.fits_open(e))
                 if not n:
                     return e
-                wait[e["event"]] = n
+                wait[self.rid(e)] = n
             if wait != said:
                 self.log("waiting: camera fits to look at: " + ", ".join(f"{k} {n}" for k, n in wait.items()))
                 said = wait
             self.save(event=None, paused_why="camera fits have to be looked at: " + ", ".join(wait))
             self.sleep(30)
 
+    def begin(self, ev: dict) -> None:
+        """Once per entry. A second pass starts clean: nothing the first pass left may count as done. The photo store is the
+        first run's; it is only copied when this queue has none for the event."""
+        r = self.rid(ev)
+        if r in self.state["begun"]:
+            return
+        if ev.get("library_from"):
+            src, dst = Path(ev["library_from"]).expanduser() / ev["event"], self.work / "library_match" / ev["event"]
+            if not src.is_dir():
+                raise RuntimeError(f"{r}: no photo store at {src}")
+            if not dst.exists():
+                tmp = dst.with_name(f".{dst.name}.tmp")
+                shutil.rmtree(tmp, ignore_errors=True)
+                shutil.copytree(src, tmp)
+                os.replace(tmp, dst)
+                self.log(f"{r}: photo store of the first run copied")
+        if "run" in ev:
+            for m in self.matches(ev):
+                if (self.dash / m).exists() and self.staged(m, {"event": ev["event"]}):
+                    shutil.rmtree(self.dash / m)      # the first pass's export, also in staged/
+                left = [str(b.name) for b in (self.out, self.work, self.dash) if (b / m).exists()]
+                if left:
+                    raise RuntimeError(f"{r}: {m} still has folders of an earlier pass ({', '.join(left)}); pack and remove them first")
+                self.state["views_done"].pop(m, None)
+                self.state["left_out"].pop(m, None)
+                for k in [k for k in self.state["tries"] if k.startswith(m + "|")]:
+                    del self.state["tries"][k]
+        self.state["begun"][r] = now()
+        self.save()
+
     def run_event(self, ev: dict) -> None:
-        e = ev["event"]
+        e, self.ev = self.rid(ev), ev
         self.save(event=e, paused_why=None)
         self.log(f"{e}: start or go on")
+        self.begin(ev)
         self.page()
         self.wait_clear()
         self.seed(ev)
@@ -1007,13 +1050,13 @@ class Queue:
         total = 0
         for ev in self.cfg["events"]:
             ms = self.matches(ev)
-            d = sum(self.staged(m) for m in ms)
+            d, name = sum(self.staged(m, ev) for m in ms), self.rid(ev)
             f = sum(self.left_out(m) for m in ms)
             total += d
-            mark = "finished" if ev["event"] in s["events_done"] else ("now" if ev["event"] == s.get("event") else "waiting")
+            mark = "finished" if name in s["events_done"] else ("now" if name == s.get("event") else "waiting")
             v = sum(m in s["views_done"] for m in ms)
             r = sum(self.ok(m, "identify", "match") for m in ms) if mark == "now" else 0
-            out.append(f"{ev['event']}: {d} done, {f} failed, {len(ms) - d - f} left ({mark}"
+            out.append(f"{name}: {d} done, {f} failed, {len(ms) - d - f} left ({mark}"
                        + (f"; end views {v}, reads {r}" if mark == "now" else "") + ")")
         sec = s["seconds"]
         if total:
