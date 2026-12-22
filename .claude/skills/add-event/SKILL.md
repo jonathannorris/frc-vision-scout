@@ -6,8 +6,11 @@ description: Bring a new official FRC event into the project end to end, from Bl
 # Add an event
 
 References: `docs/pipeline.md` ("Running a whole event", "Running a match or event at a new venue"),
-`hosting/README.md` ("Add a finished event from the batch PC"), and the `process-match` and `publish-site` skills.
+`docs/season-queue.md`, `hosting/README.md` ("Add a finished event from the batch PC"), and the `process-match` and `publish-site` skills.
 Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_scout/batch.py` and `hosting/add_event.py`.
+
+**Which way.** A whole event goes through the season queue: do steps 1 to 4 here, then add it to the queue
+(`docs/season-queue.md`, "A new venue") in place of step 5. The plain batch in step 5 is for a small event or a trial.
 
 ## Rules
 
@@ -51,6 +54,10 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    (`landmarks.json`, then `uv run python -m frc_vision_scout.field --match <id>`). `layout_unsupported` and `no_bar`
    videos are set aside; count and report them.
 
+   An event outside Ontario may use another screen layout: Houston's (Half Moon Bay, Pinnacles) and a one-camera layout with a tall
+   score bar (Cabarrus) are known (`docs/pipeline.md`, "The broadcast frame"). A new layout needs work in `layout.py` first.
+   Houston's layout needs its own detector weights file.
+
 5. **Full run (PC, GPU).** With the site's identity settings (see the `process-match` skill):
 
    ```sh
@@ -63,7 +70,12 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    that the matcher cannot run, every match is named by the reader alone; say so in the report.
    Re-run once to clear `failed:` or `interrupted:` matches. Count verdicts, identity flags and timings, and the
    matches that fell back to the reader with their reasons (`status.json` `stages.track.result.identity_fallback`).
-   Early qualifiers of a new event often fall back with `no_reference`: some teams have no photos yet.
+   Early qualifiers of a new event often fall back with `no_reference`: some teams have no photos yet, and their names
+   are the weakest of the event (Cabarrus: 43% of named time unknown in the first ten matches, 15% after qualification 30).
+
+   **Absent robots.** The no-show rule does not find them all (6 of 14 at Half Moon Bay, 13 of 22 at Cabarrus). Count how
+   often three robots of a colour are seen apart, look at the doubtful alliances on stills, and record the absent teams
+   (`docs/pipeline.md`, "Checking a possible no-show on stills"). Up to two of one alliance can be recorded.
 
 6. **Bring it to the Mac.**
 
@@ -74,7 +86,9 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    .venv/bin/python hosting/add_event.py <event> --skip <match_id> # leave a match held for review uncopied
    ```
 
-   It copies only from the ssh host set in `hosting/add_event.py`, read-only, and wakes the PC if needed.
+   For an event from the queue, take the staged folders: `--from-dir <folder>`, with `--only <match_id>...` for part of them
+   and `--replace` when the event is already on the Mac. Back up the folders it replaces first.
+   Without `--from-dir` it copies only from the ssh host set in `hosting/add_event.py`, read-only, and wakes the PC if needed.
    `--no-copy` rebuilds event files and index from folders already on the Mac; `--no-statbotics` skips ratings.
 
 7. **Passes and dead time.** The site's pass and dead-time columns come from analyses kept outside the repository
@@ -83,6 +97,10 @@ Commands were checked against `src/frc_vision_scout/tba.py`, `src/frc_vision_sco
    so in the report rather than filling the gap.
 
 8. **Publish** with the `publish-site` skill (dry run first).
+
+9. **Docs.** Change or add the event's row in `docs/site_versions.json`, run `python3 hosting/site_counts.py --write`, add a run
+   entry (the `report-results` skill), and refresh the homepage (`docs/keeping-docs-current.md`, "An event"). In the queue, set the event to `"new"` under `site` in
+   `queue_page.json`.
 
 ## Report
 

@@ -19,6 +19,8 @@ return (async () => {
 //         png_compression (saved setting, normally 15): 0 to 100 for Blender's PNG writer.
 //           Baku 0.7.5's native sequence writer ignores this setting.
 //         ray_plan: optional field-only fisheye from render_camera.py (sequence only)
+//         fuel_slots (true with fuel_instances): when building, keep the number of balls drawn the same in every frame
+//         people_instances (true with fuel_instances): when building, draw the people's moving pieces from tables, not as animated objects
 //         sample_floor_curves (false): when building with fuel_instances, preserve the ungrouped floor keys
 //         cad_rules ([]): extra [part-name pattern, surface] rules for the CAD, tried before the job's own
 //         materials ({}): changes to the job's surfaces by name, e.g. {"red_glow": {"emission": 6}}, for trying a look
@@ -31,6 +33,7 @@ return (async () => {
 //         frames [indices into job.blender_frames] (all)   percentage (100)   tag   open (path of a saved scene.blend
 //         to reuse instead of building)   save (true: writes <job_dir>/scene.blend after building)
 //         cycles {name: value} extra Cycles settings for the beauty pass, e.g. {"denoising_use_gpu": true}
+//         drop: a name pattern; matching objects are removed after opening; freeze: they stay but stand still; thin, plain: see there (timing tests only)
 //         field_aa (sequence only, off by default): override samples and Cycles filter settings for field colour
 //           alone, e.g. {"samples":16,"filter_width":2}. Restored before the ID and end cameras.
 //         require_optix (false): fail closed before rendering if the active Cycles backend is not GPU-only OptiX.
@@ -44,6 +47,9 @@ return (async () => {
 // A params.json in the job folder is read too (the command line wins); it saves shell quoting.
 //         views (true): also render the job's other cameras (job.views: the broadcast's two bottom views), beauty
 //           Cycles only, as <name>_<i>.png. view_percentage sets their size (default: percentage)
+//         view_id_engine ('CYCLES'): 'BLENDER_WORKBENCH' draws those masks as wide perspective pictures into
+//           wide_view_<name>, view_id_over (2) times finer than the lens at its centre; vast/lens_masks.py then
+//           looks every lens pixel up in them and writes id_view_<name> (sequence order, plain 'id_' names only)
 //         view_ids (false): single-sample masks through the end lenses. view_id_color and mask_views
 //           use <name>_id. object_view_ids, fresh_view_ids and ids_only use id_<name>.
 // Writes <job_dir>/render_<tag>/beauty_<i>.png, id_<i>.png and timing.json, the layout finish.py reads.
@@ -54,6 +60,10 @@ const P = Object.assign({engine: 'CYCLES', samples: 16, device: 'CPU', lens: 'pi
                          cad: true, cad_join: true, cad_probe: false, cad_twin: false, cad_split: false},
                         fs.exists('params.json') ? JSON.parse(fs.read('params.json')) : {}, params);
 if (!P.job_dir) throw new Error('params.job_dir (absolute path of the job folder) is required');
+// Fewer objects for Cycles to pass over, and never one more than in the picture before: the default for grouped fuel.
+P.people_instances ??= !!P.fuel_instances && !P.open;
+P.fuel_slots ??= !!P.fuel_instances && !P.open;
+if (P.fuel_slots && !P.fuel_instances) throw new Error('fuel_slots needs fuel_instances');
 if (P.sample_floor_curves && (!P.fuel_instances || P.open))
   throw new Error('sample_floor_curves requires building a new fuel_instances scene');
 const JOB = JSON.parse(fs.read('job.json'));
@@ -736,13 +746,45 @@ function fuelInstances(col, prototype, register, mat) {
   // Keep each buffer below a million coordinates on Baku's JS bridge.
   const width = Math.max(1,Math.floor(990000/(3*(JOB.blender_frames.length+2))));
   let groups = 0;
+  if (P.fuel_slots) {
+    const slots = fuelSlots(n);
+    for (let at=0; at<slots.length; at+=width) fuelBatch(col,prototype,register,mat,0,Math.min(slots.length-at,width),groups++,slots.slice(at,at+width));
+    return {balls:n,slots:slots.length,groups,seconds:(now()-t)/1000};
+  }
   for (let offset=0; offset<n; offset+=width) {
     fuelBatch(col,prototype,register,mat,offset,Math.min(n-offset,width),groups++);
   }
   return {balls:n,groups,seconds:(now()-t)/1000};
 }
 
-function fuelBatch(col,prototype,register,mat,offset,n,group) {
+// Optional fuel_slots. Cycles rebuilds everything it holds on the card when a picture has more objects than the one
+// before (0.7 to 1.8 s for a frame, on about a third of the frames). So the number of balls drawn never changes: each
+// slot is lent to one ball after another, and a slot without a ball waits as a speck far below the floor. A ball keeps
+// its slot from the frame before it is seen to the frame after, so its blur is its own.
+function fuelSlots(n) {
+  const frames = JOB.blender_frames, floor = JOB.floor_balls.points.length;
+  const start = frames[0]-1, end = frames[frames.length-1]+1, lives = [];
+  for (let i=0; i<n; i++) {
+    let a = start, b = end;
+    if (i < floor) b = Math.min(end,(JOB.floor_balls.gone_at?.[i] ?? end+1)-1);
+    else {
+      const seen = JOB.visible[JOB.flight_balls[i-floor].name];
+      a = Infinity; b = -Infinity;
+      for (const f of seen) { if (f < a) a = f; if (f > b) b = f; }
+    }
+    a = Math.max(a,start); b = Math.min(b,end);
+    if (a <= b) lives.push({i, from: Math.max(start,a-1), to: Math.min(end,b+1)});
+  }
+  lives.sort((x,y) => x.from-y.from || x.i-y.i);
+  const slots = [];
+  for (const life of lives) {
+    const free = slots.find(s => s[s.length-1].to < life.from);
+    if (free) free.push(life); else slots.push([life]);
+  }
+  return slots;
+}
+
+function fuelBatch(col,prototype,register,mat,offset,n,group,slots=null) {
   const fb = JOB.floor_balls, flights = JOB.flight_balls;
   const frames = JOB.blender_frames;
   const start = frames[0]-1, end = frames[frames.length-1]+1;
@@ -752,12 +794,12 @@ function fuelBatch(col,prototype,register,mat,offset,n,group) {
     throw new Error('Instancing requires a continuous clip, one size and less than 16M ball-frames');
   }
   const positions = new Float32Array(3*size), live = new Float32Array(size);
-  function write(i, keys, first, stop, visible) {
+  function write(slot, i, keys, first, stop, visible, from=start, to=end) {
     if (!keys.length) throw new Error('Missing fuel path ' + i);
-    const z0 = fb.points[i+offset]?.[2] ?? fb.r;
+    const z0 = fb.points[i]?.[2] ?? fb.r;
     let k = 0;
-    for (let f = start; f <= end; f++) {
-      const j = (f-start)*n + i;
+    for (let f = from; f <= to; f++) {
+      const j = (f-start)*n + slot;
       while (k+1 < keys.length && keys[k+1][0] <= f) k++;
       const a = keys[k], b = keys[k+1] ?? a;
       const blend = a === b ? 0 : Math.max(0,(f-a[0])/(b[0]-a[0]));
@@ -770,11 +812,11 @@ function fuelBatch(col,prototype,register,mat,offset,n,group) {
   }
   const temp = P.sample_floor_curves && offset < fb.points.length ? D.objects.new('fuel_sample',null) : null;
   const samples = temp && new Float32Array(2*(end-start+1));
-  for (let j=0; j<n; j++) {
-    const i = j+offset;
+  const lent = slots ? slots.flatMap((s,j) => s.map(b => [j,b.i,b.from,b.to])) : Array.from({length:n},(_,j) => [j,j+offset,start,end]);
+  for (const [j,i,from,to] of lent) {
     if (i<fb.points.length) {
       const ks = fb.tracks?.[i];
-      write(j,ks ?? [[start,...fb.points[i]]],start,fb.gone_at?.[i] ?? end+1);
+      write(j,i,ks ?? [[start,...fb.points[i]]],start,fb.gone_at?.[i] ?? end+1,null,from,to);
       if (temp && ks) {
         const act = floorAction(temp,i,ks,(fc,axis) => {
           fc.convert_to_samples(start,end+1);
@@ -782,7 +824,7 @@ function fuelBatch(col,prototype,register,mat,offset,n,group) {
           if (points.length !== end-start+1) throw new Error('Incomplete fuel curve ' + i);
           points.foreach_get('co',samples);
           if (samples[0] !== start || samples[samples.length-2] !== end) throw new Error('Wrong fuel frame span');
-          for (let k=0; k<=end-start; k++) positions[3*(k*n+j)+axis] = samples[2*k+1];
+          for (let k=from-start; k<=to-start; k++) positions[3*(k*n+j)+axis] = samples[2*k+1];
         });
         temp.animation_data.action = null;
         D.actions.remove(act);
@@ -790,7 +832,7 @@ function fuelBatch(col,prototype,register,mat,offset,n,group) {
     } else {
       const b = flights[i-fb.points.length];
       if (JOB.keys[b.name].some(row => row.slice(4).some(Boolean))) throw new Error('Rotating fuel');
-      write(j,JOB.keys[b.name],start,end+1,new Set(JOB.visible[b.name]));
+      write(j,i,JOB.keys[b.name],start,end+1,new Set(JOB.visible[b.name]),from,to);
     }
   }
   if (temp) D.objects.remove(temp);
@@ -849,7 +891,12 @@ function fuelBatch(col,prototype,register,mat,offset,n,group) {
   row.inputs.get('Count').default_value = n;
   const set = node('GeometryNodeSetPosition');
   wire(set.inputs.get('Geometry'),row.outputs.get('Mesh'));
-  wire(set.inputs.get('Position'),p);
+  const parked = slots && scalar('SUBTRACT',1,active);
+  if (slots) {
+    const down = node('ShaderNodeCombineXYZ');
+    wire(down.inputs[2],scalar('MULTIPLY',parked,-500));
+    wire(set.inputs.get('Position'),vector('ADD',vector('SCALE',p,active),down.outputs[0]));
+  } else wire(set.inputs.get('Position'),p);
   const src = node('GeometryNodeObjectInfo');
   src.transform_space = 'ORIGINAL';
   src.inputs.get('Object').default_value = prototype;
@@ -859,11 +906,141 @@ function fuelBatch(col,prototype,register,mat,offset,n,group) {
   shade.inputs.get('Material').default_value = mat;
   const instances = node('GeometryNodeInstanceOnPoints');
   wire(instances.inputs.get('Points'),set.outputs.get('Geometry'));
-  wire(instances.inputs.get('Selection'),active);
   wire(instances.inputs.get('Instance'),shade.outputs.get('Geometry'));
-  instances.inputs.get('Scale').default_value = [fb.r,fb.r,fb.r];
+  if (slots) wire(instances.inputs.get('Scale'),scalar('ADD',scalar('MULTIPLY',active,fb.r),scalar('MULTIPLY',parked,.0001)));
+  else {
+    wire(instances.inputs.get('Selection'),active);
+    instances.inputs.get('Scale').default_value = [fb.r,fb.r,fb.r];
+  }
   wire(node('NodeGroupOutput').inputs.get('Geometry'),instances.outputs.get('Instances'));
   ob.modifiers.new('Per frame','NODES').node_group = nt;
+}
+
+// Optional people_instances. Six hundred moving pieces cost far more as animated objects than as the picture they
+// make: the time goes with the number of objects, not with what they do or how finely they are drawn. Here one object
+// per 60 pieces holds their places and turns at every frame, as fuelBatch does for the balls, and draws the pieces as
+// instances. The seated crowd is two more such objects, with one row each. No piece then needs a hidden second user.
+// Places and turns run straight between whole frames, which is where all the keys are, so nothing moves.
+function pieceGroups(col, pieces) {
+  const frames = JOB.blender_frames, start = frames[0]-1, end = frames[frames.length-1]+1, span = end-start+1;
+  if (!frames.every((f,i) => f === i+start+1)) throw new Error('people_instances requires a continuous clip');
+  const width = Math.max(1,Math.floor(990000/(3*span)));       // coordinates on Baku's bridge, as for the fuel
+  let groups = 0;
+  for (let at=0; at<pieces.length; at+=width) pieceGroup(col,pieces.slice(at,at+width),groups++,start,span);
+  return groups;
+}
+
+function pieceGroup(col, pieces, group, start, span) {
+  const n = pieces.length, size = n*span;
+  if (!n) throw new Error('Empty people group');
+  const place = new Float32Array(3*size), turn = new Float32Array(3*size), last = new Float32Array(size);
+  const sizes = new Float32Array(size).fill(1);
+  const still = span === 1;
+  const store = D.collections.new(`people_store_${group}`);
+  C.scene.collection.children.link(store);
+  pieces.forEach(([mv,ob],i) => {
+    const name = `piece_${group}_${String(i).padStart(4,'0')}`;       // the nodes take them in the order of their names
+    ob.name = name;
+    if (ob.name !== name) throw new Error('Name taken: ' + name);
+    ob.location = [0,0,0];
+    ob.rotation_euler = [0,0,0];
+    ob.scale = [1,1,1];
+    sizes[i] = mv.size ?? 1;
+    store.objects.link(ob);
+    col.objects.unlink(ob);
+    let k = 0;
+    for (let f=0; f<span; f++) {
+      const t = start+f, j = f*n+i;
+      while (k+1 < mv.frames.length && mv.frames[k+1] <= t) k++;
+      const l = Math.min(k+1,mv.frames.length-1);
+      const u = l === k ? 0 : Math.max(0,(t-mv.frames[k])/(mv.frames[l]-mv.frames[k]));
+      for (let c=0; c<3; c++) place[3*j+c] = mv.loc[k][c]+u*(mv.loc[l][c]-mv.loc[k][c]);
+      const q = c => mv.quat[k][c]+u*(mv.quat[l][c]-mv.quat[k][c]);
+      last[j] = q(0);
+      for (let c=0; c<3; c++) turn[3*j+c] = q(c+1);
+    }
+  });
+  const data = D.meshes.new('people_table');
+  data.vertices.add(size);
+  data.vertices.foreach_set('co',place);
+  data.attributes.new('turn','FLOAT_VECTOR','POINT').data.foreach_set('vector',turn);
+  data.attributes.new('size','FLOAT','POINT').data.foreach_set('value',sizes);
+  data.attributes.new('turn_w','FLOAT','POINT').data.foreach_set('value',last);
+  data.update();
+  const ob = D.objects.new('people_group_'+group,data);
+  ob.color = [0,0,0,1];                    // Workbench's mask takes an instance's colour from here: nobody
+  col.objects.link(ob);
+  const nt = D.node_groups.new('PeoplePieces_'+group,'GeometryNodeTree');
+  for (const way of ['INPUT','OUTPUT']) nt.interface.new_socket('Geometry',{in_out:way,socket_type:'NodeSocketGeometry'});
+  const node = name => nt.nodes.new(name);
+  const wire = (socket, value) => { if (typeof value === 'number') socket.default_value = value; else nt.links.new(value,socket); };
+  const scalar = (op,a,b) => {
+    const m = node('ShaderNodeMath');
+    m.operation = op;
+    wire(m.inputs[0],a);
+    if (b !== undefined) wire(m.inputs[1],b);
+    return m.outputs[0];
+  };
+  const table = node('NodeGroupInput').outputs.get('Geometry');
+  const index = node('GeometryNodeInputIndex').outputs.get('Index');
+  const named = (type,name) => {
+    const a = node('GeometryNodeInputNamedAttribute');
+    a.data_type = type;
+    a.inputs.get('Name').default_value = name;
+    return a.outputs.get('Attribute');
+  };
+  const frame = still ? 0 : scalar('SUBTRACT',node('GeometryNodeInputSceneTime').outputs.get('Frame'),start);
+  const lower = still ? 0 : scalar('FLOOR',frame), part = still ? 0 : scalar('FRACT',frame);
+  const look = (type,value,at) => {
+    const s = node('GeometryNodeSampleIndex');
+    s.data_type = type;
+    s.domain = 'POINT';
+    wire(s.inputs.get('Geometry'),table);
+    wire(s.inputs.get('Value'),value);
+    wire(s.inputs.get('Index'),at);
+    return s.outputs.get('Value');
+  };
+  const between = (type,value) => {
+    if (still) return look(type,value,index);
+    const [a,b] = [lower,scalar('ADD',lower,1)].map(row => look(type,value,scalar('ADD',scalar('MULTIPLY',row,n),index)));
+    if (type === 'FLOAT') return scalar('ADD',a,scalar('MULTIPLY',scalar('SUBTRACT',b,a),part));
+    const v = (op,x,y) => {
+      const m = node('ShaderNodeVectorMath');
+      m.operation = op;
+      wire(m.inputs[0],x);
+      wire(op === 'SCALE' ? m.inputs.get('Scale') : m.inputs[1],y);
+      return m.outputs[0];
+    };
+    return v('ADD',a,v('SCALE',v('SUBTRACT',b,a),part));
+  };
+  const xyz = node('ShaderNodeSeparateXYZ');
+  wire(xyz.inputs[0],between('FLOAT_VECTOR',named('FLOAT_VECTOR','turn')));
+  const quat = node('FunctionNodeQuaternionToRotation');
+  wire(quat.inputs.get('W'),between('FLOAT',named('FLOAT','turn_w')));
+  for (const [i,c] of ['X','Y','Z'].entries()) wire(quat.inputs.get(c),xyz.outputs[i]);
+  const row = node('GeometryNodeMeshLine');
+  row.inputs.get('Count').default_value = n;
+  const set = node('GeometryNodeSetPosition');
+  wire(set.inputs.get('Geometry'),row.outputs.get('Mesh'));
+  wire(set.inputs.get('Position'),between('FLOAT_VECTOR',node('GeometryNodeInputPosition').outputs.get('Position')));
+  const src = node('GeometryNodeCollectionInfo');
+  src.transform_space = 'ORIGINAL';
+  src.inputs.get('Collection').default_value = store;
+  src.inputs.get('Separate Children').default_value = true;
+  src.inputs.get('Reset Children').default_value = true;
+  const inst = node('GeometryNodeInstanceOnPoints');
+  wire(inst.inputs.get('Points'),set.outputs.get('Geometry'));
+  wire(inst.inputs.get('Instance'),src.outputs.get('Instances'));
+  inst.inputs.get('Pick Instance').default_value = true;
+  wire(inst.inputs.get('Instance Index'),index);
+  wire(inst.inputs.get('Rotation'),quat.outputs.get('Rotation'));
+  wire(inst.inputs.get('Scale'),look('FLOAT',named('FLOAT','size'),index));
+  wire(node('NodeGroupOutput').inputs.get('Geometry'),inst.outputs.get('Instances'));
+  ob.modifiers.new('Per frame','NODES').node_group = nt;
+  // The pieces themselves are only the pattern: out of the view layer, so no picture passes over them.
+  const layer = Array.from(C.scene.view_layers[0].layer_collection.children).find(c => c.name === store.name);
+  layer.exclude = true;
+  return ob;
 }
 
 // Cache exactly the imported and joined field. Keep the event lights,
@@ -1037,7 +1214,7 @@ function build(field = null) {
     if (opts.views_only) ob['views_only'] = 1;     // drawn only in the job's other views (hidden while the field view renders)
     if (opts.through) ob['through'] = 1;
     if (opts.camera_only) for (const k of ['visible_diffuse', 'visible_glossy', 'visible_transmission', 'visible_volume_scatter', 'visible_shadow']) attempt('camera_only ' + k, () => { ob[k] = false; });
-    if (opts.instance) {
+    if (opts.instance && !P.people_instances) {      // the second user is one more object to pass over in every picture
       const twin = D.objects.new(name + '_twin', m);
       col.objects.link(twin);
       twin.location = [0, 0, -500];
@@ -1106,7 +1283,7 @@ function build(field = null) {
   }
   if (!packedFuel) for (const b of JOB.flight_balls) DYN[b.name] = addBall(b.name, [0, 0, -5], b.r, b.mat, 'ball');
   // Still people at the back of the hall share one mesh per body and pose. Their clothes sit on the object.
-  const shapes = new Map();
+  const shapes = new Map(), seated = {};
   for (const s of JOB.static) {
     if (s.kind !== 'person') continue;
     if (!shapes.has(s.mesh)) {
@@ -1118,7 +1295,7 @@ function build(field = null) {
       m.shade_smooth();
       shapes.set(s.mesh, m);
     }
-    for (const twin of shapes.get(s.mesh).users === 0 ? [false, true] : [false]) {
+    for (const twin of shapes.get(s.mesh).users === 0 && !P.people_instances ? [false, true] : [false]) {
       const ob = D.objects.new(s.name + (twin ? '_twin' : ''), shapes.get(s.mesh));
       col.objects.link(ob);
       const names = s.mats.map((n, i) => { const sl = ob.material_slots[i]; sl.link = 'OBJECT'; sl.material = MATS[n]; return MATS[n].name; });
@@ -1131,12 +1308,17 @@ function build(field = null) {
       if (s.views_only) ob['views_only'] = 1;
       if (s.camera_only) for (const k of ['visible_diffuse', 'visible_glossy', 'visible_transmission', 'visible_volume_scatter', 'visible_shadow']) attempt('camera_only ' + k, () => { ob[k] = false; });
       count++;
+      if (P.people_instances) {
+        const kind = s.views_only ? 'hall' : 'arena';
+        (seated[kind] ??= []).push([{frames: [0], loc: [s.loc], quat: [[Math.cos(s.yaw/2), 0, 0, Math.sin(s.yaw/2)]], size: s.scale}, ob]);
+      }
     }
   }
   // people's moving pieces (job.movers): a mesh with several surfaces and its own place and turn at chosen frames,
   // straight lines between them. Each has a second user far below the floor, as addMesh's instance does, so Cycles
   // keeps one search structure per piece and only moves it. In the mask pass they are black, like the still venue.
   let moverKeys = 0, moverDev = null;
+  const grouped = [];
   for (const mv of JOB.movers ?? []) {
     const m = meshFrom(mv.name, mv.verts, mv.faces);             // comes with one surface slot
     for (let i = 1; i < mv.mats.length; i++) m.materials.append(null);
@@ -1154,8 +1336,15 @@ function build(field = null) {
       count++;
       return ob;
     };
+    // people_instances: this piece itself waits far below the floor and a group object draws it where it belongs
+    const inGroup = P.people_instances && !(mv.kids ?? []).length;
     const ob = mk(mv.name);
-    if (!P.single_movers) {
+    if (inGroup) {
+      (mv.frames.length > 1 ? grouped : seated.arena ??= []).push([mv, ob]);
+      moverKeys += mv.frames.length;
+      continue;
+    }
+    if (!P.single_movers && !P.people_instances) {
       const twin = mk(mv.name + '_twin');
       twin.location = [0, 0, -500];
       twin.scale = [0.0001, 0.0001, 0.0001];
@@ -1190,6 +1379,17 @@ function build(field = null) {
       moverKeys += n;
     }
     for (const kd of mv.kids ?? []) addText(kd.name, kd.body, kd.height, kd.matrix, kd.mat, mv.role, null, ob, kd.bold);
+  }
+  if (P.people_instances) {
+    const groups = pieceGroups(col, grouped);
+    for (const [kind, list] of Object.entries(seated)) {
+      const ob = pieceGroup(col, list, kind, 0, 1);
+      if (kind === 'hall') {
+        ob['views_only'] = 1;
+        for (const k of ['visible_diffuse', 'visible_glossy', 'visible_transmission', 'visible_volume_scatter', 'visible_shadow']) ob[k] = false;
+      }
+    }
+    notes.push(`people_instances: ${grouped.length} moving pieces in ${groups} groups, still ones: ${Object.entries(seated).map(([k, l]) => l.length + ' ' + k)}`);
   }
   if (moverDev !== null && moverDev > 0.002) notes.push(`people's keys do not run straight between frames: ${moverDev.toFixed(4)} m off at a midpoint`);
   // floor fuel that moves: keys [frame, x, y] written in bulk (a key on every frame of motion, so curve shape is moot);
@@ -1355,6 +1555,28 @@ if (P.open) {
 }
 let build_s = (now() - T0) / 1000;
 
+// drop: leave out objects whose name matches, to see what they cost. For timing only: the pictures are then wrong.
+if (P.drop) {
+  const gone = Array.from(D.objects).filter(o => new RegExp(P.drop).test(o.name));
+  for (const o of gone) D.objects.remove(o);
+  notes.push(`drop: ${gone.length} objects left out`);
+}
+// freeze: the same objects drawn but standing still
+if (P.freeze) {
+  let n = 0;
+  for (const o of Array.from(D.objects)) if (new RegExp(P.freeze).test(o.name) && o.animation_data) { o.animation_data_clear(); n++; }
+  notes.push(`freeze: ${n} objects stand still`);
+}
+// thin: [pattern, share]: fewer faces on matching meshes. plain: one grey surface on everything
+if (P.thin) {
+  let n = 0;
+  for (const o of Array.from(D.objects)) if (o.type === 'MESH' && new RegExp(P.thin[0]).test(o.name)) { o.modifiers.new('thin','DECIMATE').ratio = P.thin[1]; n++; }
+  notes.push(`thin: ${n} meshes`);
+}
+if (P.plain) {
+  const m = D.materials.new('plain_grey');
+  C.scene.view_layers[0].material_override = m;
+}
 // ------------------------------------------------------------------------------------------------ render
 const scene = C.scene, r = scene.render;
 if (P.png_compression != null) {
@@ -1482,7 +1704,8 @@ function setPass(idPass, fisheyeId = false) {
       shade.inputs.get('Material').default_value = D.materials.get(idPass ? 'id_ball' : JOB.floor_balls.mat);
     }
   }
-  for (const ob of THROUGH) ob.hide_render = idPass && !(P.solid_glass && ob['role'] === 'field');
+  // a robot's elastic covers (held_load) stay in the mask, as the robot's own
+  for (const ob of THROUGH) if (!ob.keys().includes('held_load')) ob.hide_render = idPass && !(P.solid_glass && ob['role'] === 'field');
   r.film_transparent = composite && !idPass;
   r.image_settings.color_mode = r.film_transparent ? 'RGBA' : 'RGB';
   r.use_motion_blur = P.blur && !idPass;
@@ -1607,6 +1830,12 @@ function animateDisplays() {
     }
     readings += clocks.size;
     for (const [s,clock] of clocks) {
+      if (scene.keys().includes('held_sets')) {                 // built with fuel_slots: nothing comes or goes
+        const steps = [];
+        for (const [f,text] of rows) if (!steps.length || steps[steps.length-1][1] !== (s === text)) steps.push([f, s === text]);
+        holdSteps(clock, steps);
+        continue;
+      }
       let hidden = null;
       for (const [f,text] of rows) {
         if (hidden === (s !== text)) continue;
@@ -1671,6 +1900,30 @@ function applyFrame(i, idPass) {
 }
 const HUB_DARK = {};
 let KEYED = !!visSaved;
+// Show and hide an object by moving it: always drawn, a speck far below the floor while it is not in use.
+// steps: [first frame, shown], each held until the next. The change is half way between frames, outside every shutter,
+// so nothing streaks.
+function holdSteps(ob, steps) {
+  if (steps.length === 1) { ob.hide_render = !steps[0][1]; return 0; }
+  if (ob.animation_data?.action) throw new Error('Already animated: ' + ob.name);
+  ob.animation_data_create();
+  const act = D.actions.new(ob.name + '_steps');
+  ob.animation_data.action = act;
+  const flat = new Int32Array(steps.length);                             // 0: hold until the next key
+  const key = (path, ax, on, off) => {
+    const fc = act.fcurve_ensure_for_datablock(ob, path, {index: ax});
+    const co = new Float32Array(steps.length*2);
+    steps.forEach(([f,v],k) => { co[2*k] = f - .5; co[2*k+1] = v ? on : off; });
+    fc.keyframe_points.add(steps.length);
+    fc.keyframe_points.foreach_set('co', co);
+    fc.keyframe_points.foreach_set('interpolation', flat);
+    fc.update();
+    if (Math.abs(fc.evaluate(steps[1][0] - .51) - (steps[0][1] ? on : off)) > 1e-6) throw new Error('The steps are not held');
+  };
+  key('delta_location', 2, 0, -500);
+  for (let ax = 0; ax < 3; ax++) key('delta_scale', ax, 1, .0001);
+  return steps.length;
+}
 // For an animation render nothing can be set by script between frames, so what appears and disappears is keyed:
 // balls in flight (seen only while flying) and floor fuel a robot drove over (gone from then on).
 function keyVisibility() {
@@ -1679,6 +1932,15 @@ function keyVisibility() {
   const first = frames[0];
   for (const ob of FLIGHT) {
     const vis = VISIBLE[ob.name] ?? new Set();
+    // fuel_slots: a robot's load is many meshes of which a few show. Showing one that was hidden makes Cycles rebuild
+    // everything it holds (see fuelSlots), so all are always drawn, and those not in use wait as specks far below.
+    if (P.fuel_slots) {
+      const steps = [];
+      for (const bf of frames) { const on = vis.has(bf); if (!steps.length || steps[steps.length-1][1] !== on) steps.push([bf, on]); }
+      ob['held_load'] = 1;
+      n += holdSteps(ob, steps);
+      continue;
+    }
     let prev = null;
     for (const bf of frames) {
       const hide = !vis.has(bf);
@@ -1714,6 +1976,7 @@ function keyVisibility() {
 if (!P.open && P.cache_visibility) {
   const t = now();
   scene['visibility_count'] = keyVisibility();
+  if (P.fuel_slots) scene['held_sets'] = 1;
   scene['visibility_length'] = frames.length;
   scene['visibility_tick'] = P.vis_tick ? 1 : 0;
   scene.frame_set(frames[0]);
@@ -1824,8 +2087,42 @@ function objectMaskShader() {
   objectMaskShader.material = mat;
   return mat;
 }
+// Workbench has no polynomial lens. Give it a straight one at the same place that holds every ray of the real lens.
+const FLAT_IDS = !!P.view_ids && P.view_id_engine === 'BLENDER_WORKBENCH';
+if (FLAT_IDS && (suffixIds || districtPrefix || P.order !== 'sequence' || P.id_engine !== 'BLENDER_WORKBENCH' ||
+                 P.object_view_ids || P.fresh_view_ids || VIEW_PCT !== 100))
+  throw new Error('view_id_engine needs the plain id_view masks, order sequence, id_engine BLENDER_WORKBENCH and full size');
+const wideLens = {};
+function setWide(v) {
+  const L = v.lens, [w, h] = L.render_size, mm = L.sensor_width_mm / w;
+  if (L.pixel_aspect[0] !== 1 || Math.abs(L.pixel_aspect[1] - 1) > 1e-9) throw new Error('Wide masks need square pixels');
+  const angle = x => -L.fisheye_polynomial.reduceRight((a, k) => a*x + k, 0);
+  let tx = 0, ty = 0;
+  for (let i = 0; i <= 200; i++) for (const [x, y] of [[(i/200 - .5)*w, h/2], [w/2, (i/200 - .5)*h]]) {
+    const d = Math.hypot(x, y), t = Math.tan(angle(d*mm))/d;
+    tx = Math.max(tx, Math.abs(x*t)); ty = Math.max(ty, Math.abs(y*t));
+  }
+  if (!(tx > 0 && ty > 0 && tx < 4 && ty < 4)) throw new Error('This lens is too wide for a straight mask');
+  const over = P.view_id_over ?? 2, f = over / (-L.fisheye_polynomial[1]*mm);
+  const size = [2*Math.ceil(tx*f + 2), 2*Math.ceil(ty*f + 2)];
+  const cd = D.cameras.new('wide_' + v.name), cam = D.objects.new('wide_' + v.name, cd), eye = D.objects.get('cam_' + v.name);
+  scene.collection.objects.link(cam);
+  cam.matrix_world = Matrix(v.matrix_world);
+  cd.clip_start = eye.data.clip_start; cd.clip_end = eye.data.clip_end;
+  cd.sensor_fit = 'HORIZONTAL'; cd.sensor_width = 36; cd.type = 'PERSP'; cd.lens = f*36/size[0];
+  scene.camera = cam;
+  [r.resolution_x, r.resolution_y] = size;
+  // the lens as Blender stores it (32-bit), so the lookup uses the very same one
+  wideLens['id_' + v.name] = {size, f_px: cd.lens*size[0]/36, from: 'wide_' + v.name, lens: L};
+}
 function beginView(v, mask) {
-  setPass(mask, mask);
+  setPass(mask, mask && !FLAT_IDS);
+  if (mask && FLAT_IDS) {
+    const back = setView(v);
+    scene.view_settings.exposure = 0;
+    setWide(v);
+    return back;
+  }
   if (mask && P.fresh_view_ids) r.use_persistent_data = false;
   const back = setView(v);
   if (mask) {
@@ -1893,7 +2190,7 @@ function setViewId(v) {
   const restore = setView(v);
   scene.view_settings.exposure = 0;
   scene.cycles.samples = 1;
-  for (const ob of THROUGH) if (!P.solid_glass || ob['role'] !== 'field') ob.hide_render = true;
+  for (const ob of THROUGH) if (!ob.keys().includes('held_load') && (!P.solid_glass || ob['role'] !== 'field')) ob.hide_render = true;
   return restore;
 }
 if (P.profile) {
@@ -2104,7 +2401,7 @@ if (P.order === 'sequence') {
       scene.frame_start = frames[run.items[0]];
       scene.frame_end = frames[run.items[run.items.length - 1]];
       const t = now();
-      await renderRun(pass, scene.frame_start, scene.frame_end);
+      await renderRun(mask && FLAT_IDS ? wideLens[pass].from : pass, scene.frame_start, scene.frame_end);
       const each = Math.round((now() - t) / run.items.length) / 1000;
       for (const i of run.items) (RECS[i] ??= {index: i, blender_frame: frames[i]})[pass + '_s'] = each;
     }
@@ -2174,6 +2471,7 @@ const info = {tag: TAG, engine: P.engine, device: device ?? P.device, samples: P
               crop: P.lens === 'pinhole' ? null : lensPlan.crop, scale, blender: 'Baku 5.3', scene_build_s: Math.round(build_s * 100) / 100,
               ...(P.view_ids && !suffixIds && districtPrefix ? {view_ids: VIEWS.map(v => 'id_'+v.name)} : {}),
               built, sequence: seqInfo, order: P.order, views: VIEWS.map(v => v.name), view_scale: VIEW_PCT / 100, frames: times, total_s: Math.round(now() - T0) / 1000, notes};
+if (FLAT_IDS) info.wide_ids = wideLens;
 if (P.view_ids && suffixIds) info.view_ids = (maskViews ?? VIEWS.map(v => v.name)).map(n => n + '_id');
 if (maskViews) info.mask_views = maskViews;
 if (P.view_ids && suffixIds) info.view_id_persistent = P.view_id_persistent ?? !!P.persistent;

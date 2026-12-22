@@ -6,13 +6,14 @@
   "compatibility_date": "2026-10-01",
 
   // The only addresses are the two custom domains below: no *.workers.dev address and no preview addresses.
-  // Both serve the same site; neither redirects to the other.
-  // Keep frc.jonathannorris.ca first: sync.py --verify reads the first "pattern" here as the site's address.
+  // frcscout.app is the main address (owner's choice, 22 Dec 2026). frc.jonathannorris.ca stays attached, but a
+  // Redirect Rule on the jonathannorris.ca zone sends every request for it to frcscout.app (see README.md).
+  // Keep frcscout.app first: sync.py --verify reads the first "pattern" here as the site's address.
   "workers_dev": false,
   "preview_urls": false,
   "routes": [
-    { "pattern": "frc.jonathannorris.ca", "custom_domain": true },
-    { "pattern": "frcscout.app", "custom_domain": true }
+    { "pattern": "frcscout.app", "custom_domain": true },
+    { "pattern": "frc.jonathannorris.ca", "custom_domain": true }
   ],
 
   // build.py copies the dashboard's page, styles and scripts (nothing else) into ./public before every deploy.

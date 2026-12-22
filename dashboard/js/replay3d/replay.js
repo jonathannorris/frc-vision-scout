@@ -18,7 +18,7 @@
 // launch point. The card reads "not seen 3.2 s" (seconds since it was last detected) and no speed.
 import * as THREE from "./three.js";
 import { ballAt } from "./physics.js";
-import { SLOTS, BALL_R, TOTAL_FUEL, makeGeo, decode, simulate, poseAt, nameAt } from "./sim.js";
+import { SLOTS, BALL_R, TOTAL_FUEL, makeGeo, decode, simulate, poseAt, nameAt, modelOf } from "./sim.js";
 import { buildField, COLORS } from "./field.js";
 import { HALL, makeEnvironment, contactMaterial, netTexture } from "./look.js";
 import { buildRobot, hopperSlots } from "./robots.js";
@@ -75,7 +75,7 @@ const TEMPLATE = `
   <div class="cinfo">
     <div class="cId"><span class="cTeam">–</span> <small class="cSlot"></small></div>
     <dl>
-      <div class="cdType"><dt>Model</dt><dd class="cType">–</dd></div>
+      <div class="cdType"><dt>Model<span class="cGen" hidden> (generic)</span></dt><dd class="cType">–</dd></div>
       <div class="cdSpeed"><dt>Speed</dt><dd class="cSpeed">–</dd></div>
       <div class="cdFuel" title="Fuel scored: the pipeline's estimate"><dt>Fuel scored (est.)</dt><dd class="cFuel"><span class="cFuelA">≈</span><span class="cFuelN">–</span><span class="cFuelR"></span><span class="cFuelU"> fuel</span></dd></div>
       <div class="cdTrack"><dt>Position</dt><dd class="cTrack">–</dd></div>
@@ -117,8 +117,8 @@ const TEMPLATE = `
   <div class="panel" role="dialog" aria-label="About this view">
     <div class="phead"><h2>About this view</h2><button type="button" class="aboutClose" aria-label="Close">✕</button></div>
     <div class="pbody">
-    <p class="aboutSum"><b>Measured:</b> positions and launches. <b>Inferred:</b> heading, robot type. <b>Simulated:</b> the balls.</p>
-    <p>A prototype 3D replay of one match, rebuilt from what the match tracker measures in the broadcast video. The robots are drawn to resemble each team's kind of robot, from the project's own descriptions (a stand-in where there is none); they are not exact models.</p>
+    <p class="aboutSum"><b>Measured:</b> <span class="aboutNoHead">positions and launches</span><span class="aboutHead" hidden>positions, launches, and headings where seen well</span>. <b>Inferred:</b> <span class="aboutNoHead">heading, </span>robot type. <b>Simulated:</b> the balls.</p>
+    <p>A prototype 3D replay of one match, rebuilt from what the match tracker measures in the broadcast video. The robots are drawn to resemble each team's kind of robot, from the project's own descriptions; they are not exact models. Robots without a description of their own are one of a few generic types.</p>
     <h3>Measured from the video</h3>
     <ul>
       <li>Each robot's position, frame by frame. A faded robot is at an estimated position. A robot not seen for over a second is a faint ghost in a dashed outline, waiting where it was last seen.</li>
@@ -128,7 +128,8 @@ const TEMPLATE = `
     </ul>
     <h3>Inferred from the measurements</h3>
     <ul>
-      <li><b>Heading.</b> Robots face the way they drive, and turn the side they fire from to the target while launching. Turrets turn by themselves: to their hub, or to the target of a launch.</li>
+      <li class="aboutNoHead"><b>Heading.</b> Robots face the way they drive, and turn the side they fire from to the target while launching. Turrets turn by themselves: to their hub, or to the target of a launch.</li>
+      <li class="aboutHead" hidden><b>Heading.</b> Which way a robot points is measured where it is seen well enough. Often only the angle is sure, and which side is its front may be wrong. Elsewhere robots face the way they drive, or their target. Turrets are always a guess.</li>
       <li><b>Shooters.</b> Which balls leave together, and from where on the robot, follows each team's kind of shooter; it is not measured.</li>
       <li><b>Shot or pass.</b> A launch from outside the robot's own alliance zone is drawn as a pass, because hub shots are only allowed from inside it (rule G407).</li>
       <li><b>Miss.</b> A hub shot with no matching score-bar count comes off the rim.</li>
@@ -226,6 +227,9 @@ const TEMPLATE = `
  *                   absent: the slots whose team did not play (meta.robots[slot].absent), e.g. ["B2"], [] when none,
  *                   names: true when the match has name states (frames.json tracks[slot].id_state, carried as
  *                   tracks[slot].ids), false otherwise,
+ *                   headings: true when the match has measured headings (frames.json headings), false otherwise,
+ *                   models: what each slot's robot is drawn as: { R1: "described" (the team's own description), or a
+ *                   generic type: "wide_clear" | "wide_net" | "single" | "turret" | "twin", or "plain" (not known), ... },
  *                   reason, matchId, simulateMs, convertMs (siteData only) } — ok is false when the match cannot be
  *                   replayed in full (no or partial tracks, no launches, or the data failed to load; then reason says
  *                   why and the view shows it). Did-not-play slots do not count against a full replay: with expected =
@@ -313,7 +317,7 @@ export async function mount(rootEl, opts = {}) {
   // teardown list (filled as things are made); destroy() runs it once
   const cleanups = [];
   let dead = false, raf = 0;
-  const status = { ok: false, level: "none", tracks: 0, launches: 0, absent: [], names: false, reason: "loading", matchId: opts.matchId || null, simulateMs: null };
+  const status = { ok: false, level: "none", tracks: 0, launches: 0, absent: [], names: false, headings: false, models: {}, reason: "loading", matchId: opts.matchId || null, simulateMs: null };
 
   // ------------------------------------------------------------------ full screen (works before the data is loaded)
   const fsb = $("fsBtn"), fsClose = $("fsClose");
@@ -517,6 +521,9 @@ export async function mount(rootEl, opts = {}) {
   const shown = D.launches.filter((q) => q.lf >= D.f0 && q.lf <= D.f1).length;
   status.tracks = tracked; status.launches = shown; status.absent = dnpSlots;
   status.names = !!D.hasNames;
+  status.headings = !!D.hasHeadings;
+  const models = Object.fromEntries(SLOTS.map((s) => [s, modelOf(D.robots[s].team, D.eventKey)]));
+  status.models = models;
   status.ok = tracked === expected && shown > 0;
   status.level = status.ok ? "full" : tracked > 0 ? "partial" : "none";
   status.reason = tracked === 0 ? "no robot positions were measured for this match"
@@ -586,7 +593,7 @@ export async function mount(rootEl, opts = {}) {
   const robots = {};
   for (const s of SLOTS) {
     const r = D.robots[s];
-    robots[s] = buildRobot(s, r.team, r.alliance, r.type, { fine, netMap });
+    robots[s] = buildRobot(s, r.team, r.alliance, r.type, { fine, netMap, event: D.eventKey });
     robots[s].root.visible = !absent[s];
     // did not play: never drawn, labelled, ringed or flashed (root hidden; its parts too, in case anything shows root)
     if (dnp[s]) for (const o of [robots[s].label, robots[s].ring, robots[s].flash]) o.visible = false;
@@ -970,6 +977,8 @@ export async function mount(rootEl, opts = {}) {
   }
   if (SLOTS.some((s) => D.robots[s].check)) teamsEl.textContent += " An alliance here is flagged for an identity check.";
   $("aboutNames").hidden = !D.hasNames;   // what the label styles mean, only on a match with name states
+  for (const e of app.querySelectorAll(".aboutHead")) e.hidden = !D.hasHeadings;   // measured headings, only on a match that has them
+  for (const e of app.querySelectorAll(".aboutNoHead")) e.hidden = D.hasHeadings;
   const st = S.stats;
   $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") +
     `This match: ${shown} detected launches. ${st.converted} hub shots drawn as passes, ${st.misses} as misses. ` +
@@ -978,6 +987,8 @@ export async function mount(rootEl, opts = {}) {
     const r = D.robots[s], [k, n] = r.type_ev || [0, 0];
     return `${D.robots[s].team || s} ${r.type === "low" ? "low" : "tall"} (${k}/${n})`;
   };
+  const generic = played.filter((s) => models[s] !== "described");
+  if (generic.length) teamsEl.textContent += ` Generic models here: ${generic.map((s) => D.robots[s].team || s).join(", ")}.`;
   if (played.length) teamsEl.textContent += " Robot type (trench passes / matches): " + played.map(typeText).join(", ") + ".";
 
   // ------------------------------------------------------------------ scrub bar
@@ -1278,7 +1289,7 @@ export async function mount(rootEl, opts = {}) {
   const BAR_BLIND_S = 1.5;                       // as the page: the bar not seen live for longer than this
   const blindEnd = endFrame !== null && MW.match_end === endFrame + 1 && !!MW.bar && MW.bar.blind_s > BAR_BLIND_S;
   const E = Object.fromEntries(["phase", "time", "shift", "rs", "bs", "rf", "bf", "rh", "bh", "vt", "aboutCount", "cTeam", "cSlot",
-    "cSpeed", "cFuelN", "cFuelR", "cTrack", "cType", "cShoot"].map((k) => [k, $(k)]));
+    "cSpeed", "cFuelN", "cFuelR", "cTrack", "cType", "cGen", "cShoot"].map((k) => [k, $(k)]));
   // the robot card as one line in the top bar (score bar hidden): its place from the About / full-screen buttons, and
   // how far to compress it from the width left of them. Measured with the widest values this robot can show, so the
   // choice (and the card's width) holds while the numbers change; k1 drops the fuel range, k2 the labels (then "≈ n fuel"), k3 the alliance text, k4 tightens
@@ -1391,6 +1402,7 @@ export async function mount(rootEl, opts = {}) {
       E.cFuelN.textContent = fu ? `${fu[0]}` : "–";
       E.cFuelR.textContent = fu ? ` (${fu[1]}–${fu[2]})` : "";
       E.cTrack.textContent = p.ns ? `not seen ${nsText(p.nsS)} s` : p.est ? "estimated" : p.view ? VIEW_TEXT : "detected";
+      E.cGen.hidden = models[selected] === "described";
       E.cType.textContent = r.type === "low" ? "low (fits under trench)" : "tall";
       E.cTrack.className = p.ns ? "cTrack ns" : p.est ? "cTrack est" : "cTrack";
       E.cShoot.hidden = !p.shooting;

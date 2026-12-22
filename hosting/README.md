@@ -1,13 +1,19 @@
 # Hosting
 
-The dashboard is live at **https://frc.jonathannorris.ca** (first deployed 2026-12-04), in the owner's Cloudflare
-account, and since 2026-12-14 also at **https://frcscout.app**. Public: anyone with an address can open it. It asks
-search engines not to index it.
+The dashboard is live at **https://frcscout.app**, in the owner's Cloudflare account. It was first deployed
+2026-12-04 at https://frc.jonathannorris.ca, which since 2026-12-22 redirects to frcscout.app. Public: anyone with
+an address can open it. It asks search engines not to index it.
 
-Both addresses are custom domains of the same Worker and serve the same site and data; neither redirects to the
-other, and the owner has not picked a main one. `frcscout.app` is the bare name only (no `www`). In
-`wrangler.jsonc` the first address in `routes` must stay `frc.jonathannorris.ca`: `sync.py --verify` reads the first
-one as the site's address. Nothing in the Worker or the site names a host: the Worker compares a request's Origin
+Both addresses are custom domains of the same Worker. Since 2026-12-22 `frcscout.app` is the main address (the
+owner's choice), and every request for `frc.jonathannorris.ca` gets a redirect to the same path and query on
+`frcscout.app`. The part after `#` is kept by the browser, so old links such as `/#/team/610` land on the right page.
+The redirect is a Redirect Rule on the `jonathannorris.ca` zone (Rules, Redirect Rules, rule `frc_to_frcscout`,
+expression `http.host eq "frc.jonathannorris.ca"`, status 308, query kept); it touches no other host in that zone
+and runs before the Worker, so static pages are covered too. Things a browser keeps per address (robot-photo marks
+on `#/training`, view choices) made on the old address are not reachable while the redirect is on; they were not
+deleted. Cloudflare's managed `robots.txt` still answers 200 on the old address. `frcscout.app` is the bare name only
+(no `www`). In `wrangler.jsonc` the first address in `routes` must stay `frcscout.app`: `sync.py --verify` reads the
+first one as the site's address. Nothing in the Worker or the site names a host: the Worker compares a request's Origin
 and Referer with the request's own address, and the security policy allows `'self'` only. Each address has its own
 cached copies of the data files. The owner's account also holds the zone `frcvisionscout.com`; it is not attached.
 
@@ -16,7 +22,7 @@ cached copies of the data files. The owner's account also holds the zone `frcvis
 | Page, styles, scripts | Worker `frc-vision-scout`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. Since 2026-12-14 `/` is the landing page (`index.html`) and the app is `app.html`, served as `/app` (see below). |
 | Match data (`/data/*`) | R2 bucket `frc-match-tracker-data` (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
 | Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). The only files served that are not JSON. Published 2026-12-11. |
-| Video | YouTube's embedded player | Never stored on Cloudflare. |
+| Match video | YouTube's embedded player | Never stored on Cloudflare. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
 There is no `*.workers.dev` address and no preview address; the two custom domains are the only way in.
@@ -34,7 +40,7 @@ says the request comes from another site.
 
 - Stops: another website's scripts reading the data, other sites embedding or hotlinking it, anyone listing or
   reading the bucket directly.
-- Does not stop: someone fetching `https://frc.jonathannorris.ca/data/...` directly (curl, or the address bar). The
+- Does not stop: someone fetching `https://frcscout.app/data/...` directly (curl, or the address bar). The
   site is public, so its data is too. Only a login in front of the site (Cloudflare Access) would stop that.
 
 ## Caching
@@ -67,17 +73,29 @@ wrangler deploy
 
 `wrangler deploy` runs `build.py` first, which copies the landing page (`index.html`, `landing.css`), the app
 (`app.html`, `style.css`), every script under `js/` (sub-folders included, such as `js/replay3d/`) and the landing
-page's files in `img/landing/` (`.json`, `.svg`, `.jpg` only) into `public/`, and writes `public/_headers` (the
-Content-Security-Policy is taken from `dashboard/server.py`, so local and hosted match; to change the policy, change
-it there). Nothing else in `dashboard/` is published: no Python files (`server.py`, `landing_hero.py`), no README.
+page's files in `img/landing/` (`.json`, `.svg`, `.jpg`, `.mp4` only) into `public/`, and writes `public/_redirects`
+(the app's addresses, below) and `public/_headers` (the Content-Security-Policy is taken from `dashboard/server.py`,
+so local and hosted match; to change the policy, change it there). Nothing else in `dashboard/` is published: no Python files (`server.py`, `landing_bake.py`,
+`landing_clip.py`), no README. The homepage's short broadcast clip, `img/landing/clip.mp4`, is the only video published.
 `wrangler deploy --dry-run` shows what would go up. The security headers apply to every page, both addresses.
 
-Two pages. `/` is the landing page; the app is `app.html`. Cloudflare's static assets serve it at `/app` and answer
-`/app.html` with a 307 redirect to `/app` (the default `html_handling`, kept): the browser keeps the `#/...` part
-across the redirect, and the app's relative paths (`style.css`, `js/`, `data/`) resolve the same from `/app`. Links
-shared before the landing page existed are `/#/<route>`: `js/front-door.js` on the landing page sends them on to
-`app.html#/<route>` (then `/app#/<route>`) without a history entry. Static files go out compressed (Brotli) to
-browsers that accept it, and so do the data files from the Worker.
+Two pages: `/` is the landing page, and the app is `app.html`. **Addresses of the app** (since 2026-12-22):
+
+- Every address whose first part is exactly `events`, `event`, `match`, `teams`, `team` or `training` (such as
+  `/match/2026oncmp_f1m2/auto`) is answered with the app, status 200, at that same address; `js/route.js` then shows
+  the page. `build.py` writes two rules per page into `public/_redirects`, `/match /app 200` and `/match/* /app 200`,
+  from `APP_PAGES` in `dashboard/server.py`. `js/route.js` has the same list; tests compare them. Code 200 is a
+  rewrite ("proxying" in Cloudflare's docs for Workers static assets), not a redirect.
+- **It costs no Worker requests.** The rules are applied by the static assets, before and without the Worker, so a
+  page view uses the Worker only for `/data/*`, as before. `_headers` applies to these answers too: policy, no-index
+  and caching are the same as for `/app`. (With `run_worker_first` each page view would cost one more request.)
+- Anything else that is not a file, such as `/eventsx` or `/matches`, is still a 404 from the Worker.
+- Old links keep working. `/app` still serves the app, and `/app.html` answers with a 307 redirect to `/app` (the default
+  `html_handling`; that is why the rules name `/app`). The browser keeps the `#/...` part, and `js/route.js` turns it
+  into today's address. `/#/<route>` goes through `js/front-door.js` on the landing page. No history entry is added.
+- A new page of the app needs its first word in `APP_PAGES` and `js/route.js`, then a deploy; nothing in `hosting/`.
+
+Static files go out compressed (Brotli) to browsers that accept it, and so do the data files from the Worker.
 
 Wrangler uses the login from `wrangler login` (a browser sign-in; no token is kept in this project).
 
@@ -122,7 +140,7 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
 - `--force` uploads everything again.
 - `--changed-only` privacy-checks and verifies only the files that differ from the last upload (the bucket's own
   record, `_sync/manifest.json`), plus `index.json`. A one-match correction takes about half a minute this way; a
-  full run reads and re-fetches all 1.5 GB and takes about 25 minutes. Every file already in the bucket passed the
+  full run reads and re-fetches everything (3.8 GB on 22 Dec 2026; about 25 minutes when it was 1.5 GB). Every file already in the bucket passed the
   check when it went up. Use the full run after a change to the check itself, or when in doubt.
 - The bucket's `_sync/manifest.json` records what was uploaded (hashes); the Worker never serves names starting
   with `_`.
@@ -167,7 +185,7 @@ python3 hosting/sync.py --verify                            # upload, then compa
   published copy) and the index was rebuilt with `--no-copy --no-statbotics`. The following dry run listed no
   `statbotics/` file, which shows they matched what the bucket already had.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
-  At about 2 MB a match that is 1.5 GB for 752 matches and roughly 2 GB for 1,000.
+  At about 1.9 MB a match that is 3.7 GB for 1,967 matches (22 Dec 2026).
 - Uploads take 2-3 s a file: Niagara (69 matches, 138 files) took about 6 minutes.
 
 ## Roll back
@@ -184,11 +202,13 @@ python3 hosting/sync.py --verify                            # upload, then compa
 
 ## Cost, alerts and the spend cap
 
-At today's size (752 matches, 1,509 MB, 4,552 published files on 2026-12-14, of which 3,008 are robot photos totalling 20 MB, plus 64 unlisted offseason files still stored; about 2 MB a match) everything is inside Cloudflare's free allowances: R2 gives 10 GB
-stored, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
+The site's data was 1,967 matches in 7,004 files, 3,767 MB, on 2026-12-22 (3,934 match files, 62 other JSON files and 3,008
+robot photos totalling 20 MB; the bucket also keeps old index copies and 64 unlisted offseason files).
+`python3 hosting/site_counts.py` prints today's. That is inside Cloudflare's free allowances: R2 gives 10 GB stored, which at 1.9 MB a match is reached at roughly
+5,000 matches, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
 Measured on the live site on 2026-12-12: a first visit to a match page makes 6 (index, field, that event's results
 file, the match's two files and the 3D view's team types) and each later match in the same event makes 2. The home
-page makes 14 (index, field, season totals and one results file per event, 11 today); the event list, team pages and
+page made 14 (index, field, season totals and one results file per event, 11 then, so one more for every event since; not measured again); the event list, team pages and
 the search box also load every event's file when they need it. The Teams view fetches one small file per match the
 team played (21 for a team with 21 matches).
 
@@ -221,7 +241,7 @@ at that time.
 - **Why not now:** the Worker's request count is comfortable at today's traffic (see Cost above), and the bucket
   stays private.
 - **Why this and not shipping the data as static assets:** a Worker's static assets are limited to 20,000 files.
-  The site has about 4,550 data files for 752 matches, so a live season could pass that. The bucket and `sync.py`
+  The site has about 7,000 data files for 1,967 matches (22 Dec 2026), so a live season could pass that. The bucket and `sync.py`
   would also stay as they are.
 - **Not yet verified:** the exact cache-rule settings available on this account's plan, and whether JSON served
   from R2 is compressed at the edge (the match files are large, so this matters).
@@ -274,7 +294,7 @@ existing one still works). Every save and delete is also appended to the `histor
 - YouTube's embedded-player rules and The Blue Alliance's terms for republishing results have not been checked
   (see the hosting plan).
 - To put a login in front of the site later: Cloudflare Zero Trust, Access, add an application for
-  `frc.jonathannorris.ca`.
+  `frcscout.app`.
 
 ## Files
 

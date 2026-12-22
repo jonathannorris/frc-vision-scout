@@ -2,7 +2,7 @@
 // a top-down field map, a timeline (phases/shifts, hub counting, shooting per robot, fuel counters) and live per-robot
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
-import { SLOTS, trackAt, shootingAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, isDoubtful, scoutRow, summaryRow, esc, fmtFtps, gradeTip,
+import { SLOTS, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, isDoubtful, scoutRow, summaryRow, esc, fmtFtps, gradeTip,
   nameAt, moveLabel, nameBarHtml, NAME_STATE_TEXT, notSeenAt, notSeenText, seenBarHtml, NOT_SEEN_S,
   seenWord, VIEW_TEXT, VIEW_NAME } from "./data.js";
 import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays,
@@ -14,7 +14,7 @@ import { bindTimelinePointer } from "./touch.js";
 const $ = (id) => document.getElementById(id);
 const SRC_W = 1920; // tracks' u_px/v_px are full-frame pixels of the 1920x1080 broadcast
 export const LAYERS = [
-  ["boxes", "Boxes", "B", true], ["trails", "Trails", "T", false], ["labels", "Names", "N", false], ["shooting", "Shooting", "S", false],
+  ["boxes", "Boxes", "B", true], ["trails", "Trails", "T", false], ["labels", "Names", "N", false], ["shooting", "Scoring", "S", false],
   ["flights", "Flights", "F", true],
 ]; // [key, label, shortcut, video overlay only]
 const PHASE_NAME = { pre: "PRE-MATCH", auto: "AUTO", transition: "AUTO → TELEOP", teleop: "TELEOP", post: "MATCH OVER" };
@@ -431,14 +431,14 @@ export class Playback {
   }
   renderMapKey() {
     const m = this.m;
-    const falseTxt = m.falseSlots.size ? ` · grey rays: launches the fuel estimate treats as false (${[...m.falseSlots].sort().join(", ")})` : "";
+    const falseTxt = m.falseSlots.size ? ` · grey rays: shots the fuel estimate treats as false (${[...m.falseSlots].sort().join(", ")})` : "";
     const nk = $("nameKey");
     if (nk) { nk.innerHTML = nameKeyHtml(m); nk.classList.toggle("hidden", !m.hasNames); }
     $("mapKey").innerHTML = `<span class="k"><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="#bbb" stroke="#fff" stroke-width="1.5"/></svg>detected</span>
       <span class="k"><svg width="18" height="18"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>estimated (coasted), dashed trail</span>
       <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>faint: not seen (a gap over ${NOT_SEEN_S} s), shown where last seen</span>${m.hasViews ? `
       <span class="k" title="${esc(VIEW_KEY)}">${VIEW_MARK_SVG}${VIEW_TEXT} (under the field view)</span>` : ""}
-      <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>shooting (detected launches)${falseTxt}</span>`;
+      <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>scoring or passing${falseTxt}</span>`;
   }
 
   // ------------------------------------------------------------------ timeline
@@ -605,7 +605,7 @@ export class Playback {
       s += `<br><b>${esc(teamText(m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} (position not drawn)` : t ? (t.inView ? seenWord(t, true) : t.coasted ? "position estimated" : "detected") : "no track"}`;
       const nm = t ? nameAt(m, row, f) : null;
       if (nm) s += `<br>name ${NAME_STATE_TEXT[nm]}${nm === "U" ? ` (shown as ${row})` : ""}`;
-      if (shootingAt(m, row, f)) s += ", shooting";
+      if (shootingAt(m, row, f)) s += `, ${fuelActionAt(m, row, f)}`;
       if (fu) s += `<br>fuel so far ~${fu.est} (range ${fu.low}–${fu.high}, est.)`;
     }
     if (row === "fuel") {
@@ -652,7 +652,7 @@ export class Playback {
     }
     const f = this.frame;
     for (const c of el.querySelectorAll(".rcard")) {
-      const s = c.dataset.slot, t = trackAt(m, s, f), fu = fuelAt(m, s, f), sh = shootingAt(m, s, f);
+      const s = c.dataset.slot, t = trackAt(m, s, f), fu = fuelAt(m, s, f), sh = fuelActionAt(m, s, f);
       c.classList.toggle("is-sel", this.selected === s);
       c.classList.toggle("off", !this.visible(s));
       c.querySelector(".eye").textContent = this.visible(s) ? "hide" : "show";
@@ -661,7 +661,7 @@ export class Playback {
       c.querySelector(".rc-live").innerHTML = `
         <span>${esc(zone)}</span><span>${t && !ns && Number.isFinite(t.sp) ? fmtFtps(t.sp) : "–"}</span>
         <span class="${ns ? "ns" : t && t.inView ? "vw" : t && t.coasted ? "est" : ""}"${t && t.inView ? ` title="${esc(VIEW_KEY)}"` : ""}>${ns ? notSeenText(ns) : seenWord(t)}</span>
-        <span class="${sh ? "shoot" + (m.falseSlots.has(s) ? " false" : "") : "dim"}">${sh ? "shooting" : "not shooting"}</span>
+        <span class="${sh ? "shoot" + (m.falseSlots.has(s) ? " false" : "") : "dim"}">${sh || "not scoring"}</span>
         ${m.hasNames ? nameLiveHtml(t ? nameAt(m, s, f) : null, s) : ""}
         <span class="fuelv" title="running fuel estimate (counter time) with range">${fu ? `fuel ~${fu.est} <span class="dim">(${fu.low}–${fu.high})</span>` : "fuel –"}</span>`;
     }

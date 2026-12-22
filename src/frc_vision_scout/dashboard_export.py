@@ -1131,6 +1131,12 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         for s in SLOTS:
             frames["tracks"][s].update(add[s])
         meta["identity_certainty"] = cmeta
+    from . import headings as HEAD
+
+    if HEAD.enabled():   # experiment 95, off by default: ADDED key "headings" (docs/headings.md); nothing else changes
+        h = HEAD.export_fields(SLOTS, OUT_DIR / match_id)
+        if h is not None:
+            frames["headings"] = h
     return meta, frames
 
 

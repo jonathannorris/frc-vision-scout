@@ -103,9 +103,13 @@ SMALL_TOP_ROWS = (0, 168)
 # the large bar at full size at the top of the frame (2026nccab, experiment 91): the same bar LARGE_ROWS[0] rows higher
 LARGE_FULL_TOP_DY = -LARGE_ROWS[0]
 LARGE_FULL_TOP_ROWS = (0, 256)   # the bar's last row is 254; 255 is a blended row
+# only its shift box differs: the text is drawn 2.05 times the small bar's, not 1.70 x 1.88. In the large bar's rectangle the ":" came out too
+# tall and too low for the templates (distance 0.29-0.42, limit 0.30) and two thirds of the frames had no shift reading. This one keeps
+# the text's height and place as in the small bar: 180 frames of three matches all read, worst distance 0.24
+LARGE_FULL_TOP_SHIFT = (849, 92, 1069, 149)
 SOURCE = {"large": LARGE, "large_top": {k: _top(v) for k, v in LARGE.items()},
-          "large_full_top": {k: (x0, y0 + LARGE_FULL_TOP_DY, x1, y1 + LARGE_FULL_TOP_DY)
-                             for k, (x0, y0, x1, y1) in LARGE.items()},
+          "large_full_top": {**{k: (x0, y0 + LARGE_FULL_TOP_DY, x1, y1 + LARGE_FULL_TOP_DY)
+                                for k, (x0, y0, x1, y1) in LARGE.items()}, "shift": LARGE_FULL_TOP_SHIFT},
           "small_top": {k: (x0, y0 + SMALL_TOP_DY, x1, y1 + SMALL_TOP_DY) for k, (x0, y0, x1, y1) in CANON.items()}}
 BAR_ROWS = {"small": None, "large": LARGE_ROWS, "large_top": TOP_ROWS, "small_top": SMALL_TOP_ROWS,
             "large_full_top": LARGE_FULL_TOP_ROWS}

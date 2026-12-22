@@ -1782,6 +1782,64 @@ The owner asked for more real people and for the anti-aliasing the realism clips
 - **Still wrong:** the cast's places are the old ones, no hats or beards beyond the 29 bodies, hands do not close round
   what they hold. In the ID pictures loose hair counts as solid, so a robot seen between locks is labelled hidden.
 
+### Where the render time went, and 41% less of it (22 December)
+
+The people and the shimmer fix had made a match 1.8 times as slow to render. The owner asked for the render to be made
+faster before any more matches. Measured by Claude on one rented RTX 4090 (EPYC 9684X), `2026oncmp2_qm75`, Baku 0.7.5,
+five workers, 240 frames (1650 to 1890) including start-up:
+
+| | Wall time | Wide view | Red | Blue | End-camera masks (two) |
+|---|---:|---:|---:|---:|---:|
+| Before | 416 s | 1.81 | 1.68 | 1.66 | 2.52 |
+| Masks by Workbench | 332 and 334 s | 1.83, 1.87 | 1.69, 1.67 | 1.64, 1.63 | 0.68, 0.66 |
+| All four changes | 246 s | 1.43 | 1.07 | 1.05 | 0.66 |
+
+(The last four columns are seconds a frame inside one worker.) Once a worker is running, its frames take 1.1, 0.95 and
+0.9 s in the three cameras, so a whole match should take about an hour in place of 1 h 44 min. **That is a projection:
+no whole match has been rendered with the new recipe.** The longest range so far is 300 frames.
+
+What was slow, and what is now the default:
+
+1. **The end cameras' robot masks** were ray traced. Workbench draws them in a quarter of the time, but only through a
+   straight lens. So it draws a wide straight picture, twice as fine, and `vast/lens_masks.py` looks every pixel of the
+   real lens up in it (`"view_id_engine":"BLENDER_WORKBENCH"`, set by `realism_range.sh`). Against the ray-traced masks
+   over 50 frames: a robot's area is the same at the median, within 1% for 90% of robots over 400 pixels, overlap 98.3%.
+   Almost all of the difference is one pixel along edges. The wide view's masks are the same to the pixel.
+2. **Anything new in the picture made Cycles rebuild all it holds**: 0.7 s for a normal frame, 1.3 to 1.8 s for that one,
+   on a third of the frames. The cause was the load in the robots' hoppers, stored as many meshes of which a few show:
+   every launch and pickup showed another. Now all are always drawn and those not in use wait as specks far below the
+   floor (`holdSteps`). The timer's digits too. The balls get a fixed number of slots, 473 for 1,739 balls
+   (`"fuel_slots"`); on its own that did not remove a slow frame.
+3. **Every object costs time in every picture, moving or not.** Six hundred moving pieces of people each had
+   a hidden duplicate, and so did some of the still objects. Now ten group objects draw them from tables and no duplicates are kept
+   (`"people_instances"`). Making the people stand still saved 3%; leaving them out saved 41%.
+
+Items 2 and 3 are set when the scene is built and are on by default with `"fuel_instances":true`. A scene built before
+has to be built again (about 45 s).
+
+Tried and left out: 8 samples in the end cameras (9% less in steady frames, and it works against the shimmer fix); motion
+blur off (slower: the wide view took 7.3 s a frame, cause not found).
+
+Checked: the truth is untouched (the job file is the same); `truth_check.py` passes on the 300-frame stretch (3700 to
+4000); its pictures were looked at beside the old ones. Balls keep their size and place, but which ball gets which of the
+slightly different yellows has changed. The old render had 18 frames with black floor balls (2465, 2466, 3851, 3852,
+3877 to 3890), redrawn with `FRESH_FIELD=1`; the 300 frames of the new recipe had none, which does not prove that they
+are gone. Scan every whole match as before.
+
+**A mistake to learn from:** the first full video of the day went out without the shimmer fix. `fuel_guard.py --stage`
+left the end cameras' masks behind, and `finish.py` then quietly skipped the filter. The masks are now carried over and
+`finish.py` prints a warning when it cannot steady the robots.
+
+Balls touching in the air, asked by the tracking session, counted from this match's truth: 276 pairs in 1,331 launches,
+433 balls (33%) touch another at least once while in flight; 188 of the pairs before either ball reached a hub. 176 pairs
+are from one shooter. None pass through each other (`shot_sim.py` bounces them). The tracking session then split
+the 1,283 robot launches by place: 7% (91) hit another ball in free air, 40% first meet one at the hub's mouth, where
+real balls pile up too in the frames it looked at. How often balls meet in free air in real matches is not known.
+
+For later matches, also from the tracking session (experiment 95): the heading files that turn the simulated robots are
+about 14 degrees off the real robots' headings. The truth is exact for its own pictures. Real headings can now be
+measured, so use those when a new job is built.
+
 ### The recorded data drawn on a real match video (14 December)
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the Ontario

@@ -28,7 +28,8 @@ Per-match inputs in `data/out/<match>/`:
   (needs the TBA key in `.tba_key`; never print or copy it), plus `calibration_from` by hand;
 - `calibration.json`, or `calibration_from` naming a match with the same camera; a new camera needs
   `landmarks.json` and `uv run python -m frc_vision_scout.field --match <id>`;
-- detector weights at `data/work/models/robot_pose.pt`.
+- detector weights at `data/work/models/robot_pose.pt` (version 4 since 22 Dec 2026), and `robot_pose_cmp2026.pt` beside it
+  for broadcasts with the Houston championship's layout.
 
 ```sh
 uv run frc-vision-scout run <match>                       # overlay, detect, track, shots, fuel, render; skips done stages
@@ -41,6 +42,10 @@ uv run frc-vision-scout run <match> --no-video            # figures but no revie
 Skipping looks only at whether outputs exist: after forcing one stage, force the later stages too.
 
 ## A whole event (on the GPU PC)
+
+Whole events normally go through the **season queue** (`docs/season-queue.md`): it runs them in the background, waits for games
+and other jobs, uses the alliance views and stages the results without installing them. Look at `ctl status` there before
+starting any batch by hand. Use the commands below for a few matches, for the camera fits of a new venue, or for a trial.
 
 ```sh
 uv run python -m frc_vision_scout.batch prepare <event> [--quals-only]       # match.json from data/tba cache + NAS list
@@ -63,13 +68,20 @@ uv run python -m frc_vision_scout.batch run <event> --dry-run                # w
 | `FRC_NAS_DIR` | Read-only video archive (`<event_key> - <name>/<match_key>.<ext>`); nothing is written there |
 | `FRC_IDENTITY_AUTO=1` | Automatic team reads (same as `run --identity` / `--auto-identity`) |
 | `FRC_IDENTITY_MODE` | Unset: `combined`, the reader and the matcher together (default since 19 Dec 2026). `reader` is the reader alone, as before. A match the matcher cannot serve is named by the reader alone with the reason recorded (see below) |
-| `FRC_IDENTITY_CERTAINTY` | Name certainty grades, on by default since 19 Dec 2026; `0` turns them off. `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0` is the output from before that date |
+| `FRC_IDENTITY_CERTAINTY` | Name certainty grades, on by default since 19 Dec 2026; `0` turns them off. The output from before that date is `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0 FRC_IDENTITY_DOUBT=0 FRC_IDENTITY_SPLITS=own` |
 | `FRC_MATCHER_MODEL`, `FRC_MATCHER_BASE_LIBRARY` | The matcher's files. Default places: `data/work/models/matcher/v2_a/` and `data/work/models/matcher/base_library/` |
+| `FRC_IDENTITY_SPLITS` | Unset: `either`, a bumper number is scored two ways and a read counts when either is sure (default since 22 Dec 2026). `own` is the old scoring |
+| `FRC_IDENTITY_CERTAINTY_RULES`, `FRC_IDENTITY_DOUBT` | Grading rules `2` and doubted reads, both on by default since 21 Dec 2026; `1` and `0` are the earlier behaviour |
+| `FRC_VIEWS_TRACKER=1` | Place robots from the two alliance views as well (off by default; the queue's events and the provincials on the site have it). Run `python -m frc_vision_scout.views` for the whole event first, with `FRC_DETECT_DEVICE` set, or it runs on the CPU |
+| `FRC_VIEWS_TAGS` | Unset: `auto`, alliance cameras are placed from few readable tags too (22 Dec 2026). `normal` is the old fit |
+| `FRC_VIEW_LAUNCHES=1` | Count launches per robot in the alliance views (off by default, not good enough to show; nothing reads its files) |
+| `FRC_STALL_CUT` | Broadcast freezes and replays are cut out of match time, on by default since 21 Dec 2026; `0` turns it off |
+| `FRC_DETECT_LAYOUT_WEIGHTS` | Unset: weights per broadcast layout, with a printed note if the file is missing. `require` makes that an error |
 | `FRC_IDENTITY_ADAPTER=<checkpoint>` | Fine-tuned reader adapter (the site's reader; a model file outside the repo) |
 | `FRC_IDENTITY_ENDVIEW=1` | Also read the two end-camera views (the site's setting) |
 | `FRC_IDENTITY_FAST` | Batch default 1; the site rerun used 0 |
 | `FRC_SHOTS_FAST` | Fast shots paths, on by default since 13 Dec 2026 (byte-identical outputs); `0` runs the original code |
-| `FRC_SHOTS_AREA_MAX` | Largest blob area for the launch finder: unset / `auto` (default since 19 Dec 2026) lets the camera fit pick (900 px on the championship's low camera, else 360 px); `0` / `off` is 360 px everywhere (before); a number is used as given. See `docs/pipeline.md#largest-blob-area-frc_shots_area_max` |
+| `FRC_SHOTS_AREA_MAX` | Largest blob area for the launch finder: unset / `auto` (default since 19 Dec 2026) lets the camera fit pick (900 px on Houston's low camera, else 360 px); `0` / `off` is 360 px everywhere (before); a number is used as given. See `docs/pipeline.md#largest-blob-area-frc_shots_area_max` |
 | `FRC_OVERLAY_FAST` | Fast score-bar reading, on by default since 13 Dec 2026 (identical outputs); `0` runs the original code |
 | `FRC_OUT_DIR`, `FRC_WORK_DIR`, `FRC_DASH_DIR` | Stage a trial without touching `data/out` or `data/dashboard` |
 
@@ -91,18 +103,19 @@ The site's identity settings ("version C") are listed in `docs/pipeline.md#autom
    `step_failed`, `not_run`, `stale`, `no_reference`; `docs/pipeline.md`, "Combined naming"). A whole event on
    `setup` means the matcher's files are not in place. Many `no_reference` matches at the start of a new event are
    expected: those teams have no photos yet.
-4. `needs_identity_check`: read the reasons in `data/out/<match>/identity.json`; count them per event. A reason
+4. Name grades: the shares of confirmed, probable and unknown time (`meta.json` `identity_certainty`), beside other events
+   (the table in `README.md`, "Status and limits").
+5. `needs_identity_check`: read the reasons in `data/out/<match>/identity.json`; count them per event. A reason
    `possible_no_show` means a team may not have played: its numbers are withheld from the site until the alliance
    is checked on stills (`docs/pipeline.md`, "Checking a possible no-show on stills").
-5. Fuel: `fuel_report.json` must show robots + human player + unattributed = counter; compare score-bar fuel
+6. Fuel: `fuel_report.json` must show robots + human player + unattributed = counter; compare score-bar fuel
    with the official fuel in `match.json`.
-6. Tracks: detected share per robot in `robot_summary.csv`. Implausible top speeds or positions off the field point
+7. Tracks: detected share per robot in `robot_summary.csv`. Implausible top speeds or positions off the field point
    at a bad camera fit (wrong fits at Waterloo gave false top speeds near 29 ft/s).
 
 ## Time budget
 
-Target: about one match length (roughly 160 s) per match. Measured on the PC: about 80 to 90 s per match as batch
-throughput with about three matches in flight; one match alone about 180 s end to end. Those figures are from
-before combined naming, which adds about 36 s of process time per match at low load and about 48 s when the PC is
-shared. Report stage timings from
+Target: about one match length (roughly 160 s) per match. Measured on the PC: about 2.5 minutes per match for Niagara in
+the background queue, with alliance views and combined naming (22 Dec 2026); one match alone 152 to 162 s with combined
+naming (19 Dec, before two rounds of speed work). The two-way bumper scoring adds 4 to 9 s. Report stage timings from
 `status.csv`, and say when a run is far off this budget.
