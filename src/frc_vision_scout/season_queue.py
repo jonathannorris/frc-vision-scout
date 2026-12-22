@@ -223,6 +223,19 @@ def game_running(pattern: str) -> str | None:
     return lines[0][:120] if lines else None
 
 
+def running_now() -> float:
+    """Processes that run or want to run at this moment (median of ten looks in a second), this one left out. The one-minute load
+    still counts a job that has just ended."""
+    n = []
+    for _ in range(10):
+        try:
+            n.append(int(Path("/proc/loadavg").read_text().split()[3].split("/")[0]) - 1)
+        except (OSError, IndexError, ValueError):     # not Linux
+            return 1e9
+        time.sleep(0.1)
+    return sorted(n)[5]
+
+
 def free_gb(path: Path) -> float:
     return shutil.disk_usage(path).free / 2 ** 30
 
@@ -337,7 +350,7 @@ class Queue:
         if np_ and not path_there(np_):
             return "nas", f"not reachable: {np_}"
         load = os.getloadavg()[0]
-        if load > self.cfg["load_max"]:
+        if load > self.cfg["load_max"] and running_now() > self.cfg["load_max"] / 2:
             return "load", f"load {load:.1f}"
         return None
 
@@ -357,7 +370,11 @@ class Queue:
             if self.state.get("paused_why") != b[1] and time.time() - said_at > 20 or not said_at:
                 said_at = time.time()
                 self.save(running=False, paused_why=b[1])
-            time.sleep(POLL_S if b[0] != "disk" else 30)
+            end = time.time() + (POLL_S if b[0] != "disk" else 30)
+            while time.time() < end:                  # a free lock is seen at once: other jobs want it too
+                time.sleep(0.1)
+                if b[0] == "lock" and self.lock.owner() is None:
+                    break
 
     def check_stop(self) -> None:
         if self.stopping:

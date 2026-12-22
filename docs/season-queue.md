@@ -21,7 +21,7 @@ You usually need none of these:
   If other jobs pass the lock on so fast that the CPU half of a group is cut off twice in six hours, it runs inside the queue's own hold,
   right after the reads, until six hours after that.
 - **A game** (`SteamLaunch` or `reaper ... AppId` in the process list) stops it within about 6 seconds.
-- It also waits while the load is over 10, the NAS is away or `/home` has less than 30 GB free.
+- It also waits while the load is over 10 (and more than 5 processes run at that moment), the NAS is away or `/home` has less than 30 GB free.
 
 It goes on by itself when the reason is gone. A pause costs at most the stage that was running (up to about 80 seconds of work a match).
 
