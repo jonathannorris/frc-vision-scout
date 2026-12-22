@@ -3,7 +3,7 @@
 A study, not part of the pipeline. A small network looks at one robot's picture (104 x 72 pixels, 64 per metre) and gives the chassis angle on the floor, with a certainty, and a guess of which side is the front.
 It was trained only on simulated matches (`experiments/synthetic`), on two processor cores, in 7 minutes per camera kind.
 
-It works on real video: over 16 held-back real matches the field camera and an alliance camera, measured separately, are 5.3 degrees apart (median) and within 15 degrees in 89 % of 5,484 moments (shuffled: 37 %).
+It works on real video (network trained on 4 matches; one trained on 12 is slightly better): over 16 held-back real matches the field camera and an alliance camera, measured separately, are 5.3 degrees apart (median) and within 15 degrees in 89 % of 5,484 moments (shuffled: 37 %).
 The front is steady but not always the right side. Knowing the angle does not improve robot positions or the choice of the shooting robot.
 
 | File | Does |
