@@ -74,6 +74,8 @@ MATCHER_STAGES = ("track_noreads", "match", "match_decide", "track_matched")
 SOFT_STAGES = MATCHER_STAGES
 TRACK_COPY = ("tracks.csv", "identities.json", "identity.json", "robot_summary.csv", "track_report.json",
               "identity_sheet.png")
+JOINS_FILE = "identity_joins.json"   # kept with the no-reads pass for risky_cut (not in files.json: restore ignores it)
+RISKY_CUT_ENV = "FRC_MATCHER_RISKY_CUT"
 
 
 def identity_mode() -> str:
@@ -247,6 +249,8 @@ def save_track_pass(m: str, name: str) -> dict:
         if (od / f).exists():
             shutil.copyfile(od / f, dd / f)
             shas[f] = _sha_file(od / f)
+    if (od / JOINS_FILE).exists():
+        shutil.copyfile(od / JOINS_FILE, dd / JOINS_FILE)
     sd = cfg.WORK_DIR / m / "track" / "slot_dets.json"
     if sd.exists():
         shutil.copyfile(sd, dd / "slot_dets.json")
@@ -445,6 +449,53 @@ class MatchData:
 
 
 # ------------------------------------------------------------------ steps (batch main process)
+def risky_cut_on() -> bool:
+    """FRC_MATCHER_RISKY_CUT (experiment 99): 1 cuts the matcher's stretches at risky joins too; unset or 0 = not."""
+    v = os.environ.get(RISKY_CUT_ENV, "").strip().lower()
+    if v in ("", "0", "off", "false", "no"):
+        return False
+    if v in ("1", "on", "true", "yes"):
+        return True
+    raise ValueError(f"{RISKY_CUT_ENV}={v!r}: must be 1 or 0")
+
+
+def risky_cut(X: MatchData) -> dict:
+    """Cut X's stretches wherever the no-reads chain has a risky join (experiment 99).
+
+    A stretch used to end only at a coast of 0.5 s or a box overlap with a partner. Two partners that vanish behind a
+    referee for 0.4 s and come out joined the wrong way round then share one stretch each, and the few pictures from
+    before are averaged with the many from after. The definition of a risky join is the name grades' own
+    (identity_certainty.segments: a gap of 0.5 s or more, or a partner within 2 m at the join; the partner is cut
+    too), on the joins the no-reads pass wrote. Changes X.sid and X.C.stretch (the stretch as the match step made it
+    stays in C.stretch_uncut); returns counts."""
+    from . import identity_certainty as IC
+
+    jp = match_dir(X.m, "track_noreads") / JOINS_FILE
+    joins = json.loads(jp.read_text())["slots"] if jp.exists() else None
+    T = X.tr[X.tr.x_m.notna() & (X.tr.status != "absent")]
+    T = T[["frame", "slot", "alliance", "x_m", "y_m", "status"]].copy()
+    G = IC.segments(T, joins if joins is not None else IC.fallback_joins(T))
+    seg = {s: g.set_index("frame").seg for s, g in G.groupby("slot")}
+    n0 = n1 = 0
+    for s, sid in list(X.sid.items()):
+        k = sid.to_numpy()
+        g = seg[s].reindex(sid.index).ffill().bfill().to_numpy() if s in seg else np.zeros(len(k))
+        new = np.full(len(k), -1)
+        live = np.where(k >= 0)[0]
+        if len(live):
+            pair = np.stack([k[live], g[live]], 1)
+            new[live] = np.r_[0, np.cumsum((pair[1:] != pair[:-1]).any(1))]
+            n0 += len(np.unique(k[live]))
+            n1 += int(new.max()) + 1
+        X.sid[s] = pd.Series(new, index=sid.index)
+    C = X.C
+    if "stretch_uncut" not in C:
+        C["stretch_uncut"] = C.stretch
+    C["stretch"] = [int(X.sid[s].get(f, -1)) if s in X.sid else -1 for s, f in zip(C.slot, C.frame)]
+    return {"stretches_before": n0, "stretches_after": n1, "joins": "identity_joins.json" if joins is not None else
+            "fallback (first detected frame after a coast)"}
+
+
 def short_by_detector(log: dict, s: Settings) -> dict:
     """The detector part of the short-alliance test from a tracker pass's no_show block: {alliance: {...}}."""
     out = {}
@@ -477,6 +528,9 @@ def decide(m: str, lib, seed_index: int | None, failed: list | None = None) -> d
             v, n, k = lib.proto(t, al)
             protos[al].append(v)
             ngal[t] = (n, k)
+    cut = risky_cut(X) if risky_cut_on() else None
+    if cut is not None:
+        X.C.to_csv(match_dir(m) / "crops.csv.gz", index=False)   # the combined naming reads the stretch of each crop
     sc, _ = stretch_scores(X, protos)
     R, cache = decide_match(X, sc)
     R["match"] = m
@@ -508,6 +562,8 @@ def decide(m: str, lib, seed_index: int | None, failed: list | None = None) -> d
            "gallery": {str(t): list(v) for t, v in ngal.items()}, "seed_index": seed_index,
            "library": lib.version(), "pre_rule": {"fire": bool(pre), "reasons": pre, "short_by_detector": short},
            "settings": asdict(s)}
+    if cut is not None:
+        out["risky_cut"] = cut
     (md / "decision.json").write_text(json.dumps(out, indent=1, default=str))
     return out
 
