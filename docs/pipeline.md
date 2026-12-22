@@ -140,7 +140,18 @@ architecture page records hand-picked fits at 0.7 to 0.8 px residual.
 
 ## Detector
 
-`data/work/models/robot_pose.pt` is version 3 (installed 2026-12-04): YOLO11s-pose from the COCO weights, two
+`data/work/models/robot_pose.pt` is version 4 (installed 2026-12-22, experiments 83, 84 and 88): the same recipe as
+version 3, trained again from the COCO weights on version 3's tiles, 2,400 tiles from 400 frames of hard moments (labels
+by a Claude agent) and 6,017 tiles from six simulated matches: 12,917 training pictures. Over ten whole
+matches robots went unseen for 562 s against 777 s with version 3 (-28%), and positions filled in between boxes fell 21%.
+Most of the gain is at the provincials (-45% unseen); at five district matches it was -4%. It draws about twice as many
+false boxes on single frames (59 against 27 on 372 frames), which did not turn into tracks. The owner marked 60 blind
+cases, with all 8 check cases right: none of version 4's 8 boxes used by the tracker was "no robot", and over 12 place and name cases version 4 was
+right 5 times, version 3 three times and 4 were undecided. Name confidence at the time: confirmed 2,093 against 1,969 s,
+unknown 4,470 against 4,178 s. Matches made before 22 December, and the first runs of
+Niagara and Cabarrus, use version 3 (`robot_pose_v3.pt`).
+
+Version 3 (installed 2026-12-04) is YOLO11s-pose from the COCO weights, two
 classes (red robot, blue robot) and one keypoint at the bumper-ring centre, trained 30 epochs on the Mac
 (about 3.5 h). Training set: 4,740 tiles of 640x320 px from the two development matches plus about 140 to 150
 hand-labelled frames from each of eight more venues. Run at the native pixel scale (image size 1920) on a band of
@@ -171,7 +182,7 @@ match for one match and a median of 16 to 20 s per match inside whole-event runs
   unchanged (MPS, batch 8, FP32).
 - Two GPU runs of the same match differ in the fourth decimal of about 0.3% of confidence values; compare runs from
   the same detections when byte-identical outputs matter.
-- Older weights are kept beside it as `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to
+- Older weights are kept beside it as `robot_pose_v3.pt`, `robot_pose_v2.pt` and `robot_pose_v1.pt`. To go back, copy one to
   `robot_pose.pt` and re-run `detect` and later stages with `--force`.
 - **Weights per broadcast layout** (`detect.LAYOUT_WEIGHTS`; experiment 49). A 2026 Championship (`cmp2026`
   composite) match loads `data/work/models/robot_pose_cmp2026.pt` when that file exists; every other match, Ontario
