@@ -7,6 +7,7 @@
   download_now  events to fetch now, in order: {"key", "name", "matches", "with_video"}
   later         events to fetch when few are left, ranked, same fields
   notes         extra lines under the table
+  skip          {event key: [match key, ...]}: videos of an event to download that are already on the NAS elsewhere
 An event leaves both lists once it is in queue.json, and only then.
 
 render() is a pure function. put() copies the finished text with a child process and a short limit: a NAS that is away or
@@ -37,8 +38,8 @@ the list above and added to the queue.
 
 ## Deleting videos
 
-To save space, the videos of events outside Ontario are deleted once the event is processed, checked and on the site.
-Don't download an event again because its folder is gone: only the "Download now" list counts. Ontario videos are kept.
+No videos are deleted for now: every match will be processed once more with the finished tracker. Don't download an event
+again because its folder is gone: only the "Download now" list counts.
 """
 
 
@@ -80,6 +81,26 @@ def line(d: dict) -> str:
             f"https://www.thebluealliance.com/event/{d['key']}")
 
 
+def skip_lines(page: dict, now: list) -> list[str]:
+    """Videos of the events to download that are on the NAS already. A section of its own: another program reads the
+    lines above it, and may download whole events; that does no harm."""
+    skip = {d["key"]: (page.get("skip") or {}).get(d["key"]) for d in now}
+    if not any(skip.values()):
+        return []
+    order = {"qm": 0, "sf": 1, "f": 2}
+
+    def key(k: str):
+        g = re.fullmatch(r"([a-z]+)(\d+)(?:m(\d+))?", k)
+        return (order.get(g[1], 9), int(g[2]), int(g[3] or 0)) if g else (9, 0, 0)
+    out = ["## Already here (these videos can be skipped)", "",
+           "For these events only the other matches are needed. Downloading the whole event is fine too.", ""]
+    for k, ms in skip.items():
+        if ms:
+            short = sorted((m.split("_", 1)[-1] for m in ms), key=key)
+            out.append(f"- `{k}`, {len(short)} videos: {', '.join(short)}")
+    return out + [""]
+
+
 def render(events: list[dict], page: dict, now: list, later: list, stopped: str | None = None,
            at: datetime | None = None) -> str:
     """events, in queue order: {"key", "total", "done", "set_aside": [match, ...], "finished": bool, "now": bool (being
@@ -96,6 +117,7 @@ def render(events: list[dict], page: dict, now: list, later: list, stopped: str 
            "## Later (don't download yet)", "",
            'These move up to "Download now" when they are needed.', "",
            *([line(d) for d in later] or ["None"]), "",
+           *skip_lines(page, now),
            "## Progress", ""]
     if stopped:
         out += [f"**{stopped}**", ""]
