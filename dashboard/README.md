@@ -63,7 +63,7 @@ event files already loaded, no extra request), the data-warnings chip when there
 | Route | Page | Loads (besides `index.json`, `field.json` and the TBA event files, which every page has) |
 | --- | --- | --- |
 | `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups start folded on a phone. Below it the season's other figures as text (`seasonFigures` in `js/seasonnumbers.js`) | `season.json` |
-| `/event/<event>[/<tab>]` | Event: tabs **Matches** (default), **Rankings**, **Teams**, **Numbers** | `season.json`, `season_matches.json` |
+| `/event/<event>[/<tab>]` | Event: tabs **Matches** (default), **Scouting**, **Rankings** (the old `teams` and `numbers` addresses open Rankings and Scouting) | `season.json`, `season_matches.json` |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
 | `/teams` | Teams: searchable list of every team with tracked matches, then the season ranking table (event selector) | `season.json` |
 | `/team/<n>[/compare\|auto]` | Team: tabs **Matches** (default), **Compare matches**, **Auto routines** | Matches: `season.json`, `season_matches.json`; the other two: every `meta.json` of the team's matches |
@@ -77,11 +77,26 @@ are its Compare matches tab). A frame link: `/match/qm31/play/2034`, `/match/qm3
 
 - **Event > Matches**: The Blue Alliance's layout: Qualifications, then Playoffs, every official match in the event's
   TBA file plus any tracked match TBA does not list. Each row: match name, red and blue teams, official scores (winner
-  bold), the score-bar fuel per alliance, and a replay link. A match with no replay is greyed with the reason ("not
+  bold) and a link to the replay. A match with no replay is greyed with the reason ("not
   played", "no video" when TBA lists no video, else "not tracked"). Desktop and tablets (> 760 px): one row per match
-  in a grid; phones: red over blue, with the match name and replay link on the left; no sideways scrolling.
-- **Event > Rankings**: the ranking table (below, "Team rankings") for this event only; **Teams**: every team at the
-  event (TBA list, else tracked teams) linking to its team page; **Numbers**: the event's tiles.
+  in a grid, from 1000 px on two columns of them; phones: red over blue, with the match name and replay link on the left;
+  no sideways scrolling. (Until 22 Dec 2026 the rows also had "Fuel, video", the score bar's fuel: removed as unneeded.)
+  Above the list: *Every score*, a bar for every match, red up and blue down, the winner bright (touch or point to read a
+  match), and *How the playoffs went*, one line per alliance with its matches in order. The alliance number comes from the
+  double elimination bracket's first round (`ROUND1` in `js/eventcharts.js`), because the TBA file here has no alliance list.
+- **Event: one source of numbers per tab** (22 Dec 2026, owner's request to tell scouting data from rankings and ratings):
+  Matches = official results; Scouting = this project's video tracking (yellow); Rankings = official ranks and ratings
+  worked out from official scores (violet). The pictures are in `js/eventcharts.js`, tested in
+  `tests/dashboard/event_charts.test.mjs`. No request beyond `season.json` and `season_matches.json`.
+- **Event > Scouting**: *Each robot, match by match* (a dot per match, the average, a band over the middle half; fuel, auto
+  fuel, passes, distance or stopped time; a measure no match here has is left out), *Where they spend the match* (own zone,
+  middle with the bumps, opponents' zone; press a zone to order by it), *As the event went on* (first against second half of
+  a team's tracked qualification matches, from 6 matches and a change of 10 fuel), *Does it match the ratings?* (our fuel
+  estimate against EPA or OPR for fuel, the one place where the two kinds meet), the full table of tracked numbers, folded,
+  and the event's totals as text.
+- **Event > Rankings**: official rank and record beside the rating, as bars with auto lighter, in order of either. The
+  rating is Statbotics' EPA, or TBA's OPR for an event Statbotics has no ratings for here (12 of 23 events on 22 Dec 2026);
+  a mark shows a rating at least a sixth of the field (5 places or more) away from the rank. The full table is folded.
 - **Match header**: breadcrumb (Events › event › match), the match's long name, ‹ › previous / next match of the same
   event (tracked matches only), a compact score box (teams with links, official scores, WIN) and the official result
   line with a TBA link (hidden on phones), then the sub-tabs. In qualification matches each
@@ -302,17 +317,16 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 
 ## What it shows
 
-**Events, event Numbers and rankings** (`/`, `/event/<event>/numbers`, `/event/<event>/rankings`, `/teams`;
+**Events, event totals and rankings** (`/events`, `/event/<event>/scouting`, `/event/<event>/rankings`, `/teams`;
 `js/home.js`, pages in `js/pages.js`)
 - Event list: one card per event (name, dates, matches tracked of official with quals / playoffs, teams), by start
   date; each opens `/event/<event>`.
-- Numbers for the season (Events page: four headline tiles, the rest under "More season numbers") or the event
-  (event Numbers tab): events, matches tracked, teams seen, robot fuel (estimate, with range), fuel on
-  the score bar and the official (TBA) fuel for the same matches, distance driven, hub launches / shooting time,
-  passes to the own zone (with how many were seen landing there), dead time (minutes, and seconds per robot per
-  match), and how many robot slots were named by software, flagged for a check or have no team.
+- Totals for the season (Events page) or one event (its Scouting tab), as text (`seasonFigures` in `js/seasonnumbers.js`):
+  matches, robot fuel (estimate) and the fuel on the score bars, shots at the hub, passes to the own zone, dead time, and
+  how many team names were worked out by software or are flagged for a check.
 - Team rankings, season-wide on the Teams page (an event selector there opens that event's Rankings tab) or per
-  event on the event's Rankings tab, sorted by any column (click the
+  event, folded under "All scouting numbers" (tracked and identity columns) on its Scouting tab and "All ranking numbers"
+  (official and Statbotics columns) on its Rankings tab, sorted by any column (click the
   heading, again to reverse; team column pinned while the table scrolls sideways). Tracked columns (per match, all
   estimates from the video): fuel scored with low-high range, auto, teleop, hub launches, passes, seconds shooting,
   dead time (s), distance (ft), top speed (ft/s: each match's 95th-percentile speed, then the median over the team's matches),
@@ -404,14 +418,13 @@ the scouting table, fuel by period per robot, and the alliance split per period.
 Old and new fuel ranges. A match's `meta.json` has `fuel_method` (`range`, `grade`) only when its fuel files were
 made since 14 Dec 2026; `season_matches.json` then has `range_method` / `grade_method` for that match, and the
 totals of a season or event with at least one such match have `fuel_range_new_matches`. The page words things by
-those keys (`fuelMethod`, `rangeNote`, `gradeTip`, `fuelCaveat` in `js/data.js`, `robotFuelSub` in `js/home.js`),
+those keys (`fuelMethod`, `rangeNote`, `gradeTip`, `fuelCaveat` in `js/data.js`),
 so matches made before look exactly as they did:
 
 | Place | Without the key (old ranges) | With it |
 |---|---|---|
 | Robots tab, note under the title | "Ranges are the min–max over the pipeline's named alternative assumptions; grades A–D are the pipeline's confidence." | "Ranges show how far the split could move given the launches the software saw; it does not see every launch. Grades A–D say how wide the range is beside the estimate: A narrow, D wider than the estimate itself." |
 | Grade letters (tooltip) | "fuel-estimate confidence" and similar | "grade A to D: how wide the fuel range is beside the estimate (A narrow, D wider than the estimate itself)" |
-| "Fuel by robots" tile (season, event) | "range" = every robot's low and high added up | no summed range: "of N counted on the score bar". Partners share one counted total, so their highs cannot all happen at once and the sum would exceed what was counted. |
 | Team page match rows, fuel tooltip | "(range a–b; auto n); confidence grade X" | "(could be a–b given the launches the software saw; auto n); grade X: how wide that range is beside the estimate" |
 | "Who scored it" table | human player and unattributed with a low–high in brackets | no brackets: those are the spread over the alternative assumptions, not this kind of range |
 | Caveats text | the pipeline's text, ending "range a-b" (the old spread) | the pipeline's text, ending with the range shown beside it |
@@ -740,9 +753,9 @@ dashboard/js/route.js                 addresses: the list of pages, old links, f
 dashboard/js/events.js                Events page
 dashboard/js/seasonnumbers.js         the season in numbers: pictures on the landing page, text under the event index
 dashboard/js/eventnames.js            event names, districts and weeks (Events page and the landing page's event search)
-dashboard/js/home.js                  season.json / season_matches.json loading, season / event number
-                                      tiles, team ranking table
+dashboard/js/home.js                  season.json / season_matches.json loading, team ranking table
 dashboard/js/pages.js                 event page, match header, team page, Teams page, top-bar search
+dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/player.js                the clock: YouTube player / local file / virtual clock, automatic source choice
 dashboard/js/touch.js                 timeline pointer handling (mouse and touch), tap-to-show tooltips
 dashboard/js/playback.js              Playback view: video controls (shared with Auto), overlay (drawVideoOverlay,
