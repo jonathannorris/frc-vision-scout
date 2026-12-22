@@ -774,7 +774,7 @@ Bay, Cabarrus, Niagara, provincials) and the ten simulated ones:
 
 | | Old | New |
 |---|---|---|
-| Real: confirmed names | 11,969 s | 12,636 s |
+| Real: confirmed names | 11,969 s | 12,635 s |
 | Real: unknown | 2,203 s | 1,780 s |
 | Simulated: right | 92.18% | 92.86% |
 | Simulated: confirmed wrong | 0.63 s | 0.63 s |
