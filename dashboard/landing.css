@@ -225,6 +225,33 @@ section.say { margin-top: 0; }
 .trust dt { font-size: 17px; margin-right: 6px; }
 .trust dd { color: var(--text-2); }
 
+/* ---------------------------------------------------------------- 6. the season in numbers (js/seasonnumbers.js), filled when it
+   comes near; the space is kept so that nothing below it jumps */
+.sn { margin-top: var(--gap); }
+#season { min-height: 580px; margin-top: 10px; }
+.sn p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--text-2); }
+.sn p b { font: 600 26px/1.15 var(--narrow); font-stretch: condensed; color: var(--text); font-variant-numeric: tabular-nums; }
+.sn-fuel { position: relative; border-bottom: 2px solid var(--line); }
+.sn-fuel p b { display: block; font-size: 46px; line-height: 1; color: var(--fuel); }
+.sn-fuel p span { display: block; font-size: 13px; }
+.sn-fuel canvas { display: block; width: 100%; height: 210px; touch-action: pan-y; cursor: pointer; }
+.sn-two { display: grid; align-items: start; gap: 28px 56px; margin-top: 26px; }
+.sn-road { position: relative; height: 34px; margin: 8px 0 4px; }
+.sn-road::before { content: ""; position: absolute; left: 0; right: 0; top: 22px; border-top: 3px dotted var(--line); }
+.sn-done { position: absolute; left: 0; top: 22px; width: 0; border-top: 3px solid var(--text); transition: width 2.4s cubic-bezier(0.3, 0, 0.2, 1); }
+.sn-road i { position: absolute; top: 18px; width: 3px; height: 11px; background: var(--text-2); }
+.sn-bot { position: absolute; left: 0; top: 4px; width: 28px; height: 20px; margin-left: -28px; transform: translateX(28px); transition: left 2.4s cubic-bezier(0.3, 0, 0.2, 1), transform 2.4s; /* a robot: frame, red bumper, a ball on board */
+  background: radial-gradient(circle at 9px 5px, var(--fuel) 0 3.6px, transparent 4px), radial-gradient(circle at 17px 6px, var(--fuel) 0 3.6px, transparent 4px), linear-gradient(var(--red), var(--red)) 0 100% / 100% 8px no-repeat, linear-gradient(#8a8f98, #8a8f98) 50% 7px / 20px 6px no-repeat; }
+.sn-two.go .sn-done { width: var(--to); } .sn-two.go .sn-bot { left: var(--to); transform: none; }
+.sn .sn-ends { display: flex; justify-content: space-between; font-size: 13px; }
+.sn-days { display: flex; gap: 3px; margin: 6px 0 14px; }
+.sn-days i { flex: 1 1 0; height: 16px; background: #24272c; overflow: hidden; }
+.sn-days b { display: block; height: 100%; background: #c9ccd2; transform: scaleX(0); transform-origin: left; transition: transform 1.2s 0.2s ease-out; } .sn-days.shoot b { background: var(--fuel); }
+.sn-two.go .sn-days b { transform: none; }
+@media (min-width: 700px) { .sn-two { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } .sn-fuel p { position: absolute; left: 0; top: 0; pointer-events: none; } .sn-fuel canvas { height: 270px; } .sn-fuel p b { font-size: 60px; } }
+@media (prefers-reduced-motion: reduce) { .sn-done, .sn-bot, .sn-days b { transition: none; } }
+@media (min-width: 700px) { #season { min-height: 440px; } }
+
 .foot { margin-top: 14px; padding: 12px 0 16px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--text-2); }
 .foot p + p { margin-top: 5px; }
 .foot a { display: inline-block; padding: 12px 0; margin: -12px 0; }

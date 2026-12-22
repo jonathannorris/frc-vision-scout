@@ -1,8 +1,9 @@
-// "The season in numbers" on the Events page: a pile of all the fuel scored (poke it), how far the robots drove set against a
-// real distance, and match time in days. Everything comes from season.json; the comparisons follow the numbers as events
-// are added. The figures that need explaining stand below as plain text.
-import { esc, toFt } from "./data.js";
-import { int, fx } from "./home.js";
+// "The season in numbers": on the landing page a pile of all the fuel scored (poke it), how far the robots drove set against
+// a real distance, and match time in days; on the Events page the figures that need explaining, as plain text. Everything
+// comes from season.json, and the comparisons follow the numbers as events are added. Imports nothing: the landing page
+// loads it on its own.
+const int = (v) => (Number.isFinite(+v) && v !== null ? Math.round(+v).toLocaleString("en-US") : "–");
+const MILE_M = 1609.344;
 
 const TORONTO = [43.65, -79.38];
 const CITIES = [["Houston", 29.76, -95.37], ["Vancouver", 49.28, -123.12], ["London", 51.51, -0.13], ["Tokyo", 35.68, 139.69], ["Sydney", -33.87, 151.21]];
@@ -98,39 +99,42 @@ function pile(canvas, count, still) {
   layout();
   let w = W;
   if ("ResizeObserver" in window) new ResizeObserver(() => { if (canvas.clientWidth && canvas.clientWidth !== w) { w = canvas.clientWidth; layout(); if (!dropped) return; } }).observe(canvas);
-  // the balls fall in once, when the pile is first seen
+  // the balls fall in once, the first time most of the pile is on screen
   if (!still) {
-    const seen = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { seen.disconnect(); run(); dropped = true; } }, { threshold: 0.3 });
+    const seen = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { seen.disconnect(); run(); dropped = true; } }, { threshold: 0.6 });
     seen.observe(canvas);
   }
 }
 
-export function seasonNumbers(el, s) {
-  const t = s.totals || {}, x = s.extras || {}, id = s.identity || {};
+export function seasonPictures(el, s) {
+  const t = s.totals || {};
   const official = t.official_fuel_matches === s.matches, fuel = Math.round(official ? t.official_fuel : t.score_bar_fuel), unit = ballUnit(fuel), balls = Math.round(fuel / unit);
-  const driven = toFt(t.distance_m) / 5280, trip = journey(driven), pct = Math.min(100, trip.share * 100);
+  const driven = t.distance_m / MILE_M, trip = journey(driven), pct = Math.min(100, trip.share * 100);
   const play = s.matches * MATCH_S, shoot = t.shooting_s, blocks = Math.max(1, Math.ceil(Math.max(play, shoot) / 86400));
   const strip = (seconds, cls) => `<div class="sn-days ${cls}" aria-hidden="true">${Array.from({ length: blocks }, (_, i) => `<i><b style="width:${(Math.max(0, Math.min(1, seconds / 86400 - i)) * 100).toFixed(1)}%"></b></i>`).join("")}</div>`;
-  el.innerHTML = `<h2>The season in numbers</h2>
-    <div class="sn-fuel"><p><b>${int(fuel)}</b> fuel scored<span>One ball here is ${int(unit)}</span></p>
+  el.innerHTML = `<div class="sn-fuel"><p><b>${int(fuel)}</b> fuel scored<span>One ball here is ${int(unit)}</span></p>
       <canvas role="img" aria-label="A pile of ${int(balls)} yellow balls, one for every ${int(unit)} fuel scored"></canvas></div>
     <div class="sn-two">
       <div class="sn-trip"><p><b>${int(driven)}</b> miles driven, all robots together</p>
         <div class="sn-road" aria-hidden="true"><span class="sn-done" style="--to:${pct.toFixed(1)}%"></span>${trip.passed.map((c) => `<i style="left:${((c.miles / trip.miles) * 100).toFixed(1)}%"></i>`).join("")}<span class="sn-bot" style="--to:${pct.toFixed(1)}%"></span></div>
-        <p class="sn-ends"><span>Toronto</span><span>${trip.name ? `${esc(trip.name)}, ${int(trip.miles)} miles` : `Round the world, ${int(trip.miles)} miles`}</span></p></div>
+        <p class="sn-ends"><span>Toronto</span><span>${trip.name ? `${trip.name}, ${int(trip.miles)} miles` : `Round the world, ${int(trip.miles)} miles`}</span></p></div>
       <div class="sn-time"><p><b>${daysHours(play)}</b> of matches, back to back</p>${strip(play, "")}
         <p><b>${daysHours(shoot)}</b> of shooting, all robots</p>${strip(shoot, "shoot")}</div>
-    </div>
-    <ul class="sn-small">
-      <li>${int((s.levels || {}).qm)} qualification and ${int((s.levels || {}).playoff)} playoff matches.</li>
-      <li>About ${int(t.robot_fuel_est)} of the fuel was scored by robots, an estimate. The score bars, as read from the video, add up to ${int(t.score_bar_fuel)}.</li>
-      <li>${int(t.hub_launches)} shots at the hub were seen. Many are missed.</li>
-      ${x.matches ? `<li>${int(x.passes_own)} passes to a robot's own zone, and dead time of about ${fx(x.dead_s / Math.max(1, x.robot_slots))}\u00a0s per robot per match${x.matches < s.matches ? `, in the ${int(x.matches)} matches checked for them` : ""}.</li>` : ""}
-      <li>${int(id.software)} of ${int((id.software || 0) + (id.hand || 0))} team names were worked out by software; ${int(id.flagged)} of them are on alliances flagged for a check.</li>
-    </ul>`;
+    </div>`;
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   pile(el.querySelector("canvas"), balls, still);
   const trips = el.querySelector(".sn-two");
   if (still) trips.classList.add("go");
-  else { const seen = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { seen.disconnect(); trips.classList.add("go"); } }, { threshold: 0.35 }); seen.observe(trips); }
+  else { const seen = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { seen.disconnect(); trips.classList.add("go"); } }, { threshold: 0.5 }); seen.observe(trips); }
+}
+
+export function seasonFigures(s) {
+  const t = s.totals || {}, x = s.extras || {}, id = s.identity || {};
+  return `<ul class="sn-small">
+      <li>${int((s.levels || {}).qm)} qualification and ${int((s.levels || {}).playoff)} playoff matches.</li>
+      <li>About ${int(t.robot_fuel_est)} of the fuel was scored by robots, an estimate. The score bars, as read from the video, add up to ${int(t.score_bar_fuel)}.</li>
+      <li>${int(t.hub_launches)} shots at the hub were seen. Many are missed.</li>
+      ${x.matches ? `<li>${int(x.passes_own)} passes to a robot's own zone, and dead time of about ${int(x.dead_s / Math.max(1, x.robot_slots))}\u00a0s per robot per match${x.matches < s.matches ? `, in the ${int(x.matches)} matches checked for them` : ""}.</li>` : ""}
+      <li>${int(id.software)} of ${int((id.software || 0) + (id.hand || 0))} team names were worked out by software; ${int(id.flagged)} of them are on alliances flagged for a check.</li>
+    </ul>`;
 }

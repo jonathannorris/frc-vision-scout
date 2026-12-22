@@ -5,7 +5,7 @@ import { esc } from "./data.js";
 import { TBA } from "./tba.js";
 import { eventLine, groupLines, isHouston, whenOf } from "./eventnames.js";
 import { loadSeason, officialCount, int, plural } from "./home.js";
-import { seasonNumbers } from "./seasonnumbers.js";
+import { seasonFigures } from "./seasonnumbers.js";
 
 const $ = (id) => document.getElementById(id);
 // the event's matches as a small chart: a bar for every official match in order, as tall as the winning score (one scale for
@@ -46,10 +46,9 @@ export class EventsView {
       </div>
       <div id="evsList"></div>
       ${missing || gone ? `<p class="note diff">The numbers below cover ${plural(inSeason.size, "match", "matches")}; the match list has ${int(tracked.size)}. They match again after the next export.</p>` : ""}
-      <section class="sn" id="seasonNumbers"></section>`;
+      ${seasonFigures(all)}`;
     $("evsBy").onclick = (e) => { const b = e.target.closest("[data-by]"); if (!b) return; this.by = b.dataset.by; try { localStorage.setItem("eventsBy", this.by); } catch { /* no storage */ } this.list(); };
     this.list();
-    seasonNumbers($("seasonNumbers"), all);
   }
 
   list() {
