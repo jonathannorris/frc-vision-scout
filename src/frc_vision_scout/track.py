@@ -1238,7 +1238,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     # two, and whose only unread team has a weak chain, played with two robots; that team's chain is dropped and the
     # alliance stitched again with two chains. Decision "none" for both alliances leaves everything as before.
     # Also: a team the official record disqualified, and a team listed in no_show_checks.json (checked on video).
-    from .track_noshow import LIST_FILE, alliance_presence, chain_share, checked_list, checked_played, decide, disqualified
+    from .track_noshow import (LIST_FILE, absent_teams, alliance_presence, chain_share, checked_list, checked_played, decide,
+                               disqualified)
 
     chain_frames = {team: {f for tid in paths[k] if tid < n_field for f in tracks[tid]["frames"]}
                     for k, (_, team) in enumerate(commodities)}   # field tracklets only (view tracklets: track_views)
@@ -1255,9 +1256,10 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     # "doubtful" in identities.json / identity.json so their numbers stay off the site (dashboard_export.py)
     doubt = {al: {"teams": r["doubtful_teams"], "note": r.get("note"), "reason": r["reason"]}
              for al, r in noshow.items() if r["decision"] == "flag" and r.get("doubtful_teams")}
-    absent = {al: r["absent_team"] for al, r in noshow.items() if r["decision"] == "empty"}
+    # one team, or two when the checked list names two
+    absent = {al: absent_teams(r) for al, r in noshow.items() if r["decision"] == "empty"}
     if absent:   # reads of an absent team (only possible for a listed team) can no longer constrain a chain
-        gone = set(absent.values())
+        gone = {t for ts in absent.values() for t in ts}
         read_team = {k: v for k, v in read_team.items() if v not in gone}
 
     def slot_info(paths, commodities, al):
@@ -1284,7 +1286,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         first_sets = {al: [set(r[2]) for r in sorted(slot_info(paths, commodities, al), key=lambda r: r[0])]
                       for al in absent}
         first_paths, first_comm = paths, commodities
-        commodities = [(al, t) for al, t in commodities if absent.get(al) != t]
+        commodities = [(al, t) for al, t in commodities if t not in absent.get(al, {})]
         if app is not None and app_mode != "off":
             app_cost, _ = team_appearance_cost(app, tracks, read_team, commodities, unread=app_mode)
         rlog: dict = {}
@@ -1311,17 +1313,18 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
                 if team not in ranks and i not in ranks.values():
                     ranks[team] = i
             left = [i for i in range(len(first_sets[al])) if i not in ranks.values()]
-            ranks[absent[al]] = left[0] if left else len(first_sets[al])
+            for t in absent[al]:
+                ranks[t] = left.pop(0) if left else len(first_sets[al])
             first_rank[al] = ranks
-        print(f"no-show rule: {', '.join(f'{al} {t}' for al, t in absent.items())} judged absent; alliance "
-              f"re-stitched with two robots", flush=True)
+        print(f"no-show rule: {', '.join(f'{al} {t}' for al, ts in absent.items() for t in ts)} judged absent; "
+              f"alliance re-stitched with {' and '.join(str(3 - len(ts)) for ts in absent.values())} robot(s)", flush=True)
     slot_dets, slot_team, slot_paths = {}, {}, {}
     slot_vdets: dict = {}
     absent_slots = {}
     for al in ALLIANCES:
         info = slot_info(paths, commodities, al)
-        if al in absent:   # the absent team keeps a slot without a chain
-            info.append((float("inf"), {}, [], absent[al]))
+        for t in absent.get(al, {}):   # an absent team keeps a slot without a chain
+            info.append((float("inf"), {}, [], t))
         # slot order: position at match start, far side (small y) first; unless match.json pins
         # "slot_teams" (slot -> team), which keeps slot-keyed hand inputs (shots/truth.json,
         # fuel/eye_checks.json) valid when a near tie in start position flips with new detections.
@@ -1343,9 +1346,9 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
                 slot_vdets[slot] = {f: i - len(d) for tid in p if tid >= n_field
                                     for i, f in zip(tracks_m[tid]["dets"], tracks_m[tid]["frames"])}
             log[f"{slot}_tracklets"] = len(p)
-            if absent.get(al) == team:
-                absent_slots[slot] = {"team": int(team), "reason": noshow[al]["reason"],
-                                      "basis": noshow[al].get("basis"), "note": noshow[al].get("note")}
+            if team in absent.get(al, {}):
+                absent_slots[slot] = {"team": int(team), "reason": absent[al][team]["reason"],
+                                      "basis": noshow[al].get("basis"), "note": absent[al][team]["note"]}
 
     vpieces: dict = {}
     view_refused: set = set()   # dv rows of view tracklets the strict checks refused (left out of a second pass)

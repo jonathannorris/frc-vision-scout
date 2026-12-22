@@ -23,7 +23,9 @@ Other evidence:
 Rule (tuned on official 2026 Ontario events, data/work/exp21_noshow_20261212, against eye checks of 66
 candidate alliances made by Claude agents, not a person), first match wins:
   listed   the team is in no_show_checks.json: absent, whatever the detector says (basis "checked_list"; the
-           reason also records what the rule alone would decide).
+           reason also records what the rule alone would decide). Two teams of one alliance may be listed: both are
+           absent and one chain is left ("absent_teams", with a reason and note each). The rule itself never empties
+           more than one slot of an alliance.
   empty    ge3 < EMPTY_GE3 and ge2 >= MIN_GE2 and exactly one team of the alliance has no read and that team's
            chain has share < EMPTY_MAX_SHARE: that team is absent (basis "rule", or "rule_dq" when it is also
            disqualified).
@@ -58,6 +60,7 @@ MIN_GE2 = 0.30      # two robots must be seen clearly (so a camera or detector f
 MAX_SHARE = 0.35    # flag (and the disqualified-team rule): an unread chain detected in fewer than this share of frames
 EMPTY_MAX_SHARE = 0.30   # empty by the detector alone: the unread team's chain detected in fewer than this share
 LIST_FILE = "no_show_checks.json"
+MAX_LISTED = 2      # robots of one alliance the checked list may drop
 ABSENT_STATUS = "absent"
 DOUBT_LABEL = "may not have played"   # the page's words for a doubtful robot (no "?" anywhere on the site)
 
@@ -173,6 +176,13 @@ def short_note(al: str, basis: str, entry: dict | None = None) -> str:
     return f"Not on the field: the software saw only two {al} robots, and none carried this team's number."
 
 
+def absent_teams(r: dict) -> dict:
+    """{team: {"reason", "note"}} of one alliance's decide() record; {} unless its decision is "empty"."""
+    if r.get("decision") != "empty":
+        return {}
+    return r.get("absent_teams") or {r["absent_team"]: {"reason": r["reason"], "note": r.get("note")}}
+
+
 def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict | None = None,
            listed: dict | None = None, played: dict | None = None) -> dict:
     """presence: alliance_presence(); teams: {alliance: [team, ...]}; read_teams: teams whose chain carries a
@@ -180,7 +190,8 @@ def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict 
     {team: entry} from no_show_checks.json "absent"; played: {alliance: entry} from its "played" part. Returns
     {alliance: {"decision": "empty"|"flag"|"none", "absent_team", "basis", "evidence", "reason", "note"}}; a flag also
     carries "doubtful_teams" (the teams that may not have played) and "note"; an alliance cleared by "played" carries
-    "cleared" (the entry and what the rule alone gave)."""
+    "cleared" (the entry and what the rule alone gave). With two listed teams of an alliance there is also "absent_teams":
+    {team: {"reason", "note"}}; "absent_team", "reason" and "note" are then the first one's."""
     dq, listed, played = dq or {}, listed or {}, played or {}
     out = {}
     for al in ("red", "blue"):
@@ -232,17 +243,25 @@ def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict 
                             f"{e.get('date') or 'no date'}; {e.get('confirmation') or 'not confirmed by a person'}"
                             f"{'; ' + e['note'] if e.get('note') else ''}); the rule alone gives '{r['decision']}'")}
         if al_listed:   # the list wins; the rule's own outcome is kept in the reason for the record
-            t = al_listed[0]
-            e = listed[t]
-            alone = (f"the no-show rule alone also empties {r['absent_team']}" if r["decision"] == "empty"
-                     and r["absent_team"] == t else f"the no-show rule alone gives '{r['decision']}'")
+            rule, rule_team = r["decision"], r["absent_team"]
+
+            def why(t):
+                e = listed[t]
+                alone = (f"the no-show rule alone also empties {rule_team}" if rule == "empty" and rule_team == t
+                         else f"the no-show rule alone gives '{rule}'")
+                return (f"no_show: team {t} listed as not having played in {LIST_FILE} (checked by "
+                        f"{e.get('checked_by') or '?'} on {e.get('method') or 'video stills'}, "
+                        f"{e.get('date') or 'no date'}; {e.get('confirmation') or 'not confirmed by a person'}"
+                        f"{'; ' + e['note'] if e.get('note') else ''}; {alone})")
             r.pop("doubtful_teams", None)
-            r.update(decision="empty", absent_team=t, basis="checked_list", note=short_note(al, "checked_list", e),
-                     reason=(f"no_show: team {t} listed as not having played in {LIST_FILE} (checked by "
-                             f"{e.get('checked_by') or '?'} on {e.get('method') or 'video stills'}, "
-                             f"{e.get('date') or 'no date'}; {e.get('confirmation') or 'not confirmed by a person'}"
-                             f"{'; ' + e['note'] if e.get('note') else ''}; {alone})"))
-            if len(al_listed) > 1:
-                r["reason"] += f"; also listed but not emptied (one per alliance): {al_listed[1:]}"
+            out_teams, over = al_listed[:MAX_LISTED], al_listed[MAX_LISTED:]
+            t = out_teams[0]
+            r.update(decision="empty", absent_team=t, basis="checked_list", note=short_note(al, "checked_list", listed[t]),
+                     reason=why(t))
+            if len(out_teams) > 1:
+                r["absent_teams"] = {q: {"reason": why(q), "note": short_note(al, "checked_list", listed[q])}
+                                     for q in out_teams}
+            if over:
+                r["reason"] += f"; also listed but not emptied ({MAX_LISTED} per alliance at most): {over}"
         out[al] = r
     return out
