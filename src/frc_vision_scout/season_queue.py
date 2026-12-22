@@ -55,6 +55,7 @@ GPU_KERNEL_RE = re.compile(r"amdgpu.*(GPU reset|ring \S+ timeout|MES.*failed to 
 GPU_LOG_RE = re.compile(r"HIP error|hipError|HSA_STATUS_ERROR|GPU Hang|CUDA error|device-side assert|"
                         r"the GPU process died", re.I)
 NO_MATCHER_RE = re.compile(r"the matcher cannot run \(")
+NO_WEIGHTS_RE = re.compile(r"layout weights (?:required but missing: .*|\S+ missing; using .*)")
 SEED_STAGES = ("precheck", "overlay", "calibration", "detect")
 SEED_FILES = ("match.json", "overlay.csv", "overlay_summary.json", "detections.csv", "calibration.json")
 SEED_OPTIONAL = ("calibration_batch.json", "calibration_robot_check.json", "calibration_reuse_check.json",
@@ -413,6 +414,7 @@ class Queue:
         e.update(FRC_OUT_DIR=str(self.out), FRC_WORK_DIR=str(self.work), FRC_DASH_DIR=str(self.dash),
                  FRC_MATCHER_LIBRARY=str(self.work / "library_match"), TMPDIR=str(t), MPLCONFIGDIR=str(t / "mpl"),
                  YOLO_CONFIG_DIR=str(t / "yolo"), PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1")
+        e.setdefault("FRC_DETECT_LAYOUT_WEIGHTS", "require")      # a missing file is an error, never another detector
         if gpu:
             e["FRC_DETECT_DEVICE"] = "cuda:0"     # unset means CPU for the view pass (detect.resolve_device)
         else:
@@ -564,6 +566,9 @@ class Queue:
     def fallback_check(self, text: str) -> None:
         if NO_MATCHER_RE.search(text):
             raise RuntimeError("the batch says the matcher cannot run; matches would be named by the reader alone")
+        g = NO_WEIGHTS_RE.search(text)
+        if g:
+            raise RuntimeError(f"{g[0]}: put the file into the models folder")
 
     # ----------------------------------------------------------------- phases
     def seed(self, ev: dict) -> None:
@@ -676,7 +681,8 @@ class Queue:
             raise
         finally:
             self.close_step()
-        self.fallback_check(text)
+        # the batch writes a stage's error into the match's own log and status, not into its output
+        self.fallback_check("\n".join([text, *(str((self.status_of(m).get(s) or {}).get("error")) for m in ms for s in stages)]))
         for m in ms:
             if not self.ok(m, *stages):
                 S = self.status_of(m)
@@ -708,6 +714,7 @@ class Queue:
                 text = self.step_text(at)
                 self.credit_views(ms, text)
                 self.close_step()
+            self.fallback_check(text)
             for m in ms:
                 if m not in self.state["views_done"]:
                     self.failed(m, "views", (text.strip().splitlines() or ["no output"])[-1][:200])

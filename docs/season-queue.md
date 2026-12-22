@@ -76,4 +76,6 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
 - The view pass needs `FRC_DETECT_DEVICE` set: unset means CPU (about 127 s a match instead of 15). The queue sets it.
 - The bumper reader's adapter and end views are opt-in in the code (`FRC_IDENTITY_ADAPTER`, `FRC_IDENTITY_ENDVIEW`); they are
   set in `queue.json`.
+- A layout with detector weights of its own (`detect.LAYOUT_WEIGHTS`, today Houston's and Half Moon Bay's) needs that file in
+  `data/work/models/`. The queue sets `FRC_DETECT_LAYOUT_WEIGHTS=require`, so a missing file stops it with an error.
 - If the matcher's files are missing, the batch would name every match by the reader alone. The queue stops with an error instead.

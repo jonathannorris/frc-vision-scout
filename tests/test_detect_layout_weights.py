@@ -53,6 +53,25 @@ def test_missing_layout_weights_fall_back(monkeypatch, tmp_path):
     assert detect.weights_for("2026hop_qm5") == models / "robot_pose.pt"
 
 
+def test_missing_layout_weights_can_be_an_error(monkeypatch, tmp_path):
+    models = _setup(monkeypatch, tmp_path, {"2026hop_qm5": CMP, "2026onham_qm1": None}, files=("robot_pose.pt",))
+    monkeypatch.setenv(detect.LAYOUT_WEIGHTS_ENV, "require")
+    try:
+        detect.weights_for("2026hop_qm5")
+    except FileNotFoundError as e:
+        assert "layout weights required but missing: robot_pose_cmp2026.pt" in str(e)
+    else:
+        raise AssertionError("no error")
+    assert detect.weights_for("2026onham_qm1") == models / "robot_pose.pt"
+    (models / "robot_pose_cmp2026.pt").write_bytes(b"x")
+    assert detect.weights_for("2026hop_qm5") == models / "robot_pose_cmp2026.pt"
+
+
+def test_the_layout_without_side_views_uses_the_same_weights(monkeypatch, tmp_path):
+    models = _setup(monkeypatch, tmp_path, {"2026cahal_qm40": L.COMPOSITES["cmp2026_full"].as_dict()})
+    assert detect.weights_for("2026cahal_qm40") == models / "robot_pose_cmp2026.pt"
+
+
 def test_switch_off_and_explicit_default(monkeypatch, tmp_path):
     models = _setup(monkeypatch, tmp_path, {"2026hop_qm5": CMP})
     monkeypatch.setenv(detect.LAYOUT_WEIGHTS_ENV, "off")

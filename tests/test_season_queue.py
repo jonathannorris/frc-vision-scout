@@ -261,6 +261,20 @@ def test_event_with_fits_but_no_detections(tmp_path):
     assert "robots check" in json.loads((root / "state.json").read_text())["left_out"][MS[2]]
 
 
+def test_missing_layout_weights_stop_the_queue(tmp_path):
+    root = setup(tmp_path, env={"FAKE_FAIL": MS[0] + ":detect",
+                                "FAKE_ERR": "FileNotFoundError: layout weights required but missing: a.pt (x)"})
+    c = json.loads((root / "queue.json").read_text())
+    c["events"][0]["seed_until"] = "calibration"
+    (root / "queue.json").write_text(json.dumps(c))
+    assert start(root).wait(60) == 1
+    s = json.loads((root / "state.json").read_text())
+    assert "layout weights required but missing: a.pt" in s["stopped_why"] and not s["left_out"]
+    assert not (tmp_path / "gpu-lock").exists() and not (root / "staged").exists()
+    assert SQ.Queue(root).env(True)["FRC_DETECT_LAYOUT_WEIGHTS"] == "require"
+    assert SQ.NO_WEIGHTS_RE.search("2026x_qm1: layout weights /a/b.pt missing; using /a/c.pt")
+
+
 def test_failed_match_left_out(tmp_path):
     root = setup(tmp_path, env={"FAKE_FAIL": "2026test_qm2:shots"})
     assert start(root).wait(60) == 0
