@@ -856,8 +856,11 @@ class Queue:
             if left() < self.cfg["hold_max_s"] / 5:
                 return
             t = [m for m in todo() if self.ok(m, "track_noreads", "match")]
+            # with alliance views: the reader ties their crops to a tracker pass on its own reads, never to the matcher's pass that lies
+            # there (as reads() does by removing it); that pass runs on the CPU. Same exports as the two halves (2026onwel_qm5, qm20)
+            own = {"FRC_IDENTITY_END_PRETRACK": "always", "FRC_BATCH_PRETRACK_CPU": "1"}
             try:
-                self._gpu_batch("names and tracks", t, [], {}, ("identify", *FINAL_STAGES), left, workers=2)
+                self._gpu_batch("names and tracks", t, [], own if any((self.out / m / "view_cameras.json").exists() for m in t) else {}, ("identify", *FINAL_STAGES), left, workers=2)
             finally:
                 if not self.stopping:
                     self.stage(t)
@@ -1146,7 +1149,7 @@ class Queue:
         self.seed(ev)
         self.detected(ev)
         self.views(ev)
-        ms, n = self.matches(ev), self.cfg["overlap_group" if self.cfg["overlap"] else "reads_group"]
+        ms, n = self.matches(ev), (ev.get("overlap_group") or self.cfg["overlap_group"]) if self.cfg["overlap"] else self.cfg["reads_group"]
         for i in range(0, len(ms), n):                # the CPU half of a group fills the pause after its GPU hold
             if self.cfg["overlap"]:
                 self.both(ms[i:i + n])
