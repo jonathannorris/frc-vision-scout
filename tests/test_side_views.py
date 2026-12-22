@@ -365,3 +365,19 @@ def test_crops_that_tie_to_no_robot_are_read_for_the_team_check(monkeypatch, tmp
     assert reads and max(r["frame"] for r in reads) < 600                 # such a crop is never a read
     er = TV.load_end_reads("m", 0, 1199)
     assert er is not None and er.frame.max() > 600                        # but it is there for the team check
+
+
+def test_headings_know_a_view_whose_camera_moved(monkeypatch, tmp_path):
+    from frc_vision_scout import headings as H
+
+    _, det, frame, _ = _stage_setup(monkeypatch, tmp_path)
+    vp = V.ViewPass(det, V.match_views("m"), (0, 1199), (0, 1199), 16)
+    for f in range(1200):
+        if f % 3 == 0 or f in vp.tag_at:
+            vp.add(f, frame(f))
+    vp.finish(tmp_path / "m")
+    T = pd.DataFrame(dict(frame=[3], cam=[2], bu=[300.0], bv=[1000.0], ppm=[100.0]))
+    c = H.Cutter("m", T)                                       # "blue2" is in the match's views
+    assert set(c.rect) == {0, 1, 2}
+    c.add(3, frame(3))
+    assert c.tiles[0].std() > 0
