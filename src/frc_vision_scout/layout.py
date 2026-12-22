@@ -20,6 +20,15 @@ blue alliance on the left ("small_top", bar_swap). Its fuel counters sit in the 
 read (end_views false). COMPOSITES lists such fixed layouts; the batch precheck tries them when a video has no split
 seam and no calibrated match of its event places a full-frame window (batch.recognise_layout).
 
+Two more fixed layouts came with the first events outside Ontario (experiment 91):
+
+  * "cmp2026_full" (one match of 2026cahal Half Moon Bay): the cmp2026 broadcast with its two side views switched off, so
+    the field camera's picture goes on below row 703. Field window and bar are the same; only "side_views" differs. It is
+    told from cmp2026 by the stone strip (side_views_shown);
+  * "large_full_top" (2026nccab Cabarrus): one camera over the whole frame under the large bar drawn at full size at the
+    top (rows 0-255: the large bar's elements exactly LARGE_ROWS[0] rows higher), red on the left. Field window rows
+    256-795.
+
 normalise() turns a frame of such a layout into a canonical frame: rows 0-539 are the field window, every score-bar
 element (fuel counters, scores, timer, shift, team numbers, hub arrows, the colour patches bar_visible tests) is resized
 from where this layout draws it into the rectangle the small bar uses, and rows the bar covers in the source are
@@ -40,7 +49,7 @@ from dataclasses import dataclass
 import numpy as np
 
 FIELD_ROWS = 540
-BAR_STYLES = ("small", "large", "large_top", "small_top")
+BAR_STYLES = ("small", "large", "large_top", "small_top", "large_full_top")
 PRECHECK_BAR_STYLES = ("small", "large", "large_top")   # tried by bar_candidates (the reference-window search)
 
 # ---------------------------------------------------------------------------- canonical (small bar) rectangles
@@ -90,9 +99,15 @@ def _top(r):
 # shift box ends at row 165).
 SMALL_TOP_DY = -900
 SMALL_TOP_ROWS = (0, 168)
+# the large bar at full size at the top of the frame (2026nccab, experiment 91): the same bar LARGE_ROWS[0] rows higher
+LARGE_FULL_TOP_DY = -LARGE_ROWS[0]
+LARGE_FULL_TOP_ROWS = (0, 256)   # the bar's last row is 254; 255 is a blended row
 SOURCE = {"large": LARGE, "large_top": {k: _top(v) for k, v in LARGE.items()},
+          "large_full_top": {k: (x0, y0 + LARGE_FULL_TOP_DY, x1, y1 + LARGE_FULL_TOP_DY)
+                             for k, (x0, y0, x1, y1) in LARGE.items()},
           "small_top": {k: (x0, y0 + SMALL_TOP_DY, x1, y1 + SMALL_TOP_DY) for k, (x0, y0, x1, y1) in CANON.items()}}
-BAR_ROWS = {"small": None, "large": LARGE_ROWS, "large_top": TOP_ROWS, "small_top": SMALL_TOP_ROWS}
+BAR_ROWS = {"small": None, "large": LARGE_ROWS, "large_top": TOP_ROWS, "small_top": SMALL_TOP_ROWS,
+            "large_full_top": LARGE_FULL_TOP_ROWS}
 
 
 def _swapped(geo: dict) -> dict:
@@ -114,13 +129,15 @@ class Spec:
     bar: str = "small"
     bar_swap: bool = False
     end_views: bool = True
+    side_views: bool = True      # False: a composite whose side views are switched off (written out only then)
 
     @property
     def standard(self) -> bool:
         return self.field_y0 == 0 and self.bar == "small" and not self.bar_swap
 
     def as_dict(self) -> dict:
-        return {"field_y0": self.field_y0, "bar": self.bar, "bar_swap": self.bar_swap, "end_views": self.end_views}
+        return {"field_y0": self.field_y0, "bar": self.bar, "bar_swap": self.bar_swap, "end_views": self.end_views,
+                **({} if self.side_views else {"side_views": False})}
 
 
 STANDARD = Spec()
@@ -139,7 +156,7 @@ def spec_from(d: dict | None) -> Spec:
         raise ValueError(f"broadcast.field_y0 {y0}: expected 0..{1080 - FIELD_ROWS}")
     ev = d.get("end_views")
     return Spec(field_y0=y0, bar=bar, bar_swap=bool(d.get("bar_swap", False)),
-                end_views=(y0 == 0) if ev is None else bool(ev))
+                end_views=(y0 == 0) if ev is None else bool(ev), side_views=bool(d.get("side_views", True)))
 
 
 def match_spec(match_id: str) -> Spec:
@@ -271,7 +288,20 @@ def bar_candidates(field_y0: int, end_views: bool) -> list[Spec]:
 
 # ---------------------------------------------------------------------------- fixed composite layouts
 # name -> Spec. A composite is recognised by its score bar alone (on normalised frames, in at least the precheck's
-# share of sampled frames): the bar is drawn where no other known layout draws it.
+# share of sampled frames): the bar is drawn where no other known layout draws it. Where two share a bar, the stone
+# strip decides (side_views_shown).
 COMPOSITES = {
     "cmp2026": Spec(field_y0=160, bar="small_top", bar_swap=True, end_views=False),
+    "cmp2026_full": Spec(field_y0=160, bar="small_top", bar_swap=True, end_views=False, side_views=False),
+    "large_full_top": Spec(field_y0=256, bar="large_full_top", bar_swap=False, end_views=False),
 }
+STRIP_ROWS = (708, 742)      # inside cmp2026's stone strip (rows 703-751)
+STRIP_SHARE_MIN = 0.5        # share of sandstone-coloured pixels there: 0.91-0.99 with the side views, 0.00-0.01 without
+
+
+def side_views_shown(frame: np.ndarray) -> bool:
+    """Whether a raw frame with cmp2026's score bar shows the stone strip above the two side views."""
+    import cv2
+
+    h, s, v = cv2.split(cv2.cvtColor(frame[STRIP_ROWS[0]:STRIP_ROWS[1]], cv2.COLOR_BGR2HSV))
+    return float(((h > 8) & (h < 30) & (s > 40) & (v > 60)).mean()) >= STRIP_SHARE_MIN

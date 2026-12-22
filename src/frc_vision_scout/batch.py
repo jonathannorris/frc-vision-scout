@@ -483,9 +483,15 @@ def recognise_layout(m: str, raw: list, split_ok: bool):
     composites are recognised by their score bar alone, so the first match of such an event needs no calibrated
     match to place its field window."""
     spec, ev = recognise_window_layout(m, raw, split_ok)
-    if spec is not None or split_ok:
+    if split_ok or (spec is not None and spec.bar != "large_top"):
         return spec, ev
     comp, cev = recognise_composite(raw)
+    if spec is not None:
+        # the half-height bar's colour patches also fall on the same colours of the bar at full size (2026nccab, where
+        # every match after the first calibrated one was taken for it); the reverse does not happen, so full size wins
+        if comp is None or comp.bar != "large_full_top":
+            return spec, ev
+        ev["reason"] = "the half-height bar's patches lie on the full-size bar"
     ev["composites"] = cev
     if comp is None:
         return None, ev
@@ -504,9 +510,16 @@ def recognise_composite(raw: list):
 
     ev: dict = {}
     for name, spec in LAYOUT.COMPOSITES.items():
+        if name == "cmp2026_full":            # cmp2026's bar; told apart below
+            continue
         sh = float(np.mean([bar_visible(LAYOUT.normalise(f, spec)) for f in raw]))
         ev[name] = round(sh, 2)
         if sh >= BAR_SHARE_MIN:
+            if name == "cmp2026":
+                shown = float(np.mean([LAYOUT.side_views_shown(f) for f in raw]))
+                ev["side_views_share"] = round(shown, 2)
+                if shown < 0.5:
+                    name, spec = "cmp2026_full", LAYOUT.COMPOSITES["cmp2026_full"]
             ev["chosen"] = name
             return spec, ev
     return None, ev

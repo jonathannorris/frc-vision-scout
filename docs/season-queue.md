@@ -1,0 +1,79 @@
+# Season queue
+
+Runs the batch pipeline over whole events, one at a time, as a background job on the SteamOS PC. Games and other jobs
+always come first. Code: `src/frc_vision_scout/season_queue.py`; tests: `tests/test_season_queue.py`.
+
+## For other sessions on the PC
+
+It lives in `/home/deck/frc-season-queue` and runs as the user unit `frc-season-queue`.
+
+| To | Do |
+|---|---|
+| see what it does | `~/frc-season-queue/ctl status` |
+| pause it | `~/frc-season-queue/ctl pause "why"`, or `touch ~/frc-season-queue/PAUSE` |
+| let it go on | `~/frc-season-queue/ctl resume`, or `rm ~/frc-season-queue/PAUSE` |
+| stop it (until the next login or `ctl start`) | `~/frc-season-queue/ctl stop` |
+| keep it off after a reboot too | `systemctl --user disable --now frc-season-queue` |
+
+You usually need none of these:
+- **Taking the GPU lock** (`mkdir /home/deck/frc-cmp-lock`) pauses it as well, its CPU steps too. If the queue holds the lock
+  itself, wait (10 minutes at most) or use `pause`, which frees it within about 6 seconds.
+- **A game** (`SteamLaunch` or `reaper ... AppId` in the process list) stops it within about 6 seconds.
+- It also waits while the load is over 10, the NAS is away or `/home` has less than 30 GB free.
+
+It goes on by itself when the reason is gone. A pause costs at most the stage that was running (up to about 80 seconds of work a match).
+
+**`HALTED` in the status** means a GPU reset, hang or HIP error was seen. It does not start again until
+`~/frc-season-queue/HALTED` is removed. Look at `journalctl -k` first.
+
+## What it runs
+
+`queue.json` lists the events in order. For each event:
+1. **seed:** match.json, score bar, camera fit and detections are copied from `seed_from` when they exist there. Matches
+   without them get `batch prepare` and the batch's stages up to `detect`.
+2. **views:** the alliance-camera pass of every match (GPU). It comes first because a match may borrow a camera fit
+   from any other match of its event.
+3. **reads:** `identify`, `track_noreads`, `match` (GPU), a few matches per lock hold.
+4. **final:** `match_decide` to `trim` (CPU, 2 workers), in schedule order, while the GPU rests.
+5. **staged:** finished matches appear in `staged/<event>/<match>/`. Nothing is installed or published.
+6. **pack** (`"pack": true`): the event's working folders become `packs/<event>.tar.gz` after `tar` has compared every file, and
+   a compared copy goes to `packs_to` on the NAS (never over an existing one). `"keep_folders": true` keeps the folders on the
+   PC too. Turn it on for every event whose videos will be deleted: detections, bar readings and camera fits cannot be made again.
+
+### A new venue
+
+Do its camera fits beforehand, outside the queue, so somebody can look at them:
+1. `batch prepare`, then `batch run --identity --until calibration --max-auto-calibrations 90` in a data folder of its own (CPU).
+2. Look at the overlay of the event's first fit. If only a tag or two could be read the fit can be badly wrong (2026nccab:
+   camera 18 m up); write the tags' pixel centres to `out/<match>/landmark_picks.json` and fit again.
+3. `batch approve-calibration <match> --by "who looked"`. Every other match then keeps that camera position and only aims and zooms.
+4. In `queue.json`: `"seed_from": "<that out folder>", "seed_until": "calibration"`. The queue detects the robots itself and leaves
+   out a match whose fit puts them where robots cannot be.
+
+An event set up this way is passed over until each of its fits has been looked at (step 3); the queue does the next one and
+comes back to it by itself.
+
+### The progress page
+
+After each batch of matches the queue rewrites one file on the NAS, `QUEUE.md` in the video folder. **Another program reads its
+first two sections and downloads what "Download now" lists**, so their line format is fixed (`season_page.line`).
+Edit `~/frc-season-queue/queue_page.json`, never the page: `download_now` and `later` (ranked events), `site` (set an event to
+`"new"` once it is published), `names`, `notes`. It is read again at each rewrite; no restart needed. The top of `later` moves up
+while events waiting plus events being downloaded are three or fewer; an event leaves both lists when it is in `queue.json`.
+
+To add an event, append it to `events` in `queue.json` and restart the unit. Its videos must be in the NAS video tree and in
+`manifest_all.csv`; its TBA files in `code/data/tba`. The queue downloads nothing.
+
+## When something ends early
+
+- The stage that was cut off is run again; finished ones are kept. A stop or a pause is never counted as a failed try.
+- A GPU hold that runs out of time goes on in the next one. If not one stage finished in a whole hold, the queue halts.
+- A match that fails twice in the same phase is left out and listed in `ctl status` (`state.json`, `left_out`).
+- If the daemon is killed, `... season_queue --root <root> unlock` gives back its GPU lock (never someone else's). The unit does this itself.
+
+## Settings worth knowing
+
+- The view pass needs `FRC_DETECT_DEVICE` set: unset means CPU (about 127 s a match instead of 15). The queue sets it.
+- The bumper reader's adapter and end views are opt-in in the code (`FRC_IDENTITY_ADAPTER`, `FRC_IDENTITY_ENDVIEW`); they are
+  set in `queue.json`.
+- If the matcher's files are missing, the batch would name every match by the reader alone. The queue stops with an error instead.

@@ -47,9 +47,9 @@ def test_composite_window_and_blackout():
     assert np.array_equal(f, _rows_frame())
 
 
-def _cmp_frame(blue_left=True):
+def _cmp_frame(blue_left=True, strip=True):
     """A frame with the small bar's colour patches (and coloured fuel boxes) painted where the 2026 Championship draws
-    them: 900 rows up, blue on the left."""
+    them: 900 rows up, blue on the left; and the sandstone strip above the side views."""
     geo = L.SOURCE["small_top"]
     if blue_left:
         geo = L._swapped(geo)
@@ -59,6 +59,8 @@ def _cmp_frame(blue_left=True):
     for k, c in col.items():
         x0, y0, x1, y1 = geo[k]
         f[y0:y1, x0:x1] = c
+    if strip:
+        f[703:752] = (110, 160, 200)
     return f
 
 
@@ -80,6 +82,61 @@ def test_precheck_recognises_the_composite_without_a_reference(monkeypatch):
     assert spec == CMP, ev
     assert ev["composites"]["cmp2026"] == 1.0 and ev["chosen"] == CMP.as_dict()
     assert "no calibrated match" in ev["window_search_reason"] and "reason" not in ev
+
+
+def test_composite_without_side_views(monkeypatch):
+    """One match of 2026cahal: the same bar and field window, the camera's picture where the side views would be."""
+    from frc_vision_scout import views
+
+    monkeypatch.setattr(batch, "event_roots", lambda ek: [])
+    full = L.COMPOSITES["cmp2026_full"]
+    spec, ev = batch.recognise_layout("2026cahal_qm40", [_cmp_frame(strip=False)] * 4, split_ok=False)
+    assert spec == full != CMP and L.spec_from(full.as_dict()) == full, ev
+    assert "side_views" not in CMP.as_dict()             # what earlier matches carry in match.json is unchanged
+    assert views.layout_views(CMP) is not None and views.layout_views(full) is None
+    f = _cmp_frame()
+    assert np.array_equal(L.normalise(f, CMP), L.normalise(f, full))
+
+
+def test_large_bar_at_full_size_at_the_top(monkeypatch):
+    """2026nccab: the large bar moved up unchanged, red on the left, one camera below it."""
+    monkeypatch.setattr(batch, "event_roots", lambda ek: [])
+    S = L.COMPOSITES["large_full_top"]
+    geo = L.SOURCE["large_full_top"]
+    for k, (x0, y0, x1, y1) in L.LARGE.items():
+        assert geo[k] == (x0, y0 - 825, x1, y1 - 825) and geo[k][1] >= 0 and geo[k][3] <= L.LARGE_FULL_TOP_ROWS[1], k
+    f = np.zeros((1080, 1920, 3), np.uint8)
+    f[256:] = 90
+    for k, c in {"timer_bg": (255, 255, 255), "red_bg": (30, 30, 230), "blue_bg": (220, 100, 20)}.items():
+        x0, y0, x1, y1 = geo[k]
+        f[y0:y1, x0:x1] = c
+    spec, ev = batch.recognise_layout("2026nccab_qm1", [f] * 4, split_ok=False)
+    assert spec == S and ev["composites"]["cmp2026"] == 0.0, ev
+    out = L.normalise(f, S)
+    assert O.bar_visible(out) and out[:540].min() == 90  # the field window starts right below the bar
+    # the same bar at the bottom of the frame is another layout
+    assert batch.recognise_layout("2026nccab_qm1", [np.roll(f, 825, 0)] * 4, split_ok=False)[0] is None
+
+
+def test_full_size_bar_is_not_taken_for_the_half_height_one(monkeypatch):
+    """With a calibrated match of the event the window search runs, and the half-height bar shows on the full-size one."""
+    S = L.COMPOSITES["large_full_top"]
+    half = L.Spec(field_y0=255, bar="large_top", end_views=False)
+    monkeypatch.setattr(batch, "recognise_window_layout", lambda m, raw, split: (half, {"chosen": half.as_dict()}))
+
+    def frame(bar, whole):
+        f = np.zeros((1080, 1920, 3), np.uint8)
+        if whole:                                        # the real bar's coloured fields, rows 75-254
+            f[75:255, 606:846], f[75:255, 846:1072], f[75:255, 1072:1312] = (30, 30, 230), (255, 255, 255), (220, 100, 20)
+        else:
+            for k, c in {"timer_bg": (255, 255, 255), "red_bg": (30, 30, 230), "blue_bg": (220, 100, 20)}.items():
+                x0, y0, x1, y1 = L.SOURCE[bar][k]
+                f[y0:y1, x0:x1] = c
+        return f
+    full = frame("large_full_top", True)
+    assert O.bar_visible(L.normalise(full, half)) and O.bar_visible(L.normalise(full, S))      # both show: the trap
+    assert batch.recognise_layout("2026nccab_qm1", [full] * 3, split_ok=False)[0] == S
+    assert batch.recognise_layout("2026onosh_sf5m1", [frame("large_top", False)] * 3, split_ok=False)[0] == half
 
 
 def test_precheck_composite_needs_its_bar(monkeypatch):

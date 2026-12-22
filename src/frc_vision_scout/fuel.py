@@ -213,8 +213,8 @@ def load_inputs(match_id: str) -> Inputs:
     summ = load_summary(match_id)
     ev = summ["events"]
     if not fm.empty:
-        ov = fm.to_match_rows(ST.hold_overlay(ov.sort_values("frame"), fm)).reset_index(drop=True)
-        tr = fm.to_match_rows(tr).reset_index(drop=True)
+        ov = fm.to_match_rows(ST.hold_overlay(ov.sort_values("frame"), fm), keep_unseen=True).reset_index(drop=True)
+        tr = fm.to_match_rows(tr, keep_unseen=True).reset_index(drop=True)
         ev = {k: (int(fm.to_m(v)) if isinstance(v, (int, np.integer)) and not isinstance(v, bool) else v)
               for k, v in ev.items()}
         summ = {**summ, "events": ev,
@@ -279,7 +279,7 @@ def load_inputs(match_id: str) -> Inputs:
             (L.launch_frame >= f0) & (L.launch_frame <= f1)].copy().reset_index(drop=True)
     sh = load_shooting(match_id)
     if not fm.empty:
-        sh = fm.to_match_rows(sh).reset_index(drop=True)
+        sh = fm.to_match_rows(sh, keep_unseen=True).reset_index(drop=True)
     rep = json.loads((od / "shots_report.json").read_text()) if (od / "shots_report.json").exists() else {}
     lowprec = []
     pr = rep.get("verification", {}).get("truth", {}).get("per_robot", {})
