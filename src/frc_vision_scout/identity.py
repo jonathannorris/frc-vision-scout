@@ -80,6 +80,11 @@ bumper colour in any horizontal strip 0.18 box heights tall, `dark` = the share 
 bumpers, so NOTHING changes for the tracker: reads and vote fill use them as before. Only the certainty grades
 (identity_certainty, rules 2) count them as weak votes instead of reads. auto_read_scores.csv gets the columns strip,
 dark and doubt, a doubted read in auto_reads.json carries "doubt": 1. End views are not measured.
+All splits of a number (experiment 93, 22 Dec 2026; FRC_IDENTITY_SPLITS=all, off by default, "own" = as before): step 3
+scores a number as the tokenizer cuts it (9584 = 9 + 584), but the recogniser writes some numbers in other pieces
+(95 + 84), so 9584 was almost never read. "all" sums the probability of every split into up to SPLIT_PIECES pieces;
+the splits share their beginnings (split_tree) and cost about 4-7 % more model time. Not the default: it failed the
+experiment's pass rule (docs/identity.md, "Numbers the reader cuts in other pieces").
 PIPELINE_DEFAULTS below are what the batch runner (`batch run` with identity on) and the single-match command
 (`frc-vision-scout run|identify` with identity on) put in the environment when a variable is not set at all
 (apply_pipeline_defaults). Set a variable explicitly to keep an old value, e.g. FRC_IDENTITY_STEP=10.

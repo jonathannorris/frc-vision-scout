@@ -809,6 +809,10 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
 - Doubted reads (`FRC_IDENTITY_DOUBT`, on by default since 21 Dec 2026, `0` = off): a main-view crop whose best window
   has almost no bumper colour and many dark pixels is marked. The tracker uses it as before; the certainty grades count
   it as a weak vote ([identity.md](identity.md#doubted-reads-experiment-87-21-dec-2026-on-by-default)).
+- Splits of a number (`FRC_IDENTITY_SPLITS`, `own` by default): `all` scores each number by the summed probability of all
+  its token splits of up to three pieces, for numbers the recogniser writes in other pieces than the tokenizer's (9584).
+  About 4-7% more model time. Off because it failed its pass rule
+  ([identity.md](identity.md#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-an-option-off)).
 - Speed: `FRC_IDENTITY_FAST=1` shares each image's encoder states among the six candidates (same reads up to FP16
   rounding; ten McMaster matches 873 s to 647 s). The batch runner turns it on by default. `FRC_IDENTITY_CASCADE`
   is faster still but loses reads exactly where robots are hard to read and is not recommended.

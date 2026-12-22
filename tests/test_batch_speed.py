@@ -106,7 +106,7 @@ def _identity_fixture(tmp_path, monkeypatch):
     class R:
         device, dtype, adapter_info, load_s, candidates = "cpu", "torch.float32", None, 0.0, []
 
-        def set_candidates(self, c):
+        def set_candidates(self, c, splits="own"):
             self.candidates = list(c)
     reader = R()
     monkeypatch.setattr(identity, "get_reader", lambda s: reader)
