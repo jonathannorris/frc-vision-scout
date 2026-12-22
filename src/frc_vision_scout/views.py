@@ -122,6 +122,7 @@ class ViewPass:
         """frames: analysis frames [f0, f1] to detect in; tag_frames: [a, b] over which the TAG_FRAMES pictures for the
         camera fit are spread (the match period when known)."""
         self.det, self.lay, self.batch = det, lay, batch
+        self.half = half_enabled()
         self.f0, self.f1 = frames
         self.tag_at = set(np.linspace(tag_frames[0], tag_frames[1], TAG_FRAMES).astype(int).tolist())
         self.tag_pics = {v: [] for v in lay["views"]}
@@ -159,8 +160,10 @@ class ViewPass:
         if not self.buf_f:
             return
         b0 = self.lay["band"][0]
-        for i, ds in zip(self.buf_i, self.det.detect_crops(self.buf_f, b0)):
-            for d in ds:
+        full = self.det.detect_crops(self.buf_f, b0)
+        half = detect_half(self.det, self.buf_f, b0) if self.half else [[]] * len(full)
+        for i, ds, hs in zip(self.buf_i, full, half):
+            for d in ds + new_boxes(ds, hs):
                 if d["conf"] < STORE_CONF:
                     continue
                 v = view_of(self.lay, d["bx"])
@@ -190,6 +193,59 @@ class ViewPass:
         (od / CAMERAS_FILE).write_text(json.dumps(doc, indent=1))
         return {"layout": self.lay["name"], "view_detections": int(len(df)), "frames": self.frames_read,
                 "fits_ok": {v: bool(c.get("ok")) for v, c in cams.items()}}
+
+
+HALF_ENV = "FRC_VIEWS_HALF"   # experiment 100
+HALF_IOU = 0.4                # a half-size box that overlaps a full-size one by more is the same robot
+
+
+def half_enabled() -> bool:
+    """FRC_VIEWS_HALF: the views looked at a second time at half size. The detector learnt robots 60-150 px wide; one
+    close to an alliance camera is 200-400 px wide there and was found in 17 % of the looks at full size, 45 % at half
+    size (simulated matches with exact truth). Unset = as FRC_VIEWS_JOINT; 0/off, 1/on override."""
+    from .track_joint import enabled
+    from .track_views import _flag
+
+    return enabled() if os.environ.get(HALF_ENV, "").strip() == "" else _flag(HALF_ENV)
+
+
+def detect_half(det, bands: list, y0: int) -> list[list[dict]]:
+    """Detections on the bands at half size, in full-size frame pixels (as detect.detect_crops)."""
+    import cv2
+
+    small = [cv2.resize(b, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA) for b in bands]
+    h, w = small[0].shape[:2]
+    small = [cv2.copyMakeBorder(x, 0, -h % 32, 0, -w % 32, cv2.BORDER_CONSTANT) for x in small]
+    if getattr(det, "fast", False):
+        res = [(a[:, :4], a[:, 4], a[:, 5].astype(int), a[:, 6:8]) for a in det._detect_batch_fast(small)]
+    else:
+        res = []
+        for r in det.model.predict(small, imgsz=small[0].shape[1], conf=det.conf, iou=det.iou, device=det.device,
+                                   verbose=False):
+            n = 0 if r.boxes is None else len(r.boxes)
+            res.append((r.boxes.xyxy.cpu().numpy(), r.boxes.conf.cpu().numpy(), r.boxes.cls.cpu().numpy().astype(int),
+                        r.keypoints.xy.cpu().numpy()[:, 0] if r.keypoints is not None else None) if n else
+                       (np.zeros((0, 4)), np.zeros(0), np.zeros(0, int), None))
+    return [det._to_dicts(b * 2, c, k, None if kp is None else kp * 2, y0) for b, c, k, kp in res]
+
+
+def new_boxes(full: list[dict], half: list[dict]) -> list[dict]:
+    """The half-size boxes that are no robot already boxed at full size with at least the storing confidence."""
+    out = []
+    F = np.array([[d["x0"], d["y0"], d["x1"], d["y1"]] for d in full if d["conf"] >= MIN_CONF]).reshape(-1, 4)
+    for d in half:
+        if d["conf"] < MIN_CONF:
+            continue
+        if len(F):
+            iw = np.minimum(F[:, 2], d["x1"]) - np.maximum(F[:, 0], d["x0"])
+            ih = np.minimum(F[:, 3], d["y1"]) - np.maximum(F[:, 1], d["y0"])
+            it = np.clip(iw, 0, None) * np.clip(ih, 0, None)
+            a = (d["x1"] - d["x0"]) * (d["y1"] - d["y0"])
+            A = (F[:, 2] - F[:, 0]) * (F[:, 3] - F[:, 1])
+            if (it / (a + A - it) > HALF_IOU).any() or (it > 0.7 * np.minimum(a, A)).any():
+                continue
+        out.append(d)
+    return out
 
 
 def view_of(lay: dict, x: float) -> str | None:

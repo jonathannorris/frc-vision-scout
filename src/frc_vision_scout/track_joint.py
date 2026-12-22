@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 ENV = "FRC_VIEWS_JOINT"
-BIAS_M = 0.0              # the ground point sits this much too near the view camera (detector version 4: 0.0; version 3: 0.27)
+BIAS_M = float(os.environ.get("FRC_X100_BIAS", "0"))              # the ground point sits this much too near the view camera (detector version 4: 0.0; version 3: 0.27)
 ACROSS_SD = 0.13          # m across the view camera's line of sight
 SIDE_CUT_SD = 0.10        # ... more for a box cut by a side of the view
 ALONG_SD0, ALONG_SD_R = 0.22, 0.035   # m along it: ALONG_SD0 + ALONG_SD_R x range
@@ -35,7 +35,7 @@ BOX_M, WIDTH_K = 0.95, 1.4            # a robot's usual width; ground range over
 FIELD_CONF = 0.10         # field detections that can explain or be tied to a view box
 FIT_VAR = 0.01            # m^2 per axis added for the smoother: a view camera's place is known to about 0.1 m
 CAP = 25.0                # squared distances are capped here (one bad frame does not decide)
-TIE_N, TIE_M2, TIE_MARGIN = 3, 5.0, 4.0
+TIE_N, TIE_M2, TIE_MARGIN = 3, 3.0, 4.0   # 95 % of 1,518 right ties on simulated matches lie under 2.9; 11 were wrong at 5.0
 SHORT_M2, SHORT_MARGIN = 2.0, 8.0     # a tie on one or two frames (only to a piece already tied elsewhere)
 RIVAL_M, RIVAL_F = 1.2, 20            # a partner this near a join, within this many frames, puts it in doubt (Crossing)
 AGREE_M2 = 4.6           # a view box sharpens a field detection's place only when the two agree this well (90 %)
@@ -75,11 +75,18 @@ def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_te
             seen.add((t, int(r["frame"]), int(r["team"])))
             q = W.setdefault(t, {})
             q[int(r["team"])] = q.get(int(r["team"]), 0.0) + (DOUBT_W if r.get("doubt") else 1.0)
+    tied: dict = {}
     for t, f, tm, dbt in more or []:
         if (t, f, tm) not in seen:
             seen.add((t, f, tm))
-            q = W.setdefault(t, {})
+            q = tied.setdefault(t, {})
             q[tm] = q.get(tm, 0.0) + (DOUBT_W if dbt else 1.0)
+    for t, q in tied.items():   # a tie can be wrong (a partner hidden behind the robot in the field picture): one read
+        for tm, n in q.items():  # through a tie is a hint, two are little, more are as good as half their number
+            if tm in W.get(t, {}):
+                W[t][tm] += n
+            else:
+                W.setdefault(t, {})[tm] = W.get(t, {}).get(tm, 0.0) + (0.05 * n if n < 2 else 0.15 * n if n < 3 else 0.5 * n)
     for t, rs in (free or {}).items():
         for _, tm, dbt in rs:
             q = W.setdefault(t, {})

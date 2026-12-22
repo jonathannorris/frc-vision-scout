@@ -991,8 +991,11 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
         t = pd.read_csv(path, usecols=["slot", "speed_mps"])
         return t.groupby("slot").speed_mps.max().to_dict()
 
-    one(views=False)
-    ref = top(od / "tracks.csv")
+    joint = TJ.enabled()
+    ref: dict = {}
+    if not joint:
+        one(views=False)
+        ref = top(od / "tracks.csv")
     drop: frozenset = frozenset()
     every: frozenset | None = None   # set when the next pass is the last: no view observation at all
     passes: list = []
@@ -1004,17 +1007,26 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
             pd.DataFrame(TV.DETAILS, columns=TV.DETAIL_COLUMNS).to_csv(
                 work_dir(match_id, "track") / "seen_twice_pass1.csv", index=False)
         sp = top(od / "tracks.csv")
-        rising = sorted(s for s, v in sp.items() if np.isfinite(v) and v > ref.get(s, np.inf) + TV.SPEED_MARGIN
-                        and (not TJ.enabled() or v > TV.SPEED_CAP))   # joint: a repaired chain may be faster
         checks = set(TV.LAST_DROP) - drop
+        slot_obs, all_obs, again = TV.LAST_SLOT_OBS, TV.LAST_ALL, False
+        if joint and not last:   # a repaired chain may be faster: only what no robot can do counts, and only then the
+            fast = {s: TJ.near_fast(od / "tracks.csv", s) for s, v in sp.items() if v > TV.SPEED_CAP}   # match is
+            if fast and not ref:                                                         # tracked without the views
+                one(views=False)
+                ref = top(od / "tracks.csv")
+                again = True     # the files are now the pass's without views
+            rising = sorted(s for s in fast if sp[s] > ref.get(s, np.inf) + TV.SPEED_MARGIN)
+        else:
+            rising = [] if joint else sorted(s for s, v in sp.items() if np.isfinite(v)
+                                             and v > ref.get(s, np.inf) + TV.SPEED_MARGIN)
         speed: set = set()
         for s in rising:
-            speed |= TJ.near_fast(od / "tracks.csv", s) if TJ.enabled() else TV.LAST_SLOT_OBS.get(s, set())
+            speed |= fast[s] if joint else slot_obs.get(s, set())
         speed -= drop | checks
         if rising and not speed:   # the slot got faster through other slots' views: its alliance's views go
-            for s in TV.LAST_SLOT_OBS:
+            for s in slot_obs:
                 if s[0] in {r[0] for r in rising}:
-                    speed |= TV.LAST_SLOT_OBS[s]
+                    speed |= slot_obs[s]
             speed -= drop | checks
         s2 = ((rep.get("pipeline_log") or {}).get("views_tracker") or {}).get("seen_twice") or {}
         passes.append({"pass": k + 1, "observations_left_out": len(every if last else drop),
@@ -1024,10 +1036,12 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
                        "slots_faster_than_without_views": {s: [round(ref[s], 2), round(sp[s], 2)] for s in rising},
                        "refused_for_speed": len(speed), "runtime_s": rep.get("runtime_s")})
         if last or not (checks or rising):
+            if again:
+                rep = one(drop)
             break
         drop = drop | frozenset(checks | speed)
         if (rising and not speed) or k + 1 >= TV.MAX_PASSES:   # still faster without its alliance's views, or too
-            every = drop | TV.LAST_ALL                          # many passes: tracked without any view observation
+            every = drop | all_obs                              # many passes: tracked without any view observation
     rep.setdefault("pipeline_log", {}).setdefault("views_tracker", {})["passes"] = passes
     rep["pipeline_log"]["views_tracker"]["top_speed_without_views_mps"] = {s: round(v, 3) for s, v in ref.items()}
     (od / "track_report.json").write_text(json.dumps(rep, indent=2, default=_json_default))
@@ -1278,7 +1292,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     if TJ.relaxed():   # reads as strong evidence, overlapping pieces, a wider jump limit (track_milp)
         from .track_milp import Relax
 
-        relax = Relax(weight=rw)
+        relax = Relax(weight=rw, **{k: float(v) for k, v in (x.split(":") for x in os.environ.get("FRC_X100_RELAX", "").split(",") if x)})
     paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, log, extra_pairs=view_pairs,
                   relax=relax, held=joint.held if joint is not None else None,
                   core=tl_core)

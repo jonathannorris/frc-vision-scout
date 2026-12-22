@@ -85,11 +85,11 @@ class Relax:
     def __init__(self, overlap: int = 12, overlap_share: float = 0.4, overlap_cost: float = 0.1, slack: float = 0.7,
                  slack_cost: float = 8.0, read_pen: float = 40.0, read_pen_each: float = 8.0,
                  read_pen_max: float = 120.0, bonus0: float = 60.0, bonus_each: float = 70.0,
-                 weight: dict | None = None):
+                 jump: float = 0.6, weight: dict | None = None):
         self.overlap, self.overlap_share, self.overlap_cost = overlap, overlap_share, overlap_cost
         self.slack, self.slack_cost = slack, slack_cost
         self.read_pen, self.read_pen_each, self.read_pen_max = read_pen, read_pen_each, read_pen_max
-        self.bonus0, self.bonus_each = bonus0, bonus_each
+        self.bonus0, self.bonus_each, self.jump = bonus0, bonus_each, jump
         self.weight = weight or {}   # tracklet -> weight of the reads behind its label (track_joint.weigh_reads)
 
     def pen(self, i: int) -> float:
@@ -97,7 +97,8 @@ class Relax:
         return min(self.read_pen * min(w, 1.0) + self.read_pen_each * w, self.read_pen_max)
 
     def bonus(self, i: int) -> float:
-        return min(self.bonus0 + self.bonus_each * self.weight.get(i, 1.0), READ_BONUS)
+        w = self.weight.get(i, 1.0)
+        return min(self.bonus0 * min(w / 0.25, 1.0) + self.bonus_each * w, READ_BONUS)
 
 
 def _sig_along(C, i, j, v):
@@ -147,7 +148,8 @@ def candidate_links(T: pd.DataFrame, d: pd.DataFrame, keep_all: set | None = Non
             continue
         dist, sig, dt = dist[ok], sig[ok], dt[ok]
         gain = dist - 1.5 * dt
-        cs.append(0.6 * np.where(gain > 0.0, gain, 0.0) / (sig + 0.15) + 0.4 * dt + 0.3 * dist)
+        jump = 0.6 if relax is None else relax.jump
+        cs.append(jump * np.where(gain > 0.0, gain, 0.0) / (sig + 0.15) + 0.4 * dt + 0.3 * dist)
         if relax is not None:
             cs[-1] = cs[-1] + relax.slack_cost * np.maximum(over[ok], 0.0) + relax.overlap_cost * ov[ok]
         as_.append(np.full(len(dist), int(tid[a]), np.int64))
@@ -483,12 +485,12 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
         links = [(a, b, c) for (a, b), c in links]
         log["milp_held_links"] = len(ok)
     pairs = coincident_pairs(tracks, tl, d)
-    if relax is not None:   # the same robot boxed twice while its two boxes part: one after the other, not one of the two
-        chained = {(a, b) for a, b, _ in links}
-        pairs = [(a, b) for a, b in pairs if (a, b) not in chained and (b, a) not in chained]
     if extra_pairs:
         pairs = sorted(set(pairs) | set(extra_pairs))
         log["milp_view_pairs"] = len(extra_pairs)
+    if relax is not None:   # the same robot boxed twice while its two boxes part: one after the other, not one of the two
+        chained = {(a, b) for a, b, _ in links}
+        pairs = [(a, b) for a, b in pairs if (a, b) not in chained and (b, a) not in chained]
     log["milp_links"] = len(links)
     log["milp_coincident_pairs"] = len(pairs)
     mode = fast_mode()
