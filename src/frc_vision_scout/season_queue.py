@@ -71,7 +71,7 @@ DEFAULTS = {
     "min_free_gb": 30.0,
     "load_max": 10.0, "load_resume": 7.0,
     "hold_max_s": 540, "gpu_pause_s": 60,
-    "views_group": 10, "reads_group": 5, "final_group": 5,
+    "detect_group": 12, "views_group": 30, "reads_group": 5, "final_group": 5,
     "workers": 2, "threads_per_worker": 2,
     "step_timeout_s": 3600,   # CPU steps; GPU steps are bounded by hold_max_s
     "max_tries": 2,           # a match failing this often in one phase is left out and listed
@@ -638,7 +638,7 @@ class Queue:
                     else:
                         self.failed(m, "calibration", str(v))
         while todo("detect"):
-            ms = todo("detect")[:self.cfg["views_group"]]
+            ms = todo("detect")[:self.cfg["detect_group"]]
             self.gpu_batch("detect", ms, ["--until", "detect"], {}, ("detect",))
         for m in todo():                              # nothing after detect would run for these
             if (read_json(self.out / m / "status.json") or {}).get("verdict") == "needs_calibration":
