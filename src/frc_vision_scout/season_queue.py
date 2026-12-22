@@ -83,6 +83,12 @@ class Yield(Exception):
     """A step was stopped to give way: not a failure, tried again later."""
 
 
+class TimeUp(Yield):
+    """A GPU step that was still running when its hold ended. Fine if it finished a stage in that time, or had only the
+    end of a hold (the rest goes into the next one); none in a (nearly) whole hold means something hangs."""
+    whole = False
+
+
 class Halt(Exception):
     """A GPU fault: stop and stay stopped."""
 
@@ -501,18 +507,22 @@ class Queue:
             f2.seek(start_at)
             text = f2.read().decode(errors="replace")
         if gpu:
-            self.check_gpu(t0, text, code)
+            self.check_gpu(t0, text)
         if why:
             self.state["yields"] = (self.state["yields"] + [{"at": now(), "step": name, "why": why[1],
                                                              "after_s": round(time.time() - t0, 1)}])[-200:]
             self.save()
             self.log(f"{name}: stopped to give way ({why[1]})")
             raise Yield(why[1])
+        if gpu and code == 124:
+            e = TimeUp("the hold's time is up")
+            e.whole = timeout > 0.8 * self.cfg["hold_max_s"]
+            raise e
         return code, text
 
-    def check_gpu(self, since: float, text: str, code) -> None:
+    def check_gpu(self, since: float, text: str) -> None:
         bad = GPU_LOG_RE.search(text)
-        why = f"step log: {bad.group(0)}" if bad else ("a GPU step ran into its time limit" if code == 124 else None)
+        why = f"step log: {bad.group(0)}" if bad else None
         if self.cfg["kernel_log"]:
             r = subprocess.run(["journalctl", "-k", "--no-pager", "-o", "cat", "--since", f"@{int(since) - 1}"],
                                capture_output=True, text=True)
@@ -647,11 +657,19 @@ class Queue:
         ms = [m for m in ms if not self.left_out(m) and not self.ok(m, *stages)]
         if not ms:
             return
+        def done():
+            return sum(self.ok(m, x) for m in ms for x in stages)
+
+        before = done()
         self.open_step(name, ms)
         try:
             _, text = self.step(f"{name} {ms[0]}..{len(ms)}", self.batch(
                 "run", "--identity", *args, "--workers", "1", "--detect-device", "cuda:0", "--matches", *ms),
                 True, left(), extra)
+        except TimeUp as e:
+            if e.whole and done() == before:
+                raise Halt(f"{name}: no stage finished in a whole GPU hold")
+            raise
         finally:
             self.close_step()
         self.fallback_check(text)
@@ -677,6 +695,11 @@ class Queue:
                 at = self.state["open_step"]["log_at"]
                 self.step(f"views {ms[0]}..{len(ms)}", [
                     self.cfg["python"], "-m", "frc_vision_scout.views", "--match", ",".join(ms)], True, left())
+            except TimeUp as e:
+                self.credit_views(ms, self.step_text(at))
+                if e.whole and not [m for m in ms if m in self.state["views_done"]]:
+                    raise Halt("views: no match finished in a whole GPU hold")
+                raise
             finally:
                 text = self.step_text(at)
                 self.credit_views(ms, text)
@@ -705,7 +728,7 @@ class Queue:
                 r = ((self.status_of(m).get("identify") or {}).get("result") or {})
                 if r and not str(r.get("device", "")).startswith("cuda"):
                     raise Halt(f"{m}: identify ran on {r.get('device')}, not on the GPU")
-            if left() < 180:
+            if left() < self.cfg["hold_max_s"] / 3:
                 return                                # the rest in the next hold
             self._gpu_batch("match", [m for m in ms if self.ok(m, "identify")], ["--until", "match"],
                             {"FRC_VIEWS_TRACKER": "0"}, ("track_noreads", "match"), left)

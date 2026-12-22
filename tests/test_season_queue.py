@@ -254,6 +254,19 @@ def test_failed_match_left_out(tmp_path):
     assert "3 done, 1 failed, 0 left" in SQ.Queue(root).status()
 
 
+def test_a_slow_hold_goes_on_in_the_next_one(tmp_path):
+    root = setup(tmp_path, env={"FAKE_S": 0.5}, hold_max_s=1.6, views_group=4)
+    assert start(root).wait(90) == 0
+    check_whole(root, tmp_path)
+    assert "over its time limit" in (root / "logs/queue.log").read_text()
+
+
+def test_a_hold_without_any_progress_halts(tmp_path):
+    root = setup(tmp_path, env={"FAKE_S": 5}, hold_max_s=0.6)
+    assert start(root).wait(60) == 0
+    assert (root / "HALTED").exists() and not (tmp_path / "gpu-lock").exists() and not did(root)
+
+
 def test_gpu_error_halts(tmp_path):
     root = setup(tmp_path, env={"FAKE_FAIL": "2026test_qm1:identify", "FAKE_ERR": "RuntimeError: HIP error: x"})
     assert start(root).wait(60) == 0
