@@ -1146,8 +1146,9 @@ export function simulate(D) {
         // not seen at either end of the step: no box (its position is not known, and the jump when it is seen again
         // must not sweep a box across the carpet)
         if (T.ns[i] || T.ns[i + 1]) return;
+        // the heading turns the short way (faceFor can leave whole turns between two frames)
         // fresh: the first step after it was not seen (its box appears, perhaps on top of resting balls)
-        rob.push({ slot: k, x0: T.x[i], y0: T.y[i], h0: T.head[i], x1: T.x[i + 1], y1: T.y[i + 1], h1: T.head[i + 1], zTop: spec[s].height,
+        rob.push({ slot: k, x0: T.x[i], y0: T.y[i], h0: T.head[i], x1: T.x[i + 1], y1: T.y[i + 1], h1: T.head[i] + wrap(T.head[i + 1] - T.head[i]), zTop: spec[s].height,
           fresh: i > 0 && T.ns[i - 1] === 1 });
       });
       const moved = floor.step(f, rob);
