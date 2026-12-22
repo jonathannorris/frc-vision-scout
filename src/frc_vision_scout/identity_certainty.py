@@ -168,21 +168,23 @@ def smooth_joins(slot_paths: dict, tracks: list, slot_dets: dict, F: np.ndarray,
     return out
 
 
-COLOUR_WIN, COLOUR_RUN, COLOUR_FREE_M, COLOUR_SHARE = 11, 5, 0.8, 0.3
+COLOUR_WIN, COLOUR_RUN, COLOUR_FREE_M, COLOUR_LOST_M, COLOUR_SHARE = 11, 5, 0.8, 2.0, 0.3
 
 
 def other_colour(T: pd.DataFrame, det: pd.DataFrame | None) -> set:
     """{(slot, frame)} where a robot's boxes have the other alliance's colour for a while and one of that alliance's
-    robots could be the one in the box: not seen anywhere else at that moment, or right there. The detector often
+    robots could be the one in the box: not seen elsewhere at that moment and last known within COLOUR_LOST_M of it,
+    or seen right there. The detector often
     gets the colour of a half-hidden robot wrong (47 of 51 such runs on simulated matches), and then all three robots
     of the other alliance are usually in sight elsewhere: the name stays. det: detections.csv (frame, box, alliance)."""
     if det is None or not len(det) or "x0" not in T:
         return set()
     D = {(int(f), round(float(a), 1), round(float(b), 1)): c for f, a, b, c in
          zip(det.frame, det.x0, det.y0, det.alliance)}
-    seen = T[(T.status == "detected") | (T.pos_state == "v" if "pos_state" in T else False)]
-    at = {k: g[["x_m", "y_m"]].to_numpy(float) for k, g in seen[seen.x_m.notna()].groupby(["alliance", "frame"])}
-    n_other = {a: T.slot[(T.alliance != a) & T.x_m.notna()].nunique() for a in ("red", "blue")}
+    seen = (T.status == "detected") | (T.pos_state == "v" if "pos_state" in T else False)
+    reach = np.where(seen, COLOUR_FREE_M, COLOUR_LOST_M)
+    at = {k: g[["x_m", "y_m", "reach"]].to_numpy(float) for k, g in
+          T.assign(reach=reach)[T.x_m.notna()].groupby(["alliance", "frame"])}
     out = set()
     for s, g in T[(T.status == "detected") & T.x0.notna()].sort_values("frame").groupby("slot"):
         al = g.alliance.iloc[0]
@@ -197,8 +199,8 @@ def other_colour(T: pd.DataFrame, det: pd.DataFrame | None) -> set:
                 continue
             bad = 0
             for i in run:
-                q = at.get((foe, fr[i]), np.zeros((0, 2)))
-                bad += len(q) < n_other[al] or (np.hypot(*(q - xy[i]).T) < COLOUR_FREE_M).any()
+                q = at.get((foe, fr[i]), np.zeros((0, 3)))
+                bad += bool((np.hypot(*(q[:, :2] - xy[i]).T) < q[:, 2]).any())
             if bad >= COLOUR_SHARE * len(run):
                 out |= {(s, f) for f in range(int(fr[run[0]]) - 5, int(fr[run[-1]]) + 6)}
     return out

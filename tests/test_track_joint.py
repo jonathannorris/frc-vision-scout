@@ -134,7 +134,7 @@ def test_smooth_join_needs_a_small_step_and_partners_in_sight():
 def test_box_of_the_other_colour_puts_the_name_in_doubt():
     fr = np.arange(60)
     rows, det = [], []
-    for k, (s, al, x) in enumerate([("R1", "red", 2.0), ("B1", "blue", 5.0), ("B2", "blue", 8.0), ("B3", "blue", 11.0)]):
+    for k, (s, al, x) in enumerate([("R1", "red", 2.0), ("B1", "blue", 5.0), ("B2", "blue", 8.0), ("B3", "blue", 3.5)]):
         for f in fr:
             lost = s == "B3" and 20 <= f < 40
             rows.append((f, s, al, x, 3.0, "coasted" if lost else "detected", np.nan if lost else x * 100, 50.0))
@@ -143,5 +143,7 @@ def test_box_of_the_other_colour_puts_the_name_in_doubt():
     D = pd.DataFrame(det, columns=["frame", "x0", "y0", "alliance"])
     hit = IC.other_colour(T, D)
     assert {s for s, _ in hit} == {"R1"} and ("R1", 30) in hit and ("R1", 5) not in hit
-    T.loc[T.slot == "B3", ["status", "x0"]] = ["detected", 1100.0]    # all blue robots in sight elsewhere: only the colour is wrong
+    far = T.assign(x_m=np.where(T.slot == "B3", 9.0, T.x_m))
+    assert not IC.other_colour(far, D)                                # the unseen blue robot is far away
+    T.loc[T.slot == "B3", ["status", "x0"]] = ["detected", 350.0]     # all blue robots in sight elsewhere: only the colour is wrong
     assert not IC.other_colour(T, D)

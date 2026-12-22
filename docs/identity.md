@@ -755,8 +755,9 @@ Rules 2 with four changes (`FRC_IDENTITY_CERTAINTY_RULES=2` restores them). The 
   smooth ones 2 were wrong, both beside a jump.
 - **Joins an alliance view kept in sight are not risky** ([pipeline.md](pipeline.md), "All views as equal witnesses"). The
   alliance views' reads of that section count as bumper reads here.
-- **A box of the other alliance's colour** puts the name in doubt (`g`) while it lasts, unless all three robots of that
-  alliance are in sight elsewhere. The detector's colour is often wrong on half-hidden robots; then the name stays.
+- **A box of the other alliance's colour** puts the name in doubt (`g`) while it lasts, when a robot of that
+  alliance is right there or was lost within 2 m (6.6 ft) of it. Otherwise the detector only got the colour of a
+  half-hidden robot wrong, as it often does, and the name stays.
 
 #### Doubted reads (experiment 87, 21 Dec 2026, on by default)
 
