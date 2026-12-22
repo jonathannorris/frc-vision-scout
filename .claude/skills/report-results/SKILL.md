@@ -50,7 +50,8 @@ quoted. No personal names beyond what `LICENSE` states.
    `data/work/`), not from memory.
 2. Write the entry: what was done, the result with counts, the comparison with before, the limits, and whether it
    is live. Short paragraphs; a table where results are compared.
-3. Update the docs it affects:
+3. Update the docs it affects (the full list of what stands where is `docs/keeping-docs-current.md`; `python3
+   hosting/site_counts.py` prints today's counts):
    - a new run or experiment: add an entry to `RUNS` in `docs/architecture/index.html` (fields `when`, `tag`,
      `title`, `text`, `chips`), update the page's fixed sections that it changes
      (`FACTS`, `MODELS`, `STATUS`, `GAPS`, the stage cards and diagrams), and "Where things stand" in `docs/architecture.md`.

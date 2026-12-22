@@ -402,9 +402,9 @@ only, `c` estimated, empty when absent. `view_positions.csv` lists every view ob
 `tracks.csv` and the naming files are the same bytes as before (checked on 14 matches).
 
 Readers that need to know `pos_state`: anything that treats coasted frames as "not seen" must count `v` frames as
-seen. `render.py` (the review video) does (`pos_coasted`, `not_seen_mask`); the site's match page, its 3D view and
-the simulated-video tools still read `status` only, so for them a view-seen frame shows as estimated until they learn
-the fields below.
+seen. The review video (`render.py`: `pos_coasted`, `not_seen_mask`), the site's match page, its 3D view and the overlay
+videos all do; the last three read the exported fields below, and `status` alone where a match does not have them. The
+statistics (distance, zones, season totals) still go by the tracked position, seen or not.
 
 #### Alliance views in the site data (for the match page, the 3D view and the simulated-video tools)
 
@@ -440,11 +440,11 @@ position is the position at that frame. Draw a `v` robot at its tracked position
 it comes from an alliance view; on the video, draw its box from `pos_vbox` in that alliance view, not at its projected
 spot (`u`, `v`) on the field picture.
 
-Size (the 222 matches of the Ontario championship): the three fields add a median 38 KB to a frames.json of about
+Size (the 222 matches of the Ontario provincials): the three fields add a median 38 KB to a frames.json of about
 1.7 MB (31 to 96 KB, mostly `pos_state`); compressed, about 2.5 KB on 390 KB. `alliance_views` in meta.json is
 about 170 bytes.
 
-Measured (experiment 76, 42 Ontario championship matches): robot time not seen by the displays' rule falls 14.8%
+Measured (experiment 76, 42 Ontario provincials matches): robot time not seen by the displays' rule falls 14.8%
 (12.4% -> 10.6% of robot time; 17.8% on the 14 development matches, 13.2% on 28 others), time more than 1 s into a
 gap 18.3%; the hub/bump/trench zones' not-seen time 15.4%. Names and certainty grades barely change (confirmed +
 probable -0.03 points), no owner-judged stretch gets worse, the tracker takes no longer, the view pass adds about
@@ -940,7 +940,9 @@ uv run python -m frc_vision_scout.batch approve-calibration 2026onham_qm40 --by 
 ```
 
 (`uv run frc-vision-scout batch ...` is the same.) Videos are read in place from the NAS archive
-(`<nas>/<event_key> - <name>/<tba_match_key>.<ext>`; `--nas` or `FRC_NAS_DIR`). Nothing is written to the NAS.
+(`<nas>/<event_key> - <name>/<tba_match_key>.<ext>`; `--nas` or `FRC_NAS_DIR`). The batch writes nothing
+to the NAS; the [season queue](season-queue.md), which runs these stages in the background, stores a compared archive of each
+finished event there.
 Teams and official fuel come from the cached files in `data/tba/`; the batch makes no network requests and needs no
 TBA key. Offseason events (TBA event type) are skipped by `prepare`, `run`, the export and the season totals;
 `FRC_INCLUDE_OFFSEASON=1` includes them again.
@@ -984,7 +986,8 @@ flowchart TD
 
 Processing time, measured on the Linux PC on 13 Dec 2026 with `--identity`, the adapter and end views (experiment
 26, 18 brand-new matches from all 11 in-season events, three workers): 1,999 s in all, about 111 s per match as
-batch throughput; one match alone took 141, 147 and 167 s end to end. The target is about one match length
+batch throughput; one match alone took 141, 147 and 167 s end to end.
+This is from before the matcher, the alliance views and the speed work of 19 and 20 Dec. The target is about one match length
 (roughly 160 s) per match.
 
 | Stage | Mean s per match in the batch (min to max) |
@@ -1104,7 +1107,7 @@ that fell back and why:
 | `stale` | `detections.csv` is newer than the matcher's table: detection was re-run after the matcher steps (for example `frc-vision-scout detect <match> --force`) | The old matcher answers are not used. A batch run re-runs the matcher steps |
 | `no_reference` | A team of the match had no reference photo at all (no base photo and none from the event yet) when the match was decided | The matcher could only name that team by elimination, so none of its answers for the match are used |
 
-On the 222 Ontario championship matches of experiment 71 only `no_reference` would have applied, once
+On the 222 Ontario provincials matches of experiment 71 only `no_reference` would have applied, once
 (`2026oncmp1_qm9`, team 1360). That match is named by the reader alone now.
 
 `matcher_first` and `matcher_only` are unchanged: they still stop at the start when the matcher's files are
@@ -1330,7 +1333,8 @@ matches:
 - **Score bar**: region rectangles and digit templates (`overlay.py`, `overlay_templates.py`) come from one
   broadcast. A different graphic or resolution needs new rectangles and templates; check against a few hand-read
   frames (`overlay_eval.py`). The `teams` cross-check in `match.json` reports misread team numbers.
-- **Detector**: version 3 has seen nine venues; check a new one with `detect_eval.py` on labelled frames not used
+- **Detector**: version 4 was trained on real frames from nine venues, all in Ontario, and on simulated matches; Houston's
+  layout has weights of its own. Check a new one with `detect_eval.py` on labelled frames not used
   for training, and add frames if it falls short ("Adding a match's frames to training").
 - **Calibration**: per camera position; the batch reuses, pins or fits automatically, and a first fit at a new
   venue needs a check. After detection the robots check ("The robots check" above) stops a match whose fit puts
