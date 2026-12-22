@@ -10,7 +10,7 @@ export are untouched. Experiment 94 (docs/pipeline.md, "Launches per robot from 
 Needs tracks.csv, launches.csv, overlay_summary.json and view_cameras.json (the view pass), and decodes the video once.
 Writes into data/out/<match>/:
   view_launches.csv          one row per counted flight
-  view_robot_launches.csv    per robot: launches with a low-high range, passes, what saw them
+  view_robot_launches.csv    per robot: launches (flights + maybe pairs) with a low-high range, passes, what saw them
   view_launches_report.json  settings, cameras, times
 
 Method (classical; no training; the constants were chosen on five simulated matches, see the experiment):
@@ -27,8 +27,8 @@ Method (classical; no training; the constants were chosen on five simulated matc
      tried in the shooter's own picture. A flight counts when its evidence score is at least MIN_EVIDENCE.
   6. A field-camera launch with no partner counts alone only where the shooter's own picture could not have shown it.
 A launch from the robot's own side (shots.own_zone_rule's line) is a shot, any other a pass (the owner's rule).
-Side-by-side pairs that never separate are counted once; flights whose yellow area looks like two balls raise the high
-end of the range only.
+Side by side, two balls of one launcher may never separate in the picture: a flight whose yellow area is about two
+balls', from a robot that does this often, counts as two (maybe_two; the low end of the range counts it once).
 """
 from __future__ import annotations
 
@@ -487,7 +487,7 @@ def refine(pic: Picture, src: Sources, a: np.ndarray) -> dict | None:
         k = int(L["chi"][:HUMAN].argmin())
     if L["rms"][k] > SEED_RMS and len(a) > 6:                     # one point of another ball must not spoil the arc
         e = np.hypot(*(pic.cam.project(path(L["A"][k], L["V"][k], L["f0"][k], a[:, 0])) - a[:, 1:3]).T)
-        keep = ~(e > max(2.5 * np.nanmedian(e), 4))
+        keep = ~(e > max(2.5 * np.nanmedian(e), 4)) if np.isfinite(e).any() else np.ones(len(e), bool)
         if keep.sum() >= 5:
             a = a[keep]
             L = fit(a, pic.cam, src)
@@ -792,7 +792,7 @@ def count(pics: list[Picture], src: Sources, field: list[dict]) -> Counter:
 
 
 def span(shots: int, doubts: float, pairs: int) -> tuple[int, int]:
-    """Low and high of a robot's launch count."""
+    """Low and high of a robot's launch count: shots = flights, doubts = their summed 1 - evidence, pairs = maybe two."""
     return (int(max(0, np.floor(shots - LOW[0] - LOW[1] * shots - doubts))),
             int(np.ceil(shots + HIGH[0] + HIGH[1] * shots + pairs)))
 
@@ -817,9 +817,11 @@ def tables(c: Counter, start: int, end: int, teams: dict) -> tuple[pd.DataFrame,
     cams = {p.end for p in c.pics}
     for k, s in enumerate(SLOTS):
         e = ev[(ev.slot == s) & (ev.target == "own_hub")]
-        lo, hi = span(len(e), float((1 - e.evidence).sum()), int(e.maybe_two.sum()))
-        out.append(dict(slot=s, team=teams.get(s, ""), alliance=("red", "blue")[k // 3], launches=len(e), low=lo, high=hi,
-                        maybe_pairs=int(e.maybe_two.sum()), from_alliance_view=int((e.seen_by != "field camera alone").sum()),
+        two_ = int(e.maybe_two.sum())
+        lo, hi = span(len(e), float((1 - e.evidence).sum()), two_)
+        out.append(dict(slot=s, team=teams.get(s, ""), alliance=("red", "blue")[k // 3], launches=len(e) + two_, low=lo,
+                        high=hi, flights=len(e), maybe_pairs=two_,
+                        from_alliance_view=int((e.seen_by != "field camera alone").sum()),
                         from_field_camera=int((e.seen_by == "field camera alone").sum()),
                         passes=int(((ev.slot == s) & (ev.target == "pass")).sum()), view_fitted=int(k // 3 in cams)))
     return ev, pd.DataFrame(out)

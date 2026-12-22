@@ -175,6 +175,19 @@ def test_range():
     assert lo == 83 and hi == 129
 
 
+def test_a_maybe_pair_counts_twice_but_not_in_the_low_end():
+    class Two(VL.Counter):
+        def double(self):
+            return {0}
+    row = dict(f0=50.0, i=3, al=1, target="own_hub", own=True, how="arc", evidence=1.0, n=20)
+    c = Two([], None)
+    c.rows = [dict(row), dict(row, f0=60.0)]
+    ev, rob = VL.tables(c, 0, FRAMES, {})
+    b1 = rob.set_index("slot").loc["B1"]
+    assert (b1.launches, b1.flights, b1.maybe_pairs) == (3, 2, 1) and ev.maybe_two.tolist() == [1, 0]
+    assert (b1.low, b1.high) == VL.span(2, 0.0, 1)
+
+
 def test_batch_runs_it_only_when_asked_and_survives_its_failure(monkeypatch):
     from frc_vision_scout import batch
 
