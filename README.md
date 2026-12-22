@@ -12,7 +12,7 @@ the 2026 game, REBUILT, and works out where each of the six robots went, which t
 fuel, and roughly how much fuel each robot scored. It publishes the results to a static website with a match player,
 a field view synced to the video, a 3D replay and season-wide team rankings.
 
-**See it:** the live site, [frc.jonathannorris.ca](https://frc.jonathannorris.ca), then the
+**See it:** the live site, [frcscout.app](https://frcscout.app), then the
 [architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW) and the
 [3D replay explainer](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w). The two explainer pages are the living,
 illustrated versions, updated after each run; the Markdown in [`docs/`](docs/) is the in-repo summary.
@@ -60,7 +60,7 @@ Statbotics EPA ratings.
 
 ## Where to see it
 
-- **Live site:** [frc.jonathannorris.ca](https://frc.jonathannorris.ca). Events, match tables, team pages,
+- **Live site:** [frcscout.app](https://frcscout.app). Events, match tables, team pages,
   rankings, and a match page that plays the broadcast's YouTube video beside a 3D or 2D field view of the tracked
   robots. Team numbers named by software carry a small grey "A".
 - **Architecture explainer:** [claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW),

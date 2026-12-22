@@ -171,7 +171,7 @@ identity experiments. Visitors can mark photos as right, wrong or unclear; the m
 
 ## Hosting
 
-The site is live at <https://frc.jonathannorris.ca> (first deployed 4 Dec 2026). Details, deploy and rollback steps
+The site is live at <https://frcscout.app> (first deployed 4 Dec 2026 at frc.jonathannorris.ca, which now redirects there). Details, deploy and rollback steps
 are in [hosting/README.md](../hosting/README.md).
 
 ```mermaid

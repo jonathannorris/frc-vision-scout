@@ -7,7 +7,7 @@ description: Export the dashboard data and publish it, and deploy the site code,
 
 Reference: `hosting/README.md` (deploy, sync, caching, rollback) and `dashboard/README.md` (export). Commands were
 checked against `hosting/sync.py`, `hosting/build.py`, `hosting/wrangler.jsonc` and
-`src/frc_vision_scout/dashboard_export.py`. Live site: https://frc.jonathannorris.ca
+`src/frc_vision_scout/dashboard_export.py`. Live site: https://frcscout.app (frc.jonathannorris.ca redirects there)
 
 ## Safety rules
 
@@ -66,8 +66,8 @@ Rollback: `wrangler rollback` (site code); the previous `index.json` is kept in 
 
    ```sh
    python3 -c "import sys; sys.path.insert(0, 'dashboard'); from server import CSP; print(CSP)"
-   curl -sI https://frc.jonathannorris.ca/ | grep -i -E "content-security-policy|x-content-type-options|referrer-policy|x-robots-tag"
-   curl -sI https://frc.jonathannorris.ca/data/index.json | grep -i -E "x-data-source|cross-origin-resource-policy"
+   curl -sI https://frcscout.app/ | grep -i -E "content-security-policy|x-content-type-options|referrer-policy|x-robots-tag"
+   curl -sI https://frcscout.app/data/index.json | grep -i -E "x-data-source|cross-origin-resource-policy"
    ```
 
    The live policy must equal `CSP`, character for character.
