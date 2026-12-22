@@ -142,7 +142,7 @@ and behave exactly as before). The choice is kept in this browser (`localStorage
 `"2d"`, every access in try/catch; without storage the page starts in 3D each time). `js/field3d.js` holds the glue.
 
 - The replay is the component developed in `experiments/replay3d/` (not part of the dashboard; see its
-  `docs/index.html`). Its nine modules are copied unchanged into `dashboard/js/replay3d/` by
+  `docs/index.html`). Its twelve modules are copied unchanged into `dashboard/js/replay3d/` by
   `python3 dashboard/copy_replay3d.py` (below). The page imports `js/replay3d/replay.js` with a dynamic `import()` only
   when the 3D field is shown, so the 2D view never loads it or three.js.
 - Data: the match's `frames.json` and `meta.json` the page has already loaded (passed as objects; the replay copies
@@ -197,7 +197,7 @@ Copy step (re-run after the replay changes; never edit the copies by hand):
 ```sh
 python3 dashboard/copy_replay3d.py --dry-run   # what would change
 python3 dashboard/copy_replay3d.py             # copy replay.js, replay-css.js, sitedata.js, sim.js, physics.js,
-                                               # field.js, robots.js, controls.js, three.js -> dashboard/js/replay3d/
+                                               # field.js, look.js, people.js, robots.js, teamlooks.js, controls.js, three.js -> dashboard/js/replay3d/
 ```
 
 It refuses (copies nothing) when a source file is missing or when a copied module imports an outside address that
