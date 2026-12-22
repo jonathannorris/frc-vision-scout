@@ -907,16 +907,36 @@ were cut (both sides count the stalled picture as match time):
 | 21 Dec | Ontario district, University of Waterloo | Final 2 | Field view only against alliance cameras | 0.0 | 1.9 | 0.5 | 0.0 | 0.0 | 0.0 | 1920 x 1080 | [overlay_2026onwat_f1m2_viewscompare_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026onwat_f1m2_viewscompare_v2_1080p.mp4) | 89.8 |
 | 21 Dec | Ontario district, University of Waterloo | Final 3 | Field view only against alliance cameras | 0.0 | 5.7 | 3.7 | 0.0 | 0.0 | 0.0 | 1920 x 1080 | [overlay_2026onwat_f1m3_viewscompare_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026onwat_f1m3_viewscompare_v2_1080p.mp4) | 88.0 |
 
-The tracker's data drawn on the ten Ontario `_s16` videos and Einstein's (21 December evening, the owner's request),
-linked from the match cards on the simulated video page. Daly's follows when the tracker has run on its new video. Data: experiment 87's exports (`s16_exports/`, the pipeline as installed at
-main `50a8845`; names from the bumper reader alone, no photo library, no visual matcher). Drawn on the home PC by
-`pc/overlay_s16_sim.sh` (`data_overlay.py --launches`, HEVC). The naming figures are shares of the robot-seconds the
-tracker showed, scored against the exact truth by the main session (`tables/oldnew.csv`, `oldnew_einstein.csv`), not
-recounted here; over the ten Ontario matches 81.8% right and 2.3% wrong. Wrong names are left in: Durham has blue 9589 and 5596 swapped for
-156 s (shown as probable), provincials Final 1 has 39 s of wrong names, Niagara 14 s, provincials Science 7 s.
-On Einstein 7407 and 5940 trade tracks from frame 4,832 on; their names show as unknown there.
-Checked by Claude: frame count of each video against its source, bucket sizes against the NAS copies, one frame of
-each looked at (two of Waterloo and Einstein). On the NAS under `FRC Match Tracker Data/overlay_sim_s16_20261221/`.
+The tracker's data drawn on all twelve `_s16` videos (21 December evening, the owner's request), linked from the match
+cards on the simulated video page. Data: experiment 87's exports with name certainty rules 2 (`s16_exports_rules2/`,
+export code main `c49fa10`; names from the bumper reader alone, no photo library, no visual matcher). Drawn on the
+home PC by `pc/overlay_s16_sim.sh` (`data_overlay.py --launches`, HEVC). The naming figures are shares of the
+robot-seconds the tracker showed, scored against the exact truth by the main session (`tables/rules2_exports.csv`), not
+recounted here; over the ten Ontario matches 80.5% right, 0.2% wrong, 19.0% unknown. Durham is mostly unnamed because
+its names had no solid read behind them. Wrong names left: Niagara 14 s, provincials Science 4 s, under 1 s in three
+others. On Einstein 7407 and 5940 trade tracks from frame 4,832 on; their names show as unknown there. Durham's key sits
+on the red alliance view, clear of its score bar. Checked by Claude: frame count of each video against its source,
+bucket sizes against the NAS copies, one frame of each looked at. On the NAS under
+`FRC Match Tracker Data/overlay_sim_s16_rules2_20261221/`.
+
+| Date | Event | Match | Robot-s shown | Right name | Wrong name | Unknown | Size | File | MB |
+|---|---|---|---|---|---|---|---|---|---|
+| 21 Dec | McMaster | Qualification 47 | 976 | 88.6% | 0.0% | 11.4% | 1920 x 1080 | [overlay_2026simham_qm47_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simham_qm47_s16_rules2_1080p.mp4) | 52.0 |
+| 21 Dec | North Bay | Qualification 2 | 921 | 84.1% | 0.0% | 15.9% | 1920 x 1080 | [overlay_2026simnob_qm2_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simnob_qm2_s16_rules2_1080p.mp4) | 36.3 |
+| 21 Dec | Humber | Qualification 48 | 954 | 97.7% | 0.0% | 2.3% | 1920 x 1080 | [overlay_2026simtor_qm48_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simtor_qm48_s16_rules2_1080p.mp4) | 48.3 |
+| 21 Dec | Durham | Qualification 55 | 964 | 24.1% | 0.0% | 74.5% | 1920 x 1080 | [overlay_2026simosh_qm55_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simosh_qm55_s16_rules2_1080p.mp4) | 35.1 |
+| 21 Dec | Waterloo | Qualification 10 | 931 | 93.7% | 0.0% | 6.0% | 1920 x 1080 | [overlay_2026simwat_qm10_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwat_qm10_s16_rules2_1080p.mp4) | 49.9 |
+| 21 Dec | Windsor | Qualification 61 | 891 | 84.4% | 0.1% | 15.0% | 1920 x 1080 | [overlay_2026simwin_qm61_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwin_qm61_s16_rules2_1080p.mp4) | 46.6 |
+| 21 Dec | Georgian | Qualification 46 | 957 | 93.9% | 0.0% | 6.1% | 1920 x 1080 | [overlay_2026simbar_qm46_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simbar_qm46_s16_rules2_1080p.mp4) | 43.0 |
+| 21 Dec | Niagara | Qualification 7 | 954 | 87.1% | 1.5% | 11.4% | 1920 x 1080 | [overlay_2026simwel_qm7_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwel_qm7_s16_rules2_1080p.mp4) | 49.2 |
+| 21 Dec | Ontario provincials, Science division | Qualification 60 | 933 | 75.6% | 0.5% | 23.8% | 1920 x 1080 | [overlay_2026simcmp1_qm60_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmp1_qm60_s16_rules2_1080p.mp4) | 63.9 |
+| 21 Dec | Ontario provincials, finals | Final 1 | 840 | 76.4% | 0.1% | 23.2% | 1920 x 1080 | [overlay_2026simcmp_f1m1_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmp_f1m1_s16_rules2_1080p.mp4) | 58.0 |
+| 21 Dec | FRC Championship, Daly division | Qualification 45 | 963 | 91.5% | 0.0% | 8.5% | 1920 x 1080 | [overlay_2026simdal_qm45_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simdal_qm45_s16_rules2_1080p.mp4) | 48.2 |
+| 21 Dec | FRC Championship, Einstein | Semifinal 5 | 897 | 95.9% | 0.0% | 4.0% | 1920 x 1080 | [overlay_2026simcmptx_sf5m1_s16_rules2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmptx_sf5m1_s16_rules2_1080p.mp4) | 79.5 |
+
+Replaced the same evening: the first pass, from the exports before those rules (`s16_exports/`, main `50a8845`; ten
+Ontario matches 81.8% right, 2.3% wrong; Durham had blue 9589 and 5596 swapped for 156 s). Still on the bucket, NAS
+copies under `FRC Match Tracker Data/overlay_sim_s16_20261221/`:
 
 | Date | Event | Match | Robot-s shown | Right name | Wrong name | Unknown | Size | File | MB |
 |---|---|---|---|---|---|---|---|---|---|
