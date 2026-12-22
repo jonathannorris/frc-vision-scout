@@ -1,0 +1,9 @@
+"""realtime95.py <tag> <real match>...: the angle through whole real matches: how much of the robot time has one, how smooth it is, the start of autonomous, and whether the front holds"""
+import sys; from track95 import *; O = []
+for m in sys.argv[2:]:
+    d = load(m, corners=False); T, P, a, b = get(sys.argv[1], m); T = slots(d, T); F = T[(T.cam == "field") & (T.slot != "") & (T.frame >= a)]; R = run(d, T, P, a, b); RF = run(d, T, P, a, b, ("field",)); n = 6 * ((b - a) // 3 + 1)
+    s = F[F.q >= .7].sort_values(["slot", "frame"]); k = (s.slot.shift() == s.slot) & (s.frame.diff() == 3); j = np.abs(wrap90(s.a90.diff()))[k.to_numpy()]; st = F[(F.frame < a + 24) & (F.q >= .7)].groupby("slot").a90.apply(lambda x: float(np.abs(wrap90(x)).mean()) if len(x) else np.nan)
+    V = T[(T.cam != "field") & (T.slot != "") & (T.q >= .7) & (T.frame >= a) & (T.hid < .5) & ~T.edge].merge(RF, on=["slot", "frame"], suffixes=("_v", "")); h = V[V.c90 >= .7]; D = np.abs(wrap90(h.a90_v - h.a90)); h4 = h[(h.c360 > .9) & (h.qf > .8)]
+    w = R.sort_values(["slot", "frame"]); fl = (np.abs(wrap180(w.a360.diff())) > 45) & (w.slot.shift() == w.slot).to_numpy() & (w.c90 >= .7).to_numpy()
+    O.append(dict(m=m, seen=len(F) / n, gate=(F.q >= .7).sum() / n, track_sure=(R.c90 >= .7).sum() / n, front_sure=((R.c360 >= .95) & (R.c90 >= .7)).sum() / n, step_med=np.median(j), step20=(j > 20).mean(), step36=(j > 36).mean(), flips_per_min=fl.sum() / (n / 600), start_offsq=st.median(), n_v=len(h), track_v_med=np.median(D), track_v_15=(D <= 15).mean(), n_front=len(h4), front_agree=(np.abs(wrap180(h4.a360_v - h4.a360)) < 45).mean()))
+D = pd.DataFrame(O).set_index("m"); pd.set_option("display.width", 230); print(D.round(3).to_string()); print(D.mean().round(3).to_string()); print("front, weighted", round((D.front_agree * D.n_front).sum() / D.n_front.sum(), 3), int(D.n_front.sum())); D.round(4).to_csv(E + f"/tables/real_time_{sys.argv[1]}.csv")
