@@ -450,9 +450,12 @@ class MatchData:
 
 # ------------------------------------------------------------------ steps (batch main process)
 def risky_cut_on() -> bool:
-    """FRC_MATCHER_RISKY_CUT (experiment 99): 1 cuts the matcher's stretches at risky joins too; unset or 0 = not."""
+    """FRC_MATCHER_RISKY_CUT (experiment 99): 1 cuts the matcher's stretches at risky joins too, 0 does not. Unset or
+    empty: on with combined naming (where it was tested), off with matcher first and matcher only."""
     v = os.environ.get(RISKY_CUT_ENV, "").strip().lower()
-    if v in ("", "0", "off", "false", "no"):
+    if v == "":
+        return combined_mode()
+    if v in ("0", "off", "false", "no"):
         return False
     if v in ("1", "on", "true", "yes"):
         return True
@@ -529,9 +532,11 @@ def decide(m: str, lib, seed_index: int | None, failed: list | None = None) -> d
             protos[al].append(v)
             ngal[t] = (n, k)
     cut = risky_cut(X) if risky_cut_on() else None
-    if cut is not None:
-        X.C.to_csv(match_dir(m) / "crops.csv.gz", index=False)   # the combined naming reads the stretch of each crop
-    sc, _ = stretch_scores(X, protos)
+    sc, S3 = stretch_scores(X, protos)
+    if cut is not None:   # the combined naming reads each crop's stretch, and its score for each team of its alliance
+        for j in range(3):
+            X.C[f"score{j}"] = np.round(S3[:, j], 4)
+        X.C.to_csv(match_dir(m) / "crops.csv.gz", index=False)
     R, cache = decide_match(X, sc)
     R["match"] = m
     R["gallery_base"] = R.team.map(lambda t: ngal.get(int(t), (None, None))[0] if pd.notna(t) else None)

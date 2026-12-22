@@ -1,5 +1,5 @@
-"""Tests for experiment 99: the matcher's stretches cut at risky joins (identity_match.risky_cut). Light: no model, no
-video."""
+"""Tests for experiment 99: the matcher's stretches cut at risky joins (identity_match.risky_cut) and the matcher's
+scores as a soft cost (identity_combine.picture_cost). Light: no model, no video."""
 import json
 from types import SimpleNamespace
 
@@ -7,7 +7,10 @@ import numpy as np
 import pandas as pd
 
 from frc_vision_scout import config as cfg
+from frc_vision_scout import identity_combine as IC
 from frc_vision_scout import identity_match as IM
+
+TEAMS = {"red": [11, 12, 13], "blue": [21, 22, 23]}
 
 
 def _match(tmp_path, monkeypatch, joins, apart=1.0):
@@ -26,11 +29,14 @@ def _match(tmp_path, monkeypatch, joins, apart=1.0):
 
 def test_setting(monkeypatch):
     monkeypatch.delenv(IM.RISKY_CUT_ENV, raising=False)
-    default = IM.risky_cut_on()
+    monkeypatch.delenv(IM.MODE_ENV, raising=False)
+    assert IM.risky_cut_on()   # combined naming, the default
+    monkeypatch.setenv(IM.MODE_ENV, "matcher_first")
+    assert not IM.risky_cut_on()
     monkeypatch.setenv(IM.RISKY_CUT_ENV, "0")
     assert not IM.risky_cut_on()
     monkeypatch.setenv(IM.RISKY_CUT_ENV, "1")
-    assert IM.risky_cut_on() and isinstance(default, bool)
+    assert IM.risky_cut_on()
     monkeypatch.setenv(IM.RISKY_CUT_ENV, "maybe")
     try:
         IM.risky_cut_on()
@@ -64,3 +70,17 @@ def test_without_joins_file_uses_the_fallback(tmp_path, monkeypatch):
     X = _match(tmp_path, monkeypatch, None)
     X.tr.loc[(X.tr.slot == "R1") & X.tr.frame.between(30, 49), "status"] = "coasted"
     assert IM.risky_cut(X)["joins"].startswith("fallback") and X.sid["R1"][50] == 1
+
+
+def test_picture_cost(monkeypatch):
+    tracks = [{"dets": [0, 1], "frames": [0, 10]}, {"dets": [2], "frames": [20]}]
+    d = pd.DataFrame(dict(frame=[0, 10, 20], bx=[5.0, 5.0, 50.0], by=[5.0] * 3, p_red=[1.0] * 3))
+    row = lambda f, u, a, b, c: dict(frame=f, u=u, v=5.0, team=11, scores={11: a, 12: b, 13: c})
+    got = IC.picture_cost([row(0, 5, 0.8, 0.2, 0.0), row(10, 5, 0.6, 0.2, 0.0), row(20, 50, 0.1, 0.5, 0.1)], tracks, d,
+                          TEAMS, 2.0)
+    assert got[0, 11] == 0 and abs(got[0, 12] - 2 * 2 ** 0.5 * 0.5) < 1e-9   # mean of two crops, sqrt(2) of them
+    assert got[1, 12] == 0 and abs(got[1, 11] - 2 * 0.4) < 1e-9
+    monkeypatch.delenv(IC.PICTURE_ENV, raising=False)
+    assert IC.picture_weight() == IC.PICTURE_W
+    monkeypatch.setenv(IC.PICTURE_ENV, "0")
+    assert IC.picture_weight() == 0
