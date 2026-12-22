@@ -71,6 +71,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config as cfg
+from . import gpu_share
 from .batch_matcher import IDENTIFY_OVER, MatcherFirstMixin, task_match, task_track_pass
 from .config import OUT_DIR, WORK_DIR
 
@@ -89,6 +90,7 @@ GPU_KINDS = ("detect", "identify", "identify_end", "match")   # tasks of the lon
 #   FRC_BATCH_GPU_PROCS=N     N GPU processes sharing the card (default 1); each loads its own detector and reader
 #   FRC_BATCH_PRETRACK_CPU=1  identify's in-stage tracker pass (END_PRETRACK) runs on a CPU worker between the
 #                             main-view reads and the end views, so the GPU process can take other work meanwhile
+#   FRC_GPU_SHARED=1          other batches use the card too: give memory back, wait when it is full (gpu_share.py)
 #   FRC_SHARE_BLOBS=1         the score-bar stage's video pass also finds the shots stage's blobs (shots_detect.py)
 # a stage re-runs when one of these ran (or re-ran) in this batch invocation
 DEPENDS = {"precheck": (), "overlay": (), "calibration": (), "detect": ("calibration",),
@@ -803,7 +805,7 @@ def task_detect(m: str, stop: int | None) -> dict:
                     **({"partial": f"frames < {stop} only (--detect-stop)"} if stop else {}),
                     "seconds_network_and_decode": round(time.time() - t, 1),
                     "frames_read": lr.get("frames"), "ms_per_frame": lr.get("ms_per_frame"), **n}
-        run_stage_fn("detect", det, res)
+        run_stage_fn("detect", lambda: gpu_share.call(det), res)
     return {"stages": res}
 
 
@@ -876,7 +878,7 @@ def task_identify(m: str, over: dict | None = None) -> dict:
             except Exception:  # noqa: BLE001
                 pass
             return out
-        run_stage_fn("identify", ident, res)
+        run_stage_fn("identify", lambda: gpu_share.call(ident), res)
     return {"stages": res}
 
 
@@ -915,7 +917,7 @@ def task_identify_end(m: str) -> dict:
             out["timing_s"] = {k: tm.get(k) for k in ("total", "model_calls_s", "decode_and_crop",
                                                       "model_load_s", "end_view_s", "pretrack_s") if k in tm}
             return out
-        run_stage_fn("identify", end, res)
+        run_stage_fn("identify", lambda: gpu_share.call(end), res)
     return {"stages": res}
 
 

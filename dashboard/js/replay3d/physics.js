@@ -1,8 +1,9 @@
 // Simple ball physics for the fuel on the field (SIMULATED, not measured: the software does not track balls).
 //
-// Run once at load inside simulate(), on a fixed timestep (SUB steps per video frame), never during playback. Each
-// ball keeps a list of keyframes [frame, x, y, z] written at every video frame while it moves; the view interpolates
-// between them. So the ball state at time t is the same however the timeline gets there (play, jump, scrub back).
+// Run once for the whole match inside simulate() (in a worker, sim-worker.js), on a fixed timestep (SUB steps per video
+// frame), never during playback. Each ball keeps a list of keyframes [frame, x, y, z] written at every video frame while
+// it moves; the view interpolates between them. So the ball state at time t is the same however the timeline gets there
+// (play, jump, scrub back).
 //
 // What it does: gravity, bounces on the carpet and the bumps with energy loss, rolling with resistance until the ball
 // rests (sleeps), the slope of the bump ramps, collisions with the perimeter, hub bodies, funnels and nets, trench
