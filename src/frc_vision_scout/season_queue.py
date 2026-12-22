@@ -1,0 +1,907 @@
+"""Season queue: the batch pipeline over whole events, one event at a time, as a background job that gives way.
+
+    python -m frc_vision_scout.season_queue --root ~/frc-season-queue status     # one short summary
+    python -m frc_vision_scout.season_queue --root ~/frc-season-queue pause "why"  (same as: touch <root>/PAUSE)
+    python -m frc_vision_scout.season_queue --root ~/frc-season-queue resume       (same as: rm <root>/PAUSE)
+    python -m frc_vision_scout.season_queue --root ~/frc-season-queue run        # the daemon (one systemd --user unit)
+
+<root>/queue.json says what to run (see DEFAULTS and docs/season-queue.md). Per event, in this order:
+  seed    inputs that already exist (match.json, score bar, camera fit, detections) copied from `seed_from`; matches
+          without them get `batch prepare` and the batch's own stages up to detect
+  views   the alliance-view pass of every match (GPU). All of it comes before any final track, because a match whose own
+          view fit failed borrows a fit from the event's other matches
+  reads   identify, then track_noreads + match (GPU)
+  final   match_decide .. trim (CPU), in schedule order: a match's photo library is the matches before it
+  staged  meta.json + frames.json copied to <root>/staged/<event>/<match>/ when the match is complete
+  pack    with "pack": true for the event, its working folders become one checked packs/<event>.tar.gz
+
+Giving way. Every step is a child process group. The daemon looks every POLL_S seconds and stops the group (SIGTERM,
+then SIGKILL after GRACE_S) as soon as a game runs, <root>/PAUSE exists or another job holds the GPU lock; the step is
+started again when the reason is gone. Nothing is lost but the stage that was running: finished stages are recorded by the batch
+(status.json) and a stage that was cut off counts as not done there, whatever files it left. High load freezes a CPU step
+(SIGSTOP) until the load falls. Low disk space or a missing NAS pauses between steps.
+
+GPU lock. A folder (default /home/deck/frc-cmp-lock) other jobs also use. Taken only for GPU steps, at most hold_max_s
+at a time, at least gpu_pause_s apart. It appears with its owner file already inside (rename without replace), and is
+only ever removed when that file names this queue.
+
+GPU faults. After every GPU step the kernel log and the step's log are searched for a GPU reset, hang or HIP error. If one is
+found the queue writes <root>/HALTED and stops; it does not start again until a person or agent removes that file.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import errno
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+POLL_S = 2.0
+GRACE_S = 4.0
+OWNER = "frc-season-queue"
+GAME_PATTERN = r"[S]teamLaunch|[r]eaper.*AppId"      # as the PC's runbook and the other jobs use it
+GPU_KERNEL_RE = re.compile(r"amdgpu.*(GPU reset|ring \S+ timeout|MES.*failed to respond|VRAM is lost|GPU hang|"
+                           r"device wedged)", re.I)
+GPU_LOG_RE = re.compile(r"HIP error|hipError|HSA_STATUS_ERROR|GPU Hang|CUDA error|device-side assert|"
+                        r"the GPU process died", re.I)
+NO_MATCHER_RE = re.compile(r"the matcher cannot run \(")
+SEED_STAGES = ("precheck", "overlay", "calibration", "detect")
+SEED_FILES = ("match.json", "overlay.csv", "overlay_summary.json", "detections.csv", "calibration.json")
+SEED_OPTIONAL = ("calibration_batch.json", "calibration_robot_check.json", "calibration_reuse_check.json",
+                 "calibration_overlay.png", "calibration_topdown.png", "landmarks.json", "reference_field.png",
+                 "reference_prematch.png", "field_diagram.png")
+FINAL_STAGES = ("match_decide", "track", "shots", "fuel", "figures", "export", "trim")
+DONE = ("ok", "adopted", "skipped")
+DEFAULTS = {
+    "events": [],             # [{"event": "2026onwel", "matches": [...] or absent = every NAS video, "seed_from": dir}]
+    "env": {},                # environment of every step
+    "python": sys.executable,
+    "lock": "/home/deck/frc-cmp-lock",
+    "game_pattern": GAME_PATTERN,
+    "need_path": None,        # a path that must exist (the NAS video tree); missing = pause
+    "min_free_gb": 30.0,
+    "load_max": 10.0, "load_resume": 7.0,
+    "hold_max_s": 540, "gpu_pause_s": 60,
+    "views_group": 10, "reads_group": 5, "final_group": 5,
+    "workers": 2, "threads_per_worker": 2,
+    "step_timeout_s": 3600,   # CPU steps; GPU steps are bounded by hold_max_s
+    "max_tries": 2,           # a match failing this often in one phase is left out and listed
+    "kernel_log": True,
+}
+
+
+class Yield(Exception):
+    """A step was stopped to give way: not a failure, tried again later."""
+
+
+class Halt(Exception):
+    """A GPU fault: stop and stay stopped."""
+
+
+class Stop(Exception):
+    """The daemon was asked to end."""
+
+
+# ============================================================================ files
+def now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def write_json(path: Path, obj) -> None:
+    """Whole file or nothing, also across a power cut."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    with open(tmp, "w") as fh:
+        json.dump(obj, fh, indent=1)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def read_json(path: Path, default=None):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return default
+
+
+def boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return "?"
+
+
+def copy_atomic(src: Path, dst: Path) -> None:
+    tmp = dst.with_name(f".{dst.name}.tmp-{os.getpid()}")
+    shutil.copyfile(src, tmp)
+    with open(tmp, "rb+") as fh:
+        os.fsync(fh.fileno())
+    os.replace(tmp, dst)
+
+
+# ============================================================================ the shared GPU lock
+def rename_noreplace(src: Path, dst: Path) -> bool:
+    """Rename src to dst only if dst does not exist. False when it does."""
+    if sys.platform.startswith("linux"):
+        libc = ctypes.CDLL(None, use_errno=True)
+        if hasattr(libc, "renameat2"):
+            if libc.renameat2(-100, os.fsencode(src), -100, os.fsencode(dst), 1) == 0:   # AT_FDCWD, RENAME_NOREPLACE
+                return True
+            e = ctypes.get_errno()
+            if e in (errno.EEXIST, errno.ENOTEMPTY):
+                return False
+            if e not in (errno.EINVAL, errno.ENOSYS):
+                raise OSError(e, os.strerror(e), str(dst))
+    try:                                             # not atomic together with the owner file: only off Linux (tests)
+        os.mkdir(dst)
+    except FileExistsError:
+        return False
+    for f in Path(src).iterdir():
+        os.replace(f, Path(dst) / f.name)
+    os.rmdir(src)
+    return True
+
+
+class GpuLock:
+    def __init__(self, path: Path, root: Path):
+        self.path, self.root = Path(path), Path(root)
+        self.tag = f"{OWNER} {self.root}"
+        self.since: float | None = None
+
+    def owner(self) -> str | None:
+        """None = free; "" = held, no owner named; else the owner file's text."""
+        if not self.path.exists():
+            return None
+        try:
+            return (self.path / "owner").read_text().strip()
+        except OSError:
+            return "" if self.path.exists() else None
+
+    def mine(self) -> bool:
+        o = self.owner()
+        return bool(o) and (o == self.tag or o.startswith(self.tag + " "))
+
+    def foreign(self) -> str | None:
+        """Who else holds it (text), or None when free or ours."""
+        o = self.owner()
+        if o is None or self.mine():
+            return None
+        return o or "a job that left no name"
+
+    def take(self) -> bool:
+        tmp = self.root / f".lock-{os.getpid()}"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        (tmp / "owner").write_text(f"{self.tag} pid {os.getpid()} {now()}\n")
+        if rename_noreplace(tmp, self.path):
+            self.since = time.time()
+            return True
+        shutil.rmtree(tmp, ignore_errors=True)
+        return False
+
+    def give(self) -> bool:
+        """Remove the lock if, and only if, it is ours."""
+        self.since = None
+        if not self.mine():
+            return False
+        (self.path / "owner").unlink()
+        self.path.rmdir()
+        return True
+
+
+# ============================================================================ what stands in the way
+def game_running(pattern: str) -> str | None:
+    r = subprocess.run(["pgrep", "-af", pattern], capture_output=True, text=True)
+    lines = [ln for ln in r.stdout.splitlines() if ln.strip() and "pgrep" not in ln]
+    return lines[0][:120] if lines else None
+
+
+def free_gb(path: Path) -> float:
+    return shutil.disk_usage(path).free / 2 ** 30
+
+
+def path_there(path: str, timeout: float = 20) -> bool:
+    """stat in a child with a time limit: a dead network mount would hang this process."""
+    try:
+        return subprocess.run(["stat", path], capture_output=True, timeout=timeout).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+# ============================================================================ the queue
+class Queue:
+    def __init__(self, root: Path):
+        self.root = Path(root).expanduser().resolve()
+        self.cfg = {**DEFAULTS, **(read_json(self.root / "queue.json") or {})}
+        self.data = self.root / "data"
+        self.out, self.work, self.dash = (self.data / x for x in ("out", "work", "dash"))
+        self.lock = GpuLock(Path(self.cfg["lock"]), self.root)
+        self.state = read_json(self.root / "state.json") or {}
+        for k, v in (("tries", {}), ("left_out", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}),
+                     ("yields", [])):
+            self.state.setdefault(k, v)
+        self.child: subprocess.Popen | None = None
+        self.stopping = False
+        self.last_give = 0.0
+
+    # ----------------------------------------------------------------- state
+    def log(self, msg: str) -> None:
+        line = f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}"
+        print(line, flush=True)
+        (self.root / "logs").mkdir(parents=True, exist_ok=True)
+        with open(self.root / "logs" / "queue.log", "a") as fh:
+            fh.write(line + "\n")
+
+    def save(self, **kw) -> None:
+        self.state.update(kw, updated_at=now())
+        write_json(self.root / "state.json", self.state)
+
+    def matches(self, ev: dict) -> list[str]:
+        from .batch import match_order_key
+
+        ms = ev.get("matches") or (read_json(self.root / "lists" / f"{ev['event']}.json") or [])
+        return sorted(ms, key=match_order_key)
+
+    def status_of(self, m: str) -> dict:
+        return (read_json(self.out / m / "status.json") or {}).get("stages") or {}
+
+    def ok(self, m: str, *stages: str) -> bool:
+        S = self.status_of(m)
+        return all((S.get(s) or {}).get("status") in DONE for s in stages)
+
+    def left_out(self, m: str) -> bool:
+        return m in self.state["left_out"]
+
+    def leave_out(self, m: str, why: str) -> None:
+        self.state["left_out"][m] = why
+        self.save()
+        self.log(f"{m}: left out: {why}")
+
+    def failed(self, m: str, phase: str, why: str) -> None:
+        t = self.state["tries"]
+        t[f"{m}|{phase}"] = n = t.get(f"{m}|{phase}", 0) + 1
+        self.log(f"{m}: {phase} failed ({n} of {self.cfg['max_tries']}): {why}")
+        if n >= self.cfg["max_tries"]:
+            self.leave_out(m, f"{phase}: {why}")
+        else:
+            self.save()
+
+    def staged_dir(self, m: str) -> Path:
+        return self.root / "staged" / m.split("_", 1)[0] / m
+
+    def staged(self, m: str) -> bool:
+        d = self.staged_dir(m)
+        return (d / "meta.json").exists() and (d / "frames.json").exists()
+
+    # ----------------------------------------------------------------- giving way
+    def blocked(self) -> tuple[str, str] | None:
+        """(kind, text) of the first reason not to run right now."""
+        p = self.root / "PAUSE"
+        if p.exists():
+            try:
+                why = p.read_text().strip()[:200]
+            except OSError:
+                why = ""
+            return "pause", "PAUSE file" + (f": {why}" if why else "")
+        g = game_running(self.cfg["game_pattern"])
+        if g:
+            return "game", "a game is running"
+        o = self.lock.foreign()
+        if o is not None:
+            return "lock", f"GPU lock held by: {o[:120]}"
+        return None
+
+    def blocked_between(self) -> tuple[str, str] | None:
+        """Also what only matters before a step starts."""
+        b = self.blocked()
+        if b:
+            return b
+        f = free_gb(self.root)
+        if f < self.cfg["min_free_gb"]:
+            return "disk", f"{f:.1f} GB free, needs {self.cfg['min_free_gb']:g}"
+        np_ = self.cfg.get("need_path")
+        if np_ and not path_there(np_):
+            return "nas", f"not reachable: {np_}"
+        load = os.getloadavg()[0]
+        if load > self.cfg["load_max"]:
+            return "load", f"load {load:.1f}"
+        return None
+
+    def wait_clear(self) -> None:
+        said, said_at = None, 0.0
+        while True:
+            self.check_stop()
+            b = self.blocked_between()
+            if b is None:
+                if said:
+                    self.log(f"resumed (was: {said})")
+                self.save(running=True, paused_why=None)
+                return
+            if b[0] != (said or "").split(":")[0]:
+                said, said_at = f"{b[0]}: {b[1]}", 0.0
+                self.log(f"paused, {said}")
+            if self.state.get("paused_why") != b[1] and time.time() - said_at > 20 or not said_at:
+                said_at = time.time()
+                self.save(running=False, paused_why=b[1])
+            time.sleep(POLL_S if b[0] != "disk" else 30)
+
+    def check_stop(self) -> None:
+        if self.stopping:
+            raise Stop
+
+    def sleep(self, s: float) -> None:
+        end = time.time() + s
+        while time.time() < end:
+            self.check_stop()
+            time.sleep(min(POLL_S, max(0.0, end - time.time())))
+
+    # ----------------------------------------------------------------- a step cut off from outside
+    def open_step(self, name: str, ms: list[str]) -> None:
+        """Written before a step: what each of its matches had finished. close_step after it (and after a disk sync)."""
+        p = self.root / "logs" / "steps.log"
+        self.save(open_step={"name": name, "boot": boot_id(), "log_at": p.stat().st_size if p.exists() else 0,
+                             "done": {m: [s for s, r in self.status_of(m).items() if r.get("status") in DONE]
+                                      for m in ms}})
+
+    def close_step(self) -> None:
+        os.sync()                                     # outputs on disk before anything counts them as finished
+        self.save(open_step=None)
+
+    def recover(self) -> None:
+        """At start: the daemon was killed in the middle of a step. After a kill the files are as the step left them, so
+        what it had recorded counts. After a reboot (power cut) a file can be missing although its stage was recorded:
+        that step's stages are done again."""
+        o = self.state.get("open_step")
+        if not o:
+            return
+        same = o["boot"] == boot_id()
+        self.log(f"{o['name']}: was cut off" + ("" if same else " by a reboot, its stages are done again"))
+        if same and o["name"].startswith("views"):
+            self.credit_views(list(o["done"]), self.step_text(o["log_at"]))
+        for m, had in ({} if same else o["done"]).items():
+            p = self.out / m / "status.json"
+            st = read_json(p)
+            if st is None:                            # the record itself is gone: from the start for this match
+                shutil.rmtree(self.out / m, ignore_errors=True)
+                self.state["views_done"].pop(m, None)
+                continue
+            st["stages"] = {s: r for s, r in st["stages"].items() if s in had}
+            write_json(p, st)
+        self.save(open_step=None)
+
+    def step_text(self, at: int) -> str:
+        with open(self.root / "logs" / "steps.log", "rb") as fh:
+            fh.seek(at)
+            return fh.read().decode(errors="replace")
+
+    def credit_views(self, ms: list[str], text: str) -> None:
+        """The view pass prints a line per match after that match's files are written."""
+        for m in ms:
+            if re.search(rf"^{re.escape(m)}: alliance views \{{", text, re.M):
+                if (self.out / m / "view_cameras.json").exists():
+                    self.state["views_done"][m] = "ok"
+            elif re.search(rf"^{re.escape(m)}: (no alliance views|this broadcast layout has no)", text, re.M):
+                self.state["views_done"][m] = "layout has none"
+
+    # ----------------------------------------------------------------- one step
+    def env(self, gpu: bool, extra: dict | None = None) -> dict:
+        e = {k: v for k, v in os.environ.items() if not k.startswith("FRC_")
+             and k not in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES")}
+        e.update({k: str(v) for k, v in self.cfg["env"].items()})
+        t = self.root / "tmp"
+        for d in (t, t / "mpl", t / "yolo", self.out, self.work, self.dash):
+            d.mkdir(parents=True, exist_ok=True)
+        e.update(FRC_OUT_DIR=str(self.out), FRC_WORK_DIR=str(self.work), FRC_DASH_DIR=str(self.dash),
+                 FRC_MATCHER_LIBRARY=str(self.work / "library_match"), TMPDIR=str(t), MPLCONFIGDIR=str(t / "mpl"),
+                 YOLO_CONFIG_DIR=str(t / "yolo"), PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1")
+        if gpu:
+            e["FRC_DETECT_DEVICE"] = "cuda:0"     # unset means CPU for the view pass (detect.resolve_device)
+        else:
+            e.update(CUDA_VISIBLE_DEVICES="", HIP_VISIBLE_DEVICES="")
+        e.update(extra or {})
+        return e
+
+    def kill_child(self) -> None:
+        """End the running step: SIGTERM to its group, SIGKILL to whatever is left after GRACE_S."""
+        c = self.child
+        if c is None:
+            return
+        for sig in (signal.SIGCONT, signal.SIGTERM):
+            self._killpg(c.pid, sig)
+        end = time.time() + GRACE_S
+        while time.time() < end and self._group_alive(c):
+            time.sleep(0.1)
+        self._killpg(c.pid, signal.SIGKILL)
+        c.wait()
+        while self._group_alive(c):
+            time.sleep(0.1)
+        self.child = None
+
+    @staticmethod
+    def _killpg(pid: int, sig: int) -> None:
+        try:
+            os.killpg(pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    @staticmethod
+    def _group_alive(c: subprocess.Popen) -> bool:
+        c.poll()                                      # reap the leader, else its group never goes away
+        try:
+            os.killpg(c.pid, 0)
+            return True
+        except (ProcessLookupError, PermissionError):
+            return False
+
+    def step(self, name: str, args: list[str], gpu: bool, timeout: float, extra: dict | None = None) -> tuple[int, str]:
+        """Run one child to its end: (return code, what it printed). Raises Yield when it had to give way, Stop when
+        the daemon ends. A step over its time limit is ended and returns code 124."""
+        self.check_stop()
+        path = self.root / "logs" / "steps.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(path, "ab")
+        fh.write(f"\n===== {now()} {name}: {' '.join(args)}\n".encode())
+        fh.flush()
+        start_at = path.stat().st_size
+        t0 = time.time()
+        self.save(step=name, step_started=now())
+        nice = ["nice", "-n", "10"]
+        self.child = subprocess.Popen(nice + args, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                      env=self.env(gpu, extra), cwd=self.root, start_new_session=True)
+        frozen, frozen_s, why, code = None, 0.0, None, None
+        try:
+            while True:
+                try:
+                    code = self.child.wait(POLL_S)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                self.check_stop()
+                why = self.blocked()
+                if why:
+                    self.kill_child()
+                    break
+                load = os.getloadavg()[0]
+                if not gpu and frozen is None and load > self.cfg["load_max"]:
+                    self._killpg(self.child.pid, signal.SIGSTOP)
+                    frozen = time.time()
+                    self.log(f"{name}: frozen, load {load:.1f}")
+                    self.save(running=False, paused_why=f"load {load:.1f}")
+                elif frozen is not None and load < self.cfg["load_resume"]:
+                    self._killpg(self.child.pid, signal.SIGCONT)
+                    frozen_s, frozen = frozen_s + time.time() - frozen, None
+                    self.log(f"{name}: goes on, load {load:.1f}")
+                    self.save(running=True, paused_why=None)
+                if frozen is None and time.time() - t0 - frozen_s > timeout:
+                    self.log(f"{name}: over its time limit of {timeout:.0f} s, ended")
+                    self.kill_child()
+                    code = 124
+                    break
+        finally:
+            if self.child is not None:
+                self.kill_child()                     # also sweeps workers a dead parent left behind
+            fh.close()
+            s = self.state["seconds"]
+            k = "gpu" if gpu else "cpu"
+            s[k] = round(s.get(k, 0) + time.time() - t0 - frozen_s, 1)
+            self.save(step=None)
+        with open(path, "rb") as f2:
+            f2.seek(start_at)
+            text = f2.read().decode(errors="replace")
+        if gpu:
+            self.check_gpu(t0, text, code)
+        if why:
+            self.state["yields"] = (self.state["yields"] + [{"at": now(), "step": name, "why": why[1],
+                                                             "after_s": round(time.time() - t0, 1)}])[-200:]
+            self.save()
+            self.log(f"{name}: stopped to give way ({why[1]})")
+            raise Yield(why[1])
+        return code, text
+
+    def check_gpu(self, since: float, text: str, code) -> None:
+        bad = GPU_LOG_RE.search(text)
+        why = f"step log: {bad.group(0)}" if bad else ("a GPU step ran into its time limit" if code == 124 else None)
+        if self.cfg["kernel_log"]:
+            r = subprocess.run(["journalctl", "-k", "--no-pager", "-o", "cat", "--since", f"@{int(since) - 1}"],
+                               capture_output=True, text=True)
+            hit = next((ln for ln in r.stdout.splitlines() if GPU_KERNEL_RE.search(ln)), None)
+            why = f"kernel: {hit[:200]}" if hit else why
+        if why:
+            raise Halt(why)
+
+    # ----------------------------------------------------------------- GPU holds
+    def hold(self, fn) -> None:
+        """fn(seconds_left) under the GPU lock; the lock is ours on entry and gone on every way out."""
+        while True:
+            wait = self.cfg["gpu_pause_s"] - (time.time() - self.last_give)
+            if wait > 0:
+                self.save(step=f"pause between GPU holds ({wait:.0f} s)")
+                self.sleep(wait)
+            self.wait_clear()
+            if self.lock.take():
+                break
+            time.sleep(POLL_S)
+        end = time.time() + self.cfg["hold_max_s"]
+        self.log("GPU lock taken")
+        try:
+            fn(lambda: end - time.time())
+        finally:
+            if self.child is not None:
+                self.kill_child()
+            self.lock.give()
+            self.last_give = time.time()
+            self.log(f"GPU lock released after {time.time() - end + self.cfg['hold_max_s']:.0f} s")
+
+    def batch(self, *args: str) -> list[str]:
+        return [self.cfg["python"], "-m", "frc_vision_scout.batch", *args]
+
+    def fallback_check(self, text: str) -> None:
+        if NO_MATCHER_RE.search(text):
+            raise RuntimeError("the batch says the matcher cannot run; matches would be named by the reader alone")
+
+    # ----------------------------------------------------------------- phases
+    def seed(self, ev: dict) -> None:
+        """Existing inputs copied in, with a status.json that holds only their stages, so everything after detect runs."""
+        src = ev.get("seed_from")
+        if not src:
+            return
+        for m in self.matches(ev):
+            if self.left_out(m) or (self.out / m / "status.json").exists():
+                continue
+            self.check_stop()
+            s = Path(src) / m
+            missing = [f for f in SEED_FILES if not (s / f).exists()]
+            st = read_json(s / "status.json")
+            if missing or not st:
+                if ev.get("seed_only", True):
+                    self.leave_out(m, f"no inputs in {src}: {', '.join(missing) or 'status.json'}")
+                continue
+            d = self.out / m
+            d.mkdir(parents=True, exist_ok=True)
+            for f in SEED_FILES + SEED_OPTIONAL:
+                if (s / f).exists():
+                    copy_atomic(s / f, d / f)
+            keep = {k: st["stages"][k] for k in SEED_STAGES if k in st.get("stages", {})}
+            info = {k: v for k, v in (st.get("info") or {}).items()
+                    if k in ("calibration_measure", "video", "teams_schedule", "overlay", "calibration", "detect_band",
+                             "detector", "detection", "calibration_robot_check")}
+            write_json(d / "status.json", {"match": m, "event_key": ev["event"], "stages": keep, "info": info,
+                                           "seeded_from": str(s), "seeded_at": now()})   # last: marks the copy complete
+
+    def fresh(self, ev: dict) -> None:
+        """Matches without seeded inputs: the batch's own prepare, score bar, camera fit and detection."""
+        def todo(*st):
+            return [m for m in self.matches(ev) if not self.left_out(m) and not (st and self.ok(m, *st))]
+
+        if not self.matches(ev) or [m for m in todo() if not (self.out / m / "match.json").exists()]:
+            self.wait_clear()
+            want = ev.get("matches")
+            self.step("prepare", self.batch("prepare", ev["event"], *(["--matches", *want] if want else [])),
+                      False, self.cfg["step_timeout_s"])
+            if not want:
+                write_json(self.root / "lists" / f"{ev['event']}.json",
+                           sorted(p.parent.name for p in self.out.glob(f"{ev['event']}_*/match.json")))
+            for m in todo():
+                if not (self.out / m / "match.json").exists():
+                    self.leave_out(m, "no video on the NAS")
+        while todo("calibration"):
+            ms = todo("calibration")
+            self.wait_clear()
+            try:
+                self.step("score bar and camera fit", self.batch(
+                    "run", "--identity", "--until", "calibration", *self.cpu_args(), "--matches", *ms),
+                    False, self.cfg["step_timeout_s"])
+            except Yield:
+                continue
+            for m in ms:
+                if not self.ok(m, "calibration"):
+                    v = (read_json(self.out / m / "status.json") or {}).get("verdict")
+                    if v in ("layout_unsupported", "no_bar", "needs_calibration"):
+                        self.leave_out(m, v)
+                    else:
+                        self.failed(m, "calibration", str(v))
+        while todo("detect"):
+            ms = todo("detect")[:self.cfg["views_group"]]
+            self.gpu_batch("detect", ms, ["--until", "detect"], {}, ("detect",))
+
+    def cpu_args(self) -> list[str]:
+        return ["--workers", str(self.cfg["workers"]), "--threads-per-worker", str(self.cfg["threads_per_worker"])]
+
+    def gpu_batch(self, name: str, ms: list[str], args: list[str], extra: dict, stages: tuple) -> None:
+        """One batch call in a hold of its own (yields and failures recorded per match)."""
+        def go(left):
+            self._gpu_batch(name, ms, args, extra, stages, left)
+        try:
+            self.hold(go)
+        except Yield:
+            pass
+
+    def _gpu_batch(self, name, ms, args, extra, stages, left) -> None:
+        ms = [m for m in ms if not self.left_out(m) and not self.ok(m, *stages)]
+        if not ms:
+            return
+        self.open_step(name, ms)
+        try:
+            _, text = self.step(f"{name} {ms[0]}..{len(ms)}", self.batch(
+                "run", "--identity", *args, "--workers", "1", "--detect-device", "cuda:0", "--matches", *ms),
+                True, left(), extra)
+        finally:
+            self.close_step()
+        self.fallback_check(text)
+        for m in ms:
+            if not self.ok(m, *stages):
+                S = self.status_of(m)
+                self.failed(m, name, "; ".join(f"{s} {(S.get(s) or {}).get('status')}: "
+                                               f"{str((S.get(s) or {}).get('error'))[:160]}" for s in stages
+                                               if (S.get(s) or {}).get("status") not in DONE))
+
+    def views(self, ev: dict) -> None:
+        def todo():
+            return [m for m in self.matches(ev) if not self.left_out(m) and m not in self.state["views_done"]]
+
+        def go(left):
+            ms = todo()[:self.cfg["views_group"]]
+            for m in ms:                              # what an interrupted pass left is not trusted
+                for f in ("view_detections.csv", "view_cameras.json"):
+                    (self.out / m / f).unlink(missing_ok=True)
+            text, at = "", 0
+            try:
+                self.open_step(f"views {ms[0]}..{len(ms)}", ms)
+                at = self.state["open_step"]["log_at"]
+                self.step(f"views {ms[0]}..{len(ms)}", [
+                    self.cfg["python"], "-m", "frc_vision_scout.views", "--match", ",".join(ms)], True, left())
+            finally:
+                text = self.step_text(at)
+                self.credit_views(ms, text)
+                self.close_step()
+            for m in ms:
+                if m not in self.state["views_done"]:
+                    self.failed(m, "views", (text.strip().splitlines() or ["no output"])[-1][:200])
+
+        while todo():
+            try:
+                self.hold(go)
+            except Yield:
+                continue
+
+    def reads(self, ms: list[str]) -> None:
+        """identify, then track_noreads + match, for one group in one hold. The reader-mode call is the stage combined
+        naming runs as well; on its own it does not wait for the matcher's schedule order."""
+        def go(left):
+            self._gpu_batch("identify", ms, ["--from", "identify", "--until", "identify"],
+                            {"FRC_IDENTITY_MODE": "reader"}, ("identify",), left)
+            for m in ms:
+                r = ((self.status_of(m).get("identify") or {}).get("result") or {})
+                if r and not str(r.get("device", "")).startswith("cuda"):
+                    raise Halt(f"{m}: identify ran on {r.get('device')}, not on the GPU")
+            if left() < 180:
+                return                                # the rest in the next hold
+            self._gpu_batch("match", [m for m in ms if self.ok(m, "identify")], ["--until", "match"],
+                            {"FRC_VIEWS_TRACKER": "0"}, ("track_noreads", "match"), left)
+
+        while [m for m in ms if not self.left_out(m) and not self.ok(m, "identify", "track_noreads", "match")]:
+            try:
+                self.hold(go)
+            except Yield:
+                continue
+
+    def final(self, ms: list[str]) -> None:
+        def todo():
+            return [m for m in ms if not self.left_out(m) and not self.staged(m)]
+
+        while todo():
+            self.wait_clear()
+            t = todo()
+            self.open_step("final", t)
+            try:
+                _, text = self.step(f"final {t[0]}..{len(t)}", self.batch(
+                    "run", "--identity", *self.cpu_args(), "--matches", *t), False, self.cfg["step_timeout_s"])
+            except Yield:
+                self.close_step()
+                self.stage(t)
+                continue
+            self.close_step()
+            self.fallback_check(text)
+            self.stage(t)
+            for m in todo():
+                S = self.status_of(m)
+                self.failed(m, "final", "; ".join(f"{s} {(S.get(s) or {}).get('status')}: "
+                                                  f"{str((S.get(s) or {}).get('error'))[:160]}" for s in FINAL_STAGES
+                                                  if (S.get(s) or {}).get("status") not in DONE) or "no export")
+
+    def stage(self, ms: list[str]) -> None:
+        """Complete matches into staged/: the folder appears whole or not at all."""
+        for m in ms:
+            src, dst = self.dash / m, self.staged_dir(m)
+            if dst.exists() or not self.ok(m, *FINAL_STAGES):
+                continue
+            if not all((src / f).exists() for f in ("meta.json", "frames.json")):
+                continue
+            tmp = dst.with_name(f".{m}.tmp")
+            shutil.rmtree(tmp, ignore_errors=True)
+            tmp.mkdir(parents=True)
+            for f in ("meta.json", "frames.json"):
+                copy_atomic(src / f, tmp / f)
+            os.replace(tmp, dst)
+            # 5.5 MB picture of the matcher's tracker pre-pass; nothing reads it after the final track
+            (self.work / m / "matcher" / "track_noreads" / "identity_sheet.png").unlink(missing_ok=True)
+            self.log(f"{m}: done")
+
+    def pack(self, ev: dict) -> None:
+        """A finished event's out/ and work/ folders into packs/<event>.tar.gz; the folders go only after tar has compared
+        every file in the pack with the one on disk. staged/, dash/ and the photo library stay."""
+        e = ev["event"]
+        p, tmp = self.root / "packs" / f"{e}.tar.gz", self.root / "packs" / f".{e}.tmp"
+        p.parent.mkdir(exist_ok=True)
+        dirs = [str(d.relative_to(self.data)) for b in (self.out, self.work) for d in sorted(b.glob(f"{e}_*"))]
+        while dirs:
+            self.wait_clear()
+            try:
+                if not (p.exists() and e in self.state["packed"]):
+                    a, _ = self.step(f"pack {e}", ["tar", "-C", str(self.data), "-czf", str(tmp), *dirs], False, 3600)
+                    b = a or self.step(f"check pack {e}", ["tar", "-C", str(self.data), "-dzf", str(tmp)], False, 3600)[0]
+                    if b:
+                        tmp.unlink(missing_ok=True)
+                        self.log(f"{e}: pack failed ({a}, {b}); the folders stay")
+                        return
+                    os.replace(tmp, p)
+                    self.state["packed"][e] = now()
+                    self.save()
+                for d in dirs:
+                    shutil.rmtree(self.data / d, ignore_errors=True)
+                self.log(f"{e}: packed, {p.stat().st_size / 2 ** 30:.2f} GB")
+                return
+            except Yield:
+                continue
+
+    def run_event(self, ev: dict) -> None:
+        e = ev["event"]
+        self.save(event=e)
+        self.log(f"{e}: start or go on")
+        self.wait_clear()
+        self.seed(ev)
+        while True:
+            try:
+                self.fresh(ev)
+                break
+            except Yield:
+                self.wait_clear()
+        self.views(ev)
+        ms, n = self.matches(ev), self.cfg["reads_group"]
+        for i in range(0, len(ms), n):                # the CPU half of a group fills the pause after its GPU hold
+            self.reads(ms[i:i + n])
+            self.final(ms[i:i + n])
+        if ev.get("pack"):
+            self.pack(ev)
+        d = [m for m in ms if self.staged(m)]
+        self.state["events_done"][e] = {"at": now(), "done": len(d),
+                                        "left_out": {m: self.state["left_out"][m] for m in ms if self.left_out(m)}}
+        self.save()
+        self.log(f"{e}: finished, {len(d)} of {len(ms)} matches")
+
+    # ----------------------------------------------------------------- the daemon
+    def run(self) -> int:
+        h = read_json(self.root / "HALTED")
+        if (self.root / "HALTED").exists():
+            print(f"halted, not starting: {(h or {}).get('why')} (remove {self.root / 'HALTED'} to allow it again)")
+            return 0
+        self.root.mkdir(parents=True, exist_ok=True)
+        fh = open(self.root / ".daemon.lock", "w")
+        for i in range(5):                            # `status` holds it for a moment
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                time.sleep(0.3)
+        else:
+            print("another daemon runs on this folder")
+            return 3
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, lambda *_: setattr(self, "stopping", True))
+        if self.lock.give():                          # nobody else runs on this folder, so this one is a leftover
+            self.log("removed the GPU lock a killed run of this queue had left")
+        self.log(f"daemon started, pid {os.getpid()}")
+        self.recover()
+        self.save(pid=os.getpid(), running=True, stopped_why=None)
+        why, code = "ended", 0
+        try:
+            for ev in self.cfg["events"]:
+                if ev["event"] not in self.state["events_done"]:
+                    self.run_event(ev)
+            why = "all events finished"
+        except Stop:
+            why = "stopped on request"
+        except Halt as e:
+            why = f"HALTED, GPU fault: {e}"
+            write_json(self.root / "HALTED", {"at": now(), "why": str(e)})
+        except Exception as e:                        # noqa: BLE001 - say why in the status, then let systemd retry
+            why, code = f"error: {type(e).__name__}: {e}", 1
+            raise
+        finally:
+            if self.child is not None:
+                self.kill_child()
+            self.lock.give()
+            self.save(running=False, stopped_why=why, step=None, pid=None)
+            self.log(f"daemon ended: {why}")
+        return code
+
+    def alive(self) -> bool:
+        try:
+            with open(self.root / ".daemon.lock") as fh:
+                fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return False
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+
+    def status(self) -> str:
+        s = self.state
+        out = []
+        halted = read_json(self.root / "HALTED")
+        if halted:
+            out.append(f"HALTED {halted.get('at')}: {halted.get('why')}")
+        elif not self.alive():
+            out.append(f"not running ({s.get('stopped_why') or 'was killed or never started'})")
+        elif s.get("paused_why"):
+            out.append(f"paused: {s['paused_why']}")
+        else:
+            out.append(f"running: {s.get('step') or 'between steps'}")
+        total = 0
+        for ev in self.cfg["events"]:
+            ms = self.matches(ev)
+            d = sum(self.staged(m) for m in ms)
+            f = sum(self.left_out(m) for m in ms)
+            total += d
+            mark = "finished" if ev["event"] in s["events_done"] else ("now" if ev["event"] == s.get("event") else "waiting")
+            v = sum(m in s["views_done"] for m in ms)
+            r = sum(self.ok(m, "identify", "match") for m in ms) if mark == "now" else 0
+            out.append(f"{ev['event']}: {d} done, {f} failed, {len(ms) - d - f} left ({mark}"
+                       + (f"; end views {v}, reads {r}" if mark == "now" else "") + ")")
+        sec = s["seconds"]
+        if total:
+            out.append(f"per match: {sec.get('gpu', 0) / total:.0f} s with the GPU lock, {sec.get('cpu', 0) / total:.0f} s "
+                       f"CPU steps ({total} matches)")
+        for m, w in list(s["left_out"].items())[:10]:
+            out.append(f"  failed {m}: {w[:160]}")
+        return "\n".join(out)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="frc_vision_scout.season_queue", description=__doc__.split("\n")[0])
+    ap.add_argument("--root", required=True, help="the queue's folder (queue.json, state, data, staged)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("run")
+    sub.add_parser("status")
+    p = sub.add_parser("pause")
+    p.add_argument("why", nargs="?", default="")
+    sub.add_parser("resume")
+    a = ap.parse_args(argv)
+    root = Path(a.root).expanduser()
+    if a.cmd == "pause":
+        (root / "PAUSE").write_text(a.why + "\n")
+        print(f"paused; go on with: rm {root / 'PAUSE'}")
+        return 0
+    if a.cmd == "resume":
+        (root / "PAUSE").unlink(missing_ok=True)
+        print("pause file removed")
+        return 0
+    q = Queue(root)
+    if a.cmd == "status":
+        print(q.status())
+        return 0
+    return q.run()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
