@@ -118,7 +118,7 @@ def event_card(key, name, more, index, tba) -> str:
         if week is None:
             raise SystemExit(f"no week of the season for {key} in {RAW}")
         when = f'<span class="week">Week {week}</span>, '
-    return (f'<li{" class=\"more\"" if more else ""}><a href="app.html#/event/{key}" data-event="{key}"><b>{name}</b>'
+    return (f'<li{" class=\"more\"" if more else ""}><a href="/event/{key}" data-event="{key}"><b>{name}</b>'
             f'<svg viewBox="0 0 {n} 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">{bars}</svg>'
             f'<span class="when">{when}<span class="count">{len(ids)} matches</span></span>{won}</a></li>')
 

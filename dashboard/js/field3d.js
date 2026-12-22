@@ -56,7 +56,7 @@ export function matchClock(m) {
 
 export function teamTypesUrl(index) {
   const e = index && index.team_types;
-  return e && e.file ? `data/${e.file}${e.version ? `?v=${encodeURIComponent(e.version)}` : ""}` : null;
+  return e && e.file ? `/data/${e.file}${e.version ? `?v=${encodeURIComponent(e.version)}` : ""}` : null;
 }
 
 export const TEXT = {

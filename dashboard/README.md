@@ -12,13 +12,16 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   broadcast with the tracking drawn on it, two search fields (team, event), every event as a small chart of its
   matches, and one robot's whole-match record. Its files: `landing.css`, `js/landing.js`, `js/front-door.js`,
   `img/landing/`. It follows the same security policy as the app and loads nothing from another host.
-- **`app.html` is the app** (everything in "Site structure" below; it was `index.html` until 14 Dec 2026). Its routes
-  are unchanged, now written `app.html#/...`. Its name link in the top bar goes to the landing page (`./`) and
-  carries the same mark and lettering as the landing page (`.brand` in `style.css` and `landing.css`).
-- **Old links keep working.** Links shared before the change are `/#/<route>`. `js/front-door.js` is a plain script in
-  the landing page's head (it runs before anything paints): an address whose part after `#` starts with `/` is sent
-  to `app.html` with the same route by `location.replace`, so Back does not loop; it does the same when only that
-  part changes while the landing page is open. `/` and `/#` stay on the landing page.
+- **`app.html` is the app** (everything in "Site structure" below). Each of its pages has a plain address (`/events`,
+  `/match/2026onwat_f1m2/play`, `/team/610`) since 22 Dec 2026. The server answers every address whose first word is
+  `events`, `event`, `match`, `teams`, `team` or `training` with `app.html`, and `js/route.js` shows the page (History
+  API). That list is in three places that must agree: `PAGES` in `js/route.js`, `APP_PAGES` in `server.py` (a test
+  compares the two) and the hosted site's routing in `hosting/`. Because an address can have several parts, everything
+  the app loads is asked for from the root (`/data/...`, `/js/...`). Its name link in the top bar goes to the landing
+  page (`/`) and carries the same mark and lettering (`.brand` in `style.css` and `landing.css`).
+- **Old links keep working.** `app.html#/<route>` (14 to 22 Dec 2026) and `/#/<route>` (before that) are turned into
+  today's address without a history entry: `js/front-door.js`, a plain script in the landing page's head, sends the second
+  form to the app, and `fromHash()` in `js/route.js` translates both, with the older route names below.
 - **The page is complete before any script runs.** Everything drawn from data (the field, the first frame's boxes, the
   table, the whole-match map and figures, the events) is written into `index.html` between `<!--bake:...-->` marks by
   `python3 dashboard/landing_bake.py`. **Run it and commit the result after an event is published or re-run**, or the
@@ -47,18 +50,18 @@ event files already loaded, no extra request), the data-warnings chip when there
 
 | Route | Page | Loads (besides `index.json`, `field.json` and the TBA event files, which every page has) |
 | --- | --- | --- |
-| `#/` (or no hash), `#/events` | Events: season headline numbers, one card per event by date (matches tracked of official, teams, progress bar), "More season numbers" folded | `season.json` |
-| `#/event/<event>[/<tab>]` | Event: tabs **Matches** (default), **Rankings**, **Teams**, **Numbers** | `season.json`, `season_matches.json` |
-| `#/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
-| `#/teams` | Teams: searchable list of every team with tracked matches, then the season ranking table (event selector) | `season.json` |
-| `#/team/<n>[/compare\|auto]` | Team: tabs **Matches** (default), **Compare matches**, **Auto routines** | Matches: `season.json`, `season_matches.json`; the other two: every `meta.json` of the team's matches |
-| `#/training[/<event>]` | Training data: robot photos (linked only from the footer, "Settings / training"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
+| `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups start folded on a phone; "More season numbers" folded | `season.json` |
+| `/event/<event>[/<tab>]` | Event: tabs **Matches** (default), **Rankings**, **Teams**, **Numbers** | `season.json`, `season_matches.json` |
+| `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
+| `/teams` | Teams: searchable list of every team with tracked matches, then the season ranking table (event selector) | `season.json` |
+| `/team/<n>[/compare\|auto]` | Team: tabs **Matches** (default), **Compare matches**, **Auto routines** | Matches: `season.json`, `season_matches.json`; the other two: every `meta.json` of the team's matches |
+| `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Settings / training"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
 
-Old links redirect (with `location.replace`, so Back does not loop): `#/home` -> `#/`, `#/home/<event>` ->
-`#/event/<event>`, `#/play/<id>[/<frame>]` -> `#/match/<id>[/play/<frame>]`, `#/robots/<id>` ->
-`#/match/<id>/robots`, `#/auto/<id>[/<frame>]` -> `#/match/<id>/auto[/<frame>]`, `#/autoteam/<n>` ->
-`#/team/<n>/auto`; `#/team/<n>` keeps its address and now opens the team's season page (the old side-by-side cards
-are its Compare matches tab). A frame link: `#/match/qm31/play/2034`, `#/match/qm31/auto/400`.
+Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
+`/event/<event>`, `#/play/<id>[/<frame>]` -> `/match/<id>[/play/<frame>]`, `#/robots/<id>` ->
+`/match/<id>/robots`, `#/auto/<id>[/<frame>]` -> `/match/<id>/auto[/<frame>]`, `#/autoteam/<n>` ->
+`/team/<n>/auto`; `/team/<n>` keeps its address and now opens the team's season page (the old side-by-side cards
+are its Compare matches tab). A frame link: `/match/qm31/play/2034`, `/match/qm31/auto/400`.
 
 - **Event > Matches**: The Blue Alliance's layout: Qualifications, then Playoffs, every official match in the event's
   TBA file plus any tracked match TBA does not list. Each row: match name, red and blue teams, official scores (winner
@@ -89,7 +92,7 @@ are its Compare matches tab). A frame link: `#/match/qm31/play/2034`, `#/match/q
   narrower screens stacked. A team with no tracked match still gets a page from the TBA files (Compare and Auto tabs
   disabled).
 
-## Training data: robot photos (`#/training`)
+## Training data: robot photos (`/training`)
 
 A low-key page (footer link "Settings / training: training data: robot photos"; `js/training.js`) showing the robot
 photo library: up to 12 clear field-view crops of each team at each event, the reference a vision model compares
@@ -259,8 +262,8 @@ shown only while the local file plays. The code for both sources stays (`js/play
 - **Neither** (no YouTube video known and no local file, or both fail): the map, timeline and cards play on a
   virtual clock and the page says why.
 
-Links can point at a moment: `#/match/qm31/play/2034` and `#/match/qm31/auto/400` open at that video frame (the old
-`#/play/qm31/2034` and `#/auto/qm31/400` redirect there).
+Links can point at a moment: `/match/qm31/play/2034` and `/match/qm31/auto/400` open at that video frame (the old
+`/play/qm31/2034` and `/auto/qm31/400` redirect there).
 
 ## Run it
 
@@ -287,10 +290,10 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 
 ## What it shows
 
-**Events, event Numbers and rankings** (`#/`, `#/event/<event>/numbers`, `#/event/<event>/rankings`, `#/teams`;
+**Events, event Numbers and rankings** (`/`, `/event/<event>/numbers`, `/event/<event>/rankings`, `/teams`;
 `js/home.js`, pages in `js/pages.js`)
 - Event list: one card per event (name, dates, matches tracked of official with quals / playoffs, teams), by start
-  date; each opens `#/event/<event>`.
+  date; each opens `/event/<event>`.
 - Numbers for the season (Events page: four headline tiles, the rest under "More season numbers") or the event
   (event Numbers tab): events, matches tracked, teams seen, robot fuel (estimate, with range), fuel on
   the score bar and the official (TBA) fuel for the same matches, distance driven, hub launches / shooting time,
@@ -325,7 +328,7 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
   file and the index list different matches (one rebuilt before the other, or matches left out of a publish), a line
   under the title says so.
 
-**Playback** (`#/match/<match>`, the match page's default tab)
+**Playback** (`/match/<match>`, the match page's default tab)
 - Order of the blocks, phones and tablets (<= 1100 px, one column): match header; the video (pinned at the top while
   the page scrolls) with the **score strip** directly under it (pinned with it); the local-file controls (only while
   the local file plays); the Field 3D | 2D switch and the **field (3D view, or the 2D map and its key)**; the robot
@@ -381,7 +384,7 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 > (layers stay on; keys T, N and S still switch them; the Auto tab keeps its own chips). The fuel boxes say
 > "HP" for human player. The robot detail box is hidden until a robot is selected (no "Select a robot" hint).
 
-**Robots** (`#/match/<match>/robots`): per robot: fuel estimate with range, grade and share of alliance fuel;
+**Robots** (`/match/<match>/robots`): per robot: fuel estimate with range, grade and share of alliance fuel;
 distance, shooting seconds, detected share, speed; fuel by period (bars = estimate, whiskers = low-high,
 strip = own hub counting); seconds by zone (auto and teleop, same scale); heatmap or path on the field. Below:
 the scouting table, fuel by period per robot, and the alliance split per period.
@@ -405,9 +408,9 @@ A match with the new range but a grade made the old way (fuel stage run between 
 wording, "Grades A–D are an older check and do not follow these ranges.", and its caveat text without the stale
 "range a-b" ending; re-running its fuel stage gives it the new grade.
 
-**Compare matches** (`#/team/<team>/compare`, a tab of the team page): the same card for every match the team
+**Compare matches** (`/team/<team>/compare`, a tab of the team page): the same card for every match the team
 played, side by side on shared scales, and a metrics x matches table, with the team's TBA event panel. Every team number or nickname shown anywhere (robot cards, detail panel, tables,
-official results, partners/opponents, Auto and Teams views) is a link to that team's page here (`<a href="#/team/N">`,
+official results, partners/opponents, Auto and Teams views) is a link to that team's page here (`<a href="/team/N">`,
 so keyboard, middle-click and Back work; clicking it inside a robot card does not select the card). A team that has
 no page (not in any analysed match, i.e. not in `index.json` `teams`) keeps its link to The Blue Alliance instead; the
 team's page and the detail panel keep a small labelled "The Blue Alliance" / "TBA" link.
@@ -529,7 +532,7 @@ Robots card. The page then:
   team's STATS and `absent_slots` to the event and season groups; `season_matches.json` adds `dnp` (slots) to the
   match. All three keys appear only where a no-show exists.
 
-**Auto** (`#/match/<match>/auto`, the match page's Auto tab, = "By match"; `#/team/<team>/auto`, the team page's
+**Auto** (`/match/<match>/auto`, the match page's Auto tab, = "By match"; `/team/<team>/auto`, the team page's
 Auto routines tab, = "By team"; the old switch between the two is gone): the autonomous period only. Its block order
 follows Playback (video, map, map toggles, then the rest; transport docked at the bottom on phones and tablets). Its frame range is the score bar's AUTO phase (`overlay.csv` `phase == auto`, e.g. qm31 frames 163-761).
 - By match: the auto video (YouTube or the local file with the optional overlay, as in Playback), played and
@@ -717,11 +720,13 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
 ```
 dashboard/app.html, style.css        the app: page and styles (dark theme)
 dashboard/index.html, landing.css    the landing page (the front door); js/landing.js (clip, search fields, counts),
-                                      js/front-door.js (old "/#/..." links -> app.html), img/landing/, landing_clip.py
+                                      js/front-door.js (old "/#/..." links -> the app), img/landing/, landing_clip.py
                                       (makes the clip and clip.json), landing_bake.py (writes the data into index.html)
 dashboard/js/app.js                   routing (and old-link redirects), selection, keyboard, detail panel, Robots and
                                       Compare matches views
-dashboard/js/home.js                  season.json / season_matches.json loading, Events page, season / event number
+dashboard/js/route.js                 addresses: the list of pages, old links, following links without a reload
+dashboard/js/events.js                Events page
+dashboard/js/home.js                  season.json / season_matches.json loading, season / event number
                                       tiles, team ranking table
 dashboard/js/pages.js                 event page, match header, team page, Teams page, top-bar search
 dashboard/js/player.js                the clock: YouTube player / local file / virtual clock, automatic source choice
@@ -733,7 +738,7 @@ dashboard/js/stats.js                 robot cards, charts, mini field (heatmap/p
 dashboard/js/draw.js                  field drawing, markers, trails, labels
 dashboard/js/data.js                  loading and decoding of the exported JSON; display units (m -> ft)
 dashboard/js/tba.js                   TBA links, official result / per-period tables, team event panel and match list
-dashboard/js/training.js              Training data: robot photos (#/training), review marks kept in the browser
+dashboard/js/training.js              Training data: robot photos (/training), review marks kept in the browser
 dashboard/js/field3d.js               Playback's field switch (3D | 2D) and the 3D replay's mount, clock sync, fall back
 dashboard/js/replay3d/*.js            the 3D replay: copies of experiments/replay3d/js/ (never edit; copy_replay3d.py)
 dashboard/copy_replay3d.py            copies the replay's twelve modules into dashboard/js/replay3d/

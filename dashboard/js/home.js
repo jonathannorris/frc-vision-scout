@@ -1,10 +1,10 @@
 // Season data and the pieces the list pages share: season.json and season_matches.json loading, the season / event
-// number tiles, the sortable team rankings table (RankTable: Teams page = all events, event page = one event), and the
-// Events home page (#/, #/events). Reads only index.json (already loaded), the TBA event files (already loaded),
+// number tiles, and the sortable team rankings table (RankTable: Teams page = all events, event page = one event). Reads only index.json (already loaded), the TBA event files (already loaded),
 // season.json and season_matches.json (both written by frc_vision_scout.dashboard_season); never a match's meta.json or
 // frames.json.
 import { loadJSON, esc, toFt } from "./data.js";
 import { TBA, teamLink, nickSpan, fmtDates, offTag } from "./tba.js";
+import { go } from "./route.js";
 
 const $ = (id) => document.getElementById(id);
 export const fin = (v) => v !== null && v !== undefined && Number.isFinite(+v);
@@ -19,7 +19,7 @@ let seasonCache = null;
 export async function loadSeason(index) {
   if (!seasonCache) {
     const s = index.season || {};
-    seasonCache = loadJSON(`data/${s.file || "season.json"}`, s.version);
+    seasonCache = loadJSON(`/data/${s.file || "season.json"}`, s.version);
     seasonCache.catch(() => { seasonCache = null; });
   }
   return seasonCache;
@@ -32,7 +32,7 @@ let figCache = null;
 export async function loadFigures(index) {
   if (!figCache) {
     const s = index.season_matches || {};
-    figCache = loadJSON(`data/${s.file || "season_matches.json"}`, s.version).then((d) => {
+    figCache = loadJSON(`/data/${s.file || "season_matches.json"}`, s.version).then((d) => {
       const F = d.fields || [], S = d.slots || [];
       // one slot's numbers as an object: fig(matchId, slot) -> {fuel, fuel_lo, ..., grade} or null
       d.get = (id, slot) => {
@@ -129,55 +129,6 @@ export function seasonTiles(s, nEvents = null) {
 // how many official matches TBA lists for an event (0 when its file is missing)
 export function officialCount(ek) { const ev = TBA.events[ek]; return (ev && ev.matches && ev.matches.length) || 0; }
 
-// ------------------------------------------------------------------ Events home (#/, #/events)
-export class EventsView {
-  constructor(app) { this.app = app; }
-
-  async show() {
-    const index = this.app.index, body = $("eventsBody");
-    let season;
-    try { season = await loadSeason(index); } catch (e) {
-      body.innerHTML = `<p class="error">Season numbers not available (${esc(e.message)}). Build them with <code>uv run python -m frc_vision_scout.dashboard_season</code>.</p>`;
-      return;
-    }
-    const all = season.season, t = all.totals || {};
-    const nOff = Object.keys(season.events).reduce((a, k) => a + officialCount(k), 0);
-    const listed = new Set(index.matches.map((m) => m.id)), inSeason = new Set(season.match_ids || []);
-    const notListed = [...inSeason].filter((id) => !listed.has(id)).length, notInSeason = [...listed].filter((id) => !inSeason.has(id)).length;
-    const tile = (lab, num, sub = "") => `<div class="tile"><div class="lab">${lab}</div><div class="num">${num}</div>${sub ? `<div class="sub dim">${sub}</div>` : ""}</div>`;
-    body.innerHTML = `
-      <p class="note">Matches replayed from their video, with every robot tracked. Pick an event to see all its matches, or a
-        team (<a href="#/teams">Teams</a>, or the search box) to see its matches across the season. Tracked numbers are
-        <b>estimates from video</b>; official results come from The Blue Alliance ${offTag("TBA")}.${notListed || notInSeason ? ` <span class="diff">The season numbers cover ${int(inSeason.size)} matches; the match list has ${int(listed.size)} (${[notInSeason ? `${notInSeason} not in the aggregate yet` : "", notListed ? `${notListed} not in the list` : ""].filter(Boolean).join(", ")}). They match again after the next export.</span>` : ""}</p>
-      <div class="home-tiles head-tiles">
-        ${tile("Events", int(all.events))}
-        ${tile("Matches tracked", int(all.matches), nOff ? `of ${int(nOff)} official matches` : "")}
-        ${tile("Teams seen", int(all.teams))}
-        ${tile(`Fuel by robots <span class="est-tag">est.</span>`, int(t.robot_fuel_est), robotFuelSub(t))}
-      </div>
-      <h2>Events <span class="dim small">${plural(all.events, "event")}, by date</span></h2>
-      <div class="ev-list">${this.eventCards(season)}</div>
-      <details class="more"><summary><h2>More season numbers <span class="est-tag">tracked</span></h2></summary>
-        <div class="home-tiles">${seasonTiles(all, all.events)}</div></details>`;
-  }
-
-  eventCards(season) {
-    return Object.entries(season.events).map(([k, e]) => {
-      const full = (TBA.events[k] && TBA.events[k].event) || {};
-      const nOff = officialCount(k), where = [full.city, full.state_prov].filter(Boolean).join(", ");
-      const href = k ? `#/event/${encodeURIComponent(k)}` : "#/";
-      const lv = e.levels ? [e.levels.qm ? `${e.levels.qm} qual` : "", e.levels.playoff ? `${e.levels.playoff} playoff` : ""].filter(Boolean).join(", ") : "";
-      const share = nOff ? Math.min(1, e.matches / nOff) : null;
-      return `<a class="ev-card" href="${href}">
-        <span class="ev-name">${esc(e.name || e.short_name || k || "No event")}</span>
-        <span class="dim small">${esc(fmtDates(e) || k)}${where ? ` · ${esc(where)}` : ""}</span>
-        <span class="ev-stats"><span><b>${int(e.matches)}</b>${nOff ? ` of ${int(nOff)}` : ""} matches tracked${lv ? ` <span class="dim">(${lv})</span>` : ""}</span>
-          <span><b>${int(e.teams)}</b> teams</span></span>
-        ${share !== null ? `<span class="ev-bar" title="${Math.round(share * 100)}% of the official matches tracked"><i style="width:${(share * 100).toFixed(1)}%"></i></span>` : ""}</a>`;
-    }).join("");
-  }
-}
-
 // ------------------------------------------------------------------ team rankings (one event, or all events)
 // el: the container; ek: event key or null (all events); opts.eventSelect: show the event selector (Teams page; choosing
 // an event opens that event's Rankings tab); opts.filter(team) -> bool: rows to show (the Teams page search)
@@ -205,7 +156,7 @@ export class RankTable {
         per match standing still for no visible reason. A dash: not analysed for that team's matches yet${xNote(s)}.
         Identity columns count matches; no identity on this page has been confirmed by a person.${sbNote(season, this.ek)}</p>`;
     const sel = this.el.querySelector("[data-rank-ev]");
-    if (sel) sel.onchange = (e) => { if (e.target.value) location.hash = `#/event/${encodeURIComponent(e.target.value)}/rankings`; };
+    if (sel) sel.onchange = (e) => { if (e.target.value) go(`/event/${encodeURIComponent(e.target.value)}/rankings`); };
     this.el.querySelector("[data-rank-few]").onchange = (e) => { this.showFew = e.target.checked; this.renderTable(); };
     this.renderTable();
   }

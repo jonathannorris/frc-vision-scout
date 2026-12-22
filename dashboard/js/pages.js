@@ -1,8 +1,8 @@
 // The list pages and the headers that tie the site together (laid out like The Blue Alliance: events -> an event's
 // matches -> a match; teams -> a team's matches across the season):
-//   EventView     #/event/<event>[/matches|rankings|teams|numbers]
-//   TeamListView  #/teams
-//   TeamView      #/team/<team>  (the Matches tab; Compare matches and Auto are app.js views under the same header)
+//   EventView     /event/<event>[/matches|rankings|teams|numbers]
+//   TeamListView  /teams
+//   TeamView      /team/<team>  (the Matches tab; Compare matches and Auto are app.js views under the same header)
 //   matchHeader   the breadcrumb, previous / next and score box above a match's Playback / Robots / Auto tabs
 //   teamHeader    the team's name, links and tabs above its Matches / Compare matches / Auto tabs
 //   Search        the search box in the top bar (team number or nickname, event name)
@@ -10,6 +10,7 @@
 // frames.json (those load on the match page only).
 import { esc, toFt } from "./data.js";
 import { TBA, loadTba, teamLink, tbaTeamLink, nickname, teamInfo, eventUrl, fmtDates, offTag, matchKeyLink } from "./tba.js";
+import { go } from "./route.js";
 import { loadSeason, loadFigures, seasonTiles, RankTable, official, fin, fx, int, plural, officialCount } from "./home.js";
 
 const $ = (id) => document.getElementById(id);
@@ -80,7 +81,7 @@ function matchRow(r, opts) {
   const score = (a) => `<div class="mc a-${a[0]}s sc ${a}${win === a ? " w" : ""}">${isPlayed ? o[a].score : `<span class="dim">–</span>`}</div>`;
   const fm = t && figs && figs.matches ? figs.matches[t.id] : null, bar = fm && fm.bar ? fm.bar : [null, null];
   const fuel = (a, v) => `<div class="mc a-${a[0]}f fu ${a}" title="${t ? `fuel counted on the broadcast score bar for ${a}, read from the video by the software` : "not tracked"}">${t && fin(v) ? v : ""}</div>`;
-  const href = t ? `#/match/${encodeURIComponent(t.id)}` : null;
+  const href = t ? `/match/${encodeURIComponent(t.id)}` : null;
   const why = t ? "" : whyUntracked(o);
   const name = `<div class="mc a-nm">${href ? `<a class="mlink" href="${href}">${esc(r.label)}</a>` : `<span class="mname">${esc(r.label)}</span>`}
     <span class="mr-sub">${href ? `<a href="${href}" class="mplay" aria-hidden="true" tabindex="-1">▶ replay</a>` : esc(why)}</span></div>`;
@@ -133,15 +134,15 @@ export class EventView {
   async show(ek, tab) {
     const app = this.app, el = $("view-event");
     const known = (app.index.events && app.index.events[ek]) || TBA.events[ek] || app.index.matches.some((m) => m.event_key === ek);
-    if (!known) { el.innerHTML = `<p class="error">No event "${esc(ek)}" on this site. <a href="#/">All events</a></p>`; return; }
+    if (!known) { el.innerHTML = `<p class="error">No event "${esc(ek)}" on this site. <a href="/events">All events</a></p>`; return; }
     const [season, figs] = await Promise.all([loadSeason(app.index).catch(() => null), loadFigures(app.index)]);
     const e = eventInfo(ek), rows = eventRows(app, ek);
     const nT = rows.filter((r) => r.t).length, nOff = officialCount(ek);
     const where = [e.city, e.state_prov, e.country].filter(Boolean).join(", ");
-    const base = `#/event/${encodeURIComponent(ek)}`;
+    const base = `/event/${encodeURIComponent(ek)}`;
     tab = ["matches", "rankings", "teams", "numbers"].includes(tab) ? tab : "matches";
     el.innerHTML = `
-      <nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Events</a><span aria-hidden="true">›</span><span>${esc(eventName(ek, true))}</span></nav>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="/events">Events</a><span aria-hidden="true">›</span><span>${esc(eventName(ek, true))}</span></nav>
       <div class="page-head">
         <h1>${esc(eventName(ek))}</h1>
         <p class="dim">${esc(fmtDates(e))}${where ? ` · ${esc(where)}` : ""} · <b class="hl">${int(nT)}</b>${nOff ? ` of ${int(nOff)}` : ""} matches tracked
@@ -252,7 +253,7 @@ export function matchHeader(app, id, tab) {
   const tracked = evRows.filter((r) => r.t), i = tracked.findIndex((r) => r.t.id === id);
   const prev = i > 0 ? tracked[i - 1] : null, next = i >= 0 && i < tracked.length - 1 ? tracked[i + 1] : null;
   const label = longLabel(row.label || m.id), o = row.o, isPlayed = played(o);
-  const base = `#/match/${encodeURIComponent(id)}`;
+  const base = `/match/${encodeURIComponent(id)}`;
   const side = (a) => {
     const w = isPlayed && o.winner === a;
     return `<div class="sb-row ${a}${w ? " w" : ""}"><span class="sb-teams">${allianceOf(row, a).map((x) => x.team ? teamLink(x.team, ek) : `<span class="team-unknown">${esc(x.slot)}</span>`).join("")}</span>
@@ -260,10 +261,10 @@ export function matchHeader(app, id, tab) {
   };
   const result = !o ? `<span class="dim">no official result here</span>` : !isPlayed ? `<span class="dim">not played</span>`
     : o.winner ? `<b class="res-${o.winner[0]}">${o.winner === "red" ? "Red" : "Blue"} wins</b>` : `<b>Tie</b>`;
-  const pn = (r, dir) => r ? `<a class="pn" href="#/match/${encodeURIComponent(r.t.id)}${tab !== "play" ? `/${tab}` : ""}" rel="${dir}" title="${dir === "prev" ? "Previous" : "Next"} tracked match at this event">${dir === "prev" ? "‹ " : ""}<span class="pn-l">${esc(r.label)}</span>${dir === "next" ? " ›" : ""}</a>`
+  const pn = (r, dir) => r ? `<a class="pn" href="/match/${encodeURIComponent(r.t.id)}${tab !== "play" ? `/${tab}` : ""}" rel="${dir}" title="${dir === "prev" ? "Previous" : "Next"} tracked match at this event">${dir === "prev" ? "‹ " : ""}<span class="pn-l">${esc(r.label)}</span>${dir === "next" ? " ›" : ""}</a>`
     : `<span class="pn off">${dir === "prev" ? "‹ first" : "last ›"}</span>`;
   el.innerHTML = `
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="#/">Events</a><span aria-hidden="true">›</span>${ek ? `<a href="#/event/${encodeURIComponent(ek)}">${esc(eventName(ek, true))}</a><span aria-hidden="true">›</span>` : ""}<span>${esc(label)}</span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/events">Events</a><span aria-hidden="true">›</span>${ek ? `<a href="/event/${encodeURIComponent(ek)}">${esc(eventName(ek, true))}</a><span aria-hidden="true">›</span>` : ""}<span>${esc(label)}</span></nav>
     <div class="mh-grid">
       <div class="mh-title"><h1>${esc(label)}</h1>
         <div class="mh-nav">${pn(prev, "prev")}${pn(next, "next")}</div></div>
@@ -278,10 +279,10 @@ export function teamHeader(app, team, tab) {
   const el = $("teamHead"), has = !!app.index.teams[team];
   const info = teamInfo(team) || {}, nick = nickname(team);
   const where = [info.city, info.state_prov, info.country].filter(Boolean).join(", ");
-  const base = `#/team/${encodeURIComponent(team)}`;
+  const base = `/team/${encodeURIComponent(team)}`;
   const noData = has ? null : "no tracked matches for this team";
   el.innerHTML = `
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="#/teams">Teams</a><span aria-hidden="true">›</span><span>${esc(team)}</span></nav>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/teams">Teams</a><span aria-hidden="true">›</span><span>${esc(team)}</span></nav>
     <div class="page-head">
       <h1>Team ${esc(team)}${nick ? ` <span class="t-nick">${esc(nick)}</span>` : ""}</h1>
       <p class="dim">${where ? `${esc(where)} · ` : ""}${tbaTeamLink(team, Object.keys(TBA.events)[0] || null, { text: "The Blue Alliance" })}
@@ -350,13 +351,13 @@ export class TeamView {
       est && est.sb && fin(est.sb.epa) ? `EPA ${fx(est.sb.epa, 1)}` : "",
     ].filter(Boolean).join(" · ");
     return `<section class="t-event">
-      <h2><a href="#/event/${encodeURIComponent(ek)}">${esc(eventName(ek))}</a> <span class="dim small">${esc(fmtDates(eventInfo(ek)))}</span></h2>
+      <h2><a href="/event/${encodeURIComponent(ek)}">${esc(eventName(ek))}</a> <span class="dim small">${esc(fmtDates(eventInfo(ek)))}</span></h2>
       <p class="t-facts">${facts}</p>
       ${rows.length ? matchTable(rows, { ek, figs, team, slotOf }) : `<p class="dim small">No matches listed.</p>`}</section>`;
   }
 }
 
-// ------------------------------------------------------------------ Teams page (#/teams)
+// ------------------------------------------------------------------ Teams page (/teams)
 export class TeamListView {
   constructor(app) { this.app = app; this.q = ""; this.rank = null; }
 
@@ -377,7 +378,7 @@ export class TeamListView {
       const shown = teams.filter(f);
       list.innerHTML = shown.length ? shown.map((t) => {
         const n = (app.index.teams[t] || []).length, nk = nickname(t);
-        return `<a class="team-item" href="#/team/${encodeURIComponent(t)}"><b>${esc(t)}</b><span class="nk">${esc(nk)}</span><span class="dim small">${n} tracked</span></a>`;
+        return `<a class="team-item" href="/team/${encodeURIComponent(t)}"><b>${esc(t)}</b><span class="nk">${esc(nk)}</span><span class="dim small">${n} tracked</span></a>`;
       }).join("") : `<p class="dim">No team matches "${esc(this.q)}".</p>`;
       if (this.rank) { this.rank.filter = this.q ? f : null; this.rank.renderTable(); }
     };
@@ -417,10 +418,10 @@ export class Search {
     const evs = new Set([...Object.keys(idx.events || {}), ...Object.keys(TBA.events)]);
     for (const ek of evs) {
       const e = eventInfo(ek);
-      out.push({ kind: "event", href: `#/event/${encodeURIComponent(ek)}`, label: e.name || ek, sub: [fmtDates(e), e.short_name].filter(Boolean).join(" · "),
+      out.push({ kind: "event", href: `/event/${encodeURIComponent(ek)}`, label: e.name || ek, sub: [fmtDates(e), e.short_name].filter(Boolean).join(" · "),
         text: `${e.name || ""} ${e.short_name || ""} ${ek} ${e.city || ""}`.toLowerCase(), date: e.start_date || "" });
     }
-    for (const t of Object.keys(idx.teams)) out.push({ kind: "team", href: `#/team/${encodeURIComponent(t)}`, label: t, sub: nickname(t), num: t, text: nickname(t).toLowerCase() });
+    for (const t of Object.keys(idx.teams)) out.push({ kind: "team", href: `/team/${encodeURIComponent(t)}`, label: t, sub: nickname(t), num: t, text: nickname(t).toLowerCase() });
     return (this.all = out);
   }
 
@@ -451,7 +452,7 @@ export class Search {
 
   onKey(e) {
     const links = [...this.list.querySelectorAll("a")];
-    if (e.key === "Enter") { e.preventDefault(); if (this.items[0]) { location.hash = this.items[0].href; this.input.value = ""; this.close(); this.input.blur(); } }
+    if (e.key === "Enter") { e.preventDefault(); if (this.items[0]) { go(this.items[0].href); this.input.value = ""; this.close(); this.input.blur(); } }
     else if (e.key === "ArrowDown" && links.length) { e.preventDefault(); links[0].focus(); }
     else if (e.key === "Escape") { this.close(); this.input.blur(); }
   }

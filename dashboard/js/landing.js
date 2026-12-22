@@ -6,7 +6,7 @@
 // If a file does not load, the part of the page that needed it stays as written and every link still works.
 
 const $ = (id) => document.getElementById(id);
-const APP = "app.html", FPS = 30, STEP = 60, FOLLOW = "R3", STILL = 105; // STILL: a frame in which 610 is shooting
+const FPS = 30, STEP = 60, FOLLOW = "R3", STILL = 105; // STILL: a frame in which 610 is shooting
 
 async function getJson(url) {
   const r = await fetch(url, { credentials: "same-origin" });
@@ -296,7 +296,7 @@ function finder() {
   const teams = combo({
     door: $("teamDoor"), input, list: $("teamList"), msg: $("teamMsg"),
     find(text) {
-      const q = text.toLowerCase(), line = (num, side) => ({ href: `${APP}#/team/${num}`, main: num, name: teamNames[num] || "", side });
+      const q = text.toLowerCase(), line = (num, side) => ({ href: `/team/${num}`, main: num, name: teamNames[num] || "", side });
       if (!teamRows) return /^\d{1,5}$/.test(q) ? [line(String(Number(q)), "")] : []; // the list is not here yet: the number as typed
       const digits = /^\d+$/.test(q), starts = (t) => (teamNames[t.num] || "").toLowerCase().startsWith(q);
       const hits = teamRows.filter((t) => (digits && t.num.startsWith(q)) || (q.length > 1 && (teamNames[t.num] || "").toLowerCase().includes(q)));
