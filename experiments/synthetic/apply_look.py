@@ -563,6 +563,7 @@ def main():
     ap.add_argument('--venue-cache',type=Path,help='external directory to reuse generated arena geometry and motion')
     ap.add_argument('--dashboard',type=Path,help='use the same export snapshot as build_job')
     ap.add_argument('--all-vertices',action='store_true',help='use all active vertices even under lens distortion')
+    ap.add_argument('--people-kit',type=Path,help='folder made by people_kit_build.py: modelled people instead of drawn ones')
     ap.add_argument('--refine',type=Path,help='second look at robots, foam, tags and panels, e.g. refine_2026.json')
     args = ap.parse_args()
     if not (args.profiles or args.event):
@@ -585,6 +586,9 @@ def main():
             field_camera(job,truth,fit)
             rec['field_fit'] = fit
     extra = None
+    if args.people_kit:
+        import people_kit
+        people_kit.use(args.people_kit)
     if args.refine:
         import refine
         extra = refine.load(args.refine, args.event)
@@ -625,6 +629,10 @@ def main():
         shutil.copy2(args.settings,dst/'event_looks.json')
     if extra:
         rec['refine'] = refine.after(job, truth, extra, dst)
+    if args.people_kit:
+        people_kit.throwers(job)
+        rec['people_kit'] = people_kit.finish(job, dst, (extra or {}).get('people', {}))
+        print('People', rec['people_kit'])
     for name, data in [('job',job),('truth3d',truth)]:
         with (dst/f'{name}.json').open('w') as stream:
             json.dump(data,stream,separators=(',',':'), allow_nan=False)

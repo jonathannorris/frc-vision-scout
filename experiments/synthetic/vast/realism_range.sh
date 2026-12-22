@@ -46,6 +46,9 @@ else
   fi
   extra='"require_optix":true'
 fi
+# Against shimmer: 16 samples in every camera, and the end cameras' robot IDs that finish.py steadies them by.
+# Members of EXTRA come later and win.
+extra=$extra',"field_aa":{"samples":16},"view_samples":16,"view_ids":true,"view_percentage":100'
 extra=$extra',"vis_tick":true,"open":"/root/blender/jobs/'$job'/scene.blend"'
 # Use a new tag for a fuel_guard.py retry. Reload Cycles each frame only on
 # the suspect stretch. Keep motion blur and repeat the Workbench witness.
