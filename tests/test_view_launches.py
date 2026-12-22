@@ -1,0 +1,204 @@
+"""Launches counted from the alliance views (view_launches.py, view_balls.py, experiment 94). Drawn balls, no video."""
+import cv2
+import numpy as np
+import pandas as pd
+import pytest
+
+from frc_vision_scout import view_balls as VB
+from frc_vision_scout import view_launches as VL
+from frc_vision_scout import view_tags as VT
+
+FRAMES = 240
+
+
+def _camera(end="blue"):
+    c = next(c for c in VT.library("2026onxyz_qm1") if c["event"] == "2026onwel" and c["end"] == end)
+    return VL.ViewCamera(dict(K=[[672, 0, 478], [0, 672, 270], [0, 0, 1]], dist=[c["k1"], c["k2"], 0, 0, 0],
+                              rvec=c["rvec"], tvec=c["tvec"]))
+
+
+def _still(xy=(3.0, 2.6), other=(7.5, 1.0)):
+    """tracks: B1 stands at xy, everyone else is far from the blue hub"""
+    t = np.full((FRAMES, 6, 2), np.nan)
+    t[:, :3] = (12.0, 4.0)
+    t[:, 3], t[:, 4], t[:, 5] = xy, other, other
+    return t
+
+
+def _shot(f0, xy, hub=VL.HUBS[1], rise=5.8, side=0.0):
+    A = np.array([xy[0], xy[1] + side, 0.6])
+    dur = (rise + np.sqrt(rise ** 2 - 2 * 9.81 * (VL.HUB_Z - 0.6))) / 9.81
+    return A, np.r_[(np.asarray(hub) - A[:2]) / dur, rise], float(f0)
+
+
+def _scene(shots, cam, view=1):
+    """detections and yellow masks of balls flying from their launch frame until the hub"""
+    rows, masks = [], np.zeros((FRAMES, *VB.MASK_SHAPE), np.uint8)
+    for A, V, f0 in shots:
+        t = np.arange(f0 + 1, min(f0 + 33, FRAMES))
+        X = VL.path(A, V, f0, t)
+        uv, q = cam.project(X), cam.radius(X)
+        for f, (u, v), r in zip(t.astype(int), uv, q):
+            if not (np.isfinite(u) and 5 < u < 940 and 5 < v < 350):
+                continue
+            rows.append((f, view, u, v, r * VL.found_size(r), r, 1, 0, 3 * r * r, 2 * r, 2 * r, 1))
+            cv2.circle(masks[f], (int((u + 964 * view) / 2), int(v / 2)), max(1, int(round(r / 2))), 1, -1)
+    d = np.array(sorted(rows), np.float32).reshape(-1, len(VB.COLUMNS))
+    return d, np.stack([np.packbits(m) for m in masks])
+
+
+def _count(shots, xy=(3.0, 2.6), tracks=None, field=()):
+    cam = _camera()
+    d, masks = _scene(shots, cam)
+    c = VL.count([VL.Picture(1, cam, d, masks, 0)], VL.Sources(_still(xy) if tracks is None else tracks, 0), list(field))
+    return VL.tables(c, 0, FRAMES, {"B1": 1111})
+
+
+def test_switch(monkeypatch):
+    monkeypatch.delenv(VL.ENV, raising=False)
+    assert not VL.enabled()
+    monkeypatch.setenv(VL.ENV, "1")
+    assert VL.enabled()
+    monkeypatch.setenv(VL.ENV, "maybe")
+    with pytest.raises(ValueError):
+        VL.enabled()
+
+
+def test_camera_agrees_with_opencv_and_itself():
+    cam = _camera()
+    X = np.array([[3.0, 3.0, 0.6], [4.6, 4.0, 2.5], [2.0, 5.0, 1.0]])
+    uv = cam.project(X)
+    rvec = cv2.Rodrigues(cam.R)[0]
+    ref = cv2.projectPoints(X, rvec, -cam.R @ cam.C, cam.K, np.array([cam.k1, cam.k2, 0, 0, 0]))[0][:, 0]
+    assert np.allclose(uv, ref, atol=1e-6)
+    ray = X - cam.C
+    assert np.allclose(np.cross(cam.rays(uv), ray / np.linalg.norm(ray, axis=1, keepdims=True)), 0, atol=1e-3)
+    assert cam.C[0] < 8.27
+    r = cam.radius(X)
+    assert (r > 4).all() and r[2] != r[1]
+
+
+def test_touching_balls_are_two_and_a_blurred_ball_is_one():
+    m = np.zeros((60, 90), np.uint8)
+    cv2.circle(m, (25, 30), 12, 1, -1)
+    cv2.circle(m, (47, 30), 12, 1, -1)
+    two = VB.split(m)
+    assert len(two) == 2 and sorted(round(b[0]) for b in two) == [25, 47]
+    m[:] = 0
+    cv2.line(m, (25, 30), (45, 30), 1, 24)
+    assert len(VB.split(m)) == 1
+
+
+def test_exact_pixels_give_back_the_launch():
+    cam, tr = _camera(), _still()
+    A, V, f0 = _shot(40, (3.0, 2.6))
+    t = np.arange(43.0, 66)
+    X = VL.path(A, V, f0, t)
+    arc = np.c_[t, cam.project(X), cam.radius(X) * VL.found_size(cam.radius(X))]
+    L = VL.fit(arc[np.isfinite(arc).all(1)], cam, VL.Sources(tr, 0))
+    k = int(L["chi"].argmin())
+    assert k == 3 and abs(L["f0"][k] - f0) <= 1
+    assert np.linalg.norm(L["V"][k] - V) < 0.5
+
+
+@pytest.mark.parametrize("gap", [15, 4, 3])     # 2, 7.5 and 10 balls a second
+def test_a_stream_is_counted_ball_by_ball(gap):
+    at = np.arange(30, 150, gap)
+    ev, rob = _count([_shot(f, (3.0, 2.6), rise=5.8 + 0.1 * np.sin(f)) for f in at])
+    b1 = rob.set_index("slot").loc["B1"]
+    assert abs(b1.launches - len(at)) <= max(1, 0.06 * len(at))
+    assert b1.low <= len(at) <= b1.high and b1.team == 1111
+    assert rob.launches.sum() == b1.launches                # nobody else is given any
+
+
+def test_a_launch_from_outside_the_own_side_is_a_pass_not_a_shot():
+    xy = (6.6, 2.2)                                         # past the hub band: neutral zone
+    shots = [_shot(f, xy, hub=(2.0, 4.0)) for f in range(30, 150, 20)]
+    ev, rob = _count(shots, xy)
+    assert (ev.target == "own_hub").sum() == 0
+
+
+def test_nothing_after_the_buzzer():
+    cam = _camera()
+    d, masks = _scene([_shot(f, (3.0, 2.6)) for f in (30, 60, 90, 120)], cam)
+    c = VL.count([VL.Picture(1, cam, d, masks, 0)], VL.Sources(_still(), 0), [])
+    ev, _ = VL.tables(c, 40, 100, {})
+    assert ev.launch_frame.between(40, 99).all() and len(ev) == 2
+
+
+def test_two_shooters_keep_their_own_balls():
+    tr = _still((3.0, 2.2), (2.6, 5.6))
+    tr[:, 5] = (7.5, 1.0)
+    shots = [_shot(f, (3.0, 2.2)) for f in range(30, 130, 10)] + [_shot(f + 4, (2.6, 5.6)) for f in range(30, 130, 20)]
+    _, rob = _count(shots, tracks=tr)
+    rob = rob.set_index("slot").launches
+    assert abs(rob["B1"] - 10) <= 1 and abs(rob["B2"] - 5) <= 1
+
+
+def test_a_field_launch_the_picture_should_have_shown_is_not_counted():
+    A, V, f0 = _shot(60, (3.0, 2.6))
+    lone = dict(al=1, ks=[3], sure=True, n=20, f0=f0, A=A, V=V)
+    _, rob = _count([_shot(120, (3.0, 2.6))], field=[lone])
+    assert rob.set_index("slot").launches["B1"] == 1
+    red = dict(lone, al=0, ks=[0], A=np.array([12.6, 4.0, 0.6]))    # no red picture at all: the field camera counts
+    _, rob = _count([_shot(120, (3.0, 2.6))], field=[red])
+    assert rob.set_index("slot").launches["R1"] == 1
+    assert rob.set_index("slot").from_field_camera["R1"] == 1
+
+
+def test_field_launch_table():
+    d = pd.DataFrame(dict(launch_frame=[10, 11, 12, 13], slot=["B1", None, None, "R1"], candidates=[None, "B2;R3", None, None],
+                          best_slot=["B1", "B2", "R1", "R1"], unassigned_reason=[None, "ambiguous", "human_player", None],
+                          n_points=[9, 9, 9, 9], launch_x=[3.0, 3, 3, np.nan], launch_y=1.0, launch_z=0.6, vx=1.0, vy=1.0, vz=5.0))
+    x = VL.field_launches(d)
+    assert [(a["al"], a["ks"], a["sure"]) for a in x] == [(1, [3], True), (0, [2], False), (1, [4], False)]
+
+
+def test_standing_yellow_is_background_and_a_passing_ball_is_not():
+    def frames():
+        for i in range(120):
+            fr = np.zeros((1080, 1920, 3), np.uint8)
+            cv2.circle(fr, (300, 700), 14, (20, 190, 230), -1)                     # lies there all the time
+            if 50 <= i < 70:
+                cv2.circle(fr, (1100 + 9 * (i - 50), 760 - 6 * (i - 50)), 11, (20, 190, 230), -1)
+            yield i, fr
+    d, masks = VB.find(frames(), 0, 119)
+    assert masks.shape == (120, VB.MASK_SHAPE[0] * VB.MASK_SHAPE[1] // 8)
+    assert set(d[:, 1]) == {1.0} and set(d[:, 0].astype(int)) == set(range(50, 70))
+    u = d[np.argsort(d[:, 0]), 2]
+    assert np.allclose(u, 1100 - VB.RIGHT_X0 + 9 * np.arange(20), atol=1.5)
+
+
+def test_range():
+    assert VL.span(0, 0.0, 0) == (0, 4)
+    lo, hi = VL.span(100, 2.0, 5)
+    assert lo == 83 and hi == 129
+
+
+def test_a_maybe_pair_counts_twice_but_not_in_the_low_end():
+    class Two(VL.Counter):
+        def double(self):
+            return {0}
+    row = dict(f0=50.0, i=3, al=1, target="own_hub", own=True, how="arc", evidence=1.0, n=20)
+    c = Two([], None)
+    c.rows = [dict(row), dict(row, f0=60.0)]
+    ev, rob = VL.tables(c, 0, FRAMES, {})
+    b1 = rob.set_index("slot").loc["B1"]
+    assert (b1.launches, b1.flights, b1.maybe_pairs) == (3, 2, 1) and ev.maybe_two.tolist() == [1, 0]
+    assert (b1.low, b1.high) == VL.span(2, 0.0, 1)
+
+
+def test_batch_runs_it_only_when_asked_and_survives_its_failure(monkeypatch):
+    from frc_vision_scout import batch
+
+    calls = []
+
+    def boom(m):
+        calls.append(m)
+        raise FileNotFoundError("view_cameras.json")
+
+    monkeypatch.setattr(VL, "run", boom)
+    monkeypatch.delenv(VL.ENV, raising=False)
+    assert batch.view_launches_extra("2026onxyz_qm1") is False and calls == []
+    monkeypatch.setenv(VL.ENV, "1")
+    assert batch.view_launches_extra("2026onxyz_qm1") is True and calls == ["2026onxyz_qm1"]

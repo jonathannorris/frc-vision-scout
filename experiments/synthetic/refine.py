@@ -17,7 +17,7 @@ import numpy as np
 import field_model as FM
 
 KEYS = {'surfaces', 'cover', 'net', 'teams', 'materials', 'tags', 'panels', 'floor', 'cameras', 'finish', 'balls',
-        'hall', 'note', 'paint', 'finish_glow', 'loose_pack', 'desk', 'lights', 'foam', 'crew_numbers', 'tailor', 'strict', 'tone', 'raise', 'public', 'hall_gain'}
+        'hall', 'note', 'paint', 'finish_glow', 'loose_pack', 'desk', 'lights', 'foam', 'crew_numbers', 'tailor', 'strict', 'tone', 'raise', 'public', 'hall_gain', 'people'}
 
 
 def merge(a, b):
@@ -235,9 +235,11 @@ def public(job, cfg):
         person = piece['name'].rsplit('_', 1)[0]
         mats = []
         for m in piece['mats']:
-            options = [o for o in cfg['swap'].get(m, []) if o in job['materials']]
+            dye = m.split('~')[3] if m.startswith('kit~') else m
+            options = [o for o in cfg['swap'].get(dye, []) if o in job['materials']]
             if options:
-                m = options[int(np.random.default_rng([*map(ord, person+m)]).integers(len(options)))]
+                new = options[int(np.random.default_rng([*map(ord, person+dye)]).integers(len(options)))]
+                m = '~'.join([*m.split('~')[:3], new, m.split('~')[4]]) if dye != m else new
                 n.add(person)
             mats.append(m)
         piece['mats'] = mats
@@ -357,7 +359,7 @@ def after(job, truth, extra, dst):
             result.setdefault('raised', []).append(s['name'])
     if 'crew_numbers' in extra:
         result['plain_shirts'] = plain_shirts(job, extra['crew_numbers'])
-    if 'tailor' in extra:
+    if 'tailor' in extra and not any('uv' in q for q in job['movers']):
         result['people'] = tailor(job, extra['tailor'])
     if 'lights' in extra:
         # Low lamps behind the driver stations reach the upright faces the overhead rig misses.

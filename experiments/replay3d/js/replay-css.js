@@ -99,6 +99,9 @@ export const CSS = `
 .r3d .card dl { margin: 6px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
 .r3d .card dl > div { margin: 0; padding: 0; }
 .r3d .card dt { font-size: 10px; color: var(--muted); margin: 0; }
+/* a generic model (sim.js GENERIC): said only on the roomy card, whose size does not come from its text */
+.r3d .cGen { display: none; }
+.r3d:not(.narrow):not(.short):not(.tiny) .card:not(.line) .cGen:not([hidden]) { display: inline; }
 .r3d .card dd { margin: 0; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .r3d .cTrack.est { color: #c9b27a; }
 /* not seen (see replay.js): greyer than estimated */

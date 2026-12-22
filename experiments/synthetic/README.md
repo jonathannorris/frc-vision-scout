@@ -1742,6 +1742,46 @@ Full record, run commands and sheets (private): `data/work/synth_20261212/realis
 `replay_2026.py` now takes the renderer it edits from git (`a6b5ab1`), so later changes to `baku_render.js` no longer
 stop it. Checked: it gives the archived render script for all twelve matches.
 
+### Modelled people, and the shimmer fix in every camera (22 December)
+
+The owner asked for more real people and for the anti-aliasing the realism clips lacked. Made and checked by Claude on
+`2026oncmp2_qm75`.
+
+- **People** (`people_kit.py`, `people_kit_build.py`, switch `apply_look.py --people-kit FOLDER`). 29 bodies from Microsoft's
+  Rocketbox avatars (MIT licence, download approved by the owner) replace the figures lofted from tubes: the cast near
+  the field, the outpost players and the 883 spectators. `people.py` still decides who stands where and how they move.
+  Each body is bent into the figure's rest pose by its own joint weights and cut into the same moving pieces, so every
+  key, the throwers' hands and the whole ground truth are unchanged (`truth3d.json` equal in every field but the look).
+  Shirts take the scene's colours: the cloth is stored as grey folds with a mask. Officials get printed stripes.
+  The packs are not in the repository: `data/work/synth_20261212/people_kit/` (17 MB, 512 px pictures; at 1024 px
+  five workers used 24.0 of the card's 24.6 GB) and on the NAS as `people_kit_rocketbox.tar`. Without the switch a job
+  is the same as before, to the byte apart from the recorded source fingerprint.
+- **Shimmer.** The fix of 21 December only reached the wide view, at 16 samples, and only robots standing still. The
+  end cameras had 8 samples and no filter. `realism_range.sh` now asks for 16 samples in all three cameras and for the
+  end cameras' robot IDs, and `finish.py` steadies every robot in every camera: `steady_robots.follow()` moves the two
+  pictures before and after onto the current one along the robot's own optical flow and averages where they agree.
+  Both are the default now (`--no-follow-robots` turns the filter off).
+  Crawl on robots over 120 frames, in levels, measured in the same places on the real video:
+
+  | | real | last night's clips (240 frames) | now |
+  |---|---:|---:|---:|
+  | wide view, slow robots | 1.90 | 2.64 | 1.92 |
+  | wide view, moving robots | 3.71 | 4.78 | 2.96 |
+  | red camera, moving robots | 3.09 | 5.06 | 3.21 |
+  | red camera, slow robots | 1.41 | 3.19 | 1.86 |
+  | blue camera, moving robots | 2.38 | 3.18 | 1.95 |
+  | blue camera, slow robots | 0.88 | 2.79 | 1.82 |
+
+  Fine detail on the robots did not fall (12.7 to 13.2 levels in the wide view, before and after). In the end cameras
+  slow robots still crawl more than real ones, and our robots hold more fine detail there than the real picture does.
+- **Cost.** The whole match (4,943 frames, five workers, one RTX 4090) took 1 h 44 min of rendering, 1.27 s of wall time a
+  frame; the realism clips of the night before took 0.68 to 0.71 s (600 to 650 frames each), so about 1.8 times as
+  long. Seconds per frame inside one worker, before and now: field picture 1.41 and 1.59, the two end cameras 1.54 and
+  2.56, their robot ID pictures 0 and 1.89. The ID pictures are about three fifths of the extra. How much of the end
+  cameras' rise is samples and how much is people was not measured apart.
+- **Still wrong:** the cast's places are the old ones, no hats or beards beyond the 29 bodies, hands do not close round
+  what they hold. In the ID pictures loose hair counts as solid, so a robot seen between locks is labelled hidden.
+
 ### The recorded data drawn on a real match video (14 December)
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the Ontario

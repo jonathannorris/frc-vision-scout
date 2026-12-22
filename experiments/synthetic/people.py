@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import numpy as np
 
+import people_kit
+
 SHIRTS = {  # linear colours
     "shirt_red": (0.55, 0.03, 0.03), "shirt_blue": (0.04, 0.10, 0.45), "shirt_white": (0.80, 0.80, 0.80),
     "shirt_black": (0.012, 0.012, 0.014), "shirt_grey": (0.22, 0.22, 0.23), "shirt_purple": (0.16, 0.05, 0.30),
@@ -490,6 +492,9 @@ class Figure:
         self.rig = None if self.motion is None else ("full" if self.motion.full else "sway")
         self.rest = self.solve({})
         self._build(rng)
+        self.coat = {}                                      # piece -> modelled clothes and skin (people_kit.py), when in use
+        if people_kit.KIT is not None and not (low and self.rig is None):
+            people_kit.KIT.dress(self)
 
     # -- where everything is
     def spine_l(self, f):
@@ -745,7 +750,15 @@ class Figure:
     # -- into the scene
     def bake(self, bag, t=0.0, only=None):
         """Add the figure as it stands at time t to a venue.Bag (only: just these pieces)."""
+        if people_kit.KIT is not None and self.low and self.rig is None:
+            bag.extra.append(dict(people_kit.KIT.stand_in(self), name=f"person_{len(bag.extra)}", role="venue"))
+            return
         W = self.world(t)
+        for piece, coat in self.coat.items():
+            if not only or piece in only:
+                bag.extra.append(dict(people_kit.sewn(coat), kind="mover", name=f"person_{len(bag.extra)}_{piece}", role="venue",
+                                      frames=[0], loc=[np.round(W[piece][:3, 3], 4).tolist()],
+                                      quat=[np.round(_quat(W[piece][:3, :3]), 5).tolist()], kids=[]))
         for piece, grp in self.pieces.items():
             if only and piece not in only:
                 continue
@@ -766,7 +779,7 @@ class Figure:
         still = ("pelvis",) if self.rig == "sway" else ()
         if still:
             self.bake(bag, 0.0, only=still)
-        moving = [p for p in self.pieces if p not in still]
+        moving = [p for p in dict.fromkeys([*self.pieces, *self.coat]) if p not in still]
         bf, ts = clock["bf"], clock["t"]
         pick = sorted(set(range(0, len(bf), clock.get("step", 1))) | {len(bf) - 1})
         only = ("torso", "head") if self.rig == "sway" else None
@@ -780,7 +793,7 @@ class Figure:
                     q = -q
                 vals[n_, :3], vals[n_, 3:] = W[p][:3, 3], q
             keep = _thin(np.array([bf[i] for i in pick], float), vals)
-            verts, faces, fmat, flat, mats = [], [], [], [], list(self.pieces[p])
+            verts, faces, fmat, flat, mats = [], [], [], [], list(self.pieces.get(p, {}))
             for mi, mat in enumerate(mats):
                 V, fs = self.pieces[p][mat]
                 n0 = len(verts)
@@ -794,7 +807,13 @@ class Figure:
             if p == "torso" and self.text is not None:
                 kids.append(dict(kind="text", name=f"{name}_num", body=self.text["body"], height=self.text["height"],
                                  matrix=self.text["local"].tolist(), mat=self.text["mat"]))
-            out.append(dict(kind="mover", name=f"{name}_{p}", role="venue", verts=verts, faces=faces, fmat=fmat, mats=mats, flat=flat,
+            sheet = {}
+            if p in self.coat:                              # modelled clothes, with their place on the pictures
+                n0, m0, coat = len(verts), len(mats), people_kit.sewn(self.coat[p])
+                sheet = dict(uv=[0.0] * (2 * sum(len(f) for f in faces)) + coat["uv"])
+                verts, mats = verts + coat["verts"], mats + coat["mats"]
+                faces, fmat = faces + [[n0 + i for i in f] for f in coat["faces"]], fmat + [m0 + i for i in coat["fmat"]]
+            out.append(dict(kind="mover", name=f"{name}_{p}", role="venue", verts=verts, faces=faces, fmat=fmat, mats=mats, flat=flat, **sheet,
                             frames=[int(bf[pick[i]]) for i in keep], loc=np.round(vals[keep, :3], 4).tolist(),
                             quat=np.round(vals[keep, 3:], 5).tolist(), kids=kids))
         return out

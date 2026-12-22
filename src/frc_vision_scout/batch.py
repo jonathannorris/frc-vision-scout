@@ -953,6 +953,7 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
 
             cli.check_inputs("fuel", m)
             F.run(m)
+            view_launches_extra(m)
             return fuel_stats(m)
 
         def figures():
@@ -979,6 +980,20 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
             if not run_stage_fn(st, fns[st], res):
                 break
     return {"stages": res}
+
+
+def view_launches_extra(m: str) -> bool:
+    """FRC_VIEW_LAUNCHES=1: launches per robot from the alliance views, after the fuel stage (view_launches.py). Files of
+    its own, read by no stage, so a failure here is printed and the match goes on. False when the option is off."""
+    from . import view_launches as VL
+
+    if not VL.enabled():
+        return False
+    try:
+        VL.run(m)
+    except Exception as e:  # noqa: BLE001 - an optional extra must not stop a match
+        print(f"  view launches: skipped ({type(e).__name__}: {e})", flush=True)
+    return True
 
 
 # ============================================================================ per-stage numbers for status.json

@@ -672,6 +672,54 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
 Passes and dead time on the site are not computed by these stages: they come from separate analyses over the
 launch and track files (`dashboard_extras.py` joins them; definitions in [architecture.md](architecture.md)).
 
+### Launches per robot from the alliance views (`FRC_VIEW_LAUNCHES`, off by default)
+
+The field camera's launch finder misses many balls of a fast stream (experiment 94: 49% of simulated launches found and
+given to the right robot). The two low alliance views show nearly the whole flight from a shooter to its hub, with larger
+balls. With `FRC_VIEW_LAUNCHES=1` the batch runs `view_launches.py` after the fuel stage; alone it is
+`python -m frc_vision_scout.view_launches --match <match>`. It counts **launches** at the robot's own hub, misses
+included. It does not say which balls went in, and nothing reads its files: `launches.csv`, the fuel split, the export and
+the site stay as they are. A failure is printed and the match goes on.
+
+It needs `tracks.csv`, `launches.csv`, `overlay_summary.json` and a fitted view in `view_cameras.json`, so the view pass
+must have run, and the split layout (Ontario). It decodes the video once more: about 1 minute for the balls and 1.5 to
+2.5 minutes for the flights on one core of the batch PC. **That is over the time target** and has not been tuned.
+
+1. Balls (`view_balls.py`): moving yellow in both views, touching balls split. A pixel that is always yellow is dropped
+   unless it differs from its own average colour, because the lit wall at provincials is yellowish.
+2. Arcs, then flights: each arc is fitted as a flight under gravity from one of the six robots, a human player or the
+   hub's outflow, with a soft prior toward the own hub. The ball's size through the lens helps to tell near from far.
+3. Choice: best flights first, and each must explain yellow that no counted flight explains. Then each robot's own
+   flights propose more launches between them, and launches the field camera or the other view saw are tried in the
+   shooter's own picture. A field-camera launch counts alone only where that picture could not have shown it.
+4. A launch from the own side is a shot, any other a pass (the own-zone rule). Match time only.
+5. Two balls fired side by side may never separate in the picture. A flight whose yellow area is about two balls', from
+   a robot that does this often, counts as two (`maybe_two`).
+
+| File | Content |
+|---|---|
+| `view_launches.csv` | one row per flight: launch frame, robot, `target` (`own_hub`, `pass`, `human_player`), evidence, `seen_by`, `maybe_two` |
+| `view_robot_launches.csv` | per robot: `launches` (= `flights` + `maybe_pairs`), `low`, `high`, passes, `view_fitted` |
+| `view_launches_report.json` | frames, views used, totals, seconds |
+
+How good it is (experiment 94; five simulated matches held back, 28 robots, 4,146 shots; every method on the same input):
+
+| | Field camera (today) | Experiment 82, combined | This stage |
+|---|---|---|---|
+| Total against truth | -39% | -0.5% | -8.5% |
+| Found and given to the right robot | 49% | 74% | 81% |
+| Launches counted that were none | 233 | 648 | 213 |
+| Median / mean error per robot | 28 / 62 balls | 21 / 28 | 8.5 / 20 |
+| Robots within 20% (or 5 balls under 25) | 39% | 52% | 86% |
+
+On real provincials video there is only an AI's reading to compare with: 82% of its balls above 5 per second in one set of
+windows and 78% in another, and 18% and 20% short on two whole matches of fast shooters. **So it is not good enough to
+show scouts** (the proposed bar is 90% of robots within 20%, and real fast shooters within 15%). The range held the truth
+for 23 of 28 held-back simulated robots and missed the best reading on both real whole matches. Known limits: two or three
+balls fired at once and seen from behind look like one; partners shooting side by side can swap balls; passes are counted
+only with strong evidence (44% of them on the held-back matches, 94% of those counted being right); human throws are
+unreliable. The constants were chosen on five simulated matches.
+
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
 The launch finder ignores yellow blobs larger than a cap. Since 19 Dec 2026 each match's own camera fit picks the
@@ -820,6 +868,12 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
 - Doubted reads (`FRC_IDENTITY_DOUBT`, on by default since 21 Dec 2026, `0` = off): a main-view crop whose best window
   has almost no bumper colour and many dark pixels is marked. The tracker uses it as before; the certainty grades count
   it as a weak vote ([identity.md](identity.md#doubted-reads-experiment-87-21-dec-2026-on-by-default)).
+- Splits of a number (`FRC_IDENTITY_SPLITS`, `either` by default since 22 Dec 2026): each window is scored in the
+  tokenizer's own pieces and by the summed probability of all splits into up to three pieces, for numbers the recogniser
+  writes in other pieces (9584). A crop is a read when either margin reaches 10. `own` = the old scoring alone, byte for
+  byte as before; `all` = the summed scoring alone. About 16% more model time than `own`. `auto_read_scores.csv` gains the
+  column `by_splits`, `window_scores.npz` and `end_scores.npz` the array `scores_splits`
+  ([identity.md](identity.md#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-the-default)).
 - Speed: `FRC_IDENTITY_FAST=1` shares each image's encoder states among the six candidates (same reads up to FP16
   rounding; ten McMaster matches 873 s to 647 s). The batch runner turns it on by default. `FRC_IDENTITY_CASCADE`
   is faster still but loses reads exactly where robots are hard to read and is not recommended.
@@ -1071,7 +1125,8 @@ that fell back to the reader is graded on bumper reads alone.
 | `FRC_IDENTITY_CERTAINTY_BAR` | `abcn` (`abc` with rules 1) | the classes that count as confirmed |
 | `FRC_IDENTITY_CERTAINTY_VARIANT` | `segment` | `forward` is the experiment's other variant |
 
-The exact output from before 19 Dec 2026 is `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0 FRC_IDENTITY_DOUBT=0`.
+The exact output from before 19 Dec 2026 is `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0 FRC_IDENTITY_DOUBT=0
+FRC_IDENTITY_SPLITS=own`.
 
 Rules 2 need no new run of the tracker or the reader: they read `auto_read_scores.csv` and the end views' stored
 scores, so exporting a match again is enough.

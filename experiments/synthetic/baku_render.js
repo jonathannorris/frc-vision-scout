@@ -406,6 +406,39 @@ function makeMaterial(name, spec) {
       nt.links.new(bump.outputs.get('Normal'), b.inputs.get('Normal'));
     }
   }
+  if (spec.person) {
+    // A modelled person's skin or clothes. The picture's alpha marks cloth stored as grey folds (0.4 is its middle),
+    // which takes the shirt's own colour. For loose hair the alpha is the gaps between the locks.
+    const g = spec.person;
+    const tex = nt.nodes.new('ShaderNodeTexImage');
+    const path = P.job_dir + '/surfaces/' + g.image;
+    if (!floorImages.has(path)) {
+      const im = D.images.load(path);
+      im.alpha_mode = 'CHANNEL_PACKED';
+      floorImages.set(path, im);
+    }
+    tex.image = floorImages.get(path);
+    let ink = tex.outputs.get('Color');
+    const times = (a, k) => {
+      const n = nt.nodes.new('ShaderNodeVectorMath');
+      n.operation = 'MULTIPLY';
+      nt.links.new(a, n.inputs[0]);
+      n.inputs[1].default_value = k;
+      return n.outputs[0];
+    };
+    if (g.dye) {
+      const mix = nt.nodes.new('ShaderNodeMix');
+      mix.data_type = 'VECTOR';
+      const [fac, va, vb] = [0, 4, 5].map(i => mix.inputs[i]);     // Factor, A and B of the vector kind
+      nt.links.new(tex.outputs.get('Alpha'), fac);
+      nt.links.new(ink, va);
+      nt.links.new(times(ink, g.dye.map(c => c/.4)), vb);
+      ink = mix.outputs[1];
+    }
+    if (g.gain !== 1) ink = times(ink, [g.gain, g.gain, g.gain]);
+    nt.links.new(ink, b.inputs.get('Base Color'));
+    if (g.cut) nt.links.new(tex.outputs.get('Alpha'), b.inputs.get('Alpha'));
+  }
   if (spec.crowd) {                      // blotchy coloured cells standing in for spectators
     const vor = nt.nodes.new('ShaderNodeTexVoronoi');
     vor.inputs.get('Scale').default_value = 3.0;
@@ -478,6 +511,12 @@ function meshFrom(name, verts, faces) {
   m.validate();
   m.materials.append(null);
   return m;
+}
+
+// Texture coordinates, two numbers per face corner in the order of the faces.
+function sheetOf(m, flat) {
+  if (flat.length !== 2 * m.loops.length) throw new Error(`Texture coordinates do not fit ${m.name}: ${flat.length} for ${m.loops.length} corners`);
+  m.uv_layers.new({name: 'uv'}).data.foreach_set('uv', new Float32Array(flat));
 }
 
 function sphereMesh(seg = 12, rings = 8) {
@@ -1066,6 +1105,34 @@ function build(field = null) {
     });
   }
   if (!packedFuel) for (const b of JOB.flight_balls) DYN[b.name] = addBall(b.name, [0, 0, -5], b.r, b.mat, 'ball');
+  // Still people at the back of the hall share one mesh per body and pose. Their clothes sit on the object.
+  const shapes = new Map();
+  for (const s of JOB.static) {
+    if (s.kind !== 'person') continue;
+    if (!shapes.has(s.mesh)) {
+      const body = JOB.people_bodies[s.mesh.split('~')[0]];
+      const m = meshFrom(s.mesh, JOB.people_meshes[s.mesh], body.faces);
+      for (let i = 1; i < s.mats.length; i++) m.materials.append(null);
+      m.polygons.foreach_set('material_index', body.fmat);
+      sheetOf(m, body.uv);
+      m.shade_smooth();
+      shapes.set(s.mesh, m);
+    }
+    for (const twin of shapes.get(s.mesh).users === 0 ? [false, true] : [false]) {
+      const ob = D.objects.new(s.name + (twin ? '_twin' : ''), shapes.get(s.mesh));
+      col.objects.link(ob);
+      const names = s.mats.map((n, i) => { const sl = ob.material_slots[i]; sl.link = 'OBJECT'; sl.material = MATS[n]; return MATS[n].name; });
+      ob['role'] = s.role;
+      ob['idkey'] = 'none';
+      ob['mats'] = JSON.stringify(names);
+      ob.location = twin ? [0, 0, -500] : s.loc;
+      ob.rotation_euler = [0, 0, s.yaw];
+      ob.scale = twin ? [0.0001, 0.0001, 0.0001] : [s.scale, s.scale, s.scale];
+      if (s.views_only) ob['views_only'] = 1;
+      if (s.camera_only) for (const k of ['visible_diffuse', 'visible_glossy', 'visible_transmission', 'visible_volume_scatter', 'visible_shadow']) attempt('camera_only ' + k, () => { ob[k] = false; });
+      count++;
+    }
+  }
   // people's moving pieces (job.movers): a mesh with several surfaces and its own place and turn at chosen frames,
   // straight lines between them. Each has a second user far below the floor, as addMesh's instance does, so Cycles
   // keeps one search structure per piece and only moves it. In the mask pass they are black, like the still venue.
@@ -1074,6 +1141,7 @@ function build(field = null) {
     const m = meshFrom(mv.name, mv.verts, mv.faces);             // comes with one surface slot
     for (let i = 1; i < mv.mats.length; i++) m.materials.append(null);
     m.polygons.foreach_set('material_index', mv.fmat);
+    if (mv.uv) sheetOf(m, mv.uv);
     m.shade_smooth();
     for (const i of mv.flat) m.polygons[i].use_smooth = false;
     const mk = (name) => {

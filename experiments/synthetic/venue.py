@@ -200,7 +200,8 @@ class Bag:
         self.figures = []
         return movers + [dict(kind="mesh", name=f"{prefix}_{m}", verts=self.v[m], faces=self.f[m], mat=m, role=V,
                      smooth=m in SMOOTH, instance=True, camera_only=camera_only, views_only=views_only) for m in self.v] + \
-               [dict(e, name=f"{prefix}_{e['name']}") for e in self.extra]
+               [dict(e, name=f"{prefix}_{e['name']}", **(dict(camera_only=camera_only, views_only=views_only) if e["kind"] == "person" else {}))
+                for e in self.extra]
 
 
 # ------------------------------------------------------------------------------------------------ furniture

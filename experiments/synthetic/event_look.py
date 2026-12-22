@@ -81,10 +81,16 @@ def surroundings(job, truth, seating, tags, cache, dashboard=None):
     recorded = cast_key(stamp.copy(), job['match'], Path(people.__file__))
     for fname in (__file__,venue.__file__,people.__file__):
         stamp.update(Path(fname).read_bytes())
+    import people_kit
+    kit = people_kit.KIT
+    if kit:
+        stamp.update(kit.stamp.encode())
     key = stamp.hexdigest()
     entry = cache / f'arena_{key}.json' if cache else None
     if entry and entry.exists():
         objects = json.loads(entry.read_bytes())
+        if kit:
+            kit.crowd.update(objects.pop()['shapes'])
         print('Reused',entry.name,flush=True)
     else:
         objects = venue.build('arena',layout.get('seed',1),tags,teams,clock,layout=layout)
@@ -92,7 +98,7 @@ def surroundings(job, truth, seating, tags, cache, dashboard=None):
             entry.parent.mkdir(parents=True,exist_ok=True)
             temp = entry.with_suffix('.pending')
             with temp.open('w') as f:
-                json.dump(objects,f,separators=(',',':'),allow_nan=False)
+                json.dump(objects+([dict(kind='people_shapes',shapes=kit.crowd)] if kit else []),f,separators=(',',':'),allow_nan=False)
             temp.replace(entry)
     job['static'] = [p for p in job['static'] if p['role']!='venue']
     job['static'].extend(p for p in objects if p['kind']!='mover')
