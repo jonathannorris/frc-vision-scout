@@ -1,0 +1,11 @@
+"""score96.py <E> <prefix>...: opens the truth of the read teams and scores pictures alone, angle alone and both. Truth = the team's latest description."""
+import sys, json, collections, pandas as pd
+from join96 import *; from feat96 import feats; from angle96 import rows
+E = sys.argv[1]; T = json.load(open(E + "/tables/truth96.json")); D = rows(E + "/cuts"); D.to_pickle(E + "/tables/angles.pkl"); F = feats(D).set_index("team"); O = []
+for pre in sys.argv[2:]:
+    for t, r in readings(E, pre).items():
+        if t not in T: continue
+        d = list(T[t].values())[-1]; f = F.loc[t] if t in F.index else None; S, n = (f.S, f.bursts) if f is not None else (0, 0); ty, c = join(r["pic"], r["sure"], S, n); six = sixtype(ty, r["hopper"])
+        O.append(dict(team=t, no=r["no"], truth=d["type"], kind={"fixed": "single"}.get(d["kind"], d["kind"]) if d["n"] < 2 or d["kind"] != "turret" else "twin", all={x["type"] for x in T[t].values()}, wall=d["wall"], pic=r["pic"], sure=r["sure"], hop=r["hopper"], S=S, n=n, ang=angle(S, n) if n else "-", final=six, conf=c, f=fires(f) or "", tf={0: "front", 180: "back"}.get(d["bearing"], "")))
+X = pd.DataFrame(O); pd.set_option("display.width", 250); X["okkind"] = [({"wide_clear": "wide", "wide_net": "wide"}.get(a, a) == k) for a, k in zip(X.final, X.kind)]; X["ok6"] = [a == b or (b == "wide_other" and a.startswith("wide")) for a, b in zip(X.final, X.truth)]; X["okpic"] = X.pic == X.kind; X["okfix"] = [(a == "fixed") == (k in ("wide", "single")) if a in ("fixed", "turret") else None for a, k in zip(X.ang, X.kind)]
+print(X.round(2).drop(columns="all").to_string()); print("most common kind", X.kind.value_counts().to_dict(), "six", X.truth.value_counts().to_dict()); print("pictures alone, kind:", X.okpic.mean().round(2), "by sureness", X.groupby("sure").okpic.agg(["mean", "size"]).round(2).to_dict("index")); z = X.okfix.dropna(); print("angle alone turret/fixed:", z.astype(float).mean(), len(z)); print("joined by confidence, kind", X.groupby("conf").okkind.agg(["mean", "size"]).round(2).to_dict("index"), "six", X.groupby("conf").ok6.agg(["mean", "size"]).round(2).to_dict("index")); q = X[(X.f != "") & (X.tf != "") & X.kind.isin(["wide", "single"])]; print("front/back", (q.f == q.tf).mean(), len(q)); X.to_csv(E + "/tables/score_" + "_".join(sys.argv[2:]) + ".csv", index=False)
