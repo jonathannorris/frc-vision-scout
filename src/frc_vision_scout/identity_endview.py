@@ -257,6 +257,29 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
 
 
 # ------------------------------------------------------------------------------------------------ assignment and reads
+DEPTH_MIN, DEPTH_MAX = 0.75, 1.3   # cmp2026: distance of the tied robot from the view camera / where the crop's bumper is
+
+
+def crop_ranges(sc: pd.DataFrame, pose: dict) -> np.ndarray:
+    """Distance from its view's camera (m) at which each crop's bumper point meets the floor; NaN for views without a
+    "rect" (the split layout). A low camera has robots at very different distances almost on one line: without this,
+    the crop of a robot the field camera cannot see ties to a tracked robot far behind it (2026cahal_qm18: 10252 beside
+    the hub, hidden from the field camera, tied to 971 on the hub's other side, 1.5 times as far away)."""
+    from . import views
+    from .track import position_offset_m, shift_from_camera
+
+    out = np.full(len(sc), np.nan)
+    for v, p in pose.items():
+        i = np.flatnonzero((sc["view"] == v).to_numpy())
+        if not len(i) or not p.get("ok") or not p.get("rect"):
+            continue
+        cam = views.camera_xy(p)
+        xy = views.to_field(p, sc[["bx", "by"]].to_numpy(float)[i] - p["rect"][:2], 0.10)
+        off = position_offset_m()
+        out[i] = np.hypot(*((shift_from_camera(xy, cam, off) if off else xy) - cam).T)
+    return out
+
+
 def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
     if not len(sc):
         sc = sc.copy()
@@ -276,9 +299,14 @@ def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
         groups: dict[tuple[int, str], list[int]] = {}
         for idx, (f_, al_) in enumerate(zip(tr_frames, tr_al)):
             groups.setdefault((int(f_), al_), []).append(idx)
+        far = {}
         for v, p in pose.items():
             if not p.get("ok"):
                 continue
+            if p.get("rect"):
+                from .views import camera_xy
+
+                far[v] = np.hypot(*(xyz[:, :2] - camera_xy(p)).T)
             uv = np.full((len(tr_sub), 2), np.nan, float)
             front = np.zeros(len(tr_sub), bool)
             if finite.any():
@@ -292,10 +320,11 @@ def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
             for key, idxs in groups.items():
                 ia = np.array(idxs, int)
                 by_fa[key] = (u_full[ia], v_full[ia], front[ia], [tr_slots[i] for i in idxs],
-                              [tr_teams[i] for i in idxs])
+                              [tr_teams[i] for i in idxs], far[v][ia] if v in far else None)
             proj_by_view[v] = by_fa
     slot, team, d1s, d2s, amb = [], [], [], [], []
-    for r in sc.itertuples():
+    ranges = crop_ranges(sc, pose)
+    for n, r in enumerate(sc.itertuples()):
         by_fa = proj_by_view.get(r.view)
         if by_fa is None:
             slot.append(""); team.append(-1); d1s.append(np.nan); d2s.append(np.nan); amb.append("no_pose")
@@ -304,17 +333,19 @@ def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
         if ent is None:
             slot.append(""); team.append(-1); d1s.append(np.nan); d2s.append(np.nan); amb.append("no_pose")
             continue
-        uf, vf, front, sls, tms = ent
+        uf, vf, front, sls, tms, away = ent
         dd = np.hypot(uf - r.bx, vf - r.by)
         dd = np.where(front, dd, np.inf)
         o = np.argsort(dd)
         dm, ds = float(dd[o[0]]), (float(dd[o[1]]) if len(o) > 1 else np.inf)
         w = r.x1 - r.x0
         ok = dm <= max(25, 0.6 * w) and ds >= 2 * dm + 15
+        deep = ok and away is not None and not DEPTH_MIN < away[o[0]] / max(ranges[n], 1e-6) < DEPTH_MAX
+        ok = ok and not deep
         slot.append(sls[o[0]] if ok else "")
         team.append(tms[o[0]] if ok else -1)
         d1s.append(dm); d2s.append(ds)
-        amb.append("ok" if ok else ("far" if dm > max(25, 0.6 * w) else "ambiguous"))
+        amb.append("ok" if ok else "depth" if deep else ("far" if dm > max(25, 0.6 * w) else "ambiguous"))
     sc = sc.copy()
     sc["slot"], sc["slot_team"], sc["d1"], sc["d2"], sc["assign"] = slot, team, d1s, d2s, amb
     return sc

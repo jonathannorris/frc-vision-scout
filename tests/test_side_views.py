@@ -317,3 +317,20 @@ def test_only_a_sideways_error_refuses_a_camera_from_three_tags():
     assert run(1.2 * ray) and not run(0.6 * side)            # depth does not count, sideways does
     assert run(0.1 * side, seen=30)                          # robots only this view sees do not count against it
     assert not run(1.2 * ray, "two_tags") and not run(0.1 * side, "tolerant", seen=30)   # the weaker cameras: old limits
+
+
+def test_a_crop_does_not_tie_to_a_robot_far_behind_it():
+    from frc_vision_scout.identity_endview import assign, project
+
+    c = {**_camera(*BLUE), "f0": 0, "f1": 900, "method": "known_lens"}
+    cam, near = np.array(BLUE[1][:2]), np.array([2.2, 5.0])
+    behind = cam + 1.5 * (near - cam)
+    (u, v), = project(c, np.array([[*near, 0.10]]))[0] + SV.RECTS["blue"][:2]
+    d = _side_crops((0, 10)).assign(bx=u, by=v, x0=u - 70, x1=u + 70)
+    tr = pd.DataFrame([dict(frame=f, slot="B1", team=5, alliance="blue", x_m=p[0], y_m=p[1], status="detected") for f, p in ((0, near), (10, behind))])
+    a = assign(d, {"blue": c}, tr)
+    assert a["assign"].tolist() == ["ok", "depth"] and a.d1.iloc[1] < 84     # in the picture both are close enough
+    plain = {k: x for k, x in c.items() if k != "rect"}                         # the split layout: as it was
+    from frc_vision_scout import identity_endview as EV
+    x0, y0 = EV.VIEWS["blue"][0] - SV.RECTS["blue"][0], EV.VIEWS["blue"][1] - SV.RECTS["blue"][1]
+    assert assign(d.assign(bx=u + x0, by=v + y0), {"blue": plain}, tr)["assign"].tolist() == ["ok", "ok"]
