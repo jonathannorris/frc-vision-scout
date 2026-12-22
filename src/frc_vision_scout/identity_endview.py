@@ -321,40 +321,51 @@ def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
 
 
 PARTNER_COVER = 0.25      # share of the reading window under a partner's box from which a read does not count
-PARTNER_MARGIN = 5.0      # crops looked at: reads, and what track_views.team_check uses
+GRAPHIC_COVER = 0.30      # ... and under the sponsor's mark
+CHECK_MARGIN = 5.0        # crops looked at: reads, and what track_views.team_check uses
+LONE_FRAMES = 60          # a read against the robot's name needs a second one of the same number this close
 
 
-def partner_numbers(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarray, items: list, teams: dict,
-                    pose: dict, tr: pd.DataFrame) -> np.ndarray:
-    """1 for a tied crop whose number may be a touching partner's: at least PARTNER_COVER of the width of the window that
-    read it best lies under another robot of the same alliance. The other robot is a box of the view (d), or a tracked
-    robot (tr) projected into it, as wide as a robot is at that distance. crop: each row's index in d. Used for cmp2026's
-    side views (experiment 97: in ten matches the one wrong read among 2390 was such a number)."""
+def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarray, items: list, teams: dict,
+                pose: dict, tr: pd.DataFrame) -> np.ndarray:
+    """Why a tied crop of cmp2026's side views does not count as a read ("" = it counts), experiment 97:
+    partner  at least PARTNER_COVER of the width of the window that read it best lies under another robot of the same
+             alliance, so the number may be the neighbour's. The other robot is a box of the view (d), or a tracked robot
+             (tr) projected into it, as wide as a robot is at that distance;
+    graphic  at least GRAPHIC_COVER of that window lies under the sponsor's mark drawn over the red view;
+    lone     it contradicts the name the tracks (tr: the field camera alone) have for the robot, and no second crop within
+             LONE_FRAMES reads the same number on it.
+    crop: each row's index in d."""
     from . import identity as I, side_views as SV, views
+    from .layout import SIDE_VIEW_MARK as MK
 
-    out = np.zeros(len(sc), int)
+    out = np.full(len(sc), "", object)
     six = [int(t) for t in teams["red"] + teams["blue"]]
     A = S - np.median(S, axis=0)
     at: dict = {}
     for k, (i, _) in enumerate(items):
         at.setdefault(int(i), []).append(k)
-    boxes = d[d.conf >= MIN_CONF].groupby(["frame", "view"]).indices
     dc = d[d.conf >= MIN_CONF]
+    boxes = dc.groupby(["frame", "view"]).indices
     T = tr[(tr.status != "absent") & tr.x_m.notna() & tr.frame.isin(sc.frame.unique())]
     tracked = T.groupby(["frame", "alliance"]).indices
-    side = sc.by_splits.to_numpy(int) if "by_splits" in sc else np.zeros(len(sc), int)
+    split = sc.by_splits.to_numpy(int) if "by_splits" in sc else np.zeros(len(sc), int)
     for n, r in enumerate(sc.itertuples()):
         ks = at.get(int(crop[n]))
-        if r.assign != "ok" or r.margin < PARTNER_MARGIN or not ks:
+        if r.assign != "ok" or r.margin < CHECK_MARGIN or not ks:
             continue
-        col = six.index(int(r.pred)) + len(six) * side[n]
+        col = six.index(int(r.pred)) + len(six) * split[n]
         xs, wf = I._WINDOW_XW.get(items[max(ks, key=lambda k: A[k, col])][1], (0.0, 1.0))
-        w = r.x1 - r.x0
+        w, h = r.x1 - r.x0, r.y1 - r.y0
         a = r.x0 - 0.05 * w + xs * 1.1 * w
         b = a + wf * 1.1 * w
+        top, bot = r.y0 + 0.45 * h, r.y1 + 0.08 * h
+        under = max(0.0, min(b, MK[2]) - max(a, MK[0])) * max(0.0, min(bot, MK[3]) - max(top, MK[1]))
+        if under >= GRAPHIC_COVER * (b - a) * (bot - top):
+            out[n] = "graphic"
+            continue
         cover = 0.0
-        g = dc.iloc[boxes.get((r.frame, r.view), [])]
-        for q in g.itertuples():
+        for q in dc.iloc[boxes.get((r.frame, r.view), [])].itertuples():
             if q.alliance == r.alliance and abs(q.x0 - r.x0) + abs(q.x1 - r.x1) > 4:
                 cover = max(cover, (min(b, q.x1) - max(a, q.x0)) / (b - a))
         t = T.iloc[tracked.get((r.frame, r.alliance), [])]
@@ -364,18 +375,26 @@ def partner_numbers(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.n
             uv, front = project(c, np.c_[t.x_m, t.y_m, np.full(len(t), 0.10)])
             u = uv[:, 0] + (c.get("rect") or VIEWS[r.view])[0]
             far = np.hypot(*(t[["x_m", "y_m"]].to_numpy(float) - views.camera_xy(c)).T)
-            h = c["K"][0][0] * SV.ROBOT_W_M / np.maximum(far, 0.5) / 2
-            for u_, h_, ok in zip(u, h, front):
+            half = c["K"][0][0] * SV.ROBOT_W_M / np.maximum(far, 0.5) / 2
+            for u_, h_, ok in zip(u, half, front):
                 if ok:
                     cover = max(cover, (min(b, u_ + h_) - max(a, u_ - h_)) / (b - a))
-        out[n] = int(cover >= PARTNER_COVER)
+        if cover >= PARTNER_COVER:
+            out[n] = "partner"
+    good = (sc["assign"] == "ok").to_numpy() & (sc.margin >= CHECK_MARGIN).to_numpy() & (out == "")
+    fr, pred, slot = sc.frame.to_numpy(int), sc.pred.to_numpy(int), sc.slot.to_numpy(object)
+    against = good & (sc.slot_team.to_numpy(int) > 0) & (pred != sc.slot_team.to_numpy(int))
+    for n in np.flatnonzero(against):
+        near = good & (slot == slot[n]) & (pred == pred[n]) & (np.abs(fr - fr[n]) <= LONE_FRAMES) & (fr != fr[n])
+        if not near.any():
+            out[n] = "lone"
     return out
 
 
 def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
     A = A[(A.margin >= margin) & (A["assign"] == "ok")]
-    if "partner" in A:
-        A = A[A.partner != 1]
+    if "left_out" in A:
+        A = A[A.left_out == ""]
     tr = tr[tr.status == "detected"].set_index(["frame", "slot"])
     out = []
     for r in A.itertuples():
@@ -479,8 +498,9 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
         crop, sc = sc.index.to_numpy(), sc.reset_index(drop=True)
         sc = assign(sc, pose, tr)
         if any(p.get("rect") for p in pose.values()):   # cmp2026's side views
-            sc["partner"] = partner_numbers(sc, crop, d, S, items, teams, pose, tr)
-            meta["left_out_partner_number"] = int(((sc.partner == 1) & (sc.margin >= float(s["end_margin"]))).sum())
+            sc["left_out"] = side_checks(sc, crop, d, S, items, teams, pose, tr)
+            gone = sc.left_out[sc.margin >= float(s["end_margin"])]
+            meta["left_out"] = {k: int((gone == k).sum()) for k in ("partner", "graphic", "lone")}
         sc["match"] = match_id
         sc.to_csv(wd / "end_scored.csv.gz", index=False)
         n_ok = int((sc["assign"] == "ok").sum())

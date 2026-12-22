@@ -199,6 +199,7 @@ SIDE_VIEW_ROWS = (704, 1080)    # cmp2026: the rows that hold the two side views
 # 510-1409 and rows 982-1056, Half Moon Bay and Central Valley 623-1297 and 1012-1064, Pinnacles 398-1521 and 1012-1064.
 # side_views_banner measures it; this box covers all of them and is used when it cannot be measured.
 SIDE_VIEW_BANNER = (394, 978, 1526, 1068)
+SIDE_VIEW_MARK = (1680, 1010, 1855, 1070)    # the sponsor's mark over the red side view, half transparent, the same everywhere
 BANNER_ROWS, BANNER_DARK, BANNER_PAD = (970, 1080), 60, 4
 
 

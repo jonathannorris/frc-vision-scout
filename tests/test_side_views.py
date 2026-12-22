@@ -247,24 +247,73 @@ def test_view_pass_gives_the_tracker_robots_only(monkeypatch, tmp_path):
     assert V.event_cameras("m", "cmp2026") == {} and V.event_camera_pool("m", "cmp2026") == {}
 
 
-def test_a_partners_number_in_the_crop_does_not_count():
+def _read_setup():
     from frc_vision_scout import identity as I
-    from frc_vision_scout.identity_endview import end_reads, partner_numbers
 
-    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
-    left, right = sorted((n for n in I._WINDOW_XW if I._WINDOW_XW[n][1] < 0.6), key=lambda n: I._WINDOW_XW[n][0])[:: len([n for n in I._WINDOW_XW if I._WINDOW_XW[n][1] < 0.6]) - 1]
+    half = sorted((n for n in I._WINDOW_XW if I._WINDOW_XW[n][1] < 0.6), key=lambda n: I._WINDOW_XW[n][0])
+    return {"red": [1, 2, 3], "blue": [4, 5, 6]}, half[0], half[-1]
+
+
+def _side_crops(frames, x0=400.0, **over):
+    row = dict(view="blue", alliance="blue", conf=0.8, x0=x0, x1=x0 + 140, y0=940.0, y1=1040.0, bx=x0 + 70, by=1010.0)
+    return pd.DataFrame([dict(row, frame=f, **over) for f in frames])
+
+
+def _far_tracks(frames, team=5):
+    return pd.DataFrame([dict(frame=f, slot="B1", team=team, alliance="blue", x_m=3.0, y_m=3.0, status="detected", u_px=0.0,
+                              v_px=0.0, det_conf=0.9, x0=0.0, y0=0.0, x1=1.0, y1=1.0) for f in frames])
+
+
+def test_a_partners_number_in_the_crop_does_not_count():
+    from frc_vision_scout.identity_endview import end_reads, side_checks
+
+    teams, left, right = _read_setup()
     c = {**_camera(*BLUE), "f0": 0, "f1": 100}
-    row = dict(view="blue", alliance="blue", conf=0.8, y0=940.0, y1=1040.0, bx=0.0, by=1010.0)
-    d = pd.DataFrame([dict(frame=f, x0=400.0, x1=540.0, **row) for f in (0, 10, 20)]            # the robot that is read
-                     + [dict(frame=f, x0=250.0, x1=440.0, **row) for f in (0, 10)])              # a partner over its left side
-    S = np.zeros((6, 6))
+    me, partner = _side_crops((0, 10, 20)), _side_crops((0, 10), x0=290.0)                       # over my left side, two frames
+    d = pd.concat([me, partner], ignore_index=True)
     items = [(0, left), (0, right), (1, left), (1, right), (2, left), (2, right)]
-    S[0, 3] = S[3, 3] = S[4, 3] = 20.0                       # best window: left, right, left
-    sc = d.iloc[:3].assign(pred=4, margin=12.0, slot="B1").reset_index(drop=True)
-    sc["assign"] = "ok"
-    tr = pd.DataFrame([dict(frame=f, slot="B1", team=5, alliance="blue", x_m=3.0, y_m=3.0, status="detected", u_px=0.0, v_px=0.0,
-                            det_conf=0.9, x0=0.0, y0=0.0, x1=1.0, y1=1.0) for f in (0, 10, 20)])
-    p = partner_numbers(sc, np.arange(3), d, S, items, teams, {"blue": c}, tr)
-    assert p.tolist() == [1, 0, 0]                           # number under the partner; beside it; no partner
-    assert [r["frame"] for r in end_reads(sc.assign(partner=p), tr, 10.0)] == [10, 20]
-    assert len(end_reads(sc, tr, 10.0)) == 3                 # the split layout has no such column: unchanged
+    S = np.zeros((6, 6))
+    S[0, 3] = S[3, 3] = S[4, 3] = 20.0                        # best window: left, right, left
+    sc = me.assign(pred=4, margin=12.0, slot="B1", slot_team=4, assign="ok")
+    tr = _far_tracks((0, 10, 20), team=4)
+    why = side_checks(sc, np.arange(3), d, S, items, teams, {"blue": c}, tr)
+    assert why.tolist() == ["partner", "", ""]                # under the partner; beside it; no partner there
+    assert [r["frame"] for r in end_reads(sc.assign(left_out=why), tr, 10.0)] == [10, 20]
+    assert len(end_reads(sc, tr, 10.0)) == 3                  # the split layout has no such column: unchanged
+
+
+def test_a_lone_read_against_the_name_or_one_under_the_mark_does_not_count():
+    from frc_vision_scout.identity_endview import side_checks
+
+    teams, left, right = _read_setup()
+    c = {**_camera(*BLUE), "f0": 0, "f1": 900}
+    fr = (0, 200, 230, 500)
+    d = _side_crops(fr)
+    items = [(k, w) for k in range(4) for w in (left, right)]
+    S = np.zeros((8, 6))
+    sc = d.assign(pred=[4, 4, 4, 5], margin=12.0, slot="B1", slot_team=5, assign="ok")
+    why = side_checks(sc, np.arange(4), d, S, items, teams, {"blue": c}, _far_tracks(fr))
+    assert why.tolist() == ["lone", "", "", ""]               # 4 on robot 5: alone; twice within 2 s; its own number
+    x0, y0, x1, y1 = L.SIDE_VIEW_MARK
+    d = _side_crops((0,), x0=float(x0) - 10)
+    sc = d.assign(pred=5, margin=12.0, slot="B1", slot_team=5, assign="ok")
+    assert side_checks(sc, np.arange(1), d, S[:2], items[:2], teams, {"blue": c}, _far_tracks((0,))).tolist() == ["graphic"]
+
+
+def test_only_a_sideways_error_refuses_a_camera_from_three_tags():
+    from frc_vision_scout.identity_endview import project
+    from frc_vision_scout.view_tags import settle
+
+    c = {**_camera(*BLUE), "f0": 0, "f1": 900, "method": "known_lens"}
+    at, cam = np.array([2.6, 5.0]), np.array(BLUE[1][:2])
+    ray = (at - cam) / np.hypot(*(at - cam))
+    uv = np.repeat(project(c, np.array([[*at, 0.10]]))[0], 100, axis=0)
+    pts = {"blue": (np.arange(100), uv)}
+
+    def run(off, method="known_lens", seen=100):
+        return settle({"blue": {**c, "method": method}}, pts, {f: (at + off)[None] if f < seen else np.array([[9.0, 1.0]]) for f in range(100)}, 60)["blue"]["ok"]
+
+    side = np.array([-ray[1], ray[0]])
+    assert run(1.2 * ray) and not run(0.6 * side)            # depth does not count, sideways does
+    assert run(0.1 * side, seen=30)                          # robots only this view sees do not count against it
+    assert not run(1.2 * ray, "two_tags") and not run(0.1 * side, "tolerant", seen=30)   # the weaker cameras: old limits
