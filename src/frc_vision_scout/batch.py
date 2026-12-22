@@ -966,6 +966,9 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
             from . import dashboard_export as D
             from . import tba as TBA
 
+            from . import headings as H
+
+            H.run_extra(m)   # FRC_HEADINGS=1: robot headings (nothing when off)
             client = TBA.Client(key_file=None, offline=True)   # cache only: never reads .tba_key, no requests
             ev = D.fetch_tba([m], client)
             r = D.export_match(m, retries=3, wait=5.0, tba_events=ev, yt=D.YouTubeTitles(offline=True))

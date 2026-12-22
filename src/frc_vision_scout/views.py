@@ -708,9 +708,10 @@ def fill_status(view_k: np.ndarray, field_k: np.ndarray, n: int) -> np.ndarray:
 
 
 # ------------------------------------------------------------------------------------------------ standalone pass
-def run(match_id: str, det=None) -> dict | None:
+def run(match_id: str, det=None, looker=None) -> dict | None:
     """The view pass alone, for a match whose detections.csv already exists (its own decode of the match period; with
-    FRC_ALLIANCE_VIEWS=1 detect.run does this in its decode instead). None when the layout has no views."""
+    FRC_ALLIANCE_VIEWS=1 detect.run does this in its decode instead). None when the layout has no views.
+    With FRC_HEADINGS=1 (looker: headings.Looker) the robots are also looked at for their headings, in this decode."""
     import time
 
     from .config import out_dir
@@ -728,12 +729,28 @@ def run(match_id: str, det=None) -> dict | None:
     det = det or YoloRobotDetector(weights_for(match_id))
     lo, hi = window(a, b)
     vp = ViewPass(det, lay, (lo, hi), (a, b), det.default_batch())
+    tap = _headings(match_id, lambda H: H.Tap(match_id, lay, looker)) if looker is not None else None
     for i, fr in iter_frames(match_id, start=lo, stop=hi + 1):
         vp.add(i, fr)
+        if tap is not None and _headings(match_id, lambda H: tap.add(i, fr, vp) or True) is None:
+            tap = None      # it failed and said so: the view pass goes on without it
     out = vp.finish(out_dir(match_id))
+    if tap is not None:
+        _headings(match_id, lambda H: tap.finish(vp))
     out["seconds"] = round(time.time() - t0, 1)
     print(f"{match_id}: alliance views {out}", flush=True)
     return out
+
+
+def _headings(match_id: str, fn):
+    """an optional extra (headings.py) must not stop the view pass"""
+    from . import headings as H
+
+    try:
+        return fn(H)
+    except Exception as e:  # noqa: BLE001
+        print(f"{match_id}: headings: skipped ({type(e).__name__}: {e})", flush=True)
+        return None
 
 
 def main():
@@ -742,17 +759,21 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--match", required=True, help="match id, or several separated by commas (one detector)")
     a = ap.parse_args()
+    from . import headings as H
     from .detect import YoloRobotDetector, weights_for
 
+    looker = H.Looker() if H.enabled() else None      # FRC_HEADINGS=1; missing weights stop here
     dets: dict = {}   # one detector per weights file (the Championship layout has its own)
     for m in [x for x in a.match.split(",") if x]:
         if match_views(m) is None:
             print(f"{m}: no alliance views in this layout", flush=True)
+            if looker is not None:
+                _headings(m, lambda H: H.look(m, looker))       # its own decode: there is no other
             continue
         w = weights_for(m)
         if w not in dets:
             dets[w] = YoloRobotDetector(w)
-        run(m, dets[w])
+        run(m, dets[w], looker)
 
 
 if __name__ == "__main__":
