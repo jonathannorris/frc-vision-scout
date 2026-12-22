@@ -69,7 +69,7 @@ def _camera(view, at, look):
             "tvec": (-R @ np.array(at, float)).tolist(), "rect": list(SV.RECTS[view])}
 
 
-BLUE = ("blue", (0.7, -0.2, 0.57), (4.6, 3.6, 1.0))      # as the cameras stand at Half Moon Bay
+BLUE = ("blue", (0.7, -0.2, 0.57), (4.6, 3.6, -0.1))     # as the cameras stand at Half Moon Bay
 HUB = (18, 25, 26, 27)
 
 
@@ -98,7 +98,7 @@ def test_a_misread_tag_is_left_out_and_nonsense_is_refused():
 
 def _moving():
     """Tag reads of a match whose blue camera turns at frame 1000 and is out of sight of tags for a while."""
-    a, b = _camera(*BLUE), _camera("blue", BLUE[1], (4.6, 3.2, 1.0))
+    a, b = _camera(*BLUE), _camera("blue", BLUE[1], (4.6, 3.2, -0.1))
     r = [(f, _tags(a, noise=0.2, seed=f)) for f in range(0, 1000, 45)] + [(1010, {})]
     return a, b, r + [(f, _tags(b, noise=0.2, seed=f)) for f in range(1100, 2000, 45)]
 
@@ -162,11 +162,11 @@ def _stage_setup(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "FPS", 30.0)
     (tmp_path / "m").mkdir()
     (tmp_path / "m" / "match.json").write_text(json.dumps({"broadcast": CMP.as_dict()}))
-    a, b = {**_camera(*BLUE)}, {**_camera("blue", BLUE[1], (4.6, 3.2, 1.0))}
+    a, b = {**_camera(*BLUE)}, {**_camera("blue", BLUE[1], (4.6, 3.2, -0.1))}
     from frc_vision_scout.identity_endview import project
 
     at = lambda f: a if f < 600 else b                                                       # noqa: E731
-    robot = (1.8, 3.6)                                                                       # left of the banner
+    robot = (1.5, 4.5)                                                                       # left of the banner
 
     def frame(f):
         fr = np.random.default_rng(1).integers(60, 255, (1080, 1920, 3), np.uint8)
