@@ -38,8 +38,25 @@ It goes on by itself when the reason is gone. A pause costs at most the stage th
 5. **staged:** finished matches appear in `staged/<event>/<match>/`. Nothing is installed or published.
 6. **pack:** the event's working folders become `packs/<event>.tar.gz` after `tar` has compared every file.
 
+### A new venue
+
+Do its camera fits beforehand, outside the queue, so somebody can look at them:
+1. `batch prepare`, then `batch run --identity --until calibration --max-auto-calibrations 90` in a data folder of its own (CPU).
+2. Look at the overlay of the event's first fit. If only a tag or two could be read the fit can be badly wrong (2026nccab:
+   camera 18 m up); write the tags' pixel centres to `out/<match>/landmark_picks.json` and fit again.
+3. `batch approve-calibration <match> --by "who looked"`. Every other match then keeps that camera position and only aims and zooms.
+4. In `queue.json`: `"seed_from": "<that out folder>", "seed_until": "calibration"`. The queue detects the robots itself and leaves
+   out a match whose fit puts them where robots cannot be.
+
 To add an event, append it to `events` in `queue.json` and restart the unit. Its videos must be in the NAS video tree and in
 `manifest_all.csv`; its TBA files in `code/data/tba`. The queue downloads nothing.
+
+## When something ends early
+
+- The stage that was cut off is run again; finished ones are kept. A stop or a pause is never counted as a failed try.
+- A GPU hold that runs out of time goes on in the next one. If not one stage finished in a whole hold, the queue halts.
+- A match that fails twice in the same phase is left out and listed in `ctl status` (`state.json`, `left_out`).
+- If the daemon is killed, `... season_queue --root <root> unlock` gives back its GPU lock (never someone else's). The unit does this itself.
 
 ## Settings worth knowing
 
