@@ -13,7 +13,8 @@
   reads   identify, then track_noreads + match (GPU)
   final   match_decide .. trim (CPU), in schedule order: a match's photo library is the matches before it
   staged  meta.json + frames.json copied to <root>/staged/<event>/<match>/ when the match is complete
-  pack    with "pack": true for the event, its working folders become one checked packs/<event>.tar.gz
+  pack    with "pack": true for the event, its working folders become one checked packs/<event>.tar.gz ("keep_folders": true
+          leaves the folders too); with `packs_to` set, a compared copy goes there
 
 Giving way. Every step is a child process group. The daemon looks every POLL_S seconds and stops the group (SIGTERM,
 then SIGKILL after GRACE_S) as soon as a game runs, <root>/PAUSE exists or another job holds the GPU lock; the step is
@@ -58,7 +59,7 @@ SEED_STAGES = ("precheck", "overlay", "calibration", "detect")
 SEED_FILES = ("match.json", "overlay.csv", "overlay_summary.json", "detections.csv", "calibration.json")
 SEED_OPTIONAL = ("calibration_batch.json", "calibration_robot_check.json", "calibration_reuse_check.json",
                  "calibration_overlay.png", "calibration_topdown.png", "landmarks.json", "reference_field.png",
-                 "reference_prematch.png", "field_diagram.png")
+                 "reference_prematch.png", "field_diagram.png", "landmark_picks.json")
 FINAL_STAGES = ("match_decide", "track", "shots", "fuel", "figures", "export", "trim")
 DONE = ("ok", "adopted", "skipped")
 DEFAULTS = {
@@ -235,7 +236,7 @@ class Queue:
         self.out, self.work, self.dash = (self.data / x for x in ("out", "work", "dash"))
         self.lock = GpuLock(Path(self.cfg["lock"]), self.root)
         self.state = read_json(self.root / "state.json") or {}
-        for k, v in (("tries", {}), ("left_out", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}),
+        for k, v in (("tries", {}), ("left_out", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}),
                      ("yields", [])):
             self.state.setdefault(k, v)
         self.child: subprocess.Popen | None = None
@@ -804,12 +805,61 @@ class Queue:
                     os.replace(tmp, p)
                     self.state["packed"][e] = now()
                     self.save()
-                for d in dirs:
-                    shutil.rmtree(self.data / d, ignore_errors=True)
+                if not ev.get("keep_folders"):
+                    for d in dirs:
+                        shutil.rmtree(self.data / d, ignore_errors=True)
                 self.log(f"{e}: packed, {p.stat().st_size / 2 ** 30:.2f} GB")
                 return
             except Yield:
                 continue
+
+    def send_packs(self) -> None:
+        """Copies of the packs in cfg packs_to (the NAS): a new file there is compared byte for byte before it gets its name.
+        Never overwrites one. What fails is tried again after the next event and at the next start."""
+        to = self.cfg.get("packs_to")
+        for e in list(self.state["packed"]) if to else []:
+            p, dst = self.root / "packs" / f"{e}.tar.gz", Path(to) / f"{e}.tar.gz"
+            if e in self.state["packs_sent"] or not p.exists():
+                continue
+            self.wait_clear()
+            tmp = f"{dst}.part"
+            try:
+                code, _ = self.step(f"copy pack {e}", ["sh", "-c", 'mkdir -p "$(dirname "$3")" && [ ! -e "$3" ] && '
+                                                       'cp -- "$1" "$2" && cmp -- "$1" "$2" && mv -n -- "$2" "$3"',
+                                                       "sh", str(p), tmp, str(dst)], False, 3600)
+            except Yield:
+                code = "gave way"
+            if code == 0:
+                self.state["packs_sent"][e] = now()
+                self.save()
+                self.log(f"{e}: pack copied and compared")
+            else:
+                self.log(f"{e}: pack not copied ({code}); tried again later")
+
+    def page(self, stopped: str | None = None) -> None:
+        """The owner's progress page (season_page.py). Nothing here may stop the queue."""
+        try:
+            from . import season_page as SP
+
+            pg = read_json(self.root / "queue_page.json")
+            if not pg or not pg.get("path"):
+                return
+            ev = [{"key": e["event"], "total": len(ms), "done": sum(self.staged(m) for m in ms),
+                   "set_aside": [m for m in ms if self.left_out(m) and not self.staged(m)],
+                   "finished": e["event"] in self.state["events_done"]}
+                  for e in self.cfg["events"] for ms in [self.matches(e)]]
+            waiting = max(0, sum(not e["finished"] for e in ev) - 1)
+            now_, later, moved = SP.lists(pg, {e["key"] for e in ev}, waiting, self.state.get("page_moved") or [])
+            if moved != (self.state.get("page_moved") or []):
+                self.save(page_moved=moved)
+                self.log(f"progress page: to download now: {', '.join(d['key'] for d in now_)}")
+            tmp = self.root / "QUEUE.md"
+            tmp.write_text(SP.render(ev, pg, now_, later, stopped))
+            why = SP.put(tmp, pg["path"])
+            if why:
+                self.log(f"progress page not written: {why}")
+        except Exception as e:                        # noqa: BLE001
+            self.log(f"progress page not written: {type(e).__name__}: {e}")
 
     def run_event(self, ev: dict) -> None:
         e = ev["event"]
@@ -828,6 +878,7 @@ class Queue:
         for i in range(0, len(ms), n):                # the CPU half of a group fills the pause after its GPU hold
             self.reads(ms[i:i + n])
             self.final(ms[i:i + n])
+            self.page()
         if ev.get("pack"):
             self.pack(ev)
         d = [m for m in ms if self.staged(m)]
@@ -835,6 +886,8 @@ class Queue:
                                         "left_out": {m: self.state["left_out"][m] for m in ms if self.left_out(m)}}
         self.save()
         self.log(f"{e}: finished, {len(d)} of {len(ms)} matches")
+        self.page()
+        self.send_packs()
 
     # ----------------------------------------------------------------- the daemon
     def run(self) -> int:
@@ -860,8 +913,10 @@ class Queue:
         self.log(f"daemon started, pid {os.getpid()}")
         self.recover()
         self.save(pid=os.getpid(), running=True, stopped_why=None)
-        why, code = "ended", 0
+        self.page()
+        why, code, bad = "ended", 0, None
         try:
+            self.send_packs()
             for ev in self.cfg["events"]:
                 if ev["event"] not in self.state["events_done"]:
                     self.run_event(ev)
@@ -870,9 +925,11 @@ class Queue:
             why = "stopped on request"
         except Halt as e:
             why = f"HALTED, GPU fault: {e}"
+            bad = "The queue has stopped because of a graphics card problem on the PC. Claude needs to look at it."
             write_json(self.root / "HALTED", {"at": now(), "why": str(e)})
         except Exception as e:                        # noqa: BLE001 - say why in the status, then let systemd retry
             why, code = f"error: {type(e).__name__}: {e}", 1
+            bad = "The queue has stopped with an error. Claude needs to look at it."
             raise
         finally:
             if self.child is not None:
@@ -880,6 +937,8 @@ class Queue:
             self.lock.give()
             self.save(running=False, stopped_why=why, step=None, pid=None)
             self.log(f"daemon ended: {why}")
+            if bad:
+                self.page(bad)
         return code
 
     def alive(self) -> bool:

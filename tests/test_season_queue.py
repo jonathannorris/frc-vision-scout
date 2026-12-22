@@ -11,6 +11,7 @@ import sys
 import time
 from pathlib import Path
 
+from frc_vision_scout import season_page as SP
 from frc_vision_scout import season_queue as SQ
 
 SRC = Path(__file__).resolve().parents[1] / "src"
@@ -279,6 +280,94 @@ def test_a_hold_without_any_progress_halts(tmp_path):
     root = setup(tmp_path, env={"FAKE_S": 5}, hold_max_s=0.6)
     assert start(root).wait(60) == 0
     assert (root / "HALTED").exists() and not (tmp_path / "gpu-lock").exists() and not did(root)
+
+
+def test_progress_page_text(tmp_path):
+    from datetime import datetime
+
+    ev = [{"key": f"e{i}", "total": 10, "done": 0, "set_aside": [], "finished": False} for i in range(6)]
+    ev[0].update(done=10, finished=True)
+    ev[1].update(done=4, set_aside=["e1_qm46", "e1_sf6m1"])
+    d = {k: dict(key=k, name=n, matches=71, with_video=70) for k, n in (("e4", "Queued"), ("x1", "First"), ("x2", "Second"), ("x3", "Third"))}
+    pg = {"names": {"e0": "Zero", "e1": "One"}, "site": {"e0": "older"}, "waiting": {"e3": "cameras being set up"},
+          "download_now": [d["e4"], d["x1"]], "later": [d["x1"], d["x2"], d["x3"]], "notes": ["A note."]}
+    q = {e["key"] for e in ev}
+    n, l, mv = SP.lists(pg, q, 4, [])
+    assert ([x["key"] for x in n], [x["key"] for x in l], mv) == (["x1"], ["x2", "x3"], [])     # queued ones and doubles gone
+    t = SP.render(ev, pg, n, l, at=datetime(2026, 12, 21, 0, 5))
+    assert "Last updated: 21 December 2026, 12:05 AM" in t
+    now_, later = t.split("## Later")[0], t.split("## Later")[1].split("## Progress")[0]
+    assert "\n- `x1` | First | 71 matches, 70 with a video | https://www.thebluealliance.com/event/x1\n" in now_
+    assert "`x2`" in later and "`x1`" not in later and "`e4`" not in now_ + later
+    assert "| Zero | `e0` | 10 of 10 | Finished, being checked | Older version |" in t
+    assert "| One | `e1` | 4 of 10 | Running now | No |" in t and "| e2 | `e2` | 0 of 10 | Next | No |" in t
+    assert "| Waiting, cameras being set up | No |" in t and "- A note." in t
+    assert "- One: qualification 46, semifinal 6 could not be processed and are set aside." in t
+    assert "New tracker" not in t                                 # only what queue_page.json says is published
+    assert t.index("## How a finished download") < t.index("## Deleting videos")
+    n, l, mv = SP.lists(pg, q, 3, [])                             # three waiting and one being downloaded: enough
+    assert [x["key"] for x in n] == ["x1"] and not mv
+    n, l, mv = SP.lists(pg, q, 2, [])
+    assert [x["key"] for x in n] == ["x1", "x2"] and mv == ["x2"]
+    n, l, mv = SP.lists(pg, q, 9, mv)                             # more were queued since: it stays
+    assert [x["key"] for x in n] == ["x1", "x2"] and [x["key"] for x in l] == ["x3"]
+    n, l, mv = SP.lists(pg, q | {"x1", "x2"}, 9, mv)              # gone once in the queue; "None" when empty
+    assert not n and "to download.\n\nNone\n" in SP.render(ev, pg, n, l)
+    t = SP.render(ev, {**pg, "site": {"e0": "new"}}, n, l, "It has stopped.")
+    assert "**It has stopped.**" in t and "| Finished | New tracker |" in t and "| Stopped | No |" in t
+
+
+def test_progress_page_is_kept_up_to_date(tmp_path):
+    nas = tmp_path / "nas"
+    nas.mkdir()
+    (nas / "other.txt").write_text("mine")
+    root = setup(tmp_path, env={"FAKE_S": 0.2})
+    (root / "queue_page.json").write_text(json.dumps({"path": str(nas / "QUEUE.md"), "names": {"2026test": "Test"}}))
+    p = start(root)
+    until(lambda: "| Test | `2026test` | 2 of 4 | Running now | No |" in
+          ((nas / "QUEUE.md").read_text() if (nas / "QUEUE.md").exists() else ""), 60)
+    assert p.wait(60) == 0
+    t = (nas / "QUEUE.md").read_text()
+    assert "| 4 of 4 | Finished, being checked | No |" in t
+    assert str(tmp_path) not in t and sorted(x.name for x in nas.iterdir()) == ["QUEUE.md", "other.txt"]
+    assert (nas / "other.txt").read_text() == "mine"
+
+
+def test_packs_are_copied_and_compared(tmp_path):
+    to = tmp_path / "nas" / "packs"
+    root = setup(tmp_path, pack=True, packs_to=str(to))
+    c = json.loads((root / "queue.json").read_text())
+    c["events"][0]["keep_folders"] = True
+    (root / "queue.json").write_text(json.dumps(c))
+    assert start(root).wait(60) == 0
+    assert (to / "2026test.tar.gz").read_bytes() == (root / "packs/2026test.tar.gz").read_bytes()
+    assert [x.name for x in to.iterdir()] == ["2026test.tar.gz"] and (root / "data/out" / MS[0]).exists()
+    s = json.loads((root / "state.json").read_text())             # one that is there already is never overwritten
+    s["packs_sent"] = {}
+    (root / "state.json").write_text(json.dumps(s))
+    (to / "2026test.tar.gz").write_text("older")
+    assert start(root).wait(60) == 0 and (to / "2026test.tar.gz").read_text() == "older"
+    assert "pack not copied" in (root / "logs/queue.log").read_text()
+
+
+def test_progress_page_failure_does_not_stop_the_queue(tmp_path):
+    root = setup(tmp_path)
+    (root / "queue_page.json").write_text(json.dumps({"path": str(tmp_path / "gone" / "QUEUE.md")}))
+    assert start(root).wait(60) == 0
+    check_whole(root, tmp_path)
+    assert "progress page not written: copy failed" in (root / "logs/queue.log").read_text()
+    t0 = time.time()                                              # a target that never answers
+    os.mkfifo(tmp_path / "hang")
+    assert SP.put(root / "QUEUE.md", str(tmp_path / "hang"), 0.5)
+    assert time.time() - t0 < 3
+
+
+def test_progress_page_says_when_the_queue_stopped(tmp_path):
+    root = setup(tmp_path, env={"FAKE_FAIL": MS[1] + ":identify", "FAKE_ERR": "HIP error: secret detail"})
+    (root / "queue_page.json").write_text(json.dumps({"path": str(tmp_path / "QUEUE.md")}))
+    start(root).wait(60)
+    t = (tmp_path / "QUEUE.md").read_text()
+    assert "graphics card problem" in t and "| Stopped |" in t and "secret" not in t
 
 
 def test_gpu_error_halts(tmp_path):
