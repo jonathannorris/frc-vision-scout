@@ -68,14 +68,6 @@ _SPLIT = dict(views={"red": (0, 540, 956, 1080), "blue": (964, 540, 1920, 1080)}
                      (290, 955, 362, 1022), (1558, 955, 1632, 1022)])
 
 
-def _cmp_masks() -> list[tuple[int, int, int, int]]:
-    # the division banner and a sponsor mark, plus every small-bar element layout.normalise pastes into its
-    # canonical place (rows ~960-1063, which are view rows in this layout)
-    from .layout import CANON
-
-    return [(505, 980, 1415, 1060), (1660, 1010, 1870, 1070)] + [tuple(r) for r in CANON.values()]
-
-
 PRE_FRAMES = 300   # owner's rule (18 Dec): evidence from the match plus about 10 s before autonomous, nothing after
 
 
@@ -97,13 +89,13 @@ def enabled() -> bool:
 def layout_views(spec) -> dict | None:
     """The views of a broadcast layout (layout.Spec): {"name", "views", "band", "pad", "masks"}, or None when the
     layout has none or is not one of the two known ones."""
-    from .layout import COMPOSITES, STANDARD
+    from .layout import COMPOSITES, SIDE_VIEW_BANNER, STANDARD
 
     if spec == STANDARD:
         return {"name": "split", **_SPLIT}
     if spec == COMPOSITES["cmp2026"]:
         return {"name": "cmp2026", "views": {"blue": (0, 752, 935, 1080), "red": (990, 752, 1920, 1080)},
-                "band": (704, 1080), "pad": 384, "masks": _cmp_masks()}
+                "band": (704, 1080), "pad": 384, "masks": [SIDE_VIEW_BANNER]}
     return None
 
 

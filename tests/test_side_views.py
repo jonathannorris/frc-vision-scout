@@ -27,3 +27,25 @@ def test_other_layouts_do_not_change():
     specs += [L.Spec(field_y0=y, bar=b, bar_swap=s, end_views=y == 0) for y in (0, 250) for b in L.BAR_STYLES for s in (False, True)]
     for s in specs:
         assert np.array_equal(L.normalise(f, s), L.normalise(f, s, side_views=True)), s
+
+
+def _with_banner(box, n=12):
+    """Noisy frames with stone between the views and a dark text box drawn over them."""
+    x0, y0, x1, y1 = box
+    out = []
+    for k in range(n):
+        f = np.random.default_rng(k).integers(60, 255, (1080, 1920, 3), np.uint8)
+        f[y0:y1, x0:x1] = 18
+        f[y0 + 12:y1 - 12, x0 + 40:x0 + 200] = 240      # text
+        out.append(f)
+    return out
+
+
+def test_banner_is_measured_in_each_match():
+    for box in ((510, 982, 1410, 1057), (623, 1012, 1297, 1064), (398, 1012, 1521, 1064)):   # Houston, Central Valley, Pinnacles
+        got = L.side_views_banner(_with_banner(box))
+        assert np.abs(np.subtract(got, box)).max() <= 5, (box, got)
+        c = L.SIDE_VIEW_BANNER                          # used when nothing is found: covers every known one
+        assert c[0] <= box[0] and c[1] <= box[1] and c[2] >= box[2] and c[3] >= box[3]
+    assert L.side_views_banner([_noise()] * 8) is None and L.side_views_banner([]) is None
+    assert V.layout_views(CMP)["masks"] == [L.SIDE_VIEW_BANNER]      # and no mask for bar pieces that are not there any more

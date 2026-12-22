@@ -189,6 +189,38 @@ def _resize(img: np.ndarray, w: int, h: int) -> np.ndarray:
 
 
 SIDE_VIEW_ROWS = (704, 1080)    # cmp2026: the rows that hold the two side views (below the stone strip's top row)
+# the event's name is drawn over both side views, at every event in a box of its own size: Houston's divisions columns
+# 510-1409 and rows 982-1056, Half Moon Bay and Central Valley 623-1297 and 1012-1064, Pinnacles 398-1521 and 1012-1064.
+# side_views_banner measures it; this box covers all of them and is used when it cannot be measured.
+SIDE_VIEW_BANNER = (394, 978, 1526, 1068)
+BANNER_ROWS, BANNER_DARK, BANNER_PAD = (970, 1080), 60, 4
+
+
+def side_views_banner(frames) -> tuple[int, int, int, int] | None:
+    """The banner's box (x0, y0, x1, y1, BANNER_PAD px of margin) in raw cmp2026 frames spread over a match: the dark box
+    around the frame's middle column that is there in nearly all of them. frames: whole frames, or their rows
+    BANNER_ROWS. None when there is no such box."""
+    import cv2
+
+    a, b = BANNER_ROWS
+    g = np.array([cv2.cvtColor(f[a:b] if len(f) == 1080 else f, cv2.COLOR_BGR2GRAY) for f in frames])
+    if len(g) < 4:
+        return None
+    dark = np.percentile(g, 85, axis=0) < BANNER_DARK
+    rows = dark[:, 940:984].mean(1) > 0.9                    # the middle, between the two views, has no camera picture
+    k = np.nonzero(rows)[0]
+    if len(k) < 30:
+        return None
+    r0, r1 = int(k[0]), int(k[-1]) + 1
+    edge = np.r_[dark[r0 + 1:r0 + 4], dark[r1 - 4:r1 - 1]].all(0)   # its first and last rows carry no text
+    x0 = x1 = 960
+    while x0 > 0 and edge[x0 - 1]:
+        x0 -= 1
+    while x1 < edge.size and edge[x1]:
+        x1 += 1
+    if not 300 < x1 - x0 < 1600 or not 30 <= r1 - r0 <= 100:
+        return None
+    return max(0, x0 - BANNER_PAD), a + r0 - BANNER_PAD, min(1920, x1 + BANNER_PAD), min(1080, a + r1 + BANNER_PAD)
 
 
 def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.ndarray:
