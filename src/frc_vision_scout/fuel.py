@@ -97,6 +97,10 @@ Model (per alliance a; frames f; all launches are rows of launches.csv with targ
 Wasted hub launches: own_hub launches whose expected counting time (launch + median lag) falls when the hub
   cannot count (arrow off for longer than the measured post-arrow counting tail). Launches whose expected
   counting time is after the buzzer (the bar stops counting there) are reported separately ('after_buzzer').
+Launches from the alliance views (FRC_FUEL_FROM_VIEWS=1, off by default; fuel_views.py, experiment 103): for an
+  alliance whose own alliance camera was placed, e_j comes from the launch counter's view_launches.csv instead of
+  launches.csv (human throws still from launches.csv), and no robot gets more balls than the high of its launch count.
+  The rest of the model is the same. Rows gain launch_source, fuel_report.json gains launch_source and robot_launches.
 """
 from __future__ import annotations
 
@@ -114,6 +118,7 @@ from scipy.stats import gamma as gamma_dist
 
 from .config import DEFAULT_MATCH_ID, out_dir
 from . import config as cfg
+from . import fuel_views as FV
 from .units import ft
 
 SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
@@ -208,7 +213,9 @@ def load_inputs(match_id: str) -> Inputs:
 
     od = out_dir(match_id)
     fm = ST.frame_map(match_id)
-    tr = pd.read_csv(od / "tracks.csv", usecols=["frame", "t", "slot", "team", "alliance", "x_m", "y_m"])
+    use_views = FV.enabled()   # FRC_FUEL_FROM_VIEWS: the robots' launches from the alliance views (fuel_views.py)
+    tr = pd.read_csv(od / "tracks.csv", usecols=["frame", "t", "slot", "team", "alliance", "x_m", "y_m"] +
+                     (["status"] if use_views else []))
     ov = load_overlay(match_id).drop_duplicates("frame")
     summ = load_summary(match_id)
     ev = summ["events"]
@@ -277,6 +284,10 @@ def load_inputs(match_id: str) -> Inputs:
         L = L.reset_index(drop=True)
     hub = L[(L.target == "own_hub") & (L.unassigned_reason != "robots_disabled") &
             (L.launch_frame >= f0) & (L.launch_frame <= f1)].copy().reset_index(drop=True)
+    views = FV.read(match_id, fm, f0, f1) if use_views else None
+    caps = {}          # the most balls a robot can have scored: the high of its launch count (fuel_views.py)
+    if use_views and views["alliances"]:
+        hub, caps = FV.evidence_rows(hub, views, tr), FV.caps(views)
     sh = load_shooting(match_id)
     if not fm.empty:
         sh = fm.to_match_rows(sh, keep_unseen=True).reset_index(drop=True)
@@ -300,7 +311,7 @@ def load_inputs(match_id: str) -> Inputs:
         t = meta.loc[meta.slot == s, "team"].dropna()
         teams[s] = int(t.mode().iloc[0]) if len(t) else None
     return Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ), hub, L,
-                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm))
+                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps))
 
 
 def alliance_of(src: str) -> str:
@@ -330,7 +341,7 @@ def contributions(inp: Inputs, cfg: Config) -> pd.DataFrame:
         lf = int(r.launch_frame)
         coasted = r.launcher_status == "coasted"
         if r.slot:
-            rows.append((i, alliance_of(r.slot), r.slot, 1.0, lf, coasted, False))
+            rows.append((i, alliance_of(r.slot), r.slot, float(r.get("balls", 1.0)), lf, coasted, False))
             continue
         best = r.best_slot
         if not best or best.startswith("HUBX"):
@@ -617,6 +628,7 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
     med_lag = int(np.searchsorted(np.cumsum(K), 0.5))
     Kt = K * np.arange(NL)
     frac, unattr, balls, cum, betas, Wd, Wtd = {}, {}, {}, {}, {}, {}, {}
+    caps = inp.extra.get("caps", {})
     for al in ALLIANCES:
         S = sources(al)
         b = betas_for(inp, C, K, al, cfg.eff, med_lag)
@@ -638,12 +650,13 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
         ci = np.zeros(nS + 1, int)
         rows = []
         inc_int = np.zeros((nS + 1, inp.n), int)
+        cap = np.array([caps.get(s, np.inf) for s in S] + [np.inf])
         for i in np.flatnonzero(y > 0):
             p = np.r_[P[:, i], 0.0] if has[i] else np.r_[np.zeros(nS), 1.0]
             for _ in range(int(y[i])):
                 cf += p
-                cand = np.flatnonzero(p > 0)
-                j = int(cand[np.argmax((cf - ci)[cand])])
+                cand = np.flatnonzero((p > 0) & (ci < cap))
+                j = int(cand[np.argmax((cf - ci)[cand])]) if len(cand) else nS   # all at their limit: unattributed
                 ci[j] += 1
                 inc_int[j, i] += 1
                 lag = Wt[j, i] / W[j, i] if j < nS and W[j, i] > 0 else med_lag
@@ -899,6 +912,9 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
     bounds["total"] = (inp.f0, 10 ** 9)
     W = wasted_flags(inp, med_lag)
     Cest = contributions(inp, est.cfg)
+    views = inp.extra.get("views")
+    seen_als, caps = views["alliances"] if views else [], inp.extra.get("caps", {})
+    n_balls = lambda x: int(round(x.balls.sum())) if "balls" in x else len(x)   # a flight may stand for two balls
     rows, arows = [], []
     for al in ALLIANCES:
         Best = est.balls[al]
@@ -928,7 +944,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                 split = float(cc[cc.split].w.sum() / cc.w.sum()) if cc.w.sum() > 0 else 0.0
                 # published range (RANGE_METHOD): never narrower than the estimate, never above the alliance's balls
                 flo, fhi = rper[(src, pn)]
-                rlo, rhi = max(0, min(e, _floor(flo))), min(tot_al, max(e, _ceil(fhi)))
+                rlo, rhi = max(0, min(e, _floor(flo))), min(tot_al, max(e, _ceil(fhi)), caps.get(src, tot_al))
                 # the grade and its reason follow the published range (GRADE_METHOD); lo, hi (the spread over the
                 # named alternative assumptions) only say whether any assumption credits this robot at all
                 g, why = confidence(src, e, rlo, rhi, solo, inp.teams.get(partner, partner) if partner != "-" else "-",
@@ -941,15 +957,16 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                     alliance_counted=tot_al, share=round(e / tot_al, 3) if tot_al else 0.0,
                     share_low=round(rlo / tot_al, 3) if tot_al else 0.0,
                     share_high=round(rhi / tot_al, 3) if tot_al else 0.0,
-                    hub_launches_detected=int(len(L)),
+                    hub_launches_detected=n_balls(L),
                     hub_launches_shared=round(float(cc[cc.split].w.sum()), 1),
-                    wasted_hub_launches=int(L.wasted.sum()),
-                    after_buzzer_hub_launches=int(L.after_buzzer.sum()),
+                    wasted_hub_launches=n_balls(L[L.wasted]),
+                    after_buzzer_hub_launches=n_balls(L[L.after_buzzer]),
                     seconds_shooting=seconds_shooting(inp, src, a, b),
                     shot_alone_frac=round(solo, 2),
                     coasted_launcher_frac=round(coast, 2),
                     confidence=g, confidence_reason=why, range_method=RANGE_METHOD,
                     grade_method=GRADE_METHOD,
+                    **({"launch_source": "alliance_view" if al in seen_als else "field_camera"} if views else {}),
                     **{"_range_lo": flo, "_range_hi": fhi}, **{f"sc_{k}": v for k, v in vals.items()}))
             hp = {k: int(v[(v.alliance == al) & (v.src == "HP") & (v.period == pn)].balls.iloc[0]) for k, v in pp.items()}
             un = {k: int(v[(v.alliance == al) & (v.src == "unattributed") & (v.period == pn)].balls.iloc[0])
@@ -966,6 +983,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
 def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     est = results["est"]
     rb = rb if rb is not None else range_bounds(inp, est)
+    caps = inp.extra.get("caps", {})
     meta = inp.tracks_meta.copy()
     meta["fuel_est"] = 0
     meta["fuel_low"] = 0
@@ -984,6 +1002,8 @@ def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.Da
             lo = np.minimum(e, np.floor(np.cumsum(rb[al]["lo"][j]) + 1e-6).astype(int))
             hi = np.maximum(e, np.ceil(np.cumsum(rb[al]["hi"][j]) - 1e-6).astype(int))
             hi = np.minimum(hi, np.cumsum(inp.inc[al]))
+            if s in caps:
+                hi = np.minimum(hi, caps[s])
             out.append(pd.DataFrame(dict(frame=inp.frames, slot=s, fuel_est=e, fuel_low=lo, fuel_high=hi)))
         un = est.cum[al][len(S)]
         rob = est.cum[al][:3].sum(0)
@@ -1028,6 +1048,7 @@ def scouting_summary(inp: Inputs, rf: pd.DataFrame) -> pd.DataFrame:
     rs = pd.read_csv(out_dir(inp.match_id) / "robot_summary.csv").set_index("slot")
     rows = []
     tele = [p[0] for p in inp.periods if p[0].startswith("shift")]
+    caps = inp.extra.get("caps", {})
     for s in SLOTS:
         r = rs.loc[s]
         x = rf[rf.slot == s].set_index("period")
@@ -1036,7 +1057,8 @@ def scouting_summary(inp: Inputs, rf: pd.DataFrame) -> pd.DataFrame:
         te_e, te_lo, te_hi = int(te.fuel_est.sum()), int(te.fuel_low.sum()), int(te.fuel_high.sum())
         # the teleop range is the range of the teleop sum (not the sum of per-shift rounded lows and highs)
         te_lo = max(0, min(te_e, _floor(te["_range_lo"].sum())))
-        te_hi = min(int(te.alliance_counted.sum()), max(te_e, _ceil(te["_range_hi"].sum())))
+        te_hi = min(int(te.alliance_counted.sum()), max(te_e, _ceil(te["_range_hi"].sum())),
+                    caps.get(s, 10 ** 9))
         a = x.loc["auto"]
         notes = note_for(s, x, inp, r)
         rows.append(dict(
@@ -1158,7 +1180,9 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
     kparams, kinfo = fit_kernel(inp, C0)
     K = gamma_kernel(*kparams)
     med_lag = int(np.searchsorted(np.cumsum(K), 0.5))
-    checks = kernel_checks(inp, kparams, C0, kinfo["E_by_al"])
+    views = inp.extra.get("views")
+    checks = (kernel_checks(inp, kparams, C0, kinfo["E_by_al"]) if not (views and views["alliances"]) else
+              dict(note="not run: the counter of the alliance views stores no flight paths"))
     est = est or Config()
     cv = cross_validate_eff(inp, kparams, est)
     scen = scenario_set(est)
@@ -1234,6 +1258,10 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         calibration="thresholds are a judgement, set by looking at 209 robots of 35 real matches and one "
                     "simulated match (experiment 42); the grade says how wide the range is, not how likely the "
                     "estimate is to be right")
+    if views is not None:   # FRC_FUEL_FROM_VIEWS (fuel_views.py)
+        rep["launch_source"] = dict(method=FV.METHOD, alliances={
+            al: "alliance_view" if al in views["alliances"] else "field_camera" for al in ALLIANCES})
+        rep["robot_launches"] = FV.robot_launches(views, inp.all_launches, inp.periods, inp.teams)
     rep["bursts"] = bursts(inp, results["est"])
     # unattributed balls: how many and when
     ua = {}
