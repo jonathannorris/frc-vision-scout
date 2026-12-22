@@ -118,6 +118,27 @@ def test_large_bar_at_full_size_at_the_top(monkeypatch):
     assert batch.recognise_layout("2026nccab_qm1", [np.roll(f, 825, 0)] * 4, split_ok=False)[0] is None
 
 
+def test_full_size_bar_is_not_taken_for_the_half_height_one(monkeypatch):
+    """With a calibrated match of the event the window search runs, and the half-height bar shows on the full-size one."""
+    S = L.COMPOSITES["large_full_top"]
+    half = L.Spec(field_y0=255, bar="large_top", end_views=False)
+    monkeypatch.setattr(batch, "recognise_window_layout", lambda m, raw, split: (half, {"chosen": half.as_dict()}))
+
+    def frame(bar, whole):
+        f = np.zeros((1080, 1920, 3), np.uint8)
+        if whole:                                        # the real bar's coloured fields, rows 75-254
+            f[75:255, 606:846], f[75:255, 846:1072], f[75:255, 1072:1312] = (30, 30, 230), (255, 255, 255), (220, 100, 20)
+        else:
+            for k, c in {"timer_bg": (255, 255, 255), "red_bg": (30, 30, 230), "blue_bg": (220, 100, 20)}.items():
+                x0, y0, x1, y1 = L.SOURCE[bar][k]
+                f[y0:y1, x0:x1] = c
+        return f
+    full = frame("large_full_top", True)
+    assert O.bar_visible(L.normalise(full, half)) and O.bar_visible(L.normalise(full, S))      # both show: the trap
+    assert batch.recognise_layout("2026nccab_qm1", [full] * 3, split_ok=False)[0] == S
+    assert batch.recognise_layout("2026onosh_sf5m1", [frame("large_top", False)] * 3, split_ok=False)[0] == half
+
+
 def test_precheck_composite_needs_its_bar(monkeypatch):
     monkeypatch.setattr(batch, "event_roots", lambda ek: [])
     blank = [np.zeros((1080, 1920, 3), np.uint8)] * 3
