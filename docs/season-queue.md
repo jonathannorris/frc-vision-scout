@@ -73,6 +73,11 @@ camera are reused:
 - `FRC_VIEWS_CAMERA_POOL` is where a match without an own camera borrows one from; by default that is only this pass's matches.
 - The first pass's `out/` and `work/` folders must be packed and gone, else the queue stops with an error.
 
+### Holding events back
+
+`"hold": {"after": "2026capin", "hours": 3, "go": "GO"}` in `queue.json` keeps everything listed behind that entry waiting until the file
+`~/frc-season-queue/GO` exists or the hours have passed. Entries with `"ahead": true` get their alliance-view pass meanwhile.
+
 ### The progress page
 
 After each batch of matches the queue rewrites one file on the NAS, `QUEUE.md` in the video folder. **Another program reads its

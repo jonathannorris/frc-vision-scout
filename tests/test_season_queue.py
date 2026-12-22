@@ -391,6 +391,30 @@ def test_second_pass_over_some_matches(tmp_path):
     assert start(root).wait(60) == 0 and len(did(root)) == n
 
 
+def test_hold_before_an_event(tmp_path):
+    """Entries behind "after" wait for the go file or the hours; their alliance views may run meanwhile."""
+    root = setup(tmp_path, wait_poll_s=0.1)
+    c = json.loads((root / "queue.json").read_text())
+    first, second = {**c["events"][0], "matches": MS[:2]}, {**c["events"][0], "run": "second", "matches": MS[2:], "ahead": True, "ahead_gb": 0}
+    c.update(events=[first, second], hold={"after": "2026test", "hours": 100, "go": "GO"})
+    (root / "queue.json").write_text(json.dumps(c))
+    p = start(root)
+    until(lambda: (SQ.read_json(root / "state.json") or {}).get("ahead_done"), 60)
+    time.sleep(0.5)
+    d = [x.split()[:2] for x in did(root)]
+    assert [MS[2], "views"] in d and [MS[3], "views"] in d and [MS[2], "identify"] not in d
+    assert "waits for the go-ahead" in json.loads((root / "state.json").read_text())["paused_why"]
+    (root / "GO").write_text("")
+    assert p.wait(60) == 0 and (root / "staged/second" / MS[3] / "meta.json").exists()
+    assert [x.split()[0] for x in did(root) if " views" in x] == MS                  # not done twice
+    q = SQ.Queue(root)                                                             # the hours alone open it too
+    (root / "GO").unlink()
+    q.cfg["hold"]["hours"] = 0
+    assert q.gate(q.cfg["events"][1]) is None
+    q.cfg["hold"]["hours"] = 1
+    assert "h more" in q.gate(q.cfg["events"][1]) and q.gate(q.cfg["events"][0]) is None
+
+
 def test_event_waits_until_its_camera_fits_are_looked_at(tmp_path):
     root = setup(tmp_path)
     new = tmp_path / "new"

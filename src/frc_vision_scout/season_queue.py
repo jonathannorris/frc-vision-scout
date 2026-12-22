@@ -83,6 +83,7 @@ DEFAULTS = {
     "step_timeout_s": 3600,   # CPU steps; GPU steps are bounded by hold_max_s
     "max_tries": 2,           # a match failing this often in one phase is left out and listed
     "kernel_log": True,
+    "hold": None,             # {"after": <entry>, "hours": h, "go": <file in root>}: the entries behind it wait (see gate())
 }
 
 
@@ -242,7 +243,7 @@ class Queue:
         self.out, self.work, self.dash = (self.data / x for x in ("out", "work", "dash"))
         self.lock = GpuLock(Path(self.cfg["lock"]), self.root)
         self.state = read_json(self.root / "state.json") or {}
-        for k, v in (("tries", {}), ("left_out", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}), ("begun", {}),
+        for k, v in (("tries", {}), ("left_out", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}), ("begun", {}), ("ahead_done", {}),
                      ("yields", [])):
             self.state.setdefault(k, v)
         self.ev: dict = {}                            # the entry being run
@@ -899,24 +900,66 @@ class Queue:
                 out.append(m)
         return out
 
+    def gate(self, ev: dict) -> str | None:
+        """Why this entry may not start yet: cfg "hold" keeps everything listed behind its "after" entry back until the "go" file
+        exists or "hours" have passed since "after" finished, whichever comes first."""
+        h = self.cfg.get("hold")
+        if not h:
+            return None
+        ids = [self.rid(e) for e in self.cfg["events"]]
+        if h["after"] not in ids or ids.index(self.rid(ev)) <= ids.index(h["after"]) or (self.root / h["go"]).exists():
+            return None
+        done = self.state["events_done"].get(h["after"])
+        if done is None:
+            return f"{h['after']} comes first"
+        left = h["hours"] * 3600 - (datetime.now().astimezone() - datetime.fromisoformat(done["at"])).total_seconds()
+        return f"for the go-ahead, or {left / 3600:.1f} h more" if left > 0 else None
+
+    def ahead(self, ev: dict) -> bool:
+        """What may be done for a held entry that has "ahead": true: copying its inputs and the alliance-view pass. True when
+        something was done. Not with little disk room: a full disk would stop the entry that is being run."""
+        r = self.rid(ev)
+        if not ev.get("ahead") or r in self.state["ahead_done"] or free_gb(self.root) < self.cfg["min_free_gb"] + ev.get("ahead_gb", 1.0):
+            return False
+        self.ev = ev
+        self.log(f"{r}: alliance views ahead of its turn")
+        self.save(event=None, paused_why=None)
+        self.begin(ev)
+        self.wait_clear()
+        self.seed(ev)
+        self.views(ev)
+        self.state["ahead_done"][r] = now()
+        self.save()
+        return True
+
     def next_event(self) -> dict | None:
-        """The first open event whose camera fits are all looked at; waits when every open one still needs that."""
+        """The first open event that is not held back and whose camera fits are all looked at; waits when there is none."""
         said = None
         while True:
             todo = [e for e in self.cfg["events"] if self.rid(e) not in self.state["events_done"]]
             if not todo:
                 return None
-            wait = {}
+            wait, held = {}, None
             for e in todo:
+                g = self.gate(e)
+                if g:
+                    held = held or (self.rid(e), g)
+                    continue
                 n = len(self.fits_open(e))
                 if not n:
                     return e
                 wait[self.rid(e)] = n
-            if wait != said:
-                self.log("waiting: camera fits to look at: " + ", ".join(f"{k} {n}" for k, n in wait.items()))
-                said = wait
-            self.save(event=None, paused_why="camera fits have to be looked at: " + ", ".join(wait))
-            self.sleep(30)
+            if held and any(self.ahead(e) for e in todo if self.gate(e)):
+                continue
+            why = [f"{held[0]} waits {held[1]}"] if held else []
+            if wait:
+                why.append("camera fits to look at: " + ", ".join(f"{k} {n}" for k, n in wait.items()))
+            key = (held and held[0], tuple(wait.items()))
+            if key != said:
+                self.log("waiting: " + "; ".join(why))
+                said = key
+            self.save(event=None, paused_why="; ".join(why))
+            self.sleep(self.cfg.get("wait_poll_s", 30))
 
     def begin(self, ev: dict) -> None:
         """Once per entry. A second pass starts clean: nothing the first pass left may count as done. The photo store is the
