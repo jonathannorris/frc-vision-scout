@@ -781,7 +781,9 @@ class Queue:
                 return                                # the rest in the next hold
             self._gpu_batch("match", [m for m in ms if self.ok(m, "identify")], ["--until", "match"],
                             {"FRC_VIEWS_TRACKER": "0"}, ("track_noreads", "match"), left)
-            t = [m for m in ms if self.ok(m, "identify", "track_noreads", "match") and not self.staged(m)]
+            # what an earlier hold had no time for comes first: the photo store is filled match by match, in order
+            t = [m for m in self.matches(self.ev) if self.ok(m, "identify", "track_noreads", "match")
+                 and not self.staged(m) and not self.left_out(m)]
             if t and self.crowded() and left() > self.cfg["hold_max_s"] / 4:
                 self._final_step(t, left(), held=True)
 
@@ -844,16 +846,23 @@ class Queue:
             for f in ("meta.json", "frames.json"):
                 copy_atomic(src / f, tmp / f)
             os.replace(tmp, dst)
+            shutil.rmtree(src, ignore_errors=True)    # the export is in staged/ now
             # 5.5 MB picture of the matcher's tracker pre-pass; nothing reads it after the final track
             (self.work / m / "matcher" / "track_noreads" / "identity_sheet.png").unlink(missing_ok=True)
             self.log(f"{m}: done")
 
     def pack(self, ev: dict) -> None:
         """A finished event's out/ and work/ folders into packs/<event>.tar.gz; the folders go only after tar has compared
-        every file in the pack with the one on disk. staged/, dash/ and the photo library stay."""
+        every file in the pack with the one on disk. staged/ and the photo library stay. cfg "pack_direct": written straight into
+        packs_to (the NAS) and compared there, for a disk without room for a second copy; never over a pack that is there."""
         e, ek = self.rid(ev), ev["event"]
-        p, tmp = self.root / "packs" / f"{e}.tar.gz", self.root / "packs" / f".{e}.tmp"
-        p.parent.mkdir(exist_ok=True)
+        direct = bool(self.cfg.get("pack_direct") and self.cfg.get("packs_to"))
+        home = Path(self.cfg["packs_to"]) if direct else self.root / "packs"
+        p, tmp = home / f"{e}.tar.gz", home / f".{e}.tmp"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if direct and p.exists() and e not in self.state["packed"]:
+            self.log(f"{e}: not packed, {p} is there already; the folders stay")
+            return
         dirs = [str(d.relative_to(self.data)) for b in (self.out, self.work) for d in sorted(b.glob(f"{ek}_*"))]
         while dirs:
             self.wait_clear()
@@ -867,6 +876,9 @@ class Queue:
                         return
                     os.replace(tmp, p)
                     self.state["packed"][e] = now()
+                    if direct:
+                        self.state["packs_sent"][e] = now()
+                        self.log(f"{e}: pack written to {home} and compared")
                     self.save()
                 if not ev.get("keep_folders"):
                     for d in dirs:
@@ -1053,7 +1065,8 @@ class Queue:
         ms, n = self.matches(ev), self.cfg["reads_group"]
         for i in range(0, len(ms), n):                # the CPU half of a group fills the pause after its GPU hold
             self.reads(ms[i:i + n])
-            self.final(ms[i:i + n])
+            if not self.crowded() or i + n >= len(ms):   # else what is left goes into the next group's hold
+                self.final(ms[:i + n])
             self.page()
         if ev.get("pack"):
             self.pack(ev)

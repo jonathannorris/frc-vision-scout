@@ -395,6 +395,21 @@ def test_second_pass_over_some_matches(tmp_path):
     assert start(root).wait(60) == 0 and len(did(root)) == n
 
 
+def test_pack_straight_to_the_other_disk(tmp_path):
+    if not sys.platform.startswith("linux"):                   # GNU tar's compare
+        return
+    nas = tmp_path / "nas"
+    root = setup(tmp_path, pack=True, packs_to=str(nas), pack_direct=True)
+    assert start(root).wait(60) == 0
+    assert (nas / "2026test.tar.gz").exists() and not list((root / "packs").glob("*")) and not list((root / "data/out").glob("2026test_*"))
+    assert "2026test" in json.loads((root / "state.json").read_text())["packs_sent"] and not list((root / "data/dash").glob("*"))
+    old = (nas / "2026test.tar.gz").read_bytes()
+    for f in ("state.json", "staged"):
+        shutil.rmtree(root / f) if (root / f).is_dir() else (root / f).unlink()
+    assert start(root).wait(60) == 0                           # again: the pack that is there is not touched, the folders stay
+    assert (nas / "2026test.tar.gz").read_bytes() == old and list((root / "data/out").glob("2026test_*"))
+
+
 def test_new_detection_ahead_and_one_detector_per_event(tmp_path):
     """Seeded without detections: a held entry is detected and gets its views ahead. A detector file that changes in the middle of an event
     pauses the queue; a full second run puts the first run's photo store aside."""

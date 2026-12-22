@@ -85,6 +85,8 @@ camera are reused:
 The queue notes the detector files an entry starts with. If one of them changes before the entry is detected, it pauses and says so: put the file back, or
 start the event again. Files named `..._v3.pt` and the like are only kept copies and do not count. A full second run ("run" without "library_from") builds its own photo store.
 
+`"pack_direct": true` writes the packs straight into `packs_to` and compares them there: no room for a second copy on the disk is needed.
+
 ### The progress page
 
 After each batch of matches the queue rewrites one file on the NAS, `QUEUE.md` in the video folder. **Another program reads its
