@@ -128,7 +128,7 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
 - `--force` uploads everything again.
 - `--changed-only` privacy-checks and verifies only the files that differ from the last upload (the bucket's own
   record, `_sync/manifest.json`), plus `index.json`. A one-match correction takes about half a minute this way; a
-  full run reads and re-fetches all 1.5 GB and takes about 25 minutes. Every file already in the bucket passed the
+  full run reads and re-fetches everything (3.8 GB on 22 Dec 2026; about 25 minutes when it was 1.5 GB). Every file already in the bucket passed the
   check when it went up. Use the full run after a change to the check itself, or when in doubt.
 - The bucket's `_sync/manifest.json` records what was uploaded (hashes); the Worker never serves names starting
   with `_`.
@@ -173,7 +173,7 @@ python3 hosting/sync.py --verify                            # upload, then compa
   published copy) and the index was rebuilt with `--no-copy --no-statbotics`. The following dry run listed no
   `statbotics/` file, which shows they matched what the bucket already had.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
-  At about 2 MB a match that is 1.5 GB for 752 matches and roughly 2 GB for 1,000.
+  At about 1.9 MB a match that is 3.7 GB for 1,967 matches (22 Dec 2026).
 - Uploads take 2-3 s a file: Niagara (69 matches, 138 files) took about 6 minutes.
 
 ## Roll back
@@ -190,11 +190,14 @@ python3 hosting/sync.py --verify                            # upload, then compa
 
 ## Cost, alerts and the spend cap
 
-At today's size (752 matches, 1,509 MB, 4,552 published files on 2026-12-14, of which 3,008 are robot photos totalling 20 MB, plus 64 unlisted offseason files still stored; about 2 MB a match) everything is inside Cloudflare's free allowances: R2 gives 10 GB
-stored, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
+On 2026-12-22 the site's data is 1,967 matches in 7,004 files, 3,767 MB (counted in `data/dashboard`: 3,934 match files,
+62 other JSON files and 3,008 robot photos totalling 20 MB; the bucket also keeps old index copies and 64 unlisted offseason
+files). That is inside Cloudflare's free allowances: R2 gives 10 GB stored, which at 1.9 MB a match is reached at roughly
+5,000 matches, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
 Measured on the live site on 2026-12-12: a first visit to a match page makes 6 (index, field, that event's results
 file, the match's two files and the 3D view's team types) and each later match in the same event makes 2. The home
-page makes 14 (index, field, season totals and one results file per event, 11 today); the event list, team pages and
+page made 14 (index, field, season totals and one results file per event, 11 then; with 22 events that is 25, not measured
+again); the event list, team pages and
 the search box also load every event's file when they need it. The Teams view fetches one small file per match the
 team played (21 for a team with 21 matches).
 
@@ -227,7 +230,7 @@ at that time.
 - **Why not now:** the Worker's request count is comfortable at today's traffic (see Cost above), and the bucket
   stays private.
 - **Why this and not shipping the data as static assets:** a Worker's static assets are limited to 20,000 files.
-  The site has about 4,550 data files for 752 matches, so a live season could pass that. The bucket and `sync.py`
+  The site has about 7,000 data files for 1,967 matches (22 Dec 2026), so a live season could pass that. The bucket and `sync.py`
   would also stay as they are.
 - **Not yet verified:** the exact cache-rule settings available on this account's plan, and whether JSON served
   from R2 is compressed at the edge (the match files are large, so this matters).
