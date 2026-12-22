@@ -57,7 +57,8 @@ wrangler deploy                  # runs build.py: copies the site's files and wr
 
 The site is two pages: `index.html` (the landing page, at `/`) and `app.html` (the app, routes `app.html#/...`). The
 build must publish both, with `style.css`, `landing.css`, `js/**.js` and `img/landing/` (see `hosting/build.py` for
-what it copies today). Never `landing_hero.py` or any other Python file.
+what it copies today). The homepage's short clip, `img/landing/clip.mp4`, is the only video that may be published.
+Never `landing_bake.py`, `landing_clip.py` or any other Python file.
 
 Rollback: `wrangler rollback` (site code); the previous `index.json` is kept in the bucket's history folder (steps in
 `hosting/README.md`).
@@ -74,8 +75,8 @@ Rollback: `wrangler rollback` (site code); the previous `index.json` is kept in 
 
    The live policy must equal `CSP`, character for character. `curl -sI https://frc.jonathannorris.ca/` must answer 308
    with `location: https://frcscout.app/`.
-2. At phone width first (375 px wide; the Browser pane's mobile preset): open `/` (the landing page: its 3D replay
-   plays, the counts match the export) and an old-style link such as `/#/events` (it must land on the app's events
+2. At phone width first (375 px wide; the Browser pane's mobile preset): open `/` (the landing page: its broadcast
+   clip plays, the counts match the export) and an old-style link such as `/#/events` (it must land on the app's events
    page at `app.html#/events`); then the events page, the new or changed
    event, one match page (3D view loads, or falls back to the 2D map with a note), a team page and the rankings.
    No sideways page scrolling; the video, score strip and field fit the first screen; units are ft and ft/s.

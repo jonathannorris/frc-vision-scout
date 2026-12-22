@@ -22,7 +22,7 @@ cached copies of the data files. The owner's account also holds the zone `frcvis
 | Page, styles, scripts | Worker `frc-vision-scout`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. Since 2026-12-14 `/` is the landing page (`index.html`) and the app is `app.html`, served as `/app` (see below). |
 | Match data (`/data/*`) | R2 bucket `frc-match-tracker-data` (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
 | Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). The only files served that are not JSON. Published 2026-12-11. |
-| Video | YouTube's embedded player | Never stored on Cloudflare. |
+| Match video | YouTube's embedded player | Never stored on Cloudflare. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
 There is no `*.workers.dev` address and no preview address; the two custom domains are the only way in.
@@ -73,9 +73,10 @@ wrangler deploy
 
 `wrangler deploy` runs `build.py` first, which copies the landing page (`index.html`, `landing.css`), the app
 (`app.html`, `style.css`), every script under `js/` (sub-folders included, such as `js/replay3d/`) and the landing
-page's files in `img/landing/` (`.json`, `.svg`, `.jpg` only) into `public/`, and writes `public/_headers` (the
-Content-Security-Policy is taken from `dashboard/server.py`, so local and hosted match; to change the policy, change
-it there). Nothing else in `dashboard/` is published: no Python files (`server.py`, `landing_hero.py`), no README.
+page's files in `img/landing/` (`.json`, `.svg`, `.jpg`, `.mp4` only) into `public/`, and writes `public/_headers`
+(the Content-Security-Policy is taken from `dashboard/server.py`, so local and hosted match; to change the policy,
+change it there). Nothing else in `dashboard/` is published: no Python files (`server.py`, `landing_bake.py`,
+`landing_clip.py`), no README. The homepage's short broadcast clip, `img/landing/clip.mp4`, is the only video published.
 `wrangler deploy --dry-run` shows what would go up. The security headers apply to every page, both addresses.
 
 Two pages. `/` is the landing page; the app is `app.html`. Cloudflare's static assets serve it at `/app` and answer
