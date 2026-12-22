@@ -351,7 +351,8 @@ view pass use them with these rules:
    because every event draws it in another size.
 2. **Cameras.** The side cameras are moved between matches and often during one. Tags are read every 1.5 s through the
    match, and every stretch in which they stand still (2.5 px) gets a camera of its own, named `blue`, `blue2`, ... in
-   `end_pose.json` and `view_cameras.json` with its first and last frame. The lens is held near the known one. No match borrows another match's camera.
+   `end_pose.json` and `view_cameras.json` with its first and last frame. The lens is held near the known one. No match
+   borrows another match's camera.
 3. **Nothing without a camera.** Outside a placed stretch, for example while the camera is being moved, the view gives no
    reads and no positions.
 4. **No crowd.** The stands are right behind the wall and the detector boxes them. A box counts only when its bumper
@@ -366,8 +367,33 @@ view pass use them with these rules:
    follows on the robot within 2 s.
 7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
 
-Everything else is as in the split layout: a crop is read only when it ties to one tracked robot, and the tracker's strict
-checks apply. The detector is the layout's own (`robot_pose_cmp2026.pt`).
+8. **Distance.** A crop ties to a tracked robot only when that robot is 0.75 to 1.3 times as far from the side camera as the
+   crop's bumper point (`identity_endview.assign`). A robot hidden from the field camera beside a hub otherwise gives its
+   number to one on the hub's far side, which lies on almost the same line of sight.
+9. **Every box kept is read**, also the ones that tie to no tracked robot. Only tied ones can become reads; the others tell
+   the tracker's team check whose robot a view shows.
+
+Everything else is as in the split layout, the tracker's strict checks included. The detector is the layout's own
+(`robot_pose_cmp2026.pt`).
+
+Measured on 17 matches not used while building it, the run without the side views against the run with them:
+
+| | Matches | Name confirmed | Name unknown | Not seen |
+|---|---|---|---|---|
+| Half Moon Bay | 4 | 2,832 to 2,934 s | 390 to 327 s | 583 to 519 s |
+| Pinnacles | 4 | 2,539 to 2,640 s | 227 to 212 s | 384 to 374 s |
+| Central Valley | 4 | 2,034 to 2,264 s | 820 to 567 s | 345 to 335 s |
+| Houston (reader alone) | 5 | 2,117 to 2,867 s | 1,723 to 1,040 s | 611 to 506 s |
+| All | 17 | +12.4% | -32.1% | -9.8% |
+
+Bumper reads rise from 4,691 to 7,631; those on a track of another number stay at 10. Every robot whose name changed for more
+than 5 s was looked at by a Claude agent, and the new name was right each time. In one match used while building it, a robot
+the old run showed under a wrong confirmed name for 25 s lost that name. Where the views look at the player stations
+(Central Valley, qualifications 1 to 13; two tested) they changed no name. On the two simulated Houston matches only one of four side views
+passes the camera check, so they say little: right names 94.5 to 94.9%, none wrong in either run.
+
+It costs about 30 s a match in the identify stage (47 to 78 s on one match, same hour): 17 s for the tracker pass that ties
+the crops, 12 s for reading them. Reading only one crop per robot and second loses the whole gain in names.
 
 `FRC_SIDE_VIEWS=off` ignores the views, as before the experiment. `cmp2026_full`, the same broadcast without side views,
 is not touched.
