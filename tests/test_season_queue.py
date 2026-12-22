@@ -38,7 +38,7 @@ ms = a[a.index("--matches") + 1:]
 until = a[a.index("--until") + 1] if "--until" in a else "trim"
 order = ["identify"] if until == "identify" else ["track_noreads", "match"] if until == "match" else \
         ["detect"] if until == "detect" else \
-        ["match_decide", "track", "shots", "fuel", "figures", "export", "trim"]
+        ["match_decide", "identify", "track", "shots", "fuel", "figures", "export", "trim"]
 for m in ms:
     p = out / m / "status.json"
     for s in order:
@@ -410,6 +410,30 @@ def test_one_entry_alone_waits(tmp_path):
     assert p.wait(60) == 0 and (root / "staged/held" / MS[1] / "meta.json").exists()
 
 
+def test_reading_and_tracking_overlapped(tmp_path):
+    """"overlap": the matcher's own pass first, then everything to the export in one GPU step; cut off by a pause and by SIGKILL without a
+    stage twice; the same exports as the two halves."""
+    root = setup(tmp_path, overlap=True, overlap_group=3, env={"FAKE_S": 0.1})
+    p = start(root)
+    until(lambda: any(" track " in x for x in did(root)))
+    (root / "PAUSE").write_text("")
+    until(lambda: not (tmp_path / "gpu-lock").exists())
+    n = len(did(root))
+    time.sleep(0.5)
+    assert len(did(root)) == n
+    (root / "PAUSE").unlink()
+    until(lambda: len(did(root)) > n + 3)
+    p.kill()
+    p.wait()
+    subprocess.run(["pkill", "-KILL", "-f", str(root / "fake.py")])      # systemd does this (KillMode=control-group)
+    assert start(root).wait(60) == 0
+    check_whole(root, tmp_path)
+    x = [y.split()[:2] for y in did(root)]
+    for m in MS:                                      # per match: the pass without views and the matcher, then the reader, then the tracks
+        o = [b for a, b in x if a == m]
+        assert o.index("track_noreads") < o.index("match") < o.index("match_decide") < o.index("identify") < o.index("track") < o.index("export"), o
+
+
 def test_only_a_strained_pc_stops_the_cpu_steps(tmp_path, monkeypatch):
     """Load up to 18, 2.5 GB of memory and 90 C are the limits; between a stop and going on there is some room."""
     root = setup(tmp_path, load_max=18, load_resume=15)
@@ -442,6 +466,12 @@ def test_only_a_strained_pc_stops_the_cpu_steps(tmp_path, monkeypatch):
     assert "standing still, processor at 95 C" in log and "goes on after" in log
     seen.clear()
     log0 = log.count("standing still")
+    monkeypatch.setattr(SQ, "cpu_temp_c", lambda: 95.0)       # a GPU step with CPU work in it is ended instead of frozen
+    try:
+        q.step("an overlapped step", child, True, 60, busy=True)
+        raise AssertionError("not ended")
+    except SQ.Yield as e:
+        assert "processor at 95 C" in str(e)
     assert q.step("a GPU step", child, True, 60)[0] == 0 and (root / "logs/queue.log").read_text().count("standing still") == log0
 
 

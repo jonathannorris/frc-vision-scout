@@ -84,6 +84,9 @@ camera are reused:
 
 `"hold": "GO_xyz"` in an entry holds back that entry alone until the file `~/frc-season-queue/GO_xyz` exists; the entries behind it go on.
 
+`"overlap": true` runs reading and tracking overlapped in one GPU step (`both()`): the tracks, balls and export of one match while the reader is on the next. Same
+results, about a third faster.
+
 ### One detector per event
 
 The queue notes the detector files an entry starts with. If one of them changes before the entry is detected, it pauses and says so: put the file back, or

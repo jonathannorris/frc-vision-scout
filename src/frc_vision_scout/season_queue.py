@@ -80,6 +80,7 @@ DEFAULTS = {
     # the queue keeps to its own share (workers x threads) and does not wait for other jobs, except when the PC is strained:
     "load_max": 18.0, "load_resume": 15.0, "min_mem_gb": 2.5, "max_temp_c": 90.0,
     "hold_max_s": 540, "gpu_pause_s": 60,
+    "overlap": False, "overlap_group": 7,      # both(): the CPU half of a match runs while the GPU reads the next one
     "detect_group": 12, "views_group": 30, "reads_group": 5, "final_group": 5,
     "workers": 2, "threads_per_worker": 2,
     "step_timeout_s": 3600,   # CPU steps; GPU steps are bounded by hold_max_s
@@ -505,10 +506,12 @@ class Queue:
         except (ProcessLookupError, PermissionError):
             return False
 
-    def step(self, name: str, args: list[str], gpu: bool, timeout: float, extra: dict | None = None, held: bool = False) -> tuple[int, str]:
+    def step(self, name: str, args: list[str], gpu: bool, timeout: float, extra: dict | None = None, held: bool = False,
+             busy: bool = False) -> tuple[int, str]:
         """Run one child to its end: (return code, what it printed). Raises Yield when it had to give way, Stop when
         the daemon ends. A step over its time limit is ended and returns code 124. held: a CPU step inside a GPU hold, whose
-        limit counts frozen time too and ends in TimeUp like a GPU step's."""
+        limit counts frozen time too and ends in TimeUp like a GPU step's. busy: a GPU step with CPU work in it; a strained PC
+        ends it (a process that uses the GPU is not frozen) and it is tried again when there is room."""
         self.check_stop()
         path = self.root / "logs" / "steps.log"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -521,7 +524,7 @@ class Queue:
         nice = ["nice", "-n", "10"]
         self.child = subprocess.Popen(nice + args, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                       env=self.env(gpu, extra), cwd=self.root, start_new_session=True)
-        frozen, frozen_s, why, code = None, 0.0, None, None
+        frozen, frozen_s, why, code, hot = None, 0.0, None, None, 0
         try:
             while True:
                 try:
@@ -532,6 +535,11 @@ class Queue:
                 self.check_stop()
                 why = self.blocked()
                 if why:
+                    self.kill_child()
+                    break
+                hot = hot + 1 if busy and self.strained() else 0
+                if hot > 5:                           # about ten seconds in a row
+                    why = ("strain", self.strained() or "strain")
                     self.kill_child()
                     break
                 w = None if gpu else self.strained(resting=frozen is not None)
@@ -739,7 +747,7 @@ class Queue:
         except Yield:
             pass
 
-    def _gpu_batch(self, name, ms, args, extra, stages, left) -> None:
+    def _gpu_batch(self, name, ms, args, extra, stages, left, workers: int = 1) -> None:
         ms = [m for m in ms if not self.left_out(m) and not self.ok(m, *stages)]
         if not ms:
             return
@@ -750,8 +758,8 @@ class Queue:
         self.open_step(name, ms)
         try:
             _, text = self.step(f"{name} {ms[0]}..{len(ms)}", self.batch(
-                "run", "--identity", *args, "--workers", "1", "--detect-device", "cuda:0", "--matches", *ms),
-                True, left(), extra)
+                "run", "--identity", *args, *(["--workers", "1"] if workers == 1 else self.cpu_args()), "--detect-device", "cuda:0",
+                "--matches", *ms), True, left(), extra, busy=workers > 1)
         except TimeUp as e:
             if e.whole and done() == before:
                 raise Halt(f"{name}: no stage finished in a whole GPU hold")
@@ -832,6 +840,37 @@ class Queue:
                 self.hold(go)
             except Yield:
                 continue
+
+    def both(self, ms: list[str]) -> None:
+        """reads() and final() in one: the batch overlaps them itself (the tracks, balls and export of one match while the reader is on
+        the next). The matcher's own tracker pass comes first, without the alliance views, as in reads(). Same results as the two halves."""
+        def todo():
+            return [m for m in ms if not self.left_out(m) and not self.staged(m)]
+
+        def go(left):
+            for m in todo():
+                if not self.ok(m, "identify"):
+                    for f in ("tracks.csv", "tracks.csv.gz"):
+                        (self.out / m / f).unlink(missing_ok=True)
+            self._gpu_batch("match", todo(), ["--until", "match"], {"FRC_VIEWS_TRACKER": "0"}, ("track_noreads", "match"), left)
+            if left() < self.cfg["hold_max_s"] / 5:
+                return
+            t = [m for m in todo() if self.ok(m, "track_noreads", "match")]
+            try:
+                self._gpu_batch("names and tracks", t, [], {}, ("identify", *FINAL_STAGES), left, workers=2)
+            finally:
+                if not self.stopping:
+                    self.stage(t)
+                for m in t:
+                    r = ((self.status_of(m).get("identify") or {}).get("result") or {})
+                    if r and not str(r.get("device", "")).startswith("cuda"):
+                        raise Halt(f"{m}: identify ran on {r.get('device')}, not on the GPU")
+
+        while todo():
+            try:
+                self.hold(go)
+            except Yield:
+                self.wait_clear()
 
     def crowded(self) -> bool:
         """Other jobs pass the lock on so fast that the CPU half, which gives way to it, was cut off twice in the last six hours:
@@ -1107,8 +1146,12 @@ class Queue:
         self.seed(ev)
         self.detected(ev)
         self.views(ev)
-        ms, n = self.matches(ev), self.cfg["reads_group"]
+        ms, n = self.matches(ev), self.cfg["overlap_group" if self.cfg["overlap"] else "reads_group"]
         for i in range(0, len(ms), n):                # the CPU half of a group fills the pause after its GPU hold
+            if self.cfg["overlap"]:
+                self.both(ms[i:i + n])
+                self.page()
+                continue
             self.reads(ms[i:i + n])
             if not self.crowded() or i + n >= len(ms):   # else what is left goes into the next group's hold
                 self.final(ms[:i + n])
