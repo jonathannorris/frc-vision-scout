@@ -36,7 +36,9 @@ It goes on by itself when the reason is gone. A pause costs at most the stage th
 3. **reads:** `identify`, `track_noreads`, `match` (GPU), a few matches per lock hold.
 4. **final:** `match_decide` to `trim` (CPU, 2 workers), in schedule order, while the GPU rests.
 5. **staged:** finished matches appear in `staged/<event>/<match>/`. Nothing is installed or published.
-6. **pack:** the event's working folders become `packs/<event>.tar.gz` after `tar` has compared every file.
+6. **pack** (`"pack": true`): the event's working folders become `packs/<event>.tar.gz` after `tar` has compared every file, and
+   a compared copy goes to `packs_to` on the NAS (never over an existing one). `"keep_folders": true` keeps the folders on the
+   PC too. Turn it on for every event whose videos will be deleted: detections, bar readings and camera fits cannot be made again.
 
 ### A new venue
 
@@ -47,6 +49,17 @@ Do its camera fits beforehand, outside the queue, so somebody can look at them:
 3. `batch approve-calibration <match> --by "who looked"`. Every other match then keeps that camera position and only aims and zooms.
 4. In `queue.json`: `"seed_from": "<that out folder>", "seed_until": "calibration"`. The queue detects the robots itself and leaves
    out a match whose fit puts them where robots cannot be.
+
+An event set up this way is passed over until each of its fits has been looked at (step 3); the queue does the next one and
+comes back to it by itself.
+
+### The progress page
+
+After each batch of matches the queue rewrites one file on the NAS, `QUEUE.md` in the video folder. **Another program reads its
+first two sections and downloads what "Download now" lists**, so their line format is fixed (`season_page.line`).
+Edit `~/frc-season-queue/queue_page.json`, never the page: `download_now` and `later` (ranked events), `site` (set an event to
+`"new"` once it is published), `names`, `notes`. It is read again at each rewrite; no restart needed. The top of `later` moves up
+while events waiting plus events being downloaded are three or fewer; an event leaves both lists when it is in `queue.json`.
 
 To add an event, append it to `events` in `queue.json` and restart the unit. Its videos must be in the NAS video tree and in
 `manifest_all.csv`; its TBA files in `code/data/tba`. The queue downloads nothing.

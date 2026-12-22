@@ -285,11 +285,11 @@ def test_a_hold_without_any_progress_halts(tmp_path):
 def test_progress_page_text(tmp_path):
     from datetime import datetime
 
-    ev = [{"key": f"e{i}", "total": 10, "done": 0, "set_aside": [], "finished": False} for i in range(6)]
+    ev = [{"key": f"e{i}", "total": 10, "done": 0, "set_aside": [], "finished": False, "now": i == 1, "cameras": i == 2} for i in range(6)]
     ev[0].update(done=10, finished=True)
     ev[1].update(done=4, set_aside=["e1_qm46", "e1_sf6m1"])
     d = {k: dict(key=k, name=n, matches=71, with_video=70) for k, n in (("e4", "Queued"), ("x1", "First"), ("x2", "Second"), ("x3", "Third"))}
-    pg = {"names": {"e0": "Zero", "e1": "One"}, "site": {"e0": "older"}, "waiting": {"e3": "cameras being set up"},
+    pg = {"names": {"e0": "Zero", "e1": "One"}, "site": {"e0": "older"},
           "download_now": [d["e4"], d["x1"]], "later": [d["x1"], d["x2"], d["x3"]], "notes": ["A note."]}
     q = {e["key"] for e in ev}
     n, l, mv = SP.lists(pg, q, 4, [])
@@ -300,8 +300,8 @@ def test_progress_page_text(tmp_path):
     assert "\n- `x1` | First | 71 matches, 70 with a video | https://www.thebluealliance.com/event/x1\n" in now_
     assert "`x2`" in later and "`x1`" not in later and "`e4`" not in now_ + later
     assert "| Zero | `e0` | 10 of 10 | Finished, being checked | Older version |" in t
-    assert "| One | `e1` | 4 of 10 | Running now | No |" in t and "| e2 | `e2` | 0 of 10 | Next | No |" in t
-    assert "| Waiting, cameras being set up | No |" in t and "- A note." in t
+    assert "| One | `e1` | 4 of 10 | Running now | No |" in t and "| e3 | `e3` | 0 of 10 | Next | No |" in t
+    assert "| e2 | `e2` | 0 of 10 | Waiting, cameras being set up | No |" in t and "- A note." in t
     assert "- One: qualification 46, semifinal 6 could not be processed and are set aside." in t
     assert "New tracker" not in t                                 # only what queue_page.json says is published
     assert t.index("## How a finished download") < t.index("## Deleting videos")
@@ -331,6 +331,28 @@ def test_progress_page_is_kept_up_to_date(tmp_path):
     assert "| 4 of 4 | Finished, being checked | No |" in t
     assert str(tmp_path) not in t and sorted(x.name for x in nas.iterdir()) == ["QUEUE.md", "other.txt"]
     assert (nas / "other.txt").read_text() == "mine"
+
+
+def test_event_waits_until_its_camera_fits_are_looked_at(tmp_path):
+    root = setup(tmp_path)
+    new = tmp_path / "new"
+    for m in ("2026new_qm1", "2026new_qm2"):
+        (new / m).mkdir(parents=True)
+        for f in SQ.SEED_FILES:
+            (new / m / f).write_text("{}")
+        (new / m / "status.json").write_text(json.dumps({"stages": {s: {"status": "ok"} for s in SQ.SEED_STAGES[:3]}}))
+        (new / m / "calibration_batch.json").write_text(json.dumps({"needs_review": True, "approved": m.endswith("1")}))
+    c = json.loads((root / "queue.json").read_text())
+    c["events"].insert(0, {"event": "2026new", "matches": ["2026new_qm1", "2026new_qm2"], "seed_from": str(new), "seed_until": "calibration"})
+    (root / "queue.json").write_text(json.dumps(c))
+    (root / "queue_page.json").write_text(json.dumps({"path": str(tmp_path / "QUEUE.md")}))
+    p = start(root)
+    log = root / "logs/queue.log"
+    until(lambda: log.exists() and "waiting: camera fits to look at: 2026new 1" in log.read_text(), 60)   # the other event went first
+    assert all((root / "staged/2026test" / m).exists() for m in MS) and not (root / "staged/2026new").exists()
+    assert "| 0 of 2 | Waiting, cameras being set up |" in (tmp_path / "QUEUE.md").read_text()
+    (new / "2026new_qm2/calibration_batch.json").write_text(json.dumps({"needs_review": False, "approved": True}))
+    assert p.wait(90) == 0 and (root / "staged/2026new/2026new_qm2/meta.json").exists()
 
 
 def test_packs_are_copied_and_compared(tmp_path):

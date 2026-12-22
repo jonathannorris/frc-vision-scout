@@ -846,7 +846,8 @@ class Queue:
                 return
             ev = [{"key": e["event"], "total": len(ms), "done": sum(self.staged(m) for m in ms),
                    "set_aside": [m for m in ms if self.left_out(m) and not self.staged(m)],
-                   "finished": e["event"] in self.state["events_done"]}
+                   "finished": e["event"] in self.state["events_done"], "now": e["event"] == self.state.get("event"),
+                   "cameras": bool(e["event"] not in self.state["events_done"] and self.fits_open(e))}
                   for e in self.cfg["events"] for ms in [self.matches(e)]]
             waiting = max(0, sum(not e["finished"] for e in ev) - 1)
             now_, later, moved = SP.lists(pg, {e["key"] for e in ev}, waiting, self.state.get("page_moved") or [])
@@ -861,10 +862,45 @@ class Queue:
         except Exception as e:                        # noqa: BLE001
             self.log(f"progress page not written: {type(e).__name__}: {e}")
 
+    def fits_open(self, ev: dict) -> list[str]:
+        """Matches of a new venue ("seed_until": "calibration") whose camera fit is missing or not looked at yet. The batch
+        itself would track on an unchecked fit and only mark the match for review."""
+        if ev.get("seed_until") != "calibration" or not ev.get("seed_from"):
+            return []
+        out = []
+        for m in self.matches(ev):
+            if self.left_out(m):
+                continue
+            d = Path(ev["seed_from"]).expanduser() / m
+            c = read_json(d / "calibration_batch.json") or {}
+            if not (d / "calibration.json").exists() or (c.get("needs_review") and not c.get("approved")):
+                out.append(m)
+        return out
+
+    def next_event(self) -> dict | None:
+        """The first open event whose camera fits are all looked at; waits when every open one still needs that."""
+        said = None
+        while True:
+            todo = [e for e in self.cfg["events"] if e["event"] not in self.state["events_done"]]
+            if not todo:
+                return None
+            wait = {}
+            for e in todo:
+                n = len(self.fits_open(e))
+                if not n:
+                    return e
+                wait[e["event"]] = n
+            if wait != said:
+                self.log("waiting: camera fits to look at: " + ", ".join(f"{k} {n}" for k, n in wait.items()))
+                said = wait
+            self.save(event=None, paused_why="camera fits have to be looked at: " + ", ".join(wait))
+            self.sleep(30)
+
     def run_event(self, ev: dict) -> None:
         e = ev["event"]
-        self.save(event=e)
+        self.save(event=e, paused_why=None)
         self.log(f"{e}: start or go on")
+        self.page()
         self.wait_clear()
         self.seed(ev)
         while True:
@@ -913,13 +949,11 @@ class Queue:
         self.log(f"daemon started, pid {os.getpid()}")
         self.recover()
         self.save(pid=os.getpid(), running=True, stopped_why=None)
-        self.page()
         why, code, bad = "ended", 0, None
         try:
             self.send_packs()
-            for ev in self.cfg["events"]:
-                if ev["event"] not in self.state["events_done"]:
-                    self.run_event(ev)
+            while (ev := self.next_event()) is not None:
+                self.run_event(ev)
             why = "all events finished"
         except Stop:
             why = "stopped on request"

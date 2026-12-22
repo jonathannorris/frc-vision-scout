@@ -4,7 +4,6 @@
   path          the file to write (the only file ever written there)
   names         {event key: name shown}
   site          {event key: "new" | "older"}; not listed = not on the site. "new" is set by hand once an event is published
-  waiting       {event key: words added to its status while it waits}
   download_now  events to fetch now, in order: {"key", "name", "matches", "with_video"}
   later         events to fetch when few are left, ranked, same fields
   notes         extra lines under the table
@@ -83,12 +82,13 @@ def line(d: dict) -> str:
 
 def render(events: list[dict], page: dict, now: list, later: list, stopped: str | None = None,
            at: datetime | None = None) -> str:
-    """events, in queue order: {"key", "total", "done", "set_aside": [match, ...], "finished": bool}; now, later: lists().
+    """events, in queue order: {"key", "total", "done", "set_aside": [match, ...], "finished": bool, "now": bool (being
+    run), "cameras": bool (its camera fits are not all looked at)}; now, later: lists().
     stopped: one plain sentence when the queue stopped with an error. Another program reads the first two sections: one
     line per event, exactly as line() writes it, or "None"."""
     at = at or datetime.now()
     names, site = page.get("names") or {}, page.get("site") or {}
-    open_ = [e for e in events if not e["finished"]]
+    next_ = next((e for e in events if not (e["finished"] or e["now"] or e["cameras"])), None)
     out = ["# Match video queue", "", f"Last updated: {at.day} {at:%B %Y}, {at.hour % 12 or 12}:{at:%M %p}", "",
            "## Download now", "",
            'Download every event in this list, top to bottom. If the list says "None", there is nothing to download.', "",
@@ -104,12 +104,12 @@ def render(events: list[dict], page: dict, now: list, later: list, stopped: str 
         k = e["key"]
         if e["finished"]:
             s = "Finished" if site.get(k) == "new" else "Finished, being checked"
-        elif e is open_[0]:
+        elif e["now"]:
             s = "Stopped" if stopped else "Running now"
         else:
-            s = "Next" if e is open_[1] else "Waiting"
-            if (page.get("waiting") or {}).get(k):
-                s += f", {page['waiting'][k]}"
+            s = "Next" if e is next_ else "Waiting"
+            if e["cameras"]:
+                s += ", cameras being set up"
         out.append(f"| {names.get(k, k)} | `{k}` | {e['done']} of {e['total']} | {s} | {SITE.get(site.get(k), 'No')} |")
     out.append("")
     if any(site.get(e["key"]) == "older" for e in events):
