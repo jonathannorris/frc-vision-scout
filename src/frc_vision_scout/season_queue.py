@@ -194,8 +194,10 @@ class GpuLock:
         self.since = None
         if not self.mine():
             return False
-        (self.path / "owner").unlink()
-        self.path.rmdir()
+        gone = self.root / f".lock-gone-{os.getpid()}"    # in one step: a lock without its owner file would look foreign
+        shutil.rmtree(gone, ignore_errors=True)
+        self.path.rename(gone)
+        shutil.rmtree(gone)
         return True
 
 
@@ -556,8 +558,14 @@ class Queue:
         if not src:
             return
         for m in self.matches(ev):
-            if self.left_out(m) or (self.out / m / "status.json").exists():
+            if self.left_out(m) or self.staged(m):
                 continue
+            if (self.out / m / "status.json").exists():
+                if read_json(self.out / m / "status.json"):
+                    continue
+                self.log(f"{m}: status.json cannot be read (power cut?), starting it again")
+                shutil.rmtree(self.out / m)
+                self.state["views_done"].pop(m, None)
             self.check_stop()
             s = Path(src) / m
             missing = [f for f in SEED_FILES if not (s / f).exists()]
@@ -678,6 +686,10 @@ class Queue:
         """identify, then track_noreads + match, for one group in one hold. The reader-mode call is the stage combined
         naming runs as well; on its own it does not wait for the matcher's schedule order."""
         def go(left):
+            for m in ms:                              # a cut-off identify leaves its interim tracks, maybe half written,
+                if not self.ok(m, "identify"):        # and the next one would use them instead of making its own
+                    for f in ("tracks.csv", "tracks.csv.gz"):
+                        (self.out / m / f).unlink(missing_ok=True)
             self._gpu_batch("identify", ms, ["--from", "identify", "--until", "identify"],
                             {"FRC_IDENTITY_MODE": "reader"}, ("identify",), left)
             for m in ms:
@@ -886,6 +898,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("pause")
     p.add_argument("why", nargs="?", default="")
     sub.add_parser("resume")
+    sub.add_parser("unlock", help="remove the GPU lock if this queue left it behind (the unit runs this after every stop)")
     a = ap.parse_args(argv)
     root = Path(a.root).expanduser()
     if a.cmd == "pause":
@@ -897,6 +910,9 @@ def main(argv=None) -> int:
         print("pause file removed")
         return 0
     q = Queue(root)
+    if a.cmd == "unlock":
+        print("lock removed" if not q.alive() and q.lock.give() else "nothing to remove")
+        return 0
     if a.cmd == "status":
         print(q.status())
         return 0

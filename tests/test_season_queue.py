@@ -22,6 +22,8 @@ a = sys.argv[1:]
 out, work, dash = (Path(os.environ[k]) for k in ("FRC_OUT_DIR", "FRC_WORK_DIR", "FRC_DASH_DIR"))
 root = out.parent.parent
 D = float(os.environ.get("FAKE_S", "0.05"))
+def put(p, st):                                             # whole or not at all, as batch.save_status
+    t = p.with_name(".status.tmp"); t.write_text(json.dumps(st)); t.replace(p)
 def did(m, s):
     with open(root / "did.txt", "a") as fh: fh.write(f"{m} {s} {os.environ.get('CUDA_VISIBLE_DEVICES', 'gpu')}\n")
 if a[1].endswith("views"):
@@ -39,17 +41,20 @@ for m in ms:
     for s in order:
         st = json.loads(p.read_text())
         if (st["stages"].get(s) or {}).get("status") == "ok": continue
-        st["stages"][s] = {"status": "running"}; p.write_text(json.dumps(st))
+        st["stages"][s] = {"status": "running"}; put(p, st)
         (out / m / (s + ".txt")).write_text("half")
+        if s == "identify":                                  # as the real one: uses tracks that lie there
+            if (out / m / "tracks.csv").exists(): did(m, "STALE")
+            (out / m / "tracks.csv").write_text("half")
         time.sleep(D)
         if os.environ.get("FAKE_FAIL") == m + ":" + s:
             st["stages"][s] = {"status": "failed", "error": os.environ.get("FAKE_ERR", "broken")}
-            p.write_text(json.dumps(st)); print(os.environ.get("FAKE_ERR", "broken"), flush=True); break
+            put(p, st); print(os.environ.get("FAKE_ERR", "broken"), flush=True); break
         (out / m / (s + ".txt")).write_text("whole " + m + s)
         if s == "export":
             (dash / m).mkdir(parents=True, exist_ok=True)
             for f in ("meta.json", "frames.json"): (dash / m / f).write_text(json.dumps([m, f]))
-        st["stages"][s] = {"status": "ok", "result": {"device": "cuda"}}; p.write_text(json.dumps(st)); did(m, s)
+        st["stages"][s] = {"status": "ok", "result": {"device": "cuda"}}; put(p, st); did(m, s)
 '''
 
 
@@ -97,6 +102,7 @@ def until(fn, s=20.0):
 def check_whole(root: Path, t: Path, ms=MS) -> None:
     lines = [x.rsplit(" ", 1)[0] for x in did(root)]
     assert len(lines) == len(set(lines)), "a finished stage ran twice"
+    assert not [x for x in lines if x.endswith("STALE")], "identify used the tracks of a cut-off run"
     for m in ms:
         assert json.loads((root / "staged/2026test" / m / "frames.json").read_text()) == [m, "frames.json"]
     assert not (t / "gpu-lock").exists()
@@ -176,6 +182,8 @@ def test_killed_and_started_again(tmp_path):
         os.kill(p.pid, signal.SIGKILL)
         p.wait()
         subprocess.run(["pkill", "-KILL", "-f", str(root / "fake.py")])      # systemd does this (KillMode=control-group)
+    if (tmp_path / "gpu-lock").exists():
+        assert SQ.main(["--root", str(root), "unlock"]) == 0 and not (tmp_path / "gpu-lock").exists()
     assert start(root).wait(60) == 0
     check_whole(root, tmp_path)
 
@@ -197,6 +205,18 @@ def test_reboot_redoes_the_cut_off_step(tmp_path):
     assert [MS[0], "match_decide"] in again and [MS[0], "track"] in again
     assert not [x for x in again if x[1] in had.get(x[0], ())]          # what was safe before the step is not repeated
     assert all((root / "staged/2026test" / m / "meta.json").exists() for m in MS)
+
+
+def test_unreadable_status_starts_the_match_again(tmp_path):
+    root = setup(tmp_path, env={"FAKE_S": 0.15})
+    p = start(root)
+    until(lambda: any(" identify " in x for x in did(root)))
+    p.send_signal(signal.SIGTERM)
+    p.wait(10)
+    (root / "data/out" / MS[3] / "status.json").write_text("")
+    assert start(root).wait(60) == 0
+    assert all((root / "staged/2026test" / m / "meta.json").exists() for m in MS)
+    assert [x.split()[:2] for x in did(root)].count([MS[3], "views"]) == 2
 
 
 def test_stopped(tmp_path):
