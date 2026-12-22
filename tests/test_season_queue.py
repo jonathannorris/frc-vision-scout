@@ -233,6 +233,20 @@ def test_stopped(tmp_path):
     check_whole(root, tmp_path)
 
 
+def test_stopping_daemon_and_child_together_is_no_failure(tmp_path):
+    root = setup(tmp_path, env={"FAKE_S": 0.3})
+    p = start(root)
+    until(lambda: any(" identify " in x for x in did(root)))
+    kids = subprocess.run(["pgrep", "-P", str(p.pid)], capture_output=True, text=True).stdout.split()
+    for k in kids:
+        os.kill(int(k), signal.SIGTERM)
+    p.send_signal(signal.SIGTERM)                     # as systemd does with KillMode=control-group
+    assert kids and p.wait(10) == 0
+    assert not json.loads((root / "state.json").read_text())["tries"]
+    assert start(root).wait(60) == 0
+    check_whole(root, tmp_path)
+
+
 def test_event_with_fits_but_no_detections(tmp_path):
     root = setup(tmp_path, env={"FAKE_ROBOTS": MS[2]})
     c = json.loads((root / "queue.json").read_text())

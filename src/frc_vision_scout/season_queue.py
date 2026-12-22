@@ -503,6 +503,9 @@ class Queue:
             k = "gpu" if gpu else "cpu"
             s[k] = round(s.get(k, 0) + time.time() - t0 - frozen_s, 1)
             self.save(step=None)
+        if code not in (0, 124, None):
+            time.sleep(0.3)                           # systemd stops the child together with the daemon: that is no
+            self.check_stop()                         # failure of its matches
         with open(path, "rb") as f2:
             f2.seek(start_at)
             text = f2.read().decode(errors="replace")
