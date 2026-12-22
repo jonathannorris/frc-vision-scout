@@ -3,6 +3,9 @@ at the top, blue on the left, field window rows 160-699), its recognition by the
 other long side of the field (y < the field centre) in the calibration search, the robots check, the detector band and
 the tracker's hub constraint. Cameras on the usual side must give exactly what they gave before. No video is read.
 Run: python -m pytest tests (or the repository's no-pytest runner)."""
+from pathlib import Path
+
+import cv2
 import numpy as np
 
 from frc_vision_scout import batch, detect, field, field_landmarks as FL, layout as L, overlay as O, track
@@ -104,7 +107,8 @@ def test_large_bar_at_full_size_at_the_top(monkeypatch):
     S = L.COMPOSITES["large_full_top"]
     geo = L.SOURCE["large_full_top"]
     for k, (x0, y0, x1, y1) in L.LARGE.items():
-        assert geo[k] == (x0, y0 - 825, x1, y1 - 825) and geo[k][1] >= 0 and geo[k][3] <= L.LARGE_FULL_TOP_ROWS[1], k
+        assert k == "shift" or geo[k] == (x0, y0 - 825, x1, y1 - 825), k
+        assert geo[k][1] >= 0 and geo[k][3] <= L.LARGE_FULL_TOP_ROWS[1], k
     f = np.zeros((1080, 1920, 3), np.uint8)
     f[256:] = 90
     for k, c in {"timer_bg": (255, 255, 255), "red_bg": (30, 30, 230), "blue_bg": (220, 100, 20)}.items():
@@ -116,6 +120,32 @@ def test_large_bar_at_full_size_at_the_top(monkeypatch):
     assert O.bar_visible(out) and out[:540].min() == 90  # the field window starts right below the bar
     # the same bar at the bottom of the frame is another layout
     assert batch.recognise_layout("2026nccab_qm1", [np.roll(f, 825, 0)] * 4, split_ok=False)[0] is None
+
+
+def test_large_full_top_shift_box_is_read(monkeypatch):
+    """Real crops (x 840-1079, y 72-171) of 2026nccab_qm5: the shift number and countdown are read with room to spare; with the
+    large bar's own rectangle moved up most of them were not."""
+    crops = cv2.imread(str(Path(__file__).parent / "nccab_shift_box.png")).reshape(5, 100, 240, 3)
+    want = [(1, 6, 5), (2, 6, 19), (3, 6, 23), (5, 6, 14), (6, 6, 2)]
+    (x0, y0, x1, y1), mode, kind = O.REGIONS["shift"]
+    clf = O.GlyphClassifier()
+
+    def read(c):
+        f = np.zeros((1080, 1920, 3), np.uint8)
+        f[72:172, 840:1080] = c
+        s, d = clf.read(L.normalise(f, L.COMPOSITES["large_full_top"])[y0:y1, x0:x1], mode, kind)
+        return O.parse(kind, s), d
+    got = [read(c) for c in crops]
+    assert [g[0] for g in got] == want and max(g[1] for g in got) < 0.26, got
+    x, y, x2, y2 = L.LARGE["shift"]
+    monkeypatch.setitem(L.SOURCE["large_full_top"], "shift", (x, y - 825, x2, y2 - 825))
+    assert sum(read(c)[0] is None for c in crops) >= 3
+
+
+def test_other_layouts_keep_their_shift_box():
+    assert L.CANON["shift"] == (906, 1035, 1017, 1063) and L.LARGE["shift"] == (855, 920, 1064, 967)
+    assert L.SOURCE["large"]["shift"] == L.LARGE["shift"] and L.SOURCE["large_top"]["shift"] == (855, 54, 1064, 80)
+    assert L.SOURCE["small_top"]["shift"] == (906, 135, 1017, 163)
 
 
 def test_full_size_bar_is_not_taken_for_the_half_height_one(monkeypatch):
