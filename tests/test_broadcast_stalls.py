@@ -240,6 +240,18 @@ def test_frame_map():
     assert e.empty and e.to_m(5) == 5 and e.to_v(5) == 5 and e.kept(3, 9) == 6
 
 
+def test_frozen_frames_kept_as_match_time_keep_their_rows():
+    """2026onwel qm46: a picture frozen for 32 frames with the clock running on. Per-frame tables of the fuel model
+    must have one row per match frame there; only what was read from the picture is left out."""
+    fm = ST.FrameMap(cuts=[(20, 25)], unseen=[(10, 13)])
+    df = pd.DataFrame({"frame": np.arange(0, 40), "v": np.arange(0, 40)})
+    kept = fm.to_match_rows(df, keep_unseen=True)
+    assert kept.frame.tolist() == list(range(35)) and kept.v.tolist() == [*range(0, 20), *range(25, 40)]
+    assert len(fm.to_match_rows(df)) == 32                       # detections, launches: as before
+    cuts_only = ST.FrameMap(cuts=[(20, 25)])
+    assert cuts_only.to_match_rows(df).equals(cuts_only.to_match_rows(df, keep_unseen=True))
+
+
 def test_hold_overlay_and_shift_changes():
     fm = ST.FrameMap([(5, 8)])
     ov = pd.DataFrame({"frame": range(10), "t": [f / 30 for f in range(10)], "timer_s": [9, 9, 8, 8, 7, 7, 8, 8, 6, 6],

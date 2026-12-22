@@ -212,9 +212,11 @@ class FrameMap:
             return df
         return df[~self.dropped(df[col].to_numpy())]
 
-    def to_match_rows(self, df, col: str = "frame", keep_video: str | None = None):
-        """df without the dropped rows, col converted to match frames (keep_video: also keep the video frame there)"""
-        out = self.drop_rows(df, col).copy()
+    def to_match_rows(self, df, col: str = "frame", keep_video: str | None = None, keep_unseen: bool = False):
+        """df without the dropped rows, col converted to match frames (keep_video: also keep the video frame there).
+        keep_unseen: only the cut rows go. For tables with one row per match frame (tracks, score bar, shooting):
+        frozen frames kept as match time (unseen) are match frames too, only their picture is not used."""
+        out = (df[~self.in_cut(df[col].to_numpy())] if keep_unseen and len(df) else self.drop_rows(df, col)).copy()
         if keep_video:
             out[keep_video] = out[col]
         if not self.empty and len(out):
