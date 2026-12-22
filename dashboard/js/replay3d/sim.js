@@ -14,7 +14,7 @@
 // and the ball physics (bounces, rolling, bumpers shoving balls; see physics.js).
 // The simulation conserves fuel: 504 balls all match, none created, none lost.
 import { createFloor, createHubs } from "./physics.js";
-import { TEAM_LOOKS } from "./teamlooks.js";
+import { TEAM_LOOKS, TEAM_TYPES, TYPE_COLOURS, EVENT_TYPES } from "./teamlooks.js";
 
 export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 export const IN = 0.0254;
@@ -137,8 +137,9 @@ export function decode(m, geo) {
     r.type = r.type === "low" ? "low" : "tall"; r.spec = ROBOT_TYPES[r.type];
     robots[s] = r;
   }
-  for (const s of SLOTS) robots[s].shooter = shooterOf(robots[s].team, fps);
-  const D = { id: m.id, label: m.label, event: m.event, fps, f0, N, raw: m, geo, robots, events: m.events || {} };
+  const eventKey = String(m.id || m.event || "").split("_")[0];
+  for (const s of SLOTS) robots[s].shooter = shooterOf(robots[s].team, fps, eventKey);
+  const D = { id: m.id, label: m.label, event: m.event, eventKey, fps, f0, N, raw: m, geo, robots, events: m.events || {} };
   // A robot with no measured track (the site has matches where none was tracked) is parked 3 m behind its own driver
   // station, out of everything, and left out of the view, the launches and the shots given to robots (D.absent).
   // A robot whose team did not play the match (robots[s].absent, from meta.robots[slot].absent) takes the same path
@@ -410,22 +411,38 @@ export function nameAt(D, s, i) {
 // Modelled, not measured: the detected launches keep their frames, only the lane each leaves from is chosen here.
 export const TURRET_X = -0.23, SHOOTER_X = -0.205, SHOOTER_OUT = 0.07;   // pivot and roller behind the robot's middle, the outlet from them (m)
 export const LANE_REST_S = 0.095;                  // between two balls from one lane (as the Blender work's feeders)
-// A team without a description: a robot from the same parts, drawn from its number (always the same for that team), with
-// a plain single stream over the front
-function drawnLook(team) {
-  const R = mulberry32(0x5eed ^ (team * 2654435761)), pick = (...a) => a[Math.floor(R() * a.length)];
-  const metal = ["d1cfd8", "e6e4ea", "97959b", "1d191f"], dark = ["1d191f", "1d191f", "242129", "636365", "97959b", "d1cfd8"];
-  const accent = pick("cb3038", "d9702c", "d6b02c", "3f8f45", "2f62b0", "7a3f96", "97959b", "97959b", "1d191f", "1d191f");
-  const kind = pick("w", "w", "w", "w", "f", "f", "f", "f", "f"), off = kind === "w" ? 8 + R() * 10 : 0;
-  return [kind, off, 20 + R() * 11, pick("t", "l", "l", "p", "r"), pick("o", "o", "h", "x", "p"), pick("c", "c", "c", "c", "m", "m", "s", "b"), 86 + R() * 14,
-    pick("a", "a", "o", "o", "h", "c", "i"), pick(...dark), pick(accent, ...metal), pick(...metal), pick("212121", "212121", "212121", accent), pick("97959b", accent), pick(accent, ...metal),
-    R() < 0.2 ? pick("c8e7ff", "42ffcd", "ff5b35", "839bef") : "", [0], [100], 0, 0, 0];
+// A team without a description gets one of six generic robots, all in the same greys: a row as in teamlooks.js for each
+// type, with typical values of the described teams that have that kind of shooter (est.). Which team gets which:
+// TEAM_TYPES; "plain" (a closed cover, a plain single stream) where nothing is known
+const GENERIC = {
+  wide_clear: ["w", 17, 29, "l", "x", "c", 100, "o", "a4a7ac", "c0c3c8", "a4a7ac", "26272a", "7f8287", "8d9095", "", [17.5, 0, -17.5], [33, 43, 24], 54, 11.4, 0],
+  wide_net: ["w", 17, 29, "t", "x", "s", 100, "o", "26272a", "7f8287", "26272a", "26272a", "7f8287", "4a4c51", "", [17.5, 0, -17.5], [33, 43, 24], 54, 11.4, 0],
+  single: ["f", 0, 24, "l", "o", "c", 100, "o", "a4a7ac", "4a4c51", "8d9095", "26272a", "7f8287", "8d9095", "", [0], [100], 0, 5, 0],
+  turret: ["t", 0, 25, "l", "o", "c", 100, "o", "6d7076", "c0c3c8", "8d9095", "26272a", "7f8287", "4a4c51", "", [0], [100], 0, 7, 0],
+  twin: ["2", 16, 25, "l", "o", "c", 100, "o", "6d7076", "c0c3c8", "8d9095", "26272a", "7f8287", "4a4c51", "", [16.3, -16.3], [100], 0, 8.8, 0],
+  plain: ["b", 0, 27, "l", "o", "c", 100, "o", "6d7076", "7f8287", "8d9095", "26272a", "7f8287", "8d9095", "", [0], [100], 0, 6, 0],
+};
+const typeOf = new Map(Object.entries(TEAM_TYPES).flatMap(([type, teams]) => teams.map((t) => [Math.abs(t), { type, back: t < 0 }])));
+// a team's own description (null), or its generic type: the one it had at this event (the match id up to its first "_"),
+// else the team's usual one
+function genericOf(team, event) {
+  const e = EVENT_TYPES[event] && EVENT_TYPES[event][+team];
+  if (e) return { type: e[0], back: !!e[1], colours: e.slice(2) };
+  if (+team && TEAM_LOOKS[+team]) return null;
+  return { type: "plain", back: false, ...typeOf.get(+team), colours: TYPE_COLOURS[+team] || [] };
 }
-// a robot with no team number at all
-const PLAIN = ["w", 10, 27, "l", "o", "c", 96, "a", "2a2c30", "a9acb1", "8d9095", "26272a", "7f8287", "8d9095", "", [0], [100], 0, 0, 0];
-export const lookRow = (team) => (+team ? TEAM_LOOKS[+team] || drawnLook(+team) : PLAIN);
-export function shooterOf(team, fps = 30) {
-  const r = lookRow(team), kind = r[0], half = clamp(r[2] / 100, 0.19, 0.31), turret = kind === "t" || kind === "2";
+// which model a team's robot is drawn with: "described" (its own row) or the name of a generic type
+export const modelOf = (team, event) => { const q = genericOf(team, event); return q ? q.type : "described"; };
+export function lookRow(team, event) {
+  const q = genericOf(team, event);
+  if (!q) return TEAM_LOOKS[+team];
+  const r = GENERIC[q.type].slice();
+  r[8] = q.colours[0] || r[8]; r[9] = q.colours[1] || r[9];
+  if (q.back && r[0] !== "t" && r[0] !== "2") r[19] = 180;
+  return r;
+}
+export function shooterOf(team, fps = 30, event = "") {
+  const r = lookRow(team, event), kind = r[0], half = clamp(r[2] / 100, 0.19, 0.31), turret = kind === "t" || kind === "2";
   const most = kind === "t" ? 0.1 : half - 0.055;
   return { turret, lanes: r[15].map((y) => clamp(y / 100, -most, most)), share: r[16].map((v) => v / 100), gap: Math.round((r[17] / 1000) * fps), rate: r[18] || 6, back180: r[19] === 180 };
 }
