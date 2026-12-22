@@ -553,10 +553,16 @@ class Queue:
 
     # ----------------------------------------------------------------- phases
     def seed(self, ev: dict) -> None:
-        """Existing inputs copied in, with a status.json that holds only their stages, so everything after detect runs."""
+        """Existing inputs copied in, with a status.json that holds only their stages, so everything after detect runs.
+        "seed_until": "calibration" takes everything but the detections (a new event whose camera fits were made and
+        looked at beforehand); fresh() then detects."""
         src = ev.get("seed_from")
         if not src:
             return
+        whole = ev.get("seed_until", "detect") == "detect"
+        files = [f for f in SEED_FILES if whole or f != "detections.csv"]
+        extra = [f for f in SEED_OPTIONAL if whole or f != "calibration_robot_check.json"]
+        stages = [x for x in SEED_STAGES if whole or x != "detect"]
         for m in self.matches(ev):
             if self.left_out(m) or self.staged(m):
                 continue
@@ -568,7 +574,7 @@ class Queue:
                 self.state["views_done"].pop(m, None)
             self.check_stop()
             s = Path(src) / m
-            missing = [f for f in SEED_FILES if not (s / f).exists()]
+            missing = [f for f in files if not (s / f).exists()]
             st = read_json(s / "status.json")
             if missing or not st:
                 if ev.get("seed_only", True):
@@ -576,10 +582,10 @@ class Queue:
                 continue
             d = self.out / m
             d.mkdir(parents=True, exist_ok=True)
-            for f in SEED_FILES + SEED_OPTIONAL:
+            for f in files + extra:
                 if (s / f).exists():
                     copy_atomic(s / f, d / f)
-            keep = {k: st["stages"][k] for k in SEED_STAGES if k in st.get("stages", {})}
+            keep = {k: st["stages"][k] for k in stages if k in st.get("stages", {})}
             info = {k: v for k, v in (st.get("info") or {}).items()
                     if k in ("calibration_measure", "video", "teams_schedule", "overlay", "calibration", "detect_band",
                              "detector", "detection", "calibration_robot_check")}
@@ -621,6 +627,9 @@ class Queue:
         while todo("detect"):
             ms = todo("detect")[:self.cfg["views_group"]]
             self.gpu_batch("detect", ms, ["--until", "detect"], {}, ("detect",))
+        for m in todo():                              # nothing after detect would run for these
+            if (read_json(self.out / m / "status.json") or {}).get("verdict") == "needs_calibration":
+                self.leave_out(m, "the camera fit puts robots where robots cannot be (robots check)")
 
     def cpu_args(self) -> list[str]:
         return ["--workers", str(self.cfg["workers"]), "--threads-per-worker", str(self.cfg["threads_per_worker"])]

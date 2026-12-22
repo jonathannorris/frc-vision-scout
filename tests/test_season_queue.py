@@ -35,6 +35,7 @@ if a[1].endswith("views"):
 ms = a[a.index("--matches") + 1:]
 until = a[a.index("--until") + 1] if "--until" in a else "trim"
 order = ["identify"] if until == "identify" else ["track_noreads", "match"] if until == "match" else \
+        ["detect"] if until == "detect" else \
         ["match_decide", "track", "shots", "fuel", "figures", "export", "trim"]
 for m in ms:
     p = out / m / "status.json"
@@ -51,6 +52,7 @@ for m in ms:
             st["stages"][s] = {"status": "failed", "error": os.environ.get("FAKE_ERR", "broken")}
             put(p, st); print(os.environ.get("FAKE_ERR", "broken"), flush=True); break
         (out / m / (s + ".txt")).write_text("whole " + m + s)
+        if s == "detect" and os.environ.get("FAKE_ROBOTS") == m: st["verdict"] = "needs_calibration"
         if s == "export":
             (dash / m).mkdir(parents=True, exist_ok=True)
             for f in ("meta.json", "frames.json"): (dash / m / f).write_text(json.dumps([m, f]))
@@ -229,6 +231,19 @@ def test_stopped(tmp_path):
     assert "stopped on request" in SQ.Queue(root).status()
     assert start(root).wait(60) == 0
     check_whole(root, tmp_path)
+
+
+def test_event_with_fits_but_no_detections(tmp_path):
+    root = setup(tmp_path, env={"FAKE_ROBOTS": MS[2]})
+    c = json.loads((root / "queue.json").read_text())
+    c["events"][0]["seed_until"] = "calibration"
+    (root / "queue.json").write_text(json.dumps(c))
+    for m in MS:
+        (tmp_path / "seed" / m / "detections.csv").unlink()
+    assert start(root).wait(60) == 0
+    check_whole(root, tmp_path, [m for m in MS if m != MS[2]])
+    assert [x.split()[0] for x in did(root) if " detect gpu" in x] == MS
+    assert "robots check" in json.loads((root / "state.json").read_text())["left_out"][MS[2]]
 
 
 def test_failed_match_left_out(tmp_path):
