@@ -1716,6 +1716,32 @@ test side of a mixed split; keep every frame of a match in one split.
    20 December recipe, finish strictly, then `truth_check.py --labels`, the matching camera exporter,
    `truth_pack.py --precise`, `matcher_crops.py --rate 2` and `training_archive.py` with the matching option.
 
+### A third realism pass: tags, bumpers, foam and per-event colours (22 December)
+
+Made overnight on `2026oncmp2_qm75` by an Opus 5.6 agent, reviewed by Claude, not yet accepted by the owner. Everything
+sits behind one option, `apply_look.py --refine refine_2026.json`. Without it a job builds as before, to the byte.
+Full record, run commands and sheets (private): `data/work/synth_20261212/realism3_20261222/` (`REPORT.md`, `RUN.md`).
+
+- **Tags.** The hub tags glowed (`tag_gain`), and the denoiser cannot see a pattern that is only glow, so the end views
+  smeared it. They are now printed paper under real light. Keep `tags.gain` at 0. On twelve frames, tags read at least
+  twice, red / blue: real 4 / 6, before 2 / 2, now 4 / 5; at Durham real 3 / 5, before 2 / 1, now 4 / 5.
+- **Robots** (`refine_kit.py`, per team under `teams`): square, tight covers, thinner nets, clear panels that reflect at
+  a grazing angle, worn metal, loose heaps of balls, and parts redone from pictures for the six teams of this match.
+  Names of extras are checked, and nothing may move a ball, an outlet or the contact size.
+- **Scene** (`refine.py`): lamps behind the driver stations, foam without glow, dirt and litter on the carpet, plainer
+  and darker spectators. `tone`, `hall`, `lights`, `raise` and `desk` are set for the provincial hall only.
+- **Per event** (`refine_fit.py`): foam, carpet, paint and exposure come from the event's own video. Run it with
+  `--suggest` twice, look at the picture, then count the tags. All twelve other matches have a block, tried on stills
+  only. Daly and Einstein also turn off the `far_focus` blur, which had covered the hub tags in the blue view.
+- **Cost:** 1 to 4% more per frame.
+- **Still wrong:** people look like shop dummies, robots carry a different load at a given moment, their insides
+  glitter less, balls in the wide view have too many pale tops, Einstein has no crowd and its end views are too pale.
+- **Not done:** no whole match, and no tracker, matcher or detector on the new pictures. Colours were tuned on the
+  frames they were measured on. The other matches need a rebuild and a full render, about 14.5 card hours.
+
+`replay_2026.py` now takes the renderer it edits from git (`a6b5ab1`), so later changes to `baku_render.js` no longer
+stop it. Checked: it gives the archived render script for all twelve matches.
+
 ### The recorded data drawn on a real match video (14 December)
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the Ontario

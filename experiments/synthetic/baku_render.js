@@ -309,6 +309,103 @@ function makeMaterial(name, spec) {
     nt.links.new(mx.outputs[0], b.inputs.get('Alpha'));
     attempt('surface_render_method', () => { m.surface_render_method = 'DITHERED'; });
   }
+  if (spec.sheet) {
+    // Polycarbonate: clear when seen square on, a mirror at a grazing angle,
+    // slightly wavy, with a patchy haze of scuffs. alpha is the share kept
+    // by dirt and tint alone, so a job without this block looks as before.
+    const g = spec.sheet;
+    const math = (op, a, c, clamp) => {
+      const n = nt.nodes.new('ShaderNodeMath');
+      n.operation = op;
+      if (clamp) n.use_clamp = true;
+      for (const [i, u] of [[0, a], [1, c]]) {
+        if (u == null) continue;
+        if (typeof u === 'number') n.inputs[i].default_value = u;
+        else nt.links.new(u, n.inputs[i]);
+      }
+      return n.outputs[0];
+    };
+    const coord = nt.nodes.new('ShaderNodeTexCoord');
+    const noise = (scale, detail) => {
+      const n = nt.nodes.new('ShaderNodeTexNoise');
+      n.inputs.get('Scale').default_value = scale;
+      n.inputs.get('Detail').default_value = detail;
+      nt.links.new(coord.outputs.get('Object'), n.inputs.get('Vector'));
+      return n.outputs.get('Fac');
+    };
+    const facing = nt.nodes.new('ShaderNodeLayerWeight');
+    facing.inputs.get('Blend').default_value = .5;
+    const mirror = math('MULTIPLY', math('POWER', facing.outputs.get('Facing'), g.power ?? 4), g.gain);
+    const haze = math('MULTIPLY', math('MAXIMUM', math('SUBTRACT', noise(g.haze_scale ?? 9, 3), .47), 0), g.haze);
+    nt.links.new(math('ADD', math('ADD', mirror, haze), spec.alpha, true), b.inputs.get('Alpha'));
+    const wave = nt.nodes.new('ShaderNodeBump');
+    wave.inputs.get('Strength').default_value = g.wave;
+    wave.inputs.get('Distance').default_value = .012;
+    nt.links.new(noise(g.wave_scale ?? 5, 1), wave.inputs.get('Height'));
+    nt.links.new(wave.outputs.get('Normal'), b.inputs.get('Normal'));
+  }
+  if (spec.worn) {
+    // Handled metal and plastic: uneven polish and a little grime.
+    const coord = nt.nodes.new('ShaderNodeTexCoord');
+    const n = nt.nodes.new('ShaderNodeTexNoise');
+    n.inputs.get('Scale').default_value = spec.worn.scale ?? 24;
+    n.inputs.get('Detail').default_value = 3;
+    nt.links.new(coord.outputs.get('Object'), n.inputs.get('Vector'));
+    const span = (mid, gain) => {
+      const m2 = nt.nodes.new('ShaderNodeMath');
+      m2.operation = 'MULTIPLY_ADD';
+      m2.use_clamp = false;
+      m2.inputs[1].default_value = gain;
+      m2.inputs[2].default_value = mid-.5*gain;
+      nt.links.new(n.outputs.get('Fac'), m2.inputs[0]);
+      return m2.outputs[0];
+    };
+    nt.links.new(span(spec.rough, spec.worn.rough ?? .3), b.inputs.get('Roughness'));
+    if (spec.worn.tone) {
+      const hsv = nt.nodes.new('ShaderNodeHueSaturation');
+      hsv.inputs.get('Color').default_value = rgba;
+      nt.links.new(span(1, spec.worn.tone), hsv.inputs.get('Value'));
+      nt.links.new(hsv.outputs.get('Color'), b.inputs.get('Base Color'));
+    }
+  }
+  if (spec.specular !== undefined) b.inputs.get('Specular IOR Level').default_value = spec.specular;   // .5 is Blender's own; cloth has next to none
+  if (spec.sheen && !spec.weave_map) b.inputs.get('Sheen Weight').default_value = spec.sheen;
+  if (spec.coat) {
+    b.inputs.get('Coat Weight').default_value = spec.coat;
+    b.inputs.get('Coat Roughness').default_value = spec.coat_rough ?? .1;
+  }
+  if (spec.foam) {
+    // No two balls have the same age. The amount follows the instance, so a
+    // ball keeps its shade for the whole match.
+    const info = nt.nodes.new('ShaderNodeObjectInfo');
+    const hsv = nt.nodes.new('ShaderNodeHueSaturation');
+    hsv.inputs.get('Color').default_value = rgba;
+    for (const [name, mid, gain, power] of [['Hue', .5, spec.foam.hue, 1], ['Value', 1, spec.foam.value, 1.6]]) {
+      const curve = nt.nodes.new('ShaderNodeMath');
+      curve.operation = 'POWER';
+      curve.inputs[1].default_value = power;
+      nt.links.new(info.outputs.get('Random'), curve.inputs[0]);
+      const m2 = nt.nodes.new('ShaderNodeMath');
+      m2.operation = 'MULTIPLY_ADD';
+      m2.inputs[1].default_value = -gain;
+      m2.inputs[2].default_value = mid+.5*gain;
+      nt.links.new(curve.outputs[0], m2.inputs[0]);
+      nt.links.new(m2.outputs[0], hsv.inputs.get(name));
+    }
+    nt.links.new(hsv.outputs.get('Color'), b.inputs.get('Base Color'));
+    if (spec.foam.relief) {
+      const coord = nt.nodes.new('ShaderNodeTexCoord');
+      const n = nt.nodes.new('ShaderNodeTexNoise');
+      n.inputs.get('Scale').default_value = 5;
+      n.inputs.get('Detail').default_value = 2;
+      nt.links.new(coord.outputs.get('Object'), n.inputs.get('Vector'));
+      const bump = nt.nodes.new('ShaderNodeBump');
+      bump.inputs.get('Strength').default_value = spec.foam.relief;
+      bump.inputs.get('Distance').default_value = .004;
+      nt.links.new(n.outputs.get('Fac'), bump.inputs.get('Height'));
+      nt.links.new(bump.outputs.get('Normal'), b.inputs.get('Normal'));
+    }
+  }
   if (spec.crowd) {                      // blotchy coloured cells standing in for spectators
     const vor = nt.nodes.new('ShaderNodeTexVoronoi');
     vor.inputs.get('Scale').default_value = 3.0;
@@ -778,7 +875,10 @@ function finishField(info, look) {
   // Recolour only the opaque CAD surfaces that the job already
   // identified as alliance paint. The bumpers have their own material.
   for (const [name,description] of Object.entries(info.materials)) {
-    const paint = look.paint?.[description[0]];
+    // Unnamed near-black CAD paint can share one entry: {"max":.., "color":.., "rough":..}.
+    const night = look.paint?.dark;
+    const paint = look.paint?.[description[0]] ??
+      (night && description[0] === 'paint' && Math.max(...description.slice(1,4)) <= night.max ? night : null);
     if (!paint) continue;
     const [,b] = principled(D.materials.get(name));
     b.inputs.get('Base Color').default_value = [...paint.color,1];
@@ -826,7 +926,7 @@ function build(field = null) {
   const cubeVerts = [];
   for (const x of [-.5, .5]) for (const y of [-.5, .5]) for (const z of [-.5, .5]) cubeVerts.push([x, y, z]);
   const cube = meshFrom('unit_cube', cubeVerts, [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]);
-  const sphere = sphereMesh();
+  const sphere = sphereMesh(...(JOB.ball_mesh ?? []));
   let count = 0;
 
   // The role, id key and real material ride on the object as custom properties, so a reopened .blend can still
@@ -1021,7 +1121,7 @@ function build(field = null) {
       put('rotation_quaternion', 4, mv.quat);
       moverKeys += n;
     }
-    for (const kd of mv.kids ?? []) addText(kd.name, kd.body, kd.height, kd.matrix, kd.mat, mv.role, null, ob);
+    for (const kd of mv.kids ?? []) addText(kd.name, kd.body, kd.height, kd.matrix, kd.mat, mv.role, null, ob, kd.bold);
   }
   if (moverDev !== null && moverDev > 0.002) notes.push(`people's keys do not run straight between frames: ${moverDev.toFixed(4)} m off at a midpoint`);
   // floor fuel that moves: keys [frame, x, y] written in bulk (a key on every frame of motion, so curve shape is moot);

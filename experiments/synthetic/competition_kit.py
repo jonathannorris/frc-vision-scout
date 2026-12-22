@@ -49,7 +49,7 @@ SURFACES = {
     "lamp_green": dict(color=[.055,1.,.61], emission=57., rough=.25),
     "lamp_blue": dict(color=[.19,.19,1.], emission=53., rough=.25),
 }
-CLEAR = {"rose", "frost", "tinted", "clear_guard"}
+CLEAR = {"rose", "frost", "tinted", "clear_guard", "veil", "smoke_panel"}
 
 
 class Assembly(RK.Kit):
@@ -95,7 +95,7 @@ class Assembly(RK.Kit):
             self.cyl("black_oxide" if color != 'abs' else 'machined',
                      (x,y+.006*sign,z), (x,y+.011*sign,z), .0051, 6)
 
-    def card(self, pos, n, w, h, ink, seed):
+    def card(self, pos, n, w, h, ink, seed, emblem=1.):
         """Sticker-scale contrasting islands and fine type bars, no source graphics."""
         center, normal = np.array(pos), np.asarray(n)
         u, v = np.cross([0,0,1.], normal)*w, np.array([0,0,h])
@@ -142,9 +142,9 @@ class Assembly(RK.Kit):
         elif ink in ('rear', 'placard'):
             if ink == 'placard' and normal[1] > 0:
                 u *= -1
-            quadrangle('anod_red', .021,.082,.283,.522,1,-.15)
-            quadrangle('rib_red', .027,.048,.207,.373,2,-.12)
-            quadrangle('black_oxide', -.063,.06,.146,.38,3,-.154)
+            quadrangle('anod_red', .021,.082,.283*emblem,.522*emblem,1,-.15*emblem)
+            quadrangle('rib_red', .027,.048,.207*emblem,.373*emblem,2,-.12*emblem)
+            quadrangle('black_oxide', .021-.084*emblem,.06,.146*emblem,.38*emblem,3,-.154*emblem)
             badge(-.375,.36,.069,pale,dark)
             legend(-.193,.362,.265,.079,7,False,True)
             legend(-.284,.177,.276,.149,3)
@@ -156,6 +156,21 @@ class Assembly(RK.Kit):
             legend(.047,-.283,.286,.041,7,True)
             legend(.043,-.369,.249,.039,9)
             badge(.325,-.302,.082,pale,dark)
+        elif ink == 'bold':
+            # A few big names down one side of a dark clear plate, one wide name below and a red mark.
+            if normal[1] > 0:
+                u *= -1
+            quadrangle('anod_red',.03,.16,.12,.30,1,-.10)
+            quadrangle('rib_red',.045,.18,.07,.19,2,-.07)
+            badge(-.02,-.02,.10,pale,dark,8)
+            legend(-.27,.355,.37,.088,6)
+            legend(-.33,.215,.20,.115,3)
+            legend(-.27,.075,.33,.075,6)
+            legend(-.05,-.215,.44,.125,5)
+            badge(-.37,-.10,.085,pale,dark,7)
+            badge(-.38,-.32,.080,pale,dark,5)
+            legend(-.06,-.365,.30,.085,4,False,True)
+            legend(.33,-.33,.16,.05,4)
         elif ink == 'box':
             legend(-.248,.275,.179,.047,6)
             legend(-.252,.165,.206,.086,7,False,True)
@@ -179,7 +194,7 @@ class Assembly(RK.Kit):
             raise ValueError(ink)
 
 
-def slots(spec, radius, rng):
+def slots(spec, radius, rng, loose=0):
     """Settle a randomised pack in the bin once. Earlier balls mostly fill the floor first.
 
     The centres stay attached to the chassis. The replay tells us the count,
@@ -216,7 +231,20 @@ def slots(spec, radius, rng):
         grad[:,2] += weight*mass
         return .5*(overlap@overlap) + weight*((p[:,2]-z0)@mass), grad.ravel()
 
-    for attempt in range(7):
+    packed = None
+    for attempt in range(loose):
+        # A tipped-in heap: no rows. Fall from anywhere in the bin, settle under
+        # weight, then let go of the last overlaps. A very full bin may not
+        # fit this way. It then keeps the layered pack below.
+        p = np.c_[rng.uniform(-xy[0],xy[0],cap),rng.uniform(-xy[1],xy[1],cap),rng.uniform(z0,z1,cap)]
+        for grow, weight in ((.002,.004),(.0015,.0012),(.001,.0003),(.0006,.00006),(.0003,.00001),(.0002,0)):
+            diameter = 2*radius+grow
+            p = minimize(energy,p.ravel(),method='L-BFGS-B',jac=True,bounds=bounds,
+                         options=dict(gtol=1e-8,ftol=1e-13,maxiter=600)).x.reshape(-1,3)
+        if np.all(np.linalg.norm(p[a]-p[b],axis=1) > 2*radius+.00002):
+            packed = p
+            break
+    for attempt in range(7 if packed is None else 0):
         # Random start, soft contacts under gravity, relax final overlaps.
         p = lattice+rng.uniform(-1,1,lattice.shape)*[.069,.07,.036]*(.87**attempt)
         for diameter, weight in [(2*radius+.003,.0015),(2*radius+.0004,.00008),(2*radius+.00018,0)]:
@@ -226,7 +254,9 @@ def slots(spec, radius, rng):
         if np.all(np.linalg.norm(p[a]-p[b],axis=1) > 2*radius+.00002):
             break
     else:
-        raise ValueError(f'Unable to fit {cap} balls in hopper')
+        if packed is None:
+            raise ValueError(f'Unable to fit {cap} balls in hopper')
+        p = packed
     # Low loads in a deployed intake can be seen at the lip. Cross
     # feed machines often keep a row in front even during a burst.
     order = np.argsort(p[:,2]+rng.uniform(-.022,.022,len(p))-hp.get('front_bias',-.041)*p[:,0])
@@ -306,6 +336,13 @@ def net(spec, bounds, balls):
                 z = np.maximum(z,supported)
             return np.c_[x,yy,z]
 
+        if hp.get('veil'):
+            # Fine knitted mesh reads as smoky cloth at this distance. The
+            # sheet is see-through in the mask, like every clear panel.
+            nu, nv = 13, 11
+            U,V = np.meshgrid(np.linspace(0,1,nu),np.linspace(0,1,nv),indexing='ij')
+            k.add('veil',cloth(U.ravel(),V.ravel())+[0,0,.0015],
+                  [[i*nv+j,(i+1)*nv+j,(i+1)*nv+j+1,i*nv+j+1] for i in range(nu-1) for j in range(nv-1)])
         for u,v,edge in yarns(x1-x0,2*y,hp['pitch'],hp.get('weave','square')):
             r = hp['cord']*(1.69 if edge else 1.)
             k.tube('net_cord',cloth(u,v),[r]*len(u),4,ref=(0,0,1.))
@@ -393,6 +430,9 @@ def hopper(k, spec, outer, balls):
             k.bar('abs',(x1,y,lip),(x1+.011,y,low+.016),.019)
             if 'side_grid' in spec['details']:
                 k.card((.151,y+.008*s,top-.138), (0,s,0), .509,.302,'box',11+s)
+            if 'side_patches' in spec['details']:
+                from refine_kit import side_stickers
+                side_stickers(k,.095,y+.0055*s,top-.145,.50,.30,s,np.random.default_rng(31+s))
             if 'braces' in spec['details']:
                 k.gusset(y+s*.015,[(x1-.23,.169),(x1-.086,.216),(x1-.01,.173)],'machined',s)
                 k.gear(x1-.108,y+s*.012,.182,.042,'machined')
@@ -489,7 +529,7 @@ def intake(k, spec, bounds, outer, team):
     reach = outer/2
     arm, style, z = it['arm'], it['style'], it['z']
     if style == 'internal':
-        k.roller(reach-.043,z+.016,.039,it['roller'],.302,5,'salmon')
+        k.roller(reach-.043,z+.016,.039,it['roller'],.302,5,'black_oxide' if 'plain_roller' in spec['details'] else 'salmon')
         k.roller(reach-.038,z-.053,.012,'black',.308,9,'tyre')
         for s in (-1,1):
             k.bar('black_oxide',(reach-.008,.305*s,z-.037),(reach-.081,.312*s,.19),.019)
@@ -747,7 +787,7 @@ def swivel(base, name, centre, reach):
     return dict(name='head_'+name, loc=[x,y,0.], motion='aim', outlet=name), head
 
 
-def exit_wheels(k, bank):
+def exit_wheels(k, bank, printed=False, guide=None):
     """The marks on one broad shaft are wheel treads, not separate turrets."""
     trim = bank['trim']
     sign = cos(np.radians(bank['bearing_deg']))
@@ -758,12 +798,13 @@ def exit_wheels(k, bank):
         for a in (-.045,0,.045):
             k.cyl('tyre',(axle,y+a-.018,h),(axle,y+a+.018,h),.034,16)
             k.cyl(trim,(axle,y+a-.005,h),(axle,y+a+.005,h),.035,16)
-        k.cyl('black_oxide',(x-.071*sign,y-.071,h-.018),(x-.071*sign,y+.071,h-.018),.037,16)
+        if not printed:
+            k.cyl('black_oxide',(x-.071*sign,y-.071,h-.018),(x-.071*sign,y+.071,h-.018),.037,16)
         for s in (-1,1):
             v = y+s*.078
             path = [(x-.092*sign,v,h-.074),(x-.094*sign,v,h-.014),
                     (x-.078*sign,v,h+.022),(x-.043*sign,v,h+.045),(x+.009*sign,v,h+.051)]
-            k.tube(trim,path,[.005]*len(path),6,ref=(0,1,0))
+            k.tube(guide or trim,path,[.005]*len(path),6,ref=(0,1,0))
             k.bar('brushed',path[-1],(axle,v,h),.009,.006)
             k.cyl('machined',(axle,v,h),(axle,v-s*.007,h),.018,10)
             k.cyl('black_oxide',(axle,v,h),(axle,v+s*.002,h),.008,6)
@@ -906,9 +947,14 @@ def placard(k, spec, rng):
         k.bar('punched_rail',(-.358,-.293,.248),(-.358,.293,.248),.007,.011)
     for s in (-1,1):
         y=s*.349
-        k.box('ink_screen',middle,y,.172,p['length'],.009,p['rise'])
+        if 'clear_sides' in spec['details']:
+            k.sheet('smoke_panel',[(start,y,.172),(end,y,.172),(end,y,top),(start,y,top)])
+        else:
+            k.box('ink_screen',middle,y,.172,p['length'],.009,p['rise'])
         if 'side_grid' in spec['details']:
-            k.card((middle,y+s*.011,.172+p['rise']/2),(0,s,0),p['length'],p['rise']-.011,'placard',62+s)
+            k.card((middle,y+s*.011,.172+p['rise']/2),(0,s,0),p['length'],p['rise']-.011,
+                   'bold' if 'bold_sponsors' in spec['details'] else 'placard',62+s,
+                   emblem=.55 if 'small_emblem' in spec['details'] else 1.)
         if 'edge_led' in spec['details']:
             k.bar('lamp_ice',(start,y+s*.014,top),(start+p['strip'],y+s*.014,top),.012,.016)
             k.bar('lamp_green',(start-.011,y+s*.014,top),(start+.029,y+s*.014,top),.013,.02)
@@ -971,12 +1017,15 @@ def hood(k, spec, rng):
     path.extend([(-.267-.128*cos(a),.372+.143*sin(a)) for a in np.linspace(.12,pi/2,10)])
     path.append((-.185,.506))
     half = spec.get('shroud',{}).get('half',.245)
+    low, high = span = spec.get('shroud',{}).get('span',(-half,half))
     for j, ((a,b),(c,d)) in enumerate(zip(path,path[1:])):
-        k.sheet('shroud',[(a,-half,b),(a,half,b),(c,half,d),(c,-half,d)])
+        k.sheet('shroud',[(a,low,b),(a,high,b),(c,high,d),(c,low,d)])
     for s in (-1,1):
-        k.tube('machined',[(x,half*s,z) for x,z in path],[.008]*len(path),8)
-        k.tube('perforated',[(x-.002,(half+.008)*s,z+.001) for x,z in path],[.004]*len(path),6)
-        k.bar('machined',(-.393,half*s,.17),(-.315,half*s,.489),.012)
+        edge = span[(s+1)//2]
+        k.tube(spec.get('shroud',{}).get('edge_mat','machined'),[(x,edge,z) for x,z in path],[spec.get('shroud',{}).get('edge',.008)]*len(path),8)
+        if 'edge' not in spec.get('shroud',{}):
+            k.tube('perforated',[(x-.002,edge+.008*s,z+.001) for x,z in path],[.004]*len(path),6)
+            k.bar('machined',(-.393,edge,.17),(-.315,edge,.489),.012)
         k.sheet('frost',[(-.366,.33*s,.171),(-.367,.33*s,.475),(-.176,.33*s,.501),
                          (-.098,.33*s,.418),(-.139,.33*s,.179)])
         k.bar('brushed',(-.355,.326*s,.474),(-.162,.326*s,.493),.011)
@@ -1142,17 +1191,23 @@ def turret(k, spec, rng):
 LAUNCHERS = dict(twin=twin, hood=hood, salmon=salmon, crossbar=crossbar, placard=placard, turret=turret)
 
 
-def build(spec, team, alliance, outer, radius, seed=2718, *, team_shooters=False):
+def build(spec, team, alliance, outer, radius, seed=2718, *, team_shooters=False, refine=None):
     base = Assembly()
     rng = np.random.default_rng([seed, int(team)])
     materials = dict(SURFACES)
+    if refine:
+        # Optional second look at covers, surfaces, nets and a few mechanisms.
+        import refine_kit
+        spec = refine_kit.adjust(spec, refine, team)
+        materials.update({k: {**SURFACES.get(k, {}), **v} for k, v in refine['surfaces'].items()})
+    palette = dict(materials)
     frame = outer-2*RK.BUMPER_T
     RK._base(base,frame,rng,spec["drive_accent"])
     tray = spec.get('working_tray', {}) if team_shooters else {}
     for key in ('cloth', 'number'):
         if key in tray:
             spec = {**spec, key: {**spec[key], **tray[key]}}
-    sleeve.sew(base, spec, outer, team, alliance, rng, materials)
+    sleeve.sew(base, spec, outer, team, alliance, rng, materials, refine and refine['cover'])
     if team_shooters:
         from shooter_feed import hopper as working_hopper
         bank = spec['shooter']
@@ -1167,7 +1222,10 @@ def build(spec, team, alliance, outer, radius, seed=2718, *, team_shooters=False
         if 'roller_z' in tray:
             it.update(z=tray['roller_z'], radius=tray['roller_r'])
         spec = dict(spec, working_shooter=bank, hopper=hp, intake=it)
-    balls = slots(spec,radius,rng)
+    if refine:
+        spec['hopper'] = refine_kit.cords(spec['hopper'], refine, team)
+    balls = slots(spec,radius,np.random.default_rng([seed, int(team), 7]) if refine else rng,
+                  refine.get('loose_pack', 0) if refine else 0)
     if spec['launcher'] == 'enclosed':
         from modular_launcher import enclosure
         if not team_shooters or bank['kind'] not in ('none', 'spill') or spec['intake'].get('travel'):
@@ -1201,7 +1259,10 @@ def build(spec, team, alliance, outer, radius, seed=2718, *, team_shooters=False
         from district_kit import fold
         moving = (moving if isinstance(moving,list) else [moving] if moving else []) + [fold(spec,outer)]
     if team_shooters and spec['shooter']['kind'] != 'turret':
-        exit_wheels(base,spec['shooter'])
+        exit_wheels(base,spec['shooter'],printed=refine and 'red_frame' in refine_kit.select(refine,team).get('add',()),
+                    guide='black_oxide' if refine else None)
+    if refine:
+        refine_kit.apply(sled, base, spec, bounds, refine, team, np.random.default_rng([seed, int(team), 3]))
     moving_bin = sled.parts()+net(spec,bounds,balls)+balls
     joints = []
     travel = spec['intake'].get('travel',0.)
@@ -1226,7 +1287,7 @@ def build(spec, team, alliance, outer, radius, seed=2718, *, team_shooters=False
     # Keep a finish change on one team's components local to that robot.
     # Preserve the mask policy of its surface in mixed-material meshes.
     finishes = dict(spec.get('finishes', {}))
-    opacity = tray.get('opacity', {})
+    opacity = {**tray.get('opacity', {}), **(refine_kit.select(refine, team).get('opacity', {}) if refine else {})}
     for name, alpha in opacity.items():
         # Only thin sheets already marked as see-through in both the
         # colour mesh and the ID pass. Never turn a solid part invisible.
@@ -1234,13 +1295,13 @@ def build(spec, team, alliance, outer, radius, seed=2718, *, team_shooters=False
             raise ValueError(f'Invalid transparent sheet finish for {name}')
         finishes.setdefault(name, {})
     for name, changes in finishes.items():
-        if 'alpha' in changes or name not in SURFACES:
+        if 'alpha' in changes or name not in palette:
             raise ValueError(f'Expected a known finish without a visibility change: {name}')
         key = f'team_{team}_{name}'
         matched = [p for p in parts if p['mat']==name]
         if not matched:
             raise ValueError(f'Unused finish: {team} {name}')
-        materials[key] = {**SURFACES[name], **changes}
+        materials[key] = {**palette[name], **changes}
         if name in opacity:
             if any(not p.get('through') for p in matched):
                 raise ValueError(f'Solid component shares transparent sheet {name}')

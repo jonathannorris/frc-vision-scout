@@ -290,10 +290,10 @@ def joint_keys(robot, poses, job, events, desc, launches):
     return mapping
 
 
-def sphere():
-    """Same 12 by 8 mesh as sphereMesh in baku_render.js."""
-    i, j = np.meshgrid(np.arange(1,8),np.arange(12))
-    t, p = i.ravel()*np.pi/8, j.ravel()*np.pi/6
+def sphere(seg=12, rings=8):
+    """Same mesh as sphereMesh in baku_render.js, 12 by 8 unless the job names another."""
+    i, j = np.meshgrid(np.arange(1,rings),np.arange(seg))
+    t, p = i.ravel()*np.pi/rings, j.ravel()*2*np.pi/seg
     return np.vstack([[0,0,1], np.c_[np.sin(t)*np.cos(p), np.sin(t)*np.sin(p), np.cos(t)], [0,0,-1]])
 
 
@@ -372,13 +372,13 @@ def check_tall_clearance(world, slot, i):
                     raise ValueError(f'{slot} too tall to cross the trench at index {i}')
 
 
-def envelope(robot, poses, motion, cam, exact, above_trench=False):
+def envelope(robot, poses, motion, cam, exact, above_trench=False, ball_mesh=(12, 8)):
     """Compare the same projected part vertices as the render uses at shutter centre.
 
     A convex hull is sufficient in a pinhole image. For final numbers the
     --all-vertices path also includes every point under the nonlinear warp.
     """
-    uvball = sphere()
+    uvball = sphere(*ball_mesh)
     parts_by_joint = {k:[] for k in [None,*motion]}
     for p in robot['parts']:
         if p['kind']=='ball':
@@ -479,7 +479,7 @@ def replay_speeds(truth):
             q['speed'] = float(v)
 
 
-def reskin(job, truth, events, desc, exact=False):
+def reskin(job, truth, events, desc, exact=False, refine=None):
     src = job['source_frames']
     bf = job['blender_frames']
     if [r['source_frame'] for r in truth['frames']] != src or [r['blender_frame'] for r in truth['frames']] != bf:
@@ -516,7 +516,7 @@ def reskin(job, truth, events, desc, exact=False):
         if events['capacity'][s] != capacity:
             raise ValueError('Capacity changed since physics run')
         mats, parts, joints = CK.build(spec,team,robot['alliance'],rows[0]['outer'],job['floor_balls']['r'],
-                                       team_shooters=live)
+                                       team_shooters=live,refine=refine)
         job['materials'].update(mats)
         for p in parts:
             if p['mat'] not in job['materials']:
@@ -526,7 +526,8 @@ def reskin(job, truth, events, desc, exact=False):
         above_trench = spec.get('above_trench', False)
         if live:
             stage_feeders(robot, spec['shooter'], motion, job, truth['launches'],above_trench)
-        envelope(robot,rows,motion,truth['camera'],exact,above_trench)
+        envelope(robot,rows,motion,truth['camera'],exact,above_trench,
+                 refine['balls']['mesh'] if refine and 'balls' in refine else (12,8))
         summary[s] = dict(team=team, min=min(counts[s]), max=max(counts[s]), end=counts[s][-1],
                           capacity=capacity, first=counts[s][0],
                           height_in=round(max(q['top'] for q in rows)/.0254,2), mechanism=spec['launcher'],
@@ -562,6 +563,7 @@ def main():
     ap.add_argument('--venue-cache',type=Path,help='external directory to reuse generated arena geometry and motion')
     ap.add_argument('--dashboard',type=Path,help='use the same export snapshot as build_job')
     ap.add_argument('--all-vertices',action='store_true',help='use all active vertices even under lens distortion')
+    ap.add_argument('--refine',type=Path,help='second look at robots, foam, tags and panels, e.g. refine_2026.json')
     args = ap.parse_args()
     if not (args.profiles or args.event):
         ap.error('specify --profiles or --event or both')
@@ -582,9 +584,15 @@ def main():
                          'Otherwise use build_job --calibration and --keep-field-camera here.')
             field_camera(job,truth,fit)
             rec['field_fit'] = fit
+    extra = None
+    if args.refine:
+        import refine
+        extra = refine.load(args.refine, args.event)
+        refine.before(job, extra)
+        shutil.copy2(args.refine,dst/'refine.json')
     if args.profiles:
         events = load_json(src/'pickups.json')
-        rec['models'] = reskin(job,truth,events,desc,args.all_vertices)
+        rec['models'] = reskin(job,truth,events,desc,args.all_vertices,extra)
         shutil.copy2(args.profiles,dst/'robot_profiles.json')
     for f in ['pickups.json','floor_fuel.npz','scoring_truth.json']:
         if (src/f).exists():
@@ -597,6 +605,8 @@ def main():
         if args.venue_detail:
             import arena_detail
             layers = load_json(args.settings)[args.event]['detail']
+            if extra:
+                layers = refine.layers(layers, extra)
             if 'title_bounds' in layers:
                 job['overlay']['title_bounds'] = layers['title_bounds']
             if 'bar_style' in layers:
@@ -613,6 +623,8 @@ def main():
                             job['dynamic_text'][f'match_timer_{side}_digits'][str(bf)] = f'{mm:02d}:{ss:02d}'
             arena_detail.apply(job, truth, layers, args.venue_detail, dst)
         shutil.copy2(args.settings,dst/'event_looks.json')
+    if extra:
+        rec['refine'] = refine.after(job, truth, extra, dst)
     for name, data in [('job',job),('truth3d',truth)]:
         with (dst/f'{name}.json').open('w') as stream:
             json.dump(data,stream,separators=(',',':'), allow_nan=False)

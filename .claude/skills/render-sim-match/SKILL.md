@@ -152,6 +152,10 @@ private run notes (not in the repo): `data/work/synth_20261212/codex_realism_202
   `--outpost-cues`, `--rolling-start`, `--fuel-pen`, `--position-marks` where the match has them). Then
   `apply_look.py --profiles ... --event <event> --venue-detail arena` and
   `render_prep.py --thin-flight --merge-rigid --border 67`.
+- **Third pass (22 December 2026):** `apply_look.py --refine refine_2026.json` adds readable hub tags, better covers,
+  nets and panels, and per-event foam, carpet and light. Use it for new renders once the owner has accepted the look;
+  for a new event fit its block first with `refine_fit.py --suggest` (README, "A third realism pass"). Leave it out to
+  rebuild an older job to the byte. No whole match has been rendered with it yet.
 - **Render:** `vast/realism_range.sh` in place of `start_parts.sh`, with `BAKU_VERSION=0.7.5` (it writes a private
   Baku configuration with `gpu_slots` and `max_gpu_sessions` equal to the worker count; never rely on 0.7.5's
   installed limit of three sessions, and never pass `"require_optix":true` or `--persist` under 0.7.5). Five workers

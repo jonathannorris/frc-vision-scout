@@ -56,6 +56,49 @@ def rubber(rng, shape, density):
     return mask
 
 
+def soil(rng, shape, density, cfg):
+    """Optional day's dirt: soft dark blots, darker where robots turn, and curled black skids of a wheel's width."""
+    h, w = shape
+    mask = np.zeros(shape, np.float32)
+    for _ in range(cfg['blots']):
+        u, v = rng.uniform(0, w), rng.uniform(0, h)
+        r = density*(.03+rng.gamma(1.6, .055))
+        axes = (max(1, round(r*rng.uniform(.6, 1.6))), max(1, round(r*rng.uniform(.4, 1.))))
+        layer = rng.uniform(-.17, .045)
+        x0, x1 = int(max(0, u-3*r)), int(min(w, u+3*r+1))
+        y0, y1 = int(max(0, v-3*r)), int(min(h, v+3*r+1))
+        patch = np.zeros((y1-y0, x1-x0), np.float32)
+        cv2.ellipse(patch, (round(u)-x0, round(v)-y0), axes, rng.uniform(0, 180), 0, 360, layer, -1)
+        mask[y0:y1, x0:x1] += cv2.GaussianBlur(patch, (0, 0), max(1., .33*r))
+    for _ in range(cfg['skids']):
+        u, v = rng.uniform(0, w), rng.uniform(0, h)
+        R = density*rng.uniform(.08, .55)
+        a = rng.uniform(0, 360)
+        cv2.ellipse(mask, (round(u), round(v)), (round(R), round(R*rng.uniform(.7, 1.))), 0, a, a+rng.uniform(25, 140),
+                    rng.uniform(-.24, -.06), max(1, round(density*rng.uniform(.006, .028))), cv2.LINE_AA)
+    for _ in range(cfg.get('creases', 0)):
+        # Carpet laid loose over a gym floor ruckles. The folds wander, mostly along the rolls.
+        u, v = rng.uniform(0, w), rng.uniform(0, h)
+        a = rng.normal(0, .45) + (np.pi/2 if rng.random() < .28 else 0)
+        n = rng.integers(5, 12)
+        turn = a + np.cumsum(rng.normal(0, .38, n))
+        step = density*rng.uniform(.06, .19)
+        pts = np.column_stack([u+np.cumsum(np.cos(turn))*step, v+np.cumsum(np.sin(turn))*step])
+        cv2.polylines(mask, [np.rint(pts).astype(np.int32)], False, rng.uniform(-.17, -.05), max(1, round(density*rng.uniform(.006, .018))), cv2.LINE_AA)
+    return cv2.GaussianBlur(mask, (0, 0), density*.006)*cfg.get('depth', 1.)
+
+
+def litter(base, rng, scale, count):
+    """Shreds of paper, foam and tape left on the floor. A few pixels each from the near cameras."""
+    h, w = base.shape[:2]
+    for _ in range(count):
+        c = rng.uniform([0, 0], [w, h])
+        r = scale*rng.uniform(.0035, .0125)
+        pts = c + r*rng.normal(0, 1, (rng.integers(3, 6), 2))*[rng.uniform(.6, 1.8), 1]
+        tone = rng.uniform(.38, .80)
+        cv2.fillPoly(base, [cv2.convexHull(np.rint(pts).astype(np.int32))], (tone, tone*.975, tone*.96))
+
+
 def weave(path, cfg, layers):
     """Linear reflectance and a slowly varying, coloured incident-light
     approximation. Real Cycles lamps, shadows and indirect light still apply.
@@ -80,6 +123,8 @@ def weave(path, cfg, layers):
     grain -= .059*np.exp(-((y-FM.CY)/.089)**2)
     marks = rubber(rng,(h,w),scale)*cfg['tracks']
     grain += marks
+    if 'soil' in cfg:
+        grain += soil(np.random.default_rng([cfg['seed'], 5]), (h,w), scale, cfg['soil'])
     # The carpet and tape meet in the same map. Keep the actual tape
     # meshes in place for the thickness, highlights and shared ID pass.
     base = np.empty((h,w,3),'f')
@@ -129,6 +174,8 @@ def weave(path, cfg, layers):
             v = (FM.CY-b)*scale+h/2+j*.98
             xy = np.array([[u-4,v-1],[u-1,v+.6],[u+1,v],[u+2,v-1.8],[u+4,v-2.5]])
             cv2.polylines(base,[np.rint(xy).astype('i')],False,(.75,.73,.69),1)
+    if 'soil' in cfg:
+        litter(base, np.random.default_rng([cfg['seed'], 6]), scale, cfg['soil']['litter'])
     np.clip(base,.0,1.,out=base)
     encoded = np.where(base<.0031308,12.92*base,1.055*base**(1/2.4)-.055)
     pixels = np.rint(255*encoded[:,:,::-1]).astype(np.uint8)

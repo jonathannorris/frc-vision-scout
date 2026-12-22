@@ -89,12 +89,15 @@ def vinyl(digit, style, stroke):
                 yield [(xa, bot), (xc, bot), (xd, top), (xb, top)]
 
 
-def sew(k, spec, outer, team, alliance, rng, materials):
+def sew(k, spec, outer, team, alliance, rng, materials, refine=None):
+    """refine (off by default): the second look at real covers. Fabric pulled tight over square boards has
+    small corner radii, a crisp upper edge, folded corner flaps and hardly any mottling."""
     band, mark = spec["cloth"], spec["number"]
+    tight = refine or {}
     # The two sets of bumpers need not carry identical graphics. Most
     # use a shared cut pattern. Keep just the differences by colour.
     mark = {**mark, **mark.get("by_alliance", {}).get(alliance, {})}
-    h, corner = outer/2, .046
+    h, corner = outer/2, tight.get("corner", .046)
     flat, zc = h-corner, Z0+HEIGHT/2
     # Trim the pad at its junctions. Two very slightly different half-rolls show in grazing light.
     mat = f"sleeve_{team}"
@@ -104,14 +107,36 @@ def sew(k, spec, outer, team, alliance, rng, materials):
                           cloth=band['wear'], emission=.27)
     materials[mat+'_edge'] = dict(color=[a*.68 for a in color], rough=.92)
     materials[mat+'_fade'] = dict(color=[min(1, a*1.12+.043) for a in color], rough=.95)
+    if tight:
+        # Keep a trace of each team's own dye lot.
+        color = [(1-tight['own'])*a+tight['own']*b for a, b in zip(tight[alliance], color)]
+        gain = 1 + .5*(band['gain']-1)
+        base = [round(min(.98, a*gain), 4) for a in color]
+        fabric = dict(rough=tight['rough'], sheen=tight['sheen'], emission=tight['emission'][alliance])
+        materials[mat] = dict(color=base, cloth=round(tight['mottle']*band['wear'], 4), **fabric)
+        materials[mat+'_edge'] = dict(color=[a*.80 for a in base], **fabric)
+        materials[mat+'_fade'] = dict(color=[min(1, a*1.05+.012) for a in base], **fabric)
     profiles = [(.0, .016), (.008, .006), (.020, .0), (.049, .0), (.065, .0036),
                 (.079, .0), (.117, .0), (.129, .005), (HEIGHT, .017), (HEIGHT, .074),
                 (HEIGHT-.014, .085), (.012, .085), (.0, .075)]
+    if tight:
+        # Two foam rounds behind the cloth leave the faintest waist. The
+        # top turns over in under half an inch and carries a bright line.
+        profiles = [(.0, .010), (.004, .0035), (.012, .0), (.049, .0004), (.065, .0016),
+                    (.081, .0004), (.126, .0), (.1335, .0032), (HEIGHT, .0095), (HEIGHT, .074),
+                    (HEIGHT-.014, .085), (.012, .085), (.0, .075)]
     side_phase = rng.uniform(0, 6.28, 4)
 
     def outward(side, u, z):
         # Sleeve wrinkles are anchored to the pad, including the lettering.
         phase = side_phase[side]
+        if tight:
+            # Tension runs lengthwise. Pulls fan out from the corners and
+            # die away in a hand's width.
+            pull = math.exp(-(flat-min(abs(u), flat))/.055)
+            return (-.0009 + .0007*math.cos(17*u+phase+2*z)
+                    - tight['pucker']*pull*(.5+.5*math.sin(95*z+31*u+phase))
+                    - .0006*math.exp(-((abs(u)-band['seam'])/.004)**2))
         return (-.0016 + .00105*math.cos(31*u+phase+3*z)
                 + .00067*math.sin(102*u+9*z+phase)
                 - .0022*math.exp(-((abs(u)-band['seam'])/.006)**2))
@@ -153,8 +178,19 @@ def sew(k, spec, outer, team, alliance, rng, materials):
     for i in skip:
         faces.extend([list(range(i*m,(i+1)*m)),list(range((i+1)*m,(i+2)*m))[::-1]])
     k.add(mat, verts, faces)
+    if tight.get('flap'):
+        # Corner of the cover folded round and stapled. It ends in a clean
+        # vertical edge on one face, a little proud of the cloth below.
+        side_of = rng.integers(0, 2, 4)
+        for i, n in enumerate(NORMALS):
+            face, s = (i, 1.) if side_of[i] else ((i+1) % 4, -1.)
+            u1 = s*(flat-tight['flap']*rng.uniform(.75, 1.2))
+            pts = [surface(face, u1+s*.0015*math.sin(40*z), z, .0009) for z, _ in profiles[1:9]]
+            k.tube(mat+'_edge', pts, [.0011]*len(pts), 4)
     for face, offset in enumerate(mark["positions"]):
         seams = [-band['seam'],band['seam']]
+        if tight:
+            seams = []
         if 'join' in band:
             seams.append(band['join'])
         for u in seams:
@@ -166,7 +202,7 @@ def sew(k, spec, outer, team, alliance, rng, materials):
                 pts = [surface(face, u+shift, z, .0011) for z, _ in profiles[:9]]
                 k.tube(mat+label, pts, [r]*len(pts), 5)
         # Loose threads, a few areas of broken nap and a small dark rub on the lower edge.
-        for i in range(int(13*band['wear'])):
+        for i in range(int(13*band['wear']*tight.get('threads', 1.))):
             u = rng.uniform(-flat+.04, flat-.04)
             z = rng.choice([.013, .023, .034, .108, .123]) + rng.uniform(-.005, .005)
             length = rng.uniform(.004, .034)

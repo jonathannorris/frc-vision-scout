@@ -1,0 +1,2366 @@
+{
+ "default": {
+  "note": "Second look at robots, foam, tags and clear panels, 22 December 2026",
+  "finish_glow": 0.12,
+  "cover": {
+   "corner": 0.019,
+   "flap": 0.055,
+   "pucker": 0.0022,
+   "rough": 0.62,
+   "sheen": 0.05,
+   "mottle": 0.16,
+   "threads": 0.3,
+   "own": 0.25,
+   "red": [
+    0.86,
+    0.036,
+    0.045
+   ],
+   "blue": [
+    0.011,
+    0.064,
+    0.31
+   ],
+   "emission": {
+    "red": 1.0,
+    "blue": 0.3
+   }
+  },
+  "net": {
+   "cord_scale": 0.62,
+   "min_cord": 0.0009
+  },
+  "balls": {
+   "mesh": [
+    24,
+    16
+   ]
+  },
+  "surfaces": {
+   "held_foam": {
+    "rough": 0.68,
+    "emission": 0,
+    "foam": {
+     "hue": 0.014,
+     "value": 0.17,
+     "relief": 0.1
+    }
+   },
+   "vinyl": {
+    "color": [
+     0.93,
+     0.92,
+     0.91
+    ],
+    "rough": 0.55,
+    "emission": 3.2
+   },
+   "powder": {
+    "color": [
+     0.84,
+     0.83,
+     0.83
+    ],
+    "rough": 0.38,
+    "metallic": 0.0,
+    "emission": 0.15,
+    "coat": 0.3
+   },
+   "machined": {
+    "color": [
+     0.8,
+     0.8,
+     0.83
+    ],
+    "rough": 0.27,
+    "metallic": 0.88,
+    "worn": {
+     "rough": 0.35,
+     "tone": 0.5
+    }
+   },
+   "brushed": {
+    "color": [
+     0.63,
+     0.63,
+     0.67
+    ],
+    "rough": 0.38,
+    "metallic": 0.82,
+    "worn": {
+     "rough": 0.4,
+     "tone": 0.6
+    }
+   },
+   "fabricator": {
+    "color": [
+     0.33,
+     0.33,
+     0.36
+    ],
+    "rough": 0.36,
+    "metallic": 0.8,
+    "worn": {
+     "rough": 0.4,
+     "tone": 0.5
+    }
+   },
+   "plate_alu": {
+    "color": [
+     0.52,
+     0.51,
+     0.54
+    ],
+    "rough": 0.5,
+    "metallic": 0.25,
+    "worn": {
+     "scale": 14,
+     "rough": 0.5,
+     "tone": 0.7
+    }
+   },
+   "newsprint": {
+    "color": [
+     0.9,
+     0.89,
+     0.88
+    ],
+    "rough": 0.5,
+    "emission": 0.7
+   },
+   "perforated": {
+    "color": [
+     0.72,
+     0.73,
+     0.75
+    ],
+    "rough": 0.28,
+    "metallic": 0.85,
+    "emission": 0,
+    "worn": {
+     "rough": 0.4,
+     "tone": 0.4
+    }
+   },
+   "punched_rail": {
+    "color": [
+     0.85,
+     0.86,
+     0.9
+    ],
+    "rough": 0.24,
+    "metallic": 0.88,
+    "emission": 0,
+    "worn": {
+     "rough": 0.3,
+     "tone": 0.4
+    }
+   },
+   "laser": {
+    "emission": 0,
+    "metallic": 0.6
+   },
+   "black_oxide": {
+    "color": [
+     0.014,
+     0.013,
+     0.016
+    ],
+    "rough": 0.33,
+    "metallic": 0.2,
+    "worn": {
+     "rough": 0.4,
+     "tone": 1.2
+    }
+   },
+   "abs": {
+    "color": [
+     0.018,
+     0.016,
+     0.02
+    ],
+    "rough": 0.42,
+    "worn": {
+     "rough": 0.4,
+     "tone": 1.0
+    }
+   },
+   "sheet_edge": {
+    "color": [
+     0.88,
+     0.89,
+     0.95
+    ],
+    "rough": 0.25,
+    "emission": 1.2
+   },
+   "patch_red": {
+    "color": [
+     0.62,
+     0.035,
+     0.05
+    ],
+    "rough": 0.4
+   },
+   "patch_navy": {
+    "color": [
+     0.028,
+     0.035,
+     0.12
+    ],
+    "rough": 0.4
+   },
+   "patch_purple": {
+    "color": [
+     0.16,
+     0.035,
+     0.24
+    ],
+    "rough": 0.4
+   },
+   "patch_blue": {
+    "color": [
+     0.04,
+     0.2,
+     0.52
+    ],
+    "rough": 0.4
+   },
+   "veil": {
+    "color": [
+     0.018,
+     0.016,
+     0.018
+    ],
+    "rough": 0.8,
+    "alpha": 0.36
+   },
+   "frost": {
+    "color": [
+     0.72,
+     0.73,
+     0.78
+    ],
+    "rough": 0.13,
+    "metallic": 0.75,
+    "alpha": 0.1,
+    "sheet": {
+     "gain": 0.55,
+     "haze": 0.35,
+     "wave": 0.35
+    }
+   },
+   "rose": {
+    "color": [
+     0.72,
+     0.4,
+     0.43
+    ],
+    "rough": 0.13,
+    "metallic": 0.6,
+    "alpha": 0.13,
+    "sheet": {
+     "gain": 0.55,
+     "haze": 0.35,
+     "wave": 0.35
+    }
+   },
+   "clear_guard": {
+    "color": [
+     0.8,
+     0.8,
+     0.86
+    ],
+    "rough": 0.11,
+    "metallic": 0.8,
+    "alpha": 0.085,
+    "sheet": {
+     "gain": 0.6,
+     "haze": 0.35,
+     "wave": 0.4
+    }
+   },
+   "tinted": {
+    "color": [
+     0.42,
+     0.4,
+     0.43
+    ],
+    "rough": 0.12,
+    "metallic": 0.7,
+    "alpha": 0.16,
+    "sheet": {
+     "gain": 0.6,
+     "haze": 0.3,
+     "wave": 0.4
+    }
+   },
+   "net_cord": {
+    "specular": 0.2
+   },
+   "shroud": {},
+   "smoke_panel": {
+    "color": [
+     0.1,
+     0.09,
+     0.11
+    ],
+    "rough": 0.13,
+    "metallic": 0.25,
+    "alpha": 0.55,
+    "sheet": {
+     "gain": 0.45,
+     "haze": 0.2,
+     "wave": 0.35
+    }
+   }
+  },
+  "tags": {
+   "gain": 0.0,
+   "cut_m": 0.022,
+   "board": {
+    "color": [
+     0.88,
+     0.88,
+     0.88
+    ],
+    "rough": 0.45
+   }
+  },
+  "teams": {
+   "610": {
+    "seen": "qm75 292, 2852, qm59 3784, qm67 1352",
+    "hopper": {
+     "pitch": 0.026,
+     "cord": 0.0016,
+     "veil": true,
+     "sag": 0.05
+    }
+   },
+   "2935": {
+    "seen": "qm75 1584, 1939, 2885, 4350, qm18 1832",
+    "shroud": {
+     "span": [
+      -0.15,
+      0.312
+     ],
+     "edge": 0.003,
+     "edge_mat": "black_oxide"
+    },
+    "add": [
+     "hood_works"
+    ],
+    "hopper": {
+     "weave": "diamond",
+     "sag": 0.05
+    },
+    "finishes": {
+     "shroud": {
+      "color": [
+       0.012,
+       0.01,
+       0.013
+      ],
+      "rough": 0.85,
+      "cloth": 0.12
+     }
+    }
+   },
+   "8089": {
+    "seen": "qm75 3560, 4856, qm95 1143, sf1m1 1439",
+    "remove": [
+     "rear_rollers"
+    ],
+    "add": [
+     "red_frame",
+     "red_flanks"
+    ],
+    "finishes": {
+     "rib_red": {
+      "color": [
+       0.74,
+       0.062,
+       0.05
+      ],
+      "emission": 0.25
+     }
+    }
+   },
+   "9098": {
+    "seen": "qm69 2855, qm53 801, qm75 1687, 4201",
+    "add": [
+     "corner_blades",
+     "bold_sponsors",
+     "clear_sides"
+    ],
+    "hopper": {
+     "pitch": 0.085,
+     "cord": 0.0009,
+     "drawstring": false,
+     "edge_sag": 0.0,
+     "sag": 0.025
+    },
+    "remove": [
+     "comb_lift"
+    ],
+    "opacity": {
+     "frost": 0.05
+    },
+    "finishes": {
+     "ink_screen": null
+    }
+   },
+   "10554": {
+    "seen": "qm75 2266, 3712, 4035",
+    "remove": [
+     "side_grid"
+    ],
+    "add": [
+     "side_patches",
+     "box_trim",
+     "plain_roller"
+    ],
+    "finishes": {
+     "shroud": {
+      "color": [
+       0.01,
+       0.008,
+       0.01
+      ],
+      "rough": 0.2,
+      "cloth": 0,
+      "coat": 0.5
+     },
+     "rib_red": {
+      "color": [
+       0.022,
+       0.018,
+       0.02
+      ],
+      "rough": 0.5
+     }
+    }
+   },
+   "2852": {
+    "seen": "qm75 3526, 4400, 4606",
+    "opacity": {
+     "rose": 0.42
+    },
+    "finishes": {
+     "rose": {
+      "color": [
+       0.66,
+       0.16,
+       0.2
+      ]
+     }
+    },
+    "hopper": {
+     "rim": 0.505
+    }
+   },
+   "188": {
+    "seen": "pose tests of 21 December, 226 to 234 of 384 correct at Durham",
+    "finishes": {
+     "brushed": {
+      "color": [
+       0.281,
+       0.274,
+       0.245
+      ],
+      "metallic": 0.42
+     },
+     "fabricator": {
+      "color": [
+       0.173,
+       0.17,
+       0.161
+      ],
+      "rough": 0.542
+     }
+    }
+   },
+   "5596": {
+    "seen": "pose tests of 21 December",
+    "finishes": {
+     "gum": {
+      "color": [
+       0.053,
+       0.313,
+       0.095
+      ],
+      "emission": 0.118
+     },
+     "rib_red": {
+      "color": [
+       0.435,
+       0.049,
+       0.024
+      ]
+     },
+     "powder": {
+      "color": [
+       0.222,
+       0.221,
+       0.219
+      ]
+     }
+    },
+    "opacity": {
+     "frost": 0.103
+    }
+   }
+  },
+  "materials": {
+   "fuel": {
+    "rough": 0.72,
+    "emission": 0,
+    "foam": {
+     "hue": 0.014,
+     "value": 0.17,
+     "relief": 0.1
+    }
+   },
+   "shirt_black": {
+    "color": [
+     0.0085,
+     0.0065,
+     0.009
+    ],
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "shirt_red": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "shirt_blue": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "shirt_grey": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "shirt_navy": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "shirt_maroon": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "shirt_purple": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "shirt_green": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "shirt_white": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "pants_black": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "pants_jeans": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "pants_khaki": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "pants_grey": {
+    "cloth": 0.42,
+    "specular": 0.08
+   },
+   "match_blue": {
+    "color": [
+     0.045,
+     0.19,
+     0.6
+    ],
+    "rough": 0.52,
+    "metallic": 0.0
+   },
+   "match_red": {
+    "color": [
+     0.72,
+     0.1,
+     0.115
+    ],
+    "rough": 0.42
+   },
+   "match_amber": {
+    "emission": 34
+   },
+   "match_lens": {
+    "emission": 9
+   },
+   "hub_body": {
+    "color": [
+     0.012,
+     0.01,
+     0.018
+    ]
+   },
+   "hair_black": {
+    "specular": 0.2
+   },
+   "hair_brown": {
+    "specular": 0.2
+   },
+   "skirt": {
+    "specular": 0.05
+   },
+   "drape": {
+    "specular": 0.05
+   },
+   "diamond_plate": {
+    "rough": 0.075,
+    "emission": 1.2,
+    "tread": {
+     "pitch": 0.047,
+     "relief": 0.0004,
+     "strength": 0.11,
+     "edge": 18
+    }
+   }
+  },
+  "panels": {
+   "other": {
+    "base": 0.115,
+    "gain": 0.55,
+    "rough": 0.16,
+    "tint": [
+     0.8,
+     0.78,
+     0.88
+    ],
+    "metal": 0.2
+   }
+  },
+  "paint": {
+   "dark": {
+    "max": 0.12,
+    "color": [
+     0.014,
+     0.013,
+     0.017
+    ],
+    "rough": 0.34
+   }
+  },
+  "floor": {
+   "nap": [
+    0.1,
+    0.03,
+    0.045,
+    0.06
+   ],
+   "soil": {
+    "blots": 2600,
+    "skids": 420,
+    "litter": 480,
+    "depth": 1.55,
+    "creases": 420
+   }
+  },
+  "loose_pack": 60,
+  "crew_numbers": 0.45,
+  "tailor": {
+   "seed": 5,
+   "cloth_m": 0.013,
+   "hair_m": 0.01,
+   "hair_bulk": 0.16,
+   "number_bold": 0.0045,
+   "fit": {
+    "trousers": 1.2,
+    "sleeves": 1.0,
+    "shirt_deep": 1.12,
+    "shirt_wide": 1.1,
+    "caps": 0.84,
+    "tuck": 0.93
+   },
+   "tufts": {
+    "count": 150,
+    "length_m": 0.055,
+    "width_m": 0.02
+   }
+  },
+  "public": {
+   "field_y": [
+    0,
+    0
+   ],
+   "swap": {
+    "shirt_orange": [
+     "shirt_black",
+     "shirt_black",
+     "shirt_navy",
+     "shirt_grey",
+     "shirt_black"
+    ],
+    "shirt_teal": [
+     "shirt_black",
+     "shirt_black",
+     "shirt_navy",
+     "shirt_grey",
+     "shirt_black"
+    ],
+    "shirt_yellow": [
+     "shirt_black",
+     "shirt_black",
+     "shirt_navy",
+     "shirt_grey",
+     "shirt_black"
+    ],
+    "shirt_pink": [
+     "shirt_black",
+     "shirt_black",
+     "shirt_navy",
+     "shirt_grey",
+     "shirt_black"
+    ],
+    "shirt_purple": [
+     "shirt_black",
+     "shirt_black",
+     "shirt_navy",
+     "shirt_grey",
+     "shirt_black"
+    ],
+    "shirt_sky": [
+     "shirt_black",
+     "shirt_black",
+     "shirt_navy",
+     "shirt_grey",
+     "shirt_black"
+    ],
+    "shirt_blue": [
+     "shirt_navy",
+     "shirt_black",
+     "shirt_blue"
+    ],
+    "hair_blond": [
+     "hair_brown",
+     "hair_black",
+     "hair_blond"
+    ],
+    "hair_red": [
+     "hair_brown"
+    ]
+   }
+  }
+ },
+ "events": {
+  "2026oncmp2": {
+   "materials": {
+    "cone": {
+     "color": [
+      0.6,
+      0.13,
+      0.045
+     ]
+    },
+    "woven_carpet": {
+     "occlusion": [
+      0.054,
+      0.55
+     ]
+    },
+    "hall_ceiling": {
+     "emission": 5.6
+    },
+    "hall_beam": {
+     "emission": 6.0
+    },
+    "hall_fixture": {
+     "color": [
+      0.62,
+      0.72,
+      1.0
+     ],
+     "emission": 125
+    },
+    "cable_rib": {
+     "color": [
+      0.56,
+      0.15,
+      0.075
+     ]
+    },
+    "aluminium": {
+     "emission": 2.6
+    },
+    "shirt_maroon": {
+     "color": [
+      0.08,
+      0.012,
+      0.021
+     ]
+    },
+    "shirt_blue": {
+     "color": [
+      0.02,
+      0.05,
+      0.22
+     ]
+    },
+    "shirt_purple": {
+     "color": [
+      0.05,
+      0.02,
+      0.085
+     ]
+    },
+    "pants_jeans": {
+     "color": [
+      0.014,
+      0.024,
+      0.06
+     ]
+    },
+    "shirt_grey": {
+     "color": [
+      0.075,
+      0.075,
+      0.08
+     ]
+    },
+    "shirt_green": {
+     "color": [
+      0.018,
+      0.13,
+      0.035
+     ]
+    },
+    "shirt_orange": {
+     "color": [
+      0.32,
+      0.09,
+      0.012
+     ]
+    },
+    "shirt_yellow": {
+     "color": [
+      0.3,
+      0.22,
+      0.02
+     ]
+    },
+    "shirt_pink": {
+     "color": [
+      0.26,
+      0.1,
+      0.12
+     ]
+    },
+    "shirt_sky": {
+     "color": [
+      0.07,
+      0.13,
+      0.22
+     ]
+    },
+    "shirt_teal": {
+     "color": [
+      0.012,
+      0.09,
+      0.1
+     ]
+    },
+    "pants_khaki": {
+     "color": [
+      0.17,
+      0.13,
+      0.09
+     ]
+    },
+    "pants_denim_light": {
+     "color": [
+      0.05,
+      0.085,
+      0.15
+     ]
+    },
+    "chair_white": {
+     "color": [
+      0.11,
+      0.108,
+      0.12
+     ]
+    },
+    "match_red": {
+     "color": [
+      0.6,
+      0.075,
+      0.09
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.036,
+      0.16,
+      0.5
+     ]
+    },
+    "shirt_red": {
+     "color": [
+      0.36,
+      0.013,
+      0.027
+     ]
+    },
+    "polycarb": {
+     "alpha": 0.16
+    },
+    "hall_back": {
+     "color": [
+      0.275,
+      0.265,
+      0.147
+     ],
+     "wall_pool": {
+      "center": [
+       3.6,
+       -33.05,
+       8.1
+      ],
+      "radii": [
+       5.0,
+       2.41,
+       2.3
+      ],
+      "strength": 4.5
+     }
+    }
+   },
+   "hall": {
+    "to_y": -16,
+    "up_m": 1.0,
+    "down_m": 0.45,
+    "half_width_m": 0.1
+   },
+   "finish": {
+    "view_red": {
+     "curve": [
+      [
+       0,
+       9
+      ],
+      [
+       32,
+       20
+      ],
+      [
+       70,
+       64
+      ],
+      [
+       115,
+       111
+      ],
+      [
+       177,
+       184
+      ],
+      [
+       222,
+       230
+      ],
+      [
+       248,
+       250
+      ],
+      [
+       255,
+       255
+      ]
+     ]
+    },
+    "view_blue": {
+     "curve": [
+      [
+       0,
+       5
+      ],
+      [
+       29,
+       13
+      ],
+      [
+       56,
+       48
+      ],
+      [
+       68,
+       59
+      ],
+      [
+       91,
+       87
+      ],
+      [
+       126,
+       120
+      ],
+      [
+       176,
+       197
+      ],
+      [
+       209,
+       245
+      ],
+      [
+       240,
+       255
+      ],
+      [
+       255,
+       255
+      ]
+     ]
+    },
+    "field": {
+     "falloff": [
+      0.5,
+      0.376,
+      0.897,
+      0.579,
+      0.38
+     ]
+    }
+   },
+   "desk": {
+    "seed": 22,
+    "tops": [
+     [
+      4.6,
+      11.9,
+      -3.85,
+      -3.25,
+      0.78,
+      95
+     ]
+    ],
+    "materials": {
+     "desk_white": {
+      "color": [
+       0.75,
+       0.75,
+       0.8
+      ],
+      "rough": 0.5
+     },
+     "desk_cyan": {
+      "color": [
+       0.1,
+       0.5,
+       0.62
+      ],
+      "rough": 0.4
+     },
+     "desk_red": {
+      "color": [
+       0.6,
+       0.04,
+       0.05
+      ],
+      "rough": 0.4
+     },
+     "desk_violet": {
+      "color": [
+       0.22,
+       0.13,
+       0.5
+      ],
+      "rough": 0.4
+     },
+     "desk_glow": {
+      "color": [
+       0.45,
+       0.7,
+       1.0
+      ],
+      "rough": 0.4,
+      "emission": 14
+     }
+    }
+   },
+   "foam": [
+    0.7,
+    0.445,
+    0.075
+   ],
+   "floor": {
+    "base": [
+     0.1054,
+     0.1009,
+     0.1275
+    ]
+   },
+   "paint": {
+    "dark": {
+     "color": [
+      0.0165,
+      0.0148,
+      0.023
+     ]
+    },
+    "as red": {
+     "color": [
+      0.69,
+      0.052,
+      0.04
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.03,
+      0.088,
+      0.37
+     ]
+    }
+   },
+   "lights": {
+    "scale": 1.0,
+    "add": [
+     {
+      "size": 1.3,
+      "size_y": 0.8,
+      "angles": [
+       0,
+       -0.98,
+       0
+      ],
+      "color": [
+       1,
+       0.965,
+       0.975
+      ],
+      "spread": 2.6,
+      "loc": [
+       -2.6,
+       1.4,
+       5.3
+      ],
+      "power": 2450
+     },
+     {
+      "size": 1.3,
+      "size_y": 0.8,
+      "angles": [
+       0,
+       -0.98,
+       0
+      ],
+      "color": [
+       1,
+       0.965,
+       0.975
+      ],
+      "spread": 2.6,
+      "loc": [
+       -2.6,
+       6.7,
+       5.3
+      ],
+      "power": 2450
+     },
+     {
+      "size": 1.3,
+      "size_y": 0.8,
+      "angles": [
+       0,
+       0.98,
+       0
+      ],
+      "color": [
+       1,
+       0.965,
+       0.975
+      ],
+      "spread": 2.6,
+      "loc": [
+       19.1,
+       1.4,
+       5.3
+      ],
+      "power": 2450
+     },
+     {
+      "size": 1.3,
+      "size_y": 0.8,
+      "angles": [
+       0,
+       0.98,
+       0
+      ],
+      "color": [
+       1,
+       0.965,
+       0.975
+      ],
+      "spread": 2.6,
+      "loc": [
+       19.1,
+       6.7,
+       5.3
+      ],
+      "power": 2450
+     }
+    ]
+   },
+   "cameras": {
+    "exposure": -4.16,
+    "view_exposure": {
+     "view_red": -4.3,
+     "view_blue": -4.95
+    }
+   },
+   "tone": {
+    "far_shirt_": {
+     "gain": 0.65,
+     "saturation": 0.35
+    },
+    "far_pants_": {
+     "gain": 0.45,
+     "saturation": 0.5
+    },
+    "far_hair_": {
+     "gain": 0.5,
+     "saturation": 0.5
+    }
+   },
+   "raise": {
+    "board_": 0.09,
+    "arena_board_edge": 0.09
+   }
+  },
+  "2026onosh": {
+   "foam": [
+    0.75,
+    0.605,
+    0.07
+   ],
+   "floor": {
+    "base": [
+     0.0666,
+     0.066,
+     0.0565
+    ]
+   },
+   "cameras": {
+    "exposure": -4.17,
+    "view_exposure": {
+     "view_red": -4.468,
+     "view_blue": -4.333
+    }
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.3,
+      0.0307,
+      0.0206
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.0171,
+      0.0316,
+      0.2433
+     ]
+    }
+   },
+   "cover": {
+    "red": [
+     0.62,
+     0.022,
+     0.038
+    ],
+    "blue": [
+     0.014,
+     0.035,
+     0.34
+    ]
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      0.9,
+      0.968,
+      1.04
+     ]
+    },
+    "view_blue": {
+     "gain": [
+      0.941,
+      1.075,
+      1.317
+     ]
+    }
+   },
+   "materials": {
+    "match_red": {
+     "color": [
+      0.6888,
+      0.0866,
+      0.0683
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.0491,
+      0.1329,
+      0.2787
+     ]
+    }
+   },
+   "hall_gain": 0.762
+  },
+  "2026onwat": {
+   "foam": [
+    0.72,
+    0.7126,
+    0.0311
+   ],
+   "cameras": {
+    "view_exposure": {
+     "view_red": -4.299,
+     "view_blue": -4.568
+    },
+    "exposure": -4.09
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      1.107,
+      1.021,
+      0.804
+     ]
+    },
+    "view_blue": {
+     "gain": [
+      1.087,
+      0.946,
+      0.665
+     ]
+    }
+   },
+   "floor": {
+    "base": [
+     0.1034,
+     0.1084,
+     0.1029
+    ]
+   },
+   "materials": {
+    "match_red": {
+     "color": [
+      0.4792,
+      0.1738,
+      0.1125
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.0163,
+      0.1056,
+      0.4813
+     ]
+    }
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.3469,
+      0.0515,
+      0.0272
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.0387,
+      0.0644,
+      0.2819
+     ]
+    }
+   },
+   "hall_gain": 1.045
+  },
+  "2026onham": {
+   "foam": [
+    0.6664,
+    0.72,
+    0.0309
+   ],
+   "cameras": {
+    "view_exposure": {
+     "view_red": -4.499,
+     "view_blue": -4.456
+    },
+    "exposure": -3.963
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      1.128,
+      1.026,
+      0.764
+     ]
+    },
+    "view_blue": {
+     "gain": [
+      1.126,
+      1.02,
+      0.8
+     ]
+    }
+   },
+   "floor": {
+    "base": [
+     0.0666,
+     0.0796,
+     0.0825
+    ]
+   },
+   "materials": {
+    "match_red": {
+     "color": [
+      0.3247,
+      0.0716,
+      0.0379
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.0131,
+      0.1124,
+      0.5058
+     ]
+    }
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.3,
+      0.0557,
+      0.0444
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.074,
+      0.1099,
+      0.26
+     ]
+    }
+   },
+   "hall_gain": 0.791
+  },
+  "2026dal": {
+   "foam": [
+    0.72,
+    0.5685,
+    0.0754
+   ],
+   "cameras": {
+    "view_exposure": {
+     "view_red": -3.58,
+     "view_blue": -4.786
+    },
+    "exposure": -3.745
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      1.023,
+      0.991,
+      0.972
+     ],
+     "far_focus": null
+    },
+    "view_blue": {
+     "gain": [
+      1.094,
+      0.991,
+      0.856
+     ],
+     "far_focus": null
+    }
+   },
+   "floor": {
+    "base": [
+     0.0562,
+     0.0588,
+     0.0792
+    ]
+   },
+   "materials": {
+    "match_red": {
+     "color": [
+      0.3844,
+      0.0612,
+      0.0704
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.0117,
+      0.1376,
+      0.5141
+     ]
+    }
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.3051,
+      0.0321,
+      0.0408
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.03,
+      0.0561,
+      0.24
+     ]
+    }
+   },
+   "hall_gain": 0.978
+  },
+  "2026cmptx": {
+   "foam": [
+    0.72,
+    0.526,
+    0.0754
+   ],
+   "cameras": {
+    "view_exposure": {
+     "view_red": -4.15,
+     "view_blue": -4.05
+    },
+    "exposure": -3.855
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      1.031,
+      1.0,
+      0.83
+     ],
+     "far_focus": null
+    },
+    "view_blue": {
+     "gain": [
+      0.978,
+      1.0,
+      0.863
+     ],
+     "far_focus": null
+    }
+   },
+   "floor": {
+    "base": [
+     0.0657,
+     0.0661,
+     0.0892
+    ]
+   },
+   "materials": {
+    "match_red": {
+     "color": [
+      0.462,
+      0.0531,
+      0.0565
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.0026,
+      0.0927,
+      0.4282
+     ]
+    }
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.3,
+      0.0271,
+      0.0254
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.0045,
+      0.037,
+      0.24
+     ]
+    }
+   },
+   "hall_gain": 0.78
+  },
+  "2026oncmp1": {
+   "foam": [
+    0.72,
+    0.4949,
+    0.0754
+   ],
+   "cameras": {
+    "view_exposure": {
+     "view_red": -4.157,
+     "view_blue": -4.754
+    },
+    "exposure": -4.187
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      1.039,
+      0.986,
+      0.89
+     ]
+    },
+    "view_blue": {
+     "gain": [
+      1.017,
+      1.001,
+      0.835
+     ]
+    }
+   },
+   "floor": {
+    "base": [
+     0.1194,
+     0.1202,
+     0.1524
+    ]
+   },
+   "materials": {
+    "match_red": {
+     "color": [
+      0.4501,
+      0.0909,
+      0.1275
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.036,
+      0.16,
+      0.5
+     ]
+    },
+    "hall_ceiling": {
+     "emission": 5.6
+    },
+    "hall_beam": {
+     "emission": 6.0
+    },
+    "hall_fixture": {
+     "color": [
+      0.62,
+      0.72,
+      1.0
+     ],
+     "emission": 125
+    },
+    "shirt_maroon": {
+     "color": [
+      0.08,
+      0.012,
+      0.021
+     ]
+    },
+    "shirt_blue": {
+     "color": [
+      0.02,
+      0.05,
+      0.22
+     ]
+    },
+    "shirt_purple": {
+     "color": [
+      0.05,
+      0.02,
+      0.085
+     ]
+    },
+    "pants_jeans": {
+     "color": [
+      0.014,
+      0.024,
+      0.06
+     ]
+    },
+    "shirt_grey": {
+     "color": [
+      0.075,
+      0.075,
+      0.08
+     ]
+    },
+    "shirt_green": {
+     "color": [
+      0.018,
+      0.13,
+      0.035
+     ]
+    },
+    "shirt_orange": {
+     "color": [
+      0.32,
+      0.09,
+      0.012
+     ]
+    },
+    "shirt_yellow": {
+     "color": [
+      0.3,
+      0.22,
+      0.02
+     ]
+    },
+    "shirt_pink": {
+     "color": [
+      0.26,
+      0.1,
+      0.12
+     ]
+    },
+    "shirt_sky": {
+     "color": [
+      0.07,
+      0.13,
+      0.22
+     ]
+    },
+    "shirt_teal": {
+     "color": [
+      0.012,
+      0.09,
+      0.1
+     ]
+    },
+    "pants_khaki": {
+     "color": [
+      0.17,
+      0.13,
+      0.09
+     ]
+    },
+    "pants_denim_light": {
+     "color": [
+      0.05,
+      0.085,
+      0.15
+     ]
+    },
+    "shirt_red": {
+     "color": [
+      0.36,
+      0.013,
+      0.027
+     ]
+    }
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.3846,
+      0.0221,
+      0.0222
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.0476,
+      0.1057,
+      0.26
+     ]
+    }
+   },
+   "tone": {
+    "far_shirt_": {
+     "gain": 0.65,
+     "saturation": 0.35
+    },
+    "far_pants_": {
+     "gain": 0.45,
+     "saturation": 0.5
+    },
+    "far_hair_": {
+     "gain": 0.5,
+     "saturation": 0.5
+    }
+   },
+   "hall": {
+    "to_y": -16,
+    "up_m": 1.0,
+    "down_m": 0.45,
+    "half_width_m": 0.1
+   },
+   "hall_gain": 0.924
+  },
+  "2026oncmp": {
+   "tone": {
+    "far_shirt_": {
+     "gain": 0.65,
+     "saturation": 0.35
+    },
+    "far_pants_": {
+     "gain": 0.45,
+     "saturation": 0.5
+    },
+    "far_hair_": {
+     "gain": 0.5,
+     "saturation": 0.5
+    }
+   },
+   "hall": {
+    "to_y": -16,
+    "up_m": 1.0,
+    "down_m": 0.45,
+    "half_width_m": 0.1
+   },
+   "materials": {
+    "hall_ceiling": {
+     "emission": 5.6
+    },
+    "hall_beam": {
+     "emission": 6.0
+    },
+    "hall_fixture": {
+     "color": [
+      0.62,
+      0.72,
+      1.0
+     ],
+     "emission": 125
+    },
+    "shirt_maroon": {
+     "color": [
+      0.08,
+      0.012,
+      0.021
+     ]
+    },
+    "shirt_blue": {
+     "color": [
+      0.02,
+      0.05,
+      0.22
+     ]
+    },
+    "shirt_purple": {
+     "color": [
+      0.05,
+      0.02,
+      0.085
+     ]
+    },
+    "pants_jeans": {
+     "color": [
+      0.014,
+      0.024,
+      0.06
+     ]
+    },
+    "shirt_grey": {
+     "color": [
+      0.075,
+      0.075,
+      0.08
+     ]
+    },
+    "shirt_green": {
+     "color": [
+      0.018,
+      0.13,
+      0.035
+     ]
+    },
+    "shirt_orange": {
+     "color": [
+      0.32,
+      0.09,
+      0.012
+     ]
+    },
+    "shirt_yellow": {
+     "color": [
+      0.3,
+      0.22,
+      0.02
+     ]
+    },
+    "shirt_pink": {
+     "color": [
+      0.26,
+      0.1,
+      0.12
+     ]
+    },
+    "shirt_sky": {
+     "color": [
+      0.07,
+      0.13,
+      0.22
+     ]
+    },
+    "shirt_teal": {
+     "color": [
+      0.012,
+      0.09,
+      0.1
+     ]
+    },
+    "pants_khaki": {
+     "color": [
+      0.17,
+      0.13,
+      0.09
+     ]
+    },
+    "pants_denim_light": {
+     "color": [
+      0.05,
+      0.085,
+      0.15
+     ]
+    },
+    "shirt_red": {
+     "color": [
+      0.36,
+      0.013,
+      0.027
+     ]
+    },
+    "match_red": {
+     "color": [
+      0.5515,
+      0.0861,
+      0.1205
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.036,
+      0.16,
+      0.5
+     ]
+    }
+   },
+   "foam": [
+    0.72,
+    0.4886,
+    0.0754
+   ],
+   "cameras": {
+    "view_exposure": {
+     "view_red": -4.191,
+     "view_blue": -4.861
+    },
+    "exposure": -4.212
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      1.025,
+      0.986,
+      0.984
+     ]
+    },
+    "view_blue": {
+     "gain": [
+      1.068,
+      1.001,
+      0.884
+     ]
+    }
+   },
+   "floor": {
+    "base": [
+     0.1307,
+     0.1308,
+     0.1634
+    ]
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.4186,
+      0.0315,
+      0.0373
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.0394,
+      0.0998,
+      0.3988
+     ]
+    }
+   },
+   "hall_gain": 0.97
+  },
+  "2026onbar": {
+   "foam": [
+    0.72,
+    0.6389,
+    0.0308
+   ],
+   "cameras": {
+    "view_exposure": {
+     "view_red": -5.055,
+     "view_blue": -3.93
+    },
+    "exposure": -4.795
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      0.998,
+      0.977,
+      0.996
+     ]
+    },
+    "view_blue": {
+     "gain": [
+      0.981,
+      1.005,
+      0.947
+     ]
+    }
+   },
+   "floor": {
+    "base": [
+     0.0913,
+     0.0977,
+     0.0957
+    ]
+   },
+   "materials": {
+    "match_red": {
+     "color": [
+      0.4317,
+      0.0727,
+      0.0706
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.0174,
+      0.1164,
+      0.5365
+     ]
+    }
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.3125,
+      0.0583,
+      0.0398
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.0437,
+      0.07,
+      0.2539
+     ]
+    }
+   },
+   "hall_gain": 0.703
+  },
+  "2026ontor": {
+   "foam": [
+    0.72,
+    0.6229,
+    0.0322
+   ],
+   "cameras": {
+    "view_exposure": {
+     "view_red": -4.291,
+     "view_blue": -4.634
+    },
+    "exposure": -3.939
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      1.023,
+      1.055,
+      1.051
+     ]
+    },
+    "view_blue": {
+     "gain": [
+      1.047,
+      1.071,
+      0.986
+     ]
+    }
+   },
+   "floor": {
+    "base": [
+     0.0826,
+     0.0832,
+     0.0804
+    ]
+   },
+   "materials": {
+    "match_red": {
+     "color": [
+      0.4632,
+      0.0364,
+      0.0462
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.0143,
+      0.12,
+      0.5421
+     ]
+    }
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.3,
+      0.0509,
+      0.0263
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.0267,
+      0.0459,
+      0.24
+     ]
+    }
+   },
+   "hall_gain": 0.744
+  },
+  "2026onnob": {
+   "foam": [
+    0.72,
+    0.6206,
+    0.0275
+   ],
+   "cameras": {
+    "view_exposure": {
+     "view_red": -4.349,
+     "view_blue": -4.704
+    },
+    "exposure": -4.734
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      1.026,
+      1.032,
+      0.975
+     ]
+    },
+    "view_blue": {
+     "gain": [
+      1.006,
+      1.026,
+      0.87
+     ]
+    }
+   },
+   "floor": {
+    "base": [
+     0.0559,
+     0.0564,
+     0.0537
+    ]
+   },
+   "materials": {
+    "match_red": {
+     "color": [
+      0.3093,
+      0.0564,
+      0.0476
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.0126,
+      0.0704,
+      0.3555
+     ]
+    }
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.3317,
+      0.0296,
+      0.0257
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.0156,
+      0.034,
+      0.242
+     ]
+    }
+   },
+   "hall_gain": 0.827
+  },
+  "2026onwel": {
+   "foam": [
+    0.72,
+    0.7125,
+    0.0194
+   ],
+   "cameras": {
+    "view_exposure": {
+     "view_blue": -4.924,
+     "view_red": -4.827
+    },
+    "exposure": -3.983
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      0.948,
+      1.0,
+      0.994
+     ]
+    },
+    "view_blue": {
+     "gain": [
+      1.002,
+      1.005,
+      1.034
+     ]
+    }
+   },
+   "floor": {
+    "base": [
+     0.0798,
+     0.0991,
+     0.0945
+    ]
+   },
+   "materials": {
+    "match_red": {
+     "color": [
+      0.3286,
+      0.0538,
+      0.0547
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.043,
+      0.1116,
+      0.5263
+     ]
+    }
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.317,
+      0.0451,
+      0.0408
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.0436,
+      0.0638,
+      0.2576
+     ]
+    }
+   },
+   "hall_gain": 1.239
+  },
+  "2026onwin": {
+   "foam": [
+    0.7141,
+    0.72,
+    0.0243
+   ],
+   "cameras": {
+    "view_exposure": {
+     "view_red": -4.203,
+     "view_blue": -4.598
+    },
+    "exposure": -4.771
+   },
+   "finish": {
+    "view_red": {
+     "gain": [
+      1.13,
+      1.006,
+      0.943
+     ]
+    },
+    "view_blue": {
+     "gain": [
+      1.045,
+      0.988,
+      0.987
+     ]
+    }
+   },
+   "floor": {
+    "base": [
+     0.0555,
+     0.0633,
+     0.0777
+    ]
+   },
+   "materials": {
+    "match_red": {
+     "color": [
+      0.3,
+      0.072,
+      0.0509
+     ]
+    },
+    "match_blue": {
+     "color": [
+      0.0177,
+      0.0878,
+      0.4526
+     ]
+    }
+   },
+   "paint": {
+    "as red": {
+     "color": [
+      0.3,
+      0.0297,
+      0.0273
+     ]
+    },
+    "as blue": {
+     "color": [
+      0.0225,
+      0.0397,
+      0.24
+     ]
+    }
+   },
+   "hall_gain": 0.991
+  }
+ }
+}
