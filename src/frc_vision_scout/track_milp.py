@@ -27,6 +27,7 @@ optimum where one is found cheaply, else exactly as before.
      tracks.csv differed on 8 of 97 reads, 1 of 64 combined and 2 of 32 views passes, and was not better tracking:
      one bar worse, one judged moment right -> wrong). Opt-in only.
   FRC_MILP_FAST=0/off: the original model only.
+  With the relaxed rules (below) `core` is what runs when the variable is not set.
   1. Interchangeable robots collapse: robots of one alliance with no read anywhere and the same appearance cost on
      every tracklet become one commodity carrying `cap` units (sum s = sum e = cap). Every tracklet still takes at most
      one robot (u <= 1), so a 0/1 flow of cap units splits into cap tracklet-disjoint chains in exactly one way.
@@ -90,6 +91,7 @@ class Relax:
         self.slack, self.slack_cost = slack, slack_cost
         self.read_pen, self.read_pen_each, self.read_pen_max = read_pen, read_pen_each, read_pen_max
         self.bonus0, self.bonus_each, self.jump = bonus0, bonus_each, jump
+        self.near: set = set()       # links among a tracklet's K_LINKS cheapest (candidate_links); see _build
         self.weight = weight or {}   # tracklet -> weight of the reads behind its label (track_joint.weigh_reads)
 
     def pen(self, i: int) -> float:
@@ -163,6 +165,9 @@ def candidate_links(T: pd.DataFrame, d: pd.DataFrame, keep_all: set | None = Non
     if len(df):
         keep |= set(df.sort_values("c").groupby("a").head(K_LINKS).index)
         keep |= set(df.sort_values("c").groupby("b").head(K_LINKS).index)
+        if relax is not None:
+            k = df.loc[sorted(keep)]
+            relax.near |= set(zip(k.a.astype(int), k.b.astype(int)))
         if keep_all:  # read-labelled tracklets keep every feasible link (so their robot can reach them)
             keep |= set(df.index[df.a.isin(keep_all) | df.b.isin(keep_all)])
     return [(int(r.a), int(r.b), float(r.c)) for r in df.loc[sorted(keep)].itertuples()]
@@ -262,6 +267,9 @@ def _build(groups, pal, elig, seeded, read_team, app_cost, sumc_of, f0_of, f1_of
                 E[i, g] = add(LATE_COST * max(0, f_last - f1_of[i]) / cfg.FPS, 0)
         for a, b, c in links:
             if (a, g) in U and (b, g) in U:
+                # the far links kept for a read tracklet are for the robot of its read, not for one that overrules it
+                if relax is not None and (a, b) not in relax.near and team not in (read_team.get(a), read_team.get(b)):
+                    continue
                 L[a, b, g] = add(c, 0)
     n = len(cost)
     er, ec, ev, eb = [], [], [], []
@@ -483,6 +491,8 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
                         **{(a, b): dict(((x, y), c) for x, y, c in links if (x, y) in ok).get((a, b), 1.0) - HELD_BONUS
                            for a, b in ok}}.items())
         links = [(a, b, c) for (a, b), c in links]
+        if relax is not None:
+            relax.near |= ok
         log["milp_held_links"] = len(ok)
     pairs = coincident_pairs(tracks, tl, d)
     if extra_pairs:
@@ -494,6 +504,8 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
     log["milp_links"] = len(links)
     log["milp_coincident_pairs"] = len(pairs)
     mode = fast_mode()
+    if relax is not None and mode == "lp" and not os.environ.get(FAST_ENV, "").strip():
+        mode = "core"   # these rules leave the LP fractional more often; the core's answers are proven optima
     if mode != "off":   # the fast exact solve (module doc); None = not proven, the original model below
         groups = commodity_groups(commodities, elig, read_team, app_cost)
         c, is_u, A_eq, b_eq, A_ub, b_ub, Uf, Sf, Ef, Lf = _build(groups, pal, elig, seeded, read_team, app_cost,
