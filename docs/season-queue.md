@@ -18,6 +18,8 @@ It lives in `/home/deck/frc-season-queue` and runs as the user unit `frc-season-
 You usually need none of these:
 - **Taking the GPU lock** (`mkdir /home/deck/frc-cmp-lock`) pauses it as well, its CPU steps too. If the queue holds the lock
   itself, wait (10 minutes at most) or use `pause`, which frees it within about 6 seconds.
+  If other jobs pass the lock on so fast that the CPU half of a group is cut off twice in two hours, it runs inside the queue's own hold,
+  right after the reads, for the next two hours.
 - **A game** (`SteamLaunch` or `reaper ... AppId` in the process list) stops it within about 6 seconds.
 - It also waits while the load is over 10, the NAS is away or `/home` has less than 30 GB free.
 

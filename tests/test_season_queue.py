@@ -5,6 +5,7 @@ is only ever removed by its owner; a failing match is left out; a GPU error halt
 Run: python tests/test_season_queue.py (prints ok) or with pytest."""
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -389,6 +390,33 @@ def test_second_pass_over_some_matches(tmp_path):
     assert "2026test: 4 done" in st and "2026test-views: 2 done" in st
     n = len(did(root))
     assert start(root).wait(60) == 0 and len(did(root)) == n
+
+
+def test_cpu_half_is_not_starved_by_other_jobs(tmp_path):
+    """A rival that takes the lock again the moment it is free: the CPU half gives way twice, then runs in the queue's own holds."""
+    root, lock = setup(tmp_path, env={"FAKE_S": 0.1}), tmp_path / "gpu-lock"
+    p, end = start(root), time.time() + 90
+    try:
+        while p.poll() is None and time.time() < end:
+            t = tmp_path / "rival"
+            t.mkdir()
+            (t / "owner").write_text("rival 1")
+            if SQ.rename_noreplace(t, lock):
+                time.sleep(0.3)
+                assert (lock / "owner").read_text() == "rival 1"
+                shutil.rmtree(lock)
+                time.sleep(0.12)                             # the queue looks every 0.05 s
+            else:
+                shutil.rmtree(t)
+                time.sleep(0.01)
+        assert p.poll() == 0
+    finally:
+        p.kill()
+        shutil.rmtree(lock, ignore_errors=True)
+    check_whole(root, tmp_path)
+    st = json.loads((root / "state.json").read_text())
+    assert len([y for y in st["yields"] if y["step"].startswith("final") and y["why"].startswith("GPU lock")]) == 2, st["yields"]
+    assert SQ.Queue(root).crowded()
 
 
 def test_hold_before_an_event(tmp_path):

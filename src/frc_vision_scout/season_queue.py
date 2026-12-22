@@ -468,9 +468,10 @@ class Queue:
         except (ProcessLookupError, PermissionError):
             return False
 
-    def step(self, name: str, args: list[str], gpu: bool, timeout: float, extra: dict | None = None) -> tuple[int, str]:
+    def step(self, name: str, args: list[str], gpu: bool, timeout: float, extra: dict | None = None, held: bool = False) -> tuple[int, str]:
         """Run one child to its end: (return code, what it printed). Raises Yield when it had to give way, Stop when
-        the daemon ends. A step over its time limit is ended and returns code 124."""
+        the daemon ends. A step over its time limit is ended and returns code 124. held: a CPU step inside a GPU hold, whose
+        limit counts frozen time too and ends in TimeUp like a GPU step's."""
         self.check_stop()
         path = self.root / "logs" / "steps.log"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -507,7 +508,7 @@ class Queue:
                     frozen_s, frozen = frozen_s + time.time() - frozen, None
                     self.log(f"{name}: goes on, load {load:.1f}")
                     self.save(running=True, paused_why=None)
-                if frozen is None and time.time() - t0 - frozen_s > timeout:
+                if (held or frozen is None) and time.time() - t0 - (0 if held else frozen_s) > timeout:
                     self.log(f"{name}: over its time limit of {timeout:.0f} s, ended")
                     self.kill_child()
                     code = 124
@@ -534,7 +535,7 @@ class Queue:
             self.save()
             self.log(f"{name}: stopped to give way ({why[1]})")
             raise Yield(why[1])
-        if gpu and code == 124:
+        if (gpu or held) and code == 124:
             e = TimeUp("the hold's time is up")
             e.whole = timeout > 0.8 * self.cfg["hold_max_s"]
             raise e
@@ -757,6 +758,9 @@ class Queue:
                 return                                # the rest in the next hold
             self._gpu_batch("match", [m for m in ms if self.ok(m, "identify")], ["--until", "match"],
                             {"FRC_VIEWS_TRACKER": "0"}, ("track_noreads", "match"), left)
+            t = [m for m in ms if self.ok(m, "identify", "track_noreads", "match") and not self.staged(m)]
+            if t and self.crowded() and left() > self.cfg["hold_max_s"] / 4:
+                self._final_step(t, left(), held=True)
 
         while [m for m in ms if not self.left_out(m) and not self.ok(m, "identify", "track_noreads", "match")]:
             try:
@@ -764,29 +768,44 @@ class Queue:
             except Yield:
                 continue
 
+    def crowded(self) -> bool:
+        """Other jobs pass the lock on so fast that the CPU half, which gives way to it, was cut off twice in the last two hours:
+        then it runs inside this queue's own holds."""
+        y = [y for y in self.state["yields"] if y["step"].startswith("final") and y["why"].startswith("GPU lock")]
+        return len(y) > 1 and (datetime.now().astimezone() - datetime.fromisoformat(y[-2]["at"])).total_seconds() < 7200
+
     def final(self, ms: list[str]) -> None:
         def todo():
             return [m for m in ms if not self.left_out(m) and not self.staged(m)]
 
         while todo():
-            self.wait_clear()
-            t = todo()
-            self.open_step("final", t)
             try:
-                _, text = self.step(f"final {t[0]}..{len(t)}", self.batch(
-                    "run", "--identity", *self.cpu_args(), "--matches", *t), False, self.cfg["step_timeout_s"])
+                if self.crowded():
+                    self.hold(lambda left: self._final_step(todo(), left(), held=True))
+                else:
+                    self.wait_clear()
+                    self._final_step(todo(), self.cfg["step_timeout_s"])
             except Yield:
+                continue
+
+    def _final_step(self, t: list[str], timeout: float, held: bool = False) -> None:
+        """The CPU stages of these matches, then into staged/. Raises Yield when cut off; what is complete is staged."""
+        self.open_step("final", t)
+        try:
+            _, text = self.step(f"final {t[0]}..{len(t)}", self.batch(
+                "run", "--identity", *self.cpu_args(), "--matches", *t), False, timeout, held=held)
+        finally:
+            if not self.stopping:
                 self.close_step()
                 self.stage(t)
+        self.fallback_check(text)
+        for m in t:
+            if self.left_out(m) or self.staged(m):
                 continue
-            self.close_step()
-            self.fallback_check(text)
-            self.stage(t)
-            for m in todo():
-                S = self.status_of(m)
-                self.failed(m, "final", "; ".join(f"{s} {(S.get(s) or {}).get('status')}: "
-                                                  f"{str((S.get(s) or {}).get('error'))[:160]}" for s in FINAL_STAGES
-                                                  if (S.get(s) or {}).get("status") not in DONE) or "no export")
+            S = self.status_of(m)
+            self.failed(m, "final", "; ".join(f"{s} {(S.get(s) or {}).get('status')}: "
+                                              f"{str((S.get(s) or {}).get('error'))[:160]}" for s in FINAL_STAGES
+                                              if (S.get(s) or {}).get("status") not in DONE) or "no export")
 
     def stage(self, ms: list[str]) -> None:
         """Complete matches into staged/: the folder appears whole or not at all."""
