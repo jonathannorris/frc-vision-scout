@@ -27,10 +27,21 @@ a referee or a camera operator, the tracker can join the wrong pieces and the la
 
 ## What the live pipeline does today
 
-Every match on the site was named this way (rerun of all 727 matches finished 10 Dec 2026), except the Ontario
-championship's 222 matches, which are named by the reader and the matcher together since 19 Dec 2026
-([combined naming](#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026)). New
-runs with `--identity` use combined naming by default. The reader's part, which runs on every match either way:
+New runs with `--identity` name robots with the reader and the matcher together
+([combined naming](#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026)). On the site,
+as of 22 Dec 2026 (1,967 matches):
+
+| Events | Named by |
+|---|---|
+| Ontario provincials | Reader and matcher together, all 222 matches |
+| Niagara, North Bay, Waterloo | Together in 66 of 69, 48 of 61 and 49 of 78 matches; the reader alone in the rest |
+| Half Moon Bay, Cabarrus | Together in 41 of 66 and 41 of 71 matches; the reader alone in the rest |
+| Durham, Georgian, Humber, McMaster, Windsor; Houston | The reader alone |
+
+In "the rest" the matcher could not be used, as a rule because a team of the match had no photo yet, which is why most of an
+event's first matches are there. Six of Waterloo's kept an older export. All were read with the old scoring of a number
+([below](#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-the-default)). The reader's part, which runs on
+every match either way:
 
 ```mermaid
 flowchart TD
@@ -331,7 +342,8 @@ work for robots never seen before, which a reader that improves by memorising kn
 
 ## Experiments on naming robots by look
 
-None of these is in the live pipeline or on the site.
+Of these, only the same-robot matcher is in the live pipeline, through
+[combined naming](#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026) since 19 Dec 2026.
 
 ### Vision-model line-ups at match start (8 Dec 2026)
 
@@ -375,7 +387,8 @@ The matcher is an appearance embedding (DINOv2-base fine-tuned at 196 px) that s
 same robot, so identity can come from what a robot looks like rather than from reading bumper digits. It picks which
 of an alliance's three robots a crop shows by comparing it with the event's library photos from other matches. All
 headline tests paint the bumper digits out of the crops. It is trained on a single AMD Radeon RX 9070 XT (16 GB).
-The four rounds ended on 12 Dec 2026. Nothing from the matcher is in the live pipeline or on the site.
+The four rounds ended on 12 Dec 2026. The pipeline uses a later training of the same recipe, with Houston crops added
+(83,038 images, 497 teams, experiment 56).
 
 Training labels come from the pipeline's own identities where a confident read on the same track within 2 s backs
 them (round one: 75,163 crops from 561 matches); nobody checked those labels. The tests hold out whole matches and,
@@ -672,7 +685,7 @@ Why 0.25: on experiment 56's 26 test matches the matcher's answer agreed with a 
 robot in 96.7 to 100% of robot-seconds from margin 0.25 up, against 75 to 93% between 0.10 and 0.20. The owner's
 judgments were not used to set it.
 
-What it measured on the Ontario championship (222 matches; judged by a Claude agent unless marked as the owner's):
+What it measured on the Ontario provincials (222 matches; judged by a Claude agent unless marked as the owner's):
 
 | Measure | Published names (reader) | Combined |
 |---|---|---|
@@ -681,8 +694,8 @@ What it measured on the Ontario championship (222 matches; judged by a Claude ag
 | Simulated matches, robot-seconds wrong of 11,822 | 25.1 | 20.7 (within noise) |
 
 It named no team twice and left no line-up team out. It costs about 36 s of process time per match at low load and
-about 48 s when the PC is shared. Those 222 matches are on the site with combined names. The other events are still
-named by the reader alone.
+about 48 s when the PC is shared. Those 222 matches are on the site with combined names; which other events have them is in the
+[table above](#what-the-live-pipeline-does-today).
 
 **The default.** `batch run --identity` uses combined naming with nothing set. `--identity-mode reader` (or
 `FRC_IDENTITY_MODE=reader`) is the reader alone, file for file as before. Where the matcher cannot be used, a match is
@@ -699,7 +712,7 @@ The run never fails for these reasons. Where the reasons are written, and the de
 files: [pipeline.md](pipeline.md#combined-naming-the-default-with---identity-since-19-dec-2026).
 
 A team with no reference photo is the case to watch on a new event: the matcher can then only name it by
-elimination. On the championship it would have hit one match (`2026oncmp1_qm9`, team 1360): the matcher named that
+elimination. At the provincials it would have hit one match (`2026oncmp1_qm9`, team 1360): the matcher named that
 team on several pieces with margins up to 0.54, with no photo of it. Such a match is named by the reader alone.
 
 ### Name certainty grades
@@ -713,7 +726,7 @@ Since 19 Dec 2026 every robot name gets a grade for each frame, from the evidenc
 | Probable (`P`) | h: one bumper read; d: elimination; w: a weak matcher answer; v: vote fill; e: carried along the track with no evidence on this piece |
 | Unknown (`U`) | f: carried through a risky join with no evidence since; g: evidence in conflict; z: vote fill with no vote or a tie |
 
-Risky joins are the rule above ([which joins are risky](#which-joins-are-risky-11-dec-2026)). On the championship's
+Risky joins are the rule above ([which joins are risky](#which-joins-are-risky-11-dec-2026)). On the provincials'
 combined names: 69.7% of named time confirmed, 21.6% probable, 8.7% unknown. On the bumper reads alone the
 published names were 41.5% confirmed and 34.8% unknown. The owner-checked items show confirmed time is less clean
 on hard stretches than the matcher-based estimate: 425 of 11,362 confirmed owner frames were wrong (3.7%), on items
@@ -793,10 +806,10 @@ All looks at pictures were a Claude agent's, not a person's.
 | Manual reads (`bumper_reads.json`) | Used on the development matches and two corrected site matches |
 | Vision-model line-ups at match start | Experiment |
 | Risky-join rule | Experiment |
-| Robot photo library | Built and shown on the site's training page; used only by experiments |
+| Robot photo library | Built and shown on the site's training page; the matcher compares robots with it |
 | Same-robot matcher | Four rounds finished 12 Dec 2026; in the pipeline through combined naming since 19 Dec 2026 |
 | Matcher first, reader as fallback | In the package behind `--identity-mode matcher_first` (14 Dec 2026); not used on the site |
-| Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; the Ontario championship's 222 matches on the site; the reader alone where the matcher cannot be used |
-| Name certainty grades | On by default since 19 Dec 2026; on the site for the Ontario championship |
+| Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; on the site in 467 matches of the provincials, Niagara, North Bay, Waterloo, Half Moon Bay and Cabarrus; the reader alone where the matcher cannot be used |
+| Name certainty grades | On by default since 19 Dec 2026; on the site for 561 of 1,967 matches (22 Dec 2026): the provincials, Niagara, North Bay, 72 of 78 Waterloo matches, Half Moon Bay and Cabarrus |
 | Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); the site's matches were read the old way until their names are run again |
-| Name certainty rules 2 and doubted reads | On by default in the code since experiment 87 (21 Dec 2026); the site's matches were graded with rules 1 until they are exported again |
+| Name certainty rules 2 and doubted reads | On by default since experiment 87 (21 Dec 2026). All 561 graded matches on the site have rules 2; the provincials, North Bay and Waterloo were graded again without the doubted-read marks (experiment 90) |

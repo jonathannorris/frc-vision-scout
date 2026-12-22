@@ -2,9 +2,10 @@
 
 Only the files named here are published: the landing page (index.html, landing.css), the app (app.html, style.css),
 the scripts, js/*.js and the folders under js/ (js/replay3d/*.js, the 3D field view), and the landing page's
-pictures and hero match under img/landing/ (.json, .svg, .jpg only). Not server.py, landing_hero.py or any other
-Python file, not README.md, no match data (that lives in R2), no video. The security headers go into public/_headers; the Content-Security-Policy is taken
-from dashboard/server.py so the hosted site and the local server send the same one.
+files under img/landing/ (.json, .svg, .jpg, .mp4 only): its short broadcast clip, the clip's data and pictures, the
+team list. That clip is the only video published. Not server.py, landing_bake.py, landing_clip.py or any other Python
+file, not README.md, no match data (that lives in R2). The security headers go into public/_headers; the
+Content-Security-Policy is taken from dashboard/server.py so the hosted site and the local server send the same one.
 
 The unlisted review page, /review/, comes from experiments/synthetic/review/ (its .html, .js, .json and .css files at
 the top of that folder, nothing else) once REVIEW_PAGE_LIVE is True; until then /review/ is a one-line placeholder.
@@ -23,9 +24,10 @@ HERE = Path(__file__).resolve().parent
 APP = HERE.parent / "dashboard"
 OUT = HERE / "public"
 TOP_FILES = ["index.html", "landing.css", "app.html", "style.css"]
-# the landing page's own files: its hero match (a small export of one match), its mark and its screenshots
+# the landing page's own files: its short broadcast clip (the only video published), the clip's data and pictures, the
+# team list and the mark
 LANDING_DIR = "img/landing"
-LANDING_TYPES = {".json", ".svg", ".jpg"}
+LANDING_TYPES = {".json", ".svg", ".jpg", ".mp4"}
 
 # the review page (README.md, "Review page and comments API"); False serves a placeholder at /review/
 REVIEW_PAGE_LIVE = True

@@ -3,15 +3,15 @@
 // swerve modules, a dark mechanism tower with rollers, belts, motors and wires at the back, a shooter on top of it (one
 // or two turrets that turn, a wide roller or a single hood, over the front or the back: sim.js shooterOf), a hopper of clear sheet, net or black sheet over the front half showing the carried fuel, and an intake
 // over the front bumper. Which parts, and their colours, come from the project's own short description of each team's
-// robot (teamlooks.js, 67 teams): a resemblance to the team's kind of robot, not an exact model. Any other team gets a
-// robot drawn from the same parts, always the same one for its number. The model is the scheduled team's for the whole
+// robot (teamlooks.js, 67 teams): a resemblance to the team's kind of robot, not an exact model. Any other team gets one
+// of six generic grey robots from the same parts (sim.js GENERIC). The model is the scheduled team's for the whole
 // match; how sure the software is of the name at a moment shows on the label and the bumper (setName).
 // Two types (see sim.js ROBOT_TYPES): "tall", 29.5 in (under the 30 in limit, R107), and "low", 21.5 in, which fits
 // under the 22.25 in TRENCH arm [manual 5.6; FE-2026 sheet 4]; the type wins over the description's own height.
 // Cheap to draw: everything solid on a robot is one mesh with its colours (and how metallic each part is) per vertex, the
 // turning parts too: the shader turns the intake roller, the launch wheels and the turrets (solidMaterial).
 import * as THREE from "./three.js";
-import { IN, ROBOT_FRAME, BUMPER_T, ROBOT_HALF, BALL_R, ROBOT_TYPES, TURRET_X, SHOOTER_X, SHOOTER_OUT, lookRow, shooterOf } from "./sim.js";
+import { IN, ROBOT_FRAME, BUMPER_T, ROBOT_HALF, BALL_R, ROBOT_TYPES, TURRET_X, SHOOTER_X, SHOOTER_OUT, lookRow, modelOf, shooterOf } from "./sim.js";
 import { rng, netTexture, clearMaterial, NET_CELL } from "./look.js";
 
 const BUMP_Z0 = 2.0 * IN, BUMP_Z1 = 7.0 * IN;
@@ -216,7 +216,7 @@ const unpack = (r) => {
   const [frame, trim, arm, roller, drive, drum, led] = c.map((h) => (h ? lin(`#${h}`).map((v) => 0.016 + 0.984 * v) : null));
   return { kind, spread: spread / 100, half: Math.min(0.31, Math.max(0.19, half / 100)), side, back, wall, rim: Math.min(1, Math.max(0.86, rim / 100)), intake, frame, trim, arm, roller, drive, drum, led };
 };
-const lookOf = (team) => ({ ...unpack(lookRow(team).slice(0, 15)), ...shooterOf(team) });
+const lookOf = (team, event) => ({ ...unpack(lookRow(team, event).slice(0, 15)), ...shooterOf(team, 30, event) });
 
 // ------------------------------------------------------------------ one machine: { group, body }; rig: its moving parts
 // L: its look; T: its height; hop: the hopper's box; fine: more round and more small parts (off in a phone-size view)
@@ -256,6 +256,15 @@ function buildMachine(L, T, hop, R, col, mats, rig, fine, shadows) {
   // ---- the mechanism tower at the back: x0 to x1, its cheeks at +-w, their tops at zt
   const x0 = -0.335, x1 = -0.135, w = L.turret ? Math.max(0.23, L.half) : L.half, zt = T - (L.turret ? 0.2 : 0.085), zm = 0.15 + (zt - 0.15) * 0.55;
   const fx = L.turret ? TURRET_X : SHOOTER_X, fz = T - 0.1, squat = zt < 0.4;
+  if (L.kind === "b") {                                    // not known what it has: a closed cover with a lid, nothing showing
+    const e = w + 0.02, z1 = T - 0.075, bevel = 0.05, xb = x0 - 0.005, xf = x1 + 0.01;
+    g.plate([[xb, 0.16], [xf, 0.16], [xf, z1], [xb + bevel, z1], [xb, z1 - bevel]], e, 0.008, L.trim, 0.3);
+    g.plate([[xb, 0.16], [xf, 0.16], [xf, z1], [xb + bevel, z1], [xb, z1 - bevel]], -e, 0.008, L.trim, 0.3);
+    for (const [a, b, c, d] of [[xb, 0.16, xb, z1 - bevel], [xb, z1 - bevel, xb + bevel, z1], [xb + bevel, z1, xf, z1], [xf, z1, xf, 0.16]]) g.quad([a, e, b], [a, -e, b], [c, -e, d], [c, e, d], L.trim, 0.3, true);
+    g.box(xb + bevel + 0.02, xf - 0.02, -e + 0.05, e - 0.05, z1, z1 + 0.006, L.frame, 0.3);
+    g.tube([xb + 0.075, e - 0.03, z1], [xb + 0.075, e - 0.03, z1 + 0.012], 0.02, seg, K.motor, 0.4);
+    g.tube([xb + 0.075, e - 0.03, z1 + 0.012], [xb + 0.075, e - 0.03, z1 + 0.046], 0.016, seg, K.rsl, 0);
+  } else {
   g.box(x0 + 0.035, x1 - 0.03, -w + 0.03, w - 0.03, 0.14, zm + 0.03, K.core, 0.3);
   for (const s of [-1, 1]) {
     const y = s * w;
@@ -344,11 +353,13 @@ function buildMachine(L, T, hop, R, col, mats, rig, fine, shadows) {
   }
   if (L.led && L.back !== "p") for (const s of [-1, 1]) g.bar([x0 - 0.004, s * w, 0.18], [x0 - 0.004, s * w, zt - 0.02], 0.012, L.led.map((v) => v * 1.7), 0);
 
+  }
+
   // ---- the shooter: launch wheels on a shaft (they turn) under a curved hood. Fixed: over the tower, firing over the
   // hopper or, turned half round, out over the back. Turrets: a head on a ring that turns by itself, clear above the
   // tower (it sweeps a circle of 0.115 m about its pivot: inside the frame, the hopper and the low robots' height)
   if (L.kind === "n") g.box(x0 + 0.03, x1 + 0.02, -w + 0.02, w - 0.02, zt + 0.01, zt + 0.03, L.trim, 0.4);
-  else (L.turret ? L.lanes : [L.kind === "w" ? 0 : L.lanes[0]]).forEach((y0, q) => {
+  else if (L.kind !== "b") (L.turret ? L.lanes : [L.kind === "w" ? 0 : L.lanes[0]]).forEach((y0, q) => {
     const h = new Parts(), f = new Parts(), wide = L.kind === "w", hw = wide ? w - 0.02 : L.turret ? 0.074 : 0.078, ra = L.turret ? 0.085 : 0.093, arc = [];
     if (L.turret) {
       g.tube([fx, y0, zt - 0.012], [fx, y0, zt + 0.014], 0.108, fine ? 20 : 12, L.frame, 0.8);           // its ring, fixed
@@ -461,7 +472,7 @@ function buildMachine(L, T, hop, R, col, mats, rig, fine, shadows) {
 
 // opts: shadows; fine: false for a phone-size view (fewer sides and small parts); netMap: the net's texture, shared by
 // all robots of a replay (made here when not given)
-export function buildRobot(slot, team, alliance, type = "tall", { shadows = true, fine = true, netMap = null } = {}) {
+export function buildRobot(slot, team, alliance, type = "tall", { shadows = true, fine = true, netMap = null, event = "" } = {}) {
   const hop = HOPPERS[type] || HOPPERS.tall, TOP = ROBOT_TYPES[type].height, H = ROBOT_HALF;
   const col = lin(alliance === "red" ? 0xc01c28 : 0x1a4cbe);
   const css = alliance === "red" ? "#c81d2b" : "#1d4fc4";
@@ -493,7 +504,7 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
     m.renderOrder = 1;
     body.add(m);
   }
-  const look = lookOf(+team || 0), machine = buildMachine(look, TOP, hop, rng(77 + (+team || 0)), col, mats, rig, fine, shadows);
+  const look = lookOf(+team || 0, event), machine = buildMachine(look, TOP, hop, rng(77 + (modelOf(team, event) === "described" ? +team : 0)), col, mats, rig, fine, shadows);
   body.add(machine.group);
   // shooting flash at the outlet of the lane or head that fires (flashAt)
   const flash = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.12, 24), new THREE.MeshBasicMaterial({ color: 0xffe14a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));

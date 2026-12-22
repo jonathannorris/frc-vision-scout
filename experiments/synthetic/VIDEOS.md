@@ -605,6 +605,8 @@ once a second (counts down evenly).
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
+| 22 Dec | Render 8, whole broadcast frame: modelled people, third realism pass, robots steadied in all three cameras (the same pictures as render 7, finished again) | 1920 x 1080 | [sim_2026oncmp2_qm75_r8_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r8_broadcast_1080p.mp4) | 63.5 |
+| 22 Dec | Render 7, the same match finished without the shimmer filter by mistake; use render 8 | 1920 x 1080 | [sim_2026oncmp2_qm75_r7_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r7_broadcast_1080p.mp4) | 67.8 |
 | 14 Dec | Render 6, whole broadcast frame, after the blind test's fixes: bar numbers the pipeline reads, field tags it decodes, robots held to 14.8 ft/s, human-player throws with launch points (751 robot shots, 517 scored, 234 missed) | 1920 x 1080 | [sim_2026oncmp2_qm75_r6_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r6_broadcast_1080p.mp4) | 55.0 |
 | 14 Dec | Render 6, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026oncmp2_qm75_r6_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r6_broadcast_720p.mp4) | 29.6 |
 | 14 Dec | Render 6, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026oncmp2_qm75_r6_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r6_field.mp4) | 22.5 |

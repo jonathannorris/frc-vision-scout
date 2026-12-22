@@ -6,8 +6,9 @@ and its hosting, the 3D replay, and what was learned along the way.
 The living, illustrated version of this page is the
 [architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW), updated after every run; its source is
 [`docs/architecture/index.html`](architecture/index.html). This Markdown page is the in-repo summary, written from
-that page and the code as of 12 Dec 2026. Commands and file formats are in [pipeline.md](pipeline.md); robot
-identity has its own page, [identity.md](identity.md).
+that page and the code as of 22 Dec 2026. Commands and file formats are in [pipeline.md](pipeline.md); robot
+identity has its own page, [identity.md](identity.md); whole events in the background are in
+[season-queue.md](season-queue.md).
 
 ## The game, briefly
 
@@ -20,7 +21,7 @@ alliance's fuel counter, which is the one ground truth per alliance the project 
 
 ## The broadcast frame
 
-Everything is read from the "Full Field" broadcast video. Its layout is fixed (rectangles in
+Everything is read from the "Full Field" broadcast video. In Ontario its layout is fixed (rectangles in
 `src/frc_vision_scout/config.py`):
 
 ```mermaid
@@ -36,13 +37,23 @@ flowchart TB
   bottom --- bar
 ```
 
-The wide camera is used for robot positions and ball flights. The two end cameras show bumpers closer and are used
-for team-number reads. Videos without this split layout or without a score bar are set aside.
+The wide camera gives robot positions and ball flights. The two end cameras, called the alliance views, show bumpers
+closer. They are used for team names and, when switched on, to place robots the field camera has lost.
+
+Other layouts are recognised and redrawn into this one before any stage reads a frame (`layout.py`):
+
+| Layout | Where | What is different |
+|---|---|---|
+| Large score bar, bar along the top, full-frame field camera | Some Durham and Humber matches | Few or no bumper reads on the full-frame ones |
+| Houston championship composite | Houston, Half Moon Bay | Field camera on the other side of the field, blue on the left, detector weights of its own; its side views are not used |
+| One camera under a tall score bar | Cabarrus | No alliance views |
+
+Videos with none of these layouts or without a score bar are set aside.
 
 ## The per-match pipeline
 
 Each match goes through the same stages. Calibration runs before detection, because the calibration decides which
-rows of the picture the detector scans.
+rows of the picture the detector scans. The drawing shows a run with team names on (`--identity`).
 
 ```mermaid
 flowchart TD
@@ -50,16 +61,23 @@ flowchart TD
   vid --> cal["Calibration: field.py"]
   tba[("TBA cache: teams, official fuel")] --> ov
   cal -- "band rows" --> det["Detection: detect.py"]
-  det -- "boxes, bumper points" --> idf["Identity: identity.py"]
-  tba -- "six scheduled teams" --> idf
+  vid --> vw["Alliance views: views.py, identity_endview.py"]
+  det -- "boxes, bumper points" --> rd["Bumper reader: identity.py"]
+  vw -- "bumper close-ups" --> rd
+  det --> mt["Visual matcher: identity_match.py"]
+  lib[("Photo library")] --> mt
+  tba -- "six scheduled teams" --> rd
+  rd --> cmb["Combined naming: identity_combine.py"]
+  mt --> cmb
   det --> trk["Tracking: track.py"]
-  idf -- "auto_reads.json" --> trk
+  cmb -- "names as constraints" --> trk
+  vw -- "positions, optional" --> trk
   cal -- "pixel to field map" --> trk
-  ov -- "match start and end" --> trk
+  ov -- "match start and end, stalls" --> trk
   trk -- "six tracks" --> sh["Shots: shots.py"]
   sh -- "launches" --> fu["Fuel: fuel.py"]
   ov -- "fuel counter" --> fu
-  fu --> ex["Export: dashboard_export.py"]
+  fu --> ex["Grades and export: identity_certainty.py, dashboard_export.py"]
 ```
 
 What each stage does, what it uses, and how well it measures (all figures as recorded on the architecture page; the
@@ -69,33 +87,42 @@ truth labels behind several of them were made by Claude agents from video frames
 |---|---|---|---|
 | Score bar | video, `overlay.csv` | Hand-built: each character matched to templates cut from the broadcast's own frames; no OCR library. An unmatched character blanks the value. | 36 of 36 hand-read frames fully right on a development match. Score-bar fuel within 5 of the official total for 86 of 114 alliances at McMaster and 117 of 156 at Waterloo; the bar stops at the buzzer. |
 | Calibration | video and landmarks, `calibration.json` | Fisheye camera model fitted to hub AprilTags, carpet edges, centre line, guardrails, or hand-picked points. Reused across matches when tags and picture have not moved. | Hand fits 0.7 to 0.8 px residual. Pinned automatic fits reproduce the hand fit to 0.3 px (about 0.02 ft on the floor); first fits with no anchor within 0.1 ft at three venues. |
-| Detection | video, `detections.csv` | YOLO11s pose model, version 3, trained here: two classes (red, blue) and a bumper-centre keypoint. | Recall 0.832, precision 0.856 at confidence 0.3 on three venues never trained on (143 frames, 664 robots). Of 178 moments where a robot's position was estimated, Claude agents judged 27% clearly visible, 38% partly visible and 35% hidden; corrected for the judges' errors, roughly half are truly hidden (14 Dec 2026). A detector retrained on simulated plus hard real frames found 6 points more robots at unseen venues but drew more false boxes; it is kept as a candidate, not used. |
-| Identity | crops, `auto_reads.json` | TrOCR large (published) with a small adapter trained here, scoring only the six scheduled team numbers, on field and end-camera crops. | See [identity.md](identity.md): 243 of 249 readable moments right on a nine-match truth set. |
-| Tracking | detections and reads, `tracks.csv` | Hand-built: short tracklets stitched into six chains by one integer program; reads are hard constraints; Kalman smoothing; gaps marked as estimated. | Position against 214 hand-marked robots: median 0.9 ft (0.27 m). On three renders of a simulated match with exact truth (14 Dec 2026): median 1.05 to 1.21 ft (0.32 to 0.37 m) over all frames, about 1.0 ft where detected and 1.8 to 2.2 ft where estimated; most of it is the detector's bumper point sitting about 1 ft too near the camera in simulation and about 0.6 ft on real video. Since 14 Dec 2026 the tracker moves every detection 0.49 ft (0.15 m) away from the camera (`FRC_POSITION_OFFSET_M`, experiment 38): the simulated median falls to 0.68 to 0.84 ft over all frames and 0.60 to 0.69 ft where detected; matches processed earlier do not have it. Distance travelled reads about 10% low. Partner swaps where paths cross are the main error. |
-| Shots | video and tracks, `launches.csv` | Physics fit: moving yellow pixels linked into tracks, each fitted as a ballistic flight from a robot, a human player or a hub exit. | Sees 31 of 49 labelled launches (63%) on ten truth-set matches; 84 of 99 reported hub launches (85%) are real. The software does not see every launch. Against the score bar's exact counter over 727 matches (14 Dec 2026), detected hub launches are 76% of counted balls overall, and 53% where one robot shoots alone (29% at 5 or more balls a second): dense streams are undercounted most. |
+| Detection | video, `detections.csv` | YOLO11s pose model, version 4 since 22 Dec 2026, trained here: two classes (red, blue) and a bumper-centre keypoint. Houston's layout has weights of its own. | On 372 mostly hard real frames, labelled by Claude agents: partly hidden robots found 83.3% of the time (version 3: 65.3%), clear ones 99.6 to 99.7%; 59 false boxes against 27. Over ten whole matches robots went unseen for 562 s against 777 s. It failed the false-box limit set beforehand and was adopted on the owner's 60 blind marks. Of robots without a detection in those frames, 98 were visible and 387 hidden or mostly hidden (counted with version 3). |
+| Alliance views | video, `view_cameras.json`, `view_detections.csv` | Each view's camera is placed from its AprilTags, since 22 Dec 2026 also from a darkened copy and with the lens known from other events. | 61 of 72 real views without a camera now get one. On 20 simulated views the floor error is 0.3 ft at the median. At the provincials the views cut unseen robot time by 7.2%; of 80 judged moments the new position was right in 37 and the old in 6 (a Claude agent's look). |
+| Bumper reader | crops, `auto_reads.json` | TrOCR large (published) with a small adapter trained here, choosing among the scheduled team numbers. Each number is scored two ways; a read counts when either is sure. | 243 of 249 readable moments right on a nine-match truth set (10 Dec, old scoring). The second scoring gave 5.6% more confirmed names and 19% less unknown time on 18 fresh real matches, with no wrong name confirmed. |
+| Visual matcher | crops and photo library, `matcher/decision.json` | DINOv2 fine-tuned here on 83,038 images of 497 teams: which of the alliance's three robots does this one look like? | Bumper digits painted out, teams never seen in training: 97.9% per tracked robot in Ontario, 98.1% on a small Houston set. |
+| Combined naming and grades | both, `identity.json`, `id_state` in the export | Rules: a confident read wins; else a clear matcher answer over the whole piece; else elimination or a vote. Every moment is graded confirmed, probable or unknown. | On 49 stretches the owner judged: 43 right, against 25 for the reader alone. On ten simulated matches the name shown is right 92.9% of the time. On the site: 68% confirmed, 20% probable, 12% unknown over 561 graded matches. |
+| Tracking | detections and names, `tracks.csv` | Hand-built: short tracklets stitched into six chains by one integer program, fewer for an absent team; names are constraints; Kalman smoothing; gaps marked as estimated. Every position is moved 0.49 ft (0.15 m) away from the camera, because the detector marks the near side of a robot. | Position on twelve simulated matches: median 0.56 ft (0.17 m) off. Robots unseen for more than a second: 9.4% of robot time at Niagara, 14.6% at Half Moon Bay, 7.7% at Cabarrus. Distance travelled read about 10% low in the one test made (14 Dec). |
+| Shots | video and tracks, `launches.csv` | Physics fit: moving yellow pixels linked into tracks, each fitted as a ballistic flight from a robot, a human player or a hub exit. | Sees 31 of 49 labelled launches (63%) on ten truth-set matches; 84 of 99 reported hub launches (85%) are real. The software does not see every launch. Against the score bar's exact counter over 727 matches (14 Dec 2026), detected hub launches are 76% of counted balls overall, and 53% where one robot shoots alone (29% at 5 or more balls a second): dense streams are undercounted most. On five simulated matches 49% of launches are found and given to the right robot. A second counter in the alliance views reaches 81% there, but fast shooters come out about a fifth short on real video, so it is switched off (`FRC_VIEW_LAUNCHES`). |
 | Fuel | counter and launches, `robot_fuel.csv` | Statistical split fitted per match: each counter increase shared by launch evidence in a fitted lag window. The low-high range allows for launches that were not seen and for one robot's launches being seen less often than a partner's (experiment 40, 14 Dec 2026); the grade A to D says how wide that range is beside the estimate. | Alliance totals equal the score bar. Team fuel per match agrees with Statbotics fuel ratings at 0.94 over 334 team-events (0.61 at the far-camera event). It squeezes teams together: weak teams get about 5 to 11 balls too many, strong teams 7 to 12 too few. |
-| Passes, dead time | tracks and launches | Fixed rules with thresholds set by eye checks (below). | Pass rule: 35 of 40 right in a Claude eye check. Dead time: 21 of 28 reported stretches real on the truth set. |
+| Passes, dead time | tracks and launches | Fixed rules with thresholds set by eye checks (below). | Pass rule: 35 of 40 right in a Claude eye check. Dead time: 21 of 28 reported stretches real on the ten labelled matches (7 Dec, a Claude agent's look). |
 
-Only two learned models are in the live pipeline: the robot detector and the bumper-number reader. Everything else
-is geometry, physics or rules, so most of what the tracker gets right or wrong comes from those two models and from
-how well the camera is fitted.
+Three learned models are in the pipeline: the robot detector, the bumper reader and the visual matcher. Everything else
+is geometry, physics or rules, so most of what the tracker gets right or wrong comes from those three and from how well
+the cameras are placed.
+
+Records cover the match only: from the start of autonomous to the final buzzer. Where a broadcast froze and replayed, the
+repeated stretch is cut out (`stalls.py`); a survey of 1,830 matches found this in 169.
 
 ### Derived measures on the site
 
-- **Pass**: a launch not aimed at a hub, by a robot outside its own alliance zone, starting within 4.1 ft of the
+- **Pass**: a launch not aimed at a hub, by a robot outside its own alliance zone (from its own side a launch is always a
+  shot), starting within 4.1 ft of the
   robot and travelling at least 10 ft toward its own alliance wall. 13,321 such launches across 711 matches (as of
   6 Dec 2026). The 10 ft cut-off is a judgement. These are launches the software saw; it does not see every pass.
 - **Dead time**: a robot counts as still when it stays within 0.5 ft for a second; dead time is still stretches of
   at least 3 s that are not while launching and not at its tower in the endgame, with the auto-teleop pause and
-  frozen-video stretches left out (`dashboard_extras.py`). Mean 10.6 s per robot per match.
+  frozen-video stretches left out (`dashboard_extras.py`). Mean 10.6 s per robot per match. Passes and dead time exist for
+  727 Ontario matches; other events show a dash.
 - **Close defence** (computed, not on the site's table): within 5 ft of an opponent on the opponent's side. In the
   same match and while the hub is active, alliances scored no differently when defended (-0.5%, range -3.6% to
   +2.7%); the defended robot launched about 6% less often.
 
 ## Machines and data flow
 
-Four places share the work. The Mac directs it, a Linux PC with an AMD Radeon RX 9070 XT does the heavy computing and the GPU training, a NAS holds the
-videos and bulky files, and Cloudflare serves the public site.
+Four places share the work. The Mac directs it, a Linux PC with an AMD Radeon RX 9070 XT does the heavy computing and the
+GPU training, a NAS holds the videos and bulky files, and Cloudflare serves the public site. Season-wide reruns (15 and
+16 Dec 2026) also used rented graphics cards.
 
 ```mermaid
 flowchart TD
@@ -104,7 +131,7 @@ flowchart TD
     dash[("data/dashboard")]
   end
   subgraph pc["Linux PC, Radeon RX 9070 XT"]
-    batch["Batch runner"]
+    batch["Batch runner and season queue"]
     pcdash[("Full outputs and exports")]
   end
   nas[("NAS: match videos, archives")]
@@ -113,7 +140,8 @@ flowchart TD
     r2[("Private bucket")]
   end
   code -- "code, weights, TBA cache over SSH" --> batch
-  nas -- "read-only mount" --> batch
+  nas -- "videos" --> batch
+  batch -- "packed events" --> nas
   batch --> pcdash
   pcdash -- "add_event.py copies meta and frames" --> dash
   dash -- "sync.py" --> r2
@@ -122,31 +150,22 @@ flowchart TD
 
 - **Mac**: the source of truth for the code; holds The Blue Alliance key (in the git-ignored `.tba_key`), the TBA
   and Statbotics caches, the published copy of every match's site data, and the deploy tools. Detector version 3
-  was trained here.
-- **Linux PC with an AMD Radeon RX 9070 XT (16 GB)**: runs the batch (`frc_vision_scout.batch`): detection and bumper reading in one GPU
-  process, the CPU stages in a pool of workers. It never needs the TBA key: it works from a copy of the cache. Full
-  per-match outputs stay there; experiments that train models (bumper-reader adapter, scored-fuel detector,
-  same-robot matcher) also run there.
-- **NAS**: about 844 match videos in event folders named by Blue Alliance match key (65 GB, as of 4 Dec 2026),
-  plus datasets, archives and finished working files. The batch only reads from it.
+  was trained here, version 4 on the PC.
+- **Linux PC with an AMD Radeon RX 9070 XT (16 GB)**: runs the batch (`frc_vision_scout.batch`): the models in one GPU
+  process, the CPU stages in a pool of workers. It never needs the TBA key: it works from a copy of the cache. The
+  [season queue](season-queue.md) runs whole events there in the background and steps aside for anything else.
+- **NAS**: match videos in event folders named by Blue Alliance match key, datasets, archives and finished working files.
+  The batch only reads the videos; the queue stores a compared archive of each finished event there.
 - **Cloudflare**: the static site and a Worker in front of a private R2 bucket (below).
 
 Development is done with Claude Code: a main session plans and checks, and sub-agents build, run and deploy. That is
 why many checks in these docs are described as made by a Claude agent.
 
-Processing time, measured on the PC on 13 Dec 2026 with bumper reading and end views on (experiment 26): about
-111 s per match as batch throughput (18 brand-new matches from all 11 events, three workers, 1,999 s in all) and
-141 to 167 s for one match alone (n 3). The target is about one match length (roughly 160 s) per match. Mean stage
-times in that batch: score bar 23 s, detection 21 s, bumper reading 87 s (of which its own tracker pass 20 s),
-tracker 18 s, launch finder 18 s, fuel split, figures and export about 4 s. The single GPU process, which runs
-detection and then bumper reading for one match at a time, was busy 97% of the run while the three CPU workers
-were idle 53% of it, so it is the limit now. Against the site's stored tracks for the same 18 matches, 99.50% of
-17,746 robot-seconds were within 3.3 ft (1.0 m) and no team moved. Earlier figures: the first all-events run
-(4 to 6 Dec, no end-view reads) took about 80 to 90 s per match as throughput; the 9 to 10 Dec identity reruns,
-with end-view reads and slower settings, took a median 356 s of stages per match ([identity.md](identity.md)).
-The speed-ups since are the bumper reader (about 165 s to 61 s, n 30), the launch finder (about 115 s to 31 s with
-three in flight, n 32, outputs byte-identical) and the score bar (26.8 s to 17.1 s with three in flight, n 29,
-outputs byte-identical); see [pipeline.md](pipeline.md#shots-speed-settings). The batch layout is drawn in [pipeline.md](pipeline.md#running-a-whole-event).
+Processing time: Niagara's 69 matches took about 2.5 minutes each in the background queue (22 Dec 2026), with the alliance
+views and combined naming on. A single match took 152 to 162 s from video on 19 Dec, before two rounds of speed work
+worth about 30 s and 21 s a match (sums of stage timings, not a timed batch). The target is about one match length,
+roughly 160 s. The last batch timed stage by stage is from 13 Dec, before the matcher and the view pass (about 111 s a
+match); its table and the speed switches are in [pipeline.md](pipeline.md#running-a-whole-event).
 
 ## The website
 
@@ -157,6 +176,10 @@ team pages with each team's matches across the season; and a season ranking tabl
 per-match averages (fuel with range, auto and teleop fuel, hub launches, passes, dead time, distance, top speed,
 zone time) beside official ranks and Statbotics EPA ratings. A team needs at least three tracked matches to be
 ranked. Team numbers named by software carry a small grey "A".
+
+On matches with name grades a confirmed name is a filled label, a probable one an outlined label, and an unknown one shows
+only the slot (R1 to B3). A robot undetected for more than a second is not drawn as if its place were known. These rules
+are display only: team statistics still count a robot's whole track under one name, estimated stretches included.
 
 The match page plays the broadcast's YouTube "Full Field" upload beside a field view. A one-line score strip under
 the video comes from the score bar read at the frame shown. The field view is the 3D replay by default, with a
@@ -171,7 +194,8 @@ identity experiments. Visitors can mark photos as right, wrong or unclear; the m
 
 ## Hosting
 
-The site is live at <https://frc.jonathannorris.ca> (first deployed 4 Dec 2026). Details, deploy and rollback steps
+The site is live at <https://frcscout.app>, the main address since 22 Dec 2026; the first one, `frc.jonathannorris.ca`
+(4 Dec), redirects there. Details, deploy and rollback steps
 are in [hosting/README.md](../hosting/README.md).
 
 ```mermaid
@@ -200,7 +224,7 @@ flowchart TD
   network addresses, local paths; one hit stops the run), uploads photos and match files before `index.json`, keeps
   the replaced index in a history folder, and deletes nothing unless asked. `--verify` fetches every file back
   through the site and compares.
-- Size as of 14 Dec 2026: 752 matches, about 1.5 GB, inside Cloudflare's free allowances.
+- Size as of 22 Dec 2026: 1,967 matches, about 3.5 GB of site data. R2's free allowance is 10 GB.
 
 ## The 3D replay
 
@@ -208,12 +232,15 @@ The match page's 3D field ([explainer](https://claude.ai/artifact/AghFgbcMYTcJBc
 [`experiments/replay3d/`](../experiments/replay3d/) and copied unchanged into `dashboard/js/replay3d/` by
 `python3 dashboard/copy_replay3d.py`. It takes no new measurements: it is built in the browser from the same
 `frames.json` and `meta.json` the page already loads (converted by `sitedata.js`), plus one season file of robot
-types (`team_types.json`, tall or low, inferred from trench passes).
+types (`team_types.json`, tall or low, inferred from trench passes; 698 teams). 67 teams
+are drawn from a description of their robot. Since 22 Dec 2026 others get one of six generic robots, by a kind of shooter
+that a Claude agent read from match video ([`experiments/robot_types/`](../experiments/robot_types/)); no person confirmed
+those readings, and uncertain robots stay plain. The look was redrawn the same day, so the picture below is older.
 
 ![The 3D replay seen from a red driver station, Waterloo qualification 27](../experiments/replay3d/screenshots/52_station_red2_1280x720_qm27.png)
 
 *The replay from a red driver station in a Waterloo qualification match. Robot positions and launches are measured;
-headings and robot types are inferred; every ball is simulated. Team numbers in this match were read by the software
+headings and robot types are inferred; every ball is simulated. Older look, before 22 Dec 2026. Team numbers in this match were read by the software
 and not checked by hand.*
 
 It keeps three kinds of fact apart, and its About panel says so:
@@ -222,19 +249,13 @@ It keeps three kinds of fact apart, and its About panel says so:
   score bar, the per-robot fuel estimate.
 - **Inferred** by rules: heading (robots face the way they drive), shot or pass, misses (a detected hub shot with no
   matching count), tall or low robot.
-  The heading is a guess, not a measurement. A first study (13 Dec 2026, experiment 27) found that at 74,537
-  detected launches made while moving faster than 1.6 ft/s (0.5 m/s), the travel direction was within 45 degrees of
-  the launch direction only 22% of the time, which is what chance gives. A geometric estimate of the chassis angle
-  from the bumper outline, good to within a quarter turn, had a median error of 4 degrees on simulated video
-  (n 5,934); on real video it has only been compared with 68 coarse labels made by a Claude agent. Which side of a
-  robot is its front could not be found from the video. It is not in the pipeline.
-  A follow-up (14 Dec 2026, experiment 30) trained the detector to mark the four bumper corners, using simulated
-  matches as truth. On held-out simulated frames the corner model had a median heading error of 1.4 to 1.8 degrees
-  and 89 to 92% within 10 degrees (about 8,000 robots), against 5.1 degrees and 65% for the geometric estimate on
-  the same robots. On real video it is unproven: on the 68 coarse Claude-agent labels it picked the labelled option
-  41% of the time, no better than assuming every robot sits square to the field (43%). The front side was
-  learnable in simulation but did not carry over to a camera the model had not trained on. Real corner labels are
-  what is missing. It is not in the pipeline.
+  The heading drawn is a guess, not a measurement: at 74,537 launches made while moving, the travel direction was within
+  45 degrees of the launch direction only 22% of the time, which is chance (experiment 27).
+  A third study (22 Dec 2026, experiment 95, [`experiments/orientation/`](../experiments/orientation/)) can measure the
+  angle of the chassis from single pictures. A small network trained only on simulated matches was tested on 16 real ones:
+  the field camera and an alliance camera, measured separately, are 5.3 degrees apart at the median and within 15 degrees
+  89% of the time (mixed-up pairs: 37%). A square robot looks the same every quarter turn, and the front it names is not
+  reliable: 57% of launches leave on the described side, where chance is 25%. It is not in the pipeline.
 - **Simulated**: all 504 balls from the official starting layout, pick-ups, hoppers, bounces and rolls. The balls
   are not tracked, so ball motion is an illustration. The software does not see every launch; counted fuel with no
   detected launch is drawn from a likely robot.
@@ -275,6 +296,12 @@ The architecture page keeps the full list. The ones that shaped the design:
 - **The GPU is not where the remaining time is.** Detection gained most (81 s to 15.3 s per match after tuning).
   Ball tracking was slow because of one-at-a-time trajectory fits, fixed on the CPU (about three times faster with
   byte-identical output).
+- **Most robots without a detection cannot be seen at all.** A better detector reaches about a fifth of them; the rest
+  needs another camera, or has to be shown as not seen.
+- **Drive-team shirts carry team numbers too.** 18 of the 19 wrong confident reads on the simulated matches were shirts.
+  Dropping such reads failed on real video, so they are only marked as doubted.
+- **Known cases flatter a fix.** Two additions to the alliance-view tracker passed on known problems and put the wrong robot
+  there in 10 of 40 fresh moments. Rules are now fixed first and scored on matches nobody has looked at.
 - **Without team identities, tracks swap robots,** and a robot with no reads was the cheap choice for another
   robot's track. Identity is the project's main open problem ([identity.md](identity.md)).
 - **The close end-camera views read bumpers better than the field view** (about 24% of crops against under 10%),
@@ -288,24 +315,25 @@ The architecture page keeps the full list. The ones that shaped the design:
 
 ## Where things stand
 
-As of 13 Dec 2026:
+As of 22 Dec 2026:
 
-- 752 matches from 11 official in-season Ontario events are on the site, with 120 teams. 25 of them, from Durham
-  and Humber, were added on 14 Dec 2026 after the software learned three more broadcast layouts (`layout.py`: a
-  full-frame field camera, a large score bar, a bar squeezed along the top); each frame is redrawn into the standard
-  layout before any stage reads it. 27 more are processed but held back, 26 of them because that layout gives
-  almost no bumper reads. Offseason events were
-  removed from the data, the site and the season totals.
-- Every published match has a team number in all six slots, read by software; 325 matches are flagged for an
-  identity check. No published identity has been confirmed by a person.
-- In 30 matches one team is marked as did not play: it was scheduled but not on the field, so it has no track,
-  launches, fuel share or stats and the match does not count in its averages. In 18 more alliances that look
-  short-handed, the 20 robots without a bumper read are marked as "may not have played": the track is shown dashed
-  and the numbers are left out of tables, averages and rankings until the video is checked
-  ([pipeline.md](pipeline.md#when-a-robot-does-not-show-up-no-show-rule)). The checks were made by Claude agents on
-  video stills (experiment 34, 14 Dec 2026).
-- 11 matches of the Humber event have no tracked robot positions and are not on the site. At the Durham event 52 of 71 videos use broadcast
-  layouts the software does not read, so 19 are on the site.
-- Experiments not in the live pipeline: the same-robot matcher and photo library ([identity.md](identity.md)), a
-  scored-fuel detector watching the hub, and changes to launch attribution and the fuel split.
-- Per-robot fuel away from the development matches has no labelled shots to check it against.
+- **On the site:** 1,967 matches from 22 official in-season events, 745 teams: 752 from 11 Ontario events, 1,078 from the
+  nine fields of the Houston championship, 66 from Half Moon Bay and 71 from Cabarrus.
+- **Most of them were made with older versions.** None has been through detector version 4 or the two-way bumper scoring.
+  Niagara, Half Moon Bay and Cabarrus (22 Dec) have combined naming and name grades. So do the provincials, North Bay and
+  72 of 78 Waterloo matches (21 Dec), where a match could use the matcher. The other five Ontario events and Houston are named
+  by the reader alone and have no grades. The queue is running the Ontario events again.
+- **Names:** every robot has a team number given by software, and none is confirmed by a person. 721 matches are flagged
+  for an identity check. In the 386 flagged Houston matches, a check by AI models found 251 of 2,315 robots likely misnamed
+  for at least part of the match (18 Dec 2026); nothing was changed from it.
+- **Absent robots:** 69 in 66 matches have no track or stats. The software found 39, Claude agents 29 on video stills, and
+  the owner pointed out one. 33 more in 31 matches are marked "may not have played" and left out of averages
+  ([pipeline.md](pipeline.md#when-a-robot-does-not-show-up-no-show-rule)).
+- **Not on the site:** 133 of 2,100 official matches. 75 are in Ontario, 34 of them at Durham (a layout that gives almost
+  no bumper reads, or no score bar). 57 are in Houston, mostly for camera fits that could not be trusted. One is at Half
+  Moon Bay (camera on the stands).
+- **Fuel:** no real match has a true count per robot to check the split against. In Houston the score bar reads a median of
+  10 balls below the official total per alliance, and 447 low-camera matches still have the older launch setting because
+  their videos have to be fetched again. At Cabarrus fuel by period is missing in 55 matches.
+- **Built or studied, not in use:** launches per robot from the alliance views (switched off), robot heading (a study), and
+  matcher-first naming (an option).
