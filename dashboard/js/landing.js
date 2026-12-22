@@ -6,6 +6,7 @@
 // If a file does not load, the part of the page that needed it stays as written and every link still works.
 
 import { eventLine, groupLines, whenOf } from "./eventnames.js";
+import { seasonPictures } from "./seasonnumbers.js";
 
 const $ = (id) => document.getElementById(id);
 const FPS = 30, STEP = 60, FOLLOW = "R3", STILL = 105; // STILL: a frame in which 610 is shooting
@@ -337,5 +338,19 @@ const fields = finder();
 startClip();
 // the index is large (about 140 kB on the wire): fetch it once the page has loaded, so the picture comes first
 const afterLoad = new Promise((r) => { if (document.readyState === "complete") r(); else window.addEventListener("load", r, { once: true }); });
-afterLoad.then(() => getJson("data/index.json")).then((index) => { fillSite(index); fields.refresh(); }).catch(() => {}); // the page stays as written
+const indexed = afterLoad.then(() => getJson("data/index.json"));
+indexed.then((index) => { fillSite(index); fields.refresh(); }).catch(() => {}); // the page stays as written
 afterLoad.then(() => getJson("img/landing/teams.json")).then((names) => { teamNames = names; fields.refresh(); }).catch(() => {}); // numbers only
+
+/* ------------------------------------------------------------------ 3. the season in numbers */
+
+// season.json is about 100 kB on the wire: asked for when the section is a screen or so away
+const seasonWrap = $("seasonWrap");
+function season() {
+  indexed.then((index) => { const f = index.season || {}; return getJson(`data/${f.file || "season.json"}${f.version ? `?v=${encodeURIComponent(f.version)}` : ""}`); })
+    .then((d) => seasonPictures($("season"), d.season)).catch(() => { seasonWrap.hidden = true; });
+}
+if ("IntersectionObserver" in window) {
+  const near = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { near.disconnect(); season(); } }, { rootMargin: "900px 0px" });
+  near.observe(seasonWrap);
+} else season();

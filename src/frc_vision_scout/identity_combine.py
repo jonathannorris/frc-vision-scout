@@ -10,7 +10,8 @@ tracker stitches the final tracks (track.run identity_source "combined"). The ru
   Everything else is as today (the tracker carries names, elimination, vote fill).
 
 In detail. A "piece" is one of the matcher's own stretches: a slot's track of the no-reads pass between breaks (a coast
-of 0.5 s or more, or a box overlap with an alliance partner; identity_match_model.stretches). Matcher reads are the
+of 0.5 s or more, or a box overlap with an alliance partner; identity_match_model.stretches), cut further at the no-reads
+pass's risky joins (experiment 99, identity_match.risky_cut; FRC_MATCHER_RISKY_CUT=0 = not). Matcher reads are the
 gate-passed crops of pieces whose every answer (one per robot-second, the alliance decided jointly) is the same team
 with slot margin >= TAU (stretch_labels' test, at TAU instead of matcher first's 0.10); each is tied to its detection
 and so to a tracklet, as bumper reads are (track.reads_to_tracklets). Then:
@@ -20,6 +21,8 @@ and so to a tracklet, as bumper reads are (track.reads_to_tracklets). Then:
   - a tracklet two uncontested pieces would label with different teams is not labelled;
   - a matcher label is dropped when a bumper-labelled tracklet of the same team overlaps it in time (as automatic reads
     give way to hand reads, track.merge_auto_reads).
+Track pieces without a label still count: the matcher's scores of their clean crops are a soft cost in the tracker's
+joins (picture_cost, experiment 99; FRC_IDENTITY_PICTURE_COST=0 = off).
 The remaining labels are hard constraints for the tracker like reads (track_milp), named_by "matcher" where a slot's
 chain has no bumper-read tracklet. The no-show rule still decides from bumper reads only (a matcher label never
 counts as a read there), and the vote fill still runs on the reader's scored crops.
@@ -227,6 +230,68 @@ def load_matcher_reads(match_id: str, tau: float = TAU) -> dict:
     reads = matcher_reads(C, labels, det, D)
     return {"reads": reads, "tau": tau, "pieces_labelled": len(labels),
             "pieces": int(D[D.stretch >= 0].groupby(["slot", "stretch"]).ngroups), "file": str(p)}
+
+
+# ------------------------------------------------------------------ pictures as a cost (experiment 99)
+PICTURE_ENV = "FRC_IDENTITY_PICTURE_COST"
+PICTURE_W = 3.0
+
+
+def picture_weight() -> float:
+    """FRC_IDENTITY_PICTURE_COST: cost per unit of matcher score (cosine); unset or empty = PICTURE_W, 0 = off. It
+    needs the scores the decision stores with FRC_MATCHER_RISKY_CUT on."""
+    v = os.environ.get(PICTURE_ENV, "").strip()
+    return float(v) if v else PICTURE_W
+
+
+def crop_scores(match_id: str) -> list[dict]:
+    """One row per clean crop (gate passed, not crowded) with the matcher's score for each team of its alliance, in
+    the shape track.attach_reads takes. Empty when the decision stored no scores (FRC_MATCHER_RISKY_CUT off)."""
+    from .identity_match import matcher_path
+
+    C = pd.read_csv(matcher_path(match_id, "crops.csv.gz"))
+    if "score0" not in C:
+        return []
+    teams = cfg.load_match_info(match_id)["teams"]
+    det = pd.read_csv(cfg.out_dir(match_id) / "detections.csv")
+    C = C[C.gate_pass & ~C.crowded]
+    dfr = {int(f): g for f, g in det[det.frame.isin(set(C.frame))].groupby("frame")}
+    out = []
+    for r in C.itertuples():
+        g = dfr.get(int(r.frame))
+        if g is None:
+            continue
+        dd = np.abs(g[["x0", "y0", "x1", "y1"]].to_numpy(float) - np.array([r.x0, r.y0, r.x1, r.y1])).sum(1)
+        i = int(dd.argmin())
+        if dd[i] > 2.0:
+            continue
+        tm = [int(t) for t in teams["red" if r.slot[0] == "R" else "blue"]]
+        out.append({"frame": int(r.frame), "u": float(g.bx.iloc[i]), "v": float(g.by.iloc[i]), "team": tm[0],
+                    "scores": dict(zip(tm, (float(r.score0), float(r.score1), float(r.score2))))})
+    return out
+
+
+def picture_cost(rows: list[dict], tracks, d: pd.DataFrame, teams: dict, w: float) -> dict:
+    """(tracklet, team) -> cost: w x sqrt(clean crops on the tracklet, at most 4) x (best team's mean score - this
+    team's). Added to the tracker's appearance cost, so that of two ways to join track pieces that fit the motion about
+    equally well, the one that agrees with the pictures on both sides wins; it is never a hard constraint."""
+    from .track import attach_reads
+
+    by: dict[int, list] = {}
+    for r, t in zip(rows, attach_reads(rows, tracks, d, teams)):
+        if t is not None:
+            by.setdefault(int(t), []).append(r["scores"])
+    out = {}
+    for t, ss in by.items():
+        if len({tuple(s) for s in ss}) > 1:   # crops read as both alliances
+            continue
+        mean = {tm: float(np.nanmean([s[tm] for s in ss])) for tm in ss[0]}
+        if any(np.isnan(v) for v in mean.values()):   # a team without a reference photo
+            continue
+        best = max(mean.values())
+        for tm, v in mean.items():
+            out[t, tm] = w * min(len(ss), 4) ** 0.5 * (best - v)
+    return out
 
 
 # ------------------------------------------------------------------ the merge (used by track.run)

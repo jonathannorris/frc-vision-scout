@@ -525,35 +525,29 @@ export function headingEntries(H, s, fps) {
   }
   return { f0: H.f0, step: H.step, a, use };
 }
-// How many quarter turns to add to each entry. Front sure: none. Angle only: the side that agrees best with the way the
-// robot drives and, with a fixed shooter, with where it fires (tgt, weight w per frame), over the whole match: a robot
-// does not change its front, so another quarter turn costs a lot, less after a gap or where the angle itself jumps a quarter
-const HEAD_FLIP = 20, HEAD_FLIP_GAP = 4, HEAD_JUMP = Math.PI / 3;
-function headingQuarters(E, off, n, fps, tgt, w) {
-  const K = E.a.length, Q = Math.PI / 2, from = [], ks = [], half = E.step / 2;
+// How many quarter turns to add to each entry. The front given with an angle is kept, also where it is not settled ("a"):
+// checked by eye against the video it is the intake side far more often than a side picked from how the robot drives.
+// Only a short flip is taken out: the angle jumps a quarter or more between two neighbouring entries and soon jumps
+// back, which no robot does. A flip costs HEAD_FLIP at each end, drawing over it 0.3 an entry, so up to about 5 s goes
+const HEAD_FLIP = 4, HEAD_OFF = 0.3, HEAD_JUMP = Math.PI / 3;
+function headingQuarters(E) {
+  const K = E.a.length, Q = Math.PI / 2, from = [], ks = [], quarter = new Uint8Array(K);
   let cost = null;
   for (let k = 0; k < K; k++) {
     if (!E.use[k]) continue;
-    const c = [0, 0, 0, 0], i0 = Math.max(0, Math.ceil(off + k * E.step - half)), i1 = Math.min(n - 1, Math.ceil(off + k * E.step + half) - 1);
-    for (let q = 0; q < 4; q++) {
-      for (let i = i0; i <= i1; i++) if (w[i]) c[q] += (w[i] * (1 - Math.cos(E.a[k] + q * Q - tgt[i]))) / fps;
-      if (E.use[k] === 2 && q) c[q] = 1e9;
-    }
+    const c = [0, 1, 2, 3].map((q) => (q ? (E.use[k] === 2 ? 1e9 : HEAD_OFF) : 0));
     if (!cost) { cost = c; from.push(null); ks.push(k); continue; }
-    const p = ks[ks.length - 1], gap = k - p > 1, turn = E.a[k] - E.a[p], jump = !gap && Math.abs(wrap(turn)) > HEAD_JUMP;
-    const next = [0, 0, 0, 0], back = [0, 0, 0, 0];
+    const p = ks[ks.length - 1], gap = k - p > 1, turn = E.a[k] - E.a[p], next = [0, 0, 0, 0], back = [0, 0, 0, 0];
     for (let q = 0; q < 4; q++) {
       let best = Infinity;
       for (let o = 0; o < 4; o++) {
-        const near = Math.abs(wrap(turn + (q - o) * Q)) <= Q / 2;
-        const v = cost[o] + (jump && near ? 2 : q === o ? (jump ? 4 : 0) : gap ? HEAD_FLIP_GAP : HEAD_FLIP);
+        const v = cost[o] + (!gap && Math.abs(wrap(turn + (q - o) * Q)) > HEAD_JUMP ? HEAD_FLIP : 0) + (!gap && q !== o && Math.abs(wrap(turn)) <= HEAD_JUMP ? 1e6 : 0);
         if (v < best) { best = v; back[q] = o; }
       }
       next[q] = best + c[q];
     }
     cost = next; from.push(back); ks.push(k);
   }
-  const quarter = new Uint8Array(K);
   let q = cost.indexOf(Math.min(...cost));
   for (let j = ks.length - 1; j >= 0; j--) { quarter[ks[j]] = q; if (from[j]) q = from[j][q]; }
   return quarter;
@@ -562,8 +556,8 @@ function headingQuarters(E, off, n, fps, tgt, w) {
 // round, lightly smoothed. Where nothing is measured the guess stays; it is only turned to meet the measured angle, over
 // HEAD_EASE_S at each edge. Returns per frame 1 angle and front measured, 2 the angle only, 0 guessed
 export const HEAD_EASE_S = 0.5;
-function measureHeading(T, head, tgt, w, f0, fps) {
-  const E = T.he, n = T.n, off = E.f0 - f0, quarter = headingQuarters(E, off, n, fps, tgt, w), hm = new Uint8Array(n), H = 3;
+function measureHeading(T, head, f0, fps) {
+  const E = T.he, n = T.n, off = E.f0 - f0, quarter = headingQuarters(E), hm = new Uint8Array(n), H = 3;
   const runs = [];                                                   // [first frame, last frame] of unbroken entries
   const val = new Float64Array(n);
   for (let k = 0; k < E.a.length; k++) {
@@ -638,7 +632,7 @@ export function computeHeadings(D, extra = []) {
       }
     });
     if (shooter.turret) aim.fill(NaN);
-    const tgt = new Float32Array(n), w = T.he ? new Uint8Array(n) : null;   // w: how much a frame says about the front
+    const tgt = new Float32Array(n);
     let prev = NaN;
     for (let i = 0; i < n; i++) {
       let d = aim[i];
@@ -646,8 +640,8 @@ export function computeHeadings(D, extra = []) {
         const a = Math.max(0, i - K), b = Math.min(n - 1, i + K);
         const dt = (b - a) / fps;
         const vx = (X[b] - X[a]) / dt, vy = (Y[b] - Y[a]) / dt;
-        if (Math.hypot(vx, vy) > 0.35) { d = Math.atan2(vy, vx); if (w && !T.est[i]) w[i] = 1; }
-      } else if (w && !T.est[i]) w[i] = 3;
+        if (Math.hypot(vx, vy) > 0.35) d = Math.atan2(vy, vx);
+      }
       tgt[i] = Number.isNaN(d) ? prev : d;
       if (!Number.isNaN(d)) prev = d;
     }
@@ -666,7 +660,7 @@ export function computeHeadings(D, extra = []) {
       const a = Math.max(0, i - SMOOTH), b = Math.min(n - 1, i + SMOOTH);
       head[i] = (c[b + 1] - c[a]) / (b - a + 1);
     }
-    T.hm = T.he ? measureHeading(T, head, tgt, w, f0, fps) : null;
+    T.hm = T.he ? measureHeading(T, head, f0, fps) : null;
     T.head = head;
     T.tur = shooter.turret ? shooter.lanes.map((y) => turretTrack(D, T, y, al, mine, at)) : null;
     // not seen: heading and turrets stay as they were last seen

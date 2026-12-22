@@ -77,6 +77,16 @@ camera are reused:
 - `FRC_VIEWS_CAMERA_POOL` is where a match without an own camera borrows one from; by default that is only this pass's matches.
 - The first pass's `out/` and `work/` folders must be packed and gone, else the queue stops with an error.
 
+### Videos that are here already
+
+`"skip": {"2026arc": ["2026arc_qm2", ...]}` in `queue_page.json` adds a section behind the download lists that names the videos of an event to download
+that are on the NAS elsewhere. The two lists above it keep their form, so the downloading program may ignore it and fetch whole events.
+
+### A longer pause
+
+`ctl pause "why"` lasts through reboots. With `"paused": "<sentence>"` in `queue_page.json` the progress page shows that sentence for as long; `ctl page` writes the
+page at once, also after an edit of its lists. `ctl resume` goes on where it stopped.
+
 ### Holding events back
 
 `"hold": {"after": "2026capin", "hours": 3, "go": "GO"}` in `queue.json` keeps everything listed behind that entry waiting until the file

@@ -1286,6 +1286,19 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         if auto is not None:
             app_log["unread_team_rule"] = app_mode
         log["appearance"] = app_log
+    pic_cost = {}   # experiment 99: the matcher's scores of single crops as a soft cost (off unless set)
+    if auto is not None and auto.get("source") == "combined" and not auto["combine"].get("fallback"):
+        from . import identity_combine as IC
+
+        if IC.picture_weight() > 0:
+            pic_cost = IC.picture_cost(fm.reads_to_match(IC.crop_scores(match_id)), tracks, d, teams,
+                                       IC.picture_weight())
+            log["picture_cost"] = {"weight": IC.picture_weight(), "tracklets": len({t for t, _ in pic_cost})}
+
+    def with_pictures(cost):
+        return {**(cost or {}), **{k: v + (cost or {}).get(k, 0.0) for k, v in pic_cost.items()}} if pic_cost else cost
+
+    app_cost = with_pictures(app_cost)
     from .track_milp import solve
 
     relax = None
@@ -1351,6 +1364,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         commodities = [(al, t) for al, t in commodities if t not in absent.get(al, {})]
         if app is not None and app_mode != "off":
             app_cost, _ = team_appearance_cost(app, tracks, read_team, commodities, unread=app_mode)
+            app_cost = with_pictures(app_cost)
         rlog: dict = {}
         paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, rlog, extra_pairs=view_pairs,
                       relax=relax, held=joint.held if joint is not None else None,

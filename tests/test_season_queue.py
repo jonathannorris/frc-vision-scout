@@ -395,6 +395,32 @@ def test_second_pass_over_some_matches(tmp_path):
     assert start(root).wait(60) == 0 and len(did(root)) == n
 
 
+def test_page_lists_videos_that_are_here_already():
+    """"skip" in queue_page.json: a section of its own behind the two download lists, whose lines stay as another program reads them; only events
+    that are to be downloaded, matches in playing order; no section when there is nothing to skip."""
+    page = {"skip": {"2026arc": ["2026arc_sf3m1", "2026arc_qm11", "2026arc_f1m1", "2026arc_qm2"], "2026mil": [], "2026gal": ["2026gal_qm1"]}}
+    now = [{"key": "2026arc", "name": "Archimedes", "matches": 141, "with_video": 141}, {"key": "2026mil", "name": "Milstein", "matches": 139, "with_video": 138}]
+    t = SP.render([], page, now, [])
+    a, b, c = (t.index(x) for x in ("## Download now", "## Later", "## Already here"))
+    assert a < b < c < t.index("## Progress")
+    assert t[a:b].count("\n- `2026") == 2 and SP.line(now[0]) in t[a:b]
+    assert "- `2026arc`, 4 videos: qm2, qm11, sf3m1, f1m1\n" in t[c:]
+    assert "2026mil" not in t[c:] and "2026gal" not in t                  # nothing to skip; not in the list to download
+    assert "Already here" not in SP.render([], {}, now, []) and "Already here" not in SP.render([], page, [], [])
+
+
+def test_page_says_that_the_queue_is_paused(tmp_path):
+    root, page = setup(tmp_path), tmp_path / "QUEUE.md"
+    (root / "queue_page.json").write_text(json.dumps({"path": str(page), "paused": "Paused for experiments; downloads can go on.", "download_now": [], "later": []}))
+    (root / "PAUSE").write_text("experiments first")
+    assert SQ.main(["--root", str(root), "page"]) == 0 and "**Paused for experiments; downloads can go on.**" in page.read_text()
+    p = start(root)                                                # as after a reboot: waits, and the sentence stays
+    time.sleep(1.5)
+    assert p.poll() is None and not did(root) and "**Paused for experiments" in page.read_text()
+    (root / "PAUSE").unlink()
+    assert p.wait(60) == 0 and "Paused for experiments" not in page.read_text()
+
+
 def test_one_entry_alone_waits(tmp_path):
     """"hold" in an entry: detection-free work ahead in its turn, the entry behind it goes on, the held one follows when its file is there."""
     root = setup(tmp_path, wait_poll_s=0.1)
