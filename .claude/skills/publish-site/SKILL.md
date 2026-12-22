@@ -44,7 +44,7 @@ python3 hosting/sync.py --changed-only --verify   # small correction: only files
 ```
 
 Read the dry-run list before the real run: the number of match files should match what you exported. A full run
-reads all the data (about 3.5 GB on 22 Dec 2026; it took about 25 minutes at 1.5 GB). After a normal update
+reads all the data (about 1.9 GB per 1,000 matches; it took about 25 minutes at 1.5 GB). After a normal update
 `--changed-only --verify` is enough.
 
 ## 3. Deploy site code (only after `dashboard/` changed)

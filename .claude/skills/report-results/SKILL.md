@@ -58,8 +58,8 @@ quoted. No personal names beyond what `LICENSE` states.
      The page is public: no host names, addresses, personal names or site address, and no file paths;
    - identity work: `docs/identity.md` (keep its "live against experiment" table true);
    - a changed command, switch or output: `docs/pipeline.md`;
-   - a changed headline number, or an event added or run again: "Status and limits" in `README.md` (its table says which
-     version made which events), and the counts in `dashboard/README.md`;
+   - an event added or run again: its row in `docs/site_versions.json`, then `python3 hosting/site_counts.py --write`, which
+     fills the table in `README.md` and the counts on the architecture page. Never type those counts by hand;
    - a changed command or default: also the skill in `.claude/skills/` that uses it.
    Keep relative links working.
 4. If the architecture explainer is republished from `docs/architecture/index.html`, do that after the file is

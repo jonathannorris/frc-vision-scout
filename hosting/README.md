@@ -191,14 +191,13 @@ python3 hosting/sync.py --verify                            # upload, then compa
 
 ## Cost, alerts and the spend cap
 
-On 2026-12-22 the site's data is 1,967 matches in 7,004 files, 3,767 MB (counted in `data/dashboard`: 3,934 match files,
-62 other JSON files and 3,008 robot photos totalling 20 MB; the bucket also keeps old index copies and 64 unlisted offseason
-files). That is inside Cloudflare's free allowances: R2 gives 10 GB stored, which at 1.9 MB a match is reached at roughly
+The site's data was 1,967 matches in 7,004 files, 3,767 MB, on 2026-12-22 (3,934 match files, 62 other JSON files and 3,008
+robot photos totalling 20 MB; the bucket also keeps old index copies and 64 unlisted offseason files).
+`python3 hosting/site_counts.py` prints today's. That is inside Cloudflare's free allowances: R2 gives 10 GB stored, which at 1.9 MB a match is reached at roughly
 5,000 matches, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
 Measured on the live site on 2026-12-12: a first visit to a match page makes 6 (index, field, that event's results
 file, the match's two files and the 3D view's team types) and each later match in the same event makes 2. The home
-page made 14 (index, field, season totals and one results file per event, 11 then; with 22 events that is 25, not measured
-again); the event list, team pages and
+page made 14 (index, field, season totals and one results file per event, 11 then, so one more for every event since; not measured again); the event list, team pages and
 the search box also load every event's file when they need it. The Teams view fetches one small file per match the
 team played (21 for a team with 21 matches).
 
