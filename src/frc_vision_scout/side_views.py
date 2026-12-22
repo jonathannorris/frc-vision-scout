@@ -82,6 +82,31 @@ def read_tags(pic: np.ndarray, det=None) -> dict[int, np.ndarray]:
     return out
 
 
+def read_tags_tolerant(pic: np.ndarray) -> dict[int, np.ndarray]:
+    """read_tags for blurred or glaring tags: three darkenings, two enlargements, and the tag code's own error correction
+    used in full. Only field tags count. A misread is caught later: it has to stand still in MIN_READS frames and fit the
+    other tags' camera, and a camera made this way is used only when robots agree with the field camera (view_tags.settle)."""
+    import cv2
+
+    from . import field_geometry as G
+    from .view_tags import order
+
+    p = cv2.aruco.DetectorParameters()
+    p.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
+    p.errorCorrectionRate, p.maxErroneousBitsInBorderRate = 1.0, 0.6
+    det = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_APRILTAG_36h11), p)
+    g0 = cv2.cvtColor(pic, cv2.COLOR_BGR2GRAY)
+    seen: dict = {}
+    for s in (2, 3):
+        big = cv2.resize(g0, None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC)
+        for g in (1.0, 2.0, 3.0):
+            c, ids, _ = det.detectMarkers(cv2.LUT(big, (255 * (np.arange(256) / 255) ** g + 0.5).astype(np.uint8)))
+            for t, q in zip([] if ids is None else ids.ravel(), c):
+                if int(t) in G.TAGS:
+                    seen.setdefault(int(t), []).append(order((q[0].astype(float) + 0.5) / s - 0.5))
+    return {t: np.median(q, axis=0) for t, q in seen.items()}
+
+
 def stretches(reads: list[tuple[int, dict]]) -> list[dict]:
     """The parts of a match in which a view stands still. reads: (frame, read_tags' output) in time order. A frame
     joins the running stretch when the tags they share have not moved (median corner move <= MOVED_PX against the
@@ -205,7 +230,13 @@ class TagReader:
         if not len(self.jobs["blue"]) % 6:
             self.strips.append(frame[BANNER_ROWS[0]:BANNER_ROWS[1]].copy())
         for v, (x0, y0, x1, y1) in RECTS.items():
-            self.jobs[v].append((int(i), self.pool.submit(read_tags, frame[y0:y1, x0:x1].copy())))
+            self.jobs[v].append((int(i), self.pool.submit(self._read, frame[y0:y1, x0:x1].copy())))
+
+    @staticmethod
+    def _read(pic) -> tuple[dict, dict | None]:
+        """(read_tags, read_tags_tolerant when that found fewer than two tags)"""
+        tags = read_tags(pic)
+        return tags, (read_tags_tolerant(pic) if len(tags) < 2 else None)
 
     def banner(self) -> tuple[int, int, int, int]:
         from .layout import SIDE_VIEW_BANNER, side_views_banner
@@ -213,28 +244,39 @@ class TagReader:
         return side_views_banner(self.strips) or SIDE_VIEW_BANNER
 
     def reads(self) -> dict:
-        out = {v: [(i, j.result()) for i, j in sorted(js, key=lambda a: a[0])] for v, js in self.jobs.items()}
+        """{view: [(frame, tags)]} for `place`; the tolerant readings are kept in self.tolerant."""
+        got = {v: [(i, *j.result()) for i, j in sorted(js, key=lambda a: a[0])] for v, js in self.jobs.items()}
         self.pool.shutdown()
-        return out
+        self.tolerant = {v: [(i, {**(t2 or {}), **t}) for i, t, t2 in g] for v, g in got.items()}
+        return {v: [(i, t) for i, t, _ in g] for v, g in got.items()}
+
+    def cameras(self) -> dict[str, dict]:
+        return place(self.reads(), self.tolerant)
 
 
 def tag_frames(lo: int, hi: int, fps: float) -> list[int]:
     return list(range(int(lo), int(hi) + 1, max(1, int(round(TAG_STEP_S * fps)))))
 
 
-def place(reads: dict[str, list]) -> dict[str, dict]:
+def place(reads: dict[str, list], tolerant: dict[str, list] | None = None) -> dict[str, dict]:
     """Cameras of a match: {name: camera with "f0", "f1" and "rect"}, one per steady stretch that could be placed. A
-    view with none keeps one entry with "ok" False and the reason."""
+    view with none is tried again with its tolerant readings (method "tolerant"); one that still has none keeps one entry
+    with "ok" False and the reason."""
     out: dict = {}
     for v in RECTS:
         n, bad = 0, None
-        for s in stretches(reads.get(v, [])):
-            c = {**solve(s["quads"], v), "f0": s["f0"], "f1": s["f1"], "tag_frames": s["n"], "rect": list(RECTS[v])}
-            if c["ok"]:
-                n += 1
-                out[v if n == 1 else f"{v}{n}"] = c
-            elif bad is None or c["tag_frames"] > bad["tag_frames"]:
-                bad = c
+        for r in (reads, tolerant or {}):
+            for s in stretches(r.get(v, [])):
+                c = {**solve(s["quads"], v), "f0": s["f0"], "f1": s["f1"], "tag_frames": s["n"], "rect": list(RECTS[v])}
+                if r is not reads:
+                    c["method"] = "tolerant"
+                if c["ok"]:
+                    n += 1
+                    out[v if n == 1 else f"{v}{n}"] = c
+                elif bad is None or c["tag_frames"] > bad["tag_frames"]:
+                    bad = c
+            if n:
+                break
         if not n:
             out[v] = bad or {"ok": False, "why": "no steady stretch with readable tags", "tags": [], "rect": list(RECTS[v])}
     return out

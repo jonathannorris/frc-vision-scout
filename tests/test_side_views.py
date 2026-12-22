@@ -116,6 +116,19 @@ def test_a_moved_view_gets_a_camera_of_its_own_and_nothing_counts_in_between():
         assert np.abs(project(cams[name], object_points(25))[0] - want).max() < 1.0
 
 
+def test_tolerant_readings_only_help_a_view_without_a_camera():
+    a = _camera(*BLUE)
+    few = [(f, _tags(a, tags=HUB[:1], noise=0.1, seed=f)) for f in range(0, 900, 45)]
+    more = [(f, _tags(a, noise=0.3, seed=f)) for f in range(0, 900, 45)]
+    assert not SV.place({"blue": few})["blue"]["ok"]
+    c = SV.place({"blue": few}, {"blue": more})["blue"]
+    assert c["ok"] and c["method"] == "tolerant"
+    kept = SV.place({"blue": more}, {"blue": few})["blue"]
+    assert kept["method"] == "known_lens" and kept == SV.place({"blue": more})["blue"]
+    from frc_vision_scout.view_tags import settle                 # and then only with robots that agree
+    assert not settle({"blue": c}, {}, {}, 60)["blue"]["ok"] and settle({"blue": kept}, {}, {}, 60)["blue"]["ok"]
+
+
 def test_crowd_boxes_are_dropped_and_robots_kept():
     from frc_vision_scout.identity_endview import project
 
@@ -175,6 +188,7 @@ def _stage_setup(monkeypatch, tmp_path):
         return fr
 
     num = lambda p: int(p[0, 0, 0]) * 256 + int(p[0, 0, 1])                                  # noqa: E731
+    monkeypatch.setattr(SV, "read_tags_tolerant", lambda pic: {})
     monkeypatch.setattr(SV, "read_tags", lambda pic: _tags(at(num(pic[8:])), noise=0.1, seed=num(pic[8:])) if pic.shape[1] == 935 else {})
 
     def boxes(f):

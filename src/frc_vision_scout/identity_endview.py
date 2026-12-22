@@ -234,7 +234,7 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
     cols = ["frame", "view", "x0", "y0", "x1", "y1", "conf", "alliance", "bx", "by", "cx0", "cy0", "overlap"]
     df_ev = pd.DataFrame(rows, columns=cols)
     if geo["side"]:   # a camera per steady stretch; only boxes that can be robots, under their camera's name
-        pose = SV.place(tags.reads())
+        pose = tags.cameras()
         keep, name = SV.sift(df_ev, pose)
         HIDDEN = tags.banner()
         cx = (df_ev.x0 + df_ev.x1) / 2

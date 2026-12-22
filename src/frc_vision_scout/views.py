@@ -214,7 +214,7 @@ class ViewPass:
         """finish for cmp2026: a camera per steady stretch, and only boxes that can be robots, under their camera's name."""
         from . import side_views as SV
 
-        cams = SV.place(self.tags.reads())
+        cams = self.tags.cameras()
         keep, name = SV.sift(df, cams)
         out = df.assign(view=name)[keep]
         out.to_csv(od / DETECTIONS_FILE, index=False)

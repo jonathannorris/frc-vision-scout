@@ -416,7 +416,7 @@ def settle(fits: dict, points: dict, field: dict, n_min: int, offset_m: float = 
         elif a["n"] >= n_min and (a["med_m"] is None or a["med_m"] > AGREE_MED_M or a["paired"] < AGREE_PAIRED):
             out[v] = {**c, "ok": False, "why": f"{c['method']} fit disagrees with the field camera"}
             continue
-        elif a["n"] < n_min and c["method"] in ("location", "two_tags"):
+        elif a["n"] < n_min and c["method"] in ("location", "two_tags", "tolerant"):
             out[v] = {**c, "ok": False, "why": f"{c['method'].replace('_', ' ')} fit with only {a['n']} robots to compare"}
             continue
         out[v] = c
