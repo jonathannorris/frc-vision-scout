@@ -334,3 +334,34 @@ def test_a_crop_does_not_tie_to_a_robot_far_behind_it():
     from frc_vision_scout import identity_endview as EV
     x0, y0 = EV.VIEWS["blue"][0] - SV.RECTS["blue"][0], EV.VIEWS["blue"][1] - SV.RECTS["blue"][1]
     assert assign(d.assign(bx=u + x0, by=v + y0), {"blue": plain}, tr)["assign"].tolist() == ["ok", "ok"]
+
+
+def test_crops_that_tie_to_no_robot_are_read_for_the_team_check(monkeypatch, tmp_path):
+    from frc_vision_scout import identity as I, track_views as TV
+    from frc_vision_scout.identity_endview import project
+
+    EV, _, _, robot = _stage_setup(monkeypatch, tmp_path)
+    from frc_vision_scout import config
+    monkeypatch.setattr(config, "WORK_DIR", tmp_path / "work")
+    monkeypatch.setattr(config, "use_match", lambda m: 30.0)
+    d, crops, pose, tm = EV.detect_and_pose("m", 0, 1199)
+    al = d.alliance.iloc[0]
+    tr = pd.DataFrame([dict(frame=f, slot="R1", team=2 if al == "red" else 5, alliance=al, status="detected", u_px=1.0, v_px=1.0, det_conf=0.9, x0=0.0, y0=0.0,
+                            x1=9.0, y1=9.0, x_m=robot[0] + (0 if f < 600 else 6.0), y_m=robot[1]) for f in range(0, 1200, 10)])
+    asked = []
+
+    def scores(reader, dd, cc, wset, batch):
+        asked.append(len(dd))
+        S = np.zeros((2 * len(dd), 6))
+        S[::2, 1 if al == "red" else 4] = 30.0                # every crop's first window reads the alliance's second number
+        w = next(iter(I._WINDOW_XW))
+        return S, [(j, w) for j in range(len(dd)) for _ in range(2)], {"model_calls_s": 0.0}
+
+    monkeypatch.setattr(I, "score_windows", scores)
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    s = {"end_margin": 10.0, "windows": "few4", "end_tied": 1, "batch": 8, "endview_tracks": ""}
+    reads, meta = EV.run("m", None, teams, s, {}, tracks=tr, end_data=(d, crops, pose, tm))
+    assert asked == [len(d)] and meta["crops_tied"] < len(d)              # after frame 600 the tracked robot is elsewhere
+    assert reads and max(r["frame"] for r in reads) < 600                 # such a crop is never a read
+    er = TV.load_end_reads("m", 0, 1199)
+    assert er is not None and er.frame.max() > 600                        # but it is there for the team check

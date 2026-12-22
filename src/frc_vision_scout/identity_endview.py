@@ -383,7 +383,7 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
     split = sc.by_splits.to_numpy(int) if "by_splits" in sc else np.zeros(len(sc), int)
     for n, r in enumerate(sc.itertuples()):
         ks = at.get(int(crop[n]))
-        if r.assign != "ok" or r.margin < CHECK_MARGIN or not ks:
+        if r.margin < CHECK_MARGIN or not ks:
             continue
         col = six.index(int(r.pred)) + len(six) * split[n]
         xs, wf = I._WINDOW_XW.get(items[max(ks, key=lambda k: A[k, col])][1], (0.0, 1.0))
@@ -401,7 +401,7 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
                 cover = max(cover, (min(b, q.x1) - max(a, q.x0)) / (b - a))
         t = T.iloc[tracked.get((r.frame, r.alliance), [])]
         t = t[t.slot != r.slot]
-        if len(t):
+        if len(t) and r.assign == "ok":   # an untied crop's own robot may be among them, or none may be where the crop is
             c = pose[r.view]
             uv, front = project(c, np.c_[t.x_m, t.y_m, np.full(len(t), 0.10)])
             u = uv[:, 0] + (c.get("rect") or VIEWS[r.view])[0]
@@ -497,6 +497,11 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     if s.get("end_tied") and len(d) and any(p.get("ok") for p in pose.values()):   # FRC_IDENTITY_END_TIED
         t1 = time.time()
         tied = (assign(d, pose, tr)["assign"] == "ok").to_numpy()
+        if any(p.get("rect") for p in pose.values()):
+            # cmp2026's side views: the crops of robots the field camera does not see tie to no track. They are few, and
+            # track_views.team_check needs their numbers to refuse a view piece that a wrong robot was given
+            meta["crops_tied"] = int(tied.sum())
+            tied = d["view"].isin([v for v, p in pose.items() if p.get("ok")]).to_numpy()
         tm["tie_before_reading"] = round(time.time() - t1, 1)
         d.assign(tied=tied).to_csv(wd / "end_crops.csv", index=False)
     else:
