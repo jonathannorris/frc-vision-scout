@@ -8,29 +8,34 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
 
 ## Two pages: the front door and the app
 
-- **`index.html` is the landing page** (served at `/`): what the site is, the 3D replay of one featured match as the
-  main picture, real counts and the event list read from `data/index.json`, a team finder, and links into the app.
-  Its files: `landing.css`, `js/landing.js`, `js/front-door.js`, `img/landing/`. It follows the same security policy
-  as the app (no inline script or style, no outside host except the one pinned three.js file).
+- **`index.html` is the landing page** (served at `/`, replaced on 22 Dec 2026): what the site is, ten seconds of a real
+  broadcast with the tracking drawn on it, two search fields (team, event), every event as a small chart of its
+  matches, and one robot's whole-match record. Its files: `landing.css`, `js/landing.js`, `js/front-door.js`,
+  `img/landing/`. It follows the same security policy as the app and loads nothing from another host.
 - **`app.html` is the app** (everything in "Site structure" below; it was `index.html` until 14 Dec 2026). Its routes
-  are unchanged, now written `app.html#/...`. Its name link in the top bar goes to the landing page (`./`).
+  are unchanged, now written `app.html#/...`. Its name link in the top bar goes to the landing page (`./`) and
+  carries the same mark and lettering as the landing page (`.brand` in `style.css` and `landing.css`).
 - **Old links keep working.** Links shared before the change are `/#/<route>`. `js/front-door.js` is a plain script in
   the landing page's head (it runs before anything paints): an address whose part after `#` starts with `/` is sent
   to `app.html` with the same route by `location.replace`, so Back does not loop; it does the same when only that
   part changes while the landing page is open. `/` and `/#` stay on the landing page.
-- **The hero.** A flat field drawn on a canvas from `img/landing/hero-match.json` is on screen first. After the page
-  has loaded, `js/landing.js` imports `js/replay3d/replay.js` (the same component the match page embeds, never edited
-  here) and mounts it with the featured match's own `frames.json` and `meta.json` (the same versioned addresses the
-  match page asks for), `data/field.json` and the team types file, at 4x speed, its own controls hidden outside full
-  screen. The replay fades in over the flat field at the same moment of the match. The page keeps its own score strip
-  (from the hero file's score-bar keyframes), team chips (they call the replay's `select`) and Pause button. The flat
-  field stays when the browser has no WebGL 2, asks for reduced motion (then it is a still of the end of auto) or for
-  data saving, when the featured match is not in `index.json`, or when the import or the mount fails.
-- **Featured match and its data.** `python3 dashboard/landing_hero.py [--match <id>]` rewrites
-  `img/landing/hero-match.json` from `data/dashboard/<id>/frames.json` and `meta.json` (standard library only). Run it
-  and commit the file after the featured match is exported again, or to feature another match; the links, the
-  caption and the 3D replay all take the match id from that file. The four pictures in `img/landing/` are cropped
-  copies of `docs/images/` and are replaced by hand.
+- **The page is complete before any script runs.** Everything drawn from data (the field, the first frame's boxes, the
+  table, the whole-match map and figures, the events) is written into `index.html` between `<!--bake:...-->` marks by
+  `python3 dashboard/landing_bake.py`. **Run it and commit the result after an event is published or re-run**, or the
+  events, their charts and the team names (`img/landing/teams.json`) stay as they were; only the counts of matches and
+  teams follow `data/index.json` by themselves. A new district needs a line in its `DISTRICTS`.
+- **The clip.** `2026onnob_sf7m1` (Playoff 7 at North Bay), team 610, frames 4604 to 4903.
+  `python3 dashboard/landing_clip.py [--video]` writes `img/landing/clip.json` (boxes, steadied boxes, positions, the
+  red alliance's fuel, the match record) and, with `--video`, `clip.mp4` and two stills from the source video on the
+  NAS; run `landing_bake.py` after it, and again after that match is re-run. `js/landing.js` draws the boxes for the
+  frame on screen. It fetches the clip whole and plays it from memory (`blob:`), because the host (Workers static
+  assets) answers a request for part of a file with the whole file, which some versions of Safari refuse to play. With reduced
+  motion or data saving nothing is downloaded until Play is pressed. `*.mp4` is git-ignored: `clip.mp4` was added with
+  `git add -f`.
+- **No shot counts on this page.** In this clip the software credits 610 with 17 of about 40 shots (an agent's count from
+  the video frames), so the table shows the red alliance's fuel from the score bar.
+- **The search fields** are our own list under a text field (the ARIA combobox pattern, `combo()` in `js/landing.js`).
+  Teams come from `data/index.json` and `img/landing/teams.json`; events are read from the event list on the page.
 - The landing page's wording keeps to the site's rules: fuel per robot is an estimate with a range, alliance totals
   come from the score bar, the software does not see every launch or every pass, the 3D view's balls are simulated.
 
@@ -710,9 +715,9 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
 
 ```
 dashboard/app.html, style.css        the app: page and styles (dark theme)
-dashboard/index.html, landing.css    the landing page (the front door); js/landing.js (hero, counts, event list, team
-                                      finder), js/front-door.js (old "/#/..." links -> app.html), img/landing/,
-                                      landing_hero.py (writes img/landing/hero-match.json)
+dashboard/index.html, landing.css    the landing page (the front door); js/landing.js (clip, search fields, counts),
+                                      js/front-door.js (old "/#/..." links -> app.html), img/landing/, landing_clip.py
+                                      (makes the clip and clip.json), landing_bake.py (writes the data into index.html)
 dashboard/js/app.js                   routing (and old-link redirects), selection, keyboard, detail panel, Robots and
                                       Compare matches views
 dashboard/js/home.js                  season.json / season_matches.json loading, Events page, season / event number

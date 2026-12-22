@@ -25,7 +25,10 @@ code { font: 12px ui-monospace, Menlo, monospace; background: var(--surface-2); 
 /* ---------------------------------------------------------------- top bar */
 .topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 14px; padding: 8px 16px;
   background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-.brand { font-weight: 700; letter-spacing: 0.01em; }
+/* the same mark and lettering as the landing page (landing.css, .brand) */
+.brand { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; letter-spacing: 0.01em; 
+  font: 700 19px/1 "Avenir Next Condensed", "Roboto Condensed", Bahnschrift, sans-serif-condensed, "Arial Narrow", system-ui, sans-serif; font-stretch: condensed; }
+.brand img { display: block; width: 28px; height: 28px; }
 .tabs { display: flex; gap: 2px; background: var(--bg); border-radius: 8px; padding: 2px; }
 .tabs a { color: var(--text-2); text-decoration: none; padding: 5px 12px; border-radius: 6px; }
 .tabs a.on { background: var(--surface-2); color: var(--text); }
@@ -395,7 +398,7 @@ h2 .small { font-weight: 400; margin-left: 6px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* header: brand, Events / Teams, help on one row; the search box across the width below */
   .topbar { gap: 6px 8px; padding: 6px 12px 8px; }
-  .brand { flex: 1; font-size: 15px; white-space: nowrap; }
+  .brand { flex: 1; }
   .tabs a { text-align: center; padding: 6px 10px; }
   .search { order: 5; flex: 1 1 100%; margin: 0; }
   .search input { width: 100%; }
