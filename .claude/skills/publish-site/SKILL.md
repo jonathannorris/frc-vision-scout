@@ -44,7 +44,7 @@ python3 hosting/sync.py --changed-only --verify   # small correction: only files
 ```
 
 Read the dry-run list before the real run: the number of match files should match what you exported. A full run
-reads all the data (about 3.5 GB on 22 Dec 2026; it took about 25 minutes at 1.5 GB). After a normal update
+reads all the data (about 1.9 GB per 1,000 matches; it took about 25 minutes at 1.5 GB). After a normal update
 `--changed-only --verify` is enough.
 
 ## 3. Deploy site code (only after `dashboard/` changed)
@@ -55,7 +55,9 @@ wrangler deploy --dry-run        # shows what would go up
 wrangler deploy                  # runs build.py: copies the site's files and writes public/_headers
 ```
 
-The site is two pages: `index.html` (the landing page, at `/`) and `app.html` (the app, routes `app.html#/...`). The
+The site is two pages: `index.html` (the landing page, at `/`) and `app.html` (the app, at plain addresses such as
+`/events` and `/match/<id>/play`). `build.py` writes the rewrite rules for those into `public/_redirects`; they are
+static, so a page view adds no Worker requests (`hosting/README.md`, "Addresses of the app"). The
 build must publish both, with `style.css`, `landing.css`, `js/**.js` and `img/landing/` (see `hosting/build.py` for
 what it copies today). The homepage's short clip, `img/landing/clip.mp4`, is the only video that may be published.
 Never `landing_bake.py`, `landing_clip.py` or any other Python file.
@@ -77,7 +79,8 @@ Rollback: `wrangler rollback` (site code); the previous `index.json` is kept in 
    with `location: https://frcscout.app/`.
 2. At phone width first (375 px wide; the Browser pane's mobile preset): open `/` (the landing page: its broadcast
    clip plays, the counts match the export) and an old-style link such as `/#/events` (it must land on the app's events
-   page at `app.html#/events`); then the events page, the new or changed
+   page at `/events`); open one deep address directly and reload it (`/match/<id>/auto`: status 200, same address), and
+   check that `/eventsx` is a 404; then the events page, the new or changed
    event, one match page (3D view loads, or falls back to the 2D map with a note), a team page and the rankings.
    No sideways page scrolling; the video, score strip and field fit the first screen; units are ft and ft/s.
 3. Then once at desktop width.

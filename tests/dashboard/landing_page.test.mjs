@@ -27,8 +27,9 @@ test("the clip's data covers every frame, and the table adds up", () => {
   for (let i = 1; i < rows.length; i++) assert.equal(rows[i - 1][0] + rows[i - 1][1], rows[i][0]);
 });
 
-test("each event is linked once", () => {
+test("the latest events, each once, and a way to all of them", () => {
   const keys = [...html.matchAll(/data-event="([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(keys.length >= 22);
+  assert.equal(keys.length, 10);
   assert.equal(new Set(keys).size, keys.length);
+  assert.match(html, /<a href="\/events" data-all>/);
 });

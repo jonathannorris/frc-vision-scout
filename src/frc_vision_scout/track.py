@@ -1231,6 +1231,19 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         if auto is not None:
             app_log["unread_team_rule"] = app_mode
         log["appearance"] = app_log
+    pic_cost = {}   # experiment 99: the matcher's scores of single crops as a soft cost (off unless set)
+    if auto is not None and auto.get("source") == "combined" and not auto["combine"].get("fallback"):
+        from . import identity_combine as IC
+
+        if IC.picture_weight() > 0:
+            pic_cost = IC.picture_cost(fm.reads_to_match(IC.crop_scores(match_id)), tracks, d, teams,
+                                       IC.picture_weight())
+            log["picture_cost"] = {"weight": IC.picture_weight(), "tracklets": len({t for t, _ in pic_cost})}
+
+    def with_pictures(cost):
+        return {**(cost or {}), **{k: v + (cost or {}).get(k, 0.0) for k, v in pic_cost.items()}} if pic_cost else cost
+
+    app_cost = with_pictures(app_cost)
     from .track_milp import solve
 
     paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, log, extra_pairs=view_pairs)
@@ -1289,6 +1302,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         commodities = [(al, t) for al, t in commodities if t not in absent.get(al, {})]
         if app is not None and app_mode != "off":
             app_cost, _ = team_appearance_cost(app, tracks, read_team, commodities, unread=app_mode)
+            app_cost = with_pictures(app_cost)
         rlog: dict = {}
         paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, rlog, extra_pairs=view_pairs)
         # the alliance that kept three robots keeps its first-stitching chains (the re-stitch is only for the emptied
@@ -1510,13 +1524,15 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             "status": st_o, "zone": zones[out_start:],
         }))
         if dv is not None:   # track_views: pos_state d / v / c, and the view observations used
+            from .side_views import base
+
             vd = slot_vdets.get(slot, {})
             vk = np.array([j for j, f in enumerate(frames_out.tolist()) if used_o[j] and f in vd], int)
             seen_v = TV.fill(vk, st_o == "detected", n_out, VIEW_STEP)
             slot_dfs[-1]["pos_state"] = np.where(st_o == "detected", "d", np.where(seen_v, "v", "c"))
             for j in vk.tolist():
                 r = dv.iloc[vd[int(frames_out[j])]]
-                view_rows.append({"frame": int(fm.to_v(int(frames_out[j]))), "slot": slot, "view": r.view, "x0": r.x0, "y0": r.y0,
+                view_rows.append({"frame": int(fm.to_v(int(frames_out[j]))), "slot": slot, "view": base(str(r.view)), "x0": r.x0, "y0": r.y0,
                                   "x1": r.x1, "y1": r.y1, "conf": r.conf, "fx": round(float(r.fx), 3),
                                   "fy": round(float(r.fy), 3), "cut": int(bool(r.cut))})
     log["innovation_outliers_rejected"] = rejected

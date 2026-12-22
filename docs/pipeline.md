@@ -20,7 +20,7 @@ this split layout or a score bar (verdicts `layout_unsupported`, `no_bar`).
 **Composite layouts** (`layout.COMPOSITES`; experiment 48). The 2026 Championship (Houston) broadcasts are one
 composite: the field camera fills rows 0-~702, a stone strip, two side views and a division banner sit below, and
 the score bar is the small bar moved 900 rows up with blue on the left. `precheck` recognises it from the bar alone
-when no split field view is found (layout `cmp2026`, end views off) and every stage reads frames through
+when no split field view is found (layout `cmp2026`; its side views have a [section of their own](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default)) and every stage reads frames through
 `layout.normalise`. Its field camera sits on the scoring-table side (y < 0 in the field frame, the other side from
 every Ontario camera): the automatic fit's line set, camera search grid, detection band, robots check and hub
 constraint follow the camera's side (`field_landmarks.camera_side`). For these matches only, `check_camera` takes a
@@ -148,8 +148,8 @@ Most of the gain is at the provincials (-45% unseen); at five district matches i
 false boxes on single frames (59 against 27 on 372 frames), which did not turn into tracks. The owner marked 60 blind
 cases, with all 8 check cases right: none of version 4's 8 boxes used by the tracker was "no robot", and over 12 place and name cases version 4 was
 right 5 times, version 3 three times and 4 were undecided. Name confidence at the time: confirmed 2,093 against 1,969 s,
-unknown 4,470 against 4,178 s. Matches made before 22 December, and the first runs of
-Niagara and Cabarrus, use version 3 (`robot_pose_v3.pt`).
+unknown 4,470 against 4,178 s. Which version made the matches on the site
+is in the [README](../README.md#status-and-limits); version 3 is kept as `robot_pose_v3.pt`.
 
 Version 3 (installed 2026-12-04) is YOLO11s-pose from the COCO weights, two
 classes (red robot, blue robot) and one keypoint at the bumper-ring centre, trained 30 epochs on the Mac
@@ -328,7 +328,8 @@ is kept when the new one agrees worse by more than 5 cm or 5 points. `end_pose.j
 `method` (`normal`, `tags`, `darkened`, `location`), `tags_normal`, `tags_darkened`, `tags_located`, `agreement` and,
 for what was refused, `tried` or `why`.
 
-Other layouts have no library: there the darkened copy is used only when the old fit fails, with the old solver.
+This section is about the split layout. The Houston and California layout has its own rules, see
+[below](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default).
 `FRC_VIEWS_TAGS=normal` gives the old fit everywhere (the same numbers as the stored ones on 16 real views).
 
 Measured on 312 views of 156 real matches: 61 of the 72 views the old rule could not place are placed, all in line
@@ -337,6 +338,39 @@ to 0.02 m (0.4 ft to 0.05 ft) and 38 views more than 0.5 m (1.6 ft) off become 2
 floor error against the true camera is 0.08 m (0.3 ft), worst 0.17 m (0.6 ft). Views aimed away from the hub stay
 without a fit. On eight real matches run both ways, unknown names fall from 2,442 to 2,189 robot-seconds and no confirmed
 name moves to another robot; on ten simulated ones right names rise from 80.5% to 92.2% of shown time.
+
+### Side views of the Houston and California layout (`FRC_SIDE_VIEWS`, on by default)
+
+Layout `cmp2026` shows two side views under the field camera (`side_views.py`, experiment 97,
+`data/work/exp97_side_views_20261222/`). They are the same cameras, with the same lens, as Ontario's alliance cameras, cut
+to 328 of the picture's 540 rows, so a robot close to the camera has its bumper below the edge. The bumper reader and the
+view pass use them with these rules:
+
+1. **Picture.** `layout.normalise(..., side_views=True)` leaves rows 704-1079 as broadcast: the canonical frame pastes
+   score-bar pieces over them. The box with the event's name is measured in each match (`layout.side_views_banner`),
+   because every event draws it in another size.
+2. **Cameras.** The side cameras are moved between matches and often during one. Tags are read every 1.5 s through the
+   match, and every stretch in which they stand still (2.5 px) gets a camera of its own, named `blue`, `blue2`, ... in
+   `end_pose.json` and `view_cameras.json` with its first and last frame. The lens is held near the known one. No match borrows another match's camera.
+3. **Nothing without a camera.** Outside a placed stretch, for example while the camera is being moved, the view gives no
+   reads and no positions.
+4. **No crowd.** The stands are right behind the wall and the detector boxes them. A box counts only when its bumper
+   point is on the field and its width is 0.55 to 1.75 times that of a robot at that distance.
+5. **Check against the field camera** (`view_tags.settle`). A camera from three tags or more is refused only when the
+   robots both cameras see are more than 0.35 m (1.1 ft) apart sideways in the median. Along its line of sight a low
+   camera is a metre off for a few pixels, and robots only this view sees are no argument against it. Cameras from two
+   tags or from the tolerant reading below must pass the stricter check for borrowed cameras.
+6. **Reads that do not count** (`identity_endview.side_checks`, column `left_out` in `end_scored.csv.gz`): `partner`, a
+   quarter or more of the window that read the number lies under another robot of the alliance; `graphic`, 30% or more
+   lies under the sponsor's mark; `lone`, it contradicts the name the field camera gave and no second read of that number
+   follows on the robot within 2 s.
+7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
+
+Everything else is as in the split layout: a crop is read only when it ties to one tracked robot, and the tracker's strict
+checks apply. The detector is the layout's own (`robot_pose_cmp2026.pt`).
+
+`FRC_SIDE_VIEWS=off` ignores the views, as before the experiment. `cmp2026_full`, the same broadcast without side views,
+is not touched.
 
 ### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, off by default)
 
@@ -882,6 +916,8 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   byte as before; `all` = the summed scoring alone. About 16% more model time than `own`. `auto_read_scores.csv` gains the
   column `by_splits`, `window_scores.npz` and `end_scores.npz` the array `scores_splits`
   ([identity.md](identity.md#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-the-default)).
+- Pieces of the matcher (`FRC_MATCHER_RISKY_CUT`, on with combined naming, `0` = off) and pictures as a soft cost in the
+  joins (`FRC_IDENTITY_PICTURE_COST`, 3 by default, `0` = off), since 22 Dec 2026: see [identity.md](identity.md).
 - Speed: `FRC_IDENTITY_FAST=1` shares each image's encoder states among the six candidates (same reads up to FP16
   rounding; ten McMaster matches 873 s to 647 s). The batch runner turns it on by default. `FRC_IDENTITY_CASCADE`
   is faster still but loses reads exactly where robots are hard to read and is not recommended.
@@ -1137,7 +1173,7 @@ that fell back to the reader is graded on bumper reads alone.
 | `FRC_IDENTITY_CERTAINTY_VARIANT` | `segment` | `forward` is the experiment's other variant |
 
 The exact output from before 19 Dec 2026 is `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0 FRC_IDENTITY_DOUBT=0
-FRC_IDENTITY_SPLITS=own`.
+FRC_IDENTITY_SPLITS=own`. (The two settings of experiment 99 only act in combined naming.)
 
 Rules 2 need no new run of the tracker or the reader: they read `auto_read_scores.csv` and the end views' stored
 scores, so exporting a match again is enough.

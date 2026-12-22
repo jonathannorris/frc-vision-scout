@@ -56,7 +56,7 @@ export function matchClock(m) {
 
 export function teamTypesUrl(index) {
   const e = index && index.team_types;
-  return e && e.file ? `data/${e.file}${e.version ? `?v=${encodeURIComponent(e.version)}` : ""}` : null;
+  return e && e.file ? `/data/${e.file}${e.version ? `?v=${encodeURIComponent(e.version)}` : ""}` : null;
 }
 
 export const TEXT = {
@@ -65,7 +65,7 @@ export const TEXT = {
     "offline or blocked here). Showing the 2D map.",
   error: (e) => `3D view unavailable: it failed to start (${(e && e.message) || e}). Showing the 2D map.`,
   status: (st) => `3D view unavailable for this match: ${(st && st.reason) || "the replay could not be built"}. Showing the 2D map.`,
-  partial: (st) => `3D view: ${(st && st.reason) || "not every robot or launch could be shown"}.`,
+  partial: (st) => `3D view: ${(st && st.reason) || "not every robot or shot could be shown"}.`,
 };
 
 // "full" | "partial" | "none" (status.level; worked out from the older fields when a copy predates it)

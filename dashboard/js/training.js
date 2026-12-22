@@ -1,4 +1,4 @@
-// "Training data: robot photos" (#/training[/<event>]): the robot photo library, shown so people can check it.
+// "Training data: robot photos" (/training[/<event>]): the robot photo library, shown so people can check it.
 // Reached only from the small link in the footer; not in the top bar.
 // Data (written by src/frc_vision_scout/dashboard_library.py, never by hand): data/library/index.json (asked for with
 // ?v=<version> from index.json "library"), one data/library/<event>.json per event (?v= from library/index.json) and
@@ -8,6 +8,7 @@
 // "All look right" beside a team marks that team's photos shown here that have no mark yet; marks already set stay.
 import { loadJSON, esc, fmtFt, fmtFtps, fmtVideoTime } from "./data.js";
 import { teamLink, nickname, TBA } from "./tba.js";
+import { go } from "./route.js";
 
 const $ = (id) => document.getElementById(id);
 const STORE_KEY = "frc.training.review.v1";
@@ -74,13 +75,13 @@ export class TrainingView {
   async loadLibrary() {
     if (this.lib || this.libErr) return;
     const ent = this.app.index.library;
-    try { this.lib = await loadJSON(`data/${ent && ent.file ? ent.file : "library/index.json"}`, ent && ent.version); }
+    try { this.lib = await loadJSON(`/data/${ent && ent.file ? ent.file : "library/index.json"}`, ent && ent.version); }
     catch (e) { this.libErr = e; }
   }
   async loadEvent(ek) {
     const e = this.lib.events[ek];
     if (!this.events.has(ek)) {
-      const p = loadJSON(`data/library/${encodeURIComponent(e.file)}`, e.version);
+      const p = loadJSON(`/data/library/${encodeURIComponent(e.file)}`, e.version);
       this.events.set(ek, p);
       p.catch(() => this.events.delete(ek));
     }
@@ -104,7 +105,7 @@ export class TrainingView {
     if (!ek || !this.lib.events[ek]) {
       const first = keys.find((k) => this.lib.events[k].photos > 0) || keys[0];
       if (!first) { el.innerHTML = `${this.head()}<p class="note">The library is empty.</p>`; return; }
-      location.replace(`#/training/${encodeURIComponent(first)}`);
+      go(`/training/${encodeURIComponent(first)}`, { replace: true });
       return;
     }
     this.ek = ek;
@@ -124,7 +125,7 @@ export class TrainingView {
       <div class="lib-review" id="libReview" aria-live="polite"></div>
       <p class="lib-sum" id="libSum"></p>
       <div id="libTeams"><p class="dim">Loading photos…</p></div>`;
-    $("libEvent").onchange = (e) => { location.hash = `#/training/${encodeURIComponent(e.target.value)}`; };
+    $("libEvent").onchange = (e) => { go(`/training/${encodeURIComponent(e.target.value)}`); };
     let t = 0;
     $("libQ").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { this.q = e.target.value.trim(); this.draw(); }, 120); };
     $("libStatus").onchange = (e) => { this.status = e.target.value; this.draw(); };
@@ -178,7 +179,7 @@ export class TrainingView {
     const ap = (s) => Object.entries(s || {}).filter(([k]) => k.startsWith("approved")).reduce((a, [, v]) => a + v, 0);
     const rows = keys.map((k) => {
       const e = L.events[k], s = e.status || {};
-      return `<tr${k === this.ek ? ' class="on"' : ""}><td class="ev"><a href="#/training/${encodeURIComponent(k)}">${esc(this.evName(k))}</a></td>
+      return `<tr${k === this.ek ? ' class="on"' : ""}><td class="ev"><a href="/training/${encodeURIComponent(k)}">${esc(this.evName(k))}</a></td>
         <td>${e.photos}</td><td>${e.teams_4plus}</td><td>${e.teams_1_3}</td><td>${e.teams_0}</td>
         <td>${ap(s)}</td><td>${s.unchecked || 0}</td><td>${s.rejected || 0}</td></tr>`;
     }).join("");
@@ -247,7 +248,7 @@ export class TrainingView {
   img(p, cls = "") {
     const w = p.w || 160, h = p.h || 160;
     const alt = `Team ${p.file.split("/")[1]}, ${p.bumper || "unknown"} bumper, ${this.matchName(p.match)} at ${fmtVideoTime(p.t)}`;
-    return `<img class="${cls}" src="data/library/${p.img.split("/").map(encodeURIComponent).join("/")}${p.v ? `?v=${encodeURIComponent(p.v)}` : ""}" width="${w}" height="${h}" loading="lazy" decoding="async" alt="${esc(alt)}">`;
+    return `<img class="${cls}" src="/data/library/${p.img.split("/").map(encodeURIComponent).join("/")}${p.v ? `?v=${encodeURIComponent(p.v)}` : ""}" width="${w}" height="${h}" loading="lazy" decoding="async" alt="${esc(alt)}">`;
   }
 
   matchName(id) {
@@ -257,7 +258,7 @@ export class TrainingView {
   matchHtml(p) {
     const name = esc(this.matchName(p.match));
     return this.app.matchById && this.app.matchById.has(p.match) && Number.isFinite(p.frame)
-      ? `<a href="#/match/${encodeURIComponent(p.match)}/play/${p.frame}" title="Replay this match at this moment">${name}</a>` : name;
+      ? `<a href="/match/${encodeURIComponent(p.match)}/play/${p.frame}" title="Replay this match at this moment">${name}</a>` : name;
   }
 
   card(p, team) {

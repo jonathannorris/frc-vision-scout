@@ -16,8 +16,9 @@ The 2026 FIRST Championship (Houston: the eight divisions and Einstein, experime
 other long side of the field: blue on the left), a stone-textured strip and two low side views of the hubs fill the
 rest, and the standard small score bar is drawn at the top of the frame, 900 rows above its usual place, with the
 blue alliance on the left ("small_top", bar_swap). Its fuel counters sit in the top corners. The field window is rows
-160-699 (field_y0 160): the far guardrail is at about row 190 and the strip starts at row 703. The side views are not
-read (end_views false). COMPOSITES lists such fixed layouts; the batch precheck tries them when a video has no split
+160-699 (field_y0 160): the far guardrail is at about row 190 and the strip starts at row 703. The side views are the
+split layout's alliance cameras, cut and moved about (side_views.py; "end_views" stays false in match.json, it means the
+split layout's place in the frame). COMPOSITES lists such fixed layouts; the batch precheck tries them when a video has no split
 seam and no calibrated match of its event places a full-frame window (batch.recognise_layout).
 
 Two more fixed layouts came with the first events outside Ontario (experiment 91):
@@ -102,9 +103,13 @@ SMALL_TOP_ROWS = (0, 168)
 # the large bar at full size at the top of the frame (2026nccab, experiment 91): the same bar LARGE_ROWS[0] rows higher
 LARGE_FULL_TOP_DY = -LARGE_ROWS[0]
 LARGE_FULL_TOP_ROWS = (0, 256)   # the bar's last row is 254; 255 is a blended row
+# only its shift box differs: the text is drawn 2.05 times the small bar's, not 1.70 x 1.88. In the large bar's rectangle the ":" came out too
+# tall and too low for the templates (distance 0.29-0.42, limit 0.30) and two thirds of the frames had no shift reading. This one keeps
+# the text's height and place as in the small bar: 180 frames of three matches all read, worst distance 0.24
+LARGE_FULL_TOP_SHIFT = (849, 92, 1069, 149)
 SOURCE = {"large": LARGE, "large_top": {k: _top(v) for k, v in LARGE.items()},
-          "large_full_top": {k: (x0, y0 + LARGE_FULL_TOP_DY, x1, y1 + LARGE_FULL_TOP_DY)
-                             for k, (x0, y0, x1, y1) in LARGE.items()},
+          "large_full_top": {**{k: (x0, y0 + LARGE_FULL_TOP_DY, x1, y1 + LARGE_FULL_TOP_DY)
+                                for k, (x0, y0, x1, y1) in LARGE.items()}, "shift": LARGE_FULL_TOP_SHIFT},
           "small_top": {k: (x0, y0 + SMALL_TOP_DY, x1, y1 + SMALL_TOP_DY) for k, (x0, y0, x1, y1) in CANON.items()}}
 BAR_ROWS = {"small": None, "large": LARGE_ROWS, "large_top": TOP_ROWS, "small_top": SMALL_TOP_ROWS,
             "large_full_top": LARGE_FULL_TOP_ROWS}
@@ -170,7 +175,12 @@ def match_spec(match_id: str) -> Spec:
 
 
 def has_end_views(match_id: str) -> bool:
-    return match_spec(match_id).end_views
+    """Whether the bumper reader has alliance views to read: the split layout's end views, or cmp2026's side views
+    (side_views.py, FRC_SIDE_VIEWS)."""
+    from . import side_views as SV
+
+    s = match_spec(match_id)
+    return s.end_views or (s == COMPOSITES[SV.LAYOUT] and SV.enabled())
 
 
 def source_geometry(spec: Spec) -> dict | None:
@@ -188,9 +198,49 @@ def _resize(img: np.ndarray, w: int, h: int) -> np.ndarray:
     return cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA if shrink else cv2.INTER_LINEAR)
 
 
-def normalise(frame: np.ndarray, spec: Spec) -> np.ndarray:
+SIDE_VIEW_ROWS = (704, 1080)    # cmp2026: the rows that hold the two side views (below the stone strip's top row)
+# the event's name is drawn over both side views, at every event in a box of its own size: Houston's divisions columns
+# 510-1409 and rows 982-1056, Half Moon Bay and Central Valley 623-1297 and 1012-1064, Pinnacles 398-1521 and 1012-1064.
+# side_views_banner measures it; this box covers all of them and is used when it cannot be measured.
+SIDE_VIEW_BANNER = (394, 978, 1526, 1068)
+SIDE_VIEW_MARK = (1680, 1010, 1855, 1070)    # the sponsor's mark over the red side view, half transparent, the same everywhere
+BANNER_ROWS, BANNER_DARK, BANNER_PAD = (970, 1080), 60, 4
+
+
+def side_views_banner(frames) -> tuple[int, int, int, int] | None:
+    """The banner's box (x0, y0, x1, y1, BANNER_PAD px of margin) in raw cmp2026 frames spread over a match: the dark box
+    around the frame's middle column that is there in nearly all of them. frames: whole frames, or their rows
+    BANNER_ROWS. None when there is no such box."""
+    import cv2
+
+    a, b = BANNER_ROWS
+    g = np.array([cv2.cvtColor(f[a:b] if len(f) == 1080 else f, cv2.COLOR_BGR2GRAY) for f in frames])
+    if len(g) < 4:
+        return None
+    dark = np.percentile(g, 85, axis=0) < BANNER_DARK
+    rows = dark[:, 940:984].mean(1) > 0.9                    # the middle, between the two views, has no camera picture
+    k = np.nonzero(rows)[0]
+    if len(k) < 30:
+        return None
+    r0, r1 = int(k[0]), int(k[-1]) + 1
+    edge = np.r_[dark[r0 + 1:r0 + 4], dark[r1 - 4:r1 - 1]].all(0)   # its first and last rows carry no text
+    x0 = x1 = 960
+    while x0 > 0 and edge[x0 - 1]:
+        x0 -= 1
+    while x1 < edge.size and edge[x1]:
+        x1 += 1
+    if not 300 < x1 - x0 < 1600 or not 30 <= r1 - r0 <= 100:
+        return None
+    return max(0, x0 - BANNER_PAD), a + r0 - BANNER_PAD, min(1920, x1 + BANNER_PAD), min(1080, a + r1 + BANNER_PAD)
+
+
+def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.ndarray:
     """Canonical frame of a frame drawn in layout `spec` (see the module docstring). The standard layout returns
-    `frame` itself."""
+    `frame` itself.
+
+    The canonical score-bar rectangles (rows 957-1063) lie on top of cmp2026's side views, so in a canonical frame the
+    pasted bar pieces cover parts of them. side_views=True is for the stages that look at the side views and not at the
+    bar: rows SIDE_VIEW_ROWS of a cmp2026 frame stay as broadcast. No other layout changes."""
     if spec.standard:
         return frame
     out = frame.copy()
@@ -210,6 +260,9 @@ def normalise(frame: np.ndarray, spec: Spec) -> np.ndarray:
             cx0, cy0, cx1, cy1 = CANON[k]
             sx0, sy0, sx1, sy1 = geo[k]
             out[cy0:cy1, cx0:cx1] = _resize(frame[sy0:sy1, sx0:sx1], cx1 - cx0, cy1 - cy0)
+    if side_views and spec == COMPOSITES["cmp2026"]:
+        a, b = SIDE_VIEW_ROWS
+        out[a:b] = frame[a:b]
     return out
 
 

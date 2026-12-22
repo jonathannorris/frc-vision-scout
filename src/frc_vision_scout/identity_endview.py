@@ -21,6 +21,9 @@ The bottom half of the "Full Field" frame shows two end cameras (red end lower l
      far + 15 px ("ok").
   4. Reads: assigned crops with margin >= end margin become automatic reads at the tracked robot's field-view
      position at that frame (u_px, v_px, its detection box), source "automatic", like the field reads.
+Houston and California layout (cmp2026, experiment 97, side_views.py, FRC_SIDE_VIEWS): the two side views, with the
+layout's own detector. Their cameras move, so each steady stretch has a camera of its own ("blue", "blue2" ...); a crop is
+kept only when its view was placed at that moment and the box can be a robot on the field. Steps 2-4 are the same.
 Work files: data/work/<match>/identity/end_pose.json, end_crops.csv, end_scores.npz, end_scored.csv.gz.
 
 FRC_IDENTITY_END_TIED=1 (experiment 23): step 3's assignment uses only geometry, so it runs before step 2 and only
@@ -47,8 +50,22 @@ POSE_FRAMES = 24
 STEP = 10
 MIN_CONF = 0.3
 POSE_META = ("ok", "rms_px", "camera_xyz_m", "why", "method", "tags_normal", "tags_darkened", "tags_located", "tried",
-             "agreement")
-_DET = None
+             "agreement", "f0", "f1")
+_DET: dict = {}
+
+
+def geometry(match_id: str) -> dict:
+    """Where this match's layout draws its two views: views (rectangles), rows given to the detector and the black rows
+    added below them, split (columns between the views), hidden (the graphic drawn over them; None = measured), side: cmp2026's side
+    views (side_views.py), whose cameras move, else the split layout's end views."""
+    from . import side_views as SV
+    from .layout import SIDE_VIEW_ROWS, STANDARD, match_spec
+
+    spec = match_spec(match_id)
+    if spec != STANDARD and not spec.end_views:
+        return {"views": SV.RECTS, "rows": SIDE_VIEW_ROWS, "pad": 8, "split": (SV.RECTS["blue"][2], SV.RECTS["red"][0]),
+                "hidden": None, "side": True}
+    return {"views": VIEWS, "rows": (540, 1080), "pad": 4, "split": SPLIT, "hidden": OVERLAY, "side": False}
 
 
 def tracks_path(match_id: str, s: dict) -> Path | None:
@@ -60,13 +77,14 @@ def tracks_path(match_id: str, s: dict) -> Path | None:
     return None
 
 
-def detector():
-    global _DET
-    if _DET is None:
-        from .detect import YoloRobotDetector
+def detector(match_id: str | None = None):
+    """The layout's detector (detect.weights_for); the split layout's when no match is named."""
+    from .detect import DEFAULT_WEIGHTS, YoloRobotDetector, weights_for
 
-        _DET = YoloRobotDetector(conf=0.01, device="cuda:0", fast=True)
-    return _DET
+    w = DEFAULT_WEIGHTS if match_id is None else weights_for(match_id)
+    if w not in _DET:
+        _DET[w] = YoloRobotDetector(w, conf=0.01, device="cuda:0", fast=True)
+    return _DET[w]
 
 
 # ------------------------------------------------------------------------------------------------ pose
@@ -132,8 +150,14 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
     from .video import iter_frames_selected
     from .view_tags import place
 
-    det = detector()
+    geo = geometry(match_id)
+    G_VIEWS, SPLIT_, HIDDEN, (row0, row1) = geo["views"], geo["split"], geo["hidden"], geo["rows"]
+    det = detector(match_id) if geo["side"] else detector()
     want = set(np.linspace(s0, e0, POSE_FRAMES).astype(int).tolist())
+    if geo["side"]:
+        from . import side_views as SV
+
+        want, tags = set(SV.tag_frames(s0, e0, cfg.FPS)), SV.TagReader()
     needed = want | set(range(s0, e0 + 1, STEP))
     lo, hi = s0, e0 + 1
 
@@ -152,7 +176,7 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
             lo = min(lo, min(mf))
             hi = max(hi, max(mf) + 1)
 
-    frames = {v: [] for v in VIEWS}
+    frames = {v: [] for v in G_VIEWS}
     rows, crops, buf_i, buf_f = [], [], [], []
     t0 = time.time()
 
@@ -163,13 +187,13 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
                 x0, y0, x1, y1, cf, cl, kx, ky = [float(x) for x in r]
                 if cf < MIN_CONF:
                     continue
-                y0 += 540; y1 += 540; ky += 540
-                if x0 < SPLIT[1] and x1 > SPLIT[0]:
+                y0 += row0; y1 += row0; ky += row0
+                if x0 < SPLIT_[1] and x1 > SPLIT_[0]:
                     continue
                 cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-                if OVERLAY[0] <= cx <= OVERLAY[2] and cy >= OVERLAY[1]:
+                if not geo["side"] and HIDDEN[0] <= cx <= HIDDEN[2] and cy >= HIDDEN[1]:
                     continue
-                view = "red" if cx < SPLIT[0] else "blue"
+                view = ("blue" if geo["side"] else "red") if cx < SPLIT_[0] else ("red" if geo["side"] else "blue")
                 bx = float(np.clip(kx, x0, x1)) if kx > 0 else cx
                 by = float(np.clip(ky, y0, y1)) if kx > 0 else y1 - 0.3 * (x1 - x0)
                 w, h = x1 - x0, y1 - y0
@@ -181,7 +205,7 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
         buf_i.clear()
         buf_f.clear()
 
-    for fi, fr in _prefetched(iter_frames_selected(match_id, needed, start=lo, stop=hi)):
+    for fi, fr in _prefetched(iter_frames_selected(match_id, needed, start=lo, stop=hi, **({"side_views": True} if geo["side"] else {}))):
         if byf is not None and fi in byf:
             for j in byf[fi]:
                 w, h = X1[j] - X0[j], Y1[j] - Y0[j]
@@ -189,13 +213,15 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
                 ya, yb = int(max(0, Y0[j] - .15 * h)), int(min(FH, Y1[j] + .15 * h))
                 main_crops[j] = fr[ya:yb, xa:xb].copy()
                 cx0[j], cy0[j] = xa, ya
-        if fi in want:
-            for v, (x0, y0, x1, y1) in VIEWS.items():
+        if fi in want and geo["side"]:
+            tags.add(fi, fr)
+        elif fi in want:
+            for v, (x0, y0, x1, y1) in G_VIEWS.items():
                 frames[v].append(fr[y0:y1, x0:x1])
         if fi < s0 or fi > e0 or (fi - s0) % STEP:
             continue
         buf_i.append((fi, fr))
-        buf_f.append(np.vstack([fr[540:1080], np.zeros((4, 1920, 3), np.uint8)]))
+        buf_f.append(np.vstack([fr[row0:row1], np.zeros((geo["pad"], 1920, 3), np.uint8)]))
         if len(buf_f) == 16:
             flush()
     if buf_f:
@@ -205,14 +231,25 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
     t_det = time.time() - t0
     t1 = time.time()
     pose = {}
-    views_list = list(VIEWS)
-    with ThreadPoolExecutor(max_workers=len(views_list)) as ex:
-        futs = {v: ex.submit(place, frames[v], match_id, solve_view) for v in views_list}
-        for v in views_list:
-            pose[v], tags = futs[v].result()
-            pose[v]["tags_seen"] = {str(k): t["n_detections"] for k, t in tags.items()}
     cols = ["frame", "view", "x0", "y0", "x1", "y1", "conf", "alliance", "bx", "by", "cx0", "cy0", "overlap"]
     df_ev = pd.DataFrame(rows, columns=cols)
+    if geo["side"]:   # a camera per steady stretch; only boxes that can be robots, under their camera's name
+        pose = tags.cameras()
+        keep, name = SV.sift(df_ev, pose)
+        HIDDEN = tags.banner()
+        cx = (df_ev.x0 + df_ev.x1) / 2
+        keep &= ~((cx >= HIDDEN[0]) & (cx <= HIDDEN[2]) & ((df_ev.y0 + df_ev.y1) / 2 >= HIDDEN[1])).to_numpy()
+        for p in pose.values():
+            p["banner"] = list(HIDDEN)
+        df_ev = df_ev.assign(view=name)[keep].reset_index(drop=True)
+        crops = [c for c, k in zip(crops, keep) if k]
+    else:
+        views_list = list(VIEWS)
+        with ThreadPoolExecutor(max_workers=len(views_list)) as ex:
+            futs = {v: ex.submit(place, frames[v], match_id, solve_view) for v in views_list}
+            for v in views_list:
+                pose[v], tags_ = futs[v].result()
+                pose[v]["tags_seen"] = {str(k): t["n_detections"] for k, t in tags_.items()}
     tm = {"decode_and_detect": round(t_det, 1), "pose": round(time.time() - t1, 1)}
     if main_d is not None:
         return df_ev, crops, pose, tm, main_crops
@@ -220,6 +257,29 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
 
 
 # ------------------------------------------------------------------------------------------------ assignment and reads
+DEPTH_MIN, DEPTH_MAX = 0.75, 1.3   # cmp2026: distance of the tied robot from the view camera / where the crop's bumper is
+
+
+def crop_ranges(sc: pd.DataFrame, pose: dict) -> np.ndarray:
+    """Distance from its view's camera (m) at which each crop's bumper point meets the floor; NaN for views without a
+    "rect" (the split layout). A low camera has robots at very different distances almost on one line: without this,
+    the crop of a robot the field camera cannot see ties to a tracked robot far behind it (2026cahal_qm18: 10252 beside
+    the hub, hidden from the field camera, tied to 971 on the hub's other side, 1.5 times as far away)."""
+    from . import views
+    from .track import position_offset_m, shift_from_camera
+
+    out = np.full(len(sc), np.nan)
+    for v, p in pose.items():
+        i = np.flatnonzero((sc["view"] == v).to_numpy())
+        if not len(i) or not p.get("ok") or not p.get("rect"):
+            continue
+        cam = views.camera_xy(p)
+        xy = views.to_field(p, sc[["bx", "by"]].to_numpy(float)[i] - p["rect"][:2], 0.10)
+        off = position_offset_m()
+        out[i] = np.hypot(*((shift_from_camera(xy, cam, off) if off else xy) - cam).T)
+    return out
+
+
 def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
     if not len(sc):
         sc = sc.copy()
@@ -239,26 +299,32 @@ def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
         groups: dict[tuple[int, str], list[int]] = {}
         for idx, (f_, al_) in enumerate(zip(tr_frames, tr_al)):
             groups.setdefault((int(f_), al_), []).append(idx)
+        far = {}
         for v, p in pose.items():
             if not p.get("ok"):
                 continue
+            if p.get("rect"):
+                from .views import camera_xy
+
+                far[v] = np.hypot(*(xyz[:, :2] - camera_xy(p)).T)
             uv = np.full((len(tr_sub), 2), np.nan, float)
             front = np.zeros(len(tr_sub), bool)
             if finite.any():
                 uv_f, fr_f = project(p, xyz[finite])
                 uv[finite] = uv_f
                 front[finite] = fr_f
-            x0v, y0v = VIEWS[v][0], VIEWS[v][1]
+            x0v, y0v = (p.get("rect") or VIEWS[v])[:2]
             u_full = uv[:, 0] + x0v
             v_full = uv[:, 1] + y0v
             by_fa = {}
             for key, idxs in groups.items():
                 ia = np.array(idxs, int)
                 by_fa[key] = (u_full[ia], v_full[ia], front[ia], [tr_slots[i] for i in idxs],
-                              [tr_teams[i] for i in idxs])
+                              [tr_teams[i] for i in idxs], far[v][ia] if v in far else None)
             proj_by_view[v] = by_fa
     slot, team, d1s, d2s, amb = [], [], [], [], []
-    for r in sc.itertuples():
+    ranges = crop_ranges(sc, pose)
+    for n, r in enumerate(sc.itertuples()):
         by_fa = proj_by_view.get(r.view)
         if by_fa is None:
             slot.append(""); team.append(-1); d1s.append(np.nan); d2s.append(np.nan); amb.append("no_pose")
@@ -267,24 +333,99 @@ def assign(sc: pd.DataFrame, pose: dict, tr: pd.DataFrame) -> pd.DataFrame:
         if ent is None:
             slot.append(""); team.append(-1); d1s.append(np.nan); d2s.append(np.nan); amb.append("no_pose")
             continue
-        uf, vf, front, sls, tms = ent
+        uf, vf, front, sls, tms, away = ent
         dd = np.hypot(uf - r.bx, vf - r.by)
         dd = np.where(front, dd, np.inf)
         o = np.argsort(dd)
         dm, ds = float(dd[o[0]]), (float(dd[o[1]]) if len(o) > 1 else np.inf)
         w = r.x1 - r.x0
         ok = dm <= max(25, 0.6 * w) and ds >= 2 * dm + 15
+        deep = ok and away is not None and not DEPTH_MIN < away[o[0]] / max(ranges[n], 1e-6) < DEPTH_MAX
+        ok = ok and not deep
         slot.append(sls[o[0]] if ok else "")
         team.append(tms[o[0]] if ok else -1)
         d1s.append(dm); d2s.append(ds)
-        amb.append("ok" if ok else ("far" if dm > max(25, 0.6 * w) else "ambiguous"))
+        amb.append("ok" if ok else "depth" if deep else ("far" if dm > max(25, 0.6 * w) else "ambiguous"))
     sc = sc.copy()
     sc["slot"], sc["slot_team"], sc["d1"], sc["d2"], sc["assign"] = slot, team, d1s, d2s, amb
     return sc
 
 
+PARTNER_COVER = 0.25      # share of the reading window under a partner's box from which a read does not count
+GRAPHIC_COVER = 0.30      # ... and under the sponsor's mark
+CHECK_MARGIN = 5.0        # crops looked at: reads, and what track_views.team_check uses
+LONE_FRAMES = 60          # a read against the robot's name needs a second one of the same number this close
+
+
+def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarray, items: list, teams: dict,
+                pose: dict, tr: pd.DataFrame) -> np.ndarray:
+    """Why a tied crop of cmp2026's side views does not count as a read ("" = it counts), experiment 97:
+    partner  at least PARTNER_COVER of the width of the window that read it best lies under another robot of the same
+             alliance, so the number may be the neighbour's. The other robot is a box of the view (d), or a tracked robot
+             (tr) projected into it, as wide as a robot is at that distance;
+    graphic  at least GRAPHIC_COVER of that window lies under the sponsor's mark drawn over the red view;
+    lone     it contradicts the name the tracks (tr: the field camera alone) have for the robot, and no second crop within
+             LONE_FRAMES reads the same number on it.
+    crop: each row's index in d."""
+    from . import identity as I, side_views as SV, views
+    from .layout import SIDE_VIEW_MARK as MK
+
+    out = np.full(len(sc), "", object)
+    six = [int(t) for t in teams["red"] + teams["blue"]]
+    A = S - np.median(S, axis=0)
+    at: dict = {}
+    for k, (i, _) in enumerate(items):
+        at.setdefault(int(i), []).append(k)
+    dc = d[d.conf >= MIN_CONF]
+    boxes = dc.groupby(["frame", "view"]).indices
+    T = tr[(tr.status != "absent") & tr.x_m.notna() & tr.frame.isin(sc.frame.unique())]
+    tracked = T.groupby(["frame", "alliance"]).indices
+    split = sc.by_splits.to_numpy(int) if "by_splits" in sc else np.zeros(len(sc), int)
+    for n, r in enumerate(sc.itertuples()):
+        ks = at.get(int(crop[n]))
+        if r.margin < CHECK_MARGIN or not ks:
+            continue
+        col = six.index(int(r.pred)) + len(six) * split[n]
+        xs, wf = I._WINDOW_XW.get(items[max(ks, key=lambda k: A[k, col])][1], (0.0, 1.0))
+        w, h = r.x1 - r.x0, r.y1 - r.y0
+        a = r.x0 - 0.05 * w + xs * 1.1 * w
+        b = a + wf * 1.1 * w
+        top, bot = r.y0 + 0.45 * h, r.y1 + 0.08 * h
+        under = max(0.0, min(b, MK[2]) - max(a, MK[0])) * max(0.0, min(bot, MK[3]) - max(top, MK[1]))
+        if under >= GRAPHIC_COVER * (b - a) * (bot - top):
+            out[n] = "graphic"
+            continue
+        cover = 0.0
+        for q in dc.iloc[boxes.get((r.frame, r.view), [])].itertuples():
+            if q.alliance == r.alliance and abs(q.x0 - r.x0) + abs(q.x1 - r.x1) > 4:
+                cover = max(cover, (min(b, q.x1) - max(a, q.x0)) / (b - a))
+        t = T.iloc[tracked.get((r.frame, r.alliance), [])]
+        t = t[t.slot != r.slot]
+        if len(t) and r.assign == "ok":   # an untied crop's own robot may be among them, or none may be where the crop is
+            c = pose[r.view]
+            uv, front = project(c, np.c_[t.x_m, t.y_m, np.full(len(t), 0.10)])
+            u = uv[:, 0] + (c.get("rect") or VIEWS[r.view])[0]
+            far = np.hypot(*(t[["x_m", "y_m"]].to_numpy(float) - views.camera_xy(c)).T)
+            half = c["K"][0][0] * SV.ROBOT_W_M / np.maximum(far, 0.5) / 2
+            for u_, h_, ok in zip(u, half, front):
+                if ok:
+                    cover = max(cover, (min(b, u_ + h_) - max(a, u_ - h_)) / (b - a))
+        if cover >= PARTNER_COVER:
+            out[n] = "partner"
+    good = (sc["assign"] == "ok").to_numpy() & (sc.margin >= CHECK_MARGIN).to_numpy() & (out == "")
+    fr, pred, slot = sc.frame.to_numpy(int), sc.pred.to_numpy(int), sc.slot.to_numpy(object)
+    against = good & (sc.slot_team.to_numpy(int) > 0) & (pred != sc.slot_team.to_numpy(int))
+    for n in np.flatnonzero(against):
+        near = good & (slot == slot[n]) & (pred == pred[n]) & (np.abs(fr - fr[n]) <= LONE_FRAMES) & (fr != fr[n])
+        if not near.any():
+            out[n] = "lone"
+    return out
+
+
 def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
     A = A[(A.margin >= margin) & (A["assign"] == "ok")]
+    if "left_out" in A:
+        A = A[A.left_out == ""]
     tr = tr[tr.status == "detected"].set_index(["frame", "slot"])
     out = []
     for r in A.itertuples():
@@ -311,9 +452,11 @@ def settle_pose(pose: dict, d: pd.DataFrame, tr: pd.DataFrame) -> dict:
     if all(p.get("method", "normal") == "normal" for p in pose.values()):
         return pose
     pts = {}
-    for v, (x0, y0, x1, y1) in VIEWS.items():
+    for v, p in pose.items():
+        x0, y0, x1, y1 = p.get("rect") or VIEWS[v]
+        hide = p.get("banner") or OVERLAY   # cmp2026: the event's name
         g = d[(d["view"] == v) & (d.x0 > x0 + 4) & (d.x1 < x1 - 4) & (d.y1 < y1 - 4)]
-        g = g[~((g.y1 >= OVERLAY[1] - 4) & (g.x1 > OVERLAY[0]) & (g.x0 < OVERLAY[2]))]   # bottom hidden by the score bar
+        g = g[~((g.y1 >= hide[1] - 4) & (g.x1 > hide[0]) & (g.x0 < hide[2]))]   # bottom hidden by the score bar / banner
         pts[v] = (g.frame.to_numpy(int), g[["bx", "by"]].to_numpy(float) - [x0, y0])
     t = tr[(tr.status == "detected") & tr.x_m.notna()]
     xy = t[["x_m", "y_m"]].to_numpy(float)
@@ -354,6 +497,11 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     if s.get("end_tied") and len(d) and any(p.get("ok") for p in pose.values()):   # FRC_IDENTITY_END_TIED
         t1 = time.time()
         tied = (assign(d, pose, tr)["assign"] == "ok").to_numpy()
+        if any(p.get("rect") for p in pose.values()):
+            # cmp2026's side views: the crops of robots the field camera does not see tie to no track. They are few, and
+            # track_views.team_check needs their numbers to refuse a view piece that a wrong robot was given
+            meta["crops_tied"] = int(tied.sum())
+            tied = d["view"].isin([v for v, p in pose.items() if p.get("ok")]).to_numpy()
         tm["tie_before_reading"] = round(time.time() - t1, 1)
         d.assign(tied=tied).to_csv(wd / "end_crops.csv", index=False)
     else:
@@ -382,8 +530,13 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     reads: list = []
     n_ok = 0
     if items:
-        sc = I.mark_contradicted(I.read_scores(d, S, items, teams, float(s["end_margin"]))).reset_index(drop=True)
+        sc = I.mark_contradicted(I.read_scores(d, S, items, teams, float(s["end_margin"])))
+        crop, sc = sc.index.to_numpy(), sc.reset_index(drop=True)
         sc = assign(sc, pose, tr)
+        if any(p.get("rect") for p in pose.values()):   # cmp2026's side views
+            sc["left_out"] = side_checks(sc, crop, d, S, items, teams, pose, tr)
+            gone = sc.left_out[sc.margin >= float(s["end_margin"])]
+            meta["left_out"] = {k: int((gone == k).sum()) for k in ("partner", "graphic", "lone")}
         sc["match"] = match_id
         sc.to_csv(wd / "end_scored.csv.gz", index=False)
         n_ok = int((sc["assign"] == "ok").sum())

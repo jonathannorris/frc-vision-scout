@@ -47,10 +47,20 @@ for s, t in f["tracks"].items():
     robots[s] = {"team": R["team"], "alliance": R["alliance"], "box": box, "box_smooth": smooth(box), "x": [fx(v) for v in t["x"][sl]], "y": [fy(v) for v in t["y"][sl]],
                  "speed_ftps": [r(v and v * 3.28084) for v in t["sp"][sl]], "seen": "".join("1" if c == "d" else "0" for c in t["status"][sl]),
                  "match_path_5hz": {"x": [fx(v) for v in t["x"][::round(fps / 5)]], "y": [fy(v) for v in t["y"][::round(fps / 5)]], "seen": "".join("1" if c == "d" else "0" for c in t["status"][::round(fps / 5)])}}
+def kind(d, alliance):
+    """"shot", "pass" or None (cannot be told): the same rule as launchKind in js/data.js. Scores come only from the alliance zone."""
+    own = lambda v: None if v is None else L_M - v if alliance == "red" else v  # noqa: E731  (metres from its own wall)
+    a, b, t = own(d["launch_x"]), own(d["land_x"]), {"own_hub": "shot", "pass": "pass"}.get(d["target"])
+    if a is None or 4.43 < a <= 5.63:
+        return t
+    if a <= 4.43:
+        return "shot"
+    return "pass" if t or (b is not None and a - b >= 3.048) else None
+
 F = f["launches"]["fields"]; L = []; whole = {s: [] for s in robots}
 for row in f["launches"]["rows"]:
     d = dict(zip(F, row)); 
-    if d["slot"] in whole: whole[d["slot"]].append([round((d["launch_frame"] - f0) / fps, 1), fx(d["launch_x"]), fy(d["launch_y"])])
+    if d["slot"] in whole: whole[d["slot"]].append([round((d["launch_frame"] - f0) / fps, 1), fx(d["launch_x"]), fy(d["launch_y"]), kind(d, robots[d["slot"]]["alliance"]), fx(d["land_x"]), fy(d["land_y"])])
     k = d["launch_frame"] - START
     if 0 <= k < N and d["slot"]: L.append({"frame": k, "end_frame": d["end_frame"] - START, "slot": d["slot"], "at_hub": d["target"] == "own_hub", "from_px": [r(d["u0"]), r(d["v0"])], "to_px": [r(d["u1"]), r(d["v1"])]})
 for s in robots: robots[s]["match_launches"] = whole[s]

@@ -58,6 +58,8 @@ function localAvailable(url) {
   return localChecks.get(url);
 }
 
+// "video/x.mp4" in the data, from the root of the site whatever the page's own address is
+const localUrl = (m) => { const u = m.meta.video && m.meta.video.url; return u ? new URL(u, location.origin + "/").pathname : null; };
 export class Player {
   // wrap: .video-wrap; video: its <video>; ytBox: element the YouTube iframe goes into; msg: message element (outside
   // the player); onFrame(f); onState() after any change of mode, play/pause, rate, mute or availability
@@ -88,7 +90,7 @@ export class Player {
     const gen = ++this.gen;
     this.stopAll();
     this.m = m; this.frame = startFrame; this.vFrame = startFrame;
-    const yid = m.meta.youtube && m.meta.youtube.id, url = m.meta.video && m.meta.video.url;
+    const yid = m.meta.youtube && m.meta.youtube.id, url = localUrl(m);
     this.avail = { youtube: !!yid, local: false };
     this.problem = { youtube: yid ? "" : "no YouTube video known for this match", local: url ? "checking…" : "no local video file" };
     this.setModeNow("virtual", { quiet: true });
@@ -118,7 +120,7 @@ export class Player {
       this.cueYouTube(f);
       if (this.playQueued && !this.cuePending) this.play();
     } else if (mode === "local") {
-      const v = this.video, url = this.m.meta.video.url;
+      const v = this.video, url = localUrl(this.m);
       if (v.getAttribute("src") !== url) { v.setAttribute("src", url); v.load(); }
       v.muted = this.muted; v.playbackRate = this.localRate();
       this.seekFrame(f);

@@ -5,8 +5,11 @@
 //   2. fills the counts from data/index.json and runs the two search fields, teams and events.
 // If a file does not load, the part of the page that needed it stays as written and every link still works.
 
+import { eventLine, groupLines, whenOf } from "./eventnames.js";
+import { seasonPictures } from "./seasonnumbers.js";
+
 const $ = (id) => document.getElementById(id);
-const APP = "app.html", FPS = 30, STEP = 60, FOLLOW = "R3", STILL = 105; // STILL: a frame in which 610 is shooting
+const FPS = 30, STEP = 60, FOLLOW = "R3", STILL = 105; // STILL: a frame in which 610 is shooting
 
 async function getJson(url) {
   const r = await fetch(url, { credentials: "same-origin" });
@@ -163,7 +166,7 @@ async function startClip() {
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches || (navigator.connection && navigator.connection.saveData);
   let wanted = !calm, inView = false;
   measure();
-  if (calm) still(); else { setLive(true); draw(0); }
+  if (calm) still(); else draw(0); // as written, with all five lines, until the first frame plays (show() makes it live)
   if ("ResizeObserver" in window) {
     const ro = new ResizeObserver(() => { measure(); const f = Math.max(0, lastFrame); lastFrame = -1; draw(f); });
     ro.observe(stage); ro.observe(plan);
@@ -224,6 +227,7 @@ async function startClip() {
 
 let teamRows = null; // [{ num, name, n }] once data/index.json is here
 let teamNames = {};
+let eventGroups = null; // [[district, events]] of every event, once data/index.json is here
 const matchCount = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
 
 function fillSite(index) {
@@ -232,6 +236,8 @@ function fillSite(index) {
   teamRows = Object.entries(index.teams || {}).map(([num, list]) => ({ num, n: list.length })).sort((a, b) => a.num - b.num);
   const put = (id, n) => { if (n > 0 && $(id)) $(id).textContent = n.toLocaleString("en-US"); };
   put("nMatches", (index.matches || []).length); put("nTeams", teamRows.length);
+  eventGroups = groupLines([...perEvent.keys()].filter((k) => index.events && index.events[k]).map((k) => eventLine(k, index.events[k])), "district");
+  for (const a of document.querySelectorAll("[data-all]")) a.textContent = `See all ${perEvent.size} events`;
   // the events written in the page: today's number of matches, and none that has left the dataset
   for (const a of document.querySelectorAll("a[data-event]")) {
     const n = perEvent.get(a.dataset.event);
@@ -285,7 +291,7 @@ function combo({ door, input, list, msg, find, none, openEmpty }) {
       if (links[at]) links[at].click(); else fill();
     } else if (e.key === "Escape" && !list.hidden) { e.preventDefault(); show(false); }
   });
-  return { refresh: () => { if (document.activeElement === input && input.value.trim()) fill(); } };
+  return { refresh: () => { if (document.activeElement === input && (input.value.trim() || !list.hidden)) fill(); } };
 }
 
 function finder() {
@@ -296,7 +302,7 @@ function finder() {
   const teams = combo({
     door: $("teamDoor"), input, list: $("teamList"), msg: $("teamMsg"),
     find(text) {
-      const q = text.toLowerCase(), line = (num, side) => ({ href: `${APP}#/team/${num}`, main: num, name: teamNames[num] || "", side });
+      const q = text.toLowerCase(), line = (num, side) => ({ href: `/team/${num}`, main: num, name: teamNames[num] || "", side });
       if (!teamRows) return /^\d{1,5}$/.test(q) ? [line(String(Number(q)), "")] : []; // the list is not here yet: the number as typed
       const digits = /^\d+$/.test(q), starts = (t) => (teamNames[t.num] || "").toLowerCase().startsWith(q);
       const hits = teamRows.filter((t) => (digits && t.num.startsWith(q)) || (q.length > 1 && (teamNames[t.num] || "").toLowerCase().includes(q)));
@@ -305,15 +311,14 @@ function finder() {
     },
     none: (text) => (!teamRows || (text.length < 2 && !/\d/.test(text)) ? "" : `No matches for \u201c${text}\u201d yet.`),
   });
-  // the events are the ones on this page, under the same headings
-  combo({
+  // every event, by district as on the Events page
+  const events = combo({
     door: $("eventDoor"), input: eventInput, list: $("eventList"), msg: $("eventMsg"), openEmpty: true,
     find(text) {
+      if (!eventGroups) return [{ href: "/events", main: "All events", side: "" }]; // the list is not here yet
       const q = text.toLowerCase(), rows = [];
-      for (const ul of document.querySelectorAll(".events")) {
-        const head = ul.previousElementSibling.textContent;
-        const hits = [...ul.querySelectorAll("li:not([hidden]) a")].map((a) => ({ href: a.getAttribute("href"), main: a.querySelector("b").textContent, side: a.querySelector(".when").textContent }))
-          .filter((r) => `${r.main} ${r.side} ${head}`.toLowerCase().includes(q));
+      for (const [head, list] of eventGroups) {
+        const hits = list.map((l) => ({ href: `/event/${encodeURIComponent(l.key)}`, main: l.name, side: whenOf(l) })).filter((r) => `${r.main} ${r.side} ${head}`.toLowerCase().includes(q));
         if (hits.length) rows.push({ head }, ...hits);
       }
       return rows;
@@ -326,21 +331,26 @@ function finder() {
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     $("find").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   });
-
-  // on a phone each group of events shows four until asked for the rest (landing.css)
-  const all = $("allEvents"), find = $("find");
-  all.textContent = `Show all ${document.querySelectorAll("a[data-event]").length} events`;
-  all.hidden = false; find.classList.add("short");
-  all.addEventListener("click", () => {
-    find.classList.remove("short"); all.hidden = true;
-    const next = document.querySelector(".events .more a"); if (next) next.focus({ preventScroll: true });
-  });
-  return teams;
+  return { refresh() { teams.refresh(); events.refresh(); } };
 }
 
-const teamField = finder();
+const fields = finder();
 startClip();
 // the index is large (about 140 kB on the wire): fetch it once the page has loaded, so the picture comes first
 const afterLoad = new Promise((r) => { if (document.readyState === "complete") r(); else window.addEventListener("load", r, { once: true }); });
-afterLoad.then(() => getJson("data/index.json")).then((index) => { fillSite(index); teamField.refresh(); }).catch(() => {}); // the page stays as written
-afterLoad.then(() => getJson("img/landing/teams.json")).then((names) => { teamNames = names; teamField.refresh(); }).catch(() => {}); // numbers only
+const indexed = afterLoad.then(() => getJson("data/index.json"));
+indexed.then((index) => { fillSite(index); fields.refresh(); }).catch(() => {}); // the page stays as written
+afterLoad.then(() => getJson("img/landing/teams.json")).then((names) => { teamNames = names; fields.refresh(); }).catch(() => {}); // numbers only
+
+/* ------------------------------------------------------------------ 3. the season in numbers */
+
+// season.json is about 100 kB on the wire: asked for when the section is a screen or so away
+const seasonWrap = $("seasonWrap");
+function season() {
+  indexed.then((index) => { const f = index.season || {}; return getJson(`data/${f.file || "season.json"}${f.version ? `?v=${encodeURIComponent(f.version)}` : ""}`); })
+    .then((d) => seasonPictures($("season"), d.season)).catch(() => { seasonWrap.hidden = true; });
+}
+if ("IntersectionObserver" in window) {
+  const near = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { near.disconnect(); season(); } }, { rootMargin: "900px 0px" });
+  near.observe(seasonWrap);
+} else season();

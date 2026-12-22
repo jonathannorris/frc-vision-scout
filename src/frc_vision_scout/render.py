@@ -1161,7 +1161,7 @@ def render_video(match_id: str, tr: pd.DataFrame, path: Path, start: int, end: i
 
     def decoder():
         try:
-            for item in iter_frames(match_id, start=start, stop=end + 1):
+            for item in iter_frames(match_id, start=start, stop=end + 1, side_views=views is not None):
                 while not stop.is_set():
                     try:
                         frames.put(item, timeout=0.5)

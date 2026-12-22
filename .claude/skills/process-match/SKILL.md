@@ -104,7 +104,7 @@ The site's identity settings ("version C") are listed in `docs/pipeline.md#autom
    `setup` means the matcher's files are not in place. Many `no_reference` matches at the start of a new event are
    expected: those teams have no photos yet.
 4. Name grades: the shares of confirmed, probable and unknown time (`meta.json` `identity_certainty`), beside other events
-   (22 Dec 2026: Niagara 79, 14, 7%; Half Moon Bay 69, 19, 12%; Cabarrus 58, 20, 22%).
+   (the table in `README.md`, "Status and limits").
 5. `needs_identity_check`: read the reasons in `data/out/<match>/identity.json`; count them per event. A reason
    `possible_no_show` means a team may not have played: its numbers are withheld from the site until the alliance
    is checked on stills (`docs/pipeline.md`, "Checking a possible no-show on stills").

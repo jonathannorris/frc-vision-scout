@@ -1,8 +1,8 @@
 // The compact replay file built in the browser from the site's own per-match files (frames.json + meta.json), so the
 // site does not need a second copy of every match. A line-for-line port of build_data.py build() (same fields, same
 // rounding: Python's round() rounds halves to even), so both inputs give the same object and the same simulation.
-// Not ported back (yet): the did-not-play slot (meta.robots[slot].absent) and the slot with no x value at all, see
-// buildFromSite below; build_data.py does not know them.
+// Not ported back (yet): the did-not-play slot (meta.robots[slot].absent), the slot with no x value at all and the
+// measured headings, see buildFromSite below; build_data.py does not know them.
 // No DOM, no side effects: safe to import anywhere.
 import { SLOTS } from "./sim.js";
 
@@ -110,6 +110,9 @@ export function buildFromSite(frames, meta, field, teamTypes = null, matchId = n
   // the buzzer. The replay shows the match's final values (out.final) from that last frame on, see replay.js. Only
   // added when the site has it, so a match without it converts to the same object as before
   if (me.match_window) out.match_window = me.match_window;
+  // measured headings (frames.json headings, docs/headings.md), as they are: its own frame grid, read by sim.js
+  // headingEntries. Only added when the export has it, so a match without it converts to the same object as before
+  if (truthy(fr.headings)) out.headings = fr.headings;
   const off = {};
   for (const al of ["red", "blue"]) {
     const t = obj(tba[al]), o = obj(obj(me.official)[al]);
