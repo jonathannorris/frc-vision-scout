@@ -16,7 +16,7 @@ The front is steady but not always the right side. Knowing the angle does not im
 | `evalnet.py`, `simtable.py`, `front95.py` | against the truth of simulated matches |
 | `launch95.py`, `frontfix95.py` | launch direction against the heading |
 | `position95.py`, `assign95.py` | does the angle improve positions or the choice of the shooter (no) |
-| `band95.py` | the colour method, no training, weaker |
+| `band95.py`, `band_all.py`, `evalband.py` | the colour method, no training, weaker |
 | `calm95.py` | waits while the computer is busy |
 
 The folder `E` holds `packs/`, `corners/`, `preds/`, `nets/` and `viewcams.json` of a run. Weights, tables and pictures stay in the experiment's work folder, not in the repository.
