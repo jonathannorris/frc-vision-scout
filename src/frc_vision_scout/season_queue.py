@@ -63,7 +63,9 @@ SEED_STAGES = ("precheck", "overlay", "calibration", "detect")
 SEED_FILES = ("match.json", "overlay.csv", "overlay_summary.json", "detections.csv", "calibration.json")
 SEED_OPTIONAL = ("calibration_batch.json", "calibration_robot_check.json", "calibration_reuse_check.json",
                  "calibration_overlay.png", "calibration_topdown.png", "landmarks.json", "reference_field.png",
-                 "reference_prematch.png", "field_diagram.png", "landmark_picks.json")
+                 "reference_prematch.png", "field_diagram.png", "landmark_picks.json",
+                 # what someone entered after looking at the video: no-shows, bumper numbers read by hand
+                 "no_show_checks.json", "bumper_reads.json")
 FINAL_STAGES = ("match_decide", "track", "shots", "fuel", "figures", "export", "trim")
 DONE = ("ok", "adopted", "skipped")
 DEFAULTS = {
@@ -868,7 +870,8 @@ class Queue:
                    "finished": self.rid(e) in self.state["events_done"], "now": self.rid(e) == self.state.get("event"),
                    "cameras": bool(self.rid(e) not in self.state["events_done"] and self.fits_open(e))}
                   for e in self.cfg["events"] for ms in [self.matches(e)]]
-            waiting = max(0, sum(not e["finished"] for e in ev) - 1)
+            # events still to come after the running one; a second pass is a few matches, not an event's worth of work
+            waiting = sum(not e["finished"] and not e["now"] and not e["second"] for e in ev)
             now_, later, moved = SP.lists(pg, {e["key"] for e in ev}, waiting, self.state.get("page_moved") or [])
             if moved != (self.state.get("page_moved") or []):
                 self.save(page_moved=moved)

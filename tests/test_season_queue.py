@@ -275,6 +275,15 @@ def test_missing_layout_weights_stop_the_queue(tmp_path):
     assert SQ.NO_WEIGHTS_RE.search("2026x_qm1: layout weights /a/b.pt missing; using /a/c.pt")
 
 
+def test_hand_made_records_are_seeded(tmp_path):
+    root = setup(tmp_path)
+    for f in ("no_show_checks.json", "bumper_reads.json"):
+        (tmp_path / "seed" / MS[0] / f).write_text('{"absent": []}')
+    assert start(root).wait(60) == 0
+    assert (root / "data/out" / MS[0] / "no_show_checks.json").exists() and (root / "data/out" / MS[0] / "bumper_reads.json").exists()
+    assert not (root / "data/out" / MS[1] / "no_show_checks.json").exists()
+
+
 def test_failed_match_left_out(tmp_path):
     root = setup(tmp_path, env={"FAKE_FAIL": "2026test_qm2:shots"})
     assert start(root).wait(60) == 0
@@ -358,7 +367,8 @@ def test_second_pass_over_some_matches(tmp_path):
     c["events"].append({"event": "2026test", "run": "2026test-views", "matches": again, "seed_from": str(tmp_path / "seed"),
                         "pack": True, "library_from": str(tmp_path / "first"), "env": {"MARK": "second"}})
     (root / "queue.json").write_text(json.dumps(c))
-    (root / "queue_page.json").write_text(json.dumps({"path": str(tmp_path / "QUEUE.md"), "names": {"2026test": "Test"}}))
+    later = [{"key": f"n{i}", "name": f"N{i}", "matches": 1, "with_video": 1} for i in range(6)]
+    (root / "queue_page.json").write_text(json.dumps({"path": str(tmp_path / "QUEUE.md"), "names": {"2026test": "Test"}, "later": later}))
     if not sys.platform.startswith("linux"):                      # without GNU tar's compare the first pass's folders stay,
         assert start(root).wait(60) == 1                          # and a second pass never starts on top of them
         assert "still has folders of an earlier pass" in json.loads((root / "state.json").read_text())["stopped_why"]
@@ -374,6 +384,7 @@ def test_second_pass_over_some_matches(tmp_path):
     assert {p.name for p in (root / "packs").glob("*.tar.gz")} == {"2026test.tar.gz", "2026test-views.tar.gz"}
     t = (tmp_path / "QUEUE.md").read_text()
     assert "| Test | `2026test` | 4 of 4 |" in t and "| Test, second pass | `2026test` | 2 of 2 |" in t
+    assert "`n3`" in t.split("## Later")[0] and "`n4`" not in t.split("## Later")[0]      # no event waits: four to download
     st = SQ.Queue(root).status()
     assert "2026test: 4 done" in st and "2026test-views: 2 done" in st
     n = len(did(root))
