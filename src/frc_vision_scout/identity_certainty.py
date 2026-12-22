@@ -59,6 +59,7 @@ time around it in doubt. One wrong number (a shirt behind the robot, a partner's
 right ones used to make a minute and a half unknown. Now the stretch from the last read of T before it to the first
 read of T after it is g, and the parts on either side are graded on their own evidence. Were the robot really swapped
 there, all that follows has no read of T and stays g.
+Joins that an alliance view kept in sight (track_joint.held) or that are smooth (smooth_joins) are not risky.
 """
 from __future__ import annotations
 
@@ -118,7 +119,7 @@ def variant() -> str:
 
 # ------------------------------------------------------------------ joins
 def write_joins(path: Path, slot_paths: dict, tracks: list, to_video=None, held: set | None = None,
-                reads: dict | None = None) -> None:
+                reads: dict | None = None, smooth: dict | None = None) -> None:
     """identity_joins.json: per slot, [frame, gap_frames] at each join of its chain (sorted by piece start).
     to_video: the tracker worked on match frames (broadcast stalls, stalls.py): the frame written is the video frame,
     the gap stays in match frames (cut frames are not a gap)."""
@@ -129,15 +130,41 @@ def write_joins(path: Path, slot_paths: dict, tracks: list, to_video=None, held:
         out[s] = [[int(tv(int(b0))), int(b0 - a1 - 1)] for (_, a1), (b0, _) in zip(pcs, pcs[1:])]
     doc = {"_doc": "experiment 71 identity_certainty: per slot [frame, gap_frames] of every join of its track pieces",
            "slots": out}
-    if held is not None:   # experiment 100: joins an alliance view kept in sight are not risky; they are left out above
-        doc["held"] = {}
-        for s, p in slot_paths.items():
+    if held is not None or smooth is not None:   # experiment 100, used by rules 3: joins that are not risky
+        doc["held"], doc["smooth"] = {}, {s: [int(tv(int(f))) for f in v] for s, v in (smooth or {}).items()}
+        for s, p in slot_paths.items():   # held: an alliance view kept the robot in sight; smooth: smooth_joins
             q = sorted(p, key=lambda t: (tracks[t]["frames"][0], tracks[t]["frames"][-1]))
-            doc["held"][s] = [int(tv(int(tracks[b]["frames"][0]))) for a, b in zip(q, q[1:]) if (a, b) in held]
-            out[s] = [x for x in out[s] if x[0] not in doc["held"][s]]
+            doc["held"][s] = [int(tv(int(tracks[b]["frames"][0]))) for a, b in zip(q, q[1:]) if (a, b) in (held or ())]
     if reads is not None:   # experiment 100: alliance-view reads by view piece [frame, team, doubted]
         doc["view_reads"] = {s: [[int(tv(int(f))), int(t), int(x)] for f, t, x in r] for s, r in reads.items()}
     path.write_text(json.dumps(doc))
+
+
+SMOOTH_F, SMOOTH_M, SMOOTH_PARTNER_M = 3, 0.4, 0.8
+
+
+def smooth_joins(slot_paths: dict, tracks: list, slot_dets: dict, F: np.ndarray, n_field: int) -> dict:
+    """slot -> frames of joins that are no more than a new number for the same box: at most SMOOTH_F frames apart, the
+    place within SMOOTH_M, every partner seen by the field camera at that moment and at least SMOOTH_PARTNER_M away.
+    On simulated matches with exact truth 26 of 28 wrong joins jumped over 0.6 m (2 ft); of 575 joins like these two
+    were wrong, both beside a jump. F: field position by detection row; field pieces only (tid < n_field)."""
+    out = {}
+    for s, p in slot_paths.items():
+        q = sorted((t for t in p if t < n_field), key=lambda t: (tracks[t]["frames"][0], tracks[t]["frames"][-1]))
+        out[s] = []
+        for a, b in zip(q, q[1:]):
+            f0, f1 = tracks[a]["frames"][-1], tracks[b]["frames"][0]
+            z = F[tracks[b]["dets"][0]]
+            if not -SMOOTH_F <= f1 - f0 <= SMOOTH_F or np.hypot(*(F[tracks[a]["dets"][-1]] - z)) > SMOOTH_M:
+                continue
+            ok = True
+            for o, dets in slot_dets.items():
+                if o != s and o[0] == s[0] and dets:
+                    i = [[dets[g] for g in (f, f - 1, f + 1) if g in dets][:1] for f in (f0, f1)]
+                    ok &= all(i) and all(np.hypot(*(F[k[0]] - z)) >= SMOOTH_PARTNER_M for k in i)
+            if ok:
+                out[s].append(int(f1))
+    return out
 
 
 def fallback_joins(T: pd.DataFrame) -> dict:
@@ -467,6 +494,9 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
     jp = od / "identity_joins.json"
     jd = json.loads(jp.read_text()) if jp.exists() else {}
     joins, extra = jd.get("slots"), jd.get("view_reads")
+    if joins and rules() == 3:
+        joins = {s: [x for x in js if x[0] not in {*jd.get("held", {}).get(s, ()), *jd.get("smooth", {}).get(s, ())}]
+                 for s, js in joins.items()}
     if extra:
         reads += [{"frame": f, "slot": s, "team": t, "margin": 99.0, **({"doubt": 1} if x else {})}
                   for s, r in extra.items() for f, t, x in r]

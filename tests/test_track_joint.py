@@ -115,3 +115,17 @@ def test_conflict_is_local_under_rules_3():
     R2 = R[R.frame <= 100]      # nothing names 7 after the other team's read: all that follows stays in doubt
     S2 = IC.local_conflicts(T, R2).seg.to_numpy()
     assert S2[60] == S2[299] != S2[50]
+
+
+def test_smooth_join_needs_a_small_step_and_partners_in_sight():
+    def run(x1, partner_x, partner_frames=range(0, 200)):
+        d, tr = pieces([(0, 99, 2, 4, 3, 1.0), (100, 199, x1, 8, 3, 1.0)])
+        n = len(d)
+        F = np.vstack([d[["fx", "fy"]].to_numpy(), [[partner_x, 3.0]]])
+        dets = {"R1": dict(zip(d.frame, range(n))), "R2": {f: n for f in partner_frames}, "B1": {}}
+        return IC.smooth_joins({"R1": [0, 1], "R2": [], "B1": []}, tr, dets, F, 2)["R1"]
+
+    assert run(4.1, 6.0) == [100]
+    assert run(4.9, 6.0) == []                       # a jump
+    assert run(4.1, 4.5) == []                       # the partner is right there
+    assert run(4.1, 6.0, range(0, 50)) == []         # nobody knows where the partner is

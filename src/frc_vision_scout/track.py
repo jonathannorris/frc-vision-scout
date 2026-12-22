@@ -1670,6 +1670,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         print("removed identity.json of an earlier automatic-identity run (not used this time)", flush=True)
     print(f"wrote tracks.csv ({len(tr)} rows) ({time.time() - t_start:.0f}s)", flush=True)
 
+    slot_dets_m = slot_dets   # match frames (the joins below)
     # keep intermediate state for verification / debugging (video frames)
     if not fm.empty:
         d = d.assign(frame=d.vframe).drop(columns="vframe")
@@ -1678,12 +1679,13 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     _video_tl(tl, fm).to_csv(wd / "tracklets.csv", index=False)
     json.dump({s: {str(k): int(v) for k, v in slot_dets[s].items()} for s in SLOTS},
               open(wd / "slot_dets.json", "w"))
-    from .identity_certainty import enabled as certainty_enabled, write_joins
+    from .identity_certainty import enabled as certainty_enabled, smooth_joins, write_joins
 
     if certainty_enabled():   # experiment 71 (on by default; FRC_IDENTITY_CERTAINTY=0 turns it off): the chains' joins
         write_joins(od / "identity_joins.json", slot_paths, tracks_m, None if fm.empty else fm.to_v,
                     held=set(joint.held) if joint is not None else None,
-                    reads=TJ.reads_on(slot_paths, vreads, vfree) if joint is not None else None)
+                    reads=TJ.reads_on(slot_paths, vreads, vfree) if joint is not None else None,
+                    smooth=smooth_joins(slot_paths, tracks_m, slot_dets_m, F, n_field) if TJ.relaxed() else None)
     if dv is not None:
         _video_tl(tl_m[tl_m.tid >= n_field].assign(view=[t["view"] for t in tracks_m[n_field:]]), fm).to_csv(
             wd / "view_tracklets.csv", index=False)

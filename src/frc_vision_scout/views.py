@@ -163,7 +163,7 @@ class ViewPass:
         full = self.det.detect_crops(self.buf_f, b0)
         half = detect_half(self.det, self.buf_f, b0) if self.half else [[]] * len(full)
         for i, ds, hs in zip(self.buf_i, full, half):
-            for d in ds + new_boxes(ds, hs):
+            for d in ds + [{**h, "half": 1} for h in new_boxes(ds, hs)]:
                 if d["conf"] < STORE_CONF:
                     continue
                 v = view_of(self.lay, d["bx"])
@@ -177,7 +177,9 @@ class ViewPass:
         from .view_tags import place
 
         self.flush()
-        df = pd.DataFrame(self.rows, columns=COLUMNS)
+        df = pd.DataFrame(self.rows, columns=COLUMNS + (["half"] if self.half else []))
+        if self.half:   # 1: found only at half size
+            df["half"] = df["half"].fillna(0).astype(int)
         for c in ("x0", "y0", "x1", "y1", "bx", "by"):
             df[c] = df[c].round(1)
         df["conf"] = df["conf"].round(4)
