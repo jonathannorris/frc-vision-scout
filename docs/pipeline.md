@@ -20,7 +20,7 @@ this split layout or a score bar (verdicts `layout_unsupported`, `no_bar`).
 **Composite layouts** (`layout.COMPOSITES`; experiment 48). The 2026 Championship (Houston) broadcasts are one
 composite: the field camera fills rows 0-~702, a stone strip, two side views and a division banner sit below, and
 the score bar is the small bar moved 900 rows up with blue on the left. `precheck` recognises it from the bar alone
-when no split field view is found (layout `cmp2026`, end views off) and every stage reads frames through
+when no split field view is found (layout `cmp2026`; its side views have a [section of their own](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default)) and every stage reads frames through
 `layout.normalise`. Its field camera sits on the scoring-table side (y < 0 in the field frame, the other side from
 every Ontario camera): the automatic fit's line set, camera search grid, detection band, robots check and hub
 constraint follow the camera's side (`field_landmarks.camera_side`). For these matches only, `check_camera` takes a
@@ -328,7 +328,8 @@ is kept when the new one agrees worse by more than 5 cm or 5 points. `end_pose.j
 `method` (`normal`, `tags`, `darkened`, `location`), `tags_normal`, `tags_darkened`, `tags_located`, `agreement` and,
 for what was refused, `tried` or `why`.
 
-Other layouts have no library: there the darkened copy is used only when the old fit fails, with the old solver.
+This section is about the split layout. The Houston and California layout has its own rules, see
+[below](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default).
 `FRC_VIEWS_TAGS=normal` gives the old fit everywhere (the same numbers as the stored ones on 16 real views).
 
 Measured on 312 views of 156 real matches: 61 of the 72 views the old rule could not place are placed, all in line
@@ -337,6 +338,30 @@ to 0.02 m (0.4 ft to 0.05 ft) and 38 views more than 0.5 m (1.6 ft) off become 2
 floor error against the true camera is 0.08 m (0.3 ft), worst 0.17 m (0.6 ft). Views aimed away from the hub stay
 without a fit. On eight real matches run both ways, unknown names fall from 2,442 to 2,189 robot-seconds and no confirmed
 name moves to another robot; on ten simulated ones right names rise from 80.5% to 92.2% of shown time.
+
+### Side views of the Houston and California layout (`FRC_SIDE_VIEWS`, on by default)
+
+Layout `cmp2026` shows two side views under the field camera (`side_views.py`, experiment 97,
+`data/work/exp97_side_views_20261222/`). They are the same cameras, with the same lens, as Ontario's alliance cameras, cut
+to 328 of the picture's 540 rows, so a robot close to the camera has its bumper below the edge. The bumper reader and the
+view pass use them with these rules:
+
+1. **Picture.** `layout.normalise(..., side_views=True)` leaves rows 704-1079 as broadcast: the canonical frame pastes
+   score-bar pieces over them. The box with the event's name is measured in each match (`layout.side_views_banner`),
+   because every event draws it in another size.
+2. **Cameras.** The side cameras are moved between matches and often during one. Tags are read every 1.5 s through the
+   match, and every stretch in which they stand still (2.5 px) gets a camera of its own, named `blue`, `blue2`, ... in
+   `end_pose.json` and `view_cameras.json` with its first and last frame. The lens is held near the known one. A camera
+   from two tags is used only when enough robots agree with the field camera. No match borrows another match's camera.
+3. **Nothing without a camera.** Outside a placed stretch, for example while the camera is being moved, the view gives no
+   reads and no positions.
+4. **No crowd.** The stands are right behind the wall and the detector boxes them. A box counts only when its bumper
+   point is on the field and its width is 0.55 to 1.75 times that of a robot at that distance.
+5. From there everything is as in the split layout: a crop is read only when it ties to one tracked robot, and the
+   tracker's strict checks apply. The detector is the layout's own (`robot_pose_cmp2026.pt`).
+
+`FRC_SIDE_VIEWS=off` ignores the views, as before the experiment. `cmp2026_full`, the same broadcast without side views,
+is not touched.
 
 ### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, off by default)
 

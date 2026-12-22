@@ -16,8 +16,9 @@ The 2026 FIRST Championship (Houston: the eight divisions and Einstein, experime
 other long side of the field: blue on the left), a stone-textured strip and two low side views of the hubs fill the
 rest, and the standard small score bar is drawn at the top of the frame, 900 rows above its usual place, with the
 blue alliance on the left ("small_top", bar_swap). Its fuel counters sit in the top corners. The field window is rows
-160-699 (field_y0 160): the far guardrail is at about row 190 and the strip starts at row 703. The side views are not
-read (end_views false). COMPOSITES lists such fixed layouts; the batch precheck tries them when a video has no split
+160-699 (field_y0 160): the far guardrail is at about row 190 and the strip starts at row 703. The side views are the
+split layout's alliance cameras, cut and moved about (side_views.py; "end_views" stays false in match.json, it means the
+split layout's place in the frame). COMPOSITES lists such fixed layouts; the batch precheck tries them when a video has no split
 seam and no calibrated match of its event places a full-frame window (batch.recognise_layout).
 
 Two more fixed layouts came with the first events outside Ontario (experiment 91):
