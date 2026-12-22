@@ -14,11 +14,12 @@ team_types_seen.json (read off pictures) and team_types_pipeline.json (from the 
 or, for a robot that changed during the season, {"<team>": {"default": {...}, "events": {"<event_key>": {...}}}}.
 Who is believed, per team and event: the owner's entry in either file (the event's own before a default), the description,
 the entries for that event, then the defaults, then "plain" (not known; such teams are not listed). Among entries of the
-same reach the pipeline's high ones (right for 14 of 16 teams in its blind test) come before team_types_seen; the
+same reach the pipeline's high ones (right for 14 of 15 teams in its blind test) come before team_types_seen; the
 pipeline's medium ones come after all of these.
 The owner's entries always count. Any other counts as not there at low confidence. At medium, Claude's "turret" and "twin"
-do not count (its false calls in the test were turrets), and the pipeline's count only where team_types_seen gives the same
-kind of shooter by itself, medium or better (alone they were right for 3 of 6). A pipeline entry that says another robot was
+do not count (its false calls in the test were turrets), and the pipeline's count only for a turret whose launch angles
+show that it turns ("turns": true; right for 47 of 48 described teams), or where team_types_seen gives the same kind of
+shooter by itself, medium or better (alone they were right for 2 of 5). A pipeline entry that says another robot was
 seen at an event makes the team plain there. The pipeline's firing side is used at high confidence only. Colours are used
 only at high confidence, greyed. Standard library only.
 """
@@ -116,7 +117,7 @@ def usable(e, seen: dict | None = None) -> bool:
     if sure != "medium":
         return False
     if by == "pipeline":
-        return bool(seen) and seen.get("type") in TYPES and seen.get("confidence") in ("high", "medium") and kind(seen) == kind(e)
+        return e.get("turns") is True and e["type"] in ("turret", "twin") or bool(seen) and seen.get("type") in TYPES and seen.get("confidence") in ("high", "medium") and kind(seen) == kind(e)
     return not (by == "claude" and e["type"] in ("turret", "twin"))
 
 
