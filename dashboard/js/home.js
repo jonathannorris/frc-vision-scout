@@ -69,11 +69,11 @@ const COLS = [
   { id: "fuel", label: "Fuel / match", title: "estimated balls scored per match (mean of the pipeline's per-robot estimate); range = mean of the per-match low and high", get: (r) => r.s.fuel, grp: "trk", est: true },
   { id: "auto", label: "Auto", title: "estimated auto fuel per match", get: (r) => r.s.auto, grp: "trk" },
   { id: "tele", label: "Teleop", title: "estimated teleop fuel per match", get: (r) => r.s.tele, grp: "trk" },
-  { id: "hub", label: "Hub launches", title: "launches toward its own hub detected per match (detected, not counted as scored)", get: (r) => r.s.hub, grp: "trk" },
+  { id: "hub", label: "Hub shots", title: "shots at its own hub detected per match (seen, not all of them scored)", get: (r) => r.s.hub, grp: "trk" },
   // passes and dead time: per robot-match analyses joined by the season build (season.json pass_own / dead_s; null = not
   // analysed). The older shot-detector count "pass" (launches classed as passes, any direction) stays in season.json.
-  { id: "pown", label: "Passes", title: "passes per match: fuel the robot launched toward its own alliance zone from the neutral zone or the opponents' side (not aimed at a hub; it need not be seen landing). Counts what the software saw: the software does not see every launch. On a number: how many were seen landing inside its own zone", get: (r) => r.s.pass_own, grp: "trk" },
-  { id: "shoot", label: "Shooting s", title: "seconds spent shooting per match", get: (r) => r.s.shoot_s, grp: "trk" },
+  { id: "pown", label: "Passes", title: "passes per match: fuel the robot sent toward its own alliance zone from the neutral zone or the opponents' side (not aimed at a hub; it need not be seen landing). Counts what the software saw: the software does not see every pass. On a number: how many were seen landing inside its own zone", get: (r) => r.s.pass_own, grp: "trk" },
+  { id: "shoot", label: "Scoring s", title: "seconds spent scoring or passing per match", get: (r) => r.s.shoot_s, grp: "trk" },
   { id: "dead", label: "Dead s", title: "dead time: seconds per match the robot sat still for no visible reason (still 3 s or more while not launching and not at its tower in the endgame, or stopped until the end). The auto-teleop pause and stretches of frozen video are left out. What the software saw, from tracked positions", get: (r) => r.s.dead_s, grp: "trk" },
   { id: "dist", label: "Distance ft", title: "distance driven per match, match start to end", get: (r) => r.s.dist_m, grp: "trk" },
   { id: "spd", label: "Top speed ft/s", title: "robust top speed: each match's 95th-percentile speed, then the median over the matches (one false spike cannot set it)", get: (r) => r.s.spd_p95, grp: "trk" },
@@ -119,7 +119,7 @@ export function seasonTiles(s, nEvents = null) {
     tile(`Fuel by robots <span class="est-tag">est.</span>`, int(t.robot_fuel_est), robotFuelSub(t)),
     tile("Fuel on the score bar", int(t.score_bar_fuel), fin(t.official_fuel) && t.official_fuel_matches ? `official ${int(t.official_fuel)} in ${t.official_fuel_matches} matches ${offTag("TBA")}` : ""),
     tile("Distance driven", `${int(toFt(t.distance_m))}<small> ft</small>`, fin(mi) ? `about ${mi.toFixed(1)} miles, all robots` : ""),
-    tile("Hub launches detected", int(t.hub_launches), `${int(t.shooting_s / 60)} min shooting`),
+    tile("Hub shots detected", int(t.hub_launches), `${int(t.shooting_s / 60)} min scoring and passing`),
     tile("Passes to own zone", x.matches ? int(x.passes_own) : "–", x.matches ? `${int(x.passes_own_land)} seen landing there${xPart}` : "not analysed for these matches yet"),
     tile("Dead time", x.matches ? `${int(x.dead_s / 60)}<small> min</small>` : "–", x.matches ? `about ${fx(x.dead_s / Math.max(1, x.robot_slots))} s per robot per match${xPart}` : "not analysed for these matches yet"),
     tile("Team identities", `${int(id.software)}<small> of ${int((id.software || 0) + (id.hand || 0))}</small>`, `named by software · ${int(id.flagged)} in flagged alliances${s.slots_no_team ? ` · ${int(s.slots_no_team)} slots without team` : ""}`),
@@ -148,10 +148,10 @@ export class RankTable {
       </div>
       <div class="table-wrap" data-rank-table></div>
       <p class="note small">Click a column heading to sort (again to reverse). Distances in feet and speeds in ft/s. Fuel per robot is the pipeline's split of the
-        score bar's alliance counter by detected launches (TBA has alliance totals only), so it depends on partners and the shot detector; there is no
+        score bar's alliance counter by the shots seen (TBA has alliance totals only), so it depends on partners and the shot detector; there is no
         measured shot accuracy. Per-match averages from fewer than ${min} tracked matches are marked <span class="few-tag">few</span> and ranked after the others.
         Robots whose slot has no team number cannot be ranked${s.slots_no_team ? `: ${plural(s.slots_no_team, "robot slot")} in ${plural(s.matches_with_unknown_slots, "match", "matches")} left out` : " (none here)"}.
-        Passes and Dead s show what the software saw: passes are fuel launched toward the team's own alliance zone from the
+        Passes and Dead s show what the software saw: passes are fuel sent toward the team's own alliance zone from the
         neutral zone or the opponents' side (the software does not see every pass, so they are a floor), dead time is seconds
         per match standing still for no visible reason. A dash: not analysed for that team's matches yet${xNote(s)}.
         Identity columns count matches; no identity on this page has been confirmed by a person.${sbNote(season, this.ek)}</p>`;

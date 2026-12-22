@@ -8,7 +8,7 @@
 //   /team/<team>[/<tab>]            team page: matches (default), compare, auto
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
-import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, shootingAt, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, scoutRow, summaryRow, esc, ftNum, fmtFt, rangeNote, gradeTip, fuelCaveat,
+import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, fuelActionAt, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, scoutRow, summaryRow, esc, ftNum, fmtFt, rangeNote, gradeTip, fuelCaveat,
   nameAt, nameBarHtml, NAME_STATE_TEXT, notSeenAt, notSeenText, seenBarHtml, seenWord } from "./data.js";
 import { setStyle, STYLE } from "./draw.js";
 import { Playback, shapeSvg } from "./playback.js";
@@ -212,7 +212,7 @@ class App {
       if (el.dataset.slot !== s || el.dataset.match !== m.id) {
         el.dataset.slot = s; el.dataset.match = m.id;
         el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h2><span class="dim">${m.meta.robots[s].alliance}</span></div>
-          <p class="dnp-note" title="${esc(absentWhy(m.meta, s).detail)}">Did not play this match. ${esc(absentWhy(m.meta, s).note)} No track, launches or fuel share.</p>`;
+          <p class="dnp-note" title="${esc(absentWhy(m.meta, s).detail)}">Did not play this match. ${esc(absentWhy(m.meta, s).note)} No track, shots or fuel share.</p>`;
       }
       return;
     }
@@ -224,7 +224,7 @@ class App {
       }
       return;
     }
-    const f = this.pb.frame, t = trackAt(m, s, f), fu = fuelAt(m, s, f), sh = shootingAt(m, s, f);
+    const f = this.pb.frame, t = trackAt(m, s, f), fu = fuelAt(m, s, f), sh = fuelActionAt(m, s, f);
     const sc = scoutRow(m.meta, s) || {}, sm = summaryRow(m.meta, s) || {};
     if (el.dataset.slot !== s || el.dataset.match !== m.id) {
       el.dataset.slot = s; el.dataset.match = m.id;
@@ -235,7 +235,7 @@ class App {
         ${nameBarHtml(m.meta, s, { long: true })}
         ${seenBarHtml(m, s)}
         <div class="d-match dim small">Match: ${fmtFt(sm.distance_m ?? sc.distance_m, 0)} driven · detected ${pct(sm.detected_frac ?? sc.detected_frac)} ·
-          shooting ${fmt(sc.seconds_shooting, 1)} s · fuel ~${fmt(sc.total_fuel_est, 0)} (${fmt(sc.total_fuel_low, 0)}–${fmt(sc.total_fuel_high, 0)}) <span class="est-tag">estimate</span></div>
+          scoring and passing ${fmt(sc.seconds_shooting, 1)} s · fuel ~${fmt(sc.total_fuel_est, 0)} (${fmt(sc.total_fuel_low, 0)}–${fmt(sc.total_fuel_high, 0)}) <span class="est-tag">estimate</span></div>
         ${fuelCaveat(m.meta, sc.notes) ? `<details class="notes"><summary>Caveats</summary><p>${esc(fuelCaveat(m.meta, sc.notes))}</p></details>` : ""}`;
       $("dStats").onclick = () => this.go("robots", m.id);
     }
@@ -246,9 +246,9 @@ class App {
       <div class="kv"><span class="k">Zone</span><span class="v sm">${esc(zone)}</span></div>
       <div class="kv"><span class="k">Position</span><span class="v sm ${ns ? "ns" : t && t.inView ? "vw" : t && t.coasted ? "est" : ""}">${ns ? `${notSeenText(ns)} (shown where last seen)` : t ? seenWord(t, true) : "–"}</span></div>
       ${m.hasNames ? (() => { const nm = t ? nameAt(m, s, f) : null; return `<div class="kv"><span class="k">Name</span><span class="v sm ${nm === "U" ? "nm-U" : nm === "P" ? "nm-P" : ""}" title="How sure the name is at this moment (graded by software from bumper reads and the visual match; not checked by a person)">${nm ? (nm === "U" ? `unknown (shown as ${s})` : NAME_STATE_TEXT[nm]) : "–"}</span></div>`; })() : ""}
-      <div class="kv"><span class="k">Shooting</span><span class="v sm ${sh ? "shoot" : ""}">${sh ? (m.falseSlots.has(s) ? "launches detected (treated as false)" : "yes") : "no"}</span></div>
+      <div class="kv"><span class="k">Now</span><span class="v sm ${sh ? "shoot" : ""}">${sh ? (m.falseSlots.has(s) ? "shots detected (treated as false)" : sh) : "not scoring"}</span></div>
       <div class="kv wide"><span class="k">Fuel so far <span class="est-tag">estimate</span></span><span class="v">${fu ? `~${fu.est}` : "–"}<small>${fu ? ` range ${fu.low}–${fu.high}` : ""}</small></span>
-        <span class="dim small">counted by the score bar ~2.7 s after launch</span></div>`;
+        <span class="dim small">counted by the score bar ~2.7 s after the shot</span></div>`;
   }
 
   // ---------------------------------------------------------------- robots (one match)

@@ -13,7 +13,9 @@ and replaces what sits between the `<!--bake:NAME-->` and `<!--/bake:NAME-->` ma
   rows      the five lines of the table: clock, position, speed and the red alliance's fuel, one every two seconds. Not the shots
             seen: the software caught 17 of about 40 that 610 fires in this clip (an agent's count from the video
             frames), and a viewer can tell
-  path      the followed robot's path through the whole match, with the shots the software saw
+  path      where the followed robot drove in the whole match (averaged over a second; thin where it was hidden)
+  shotmap   its shots, each with a line to its hub;  passmap  its passes, each with a line to where it came down.
+            Launches that cannot be told apart are in neither
   facts     its whole-match record
   events    the ten latest events: a bar for each match (index.json and tba/<event>.json), and who won it;
             teams.json: team number to name, for the search field
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import urllib.request
 from pathlib import Path
@@ -192,27 +195,45 @@ def main() -> None:
             f'<td>{fuel[f0]} <span class="n">+{n}</span></td></tr>')
     out["rows"] = "\n".join("          " + s for s in rows)
 
-    # ---- the whole match: path in runs (autonomous or not, seen or estimated), shots, start
+    # ---- the whole match, as three small maps: where it drove, its shots, its passes
     p = me["match_path_5hz"]
-    n_auto = clip["auto_end_s"] * 5  # samples are 5 a second from the start of the match
+    n_auto = round(clip["auto_end_s"] * 5)  # samples are 5 a second from the start of the match
+    # the path averaged over about a second, so that it shows the way and not the jitter
+    def even(v, sig=2.0):
+        o = []
+        for i in range(len(v)):
+            a = b = 0.0
+            for k in range(max(0, i - 6), min(len(v), i + 7)):
+                if v[k] is not None:
+                    w = math.exp(-((k - i) ** 2) / (2 * sig * sig))
+                    a, b = a + w * v[k], b + w
+            o.append(a / b if b else None)
+        return o
+    xs, ys = even(p["x"]), even(p["y"])
     runs: list[tuple[str, list[str]]] = []
-    for i in range(len(p["x"]) - 1):
-        if p["x"][i] is None or p["x"][i + 1] is None:
+    for i in range(len(xs) - 1):
+        if xs[i] is None or xs[i + 1] is None:
             continue
-        cls = ("auto" if i < n_auto else "tele") + (" est" if "0" in (p["seen"][i], p["seen"][i + 1]) else "")
-        a, bb = f'{cm(p["x"][i]):.0f},{cm(p["y"][i]):.0f}', f'{cm(p["x"][i + 1]):.0f},{cm(p["y"][i + 1]):.0f}'
+        cls = "est" if "0" in (p["seen"][i], p["seen"][i + 1]) else "auto" if i < n_auto else "tele"
+        a, bb = f"{cm(xs[i]):.0f},{cm(ys[i]):.0f}", f"{cm(xs[i + 1]):.0f},{cm(ys[i + 1]):.0f}"
         if runs and runs[-1][0] == cls and runs[-1][1][-1] == a:
             runs[-1][1].append(bb)
         else:
             runs.append((cls, [a, bb]))
-    path = []
-    for want in ("tele est", "tele", "auto est", "auto"):  # autonomous drawn last, on top
-        d = "".join("M" + " ".join(pts) for cls, pts in runs if cls == want)
-        path.append(f'<path class="p {want}" d="{d}"/>')
-    # a shot placed a little outside the walls (the position is a measurement) is drawn at the wall
-    shots = "".join(f"M{cm(min(max(x, 0.1), L - 0.1)):.0f} {cm(min(max(y, 0.1), W - 0.1)):.0f}h.01" for _, x, y in me["match_launches"])
-    path.append(f'<path class="shots" d="{shots}"/>')
+    path = [f'<path class="p {want}" d="{"".join("M" + " ".join(pts) for cls, pts in runs if cls == want)}"/>' for want in ("est", "tele", "auto")]
+    first = next(i for i, v in enumerate(xs) if v is not None)
+    path.append(f'<circle class="start" cx="{cm(xs[first]):.0f}" cy="{cm(ys[first]):.0f}" r="17"/>')
     out["path"] = "\n".join("        " + s for s in path)
+
+    # a launch or landing placed a little outside the walls (it is a measurement) is drawn at the wall
+    at = lambda x, y: f"{cm(min(max(x, 0.1), L - 0.1)):.0f} {cm(min(max(y, 0.1), W - 0.1)):.0f}"  # noqa: E731
+    hub = next(e for e in field["elements"] if e["kind"] == "hub" and e["alliance"] == me["alliance"])["poly"]
+    hx, hy = L - sum(q[0] for q in hub) / len(hub), sum(q[1] for q in hub) / len(hub)
+    made = me["match_launches"]
+    for name, want in (("shotmap", "shot"), ("passmap", "pass")):
+        rows = [r for r in made if r[3] == want]
+        lines = "".join(f"M{at(r[1], r[2])}L{at(hx, hy) if want == 'shot' else at(r[4], r[5])}" for r in rows if want == "shot" or r[4] is not None)
+        out[name] = f'        <path class="fly" d="{lines}"/><path class="from" d="{"".join(f"M{at(r[1], r[2])}h.01" for r in rows)}"/>'
 
     # ---- the record
     m = me["match_record"]

@@ -44,6 +44,13 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   pictures move once, the first time they are on screen, and stand still with reduced motion.
 - **The search fields** are our own list under a text field (the ARIA combobox pattern, `combo()` in `js/landing.js`).
   Teams come from `data/index.json` and `img/landing/teams.json`; events, all of them, from `data/index.json`, grouped by district (`js/eventnames.js`).
+- **610's match as three small maps**: where it drove (averaged over about a second, thin where it was hidden), its shots
+  (each with a line to its hub) and its passes (each with a line to where it came down). Scores come only from the alliance zone (the owner's
+  rule); from further out, fuel sent at least 10 ft toward the own wall is a pass (`launchKind` in `js/data.js`, `kind` in
+  `landing_clip.py`). The rest, which cannot be told, is left out.
+- **Words (22 Dec 2026):** the whole site says "scoring" and "shots", not "shooting" and "launches". The export's
+  `shooting` flag also covers passing (about 17% of that time in a sample of 60 matches), so the match and auto pages
+  say "scoring" or "passing" for the moment shown (`fuelActionAt` in `js/data.js`), and totals say "scoring and passing".
 - The landing page's wording keeps to the site's rules: fuel per robot is an estimate with a range, alliance totals
   come from the score bar, the software does not see every launch or every pass, the 3D view's balls are simulated.
 

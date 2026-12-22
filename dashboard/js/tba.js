@@ -156,7 +156,7 @@ export function periodComparison(meta) {
       <td class="n">${Number.isFinite(x.bar) && Number.isFinite(x.official) ? fmtDiff(x.bar - x.official) : "–"}</td>
       <td class="n dim">${num(x.launch)}</td>`;
   };
-  const hdr = (a) => `<th class="n off-col">Official</th><th class="n" title="the broadcast's fuel counter, split at the score bar's own shift boundaries (when the balls were counted)">Score bar</th><th class="n" title="score bar minus official">Δ</th><th class="n" title="the same counted balls, placed in the period of their estimated launch (the fuel stage's split, used for the per-robot estimates)">By launch <span class="est-tag">est.</span></th>`;
+  const hdr = (a) => `<th class="n off-col">Official</th><th class="n" title="the broadcast's fuel counter, split at the score bar's own shift boundaries (when the balls were counted)">Score bar</th><th class="n" title="score bar minus official">Δ</th><th class="n" title="the same counted balls, placed in the period they were shot in, by estimate (the fuel stage's split, used for the per-robot estimates)">By shot <span class="est-tag">est.</span></th>`;
   const unc = ["red", "blue"].map((a) => (t[a].hub || {}).uncounted).filter((v) => Number.isFinite(v));
   return `<table class="data periods"><thead>
       <tr><th rowspan="2">Period</th><th rowspan="2" class="dim">Score bar</th><th colspan="4" class="al-h red">Red</th><th colspan="4" class="al-h blue">Blue</th></tr>
@@ -166,7 +166,7 @@ export function periodComparison(meta) {
     <p class="note small">${offTag()} Official = TBA's hub fuel counts per period (alliance totals only; TBA has no per-robot fuel, so every per-robot number on this page is an estimate).
       Score bar = the broadcast's fuel counter read by the pipeline, split at the bar's shift boundaries (S1 is the 10 s transition, S2–S5 are shifts 1–4, S6 the endgame).
       Δ = score bar − official: balls counted in the first seconds after an alliance's hub turns off are credited by TBA to the period before, and the bar stops at the buzzer while
-      the official count includes balls still draining from the hub. By launch = the fuel stage's split of the same balls by estimated launch time (balls launched before a boundary and counted after it move back a period).${unc.length ? ` TBA also reports "uncounted" fuel: red ${num(t.red.hub.uncounted)}, blue ${num(t.blue.hub.uncounted)} (in neither count).` : ""}</p>`;
+      the official count includes balls still draining from the hub. By shot = the fuel stage's split of the same balls by the estimated time of the shot (balls shot before a boundary and counted after it move back a period).${unc.length ? ` TBA also reports "uncounted" fuel: red ${num(t.red.hub.uncounted)}, blue ${num(t.blue.hub.uncounted)} (in neither count).` : ""}</p>`;
 }
 
 // every TBA match of an event that a team played (or is scheduled for), in match order
@@ -207,7 +207,7 @@ export function teamEventSummary(team, entries) {
       copr = `<p class="small">Fuel per match from alliance totals <span class="dim">(TBA component OPR, all of the team's matches at this event)</span>:
           <b>${fixed(cp.fuel_total, 0)}</b> total <span class="dim">(rank ${pos} of ${all.length})</span> · ${fixed(cp.fuel_auto, 0)} auto · ${fixed(cp.fuel_teleop, 0)} teleop · OPR ${fixed(cp.points, 0)} points ${offTag("TBA")}</p>
         ${avg !== null ? `<p class="small">Pipeline, in the ${mine.length} analysed match${mine.length > 1 ? "es" : ""}: ~${avg.toFixed(0)} fuel per match <span class="dim">(${mine.map((x) => `${esc(x.id)} ~${x.r.total_fuel_est}`).join(", ")})</span> <span class="est-tag">estimate</span>
-          <span class="dim">— both are estimates of the same thing by different methods: OPR solves alliance totals over many matches, the pipeline splits one match's counter by detected launches.</span></p>` : ""}`;
+          <span class="dim">— both are estimates of the same thing by different methods: OPR solves alliance totals over many matches, the pipeline splits one match's counter by the shots seen.</span></p>` : ""}`;
     }
     return `<div class="tba-panel">${head}${where ? `<p class="dim small">${esc(info.nickname || "")}${info.nickname ? " · " : ""}${esc(where)}</p>` : ""}${rank}${copr}</div>`;
   }).join("");
