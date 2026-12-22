@@ -707,26 +707,30 @@ cores of the batch PC.
 | File | Content |
 |---|---|
 | `view_launches.csv` | one row per flight: launch frame, robot, `target` (`own_hub`, `pass`, `human_player`), evidence, `seen_by`, `maybe_two` |
-| `view_robot_launches.csv` | per robot: `launches` (= `flights` + `maybe_pairs`), `low`, `high`, passes, `view_fitted` |
+| `view_robot_launches.csv` | per robot: `launches` (= `flights` + `maybe_pairs`), `low`, `high`, `passes` (**not a count**, see below), `view_fitted` |
 | `view_launches_report.json` | frames, views used, totals, seconds |
 
-How good it is (experiment 94; five simulated matches held back, 28 robots, 4,146 shots; every method on the same input):
+How good it is (experiment 94, part 3; version 2, frozen before the tests of 22 Dec 2026):
 
-| | Field camera (today) | Experiment 82, combined | This stage |
+| Held-back test | | Version 1 | Version 2 |
 |---|---|---|---|
-| Total against truth | -39% | -0.5% | -8.5% |
-| Found and given to the right robot | 49% | 74% | 81% |
-| Launches counted that were none | 233 | 648 | 213 |
-| Median / mean error per robot | 28 / 62 balls | 21 / 28 | 8.5 / 20 |
-| Robots within 20% (or 5 balls under 25) | 39% | 52% | 86% |
+| Eight real matches, one fast shooter each, 2,725 shots counted by AI models (themselves 2 to 5% low) | total | -10.1% | -3.9% |
+| | robots within 20% / 10% | 4 / 3 of 8 | 8 / 6 of 8 |
+| Four simulated matches in the realistic look, 2,682 shots, exact truth | total | -10.3% | -5.4% |
+| | found and given to the right robot | 83% | 89% |
+| | launches counted that were none | 128 | 121 |
+| | mean / median error per robot | 16.8 / 4.5 balls | 10.8 / 5.5 |
+| | robots within 20% (or 5 balls under 25) | 75% | 96% |
 
-On real provincials video there is only an AI's reading to compare with: 82% of its balls above 5 per second in one set of
-windows and 78% in another, and 18% and 20% short on two whole matches of fast shooters. **So it is not good enough to
-show scouts** (the proposed bar is 90% of robots within 20%, and real fast shooters within 15%). The range held the truth
-for 23 of 28 held-back simulated robots and missed the best reading on both real whole matches. Known limits: two or three
-balls fired at once and seen from behind look like one; partners shooting side by side can swap balls; passes are counted
-only with strong evidence (44% of them on the held-back matches, 94% of those counted being right); human throws are
-unreliable. The constants were chosen on five simulated matches.
+The simulated ones are new pictures of matches whose movement and launches the method was developed on. The older
+field-camera launch finder finds and names 49% of simulated launches.
+
+**Passes are not counted.** The `passes` column only holds flights the alliance views showed clearly. On the real test the
+AI models saw 219 passes of one robot and this stage 32, for the five others 402 and 28. Do not publish it as a count.
+
+Other known limits: balls fired side by side stay one lump, seen from the far corner above all; there, balls that cross a
+bright arena screen wash out; where the tracker has a robot in the wrong place its shots go missing or to a partner; human
+throws are unreliable. The range held the truth for 91% of the simulated development robots.
 
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
