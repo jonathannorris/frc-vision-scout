@@ -18,8 +18,12 @@ It lives in `/home/deck/frc-season-queue` and runs as the user unit `frc-season-
 You usually need none of these:
 - **Taking the GPU lock** (`mkdir /home/deck/frc-cmp-lock`) pauses it as well, its CPU steps too. If the queue holds the lock
   itself, wait (10 minutes at most) or use `pause`, which frees it within about 6 seconds.
+  If other jobs pass the lock on so fast that the CPU half of a group is cut off twice in six hours, it runs inside the queue's own hold,
+  right after the reads, until six hours after that.
 - **A game** (`SteamLaunch` or `reaper ... AppId` in the process list) stops it within about 6 seconds.
-- It also waits while the load is over 10, the NAS is away or `/home` has less than 30 GB free.
+- It also waits while the NAS is away or `/home` has less than 30 GB free.
+- **Other jobs** do not stop it: it uses its own share (2 tracker passes, about 5 threads). Its CPU steps only stand still when the whole PC is strained:
+  load over 18, less than 2.5 GB of memory available, or the processor over 90 C (`load_max`, `min_mem_gb`, `max_temp_c` in `queue.json`).
 
 It goes on by itself when the reason is gone. A pause costs at most the stage that was running (up to about 80 seconds of work a match).
 
@@ -72,6 +76,23 @@ camera are reused:
   `library` record of each match's stored `matcher/decision.json`.
 - `FRC_VIEWS_CAMERA_POOL` is where a match without an own camera borrows one from; by default that is only this pass's matches.
 - The first pass's `out/` and `work/` folders must be packed and gone, else the queue stops with an error.
+
+### Holding events back
+
+`"hold": {"after": "2026capin", "hours": 3, "go": "GO"}` in `queue.json` keeps everything listed behind that entry waiting until the file
+`~/frc-season-queue/GO` exists or the hours have passed. Entries with `"ahead": true` get their detection and alliance-view pass meanwhile.
+
+`"hold": "GO_xyz"` in an entry holds back that entry alone until the file `~/frc-season-queue/GO_xyz` exists; the entries behind it go on.
+
+`"overlap": true` runs reading and tracking overlapped in one GPU step (`both()`): the tracks, balls and export of one match while the reader is on the next. Same
+results, about a third faster.
+
+### One detector per event
+
+The queue notes the detector files an entry starts with. If one of them changes before the entry is detected, it pauses and says so: put the file back, or
+start the event again. Files named `..._v3.pt` and the like are only kept copies and do not count. A full second run ("run" without "library_from") builds its own photo store.
+
+`"pack_direct": true` writes the packs straight into `packs_to` and compares them there: no room for a second copy on the disk is needed.
 
 ### The progress page
 
