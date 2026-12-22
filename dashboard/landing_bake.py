@@ -111,16 +111,23 @@ def event_card(key, name, more, index, tba) -> str:
     won = ""
     if len(wins[best]) >= 2:
         won = f'<span class="won {best}">Won by <b>{" ".join(str(t) for t in wins[best][-1][best]["teams"])}</b></span>'
-    a, b = index["events"][key]["start_date"], index["events"][key]["end_date"]
-    day = f"{MONTHS[int(a[5:7]) - 1]} {int(a[8:])}" + ("" if a == b else f" to {int(b[8:])}" if a[5:7] == b[5:7] else f" to {MONTHS[int(b[5:7]) - 1]} {int(b[8:])}")
-    if key[4:] not in HOUSTON:  # a district's event goes by its week
+    if key[4:] in HOUSTON:  # the dates are in the heading of the group
+        when = ""
+    else:  # a district's event goes by its week
         week = season_week(key)
         if week is None:
             raise SystemExit(f"no week of the season for {key} in {RAW}")
-        day = f"Week {week}"
+        when = f'<span class="week">Week {week}</span>, '
     return (f'<li{" class=\"more\"" if more else ""}><a href="app.html#/event/{key}" data-event="{key}"><b>{name}</b>'
             f'<svg viewBox="0 0 {n} 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">{bars}</svg>'
-            f'<span class="when">{day}</span><span class="count">{len(ids)} matches</span>{won}</a></li>')
+            f'<span class="when">{when}<span class="count">{len(ids)} matches</span></span>{won}</a></li>')
+
+
+def dates(index, keys) -> str:
+    """The days from the first of these events to the last, as "Apr 29 to May 2"."""
+    a, b = min(index["events"][k]["start_date"] for k in keys), max(index["events"][k]["end_date"] for k in keys)
+    day = lambda d: f"{MONTHS[int(d[5:7]) - 1]} {int(d[8:])}"  # noqa: E731
+    return day(a) if a == b else f"{day(a)} to {day(b)}"
 
 
 def main() -> None:
@@ -240,8 +247,9 @@ def main() -> None:
     index = load(f"{args.data}/index.json")
     ev, names = [], {}
     for title, items in event_groups(index):
+        note = f' <span class="dates">{dates(index, [k for k, _ in items])}</span>' if items[0][0][4:] in HOUSTON else ""
         # a district with few events takes only the columns it needs, so small ones stand side by side (landing.css)
-        ev.append(f'<div class="district{f" few few-{len(items)}" if len(items) < 5 else ""}">\n    <h3>{title}</h3>\n    <ul class="events">')
+        ev.append(f'<div class="district{f" few few-{len(items)}" if len(items) < 5 else ""}">\n    <h3>{title}{note}</h3>\n    <ul class="events">')
         for i, (key, name) in enumerate(items):
             tba = load(f"{args.data}/tba/{key}.json")
             names.update({t: v["nickname"] for t, v in tba["teams"].items() if v.get("nickname") and t in index["teams"]})

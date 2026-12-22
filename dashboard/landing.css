@@ -163,7 +163,6 @@ section.say { margin-top: 0; }
 .msg { font-size: 14px; line-height: 1.45; color: var(--text-2); }
 .msg:not(:empty) { margin-top: 7px; }
 .next { margin-top: 34px; }
-.bars-key { margin-top: 5px; font-size: 14.5px; line-height: 1.45; color: var(--text-2); max-width: 60em; }
 .find h3 { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font: 600 22px/1.2 var(--narrow); font-stretch: condensed; }
 /* the groups share the columns of the events in them: --cols across, and a small group spans only as many as it has */
 .groups { --cols: 2; --gap-x: 18px; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); column-gap: var(--gap-x); }
@@ -179,7 +178,8 @@ section.say { margin-top: 0; }
 .events path { opacity: 0.6; fill: #8a8f98; }
 .events .red { fill: var(--red-mark); } .events .blue { fill: var(--blue-mark); }
 .events .po { opacity: 1; }
-.when, .count, .won { display: block; }
+.when, .won { display: block; }
+.dates { font: 400 14px/1.4 var(--plain); font-stretch: normal; color: var(--text-2); margin-left: 6px; white-space: nowrap; }
 .won.red, .won.blue { fill: none; }
 .won b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .all { display: block; width: 100%; min-height: 48px; margin: 14px 0 10px; border: 1px solid var(--line); border-radius: 4px; background: none; font-size: 16px; font-weight: 600; cursor: pointer; }

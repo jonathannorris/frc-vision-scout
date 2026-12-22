@@ -311,8 +311,8 @@ function finder() {
     find(text) {
       const q = text.toLowerCase(), rows = [];
       for (const ul of document.querySelectorAll(".events")) {
-        const head = ul.previousElementSibling.textContent;
-        const hits = [...ul.querySelectorAll("li:not([hidden]) a")].map((a) => ({ href: a.getAttribute("href"), main: a.querySelector("b").textContent, side: a.querySelector(".when").textContent }))
+        const head = ul.previousElementSibling.firstChild.textContent.trim();
+        const hits = [...ul.querySelectorAll("li:not([hidden]) a")].map((a) => ({ href: a.getAttribute("href"), main: a.querySelector("b").textContent, side: (a.querySelector(".week") || a.querySelector(".count")).textContent }))
           .filter((r) => `${r.main} ${r.side} ${head}`.toLowerCase().includes(q));
         if (hits.length) rows.push({ head }, ...hits);
       }
