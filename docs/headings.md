@@ -5,7 +5,7 @@ Code: `src/frc_vision_scout/headings.py`; study: `experiments/orientation/`; tes
 
 ## The key in frames.json
 
-One added top-level key, `headings`. Nothing else in the export changes. No page reads it yet.
+One added top-level key, `headings`. Nothing else in the export changes. The 3D replay reads it (tried on made-up headings only, until the first event has the key).
 
 ```json
 "headings": {
