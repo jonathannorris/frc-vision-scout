@@ -60,6 +60,7 @@ right ones used to make a minute and a half unknown. Now the stretch from the la
 read of T after it is g, and the parts on either side are graded on their own evidence. Were the robot really swapped
 there, all that follows has no read of T and stays g.
 Joins that an alliance view kept in sight (track_joint.held) or that are smooth (smooth_joins) are not risky.
+Boxes of the other alliance's colour (other_colour) put the name in doubt (g) while they last.
 """
 from __future__ import annotations
 
@@ -164,6 +165,42 @@ def smooth_joins(slot_paths: dict, tracks: list, slot_dets: dict, F: np.ndarray,
                     ok &= all(i) and all(np.hypot(*(F[k[0]] - z)) >= SMOOTH_PARTNER_M for k in i)
             if ok:
                 out[s].append(int(f1))
+    return out
+
+
+COLOUR_WIN, COLOUR_RUN, COLOUR_FREE_M, COLOUR_SHARE = 11, 5, 0.8, 0.3
+
+
+def other_colour(T: pd.DataFrame, det: pd.DataFrame | None) -> set:
+    """{(slot, frame)} where a robot's boxes have the other alliance's colour for a while and one of that alliance's
+    robots could be the one in the box: not seen anywhere else at that moment, or right there. The detector often
+    gets the colour of a half-hidden robot wrong (47 of 51 such runs on simulated matches), and then all three robots
+    of the other alliance are usually in sight elsewhere: the name stays. det: detections.csv (frame, box, alliance)."""
+    if det is None or not len(det) or "x0" not in T:
+        return set()
+    D = {(int(f), round(float(a), 1), round(float(b), 1)): c for f, a, b, c in
+         zip(det.frame, det.x0, det.y0, det.alliance)}
+    seen = T[(T.status == "detected") | (T.pos_state == "v" if "pos_state" in T else False)]
+    at = {k: g[["x_m", "y_m"]].to_numpy(float) for k, g in seen[seen.x_m.notna()].groupby(["alliance", "frame"])}
+    n_other = {a: T.slot[(T.alliance != a) & T.x_m.notna()].nunique() for a in ("red", "blue")}
+    out = set()
+    for s, g in T[(T.status == "detected") & T.x0.notna()].sort_values("frame").groupby("slot"):
+        al = g.alliance.iloc[0]
+        foe = "blue" if al == "red" else "red"
+        fr = g.frame.to_numpy(int)
+        c = np.array([D.get((f, round(float(a), 1), round(float(b), 1)), al) != al
+                      for f, a, b in zip(fr, g.x0, g.y0)], float)
+        w = pd.Series(c).rolling(COLOUR_WIN, center=True, min_periods=1).mean().to_numpy() > 0.5
+        xy = g[["x_m", "y_m"]].to_numpy(float)
+        for run in np.split(np.arange(len(fr)), np.flatnonzero(np.diff(w.astype(int))) + 1):
+            if not w[run[0]] or len(run) < COLOUR_RUN:
+                continue
+            bad = 0
+            for i in run:
+                q = at.get((foe, fr[i]), np.zeros((0, 2)))
+                bad += len(q) < n_other[al] or (np.hypot(*(q - xy[i]).T) < COLOUR_FREE_M).any()
+            if bad >= COLOUR_SHARE * len(run):
+                out |= {(s, f) for f in range(int(fr[run[0]]) - 5, int(fr[run[-1]]) + 6)}
     return out
 
 
@@ -381,7 +418,7 @@ def local_conflicts(T: pd.DataFrame, reads: pd.DataFrame) -> pd.DataFrame:
 
 def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.DataFrame | None = None,
           joins: dict | None = None, fills: dict | None = None, mode: str = "segment",
-          tau: float = TAU, votes: pd.DataFrame | None = None) -> pd.DataFrame:
+          tau: float = TAU, votes: pd.DataFrame | None = None, doubt: set | None = None) -> pd.DataFrame:
     """votes: attach_votes' rows = grade by rules 2 (an empty frame when there are none); None = rules 1.
     Per tracks row: frame, slot, team, seg, cls. reads None / D None leave that kind of evidence out (one method
     graded alone). fills: slot -> "v" or "z" for slots named by the vote fill."""
@@ -442,6 +479,8 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
             out[i] = "d"
         elif cls[i] == "":
             out[i] = fills.get(s) or ("e" if first[i] else "f")
+    if doubt:   # rules 3: boxes of the other alliance's colour
+        out = np.array(["g" if (s, f) in doubt and c != "-" else c for s, f, c in zip(sl, fr, out)], object)
     T["cls"] = out
     return T[["frame", "slot", "team", "alliance", "seg", "near", "join_risky", "status", "cls"]] \
         .sort_values(["frame", "slot"]).reset_index(drop=True)
@@ -458,6 +497,11 @@ def fills_of(identity_json: dict | None) -> dict:
         tie = any(n >= mine for k, n in votes.items() if k != v.get("team"))
         out[s] = "z" if mine == 0 or tie else "v"
     return out
+
+
+def _detections(od: Path) -> pd.DataFrame | None:
+    p = od / "detections.csv"
+    return pd.read_csv(p, usecols=["frame", "x0", "y0", "alliance"]) if p.exists() else None
 
 
 def load_inputs(match_id: str, od: Path | None = None) -> dict:
@@ -512,7 +556,8 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
         D = fm.drop_rows(D) if D is not None else None
         C = fm.drop_rows(C) if C is not None else None
         V = fm.drop_rows(V) if V is not None else None
-    return {"T": T, "reads": reads, "D": D, "C": C, "joins": joins, "fills": fills_of(ij), "fm": fm, "votes": V}
+    return {"T": T, "reads": reads, "D": D, "C": C, "joins": joins, "fills": fills_of(ij), "fm": fm, "votes": V,
+            "doubt": other_colour(T, _detections(od)) if rules() == 3 else None}
 
 
 def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
@@ -521,7 +566,8 @@ def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
     frame, indexed as "status"): class letter or '-'; C / P / U or '-'; '1' confirmed, '0' not, '-' no track or no
     name. And the meta summary per robot."""
     I = load_inputs(match_id, od)
-    G = grade(I["T"], I["reads"], I["D"], I["C"], I["joins"], I["fills"], variant(), votes=I["votes"])
+    G = grade(I["T"], I["reads"], I["D"], I["C"], I["joins"], I["fills"], variant(), votes=I["votes"],
+              doubt=I["doubt"])
     b = set(bar())
     state = STATE2 if I["votes"] is not None else STATE
     tracks, summ = {}, {}
