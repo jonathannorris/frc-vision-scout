@@ -784,6 +784,46 @@ No event lost confirmed time. One name was newly confirmed on a robot that had a
 
 All looks at pictures were a Claude agent's, not a person's.
 
+### Pieces cut at risky joins, and pictures in the join (experiment 99, 22 Dec 2026, the default)
+
+The owner saw that `2026oncmp_f1m2` shows 7712 going to the middle at the start, where it is 2056. Two partners lost their
+boxes behind a referee for less than half a second, and the tracker joined them the wrong way round. The matcher had
+both robots right in the pictures before the crossing, but it averages over a whole piece of track, and a piece ended only
+at a gap of 0.5 s or a box overlap. So the few pictures before were averaged with the many after, and the wrong names went
+to the tracker as fixed labels. The grade had cut there, so the names were only "probable".
+
+```mermaid
+flowchart TD
+  pass["Tracker pass without reads"] --> cut["Cut each piece at risky joins, the name grades' own rule"]
+  cut --> sure{"One team over the whole piece, margin 0.25?"}
+  sure -- "yes" --> lab["Fixed label for the tracker"]
+  sure -- "no" --> soft["Each picture's scores count as a soft cost"]
+  lab --> join["Final joins"]
+  soft --> join
+```
+
+- **The cut** (`FRC_MATCHER_RISKY_CUT`, on with combined naming, `0` = off) uses the definition the name grades use: a gap of
+  0.5 s or more, or a partner within 6.6 ft (2 m) at the join. There is no second definition.
+- **The soft cost** (`FRC_IDENTITY_PICTURE_COST`, 3 by default, `0` = off): short pieces get fewer labels, and then only the
+  motion was left to decide a join. Now a track piece also costs more for a team its clean pictures do not look like.
+
+What it measured, with the rule written first. All looks at pictures were a Claude agent's; the two names were shown
+without saying which was old and which was new.
+
+| Test | Old | New |
+|---|---|---|
+| Simulated, 11 matches: right / confirmed and wrong | 90.34% / 8.1 s | 90.37% / 8.1 s |
+| Provincials, 43 fresh matches: confirmed | 30,712 s | 30,807 s |
+| Same: unknown | 4,084 s | 4,051 s |
+| Same: tracker switches the pictures can see | 79 | 47 |
+| Same: name changes of 1 s or more, repaired / broken / cannot tell | | 18 / 1 / 4 |
+
+The switch count uses the matcher's own scores, so it is not independent of the change; the look at the pictures is.
+33 of the 43 matches were picked because the pictures had seen a switch in them, so most matches gain less than this.
+
+What it does not repair: a wrong bumper read (reads still beat the matcher), a crossing with no usable picture on one
+side, and a track that jumps to a robot of the other alliance.
+
 ## Summary: live against experiment
 
 | Piece | Status |
@@ -800,3 +840,4 @@ All looks at pictures were a Claude agent's, not a person's.
 | Name certainty grades | On by default since 19 Dec 2026; on the site for the Ontario championship |
 | Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); the site's matches were read the old way until their names are run again |
 | Name certainty rules 2 and doubted reads | On by default in the code since experiment 87 (21 Dec 2026); the site's matches were graded with rules 1 until they are exported again |
+| Pieces cut at risky joins, and pictures in the join (`FRC_MATCHER_RISKY_CUT`, `FRC_IDENTITY_PICTURE_COST`) | The default in the code with combined naming since experiment 99 (22 Dec 2026); not on the site until names are run again |
