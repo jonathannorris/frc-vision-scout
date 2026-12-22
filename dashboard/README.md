@@ -114,7 +114,7 @@ No photo has been approved by a person, and the page says so.
 
 Data: `src/frc_vision_scout/dashboard_library.py` (see its docstring) writes `data/dashboard/library/`: `index.json`
 (counts, per-event summary and versions), one `<event>.json` per event and the JPEGs
-`<event>/<team>/<match>_f<frame>.jpg` (quality 85, never upscaled; 2,449 photos, 16.6 MB for experiment 16).
+`<event>/<team>/<match>_f<frame>.jpg` (quality 85, never upscaled; 3,008 photos of the 11 Ontario events, 20 MB).
 Its input is a library folder (`index.csv` + PNGs), an optional approvals CSV
 (`file,status,rule,ref_file,checked_by,checked_on,note`; status `approved|rejected|unchecked`, rule
 `number_visible|matches_photo|` empty), optional photos to leave out (`--exclude`, `--exclude-map`) and an optional
@@ -185,9 +185,8 @@ and behave exactly as before). The choice is kept in this browser (`localStorage
   says "Loading the 3D view…" (then the replay's own "Loading match…"; its simulation takes about a second).
 - Falls back to the 2D map with a short note above it when WebGL 2 is not available, when the replay's code or its
   three.js file cannot be loaded (offline, blocked, or not published), when mounting fails, or when the replay reports
-  `status.level` `"none"` with its reason (no robot can be shown, or its data or WebGL failed: the 15 Toronto matches
-  with no tracked robot positions, `2026ontor_qm19`, `qm23`, `qm24`, `qm26`, `qm28`, `qm31`-`qm40`). `"partial"`
-  (some robots or the launches missing; no such match today) keeps the 3D view and puts the reason in the note line,
+  `status.level` `"none"` with its reason (no robot can be shown, or its data or WebGL failed; no match on the site is
+  in that state today). `"partial"` (some robots or the launches missing) keeps the 3D view and puts the reason in the note line,
   e.g. "3D view: robot positions were measured for 5 of 6 robots." The visitor's choice stays 3D; pressing 3D tries
   again. The replay is destroyed when the visitor switches to 2D, opens another match or leaves Playback (another tab
   or page); a mount still loading is aborted.
@@ -214,7 +213,7 @@ uv run python -m frc_vision_scout.dashboard_replay3d                     # -> da
 
 `src/frc_vision_scout/dashboard_replay3d.py` checks the replay's `experiments/replay3d/data/team_types.json` (every team
 `tall` or `low`), adds `version` (12 hex digits of SHA-1 over the sorted content, as for `season.json`) and
-`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (9 kB, 120 teams) with a temporary file and a
+`generated_at`, and writes `data/dashboard/replay3d/team_types.json` (49 kB, 698 teams on 22 Dec 2026) with a temporary file and a
 rename. `write_index()` then adds `"team_types": {"file": "replay3d/team_types.json", "version"}` to `index.json`; an
 unchanged source keeps its version and URL.
 
@@ -417,11 +416,12 @@ how it was named. A slot with no team shows the slot label in italics with
 (`robots[slot].identity_reads`) and per-alliance flag (`identity_check`) into `meta.json`.
 
 **How sure each name is, moment by moment** (19 Dec 2026, experiment 75; the grades are experiment 71's,
-`src/frc_vision_scout/identity_certainty.py`). A match exported with `FRC_IDENTITY_CERTAINTY=1` has, per slot in
+`src/frc_vision_scout/identity_certainty.py`). A match exported with name grades on (the default since
+19 Dec 2026) has, per slot in
 `frames.json`, `id_state` (`C` confirmed, `P` probable, `U` unknown, `-` none; one character per frame, indexed like
 `status`), `id_cert` (the class letter) and `id_ok`, and `meta.identity_certainty` (rule, bar, and per robot
-`named_s`, `confirmed_s`, `by_class_s`). In December 2026 only the 222 Ontario championship matches (2026oncmp,
-2026oncmp1, 2026oncmp2) have them. The grades are the software's, from its own evidence (bumper reads, the visual
+`named_s`, `confirmed_s`, `by_class_s`). On 22 Dec 2026, 561 of the 1,967 matches have them: the Ontario
+provincials (2026oncmp, 2026oncmp1, 2026oncmp2), Niagara, North Bay, 72 of 78 Waterloo matches, Half Moon Bay and Cabarrus. The grades are the software's, from its own evidence (bumper reads, the visual
 matcher); nobody checked them by hand, and the page says "confirmed by evidence", never confirmed by a person.
 - Moving labels (2D map, video overlay, Auto map; `drawLabel(..., name)` in `js/draw.js`, `moveLabel` in
   `js/data.js`): confirmed = the filled label as before; probable = outlined (dark inside, shade border, the team
@@ -478,7 +478,7 @@ the exports and every statistic are unchanged (they still count the estimated po
 
 **Seen in alliance camera** (19 Dec 2026, experiment 75, branch `feat/site-view-seen`; export fields in
 `docs/pipeline.md`, "Alliance views in the site data"). When a slot has `pos_state` (same length as `status`), `v`
-there counts as seen; without it (every match installed so far) the page works from `status` exactly as before
+there counts as seen; without it (1,410 of the 1,967 matches on 22 Dec 2026) the page works from `status` exactly as before
 (checked by hashing the Playback map, timeline, cards, picker, detail panel and key, and the Auto map, scrubber and
 key, against main on 2026onwat_qm22).
 - The rule: the state of slot s at frame f is read from `pos_state` if present, else `status`: `d` detected, `v` seen
@@ -671,7 +671,7 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   the file's content (not a time), so an unchanged aggregate keeps its URL; without that entry, without a version.
 - Season aggregate: `src/frc_vision_scout/dashboard_season.py` (standard library only) reads every
   `data/dashboard/<match>/meta.json` (the folders `write_index()` lists) and writes `data/dashboard/season.json`
-  (temporary file + rename; about 34 kB for 75 matches / 46 teams). `write_index()` calls it just before writing
+  (temporary file + rename; 729 kB for 1,967 matches / 745 teams). `write_index()` calls it just before writing
   `index.json`, inside a try/except, so a failure there only means the index has no `"season"` entry. Shape:
   `season` and `events[event_key]` hold matches, quals / playoffs, teams, robot slots, slots without a team,
   matches with such a slot, totals (robot fuel estimate and range, score-bar fuel, official fuel and in how many
@@ -685,9 +685,9 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   leaves matches out (e.g. ones not published). When `data/dashboard/statbotics/` has files, each team's `season` and
   `events[event_key]` entry also gets `sb` (the Statbotics figures above) and the file a top-level `statbotics`
   summary (per event `ok`, `status`, fetch date); these are added keys only, so an older page ignores them, and they
-  are part of the content hash, so new ratings give a new `?v=` (about 44 kB with them for 75 matches / 46 teams).
+  are part of the content hash, so new ratings give a new `?v=`.
 - Per-match figures for the list pages: the same build also writes `data/dashboard/season_matches.json` (temporary
-  file + rename; about 175 kB raw / 55 kB gzipped for 757 matches): `{generated_at, version, slots, fields, matches{id:
+  file + rename; 641 kB raw / 140 kB gzipped for 1,967 matches): `{generated_at, version, slots, fields, matches{id:
   {bar: [red, blue] score-bar fuel, s: [R1..B3 rows]}}}` where each slot row follows `fields` = `fuel`, `fuel_lo`,
   `fuel_hi`, `auto` (fuel estimates, whole numbers), `pass_own`, `pass_own_land` (whole numbers), `dead_s`, `dist_m`
   (one decimal), `grade` (A-D or null); null where the match has no such figure. Slots are the site's own (meta.json),
@@ -702,7 +702,8 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   get `pass_own`, `pass_own_land`, `dead_s` (means over the matches that have them, else null) and `extras_n`, each
   `season` / `events[...]` group gets `extras {matches, robot_slots, passes_own, passes_own_land, dead_s}`, and the
   file a top-level `extras {file, rows, matches}`. No file: nulls and zero counts, no error. `FRC_DASH_EXTRAS`
-  overrides the path (empty = off). Matches published later are covered once the analyses are re-run for them and
+  overrides the path (empty = off). On 22 Dec 2026 it covers 727 matches, all in Ontario. Matches published later are
+  covered once the analyses are re-run for them and
   the file rebuilt (`build --force`).
 
 ## Files
@@ -729,7 +730,7 @@ dashboard/js/tba.js                   TBA links, official result / per-period ta
 dashboard/js/training.js              Training data: robot photos (#/training), review marks kept in the browser
 dashboard/js/field3d.js               Playback's field switch (3D | 2D) and the 3D replay's mount, clock sync, fall back
 dashboard/js/replay3d/*.js            the 3D replay: copies of experiments/replay3d/js/ (never edit; copy_replay3d.py)
-dashboard/copy_replay3d.py            copies the replay's nine modules into dashboard/js/replay3d/
+dashboard/copy_replay3d.py            copies the replay's twelve modules into dashboard/js/replay3d/
 src/frc_vision_scout/dashboard_replay3d.py season robot types -> data/dashboard/replay3d/team_types.json (3D view)
 src/frc_vision_scout/dashboard_library.py  robot photo library -> data/dashboard/library/ (JSON + JPEG)
 src/frc_vision_scout/tba.py                TBA API client (key, cache, refresh), reduction to data/dashboard/tba/<event>.json,
