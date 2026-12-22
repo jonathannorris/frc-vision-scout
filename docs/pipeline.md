@@ -351,14 +351,23 @@ view pass use them with these rules:
    because every event draws it in another size.
 2. **Cameras.** The side cameras are moved between matches and often during one. Tags are read every 1.5 s through the
    match, and every stretch in which they stand still (2.5 px) gets a camera of its own, named `blue`, `blue2`, ... in
-   `end_pose.json` and `view_cameras.json` with its first and last frame. The lens is held near the known one. A camera
-   from two tags is used only when enough robots agree with the field camera. No match borrows another match's camera.
+   `end_pose.json` and `view_cameras.json` with its first and last frame. The lens is held near the known one. No match borrows another match's camera.
 3. **Nothing without a camera.** Outside a placed stretch, for example while the camera is being moved, the view gives no
    reads and no positions.
 4. **No crowd.** The stands are right behind the wall and the detector boxes them. A box counts only when its bumper
    point is on the field and its width is 0.55 to 1.75 times that of a robot at that distance.
-5. From there everything is as in the split layout: a crop is read only when it ties to one tracked robot, and the
-   tracker's strict checks apply. The detector is the layout's own (`robot_pose_cmp2026.pt`).
+5. **Check against the field camera** (`view_tags.settle`). A camera from three tags or more is refused only when the
+   robots both cameras see are more than 0.35 m (1.1 ft) apart sideways in the median. Along its line of sight a low
+   camera is a metre off for a few pixels, and robots only this view sees are no argument against it. Cameras from two
+   tags or from the tolerant reading below must pass the stricter check for borrowed cameras.
+6. **Reads that do not count** (`identity_endview.side_checks`, column `left_out` in `end_scored.csv.gz`): `partner`, a
+   quarter or more of the window that read the number lies under another robot of the alliance; `graphic`, 30% or more
+   lies under the sponsor's mark; `lone`, it contradicts the name the field camera gave and no second read of that number
+   follows on the robot within 2 s.
+7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
+
+Everything else is as in the split layout: a crop is read only when it ties to one tracked robot, and the tracker's strict
+checks apply. The detector is the layout's own (`robot_pose_cmp2026.pt`).
 
 `FRC_SIDE_VIEWS=off` ignores the views, as before the experiment. `cmp2026_full`, the same broadcast without side views,
 is not touched.
