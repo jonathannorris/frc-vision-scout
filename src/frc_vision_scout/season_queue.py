@@ -794,10 +794,10 @@ class Queue:
                 continue
 
     def crowded(self) -> bool:
-        """Other jobs pass the lock on so fast that the CPU half, which gives way to it, was cut off twice in the last two hours:
+        """Other jobs pass the lock on so fast that the CPU half, which gives way to it, was cut off twice in the last six hours:
         then it runs inside this queue's own holds."""
         y = [y for y in self.state["yields"] if y["step"].startswith("final") and y["why"].startswith("GPU lock")]
-        return len(y) > 1 and (datetime.now().astimezone() - datetime.fromisoformat(y[-2]["at"])).total_seconds() < 7200
+        return len(y) > 1 and (datetime.now().astimezone() - datetime.fromisoformat(y[-2]["at"])).total_seconds() < 6 * 3600
 
     def final(self, ms: list[str]) -> None:
         def todo():
