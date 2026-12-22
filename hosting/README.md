@@ -73,18 +73,29 @@ wrangler deploy
 
 `wrangler deploy` runs `build.py` first, which copies the landing page (`index.html`, `landing.css`), the app
 (`app.html`, `style.css`), every script under `js/` (sub-folders included, such as `js/replay3d/`) and the landing
-page's files in `img/landing/` (`.json`, `.svg`, `.jpg`, `.mp4` only) into `public/`, and writes `public/_headers`
-(the Content-Security-Policy is taken from `dashboard/server.py`, so local and hosted match; to change the policy,
+page's files in `img/landing/` (`.json`, `.svg`, `.jpg`, `.mp4` only) into `public/`, and writes `public/_redirects`
+(the app's addresses, below) and `public/_headers` (the Content-Security-Policy is taken from `dashboard/server.py`, so local and hosted match; to change the policy,
 change it there). Nothing else in `dashboard/` is published: no Python files (`server.py`, `landing_bake.py`,
 `landing_clip.py`), no README. The homepage's short broadcast clip, `img/landing/clip.mp4`, is the only video published.
 `wrangler deploy --dry-run` shows what would go up. The security headers apply to every page, both addresses.
 
-Two pages. `/` is the landing page; the app is `app.html`. Cloudflare's static assets serve it at `/app` and answer
-`/app.html` with a 307 redirect to `/app` (the default `html_handling`, kept): the browser keeps the `#/...` part
-across the redirect, and the app's relative paths (`style.css`, `js/`, `data/`) resolve the same from `/app`. Links
-shared before the landing page existed are `/#/<route>`: `js/front-door.js` on the landing page sends them on to
-`app.html#/<route>` (then `/app#/<route>`) without a history entry. Static files go out compressed (Brotli) to
-browsers that accept it, and so do the data files from the Worker.
+Two pages: `/` is the landing page, and the app is `app.html`. **Addresses of the app** (since 2026-12-22):
+
+- Every address whose first part is exactly `events`, `event`, `match`, `teams`, `team` or `training` (such as
+  `/match/2026oncmp_f1m2/auto`) is answered with the app, status 200, at that same address; `js/route.js` then shows
+  the page. `build.py` writes two rules per page into `public/_redirects`, `/match /app 200` and `/match/* /app 200`,
+  from `APP_PAGES` in `dashboard/server.py`. `js/route.js` has the same list; tests compare them. Code 200 is a
+  rewrite ("proxying" in Cloudflare's docs for Workers static assets), not a redirect.
+- **It costs no Worker requests.** The rules are applied by the static assets, before and without the Worker, so a
+  page view uses the Worker only for `/data/*`, as before. `_headers` applies to these answers too: policy, no-index
+  and caching are the same as for `/app`. (With `run_worker_first` each page view would cost one more request.)
+- Anything else that is not a file, such as `/eventsx` or `/matches`, is still a 404 from the Worker.
+- Old links keep working. `/app` still serves the app, and `/app.html` answers with a 307 redirect to `/app` (the default
+  `html_handling`; that is why the rules name `/app`). The browser keeps the `#/...` part, and `js/route.js` turns it
+  into today's address. `/#/<route>` goes through `js/front-door.js` on the landing page. No history entry is added.
+- A new page of the app needs its first word in `APP_PAGES` and `js/route.js`, then a deploy; nothing in `hosting/`.
+
+Static files go out compressed (Brotli) to browsers that accept it, and so do the data files from the Worker.
 
 Wrangler uses the login from `wrangler login` (a browser sign-in; no token is kept in this project).
 
