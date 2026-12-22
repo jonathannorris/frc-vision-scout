@@ -104,6 +104,9 @@ def test_fronts_file_default_and_untrusted_team(tmp_path, monkeypatch):
     f = H.load_fronts()
     assert H.team_front(f, "1114") == (0, True) and H.team_front(f, "9") == (0, False)
     assert H.team_front({}, "1114") == (0, False)               # no file: never a sure front
+    assert H.load_fronts(H.WEIGHTS) == {} and H.load_fronts(H.FIRST_WEIGHTS) == f     # made for the first network
+    p.write_text('{"version": "r2", "weights": "%s", "teams": {}}' % H.WEIGHTS)
+    assert H.load_fronts(H.WEIGHTS)["version"] == "r2" and H.team_front(H.load_fronts(H.WEIGHTS), "1114") == (0, False)
 
 
 def test_link_needs_the_same_colour_and_a_clear_nearest():

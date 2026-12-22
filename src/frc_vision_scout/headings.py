@@ -5,10 +5,10 @@ nothing is read, run or written, and the export is unchanged).
     python -m frc_vision_scout.headings --match <id> --only look|track|cut
     python -m frc_vision_scout.headings --match <id> --crops <folder>     # look at stored pictures: no video needed
 
-Experiment 95 (experiments/orientation): a small network trained on simulated matches gives the angle of the chassis on
-the floor to within a quarter turn (a square robot looks the same every 90 degrees), with a certainty, and a guess of
-which side is the front. On 16 real matches the field camera and an alliance camera, measured separately, were 5.3
-degrees apart (median).
+Experiment 95 (experiments/orientation): a small network trained on simulated matches and on pictures of 102 real teams
+gives the angle of the chassis on the floor to within a quarter turn (a square robot looks the same every 90 degrees),
+with a certainty, and a guess of which side is the front. On 12 real matches kept out of training the field camera and an
+alliance camera, measured separately, were 4.1 degrees apart (median), 94 % within 15 degrees.
 
 Needs a finished detection stage (detections.csv, calibration.json, overlay_summary.json; view_detections.csv and
 view_cameras.json when the match has alliance views); track also needs tracks.csv.
@@ -19,7 +19,7 @@ view_cameras.json when the match has alliance views); track also needs tracks.cs
    -> work/<match>/headings/looks.npz
 2. track (CPU): each look goes to the tracker's robot of the same colour standing there (LINK_M, clearly the nearest),
    and each robot gets one heading through time (forward-backward over 120 field headings; TURN: turning mostly slow,
-   sometimes fast) -> out/<match>/headings.csv (one row per robot and looked-at frame that has a heading)
+   sometimes fast, never faster than TURN_MAX; a robot standing still counts as one picture for its front) -> out/<match>/headings.csv (one row per robot and looked-at frame that has a heading)
    and out/<match>/headings.json (settings, weights, counts).
    Nothing is invented: a frame farther than GAP_S from the robot's nearest look has no row.
 3. export (dashboard_export): `export_fields`, one added key "headings" in frames.json (docs/headings.md: the format).
@@ -29,18 +29,18 @@ track runs in the batch's export stage, just before the export (`run_extra`).
 
 headings.csv: frame, slot, angle (0-90, chassis angle modulo a quarter turn), sure (1: ANGLE_SURE or more of the
 probability within 9 degrees, and a usable look within GAP_S), cams (letters: f field, r red view, b blue view within
-GAP_S), quarter (0-3: heading of the front = angle + 90 * quarter), front_sure (1: the quarter turn is FRONT_SURE sure in
-this match AND the team's front is settled in the fronts file), front_p. Field frame of tracks.csv: 0 = along +x (away
+GAP_S), quarter (0-3: heading of the front = angle + 90 * quarter), front_sure (1: front_p is FRONT_SURE or more AND the
+team's front is settled in the fronts file), front_p (certainty of the quarter turn x support() by the looks around). Field frame of tracks.csv: 0 = along +x (away
 from the blue wall), 90 = along +y (toward the main camera).
 
-Front: the network was taught fronts on simulated robots (the intake side), and on some real teams it calls another side
-the front, the same one every time. The fronts file (WORK_DIR/models/headings/team_fronts.json, FRC_HEADINGS_FRONTS)
+Front: on some real teams the network calls another side than the intake the front, the same one every time, and is sure
+of it (9 of 56 blind readings on matches kept out of training). So a team's front needs settling by other means. The fronts file (WORK_DIR/models/headings/team_fronts.json, FRC_HEADINGS_FRONTS)
 gives each team the quarter turns to add and whether that is settled; a team not in it keeps the network's side, never
 "sure". Built by experiments/orientation/fronts95.py.
 
 FRC_HEADINGS_CROPS: a folder of stored pictures (--only cut); the batch looks at those when the view pass made no looks.
 
-Weights: WORK_DIR/models/headings/headings_d12.pt (FRC_HEADINGS_WEIGHTS overrides; not in the repository, sha256 in
+Weights: WORK_DIR/models/headings/headings_r102.pt (FRC_HEADINGS_WEIGHTS overrides; not in the repository, sha256 in
 docs/headings.md). A missing file is an error when the option is on.
 """
 from __future__ import annotations
@@ -58,6 +58,7 @@ import pandas as pd
 
 ENV = "FRC_HEADINGS"
 LOOKS_FILE, CSV_FILE, REPORT_FILE = "looks.npz", "headings.csv", "headings.json"
+FIRST_WEIGHTS, WEIGHTS = "headings_d12.pt", "headings_r102.pt"
 LOOK_STEP = 6            # analysis frames between looks (5 per second)
 MIN_CONF = 0.30          # detector confidence
 PX_PER_M, TILE_W, TILE_H, TILE_CX, TILE_CY = 64.0, 120, 84, 60, 58    # stored picture; bumper point at (60, 58)
@@ -95,7 +96,7 @@ def enabled() -> bool:
 def weights_path() -> Path:
     from .config import WORK_DIR
 
-    return Path(os.environ.get("FRC_HEADINGS_WEIGHTS") or WORK_DIR / "models" / "headings" / "headings_d12.pt")
+    return Path(os.environ.get("FRC_HEADINGS_WEIGHTS") or WORK_DIR / "models" / "headings" / WEIGHTS)
 
 
 def fronts_path() -> Path:
@@ -682,11 +683,14 @@ def link(frame, al, cam, xy, tracks: pd.DataFrame) -> np.ndarray:
     return out
 
 
-def load_fronts() -> dict:
-    """{"version": .., "default": {..}, "teams": {team: {"turn": 0-3, "settled": bool, ...}}} or {} when there is no
-    file. "default" (optional) is for every team not listed."""
+def load_fronts(weights: str | None = None) -> dict:
+    """{"version": .., "weights": .., "default": {..}, "teams": {team: {"turn": 0-3, "settled": bool, ...}}}, or {} when
+    there is no file. "default" (optional) is for every team not listed. A turn is counted from the side ONE network calls
+    the front: with `weights` (the name of the weights the looks were made with), a file made for others gives {}. Files
+    without the entry are of the first network."""
     p = fronts_path()
-    return json.loads(p.read_text()) if p.exists() else {}
+    d = json.loads(p.read_text()) if p.exists() else {}
+    return d if weights is None or d.get("weights", FIRST_WEIGHTS) == weights else {}
 
 
 def team_front(fronts: dict, team: str) -> tuple[int, bool]:
@@ -761,7 +765,7 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
     f0 = a + (info.get("phase", 0) - a) % step
     n = max(0, (b - 1 - f0) // step + 1)
     grid, near = f0 + step * np.arange(n), max(1, int(round(GAP_S * fps / step)))
-    cuts, fronts = ST.frame_map(match_id, od), load_fronts()
+    cuts, fronts = ST.frame_map(match_id, od), load_fronts(info["weights"])
     teams = tr.dropna(subset=["team"]).groupby("slot").team.agg(lambda t: t.mode().iloc[0])
     rows, counts = [], {}
     for s, name in enumerate(SLOTS):
