@@ -324,7 +324,8 @@ Measured on 312 views of 156 real matches: 61 of the 72 views the old rule could
 with the carpet edges by eye; of the 240 it could place, the distance from the event's median camera falls from 0.13 m
 to 0.02 m (0.4 ft to 0.05 ft) and 38 views more than 0.5 m (1.6 ft) off become 2. On 20 simulated views the median
 floor error against the true camera is 0.08 m (0.3 ft), worst 0.17 m (0.6 ft). Views aimed away from the hub stay
-without a fit.
+without a fit. On eight real matches run both ways, unknown names fall from 2,442 to 2,189 robot-seconds and no confirmed
+name moves to another robot; on ten simulated ones right names rise from 80.5% to 92.2% of shown time.
 
 ### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, off by default)
 
