@@ -108,6 +108,20 @@ def test_one_misread_tag_is_left_out():
     assert fit["ok"] and fit["tag_left_out"] == t0 and _off(fit, p) < 3
 
 
+def test_a_folding_lens_is_held_not_paid_for_with_a_tag(monkeypatch):
+    p = _camera()
+    q = _quads(p)
+    real, seen = VT.check, []
+
+    def check(fit, lib, size=SIZE):   # the first fit "folds"
+        seen.append(fit)
+        return VT.FOLDS if len(seen) == 1 else real(fit, lib, size)
+
+    monkeypatch.setattr(VT, "check", check)
+    fit, why = VT.fit_quads(q, VT.library(MATCH), SIZE)
+    assert why is None and sorted(fit["tags"]) == sorted(q) and "tag_left_out" not in fit and _off(fit, p) < 3
+
+
 def _robots(p, n=300):
     rng = np.random.default_rng(3)
     fit = VT.as_fit(p, _quads(p), SIZE)

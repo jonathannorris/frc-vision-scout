@@ -292,6 +292,40 @@ Why this form and size (experiment 38, 14 Dec 2026; numbers in `data/work/exp38_
 Not corrected: the end-camera points used by the bumper reader, and the detector's training labels (the cleaner
 fix is to label the point at the true centre of the bumper ring and retrain).
 
+### Placing the alliance-view cameras (`FRC_VIEWS_TAGS`, `auto` by default)
+
+Two places fit the cameras of the alliance views: `identity_endview.detect_and_pose` (which bumper crop belongs to which
+robot) and `views.ViewPass.finish` (the tracker, next section). Both read AprilTags on 24 frames and used to need three
+tags with three reads each on the normal picture. Since experiment 92 (`view_tags.py`,
+`data/work/exp92_alliance_tags_20261222/`) both go through `view_tags.place`:
+
+1. **Darkened copy.** The same frames are read again after a gamma curve of 2, which pulls glare back from the black
+   squares. A frame that read a tag in the normal picture is not counted again for its copy: a tag counts when the old
+   rule holds for it (its corners then stay exactly as they were), or when three different frames read it.
+2. **Lens of the other events.** At every Ontario event the well-measured fits (6-7 tags) give the same camera: focal
+   661-692 px, k1 about -0.38, k2 about 0.10. Focal and lens are held softly near those values
+   (`view_camera_library.json`; a match never uses its own event's entry), the camera's place is free.
+3. **Location**, only with one or two readable tags: the rough camera predicts where the large near hub and trench tags
+   must be, and unread dark squares found there in three frames are taken as those tags. With no readable tag the view
+   is refused: the field looks the same from both ends.
+
+A new fit is refused when its tags are more than 1.5 px (rms) or 3.5 px (worst corner) off, its camera is over 1 m
+(3.3 ft) from where these cameras stand, or its focal is over 12% off. `view_tags.settle` then compares it with the
+robots the field camera saw in the match. Without an old fit it must pass the check for borrowed fits (60% paired
+within 2 m, median at most 0.65 m, 2.1 ft; a location fit also needs enough robots to compare). With one, the old fit
+is kept when the new one agrees worse by more than 5 cm or 5 points. `end_pose.json` and `view_cameras.json` record
+`method` (`normal`, `tags`, `darkened`, `location`), `tags_normal`, `tags_darkened`, `tags_located`, `agreement` and,
+for what was refused, `tried` or `why`.
+
+Other layouts have no library: there the darkened copy is used only when the old fit fails, with the old solver.
+`FRC_VIEWS_TAGS=normal` gives the old fit everywhere (the same numbers as the stored ones on 16 real views).
+
+Measured on 312 views of 156 real matches: 61 of the 72 views the old rule could not place are placed, all in line
+with the carpet edges by eye; of the 240 it could place, the distance from the event's median camera falls from 0.13 m
+to 0.02 m (0.4 ft to 0.05 ft) and 38 views more than 0.5 m (1.6 ft) off become 2. On 20 simulated views the median
+floor error against the true camera is 0.08 m (0.3 ft), worst 0.17 m (0.6 ft). Views aimed away from the hub stay
+without a fit.
+
 ### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, off by default)
 
 The broadcast's two alliance views (the low corner cameras shown under the field view) often show a robot that the
@@ -301,12 +335,12 @@ field camera cannot: behind its hub, behind people at the near guardrail, under 
 
 1. A GPU view pass per match, before the tracker: `python -m frc_vision_scout.views --match <m>[,<m>...]` writes
    `view_detections.csv` and `view_cameras.json` (a camera fit per view from its AprilTags; about 13-19 s a match on
-   the home PC's Radeon RX 9070 XT, a second decode of the video). With the setting on, a lens fit that folds inside
-   the view is refitted with the layout's lens prior.
+   the home PC's Radeon RX 9070 XT, a second decode of the video). With the setting on, a lens fit of the normal
+   picture that folds inside the view is refitted with the layout's lens prior.
 2. View detections that a field detection already explains are dropped; the rest become view track pieces with an
    honest uncertainty (poor along the camera's line of sight). Boxes cut by the bottom of the view or by the score bar
    are kept as a bearing along the camera ray (`FRC_VIEWS_TRACKER_BEARING`, on with the setting; `0` drops them).
-   A view whose own fit failed (often only two tags are found, e.g. the blue view in most of 2026oncmp1) borrows the
+   A view whose own fit failed or was refused (since experiment 92 mostly views aimed away from the hub) borrows the
    event's usual fit for that view from the other matches' `view_cameras.json` (`FRC_VIEWS_TRACKER_BORROW`, on with
    the setting; `FRC_VIEWS_CAMERA_POOL` names another folder to borrow from). So run the view pass for the whole event
    before the tracker. A fixed object that the detector keeps finding at one spot of a view (low confidence, never

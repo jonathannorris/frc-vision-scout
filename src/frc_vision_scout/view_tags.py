@@ -45,6 +45,7 @@ MAX_PLACE_M, MAX_FOCAL_SHARE = 1.0, 0.12         # ... and its camera against th
 AGREE_RANGE_M, AGREE_PAIR_M = 12.0, 2.0          # agreement with the field camera, as track_views' check of borrowed fits
 AGREE_MED_M, AGREE_PAIRED = 0.65, 0.60
 KEEP_MED_M, KEEP_PAIRED = 0.05, 0.05
+FOLDS = "lens folds inside the view"
 CORNERS = ("tl", "tr", "br", "bl")
 LIBRARY = Path(__file__).with_name("view_camera_library.json")
 SIGMA_PX = 1.0                                   # corner noise of a tag's median corners
@@ -150,9 +151,9 @@ def _project(p: np.ndarray, X: np.ndarray, size) -> np.ndarray:
     return cv2.projectPoints(X, p[3:6], p[6:9], K, np.array([p[1], p[2], 0, 0, 0]))[0].reshape(-1, 2)
 
 
-def soft_fit(quads: dict[int, np.ndarray], lib: list[dict], size=(956, 540)) -> dict | None:
+def soft_fit(quads: dict[int, np.ndarray], lib: list[dict], size=(956, 540), hold: float = 1.0) -> dict | None:
     """Camera from tag corners with focal and lens held softly near the other events' (median of lib), started from
-    every library place; None when nothing converges."""
+    every library place; None when nothing converges. hold < 1 holds the lens that much more tightly."""
     from scipy.optimize import least_squares
 
     good = [c for c in lib if c["n_tags"] >= 6] or lib
@@ -162,7 +163,7 @@ def soft_fit(quads: dict[int, np.ndarray], lib: list[dict], size=(956, 540)) -> 
 
     def res(p):
         return np.r_[((_project(p, X, size) - U) / SIGMA_PX).ravel(), (p[0] - f0) / SIGMA_F,
-                     (p[1] - k10) / SIGMA_K1, (p[2] - k20) / SIGMA_K2]
+                     (p[1] - k10) / (SIGMA_K1 * hold), (p[2] - k20) / (SIGMA_K2 * hold)]
 
     best = None
     for c in lib:
@@ -293,14 +294,18 @@ def check(fit: dict | None, lib: list[dict], size=(956, 540)) -> str | None:
     if abs(fit["focal_px"] / f0 - 1) > MAX_FOCAL_SHARE:
         return f"focal {fit['focal_px']:.0f} px, other events {f0:.0f}"
     if not distortion_ok(fit["K"], fit["dist"], size):
-        return "lens folds inside the view"
+        return FOLDS
     return None
 
 
 def fit_quads(quads: dict, lib: list[dict], size) -> tuple[dict | None, str | None]:
-    """soft_fit and check; with four tags or more, one tag that is off its place (a misread) may be left out."""
+    """soft_fit and check. A lens that bends back inside the view is held tightly to the other events' instead. With
+    four tags or more, one tag that is off its place (a misread) may be left out."""
     fit = soft_fit(quads, lib, size)
     why = check(fit, lib, size)
+    if why == FOLDS:
+        fit = soft_fit(quads, lib, size, hold=0.1)
+        why = check(fit, lib, size)
     if why and fit is not None and len(quads) > MIN_TAGS:
         p = _vec(fit)
         bad = max(quads, key=lambda t: np.linalg.norm(_project(p, object_points(t), size) - quads[t], axis=1).max())
