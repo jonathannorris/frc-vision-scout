@@ -229,7 +229,7 @@ section.say { margin-top: 0; }
 /* ---------------------------------------------------------------- 6. the season in numbers (js/seasonnumbers.js), filled when it
    comes near; the space is kept so that nothing below it jumps */
 .sn { margin-top: var(--gap); }
-#season { min-height: 580px; margin-top: 10px; }
+#season { min-height: 622px; margin-top: 10px; }
 .sn p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--text-2); }
 .sn p b { font: 600 26px/1.15 var(--narrow); font-stretch: condensed; color: var(--text); font-variant-numeric: tabular-nums; }
 .sn-fuel { position: relative; border-bottom: 2px solid var(--line); }
@@ -245,6 +245,7 @@ section.say { margin-top: 0; }
   background: radial-gradient(circle at 9px 5px, var(--fuel) 0 3.6px, transparent 4px), radial-gradient(circle at 17px 6px, var(--fuel) 0 3.6px, transparent 4px), linear-gradient(var(--red), var(--red)) 0 100% / 100% 8px no-repeat, linear-gradient(#8a8f98, #8a8f98) 50% 7px / 20px 6px no-repeat; }
 .sn-two.go .sn-done { width: var(--to); } .sn-two.go .sn-bot { left: var(--to); transform: none; }
 .sn .sn-ends { display: flex; justify-content: space-between; font-size: 13px; }
+@media (max-width: 459px) { .sn-time p b { display: block; } } /* the longer label would wrap after the number */
 .sn-days { display: flex; gap: 3px; margin: 6px 0 14px; }
 .sn-days i { flex: 1 1 0; height: 16px; background: #24272c; overflow: hidden; }
 .sn-days b { display: block; height: 100%; background: #c9ccd2; transform: scaleX(0); transform-origin: left; transition: transform 1.2s 0.2s ease-out; } .sn-days.shoot b { background: var(--fuel); }
