@@ -218,7 +218,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 <!-- ================================================================== 1 -->
 <section id="what">
   <h2>What it is</h2>
-  <p>The replay is a set of static files: thirteen JavaScript modules and a few JSON files. At its centre is an embeddable component, <code>js/replay.js</code>, whose one function <code>mount()</code> builds the whole replay inside any empty element of a host page. A 20-line stand-alone page uses the same component. It loads one match, works out where every ball is at every moment, and then plays the match back in 3D. You can pause, scrub, change speed and look from any angle.</p>
+  <p>The replay is a set of static files: fourteen JavaScript modules and a few JSON files. At its centre is an embeddable component, <code>js/replay.js</code>, whose one function <code>mount()</code> builds the whole replay inside any empty element of a host page. A 20-line stand-alone page uses the same component. It loads one match, shows the field and the robots, works out where every ball is at every moment in the background, and plays the match back in 3D. You can pause, scrub, change speed and look from any angle.</p>
   <p>It is for watching a match from any angle with the tracker's measurements in place: where each robot drove <span class="tag m">measured</span>, where each detected launch came from and came down <span class="tag m">measured</span>, and how that lines up with the fuel counter on the broadcast score bar <span class="tag m">measured</span>. Robot heading, robot type and every ball you see are not in the video data and are filled in <span class="tag i">inferred</span> <span class="tag s">simulated</span>.</p>
   <div class="panel">
     <h3 style="margin:0">Status</h3>
@@ -239,7 +239,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <p>The replay adds no new measurement. It reads the same per-match files the tracker already exports for its dashboard, and does everything else in the browser. There are two ways in. Path 1: <code>build_data.py</code> packs the site files offline into one smaller file per match, which the stand-alone page uses. Path 2: the browser reads the site's own <code>frames.json</code> and <code>meta.json</code> and converts them itself with <code>js/sitedata.js</code>, a port of the same conversion. Both give the same object, so the compact file is now optional.</p>
   <figure>
     <div class="frame">
-      <svg viewBox="0 0 780 430" role="img" aria-label="Data flow: broadcast video goes through the tracker pipeline to the site data per match (frames.json and meta.json). Path 1: build_data.py turns those into one compact replay file per match plus field and team-type files. Path 2: the browser reads frames.json and meta.json directly and converts them with sitedata.js. Either way the browser decodes, simulates once at load, and renders every frame.">
+      <svg viewBox="0 0 780 430" role="img" aria-label="Data flow: broadcast video goes through the tracker pipeline to the site data per match (frames.json and meta.json). Path 1: build_data.py turns those into one compact replay file per match plus field and team-type files. Path 2: the browser reads frames.json and meta.json directly and converts them with sitedata.js. Either way the browser decodes, simulates once in a background worker, and draws a new picture whenever something in it changes.">
         <defs>
           <marker id="arr1" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="d-arrowhead" d="M0,0 L8,4 L0,8 z"/></marker>
         </defs>
@@ -303,16 +303,16 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <text class="d-l" x="85" y="296" text-anchor="middle">decode</text>
         <line class="d-line" x1="85" y1="304" x2="85" y2="320" marker-end="url(#arr1)"/>
         <text class="d-l" x="85" y="336" text-anchor="middle">simulate once</text>
-        <text class="d-s" x="85" y="351" text-anchor="middle">at load</text>
+        <text class="d-s" x="85" y="351" text-anchor="middle">in a worker</text>
         <line class="d-line" x1="85" y1="358" x2="85" y2="374" marker-end="url(#arr1)"/>
-        <text class="d-l" x="85" y="390" text-anchor="middle">render every</text>
-        <text class="d-l" x="85" y="405" text-anchor="middle">frame</text>
+        <text class="d-l" x="85" y="390" text-anchor="middle">draw when it</text>
+        <text class="d-l" x="85" y="405" text-anchor="middle">changes</text>
 
         <line class="d-line" x1="500" y1="330" x2="462" y2="330" marker-end="url(#arr1)"/>
         <line class="d-line" x1="200" y1="330" x2="162" y2="330" marker-end="url(#arr1)"/>
       </svg>
     </div>
-    <figcaption>Green: what the tracker measured. Path 1 (solid) repacks it offline; path 2 (dashed) does the same repacking in the browser. Neither adds anything but the robot type, which comes from <code>team_types.json</code>, one season file built offline. Violet: the browser does the inferring and simulating, once, when the replay is mounted.</figcaption>
+    <figcaption>Green: what the tracker measured. Path 1 (solid) repacks it offline; path 2 (dashed) does the same repacking in the browser. Neither adds anything but the robot type, which comes from <code>team_types.json</code>, one season file built offline. Violet: the browser does the inferring and simulating, once: the headings when the replay is mounted, the balls in a worker right after.</figcaption>
   </figure>
 
   <h3>The tracker pipeline, one line per stage</h3>
@@ -358,10 +358,11 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
       <tbody>
         <tr><td>index.html</td><td class="wide">Stand-alone page shell: one empty full-window element and the bootstrap script.</td><td>js/main.js</td><td>–</td><td class="num">20 lines</td></tr>
         <tr><td>js/main.js</td><td class="wide">Stand-alone bootstrap: reads <code>data/index.json</code>, <code>?match=</code> and the hash options, and calls <code>mount()</code> with the prebuilt files (path 1).</td><td>replay</td><td>none</td><td class="num">35 lines</td></tr>
-        <tr><td>js/replay.js</td><td class="wide">The real entry point. <code>mount()</code> builds the UI in a shadow root, loads the data (either path), runs <code>decode</code> and <code>simulate</code>, builds the scene, cameras, timeline, score bar, robot card, About panel, keys and full screen, runs the per-frame loop, and returns a handle. <code>destroy()</code> frees all of it.</td><td>three, physics (ballAt), sim, field, look, robots, controls, sitedata, replay-css</td><td>mount</td><td class="num">~1,500 lines</td></tr>
+        <tr><td>js/replay.js</td><td class="wide">The real entry point. <code>mount()</code> builds the UI in a shadow root, loads the data (either path), runs <code>decode</code>, starts the ball simulation in a worker and takes in its parts, builds the scene, cameras, timeline, score bar, robot card, About panel, keys and full screen, runs the drawing loop, and returns a handle. <code>destroy()</code> frees all of it.</td><td>three, physics (ballAt), sim, field, look, robots, controls, sitedata, replay-css</td><td>mount</td><td class="num">~1,600 lines</td></tr>
         <tr><td>js/replay-css.js</td><td class="wide">All of the replay's styling, put inside its shadow root under <code>.r3d</code> (<code>all: initial</code>). Layout classes follow the container's size, not the window's, including a compact layout for small boxes and the one-line robot card.</td><td>none</td><td>CSS</td><td class="num">~330 lines</td></tr>
         <tr><td>js/sitedata.js</td><td class="wide">Path 2: the site's <code>frames.json</code> and <code>meta.json</code> converted in the browser exactly as <code>build_data.py</code> does. No DOM, no side effects.</td><td>sim (SLOTS)</td><td>buildFromSite</td><td class="num">~210 lines</td></tr>
-        <tr><td>js/sim.js</td><td class="wide">Geometry helpers (with the driver-station spans), decoding, launch classing, heading, turret directions, how solid each robot is drawn, which model and shooter a team gets, and the fuel simulation with its accounting. <code>decode</code> copies its input. A robot with no track is parked behind its station and left out; so is a robot whose team did not play, which also carries no fuel.</td><td>physics (createFloor, createHubs), teamlooks</td><td class="wide">SLOTS, unit and rule constants, ROBOT_TYPES, makeGeo, decode, markNotSeen, NOT_SEEN_S, markShown, lookRow, modelOf, shooterOf, computeHeadings, poseAt, simulate, smoothStates, nameAt</td><td class="num">~1,100 lines</td></tr>
+        <tr><td>js/sim.js</td><td class="wide">Geometry helpers (with the driver-station spans), decoding, launch classing, heading, turret directions, how solid each robot is drawn, which model and shooter a team gets, and the fuel simulation with its accounting. <code>decode</code> copies its input. A robot with no track is parked behind its station and left out; so is a robot whose team did not play, which also carries no fuel.</td><td>physics (createFloor, createHubs), teamlooks</td><td class="wide">SLOTS, unit and rule constants, ROBOT_TYPES, makeGeo, decode, markNotSeen, NOT_SEEN_S, markShown, lookRow, modelOf, shooterOf, computeHeadings, poseAt, simulate, simulateInParts, joinParts, smoothStates, nameAt</td><td class="num">~1,300 lines</td></tr>
+        <tr><td>js/sim-worker.js</td><td class="wide">The module worker that runs the simulation away from the page and hands the balls over in parts. If it cannot run, <code>replay.js</code> runs the same code on the page.</td><td>sim</td><td>none (a worker)</td><td class="num">15 lines</td></tr>
         <tr><td>js/physics.js</td><td class="wide">Ball physics on a fixed step: colliders, kinematic robots, ball on ball, keyframes, and the way through the hubs.</td><td>none</td><td>PHYS, createFloor, HUB_IN, createHubs, ballAt</td><td class="num">~510 lines</td></tr>
         <tr><td>js/field.js</td><td class="wide">The field from primitives: carpet, tape, guardrails, alliance walls and driver stations, hubs, bumps, trenches, towers, depots, outposts, AprilTags; merges static meshes by material.</td><td>three, sim (IN), look, physics (HUB_IN), people</td><td>COLORS, CARPET, buildField, mergeByMaterial</td><td class="num">~500 lines</td></tr>
         <tr><td>js/look.js</td><td class="wide">The light and the surfaces: a small environment map, the carpet, tag and net textures, the clear plastic, and the soft contact shading under robots and balls.</td><td>three</td><td class="wide">makeEnvironment, carpetMaterial, hallFloor, atlasTexture, diamondTexture, netTexture, clearMaterial, contactMaterial and small helpers</td><td class="num">~240 lines</td></tr>
@@ -372,20 +373,20 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <tr><td>js/three.js</td><td>The only place three.js is loaded (r170, pinned, from a CDN).</td><td>three.js r170</td><td>everything from three</td><td class="num">4 lines</td></tr>
         <tr><td>build_data.py</td><td class="wide">Offline: site files to replay files; robot types over all matches; <code>--check</code> sanity report.</td><td>Python standard library</td><td>–</td><td class="num">~350 lines</td></tr>
         <tr><td>build_teamlooks.py</td><td class="wide">Offline: writes <code>js/teamlooks.js</code> from the project's robot descriptions, <code>team_types_seen.json</code> (types read from photos) and <code>team_types_pipeline.json</code> (types read from match video), and decides which reading counts.</td><td>Python standard library</td><td>–</td><td class="num">~220 lines</td></tr>
-        <tr><td>embed-test/index.html</td><td class="wide">A deliberately hostile host page for testing the embed. It has aggressive global styles, external controls and a site mode with a fake player and the host clock. Site mode hides the team chips, camera menu and labels button until full screen, and a page-side camera menu and labels checkbox are kept in step through the callbacks. It also has extra stages (among them 345 x 194, 690 x 388, 345 x 280, 390 x 844, 844 x 390 and 1280 x 720), a match menu, <code>t=</code> and <code>cam=</code> URL parameters, a tall scrolling page, mount and destroy cycles, two instances, a forced full-screen fallback, a driver-station sight check (<code>run=sight</code>) and an 89-check self-test.</td><td>js/replay.js</td><td>–</td><td class="num">~860 lines</td></tr>
+        <tr><td>embed-test/index.html</td><td class="wide">A deliberately hostile host page for testing the embed. It has aggressive global styles, external controls and a site mode with a fake player and the host clock. Site mode hides the team chips, camera menu and labels button until full screen, and a page-side camera menu and labels checkbox are kept in step through the callbacks. It also has extra stages (among them 345 x 194, 690 x 388, 345 x 280, 390 x 844, 844 x 390 and 1280 x 720), a match menu, <code>t=</code> and <code>cam=</code> URL parameters, a tall scrolling page, mount and destroy cycles, two instances, a forced full-screen fallback, a driver-station sight check (<code>run=sight</code>), a check of when balls come and pictures are drawn (<code>run=drawing</code>) and a 99-check self-test.</td><td>js/replay.js</td><td>–</td><td class="num">~860 lines</td></tr>
       </tbody>
     </table>
   </div>
 
   <figure>
     <div class="frame">
-      <svg viewBox="0 0 780 420" role="img" aria-label="Runtime: mount() builds the shadow root, loads the field and the match data (prebuilt file or the site files, converted by buildFromSite), builds the geometry and decodes the match, then simulate() runs once and produces flights, ball keyframes and counts. mount() then builds the scene and returns a handle. Every animation frame until destroy() advances the time, updates the scene from that state, moves the camera, renders and updates the score display.">
+      <svg viewBox="0 0 780 420" role="img" aria-label="Runtime: mount() builds the shadow root, loads the field and the match data (prebuilt file or the site files, converted by buildFromSite), builds the geometry and decodes the match, then starts a worker in which simulate() runs once and hands over flights, ball keyframes and counts in parts. Meanwhile mount() builds the scene and returns a handle. Every animation frame until destroy() advances the time, moves the camera, updates the score display and, when something shown has changed, updates the scene from that state and draws it.">
         <defs>
           <marker id="arr2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="d-arrowhead" d="M0,0 L8,4 L0,8 z"/></marker>
         </defs>
         <text class="d-h" x="10" y="16">once, in mount()</text>
-        <text class="d-h" x="275" y="16">once, in mount(): simulate(D)</text>
-        <text class="d-h" x="555" y="16">every frame until destroy()</text>
+        <text class="d-h" x="275" y="16">once, in a worker: simulate(D)</text>
+        <text class="d-h" x="555" y="16">animation frames until destroy()</text>
 
         <rect class="d-box" x="10" y="28" width="225" height="50" rx="3"/>
         <text class="d-t" x="22" y="49">mount(rootEl, opts)</text>
@@ -412,7 +413,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <text class="d-m" x="288" y="94">2 pair with the score bar</text>
         <text class="d-s" x="300" y="110">misses; counted fuel with no launch</text>
         <text class="d-m" x="288" y="136">3 demand per robot</text>
-        <text class="d-s" x="300" y="152">launches in the next 40 s</text>
+        <text class="d-s" x="300" y="152">next 40 s; robot contacts</text>
         <text class="d-m" x="288" y="178">4 starting layout</text>
         <text class="d-s" x="300" y="194">504 balls placed</text>
         <text class="d-m" x="288" y="220">5 frame loop, f = 0 .. N</text>
@@ -421,7 +422,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <text class="d-s" x="300" y="266">physics.step: 4 x 1/120 s</text>
         <text class="d-s" x="300" y="281">counts: carpet, robots, air, hubs,</text>
         <text class="d-s" x="300" y="296">outposts (= 504)</text>
-        <text class="d-m" x="288" y="322">6 robot contacts</text>
+        <text class="d-m" x="288" y="322">6 hand over a part every 20 s</text>
         <text class="d-m" x="288" y="348">7 pack keyframes</text>
         <text class="d-s" x="300" y="363">Float32Array per ball</text>
 
@@ -439,17 +440,17 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <text class="d-s" x="580" y="182">carried, outpost chutes</text>
         <text class="d-s" x="580" y="199">hub lights, contact rings</text>
         <text class="d-m" x="568" y="228">OrbitCam.update(dt)</text>
-        <text class="d-m" x="568" y="256">renderer.render</text>
-        <text class="d-m" x="568" y="284">updateHUD(t)</text>
-        <text class="d-s" x="568" y="300">score bar, robot card, About</text>
-        <text class="d-s" x="568" y="340">about 1 ms of work per frame</text>
+        <text class="d-m" x="568" y="256">updateHUD(t)</text>
+        <text class="d-s" x="568" y="272">score bar, robot card, About</text>
+        <text class="d-m" x="568" y="300">renderer.render, if changed</text>
+        <text class="d-s" x="568" y="340">about 1 ms of work per picture</text>
         <path class="d-line" d="M755,290 C778,290 778,48 757,48" marker-end="url(#arr2)"/>
 
         <line class="d-line" x1="515" y1="200" x2="553" y2="200" marker-end="url(#arr2)"/>
         <text class="d-s" x="10" y="400">simulate() returns flights, balls with keyframes, hopper counts, outpost stock, hub flashes, contacts, stats.</text>
       </svg>
     </div>
-    <figcaption>All the expensive work happens once, inside <code>mount()</code>. Playback only reads the stored state for time t, so playing, jumping, scrubbing back or a host calling <code>seek()</code> all show the same thing at the same time. A ResizeObserver on the host element keeps the canvas and the layout fitted to the container.</figcaption>
+    <figcaption>All the expensive work happens once, and the longest piece, the ball simulation, away from the page in a worker. <code>mount()</code> does not wait for it: the field and the robots show at once. The balls come in parts, the first one when the simulation is 2 s of match past the start time, then one every 20 s of match; at a time it has not reached yet there are no balls. A new picture is drawn only when the time, the camera or something else shown has changed, and none while the replay is out of view. Playback only reads the stored state for time t, so playing, jumping, scrubbing back or a host calling <code>seek()</code> all show the same thing at the same time. A ResizeObserver on the host element keeps the canvas and the layout fitted to the container.</figcaption>
   </figure>
 </section>
 
@@ -499,7 +500,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 <!-- ================================================================== 5 -->
 <section id="simulation">
   <h2>The fuel simulation</h2>
-  <p><code>simulate()</code> in <code>sim.js</code> runs once at load. It walks the match one video frame at a time from frame 0 to the last frame, handling the measured events in order and stepping the ball physics between frames. Random choices use fixed seeds, so the same match always gives the same result in the same browser.</p>
+  <p><code>simulate()</code> in <code>sim.js</code> runs once, in a worker started by <code>mount()</code> (on the page itself where a worker cannot run). It walks the match one video frame at a time from frame 0 to the last frame, handling the measured events in order and stepping the ball physics between frames. Random choices use fixed seeds, so the same match always gives the same result in the same browser.</p>
 
   <h3>Ball accounting <span class="tag s">simulated</span></h3>
   <p>The game has 504 balls. At every frame each one is in exactly one place: on the carpet, in a robot, in the air, inside a hub, or in an outpost. The simulation creates and loses none, and checks the total over the whole match. Starting layout, from the game manual:</p>
@@ -570,7 +571,7 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
 <!-- ================================================================== 6 -->
 <section id="physics">
   <h2>Ball physics <span class="tag s">simulated</span></h2>
-  <p><code>physics.js</code> moves every loose ball. It runs inside <code>simulate()</code> at load and never during playback. All of its constants are estimates chosen to look right for a 5.91 in foam ball on carpet; none is measured.</p>
+  <p><code>physics.js</code> moves every loose ball. It runs inside <code>simulate()</code>, once for the whole match, never again when a moment is played or looked at. All of its constants are estimates chosen to look right for a 5.91 in foam ball on carpet; none is measured.</p>
   <div class="grid2">
     <div class="panel">
       <h3 style="margin:0">Fixed step, stored once</h3>
@@ -764,7 +765,7 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
         <tr><td class="code">sel</td><td class="code">#sel=B2</td><td>select a robot by slot (R1 to B3)</td></tr>
         <tr><td class="code">cam</td><td class="code">#cam=top</td><td>start in a preset (any menu value, e.g. follow, ds_R1)</td></tr>
         <tr><td class="code">look</td><td class="code">#look=8,4,0,15,1.57,0.9</td><td>exact free camera (usual lens): target x, y, z, distance, azimuth, polar angle</td></tr>
-        <tr><td class="code">perf</td><td class="code">#perf=1</td><td>log the simulation time and frame timings to the console</td></tr>
+        <tr><td class="code">perf</td><td class="code">#perf=1</td><td>log the simulation time, the pictures drawn and frame timings to the console</td></tr>
         <tr><td class="code">fsfb</td><td class="code">#fsfb=1</td><td>force the fill-the-window full screen instead of the browser's own (for testing)</td></tr>
         <tr><td class="code">?match</td><td class="code">?match=2026onwat_qm27</td><td>query string, not hash: open any match listed in <code>data/index.json</code></td></tr>
       </tbody>
@@ -836,7 +837,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
         <tr><td class="code">onRequestPlay, onRequestPause, onRequestSeek, onRequestRate</td><td>host clock only: what the replay's own controls call instead of acting</td></tr>
         <tr><td class="code">fullscreenFallback</td><td>true forces the fill-the-window full screen (testing)</td></tr>
         <tr><td class="code">standalone</td><td>true on the replay's own page: safe-area insets always on, document title set</td></tr>
-        <tr><td class="code">perf</td><td>log simulation time and frame timings to the console</td></tr>
+        <tr><td class="code">perf</td><td>log simulation time, pictures drawn and frame timings to the console</td></tr>
         <tr><td class="code">signal</td><td>an AbortSignal; aborting while loading cleans up and rejects with an AbortError</td></tr>
       </tbody>
     </table>
@@ -847,7 +848,8 @@ player.on("pause", () =&gt; replay.pause());</pre>
     <table>
       <thead><tr><th>Member</th><th>Meaning</th></tr></thead>
       <tbody>
-        <tr><td class="code">status</td><td><code>{ ok, level, tracks, launches, absent, names, reason, matchId, simulateMs, convertMs }</code>; <code>ok</code> is false when the match cannot be replayed in full or failed to load, and <code>reason</code> says why. <code>level</code> is "full", "partial" (robots shown, something missing) or "none" (no robot can be shown, or the data failed to load). <code>absent</code> lists the slots whose team did not play, for example <code>["B2"]</code>, and is an empty array otherwise. Those slots do not count against a full replay: with five robots tracked and one that did not play, the level is "full". <code>tracks</code> stays the number of robots tracked. <code>names</code> is true when the match has name states (<code>id_state</code>), false otherwise. <code>convertMs</code> only with <code>siteData</code>.</td></tr>
+        <tr><td class="code">status</td><td><code>{ ok, level, tracks, launches, absent, names, balls, reason, matchId, simulateMs, convertMs }</code>; <code>ok</code> is false when the match cannot be replayed in full or failed to load, and <code>reason</code> says why. <code>level</code> is "full", "partial" (robots shown, something missing) or "none" (no robot can be shown, or the data failed to load). <code>absent</code> lists the slots whose team did not play, for example <code>["B2"]</code>, and is an empty array otherwise. Those slots do not count against a full replay: with five robots tracked and one that did not play, the level is "full". <code>tracks</code> stays the number of robots tracked. <code>names</code> is true when the match has name states (<code>id_state</code>), false otherwise. <code>balls</code> is "pending" (none yet), "partial", "done" (the whole match) or "failed"; <code>simulateMs</code> is null until it is "done". <code>convertMs</code> only with <code>siteData</code>.</td></tr>
+        <tr><td class="code">ballsReady</td><td>a promise that resolves with <code>status.balls</code> when no more balls will come ("done", "failed", or what it was when the replay was destroyed before that); it never rejects</td></tr>
         <tr><td class="code">destroy()</td><td>stop, free the WebGL context, remove every listener, empty the container; the handle is dead afterwards</td></tr>
         <tr><td class="code">play() pause() isPlaying()</td><td>transport; with the host clock these only set what is shown and fire no callbacks</td></tr>
         <tr><td class="code">seek(sec) getTime()</td><td>seconds from match start, clamped to the tracked range; with the host clock <code>seek()</code> only sets the time drawn, fires nothing, and is ignored during a scrub drag</td></tr>
@@ -857,6 +859,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
         <tr><td class="code">setCamera(id) getCamera()</td><td><code>getCamera()</code> returns the preset id, "follow", "free" (after a drag, pinch, wheel or <code>opts.look</code>), or null before load. <code>setCamera("follow")</code> with nothing selected selects the first robot shown and fires <code>onSelect</code> for it; <code>setCamera()</code> never fires <code>onCamera</code></td></tr>
         <tr><td class="code">setLabels(on) getLabels()</td><td>team labels above the robots; does not fire <code>onLabels</code></td></tr>
         <tr><td class="code">select(slot | null) getSelected()</td><td>the selected robot; does not call <code>onSelect</code></td></tr>
+        <tr><td class="code">debugDraw()</td><td><code>{ pictures, inView, ballsTo }</code>: pictures drawn so far, whether the replay is in view, and the time up to which there are balls; for tests only</td></tr>
         <tr><td class="code">debugInput()</td><td>pointer and gesture state, touch-action, camera angles, lens angle and aspect; for tests only</td></tr>
         <tr><td class="code">debugNames()</td><td>for each slot <code>{ state, text, bumper }</code> as the label and the bumper are drawn now: state "C", "P", "U", or null on a match without name states; a slot with no robot shown gives nulls; for tests only</td></tr>
         <tr><td class="code">debugSeen()</td><td>for each slot <code>{ notSeen, forS, x, y }</code> as drawn at the last frame: whether the robot is not seen, the seconds since it was last detected (0 when seen), and where its model stands; a slot with no robot shown gives nulls; for tests only</td></tr>
@@ -892,7 +895,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
 
   <h3>Embed test</h3>
   <p><code>embed-test/index.html</code> is a deliberately hostile host page. It has global rules on every element, button and select, a rule aimed at the replay's own class, a fixed-size container in a tall scrolling page, and transport controls outside the replay. It offers 345 x 194, 690 x 388 (the same shape at twice the size), 345 x 280, 375 x 280, 320 x 200, 390 x 844, 844 x 390, 900 x 500 and 1280 x 720 stages, besides phone and wide ones. A match menu offers qm27 as site files or the compact file, a match that had no tracks in an early export, the largest frames.json and a match from a further event (2026onnob qm34). The URL takes <code>t=</code> (start time), <code>cam=</code> (a camera id) and <code>run=sight</code>, which runs only the driver-station checks. In its site mode, with the team chips, camera menu and labels button shown only in full screen, a page-side camera select and labels checkbox are kept in step through <code>onCamera</code> and <code>onLabels</code>, and a fake player seeks the replay every frame under the host clock and logs the requests it receives. It also exercises mount and destroy cycles, two instances at once and a forced fallback full screen. Ten mount and destroy cycles, three times over, showed no WebGL context warnings and no heap growth.</p>
-  <p>Its self-test runs 89 checks on today's site files, none failing (88 where the test match's files do not say where a robot was seen in an alliance camera). They cover:</p>
+  <p>Its self-test runs 99 checks on today's site files, none failing (98 where the test match's files do not say where a robot was seen in an alliance camera). They cover:</p>
   <ul class="small">
     <li>the computed touch-action in every mode, and synthetic touch pointer events, including cancels mid-gesture;</li>
     <li>that handle calls echo no callbacks, the host-clock requests, the scrub settling and the cost of <code>seek()</code>;</li>
@@ -902,6 +905,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
     <li>a team that did not play, from a copy of the test match made in memory with one slot marked: the status, the DNP chip, that selecting the slot from the host, by its number key or by its chip selects nothing, the camera-menu label and the About text; and an unmarked match reporting no such slot;</li>
     <li>name states, on 2026oncmp2 qm75 at a frame found in its own files, where all three states show and each has been steady for a second either side: <code>status.names</code>, the unknown robot labelled with its slot on its label and its bumper, the probable and confirmed robots labelled with their team numbers, and the card header following the label; and a match without name states drawn as before;</li>
     <li>robots not seen, on 2026oncmp2 qm96: R3 not seen at frame 545 for over 1 s and drawn at the same spot at 545, 575 and its last seen frame (479), R1 seen there, B3 in a 10-frame gap read as estimated, the card's "not seen 2.2 s" and dash, and the one-line card's speed place;</li>
+    <li>the balls and the drawing: that <code>mount()</code> does not wait for the balls, that they come by themselves (also while paused, also without a worker), that nothing is drawn while nothing changes or the replay is out of view, and that each control brings a new picture;</li>
     <li>the driver-station views: the sight check above at five box shapes from all six stations, the wide lens on a station view, the same lens with no jump after a drag, the lens following a change of box shape, and the usual lens back on another preset or Follow.</li>
   </ul>
   <p> The touch checks use synthetic events, not real fingers.</p>
@@ -929,13 +933,14 @@ player.on("pause", () =&gt; replay.pause());</pre>
         <tr><td>Balls accounted for, lowest / highest / at the end</td><td class="num">504 / 504 / 504, in qm27 and 30 other matches</td><td><span class="tag s">simulated</span></td></tr>
         <tr><td>Wall clamps</td><td class="num">15 in qm27; 357 over 30 other matches</td><td><span class="tag s">simulated</span></td></tr>
         <tr><td>Scrub check: state reached by playing vs by jumping (browser)</td><td class="num">240 comparisons, 0 mismatches</td><td>test</td></tr>
-        <tr><td>Simulation at load (browser, development Mac)</td><td class="num">about 1.2 s on a first mount, 0.55 s once warm</td><td>timing</td></tr>
+        <tr><td>Simulation in the worker (browser, development Mac)</td><td class="num">about 0.9 to 1.5 s</td><td>timing</td></tr>
+        <tr><td>Field shown / first balls shown, from when code and data have arrived (same Mac, phone size, first visit, from the start of the match)</td><td class="num">0.2 s / 0.3 s; 0.9 s / 1.1 s with the page slowed 6 times</td><td>timing</td></tr>
         <tr><td>Work per rendered frame (browser)</td><td class="num">about 1 ms</td><td>timing</td></tr>
         <tr><td>Ball keyframe memory</td><td class="num">5.1 to 5.3 MB</td><td>timing</td></tr>
         <tr><td>Site files converted in the browser, first mount</td><td class="num">27 to 36 ms (2 to 3 ms once warm)</td><td>timing</td></tr>
         <tr><td>Browser conversion vs build_data.py output</td><td class="num">same values for 727 of 727 matches, and for 31 of 31 on today's data</td><td>test</td></tr>
         <tr><td>Mount and destroy cycles (browser)</td><td class="num">10 cycles x 3: no WebGL context warnings, no heap growth</td><td>test</td></tr>
-        <tr><td>Embed self-test (browser, synthetic input)</td><td class="num">89 checks (88 without alliance-camera data), 0 failing</td><td>test</td></tr>
+        <tr><td>Embed self-test (browser, synthetic input)</td><td class="num">99 checks (98 without alliance-camera data), 0 failing</td><td>test</td></tr>
         <tr><td>Driver-station sight check (browser): far-corner boxes partly in frame and not fully hidden</td><td class="num">6 stations x 5 box shapes, 0 failing</td><td>test</td></tr>
         <tr><td>Host-clock seek() cost (Chrome, 200,000 calls)</td><td class="num">about 0.02 µs per call</td><td>timing</td></tr>
       </tbody>
@@ -979,7 +984,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
 </section>
 
 <footer>
-  <p>Written from the replay's source files: <code>build_data.py</code>, <code>js/replay.js</code>, <code>js/replay-css.js</code>, <code>js/sitedata.js</code>, <code>js/sim.js</code>, <code>js/physics.js</code>, <code>js/field.js</code>, <code>js/look.js</code>, <code>js/robots.js</code>, <code>js/teamlooks.js</code>, <code>js/people.js</code>, <code>js/controls.js</code>, <code>js/main.js</code>, <code>js/three.js</code>, <code>index.html</code>, <code>embed-test/index.html</code>, and the built data for qm27. December 2026.</p>
+  <p>Written from the replay's source files: <code>build_data.py</code>, <code>js/replay.js</code>, <code>js/replay-css.js</code>, <code>js/sitedata.js</code>, <code>js/sim.js</code>, <code>js/sim-worker.js</code>, <code>js/physics.js</code>, <code>js/field.js</code>, <code>js/look.js</code>, <code>js/robots.js</code>, <code>js/teamlooks.js</code>, <code>js/people.js</code>, <code>js/controls.js</code>, <code>js/main.js</code>, <code>js/three.js</code>, <code>index.html</code>, <code>embed-test/index.html</code>, and the built data for qm27. December 2026.</p>
   <p>Team numbers in qm27 were read from the bumpers by the software and not checked by hand.</p>
 </footer>
 

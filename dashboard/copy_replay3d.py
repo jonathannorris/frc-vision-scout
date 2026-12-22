@@ -1,6 +1,6 @@
 """Copy the 3D match replay's modules into the dashboard: experiments/replay3d/js/ -> dashboard/js/replay3d/.
 
-    python3 dashboard/copy_replay3d.py            # copy the twelve files, print what changed
+    python3 dashboard/copy_replay3d.py            # copy the thirteen files, print what changed
     python3 dashboard/copy_replay3d.py --dry-run  # print what would change, copy nothing
 
 The replay is developed in experiments/replay3d/ (another piece of work; this script never writes there). The match
@@ -8,12 +8,12 @@ page imports dashboard/js/replay3d/replay.js only when the 3D field view is show
 byte-for-byte: never edit them by hand, re-run this script after the replay changes.
 
 Checks before anything is copied (any failure: nothing is copied, exit status 1):
-  - every one of the twelve source files exists;
+  - every one of the thirteen source files exists;
   - every outside address the files import (today only js/three.js: one pinned three.js file on cdn.jsdelivr.net)
     is allowed by script-src in dashboard/server.py's Content-Security-Policy, so a new library version cannot be
     copied in without the policy being changed first.
 Each file is written to a temporary name and renamed over the old copy. Files in dashboard/js/replay3d/ that are not
-among the twelve are left alone and listed. Standard library only.
+among the thirteen are left alone and listed. Standard library only.
 """
 from __future__ import annotations
 
@@ -28,8 +28,8 @@ HERE = Path(__file__).resolve().parent            # dashboard/
 ROOT = HERE.parent
 SRC = ROOT / "experiments" / "replay3d" / "js"
 DST = HERE / "js" / "replay3d"
-FILES = ["replay.js", "replay-css.js", "sitedata.js", "sim.js", "physics.js", "field.js", "look.js", "robots.js",
-         "teamlooks.js", "people.js", "controls.js", "three.js"]
+FILES = ["replay.js", "replay-css.js", "sitedata.js", "sim.js", "sim-worker.js", "physics.js", "field.js", "look.js",
+         "robots.js", "teamlooks.js", "people.js", "controls.js", "three.js"]
 # import / export ... from "<url>" and import("<url>") with an absolute http(s) address
 URL_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*)["'](https?://[^"']+)["']""")
 
@@ -104,7 +104,7 @@ def main(argv=None) -> int:
     extra = sorted(p.name for p in DST.iterdir() if p.is_file() and p.name not in FILES and not p.name.startswith(".")) \
         if DST.is_dir() else []
     if extra:
-        print(f"  left alone (not among the twelve): {', '.join(extra)}")
+        print(f"  left alone (not among the thirteen): {', '.join(extra)}")
     total = sum(len(b) for b in data.values())
     verb = "would change" if a.dry_run else "changed"
     print(f"copy_replay3d: {len(FILES)} files, {total / 1024:.0f} kB, {changed} {verb} -> {DST}")

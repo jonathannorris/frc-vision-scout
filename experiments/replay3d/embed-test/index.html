@@ -11,7 +11,8 @@
      in full screen (a page-side camera menu and labels checkbox above the stage, kept in step by onCamera / onLabels), keyboard
      none, a fake video player that calls seek() every animation frame and answers the replay's requests.
      Query: size= (phone | s375 | s345 | s345w | s690w | s320 | p390 | l844 | s900 | wide | hd), match=, t= (start time, s), site=1, hostui=1,
-     fsfb=1, auto=0, touch=, cam= (a camera id), dir= (a folder of per-match site files, used for the matches found in it), run=cycles|two|selftest|sight|notseen (sight: the driver-station views only; notseen: the not-seen checks only) -->
+     fsfb=1, auto=0, touch=, cam= (a camera id), dir= (a folder of per-match site files, used for the matches found in it), run=cycles|two|selftest|sight|notseen|drawing (sight: the driver-station views only; notseen: the not-seen checks only;
+     drawing: only when the balls come and when a picture is drawn) -->
 <style>
   :root { font-size: 19px; color: #222; }
   html { background: #f3ead6; }
@@ -188,7 +189,9 @@ async function doMount(el = $("stage"), extra) {
   const h = await mount(el, options(extra));
   $("out").dataset.status = JSON.stringify(h.status);
   render();
-  log(`mounted ${h.status.matchId} in ${(performance.now() - t0).toFixed(0)} ms (convert ${h.status.convertMs ?? "-"} ms, simulate ${h.status.simulateMs} ms), ${mem()}; status ${JSON.stringify(h.status)}`);
+  log(`mounted ${h.status.matchId} in ${(performance.now() - t0).toFixed(0)} ms (convert ${h.status.convertMs ?? "-"} ms), ${mem()}; status ${JSON.stringify(h.status)}`);
+  // mount() does not wait for the balls
+  h.ballsReady.then((b) => { if (h.destroyed) return; $("out").dataset.status = JSON.stringify(h.status); render(); log(`balls ${b} after ${(performance.now() - t0).toFixed(0)} ms (simulate ${h.status.simulateMs} ms)`); });
   if (site()) { h.setRate(player.rate); if (player.playing) h.play(); }
   if (el === $("stage")) pageControls(h);
   return h;
@@ -243,6 +246,8 @@ $("two").onclick = async () => {
 };
 
 // ------------------------------------------------------------------ self-test
+// The stage is scrolled into view first: out of view the replay draws nothing, and debugNames() / debugSeen() tell what the
+// last picture showed.
 // Synthetic touch PointerEvents on the replay's view (inside its open shadow root): the browser preview cannot make
 // real touches. Also: computed touch-action per mode, no echo of handle calls, host-clock requests, seek cost.
 let fails = 0;
@@ -334,6 +339,7 @@ async function selftest() {
   fails = 0;
   const keep = { site: $("siteMode").checked, touch: $("touch").value, fsfb: $("fsfb").checked, title: document.title };
   log("---- self-test");
+  $("stage").scrollIntoView({ block: "center" });
   const remount = async (extra) => { doDestroy(); replay = await doMount($("stage"), extra); await sleep(300); return replay; };
   // touch: embedded, auto
   $("siteMode").checked = true; $("touch").value = ""; $("fsfb").checked = true;
@@ -538,6 +544,7 @@ async function selftest() {
   await dnpSuite();
   await namesSuite();
   await notSeenSuite();
+  await drawingSuite();
   h = await remount();
   check("a match with no did-not-play slot: status.absent is an empty array", Array.isArray(h.status.absent) && h.status.absent.length === 0, JSON.stringify(h.status.absent));
   // per-frame seek cost
@@ -786,6 +793,80 @@ async function notSeenSuite() {
   h.select(null);
   player.t = keepT; player.playing = keepPlaying;
 }
+// When the balls come and when a picture is drawn: mount() does not wait for the balls, they come by themselves (also
+// while paused, also without the worker); a new picture is drawn only when something in it has changed, none out of view.
+async function drawingSuite() {
+  const keepSite = $("siteMode").checked, stage = $("stage");
+  $("siteMode").checked = false;                                  // its own clock, all of its own controls
+  $("fsfb").checked = true;
+  const fresh = async (extra) => { doDestroy(); return (replay = await doMount(stage, { time: 100, ...extra })); };
+  // pictures drawn while fn runs and in the ms after it
+  const drawnBy = async (h, fn, ms = 250) => { const a = h.debugDraw().pictures; await fn(); await sleep(ms); return h.debugDraw().pictures - a; };
+  const still = async (h) => { for (let i = 0, a = -1; i < 60; i++) { const b = h.debugDraw().pictures; if (b === a) return; a = b; await sleep(150); } };
+  let h = await fresh();
+  const s0 = [h.status.balls, h.status.simulateMs, h.debugDraw().ballsTo];
+  check("balls: mount() does not wait for them", s0[0] === "pending" && s0[1] === null && s0[2] === -Infinity, JSON.stringify(s0));
+  const end = await h.ballsReady;
+  check("balls: ballsReady resolves with \"done\", for the whole match", end === "done" && h.status.balls === "done" && h.status.simulateMs > 0 && h.debugDraw().ballsTo === Infinity, `status.balls ${h.status.balls}, simulateMs ${h.status.simulateMs}`);
+  check("balls: the About panel's figures are there then", /launches pulled in a floor ball/.test(shadowOf(h).querySelector(".aboutStats").textContent));
+  // paused: nothing is drawn, until something changes
+  await still(h);
+  const idle = await drawnBy(h, () => {}, 800);
+  check("paused: no picture is drawn while nothing changes", idle === 0, `${idle} in 0.8 s`);
+  const R = shadowOf(h), view = R.querySelector(".view"), vr = view.getBoundingClientRect(), cx = vr.left + vr.width / 2, cy = vr.top + vr.height / 2;
+  const acts = {
+    "seek": () => h.seek(60),
+    "select": () => h.select("R2"),
+    "labels off": () => h.setLabels(false),
+    "camera preset": () => h.setCamera("top"),
+    "drag": () => { touch(view, "pointerdown", 50, cx, cy, "mouse"); touch(view, "pointermove", 50, cx + 20, cy + 5, "mouse"); touch(view, "pointerup", 50, cx + 20, cy + 5, "mouse"); },
+    "wheel": () => view.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, ctrlKey: true, bubbles: true, cancelable: true, composed: true })),
+    "arrow key": () => stage.querySelector(".r3d-host").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, composed: true })),
+    "size": () => { stage.style.width = "500px"; },
+    "full screen": () => h.enterFullscreen(),
+    "leaving full screen": () => h.exitFullscreen(),
+  };
+  const none = [], counts = [];
+  for (const [name, fn] of Object.entries(acts)) {
+    await still(h);
+    const n = await drawnBy(h, fn);
+    counts.push(`${name} ${n}`);
+    if (!n) none.push(name);
+  }
+  check("paused: everything that changes the view draws a new picture", none.length === 0, counts.join(", "));
+  stage.style.width = "";
+  // out of view: nothing is drawn, its own clock and onTime go on; back in view it draws at once, also while paused
+  await still(h);
+  h.play(); await sleep(300);
+  window.scrollTo(0, document.documentElement.scrollHeight); await sleep(300);
+  const t0 = h.getTime(), away = await drawnBy(h, () => { C.onTime = 0; }, 600), dt = h.getTime() - t0;
+  check("out of view: no picture is drawn, its own clock and onTime go on", away === 0 && !h.debugDraw().inView && dt > 0.3 && C.onTime >= 3, `${away} pictures, ${dt.toFixed(2)} s on, onTime ${C.onTime} times`);
+  h.pause(); await sleep(100);
+  const back = await drawnBy(h, () => stage.scrollIntoView({ block: "center" }), 300);
+  check("back in view while paused: a new picture", back > 0 && h.debugDraw().inView, `${back}`);
+  // paused at a time the simulation has not reached yet: the balls come by themselves
+  h = await fresh({ time: 0 });
+  h.seek(h.range.end - 5);
+  await frames(4);
+  const early = h.debugDraw();
+  await h.ballsReady; await frames(3);
+  const late = h.debugDraw();
+  check("paused where the simulation has not been yet: a new picture when the balls come", early.ballsTo < h.range.end - 5 && late.ballsTo === Infinity && late.pictures > early.pictures, `balls to ${early.ballsTo.toFixed(1)} s, then ${late.ballsTo}; pictures ${early.pictures}, then ${late.pictures}`);
+  // destroyed before the balls have come
+  h = await fresh(); const waiting = h.ballsReady;
+  doDestroy();
+  const cut = await waiting;
+  check("destroyed before the balls have come: ballsReady still resolves, with what there was", cut === "pending" || cut === "partial", cut);
+  // no worker: simulated on the page
+  const W = window.Worker;
+  try {
+    window.Worker = function () { throw new Error("no workers (self-test)"); };
+    h = await fresh();
+    const at = h.status.balls, b = await h.ballsReady;
+    check("without a worker: the balls come all the same, after mount()", at === "pending" && b === "done" && h.status.simulateMs > 0, `${at}, then ${b} (simulate ${h.status.simulateMs} ms)`);
+  } finally { window.Worker = W; }
+  $("siteMode").checked = keepSite;
+}
 // The driver-station views (ds_R1..ds_B3): their own wide lens, and the test of the brief. A robot-sized box (0.9 m
 // square, 0.5 m tall) in each of the two corners of the station's own alliance zone farthest from its wall (at the
 // zone's field-side line, 0.05 m in from the line and the guardrail), at five box shapes: each box at least partly
@@ -850,7 +931,8 @@ if (q.get("auto") !== "0") replay = await doMount();
 if (q.get("run") === "cycles") $("cycles").click();
 if (q.get("run") === "two") $("two").click();
 if (q.get("run") === "selftest") selftest();
-if (q.get("run") === "notseen") { fails = 0; $("siteMode").checked = true; $("touch").value = ""; $("fsfb").checked = true; log("---- not seen / alliance camera"); await notSeenSuite(); log(`---- done: ${fails} failed`); }
+if (q.get("run") === "notseen") { fails = 0; $("siteMode").checked = true; $("touch").value = ""; $("fsfb").checked = true; $("stage").scrollIntoView({ block: "center" }); log("---- not seen / alliance camera"); await notSeenSuite(); log(`---- done: ${fails} failed`); }
+if (q.get("run") === "drawing") { fails = 0; $("stage").scrollIntoView({ block: "center" }); log("---- balls and pictures"); await drawingSuite(); log(`---- done: ${fails} failed`); }
 if (q.get("run") === "sight") { fails = 0; log("---- driver-station views"); await stationSuite(replay); log(`---- done: ${fails} failed`); }
 </script>
 </body>
