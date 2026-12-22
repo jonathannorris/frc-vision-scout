@@ -13,7 +13,8 @@ their launches (one hit rate per alliance: a rate per robot, fitted on the bar, 
 no launch before them stay unattributed, and robots + human player + unattributed = the bar. One rule is new: a robot is
 never given more balls than the high of its launch count (caps()); what is left goes to the others who launched, or stays
 unattributed.
-The stage also writes launches per robot (robot_launches()), shots and passes, with a low and a high, for the whole match and
+The counter's passes are used nowhere: they are far too few on real video.
+The stage also writes launches per robot at the own hub (robot_launches()), with a low and a high, for the whole match and
 every period. They go to fuel_report.json "robot_launches" and from there to the export's meta.json tables.robot_launches.
 Experiment 103 (docs/pipeline.md, "Fuel from the alliance views").
 """
@@ -28,8 +29,6 @@ from .config import out_dir
 
 ENV = "FRC_FUEL_FROM_VIEWS"
 METHOD = "alliance_views_v1"      # fuel_report.json / meta.json: how the robots' launches were counted
-SAME_PASS = 3                     # frames: a pass both cameras saw
-PASS_LOW, PASS_HIGH = (4.0, 0.30), (5.0, 0.60)   # range of a robot's passes: count -/+ (balls, share); experiment 103
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
 ALLIANCES = ("red", "blue")
 
@@ -122,39 +121,21 @@ def caps(views: dict) -> dict:
     return {s: shots_of(views, s, -10 ** 9, 10 ** 9)[2] for s in SLOTS if _al(s) in views["alliances"]}
 
 
-def _passes(view: list, field: list) -> int:
-    """Passes seen by either camera; one seen by both (within SAME_PASS frames) counts once."""
-    free, n = list(view), len(view)
-    for f in field:
-        near = [x for x in free if abs(x - f) <= SAME_PASS]
-        if near:
-            free.remove(min(near, key=lambda x: abs(x - f)))
-        else:
-            n += 1
-    return n
-
-
-def robot_launches(views: dict, launches: pd.DataFrame, periods: list, teams: dict) -> list[dict]:
-    """One row per robot and period (auto, shift1.., teleop, total): shots and passes with low and high. Robots of an
-    alliance without a usable view have a source of "none" and no numbers."""
+def robot_launches(views: dict, periods: list, teams: dict) -> list[dict]:
+    """One row per robot and period (auto, shift1.., teleop, total): launches at the own hub (shots) with a low and a high.
+    Robots of an alliance without a usable view have the source "none" and no numbers. passes, passes_low and passes_high
+    are always None for now: a launch from outside the own side is mostly seen by the field camera only, and on real
+    video the counter found 3 to 32 passes where 119 to 219 were thrown (experiment 94). Passes stay with the field
+    camera's detection (launches.csv) until a later version."""
     per = [(n, a, b) for n, a, b in periods if n != "post"]
     end = per[-1][2]
     per += [("teleop", per[0][2], end), ("total", per[0][1], end)]
-    e = views["events"]
     rows = []
     for s in SLOTS:
-        al = _al(s)
-        seen = al in views["alliances"]
+        seen = _al(s) in views["alliances"]
         for n, a, b in per:
-            r = dict(slot=s, team=teams.get(s), alliance=al, period=n, source="alliance_view" if seen else "none",
-                     shots=None, shots_low=None, shots_high=None, passes=None, passes_low=None, passes_high=None)
-            if seen:
-                r["shots"], r["shots_low"], r["shots_high"] = shots_of(views, s, a, b)
-                v = e[(e.slot == s) & (e.target == "pass") & (e.launch_frame >= a) & (e.launch_frame < b)].launch_frame
-                f = launches[(launches.slot == s) & (launches.target == "pass") & (launches.launch_frame >= a) &
-                             (launches.launch_frame < b)].launch_frame
-                k = _passes([int(x) for x in v], [int(x) for x in f])
-                r.update(passes=k, passes_low=int(max(0, np.floor(k - PASS_LOW[0] - PASS_LOW[1] * k))),
-                         passes_high=int(np.ceil(k + PASS_HIGH[0] + PASS_HIGH[1] * k)))
-            rows.append(r)
+            k, lo, hi = shots_of(views, s, a, b) if seen else (None, None, None)
+            rows.append(dict(slot=s, team=teams.get(s), alliance=_al(s), period=n,
+                             source="alliance_view" if seen else "none", shots=k, shots_low=lo, shots_high=hi,
+                             passes=None, passes_low=None, passes_high=None))
     return rows

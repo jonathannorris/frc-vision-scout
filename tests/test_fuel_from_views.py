@@ -105,7 +105,7 @@ def test_an_alliance_without_a_usable_view_keeps_the_field_cameras_launches(matc
     inp, _, rf, _ = split(m)
     assert rf.loc[("R1", "total")].launch_source == "field_camera" and rf.loc[("R1", "total")].hub_launches_detected == 8
     assert rf.loc[("B1", "total")].launch_source == "alliance_view"
-    rows = pd.DataFrame(FV.robot_launches(inp.extra["views"], inp.all_launches, inp.periods, inp.teams))
+    rows = pd.DataFrame(FV.robot_launches(inp.extra["views"], inp.periods, inp.teams))
     red = rows[rows.alliance == "red"]
     assert (red.source == "none").all() and red.shots.isna().all()
 
@@ -140,15 +140,26 @@ def test_launches_per_robot_by_period_with_ranges(match, monkeypatch):
     monkeypatch.setenv(FV.ENV, "1")
     views()
     inp = fuel.load_inputs(m)
-    d = pd.DataFrame(FV.robot_launches(inp.extra["views"], inp.all_launches, inp.periods, inp.teams)
+    d = pd.DataFrame(FV.robot_launches(inp.extra["views"], inp.periods, inp.teams)
                      ).set_index(["slot", "period"])
     assert set(d.index.get_level_values(1)) == {"auto", "shift1", "teleop", "total"}
     r = d.loc["R1"]
     assert r.shots["auto"] + r.shots["teleop"] == r.shots["total"] == 40
     assert (d.shots_low <= d.shots).all() and (d.shots <= d.shots_high).all()
-    assert (d.passes_low <= d.passes).all() and (d.passes <= d.passes_high).all()
-    assert d.loc[("R3", "total")].passes == 3        # 500 and 501 are one pass, 560 and 620 one each
+    assert d[["passes", "passes_low", "passes_high"]].isna().all().all()     # never published from this counter
     assert d.loc[("B2", "total")].shots == 0
+
+
+def test_the_counters_passes_change_nothing(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views()
+    _, _, a, _ = split(m)
+    p = cfg.out_dir(m) / VL.EVENTS_FILE
+    d = pd.read_csv(p)
+    d[d.target != "pass"].to_csv(p, index=False)
+    _, _, b, _ = split(m)
+    pd.testing.assert_frame_equal(a, b)
 
 
 def test_a_doubtful_robots_launches_are_withheld():
