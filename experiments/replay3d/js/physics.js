@@ -76,7 +76,7 @@ function colliders(geo, R) {
 export function createFloor(geo, { R, robotHalf, fps }) {
   const C = colliders(geo, R);
   const { boxes, hubs, L, W } = C;
-  const SUB = PHYS.SUB, dt = 1 / (fps * SUB), G = 9.81;
+  const SUB = PHYS.SUB, dtFull = 1 / (fps * SUB), G = 9.81;
   const CELL = 0.2, GX = Math.ceil((L + 4) / CELL), GY = Math.ceil((W + 4) / CELL);
   const grid = new Array(GX * GY);
   const cellOf = (x, y) => clamp(Math.floor((x + 2) / CELL), 0, GX - 1) + GX * clamp(Math.floor((y + 2) / CELL), 0, GY - 1);
@@ -100,8 +100,9 @@ export function createFloor(geo, { R, robotHalf, fps }) {
     if (b.kf[n - 4] < curF) kf(b, curF);
   };
 
+  // f may lie inside a frame (a flight ends when it ends): the first step then covers only the rest of that frame
   function spawn(f, x, y, z, vx = 0, vy = 0, vz = 0, extra = {}) {
-    const b = { id: id++, t0: f, t1: Infinity, x, y, z: z ?? R + gz(x, y), vx, vy, vz, awake: false, cell: -1, kf: [], end: 0, by: -1, bounces: 0, ...extra };
+    const b = { id: id++, t0: f, t1: Infinity, x, y, z: z ?? R + gz(x, y), vx, vy, vz, awake: false, cell: -1, kf: [], end: 0, by: -1, bounces: 0, part: Math.floor(f) + 1 - f, ...extra };
     lives.push(b);
     place(b);
     kf(b, f);
@@ -125,7 +126,8 @@ export function createFloor(geo, { R, robotHalf, fps }) {
         if (gx < 0 || gy < 0 || gx >= GX || gy >= GY) continue;
         const cell = grid[gx + GX * gy];
         if (!cell) continue;
-        for (const b of cell) if (!onlyGround || grounded(b)) out.push(b);
+        // (a ball that comes down later in this frame is not there yet)
+        for (const b of cell) if (b.t0 <= curF + 1 && (!onlyGround || grounded(b))) out.push(b);
       }
     return out;
   }
@@ -258,6 +260,7 @@ export function createFloor(geo, { R, robotHalf, fps }) {
         r.c = Math.cos(h); r.s = Math.sin(h);
       }
       for (const b of awake) {
+        const dt = b.part * dtFull;
         b.vz -= G * dt;
         b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
         let zg = R + gz(b.x, b.y);
@@ -331,6 +334,7 @@ export function createFloor(geo, { R, robotHalf, fps }) {
     touched = new Set();
     for (const b of awake) {
       touched.add(b);
+      b.part = 1;
       const zg = R + gz(b.x, b.y);
       // flat enough that rolling resistance holds it (true everywhere except on the bump ramps)
       const sx = (gz(b.x + 0.02, b.y) - gz(b.x - 0.02, b.y)) / 0.04, sy = (gz(b.x, b.y + 0.02) - gz(b.x, b.y - 0.02)) / 0.04;
@@ -350,6 +354,146 @@ export function createFloor(geo, { R, robotHalf, fps }) {
     return { keyframes: n, bytes: n * 16 };
   }
   return { spawn, end, near, nearest, step, finish, lives, stats: st, grounded, hubs };
+}
+
+// ---------------------------------------------------------------------------------------------- through a hub
+// A ball that goes into a hub is followed the whole way (simulated, as the rest): over the rim, down the clear hexagonal
+// funnel, through its throat, down the chute onto the sloping ramp, under the driven roller, along one of four lanes and
+// over the lip on the neutral-zone side, where the floor physics above takes it on. Each hub is worked out in its own
+// frame: u toward the neutral zone, v across, z up from the carpet. field.js draws the same shapes from HUB_IN.
+// Funnel as drawn [GE-26300]; throat, chute, ramp, lid and lanes as the Blender work read them from the field CAD's part
+// boxes (experiments/synthetic/shot_sim.py). The roller's speed, the bounces and the spread on leaving are estimates.
+export const HUB_IN = {
+  H: (47 * IN) / 2, RIM_Z: 72 * IN, RIM_A: (41.93 * IN) / 2,       // body half width; the rim's height and apothem
+  THROAT_Z: 57 * IN, THROAT_A: 0.34, COLLAR_Z: 1.32,               // the throat, a short collar under it
+  CHUTE: [-0.395, 0.385], CHUTE_Z: 1.14, SIDE: 0.53,               // the chute's two walls and where they end; the sides
+  RAMP: [[-0.49, 1.182], [0.145, 0.933], [0.47, 0.778], [0.597, 0.762]],
+  LID: [0.2, 1.06], LID_SLOPE: 0.4, GAP: 0.17,                     // the plate over the passage to the exits, the passage's height
+  LANES: [-0.4, -0.135, 0.135, 0.4], ROLLER: [0.2, 0.5], ROLLER_V: 1.6,
+};
+const HUB_SUB = 8, E_FUNNEL = 0.35, E_INSIDE = 0.25, HUB_GUIDE_S = 2.5, HUB_MAX_S = 4;
+
+// enter(al, t, x, y, z, vx, vy, vz): a ball reaches the opening at time t (frames, may lie inside a frame) with that
+// position and velocity; step(f): from f to f + 1, returns the balls that have left [{ al, x, y, z, vx, vy, vz, life }]
+export function createHubs(geo, { R, fps, random }) {
+  const Q = HUB_IN, G = 9.81, lives = [], inside = { red: [], blue: [] };
+  const st = { entered: 0, guided: 0, forced: 0, most: 0, times: [] };
+  const slope = (Q.RIM_A - Q.THROAT_A) / (Q.RIM_Z - Q.THROAT_Z), cf = 1 / Math.hypot(1, slope), sf = slope * cf;
+  const faces = [0, 1, 2, 3, 4, 5].map((k) => { const a = ((30 + 60 * k) * Math.PI) / 180; return [Math.cos(a), Math.sin(a)]; });
+  const bell = () => random() + random() + random() - 1.5;         // roughly normal, sd 0.5
+  const ramp = (u) => {
+    const P = Q.RAMP;
+    let k = 0;
+    while (k < P.length - 2 && u > P[k + 1][0]) k++;
+    const g = (P[k + 1][1] - P[k][1]) / (P[k + 1][0] - P[k][0]);
+    return [P[k][1] + g * (u - P[k][0]), g];
+  };
+  function enter(al, t, x, y, z, vx, vy, vz) {
+    const [hx, hy] = geo.hub[al], sg = geo.toNeutral[al];
+    const life = { id: 1e6 + lives.length, t0: t, t1: Infinity, kf: [t, x, y, z], end: 5, by: -1, hub: al };
+    lives.push(life);
+    st.entered++;
+    inside[al].push({ life, u: sg * (x - hx), v: y - hy, z, vu: sg * vx, vv: vy, vz, part: Math.floor(t) + 1 - t,
+      roll: Q.ROLLER_V * (1 + 0.3 * bell()), out: Math.tan(0.6 * bell()), lane: null });
+    return life;
+  }
+  // bounce off a surface with unit normal (nu, nv, nz): e of the closing speed comes back; a real knock also costs some
+  // of the sideways speed, a rolling contact does not
+  function bounce(b, nu, nv, nz, e) {
+    const c = b.vu * nu + b.vv * nv + b.vz * nz;
+    if (c >= 0) return;
+    const k = c < -0.4 ? e : 0, f = c < -0.4 ? 0.93 : 1;
+    const tu = (b.vu - c * nu) * f, tv = (b.vv - c * nv) * f, tz = (b.vz - c * nz) * f;
+    b.vu = tu - k * c * nu; b.vv = tv - k * c * nv; b.vz = tz - k * c * nz;
+  }
+  function walls(b, dt) {
+    if (b.z > Q.THROAT_Z) {
+      // the funnel's six panels; above the rim they are taken as going straight up, so that no counted ball hops out
+      const over = b.z > Q.RIM_Z, a = over ? Q.RIM_A : Q.THROAT_A + (b.z - Q.THROAT_Z) * slope;
+      for (const [mu, mv] of faces) {
+        const gap = a - (b.u * mu + b.v * mv), d = over ? gap : gap * cf;
+        if (d >= R) continue;
+        const nu = over ? -mu : -mu * cf, nv = over ? -mv : -mv * cf, nz = over ? 0 : sf;
+        b.u += nu * (R - d); b.v += nv * (R - d); b.z += nz * (R - d);
+        bounce(b, nu, nv, nz, over ? 0.15 : E_FUNNEL);
+      }
+      return;
+    }
+    if (b.z > Q.COLLAR_Z) for (const [mu, mv] of faces) {
+      const d = Q.THROAT_A - (b.u * mu + b.v * mv);
+      if (d < R) { b.u -= mu * (R - d); b.v -= mv * (R - d); bounce(b, -mu, -mv, 0, E_INSIDE); }
+    }
+    // the chute's walls, the back of the ramp and the sides
+    const lo = (b.z > Q.CHUTE_Z ? Q.CHUTE[0] : Q.RAMP[0][0]) + R, hi = Q.CHUTE[1] - R;
+    if (b.u < lo) { b.u = lo; bounce(b, 1, 0, 0, E_INSIDE); }
+    if (b.z > Q.CHUTE_Z && b.u > hi) { b.u = hi; bounce(b, -1, 0, 0, E_INSIDE); }
+    if (Math.abs(b.v) > Q.SIDE - R) { const s = Math.sign(b.v); b.v = s * (Q.SIDE - R); bounce(b, 0, -s, 0, E_INSIDE); }
+    if (b.u > Q.RAMP[3][0]) return;                                // past the lip: free
+    const [zr, gr] = ramp(b.u), under = b.u > Q.LID[0] && b.z - R < zr + Q.GAP - 0.02;
+    const onLid = b.u > Q.LID[0] && !under;
+    const zs = onLid ? Q.LID[1] + Q.LID_SLOPE * (b.u - Q.LID[0]) : zr, g = onLid ? Q.LID_SLOPE : gr, k = 1 / Math.hypot(1, g);
+    const d = (b.z - zs) * k;
+    if (d < R) { b.u -= g * k * (R - d); b.z += k * (R - d); bounce(b, -g * k, 0, k, E_INSIDE); }
+    if (under) {
+      const top = zr + Q.GAP - R;
+      if (b.z > top) { b.z = top; if (b.vz > 0) b.vz = 0; }
+      if (b.u > Q.ROLLER[0] && b.u < Q.ROLLER[1]) b.vu += (b.roll - b.vu) * Math.min(1, 12 * dt);
+      // into the nearest lane; past the lanes' dividers the ball keeps a little sideways speed of its own
+      if (b.lane === null) b.lane = Q.LANES.reduce((p, c) => (Math.abs(c - b.v) < Math.abs(p - b.v) ? c : p));
+      if (b.u < 0.55) b.vv += (-60 * (b.v - b.lane) - 12 * b.vv) * dt;
+      else b.vv += (b.roll * b.out - b.vv) * Math.min(1, 25 * dt);
+    }
+  }
+  function step(f) {
+    const left = [];
+    for (const al of ["red", "blue"]) {
+      const S = inside[al];
+      if (!S.length) continue;
+      st.most = Math.max(st.most, S.length);
+      for (let q = 0; q < HUB_SUB; q++) {
+        for (const b of S) {
+          const dt = b.part / (fps * HUB_SUB);
+          b.vz -= G * dt;
+          b.u += b.vu * dt; b.v += b.vv * dt; b.z += b.vz * dt;
+          if (b.guide && b.z < Q.CHUTE_Z) { b.vu += (b.roll - b.vu) * Math.min(1, 12 * dt); }
+          walls(b, dt);
+        }
+        // ball on ball: pushed apart (at most 1 cm a step, so nothing jumps), equal-mass bounce
+        for (let i = 1; i < S.length; i++) for (let j = 0; j < i; j++) {
+          const a = S[i], b = S[j];
+          if (a.guide || b.guide) continue;
+          let du = b.u - a.u, dv = b.v - a.v, dz = b.z - a.z;
+          const d2 = du * du + dv * dv + dz * dz;
+          if (d2 >= 4 * R * R) continue;
+          const d = Math.sqrt(d2) || 1e-6, m = Math.min(0.01, (2 * R - d) / 2);
+          du /= d; dv /= d; dz /= d;
+          a.u -= du * m; a.v -= dv * m; a.z -= dz * m; b.u += du * m; b.v += dv * m; b.z += dz * m;
+          const rel = (a.vu - b.vu) * du + (a.vv - b.vv) * dv + (a.vz - b.vz) * dz;
+          if (rel > 0) { const p = 0.7 * rel; a.vu -= p * du; a.vv -= p * dv; a.vz -= p * dz; b.vu += p * du; b.vv += p * dv; b.vz += p * dz; }
+          walls(a, 0); walls(b, 0);
+        }
+      }
+      const [hx, hy] = geo.hub[al], sg = geo.toNeutral[al];
+      for (let i = 0; i < S.length;) {
+        const b = S[i], L = b.life, age = (f + 1 - L.t0) / fps;
+        b.part = 1;
+        // the safety net: a ball held up too long is driven down the ramp past the others, and in the end put outside
+        if (age > HUB_GUIDE_S && !b.guide) { b.guide = true; st.guided++; }
+        if (age > HUB_MAX_S) { b.u = Q.H + R + 0.01; b.v = b.lane ?? Q.LANES[1]; b.z = Q.RAMP[3][1] + R; b.vu = b.roll; b.vv = b.vz = 0; st.forced++; }
+        const x = hx + sg * b.u, y = hy + b.v;
+        L.kf.push(f + 1, x, y, b.z);
+        if (b.u > Q.H + R + 0.002) {
+          L.t1 = f + 1;
+          st.times.push(age);
+          left.push({ al, x, y, z: b.z, vx: sg * b.vu, vy: b.vv, vz: b.vz, life: L });
+          S.splice(i, 1);
+        } else i++;
+      }
+    }
+    return left;
+  }
+  const finish = () => { let n = 0; for (const b of lives) { b.kf = Float32Array.from(b.kf); n += b.kf.length / 4; } return n; };
+  return { enter, step, finish, lives, stats: st };
 }
 
 // position of a floor ball at fractional frame tt (between its keyframes; held after the last one)

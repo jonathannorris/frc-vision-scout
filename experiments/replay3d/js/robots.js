@@ -4,8 +4,8 @@
 // fires forward, a hopper of clear sheet, net or black sheet over the front half showing the carried fuel, and an intake
 // over the front bumper. Which parts, and their colours, come from the project's own short description of each team's
 // robot (teamlooks.js, 67 teams): a resemblance to the team's kind of robot, not an exact model. Any other team gets a
-// robot drawn from the same parts, always the same one for its number. While a robot's name is unknown it is drawn as
-// one plain robot, the same for every team, so that the model never says more than the label does (setName).
+// robot drawn from the same parts, always the same one for its number. The model is the scheduled team's for the whole
+// match; how sure the software is of the name at a moment shows on the label and the bumper (setName).
 // Two types (see sim.js ROBOT_TYPES): "tall", 29.5 in (under the 30 in limit, R107), and "low", 21.5 in, which fits
 // under the 22.25 in TRENCH arm [manual 5.6; FE-2026 sheet 4]; the type wins over the description's own height.
 // Cheap to draw: everything solid on a robot is one mesh with its colours (and how metallic each part is) per vertex.
@@ -15,11 +15,8 @@ import { rng, netTexture, clearMaterial, NET_CELL } from "./look.js";
 import { TEAM_LOOKS } from "./teamlooks.js";
 
 const BUMP_Z0 = 2.0 * IN, BUMP_Z1 = 7.0 * IN;
-// the three looks of a robot (setLook): seen (as drawn always), estimated (faded, on the coasted estimate) and not seen
-// (a faint ghost in a dashed outline, standing at its last seen position, see sim.js markNotSeen). Opacities of the
-// model, its label and (as a share of their own) the clear and net hopper walls
-export const LOOK = { seen: 0, est: 1, ns: 2 };
-export const FADE = { est: { body: 0.42, label: 0.6, poly: 0.43 }, ns: { body: 0.3, label: 0.62, poly: 0.29 } };
+// a ghost (a robot not seen, see sim.js markShown): the share of their own opacity its hopper walls and its label keep
+const GHOST_WALLS = 0.29, GHOST_LABEL = 0.62;
 export const HOPPERS = {
   tall: { x0: -0.12, x1: 0.40, y0: -0.32, y1: 0.32, z0: 7.5 * IN, z1: 0.66 },
   low: { x0: -0.12, x1: 0.40, y0: -0.32, y1: 0.32, z0: 7.5 * IN, z1: 0.47 },
@@ -150,9 +147,11 @@ class Parts {
   }
 }
 
+// Always drawn as a see-through material, also when fully solid: a robot that fades then never changes its place in the
+// drawing order or its shader, which would show as a step. Robots are drawn before the field's clear sheets (renderOrder).
 // the one material of everything solid on a robot: colour per vertex, and roughness and metalness from surf
 function solidMaterial(o = {}) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...o });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, ...o });
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float surf; varying float vSurf;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vSurf = surf;");
@@ -162,6 +161,22 @@ function solidMaterial(o = {}) {
   };
   m.customProgramCacheKey = () => "r3d-robot";
   return m;
+}
+
+// the shadow of a robot that fades: fewer and fewer of the shadow map's points are written (an ordered pattern, smoothed
+// by the map's own filter), so the shadow thins out instead of going out
+function shadowMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uShade: { value: 1 } },
+    vertexShader: "void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `#include <packing>
+      uniform float uShade;
+      float b2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+      void main() {
+        if (b2(gl_FragCoord.xy * 0.5) * 0.25 + b2(gl_FragCoord.xy) + 0.03 > uShade) discard;
+        gl_FragColor = packDepthToRGBA(gl_FragCoord.z);
+      }`,
+  });
 }
 
 const lin = (hex) => new THREE.Color(hex).toArray();
@@ -174,7 +189,7 @@ const unpack = (r) => {
   const [frame, trim, arm, roller, drive, drum, led] = c.map((h) => (h ? lin(`#${h}`).map((v) => 0.016 + 0.984 * v) : null));
   return { kind, spread: spread / 100, half: Math.min(0.31, Math.max(0.19, half / 100)), side, back, wall, rim: Math.min(1, Math.max(0.86, rim / 100)), intake, frame, trim, arm, roller, drive, drum, led };
 };
-// the plain robot, for a robot whose name is not known
+// a robot with no team number at all
 const PLAIN = ["w", 10, 27, "l", "o", "c", 96, "a", "2a2c30", "a9acb1", "8d9095", "26272a", "7f8287", "8d9095", ""];
 // a team without a description: a robot from the same parts, drawn from its number (always the same for that team)
 function drawnLook(team) {
@@ -400,6 +415,8 @@ function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
   geo.setDrawRange(0, shown);
   const body = new THREE.Mesh(geo, mats.solid);
   body.castShadow = body.receiveShadow = shadows;
+  body.customDepthMaterial = mats.shadow;
+  body.renderOrder = -0.5;
   body.onBeforeShadow = () => geo.setDrawRange(shown, Infinity);
   body.onAfterShadow = () => geo.setDrawRange(0, shown);
   group.add(body);
@@ -413,7 +430,7 @@ function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
   extra(cl, L.wall === "r" ? mats.rose() : mats.clear(), 3);
   const net = extra(nt, nt.count ? mats.net() : null, 2);
   if (net) net.geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  const roller = extra(ro, mats.solid, 0), fly = extra(f, mats.fly, 0) || new THREE.Object3D();
+  const roller = extra(ro, mats.solid, -0.5), fly = extra(f, mats.fly, -0.5) || new THREE.Object3D();
   roller.position.set(ix, 0, iz);
   fly.position.set(fx, 0, fz);
   return { group, body, roller, fly };
@@ -428,11 +445,11 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
   const root = new THREE.Group();     // position + heading
   const body = new THREE.Group();     // tilt on bumps
   root.add(body);
-  // materials: one set per robot (each robot fades on its own), shared by its two machines
+  // materials: one set per robot (each robot fades on its own)
   const solid = solidMaterial(), flyMat = solidMaterial({ emissive: 0xffd21a, emissiveIntensity: 0 });
   const once = (make) => { let m = null; const f = () => m || (m = make()); f.peek = () => m; return f; };
   const mats = {
-    solid, fly: flyMat,
+    solid, fly: flyMat, shadow: shadowMaterial(),
     clear: once(() => clearMaterial({ color: 0xe2ecf5, face: 0.13, edge: 0.42 })),
     rose: once(() => clearMaterial({ color: 0xf08a94, face: 0.24, edge: 0.4 })),
     net: once(() => new THREE.MeshBasicMaterial({ map: netMap || (netMap = netTexture()), transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })),
@@ -452,17 +469,8 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
     m.renderOrder = 1;
     body.add(m);
   }
-  // the machines: "team", its own look, and "plain", for as long as its name is unknown (made when first needed)
-  const machines = {};
-  const machine = (key) => {
-    if (!machines[key]) {
-      const t = key === "team" ? +team || 0 : 0;
-      machines[key] = buildMachine(lookOf(t), TOP, hop, rng(77 + t), col, mats, fine, shadows);
-      body.add(machines[key].group);
-    }
-    return machines[key];
-  };
-  let cur = machine("team"), casting = true;
+  const machine = buildMachine(lookOf(+team || 0), TOP, hop, rng(77 + (+team || 0)), col, mats, fine, shadows);
+  body.add(machine.group);
   // shooting flash at the hood exit
   const flash = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.12, 24), new THREE.MeshBasicMaterial({ color: 0xffe14a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
   flash.position.set(-0.075, 0, TOP - 0.03);
@@ -498,42 +506,28 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
   // disposeScene); disposeLabels() frees the others
   const labTex = { C: lab.material.map };
   const labText = { C: String(team || slot), P: String(team || slot), U: slot };
-  // the bumper's number and the machine on it follow the label: the team number and the team's own robot, or the slot
-  // label and the plain robot while the name is unknown (never a number, or a look, that the label does not show). Both
-  // number textures and both machines are kept, the second ones made on first use; switching is a change of pointer and
-  // of visibility, nothing is rebuilt
+  // the bumper's number follows the label: the team number, or the slot label while the name is unknown. Both textures are
+  // kept, the slot one made on first use
   let bumpKey = "team";
-  let lookKey = null, nameState = null, nameKey = "C";
+  let nameState = null, nameKey = "C";
   return {
-    slot, team, alliance, type, root, body, flyMat, label: lab, ring, flash,
-    get roller() { return cur.roller; },
-    get fly() { return cur.fly; },
-    // level: LOOK.seen | LOOK.est (faded, on the coasted estimate) | LOOK.ns (not seen: a faint ghost at the last seen
-    // position). u (0..1, not seen only): how far into the ghost look, for a short fade at the start of a not-seen run.
-    // Opacity and depth writes only: a material's shader is rebuilt (needsUpdate) only when it turns transparent or
-    // opaque, never per frame
-    setLook(level, u = 1) {
-      const k = level === LOOK.ns ? Math.min(1, Math.max(0, u)) : 0;
-      const key = level === LOOK.ns ? `n${Math.round(k * 20)}` : level;
-      if (key === lookKey) return;
-      lookKey = key;
-      const mix = (a, b) => a + (b - a) * k;
-      const body0 = level === LOOK.est ? FADE.est.body : level === LOOK.ns ? mix(1, FADE.ns.body) : 1;
-      const lab0 = level === LOOK.est ? FADE.est.label : level === LOOK.ns ? mix(1, FADE.ns.label) : 1;
-      const poly0 = level === LOOK.est ? FADE.est.poly : level === LOOK.ns ? mix(1, FADE.ns.poly) : 1;
-      const tr = body0 < 1;
-      for (const m of [solid, flyMat]) {
-        if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
-        m.opacity = body0;
-      }
-      numMat.opacity = tr ? Math.min(1, body0 * 1.5) : 1;
-      for (const q of [mats.clear, mats.rose]) if (q.peek()) q.peek().uniforms.uFade.value = poly0;
-      if (mats.net.peek()) mats.net.peek().opacity = poly0;
-      lab.material.opacity = lab0;
-      outline.visible = level === LOOK.ns;
-      outline.material.opacity = k;
-      const cast = level !== LOOK.ns || k < 0.5;
-      if (cast !== casting) { casting = cast; for (const m of Object.values(machines)) m.body.castShadow = cast && shadows; }
+    slot, team, alliance, type, root, body, flyMat, label: lab, ring, flash, roller: machine.roller, fly: machine.fly,
+    // how solid it is drawn: sol, gho and vis of its pose (sim.js markShown), all eased there. Numbers only: nothing is
+    // rebuilt, re-sorted or switched while it shows. Returns how much of a shade it throws (0..1)
+    setShown(sol, gho, vis) {
+      const op = sol * vis, firm = Math.min(1, Math.max(0, (sol - 0.3) / 0.7)), shade = firm * vis;
+      solid.opacity = flyMat.opacity = op;
+      numMat.opacity = Math.min(1, sol * 1.5) * vis;
+      const walls = (GHOST_WALLS + (1 - GHOST_WALLS) * firm) * vis;
+      for (const q of [mats.clear, mats.rose]) if (q.peek()) q.peek().uniforms.uFade.value = walls;
+      if (mats.net.peek()) mats.net.peek().opacity = walls;
+      lab.material.opacity = (GHOST_LABEL + (1 - GHOST_LABEL) * firm) * vis;
+      outline.visible = gho * vis > 0.01;
+      outline.material.opacity = gho * vis;
+      body.visible = op > 0.004;
+      machine.body.castShadow = shadows && shade > 0.03;
+      mats.shadow.uniforms.uShade.value = shade;
+      return shade;
     },
     // state: "C" | "P" | "U" | null (null: the label as always)
     setName(state) {
@@ -548,16 +542,13 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
         bumpKey = bk;
         if (!numTex[bk]) numTex[bk] = numberTexture(slot);
         numMat.map = numTex[bk];
-        cur.group.visible = false;
-        cur = machine(bk === "slot" ? "plain" : "team");
-        cur.group.visible = true;
-        cur.body.castShadow = casting && shadows;
-        lookKey = null;                       // a wall material made just now takes the robot's present look
       }
     },
     // what the label shows now: { state, text } (state null: as always); bumper: the text on the model's bumper
     nameShown() { return { state: nameState, text: labText[nameKey], bumper: bumpKey === "slot" ? slot : String(team || slot) }; },
+    // what the scene does not hold at the end: the textures of the other name states, the shadow's material
     disposeLabels() {
+      mats.shadow.dispose();
       for (const t of Object.values(labTex)) if (t !== lab.material.map) t.dispose();
       for (const t of Object.values(numTex)) if (t !== numMat.map) t.dispose();
     },

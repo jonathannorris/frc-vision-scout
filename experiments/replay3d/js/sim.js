@@ -13,7 +13,7 @@
 // SIMULATED here: fuel on the floor, pick-ups, how much each robot carries, the outpost stock, fuel leaving the hubs,
 // and the ball physics (bounces, rolling, bumpers shoving balls; see physics.js).
 // The simulation conserves fuel: 504 balls all match, none created, none lost.
-import { createFloor } from "./physics.js";
+import { createFloor, createHubs } from "./physics.js";
 
 export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 export const IN = 0.0254;
@@ -36,7 +36,6 @@ export const CHUTE_START = 24;                    // FUEL in each OUTPOST chute 
 export const DEPOT_START = 24;                    // FUEL in each DEPOT [6.3.4 A]
 export const NEUTRAL_START = 360;                 // remainder in the NEUTRAL ZONE with full preloads [6.3.4 D]
 export const HUB_TOP_Z = 72 * IN;                 // top of the HUB opening [manual 5.4; GE-26300 sheet 4: 72.000]
-export const HUB_EXIT_Z = 35 * IN;                // centre of the four exit openings (est. from GE-26300 sheet 4)
 
 // ---------------------------------------------------------------------------------------------- helpers
 function mulberry32(a) {
@@ -221,6 +220,7 @@ export function decode(m, geo) {
     const T = D.tracks[s];
     for (let i = 0; i < T.n; i++) if (T.ns[i]) { const h = T.hold[i]; T.x[i] = T.x[h]; T.y[i] = T.y[h]; T.head[i] = T.head[h]; }
   }
+  for (const s of SLOTS) markShown(D.tracks[s], fps);
   return D;
 }
 
@@ -250,6 +250,50 @@ export function markNotSeen(T, fps, none = false) {
     i = j;
   }
   T.ns = ns; T.nsS = nsS; T.hold = hold;
+  return T;
+}
+
+// HOW SOLID A ROBOT IS DRAWN (display only: the not-seen rule, the card's wording and the simulation do not use it).
+// Worked out once from the whole track, so a moment looks the same however the timeline gets there, and eased, so that
+// nothing pops. Three values per frame:
+//   sol   0..1, the model's opacity: 1 seen or estimated for up to SHOW_SHORT_S, SHOW_EST on a longer estimate, SHOW_NS
+//         not seen; averaged over about SHOW_EASE_S. Seen again for less than SHOW_BRIEF_S between two not-seen runs: it
+//         stays a ghost (at the seen positions)
+//   gho   0..1, how much it is a ghost (dashed outline, no carried balls), eased the same way
+//   vis   0..1, multiplies everything: down to 0 at the old spot and up from 0 at the new one where a robot that was not
+//         seen comes back more than SHOW_JUMP_M away
+export const SHOW_EASE_S = 0.3, SHOW_SHORT_S = 0.5, SHOW_BRIEF_S = 0.4, SHOW_JUMP_M = 0.12, SHOW_EST = 0.42, SHOW_NS = 0.3;
+export function markShown(T, fps) {
+  const n = T.n, sol = new Float32Array(n).fill(1), gho = new Float32Array(n), vis = new Float32Array(n).fill(1);
+  T.sol = sol; T.gho = gho; T.vis = vis;
+  if (!T.ns) return T;
+  const kind = new Uint8Array(n);                                   // 0 solid, 1 estimated, 2 not seen
+  for (let i = 0; i < n;) {
+    let j = i;
+    while (j < n && T.est[j] === T.est[i] && T.ns[j] === T.ns[i]) j++;
+    if (T.ns[i]) kind.fill(2, i, j); else if (T.est[i] && j - i > SHOW_SHORT_S * fps) kind.fill(1, i, j);
+    i = j;
+  }
+  for (let i = 0; i < n;) {                                         // brief sightings between two not-seen runs
+    if (kind[i] === 2) { i++; continue; }
+    let j = i;
+    while (j < n && kind[j] !== 2) j++;
+    if (i > 0 && j < n && j - i < SHOW_BRIEF_S * fps) kind.fill(2, i, j);
+    i = j;
+  }
+  const h = Math.max(1, Math.round((SHOW_EASE_S * fps) / 2)), lev = [1, SHOW_EST, SHOW_NS];
+  let a = 0, g = 0, lo = 0, hi = -1;                                // a running mean over i - h .. i + h
+  for (let i = 0; i < n; i++) {
+    while (hi < Math.min(n - 1, i + h)) { hi++; a += lev[kind[hi]]; g += kind[hi] === 2 ? 1 : 0; }
+    while (lo < i - h) { a -= lev[kind[lo]]; g -= kind[lo] === 2 ? 1 : 0; lo++; }
+    const m = hi - lo + 1;
+    sol[i] = Math.min(1, a / m); gho[i] = Math.min(1, Math.max(0, g / m));
+  }
+  const smooth = (u) => u * u * (3 - 2 * u), out = Math.round(SHOW_EASE_S * fps), inn = Math.round(1.4 * SHOW_EASE_S * fps);
+  for (let i = 0; i + 1 < n; i++) if (T.ns[i] && !T.ns[i + 1] && Math.hypot(T.x[i + 1] - T.x[i], T.y[i + 1] - T.y[i]) > SHOW_JUMP_M) {
+    for (let k = 0; k < out && i - k >= 0; k++) vis[i - k] = Math.min(vis[i - k], smooth(k / out));
+    for (let k = 0; k < inn && i + 1 + k < n; k++) vis[i + 1 + k] = Math.min(vis[i + 1 + k], smooth(k / inn));
+  }
   return T;
 }
 // a launch point (metres) the replay can start a flight at: given and on the field
@@ -359,7 +403,8 @@ export function nameAt(D, s, i) {
 
 // robot pose at fractional frame t (absolute video frame). est: estimated (coasted) frame; ns: not seen (also est,
 // see markNotSeen; the position is then the last seen one), nsS: seconds since the last seen frame (0 when seen);
-// view: seen only in an alliance camera at this frame (a seen frame, never est)
+// view: seen only in an alliance camera at this frame (a seen frame, never est); sol, gho, vis: how it is drawn (see
+// markShown)
 export function poseAt(D, s, t) {
   const T = D.tracks[s];
   let i = t - D.f0;
@@ -372,7 +417,8 @@ export function poseAt(D, s, t) {
   return {
     x: T.x[i0] + (T.x[i1] - T.x[i0]) * u, y: T.y[i0] + (T.y[i1] - T.y[i0]) * u, h,
     est: T.est[i0] === 1, sp: T.sp[s0] + (T.sp[s1] - T.sp[s0]) * (si - s0), i: i0,
-    ns: T.ns[i0] === 1, nsS: T.nsS[i0], view: !!T.view && T.view[i0] === 1,
+    ns: T.ns[i0] === 1, nsS: T.nsS[i0],
+    sol: T.sol[i0] + (T.sol[i1] - T.sol[i0]) * u, gho: T.gho[i0] + (T.gho[i1] - T.gho[i0]) * u, vis: T.vis[i0] + (T.vis[i1] - T.vis[i0]) * u, view: !!T.view && T.view[i0] === 1,
   };
 }
 
@@ -457,7 +503,8 @@ function computeHeadings(D) {
 //  - a human-player throw takes one ball from the outpost stock; with none there, the nearest ball on the carpet within
 //    HP_BACK_R of the outpost (pushed back in through the floor opening), else one from an own robot parked at the
 //    outpost (it fed the corral); otherwise it is drawn faint like an unsourced launch
-//  - a ball that goes into a hub leaves it after 0.7-1.5 s through one of four exits on the neutral-zone side [5.4]
+//  - a ball that goes into a hub is followed through it: funnel, throat, ramp, out through one of four exits on the
+//    neutral-zone side [5.4], then on as a ball on the floor (physics.js createHubs)
 //  - a detected hub shot that no score-bar count matches, arriving while its hub counts, is a miss: off the rim
 //  - passes, misses and hub exits come down with their arrival speed and then bounce, roll and rest (physics.js)
 //  - score-bar fuel no detected launch accounts for: one ball from a robot of that alliance inside its own alliance
@@ -621,6 +668,7 @@ export function simulate(D) {
   // ---- 3. the floor (ball physics, physics.js) and the frame-by-frame simulation
   const floor = createFloor(g, { R: BALL_R, robotHalf: ROBOT_HALF, fps });
   let floorN = 0, airN = 0;
+  const hubs = createHubs(g, { R: BALL_R, fps, random: mulberry32(735) });
   const hubN = { red: 0, blue: 0 };
   const stock = { red: CHUTE_START, blue: CHUTE_START };
   let corralIn = 0;
@@ -698,7 +746,9 @@ export function simulate(D) {
   const fly = (F, f) => {
     airN++;
     S.flights.push(F);
-    at(F.lf + F.T, { k: F.kind === "h" ? "arrive" : F.kind === "x" ? "feed" : F.kind === "m" ? "rim" : "land", F });
+    // a flight that goes on (into the hub, off the rim, onto the carpet) is taken up at the very moment it ends, in the
+    // frame that moment lies in
+    at(F.kind === "x" ? F.lf + F.T : Math.floor(F.lf + F.T), { k: F.kind === "h" ? "arrive" : F.kind === "x" ? "feed" : F.kind === "m" ? "rim" : "land", F });
   };
 
   for (let f = 0; f < N; f++) {
@@ -744,30 +794,30 @@ export function simulate(D) {
       } else if (e.k === "arrive") {
         if (e.F.ghost) continue;
         airN--; hubN[e.F.al]++;
-        at(f + 20 + rng() * 25, { k: "exit", al: e.F.al });
+        const F = e.F;
+        F.next = hubs.enter(F.al, F.lf + F.T, F.x1, F.y1, F.z1, (F.x1 - F.x0) / F.Ts, (F.y1 - F.y0) / F.Ts, F.vz - G * F.Ts);
       } else if (e.k === "land") {
         // a pass / unknown launch comes down at its landing point with the speed it arrives with, then bounces
         if (e.F.ghost) continue;
         airN--;
         const F = e.F;
-        spawn(f, F.x1, F.y1, F.z1, (F.x1 - F.x0) / F.Ts, (F.y1 - F.y0) / F.Ts, F.vz - G * F.Ts, { launched: true });
+        F.next = spawn(F.lf + F.T, F.x1, F.y1, F.z1, (F.x1 - F.x0) / F.Ts, (F.y1 - F.y0) / F.Ts, F.vz - G * F.Ts, { launched: true });
       } else if (e.k === "rim") {
         // a miss: off the rim, away from the opening, then down past the hub body
         if (e.F.ghost) continue;
         airN--;
         const F = e.F, [nx, ny] = F.rimN, vx = (F.x1 - F.x0) / F.Ts, vy = (F.y1 - F.y0) / F.Ts, vz = F.vz - G * F.Ts;
         const vr = Math.max(0.6, Math.abs(vx * nx + vy * ny) * 0.45) * (0.8 + 0.4 * rng()), vt = (-vx * ny + vy * nx) * 0.5;
-        spawn(f, F.x1, F.y1, F.z1, nx * vr - ny * vt, ny * vr + nx * vt, Math.max(0.8, -vz * 0.35), { launched: true, miss: true });
+        F.next = spawn(F.lf + F.T, F.x1, F.y1, F.z1, nx * vr - ny * vt, ny * vr + nx * vt, Math.max(0.8, -vz * 0.35), { launched: true, miss: true });
         st.missOff = (st.missOff || 0) + 1;
       } else if (e.k === "feed") {
         airN--; hop[e.F.src]++;
       } else if (e.k === "exit") {
-        // processed FUEL leaves the HUB through one of four exits into the NEUTRAL ZONE [5.4] (exit layout est.)
-        hubN[e.al]--;
-        const [hx, hy] = g.hub[e.al], sg = g.toNeutral[e.al];
-        const k = Math.floor(rng() * 4), ey = hy + (k - 1.5) * 10.5 * IN;
-        const ex = hx + sg * (g.HUB_HALF + BALL_R + 0.01);
-        spawn(f, ex, ey, HUB_EXIT_Z, sg * (0.8 + rng() * 1.2), (rng() - 0.5) * 0.8, 0, { exit: true });
+        // processed FUEL has left the HUB through one of four exits into the NEUTRAL ZONE [5.4]: on with the same
+        // position and speed
+        const b = e.b;
+        hubN[b.al]--;
+        b.life.next = spawn(f, b.x, b.y, b.z, b.vx, b.vy, b.vz, { exit: true });
       }
     }
     // robots: collect (intake side, wanting balls, rate permitting), get fed at the outpost, or push aside
@@ -830,6 +880,7 @@ export function simulate(D) {
         if (op && b.z < 0.25) { endLife(b, f + 1, 4, -1); stock[op]++; corralIn++; st.absorbed++; }
       }
     } else floor.step(f, []);
+    for (const b of hubs.step(f)) at(f + 1, { k: "exit", b });
     S.chute.red[f] = stock.red; S.chute.blue[f] = stock.blue;
     let hs = 0;
     for (const s of SLOTS) hs += hop[s];
@@ -871,9 +922,15 @@ export function simulate(D) {
   }
   S.flights.sort((a, b) => a.lf - b.lf);
   S.mem = floor.finish();
-  S.lives = floor.lives.slice().sort((p, q) => p.t0 - q.t0 || p.id - q.id);
+  const hubKf = hubs.finish();
+  S.mem.keyframes += hubKf; S.mem.bytes += hubKf * 16;
+  S.lives = floor.lives.concat(hubs.lives).sort((p, q) => p.t0 - q.t0 || p.id - q.id);
   const ps = floor.stats;
   Object.assign(S.stats, { shoves: ps.shoves, launchedBounced: ps.bounced, bounces: ps.bounces, clampWall: ps.clampWall,
     clampFloor: ps.clampFloor, clampAt: ps.clampAt, ballHits: ps.ballHits, keyframes: ps.keyframes, maxAwake: ps.maxAwake });
+  // through the hubs: balls in, seconds inside (median, longest), how often the safety net was used, most at once
+  const ht = hubs.stats.times.sort((a, b) => a - b);
+  S.stats.hub = { entered: hubs.stats.entered, medianS: ht.length ? +ht[ht.length >> 1].toFixed(2) : 0, maxS: ht.length ? +ht[ht.length - 1].toFixed(2) : 0,
+    guided: hubs.stats.guided, forced: hubs.stats.forced, most: hubs.stats.most };
   return S;
 }

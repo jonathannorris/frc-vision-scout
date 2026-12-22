@@ -21,7 +21,7 @@ import { ballAt } from "./physics.js";
 import { SLOTS, BALL_R, TOTAL_FUEL, makeGeo, decode, simulate, poseAt, nameAt } from "./sim.js";
 import { buildField, COLORS } from "./field.js";
 import { HALL, makeEnvironment, contactMaterial, netTexture } from "./look.js";
-import { buildRobot, hopperSlots, LOOK } from "./robots.js";
+import { buildRobot, hopperSlots } from "./robots.js";
 import { OrbitCam } from "./controls.js";
 import { buildFromSite } from "./sitedata.js";
 import { CSS } from "./replay-css.js";
@@ -35,7 +35,6 @@ const TINY_H = 360, TINY_W = 420, TINY_W_H = 480;
 // the card's Position wording on a frame where the robot was seen only in an alliance camera (a seen frame)
 const VIEW_TEXT = "alliance camera";
 // a robot not seen fades from its seen look into the ghost look over this long (opacity only; it is already held)
-const GHOST_FADE_S = 0.3;
 // the card's "not seen" duration: one decimal, never "0.0" (it reads 0.1 s over the first frames of a not-seen run)
 const nsText = (v) => Math.max(0.1, v).toFixed(1);
 const CAMS = ["overview", "broadcast", "top", "red", "blue", "ds_R1", "ds_R2", "ds_R3", "ds_B1", "ds_B2", "ds_B3", "follow"];
@@ -134,13 +133,13 @@ const TEMPLATE = `
       <li><b>Miss.</b> A hub shot with no matching score-bar count comes off the rim.</li>
       <li><b>Unseen shots.</b> Counted fuel with no detected launch is drawn from a robot of that alliance in its own zone.</li>
       <li><b>Tall or low.</b> A team is low (fits under the trench) when its track passes under a trench in at least 2 matches and 10% of its matches.</li>
-      <li class="aboutNames" hidden><b>Names.</b> Filled label: name confirmed by evidence. Outlined: probable. A grey slot label such as B3, also on the bumper: unknown at that moment. Graded by the software, not checked by a person.</li>
+      <li class="aboutNames" hidden><b>Names.</b> Filled label: name confirmed by evidence. Outlined: probable. A grey slot label such as B3, also on the bumper: unknown at that moment (the model stays the scheduled team's). Graded by the software, not checked by a person.</li>
     </ul>
     <h3>Simulated (the balls are not tracked)</h3>
     <ul>
       <li><b>All 504 balls.</b> They start in the official layout and are always on the carpet, in a robot, in the air, in a hub or in an outpost.</li>
       <li><b>Pick-ups.</b> A collecting robot takes in the balls its intake drives over. Hopper size and intake speed are assumed.</li>
-      <li><b>Physics.</b> Bumpers shove balls; launched balls bounce, roll and settle against the field pieces. Arc heights and where a shot enters the hub are made up.</li>
+      <li><b>Physics.</b> Bumpers shove balls; launched balls bounce, roll and settle against the field pieces. A scoring ball drops down the hub's funnel and ramp and leaves through one of its four exits. Arc heights and where a shot enters the hub are made up.</li>
       <li><b>Gaps.</b> A robot launching with an empty hopper pulls in a nearby floor ball. With none nearby, the launch is drawn faint and vanishes.</li>
     </ul>
     <p class="aboutCount"></p>
@@ -601,6 +600,16 @@ export async function mount(rootEl, opts = {}) {
   // ------------------------------------------------------------------ fuel (instanced)
   const ballGeo = new THREE.SphereGeometry(BALL_R, fine ? (small ? 12 : 14) : 10, fine ? (small ? 8 : 10) : 7);
   const ballMat = new THREE.MeshLambertMaterial({ color: COLORS.fuel });      // matte foam
+  // the balls a fading robot carries fade with it: a share of their pixels is left out, so they stay in the one draw call
+  const BF = new Float32Array(MAXB).fill(1), fadeAttr = new THREE.InstancedBufferAttribute(BF, 1), faded = [];
+  fadeAttr.setUsage(THREE.DynamicDrawUsage);
+  ballGeo.setAttribute("aFade", fadeAttr);
+  ballMat.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float aFade; varying float vFade;").replace("#include <begin_vertex>", "#include <begin_vertex>\n  vFade = aFade;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vFade;")
+      .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\n  if (vFade < 0.99 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vFade) discard;");
+  };
+  ballMat.customProgramCacheKey = () => "r3d-fuel";
   const balls = new THREE.InstancedMesh(ballGeo, ballMat, MAXB);
   balls.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   balls.frustumCulled = false;
@@ -1138,19 +1147,19 @@ export async function mount(rootEl, opts = {}) {
       R.body.position.z = Math.max(zc, (zf + zb) / 2, (zl + zr) / 2);
       R.body.rotation.y = -Math.atan2(zf - zb, 0.72);
       R.body.rotation.x = Math.atan2(zl - zr, 0.72);
-      // seen / estimated (faded, on the coasted estimate) / not seen (a faint ghost at its last seen position, faded
-      // in over GHOST_FADE_S; no flywheel glow, no roller spin, no carried balls drawn, no launch flash)
-      R.setLook(p.ns ? LOOK.ns : p.est ? LOOK.est : LOOK.seen, p.ns ? p.nsS / GHOST_FADE_S : 1);
+      // how solid: seen, on an estimate, or not seen (a faint ghost at its last seen position; no flywheel glow, no
+      // roller spin, no carried balls, no launch flash), eased over time by sim.js markShown
+      p.shade = R.setShown(p.sol, p.gho, p.vis);
       const shooting = D.shoot[s][fi] === 1, spin = shooting && !p.ns;
-      R.flyMat.emissiveIntensity = spin ? 1.6 : 0;
+      R.flyMat.emissiveIntensity = spin ? 1.6 * (1 - p.gho) : 0;
       R.fly.rotation.y += spin ? 0.9 : 0;
       R.roller.rotation.y += p.sp > 0.3 && !p.ns ? 0.5 : 0;
       R.label.visible = labelsOn;
       R.setName(nameAt(D, s, p.i));     // how sure the name is (null: no name states, the label as always)
       p.shooting = shooting;
     }
-    SLOTS.forEach((s, i) => {      // contact shading: full under a robot that is seen, light under an estimate, none under a ghost
-      const p = poses[s], u = absent[s] || p.ns ? 0 : p.est ? 0.45 : 1;
+    SLOTS.forEach((s, i) => {      // contact shading: full under a solid robot, less as it fades, none under a ghost
+      const p = poses[s], u = absent[s] ? 0 : p.shade;
       botM.makeRotationZ(p.h).setPosition(p.x, p.y, robots[s].body.position.z);
       for (let j = 8; j < 11; j++) botM.elements[j] *= u;
       botPatch.setMatrixAt(i, botM);
@@ -1164,6 +1173,7 @@ export async function mount(rootEl, opts = {}) {
     // flashes on launches
     for (const s of SLOTS) robots[s].flash.visible = false;
     let k = 0, kg = 0;
+    if (faded.length) { for (const q of faded) BF[q] = 1; faded.length = 0; fadeAttr.needsUpdate = true; }
     // flights
     for (const F of S.flights) {
       if (F.lf > tt) break;
@@ -1175,7 +1185,7 @@ export async function mount(rootEl, opts = {}) {
       // the launch flash at the robot's hood; none for a flight from a robot not seen (it starts at the launch point)
       if (!F.hp && F.kind !== "x" && !F.from && !poses[F.src].ns && tt - F.lf < 4) {
         const fl = robots[F.src].flash;
-        fl.visible = true; fl.material.opacity = 0.9 * (1 - (tt - F.lf) / 4);
+        fl.visible = true; fl.material.opacity = 0.9 * (1 - (tt - F.lf) / 4) * poses[F.src].vis;
       }
     }
     // floor fuel (simulated)
@@ -1202,11 +1212,12 @@ export async function mount(rootEl, opts = {}) {
     for (const s of SLOTS) {
       if (absent[s]) continue;
       const slots = heaps[s];
-      // a robot not seen: its balls still count (fuel tally), none is drawn in the ghost
-      const p = poses[s], n = p.ns ? 0 : Math.min(slots.length, S.hop[s][p.i] || 0);
+      // a robot not seen: its balls still count (fuel tally), none is drawn in the ghost; they fade with the robot
+      const p = poses[s], show = (1 - p.gho) * p.vis, n = show < 0.02 ? 0 : Math.min(slots.length, S.hop[s][p.i] || 0);
       const c = Math.cos(p.h), sn = Math.sin(p.h), z0 = robots[s].body.position.z;
       for (let j = 0; j < n && k < MAXB; j++) {
         const [lx, ly, lz] = slots[j];
+        if (show < 1) { BF[k] = show; faded.push(k); }
         setBall(k++, p.x + lx * c - ly * sn, p.y + lx * sn + ly * c, z0 + lz);
       }
       p.carry = S.hop[s][p.i] || 0;
@@ -1220,6 +1231,7 @@ export async function mount(rootEl, opts = {}) {
       }
     }
     balls.count = ballPatch.count = k;
+    if (faded.length) fadeAttr.needsUpdate = true;
     balls.instanceMatrix.needsUpdate = true;
     ghosts.count = kg;
     ghosts.instanceMatrix.needsUpdate = true;
@@ -1238,7 +1250,7 @@ export async function mount(rootEl, opts = {}) {
       refs.hubRim[al].color.setHex(on ? 0x9a9da1 : 0xc3c6ca);
       refs.hubPanels[al].emissiveIntensity = (on ? 0.85 : 0) + flash * (on ? 0.6 : 0.25);
       refs.hubPanels[al].color.setHex(on ? (red ? 0xc04038 : 0x3a6fd0) : 0xb9bcc1);
-      refs.hubGlow[al].uniforms.uGlow.value = on ? 0.5 + flash * 0.5 : 0;
+      refs.hubGlow[al].uniforms.uGlow.value = on ? 0.32 + flash * 0.5 : 0;
     }
     // contacts (from measured positions)
     let si = 0;
@@ -1437,6 +1449,9 @@ export async function mount(rootEl, opts = {}) {
     if (Math.round(pct) !== lastPct) { lastPct = Math.round(pct); scrub.setAttribute("aria-valuenow", lastPct); }
     raf = requestAnimationFrame(loop);
   }
+  // every shader is made now, also those of things not shown yet (a ghost's outline, a launch flash), so that nothing
+  // hesitates the first time one appears
+  renderer.compile(scene, camera);
   raf = requestAnimationFrame(loop);
 
   Object.assign(handle, {

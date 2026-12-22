@@ -13,6 +13,7 @@
 import * as THREE from "./three.js";
 import { IN } from "./sim.js";
 import * as LK from "./look.js";
+import { HUB_IN } from "./physics.js";
 
 export const COLORS = { red: 0xb31b25, blue: 0x174cba, redDark: 0x6e1a22, blueDark: 0x1a2f6e, fuel: 0xf6df2c };
 export const CARPET = { x: 888 * IN, y: 360 * IN };        // two rolls, past the field's ends and sides [FE-2026-01]
@@ -49,7 +50,7 @@ export function buildField(geo, opts = {}) {
   // a surface: a shared material and a colour (hex, or [r, g, b] linear, above 1 for a lit lamp)
   const sf = (m, c) => ({ m, c: Array.isArray(c) ? c : new THREE.Color(c).toArray() });
   const M = {
-    alu: sf(ME, 0xd2d4d8), steel: sf(ME, 0x94979c), dark: sf(MT, 0x2b2d31), black: sf(MT, 0x26272b), hole: sf(MT, 0x060607),
+    alu: sf(ME, 0xd2d4d8), steel: sf(ME, 0x94979c), dark: sf(MT, 0x2b2d31), black: sf(MT, 0x26272b),
     white: sf(MT, 0xe9e9e7), hdpe: sf(GL, 0xdcdcd8), plate: sf(DP, 0xc6c8cc), skirt: sf(ME, 0x8b8e93), art: sf(MT, 0xffffff),
     person: sf(MT, 0x555a63), skin: sf(MT, 0x6f747d), seam: sf(MT, 0x303134), line: sf(MT, 0xefefeb),
     red: sf(GL, COLORS.red), blue: sf(GL, COLORS.blue),
@@ -236,12 +237,11 @@ export function buildField(geo, opts = {}) {
       const fx = hx + dx * H2, back = dx === sg;
       boxX(fx - dx * 0.4 * IN, fx, hy - H2, hy + H2, EXIT_Z1, BODY_H, M.black);
       if (back) {
-        // the four exits: dark openings in a black strip, each over a white ramp lip (flush with the face, as the CAD's)
+        // the four exits: openings in a black strip over the ramp's white lip (flush with the face, as the CAD's); the
+        // balls come out through them
         boxX(fx - dx * 0.4 * IN, fx, hy - H2, hy + H2, EXIT_Z0 - 1 * IN, EXIT_Z0, M.white);
         for (let k = 0; k < 4; k++) {
           const ey = hy + (k - 1.5) * 10.5 * IN;
-          boxX(fx - dx * 3 * IN, fx - dx * 0.2 * IN, ey - 4.25 * IN, ey + 4.25 * IN, EXIT_Z0, EXIT_Z1, M.hole);
-          plane(8.5 * IN, 2.2 * IN, M.white, fx - dx * 0.1 * IN, ey, EXIT_Z0 + 1.1 * IN, dx, 0);          // the end of its ramp
           if (k < 3) boxX(fx - dx * 0.4 * IN, fx, ey + 4.25 * IN, ey + 6.25 * IN, EXIT_Z0, EXIT_Z1, M.black);
         }
         boxX(fx - dx * 0.4 * IN, fx, hy - H2, hy - 15.25 * IN - 4.75 * IN, EXIT_Z0, EXIT_Z1, M.black);
@@ -253,10 +253,21 @@ export function buildField(geo, opts = {}) {
       for (const z of [14 * IN, 26 * IN]) boxX(fx - dx * 2 * IN, fx - dx * 1 * IN, hy - H2 + 0.02, hy + H2 - 0.02, z, z + 1.2 * IN, M.steel);
     }
     boxX(hx - H2 + 0.03, hx + H2 - 0.03, hy - H2 + 0.03, hy + H2 - 0.03, SKIRT, SKIRT + 0.01, M.dark);
-    // internal ramp: from the funnel bottom down to the exits on the neutral-zone side (est.)
+    // inside, the way a ball takes (physics.js HUB_IN, the surfaces it rolls on): the chute's two walls under the
+    // throat, the white ramp down to the exits, the plate and the driven roller over its lower end, the lanes' dividers
     {
-      const run = HUB - 4 * IN, drop = 47 * IN - EXIT_Z0, len = Math.hypot(run, drop);
-      add(new THREE.BoxGeometry(len, HUB - 3 * IN, 0.4 * IN), M.hdpe, hx, hy, (47 * IN + EXIT_Z0) / 2).rotation.y = sg * Math.atan2(drop, run);
+      const Q = HUB_IN, slab = (u0, z0, u1, z1, half, t, mat) => {      // its upper face runs from (u0, z0) to (u1, z1)
+        const len = Math.hypot(u1 - u0, z1 - z0), nu = -(z1 - z0) / len, nz = (u1 - u0) / len;
+        const m = add(new THREE.BoxGeometry(len, 2 * half, t), mat, hx + sg * ((u0 + u1) / 2 - (nu * t) / 2), hy, (z0 + z1) / 2 - (nz * t) / 2);
+        m.rotation.y = -sg * Math.atan2(z1 - z0, u1 - u0);
+      };
+      for (let k = 0; k < 3; k++) slab(...Q.RAMP[k], ...Q.RAMP[k + 1], Q.SIDE + 0.02, 0.012, M.hdpe);
+      const [c0, c1] = Q.CHUTE, zl = Q.LID[1] + Q.LID_SLOPE * (c1 - Q.LID[0]);
+      boxX(hx + sg * (c0 - 0.008), hx + sg * c0, hy - Q.SIDE, hy + Q.SIDE, Q.CHUTE_Z, Q.THROAT_Z - 0.03, M.hdpe);
+      boxX(hx + sg * c1, hx + sg * (c1 + 0.008), hy - Q.SIDE, hy + Q.SIDE, zl, Q.THROAT_Z - 0.03, M.hdpe);
+      slab(Q.LID[0], Q.LID[1], c1, zl, Q.SIDE, 0.008, M.dark);
+      pole([hx + sg * 0.33, hy - Q.SIDE, 1.062], [hx + sg * 0.33, hy + Q.SIDE, 1.062], 0.032, M.dark, 10);
+      for (const v of [-0.267, 0, 0.267]) boxX(hx + sg * 0.44, hx + sg * (H2 - 0.012), hy + v - 0.006, hy + v + 0.006, 0.772, 0.9, M.dark);
     }
     // the light diffusers (the four sloped panels, and the rim): milky white, tinted and lit while this hub counts
     // (replay.js updateScene sets hubRim, hubPanels and hubGlow every frame)
@@ -274,8 +285,7 @@ export function buildField(geo, opts = {}) {
     for (let k = 0; k <= 6; k++) { const t = (k * Math.PI) / 3; hole[k ? "lineTo" : "moveTo"](THROAT * Math.cos(t), THROAT * Math.sin(t)); }
     sh.holes.push(hole);
     add(new THREE.ShapeGeometry(sh), top, hx, hy, ROOF_H + 0.002);
-    add(hexTube(THROAT, THROAT * 0.7, 0.2), top, hx, hy, ROOF_H - 0.1);
-    add(new THREE.CircleGeometry(THROAT, 6), top, hx, hy, ROOF_H - 0.2);
+    add(hexTube(THROAT, THROAT, ROOF_H - HUB_IN.COLLAR_Z), top, hx, hy, (ROOF_H + HUB_IN.COLLAR_Z) / 2);      // the collar under the throat: a real hole
     // the clear hexagonal funnel up to the opening (corners toward the walls); it fills with the light when lit
     const funnel = LK.clearMaterial({ face: 0.07, edge: 0.4, tint: a === "red" ? 0xff4a3c : 0x3f86ff });
     refs.hubGlow[a] = funnel;
