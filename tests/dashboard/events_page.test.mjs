@@ -1,7 +1,8 @@
 // The Events page's index (dashboard/js/events.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bars, eventLine, groupLines, seasonWeek } from "../../dashboard/js/events.js";
+import { bars } from "../../dashboard/js/events.js";
+import { eventLine, groupLines, seasonWeek } from "../../dashboard/js/eventnames.js";
 
 test("weeks as The Blue Alliance counts them in 2026", () => {
   for (const [day, week] of [["2026-03-06", 1], ["2026-03-12", 2], ["2026-03-20", 3], ["2026-03-26", 4], ["2026-04-08", 6], ["2026-04-19", 7]]) assert.equal(seasonWeek("2026onx", day), week, day);

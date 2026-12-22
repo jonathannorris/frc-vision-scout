@@ -9,8 +9,8 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
 ## Two pages: the front door and the app
 
 - **`index.html` is the landing page** (served at `/`, replaced on 22 Dec 2026): what the site is, ten seconds of a real
-  broadcast with the tracking drawn on it, two search fields (team, event), every event as a small chart of its
-  matches, and one robot's whole-match record. Its files: `landing.css`, `js/landing.js`, `js/front-door.js`,
+  broadcast with the tracking drawn on it, two search fields (team, event), the ten latest events as small charts of
+  their matches with a link to all of them, and one robot's whole-match record. Its files: `landing.css`, `js/landing.js`, `js/front-door.js`,
   `img/landing/`. It follows the same security policy as the app and loads nothing from another host.
 - **`app.html` is the app** (everything in "Site structure" below). Each of its pages has a plain address (`/events`,
   `/match/2026onwat_f1m2/play`, `/team/610`) since 22 Dec 2026. The server answers every address whose first word is
@@ -25,8 +25,9 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
 - **The page is complete before any script runs.** Everything drawn from data (the field, the first frame's boxes, the
   table, the whole-match map and figures, the events) is written into `index.html` between `<!--bake:...-->` marks by
   `python3 dashboard/landing_bake.py`. **Run it and commit the result after an event is published or re-run**, or the
-  events, their charts and the team names (`img/landing/teams.json`) stay as they were; only the counts of matches and
-  teams follow `data/index.json` by themselves. A new district needs a line in its `DISTRICTS`.
+  ten latest events, their charts and the team names (`img/landing/teams.json`) stay as they were; the counts and the
+  event search follow `data/index.json` by themselves. District names are in `js/eventnames.js`, shared with the Events
+  page.
 - **The clip.** `2026onnob_sf7m1` (Playoff 7 at North Bay), team 610, frames 4604 to 4903.
   `python3 dashboard/landing_clip.py [--video]` writes `img/landing/clip.json` (boxes, steadied boxes, positions, the
   red alliance's fuel, the match record) and, with `--video`, `clip.mp4` and two stills from the source video on the
@@ -38,7 +39,7 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
 - **No shot counts on this page.** In this clip the software credits 610 with 17 of about 40 shots (an agent's count from
   the video frames), so the table shows the red alliance's fuel from the score bar.
 - **The search fields** are our own list under a text field (the ARIA combobox pattern, `combo()` in `js/landing.js`).
-  Teams come from `data/index.json` and `img/landing/teams.json`; events are read from the event list on the page.
+  Teams come from `data/index.json` and `img/landing/teams.json`; events, all of them, from `data/index.json`, grouped by district (`js/eventnames.js`).
 - The landing page's wording keeps to the site's rules: fuel per robot is an estimate with a range, alliance totals
   come from the score bar, the software does not see every launch or every pass, the 3D view's balls are simulated.
 
@@ -726,6 +727,7 @@ dashboard/js/app.js                   routing (and old-link redirects), selectio
                                       Compare matches views
 dashboard/js/route.js                 addresses: the list of pages, old links, following links without a reload
 dashboard/js/events.js                Events page
+dashboard/js/eventnames.js            event names, districts and weeks (Events page and the landing page's event search)
 dashboard/js/home.js                  season.json / season_matches.json loading, season / event number
                                       tiles, team ranking table
 dashboard/js/pages.js                 event page, match header, team page, Teams page, top-bar search

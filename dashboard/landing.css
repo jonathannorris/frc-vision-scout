@@ -162,15 +162,9 @@ section.say { margin-top: 0; }
 .list .side { flex: none; margin-left: auto; font-size: 13.5px; color: var(--text-2); white-space: nowrap; }
 .msg { font-size: 14px; line-height: 1.45; color: var(--text-2); }
 .msg:not(:empty) { margin-top: 7px; }
-.next { margin-top: 34px; }
-.find h3 { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font: 600 22px/1.2 var(--narrow); font-stretch: condensed; }
-/* the groups share the columns of the events in them: --cols across, and a small group spans only as many as it has */
-.groups { --cols: 2; --gap-x: 18px; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); column-gap: var(--gap-x); }
-.district { grid-column: 1 / -1; min-width: 0; }
-.few-1 { grid-column: span 1; }
-.events { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 6px var(--gap-x); margin-top: 4px; }
-.few-1 .events { grid-template-columns: minmax(0, 1fr); }
-.find.short .more { display: none; }
+.next { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; margin-top: 34px; }
+.next a { padding: 10px 0; font-size: 15.5px; }
+.events { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; margin-top: 8px; }
 .events a { display: block; padding: 8px 0 6px; text-decoration: none; font-size: 13px; line-height: 1.4; color: var(--text-2); }
 .events a > b { display: block; font: 600 18px/1.2 var(--narrow); font-stretch: condensed; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .events a:hover > b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -179,11 +173,9 @@ section.say { margin-top: 0; }
 .events .red { fill: var(--red-mark); } .events .blue { fill: var(--blue-mark); }
 .events .po { opacity: 1; }
 .when, .won { display: block; }
-.dates { font: 400 14px/1.4 var(--plain); font-stretch: normal; color: var(--text-2); margin-left: 6px; white-space: nowrap; }
 .won.red, .won.blue { fill: none; }
 .won b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.all { display: block; width: 100%; min-height: 48px; margin: 14px 0 10px; border: 1px solid var(--line); border-radius: 4px; background: none; font-size: 16px; font-weight: 600; cursor: pointer; }
-.all[hidden] { display: none; }
+.all { display: flex; align-items: center; justify-content: center; min-height: 48px; margin: 14px 0 12px; padding: 0 22px; border: 1px solid var(--line); border-radius: 6px; font-size: 16px; font-weight: 600; text-decoration: none; }
 .all:hover { border-color: var(--text-2); }
 
 /* ---------------------------------------------------------------- 4. the whole-match record */
@@ -247,11 +239,8 @@ section.say { margin-top: 0; }
   .watch { grid-template-columns: minmax(0, 1fr) 260px; }
   .plan .tag:not(.me) { display: inline-block; font-size: 11.5px; padding: 2px 4px 1px; border: 0; }
   .doors { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 28px; }
-  .groups { --cols: 3; --gap-x: 28px; }
-  .few-2 { grid-column: span 2; }
-  .few-2 .events { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .find.short .more { display: list-item; }
-  .all { display: none; }
+  .all { display: none; } /* the link beside the heading is enough on a wide screen */
+  .events { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 28px; }
   .path { margin-left: 0; margin-right: 0; }
   .key { padding-left: 0; padding-right: 0; }
   .trust dt, .trust dd { display: block; }
@@ -285,9 +274,8 @@ section.say { margin-top: 0; }
   .find { margin-top: 24px; padding: 26px 0 26px; }
   .doors { margin-top: 14px; gap: 26px 32px; }
   .next { margin-top: 44px; }
-  .groups { --cols: 5; --gap-x: 32px; }
-  .few-3 { grid-column: span 3; } .few-3 .events { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .few-4 { grid-column: span 4; } .few-4 .events { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  .events { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 32px; }
   .events svg { height: 54px; }
   .record { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); column-gap: 48px; grid-template-rows: auto 1fr; }
   .record-say p { margin-top: 12px; }

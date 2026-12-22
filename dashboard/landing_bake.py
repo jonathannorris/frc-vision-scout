@@ -15,7 +15,7 @@ and replaces what sits between the `<!--bake:NAME-->` and `<!--/bake:NAME-->` ma
             frames), and a viewer can tell
   path      the followed robot's path through the whole match, with the shots the software saw
   facts     its whole-match record
-  events    every event in the dataset: a bar for each of its matches (index.json and tba/<event>.json), and who won it;
+  events    the ten latest events: a bar for each match (index.json and tba/<event>.json), and who won it;
             teams.json: team number to name, for the search field
 
 Coordinates: clip.json is already turned to the picture (x = metres from the left, red, wall; y = metres from the
@@ -61,20 +61,17 @@ RAW = Path("/Volumes/2TB/frc-match-tracker-data/tba")  # The Blue Alliance's own
 TOP = 970  # the score that fills a skyline: one scale for every event, so they can be compared
 
 
-DISTRICTS = {"on": "Ontario", "ca": "California", "nc": "North Carolina"}  # by the letters of the event key, in this order
 PROVINCIALS = {"oncmp1": "Provincials, Science", "oncmp2": "Provincials, Technology", "oncmp": "Provincial final"}
+RECENT = 10  # events on the page: the latest by date; the rest are on the Events page
 
 
-def event_groups(index):
-    """The events by district, in the order they were played, then Houston's: (title, [(key, name)])."""
+def recent_events(index):
+    """[(key, name)], latest first; events that began on the same day keep Houston's own order, then go by name."""
     ev = index["events"]
-    keys = sorted(ev, key=lambda k: (ev[k]["start_date"], ev[k]["short_name"]))
-    groups = {name: [] for name in DISTRICTS.values()} | {"Other events": []}
-    for k in keys:
-        if k[4:] not in HOUSTON:
-            groups[DISTRICTS.get(k[4:6], "Other events")].append((k, PROVINCIALS.get(k[4:], ev[k]["short_name"])))
-    groups["Championship in Houston"] = [(k, ev[k]["short_name"]) for k in sorted((k for k in ev if k[4:] in HOUSTON), key=lambda k: HOUSTON.index(k[4:]))]
-    return [(name, items) for name, items in groups.items() if items]
+    rank = lambda k: HOUSTON.index(k[4:]) if k[4:] in HOUSTON else 99  # noqa: E731
+    keys = sorted(ev, key=lambda k: (rank(k), ev[k]["short_name"]))
+    keys.sort(key=lambda k: ev[k]["start_date"], reverse=True)
+    return [(k, PROVINCIALS.get(k[4:], ev[k]["short_name"])) for k in keys[:RECENT]]
 
 
 def season_week(key) -> int | None:
@@ -94,7 +91,7 @@ def season_week(key) -> int | None:
     return None
 
 
-def event_card(key, name, more, index, tba) -> str:
+def event_card(key, name, index, tba) -> str:
     ids = {m["id"] for m in index["matches"] if m["event_key"] == key}
     order = {"qm": 0, "sf": 1, "f": 2}
     ms = sorted((m for m in tba["matches"] if m["key"] in ids and m["played"]), key=lambda m: (order.get(m["comp_level"], 1), m["set"], m["number"]))
@@ -111,23 +108,16 @@ def event_card(key, name, more, index, tba) -> str:
     won = ""
     if len(wins[best]) >= 2:
         won = f'<span class="won {best}">Won by <b>{" ".join(str(t) for t in wins[best][-1][best]["teams"])}</b></span>'
-    if key[4:] in HOUSTON:  # the dates are in the heading of the group
-        when = ""
+    if key[4:] in HOUSTON:
+        when = "Houston, "
     else:  # a district's event goes by its week
         week = season_week(key)
         if week is None:
             raise SystemExit(f"no week of the season for {key} in {RAW}")
         when = f'<span class="week">Week {week}</span>, '
-    return (f'<li{" class=\"more\"" if more else ""}><a href="/event/{key}" data-event="{key}"><b>{name}</b>'
+    return (f'<li><a href="/event/{key}" data-event="{key}"><b>{name}</b>'
             f'<svg viewBox="0 0 {n} 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">{bars}</svg>'
             f'<span class="when">{when}<span class="count">{len(ids)} matches</span></span>{won}</a></li>')
-
-
-def dates(index, keys) -> str:
-    """The days from the first of these events to the last, as "Apr 29 to May 2"."""
-    a, b = min(index["events"][k]["start_date"] for k in keys), max(index["events"][k]["end_date"] for k in keys)
-    day = lambda d: f"{MONTHS[int(d[5:7]) - 1]} {int(d[8:])}"  # noqa: E731
-    return day(a) if a == b else f"{day(a)} to {day(b)}"
 
 
 def main() -> None:
@@ -245,16 +235,10 @@ def main() -> None:
 
     # ---- the events
     index = load(f"{args.data}/index.json")
-    ev, names = [], {}
-    for title, items in event_groups(index):
-        note = f' <span class="dates">{dates(index, [k for k, _ in items])}</span>' if items[0][0][4:] in HOUSTON else ""
-        # a district with few events takes only the columns it needs, so small ones stand side by side (landing.css)
-        ev.append(f'<div class="district{f" few few-{len(items)}" if len(items) < 5 else ""}">\n    <h3>{title}{note}</h3>\n    <ul class="events">')
-        for i, (key, name) in enumerate(items):
-            tba = load(f"{args.data}/tba/{key}.json")
-            names.update({t: v["nickname"] for t, v in tba["teams"].items() if v.get("nickname") and t in index["teams"]})
-            ev.append("  " + event_card(key, name, i >= 4, index, tba))
-        ev.append("</ul>\n    </div>")
+    names, tba = {}, {key: load(f"{args.data}/tba/{key}.json") for key in index["events"]}
+    for t in tba.values():
+        names.update({n: v["nickname"] for n, v in t["teams"].items() if v.get("nickname") and n in index["teams"]})
+    ev = ['<ul class="events">'] + ["  " + event_card(key, name, index, tba[key]) for key, name in recent_events(index)] + ["</ul>"]
     out["events"] = "\n".join("    " + s for s in ev)
 
     # the names behind the team numbers, for the search field
