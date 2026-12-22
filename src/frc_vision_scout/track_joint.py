@@ -57,6 +57,7 @@ def relaxed() -> bool:
 
 
 DOUBT_W = 0.25           # weight of a doubted read (identity.py: hardly any bumper colour and many dark pixels: often a shirt)
+DOUBT_MAX = 0.05         # weight of a label that rests on doubted reads alone, however many: the same shirt is read again and again
 LABEL_SHARE = 0.75       # a piece read as several teams takes the one with at least this share of the weight
 
 
@@ -69,18 +70,27 @@ def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_te
     from .track import attach_reads
 
     W: dict = {}
+    clear = set()   # (piece, team) with at least one read that is not doubted
     seen = set()
     for r, t in zip(reads, attach_reads(reads, tracks, d, teams)):
         if t is not None:
             seen.add((t, int(r["frame"]), int(r["team"])))
             q = W.setdefault(t, {})
             q[int(r["team"])] = q.get(int(r["team"]), 0.0) + (DOUBT_W if r.get("doubt") else 1.0)
+            if not r.get("doubt"):
+                clear.add((t, int(r["team"])))
     tied: dict = {}
     for t, f, tm, dbt in more or []:
         if (t, f, tm) not in seen:
             seen.add((t, f, tm))
             q = tied.setdefault(t, {})
             q[tm] = q.get(tm, 0.0) + (DOUBT_W if dbt else 1.0)
+            if not dbt:
+                clear.add((t, tm))
+    for t, q in W.items():
+        for tm in q:
+            if (t, tm) not in clear:
+                q[tm] = min(q[tm], DOUBT_MAX)
     for t, q in tied.items():   # a tie can be wrong (a partner hidden behind the robot in the field picture): one read
         for tm, n in q.items():  # through a tie is a hint, two are little, more are as good as half their number
             if tm in W.get(t, {}):
