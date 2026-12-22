@@ -174,8 +174,14 @@ private run notes (not in the repo): `data/work/synth_20261212/codex_realism_202
 - **Modelled people (22 December 2026):** `apply_look.py --people-kit data/work/synth_20261212/people_kit` (used with
   `--refine`) replaces the tube figures with 29 Rocketbox bodies (MIT). The kit is not in the repo; the copy is on the NAS
   as `synthetic_20261212/people_kit_rocketbox.tar`. Keep its pictures at 512 px: 1024 px nearly filled a 24 GB card.
-- **Cost with both:** 1 h 44 min and about $0.88 for a whole Ontario match on one RTX 4090 with five workers, about 1.8
-  times the realism clips before them. The figures below are for the older look.
+- **Faster scene and masks (22 December 2026, default):** build the scene with `"fuel_instances":true` and it also groups
+  the people and keeps the number of drawn objects constant; `realism_range.sh` draws the end cameras' masks with
+  Workbench and needs `vast/lens_masks.py` beside it on the machine. 240 frames went from 416 to 246 s. Build older
+  scenes again (about 45 s). README, "Where the render time went".
+- **Cost now:** about an hour and $0.50 for a whole Ontario match on one RTX 4090 with five workers. This is projected from
+  240 and 300 frames; the match rendered before the change took 1 h 44 min and $0.88. The figures below are for the older look.
+- **Shimmer check:** the finish log must say `robots steadied in all cameras`. A `WARNING: robots NOT steadied` means the end
+  cameras' masks are missing: pull with `--view-ids`, and stage black-ball repairs with the current `fuel_guard.py`.
 - **Measured by Codex on one RTX 4090:** Ontario about 41 to 44 min and $0.42 to $0.54 a match, Championship 44 min
   and $0.44 (was 111 min and $1.22).
 - **Not yet done:** the merged render script (realism and cost changes together) has not rendered a frame. Start the

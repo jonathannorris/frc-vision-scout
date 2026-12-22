@@ -49,6 +49,8 @@ fi
 # Against shimmer: 16 samples in every camera, and the end cameras' robot IDs that finish.py steadies them by.
 # Members of EXTRA come later and win.
 extra=$extra',"field_aa":{"samples":16},"view_samples":16,"view_ids":true,"view_percentage":100'
+# Those masks are drawn by Workbench through a straight lens and looked up through the real one afterwards.
+extra=$extra',"view_id_engine":"BLENDER_WORKBENCH"'
 extra=$extra',"vis_tick":true,"open":"/root/blender/jobs/'$job'/scene.blend"'
 # Use a new tag for a fuel_guard.py retry. Reload Cycles each frame only on
 # the suspect stretch. Keep motion blur and repeat the Workbench witness.
@@ -73,8 +75,9 @@ while true; do
   if (( n==parts )); then break; fi
   sleep 2
 done
-date +%s.%N >> "$base.wall"
 wait
+for ((k=0; k<parts; k++)); do grep -q '^exit 0 ' "$dir/render_$tag$k.done" && python3 -B lens_masks.py "$dir/render_$tag$k"; done
+date +%s.%N >> "$base.wall"
 for ((k=0; k<parts; k++)); do
   cat "$dir/render_$tag$k.done"
   grep -q '^exit 0 ' "$dir/render_$tag$k.done"

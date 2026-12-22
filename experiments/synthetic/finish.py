@@ -490,6 +490,8 @@ def main():
                                not (screen and screen["size"][0] != W))
         if a.follow_robots:
             print("robots steadied in all cameras (--no-follow-robots turns this off)")
+        elif a.strict and a.video and views and not a.reuse_broadcast:
+            print("WARNING: robots NOT steadied, they will shimmer: the end cameras' ID pictures (id_view_*) are missing")
     a.steady_robots = a.steady_robots or a.follow_robots
     if a.steady_robots and (not a.strict or (screen and (screen["size"][0] != W or
             not 0 <= screen["window_y0"] <= screen["size"][1] - H))):

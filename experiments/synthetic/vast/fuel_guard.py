@@ -76,6 +76,9 @@ def stage(dest, root, timing, replacements):
     dest.mkdir()
     hashes = {}
     passes = ['beauty', 'id', *timing['views'], *timing.get('view_ids', [])]
+    # An Ontario render does not name its end cameras' masks in timing.json. Without them finish.py cannot steady robots.
+    first = timing['frames'][0]['index']
+    passes += [k for k in ('id_'+v for v in timing['views']) if k not in passes and (root/f'{k}_{first:05d}.png').exists()]
     for row in timing['frames']:
         i = row['index']
         for kind in passes:
