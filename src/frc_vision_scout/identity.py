@@ -145,7 +145,7 @@ _ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDV
 # window sets: name -> list of (window name, width fraction or None for the whole band, x start fraction)
 _W45 = [round(x, 2) for x in np.arange(0, 1 - 0.45 + 1e-6, 0.12)]   # 0, .12, .24, .36, .48
 _W65 = [round(x, 2) for x in np.arange(0, 1 - 0.65 + 1e-6, 0.12)]   # 0, .12, .24
-SPLITS = ("all", "own")   # FRC_IDENTITY_SPLITS
+SPLITS = ("all", "own", "either")   # FRC_IDENTITY_SPLITS
 SPLIT_PIECES = 3          # "all": splits of at most this many pieces
 WINDOW_SETS = {
     "all": [("band", None, 0.0)] + [(f"w0.45_{x:.2f}", 0.45, x) for x in _W45] + [(f"w0.65_{x:.2f}", 0.65, x) for x in _W65],
@@ -401,11 +401,14 @@ class Reader:
 
     def set_candidates(self, teams: list[int], splits: str = "own") -> None:
         """splits (FRC_IDENTITY_SPLITS): "own" = each number as the tokenizer's own pieces; "all" = every way to cut it
-        into at most SPLIT_PIECES pieces of the vocabulary (number_splits)."""
+        into at most SPLIT_PIECES pieces of the vocabulary (number_splits); "either" = both, score() gives the own
+        splits' columns first, then the same teams by all splits."""
         torch = self.torch
         self.splits = splits
         if splits != "own":
-            return self._set_splits(teams)
+            self._set_splits(teams)
+            if splits == "all":
+                return
         ids = [self.tok(str(t), add_special_tokens=False).input_ids for t in teams]
         L = max(len(x) for x in ids) + 1
         dec_in = torch.full((len(teams), L), self.pad, dtype=torch.long)
@@ -464,7 +467,7 @@ class Reader:
             enc = self.model.encoder(pixel_values=pv).last_hidden_state
             if getattr(self.model, "enc_to_dec_proj", None) is not None:
                 enc = self.model.enc_to_dec_proj(enc)
-            if self.splits != "own":
+            if self.splits == "all":
                 return self._score_splits(enc)
             n, K = enc.shape[0], len(self.candidates)
             cached = self._dec_cache.get(n)
@@ -484,7 +487,8 @@ class Reader:
                 out = self.model.decoder(input_ids=di, attention_mask=am, encoder_hidden_states=e2)
             lp = out.logits.float().log_softmax(-1)
             g = lp.gather(-1, tg_c)[..., 0] * dm
-            return g.sum(-1).view(n, K).cpu().numpy()
+            own = g.sum(-1).view(n, K).cpu().numpy()   # with "either" too: the very same pass as "own", bit for bit
+            return own if self.splits == "own" else np.concatenate([own, self._score_splits(enc)], 1)
 
 
 def number_splits(number: str, vocab, pieces: int = SPLIT_PIECES) -> list[list[str]]:
@@ -649,7 +653,7 @@ def score_windows(reader: Reader, d: pd.DataFrame, crops: list, wset: list, batc
         t_gpu += time.time() - t
         items += keys
     th.join()
-    S = np.concatenate(out) if out else np.zeros((0, len(reader.candidates)))
+    S = np.concatenate(out) if out else np.zeros((0, len(reader.candidates) * (1 + (getattr(reader, "splits", "own") == "either"))))
     return S, items, {"score_wall_s": round(time.time() - t0, 1), "model_calls_s": round(t_gpu, 1),
                       "preprocess_cpu_s": round(t_prep[0], 1)}
 
@@ -681,6 +685,38 @@ def summarise(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, window_n
     for t in six:
         out[f"s{t}"] = best[f"s{t}"].round(3).to_numpy()
     return out
+
+
+def score_arrays(S: np.ndarray) -> dict:
+    """The raw scores as saved: scores (6 columns, as ever) and, with FRC_IDENTITY_SPLITS=either, scores_splits."""
+    S = S.astype(np.float32)
+    return {"scores": S} if S.shape[1] <= 6 else {"scores": S[:, :6], "scores_splits": S[:, 6:]}
+
+
+def read_scores(d: pd.DataFrame, S: np.ndarray, items: list, teams: dict, read_margin: float = 10.0) -> pd.DataFrame:
+    """summarise(), and with FRC_IDENTITY_SPLITS=either (two sets of columns in S, Reader.set_candidates) the two
+    scorings of each crop put together: each has its own medians, and the crop's row is that of the scoring with the
+    larger margin (column by_splits: 1 = all splits), so a crop is a read when either margin reaches the threshold.
+    An old read never disappears: when both name a team at read_margin or more and not the same one, the own splits' row
+    stays and is marked (contradicted; mark_contradicted makes it a doubted read)."""
+    six = teams["red"] + teams["blue"]
+    if S.shape[1] == len(six):
+        return summarise(d, S, items, teams)
+    a, b = summarise(d, S[:, :len(six)], items, teams), summarise(d, S[:, len(six):], items, teams)
+    against = (a.margin >= read_margin) & (b.margin >= read_margin) & (a.pred != b.pred)
+    new = (b.margin > a.margin) & ~against
+    out = a.copy()
+    out.loc[new] = b.loc[new]
+    out["by_splits"], out["contradicted"] = new.astype(int), against.astype(int)
+    return out
+
+
+def mark_contradicted(sc: pd.DataFrame) -> pd.DataFrame:
+    """read_scores' contradicted crops count as doubted ones: a read for the tracker, one weak vote for the certainty."""
+    if "contradicted" in sc and (sc.contradicted == 1).any():
+        sc = sc.copy()
+        sc["doubt"] = ((sc.contradicted == 1) | (sc.doubt == 1 if "doubt" in sc else False)).astype(int)
+    return sc
 
 
 # ============================================================================ is the number on a bumper? doubted crops (experiment 87)
@@ -721,7 +757,8 @@ def mark_doubt(sc: pd.DataFrame, crops: list, S: np.ndarray, items: list, teams:
     A = S - np.median(S, axis=0)
     best: dict = {}
     want = sc[sc.margin >= min_margin]
-    pred = {i: six.index(int(t)) for i, t in zip(want.index, want.pred)}
+    side = want.by_splits if "by_splits" in want else [0] * len(want)   # the scoring this row came from (read_scores)
+    pred = {i: six.index(int(t)) + len(six) * int(b) for i, t, b in zip(want.index, want.pred, side)}
     for row, (i, name) in zip(A, items):
         if i in pred and (i not in best or row[pred[i]] > best[i][0]):
             best[i] = (row[pred[i]], name)
@@ -753,7 +790,7 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     reads = reads_from_scores(sc, s["read_margin"])
     if end_reads is not None:
         reads = reads + end_reads
-    cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt") if c in sc] \
+    cols = SCORE_COLS + [c for c in ("strip", "dark", "doubt", "by_splits") if c in sc] \
         + [c for c in sc.columns if c.startswith("s") and c[1:].isdigit()]
     sc[cols].to_csv(od / SCORES_FILE, index=False)
     per_team = {str(t): int(sum(r["team"] == t for r in reads)) for al in ("red", "blue") for t in teams[al]}
@@ -821,7 +858,7 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
         i1 = np.where((off % ps) == 0)[0]
         S1, it1, tm1 = score_windows(reader, d.iloc[i1], [crops[i] for i in i1], wset, int(s["batch"]))
         it1 = [(int(i1[j]), w) for j, w in it1]
-        p1 = summarise(d, S1, it1, teams) if len(it1) else d.iloc[:0].assign(margin=[], pred=[])
+        p1 = read_scores(d, S1, it1, teams) if len(it1) else d.iloc[:0].assign(margin=[], pred=[])
         keep = cascade_select(d, off, p1, ct, ps, float(s["cascade_iou"]))
         i2 = np.where(keep & ((off % ps) != 0))[0]
         S2, it2, tm2 = score_windows(reader, d.iloc[i2], [crops[i] for i in i2], wset, int(s["batch"]))
@@ -832,14 +869,15 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
                 "pass2_crops": int(len(i2)), "skipped_crops": int(len(d) - len(i1) - len(i2))}
     else:
         S, items, timing = score_windows(reader, d, crops, wset, int(s["batch"]))
-    np.savez_compressed(work_dir(match_id, "identity") / "window_scores.npz", scores=S.astype(np.float32),
+    np.savez_compressed(work_dir(match_id, "identity") / "window_scores.npz", **score_arrays(S),
                         crop=np.array([j for j, _ in items], np.int32), window=np.array([w for _, w in items]),
                         teams=np.array(teams["red"] + teams["blue"]), frame=d.frame.to_numpy(),
                         box=d[["x0", "y0", "x1", "y1"]].to_numpy(float), bpt=d[["bx", "by"]].to_numpy(float),
                         alliance=d.alliance.to_numpy().astype(str), conf=d.conf.to_numpy(float), overlap=d.overlap.to_numpy(float))
-    sc = summarise(d, S, items, teams) if len(items) else d.iloc[:0].assign(pred=[], second=[], margin=[])
+    sc = read_scores(d, S, items, teams, float(s["read_margin"])) if len(items) else d.iloc[:0].assign(pred=[], second=[], margin=[])
     if s["doubt"] and len(items):
         sc = mark_doubt(sc, crops, S, items, teams, min(float(s["fill_margin"]), float(s["read_margin"])))
+    sc = mark_contradicted(sc)
     end_reads, end_meta, pre = None, None, None
     if s["endview"]:   # FRC_IDENTITY_ENDVIEW: end-camera reads, same reader (candidates already set)
         from . import identity_endview

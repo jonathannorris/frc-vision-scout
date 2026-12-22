@@ -40,12 +40,51 @@ def test_tree_holds_every_split_once():
 def test_setting(monkeypatch):
     monkeypatch.delenv("FRC_IDENTITY_SPLITS", raising=False)
     assert I.settings()["splits"] == I.DEFAULTS["splits"]
-    for v in ("own", "all", "ALL"):
+    for v in ("own", "all", "ALL", "either"):
         monkeypatch.setenv("FRC_IDENTITY_SPLITS", v)
         assert I.settings()["splits"] == v.lower()
     monkeypatch.setenv("FRC_IDENTITY_SPLITS", "best")
     with pytest.raises(ValueError):
         I.settings()
+
+
+TEAMS = {"red": [111, 222, 333], "blue": [444, 555, 666]}
+
+
+def _scores(rows):
+    """crops of a red robot, one window each: rows = (own scores of the three red teams, the same by all splits)"""
+    import pandas as pd
+    n = len(rows)
+    S = np.zeros((2 * n + 1, 12))                       # as many empty crops again, so every median is 0
+    for i, (own, splits) in enumerate(rows):
+        S[i, :3], S[i, 6:9] = own, splits
+    d = pd.DataFrame({"frame": range(len(S)), "alliance": "red", "bx": 0.0, "by": 0.0, "conf": 0.9, "x0": 0.0, "y0": 0.0,
+                      "x1": 9.0, "y1": 9.0})
+    return d, S, [(i, "w0.45_0.00") for i in range(len(S))]
+
+
+def test_either_takes_the_larger_margin_and_keeps_every_old_read():
+    d, S, items = _scores([([12, 0, 0], [8, 0, 0]),       # read by the own splits only
+                           ([1, 0, 0], [0, 14, 0]),       # read by all splits only
+                           ([5, 0, 0], [0, 0, 6]),        # no read: the larger margin feeds the vote
+                           ([11, 0, 0], [0, 15, 0]),      # both, not the same team
+                           ([11, 0, 0], [15, 0, 0])])     # both, the same team
+    sc = I.read_scores(d, S, items, TEAMS)
+    assert sc.pred.tolist()[:5] == [111, 222, 333, 111, 111]
+    assert sc.margin.tolist()[:5] == [12, 14, 6, 11, 15]
+    assert sc.by_splits.tolist()[:5] == [0, 1, 1, 0, 1] and sc.contradicted.tolist()[:5] == [0, 0, 0, 1, 0]
+    reads = I.reads_from_scores(I.mark_contradicted(sc), 10.0)
+    assert [(r["team"], r.get("doubt", 0)) for r in reads] == [(111, 0), (222, 0), (111, 1), (111, 0)]
+    old = I.reads_from_scores(I.read_scores(d, S[:, :6], items, TEAMS), 10.0)
+    assert {(r["frame"], r["team"]) for r in old} <= {(r["frame"], r["team"]) for r in reads}
+    assert "by_splits" not in I.read_scores(d, S[:, :6], items, TEAMS)
+
+
+def test_saved_scores_keep_their_shape():
+    S = np.arange(24.0).reshape(2, 12)
+    a = I.score_arrays(S)
+    assert (a["scores"] == S[:, :6]).all() and (a["scores_splits"] == S[:, 6:]).all()
+    assert list(I.score_arrays(S[:, :6])) == ["scores"]
 
 
 class _Tok:
@@ -110,5 +149,10 @@ def _check(fast):
             p += np.exp(sum(float(lp[c, ids[c + 1]]) for c in range(len(ids) - 1)))
         want[i, k] = np.log(p)
     assert np.allclose(got, want, atol=1e-4)
+    r.set_candidates(teams, "own")
+    own = r.score(pv)
+    r.set_candidates(teams, "either")                                    # both, the own columns bit for bit
+    both = r.score(pv)
+    assert both.shape == (5, 6) and (both[:, :3] == own).all() and np.allclose(both[:, 3:], got, atol=1e-6)
     r.set_candidates(teams, "own")                                       # and the old way still works after it
     assert (r.score(pv) < got).all()

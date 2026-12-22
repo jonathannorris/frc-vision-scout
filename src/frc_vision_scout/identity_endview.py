@@ -296,7 +296,7 @@ def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
                     "team": int(r.pred), "margin": round(float(r.margin), 2), "alliance": r.alliance,
                     "det_conf": round(float(t.det_conf), 3),
                     "box": [round(float(t.x0), 1), round(float(t.y0), 1), round(float(t.x1), 1), round(float(t.y1), 1)],
-                    "source": "automatic"})
+                    "source": "automatic", **({"doubt": 1} if getattr(r, "doubt", 0) == 1 else {})})
     return out
 
 
@@ -376,13 +376,13 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
         S, items, timing = I.score_windows(reader, d, crops, wset, int(s["batch"]))
     else:
         S, items, timing = np.zeros((0, 6)), [], {"model_calls_s": 0.0}
-    np.savez_compressed(wd / "end_scores.npz", scores=S.astype(np.float32),
+    np.savez_compressed(wd / "end_scores.npz", **I.score_arrays(S),
                         crop=np.array([j for j, _ in items], np.int32), window=np.array([w for _, w in items]),
                         teams=np.array(teams["red"] + teams["blue"]))
     reads: list = []
     n_ok = 0
     if items:
-        sc = I.summarise(d, S, items, teams).reset_index(drop=True)
+        sc = I.mark_contradicted(I.read_scores(d, S, items, teams, float(s["end_margin"]))).reset_index(drop=True)
         sc = assign(sc, pose, tr)
         sc["match"] = match_id
         sc.to_csv(wd / "end_scored.csv.gz", index=False)
