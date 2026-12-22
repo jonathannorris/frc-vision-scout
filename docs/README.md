@@ -5,6 +5,7 @@
 | [architecture.md](architecture.md) | The system end to end: the broadcast frame, each pipeline stage and how well it measures, the machines and data flow, the website, hosting, the 3D replay, lessons learned, where things stand |
 | [pipeline.md](pipeline.md) | Running the pipeline: setup, commands, per-match inputs, output files, detector, shots and fuel method, the batch runner, the data folder, known limits |
 | [identity.md](identity.md) | Which robot is which team: the bumper reader, the visual matcher, how the two are combined, name certainty grades, and the experiments behind them |
+| [headings.md](headings.md) | Which way each robot points: the optional heading step, its settings and how well it measures |
 | [season-queue.md](season-queue.md) | Whole events as a background job on the batch PC: status, pause, adding an event or a new venue |
 | [keeping-docs-current.md](keeping-docs-current.md) | Which fact lives where, what to update when something changes, and the script that writes the site's counts into the docs |
 | [architecture/index.html](architecture/index.html) | Source of the public [architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW), the living version with the run-by-run history |

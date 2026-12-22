@@ -1075,7 +1075,7 @@ const STATUS = [
   { state: "prototype", title: "Launches per robot from the alliance cameras",
     text: "Built, tested and switched off. On older simulated matches 86% of robots come within 20% of the truth, on the first realistic one two of six; the mark for showing the counts is 90%, and real fast shooters come out about a fifth short. Three AI models are now counting four real robots' matches separately, as a better reference." },
   { state: "prototype", title: "Robot heading",
-    text: "Measured in a study, not in the pipeline yet. A small network trained on simulated matches gives the angle of a robot's chassis, and two cameras agree within 15 degrees 89% of the time on 16 real matches. Which side is the front is not reliable. The headings in the 3D replay are still inferred from how the robot moves and shoots." },
+    text: "An optional step of the pipeline, switched off until it has been reviewed. A small network trained on simulated matches gives the angle of a robot's chassis, and two cameras agree within 15 degrees 89% of the time on 16 real matches. Which side is the front is settled for only 38 of 576 teams so far. The headings in the 3D replay are still inferred from how the robot moves and shoots." },
   { state: "done", title: "Simulated matches with exact truth",
     text: "Matches rendered from real ones, in the broadcast's own layout, with every position, launch and number known. They score each stage, tune the certainty grades and train the detector. They are easier than real video in some ways (clean bumpers, few pile-ups) and harder in others, so a result on them is not a forecast." }
 ];

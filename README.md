@@ -178,9 +178,9 @@ Honest limits:
 - **Per-robot fuel** is an estimate with a range; alliance totals come from the score bar. It agrees with Statbotics fuel
   ratings at 0.94 over 334 team-events, but squeezes teams together (weak teams credited a few balls too many, strong teams
   a few too few). No real match has a true count per robot to check it against; the range was set on one simulated match.
-- **Heading** is not measured on the site: the 3D replay turns robots the way they drive and shoot. A study read the angle
-  of the chassis from single pictures (two cameras agree within 15 degrees 89% of the time on 16 real matches). It is not in
-  the pipeline, and which side is the front is not reliable.
+- **Heading** is not measured on the site: the 3D replay turns robots the way they drive and shoot. An
+  optional step, off by default, reads the angle of the chassis from single pictures (two cameras agree within 15 degrees 89%
+  of the time on 16 real matches). Which side is the front is settled for few teams ([docs/headings.md](docs/headings.md)).
 - **Coverage**: some official matches are missing. The largest group in Ontario is Durham's, where many videos give almost no
   bumper reads or have no score bar; Houston's are held mostly for camera fits that could not be trusted. Passes and dead
   time cover 727 Ontario matches only.

@@ -255,7 +255,8 @@ It keeps three kinds of fact apart, and its About panel says so:
   angle of the chassis from single pictures. A small network trained only on simulated matches was tested on 16 real ones:
   the field camera and an alliance camera, measured separately, are 5.3 degrees apart at the median and within 15 degrees
   89% of the time (mixed-up pairs: 37%). A square robot looks the same every quarter turn, and the front it names is not
-  reliable: 57% of launches leave on the described side, where chance is 25%. It is not in the pipeline.
+  reliable: 57% of launches leave on the described side, where chance is 25%. Since the same day it
+  is an optional step, off by default ([headings.md](headings.md)); the site does not use it.
 - **Simulated**: all 504 balls from the official starting layout, pick-ups, hoppers, bounces and rolls. The balls
   are not tracked, so ball motion is an illustration. The software does not see every launch; counted fuel with no
   detected launch is drawn from a likely robot.
@@ -330,5 +331,5 @@ As of 22 Dec 2026:
 - **Fuel:** no real match has a true count per robot to check the split against. In Houston the score bar reads a median of
   10 balls below the official total per alliance, and 447 low-camera matches still have the older launch setting because
   their videos have to be fetched again. At Cabarrus fuel by period is missing in 55 matches.
-- **Built or studied, not in use:** launches per robot from the alliance views (switched off), robot heading (a study), and
+- **Built or studied, not in use:** launches per robot from the alliance views (switched off), robot heading (an optional step), and
   matcher-first naming (an option).
