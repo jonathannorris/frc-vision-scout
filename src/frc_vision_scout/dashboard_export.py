@@ -1156,6 +1156,7 @@ def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps
     borrowed fit (borrowed_from names it) failed the check against this match's field detections, so the view gave
     nothing."""
     from . import track_views as TV
+    from .side_views import base as view_base
 
     vp = src.get("view_positions.csv")
     obs: dict[str, list] = {s: [] for s in SLOTS}
@@ -1191,9 +1192,11 @@ def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps
     ob = vt.get("observations") or {}
     fits, borrowed = {}, {v: (b[0] if isinstance(b, list) and b else b) for v, b in (ob.get("borrowed") or {}).items()}
     refused = set(vt.get("borrowed_fit_refused") or [])
-    for v, fit in (ob.get("fits") or {}).items():
-        fits[v] = "own" if (isinstance(fit, list) and fit and fit[0]) else (
-            "refused" if v in refused else ("borrowed" if v in borrowed else "none"))
+    for n, fit in (ob.get("fits") or {}).items():
+        v = view_base(n)   # "blue2" = the blue view after its camera moved (side_views.py): one entry per view
+        if fits.get(v) != "own":
+            fits[v] = "own" if (isinstance(fit, list) and fit and fit[0]) else (
+                "refused" if v in refused else ("borrowed" if v in borrowed else "none"))
     rec = {"setting": "on", "fits": fits, "borrowed_from": borrowed, "view_seen_s": seen, "vbox_frame": [1920, 1080]}
     if "passes" in vt:   # strict mode (experiment 76 part 4): what the final tracks actually used, per view
         used = {v for s in SLOTS for o in obs[s] for v in [o[1]]}

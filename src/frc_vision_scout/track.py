@@ -1510,13 +1510,15 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             "status": st_o, "zone": zones[out_start:],
         }))
         if dv is not None:   # track_views: pos_state d / v / c, and the view observations used
+            from .side_views import base
+
             vd = slot_vdets.get(slot, {})
             vk = np.array([j for j, f in enumerate(frames_out.tolist()) if used_o[j] and f in vd], int)
             seen_v = TV.fill(vk, st_o == "detected", n_out, VIEW_STEP)
             slot_dfs[-1]["pos_state"] = np.where(st_o == "detected", "d", np.where(seen_v, "v", "c"))
             for j in vk.tolist():
                 r = dv.iloc[vd[int(frames_out[j])]]
-                view_rows.append({"frame": int(fm.to_v(int(frames_out[j]))), "slot": slot, "view": r.view, "x0": r.x0, "y0": r.y0,
+                view_rows.append({"frame": int(fm.to_v(int(frames_out[j]))), "slot": slot, "view": base(str(r.view)), "x0": r.x0, "y0": r.y0,
                                   "x1": r.x1, "y1": r.y1, "conf": r.conf, "fx": round(float(r.fx), 3),
                                   "fy": round(float(r.fy), 3), "cut": int(bool(r.cut))})
     log["innovation_outliers_rejected"] = rejected

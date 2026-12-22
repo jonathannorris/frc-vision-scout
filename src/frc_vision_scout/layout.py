@@ -170,7 +170,12 @@ def match_spec(match_id: str) -> Spec:
 
 
 def has_end_views(match_id: str) -> bool:
-    return match_spec(match_id).end_views
+    """Whether the bumper reader has alliance views to read: the split layout's end views, or cmp2026's side views
+    (side_views.py, FRC_SIDE_VIEWS)."""
+    from . import side_views as SV
+
+    s = match_spec(match_id)
+    return s.end_views or (s == COMPOSITES[SV.LAYOUT] and SV.enabled())
 
 
 def source_geometry(spec: Spec) -> dict | None:

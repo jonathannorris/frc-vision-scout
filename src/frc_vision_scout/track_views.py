@@ -419,7 +419,9 @@ def team_check(sc: pd.DataFrame | None, pieces: dict, dv: pd.DataFrame, slot_tea
     rep = {"no_reads_file": sc is None, "pieces": 0, "with_reads": 0, "contradicted": [], "unchecked_dropped": 0}
     team_al = {int(t): al for al in teams for t in teams[al]}
     if sc is not None:
-        S = {v: g for v, g in sc.groupby("view")}
+        from .side_views import base   # "blue2" (a second camera stretch) is the blue view; stages count their own stretches
+
+        S = {v: g for v, g in sc.groupby(sc["view"].astype(str).map(base))}
     OB = dv[["bx", "by"]].to_numpy(float)
     W = (dv.x1 - dv.x0).to_numpy(float)
     VW = dv.view.to_numpy()
@@ -435,7 +437,7 @@ def team_check(sc: pd.DataFrame | None, pieces: dict, dv: pd.DataFrame, slot_tea
             votes: dict = {}
             fr = np.array([f for f, _ in obs], int)
             js = np.array([j for _, j in obs], int)
-            g = S.get(VW[js[0]])
+            g = S.get(base(str(VW[js[0]])))
             if g is None:
                 continue
             g = g[(g.frame >= fr.min() - TEAM_FRAMES) & (g.frame <= fr.max() + TEAM_FRAMES)]
