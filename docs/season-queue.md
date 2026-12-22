@@ -78,7 +78,12 @@ camera are reused:
 ### Holding events back
 
 `"hold": {"after": "2026capin", "hours": 3, "go": "GO"}` in `queue.json` keeps everything listed behind that entry waiting until the file
-`~/frc-season-queue/GO` exists or the hours have passed. Entries with `"ahead": true` get their alliance-view pass meanwhile.
+`~/frc-season-queue/GO` exists or the hours have passed. Entries with `"ahead": true` get their detection and alliance-view pass meanwhile.
+
+### One detector per event
+
+The queue notes the detector files an entry starts with. If one of them changes before the entry is detected, it pauses and says so: put the file back, or
+start the event again. Files named `..._v3.pt` and the like are only kept copies and do not count. A full second run ("run" without "library_from") builds its own photo store.
 
 ### The progress page
 

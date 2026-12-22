@@ -38,6 +38,7 @@ import argparse
 import ctypes
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -243,7 +244,7 @@ class Queue:
         self.out, self.work, self.dash = (self.data / x for x in ("out", "work", "dash"))
         self.lock = GpuLock(Path(self.cfg["lock"]), self.root)
         self.state = read_json(self.root / "state.json") or {}
-        for k, v in (("tries", {}), ("left_out", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}), ("begun", {}), ("ahead_done", {}),
+        for k, v in (("tries", {}), ("left_out", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}), ("begun", {}), ("ahead_done", {}), ("detector", {}),
                      ("yields", [])):
             self.state.setdefault(k, v)
         self.ev: dict = {}                            # the entry being run
@@ -626,6 +627,26 @@ class Queue:
             write_json(d / "status.json", {"match": m, "event_key": ev["event"], "stages": keep, "info": info,
                                            "seeded_from": str(s), "seeded_at": now()})   # last: marks the copy complete
 
+    def detected(self, ev: dict) -> None:
+        while True:
+            try:
+                return self.fresh(ev)
+            except Yield:
+                self.wait_clear()
+
+    def same_detector(self) -> None:
+        """One event, one detector: the weights files an entry started with are the ones it ends with. A changed file pauses the
+        queue, because its remaining matches would be made with another detector than the first ones."""
+        now_ = {p.name: hashlib.md5(p.read_bytes()).hexdigest() for p in sorted((self.work / "models").glob("robot_pose*.pt"))
+                if not re.search(r"_v\d+$", p.stem)}
+        was = self.state["detector"].setdefault(self.rid(self.ev), now_)
+        bad = [n for n in was if n in now_ and was[n] != now_[n]]
+        if bad and not (self.root / "PAUSE").exists():
+            (self.root / "PAUSE").write_text(f"{', '.join(bad)} changed in the middle of {self.rid(self.ev)}\n")
+            self.log(f"{self.rid(self.ev)}: {', '.join(bad)} is not the file this event was started with, pausing")
+        if bad:
+            raise Yield("another detector")
+
     def fresh(self, ev: dict) -> None:
         """Matches without seeded inputs: the batch's own prepare, score bar, camera fit and detection."""
         def todo(*st):
@@ -659,6 +680,7 @@ class Queue:
                     else:
                         self.failed(m, "calibration", str(v))
         while todo("detect"):
+            self.same_detector()
             ms = todo("detect")[:self.cfg["detect_group"]]
             self.gpu_batch("detect", ms, ["--until", "detect"], {}, ("detect",))
         for m in todo():                              # nothing after detect would run for these
@@ -736,9 +758,10 @@ class Queue:
 
         while todo():
             try:
+                self.same_detector()
                 self.hold(go)
             except Yield:
-                continue
+                self.wait_clear()
 
     def reads(self, ms: list[str]) -> None:
         """identify, then track_noreads + match, for one group in one hold. The reader-mode call is the stage combined
@@ -935,17 +958,18 @@ class Queue:
         return f"for the go-ahead, or {left / 3600:.1f} h more" if left > 0 else None
 
     def ahead(self, ev: dict) -> bool:
-        """What may be done for a held entry that has "ahead": true: copying its inputs and the alliance-view pass. True when
+        """What may be done for a held entry that has "ahead": true: copying its inputs, detection and the alliance-view pass. True when
         something was done. Not with little disk room: a full disk would stop the entry that is being run."""
         r = self.rid(ev)
         if not ev.get("ahead") or r in self.state["ahead_done"] or free_gb(self.root) < self.cfg["min_free_gb"] + ev.get("ahead_gb", 1.0):
             return False
         self.ev = ev
-        self.log(f"{r}: alliance views ahead of its turn")
+        self.log(f"{r}: detection and alliance views ahead of its turn")
         self.save(event=None, paused_why=None)
         self.begin(ev)
         self.wait_clear()
         self.seed(ev)
+        self.detected(ev)
         self.views(ev)
         self.state["ahead_done"][r] = now()
         self.save()
@@ -996,6 +1020,12 @@ class Queue:
                 shutil.copytree(src, tmp)
                 os.replace(tmp, dst)
                 self.log(f"{r}: photo store of the first run copied")
+        store = self.work / "library_match" / ev["event"]
+        if "run" in ev and not ev.get("library_from") and store.exists():
+            old = self.work / "library_match_old" / f"{ev['event']}_before_{r}"       # a full run builds its own
+            old.parent.mkdir(exist_ok=True)
+            os.replace(store, old)
+            self.log(f"{r}: the photo store of the earlier run put aside")
         if "run" in ev:
             for m in self.matches(ev):
                 if (self.dash / m).exists() and self.staged(m, {"event": ev["event"]}):
@@ -1018,12 +1048,7 @@ class Queue:
         self.page()
         self.wait_clear()
         self.seed(ev)
-        while True:
-            try:
-                self.fresh(ev)
-                break
-            except Yield:
-                self.wait_clear()
+        self.detected(ev)
         self.views(ev)
         ms, n = self.matches(ev), self.cfg["reads_group"]
         for i in range(0, len(ms), n):                # the CPU half of a group fills the pause after its GPU hold

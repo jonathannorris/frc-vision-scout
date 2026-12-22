@@ -392,6 +392,37 @@ def test_second_pass_over_some_matches(tmp_path):
     assert start(root).wait(60) == 0 and len(did(root)) == n
 
 
+def test_new_detection_ahead_and_one_detector_per_event(tmp_path):
+    """Seeded without detections: a held entry is detected and gets its views ahead. A detector file that changes in the middle of an event
+    pauses the queue; a full second run puts the first run's photo store aside."""
+    root = setup(tmp_path, wait_poll_s=0.1, env={"FAKE_S": 0.3}, detect_group=1)
+    c = json.loads((root / "queue.json").read_text())
+    e = {**c["events"][0], "seed_until": "calibration"}
+    c.update(events=[{**e, "matches": []}, {**e, "run": "2026test-v4", "ahead": True, "ahead_gb": 0}], hold={"after": "2026test", "hours": 100, "go": "GO"})
+    (root / "queue.json").write_text(json.dumps(c))
+    w, store = root / "data/work/models/robot_pose.pt", root / "data/work/library_match/2026test"
+    w.parent.mkdir(parents=True)
+    store.mkdir(parents=True)
+    (store / "photo").write_text("old")
+    w.write_text("four")
+    p = start(root)
+    until(lambda: any(" detect" in x for x in did(root)), 60)
+    w.write_text("other")
+    until(lambda: (root / "PAUSE").exists())
+    assert "robot_pose.pt changed in the middle of 2026test-v4" in (root / "PAUSE").read_text()
+    assert not store.exists() and list((root / "data/work/library_match_old").glob("2026test_*/photo"))
+    time.sleep(0.5)
+    n = len(did(root))
+    assert n < 4
+    w.write_text("four")
+    (root / "PAUSE").unlink()
+    until(lambda: (SQ.read_json(root / "state.json") or {}).get("ahead_done"), 60)
+    assert sorted(x.split()[1] for x in did(root)) == ["detect"] * 4 + ["views"] * 4
+    (root / "GO").write_text("")
+    assert p.wait(60) == 0 and all((root / "staged/2026test-v4" / m / "meta.json").exists() for m in MS)
+    assert sum(" detect" in x for x in did(root)) == 4
+
+
 def test_cpu_half_is_not_starved_by_other_jobs(tmp_path):
     """A rival that takes the lock again the moment it is free: the CPU half gives way twice, then runs in the queue's own holds."""
     root, lock = setup(tmp_path, env={"FAKE_S": 0.1}), tmp_path / "gpu-lock"
