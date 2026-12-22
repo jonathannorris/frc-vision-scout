@@ -956,7 +956,11 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 #evsList .none { fill: #4a4f59; opacity: 1; }
 #evsList .mid, #evsList .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #evsList .n { text-align: right; }
-#view-events details.more { margin-top: 10px; }
 @media (max-width: 700px) { #evsList a { grid-template-columns: minmax(0, 1fr) 66px 44px 24px; gap: 8px; } #evsList b { font-size: 14px; } }
 @media (min-width: 960px) { #view-events h1 { font-size: 40px; } }
 @media (pointer: coarse) { #evsList a { min-height: 40px; } #evsList summary { min-height: 44px; align-items: center; padding: 0; } }
+
+/* the season's other figures as text (js/seasonnumbers.js) */
+.sn-small { margin: 16px 0 0; padding: 14px 0 0; list-style: none; border-top: 1px solid var(--border); display: grid; gap: 8px 40px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+@media (min-width: 700px) { .sn-small { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 960px) { .sn-small { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
