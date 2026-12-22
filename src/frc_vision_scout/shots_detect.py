@@ -204,7 +204,24 @@ def above_window_rows(match_id: str) -> int:
 
 
 def detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
-    """Yield (frame, [(u, v, area, w, h), ...]) for frames f_start..f_stop-1 (streaming)."""
+    """Yield (frame, [(u, v, area, w, h), ...]) for frames f_start..f_stop-1 (streaming). With FRC_KEEP_SIGHTINGS=1 they are
+    also written to KEPT_FILE; a match whose video is gone is read from there."""
+    got = load_kept(match_id, f_start, f_stop) if keep_enabled() or _video_gone(match_id) else None
+    if got is not None:
+        print(f"  blobs: kept ones ({KEPT_FILE})", flush=True)
+        yield from got
+        return
+    if not keep_enabled():
+        yield from _detect_blobs(match_id, f_start, f_stop, progress)
+        return
+    items = []
+    for f, bl in _detect_blobs(match_id, f_start, f_stop, progress):
+        items.append((f, bl))
+        yield f, bl
+    save_kept(match_id, f_start, f_stop, items)
+
+
+def _detect_blobs(match_id: str, f_start: int, f_stop: int, progress: int = 0):
     above = above_window_rows(match_id)
     amax = area_max(match_id)
     if above:   # rows above the window: CPU masks on (above + 540)-row strips; no shared or GPU blobs
@@ -574,6 +591,63 @@ def shared_enabled() -> bool:
     import os
 
     return os.environ.get("FRC_SHARE_BLOBS", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+# FRC_KEEP_SIGHTINGS=1 (off by default; docs/vast-rematch.md): the shots stage keeps the ball sightings it worked with, so that a later version
+# can link and fit them again without the video. Used again only with the same finder settings (and, while the video is there, the same video).
+KEPT_FILE = "ball_sightings.npz"
+
+
+def keep_enabled() -> bool:
+    import os
+
+    return os.environ.get("FRC_KEEP_SIGHTINGS", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _video_gone(match_id: str) -> bool:
+    from .config import video_path
+
+    return not video_path(match_id).exists()
+
+
+def _kept_signature(match_id: str) -> dict:
+    """_signature without what only a video file can tell, plus the rows read above the window."""
+    from .config import video_frame_step
+    from .layout import match_spec
+
+    return {"k": int(video_frame_step(match_id)), "layout": match_spec(match_id).as_dict(), "H": H, "TOP": TOP, "BG_MIN": BG_MIN,
+            "mask_rects": [list(r) for r in MASK_RECTS], "hsv": [H_LO, H_HI, S_MIN, V_MIN], "area": [AREA_MIN, area_max(match_id)],
+            "above": above_window_rows(match_id)}
+
+
+def save_kept(match_id: str, f_start: int, f_stop: int, items: list) -> None:
+    import json
+    import os
+
+    from .config import video_path, work_dir
+
+    p = work_dir(match_id, "shots") / KEPT_FILE
+    tmp = p.with_name(f".{p.stem}.{os.getpid()}.npz")
+    meta = {"signature": _kept_signature(match_id), "start": int(f_start), "stop": int(f_stop), "video_bytes": video_path(match_id).stat().st_size}
+    np.savez_compressed(tmp, meta=np.array(json.dumps(meta)), **pack_blobs(items))
+    tmp.replace(p)
+
+
+def load_kept(match_id: str, f_start: int, f_stop: int):
+    """The kept sightings of f_start..f_stop-1, or None when there are none that fit."""
+    import json
+
+    from .config import video_path, work_dir
+
+    p = work_dir(match_id, "shots") / KEPT_FILE
+    if not p.exists():
+        return None
+    z = dict(np.load(p, allow_pickle=False))
+    meta, v = json.loads(str(z.pop("meta"))), video_path(match_id)
+    if (meta["signature"] != json.loads(json.dumps(_kept_signature(match_id))) or meta["start"] > f_start or meta["stop"] < f_stop
+            or v.exists() and v.stat().st_size != meta["video_bytes"]):
+        return None
+    return unpack_blobs(z, f_start, f_stop)
 
 
 def _signature(match_id: str) -> dict:

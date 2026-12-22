@@ -185,6 +185,9 @@ def pick_sheet_frames(tr: pd.DataFrame, slot: str, n: int = 10, min_sep_m: float
 
 
 def identity_sheet(match_id: str, tr: pd.DataFrame, ident: dict, n: int = 10):
+    if not cfg.video_path(match_id).exists():      # a later run from the kept results (docs/vast-rematch.md)
+        print("identity sheet: no video, not drawn", flush=True)
+        return
     slots = ["R1", "R2", "R3", "B1", "B2", "B3"]
     picks = {s: pick_sheet_frames(tr, s, n) for s in slots}
     imgs = grab_frames(match_id, [f for v in picks.values() for f in v])
