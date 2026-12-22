@@ -44,7 +44,7 @@ def track_of(true, az, step=6, miss=()):
     E = np.zeros((n, H.NB))
     see = [i for i in range(n) if i not in miss]
     E[see] = H._evidence(np.array([profile(true[i] - az[i]) for i in see]), np.array([az[i] for i in see]), step)
-    return H.summary(H.smooth(E, step / 30))
+    return H.summary(*H.smooth(E, step / 30))
 
 
 def test_follows_a_turning_robot_and_its_front():
@@ -67,8 +67,43 @@ def test_angle_just_below_a_quarter_turn():
 def test_wrong_front_in_one_look_does_not_flip_the_track():
     true = np.full(30, 40.0)
     E = H._evidence(np.array([profile(130 if i == 12 else 40) for i in range(30)]), np.zeros(30), 6)
-    a, _, q, _ = H.summary(H.smooth(E, .2))
+    a, _, q, _ = H.summary(*H.smooth(E, .2))
     assert (q == 0).all() and np.abs(a - 40).max() < 3
+
+
+def test_no_turn_faster_than_a_robot_can_make():
+    """half a match of front 0, then clear looks a quarter turn away 0.2 s later: the course may not jump"""
+    true = np.r_[np.full(50, 30.0), np.full(50, 120.0)]
+    a, _, q, _ = track_of(true, np.zeros(100))
+    assert np.abs(H.wrap180(np.diff(a + 90 * q))).max() <= H.TURN_MAX * .2 + 6
+
+
+def test_a_parked_robot_is_one_picture():
+    f, still = np.arange(0, 600, 6), np.zeros((100, 2))
+    n = H._news(f, np.full(100, 20.0) + np.tile([0, 5], 50), still)
+    assert n[0] == 1 and (n[1:] == H.STILL).all()
+    assert (H._news(f, np.full(100, 20.0), np.c_[np.arange(100) * .3, np.zeros(100)]) == 1).all()
+
+
+def test_support_falls_where_the_looks_disagree():
+    f = np.arange(0, 6000, 6)
+    n, z = len(f), np.zeros(len(f), int)
+    xy, own = np.c_[np.arange(n) * .3, np.zeros(n)], np.where(f < 3000, 10.0, 100.0)
+    s = H.support(f, z, xy, np.full(n, 10.0), own, np.ones(n), np.full(n, 10.0), 6, 30.0)
+    assert s[:300].min() > .9 and s[-300:].max() < .1
+
+
+def test_widths_come_from_the_weights():
+    assert H.widths(H.build_net((40, 72, 128, 192)).state_dict()) == (40, 72, 128, 192)
+
+
+def test_fronts_file_default_and_untrusted_team(tmp_path, monkeypatch):
+    p = tmp_path / "fronts.json"
+    p.write_text('{"version": "r1", "default": {"turn": 0, "settled": true}, "teams": {"9": {"turn": 0, "settled": false}}}')
+    monkeypatch.setenv("FRC_HEADINGS_FRONTS", str(p))
+    f = H.load_fronts()
+    assert H.team_front(f, "1114") == (0, True) and H.team_front(f, "9") == (0, False)
+    assert H.team_front({}, "1114") == (0, False)               # no file: never a sure front
 
 
 def test_link_needs_the_same_colour_and_a_clear_nearest():

@@ -69,7 +69,10 @@ HIDDEN_MAX = 0.5         # alliance view: share of the box under the score graph
 LINK_M, LINK_CLEAR_M = 1.2, 0.5    # look -> track: same colour, nearest shown position, clearly nearer than the next
 TEMPER, FLOOR = 0.35, 0.10         # looks 0.1 s apart are not independent; a look can be plain wrong
 TEMPER_STEP = 3                    # TEMPER is for looks this many frames apart
-TURN = (60.0, 260.0, 0.12)         # deg/s: one sigma of slow and of fast turning, share of fast turning
+TURN = (60.0, 200.0, 0.15)         # deg/s: one sigma of slow and of fast turning, share of fast turning
+TURN_MAX, TURN_FLOOR = 300.0, 1e-5 # deg/s: nothing turns faster; the floor
+MOVE_M, TURN_DEG, STILL = 0.25, 12.0, 0.01   # _news()
+SUPPORT_S = 20.0         # support()
 GAP_S = 0.35             # farther than this from a look: no heading
 ANGLE_SURE, FRONT_SURE = 0.60, 0.95      # 0.60: 89 % within 15 deg just above it, 95 % over all (real video)
 DRIVE_MPS, AIM_MPS, BURST_S = 1.8, 1.6, 1.5     # evidence()
@@ -342,13 +345,19 @@ def load_crops(match_id: str, folder: Path, step: int) -> tuple[pd.DataFrame, np
 
 
 # ------------------------------------------------------------------------------------------------ the network
-def build_net():
-    """277,520 weights: picture 3 x 72 x 104 + (viewing angle down, log size) -> 120 headings to the line of sight"""
+def widths(state: dict) -> tuple:
+    """the four layer widths of stored weights"""
+    return tuple(v.shape[0] for k, v in state.items() if k.startswith("f.") and v.dim() == 4 and min(v.shape[1], v.shape[2]) > 1)
+
+
+def build_net(c: tuple = (24, 40, 72, 112)):
+    """picture 3 x 72 x 104 + (viewing angle down, log size) -> 120 headings to the line of sight; 277,520 weights at the
+    default widths"""
     import torch
     import torch.nn as nn
 
     class Net(nn.Module):
-        def __init__(self, c=(24, 40, 72, 112)):
+        def __init__(self, c=c):
             super().__init__()
             layers, i = [], 3
             for k, o in enumerate(c):
@@ -401,7 +410,7 @@ class Looker:
         d = torch.load(p, map_location="cpu", weights_only=True)
         self.nets = {}
         for k in ("field", "view"):
-            n = build_net()
+            n = build_net(widths(d[k]))
             n.load_state_dict(d[k])
             self.nets[k] = _fuse(n.eval()).to(self.device)
         self.batch = batch or (256 if self.device == "cpu" else 512)
@@ -543,31 +552,53 @@ class Tap:
 
 
 # ------------------------------------------------------------------------------------------------ through time
-def _evidence(p: np.ndarray, az: np.ndarray, step: int) -> np.ndarray:
-    """(n, 120) profiles relative to the line of sight -> log evidence over field headings 0, 3 .. 357"""
+def _evidence(p: np.ndarray, az: np.ndarray, step: int, news: np.ndarray | None = None) -> np.ndarray:
+    """(n, 120) profiles relative to the line of sight -> log evidence over field headings 0, 3 .. 357. Two parts: the
+    angle to a quarter turn, and which quarter. The second is weighed by `news` (0-1 per look): a robot standing still
+    gives the same picture again and again, and a wrong front seen a hundred times is still one wrong front."""
     p = p / np.maximum(p.sum(1, keepdims=True), 1e-9)
     b = np.arange(NB)[None] - np.asarray(az, float)[:, None] / 3.0
     f = np.floor(b).astype(int)
     w, i = b - f, np.arange(len(p))[:, None]
     q = (1 - w) * p[i, f % NB] + w * p[i, (f + 1) % NB]
-    return TEMPER * math.sqrt(step / TEMPER_STEP) * np.log((1 - FLOOR) * q + FLOOR / NB)
+    k = TEMPER * math.sqrt(step / TEMPER_STEP)
+    ang = np.tile(q.reshape(len(q), 4, -1).sum(1), (1, 4)) / 4
+    full = np.log((1 - FLOOR) * q + FLOOR / NB)
+    flat = np.log((1 - FLOOR) * ang + FLOOR / NB)
+    return k * (flat + (1.0 if news is None else np.asarray(news, float)[:, None]) * (full - flat))
+
+
+def _news(frame: np.ndarray, a90: np.ndarray, xy: np.ndarray) -> np.ndarray:
+    """per look of one robot and camera, in time order: 1 when the robot stands MOVE_M or more from where it stood at the
+    last look that counted, or has turned TURN_DEG or more since; else STILL. Measured from that look, not from the one
+    before, so the small shaking of a parked robot's place and angle never adds up to anything."""
+    out, k = np.full(len(frame), STILL), 0
+    for i in range(len(frame)):
+        if i == 0 or np.hypot(*(xy[i] - xy[k])) >= MOVE_M or abs(float(wrap90(a90[i] - a90[k]))) >= TURN_DEG:
+            out[i], k = 1.0, i
+    return out
 
 
 def _kernel(dt: float) -> np.ndarray:
-    d = wrap180(np.arange(NB) * 3.0)
+    """how likely each turn is within dt: mostly slow, sometimes fast, never faster than TURN_MAX (but for a floor, so
+    that a front that was wrong from the start can still be put right by a lot of evidence)"""
+    d = np.abs(wrap180(np.arange(NB) * 3.0))
     s1, s2, w2 = TURN
 
     def g(s):
         x = np.exp(-.5 * (d / max(s * dt, 1.2)) ** 2)
         return x / x.sum()
 
-    return np.fft.rfft((1 - w2) * g(s1) + w2 * g(s2))
+    k = np.where(d <= max(TURN_MAX * dt, 6), (1 - w2) * g(s1) + w2 * g(s2), 0)
+    return (1 - TURN_FLOOR) * k / k.sum() + TURN_FLOOR / NB
 
 
-def smooth(E: np.ndarray, dt: float) -> np.ndarray:
-    """log evidence on an even time grid (n, 120; zeros where nothing was seen) -> probabilities (n, 120)"""
-    n, K = len(E), _kernel(dt)
-    e = np.exp(E - E.max(1, keepdims=True))
+def smooth(E: np.ndarray, dt: float) -> tuple[np.ndarray, np.ndarray]:
+    """log evidence on an even time grid (n, 120; zeros where nothing was seen) -> probabilities (n, 120), and the
+    single most likely course (n,), which never makes a turn no robot can make just because two answers are close"""
+    n, k = len(E), _kernel(dt)
+    K, L = np.fft.rfft(k), E - E.max(1, keepdims=True)
+    e = np.exp(L)
 
     def turn(x):
         return np.maximum(np.fft.irfft(np.fft.rfft(x) * K, NB), 1e-12)
@@ -583,18 +614,48 @@ def smooth(E: np.ndarray, dt: float) -> np.ndarray:
         P[t] /= P[t].sum()
         b = turn(b * e[t])
         b /= b.sum()
-    return P
+    i = np.arange(NB)
+    M, back, v = np.log(k[(i[:, None] - i[None]) % NB]), np.zeros((n, NB), np.uint8), L[0].copy()
+    for t in range(1, n):
+        c = M + v[None]
+        back[t] = c.argmax(1)
+        v = c[i, back[t]] + L[t]
+    path = np.zeros(n, int)
+    path[-1] = int(v.argmax())
+    for t in range(n - 1, 0, -1):
+        path[t - 1] = back[t, path[t]]
+    return P, path
 
 
-def summary(P: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """probabilities -> angle [0, 90), its certainty (within 9 deg), quarter 0-3, the quarter's certainty"""
+def summary(P: np.ndarray, path: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """probabilities -> angle [0, 90), its certainty (within 9 deg), quarter 0-3, the quarter's certainty; along `path`
+    when given, else at each row's own maximum"""
     q, i, w = P.reshape(len(P), 4, 30).sum(1), np.arange(len(P)), np.arange(-3, 4)
-    k = q.argmax(1)
+    k = q.argmax(1) if path is None else path % 30
     m = np.stack([q[i, (k + j) % 30] for j in w], 1)
     raw = 3 * k + 3 * (m * w).sum(1) / np.maximum(m.sum(1), 1e-9)
     s = np.stack([sum(P[i, (k + 30 * z + j) % NB] for j in w) for z in range(4)], 1)
-    z = (s.argmax(1) + np.floor(raw / 90).astype(int)) % 4
-    return raw % 90, m.sum(1), z, s.max(1) / np.maximum(s.sum(1), 1e-9)
+    z = s.argmax(1) if path is None else path // 30
+    return raw % 90, m.sum(1), (z + np.floor(raw / 90).astype(int)) % 4, s[i, z] / np.maximum(s.sum(1), 1e-9)
+
+
+def support(frame, cam, xy, a90, a360, qf, course, step: int, fps: float) -> np.ndarray:
+    """per look of ONE robot: the share of the single looks within SUPPORT_S seconds whose own front agrees with the
+    course through time, clear looks and new pictures counting more; pulled to 1/3 where there are few. A course can
+    hold a wrong front for long; the looks around it then disagree."""
+    ok = np.abs(wrap180(np.asarray(a360) - np.asarray(course))) < 45
+    w = np.maximum(np.asarray(qf, float) - .4, .02)
+    for c in range(3):
+        i = np.where(cam == c)[0]
+        i = i[np.argsort(frame[i], kind="stable")]
+        if len(i):
+            w[i] *= np.maximum(_news(frame[i], a90[i], xy[i]), .05)
+    o = np.argsort(frame, kind="stable")
+    f, cw, ca = frame[o], np.r_[0, np.cumsum(w[o])], np.r_[0, np.cumsum((w * ok)[o])]
+    a, b = np.searchsorted(f, f - SUPPORT_S * fps), np.searchsorted(f, f + SUPPORT_S * fps, "right")
+    out = np.empty(len(frame))
+    out[o] = (ca[b] - ca[a] + .3) / (cw[b] - cw[a] + .9)
+    return out
 
 
 def link(frame, al, cam, xy, tracks: pd.DataFrame) -> np.ndarray:
@@ -622,9 +683,16 @@ def link(frame, al, cam, xy, tracks: pd.DataFrame) -> np.ndarray:
 
 
 def load_fronts() -> dict:
-    """{"version": .., "teams": {team: {"turn": 0-3, "settled": bool, ...}}} or {} when there is no file"""
+    """{"version": .., "default": {..}, "teams": {team: {"turn": 0-3, "settled": bool, ...}}} or {} when there is no
+    file. "default" (optional) is for every team not listed."""
     p = fronts_path()
     return json.loads(p.read_text()) if p.exists() else {}
+
+
+def team_front(fronts: dict, team: str) -> tuple[int, bool]:
+    """(quarter turns to add to the network's side, may this team's front ever be called sure)"""
+    f = (fronts.get("teams") or {}).get(team) or fronts.get("default") or {}
+    return int(f.get("turn", 0)), bool(f.get("settled"))
 
 
 def evidence(match_id: str, D: pd.DataFrame, turns: dict) -> dict:
@@ -681,7 +749,15 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
     frame, cam, xy = z["frame"].astype(int), z["cam"].astype(int), np.c_[z["x"], z["y"]].astype(float)
     slot = link(frame, z["al"].astype(int), cam, xy, tr[tr.frame.isin(set(frame.tolist()))])
     P = (z["p"].astype(np.float32) / 255.0) ** 2
-    E = _evidence(P, z["az"], step)
+    P /= np.maximum(P.sum(1, keepdims=True), 1e-9)
+    rel, _, own, qf = summary(P)
+    a90, a360, news = (rel + z["az"]) % 90, rel + 90 * own + z["az"], np.ones(len(P))
+    for s in range(6):
+        for c in range(3):
+            i = np.where((slot == s) & (cam == c))[0]
+            i = i[np.argsort(frame[i], kind="stable")]
+            news[i] = _news(frame[i], a90[i], xy[i])
+    E = _evidence(P, z["az"], step, news)
     f0 = a + (info.get("phase", 0) - a) % step
     n = max(0, (b - 1 - f0) // step + 1)
     grid, near = f0 + step * np.arange(n), max(1, int(round(GAP_S * fps / step)))
@@ -695,7 +771,10 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
         e = np.zeros((n, NB))
         k = (frame[g] - f0) // step
         np.add.at(e, k, E[g])
-        ang, sure, quarter, fp = summary(smooth(e, step / fps))
+        ang, sure, quarter, fp = summary(*smooth(e, step / fps))
+        sup = support(frame[g], cam[g], xy[g], a90[g], a360[g], qf[g], (ang + 90 * quarter)[k], step, fps)
+        at = pd.Series(sup).groupby(k).mean().reindex(range(n)).interpolate(limit_direction="both").to_numpy()
+        fp = fp * at
         seen = np.zeros((3, n))
         np.add.at(seen, (cam[g], k), 1)
         w = np.array([[c[max(0, i - near):i + near + 1].any() for i in range(n)] for c in seen])   # a look within GAP_S
@@ -706,8 +785,7 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
             team = str(int(float(teams.get(name))))
         except (TypeError, ValueError):
             team = ""
-        fr = (fronts.get("teams") or {}).get(team) or {}
-        turn, settled = int(fr.get("turn", 0)), bool(fr.get("settled"))
+        turn, settled = team_front(fronts, team)
         ok = sure >= ANGLE_SURE
         rows.append(pd.DataFrame(dict(
             frame=grid, slot=name, angle=np.floor(ang * 10) / 10, sure=ok.astype(int),
