@@ -1,0 +1,473 @@
+{
+ "_doc": "Alliance-view cameras of the 2026 Ontario events (split layout, 956 x 540 px views), one well-measured fit per event and field end, made by the pipeline from readable AprilTags (experiment 92, scripts/mklib92.py). Starting guesses and lens prior for view_tags.py; a match never uses its own event's.",
+ "cameras": [
+  {
+   "event": "2026onbar",
+   "end": "blue",
+   "from_match": "2026onbar_qm41",
+   "view": "red",
+   "n_tags": 5,
+   "pool": 42,
+   "focal_px": 660.8,
+   "k1": -0.3841,
+   "k2": 0.1094,
+   "rvec": [
+    0.7289,
+    -1.74282,
+    1.84027
+   ],
+   "tvec": [
+    6.0918,
+    1.2952,
+    5.4696
+   ],
+   "camera_xyz_m": [
+    0.74,
+    8.21,
+    0.83
+   ]
+  },
+  {
+   "event": "2026onbar",
+   "end": "red",
+   "from_match": "2026onbar_qm48",
+   "view": "blue",
+   "n_tags": 5,
+   "pool": 17,
+   "focal_px": 675.5,
+   "k1": -0.3751,
+   "k2": 0.0999,
+   "rvec": [
+    0.70679,
+    1.7602,
+    -1.87132
+   ],
+   "tvec": [
+    6.6783,
+    1.0867,
+    16.6721
+   ],
+   "camera_xyz_m": [
+    15.96,
+    8.28,
+    0.69
+   ]
+  },
+  {
+   "event": "2026oncmp2",
+   "end": "blue",
+   "from_match": "2026oncmp2_sf9m1",
+   "view": "blue",
+   "n_tags": 6,
+   "pool": 48,
+   "focal_px": 658.8,
+   "k1": -0.3629,
+   "k2": 0.0963,
+   "rvec": [
+    0.58158,
+    -1.91327,
+    1.83676
+   ],
+   "tvec": [
+    5.325,
+    0.4824,
+    6.4599
+   ],
+   "camera_xyz_m": [
+    0.72,
+    8.32,
+    0.79
+   ]
+  },
+  {
+   "event": "2026oncmp2",
+   "end": "red",
+   "from_match": "2026oncmp2_qm57",
+   "view": "red",
+   "n_tags": 6,
+   "pool": 30,
+   "focal_px": 689.5,
+   "k1": -0.3671,
+   "k2": 0.1004,
+   "rvec": [
+    0.63597,
+    1.87898,
+    -1.87421
+   ],
+   "tvec": [
+    8.0723,
+    0.3177,
+    16.2345
+   ],
+   "camera_xyz_m": [
+    16.0,
+    8.49,
+    0.77
+   ]
+  },
+  {
+   "event": "2026onham",
+   "end": "blue",
+   "from_match": "2026onham_qm11",
+   "view": "blue",
+   "n_tags": 5,
+   "pool": 51,
+   "focal_px": 594.8,
+   "k1": -0.4618,
+   "k2": 0.1927,
+   "rvec": [
+    0.71576,
+    -1.75239,
+    1.77292
+   ],
+   "tvec": [
+    6.2431,
+    0.863,
+    4.8926
+   ],
+   "camera_xyz_m": [
+    1.0,
+    7.87,
+    0.82
+   ]
+  },
+  {
+   "event": "2026onham",
+   "end": "red",
+   "from_match": "2026onham_qm44",
+   "view": "red",
+   "n_tags": 5,
+   "pool": 34,
+   "focal_px": 605.6,
+   "k1": -0.4729,
+   "k2": 0.2191,
+   "rvec": [
+    0.7794,
+    1.7218,
+    -1.76485
+   ],
+   "tvec": [
+    4.8631,
+    0.9183,
+    16.7915
+   ],
+   "camera_xyz_m": [
+    15.59,
+    7.91,
+    0.86
+   ]
+  },
+  {
+   "event": "2026onnob",
+   "end": "blue",
+   "from_match": "2026onnob_qm28",
+   "view": "blue",
+   "n_tags": 5,
+   "pool": 60,
+   "focal_px": 630.5,
+   "k1": -0.3985,
+   "k2": 0.1295,
+   "rvec": [
+    0.68456,
+    -1.78313,
+    1.83515
+   ],
+   "tvec": [
+    5.8962,
+    1.059,
+    5.4907
+   ],
+   "camera_xyz_m": [
+    0.86,
+    8.04,
+    0.83
+   ]
+  },
+  {
+   "event": "2026onnob",
+   "end": "red",
+   "from_match": "2026onnob_qm20",
+   "view": "red",
+   "n_tags": 5,
+   "pool": 38,
+   "focal_px": 678.3,
+   "k1": -0.3794,
+   "k2": 0.1046,
+   "rvec": [
+    0.61706,
+    1.7542,
+    -1.85121
+   ],
+   "tvec": [
+    6.8686,
+    1.8723,
+    16.5477
+   ],
+   "camera_xyz_m": [
+    15.97,
+    8.31,
+    0.71
+   ]
+  },
+  {
+   "event": "2026onosh",
+   "end": "blue",
+   "from_match": "2026onosh_qm14",
+   "view": "blue",
+   "n_tags": 5,
+   "pool": 19,
+   "focal_px": 638.8,
+   "k1": -0.411,
+   "k2": 0.1454,
+   "rvec": [
+    0.69026,
+    -1.76671,
+    1.82893
+   ],
+   "tvec": [
+    6.0073,
+    1.0646,
+    5.4259
+   ],
+   "camera_xyz_m": [
+    0.86,
+    8.08,
+    0.82
+   ]
+  },
+  {
+   "event": "2026onosh",
+   "end": "red",
+   "from_match": "2026onosh_qm2",
+   "view": "red",
+   "n_tags": 5,
+   "pool": 1,
+   "focal_px": 667.1,
+   "k1": -0.3844,
+   "k2": 0.1113,
+   "rvec": [
+    0.68201,
+    1.7794,
+    -1.84618
+   ],
+   "tvec": [
+    6.7249,
+    1.121,
+    16.6061
+   ],
+   "camera_xyz_m": [
+    15.92,
+    8.25,
+    0.79
+   ]
+  },
+  {
+   "event": "2026ontor",
+   "end": "blue",
+   "from_match": "2026ontor_qm23",
+   "view": "blue",
+   "n_tags": 5,
+   "pool": 54,
+   "focal_px": 636.5,
+   "k1": -0.3912,
+   "k2": 0.1213,
+   "rvec": [
+    0.66189,
+    -1.78681,
+    1.85885
+   ],
+   "tvec": [
+    5.8113,
+    1.1217,
+    5.616
+   ],
+   "camera_xyz_m": [
+    0.89,
+    8.07,
+    0.83
+   ]
+  },
+  {
+   "event": "2026ontor",
+   "end": "red",
+   "from_match": "2026ontor_qm40",
+   "view": "red",
+   "n_tags": 5,
+   "pool": 5,
+   "focal_px": 672.3,
+   "k1": -0.3839,
+   "k2": 0.1094,
+   "rvec": [
+    0.67702,
+    1.70213,
+    -1.92368
+   ],
+   "tvec": [
+    6.8368,
+    2.1396,
+    16.5141
+   ],
+   "camera_xyz_m": [
+    15.95,
+    8.3,
+    0.75
+   ]
+  },
+  {
+   "event": "2026onwat",
+   "end": "blue",
+   "from_match": "2026onwat_qm9",
+   "view": "blue",
+   "n_tags": 6,
+   "pool": 23,
+   "focal_px": 667.9,
+   "k1": -0.3803,
+   "k2": 0.1079,
+   "rvec": [
+    0.63044,
+    -1.84184,
+    1.85937
+   ],
+   "tvec": [
+    5.3617,
+    0.8791,
+    6.2582
+   ],
+   "camera_xyz_m": [
+    0.49,
+    8.24,
+    0.79
+   ]
+  },
+  {
+   "event": "2026onwat",
+   "end": "red",
+   "from_match": "2026onwat_qm7",
+   "view": "red",
+   "n_tags": 6,
+   "pool": 24,
+   "focal_px": 665.9,
+   "k1": -0.3712,
+   "k2": 0.102,
+   "rvec": [
+    0.58104,
+    1.90865,
+    -1.82307
+   ],
+   "tvec": [
+    8.1627,
+    0.3789,
+    15.9464
+   ],
+   "camera_xyz_m": [
+    15.86,
+    8.3,
+    0.79
+   ]
+  },
+  {
+   "event": "2026onwel",
+   "end": "blue",
+   "from_match": "2026onwel_qm14",
+   "view": "blue",
+   "n_tags": 6,
+   "pool": 49,
+   "focal_px": 666.8,
+   "k1": -0.396,
+   "k2": 0.1172,
+   "rvec": [
+    0.65139,
+    -1.78947,
+    1.83369
+   ],
+   "tvec": [
+    5.9257,
+    0.9421,
+    5.854
+   ],
+   "camera_xyz_m": [
+    0.74,
+    8.31,
+    0.81
+   ]
+  },
+  {
+   "event": "2026onwel",
+   "end": "red",
+   "from_match": "2026onwel_qm37",
+   "view": "red",
+   "n_tags": 6,
+   "pool": 51,
+   "focal_px": 673.5,
+   "k1": -0.3908,
+   "k2": 0.119,
+   "rvec": [
+    0.63535,
+    1.71746,
+    -1.87035
+   ],
+   "tvec": [
+    6.5453,
+    2.2686,
+    16.5825
+   ],
+   "camera_xyz_m": [
+    15.89,
+    8.35,
+    0.79
+   ]
+  },
+  {
+   "event": "2026onwin",
+   "end": "blue",
+   "from_match": "2026onwin_qm41",
+   "view": "blue",
+   "n_tags": 6,
+   "pool": 47,
+   "focal_px": 667.8,
+   "k1": -0.3569,
+   "k2": 0.0846,
+   "rvec": [
+    0.65672,
+    -1.7933,
+    1.86063
+   ],
+   "tvec": [
+    5.747,
+    1.0637,
+    6.0171
+   ],
+   "camera_xyz_m": [
+    0.64,
+    8.33,
+    0.78
+   ]
+  },
+  {
+   "event": "2026onwin",
+   "end": "red",
+   "from_match": "2026onwin_sf5m1",
+   "view": "red",
+   "n_tags": 6,
+   "pool": 11,
+   "focal_px": 673.0,
+   "k1": -0.3881,
+   "k2": 0.1101,
+   "rvec": [
+    0.70917,
+    1.75432,
+    -1.86199
+   ],
+   "tvec": [
+    6.5009,
+    1.2302,
+    16.7885
+   ],
+   "camera_xyz_m": [
+    15.98,
+    8.34,
+    0.79
+   ]
+  }
+ ]
+}
