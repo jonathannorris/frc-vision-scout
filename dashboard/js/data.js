@@ -206,9 +206,9 @@ export function decode(meta, fr) {
   for (const s of SLOTS) {
     const sh = m.shooting && m.shooting[s];
     m.shootRuns[s] = sh ? runs(n, (i) => sh.charCodeAt(i) === 49) : [];
-    // the export's flag means "sending fuel off"; a stretch with more passes than shots at the hub is passing
-    const own = m.launches.filter((l) => l.slot === s);
-    m.passRuns[s] = m.shootRuns[s].filter(([a, b]) => { let d = 0; for (const l of own) if (l.launch_frame >= a - 5 && l.launch_frame <= b + 5) d += l.target === "pass" ? 1 : l.target === "own_hub" ? -1 : 0; return d > 0; });
+    // the export's flag means "sending fuel off"; a stretch with more passes than scores is passing
+    const own = m.launches.filter((l) => l.slot === s).map((l) => [l.launch_frame, launchKind(l)]);
+    m.passRuns[s] = m.shootRuns[s].filter(([a, b]) => { let d = 0; for (const [f, k] of own) if (f >= a - 5 && f <= b + 5) d += k === "pass" ? 1 : k === "score" ? -1 : 0; return d > 0; });
     const st = m.tracks[s].status, f0 = m.f0;
     m.coastRuns[s] = runs(st.length, (i) => st[i] === "c").map(([a, b]) => [a + f0, b + f0]);
     m.detRuns[s] = runs(st.length, (i) => st[i] === "d").map(([a, b]) => [a + f0, b + f0]);
@@ -452,6 +452,18 @@ export function nameBarHtml(meta, s, { long = false } = {}) {
 
 export function shootingAt(m, s, f) {
   return !!(m.shooting && m.shooting[s] && m.shooting[s].charCodeAt(f) === 49);
+}
+// "score", "pass" or null (cannot be told) for one launch of a robot. The owner's rule: scores come only from the alliance
+// zone (up to the neutral-side face of the hub and 0.4 m past it, as in shots.py on_own_side). From further out it is a pass
+// when the software saw one, when it flew at the own hub, or when it went at least 10 ft toward the robot's own wall.
+const FIELD_M = 16.541, OWN_SIDE_M = 5.63, OWN_ZONE_M = 4.43, PASS_M = 3.048;
+export function launchKind(l) {
+  const from = (v) => (v === null || v === undefined || !Number.isFinite(v) ? null : l.alliance === "red" ? FIELD_M - v : v); // metres from its own wall
+  const a = from(l.launch_x), b = from(l.land_x);
+  if (a === null) return l.target === "own_hub" ? "score" : l.target === "pass" ? "pass" : null;
+  if (a <= OWN_ZONE_M) return "score";
+  if (a <= OWN_SIDE_M) return l.target === "own_hub" ? "score" : l.target === "pass" ? "pass" : null;
+  return l.target === "pass" || l.target === "own_hub" || (b !== null && a - b >= PASS_M) ? "pass" : null;
 }
 // what the robot does with its fuel at frame f: "scoring", "passing" or null
 export function fuelActionAt(m, s, f) {

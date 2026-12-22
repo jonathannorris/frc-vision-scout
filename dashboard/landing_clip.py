@@ -48,9 +48,14 @@ for s, t in f["tracks"].items():
                  "speed_ftps": [r(v and v * 3.28084) for v in t["sp"][sl]], "seen": "".join("1" if c == "d" else "0" for c in t["status"][sl]),
                  "match_path_5hz": {"x": [fx(v) for v in t["x"][::round(fps / 5)]], "y": [fy(v) for v in t["y"][::round(fps / 5)]], "seen": "".join("1" if c == "d" else "0" for c in t["status"][::round(fps / 5)])}}
 def kind(d, alliance):
-    """"shot" (at the own hub; from inside the own zone it always is one), "pass", or None where the software could not tell."""
-    own = d["launch_x"] is not None and (L_M - d["launch_x"] if alliance == "red" else d["launch_x"]) < 4.03
-    return "shot" if own or d["target"] == "own_hub" else "pass" if d["target"] == "pass" else None
+    """"shot", "pass" or None (cannot be told): the same rule as launchKind in js/data.js. Scores come only from the alliance zone."""
+    own = lambda v: None if v is None else L_M - v if alliance == "red" else v  # noqa: E731  (metres from its own wall)
+    a, b, t = own(d["launch_x"]), own(d["land_x"]), {"own_hub": "shot", "pass": "pass"}.get(d["target"])
+    if a is None or 4.43 < a <= 5.63:
+        return t
+    if a <= 4.43:
+        return "shot"
+    return "pass" if t or (b is not None and a - b >= 3.048) else None
 
 F = f["launches"]["fields"]; L = []; whole = {s: [] for s in robots}
 for row in f["launches"]["rows"]:

@@ -15,7 +15,7 @@ and replaces what sits between the `<!--bake:NAME-->` and `<!--/bake:NAME-->` ma
             frames), and a viewer can tell
   path      where the followed robot drove in the whole match (averaged over a second; thin where it was hidden)
   shotmap   its shots, each with a line to its hub;  passmap  its passes, each with a line to where it came down.
-            Launches the software could not sort (15% here) are in neither
+            Launches that cannot be told apart are in neither
   facts     its whole-match record
   events    the ten latest events: a bar for each match (index.json and tba/<event>.json), and who won it;
             teams.json: team number to name, for the search field
