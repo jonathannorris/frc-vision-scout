@@ -819,7 +819,7 @@ without saying which was old and which was new.
 | Same: name changes of 1 s or more, repaired / broken / cannot tell | | 18 / 1 / 4 |
 
 The switch count uses the matcher's own scores, so it is not independent of the change; the look at the pictures is.
-33 of the 43 matches were picked because the pictures had seen a switch in them, so most matches gain less than this.
+34 of the 43 matches were picked because the pictures had seen a switch in them, so most matches gain less than this.
 
 What it does not repair: a wrong bumper read (reads still beat the matcher), a crossing with no usable picture on one
 side, and a track that jumps to a robot of the other alliance.
