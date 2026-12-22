@@ -75,3 +75,16 @@ export const TEAM_LOOKS = {
   11270: ["w",18,26,"p","o","c",86,"o","1d191f","46735e","e6e4ea","212121","adadb1","46735e","",[18.4,0,-18.4],[59,35,6],42,7.48,180],
   11428: ["f",0,18,"p","o","c",67,"i","aaaaad","d1cfd8","d1cfd8","212121","adadb1","d1cfd8","",[0.0],[100],0,3.46,180],
 };
+// The other teams whose kind of robot is known: generic type (their rows: GENERIC in sim.js): teams, negative when the
+// shooter fires over the back. A team listed nowhere is "plain".
+export const TEAM_TYPES = {
+  wide_clear: [3756,4069,4920,5408,6110,6859,6864,6975,7603,9062,9262,9569,10167,11002,11362],
+  wide_net: [2200],
+  single: [6135,6725,7058,9592,9782],
+  turret: [4946],
+};
+// team: its colours, toned down, on a generic robot's frame and trim (empty: the type's own grey)
+export const TYPE_COLOURS = {"2200":["2b2b2c",""],"6975":["b3a58f",""],"9569":["292a2c","7493b5"]};
+// where a robot was another type at one event: event: { team: [type, 1 when it fires over the back, frame, trim] }
+export const EVENT_TYPES = {
+};

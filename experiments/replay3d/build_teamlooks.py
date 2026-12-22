@@ -5,12 +5,24 @@
 Reads the robot descriptions of the Blender work (experiments/synthetic/robot_profiles*.json: written by Claude from
 match video, one file per event) and keeps only what the replay's kit of parts (js/robots.js) can draw: the kind of
 shooter, the hopper's walls, the intake's kind and the main colours. No evidence, no notes, no pictures. A team
-described at several events gets its latest event's description (ORDER below). Standard library only.
+described at several events gets its latest event's description (ORDER below).
+
+Every other team gets one of six generic types (their rows: GENERIC in js/sim.js), from two optional files here:
+team_types_seen.json (read off pictures) and team_types_pipeline.json (from the match pipeline), both
+    {"<team>": {"type": one of TYPES, "fires": "front|back|unknown", "frame": "#rrggbb"|null, "accent": "#rrggbb"|null,
+                "confidence": "high|medium|low", "by": "claude|owner|pipeline", ...}}
+or, for a robot that changed during the season, {"<team>": {"default": {...}, "events": {"<event_key>": {...}}}}.
+Who is believed, per team and event: the owner's entry in either file (the event's own before a default), the description,
+team_types_seen, team_types_pipeline (in each the event's entry, then the default), then "plain" (not known; such teams
+are not listed). The owner's entries always count. Any other counts as not there at low confidence, and Claude's "turret" and "twin" also at medium (its
+false calls in the test were turrets). Colours are used only at high confidence, greyed. Standard library only.
 """
 from __future__ import annotations
 
 import ast
+import colorsys
 import json
+import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -18,6 +30,8 @@ SYN = HERE.parent / "synthetic"
 # season order, earliest first (district events, the provincials' fields and finals, Houston): a later file wins
 ORDER = ["2026onwel", "2026onnob", "2026onosh", "2026onbar", "2026ontor", "2026onham", "2026onwin", "2026onwat",
          "2026oncmp1", "", "2026oncmp", "2026dal", "2026cmptx"]
+TYPES = ["wide_clear", "wide_net", "single", "turret", "twin", "plain"]
+TYPE_FILES = ["team_types_seen.json", "team_types_pipeline.json"]      # the more trusted first
 
 
 def table(path: str, name: str) -> dict:
@@ -83,12 +97,73 @@ def feed(sh: dict, kind: str) -> list:
             0 if kind in "t2" else round(sh.get("bearing_deg") or 0)]
 
 
+def usable(e) -> bool:
+    if not isinstance(e, dict) or e.get("type") not in TYPES:
+        return False
+    sure = e.get("confidence")
+    if e.get("by") == "owner":
+        return True
+    return sure == "high" or (sure == "medium" and not (e.get("by") == "claude" and e["type"] in ("turret", "twin")))
+
+
+def type_files(folder: Path = HERE) -> list[dict]:
+    """The generic type files, the more trusted first, as {team: {event key, or "" for the default: usable entry}}."""
+    files = []
+    for name in TYPE_FILES:
+        f, out, unused = folder / name, {}, 0
+        for team, v in (json.loads(f.read_text()) if f.exists() else {}).items():
+            v = v if isinstance(v, dict) else {}
+            every = {"": v.get("default"), **(v.get("events") or {})} if "default" in v or "events" in v else {"": v}
+            good = {ev: e for ev, e in every.items() if usable(e)} if team.isdigit() else {}
+            unused += len([e for e in every.values() if e]) - len(good)
+            if good:
+                out[team] = good
+        print(f"{name}: " + (f"{sum(map(len, out.values()))} entries can be used, {unused} not (unsure, or no known type)" if f.exists() else "not there, skipped"))
+        files.append(out)
+    return files
+
+
+def choose(team: str, ev: str, files: list[dict], described: bool) -> list | None:
+    """What team is drawn as at event ev ("": anywhere else): [type, over the back, frame, trim], or None for its description."""
+    mine = [f.get(team, {}) for f in files]
+    order = [m.get(k) for k in (ev, "") for m in mine if (m.get(k) or {}).get("by") == "owner"]
+    if not order and described:
+        return None
+    order += [m.get(k) for m in mine for k in (ev, "") if m.get(k)]
+    e = order[0] if order else {"type": "plain"}
+    sure = e.get("confidence") == "high"
+    return [e["type"], e.get("fires") == "back" and e["type"] not in ("turret", "twin"),
+            greyed(e.get("frame")) if sure else "", greyed(e.get("accent")) if sure else ""]
+
+
+def greyed(c) -> str:
+    """A colour toned down so that a generic robot does not pass for the team's own ("" if there is none)."""
+    if not (isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c)):
+        return ""
+    h, s, v = colorsys.rgb_to_hsv(*(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+    return "".join(f"{round(255 * x):02x}" for x in colorsys.hsv_to_rgb(h, min(0.45, s * 0.55), min(0.75, max(0.14, v))))
+
+
 def main() -> None:
     looks, src = {}, {}
     for ev in ORDER:
         f = SYN / (f"robot_profiles_{ev}.json" if ev else "robot_profiles.json")
         for team, p in json.loads(f.read_text()).items():
             looks[team], src[team] = row(p), ev or "2026oncmp2"
+    files = type_files()
+    groups, colours, at_event = {k: [] for k in TYPES}, {}, {}
+    for team in sorted({t for f in files for t in f}, key=int):
+        base = choose(team, "", files, team in looks)
+        if base:
+            looks.pop(team, None)
+            if base[0] != "plain" or any(base[1:]):
+                groups[base[0]].append(-int(team) if base[1] else int(team))
+            if any(base[2:]):
+                colours[team] = base[2:]
+        for ev in sorted({ev for f in files for ev in f.get(team, {})} - {""}):
+            here = choose(team, ev, files, base is None)
+            if here and here != base:            # only where it differs from the team's default
+                at_event.setdefault(ev, {})[team] = [here[0], int(here[1]), *(here[2:] if any(here[2:]) else [])]
     out = ["// What each team's robot looks like, for the kit of parts in robots.js. Written by build_teamlooks.py from the project's",
            "// own robot descriptions (experiments/synthetic/robot_profiles*.json): do not edit by hand. Resemblance, not exact models.",
            "// team: [shooter: w wide roller, f single, t turret, 2 two turrets, n none seen; outlet spread and half width (cm);",
@@ -100,9 +175,20 @@ def main() -> None:
            "export const TEAM_LOOKS = {"]
     for t in sorted(looks, key=int):
         out.append(f"  {t}: {json.dumps(looks[t], separators=(',', ':'))},")
+    out += ["};",
+            "// The other teams whose kind of robot is known: generic type (their rows: GENERIC in sim.js): teams, negative when the",
+            "// shooter fires over the back. A team listed nowhere is \"plain\".",
+            "export const TEAM_TYPES = {"]
+    out += [f"  {k}: {json.dumps(v, separators=(',', ':'))}," for k, v in groups.items() if v]
+    out += ["};", "// team: its colours, toned down, on a generic robot's frame and trim (empty: the type's own grey)",
+            f"export const TYPE_COLOURS = {json.dumps(colours, separators=(',', ':'))};",
+            "// where a robot was another type at one event: event: { team: [type, 1 when it fires over the back, frame, trim] }",
+            "export const EVENT_TYPES = {"]
+    out += [f"  {json.dumps(ev)}: {json.dumps(v, separators=(',', ':'))}," for ev, v in sorted(at_event.items())]
     out.append("};\n")
     (HERE / "js" / "teamlooks.js").write_text("\n".join(out))
-    print(f"{len(looks)} teams, {(HERE / 'js' / 'teamlooks.js').stat().st_size} bytes")
+    print(f"{len(looks)} described teams, generic: " + ", ".join(f"{len(v)} {k}" for k, v in groups.items()))
+    print(f"{len(colours)} with colours, {sum(map(len, at_event.values()))} differing at one event, {(HERE / 'js' / 'teamlooks.js').stat().st_size} bytes")
 
 
 if __name__ == "__main__":
