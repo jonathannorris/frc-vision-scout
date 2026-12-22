@@ -7,6 +7,9 @@ The bottom half of the "Full Field" frame shows two end cameras (red end lower l
      - pose: 24 evenly spaced frames; AprilTags (field_landmarks.detect_tags, scales 2 and 3) in each view; 3D corners
        from field_geometry.tag_corners; cv2.calibrateCamera on the view (focal free, k1/k2 free, principal point at
        the view centre, square pixels), best of starting focals 350..1300 px; ok when rms < 6 px and >= 3 tags.
+       Since experiment 92 that is only the fallback: view_tags.place also reads a darkened copy, holds the lens near
+       the other events' and can place unread tags by location; settle_pose compares the result with the tracks
+       (FRC_VIEWS_TAGS=normal: the fit described here, as before).
      - detection: the production detector (fast path, conf >= 0.3) on the bottom half (1920 x 540 padded to 544 rows)
        of every 10th frame from match_start; boxes crossing the split between the views (x 956-964) or centred in the
        score-bar overlay are dropped; crop = box padded by 15 %.
@@ -43,6 +46,8 @@ OVERLAY = (450, 905, 1470, 1080)   # score bar region (x0, y0, x1, y1)
 POSE_FRAMES = 24
 STEP = 10
 MIN_CONF = 0.3
+POSE_META = ("ok", "rms_px", "camera_xyz_m", "why", "method", "tags_normal", "tags_darkened", "tags_located", "tried",
+             "agreement")
 _DET = None
 
 
@@ -124,8 +129,8 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
     from concurrent.futures import ThreadPoolExecutor
 
     from .detect import NAMES, _prefetched
-    from .field_landmarks import detect_tags
     from .video import iter_frames_selected
+    from .view_tags import place
 
     det = detector()
     want = set(np.linspace(s0, e0, POSE_FRAMES).astype(int).tolist())
@@ -202,10 +207,9 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
     pose = {}
     views_list = list(VIEWS)
     with ThreadPoolExecutor(max_workers=len(views_list)) as ex:
-        futs = {v: ex.submit(detect_tags, np.array(frames[v]), scales=(2, 3)) for v in views_list}
+        futs = {v: ex.submit(place, frames[v], match_id, solve_view) for v in views_list}
         for v in views_list:
-            tags = futs[v].result()
-            pose[v] = solve_view(tags)
+            pose[v], tags = futs[v].result()
             pose[v]["tags_seen"] = {str(k): t["n_detections"] for k, t in tags.items()}
     cols = ["frame", "view", "x0", "y0", "x1", "y1", "conf", "alliance", "bx", "by", "cx0", "cy0", "overlap"]
     df_ev = pd.DataFrame(rows, columns=cols)
@@ -296,6 +300,27 @@ def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
     return out
 
 
+SETTLE_MIN = 60   # robots to compare before the field camera may refuse a new fit (every 10th frame is looked at)
+
+
+def settle_pose(pose: dict, d: pd.DataFrame, tr: pd.DataFrame) -> dict:
+    """view_tags.settle with this match's end-view boxes (whole ones) and its tracked, detected robots."""
+    from .track import position_offset_m
+    from .view_tags import settle
+
+    if all(p.get("method", "normal") == "normal" for p in pose.values()):
+        return pose
+    pts = {}
+    for v, (x0, y0, x1, y1) in VIEWS.items():
+        g = d[(d["view"] == v) & (d.x0 > x0 + 4) & (d.x1 < x1 - 4) & (d.y1 < y1 - 4)]
+        g = g[~((g.y1 >= OVERLAY[1] - 4) & (g.x1 > OVERLAY[0]) & (g.x0 < OVERLAY[2]))]   # bottom hidden by the score bar
+        pts[v] = (g.frame.to_numpy(int), g[["bx", "by"]].to_numpy(float) - [x0, y0])
+    t = tr[(tr.status == "detected") & tr.x_m.notna()]
+    xy = t[["x_m", "y_m"]].to_numpy(float)
+    field = {int(f): xy[i] for f, i in t.groupby("frame").indices.items()}
+    return settle(pose, pts, field, SETTLE_MIN, position_offset_m())
+
+
 def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
         tracks: pd.DataFrame | None = None, end_data: tuple | None = None) -> tuple[list, dict]:
     """End-view reads for one match: (reads, meta for auto_reads.json "end_view"). tracks: rows of a tracks.csv
@@ -323,6 +348,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     else:
         d, crops, pose, tm = detect_and_pose(match_id, int(sel["match_start"]), int(sel["match_end"]))
     wd = work_dir(match_id, "identity")
+    pose = settle_pose(pose, d, tr)
     (wd / "end_pose.json").write_text(json.dumps(pose, indent=1))
     tied = None
     if s.get("end_tied") and len(d) and any(p.get("ok") for p in pose.values()):   # FRC_IDENTITY_END_TIED
@@ -336,7 +362,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     if not any(p.get("ok") for p in pose.values()):   # no view can tie a read to a robot: nothing to score
         meta.update({"crops": int(len(d)), "windows_scored": 0, "assigned_ok": 0, "end_reads": 0,
                      "skipped": "no end-camera pose (both views)",
-                     "pose": {v: {k: p.get(k) for k in ("ok", "rms_px", "camera_xyz_m", "why")} for v, p in pose.items()},
+                     "pose": {v: {k: p.get(k) for k in POSE_META if k in p or k in POSE_META[:4]} for v, p in pose.items()},
                      "timing_s": {"total": round(time.time() - t0, 1), **tm}})
         return [], meta
     if tied is not None:   # read only the tied crops; items keep the indices of d (end_crops.csv)
@@ -366,7 +392,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
         meta["crops_tied_read"] = int(tied.sum())
     meta.update({"crops": int(len(d)), "windows_scored": int(len(items)), "assigned_ok": n_ok,
                  "end_reads": len(reads),
-                 "pose": {v: {k: p.get(k) for k in ("ok", "rms_px", "camera_xyz_m", "why")} for v, p in pose.items()},
+                 "pose": {v: {k: p.get(k) for k in POSE_META if k in p or k in POSE_META[:4]} for v, p in pose.items()},
                  "timing_s": {"total": round(time.time() - t0, 1), **tm,
                               "model_calls_s": timing.get("model_calls_s"),
                               **({k: timing[k] for k in ("score_wall_s", "preprocess_cpu_s") if k in timing}

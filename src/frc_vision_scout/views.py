@@ -25,7 +25,8 @@ detector gives it.
    corners from field_geometry, cv2.calibrateCamera (one pose, focal free, k1/k2 free, square pixels); principal point
    at the view centre, or free when that more than halves the rms (the Championship views are crops). Usable only with
    >= 3 tags, rms < 6 px and a sane camera: within 3 m of the field outline, 0.2-3 m up, focal 300-2000 px (experiment
-   58: one Ontario fit put the camera ~75 m away at rms 3 px). -> data/out/<match>/view_cameras.json. A view without a
+   58: one Ontario fit put the camera ~75 m away at rms 3 px). Since experiment 92 view_tags.place wraps this: more
+   tags from a darkened copy, the other events' lens, tags placed by location (FRC_VIEWS_TAGS=normal: this fit alone). -> data/out/<match>/view_cameras.json. A view without a
    usable fit gives no observations.
 3. Observations (observations): conf >= MIN_CONF; boxes touching a view edge or with the bumper point on a graphic are
    dropped (cut-off robots: the bumper point is unreliable); bumper point ray -> plane z = 0.10 m; moved by the
@@ -170,7 +171,7 @@ class ViewPass:
 
     def finish(self, od: Path) -> dict:
         """Write view_detections.csv and view_cameras.json into od; returns a short summary."""
-        from .field_landmarks import detect_tags
+        from .view_tags import place
 
         self.flush()
         df = pd.DataFrame(self.rows, columns=COLUMNS)
@@ -180,9 +181,9 @@ class ViewPass:
         df.to_csv(od / DETECTIONS_FILE, index=False)
         cams = {}
         for v, (x0, y0, x1, y1) in self.lay["views"].items():
-            pics = self.tag_pics[v]
-            tags = {int(k): t for k, t in detect_tags(np.array(pics), scales=(2, 3)).items()} if pics else {}
-            cams[v] = fit_view(tags, (x1 - x0, y1 - y0), layout=self.lay["name"])
+            size = (x1 - x0, y1 - y0)
+            cams[v], _ = place(self.tag_pics[v], od.name, lambda t: fit_view(t, size, layout=self.lay["name"]),
+                               self.lay["name"], size)
         doc = {"_doc": "views.py: camera fit of each alliance view (view pixels: x - view x0, y - view y0)",
                "layout": self.lay["name"], "views": self.lay["views"], "tag_frames": sorted(self.tag_at),
                "cameras": cams}
@@ -456,7 +457,7 @@ LAST_CAMS: dict = {}   # the camera fits observations() last used, by view (own 
 
 def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict, z: float = 0.10,
                  cut_sd: float | None = None, bottom_ray: bool = False, borrow: bool = False,
-                 borrowed: dict | None = None) -> pd.DataFrame | None:
+                 borrowed: dict | None = None, cams: dict | None = None) -> pd.DataFrame | None:
     """Usable view observations in field metres (frame, view, alliance, conf, fx, fy, cxx, cxy, cyy, x0..y1, w), or None
     when the match has no views, no view detections or no usable camera fit. Counts go into log.
     cut_sd (experiment 76): None = boxes touching a view edge are dropped (as before); a number = boxes cut by a SIDE
@@ -471,7 +472,8 @@ def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict
     Boxes whose bumper point lies on a graphic are dropped either way.
     borrow (experiment 76): a view without a usable fit of its own uses event_cameras' fit for that view;
     borrowed (part 3): {view: fit} chosen by the caller (track_views.pick_borrowed) instead of event_cameras' medoid;
-    a view without a fit of its own and not in borrowed then gives nothing."""
+    a view without a fit of its own and not in borrowed then gives nothing.
+    cams (experiment 92): the view_cameras.json document to use, already settled (track_views.settled_cameras)."""
     from .config import out_dir
     from .track import X_MAX, X_MIN, Y_MAX, Y_MIN, shift_from_camera
 
@@ -480,7 +482,7 @@ def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict
         log["skipped"] = "layout without alliance views"
         return None
     p = out_dir(match_id) / DETECTIONS_FILE
-    cams = load_cameras(match_id)
+    cams = json.loads(json.dumps(cams)) if cams is not None else load_cameras(match_id)
     if not p.exists() or cams is None:
         log["skipped"] = f"{DETECTIONS_FILE} / {CAMERAS_FILE} missing (detect ran without {ENV}=1)"
         return None

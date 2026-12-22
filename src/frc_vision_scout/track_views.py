@@ -222,9 +222,10 @@ def prepare(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: floa
     from . import views
 
     vlog: dict = {}
-    picked = pick_borrowed(match_id, f_lo, f_hi, d, offset_m, log) if strict() and borrow_enabled() else None
+    cams = settled_cameras(match_id, f_lo, f_hi, d, offset_m, log)
+    picked = pick_borrowed(match_id, f_lo, f_hi, d, offset_m, log, cams) if strict() and borrow_enabled() else None
     obs = views.observations(match_id, f_lo, f_hi, offset_m, vlog, cut_sd=CUT_SD, bottom_ray=bearing_enabled(),
-                             borrow=borrow_enabled(), borrowed=picked)
+                             borrow=borrow_enabled(), borrowed=picked, cams=cams)
     log["observations"] = vlog
     if obs is not None and len(obs) and fmap is not None and not fmap.empty:   # broadcast stalls (stalls.py)
         gone = fmap.dropped(obs.frame.to_numpy())
@@ -291,7 +292,38 @@ def _agree(po: dict, uv: np.ndarray, fr: np.ndarray, offset_m: float, by: dict, 
     return int(len(e)), (float(len(pe) / len(e)) if len(e) else 0.0), (float(np.median(pe)) if len(pe) else float("nan"))
 
 
-def pick_borrowed(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: float, log: dict) -> dict:
+def settled_cameras(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: float, log: dict) -> dict | None:
+    """The match's view_cameras.json with view_tags.settle applied: a fit made with the darkened copy, the other events'
+    lens or by location is compared with the field detections and refused (the view then borrows, as without a fit) or
+    replaced by the normal picture's own fit when it does not hold (experiment 92). Fits of the normal picture alone
+    pass untouched. log["view_fits"]: per view the method and the agreement."""
+    from . import view_tags, views
+    from .config import out_dir
+
+    lay, cams, p = views.match_views(match_id), views.load_cameras(match_id), out_dir(match_id) / views.DETECTIONS_FILE
+    if lay is None or cams is None or not p.exists():
+        return cams
+    fits = cams["cameras"]
+    if all((c or {}).get("method", "normal") == "normal" for c in fits.values()):
+        return cams
+    vd = pd.read_csv(p)
+    vd = vd[(vd.frame >= f_lo) & (vd.frame <= f_hi) & (vd.conf >= views.MIN_CONF)]
+    e, pts = views.EDGE_PX, {}
+    for v, (x0, y0, x1, y1) in lay["views"].items():
+        g = vd[(vd["view"] == v) & (vd.x0 > x0 + e) & (vd.x1 < x1 - e) & (vd.y1 < y1 - e)]
+        for mx0, my0, mx1, my1 in lay["masks"]:   # bottom hidden by a graphic: no ground point
+            g = g[~((g.y1 >= my0 - e) & (g.y0 < my0) & (g.x1 > mx0) & (g.x0 < mx1))]
+        pts[v] = (g.frame.to_numpy(int), g[["bx", "by"]].to_numpy(float) - [x0, y0])
+    xy = d[["fx", "fy"]].to_numpy(float)
+    field = {int(f): xy[i] for f, i in d.groupby("frame").indices.items()}
+    new = view_tags.settle(fits, pts, field, BORROW_N_MIN, offset_m)
+    log["view_fits"] = {v: {k: c[k] for k in ("ok", "method", "why", "tried", "agreement", "agreement_normal",
+                                              "agreement_new", "tags_located") if k in c} for v, c in new.items() if c}
+    return {**cams, "cameras": new}
+
+
+def pick_borrowed(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m: float, log: dict,
+                  cams: dict | None = None) -> dict:
     """Strict mode: for each view without a usable fit of its own, the fit of the event's pool (views.event_camera_pool)
     that puts this match's whole-box view detections nearest the field camera's detections of the same frames (the
     smallest median paired distance among fits pairing at least BORROW_PAIRED_MIN); its agreement is checked again
@@ -300,7 +332,7 @@ def pick_borrowed(match_id: str, f_lo: int, f_hi: int, d: pd.DataFrame, offset_m
     from .config import out_dir
 
     lay = views.match_views(match_id)
-    cams = views.load_cameras(match_id)
+    cams = cams if cams is not None else views.load_cameras(match_id)
     p = out_dir(match_id) / views.DETECTIONS_FILE
     if lay is None or cams is None or not p.exists():
         return {}
