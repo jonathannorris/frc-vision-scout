@@ -947,7 +947,7 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 #evsList ul { margin: 0; padding: 0; list-style: none; }
 #evsList li { break-inside: avoid; }
 #evsList a { display: grid; grid-template-columns: minmax(0, 1fr) 92px 46px 25px; align-items: center; gap: 12px; min-height: 30px; color: var(--text-2); font-size: 13px; text-decoration: none; }
-#evsList b { font-size: 14.5px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#evsList b { font-size: 14.5px; line-height: 1.2; font-weight: 500; color: var(--text); padding: 2px 0; }
 #evsList a:hover b { text-decoration: underline; text-underline-offset: 3px; }
 #evsList a:hover { background: var(--surface); box-shadow: -8px 0 0 var(--surface), 8px 0 0 var(--surface); }
 #evsList svg { display: block; width: 100%; height: 20px; }

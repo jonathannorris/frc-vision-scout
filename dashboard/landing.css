@@ -165,10 +165,10 @@ section.say { margin-top: 0; }
 .next { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; margin-top: 34px; }
 .next a { padding: 10px 0; font-size: 15.5px; }
 .events { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; margin-top: 8px; }
-.events a { display: block; padding: 8px 0 6px; text-decoration: none; font-size: 13px; line-height: 1.4; color: var(--text-2); }
-.events a > b { display: block; font: 600 18px/1.2 var(--narrow); font-stretch: condensed; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.events a { display: flex; flex-direction: column; height: 100%; padding: 8px 0 6px; text-decoration: none; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+.events a > b { display: block; margin-bottom: 5px; font: 600 18px/1.2 var(--narrow); font-stretch: condensed; color: var(--text); }
 .events a:hover > b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.events svg { display: block; width: 100%; height: 46px; margin: 5px 0 5px; border-bottom: 1px solid var(--line); }
+.events svg { display: block; width: 100%; height: 46px; margin: auto 0 5px; border-bottom: 1px solid var(--line); }
 .events path { opacity: 0.6; fill: #8a8f98; }
 .events .red { fill: var(--red-mark); } .events .blue { fill: var(--blue-mark); }
 .events .po { opacity: 1; }
