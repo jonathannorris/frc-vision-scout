@@ -725,7 +725,7 @@ published names were 41.5% confirmed and 34.8% unknown. The owner-checked items 
 on hard stretches than the matcher-based estimate: 425 of 11,362 confirmed owner frames were wrong (3.7%), on items
 picked where the two methods disagree. A match named by the reader alone is graded on bumper reads only.
 
-#### Rules 2 (experiment 87, 21 Dec 2026, the default)
+#### Rules 2 (experiment 87, 21 Dec 2026)
 
 Exact truth from simulated matches showed that "probable" hid two very different things. A robot with one bumper read
 was nearly always right. A robot named by the vote fill, or carried along with nothing to support the name on that
@@ -742,6 +742,21 @@ quarters of the weight against the best other name.
 
 Elimination also accepts partners in n and k. It never names a robot whose own crops contest the name (z).
 `FRC_IDENTITY_CERTAINTY_RULES=1` restores the table above it.
+
+#### Rules 3 (experiment 100, 22 Dec 2026, the default)
+
+Rules 2 with four changes (`FRC_IDENTITY_CERTAINTY_RULES=2` restores them). The letters and states keep their meaning.
+
+- **One odd read puts only the time around it in doubt.** One read of a partner's number against 38 right ones made 91 s
+  of a robot unknown. Now the time from the last right read before it to the first one after it is `g`; the rest is graded
+  on its own evidence. After a real switch no right read follows, so all that follows stays `g`.
+- **Smooth joins are not risky**: at most 3 frames apart, within 0.4 m (1.3 ft), every partner in sight and at least 0.8 m
+  (2.6 ft) away. Of 2,335 joins checked against exact truth 28 were wrong, 26 of them jumps of over 0.6 m (2 ft); of 575
+  smooth ones 2 were wrong, both beside a jump.
+- **Joins an alliance view kept in sight are not risky** ([pipeline.md](pipeline.md), "All views as equal witnesses"). The
+  alliance views' reads of that section count as bumper reads here.
+- **A box of the other alliance's colour** puts the name in doubt (`g`) while it lasts, unless all three robots of that
+  alliance are in sight elsewhere. The detector's colour is often wrong on half-hidden robots; then the name stays.
 
 #### Doubted reads (experiment 87, 21 Dec 2026, on by default)
 

@@ -39,7 +39,7 @@ counts evidence anywhere in the segment (the track is unbroken in between, so a 
 too); "forward" counts only evidence at or before the frame. Confirmed for id_ok = class in the bar
 (FRC_IDENTITY_CERTAINTY_BAR, default the confirmed classes).
 
-RULES 2 (experiment 87, 21 Dec 2026; on by default, FRC_IDENTITY_CERTAINTY_RULES=1 = everything above, unchanged).
+RULES 2 (experiment 87, 21 Dec 2026; the default until 22 Dec 2026, FRC_IDENTITY_CERTAINTY_RULES=1 = everything above, unchanged).
 Fitted on simulated matches with exact truth and thinned bumper reads: a name that no bumper on the stretch supports was
 wrong 10-20% of the time (vote fill, carried), and many "unknown" stretches had weaker crops that all named the robot.
 So the reader's weaker crops (margin 4 to 10; never reads for the tracker) now count as votes on each segment: a crop's
@@ -54,7 +54,7 @@ counted as reads here, whatever their margin: each is a vote of weight 1. The tr
 Elimination (d) also takes n and k partners, but never names a robot whose own crops contest its name (z): on real video
 that was a robot of the other alliance. a b c h w g f z keep their meaning and state.
 
-RULES 3 (experiment 100, 22 Dec 2026; FRC_IDENTITY_CERTAINTY_RULES=3): rules 2, and a read of another team puts only the
+RULES 3 (experiment 100, 22 Dec 2026; the default, FRC_IDENTITY_CERTAINTY_RULES=2 = without it): rules 2, and a read of another team puts only the
 time around it in doubt. One wrong number (a shirt behind the robot, a partner's bumper inside the crop) against 38
 right ones used to make a minute and a half unknown. Now the stretch from the last read of T before it to the first
 read of T after it is g, and the parts on either side are graded on their own evidence. Were the robot really swapped
@@ -89,8 +89,8 @@ DEFAULT_BAR2 = "abcn"
 
 
 def rules() -> int:
-    """FRC_IDENTITY_CERTAINTY_RULES: 2 (default, experiment 87) or 1 (experiment 71's)."""
-    v = os.environ.get("FRC_IDENTITY_CERTAINTY_RULES", "").strip() or "2"
+    """FRC_IDENTITY_CERTAINTY_RULES: 3 (default, experiment 100), 2 (experiment 87's) or 1 (experiment 71's)."""
+    v = os.environ.get("FRC_IDENTITY_CERTAINTY_RULES", "").strip() or "3"
     if v not in ("1", "2", "3"):
         raise ValueError(f"FRC_IDENTITY_CERTAINTY_RULES must be 1, 2 or 3, not {v!r}")
     return int(v)

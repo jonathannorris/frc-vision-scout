@@ -1,4 +1,4 @@
-"""All camera views as equal witnesses of one robot (experiment 100; FRC_VIEWS_JOINT, needs FRC_VIEWS_TRACKER=1).
+"""All camera views as equal witnesses of one robot (experiment 100; on with FRC_VIEWS_TRACKER=1, FRC_VIEWS_JOINT=0 off).
 
 track_views.py uses the alliance views only where the field camera sees nothing: a view box that a field detection
 explains is thrown away, a box cut at the bottom (a robot close to the camera) too. Here every view box is a
@@ -44,9 +44,10 @@ CLASH_F, CLASH_M = 3, 0.6             # field pieces seen on more than CLASH_F c
 
 
 def enabled() -> bool:
+    """FRC_VIEWS_JOINT: on with FRC_VIEWS_TRACKER unless set to 0/off (then track_views alone, as before experiment 100)."""
     from .track_views import _flag, enabled as views_on
 
-    return views_on() and _flag(ENV)
+    return views_on() and (os.environ.get(ENV, "").strip() == "" or _flag(ENV))
 
 
 def relaxed() -> bool:

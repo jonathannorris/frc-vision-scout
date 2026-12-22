@@ -139,7 +139,7 @@ def test_defaults_combined_and_certainty_on(monkeypatch):
         monkeypatch.setenv("FRC_IDENTITY_MODE", v)
         assert IM.identity_mode() == v
     monkeypatch.delenv("FRC_IDENTITY_MODE")
-    assert ICERT.enabled() and ICERT.rules() == 2 and ICERT.bar() == "abcn" and ICERT.variant() == "segment"
+    assert ICERT.enabled() and ICERT.rules() == 3 and ICERT.bar() == "abcn" and ICERT.variant() == "segment"
     for v in ("", "1", "on", "TRUE", "yes"):
         monkeypatch.setenv("FRC_IDENTITY_CERTAINTY", v)
         assert ICERT.enabled(), v

@@ -33,7 +33,9 @@ def test_on_by_default(monkeypatch):
     monkeypatch.delenv("FRC_IDENTITY_CERTAINTY", raising=False)
     monkeypatch.delenv("FRC_IDENTITY_CERTAINTY_RULES", raising=False)
     assert IC.enabled() and IC.variant() == "segment"   # on by default since 19 Dec 2026
-    assert IC.rules() == 2 and IC.bar() == "abcn"       # rules 2 by default since experiment 87
+    assert IC.rules() == 3 and IC.bar() == "abcn"       # rules 3 by default since experiment 100
+    monkeypatch.setenv("FRC_IDENTITY_CERTAINTY_RULES", "2")
+    assert IC.rules() == 2 and IC.bar() == "abcn"
     monkeypatch.setenv("FRC_IDENTITY_CERTAINTY_RULES", "1")
     assert IC.rules() == 1 and IC.bar() == "abc"
     monkeypatch.setenv("FRC_IDENTITY_CERTAINTY", "0")
@@ -141,7 +143,8 @@ def test_every_class_has_a_grade_in_each_rule_set():
     assert set(IC.STATE) == set(IC.CLASSES + "-") - {"n", "k"}
 
 
-def test_votes_support_a_name():
+def test_votes_support_a_name(monkeypatch):
+    monkeypatch.setenv("FRC_IDENTITY_CERTAINTY_RULES", "2")
     T, one = _tracks(), [_read(50, 2.0, 11)]
     assert _cls2(T, one, _votes())["R1"] == "h"                                   # no votes: as rules 1
     assert _cls2(T, one, _votes((60, "R1", 11, 2, 2)))["R1"] == "n"               # one read + weight 4
