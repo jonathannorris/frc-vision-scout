@@ -1019,6 +1019,10 @@ were merged and timed on the batch PC in experiment 37 (14 Dec 2026).
 | `FRC_BATCH_GPU_PROCS=N` | N long-lived GPU processes instead of one (default 1). | Each process loads its own detector and reader: about 3.5 GB more system memory and 2 GB more card memory for the second. |
 | `FRC_SHARE_BLOBS=1` | The score-bar stage hands every frame it decodes to the launch finder's blob step and stores the result in `data/work/<match>/shots/shared_blobs.npz` (about 13 MB, kept); the shots stage then skips its own video pass. The file is used only when the video, the broadcast layout and the blob settings match. | The score-bar stage does both jobs at once: slower, and it holds up to 64 field views in memory per worker (about 200 MB, not measured on its own). |
 
+Two more are for rented machines ([vast-rematch.md](vast-rematch.md)), off by default, results unchanged: `FRC_GPU_SHARED=1` (several batches on one card: every GPU step, the
+alliance-view pass included, gives unused memory back and waits when the card is full) and `FRC_KEEP_SIGHTINGS=1` (the shots stage keeps the field camera's ball sightings in
+`data/work/<match>/shots/ball_sightings.npz`; tracker, shots and fuel can then run again when the video is gone).
+
 The switches only act in the batch runner; `python -m frc_vision_scout.identity`, `run <match>` and direct calls are
 unchanged. The batch log's first line names them. A match stopped between the three identify tasks re-runs identify
 from the start.

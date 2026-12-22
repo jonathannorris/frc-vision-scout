@@ -64,7 +64,7 @@ _MODELS: dict = {}
 def task_match(m: str) -> dict:
     """GPU process: the matcher pass on the no-reads tracks (identity_match_model.one_match). The models stay loaded
     next to the detector and the reader."""
-    from . import batch
+    from . import batch, gpu_share
     from . import identity_match as IM
 
     res: dict = {}
@@ -100,7 +100,7 @@ def task_match(m: str) -> dict:
             except Exception:  # noqa: BLE001
                 pass
             return T
-        batch.run_stage_fn("match", fn, res)
+        batch.run_stage_fn("match", lambda: gpu_share.call(fn), res)
     return {"stages": res}
 
 

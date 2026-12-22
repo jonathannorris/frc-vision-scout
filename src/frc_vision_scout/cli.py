@@ -33,7 +33,7 @@ import sys
 import time
 from pathlib import Path
 
-from .config import DEFAULT_MATCH_ID, OUT_DIR, video_path
+from .config import DEFAULT_MATCH_ID, OUT_DIR, WORK_DIR, video_path
 
 STAGES = ["overlay", "detect", "track", "shots", "fuel", "render"]
 
@@ -105,6 +105,12 @@ def check_inputs(stage: str, match_id: str, tracks: Path | None = None) -> None:
 
         ensure_calibration(match_id)
     need = list(stage_inputs(stage, match_id))
+    if stage in ("track", "shots") and not video_path(match_id).exists():      # the kept results stand in for a video that is gone
+        from .shots_detect import KEPT_FILE
+
+        kept = WORK_DIR / match_id / {"track": "track/appearance.npz", "shots": f"shots/{KEPT_FILE}"}[stage]
+        if kept.exists():
+            need = [x for x in need if x[0] != video_path(match_id)]
     if stage == "render":
         need.append((Path(tracks) if tracks else _od(match_id) / "tracks.csv", f"frc-vision-scout track {match_id}"))
     missing = [(p, how) for p, how in need if not Path(p).exists()]
