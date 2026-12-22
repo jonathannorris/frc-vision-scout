@@ -245,3 +245,26 @@ def test_view_pass_gives_the_tracker_robots_only(monkeypatch, tmp_path):
     assert o is not None, log
     assert np.hypot(o.fx - robot[0], o.fy - robot[1]).max() < 0.1
     assert V.event_cameras("m", "cmp2026") == {} and V.event_camera_pool("m", "cmp2026") == {}
+
+
+def test_a_partners_number_in_the_crop_does_not_count():
+    from frc_vision_scout import identity as I
+    from frc_vision_scout.identity_endview import end_reads, partner_numbers
+
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    left, right = sorted((n for n in I._WINDOW_XW if I._WINDOW_XW[n][1] < 0.6), key=lambda n: I._WINDOW_XW[n][0])[:: len([n for n in I._WINDOW_XW if I._WINDOW_XW[n][1] < 0.6]) - 1]
+    c = {**_camera(*BLUE), "f0": 0, "f1": 100}
+    row = dict(view="blue", alliance="blue", conf=0.8, y0=940.0, y1=1040.0, bx=0.0, by=1010.0)
+    d = pd.DataFrame([dict(frame=f, x0=400.0, x1=540.0, **row) for f in (0, 10, 20)]            # the robot that is read
+                     + [dict(frame=f, x0=250.0, x1=440.0, **row) for f in (0, 10)])              # a partner over its left side
+    S = np.zeros((6, 6))
+    items = [(0, left), (0, right), (1, left), (1, right), (2, left), (2, right)]
+    S[0, 3] = S[3, 3] = S[4, 3] = 20.0                       # best window: left, right, left
+    sc = d.iloc[:3].assign(pred=4, margin=12.0, slot="B1").reset_index(drop=True)
+    sc["assign"] = "ok"
+    tr = pd.DataFrame([dict(frame=f, slot="B1", team=5, alliance="blue", x_m=3.0, y_m=3.0, status="detected", u_px=0.0, v_px=0.0,
+                            det_conf=0.9, x0=0.0, y0=0.0, x1=1.0, y1=1.0) for f in (0, 10, 20)])
+    p = partner_numbers(sc, np.arange(3), d, S, items, teams, {"blue": c}, tr)
+    assert p.tolist() == [1, 0, 0]                           # number under the partner; beside it; no partner
+    assert [r["frame"] for r in end_reads(sc.assign(partner=p), tr, 10.0)] == [10, 20]
+    assert len(end_reads(sc, tr, 10.0)) == 3                 # the split layout has no such column: unchanged

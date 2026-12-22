@@ -405,7 +405,10 @@ def load_end_reads(match_id: str, m_start: int, m_end: int) -> pd.DataFrame | No
     p = work_dir(match_id, "identity") / "end_scored.csv.gz"
     if not p.exists():
         return None
-    sc = pd.read_csv(p, usecols=lambda c: c in ("frame", "view", "bx", "by", "x0", "x1", "alliance", "pred", "margin"))
+    sc = pd.read_csv(p, usecols=lambda c: c in ("frame", "view", "bx", "by", "x0", "x1", "alliance", "pred", "margin",
+                                                "partner"))
+    if "partner" in sc:   # identity_endview.partner_numbers: the number may be the neighbour's
+        sc = sc[sc.partner != 1].drop(columns="partner")
     return sc[(sc.frame >= m_start) & (sc.frame <= m_end) & (sc.margin >= TEAM_MARGIN)].reset_index(drop=True)
 
 
@@ -718,6 +721,8 @@ def end_view_reads(match_id: str, o: pd.DataFrame, vtracks: list[dict], n_field:
         log["skipped"] = f"{p.name} missing (identify stage's end views not run or not kept)"
         return {}
     sc = pd.read_csv(p)
+    if "partner" in sc:
+        sc = sc[sc.partner != 1]
     sc = sc[sc.margin >= margin]
     if fmap is not None and not fmap.empty:   # broadcast stalls: no crops of cut frames; frames as the tracklets' (match)
         sc = fmap.to_match_rows(sc)
