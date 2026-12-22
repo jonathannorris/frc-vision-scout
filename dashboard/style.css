@@ -929,5 +929,12 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
   .lib-ref summary { padding: 8px 0; }
 }
 
-/* the full name shows in the header at phone width; only a very narrow screen drops the middle word */
+/* the full name, the two tabs and "?" share the first row of the header on a phone (44 px targets with touch); only a very
+   narrow screen drops the middle word */
+@media (max-width: 420px) {
+  .topbar { gap: 6px; }
+  .brand { font-size: 17px; gap: 6px; }
+  .brand img { width: 24px; height: 24px; }
+  .tabs a { padding-left: 8px; padding-right: 8px; }
+}
 @media (max-width: 349px) { .brand-x { display: none; } }
