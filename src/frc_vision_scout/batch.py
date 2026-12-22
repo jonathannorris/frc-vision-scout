@@ -504,9 +504,16 @@ def recognise_composite(raw: list):
 
     ev: dict = {}
     for name, spec in LAYOUT.COMPOSITES.items():
+        if name == "cmp2026_full":            # cmp2026's bar; told apart below
+            continue
         sh = float(np.mean([bar_visible(LAYOUT.normalise(f, spec)) for f in raw]))
         ev[name] = round(sh, 2)
         if sh >= BAR_SHARE_MIN:
+            if name == "cmp2026":
+                shown = float(np.mean([LAYOUT.side_views_shown(f) for f in raw]))
+                ev["side_views_share"] = round(shown, 2)
+                if shown < 0.5:
+                    name, spec = "cmp2026_full", LAYOUT.COMPOSITES["cmp2026_full"]
             ev["chosen"] = name
             return spec, ev
     return None, ev
