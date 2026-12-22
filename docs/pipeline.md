@@ -446,7 +446,8 @@ box cut at the bottom, which means every robot close to an alliance camera. Now 
 
 View pieces that no field detection explains go to the stitching as described above, with the same strict checks. The
 match is tracked without views, for comparison, only when a robot got faster than a robot can be (18 ft/s).
-`FRC_VIEWS_JOINT=0` is the behaviour of the section above. A match without alliance views is not touched by any of this.
+`FRC_VIEWS_JOINT=0` is the behaviour of the section above. A match without alliance views is not touched by any of this,
+nor is the Houston and California layout (`track_joint.LAYOUTS`): it was not measured there.
 
 #### Alliance views in the site data (for the match page, the 3D view and the simulated-video tools)
 

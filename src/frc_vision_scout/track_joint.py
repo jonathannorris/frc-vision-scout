@@ -50,6 +50,18 @@ def enabled() -> bool:
     return views_on() and (os.environ.get(ENV, "").strip() == "" or _flag(ENV))
 
 
+LAYOUTS = ("split",)      # layouts this was measured on; the others keep track_views alone
+
+
+def active(match_id: str) -> bool:
+    """enabled, and the match's layout is one of LAYOUTS."""
+    if not enabled():
+        return False
+    from .views import match_views
+
+    return (match_views(match_id) or {}).get("name") in LAYOUTS
+
+
 def relaxed() -> bool:
     """FRC_TRACK_RELAX: track_milp.Relax, on unless set to 0/off (the stitching rules before experiment 100)."""
     from .track_views import _flag

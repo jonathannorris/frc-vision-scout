@@ -122,7 +122,7 @@ class ViewPass:
         """frames: analysis frames [f0, f1] to detect in; tag_frames: [a, b] over which the TAG_FRAMES pictures for the
         camera fit are spread (the match period when known)."""
         self.det, self.lay, self.batch = det, lay, batch
-        self.half = half_enabled()
+        self.half = half_enabled(lay["name"])
         self.f0, self.f1 = frames
         self.tag_at = set(np.linspace(tag_frames[0], tag_frames[1], TAG_FRAMES).astype(int).tolist())
         self.tag_pics = {v: [] for v in lay["views"]}
@@ -201,14 +201,14 @@ HALF_ENV = "FRC_VIEWS_HALF"   # experiment 100
 HALF_IOU = 0.4                # a half-size box that overlaps a full-size one by more is the same robot
 
 
-def half_enabled() -> bool:
+def half_enabled(layout: str) -> bool:
     """FRC_VIEWS_HALF: the views looked at a second time at half size. The detector learnt robots 60-150 px wide; one
     close to an alliance camera is 200-400 px wide there and was found in 17 % of the looks at full size, 45 % at half
     size (simulated matches with exact truth). Unset = as FRC_VIEWS_JOINT; 0/off, 1/on override."""
-    from .track_joint import enabled
+    from .track_joint import LAYOUTS, enabled
     from .track_views import _flag
 
-    return enabled() if os.environ.get(HALF_ENV, "").strip() == "" else _flag(HALF_ENV)
+    return enabled() and layout in LAYOUTS if os.environ.get(HALF_ENV, "").strip() == "" else _flag(HALF_ENV)
 
 
 def detect_half(det, bands: list, y0: int) -> list[list[dict]]:

@@ -991,7 +991,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
         t = pd.read_csv(path, usecols=["slot", "speed_mps"])
         return t.groupby("slot").speed_mps.max().to_dict()
 
-    joint = TJ.enabled()
+    joint = TJ.active(match_id)
     ref: dict = {}
     if not joint:
         one(views=False)
@@ -1131,7 +1131,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     from . import track_joint as TJ
 
     joint, jo, jlog = None, None, {}
-    if TJ.enabled():   # all views as equal witnesses (track_joint.py): field pieces a view shows to be one robot joined
+    use_joint = TJ.active(match_id)
+    if use_joint:   # all views as equal witnesses (track_joint.py): field pieces a view shows to be one robot joined
         jo = TJ.observe(match_id, v_lo, v_end, d if fm.empty else d.assign(frame=d.vframe), position_offset, jlog,
                         dropk=_view_drop, fmap=fm)
         if jo is not None and not fm.empty:
@@ -1151,7 +1152,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     tracks_m, tl_m, d_m, view_pairs, dv, n_field = tracks, tl, d, None, None, len(tracks)
     if TV.enabled():
         vlog: dict = jlog
-        dv = jo if TJ.enabled() else \
+        dv = jo if use_joint else \
             TV.prepare(match_id, v_lo, v_end, d if fm.empty else d.assign(frame=d.vframe), position_offset, vlog,
                        dropk=_view_drop, fmap=fm)
         if dv is not None and not fm.empty and joint is None:
