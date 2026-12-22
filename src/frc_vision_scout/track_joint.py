@@ -61,17 +61,29 @@ LABEL_SHARE = 0.75       # a piece read as several teams takes the one with at l
 
 
 def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_team: dict, source: dict,
-                log: dict) -> tuple[dict, dict, dict]:
+                log: dict, more: list | None = None, free: dict | None = None) -> tuple[dict, dict, dict]:
     """The labels of the field pieces by weight of evidence, for track_milp.Relax: (read_team, source, weight).
     A doubted read weighs DOUBT_W; a piece read as two teams (no label before) takes the team with LABEL_SHARE of the
-    weight. Labels from hand reads, the matcher and view pieces stay (weights 3, 1 and 1)."""
+    weight. Labels from hand reads, the matcher and view pieces stay (weights 3, 1 and 1).
+    more, free: spread_reads' evidence from the alliance views (a frame and team already read on a piece counts once)."""
     from .track import attach_reads
 
     W: dict = {}
+    seen = set()
     for r, t in zip(reads, attach_reads(reads, tracks, d, teams)):
         if t is not None:
+            seen.add((t, int(r["frame"]), int(r["team"])))
             q = W.setdefault(t, {})
             q[int(r["team"])] = q.get(int(r["team"]), 0.0) + (DOUBT_W if r.get("doubt") else 1.0)
+    for t, f, tm, dbt in more or []:
+        if (t, f, tm) not in seen:
+            seen.add((t, f, tm))
+            q = W.setdefault(t, {})
+            q[tm] = q.get(tm, 0.0) + (DOUBT_W if dbt else 1.0)
+    for t, rs in (free or {}).items():
+        for _, tm, dbt in rs:
+            q = W.setdefault(t, {})
+            q[tm] = q.get(tm, 0.0) + (DOUBT_W if dbt else 1.0)
     out, src, w = dict(read_team), dict(source), {}
     new = 0
     for t in out:
@@ -451,3 +463,88 @@ def near_fast(tracks_csv, slot: str) -> set:
     if not len(f):
         return set()
     return {k for x, k in LAST_USED.get(slot, []) if np.abs(f - x).min() <= FAST_WINDOW}
+
+
+# ------------------------------------------------------------------------------------------------ bumper reads by view piece
+TOUCH = 0.25              # a crop with this share of its box under another robot's box may show the other's number
+READ_SPAN = 10            # frames: a view piece's read counts for a field piece it is tied to within the tie, this much wider
+
+
+def view_reads(match_id: str, joint: Joint, teams: dict, margin: float, log: dict, fmap=None) -> dict:
+    """{view piece: [(frame, team, doubted)]}: the reader's alliance-view crops (end_scored.csv.gz, with end_rest's where
+    the crops tied to no robot were read too) on the view boxes they were cut from. The identify stage ties a crop to a
+    robot by the interim tracks, only where one robot is near and the field camera sees it; the view piece needs
+    neither. Crops partly under another robot's box are left out."""
+    from .config import work_dir
+
+    sc = None
+    for f in ("end_scored_all.csv.gz", "end_scored.csv.gz"):
+        if (work_dir(match_id, "identity") / f).exists():
+            sc = pd.read_csv(work_dir(match_id, "identity") / f)
+            log["file"] = f
+            break
+    if sc is None or not len(sc):
+        return {}
+    sc = sc[sc.margin >= margin]
+    if fmap is not None and not fmap.empty:
+        sc = fmap.to_match_rows(sc)
+    al = {int(t): a for a in teams for t in teams[a]}
+    o = joint.o
+    B = o[["x0", "y0", "x1", "y1"]].to_numpy(float)
+    at: dict = {}
+    for j, (v, f) in enumerate(zip(o["view"], o.frame)):
+        at.setdefault((v, int(f)), []).append(j)
+    piece = {j: q for q, t in enumerate(joint.vtr) for j in t["dets"]}
+
+    def inter(b, k):
+        w = np.minimum(b[2], B[k, 2]) - np.maximum(b[0], B[k, 0])
+        h = np.minimum(b[3], B[k, 3]) - np.maximum(b[1], B[k, 1])
+        return np.clip(w, 0, None) * np.clip(h, 0, None)
+
+    out: dict = {}
+    n = touched = 0
+    for r in sc.itertuples():
+        if al.get(int(r.pred)) != r.alliance:
+            continue
+        for df in (0, 1, -1, 2, -2):
+            k = at.get((r.view, int(r.frame) + df))
+            if k:
+                break
+        else:
+            continue
+        k = np.array(k)
+        b = (r.x0, r.y0, r.x1, r.y1)
+        area = max((r.x1 - r.x0) * (r.y1 - r.y0), 1.0)
+        it = inter(b, k)
+        iou = it / (area + (B[k, 2] - B[k, 0]) * (B[k, 3] - B[k, 1]) - it)
+        i = int(np.argmax(iou))
+        if iou[i] < 0.5 or k[i] not in piece:
+            continue
+        if any(it[x] >= TOUCH * area for x in range(len(k)) if x != i):
+            touched += 1
+            continue
+        n += 1
+        out.setdefault(piece[k[i]], []).append((int(r.frame), int(r.pred), int(getattr(r, "doubt", 0) == 1)))
+    log.update(crops=int(len(sc)), on_view_pieces=n, touched=touched, pieces=len(out))
+    return out
+
+
+def spread_reads(joint: Joint, vr: dict, n_field: int) -> tuple[list, dict]:
+    """The view pieces' reads as evidence for the field pieces they are tied to: [(field piece, frame, team, doubted)],
+    and for the free view pieces {tracklet id: [(frame, team, doubted)]}."""
+    rows = []
+    for t in joint.pairs.itertuples():
+        rows += [(int(t.k), *x) for x in vr.get(int(t.q), ()) if t.f0 - READ_SPAN <= x[0] <= t.f1 + READ_SPAN]
+    by_det = {j: q for q, t in enumerate(joint.vtr) for j in t["dets"]}
+    free = {n_field + i: vr[by_det[t["dets"][0]]] for i, t in enumerate(joint.free) if by_det[t["dets"][0]] in vr}
+    return rows, free
+
+
+def reads_on(slot_paths: dict, rows: list, free: dict) -> dict:
+    """slot -> [[frame, team, doubted]] of the alliance-view reads on its chain (identity_joins.json, for the grades)."""
+    by: dict = {}
+    for t, f, tm, dbt in rows:
+        by.setdefault(t, set()).add((f, tm, dbt))
+    for t, rs in free.items():
+        by.setdefault(t, set()).update(rs)
+    return {s: [list(x) for x in sorted({x for t in p for x in by.get(t, ())})] for s, p in slot_paths.items()}

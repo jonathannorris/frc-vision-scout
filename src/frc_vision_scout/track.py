@@ -1133,6 +1133,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     # nothing below differs from before the setting existed)
     from . import track_views as TV
 
+    tl_core = None
     tracks_m, tl_m, d_m, view_pairs, dv, n_field = tracks, tl, d, None, None, len(tracks)
     if TV.enabled():
         vlog: dict = jlog
@@ -1150,7 +1151,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             tracks_m = tracks + vtr
             tl_m = TV.summarise(summarise_tracklets(tracks_m, d_m), n_field)
             if joint is not None:
-                tl_m = joint.extend(tl_m, len(d))
+                tl_core, tl_m = tl_m, joint.extend(tl_m, len(d))
             view_pairs = TV.exclusive_pairs(tracks_m, n_field, d_m)
             vlog.update(view_tracklets=len(vtr), view_tracklet_observations=int(sum(len(t["dets"]) for t in vtr)),
                         exclusive_pairs=len(view_pairs))
@@ -1243,9 +1244,17 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             print(f"automatic reads: {len(auto['reads'])} (margin >= {auto['settings']['read_margin_used']:g}) -> "
                   f"{alog['auto_tracklets_used']} tracklets labelled", flush=True)
     rw: dict = {}
+    vreads, vfree = [], {}
+    if joint is not None and auto and auto.get("source") != "matcher":   # the alliance views' reads, by view piece
+        st = auto.get("settings") or {}
+        rlog: dict = {}
+        vreads, vfree = TJ.spread_reads(joint, TJ.view_reads(match_id, joint, teams, float(
+            st.get("end_read_margin", st.get("read_margin_used", 10.0))), rlog, fm), n_field)
+        rlog["evidence_on_field_pieces"], rlog["free_pieces_read"] = len(vreads), len(vfree)
+        log["views_tracker"]["view_reads"] = rlog
     if TJ.relaxed() and auto and auto.get("source") != "matcher":
         read_team, read_source, rw = TJ.weigh_reads(fm.reads_to_match(auto["reads"]), tracks, d, teams, read_team,
-                                                    read_source or {}, log)
+                                                    read_source or {}, log, vreads, vfree)
     if not reads and not (auto and auto["reads"]):
         print(f"no bumper reads ({reads_path(match_id)} missing or empty): teams will be left empty", flush=True)
     if use_appearance:
@@ -1271,7 +1280,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
 
         relax = Relax(weight=rw)
     paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, log, extra_pairs=view_pairs,
-                  relax=relax, held=joint.held if joint is not None else None)
+                  relax=relax, held=joint.held if joint is not None else None,
+                  core=tl_core)
     # no-show rule (track_noshow.py): an alliance whose third robot the detector never sees together with the other
     # two, and whose only unread team has a weak chain, played with two robots; that team's chain is dropped and the
     # alliance stitched again with two chains. Decision "none" for both alliances leaves everything as before.
@@ -1329,7 +1339,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             app_cost, _ = team_appearance_cost(app, tracks, read_team, commodities, unread=app_mode)
         rlog: dict = {}
         paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, rlog, extra_pairs=view_pairs,
-                      relax=relax, held=joint.held if joint is not None else None)
+                      relax=relax, held=joint.held if joint is not None else None,
+                  core=tl_core)
         # the alliance that kept three robots keeps its first-stitching chains (the re-stitch is only for the emptied
         # one), unless a tracklet would then sit on two chains
         kept = {k: first_paths[first_comm.index(c)] if c[0] not in absent else paths[k] for k, c in enumerate(commodities)}
@@ -1393,9 +1404,13 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     if joint is not None:   # the view boxes tied to the chain's field pieces: frame -> rows of dv
         for slot, p in slot_paths.items():
             slot_tied[slot] = {}
-            for tid in p:
-                if tid < n_field:
-                    for f, js in joint.tied[tid].items():
+            fld = [tid for tid in p if tid < n_field]
+            for a, tid, b in zip([None] + fld[:-1], fld, fld[1:] + [None]):   # a view's look past a piece's own ends
+                lo = tracks[a]["frames"][-1] if a is not None else -1       # stops where the chain's next piece is
+                hi = tracks[b]["frames"][0] if b is not None else 1 << 60
+                f0, f1 = tracks[tid]["frames"][0], tracks[tid]["frames"][-1]
+                for f, js in joint.tied[tid].items():
+                    if f0 <= f <= f1 or lo < f < hi:
                         slot_tied[slot].setdefault(f, []).extend(js)
     vpieces: dict = {}
     view_refused: set = set()   # dv rows of view tracklets the strict checks refused (left out of a second pass)
@@ -1653,7 +1668,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
 
     if certainty_enabled():   # experiment 71 (on by default; FRC_IDENTITY_CERTAINTY=0 turns it off): the chains' joins
         write_joins(od / "identity_joins.json", slot_paths, tracks_m, None if fm.empty else fm.to_v,
-                    held=set(joint.held) if joint is not None else None)
+                    held=set(joint.held) if joint is not None else None,
+                    reads=TJ.reads_on(slot_paths, vreads, vfree) if joint is not None else None)
     if dv is not None:
         _video_tl(tl_m[tl_m.tid >= n_field].assign(view=[t["view"] for t in tracks_m[n_field:]]), fm).to_csv(
             wd / "view_tracklets.csv", index=False)

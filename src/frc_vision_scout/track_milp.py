@@ -453,7 +453,7 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
           commodities: list[tuple[str, object]], read_team: dict[int, object],
           app_cost: dict[tuple[int, object], float] | None, log: dict, time_limit: float = 300,
           extra_pairs: list[tuple[int, int]] | None = None, relax: Relax | None = None,
-          held: list | None = None) -> dict:
+          held: list | None = None, core: pd.DataFrame | None = None) -> dict:
     """commodities: [(alliance, team_or_label), ...]. Returns {commodity index: [tid, ...] in time order}.
     extra_pairs: more tracklet pairs that cannot both be used (track_views.exclusive_pairs; None = none)."""
     t0 = time.time()
@@ -468,6 +468,11 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
     links = sorted({(a, b): c for al in ("red", "blue")
                     for a, b, c in candidate_links(tl[tl.tid.isin(elig[al])], d, set(read_team), relax)}.items())
     links = [(a, b, c) for (a, b), c in links]
+    if core is not None:   # views carried pieces on past the field camera's last look (track_joint.extend): where that
+        have = {(a, b) for a, b, _ in links}   # makes two pieces overlap, they can still follow each other without it
+        more = {(a, b): c for al in ("red", "blue")
+                for a, b, c in candidate_links(core[core.tid.isin(elig[al])], d, set(read_team), relax)}
+        links = sorted(links + [(a, b, c) for (a, b), c in more.items() if (a, b) not in have])
     if held:   # pieces an alliance view shows to be one robot (track_joint.held): that link at a bonus, feasible or not
         from .track_joint import HELD_BONUS
 
