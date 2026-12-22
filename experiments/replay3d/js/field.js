@@ -1,12 +1,21 @@
 // The REBUILT (FRC 2026) field built from primitives. Field frame (metres) is used directly as the world frame:
 // x from the blue alliance wall (0) to the red wall (16.541), y across the field (0 = far guardrail as the broadcast
 // camera sees it), z up. Footprints come from the project's field.json (= src/frc_vision_scout/field_geometry.py);
-// heights and shapes from the 2026 game manual section 5 and the official field drawings (2026 Field Dimension
-// Drawings: FE-2026 rev B sheets 4-6, HUB GE-26300 sheets 1-4, TRENCH GE-26200); anything marked "est." is estimated.
+// heights and shapes from the 2026 game manual section 5, the official field drawings (2026 Field Dimension Drawings:
+// FE-2026 rev B sheets 4-6, HUB GE-26300 sheets 1-4, TRENCH GE-26200), the Field Manual (3.4.4.2: signs, lights, timer)
+// and the project's Blender model of the same field (experiments/synthetic/field_model.py, whose sources are listed in
+// its README); anything marked "est." is estimated. What the simulated fuel touches (physics.js colliders()) is drawn
+// where the simulation has it, also where the model differs: the bumps' section and the trenches' base (notes there).
+//
+// Drawn cheaply: every opaque piece belongs to one of four shared materials (matte with the graphics atlas, gloss paint,
+// metal, diamond plate) and carries its colour per vertex, so the whole static field is a handful of draw calls
+// (mergeByMaterial). Textures, light and clear plastic: look.js.
 import * as THREE from "./three.js";
 import { IN } from "./sim.js";
+import * as LK from "./look.js";
 
-export const COLORS = { red: 0xd0202e, blue: 0x1d56d6, redDark: 0x6e1a22, blueDark: 0x1a2f6e, fuel: 0xf3c614 };
+export const COLORS = { red: 0xb31b25, blue: 0x174cba, redDark: 0x6e1a22, blueDark: 0x1a2f6e, fuel: 0xf6df2c };
+export const CARPET = { x: 888 * IN, y: 360 * IN };        // two rolls, past the field's ends and sides [FE-2026-01]
 
 // AprilTags [WPILib 2026-rebuilt-welded.json, as field_geometry.TAGS]: id: [x, y, z, yaw deg]
 const TAGS = {
@@ -23,411 +32,415 @@ const TAGS = {
   31: [0.008077, 3.745713, 0.55245, 0], 32: [0.008077, 4.177513, 0.55245, 0],
 };
 
-function canvasTex(w, h, draw, { repeat = null, srgb = true } = {}) {
-  const c = document.createElement("canvas");
-  c.width = w; c.height = h;
-  draw(c.getContext("2d"), w, h);
-  const t = new THREE.CanvasTexture(c);
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat); }
-  t.anisotropy = 4;
-  return t;
-}
-
 export function buildField(geo, opts = {}) {
   const { L, W } = geo;
   const root = new THREE.Group();
   const refs = { hubRim: {}, hubGlow: {}, hubPanels: {} };
   const shadow = opts.shadows !== false;
 
-  const add = (geom, mat, x, y, z, parent = root, cast = true) => {
+  // ---------------------------------------------------------------- materials
+  const Std = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, ...o });
+  const MT = new THREE.MeshLambertMaterial({ map: LK.atlasTexture(), vertexColors: true });      // matte, and the graphics
+  const GL = Std({ roughness: 0.42, metalness: 0 });                                            // powder coat, HDPE
+  const ME = Std({ roughness: 0.4, metalness: 0.7 });                                           // aluminium, steel
+  const DP = Std({ roughness: 0.5, metalness: 0.2, map: LK.diamondTexture() });               // diamond plate
+  const clear = LK.clearMaterial();
+  const net = new THREE.MeshBasicMaterial({ map: LK.netTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+  // a surface: a shared material and a colour (hex, or [r, g, b] linear, above 1 for a lit lamp)
+  const sf = (m, c) => ({ m, c: Array.isArray(c) ? c : new THREE.Color(c).toArray() });
+  const M = {
+    alu: sf(ME, 0xd2d4d8), steel: sf(ME, 0x94979c), dark: sf(MT, 0x2b2d31), black: sf(MT, 0x26272b), hole: sf(MT, 0x060607),
+    white: sf(MT, 0xe9e9e7), hdpe: sf(GL, 0xdcdcd8), plate: sf(DP, 0xc6c8cc), skirt: sf(ME, 0x8b8e93), art: sf(MT, 0xffffff),
+    person: sf(MT, 0x555a63), skin: sf(MT, 0x6f747d), seam: sf(MT, 0x303134), line: sf(MT, 0xefefeb),
+    red: sf(GL, COLORS.red), blue: sf(GL, COLORS.blue),
+    lineRed: sf(MT, 0xc4262e), lineBlue: sf(MT, 0x2359c8),
+    lampRed: sf(MT, [1.7, 0.13, 0.1]), lampBlue: sf(MT, [0.12, 0.36, 1.9]), lampOff: sf(MT, 0x7a4a12), sign: sf(MT, 0x3c3e43),
+  };
+  const lamp = { red: M.lampRed, blue: M.lampBlue }, lineOf = { red: M.lineRed, blue: M.lineBlue };
+
+  const add = (geom, s, x, y, z, parent = root) => {
+    let mat = s;
+    if (s.m) {
+      mat = s.m;
+      const n = geom.attributes.position.count, c = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) c.set(s.c, i * 3);
+      geom.setAttribute("color", new THREE.BufferAttribute(c, 3));
+      if (mat === MT && !geom.userData.atlas) { const uv = geom.attributes.uv; for (let i = 0; i < n; i++) uv.setXY(i, ...LK.ATLAS.white); }
+    }
     const m = new THREE.Mesh(geom, mat);
     m.position.set(x, y, z);
-    m.castShadow = cast && shadow; m.receiveShadow = shadow;
+    m.castShadow = shadow && !mat.transparent; m.receiveShadow = shadow && !mat.transparent;
     parent.add(m);
     return m;
   };
-  // box by extents
-  const boxX = (x0, x1, y0, y1, z0, z1, mat, parent = root, cast = true) =>
-    add(new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)), mat,
-      (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, parent, cast);
-
-  // ---------------------------------------------------------------- materials
-  const M = {
-    arena: new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.95 }),
-    carpet: new THREE.MeshStandardMaterial({
-      color: 0xffffff, roughness: 1,
-      map: canvasTex(256, 256, (g, w, h) => {
-        g.fillStyle = "#4e545b"; g.fillRect(0, 0, w, h);
-        for (let k = 0; k < 9000; k++) {
-          const v = 70 + Math.floor(Math.random() * 30);
-          g.fillStyle = `rgba(${v},${v + 4},${v + 8},0.35)`;
-          g.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5);
-        }
-      }, { repeat: [24, 12] }),
-    }),
-    alu: new THREE.MeshStandardMaterial({ color: 0xa9b0b8, roughness: 0.45, metalness: 0.6 }),
-    steel: new THREE.MeshStandardMaterial({ color: 0x5d636b, roughness: 0.6, metalness: 0.5 }),
-    dark: new THREE.MeshStandardMaterial({ color: 0x24272d, roughness: 0.8, metalness: 0.2 }),
-    black: new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.9 }),
-    poly: new THREE.MeshStandardMaterial({ color: 0xcfe3ff, roughness: 0.1, metalness: 0, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide }),
-    diamond: new THREE.MeshStandardMaterial({
-      color: 0xffffff, roughness: 0.4, metalness: 0.7,
-      map: canvasTex(64, 64, (g, w, h) => {
-        g.fillStyle = "#8d939b"; g.fillRect(0, 0, w, h);
-        g.strokeStyle = "#b8bec6"; g.lineWidth = 3;
-        for (const [x, y] of [[16, 16], [48, 48]]) { g.beginPath(); g.moveTo(x - 7, y + 7); g.lineTo(x + 7, y - 7); g.stroke(); }
-        g.strokeStyle = "#6c727a";
-        for (const [x, y] of [[48, 16], [16, 48]]) { g.beginPath(); g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y + 7); g.stroke(); }
-      }, { repeat: [30, 2] }),
-    }),
-    white: new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 }),
-    hdpe: new THREE.MeshStandardMaterial({ color: 0xa9aca8, roughness: 0.75 }),
-  };
-  // shared alliance materials (shared so the static field can be merged into few draw calls); unique when animated
-  const alNew = (a, k = 1) => new THREE.MeshStandardMaterial({ color: a === "red" ? COLORS.red : COLORS.blue, roughness: 0.55, metalness: 0.1, ...(k < 1 ? { transparent: true, opacity: k } : {}) });
-  const alCache = { red: alNew("red"), blue: alNew("blue") };
-  const al = (a, k = 1) => (k < 1 ? alNew(a, k) : alCache[a]);
-  const darkCache = {
-    red: new THREE.MeshStandardMaterial({ color: COLORS.redDark, roughness: 0.7 }),
-    blue: new THREE.MeshStandardMaterial({ color: COLORS.blueDark, roughness: 0.7 }),
-  };
-  const alDark = (a) => darkCache[a];
-
-  // ---------------------------------------------------------------- floor, carpet, tape
-  add(new THREE.PlaneGeometry(80, 60), M.arena, L / 2, W / 2, -0.01, root, false);
-  add(new THREE.PlaneGeometry(L, W), M.carpet, L / 2, W / 2, 0, root, false);
-  const tape = (x0, x1, y0, y1, color) => {
-    const m = add(new THREE.PlaneGeometry(x1 - x0, y1 - y0), new THREE.MeshStandardMaterial({ color, roughness: 0.7 }),
-      (x0 + x1) / 2, (y0 + y1) / 2, 0.002, root, false);
+  // box by extents (in any order)
+  const boxX = (x0, x1, y0, y1, z0, z1, mat, parent = root) =>
+    add(new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)), mat, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, parent);
+  // a w x h panel at (x, y, z) facing (nx, ny, 0); rect: its part of the atlas
+  const plane = (w, h, mat, x, y, z, nx, ny, rect = null) => {
+    const g = new THREE.PlaneGeometry(w, h);
+    if (rect) {
+      const uv = g.attributes.uv;
+      for (let i = 0; i < 4; i++) uv.setXY(i, uv.getX(i) ? rect[2] : rect[0], uv.getY(i) ? rect[3] : rect[1]);
+      g.userData.atlas = true;
+    }
+    const m = add(g, mat, x, y, z);
+    m.up.set(0, 0, 1);
+    m.lookAt(x + nx, y + ny, z);
     return m;
   };
-  const tw = 2 * IN;
-  tape(geo.cx - tw / 2, geo.cx + tw / 2, 0, W, 0xf4f4f4);                       // CENTER LINE [5.3]
-  const zb = geo.zb;
-  tape(zb.blue_alliance_zone[1] - tw, zb.blue_alliance_zone[1], 0, W, COLORS.blue); // ALLIANCE ZONE / starting line
-  tape(zb.red_alliance_zone[0], zb.red_alliance_zone[0] + tw, 0, W, COLORS.red);
+  const pole = (p, q, r, mat, seg = 8) => {          // a round tube between two points
+    const a = new THREE.Vector3(...p), b = new THREE.Vector3(...q), len = a.distanceTo(b);
+    const m = add(new THREE.CylinderGeometry(r, r, len, seg), mat, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    return m;
+  };
+  // The alliance ends are laid out once, in the blue layout (u from the own alliance wall into the field, v from the
+  // guardrail at the OUTPOST), and placed for red half a turn about the field's centre, as the real field is
+  const end = (a) => {
+    const X = (u) => (a === "blue" ? u : L - u), Y = (v) => (a === "blue" ? v : W - v), o = a === "blue" ? 1 : -1;
+    return { X, Y, o,
+      box: (u0, u1, v0, v1, z0, z1, mat) => boxX(X(u0), X(u1), Y(v0), Y(v1), z0, z1, mat),
+      face: (w, h, mat, u, v, z, rect) => plane(w, h, mat, X(u), Y(v), z, o, 0, rect),              // faces the field
+      pole: (p, q, r, mat, seg) => pole([X(p[0]), Y(p[1]), p[2]], [X(q[0]), Y(q[1]), q[2]], r, mat, seg) };
+  };
+  const contacts = [];                                 // where the carpet is darkened: [x0, y0, x1, y1, reach, strength]
 
-  // ---------------------------------------------------------------- guardrails (20 in polycarbonate) [5.2]
-  const GR = 20 * IN;
+  // ---------------------------------------------------------------- tape on the carpet [5.3]
+  const tape = (x0, x1, y0, y1, s, z = 0.003) => add(new THREE.PlaneGeometry(x1 - x0, y1 - y0), s, (x0 + x1) / 2, (y0 + y1) / 2, z);
+  const tw = 2 * IN, zb = geo.zb;
+  tape((L - CARPET.x) / 2, (L + CARPET.x) / 2, W / 2 - 1.5 * IN, W / 2 + 1.5 * IN, M.seam, 0.002);   // the rolls' seam, 3 in black [FE-2026 sheet 2]
+  for (const s of [-1, 1]) tape(geo.cx + s * 40 * IN - tw / 2, geo.cx + s * 40 * IN + tw / 2, 0, W, M.seam);  // FUEL staging lines, left down in matches [Field Manual 3.13]
+  tape(geo.cx - tw / 2, geo.cx + tw / 2, 0, W, M.line, 0.004);                       // CENTER LINE [5.3]
+  tape(zb.blue_alliance_zone[1] - tw, zb.blue_alliance_zone[1], 0, W, M.lineBlue);   // ALLIANCE ZONE / starting line
+  tape(zb.red_alliance_zone[0], zb.red_alliance_zone[0] + tw, 0, W, M.lineRed);
+  for (const x of [-25 * IN, L + 25 * IN]) tape(x - tw / 2, x + tw / 2, 0, W, M.line);  // HUMAN STARTING LINES, behind the walls
+
+  // ---------------------------------------------------------------- guardrails [5.2]: 20 in, clear panels between a
+  // round top tube and a bottom channel; posts about 72 in apart (scaled off FE-2026 sheet 3), their feet outside
+  const GR = 20 * IN, NP = Math.round(L / (72 * IN));
   for (const y of [0, W]) {
     const o = y === 0 ? -1 : 1;
-    boxX(0, L, y + o * 0.005, y + o * 0.03, 0, 1.2 * IN, M.alu);
-    boxX(0, L, y + o * 0.005, y + o * 0.04, GR - 1.5 * IN, GR, M.alu);
-    const p = add(new THREE.PlaneGeometry(L, GR), M.poly, L / 2, y + o * 0.02, GR / 2, root, false);
+    boxX(0, L, y + o * 0.004, y + o * 0.04, 0, 2 * IN, M.alu);
+    pole([0, y + o * 0.022, GR - 0.02], [L, y + o * 0.022, GR - 0.02], 0.02, M.alu, 8);
+    const p = add(new THREE.PlaneGeometry(L, GR - 0.09), clear, L / 2, y + o * 0.02, GR / 2);
     p.rotation.x = Math.PI / 2;
-    for (let x = 0; x <= L + 0.01; x += L / 8) boxX(x - 0.02, x + 0.02, y + o * 0.005, y + o * 0.05, 0, GR, M.alu);
+    for (let i = 0; i <= NP; i++) {
+      const x = Math.min(L - 0.02, Math.max(0.02, (i * L) / NP));
+      boxX(x - 0.02, x + 0.02, y + o * 0.004, y + o * 0.044, 0, GR - 0.02, M.alu);
+      boxX(x - 0.025, x + 0.025, y + o * 0.044, y + o * 0.42, 0, 0.03, M.alu);
+    }
+    contacts.push([0, Math.min(y, y + o * 0.04), L, Math.max(y, y + o * 0.04), 0.16, 0.5]);
   }
 
   // ---------------------------------------------------------------- alliance walls and driver stations [5.9]
   // Along each wall, from the OUTPOST end: OUTPOST, DRIVER STATION 3, TOWER WALL, DRIVER STATION 2, DRIVER STATION 1
-  // (manual Figure 5-14; spans from FE-2026 sheets 3 and 7, see geo.stations in sim.js). Each station [5.9.1, Figure
-  // 5-15]: a 36.8 in diamond plate base, a 42 in clear sheet and a top rail, 78 in overall; a 6 in sponsor panel with its
-  // top at 42.9 in; on the drivers' side a 69 x 12.25 in aluminium shelf; a team sign (team number in the alliance
-  // colour on the FIELD side) and a team LED stack centred at the top; the timer in station 2 only. Supports stand at
-  // the station edges (FE-2026-02: 4 Driver Station Support Assy + 1 corner support per wall).
-  // Estimated (no dimension given): shelf top at the top of the diamond plate, support and rail sections, the sign,
-  // LED stack and timer sizes, the OUTPOST's face above its base.
-  const DS_BASE = 36.8 * IN, DS_TOP = 78 * IN, SPON0 = 36.9 * IN, SPON1 = 42.9 * IN, SHELF_W = 69 * IN, SHELF_D = 12.25 * IN;
-  const SHELF_Z = DS_BASE, SIGN_W = 28 * IN, SIGN_H = 10 * IN;
+  // (manual Figure 5-14). Station middles from the clear sheets in the field CAD, as field_model.STATIONS; each is 72 in
+  // wide. A 36.8 in diamond plate base, a clear sheet and a top rail, its top 78.1 in up (field_model.WALL_TOP); a 70 x
+  // 6 in sponsor panel with its top at 42.9 in; on the drivers' side a 69 x 12.25 in shelf on top of the plate.
+  // Under the top rail, on the drivers' side of the clear sheet [Field Manual 3.4.4.2, figures 3-10 to 3-12; sizes and
+  // places scaled off those figures, field_model.team_signs]: the team sign at the drivers' left end, 16 x 7.5 in, its
+  // middle 20 in from the station's, top edge 76 in; the light stack at the station's middle (two alliance lamps over
+  // the amber stop lamp, dark in play); at station 2 the match timer, as the sign but at the other end, beside the tower.
+  // Drivers' left is +v in the blue layout, so the half turn puts it right on both walls.
+  const DS_BASE = 36.8 * IN, DS_TOP = 1.984, SPON0 = 36.9 * IN, SPON1 = 42.9 * IN, SHELF_W = 69 * IN, SHELF_D = 12.25 * IN;
+  const STATIONS = { 1: 7.114, 2: 5.2855, 3: 2.206 }, HALF = 36 * IN, OUT_W = 49.84 * IN;
+  const SIGN_W = 0.41, SIGN_H = 0.19, SIGN_OFF = 0.5, SIGN_TOP = 1.93, STACK = 0.08, STACK_H = 0.22;
   refs.dsSign = { red: {}, blue: {} };
+  refs.dsSignAspect = (SIGN_W - 0.02) / (SIGN_H - 0.015);
+  // the timer's digits: one small picture for both walls, redrawn only when the time changes (refs.timer(text))
+  const tc = document.createElement("canvas"), tg = tc.getContext("2d");
+  tc.width = 128; tc.height = 57;
+  const timerTex = new THREE.CanvasTexture(tc), timerMat = new THREE.MeshBasicMaterial({ map: timerTex });
+  timerTex.colorSpace = THREE.SRGBColorSpace;
+  let timerText = null;
+  refs.timer = (text) => {
+    if (text === timerText) return;
+    timerText = text;
+    tg.fillStyle = "#08080a"; tg.fillRect(0, 0, 128, 57);
+    tg.fillStyle = "#f2f6ff"; tg.font = "bold 42px system-ui, sans-serif"; tg.textAlign = "center"; tg.textBaseline = "middle";
+    tg.fillText(text, 64, 31, 120);
+    timerTex.needsUpdate = true;
+  };
+  refs.timer("");
   for (const a of ["blue", "red"]) {
-    const x = a === "blue" ? 0 : L, o = a === "blue" ? -1 : 1, S = geo.stations[a];
-    const g = new THREE.Group();
-    root.add(g);
-    const post = (y, z1 = DS_TOP) => boxX(x, x + o * 0.06, y - 0.025, y + 0.025, 0, z1, M.alu, g);
+    const E = end(a);
+    const post = (v) => E.box(0, -0.06, v - 0.025, v + 0.025, 0, DS_TOP, M.alu);
     for (const n of [1, 2, 3]) {
-      const { y0, y1, yc } = S[n], wd = y1 - y0;
-      boxX(x, x + o * 0.05, y0, y1, 0, DS_BASE, M.diamond, g);
-      boxX(x, x - o * 0.008, y0 + 0.04, y1 - 0.04, SPON0, SPON1, M.white, g, false);          // sponsor panel (field side)
-      const p = add(new THREE.PlaneGeometry(wd, DS_TOP - DS_BASE), M.poly, x + o * 0.03, yc, (DS_BASE + DS_TOP) / 2, g, false);
-      p.rotation.set(Math.PI / 2, Math.PI / 2, 0);
-      boxX(x, x + o * 0.06, y0, y1, DS_TOP - 1.5 * IN, DS_TOP, M.alu, g);                      // top rail
-      post(y0); post(y1);
+      const v = STATIONS[n], v0 = v - HALF, v1 = v + HALF;
+      const pl = E.box(-0.004, -0.05, v0, v1, 0, DS_BASE, M.plate), uv = pl.geometry.attributes.uv, ps = pl.geometry.attributes.position;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, ps.getY(i) / 0.11, ps.getZ(i) / 0.11);
+      E.face(70 * IN, SPON1 - SPON0, M.art, 0.003, v, (SPON0 + SPON1) / 2, LK.ATLAS.sponsor);
+      E.face(2 * HALF, DS_TOP - DS_BASE, clear, -0.01, v, (DS_BASE + DS_TOP) / 2);
+      E.box(0, -0.06, v0, v1, DS_TOP - 1.5 * IN, DS_TOP, M.alu);                                // top rail
       // shelf and its two supports, on the drivers' side
-      boxX(x + o * 0.05, x + o * (0.05 + SHELF_D), yc - SHELF_W / 2, yc + SHELF_W / 2, SHELF_Z - 1 * IN, SHELF_Z, M.steel, g);
-      for (const dy of [-1, 1]) boxX(x + o * 0.05, x + o * (0.05 + SHELF_D), yc + dy * (SHELF_W / 2 - 3 * IN) - 0.6 * IN, yc + dy * (SHELF_W / 2 - 3 * IN) + 0.6 * IN, 4 * IN, SHELF_Z - 1 * IN, M.alu, g);
-      // team sign on the top rail: the FIELD-facing side shows the team number (texture set by the page)
-      boxX(x, x + o * 0.06, yc - SIGN_W / 2, yc + SIGN_W / 2, DS_TOP, DS_TOP + SIGN_H, M.black, g);
+      E.box(-0.05, -0.05 - SHELF_D, v - SHELF_W / 2, v + SHELF_W / 2, DS_BASE - 1 * IN, DS_BASE, M.alu);
+      for (const s of [-1, 1]) E.box(-0.05, -0.05 - SHELF_D, v + s * 31.5 * IN - 0.015, v + s * 31.5 * IN + 0.015, 0.1, DS_BASE - 1 * IN, M.steel);
+      // team sign: the FIELD-facing side shows the team number (texture set by the page)
+      const zs = SIGN_TOP - SIGN_H / 2;
+      E.box(-0.017, -0.065, v + SIGN_OFF - SIGN_W / 2, v + SIGN_OFF + SIGN_W / 2, SIGN_TOP - SIGN_H, SIGN_TOP, M.sign);
       const signMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
-      const sign = add(new THREE.PlaneGeometry(SIGN_W - 1 * IN, SIGN_H - 1 * IN), signMat, x - o * 0.002, yc, DS_TOP + SIGN_H / 2, g, false);
-      sign.up.set(0, 0, 1); sign.lookAt(x - o * 1, yc, DS_TOP + SIGN_H / 2);
+      E.face(SIGN_W - 0.02, SIGN_H - 0.015, signMat, -0.0145, v + SIGN_OFF, zs);
       refs.dsSign[a][n] = signMat;
-      // team LED stack (2 alliance-coloured, 1 amber) centred on top of the sign
-      for (let k = 0; k < 3; k++) add(new THREE.CylinderGeometry(1.2 * IN, 1.2 * IN, 2 * IN, 12), k < 2 ? al(a) : new THREE.MeshStandardMaterial({ color: 0xffb000, emissive: 0x4a3000 }), x + o * 0.03, yc, DS_TOP + SIGN_H + (5 - 2 * k) * IN, g).rotation.x = Math.PI / 2;
-      if (n === 2) boxX(x, x + o * 0.06, yc + SIGN_W / 2 + 2 * IN, yc + SIGN_W / 2 + 20 * IN, DS_TOP, DS_TOP + 8 * IN, M.black, g); // timer
-      // a dark silhouette for each driver, standing behind the shelf (scenery)
-      for (const dy of [-0.45, 0.45]) {
-        const body = add(new THREE.CylinderGeometry(0.17, 0.2, 1.1, 10), M.black, x + o * 0.75, yc + dy, 0.55, g);
-        body.rotation.x = Math.PI / 2;
-        add(new THREE.SphereGeometry(0.11, 12, 8), M.black, x + o * 0.75, yc + dy, 1.22, g);
+      if (n === 2) {
+        E.box(-0.017, -0.065, v - SIGN_OFF - SIGN_W / 2, v - SIGN_OFF + SIGN_W / 2, SIGN_TOP - SIGN_H, SIGN_TOP, M.sign);
+        E.face(SIGN_W - 0.02, SIGN_H - 0.015, timerMat, -0.0145, v - SIGN_OFF, zs);
       }
+      const z0 = SIGN_TOP + 0.02 - STACK_H, seg = (STACK_H - 0.02) / 3, r = STACK / 2;
+      const lampAt = (k, rr, h0, h1, m, seg2 = 12) => E.pole([-0.04, v, z0 + k * seg + h0], [-0.04, v, z0 + k * seg + h1], rr, m, seg2);
+      for (let k = 0; k < 3; k++) { lampAt(k, r * 0.92, 0.006, seg - 0.006, k ? lamp[a] : M.lampOff); lampAt(k, r, -0.004, 0.006, M.sign); }     // round lamps between dark rings
+      lampAt(3, r, -0.006, 0.006, M.sign);
+      // a plain figure for each driver, standing behind the shelf (scenery)
+      for (const s of [-0.45, 0.45]) person(E, -0.75, v + s);
     }
-    // the OUTPOST's face on the wall line (its openings and box: outposts section below); corner support
-    const op = S.outpost;
-    boxX(x, x + o * 0.05, op.y0, op.y1, 0, DS_BASE, M.diamond, g);
-    const pp = add(new THREE.PlaneGeometry(op.y1 - op.y0, 1.6 - DS_BASE), M.poly, x + o * 0.03, (op.y0 + op.y1) / 2, (DS_BASE + 1.6) / 2, g, false);
-    pp.rotation.set(Math.PI / 2, Math.PI / 2, 0);
-    post(op.y0 < 0.01 ? op.y0 + 0.025 : op.y1 - 0.025, 1.6);
-    // a floor behind the wall
-    add(new THREE.PlaneGeometry(3.2, W + 2), M.dark, x + o * 1.6, W / 2, -0.005, g, false);
+    for (const v of [0.025, OUT_W + 0.0128, STATIONS[3] + HALF, STATIONS[2] - HALF, STATIONS[1] - HALF, W - 0.025]) post(v);
+    contacts.push(a === "blue" ? [-0.06, 0, 0, W, 0.5, 0.6] : [L, 0, L + 0.06, W, 0.5, 0.6]);
+  }
+  function person(E, u, v, h = 1.33) {
+    const t = add(new THREE.CylinderGeometry(0.19, 0.14, 0.62, 8), M.person, E.X(u), E.Y(v), h - 0.42);
+    t.rotation.x = Math.PI / 2; t.scale.x = 0.62;
+    E.box(u - 0.08, u + 0.08, v - 0.15, v + 0.15, 0, h - 0.7, M.dark);
+    add(new THREE.SphereGeometry(0.105, 8, 6), M.skin, E.X(u), E.Y(v), h + 0.06);
   }
 
   // ---------------------------------------------------------------- hubs [5.4; drawing GE-26300 sheets 1-4]
   // Body 47 x 47 x 49.75 in; hexagonal opening, top edge 72.000 in, 41.93 in across the flats (outside), corners toward
   // the alliance wall and the neutral zone; net frame 58.41 in wide, top bar 120.36 in high and 10.26 in behind the
   // neutral-zone face; AprilTags at 44.25 in (WPILib poses below). Sides (facing the guardrails): black panels with the
-  // teal game graphic; alliance-wall face and neutral-zone face: black band with the tags over clear polycarbonate.
-  // Estimated (scaled from the drawings, no dimension given): roof (47 -> 40 in square, 49.75 -> 57 in), funnel
-  // bottom (32 in across the flats at 57 in), inner opening 23.3 in, net loop at 65 in, exits (four 8.5 x 7 in
-  // openings in a band 30-39.5 in high on the neutral-zone face), the internal ramp and the poles' exact ends.
-  const HUB = 47 * IN, BODY_H = 49.75 * IN, TOP_H = 72 * IN, FLATS = 41.93 * IN, FLATS_BOT = 32 * IN, FLATS_IN = 23.3 * IN;
+  // teal graphic (38 x 24 in, 11.4 to 35.4 in up, field_model.HUB_ART); alliance-wall face and neutral-zone face: black
+  // band with the tags over clear polycarbonate. The funnel's throat is 0.34 m in radius (the Blender model's reading of
+  // the field CAD, shot_sim.THROAT_R). The sloped panels round the top are the light diffusers.
+  // Estimated (scaled from the drawings, no dimension given): roof (47 -> 40 in square, 49.75 -> 57 in), net loop at 65
+  // in, exits (four 8.5 x 7 in openings in a band 30-39.5 in high on the neutral-zone face), the poles' exact ends.
+  const HUB = 47 * IN, BODY_H = 49.75 * IN, TOP_H = 72 * IN, FLATS = 41.93 * IN, THROAT = 0.34 / Math.cos(Math.PI / 6);
   const ROOF_H = 57 * IN, ROOF_TOP = 40 * IN, NET_W = 58.41 * IN, NET_TOP = 120.36 * IN, NET_BACK = 10.26 * IN, LOOP_Z = 65 * IN;
   const EXIT_Z0 = 30 * IN, EXIT_Z1 = 39.5 * IN, SKIRT = 4 * IN;
   const hexR = (flats) => flats / Math.sqrt(3);          // circumradius of a hexagon from its across-flats size
-  const netTex = canvasTex(128, 128, (g, w, h) => {
-    g.fillStyle = "rgba(60,62,66,0.28)"; g.fillRect(0, 0, w, h);
-    g.strokeStyle = "rgba(20,20,22,0.9)"; g.lineWidth = 2;
-    for (let k = 0; k <= w; k += 16) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, h); g.stroke(); g.beginPath(); g.moveTo(0, k); g.lineTo(w, k); g.stroke(); }
-  }, { repeat: [6, 7] });
-  const netMat = new THREE.MeshStandardMaterial({ map: netTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 1 });
-  const tealTex = canvasTex(256, 192, (g, w, h) => {
-    g.fillStyle = "#3d7f8c"; g.fillRect(0, 0, w, h);
-    g.strokeStyle = "#9fd3dc"; g.setLineDash([10, 7]); g.lineWidth = 4; g.strokeRect(10, 10, w - 20, h - 20);
-    g.fillStyle = "rgba(0,0,0,0.18)"; g.beginPath(); g.moveTo(0, h); g.lineTo(w * 0.5, h * 0.72); g.lineTo(w, h); g.fill();
-  });
-  const tealMat = new THREE.MeshStandardMaterial({ map: tealTex, roughness: 0.6 });
-  const holeMat = new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 1 });
-  const pole = (p, q, r, mat, parent) => {          // a round tube between two points
-    const a = new THREE.Vector3(...p), b = new THREE.Vector3(...q), len = a.distanceTo(b);
-    const m = add(new THREE.CylinderGeometry(r, r, len, 10), mat, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, parent);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-    return m;
-  };
-  const plane = (w, h, mat, x, y, z, nx, ny, parent) => {   // a w x h panel at (x, y, z) facing (nx, ny, 0)
-    const m = add(new THREE.PlaneGeometry(w, h), mat, x, y, z, parent, false);
-    m.up.set(0, 0, 1);
-    m.lookAt(x + nx, y + ny, z);
-    return m;
-  };
-  refs.hubEdges = [];
+  const hexTube = (r1, r0, h) => { const g = new THREE.CylinderGeometry(r1, r0, h, 6, 1, true); g.rotateX(Math.PI / 2); g.rotateZ(Math.PI / 6); return g; };
   for (const a of ["blue", "red"]) {
     const [hx, hy] = geo.hub[a], sg = geo.toNeutral[a], H2 = HUB / 2;
-    const g = new THREE.Group();
-    root.add(g);
+    contacts.push([hx - H2, hy - H2, hx + H2, hy + H2, 0.55, 0.75]);
     // base skirt and corner posts
-    boxX(hx - H2, hx + H2, hy - H2, hy + H2, 0, SKIRT, M.black, g);
+    boxX(hx - H2, hx + H2, hy - H2, hy + H2, 0, SKIRT, M.skirt);
     for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
       const px = hx + dx * (H2 - 0.75 * IN), py = hy + dy * (H2 - 0.75 * IN);
-      boxX(px - 0.75 * IN, px + 0.75 * IN, py - 0.75 * IN, py + 0.75 * IN, 0, BODY_H, M.alu, g);
+      boxX(px - 0.75 * IN, px + 0.75 * IN, py - 0.75 * IN, py + 0.75 * IN, SKIRT, BODY_H, M.steel);
     }
     // sides (guardrail-facing): black walls with the teal graphic
     for (const dy of [-1, 1]) {
-      boxX(hx - H2, hx + H2, hy + dy * (H2 - 0.4 * IN), hy + dy * H2, SKIRT, BODY_H, M.black, g);
-      plane(40 * IN, 28 * IN, tealMat, hx, hy + dy * (H2 + 0.003), 8 * IN + 14 * IN, 0, dy, g);
+      boxX(hx - H2, hx + H2, hy + dy * (H2 - 0.4 * IN), hy + dy * H2, SKIRT, BODY_H, M.black);
+      plane(0.96, 0.61, M.art, hx + dy * 0.011, hy + dy * (H2 + 0.004), 0.595, 0, dy, LK.ATLAS.hub);
     }
     // alliance-wall face and neutral-zone face: black band (tags) over clear polycarbonate
     for (const dx of [-1, 1]) {
       const fx = hx + dx * H2, back = dx === sg;
-      boxX(fx - dx * 0.4 * IN, fx, hy - H2, hy + H2, EXIT_Z1, BODY_H, M.black, g);
+      boxX(fx - dx * 0.4 * IN, fx, hy - H2, hy + H2, EXIT_Z1, BODY_H, M.black);
       if (back) {
-        // the four exits: dark openings in a black strip, each with a white ramp lip
-        boxX(fx - dx * 0.4 * IN, fx, hy - H2, hy + H2, EXIT_Z0 - 1 * IN, EXIT_Z0, M.black, g);
+        // the four exits: dark openings in a black strip, each over a white ramp lip (flush with the face, as the CAD's)
+        boxX(fx - dx * 0.4 * IN, fx, hy - H2, hy + H2, EXIT_Z0 - 1 * IN, EXIT_Z0, M.white);
         for (let k = 0; k < 4; k++) {
           const ey = hy + (k - 1.5) * 10.5 * IN;
-          boxX(fx - dx * 3 * IN, fx - dx * 0.2 * IN, ey - 4.25 * IN, ey + 4.25 * IN, EXIT_Z0, EXIT_Z1, holeMat, g, false);
-          const lip = add(new THREE.BoxGeometry(3.5 * IN, 8.5 * IN, 0.3 * IN), M.white, fx + dx * 1.4 * IN, ey, EXIT_Z0 - 0.2 * IN, g);
-          lip.rotation.y = dx * 0.35;
-          if (k < 3) boxX(fx - dx * 0.4 * IN, fx, ey + 4.25 * IN, ey + 6.25 * IN, EXIT_Z0, EXIT_Z1, M.black, g);
+          boxX(fx - dx * 3 * IN, fx - dx * 0.2 * IN, ey - 4.25 * IN, ey + 4.25 * IN, EXIT_Z0, EXIT_Z1, M.hole);
+          plane(8.5 * IN, 2.2 * IN, M.white, fx - dx * 0.1 * IN, ey, EXIT_Z0 + 1.1 * IN, dx, 0);          // the end of its ramp
+          if (k < 3) boxX(fx - dx * 0.4 * IN, fx, ey + 4.25 * IN, ey + 6.25 * IN, EXIT_Z0, EXIT_Z1, M.black);
         }
-        boxX(fx - dx * 0.4 * IN, fx, hy - H2, hy - 15.25 * IN, EXIT_Z0, EXIT_Z1, M.black, g);
-        boxX(fx - dx * 0.4 * IN, fx, hy + 15.25 * IN, hy + H2, EXIT_Z0, EXIT_Z1, M.black, g);
+        boxX(fx - dx * 0.4 * IN, fx, hy - H2, hy - 15.25 * IN - 4.75 * IN, EXIT_Z0, EXIT_Z1, M.black);
+        boxX(fx - dx * 0.4 * IN, fx, hy + 15.25 * IN + 4.75 * IN, hy + H2, EXIT_Z0, EXIT_Z1, M.black);
       }
       const z1 = back ? EXIT_Z0 - 1 * IN : EXIT_Z1;
-      plane(HUB - 2 * IN, z1 - SKIRT, M.poly, fx + dx * 0.002, hy, (SKIRT + z1) / 2, dx, 0, g);
+      plane(HUB - 2 * IN, z1 - SKIRT, clear, fx + dx * 0.002, hy, (SKIRT + z1) / 2, dx, 0);
       // internal frame seen through the clear panel
-      for (const z of [14 * IN, 26 * IN]) boxX(fx - dx * 2 * IN, fx - dx * 1 * IN, hy - H2, hy + H2, z, z + 1.2 * IN, M.alu, g);
+      for (const z of [14 * IN, 26 * IN]) boxX(fx - dx * 2 * IN, fx - dx * 1 * IN, hy - H2 + 0.02, hy + H2 - 0.02, z, z + 1.2 * IN, M.steel);
     }
+    boxX(hx - H2 + 0.03, hx + H2 - 0.03, hy - H2 + 0.03, hy + H2 - 0.03, SKIRT, SKIRT + 0.01, M.dark);
     // internal ramp: from the funnel bottom down to the exits on the neutral-zone side (est.)
     {
       const run = HUB - 4 * IN, drop = 47 * IN - EXIT_Z0, len = Math.hypot(run, drop);
-      const r = add(new THREE.BoxGeometry(len, HUB - 3 * IN, 0.4 * IN), M.hdpe, hx, hy, (47 * IN + EXIT_Z0) / 2, g, false);
-      r.rotation.y = sg * Math.atan2(drop, run);
+      add(new THREE.BoxGeometry(len, HUB - 3 * IN, 0.4 * IN), M.hdpe, hx, hy, (47 * IN + EXIT_Z0) / 2).rotation.y = sg * Math.atan2(drop, run);
     }
-    // roof: four sloped panels up to the alliance-coloured top plate
-    const roof = new THREE.CylinderGeometry(ROOF_TOP / Math.SQRT2, HUB / Math.SQRT2, ROOF_H - BODY_H, 4, 1, true);
-    roof.rotateX(Math.PI / 2); roof.rotateZ(Math.PI / 4);
-    add(roof, M.white, hx, hy, (BODY_H + ROOF_H) / 2, g).material.side = THREE.DoubleSide;
-    const plateShape = new THREE.Shape();
-    plateShape.moveTo(-ROOF_TOP / 2, -ROOF_TOP / 2); plateShape.lineTo(ROOF_TOP / 2, -ROOF_TOP / 2); plateShape.lineTo(ROOF_TOP / 2, ROOF_TOP / 2); plateShape.lineTo(-ROOF_TOP / 2, ROOF_TOP / 2);
-    const hole = new THREE.Path(), ri = hexR(FLATS_IN);
-    for (let k = 0; k <= 6; k++) { const t = (k * Math.PI) / 3; k ? hole.lineTo(ri * Math.cos(t), ri * Math.sin(t)) : hole.moveTo(ri * Math.cos(t), ri * Math.sin(t)); }
-    plateShape.holes.push(hole);
-    const panel = alNew(a);
-    refs.hubPanels[a] = panel;
-    add(new THREE.ShapeGeometry(plateShape), panel, hx, hy, ROOF_H + 0.003, g, false);
-    add(new THREE.CircleGeometry(ri, 6), M.black, hx, hy, ROOF_H - 0.03, g, false);   // looking into the hub: dark
-    // the clear hexagonal funnel up to the opening (corners toward the walls)
-    const fun = new THREE.CylinderGeometry(hexR(FLATS), hexR(FLATS_BOT), TOP_H - ROOF_H, 6, 1, true);
-    fun.rotateX(Math.PI / 2); fun.rotateZ(Math.PI / 6);
-    const fm = add(fun, new THREE.MeshStandardMaterial({ color: 0xd6e6f5, roughness: 0.1, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }), hx, hy, (ROOF_H + TOP_H) / 2, g, false);
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(fun), new THREE.LineBasicMaterial({ color: 0x9aa3ad }));
-    edges.position.copy(fm.position);
-    g.add(edges);
-    // rim (lights up while this hub counts) and a glow above it
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0xb8c0c8, emissive: a === "red" ? 0xff2030 : 0x2a6bff, emissiveIntensity: 0.0, roughness: 0.4, metalness: 0.5 });
-    add(new THREE.TorusGeometry(hexR(FLATS), 0.6 * IN, 6, 6), rimMat, hx, hy, TOP_H, g, false);
-    refs.hubRim[a] = rimMat;
-    const glow = add(new THREE.CircleGeometry(hexR(FLATS) + 0.2, 6), new THREE.MeshBasicMaterial({ color: a === "red" ? 0xff3344 : 0x3377ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), hx, hy, TOP_H + 0.01, g, false);
-    refs.hubGlow[a] = glow.material;
+    // the light diffusers (the four sloped panels, and the rim): milky white, tinted and lit while this hub counts
+    // (replay.js updateScene sets hubRim, hubPanels and hubGlow every frame)
+    const lit = new THREE.MeshLambertMaterial({ color: 0xc9ccd0, emissive: a === "red" ? 0xffc4bd : 0xb4e2ff, emissiveIntensity: 0 });
+    refs.hubRim[a] = lit;
+    const roof = new THREE.CylinderGeometry(ROOF_TOP / Math.SQRT2, HUB / Math.SQRT2, ROOF_H - BODY_H, 4, 1, true).toNonIndexed();
+    roof.computeVertexNormals(); roof.rotateX(Math.PI / 2); roof.rotateZ(Math.PI / 4);
+    add(roof, lit, hx, hy, (BODY_H + ROOF_H) / 2);
+    add(new THREE.TorusGeometry(hexR(FLATS), 0.45 * IN, 5, 6), lit, hx, hy, TOP_H);
+    // the flat top round the funnel and the funnel's throat, seen from above
+    const top = new THREE.MeshLambertMaterial({ color: 0xb9bcc1, emissive: a === "red" ? 0xff2a22 : 0x1c62ff, emissiveIntensity: 0, side: THREE.DoubleSide });
+    refs.hubPanels[a] = top;
+    const sh = new THREE.Shape(), q = ROOF_TOP / 2, hole = new THREE.Path();
+    sh.moveTo(-q, -q); sh.lineTo(q, -q); sh.lineTo(q, q); sh.lineTo(-q, q);
+    for (let k = 0; k <= 6; k++) { const t = (k * Math.PI) / 3; hole[k ? "lineTo" : "moveTo"](THROAT * Math.cos(t), THROAT * Math.sin(t)); }
+    sh.holes.push(hole);
+    add(new THREE.ShapeGeometry(sh), top, hx, hy, ROOF_H + 0.002);
+    add(hexTube(THROAT, THROAT * 0.7, 0.2), top, hx, hy, ROOF_H - 0.1);
+    add(new THREE.CircleGeometry(THROAT, 6), top, hx, hy, ROOF_H - 0.2);
+    // the clear hexagonal funnel up to the opening (corners toward the walls); it fills with the light when lit
+    const funnel = LK.clearMaterial({ face: 0.07, edge: 0.4, tint: a === "red" ? 0xff4a3c : 0x3f86ff });
+    refs.hubGlow[a] = funnel;
+    const fg = hexTube(hexR(FLATS), THROAT, TOP_H - ROOF_H).toNonIndexed();
+    fg.computeVertexNormals();
+    add(fg, funnel, hx, hy, (ROOF_H + TOP_H) / 2);
     // net frame on the neutral-zone side: long poles from the body's sides to the top bar, short braces, the loop
-    const xr = hx + sg * (H2 + NET_BACK), yN = NET_W / 2, R = 0.75 * IN, x7 = hx + sg * 7.3 * IN;
+    const xr = hx + sg * (H2 + NET_BACK), yN = NET_W / 2, R = 0.7 * IN, x7 = hx + sg * 7.3 * IN;
     for (const dy of [-1, 1]) {
       const y = hy + dy * yN;
-      boxX(hx - sg * 12 * IN, hx + sg * H2, y - dy * 5.7 * IN, y, BODY_H, BODY_H + 2 * IN, M.steel, g);    // side frame
-      pole([hx + sg * 1 * IN, y, BODY_H + 1 * IN], [xr, y, NET_TOP], R, M.steel, g);                     // long pole
-      pole([hx + sg * 19.5 * IN, y, BODY_H + 1 * IN], [hx + sg * 28 * IN, y, 103 * IN], R, M.steel, g);   // short pole
-      pole([x7, y, LOOP_Z], [xr, y, LOOP_Z], R, M.steel, g);                                             // loop arm
+      boxX(hx - sg * 12 * IN, hx + sg * H2, y - dy * 5.7 * IN, y, BODY_H, BODY_H + 2 * IN, M.steel);      // side frame
+      pole([hx + sg * 1 * IN, y, BODY_H + 1 * IN], [xr, y, NET_TOP], R, M.steel);                       // long pole
+      pole([hx + sg * 19.5 * IN, y, BODY_H + 1 * IN], [hx + sg * 28 * IN, y, 103 * IN], R, M.steel);     // short pole
+      pole([x7, y, LOOP_Z], [xr, y, LOOP_Z], R, M.steel);                                               // loop arm
     }
-    pole([xr, hy - yN, NET_TOP], [xr, hy + yN, NET_TOP], R, M.steel, g);                                 // top bar
-    pole([xr, hy - yN, LOOP_Z], [xr, hy + yN, LOOP_Z], R, M.steel, g);                                   // loop, back
-    const back = add(new THREE.PlaneGeometry(NET_W, NET_TOP - LOOP_Z), netMat, xr, hy, (NET_TOP + LOOP_Z) / 2, g, false);
-    back.rotation.set(Math.PI / 2, Math.PI / 2, 0);
-    for (const dy of [-1, 1]) {
-      const y = hy + dy * yN, tri = new THREE.BufferGeometry();
-      tri.setAttribute("position", new THREE.Float32BufferAttribute([x7, y, LOOP_Z, xr, y, LOOP_Z, xr, y, NET_TOP], 3));
-      tri.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 0.5, 0, 0.5, 1.2], 2));
-      tri.computeVertexNormals();
-      add(tri, netMat, 0, 0, 0, g, false);
-    }
+    pole([xr, hy - yN, NET_TOP], [xr, hy + yN, NET_TOP], R, M.steel);                                   // top bar
+    pole([xr, hy - yN, LOOP_Z], [xr, hy + yN, LOOP_Z], R, M.steel);                                     // loop, back
+    // the net: one sheet across the back, one down each side under the long pole; uv in cells
+    const sheet = (P, uv) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(P.flat(), 3));
+      g.setAttribute("uv", new THREE.Float32BufferAttribute(uv.flat().map((v) => v / LK.NET_CELL), 2));
+      g.computeVertexNormals();
+      add(g, net, 0, 0, 0);
+    };
+    const nh = NET_TOP - LOOP_Z, nd = Math.abs(xr - x7);
+    const A = [xr, hy - yN, LOOP_Z], B = [xr, hy + yN, LOOP_Z], C = [xr, hy + yN, NET_TOP], D = [xr, hy - yN, NET_TOP];
+    sheet([A, B, C, A, C, D], [[0, 0], [NET_W, 0], [NET_W, nh], [0, 0], [NET_W, nh], [0, nh]]);
+    for (const dy of [-1, 1]) { const y = hy + dy * yN; sheet([[x7, y, LOOP_Z], [xr, y, LOOP_Z], [xr, y, NET_TOP]], [[0, 0], [nd, 0], [nd, nh]]); }
   }
 
-  // ---------------------------------------------------------------- bumps [5.5]: 73 x 44.4 x 6.513 in, 15 deg ramps
+  // a prism from an outline in (along the field, z), centred on xc, from y0 to y1
+  const prism = (pts, xc, y0, y1, mat) => {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([u, z]) => new THREE.Vector2(u, z))), { depth: y1 - y0, bevelEnabled: false });
+    g.rotateX(Math.PI / 2);
+    return add(g, mat, xc, y1, 0);
+  };
+  // ---------------------------------------------------------------- bumps [5.5]: 73 x 44.4 x 6.513 in, 15 deg ramps of
+  // alliance-coloured HDPE, grey steel ends. The section is the one the simulation rolls balls and robots over
+  // (geo.groundZ: up to 6.513 in within 20 in, a 4.4 in flat top); the real one [GE-26100 sheet 2] is a sharp ridge at
+  // 6.56 in with a 0.61 in lip at its foot, at most 0.6 in from it
   for (const b of geo.bumps) {
-    const d = b.x1 - b.x0, h = geo.BUMP_H, r = geo.BUMP_RUN;
-    const s = new THREE.Shape();
-    s.moveTo(0, 0); s.lineTo(r, h); s.lineTo(d - r, h); s.lineTo(d, 0); s.lineTo(0, 0);
-    const eg = new THREE.ExtrudeGeometry(s, { depth: b.y1 - b.y0, bevelEnabled: false });
-    eg.rotateX(Math.PI / 2);
-    const m = add(eg, M.hdpe, b.x0, b.y1, 0, root, true);
-    m.castShadow = false;
-    // alliance-coloured flat top and side caps
-    boxX(b.x0 + r, b.x1 - r, b.y0 + 0.01, b.y1 - 0.01, h, h + 0.004, al(b.alliance), root, false);
-    for (const y of [b.y0, b.y1]) boxX(b.x0 + 0.05, b.x1 - 0.05, y - 0.01, y + 0.01, 0, h * 0.8, alDark(b.alliance), root, false);
+    const d = (b.x1 - b.x0) / 2, h = geo.BUMP_H, r = geo.BUMP_RUN, xc = (b.x0 + b.x1) / 2;
+    prism([[-d, 0], [d, 0], [d - r, h], [r - d, h]], xc, b.y0 + 0.004, b.y1 - 0.004, M[b.alliance]);
+    contacts.push([b.x0, b.y0, b.x1, b.y1, 0.2, 0.45]);
   }
 
-  // ---------------------------------------------------------------- trenches [5.6; FE-2026 sheets 4-6, GE-26200]
-  // One arm across the lane from the guardrail to a post at the bump: 22.25 in clear underneath, 50.34 in (welded
-  // field; 50.67 in on sheet 4) from the guardrail to the post, the post 12.00 in wide, the AprilTag panel on top of the
-  // arm (tag centre 35.00 in high, 24.97 in from the post; the panel's top is the 40.25 in overall height).
-  // Estimated (scaled from the plan and section views): arm 5.8 in wide and 4 in deep, the post's base, gussets and
-  // hinge block, the guardrail support.
+  // ---------------------------------------------------------------- trenches [5.6; FE-2026 sheets 4-6, GE-26200 to 26225]
+  // One arm across the lane from the guardrail to a base at the bump: 22.25 in clear underneath, 50.34 in from the
+  // guardrail to the base (welded field), the base 12.00 in wide, a steel box with sloped ends in the alliance colour.
+  // The arm lies on the base; the AprilTags stand back to back on a grey mount on the arm (tag centre 35.00 in high,
+  // 24.97 in from the base; the panels' top is the 40.25 in overall height). Fixed arm with black bracket plates on the
+  // scoring-table side (y = 0), hinged arm with a grey pivot on the other [GE-26202, GE-26201].
+  // Drawn as the simulation has it (physics.js): both arms 5.8 in wide (the drawings: fixed 6, hinged 4), the base's
+  // ledge 6.5 in up at its ends (the CAD: 8.5) and a post 4 in wide under the arm at the guardrail (really one thin foot)
   const TR_CLR = 22.25 * IN, ARM_W = 5.8 * IN, ARM_D = 4 * IN, POST_W = 12 * IN, LANE = 50.34 * IN, TAG_Z = 35 * IN;
-  for (const e of geo.field.elements.filter((q) => q.kind === "trench")) {
+  for (const e of geo.field.elements.filter((k) => k.kind === "trench")) {
     const xs = e.poly.map((p) => p[0]), ys = e.poly.map((p) => p[1]);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs), xc = (x0 + x1) / 2;
-    const far = Math.min(...ys) < 0.1, gy = far ? 0 : W, dir = far ? 1 : -1;
-    const yA = gy + dir * LANE, yB = gy + dir * (LANE + POST_W);
-    const mat = al(e.alliance), dk = alDark(e.alliance);
-    // post: low base along the bump edge, two sloped gussets, the centre post and the hinge block on top
-    boxX(x0, x1, yA, yB, 0, 6.5 * IN, mat);
-    for (const sx of [-1, 1]) {
-      const xa = xc + sx * 21 * IN, xb = xc + sx * 5 * IN, za = 6.5 * IN, zb2 = 19 * IN;
-      const len = Math.hypot(xb - xa, zb2 - za);
-      const gu = add(new THREE.BoxGeometry(len, POST_W - 1 * IN, 1.5 * IN), dk, (xa + xb) / 2, (yA + yB) / 2, (za + zb2) / 2);
-      gu.rotation.y = -Math.atan2(zb2 - za, xb - xa);
-    }
-    boxX(xc - 5 * IN, xc + 5 * IN, yA, yB, 6.5 * IN, 18.7 * IN, mat);
-    boxX(xc - 5 * IN, xc + 5 * IN, yA, yB, 18.7 * IN, TR_CLR + ARM_D, M.dark);
-    // the arm robots drive under, resting on a support at the guardrail
-    boxX(xc - ARM_W / 2, xc + ARM_W / 2, gy - dir * 1 * IN, yA, TR_CLR, TR_CLR + ARM_D, mat);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), xc = (x0 + x1) / 2, hb = (x1 - x0) / 2, hr = 5 * IN;
+    const fixed = Math.min(...ys) < 0.1, gy = fixed ? 0 : W, dir = fixed ? 1 : -1;
+    const yA = gy + dir * LANE, yB = gy + dir * (LANE + POST_W), ya = Math.min(yA, yB), yb = Math.max(yA, yB), ym = (yA + yB) / 2;
+    const mat = M[e.alliance];
+    prism([[-hb, 0], [hb, 0], [hb, 6.5 * IN], [hr, 19.84 * IN], [hr, TR_CLR], [-hr, TR_CLR], [-hr, 19.84 * IN], [-hb, 6.5 * IN]], xc, ya, yb, mat);
+    boxX(xc - ARM_W / 2, xc + ARM_W / 2, gy - dir * 1 * IN, yB, TR_CLR, TR_CLR + ARM_D, mat);
+    if (fixed) for (const s of [-1, 1]) boxX(xc + s * ARM_W / 2, xc + s * (ARM_W / 2 + 0.006), ya + 0.01, yb - 0.01, TR_CLR - 4 * IN, TR_CLR + ARM_D, M.black);
+    else boxX(xc - 3 * IN, xc + 3 * IN, ym - 4 * IN, ym + 4 * IN, TR_CLR + ARM_D, TR_CLR + ARM_D + 3 * IN, M.steel);
     boxX(xc - 2 * IN, xc + 2 * IN, gy + dir * 0.3 * IN, gy + dir * 2.5 * IN, 0, TR_CLR, M.alu);
-    boxX(xc - 3 * IN, xc + 3 * IN, gy + dir * 0.3 * IN, gy + dir * 6 * IN, 0, 0.5 * IN, M.alu, root, false);
-    // AprilTag panel on the arm (tags themselves: WPILib poses below)
+    // the grey tag mount and the two panels, back to back (tags themselves: WPILib poses below)
     const ty = gy + dir * (LANE - 24.97 * IN);
-    boxX(xc - 1.4 * IN, xc + 1.4 * IN, ty - 5.25 * IN, ty + 5.25 * IN, TAG_Z - 5.25 * IN, TAG_Z + 5.25 * IN, M.white);
-    for (const dy of [-1, 1]) boxX(xc - 1 * IN, xc + 1 * IN, ty + dy * 4 * IN - 0.5 * IN, ty + dy * 4 * IN + 0.5 * IN, TR_CLR + ARM_D, TAG_Z - 5.25 * IN, M.alu);
+    boxX(xc - 1.18 * IN, xc + 1.18 * IN, ty - 0.11, ty + 0.11, TR_CLR + ARM_D, TAG_Z + 2 * IN, M.steel);
+    for (const s of [-1, 1]) boxX(xc + s * 1.2 * IN, xc + s * 1.475 * IN, ty - 5.25 * IN, ty + 5.25 * IN, TAG_Z - 5.25 * IN, TAG_Z + 5.25 * IN, M.white);
+    contacts.push([x0, ya, x1, yb, 0.3, 0.6]);
   }
 
-  // ---------------------------------------------------------------- towers [5.8] (scenery only)
+  // ---------------------------------------------------------------- towers [5.8; GE-26500]: a black base plate, two
+  // uprights and three rungs in the alliance colour, a grey support from each upright back to the wall (35 to 43 in up),
+  // and the TOWER WALL: black, level with the alliance wall's face, the teal graphic on its upper half (40 x 33 in, top
+  // edge 76 in, field_model.TOWER_ART), an aluminium top rail at 78.25 in
   const UPR_H = 72.1 * IN, RUNGS = [27, 45, 63].map((v) => v * IN), RUNG_R = 1.66 / 2 * IN;
   for (const a of ["blue", "red"]) {
-    const tb = geo.towerBox[a], o = a === "blue" ? 1 : -1, wallX = a === "blue" ? 0 : L;
+    const tb = geo.towerBox[a], E = end(a), o = E.o, wallX = E.X(0);
     const up = geo.field.tower_uprights[a], yc = (tb.y0 + tb.y1) / 2;
-    boxX(wallX, wallX + o * 45.18 * IN, yc - 19.5 * IN, yc + 19.5 * IN, 0, 0.5 * IN, M.diamond);  // tower base
-    // back frame against the wall
-    boxX(wallX + o * 0.01, wallX + o * 0.06, tb.y0, tb.y1, 0.01, 78.25 * IN, M.black, root, false);   // TOWER WALL (black, Figure 5-14)
-    for (const y of [tb.y0 + 0.03, tb.y1 - 0.03]) boxX(wallX + o * 0.01, wallX + o * 0.07, y - 0.03, y + 0.03, 0, 78.25 * IN, al(a));
-    boxX(wallX + o * 0.01, wallX + o * 0.07, tb.y0, tb.y1, 78.25 * IN - 0.06, 78.25 * IN, al(a));
+    boxX(wallX, wallX + o * 45.18 * IN, yc - 19.5 * IN, yc + 19.5 * IN, 0, 0.25 * IN, M.black);
+    boxX(wallX + o * 0.001, wallX - o * 0.02, tb.y0 + 0.02, tb.y1 - 0.02, 0.01, 78.25 * IN - 0.03, M.black);
+    boxX(wallX, wallX - o * 0.06, tb.y0, tb.y1, 78.25 * IN - 0.04, 78.25 * IN, M.alu);
+    plane(1.01, 0.85, M.art, wallX + o * 0.004, yc, 1.92 - 0.425, o, 0, LK.ATLAS.tower);
     for (const k of ["near", "far"]) {
       const [ux, uy] = up[k];
-      boxX(ux - 1.75 * IN, ux + 1.75 * IN, uy - 0.75 * IN, uy + 0.75 * IN, 0.25 * IN, UPR_H, M.alu);
-      boxX(wallX + o * 0.06, ux, uy - 0.75 * IN, uy + 0.75 * IN, UPR_H - 2 * IN, UPR_H, M.alu);   // top beam (est.)
+      boxX(ux - 1.75 * IN, ux + 1.75 * IN, uy - 0.75 * IN, uy + 0.75 * IN, 0.25 * IN, UPR_H, M[a]);
+      boxX(wallX, ux, uy - 0.02, uy + 0.02, 38 * IN, 40.5 * IN, M.alu);
     }
     const span = Math.abs(up.near[1] - up.far[1]) + 1.5 * IN + 2 * 5.875 * IN;
-    for (const z of RUNGS) {
-      const rg = add(new THREE.CylinderGeometry(RUNG_R, RUNG_R, span, 12), M.steel, up.near[0], (up.near[1] + up.far[1]) / 2, z);
-      rg.castShadow = false;
-    }
+    for (const z of RUNGS) add(new THREE.CylinderGeometry(RUNG_R, RUNG_R, span, 10), M[a], up.near[0], (up.near[1] + up.far[1]) / 2, z);
+    contacts.push([Math.min(wallX, wallX + o * 45.18 * IN), yc - 19.5 * IN, Math.max(wallX, wallX + o * 45.18 * IN), yc + 19.5 * IN, 0.1, 0.35]);
   }
 
   // ---------------------------------------------------------------- depots [5.7]: 42 x 27 in, 3 x 1.125 in barriers
   for (const a of ["blue", "red"]) {
     const b = geo.depotBox[a], h = 1.125 * IN, t = 3 * IN, inner = a === "blue" ? b.x1 : b.x0, o = a === "blue" ? -1 : 1;
-    const mat = alDark(a);
-    boxX(b.x0, b.x1, b.y0, b.y0 + t, 0, h, mat, root, false);
-    boxX(b.x0, b.x1, b.y1 - t, b.y1, 0, h, mat, root, false);
-    boxX(inner, inner + o * t, b.y0, b.y1, 0, h, mat, root, false);
+    boxX(b.x0, b.x1, b.y0, b.y0 + t, 0, h, M[a]);
+    boxX(b.x0, b.x1, b.y1 - t, b.y1, 0, h, M[a]);
+    boxX(inner, inner + o * t, b.y0 + t, b.y1 - t, 0, h, M[a]);
+    contacts.push([b.x0, b.y0, b.x1, b.y1, 0.08, 0.3]);
   }
 
-  // ---------------------------------------------------------------- outposts [5.9.2]: floor opening + chute behind the wall
+  // ---------------------------------------------------------------- outposts [5.9.2; GE-26000]: a clear corner wall in
+  // an aluminium frame, as high as the stations', with the CORRAL opening (32 x 7 in, bottom 1.88 in, a pipe in its
+  // middle) and the CHUTE opening (31.8 x 7 in, bottom 28.1 in); behind it the clear chute, rising 15 degrees away from
+  // the field, and the corral, 35.8 x 37.6 in of floor inside 8.13 in clear walls. Chute length est.
   refs.chute = {};
   for (const a of ["blue", "red"]) {
-    const o = geo.outpost[a], out = a === "blue" ? -1 : 1, x = o.x, yc = o.y, w = 36 * IN, depth = 1.1, hgt = 1.6;
-    const g = new THREE.Group(); root.add(g);
-    // floor opening (32 x 7 in) and feed opening (31.8 x 7 in, bottom at 28.1 in) in the wall: dark slots
-    boxX(x + out * 0.0, x + out * 0.065, yc - 16 * IN, yc + 16 * IN, 0.005, 7 * IN, M.black, g, false);
-    boxX(x + out * 0.0, x + out * 0.065, yc - 15.9 * IN, yc + 15.9 * IN, 28.1 * IN, 35.1 * IN, M.black, g, false);
-    // the outpost box behind the wall (size est.)
-    for (const y of [yc - w / 2, yc + w / 2]) boxX(x + out * 0.06, x + out * depth, y - 0.02, y + 0.02, 0, hgt, al(a), g);
-    boxX(x + out * (depth - 0.04), x + out * depth, yc - w / 2, yc + w / 2, 0, hgt, M.poly, g, false);
-    boxX(x + out * 0.06, x + out * depth, yc - w / 2, yc + w / 2, hgt - 0.04, hgt, al(a), g);
-    // the chute: a 15 degree ramp rising away from the field, its low end at the feed opening
-    const len = 0.95, ang = (15 * Math.PI) / 180;
-    const ramp = add(new THREE.BoxGeometry(len, 31.8 * IN, 0.012), M.steel, x + out * (0.07 + (len / 2) * Math.cos(ang)), yc, 28.1 * IN + (len / 2) * Math.sin(ang) - 0.01, g, false);
-    ramp.rotation.y = -out * ang;
-    refs.chute[a] = { x, y: yc, out, ang, z0: 28.1 * IN };
-    // human player silhouette
-    const body = add(new THREE.CylinderGeometry(0.17, 0.2, 1.1, 10), M.black, x + out * (depth + 0.35), yc, 0.55, g);
-    body.rotation.x = Math.PI / 2;
-    add(new THREE.SphereGeometry(0.11, 12, 8), M.black, x + out * (depth + 0.35), yc, 1.22, g);
+    const op = geo.outpost[a], out = a === "blue" ? -1 : 1, E = end(a), v = E.Y(op.y), x = op.x;
+    const bar = (z0, z1) => E.box(0, -0.045, 0, OUT_W, z0, z1, M.alu);
+    bar(0, 1.88 * IN); bar(8.88 * IN, 8.88 * IN + 0.04); bar(28.13 * IN - 0.04, 28.13 * IN); bar(35.13 * IN, 35.13 * IN + 0.04); bar(DS_TOP - 1.5 * IN, DS_TOP);
+    for (const [z0, z1] of [[8.88 * IN + 0.04, 28.13 * IN - 0.04], [35.13 * IN + 0.04, DS_TOP - 1.5 * IN]]) E.face(OUT_W, z1 - z0, clear, -0.012, OUT_W / 2, (z0 + z1) / 2);
+    for (const s of [-1, 1]) for (const [z0, z1] of [[1.88 * IN, 8.88 * IN], [28.13 * IN, 35.13 * IN]]) {      // beside the openings
+      const vo = v + s * 16 * IN, ve = s < 0 ? 0 : OUT_W;
+      if (Math.abs(ve - vo) > 0.03) E.box(0, -0.03, Math.min(vo, ve), Math.max(vo, ve), z0, z1, M.alu);
+    }
+    E.pole([-0.02, v, 1.88 * IN], [-0.02, v, 8.88 * IN], RUNG_R, M.alu);
+    for (const y of [13, 14].map((id) => W - TAGS[id][1])) E.face(0.34, 0.42, M.black, 0.002, y, 21.75 * IN);   // dark plates behind the two tags
+    const len = 0.95, ang = (15 * Math.PI) / 180, cw = 31.8 * IN / 2, at = (d, dz = 0) => [-(0.07 + d * Math.cos(ang)), 28.1 * IN + d * Math.sin(ang) - 0.004 + dz];
+    const [ua, za] = at(0), [ub, zb1] = at(len), roof = 6.1 * IN / Math.cos(ang);
+    for (const dz of [0, roof]) {                                                                  // chute floor and top
+      const g = new THREE.PlaneGeometry(len, 2 * cw);
+      add(g, clear, E.X((ua + ub) / 2), op.y, (za + zb1) / 2 + dz).rotation.y = -out * ang;
+      for (const s of [-1, 1]) E.pole([0, v + s * cw, 28.1 * IN + dz], [ub, v + s * cw, zb1 + dz], 0.011, M.alu, 6);
+    }
+    for (const s of [-1, 1]) {
+      const g = new THREE.PlaneGeometry(len, 6.1 * IN), m = add(g, clear, E.X((ua + ub) / 2), E.Y(v + s * cw), (za + zb1) / 2 + roof / 2);
+      m.rotation.set(Math.PI / 2, 0, 0); m.rotation.z = out * ang;
+      E.box(ub - 0.02, ub + 0.02, v + s * cw - 0.015, v + s * cw + 0.015, 0, zb1 + roof, M.alu);           // legs at its far end
+    }
+    const kw = 35.8 * IN / 2, kd = 37.6 * IN, kh = 8.13 * IN;                                      // corral
+    E.face(2 * kw, kh, clear, -kd, v, kh / 2);
+    for (const s of [-1, 1]) { plane(kd, kh, clear, E.X(-kd / 2), E.Y(v + s * kw), kh / 2, 0, 1); E.box(-0.05, -kd, v + s * kw - 0.006, v + s * kw + 0.006, kh - 0.012, kh, M.alu); }
+    E.box(-kd - 0.006, -kd + 0.006, v - kw, v + kw, kh - 0.012, kh, M.alu);
+    refs.chute[a] = { x, y: op.y, out, ang, z0: 28.1 * IN };
+    person(E, -1.45, v);                                                                           // the human player
   }
 
-  // ---------------------------------------------------------------- AprilTags (white panel + black square; pattern not real)
-  const tagTex = canvasTex(64, 64, (g) => {
-    g.fillStyle = "#fff"; g.fillRect(0, 0, 64, 64);
-    g.fillStyle = "#000"; g.fillRect(6, 6, 52, 52);
-    g.fillStyle = "#fff";
-    let s = 7;
-    for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) { s = (s * 9301 + 49297) % 233280; if (s / 233280 > 0.5) g.fillRect(12 + i * 6.7, 12 + j * 6.7, 6.7, 6.7); }
-  });
-  const tagMat = new THREE.MeshStandardMaterial({ map: tagTex, roughness: 0.7 });
-  const tagGeom = new THREE.PlaneGeometry(8.125 * IN, 8.125 * IN);
-  const backGeom = new THREE.PlaneGeometry(10.5 * IN, 10.5 * IN);
-  for (const [x, y, z, yaw] of Object.values(TAGS)) {
-    const nx = Math.cos((yaw * Math.PI) / 180), ny = Math.sin((yaw * Math.PI) / 180);
-    const bk = new THREE.Mesh(backGeom, M.white);
-    bk.position.set(x + nx * 0.004, y + ny * 0.004, z);
-    bk.up.set(0, 0, 1);
-    bk.lookAt(bk.position.x + nx, bk.position.y + ny, z);
-    root.add(bk);
-    const m = new THREE.Mesh(tagGeom, tagMat);
-    m.position.set(x + nx * 0.007, y + ny * 0.007, z);
-    m.up.set(0, 0, 1);
-    m.lookAt(m.position.x + nx, m.position.y + ny, z);
-    root.add(m);
+  // ---------------------------------------------------------------- AprilTags: 8.125 in tags on 10.5 in white panels
+  for (const [id, [x, y, z, yaw]] of Object.entries(TAGS)) {
+    const nx = Math.round(Math.cos((yaw * Math.PI) / 180)), ny = Math.round(Math.sin((yaw * Math.PI) / 180));
+    plane(10.5 * IN, 10.5 * IN, M.white, x + nx * 0.004, y + ny * 0.004, z, nx, ny);
+    plane(8.125 * IN, 8.125 * IN, M.art, x + nx * 0.007, y + ny * 0.007, z, nx, ny, LK.ATLAS.tag(+id));
   }
+
   mergeByMaterial(root);
+  // upright faces darken a little toward the floor (baked into the colours: soft shading for nothing per frame)
+  for (const m of root.children) {
+    const c = m.geometry.attributes.color, n = m.geometry.attributes.normal, p = m.geometry.attributes.position;
+    if (!c) continue;
+    for (let i = 0; i < c.count; i++) if (n.getZ(i) < 0.5) {
+      const k = 0.68 + 0.32 * Math.min(1, p.getZ(i) / 0.6);
+      c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
+    }
+  }
+
+  // ---------------------------------------------------------------- the carpet and the hall floor round it
+  const cs = [(L - CARPET.x) / 2, (W - CARPET.y) / 2, (L + CARPET.x) / 2, (W + CARPET.y) / 2];
+  const carpet = new THREE.Mesh(new THREE.PlaneGeometry(CARPET.x, CARPET.y), LK.carpetMaterial(cs, contacts));
+  carpet.position.set(L / 2, W / 2, 0);
+  carpet.receiveShadow = shadow;
+  root.add(carpet, LK.hallFloor(cs, 13));
   return { root, refs };
 }
 
@@ -450,6 +463,7 @@ export function mergeByMaterial(root) {
   for (const o of remove) o.parent.remove(o);
   for (const { mat, cast, recv, ro, geoms } of groups.values()) {
     const names = ["position", "normal", "uv"];
+    if (mat.vertexColors) names.push("color");
     const n = geoms.reduce((s, g) => s + g.attributes.position.count, 0);
     const out = new THREE.BufferGeometry();
     for (const nm of names) {

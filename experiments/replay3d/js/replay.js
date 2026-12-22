@@ -19,7 +19,8 @@
 import * as THREE from "./three.js";
 import { ballAt } from "./physics.js";
 import { SLOTS, BALL_R, TOTAL_FUEL, makeGeo, decode, simulate, poseAt, nameAt } from "./sim.js";
-import { buildField } from "./field.js";
+import { buildField, COLORS } from "./field.js";
+import { HALL, makeEnvironment, contactMaterial, netTexture } from "./look.js";
 import { buildRobot, hopperSlots, LOOK } from "./robots.js";
 import { OrbitCam } from "./controls.js";
 import { buildFromSite } from "./sitedata.js";
@@ -118,7 +119,7 @@ const TEMPLATE = `
     <div class="phead"><h2>About this view</h2><button type="button" class="aboutClose" aria-label="Close">✕</button></div>
     <div class="pbody">
     <p class="aboutSum"><b>Measured:</b> positions and launches. <b>Inferred:</b> heading, robot type. <b>Simulated:</b> the balls.</p>
-    <p>A prototype 3D replay of one match, rebuilt from what the match tracker measures in the broadcast video. The robots are generic models.</p>
+    <p>A prototype 3D replay of one match, rebuilt from what the match tracker measures in the broadcast video. The robots are drawn to resemble each team's kind of robot, from the project's own descriptions (a stand-in where there is none); they are not exact models.</p>
     <h3>Measured from the video</h3>
     <ul>
       <li>Each robot's position, frame by frame. A faded robot is at an estimated position. A robot not seen for over a second is a faint ghost in a dashed outline, waiting where it was last seen.</li>
@@ -547,18 +548,26 @@ export async function mount(rootEl, opts = {}) {
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMapping = THREE.NeutralToneMapping;      // keeps the alliance colours their own red and blue
+  renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b0e13);
-  scene.fog = new THREE.Fog(0x0b0e13, 30, 70);
+  scene.background = new THREE.Color(HALL);
+  scene.fog = new THREE.Fog(HALL, 30, 70);
   const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
   camera.up.set(0, 0, 1);
-  scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x30343a, 1.1));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.0);
-  sun.position.set(L / 2 - 3, W + 6, 16);
+  // Light: an even hall light from above (hemisphere), one key light high over the audience side that casts the
+  // shadows, and the environment picture (look.js) for the metal and gloss parts and the robots
+  try {
+    const env = makeEnvironment(renderer);
+    scene.environment = env.texture;
+    scene.environmentIntensity = 0.4;
+    cleanups.push(() => env.dispose());
+  } catch (e) { console.warn("replay3d: no environment light", e); }
+  scene.add(new THREE.HemisphereLight(0xf4f6ff, 0x9a958d, 2.3));
+  const sun = new THREE.DirectionalLight(0xfffaf2, 1.35);
+  sun.position.set(L / 2 - 2.5, W / 2 + 6.5, 17);
   sun.target.position.set(L / 2, W / 2, 0);
   sun.castShadow = true;
   const sm = small ? 1024 : 2048;
@@ -567,36 +576,44 @@ export async function mount(rootEl, opts = {}) {
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
-  const fill = new THREE.DirectionalLight(0xbfd2ff, 0.55);
-  fill.position.set(L / 2 + 4, -6, 10);
-  scene.add(fill);
 
   const { root: fieldRoot, refs } = buildField(geo);
   scene.add(fieldRoot);
 
   // ------------------------------------------------------------------ robots
+  // fine: rounder parts and more small ones; left out in a phone-size view, where they are not seen
+  const fine = Math.min(rect0.width || 800, rect0.height || 600) >= 340, netMap = netTexture();
   const robots = {};
   for (const s of SLOTS) {
     const r = D.robots[s];
-    robots[s] = buildRobot(s, r.team, r.alliance, r.type);
+    robots[s] = buildRobot(s, r.team, r.alliance, r.type, { fine, netMap });
     robots[s].root.visible = !absent[s];
     // did not play: never drawn, labelled, ringed or flashed (root hidden; its parts too, in case anything shows root)
     if (dnp[s]) for (const o of [robots[s].label, robots[s].ring, robots[s].flash]) o.visible = false;
     scene.add(robots[s].root);
   }
+  cleanups.push(() => netMap.dispose());                    // not on any robot when none has a net
   // the label textures of the name states not on a sprite at the end (the ones on a sprite go with the scene)
   cleanups.push(() => { for (const s of SLOTS) robots[s].disposeLabels(); });
-  const slotsBy = { tall: hopperSlots("tall"), low: hopperSlots("low") };
+  // where each robot's carried balls lie in its hopper: a loose heap of its own, the same all match
+  const heaps = Object.fromEntries(SLOTS.map((s, i) => [s, hopperSlots(D.robots[s].type, i)]));
 
   // ------------------------------------------------------------------ fuel (instanced)
-  const ballGeo = new THREE.SphereGeometry(BALL_R, small ? 10 : 14, small ? 7 : 10);
-  const ballMat = new THREE.MeshStandardMaterial({ color: 0xf5c518, roughness: 0.55, emissive: 0x3a2a00, emissiveIntensity: 0.25 });
+  const ballGeo = new THREE.SphereGeometry(BALL_R, fine ? (small ? 12 : 14) : 10, fine ? (small ? 8 : 10) : 7);
+  const ballMat = new THREE.MeshLambertMaterial({ color: COLORS.fuel });      // matte foam
   const balls = new THREE.InstancedMesh(ballGeo, ballMat, MAXB);
   balls.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   balls.frustumCulled = false;
   balls.castShadow = !small;
   scene.add(balls);
   const BA = balls.instanceMatrix.array;
+  // soft contact shading on the carpet: one patch per ball (the balls' own matrices) and one per robot, two draw calls
+  const patch = new THREE.PlaneGeometry(2, 2);
+  const ballPatch = new THREE.InstancedMesh(patch, contactMaterial({ half: BALL_R * 1.75, core: 0.2, strength: 0.62, rise: [BALL_R * 1.05, BALL_R * 3] }), 1);
+  ballPatch.instanceMatrix = balls.instanceMatrix;
+  const botPatch = new THREE.InstancedMesh(patch, contactMaterial({ half: 0.72, core: 0.5, strength: 0.72, rise: [0.05, 0.4], box: true }), 6);
+  for (const o of [ballPatch, botPatch]) { o.frustumCulled = false; o.renderOrder = -1; scene.add(o); }
+  const botM = new THREE.Matrix4();
   // unsourced launches (the simulation had no ball for them): faint, they vanish when they come down
   const MAXG = 64;
   const ghosts = new THREE.InstancedMesh(ballGeo, new THREE.MeshBasicMaterial({ color: 0xf5e7a8, transparent: true, opacity: 0.3, depthWrite: false }), MAXG);
@@ -826,12 +843,13 @@ export async function mount(rootEl, opts = {}) {
     const r = D.robots[s], mat = refs.dsSign && refs.dsSign[r.alliance] && refs.dsSign[r.alliance][+s[1]];
     if (!mat) continue;
     const c = document.createElement("canvas");
-    c.width = 256; c.height = 96;
+    const w = 256, h = Math.round(256 / refs.dsSignAspect);
+    c.width = w; c.height = h;
     const g2 = c.getContext("2d");
-    g2.fillStyle = "#0b0b0d"; g2.fillRect(0, 0, 256, 96);
-    g2.fillStyle = r.alliance === "red" ? "#ff3b3b" : "#3b8bff";
-    g2.font = "bold 72px system-ui, sans-serif"; g2.textAlign = "center"; g2.textBaseline = "middle";
-    g2.fillText(String(r.team || s), 128, 52);
+    g2.fillStyle = "#08080a"; g2.fillRect(0, 0, w, h);
+    g2.fillStyle = r.alliance === "red" ? "#ff4038" : "#4a98ff";
+    g2.font = "bold 88px system-ui, sans-serif"; g2.textAlign = "center"; g2.textBaseline = "middle";
+    g2.fillText(String(r.team || s), w / 2, h * 0.54, w - 20);
     const tx = new THREE.CanvasTexture(c);
     tx.colorSpace = THREE.SRGBColorSpace;
     mat.map = tx; mat.color.set(0xffffff); mat.needsUpdate = true;
@@ -1131,13 +1149,20 @@ export async function mount(rootEl, opts = {}) {
       R.setName(nameAt(D, s, p.i));     // how sure the name is (null: no name states, the label as always)
       p.shooting = shooting;
     }
+    SLOTS.forEach((s, i) => {      // contact shading: full under a robot that is seen, light under an estimate, none under a ghost
+      const p = poses[s], u = absent[s] || p.ns ? 0 : p.est ? 0.45 : 1;
+      botM.makeRotationZ(p.h).setPosition(p.x, p.y, robots[s].body.position.z);
+      for (let j = 8; j < 11; j++) botM.elements[j] *= u;
+      botPatch.setMatrixAt(i, botM);
+    });
+    botPatch.instanceMatrix.needsUpdate = true;
     if (camMode === "follow" && selected) {
       const ns = poses[selected].ns;
       if (followNs !== null && ns !== followNs) ctl.easeFollow(0.6);
       followNs = ns;
     } else followNs = null;
     // flashes on launches
-    for (const s of SLOTS) robots[s].flash.material.opacity = 0;
+    for (const s of SLOTS) robots[s].flash.visible = false;
     let k = 0, kg = 0;
     // flights
     for (const F of S.flights) {
@@ -1148,7 +1173,10 @@ export async function mount(rootEl, opts = {}) {
       if (F.ghost) { if (kg < MAXG) setBall(kg++, F.x0 + (F.x1 - F.x0) * u, F.y0 + (F.y1 - F.y0) * u, z, 1, GA); }
       else if (k < MAXB) setBall(k++, F.x0 + (F.x1 - F.x0) * u, F.y0 + (F.y1 - F.y0) * u, z);
       // the launch flash at the robot's hood; none for a flight from a robot not seen (it starts at the launch point)
-      if (!F.hp && F.kind !== "x" && !F.from && !poses[F.src].ns && tt - F.lf < 4) robots[F.src].flash.material.opacity = 0.9 * (1 - (tt - F.lf) / 4);
+      if (!F.hp && F.kind !== "x" && !F.from && !poses[F.src].ns && tt - F.lf < 4) {
+        const fl = robots[F.src].flash;
+        fl.visible = true; fl.material.opacity = 0.9 * (1 - (tt - F.lf) / 4);
+      }
     }
     // floor fuel (simulated)
     // loose balls: positions from the physics keyframes (computed once at load, so any time t gives the same state)
@@ -1173,7 +1201,7 @@ export async function mount(rootEl, opts = {}) {
     // carried (simulated count)
     for (const s of SLOTS) {
       if (absent[s]) continue;
-      const slots = slotsBy[D.robots[s].type];
+      const slots = heaps[s];
       // a robot not seen: its balls still count (fuel tally), none is drawn in the ghost
       const p = poses[s], n = p.ns ? 0 : Math.min(slots.length, S.hop[s][p.i] || 0);
       const c = Math.cos(p.h), sn = Math.sin(p.h), z0 = robots[s].body.position.z;
@@ -1191,7 +1219,7 @@ export async function mount(rootEl, opts = {}) {
         setBall(k++, ch.x + ch.out * (0.07 + d * Math.cos(ch.ang)), ch.y + (col - 2) * 0.153, ch.z0 + BALL_R + d * Math.sin(ch.ang));
       }
     }
-    balls.count = k;
+    balls.count = ballPatch.count = k;
     balls.instanceMatrix.needsUpdate = true;
     ghosts.count = kg;
     ghosts.instanceMatrix.needsUpdate = true;
@@ -1201,9 +1229,16 @@ export async function mount(rootEl, opts = {}) {
       const on = live && (D.ov[`${al}_arrow`] || [])[fi] === 1;
       const since = tt - lastInc[al][fi];
       const flash = since >= 0 && since < 10 ? 1 - since / 10 : 0;
-      refs.hubRim[al].emissiveIntensity = (on ? 1.4 : 0.05) + flash * 2.5;
-      refs.hubGlow[al].opacity = (on ? 0.22 : 0) + flash * 0.4;
-      refs.hubPanels[al].emissive.setHex(on ? (al === "red" ? 0x400008 : 0x081a50) : 0x000000);
+      // the panels are milky white: lit from inside in the alliance colour while the hub counts, plain grey-white when not.
+      // A fuel counted just after the hub went off flashes it white, never in its colour: colour means active
+      const red = al === "red";
+      refs.hubRim[al].emissive.setHex(on ? (red ? 0xffc4bd : 0xb4e2ff) : 0xffffff);
+      refs.hubPanels[al].emissive.setHex(on ? (red ? 0xff2a22 : 0x1c62ff) : 0xffffff);
+      refs.hubRim[al].emissiveIntensity = (on ? 0.62 : 0) + flash * (on ? 0.5 : 0.3);
+      refs.hubRim[al].color.setHex(on ? 0x9a9da1 : 0xc3c6ca);
+      refs.hubPanels[al].emissiveIntensity = (on ? 0.85 : 0) + flash * (on ? 0.6 : 0.25);
+      refs.hubPanels[al].color.setHex(on ? (red ? 0xc04038 : 0x3a6fd0) : 0xb9bcc1);
+      refs.hubGlow[al].uniforms.uGlow.value = on ? 0.5 + flash * 0.5 : 0;
     }
     // contacts (from measured positions)
     let si = 0;
@@ -1319,6 +1354,7 @@ export async function mount(rootEl, opts = {}) {
     hudKey = key;
     E.phase.textContent = phase;
     E.time.textContent = ph === "post" ? "0:00" : fmtClock(timer);
+    refs.timer(/^\d:\d\d$/.test(E.time.textContent) ? `0${E.time.textContent}` : "");    // the match timers on the walls
     E.shift.textContent = ph === "teleop" && sn >= 1 && sn <= 6 && Number.isFinite(+stt) ? `shift ${fmtClock(stt)}` : ph === "post" ? `official ${off.red?.score ?? "–"}–${off.blue?.score ?? "–"}` : "";
     E.rs.textContent = rs ?? "–"; E.bs.textContent = bs ?? "–";
     E.rf.textContent = rf ?? "–"; E.bf.textContent = bf ?? "–";

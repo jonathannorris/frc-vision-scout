@@ -183,7 +183,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 <header class="band">
   <div class="eyebrow">FIRST Robotics Competition 2026 &middot; REBUILT &middot; prototype</div>
   <h1>How the 3D match replay works</h1>
-  <p class="lede">A browser replay of one match, rebuilt from what the match tracker measures in the broadcast video. Six generic robots carrying their team numbers drive the measured tracks on a field built in code. The 504 balls are simulated around the measured launches and the score bar.</p>
+  <p class="lede">A browser replay of one match, rebuilt from what the match tracker measures in the broadcast video. Six robots, drawn to resemble each team's kind of machine and carrying their team numbers, drive the measured tracks on a field built in code. The 504 balls are simulated around the measured launches and the score bar.</p>
   <div class="facts">
     <span>match <b>2026onwat qm27</b></span>
     <span>matches loaded <b>1</b></span>
@@ -225,7 +225,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <ul class="small">
       <li>Prototype. One match is loaded: <b>2026onwat qm27</b> (Qual 27). Red: 772, 7058, 11227. Blue: 1334, 4946, 4917.</li>
       <li>The team numbers in this match were read from the bumpers by the software and not checked by hand. The replay's About panel says so too.</li>
-      <li>The robots are generic models in two sizes, tall and low, with the team number on all four bumpers and on a label above.</li>
+      <li>The robots are drawn from one kit of parts to resemble each team's kind of robot, not as exact models, in two sizes, tall and low, with the team number on all four bumpers and on a label above.</li>
       <li>Not on the public site at the time of writing. The site side plans to put it into the site's match page, feeding it that page's own match files (see <a href="#embedding">Embedding</a>).</li>
       <li>The stand-alone page has no match picker. It opens the default match in <code>data/index.json</code>, or <code>?match=&lt;id&gt;</code> for any match listed there.</li>
       <li>Climbing is not shown.</li>
@@ -363,8 +363,10 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <tr><td>js/sitedata.js</td><td class="wide">Path 2: the site's <code>frames.json</code> and <code>meta.json</code> converted in the browser exactly as <code>build_data.py</code> does. No DOM, no side effects.</td><td>sim (SLOTS)</td><td>buildFromSite</td><td class="num">~205 lines</td></tr>
         <tr><td>js/sim.js</td><td class="wide">Geometry helpers (with the driver-station spans), decoding, launch classing, heading, and the fuel simulation with its accounting. <code>decode</code> copies its input. A robot with no track is parked behind its station and left out; so is a robot whose team did not play, which also carries no fuel.</td><td>physics (createFloor)</td><td class="wide">SLOTS, unit and rule constants, ROBOT_TYPES, makeGeo, decode, markNotSeen, NOT_SEEN_S, poseAt, simulate, smoothStates, nameAt</td><td class="num">~870 lines</td></tr>
         <tr><td>js/physics.js</td><td class="wide">Ball physics on a fixed step: colliders, kinematic robots, ball on ball, keyframes.</td><td>none</td><td>PHYS, createFloor, ballAt</td><td class="num">~360 lines</td></tr>
-        <tr><td>js/field.js</td><td class="wide">The field from primitives: carpet, tape, guardrails, alliance walls and driver stations, hubs, bumps, trenches, towers, depots, outposts, AprilTags; merges static meshes by material.</td><td>three, sim (IN)</td><td>COLORS, buildField, mergeByMaterial</td><td class="num">~470 lines</td></tr>
-        <tr><td>js/robots.js</td><td class="wide">Generic tall and low robots with team numbers; the floating label in its three name styles; hopper slots for carried fuel.</td><td>three, sim, field</td><td>HOPPERS, LOOK, FADE, buildRobot, hopperSlots, labelTexture</td><td class="num">~270 lines</td></tr>
+        <tr><td>js/field.js</td><td class="wide">The field from primitives: carpet, tape, guardrails, alliance walls and driver stations, hubs, bumps, trenches, towers, depots, outposts, AprilTags; merges static meshes by material.</td><td>three, sim (IN), look</td><td>COLORS, buildField, mergeByMaterial</td><td class="num">~480 lines</td></tr>
+        <tr><td>js/look.js</td><td class="wide">The light and the surfaces: a small environment map, the carpet, tag and net textures, the clear plastic, and the soft contact shading under robots and balls.</td><td>three</td><td>makeEnvironment, contactMaterial, clearMaterial, netTexture</td><td class="num">~240 lines</td></tr>
+        <tr><td>js/robots.js</td><td class="wide">The robot kit: bumpers with team numbers, drive base, mechanism, shooter, hopper and intake, put together per team; the plain robot for an unknown name; the floating label in its three name styles; the heap of carried fuel.</td><td>three, sim, look, teamlooks</td><td>LOOK, FADE, buildRobot, hopperSlots</td><td class="num">~590 lines</td></tr>
+        <tr><td>js/teamlooks.js</td><td class="wide">One short row per team (67 teams): shooter kind, hopper walls, intake and colours. Written by <code>build_teamlooks.py</code> from the project's own robot descriptions.</td><td>none</td><td>TEAM_LOOKS</td><td class="num">~80 lines</td></tr>
         <tr><td>js/controls.js</td><td class="wide">Own orbit camera for a z-up world, animated presets, follow. Its listeners can all be removed. When embedded, wheel zoom needs ctrl or cmd, and touch has a page-scroll mode: vertical swipes scroll the page, sideways drags turn, two fingers pinch, pan or tilt. <code>goTo()</code> takes an optional lens angle and animates it with the move; <code>easeFollow()</code> eases the followed target over a jump.</td><td>three</td><td>OrbitCam</td><td class="num">~190 lines</td></tr>
         <tr><td>js/three.js</td><td>The only place three.js is loaded (r170, pinned, from a CDN).</td><td>three.js r170</td><td>everything from three</td><td class="num">4 lines</td></tr>
         <tr><td>build_data.py</td><td class="wide">Offline: site files to replay files; robot types over all matches; <code>--check</code> sanity report.</td><td>Python standard library</td><td>–</td><td class="num">~345 lines</td></tr>
@@ -620,13 +622,13 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
 <!-- ================================================================== 7 -->
 <section id="field">
   <h2>Field and robot models</h2>
-  <p>Everything is built in code from three.js r170 primitives (boxes, cylinders, extruded shapes, canvas textures). There are no model files. Static field meshes are merged by material into a few draw calls. The field frame is the world frame: x from the blue alliance wall (0) to the red wall (54.3 ft, 16.541 m), y across (26.5 ft, 8.069 m), z up.</p>
+  <p>Everything is built in code from three.js r170 primitives (boxes, cylinders, extruded shapes, canvas textures). There are no model files. Static field meshes are merged by material, and everything solid on a robot is one mesh with its colours stored per corner, so the whole scene takes 58 draw calls in the broadcast view (173 before the look was redone in December 2026). The field frame is the world frame: x from the blue alliance wall (0) to the red wall (54.3 ft, 16.541 m), y across (26.5 ft, 8.069 m), z up.</p>
 
   <h3>Sources</h3>
   <ul>
     <li>Footprints of hubs, bumps, trenches, towers and depots, zone lines and outpost positions: the project's own <code>field.json</code>, the same geometry the tracker uses.</li>
     <li>Heights and shapes: the 2026 game manual section 5 and the official 2026 field drawings that the code cites: <b>FE-2026 rev B sheets 4 to 6</b> (field and trench), <b>GE-26300 sheets 1 to 4</b> (hub), <b>GE-26200</b> (trench), and <b>FE-2026 rev B sheets 3 and 7</b> with <b>FE-2026-02</b> (station supports) for the alliance walls and driver stations, together with manual section 5.9, Figures 5-14 and 5-15.</li>
-    <li>AprilTag positions: the WPILib 2026 welded-field layout. The tag patterns drawn are not real.</li>
+    <li>AprilTag positions: the WPILib 2026 welded-field layout. Each tag is drawn with its own 36h11 pattern.</li>
   </ul>
 
   <div class="grid2">
@@ -644,9 +646,9 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
       <ul class="small">
         <li>Hub roof (47 to 40 in square, up to 57 in), funnel bottom (32 in across the flats), inner opening (23.3 in), net loop height (65 in).</li>
         <li>Hub exits (four 8.5 x 7 in openings, 30 to 39.5 in up) and the internal ramp.</li>
-        <li>Trench arm section (5.8 x 4 in), post base, gussets, hinge block, guardrail support.</li>
-        <li>Bump ramp run (20 in), tower top beam, outpost box and chute.</li>
-        <li>The station 1 / station 2 boundary, and driver-station shelf height, supports, sign, LED stack and timer sizes.</li>
+        <li>Trench arm section (5.8 x 4 in), post base, brackets and pivot, guardrail support.</li>
+        <li>Bump ramp run (20 in; the real bump is a sharper ridge), outpost chute length.</li>
+        <li>The station 1 / station 2 boundary, and driver-station shelf height and supports. Sign, light stack and timer are scaled off the Field Manual's figures.</li>
       </ul>
     </div>
   </div>
@@ -665,11 +667,12 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
       </tbody>
     </table>
   </div>
-  <p class="small">The drawings give no edge between stations 1 and 2, so the 145.59 in from the tower wall to the far guardrail is split equally (estimated). Each station has a 36.8 in diamond-plate base, a clear sheet up to 78 in, a 6 in sponsor panel with its top at 42.9 in, and a 69 x 12.25 in shelf on the drivers' side, all from Figure 5-15. Also built: a team sign with the team number on the field side, a team LED stack on top, and the match timer above station 2. Estimated, with no dimension given: the shelf height, the supports and rail sections, the sizes of the sign, LED stack and timer, and the outpost face above its base.</p>
+  <p class="small">The drawings give no edge between stations 1 and 2, so the 145.59 in from the tower wall to the far guardrail is split equally (estimated). Each station has a 36.8 in diamond-plate base, a clear sheet up to 78 in, a 6 in sponsor panel with its top at 42.9 in, and a 69 x 12.25 in shelf on the drivers' side, all from Figure 5-15. Under the top rail, behind the clear sheet, hang the team sign at the drivers' left end, the light stack in the middle and, at station 2 only, the match timer on the tower side, showing the match clock. The Field Manual (3.4.4.2 and its figures) gives their places; their sizes (16 x 7.5 in, top edge at 76 in) are scaled off the figures. Estimated, with no dimension given: the shelf height, the supports and the rail sections.</p>
   <p class="small">Teams are put in stations in slot order, R1 in red station 1 and so on, which is the order the teams appear on the score bar. That is an assumption: nothing in the manual ties the score-bar order to the stations.</p>
 
-  <h3>Generic robots</h3>
-  <p>Both types have the same footprint: a 27 x 27 in frame (perimeter 108 in, within the 110 in limit of R104) with 3.5 in bumpers (R403), 34 in square overall, bumpers 2.0 to 7.0 in above the floor. Each has a front intake roller, a clear hopper showing the balls it carries <span class="tag s">simulated</span>, and a shooter hood at the back that fires forward and glows during launch bursts <span class="tag m">measured</span>. The robot tilts over the bumps and fades where its position is estimated. A robot not seen is a faint ghost (about 16% opacity, label 30%, no shadow, faded in over 0.3 s) at its last seen position, with no carried balls, flywheel glow, roller spin or launch flash; its label and selection ring stay with it.</p>
+  <h3>Robots</h3>
+  <p>Each robot is put together from one kit of parts: rounded bumpers, swerve modules, a dark mechanism tower, a shooter, a hopper of clear sheet or net, and an intake. For 67 teams a short row in <code>teamlooks.js</code> picks the parts and colours, taken from the descriptions written for the project's Blender simulations. Any other team gets a robot from the same parts, always the same one for its number. It is a resemblance, not an exact model: every robot fires forward and turrets do not turn. While a robot's name is unknown it is drawn as one plain robot, the same for every team, so the model never says more than the label.</p>
+  <p>Both types have the same footprint: a 27 x 27 in frame (perimeter 108 in, within the 110 in limit of R104) with 3.5 in bumpers (R403), 34 in square overall, bumpers 2.0 to 7.0 in above the floor. Each has a front intake, a hopper showing the balls it carries in a loose heap <span class="tag s">simulated</span>, and a shooter hood at the back that fires forward and glows during launch bursts <span class="tag m">measured</span>. The robot tilts over the bumps and fades where its position is estimated. A robot not seen is a faint ghost (about 30% opacity, label 62%, no shadow, faded in over 0.3 s) in a dashed outline at its last seen position, with no carried balls, flywheel glow, roller spin or launch flash; its label and selection ring stay with it.</p>
   <p>The label above each robot follows the name states, as on the site's 2D map, on matches that have them. Confirmed: the label as before, filled in the alliance colour with the team number. Probable: a dark label with a thick border in the alliance colour and the number in a lighter shade. Unknown: a dark label with a grey border and the slot (for example B3) in grey, never the team number. While unknown, the bumper on the robot model reads the slot too, so the model never shows a number the label does not. The selected robot's card header shows the same text, grey while unknown, and the scrub bar, where it is shown, marks that robot's unknown stretches with a thin light strip along its bottom edge. The About panel explains the three styles only on such matches. Matches without name states look exactly as before.</p>
   <div class="tablewrap">
     <table>
@@ -975,7 +978,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
 </section>
 
 <footer>
-  <p>Written from the replay's source files: <code>build_data.py</code>, <code>js/replay.js</code>, <code>js/replay-css.js</code>, <code>js/sitedata.js</code>, <code>js/sim.js</code>, <code>js/physics.js</code>, <code>js/field.js</code>, <code>js/robots.js</code>, <code>js/controls.js</code>, <code>js/main.js</code>, <code>js/three.js</code>, <code>index.html</code>, <code>embed-test/index.html</code>, and the built data for qm27. December 2026.</p>
+  <p>Written from the replay's source files: <code>build_data.py</code>, <code>js/replay.js</code>, <code>js/replay-css.js</code>, <code>js/sitedata.js</code>, <code>js/sim.js</code>, <code>js/physics.js</code>, <code>js/field.js</code>, <code>js/look.js</code>, <code>js/robots.js</code>, <code>js/teamlooks.js</code>, <code>js/controls.js</code>, <code>js/main.js</code>, <code>js/three.js</code>, <code>index.html</code>, <code>embed-test/index.html</code>, and the built data for qm27. December 2026.</p>
   <p>Team numbers in qm27 were read from the bumpers by the software and not checked by hand.</p>
 </footer>
 

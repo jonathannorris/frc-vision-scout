@@ -608,16 +608,17 @@ async function dnpSuite() {
 // is 2026oncmp2_qm75; the frame tested is found in its own files, so a re-export of the match does not break the
 // checks: the middle of the first stretch where every robot's state has not changed for a second either side (so the
 // replay's half-second smoothing leaves it alone) and the six robots show all three states (confirmed, probable,
-// unknown). Then a match whose export has no name states (2026onwat_qm27 from its site files): as before.
+// unknown). Then a match without name states (2026onwat_qm27's site files with them taken out in memory): as before.
 // The fake player owns the time (host clock): handle.seek and the player both take seconds from the match start.
 async function namesSuite() {
   const SL = ["R1", "R2", "R3", "B1", "B2", "B3"];
   const get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`); return r.json(); };
   const keepT = player.t, keepPlaying = player.playing;
-  const mountSite = async (id) => {
+  const mountSite = async (id, edit = null) => {
     let fr, me;
     try { [fr, me] = await Promise.all([get(`${siteOf(id)}/${id}/frames.json`), get(`${siteOf(id)}/${id}/meta.json`)]); }
     catch (e) { check(`names: the site files of ${id} load`, false, e.message); return null; }
+    if (edit) edit(fr);
     doDestroy();
     const o = options();
     delete o.data;
@@ -671,7 +672,7 @@ async function namesSuite() {
         `${U}: "${cu[0]}" unk ${cu[1]} ${cu[2]}; ${K}: "${ck[0]}" unk ${ck[1]} ${ck[2]}`);
     }
   }
-  x = await mountSite("2026onwat_qm27");
+  x = await mountSite("2026onwat_qm27", (fr) => { for (const t of Object.values(fr.tracks)) delete t.id_state; });
   if (x) {
     await seekFrame(x, x.fr.tracks_f0 + 900);
     const dn = x.h.debugNames(), R = shadowOf(x.h);
