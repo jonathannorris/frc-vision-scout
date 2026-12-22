@@ -596,8 +596,12 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   auto), while from 0.5 m out they look like passes from far out in the neutral zone (more than half land in the own
   alliance zone, about a tenth in auto); 0.4-0.5 m is mixed. A fit-based `pass` there becomes `own_hub`; an
   unattributed robot launch changes
-  only when every candidate robot is on its own side; human-player and hub-exit launches and `unknown` launches never
-  change. `launches.csv` keeps the fit's label in `target_fit`, and `target_rule` is `own_zone` on every changed row;
+  only when every candidate robot is on its own side; human-player and hub-exit launches never change.
+  **From outside** (owner's rule of 22 Dec 2026: passes also come from the middle zone, scores only from the alliance
+  zone) a launch is never a shot: `own_hub` becomes a pass, and an `unknown` launch too when it comes down at least
+  10 ft (`shots.PASS_GAIN_M` = 3.048 m) nearer the robot's own wall, the site's line. Those rows say `outside_zone` in
+  `target_rule`. This half acts only for a named launcher that the tracker found in that very frame; where its position
+  is carried on, or several robots could have launched, the label stays as it was. `launches.csv` keeps the fit's label in `target_fit`, and `target_rule` is `own_zone` on every changed row;
   `land_zone` is cleared like any `own_hub` row (`land_x`/`land_y` keep the fitted landing point), `conf` and
   `extrap_s` keep the fit's values. The rule comes from the project owner, watching `2026oncmp2_qm75`: a robot
   launching in its own zone is shooting at its own goal. The shots stage keeps no fits on disk, so already processed
@@ -682,19 +686,23 @@ included. It does not say which balls went in, and nothing reads its files: `lau
 the site stay as they are. A failure is printed and the match goes on.
 
 It needs `tracks.csv`, `launches.csv`, `overlay_summary.json` and a fitted view in `view_cameras.json`, so the view pass
-must have run, and the split layout (Ontario). It decodes the video once more: about 1 minute for the balls and 1.5 to
-2.5 minutes for the flights on one core of the batch PC. **That is over the time target** and has not been tuned.
+must have run, and the split layout (Ontario). It decodes the video once more. In two processes
+(`FRC_VIEW_LAUNCHES_WORKERS`, default 2; 1 = one process, same numbers) it takes about 1 to 1.25 minutes a match on two
+cores of the batch PC.
 
 1. Balls (`view_balls.py`): moving yellow in both views, touching balls split. A pixel that is always yellow is dropped
    unless it differs from its own average colour, because the lit wall at provincials is yellowish.
 2. Arcs, then flights: each arc is fitted as a flight under gravity from one of the six robots, a human player or the
    hub's outflow, with a soft prior toward the own hub. The ball's size through the lens helps to tell near from far.
+   Where the tracker only carried a robot on, its launch point may lie further off, the more so the longer ago the robot
+   was seen (up to 1.5 m, 5 ft). A flight that comes down in this end's hub never goes to the other alliance.
 3. Choice: best flights first, and each must explain yellow that no counted flight explains. Then each robot's own
    flights propose more launches between them, and launches the field camera or the other view saw are tried in the
    shooter's own picture. A field-camera launch counts alone only where that picture could not have shown it.
 4. A launch from the own side is a shot, any other a pass (the own-zone rule). Match time only.
-5. Two balls fired side by side may never separate in the picture. A flight whose yellow area is about two balls', from
-   a robot that does this often, counts as two (`maybe_two`).
+5. Two balls fired side by side may never separate in the picture. A flight's yellow area against one ball's, and how
+   often this robot's flights are that large, give the chance that it stands for one ball more. Per robot as many flights
+   count twice (`maybe_two`) as these chances add up to.
 
 | File | Content |
 |---|---|
