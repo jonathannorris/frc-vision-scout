@@ -41,7 +41,7 @@ never edit them; change `experiments/replay3d/js/` and copy:
 
 ```sh
 python3 dashboard/copy_replay3d.py --dry-run   # what would change
-python3 dashboard/copy_replay3d.py             # copy the nine modules into dashboard/js/replay3d/
+python3 dashboard/copy_replay3d.py             # copy the twelve modules into dashboard/js/replay3d/
 ```
 
 The copy refuses (copies nothing) if a source file is missing or a module imports an outside address that
@@ -61,7 +61,8 @@ Season robot types for the 3D view are an export, never edited by hand:
 - The page never contacts The Blue Alliance or Statbotics; their data arrives through the export.
 - No new outside hosts for scripts, styles or data. YouTube's player and the one three.js file are the only ones.
 - Keep text honest: the 3D view's balls are simulated, the software does not see every launch or every pass, and
-  team numbers named by software keep their grey "A".
+  team numbers named by software keep their grey "A". A name graded unknown shows the slot, never a number, and a robot
+  undetected for more than a second is shown as not seen (`dashboard/README.md`, "How sure each name is", "Not seen").
 - Do not store anything that must persist in `localStorage`; it is only for per-visitor conveniences, inside
   try/catch.
 
@@ -69,10 +70,12 @@ Season robot types for the 3D view are an export, never edited by hand:
 
 - No errors in the browser console on the events page, an event page, a match page (Playback, Robots, Auto), a team
   page and the training page.
-- The 3D view loads on a normal match and falls back to the 2D map with a note on a match with no tracks (for
-  example `2026ontor_qm19`); the 3D | 2D switch is remembered.
+- The 3D view loads on a normal match and falls back to the 2D map with a note when it cannot start (no match
+  on the site is without tracks today, so test it with the three.js file blocked); the 3D | 2D switch is remembered.
 - Video, score strip, timeline, map and 3D view stay in step when playing, seeking and stepping frames.
-- Checked at 375 px first, then desktop, as above.
+- `node --test tests/dashboard/*.test.mjs` passes.
+- Checked at 375 px first, then desktop, as above. Look at one match with name grades (for example `2026onwel_qm9`) and one
+  without (`2026onham_qm22`).
 - Old links still redirect (see the route table in `dashboard/README.md`).
 - The front door still works: `/` shows the landing page (3D replay as the main picture, or the flat field when 3D
   cannot start); an old link such as `/#/team/610` lands on `app.html#/team/610`; the app's name link returns to `/`.

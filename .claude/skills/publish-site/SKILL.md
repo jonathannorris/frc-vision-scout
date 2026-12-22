@@ -1,13 +1,14 @@
 ---
 name: publish-site
-description: Export the dashboard data and publish it, and deploy the site code, to the Cloudflare-hosted FRC scouting site, then verify the live site at phone width. Use when asked to "publish", "deploy the site", "sync the data", "push to the live site", or "update frc.jonathannorris.ca".
+description: Export the dashboard data and publish it, and deploy the site code, to the Cloudflare-hosted FRC scouting site, then verify the live site at phone width. Use when asked to "publish", "deploy the site", "sync the data", "push to the live site", or "update frcscout.app".
 ---
 
 # Publish the site
 
 Reference: `hosting/README.md` (deploy, sync, caching, rollback) and `dashboard/README.md` (export). Commands were
 checked against `hosting/sync.py`, `hosting/build.py`, `hosting/wrangler.jsonc` and
-`src/frc_vision_scout/dashboard_export.py`. Live site: https://frc.jonathannorris.ca
+`src/frc_vision_scout/dashboard_export.py`. Live site: https://frcscout.app (the main address since
+22 Dec 2026; frc.jonathannorris.ca redirects there)
 
 ## Safety rules
 
@@ -43,7 +44,8 @@ python3 hosting/sync.py --changed-only --verify   # small correction: only files
 ```
 
 Read the dry-run list before the real run: the number of match files should match what you exported. A full run
-reads about 1.5 GB and takes about 25 minutes.
+reads all the data (about 3.5 GB on 22 Dec 2026; it took about 25 minutes at 1.5 GB). After a normal update
+`--changed-only --verify` is enough.
 
 ## 3. Deploy site code (only after `dashboard/` changed)
 
@@ -66,11 +68,12 @@ Rollback: `wrangler rollback` (site code); the previous `index.json` is kept in 
 
    ```sh
    python3 -c "import sys; sys.path.insert(0, 'dashboard'); from server import CSP; print(CSP)"
-   curl -sI https://frc.jonathannorris.ca/ | grep -i -E "content-security-policy|x-content-type-options|referrer-policy|x-robots-tag"
-   curl -sI https://frc.jonathannorris.ca/data/index.json | grep -i -E "x-data-source|cross-origin-resource-policy"
+   curl -sI https://frcscout.app/ | grep -i -E "content-security-policy|x-content-type-options|referrer-policy|x-robots-tag"
+   curl -sI https://frcscout.app/data/index.json | grep -i -E "x-data-source|cross-origin-resource-policy"
    ```
 
-   The live policy must equal `CSP`, character for character.
+   The live policy must equal `CSP`, character for character. `curl -sI https://frc.jonathannorris.ca/` must answer 308
+   with `location: https://frcscout.app/`.
 2. At phone width first (375 px wide; the Browser pane's mobile preset): open `/` (the landing page: its 3D replay
    plays, the counts match the export) and an old-style link such as `/#/events` (it must land on the app's events
    page at `app.html#/events`); then the events page, the new or changed

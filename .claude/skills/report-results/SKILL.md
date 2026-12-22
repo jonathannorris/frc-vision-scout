@@ -5,7 +5,7 @@ description: Write up a pipeline run, a fix or an experiment for the FRC scoutin
 
 # Report results
 
-The docs are `docs/architecture.md`, `docs/pipeline.md` and `docs/identity.md`; the living run log is the `RUNS`
+The docs are `docs/architecture.md`, `docs/pipeline.md`, `docs/identity.md` and `docs/season-queue.md`; the living run log is the `RUNS`
 array in `docs/architecture/index.html` (the source of the public architecture explainer). Read the relevant page
 before writing, and match its tone.
 
@@ -23,9 +23,15 @@ before writing, and match its tone.
   training.
 - **Who checked what.** Truth labels, eye checks, photo approvals, camera-fit approvals and judge verdicts made by
   Claude agents are written as "judged by a Claude agent" (or similar). Never describe them as confirmed, approved
-  or checked by the owner or by a person. Only two things were person-checked: one alliance's autonomous line-up in
-  `2026oncmp2_qm75`, and 38 robots labelled on the site's Robot Label Check page; the pipeline does not use those
-  labels.
+  or checked by the owner or by a person. Only these are the owner's own: one alliance's autonomous line-up in
+  `2026oncmp2_qm75`; 38 labelled robots; answers on naming differences in review videos; and 60 blind detector cases
+  (22 Dec 2026). The pipeline does not use them.
+- **"Confirmed" names.** The certainty grade says confirmed by the software's evidence, never by a person. Say so.
+- **Which version made it.** Give the detector version, the naming mode and the export date of the matches. Most of the
+  site is older than the code: a result of today's code is not a statement about the site.
+- **Simulated matches** have exact truth but are not a forecast for real video. Say when a method was built on the same
+  matches it is scored on.
+- **Event names.** "Provincials" for the Ontario provincial championship; "championship" means Houston.
 - **Live or experiment.** Say plainly whether a change is in the live pipeline and on the site, behind a switch, or
   experiment only.
 - **Dates.** Put "as of <date>" on anything that will change (match counts, flags, timings).
@@ -46,10 +52,14 @@ quoted. No personal names beyond what `LICENSE` states.
    is live. Short paragraphs; a table where results are compared.
 3. Update the docs it affects:
    - a new run or experiment: add an entry to `RUNS` in `docs/architecture/index.html` (fields `when`, `tag`,
-     `title`, `text`, `chips`), and update "Where things stand" in `docs/architecture.md`;
+     `title`, `text`, `chips`), update the page's fixed sections that it changes
+     (`FACTS`, `MODELS`, `STATUS`, `GAPS`, the stage cards and diagrams), and "Where things stand" in `docs/architecture.md`.
+     The page is public: no host names, addresses, personal names or site address, and no file paths;
    - identity work: `docs/identity.md` (keep its "live against experiment" table true);
    - a changed command, switch or output: `docs/pipeline.md`;
-   - a changed headline number in the README's "Status and limits": `README.md`.
+   - a changed headline number, or an event added or run again: "Status and limits" in `README.md` (its table says which
+     version made which events), and the counts in `dashboard/README.md`;
+   - a changed command or default: also the skill in `.claude/skills/` that uses it.
    Keep relative links working.
 4. If the architecture explainer is republished from `docs/architecture/index.html`, do that after the file is
    updated, so the Markdown and the page agree.
