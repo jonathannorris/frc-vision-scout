@@ -148,8 +148,8 @@ Most of the gain is at the provincials (-45% unseen); at five district matches i
 false boxes on single frames (59 against 27 on 372 frames), which did not turn into tracks. The owner marked 60 blind
 cases, with all 8 check cases right: none of version 4's 8 boxes used by the tracker was "no robot", and over 12 place and name cases version 4 was
 right 5 times, version 3 three times and 4 were undecided. Name confidence at the time: confirmed 2,093 against 1,969 s,
-unknown 4,470 against 4,178 s. Matches made before 22 December, and the first runs of
-Niagara and Cabarrus, use version 3 (`robot_pose_v3.pt`).
+unknown 4,470 against 4,178 s. Which version made the matches on the site
+is in the [README](../README.md#status-and-limits); version 3 is kept as `robot_pose_v3.pt`.
 
 Version 3 (installed 2026-12-04) is YOLO11s-pose from the COCO weights, two
 classes (red robot, blue robot) and one keypoint at the bumper-ring centre, trained 30 epochs on the Mac
@@ -882,6 +882,8 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   byte as before; `all` = the summed scoring alone. About 16% more model time than `own`. `auto_read_scores.csv` gains the
   column `by_splits`, `window_scores.npz` and `end_scores.npz` the array `scores_splits`
   ([identity.md](identity.md#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-the-default)).
+- Pieces of the matcher (`FRC_MATCHER_RISKY_CUT`, on with combined naming, `0` = off) and pictures as a soft cost in the
+  joins (`FRC_IDENTITY_PICTURE_COST`, 3 by default, `0` = off), since 22 Dec 2026: see [identity.md](identity.md).
 - Speed: `FRC_IDENTITY_FAST=1` shares each image's encoder states among the six candidates (same reads up to FP16
   rounding; ten McMaster matches 873 s to 647 s). The batch runner turns it on by default. `FRC_IDENTITY_CASCADE`
   is faster still but loses reads exactly where robots are hard to read and is not recommended.
@@ -1137,7 +1139,7 @@ that fell back to the reader is graded on bumper reads alone.
 | `FRC_IDENTITY_CERTAINTY_VARIANT` | `segment` | `forward` is the experiment's other variant |
 
 The exact output from before 19 Dec 2026 is `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0 FRC_IDENTITY_DOUBT=0
-FRC_IDENTITY_SPLITS=own`.
+FRC_IDENTITY_SPLITS=own`. (The two settings of experiment 99 only act in combined naming.)
 
 Rules 2 need no new run of the tracker or the reader: they read `auto_read_scores.csv` and the end views' stored
 scores, so exporting a match again is enough.

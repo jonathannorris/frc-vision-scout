@@ -3,14 +3,19 @@
 Update the docs in the same piece of work as the change, not later. History goes into the `RUNS` list of
 [`architecture/index.html`](architecture/index.html) and is not rewritten; everywhere else, replace what is out of date.
 
-## Today's counts
+## The counts are written by a script
 
 ```sh
-python3 hosting/site_counts.py      # about 10 seconds, read only
+python3 hosting/site_counts.py            # print them: about 10 seconds, read only
+python3 hosting/site_counts.py --write    # also put them into the docs: about 80 seconds
 ```
 
-It prints matches, teams, events, matches with name grades and their shares, flagged, absent, files and size, and a table
-per event. It counts the exported data on the Mac, so run it after the sync. Write "as of <date>" beside every count.
+`--write` fills three marked parts: the table and list in the README ("Status and limits"), and the facts line and four "Where
+things stand" entries of the architecture page. Do not edit between the markers, and do not type a count of the site
+anywhere else: point to the README's table. It counts the exported data on the Mac, so run it when that data is live.
+
+Which detector and bumper scoring made an event cannot be counted. That is one row per event in
+[`site_versions.json`](site_versions.json), changed by hand; the script stops when an event has no row.
 
 ## Where each fact lives
 
@@ -18,9 +23,8 @@ per event. It counts the exported data on the Mac, so run it after the sync. Wri
 |---|---|---|
 | What was done, tested and decided, by date | `RUNS` in `architecture/index.html` | nowhere |
 | Commands, settings, defaults, output files | [pipeline.md](pipeline.md) | skills `process-match`, `add-event` |
-| How robots are named, and which events have which naming | [identity.md](identity.md) | README table, page `STATUS` |
-| Which version made which events | README, "Status and limits" | page `STATUS`; architecture.md, "Where things stand" |
-| Counts of the site | the command above | README; page `FACTS`, `STATUS`, `GAPS`; architecture.md; dashboard/README.md; hosting/README.md (size) |
+| How robots are named | [identity.md](identity.md) | nowhere |
+| Which version made which events, and every count of the site | `site_versions.json` and the exported data | README and architecture page, by the script |
 | How well each stage measures | table in [architecture.md](architecture.md) | page `MODELS`; README, "Honest limits" |
 | Background queue, new venues | [season-queue.md](season-queue.md) | skills `add-event`, `process-match` |
 | The website's pages and data files | [dashboard/README.md](../dashboard/README.md) | skill `dashboard-dev` |
@@ -33,26 +37,21 @@ per event. It counts the exported data on the Mac, so run it after the sync. Wri
 | **A default** | pipeline.md, with the setting that brings the old behaviour back; the switch table in `process-match`; identity.md if it is about names; a `RUNS` entry |
 | **A model** | pipeline.md ("Detector", or identity.md for the reader and matcher); page: `MODELS`, the pipeline diagram ("YOLO pose, v4") and the stage cards; the table in architecture.md; README, "How it works". Say what the site's matches were made with: they stay old until they are run again |
 | **A screen layout** | pipeline.md, "The broadcast frame"; the layout table in architecture.md; `add-event`; the page's score-bar card |
-| **An event published or run again** | the homepage: run `python3 dashboard/landing_bake.py`, commit, and have the site code deployed (after a new run of `2026onnob_sf7m1` run `dashboard/landing_clip.py` first); the counts; the README's version table; identity.md, "What the live pipeline does today" and its summary table; page `FACTS`, `STATUS`, `GAPS`; architecture.md, "Where things stand"; which matches have grades in dashboard/README.md; a `RUNS` entry |
+| **An event published or run again** | the five steps below |
 | **The site's look** | the note under the README's pictures (or new pictures); dashboard/README.md |
 | **The site address** | hosting/README.md, README, architecture.md, dashboard/README.md, `publish-site`. Find the rest with `git grep -n frcscout.app`. The public architecture page names no address |
 | **Something the owner marked or judged** | "Who checked what" in identity.md, the README's last paragraph of limits, `report-results` |
 
-### Sentences that the next events will make untrue
+### An event
 
-Change them when the event is on the site, not before.
-
-```sh
-git grep -nE 'two-way bumper|or the newest|old scoring of|old way until|"not yet"|none on the site yet|None has been|No match on (it|the site)|use version 3 \(|made with version 3 or' -- README.md docs dashboard/README.md
-```
-
-| When this is published | Say, once true |
-|---|---|
-| The first event with the two-way bumper scoring | "<event> is the first event on the site with the two-way bumper scoring; the others were read the old way." |
-| The first event with detector version 4 | "<events> were made with detector version 4; the rest with version 3 or, in the Houston layout, its own weights." |
-| Any event run again | Its new row in the README table, new shares and new unseen time wherever they are quoted, with the date. The old figures stay in `RUNS` |
-
-An event with Houston's layout uses the Houston weights, so publishing one says nothing about version 4.
+1. Change or add its row in `site_versions.json`.
+2. `python3 hosting/site_counts.py --write`, and read what it changed with `git diff`.
+3. Add a `RUNS` entry in `architecture/index.html` and set `META.updated`.
+4. The homepage: `python3 dashboard/landing_bake.py`, commit, and have the site code deployed (after a new run of
+   `2026onnob_sf7m1` run `dashboard/landing_clip.py` first).
+5. Look for limits the new run has lifted: `git grep -n <event name> -- README.md docs dashboard/README.md`, leaving `RUNS` alone.
+   Known ones: the missing shift readings at Cabarrus (page `GAPS`, architecture.md "Fuel"), 447 low-camera matches in
+   Houston, passes and dead time for 727 matches.
 
 ## The public pages
 
@@ -68,7 +67,7 @@ file paths or personal names, and an agent's check is never called a person's.
 
 ## Before you commit
 
-- Every number comes from its source or the command above, never from memory.
-- `git grep -n` the old number or name: a fact usually stands in three or four places.
+- Every number comes from its source or the script, never from memory.
+- `git grep -n` the old number or name: apart from the counts, a fact can still stand in several places.
 - Links resolve; the architecture page's script parses; look at it at 375 px and at desktop width, light and dark.
 - "Provincials" is the Ontario event, "championship" is Houston.

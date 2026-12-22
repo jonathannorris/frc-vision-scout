@@ -4,10 +4,12 @@
 // estimated, launch bursts, each detected launch (when, from which robot or human player, hub / pass / unknown, fitted
 // landing point), the broadcast score bar (clock, phase, shifts, scores, fuel counters, which hub counts) and the
 // per-robot running fuel estimate; where the export has it, how sure the software is of each robot's name, per frame
-// (name states, see nameAt; display only, the simulation never reads them).
+// (name states, see nameAt; display only, the simulation never reads them); where the export has it, which way each
+// robot points, about five times a second (docs/headings.md, see measureHeading).
 // From the per-frame flag: NOT SEEN, a run of estimated frames longer than one second (markNotSeen). The robot is then
 // held at its last seen position and heading; its coasted estimate is dropped.
-// INFERRED here: heading (direction of travel, smoothed, held when slow; turned toward the target while launching);
+// INFERRED here: heading where it is not measured (direction of travel, smoothed, held when slow; turned toward the
+// target while launching), and which side is the front where only the angle is measured;
 // robot type (tall / low, from the team's measured trench passes over all its matches, see build_data.py); a launch
 // the software classed as a hub shot is drawn as a pass when the robot was outside its own ALLIANCE ZONE (G407).
 // SIMULATED here: fuel on the floor, pick-ups, how much each robot carries, the outpost stock, fuel leaving the hubs,
@@ -185,6 +187,10 @@ export function decode(m, geo) {
   D.hasNames = SLOTS.some((s) => !D.absent[s] && !!D.tracks[s].name);
   // hasViews: the export says where a robot was seen only in an alliance camera (the card then has a third wording)
   D.hasViews = SLOTS.some((s) => !D.absent[s] && !!D.tracks[s].view);
+  // hasHeadings: the export has a measured heading for a robot that is shown
+  const HE = Object.fromEntries(SLOTS.map((s) => [s, D.absent[s] ? null : headingEntries(m.headings, s, fps)]));
+  for (const s of SLOTS) D.tracks[s].he = HE[s];
+  D.hasHeadings = SLOTS.some((s) => !!HE[s]);
   D.shoot = {};
   D.shootRuns = {};
   for (const s of SLOTS) {
@@ -474,6 +480,7 @@ function groupVolleys(D, unseen, fps) {
 // see markNotSeen; the position is then the last seen one), nsS: seconds since the last seen frame (0 when seen);
 // view: seen only in an alliance camera at this frame (a seen frame, never est); sol, gho, vis: how it is drawn (see
 // markShown)
+// hm: the heading is measured at this frame, 1 with its front, 2 the angle only (front guessed), 0 all guessed
 // tur: the turrets' directions in the field frame (null: no turret)
 export function poseAt(D, s, t) {
   const T = D.tracks[s];
@@ -489,8 +496,102 @@ export function poseAt(D, s, t) {
     est: T.est[i0] === 1, sp: T.sp[s0] + (T.sp[s1] - T.sp[s0]) * (si - s0), i: i0,
     ns: T.ns[i0] === 1, nsS: T.nsS[i0],
     sol: T.sol[i0] + (T.sol[i1] - T.sol[i0]) * u, gho: T.gho[i0] + (T.gho[i1] - T.gho[i0]) * u, vis: T.vis[i0] + (T.vis[i1] - T.vis[i0]) * u, view: !!T.view && T.view[i0] === 1,
+    hm: T.hm ? T.hm[i0] : 0,
     tur: T.tur ? T.tur.map((a) => a[i0] + wrap(a[i1] - a[i0]) * u) : null,
   };
+}
+
+// ---------------------------------------------------------------------------------------------- heading (measured)
+// The measured headings of one robot (frames.json headings, docs/headings.md): entry k is video frame f0 + k * step; deg
+// 0 = along +x, 90 = along +y; sure: f angle and front, a angle only (the front may be 90, 180 or 270 off), u a guess, - none.
+// -> { f0, step, a: radians, use: 2 front sure, 1 angle sure, 0 not used } or null. A guess counts only as a short gap
+// (up to HEAD_GUESS_S) between two sure entries with nothing missing in it: its angle is then drawn, its front never believed
+export const HEAD_GUESS_S = 1;
+export function headingEntries(H, s, fps) {
+  const r = H && H.robots && H.robots[s];
+  if (!r || !Array.isArray(r.deg) || typeof r.sure !== "string" || !Number.isFinite(H.f0) || !(H.step > 0)) return null;
+  const n = Math.min(r.deg.length, r.sure.length), a = new Float64Array(n), use = new Uint8Array(n), ok = (k) => Number.isFinite(r.deg[k]);
+  let any = false;
+  for (let k = 0; k < n; k++) {
+    if (!ok(k)) continue;
+    a[k] = (r.deg[k] * Math.PI) / 180;
+    use[k] = r.sure[k] === "f" ? 2 : r.sure[k] === "a" ? 1 : 0;
+    if (use[k]) any = true;
+  }
+  if (!any) return null;
+  for (let k = 0, last = -1; k < n; k++) {
+    if (!ok(k)) last = -1;
+    else if (use[k]) { if (last >= 0 && k - last > 1 && (k - last - 1) * H.step <= HEAD_GUESS_S * fps) use.fill(1, last + 1, k); last = k; }
+  }
+  return { f0: H.f0, step: H.step, a, use };
+}
+// How many quarter turns to add to each entry. The front given with an angle is kept, also where it is not settled ("a"):
+// checked by eye against the video it is the intake side far more often than a side picked from how the robot drives.
+// Only a short flip is taken out: the angle jumps a quarter or more between two neighbouring entries and soon jumps
+// back, which no robot does. A flip costs HEAD_FLIP at each end, drawing over it 0.3 an entry, so up to about 5 s goes
+const HEAD_FLIP = 4, HEAD_OFF = 0.3, HEAD_JUMP = Math.PI / 3;
+function headingQuarters(E) {
+  const K = E.a.length, Q = Math.PI / 2, from = [], ks = [], quarter = new Uint8Array(K);
+  let cost = null;
+  for (let k = 0; k < K; k++) {
+    if (!E.use[k]) continue;
+    const c = [0, 1, 2, 3].map((q) => (q ? (E.use[k] === 2 ? 1e9 : HEAD_OFF) : 0));
+    if (!cost) { cost = c; from.push(null); ks.push(k); continue; }
+    const p = ks[ks.length - 1], gap = k - p > 1, turn = E.a[k] - E.a[p], next = [0, 0, 0, 0], back = [0, 0, 0, 0];
+    for (let q = 0; q < 4; q++) {
+      let best = Infinity;
+      for (let o = 0; o < 4; o++) {
+        const v = cost[o] + (!gap && Math.abs(wrap(turn + (q - o) * Q)) > HEAD_JUMP ? HEAD_FLIP : 0) + (!gap && q !== o && Math.abs(wrap(turn)) <= HEAD_JUMP ? 1e6 : 0);
+        if (v < best) { best = v; back[q] = o; }
+      }
+      next[q] = best + c[q];
+    }
+    cost = next; from.push(back); ks.push(k);
+  }
+  let q = cost.indexOf(Math.min(...cost));
+  for (let j = ks.length - 1; j >= 0; j--) { quarter[ks[j]] = q; if (from[j]) q = from[j][q]; }
+  return quarter;
+}
+// Puts the measured headings into head (per frame, unwrapped, the guess): between two neighbouring entries the short way
+// round, lightly smoothed. Where nothing is measured the guess stays; it is only turned to meet the measured angle, over
+// HEAD_EASE_S at each edge. Returns per frame 1 angle and front measured, 2 the angle only, 0 guessed
+export const HEAD_EASE_S = 0.5;
+function measureHeading(T, head, f0, fps) {
+  const E = T.he, n = T.n, off = E.f0 - f0, quarter = headingQuarters(E), hm = new Uint8Array(n), H = 3;
+  const runs = [];                                                   // [first frame, last frame] of unbroken entries
+  const val = new Float64Array(n);
+  for (let k = 0; k < E.a.length; k++) {
+    if (!E.use[k]) continue;
+    let a = E.a[k] + (quarter[k] * Math.PI) / 2, first = Math.max(0, Math.ceil(off + k * E.step)), last = -1;
+    while (true) {
+      const i = off + k * E.step, more = k + 1 < E.a.length && E.use[k + 1] > 0;
+      const b = more ? a + wrap(E.a[k + 1] + (quarter[k + 1] * Math.PI) / 2 - a) : a;
+      for (let j = Math.max(0, Math.ceil(i)); j < n && (more ? j < i + E.step : j <= i); j++) {
+        const u = (j - i) / E.step;
+        val[j] = a + (b - a) * u; hm[j] = E.use[u < 0.5 ? k : k + 1] === 2 ? 1 : 2; last = j;
+      }
+      if (!more) break;
+      a = b; k++;
+    }
+    if (last >= first) runs.push([first, last]);
+  }
+  const smooth = (u) => u * u * (3 - 2 * u), F = Math.round(HEAD_EASE_S * fps), corr = new Float64Array(n);
+  for (const [a, b] of runs) for (let i = a; i <= b; i++) {
+    const h = Math.min(H, i - a, b - i);                             // symmetric, so the ends stay where they are measured
+    let m = 0;
+    for (let j = i - h; j <= i + h; j++) m += val[j];
+    corr[i] = m / (2 * h + 1) - head[i];
+  }
+  for (let r = 0; r <= runs.length; r++) {                           // the gaps: before the first run, between runs, after the last
+    const p = r ? runs[r - 1][1] : -1, q = r < runs.length ? runs[r][0] : n;
+    const L = p >= 0 ? wrap(corr[p]) : 0, R = q < n ? wrap(corr[q]) : 0, both = p >= 0 && q < n && q - p <= 2 * F;
+    for (let i = p + 1; i < q; i++) {
+      corr[i] = both ? L + wrap(R - L) * smooth((i - p) / (q - p))
+        : (p >= 0 && i - p < F ? L * smooth(1 - (i - p) / F) : 0) + (q < n && q - i < F ? R * smooth(1 - (q - i) / F) : 0);
+    }
+  }
+  for (let i = 0; i < n; i++) head[i] = i ? head[i - 1] + wrap(head[i] + corr[i] - head[i - 1]) : head[i] + corr[i];
+  return hm;
 }
 
 // ---------------------------------------------------------------------------------------------- heading (inferred)
@@ -498,7 +599,8 @@ const targetPoint = (D, L) => [L.tx, L.ty];
 
 // Which way each robot faces, and each turret points. extra: further launches the simulation adds ([{ src, lf, tx, ty }]:
 // counted fuel with no detected launch), aimed like the detected ones. A robot with a fixed shooter turns the side it
-// fires from to its target around a launch; one with a turret keeps the heading of its driving, its turret turns
+// fires from to its target around a launch; one with a turret keeps the heading of its driving, its turret turns. A
+// measured heading replaces all of this (measureHeading)
 export function computeHeadings(D, extra = []) {
   const fps = D.fps, f0 = D.f0, K = 4, SMOOTH = 7;
   for (const s of SLOTS) {
@@ -558,10 +660,11 @@ export function computeHeadings(D, extra = []) {
       const a = Math.max(0, i - SMOOTH), b = Math.min(n - 1, i + SMOOTH);
       head[i] = (c[b + 1] - c[a]) / (b - a + 1);
     }
+    T.hm = T.he ? measureHeading(T, head, f0, fps) : null;
     T.head = head;
     T.tur = shooter.turret ? shooter.lanes.map((y) => turretTrack(D, T, y, al, mine, at)) : null;
     // not seen: heading and turrets stay as they were last seen
-    for (let i = 0; i < n; i++) if (T.ns[i]) { const h = T.hold[i]; head[i] = head[h]; if (T.tur) for (const a of T.tur) a[i] = a[h]; }
+    for (let i = 0; i < n; i++) if (T.ns[i]) { const h = T.hold[i]; head[i] = head[h]; if (T.hm) T.hm[i] = 0; if (T.tur) for (const a of T.tur) a[i] = a[h]; }
   }
 }
 // One turret's direction (field frame, radians, unwrapped) at every frame: at the own hub, or around a launch at that
@@ -784,12 +887,13 @@ export function simulate(D) {
   // to it in the half second before (from its last launch, if that is nearer) and back to its way after, the short way
   const faceFor = (src, f, p) => {
     const T = D.tracks[src], S = D.robots[src].shooter, i = f - f0, H = Math.round(fps / 2);
-    if (S.turret || i < 0 || i >= n || T.ns[i]) return;
+    const free = (k) => !T.ns[k] && !(T.hm && T.hm[k]);              // a measured heading is never turned
+    if (S.turret || i < 0 || i >= n || !free(i)) return;
     let last = f - 1;
     while (f - last < H && !busy[src].some((B) => B[last - f0])) last--;
     let a = i, b = i;
-    while (a > 0 && !T.ns[a - 1] && i - a < Math.max(4, Math.min(H, f - last))) a--;
-    while (b < n - 1 && !T.ns[b + 1] && b - i < H) b++;
+    while (a > 0 && free(a - 1) && i - a < Math.max(4, Math.min(H, f - last))) a--;
+    while (b < n - 1 && free(b + 1) && b - i < H) b++;
     const ha = T.head[a], hb = T.head[b], to = Math.atan2(p[1] - T.y[i], p[0] - T.x[i]) + (S.back180 ? Math.PI : 0), ease = (u) => u * u * (3 - 2 * u);
     for (let k = a; k <= i; k++) T.head[k] = ha + wrap(to - ha) * (i > a ? ease((k - a) / (i - a)) : 1);
     for (let k = i + 1; k <= b; k++) T.head[k] = to + wrap(hb - to) * ease((k - i) / (b - i));
@@ -1036,8 +1140,9 @@ export function simulate(D) {
         // not seen at either end of the step: no box (its position is not known, and the jump when it is seen again
         // must not sweep a box across the carpet)
         if (T.ns[i] || T.ns[i + 1]) return;
+        // the heading turns the short way (faceFor can leave whole turns between two frames)
         // fresh: the first step after it was not seen (its box appears, perhaps on top of resting balls)
-        rob.push({ slot: k, x0: T.x[i], y0: T.y[i], h0: T.head[i], x1: T.x[i + 1], y1: T.y[i + 1], h1: T.head[i + 1], zTop: spec[s].height,
+        rob.push({ slot: k, x0: T.x[i], y0: T.y[i], h0: T.head[i], x1: T.x[i + 1], y1: T.y[i + 1], h1: T.head[i] + wrap(T.head[i + 1] - T.head[i]), zTop: spec[s].height,
           fresh: i > 0 && T.ns[i - 1] === 1 });
       });
       const moved = floor.step(f, rob);

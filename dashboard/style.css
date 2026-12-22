@@ -6,6 +6,7 @@
   --shoot: #ffe100; --est: #f0c674;
   --good: #3fae6a; --ok: #6aa7c8; --warn: #d9a13b; --serious: #d9653b;
   --radius: 8px;
+  --narrow: "Avenir Next Condensed", "Roboto Condensed", Bahnschrift, sans-serif-condensed, "Arial Narrow", system-ui, sans-serif;
   --al-red: #e12828; --al-blue: #1969e1; /* alliance colours (as in the match tables and score box) */
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
@@ -27,7 +28,7 @@ code { font: 12px ui-monospace, Menlo, monospace; background: var(--surface-2); 
   background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 /* the same mark and lettering as the landing page (landing.css, .brand) */
 .brand { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; letter-spacing: 0.01em; 
-  font: 700 19px/1 "Avenir Next Condensed", "Roboto Condensed", Bahnschrift, sans-serif-condensed, "Arial Narrow", system-ui, sans-serif; font-stretch: condensed; }
+  font: 700 19px/1 var(--narrow); font-stretch: condensed; }
 .brand img { display: block; width: 28px; height: 28px; }
 .tabs { display: flex; gap: 2px; background: var(--bg); border-radius: 8px; padding: 2px; }
 .tabs a { color: var(--text-2); text-decoration: none; padding: 5px 12px; border-radius: 6px; }
@@ -576,13 +577,6 @@ table.rank .idmark { vertical-align: 1px; margin: 0 2px 0 0; }
 .subtabs .st.off { color: var(--text-3); cursor: not-allowed; }
 
 /* Events home */
-.ev-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 8px; }
-.ev-list .ev-card { gap: 4px; padding: 10px 14px; }
-.ev-name { font-weight: 650; font-size: 15px; }
-.ev-stats { display: flex; flex-wrap: wrap; gap: 2px 14px; }
-.ev-bar { display: block; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; margin-top: 2px; }
-.ev-bar i { display: block; height: 100%; background: var(--ok); }
-.head-tiles { margin: 6px 0 4px; }
 details.more { margin: 22px 0 8px; }
 details.more > summary { cursor: pointer; margin-left: 16px; }
 details.more > summary h2 { display: inline; margin: 0; }
@@ -723,7 +717,6 @@ a.pn:hover { border-color: var(--text-3); }
   .subtabs { margin: 6px -16px 10px; padding: 0 8px; }
   .subtabs .st { flex: 1; text-align: center; padding: 10px 8px; }
   #matchHead .subtabs { margin-bottom: 8px; }
-  .ev-list { grid-template-columns: minmax(0, 1fr); }
   .team-list { grid-template-columns: minmax(0, 1fr); max-height: 20rem; }
   /* Playback: the video goes edge to edge, and so does the score strip under it (8 px inside the screen edges) */
   .live-strip { margin-top: 0; padding: 4px 8px; }
@@ -929,5 +922,45 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
   .lib-ref summary { padding: 8px 0; }
 }
 
-/* the full name shows in the header at phone width; only a very narrow screen drops the middle word */
+/* the full name, the two tabs and "?" share the first row of the header on a phone (44 px targets with touch); only a very
+   narrow screen drops the middle word */
+@media (max-width: 420px) {
+  .topbar { gap: 6px; }
+  .brand { font-size: 17px; gap: 6px; }
+  .brand img { width: 24px; height: 24px; }
+  .tabs a { padding-left: 8px; padding-right: 8px; }
+}
 @media (max-width: 349px) { .brand-x { display: none; } }
+
+/* ---------------------------------------------------------------- the Events page (js/events.js): an index in columns */
+#view-events { max-width: 1240px; margin: 0 auto; }
+#view-events h1 { font: 600 32px/1.1 var(--narrow); font-stretch: condensed; }
+.evs-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; margin: 2px 0 18px; }
+.evs-top p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+#evsList { columns: 340px 3; column-gap: 40px; }
+#evsList details { margin: 0 0 22px; }
+#evsList summary { display: flex; justify-content: space-between; align-items: baseline; padding: 0 0 4px; border-bottom: 1px solid var(--border); break-inside: avoid; break-after: avoid; font-size: 12px; color: var(--text-2); list-style: none; cursor: pointer; }
+#evsList summary::-webkit-details-marker { display: none; }
+#evsList h2 { margin: 0; font: 600 19px/1.3 var(--narrow); font-stretch: condensed; color: var(--text); }
+#evsList details[open] .c, #evsList details:not([open]) .m { display: none; }
+#evsList details:not([open]) { margin-bottom: 0; }
+#evsList ul { margin: 0; padding: 0; list-style: none; }
+#evsList li { break-inside: avoid; }
+#evsList a { display: grid; grid-template-columns: minmax(0, 1fr) 92px 46px 25px; align-items: center; gap: 12px; min-height: 30px; color: var(--text-2); font-size: 13px; text-decoration: none; }
+#evsList b { font-size: 14.5px; line-height: 1.2; font-weight: 500; color: var(--text); padding: 2px 0; }
+#evsList a:hover b { text-decoration: underline; text-underline-offset: 3px; }
+#evsList a:hover { background: var(--surface); box-shadow: -8px 0 0 var(--surface), 8px 0 0 var(--surface); }
+#evsList svg { display: block; width: 100%; height: 20px; }
+#evsList path { fill: #8a8f98; opacity: 0.6; }
+#evsList .red { fill: #f0595a; } #evsList .blue { fill: #5b9dff; } #evsList .po { opacity: 1; }
+#evsList .none { fill: #4a4f59; opacity: 1; }
+#evsList .mid, #evsList .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#evsList .n { text-align: right; }
+@media (max-width: 700px) { #evsList a { grid-template-columns: minmax(0, 1fr) 66px 44px 24px; gap: 8px; } #evsList b { font-size: 14px; } }
+@media (min-width: 960px) { #view-events h1 { font-size: 40px; } }
+@media (pointer: coarse) { #evsList a { min-height: 40px; } #evsList summary { min-height: 44px; align-items: center; padding: 0; } }
+
+/* the season's other figures as text (js/seasonnumbers.js) */
+.sn-small { margin: 16px 0 0; padding: 14px 0 0; list-style: none; border-top: 1px solid var(--border); display: grid; gap: 8px 40px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+@media (min-width: 700px) { .sn-small { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 960px) { .sn-small { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

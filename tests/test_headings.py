@@ -1,0 +1,134 @@
+"""Robot headings (headings.py): geometry, smoothing, linking, the option and the export key. No torch, no video."""
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from frc_vision_scout import headings as H
+
+
+def test_off_by_default(monkeypatch):
+    monkeypatch.delenv(H.ENV, raising=False)
+    assert not H.enabled()
+    assert H.run_extra("no_such_match") is False
+    monkeypatch.setenv(H.ENV, "1")
+    assert H.enabled()
+    monkeypatch.setenv(H.ENV, "maybe")
+    with pytest.raises(ValueError):
+        H.enabled()
+
+
+def test_missing_weights_are_an_error(monkeypatch, tmp_path):
+    monkeypatch.setenv(H.ENV, "1")
+    monkeypatch.setenv("FRC_HEADINGS_WEIGHTS", str(tmp_path / "none.pt"))
+    with pytest.raises(FileNotFoundError):
+        H.run_extra("any")
+
+
+def test_camera_round_trip():
+    C = H.Cam(dict(rvec=[0, 2.38, -2.03], tvec=[8.5, 1.24, 25.9], fx=2022, fy=2035, cx=934, cy=143, k=[.0995, 1.19, .163]))
+    xy = np.array([[3.0, 2.0], [8.0, 4.0], [14.0, 7.0]])
+    uv = C.project(np.c_[xy, np.full(3, H.Z_POINT)])
+    assert np.abs(C.to_plane(uv, H.Z_POINT) - xy).max() < 1e-3
+
+
+def profile(rel, width=4.0):
+    d = H.wrap180(np.arange(H.NB) * 3.0 - rel)
+    p = np.exp(-.5 * (d / width) ** 2)
+    return p / p.sum()
+
+
+def track_of(true, az, step=6, miss=()):
+    n = len(true)
+    E = np.zeros((n, H.NB))
+    see = [i for i in range(n) if i not in miss]
+    E[see] = H._evidence(np.array([profile(true[i] - az[i]) for i in see]), np.array([az[i] for i in see]), step)
+    return H.summary(H.smooth(E, step / 30))
+
+
+def test_follows_a_turning_robot_and_its_front():
+    t = np.arange(60) / 5.0
+    true, az = 30 + 70 * t, 200 + 3 * t           # turning 70 deg/s, several times round
+    a, sure, q, fp = track_of(true, az, miss=(20, 21, 40))
+    assert np.abs(H.wrap180(a + 90 * q - true)).max() < 4
+    assert sure[[i for i in range(60) if i not in (20, 21, 40)]].min() >= H.ANGLE_SURE
+    assert fp.min() > .95
+
+
+def test_angle_just_below_a_quarter_turn():
+    """89.6 deg must not come out as 0 deg of the wrong quarter"""
+    for true in (89.6, 0.4, 179.7, 359.8):
+        a, _, q, _ = track_of(np.full(10, true), np.zeros(10))
+        assert np.abs(H.wrap180(a + 90 * q - true)).max() < 2
+        assert ((a >= 0) & (a < 90)).all()
+
+
+def test_wrong_front_in_one_look_does_not_flip_the_track():
+    true = np.full(30, 40.0)
+    E = H._evidence(np.array([profile(130 if i == 12 else 40) for i in range(30)]), np.zeros(30), 6)
+    a, _, q, _ = H.summary(H.smooth(E, .2))
+    assert (q == 0).all() and np.abs(a - 40).max() < 3
+
+
+def test_link_needs_the_same_colour_and_a_clear_nearest():
+    tr = pd.DataFrame([(6, "R1", "red", 3.0, 3.0), (6, "R2", "red", 3.4, 3.0), (6, "R3", "red", 9.0, 3.0),
+                       (6, "B1", "blue", 9.1, 3.0)], columns=["frame", "slot", "alliance", "x_m", "y_m"])
+    xy = np.array([[9.2, 3.1], [3.2, 3.0], [9.2, 3.1], [3.0, 7.0]])
+    s = H.link(np.full(4, 6), np.array([0, 0, 1, 0]), np.zeros(4, int), xy, tr)
+    assert s.tolist() == [2, -1, 3, -1]           # R3; between R1 and R2: nobody's; B1; nobody there
+
+
+def test_export_key(tmp_path):
+    assert H.export_fields(H.SLOTS, tmp_path) is None
+    D = pd.DataFrame([(120, "R1", 10.2, 1, "f", 2, 1, .99), (126, "R1", 89.8, 1, "fr", 3, 0, .6),
+                      (138, "R1", 5.0, 0, "f", 0, 0, .4)],
+                     columns=["frame", "slot", "angle", "sure", "cams", "quarter", "front_sure", "front_p"])
+    D.to_csv(tmp_path / H.CSV_FILE, index=False)
+    (tmp_path / H.REPORT_FILE).write_text(json.dumps({"first_frame": 120, "step": 6}))
+    h = H.export_fields(H.SLOTS, tmp_path)
+    assert h == {"f0": 120, "step": 6, "robots": {"R1": {"deg": [190, 0, None, 5], "sure": "fa-u"}}}
+
+
+def test_trim_leaves_the_key_alone():
+    from frc_vision_scout.match_window import slice_track
+
+    assert "headings" not in slice_track({"x": [1, 2, 3], "status": "ddd"}, 1, 2)
+
+
+def test_stored_pictures_come_back(tmp_path):
+    cv2 = pytest.importorskip("cv2")
+    import pickle
+
+    T = pd.DataFrame(dict(frame=[3, 6, 9, 12], cam=0))
+    X = np.random.default_rng(0).integers(0, 255, (4, H.TILE_H, H.TILE_W, 3), np.uint8)
+    jpg = [cv2.imencode(".jpg", x)[1].tobytes() for x in X]
+    with open(tmp_path / f"m{H.CROPS_SUFFIX}", "wb") as f:
+        pickle.dump({"format": 1, "info": {"step": 3}, "table": {c: T[c].to_numpy() for c in T}, "jpg": jpg}, f)
+    t, x, info = H.load_crops("m", tmp_path, 6)
+    assert t.frame.tolist() == [6, 12] and x.shape == (2, H.TILE_H, H.TILE_W, 3) and info["step"] == 6
+    with pytest.raises(ValueError):
+        H.load_crops("m", tmp_path, 4)
+
+
+def test_the_grid_meets_the_view_pass(tmp_path, monkeypatch):
+    """a view pass that starts at frame 100 has detections on 100, 103, ..: never on a frame divisible by 6 only"""
+    from frc_vision_scout import config as cfg
+    from frc_vision_scout import views as V
+
+    monkeypatch.setattr(cfg, "OUT_DIR", tmp_path)
+    d = tmp_path / "m"
+    d.mkdir()
+    (d / "overlay_summary.json").write_text(json.dumps({"events": {
+        "match_start": 400, "auto_end": 900, "teleop_start": 990, "match_end": 1000}}))
+    cal = dict(rvec=[0, 2.38, -2.03], tvec=[8.5, 1.24, 25.9], fx=2022, fy=2035, cx=934, cy=143, k=[.0995, 1.19, .163])
+    (d / "calibration.json").write_text(json.dumps({"camera": cal}))
+    pd.DataFrame(dict(frame=range(380, 1010), x0=900., y0=200., x1=1000., y1=270., alliance="red", conf=.9, bx=950.,
+                      by=250.)).to_csv(d / "detections.csv", index=False)
+    T, info = H.boxes("m", 6, views=False)
+    lo = V.window(400, 1000)[0]
+    assert info["phase"] == lo % V.VIEW_STEP == 1
+    assert T.frame.min() >= 400 and T.frame.max() < 1000 and len(T) == 100
+    assert ((T.frame - lo) % V.VIEW_STEP == 0).all()
+    with pytest.raises(ValueError):
+        H.boxes("m", 5)

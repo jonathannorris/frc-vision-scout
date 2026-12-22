@@ -13,9 +13,11 @@ and replaces what sits between the `<!--bake:NAME-->` and `<!--/bake:NAME-->` ma
   rows      the five lines of the table: clock, position, speed and the red alliance's fuel, one every two seconds. Not the shots
             seen: the software caught 17 of about 40 that 610 fires in this clip (an agent's count from the video
             frames), and a viewer can tell
-  path      the followed robot's path through the whole match, with the shots the software saw
+  path      where the followed robot drove in the whole match (averaged over a second; thin where it was hidden)
+  shotmap   its shots, each with a line to its hub;  passmap  its passes, each with a line to where it came down.
+            Launches that cannot be told apart are in neither
   facts     its whole-match record
-  events    every event in the dataset: a bar for each of its matches (index.json and tba/<event>.json), and who won it;
+  events    the ten latest events: a bar for each match (index.json and tba/<event>.json), and who won it;
             teams.json: team number to name, for the search field
 
 Coordinates: clip.json is already turned to the picture (x = metres from the left, red, wall; y = metres from the
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import urllib.request
 from pathlib import Path
@@ -61,20 +64,17 @@ RAW = Path("/Volumes/2TB/frc-match-tracker-data/tba")  # The Blue Alliance's own
 TOP = 970  # the score that fills a skyline: one scale for every event, so they can be compared
 
 
-DISTRICTS = {"on": "Ontario", "ca": "California", "nc": "North Carolina"}  # by the letters of the event key, in this order
-PROVINCIALS = {"oncmp1": "Provincials, Science", "oncmp2": "Provincials, Technology", "oncmp": "Provincial final"}
+PROVINCIALS = {"oncmp1": "Provincials, Science", "oncmp2": "Provincials, Technology", "oncmp": "Ontario Provincial Championship"}
+RECENT = 10  # events on the page: the latest by date; the rest are on the Events page
 
 
-def event_groups(index):
-    """The events by district, in the order they were played, then Houston's: (title, [(key, name)])."""
+def recent_events(index):
+    """[(key, name)], latest first; events that began on the same day keep Houston's own order, then go by name."""
     ev = index["events"]
-    keys = sorted(ev, key=lambda k: (ev[k]["start_date"], ev[k]["short_name"]))
-    groups = {name: [] for name in DISTRICTS.values()} | {"Other events": []}
-    for k in keys:
-        if k[4:] not in HOUSTON:
-            groups[DISTRICTS.get(k[4:6], "Other events")].append((k, PROVINCIALS.get(k[4:], ev[k]["short_name"])))
-    groups["Championship in Houston"] = [(k, ev[k]["short_name"]) for k in sorted((k for k in ev if k[4:] in HOUSTON), key=lambda k: HOUSTON.index(k[4:]))]
-    return [(name, items) for name, items in groups.items() if items]
+    rank = lambda k: HOUSTON.index(k[4:]) if k[4:] in HOUSTON else 99  # noqa: E731
+    keys = sorted(ev, key=lambda k: (rank(k), ev[k]["short_name"]))
+    keys.sort(key=lambda k: ev[k]["start_date"], reverse=True)
+    return [(k, PROVINCIALS.get(k[4:], ev[k]["short_name"])) for k in keys[:RECENT]]
 
 
 def season_week(key) -> int | None:
@@ -94,7 +94,7 @@ def season_week(key) -> int | None:
     return None
 
 
-def event_card(key, name, more, index, tba) -> str:
+def event_card(key, name, index, tba) -> str:
     ids = {m["id"] for m in index["matches"] if m["event_key"] == key}
     order = {"qm": 0, "sf": 1, "f": 2}
     ms = sorted((m for m in tba["matches"] if m["key"] in ids and m["played"]), key=lambda m: (order.get(m["comp_level"], 1), m["set"], m["number"]))
@@ -111,16 +111,16 @@ def event_card(key, name, more, index, tba) -> str:
     won = ""
     if len(wins[best]) >= 2:
         won = f'<span class="won {best}">Won by <b>{" ".join(str(t) for t in wins[best][-1][best]["teams"])}</b></span>'
-    a, b = index["events"][key]["start_date"], index["events"][key]["end_date"]
-    day = f"{MONTHS[int(a[5:7]) - 1]} {int(a[8:])}" + ("" if a == b else f" to {int(b[8:])}" if a[5:7] == b[5:7] else f" to {MONTHS[int(b[5:7]) - 1]} {int(b[8:])}")
-    if key[4:] not in HOUSTON:  # a district's event goes by its week
+    if key[4:] in HOUSTON:
+        when = "Houston, "
+    else:  # a district's event goes by its week
         week = season_week(key)
         if week is None:
             raise SystemExit(f"no week of the season for {key} in {RAW}")
-        day = f"Week {week}"
-    return (f'<li{" class=\"more\"" if more else ""}><a href="app.html#/event/{key}" data-event="{key}"><b>{name}</b>'
+        when = f'<span class="week">Week {week}</span>, '
+    return (f'<li><a href="/event/{key}" data-event="{key}"><b>{name}</b>'
             f'<svg viewBox="0 0 {n} 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">{bars}</svg>'
-            f'<span class="when">{day}</span><span class="count">{len(ids)} matches</span>{won}</a></li>')
+            f'<span class="when">{when}<span class="count">{len(ids)} matches</span></span>{won}</a></li>')
 
 
 def main() -> None:
@@ -195,27 +195,45 @@ def main() -> None:
             f'<td>{fuel[f0]} <span class="n">+{n}</span></td></tr>')
     out["rows"] = "\n".join("          " + s for s in rows)
 
-    # ---- the whole match: path in runs (autonomous or not, seen or estimated), shots, start
+    # ---- the whole match, as three small maps: where it drove, its shots, its passes
     p = me["match_path_5hz"]
-    n_auto = clip["auto_end_s"] * 5  # samples are 5 a second from the start of the match
+    n_auto = round(clip["auto_end_s"] * 5)  # samples are 5 a second from the start of the match
+    # the path averaged over about a second, so that it shows the way and not the jitter
+    def even(v, sig=2.0):
+        o = []
+        for i in range(len(v)):
+            a = b = 0.0
+            for k in range(max(0, i - 6), min(len(v), i + 7)):
+                if v[k] is not None:
+                    w = math.exp(-((k - i) ** 2) / (2 * sig * sig))
+                    a, b = a + w * v[k], b + w
+            o.append(a / b if b else None)
+        return o
+    xs, ys = even(p["x"]), even(p["y"])
     runs: list[tuple[str, list[str]]] = []
-    for i in range(len(p["x"]) - 1):
-        if p["x"][i] is None or p["x"][i + 1] is None:
+    for i in range(len(xs) - 1):
+        if xs[i] is None or xs[i + 1] is None:
             continue
-        cls = ("auto" if i < n_auto else "tele") + (" est" if "0" in (p["seen"][i], p["seen"][i + 1]) else "")
-        a, bb = f'{cm(p["x"][i]):.0f},{cm(p["y"][i]):.0f}', f'{cm(p["x"][i + 1]):.0f},{cm(p["y"][i + 1]):.0f}'
+        cls = "est" if "0" in (p["seen"][i], p["seen"][i + 1]) else "auto" if i < n_auto else "tele"
+        a, bb = f"{cm(xs[i]):.0f},{cm(ys[i]):.0f}", f"{cm(xs[i + 1]):.0f},{cm(ys[i + 1]):.0f}"
         if runs and runs[-1][0] == cls and runs[-1][1][-1] == a:
             runs[-1][1].append(bb)
         else:
             runs.append((cls, [a, bb]))
-    path = []
-    for want in ("tele est", "tele", "auto est", "auto"):  # autonomous drawn last, on top
-        d = "".join("M" + " ".join(pts) for cls, pts in runs if cls == want)
-        path.append(f'<path class="p {want}" d="{d}"/>')
-    # a shot placed a little outside the walls (the position is a measurement) is drawn at the wall
-    shots = "".join(f"M{cm(min(max(x, 0.1), L - 0.1)):.0f} {cm(min(max(y, 0.1), W - 0.1)):.0f}h.01" for _, x, y in me["match_launches"])
-    path.append(f'<path class="shots" d="{shots}"/>')
+    path = [f'<path class="p {want}" d="{"".join("M" + " ".join(pts) for cls, pts in runs if cls == want)}"/>' for want in ("est", "tele", "auto")]
+    first = next(i for i, v in enumerate(xs) if v is not None)
+    path.append(f'<circle class="start" cx="{cm(xs[first]):.0f}" cy="{cm(ys[first]):.0f}" r="17"/>')
     out["path"] = "\n".join("        " + s for s in path)
+
+    # a launch or landing placed a little outside the walls (it is a measurement) is drawn at the wall
+    at = lambda x, y: f"{cm(min(max(x, 0.1), L - 0.1)):.0f} {cm(min(max(y, 0.1), W - 0.1)):.0f}"  # noqa: E731
+    hub = next(e for e in field["elements"] if e["kind"] == "hub" and e["alliance"] == me["alliance"])["poly"]
+    hx, hy = L - sum(q[0] for q in hub) / len(hub), sum(q[1] for q in hub) / len(hub)
+    made = me["match_launches"]
+    for name, want in (("shotmap", "shot"), ("passmap", "pass")):
+        rows = [r for r in made if r[3] == want]
+        lines = "".join(f"M{at(r[1], r[2])}L{at(hx, hy) if want == 'shot' else at(r[4], r[5])}" for r in rows if want == "shot" or r[4] is not None)
+        out[name] = f'        <path class="fly" d="{lines}"/><path class="from" d="{"".join(f"M{at(r[1], r[2])}h.01" for r in rows)}"/>'
 
     # ---- the record
     m = me["match_record"]
@@ -238,15 +256,10 @@ def main() -> None:
 
     # ---- the events
     index = load(f"{args.data}/index.json")
-    ev, names = [], {}
-    for title, items in event_groups(index):
-        # a district with few events takes only the columns it needs, so small ones stand side by side (landing.css)
-        ev.append(f'<div class="district{f" few few-{len(items)}" if len(items) < 5 else ""}">\n    <h3>{title}</h3>\n    <ul class="events">')
-        for i, (key, name) in enumerate(items):
-            tba = load(f"{args.data}/tba/{key}.json")
-            names.update({t: v["nickname"] for t, v in tba["teams"].items() if v.get("nickname") and t in index["teams"]})
-            ev.append("  " + event_card(key, name, i >= 4, index, tba))
-        ev.append("</ul>\n    </div>")
+    names, tba = {}, {key: load(f"{args.data}/tba/{key}.json") for key in index["events"]}
+    for t in tba.values():
+        names.update({n: v["nickname"] for n, v in t["teams"].items() if v.get("nickname") and n in index["teams"]})
+    ev = ['<ul class="events">'] + ["  " + event_card(key, name, index, tba[key]) for key, name in recent_events(index)] + ["</ul>"]
     out["events"] = "\n".join("    " + s for s in ev)
 
     # the names behind the team numbers, for the search field

@@ -28,20 +28,13 @@ a referee or a camera operator, the tracker can join the wrong pieces and the la
 ## What the live pipeline does today
 
 New runs with `--identity` name robots with the reader and the matcher together
-([combined naming](#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026)). On the site,
-as of 22 Dec 2026 (1,967 matches):
-
-| Events | Named by |
-|---|---|
-| Ontario provincials | Reader and matcher together, all 222 matches |
-| Niagara, North Bay, Waterloo | Together in 66 of 69, 48 of 61 and 49 of 78 matches; the reader alone in the rest |
-| Half Moon Bay, Cabarrus | Together in 41 of 66 and 41 of 71 matches; the reader alone in the rest |
-| Durham, Georgian, Humber, McMaster, Windsor; Houston | The reader alone |
-
-In "the rest" the matcher could not be used, as a rule because a team of the match had no photo yet, which is why most of an
-event's first matches are there. Six of Waterloo's kept an older export. All were read with the old scoring of a number
-([below](#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-the-default)). The reader's part, which runs on
-every match either way:
+([combined naming](#combined-naming-reader-and-matcher-together-experiment-71-the-default-since-19-dec-2026)). On the
+site only part of the matches are: the table in the [README](../README.md#status-and-limits) says for every event how many
+were named by both together, how a number was scored and how sure the names are. Where the matcher could not be used, as a
+rule because a team of the match had no photo yet, the reader worked alone; most of an event's first matches are like that.
+The two ways of scoring a number are described
+[below](#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-the-default). The reader's part, which runs on every
+match either way:
 
 ```mermaid
 flowchart TD
@@ -694,8 +687,8 @@ What it measured on the Ontario provincials (222 matches; judged by a Claude age
 | Simulated matches, robot-seconds wrong of 11,822 | 25.1 | 20.7 (within noise) |
 
 It named no team twice and left no line-up team out. It costs about 36 s of process time per match at low load and
-about 48 s when the PC is shared. Those 222 matches are on the site with combined names; which other events have them is in the
-[table above](#what-the-live-pipeline-does-today).
+about 48 s when the PC is shared. Those 222 matches are on the site with combined names; for the other events see the
+[README](../README.md#status-and-limits).
 
 **The default.** `batch run --identity` uses combined naming with nothing set. `--identity-mode reader` (or
 `FRC_IDENTITY_MODE=reader`) is the reader alone, file for file as before. Where the matcher cannot be used, a match is
@@ -797,6 +790,46 @@ No event lost confirmed time. One name was newly confirmed on a robot that had a
 
 All looks at pictures were a Claude agent's, not a person's.
 
+### Pieces cut at risky joins, and pictures in the join (experiment 99, 22 Dec 2026, the default)
+
+The owner saw that `2026oncmp_f1m2` shows 7712 going to the middle at the start, where it is 2056. Two partners lost their
+boxes behind a referee for less than half a second, and the tracker joined them the wrong way round. The matcher had
+both robots right in the pictures before the crossing, but it averages over a whole piece of track, and a piece ended only
+at a gap of 0.5 s or a box overlap. So the few pictures before were averaged with the many after, and the wrong names went
+to the tracker as fixed labels. The grade had cut there, so the names were only "probable".
+
+```mermaid
+flowchart TD
+  pass["Tracker pass without reads"] --> cut["Cut each piece at risky joins, the name grades' own rule"]
+  cut --> sure{"One team over the whole piece, margin 0.25?"}
+  sure -- "yes" --> lab["Fixed label for the tracker"]
+  sure -- "no" --> soft["Each picture's scores count as a soft cost"]
+  lab --> join["Final joins"]
+  soft --> join
+```
+
+- **The cut** (`FRC_MATCHER_RISKY_CUT`, on with combined naming, `0` = off) uses the definition the name grades use: a gap of
+  0.5 s or more, or a partner within 6.6 ft (2 m) at the join. There is no second definition.
+- **The soft cost** (`FRC_IDENTITY_PICTURE_COST`, 3 by default, `0` = off): short pieces get fewer labels, and then only the
+  motion was left to decide a join. Now a track piece also costs more for a team its clean pictures do not look like.
+
+What it measured, with the rule written first. All looks at pictures were a Claude agent's; the two names were shown
+without saying which was old and which was new.
+
+| Test | Old | New |
+|---|---|---|
+| Simulated, 11 matches: right / confirmed and wrong | 90.34% / 8.1 s | 90.37% / 8.1 s |
+| Provincials, 43 fresh matches: confirmed | 30,712 s | 30,807 s |
+| Same: unknown | 4,084 s | 4,051 s |
+| Same: tracker switches the pictures can see | 79 | 47 |
+| Same: name changes of 1 s or more, repaired / broken / cannot tell | | 18 / 1 / 4 |
+
+The switch count uses the matcher's own scores, so it is not independent of the change; the look at the pictures is.
+34 of the 43 matches were picked because the pictures had seen a switch in them, so most matches gain less than this.
+
+What it does not repair: a wrong bumper read (reads still beat the matcher), a crossing with no usable picture on one
+side, and a track that jumps to a robot of the other alliance.
+
 ## Summary: live against experiment
 
 | Piece | Status |
@@ -809,7 +842,8 @@ All looks at pictures were a Claude agent's, not a person's.
 | Robot photo library | Built and shown on the site's training page; the matcher compares robots with it |
 | Same-robot matcher | Four rounds finished 12 Dec 2026; in the pipeline through combined naming since 19 Dec 2026 |
 | Matcher first, reader as fallback | In the package behind `--identity-mode matcher_first` (14 Dec 2026); not used on the site |
-| Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; on the site in 467 matches of the provincials, Niagara, North Bay, Waterloo, Half Moon Bay and Cabarrus; the reader alone where the matcher cannot be used |
-| Name certainty grades | On by default since 19 Dec 2026; on the site for 561 of 1,967 matches (22 Dec 2026): the provincials, Niagara, North Bay, 72 of 78 Waterloo matches, Half Moon Bay and Cabarrus |
-| Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); the site's matches were read the old way until their names are run again |
-| Name certainty rules 2 and doubted reads | On by default since experiment 87 (21 Dec 2026). All 561 graded matches on the site have rules 2; the provincials, North Bay and Waterloo were graded again without the doubted-read marks (experiment 90) |
+| Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits); the reader alone where the matcher cannot be used |
+| Name certainty grades | On by default since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits) |
+| Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); events on the site read this way: [README](../README.md#status-and-limits), "Bumper scoring" |
+| Name certainty rules 2 and doubted reads | On by default since experiment 87 (21 Dec 2026). All graded matches on the site have rules 2; the provincials, North Bay and Waterloo were graded again without the doubted-read marks (experiment 90) |
+| Pieces cut at risky joins, and pictures in the join (`FRC_MATCHER_RISKY_CUT`, `FRC_IDENTITY_PICTURE_COST`) | The default in the code with combined naming since experiment 99 (22 Dec 2026); not on the site until names are run again |

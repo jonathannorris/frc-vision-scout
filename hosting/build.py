@@ -6,6 +6,7 @@ files under img/landing/ (.json, .svg, .jpg, .mp4 only): its short broadcast cli
 team list. That clip is the only video published. Not server.py, landing_bake.py, landing_clip.py or any other Python
 file, not README.md, no match data (that lives in R2). The security headers go into public/_headers; the
 Content-Security-Policy is taken from dashboard/server.py so the hosted site and the local server send the same one.
+The app's plain addresses (/events, /match/<id>/play, ...) go into public/_redirects: see redirects().
 
 The unlisted review page, /review/, comes from experiments/synthetic/review/ (its .html, .js, .json and .css files at
 the top of that folder, nothing else) once REVIEW_PAGE_LIVE is True; until then /review/ is a one-line placeholder.
@@ -47,10 +48,17 @@ def review_csp(csp: str) -> str:
     return csp.replace(old, f"media-src 'self' blob: {CLIPS_HOST};")
 
 
+def redirects(pages) -> str:
+    """public/_redirects: every address whose first part is a page of the app is answered with the app, at the same
+    address. 200 means a rewrite, not a redirect. The target is /app, not /app.html, which Cloudflare answers with a 307.
+    /<page>/* does not cover /<page> itself, so each page has two lines; /eventsx matches neither."""
+    return "".join(f"/{p} /app 200\n/{p}/* /app 200\n" for p in sorted(pages))
+
+
 def main() -> int:
     sys.path.insert(0, str(APP))
     sys.dont_write_bytecode = True
-    from server import CSP  # dashboard/server.py: only defines things on import
+    from server import APP_PAGES, CSP  # dashboard/server.py: only defines things on import
 
     # every script under js/, sub-folders included; nothing whose name or folder starts with "." or "_"
     scripts = sorted(f for f in (APP / "js").rglob("*.js")
@@ -88,6 +96,7 @@ def main() -> int:
     if not review:
         (OUT / "review" / "index.html").write_text(REVIEW_PLACEHOLDER, encoding="utf-8")
 
+    (OUT / "_redirects").write_text(redirects(APP_PAGES), encoding="utf-8")
     (OUT / "_headers").write_text(
         "/*\n"
         f"  Content-Security-Policy: {CSP}\n"

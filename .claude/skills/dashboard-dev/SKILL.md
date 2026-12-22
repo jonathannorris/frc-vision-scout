@@ -14,7 +14,7 @@ Reference: `dashboard/README.md` (pages, routes, data files, the 3D/2D switch, k
 ```sh
 python3 dashboard/server.py              # http://127.0.0.1:8765/ (127.0.0.1 only; --port N, --verbose)
                                          # /          the landing page (dashboard/index.html)
-                                         # /app.html  the app; its routes are app.html#/events, app.html#/match/<id>/play, ...
+                                         # /app.html  the app; its routes are /events, /match/<id>/play, ...
 ```
 
 or the `frc-dashboard` entry in `.claude/launch.json` (same command, port 8765). It serves `dashboard/` at `/`,
@@ -77,7 +77,7 @@ Season robot types for the 3D view are an export, never edited by hand:
 - Checked at 375 px first, then desktop, as above. Look at one match with name grades (for example `2026onwel_qm9`) and one
   without (`2026onham_qm22`).
 - Old links still redirect (see the route table in `dashboard/README.md`).
-- The front door still works: `/` shows the landing page and its clip plays with the boxes on the robots; an old link such as `/#/team/610` lands on `app.html#/team/610`; the app's name link returns to `/`.
+- The front door still works: `/` shows the landing page and its clip plays with the boxes on the robots; an old link such as `/#/team/610` lands on `/team/610`; the app's name link returns to `/`.
   See "Two pages: the front door and the app" in `dashboard/README.md`. After an event is published or re-run:
   `python3 dashboard/landing_bake.py`.
 - To put it live, use the `publish-site` skill (`wrangler deploy` runs `hosting/build.py`).

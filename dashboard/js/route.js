@@ -1,0 +1,45 @@
+// Addresses. Each page of the app has a plain path (/events, /match/2026onwat_f1m2/play, /team/610); the server answers
+// every one of them with app.html (dashboard/server.py locally, hosting/ on the site) and app.js shows the page.
+// Until 22 Dec 2026 the pages were app.html#/events and so on, and before that /#/events: those links are turned into the
+// new address here and in front-door.js, without a history entry.
+
+// the first word of every address that is a page of the app; the same list is in server.py (APP_PAGES) and hosting/
+export const PAGES = ["events", "event", "match", "teams", "team", "training"];
+export const isAppPath = (path) => PAGES.includes(path.split("/")[1]);
+
+// "/match/x/play" -> ["match", "x", "play"]; an escape that is not valid stays as it is
+export const partsOf = (path) => path.split("/").filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
+
+const enc = encodeURIComponent;
+// the address for an old "#/..." route (also the forms from before the page structure of Dec 2026), or null
+export function fromHash(hash) {
+  if (!hash.startsWith("#/")) return null;
+  const parts = partsOf(hash.slice(1)), [v, a, f] = parts, fr = /^\d{1,6}$/.test(f || "") ? f : null;
+  if (!v) return "/events";
+  if (v === "home") return a ? `/event/${enc(a)}` : "/events";
+  if (v === "play" && a) return `/match/${enc(a)}${fr ? `/play/${fr}` : ""}`;
+  if (v === "robots" && a) return `/match/${enc(a)}/robots`;
+  if (v === "auto" && a) return `/match/${enc(a)}/auto${fr ? `/${fr}` : ""}`;
+  if (v === "autoteam" && a) return `/team/${enc(a)}/auto`;
+  return PAGES.includes(v) ? `/${parts.map(enc).join("/")}` : "/events";
+}
+
+let onRoute = () => {};
+export function go(path, { replace = false } = {}) {
+  if (path !== location.pathname || location.hash) history[replace ? "replaceState" : "pushState"](null, "", path);
+  return onRoute();
+}
+
+// `show` is called for every address: following a link inside the app, Back and Forward
+export function startRouting(show) {
+  onRoute = show;
+  window.addEventListener("popstate", () => show());
+  window.addEventListener("hashchange", () => { const p = fromHash(location.hash); if (p) go(p, { replace: true }); });
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+    if (a.origin !== location.origin || !isAppPath(a.pathname)) return;
+    e.preventDefault();
+    go(a.pathname);
+  });
+}
