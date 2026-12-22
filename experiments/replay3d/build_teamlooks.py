@@ -70,7 +70,17 @@ def row(p: dict) -> list:
             {"apron": "a", "open": "o", "internal": "i", "channel": "h", "comb": "c", "bow": "w", "fold": "a", "roller": "a"}.get(it.get("style"), "i"),
             col(m.get("rail"), c.get("rail"), r.get("frame"), (p.get("basket_frame") or {}).get("rail"), trim, "brushed"),
             col(trim, "brushed"), col(it.get("arm"), "brushed"), col(it.get("roller"), "tyre"), col(p["drive_accent"], "gearbox"),
-            col(drum, trim), col(lamp)]
+            col(drum, trim), col(lamp), *feed(sh, kind)]
+
+
+def feed(sh: dict, kind: str) -> list:
+    """How it shoots: the lanes (or heads) across the robot, how often 1, 2, 3.. balls leave together, and which way."""
+    lanes = [round(100 * o[1], 1) for o in sh["outlets"].values()] or [0]
+    share = [round(100 * w) for w in sh.get("volley_weights") or [1.0]]
+    while len(share) > 1 and not share[-1]:
+        share.pop()
+    return [lanes, share, round(1000 * (sh.get("stagger_s") or 0)), sh.get("rate_per_s") or 0,
+            0 if kind in "t2" else round(sh.get("bearing_deg") or 0)]
 
 
 def main() -> None:
@@ -85,7 +95,8 @@ def main() -> None:
            "//   sides: t truss, l braces, p plates, r ring; back: h curved cover, p printed panels, x cross rollers, o open;",
            "//   hopper walls: c clear, m net, s hanging net, b black sheet, r rose sheet; rim height (%); intake: a apron, o open,",
            "//   i inside the bumper, h channel, c comb, w bowed arms; colours: frame, trim, intake arm, intake roller, drive, drum,",
-           "//   light strip (none: empty)]",
+           "//   light strip (none: empty); lanes or heads across the robot (cm, + left), share of 1, 2, 3.. balls at once (%), how far",
+           "//   apart such a group leaves (ms), balls a second, side the shooter fires from (0 front, 180 back; a turret turns)]",
            "export const TEAM_LOOKS = {"]
     for t in sorted(looks, key=int):
         out.append(f"  {t}: {json.dumps(looks[t], separators=(',', ':'))},")

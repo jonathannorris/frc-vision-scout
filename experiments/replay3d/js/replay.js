@@ -128,7 +128,8 @@ const TEMPLATE = `
     </ul>
     <h3>Inferred from the measurements</h3>
     <ul>
-      <li><b>Heading.</b> Robots face the way they drive, and turn to their target while launching.</li>
+      <li><b>Heading.</b> Robots face the way they drive, and turn the side they fire from to the target while launching. Turrets turn by themselves: to their hub, or to the target of a launch.</li>
+      <li><b>Shooters.</b> Which balls leave together, and from where on the robot, follows each team's kind of shooter; it is not measured.</li>
       <li><b>Shot or pass.</b> A launch from outside the robot's own alliance zone is drawn as a pass, because hub shots are only allowed from inside it (rule G407).</li>
       <li><b>Miss.</b> A hub shot with no matching score-bar count comes off the rim.</li>
       <li><b>Unseen shots.</b> Counted fuel with no detected launch is drawn from a robot of that alliance in its own zone.</li>
@@ -576,7 +577,7 @@ export async function mount(rootEl, opts = {}) {
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
 
-  const { root: fieldRoot, refs } = buildField(geo);
+  const { root: fieldRoot, refs } = buildField(geo, { small });
   scene.add(fieldRoot);
 
   // ------------------------------------------------------------------ robots
@@ -1151,9 +1152,7 @@ export async function mount(rootEl, opts = {}) {
       // roller spin, no carried balls, no launch flash), eased over time by sim.js markShown
       p.shade = R.setShown(p.sol, p.gho, p.vis);
       const shooting = D.shoot[s][fi] === 1, spin = shooting && !p.ns;
-      R.flyMat.emissiveIntensity = spin ? 1.6 * (1 - p.gho) : 0;
-      R.fly.rotation.y += spin ? 0.9 : 0;
-      R.roller.rotation.y += p.sp > 0.3 && !p.ns ? 0.5 : 0;
+      R.move(p.tur && p.tur.map((a) => a - p.h), spin ? 0.9 : 0, p.sp > 0.3 && !p.ns ? 0.5 : 0, spin ? 1.6 * (1 - p.gho) : 0);
       R.label.visible = labelsOn;
       R.setName(nameAt(D, s, p.i));     // how sure the name is (null: no name states, the label as always)
       p.shooting = shooting;
@@ -1183,10 +1182,7 @@ export async function mount(rootEl, opts = {}) {
       if (F.ghost) { if (kg < MAXG) setBall(kg++, F.x0 + (F.x1 - F.x0) * u, F.y0 + (F.y1 - F.y0) * u, z, 1, GA); }
       else if (k < MAXB) setBall(k++, F.x0 + (F.x1 - F.x0) * u, F.y0 + (F.y1 - F.y0) * u, z);
       // the launch flash at the robot's hood; none for a flight from a robot not seen (it starts at the launch point)
-      if (!F.hp && F.kind !== "x" && !F.from && !poses[F.src].ns && tt - F.lf < 4) {
-        const fl = robots[F.src].flash;
-        fl.visible = true; fl.material.opacity = 0.9 * (1 - (tt - F.lf) / 4) * poses[F.src].vis;
-      }
+      if (!F.hp && F.kind !== "x" && !F.from && !poses[F.src].ns && tt - F.lf < 4) robots[F.src].flashAt(F.lane, 0.9 * (1 - (tt - F.lf) / 4) * poses[F.src].vis);
     }
     // floor fuel (simulated)
     // loose balls: positions from the physics keyframes (computed once at load, so any time t gives the same state)

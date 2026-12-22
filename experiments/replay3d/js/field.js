@@ -14,6 +14,7 @@ import * as THREE from "./three.js";
 import { IN } from "./sim.js";
 import * as LK from "./look.js";
 import { HUB_IN } from "./physics.js";
+import { peopleGeometry } from "./people.js";
 
 export const COLORS = { red: 0xb31b25, blue: 0x174cba, redDark: 0x6e1a22, blueDark: 0x1a2f6e, fuel: 0xf6df2c };
 export const CARPET = { x: 888 * IN, y: 360 * IN };        // two rolls, past the field's ends and sides [FE-2026-01]
@@ -52,7 +53,7 @@ export function buildField(geo, opts = {}) {
   const M = {
     alu: sf(ME, 0xd2d4d8), steel: sf(ME, 0x94979c), dark: sf(MT, 0x2b2d31), black: sf(MT, 0x26272b),
     white: sf(MT, 0xe9e9e7), hdpe: sf(GL, 0xdcdcd8), plate: sf(DP, 0xc6c8cc), skirt: sf(ME, 0x8b8e93), art: sf(MT, 0xffffff),
-    person: sf(MT, 0x555a63), skin: sf(MT, 0x6f747d), seam: sf(MT, 0x303134), line: sf(MT, 0xefefeb),
+    seam: sf(MT, 0x303134), line: sf(MT, 0xefefeb),
     red: sf(GL, COLORS.red), blue: sf(GL, COLORS.blue),
     lineRed: sf(MT, 0xc4262e), lineBlue: sf(MT, 0x2359c8),
     lampRed: sf(MT, [1.7, 0.13, 0.1]), lampBlue: sf(MT, [0.12, 0.36, 1.9]), lampOff: sf(MT, 0x7a4a12), sign: sf(MT, 0x3c3e43),
@@ -105,6 +106,7 @@ export function buildField(geo, opts = {}) {
       face: (w, h, mat, u, v, z, rect) => plane(w, h, mat, X(u), Y(v), z, o, 0, rect),              // faces the field
       pole: (p, q, r, mat, seg) => pole([X(p[0]), Y(p[1]), p[2]], [X(q[0]), Y(q[1]), q[2]], r, mat, seg) };
   };
+  const people = [];                                   // the drive teams and human players: people.js
   const contacts = [];                                 // where the carpet is darkened: [x0, y0, x1, y1, reach, strength]
 
   // ---------------------------------------------------------------- tape on the carpet [5.3]
@@ -191,17 +193,16 @@ export function buildField(geo, opts = {}) {
       const lampAt = (k, rr, h0, h1, m, seg2 = 12) => E.pole([-0.04, v, z0 + k * seg + h0], [-0.04, v, z0 + k * seg + h1], rr, m, seg2);
       for (let k = 0; k < 3; k++) { lampAt(k, r * 0.92, 0.006, seg - 0.006, k ? lamp[a] : M.lampOff); lampAt(k, r, -0.004, 0.006, M.sign); }     // round lamps between dark rings
       lampAt(3, r, -0.006, 0.006, M.sign);
-      // a plain figure for each driver, standing behind the shelf (scenery)
-      for (const s of [-0.45, 0.45]) person(E, -0.75, v + s);
+      // two of the drive team, standing behind the shelf; the driver-station camera looks out between them
+      for (const s of [-1, 1]) person(E, a, -0.74 + 0.03 * ((n + (s > 0)) % 3), v + s * (0.46 + 0.05 * ((n * 2 + (s > 0)) % 3)), n + (a === "red" ? 3 : 0), (n + (s > 0) + (a === "red")) % 3 ? "pad" : "sticks", 0.36);
     }
     for (const v of [0.025, OUT_W + 0.0128, STATIONS[3] + HALF, STATIONS[2] - HALF, STATIONS[1] - HALF, W - 0.025]) post(v);
     contacts.push(a === "blue" ? [-0.06, 0, 0, W, 0.5, 0.6] : [L, 0, L + 0.06, W, 0.5, 0.6]);
   }
-  function person(E, u, v, h = 1.33) {
-    const t = add(new THREE.CylinderGeometry(0.19, 0.14, 0.62, 8), M.person, E.X(u), E.Y(v), h - 0.42);
-    t.rotation.x = Math.PI / 2; t.scale.x = 0.62;
-    E.box(u - 0.08, u + 0.08, v - 0.15, v + 0.15, 0, h - 0.7, M.dark);
-    add(new THREE.SphereGeometry(0.105, 8, 6), M.skin, E.X(u), E.Y(v), h + 0.06);
+  function person(E, alliance, u, v, team, pose, reach) {
+    const x = E.X(u), y = E.Y(v);
+    people.push({ x, y, yaw: alliance === "blue" ? 0 : Math.PI, alliance, team, pose, reach });
+    contacts.push([x - 0.09, y - 0.13, x + 0.09, y + 0.13, 0.2, 0.55]);
   }
 
   // ---------------------------------------------------------------- hubs [5.4; drawing GE-26300 sheets 1-4]
@@ -424,7 +425,7 @@ export function buildField(geo, opts = {}) {
     for (const s of [-1, 1]) { plane(kd, kh, clear, E.X(-kd / 2), E.Y(v + s * kw), kh / 2, 0, 1); E.box(-0.05, -kd, v + s * kw - 0.006, v + s * kw + 0.006, kh - 0.012, kh, M.alu); }
     E.box(-kd - 0.006, -kd + 0.006, v - kw, v + kw, kh - 0.012, kh, M.alu);
     refs.chute[a] = { x, y: op.y, out, ang, z0: 28.1 * IN };
-    person(E, -1.45, v);                                                                           // the human player
+    person(E, a, -1.43, v + 0.08, a === "red" ? 7 : 0, "chute", 0.38);                               // the human player, at the chute's far end
   }
 
   // ---------------------------------------------------------------- AprilTags: 8.125 in tags on 10.5 in white panels
@@ -444,6 +445,11 @@ export function buildField(geo, opts = {}) {
       c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
     }
   }
+
+  // the people: one still mesh; they cast no shadow of their own (the carpet is darkened at their feet)
+  const crowd = new THREE.Mesh(peopleGeometry(people, !opts.small), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  crowd.receiveShadow = shadow;
+  root.add(crowd);
 
   // ---------------------------------------------------------------- the carpet and the hall floor round it
   const cs = [(L - CARPET.x) / 2, (W - CARPET.y) / 2, (L + CARPET.x) / 2, (W + CARPET.y) / 2];

@@ -1,18 +1,18 @@
 // The robots: a 27 x 27 in frame inside 3.5 in alliance bumpers (2.0-7.0 in above the floor: covers the 2.5-5.75 in
 // BUMPER ZONE, R405) with white team numbers on all four sides, and on it a machine put together from one kit of parts:
-// swerve modules, a dark mechanism tower with rollers, belts, motors and wires at the back, a shooter on top of it that
-// fires forward, a hopper of clear sheet, net or black sheet over the front half showing the carried fuel, and an intake
+// swerve modules, a dark mechanism tower with rollers, belts, motors and wires at the back, a shooter on top of it (one
+// or two turrets that turn, a wide roller or a single hood, over the front or the back: sim.js shooterOf), a hopper of clear sheet, net or black sheet over the front half showing the carried fuel, and an intake
 // over the front bumper. Which parts, and their colours, come from the project's own short description of each team's
 // robot (teamlooks.js, 67 teams): a resemblance to the team's kind of robot, not an exact model. Any other team gets a
 // robot drawn from the same parts, always the same one for its number. The model is the scheduled team's for the whole
 // match; how sure the software is of the name at a moment shows on the label and the bumper (setName).
 // Two types (see sim.js ROBOT_TYPES): "tall", 29.5 in (under the 30 in limit, R107), and "low", 21.5 in, which fits
 // under the 22.25 in TRENCH arm [manual 5.6; FE-2026 sheet 4]; the type wins over the description's own height.
-// Cheap to draw: everything solid on a robot is one mesh with its colours (and how metallic each part is) per vertex.
+// Cheap to draw: everything solid on a robot is one mesh with its colours (and how metallic each part is) per vertex, the
+// turning parts too: the shader turns the intake roller, the launch wheels and the turrets (solidMaterial).
 import * as THREE from "./three.js";
-import { IN, ROBOT_FRAME, BUMPER_T, ROBOT_HALF, BALL_R, ROBOT_TYPES } from "./sim.js";
+import { IN, ROBOT_FRAME, BUMPER_T, ROBOT_HALF, BALL_R, ROBOT_TYPES, TURRET_X, SHOOTER_X, SHOOTER_OUT, lookRow, shooterOf } from "./sim.js";
 import { rng, netTexture, clearMaterial, NET_CELL } from "./look.js";
-import { TEAM_LOOKS } from "./teamlooks.js";
 
 const BUMP_Z0 = 2.0 * IN, BUMP_Z1 = 7.0 * IN;
 // a ghost (a robot not seen, see sim.js markShown): the share of their own opacity its hopper walls and its label keep
@@ -85,9 +85,18 @@ export function labelTexture(text, bg, style = null) {
 // Triangles gathered straight into arrays (faster than one three.js geometry per part). Colours are linear [r, g, b];
 // s is the surface: 0 cloth and rubber, about 0.4 plastic, 1 bare metal (see solidMaterial)
 class Parts {
-  constructor() { this.p = []; this.n = []; this.c = []; this.s = []; }
+  constructor() { this.p = []; this.n = []; this.c = []; this.s = []; this.m = []; this.part = 0; }
   get count() { return this.s.length; }
-  v(a, n, c, s) { this.p.push(a[0], a[1], a[2]); this.n.push(n[0], n[1], n[2]); this.c.push(c[0], c[1], c[2]); this.s.push(s); }
+  v(a, n, c, s) { this.p.push(a[0], a[1], a[2]); this.n.push(n[0], n[1], n[2]); this.c.push(c[0], c[1], c[2]); this.s.push(s); this.m.push(this.part); }
+  // all of o, moved to (x, y, z) and, with back, first turned half round; part: which moving part it is (solidMaterial)
+  put(o, part, x, y, z, back = false) {
+    const k = back ? -1 : 1, P = o.p, N = o.n;
+    for (let i = 0; i < o.count; i++) {
+      const j = 3 * i;
+      this.p.push(x + k * P[j], y + k * P[j + 1], z + P[j + 2]); this.n.push(k * N[j], k * N[j + 1], N[j + 2]);
+      this.c.push(o.c[j], o.c[j + 1], o.c[j + 2]); this.s.push(o.s[i]); this.m.push(part);
+    }
+  }
   quad(a, b, c, d, col, s, two = false) {                 // corners anticlockwise seen from the front
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
     let n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
@@ -143,6 +152,7 @@ class Parts {
     g.setAttribute("normal", new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3));
     g.setAttribute("surf", new THREE.Float32BufferAttribute(this.s, 1));
+    if (this.m.some((v) => v)) g.setAttribute("part", new THREE.Float32BufferAttribute(this.m, 1));
     return g;
   }
 }
@@ -150,14 +160,31 @@ class Parts {
 // Always drawn as a see-through material, also when fully solid: a robot that fades then never changes its place in the
 // drawing order or its shader, which would show as a step. Robots are drawn before the field's clear sheets (renderOrder).
 // the one material of everything solid on a robot: colour per vertex, and roughness and metalness from surf
-function solidMaterial(o = {}) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, ...o });
+// The moving parts are turned in the vertex shader, by the numbers in rig. part: 0 fixed; 1, 2 a turret's head; 3 the
+// intake roller; 4 the launch wheels of a fixed shooter; 5, 6 those of a turret (they turn with its head too)
+function solidMaterial(rig) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true });
   m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float surf; varying float vSurf;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vSurf = surf;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vSurf;")
+    Object.assign(s.uniforms, rig);
+    s.vertexShader = s.vertexShader.replace("#include <common>", `#include <common>
+      attribute float surf; varying float vSurf; attribute float part; varying float vWheel;
+      uniform vec2 uTur; uniform float uSpin, uRoll; uniform vec4 uPiv; uniform vec3 uAx;
+      vec3 roll(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x + s * p.z, p.y, c * p.z - s * p.x); }
+      vec3 turn(vec3 p, float w) {                      // w: 1 a point, 0 a direction
+        if (part < 0.5) return p;
+        if (part > 2.5 && part < 3.5) { vec3 o = vec3(uAx.y, 0.0, uAx.z) * w; return roll(p - o, uRoll) + o; }
+        bool second = (part > 1.5 && part < 2.5) || part > 5.5;
+        vec2 q = second ? uPiv.zw : uPiv.xy;
+        if (part > 3.5) { vec3 o = vec3(q.x, 0.0, uAx.x) * w; p = roll(p - o, uSpin) + o; }
+        if (part < 2.5 || part > 4.5) { float a = second ? uTur.y : uTur.x, c = cos(a), s = sin(a); p.xy -= q * w; p.xy = vec2(c * p.x - s * p.y, s * p.x + c * p.y) + q * w; }
+        return p;
+      }`)
+      .replace("#include <beginnormal_vertex>", "#include <beginnormal_vertex>\n  objectNormal = turn(objectNormal, 0.0);")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  transformed = turn(transformed, 1.0); vSurf = surf; vWheel = part > 3.5 ? 1.0 : 0.0;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vSurf; varying float vWheel; uniform float uGlow;")
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(0.95, 0.36, vSurf);")
-      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = 0.65 * smoothstep(0.5, 1.0, vSurf);");
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor = 0.65 * smoothstep(0.5, 1.0, vSurf);")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += vWheel * uGlow * vec3(1.0, 0.64, 0.011);");
   };
   m.customProgramCacheKey = () => "r3d-robot";
   return m;
@@ -189,23 +216,11 @@ const unpack = (r) => {
   const [frame, trim, arm, roller, drive, drum, led] = c.map((h) => (h ? lin(`#${h}`).map((v) => 0.016 + 0.984 * v) : null));
   return { kind, spread: spread / 100, half: Math.min(0.31, Math.max(0.19, half / 100)), side, back, wall, rim: Math.min(1, Math.max(0.86, rim / 100)), intake, frame, trim, arm, roller, drive, drum, led };
 };
-// a robot with no team number at all
-const PLAIN = ["w", 10, 27, "l", "o", "c", 96, "a", "2a2c30", "a9acb1", "8d9095", "26272a", "7f8287", "8d9095", ""];
-// a team without a description: a robot from the same parts, drawn from its number (always the same for that team)
-function drawnLook(team) {
-  const R = rng(0x5eed ^ (team * 2654435761)), pick = (...a) => a[Math.floor(R() * a.length)];
-  const metal = ["d1cfd8", "e6e4ea", "97959b", "1d191f"], dark = ["1d191f", "1d191f", "242129", "636365", "97959b", "d1cfd8"];
-  const accent = pick("cb3038", "d9702c", "d6b02c", "3f8f45", "2f62b0", "7a3f96", "97959b", "97959b", "1d191f", "1d191f");
-  const kind = pick("w", "w", "w", "w", "t", "t", "t", "f", "f"), off = kind === "w" ? 8 + R() * 10 : 0;
-  return [kind, off, 20 + R() * 11, pick("t", "l", "l", "p", "r"), pick("o", "o", "h", "x", "p"), pick("c", "c", "c", "c", "m", "m", "s", "b"), 86 + R() * 14,
-    pick("a", "a", "o", "o", "h", "c", "i"), pick(...dark), pick(accent, ...metal), pick(...metal), pick("212121", "212121", "212121", accent), pick("97959b", accent), pick(accent, ...metal),
-    R() < 0.2 ? pick("c8e7ff", "42ffcd", "ff5b35", "839bef") : ""];
-}
-const lookOf = (team) => unpack(team ? TEAM_LOOKS[team] || drawnLook(team) : PLAIN);
+const lookOf = (team) => ({ ...unpack(lookRow(team).slice(0, 15)), ...shooterOf(team) });
 
-// ------------------------------------------------------------------ one machine: { group, body, roller, fly }
+// ------------------------------------------------------------------ one machine: { group, body }; rig: its moving parts
 // L: its look; T: its height; hop: the hopper's box; fine: more round and more small parts (off in a phone-size view)
-function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
+function buildMachine(L, T, hop, R, col, mats, rig, fine, shadows) {
   const g = new Parts(), H = ROBOT_HALF, F = ROBOT_FRAME / 2, seg = fine ? 10 : 7, wheelSeg = fine ? 10 : 6;
   // ---- bumpers: one padded section swept round a square with rounded corners
   {
@@ -239,12 +254,13 @@ function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
   g.box(-F + 0.03, F - 0.03, -F + 0.03, F - 0.03, 0.05, 0.06, K.dark, 0.3);
   g.box(-0.13, -0.05, -0.09, 0.09, 0.06, 0.15, K.motor, 0.4);
   // ---- the mechanism tower at the back: x0 to x1, its cheeks at +-w, their tops at zt
-  const x0 = -0.335, x1 = -0.135, w = L.half, zt = T - 0.085, zm = 0.15 + (zt - 0.15) * 0.55, fx = -0.205, fz = T - 0.1;
+  const x0 = -0.335, x1 = -0.135, w = L.turret ? Math.max(0.23, L.half) : L.half, zt = T - (L.turret ? 0.2 : 0.085), zm = 0.15 + (zt - 0.15) * 0.55;
+  const fx = L.turret ? TURRET_X : SHOOTER_X, fz = T - 0.1, squat = zt < 0.4;
   g.box(x0 + 0.035, x1 - 0.03, -w + 0.03, w - 0.03, 0.14, zm + 0.03, K.core, 0.3);
   for (const s of [-1, 1]) {
     const y = s * w;
     if (L.side === "p") {
-      g.plate([[x0, 0.15], [x1, 0.15], [x1 + 0.012, zm], [x1 - 0.045, zt + 0.02], [x0 + 0.05, zt + 0.02], [x0, zt - 0.09]], y, 0.01, L.frame, 0.45);
+      g.plate([[x0, 0.15], [x1, 0.15], [x1 + 0.012, zm], [x1 - 0.045, zt + (L.turret ? 0 : 0.02)], [x0 + 0.05, zt + (L.turret ? 0 : 0.02)], [x0, zt - 0.09]], y, 0.01, L.frame, 0.45);
       g.box(x0 + 0.05, x0 + 0.13, y + s * 0.007 - 0.001, y + s * 0.007 + 0.001, zm - 0.02, zm + 0.03, K.white, 0.2);
       g.box(x0 + 0.045, x0 + 0.10, y + s * 0.007 - 0.001, y + s * 0.007 + 0.001, zm - 0.07, zm - 0.04, K.grey, 0.2);
     } else {
@@ -265,7 +281,7 @@ function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
     }
     // pulleys with their belt outside the cheek, a motor with its gearbox, wires
     const o = y + s * 0.02, px = x0 + 0.055;
-    for (const [z, r] of [[0.2, 0.026], [zm, 0.034], [zt - 0.05, 0.026]]) g.tube([px, o - 0.008, z], [px, o + 0.008, z], r, seg, z === zm ? L.drum : K.grey, 0.8);
+    for (const [z, r] of squat ? [[0.2, 0.026], [zt - 0.05, 0.034]] : [[0.2, 0.026], [zm, 0.034], [zt - 0.05, 0.026]]) g.tube([px, o - 0.008, z], [px, o + 0.008, z], r, seg, r > 0.03 ? L.drum : K.grey, 0.8);
     for (const d of [-1, 1]) g.bar([px + d * 0.027, o, 0.2], [px + d * 0.027, o, zt - 0.05], 0.005, K.belt, 0.1, 0.012);
     const my = w < 0.27 ? o + s * 0.062 : y - s * 0.06, mz = s > 0 ? zm - 0.06 : zm + 0.035;
     g.tube([x1 - 0.05, y, mz], [x1 - 0.05, my, mz], 0.029, seg, K.motor, 0.7);
@@ -276,7 +292,7 @@ function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
   g.bar([x0 + 0.01, -w, 0.16], [x0 + 0.01, w, 0.16], 0.022, L.frame, 1);
   g.bar([x1, -w, zt - 0.02], [x1, w, zt - 0.02], 0.018, L.trim, 1);
   // the feed rollers that lift the fuel to the shooter, facing the hopper
-  for (const [k, z] of [[0, 0.235], [1, zm + 0.045]]) g.row(x1 - 0.004, 0, z, w - 0.012, 0.026, fine ? 7 : 4, 0.03, wheelSeg, k ? [K.tyre, L.drum] : K.tyre, K.alu);
+  for (const [k, z] of squat ? [[1, 0.27]] : [[0, 0.235], [1, zm + 0.045]]) g.row(x1 - 0.004, 0, z, w - 0.012, 0.026, fine ? 7 : 4, 0.03, wheelSeg, k ? [K.tyre, L.drum] : K.tyre, K.alu);
   // clutter, a little different on every robot: electronics on a plate, a radio, a camera on a bracket, cables
   {
     const s = R() < 0.5 ? -1 : 1, y = s * (w - 0.1), bx = x0 - 0.006;
@@ -285,10 +301,15 @@ function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
       for (let k = 0; k < (fine ? 5 : 2); k++) { const a = y - 0.06 + R() * 0.07, z = 0.2 + R() * (zm - 0.2), c = [L.drive, K.motor, K.white, K.wires[0], K.dark][k]; g.box(bx - 0.018 - R() * 0.008, bx - 0.004, a, a + 0.03 + R() * 0.025, z, z + 0.02 + R() * 0.03, c, 0.35); }
     }
     g.box(x0 + 0.06, x0 + 0.13, -s * (w - 0.07) - 0.03, -s * (w - 0.07) + 0.03, zt - 0.0, zt + 0.016, K.white, 0.3);       // radio
-    const cy = -s * Math.min(0.315, w + 0.05), cz = Math.min(zt - 0.02, T - 0.09);                                          // camera
+    const cy = -s * Math.min(0.315, w + 0.05), cz = L.turret ? T - 0.1 : Math.min(zt - 0.02, T - 0.09);                                          // camera
     g.bar([x1 + 0.005, cy, 0.16], [x1 + 0.005, cy, cz], 0.014, K.alu, 1);
     g.box(x1 - 0.012, x1 + 0.024, cy - 0.036, cy + 0.036, cz, cz + 0.04, K.motor, 0.5);
     g.box(x1 + 0.024, x1 + 0.026, cy - 0.012, cy + 0.012, cz + 0.008, cz + 0.032, K.green, 0.2);
+    // the orange signal light: on the tower's back corner, or on a post clear of the turret
+    const rx = L.turret ? x1 + 0.005 : x0 + 0.05, ry = L.turret ? -cy : w - 0.035, rz = L.turret ? T - 0.055 : zt;
+    if (L.turret) g.bar([rx, ry, 0.16], [rx, ry, rz], 0.014, K.alu, 1);
+    g.tube([rx, ry, rz + 0.004], [rx, ry, rz + 0.016], 0.02, seg, K.motor, 0.4);
+    g.tube([rx, ry, rz + 0.016], [rx, ry, rz + 0.05], 0.016, seg, K.rsl, 0);
     for (let k = 0; k < (fine ? 6 : 2); k++) { const a = -w + R() * 2 * w, b = Math.max(-w, Math.min(w, a + (R() - 0.5) * 0.4)); g.wire([x0 + 0.02 + R() * 0.03, a, zt - 0.02 - R() * 0.06], [x1 - 0.02 - R() * 0.05, b, zm + R() * 0.08], 0.03 + R() * 0.03, K.wires[Math.floor(R() * 6)]); }
     for (const t of [-1, 1]) {                             // the turning motors beside the drive motors, a gearbox on each side
       g.tube([-0.225, t * 0.215, 0.14], [-0.225, t * 0.215, 0.195], 0.022, seg, K.motor, 0.7);
@@ -305,7 +326,7 @@ function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
     }
     g.box(x0 - 0.0145, x0 - 0.013, -e * 0.55, e * 0.2, zm - 0.03, zm + 0.02, K.grey, 0.3);
   } else {
-    const thick = L.back === "x", n = thick ? 3 : 3;
+    const thick = L.back === "x", n = squat ? 2 : 3;
     for (let k = 0; k < n; k++) {
       const z = 0.2 + ((zt - 0.05 - 0.2) * k) / (n - 1), r = thick ? 0.034 : 0.024;
       if (thick && k) g.tube([x0 + 0.005, -w + 0.02, z], [x0 + 0.005, w - 0.02, z], r, seg, L.drum, 0.35);
@@ -322,34 +343,36 @@ function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
     if (L.led) g.bar([-0.34, y, z + 0.006], [0.02, y, z + 0.006], 0.014, L.led.map((v) => v * 1.7), 0);
   }
   if (L.led && L.back !== "p") for (const s of [-1, 1]) g.bar([x0 - 0.004, s * w, 0.18], [x0 - 0.004, s * w, zt - 0.02], 0.012, L.led.map((v) => v * 1.7), 0);
-  g.tube([x0 + 0.05, w - 0.035, zt + 0.004], [x0 + 0.05, w - 0.035, zt + 0.016], 0.02, seg, K.motor, 0.4);        // the orange signal light
-  g.tube([x0 + 0.05, w - 0.035, zt + 0.016], [x0 + 0.05, w - 0.035, zt + 0.05], 0.016, seg, K.rsl, 0);
 
-  // ---- the shooter: launch wheels on a shaft (they turn: fly) under a curved hood, firing forward over the hopper
-  const f = new Parts();
-  const heads = L.kind === "2" ? [-Math.abs(L.spread), Math.abs(L.spread)] : L.kind === "w" ? [0] : [Math.max(-0.12, Math.min(0.12, L.spread))];
+  // ---- the shooter: launch wheels on a shaft (they turn) under a curved hood. Fixed: over the tower, firing over the
+  // hopper or, turned half round, out over the back. Turrets: a head on a ring that turns by itself, clear above the
+  // tower (it sweeps a circle of 0.115 m about its pivot: inside the frame, the hopper and the low robots' height)
   if (L.kind === "n") g.box(x0 + 0.03, x1 + 0.02, -w + 0.02, w - 0.02, zt + 0.01, zt + 0.03, L.trim, 0.4);
-  else for (const y of heads) {
-    const wide = L.kind === "w", hw = wide ? w - 0.02 : 0.078, turret = L.kind === "t" || L.kind === "2", arc = [];
-    if (turret) {                                          // the turret's ring and turntable
-      g.tube([fx, y, zt - 0.075], [fx, y, zt - 0.06], 0.125, fine ? 20 : 12, L.frame, 0.8);
-      g.tube([fx, y, zt - 0.06], [fx, y, zt - 0.048], 0.105, fine ? 20 : 12, L.drum, 0.8);
-      g.tube([fx - 0.02, y + hw, fz], [fx - 0.02, y + hw + 0.055, fz], 0.027, seg, K.motor, 0.7);
-      g.tube([fx - 0.02, y + hw + 0.055, fz], [fx - 0.02, y + hw + 0.062, fz], 0.02, seg, L.drive, 1);
+  else (L.turret ? L.lanes : [L.kind === "w" ? 0 : L.lanes[0]]).forEach((y0, q) => {
+    const h = new Parts(), f = new Parts(), wide = L.kind === "w", hw = wide ? w - 0.02 : L.turret ? 0.074 : 0.078, ra = L.turret ? 0.085 : 0.093, arc = [];
+    if (L.turret) {
+      g.tube([fx, y0, zt - 0.012], [fx, y0, zt + 0.014], 0.108, fine ? 20 : 12, L.frame, 0.8);           // its ring, fixed
+      h.tube([0, 0, zt + 0.014], [0, 0, zt + 0.03], 0.1, fine ? 20 : 12, L.drum, 0.8);                    // its turntable
+      h.box(-0.05, 0.03, -0.045, 0.045, zt + 0.03, fz - 0.052, K.core, 0.3);
     }
     const n = fine ? 6 : 4;
-    for (let k = 0; k <= n; k++) { const t = ((205 - (145 * k) / n) * Math.PI) / 180; arc.push([fx + 0.093 * Math.cos(t), fz + 0.093 * Math.sin(t)]); }
+    for (let k = 0; k <= n; k++) { const t = ((205 - (145 * k) / n) * Math.PI) / 180; arc.push([ra * Math.cos(t), fz + ra * Math.sin(t)]); }
     for (let k = 0; k < n; k++) {
       const [a, b] = arc[k], [c, d] = arc[k + 1];
-      g.quad([a, y + hw, b], [a, y - hw, b], [c, y - hw, d], [c, y + hw, d], wide ? K.sheet : L.trim, 0.45, true);
-      if (wide) for (const s of [-1, 0, 1]) g.bar([a, y + s * hw * 0.98, b], [c, y + s * hw * 0.98, d], 0.012, L.trim, 0.9);
+      h.quad([a, hw, b], [a, -hw, b], [c, -hw, d], [c, hw, d], wide ? K.sheet : L.trim, 0.45, true);
+      if (wide) for (const s of [-1, 0, 1]) h.bar([a, s * hw * 0.98, b], [c, s * hw * 0.98, d], 0.012, L.trim, 0.9);
     }
-    const lo = turret ? zt - 0.05 : zt - 0.09;
-    for (const s of [-1, 1]) g.plate([[fx - 0.075, lo], [fx + 0.06, lo], [fx + 0.085, fz + 0.01], [fx + 0.045, T - 0.012], [fx - 0.045, T - 0.012], [fx - 0.093, fz]], y + s * (hw + 0.006), 0.008, turret ? L.trim : L.frame, 0.6);
-    g.tube([fx + 0.055, y - hw, fz + 0.052], [fx + 0.055, y + hw, fz + 0.052], 0.011, 6, K.alu, 1, false);
-    const m = wide ? (fine ? 7 : 5) : 2;
-    f.row(0, y, 0, hw - 0.006, 0.05, m, wide ? 0.034 : 0.045, seg + 2, wide ? [L.drum, K.tyre] : K.tyre, K.alu, 0.2);
-  }
+    const lo = L.turret ? zt + 0.03 : zt - 0.09, fr = L.turret ? 0.072 : 0.085;
+    for (const s of [-1, 1]) h.plate([[-0.07, lo], [0.055, lo], [fr, fz + 0.01], [0.045, T - 0.012], [-0.045, T - 0.012], [-ra, fz]], s * (hw + 0.005), 0.007, L.turret ? L.trim : L.frame, 0.6);
+    h.tube([0.05, -hw, fz + 0.052], [0.05, hw, fz + 0.052], 0.011, 6, K.alu, 1, false);
+    // wheels: a pair for each lane of a wide roller, else spread along it
+    if (wide && L.lanes.length > 1) { f.tube([0, -hw, 0], [0, hw, 0], 0.01, 5, K.alu, 1, false); for (const y of L.lanes) for (const [d, c] of [[-0.028, L.drum], [0.028, K.tyre]]) f.tube([0, y + d - 0.016, 0], [0, y + d + 0.016, 0], 0.05, seg + 2, c, 0.2); }
+    else f.row(0, 0, 0, hw - 0.006, 0.05, wide ? (fine ? 7 : 5) : 2, wide ? 0.034 : 0.045, seg + 2, wide ? [L.drum, K.tyre] : K.tyre, K.alu, 0.2);
+    const back = L.back180;
+    g.put(h, L.turret ? 1 + q : 0, fx, y0, 0, back);
+    g.put(f, L.turret ? 5 + q : 4, fx, y0, fz, back);
+    rig.uPiv.value.setComponent(2 * q, fx); rig.uPiv.value.setComponent(2 * q + 1, y0);
+  });
 
   // ---- the hopper over the front half: floor, posts, rim, and walls by kind
   const hx0 = hop.x0 + 0.005, hx1 = hop.x1 + 0.012, hy = hop.y1 + 0.014, hz0 = hop.z0 - 0.006, hz1 = hop.z0 + (hop.z1 - hop.z0) * L.rim;
@@ -403,6 +426,9 @@ function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
     cl.quad([ix + 0.034, -0.35, iz + 0.03], [ix + 0.034, 0.35, iz + 0.03], [ix + 0.034, 0.35, iz + 0.14], [ix + 0.034, -0.35, iz + 0.14], K.white, 0);
   }
 
+  g.put(ro, 3, ix, 0, iz);
+  rig.uAx.value.set(fz, ix, iz);
+
   // ---- shadow casters: a few plain boxes inside the machine, drawn instead of all its parts in the shadow pass
   const shown = g.count;
   g.box(-H + 0.03, H - 0.03, -H + 0.03, H - 0.03, 0.08, 0.16, K.core);
@@ -411,7 +437,7 @@ function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
 
   const group = new THREE.Group();
   // inner parts are darker the deeper they sit
-  const geo = g.geometry((x, y, z) => (z < 0.13 ? 1 : 1 - 0.5 * Math.min(1, Math.max(0, (0.37 - Math.max(Math.abs(x), Math.abs(y))) / 0.1)) * Math.min(1, Math.max(0, (zt - 0.03 - z) / 0.22))));
+  const geo = g.geometry((x, y, z) => (z < 0.13 ? 1 : 1 - 0.5 * Math.min(1, Math.max(0, (0.37 - Math.max(Math.abs(x), Math.abs(y))) / 0.1)) * Math.min(1, Math.max(0, (T - 0.115 - z) / 0.22))));
   geo.setDrawRange(0, shown);
   const body = new THREE.Mesh(geo, mats.solid);
   body.castShadow = body.receiveShadow = shadows;
@@ -430,10 +456,7 @@ function buildMachine(L, T, hop, R, col, mats, fine, shadows) {
   extra(cl, L.wall === "r" ? mats.rose() : mats.clear(), 3);
   const net = extra(nt, nt.count ? mats.net() : null, 2);
   if (net) net.geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  const roller = extra(ro, mats.solid, -0.5), fly = extra(f, mats.fly, -0.5) || new THREE.Object3D();
-  roller.position.set(ix, 0, iz);
-  fly.position.set(fx, 0, fz);
-  return { group, body, roller, fly };
+  return { group, body };
 }
 
 // opts: shadows; fine: false for a phone-size view (fewer sides and small parts); netMap: the net's texture, shared by
@@ -446,10 +469,11 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
   const body = new THREE.Group();     // tilt on bumps
   root.add(body);
   // materials: one set per robot (each robot fades on its own)
-  const solid = solidMaterial(), flyMat = solidMaterial({ emissive: 0xffd21a, emissiveIntensity: 0 });
+  const rig = { uTur: { value: new THREE.Vector2() }, uSpin: { value: 0 }, uRoll: { value: 0 }, uGlow: { value: 0 }, uPiv: { value: new THREE.Vector4() }, uAx: { value: new THREE.Vector3() } };
+  const solid = solidMaterial(rig);
   const once = (make) => { let m = null; const f = () => m || (m = make()); f.peek = () => m; return f; };
   const mats = {
-    solid, fly: flyMat, shadow: shadowMaterial(),
+    solid, shadow: shadowMaterial(),
     clear: once(() => clearMaterial({ color: 0xe2ecf5, face: 0.13, edge: 0.42 })),
     rose: once(() => clearMaterial({ color: 0xf08a94, face: 0.24, edge: 0.4 })),
     net: once(() => new THREE.MeshBasicMaterial({ map: netMap || (netMap = netTexture()), transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })),
@@ -469,12 +493,11 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
     m.renderOrder = 1;
     body.add(m);
   }
-  const machine = buildMachine(lookOf(+team || 0), TOP, hop, rng(77 + (+team || 0)), col, mats, fine, shadows);
+  const look = lookOf(+team || 0), machine = buildMachine(look, TOP, hop, rng(77 + (+team || 0)), col, mats, rig, fine, shadows);
   body.add(machine.group);
-  // shooting flash at the hood exit
+  // shooting flash at the outlet of the lane or head that fires (flashAt)
   const flash = new THREE.Mesh(new THREE.RingGeometry(0.05, 0.12, 24), new THREE.MeshBasicMaterial({ color: 0xffe14a, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-  flash.position.set(-0.075, 0, TOP - 0.03);
-  flash.rotation.y = Math.PI / 2;
+  flash.rotation.set(0, Math.PI / 2, 0, "ZYX");
   body.add(flash);
   // label above (sprite)
   const lab = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(String(team || slot), css), depthTest: false, transparent: true }));
@@ -511,12 +534,25 @@ export function buildRobot(slot, team, alliance, type = "tall", { shadows = true
   let bumpKey = "team";
   let nameState = null, nameKey = "C";
   return {
-    slot, team, alliance, type, root, body, flyMat, label: lab, ring, flash, roller: machine.roller, fly: machine.fly,
+    slot, team, alliance, type, root, body, label: lab, ring, flash,
+    // the moving parts: turrets (directions in the robot's own frame, or null), launch wheels and intake roller (turned on
+    // by so much), and how much the wheels glow while it launches
+    move(turrets, spin, roll, glow) {
+      if (turrets) rig.uTur.value.set(turrets[0], turrets[1] || 0);
+      rig.uSpin.value = (rig.uSpin.value + spin) % (2 * Math.PI); rig.uRoll.value = (rig.uRoll.value + roll) % (2 * Math.PI);
+      rig.uGlow.value = glow;
+    },
+    flashAt(lane, opacity) {
+      const y = look.lanes[lane] || 0, a = look.turret ? (lane ? rig.uTur.value.y : rig.uTur.value.x) : look.back180 ? Math.PI : 0, r = SHOOTER_OUT + 0.04;
+      flash.position.set((look.turret ? TURRET_X : SHOOTER_X) + r * Math.cos(a), y + (look.turret ? r * Math.sin(a) : 0), TOP - 0.03);
+      flash.rotation.z = a;
+      flash.visible = true; flash.material.opacity = opacity;
+    },
     // how solid it is drawn: sol, gho and vis of its pose (sim.js markShown), all eased there. Numbers only: nothing is
     // rebuilt, re-sorted or switched while it shows. Returns how much of a shade it throws (0..1)
     setShown(sol, gho, vis) {
       const op = sol * vis, firm = Math.min(1, Math.max(0, (sol - 0.3) / 0.7)), shade = firm * vis;
-      solid.opacity = flyMat.opacity = op;
+      solid.opacity = op;
       numMat.opacity = Math.min(1, sol * 1.5) * vis;
       const walls = (GHOST_WALLS + (1 - GHOST_WALLS) * firm) * vis;
       for (const q of [mats.clear, mats.rose]) if (q.peek()) q.peek().uniforms.uFade.value = walls;

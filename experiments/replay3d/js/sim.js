@@ -14,6 +14,7 @@
 // and the ball physics (bounces, rolling, bumpers shoving balls; see physics.js).
 // The simulation conserves fuel: 504 balls all match, none created, none lost.
 import { createFloor, createHubs } from "./physics.js";
+import { TEAM_LOOKS } from "./teamlooks.js";
 
 export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 export const IN = 0.0254;
@@ -136,6 +137,7 @@ export function decode(m, geo) {
     r.type = r.type === "low" ? "low" : "tall"; r.spec = ROBOT_TYPES[r.type];
     robots[s] = r;
   }
+  for (const s of SLOTS) robots[s].shooter = shooterOf(robots[s].team, fps);
   const D = { id: m.id, label: m.label, event: m.event, fps, f0, N, raw: m, geo, robots, events: m.events || {} };
   // A robot with no measured track (the site has matches where none was tracked) is parked 3 m behind its own driver
   // station, out of everything, and left out of the view, the launches and the shots given to robots (D.absent).
@@ -212,14 +214,15 @@ export function decode(m, geo) {
     const cp = (m.fuel && m.fuel[s]) || [];
     D.fuel[s] = expand(cp.map((r) => [r[0], r[1] === null ? null : [r[1], r[2], r[3]]]), N);
   }
-  computeHeadings(D);
   // headings come from the raw track (so the jump to the detected position when the robot is seen again does not spin
   // the model); then every not-seen frame holds the last seen frame's position and heading. The coasted estimate is
-  // not kept anywhere: nothing drawn or simulated can follow it
+  // kept only for working out headings (rx, ry): nothing drawn or simulated can follow it
   for (const s of SLOTS) {
     const T = D.tracks[s];
-    for (let i = 0; i < T.n; i++) if (T.ns[i]) { const h = T.hold[i]; T.x[i] = T.x[h]; T.y[i] = T.y[h]; T.head[i] = T.head[h]; }
+    T.rx = T.x.slice(); T.ry = T.y.slice();
+    for (let i = 0; i < T.n; i++) if (T.ns[i]) { const h = T.hold[i]; T.x[i] = T.x[h]; T.y[i] = T.y[h]; }
   }
+  computeHeadings(D);
   for (const s of SLOTS) markShown(D.tracks[s], fps);
   return D;
 }
@@ -401,10 +404,60 @@ export function nameAt(D, s, i) {
   return c === "C" || c === "P" || c === "U" ? c : null;
 }
 
+// ---------------------------------------------------------------------------------------------- how each robot shoots
+// From the project's descriptions of the teams' robots (teamlooks.js): a turret, or two, that turns by itself; a wide
+// roller with two to four lanes that can send balls side by side; or a single stream; out over the front or the back.
+// Modelled, not measured: the detected launches keep their frames, only the lane each leaves from is chosen here.
+export const TURRET_X = -0.23, SHOOTER_X = -0.205, SHOOTER_OUT = 0.07;   // pivot and roller behind the robot's middle, the outlet from them (m)
+export const LANE_REST_S = 0.095;                  // between two balls from one lane (as the Blender work's feeders)
+// A team without a description: a robot from the same parts, drawn from its number (always the same for that team), with
+// a plain single stream over the front
+function drawnLook(team) {
+  const R = mulberry32(0x5eed ^ (team * 2654435761)), pick = (...a) => a[Math.floor(R() * a.length)];
+  const metal = ["d1cfd8", "e6e4ea", "97959b", "1d191f"], dark = ["1d191f", "1d191f", "242129", "636365", "97959b", "d1cfd8"];
+  const accent = pick("cb3038", "d9702c", "d6b02c", "3f8f45", "2f62b0", "7a3f96", "97959b", "97959b", "1d191f", "1d191f");
+  const kind = pick("w", "w", "w", "w", "f", "f", "f", "f", "f"), off = kind === "w" ? 8 + R() * 10 : 0;
+  return [kind, off, 20 + R() * 11, pick("t", "l", "l", "p", "r"), pick("o", "o", "h", "x", "p"), pick("c", "c", "c", "c", "m", "m", "s", "b"), 86 + R() * 14,
+    pick("a", "a", "o", "o", "h", "c", "i"), pick(...dark), pick(accent, ...metal), pick(...metal), pick("212121", "212121", "212121", accent), pick("97959b", accent), pick(accent, ...metal),
+    R() < 0.2 ? pick("c8e7ff", "42ffcd", "ff5b35", "839bef") : "", [0], [100], 0, 0, 0];
+}
+// a robot with no team number at all
+const PLAIN = ["w", 10, 27, "l", "o", "c", 96, "a", "2a2c30", "a9acb1", "8d9095", "26272a", "7f8287", "8d9095", "", [0], [100], 0, 0, 0];
+export const lookRow = (team) => (+team ? TEAM_LOOKS[+team] || drawnLook(+team) : PLAIN);
+export function shooterOf(team, fps = 30) {
+  const r = lookRow(team), kind = r[0], half = clamp(r[2] / 100, 0.19, 0.31), turret = kind === "t" || kind === "2";
+  const most = kind === "t" ? 0.1 : half - 0.055;
+  return { turret, lanes: r[15].map((y) => clamp(y / 100, -most, most)), share: r[16].map((v) => v / 100), gap: Math.round((r[17] / 1000) * fps), rate: r[18] || 6, back180: r[19] === 180 };
+}
+// Counted fuel with no detected launch (its launch time is made up, about 1.1 s before the count): balls one robot
+// would launch within VOLLEY_JOIN_S leave as volleys of the sizes its shooter throws, apart by its own stagger. The
+// launches move by at most that much, so the arrivals still agree with the score bar. Where the bar jumps by more than the
+// shooter can throw (it was not seen counting), the rest leave earlier, at the shooter's own rate, up to VOLLEY_EARLY_S
+const VOLLEY_JOIN_S = 0.27, VOLLEY_EARLY_S = 2;
+function groupVolleys(D, unseen, fps) {
+  const R = mulberry32(10554), join = Math.round(VOLLEY_JOIN_S * fps), early = Math.round(VOLLEY_EARLY_S * fps), rest = Math.ceil(LANE_REST_S * fps);
+  for (const s of SLOTS) {
+    const S = D.robots[s].shooter, list = unseen.filter((u) => u.pre === s).sort((a, b) => a.lf - b.lf), V = [];
+    const wide = S.lanes.length > 1 && !S.turret;
+    for (let i = 0; i < list.length;) {
+      let size = 1, r = R(), j = i + 1;
+      if (wide) while (size < S.share.length && r > S.share[size - 1]) r -= S.share[size++ - 1];
+      while (j < list.length && j - i < size && list[j].lf - list[i].lf <= join) j++;
+      const n = j - i;
+      V.push({ us: list.slice(i, j), t: Math.round(list.slice(i, j).reduce((a, u) => a + u.lf, 0) / n), step: Math.max(S.turret ? 1 : rest, S.gap + 1, Math.round((fps * n) / S.rate)) });
+      i = j;
+    }
+    for (let k = V.length - 2; k >= 0; k--) V[k].t = Math.max(V[k].t - early, Math.min(V[k].t, V[k + 1].t - V[k].step));
+    for (let k = 1; k < V.length; k++) V[k].t = Math.max(V[k].t, V[k - 1].t + Math.min(V[k].step, rest));
+    for (const v of V) v.us.forEach((u, k) => { u.lf = v.t + (k ? Math.floor(R() * (S.gap + 1)) : 0); });
+  }
+}
+
 // robot pose at fractional frame t (absolute video frame). est: estimated (coasted) frame; ns: not seen (also est,
 // see markNotSeen; the position is then the last seen one), nsS: seconds since the last seen frame (0 when seen);
 // view: seen only in an alliance camera at this frame (a seen frame, never est); sol, gho, vis: how it is drawn (see
 // markShown)
+// tur: the turrets' directions in the field frame (null: no turret)
 export function poseAt(D, s, t) {
   const T = D.tracks[s];
   let i = t - D.f0;
@@ -419,18 +472,23 @@ export function poseAt(D, s, t) {
     est: T.est[i0] === 1, sp: T.sp[s0] + (T.sp[s1] - T.sp[s0]) * (si - s0), i: i0,
     ns: T.ns[i0] === 1, nsS: T.nsS[i0],
     sol: T.sol[i0] + (T.sol[i1] - T.sol[i0]) * u, gho: T.gho[i0] + (T.gho[i1] - T.gho[i0]) * u, vis: T.vis[i0] + (T.vis[i1] - T.vis[i0]) * u, view: !!T.view && T.view[i0] === 1,
+    tur: T.tur ? T.tur.map((a) => a[i0] + wrap(a[i1] - a[i0]) * u) : null,
   };
 }
 
 // ---------------------------------------------------------------------------------------------- heading (inferred)
 const targetPoint = (D, L) => [L.tx, L.ty];
 
-function computeHeadings(D) {
+// Which way each robot faces, and each turret points. extra: further launches the simulation adds ([{ src, lf, tx, ty }]:
+// counted fuel with no detected launch), aimed like the detected ones. A robot with a fixed shooter turns the side it
+// fires from to its target around a launch; one with a turret keeps the heading of its driving, its turret turns
+export function computeHeadings(D, extra = []) {
   const fps = D.fps, f0 = D.f0, K = 4, SMOOTH = 7;
   for (const s of SLOTS) {
-    const T = D.tracks[s], n = T.n, al = D.robots[s].alliance;
-    const aim = new Float32Array(n).fill(NaN);
-    const mine = D.launches.filter((L) => L.src === s);
+    const T = D.tracks[s], n = T.n, al = D.robots[s].alliance, X = T.rx, Y = T.ry, shooter = D.robots[s].shooter;
+    const aim = new Float32Array(n).fill(NaN), at = new Int32Array(n).fill(-1);   // at: which launch it is aimed for
+    const mine = D.launches.filter((L) => L.src === s).concat(extra.filter((L) => L.src === s)).sort((a, b) => a.lf - b.lf);
+    const back = shooter.back180 && !shooter.turret ? Math.PI : 0;
     // while in a launch burst: face the target of the nearest launch of this robot (own hub if none)
     for (const [a, b] of D.shootRuns[s]) {
       const near = mine.filter((L) => L.lf >= a - 10 && L.lf <= b + 10);
@@ -440,17 +498,21 @@ function computeHeadings(D) {
         let best = null, bd = 1e9;
         for (const L of near) { const d = Math.abs(L.lf - f); if (d < bd) { bd = d; best = L; } }
         const p = best ? targetPoint(D, best) : D.geo.hub[al];
-        aim[i] = Math.atan2(p[1] - T.y[i], p[0] - T.x[i]);
+        aim[i] = Math.atan2(p[1] - Y[i], p[0] - X[i]) + back;
+        at[i] = best ? mine.indexOf(best) : -1;
       }
     }
-    for (const L of mine) {
+    mine.forEach((L, q) => {
       const p = targetPoint(D, L);
-      for (let f = L.lf - 15; f <= L.lf + 5; f++) {
+      for (let f = L.lf - 15; f <= L.lf + 9; f++) {
         const i = f - f0;
-        if (i < 0 || i >= n) continue;
-        aim[i] = Math.atan2(p[1] - T.y[i], p[0] - T.x[i]);
+        // between two launches: the nearer one's target
+        if (i < 0 || i >= n || (at[i] >= 0 && Math.abs(mine[at[i]].lf - f) < Math.abs(L.lf - f))) continue;
+        aim[i] = Math.atan2(p[1] - Y[i], p[0] - X[i]) + back;
+        at[i] = q;
       }
-    }
+    });
+    if (shooter.turret) aim.fill(NaN);
     const tgt = new Float32Array(n);
     let prev = NaN;
     for (let i = 0; i < n; i++) {
@@ -458,7 +520,7 @@ function computeHeadings(D) {
       if (Number.isNaN(d)) {
         const a = Math.max(0, i - K), b = Math.min(n - 1, i + K);
         const dt = (b - a) / fps;
-        const vx = (T.x[b] - T.x[a]) / dt, vy = (T.y[b] - T.y[a]) / dt;
+        const vx = (X[b] - X[a]) / dt, vy = (Y[b] - Y[a]) / dt;
         if (Math.hypot(vx, vy) > 0.35) d = Math.atan2(vy, vx);
       }
       tgt[i] = Number.isNaN(d) ? prev : d;
@@ -480,7 +542,28 @@ function computeHeadings(D) {
       head[i] = (c[b + 1] - c[a]) / (b - a + 1);
     }
     T.head = head;
+    T.tur = shooter.turret ? shooter.lanes.map((y) => turretTrack(D, T, y, al, mine, at)) : null;
+    // not seen: heading and turrets stay as they were last seen
+    for (let i = 0; i < n; i++) if (T.ns[i]) { const h = T.hold[i]; head[i] = head[h]; if (T.tur) for (const a of T.tur) a[i] = a[h]; }
   }
+}
+// One turret's direction (field frame, radians, unwrapped) at every frame: at the own hub, or around a launch at that
+// launch's target; at most TURRET_RATE, eased both ways in time so that it is there when the launch comes
+export const TURRET_RATE = 8;                      // rad/s (est.)
+function turretTrack(D, T, y, al, mine, at) {
+  const n = T.n, u = new Float64Array(n), hub = D.geo.hub[al], step = TURRET_RATE / D.fps;
+  for (let i = 0; i < n; i++) {
+    const c = Math.cos(T.head[i]), s = Math.sin(T.head[i]), px = T.rx[i] + TURRET_X * c - y * s, py = T.ry[i] + TURRET_X * s + y * c;
+    const p = at[i] >= 0 ? targetPoint(D, mine[at[i]]) : hub, a = Math.atan2(p[1] - py, p[0] - px);
+    u[i] = i ? u[i - 1] + wrap(a - u[i - 1]) : a;
+  }
+  const f = u.slice(), b = u.slice();
+  for (let i = 1; i < n; i++) f[i] = clamp(u[i], f[i - 1] - step, f[i - 1] + step);
+  for (let i = n - 2; i >= 0; i--) b[i] = clamp(u[i], b[i + 1] - step, b[i + 1] + step);
+  const out = new Float32Array(n), h = 3, cum = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) cum[i + 1] = cum[i] + (f[i] + b[i]) / 2;
+  for (let i = 0; i < n; i++) { const p = Math.max(0, i - h), q = Math.min(n - 1, i + h); out[i] = (cum[q + 1] - cum[p]) / (q - p + 1); }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------- simulation
@@ -542,9 +625,15 @@ export function simulate(D) {
     }
     return false;
   };
+  // where a ball leaves robot src at frame f from one of its shooter's lanes (or heads), in the field frame
+  const outlet = (src, f, lane, off = 0) => {
+    const p = poseAt(D, src, f), S = D.robots[src].shooter, c = Math.cos(p.h), s = Math.sin(p.h), y = S.lanes[lane] || 0;
+    const lx = S.turret ? TURRET_X : SHOOTER_X + (S.back180 ? -SHOOTER_OUT : SHOOTER_OUT), ex = S.turret ? SHOOTER_OUT : 0, a = S.turret ? p.tur[lane] ?? p.h : 0, b = S.turret ? a : p.h;
+    return [p.x + lx * c - y * s + ex * Math.cos(a) - off * Math.sin(b), p.y + lx * s + y * c + ex * Math.sin(a) + off * Math.cos(b), D.robots[src].spec.shooterZ + g.groundZ(p.x, p.y)];
+  };
   // from: [x, y] where a launch by a robot not seen starts (its measured launch point, else the robot's last seen
   // position; classifyLaunches), at that robot's shooter height; null: at the robot's shooter
-  function makeFlight(src, al, hp, lf, kind, tx, ty, obsT, from = null) {
+  function makeFlight(src, al, hp, lf, kind, tx, ty, obsT, from = null, lane = 0) {
     let x0, y0, z0;
     if (hp) {
       const o = g.outpost[al];
@@ -552,9 +641,7 @@ export function simulate(D) {
     } else if (from) {
       [x0, y0] = from; z0 = D.robots[src].spec.shooterZ + g.groundZ(x0, y0);
     } else {
-      const p = poseAt(D, src, lf);
-      const sz = D.robots[src].spec.shooterZ;
-      x0 = p.x - Math.cos(p.h) * 0.08; y0 = p.y - Math.sin(p.h) * 0.08; z0 = sz + g.groundZ(p.x, p.y);
+      [x0, y0, z0] = outlet(src, lf, lane);
     }
     let x1 = tx, y1 = ty, z1;
     if (kind === "h" || kind === "m") z1 = HUB_TOP_Z + BALL_R;   // ends as it drops through the opening (or hits the rim)
@@ -571,24 +658,46 @@ export function simulate(D) {
     const TH = (vzH + Math.sqrt(Math.max(0, vzH * vzH - 2 * G * (z1 - z0)))) / G;
     const Ts = obsT ? clamp(obsT, TH * 0.9, TH * 1.25) : TH;
     const vz = (z1 - z0 + 0.5 * G * Ts * Ts) / Ts;
-    return { lf, T: Ts * fps, Ts, x0, y0, z0, x1, y1, z1, vz, kind, al, src, hp };
+    return { lf, T: Ts * fps, Ts, x0, y0, z0, x1, y1, z1, vz, kind, al, src, hp, lane };
   }
 
   // Scoring shots do not all drop through the centre of the opening: each one ends at its own point inside the
   // hexagon (simulated; nothing measures where a ball enters). The spread is wider along the shot than across it and
-  // stays 0.40 m from the centre, so the ball clears the rim (41.93 in across the flats). It has its own seed and only
-  // moves the drawn end point: flight times, the pairing with the score bar and the ball physics are unchanged.
+  // stays 0.40 m from the centre, so the ball clears the rim (41.93 in across the flats). Balls from a wide shooter's lanes
+  // come in side by side, as they left. No two balls reach the rim in the same place at the same time: a point too near
+  // another arrival is drawn again. It has its own seed and moves only the end point, never a launch or a flight time.
   const rngHub = mulberry32(72);
   const bell = () => rngHub() + rngHub() + rngHub() - 1.5;   // roughly normal, sd 0.5
   function scatterHub(F) {
     let ux = F.x1 - F.x0, uy = F.y1 - F.y0;
     const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
-    let a = bell() * 0.42, b = bell() * 0.30;                  // along the shot, across it (m)
-    const r = Math.hypot(a, b);
-    if (r > 0.40) { a *= 0.40 / r; b *= 0.40 / r; }
-    F.x1 += ux * a - uy * b; F.y1 += uy * a + ux * b;
+    const S = F.hp ? null : D.robots[F.src].shooter, wide = S && !S.turret && S.lanes.length > 1;
+    // which side of the shot the lane is on: the lanes run across the robot, whose firing side faces the hub
+    const off = wide ? clamp(S.lanes[F.lane] * (S.back180 ? -1 : 1), -0.26, 0.26) : 0, spread = wide ? 0.1 : 0.3;
+    const cx = F.x1, cy = F.y1, tA = F.lf + F.T, all = arrivals[F.al];
+    let best = null, gap = -1;
+    for (let k = 0; k < 120 && gap < 1.12 * 2 * BALL_R; k++) {
+      let a = bell() * 0.42, b = off + bell() * (spread + 0.012 * k);      // along the shot, across it (m)
+      const r = Math.hypot(a, b);
+      if (r > 0.40) { a *= 0.40 / r; b *= 0.40 / r; }
+      const x = cx + ux * a - uy * b, y = cy + uy * a + ux * b;
+      let d = 9;                                               // to the nearest other ball, both near the rim (they fall at about 4 m/s)
+      for (const o of all) { const dt = Math.abs(o[0] - tA); if (dt < 4) d = Math.min(d, Math.hypot(o[1] - x, o[2] - y, (dt / fps) * 4)); }
+      if (d > gap) { gap = d; best = [x, y]; }
+    }
+    [F.x1, F.y1] = best;
+    all.push([tA, F.x1, F.y1]);
     return F;
   }
+  const arrivals = { red: [], blue: [] };
+
+  // start a flight at its lane's outlet; its end and its time stay
+  // balls from one lane on the same frame leave side by side: how far out the one after k others is
+  const twin = (k) => (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (2 * BALL_R + 0.01);
+  const aimFrom = (F, off = 0) => {
+    [F.x0, F.y0, F.z0] = outlet(F.src, F.lf, F.lane, off);
+    F.vz = (F.z1 - F.z0 + 0.5 * G * F.Ts * F.Ts) / F.Ts;
+  };
 
   // ---- 1. detected launches
   const launches = [];
@@ -597,7 +706,6 @@ export function simulate(D) {
     const from = !L.hp && L.ns ? [L.rx, L.ry] : null;
     const F = makeFlight(L.src, L.al, L.hp, L.lf, L.kind, L.tx, L.ty, (L.ef - L.lf) / fps, from);
     F.L = L; F.conv = L.conv; F.from = from;
-    if (F.kind === "h") scatterHub(F);
     launches.push(F);
   }
   launches.sort((a, b) => a.lf - b.lf);
@@ -635,7 +743,7 @@ export function simulate(D) {
       const rf = (41.93 * IN) / Math.sqrt(3);
       const r = Math.max(rf + BALL_R + 0.01, (g.HUB_HALF + BALL_R + 0.01) / Math.max(Math.abs(c), Math.abs(sn)));
       const M = makeFlight(F.src, al, F.hp, F.lf, "m", hx + c * r, hy + sn * r, F.L ? (F.L.ef - F.L.lf) / fps : null, F.from);
-      Object.assign(F, M, { L: F.L, conv: F.conv, from: F.from, miss: true, rimN: [c, sn], near: nearSide });
+      Object.assign(F, M, { L: F.L, conv: F.conv, from: F.from, miss: true, rimN: [c, sn], near: nearSide, lane: F.lane });
     }
   }
   // who most likely launched it: in its own zone, launching, else nearest to the hub (decided now for the look-ahead).
@@ -648,6 +756,42 @@ export function simulate(D) {
     u.lf = Math.round(u.f - 1.1 * fps);       // launched ~1.1 s before it was counted
     const c = inZoneRobots(u.al, u.lf);
     u.pre = c.length ? c[0].s : null;
+  }
+  groupVolleys(D, unseen, fps);
+  // robots turn (or turn their turrets) to these launches too; then every flight starts at its lane's outlet as the
+  // robot stands at that moment. Launch frames and flight times stay as they are
+  computeHeadings(D, unseen.filter((u) => u.pre).map((u) => ({ src: u.pre, lf: u.lf, tx: g.hub[u.al][0], ty: g.hub[u.al][1] })));
+  const busy = Object.fromEntries(SLOTS.map((s) => [s, D.robots[s].shooter.lanes.map(() => new Uint8Array(n + 1))]));   // which frames each lane launches on
+  const rngLane = mulberry32(2935);
+  // a launch that falls to another robot than foreseen (the first had no ball left): a robot with a fixed shooter turns
+  // to it in the half second before (from its last launch, if that is nearer) and back to its way after, the short way
+  const faceFor = (src, f, p) => {
+    const T = D.tracks[src], S = D.robots[src].shooter, i = f - f0, H = Math.round(fps / 2);
+    if (S.turret || i < 0 || i >= n || T.ns[i]) return;
+    let last = f - 1;
+    while (f - last < H && !busy[src].some((B) => B[last - f0])) last--;
+    let a = i, b = i;
+    while (a > 0 && !T.ns[a - 1] && i - a < Math.max(4, Math.min(H, f - last))) a--;
+    while (b < n - 1 && !T.ns[b + 1] && b - i < H) b++;
+    const ha = T.head[a], hb = T.head[b], to = Math.atan2(p[1] - T.y[i], p[0] - T.x[i]) + (S.back180 ? Math.PI : 0), ease = (u) => u * u * (3 - 2 * u);
+    for (let k = a; k <= i; k++) T.head[k] = ha + wrap(to - ha) * (i > a ? ease((k - a) / (i - a)) : 1);
+    for (let k = i + 1; k <= b; k++) T.head[k] = to + wrap(hb - to) * ease((k - i) / (b - i));
+  };
+  // the lane that has rested longest around frame f (the balls of a volley so leave from different ones), and how long
+  const restedLane = (src, f) => {
+    let best = 0, rest = -1;
+    const B = busy[src], k0 = Math.floor(rngLane() * B.length);
+    for (let k = 0; k < B.length; k++) {
+      const q = (k + k0) % B.length;
+      let r = 0;                                               // (off either end of the video: undefined, free)
+      while (r < 60 && !B[q][f - f0 - r] && !B[q][f - f0 + r]) r++;
+      if (r > rest) { rest = r; best = q; }
+    }
+    return [best, rest];
+  };
+  for (const F of launches) {
+    if (!F.hp && !F.from) { F.lane = restedLane(F.src, F.lf)[0]; aimFrom(F, twin(busy[F.src][F.lane][F.lf - f0]++)); }
+    if (F.kind === "h") { scatterHub(F); }
   }
 
   // ---- demand per robot (look-ahead for collecting)
@@ -787,9 +931,15 @@ export function simulate(D) {
         let src = u.pre && hop[u.pre] > 0 && !pp.ns && g.inOwnZone(u.al, pp.x) ? u.pre : null;
         if (!src) { const c = inZoneRobots(u.al, f).filter((q) => hop[q.s] > 0); src = c.length ? c[0].s : null; }
         if (!src) { st.unseenFlashOnly++; continue; }
+        // no lane free just now (a lane needs LANE_REST_S between balls): a moment later
+        let [lane, rest] = restedLane(src, f);
+        if (rest < LANE_REST_S * fps && (u.wait = (u.wait || 0) + 1) <= 30) { at(f + 1, { k: "unseen", u }); continue; }
+        const others = busy[src][lane][f - f0]++;
+        if (src !== u.pre) faceFor(src, f, g.hub[u.al]);
         hop[src]--; st.unseenFromRobot++;
-        const F = scatterHub(makeFlight(src, u.al, false, f, "h", ...g.hub[u.al], null));
-        F.inferred = true;
+        const F = scatterHub(makeFlight(src, u.al, false, f, "h", ...g.hub[u.al], null, null, lane));
+        if (others) aimFrom(F, twin(others));
+        F.inferred = true; F.pre = u.pre;
         fly(F, f);
       } else if (e.k === "arrive") {
         if (e.F.ghost) continue;
