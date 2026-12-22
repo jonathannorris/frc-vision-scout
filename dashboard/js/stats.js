@@ -40,7 +40,7 @@ function fuelChart(meta, s, ymax) {
     g += `<text x="${l + i * slot + slot / 2}" y="${H - b + 11}" class="tick" text-anchor="middle">${PERIOD_LABEL[p]}</text>`;
     if (!row) return;
     const e = row.fuel_est || 0, lo = row.fuel_low ?? e, hi = row.fuel_high ?? e;
-    const tip = `${PERIOD_LABEL[p]}: estimate ${e} balls (range ${lo}–${hi}), ${fuelMethod(meta).grade ? "grade" : "confidence"} ${row.confidence || "–"}; ${hubTxt}; shooting ${fmt(row.seconds_shooting, 1)} s`;
+    const tip = `${PERIOD_LABEL[p]}: estimate ${e} balls (range ${lo}–${hi}), ${fuelMethod(meta).grade ? "grade" : "confidence"} ${row.confidence || "–"}; ${hubTxt}; scoring and passing ${fmt(row.seconds_shooting, 1)} s`;
     g += `<g><title>${esc(tip)}</title><rect x="${l + i * slot}" y="${t}" width="${slot}" height="${ph}" fill="transparent"/>`;
     if (e > 0) g += `<path d="${barPath(x, Y(e), bw, Y(0) - Y(e))}" fill="${slotColor(s)}"/>`;
     if (hi > lo) {
@@ -95,7 +95,7 @@ function absentCard(meta, s, heading) {
     <header><svg width="18" height="18">${shapeSvg(s, 9, 9, 7)}</svg><h3>${teamHtml(meta, s, (t) => teamLink(t, meta.event_key))}</h3>${heading ? "" : nickSpan(teamLabel(meta, s), meta.event_key)}
       <span class="dim">${heading ? matchLink(meta, heading) + " · " : ""}${al}</span></header>
     <p class="dnp-note">Did not play this match. ${esc(w.note)}</p>
-    <p class="dnp-note dim">No track, launches or stats; the ${esc(al)} alliance's fuel is shared among the two robots that played.</p>
+    <p class="dnp-note dim">No track, shots or stats; the ${esc(al)} alliance's fuel is shared among the two robots that played.</p>
     ${w.detail ? `<details class="dnp-why"><summary>Why</summary><p class="dim">${esc(w.detail)}</p></details>` : ""}
   </article>`;
 }
@@ -134,7 +134,7 @@ export function robotCard(meta, s, { ymax, smax, heading = null, playLink = true
     ${nameBarHtml(meta, s, { long: true })}
     <div class="tiles">${fuelTile}
       <div class="tile"><div class="lab">Distance</div><div class="num">${ftNum(sm.distance_m ?? sc.distance_m)}<small> ft</small></div><div class="sub dim">auto ${ftNum(sm.distance_auto_m)} · teleop ${ftNum(sm.distance_teleop_m)}</div></div>
-      <div class="tile"><div class="lab">Shooting</div><div class="num">${fmt(sc.seconds_shooting, 1)}<small> s</small></div><div class="sub dim">${fmt(sc.hub_launches_detected)} hub launches detected${sc.wasted_hub_launches ? `, ${sc.wasted_hub_launches} while hub off` : ""}</div></div>
+      <div class="tile"><div class="lab">Scoring and passing</div><div class="num">${fmt(sc.seconds_shooting, 1)}<small> s</small></div><div class="sub dim">${fmt(sc.hub_launches_detected)} hub shots detected${sc.wasted_hub_launches ? `, ${sc.wasted_hub_launches} while hub off` : ""}</div></div>
       <div class="tile"><div class="lab">Detected</div><div class="num">${pct(sm.detected_frac ?? sc.detected_frac)}</div><div class="sub dim">longest estimated gap ${fmt(sm.longest_coasted_gap_s, 1)} s</div></div>
       <div class="tile"><div class="lab">Speed</div><div class="num">${ftNum(sm.mean_speed_mps, 1)}<small> ft/s</small></div><div class="sub dim">mean · p95 ${ftNum(sm.p95_speed_mps, 1)}</div></div>
     </div>
@@ -236,9 +236,9 @@ export function scoutingTable(meta) {
   const rows = (meta.tables.scouting_summary || []).slice().sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
   if (!rows.length) return `<p class="dim">No scouting_summary.csv for this match.</p>`;
   const rng = (e, l, h) => `~${fmt(e)} <span class="dim">(${fmt(l)}–${fmt(h)})</span>`;
-  return `<table class="data"><thead><tr><th>Team</th><th class="n">Distance ft</th><th class="n">Detected</th><th class="n">Shooting s</th>
+  return `<table class="data"><thead><tr><th>Team</th><th class="n">Distance ft</th><th class="n">Detected</th><th class="n" title="seconds spent scoring or passing">Scoring s</th>
     <th class="n">Auto fuel (est.)</th><th class="n">Teleop fuel (est.)</th><th class="n">Total fuel (est.)</th><th class="n">Share of alliance</th>
-    <th class="n">Hub launches</th><th class="n">While hub off</th><th>Grade</th></tr></thead><tbody>
+    <th class="n">Hub shots</th><th class="n">While hub off</th><th>Grade</th></tr></thead><tbody>
     ${rows.map((r) => isAbsent(meta, r.slot) ? `<tr class="absent"><td><b>${teamHtml(meta, r.slot, (t) => teamLink(t, meta.event_key))}</b></td><td colspan="10" class="dim">did not play</td></tr>` : isDoubtful(meta, r.slot) ? `<tr class="doubt"><td><b>${teamHtml(meta, r.slot, (t) => teamLink(t, meta.event_key))}</b></td><td colspan="10" class="dim">numbers left out</td></tr>` : `<tr><td><b>${teamHtml(meta, r.slot, (t) => teamLink(t, meta.event_key))}</b></td><td class="n">${ftNum(r.distance_m)}</td><td class="n">${pct(r.detected_frac)}</td>
       <td class="n">${fmt(r.seconds_shooting, 1)}</td><td class="n">${rng(r.auto_fuel_est, r.auto_fuel_low, r.auto_fuel_high)}</td>
       <td class="n">${rng(r.teleop_fuel_est, r.teleop_fuel_low, r.teleop_fuel_high)}</td><td class="n">${rng(r.total_fuel_est, r.total_fuel_low, r.total_fuel_high)}</td>
@@ -259,7 +259,7 @@ function periodTable(meta) {
       const by = fuelByPeriod(meta, s);
       const cell = (p) => (by[p] ? `${fmt(by[p].fuel_est)} <span class="dim">(${fmt(by[p].fuel_low)}–${fmt(by[p].fuel_high)})</span>` : "–");
       return `<tr><td><b>${teamHtml(meta, s, (t) => teamLink(t, meta.event_key))}</b></td>${PERIODS.map((p) => `<td class="n">${cell(p)}</td>`).join("")}<td class="n">${cell("total")}</td></tr>`;
-    }).join("")}</tbody></table><p class="note small">Estimated balls scored per robot and period (low–high in brackets). Periods by estimated launch time; auto includes the transition.</p>`;
+    }).join("")}</tbody></table><p class="note small">Estimated balls scored per robot and period (low–high in brackets). Periods by the estimated time of the shot; auto includes the transition.</p>`;
 }
 
 export function allianceTable(meta) {
@@ -268,11 +268,11 @@ export function allianceTable(meta) {
   // human-player and unattributed low-high are the spread over the pipeline's alternative assumptions, not the kind of
   // range the robots have since 14 Dec 2026; beside the new robot ranges they are left out
   const spread = !fuelMethod(meta).range;
-  return `<table class="data"><thead><tr><th>Alliance</th><th>Period</th><th class="n" title="balls counted by the score bar, placed in the period of their estimated launch">Counted, by launch period</th><th class="n">Robots (est.)</th><th class="n">Human player (est.)</th><th class="n">Unattributed</th></tr></thead><tbody>
+  return `<table class="data"><thead><tr><th>Alliance</th><th>Period</th><th class="n" title="balls counted by the score bar, placed in the period they were shot in, by estimate">Counted, by when shot</th><th class="n">Robots (est.)</th><th class="n">Human player (est.)</th><th class="n">Unattributed</th></tr></thead><tbody>
     ${rows.map((r) => `<tr><td>${esc(r.alliance)}</td><td>${esc(PERIOD_LABEL[r.period] || r.period)}</td><td class="n">${fmt(r.counter_balls)}</td><td class="n">${fmt(r.robots_est)}</td>
       <td class="n">${fmt(r.human_player)}${spread ? ` <span class="dim">(${fmt(r.human_player_low)}–${fmt(r.human_player_high)})</span>` : ""}</td>
       <td class="n">${fmt(r.unattributed)}${spread ? ` <span class="dim">(${fmt(r.unattributed_low)}–${fmt(r.unattributed_high)})</span>` : ""}</td></tr>`).join("")}
-    </tbody></table><p class="note small">Alliance totals are the score-bar counter (exact by construction); each counted ball is placed in the period of its estimated launch, so per period these differ from the official counts above; the robots / human player / unattributed split is estimated.</p>${doubtNote(rows)}`;
+    </tbody></table><p class="note small">Alliance totals are the score-bar counter (exact by construction); each counted ball is placed in the period it was shot in, by estimate, so per period these differ from the official counts above; the robots / human player / unattributed split is estimated.</p>${doubtNote(rows)}`;
 }
 
 // alliance_fuel "robots_in_doubt" (export, possible no-show): balls the estimate credits to a robot that may not have
@@ -293,8 +293,8 @@ export function teamTable(entries) {
     ["Teleop fuel (est.)", (m, s) => { const r = scoutRow(m, s); return r ? `~${fmt(r.teleop_fuel_est)} <span class="dim">(${fmt(r.teleop_fuel_low)}–${fmt(r.teleop_fuel_high)})</span>` : "–"; }],
     ["Share of alliance fuel", (m, s) => { const r = scoutRow(m, s); return r ? `${pct(r.share_of_alliance_fuel)} <span class="dim">(${pct(r.share_low)}–${pct(r.share_high)})</span>` : "–"; }],
     ["Confidence grade", (m, s) => { const r = scoutRow(m, s); return r && r.confidence ? `<span class="grade g${esc(r.confidence)}">${esc(r.confidence)}</span>` : "–"; }],
-    ["Seconds shooting", (m, s) => fmt((scoutRow(m, s) || {}).seconds_shooting, 1)],
-    ["Hub launches detected", (m, s) => fmt((scoutRow(m, s) || {}).hub_launches_detected)],
+    ["Seconds scoring and passing", (m, s) => fmt((scoutRow(m, s) || {}).seconds_shooting, 1)],
+    ["Hub shots detected", (m, s) => fmt((scoutRow(m, s) || {}).hub_launches_detected)],
     ["Distance (ft)", (m, s) => ftNum((summaryRow(m, s) || {}).distance_m)],
     ["Mean speed (ft/s)", (m, s) => ftNum((summaryRow(m, s) || {}).mean_speed_mps, 1)],
     ["Detected", (m, s) => pct((summaryRow(m, s) || {}).detected_frac)],

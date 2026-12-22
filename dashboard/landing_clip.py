@@ -47,10 +47,15 @@ for s, t in f["tracks"].items():
     robots[s] = {"team": R["team"], "alliance": R["alliance"], "box": box, "box_smooth": smooth(box), "x": [fx(v) for v in t["x"][sl]], "y": [fy(v) for v in t["y"][sl]],
                  "speed_ftps": [r(v and v * 3.28084) for v in t["sp"][sl]], "seen": "".join("1" if c == "d" else "0" for c in t["status"][sl]),
                  "match_path_5hz": {"x": [fx(v) for v in t["x"][::round(fps / 5)]], "y": [fy(v) for v in t["y"][::round(fps / 5)]], "seen": "".join("1" if c == "d" else "0" for c in t["status"][::round(fps / 5)])}}
+def kind(d, alliance):
+    """"shot" (at the own hub; from inside the own zone it always is one), "pass", or None where the software could not tell."""
+    own = d["launch_x"] is not None and (L_M - d["launch_x"] if alliance == "red" else d["launch_x"]) < 4.03
+    return "shot" if own or d["target"] == "own_hub" else "pass" if d["target"] == "pass" else None
+
 F = f["launches"]["fields"]; L = []; whole = {s: [] for s in robots}
 for row in f["launches"]["rows"]:
     d = dict(zip(F, row)); 
-    if d["slot"] in whole: whole[d["slot"]].append([round((d["launch_frame"] - f0) / fps, 1), fx(d["launch_x"]), fy(d["launch_y"])])
+    if d["slot"] in whole: whole[d["slot"]].append([round((d["launch_frame"] - f0) / fps, 1), fx(d["launch_x"]), fy(d["launch_y"]), kind(d, robots[d["slot"]]["alliance"]), fx(d["land_x"]), fy(d["land_y"])])
     k = d["launch_frame"] - START
     if 0 <= k < N and d["slot"]: L.append({"frame": k, "end_frame": d["end_frame"] - START, "slot": d["slot"], "at_hub": d["target"] == "own_hub", "from_px": [r(d["u0"]), r(d["v0"])], "to_px": [r(d["u1"]), r(d["v1"])]})
 for s in robots: robots[s]["match_launches"] = whole[s]

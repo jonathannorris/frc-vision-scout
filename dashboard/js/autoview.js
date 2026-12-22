@@ -6,9 +6,9 @@
 // By match, the field beside the video is the 2D map (default) or the 3D replay, switched by the "Field: 3D | 2D"
 // row as on the match page (js/field3d.js FieldView with this view as its clock; the choice is kept under its own
 // key, "frcdash.autoFieldView"). By team stays 2D only.
-// The facts (zones in order, shooting bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
+// The facts (zones in order, scoring bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime, gradeTip, fuelCaveat, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, seenWord, VIEW_TEXT } from "./data.js";
+import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime, gradeTip, fuelCaveat, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, seenWord, VIEW_TEXT } from "./data.js";
 import { STYLE, slotColor, slotShape, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize,
   placeLabels, markerPath, withAlpha, OWN_COLORS, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
 import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, NOT_SEEN_KEY, VIEW_KEY } from "./playback.js";
@@ -109,8 +109,8 @@ export function describeAuto(r, auto, falseLaunches) {
   const q = quality(r), parts = [];
   const shots = r.bursts || [];
   const shotTxt = () => {
-    if (!shots.length) return r.launches && r.launches.length ? `${r.launches.length} launch${r.launches.length > 1 ? "es" : ""} detected but no sustained shooting` : "no shooting detected";
-    if (falseLaunches) return `launches detected at ${shots.map((b) => fmtRange(b.t0, b.t1)).join(" and ")} are treated as false by the fuel estimate (balls off a hub nearby)`;
+    if (!shots.length) return r.launches && r.launches.length ? `${r.launches.length} shot${r.launches.length > 1 ? "s" : ""} detected but no sustained scoring` : "no scoring detected";
+    if (falseLaunches) return `shots detected at ${shots.map((b) => fmtRange(b.t0, b.t1)).join(" and ")} are treated as false by the fuel estimate (balls off a hub nearby)`;
     return shots.map((b, i) => `${i ? "again " : "shoots "}${shotWhere(b)} at ${fmtRange(b.t0, b.t1)}${b.det < 0.5 ? " (position estimated)" : ""}`).join("; ");
   };
   if (q === "uncertain") {
@@ -259,8 +259,8 @@ function zoneChips(r) {
   }).join("")}</div>`;
 }
 function shotsList(r, falseL) {
-  if (!(r.bursts || []).length) return `<span class="dim">none detected${r.launches && r.launches.length ? ` (${r.launches.length} isolated launch${r.launches.length > 1 ? "es" : ""})` : ""}</span>`;
-  return r.bursts.map((b) => `<div>${fmtRange(b.t0, b.t1)} · ${esc(shotWhere(b))} · ${b.hub_launches} hub launch${b.hub_launches === 1 ? "" : "es"} detected${b.det < 0.5 ? ` <span class="est">position estimated</span>` : ""}${falseL ? ` <span class="dim">(treated as false)</span>` : ""}</div>`).join("");
+  if (!(r.bursts || []).length) return `<span class="dim">none detected${r.launches && r.launches.length ? ` (${r.launches.length} isolated shot${r.launches.length > 1 ? "s" : ""})` : ""}</span>`;
+  return r.bursts.map((b) => `<div>${fmtRange(b.t0, b.t1)} · ${esc(shotWhere(b))} · ${b.hub_launches} hub shot${b.hub_launches === 1 ? "" : "s"} detected${b.det < 0.5 ? ` <span class="est">position estimated</span>` : ""}${falseL ? ` <span class="dim">(treated as false)</span>` : ""}</div>`).join("");
 }
 
 // official auto fuel per alliance (TBA) beside the score bar's count at the end of auto
@@ -563,7 +563,7 @@ export class AutoView {
       <span class="k"><svg width="12" height="12"><path d="M2 2L10 10M10 2L2 10" stroke="#bbb" stroke-width="2"/></svg>end of auto</span>
       <span class="k"><svg width="12" height="12"><circle cx="6" cy="6" r="3.6" fill="#fff" stroke="#bbb" stroke-width="1.8"/></svg>every ${TICK_S} s</span>
       <span class="k"><svg width="14" height="12"><path d="M2 2L12 6L2 10Z" fill="#bbb"/></svg>direction</span>
-      <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>shooting (detected launches)${m.falseSlots.size ? `; grey = treated as false (${[...m.falseSlots].sort().join(", ")})` : ""}</span>
+      <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>scoring or passing${m.falseSlots.size ? `; grey = treated as false (${[...m.falseSlots].sort().join(", ")})` : ""}</span>
       <span class="k dim">bold = driven so far · red end left, far side on top (as the camera)</span>`;
   }
 
@@ -660,7 +660,7 @@ export class AutoView {
         if (SLOTS.includes(row)) {
           const t = trackAt(this.m, row, f), ns = t && t.notSeen ? notSeenAt(this.m, row, f) : null;
           s += `<br><b>${esc(teamText(this.m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} (position not drawn)` : t ? `${t.inView ? seenWord(t, true) : t.coasted ? "position estimated" : "detected"}, ${esc(STYLE.zone_label[t.zone] || t.zone)}` : "no track"}`;
-          if (shootingAt(this.m, row, f)) s += ", shooting";
+          if (shootingAt(this.m, row, f)) s += `, ${fuelActionAt(this.m, row, f)}`;
         }
         return s;
       },
@@ -686,7 +686,7 @@ export class AutoView {
           <dt>Start</dt><dd>${esc(cap(startPhrase(r, A.lanes_m).replace(/^starts /, "")))}${startEst ? ` <span class="est">estimated — first detected at ${fmtS(r.first_detected_s)} s</span>` : ""}</dd>
           <dt>Route</dt><dd>${zoneChips(r)}</dd>
           <dt>Distance</dt><dd>${fmtFt(r.distance_m)} driven <span class="dim">· furthest ${fmtFt(r.furthest.depth_m)} from own wall at ${fmtS(r.furthest.t)} s${r.furthest.status !== "d" ? " (estimated)" : ""}</span></dd>
-          <dt>Shooting</dt><dd>${shotsList(r, r.launches_false)}</dd>
+          <dt>Scoring</dt><dd>${shotsList(r, r.launches_false)}</dd>
         </dl>
         ${r.fuel && fuelCaveat(m.meta, r.fuel.confidence_reason) ? `<details class="notes"><summary>Fuel estimate caveats</summary><p>${esc(fuelCaveat(m.meta, r.fuel.confidence_reason))}</p></details>` : ""}
       </article>`;
@@ -745,7 +745,7 @@ export class AutoView {
       <span class="k"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="#111" stroke-width="1.3"/><circle cx="10" cy="10" r="4" fill="#bbb"/></svg>start (hollow = estimated)</span>
       <span class="k"><svg width="12" height="12"><path d="M2 2L10 10M10 2L2 10" stroke="#bbb" stroke-width="2"/></svg>end</span>
       <span class="k"><svg width="12" height="12"><circle cx="6" cy="6" r="3.6" fill="#fff" stroke="#bbb" stroke-width="1.8"/></svg>every ${TICK_S} s</span>
-      <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>shooting burst</span>
+      <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>scoring burst</span>
       <span class="k dim">click a match to hide/show it, Shift+click to show only that match; hover or tap a match card below to highlight it</span>`;
     this.drawTeamAll();
   }
@@ -816,7 +816,7 @@ export class AutoView {
   }
   teamTable() {
     const rows = this.entries.map((e, i) => ({ e, i, ...this.entryAuto(e) }));
-    return `<table class="data"><thead><tr><th>Match</th><th>Alliance</th><th>Start</th><th class="n">Detected</th><th class="n">Distance</th><th>Zones in order</th><th>Shooting</th><th class="n">Auto fuel (est.)</th><th>Grade</th></tr></thead><tbody>
+    return `<table class="data"><thead><tr><th>Match</th><th>Alliance</th><th>Start</th><th class="n">Detected</th><th class="n">Distance</th><th>Zones in order</th><th>Scoring</th><th class="n">Auto fuel (est.)</th><th>Grade</th></tr></thead><tbody>
       ${rows.map((x) => {
         const r = x.r;
         if (!r || !r.has_track) return `<tr><td><b>${matchLink(x.e.meta)}</b>${idMark(x.e.meta, x.e.slot)}</td><td></td><td colspan="7" class="dim">${isAbsent(x.e.meta, x.e.slot) ? "did not play" : isDoubtful(x.e.meta, x.e.slot) ? "may not have played: numbers left out" : "no auto data"}</td></tr>`;
@@ -829,7 +829,7 @@ export class AutoView {
           <td class="n">~${f.fuel_est ?? "–"} <span class="dim">(${f.fuel_low ?? "–"}–${f.fuel_high ?? "–"})</span></td>
           <td>${f.confidence && f.confidence !== "-" ? `<span class="grade g${esc(f.confidence)}">${esc(f.confidence)}</span>` : "–"}</td></tr>`;
       }).join("")}</tbody></table>
-      <p class="note small">Zones are relative to the team's own alliance (own AZ = own alliance zone; own line = the hub/bump/trench band in front of it). Auto fuel = balls launched in auto (or the disabled transition) as estimated by the fuel stage.</p>`;
+      <p class="note small">Zones are relative to the team's own alliance (own AZ = own alliance zone; own line = the hub/bump/trench band in front of it). Auto fuel = balls shot in auto (or the disabled transition) as estimated by the fuel stage.</p>`;
   }
   drawTeamAll() {
     if (this.app.view !== "autoteam") return;

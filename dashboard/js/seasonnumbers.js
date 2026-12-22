@@ -119,7 +119,7 @@ export function seasonPictures(el, s) {
         <div class="sn-road" aria-hidden="true"><span class="sn-done" style="--to:${pct.toFixed(1)}%"></span>${trip.passed.map((c) => `<i style="left:${((c.miles / trip.miles) * 100).toFixed(1)}%"></i>`).join("")}<span class="sn-bot" style="--to:${pct.toFixed(1)}%"></span></div>
         <p class="sn-ends"><span>Toronto</span><span>${trip.name ? `${trip.name}, ${int(trip.miles)} miles` : `Round the world, ${int(trip.miles)} miles`}</span></p></div>
       <div class="sn-time"><p><b>${daysHours(play)}</b> of matches, back to back</p>${strip(play, "")}
-        <p><b>${daysHours(shoot)}</b> of shooting, all robots</p>${strip(shoot, "shoot")}</div>
+        <p><b>${daysHours(shoot)}</b> of scoring and passing</p>${strip(shoot, "shoot")}</div>
     </div>`;
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   pile(el.querySelector("canvas"), balls, still);
