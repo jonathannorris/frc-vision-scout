@@ -156,3 +156,7 @@ def _check(fast):
     assert both.shape == (5, 6) and (both[:, :3] == own).all() and np.allclose(both[:, 3:], got, atol=1e-6)
     r.set_candidates(teams, "own")                                       # and the old way still works after it
     assert (r.score(pv) < got).all()
+
+
+def test_either_is_the_default():
+    assert I.DEFAULTS["splits"] == "either"

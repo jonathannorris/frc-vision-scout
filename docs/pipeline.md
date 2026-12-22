@@ -809,10 +809,12 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
 - Doubted reads (`FRC_IDENTITY_DOUBT`, on by default since 21 Dec 2026, `0` = off): a main-view crop whose best window
   has almost no bumper colour and many dark pixels is marked. The tracker uses it as before; the certainty grades count
   it as a weak vote ([identity.md](identity.md#doubted-reads-experiment-87-21-dec-2026-on-by-default)).
-- Splits of a number (`FRC_IDENTITY_SPLITS`, `own` by default): `all` scores each number by the summed probability of all
-  its token splits of up to three pieces, for numbers the recogniser writes in other pieces than the tokenizer's (9584).
-  About 4-7% more model time. Off because it failed its pass rule
-  ([identity.md](identity.md#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-an-option-off)).
+- Splits of a number (`FRC_IDENTITY_SPLITS`, `either` by default since 22 Dec 2026): each window is scored in the
+  tokenizer's own pieces and by the summed probability of all splits into up to three pieces, for numbers the recogniser
+  writes in other pieces (9584). A crop is a read when either margin reaches 10. `own` = the old scoring alone, byte for
+  byte as before; `all` = the summed scoring alone. About 16% more model time than `own`. `auto_read_scores.csv` gains the
+  column `by_splits`, `window_scores.npz` and `end_scores.npz` the array `scores_splits`
+  ([identity.md](identity.md#numbers-the-reader-cuts-in-other-pieces-experiment-93-22-dec-2026-the-default)).
 - Speed: `FRC_IDENTITY_FAST=1` shares each image's encoder states among the six candidates (same reads up to FP16
   rounding; ten McMaster matches 873 s to 647 s). The batch runner turns it on by default. `FRC_IDENTITY_CASCADE`
   is faster still but loses reads exactly where robots are hard to read and is not recommended.
@@ -1064,7 +1066,8 @@ that fell back to the reader is graded on bumper reads alone.
 | `FRC_IDENTITY_CERTAINTY_BAR` | `abcn` (`abc` with rules 1) | the classes that count as confirmed |
 | `FRC_IDENTITY_CERTAINTY_VARIANT` | `segment` | `forward` is the experiment's other variant |
 
-The exact output from before 19 Dec 2026 is `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0 FRC_IDENTITY_DOUBT=0`.
+The exact output from before 19 Dec 2026 is `FRC_IDENTITY_MODE=reader FRC_IDENTITY_CERTAINTY=0 FRC_IDENTITY_DOUBT=0
+FRC_IDENTITY_SPLITS=own`.
 
 Rules 2 need no new run of the tracker or the reader: they read `auto_read_scores.csv` and the end views' stored
 scores, so exporting a match again is enough.

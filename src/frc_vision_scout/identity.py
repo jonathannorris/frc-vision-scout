@@ -80,11 +80,13 @@ bumper colour in any horizontal strip 0.18 box heights tall, `dark` = the share 
 bumpers, so NOTHING changes for the tracker: reads and vote fill use them as before. Only the certainty grades
 (identity_certainty, rules 2) count them as weak votes instead of reads. auto_read_scores.csv gets the columns strip,
 dark and doubt, a doubted read in auto_reads.json carries "doubt": 1. End views are not measured.
-All splits of a number (experiment 93, 22 Dec 2026; FRC_IDENTITY_SPLITS=all, off by default, "own" = as before): step 3
-scores a number as the tokenizer cuts it (9584 = 9 + 584), but the recogniser writes some numbers in other pieces
-(95 + 84), so 9584 was almost never read. "all" sums the probability of every split into up to SPLIT_PIECES pieces;
-the splits share their beginnings (split_tree) and cost about 4-7 % more model time. Not the default: it failed the
-experiment's pass rule (docs/identity.md, "Numbers the reader cuts in other pieces").
+Two scorings of a number (experiment 93, 22 Dec 2026; FRC_IDENTITY_SPLITS=either, the default): step 3 scores a number
+as the tokenizer cuts it (9584 = 9 + 584), but the recogniser writes some numbers in other pieces (95 + 84), so 9584 was
+almost never read. "either" also scores each number by the summed probability of all its splits into up to SPLIT_PIECES
+pieces, on the same encoder states, and a crop is a read when either margin reaches read_margin (read_scores). The first
+scoring is bit for bit the old one, so in the field view no old read disappears. "own" = only the old scoring, as before
+(byte-identical outputs); "all" = only the summed one (tested first, failed its pass rule). About 16 % more model time.
+auto_read_scores.csv gets the column by_splits, window_scores.npz and end_scores.npz the array scores_splits.
 PIPELINE_DEFAULTS below are what the batch runner (`batch run` with identity on) and the single-match command
 (`frc-vision-scout run|identify` with identity on) put in the environment when a variable is not set at all
 (apply_pipeline_defaults). Set a variable explicitly to keep an old value, e.g. FRC_IDENTITY_STEP=10.
@@ -114,7 +116,7 @@ DEFAULTS = {"step": 10, "windows": "all", "min_conf": 0.3, "min_box_w": 0.0, "ma
             "read_margin": 10.0, "fill_margin": 4.0, "device": "auto", "batch": 48, "model": MODEL, "threads": 4,
             "fast": 0, "cascade": "", "cascade_iou": 0.2,
             "adapter": "", "endview": 0, "end_margin": None, "endview_tracks": "",
-            "merge_adapter": 0, "end_tied": 0, "end_pretrack": "", "doubt": 1, "splits": "own"}
+            "merge_adapter": 0, "end_tied": 0, "end_pretrack": "", "doubt": 1, "splits": "either"}
 # Defaults of the batch runner and the single-match command when identity is on (apply_pipeline_defaults); the
 # code's own defaults above stay the old values. Experiment 23 (2026-12-13) measured MERGE_ADAPTER, STEP and END_TIED
 # on real runs; experiment 24 (2026-12-13) added END_PRETRACK=auto after a fresh-match check through the batch runner

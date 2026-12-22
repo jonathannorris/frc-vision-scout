@@ -749,29 +749,40 @@ instead of a read. `auto_read_scores.csv` has the measures (`strip`, `dark`) and
 measured. `FRC_IDENTITY_DOUBT=0` turns the mark off. Matches read before this change have no marks and are graded
 without them.
 
-### Numbers the reader cuts in other pieces (experiment 93, 22 Dec 2026, an option, off)
+### Numbers the reader cuts in other pieces (experiment 93, 22 Dec 2026, the default)
 
-The recogniser writes text in pieces. The reader scores each number in the tokenizer's own pieces, 9584 as `9` + `584`,
-but on clear pictures the model writes `95` + `84`. Its probability for `9` + `584` is then almost nothing, and the
-robot is hardly ever read: 9584 was read 5 times in 15 matches at Half Moon Bay. On drawn numbers 64 of the 764 teams at
-our events lose 3 nats or more this way, among them 9584, 7659, 9762, 2013, 9098, 9659, 7757 and 4678. The shape of the
-split alone does not tell: 9005, 9198 and 8757 are also cut 3 + 1 or 1 + 3, and the model writes them just so.
+The recogniser writes text in pieces. The reader used to score each number only in the tokenizer's own pieces, 9584 as
+`9` + `584`, but on clear pictures the model writes `95` + `84`. Its probability for `9` + `584` is then almost nothing,
+and the robot is hardly ever read: 9584 was read 5 times in 15 matches at Half Moon Bay. On drawn numbers 64 of the 764
+teams at our events lose 3 nats or more this way, among them 9584, 7659, 9762, 2013, 9098, 9659, 7757 and 4678. The shape
+of the split alone does not tell: 9005, 9198 and 8757 are also cut 3 + 1 or 1 + 3, and the model writes them just so.
 
-`FRC_IDENTITY_SPLITS=all` sums the probability of every split into up to three pieces. Numbers with more possible splits
-get no bonus, because the splits are different ways to write one text and their probabilities add up.
+Since experiment 93 every window is scored twice on the same encoder states: in the old way, and by the summed probability
+of every split into up to three pieces (`FRC_IDENTITY_SPLITS=either`). Each scoring has its own medians and margins.
 
-It is **off by default** (`own`), because it failed the rule written down before the test:
+- **Read:** a crop is a read when either margin reaches 10. The old scoring is unchanged bit for bit, so no old read of the
+  field view disappears. A handful of alliance-view reads can, because the interim tracks they are tied to change.
+- **Weak votes** (margin 4 to 10): each crop takes the scoring with the larger margin.
+- **Contradiction:** if both reach 10 with different teams, the old read stays for the tracker but is marked doubted, so
+  it can never confirm a name. It happened in none of 2,261 calibration crops.
+- **Settings:** `own` is the old reader, byte for byte. `all` uses the summed scoring alone. It was tested first and
+  failed its rule: ordinary numbers lost some of their reads, and where a robot has only one to three a match that cost
+  right names.
 
-- Hurt numbers gain a lot. 9584 went from 0 to 65-158 reads a match, 7659 from 0-13 to 95-149, and on 22 real matches
-  confirmed time rose from 13,753 to 14,477 s. Every newly confirmed name that could be checked on pictures was right.
-- Other numbers lose some reads. That hurts where reads are few: two provincials matches lost 4% of their confirmed time
-  (the limit was 2%), and in `2026nccab_qm22` a robot that did not play was no longer recognised as absent, so three
-  robots with right confirmed names (76 s) got wrong ones, graded unknown.
-- On the ten simulated matches confirmed wrong names went from 0.63 to 0.97 s. The rule allowed no rise.
+The rule was fixed before any whole match was run this way, and all five parts passed on 18 fresh real matches (Half Moon
+Bay, Cabarrus, Niagara, provincials) and the ten simulated ones:
 
-The likely cure is to count a read when either scoring gives margin 10. On the nine calibration matches that keeps every
-old read and adds the new ones (field view 1468 old, 1872 `all`, 2013 either, none on another robot). It has not been
-tested on whole matches. All looks at pictures were a Claude agent's.
+| | Old | New |
+|---|---|---|
+| Real: confirmed names | 11,969 s | 12,636 s |
+| Real: unknown | 2,203 s | 1,780 s |
+| Simulated: right | 92.18% | 92.86% |
+| Simulated: confirmed wrong | 0.63 s | 0.63 s |
+
+No event lost confirmed time. One name was newly confirmed on a robot that had another name before (`2026cahal_qm6`,
+27 s), and the picture shows it is right. No confirmed name was lost or moved, and no robot recorded as absent came back.
+
+All looks at pictures were a Claude agent's, not a person's.
 
 ## Summary: live against experiment
 
@@ -787,5 +798,5 @@ tested on whole matches. All looks at pictures were a Claude agent's.
 | Matcher first, reader as fallback | In the package behind `--identity-mode matcher_first` (14 Dec 2026); not used on the site |
 | Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; the Ontario championship's 222 matches on the site; the reader alone where the matcher cannot be used |
 | Name certainty grades | On by default since 19 Dec 2026; on the site for the Ontario championship |
-| Numbers scored by all their splits (`FRC_IDENTITY_SPLITS=all`) | An option in the code since experiment 93 (22 Dec 2026), off: failed its pass rule |
+| Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); the site's matches were read the old way until their names are run again |
 | Name certainty rules 2 and doubted reads | On by default in the code since experiment 87 (21 Dec 2026); the site's matches were graded with rules 1 until they are exported again |
