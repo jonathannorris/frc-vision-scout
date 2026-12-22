@@ -241,7 +241,10 @@ def test_stopping_daemon_and_child_together_is_no_failure(tmp_path):
     until(lambda: any(" identify " in x for x in did(root)))
     kids = subprocess.run(["pgrep", "-P", str(p.pid)], capture_output=True, text=True).stdout.split()
     for k in kids:
-        os.kill(int(k), signal.SIGTERM)
+        try:
+            os.kill(int(k), signal.SIGTERM)
+        except ProcessLookupError:                    # ended by itself just now
+            pass
     p.send_signal(signal.SIGTERM)                     # as systemd does with KillMode=control-group
     assert kids and p.wait(10) == 0
     assert not json.loads((root / "state.json").read_text())["tries"]
@@ -398,7 +401,10 @@ def test_new_detection_ahead_and_one_detector_per_event(tmp_path):
     root = setup(tmp_path, wait_poll_s=0.1, env={"FAKE_S": 0.3}, detect_group=1)
     c = json.loads((root / "queue.json").read_text())
     e = {**c["events"][0], "seed_until": "calibration"}
-    c.update(events=[{**e, "matches": []}, {**e, "run": "2026test-v4", "ahead": True, "ahead_gb": 0}], hold={"after": "2026test", "hours": 100, "go": "GO"})
+    unseen = tmp_path / "unseen"                                  # a held event whose fits nobody has looked at is not touched
+    shutil.copytree(tmp_path / "seed" / MS[0], unseen / "2026new_qm1")
+    (unseen / "2026new_qm1/calibration_batch.json").write_text(json.dumps({"needs_review": True}))
+    c.update(events=[{**e, "matches": []}, {"event": "2026new", "matches": ["2026new_qm1"], "seed_from": str(unseen), "seed_until": "calibration", "ahead": True, "ahead_gb": 0}, {**e, "run": "2026test-v4", "ahead": True, "ahead_gb": 0}], hold={"after": "2026test", "hours": 100, "go": "GO"})
     (root / "queue.json").write_text(json.dumps(c))
     w, store = root / "data/work/models/robot_pose.pt", root / "data/work/library_match/2026test"
     w.parent.mkdir(parents=True)
@@ -418,9 +424,12 @@ def test_new_detection_ahead_and_one_detector_per_event(tmp_path):
     (root / "PAUSE").unlink()
     until(lambda: (SQ.read_json(root / "state.json") or {}).get("ahead_done"), 60)
     assert sorted(x.split()[1] for x in did(root)) == ["detect"] * 4 + ["views"] * 4
+    assert not (root / "data/out/2026new_qm1").exists()
     (root / "GO").write_text("")
+    until(lambda: "2026test-v4" in ((SQ.read_json(root / "state.json") or {}).get("events_done") or {}), 60)
+    (unseen / "2026new_qm1/calibration_batch.json").write_text("{}")
     assert p.wait(60) == 0 and all((root / "staged/2026test-v4" / m / "meta.json").exists() for m in MS)
-    assert sum(" detect" in x for x in did(root)) == 4
+    assert sum(" detect" in x for x in did(root)) == 5
 
 
 def test_cpu_half_is_not_starved_by_other_jobs(tmp_path):

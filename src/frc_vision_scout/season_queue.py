@@ -992,7 +992,7 @@ class Queue:
                 if not n:
                     return e
                 wait[self.rid(e)] = n
-            if held and any(self.ahead(e) for e in todo if self.gate(e)):
+            if held and any(self.ahead(e) for e in todo if self.gate(e) and not self.fits_open(e)):
                 continue
             why = [f"{held[0]} waits {held[1]}"] if held else []
             if wait:
