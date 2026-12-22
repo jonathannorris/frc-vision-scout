@@ -1001,6 +1001,8 @@ class Queue:
             pg = read_json(self.root / "queue_page.json")
             if not pg or not pg.get("path"):
                 return
+            if stopped is None and (self.root / "PAUSE").exists():
+                stopped = pg.get("paused")            # one sentence for as long as the PAUSE file is there, after a reboot too
             ev = [{"key": e["event"], "run": self.rid(e), "second": "run" in e, "total": len(ms),
                    "done": sum(self.staged(m, e) for m in ms),
                    "set_aside": [m for m in ms if self.left_out(m) and not self.staged(m, e)],
@@ -1270,12 +1272,16 @@ def main(argv=None) -> int:
     p = sub.add_parser("pause")
     p.add_argument("why", nargs="?", default="")
     sub.add_parser("resume")
+    sub.add_parser("page", help="write the progress page now (after an edit of queue_page.json while the queue is paused)")
     sub.add_parser("unlock", help="remove the GPU lock if this queue left it behind (the unit runs this after every stop)")
     a = ap.parse_args(argv)
     root = Path(a.root).expanduser()
     if a.cmd == "pause":
         (root / "PAUSE").write_text(a.why + "\n")
         print(f"paused; go on with: rm {root / 'PAUSE'}")
+        return 0
+    if a.cmd == "page":
+        Queue(root).page()
         return 0
     if a.cmd == "resume":
         (root / "PAUSE").unlink(missing_ok=True)

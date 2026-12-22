@@ -395,6 +395,18 @@ def test_second_pass_over_some_matches(tmp_path):
     assert start(root).wait(60) == 0 and len(did(root)) == n
 
 
+def test_page_says_that_the_queue_is_paused(tmp_path):
+    root, page = setup(tmp_path), tmp_path / "QUEUE.md"
+    (root / "queue_page.json").write_text(json.dumps({"path": str(page), "paused": "Paused for experiments; downloads can go on.", "download_now": [], "later": []}))
+    (root / "PAUSE").write_text("experiments first")
+    assert SQ.main(["--root", str(root), "page"]) == 0 and "**Paused for experiments; downloads can go on.**" in page.read_text()
+    p = start(root)                                                # as after a reboot: waits, and the sentence stays
+    time.sleep(1.5)
+    assert p.poll() is None and not did(root) and "**Paused for experiments" in page.read_text()
+    (root / "PAUSE").unlink()
+    assert p.wait(60) == 0 and "Paused for experiments" not in page.read_text()
+
+
 def test_one_entry_alone_waits(tmp_path):
     """"hold" in an entry: detection-free work ahead in its turn, the entry behind it goes on, the held one follows when its file is there."""
     root = setup(tmp_path, wait_poll_s=0.1)
