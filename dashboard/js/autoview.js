@@ -1,7 +1,7 @@
 // Auto view: the autonomous period only.
-//  - By match (#/auto/<match>): the auto video with the live overlay (shared with Playback) synced to a scrubber over the
+//  - By match (/auto/<match>): the auto video with the live overlay (shared with Playback) synced to a scrubber over the
 //    auto period, all six auto paths on the field (camera orientation), and one card per robot with its routine.
-//  - By team (#/autoteam/<team>): that team's auto paths from every match it played, rotated into a common
+//  - By team (/autoteam/<team>): that team's auto paths from every match it played, rotated into a common
 //    "own alliance" frame, overlaid on one field and as small multiples, with per-match auto fuel.
 // By match, the field beside the video is the 2D map (default) or the 3D replay, switched by the "Field: 3D | 2D"
 // row as on the match page (js/field3d.js FieldView with this view as its clock; the choice is kept under its own

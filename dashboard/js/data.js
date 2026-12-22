@@ -43,15 +43,15 @@ export function sortIndex(index) {
 }
 
 export async function loadIndex(force = false) {
-  if (!indexCache || force) indexCache = sortIndex(await loadJSON("data/index.json"));
+  if (!indexCache || force) indexCache = sortIndex(await loadJSON("/data/index.json"));
   return indexCache;
 }
 export async function loadField() {
-  if (!fieldCache) fieldCache = await loadJSON("data/field.json");
+  if (!fieldCache) fieldCache = await loadJSON("/data/field.json");
   return fieldCache;
 }
 export async function loadMeta(id) {
-  if (!metaCache.has(id)) metaCache.set(id, loadJSON(`data/${encodeURIComponent(id)}/meta.json`, matchVersion(id)));
+  if (!metaCache.has(id)) metaCache.set(id, loadJSON(`/data/${encodeURIComponent(id)}/meta.json`, matchVersion(id)));
   return metaCache.get(id);
 }
 
@@ -107,13 +107,13 @@ let lastFrames = null;
 export function framesFor(id) {
   if (lastFrames && lastFrames.id === id) return lastFrames.fr;
   const v = matchVersion(id);
-  return `data/${encodeURIComponent(id)}/frames.json${v ? `?v=${encodeURIComponent(v)}` : ""}`;
+  return `/data/${encodeURIComponent(id)}/frames.json${v ? `?v=${encodeURIComponent(v)}` : ""}`;
 }
 
 export async function loadMatch(id) {
   if (matchCache.has(id)) return matchCache.get(id);
   const p = (async () => {
-    const [meta, fr] = await Promise.all([loadMeta(id), loadJSON(`data/${encodeURIComponent(id)}/frames.json`, matchVersion(id))]);
+    const [meta, fr] = await Promise.all([loadMeta(id), loadJSON(`/data/${encodeURIComponent(id)}/frames.json`, matchVersion(id))]);
     lastFrames = { id, fr };
     return decode(meta, fr);
   })();

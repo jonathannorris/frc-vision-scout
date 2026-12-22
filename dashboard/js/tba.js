@@ -16,7 +16,7 @@ export async function loadTba(index, keys = null) {
   TBA.index = index;
   const evs = Object.entries(index.events || {}).filter(([ek, e]) => e.file && (!keys || keys.includes(ek)));
   await Promise.all(evs.map(([ek, e]) => {
-    if (!tbaLoads.has(ek)) tbaLoads.set(ek, loadJSON(`data/${e.file}`, index.generated_at)
+    if (!tbaLoads.has(ek)) tbaLoads.set(ek, loadJSON(`/data/${e.file}`, index.generated_at)
       .then((d) => { TBA.events[ek] = d; }, (err) => { console.warn(`TBA data for ${ek}: ${err.message}`); }));
     return tbaLoads.get(ek);
   }));
@@ -48,9 +48,9 @@ export function tbaTeamLink(team, ek = null, { text = null, cls = "" } = {}) {
 // hash route; null otherwise
 export function teamPageHref(team) {
   const t = String(team ?? "");
-  return /^\d{1,5}$/.test(t) && TBA.index && TBA.index.teams && TBA.index.teams[t] ? `#/team/${t}` : null;
+  return /^\d{1,5}$/.test(t) && TBA.index && TBA.index.teams && TBA.index.teams[t] ? `/team/${t}` : null;
 }
-// team number -> link to the team's page in the Teams view (a plain <a href="#/team/N">: keyboard, middle-click and
+// team number -> link to the team's page in the Teams view (a plain <a href="/team/N">: keyboard, middle-click and
 // Back work); a team without a page there keeps the link to its TBA page (never the default team's page)
 export function teamLink(team, ek = null, { text = null, cls = "" } = {}) {
   const t = String(team ?? ""), href = teamPageHref(t);
