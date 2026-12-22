@@ -163,7 +163,7 @@ async function startClip() {
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches || (navigator.connection && navigator.connection.saveData);
   let wanted = !calm, inView = false;
   measure();
-  if (calm) still(); else { setLive(true); draw(0); }
+  if (calm) still(); else draw(0); // as written, with all five lines, until the first frame plays (show() makes it live)
   if ("ResizeObserver" in window) {
     const ro = new ResizeObserver(() => { measure(); const f = Math.max(0, lastFrame); lastFrame = -1; draw(f); });
     ro.observe(stage); ro.observe(plan);
