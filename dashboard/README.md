@@ -658,7 +658,7 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   (`https://www.youtube.com/iframe_api`, `https://www.youtube.com/s/player/`), player frame
   (`https://www.youtube-nocookie.com`) and the 3D field's one three.js file
   (`https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js`).
-- Hosted copy: https://frc.jonathannorris.ca (Cloudflare; see `hosting/README.md` for deploy, data sync and roll
+- Hosted copy: https://frcscout.app (Cloudflare; see `hosting/README.md` for deploy, data sync and roll
   back). `dashboard/` plus `data/dashboard/` as `/data/` is the whole app. The local file is unavailable there (the
   page detects that and uses YouTube). The CSP header is copied from `server.py` at deploy time. `meta.json`
   `video` holds the local file's relative path, size and URL (harmless, but unused when hosted).

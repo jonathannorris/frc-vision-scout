@@ -1,13 +1,19 @@
 # Hosting
 
-The dashboard is live at **https://frc.jonathannorris.ca** (first deployed 2026-12-04), in the owner's Cloudflare
-account, and since 2026-12-14 also at **https://frcscout.app**. Public: anyone with an address can open it. It asks
-search engines not to index it.
+The dashboard is live at **https://frcscout.app**, in the owner's Cloudflare account. It was first deployed
+2026-12-04 at https://frc.jonathannorris.ca, which since 2026-12-22 redirects to frcscout.app. Public: anyone with
+an address can open it. It asks search engines not to index it.
 
-Both addresses are custom domains of the same Worker and serve the same site and data; neither redirects to the
-other, and the owner has not picked a main one. `frcscout.app` is the bare name only (no `www`). In
-`wrangler.jsonc` the first address in `routes` must stay `frc.jonathannorris.ca`: `sync.py --verify` reads the first
-one as the site's address. Nothing in the Worker or the site names a host: the Worker compares a request's Origin
+Both addresses are custom domains of the same Worker. Since 2026-12-22 `frcscout.app` is the main address (the
+owner's choice), and every request for `frc.jonathannorris.ca` gets a redirect to the same path and query on
+`frcscout.app`. The part after `#` is kept by the browser, so old links such as `/#/team/610` land on the right page.
+The redirect is a Redirect Rule on the `jonathannorris.ca` zone (Rules, Redirect Rules, rule `frc_to_frcscout`,
+expression `http.host eq "frc.jonathannorris.ca"`, status 308, query kept); it touches no other host in that zone
+and runs before the Worker, so static pages are covered too. Things a browser keeps per address (robot-photo marks
+on `#/training`, view choices) made on the old address are not reachable while the redirect is on; they were not
+deleted. Cloudflare's managed `robots.txt` still answers 200 on the old address. `frcscout.app` is the bare name only
+(no `www`). In `wrangler.jsonc` the first address in `routes` must stay `frcscout.app`: `sync.py --verify` reads the
+first one as the site's address. Nothing in the Worker or the site names a host: the Worker compares a request's Origin
 and Referer with the request's own address, and the security policy allows `'self'` only. Each address has its own
 cached copies of the data files. The owner's account also holds the zone `frcvisionscout.com`; it is not attached.
 
@@ -34,7 +40,7 @@ says the request comes from another site.
 
 - Stops: another website's scripts reading the data, other sites embedding or hotlinking it, anyone listing or
   reading the bucket directly.
-- Does not stop: someone fetching `https://frc.jonathannorris.ca/data/...` directly (curl, or the address bar). The
+- Does not stop: someone fetching `https://frcscout.app/data/...` directly (curl, or the address bar). The
   site is public, so its data is too. Only a login in front of the site (Cloudflare Access) would stop that.
 
 ## Caching
@@ -274,7 +280,7 @@ existing one still works). Every save and delete is also appended to the `histor
 - YouTube's embedded-player rules and The Blue Alliance's terms for republishing results have not been checked
   (see the hosting plan).
 - To put a login in front of the site later: Cloudflare Zero Trust, Access, add an application for
-  `frc.jonathannorris.ca`.
+  `frcscout.app`.
 
 ## Files
 
