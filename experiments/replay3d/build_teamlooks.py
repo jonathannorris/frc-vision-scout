@@ -13,9 +13,14 @@ team_types_seen.json (read off pictures) and team_types_pipeline.json (from the 
                 "confidence": "high|medium|low", "by": "claude|owner|pipeline", ...}}
 or, for a robot that changed during the season, {"<team>": {"default": {...}, "events": {"<event_key>": {...}}}}.
 Who is believed, per team and event: the owner's entry in either file (the event's own before a default), the description,
-team_types_seen, team_types_pipeline (in each the event's entry, then the default), then "plain" (not known; such teams
-are not listed). The owner's entries always count. Any other counts as not there at low confidence, and Claude's "turret" and "twin" also at medium (its
-false calls in the test were turrets). Colours are used only at high confidence, greyed. Standard library only.
+the entries for that event, then the defaults, then "plain" (not known; such teams are not listed). Among entries of the
+same reach the pipeline's high ones (right for 14 of 16 teams in its blind test) come before team_types_seen; the
+pipeline's medium ones come after all of these.
+The owner's entries always count. Any other counts as not there at low confidence. At medium, Claude's "turret" and "twin"
+do not count (its false calls in the test were turrets), and the pipeline's count only where team_types_seen gives the same
+kind of shooter by itself, medium or better (alone they were right for 3 of 6). A pipeline entry that says another robot was
+seen at an event makes the team plain there. The pipeline's firing side is used at high confidence only. Colours are used
+only at high confidence, greyed. Standard library only.
 """
 from __future__ import annotations
 
@@ -31,7 +36,7 @@ SYN = HERE.parent / "synthetic"
 ORDER = ["2026onwel", "2026onnob", "2026onosh", "2026onbar", "2026ontor", "2026onham", "2026onwin", "2026onwat",
          "2026oncmp1", "", "2026oncmp", "2026dal", "2026cmptx"]
 TYPES = ["wide_clear", "wide_net", "single", "turret", "twin", "plain"]
-TYPE_FILES = ["team_types_seen.json", "team_types_pipeline.json"]      # the more trusted first
+TYPE_FILES = ["team_types_seen.json", "team_types_pipeline.json"]
 
 
 def table(path: str, name: str) -> dict:
@@ -97,24 +102,40 @@ def feed(sh: dict, kind: str) -> list:
             0 if kind in "t2" else round(sh.get("bearing_deg") or 0)]
 
 
-def usable(e) -> bool:
+def kind(e: dict) -> str:
+    return e["type"].split("_")[0]           # the two wide types differ only in the hopper's walls
+
+
+def usable(e, seen: dict | None = None) -> bool:
+    """Whether an entry counts; seen: what team_types_seen says of the team, for the pipeline's medium entries."""
     if not isinstance(e, dict) or e.get("type") not in TYPES:
         return False
-    sure = e.get("confidence")
-    if e.get("by") == "owner":
+    sure, by = e.get("confidence"), e.get("by")
+    if by == "owner" or sure == "high" or elsewhere(e):
         return True
-    return sure == "high" or (sure == "medium" and not (e.get("by") == "claude" and e["type"] in ("turret", "twin")))
+    if sure != "medium":
+        return False
+    if by == "pipeline":
+        return bool(seen) and seen.get("type") in TYPES and seen.get("confidence") in ("high", "medium") and kind(seen) == kind(e)
+    return not (by == "claude" and e["type"] in ("turret", "twin"))
+
+
+def elsewhere(e: dict) -> bool:
+    """The pipeline saw a robot at this event that is not the team's usual one, and cannot tell its type."""
+    return e.get("by") == "pipeline" and e.get("type") == "plain" and "another robot" in (e.get("note") or "")
 
 
 def type_files(folder: Path = HERE) -> list[dict]:
-    """The generic type files, the more trusted first, as {team: {event key, or "" for the default: usable entry}}."""
-    files = []
+    """The generic type files as {team: {event key, or "" for the default: usable entry}}."""
+    files, seen = [], {}
     for name in TYPE_FILES:
         f, out, unused = folder / name, {}, 0
         for team, v in (json.loads(f.read_text()) if f.exists() else {}).items():
             v = v if isinstance(v, dict) else {}
             every = {"": v.get("default"), **(v.get("events") or {})} if "default" in v or "events" in v else {"": v}
-            good = {ev: e for ev, e in every.items() if usable(e)} if team.isdigit() else {}
+            if name == TYPE_FILES[0]:
+                seen[team] = every.get("") or {}
+            good = {ev: e for ev, e in every.items() if usable(e, seen.get(team))} if team.isdigit() else {}
             unused += len([e for e in every.values() if e]) - len(good)
             if good:
                 out[team] = good
@@ -129,10 +150,14 @@ def choose(team: str, ev: str, files: list[dict], described: bool) -> list | Non
     order = [m.get(k) for k in (ev, "") for m in mine if (m.get(k) or {}).get("by") == "owner"]
     if not order and described:
         return None
-    order += [m.get(k) for m in mine for k in (ev, "") if m.get(k)]
+    def rank(e: dict) -> int:
+        return 1 if e.get("by") != "pipeline" else 0 if e.get("confidence") == "high" or elsewhere(e) else 2
+    found = [(rank(m[k]) == 2, k != ev, rank(m[k]), i) for i, m in enumerate(mine) for k in dict.fromkeys((ev, "")) if m.get(k)]
+    order += [mine[i][ev if not far else ""] for _, far, _, i in sorted(found)]      # the pipeline's medium entries come last
     e = order[0] if order else {"type": "plain"}
     sure = e.get("confidence") == "high"
-    return [e["type"], e.get("fires") == "back" and e["type"] not in ("turret", "twin"),
+    back = e.get("fires") == "back" and e["type"] not in ("turret", "twin") and (sure or e.get("by") != "pipeline")
+    return [e["type"], back,
             greyed(e.get("frame")) if sure else "", greyed(e.get("accent")) if sure else ""]
 
 
