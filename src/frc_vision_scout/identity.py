@@ -109,7 +109,7 @@ DEFAULTS = {"step": 10, "windows": "all", "min_conf": 0.3, "min_box_w": 0.0, "ma
             "read_margin": 10.0, "fill_margin": 4.0, "device": "auto", "batch": 48, "model": MODEL, "threads": 4,
             "fast": 0, "cascade": "", "cascade_iou": 0.2,
             "adapter": "", "endview": 0, "end_margin": None, "endview_tracks": "",
-            "merge_adapter": 0, "end_tied": 0, "end_pretrack": "", "doubt": 1}
+            "merge_adapter": 0, "end_tied": 0, "end_pretrack": "", "doubt": 1, "splits": "own"}
 # Defaults of the batch runner and the single-match command when identity is on (apply_pipeline_defaults); the
 # code's own defaults above stay the old values. Experiment 23 (2026-12-13) measured MERGE_ADAPTER, STEP and END_TIED
 # on real runs; experiment 24 (2026-12-13) added END_PRETRACK=auto after a fresh-match check through the batch runner
@@ -135,10 +135,13 @@ _ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDV
         "cascade": ("FRC_IDENTITY_CASCADE", str), "cascade_iou": ("FRC_IDENTITY_CASCADE_IOU", float),
         "merge_adapter": ("FRC_IDENTITY_MERGE_ADAPTER", _flag), "end_tied": ("FRC_IDENTITY_END_TIED", _flag),
         "end_pretrack": ("FRC_IDENTITY_END_PRETRACK", str),
+        "splits": ("FRC_IDENTITY_SPLITS", lambda v: v.strip().lower()),
         "doubt": ("FRC_IDENTITY_DOUBT", lambda v: int(str(v).strip().lower() not in ("0", "off", "false", "no")))}
 # window sets: name -> list of (window name, width fraction or None for the whole band, x start fraction)
 _W45 = [round(x, 2) for x in np.arange(0, 1 - 0.45 + 1e-6, 0.12)]   # 0, .12, .24, .36, .48
 _W65 = [round(x, 2) for x in np.arange(0, 1 - 0.65 + 1e-6, 0.12)]   # 0, .12, .24
+SPLITS = ("all", "own")   # FRC_IDENTITY_SPLITS
+SPLIT_PIECES = 3          # "all": splits of at most this many pieces
 WINDOW_SETS = {
     "all": [("band", None, 0.0)] + [(f"w0.45_{x:.2f}", 0.45, x) for x in _W45] + [(f"w0.65_{x:.2f}", 0.65, x) for x in _W65],
     "few5": [("band", None, 0.0), ("w0.45_0.00", 0.45, 0.0), ("w0.45_0.24", 0.45, 0.24), ("w0.45_0.48", 0.45, 0.48),
@@ -175,6 +178,8 @@ def settings(**over) -> dict:
     s.update({k: v for k, v in over.items() if v is not None})
     if s["windows"] not in WINDOW_SETS:
         raise ValueError(f"windows must be one of {sorted(WINDOW_SETS)}, not {s['windows']!r}")
+    if s["splits"] not in SPLITS:
+        raise ValueError(f"FRC_IDENTITY_SPLITS must be one of {SPLITS}, not {s['splits']!r}")
     if s["cascade"]:
         ps, t = cascade_params(s)
         if ps % int(s["step"]) or ps <= int(s["step"]):
@@ -358,6 +363,7 @@ class Reader:
         self.pad = gc.pad_token_id if gc.pad_token_id is not None else tok.pad_token_id
         self.tok, self.model_name = tok, model
         self.candidates: list[int] = []
+        self.splits = "own"
         self._dec_cache: dict[int, tuple] = {}
         self.merged = bool(merge and adapter)
         self.fast = bool(fast)
@@ -388,8 +394,13 @@ class Reader:
         for layer in layers:
             layer.encoder_attn.forward = types.MethodType(fwd, layer.encoder_attn)
 
-    def set_candidates(self, teams: list[int]) -> None:
+    def set_candidates(self, teams: list[int], splits: str = "own") -> None:
+        """splits (FRC_IDENTITY_SPLITS): "own" = each number as the tokenizer's own pieces; "all" = every way to cut it
+        into at most SPLIT_PIECES pieces of the vocabulary (number_splits)."""
         torch = self.torch
+        self.splits = splits
+        if splits != "own":
+            return self._set_splits(teams)
         ids = [self.tok(str(t), add_special_tokens=False).input_ids for t in teams]
         L = max(len(x) for x in ids) + 1
         dec_in = torch.full((len(teams), L), self.pad, dtype=torch.long)
@@ -402,6 +413,38 @@ class Reader:
         self.dec_mask = (self.tgt != -100).long()
         self.L, self.candidates = L, list(teams)
         self._dec_cache = {}
+
+    def _set_splits(self, teams: list[int]) -> None:
+        """All splits of all numbers as one tree of pieces: a node = one beginning ("9" of 9+584 and of 9+58+4 is one
+        node, the start is the root of all). The decoder reads the tree in one row per image; a node sees only its own
+        beginning (self._tree's mask), so every split scores exactly as it would in a row of its own."""
+        torch, dec = self.torch, self.model.decoder.model.decoder
+        if not dec.config.use_learned_position_embeddings:
+            raise RuntimeError(f"FRC_IDENTITY_SPLITS=all does not know the position embedding of {self.model_name}")
+        t = split_tree([str(x) for x in teams], self.tok.get_vocab(), self.start, self.eos)
+        put = lambda v: torch.tensor(v, dtype=torch.long, device=self.device)   # noqa: E731
+        mask = torch.zeros(t["sees"].shape, dtype=self.dtype, device=self.device)
+        mask.masked_fill_(torch.tensor(~t["sees"], device=self.device), torch.finfo(self.dtype).min)
+        self._tree = (put(t["token"]), put(t["depth"]), mask)
+        self._steps = (put(t["step_node"]), put(t["step_token"]), put(t["step_split"]))
+        self._split_team, self.candidates, self._dec_cache = put(t["split_team"]), list(teams), {}
+
+    def _score_splits(self, enc) -> np.ndarray:
+        """(n, K) log P of each number = log of the summed probability of its splits, given the encoder states."""
+        torch, dec, n = self.torch, self.model.decoder.model.decoder, enc.shape[0]
+        token, depth, mask = self._tree
+        h = dec.embed_tokens(token)[None] + dec.embed_positions(token[None], position_ids=depth)
+        if dec.layernorm_embedding is not None:
+            h = dec.layernorm_embedding(h)
+        h, mask = h.expand(n, -1, -1), mask[None, None].expand(n, 1, -1, -1)
+        for layer in dec.layers:
+            h = layer(h, mask, enc, use_cache=False)
+            h = h[0] if isinstance(h, tuple) else h
+        lp = self.model.decoder.output_projection(h).float().log_softmax(-1)
+        node, tok, split = self._steps
+        per_split = torch.zeros(n, len(self._split_team), device=self.device).index_add_(1, split, lp[:, node, tok])
+        return torch.stack([per_split[:, self._split_team == k].logsumexp(1) for k in range(len(self.candidates))],
+                           1).cpu().numpy()
 
     def pixels(self, images: list[np.ndarray]):
         from PIL import Image
@@ -416,6 +459,8 @@ class Reader:
             enc = self.model.encoder(pixel_values=pv).last_hidden_state
             if getattr(self.model, "enc_to_dec_proj", None) is not None:
                 enc = self.model.enc_to_dec_proj(enc)
+            if self.splits != "own":
+                return self._score_splits(enc)
             n, K = enc.shape[0], len(self.candidates)
             cached = self._dec_cache.get(n)
             if cached is None:
@@ -435,6 +480,42 @@ class Reader:
             lp = out.logits.float().log_softmax(-1)
             g = lp.gather(-1, tg_c)[..., 0] * dm
             return g.sum(-1).view(n, K).cpu().numpy()
+
+
+def number_splits(number: str, vocab, pieces: int = SPLIT_PIECES) -> list[list[str]]:
+    """Every way to cut a number into at most `pieces` pieces that the vocabulary has: 9584 -> 9+584, 95+84, 9+5+84 ...
+    A number that cannot be cut that short gets its shortest splits."""
+    def cut(t: str) -> list[list[str]]:
+        return [[t[:k]] + rest for k in range(1, len(t) + 1) if t[:k] in vocab for rest in (cut(t[k:]) if t[k:] else [[]])]
+
+    every = cut(number)
+    return [x for x in every if len(x) <= max(pieces, min(map(len, every)))]
+
+
+def split_tree(numbers: list[str], vocab, start: int, eos: int) -> dict:
+    """The splits of several numbers as a tree of token beginnings (Reader._set_splits). token, depth: per node, node 0 =
+    the start; sees[i, j]: node j is node i or one of its beginnings; steps: split step_split goes on from node
+    step_node with token step_token (its last one = the end of the text); split_team: number index per split."""
+    nodes: dict[tuple, int] = {(): 0}
+    token, depth, step_node, step_token, step_split, split_team = [start], [0], [], [], [], []
+    for k, number in enumerate(numbers):
+        for pieces in number_splits(number, vocab):
+            ids = [vocab[p] for p in pieces]
+            for c, t in enumerate(ids + [eos]):
+                here = tuple(ids[:c])
+                if here not in nodes:
+                    nodes[here] = len(token)
+                    token.append(ids[c - 1])
+                    depth.append(c)
+                step_node.append(nodes[here])
+                step_token.append(t)
+                step_split.append(len(split_team))
+            split_team.append(k)
+    sees = np.zeros((len(token), len(token)), bool)
+    for path, i in nodes.items():
+        sees[i, [nodes[path[:c]] for c in range(len(path) + 1)]] = True
+    return dict(token=token, depth=depth, sees=sees, step_node=step_node, step_token=step_token, step_split=step_split,
+                split_team=split_team)
 
 
 def load_adapter(model, path: str) -> dict:
@@ -672,6 +753,8 @@ def write_outputs(match_id: str, sc: pd.DataFrame, teams: dict, s: dict, meta: d
     sc[cols].to_csv(od / SCORES_FILE, index=False)
     per_team = {str(t): int(sum(r["team"] == t for r in reads)) for al in ("red", "blue") for t in teams[al]}
     st = {k: s[k] for k in ("step", "windows", "min_conf", "min_box_w", "max_overlap", "read_margin", "fill_margin")}
+    if s.get("splits", "own") != "own":
+        st["splits"] = s["splits"]
     if s.get("endview"):
         st.update(read_margin=min(float(s["read_margin"]), float(s["end_margin"])),
                   field_read_margin=float(s["read_margin"]), end_read_margin=float(s["end_margin"]))
@@ -724,7 +807,7 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
     if end_data is None:
         crops = cut_crops(match_id, d)
     t_crop = time.time() - t
-    reader.set_candidates(teams["red"] + teams["blue"])
+    reader.set_candidates(teams["red"] + teams["blue"], s.get("splits", "own"))
     wset = WINDOW_SETS[s["windows"]]
     casc = None
     if s["cascade"]:   # pass 1 on every P-th frame, pass 2 only next to promising pass-1 crops (cascade_select)
@@ -866,7 +949,7 @@ def run_end(match_id: str) -> dict:
     prev_reader = _READER
     reader = get_reader(s)
     load_s = st["load_s"] + (reader.load_s if reader is not prev_reader else 0.0)
-    reader.set_candidates(teams["red"] + teams["blue"])
+    reader.set_candidates(teams["red"] + teams["blue"], s.get("splits", "own"))
     tracks = pd.read_csv(out_dir(match_id) / "tracks.csv")
     end_data = st.get("end_data")
     kw = {"end_data": end_data} if end_data is not None else {}
