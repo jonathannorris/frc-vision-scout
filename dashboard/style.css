@@ -954,7 +954,6 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 #evsList path { fill: #8a8f98; opacity: 0.6; }
 #evsList .red { fill: #f0595a; } #evsList .blue { fill: #5b9dff; } #evsList .po { opacity: 1; }
 #evsList .none { fill: #4a4f59; opacity: 1; }
-#evsList.quiet .red:not(.po), #evsList.quiet .blue:not(.po) { fill: #7d838e; opacity: 0.75; } #evsList.quiet .none { fill: #363a42; }
 #evsList .mid, #evsList .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #evsList .n { text-align: right; }
 #view-events details.more { margin-top: 10px; }
