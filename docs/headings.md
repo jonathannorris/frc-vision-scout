@@ -54,7 +54,7 @@ of it, with its own certainty.
 
 - **In the pipeline** (`FRC_HEADINGS=1`): the alliance-view pass looks at the robots in the frames it decodes anyway; the batch
   turns the looks into headings just before the export. A match without alliance views is looked at in a decode of its own.
-  Cost on the home PC with two cores: SPEEDTBD a match on top of a view pass of 27 to 36 s, plus about 6 s once per process
+  Cost on the home PC with two cores: 8 to 10 s a match on top of a view pass of 27 to 36 s, plus about 6 s once per process
   (the card builds its kernels); 0.3 s in the batch. A decode of its own takes about 20 s.
 - **In the season queue:** add to `env` in `queue.json`: `FRC_HEADINGS` 1, `FRC_HEADINGS_WEIGHTS` and `FRC_HEADINGS_FRONTS`
   (full paths). The views and final phases then do the rest.
