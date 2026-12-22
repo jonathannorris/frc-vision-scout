@@ -61,7 +61,7 @@ RAW = Path("/Volumes/2TB/frc-match-tracker-data/tba")  # The Blue Alliance's own
 TOP = 970  # the score that fills a skyline: one scale for every event, so they can be compared
 
 
-PROVINCIALS = {"oncmp1": "Provincials, Science", "oncmp2": "Provincials, Technology", "oncmp": "Provincial final"}
+PROVINCIALS = {"oncmp1": "Provincials, Science", "oncmp2": "Provincials, Technology", "oncmp": "Ontario Provincial Championship"}
 RECENT = 10  # events on the page: the latest by date; the rest are on the Events page
 
 

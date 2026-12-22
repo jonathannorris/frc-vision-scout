@@ -16,7 +16,7 @@ const lines = [line("2026arc", "Archimedes Division", "2026-04-29"), line("2026c
   line("2026ausc", "Southern Cross Regional", "2026-03-12", "Regional")];
 
 test("by district: Ontario first with its provincials, regionals, then Houston", () => {
-  assert.deepEqual(groupLines(lines, "district").map(([h, l]) => [h, l.map((x) => x.name)]), [["Ontario", ["North Bay", "Provincial final"]], ["California", ["Half Moon Bay"]],
+  assert.deepEqual(groupLines(lines, "district").map(([h, l]) => [h, l.map((x) => x.name)]), [["Ontario", ["North Bay", "Ontario Provincial Championship"]], ["California", ["Half Moon Bay"]],
     ["XX District", ["Somewhere"]], ["Regionals", ["Southern Cross Regional"]], ["Championship in Houston", ["Einstein Field", "Archimedes Division"]]]);
 });
 
