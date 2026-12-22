@@ -134,7 +134,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <div class="in">
     <h1>Simulated match video</h1>
     <p>Rendering FRC matches in Blender from a real match's own data, so that every frame comes with the exact answer.</p>
-    <p class="meta">FRC Vision Scout · experiment · updated 21 Dec 2026 · every check here was made by a Claude agent, none by a person</p>
+    <p class="meta">FRC Vision Scout · experiment · updated 22 Dec 2026 · every check here was made by a Claude agent, none by a person</p>
   </div>
 </header>
 <main>
@@ -143,7 +143,8 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   <h2>Latest: one match for each of twelve events (21 December)</h2>
   <p>Twelve whole matches rendered on the night of 20 to 21 December, each drawn in its event's own broadcast layout with six robots modelled on the teams that played. Each still is a frame of the simulated field picture. The simulated video is the whole broadcast screen: the field, both alliance cameras and the score bar. Beside it is the real match it was made from, on YouTube, to compare. Scores are red then blue.</p>
   <p class="note">All twelve matches were rendered again on 21 December to cut the shimmer on the robots: the field picture now uses 16 samples a pixel in place of 8, and a filter steadies robots that are standing still. Their links below are the new videos; the truth files did not change, and the stills are frames of the first render. The alliance camera pictures in the new videos were taken from the first videos, so they have been encoded twice and are slightly softer. McMaster, Windsor and Georgian had also been corrected earlier that day for balls on the floor that turned black for a moment (32 frames in all).</p>
-  <p>The tracker overlay is the same simulated video with what our tracker recorded drawn on it: each robot's box, team number, speed in ft/s and shots. Because these matches are simulated, the right answer is known. Over the ten Ontario matches the tracker showed the right team number for 81% of the time it showed a robot and a wrong one for 0.2%. The rest is almost all marked unknown, shown as the alliance colour and a slot, such as R1 or B2. Each card gives its own two figures. Names come from reading the bumper numbers alone, without the visual matcher. A name without a solid reading behind it is marked unknown instead of guessed. Durham shows the price of that: its bumper numbers were rarely readable, so most of its robots go unnamed.</p>
+  <p>The tracker overlay is the same simulated video with what our tracker recorded drawn on it: each robot's box, team number, speed in ft/s and shots. Because these matches are simulated, the right answer is known. Over the ten Ontario matches the tracker showed the right team number for 92% of the time it showed a robot, and a wrong one for under 0.1%. The rest is almost all marked unknown, shown as the alliance colour and a slot, such as R1 or B2. Each card gives its own two figures. Names come from reading the bumper numbers alone, without the visual matcher.</p>
+  <p>These ten overlays were redrawn on 22 December, up from 81% right. To use the two alliance cameras, the tracker first works out where each camera is from the field tags it can read. The tags in our simulated matches glow too much, so it could place only 2 of the 20 cameras and skipped the bumper numbers seen by the rest. That is why most of Durham’s robots had no name. It now also looks at a darkened copy of the picture, which places all 20, and Durham went from 24% to 98%. The fix was developed on these same videos, so the new figures are not an independent test. The two Championship matches did not change.</p>
   <div class="group">
     <h3>Ontario district events <span>8 matches</span></h3>
     <p class="sub">Eight district events, one qualification match each.</p>
@@ -157,7 +158,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>423–458</dd></div>
           <div><dt>Length</dt><dd>2:47 <small>5,000 frames</small></dd></div>
         </dl>
-        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 54.8 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simham_qm47_s16_rules2_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 52.0 MB, names right 89%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=jStlDYyqgvQ">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 54.8 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simham_qm47_s16_tags_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 52.1 MB, names right 89%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=jStlDYyqgvQ">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onnob-qm2">
@@ -170,7 +171,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>221–278</dd></div>
           <div><dt>Length</dt><dd>2:44 <small>4,928 frames</small></dd></div>
         </dl>
-        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 43.6 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simnob_qm2_s16_rules2_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 36.3 MB, names right 84%, wrong under 1%</small></span><span><a href="https://www.youtube.com/watch?v=GEyNJ6DRXhA">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 43.6 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simnob_qm2_s16_tags_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 36.5 MB, names right 89%, wrong under 1%</small></span><span><a href="https://www.youtube.com/watch?v=GEyNJ6DRXhA">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-ontor-qm48">
@@ -183,7 +184,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>281–220</dd></div>
           <div><dt>Length</dt><dd>2:45 <small>4,938 frames</small></dd></div>
         </dl>
-        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 52.3 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simtor_qm48_s16_rules2_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 48.3 MB, names right 98%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=IxGBsgKpUCM">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 52.3 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simtor_qm48_s16_tags_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 48.3 MB, names right 98%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=IxGBsgKpUCM">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onosh-qm55">
@@ -196,7 +197,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>205–242</dd></div>
           <div><dt>Length</dt><dd>2:44 <small>4,932 frames</small></dd></div>
         </dl>
-        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 42.3 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simosh_qm55_s16_rules2_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 35.1 MB, names right 24%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=9i1aTucX8yw">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 42.3 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simosh_qm55_s16_tags_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 36.1 MB, names right 98%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=9i1aTucX8yw">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onwat-qm10">
@@ -209,7 +210,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>117–439</dd></div>
           <div><dt>Length</dt><dd>2:44 <small>4,933 frames</small></dd></div>
         </dl>
-        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 51.3 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwat_qm10_s16_rules2_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 49.9 MB, names right 94%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=QKNhqpfIC3s">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 51.3 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwat_qm10_s16_tags_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 50.1 MB, names right 97%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=QKNhqpfIC3s">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onwin-qm61">
@@ -222,7 +223,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>158–496 <small>when the real broadcast cuts away with 9 s left, where this video stops</small></dd></div>
           <div><dt>Length</dt><dd>2:36 <small>4,688 frames</small></dd></div>
         </dl>
-        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 46.9 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwin_qm61_s16_rules2_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 46.6 MB, names right 84%, wrong under 1%</small></span><span><a href="https://www.youtube.com/watch?v=FXnNemWEjvg">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 46.9 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwin_qm61_s16_tags_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 46.6 MB, names right 90%, wrong under 1%</small></span><span><a href="https://www.youtube.com/watch?v=FXnNemWEjvg">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onbar-qm46">
@@ -235,7 +236,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>381–133</dd></div>
           <div><dt>Length</dt><dd>2:45 <small>4,937 frames</small></dd></div>
         </dl>
-        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 41.6 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simbar_qm46_s16_rules2_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 43.0 MB, names right 94%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=92Bcjy9bIdg">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 41.6 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simbar_qm46_s16_tags_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 43.0 MB, names right 94%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=92Bcjy9bIdg">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-onwel-qm7">
@@ -248,7 +249,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>218–276</dd></div>
           <div><dt>Length</dt><dd>2:45 <small>4,944 frames</small></dd></div>
         </dl>
-        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 45.4 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwel_qm7_s16_rules2_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 49.2 MB, names right 87%, wrong 1%</small></span><span><a href="https://www.youtube.com/watch?v=SZdBvGmeDbU">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 45.4 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwel_qm7_s16_tags_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 49.3 MB, names right 93%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=SZdBvGmeDbU">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
   </div>
@@ -265,7 +266,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Real score</dt><dd>286–671</dd></div>
           <div><dt>Length</dt><dd>2:44 <small>4,922 frames</small></dd></div>
         </dl>
-        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 76.1 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmp1_qm60_s16_rules2_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 63.9 MB, names right 76%, wrong under 1%</small></span><span><a href="https://www.youtube.com/watch?v=LZoTg5gRqk0">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 76.1 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmp1_qm60_s16_tags_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 64.2 MB, names right 84%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=LZoTg5gRqk0">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
     <article class="match" id="m-oncmp-f1m1">
@@ -279,7 +280,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
           <div><dt>Length</dt><dd>2:44 <small>4,923 frames</small></dd></div>
         </dl>
       <p class="note">The simulated winner is the wrong alliance: blue wins here by 19, red won the real match by 36.</p>
-        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 76.6 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmp_f1m1_s16_rules2_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 58.0 MB, names right 76%, wrong under 1%</small></span><span><a href="https://www.youtube.com/watch?v=K2fXTipwTaA">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
+        <p class="watch"><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_events13_broadcast_s16_1080p.mp4">Watch the simulated match</a> <small>1080p, 76.6 MB</small></span><span><a href="https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmp_f1m1_s16_tags_1080p.mp4">Watch the tracker overlay</a> <small>1080p, 58.1 MB, names right 88%, wrong 0%</small></span><span><a href="https://www.youtube.com/watch?v=K2fXTipwTaA">Watch the real match</a> <small>YouTube, FIRST Ontario</small></span></p>
       </div>
     </article>
   </div>

@@ -907,13 +907,41 @@ were cut (both sides count the stalled picture as match time):
 | 21 Dec | Ontario district, University of Waterloo | Final 2 | Field view only against alliance cameras | 0.0 | 1.9 | 0.5 | 0.0 | 0.0 | 0.0 | 1920 x 1080 | [overlay_2026onwat_f1m2_viewscompare_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026onwat_f1m2_viewscompare_v2_1080p.mp4) | 89.8 |
 | 21 Dec | Ontario district, University of Waterloo | Final 3 | Field view only against alliance cameras | 0.0 | 5.7 | 3.7 | 0.0 | 0.0 | 0.0 | 1920 x 1080 | [overlay_2026onwat_f1m3_viewscompare_v2_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026onwat_f1m3_viewscompare_v2_1080p.mp4) | 88.0 |
 
+Ten of the twelve overlays of the `_s16` videos, drawn again on 22 December and linked from the match cards on the
+simulated video page. Data: experiment 92's exports (`s16_exports_tags/`, code `03631f1`, on main since `b175878`): the
+alliance cameras are now also placed from a darkened copy of the picture, so all 20 Ontario alliance views have a camera
+(2 before) and their bumper reads count. Nothing else differs from the set below. Names from the bumper reader alone, no
+photo library, no visual matcher. Drawn on the home PC by `pc/overlay_s16_sim.sh` (`data_overlay.py --launches`, HEVC).
+The naming figures are shares of the robot-seconds the tracker showed, scored against the exact truth by the main session
+(`tables/tags_exports.csv`), not recounted here. Over the ten: right 80.5% to 92.2%, wrong 0.21% to 0.01%,
+unknown 19.0% to 7.7%. The fit was developed on these same renders, so this is not an independent test. Wrong names
+left: Windsor 0.6 s, North Bay 0.1 s. Daly and Einstein did not change; their files are in the set below. Checked by
+Claude: frame count of each video against its source, bucket sizes against the NAS copies, one frame of each looked at.
+On the NAS under `FRC Match Tracker Data/overlay_sim_s16_tags_20261222/`.
+
+| Date | Event | Match | Robot-s shown | Right name before | Right name | Wrong name | Unknown | Size | File | MB |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 22 Dec | McMaster | Qualification 47 | 979 | 88.6% | 88.7% | 0.0% | 11.3% | 1920 x 1080 | [overlay_2026simham_qm47_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simham_qm47_s16_tags_1080p.mp4) | 52.1 |
+| 22 Dec | North Bay | Qualification 2 | 927 | 84.1% | 89.5% | 0.0% | 10.5% | 1920 x 1080 | [overlay_2026simnob_qm2_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simnob_qm2_s16_tags_1080p.mp4) | 36.5 |
+| 22 Dec | Humber | Qualification 48 | 958 | 97.7% | 97.9% | 0.0% | 2.1% | 1920 x 1080 | [overlay_2026simtor_qm48_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simtor_qm48_s16_tags_1080p.mp4) | 48.3 |
+| 22 Dec | Durham | Qualification 55 | 963 | 24.1% | 97.7% | 0.0% | 2.3% | 1920 x 1080 | [overlay_2026simosh_qm55_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simosh_qm55_s16_tags_1080p.mp4) | 36.1 |
+| 22 Dec | Waterloo | Qualification 10 | 946 | 93.7% | 97.3% | 0.0% | 2.7% | 1920 x 1080 | [overlay_2026simwat_qm10_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwat_qm10_s16_tags_1080p.mp4) | 50.1 |
+| 22 Dec | Windsor | Qualification 61 | 890 | 84.4% | 90.2% | 0.1% | 9.3% | 1920 x 1080 | [overlay_2026simwin_qm61_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwin_qm61_s16_tags_1080p.mp4) | 46.6 |
+| 22 Dec | Georgian | Qualification 46 | 957 | 93.9% | 94.0% | 0.0% | 6.0% | 1920 x 1080 | [overlay_2026simbar_qm46_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simbar_qm46_s16_tags_1080p.mp4) | 43.0 |
+| 22 Dec | Niagara | Qualification 7 | 955 | 87.1% | 93.5% | 0.0% | 6.4% | 1920 x 1080 | [overlay_2026simwel_qm7_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simwel_qm7_s16_tags_1080p.mp4) | 49.3 |
+| 22 Dec | Ontario provincials, Science division | Qualification 60 | 937 | 75.6% | 84.2% | 0.0% | 15.8% | 1920 x 1080 | [overlay_2026simcmp1_qm60_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmp1_qm60_s16_tags_1080p.mp4) | 64.2 |
+| 22 Dec | Ontario provincials, finals | Final 1 | 839 | 76.4% | 87.9% | 0.0% | 11.9% | 1920 x 1080 | [overlay_2026simcmp_f1m1_s16_tags_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026simcmp_f1m1_s16_tags_1080p.mp4) | 58.1 |
+
+The set before it, with name certainty rules 2. Only its Daly and Einstein videos are still linked from the match cards;
+the other ten were replaced by the set above and stay on the bucket.
+
 The tracker's data drawn on all twelve `_s16` videos (21 December evening, the owner's request), linked from the match
 cards on the simulated video page. Data: experiment 87's exports with name certainty rules 2 (`s16_exports_rules2/`,
 export code main `c49fa10`; names from the bumper reader alone, no photo library, no visual matcher). Drawn on the
 home PC by `pc/overlay_s16_sim.sh` (`data_overlay.py --launches`, HEVC). The naming figures are shares of the
 robot-seconds the tracker showed, scored against the exact truth by the main session (`tables/rules2_exports.csv`), not
 recounted here; over the ten Ontario matches 80.5% right, 0.2% wrong, 19.0% unknown. Durham is mostly unnamed because
-its names had no solid read behind them. Wrong names left: Niagara 14 s, provincials Science 4 s, under 1 s in three
+its alliance cameras could not be placed: the rendered field tags glow, so too few could be read. Wrong names left: Niagara 14 s, provincials Science 4 s, under 1 s in three
 others. On Einstein 7407 and 5940 trade tracks from frame 4,832 on; their names show as unknown there. Durham's key sits
 on the red alliance view, clear of its score bar. Checked by Claude: frame count of each video against its source,
 bucket sizes against the NAS copies, one frame of each looked at. On the NAS under
