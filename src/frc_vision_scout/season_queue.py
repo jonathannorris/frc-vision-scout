@@ -516,12 +516,13 @@ class Queue:
                     self.kill_child()
                     break
                 load = os.getloadavg()[0]
-                if not gpu and frozen is None and load > self.cfg["load_max"]:
+                if not gpu and frozen is None and load > self.cfg["load_max"] and running_now() > self.cfg["load_max"]:
                     self._killpg(self.child.pid, signal.SIGSTOP)
                     frozen = time.time()
                     self.log(f"{name}: frozen, load {load:.1f}")
                     self.save(running=False, paused_why=f"load {load:.1f}")
-                elif frozen is not None and load < self.cfg["load_resume"]:
+                elif frozen is not None and (load < self.cfg["load_resume"] or
+                                             time.time() - frozen > 10 and running_now() < self.cfg["load_resume"]):
                     self._killpg(self.child.pid, signal.SIGCONT)
                     frozen_s, frozen = frozen_s + time.time() - frozen, None
                     self.log(f"{name}: goes on, load {load:.1f}")
