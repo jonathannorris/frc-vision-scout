@@ -395,6 +395,56 @@ def test_second_pass_over_some_matches(tmp_path):
     assert start(root).wait(60) == 0 and len(did(root)) == n
 
 
+def test_one_entry_alone_waits(tmp_path):
+    """"hold" in an entry: detection-free work ahead in its turn, the entry behind it goes on, the held one follows when its file is there."""
+    root = setup(tmp_path, wait_poll_s=0.1)
+    c = json.loads((root / "queue.json").read_text())
+    e = c["events"][0]
+    c["events"] = [{**e, "run": "held", "matches": MS[:2], "hold": "GO_held", "ahead": True, "ahead_gb": 0}, {**e, "matches": MS[2:]}]
+    (root / "queue.json").write_text(json.dumps(c))
+    p = start(root)
+    until(lambda: "waits for the go-ahead (file GO_held)" in ((SQ.read_json(root / "state.json") or {}).get("paused_why") or ""), 60)
+    d = [x.split()[:2] for x in did(root)]
+    assert d[:2] == [[MS[0], "views"], [MS[1], "views"]] and [MS[0], "identify"] not in d and (root / "staged/2026test" / MS[3]).exists()
+    (root / "GO_held").write_text("")
+    assert p.wait(60) == 0 and (root / "staged/held" / MS[1] / "meta.json").exists()
+
+
+def test_only_a_strained_pc_stops_the_cpu_steps(tmp_path, monkeypatch):
+    """Load up to 18, 2.5 GB of memory and 90 C are the limits; between a stop and going on there is some room."""
+    root = setup(tmp_path, load_max=18, load_resume=15)
+    q = SQ.Queue(root)
+    now = {"load": 17.0, "mem": 2.6, "temp": 89.0}
+    monkeypatch.setattr(SQ.os, "getloadavg", lambda: (now["load"], 0, 0))
+    monkeypatch.setattr(SQ, "mem_available_gb", lambda: now["mem"])
+    monkeypatch.setattr(SQ, "cpu_temp_c", lambda: now["temp"])
+    monkeypatch.setattr(SQ, "POLL_S", 0.05)
+    assert q.strained() is None and q.blocked_between() is None          # a busy PC, but the queue keeps to its share
+    for k, bad, still, fine in (("load", 18.5, 16.0, 14.0), ("mem", 2.4, 2.8, 3.1), ("temp", 91.0, 87.0, 84.0)):
+        ok = dict(load=10.0, mem=6.0, temp=70.0)
+        now.update(ok, **{k: bad})
+        assert q.strained() and q.blocked_between()[0] == "load"
+        now[k] = still
+        assert q.strained() is None and q.strained(resting=True)
+        now[k] = fine
+        assert q.strained(resting=True) is None
+    now.update(ok)
+    child = [sys.executable, "-u", "-c", "import time\nfor i in range(40): print(i); time.sleep(.05)"]
+    seen = []
+
+    def temp():                                       # hot from the 5th to the 15th look
+        seen.append(1)
+        return 95.0 if 5 <= len(seen) < 15 else 70.0
+    monkeypatch.setattr(SQ, "cpu_temp_c", temp)
+    code, text = q.step("a CPU step", child, False, 60)
+    assert code == 0 and text.split()[-1] == "39"                       # stood still, went on, lost nothing
+    log = (root / "logs/queue.log").read_text()
+    assert "standing still, processor at 95 C" in log and "goes on after" in log
+    seen.clear()
+    log0 = log.count("standing still")
+    assert q.step("a GPU step", child, True, 60)[0] == 0 and (root / "logs/queue.log").read_text().count("standing still") == log0
+
+
 def test_pack_straight_to_the_other_disk(tmp_path):
     if not sys.platform.startswith("linux"):                   # GNU tar's compare
         return

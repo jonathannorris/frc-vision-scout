@@ -21,7 +21,9 @@ You usually need none of these:
   If other jobs pass the lock on so fast that the CPU half of a group is cut off twice in six hours, it runs inside the queue's own hold,
   right after the reads, until six hours after that.
 - **A game** (`SteamLaunch` or `reaper ... AppId` in the process list) stops it within about 6 seconds.
-- It also waits while the load is over 10 (and more than 5 processes run at that moment), the NAS is away or `/home` has less than 30 GB free.
+- It also waits while the NAS is away or `/home` has less than 30 GB free.
+- **Other jobs** do not stop it: it uses its own share (2 tracker passes, about 5 threads). Its CPU steps only stand still when the whole PC is strained:
+  load over 18, less than 2.5 GB of memory available, or the processor over 90 C (`load_max`, `min_mem_gb`, `max_temp_c` in `queue.json`).
 
 It goes on by itself when the reason is gone. A pause costs at most the stage that was running (up to about 80 seconds of work a match).
 
@@ -79,6 +81,8 @@ camera are reused:
 
 `"hold": {"after": "2026capin", "hours": 3, "go": "GO"}` in `queue.json` keeps everything listed behind that entry waiting until the file
 `~/frc-season-queue/GO` exists or the hours have passed. Entries with `"ahead": true` get their detection and alliance-view pass meanwhile.
+
+`"hold": "GO_xyz"` in an entry holds back that entry alone until the file `~/frc-season-queue/GO_xyz` exists; the entries behind it go on.
 
 ### One detector per event
 

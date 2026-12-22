@@ -22,8 +22,8 @@
 Giving way. Every step is a child process group. The daemon looks every POLL_S seconds and stops the group (SIGTERM,
 then SIGKILL after GRACE_S) as soon as a game runs, <root>/PAUSE exists or another job holds the GPU lock; the step is
 started again when the reason is gone. Nothing is lost but the stage that was running: finished stages are recorded by the batch
-(status.json) and a stage that was cut off counts as not done there, whatever files it left. High load freezes a CPU step
-(SIGSTOP) until the load falls. Low disk space or a missing NAS pauses between steps.
+(status.json) and a stage that was cut off counts as not done there, whatever files it left. The queue uses its own share of the
+processor whatever other jobs do; only a strained PC (strained(): load, memory, heat) freezes a CPU step (SIGSTOP) until it is over. Low disk space or a missing NAS pauses between steps.
 
 GPU lock. A folder (default /home/deck/frc-cmp-lock) other jobs also use. Taken only for GPU steps, at most hold_max_s
 at a time, at least gpu_pause_s apart. It appears with its owner file already inside (rename without replace), and is
@@ -77,7 +77,8 @@ DEFAULTS = {
     "game_pattern": GAME_PATTERN,
     "need_path": None,        # a path that must exist (the NAS video tree); missing = pause
     "min_free_gb": 30.0,
-    "load_max": 10.0, "load_resume": 7.0,
+    # the queue keeps to its own share (workers x threads) and does not wait for other jobs, except when the PC is strained:
+    "load_max": 18.0, "load_resume": 15.0, "min_mem_gb": 2.5, "max_temp_c": 90.0,
     "hold_max_s": 540, "gpu_pause_s": 60,
     "detect_group": 12, "views_group": 30, "reads_group": 5, "final_group": 5,
     "workers": 2, "threads_per_worker": 2,
@@ -223,17 +224,25 @@ def game_running(pattern: str) -> str | None:
     return lines[0][:120] if lines else None
 
 
-def running_now() -> float:
-    """Processes that run or want to run at this moment (median of ten looks in a second), this one left out. The one-minute load
-    still counts a job that has just ended."""
-    n = []
-    for _ in range(10):
+def mem_available_gb() -> float:
+    """MemAvailable; 1e9 where /proc does not say (not Linux)."""
+    try:
+        t = Path("/proc/meminfo").read_text()
+    except OSError:
+        return 1e9
+    m = re.search(r"MemAvailable:\s+(\d+) kB", t)
+    return int(m[1]) / 2 ** 20 if m else 1e9
+
+
+def cpu_temp_c() -> float:
+    """The processor's own sensor (k10temp / coretemp), 0 when there is none."""
+    for d in Path("/sys/class/hwmon").glob("hwmon*"):
         try:
-            n.append(int(Path("/proc/loadavg").read_text().split()[3].split("/")[0]) - 1)
-        except (OSError, IndexError, ValueError):     # not Linux
-            return 1e9
-        time.sleep(0.1)
-    return sorted(n)[5]
+            if (d / "name").read_text().strip() in ("k10temp", "coretemp"):
+                return int((d / "temp1_input").read_text()) / 1000
+        except (OSError, ValueError):
+            pass
+    return 0.0
 
 
 def free_gb(path: Path) -> float:
@@ -349,9 +358,19 @@ class Queue:
         np_ = self.cfg.get("need_path")
         if np_ and not path_there(np_):
             return "nas", f"not reachable: {np_}"
-        load = os.getloadavg()[0]
-        if load > self.cfg["load_max"] and running_now() > self.cfg["load_max"] / 2:
-            return "load", f"load {load:.1f}"
+        w = self.strained()
+        return ("load", w) if w else None
+
+    def strained(self, resting: bool = False) -> str | None:
+        """Why CPU steps have to stand still: the whole PC's load, too little memory left, a hot processor. resting: they do already, and
+        go on only when there is some room again."""
+        c, load, mem, temp = self.cfg, os.getloadavg()[0], mem_available_gb(), cpu_temp_c()
+        if load > (c["load_resume"] if resting else c["load_max"]):
+            return f"load {load:.1f}"
+        if mem < c["min_mem_gb"] + (0.5 if resting else 0):
+            return f"only {mem:.1f} GB of memory available"
+        if temp > c["max_temp_c"] - (5 if resting else 0):
+            return f"processor at {temp:.0f} C"
         return None
 
     def wait_clear(self) -> None:
@@ -515,18 +534,21 @@ class Queue:
                 if why:
                     self.kill_child()
                     break
-                load = os.getloadavg()[0]
-                if not gpu and frozen is None and load > self.cfg["load_max"] and running_now() > self.cfg["load_max"]:
+                w = None if gpu else self.strained(resting=frozen is not None)
+                if w and frozen is None:
                     self._killpg(self.child.pid, signal.SIGSTOP)
                     frozen = time.time()
-                    self.log(f"{name}: frozen, load {load:.1f}")
-                    self.save(running=False, paused_why=f"load {load:.1f}")
-                elif frozen is not None and (load < self.cfg["load_resume"] or
-                                             time.time() - frozen > 10 and running_now() < self.cfg["load_resume"]):
+                    self.log(f"{name}: standing still, {w}")
+                    self.save(running=False, paused_why=w)
+                elif frozen is not None and not w:
                     self._killpg(self.child.pid, signal.SIGCONT)
                     frozen_s, frozen = frozen_s + time.time() - frozen, None
-                    self.log(f"{name}: goes on, load {load:.1f}")
+                    self.log(f"{name}: goes on after {frozen_s:.0f} s")
                     self.save(running=True, paused_why=None)
+                if frozen is not None and time.time() - frozen > 900:      # its own memory may be the trouble: give it back
+                    why = ("strain", f"stood still for 15 minutes: {w}")
+                    self.kill_child()
+                    break
                 if (held or frozen is None) and time.time() - t0 - (0 if held else frozen_s) > timeout:
                     self.log(f"{name}: over its time limit of {timeout:.0f} s, ended")
                     self.kill_child()
@@ -973,8 +995,11 @@ class Queue:
         return out
 
     def gate(self, ev: dict) -> str | None:
-        """Why this entry may not start yet: cfg "hold" keeps everything listed behind its "after" entry back until the "go" file
+        """Why this entry may not start yet. "hold": "<file>" in the entry: it alone waits for that file in the queue's folder, the others
+        go on. cfg "hold" keeps everything listed behind its "after" entry back until the "go" file
         exists or "hours" have passed since "after" finished, whichever comes first."""
+        if ev.get("hold") and not (self.root / ev["hold"]).exists():
+            return f"for the go-ahead (file {ev['hold']})"
         h = self.cfg.get("hold")
         if not h:
             return None
@@ -1012,17 +1037,19 @@ class Queue:
             todo = [e for e in self.cfg["events"] if self.rid(e) not in self.state["events_done"]]
             if not todo:
                 return None
-            wait, held = {}, None
+            wait, held, did = {}, None, False
             for e in todo:
-                g = self.gate(e)
+                g, n = self.gate(e), len(self.fits_open(e))
                 if g:
                     held = held or (self.rid(e), g)
+                    did = not n and self.ahead(e)     # when its turn comes in the list, before anything behind it
+                    if did:
+                        break
                     continue
-                n = len(self.fits_open(e))
                 if not n:
                     return e
                 wait[self.rid(e)] = n
-            if held and any(self.ahead(e) for e in todo if self.gate(e) and not self.fits_open(e)):
+            if did:
                 continue
             why = [f"{held[0]} waits {held[1]}"] if held else []
             if wait:
