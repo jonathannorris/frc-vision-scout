@@ -43,6 +43,14 @@ optimum where one is found cheaply, else exactly as before.
      no fixed variable can change in an optimal solution and UB is the optimum ("rc_core_exact").
   4. Anything not proven this way (LP fractional without the core, LP or core not solved, the check failing) falls
      back to the original model, solved exactly as before with the full time limit ("legacy").
+Relaxed rules (Relax, experiment 100; used by track.run only where asked, None = everything above unchanged):
+  - reads are strong evidence, not a ban: a robot of the same alliance may take a tracklet read as another team, at
+    read_pen (+ read_pen_each x the weight of its reads, at most read_pen_max) and without the bonus; the bonus too
+    grows with that weight (bonus0 + bonus_each x weight, at most READ_BONUS): a doubted read weighs little. A number on a shirt behind a robot
+    used to make its whole piece unusable, because the team it names was seen elsewhere at that time.
+  - two tracklets of one robot may share up to `overlap` frames (a robot boxed twice while two boxes part): the later
+    one follows the earlier one, at overlap_cost a frame. A chain could not hold both before, so one was thrown away.
+  - the jump limit is `slack` m wider, at slack_cost per metre over the old limit.
 Constraints that only involve u (node capacity, coincident pairs, track_views exclusive pairs) do not touch the
 network part; tracklets that cannot begin or end a chain (track_views: no seed) simply have no s/e variable.
 """
@@ -71,6 +79,27 @@ RC_TAUS = (0.5, 2.0, 8.0)   # reduced-cost fixing thresholds, tried in turn on a
 FAST_SHARE = 0.5         # share of the time limit the fast steps may use before the original model is solved
 
 
+class Relax:
+    """The relaxed rules' numbers (module doc)."""
+
+    def __init__(self, overlap: int = 12, overlap_share: float = 0.4, overlap_cost: float = 0.1, slack: float = 0.7,
+                 slack_cost: float = 8.0, read_pen: float = 40.0, read_pen_each: float = 8.0,
+                 read_pen_max: float = 120.0, bonus0: float = 60.0, bonus_each: float = 70.0,
+                 weight: dict | None = None):
+        self.overlap, self.overlap_share, self.overlap_cost = overlap, overlap_share, overlap_cost
+        self.slack, self.slack_cost = slack, slack_cost
+        self.read_pen, self.read_pen_each, self.read_pen_max = read_pen, read_pen_each, read_pen_max
+        self.bonus0, self.bonus_each = bonus0, bonus_each
+        self.weight = weight or {}   # tracklet -> weight of the reads behind its label (track_joint.weigh_reads)
+
+    def pen(self, i: int) -> float:
+        w = self.weight.get(i, 1.0)
+        return min(self.read_pen * min(w, 1.0) + self.read_pen_each * w, self.read_pen_max)
+
+    def bonus(self, i: int) -> float:
+        return min(self.bonus0 + self.bonus_each * self.weight.get(i, 1.0), READ_BONUS)
+
+
 def _sig_along(C, i, j, v):
     n = np.linalg.norm(v)
     if n < 1e-6:
@@ -79,7 +108,8 @@ def _sig_along(C, i, j, v):
     return float(np.sqrt(u @ C[i] @ u + u @ C[j] @ u))
 
 
-def candidate_links(T: pd.DataFrame, d: pd.DataFrame, keep_all: set | None = None) -> list[tuple[int, int, float]]:
+def candidate_links(T: pd.DataFrame, d: pd.DataFrame, keep_all: set | None = None,
+                    relax: Relax | None = None) -> list[tuple[int, int, float]]:
     C = np.stack([np.stack([d.cxx, d.cxy], 1), np.stack([d.cxy, d.cyy], 1)], 1)
     f0, f1 = T.f0.to_numpy(), T.f1.to_numpy()
     x0, y0, x1, y1 = (T[c].to_numpy() for c in ("x0", "y0", "x1", "y1"))
@@ -88,14 +118,21 @@ def candidate_links(T: pd.DataFrame, d: pd.DataFrame, keep_all: set | None = Non
     f0s = f0[order]
     cs, as_, bs_ = [], [], []
     for a in range(len(T)):
-        lo = np.searchsorted(f0s, f1[a] + 1)
+        lo = np.searchsorted(f0s, f1[a] + 1 if relax is None else max(f0[a] + 1, f1[a] + 1 - relax.overlap))
         hi = np.searchsorted(f0s, f1[a] + MAXGAP_S * cfg.FPS, side="right")
         if hi <= lo:
             continue
         # every later tracklet b at once, with the same floating-point operations as the scalar test and cost
         # (_sig_along per pair: norm's dot and the two small matrix products are the same BLAS calls, stacked)
         b = order[lo:hi]
-        dt = (f0[b] - f1[a]) / cfg.FPS
+        ov = np.zeros(len(b))
+        if relax is not None:   # pieces that share a few frames: b must go on after a, and neither be mostly shared
+            ov = np.maximum(f1[a] + 1 - f0[b], 0)
+            fit = (f1[b] > f1[a]) & (ov <= relax.overlap_share * np.minimum(f1[a] - f0[a] + 1, f1[b] - f0[b] + 1))
+            b, ov = b[fit], ov[fit]
+            if not len(b):
+                continue
+        dt = np.maximum(f0[b] - f1[a], 1) / cfg.FPS
         V = np.stack([x0[b] - x1[a], y0[b] - y1[a]], 1)
         dist = np.hypot(V[:, 0], V[:, 1])
         n = np.sqrt(np.matmul(V[:, None, :], V[:, :, None])[:, 0, 0])
@@ -104,12 +141,15 @@ def candidate_links(T: pd.DataFrame, d: pd.DataFrame, keep_all: set | None = Non
         U1, U2 = U[:, None, :], U[:, :, None]
         q = np.matmul(np.matmul(U1, C[d1[a]]), U2)[:, 0, 0] + np.matmul(np.matmul(U1, C[d0[b]]), U2)[:, 0, 0]
         sig = np.where(small, 0.2, np.sqrt(q))
-        ok = ~(dist - 3 * sig - VMAX * dt - 0.3 > 0)
+        over = dist - 3 * sig - VMAX * dt - 0.3
+        ok = ~(over > (0 if relax is None else relax.slack))
         if not ok.any():
             continue
         dist, sig, dt = dist[ok], sig[ok], dt[ok]
         gain = dist - 1.5 * dt
         cs.append(0.6 * np.where(gain > 0.0, gain, 0.0) / (sig + 0.15) + 0.4 * dt + 0.3 * dist)
+        if relax is not None:
+            cs[-1] = cs[-1] + relax.slack_cost * np.maximum(over[ok], 0.0) + relax.overlap_cost * ov[ok]
         as_.append(np.full(len(dist), int(tid[a]), np.int64))
         bs_.append(tid[b[ok]].astype(np.int64))
     # keep, for every tracklet, its K cheapest outgoing AND its K cheapest incoming links
@@ -193,7 +233,8 @@ def commodity_groups(commodities: list[tuple[str, object]], elig: dict, read_tea
     return groups
 
 
-def _build(groups, pal, elig, seeded, read_team, app_cost, sumc_of, f0_of, f1_of, f_first, f_last, links, pairs):
+def _build(groups, pal, elig, seeded, read_team, app_cost, sumc_of, f0_of, f1_of, f_first, f_last, links, pairs,
+           relax: Relax | None = None):
     """The model with one commodity per group carrying len(ks) units (singleton groups: the original model's
     variables, costs and rows, in the same order). Returns (c, is_u, A_eq, b_eq, A_ub, b_ub, U, S, E, L)."""
     cost, is_u = [], []
@@ -207,11 +248,12 @@ def _build(groups, pal, elig, seeded, read_team, app_cost, sumc_of, f0_of, f1_of
     for g, (al, ks, team) in enumerate(groups):
         p = pal[al]
         for i in sorted(elig[al]):
-            if i in read_team and read_team[i] != team:
+            other = i in read_team and read_team[i] != team
+            if other and relax is None:
                 continue
-            reward = sumc_of[i] * p[i] ** 2
+            reward = sumc_of[i] * p[i] ** 2 - (relax.pen(i) if other else 0.0)
             ac = app_cost.get((i, team), 0.0) if app_cost else 0.0
-            bonus = READ_BONUS if read_team.get(i) == team else 0.0
+            bonus = (READ_BONUS if relax is None else relax.bonus(i)) if read_team.get(i) == team else 0.0
             U[i, g] = add(-reward + ac - bonus, 1)
             if i in seeded and p[i] >= 0.5:
                 S[i, g] = add(LATE_COST * max(0, f0_of[i] - f_first) / cfg.FPS, 0)
@@ -410,7 +452,8 @@ def _paths(xr, groups, U, S, L, f0_of, n_comm) -> dict:
 def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
           commodities: list[tuple[str, object]], read_team: dict[int, object],
           app_cost: dict[tuple[int, object], float] | None, log: dict, time_limit: float = 300,
-          extra_pairs: list[tuple[int, int]] | None = None) -> dict:
+          extra_pairs: list[tuple[int, int]] | None = None, relax: Relax | None = None,
+          held: list | None = None) -> dict:
     """commodities: [(alliance, team_or_label), ...]. Returns {commodity index: [tid, ...] in time order}.
     extra_pairs: more tracklet pairs that cannot both be used (track_views.exclusive_pairs; None = none)."""
     t0 = time.time()
@@ -423,9 +466,21 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
     # candidate links per alliance: the K-cheapest pruning must rank a tracklet's options among the
     # tracklets its robot could actually use, not among the other alliance's tracklets as well
     links = sorted({(a, b): c for al in ("red", "blue")
-                    for a, b, c in candidate_links(tl[tl.tid.isin(elig[al])], d, set(read_team))}.items())
+                    for a, b, c in candidate_links(tl[tl.tid.isin(elig[al])], d, set(read_team), relax)}.items())
     links = [(a, b, c) for (a, b), c in links]
+    if held:   # pieces an alliance view shows to be one robot (track_joint.held): that link at a bonus, feasible or not
+        from .track_joint import HELD_BONUS
+
+        ok = {(a, b) for a, b in held if any(a in elig[al] and b in elig[al] for al in elig)}
+        links = sorted({**{(a, b): c for a, b, c in links},
+                        **{(a, b): dict(((x, y), c) for x, y, c in links if (x, y) in ok).get((a, b), 1.0) - HELD_BONUS
+                           for a, b in ok}}.items())
+        links = [(a, b, c) for (a, b), c in links]
+        log["milp_held_links"] = len(ok)
     pairs = coincident_pairs(tracks, tl, d)
+    if relax is not None:   # the same robot boxed twice while its two boxes part: one after the other, not one of the two
+        chained = {(a, b) for a, b, _ in links}
+        pairs = [(a, b) for a, b in pairs if (a, b) not in chained and (b, a) not in chained]
     if extra_pairs:
         pairs = sorted(set(pairs) | set(extra_pairs))
         log["milp_view_pairs"] = len(extra_pairs)
@@ -435,7 +490,7 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
     if mode != "off":   # the fast exact solve (module doc); None = not proven, the original model below
         groups = commodity_groups(commodities, elig, read_team, app_cost)
         c, is_u, A_eq, b_eq, A_ub, b_ub, Uf, Sf, Ef, Lf = _build(groups, pal, elig, seeded, read_team, app_cost,
-                                                              sumc_of, f0_of, f1_of, f_first, f_last, links, pairs)
+                                                              sumc_of, f0_of, f1_of, f_first, f_last, links, pairs, relax)
         info: dict = {}
         x = _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, FAST_SHARE * time_limit, info, core=mode == "core")
         log["milp_fast"] = {"mode": mode, "groups": [len(ks) for _, ks, _ in groups], "vars": int(len(c)),
@@ -463,11 +518,12 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
     for k, (al, team) in enumerate(commodities):
         p = pal[al]
         for i in sorted(elig[al]):
-            if i in read_team and read_team[i] != team:
+            other = i in read_team and read_team[i] != team
+            if other and relax is None:
                 continue
-            reward = sumc_of[i] * p[i] ** 2
+            reward = sumc_of[i] * p[i] ** 2 - (relax.pen(i) if other else 0.0)
             ac = app_cost.get((i, team), 0.0) if app_cost else 0.0
-            bonus = READ_BONUS if read_team.get(i) == team else 0.0
+            bonus = (READ_BONUS if relax is None else relax.bonus(i)) if read_team.get(i) == team else 0.0
             U[i, k] = add("u", k, i, None, -reward + ac - bonus)
             if i in seeded and p[i] >= 0.5:
                 S[i, k] = add("s", k, i, None, LATE_COST * max(0, f0_of[i] - f_first) / cfg.FPS)

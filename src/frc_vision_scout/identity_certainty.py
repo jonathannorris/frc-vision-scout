@@ -111,7 +111,7 @@ def variant() -> str:
 
 
 # ------------------------------------------------------------------ joins
-def write_joins(path: Path, slot_paths: dict, tracks: list, to_video=None) -> None:
+def write_joins(path: Path, slot_paths: dict, tracks: list, to_video=None, held: set | None = None) -> None:
     """identity_joins.json: per slot, [frame, gap_frames] at each join of its chain (sorted by piece start).
     to_video: the tracker worked on match frames (broadcast stalls, stalls.py): the frame written is the video frame,
     the gap stays in match frames (cut frames are not a gap)."""
@@ -120,8 +120,15 @@ def write_joins(path: Path, slot_paths: dict, tracks: list, to_video=None) -> No
     for s, p in slot_paths.items():
         pcs = sorted((tracks[t]["frames"][0], tracks[t]["frames"][-1]) for t in p)
         out[s] = [[int(tv(int(b0))), int(b0 - a1 - 1)] for (_, a1), (b0, _) in zip(pcs, pcs[1:])]
-    path.write_text(json.dumps({"_doc": "experiment 71 identity_certainty: per slot [frame, gap_frames] of every join "
-                                        "of its track pieces", "slots": out}))
+    doc = {"_doc": "experiment 71 identity_certainty: per slot [frame, gap_frames] of every join of its track pieces",
+           "slots": out}
+    if held is not None:   # experiment 100: joins an alliance view kept in sight are not risky; they are left out above
+        doc["held"] = {}
+        for s, p in slot_paths.items():
+            q = sorted(p, key=lambda t: (tracks[t]["frames"][0], tracks[t]["frames"][-1]))
+            doc["held"][s] = [int(tv(int(tracks[b]["frames"][0]))) for a, b in zip(q, q[1:]) if (a, b) in held]
+            out[s] = [x for x in out[s] if x[0] not in doc["held"][s]]
+    path.write_text(json.dumps(doc))
 
 
 def fallback_joins(T: pd.DataFrame) -> dict:

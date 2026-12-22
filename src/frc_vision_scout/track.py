@@ -860,6 +860,17 @@ def merge_auto_reads(auto_reads: list[dict], read_team: dict, hand_log: dict, tr
     return out, src, auto_log
 
 
+def _piece_reads(match_id: str, tracks, d: pd.DataFrame, auto_identity: bool, fm) -> dict:
+    """{piece: team} from bumper reads (hand and automatic), for track_joint: pieces read as two teams are never joined."""
+    from .identity import load_auto
+
+    teams = load_summary(match_id)["teams"]
+    reads = list(fm.reads_kept(load_reads(match_id)))
+    auto = _kept_auto(load_auto(match_id), fm) if auto_identity else None
+    reads += auto["reads"] if auto else []
+    return reads_to_tracklets(fm.reads_to_match(reads), tracks, d, teams)[0] if reads else {}
+
+
 def _view_reads(match_id: str, dv: pd.DataFrame, tracks_m, n_field: int, n_det: int, teams: dict, auto: dict,
                 read_team: dict, read_source: dict, log: dict, fmap=None) -> tuple[dict, dict]:
     """FRC_VIEWS_TRACKER_READS (track_views.end_view_reads): end-view reads on view tracklets, added as automatic
@@ -950,6 +961,7 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
     piece. A pass that refuses nothing is the result; when nothing is left to refuse but a slot is still faster, or
     after track_views.MAX_PASSES, the match is tracked with no view observation at all."""
     from . import stalls as ST
+    from . import track_joint as TJ
     from . import track_views as TV
 
     args = (match_id, use_appearance, sheet, split, auto_identity, position_offset, identity_source)
@@ -992,11 +1004,12 @@ def run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: b
             pd.DataFrame(TV.DETAILS, columns=TV.DETAIL_COLUMNS).to_csv(
                 work_dir(match_id, "track") / "seen_twice_pass1.csv", index=False)
         sp = top(od / "tracks.csv")
-        rising = sorted(s for s, v in sp.items() if np.isfinite(v) and v > ref.get(s, np.inf) + TV.SPEED_MARGIN)
+        rising = sorted(s for s, v in sp.items() if np.isfinite(v) and v > ref.get(s, np.inf) + TV.SPEED_MARGIN
+                        and (not TJ.enabled() or v > TV.SPEED_CAP))   # joint: a repaired chain may be faster
         checks = set(TV.LAST_DROP) - drop
         speed: set = set()
         for s in rising:
-            speed |= TV.LAST_SLOT_OBS.get(s, set())
+            speed |= TJ.near_fast(od / "tracks.csv", s) if TJ.enabled() else TV.LAST_SLOT_OBS.get(s, set())
         speed -= drop | checks
         if rising and not speed:   # the slot got faster through other slots' views: its alliance's views go
             for s in TV.LAST_SLOT_OBS:
@@ -1101,6 +1114,17 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     tracks = build_tracklets(d)
     if split:
         tracks = split_at_events(tracks, d, log)
+    from . import track_joint as TJ
+
+    joint, jo, jlog = None, None, {}
+    if TJ.enabled():   # all views as equal witnesses (track_joint.py): field pieces a view shows to be one robot joined
+        jo = TJ.observe(match_id, v_lo, v_end, d if fm.empty else d.assign(frame=d.vframe), position_offset, jlog,
+                        dropk=_view_drop, fmap=fm)
+        if jo is not None and not fm.empty:
+            jo["vframe"] = jo.frame.to_numpy()
+            jo["frame"] = fm.to_m(jo.frame.to_numpy())
+        if jo is not None:
+            joint = TJ.Joint(d, tracks, jo, _piece_reads(match_id, tracks, d, auto_identity, fm), jlog)
     tl = summarise_tracklets(tracks, d)
     log["tracklets"] = int(len(tl))
     log["tracklets_seeded"] = int((tl.nseed >= SEED_MIN_N).sum())
@@ -1111,18 +1135,22 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
 
     tracks_m, tl_m, d_m, view_pairs, dv, n_field = tracks, tl, d, None, None, len(tracks)
     if TV.enabled():
-        vlog: dict = {}
-        dv = TV.prepare(match_id, v_lo, v_end, d if fm.empty else d.assign(frame=d.vframe), position_offset, vlog,
-                        dropk=_view_drop, fmap=fm)
-        if dv is not None and not fm.empty:
+        vlog: dict = jlog
+        dv = jo if TJ.enabled() else \
+            TV.prepare(match_id, v_lo, v_end, d if fm.empty else d.assign(frame=d.vframe), position_offset, vlog,
+                       dropk=_view_drop, fmap=fm)
+        if dv is not None and not fm.empty and joint is None:
             dv["vframe"] = dv.frame.to_numpy()
             dv["frame"] = fm.to_m(dv.frame.to_numpy())
         if dv is not None:
-            vtr = TV.tracklets(dv, len(d))
+            vtr = TV.tracklets(dv, len(d)) if joint is None else \
+                [{**t, "dets": [j + len(d) for j in t["dets"]]} for t in joint.free]
             dv["det_id"] = np.arange(len(d), len(d) + len(dv))
             d_m = pd.concat([d, dv[[c for c in dv.columns if c in d.columns or c in ("view",)]]], ignore_index=True)
             tracks_m = tracks + vtr
             tl_m = TV.summarise(summarise_tracklets(tracks_m, d_m), n_field)
+            if joint is not None:
+                tl_m = joint.extend(tl_m, len(d))
             view_pairs = TV.exclusive_pairs(tracks_m, n_field, d_m)
             vlog.update(view_tracklets=len(vtr), view_tracklet_observations=int(sum(len(t["dets"]) for t in vtr)),
                         exclusive_pairs=len(view_pairs))
@@ -1214,6 +1242,10 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             log["auto_reads"] = alog
             print(f"automatic reads: {len(auto['reads'])} (margin >= {auto['settings']['read_margin_used']:g}) -> "
                   f"{alog['auto_tracklets_used']} tracklets labelled", flush=True)
+    rw: dict = {}
+    if TJ.relaxed() and auto and auto.get("source") != "matcher":
+        read_team, read_source, rw = TJ.weigh_reads(fm.reads_to_match(auto["reads"]), tracks, d, teams, read_team,
+                                                    read_source or {}, log)
     if not reads and not (auto and auto["reads"]):
         print(f"no bumper reads ({reads_path(match_id)} missing or empty): teams will be left empty", flush=True)
     if use_appearance:
@@ -1233,7 +1265,13 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         log["appearance"] = app_log
     from .track_milp import solve
 
-    paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, log, extra_pairs=view_pairs)
+    relax = None
+    if TJ.relaxed():   # reads as strong evidence, overlapping pieces, a wider jump limit (track_milp)
+        from .track_milp import Relax
+
+        relax = Relax(weight=rw)
+    paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, log, extra_pairs=view_pairs,
+                  relax=relax, held=joint.held if joint is not None else None)
     # no-show rule (track_noshow.py): an alliance whose third robot the detector never sees together with the other
     # two, and whose only unread team has a weak chain, played with two robots; that team's chain is dropped and the
     # alliance stitched again with two chains. Decision "none" for both alliances leaves everything as before.
@@ -1290,7 +1328,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         if app is not None and app_mode != "off":
             app_cost, _ = team_appearance_cost(app, tracks, read_team, commodities, unread=app_mode)
         rlog: dict = {}
-        paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, rlog, extra_pairs=view_pairs)
+        paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, rlog, extra_pairs=view_pairs,
+                      relax=relax, held=joint.held if joint is not None else None)
         # the alliance that kept three robots keeps its first-stitching chains (the re-stitch is only for the emptied
         # one), unless a tracklet would then sit on two chains
         kept = {k: first_paths[first_comm.index(c)] if c[0] not in absent else paths[k] for k, c in enumerate(commodities)}
@@ -1350,6 +1389,14 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
                 absent_slots[slot] = {"team": int(team), "reason": absent[al][team]["reason"],
                                       "basis": noshow[al].get("basis"), "note": absent[al][team]["note"]}
 
+    slot_tied: dict = {}
+    if joint is not None:   # the view boxes tied to the chain's field pieces: frame -> rows of dv
+        for slot, p in slot_paths.items():
+            slot_tied[slot] = {}
+            for tid in p:
+                if tid < n_field:
+                    for f, js in joint.tied[tid].items():
+                        slot_tied[slot].setdefault(f, []).extend(js)
     vpieces: dict = {}
     view_refused: set = set()   # dv rows of view tracklets the strict checks refused (left out of a second pass)
     if dv is not None and TV.strict():   # track_views strict mode: each slot's view tracklets, team-checked
@@ -1409,6 +1456,12 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             meas[slot][f] = (F[i], np.array([[d_cxx[i], cxy_i], [cxy_i, d_cyy[i]]]))
         for f, j in slot_vdets.get(slot, {}).items():   # view observations (track_views; never in a field frame)
             meas[slot][f] = (dv_F[j], np.array([[dv_cxx[j], dv_cxy[j]], [dv_cxy[j], dv_cyy[j]]]))
+        for f, js in slot_tied.get(slot, {}).items():   # every camera that sees the robot at this frame, together
+            i = slot_dets[slot].get(f)
+            zs = [dv_F[j] for j in js] + ([F[i]] if i is not None else [])
+            cs = [(dv_cxx[j] + TJ.FIT_VAR, dv_cxy[j], dv_cyy[j] + TJ.FIT_VAR) for j in js] + \
+                ([(d_cxx[i], d_cxy[i], d_cyy[i])] if i is not None else [])
+            meas[slot][f] = TJ.fuse(np.array(zs), np.array(cs))
         XS[slot], USED[slot] = smooth_slot(frames, meas[slot], stop_frame=m_end)
     # coasted stretches: physical constraints (not inside a hub, not overlapping another robot)
     pseudo = {s: {} for s in SLOTS}
@@ -1510,7 +1563,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             "status": st_o, "zone": zones[out_start:],
         }))
         if dv is not None:   # track_views: pos_state d / v / c, and the view observations used
-            vd = slot_vdets.get(slot, {})
+            vd = {**{f: js[0] for f, js in slot_tied.get(slot, {}).items() if f not in dets}, **slot_vdets.get(slot, {})}
             vk = np.array([j for j, f in enumerate(frames_out.tolist()) if used_o[j] and f in vd], int)
             seen_v = TV.fill(vk, st_o == "detected", n_out, VIEW_STEP)
             slot_dfs[-1]["pos_state"] = np.where(st_o == "detected", "d", np.where(seen_v, "v", "c"))
@@ -1536,6 +1589,10 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         TV.LAST_DROP = keys(view_refused)
         TV.LAST_SLOT_OBS = {s: set(keys([j for p in vpieces[s].values() for _, j in p])) for s in vpieces}
         TV.LAST_ALL = keys(range(len(dv)))
+        if joint is not None:
+            TJ.LAST_USED = {s: [(int(dv[fcol].iat[j]), TV.obs_key(*dv.loc[j, ["view", fcol, "bx", "by"]]))
+                                for j in {*[j for js in slot_tied.get(s, {}).values() for j in js],
+                                          *slot_vdets.get(s, {}).values()}] for s in SLOTS}
     if dv is None and TV.enabled() and TV.strict():   # strict mode with no view observation left: same columns
         tr["pos_state"] = np.where(tr.slot.isin(list(absent_slots or [])), "",
                                    np.where(tr.status == "detected", "d", "c"))
@@ -1595,7 +1652,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     from .identity_certainty import enabled as certainty_enabled, write_joins
 
     if certainty_enabled():   # experiment 71 (on by default; FRC_IDENTITY_CERTAINTY=0 turns it off): the chains' joins
-        write_joins(od / "identity_joins.json", slot_paths, tracks_m, None if fm.empty else fm.to_v)
+        write_joins(od / "identity_joins.json", slot_paths, tracks_m, None if fm.empty else fm.to_v,
+                    held=set(joint.held) if joint is not None else None)
     if dv is not None:
         _video_tl(tl_m[tl_m.tid >= n_field].assign(view=[t["view"] for t in tracks_m[n_field:]]), fm).to_csv(
             wd / "view_tracklets.csv", index=False)
