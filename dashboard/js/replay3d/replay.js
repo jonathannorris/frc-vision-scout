@@ -129,7 +129,7 @@ const TEMPLATE = `
     <h3>Inferred from the measurements</h3>
     <ul>
       <li class="aboutNoHead"><b>Heading.</b> Robots face the way they drive, and turn the side they fire from to the target while launching. Turrets turn by themselves: to their hub, or to the target of a launch.</li>
-      <li class="aboutHead" hidden><b>Heading.</b> Which way a robot points is measured where it is seen well enough. Often only the angle is sure, and which side is its front is a guess from how it drives and shoots. Elsewhere robots face the way they drive, or their target. Turrets are always a guess.</li>
+      <li class="aboutHead" hidden><b>Heading.</b> Which way a robot points is measured where it is seen well enough. Often only the angle is sure, and which side is its front may be wrong. Elsewhere robots face the way they drive, or their target. Turrets are always a guess.</li>
       <li><b>Shooters.</b> Which balls leave together, and from where on the robot, follows each team's kind of shooter; it is not measured.</li>
       <li><b>Shot or pass.</b> A launch from outside the robot's own alliance zone is drawn as a pass, because hub shots are only allowed from inside it (rule G407).</li>
       <li><b>Miss.</b> A hub shot with no matching score-bar count comes off the rim.</li>
