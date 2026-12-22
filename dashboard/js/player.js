@@ -1,5 +1,7 @@
 // The match video behind Playback and Auto, as one clock with three sources:
-//   youtube  YouTube's embedded player (privacy-enhanced host), the default: the published site cannot serve video files.
+//   youtube  YouTube's embedded player, the default: the published site cannot serve video files. The normal host, not
+//            youtube-nocookie.com: that one cannot tell that a viewer is signed in, so YouTube refuses it ("confirm
+//            you're not a bot", reported as error 150) on networks it distrusts (owner's choice, 22 Dec 2026).
 //            Nothing is drawn over it and it is never cropped (YouTube's embed rules).
 //   local    the analysed file, served by dashboard/server.py only (/video/...); optional canvas overlay on top.
 //   virtual  no video: a clock that runs at the chosen speed, so the map, timeline and cards still play.
@@ -12,12 +14,19 @@
 // each new report (small errors blended in, jumps > 0.4 s taken as seeks), and re-anchored on play, pause, seek, rate
 // change and buffering.
 const YT_API = "https://www.youtube.com/iframe_api";
-const YT_HOST = "https://www.youtube-nocookie.com";
+const YT_HOST = "https://www.youtube.com"; // must be the frame-src host in dashboard/server.py
 const HAS_RVFC = typeof HTMLVideoElement !== "undefined" && "requestVideoFrameCallback" in HTMLVideoElement.prototype;
 export const LOCAL_RATES = [0.25, 0.5, 1, 1.5, 2, 4];
 const YT_STATE = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
 const YT_ERRORS = { 2: "invalid video id", 5: "the browser cannot play it", 100: "video not found or private",
-  101: "the owner does not allow embedding", 150: "the owner does not allow embedding", 153: "player configuration error" };
+  153: "player configuration error" };
+// 101 and 150 mean "not here", for either of two reasons YouTube does not tell apart: the owner forbids embedding, or
+// YouTube wants the viewer to sign in first. The second is the common one for these videos.
+const YT_REFUSED = new Set([101, 150]);
+export function youTubeProblem(code) {
+  if (YT_REFUSED.has(code)) return "YouTube would not play this video here. It may want you to sign in to YouTube first";
+  return `YouTube could not play the video (error ${code}: ${YT_ERRORS[code] || "unknown"})`;
+}
 
 export function loadPref(k, d) { try { const v = localStorage.getItem("frcdash." + k); return v === null ? d : JSON.parse(v); } catch { return d; } }
 export function savePref(k, v) { try { localStorage.setItem("frcdash." + k, JSON.stringify(v)); } catch { /* storage unavailable */ } }
@@ -104,7 +113,7 @@ export class Player {
     if (mode === "youtube") {
       if (wasPlaying) this.playQueued = true;
       const gen = this.gen;
-      try { await this.ensureYouTube(); } catch (e) { if (gen === this.gen) this.youTubeFailed(e.message); return; }
+      try { await this.ensureYouTube(); } catch (e) { if (gen === this.gen) this.youTubeFailed(`YouTube could not play the video (${e.message})`); return; }
       if (gen !== this.gen || this.mode !== "youtube") return;
       this.cueYouTube(f);
       if (this.playQueued && !this.cuePending) this.play();
@@ -129,12 +138,21 @@ export class Player {
     this.ytBox.classList.toggle("hidden", mode !== "youtube");
     if (mode !== "local" && this.video.getAttribute("src")) { this.video.pause(); this.video.removeAttribute("src"); this.video.load(); }
     if (mode === "virtual") {
-      const why = [this.problem.youtube && `YouTube: ${this.problem.youtube}`, this.problem.local && this.problem.local !== "checking…" && `local file: ${this.problem.local}`].filter(Boolean);
+      const why = [this.problem.youtube, this.problem.local && this.problem.local !== "checking…" && `local file: ${this.problem.local}`].filter(Boolean);
       this.message(quiet ? "" : `No video for this match (${why.join("; ") || "none available"}). The map, timeline and cards play on a virtual clock.`);
     } else this.message("");
     if (!quiet) this.onState();
   }
-  message(t) { if (!this.msgEl) return; this.msgEl.textContent = t; this.msgEl.classList.toggle("hidden", !t); }
+  // link: { href, text }, put after the text (a new tab)
+  message(t, link) {
+    if (!this.msgEl) return;
+    this.msgEl.textContent = t; this.msgEl.classList.toggle("hidden", !t);
+    if (t && link) {
+      const a = document.createElement("a");
+      a.href = link.href; a.textContent = link.text; a.target = "_blank"; a.rel = "noopener";
+      this.msgEl.append(" ", a);
+    }
+  }
   stopAll() {
     this.vPlaying = false;
     if (this.video && !this.video.paused) this.video.pause();
@@ -267,7 +285,7 @@ export class Player {
           onApiChange: () => this.ytCaptionsOff(), // fires when YouTube loads its captions module
           onStateChange: (e) => this.onYtState(e.data),
           onPlaybackRateChange: (e) => { this.rate = e.data; this.reanchor(); this.onState(); },
-          onError: (e) => this.youTubeFailed(`error ${e.data}: ${YT_ERRORS[e.data] || "unknown"}`),
+          onError: (e) => this.youTubeFailed(youTubeProblem(e.data)),
         },
       });
     });
@@ -385,10 +403,11 @@ export class Player {
   }
   youTubeFailed(why) {
     this.avail.youtube = false;
-    this.problem.youtube = `YouTube could not play the video (${why})`;
+    this.problem.youtube = why;
     if (this.mode === "youtube") {
       this.setMode(this.avail.local ? "local" : "virtual", { auto: true }).then(() => {
-        this.message(`${this.problem.youtube}. ${this.mode === "local" ? "Playing the local file instead." : "The map, timeline and cards play on a virtual clock."}`);
+        this.message(`${this.problem.youtube}. ${this.mode === "local" ? "Playing the local file instead." : "The map, timeline and cards still play, without the video."}`,
+          { href: `https://www.youtube.com/watch?v=${encodeURIComponent(this.m.meta.youtube.id)}`, text: "Watch it on YouTube" });
       });
     } else this.onState();
   }

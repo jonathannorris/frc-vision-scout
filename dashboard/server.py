@@ -8,8 +8,8 @@ Standard library only (any Python >= 3.9). Binds to 127.0.0.1 only.
   /data/<path>      data/dashboard/<path>      (written by: uv run python -m frc_vision_scout.dashboard_export)
   /video/<file>     data/videos/<file>         (served in place, never copied; Range requests -> 206)
 Every response is "Cache-Control: no-cache", so a re-export shows up on reload. A Content-Security-Policy
-header limits the page to this origin, plus YouTube's player API script and its embedded player (privacy-enhanced
-host www.youtube-nocookie.com) and the one pinned three.js file the 3D field view imports from cdn.jsdelivr.net.
+header limits the page to this origin, plus YouTube's player API script and its embedded player (host
+www.youtube.com) and the one pinned three.js file the 3D field view imports from cdn.jsdelivr.net.
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 # www.youtube.com/s/player/<version>/www-widgetapi...js) and its iframe on the privacy-enhanced host. Nothing else
 # outside this origin; the page itself still talks only to this server.
 YT_SCRIPTS = "https://www.youtube.com/iframe_api https://www.youtube.com/s/player/"
-YT_FRAME = "https://www.youtube-nocookie.com"
+YT_FRAME = "https://www.youtube.com"
 # The match page's 3D field view (js/field3d.js -> js/replay3d/three.js): this one pinned three.js file, imported as
 # a module only when the 3D view is shown. The exact file, not the host (dashboard/copy_replay3d.py checks that the
 # copied modules import nothing else from outside).

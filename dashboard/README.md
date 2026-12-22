@@ -231,13 +231,15 @@ Playback and Auto pick the video by themselves; there is no source switch (a sou
 of the page is ignored):
 
 1. the match's **YouTube full-field video** when the exporter found one (embedded player on
-   `www.youtube-nocookie.com`). Nothing is drawn over the YouTube player and nothing is cropped: the robots are shown
+   `www.youtube.com` since 22 Dec 2026; `youtube-nocookie.com` before, which cannot tell that a viewer is signed in
+   and so is refused with error 150 on networks YouTube distrusts). Nothing is drawn over the YouTube player and nothing is cropped: the robots are shown
    on the field map, timeline and cards, all following YouTube's clock;
 2. else the **local file** when the server has it (only `server.py`, never the hosted site);
 3. else a **virtual clock**, with the message "No video for this match (...). The map, timeline and cards play on a
    virtual clock."
 
-If YouTube fails to play, the page switches to the local file (or the virtual clock) and says why; if the local file
+If YouTube fails to play, the page switches to the local file (or the virtual clock), says why and links to the
+video on YouTube (errors 101 and 150 are worded as a likely sign-in request, not as the owner's choice); if the local file
 fails, to YouTube. The local-file-only controls (Overlay on video, Boxes / Flights, Field camera / Full frame) are
 shown only while the local file plays. The code for both sources stays (`js/player.js`).
 
@@ -656,7 +658,7 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   are never copied), with single-range `Range` support (206 / 416), HEAD, keep-alive, `Cache-Control:
   no-cache` and a Content-Security-Policy that allows only the page's own files plus YouTube's player script
   (`https://www.youtube.com/iframe_api`, `https://www.youtube.com/s/player/`), player frame
-  (`https://www.youtube-nocookie.com`) and the 3D field's one three.js file
+  (`https://www.youtube.com`) and the 3D field's one three.js file
   (`https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js`).
 - Hosted copy: https://frc.jonathannorris.ca (Cloudflare; see `hosting/README.md` for deploy, data sync and roll
   back). `dashboard/` plus `data/dashboard/` as `/data/` is the whole app. The local file is unavailable there (the
