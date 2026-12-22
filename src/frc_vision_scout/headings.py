@@ -38,6 +38,8 @@ the front, the same one every time. The fronts file (WORK_DIR/models/headings/te
 gives each team the quarter turns to add and whether that is settled; a team not in it keeps the network's side, never
 "sure". Built by experiments/orientation/fronts95.py.
 
+FRC_HEADINGS_CROPS: a folder of stored pictures (--only cut); the batch looks at those when the view pass made no looks.
+
 Weights: WORK_DIR/models/headings/headings_d12.pt (FRC_HEADINGS_WEIGHTS overrides; not in the repository, sha256 in
 docs/headings.md). A missing file is an error when the option is on.
 """
@@ -452,7 +454,15 @@ def look(match_id: str, looker: "Looker | None" = None, step: int = LOOK_STEP, c
     """Pictures of every robot -> work/<match>/headings/looks.npz"""
     t0 = time.time()
     looker = looker or Looker()
-    T, X, info = load_crops(match_id, crops, step) if crops else cut(match_id, step)
+    if crops:
+        T, X, info = load_crops(match_id, crops, step)
+        F, f = boxes(match_id, step, views=False)[0], T[T.cam == 0].sort_values(["frame", "bu"])
+        F = F.sort_values(["frame", "bu"])
+        if len(F) != len(f) or np.abs(F[["frame", "bu", "bv"]].to_numpy(float) - f[["frame", "bu", "bv"]].to_numpy(float)
+                                      ).max(initial=0) > .5:
+            raise ValueError("the stored pictures were cut with other detections")
+    else:
+        T, X, info = cut(match_id, step)
     return _finish(match_id, T, X, info, looker, t0, "stored pictures" if crops else "video")
 
 
@@ -763,7 +773,8 @@ def run_extra(match_id: str) -> bool:
     require_weights()
     try:
         if not looks_current(match_id):
-            look(match_id)
+            c = os.environ.get("FRC_HEADINGS_CROPS")       # stored pictures, for a match whose video is gone
+            look(match_id, crops=Path(c) if c and (Path(c) / f"{match_id}{CROPS_SUFFIX}").exists() else None)
         track(match_id)
     except Exception as e:  # noqa: BLE001 - an optional extra must not stop a match, nor leave an older result behind
         for f in (CSV_FILE, REPORT_FILE):

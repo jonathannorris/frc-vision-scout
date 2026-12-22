@@ -54,9 +54,14 @@ of it, with its own certainty.
 
 - **In the pipeline** (`FRC_HEADINGS=1`): the alliance-view pass looks at the robots in the frames it decodes anyway; the batch
   turns the looks into headings just before the export. A match without alliance views is looked at in a decode of its own.
+  Cost on the home PC with two cores: 6 to 7 s a match on top of a view pass of 27 to 36 s, plus about 6 s once per process
+  (the card builds its kernels); 0.3 s in the batch. A decode of its own takes about 20 s.
+- **In the season queue:** add to `env` in `queue.json`: `FRC_HEADINGS` 1, `FRC_HEADINGS_WEIGHTS` and `FRC_HEADINGS_FRONTS`
+  (full paths). The views and final phases then do the rest.
 - **Alone, on a finished match:** `python -m frc_vision_scout.headings --match <id>[,<id>]`, then export again.
 - **Without the video:** `--only cut --crops <folder>` stores a picture of every robot, 10 looks a second (about 45 MB a match);
-  `--crops <folder>` later reads them. They belong to the detections they were cut with: a match detected again needs new ones.
+  `--crops <folder>` later reads them, and so does the batch with `FRC_HEADINGS_CROPS=<folder>` when a match has no looks. They
+  belong to the detections they were cut with; with other detections they are refused.
 - After a change of names or tracks only: `--only track`. The looks do not depend on the tracks.
 
 ## The model file
@@ -73,3 +78,8 @@ how many quarter turns to add and whether that is settled. Only a settled team e
 
 `experiments/orientation/fronts95.py` makes the file from all matches that have headings, from which side leads when the robot
 drives fast, and which side its launches leave from. Run it again as events are processed, then `--only track` and export.
+
+As of 22 Dec 2026: 576 teams seen (78 with headings, the others only at launches), 38 settled, all on the network's own side. For 179
+teams the network keeps to one side but nothing says whether that is the intake or the back: one look by a person settles
+them (`--tap` writes the list, `tap95.py` adds a picture of each). For 29 teams with headings the network jumps between sides;
+no fixed turn can repair those.

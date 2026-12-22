@@ -1,6 +1,6 @@
 # Which way does each robot point? (experiment 95)
 
-A study, not part of the pipeline. A small network looks at one robot's picture (104 x 72 pixels, 64 per metre) and gives the chassis angle on the floor, with a certainty, and a guess of which side is the front.
+The study behind `src/frc_vision_scout/headings.py` (docs/headings.md), an optional pipeline step. A small network looks at one robot's picture (104 x 72 pixels, 64 per metre) and gives the chassis angle on the floor, with a certainty, and a guess of which side is the front.
 It was trained only on simulated matches (`experiments/synthetic`), on two processor cores, in 7 minutes per camera kind.
 
 It works on real video (network trained on 4 matches; one trained on 12 is slightly better): over 16 held-back real matches the field camera and an alliance camera, measured separately, are 5.3 degrees apart (median) and within 15 degrees in 89 % of 5,484 moments (shuffled: 37 %).
@@ -16,6 +16,7 @@ The front is steady but not always the right side. Knowing the angle does not im
 | `evalnet.py`, `simtable.py`, `front95.py` | against the truth of simulated matches |
 | `launch95.py`, `frontfix95.py` | launch direction against the heading |
 | `position95.py`, `assign95.py` | does the angle improve positions or the choice of the shooter (no) |
+| `fronts95.py`, `tap95.py` | one front per team for the pipeline; the list and pictures for the owner's one tap |
 | `band95.py`, `band_all.py`, `evalband.py` | the colour method, no training, weaker |
 | `calm95.py` | waits while the computer is busy |
 

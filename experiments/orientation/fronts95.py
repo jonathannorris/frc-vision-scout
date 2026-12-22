@@ -21,7 +21,8 @@ Steady: the network keeps to one side for this team (its launches leave from one
 An owner's word (--owner owner_fronts.json, {team: turn}) beats every other source, but settles only a steady team: where
 the network jumps between sides, no fixed turn can repair it.
 --tap: the list for the owner's one tap: unsettled, steady teams (one tap settles them for good), those that already have
-headings first, then by bursts seen; then, marked "no", unsettled teams with headings that are not steady."""
+headings first, then by bursts seen; then, marked "no", unsettled teams with headings that are not steady; last, marked
+"check", settled teams with headings: taps on those show whether "settled" can be believed."""
 import argparse
 import csv
 import glob
@@ -132,14 +133,17 @@ def main():
     if a.tap:
         rows = sorted((t for t in teams if not teams[t]["settled"] and (teams[t]["steady"] or teams[t]["matches"])),
                       key=lambda t: (not teams[t]["steady"], -teams[t]["matches"], -sum(teams[t]["launch"])))
+        check = sorted((t for t in teams if teams[t]["settled"] and teams[t]["matches"]), key=lambda t: -teams[t]["matches"])
+        mark = {t: "check" for t in check}
         with open(a.tap, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["team", "one_tap_settles_it", "matches_with_headings", "why", "says", "drive", "launch"])
-            for t in rows:
+            for t in rows + check:
                 r = teams[t]
-                w.writerow([t, "yes" if r["steady"] else "no", r["matches"], r["why"], json.dumps(r.get("says") or {}),
+                w.writerow([t, mark.get(t) or ("yes" if r["steady"] else "no"), r["matches"], r["why"], json.dumps(r.get("says") or {}),
                             r["drive"], r["launch"]])
-        print(f"tap list: {len(rows)} teams, one tap settles {sum(teams[t]['steady'] for t in rows)}")
+        print(f"tap list: {len(rows)} teams, one tap settles {sum(teams[t]['steady'] for t in rows)}, "
+              f"and {len(check)} settled ones to check")
 
 
 if __name__ == "__main__":
