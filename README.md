@@ -186,6 +186,7 @@ review videos.
 | [`experiments/synthetic/`](experiments/synthetic/) | Simulated matches with exact truth, and the overlay videos |
 | [`experiments/sim_truth_eval/`](experiments/sim_truth_eval/) | Scores each stage against the simulated matches |
 | [`experiments/orientation/`](experiments/orientation/) | The robot heading study |
+| [`experiments/robot_types/`](experiments/robot_types/) | What kind of shooter each robot has, read from match video, for the 3D replay |
 | [`experiments/review/`](experiments/review/) | A page on which a person marks blind picture cases |
 | [`docs/`](docs/) | These docs, the [season queue](docs/season-queue.md), and the architecture explainer's source page |
 | [`tests/`](tests/) | Tests for the pipeline (Python) and the site (`node --test`) |

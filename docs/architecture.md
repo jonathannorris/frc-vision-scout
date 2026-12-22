@@ -232,8 +232,10 @@ The match page's 3D field ([explainer](https://claude.ai/artifact/AghFgbcMYTcJBc
 [`experiments/replay3d/`](../experiments/replay3d/) and copied unchanged into `dashboard/js/replay3d/` by
 `python3 dashboard/copy_replay3d.py`. It takes no new measurements: it is built in the browser from the same
 `frames.json` and `meta.json` the page already loads (converted by `sitedata.js`), plus one season file of robot
-types (`team_types.json`, tall or low, inferred from trench passes; 698 teams). Teams without a description of their own
-are drawn as one of six generic robots. The look was redrawn on 22 Dec 2026, so the picture below is older.
+types (`team_types.json`, tall or low, inferred from trench passes; 698 teams). 67 teams
+are drawn from a description of their robot. Since 22 Dec 2026 others get one of six generic robots, by a kind of shooter
+that a Claude agent read from match video ([`experiments/robot_types/`](../experiments/robot_types/)); no person confirmed
+those readings, and uncertain robots stay plain. The look was redrawn the same day, so the picture below is older.
 
 ![The 3D replay seen from a red driver station, Waterloo qualification 27](../experiments/replay3d/screenshots/52_station_red2_1280x720_qm27.png)
 
