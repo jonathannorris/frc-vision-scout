@@ -117,7 +117,7 @@ const TEMPLATE = `
   <div class="panel" role="dialog" aria-label="About this view">
     <div class="phead"><h2>About this view</h2><button type="button" class="aboutClose" aria-label="Close">✕</button></div>
     <div class="pbody">
-    <p class="aboutSum"><b>Measured:</b> positions and launches. <b>Inferred:</b> heading, robot type. <b>Simulated:</b> the balls.</p>
+    <p class="aboutSum"><b>Measured:</b> <span class="aboutNoHead">positions and launches</span><span class="aboutHead" hidden>positions, launches, and headings where seen well</span>. <b>Inferred:</b> <span class="aboutNoHead">heading, </span>robot type. <b>Simulated:</b> the balls.</p>
     <p>A prototype 3D replay of one match, rebuilt from what the match tracker measures in the broadcast video. The robots are drawn to resemble each team's kind of robot, from the project's own descriptions; they are not exact models. Robots without a description of their own are one of a few generic types.</p>
     <h3>Measured from the video</h3>
     <ul>
@@ -128,7 +128,8 @@ const TEMPLATE = `
     </ul>
     <h3>Inferred from the measurements</h3>
     <ul>
-      <li><b>Heading.</b> Robots face the way they drive, and turn the side they fire from to the target while launching. Turrets turn by themselves: to their hub, or to the target of a launch.</li>
+      <li class="aboutNoHead"><b>Heading.</b> Robots face the way they drive, and turn the side they fire from to the target while launching. Turrets turn by themselves: to their hub, or to the target of a launch.</li>
+      <li class="aboutHead" hidden><b>Heading.</b> Which way a robot points is measured where it is seen well enough. Often only the angle is sure, and which side is its front is a guess from how it drives and shoots. Elsewhere robots face the way they drive, or their target. Turrets are always a guess.</li>
       <li><b>Shooters.</b> Which balls leave together, and from where on the robot, follows each team's kind of shooter; it is not measured.</li>
       <li><b>Shot or pass.</b> A launch from outside the robot's own alliance zone is drawn as a pass, because hub shots are only allowed from inside it (rule G407).</li>
       <li><b>Miss.</b> A hub shot with no matching score-bar count comes off the rim.</li>
@@ -226,6 +227,7 @@ const TEMPLATE = `
  *                   absent: the slots whose team did not play (meta.robots[slot].absent), e.g. ["B2"], [] when none,
  *                   names: true when the match has name states (frames.json tracks[slot].id_state, carried as
  *                   tracks[slot].ids), false otherwise,
+ *                   headings: true when the match has measured headings (frames.json headings), false otherwise,
  *                   models: what each slot's robot is drawn as: { R1: "described" (the team's own description), or a
  *                   generic type: "wide_clear" | "wide_net" | "single" | "turret" | "twin", or "plain" (not known), ... },
  *                   reason, matchId, simulateMs, convertMs (siteData only) } — ok is false when the match cannot be
@@ -315,7 +317,7 @@ export async function mount(rootEl, opts = {}) {
   // teardown list (filled as things are made); destroy() runs it once
   const cleanups = [];
   let dead = false, raf = 0;
-  const status = { ok: false, level: "none", tracks: 0, launches: 0, absent: [], names: false, models: {}, reason: "loading", matchId: opts.matchId || null, simulateMs: null };
+  const status = { ok: false, level: "none", tracks: 0, launches: 0, absent: [], names: false, headings: false, models: {}, reason: "loading", matchId: opts.matchId || null, simulateMs: null };
 
   // ------------------------------------------------------------------ full screen (works before the data is loaded)
   const fsb = $("fsBtn"), fsClose = $("fsClose");
@@ -519,6 +521,7 @@ export async function mount(rootEl, opts = {}) {
   const shown = D.launches.filter((q) => q.lf >= D.f0 && q.lf <= D.f1).length;
   status.tracks = tracked; status.launches = shown; status.absent = dnpSlots;
   status.names = !!D.hasNames;
+  status.headings = !!D.hasHeadings;
   const models = Object.fromEntries(SLOTS.map((s) => [s, modelOf(D.robots[s].team, D.eventKey)]));
   status.models = models;
   status.ok = tracked === expected && shown > 0;
@@ -974,6 +977,8 @@ export async function mount(rootEl, opts = {}) {
   }
   if (SLOTS.some((s) => D.robots[s].check)) teamsEl.textContent += " An alliance here is flagged for an identity check.";
   $("aboutNames").hidden = !D.hasNames;   // what the label styles mean, only on a match with name states
+  for (const e of app.querySelectorAll(".aboutHead")) e.hidden = !D.hasHeadings;   // measured headings, only on a match that has them
+  for (const e of app.querySelectorAll(".aboutNoHead")) e.hidden = D.hasHeadings;
   const st = S.stats;
   $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") +
     `This match: ${shown} detected launches. ${st.converted} hub shots drawn as passes, ${st.misses} as misses. ` +
