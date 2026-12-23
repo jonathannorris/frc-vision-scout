@@ -238,7 +238,7 @@ def main() -> None:
     # ---- the record
     m = me["match_record"]
     total = clip["final"][f'{me["alliance"]}_fuel']
-    zones = [("own", "Own zone", m["own_zone_s"]), ("mid", "Neutral", m["neutral_zone_s"]), ("opp", "Opponent's", m["opponent_zone_s"])]
+    zones = [("own", "Own zone", m["own_zone_s"]), ("mid", "Middle", m["middle_s"]), ("opp", "Opponent's", m["opponent_zone_s"])]
     zbar = "".join(f'<span class="z z-{k}" style="flex-grow:{s}"></span>' for k, _, s in zones if s > 0)
     zkey = "".join(f'<li><span class="z z-{k}"></span>{name} <b>{int(s + 0.5)} s</b></li>' for k, name, s in zones)
     row = lambda name, value, unit="", cls="": f'<div class="fact{cls}"><dt>{name}</dt><dd>{value}{f" <span class=\"u\">{unit}</span>" if unit else ""}</dd></div>'  # noqa: E731
@@ -248,6 +248,7 @@ def main() -> None:
         f'<path class="r-track" d="M0 6H{total}"/><path class="r-span" d="M{m["fuel_low"]} 6H{m["fuel_high"]}"/><path class="r-est" d="M{m["fuel_est"]} 0V12"/></svg>'
         f'<span class="ends"><span>0</span><span>{total} scored by the whole {me["alliance"]} alliance</span></span></dd></div>',
         row("Of it, in autonomous", m["auto_fuel_est"], f'{m["auto_fuel_low"]} to {m["auto_fuel_high"]}', cls=" fuel"),
+        *([row("Scoring attempts, an estimate", m["shots"][0], f'{m["shots"][1]} to {m["shots"][2]}', cls=" fuel")] if m.get("shots") else []),
         f'<div class="fact"><dt>Distance, and top speed</dt><dd>{m["distance_ft"]:,} <span class="u">ft</span>&ensp;{m["top_speed_ftps"]} <span class="u">ft/s</span></dd></div>',
         f'<div class="fact wide"><dt>Time in each part of the field</dt><dd><span class="zbar" aria-hidden="true">{zbar}</span><ul class="zkey">{zkey}</ul></dd></div>',
     ]

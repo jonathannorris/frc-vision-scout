@@ -583,7 +583,7 @@ Measured (experiment 76, 42 Ontario provincials matches): robot time not seen by
 (12.4% -> 10.6% of robot time; 17.8% on the 14 development matches, 13.2% on 28 others), time more than 1 s into a
 gap 18.3%; the hub/bump/trench zones' not-seen time 15.4%. Names and certainty grades barely change (confirmed +
 probable -0.03 points), no owner-judged stretch gets worse, the tracker takes no longer, the view pass adds about
-15 s a match. Off by default: on the simulated matches the gain on view-seen frames was 20% (with the right
+15 s a match. It was off by default then: on the simulated matches the gain on view-seen frames was 20% (with the right
 cameras), short of the bar set beforehand. See the experiment's RESULTS.md.
 
 Whole event with the setting on (experiment 76 part 2, 222 matches, not installed): not-seen robot time falls 13.1%
@@ -592,7 +592,7 @@ re-sample of 64 moments where the new and installed positions differ by more tha
 Claude agent, the new position was right in 3 and the installed one in 2 (52 undecidable); with a borrowed camera
 fit the new position was never the one shown right, and 2 moments put a robot at another robot's spot (one bottom-cut
 view box, one borrowed fit on a differently framed view), the most the second bar allowed. The first bar set
-beforehand (new right at least twice as often as installed) was not met, so the setting stays off by default. See
+beforehand (new right at least twice as often as installed) was not met, so the setting stayed off by default until 22 Dec 2026. See
 RESULTS.md part 2.
 
 ### When a robot does not show up (no-show rule)
@@ -1429,6 +1429,26 @@ Measured on the batch PC (AMD RX 9070 XT, 16 GB of memory, experiment 37, the 18
   to the first. Two checks without the card: the stored blob lists equal the shots stage's own on 6 matches, and
   the tracker pass gives the same `tracks.csv` in a plain process and in one that has loaded the card and the
   detector (3 matches). Two GPU processes were not compared (stopped before any match finished).
+
+### One pass over the video, and other time savers (experiment 105, 23 Dec 2026)
+
+Results are unchanged by all of these; proof and timings are in `data/work/exp105_speed_20261222`.
+
+- **One pass over the video** (`one_pass.py`, `FRC_ONE_PASS=1`; the season queue sets it, `"one_pass": false` in `queue.json` switches it off; off in
+  a plain `batch run`). The detector's pass hands its frames on, so the alliance views with the headings, the tracker's colour features and, with
+  `FRC_KEEP_SIGHTINGS=1`, the field camera's moving balls are done in it. `status.json` says so under `detect.result.one_pass`. A part that fails is
+  left to its own stage, which reads the video as before.
+- **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
+  row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
+  (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.
+- **Four threads for the video decoder** (`video.open_video`, `FRC_DECODE_THREADS=N`, 0 = as before). OpenCV used one per processor thread: about
+  40 % more processor time for the same pictures.
+- **The shot counter's balls are looked for early**, on a processor worker while the card reads the match (`batch.task_balls`). Needs
+  `FRC_KEEP_SIGHTINGS=1` and two workers; `FRC_BALLS_EARLY=0` switches it off.
+- **The bumper reader** scores a number and all its token splits side by side, on the same keys and values, and looks at the vocabulary in slices:
+  5 % less card time, 1.8 instead of 3.6 GB of the card.
+- **NVIDIA cards** (`gpu_share.prepare`): the processor sleeps while it waits for the card (`FRC_GPU_WAIT=spin`: as before), and PyTorch's memory
+  grows in segments.
 
 ### Combined naming, the default with `--identity` (since 19 Dec 2026)
 

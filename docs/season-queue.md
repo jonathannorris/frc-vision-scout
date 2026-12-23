@@ -39,7 +39,8 @@ It goes on by itself when the reason is gone. A pause costs at most the stage th
 1. **seed:** match.json, score bar, camera fit and detections are copied from `seed_from` when they exist there. Matches
    without them get `batch prepare` and the batch's stages up to `detect`.
 2. **views:** the alliance-camera pass of every match (GPU). It comes first because a match may borrow a camera fit
-   from any other match of its event.
+   from any other match of its event. Since 23 Dec 2026 matches the queue detects itself have it from the detector's own pass over the video
+   (`"one_pass"`, on by default, [pipeline.md](pipeline.md#one-pass-over-the-video-and-other-time-savers-experiment-105-23-dec-2026)); this step is then only for the others.
 3. **reads:** `identify`, `track_noreads`, `match` (GPU), a few matches per lock hold.
 4. **final:** `match_decide` to `trim` (CPU, 2 workers), in schedule order, while the GPU rests.
 5. **staged:** finished matches appear in `staged/<event>/<match>/`. Nothing is installed or published.
@@ -59,7 +60,7 @@ Do its camera fits beforehand, outside the queue, so somebody can look at them:
 4. In `queue.json`: `"seed_from": "<that out folder>", "seed_until": "calibration"`. The queue detects the robots itself and leaves
    out a match whose fit puts them where robots cannot be.
    `"seed_until": "cameras"` takes less: the match entry, the camera fit with its landmarks and what was entered by hand (no-shows, bumper
-   numbers, frames of another camera in `other_camera.json`), and nothing an earlier run computed. The queue then reads the score bars itself, `bars_group` (24) matches at a time. Without
+   numbers, frames of another camera in `other_camera.json`), and nothing an earlier run computed. The queue then reads the score bars itself, `bars_group` (24) matches at a time, and detects the robots of each group before it reads on. Without
    `library_from` the event also builds its photo store afresh.
 
 An event set up this way is passed over until each of its fits has been looked at (step 3); the queue does the next one and

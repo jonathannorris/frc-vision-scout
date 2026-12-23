@@ -31,11 +31,12 @@ def build(tmp_path: Path) -> Path:
     put(d / "tba/2026bbb.json", {"matches": [1, 2, 3]})
     side = {"red": {"needs_check": False}, "blue": {"needs_check": True}}
     put(d / "2026aaa_qm1/meta.json", {"fps": 10, "identity_check": side, "robots": {"R1": {}},
-                                      "identity_certainty": robot_cert(b=60, h=30, f=10), "alliance_views": {"used": {"red": True}},
+                                      "identity_certainty": robot_cert(b=60, h=30, f=10),
+                                      "tables": {"robot_launches": [{"slot": "R1", "source": "alliance_view"}]}, "alliance_views": {"used": {"red": True}},
                                       "broadcast_stalls": {"cuts": [[105, 110]]}})
     #   frames 100-139: 20 seen (5 of them cut), then 10 estimated (one second: still shown), 5 seen, 5 estimated
     put(d / "2026aaa_qm1/frames.json", {"tracks_f0": 100, "tracks": {"R1": {"status": "d" * 20 + "c" * 10 + "d" * 5 + "c" * 5}}})
-    put(d / "2026bbb_qm1/meta.json", {"fps": 10, "identity_check": side, "robots": {
+    put(d / "2026bbb_qm1/meta.json", {"fps": 10, "identity_check": side, "tables": {"robot_launches": [{"source": "none"}]}, "robots": {
         "R1": {}, "R2": {"absent": True, "absent_basis": "checked_list", "absent_note": "Checked by a Claude agent"}}})
     #   an alliance view (v) breaks the run of estimated frames; 11 in a row are not seen
     put(d / "2026bbb_qm1/frames.json", {"tracks_f0": 0, "tracks": {
@@ -79,9 +80,9 @@ class SiteCounts(unittest.TestCase):
         self.assertTrue(readme.startswith("before\n<!-- site-counts:events (x) -->\n"))
         self.assertTrue(readme.endswith("<!-- /site-counts:events -->\nafter 1,967\n"))
         self.assertNotIn("\nold\n", readme)
-        self.assertIn("| Alpha | 1 of 1 | Version 4 | two-way | 1 | 1 | 60 / 30 / 10% | 0.0% |", readme)
+        self.assertIn("| Alpha | 1 of 1 | Version 4 | two-way | 1 | 1 | 1 | 60 / 30 / 10% | 0.0% |", readme)
         self.assertIn("| Beta | 1 of 3 |", readme)
-        self.assertIn("| Houston weights | old | none | none | not graded | 50.0% |", readme)
+        self.assertIn("| Houston weights | old | none | none | none | not graded | 50.0% |", readme)
         self.assertIn("2 of 4 official matches (2 in Houston)", readme)
         self.assertIn("Made with detector version 4: Alpha.", page)
         self.assertIn("  { kept: 1 }\n];\n", page)

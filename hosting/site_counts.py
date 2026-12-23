@@ -57,6 +57,8 @@ def count(root: Path, seen: bool = False) -> tuple[dict, dict[str, Counter]]:
         robots = meta["robots"].values()
         absent, doubt = [r for r in robots if r.get("absent")], sum(bool(r.get("doubtful")) for r in robots)
         cert, views = meta.get("identity_certainty"), (meta.get("alliance_views") or {}).get("used") or {}
+        attempts = (meta.get("tables") or {}).get("robot_launches") or []
+        c["counted"] += int(any((r.get("source") or "none") != "none" for r in attempts))
         c.update(on=1, flagged=int(any(a["needs_check"] for a in meta["identity_check"].values())), absent=len(absent),
                  absent_m=int(bool(absent)), doubt=doubt, doubt_m=int(doubt > 0), views=int(any(views.values())))
         for r in absent:
@@ -110,25 +112,28 @@ def blocks(idx: dict, n: dict[str, Counter], rows: list[dict]) -> dict[str, dict
     date = f"{day.day} {day:%b %Y}"
     named = lambda test: [r["name"] for r, c in table if test(r, c)]  # noqa: E731
     v4, two = named(lambda r, c: r["detector"] == "v4"), named(lambda r, c: r["scoring"] == "two-way")
+    counted = named(lambda r, c: c["counted"])
     graded, plain = named(lambda r, c: c["graded"]), named(lambda r, c: not c["graded"])
 
     part = lambda k, c: str(c[k]) if c[k] else "none"  # noqa: E731
     md = [f"As of {date} the site has {t['on']:,} matches, {teams} teams and {len(n)} official in-season events:", "",
           "| Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together "
-          "| Matches with positions from alliance views | Names confirmed / probable / unknown | Robots not seen |",
-          "|---|---|---|---|---|---|---|---|"]
+          "| Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown "
+          "| Robots not seen |",
+          "|---|---|---|---|---|---|---|---|---|"]
     for r, c in table:
         where = f" ({r['region']})" if r["region"] not in ("Ontario", "Houston") else ""
         grades = "not graded" if not c["graded"] else f"{shares(c)}%" + \
             (f" ({c['graded']} matches)" if c["graded"] < c["on"] else "")
         md.append(f"| {r['name']}{where} | {c['on']:,} of {c['official']:,} | {DETECTORS[r['detector']]} | "
-                  f"{SCORINGS[r['scoring']]} | {part('both', c)} | {part('views', c)} | {grades} | "
+                  f"{SCORINGS[r['scoring']]} | {part('both', c)} | {part('views', c)} | {part('counted', c)} | {grades} | "
                   f"{pct(c['lost_s'], c['track_s']):.1f}% |")
     missing = Counter()
     for r, c in table:
         missing[r["region"]] += c["official"] - c["on"]
     gone = ", ".join(f"{k} in {reg}" for reg, k in missing.most_common() if k)
     md += ["", f"- **Newest versions:** made with detector version 4: {joined(v4)}. Read with the two-way bumper scoring: {joined(two)}.",
+           f"  Fuel split by counted scoring attempts: {joined(counted)}.",
            f"- **Names:** over the {t['graded']} matches with grades {shares(t)}% of named time is confirmed, probable and "
            f"unknown.",
            f"  {t['flagged']} matches are flagged for a check of the names.",
@@ -157,7 +162,7 @@ def blocks(idx: dict, n: dict[str, Counter], rows: list[dict]) -> dict[str, dict
          f"{t['absent_owner']}."},
         {"state": "done", "title": "Which versions made them",
          "text": f"A match keeps the versions that made it until it is run again. Made with detector version 4: {joined(v4)}. Read "
-         f"with the two-way bumper scoring: {joined(two)}. With name grades, and named by the bumper reader and the visual matcher "
+         f"with the two-way bumper scoring: {joined(two)}. Fuel split by counted scoring attempts: {joined(counted)}. With name grades, and named by the bumper reader and the visual matcher "
          f"together where that was possible: {joined(graded)}. Named by the bumper reader alone, with no grades: {joined(plain)}."}]
     best = sorted((c["s_C"] / (c["s_C"] + c["s_P"] + c["s_U"]), r["name"]) for r, c in table if c["graded"])
     if best:
