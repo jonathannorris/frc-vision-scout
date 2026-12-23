@@ -1045,8 +1045,8 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 @media (min-width: 1000px) { .rb-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .lv { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; } }
 @media (max-width: 1099px) { .auto-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 700px) {
-  .lv .r { grid-template-columns: 14px 3.2rem 6.5rem minmax(0, 1fr) 4.9rem; gap: 7px; padding: 3px 4px; font-size: 13px; }
+  .lv .r { grid-template-columns: 14px 3.2rem 7rem minmax(0, 1fr) 4.9rem; gap: 7px; padding: 3px 4px; font-size: 13px; }
   .rb-cmp .r { grid-template-columns: 3.7rem repeat(5, minmax(0, 1fr)); gap: 0 9px; padding-right: 4px; font-size: 14px; } .rb-cmp .ax { font-size: 12px; } .rb-cmp .ax span:first-child { padding-left: 8px; } .rb-cmp .tm { padding-left: 6px; }
   .rb-cmp .c small { font-size: 11px; } .auto-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rb-two > section + section { margin-top: 22px; }
 }
-@media (max-width: 359px) { .rb-cmp .r { gap: 0 6px; font-size: 13px; } .rb-cmp .ax { font-size: 10.5px; } }
+@media (max-width: 359px) { .lv .r { grid-template-columns: 14px 3.2rem 6.4rem minmax(0, 1fr) 4.7rem; gap: 5px; font-size: 12px; } .rb-cmp .r { gap: 0 6px; font-size: 13px; } .rb-cmp .ax { font-size: 10.5px; } }
