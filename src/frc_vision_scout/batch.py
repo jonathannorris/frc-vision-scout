@@ -614,6 +614,12 @@ def _worker_init(env: dict) -> None:
     os.environ.update({k: str(v) for k, v in env.items() if v is not None})
 
 
+def _gpu_worker_init(env: dict) -> None:
+    _worker_init(env)
+    if str(env.get("FRC_DETECT_DEVICE") or "").startswith("cuda"):
+        gpu_share.wait_asleep()
+
+
 def task_pre(m: str, todo: list[str], measure: bool) -> dict:
     """precheck / overlay / calibration measurement (the video pass of the reuse check) for one match."""
     res: dict = {}
@@ -1837,7 +1843,7 @@ class Runner(MatcherFirstMixin):
         self.split_main, self.split_pre = {}, {}
 
         def new_det():
-            return ProcessPoolExecutor(gpu_procs, mp_context=ctx, initializer=_worker_init, initargs=(det_env,))
+            return ProcessPoolExecutor(gpu_procs, mp_context=ctx, initializer=_gpu_worker_init, initargs=(det_env,))
 
         self.log(f"batch run: {len(self.matches)} matches ({', '.join(self.events)}), workers {self.a.workers}, "
                  f"until {self.stages[self.until]}, NAS {os.environ.get('FRC_NAS_DIR')}, out {OUT_DIR}, detection "

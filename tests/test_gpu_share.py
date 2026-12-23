@@ -49,3 +49,24 @@ def test_gives_up(monkeypatch):
     with pytest.raises(RuntimeError):
         G.call(fn, (0, 0))
     assert len(calls) == 3
+
+
+def test_waiting_asleep_is_only_for_nvidia_and_can_be_switched_off(monkeypatch):
+    import ctypes
+
+    calls = []
+
+    class Cuda:
+        def __getattr__(self, name):
+            return lambda *a: calls.append((name, a[-1])) or 0
+    monkeypatch.delenv("FRC_GPU_WAIT", raising=False)
+    monkeypatch.setattr(ctypes, "CDLL", lambda n: Cuda())
+    assert G.wait_asleep() and calls[-1] == ("cuDevicePrimaryCtxSetFlags_v2", 4)
+    monkeypatch.setenv("FRC_GPU_WAIT", "spin")
+    assert not G.wait_asleep()
+    monkeypatch.delenv("FRC_GPU_WAIT")
+
+    def none(n):
+        raise OSError(n)
+    monkeypatch.setattr(ctypes, "CDLL", none)
+    assert not G.wait_asleep()

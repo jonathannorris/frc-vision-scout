@@ -16,10 +16,27 @@ import time
 
 ENV = "FRC_GPU_SHARED"
 TRIES = 40
+BLOCKING_SYNC = 4      # CU_CTX_SCHED_BLOCKING_SYNC, cuda.h
 
 
 def enabled() -> bool:
     return os.environ.get(ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def wait_asleep(device: int = 0) -> bool:
+    """NVIDIA only, to be called before this process first uses the card: while the card works, the waiting processor thread sleeps. By default it
+    spins, a whole processor thread for as long as the card is busy, longer still with several lanes (experiment 105). It changes how the processor
+    waits, nothing that is computed. False where there is no NVIDIA driver, or with FRC_GPU_WAIT=spin."""
+    import ctypes
+
+    if os.environ.get("FRC_GPU_WAIT", "").strip().lower() == "spin":
+        return False
+    try:
+        cuda, dev = ctypes.CDLL("libcuda.so.1"), ctypes.c_int()
+        return (cuda.cuInit(0) == 0 and cuda.cuDeviceGet(ctypes.byref(dev), device) == 0
+                and cuda.cuDevicePrimaryCtxSetFlags_v2(dev, BLOCKING_SYNC) == 0)
+    except (OSError, AttributeError):
+        return False
 
 
 def release() -> None:
