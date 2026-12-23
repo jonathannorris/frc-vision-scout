@@ -125,7 +125,7 @@ const TEMPLATE = `
   <div class="panel" role="dialog" aria-label="About this view" tabindex="-1">
     <div class="phead"><h2>About this view</h2><button type="button" class="aboutClose" aria-label="Close">✕</button></div>
     <div class="pbody">
-    <p class="aboutSum"><b>Measured:</b> where robots drive and when they score or pass<span class="aboutHead" hidden>, and which way they face where seen well</span>. <b>Inferred:</b> <span class="aboutNoHead">which way they face and </span>what kind of robot they are. <b>Simulated:</b> the balls.</p>
+    <p class="aboutSum"><b>Measured:</b> where robots drive and when they score or pass<span class="aboutHead" hidden>, and which way they face where seen well</span>. <b>Inferred:</b> <span class="aboutNoHead">which way they face and </span>what kind of robot they are. <b>Simulated:</b> the fuel.</p>
     <h3>Measured from the video</h3>
     <ul>
       <li><b>Robots.</b> Faded: position estimated. Ghost in a dashed outline: not seen for over a second, waiting where it was last seen.</li>
@@ -145,8 +145,8 @@ const TEMPLATE = `
     </ul>
     <h3>Simulated</h3>
     <ul>
-      <li><b>All 504 balls.</b> Pick-ups, bounces, arcs and how many balls a robot holds are worked out to fit what was seen, not measured.</li>
-      <li><b>Faint balls.</b> The robot sent a ball, but had no simulated one left.</li>
+      <li><b>All 504 pieces of fuel.</b> Pick-ups, bounces, arcs and how much fuel a robot holds are worked out to fit what was seen, not measured.</li>
+      <li><b>Faint fuel.</b> The robot sent fuel, but had none left in the simulation.</li>
     </ul>
     <h3>This match</h3>
     <p class="aboutStats"></p>
@@ -596,8 +596,8 @@ export async function mount(rootEl, opts = {}) {
     sim = joinParts(D);
     status.balls = "failed"; status.ok = false;
     if (status.level === "full") status.level = "partial";
-    status.reason = status.reason || `the balls could not be simulated (${e.message})`;
-    showProblem("The balls could not be simulated.", "Shown: the robots, the field and the score bar.");
+    status.reason = status.reason || `the fuel could not be simulated (${e.message})`;
+    showProblem("The fuel could not be simulated.", "Shown: the robots, the field and the score bar.");
     if (onPart) onPart(null);
     ballsEnd(status.balls);
   }
@@ -1142,7 +1142,7 @@ export async function mount(rootEl, opts = {}) {
     const st = sim.S.stats;        // null until the whole match is simulated
     $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") + `${shown} scoring attempts and passes seen. ` +
       (st ? `${st.misses} drawn as misses, ${st.unseen} added from the score bar, ${st.ghost + st.ghostHP} drawn faint.`
-      : status.balls === "failed" ? "" : "The balls are still being simulated.");
+      : status.balls === "failed" ? "" : "The fuel is still being simulated.");
   }
   aboutStats();
   const generic = played.filter((s) => models[s] !== "described");
