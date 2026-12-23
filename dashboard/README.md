@@ -93,9 +93,16 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 - **Event > Scouting**: *Each robot, match by match* (a dot per match, the average, a band over the middle half; fuel, auto
   fuel, passes, distance or stopped time; a measure no match here has is left out), *As the event went on* (first against second half of
   a team's tracked qualification matches, from 6 matches and a change of 10 fuel), *Where they spend the match* (own zone,
-  middle with the bumps, opponents' zone; press a zone to order by it), *Does it match the ratings?* (our fuel
+  middle with the bumps, opponents' zone; press a zone to order by it), *How much defence is
+  played* (share of robots that played defence in qualifications and playoffs beside the average event, seconds of it per
+  match and the event's place among all, the teams that did it most), *Does it match the ratings?* (our fuel
   estimate against EPA or OPR for fuel, the one place where the two kinds meet), the full table of tracked numbers, folded,
   and the event's totals as text.
+- **Defence** (22 Dec 2026, owner's request): seconds of teleop within 5 ft of an opponent with both past the neutral zone at
+  the opponents' end, from `season_matches.json` `def_s` per slot and `season.json` `def_s` per team; 10 seconds or more is
+  "played defence" (`DEF_MIN` in `js/eventcharts.js`). Contact in the neutral zone is not counted. The rule is that of
+  `data/work/dead_defence_20261206` (zone clause); a spot check of 12 stretches on video, on the tracks of 6 Dec, found 10
+  right and 2 that could not be seen. While an export has no `def_s`, everything about defence is hidden.
 - **Event > Rankings**: official rank and record beside the rating, as bars with auto lighter, in order of either. The
   rating is Statbotics' EPA, or TBA's OPR for an event Statbotics has no ratings for here (12 of 23 events on 22 Dec 2026);
   a mark shows a rating at least a sixth of the field (5 places or more) away from the rank. The full table is folded.
@@ -119,7 +126,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
     open it); *Against other robots*, its average on a line with every other team (from 3 matches) and its place, among all
     robots, at its district's events, at the provincials (or its state or district championship) or at the championship in
     Houston, counting only the matches played there; *Where it
-    spends the match*, field zones per event beside the average robot; every number per match, folded.
+    spends the match*, field zones per event beside the average robot; *How often it plays defence*, a square per match; every number per match, folded.
   - **Autos** (our video): the autos of one event at a time (first the newest with six or more; "All" for the season), grouped by where the
     robot started, then each auto on its own field. All paths are in the own-alliance frame (blue ones turned round), own
     wall left, outpost at the bottom. The only tab that loads `meta.json` files (about 40 KB each when compressed).

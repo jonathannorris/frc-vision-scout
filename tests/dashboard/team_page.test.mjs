@@ -1,7 +1,8 @@
 // The team page (dashboard/js/teampage.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tabOf, nth, firstEvent, standing, groupsOf, averageAt, byStart, teamEvents, playoffResult } from "../../dashboard/js/teampage.js";
+import { tabOf, firstEvent, standing, groupsOf, averageAt, byStart, teamEvents, playoffResult } from "../../dashboard/js/teampage.js";
+import { nth } from "../../dashboard/js/eventcharts.js";
 import { TBA } from "../../dashboard/js/tba.js";
 
 test("tabs: Scouting unless named, also for the old Compare tab", () => assert.deepEqual([undefined, "compare", "auto", "matches", "x"].map(tabOf), ["scouting", "scouting", "auto", "matches", "scouting"]));
