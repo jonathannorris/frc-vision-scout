@@ -60,17 +60,20 @@ def team_icons(app: Path) -> list[Path]:
     return found
 
 
-def redirects(pages) -> str:
+def redirects(pages, exact=()) -> str:
     """public/_redirects: every address whose first part is a page of the app is answered with the app, at the same
     address. 200 means a rewrite, not a redirect. The target is /app, not /app.html, which Cloudflare answers with a 307.
-    /<page>/* does not cover /<page> itself, so each page has two lines; /eventsx matches neither."""
-    return "".join(f"/{p} /app 200\n/{p}/* /app 200\n" for p in sorted(pages))
+    /<page>/* does not cover /<page> itself, so each page has two lines; /eventsx matches neither.
+    exact: pages at one address only, one line each. /data is the Data page, but /data/* are the data files, which the
+    Worker serves, so there must be no line for /data/*."""
+    return ("".join(f"/{p} /app 200\n/{p}/* /app 200\n" for p in sorted(pages))
+            + "".join(f"/{p} /app 200\n" for p in sorted(exact)))
 
 
 def main() -> int:
     sys.path.insert(0, str(APP))
     sys.dont_write_bytecode = True
-    from server import APP_PAGES, CSP  # dashboard/server.py: only defines things on import
+    from server import APP_PAGES, CSP, EXACT_PAGES  # dashboard/server.py: only defines things on import
 
     # every script under js/, sub-folders included; nothing whose name or folder starts with "." or "_"
     scripts = sorted(f for f in (APP / "js").rglob("*.js")
@@ -108,7 +111,7 @@ def main() -> int:
     if not review:
         (OUT / "review" / "index.html").write_text(REVIEW_PLACEHOLDER, encoding="utf-8")
 
-    (OUT / "_redirects").write_text(redirects(APP_PAGES), encoding="utf-8")
+    (OUT / "_redirects").write_text(redirects(APP_PAGES, EXACT_PAGES), encoding="utf-8")
     (OUT / "_headers").write_text(
         "/*\n"
         f"  Content-Security-Policy: {CSP}\n"

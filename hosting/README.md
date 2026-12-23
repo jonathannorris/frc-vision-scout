@@ -87,6 +87,10 @@ Two pages: `/` is the landing page, and the app is `app.html`. **Addresses of th
   the page. `build.py` writes two rules per page into `public/_redirects`, `/match /app 200` and `/match/* /app 200`,
   from `APP_PAGES` in `dashboard/server.py`. `js/route.js` has the same list; tests compare them. Code 200 is a
   rewrite ("proxying" in Cloudflare's docs for Workers static assets), not a redirect.
+- `/data` is the Data page, at that one address: one rule, `/data /app 200`, from `EXACT_PAGES` in
+  `dashboard/server.py` (also in `js/route.js`). There must never be a rule for `/data/*`: those are the data files, which
+  the Worker serves. `run_worker_first` lists `/data/*`, which does not cover `/data` itself (checked with
+  `wrangler dev`, 23 Dec 2026). `/data/`, with a slash, is the Worker's and a 404.
 - **It costs no Worker requests.** The rules are applied by the static assets, before and without the Worker, so a
   page view uses the Worker only for `/data/*`, as before. `_headers` applies to these answers too: policy, no-index
   and caching are the same as for `/app`. (With `run_worker_first` each page view would cost one more request.)
@@ -94,7 +98,9 @@ Two pages: `/` is the landing page, and the app is `app.html`. **Addresses of th
 - Old links keep working. `/app` still serves the app, and `/app.html` answers with a 307 redirect to `/app` (the default
   `html_handling`; that is why the rules name `/app`). The browser keeps the `#/...` part, and `js/route.js` turns it
   into today's address. `/#/<route>` goes through `js/front-door.js` on the landing page. No history entry is added.
-- A new page of the app needs its first word in `APP_PAGES` and `js/route.js`, then a deploy; nothing in `hosting/`.
+- A new page of the app needs its first word in `APP_PAGES` and `js/route.js`, then a deploy; `build.py` writes its rules.
+  A page at one address only, with nothing under it, goes in `EXACT_PAGES` in both files instead. If the Worker serves
+  anything under the same first word, check on the built site that it still does.
 
 Static files go out compressed (Brotli) to browsers that accept it, and so do the data files from the Worker.
 
@@ -219,6 +225,13 @@ team played (21 for a team with 21 matches).
   alerts are its only control.
 - On the Workers Free plan the Worker stops answering after 100,000 requests in a day (the page still loads; data
   requests fail until the next day), which also bounds R2 reads.
+  The limit is for the whole account, all Workers together, and starts again at midnight UTC. Which plan the account is
+  on was not readable with the tools at hand on 23 Dec 2026 (Billing, Subscriptions shows it).
+- **Room for downloads** (Data page): 14 to 23 Dec 2026 had at most 4,634 requests a day on this Worker and 759 on the
+  account's other one. A whole event by the page's script is about 60 to 280 requests (two files a match), the season
+  about 4,100. So about 23 whole seasons a day would use up a free day.
+- **Caching at the edge does not lower the count.** Cloudflare counts a request answered from a Worker's cache like one
+  that runs the Worker. Fewer requests need fewer files (such as one archive per event), or a way around the Worker.
 
 ## Later: serve data straight from R2 behind the edge cache
 
