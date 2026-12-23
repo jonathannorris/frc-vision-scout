@@ -1022,6 +1022,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
             tables[name[:-4]] = src[name].records()
     fuel_method = fuel_methods(tables)   # before any row is withheld
     rep = src.get("fuel_report.json") or {}
+    if rep.get("robot_launches"):   # FRC_FUEL_FROM_VIEWS (fuel_views.py): launches per robot and period, with ranges
+        tables["robot_launches"] = rep["robot_launches"]
     ids = src.get("identities.json") or {}
     for s in SLOTS:
         if s in ids:
@@ -1099,6 +1101,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "estimate_config": rep.get("estimate_config"),
         "launches_false_slots": false_slots,
         **({"fuel_method": fuel_method} if fuel_method else {}),
+        # which launches the fuel split and tables.robot_launches rest on (only with FRC_FUEL_FROM_VIEWS)
+        **({"launch_source": rep["launch_source"]} if rep.get("launch_source") else {}),
         "auto": auto,
         "tables": tables,
         "zones": list(ZONES),
@@ -1274,7 +1278,7 @@ def withhold_doubtful(tables: dict, doubt: dict) -> dict:
     for r in tables.get("robot_fuel") or []:
         if r.get("slot") in doubt and isinstance(r.get("fuel_est"), (int, float)):
             in_doubt[(r.get("alliance"), r.get("period"))] += r["fuel_est"]
-    for name in ("robot_summary", "scouting_summary", "robot_fuel", "shots_summary"):
+    for name in ("robot_summary", "scouting_summary", "robot_fuel", "shots_summary", "robot_launches"):
         if name in tables:
             out[name] = [({k: r[k] for k in DOUBT_KEEP if k in r} | {"withheld": True})
                          if r.get("slot") in doubt else r for r in tables[name]]
