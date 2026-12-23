@@ -2025,9 +2025,11 @@ const VIEWS = (P.views === false || P.engine !== 'CYCLES') ? [] : (JOB.views ?? 
 // District jobs use either suffixes with a Gaussian filter, or prefixes
 // with a box filter. The latter is also the championship file convention.
 const maskViews = P.mask_views;
-const suffixIds = !!(maskViews || P.view_id_color || P.view_id_persistent != null ||
+// Masks drawn by Workbench all come out under the plain names, so every event has one format from now on.
+const plainIds = !!P.view_ids && P.view_id_engine === 'BLENDER_WORKBENCH';
+const suffixIds = !plainIds && !!(maskViews || P.view_id_color || P.view_id_persistent != null ||
   ['2026onham','2026onnob','2026ontor','2026onosh'].includes(LOOK.event));
-const districtPrefix = ['2026onwat','2026onwin','2026onbar','2026onwel'].includes(LOOK.event);
+const districtPrefix = !plainIds && ['2026onwat','2026onwin','2026onbar','2026onwel'].includes(LOOK.event);
 const viewPasses = P.ids_only || maskViews ? [] : VIEWS.map(v => [v, v.name, false]);
 if (P.view_ids && !suffixIds) for (const v of VIEWS) {
   const name = 'id_' + v.name;
@@ -2088,8 +2090,8 @@ function objectMaskShader() {
   return mat;
 }
 // Workbench has no polynomial lens. Give it a straight one at the same place that holds every ray of the real lens.
-const FLAT_IDS = !!P.view_ids && P.view_id_engine === 'BLENDER_WORKBENCH';
-if (FLAT_IDS && (suffixIds || districtPrefix || P.order !== 'sequence' || P.id_engine !== 'BLENDER_WORKBENCH' ||
+const FLAT_IDS = plainIds;
+if (FLAT_IDS && (maskViews || P.view_id_color || P.order !== 'sequence' || P.id_engine !== 'BLENDER_WORKBENCH' ||
                  P.object_view_ids || P.fresh_view_ids || VIEW_PCT !== 100))
   throw new Error('view_id_engine needs the plain id_view masks, order sequence, id_engine BLENDER_WORKBENCH and full size');
 const wideLens = {};

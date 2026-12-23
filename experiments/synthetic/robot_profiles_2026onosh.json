@@ -69,7 +69,7 @@
       "scatter_m": 0.244,
       "min_range_m": 1.55,
       "max_speed_mps": 1.93,
-      "bearing_deg": 180,
+      "bearing_deg": 0,
       "arc_deg": 24
     },
     "shooter": {
@@ -105,7 +105,7 @@
         "qm4:1413",
         "qm16:2810"
       ],
-      "bearing_deg": 180,
+      "bearing_deg": 0,
       "arc_deg": 24,
       "trim": "fabricator",
       "stagger_s": 0.032,
@@ -734,7 +734,8 @@
       "opacity": {
         "frost": 0.065
       }
-    }
+    },
+    "bearing_note": "Shoots over the intake side, corrected 22 December 2026: seen by Claude in four bursts of 2026onosh_qm55 (5042 to 5182), and by the rotation experiment. Rendered matches of that day and before have it shooting over the back."
   },
   "7757": {
     "evidence": [

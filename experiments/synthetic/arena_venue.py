@@ -314,7 +314,8 @@ def apply(job, cfg, dst):
         outside(extra)
         objects.extend(extra.objects('foyer'))
     for obj in objects:
-        if obj['mat'] not in job['materials']:
+        # a modelled person has several surfaces, checked when people_kit.finish makes them
+        if obj['kind'] != 'person' and obj['mat'] not in job['materials']:
             raise KeyError(obj['mat'])
     job['static'].extend(objects)
     return dict(board_sha256=digest, sideline_meshes=len(objects))

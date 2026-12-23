@@ -483,7 +483,9 @@ def hall(rng, layout=None):
     # tiered seats behind the floor seats, and the wall above them
     crowd = Bag()
     audience = (layout or {}).get('audience')
-    if audience:
+    if (layout or {}).get('behind') is False:                     # every camera has its back to them (see across)
+        pass
+    elif audience:
         fan_sections(crowd, rng, -25., 44., -20.5, audience, tiers=True)
     else:
         stands(crowd, rng, -30.0, 48.0, -20.5, 0.7, 14, fill=(layout or {}).get("fill",0.42), rise=0.42, run=0.85, seat="hall_riser", dim=True,
@@ -536,6 +538,21 @@ def stands(bag, rng, x0, x1, y_front, z0, rows, fill=0.6, rise=0.40, run=0.85, t
 
 
 # ------------------------------------------------------------------------------------------------ the two venues
+def across(rng, room):
+    """The stands opposite a main camera that stands on the scoring table's side, as at the Houston championship. All
+    three cameras look at them, so they are drawn in every view. Each side has its own crowd colours (Einstein's stands
+    are lit blue on one side and red on the other)."""
+    bag = Bag()
+    x0, x1 = room["x"]
+    for a, b, shirts in ((x0, room["split"], room["left"]), (room["split"], x1, room["right"])):
+        stands(bag, rng, a, b-.6, room["y"], room["z"], room["rows"], fill=room["fill"], rise=.42, run=.85, toward=-1,
+               crowd_shirts=shirts, seat="seat_dark", riser="chair_dark")
+    for x in np.arange(x0+3., x1, 7.5):                           # rails up the aisles
+        bag.tube("device_dark", [(x, room["y"], room["z"]+.95), (x, room["y"]+.85*room["rows"], room["z"]+.95+.42*room["rows"])],
+                 [.03, .03], 5, (1., 0., 0.))
+    return bag.objects("across")
+
+
 def rail_cast(bag, rng, layout):
     """Place rail-side roles, with optional team slot, height and walking range."""
     x,y = layout["camera"]
@@ -736,6 +753,10 @@ def arena(rng, tex_dir: Path, teams=None, layout=None):
             person(bag, rng, rng.uniform(18.6, 21.5), rng.uniform(-1.5, 9.5), np.pi + rng.uniform(-0.6, 0.6))
     # beyond the far aisle: rows of chairs on the floor with the crowd, and people standing among them (the arena's
     # own stands are above the top of this camera's picture)
+    if (layout or {}).get('across'):
+        other = np.random.default_rng(rng.integers(1 << 31))
+        return (o + field_side(rng, displays=not sideline) + bag.objects("arena") + across(other, layout['across']) +
+                hall(other, dict(layout['hall'], behind=False)))
     if audience:
         lower = audience.get('lower_tiers')
         if lower:
