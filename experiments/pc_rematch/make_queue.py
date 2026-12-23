@@ -4,7 +4,7 @@ import json, sys
 from pathlib import Path
 
 H = Path.home(); R = H / "frc-rematch"; T = H / "frc-train"; N = H / "nas/Backup"; V = N / "FRC 2026 Match Videos"; TO = N / "FRC Match Tracker Data/rematch_20261223"
-NAMES = {"2026ontor": "Humber (Toronto)", "2026onosh": "Durham (Oshawa)", "2026onham": "McMaster (Hamilton)", "2026onnob": "North Bay", "2026onwat": "Waterloo", "2026onbar": "Georgian (Barrie)",
+NAMES = {"2026ontor": "Humber (Toronto)", "2026onosh": "Durham (Oshawa)", "2026onosh-more": "Durham (Oshawa), 24 further matches", "2026onham": "McMaster (Hamilton)", "2026onnob": "North Bay", "2026onwat": "Waterloo", "2026onbar": "Georgian (Barrie)",
          "2026onwin": "Windsor", "2026onwel": "Niagara", "2026oncmp1": "Ontario provincials, Science division", "2026oncmp2": "Ontario provincials, Technology division",
          "2026oncmp": "Ontario provincials, finals", "2026cahal": "Half Moon Bay", "2026nccab": "Cabarrus", "2026capin": "Pinnacles", "2026caclv": "Central Valley", "2026casac": "Sacramento", "2026ncash": "UNC Asheville",
          **{f"2026{k}": f"{v} Division (Houston)" for k, v in dict(arc="Archimedes", mil="Milstein", gal="Galileo", hop="Hopper", joh="Johnson", new="Newton", dal="Daly", cur="Curie").items()}, "2026cmptx": "Einstein (Houston)"}
@@ -27,8 +27,9 @@ def main(root: str, *what: str) -> None:
         events = [{"event": e} for e in what]
     out = []
     for e in events:
-        have = sorted(p.name for p in (R / "seeds" / e["event"]).iterdir()) if (R / "seeds" / e["event"]).exists() else []
-        e = {"matches": have, "seed_from": f"{R}/seeds/{e['event']}", "seed_until": "cameras", "overlap_group": 5, "pack": not trial, **e}
+        sd = R / "seeds" / (e.get("run") or e["event"])      # further matches of an event are a run of their own
+        have = sorted(p.name for p in sd.iterdir()) if sd.exists() else []
+        e = {"matches": have, "seed_from": f"{sd}", "seed_until": "cameras", "overlap_group": 5, "pack": not trial, **e}
         if not e["matches"] or set(e["matches"]) - set(have): raise SystemExit(f"{e['event']}: no seeds for {sorted(set(e['matches']) - set(have))[:5] or 'it'}")
         out.append(e)
     if not out: raise SystemExit("no events given")

@@ -47,6 +47,17 @@
    "note": "held until its videos are complete: ctl have <event>"
   },
   {
+   "event": "2026onosh",
+   "run": "2026onosh-more",
+   "keep_folders": true,
+   "overlap_group": 10,
+   "library_from": "/home/deck/frc-rematch/durham/library_match",
+   "env": {
+    "FRC_VIEWS_CAMERA_POOL": "/home/deck/frc-rematch/durham/pool"
+   },
+   "note": "the 24 Durham matches that were not on the site; with the photos and alliance cameras of this run's other 37"
+  },
+  {
    "event": "2026casac",
    "keep_folders": true,
    "overlap_group": 10,

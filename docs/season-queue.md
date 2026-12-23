@@ -119,6 +119,7 @@ Edit `~/frc-season-queue/queue_page.json`, never the page: `download_now` and `l
 `"new"` once it is published), `names`, `notes`. It is read again at each rewrite; no restart needed. The top of `later` moves up
 while events waiting plus events being downloaded are three or fewer; an event leaves both lists when it is in `queue.json`.
 
+`"progress": false` leaves the table out: the download lists and the notes only, when the progress is on another page.
 For a run that downloads nothing, `"downloads": false` and a `"title"` in `queue_page.json` give a page with the progress only. Give it a
 `path` of its own, never the one the downloading program reads.
 
