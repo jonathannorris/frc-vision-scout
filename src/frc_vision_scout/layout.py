@@ -174,6 +174,15 @@ def match_spec(match_id: str) -> Spec:
         return STANDARD
 
 
+END_VIEW_ROWS = (540, 1080)     # the rows of the split layout that hold its two alliance views
+
+
+def open_end_views(spec: Spec) -> bool:
+    """The split layout with its bar along the top of the frame ("large_top": 2026onosh qm52-qm56 and playoffs). Its two
+    alliance views are at the split layout's place and nothing is drawn over them."""
+    return spec.bar == "large_top" and spec.end_views and spec.field_y0 == 0
+
+
 def has_end_views(match_id: str) -> bool:
     """Whether the bumper reader has alliance views to read: the split layout's end views, or cmp2026's side views
     (side_views.py, FRC_SIDE_VIEWS)."""
@@ -240,7 +249,8 @@ def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.nda
 
     The canonical score-bar rectangles (rows 957-1063) lie on top of cmp2026's side views, so in a canonical frame the
     pasted bar pieces cover parts of them. side_views=True is for the stages that look at the side views and not at the
-    bar: rows SIDE_VIEW_ROWS of a cmp2026 frame stay as broadcast. No other layout changes."""
+    bar: rows SIDE_VIEW_ROWS of a cmp2026 frame stay as broadcast, and so do the alliance views (END_VIEW_ROWS) of a
+    frame with the bar along the top (open_end_views). No other layout changes."""
     if spec.standard:
         return frame
     out = frame.copy()
@@ -262,6 +272,9 @@ def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.nda
             out[cy0:cy1, cx0:cx1] = _resize(frame[sy0:sy1, sx0:sx1], cx1 - cx0, cy1 - cy0)
     if side_views and spec == COMPOSITES["cmp2026"]:
         a, b = SIDE_VIEW_ROWS
+        out[a:b] = frame[a:b]
+    elif side_views and open_end_views(spec):
+        a, b = END_VIEW_ROWS
         out[a:b] = frame[a:b]
     return out
 

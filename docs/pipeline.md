@@ -117,7 +117,17 @@ never overwritten). Keys:
 - `broadcast`: only for a broadcast layout other than the standard one, for example
   `{"field_y0": 250, "bar": "small", "bar_swap": false, "end_views": false}`. `field_y0` is the first row of the
   field camera's 540-row window; `bar` is `small`, `large` or `large_top`. The batch check writes it when it
-  recognises such a layout; every stage then reads frames redrawn into the standard layout (`layout.py`).
+  recognises such a layout; every stage then reads frames redrawn into the standard layout (`layout.py`). With the bar along
+  the top and `end_views` true (`layout.open_end_views`; Durham's qm52 to qm56 and playoffs) the two alliance views lie at
+  the standard place with nothing drawn over them. Every stage that looks at them (view pass, bumper reader, headings, shot
+  counter) reads them as broadcast, and their cameras count as the event's standard ones. On five such matches (experiment 104)
+  all ten cameras were placed; bumper reads rose from 441 to 634 a match, unknown names fell from 12% to 7% of robot time and robots
+  unseen for more than a second from 3.7% to 2.8%. In two of the five the counter found only about half of the blue scoring
+  attempts (pale balls before lamps and a white screen), so fuel per robot is unsure there although its range looks narrow.
+- To add Durham's 22 full-picture matches (qm21 to qm43 without qm35) and qm17, qm53, run them in schedule order after qm2 to qm20 and with
+  `--max-auto-calibrations 99` (the batch stops at six automatic camera fits an event). Their names rest on the visual matcher, which
+  needs the photos of the earlier matches: with none it named nobody, with photos of five Durham matches it was sure for 92%, 36% and
+  66% of robot time in three of them (not checked against the bumpers, which cannot be read there).
 - `slot_teams`: optional, fixes which team is R1..B3. Without it slots follow start positions, which can swap two
   slots when two robots start level.
 - `detect_band`: optional `[y0, y1]`, the image rows the detector scans (see "Detector").
@@ -991,8 +1001,8 @@ matches rise at 7.3. Over 7.5 m/s are 33 of 2,829 stored robot-matches (1.2%), m
 
 **Where it cannot count** (matches on the site, 22 Dec 2026): 1,310 of 2,037 have no alliance camera the counter can use, so
 their fuel is split as before and their `source` is `none`: all of Houston (1,078) and California (136), until they are run again with
-the count in the field camera (above); all of Cabarrus (71), whose broadcast has none; 18 of 37 at Durham (large score bar) and 7 of 70 at Humber (one full camera
-picture). In about ten more Ontario matches one of the two alliances has no placed camera, six of them Niagara playoffs.
+the count in the field camera (above); all of Cabarrus (71), whose broadcast has none; 18 of 37 at Durham (bar along the top; counted when they are run again, experiment
+104) and 7 of 70 at Humber (one full camera picture). In about ten more Ontario matches one of the two alliances has no placed camera, six of them Niagara playoffs.
 
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
