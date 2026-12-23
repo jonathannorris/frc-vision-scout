@@ -43,3 +43,16 @@ def test_models_are_not_mixed(tmp_path):
     _store(tmp_path / "s", "2026bbb", 1, "m2")
     with pytest.raises(SystemExit, match="one matcher model"):
         MB.build([tmp_path / "s"])
+
+
+def test_an_empty_library_works(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["make_base.py", "none", str(tmp_path / "base")])
+    MB.main()
+    own = IL.Store("2026ccc", "m1", tmp_path / "own")
+    P = pd.DataFrame({"team": [11], "source": "read", "slot0": ["R1"], "frame": [1]})
+    own.write("2026ccc_qm1", P, np.ones((1, 256), np.float32), {})
+    files = {"model_id": "m1", "base_library": str(tmp_path / "base")}
+    lib = IL.Library("2026ccc", files, as_of="2026ccc_qm1", store=own)
+    assert lib.proto(11, "red") == (None, 0, 0) and lib.version()["base_events"] == []
+    v, n, k = IL.Library("2026ccc", files, as_of="2026ccc_qm2", store=own).proto(11, "red")
+    assert (n, k) == (0, 1) and v.sum() == 256
