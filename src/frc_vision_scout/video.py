@@ -7,7 +7,8 @@ iter_frames / read_frame, so they all agree; for k = 1 (30 fps files) analysis a
 Frames are CANONICAL frames: for a match whose match.json names another broadcast layout ("broadcast", see layout.py:
 a full-frame camera, a large or top score bar) both functions return layout.normalise(frame), the frame redrawn in the
 standard layout (field window in rows 0-539, score-bar elements where the small bar draws them). Without that key
-they return the decoded frame unchanged.
+they return the decoded frame unchanged. Where a camera's picture is woven from two instants (interlaced: the Curie
+Division of 2026), the stripes are undone first (interlace.py); every other video's frames stay as they are.
 """
 from __future__ import annotations
 
@@ -70,9 +71,11 @@ def first_frame(start: int) -> int:
 
 
 def iter_frames(
-    match_id: str = DEFAULT_MATCH_ID, step: int = 1, start: int = 0, stop: int | None = None, side_views: bool = False
+    match_id: str = DEFAULT_MATCH_ID, step: int = 1, start: int = 0, stop: int | None = None, side_views: bool = False,
+    as_broadcast: bool = False,
 ) -> Iterator[tuple[int, np.ndarray]]:
-    """Yield (frame_index, BGR frame) decoding sequentially (never seeks per frame).
+    """Yield (frame_index, BGR frame) decoding sequentially (never seeks per frame). as_broadcast: an interlaced picture is left as it is, for
+    who reads only the graphics drawn over it (the score bar).
 
     frame_index is the 0-based analysis frame index (see module docstring); time in seconds = frame_index / FPS.
     start / stop / step are in analysis frames. side_views: layout.normalise's (cmp2026's side views as broadcast).
@@ -83,7 +86,7 @@ def iter_frames(
     (experiment 61: the tracker's lead-in on matches whose video starts less than 2 s before the match).
     """
     spec = match_spec(match_id)
-    for idx, frame in _iter_raw(match_id, step, start, stop):
+    for idx, frame in _iter_raw(match_id, step, start, stop, as_broadcast=as_broadcast):
         yield idx, (frame if spec.standard else normalise(frame, spec, side_views))
 
 
@@ -120,11 +123,18 @@ def iter_frames_selected(
 
 def _iter_raw(
     match_id: str, step: int, start: int, stop: int | None, want: frozenset[int] | None = None,
+    as_broadcast: bool = False,
 ) -> Iterator[tuple[int, np.ndarray]]:
-    """The decode loop of iter_frames: (analysis frame index, decoded frame as in the file)."""
+    """The decode loop of iter_frames: (analysis frame index, decoded frame as in the file; an interlaced picture in it undone, interlace.py)."""
+    from . import interlace
+
     k = video_frame_step(match_id)
     first = first_frame(start)
     if stop is not None and stop <= first:
+        return
+    woven = () if as_broadcast else interlace.parts(match_id)
+    if woven:
+        yield from _iter_woven(match_id, step, start, stop, want, woven)
         return
     cap = open_video(video_path(match_id))
     if first:
@@ -149,14 +159,45 @@ def _iter_raw(
     cap.release()
 
 
+def _iter_woven(match_id: str, step: int, start: int, stop: int | None, want: frozenset[int] | None, rows) -> Iterator[tuple[int, np.ndarray]]:
+    """_iter_raw for a video with interlaced pictures: the same frames, undone with the file's frame before and after each."""
+    from . import interlace
+
+    k, first = video_frame_step(match_id), first_frame(start)
+    asked = lambda i: i >= first and (stop is None or i < stop) and (i in want if want is not None else (i - start) % step == 0)      # noqa: E731
+    needed = lambda f: any((f + j) % k == 0 and asked((f + j) // k) for j in (-1, 0, 1))      # noqa: E731
+    cap, f = open_video(video_path(match_id)), max(0, first * k - 1)
+    if f:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, f)
+    a = b = None                                      # the file's frames f - 2 and f - 1, None when not needed
+    while True:
+        ok = (stop is None or f <= (stop - 1) * k + 1) and cap.grab()
+        c = None
+        if ok and needed(f):
+            ok, c = cap.retrieve()
+        if b is not None and (f - 1) % k == 0 and asked((f - 1) // k):
+            yield (f - 1) // k, interlace.undo(b if a is None else a, b, c if ok and c is not None else b, rows)
+        if not ok:
+            break
+        a, b, f = b, c, f + 1
+    cap.release()
+
+
 def read_frame(match_id: str, frame_index: int) -> np.ndarray:
     if int(frame_index) < 0:   # a seek before the video would return frame 0 under the wrong number
         raise IndexError(f"frame {frame_index} is before the first video frame")
-    cap = open_video(video_path(match_id))
-    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index * video_frame_step(match_id))
-    ok, frame = cap.read()
-    cap.release()
-    if not ok:
+    from . import interlace
+
+    f, woven = int(frame_index) * video_frame_step(match_id), interlace.parts(match_id)
+    if woven:
+        frame = next((x for _, x in _iter_woven(match_id, 1, int(frame_index), int(frame_index) + 1, None, woven)), None)
+    else:
+        cap = open_video(video_path(match_id))
+        cap.set(cv2.CAP_PROP_POS_FRAMES, f)
+        ok, frame = cap.read()
+        cap.release()
+        frame = frame if ok else None
+    if frame is None:
         raise IndexError(f"frame {frame_index} not readable")
     spec = match_spec(match_id)
     return frame if spec.standard else normalise(frame, spec)
