@@ -20,6 +20,7 @@ const MEASURES = [
   { id: "auto", label: "Auto", unit: "fuel in auto", zero: true },
   { id: "att", label: "Attempts", unit: "scoring attempts a match, in or not", zero: true },
   { id: "def_s", label: "Defence", unit: "seconds of close defence a match", zero: true },
+  { id: "defd_s", label: "Defended", unit: "seconds a match it was defended", zero: true },
   { id: "dist_m", label: "Distance", unit: "ft a match", conv: toFt },
   { id: "spd_p95", label: "Top speed", unit: "ft/s", conv: toFt, dp: 1 },
 ];
@@ -32,14 +33,14 @@ export function places(season) {
   const rank = (k) => (k === "Ontario" ? 0 : k === "Championship" ? 1 : 2);
   return [{ id: "all", name: "All events", eks: null }, ...[...by].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).map(([name, eks]) => ({ id: name, name, eks }))];
 }
-// attempts are offered once enough teams have them to compare
-export const measuresOf = (season) => MEASURES.filter((m) => m.id !== "att" || Object.values(season.teams).filter((t) => fin(t.season.att)).length >= 10);
+// attempts and time defended are offered once enough teams have them to compare
+export const measuresOf = (season) => MEASURES.filter((m) => (m.id !== "att" && m.id !== "defd_s") || Object.values(season.teams).filter((t) => fin(t.season[m.id])).length >= 10);
 // the teams with enough matches there, the highest first: [{team, v, auto (of the fuel), pos}]
 export function ranking(season, measure, eks) {
   const min = season.min_matches || 3, k = MEASURES.find((m) => m.id === measure), c = k.conv || ((v) => v), out = [];
   for (const [team, t] of Object.entries(season.teams)) {
     const s = averageAt(t, eks);
-    if (!s || s.n < min || !fin(s[measure]) || ((measure === "def_s" || measure === "att") && !((measure === "att" ? s.att_n : s.def_n) >= min))) continue;
+    if (!s || s.n < min || !fin(s[measure]) || ((measure === "def_s" || measure === "defd_s" || measure === "att") && !(({ att: s.att_n, def_s: s.def_n, defd_s: s.defd_n })[measure] >= min))) continue;
     out.push({ team, v: c(+s[measure]), auto: fin(s.auto) ? +s.auto : 0 });
   }
   out.sort((a, b) => b.v - a.v || a.team - b.team);

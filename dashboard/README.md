@@ -143,7 +143,8 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
     open it); *Against other robots*, its average on a line with every other team (from 3 matches) and its place, among all
     robots, at its district's events, at the provincials (or its state or district championship) or at the championship in
     Houston, counting only the matches played there; *Time in each
-    zone*, field zones per event beside the average robot; *How often it plays defence*, a square per match; every number per match, folded.
+    zone*, field zones per event beside the average robot; *How often it plays defence*, a square per match, and *How often it is defended*, the same for `defd_s` (the seconds an opponent is within
+    5 ft of it in its own zone; everything about it stays hidden while the data has no `defd_s`); every number per match, folded.
   - **Autos** (our video): the autos of one event at a time (first the newest with six or more; "All" for the season), grouped by where the
     robot started, then each auto on its own field. All paths are in the own-alliance frame (blue ones turned round), own
     wall left, outpost at the bottom. It and the maps on Scouting load the `meta.json` of the event's matches (about 40 KB each when compressed), kept for both.
