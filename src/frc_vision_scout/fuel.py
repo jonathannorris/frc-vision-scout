@@ -1262,6 +1262,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         rep["launch_source"] = dict(method=FV.METHOD, alliances={
             al: "alliance_view" if al in views["alliances"] else "field_camera" for al in ALLIANCES})
         rep["robot_launches"] = FV.robot_launches(views, inp.periods, inp.teams)
+        rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
     rep["bursts"] = bursts(inp, results["est"])
     # unattributed balls: how many and when
     ua = {}

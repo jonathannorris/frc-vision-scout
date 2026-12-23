@@ -827,12 +827,18 @@ in place, `frc-vision-scout fuel <match> --force` with the switch set is enough.
 | Output | Content |
 |---|---|
 | `robot_fuel.csv` | one more column, `launch_source`: `alliance_view` or `field_camera`. `hub_launches_detected` and the wasted and after-buzzer launches are the new counts |
-| `fuel_report.json` | `launch_source` and `robot_launches` |
+| `fuel_report.json` | `launch_source`, `robot_launches` and `launch_frames` (the periods, for the export) |
 | `meta.json` `launch_source` | `{"method": "alliance_views_v1", "alliances": {"red": "alliance_view", "blue": "field_camera"}}` |
-| `meta.json` `tables.robot_launches` | one row per robot and period (`auto`, `shift1`.., `teleop`, `total`): `slot`, `team`, `alliance`, `period`, `source` (`alliance_view` or `none`), `shots`, `shots_low`, `shots_high`, and `passes`, `passes_low`, `passes_high` |
+| `meta.json` `tables.robot_launches` | one row per robot and period (`auto`, `shift1`.., `teleop`, `total`): `slot`, `team`, `alliance`, `period`, `source` (`alliance_view` or `none`), `shots`, `shots_low`, `shots_high`, `shots_unsure`, and `passes`, `passes_low`, `passes_high` |
 
 `shots` are launches at the own hub up to the buzzer, misses included. With `source` `none` the numbers are null: not counted,
-not zero. **The three pass fields are always null for now.** A launch from outside the own side is mostly seen by the field camera
+not zero. `shots_unsure` are the shots among them that were fired while the robot's name was unknown (`id_state` `U`,
+[identity.md](identity.md)): they were fired, but a partner may have fired them. Null without name grades
+(`FRC_IDENTITY_CERTAINTY=0`) or with a fuel report from before 22 Dec 2026. The range does not use them: on six simulated matches
+it held the truth for 32 of 34 robots; a low end without these shots was 27% wider and held no more, and higher high ends for
+the partners caught the other two at one and a half times the width.
+
+**The three pass fields are always null for now.** A launch from outside the own side is mostly seen by the field camera
 only, and on real video the counter found 32, 3 and 6 passes where a reference count has 219, 140 and 119. Passes stay with
 the field camera's detection in `launches.csv` until a later version, and the fuel split does not use the counter's passes.
 A robot that may not have played has `withheld` and no numbers. With the switch off no file changes by a byte.

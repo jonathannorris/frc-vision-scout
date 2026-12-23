@@ -16,6 +16,8 @@ unattributed.
 The counter's passes are used nowhere: they are far too few on real video.
 The stage also writes launches per robot at the own hub (robot_launches()), with a low and a high, for the whole match and
 every period. They go to fuel_report.json "robot_launches" and from there to the export's meta.json tables.robot_launches.
+There, where the names' certainty is known (identity_certainty.py), with_unsure() fills shots_unsure: how many of the shots were
+fired while the robot's name was unknown.
 Experiment 103 (docs/pipeline.md, "Fuel from the alliance views").
 """
 from __future__ import annotations
@@ -63,9 +65,10 @@ def _al(slot: str) -> str:
     return "red" if slot[0] == "R" else "blue"
 
 
-def read(match_id: str, fm, f0: int, f1: int) -> dict:
+def read(match_id: str, fm, f0: int, f1: int, unknown=None) -> dict:
     """The counter's rows of the alliances it can be used for, in the frames the fuel model works on (broadcast stalls
-    cut). {"alliances": [], "events": empty} when the counter did not run or no alliance camera was placed."""
+    cut). {"alliances": [], "events": empty} when the counter did not run or no alliance camera was placed.
+    unknown(slot, video frame): adds the column unsure, whether the robot's name was unknown when it launched."""
     from . import view_launches as VL
 
     od = out_dir(match_id)
@@ -78,6 +81,8 @@ def read(match_id: str, fm, f0: int, f1: int) -> dict:
     if not als:
         return none
     ev = pd.read_csv(od / VL.EVENTS_FILE, keep_default_na=False)
+    if unknown is not None:
+        ev["unsure"] = np.array([unknown(s, int(f)) for s, f in zip(ev.slot, ev.launch_frame)], bool)
     if fm is not None and not fm.empty and len(ev):
         ev = fm.to_match_rows(ev, "launch_frame")
     ev = ev[ev.alliance.isin(als) & (ev.slot != "") & (ev.launch_frame >= f0) & (ev.launch_frame <= f1)]
@@ -121,15 +126,20 @@ def caps(views: dict) -> dict:
     return {s: shots_of(views, s, -10 ** 9, 10 ** 9)[2] for s in SLOTS if _al(s) in views["alliances"]}
 
 
+def _with_sums(periods: list) -> list[tuple[str, int, int]]:
+    """auto, shift1.., teleop, total from the fuel model's periods."""
+    per = [(n, a, b) for n, a, b in periods if n != "post"]
+    end = per[-1][2]
+    return per + [("teleop", per[0][2], end), ("total", per[0][1], end)]
+
+
 def robot_launches(views: dict, periods: list, teams: dict) -> list[dict]:
     """One row per robot and period (auto, shift1.., teleop, total): launches at the own hub (shots) with a low and a high.
     Robots of an alliance without a usable view have the source "none" and no numbers. passes, passes_low and passes_high
     are always None for now: a launch from outside the own side is mostly seen by the field camera only, and on real
     video the counter found 3 to 32 passes where 119 to 219 were thrown (experiment 94). Passes stay with the field
-    camera's detection (launches.csv) until a later version."""
-    per = [(n, a, b) for n, a, b in periods if n != "post"]
-    end = per[-1][2]
-    per += [("teleop", per[0][2], end), ("total", per[0][1], end)]
+    camera's detection (launches.csv) until a later version. shots_unsure is filled by the export (with_unsure)."""
+    per = _with_sums(periods)
     rows = []
     for s in SLOTS:
         seen = _al(s) in views["alliances"]
@@ -137,5 +147,34 @@ def robot_launches(views: dict, periods: list, teams: dict) -> list[dict]:
             k, lo, hi = shots_of(views, s, a, b) if seen else (None, None, None)
             rows.append(dict(slot=s, team=teams.get(s), alliance=_al(s), period=n,
                              source="alliance_view" if seen else "none", shots=k, shots_low=lo, shots_high=hi,
-                             passes=None, passes_low=None, passes_high=None))
+                             shots_unsure=None, passes=None, passes_low=None, passes_high=None))
     return rows
+
+
+def with_unsure(tables: dict, match_id: str, fm, frames: dict | None, states: dict | None, tf0: int) -> dict:
+    """tables with shots_unsure in robot_launches: the shots fired while the robot's name was unknown, for the export.
+
+    states: slot -> identity state per track frame from tf0 on (identity_certainty id_state: C, P, U), None without grades;
+    frames: fuel_report.json "launch_frames". Without either the column stays None. Such a shot was fired, but perhaps by a
+    partner. It only is counted apart: the range does not use it, because on six simulated matches a low end without these
+    shots was a quarter wider and held the truth no more often (32 of 34 robots both ways)."""
+    rows = tables.get("robot_launches")
+    if not rows or states is None or not frames:
+        return tables
+
+    def unknown(slot, f):
+        t = states.get(slot) or ""
+        return 0 <= f - tf0 < len(t) and t[f - tf0] == "U"
+
+    ev = read(match_id, fm, *frames["window"], unknown=unknown)["events"]
+    if "unsure" not in ev:
+        return tables
+    ev = ev[ev.unsure.astype(bool) & (ev.target == "own_hub")]
+    bounds = {n: (a, b) for n, a, b in _with_sums(frames["periods"])}
+
+    def n_unsure(r):
+        a, b = bounds[r["period"]]
+        return int((1 + ev.maybe_two[(ev.slot == r["slot"]) & (ev.launch_frame >= a) & (ev.launch_frame < b)]).sum())
+
+    return dict(tables, robot_launches=[r if r.get("shots") is None or r["period"] not in bounds else
+                                        r | {"shots_unsure": n_unsure(r)} for r in rows])
