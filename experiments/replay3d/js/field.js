@@ -151,19 +151,21 @@ export function buildField(geo, opts = {}) {
   const SIGN_W = 0.41, SIGN_H = 0.19, SIGN_OFF = 0.5, SIGN_TOP = 1.93, STACK = 0.08, STACK_H = 0.22;
   refs.dsSign = { red: {}, blue: {} };
   refs.dsSignAspect = (SIGN_W - 0.02) / (SIGN_H - 0.015);
-  // the timer's digits: one small picture for both walls, redrawn only when the time changes (refs.timer(text))
+  // the timer's digits: one small picture for both walls, redrawn only when the time changes (refs.timer(text); it
+  // returns whether it was)
   const tc = document.createElement("canvas"), tg = tc.getContext("2d");
   tc.width = 128; tc.height = 57;
   const timerTex = new THREE.CanvasTexture(tc), timerMat = new THREE.MeshBasicMaterial({ map: timerTex });
   timerTex.colorSpace = THREE.SRGBColorSpace;
   let timerText = null;
   refs.timer = (text) => {
-    if (text === timerText) return;
+    if (text === timerText) return false;
     timerText = text;
     tg.fillStyle = "#08080a"; tg.fillRect(0, 0, 128, 57);
     tg.fillStyle = "#f2f6ff"; tg.font = "bold 42px system-ui, sans-serif"; tg.textAlign = "center"; tg.textBaseline = "middle";
     tg.fillText(text, 64, 31, 120);
     timerTex.needsUpdate = true;
+    return true;
   };
   refs.timer("");
   for (const a of ["blue", "red"]) {

@@ -806,6 +806,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--match", required=True, help="match id, or several separated by commas (one detector)")
     a = ap.parse_args()
+    from . import gpu_share
     from . import headings as H
     from .detect import YoloRobotDetector, weights_for
 
@@ -820,7 +821,7 @@ def main():
         w = weights_for(m)
         if w not in dets:
             dets[w] = YoloRobotDetector(w)
-        run(m, dets[w], looker)
+        gpu_share.call(lambda m=m, w=w: run(m, dets[w], looker))
 
 
 if __name__ == "__main__":

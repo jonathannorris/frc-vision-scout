@@ -3,6 +3,8 @@
 Runs the batch pipeline over whole events, one at a time, as a background job on the SteamOS PC. Games and other jobs
 always come first. Code: `src/frc_vision_scout/season_queue.py`; tests: `tests/test_season_queue.py`.
 
+The same program runs whole events on rented machines: [vast-rematch.md](vast-rematch.md).
+
 ## For other sessions on the PC
 
 It lives in `/home/deck/frc-season-queue` and runs as the user unit `frc-season-queue`.

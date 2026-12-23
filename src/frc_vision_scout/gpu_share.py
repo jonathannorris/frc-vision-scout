@@ -1,0 +1,53 @@
+"""Several batches on one graphics card (rented machines, docs/vast-rematch.md). Opt-in: FRC_GPU_SHARED=1; unset = nothing changes.
+
+PyTorch keeps the memory it once used, so three or four batches fill a 16 GB card although they need their peaks at different
+moments. With the switch on, every GPU step of the batch and the alliance-view pass (call()):
+  - gives the memory it no longer uses back to the card when it ends;
+  - when the card is full, waits a few seconds and runs the step again (at most TRIES times) instead of failing.
+The step itself is the same code on the same data, so its results do not change.
+"""
+from __future__ import annotations
+
+import gc
+import os
+import random
+import sys
+import time
+
+ENV = "FRC_GPU_SHARED"
+TRIES = 40
+
+
+def enabled() -> bool:
+    return os.environ.get(ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def release() -> None:
+    """Unused cached memory back to the card (only when this process has loaded torch and uses a GPU)."""
+    torch = sys.modules.get("torch")
+    gc.collect()
+    if torch is not None and torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def full(e: BaseException) -> bool:
+    """The card had no room: torch's OutOfMemoryError, or the driver's own words for it."""
+    return type(e).__name__ == "OutOfMemoryError" or "out of memory" in str(e).lower() and "cuda" in str(e).lower()
+
+
+def call(fn, wait_s: tuple[float, float] = (4.0, 12.0)):
+    """fn(); with FRC_GPU_SHARED=1 as the module says."""
+    if not enabled():
+        return fn()
+    for i in range(TRIES):
+        try:
+            return fn()
+        except Exception as e:  # noqa: BLE001 - everything but a full card goes on to the caller
+            if not full(e) or i == TRIES - 1:
+                raise
+        finally:
+            release()
+        release()       # once more: here the error, and with it the failed step's tensors, is gone
+        s = random.uniform(*wait_s)
+        print(f"the card is full; the same step again in {s:.0f} s (try {i + 2} of {TRIES})", flush=True)
+        time.sleep(s)
