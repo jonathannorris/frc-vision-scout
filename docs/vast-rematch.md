@@ -49,7 +49,7 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
    only what is missing.
 7. **Look:** `$R ssh frc-rematch-1 "cat /root/fvs/lanes/run.log; tail -n 1 /root/fvs/lanes/usage.csv"`. `lanes/DONE` appears at the end and names every match that was left out, with the reason.
 8. **Bring back:** `python3 experiments/vast_rematch/bring_events.py --work $W frc-rematch-1 /root/fvs/lanes <home folder> --watch --snap 30`, started with the lanes. Every event comes home once, whole, when
-   its lane has ended, compared by sha256; until then a safety copy of the unfinished lanes is renewed every 30 minutes. It reports matches left out, halted lanes, and lanes that lose work without
+   its lane has ended, compared by sha256; until then a safety copy of the unfinished lanes is renewed every 30 minutes, and what it holds unchanged is not sent again. It reports matches left out, halted lanes, and lanes that lose work without
    failing (memory short, card full). `$R bring` still takes a single folder.
    Then `check_event.py <home folder>/<event>/staged/<event> --site data/dashboard --data <home folder>/<event>/data/out`: faults (do not publish) and things to look at.
    When only the fuel stage changed, `refuel.py <queue folder> --code <src>` repeats it and the export for finished matches, without videos or a graphics card.
@@ -59,12 +59,40 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
 
 `compare.py` compares two runs of the same matches (see its first lines).
 
+## Fast or cheap: one division per machine
+
+Four lanes a machine is the cheapest way. For the earliest end, one event gets a machine of its own (eight Houston divisions on 23 December 2026, 1,062 matches):
+
+1. **Prepare while the videos arrive:** `prep.py <lane> --procs 4 --stream 4` makes score bars and detections with several processes. They depend on their match alone, so the result is the queue's own, byte for
+   byte. 25 to 60 s a match with three or four processes. Then `prep.py <lane>` again without `--stream`, and `run_lanes.py`.
+2. **Naming is one lane, in playing order,** whatever the machine: 55 to 165 s a match, with `FRC_READ_AHEAD=2` in the lane's `env`. A match can only be named when the photos of the one before are in the store, and
+   in between the tracker calculates on **one processor core**. So the speed of a single core decides (Ryzen 7000 and 9000), then the card; more cores do nothing. Matches with few readable numbers take longest.
+   (Before the tracker's slowest loops ran in Blood; with them the tracker step is about half as long.)
+3. **Measure the line before you rent** for good: the videos of a division are 16 GB, its results 4 to 8 GB. One host sent 2.6 to 5 MB/s, half an hour for a division. With `--snap`, `bring_events.py` takes from the safety copy
+   what is already there, and only the rest crosses the line.
+4. **Prices:** always with the disk (`vastai search offers --storage 70`). On two cheap offers the disk alone cost more than the machine.
+
+**Acceptances of the robots check** do not come with `"seed_until": "cameras"`: a camera fit that someone accepted although the check refuses it is refused again, and its matches are left out (73 at Houston). Put the
+accepted `calibration_robot_check.json` beside the fit in the seeds first.
+
+**Moving a lane** to another machine worked four times, also in the middle of naming: `PAUSE` file, end its programs, copy the lane's folder, compare every file by sha256, `make_roots.py` there, copy the files in, `run_lanes.py`
+or `add_lanes.py`. Send the videos and a first copy while it still works.
+
+### After an event is home
+
+- `check_event.py` (faults), then `not_on_field.py <event folder>`: robots in sight for a small part of the match whose number was never read, and those marked absent by the tracker alone. At Waterloo three such robots had never
+  been on the field and had numbers. Two agents look at stills of each; see [pipeline.md](pipeline.md#checking-a-possible-no-show-on-stills).
+- `python -m frc_vision_scout.standstill` and `python -m frc_vision_scout.fuel_range` with the event's `data/out`; the matches they name are repeated with `refuel.py --matches`.
+
 ## When something breaks
 
 - **The connection or the Mac goes away:** the run goes on. Only the guard lives on the Mac.
 - **The run is stopped or the machine restarts:** the same `run_lanes.py` command again. Each lane goes on at the stage it had reached.
 - **The machine is lost:** rent another one, do steps 4 and 6, send back what was brought home (`$R send frc-rematch-2 $W/results/m1:lanes`), then step 5. What is there
   counts as done. Tried: a run killed in the middle of the reader on one machine was finished on another; the match came out the same as without the break.
+- **A machine calculates wrongly:** sign: a step ends with a native crash ("a CPU worker process died") although memory is free, and does not repeat on the same input. Test: run that step five times on the same
+  input. On a host with a Core Ultra 9 285K the tracker crashed once in five times, on nine other machines never (23 December 2026). Do not go on there: move the lane, avoid the host, and compare what it made with a sound
+  machine before it is used: processor steps (score bars, ball sightings, tracker, fuel) must be equal, a few whole matches from the video may differ in the last digits only. There it was all sound but for the crashes.
 - **The card runs full** ("the card is full" in a match's log): should no longer happen with four lanes on 16 GB (none in 40 matches on 23 December 2026; before that 7 to 17 times in
   eight). It costs time, because the step starts again, and it can change a read: of two runs of one match, the one that was started again had one accepted read more. `FRC_GPU_SHARED=1`,
   set by `make_roots.py`, makes a step give its memory back and wait for room. A lane that still loses a match to a full card is run again by itself, twice at most.

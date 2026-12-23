@@ -134,3 +134,16 @@ def test_both_arms_run_the_same_matches(tmp_path, monkeypatch):
     R.main(str(tmp_path / "l.json"), str(tmp_path / "lanes"))
     path = {k: json.loads((tmp_path / "lanes" / k / "queue.json").read_text())["env"]["PYTHONPATH"] for k in ("main1", "new1")}
     assert path == {"main1": f"{tmp_path}/kit/code/src", "new1": f"{tmp_path}/kit/code_new/src"}
+
+
+def test_a_first_row_without_numbers_is_not_a_missing_field(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(HERE))
+    G = load("together", monkeypatch, tmp_path)
+    fr = {"tracks": {"R1": {"x": []}}, "launches": {"fields": ["t"]}}
+    full, bare = {"slot": "R1", "team": 1, "fuel": 3}, {"slot": "R1", "team": 1, "withheld": True}
+    for n, rows in (("site", [full, full]), ("new", [bare, full]), ("none", [bare, bare])):
+        (tmp_path / n).mkdir()
+        (tmp_path / n / "meta.json").write_text(json.dumps({"tables": {"robot_fuel": rows}}))
+        (tmp_path / n / "frames.json").write_text(json.dumps(fr))
+    assert G.lacking(tmp_path / "site", tmp_path / "new") == []
+    assert G.lacking(tmp_path / "site", tmp_path / "none") == ["meta.json: tables.robot_fuel.fuel"]
