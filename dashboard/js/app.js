@@ -8,18 +8,18 @@
 //   /team/<team>[/<tab>]            team page: scouting (default), auto, matches (js/teampage.js)
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
-import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, fuelActionAt, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, scoutRow, summaryRow, esc, ftNum, fmtFt, rangeNote, gradeTip, fuelCaveat,
-  nameAt, nameBarHtml, NAME_STATE_TEXT, notSeenAt, notSeenText, seenBarHtml, seenWord } from "./data.js";
-import { setStyle, STYLE } from "./draw.js";
-import { Playback, shapeSvg } from "./playback.js";
+import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
+import { setStyle } from "./draw.js";
+import { Playback, shapeSvg, liveRow } from "./playback.js";
 import { AutoView } from "./autoview.js";
-import { robotCard, fuelScale, zoneScale, zoneLegend, drawMiniFields, fieldKey, scoutingTable, allianceTable } from "./stats.js";
+import { compareHtml, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
+import { loadFigures } from "./home.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./events.js";
 import { go, startRouting, fromHash, partsOf } from "./route.js";
 import { EventView, TeamListView, Search, matchHeader, matchHeaderBonus } from "./pages.js";
 import { TeamView, teamHeader, tabOf } from "./teampage.js";
-import { loadTba, teamLink, tbaMark, nickSpan, officialResult, periodComparison } from "./tba.js";
+import { loadTba, nickSpan, officialResult, periodComparison } from "./tba.js";
 import { TrainingView } from "./training.js";
 import { FieldView } from "./field3d.js";
 
@@ -33,7 +33,7 @@ const NAV = { events: "events", event: "events", play: "events", robots: "events
 class App {
   constructor() {
     this.view = null; this.matchId = null; this.team = null; this.selected = null;
-    this.match = null; this.index = null; this.field = null; this.mapMode = "path"; this.pageKey = null;
+    this.match = null; this.index = null; this.field = null; this.mapMode = "heat"; this.pageKey = null;
   }
 
   async init() {
@@ -48,8 +48,12 @@ class App {
     this.matchById = new Map(this.index.matches.map((m) => [m.id, m]));
     await loadTba(this.index, []); // TBA data written by the exporter (our own server): none yet, route() loads what each page needs
     for (const h of document.querySelectorAll("[data-help]")) h.onclick = () => $("help").showModal();
-    $("warnBtn").onclick = () => { const p = $("warnPanel"); p.classList.toggle("hidden"); $("warnBtn").setAttribute("aria-expanded", String(!p.classList.contains("hidden"))); };
-    $("mapModeSeg").onclick = (e) => { const b = e.target.closest("[data-mode]"); if (b) this.setMapMode(b.dataset.mode); };
+
+    $("view-robots").addEventListener("click", (e) => {
+      const m = e.target.closest("[data-mode]"), r = e.target.closest(".rb-cmp [data-slot]");
+      if (m) { this.mapMode = m.dataset.mode; this.drawRobots(); }
+      if (r) { this.selected = r.dataset.slot; this.drawRobots(); }
+    });
     document.addEventListener("click", (e) => { const b = e.target.closest("[data-play]"); if (b) { this.selected = b.dataset.slot; this.go("play", b.dataset.play); } });
     this.pb = new Playback(this);
     this.field3d = new FieldView(this); // Playback's field: 3D replay (default) or the 2D map (js/field3d.js)
@@ -64,7 +68,7 @@ class App {
     document.addEventListener("keydown", (e) => this.onKey(e));
     startRouting(() => this.route());
     let rt = 0;
-    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (this.view === "robots") this.redrawMiniFields(); }, 150); });
+    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (this.view === "robots") this.drawRobotMap(); }, 150); });
     await this.route();
   }
 
@@ -122,7 +126,6 @@ class App {
     for (const a of document.querySelectorAll(".tabs a[data-nav]")) { const on = a.dataset.nav === NAV[v]; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
     if (v !== "play") { this.pb.pause(); this.field3d.leave(); }
     if (v !== "auto") { this.av.pause(); this.av.fv.leave(); } // the Auto page's 3D view too
-    if (!HEAD[v] || HEAD[v] !== "matchHead") this.showWarnings([]);
   }
 
   // ---------------------------------------------------------------- list pages (light files only)
@@ -157,16 +160,6 @@ class App {
     if (this.matchById.has(id)) loadMeta(id).then((meta) => { if (this.matchId === id) matchHeaderBonus(meta); }).catch(() => {});
   }
 
-  showWarnings(metas) {
-    const items = [];
-    for (const m of metas) for (const w of m.warnings || []) items.push(`<li><b>${esc(m.id)}</b>: ${esc(w)}</li>`);
-    const b = $("warnBtn");
-    b.classList.toggle("hidden", !items.length);
-    b.textContent = `${items.length} data warning${items.length === 1 ? "" : "s"}`;
-    $("warnPanel").innerHTML = items.length ? `<ul>${items.join("")}</ul><p class="note small">From the exporter's checks of data/out. Re-run the pipeline stages, then <code>uv run python -m frc_vision_scout.dashboard_export</code> and reload.</p>` : "";
-    if (!items.length) $("warnPanel").classList.add("hidden");
-  }
-
   // ---------------------------------------------------------------- playback
   async showPlay(id, frame = null) {
     $("loading").classList.remove("hidden");
@@ -181,7 +174,6 @@ class App {
       if (frame !== null) this.pb.seekFrame(frame);
     }
     $("playOfficial").innerHTML = officialResult(m.meta);
-    this.showWarnings([m.meta]);
     this.renderDetail();
     this.field3d.showMatch(m); // mounts the 3D view (or keeps it) unless the visitor chose 2D
   }
@@ -209,67 +201,53 @@ class App {
     if (isAbsent(m.meta, s)) {   // no-show: a short note, no live values
       if (el.dataset.slot !== s || el.dataset.match !== m.id) {
         el.dataset.slot = s; el.dataset.match = m.id;
-        el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h2><span class="dim">${m.meta.robots[s].alliance}</span></div>
-          <p class="dnp-note" title="${esc(absentWhy(m.meta, s).detail)}">Did not play this match. ${esc(absentWhy(m.meta, s).note)} No track, shots or fuel share.</p>`;
+        el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamOf(m.meta, s)}</h2><span class="dim">${m.meta.robots[s].alliance}</span></div>
+          <p class="dnp-note" title="${esc(absentWhy(m.meta, s).detail)}">Did not play this match. ${esc(shortNote(absentWhy(m.meta, s).note))}</p>`;
       }
       return;
     }
     if (isDoubtful(m.meta, s)) {   // possible no-show: the track is drawn (dashed), but no live numbers
       if (el.dataset.slot !== s || el.dataset.match !== m.id) {
         el.dataset.slot = s; el.dataset.match = m.id;
-        el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h2><span class="dim">${m.meta.robots[s].alliance}</span></div>
+        el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamOf(m.meta, s)}</h2><span class="dim">${m.meta.robots[s].alliance}</span></div>
           <p class="dnp-note" title="${esc(doubtWhy(m.meta, s).detail)}">${esc(doubtWhy(m.meta, s).note)} Its track is drawn dashed.</p>`;
       }
       return;
     }
-    const f = this.pb.frame, t = trackAt(m, s, f), fu = fuelAt(m, s, f), sh = fuelActionAt(m, s, f);
-    const sc = scoutRow(m.meta, s) || {}, sm = summaryRow(m.meta, s) || {};
+    const f = this.pb.frame, t = trackAt(m, s, f), L = liveRow(m, s, f), fu = fuelAt(m, s, f), lost = t && t.notSeen ? notSeenAt(m, s, f) : null;
     if (el.dataset.slot !== s || el.dataset.match !== m.id) {
       el.dataset.slot = s; el.dataset.match = m.id;
-      el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h2>${m.meta.robots[s].team ? nickSpan(teamLabel(m.meta, s), m.meta.event_key) + " " + tbaMark(teamLabel(m.meta, s), m.meta.event_key) : ""}
-          <span class="dim">${m.meta.robots[s].alliance}</span>${sc.confidence ? `<span class="grade g${esc(sc.confidence)}" title="${esc(gradeTip(m.meta, "fuel-estimate confidence"))}">${esc(sc.confidence)}</span>` : ""}
-          <button type="button" class="link" id="dStats">Stats ▸</button></div>
+      el.innerHTML = `<div class="d-head"><svg width="20" height="20">${shapeSvg(s, 10, 10, 8)}</svg><h2>${teamOf(m.meta, s)}</h2>${m.meta.robots[s].team ? nickSpan(teamLabel(m.meta, s), m.meta.event_key) : ""}</div>
         <div class="d-live"></div>
-        ${nameBarHtml(m.meta, s, { long: true })}
-        ${seenBarHtml(m, s)}
-        <div class="d-match dim small">Match: ${fmtFt(sm.distance_m ?? sc.distance_m, 0)} driven · detected ${pct(sm.detected_frac ?? sc.detected_frac)} ·
-          scoring and passing ${fmt(sc.seconds_shooting, 1)} s · fuel ~${fmt(sc.total_fuel_est, 0)} (${fmt(sc.total_fuel_low, 0)}–${fmt(sc.total_fuel_high, 0)}) <span class="est-tag">estimate</span></div>
-        ${fuelCaveat(m.meta, sc.notes) ? `<details class="notes"><summary>Caveats</summary><p>${esc(fuelCaveat(m.meta, sc.notes))}</p></details>` : ""}`;
+        <p class="note small">${esc(sureText(m.meta, s))}</p>
+        <p class="d-do"><button type="button" class="ec-more" id="dStats">All its numbers</button><button type="button" class="ec-more" id="dHide"></button></p>`;
       $("dStats").onclick = () => this.go("robots", m.id);
+      $("dHide").onclick = () => this.pb.toggleSlot(s);
     }
-    const ns = t && t.notSeen ? notSeenAt(m, s, f) : null;   // not seen (a gap over a second): no speed or zone
-    const zone = ns ? "–" : t ? (STYLE.zone_label[t.zone] || t.zone) : "no track";
-    el.querySelector(".d-live").innerHTML = `
-      <div class="kv"><span class="k">Speed</span><span class="v">${t && !ns && Number.isFinite(t.sp) ? ftNum(t.sp, 1) : "–"}<small> ft/s</small></span></div>
-      <div class="kv"><span class="k">Zone</span><span class="v sm">${esc(zone)}</span></div>
-      <div class="kv"><span class="k">Position</span><span class="v sm ${ns ? "ns" : t && t.inView ? "vw" : t && t.coasted ? "est" : ""}">${ns ? `${notSeenText(ns)} (shown where last seen)` : t ? seenWord(t, true) : "–"}</span></div>
-      ${m.hasNames ? (() => { const nm = t ? nameAt(m, s, f) : null; return `<div class="kv"><span class="k">Name</span><span class="v sm ${nm === "U" ? "nm-U" : nm === "P" ? "nm-P" : ""}" title="How sure the name is at this moment (graded by software from bumper reads and the visual match; not checked by a person)">${nm ? (nm === "U" ? `unknown (shown as ${s})` : NAME_STATE_TEXT[nm]) : "–"}</span></div>`; })() : ""}
-      <div class="kv"><span class="k">Now</span><span class="v sm ${sh ? "shoot" : ""}">${sh ? (m.falseSlots.has(s) ? "shots detected (treated as false)" : sh) : "not scoring"}</span></div>
-      <div class="kv wide"><span class="k">Fuel so far <span class="est-tag">estimate</span></span><span class="v">${fu ? `~${fu.est}` : "–"}<small>${fu ? ` range ${fu.low}–${fu.high}` : ""}</small></span>
-        <span class="dim small">counted by the score bar ~2.7 s after the shot</span></div>`;
+    $("dHide").textContent = this.pb.visible(s) ? "Hide on the field" : "Show on the field";
+    const kv = (k, v) => `<div class="kv"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+    el.querySelector(".d-live").innerHTML = kv("Now", L.kind && L.kind !== "lost" ? `<span class="shoot">${L.now}</span>` : lost ? "–" : esc(L.now || "–")) +
+      kv("Speed", L.speed || "–") + kv("Fuel so far", fu ? `${fu.est} <small>could be ${fu.low} to ${fu.high}</small>` : "0") +
+      kv("Position", lost ? `out of view, ${Math.floor(lost.secs)} s` : t ? (t.inView || !t.coasted ? "seen" : "estimated") : "–");
   }
 
   // ---------------------------------------------------------------- robots (one match)
   async showRobots(id) {
-    const meta = await loadMeta(id);
+    const [meta, figs] = await Promise.all([loadMeta(id), loadFigures(this.index)]);
+    if (this.selected && !SLOTS.includes(this.selected)) this.selected = null;
     this.setView("robots");
-    this.matchId = id;
-    $("robotsTitle").textContent = "Robots";
-    $("robotsRangeNote").textContent = rangeNote(meta);   // old wording for matches made with the old ranges
-    $("robotsOfficial").innerHTML = officialResult(meta);
-    const list = SLOTS.map((s) => [meta, s]);
-    const ymax = fuelScale(list), smax = zoneScale(list);
-    $("robotsGrid").innerHTML = `<div class="grid-key">${zoneLegend()}<div id="fieldKey1">${fieldKey(this.mapMode)}</div></div>` +
-      SLOTS.map((s) => robotCard(meta, s, { ymax, smax })).join("");
-    $("robotsTable").innerHTML = scoutingTable(meta);
-    $("periodWrap").classList.toggle("hidden", !meta.tba_match_key);
-    $("periodTable").innerHTML = periodComparison(meta);
-    $("allianceTable").innerHTML = allianceTable(meta);
-    this.showWarnings([meta]);
-    this.miniMetas = { [id]: meta };
-    this.redrawMiniFields();
-    if (this.selected) { const c = document.querySelector(`.scard[data-slot="${this.selected}"]`); if (c) c.classList.add("is-sel"); }
+    this.matchId = id; this.robotsMeta = meta; this.robotsFigs = figs;
+    $("robotsTables").innerHTML = `<h3>Each robot</h3><div class="table-wrap">${scoutingTable(meta)}</div><h3>Who scored the fuel, shift by shift</h3><div class="table-wrap">${allianceTable(meta)}</div>${meta.tba && meta.tba.periods ? `<h3>Our count beside the official one</h3><div class="table-wrap">${periodComparison(meta)}</div>` : ""}`;
+    this.drawRobots();
   }
+  drawRobots() {
+    const meta = this.robotsMeta, s = this.selected || topRobot(meta);
+    $("robotsCompare").innerHTML = compareHtml(meta, this.robotsFigs, s);
+    $("robotOne").innerHTML = robotDetail(meta, s, this.mapMode);
+    this.robotShown = s;
+    this.drawRobotMap();
+  }
+  drawRobotMap() { const c = $("rbMap"); if (c) drawRobotMap(c, this.field, this.robotsMeta, this.robotShown, this.mapMode); }
 
   // ---------------------------------------------------------------- auto (one match)
   async showAuto(id, frame = null) {
@@ -279,18 +257,6 @@ class App {
     this.matchId = id;
     if (this.selected && !SLOTS.includes(this.selected)) this.selected = null;
     await this.av.showMatch(id, frame);
-    this.showWarnings([m.meta]);
-  }
-
-  setMapMode(mode) {
-    this.mapMode = mode;
-    for (const b of $("mapModeSeg").querySelectorAll("[data-mode]")) b.classList.toggle("on", b.dataset.mode === mode);
-    const k = $("fieldKey1"); if (k) k.innerHTML = fieldKey(mode);
-    this.redrawMiniFields();
-  }
-  redrawMiniFields() {
-    const root = $("view-robots");
-    if (this.miniMetas) drawMiniFields(root, this.field, this.miniMetas, this.mapMode);
   }
 
   // ---------------------------------------------------------------- keyboard

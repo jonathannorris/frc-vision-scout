@@ -8,7 +8,7 @@
 // Reads only index.json, the TBA event files, season.json and season_matches.json; never a match's meta.json or
 // frames.json (those load on the match page only).
 import { esc, toFt } from "./data.js";
-import { TBA, loadTba, teamLink, tbaTeamLink, nickname, teamInfo, eventUrl, fmtDates, offTag, matchKeyLink } from "./tba.js";
+import { TBA, loadTba, teamLink, tbaTeamLink, nickname, teamInfo, eventUrl, fmtDates, matchKeyLink } from "./tba.js";
 import { go } from "./route.js";
 import { loadSeason, loadFigures, RankTable, official, fin, fx, int, officialCount } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
@@ -269,8 +269,7 @@ export function matchHeader(app, id, tab) {
     return `<div class="sb-row ${a}${w ? " w" : ""}"><span class="sb-teams">${allianceOf(row, a).map((x) => x.team ? teamLink(x.team, ek) : `<span class="team-unknown">${esc(x.slot)}</span>`).join("")}</span>
       ${w ? `<span class="win">win</span>` : ""}<span class="sb-score">${isPlayed ? o[a].score : "–"}</span>${isPlayed ? rpHtml(a, o[a].rp) : ""}</div>`;
   };
-  const result = !o ? `<span class="dim">no official result here</span>` : !isPlayed ? `<span class="dim">not played</span>`
-    : o.winner ? `<b class="res-${o.winner[0]}">${o.winner === "red" ? "Red" : "Blue"} wins</b>` : `<b>Tie</b>`;
+  const result = !o ? `<span class="dim">no official result here</span>` : !isPlayed ? `<span class="dim">not played</span>` : o.winner ? "" : `<b>Tie</b>`;
   const pn = (r, dir) => r ? `<a class="pn" href="/match/${encodeURIComponent(r.t.id)}${tab !== "play" ? `/${tab}` : ""}" rel="${dir}" title="${dir === "prev" ? "Previous" : "Next"} tracked match at this event">${dir === "prev" ? "‹ " : ""}<span class="pn-l">${esc(r.label)}</span>${dir === "next" ? " ›" : ""}</a>`
     : `<span class="pn off">${dir === "prev" ? "‹ first" : "last ›"}</span>`;
   el.innerHTML = `
@@ -279,7 +278,7 @@ export function matchHeader(app, id, tab) {
       <div class="mh-title"><h1>${esc(label)}</h1>
         <div class="mh-nav">${pn(prev, "prev")}${pn(next, "next")}</div></div>
       <div class="scorebox">${side("red")}${side("blue")}
-        <div class="sb-foot">${result} ${o ? offTag("TBA") : ""}${m.tba_match_key ? ` · ${matchKeyLink(m.tba_match_key, "The Blue Alliance")}` : ""}</div></div>
+        <div class="sb-foot">${[result, m.tba_match_key ? matchKeyLink(m.tba_match_key, "The Blue Alliance") : ""].filter(Boolean).join(" ")}</div></div>
     </div>
     ${subTabs([["play", "Playback", base], ["robots", "Robots", `${base}/robots`], ["auto", "Auto", `${base}/auto`]], tab, "Match views")}`;
 }

@@ -18,10 +18,8 @@
     <input type="search" id="q" placeholder="Team or event" aria-label="Search for a team number or name, or an event" autocomplete="off" spellcheck="false" aria-expanded="false" aria-controls="qList">
     <ul class="q-list hidden" id="qList"></ul>
   </div>
-  <button class="warn-chip hidden" id="warnBtn" type="button" aria-expanded="false"></button>
   <button class="icon-btn" id="helpBtn" type="button" title="Help and keyboard shortcuts (?)" aria-label="Help" data-help>?</button>
 </header>
-<div class="warn-panel hidden" id="warnPanel"></div>
 
 <main>
   <div class="loading" id="loading">Loading…</div>
@@ -83,8 +81,6 @@
           <button class="chip" id="overlayBtn" type="button" title="Draw the robots on the video (local file only; O)">Overlay on video</button>
           <button class="tbtn text" id="cropBtn" type="button" title="Field camera only / full frame (V; local file only)">Full frame</button>
         </div>
-        <div class="fuel-detail" id="fuelDetail" role="group" aria-label="Fuel so far"></div>
-        <div id="playOfficial"></div>
       </div>
       <div class="side-col">
         <!-- the field: 3D replay (default; js/field3d.js, js/replay3d/) or the 2D map (#map); the choice stays in this browser -->
@@ -106,41 +102,26 @@
         <div class="detail hidden" id="robotDetail"></div>
       </div>
     </div>
+    <div class="lv" id="robotCards"></div>
     <div class="timeline-wrap" id="timelineWrap">
       <canvas id="timeline" aria-label="Match timeline: tap, click or drag sideways to seek; tap a lane's left edge to select that robot"></canvas>
       <div class="tip hidden" id="tlTip"></div>
+      <p class="tl-key"><span class="sc">Scoring</span><span class="ps">Passing</span><span class="un">Gap: out of view</span></p>
     </div>
-    <div class="robot-cards" id="robotCards"></div>
+    <div id="playOfficial"></div>
   </section>
 
   <!-- ===================================================== robots (one match) -->
   <section id="view-robots" class="view hidden">
-    <div class="view-head">
-      <h2 id="robotsTitle" class="view-title">Robots</h2>
-      <p class="note">Fuel per robot is an <b>estimate</b>: the alliance totals come from the score bar; the split
-        between robots follows the shots seen. <span id="robotsRangeNote">Ranges are the min–max over the pipeline's named alternative
-        assumptions; grades A–D are the pipeline's confidence.</span> Distances and zone times use estimated (coasted)
-        positions where the robot was not detected; trust them in proportion to "detected".</p>
-      <div class="seg" id="mapModeSeg" role="group" aria-label="Field view">
-        <button type="button" data-mode="path" class="on">Path</button><button type="button" data-mode="heat">Heatmap</button>
-      </div>
-    </div>
-    <div id="robotsOfficial"></div>
-    <div class="cards-grid" id="robotsGrid"></div>
-    <h2>Table</h2>
-    <div class="table-wrap" id="robotsTable"></div>
-    <div id="periodWrap"><h2>Alliance fuel by period: official vs score bar</h2>
-      <div class="table-wrap" id="periodTable"></div></div>
-    <h2>Alliance fuel by when it was shot: who scored it</h2>
-    <div class="table-wrap" id="allianceTable"></div>
+    <p class="ec-src">From our video tracking. Numbers for one robot are estimates.</p>
+    <div id="robotsCompare"></div>
+    <p class="note small">Pick a robot to see where it was. The longest bar in a column is yellow.</p>
+    <div id="robotOne"></div>
+    <details class="more"><summary><h2>All numbers</h2></summary><div id="robotsTables"></div></details>
   </section>
 
   <!-- ===================================================== autonomous routines -->
   <section id="view-auto" class="view hidden">
-    <div class="view-head">
-      <h2 id="autoTitle" class="view-title">Auto</h2>
-      <p class="note" id="autoNote"></p>
-    </div>
 
     <div id="autoMatch">
       <div class="auto-grid">
@@ -195,8 +176,13 @@
       <div class="timeline-wrap" id="aScrubWrap">
         <canvas id="aScrub" aria-label="Auto timeline: tap, click or drag sideways to seek"></canvas>
         <div class="tip hidden" id="aTip"></div>
+        <p class="tl-key"><span class="sc">Scoring</span><span class="ps">Passing</span><span class="un">Gap: out of view</span></p>
       </div>
+      <h2 class="a-h">Each robot's auto</h2>
+      <p class="note" id="autoNote"></p>
       <div class="auto-cards" id="aCards"></div>
+      <p class="tp-key"><span class="st">Start</span><span class="sc">Scoring</span><span>Path</span></p>
+      <p class="note small">In these pictures the robot's own wall is on the left, whichever alliance it was on.</p>
     </div>
   </section>
 </main>
@@ -215,11 +201,11 @@
   <h2>Help</h2>
   <p class="note">Find an event (Events) or a team (Teams, or the search box), then tap a match to replay it. The video is
     the match's full-field view on YouTube (on the analysis computer, the local file when YouTube has none). Everything else follows the frame the video shows. On a touch screen: tap a robot on the
-    map, its card, its button or the left edge of its timeline lane to select it; tap the timeline to jump there and see
-    its values, drag sideways on it to scrub; tap a badge or chart bar to see its explanation.</p>
+    map, its row, its button or the left edge of its timeline lane to select it; tap the timeline to jump there and see
+    its values, drag sideways on it to scrub.</p>
   <p class="note">The line under the video is the score bar read from the video at this moment: red score, match clock,
-    period (and shift), blue score. HUB is filled on the alliance whose hub is counting now. Fuel so far, out of the
-    total, and its estimated split (robots, HP, unattributed) are in the small Red fuel / Blue fuel boxes further down.</p>
+    period (and shift), blue score. HUB is filled on the alliance whose hub is counting now. The table
+    further down shows what each robot is doing at this moment and its fuel so far.</p>
   <h3>Keyboard shortcuts</h3>
   <table class="keys">
     <tr><td><kbd>Space</kbd> <kbd>K</kbd></td><td>Play / pause</td></tr>
@@ -250,20 +236,18 @@
   <h3>Not seen</h3>
   <p class="note">When the camera loses a robot for more than 1 second, the page does not draw the software's guess of
     where it went: nothing on the video, a faint hollow marker where it was last seen on the map, a gap in its timeline
-    lane, a dash for speed and zone, and "not seen" on its card, which also shows how much of the match it was seen.</p>
+    lane, and "Out of view" in the table. Select the robot to see how much of the match the cameras saw it.</p>
   <h3>Seen in alliance camera</h3>
   <p class="note">On some matches the software also looks at the two alliance cameras under the field view. A robot the
     field camera cannot see but one of those cameras can is still counted as seen: it is drawn at full strength with a
-    small camera mark beside it on the map, its card says "seen in alliance camera", and on the video its box is drawn
+    small camera mark beside it on the map, and on the video its box is drawn
     in that alliance camera's picture (hidden when the video shows the field camera only).</p>
   <h3>Names: how sure</h3>
   <p class="note">On matches graded for it, the software says moment by moment how sure it is of each robot's team
-    number, from its own evidence (bumper numbers it read, the visual match); nobody checked these grades by hand. On the
-    2D map and the video overlay a filled label is <b>confirmed by evidence</b>, an outlined one is <b>probable</b>, and
-    where the name is <b>unknown</b> the label shows the slot (R1 … B3) in grey instead of a number. A dashed label
-    means the position is estimated. A light strip along a robot's timeline lane marks its unknown moments, and each
-    robot card shows how much of its time was confirmed. "Name labels: how sure the software is", under the robot
-    buttons, has the full key.</p>
+    number, from its own evidence (bumper numbers it read, how the robot looks); nobody checked these grades by hand. On
+    the 2D map and the video overlay a filled label is <b>sure</b>, an outlined one <b>probable</b>, and where the number
+    is <b>not known</b> the label shows the place in the alliance (R1 … B3) in grey instead. A dashed label means the
+    position is estimated. "What the labels on the field mean", under the robot buttons, has the same key.</p>
   <form method="dialog"><button type="submit">Close</button></form>
 </dialog>
 

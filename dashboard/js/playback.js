@@ -2,12 +2,8 @@
 // a top-down field map, a timeline (phases/shifts, hub counting, shooting per robot, fuel counters) and live per-robot
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
-import { SLOTS, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamLabel, teamShort, teamText, teamHtml, isAbsent, isDoubtful, scoutRow, summaryRow, esc, fmtFtps, gradeTip,
-  nameAt, moveLabel, nameBarHtml, NAME_STATE_TEXT, notSeenAt, notSeenText, seenBarHtml, NOT_SEEN_S,
-  seenWord, VIEW_TEXT, VIEW_NAME } from "./data.js";
-import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays,
-  drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
-import { teamLink, teamPageHref, nickname } from "./tba.js";
+import { SLOTS, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamShort, teamText, isAbsent, isDoubtful, scoutRow, esc, fmtFtps, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, zoneWord } from "./data.js";
+import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
 
@@ -433,14 +429,9 @@ export class Playback {
   }
   renderMapKey() {
     const m = this.m;
-    const falseTxt = m.falseSlots.size ? ` · grey rays: shots the fuel estimate treats as false (${[...m.falseSlots].sort().join(", ")})` : "";
     const nk = $("nameKey");
     if (nk) { nk.innerHTML = nameKeyHtml(m); nk.classList.toggle("hidden", !m.hasNames); }
-    $("mapKey").innerHTML = `<span class="k"><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="#bbb" stroke="#fff" stroke-width="1.5"/></svg>detected</span>
-      <span class="k"><svg width="18" height="18"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>estimated (coasted), dashed trail</span>
-      <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>faint: not seen (a gap over ${NOT_SEEN_S} s), shown where last seen</span>${m.hasViews ? `
-      <span class="k" title="${esc(VIEW_KEY)}">${VIEW_MARK_SVG}${VIEW_TEXT} (under the field view)</span>` : ""}
-      <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>scoring or passing${falseTxt}</span>`;
+    $("mapKey").innerHTML = mapKeyHtml(m);
   }
 
   // ------------------------------------------------------------------ timeline
@@ -493,11 +484,11 @@ export class Playback {
       g.fillStyle = isShift ? (+r.value.slice(1) % 2 ? "#40444c" : "#4b4f58") : shade[r.value] || "#26282d";
       const x0 = X(r.start), x1 = X(r.end);
       g.fillRect(x0, py, Math.max(1, x1 - x0 - 1), ph);
-      const lab = isShift ? r.value : ({ auto: "AUTO", transition: "T", pre: "PRE", post: "POST", teleop: "" })[r.value] || "";
+      const lab = isShift ? r.value.slice(1) : r.value === "auto" ? "Auto" : "";
       g.font = "600 10px system-ui, sans-serif"; g.textAlign = "center";
       if (lab && g.measureText(lab).width + 4 < x1 - x0) { g.fillStyle = text; g.fillText(lab, (x0 + x1) / 2, py + ph / 2 + 0.5); }
     });
-    label(L.narrow ? "Phase" : "Phase / shift", py + ph / 2);
+    label("Shift", py + ph / 2);
     // hub counting
     for (const a of ["red", "blue"]) {
       const [y, hh] = L.rows[a];
@@ -511,30 +502,13 @@ export class Playback {
       const [y, hh] = L.rows[s];
       const vis = this.visible(s), dim = (sel && sel !== s) || !vis;
       g.globalAlpha = 1;
-      g.fillStyle = sel === s ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.035)";
-      g.fillRect(L.G, y, w - L.G - L.R, hh);
+      if (sel === s) { g.fillStyle = "rgba(255,255,255,0.10)"; g.fillRect(0, y - 1, w, hh + 2); }
       g.globalAlpha = dim ? 0.35 : 1;
       // gutter: marker + slot + team
       g.save(); markerPath(g, 12, y + hh / 2, slotShape(s), 5); g.fillStyle = slotColor(s); g.fill(); g.lineWidth = 1; g.strokeStyle = "#fff"; g.stroke(); g.restore();
       g.fillStyle = sel === s ? text : text2; g.font = `${sel === s ? 700 : 500} 11px system-ui, sans-serif`; g.textAlign = "left";
       g.fillText(teamShort(m.meta, s) + (isAbsent(m.meta, s) ? " DNP" : ""), 22, y + hh / 2 + 0.5);
-      // detected (solid) / estimated (dashed) baseline
-      const by = y + hh - 1.5;
-      g.strokeStyle = withAlpha(slotColor(s), 0.75); g.lineWidth = 2; g.setLineDash([]);
-      g.beginPath(); for (const [a, b] of m.detRuns[s]) { g.moveTo(X(a), by); g.lineTo(X(b), by); } g.stroke();
-      g.strokeStyle = "rgba(200,200,200,0.55)"; g.lineWidth = 1.25; g.setLineDash([2, 3]);
-      g.beginPath(); for (const [a, b] of m.estRuns[s]) { g.moveTo(X(a), by); g.lineTo(X(b), by); } g.stroke();   // not seen: no line
-      g.setLineDash([]);
-      if (m.viewRuns[s].length) {   // seen in an alliance camera: a thinner solid line
-        g.strokeStyle = withAlpha(slotColor(s), 0.75); g.lineWidth = 1;
-        g.beginPath(); for (const [a, b] of m.viewRuns[s]) { g.moveTo(X(a), by); g.lineTo(X(b), by); } g.stroke();
-      }
-      // shooting intervals
-      g.fillStyle = m.falseSlots.has(s) ? STYLE.shoot_false_color : slotColor(s);
-      for (const [a, b] of m.shootRuns[s]) g.fillRect(X(a), y + 2, Math.max(1.5, X(b) - X(a)), hh - 6);
-      // name unknown here (name certainty; the label shows the slot, not the number): a light strip along the top
-      g.fillStyle = UNKNOWN_MARK;
-      for (const [a, b] of m.unknownRuns[s] || []) g.fillRect(X(a), y, Math.max(1.5, X(b) - X(a)), 3);
+      drawLane(g, m, s, X, y, hh, 0, m.n - 1);
       g.globalAlpha = 1;
     }
     // fuel counters (score bar) and the selected robot's estimate with its range
@@ -550,22 +524,22 @@ export class Playback {
       g.beginPath(); g.moveTo(L.G, Math.round(Y(v)) + 0.5); g.lineTo(w - L.R, Math.round(Y(v)) + 0.5); g.stroke();
       g.fillText(String(v), L.G - 8, Y(v));
     }
-    g.save(); g.translate(10, fy + fh / 2); g.rotate(-Math.PI / 2); g.textAlign = "center"; g.fillStyle = text2; g.fillText("fuel (balls)", 0, 0); g.restore();
+    g.textAlign = "left"; g.fillText("Fuel", 6, fy + 2);
     if (sel && m.fuel) {
       const F = m.fuel[sel];
-      g.fillStyle = withAlpha(slotColor(sel), 0.28);
+      g.fillStyle = withAlpha(SCORING, 0.25);
       g.beginPath();
       let started = false; const lows = [];
       for (let i = 0; i < m.n; i += 2) { if (F.high[i] < 0) continue; const x = X(i); started ? g.lineTo(x, Y(F.high[i])) : g.moveTo(x, Y(F.high[i])); started = true; lows.push([x, Y(F.low[i])]); }
       for (let k = lows.length - 1; k >= 0; k--) g.lineTo(lows[k][0], lows[k][1]);
       g.closePath(); if (started) g.fill();
-      stepLine(g, m.fuel[sel].est, X, Y, slotColor(sel), 2, true);
+      stepLine(g, m.fuel[sel].est, X, Y, SCORING, 2, true);
     }
     for (const [a, arr] of series) if (arr) stepLine(g, arr, X, Y, allianceColor(a), sel ? 1.5 : 2);
     // direct labels at the right end
     const ends = [];
     for (const [a, arr] of series) { if (!arr) continue; const v = lastFinite(arr); if (v !== null) ends.push({ t: L.narrow ? String(v) : `${a === "red" ? "Red" : "Blue"} ${v}`, v, c: allianceColor(a) }); }
-    if (sel && m.fuel) { const v = lastFinite(m.fuel[sel].est, -1); if (v !== null) ends.push({ t: L.narrow ? `~${v}` : `${teamShort(m.meta, sel)} ~${v}`, v, c: slotColor(sel) }); }
+    if (sel && m.fuel) { const v = lastFinite(m.fuel[sel].est, -1); if (v !== null) ends.push({ t: L.narrow ? `~${v}` : `${teamShort(m.meta, sel)} ~${v}`, v, c: SCORING }); }
     ends.sort((a, b) => b.v - a.v);
     let lastY = -1e9;
     g.textAlign = "left"; g.font = "600 10px system-ui, sans-serif";
@@ -584,7 +558,7 @@ export class Playback {
     g.strokeStyle = "rgba(255,255,255,0.25)"; g.setLineDash([2, 3]); g.lineWidth = 1;
     for (const k of ["match_start", "teleop_start", "match_end"]) if (Number.isFinite(ev[k])) { const x = Math.round(X(ev[k])) + 0.5; g.beginPath(); g.moveTo(x, L.rows.red[0]); g.lineTo(x, ay); g.stroke(); }
     g.setLineDash([]);
-    g.textAlign = "right"; g.fillText(L.narrow ? "video" : "video time", L.G - 8, ay + 10);
+    
   }
 
   bindTimeline() {
@@ -598,21 +572,19 @@ export class Playback {
   }
   tipHtml(f, row) {
     const m = this.m, o = ovAt(m, f);
-    const ph = o.phase === "teleop" && o.shift_num >= 1 ? `teleop, shift ${o.shift_num}` : (o.phase || "-");
-    let s = `<b>${fmtVideoTime(f / m.fps)}</b> · frame ${f}<br>clock ${fmtClock(o.timer_s)} · ${esc(ph)}`;
+    const ph = o.phase === "teleop" && o.shift_num >= 1 ? `shift ${o.shift_num} of 6` : (o.phase || "-");
+    let s = `<b>${fmtVideoTime(f / m.fps)}</b> <br>${fmtClock(o.timer_s)} left, ${esc(ph)}`;
     if (row === "red" || row === "blue") s += `<br>${row} hub ${o[`${row}_arrow`] === 1 ? "counting" : "not counting"}`;
     if (SLOTS.includes(row)) {
       const t = trackAt(m, row, f), fu = fuelAt(m, row, f);
       const ns = t && t.notSeen ? notSeenAt(m, row, f) : null;
-      s += `<br><b>${esc(teamText(m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} (position not drawn)` : t ? (t.inView ? seenWord(t, true) : t.coasted ? "position estimated" : "detected") : "no track"}`;
-      const nm = t ? nameAt(m, row, f) : null;
-      if (nm) s += `<br>name ${NAME_STATE_TEXT[nm]}${nm === "U" ? ` (shown as ${row})` : ""}`;
+      s += `<br><b>${esc(teamText(m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} ` : t ? zoneWord(t.zone, m.meta.robots[row].alliance).toLowerCase() : "no track"}`;
       if (shootingAt(m, row, f)) s += `, ${fuelActionAt(m, row, f)}`;
-      if (fu) s += `<br>fuel so far ~${fu.est} (range ${fu.low}–${fu.high}, est.)`;
+      if (fu) s += `<br>fuel so far ${fu.est} (could be ${fu.low} to ${fu.high})`;
     }
     if (row === "fuel") {
-      s += `<br>score-bar fuel: red ${fmtN(o.red_fuel)}, blue ${fmtN(o.blue_fuel)}`;
-      if (this.selected) { const fu = fuelAt(m, this.selected, f); if (fu) s += `<br>${esc(teamText(m.meta, this.selected))}: ~${fu.est} (${fu.low}–${fu.high}, est.)`; }
+      s += `<br>fuel: red ${fmtN(o.red_fuel)}, blue ${fmtN(o.blue_fuel)}`;
+      if (this.selected) { const fu = fuelAt(m, this.selected, f); if (fu) s += `<br>${esc(teamText(m.meta, this.selected))}: ${fu.est}`; }
     }
     return s;
   }
@@ -625,49 +597,58 @@ export class Playback {
     $("tNow").textContent = fmtVideoTime(f / m.fps);
     const L = liveAt(m, f);
     $("liveStrip").innerHTML = liveStripHtml(L);
-    $("fuelDetail").innerHTML = fuelDetailHtml(L);
+    for (const a of ["red", "blue"]) { const el = $("robotCards").querySelector(`[data-fuel="${a}"]`); if (el) el.innerHTML = fuelSoFar(L, a); }
   }
 
+  // the live table: a row per robot with what it is doing at this frame and its fuel so far out of its total
   renderCards(rebuild = false) {
     const el = $("robotCards"), m = this.m;
     if (!m) return;
-    if (rebuild || !el.dataset.match || el.dataset.match !== m.id) {
+    if (rebuild || el.dataset.match !== m.id) {
       el.dataset.match = m.id;
-      el.innerHTML = SLOTS.map((s) => {
-        const sc = scoutRow(m.meta, s);
-        return `<div class="rcard" data-slot="${s}" tabindex="0" role="button" aria-label="Select ${esc(teamText(m.meta, s))}">
-          <div class="rc-head"><svg width="16" height="16" class="sw">${shapeSvg(s, 8, 8, 6)}</svg><b>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</b>
-          ${sc && sc.confidence ? `<span class="grade g${esc(sc.confidence)}" title="${esc(gradeTip(m.meta, "fuel-estimate confidence grade"))}">${esc(sc.confidence)}</span>` : ""}
-          <button type="button" class="eye" data-eye="${s}" title="Show / hide on video, map and timeline"></button></div>
-          ${m.meta.robots[s].team && nickname(teamLabel(m.meta, s), m.meta.event_key) ? `<div class="rc-nick" title="${esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}">${teamPageHref(teamLabel(m.meta, s)) ? `<a class="teamlink" href="${teamPageHref(teamLabel(m.meta, s))}">${esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}</a>` : esc(nickname(teamLabel(m.meta, s), m.meta.event_key))}</div>` : ""}
-          ${nameBarHtml(m.meta, s)}
-          ${seenBarHtml(m, s)}
-          <div class="rc-live"></div></div>`;
-      }).join("");
-      el.onclick = (e) => {
-        if (e.target.closest("a")) return; // team or TBA link: follow it, do not (de)select the robot
-        const eye = e.target.closest("[data-eye]");
-        if (eye) { e.stopPropagation(); this.toggleSlot(eye.dataset.eye); return; }
-        const c = e.target.closest(".rcard"); if (c) this.app.select(c.dataset.slot === this.selected ? null : c.dataset.slot);
-      };
-      el.onkeydown = (e) => { if (e.key === "Enter" && !e.target.closest("a, button")) { const c = e.target.closest(".rcard"); if (c) this.app.select(c.dataset.slot === this.selected ? null : c.dataset.slot); } };
+      el.innerHTML = liveTableHtml(m);
+      el.onclick = (e) => { const c = e.target.closest("[data-slot]"); if (c) this.app.select(c.dataset.slot === this.selected ? null : c.dataset.slot); };
+      const L = liveAt(m, Math.round(this.frame));
+      for (const a of ["red", "blue"]) el.querySelector(`[data-fuel="${a}"]`).innerHTML = fuelSoFar(L, a);
     }
-    const f = this.frame;
-    for (const c of el.querySelectorAll(".rcard")) {
-      const s = c.dataset.slot, t = trackAt(m, s, f), fu = fuelAt(m, s, f), sh = fuelActionAt(m, s, f);
-      c.classList.toggle("is-sel", this.selected === s);
+    for (const c of el.querySelectorAll("[data-slot]")) {
+      const s = c.dataset.slot, on = this.selected === s, L = liveRow(m, s, this.frame);
+      c.classList.toggle("on", on); c.setAttribute("aria-pressed", String(on));
       c.classList.toggle("off", !this.visible(s));
-      c.querySelector(".eye").textContent = this.visible(s) ? "hide" : "show";
-      const ns = t && t.notSeen ? notSeenAt(m, s, f) : null;   // not seen: no zone or speed, say for how long
-      const zone = ns ? "–" : t ? (STYLE.zone_short[t.zone] || t.zone) : "no track";
-      c.querySelector(".rc-live").innerHTML = `
-        <span>${esc(zone)}</span><span>${t && !ns && Number.isFinite(t.sp) ? fmtFtps(t.sp) : "–"}</span>
-        <span class="${ns ? "ns" : t && t.inView ? "vw" : t && t.coasted ? "est" : ""}"${t && t.inView ? ` title="${esc(VIEW_KEY)}"` : ""}>${ns ? notSeenText(ns) : seenWord(t)}</span>
-        <span class="${sh ? "shoot" + (m.falseSlots.has(s) ? " false" : "") : "dim"}">${sh || "not scoring"}</span>
-        ${m.hasNames ? nameLiveHtml(t ? nameAt(m, s, f) : null, s) : ""}
-        <span class="fuelv" title="running fuel estimate (counter time) with range">${fu ? `fuel ~${fu.est} <span class="dim">(${fu.low}–${fu.high})</span>` : "fuel –"}</span>`;
+      const now = c.querySelector(".now"); if (!now) continue;
+      now.textContent = L.now; now.className = `now ${L.kind}`;
+      c.querySelector(".sp").textContent = L.speed;
+      c.querySelector(".fu b").textContent = L.fuel;
+      c.querySelector(".bar i").style.width = `${(L.share * 100).toFixed(1)}%`;
     }
   }
+}
+
+// what the live table says about one robot at a frame: {now, kind (its class), speed, fuel (so far), share (of its total)}
+export function liveRow(m, s, f) {
+  const t = trackAt(m, s, f), fu = fuelAt(m, s, f), act = m.falseSlots.has(s) ? null : fuelActionAt(m, s, f), lost = !!(t && t.notSeen);
+  const total = (scoutRow(m.meta, s) || {}).total_fuel_est || 0;
+  return { now: act === "scoring" ? "Scoring" : act === "passing" ? "Passing" : !t ? "" : lost ? "Out of view" : zoneWord(t.zone, m.meta.robots[s].alliance),
+    kind: act || (lost ? "lost" : ""), speed: t && !lost && Number.isFinite(t.sp) ? fmtFtps(t.sp) : "",
+    fuel: fu ? String(fu.est) : "0", share: fu && total > 0 ? Math.min(1, fu.est / total) : 0 };
+}
+export function liveTableHtml(m) {
+  const meta = m.meta, total = (s) => (scoutRow(meta, s) || {}).total_fuel_est, top = Math.max(1, ...SLOTS.map((s) => (isAbsent(meta, s) || isDoubtful(meta, s) ? 0 : total(s) || 0)));
+  const row = (s) => { const n = total(s), no = isAbsent(meta, s) ? "Did not play this match" : isDoubtful(meta, s) ? "May not have played: numbers left out" : "";
+    return `<button type="button" class="r" data-slot="${s}" aria-pressed="false"><svg width="14" height="14" aria-hidden="true">${shapeSvg(s, 7, 7, 5.2)}</svg><b class="tm">${esc(teamShort(meta, s))}</b>${no ? `<span class="no">${no}</span>`
+      : `<span class="now"></span><span class="sp"></span><span class="bar" style="width:${Number.isFinite(n) ? Math.max(3, (n / top) * 100).toFixed(1) : 0}%"><i></i></span><span class="fu"><b>0</b>${Number.isFinite(n) ? `<small> of ${n}</small>` : ""}</span>`}</button>`; };
+  return ["red", "blue"].map((a) => `<section class="${a}"><h3>${a === "red" ? "Red" : "Blue"}<span data-fuel="${a}"></span></h3>${SLOTS.filter((s) => meta.robots[s].alliance === a).map(row).join("")}</section>`).join("");
+}
+
+// one robot's lane on the timeline (Playback and Auto): a band where a camera saw it, scoring in yellow, passing in light grey
+export const SCORING = "#ffd83a", PASSING = "#aebbd0";
+export function drawLane(g, m, s, X, y, hh, f0, f1) {
+  const bar = (runs, dy, h, least) => { for (const [a, b] of runs) { if (b <= f0 || a >= f1) continue; const x = Math.floor(X(Math.max(a, f0))); g.fillRect(x, y + dy, Math.max(least, Math.ceil(X(Math.min(b, f1))) - x), h); } };
+  g.fillStyle = "#343942";
+  for (const r of [m.detRuns[s], m.estRuns[s], m.viewRuns[s]]) bar(r || [], 0, hh, 0.5);
+  if (m.falseSlots.has(s)) return;   // its shots are false detections
+  g.fillStyle = SCORING; bar(m.shootRuns[s].filter((r) => !m.passRuns[s].includes(r)), 2, hh - 4, 2);
+  g.fillStyle = PASSING; bar(m.passRuns[s], 2, hh - 4, 2);
 }
 
 // a robot not seen (in a gap over a second, data.js notSeenAt): its faint marker and label on the 2D and Auto maps
@@ -675,28 +656,28 @@ export const NOT_SEEN_ALPHA = 0.4, NOT_SEEN_LABEL_ALPHA = 0.6;
 // seen only in one of the two alliance cameras under the field view (data.js stateAt "v"; matches tracked with them)
 export const VIEW_KEY = "Seen in alliance camera: the field camera does not see the robot here, but one of the two alliance cameras under it does, so its position is still measured. Drawn as seen, with a small camera mark.";   // marker and trail; label (kept readable)
 export const NOT_SEEN_KEY = `Not seen: the camera lost the robot here for more than ${NOT_SEEN_S} s. The software's guess of where it went is not drawn; a faint hollow marker stays where it was last seen, and its speed and zone show a dash.`;
-// the timeline's mark for "name unknown here" (top strip of a robot's lane)
-const UNKNOWN_MARK = "rgba(226,229,236,0.85)";
-// a robot card's live name state (matches with the name certainty)
-export function nameLiveHtml(nm, s) {
-  if (!nm) return `<span class="nm dim">name –</span>`;
-  return `<span class="nm nm-${nm}" title="How sure the name is at this moment (graded by software, not checked by a person)">${nm === "U" ? `name unknown, shown as ${s}` : `name ${NAME_STATE_TEXT[nm]}`}</span>`;
-}
-
-// The key to the name labels, a closed fold under the robot buttons (only on matches exported with the name
+// The key to the team labels on the field, a closed fold under the robot buttons (only on matches exported with the name
 // certainty). Sample labels drawn in CSS to look like the canvas ones (draw.js drawLabel).
 export function nameKeyHtml(m) {
   if (!m || !m.hasNames) return "";
-  const r = (s, t, k, extra = "") => `<span class="nk-lab nk-${k}${extra}" style="--c:${slotColor(s)}">${esc(t)}</span>`;
-  return `<details class="name-key"><summary>Name labels: how sure the software is</summary>
+  const r = (t, k, extra = "") => `<span class="nk-lab nk-${k}${extra}" style="--c:${slotColor("R1")}">${esc(t)}</span>`, t = teamShort(m.meta, "R1");
+  return `<details class="name-key"><summary>What the labels on the field mean</summary>
     <ul>
-      <li>${r("R1", teamShort(m.meta, "R1"), "C")}<span><b>Confirmed by evidence</b>: two or more bumper numbers read, a bumper read the visual match agrees with, or a strong visual match, on an unbroken stretch of track.</span></li>
-      <li>${r("R1", teamShort(m.meta, "R1"), "P")}<span><b>Probable</b> (outlined): one bumper read, a weak visual match, the last robot left once both partners are confirmed, or carried from the start.</span></li>
-      <li>${r("R1", "R1", "U")}<span><b>Unknown</b>: the number is not shown, only the slot. The track was joined across a gap or next to a partner with no evidence since, or the evidence points to another team. The light strip on a timeline lane marks these moments: tap it to go there.</span></li>
-      <li>${r("R1", teamShort(m.meta, "R1"), "C", " dash")}<span>A <b>dashed</b> label and a hollow marker: the position is estimated (not detected) at that moment.</span></li>
+      <li>${r(t, "C")}<span><b>Sure:</b> the software read the number on the bumper, or is certain from how the robot looks.</span></li>
+      <li>${r(t, "P")}<span><b>Probably:</b> the evidence is thinner.</span></li>
+      <li>${r("R1", "U")}<span><b>Not known</b> at this moment: the label shows red robot 1, not a team.</span></li>
+      <li>${r(t, "C", " dash")}<span><b>Dashed:</b> the camera does not see the robot just now, so its position is estimated.</span></li>
     </ul>
-    <p class="dim">Graded by the software (experiment 71), not checked by a person. On the 2D map, the video overlay and the 3D view. A state shorter than half a second is shown as the one around it, so labels do not flicker. The team's statistics still count the whole track under one name.</p>
+    <p class="dim">Judged by the software, not checked by a person.</p>
   </details>`;
+}
+
+// the key to the 2D map (also under the Auto map)
+export function mapKeyHtml(m) {
+  return `<span class="k"><svg width="18" height="18"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>position estimated</span>
+      <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/></svg>faint: out of view, shown where last seen</span>${m.hasViews ? `
+      <span class="k" title="${esc(VIEW_KEY)}">${VIEW_MARK_SVG}seen by an alliance camera</span>` : ""}
+      <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>scoring or passing</span>`;
 }
 
 export function shapeSvg(s, cx, cy, r, filled = true) {
@@ -777,13 +758,10 @@ export function liveStripHtml(L) {
   return `${al("red")}<div class="ss-mid"><span class="ss-clock" title="Match clock">${L.clock}</span><span class="ss-per${L.shift ? " has-shift" : ""}">${per}</span>${left}</div>${al("blue")}`;
 }
 
-// what the strip does not say: fuel counted so far out of the total
-export function fuelDetailHtml(L) {
-  const al = (a) => {
-    const v = L[a];
-    return `<div class="fd ${a}"><span class="fd-h">${a === "red" ? "Red" : "Blue"} fuel</span> <b>${v.fuel}</b><span class="dim">/${v.target}</span></div>`;
-  };
-  return al("red") + al("blue");
+// what the strip does not say: an alliance's fuel so far, out of the score bar's target when it shows one
+export function fuelSoFar(L, a) {
+  const v = L[a];
+  return v.fuel === "–" ? "" : `Fuel <b>${v.fuel}</b>${v.target === "–" ? "" : ` of ${v.target}`}`;
 }
 
 function fmtN(v) { return Number.isFinite(v) && v >= 0 ? String(v) : "–"; }

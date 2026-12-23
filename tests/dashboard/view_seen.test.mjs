@@ -4,7 +4,7 @@
 // Run: node --test tests/dashboard      (Node 22 or later; nothing to install)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decode, posFields, stateAt, trackAt, notSeenAt, notSeenText, seenShare, seenBarHtml, seenWord, coastDepth,
+import { decode, posFields, stateAt, trackAt, notSeenAt, notSeenText, seenShare, seenWord, coastDepth,
   coastRunLength, SLOTS, VIEW_TEXT } from "../../dashboard/js/data.js";
 
 // a match at 3 fps (the not-seen limit is round(1.0 * 3) = 3 frames); tracks start at frame 10
@@ -41,7 +41,6 @@ test("without pos_state everything is worked out from status exactly as before",
     assert.equal(seenWord(p), ST[f - 10] === "d" ? "detected" : "estimated");
   }
   assert.ok(Math.abs(seenShare(m, "R1") - 3 / 12) < 1e-9);
-  assert.doesNotMatch(seenBarHtml(m, "R1"), /alliance camera/);
   // a pos_state out of step with status (wrong length) is ignored
   const bad = decode(META, frames({ R1: ST }, { R1: { pos_state: "dd" } }));
   assert.equal(bad.tracks.R1.pos, null);
@@ -65,7 +64,6 @@ test("a v frame breaks an unseen run and counts as seen", () => {
   assert.deepEqual(m.estRuns.R1, [[12, 15]]);
   // seen: d d c c c v v (7 of 12) + d at the end
   assert.ok(Math.abs(seenShare(m, "R1") - 8 / 12) < 1e-9);
-  assert.match(seenBarHtml(m, "R1"), /alliance camera/);
 });
 
 test("the k-th v maps to pos_view[k] and pos_vbox[k]", () => {
