@@ -47,6 +47,8 @@ CSP = ("default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; 
        "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
 # the first word of every address that is a page of the app (js/route.js has the same list, and so must hosting/)
 APP_PAGES = {"events", "event", "match", "teams", "team", "training"}
+# pages at one address only: /data is the Data page, /data/... are the data files (EXACT_PAGES in js/route.js)
+EXACT_PAGES = {"data"}
 RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 
@@ -77,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if path in ("", "/"):
             return resolve(APP_DIR, "index.html")
-        if path.split("/")[1] in APP_PAGES:  # a page of the app: js/app.js reads the address
+        if path.split("/")[1] in APP_PAGES or path[1:] in EXACT_PAGES:  # a page of the app: js/app.js reads the address
             return resolve(APP_DIR, "app.html")
         if path.startswith("/data/"):
             return resolve(DATA_DIR, path[len("/data/"):])

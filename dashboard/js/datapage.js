@@ -1,0 +1,235 @@
+// The Data page (/data[?match=<id>]): the site's files, for anyone to use. Spreadsheets of the season or one event (made here, in the
+// browser, from season.json and season_matches.json, so they are never older than the site), one match in full (its positions as
+// a spreadsheet, and the two JSON files behind its pages), and a short script for a whole event. The files are in metres; the
+// spreadsheets are in feet, like the pages. Passes are not in the spreadsheets on purpose (data.js PASS_NOTE).
+import { esc, loadJSON, toFt, SLOTS } from "./data.js";
+import { TBA, nickname } from "./tba.js";
+import { loadSeason, loadFigures, fin, int, plural } from "./home.js";
+import { eventLine, groupLines } from "./eventnames.js";
+import { eventInfo, eventRows } from "./pages.js";
+
+const $ = (id) => document.getElementById(id);
+export const REPO = "https://github.com/jonathannorris/frc-vision-scout";
+const allianceOf = (slot) => (slot[0] === "R" ? "red" : "blue");
+const n = (v, dp = 0) => (fin(v) ? +(+v).toFixed(dp) : "");
+const ft = (v, dp = 1) => n(toFt(v), dp);
+
+// ------------------------------------------------------------------ the spreadsheets: [column, what it is, value of a row]
+export const ROBOT_COLUMNS = [
+  ["event", "Event, by its Blue Alliance key", (r) => r.ek],
+  ["match", "Match", (r) => r.label],
+  ["team", "Team number", (r) => r.team],
+  ["alliance", "red or blue", (r) => allianceOf(r.slot)],
+  ["fuel", "Fuel it scored, estimated", (r) => n(r.f.fuel)],
+  ["fuel_low", "Low end of that estimate", (r) => n(r.f.fuel_lo)],
+  ["fuel_high", "High end of that estimate", (r) => n(r.f.fuel_hi)],
+  ["fuel_auto", "Of the fuel, how much in autonomous", (r) => n(r.f.auto)],
+  ["fuel_grade", "How narrow the range is: A is the narrowest, D the widest", (r) => r.f.grade || ""],
+  ["attempts", "Scoring attempts, in or not. Empty where they are not counted yet, or where too few were seen", (r) => (r.f.att_few ? "" : n(r.f.att))],
+  ["attempts_low", "Low end of the attempts", (r) => (r.f.att_few ? "" : n(r.f.att_lo))],
+  ["attempts_high", "High end of the attempts", (r) => (r.f.att_few ? "" : n(r.f.att_hi))],
+  ["distance_ft", "Distance driven, in feet", (r) => ft(r.f.dist_m, 0)],
+  ["defence_s", "Seconds of close defence", (r) => n(r.f.def_s, 1)],
+  ["alliance_fuel", "Its alliance's fuel, read from the score bar", (r) => n(r.bar)],
+  ["alliance_score", "Its alliance's official score", (r) => n(r.score)],
+  ["opponent_score", "The other alliance's official score", (r) => n(r.against)],
+  ["match_key", "Match, by its Blue Alliance key; this site's files have the same name", (r) => r.id],
+  ["slot", "The robot's place in the match files: R1 to R3, B1 to B3 (not the driver station)", (r) => r.slot],
+];
+const share = (...v) => (v.every(fin) ? n(v.reduce((a, b) => a + +b, 0), 3) : "");
+export const TEAM_COLUMNS = [
+  ["team", "Team number", (r) => r.team],
+  ["name", "Team name", (r) => r.name],
+  ["matches", "Matches tracked. Everything after this is an average per match", (r) => r.s.n],
+  ["fuel", "Fuel it scored, estimated", (r) => n(r.s.fuel, 1)],
+  ["fuel_low", "Low end of that estimate", (r) => n(r.s.fuel_lo, 1)],
+  ["fuel_high", "High end of that estimate", (r) => n(r.s.fuel_hi, 1)],
+  ["fuel_auto", "Of the fuel, how much in autonomous", (r) => n(r.s.auto, 1)],
+  ["attempts", "Scoring attempts, in or not", (r) => n(r.s.att, 1)],
+  ["attempts_matches", "How many matches the attempts were counted in", (r) => n(r.s.att_n)],
+  ["distance_ft", "Distance driven, in feet", (r) => ft(r.s.dist_m, 0)],
+  ["top_speed_ft_s", "Speed it stayed under for 95% of a typical match, in feet per second", (r) => ft(r.s.spd_p95)],
+  ["defence_s", "Seconds of close defence", (r) => n(r.s.def_s, 1)],
+  ["own_zone", "Share of the match in its own zone, 0 to 1", (r) => share(r.s.z_own)],
+  ["middle", "Share in the middle, bumps and trenches included", (r) => share(r.s.z_mid, r.s.z_bump)],
+  ["opponents_zone", "Share in the opponents' zone", (r) => share(r.s.z_opp)],
+  ["seen", "Share of the match a camera saw it; the rest is estimated", (r) => share(r.s.det)],
+];
+export const POSITION_COLUMNS = [
+  ["frame", "Video frame"],
+  ["time_s", "Seconds since the match started"],
+  ["period", "auto, transition or teleop"],
+  ["team", "Team number"],
+  ["alliance", "red or blue"],
+  ["slot", "The robot's place in the match files"],
+  ["x_ft", "Feet from the blue wall, toward the red wall (0 to 54.3)"],
+  ["y_ft", "Feet across the field, toward the main camera (0 to 26.5)"],
+  ["speed_ft_s", "Speed, in feet per second"],
+  ["heading_deg", "Where its front points: 0 is toward the red wall, 90 toward the main camera. Empty where unknown, and in older matches"],
+  ["seen", "yes: a camera saw it in this frame; no: the position is estimated"],
+];
+const cell = (v) => (/[",\r\n]/.test(v) ? `"${String(v).replaceAll('"', '""')}"` : String(v ?? ""));
+export const toCsv = (names, rows) => `${[names, ...rows].map((r) => r.map(cell).join(",")).join("\r\n")}\r\n`;
+const table = (cols, rows) => [cols.map((c) => c[0]), rows.map((r) => cols.map((c) => c[2](r)))];
+
+// a row per robot per match, in the order of the match list; robots that did not play are left out. ek: one event, or "" for all
+export function robotRows(index, figs, ek = "", events = TBA.events) {
+  const official = new Map(Object.values(events).flatMap((e) => ((e && e.matches) || []).map((o) => [o.key, o]))), out = [];
+  for (const m of index.matches) {
+    if (ek && m.event_key !== ek) continue;
+    const x = figs.matches[m.id], o = official.get(m.tba_match_key);
+    if (!x) continue;
+    for (const slot of SLOTS) {
+      const f = figs.get(m.id, slot), a = allianceOf(slot), b = a === "red" ? "blue" : "red";
+      if (!f || (x.dnp || []).includes(slot)) continue;
+      out.push({ ek: m.event_key || "", label: m.tba_label || m.id, id: m.id, slot, team: (m.teams || {})[slot] || "", f, bar: (x.bar || [])[a === "red" ? 0 : 1], score: o ? o[a].score : null, against: o ? o[b].score : null });
+    }
+  }
+  return out;
+}
+export function teamRows(season, ek = "", name = nickname) {
+  return Object.entries(season.teams).map(([team, t]) => ({ team, name: name(team) || "", s: ek ? (t.events || {})[ek] : t.season })).filter((r) => r.s && r.s.n).sort((a, b) => a.team - b.team);
+}
+// a row per robot per video frame of one match, from its two files
+export function positionRows(meta, fr) {
+  const start = (meta.events || {}).match_start ?? fr.tracks_f0, fps = meta.fps, h = fr.headings, out = [], phase = (fr.overlay || {}).phase || [];
+  const team = (s) => ((meta.robots || {})[s] || {}).team || "";
+  let p = -1;
+  for (let f = fr.tracks_f0; f < fr.tracks_f1; f++) {
+    while (p + 1 < phase.length && phase[p + 1][0] <= f) p++;
+    const i = f - fr.tracks_f0;
+    for (const s of SLOTS) {
+      const t = fr.tracks[s], st = t && ((t.pos_state || t.status || "")[i]);
+      if (!t || !fin(t.x[i]) || !fin(t.y[i])) continue;
+      const deg = h && h.robots && h.robots[s] && f >= h.f0 ? h.robots[s].deg[Math.floor((f - h.f0) / h.step)] : null;
+      out.push([f, n((f - start) / fps, 3), (p >= 0 && phase[p][1]) || "", team(s), allianceOf(s), s, ft(t.x[i], 2), ft(t.y[i], 2), ft(t.sp[i], 1), deg ?? "", st === "d" || st === "v" ? "yes" : "no"]);
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ the page
+// Cloudflare turns away Python's own name for itself, so the script gives another
+export const script = (ek, site = "https://frcscout.app") => `import json, pathlib, urllib.parse, urllib.request
+
+EVENT = "${ek}"
+
+def get(path):
+    url = "${site}/data/" + path
+    ask = urllib.request.Request(url, headers={"User-Agent": "my-scouting-script"})
+    return urllib.request.urlopen(ask).read()
+
+for match in json.loads(get("index.json"))["matches"]:
+    if match["event_key"] != EVENT:
+        continue
+    version = urllib.parse.quote(match["exported_at"])
+    for name in ("meta.json", "frames.json"):
+        file = pathlib.Path(EVENT, match["id"], name)
+        if not file.exists():
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(get(f"{match['id']}/{name}?v={version}"))
+    print(match["id"])
+`;
+function save(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })), a = document.createElement("a");
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+const columns = (title, cols) => `<details class="dt-cols"><summary>${title}</summary><dl>${cols.map(([k, what]) => `<div><dt>${k}</dt><dd>${esc(what)}</dd></div>`).join("")}</dl></details>`;
+const get = (kind) => `<span>Download </span>${kind}`;
+const item = (title, text, btn) => `<li><div><h3>${title}</h3><p>${text}</p></div>${btn}</li>`;
+
+export class DataView {
+  constructor(app) { this.app = app; }
+
+  async show() {
+    const el = $("view-data"), index = this.app.index, [season, figs] = await Promise.all([loadSeason(index), loadFigures(index)]);
+    if (!figs) throw new Error("season_matches.json did not load");
+    Object.assign(this, { season, figs });
+    const has = new Set(index.matches.map((m) => m.event_key).filter(Boolean)), groups = groupLines([...has].map((ek) => eventLine(ek, eventInfo(ek))), "district");
+    const asked = index.matches.find((m) => m.id === new URLSearchParams(location.search).get("match"));
+    const options = groups.map(([name, lines]) => `<optgroup label="${esc(name)}">${lines.map((l) => `<option value="${esc(l.key)}">${esc(l.name)}</option>`).join("")}</optgroup>`).join("");
+    el.innerHTML = `<div class="dt">
+      <h1>Data</h1>
+      <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(index.matches.length)} matches, ${plural(Object.keys(season.teams).length, "team")} and ${plural(has.size, "event")} so far.</p>
+
+      <h2>Spreadsheets</h2>
+      <label class="dt-pick"><span>Event</span><select id="dtEvent"><option value="">All events</option>${options}</select></label>
+      <ul class="dt-list" id="dtSheets"></ul>
+      <div class="dt-peek" id="dtPeek" tabindex="0" role="region" aria-label="First rows of the robots spreadsheet"></div>
+      ${columns("What the columns are: every robot in every match", ROBOT_COLUMNS)}
+      ${columns("What the columns are: team averages", TEAM_COLUMNS)}
+
+      <h2>One match, frame by frame</h2>
+      <div class="dt-picks"><label class="dt-pick"><span>Event</span><select id="dtEvent2">${options}</select></label><label class="dt-pick"><span>Match</span><select id="dtMatch"></select></label></div>
+      <ul class="dt-list" id="dtFiles"></ul>
+      <p class="dt-err" id="dtErr" role="status"></p>
+      ${columns("What the columns are: positions", POSITION_COLUMNS)}
+      <details class="dt-cols"><summary>What is in the JSON files</summary><dl>
+        <div><dt>meta.json</dt><dd>The match on one page: teams (<code>robots</code>), when each part starts (<code>events</code>), the official result (<code>tba</code>) and the totals per robot and per period (<code>tables</code>).</dd></div>
+        <div><dt>frames.json</dt><dd>What changes during the match. <code>tracks</code>: each robot's position on the field (<code>x</code>, <code>y</code>), its box in the video (<code>b0</code> to <code>b3</code>) and its speed (<code>sp</code>), one value per video frame from <code>tracks_f0</code> on. <code>overlay</code>: the score bar. <code>fuel</code>: each robot's fuel so far.</dd></div>
+        <div><dt>Units</dt><dd>Metres and metres per second. The spreadsheets are in feet.</dd></div>
+        <div><dt>field.json</dt><dd>The field's size, zones and structures, in the same metres. <a href="/data/field.json" download>Download</a></dd></div>
+      </dl></details>
+
+      <h2>A whole event</h2>
+      <p>This Python script saves both files of every match of <b id="dtEvName"></b>, chosen above. It needs nothing installed but Python. Run it again and it only fetches what is missing. Please take the events you need, not the whole season at once.</p>
+      <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div>
+
+      <h2>Before you use it</h2>
+      <ul class="dt-notes">
+        <li>Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.</li>
+        <li>Some team numbers are wrong. Most were read by software, not by a person.</li>
+        <li>The numbers change: matches are being processed again with better software, event by event.</li>
+        <li>Passes are left out of the spreadsheets. They are undercounted for now.</li>
+        <li>Official scores and team names come from <a href="https://www.thebluealliance.com/" target="_blank" rel="noopener">The Blue Alliance</a>.</li>
+      </ul>
+
+      <h2>The code</h2>
+      <p>The software that makes this data, and this site, are open source too: <a href="${REPO}" target="_blank" rel="noopener">frc-vision-scout on GitHub</a>.</p>
+    </div>`;
+    $("dtEvent").onchange = () => { if ($("dtEvent").value) { $("dtEvent2").value = $("dtEvent").value; this.matches(); } this.sheets(); };
+    $("dtEvent2").onchange = () => this.matches();
+    $("dtMatch").onchange = () => this.files();
+    $("dtCopy").onclick = async () => { let ok = true; try { await navigator.clipboard.writeText($("dtScript").textContent); } catch { ok = false; } $("dtCopy").textContent = ok ? "Copied" : "Select it by hand"; setTimeout(() => { if ($("dtCopy")) $("dtCopy").textContent = "Copy"; }, 2000); };
+    if (asked) $("dtEvent2").value = asked.event_key;
+    this.sheets(); this.matches(asked && asked.id);
+    if (asked) $("dtEvent2").closest(".dt-picks").previousElementSibling.scrollIntoView();
+  }
+
+  sheets() {
+    const ek = $("dtEvent").value, tag = ek || "2026-season", robots = robotRows(this.app.index, this.figs, ek), teams = teamRows(this.season, ek);
+    $("dtSheets").innerHTML = item("Every robot in every match", `${int(robots.length)} rows: fuel with its range, scoring attempts, distance, defence and the score.`, `<button type="button" class="dt-get main" id="dtRobots" aria-label="Download every robot in every match, CSV">${get("CSV")}</button>`)
+      + item("Team averages", `${plural(teams.length, "team")}: the same numbers per match, and where on the field each team spends its time.`, `<button type="button" class="dt-get" id="dtTeams" aria-label="Download team averages, CSV">${get("CSV")}</button>`);
+    $("dtRobots").onclick = () => save(`frc-vision-scout-robots-${tag}.csv`, toCsv(...table(ROBOT_COLUMNS, robots)));
+    $("dtTeams").onclick = () => save(`frc-vision-scout-teams-${tag}.csv`, toCsv(...table(TEAM_COLUMNS, teams)));
+    const [head, rows] = table(ROBOT_COLUMNS, robots.slice(0, 6));
+    $("dtPeek").innerHTML = `<table><thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((v) => `<td${typeof v === "number" ? ` class="n"` : ""}>${esc(String(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  }
+
+  matches(id) {
+    const ek = $("dtEvent2").value, rows = eventRows(this.app, ek).filter((r) => r.t);
+    $("dtMatch").innerHTML = rows.map((r) => `<option value="${esc(r.t.id)}">${esc(r.label)}</option>`).join("");
+    if (id) $("dtMatch").value = id;
+    $("dtEvName").textContent = $("dtEvent2").selectedOptions[0].textContent;
+    $("dtScript").textContent = script(ek);
+    this.files();
+  }
+
+  files() {
+    const id = $("dtMatch").value, m = this.app.matchById.get(id), url = (f) => `/data/${encodeURIComponent(id)}/${f}?v=${encodeURIComponent(m.exported_at)}`;
+    const json = (f) => `<a class="dt-get" href="${esc(url(f))}" download="${esc(id)}-${f}" aria-label="Download ${f}">${get("JSON")}</a>`;
+    $("dtErr").textContent = "";
+    $("dtFiles").innerHTML = item("Positions", "Where each robot was in every video frame, with its speed: about 30,000 rows.", `<button type="button" class="dt-get" id="dtPos" aria-label="Download positions, CSV">${get("CSV")}</button>`)
+      + item("Match file", "Teams, times, official result, and totals per robot and period: about 0.2 MB.", json("meta.json"))
+      + item("Frame file", "Everything that changes during the match: about 2 MB.", json("frames.json"))
+      + `<li class="dt-see"><a href="/match/${encodeURIComponent(id)}">See this match on the site</a></li>`;
+    const b = $("dtPos");
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = "Loading…"; $("dtErr").textContent = "";
+      try { const [meta, fr] = await Promise.all([loadJSON(`/data/${encodeURIComponent(id)}/meta.json`, m.exported_at), loadJSON(`/data/${encodeURIComponent(id)}/frames.json`, m.exported_at)]); save(`${id}-positions.csv`, toCsv(POSITION_COLUMNS.map((c) => c[0]), positionRows(meta, fr))); }
+      catch (e) { console.error(e); if ($("dtErr")) $("dtErr").textContent = "The match did not load. Check your connection and try again."; }
+      b.disabled = false; b.innerHTML = get("CSV");
+    };
+  }
+}

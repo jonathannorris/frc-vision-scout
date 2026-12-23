@@ -13,6 +13,7 @@
   <nav class="tabs" aria-label="Site">
     <a href="/events" data-nav="events">Events</a>
     <a href="/teams" data-nav="teams">Teams</a>
+    <a href="/data" data-nav="data" class="wide">Data</a>
   </nav>
   <div class="search" role="search">
     <input type="search" id="q" placeholder="Team or event" aria-label="Search for a team number or name, or an event" autocomplete="off" spellcheck="false" aria-expanded="false" aria-controls="qList">
@@ -39,6 +40,9 @@
 
   <!-- ===================================================== Training data: robot photos /training[/<event>] (js/training.js; footer link only) -->
   <section id="view-training" class="view hidden"></section>
+
+  <!-- ===================================================== Data /data (js/datapage.js) -->
+  <section id="view-data" class="view hidden"></section>
 
   <!-- ===================================================== team page header: name, links, tabs (js/teampage.js teamHeader) -->
   <div id="teamHead" class="hidden"></div>
@@ -187,6 +191,10 @@
 </main>
 
 <footer class="site-foot">
+  <a href="/data">Download the data</a>
+  <span aria-hidden="true">·</span>
+  <a href="https://github.com/jonathannorris/frc-vision-scout" target="_blank" rel="noopener">Code on GitHub</a>
+  <span class="foot-sep" aria-hidden="true">|</span>
   <span>How this is built:</span>
   <a href="https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW" target="_blank" rel="noopener">pipeline architecture</a>
   <span aria-hidden="true">·</span>

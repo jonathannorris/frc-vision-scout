@@ -55,6 +55,7 @@ h2 { font-size: 26px; line-height: 1.12; text-wrap: balance; }
 .brand img { display: block; }
 .bar-nav { display: flex; align-items: center; gap: 8px; }
 .bar-nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 8px; text-decoration: none; background: #2b3038; color: #fff; font-size: 15px; font-weight: 700; white-space: nowrap; }
+@media (max-width: 599px) { .bar-nav .wide { display: none; } }
 .bar-nav a:hover { background: #3a414c; }
 @media (max-width: 359px) { .bar .brand { font-size: 17px; gap: 6px; } .bar-nav { gap: 4px; } .bar-nav a { padding: 0 8px; font-size: 14px; } }
 

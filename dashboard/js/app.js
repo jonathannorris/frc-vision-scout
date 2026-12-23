@@ -19,6 +19,7 @@ import { EventsView } from "./events.js";
 import { go, startRouting, fromHash, partsOf } from "./route.js";
 import { EventView, Search, matchHeader, matchHeaderBonus } from "./pages.js";
 import { TeamListView } from "./teamlist.js";
+import { DataView } from "./datapage.js";
 import { TeamView, teamHeader, tabOf } from "./teampage.js";
 import { loadTba, nickSpan, officialResult, periodComparison } from "./tba.js";
 import { TrainingView } from "./training.js";
@@ -27,9 +28,9 @@ import { FieldView } from "./field3d.js";
 const $ = (id) => document.getElementById(id);
 // view -> the section that shows it; the header shown above it; the top-bar tab that is lit
 // (training = "Training data: robot photos", /training[/<event>], linked only from the footer; no top-bar tab)
-const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", training: "training" };
+const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", training: "training", data: "data" };
 const HEAD = { play: "matchHead", robots: "matchHead", auto: "matchHead", team: "teamHead" };
-const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams" };
+const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams", data: "data" };
 
 class App {
   constructor() {
@@ -65,6 +66,7 @@ class App {
     this.teamList = new TeamListView(this);
     this.search = new Search(this);
     this.training = new TrainingView(this);
+    this.dataView = new DataView(this);
     installTapTips();
     document.addEventListener("keydown", (e) => this.onKey(e));
     startRouting(() => this.route());
@@ -107,6 +109,7 @@ class App {
         const frame = /^\d{1,6}$/.test(at || "") ? +at : null;
         await this.page(tab, arg, () => this.showMatchPage(arg, tab, frame));
       } else if (page === "training") await this.page("training", arg || "", () => this.showTraining(arg));
+      else if (page === "data") await this.page("data", "", () => this.showData());
       else { go("/events", { replace: true }); return; } // app.html by its own name
     } catch (e) {
       if (turn !== this.turn) return;
@@ -138,6 +141,7 @@ class App {
   async showEventsHome() { this.setView("events"); document.title = "Events · FRC Vision Scout"; await this.eventsView.show(); }
   async showEvent(ek, tab) { this.setView("event"); await this.eventView.show(ek, tab); document.title = `${$("view-event").querySelector("h1")?.textContent || ek} · FRC Vision Scout`; }
   async showTeamList() { this.setView("teamlist"); document.title = "Teams · FRC Vision Scout"; await this.teamList.show(); }
+  async showData() { this.setView("data"); document.title = "Data · FRC Vision Scout"; await this.dataView.show(); }
   async showTraining(ek) { this.setView("training"); document.title = "Training data: robot photos · FRC Vision Scout"; await this.training.show(ek); }
 
   async showTeamPage(team, tab) {
@@ -181,7 +185,7 @@ class App {
       this.pb.layout();
       if (frame !== null) this.pb.seekFrame(frame);
     }
-    $("playOfficial").innerHTML = officialResult(m.meta);
+    $("playOfficial").innerHTML = `${officialResult(m.meta)}<p class="play-data"><a href="/data?match=${encodeURIComponent(m.id)}">Download this match's data</a></p>`;
     this.renderDetail();
     this.field3d.showMatch(m); // mounts the 3D view (or keeps it) unless the visitor chose 2D
   }

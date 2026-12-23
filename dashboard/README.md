@@ -76,6 +76,7 @@ event files already loaded, no extra request), and `?` (help).
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
 | `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/` |
 | `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `season.json`, `season_matches.json`; Autos also the `meta.json` of the matches it shows |
+| `/data[?match=<id>]` | Data: everything the site measured, to download. The link is in the top bar (wide screens), in every footer, on the homepage and under a match | `season.json`, `season_matches.json`; one match's files on demand |
 | `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Settings / training"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
 
 Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
@@ -353,6 +354,14 @@ yellow with its place), and the top teams with bars. The wall lists every team b
 fold is opened. Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
 `team_avatars.py` puts them into one picture (`img/teams/avatars.png`, `avatars.json`; both or neither), run by hand when
 events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixel robot drawn from their number (`robotIcon`).
+
+**Data** (`/data`, `js/datapage.js`; 23 Dec 2026): spreadsheets (CSV) of every robot in every match and of the team averages, for the
+season or one event; one match's positions as a CSV and its `meta.json` and `frames.json`; and a short Python script that saves a
+whole event. The spreadsheets are made in the browser from the files the pages already use, so nothing new is stored or published.
+Files are in metres, spreadsheets in feet. Passes are left out (`PASS_NOTE` in `js/data.js`). `/data` is the page and `/data/...` are
+the data files, so it is in `EXACT_PAGES` (`server.py`, `js/route.js`) and not in `APP_PAGES`. The script names itself, because
+Cloudflare refuses Python's default name. A whole event is about 120 requests; the page asks people not to take the season at once,
+because on Cloudflare's free plan the site's data stops after 100,000 requests in a day (`hosting/README.md`).
 
 **Events, event totals and rankings** (`/events`, `/event/<event>/scouting`, `/event/<event>/rankings`, `/teams`;
 `js/home.js`, pages in `js/pages.js`)
@@ -784,6 +793,7 @@ dashboard/js/seasonnumbers.js         the season in numbers: pictures on the lan
 dashboard/js/eventnames.js            event names, districts and weeks (Events page and the landing page's event search)
 dashboard/js/home.js                  season.json / season_matches.json loading, team ranking table
 dashboard/js/pages.js                 event page, match header, top-bar search
+dashboard/js/datapage.js              Data page: spreadsheets, one match's files, the script for an event
 dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall of icons
 dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams page, team page, both searches
 dashboard/screenshots.mjs             takes the pictures of the main README; screenshots_pack.py makes the files

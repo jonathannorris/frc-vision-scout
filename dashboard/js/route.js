@@ -5,7 +5,9 @@
 
 // the first word of every address that is a page of the app; the same list is in server.py (APP_PAGES) and hosting/
 export const PAGES = ["events", "event", "match", "teams", "team", "training"];
-export const isAppPath = (path) => PAGES.includes(path.split("/")[1]);
+// pages at one address only, with nothing under it: /data is the Data page, /data/... are the data files (EXACT_PAGES in server.py)
+export const EXACT_PAGES = ["data"];
+export const isAppPath = (path) => PAGES.includes(path.split("/")[1]) || EXACT_PAGES.includes(path.slice(1));
 
 // "/match/x/play" -> ["match", "x", "play"]; an escape that is not valid stays as it is
 export const partsOf = (path) => path.split("/").filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
@@ -26,7 +28,7 @@ export function fromHash(hash) {
 
 let onRoute = () => {};
 export function go(path, { replace = false } = {}) {
-  if (path !== location.pathname || location.hash) history[replace ? "replaceState" : "pushState"](null, "", path);
+  if (path !== location.pathname + location.search || location.hash) history[replace ? "replaceState" : "pushState"](null, "", path);
   return onRoute();
 }
 
@@ -40,6 +42,6 @@ export function startRouting(show) {
     if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
     if (a.origin !== location.origin || !isAppPath(a.pathname)) return;
     e.preventDefault();
-    go(a.pathname);
+    go(a.pathname + a.search);
   });
 }
