@@ -430,8 +430,8 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 
 **Robots** (`/match/<match>/robots`, `js/stats.js`; rebuilt 22 Dec 2026): the six robots side by side (fuel, fuel in auto,
 passes, defence, distance; the highest in each column in yellow), then the picked one, at first the one with the most
-fuel: a sentence with its numbers, where it was (time spent, or its path), its time by zone, and its fuel shift by
-shift with the range of each estimate. Passes and defence come from `season_matches.json`, the rest from `meta.json`.
+fuel: a sentence with its numbers, its fuel shift by shift with the range of each estimate, where it was (its path, or
+the time spent), and its time by zone. Passes and defence come from `season_matches.json`, the rest from `meta.json`.
 The full tables, and our fuel count beside the official one, are in the "All numbers" fold. Shifts have the game
 manual's names here: the broadcast's shift 1 of 6 is the transition, 2 to 5 are shifts 1 to 4, 6 is the end game.
 

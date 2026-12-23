@@ -33,7 +33,7 @@ const NAV = { events: "events", event: "events", play: "events", robots: "events
 class App {
   constructor() {
     this.view = null; this.matchId = null; this.team = null; this.selected = null;
-    this.match = null; this.index = null; this.field = null; this.mapMode = "heat"; this.pageKey = null;
+    this.match = null; this.index = null; this.field = null; this.mapMode = "path"; this.pageKey = null;
   }
 
   async init() {
