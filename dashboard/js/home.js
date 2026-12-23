@@ -65,10 +65,10 @@ export function official(team, ek) {
 const COLS = [
   { id: "team", label: "Team", get: (r) => +r.team, grp: "team" },
   { id: "n", label: "Matches", title: "matches tracked for this team (in this scope); per-match averages from fewer than the minimum are marked and listed last", get: (r) => r.s.n, grp: "team" },
-  { id: "fuel", label: "Fuel / match", title: "estimated balls scored per match (mean of the pipeline's per-robot estimate); range = mean of the per-match low and high", get: (r) => r.s.fuel, grp: "trk", est: true },
+  { id: "fuel", label: "Fuel / match", title: "estimated fuel scored per match (mean of the pipeline's per-robot estimate); range = mean of the per-match low and high", get: (r) => r.s.fuel, grp: "trk", est: true },
   { id: "auto", label: "Auto", title: "estimated auto fuel per match", get: (r) => r.s.auto, grp: "trk" },
   { id: "tele", label: "Teleop", title: "estimated teleop fuel per match", get: (r) => r.s.tele, grp: "trk" },
-  { id: "hub", label: "Attempts seen", title: "balls sent at its own hub, per match, as far as the software saw them; not all of them went in", get: (r) => r.s.hub, grp: "trk" },
+  { id: "hub", label: "Attempts seen", title: "fuel sent at its own hub, per match, as far as the software saw it; not all of it went in", get: (r) => r.s.hub, grp: "trk" },
   // passes and dead time: per robot-match analyses joined by the season build (season.json pass_own / dead_s; null = not
   // analysed). The older shot-detector count "pass" (launches classed as passes, any direction) stays in season.json.
   { id: "pown", label: "Passes", noSort: true, title: "passes per match: fuel the robot sent toward its own alliance zone from the neutral zone or the opponents' side (not aimed at a hub; it need not be seen landing). Counts what the software saw: the software does not see every pass. On a number: how many were seen landing inside its own zone", get: (r) => r.s.pass_own, grp: "trk" },
@@ -90,7 +90,7 @@ const COLS = [
   // one event = the team's EPA at the end of that event; all events = its season EPA (after its last match of the year)
   { id: "sepa", label: "EPA", title: "Statbotics total EPA: points per match the team adds to its alliance's official score (includes tower / climb points, which have no column here). One event: EPA at the end of that event; all events: the team's season EPA after its last match of the year", get: (r) => sbv(r, "epa"), grp: "sb" },
   { id: "srank", label: "EPA rank", title: "rank by Statbotics total EPA. One event: among the event's teams in Statbotics (1 = highest); all events: world rank of the season EPA (tooltip on the number: Ontario district rank)", get: (r) => sbv(r, r.ek ? "rank" : "rank_w"), grp: "sb", asc: true },
-  { id: "sfuel", label: "Fuel EPA", title: "Statbotics EPA of fuel points only (auto + teleop; 1 point per ball in an active hub), comparable with Fuel / match and Fuel OPR", get: (r) => sbv(r, "fuel"), grp: "sb" },
+  { id: "sfuel", label: "Fuel EPA", title: "Statbotics EPA of fuel points only (auto + teleop; 1 point per fuel in an active hub), comparable with Fuel / match and Fuel OPR", get: (r) => sbv(r, "fuel"), grp: "sb" },
   { id: "sauto", label: "Auto fuel", title: "Statbotics EPA of auto fuel points (no tower points)", get: (r) => sbv(r, "auto"), grp: "sb" },
   { id: "stele", label: "Teleop fuel", title: "Statbotics EPA of teleop fuel points: transition, the four shifts and the endgame period (no tower points)", get: (r) => sbv(r, "tele"), grp: "sb" },
 ];

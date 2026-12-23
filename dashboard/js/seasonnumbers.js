@@ -112,8 +112,8 @@ export function seasonPictures(el, s) {
   const driven = t.distance_m / MILE_M, trip = journey(driven), pct = Math.min(100, trip.share * 100);
   const play = s.matches * MATCH_S, shoot = t.shooting_s, blocks = Math.max(1, Math.ceil(Math.max(play, shoot) / 86400));
   const strip = (seconds, cls) => `<div class="sn-days ${cls}" aria-hidden="true">${Array.from({ length: blocks }, (_, i) => `<i><b style="width:${(Math.max(0, Math.min(1, seconds / 86400 - i)) * 100).toFixed(1)}%"></b></i>`).join("")}</div>`;
-  el.innerHTML = `<div class="sn-fuel"><p><b>${int(fuel)}</b> fuel scored<span>One ball here is ${int(unit)}</span></p>
-      <canvas role="img" aria-label="A pile of ${int(balls)} yellow balls, one for every ${int(unit)} fuel scored"></canvas></div>
+  el.innerHTML = `<div class="sn-fuel"><p><b>${int(fuel)}</b> fuel scored<span>One dot here is ${int(unit)}</span></p>
+      <canvas role="img" aria-label="A pile of ${int(balls)} yellow dots, one for every ${int(unit)} fuel scored"></canvas></div>
     <div class="sn-two">
       <div class="sn-trip"><p><b>${int(driven)}</b> miles driven, all robots together</p>
         <div class="sn-road" aria-hidden="true"><span class="sn-done" style="--to:${pct.toFixed(1)}%"></span>${trip.passed.map((c) => `<i style="left:${((c.miles / trip.miles) * 100).toFixed(1)}%"></i>`).join("")}<span class="sn-bot" style="--to:${pct.toFixed(1)}%"></span></div>

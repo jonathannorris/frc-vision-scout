@@ -1,4 +1,5 @@
-// The words a visitor reads: robots score and pass; they do not shoot, fire or launch (the owner's rule, 22 Dec 2026). Names in the
+// The words a visitor reads: robots score and pass; they do not shoot, fire or launch, and what they score is fuel, not balls (the
+// owner's rules, 22 Dec 2026). Names in the
 // code and in the data keep their old words. The 3D replay
 // (js/replay3d/) has its own test at the end.
 import test from "node:test";
@@ -33,4 +34,17 @@ test("3D replay: no shooting words in the texts it shows", () => {
   const shown = said.filter((t) => /[A-Za-z]\S* \S|^[A-Z ]{4,}$/.test(t) && !/[;=]|&&/.test(t));
   assert.ok(shown.some((t) => t.includes("Scoring attempts and passes")), "the texts were found");
   assert.deepEqual(shown.filter((t) => BAD.test(t)).map((t) => t.trim().slice(0, 120)), []);
+});
+
+test("the site's pages and scripts say fuel, not balls", () => {
+  const out = [], BALL = /\bballs?\b/i;
+  for (const f of ["index.html", "app.html"]) {
+    const s = clean(fs.readFileSync(new URL(f, dir), "utf8"));
+    for (const m of [...s.matchAll(/>([^<>]+)</g), ...s.matchAll(/(?:aria-label|title|alt|placeholder|content)="([^"]*)"/g)]) if (BALL.test(m[1])) out.push(`${f}: ${m[1].trim().slice(0, 120)}`);
+  }
+  for (const f of fs.readdirSync(new URL("js/", dir)).filter((n) => n.endsWith(".js"))) {
+    const s = fs.readFileSync(new URL(`js/${f}`, dir), "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/new Error\([^)]*\)/g, "");
+    for (const m of s.replace(/\$\{[^{}]*\}/g, "#").matchAll(/(["'`>])((?:(?!\1)[^<>\n"`{}=;()])*\s(?:(?!\1)[^<>\n"`{}=;()])*)/g)) if (BALL.test(m[2]) && !/\.\w+ |&&|\?\?/.test(m[2])) out.push(`${f}: ${m[2].trim().slice(0, 120)}`);
+  }
+  assert.deepEqual(out, []);
 });
