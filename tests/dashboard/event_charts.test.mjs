@@ -75,4 +75,16 @@ test("ratings: EPA where Statbotics has it, else OPR, else none", () => {
   delete TBA.events.x; delete TBA.events.y;
 });
 
+test("defence: an event's share beside the average event, its place, and nothing without the numbers", () => {
+  const d = (qm, playoff, s_match) => ({ defence: { qm, playoff, s_match } }), events = { a: d([10, 100], [6, 20], 30), b: d([30, 100], [0, 0], 50), c: d([20, 100], [2, 20], 10), old: {} };
+  const g = (...v) => v.map((def_s) => ({ def_s })), h = C.defenceHtml(events, "a", new Map([["7", g(12, 10, 3, null)], ["8", g(50, 1)]]));
+  assert.match(h, /<b>1 in 8<\/b> robots .* spent 30 seconds a match on it, 2nd of 3 events/);
+  assert.deepEqual([...h.matchAll(/average event: (\d+)%/g)].map((m) => m[1]), ["20", "20"]);
+  assert.match(h, /2 of 3<\/span>/); // the null match is not counted
+  assert.doesNotMatch(h, /team\/8/); // one match is not "often"
+  assert.equal(C.defenceHtml(events, "old", new Map()), "");
+});
+
+test("shares in words", () => assert.deepEqual([0, 0.04, 0.21, 0.42, 0.5, 0.66, 0.92, 1].map(C.oneIn), ["none", "1 in 25", "1 in 5", "2 in 5", "1 in 2", "2 in 3", "9 in 10", "all"]));
+
 test("axis ends are round numbers", () => { for (const [v, m] of [[247, 250], [9, 10], [250, 250], [0, 1], [612, 800]]) assert.equal(C.niceMax(v), m); });

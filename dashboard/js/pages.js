@@ -169,7 +169,7 @@ export class EventView {
     if (!s || !games.size) { body.innerHTML = `<p class="dim">No tracked matches at this event.</p>`; return; }
     const metrics = C.metricsOf(games), metric = metrics.some((m) => m.id === this.metric) ? this.metric : "fuel";
     const first = window.matchMedia("(max-width: 700px)").matches ? 12 : 16, shown = (k) => (this.open.has(k) ? Infinity : first);
-    const R = C.ratings(season, ek), agree = C.agreementHtml(C.agreement(season, ek, R), R.kind), trend = C.trendsHtml(C.trends(games));
+    const R = C.ratings(season, ek), agree = C.agreementHtml(C.agreement(season, ek, R), R.kind), trend = C.trendsHtml(C.trends(games)), defence = C.defenceHtml(season.events, ek, games);
     body.innerHTML = `<div class="ec-grid">
         <section><h2>Each robot, match by match</h2>
           <div class="ec-seg" id="ecMetric" role="group" aria-label="What to show">${metrics.map((m) => `<button type="button" data-m="${m.id}">${m.label}</button>`).join("")}</div>
@@ -177,6 +177,7 @@ export class EventView {
           <p class="note small"><span id="ecNote"></span> A dot is one match, a white dot a playoff match. The band holds the middle half of the robot's matches.</p></section>
         ${trend ? `<section><h2>As the event went on</h2>${trend}<p class="note small">Average fuel per match in the first and second half of a robot's qualification matches. A bar is one match.</p></section>` : ""}
         <section><h2>Where they spend the match</h2><div id="ecZones"></div></section>
+        ${defence ? `<section><h2>How much defence is played</h2>${defence}</section>` : ""}
         ${agree ? `<section><h2>Does it match the ratings?</h2>${agree}<p class="note small">Fuel per match, one dot per team. On the line, our estimate and the ${R.kind} agree. Both share out the same alliance scores: ours by the shots seen on video, the ${R.kind} by comparing results across matches.</p></section>` : ""}
       </div>
       <details class="more" id="ecTable"><summary><h2>All scouting numbers</h2></summary><div></div></details>

@@ -87,15 +87,23 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   Yellow dots at a qualification score (also on team pages) are bonus ranking points: the total less 3 for a win or 1 for a
   tie. The event file does not say which bonuses they were; the match page does.
 - **Event: one source of numbers per tab** (22 Dec 2026, owner's request to tell scouting data from rankings and ratings):
-  Matches = official results; Scouting = this project's video tracking (yellow); Rankings = official ranks and ratings
+  Matches = official results; Scouting = this project's video tracking (yellow marks what to look at, grey-blue is the rest: `--scout`, `--bar`, `--bar-po` in style.css); Rankings = official ranks and ratings
   worked out from official scores (violet). The pictures are in `js/eventcharts.js`, tested in
   `tests/dashboard/event_charts.test.mjs`. No request beyond `season.json` and `season_matches.json`.
 - **Event > Scouting**: *Each robot, match by match* (a dot per match, the average, a band over the middle half; fuel, auto
   fuel, passes, distance or stopped time; a measure no match here has is left out), *As the event went on* (first against second half of
   a team's tracked qualification matches, from 6 matches and a change of 10 fuel), *Where they spend the match* (own zone,
-  middle with the bumps, opponents' zone; press a zone to order by it), *Does it match the ratings?* (our fuel
+  middle with the bumps, opponents' zone; press a zone to order by it), *How much defence is
+  played* (share of robots that played defence in qualifications and playoffs beside the average event, seconds of it per
+  match and the event's place among all, the teams that did it most), *Does it match the ratings?* (our fuel
   estimate against EPA or OPR for fuel, the one place where the two kinds meet), the full table of tracked numbers, folded,
   and the event's totals as text.
+- **Defence** (22 Dec 2026, owner's request): *close defence*, seconds of teleop within 5 ft of an opponent on their side of
+  the field, both past the neutral zone; blocking in the neutral zone is not counted, nor is a robot that has stopped for 10 seconds. Worked out by
+  `src/frc_vision_scout/defence.py` in the season build: `season_matches.json` `def_s` per slot (null = seen for less than 60 %
+  of teleop, or no numbers for the robot), `season.json` `def_s`, `def_n`, `def_played` per team and `defence` per event. 10
+  seconds or more is "played defence". Rankings ask for 3 matches where it was counted. An export without these hides it all.
+  Checked blind against video by a Claude agent (24 stretches, 6 robots without any): see `defence.py`.
 - **Event > Rankings**: official rank and record beside the rating, as bars with auto lighter, in order of either. The
   rating is Statbotics' EPA, or TBA's OPR for an event Statbotics has no ratings for here (12 of 23 events on 22 Dec 2026);
   a mark shows a rating at least a sixth of the field (5 places or more) away from the rank. The full table is folded.
@@ -119,7 +127,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
     open it); *Against other robots*, its average on a line with every other team (from 3 matches) and its place, among all
     robots, at its district's events, at the provincials (or its state or district championship) or at the championship in
     Houston, counting only the matches played there; *Where it
-    spends the match*, field zones per event beside the average robot; every number per match, folded.
+    spends the match*, field zones per event beside the average robot; *How often it plays defence*, a square per match; every number per match, folded.
   - **Autos** (our video): the autos of one event at a time (first the newest with six or more; "All" for the season), grouped by where the
     robot started, then each auto on its own field. All paths are in the own-alliance frame (blue ones turned round), own
     wall left, outpost at the bottom. The only tab that loads `meta.json` files (about 40 KB each when compressed).
