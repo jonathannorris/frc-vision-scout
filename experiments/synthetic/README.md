@@ -1864,8 +1864,11 @@ tracking session's final test). Run by Claude on three rented RTX 4090s, five wo
   | Daly Q45 (Houston) | 121 | 0 |
   | Einstein semifinal 5 (Houston) | 130 | 21 |
 
-  So a black stretch still comes in about half of the matches. `vast/scan_box.py` now finds them on the rented machine right after the render, and
+  The three new Ontario matches took 69, 83 and 88 minutes, with no black balls. All checks passed there too.
+
+  So a black stretch came in 5 of the 15 matches. `vast/scan_box.py` now finds them on the rented machine right after the render, and
   the stretch is drawn again there (`FRESH_FIELD=1`) and scanned again before the machine goes on. Every redraw was clean at the first try.
+- **Cost:** $12.48 for all fifteen, traffic and idle time included: 23.6 card hours at $0.48 to $0.53 an hour.
 - **One format for the end cameras' masks.** Drawn by Workbench they always come out as `id_view_red` and `id_view_blue`, at every event.
   `alliance_truth.py` and `training_archive.py --alliance` package all of them.
 - **Houston's stands.** At Daly and Einstein the main camera stands on the other side of the field, so the simulated stands were behind every
@@ -1889,6 +1892,11 @@ after that test. What made a new match of a known event quick (about an hour of 
 4. When each robot may shoot comes from the real match's own launches: windows of 14 to 16 frames around them, with a rate from their number.
    Every simulated shot is within 0.6 s of a real one of the same robot, and the most balls in one second are like the real match.
 5. Fuel totals stay below the real ones where robots pick balls up very fast. Human players' throws are borrowed from the event's other match.
+
+**To fix later: robots drawn too low** (owner, 22 December: fine for now). 1114 is a tall robot: a closed hopper with a red top, about 2.5 ft high on
+the real video. Its model is open and about 22 in high, the height that fits under a trench, like nearly all our models. These teams never drive under
+a trench in their simulated matches either, so they may be too low too; none has been compared with the real video yet: 188, 865, 1334, 2609, 3683, 4678,
+4940, 4951, 5409, 7757, 9580, 9589, 10015, 11227. Check each against its real video, then show stills before rendering anything again.
 
 Work folder with the scripts of this night (private): `data/work/synth_20261212/realism4_20261222/`.
 

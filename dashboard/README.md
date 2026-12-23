@@ -36,10 +36,10 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   assets) answers a request for part of a file with the whole file, which some versions of Safari refuse to play. With reduced
   motion or data saving nothing is downloaded until Play is pressed. `*.mp4` is git-ignored: `clip.mp4` was added with
   `git add -f`.
-- **No shot counts on this page.** In this clip the software credits 610 with 17 of about 40 shots (an agent's count from
+- **No scoring attempts are counted on this page.** In this clip the software credits 610 with 17 of about 40 (an agent's count from
   the video frames), so the table shows the red alliance's fuel from the score bar.
 - **The season in numbers** ends the page: a pile of balls for the fuel scored (the official total; one ball is a round
-  number of fuel), miles driven against a real distance from Toronto, match and shooting time in days
+  number of fuel), miles driven against a real distance from Toronto, match and scoring time in days
   (`seasonPictures` in `js/seasonnumbers.js`). `season.json` is loaded when the reader is about a screen away; the
   pictures move once, the first time they are on screen, and stand still with reduced motion.
 - **The search fields** are our own list under a text field (the ARIA combobox pattern, `combo()` in `js/landing.js`).
@@ -48,7 +48,10 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   (each with a line to its hub) and its passes (each with a line to where it came down). Scores come only from the alliance zone (the owner's
   rule); from further out, fuel sent at least 10 ft toward the own wall is a pass (`launchKind` in `js/data.js`, `kind` in
   `landing_clip.py`). The rest, which cannot be told, is left out.
-- **Words (22 Dec 2026):** the whole site says "scoring" and "shots", not "shooting" and "launches". The export's
+- **Words (22 Dec 2026, the owner's rule):** what a visitor reads says "scoring", "passing" and "scoring attempts" (balls sent at
+  the hub, in or not), never "shots", "shooting", "fired" or "launches"; so do the README and the public architecture page
+  (`tests/dashboard/wording.test.mjs` checks them, the pages, the scripts and the 3D replay). Names in code and data keep their
+  old words. The export's
   `shooting` flag also covers passing (about 17% of that time in a sample of 60 matches), so the match and auto pages
   say "scoring" or "passing" for the moment shown (`fuelActionAt` in `js/data.js`), and totals say "scoring and passing".
 - The landing page's wording keeps to the site's rules: fuel per robot is an estimate with a range, alliance totals
@@ -65,7 +68,7 @@ event files already loaded, no extra request), and `?` (help).
 | `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups start folded on a phone. Below it the season's other figures as text (`seasonFigures` in `js/seasonnumbers.js`) | `season.json` |
 | `/event/<event>[/<tab>]` | Event: tabs **Matches** (default), **Scouting**, **Rankings** (the old `teams` and `numbers` addresses open Rankings and Scouting) | `season.json`, `season_matches.json` |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
-| `/teams` | Teams: searchable list of every team with tracked matches, then the season ranking table (event selector) | `season.json` |
+| `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/` |
 | `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `season.json`, `season_matches.json`; Autos also the `meta.json` of the matches it shows |
 | `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Settings / training"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
 
@@ -336,6 +339,14 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
   local file cannot play, the page falls back to YouTube (or the virtual clock) and says so.
 
 ## What it shows
+
+**Teams** (`/teams`, `js/teamlist.js`; rebuilt 22 Dec 2026): one measure (fuel, auto, defence, distance or top speed) at all
+events, one district's or Houston's (`places`, `ranking`: teams with fewer than three matches there are left out) drives
+two pictures: the hill, a dot per team stacked over its number (`stack`; tap a dot or search for a team to see it in
+yellow with its place), and the top teams with bars. The wall lists every team by number; the full table is made when its
+fold is opened. Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
+`team_avatars.py` puts them into one picture (`img/teams/avatars.png`, `avatars.json`; both or neither), run by hand when
+events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixel robot drawn from their number (`robotIcon`).
 
 **Events, event totals and rankings** (`/events`, `/event/<event>/scouting`, `/event/<event>/rankings`, `/teams`;
 `js/home.js`, pages in `js/pages.js`)
@@ -744,7 +755,9 @@ dashboard/js/events.js                Events page
 dashboard/js/seasonnumbers.js         the season in numbers: pictures on the landing page, text under the event index
 dashboard/js/eventnames.js            event names, districts and weeks (Events page and the landing page's event search)
 dashboard/js/home.js                  season.json / season_matches.json loading, team ranking table
-dashboard/js/pages.js                 event page, match header, team page, Teams page, top-bar search
+dashboard/js/pages.js                 event page, match header, top-bar search
+dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall of icons
+dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teampage.js              the team page: Scouting, Autos, Matches
 dashboard/js/player.js                the clock: YouTube player / local file / virtual clock, automatic source choice

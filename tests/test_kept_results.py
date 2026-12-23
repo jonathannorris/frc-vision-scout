@@ -52,6 +52,20 @@ def test_without_the_video(match, monkeypatch):
     assert list(SD.detect_blobs(M, 10, 40)) == BLOBS and len(calls) == 1
 
 
+def test_pictures_need_no_video_but_the_review_video_does(match, monkeypatch):
+    """The batch only draws pictures; its check asked for the video, and the export behind it never ran."""
+    from frc_vision_scout import cli
+
+    root, _ = match
+    monkeypatch.setattr(cli, "_od", lambda m: root / "out" / m)
+    (root / "videos" / f"{M}.mp4").unlink()
+    for f in ("overlay.csv", "overlay_summary.json", "tracks.csv"):
+        (root / "out" / M / f).write_text("")
+    cli.check_inputs("render", M, video=False)
+    with pytest.raises(SystemExit, match="put the match video"):
+        cli.check_inputs("render", M)
+
+
 def test_another_video_or_setting_is_not_used(match, monkeypatch):
     root, calls = match
     list(SD.detect_blobs(M, 10, 40))
