@@ -96,8 +96,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import queue
-import threading
 import time
 from pathlib import Path
 
@@ -664,11 +662,12 @@ def get_reader(s: dict) -> Reader:
 def score_windows(reader: Reader, d: pd.DataFrame, crops: list, wset: list, batch: int) -> tuple[np.ndarray, list, dict]:
     """Raw scores for every window of every crop. Returns (scores (N, 6), [(crop row, window name)], timing).
     Preprocessing (cropping, resizing, the processor) runs in a background thread while the GPU scores."""
+    from .shots_fastfit import prefetch
+
     items = []
-    q: queue.Queue = queue.Queue(maxsize=3)
     t_prep = [0.0]
 
-    def producer():   # t_prep counts only the CPU work (windows, processor), not the waits for a free queue slot
+    def batches():   # t_prep counts only the CPU work (windows, processor), not the waits for a free queue slot
         buf, keys = [], []
         for j, r in enumerate(d.itertuples()):
             t = time.time()
@@ -678,7 +677,7 @@ def score_windows(reader: Reader, d: pd.DataFrame, crops: list, wset: list, batc
                 if len(buf) == batch:
                     pv = reader.pixels(buf)
                     t_prep[0] += time.time() - t
-                    q.put((pv, keys))
+                    yield pv, keys
                     t = time.time()
                     buf, keys = [], []
             t_prep[0] += time.time() - t
@@ -686,25 +685,19 @@ def score_windows(reader: Reader, d: pd.DataFrame, crops: list, wset: list, batc
             t = time.time()
             pv = reader.pixels(buf)
             t_prep[0] += time.time() - t
-            q.put((pv, keys))
-        q.put(None)
+            yield pv, keys
 
-    th = threading.Thread(target=producer, daemon=True)
     t0 = time.time()
-    th.start()
     out, t_gpu = [], 0.0
-    while True:
-        x = q.get()
-        if x is None:
-            break
-        pv, keys = x
+    # prefetch's thread ends with this loop, also when the card is full: before 23 Dec 2026 every failed try left a thread behind that kept
+    # all crops in memory
+    for pv, keys in prefetch(batches(), depth=3):
         t = time.time()
         out.append(reader.score(pv))
         if reader.device.startswith("cuda"):
             reader.torch.cuda.synchronize()
         t_gpu += time.time() - t
         items += keys
-    th.join()
     S = np.concatenate(out) if out else np.zeros((0, len(reader.candidates) * (1 + (getattr(reader, "splits", "own") == "either"))))
     return S, items, {"score_wall_s": round(time.time() - t0, 1), "model_calls_s": round(t_gpu, 1),
                       "preprocess_cpu_s": round(t_prep[0], 1)}
