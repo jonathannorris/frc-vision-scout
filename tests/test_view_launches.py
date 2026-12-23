@@ -330,3 +330,20 @@ def test_a_layout_without_a_picture_to_count_in_is_left_alone(tmp_path, monkeypa
     monkeypatch.setattr(LY, "match_spec", lambda m: LY.COMPOSITES["cmp2026"])
     assert VL.run("x") is None                                     # no field calibration yet
     assert not (tmp_path / VL.ROBOTS_FILE).exists()
+
+
+def test_an_interlaced_picture_is_found_and_reduced_to_one_instant():
+    rng = np.random.default_rng(1)
+    back = cv2.GaussianBlur(rng.integers(0, 90, (200, 400, 3), np.uint8), (9, 9), 3)
+
+    def ball(x):
+        im = back.copy()
+        for k in range(5):
+            cv2.circle(im, (int(x + 70 * k), 60 + 20 * k), 12, (0, 220, 250), -1)
+        return im
+    before, a, b = ball(20), ball(34), ball(46)
+    mixed = a.copy()
+    mixed[1::2] = b[1::2]                                          # even rows one instant, odd rows the next
+    assert VB.row_comb(before, a) < 0.8 < VB.COMB < 1.3 < VB.row_comb(before, mixed)
+    one = VB.one_instant(mixed)
+    assert np.array_equal(one[0::2], a[0::2]) and VB.row_comb(before, one) < 0.8
