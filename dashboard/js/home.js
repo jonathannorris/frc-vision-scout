@@ -55,7 +55,9 @@ export function official(team, ek) {
     const rk = ev && ev.rankings && ev.rankings.teams && ev.rankings.teams[team];
     if (rk) {
       w += rk.wins; l += rk.losses; t += rk.ties; n++;
-      if (!best || rk.rank < best.rank) best = { rank: rk.rank, count: ev.rankings.count, ek: k };
+      // the same rank at two events: the one with more teams, then by key, whichever file came first
+      const c = ev.rankings.count;
+      if (!best || rk.rank < best.rank || (rk.rank === best.rank && (c > best.count || (c === best.count && k < best.ek)))) best = { rank: rk.rank, count: ev.rankings.count, ek: k };
     }
     if (ek && ev && ev.coprs && ev.coprs[team] && fin(ev.coprs[team].fuel_total)) opr = ev.coprs[team].fuel_total;
   }
