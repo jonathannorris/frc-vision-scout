@@ -2,7 +2,7 @@
 // a top-down field map, a timeline (phases/shifts, hub counting, shooting per robot, fuel counters) and live per-robot
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
-import { SLOTS, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamShort, teamText, isAbsent, isDoubtful, scoutRow, esc, fmtFtps, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, zoneWord } from "./data.js";
+import { SLOTS, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamShort, teamText, isAbsent, isDoubtful, esc, fmtFtps, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, zoneWord } from "./data.js";
 import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
@@ -148,7 +148,7 @@ export class Playback {
   toggleSlot(s) {
     this.hidden.has(s) ? this.hidden.delete(s) : this.hidden.add(s);
     savePref("hiddenSlots", [...this.hidden]);
-    this.tlStatic = null; this.render(true); this.renderCards(true);
+    this.tlStatic = null; this.render(true);
   }
   bumpRate(dir) {
     const opts = this.player.rates(), i = opts.indexOf(this.player.rate);
@@ -161,7 +161,6 @@ export class Playback {
     this.frame = startFrame ?? Math.max(0, (m.meta.events.match_start ?? m.f0) - Math.round(m.fps));
     this.player.setMatch(m, this.frame);
     $("tEnd").textContent = fmtVideoTime((m.n - 1) / m.fps);
-    this.renderCards(true);
     this.renderMapKey();
     this.renderPick();
     this.layout();
@@ -317,7 +316,7 @@ export class Playback {
     this.drawTimeline();
     if (this.app.field3d) this.app.field3d.onFrame(this.frame); // the 3D field view follows this frame (js/field3d.js)
     const now = performance.now();
-    if (force || this.paused || now - this.lastDom > 120) { this.lastDom = now; this.renderReadouts(); this.renderCards(); this.renderPickState(); this.app.renderDetail(); }
+    if (force || this.paused || now - this.lastDom > 120) { this.lastDom = now; this.renderReadouts(); this.renderPickState(); this.app.renderDetail(); }
   }
 
   // robot picker: one button per robot + clear (touch path for keys 1-6 / Esc); the page's only team picker (the 3D
@@ -464,6 +463,15 @@ export class Playback {
       this.tlStatic = { c, w, h, sel: this.selected };
     }
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, this.tlC.width, this.tlC.height); ctx.drawImage(this.tlStatic.c, 0, 0); ctx.restore();
+    // each robot's fuel so far, at the end of its lane
+    ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.font = "700 12.5px system-ui, sans-serif";
+    for (const s of SLOTS) {
+      if (isAbsent(this.m.meta, s) || isDoubtful(this.m.meta, s)) continue;
+      const [y, hh] = L.rows[s], fu = fuelAt(this.m, s, this.frame);
+      ctx.globalAlpha = (this.selected && this.selected !== s) || !this.visible(s) ? 0.45 : 1;
+      ctx.fillStyle = "#e8e8ea"; ctx.fillText(String(fu ? fu.est : 0), w - 12, y + hh / 2 + 0.5);
+    }
+    ctx.globalAlpha = 1;
     const x = L.x(this.frame);
     ctx.fillStyle = "#fff"; ctx.fillRect(Math.round(x) - 0.75, 0, 1.5, L.rows.axis[0]);
     ctx.beginPath(); ctx.moveTo(x - 5, 0); ctx.lineTo(x + 5, 0); ctx.lineTo(x, 6); ctx.closePath(); ctx.fill();
@@ -489,6 +497,7 @@ export class Playback {
       if (lab && g.measureText(lab).width + 4 < x1 - x0) { g.fillStyle = text; g.fillText(lab, (x0 + x1) / 2, py + ph / 2 + 0.5); }
     });
     label("Shift", py + ph / 2);
+    g.fillText(L.narrow ? "Fuel" : "Fuel so far", w - 12, py + ph / 2);
     // hub counting
     for (const a of ["red", "blue"]) {
       const [y, hh] = L.rows[a];
@@ -597,47 +606,14 @@ export class Playback {
     $("tNow").textContent = fmtVideoTime(f / m.fps);
     const L = liveAt(m, f);
     $("liveStrip").innerHTML = liveStripHtml(L);
-    for (const a of ["red", "blue"]) { const el = $("robotCards").querySelector(`[data-fuel="${a}"]`); if (el) el.innerHTML = fuelSoFar(L, a); }
-  }
-
-  // the live table: a row per robot with what it is doing at this frame and its fuel so far out of its total
-  renderCards(rebuild = false) {
-    const el = $("robotCards"), m = this.m;
-    if (!m) return;
-    if (rebuild || el.dataset.match !== m.id) {
-      el.dataset.match = m.id;
-      el.innerHTML = liveTableHtml(m);
-      el.onclick = (e) => { const c = e.target.closest("[data-slot]"); if (c) this.app.select(c.dataset.slot === this.selected ? null : c.dataset.slot); };
-      const L = liveAt(m, Math.round(this.frame));
-      for (const a of ["red", "blue"]) el.querySelector(`[data-fuel="${a}"]`).innerHTML = fuelSoFar(L, a);
-    }
-    for (const c of el.querySelectorAll("[data-slot]")) {
-      const s = c.dataset.slot, on = this.selected === s, L = liveRow(m, s, this.frame);
-      c.classList.toggle("on", on); c.setAttribute("aria-pressed", String(on));
-      c.classList.toggle("off", !this.visible(s));
-      const now = c.querySelector(".now"); if (!now) continue;
-      now.textContent = L.now; now.className = `now ${L.kind}`;
-      c.querySelector(".sp").textContent = L.speed;
-      c.querySelector(".fu b").textContent = L.fuel;
-      c.querySelector(".bar i").style.width = `${(L.share * 100).toFixed(1)}%`;
-    }
   }
 }
 
-// what the live table says about one robot at a frame: {now, kind (its class), speed, fuel (so far), share (of its total)}
+// what a robot is doing at a frame, for the detail panel: {now, kind (its class), speed}
 export function liveRow(m, s, f) {
-  const t = trackAt(m, s, f), fu = fuelAt(m, s, f), act = m.falseSlots.has(s) ? null : fuelActionAt(m, s, f), lost = !!(t && t.notSeen);
-  const total = (scoutRow(m.meta, s) || {}).total_fuel_est || 0;
+  const t = trackAt(m, s, f), act = m.falseSlots.has(s) ? null : fuelActionAt(m, s, f), lost = !!(t && t.notSeen);
   return { now: act === "scoring" ? "Scoring" : act === "passing" ? "Passing" : !t ? "" : lost ? "Out of view" : zoneWord(t.zone, m.meta.robots[s].alliance),
-    kind: act || (lost ? "lost" : ""), speed: t && !lost && Number.isFinite(t.sp) ? fmtFtps(t.sp) : "",
-    fuel: fu ? String(fu.est) : "0", share: fu && total > 0 ? Math.min(1, fu.est / total) : 0 };
-}
-export function liveTableHtml(m) {
-  const meta = m.meta, total = (s) => (scoutRow(meta, s) || {}).total_fuel_est, top = Math.max(1, ...SLOTS.map((s) => (isAbsent(meta, s) || isDoubtful(meta, s) ? 0 : total(s) || 0)));
-  const row = (s) => { const n = total(s), no = isAbsent(meta, s) ? "Did not play this match" : isDoubtful(meta, s) ? "May not have played: numbers left out" : "";
-    return `<button type="button" class="r" data-slot="${s}" aria-pressed="false"><svg width="14" height="14" aria-hidden="true">${shapeSvg(s, 7, 7, 5.2)}</svg><b class="tm">${esc(teamShort(meta, s))}</b>${no ? `<span class="no">${no}</span>`
-      : `<span class="now"></span><span class="sp"></span><span class="bar" style="width:${Number.isFinite(n) ? Math.max(3, (n / top) * 100).toFixed(1) : 0}%"><i></i></span><span class="fu"><b>0</b>${Number.isFinite(n) ? `<small> of ${n}</small>` : ""}</span>`}</button>`; };
-  return ["red", "blue"].map((a) => `<section class="${a}"><h3>${a === "red" ? "Red" : "Blue"}<span data-fuel="${a}"></span></h3>${SLOTS.filter((s) => meta.robots[s].alliance === a).map(row).join("")}</section>`).join("");
+    kind: act || (lost ? "lost" : ""), speed: t && !lost && Number.isFinite(t.sp) ? fmtFtps(t.sp) : "" };
 }
 
 // one robot's lane on the timeline (Playback and Auto): a band where a camera saw it, scoring in yellow, passing in light grey
@@ -756,12 +732,6 @@ export function liveStripHtml(L) {
     : `<span class="ss-ph">${esc(L.phase)}</span>`;
   const left = L.shift ? `<span class="ss-left" title="Time left in this shift">${esc(L.shiftLeft)}</span>` : "";
   return `${al("red")}<div class="ss-mid"><span class="ss-clock" title="Match clock">${L.clock}</span><span class="ss-per${L.shift ? " has-shift" : ""}">${per}</span>${left}</div>${al("blue")}`;
-}
-
-// what the strip does not say: an alliance's fuel so far, out of the score bar's target when it shows one
-export function fuelSoFar(L, a) {
-  const v = L[a];
-  return v.fuel === "–" ? "" : `Fuel <b>${v.fuel}</b>${v.target === "–" ? "" : ` of ${v.target}`}`;
 }
 
 function fmtN(v) { return Number.isFinite(v) && v >= 0 ? String(v) : "–"; }

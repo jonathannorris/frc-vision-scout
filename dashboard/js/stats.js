@@ -28,15 +28,22 @@ export function robotNumbers(meta, s, figs) {
   if (isAbsent(meta, s) || isDoubtful(meta, s)) return null;
   const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, f = (figs && figs.get(meta.id, s)) || {};
   const n = (v) => (fin(v) ? v : null), ft = +ftNum(sm.distance_m ?? sc.distance_m);
-  return { fuel: n(sc.total_fuel_est), auto: n(sc.auto_fuel_est), pass: n(f.pass_own), def: n(f.def_s), ft: n(ft) };
+  return { fuel: n(sc.total_fuel_est), auto: n(sc.auto_fuel_est), range: { fuel: [sc.total_fuel_low, sc.total_fuel_high], auto: [sc.auto_fuel_low, sc.auto_fuel_high] }, pass: n(f.pass_own), def: n(f.def_s), ft: n(ft) };
 }
 const COLS = [["fuel", "Fuel", ""], ["auto", "In auto", ""], ["pass", "Passes", ""], ["def", "Defence", " s"], ["ft", "Distance", " ft"]];
+// a bar with how low and how high the estimate could be as a thin line through its end
+export function barHtml(v, range, full) {
+  const x = (q) => ((q / (full || 1)) * 100).toFixed(1), [lo, hi] = range || [];
+  return `<span class="eb-bar"><i style="width:${v && full ? Math.max(1.5, +x(v)) : 0}%"></i>${fin(lo) && hi > lo ? `<u style="left:${x(lo)}%;width:${x(hi - lo)}%" title="could be ${lo} to ${hi}"></u>` : ""}</span>`;
+}
 export function compareHtml(meta, figs, sel) {
   const rows = SLOTS.map((s) => [s, robotNumbers(meta, s, figs)]);
   const top = Object.fromEntries(COLS.map(([k]) => [k, Math.max(0, ...rows.map(([, n]) => (n && n[k]) || 0))]));
+  // the fuel columns are drawn to the highest any estimate could be, so every range fits
+  const full = Object.fromEntries(COLS.map(([k]) => [k, Math.max(top[k], ...rows.map(([, n]) => (n && n.range[k] && n.range[k][1]) || 0))]));
   return `<div class="rb-cmp"><div class="r ax"><span>Team</span>${COLS.map(([, name]) => `<span>${name}</span>`).join("")}</div>
     ${rows.map(([s, n]) => `<button type="button" class="r ${meta.robots[s].alliance}${s === sel ? " on" : ""}" data-slot="${s}" aria-pressed="${s === sel}"><b class="tm">${esc(teamShort(meta, s))}</b>${n
-      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${v !== null && v > 0 && v === top[k] ? " top" : ""}"><span class="sr">${name} </span>${v === null ? "–" : `${Math.round(v)}<small>${u}</small>`}<i style="width:${v && top[k] ? Math.max(2, (v / top[k]) * 100).toFixed(1) : 0}%"></i></span>`; }).join("")
+      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${v !== null && v > 0 && v === top[k] ? " top" : ""}"><span class="sr">${name} </span>${v === null ? "–" : `${Math.round(v)}<small>${u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
       : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : "May not have played: numbers left out"}</span>`}</button>`).join("")}</div>`;
 }
 // the robot shown first: the one with the most fuel
@@ -85,7 +92,7 @@ export function robotDetail(meta, s, mode) {
     <div class="ec-grid rb-two">
       <section><h3>Fuel through the match</h3>${periodBars(meta, s)}
         <p class="note small">The thin line shows how far off an estimate could be. A greyed shift is one in which its hub was not counting.</p></section>
-      <section><div class="rb-t"><h3>Where it was</h3><div class="ec-seg" id="mapModeSeg" role="group" aria-label="Field view"><button type="button" data-mode="path" class="${mode === "path" ? "on" : ""}">Path</button><button type="button" data-mode="heat" class="${mode === "heat" ? "on" : ""}">Time spent</button></div></div>
+      <section><div class="rb-t"><h3>Where it was</h3><div class="ec-seg" id="mapModeSeg" role="group" aria-label="Field view"><button type="button" data-mode="heat" class="${mode === "heat" ? "on" : ""}">Time spent</button><button type="button" data-mode="path" class="${mode === "path" ? "on" : ""}">Path</button></div></div>
         <canvas class="rb-map" id="rbMap" aria-label="${mode === "heat" ? "Where the robot spent the match" : "The robot's path"} on the field, red end on the left"></canvas>
         <p class="note small">${mapNote(mode)}</p>
         ${zoneBar(meta, s)}

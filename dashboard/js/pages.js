@@ -275,10 +275,9 @@ export function matchHeader(app, id, tab) {
   el.innerHTML = `
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/events">Events</a><span aria-hidden="true">›</span>${ek ? `<a href="/event/${encodeURIComponent(ek)}">${esc(eventName(ek, true))}</a><span aria-hidden="true">›</span>` : ""}<span>${esc(label)}</span></nav>
     <div class="mh-grid">
-      <div class="mh-title"><h1>${esc(label)}</h1>
+      <div class="mh-title"><h1>${esc(label)}</h1>${m.tba_match_key ? `<span class="mh-tba" title="This match on The Blue Alliance">${matchKeyLink(m.tba_match_key, "TBA")}</span>` : ""}
         <div class="mh-nav">${pn(prev, "prev")}${pn(next, "next")}</div></div>
-      <div class="scorebox">${side("red")}${side("blue")}
-        <div class="sb-foot">${[result, m.tba_match_key ? matchKeyLink(m.tba_match_key, "The Blue Alliance") : ""].filter(Boolean).join(" ")}</div></div>
+      <div class="scorebox">${side("red")}${side("blue")}${result ? `<div class="sb-foot">${result}</div>` : ""}</div>
     </div>
     ${subTabs([["play", "Playback", base], ["robots", "Robots", `${base}/robots`], ["auto", "Auto", `${base}/auto`]], tab, "Match views")}`;
 }

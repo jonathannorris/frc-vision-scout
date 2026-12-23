@@ -33,7 +33,7 @@ const NAV = { events: "events", event: "events", play: "events", robots: "events
 class App {
   constructor() {
     this.view = null; this.matchId = null; this.team = null; this.selected = null;
-    this.match = null; this.index = null; this.field = null; this.mapMode = "path"; this.pageKey = null;
+    this.match = null; this.index = null; this.field = null; this.mapMode = "heat"; this.pageKey = null;
   }
 
   async init() {
@@ -81,7 +81,9 @@ class App {
       : view === "teams" ? `/team/${e}` : view === "home" ? (arg ? `/event/${e}` : "/events") : `/${view}/${e}`);
   }
 
+  // Every address change is a new turn: files that arrive for a page the visitor has already left must not bring it back.
   async route() {
+    const turn = (this.turn = (this.turn || 0) + 1);
     const old = fromHash(location.hash);
     if (old !== null) { go(old, { replace: true }); return; }
     let [page, arg, tab, at] = partsOf(location.pathname);
@@ -90,6 +92,7 @@ class App {
       // a match or event page needs one event's TBA file; every other page reads across events (missing files are tolerated)
       const mEv = page === "match" ? (this.matchById.get(arg) || {}).event_key : null;
       await loadTba(this.index, page === "match" ? (mEv ? [mEv] : []) : page === "event" ? [arg] : null);
+      if (turn !== this.turn) return;
       if (page === "events") await this.page("events", "", () => this.showEventsHome());
       else if (page === "event") await this.page("event", arg, () => this.showEvent(arg, tab));
       else if (page === "teams") await this.page("teamlist", "", () => this.showTeamList());
@@ -104,10 +107,11 @@ class App {
       } else if (page === "training") await this.page("training", arg || "", () => this.showTraining(arg));
       else { go("/events", { replace: true }); return; } // app.html by its own name
     } catch (e) {
+      if (turn !== this.turn) return;
       console.error(e);
       this.fail(`Could not load the data: ${e.message}. If the exporter is running, wait for it to finish and reload.`);
     }
-    $("loading").classList.add("hidden");
+    if (turn === this.turn) $("loading").classList.add("hidden");
   }
 
   // a new page (not just another frame of the same one) starts at the top, as following a link does
@@ -163,7 +167,9 @@ class App {
   // ---------------------------------------------------------------- playback
   async showPlay(id, frame = null) {
     $("loading").classList.remove("hidden");
+    const turn = this.turn;
     const m = await loadMatch(id);
+    if (turn !== this.turn) return;
     this.setView("play");
     if (this.matchId !== id || this.pb.m !== m) {
       this.matchId = id; this.match = m;
@@ -233,7 +239,8 @@ class App {
 
   // ---------------------------------------------------------------- robots (one match)
   async showRobots(id) {
-    const [meta, figs] = await Promise.all([loadMeta(id), loadFigures(this.index)]);
+    const turn = this.turn, [meta, figs] = await Promise.all([loadMeta(id), loadFigures(this.index)]);
+    if (turn !== this.turn) return;
     if (this.selected && !SLOTS.includes(this.selected)) this.selected = null;
     this.setView("robots");
     this.matchId = id; this.robotsMeta = meta; this.robotsFigs = figs;
@@ -252,7 +259,9 @@ class App {
   // ---------------------------------------------------------------- auto (one match)
   async showAuto(id, frame = null) {
     $("loading").classList.remove("hidden");
+    const turn = this.turn;
     const m = await loadMatch(id);
+    if (turn !== this.turn) return;
     this.setView("auto");
     this.matchId = id;
     if (this.selected && !SLOTS.includes(this.selected)) this.selected = null;
