@@ -8,13 +8,17 @@ export const slotShape = (s) => (STYLE ? STYLE.shapes[s[1]] : "circle");
 export const lightText = (s) => !!(STYLE && STYLE.slot_light_text.includes(s));
 export const allianceColor = (a) => (STYLE ? STYLE.alliance_color[a] : a);
 
+// every 2D canvas of the site is drawn in ordinary memory, not on the graphics card. When the card's process fails (seen in Firefox
+// on Windows), the browser empties every canvas that lives there and tells nobody to draw it again: maps became grey boxes.
+export const context2d = (canvas) => canvas.getContext("2d", { willReadFrequently: true });
+
 // canvas sized to its CSS box at device-pixel resolution; returns css size and the 2d context (css-px units)
 export function fitCanvas(canvas) {
   const r = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
   const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  const ctx = canvas.getContext("2d");
+  const ctx = context2d(canvas);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   return { ctx, w: r.width, h: r.height, dpr };
 }
@@ -35,7 +39,7 @@ export function fieldTransform(field, w, h, margin = 0.45, pad = 2) {
 function hatch(ctx, color, kind) {
   const c = document.createElement("canvas");
   c.width = c.height = 8;
-  const g = c.getContext("2d");
+  const g = context2d(c);
   g.strokeStyle = color; g.lineWidth = 1;
   g.beginPath();
   g.moveTo(0, 8); g.lineTo(8, 0);

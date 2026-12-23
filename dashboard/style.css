@@ -972,6 +972,10 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 #view-team .t-event { margin-top: 26px; } #view-team .t-event h2 { margin: 0 0 2px; } .t-facts { line-height: 1.5; } #view-team .t-facts { font-size: 14px; } .tp-dots { margin-top: 14px; }
 .fld { position: relative; overflow: hidden; aspect-ratio: 11.1 / 8.27; background: #202329; } .fld canvas { position: absolute; left: 0; top: 0; width: 150.8%; height: 100%; }
 #tpEv { position: relative; margin-top: 12px; }
+/* where it plays: teleop and auto, the whole field */
+.tp-maps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; } .tp-maps figure { margin: 0; } .tp-maps canvas { display: block; width: 100%; aspect-ratio: 16.741 / 8.269; background: #202329; }
+.tp-maps figcaption { margin-top: 7px; font-size: 14px; line-height: 1.45; color: var(--text-2); } .tp-maps figcaption b { margin-right: 8px; color: var(--text); } .tp-maps figcaption a { color: var(--focus); }
+@media (max-width: 700px) { .tp-maps { grid-template-columns: minmax(0, 1fr); } }
 .tp-starts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 18px 20px; } .tp-starts figure { margin: 0; }
 .tp-starts figcaption { display: grid; margin-top: 7px; font-size: 14px; line-height: 1.4; } .tp-starts figcaption span { color: var(--text-2); } .tp-starts figcaption span b { color: var(--text); }
 .tp-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 14px 0 0; font-size: 13px; color: var(--text-2); } .tp-key span { display: inline-flex; align-items: center; gap: 7px; }
@@ -1011,6 +1015,11 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 #view-robots h3 { margin: 0; font-size: 15px; } #robotsTables h3 { margin: 18px 0 6px; } #robotsTables table + table { margin-top: 14px; }
 .rb-t { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; } .rb-t .ec-seg { margin: 0; }
 .rb-map { display: block; width: 100%; aspect-ratio: 16.741 / 8.269; margin-bottom: 12px; } .rb-two > section:last-child .ec-more { margin-top: 12px; }
+.rb-maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 14px; margin-top: 10px; }
+.rb-maps button { display: block; min-width: 0; padding: 0; border: 0; border-left: 3px solid var(--al-red); background: none; color: var(--text); text-align: left; cursor: pointer; grid-row: 1; } .rb-maps .blue { border-color: var(--al-blue); grid-row: 2; }
+.rb-maps b { display: block; padding: 5px 9px; font-size: 14px; background: var(--bg); } .rb-maps button:hover b { background: var(--surface); } .rb-maps .on b { background: var(--surface-2); } .rb-maps .on { outline: 2px solid var(--text); }
+.rb-maps canvas { display: block; width: 100%; aspect-ratio: 16.741 / 8.269; background: #202329; }
+@media (max-width: 700px) { .rb-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; gap: 10px; } .rb-maps button { grid-area: auto / 1; } .rb-maps .blue { grid-area: auto / 2; } }
 .rb-per { display: flex; gap: 6px; margin-top: 10px; } .rb-per > div { flex: 1 1 0; min-width: 0; text-align: center; font-variant-numeric: tabular-nums; }
 .rb-per b { display: block; font-size: 14px; } .rb-per .pl { position: relative; display: block; height: 150px; margin-top: 4px; border-bottom: 1px solid var(--text-3); }
 .rb-per i { position: absolute; inset: auto 12% 0; background: var(--bar); } .rb-per .au { background: var(--scout); } .rb-per u { position: absolute; left: calc(50% - 0.5px); width: 1px; background: rgba(255, 255, 255, 0.55); }

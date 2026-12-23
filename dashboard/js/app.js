@@ -12,7 +12,7 @@ import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, team
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow } from "./playback.js";
 import { AutoView } from "./autoview.js";
-import { compareHtml, compareNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
+import { mapsHtml, compareHtml, compareNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
 import { loadFigures } from "./home.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./events.js";
@@ -51,7 +51,7 @@ class App {
     await loadTba(this.index, []); // TBA data written by the exporter (our own server): none yet, route() loads what each page needs
 
     $("view-robots").addEventListener("click", (e) => {
-      const m = e.target.closest("[data-mode]"), r = e.target.closest(".rb-cmp [data-slot]");
+      const m = e.target.closest("[data-mode]"), r = e.target.closest(".rb-cmp [data-slot], .rb-maps [data-slot]");
       if (m) { this.mapMode = m.dataset.mode; this.drawRobots(); }
       if (r) { this.selected = r.dataset.slot; this.drawRobots(); }
     });
@@ -70,7 +70,7 @@ class App {
     document.addEventListener("keydown", (e) => this.onKey(e));
     startRouting(() => this.route());
     let rt = 0;
-    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (this.view === "robots") this.drawRobotMap(); }, 150); });
+    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (this.view === "robots") { this.drawRobotMaps(); this.drawRobotMap(); } }, 150); });
     await this.route();
   }
 
@@ -250,7 +250,8 @@ class App {
     this.setView("robots");
     this.matchId = id; this.robotsMeta = meta; this.robotsFigs = figs;
     $("robotsTables").innerHTML = `<h3>Each robot</h3><div class="table-wrap">${scoutingTable(meta)}</div><h3>Who scored the fuel, shift by shift</h3><div class="table-wrap">${allianceTable(meta)}</div>${meta.tba && meta.tba.periods ? `<h3>Our count beside the official one</h3><div class="table-wrap">${periodComparison(meta)}</div>` : ""}`;
-    this.drawRobots();
+    $("robotsMaps").innerHTML = mapsHtml(meta);
+    this.drawRobots(); this.drawRobotMaps();
   }
   drawRobots() {
     const meta = this.robotsMeta, s = this.selected || topRobot(meta);
@@ -258,8 +259,10 @@ class App {
     $("robotsNote").textContent = compareNote(meta, this.robotsFigs);
     $("robotOne").innerHTML = robotDetail(meta, s, this.mapMode);
     this.robotShown = s;
+    for (const b of $("robotsMaps").querySelectorAll("[data-slot]")) { b.classList.toggle("on", b.dataset.slot === s); b.setAttribute("aria-pressed", String(b.dataset.slot === s)); }
     this.drawRobotMap();
   }
+  drawRobotMaps() { for (const c of $("robotsMaps").querySelectorAll("canvas")) drawRobotMap(c, this.field, this.robotsMeta, c.dataset.heat, "heat"); }
   drawRobotMap() { const c = $("rbMap"); if (c) drawRobotMap(c, this.field, this.robotsMeta, this.robotShown, this.mapMode); }
 
   // ---------------------------------------------------------------- auto (one match)

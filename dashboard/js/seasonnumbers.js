@@ -1,7 +1,8 @@
 // "The season in numbers": on the landing page a pile of all the fuel scored (poke it), how far the robots drove set against
 // a real distance, and match time in days; on the Events page the figures that need explaining, as plain text. Everything
-// comes from season.json, and the comparisons follow the numbers as events are added. Imports nothing: the landing page
-// loads it on its own.
+// comes from season.json, and the comparisons follow the numbers as events are added. Imports only draw.js: the landing
+// page loads it on its own.
+import { context2d } from "./draw.js";
 const int = (v) => (Number.isFinite(+v) && v !== null ? Math.round(+v).toLocaleString("en-US") : "–");
 const MILE_M = 1609.344;
 
@@ -44,7 +45,7 @@ export function heap(n, width, height) {
 }
 
 function pile(canvas, count, still) {
-  const ctx = canvas.getContext("2d");
+  const ctx = context2d(canvas);
   let W = 0, H = 0, d = 8, balls = [], sprites = [], raf = 0, last = 0, dropped = still;
   const noise = (i) => { const x = Math.sin(i * 127.1) * 43758.5453; return x - Math.floor(x); };
   function layout() {
@@ -59,7 +60,7 @@ function pile(canvas, count, still) {
       balls.push({ hx: x, hy: y, x: dropped ? x : mid + (noise(i + 77) - 0.5) * span * 0.35, y: dropped ? y : -d - noise(i + 5) * 60, vx: 0, vy: 0, wait: dropped ? 0 : r * 0.05 + noise(i + 3) * 0.35, rest: dropped, shade: i % 3 });
     } });
     sprites = ["#ffe100", "#f7d400", "#ffe93f"].map((color) => {
-      const s = document.createElement("canvas"), q = Math.ceil(d * dpr) + 2, g = s.getContext("2d"); s.width = s.height = q;
+      const s = document.createElement("canvas"), q = Math.ceil(d * dpr) + 2, g = context2d(s); s.width = s.height = q;
       g.fillStyle = color; g.beginPath(); g.arc(q / 2, q / 2, q / 2 - 1, 0, 7); g.fill();
       g.strokeStyle = "rgba(90,70,0,0.55)"; g.lineWidth = Math.max(1, dpr * 0.7); g.stroke();
       return s;
