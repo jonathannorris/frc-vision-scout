@@ -123,20 +123,24 @@ def render(events: list[dict], page: dict, now: list, later: list, stopped: str 
            *skip_lines(page, now),
            "## Progress", ""] if fetch else [
         f"**{sum(e['done'] for e in events):,} of {sum(e['total'] for e in events):,} matches done.**", ""]
+    if fetch and page.get("progress") is False:       # the table is on another page: only the notes here
+        return "\n".join(out + [f"- {x}" for x in page.get("notes") or []]) + "\n" + END
     if stopped:
         out += [f"**{stopped}**", ""]
     out += ["| Event | Key | Matches done | Status | On the site |", "|---|---|---|---|---|"]
     for e in events:
         k = e["key"]
         if e["finished"]:
-            s = "Finished" if site.get(k) == "new" else "Finished, being checked"
+            s = "Finished" if site.get(e.get("run") if e.get("run") in names else k) == "new" else "Finished, being checked"
         elif e["now"]:
             s = "Stopped" if stopped else "Running now"
         else:
             s = "Next" if e is next_ else "Waiting"
             if e["cameras"]:
                 s += ", cameras being set up"
-        out.append(f"| {names.get(k, k)}{', second pass' if e.get('second') else ''} | `{k}` | {e['done']} of {e['total']} | {s} | {SITE.get(site.get(k), 'No')} |")
+        r = e.get("run") if e.get("run") in names else None       # a run of its own with a name of its own: further matches of an event
+        name = names[r] if r else names.get(k, k) + (", second pass" if e.get("second") else "")
+        out.append(f"| {name} | `{k}` | {e['done']} of {e['total']} | {s} | {SITE.get(site.get(r or k), 'No')} |")
     out.append("")
     if any(site.get(e["key"]) == "older" for e in events):
         out.append('- "Older version" means the event is on the site from an earlier tracker and is being run again.')

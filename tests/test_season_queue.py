@@ -344,6 +344,21 @@ def test_progress_page_text(tmp_path):
     assert "**It has stopped.**" in t and "| Finished | New tracker |" in t and "| Stopped | No |" in t
 
 
+def test_page_names_further_matches_of_an_event():
+    e = {"total": 24, "done": 24, "set_aside": [], "finished": True, "now": False, "cameras": False, "key": "e0", "second": True}
+    pg = {"downloads": False, "names": {"e0": "Zero", "e0-more": "Zero, 24 further matches"}, "site": {"e0": "new"}}
+    t = SP.render([{**e, "run": "e0-more"}, {**e, "run": "e0-v2"}], pg, [], [])
+    assert "| Zero, 24 further matches | `e0` | 24 of 24 | Finished, being checked | No |" in t and "| Zero, second pass | `e0` | 24 of 24 | Finished | New tracker |" in t
+
+
+def test_page_without_the_progress_table():
+    d = dict(key="x1", name="First", matches=71, with_video=70); ev = [{"key": "e0", "total": 10, "done": 0, "set_aside": [], "finished": False, "now": False, "cameras": False}]
+    pg = {"progress": False, "notes": ["The progress is on another page."]}
+    t = SP.render(ev, pg, [d], [], "The run is paused.")
+    assert "- `x1` | First | 71 matches" in t and "- The progress is on another page.\n" in t and "How a finished download should look" in t
+    assert "| Event |" not in t and "`e0`" not in t and "paused" not in t
+
+
 def test_progress_page_is_kept_up_to_date(tmp_path):
     nas = tmp_path / "nas"
     nas.mkdir()
