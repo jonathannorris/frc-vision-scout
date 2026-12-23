@@ -238,7 +238,7 @@ def main() -> None:
     # ---- the record
     m = me["match_record"]
     total = clip["final"][f'{me["alliance"]}_fuel']
-    zones = [("own", "Own zone", m["own_zone_s"]), ("mid", "Neutral", m["neutral_zone_s"]), ("opp", "Opponent's", m["opponent_zone_s"])]
+    zones = [("own", "Own zone", m["own_zone_s"]), ("mid", "Middle", m["middle_s"]), ("opp", "Opponent's", m["opponent_zone_s"])]
     zbar = "".join(f'<span class="z z-{k}" style="flex-grow:{s}"></span>' for k, _, s in zones if s > 0)
     zkey = "".join(f'<li><span class="z z-{k}"></span>{name} <b>{int(s + 0.5)} s</b></li>' for k, name, s in zones)
     row = lambda name, value, unit="", cls="": f'<div class="fact{cls}"><dt>{name}</dt><dd>{value}{f" <span class=\"u\">{unit}</span>" if unit else ""}</dd></div>'  # noqa: E731

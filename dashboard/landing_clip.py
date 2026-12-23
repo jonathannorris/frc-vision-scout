@@ -69,7 +69,7 @@ for row in m["tables"]["scouting_summary"]:
     q = row["slot"]; rs = next(x for x in m["tables"]["robot_summary"] if x["slot"] == q); A = robots[q]["alliance"]; O = "blue" if A == "red" else "red"
     robots[q]["match_record"] = {"distance_ft": round(row["distance_m"] * FT), "top_speed_ftps": round(rs["p95_speed_mps"] * FT, 1), "fuel_est": row["total_fuel_est"], "fuel_low": row["total_fuel_low"], "fuel_high": row["total_fuel_high"],
         "auto_fuel_est": row["auto_fuel_est"], "auto_fuel_low": row["auto_fuel_low"], "auto_fuel_high": row["auto_fuel_high"], "launches_seen": len(whole[q]), "shooting_s": row["seconds_shooting"],
-        "own_zone_s": row[f"s_{A}_alliance_zone"], "neutral_zone_s": row["s_neutral_zone"], "opponent_zone_s": row[f"s_{O}_alliance_zone"], "seen_share": round(row["detected_frac"], 2)}
+        "own_zone_s": row[f"s_{A}_alliance_zone"], "middle_s": round(row["s_neutral_zone"] + row["s_red_hub_bump_trench"] + row["s_blue_hub_bump_trench"], 1), "opponent_zone_s": row[f"s_{O}_alliance_zone"], "seen_share": round(row["detected_frac"], 2)}
 # shots counted from the video (matches run since 22 Dec 2026): [estimate, low, high]; the table's own "total" row, as it also has subtotals
 for x in m["tables"].get("robot_launches") or []:
     if x["period"] == "total" and x["source"] != "none" and x["shots"] is not None: robots[x["slot"]]["match_record"]["shots"] = [x["shots"], x["shots_low"], x["shots_high"]]
