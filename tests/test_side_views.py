@@ -30,7 +30,8 @@ def test_other_layouts_do_not_change():
     specs = [L.COMPOSITES["cmp2026_full"], L.COMPOSITES["large_full_top"]]
     specs += [L.Spec(field_y0=y, bar=b, bar_swap=s, end_views=y == 0) for y in (0, 250) for b in L.BAR_STYLES for s in (False, True)]
     for s in specs:
-        assert np.array_equal(L.normalise(f, s), L.normalise(f, s, side_views=True)), s
+        if not L.open_end_views(s):      # the bar along the top (tests/test_open_end_views.py)
+            assert np.array_equal(L.normalise(f, s), L.normalise(f, s, side_views=True)), s
 
 
 def _with_banner(box, n=12):

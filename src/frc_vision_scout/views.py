@@ -13,6 +13,8 @@ field positions that the tracker can use for robots it is coasting.
 
 Layouts (layout_views): the standard Ontario split layout (red view left, blue view right, under the score bar) and the
 2026 Championship composite "cmp2026" (blue view left, red view right, under a stone strip and the division banner).
+The split layout with its large bar along the top (Durham's qm52-qm56 and playoffs, layout.open_end_views) has the same two
+views with nothing drawn over them: it is "split" too, without masks, and shares cameras with the event's other matches.
 Any other layout has no views: nothing is guessed. The view names are only labels; a detection keeps the alliance the
 detector gives it.
 
@@ -88,11 +90,13 @@ def enabled() -> bool:
 
 def layout_views(spec) -> dict | None:
     """The views of a broadcast layout (layout.Spec): {"name", "views", "band", "pad", "masks"}, or None when the
-    layout has none or is not one of the two known ones."""
-    from .layout import COMPOSITES, STANDARD
+    layout has none or is not one of the known ones."""
+    from .layout import COMPOSITES, STANDARD, open_end_views
 
     if spec == STANDARD:
         return {"name": "split", **_SPLIT}
+    if open_end_views(spec):      # nothing is drawn over the views
+        return {"name": "split", **_SPLIT, "masks": []}
     if spec == COMPOSITES["cmp2026"]:
         from . import side_views as SV
         from .layout import SIDE_VIEW_BANNER, SIDE_VIEW_ROWS

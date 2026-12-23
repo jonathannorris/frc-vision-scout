@@ -56,16 +56,19 @@ _DET: dict = {}
 
 def geometry(match_id: str) -> dict:
     """Where this match's layout draws its two views: views (rectangles), rows given to the detector and the black rows
-    added below them, split (columns between the views), hidden (the graphic drawn over them; None = measured), side: cmp2026's side
-    views (side_views.py), whose cameras move, else the split layout's end views."""
+    added below them, split (columns between the views), hidden (the graphic drawn over them; None = none, or measured for
+    side views), side: cmp2026's side views (side_views.py), whose cameras move, else the split layout's end views, open: end
+    views with the bar along the top of the frame instead of over them (layout.open_end_views)."""
     from . import side_views as SV
-    from .layout import SIDE_VIEW_ROWS, STANDARD, match_spec
+    from .layout import SIDE_VIEW_ROWS, STANDARD, match_spec, open_end_views
 
     spec = match_spec(match_id)
     if spec != STANDARD and not spec.end_views:
         return {"views": SV.RECTS, "rows": SIDE_VIEW_ROWS, "pad": 8, "split": (SV.RECTS["blue"][2], SV.RECTS["red"][0]),
-                "hidden": None, "side": True}
-    return {"views": VIEWS, "rows": (540, 1080), "pad": 4, "split": SPLIT, "hidden": OVERLAY, "side": False}
+                "hidden": None, "side": True, "open": False}
+    free = open_end_views(spec)
+    return {"views": VIEWS, "rows": (540, 1080), "pad": 4, "split": SPLIT, "hidden": None if free else OVERLAY,
+            "side": False, "open": free}
 
 
 def tracks_path(match_id: str, s: dict) -> Path | None:
@@ -191,7 +194,7 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
                 if x0 < SPLIT_[1] and x1 > SPLIT_[0]:
                     continue
                 cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-                if not geo["side"] and HIDDEN[0] <= cx <= HIDDEN[2] and cy >= HIDDEN[1]:
+                if HIDDEN is not None and HIDDEN[0] <= cx <= HIDDEN[2] and cy >= HIDDEN[1]:
                     continue
                 view = ("blue" if geo["side"] else "red") if cx < SPLIT_[0] else ("red" if geo["side"] else "blue")
                 bx = float(np.clip(kx, x0, x1)) if kx > 0 else cx
@@ -205,7 +208,7 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
         buf_i.clear()
         buf_f.clear()
 
-    for fi, fr in _prefetched(iter_frames_selected(match_id, needed, start=lo, stop=hi, **({"side_views": True} if geo["side"] else {}))):
+    for fi, fr in _prefetched(iter_frames_selected(match_id, needed, start=lo, stop=hi, **({"side_views": True} if geo["side"] or geo["open"] else {}))):
         if byf is not None and fi in byf:
             for j in byf[fi]:
                 w, h = X1[j] - X0[j], Y1[j] - Y0[j]
@@ -474,8 +477,9 @@ def more_crops(d: pd.DataFrame, tied: np.ndarray, pose: dict) -> np.ndarray:
 SETTLE_MIN = 60   # robots to compare before the field camera may refuse a new fit (every 10th frame is looked at)
 
 
-def settle_pose(pose: dict, d: pd.DataFrame, tr: pd.DataFrame) -> dict:
-    """view_tags.settle with this match's end-view boxes (whole ones) and its tracked, detected robots."""
+def settle_pose(pose: dict, d: pd.DataFrame, tr: pd.DataFrame, hidden: tuple | None = OVERLAY) -> dict:
+    """view_tags.settle with this match's end-view boxes (whole ones) and its tracked, detected robots. hidden: the
+    graphic over the views (geometry()); a camera's own measured banner goes first."""
     from .track import position_offset_m
     from .view_tags import settle
 
@@ -484,9 +488,10 @@ def settle_pose(pose: dict, d: pd.DataFrame, tr: pd.DataFrame) -> dict:
     pts = {}
     for v, p in pose.items():
         x0, y0, x1, y1 = p.get("rect") or VIEWS[v]
-        hide = p.get("banner") or OVERLAY   # cmp2026: the event's name
+        hide = p.get("banner") or hidden   # cmp2026: the event's name
         g = d[(d["view"] == v) & (d.x0 > x0 + 4) & (d.x1 < x1 - 4) & (d.y1 < y1 - 4)]
-        g = g[~((g.y1 >= hide[1] - 4) & (g.x1 > hide[0]) & (g.x0 < hide[2]))]   # bottom hidden by the score bar / banner
+        if hide is not None:
+            g = g[~((g.y1 >= hide[1] - 4) & (g.x1 > hide[0]) & (g.x0 < hide[2]))]   # bottom hidden by the score bar / banner
         pts[v] = (g.frame.to_numpy(int), g[["bx", "by"]].to_numpy(float) - [x0, y0])
     t = tr[(tr.status == "detected") & tr.x_m.notna()]
     xy = t[["x_m", "y_m"]].to_numpy(float)
@@ -521,7 +526,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     else:
         d, crops, pose, tm = detect_and_pose(match_id, int(sel["match_start"]), int(sel["match_end"]))
     wd = work_dir(match_id, "identity")
-    pose = settle_pose(pose, d, tr)
+    pose = settle_pose(pose, d, tr, geometry(match_id)["hidden"])
     (wd / "end_pose.json").write_text(json.dumps(pose, indent=1))
     tied = None
     if s.get("end_tied") and len(d) and any(p.get("ok") for p in pose.values()):   # FRC_IDENTITY_END_TIED
