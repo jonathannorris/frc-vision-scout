@@ -166,7 +166,7 @@ export function stripsHtml(S, metric, shown) {
 // ------------------------------------------------------------------ scouting: defence
 // season_matches.json "def_s" (src/frc_vision_scout/defence.py): seconds of teleop within 5 ft of an opponent, both past the
 // neutral zone on that opponent's side; null when the robot was seen too little to say. Of the robots that spend over a minute there, 95 % reach 10 s; of those that stay out of there none do (22 Dec 2026)
-export const DEF_MIN = 10;
+export const DEF_MIN = 10, DEF_EVENT = 20;
 export const defended = (g) => g.def_s !== null && g.def_s >= DEF_MIN;
 // "1 in 5"; above 3 in 10 the nearest simple fraction, "2 in 5"
 export function oneIn(share) {
@@ -180,11 +180,12 @@ export const DEF_NOTE = `Close defence is time within 5 ft of an opponent on the
 export function defenceHtml(events, ek, games) {
   const e = (events[ek] || {}).defence;
   if (!e) return "";
-  const all = Object.values(events).map((x) => x.defence).filter(Boolean), total = [e.qm[0] + e.playoff[0], e.qm[1] + e.playoff[1]], share = ([a, n]) => (n ? a / n : null), typical = (k) => { const v = all.map((x) => share(x[k])).filter((x) => x !== null); return v.length ? mean(v) : null; };
+  // events are compared from DEF_EVENT matches on: a finals event of 2 or 16 matches says little about how much is usual
+  const big = (x) => x.defence && x.matches >= DEF_EVENT, all = Object.values(events).filter(big).map((x) => x.defence), ranked = big(events[ek]) && all.length > 2, total = [e.qm[0] + e.playoff[0], e.qm[1] + e.playoff[1]], share = ([a, n]) => (n ? a / n : null), typical = (k) => { const v = all.map((x) => share(x[k])).filter((x) => x !== null); return v.length ? mean(v) : null; };
   const rows = [["Qualifications", share(e.qm), typical("qm")], ["Playoffs", share(e.playoff), typical("playoff")]].filter((r) => r[1] !== null), top = Math.max(0.4, ...rows.flat().filter((x) => typeof x === "number")), w = (v) => `${((v / top) * 100).toFixed(1)}%`;
   const place = 1 + all.filter((x) => x.s_match > e.s_match).length, pc = (v) => `${Math.round(v * 100)}%`;
   const teams = [...games].map(([team, l]) => { const g = l.filter((x) => x.def_s !== null); return { team, n: g.length, d: g.filter(defended).length }; }).filter((t) => t.d >= 2).sort((a, b) => b.d / b.n - a.d / a.n || b.d - a.d).slice(0, 5);
-  return `<p class="ec-say"><b>${oneIn(share(total))}</b> robots played defence in a match here.${all.length > 2 ? ` Together they spent ${Math.round(e.s_match)} seconds a match on it, ${place === 1 ? "the most" : place === all.length ? "the least" : nth(place)} of ${all.length} events.` : ""}</p>
+  return `<p class="ec-say"><b>${oneIn(share(total))}</b> robots played defence in a match here. Together they spent ${Math.round(e.s_match)} seconds a match on it${ranked ? `, ${place === 1 ? "the most" : place === all.length ? "the least" : nth(place)} of ${all.length} events` : ""}.${big(events[ek]) ? "" : ` That is from ${events[ek].matches} matches only.`}</p>
     <div class="ec-rows ec-def">${rows.map(([n, v, t]) => `<div class="r"><span class="nm">${n}</span><span class="tr"><i style="width:${w(v)}"></i>${t !== null && all.length > 2 ? `<s style="left:${w(t)}" title="average event: ${pc(t)}"></s>` : ""}</span><span class="v">${pc(v)}</span></div>`).join("")}</div>
     ${all.length > 2 ? `<p class="ec-defkey">Share of robots playing defence <span>average event</span></p>` : ""}
     ${teams.length ? `<h3>Most often on defence</h3><div class="ec-rows ec-def">${teams.map((t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team)}<span class="tr"><i style="width:${pc(t.d / t.n)}"></i></span><span class="v">${t.d} of ${t.n}</span></a>`).join("")}</div>` : ""}
