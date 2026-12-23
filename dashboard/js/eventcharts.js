@@ -4,7 +4,7 @@
 //   ratings (Statbotics' EPA, or The Blue Alliance's OPR when Statbotics has none): ratings
 //   both, to check one against the other: agreement
 // Each has a plain function that works the numbers out (tested in tests/dashboard/event_charts.test.mjs) and one that draws.
-import { esc, toFt } from "./data.js";
+import { esc, toFt, PASS_NOTE } from "./data.js";
 import { TBA, nickname } from "./tba.js";
 import { fin, fx } from "./home.js";
 
@@ -120,7 +120,7 @@ export function bindBracket(root) {
 export const METRICS = [
   { id: "fuel", label: "Fuel", unit: "fuel", note: "Fuel scored in a match." },
   { id: "auto", label: "Auto", unit: "fuel", note: "Fuel scored in auto." },
-  { id: "pass_own", label: "Passes", unit: "passes", note: "Fuel sent towards its own zone. Some passes are not seen." },
+  { id: "pass_own", label: "Passes", unit: "passes", plain: true, note: `Fuel sent towards its own zone. ${PASS_NOTE}` },
   { id: "def_s", label: "Defence", unit: "seconds", note: "Close defence: seconds within 5 ft of an opponent on their side of the field. Blocking in the neutral zone is not counted." },
   { id: "dist_m", label: "Distance", unit: "ft", conv: toFt, note: "Feet driven in a match." },
   { id: "dead_s", label: "Stopped", unit: "seconds", note: "Seconds standing still for no visible reason." },
@@ -152,13 +152,13 @@ export function strips(games, metric) {
     const s = pts.map((p) => p.v).sort((a, b) => a - b);
     list.push({ team, pts, avg: mean(s), lo: quantile(s, 0.25), hi: quantile(s, 0.75) });
   }
-  return { max: niceMax(Math.max(0, ...list.flatMap((t) => t.pts.map((p) => p.v)))), list: list.sort((a, b) => b.avg - a.avg || a.team - b.team) };
+  return { max: niceMax(Math.max(0, ...list.flatMap((t) => t.pts.map((p) => p.v)))), list: list.sort((a, b) => (metric === "pass_own" ? 0 : b.avg - a.avg) || a.team - b.team) }; // passes: by team number (PASS_NOTE)
 }
 const who = (t) => { const n = nickname(t); return `<span class="t"><b>${esc(t)}</b><span class="nk">${esc(n)}</span></span>`; };
 const more = (n, shown, key) => (n > shown ? `<button type="button" class="ec-more" data-more="${key}">Show all ${n} teams</button>` : "");
 export function stripsHtml(S, metric, shown) {
   const k = METRICS.find((m) => m.id === metric), x = (v) => `${((v / S.max) * 100).toFixed(1)}%`;
-  return `<div class="ec-rows ec-strips"><div class="r ax" aria-hidden="true"><span></span><span class="tr">${[0, S.max / 2, S.max].map((v) => `<i style="left:${x(v)}">${+v.toFixed(1)}</i>`).join("")}</span><span class="v">average</span></div>
+  return `<div class="ec-rows ec-strips${k.plain ? " plain" : ""}"><div class="r ax" aria-hidden="true"><span></span><span class="tr">${[0, S.max / 2, S.max].map((v) => `<i style="left:${x(v)}">${+v.toFixed(1)}</i>`).join("")}</span><span class="v">average</span></div>
     ${S.list.slice(0, shown).map((t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team)}<span class="tr"><i class="bd" style="left:${x(t.lo)};right:${(100 - (t.hi / S.max) * 100).toFixed(1)}%"></i>${t.pts.map((p) => `<i class="d${p.playoff ? " po" : ""}" style="left:${x(p.v)}" title="${esc(p.label)}: ${Math.round(p.v)} ${k.unit}"></i>`).join("")}<i class="av" style="left:${x(t.avg)}"></i></span><span class="v">${t.avg < 10 ? t.avg.toFixed(1) : Math.round(t.avg)}</span></a>`).join("")}
     </div>${more(S.list.length, shown, "strips")}`;
 }

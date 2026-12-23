@@ -2,7 +2,7 @@
 // page, one source of numbers per tab: Scouting and Autos are this project's video tracking, Matches the official results
 // with Statbotics' rating. Scouting and Matches read season.json and season_matches.json only; Autos also the meta.json of
 // the matches it shows, one event at a time. (Until 22 Dec 2026 there were Matches, Compare matches and Auto routines.)
-import { esc, toFt, loadMeta } from "./data.js";
+import { esc, toFt, loadMeta, PASS_NOTE } from "./data.js";
 import { TBA, tbaTeamLink, nickname, teamInfo } from "./tba.js";
 import { loadSeason, loadFigures, official, fin, fx, int } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
@@ -80,6 +80,7 @@ export function standing(season, team, eks = null) {
   const me = averageAt(season.teams[team], eks), others = Object.values(season.teams).map((t) => averageAt(t, eks)).filter((s) => s && s.n >= min);
   if (!me || me.n < min) return out;
   for (const [k, label, unit = "", conv, less] of STAND) {
+    if (k === "pass_own") continue; // no ranking by passes for now (data.js PASS_NOTE)
     const enough = (s) => fin(s[k]) && !(k === "def_s" && s.def_n < min); // defence asks for that many matches where it was counted
     if (!enough(me)) continue;
     const c = conv || ((v) => v), all = others.filter(enough).map((s) => c(+s[k])).sort((a, b) => a - b), v = c(+me[k]);
@@ -200,7 +201,7 @@ export class TeamView {
         ${groups.length ? `<section><h2>Against other robots</h2>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
         <section><h2>Where it spends the match</h2>${zonesHtml(season, team, evs)}${defence ? `<h2>How often it plays defence</h2>${defence}` : ""}</section>
       </div>
-      <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}</details>`;
+      <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}<p class="note small">${PASS_NOTE}</p></details>`;
     const draw = (id) => {
       const k = metrics.find((m) => m.id === id) || metrics[0], B = barsHtml(evs, k.id);
       this.metric = k.id;
