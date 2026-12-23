@@ -1070,7 +1070,6 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 }
 
 /* ---------------------------------------------------------------- the Data page (js/datapage.js) */
-@media (max-width: 780px) { .tabs a.wide { display: none; } } /* the phone's header has no room for a third tab; its GitHub icon and the footer go there */
 .play-data { margin: 18px 0 0; } .play-data a { display: inline-block; padding: 10px 0; color: var(--focus); }
 .dt { max-width: 860px; } .dt h1 { margin: 14px 0 4px; font-size: 30px; } .dt h2 { margin: 34px 0 10px; font-size: 19px; } .dt p { margin: 0 0 12px; line-height: 1.5; } .dt-lead { font-size: 16px; color: var(--text-2); }
 .dt a:not(.dt-get, .dt-gh) { color: var(--focus); } .dt-pick { display: block; flex: 1 1 260px; max-width: 420px; margin-bottom: 12px; } .dt-pick span { display: block; margin-bottom: 4px; font-size: 13px; color: var(--text-2); }
