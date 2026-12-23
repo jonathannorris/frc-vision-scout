@@ -631,8 +631,8 @@ def launch_tables_of(match_id: str, src: dict) -> dict:
     counted (fuel_views.launch_tables); src itself when the fuel stage ran without FRC_FUEL_FROM_VIEWS."""
     from . import fuel_views as FV
 
-    used = ((src.get("fuel_report.json") or {}).get("launch_source") or {}).get("alliances") or {}
-    if "launches.csv" not in src or all(v == "field_camera" for v in used.values()):
+    rows = (src.get("fuel_report.json") or {}).get("robot_launches") or []
+    if "launches.csv" not in src or all(r.get("source") == "none" for r in rows):
         return src
     views = FV.read(match_id, None, 0, 10 ** 9)
     if not views["alliances"]:

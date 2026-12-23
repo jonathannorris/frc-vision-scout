@@ -946,6 +946,10 @@ in place, `frc-vision-scout fuel <match> --force` with the switch set is enough.
   more balls near its launches, the counter missed some: the robot's launches of that period go up to its fuel, and the high by as
   many (`shots_added` says how many). Balls with no launch near them stay unattributed. Robots + human player + unattributed = the
   score bar, as before.
+- **Far too few attempts counted.** An alliance cannot score more than it sent. With fewer than 0.8 counted attempts (robots and
+  human player) per ball on the bar over the match, that alliance is split by the field camera, as without a usable view, and no robot
+  of it gets grade A. Its rows in `robot_launches` keep their source and get `attempts_low: true` and a high of at least the
+  alliance's fuel. Over the match only: by period the ratio is noise, and the limit by period above covers it.
 - In Ontario launches weigh more where the counter finds fewer of them: within 1.5 m (5 ft) of the alliance camera (79% found under
   the right robot) and where the tracker did not see the robot (80%), against 92% elsewhere (13 simulated matches). Their high goes
   up by half their number.
@@ -971,7 +975,7 @@ in place, `frc-vision-scout fuel <match> --force` with the switch set is enough.
 | `robot_fuel.csv` | one more column, `launch_source`: `alliance_view`, `field_camera_v3` or `field_camera`. `hub_launches_detected` and the wasted and after-buzzer launches are the new counts |
 | `fuel_report.json` | `launch_source`, `robot_launches` and `launch_frames` (the periods, for the export) |
 | `meta.json` `launch_source` | `{"method": "alliance_views_v2", "alliances": {"red": "alliance_view", "blue": "field_camera"}}` |
-| `meta.json` `tables.robot_launches` | one row per robot and period (`auto`, `shift1`.., `teleop`, `total`): `slot`, `team`, `alliance`, `period`, `source` (`alliance_view`, in Houston and California `field_camera_v3`, or `none`), `shots`, `shots_low`, `shots_high`, `shots_added`, `shots_unsure`, and `passes`, `passes_low`, `passes_high` |
+| `meta.json` `tables.robot_launches` | one row per robot and period (`auto`, `shift1`.., `teleop`, `total`): `slot`, `team`, `alliance`, `period`, `source` (`alliance_view`, in Houston and California `field_camera_v3`, or `none`), `shots`, `shots_low`, `shots_high`, `shots_added`, `attempts_low`, `shots_unsure`, and `passes`, `passes_low`, `passes_high` |
 
 `shots` are launches at the own hub up to the buzzer, misses included. With `source` `none` the numbers are null: not counted,
 not zero. `shots_unsure` are the shots among them that were fired while the robot's name was unknown (`id_state` `U`,
