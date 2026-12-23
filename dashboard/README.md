@@ -203,6 +203,12 @@ switch above it, **Field 3D | 2D**, brings back the 2D map (the map, its key and
 and behave exactly as before). The choice is kept in this browser (`localStorage` key `frcdash.fieldView`, `"3d"` or
 `"2d"`, every access in try/catch; without storage the page starts in 3D each time). `js/field3d.js` holds the glue.
 
+When a browser's graphics fail (seen in Firefox on Windows), it empties everything drawn on the graphics card. So every 2D canvas
+goes through `context2d()` in `js/draw.js`, which keeps it in ordinary memory; never call `getContext("2d")` yourself
+(`tests/dashboard/canvas_memory.test.mjs`). The 3D view is built again once the graphics are back; if they fail a second time in the same
+match, or stay away, the 2D map takes over with a note, and pressing 3D tries again. The homepage goes back to its video alone.
+
+
 - The replay is the component developed in `experiments/replay3d/` (not part of the dashboard; see its
   `docs/index.html`). Its thirteen modules are copied unchanged into `dashboard/js/replay3d/` by
   `python3 dashboard/copy_replay3d.py` (below). The page imports `js/replay3d/replay.js` with a dynamic `import()` only
