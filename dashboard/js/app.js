@@ -30,7 +30,7 @@ const $ = (id) => document.getElementById(id);
 // (training = "Training data: robot photos", /training[/<event>], linked only from the footer; no top-bar tab)
 const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", training: "training", data: "data" };
 const HEAD = { play: "matchHead", robots: "matchHead", auto: "matchHead", team: "teamHead" };
-const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams", data: "data" };
+const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams" };
 
 class App {
   constructor() {
