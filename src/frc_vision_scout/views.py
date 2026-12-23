@@ -871,7 +871,7 @@ def main():
     from . import headings as H
     from .detect import YoloRobotDetector, weights_for
 
-    gpu_share.wait_asleep()
+    gpu_share.prepare()
     looker = H.looker_or_none()      # None with FRC_HEADINGS=0; missing weights: a message, no angle
     dets: dict = {}   # one detector per weights file (the Championship layout has its own)
     for m in [x for x in a.match.split(",") if x]:

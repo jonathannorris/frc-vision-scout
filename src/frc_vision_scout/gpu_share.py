@@ -23,18 +23,22 @@ def enabled() -> bool:
     return os.environ.get(ENV, "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def wait_asleep(device: int = 0) -> bool:
-    """NVIDIA only, to be called before this process first uses the card: while the card works, the waiting processor thread sleeps. By default it
-    spins, a whole processor thread for as long as the card is busy, longer still with several lanes (experiment 105). It changes how the processor
-    waits, nothing that is computed. False where there is no NVIDIA driver, or with FRC_GPU_WAIT=spin."""
+def prepare(device: int = 0) -> bool:
+    """NVIDIA only, to be called before this process first uses the card (experiment 105). Nothing that is computed changes.
+      - while the card works, the waiting processor thread sleeps. By default it spins: a whole processor thread for as long as the card is
+        busy, longer still with several lanes. FRC_GPU_WAIT=spin leaves it so;
+      - PyTorch's memory in segments that grow: a fifth less of the card held for the same tensors.
+    False where there is no NVIDIA driver, or with FRC_GPU_WAIT=spin."""
     import ctypes
 
-    if os.environ.get("FRC_GPU_WAIT", "").strip().lower() == "spin":
-        return False
     try:
         cuda, dev = ctypes.CDLL("libcuda.so.1"), ctypes.c_int()
-        return (cuda.cuInit(0) == 0 and cuda.cuDeviceGet(ctypes.byref(dev), device) == 0
-                and cuda.cuDevicePrimaryCtxSetFlags_v2(dev, BLOCKING_SYNC) == 0)
+        if cuda.cuInit(0) or cuda.cuDeviceGet(ctypes.byref(dev), device):
+            return False
+        os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
+        if os.environ.get("FRC_GPU_WAIT", "").strip().lower() == "spin":
+            return False
+        return cuda.cuDevicePrimaryCtxSetFlags_v2(dev, BLOCKING_SYNC) == 0
     except (OSError, AttributeError):
         return False
 

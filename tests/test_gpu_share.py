@@ -51,22 +51,25 @@ def test_gives_up(monkeypatch):
     assert len(calls) == 3
 
 
-def test_waiting_asleep_is_only_for_nvidia_and_can_be_switched_off(monkeypatch):
+def test_prepare_is_only_for_nvidia_and_waiting_can_stay_as_it_was(monkeypatch):
     import ctypes
 
     calls = []
+    monkeypatch.setenv("PYTORCH_ALLOC_CONF", "x")          # restored after the test; a setting of the user's own stays
 
     class Cuda:
         def __getattr__(self, name):
             return lambda *a: calls.append((name, a[-1])) or 0
     monkeypatch.delenv("FRC_GPU_WAIT", raising=False)
     monkeypatch.setattr(ctypes, "CDLL", lambda n: Cuda())
-    assert G.wait_asleep() and calls[-1] == ("cuDevicePrimaryCtxSetFlags_v2", 4)
+    assert G.prepare() and calls[-1] == ("cuDevicePrimaryCtxSetFlags_v2", 4) and G.os.environ["PYTORCH_ALLOC_CONF"] == "x"
+    del G.os.environ["PYTORCH_ALLOC_CONF"]
+    assert G.prepare() and G.os.environ["PYTORCH_ALLOC_CONF"] == "expandable_segments:True"
     monkeypatch.setenv("FRC_GPU_WAIT", "spin")
-    assert not G.wait_asleep()
+    assert not G.prepare()
     monkeypatch.delenv("FRC_GPU_WAIT")
 
     def none(n):
         raise OSError(n)
     monkeypatch.setattr(ctypes, "CDLL", none)
-    assert not G.wait_asleep()
+    assert not G.prepare()

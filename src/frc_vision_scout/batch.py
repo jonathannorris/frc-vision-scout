@@ -617,7 +617,7 @@ def _worker_init(env: dict) -> None:
 def _gpu_worker_init(env: dict) -> None:
     _worker_init(env)
     if str(env.get("FRC_DETECT_DEVICE") or "").startswith("cuda"):
-        gpu_share.wait_asleep()
+        gpu_share.prepare()
 
 
 def task_pre(m: str, todo: list[str], measure: bool) -> dict:
@@ -801,12 +801,12 @@ _LOOK: list = []
 
 
 def _looker():
-    """The headings' networks for the detection process, loaded once (None with FRC_HEADINGS off)."""
+    """The headings' networks for the detection process, loaded once (None with FRC_HEADINGS=0 or without their file)."""
     from . import headings as H
 
-    if H.enabled() and not _LOOK:
-        _LOOK.append(H.Looker())
-    return _LOOK[0] if _LOOK else None
+    if not _LOOK:
+        _LOOK.append(H.looker_or_none())
+    return _LOOK[0]
 
 
 def task_detect(m: str, stop: int | None) -> dict:
