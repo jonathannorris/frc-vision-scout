@@ -166,7 +166,7 @@
     "2026arc_qm111:4018",
     "2026arc_qm62:3732"
    ],
-   "bearing_deg": 180,
+   "bearing_deg": 0,
    "arc_deg": 17,
    "trim": "black_oxide",
    "volley_weights": [
@@ -188,7 +188,7 @@
    "rate_per_s": 13.4,
    "scatter_m": 0.133,
    "range_bias_m": 0.0,
-   "bearing_deg": 180,
+   "bearing_deg": 0,
    "arc_deg": 12,
    "min_range_m": 1.13,
    "max_range_m": 5.9,
@@ -201,7 +201,8 @@
    "sf5m1:4923",
    "2026arc_qm111:4018",
    "2026arc_qm62:3732"
-  ]
+  ],
+  "bearing_note": "Shoots over the intake side, corrected 22 December 2026 on the rotation experiment's pictures of three Archimedes matches (5 of 5 readable). Rendered matches of that day and before have it shooting over the back."
  },
  "5940": {
   "bumper_width_m": 0.893,

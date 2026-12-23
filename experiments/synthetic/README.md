@@ -1840,7 +1840,61 @@ For later matches, also from the tracking session (experiment 95): the heading f
 about 14 degrees off the real robots' headings. The truth is exact for its own pictures. Real headings can now be
 measured, so use those when a new job is built.
 
+### All twelve matches again in the new look, and three new ones (22 December, evening)
+
+The owner: "ok I added more credit, re-render them", then "Yes, rent them, up to $5" for three matches with movement never simulated before (the
+tracking session's final test). Run by Claude on three rented RTX 4090s, five workers each (four for Houston), Baku 0.7.5.
+
+- **The twelve:** the movement of 21 December rebuilt (same fuel totals and launch counts), with the third realism pass, the modelled people, 16
+  samples and robots steadied in all cameras. Truth check passed on every frame of every match.
+- **Time and black balls** (card minutes from start to last picture):
+
+  | Match | Minutes | Frames with black balls, redrawn |
+  |---|---:|---:|
+  | North Bay Q2 | 69 | 0 |
+  | Durham Q55 | 76 | 0 |
+  | McMaster Q47 | 83 | 0 |
+  | Windsor Q61 | 59 | 41 |
+  | Humber Q48 | 75 | 0 |
+  | Waterloo Q10 | 82 | 79 |
+  | Georgian Q46 | 73 | 89 |
+  | Niagara Q7 | 75 | 0 |
+  | Provincials Science Q60 | 87 | 32 |
+  | Provincials Final 1 | 77 | 0 |
+  | Daly Q45 (Houston) | 121 | 0 |
+  | Einstein semifinal 5 (Houston) | 130 | 21 |
+
+  So a black stretch still comes in about half of the matches. `vast/scan_box.py` now finds them on the rented machine right after the render, and
+  the stretch is drawn again there (`FRESH_FIELD=1`) and scanned again before the machine goes on. Every redraw was clean at the first try.
+- **One format for the end cameras' masks.** Drawn by Workbench they always come out as `id_view_red` and `id_view_blue`, at every event.
+  `alliance_truth.py` and `training_archive.py --alliance` package all of them.
+- **Houston's stands.** At Daly and Einstein the main camera stands on the other side of the field, so the simulated stands were behind every
+  camera. `stands` in `refine_2026.json` now builds them where the cameras look (`venue.across`), full and in the event's colours, on a dark floor.
+- **Shirt numbers.** The tracker read one "2852" shirt as a robot 16 times in qualification 75. `shirt_print` in `refine_2026.json` makes the print a
+  worn grey, and smaller for people at the near rail. Qualification 75, McMaster Q47, Durham and North Bay were drawn before this and keep white numbers.
+- **Measured headings, tried and dropped for the twelve.** The rotation study (`experiments/orientation`) measures a robot's angle on the real video;
+  our heading files are 5 to 25 degrees off it. `measured_headings.py` corrects them to 1 to 5 degrees, but the shooting and the pickups were
+  tuned on the old headings, and scores fell by 8 to 39% on the four matches compared. So the twelve keep the old headings.
+- **Robot models.** 188, 8729 and 7407 shoot over the intake side, not over the back (`bearing_note` in their profiles says who saw what; 9562 is
+  open). Corrected after these renders, so Durham, North Bay and Einstein still show the old side. Rebuild them from the commit before this one.
+
+**Three new matches.** They are the tracking session's held-back test, so which matches, robots and results they have is written here only
+after that test. What made a new match of a known event quick (about an hour of preparation for all three):
+
+1. The event's camera fits and venue were there. The wide cameras had not moved since the old match. The end cameras had, by up to 17 degrees: each
+   was turned to its new place from points matched between the old and the new video (left over: 0.2 to 0.9 px at the median).
+2. Most robots had a model from another match. The rest were made from the closest existing model.
+3. Headings are the measured ones from the start. Which side is the front was found along the whole match from the study's own front, the shots of
+   robots whose shooter does not turn, and driving, and checked on close pictures with the front drawn in.
+4. When each robot may shoot comes from the real match's own launches: windows of 14 to 16 frames around them, with a rate from their number.
+   Every simulated shot is within 0.6 s of a real one of the same robot, and the most balls in one second are like the real match.
+5. Fuel totals stay below the real ones where robots pick balls up very fast. Human players' throws are borrowed from the event's other match.
+
+Work folder with the scripts of this night (private): `data/work/synth_20261212/realism4_20261222/`.
+
 ### The recorded data drawn on a real match video (14 December)
+
+**The NAS copies in `FRC Match Tracker Data/overlay_*` were deleted on 22 December 2026; the public address is the only copy.** Never remove those files from the bucket.
 
 The owner asked for a video of what the main session records, laid over the match's own video, for the Ontario
 provincials' qualification 75, and settled on plain 2D drawing instead of a Blender render. `data_overlay.py` does

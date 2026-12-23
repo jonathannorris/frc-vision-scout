@@ -17,7 +17,7 @@ import numpy as np
 import field_model as FM
 
 KEYS = {'surfaces', 'cover', 'net', 'teams', 'materials', 'tags', 'panels', 'floor', 'cameras', 'finish', 'balls',
-        'hall', 'note', 'paint', 'finish_glow', 'loose_pack', 'desk', 'lights', 'foam', 'crew_numbers', 'tailor', 'strict', 'tone', 'raise', 'public', 'hall_gain', 'people'}
+        'hall', 'note', 'paint', 'finish_glow', 'loose_pack', 'desk', 'lights', 'foam', 'crew_numbers', 'tailor', 'strict', 'tone', 'raise', 'public', 'hall_gain', 'people', 'stands', 'shirt_print'}
 
 
 def merge(a, b):
@@ -211,6 +211,23 @@ def tufts(piece, cfg, rng):
             piece['fmat'].append(mats[0])
 
 
+def soft_prints(job, cfg):
+    """Team numbers on shirts: worn grey print, and smaller on the people who stand at the rail in front of the robots.
+    At full white the bumper reader took a shirt for a robot 16 times in one match; on real video it hardly ever does."""
+    job['materials']['print_worn'] = dict(color=cfg['color'], rough=.9)
+    n = small = 0
+    for mover in job['movers']:
+        for text in mover.get('kids') or []:
+            if text.get('mat') != 'print_white' or not str(text.get('body', '')).isdigit():
+                continue
+            text['mat'] = 'print_worn'
+            n += 1
+            if mover['loc'][0][1] > cfg['rail_y']:
+                text['height'] *= cfg['scale']
+                small += 1
+    return dict(numbers=n, smaller=small)
+
+
 def plain_shirts(job, share):
     """Only some of a drive team wears a numbered shirt. Keep the chosen share behind the end walls. People along
     the sidelines were placed from the video, so theirs stay."""
@@ -359,6 +376,8 @@ def after(job, truth, extra, dst):
             result.setdefault('raised', []).append(s['name'])
     if 'crew_numbers' in extra:
         result['plain_shirts'] = plain_shirts(job, extra['crew_numbers'])
+    if 'shirt_print' in extra:
+        result['shirt_print'] = soft_prints(job, extra['shirt_print'])
     if 'tailor' in extra and not any('uv' in q for q in job['movers']):
         result['people'] = tailor(job, extra['tailor'])
     if 'lights' in extra:

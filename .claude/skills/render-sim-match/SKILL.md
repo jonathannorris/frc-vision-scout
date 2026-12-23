@@ -178,8 +178,13 @@ private run notes (not in the repo): `data/work/synth_20261212/codex_realism_202
   the people and keeps the number of drawn objects constant; `realism_range.sh` draws the end cameras' masks with
   Workbench and needs `vast/lens_masks.py` beside it on the machine. 240 frames went from 416 to 246 s. Build older
   scenes again (about 45 s). README, "Where the render time went".
-- **Cost now:** about an hour and $0.50 for a whole Ontario match on one RTX 4090 with five workers. This is projected from
-  240 and 300 frames; the match rendered before the change took 1 h 44 min and $0.88. The figures below are for the older look.
+- **Measured cost, whole matches (22 December 2026):** an Ontario match 59 to 87 minutes on an RTX 4090 with five workers, a Houston one 121 to
+  130 minutes with four (five do not fit in 24 GB). About $0.60 and $1.05. Copying is 4 to 7 GB a match, 10 to 25 minutes; finishing and checks on
+  the Mac 15 to 40 minutes, one at a time. Keep 45 GB free on the work disk: a match is 12 to 20 GB of pictures until it is packed to the NAS.
+- **Black balls:** after every range run `python3 scan_box.py jobs/<job> <tag> <first> <end> <parts>` on the machine (needs OpenCV there), draw the
+  stretches it prints again with `FRESH_FIELD=1` and a margin of three frames, scan those, then stage them with `fuel_guard.py --replace`.
+- **A new match of an event already built:** README, "All twelve matches again in the new look, and three new ones": turn the end cameras from matched
+  points, reuse robot models by team, measured headings from the start, shooting windows from the match's own launches.
 - **Shimmer check:** the finish log must say `robots steadied in all cameras`. A `WARNING: robots NOT steadied` means the end
   cameras' masks are missing: pull with `--view-ids`, and stage black-ball repairs with the current `fuel_guard.py`.
 - **Measured by Codex on one RTX 4090:** Ontario about 41 to 44 min and $0.42 to $0.54 a match, Championship 44 min
