@@ -1,7 +1,6 @@
 // The list pages and the headers that tie the site together (laid out like The Blue Alliance: events -> an event's
 // matches -> a match; teams -> a team's matches across the season):
 //   EventView     /event/<event>[/matches|scouting|rankings] (pictures: eventcharts.js)
-//   TeamListView  /teams
 //   matchHeader   the breadcrumb, previous / next and score box above a match's Playback / Robots / Auto tabs
 //   (the team page is teampage.js)
 //   Search        the search box in the top bar (team number or nickname, event name)

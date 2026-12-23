@@ -1044,7 +1044,8 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 @media (max-width: 760px) { .mh-title .mh-tba { margin-right: auto; } }
 /* ---------------------------------------------------------------- the Teams page (js/teamlist.js) */
 .ico { --s: 40px; flex: none; display: inline-block; width: var(--s); height: var(--s); border-radius: 5px; background: #323842 url(img/teams/avatars.png) calc(var(--x) * var(--s) * -1) calc(var(--y) * var(--s) * -1) / calc(var(--n) * var(--s)) auto no-repeat; }
-.ico.none { background: #24272c; }
+.ico.lt { background-color: #cdd2da; } .ico.none { display: inline-grid; place-items: center; background: #2b3038; font: 700 calc(var(--s) * 0.36) var(--narrow); color: #9aa1ad; }
+.ico.none::after { content: attr(data-t); } #teamHead .ico { --s: 48px; float: left; margin: 2px 12px 6px 0; }
 .tl-h { margin: 14px 0 4px; font-size: 30px; }
 .tl-q { display: block; max-width: 520px; margin: 14px 0 0; } .tl-q input { width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 17px; }
 .tl-found { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .tl-found:empty { display: none; } .tl-found p { align-self: center; margin: 0 6px; color: var(--text-2); }
@@ -1054,9 +1055,10 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .tl-read { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 8px 0 4px; line-height: 1.4; } .tl-read b { font-size: 18px; } #view-teamlist .tl-read a { font-size: 17px; color: var(--text); }
 .tl-read .ico { --s: 48px; }
 .tl-hill canvas { display: block; width: 100%; height: 250px; border-bottom: 1px solid var(--text-3); touch-action: pan-y; }
-.tl-ax { display: flex; justify-content: space-between; margin: 5px 0 0; font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tl-ax { display: grid; grid-template-columns: repeat(3, 1fr); margin: 5px 0 0; font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 #view-teamlist h2 { margin: 30px 0 10px; } #view-teamlist .tp-bkey { margin-bottom: 8px; }
 .tl-top a { display: grid; grid-template-columns: 1.9rem 40px 13rem minmax(0, 1fr) 3.4rem; align-items: center; gap: 12px; min-height: 50px; border-bottom: 1px solid var(--grid); color: var(--text); text-decoration: none; font-variant-numeric: tabular-nums; }
+.tl-ax span:nth-child(2) { text-align: center; } .tl-ax span:nth-child(3) { text-align: right; }
 .tl-top a:hover { background: var(--surface); } .tl-top .p { text-align: right; color: var(--text-2); } .tl-top .t { display: flex; align-items: baseline; gap: 9px; min-width: 0; } .tl-top .t b { font-size: 17px; }
 .tl-top .t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-2); } .tl-top .b i { display: block; height: 14px; background: var(--bar); } .tl-top .b em { display: block; height: 100%; background: var(--scout); }
 .tl-top:not(.fuel) a:first-child .b i { background: var(--scout); } .tl-top .v { text-align: right; font-size: 16px; font-weight: 650; }

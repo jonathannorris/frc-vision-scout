@@ -9,6 +9,7 @@ import { eventLine, isHouston } from "./eventnames.js";
 import { drawAutos, LANES, quality } from "./autoview.js";
 import { eventRows, matchTable, subTabs, eventInfo, played, SB_SITE } from "./pages.js";
 import * as C from "./eventcharts.js";
+import { loadIcons, iconHtml } from "./teamlist.js";
 
 const $ = (id) => document.getElementById(id);
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
@@ -23,8 +24,9 @@ export function teamHeader(app, team, tab) {
   const where = [info.city, info.state_prov, info.country].filter(Boolean).join(", ");
   $("teamHead").innerHTML = `
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/teams">Teams</a><span aria-hidden="true">›</span><span>${esc(team)}</span></nav>
-    <div class="page-head"><h1>${esc(team)}${nick ? ` <span class="t-nick">${esc(nick)}</span>` : ""}</h1>${where ? `<p class="dim">${esc(where)}</p>` : ""}</div>
+    <div class="page-head"><span id="tIcon"></span><h1>${esc(team)}${nick ? ` <span class="t-nick">${esc(nick)}</span>` : ""}</h1>${where ? `<p class="dim">${esc(where)}</p>` : ""}</div>
     ${subTabs(TABS.map(([id, name, path]) => [id, name, base + path, has || id === "matches" ? null : "no tracked matches for this team"]), tab, "Team pages")}`;
+  loadIcons().then((I) => { const el = $("tIcon"); if (el && I && I.at.has(String(team)) && app.team === team) el.outerHTML = iconHtml(I, team); });
 }
 
 // ------------------------------------------------------------------ the numbers

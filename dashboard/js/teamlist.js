@@ -12,25 +12,25 @@ import { niceMax, nth } from "./eventcharts.js";
 
 const $ = (id) => document.getElementById(id);
 const href = (t) => `/team/${encodeURIComponent(t)}`;
-const num = (v) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : int(Math.round(v)));
+const num = (v, dp) => (dp ? v.toFixed(dp) : v < 10 ? v.toFixed(1).replace(/\.0$/, "") : int(Math.round(v)));
 // passes are not here on purpose (data.js PASS_NOTE). zero: the scale starts at 0
 const MEASURES = [
   { id: "fuel", label: "Fuel", unit: "fuel a match", zero: true },
   { id: "auto", label: "Auto", unit: "fuel in auto", zero: true },
   { id: "def_s", label: "Defence", unit: "seconds of close defence a match", zero: true },
   { id: "dist_m", label: "Distance", unit: "ft a match", conv: toFt },
-  { id: "spd_p95", label: "Top speed", unit: "ft/s", conv: toFt },
+  { id: "spd_p95", label: "Top speed", unit: "ft/s", conv: toFt, dp: 1 },
 ];
 
 // ------------------------------------------------------------------ the teams' icons, one picture for all
 let icons = null;
 export function loadIcons() {
-  if (!icons) icons = loadJSON("/img/teams/avatars.json").then((d) => ({ cols: d.cols, rows: Math.ceil(d.teams.length / d.cols), at: new Map(d.teams.map((t, i) => [String(t), i])) })).catch(() => null);
+  if (!icons) icons = loadJSON("/img/teams/avatars.json").then((d) => ({ cols: d.cols, rows: Math.ceil(d.teams.length / d.cols), at: new Map(d.teams.map((t, i) => [String(t), i])), light: new Set((d.light || []).map(String)) })).catch(() => null);
   return icons;
 }
 export function iconHtml(I, team) {
   const i = I && I.at.get(String(team));
-  return i === undefined || i === null ? `<i class="ico none"></i>` : `<i class="ico" style="--x:${i % I.cols};--y:${Math.floor(i / I.cols)};--n:${I.cols}"></i>`;
+  return i === undefined || i === null ? `<i class="ico none" data-t="${esc(team)}" aria-hidden="true"></i>` : `<i aria-hidden="true" class="ico${I.light && I.light.has(String(team)) ? " lt" : ""}" style="--x:${i % I.cols};--y:${Math.floor(i / I.cols)};--n:${I.cols}"></i>`;
 }
 
 // ------------------------------------------------------------------ the numbers
@@ -38,7 +38,7 @@ export function iconHtml(I, team) {
 export function places(season) {
   const by = new Map();
   for (const ek of Object.keys(season.events).filter(Boolean)) { const l = eventLine(ek, { ...season.events[ek], ...eventInfo(ek) }), k = isHouston(l) ? "Championship" : l.district; by.set(k, [...(by.get(k) || []), ek]); }
-  const rank = (k) => (k === "Ontario" ? 0 : k === "Championship" ? 9 : 1);
+  const rank = (k) => (k === "Ontario" ? 0 : k === "Championship" ? 1 : 2);
   return [{ id: "all", name: "All events", eks: null }, ...[...by].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).map(([name, eks]) => ({ id: name, name, eks }))];
 }
 // the teams with enough matches there, the highest first: [{team, v, auto (of the fuel), pos}]
@@ -131,14 +131,14 @@ export class TeamListView {
       g.font = "700 14px system-ui, sans-serif"; g.textBaseline = "top"; g.textAlign = left ? "right" : "left"; g.fillText(show.team, show.x + (left ? 4 : -4), 0);
     }
     const who = show ? show.team : this.pick;
-    $("tlRead").innerHTML = `${iconHtml(this.icons, who)}<span><a href="${href(who)}">${esc(who)} ${esc(nickname(who))}</a><br>${show ? `<b>${num(show.v)}</b> ${k.unit}, ${nth(show.pos)} of ${int(rows.length)}` : "not enough matches there"}</span>`;
-    $("tlAx").innerHTML = [S.lo, (S.lo + S.hi) / 2, S.hi].map((v, i) => `<span>${num(v)}${i === 2 ? ` ${k.unit}` : ""}</span>`).join("");
+    $("tlRead").innerHTML = `${iconHtml(this.icons, who)}<span><a href="${href(who)}">${esc(who)} ${esc(nickname(who))}</a><br>${show ? `<b>${num(show.v, k.dp)}</b> ${k.unit}, ${nth(show.pos)} of ${int(rows.length)}` : "not enough matches there"}</span>`;
+    $("tlAx").innerHTML = [S.lo, (S.lo + S.hi) / 2, S.hi].map((v, i) => `<span>${num(v, k.dp)}${i === 2 ? ` ${k.unit}` : ""}</span>`).join("");
   }
 
   paintTop() {
     const k = MEASURES.find((m) => m.id === this.measure), rows = this.rows.slice(0, this.top), fuel = this.measure === "fuel", max = rows.length ? (k.zero ? rows[0].v : niceMax(rows[0].v)) : 1, w = (v) => `${((v / max) * 100).toFixed(1)}%`;
     $("tlTop").innerHTML = `<h2>${this.spot.id === "all" ? "Top teams of the season" : `Top teams, ${esc(this.spot.name)}`}</h2>${fuel ? `<p class="ec-bars tp-bkey"><span class="au">Auto</span><span>Rest of the match</span></p>` : ""}
-      <div class="tl-top${fuel ? " fuel" : ""}">${rows.map((r) => `<a href="${href(r.team)}"><span class="p">${r.pos}</span>${iconHtml(this.icons, r.team)}<span class="t"><b>${esc(r.team)}</b><span>${esc(nickname(r.team))}</span></span><span class="b"><i style="width:${w(r.v)}">${fuel ? `<em style="width:${((Math.min(r.auto, r.v) / (r.v || 1)) * 100).toFixed(1)}%"></em>` : ""}</i></span><span class="v">${num(r.v)}</span></a>`).join("")}</div>
+      <div class="tl-top${fuel ? " fuel" : ""}">${rows.map((r) => `<a href="${href(r.team)}"><span class="p">${r.pos}</span>${iconHtml(this.icons, r.team)}<span class="t"><b>${esc(r.team)}</b><span>${esc(nickname(r.team))}</span></span><span class="b"><i style="width:${w(r.v)}">${fuel ? `<em style="width:${((Math.min(r.auto, r.v) / (r.v || 1)) * 100).toFixed(1)}%"></em>` : ""}</i></span><span class="v">${num(r.v, k.dp)}</span></a>`).join("")}</div>
       ${this.rows.length > this.top ? `<button type="button" class="ec-more" data-more>Show more</button>` : ""}`;
   }
 
