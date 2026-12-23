@@ -119,6 +119,7 @@ from scipy.stats import gamma as gamma_dist
 from .config import DEFAULT_MATCH_ID, out_dir
 from . import config as cfg
 from . import fuel_range as FR
+from . import standstill as SS
 from . import fuel_views as FV
 from .units import ft
 
@@ -235,6 +236,13 @@ def load_inputs(match_id: str) -> Inputs:
                 "shift_changes": [{**c, "frame": int(fm.to_m(c["frame"]))}
                                   for c in ST.clean_shift_changes(summ.get("shift_changes"), fm)]}
     ov = ov.set_index("frame")
+    stood = SS.find(ov["timer_s"], ev, cfg.FPS) if SS.enabled() and "timer_s" in ov else []      # the graphic held while the match went on
+    shown = ov
+    if stood:
+        ov, changes = SS.mend(ov, summ.get("shift_changes") or [], ev, cfg.FPS, stood)
+        if changes == (summ.get("shift_changes") or []) and all(ov[f"{al}_fuel"].equals(shown[f"{al}_fuel"]) for al in ALLIANCES):
+            stood, ov = [], shown          # nothing was caught up and no shift began meanwhile: nothing to mend
+        summ = {**summ, "shift_changes": changes}
     f0, f_tr = int(tr.frame.min()), int(tr.frame.max())
     # The tracks end at the last frame before the buzzer (track.track_window, since 18 Dec 2026). The score bar still
     # counts balls after it: in flight or draining (2026oncmp2 sf6m1: blue +14 on the buzzer frame itself), or all at
@@ -247,8 +255,12 @@ def load_inputs(match_id: str) -> Inputs:
     # the buzzer are in the tables' totals, from which the export adds the closing step.
     f1 = max(f_tr, min(int(ov.index.max()), int(ev["match_end"]) - 1 + int(round(FINAL_MAX_S * cfg.FPS))))
     frames = np.arange(f0, f1 + 1)
-    inc, counter, arrow = {}, {}, {}
+    inc, counter, arrow, shown_inc = {}, {}, {}, {}
     for al in ALLIANCES:
+        if stood:
+            c = np.maximum.accumulate(shown[f"{al}_fuel"].reindex(np.arange(f0 - 1, f1 + 1)).ffill().fillna(0).to_numpy(float))
+            c[0] = 0.0
+            shown_inc[al] = np.diff(c).round().astype(int)
         c = ov[f"{al}_fuel"].reindex(np.arange(f0 - 1, f1 + 1)).ffill().fillna(0).to_numpy(float)
         c = np.maximum.accumulate(c)           # counters never go down (guards a stray misread)
         # balls the counter shows before the first tracked frame (match start) are handed out as an increase at
@@ -325,8 +337,19 @@ def load_inputs(match_id: str) -> Inputs:
     for s in SLOTS:
         t = meta.loc[meta.slot == s, "team"].dropna()
         teams[s] = int(t.mode().iloc[0]) if len(t) else None
-    return Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ, use_views), hub, L,
-                  sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps))
+    inp = Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ, use_views), hub, L,
+                 sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps))
+    if stood:                     # what the bar caught up goes where the attempts of the stretch would have counted
+        C, moved = contributions(inp, Config()), {}
+        for al in ALLIANCES:
+            inp.inc[al] = SS.by_attempts(inc[al], shown_inc[al], f0, evidence(inp, C, al).sum(0), arrow[al], cfg.FPS, stood)
+            inp.counter[al] = np.cumsum(inp.inc[al]).astype(float)
+            moved[al] = sum(c[2] for s in stood if (c := SS.catch_up(shown_inc[al], f0, s, cfg.FPS)))
+        for s in stood:
+            ends = [f0 + c[1] for al in ALLIANCES if (c := SS.catch_up(shown_inc[al], f0, s, cfg.FPS))]
+            s["last"] = max([s["to"] - 1, *ends])
+        inp.extra["bar"] = dict(ov=ov, changes=summ["shift_changes"], stretches=stood, moved=moved)
+    return inp
 
 
 def alliance_of(src: str) -> str:
@@ -1396,6 +1419,20 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
                 (s, "teleop"): teleop_range(inp, rf, s, _limits_split(inp, results["est"]))[1] for s in SLOTS}, more=limits(inp, results["est"]),
             bar={(r.alliance, r.period): int(r.counter_balls) for r in af.itertuples()}, unseen=FR.beyond(inp, results["est"], rb))
         rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
+    (od / SS.FILE).unlink(missing_ok=True)      # never the bar of an earlier run
+    if bar := inp.extra.get("bar"):
+        fm, ov = inp.extra["fm"], bar["ov"].copy()
+        k = (ov.index >= inp.f0) & (ov.index <= inp.f1)
+        for al in ALLIANCES:                      # the balls where the split has them
+            now = pd.Series(inp.counter[al], inp.frames).reindex(ov.index[k])
+            if f"{al}_score" in ov:
+                ov.loc[k, f"{al}_score"] += now - ov.loc[k, f"{al}_fuel"].ffill().fillna(0).cummax()
+            ov.loc[k, f"{al}_fuel"] = now
+        to_video = (lambda f: f) if fm.empty else fm.to_v
+        SS.write(od, ov, bar["changes"], bar["stretches"], bar["moved"], to_video)
+        rep["bar_standstill"] = dict(balls_moved=bar["moved"], stretches=[
+            dict(seconds=round((s["to"] - s["from"]) / cfg.FPS, 1), clock=s["clock"], frames=[int(to_video(s["from"])), int(to_video(s["to"]))])
+            for s in bar["stretches"]])
     rep["bursts"] = bursts(inp, results["est"])
     # unattributed balls: how many and when
     ua = {}
