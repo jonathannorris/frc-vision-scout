@@ -2,8 +2,9 @@
 // shift), and the full tables in a fold. Everything here is this project's video tracking; passes and defence come from
 // season_matches.json, the rest from the match's meta.json.
 import { SLOTS, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum, fuelMethod, nameShares, attemptsOf, PASS_NOTE } from "./data.js";
-import { context2d, fitCanvas, fieldTransform } from "./draw.js";
+import { fitCanvas, fieldTransform } from "./draw.js";
 import { darkField } from "./autoview.js";
+import { drawHeat } from "./heat.js";
 import { ZONES, niceMax } from "./eventcharts.js";
 import { teamLink, nickname } from "./tba.js";
 
@@ -53,6 +54,11 @@ export function compareNote(meta, figs) {
   return ["Pick a robot to see its match below. The highest in a column is yellow. The thin line on a bar shows how far off the estimate could be.",
     att.length ? `Attempts are fuel sent at the hub, in or not.${att.some((n) => n.few) ? " A + means at least that many: too few were seen to count them all." : ""}${att.length < N.length ? " A dash: not counted." : ""}` : "",
     N.some((n) => n.pass !== null) ? PASS_NOTE : ""].filter(Boolean).join(" ");
+}
+// where each of the six was, as small heat maps: the quick look, and another way to pick a robot
+export function mapsHtml(meta) {
+  const on = SLOTS.filter((s) => meta.robots[s].heat && !isAbsent(meta, s) && !isDoubtful(meta, s));
+  return on.length ? `<h2 class="rb-h">Where each robot was</h2><div class="rb-maps">${on.map((s) => `<button type="button" class="${meta.robots[s].alliance}" data-slot="${s}"><b>${esc(teamShort(meta, s))}</b><canvas data-heat="${s}" role="img" aria-label="Where ${esc(teamShort(meta, s))} spent the match, red end on the left"></canvas></button>`).join("")}</div>` : "";
 }
 // the robot shown first: the one with the most fuel
 export function topRobot(meta) {
@@ -115,37 +121,7 @@ export function drawRobotMap(canvas, field, meta, s, mode) {
   if (!(w > 0 && h > 0)) return;
   const T = fieldTransform(field, w, h, 0.1, 0), rob = meta.robots[s];
   darkField(g, field, T, true);
-  if (mode === "heat") drawHeat(g, T, rob); else drawPath(g, T, rob);
-}
-// time spent: fades in from nothing, light grey where the robot passed, yellow where it stayed
-function drawHeat(g, T, rob) {
-  const { nx, ny, frames, cell_m } = rob.heat, K = 4, W = nx * K, H = ny * K;
-  let a = new Float32Array(W * H);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) a[y * W + x] = frames[Math.floor(y / K) * nx + Math.floor(x / K)];
-  for (let pass = 0; pass < 14; pass++) a = blur(a, W, H);
-  const seen = [...a].filter((v) => v > 0.01).sort((p, q) => p - q), top = seen[Math.floor(seen.length * 0.985)]; // one long stop must not hide the rest
-  if (!top) return;
-  const img = document.createElement("canvas");
-  img.width = W; img.height = H;
-  const ic = context2d(img), id = ic.createImageData(W, H), lo = [150, 166, 194], hi = [255, 216, 58];
-  for (let i = 0; i < a.length; i++) {
-    const t = Math.min(1, Math.sqrt(a[i] / top)), k = Math.min(1, Math.max(0, (t - 0.45) / 0.35));
-    for (let c = 0; c < 3; c++) id.data[4 * i + c] = lo[c] + (hi[c] - lo[c]) * k;
-    id.data[4 * i + 3] = 255 * Math.min(0.92, t * t * (3 - 2 * t) * 1.05);
-  }
-  ic.putImageData(id, 0, 0);
-  g.save();
-  const [x0, y0] = T.px(0, 0);
-  g.translate(x0, y0); g.scale(-T.s * cell_m / K, T.s * cell_m / K); // x mirrored: red end on the left
-  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
-  g.drawImage(img, 0, 0);
-  g.restore();
-}
-function blur(a, nx, ny) {
-  const t = new Float32Array(a.length), o = new Float32Array(a.length);
-  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { let s = 0, k = 0; for (let d = -1; d <= 1; d++) { const xx = x + d; if (xx >= 0 && xx < nx) { s += a[y * nx + xx]; k++; } } t[y * nx + x] = s / k; }
-  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { let s = 0, k = 0; for (let d = -1; d <= 1; d++) { const yy = y + d; if (yy >= 0 && yy < ny) { s += t[yy * nx + x]; k++; } } o[y * nx + x] = s / k; }
-  return o;
+  if (mode === "heat") drawHeat(g, T, rob.heat); else drawPath(g, T, rob);
 }
 function drawPath(g, T, rob) {
   const p = rob.path, n = p.x.length;

@@ -1,12 +1,13 @@
 // The team page: /team/<team> (Scouting), /team/<team>/auto (Autos) and /team/<team>/matches (Matches). As on the event
 // page, one source of numbers per tab: Scouting and Autos are this project's video tracking, Matches the official results
-// with Statbotics' rating. Scouting and Matches read season.json and season_matches.json only; Autos also the meta.json of
-// the matches it shows, one event at a time. (Until 22 Dec 2026 there were Matches, Compare matches and Auto routines.)
+// with Statbotics' rating. Matches reads season.json and season_matches.json only; Scouting (its maps, js/heat.js) and Autos also
+// the meta.json of the matches they show, one event at a time. (Until 22 Dec 2026 there were Matches, Compare matches and Auto routines.)
 import { esc, toFt, loadMeta, PASS_NOTE } from "./data.js";
 import { TBA, tbaTeamLink, nickname, teamInfo } from "./tba.js";
 import { loadSeason, loadFigures, official, fin, fx, int } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
 import { drawAutos, LANES, quality } from "./autoview.js";
+import { teleopHeat, drawTeamHeat, GAP_S } from "./heat.js";
 import { eventRows, matchTable, subTabs, eventInfo, played, SB_SITE } from "./pages.js";
 import * as C from "./eventcharts.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
@@ -171,6 +172,8 @@ export function byStart(autos) {
   for (const a of autos) { const k = LANES[a.r.start && a.r.start.lane] ? a.r.start.lane : "hub"; if (!m.has(k)) m.set(k, []); m.get(k).push(a); }
   return [...m].map(([lane, list]) => { const f = list.map((a) => a.fuel).filter((v) => v !== null); return { lane, name: LANES[lane], list, fuel: f.length ? mean(f) : null }; }).sort((a, b) => b.list.length - a.list.length);
 }
+// the tracked autos of some matches, with the match's file of each
+const autosOf = (games, metas) => games.map((g, i) => { const A = metas[i] && metas[i].auto, r = A && A.robots[g.slot]; return r && r.has_track ? { ...g, A, r, fuel: r.fuel && fin(r.fuel.fuel_est) ? r.fuel.fuel_est : null } : null; }).filter(Boolean);
 // ------------------------------------------------------------------ the page
 export class TeamView {
   constructor(app) {
@@ -198,13 +201,14 @@ export class TeamView {
     const metrics = C.metricsOf(new Map([[team, games]])), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks).length), s = st.season, defence = defenceHtml(evs, season);
     const left = [s.dnp ? `${int(s.dnp)} it did not play` : "", s.doubt ? `${int(s.doubt)} it may not have played` : ""].filter(Boolean).join(" and ");
     el.innerHTML = `<p class="ec-src scout">From our video tracking, ${int(games.length)} matches. Numbers for one robot are estimates.</p>
+      <section id="tpMaps"></section>
       <h2>Match by match</h2>
       <div class="ec-seg" id="ecMetric" role="group" aria-label="What to show">${metrics.map((m) => `<button type="button" data-m="${m.id}">${m.label}</button>`).join("")}</div>
       <div id="tpBars"></div>
       <p class="note small"><span id="ecNote"></span> A bar is one match, a light bar a playoff match; the line and number are the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be.</span>${left ? ` Left out: ${left}.` : ""}</p>
       <div class="ec-grid tp-two">
         ${groups.length ? `<section><h2>Against other robots</h2>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
-        <section><h2>Where it spends the match</h2>${zonesHtml(season, team, evs)}${defence ? `<h2>How often it plays defence</h2>${defence}` : ""}</section>
+        <section><h2>Time in each zone</h2>${zonesHtml(season, team, evs)}${defence ? `<h2>How often it plays defence</h2>${defence}` : ""}</section>
       </div>
       <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}${games.some((g) => g.pass_own !== null) ? `<p class="note small">${PASS_NOTE}</p>` : ""}</details>`;
     const draw = (id) => {
@@ -216,6 +220,7 @@ export class TeamView {
     };
     $("ecMetric").onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
     draw(this.metric);
+    this.maps($("tpMaps"), team, evs);
     const compare = (id) => {
       const g = groups.find((x) => x.id === id) || groups[0], list = standing(season, team, g.eks), few = new Set(list.map((m) => m.of)).size > 1;
       if ($("tpGroup")) for (const b of $("tpGroup").children) { b.classList.toggle("on", b.dataset.g === g.id); b.setAttribute("aria-pressed", String(b.dataset.g === g.id)); }
@@ -225,18 +230,43 @@ export class TeamView {
     if (groups.length) compare(this.group);
   }
 
+  // the event the maps and the autos are of: one choice for both tabs
+  eventSeg(has) {
+    if (this.ek !== "all" && !has.some((e) => e.ek === this.ek)) this.ek = firstEvent(has);
+    const b = (id, name) => `<button type="button" data-e="${esc(id)}"${id === this.ek ? ` class="on"` : ""} aria-pressed="${id === this.ek}">${esc(name)}</button>`;
+    return has.length > 1 ? `<div class="ec-seg" id="tpEv" role="group" aria-label="Event">${has.map((e) => b(e.ek, e.name)).join("")}${b("all", "All")}</div>` : "";
+  }
+  bindEventSeg(change) {
+    const s = $("tpEv"), on = s.querySelector(".on");
+    s.scrollLeft = on.offsetLeft - (s.clientWidth - on.offsetWidth) / 2;
+    s.onclick = (e) => { const b = e.target.closest("[data-e]"); if (b && b.dataset.e !== this.ek) { this.ek = b.dataset.e; change(); } };
+  }
+
+  // where it plays: teleop as a heat map, the autos as paths, added up over the chosen event's matches
+  async maps(box, team, evs) {
+    const has = evs.filter((e) => e.games.length), seg = this.eventSeg(has), ek = this.ek, field = this.app.field;
+    box.innerHTML = `<h2>Where it plays</h2>${seg}<div class="tp-maps">${[["teleop", "Teleop"], ["auto", "Auto"]].map(([id, name]) => `<figure><canvas data-map="${id}" role="img" aria-label="${name}: where the robot was, its own wall on the left"></canvas><figcaption><b>${name}</b><span id="tpCap-${id}">Loading.</span></figcaption></figure>`).join("")}</div>
+      <p class="note small">Its own wall is on the left and the outpost at the bottom, whichever alliance it was on. Time out of the camera's sight for more than ${GAP_S} seconds is left out of the teleop map.</p>`;
+    if (seg) this.bindEventSeg(() => this.maps(box, team, evs));
+    const games = has.filter((e) => ek === "all" || e.ek === ek).flatMap((e) => e.games), metas = await Promise.all(games.map((g) => loadMeta(g.id).catch(() => null)));
+    if (!box.isConnected || this.ek !== ek) return; // the visitor moved on while loading
+    const heat = teleopHeat(field, games.map((g, i) => ({ meta: metas[i], slot: g.slot })).filter((x) => x.meta)), autos = autosOf(games, metas), of = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
+    $("tpCap-teleop").textContent = heat.matches ? `${of(heat.matches)}. Yellow is where it spent the most time.` : "Not tracked in these matches.";
+    $("tpCap-auto").innerHTML = autos.length ? `${of(autos.length)}. Green is a start, yellow where it scored. <a href="/team/${encodeURIComponent(team)}/auto">See every auto</a>` : "Not tracked in these matches.";
+    this.draw = () => { drawTeamHeat(box.querySelector("[data-map=teleop]"), field, heat); drawAutos(box.querySelector("[data-map=auto]"), field, autos, "own"); };
+    this.draw();
+  }
+
   async autos(el, team, evs) {
     const has = evs.filter((e) => e.games.length);
     if (!has.length) { el.innerHTML = `<p class="dim">No tracked autos for this team.</p>`; return; }
-    if (this.ek !== "all" && !has.some((e) => e.ek === this.ek)) this.ek = firstEvent(has);
-    const seg = has.length > 1 ? `<div class="ec-seg" id="tpEv" role="group" aria-label="Event">${has.map((e) => `<button type="button" data-e="${esc(e.ek)}"${e.ek === this.ek ? ` class="on"` : ""} aria-pressed="${e.ek === this.ek}">${esc(e.name)}</button>`).join("")}<button type="button" data-e="all"${this.ek === "all" ? ` class="on"` : ""} aria-pressed="${this.ek === "all"}">All</button></div>` : "";
+    const seg = this.eventSeg(has);
     el.innerHTML = `<p class="ec-src scout">From our video tracking. Fuel for one robot is an estimate.</p>${seg}<div id="tpAutos"><p class="dim">Loading the autos.</p></div>`;
-    if (seg) $("tpEv").onclick = (e) => { const b = e.target.closest("[data-e]"); if (b && b.dataset.e !== this.ek) { this.ek = b.dataset.e; this.open = false; this.autos(el, team, evs); } };
-    if (seg) { const s = $("tpEv"), on = s.querySelector(".on"); s.scrollLeft = on.offsetLeft - (s.clientWidth - on.offsetWidth) / 2; }
+    if (seg) this.bindEventSeg(() => { this.open = false; this.autos(el, team, evs); });
     const ek = this.ek, shown = has.filter((e) => ek === "all" || e.ek === ek);
     const games = shown.flatMap((e) => e.games.map((g) => ({ ...g, ev: e.name }))), metas = await Promise.all(games.map((g) => loadMeta(g.id).catch(() => null)));
     if (this.app.view !== "team" || this.app.team !== team || this.ek !== ek || !$("tpAutos")) return; // the visitor moved on while loading
-    const autos = games.map((g, i) => { const A = metas[i] && metas[i].auto, r = A && A.robots[g.slot]; return r && r.has_track ? { ...g, A, r, fuel: r.fuel && fin(r.fuel.fuel_est) ? r.fuel.fuel_est : null } : null; }).filter(Boolean);
+    const autos = autosOf(games, metas);
     if (!autos.length) { $("tpAutos").innerHTML = `<p class="dim">No tracked autos here.</p>`; return; }
     const starts = byStart(autos), first = window.matchMedia("(max-width: 700px)").matches ? 6 : 12, field = this.app.field;
     const paint = () => {

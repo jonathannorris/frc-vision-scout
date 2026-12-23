@@ -50,13 +50,14 @@ export function autoPoints(r, auto, field, own = false) {
 }
 
 export const LANES = { depot_trench: "Depot trench", depot_bump: "Depot bump", hub: "In front of the hub", outpost_bump: "Outpost bump", outpost_trench: "Outpost trench" };
-// a dark field: both ends in their alliance's shade (both), or only the own end, in grey (red frame: own wall on the left)
+// a dark field: both ends in their alliance's shade (both), or in grey with the own end lighter (red frame: own wall on the left):
+// the whole field ("own"), or without the opponents' pieces, for a picture that is cut off before them
 export function darkField(g, field, T, both = false) {
   const zb = field.zone_bounds, box = (x0, y0, x1, y1, c) => { const [a, b] = T.px(x1, y0), [d, e] = T.px(x0, y1); g.fillStyle = c; g.fillRect(a, b, d - a, e - b); };
   g.fillStyle = "#121316"; g.fillRect(0, 0, T.w, T.h);
   box(0, 0, field.length, field.width, "#202329");
-  box(zb.red_alliance_zone[0], 0, field.length, field.width, both ? "#38262b" : "#2b2f37");
-  if (both) box(0, 0, zb.blue_alliance_zone[1], field.width, "#232f45");
+  box(zb.red_alliance_zone[0], 0, field.length, field.width, both === true ? "#38262b" : "#2b2f37");
+  if (both === true) box(0, 0, zb.blue_alliance_zone[1], field.width, "#232f45");
   for (const e of field.elements) {
     if (e.alliance === "blue" && !both) continue;
     g.beginPath(); e.poly.forEach(([x, y], i) => { const p = T.px(x, y); if (i) g.lineTo(...p); else g.moveTo(...p); }); g.closePath();
@@ -66,9 +67,9 @@ export function darkField(g, field, T, both = false) {
   { const [x, y0] = T.px(field.center_x, 0), [, y1] = T.px(field.center_x, field.width); g.strokeStyle = "#4a505c"; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }
 }
 // a dark field, own wall on the left, with the paths of one or more autos in the own-alliance frame (blue ones turned round)
-export function drawAutos(canvas, field, autos) {
+export function drawAutos(canvas, field, autos, ends = false) {
   const { ctx: g, w, h } = fitCanvas(canvas), T = fieldTransform(field, w, h, 0.1, 0), one = autos.length === 1;
-  darkField(g, field, T);
+  darkField(g, field, T, ends);
   g.lineCap = g.lineJoin = "round";
   const paths = autos.map((a) => ({ a, pts: autoPoints(a.r, a.A, field, true) }));
   for (const { pts } of paths) for (let i = 1; i < pts.length; i++) {

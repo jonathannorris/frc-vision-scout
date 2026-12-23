@@ -134,15 +134,17 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   data requests instead of 16, which matters because every data request runs the hosting Worker.
 - **Team page** (`js/teampage.js`, 22 Dec 2026): three tabs, one source of numbers each, as on the event page. It replaced
   Matches, Compare matches and Auto routines; `/team/<n>/compare` opens Scouting.
-  - **Scouting** (default, our video): *Match by match*, a bar per tracked match in groups by event with each event's average
+  - **Scouting** (default, our video): *Where it plays* (23 Dec 2026, `js/heat.js`), for one event or the season: teleop as a heat
+    map, added up in the browser from the paths in `meta.json` (own wall left; out of sight for over 2 seconds is left out),
+    beside all its autos as paths; *Match by match*, a bar per tracked match in groups by event with each event's average
     (fuel with its auto part and its range, auto fuel, passes, distance, stopped time; touch or point to read a match and
     open it); *Against other robots*, its average on a line with every other team (from 3 matches) and its place, among all
     robots, at its district's events, at the provincials (or its state or district championship) or at the championship in
-    Houston, counting only the matches played there; *Where it
-    spends the match*, field zones per event beside the average robot; *How often it plays defence*, a square per match; every number per match, folded.
+    Houston, counting only the matches played there; *Time in each
+    zone*, field zones per event beside the average robot; *How often it plays defence*, a square per match; every number per match, folded.
   - **Autos** (our video): the autos of one event at a time (first the newest with six or more; "All" for the season), grouped by where the
     robot started, then each auto on its own field. All paths are in the own-alliance frame (blue ones turned round), own
-    wall left, outpost at the bottom. The only tab that loads `meta.json` files (about 40 KB each when compressed).
+    wall left, outpost at the bottom. It and the maps on Scouting load the `meta.json` of the event's matches (about 40 KB each when compressed), kept for both.
   - **Matches** (official): season record and EPA, then per event the rank, playoff result, EPA (or OPR for fuel) and every
     match with the team outlined, its W or L and the bonus ranking points. A team with no tracked match has this tab only.
 
@@ -474,7 +476,7 @@ site says none). Until the matches are counted again, no page highlights, sorts 
 (`js/data.js`) stands where they are shown: match page, event page, team page and the season tables.
 
 **Robots** (`/match/<match>/robots`, `js/stats.js`; rebuilt 22 Dec 2026): the six robots side by side (fuel, fuel in auto,
-passes, defence, distance; the highest in each column but passes in yellow, a thin line for the range of each fuel estimate), then the picked one, at first the one with the most
+passes, defence, distance; the highest in each column but passes in yellow, a thin line for the range of each fuel estimate), a small heat map of each (`mapsHtml`; press one to pick it), then the picked one, at first the one with the most
 fuel: a sentence with its numbers, its fuel shift by shift with the range of each estimate, where it was (time
 spent, or its path), and its time by zone. Passes and defence come from `season_matches.json`, the rest from `meta.json`.
 The full tables, and our fuel count beside the official one, are in the "All numbers" fold. Shifts have the game
@@ -817,6 +819,7 @@ dashboard/js/touch.js                 timeline pointer handling (mouse and touch
 dashboard/js/playback.js              Playback view: video controls (shared with Auto), overlay (drawVideoOverlay,
                                       shared with Auto), field map, timeline, live cards
 dashboard/js/autoview.js              Auto view (one match; one team across matches, own-alliance frame)
+dashboard/js/heat.js                  heat maps: one match, or a team's teleop over many
 dashboard/js/stats.js                 Robots tab: six robots compared, one in detail, tables
 dashboard/js/draw.js                  field drawing, markers, trails, labels
 dashboard/js/data.js                  loading and decoding of the exported JSON; display units (m -> ft)
