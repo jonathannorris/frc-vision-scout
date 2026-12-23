@@ -177,7 +177,7 @@ export class EventView {
         ${trend ? `<section><h2>As the event went on</h2>${trend}<p class="note small">Average fuel per match in the first and second half of a robot's qualification matches. A bar is one match.</p></section>` : ""}
         <section><h2>Where they spend the match</h2><div id="ecZones"></div></section>
         ${defence ? `<section><h2>How much defence is played</h2>${defence}</section>` : ""}
-        ${agree ? `<section><h2>Does it match the ratings?</h2>${agree}<p class="note small">Fuel per match, one dot per team. On the line, our estimate and the ${R.kind} agree. Both share out the same alliance scores: ours by the shots seen on video, the ${R.kind} by comparing results across matches.</p></section>` : ""}
+        ${agree ? `<section><h2>Does it match the ratings?</h2>${agree}<p class="note small">Fuel per match, one dot per team. On the line, our estimate and the ${R.kind} agree. Both share out the same alliance scores: ours by the scoring seen on video, the ${R.kind} by comparing results across matches.</p></section>` : ""}
       </div>
       <details class="more" id="ecTable"><summary><h2>All scouting numbers</h2></summary><div></div></details>
       ${seasonFigures(s)}`;

@@ -195,7 +195,7 @@ export function allianceTable(meta) {
     ${rows.map((r) => `<tr><td>${esc(r.alliance)}</td><td>${esc(PERIOD_NAME[r.period] || r.period)}</td><td class="n">${fmt(r.counter_balls)}</td><td class="n">${fmt(r.robots_est)}</td>
       <td class="n">${fmt(r.human_player)}${spread ? ` <span class="dim">(${fmt(r.human_player_low)}–${fmt(r.human_player_high)})</span>` : ""}</td>
       <td class="n">${fmt(r.unattributed)}${spread ? ` <span class="dim">(${fmt(r.unattributed_low)}–${fmt(r.unattributed_high)})</span>` : ""}</td></tr>`).join("")}
-    </tbody></table><p class="note small">The count comes from the score on the broadcast; who scored it is our estimate. Each ball is placed in the shift it was shot in.</p>${doubtNote(rows)}`;
+    </tbody></table><p class="note small">The count comes from the score on the broadcast; who scored it is our estimate. Each ball is placed in the shift it was sent in.</p>${doubtNote(rows)}`;
 }
 
 // alliance_fuel "robots_in_doubt" (export, possible no-show): balls the estimate credits to a robot that may not have
