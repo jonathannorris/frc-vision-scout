@@ -32,6 +32,12 @@ A launch from the robot's own side (shots.own_zone_rule's line) is a shot, any o
 Two balls fired side by side may never separate in the picture. How much yellow a flight shows against one ball's, and how
 often this robot's flights are that large, give the chance that it stands for one ball more; per robot as many flights
 count twice (maybe_two) as these chances add up to. The low end of the range counts them once.
+Houston and California ("cmp2026", experiment 102): there the side views are cut just above the hub and are of no use to
+the count, but the field camera stands close: a ball is 6-13 px in radius and in the picture for its whole flight. The
+same method then runs on that one picture, with the rows above the field window (field_pane, FieldViewCamera), for both
+alliances. Different there: a launch must rise over OVER m, which removes balls bouncing on the floor and in robots; a
+flight from outside the own side into the own hub is not believed; a lump of balls counts by its yellow, up to three;
+of an interlaced video one instant per frame is used. It needs calibration.json and no view cameras.
 The match is searched in two halves and the two views are fitted side by side, in two processes on Linux
 (FRC_VIEW_LAUNCHES_WORKERS, default 2; 1 = one process); the numbers are the same.
 """
