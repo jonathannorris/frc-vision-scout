@@ -1,7 +1,8 @@
 {
  "env": {
   "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_empty",
-  "FRC_GPU_SHARED": 1
+  "FRC_GPU_SHARED": 1,
+  "FRC_READ_AHEAD": 2
  },
  "events": [
   {

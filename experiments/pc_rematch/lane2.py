@@ -20,10 +20,12 @@ def queue(ev: str, only=None) -> None:
 
 
 def ok(d: Path) -> bool:
+    """Its score bar is read (with the camera fit); the detector's pass too, or not at all: the first lane then does that."""
     try: s = json.loads((d / "status.json").read_text())["stages"]
     except (OSError, ValueError, KeyError): return False
+    if not all((s.get(k) or {}).get("status") in DONE for k in ("overlay", "calibration")) or not (d / "overlay.csv").exists(): return False
     one = ((s.get("detect") or {}).get("result") or {}).get("one_pass") or {}
-    return all((s.get(k) or {}).get("status") in DONE for k in ("overlay", "calibration", "detect")) and one.get("views") in ("ok", "layout has none") and (d / "detections.csv").exists()
+    return (s.get("detect") or {}).get("status") not in DONE or one.get("views") in ("ok", "layout has none") and (d / "detections.csv").exists()
 
 
 def take(ev: str) -> None:
