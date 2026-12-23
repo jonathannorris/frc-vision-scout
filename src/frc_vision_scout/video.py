@@ -11,6 +11,7 @@ they return the decoded frame unchanged.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Iterator
 
@@ -21,6 +22,20 @@ from .config import DEFAULT_MATCH_ID, video_frame_step, video_path
 from .layout import match_spec, normalise
 
 
+DECODE_THREADS = 4      # FRC_DECODE_THREADS=N; 0 = the decoder's own choice, a thread per processor thread, as before 23 Dec 2026
+
+
+def open_video(path: Path) -> cv2.VideoCapture:
+    """The video opened for reading, its decoder held to DECODE_THREADS threads. The pictures are the same with any number
+    of threads; one per processor thread costs 40 % more processor time for one pass over a match (experiment 105)."""
+    n = int(os.environ.get("FRC_DECODE_THREADS") or DECODE_THREADS)
+    if n > 0:
+        cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, n])
+        if cap.isOpened():
+            return cap
+    return cv2.VideoCapture(str(path))
+
+
 def crop(frame: np.ndarray, rect: tuple[int, int, int, int]) -> np.ndarray:
     x0, y0, x1, y1 = rect
     return frame[y0:y1, x0:x1]
@@ -28,7 +43,7 @@ def crop(frame: np.ndarray, rect: tuple[int, int, int, int]) -> np.ndarray:
 
 def video_info(path: Path) -> dict:
     """Properties of the video FILE (native frame rate and frame count)."""
-    cap = cv2.VideoCapture(str(path))
+    cap = open_video(path)
     info = {
         "fps": cap.get(cv2.CAP_PROP_FPS),
         "frames": int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
@@ -111,7 +126,7 @@ def _iter_raw(
     first = first_frame(start)
     if stop is not None and stop <= first:
         return
-    cap = cv2.VideoCapture(str(video_path(match_id)))
+    cap = open_video(video_path(match_id))
     if first:
         cap.set(cv2.CAP_PROP_POS_FRAMES, first * k)
     idx = first
@@ -137,7 +152,7 @@ def _iter_raw(
 def read_frame(match_id: str, frame_index: int) -> np.ndarray:
     if int(frame_index) < 0:   # a seek before the video would return frame 0 under the wrong number
         raise IndexError(f"frame {frame_index} is before the first video frame")
-    cap = cv2.VideoCapture(str(video_path(match_id)))
+    cap = open_video(video_path(match_id))
     cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index * video_frame_step(match_id))
     ok, frame = cap.read()
     cap.release()

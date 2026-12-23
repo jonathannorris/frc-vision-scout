@@ -148,6 +148,7 @@ _ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDV
 _W45 = [round(x, 2) for x in np.arange(0, 1 - 0.45 + 1e-6, 0.12)]   # 0, .12, .24, .36, .48
 _W65 = [round(x, 2) for x in np.arange(0, 1 - 0.65 + 1e-6, 0.12)]   # 0, .12, .24
 SPLITS = ("all", "own", "either")   # FRC_IDENTITY_SPLITS
+TREE_ROWS = 8             # nodes of the tree of splits whose vocabulary is looked at together (card memory only)
 SPLIT_PIECES = 3          # "all": splits of at most this many pieces
 WINDOW_SETS = {
     "all": [("band", None, 0.0)] + [(f"w0.45_{x:.2f}", 0.45, x) for x in _W45] + [(f"w0.65_{x:.2f}", 0.65, x) for x in _W65],
@@ -381,7 +382,9 @@ class Reader:
         """FRC_IDENTITY_FAST=1: the decoder's cross-attention reads each image's encoder states once for all its
         candidates (the candidates' queries are stacked along the sequence; attention over the encoder has no mask,
         so every query sees exactly what it saw before) instead of the states being repeated per candidate. Same
-        weights and maths; differences are FP16 rounding only (see README for the check)."""
+        weights and maths; differences are FP16 rounding only (see README for the check).
+        With splits "either" the decoder also reads the tree of splits on the same states: each layer does so right after its
+        own pass and uses that pass's keys and values (experiment 105: 5 % less card time, the same numbers)."""
         import types
 
         F = self.torch.nn.functional
@@ -393,13 +396,29 @@ class Reader:
             kv = key_value_states
             n, H, hd = kv.shape[0], att.num_heads, att.head_dim
             q = (att.q_proj(hidden_states) * att.scaling).reshape(n, (nK // n) * L, H, hd).transpose(1, 2)
-            k = att.k_proj(kv).view(n, -1, H, hd).transpose(1, 2)
-            v = att.v_proj(kv).view(n, -1, H, hd).transpose(1, 2)
+            had = att.__dict__.pop("_seen", None)
+            if had is not None and had[0] is kv:
+                k, v = had[1:]
+            else:
+                k = att.k_proj(kv).view(n, -1, H, hd).transpose(1, 2)
+                v = att.v_proj(kv).view(n, -1, H, hd).transpose(1, 2)
+                if self._beside is not None:
+                    att.__dict__["_seen"] = (kv, k, v)
             o = F.scaled_dot_product_attention(q, k, v, scale=1.0)   # q is already scaled, as in TrOCRAttention
             return att.out_proj(o.transpose(1, 2).reshape(nK, L, D)), None
 
-        for layer in layers:
-            layer.encoder_attn.forward = types.MethodType(fwd, layer.encoder_attn)
+        def tree_too(layer, _args, _out):
+            if self._beside is None or self._beside["busy"]:
+                return
+            b = self._beside
+            b["busy"] = True
+            h = layer(b["h"], b["mask"], b["enc"], use_cache=False)
+            b["h"], b["busy"] = h[0] if isinstance(h, tuple) else h, False
+
+        self._cross, self._beside = [layer.encoder_attn for layer in layers], None
+        for layer, x in zip(layers, self._cross):
+            x.forward = types.MethodType(fwd, x)
+            layer.register_forward_hook(tree_too)
 
     def set_candidates(self, teams: list[int], splits: str = "own") -> None:
         """splits (FRC_IDENTITY_SPLITS): "own" = each number as the tokenizer's own pieces; "all" = every way to cut it
@@ -438,21 +457,37 @@ class Reader:
         self._tree = (put(t["token"]), put(t["depth"]), mask)
         self._steps = (put(t["step_node"]), put(t["step_token"]), put(t["step_split"]))
         self._split_team, self.candidates, self._dec_cache = put(t["split_team"]), list(teams), {}
+        node, tok = np.array(t["step_node"]), np.array(t["step_token"])
+        self._tree_rows = [(c, put(i), put(node[i] - c), put(tok[i])) for c in range(0, len(t["token"]), TREE_ROWS)
+                           if len(i := np.flatnonzero((node >= c) & (node < c + TREE_ROWS)))]
 
-    def _score_splits(self, enc) -> np.ndarray:
-        """(n, K) log P of each number = log of the summed probability of its splits, given the encoder states."""
-        torch, dec, n = self.torch, self.model.decoder.model.decoder, enc.shape[0]
+    def _tree_start(self, n: int):
+        """The tree's embedded tokens and its mask, for n images."""
+        dec = self.model.decoder.model.decoder
         token, depth, mask = self._tree
         h = dec.embed_tokens(token)[None] + dec.embed_positions(token[None], position_ids=depth)
         if dec.layernorm_embedding is not None:
             h = dec.layernorm_embedding(h)
-        h, mask = h.expand(n, -1, -1), mask[None, None].expand(n, 1, -1, -1)
-        for layer in dec.layers:
+        return h.expand(n, -1, -1), mask[None, None].expand(n, 1, -1, -1)
+
+    def _score_splits(self, enc) -> np.ndarray:
+        """(n, K) log P of each number = log of the summed probability of its splits, given the encoder states."""
+        h, mask = self._tree_start(enc.shape[0])
+        for layer in self.model.decoder.model.decoder.layers:
             h = layer(h, mask, enc, use_cache=False)
             h = h[0] if isinstance(h, tuple) else h
-        lp = self.model.decoder.output_projection(h).float().log_softmax(-1)
-        node, tok, split = self._steps
-        per_split = torch.zeros(n, len(self._split_team), device=self.device).index_add_(1, split, lp[:, node, tok])
+        return self._tree_end(h)
+
+    def _tree_end(self, h) -> np.ndarray:
+        torch, n = self.torch, h.shape[0]
+        raw = self.model.decoder.output_projection(h)
+        split = self._steps[2]
+        # log P of the whole vocabulary, a few tree nodes at a time: all at once took 1.4 GB of the card for a few hundred numbers
+        # (experiment 105); every row is its own softmax, so the numbers are the same
+        steps = torch.empty(n, len(split), device=self.device)
+        for c, here, row, tok in self._tree_rows:
+            steps[:, here] = raw[:, c:c + TREE_ROWS].float().log_softmax(-1)[:, row, tok]
+        per_split = torch.zeros(n, len(self._split_team), device=self.device).index_add_(1, split, steps)
         return torch.stack([per_split[:, self._split_team == k].logsumexp(1) for k in range(len(self.candidates))],
                            1).cpu().numpy()
 
@@ -463,6 +498,15 @@ class Reader:
 
     def score(self, pv) -> np.ndarray:
         """(n, K) log P of each candidate for a batch of preprocessed images."""
+        try:
+            return self._score(pv)
+        finally:      # nothing stays on the card, also when it was full half way
+            if self.fast:
+                self._beside = None
+                for x in self._cross:
+                    x.__dict__.pop("_seen", None)
+
+    def _score(self, pv) -> np.ndarray:
         torch, dev = self.torch, self.device
         with torch.inference_mode():
             pv = pv.to(dev, self.dtype, non_blocking=True)
@@ -483,6 +527,9 @@ class Reader:
                 self._dec_cache[n] = cached
             di, tg_c, dm, am = cached
             if self.fast:   # encoder states once per image (see _share_cross_attention)
+                if self.splits == "either":
+                    h, mask = self._tree_start(n)
+                    self._beside = {"h": h, "mask": mask, "enc": enc, "busy": False}
                 out = self.model.decoder(input_ids=di, attention_mask=am, encoder_hidden_states=enc, use_cache=False)
             else:
                 e2 = enc.repeat_interleave(K, 0)
@@ -490,7 +537,10 @@ class Reader:
             lp = out.logits.float().log_softmax(-1)
             g = lp.gather(-1, tg_c)[..., 0] * dm
             own = g.sum(-1).view(n, K).cpu().numpy()   # with "either" too: the very same pass as "own", bit for bit
-            return own if self.splits == "own" else np.concatenate([own, self._score_splits(enc)], 1)
+            if self.splits == "own":
+                return own
+            del out, lp, g
+            return np.concatenate([own, self._tree_end(self._beside["h"]) if self.fast else self._score_splits(enc)], 1)
 
 
 def number_splits(number: str, vocab, pieces: int = SPLIT_PIECES) -> list[list[str]]:

@@ -80,8 +80,9 @@ DEFAULTS = {
     # the queue keeps to its own share (workers x threads) and does not wait for other jobs, except when the PC is strained:
     "load_max": 18.0, "load_resume": 15.0, "min_mem_gb": 2.5, "max_temp_c": 90.0,
     "hold_max_s": 540, "gpu_pause_s": 60,
+    "one_pass": True,         # the detector's pass over the video also serves the alliance views, the colours and the balls (one_pass.py)
     "overlap": False, "overlap_group": 7,      # both(): the CPU half of a match runs while the GPU reads the next one
-    "bars_group": 24, "detect_group": 12, "views_group": 30, "reads_group": 5, "final_group": 5,
+    "bars_group": 24, "detect_group": 8, "views_group": 30, "reads_group": 5, "final_group": 5,
     "workers": 2, "threads_per_worker": 2,
     "step_timeout_s": 3600,   # CPU steps; GPU steps are bounded by hold_max_s
     "max_tries": 2,           # a match failing this often in one phase is left out and listed
@@ -735,7 +736,7 @@ class Queue:
         while todo("detect"):
             self.same_detector()
             ms = todo("detect")[:self.cfg["detect_group"]]
-            self.gpu_batch("detect", ms, ["--until", "detect"], {}, ("detect",))
+            self.gpu_batch("detect", ms, ["--until", "detect"], {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0"}, ("detect",))
         for m in todo():                              # nothing after detect would run for these
             if (read_json(self.out / m / "status.json") or {}).get("verdict") == "needs_calibration":
                 self.leave_out(m, "the camera fit puts robots where robots cannot be (robots check)")
@@ -785,6 +786,11 @@ class Queue:
 
         def todo():
             return [m for m in self.matches(ev) if not self.left_out(m) and m not in self.state["views_done"]]
+
+        for m in todo():                              # done in the detector's pass
+            r = (((self.status_of(m).get("detect") or {}).get("result") or {}).get("one_pass") or {}).get("views")
+            if r == "layout has none" or r == "ok" and all((self.out / m / f).exists() for f in ("view_detections.csv", "view_cameras.json")):
+                self.state["views_done"][m] = r
 
         def go(left):
             ms = todo()[:self.cfg["views_group"]]
