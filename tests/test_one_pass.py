@@ -225,3 +225,15 @@ def test_kept_blobs_from_the_pass_equal_the_stages_own(tmp_path, monkeypatch):
         if max(0, 12 - H) <= i < 40 + H:
             col.give(i, f)
     assert [(i, b) for i, b in col.end() if 12 <= i < 40] == own and any(b for _, b in own)
+
+
+def test_another_cameras_frames_reach_no_part_of_the_pass(tmp_path, monkeypatch):
+    _summary(tmp_path, monkeypatch, start=0, end=20)
+    (tmp_path / "other_camera.json").write_text(json.dumps({"frames": [[4, 6]]}))
+    monkeypatch.setattr(detect, "AROUND", 10)
+    monkeypatch.setattr(detect, "match_video_info", lambda m: {"frames": 60})
+    monkeypatch.setattr(detect, "detect_band", lambda m: (0, 540))
+    monkeypatch.setattr(detect, "iter_frames_selected", lambda m, want, start, stop, side_views=False: ((i, f) for i, f in _frames(60) if i in set(want)))
+    rows = []
+    d = pd.read_csv(detect.run("m", det=_Det(), taps=types.SimpleNamespace(add=lambda i, fr: None, flushed=lambda idx, fr, r: rows.extend(r))))
+    assert not d.frame.isin([4, 5, 6]).any() and len(d) == 29 and [r["frame"] for r in rows] == d.frame.tolist()
