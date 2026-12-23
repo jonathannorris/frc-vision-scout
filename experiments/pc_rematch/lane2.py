@@ -19,6 +19,20 @@ def queue(ev: str, only=None) -> None:
     (B / "queue.json").write_text(json.dumps(q, indent=1)); print(ev, sum(len(e["matches"]) for e in E), "matches ahead")
 
 
+def bars(ev: str) -> None:
+    """Only the score bars of a coming event, one process, no card: beside the first lane's reader. "take" hands them over. Gives way to a game and a strained PC as the queue does."""
+    sys.path.insert(0, str(A / "code/src")); from frc_vision_scout import season_queue as SQ
+    q = SQ.Queue(B); e = {"event": ev, "matches": sorted(p.name for p in (A / "seeds" / ev).iterdir()), "seed_from": str(A / "seeds" / ev), "seed_until": "cameras"}; q.ev = e
+    q.lock = SQ.GpuLock(B / "gpu-lock", B); q.seed(e)
+    while ms := [m for m in q.matches(e) if not q.left_out(m) and not q.ok(m, "overlay", "calibration")][:12]:
+        q.wait_clear()
+        try: q.step("score bars", q.batch("run", "--identity", "--until", "calibration", "--workers", "1", "--threads-per-worker", "2", "--matches", *ms), False, 3600)
+        except SQ.Yield: continue
+        for m in ms:
+            if not q.ok(m, "overlay", "calibration"): q.failed(m, "score bar", str((json.loads((B / "data/out" / m / "status.json").read_text())).get("verdict")))
+    print(ev, sum(q.ok(m, "overlay", "calibration") for m in q.matches(e)), "of", len(e["matches"]), "score bars", {m: w for m, w in q.state["left_out"].items() if m.startswith(ev)})
+
+
 def ok(d: Path) -> bool:
     """Its score bar is read (with the camera fit); the detector's pass too, or not at all: the first lane then does that."""
     try: s = json.loads((d / "status.json").read_text())["stages"]
@@ -43,4 +57,4 @@ def take(ev: str) -> None:
 
 
 if __name__ == "__main__":
-    (queue(sys.argv[2], sys.argv[3].split(",") if len(sys.argv) > 3 else None) if sys.argv[1] == "queue" else [take(v) for v in sys.argv[2].split("+")])
+    bars(sys.argv[2]) if sys.argv[1] == "bars" else (queue(sys.argv[2], sys.argv[3].split(",") if len(sys.argv) > 3 else None) if sys.argv[1] == "queue" else [take(v) for v in sys.argv[2].split("+")])
