@@ -9,7 +9,7 @@ import { eventLine, isHouston } from "./eventnames.js";
 import { drawAutos, LANES, quality } from "./autoview.js";
 import { eventRows, matchTable, subTabs, eventInfo, played, SB_SITE } from "./pages.js";
 import * as C from "./eventcharts.js";
-import { loadIcons, iconHtml } from "./teamlist.js";
+import { loadIcons, iconHtml } from "./teamicons.js";
 
 const $ = (id) => document.getElementById(id);
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
