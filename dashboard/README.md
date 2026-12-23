@@ -92,9 +92,9 @@ are its Compare matches tab). A frame link: `/match/qm31/play/2034`, `/match/qm3
   worked out from official scores (violet). The pictures are in `js/eventcharts.js`, tested in
   `tests/dashboard/event_charts.test.mjs`. No request beyond `season.json` and `season_matches.json`.
 - **Event > Scouting**: *Each robot, match by match* (a dot per match, the average, a band over the middle half; fuel, auto
-  fuel, passes, distance or stopped time; a measure no match here has is left out), *Where they spend the match* (own zone,
-  middle with the bumps, opponents' zone; press a zone to order by it), *As the event went on* (first against second half of
-  a team's tracked qualification matches, from 6 matches and a change of 10 fuel), *Does it match the ratings?* (our fuel
+  fuel, passes, distance or stopped time; a measure no match here has is left out), *As the event went on* (first against second half of
+  a team's tracked qualification matches, from 6 matches and a change of 10 fuel), *Where they spend the match* (own zone,
+  middle with the bumps, opponents' zone; press a zone to order by it), *Does it match the ratings?* (our fuel
   estimate against EPA or OPR for fuel, the one place where the two kinds meet), the full table of tracked numbers, folded,
   and the event's totals as text.
 - **Event > Rankings**: official rank and record beside the rating, as bars with auto lighter, in order of either. The
