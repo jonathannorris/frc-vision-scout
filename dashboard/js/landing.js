@@ -202,12 +202,14 @@ async function startClip() {
       const f = Math.min(N - 1, t * FPS);
       sim.at(f, view);
       draw(Math.floor(f));
-      if (t < N / FPS) { requestAnimationFrame(step); return; }
+      const failed = sim.lost();
+      if (t < N / FPS && !failed) { requestAnimationFrame(step); return; }
+      if (failed) { sim.close(); sim = null; video.loop = true; }
       phase = "clip"; video.currentTime = 0; say("clip"); stage.classList.remove("in3d"); apply();
     };
     requestAnimationFrame(step); sync();
   }
-  video.addEventListener("ended", () => { if (sim) play3d(); else { video.currentTime = 0; apply(); } });
+  video.addEventListener("ended", () => { if (sim && !sim.lost()) play3d(); else { video.currentTime = 0; apply(); } });
   video.addEventListener("playing", () => setTimeout(load3d, 600), { once: true });
 
   // the frame on screen, straight from the player where it says so

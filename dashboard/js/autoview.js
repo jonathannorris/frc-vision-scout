@@ -8,7 +8,7 @@
 // The facts (zones in order, scoring bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
 import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, esc, fmtVideoTime, moveLabel, notSeenAt, notSeenText, zoneWord } from "./data.js";
-import { STYLE, slotColor, slotShape, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize, placeLabels, markerPath, drawViewMark } from "./draw.js";
+import { STYLE, slotColor, slotShape, context2d, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize, placeLabels, markerPath, drawViewMark } from "./draw.js";
 import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, drawLane } from "./playback.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
@@ -372,7 +372,7 @@ export class AutoView {
     if (!this.mapStatic || this.mapStatic.key !== key) {
       const c = document.createElement("canvas");
       c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
-      const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const g = context2d(c); g.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawField(g, field, T, { labels: true });
       g.fillStyle = "rgba(255,255,255,0.25)"; g.fillRect(0, 0, w, h);
       const order = SLOTS.filter((s) => this.visible(s) && s !== sel).concat(sel && this.visible(sel) ? [sel] : []);
@@ -452,7 +452,7 @@ export class AutoView {
     if (!this.scStatic || this.scStatic.key !== key) {
       const c = document.createElement("canvas");
       c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
-      const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const g = context2d(c); g.setTransform(dpr, 0, 0, dpr, 0, 0);
       this.drawScrubStatic(g, L, w, h);
       this.scStatic = { c, key };
     }

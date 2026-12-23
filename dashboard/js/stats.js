@@ -2,7 +2,7 @@
 // shift), and the full tables in a fold. Everything here is this project's video tracking; passes and defence come from
 // season_matches.json, the rest from the match's meta.json.
 import { SLOTS, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum, fuelMethod, nameShares, attemptsOf, PASS_NOTE } from "./data.js";
-import { fitCanvas, fieldTransform } from "./draw.js";
+import { context2d, fitCanvas, fieldTransform } from "./draw.js";
 import { darkField } from "./autoview.js";
 import { ZONES, niceMax } from "./eventcharts.js";
 import { teamLink, nickname } from "./tba.js";
@@ -127,7 +127,7 @@ function drawHeat(g, T, rob) {
   if (!top) return;
   const img = document.createElement("canvas");
   img.width = W; img.height = H;
-  const ic = img.getContext("2d"), id = ic.createImageData(W, H), lo = [150, 166, 194], hi = [255, 216, 58];
+  const ic = context2d(img), id = ic.createImageData(W, H), lo = [150, 166, 194], hi = [255, 216, 58];
   for (let i = 0; i < a.length; i++) {
     const t = Math.min(1, Math.sqrt(a[i] / top)), k = Math.min(1, Math.max(0, (t - 0.45) / 0.35));
     for (let c = 0; c < 3; c++) id.data[4 * i + c] = lo[c] + (hi[c] - lo[c]) * k;

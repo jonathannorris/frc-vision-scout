@@ -3,7 +3,7 @@
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
 import { SLOTS, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamShort, teamText, isAbsent, isDoubtful, esc, fmtFtps, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, zoneWord, shiftName } from "./data.js";
-import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
+import { STYLE, slotColor, slotShape, allianceColor, context2d, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
 
@@ -358,7 +358,7 @@ export class Playback {
     if (!this.mapStatic || this.mapStatic.w !== w || this.mapStatic.h !== h) {
       const c = document.createElement("canvas");
       c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
-      const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const g = context2d(c); g.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawField(g, field, T, { labels: true });
       this.mapStatic = { c, w, h };
     }
@@ -459,7 +459,7 @@ export class Playback {
     if (!this.tlStatic || this.tlStatic.w !== w || this.tlStatic.h !== h || this.tlStatic.sel !== this.selected) {
       const c = document.createElement("canvas");
       c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
-      const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const g = context2d(c); g.setTransform(dpr, 0, 0, dpr, 0, 0);
       this.drawTimelineStatic(g, L, w, h);
       this.tlStatic = { c, w, h, sel: this.selected };
     }
