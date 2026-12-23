@@ -381,7 +381,9 @@ class Reader:
         """FRC_IDENTITY_FAST=1: the decoder's cross-attention reads each image's encoder states once for all its
         candidates (the candidates' queries are stacked along the sequence; attention over the encoder has no mask,
         so every query sees exactly what it saw before) instead of the states being repeated per candidate. Same
-        weights and maths; differences are FP16 rounding only (see README for the check)."""
+        weights and maths; differences are FP16 rounding only (see README for the check).
+        With splits "either" the decoder runs twice on the same states: the keys and values of the first run serve the
+        second one too (experiment 105: 5 % less card time, the same numbers); score() clears what is left."""
         import types
 
         F = self.torch.nn.functional
@@ -393,13 +395,20 @@ class Reader:
             kv = key_value_states
             n, H, hd = kv.shape[0], att.num_heads, att.head_dim
             q = (att.q_proj(hidden_states) * att.scaling).reshape(n, (nK // n) * L, H, hd).transpose(1, 2)
-            k = att.k_proj(kv).view(n, -1, H, hd).transpose(1, 2)
-            v = att.v_proj(kv).view(n, -1, H, hd).transpose(1, 2)
+            had = att.__dict__.pop("_seen", None)
+            if had is not None and had[0] is kv:
+                k, v = had[1:]
+            else:
+                k = att.k_proj(kv).view(n, -1, H, hd).transpose(1, 2)
+                v = att.v_proj(kv).view(n, -1, H, hd).transpose(1, 2)
+                if self.splits == "either":
+                    att.__dict__["_seen"] = (kv, k, v)
             o = F.scaled_dot_product_attention(q, k, v, scale=1.0)   # q is already scaled, as in TrOCRAttention
             return att.out_proj(o.transpose(1, 2).reshape(nK, L, D)), None
 
-        for layer in layers:
-            layer.encoder_attn.forward = types.MethodType(fwd, layer.encoder_attn)
+        self._cross = [layer.encoder_attn for layer in layers]
+        for x in self._cross:
+            x.forward = types.MethodType(fwd, x)
 
     def set_candidates(self, teams: list[int], splits: str = "own") -> None:
         """splits (FRC_IDENTITY_SPLITS): "own" = each number as the tokenizer's own pieces; "all" = every way to cut it
@@ -463,6 +472,14 @@ class Reader:
 
     def score(self, pv) -> np.ndarray:
         """(n, K) log P of each candidate for a batch of preprocessed images."""
+        try:
+            return self._score(pv)
+        finally:      # nothing stays on the card, also when it was full half way
+            if self.fast:
+                for x in self._cross:
+                    x.__dict__.pop("_seen", None)
+
+    def _score(self, pv) -> np.ndarray:
         torch, dev = self.torch, self.device
         with torch.inference_mode():
             pv = pv.to(dev, self.dtype, non_blocking=True)

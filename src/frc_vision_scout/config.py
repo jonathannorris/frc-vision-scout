@@ -108,7 +108,9 @@ def native_fps_fraction(match_id: str) -> Fraction:
             near = min(usual, key=lambda x: abs(float(x) - noted))         # noted with four decimals: 29.97 is 30000/1001
             _FPS_CACHE[key] = near if abs(float(near) - noted) < 2e-4 else Fraction(noted).limit_denominator(1001)
             return _FPS_CACHE[key]
-        cap = cv2.VideoCapture(str(video_path(match_id)))
+        from .video import open_video
+
+        cap = open_video(video_path(match_id))
         r = cap.get(cv2.CAP_PROP_FPS)
         cap.release()
         if not r or r <= 0:
