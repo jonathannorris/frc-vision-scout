@@ -2,7 +2,7 @@
 // Pages (laid out like The Blue Alliance: an event lists its matches, a match opens its replay, a team lists its
 // matches across the season):
 //   /events                         every event (js/events.js EventsView)
-//   /event/<event>[/<tab>]          event page: matches (default), scouting, rankings (js/pages.js EventView)
+//   /event/<event>[/<tab>]          event page: scouting (default), matches, rankings (js/pages.js EventView)
 //   /match/<match>[/<tab>][/<frame>]  match page: play (default), robots, auto; a frame opens Playback or Auto there
 //   /teams                          all teams and the season rankings (js/teamlist.js TeamListView)
 //   /team/<team>[/<tab>]            team page: scouting (default), auto, matches (js/teampage.js)
@@ -12,7 +12,7 @@ import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, team
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow } from "./playback.js";
 import { AutoView } from "./autoview.js";
-import { compareHtml, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
+import { compareHtml, compareNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
 import { loadFigures } from "./home.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./events.js";
@@ -252,6 +252,7 @@ class App {
   drawRobots() {
     const meta = this.robotsMeta, s = this.selected || topRobot(meta);
     $("robotsCompare").innerHTML = compareHtml(meta, this.robotsFigs, s);
+    $("robotsNote").textContent = compareNote(meta, this.robotsFigs);
     $("robotOne").innerHTML = robotDetail(meta, s, this.mapMode);
     this.robotShown = s;
     this.drawRobotMap();

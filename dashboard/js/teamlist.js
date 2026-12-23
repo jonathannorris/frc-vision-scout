@@ -1,7 +1,8 @@
 // The Teams page (/teams): every team as a dot on one hill, the top teams by the same measure, a wall of the teams' icons, and all
 // numbers in a fold. Everything is this project's video tracking (season.json); the icons are the teams' FIRST avatars
 // (img/teams/, made by dashboard/team_avatars.py).
-import { esc, toFt, loadJSON } from "./data.js";
+import { esc, toFt } from "./data.js";
+import { loadIcons, iconHtml } from "./teamicons.js";
 import { nickname } from "./tba.js";
 import { loadSeason, RankTable, fin, int } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
@@ -17,38 +18,11 @@ const num = (v, dp) => (dp ? v.toFixed(dp) : v < 10 ? v.toFixed(1).replace(/\.0$
 const MEASURES = [
   { id: "fuel", label: "Fuel", unit: "fuel a match", zero: true },
   { id: "auto", label: "Auto", unit: "fuel in auto", zero: true },
+  { id: "att", label: "Attempts", unit: "scoring attempts a match, in or not", zero: true },
   { id: "def_s", label: "Defence", unit: "seconds of close defence a match", zero: true },
   { id: "dist_m", label: "Distance", unit: "ft a match", conv: toFt },
   { id: "spd_p95", label: "Top speed", unit: "ft/s", conv: toFt, dp: 1 },
 ];
-
-// ------------------------------------------------------------------ the teams' icons, one picture for all
-let icons = null;
-export function loadIcons() {
-  if (!icons) icons = loadJSON("/img/teams/avatars.json").then((d) => ({ cols: d.cols, rows: Math.ceil(d.teams.length / d.cols), at: new Map(d.teams.map((t, i) => [String(t), i])), light: new Set((d.light || []).map(String)) })).catch(() => null);
-  return icons;
-}
-export function iconHtml(I, team) {
-  const i = I && I.at.get(String(team));
-  return i === undefined || i === null ? robotIcon(team) : `<i aria-hidden="true" class="ico${I.light && I.light.has(String(team)) ? " lt" : ""}" style="--x:${i % I.cols};--y:${Math.floor(i / I.cols)};--n:${I.cols}"></i>`;
-}
-// a team without an avatar gets a pixel robot drawn from its number: always the same one, in the size and manner of the real ones
-const GROUND = ["#2f6f6a", "#5a4a86", "#3f7044", "#8a5230", "#7d3f63", "#3d5f87", "#6b6a35", "#5b616d"];
-export function robotIcon(team) {
-  let h = 2166136261;
-  for (const c of `frc${team}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13;
-  const pick = (n) => { const v = (h >>> 0) % n; h = Math.imul(h ^ (h >>> 9), 1597334677) >>> 0; return v; };
-  const ground = GROUND[pick(8)], out = [], r = (x, y, w, t, c) => { out.push(`<path fill="${c}" d="M${x} ${y}h${w}v${t}h-${w}z"/>`); if (x + w !== 12 - x) out.push(`<path fill="${c}" d="M${12 - x - w} ${y}h${w}v${t}h-${w}z"/>`); };
-  const skin = ["#e8eaee", "#c3cad6", "#f0dfc0"][pick(3)], dark = "#1b1d21";
-  [() => { r(5, 1, 2, 2, skin); }, () => { r(3, 1, 1, 2, skin); }, () => { r(4, 2, 4, 1, skin); r(5, 1, 2, 1, "#ffd83a"); }, () => { r(2, 1, 1, 1, skin); r(3, 2, 1, 1, skin); }][pick(4)](); // on its head
-  r(2, 3, 8, 6, skin);                                                                                                                                                                     // the head
-  [() => r(1, 5, 1, 2, skin), () => r(1, 4, 1, 1, skin), () => {}][pick(3)]();                                                                                                              // ears
-  [() => r(3, 4, 2, 2, dark), () => r(4, 4, 1, 2, dark), () => r(3, 4, 6, 2, dark), () => { r(3, 4, 2, 2, dark); r(4, 4, 1, 1, "#fff"); }][pick(4)]();                                         // eyes
-  [() => r(4, 7, 4, 1, dark), () => r(3, 7, 1, 1, dark), () => r(5, 7, 2, 1, dark), () => { r(3, 7, 6, 1, dark); r(4, 7, 1, 1, skin); }][pick(4)]();                                           // mouth
-  [() => r(3, 9, 6, 2, "#8d95a3"), () => r(3, 9, 2, 2, "#8d95a3"), () => { r(4, 9, 4, 1, "#8d95a3"); r(2, 10, 8, 1, "#8d95a3"); }][pick(3)]();                                                // what it stands on
-  return `<svg class="ico gen" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="background:${ground}">${out.join("")}</svg>`;
-}
 
 // ------------------------------------------------------------------ the numbers
 // the places to look at: every event, one district's, or Houston's; [{id, name, eks (null: all)}]
@@ -58,12 +32,14 @@ export function places(season) {
   const rank = (k) => (k === "Ontario" ? 0 : k === "Championship" ? 1 : 2);
   return [{ id: "all", name: "All events", eks: null }, ...[...by].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).map(([name, eks]) => ({ id: name, name, eks }))];
 }
+// attempts are offered once enough teams have them to compare
+export const measuresOf = (season) => MEASURES.filter((m) => m.id !== "att" || Object.values(season.teams).filter((t) => fin(t.season.att)).length >= 10);
 // the teams with enough matches there, the highest first: [{team, v, auto (of the fuel), pos}]
 export function ranking(season, measure, eks) {
   const min = season.min_matches || 3, k = MEASURES.find((m) => m.id === measure), c = k.conv || ((v) => v), out = [];
   for (const [team, t] of Object.entries(season.teams)) {
     const s = averageAt(t, eks);
-    if (!s || s.n < min || !fin(s[measure]) || (measure === "def_s" && !(s.def_n >= min))) continue;
+    if (!s || s.n < min || !fin(s[measure]) || ((measure === "def_s" || measure === "att") && !((measure === "att" ? s.att_n : s.def_n) >= min))) continue;
     out.push({ team, v: c(+s[measure]), auto: fin(s.auto) ? +s.auto : 0 });
   }
   out.sort((a, b) => b.v - a.v || a.team - b.team);
@@ -98,7 +74,7 @@ export class TeamListView {
       <p class="ec-src scout">${int(this.teams.length)} teams, from our video tracking. Numbers for one robot are estimates.</p>
       <label class="tl-q"><span class="sr">Find a team</span><input type="search" id="teamFilter" placeholder="Team number or name" autocomplete="off" value="${esc(this.q)}"></label>
       <div class="tl-found" id="tlFound"></div>
-      <div class="tl-seg">${seg("tlMeasure", "What to compare", MEASURES, "label")}${seg("tlPlace", "Where", spots, "name")}</div>
+      <div class="tl-seg">${seg("tlMeasure", "What to compare", measuresOf(season), "label")}${seg("tlPlace", "Where", spots, "name")}</div>
       <p class="ec-read tl-read" id="tlRead" aria-live="polite"></p>
       <div class="tl-hill"><canvas id="tlHill" aria-hidden="true"></canvas><p class="tl-ax" id="tlAx"></p></div>
       <p class="note small">A dot is one team; tap one to see who it is. Teams with fewer than ${season.min_matches || 3} matches there are left out.</p>

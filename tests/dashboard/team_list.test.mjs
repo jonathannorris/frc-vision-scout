@@ -1,7 +1,8 @@
 // The Teams page (js/teamlist.js): the places to compare in, the order of the teams, and the hill of dots.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { places, ranking, stack, iconHtml } from "../../dashboard/js/teamlist.js";
+import { places, ranking, stack } from "../../dashboard/js/teamlist.js";
+import { iconHtml } from "../../dashboard/js/teamicons.js";
 
 const T = (n, fuel, events = {}) => ({ season: { n, fuel, auto: 1, def_s: 4, def_n: n }, events });
 const season = { min_matches: 3,
@@ -29,6 +30,7 @@ test("a team without an icon gets a drawn robot, the same every time, also when 
   const I = { cols: 2, at: new Map([["610", 3]]) };
   assert.match(iconHtml(I, 610), /--x:1;--y:1;--n:2/);
   assert.match(iconHtml(I, 1), /ico gen/); assert.match(iconHtml(null, 610), /ico gen/);
+  assert.match(iconHtml(undefined, 610), /ico wait/); assert.doesNotMatch(iconHtml(undefined, 610), /gen/); // still loading: no wrong picture
   assert.equal(iconHtml(I, 1), iconHtml(null, 1));
   const many = new Set(Array.from({ length: 200 }, (_, i) => iconHtml(null, i + 1)));
   assert.ok(many.size > 180, `${many.size} different robots of 200`);

@@ -128,13 +128,20 @@ export function seasonPictures(el, s) {
   else { const seen = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { seen.disconnect(); trips.classList.add("go"); } }, { threshold: 0.5 }); seen.observe(trips); }
 }
 
+// what was counted at an event or in the season: { matches, robots, n or s }, or null; from season files of any age
+export function countedIn(s, what) {
+  if (s[what]) return s[what];
+  const x = s.extras || {};
+  return s.passes || s.dead || !x.matches || what === "attempts" ? null : { matches: x.matches, robots: x.robot_slots, ...(what === "passes" ? { n: x.passes_own } : { s: x.dead_s }) };
+}
 export function seasonFigures(s) {
-  const t = s.totals || {}, x = s.extras || {}, id = s.identity || {};
+  const t = s.totals || {}, a = countedIn(s, "attempts"), p = countedIn(s, "passes"), d = countedIn(s, "dead"), id = s.identity || {}, some = (q) => (q.matches && q.matches < s.matches ? `, in the ${int(q.matches)} matches checked for it` : "");
   return `<ul class="sn-small">
       <li>${int((s.levels || {}).qm || 0)} qualification and ${int((s.levels || {}).playoff || 0)} playoff matches.</li>
       <li>About ${int(t.robot_fuel_est)} of the fuel was scored by robots, an estimate. The score bars, as read from the video, add up to ${int(t.score_bar_fuel)}.</li>
-      <li>${int(t.hub_launches)} scoring attempts were seen. Many more were not.</li>
-      ${x.matches ? `<li>${int(x.passes_own)} passes to a robot's own zone (undercounted for now), and dead time of about ${int(x.dead_s / Math.max(1, x.robot_slots))}\u00a0s per robot per match${x.matches < s.matches ? `, in the ${int(x.matches)} matches checked for them` : ""}.</li>` : ""}
+      ${a && a.robots ? `<li>About ${int(a.n / a.robots)} scoring attempts per robot per match, in or not, where they were counted${a.few ? `; for ${int(a.few)} of ${int(a.robots)} robots too little was seen, so it is more` : ""}.</li>` : `<li>${int(t.hub_launches)} scoring attempts were seen. Many more were not.</li>`}
+      ${p ? `<li>${int(p.n)} passes to a robot's own zone, undercounted for now${some(p)}.</li>` : ""}
+      ${d ? `<li>Dead time of about ${int(d.s / Math.max(1, d.robots))}\u00a0s per robot per match${some(d)}.</li>` : ""}
       <li>${int(id.software)} of ${int((id.software || 0) + (id.hand || 0))} team names were worked out by software; ${int(id.flagged)} of them are on alliances flagged for a check.</li>
     </ul>`;
 }
