@@ -746,7 +746,7 @@ Elimination also accepts partners in n and k. It never names a robot whose own c
 
 #### Rules 3 (experiment 100, 22 Dec 2026, the default)
 
-Rules 2 with five changes (`FRC_IDENTITY_CERTAINTY_RULES=2` restores them). The letters and states keep their meaning.
+Rules 2 with six changes (`FRC_IDENTITY_CERTAINTY_RULES=2` restores them). The letters and states keep their meaning.
 
 - **One odd read puts only the time around it in doubt.** One read of a partner's number against 38 right ones made 91 s
   of a robot unknown. Now the time from the last right read before it to the first one after it is `g`; the rest is graded
@@ -758,6 +758,8 @@ Rules 2 with five changes (`FRC_IDENTITY_CERTAINTY_RULES=2` restores them). The 
   alliance views' reads of that section count as bumper reads here.
 - **The team's number read twice or more on another robot** of the alliance puts the name in doubt (`g`) from the last
   read of it on its own track before that to the first one after.
+- **Not seen by any camera for over a second**: the place is a guess, so the name on it is unknown (`e`), whatever the
+  evidence before and after. Rules 2 called it confirmed when both ends were.
 - **A box of the other alliance's colour** puts the name in doubt (`g`) while it lasts, when a robot of that
   alliance is right there or was lost within 2 m (6.6 ft) of it. Otherwise the detector only got the colour of a
   half-hidden robot wrong, as it often does, and the name stays.

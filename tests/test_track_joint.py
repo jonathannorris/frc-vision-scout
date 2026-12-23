@@ -165,3 +165,11 @@ def test_a_number_that_moves_with_the_robot_stays_its_own():
     d = d.assign(bx=300 + 0.2 * d.frame)
     r = [{**q, "u": d.bx[q["frame"]]} for q in r]
     assert J.weigh_reads(r, tr, d, teams, {}, {}, {})[3] == set()         # stays where it is, as a shirt at the rail does
+
+
+def test_a_long_gap_is_not_confirmed():
+    T = pd.DataFrame({"frame": np.arange(200), "slot": "R1", "status": "detected", "pos_state": "d"})
+    T.loc[50:99, ["status", "pos_state"]] = ["coasted", "c"]
+    T.loc[120:180, ["status", "pos_state"]] = ["coasted", "v"]     # an alliance view saw it
+    T.loc[190:195, ["status", "pos_state"]] = ["coasted", "c"]     # a short gap
+    assert IC.long_gaps(T) == {("R1", f) for f in range(50, 100)}

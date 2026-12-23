@@ -60,7 +60,9 @@ right ones used to make a minute and a half unknown. Now the stretch from the la
 read of T after it is g, and the parts on either side are graded on their own evidence. Were the robot really swapped
 there, all that follows has no read of T and stays g.
 Joins that an alliance view kept in sight (track_joint.held) or that are smooth (smooth_joins) are not risky.
-Boxes of the other alliance's colour (other_colour) put the name in doubt (g) while they last.
+Boxes of the other alliance's colour (other_colour) put the name in doubt (g) while they last, and so does T's number
+read twice or more on another robot (read_elsewhere). Where no camera saw the robot for over a second the place is a
+guess, so the name there is e (long_gaps).
 """
 from __future__ import annotations
 
@@ -264,6 +266,24 @@ def segments(T: pd.DataFrame, joins: dict) -> pd.DataFrame:
     return T
 
 
+UNSEEN_F = 30   # frames
+
+
+def long_gaps(T: pd.DataFrame) -> set:
+    """Rules 3: (slot, frame) in stretches of over UNSEEN_F frames in which no camera saw the robot (tracks.csv rows)."""
+    out = set()
+    if "status" not in T:
+        return out
+    seen = (T.status == "detected") | (T.pos_state == "v" if "pos_state" in T else False)
+    for s, g in T.assign(seen=seen).sort_values("frame").groupby("slot"):
+        z, fr = (~g.seen).to_numpy(int), g.frame.to_numpy(int)
+        e = np.flatnonzero(np.diff(np.r_[0, z, 0]))
+        for a, b in zip(e[::2], e[1::2]):
+            if b - a > UNSEEN_F:
+                out |= {(s, int(f)) for f in fr[a:b]}
+    return out
+
+
 def read_elsewhere(T: pd.DataFrame, reads: pd.DataFrame) -> set:
     """Rules 3: (slot, frame) where team T's number was read twice or more on another robot of the alliance: from the
     last read of T on its own track before that to the first one after. A lone read elsewhere is usually a misread.
@@ -445,6 +465,7 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
     """votes: attach_votes' rows = grade by rules 2 (an empty frame when there are none); None = rules 1.
     Per tracks row: frame, slot, team, seg, cls. reads None / D None leave that kind of evidence out (one method
     graded alone). fills: slot -> "v" or "z" for slots named by the vote fill."""
+    unseen = long_gaps(T[T.x_m.notna()]) if votes is not None and rules() == 3 else set()
     T = T[T.x_m.notna()][["frame", "slot", "team", "alliance", "x_m", "y_m", "u_px", "v_px", "status"]].copy()
     T = segments(T, joins if joins is not None else fallback_joins(T))
     ok = T[~T.near][["slot", "frame", "seg"]]
@@ -506,6 +527,8 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
             out[i] = fills.get(s) or ("e" if first[i] else "f")
     if doubt:   # rules 3: boxes of the other alliance's colour, the number read on another robot
         out = np.array(["g" if (s, f) in doubt and c != "-" else c for s, f, c in zip(sl, fr, out)], object)
+    if unseen:   # rules 3: nobody saw it, so its place is a guess and the name on that place cannot be sure
+        out = np.array(["e" if (s, f) in unseen and c not in "fgz-" else c for s, f, c in zip(sl, fr, out)], object)
     T["cls"] = out
     return T[["frame", "slot", "team", "alliance", "seg", "near", "join_risky", "status", "cls"]] \
         .sort_values(["frame", "slot"]).reset_index(drop=True)
