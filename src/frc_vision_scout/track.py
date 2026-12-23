@@ -1635,14 +1635,16 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     if dv is not None and TV.strict():   # the first pass's refusals, for track.run's second pass
         fcol = "frame" if fm.empty else "vframe"   # the next pass's prepare sees video frames
 
+        at = dict(zip(dv.index.tolist(), zip(*(dv[c].tolist() for c in ("view", fcol, "bx", "by")))))      # plain values: a row look-up in pandas takes 0.2 ms
+
         def keys(rows):
-            return frozenset(TV.obs_key(*dv.loc[j, ["view", fcol, "bx", "by"]]) for j in rows)
+            return frozenset(TV.obs_key(*at[j]) for j in rows)
 
         TV.LAST_DROP = keys(view_refused)
         TV.LAST_SLOT_OBS = {s: set(keys([j for p in vpieces[s].values() for _, j in p])) for s in vpieces}
         TV.LAST_ALL = keys(range(len(dv)))
         if joint is not None:
-            TJ.LAST_USED = {s: [(int(dv[fcol].iat[j]), TV.obs_key(*dv.loc[j, ["view", fcol, "bx", "by"]]))
+            TJ.LAST_USED = {s: [(int(dv[fcol].iat[j]), TV.obs_key(*at[j]))
                                 for j in {*[j for js in slot_tied.get(s, {}).values() for j in js],
                                           *slot_vdets.get(s, {}).values()}] for s in SLOTS}
     if dv is None and TV.enabled() and TV.strict():   # strict mode with no view observation left: same columns
