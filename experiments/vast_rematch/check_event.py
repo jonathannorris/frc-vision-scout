@@ -6,7 +6,7 @@
   --other        a second run of some of the same matches, for example the rehearsal
 Checks: every stage ok; nothing the site has is lacking; match length; names against the site; time unseen; every ball of the score bar given to somebody or marked as
 without a source; attempts not below the fuel in any period (but for alliances marked attempts_low); robot angles there; dead time and defence worked out for the
-robots seen enough; the season files build from the new folders. FAULT = do not publish, look = a person or Claude looks at it. Exit code 1 when there is a FAULT.
+robots seen enough; a bumper number read with a high margin sits on a robot of that name; the season files build from the new folders. FAULT = do not publish, look = a person or Claude looks at it. Exit code 1 when there is a FAULT.
 """
 import argparse
 import csv
@@ -45,6 +45,29 @@ def periods(meta: dict) -> tuple[list[str], list[str]]:
         if c and c["shots"] is not None and not c.get("attempts_low") and (r["fuel_est"] or 0) > c["shots"] + 1:
             bad.append(f"{r['team']} {r['period']}: {r['fuel_est']} fuel from {c['shots']} attempts")
     return bad, look
+
+
+def reads_against_names(reads: list[dict], meta: dict, frames: dict, least: float = 12) -> tuple[int, int]:
+    """(right, wrong): bumper numbers read with a margin of at least `least`, against the sure name of the tracked robot they were read on. The names are made with
+    these reads, so this finds contradictions; it proves nothing. Boxes of some layouts are shifted down between the two files: the shift that fits most is used."""
+    def iou(a, b):
+        w = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+        return w / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - w + 1e-9)
+
+    f0, team, R = frames["tracks_f0"], {s: x.get("team") for s, x in meta["robots"].items()}, []
+    for q in reads:
+        if q.get("box") and (q.get("margin") or 0) >= least and q.get("source") == "automatic":
+            i = q["frame"] - f0
+            R.append((q, i, {s: [t[k][i] for k in ("b0", "b1", "b2", "b3")] for s, t in frames["tracks"].items() if 0 <= i < len(t["x"]) and t["b0"][i] is not None}))
+    moved = lambda b, dy: [b[0], b[1] + dy, b[2], b[3] + dy]      # noqa: E731
+    fits = lambda dy: sum(any(iou(moved(q["box"], dy), c) > 0.5 for c in B.values()) for q, _, B in R[:40])      # noqa: E731
+    dy, right, wrong = max(range(-420, 421, 6), key=lambda d: (fits(d), -abs(d))) if R else 0, 0, 0
+    for q, i, B in R:
+        s = max(B, key=lambda s: iou(moved(q["box"], dy), B[s]), default=None)
+        if s is None or iou(moved(q["box"], dy), B[s]) < 0.5 or (frames["tracks"][s].get("id_state") or "")[i:i + 1] != "C":
+            continue
+        right, wrong = (right + 1, wrong) if str(team.get(s)) == str(q["team"]) else (right, wrong + 1)
+    return right, wrong
 
 
 def main() -> int:
@@ -87,6 +110,10 @@ def main() -> int:
             n += [f"FAULT stage {k} {v['status']}: {str(v.get('error'))[:100]}" for k, v in st.items() if v["status"] not in ("ok", "adopted", "skipped")]
             Q.measure_data(q, a.data / m, meta["events"])
             r["seconds"] = round(sum(v.get("seconds") or 0 for k, v in st.items() if k != "calibration"))
+            if (a.data / m / "auto_reads.json").exists():
+                r["reads_right"], r["reads_wrong"] = reads_against_names(json.loads((a.data / m / "auto_reads.json").read_text())["reads"], meta, fr)
+                if r["reads_wrong"] > 0.05 * (r["reads_right"] + r["reads_wrong"]):
+                    n.append(f"look {r['reads_wrong']} of {r['reads_right'] + r['reads_wrong']} clear bumper reads lie on a robot with another sure name")
         elif a.data:
             n.append("FAULT no status.json")
         n += [f"look {x['why']}" for x in Q.suspicious([dict(q)], lim)]

@@ -1,7 +1,8 @@
 """run_lanes.py <folder of the lanes> [--parallel 3] [--only a,b]: run the lanes, so many at once, the longest first. On the rented machine.
 
 Start it with nohup; it survives a lost connection. Start it again after a break: every lane goes on at the stage it had reached
-(season_queue). A lane starts when all its videos are there, so the videos of later events can be sent while the first ones run. Writes <folder>/run.log, <folder>/usage.csv (every 2 s: GPU %, GPU memory MB, watts, CPU cores in use) and, when all
+(season_queue). When a lane's events are finished, the first matches of each are named again with the event's own photos (first_matches.py, --first 0 = not); only then is the
+lane counted as ended. A lane starts when all its videos are there, so the videos of later events can be sent while the first ones run. Writes <folder>/run.log, <folder>/usage.csv (every 2 s: GPU %, GPU memory MB, watts, CPU cores in use) and, when all
 lanes have ended, <folder>/DONE with one line per lane.
 """
 import argparse
@@ -65,12 +66,14 @@ def main() -> int:
     ap.add_argument("lanes", type=Path)
     ap.add_argument("--parallel", type=int, default=3)
     ap.add_argument("--only", default="", help="lane names, with commas")
+    ap.add_argument("--first", type=int, default=12, help="so many first matches of an event are named again when it is finished")
     a = ap.parse_args()
     mark = alone()      # noqa: F841 - held until this process ends
     want = [x for x in a.only.split(",") if x]
     roots = [p.parent for p in a.lanes.glob("*/queue.json") if not want or p.parent.name in want]
     size = {r: sum(len(e["matches"]) for e in json.loads((r / "queue.json").read_text())["events"]) for r in roots}
     todo, running, ended, again = sorted(roots, key=lambda r: (-size[r], r.name)), {}, [], {}
+    second: dict = {}
     (a.lanes / "DONE").unlink(missing_ok=True)
     log = open(a.lanes / "run.log", "a")
 
@@ -88,6 +91,7 @@ def main() -> int:
     while todo or running:
         while len(running) < a.parallel and (r := next((x for x in todo if here(x)), None)):
             todo.remove(r)
+            (r / "ENDED").unlink(missing_ok=True)
             shutil.rmtree(r / "gpu-lock", ignore_errors=True)      # the lane's own; left over when its machine was lost (only this lane uses it)
             out = open(r / "daemon.out", "a")
             running[subprocess.Popen([py, "-m", "frc_vision_scout.season_queue", "--root", str(r), "run"], stdout=out,
@@ -98,7 +102,7 @@ def main() -> int:
             r = running.pop(p)
             s = json.loads((r / "state.json").read_text())
             full = [m for m, why in (s.get("left_out") or {}).items() if "out of memory" in why.lower()]
-            if (full or p.returncode or (r / "HALTED").exists()) and again.get(r, 0) < 2:      # the card was full, or the lane broke off: once more, from where it stood
+            if r not in second and (full or p.returncode or (r / "HALTED").exists()) and again.get(r, 0) < 2:      # the card was full, or the lane broke off: once more, from where it stood
                 again[r] = again.get(r, 0) + 1
                 s["left_out"] = {m: w for m, w in (s.get("left_out") or {}).items() if m not in full}
                 s["tries"] = {k: v for k, v in s.get("tries", {}).items() if k.split("|")[0] not in full}
@@ -108,6 +112,16 @@ def main() -> int:
                 todo.append(r)
                 say(f"{r.name}: again ({s.get('stopped_why')}; card full for {len(full)} matches)")
                 continue
+            if a.first and r not in second:      # no video, no card: two at a time beside the other lanes
+                second[r] = f"{r.name}: {s.get('stopped_why')}"
+                q = json.loads((r / "queue.json").read_text())
+                running[subprocess.Popen([py, str(Path(__file__).resolve().parent / "first_matches.py"), str(r), "--first", str(a.first), "--at-once", "2"], stdout=open(r / "first.out", "a"),
+                                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env={**os.environ, **{k: str(v) for k, v in q["env"].items()}, "PYTHONDONTWRITEBYTECODE": "1"})] = r
+                say(f"{r.name}: first matches again")
+                continue
+            if a.first and p.returncode:         # the events themselves are finished; what this pass did not reach stays as it was
+                say(f"{r.name}: the pass over the first matches broke off ({p.returncode}), see first.out")
+            (r / "ENDED").write_text("")          # bring_events.py takes the lane's events home from here on
             n = len(list((r / "staged").glob("*/*/frames.json")))
             line = f"{r.name}: {n} of {size[r]} matches, {s.get('stopped_why')}" + (f", left out: {s['left_out']}" if s.get("left_out") else "")
             ended.append(line)
