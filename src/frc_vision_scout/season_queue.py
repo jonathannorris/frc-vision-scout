@@ -715,9 +715,16 @@ class Queue:
             for m in todo():
                 if not (self.out / m / "match.json").exists():
                     self.leave_out(m, "no video on the NAS")
+        def detect():                                 # every match whose score bar and camera fit are there
+            while [m for m in todo("detect") if self.ok(m, "overlay", "calibration")]:
+                self.same_detector()
+                ms = [m for m in todo("detect") if self.ok(m, "overlay", "calibration")][:self.cfg["detect_group"]]
+                self.gpu_batch("detect", ms, ["--until", "detect"], {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0"}, ("detect",))
+
         while todo("overlay", "calibration"):
             ms = todo("overlay", "calibration")
-            if all((self.out / m / "calibration.json").exists() for m in ms):      # score bars only: no match waits for another's fit
+            fitted = all((self.out / m / "calibration.json").exists() for m in ms)
+            if fitted:                                # score bars only, no match waits for another's fit: the card gets work after each group
                 ms = ms[:self.cfg["bars_group"]]
             self.wait_clear()
             try:
@@ -733,10 +740,9 @@ class Queue:
                         self.leave_out(m, v)
                     else:
                         self.failed(m, "calibration", str(v))
-        while todo("detect"):
-            self.same_detector()
-            ms = todo("detect")[:self.cfg["detect_group"]]
-            self.gpu_batch("detect", ms, ["--until", "detect"], {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0"}, ("detect",))
+            if fitted:
+                detect()
+        detect()
         for m in todo():                              # nothing after detect would run for these
             if (read_json(self.out / m / "status.json") or {}).get("verdict") == "needs_calibration":
                 self.leave_out(m, "the camera fit puts robots where robots cannot be (robots check)")
