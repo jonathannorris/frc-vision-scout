@@ -12,7 +12,7 @@ import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, team
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow } from "./playback.js";
 import { AutoView } from "./autoview.js";
-import { compareHtml, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
+import { compareHtml, compareNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
 import { loadFigures } from "./home.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./events.js";
@@ -252,6 +252,7 @@ class App {
   drawRobots() {
     const meta = this.robotsMeta, s = this.selected || topRobot(meta);
     $("robotsCompare").innerHTML = compareHtml(meta, this.robotsFigs, s);
+    $("robotsNote").textContent = compareNote(meta, this.robotsFigs);
     $("robotOne").innerHTML = robotDetail(meta, s, this.mapMode);
     this.robotShown = s;
     this.drawRobotMap();

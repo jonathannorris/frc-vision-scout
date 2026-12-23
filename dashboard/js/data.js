@@ -597,6 +597,12 @@ export function fuelRows(meta, s) {
   const rows = (meta.tables && meta.tables.robot_fuel) || [];
   return rows.filter((r) => r.slot === s);
 }
+// a robot's scoring attempts in a match (fuel sent at its own hub, in or not): { n, lo, hi, few }, or null where they were not counted
+// (matches from before 23 Dec 2026, or a camera view that could not be read). few: far fewer were seen than it scored, so n is a floor
+export function attemptsOf(meta, s) {
+  const r = ((meta.tables && meta.tables.robot_launches) || []).find((x) => x.slot === s && x.period === "total");
+  return !r || r.source === "none" || !Number.isFinite(r.shots) ? null : { n: r.shots, lo: r.shots_low, hi: r.shots_high, few: !!r.attempts_low };
+}
 // Passes are counted much too low for many robots (22 Dec 2026: 0 on the site against about 146 counted from the video). Until
 // the matches are counted again they are never highlighted, sorted or ranked, and this stands where they are shown.
 export const PASS_NOTE = "Passes are undercounted for now; a better counter is coming.";

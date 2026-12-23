@@ -441,6 +441,13 @@ events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixe
 > Trails / Names / Shooting chips are hidden in Playback by `#view-play #layerToggles { display: none; }` in `style.css`
 > (layers stay on; keys T, N and S still switch them; the Auto tab keeps its own chips). The robot detail box is hidden until a robot is selected (no "Select a robot" hint).
 
+**Scoring attempts** (matches re-tracked since December 2026; `meta.json` `tables.robot_launches`, `season_matches.json` `att`, `att_few`,
+`season.json` `att`, `att_n`): a column or a choice appears only where a robot has the number (`attemptsOf` in `js/data.js`). Not
+counted is a dash, never 0; where far fewer were seen than scored (`attempts_low`, `att_few`) the match page says "at least" and
+the averages leave the match out. The matches behind passes, dead time and attempts come from `pass_n`, `dead_n` and `att_n`
+(`behind` in `js/home.js`); season files from before have only `extras_n`, and both are read. The older "Attempts seen" column is
+shown until a table has counted attempts.
+
 **Passes are undercounted for now** (22 Dec 2026; counted from the video, some robots made over a hundred passes where the
 site says none). Until the matches are counted again, no page highlights, sorts or ranks by passes, and `PASS_NOTE`
 (`js/data.js`) stands where they are shown: match page, event page, team page and the season tables.
