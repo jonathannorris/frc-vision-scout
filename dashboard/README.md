@@ -226,7 +226,8 @@ and behave exactly as before). The choice is kept in this browser (`localStorage
   scrolls), lifted while the replay reports full screen (`.fs`).
 - Size: 4:3, at least 240 px high; one column (<= 1100 px) at most 62% of the screen height. While it loads the box
   says "Loading the 3D view…" (then the replay's own "Loading match…"). The field and the robots show first;
-  the balls follow a moment later, simulated in a worker (`js/replay3d/sim-worker.js`, a plain file of this site, so
+  play waits (the button shows "…") until the 3D view has balls for the next 15 s of match, at most 10 s; YouTube's own
+  play button too (paused, then started; pressed again it plays at once). The balls are simulated in a worker (`js/replay3d/sim-worker.js`, a plain file of this site, so
   `script-src 'self'` covers it).
 - Falls back to the 2D map with a short note above it when WebGL 2 is not available, when the replay's code or its
   three.js file cannot be loaded (offline, blocked, or not published), when mounting fails, or when the replay reports

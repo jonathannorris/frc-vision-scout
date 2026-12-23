@@ -249,6 +249,8 @@ const TEMPLATE = `
  *                   missing) | "none" (no robot can be shown, or the data failed to load)
  *   ballsReady    a promise that resolves with status.balls when no more balls will come: "done" or "failed", or what it
  *                 was when the replay was destroyed before that. It never rejects
+ *   whenBalls(sec)  null when the balls are there up to sec (seconds from match start) or no more will come, else a
+ *                 promise that resolves then (also when the replay is destroyed): for a host that waits before it plays
  *   destroy()     stop, free the WebGL context, remove every listener, empty rootEl; the handle is dead afterwards
  *   play() / pause() / isPlaying()
  *   seek(sec)     seconds from match start, clamped to the tracked range
@@ -434,6 +436,9 @@ export async function mount(rootEl, opts = {}) {
 
   let ballsEnd;                    // resolves handle.ballsReady
   const ballsReady = new Promise((r) => { ballsEnd = r; });
+  let ballWaits = [];              // handle.whenBalls: [{ sec, done }]
+  const toldBalls = (upTo) => { ballWaits = ballWaits.filter((w) => w.sec > upTo || w.done()); };
+  ballsReady.then(() => toldBalls(Infinity));
   let worker = null;               // the running simulation (sim-worker.js)
   const stopWorker = () => { if (worker) { worker.terminate(); worker = null; } };
   cleanups.push(stopWorker);
@@ -480,7 +485,7 @@ export async function mount(rootEl, opts = {}) {
   if (userSignal) userSignal.addEventListener("abort", destroy, sig);
 
   const handle = {
-    status, destroy, ballsReady,
+    status, destroy, ballsReady, whenBalls: () => null,
     play: () => {}, pause: () => {}, isPlaying: () => false, seek: () => {}, getTime: () => 0, range: { start: 0, end: 0 },
     setRate: () => {}, getRate: () => 1, setCamera: () => {}, getCamera: () => null, cameras: [], select: () => {}, getSelected: () => null,
     setLabels: () => {}, getLabels: () => true, debugInput: () => null, debugSight: () => null, debugNames: () => null, debugSeen: () => null, debugDraw: () => null,
@@ -549,6 +554,7 @@ export async function mount(rootEl, opts = {}) {
     status.balls = part.last ? "done" : "partial";
     if (part.last) status.simulateMs = Math.round(part.last.ms);
     if (onPart) onPart(part);
+    toldBalls(toSec(sim.upTo));
     if (part.last) ballsEnd(status.balls);
   }
   // without the worker: the same on the page, once the field and the robots have been drawn. It starts from the match data
@@ -1569,7 +1575,8 @@ export async function mount(rootEl, opts = {}) {
     if (PERF) { pf.gap += now - last; pf.n++; }
     last = now;
     const w0 = PERF ? performance.now() : 0;
-    if (playing && !scrubbing && !hostClock) {
+    // (its own clock waits where the balls have not come yet)
+    if (playing && !scrubbing && !hostClock && (t <= sim.upTo || status.balls === "failed")) {
       t += dt * fps * speed;
       if (t >= tEnd) { t = tEnd; setPlaying(false); }
       emitTime(false);
@@ -1612,6 +1619,7 @@ export async function mount(rootEl, opts = {}) {
     seek: hostClock
       ? (sec) => { if (!scrubbing && sec === +sec && sec - sec === 0) t = toFrame(sec); }
       : (sec) => { if (Number.isFinite(+sec)) seekFrame(toFrame(+sec)); },
+    whenBalls: (sec) => (status.balls === "done" || status.balls === "failed" || toSec(sim.upTo) >= sec ? null : new Promise((done) => { ballWaits.push({ sec, done }); })),
     getTime: () => toSec(t),
     range: { start: toSec(tStart), end: toSec(tEnd) },
     setRate: (x) => setSpeed(x),

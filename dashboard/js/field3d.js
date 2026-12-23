@@ -86,6 +86,10 @@ export function pickRate(x, rates, current) {
   return r === current && x > current ? near(0.5) : r;
 }
 
+// play waits until the 3D view has its balls this many seconds of match ahead (times the speed); the simulation runs many
+// times faster than the match, so it stays ahead from there
+export const BALLS_AHEAD_S = 15;
+
 export const SEEK_SETTLE_MS = 200; // after the last requested seek: one full seek (YouTube downloads at that spot)
 
 let glOk = null;
@@ -142,7 +146,7 @@ export class FieldView {
     if (this.fail && (this.fail.all || this.fail.matchId === m.id)) return this.show2d(this.fail.text);
     if (this.h && this.hMatch === m.id && !this.h.destroyed) { this.shown = "3d"; this.applyUi(); this.onFrame(this.pb.frame, true); return; }
     if (this.pending && this.pending.matchId === m.id) return;
-    this.start(m);
+    this.starting = this.start(m);
   }
 
   // the visitor left Playback (another tab or page): free the replay, abort a mount in progress
@@ -254,6 +258,15 @@ export class FieldView {
       onLabels: () => this.syncLabels(),
       signal,
     };
+  }
+  // the player asks before it starts to play (Player.startWait): null, or a promise while the 3D view is still loading or
+  // has no balls yet for the coming seconds
+  waitForBalls() {
+    if (this.shown !== "3d" || !this.m) return null;
+    if (this.pending) return this.starting;
+    if (!this.h || !this.h.whenBalls) return null;
+    const pl = this.pb.player;
+    return this.h.whenBalls(this.clock.toSec(this.pb.frame) + BALLS_AHEAD_S * Math.max(1, (pl && pl.rate) || 1));
   }
   live() { return !!(this.h && this.pb && this.pb.m); }
 

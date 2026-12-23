@@ -17,6 +17,7 @@ const YT_API = "https://www.youtube.com/iframe_api";
 const YT_HOST = "https://www.youtube.com"; // must be the frame-src host in dashboard/server.py
 const HAS_RVFC = typeof HTMLVideoElement !== "undefined" && "requestVideoFrameCallback" in HTMLVideoElement.prototype;
 export const LOCAL_RATES = [0.25, 0.5, 1, 1.5, 2, 4];
+const START_WAIT_MS = 10000; // the longest the start is held back for startWait
 const YT_STATE = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
 const YT_ERRORS = { 2: "invalid video id", 5: "the browser cannot play it", 100: "video not found or private",
   153: "player configuration error" };
@@ -63,8 +64,11 @@ const localUrl = (m) => { const u = m.meta.video && m.meta.video.url; return u ?
 export class Player {
   // wrap: .video-wrap; video: its <video>; ytBox: element the YouTube iframe goes into; msg: message element (outside
   // the player); onFrame(f); onState() after any change of mode, play/pause, rate, mute or availability
-  constructor({ wrap, video, ytBox, msg, onFrame, onState }) {
-    Object.assign(this, { wrap, video, ytBox, msgEl: msg, onFrame, onState: onState || (() => {}) });
+  // startWait (optional): () => null, or a promise to wait for before the match starts to play (the 3D view while it is
+  // still working out the balls). While waiting the player counts as playing: pause() gives up the start.
+  constructor({ wrap, video, ytBox, msg, onFrame, onState, startWait }) {
+    Object.assign(this, { wrap, video, ytBox, msgEl: msg, onFrame, onState: onState || (() => {}), startWait: startWait || (() => null) });
+    this.waiting = null;                                                       // the start being held back
     this.m = null; this.mode = "virtual"; this.rate = 1; this.muted = true; this.frame = 0;
     this.avail = { youtube: false, local: false }; this.problem = { youtube: "", local: "" };
     this.vPlaying = false; this.vFrame = 0; this.vLast = 0;                    // virtual clock
@@ -156,7 +160,7 @@ export class Player {
     }
   }
   stopAll() {
-    this.vPlaying = false;
+    this.vPlaying = false; this.waiting = null;
     if (this.video && !this.video.paused) this.video.pause();
     if (this.yt && this.ytReady) { try { this.yt.pauseVideo(); } catch { /* not ready */ } }
     this.ytPlayIntent = false; this.pauseOnPlay = false; this.playQueued = false;
@@ -164,12 +168,26 @@ export class Player {
 
   // ------------------------------------------------------------------ transport
   get paused() {
+    if (this.waiting) return false;
     if (this.mode === "youtube") return !(this.playQueued || this.ytState === YT_STATE.PLAYING || (this.ytPlayIntent && (this.ytState === YT_STATE.BUFFERING || this.ytState === YT_STATE.CUED || this.ytState === YT_STATE.UNSTARTED)));
     if (this.mode === "local") return this.video.paused;
     return !this.vPlaying;
   }
   play() {
-    if (!this.m) return;
+    if (!this.m || this.waiting) return;
+    if (this.holdStart()) this.onState(); else this.startNow();
+  }
+  // true: the start is held back until startWait's promise resolves (asked again then: the visitor may have moved on to
+  // another moment), at most START_WAIT_MS in all
+  holdStart(until = performance.now() + START_WAIT_MS) {
+    const left = until - performance.now(), ready = left > 0 ? this.startWait() : null;
+    this.waiting = null;
+    if (!ready) return false;
+    const w = this.waiting = {}, go = () => { if (this.waiting === w && !this.holdStart(until)) this.startNow(); };
+    Promise.race([ready, new Promise((r) => setTimeout(r, left))]).then(go, go);
+    return true;
+  }
+  startNow() {
     if (this.mode === "youtube") {
       // pressed before YouTube's player is ready or the video is cued: start as soon as it is
       if (!this.ytReady || this.cuePending) { this.playQueued = true; this.onState(); return; }
@@ -182,6 +200,7 @@ export class Player {
     this.onState();
   }
   pause() {
+    this.waiting = null;
     if (this.mode === "youtube") {
       this.ytPlayIntent = false; this.playQueued = false;
       if (this.ytReady) {
@@ -355,8 +374,10 @@ export class Player {
     }
     if (s === YT_STATE.PLAYING) {
       if (this.pauseOnPlay) { this.pauseOnPlay = false; try { this.yt.pauseVideo(); } catch { /* ignore */ } if (this.hold) { try { this.yt.seekTo(this.hold.t, true); } catch { /* ignore */ } } }
+      // YouTube's own play button, pressed too early: held back like ours. Pressed again while waiting, it plays
+      else if (!this.ytPlayIntent && (this.waiting ? !this.waiting.ytPaused : this.holdStart())) { try { this.yt.pauseVideo(); } catch { /* ignore */ } }
       else {
-        this.ytPlayIntent = true;
+        this.ytPlayIntent = true; this.waiting = null;
         if (!this.ccUntil) { // first real playback of this video: keep captions off through its first seconds
           this.ccUntil = performance.now() + 8000;
           this.ytCaptionsSweep();
@@ -364,6 +385,7 @@ export class Player {
       }
     } else if (s === YT_STATE.PAUSED || s === YT_STATE.ENDED) {
       if (!this.pauseOnPlay) this.ytPlayIntent = false;
+      if (this.waiting) this.waiting.ytPaused = true;
     }
     if (prev !== s) this.reanchor();
     this.onState();

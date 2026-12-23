@@ -276,7 +276,7 @@ export class AutoView {
     this.loopOn = loadPref("autoLoop", false); this.crop = loadPref("autoCrop", true);
     this.overlayOn = loadPref("overlayOn", false);
     this.player = new Player({ wrap: $("aVideoWrap"), video: $("aVideo"), ytBox: $("aYtBox"), msg: $("aVideoMsg"),
-      onFrame: (f) => this.onFrame(f), onState: () => this.onState() });
+      onFrame: (f) => this.onFrame(f), onState: () => this.onState(), startWait: () => (this.fv ? this.fv.waitForBalls() : null) });
     this.bind();
     // the field: 2D map (default) or the 3D replay, driven by this view's player (js/field3d.js)
     this.fv = new FieldView(app, { page: () => this, storeKey: AUTO_STORE_KEY, defaultView: "2d",
