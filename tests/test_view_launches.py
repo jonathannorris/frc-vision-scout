@@ -31,18 +31,21 @@ def _shot(f0, xy, hub=VL.HUBS[1], rise=5.8, side=0.0):
     return A, np.r_[(np.asarray(hub) - A[:2]) / dur, rise], float(f0)
 
 
-def _scene(shots, cam, view=1):
-    """detections and yellow masks of balls flying from their launch frame until the hub"""
+def _scene(shots, cam, view=1, blur=0.0):
+    """detections and yellow masks of balls flying from their launch frame until the hub (blur: frames the shutter is open)"""
     rows, masks = [], np.zeros((FRAMES, *VB.MASK_SHAPE), np.uint8)
     for A, V, f0 in shots:
         t = np.arange(f0 + 1, min(f0 + 33, FRAMES))
         X = VL.path(A, V, f0, t)
         uv, q = cam.project(X), cam.radius(X)
-        for f, (u, v), r in zip(t.astype(int), uv, q):
+        ends = [(cam.project(VL.path(A, V, f0, t + s * blur / 2)) + (964 * view, 0)) / 2 for s in (-1, 1)]
+        for f, (u, v), r, a, b in zip(t.astype(int), uv, q, *ends):
             if not (np.isfinite(u) and 5 < u < 940 and 5 < v < 350):
                 continue
             rows.append((f, view, u, v, r * VL.found_size(r), r, 1, 0, 3 * r * r, 2 * r, 2 * r, 1))
             cv2.circle(masks[f], (int((u + 964 * view) / 2), int(v / 2)), max(1, int(round(r / 2))), 1, -1)
+            if blur and np.isfinite([*a, *b]).all():
+                cv2.line(masks[f], tuple(int(x) for x in a), tuple(int(x) for x in b), 1, max(1, int(round(r))))
     d = np.array(sorted(rows), np.float32).reshape(-1, len(VB.COLUMNS))
     return d, np.stack([np.packbits(m) for m in masks])
 
@@ -177,7 +180,7 @@ def test_range():
 
 def test_a_maybe_pair_counts_twice_but_not_in_the_low_end():
     class Two(VL.Counter):
-        def double(self):
+        def pairs(self):
             return {0}
     row = dict(f0=50.0, i=3, al=1, target="own_hub", own=True, how="arc", evidence=1.0, n=20)
     c = Two([], None)
@@ -186,6 +189,45 @@ def test_a_maybe_pair_counts_twice_but_not_in_the_low_end():
     b1 = rob.set_index("slot").loc["B1"]
     assert (b1.launches, b1.flights, b1.maybe_pairs) == (3, 2, 1) and ev.maybe_two.tolist() == [1, 0]
     assert (b1.low, b1.high) == VL.span(2, 0.0, 1)
+
+
+def test_a_robot_the_tracker_lost_still_gets_its_shots():
+    where, tracked = (3.0, 2.6), _still((3.0, 4.0))              # carried on for 1.4 m too far
+    shots = [_shot(40 + 12 * n, where) for n in range(6)]
+    cam = _camera()
+    d, masks = _scene(shots, cam)
+    seen = np.ones((FRAMES, 6), bool)
+    seen[5:, 3] = False
+    src = VL.Sources(tracked, 0, seen)
+    assert src.loose[4, 3] == VL.ROBOT[0] and src.loose[60, 3] == VL.CARRIED_MAX and src.loose[60, 4] == VL.ROBOT[0]
+    c = VL.count([VL.Picture(1, cam, d, masks, 0)], src, [])
+    _, rob = VL.tables(c, 0, FRAMES, {})
+    assert rob.set_index("slot").loc["B1"].flights == 6
+
+
+def test_a_ball_into_this_hub_is_never_the_other_alliances_pass():
+    tracks = _still()
+    tracks[:, 0] = (3.0, 2.6)                                      # a red robot stands where the blue shooter is
+    tracks[:, 3] = (3.6, 2.2)
+    ev, rob = _count([_shot(40 + 15 * n, (3.0, 2.6)) for n in range(5)], tracks=tracks)
+    assert rob.set_index("slot").loc["B1"].flights == 5 and not (ev.target == "pass").any()
+
+
+def test_balls_that_stay_one_lump_are_counted_twice():
+    cam, where = _camera(), (3.0, 2.6)
+    d, _ = _scene([_shot(20 + 15 * n, where) for n in range(12)], cam)                     # one ball found per launch,
+    _, masks = _scene([_shot(20 + 15 * n, where, side=s) for n in range(12)
+                       for s in ((-0.15, 0.15) if n % 2 else (0.0,))], cam, blur=0.9)      # every other is two of them
+    c = VL.count([VL.Picture(1, cam, d, masks, 0)], VL.Sources(_still(where), 0), [])
+    b1 = VL.tables(c, 0, FRAMES, {})[1].set_index("slot").loc["B1"]
+    assert b1.flights == 12 and 4 <= b1.maybe_pairs <= 7 and b1.low <= 18 <= b1.high
+
+
+def test_halves_and_forked_work_give_the_same():
+    assert VB.halves(0, 9) == [(0, 9)] and VB.halves(100, 4000) == [(100, 2050), (2051, 4000)]
+    from frc_vision_scout.parallel import fork_map
+    k = 3
+    assert fork_map(lambda x: x * k, [1, 2, 5], 2) == fork_map(lambda x: x * k, [1, 2, 5], 1) == [3, 6, 15]
 
 
 def test_batch_runs_it_only_when_asked_and_survives_its_failure(monkeypatch):

@@ -96,11 +96,18 @@ def work_dir(match_id: str = DEFAULT_MATCH_ID, name: str = "") -> Path:
 
 
 def native_fps_fraction(match_id: str) -> Fraction:
-    """Exact frame rate of the video file (e.g. 30/1, 30000/1001, 60/1), from the container via OpenCV."""
+    """Exact frame rate of the video file (e.g. 30/1, 30000/1001, 60/1), from the container via OpenCV. When the video is gone:
+    the rate the batch noted in the match's status.json."""
     key = "native:" + match_id
     if key not in _FPS_CACHE:
         import cv2
 
+        noted = None if video_path(match_id).exists() else _noted_fps(match_id)
+        if noted:
+            usual = [Fraction(n, d) for n, d in ((24, 1), (25, 1), (30, 1), (50, 1), (60, 1))] + [Fraction(n * 1000, 1001) for n in (24, 30, 60)]
+            near = min(usual, key=lambda x: abs(float(x) - noted))         # noted with four decimals: 29.97 is 30000/1001
+            _FPS_CACHE[key] = near if abs(float(near) - noted) < 2e-4 else Fraction(noted).limit_denominator(1001)
+            return _FPS_CACHE[key]
         cap = cv2.VideoCapture(str(video_path(match_id)))
         r = cap.get(cv2.CAP_PROP_FPS)
         cap.release()
@@ -108,6 +115,13 @@ def native_fps_fraction(match_id: str) -> Fraction:
             raise RuntimeError(f"cannot read the frame rate of {video_path(match_id)}")
         _FPS_CACHE[key] = Fraction(r).limit_denominator(1001)
     return _FPS_CACHE[key]
+
+
+def _noted_fps(match_id: str) -> float | None:
+    try:
+        return json.loads((OUT_DIR / match_id / "status.json").read_text())["info"]["video"]["native_fps"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def video_frame_step(match_id: str) -> int:

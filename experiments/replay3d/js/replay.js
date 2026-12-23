@@ -16,9 +16,17 @@
 // roller spin or launch flash are drawn on it, and the simulation leaves it out of everything that needs its position
 // (pick-ups, chute feeds, unseen shots, ball physics, contacts). Its detected launches start at their own measured
 // launch point. The card reads "not seen 3.2 s" (seconds since it was last detected) and no speed.
+//
+// The balls are simulated in a worker (sim-worker.js), which takes a second or more. mount() does not wait for them: the
+// field and the robots show at once, the balls as soon as the simulation is a little past the start time, and the rest of
+// the match follows in parts (sim.js, simulateInParts). At a time the simulation has not reached there are no balls yet.
+// Where the worker cannot run, the same code runs on the page after the first picture.
+//
+// A new picture is drawn only when something in it has changed (the time, the camera, or whatever calls redraw()), and
+// none while the replay is out of view. Anything new that changes the scene by itself must call redraw().
 import * as THREE from "./three.js";
 import { ballAt } from "./physics.js";
-import { SLOTS, BALL_R, TOTAL_FUEL, makeGeo, decode, simulate, poseAt, nameAt, modelOf } from "./sim.js";
+import { SLOTS, BALL_R, TOTAL_FUEL, makeGeo, decode, simulateInParts, joinParts, poseAt, nameAt, modelOf } from "./sim.js";
 import { buildField, COLORS } from "./field.js";
 import { HALL, makeEnvironment, contactMaterial, netTexture } from "./look.js";
 import { buildRobot, hopperSlots } from "./robots.js";
@@ -219,10 +227,11 @@ const TEMPLATE = `
  *   onRequestPlay(), onRequestPause(), onRequestSeek(sec), onRequestRate(x)   "host" clock only, see clock
  *   fullscreenFallback  true forces the fill-the-window full screen even where element full screen exists (testing)
  *   standalone    true on our own page: safe-area insets always on, document title set
- *   perf          true logs simulation time and frame-time stats to the console
+ *   perf          true logs simulation time, pictures drawn and frame-time stats to the console
  *   signal        AbortSignal: aborting while loading cleans up and rejects with an AbortError
  *
- * Resolves with the handle (also for a match the replay cannot show in full: see handle.status):
+ * Resolves with the handle (also for a match the replay cannot show in full: see handle.status), without waiting for the
+ * balls (handle.ballsReady):
  *   status        { ok, level, tracks: n of 6 robots with a measured track, launches: detected launches shown,
  *                   absent: the slots whose team did not play (meta.robots[slot].absent), e.g. ["B2"], [] when none,
  *                   names: true when the match has name states (frames.json tracks[slot].id_state, carried as
@@ -230,13 +239,17 @@ const TEMPLATE = `
  *                   headings: true when the match has measured headings (frames.json headings), false otherwise,
  *                   models: what each slot's robot is drawn as: { R1: "described" (the team's own description), or a
  *                   generic type: "wide_clear" | "wide_net" | "single" | "turret" | "twin", or "plain" (not known), ... },
- *                   reason, matchId, simulateMs, convertMs (siteData only) } — ok is false when the match cannot be
- *                   replayed in full (no or partial tracks, no launches, or the data failed to load; then reason says
- *                   why and the view shows it). Did-not-play slots do not count against a full replay: with expected =
+ *                   balls: "pending" (none yet) | "partial" (up to some time of the match) | "done" (the whole match) |
+ *                   "failed" (the match failed to load, or the balls could not be simulated: ok is then false),
+ *                   reason, matchId, simulateMs (null until balls is "done"), convertMs (siteData only) } — ok is false
+ *                   when the match cannot be replayed in full (no or partial tracks, no launches, or the data failed to
+ *                   load; then reason says why and the view shows it). Did-not-play slots do not count against a full replay: with expected =
  *                   6 - absent.length, ok is tracks === expected and launches > 0, and reason reads "robot positions
  *                   were measured for X of expected robots";
  *                   level: "full" (every robot that played tracked, and launches) | "partial" (robots shown, something
  *                   missing) | "none" (no robot can be shown, or the data failed to load)
+ *   ballsReady    a promise that resolves with status.balls when no more balls will come: "done" or "failed", or what it
+ *                 was when the replay was destroyed before that. It never rejects
  *   destroy()     stop, free the WebGL context, remove every listener, empty rootEl; the handle is dead afterwards
  *   play() / pause() / isPlaying()
  *   seek(sec)     seconds from match start, clamped to the tracked range
@@ -268,6 +281,9 @@ const TEMPLATE = `
  *                 in an alliance camera at that frame) as drawn at the last frame drawn: notSeen true while the
  *                 robot is not seen (see the top of this file), forS the seconds since it was last detected (0 when
  *                 seen), x / y where its model stands (field metres). A slot with no robot shown has all four null
+ *   debugDraw()   for tests: { pictures: how many were drawn so far, inView: false while none is drawn because the
+ *                 replay is out of view, ballsTo: the seconds from match start up to which there are balls (-Infinity:
+ *                 none yet, Infinity: the whole match) }
  *   debugInput()  { pointers, gesture, touchAction, touchScroll, camera, az, pol, radius, fov, aspect }: for tests
  *   debugSight(id, points, rays)   for tests: for the preset `id` at the current size, whether each [x, y, z] is in
  *                 the frame and (rays true) reachable from the eye past the field's opaque pieces
@@ -317,7 +333,7 @@ export async function mount(rootEl, opts = {}) {
   // teardown list (filled as things are made); destroy() runs it once
   const cleanups = [];
   let dead = false, raf = 0;
-  const status = { ok: false, level: "none", tracks: 0, launches: 0, absent: [], names: false, headings: false, models: {}, reason: "loading", matchId: opts.matchId || null, simulateMs: null };
+  const status = { ok: false, level: "none", tracks: 0, launches: 0, absent: [], names: false, headings: false, models: {}, balls: "pending", reason: "loading", matchId: opts.matchId || null, simulateMs: null };
 
   // ------------------------------------------------------------------ full screen (works before the data is loaded)
   const fsb = $("fsBtn"), fsClose = $("fsClose");
@@ -417,6 +433,12 @@ export async function mount(rootEl, opts = {}) {
     try { opts.onState({ ...getState(), fullscreen: isFullscreen() }); } catch (e) { console.error(e); }
   }
 
+  let ballsEnd;                    // resolves handle.ballsReady
+  const ballsReady = new Promise((r) => { ballsEnd = r; });
+  let worker = null;               // the running simulation (sim-worker.js)
+  const stopWorker = () => { if (worker) { worker.terminate(); worker = null; } };
+  cleanups.push(stopWorker);
+
   // ------------------------------------------------------------------ the scene objects (for destroy)
   let renderer = null, scene = null, ctl = null, ro = null;
   function disposeScene() {
@@ -454,19 +476,22 @@ export async function mount(rootEl, opts = {}) {
     }
     app.innerHTML = "";
     host.remove();
+    ballsEnd(status.balls);
   }
   if (userSignal) userSignal.addEventListener("abort", destroy, sig);
 
   const handle = {
-    status, destroy,
+    status, destroy, ballsReady,
     play: () => {}, pause: () => {}, isPlaying: () => false, seek: () => {}, getTime: () => 0, range: { start: 0, end: 0 },
     setRate: () => {}, getRate: () => 1, setCamera: () => {}, getCamera: () => null, cameras: [], select: () => {}, getSelected: () => null,
-    setLabels: () => {}, getLabels: () => true, debugInput: () => null, debugSight: () => null, debugNames: () => null, debugSeen: () => null,
+    setLabels: () => {}, getLabels: () => true, debugInput: () => null, debugSight: () => null, debugNames: () => null, debugSeen: () => null, debugDraw: () => null,
     enterFullscreen, exitFullscreen, isFullscreen,
     get destroyed() { return dead; },
   };
   const fail = (msg) => {
     status.ok = false; status.level = "none"; status.reason = msg;
+    stopWorker();
+    status.balls = "failed"; ballsEnd(status.balls);
     const el = $("loading");
     if (el) { el.hidden = false; el.textContent = `Could not load the replay: ${msg}`; }
     return handle;
@@ -497,20 +522,76 @@ export async function mount(rootEl, opts = {}) {
   if (dead) return handle;
   if (!m || !Number.isFinite(m.fps) || !Number.isFinite(m.frames) || !Number.isFinite(m.f0) || !m.tracks) return fail("the match data is not a replay file");
 
-  let geo, D, S, simMs;
+  let geo, D;
   try {
     geo = makeGeo(field);
     D = decode(m, geo);
-    const tSim0 = performance.now();
-    S = simulate(D);
-    simMs = performance.now() - tSim0;
   } catch (e) {
     console.error(e);
     return fail(`the match data could not be read (${e.message})`);
   }
   if (dead) return handle;
   status.matchId = D.id || opts.matchId || null;
-  status.simulateMs = Math.round(simMs);
+  // time: video frames, fractional, inside; seconds from the match start for the host
+  const fps = D.fps, tStart = D.f0, tEnd = D.f1;
+  const ev = D.events || {};
+  const mStart = Number.isFinite(ev.match_start) ? ev.match_start : tStart;
+  const toSec = (f) => (f - mStart) / fps;
+  const toFrame = (sec) => Math.max(tStart, Math.min(tEnd, mStart + sec * fps));
+  const tFirst = opts.time !== undefined && opts.time !== null && Number.isFinite(+opts.time) ? toFrame(+opts.time) : tStart;
+
+  // ------------------------------------------------------------------ the balls (simulated away from the page)
+  // sim: what has come so far (sim.S, final up to frame sim.upTo). onPart: brings a new part into the view, set once the
+  // scene exists (nothing arrives before that: from here on mount() does not wait for anything)
+  let sim = joinParts(D), onPart = null;
+  const NO_BALLS = joinParts(D).S;
+  function takePart(part) {
+    sim.add(part);
+    status.balls = part.last ? "done" : "partial";
+    if (part.last) status.simulateMs = Math.round(part.last.ms);
+    if (onPart) onPart(part);
+    if (part.last) ballsEnd(status.balls);
+  }
+  // without the worker: the same on the page, once the field and the robots have been drawn. It starts from the match data
+  // again, because a worker that broke off may have changed the headings in D already
+  function simulateHere(why) {
+    stopWorker();
+    console.warn("replay3d: the balls are simulated on the page itself:", why);
+    requestAnimationFrame(() => setTimeout(() => {
+      if (dead || status.balls === "failed") return;
+      sim = joinParts(D);
+      try {
+        simulateInParts(decode(m, geo), tFirst, takePart);
+      } catch (e) {
+        console.error(e);
+        ballsFailed(e);
+      }
+    }));
+  }
+  function ballsFailed(e) {
+    sim = joinParts(D);
+    status.balls = "failed"; status.ok = false;
+    if (status.level === "full") status.level = "partial";
+    status.reason = status.reason || `the balls could not be simulated (${e.message})`;
+    showProblem("The balls could not be simulated.", "Shown: the robots, the field and the score bar.");
+    if (onPart) onPart(null);
+    ballsEnd(status.balls);
+  }
+  try {
+    const w = worker = new Worker(new URL("./sim-worker.js", import.meta.url), { type: "module" });
+    // (a message can still be on its way when the worker has been stopped)
+    w.onmessage = ({ data }) => {
+      if (dead || w !== worker) return;
+      if (data.error) { simulateHere(data.error); return; }
+      if (data.part.last) stopWorker();
+      takePart(data.part);
+    };
+    // its script cannot be loaded, is blocked or is not understood (a browser without module workers)
+    w.onerror = (e) => { e.preventDefault(); if (!dead && w === worker) simulateHere(e.message || "the worker could not be started"); };
+    w.onmessageerror = () => { if (!dead && w === worker) simulateHere("a message from the worker could not be read"); };
+    w.postMessage({ m, field, start: tFirst });
+  } catch (e) { simulateHere(e.message); }
+
   // absent: no robot shown (no measured track, or did not play); dnp: the team did not play this match (also absent).
   // Did-not-play slots do not count against a full replay
   const absent = D.absent || {}, dnp = D.dnp || {};
@@ -529,16 +610,18 @@ export async function mount(rootEl, opts = {}) {
   status.reason = tracked === 0 ? "no robot positions were measured for this match"
     : tracked < expected ? `robot positions were measured for ${tracked} of ${expected} robots`
     : shown === 0 ? "no launches were detected in this match" : null;
-  if (!status.ok) {
-    const el = $("msg");
+  // the long text normally; in tiny boxes only the first sentence (CSS), so the middle of the field stays clear
+  function showProblem(first, rest) {
+    const el = $("msg"), a = document.createElement("span"), b = document.createElement("span");
+    a.textContent = first; b.textContent = " " + rest; b.className = "msgMore";
+    el.replaceChildren(a, b);
     el.hidden = false;
-    // the long text normally; in tiny boxes only the first sentence (CSS), so the middle of the field stays clear
+  }
+  if (!status.ok) {
     const [first, rest] = tracked === 0 ? ["No robot positions were measured for this match.", "Shown: the field, the score bar and human player throws."]
       : tracked < expected ? [`Robot positions were measured for ${tracked} of ${expected} robots.`, "The others are not shown."]
       : ["No launches were detected in this match.", "Robots drive; the score bar's counted fuel is drawn as shots."];
-    const a = document.createElement("span"), b = document.createElement("span");
-    a.textContent = first; b.textContent = " " + rest; b.className = "msgMore";
-    el.append(a, b);
+    showProblem(first, rest);
   }
 
   const { L, W } = geo;
@@ -648,15 +731,35 @@ export async function mount(rootEl, opts = {}) {
     sparks.push(sp);
   }
 
-  // last score-bar fuel increment per frame (hub flash)
+  // last score-bar fuel increment per frame (hub flash); they come with the first balls
   const lastInc = {};
-  for (const al of ["red", "blue"]) {
-    const a = new Int32Array(D.N).fill(-1e6);
-    let j = 0;
-    const inc = S.hubFlash[al];
-    for (let f = 0; f < D.N; f++) { while (j < inc.length && inc[j] <= f) j++; a[f] = j ? inc[j - 1] : -1e6; }
-    lastInc[al] = a;
+  function hubTimes(hubFlash) {
+    for (const al of ["red", "blue"]) {
+      const a = new Int32Array(D.N).fill(-1e6);
+      let j = 0;
+      const inc = hubFlash[al];
+      for (let f = 0; f < D.N; f++) { while (j < inc.length && inc[j] <= f) j++; a[f] = j ? inc[j - 1] : -1e6; }
+      lastInc[al] = a;
+    }
   }
+  hubTimes(NO_BALLS.hubFlash);
+
+  // ------------------------------------------------------------------ when to draw
+  // stale: the picture on screen no longer shows how things are. The time and the camera are compared in loop();
+  // everything else that changes what is seen calls redraw()
+  let stale = true;
+  const redraw = () => { stale = true; };
+  // out of view (scrolled away, or hidden by the page) nothing is drawn; without the observer it counts as in view
+  let onScreen = true;
+  if (typeof IntersectionObserver === "function") {
+    const io = new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; if (onScreen) redraw(); });
+    io.observe(host);
+    cleanups.push(() => io.disconnect());
+  }
+  const inView = () => onScreen || isFullscreen();
+  // the browser may have dropped the picture: the graphics context was lost, or the tab was in the background
+  canvas.addEventListener("webglcontextrestored", redraw, sig);
+  document.addEventListener("visibilitychange", redraw, sig);
 
   // ------------------------------------------------------------------ camera
   ctl = new OrbitCam(camera, canvas, { bounds: [-3, L + 3, -3, W + 3], signal: ac.signal });
@@ -777,6 +880,7 @@ export async function mount(rootEl, opts = {}) {
     if (name === "follow" && !present.length) name = "broadcast";
     const prev = camMode;
     camMode = name;
+    redraw();
     camSel.value = name;
     lensWide = isDs(name);   // every preset sets the lens it needs: the station lens, or back to the usual one
     if (name === "follow") {
@@ -801,12 +905,7 @@ export async function mount(rootEl, opts = {}) {
   ctl.touchScroll = touchScroll;
 
   // ------------------------------------------------------------------ time
-  const fps = D.fps, tStart = D.f0, tEnd = D.f1;
-  const ev = D.events || {};
-  const mStart = Number.isFinite(ev.match_start) ? ev.match_start : tStart;
-  let t = tStart, playing = false, speed = 1;
-  const toSec = (f) => (f - mStart) / fps;
-  const toFrame = (sec) => Math.max(tStart, Math.min(tEnd, mStart + sec * fps));
+  let t = tFirst, playing = false, speed = 1;
   getState = () => ({ playing, rate: speed });
   let lastEmit = -1, lastEmitT = NaN;
   function emitTime(force) {
@@ -895,6 +994,7 @@ export async function mount(rootEl, opts = {}) {
     if (!selected && camMode === "follow") setCam("broadcast", 0.9, "side");
     else if (selected && camMode === "follow") setCam("follow", 0.6, "side");
     hudKey = ""; cardDirty = true;
+    redraw();
     if (src !== "host" && selected !== before) call("onSelect", selected);
   }
   $("cardClose").addEventListener("click", () => select(null, "user"), sig);
@@ -936,6 +1036,7 @@ export async function mount(rootEl, opts = {}) {
     if (v === labelsOn) return;
     labelsOn = v;
     labelsBtn.classList.toggle("on", v);
+    redraw();
     if (src === "user") call("onLabels", v);
   }
   labelsBtn.addEventListener("click", () => setLabelsOn(!labelsOn, "user"), sig);
@@ -979,10 +1080,14 @@ export async function mount(rootEl, opts = {}) {
   $("aboutNames").hidden = !D.hasNames;   // what the label styles mean, only on a match with name states
   for (const e of app.querySelectorAll(".aboutHead")) e.hidden = !D.hasHeadings;   // measured headings, only on a match that has them
   for (const e of app.querySelectorAll(".aboutNoHead")) e.hidden = D.hasHeadings;
-  const st = S.stats;
-  $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") +
-    `This match: ${shown} detected launches. ${st.converted} hub shots drawn as passes, ${st.misses} as misses. ` +
-    `${st.unseen} counted fuel with no detected launch. ${st.far} launches pulled in a floor ball, ${st.ghost + st.ghostHP} are drawn faint.`;
+  function aboutStats() {
+    const st = sim.S.stats;        // null until the whole match is simulated
+    $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") + `This match: ${shown} detected launches. ` +
+      (st ? `${st.converted} hub shots drawn as passes, ${st.misses} as misses. ` +
+        `${st.unseen} counted fuel with no detected launch. ${st.far} launches pulled in a floor ball, ${st.ghost + st.ghostHP} are drawn faint.`
+      : status.balls === "failed" ? "" : "The balls are still being simulated.");
+  }
+  aboutStats();
   const typeText = (s) => {
     const r = D.robots[s], [k, n] = r.type_ev || [0, 0];
     return `${D.robots[s].team || s} ${r.type === "low" ? "low" : "tall"} (${k}/${n})`;
@@ -1111,6 +1216,7 @@ export async function mount(rootEl, opts = {}) {
     camera.aspect = w / h;
     camera.fov = lensFov();     // the free camera keeps the lens it had (station or usual); presets re-aim below
     camera.updateProjectionMatrix();
+    redraw();                   // a new size also empties the canvas
     drawScrub();
   }
   let lastSize = "";
@@ -1138,13 +1244,17 @@ export async function mount(rootEl, opts = {}) {
     A[o + 12] = x; A[o + 13] = y; A[o + 14] = z; A[o + 15] = 1;
   }
   const poses = {};
+  const isShooting = (s, tt) => D.shoot[s][Math.max(0, Math.min(D.N - 1, Math.floor(tt)))] === 1;
   const bp = [0, 0, 0];
   // the followed robot's not-seen state at the last frame drawn: when it changes (the robot is seen again and jumps
   // from its ghost spot to the detected position, or a seek crosses a gap) the Follow camera eases over 0.6 s with the
   // cubic ease of the other camera moves instead of its usual quick catch-up
   let followNs = null;
-  function updateScene(tt) {
+  // turn: how long it is since the last picture, in 60ths of a second, 0 when the time stands still. The launch wheels and
+  // rollers turn by it, so that their speed does not depend on how many pictures are drawn
+  function updateScene(tt, turn) {
     const fi = Math.max(0, Math.min(D.N - 1, Math.floor(tt)));
+    const B = tt <= sim.upTo ? sim.S : NO_BALLS;      // no balls where the simulation has not been yet
     // robots
     for (const s of SLOTS) {
       const p = poseAt(D, s, tt), R = robots[s];
@@ -1162,8 +1272,8 @@ export async function mount(rootEl, opts = {}) {
       // how solid: seen, on an estimate, or not seen (a faint ghost at its last seen position; no flywheel glow, no
       // roller spin, no carried balls, no launch flash), eased over time by sim.js markShown
       p.shade = R.setShown(p.sol, p.gho, p.vis);
-      const shooting = D.shoot[s][fi] === 1, spin = shooting && !p.ns;
-      R.move(p.tur && p.tur.map((a) => a - p.h), spin ? 0.9 : 0, p.sp > 0.3 && !p.ns ? 0.5 : 0, spin ? 1.6 * (1 - p.gho) : 0);
+      const shooting = isShooting(s, tt), spin = shooting && !p.ns;
+      R.move(p.tur && p.tur.map((a) => a - p.h), spin ? 0.9 * turn : 0, p.sp > 0.3 && !p.ns ? 0.5 * turn : 0, spin ? 1.6 * (1 - p.gho) : 0);
       R.label.visible = labelsOn;
       R.setName(nameAt(D, s, p.i));     // how sure the name is (null: no name states, the label as always)
       p.shooting = shooting;
@@ -1185,7 +1295,7 @@ export async function mount(rootEl, opts = {}) {
     let k = 0, kg = 0;
     if (faded.length) { for (const q of faded) BF[q] = 1; faded.length = 0; fadeAttr.needsUpdate = true; }
     // flights
-    for (const F of S.flights) {
+    for (const F of B.flights) {
       if (F.lf > tt) break;
       if (tt >= F.lf + F.T) continue;
       const u = (tt - F.lf) / F.T, tau = u * F.Ts;
@@ -1196,8 +1306,8 @@ export async function mount(rootEl, opts = {}) {
       if (!F.hp && F.kind !== "x" && !F.from && !poses[F.src].ns && tt - F.lf < 4) robots[F.src].flashAt(F.lane, 0.9 * (1 - (tt - F.lf) / 4) * poses[F.src].vis);
     }
     // floor fuel (simulated)
-    // loose balls: positions from the physics keyframes (computed once at load, so any time t gives the same state)
-    for (const l of S.lives) {
+    // loose balls: positions from the physics keyframes (computed once, so any time t gives the same state)
+    for (const l of B.lives) {
       if (l.t0 > tt) break;
       if (tt < l.t1) {
         ballAt(l, tt, bp);
@@ -1220,18 +1330,18 @@ export async function mount(rootEl, opts = {}) {
       if (absent[s]) continue;
       const slots = heaps[s];
       // a robot not seen: its balls still count (fuel tally), none is drawn in the ghost; they fade with the robot
-      const p = poses[s], show = (1 - p.gho) * p.vis, n = show < 0.02 ? 0 : Math.min(slots.length, S.hop[s][p.i] || 0);
+      const p = poses[s], show = (1 - p.gho) * p.vis, n = show < 0.02 ? 0 : Math.min(slots.length, B.hop[s][p.i] || 0);
       const c = Math.cos(p.h), sn = Math.sin(p.h), z0 = robots[s].body.position.z;
       for (let j = 0; j < n && k < MAXB; j++) {
         const [lx, ly, lz] = slots[j];
         if (show < 1) { BF[k] = show; faded.push(k); }
         setBall(k++, p.x + lx * c - ly * sn, p.y + lx * sn + ly * c, z0 + lz);
       }
-      p.carry = S.hop[s][p.i] || 0;
+      p.carry = B.hop[s][p.i] || 0;
     }
     // chutes (human player stock)
     for (const al of ["red", "blue"]) {
-      const ch = refs.chute[al], n = Math.min(30, S.chute[al][fi]);
+      const ch = refs.chute[al], n = Math.min(30, B.chute[al][fi]);
       for (let j = 0; j < n && k < MAXB; j++) {
         const col = j % 5, row = Math.floor(j / 5), d = 0.09 + row * 0.155;
         setBall(k++, ch.x + ch.out * (0.07 + d * Math.cos(ch.ang)), ch.y + (col - 2) * 0.153, ch.z0 + BALL_R + d * Math.sin(ch.ang));
@@ -1261,7 +1371,7 @@ export async function mount(rootEl, opts = {}) {
     }
     // contacts (from measured positions)
     let si = 0;
-    for (const c of S.contacts) {
+    for (const c of sim.S.contacts) {
       if (c.f > tt) break;
       const age = tt - c.f;
       if (age > 12 || si >= sparks.length) continue;
@@ -1346,6 +1456,7 @@ export async function mount(rootEl, opts = {}) {
     card.style.width = `${Math.min(w, avail)}px`;
     [E.cSpeed.textContent, E.cFuelN.textContent, E.cFuelR.textContent, E.cTeam.textContent, E.cTrack.textContent] = keep;
   }
+  // (needs nothing of the scene: it goes on while the replay is out of view and nothing is drawn)
   function updateHUD(tt) {
     const fi = Math.max(0, Math.min(D.N - 1, Math.floor(tt)));
     const ov = D.ov;
@@ -1363,17 +1474,17 @@ export async function mount(rootEl, opts = {}) {
     const live = ph === "auto" || ph === "teleop";
     const ra = live && (blind || (ov.red_arrow || [])[fi] === 1), ba = live && (blind || (ov.blue_arrow || [])[fi] === 1);
     let cardKey = "";
+    const p = selected && poseAt(D, selected, tt), shooting = !!selected && isShooting(selected, tt);
     if (selected) {
-      const p = poses[selected];
       const fu = D.fuel[selected][fi];
-      cardKey = `${selected}|${(p.sp * FT).toFixed(1)}|${fu ? fu.join(",") : ""}|${p.est}|${p.ns ? nsText(p.nsS) : "-"}|${p.shooting}|${nameAt(D, selected, p.i)}`;
+      cardKey = `${selected}|${(p.sp * FT).toFixed(1)}|${fu ? fu.join(",") : ""}|${p.est}|${p.ns ? nsText(p.nsS) : "-"}|${shooting}|${nameAt(D, selected, p.i)}`;
     }
     const key = [phase, timer, stt, rs, bs, rf, bf, ra, ba, cardKey, Math.floor(tt / 3), about.hidden].join("|");
     if (key === hudKey && !cardDirty) return;
     hudKey = key;
     E.phase.textContent = phase;
     E.time.textContent = ph === "post" ? "0:00" : fmtClock(timer);
-    refs.timer(/^\d:\d\d$/.test(E.time.textContent) ? `0${E.time.textContent}` : "");    // the match timers on the walls
+    if (refs.timer(/^\d:\d\d$/.test(E.time.textContent) ? `0${E.time.textContent}` : "")) redraw();    // the match timers on the walls
     E.shift.textContent = ph === "teleop" && sn >= 1 && sn <= 6 && Number.isFinite(+stt) ? `shift ${fmtClock(stt)}` : ph === "post" ? `official ${off.red?.score ?? "–"}–${off.blue?.score ?? "–"}` : "";
     E.rs.textContent = rs ?? "–"; E.bs.textContent = bs ?? "–";
     E.rf.textContent = rf ?? "–"; E.bf.textContent = bf ?? "–";
@@ -1381,12 +1492,12 @@ export async function mount(rootEl, opts = {}) {
     E.rh.textContent = ra ? "HUB ACTIVE" : "HUB OFF"; E.bh.textContent = ba ? "HUB ACTIVE" : "HUB OFF";
     E.vt.textContent = fmtClock(toSec(tt));
     if (!about.hidden) {
-      const c = S.count;
-      E.aboutCount.textContent = `Fuel now: ${c.floor[fi]} on the field, ${c.robots[fi]} in robots, ${c.air[fi]} in the air, ` +
+      const c = sim.S.count;
+      E.aboutCount.textContent = tt > sim.upTo ? (status.balls === "failed" ? "" : "Fuel now: still being simulated.") : `Fuel now: ${c.floor[fi]} on the field, ${c.robots[fi]} in robots, ${c.air[fi]} in the air, ` +
         `${c.hub[fi]} in hubs, ${c.outposts[fi]} in outposts = ${c.total[fi]} of ${TOTAL_FUEL}.`;
     }
     if (selected) {
-      const p = poses[selected], r = D.robots[selected];
+      const r = D.robots[selected];
       const fu = D.fuel[selected][fi];
       // the header shows what the floating label shows: the team number, or the slot label in grey while the name is
       // unknown (name states only)
@@ -1405,14 +1516,13 @@ export async function mount(rootEl, opts = {}) {
       E.cGen.hidden = models[selected] === "described";
       E.cType.textContent = r.type === "low" ? "low (fits under trench)" : "tall";
       E.cTrack.className = p.ns ? "cTrack ns" : p.est ? "cTrack est" : "cTrack";
-      E.cShoot.hidden = !p.shooting;
+      E.cShoot.hidden = !shooting;
     } else if (cardDirty) layoutCard();
   }
 
   // ------------------------------------------------------------------ start state
   $("loading").hidden = true;
   if (Number.isFinite(+opts.rate)) setSpeed(+opts.rate);
-  if (opts.time !== undefined && opts.time !== null && Number.isFinite(+opts.time)) t = toFrame(+opts.time);
   setPlaying(hostClock ? opts.autoplay === true : opts.autoplay !== false);
   if (opts.select && SLOTS.includes(opts.select)) select(opts.select, "host");
   if (opts.camera && CAMS.includes(opts.camera)) setCam(opts.camera, 0.01, "host");
@@ -1424,14 +1534,27 @@ export async function mount(rootEl, opts = {}) {
 
   // ------------------------------------------------------------------ loop
   let last = performance.now(), lastPct = -1;
-  // perf: log the simulation time at load and, every 5 s, the mean interval between frames and the JS + WebGL
-  // submit time of one frame (scene update + render call)
+  // perf: log the load times and, every 5 s, the mean interval between animation frames, how many pictures were drawn and
+  // the JS + WebGL submit time of one of them (scene update + render call)
   const PERF = !!opts.perf;
-  const pf = { n: 0, work: 0, gap: 0, max: 0, t0: performance.now() };
-  if (PERF) console.log(`[perf] ${status.convertMs != null ? `convert ${status.convertMs} ms, ` : ""}simulate ${simMs.toFixed(0)} ms` + (S.mem ? `, ball keyframes ${S.mem.keyframes} (${(S.mem.bytes / 1e6).toFixed(2)} MB)` : ""));
+  const pf = { n: 0, work: 0, gap: 0, max: 0, pics: 0, t0: performance.now() };
+  if (PERF && status.convertMs != null) console.log(`[perf] convert ${status.convertMs} ms`);
+  onPart = (part) => {             // more balls have come (null: none will, the simulation failed)
+    if (part && part.first) hubTimes(sim.S.hubFlash);
+    if (!part || part.last) aboutStats();
+    if (PERF && part && part.last) console.log(`[perf] simulate ${part.last.ms.toFixed(0)} ms, ball keyframes ${sim.S.mem.keyframes} (${(sim.S.mem.bytes / 1e6).toFixed(2)} MB)`);
+    hudKey = "";
+    redraw();
+  };
+  // the last picture drawn: its time and camera; pictures: how many so far; since: seconds since the scene last moved on
+  const drawn = { t: NaN, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 0 };
+  let pictures = 0, since = 0, pixelRatio = window.devicePixelRatio;
+  // by more than a thousandth of a millimetre or a millionth of a radian: a glide that runs out ends where it should
+  const cameraMoved = () => camera.fov !== drawn.fov || camera.position.distanceToSquared(drawn.pos) > 1e-12 || 1 - Math.abs(camera.quaternion.dot(drawn.quat)) > 1e-13;
   function loop(now) {
     if (dead) return;
-    const dt = Math.min(0.1, (now - last) / 1000);
+    // never negative: the first animation frame can carry a time from before a long load
+    const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
     if (PERF) { pf.gap += now - last; pf.n++; }
     last = now;
     const w0 = PERF ? performance.now() : 0;
@@ -1440,17 +1563,25 @@ export async function mount(rootEl, opts = {}) {
       if (t >= tEnd) { t = tEnd; setPlaying(false); }
       emitTime(false);
     }
-    updateScene(t);
+    if (window.devicePixelRatio !== pixelRatio) { pixelRatio = window.devicePixelRatio; redraw(); }
+    const show = inView(), moved = t !== drawn.t;
+    since += dt;
+    if (show && (stale || moved)) {
+      updateScene(t, moved ? Math.min(0.1, since) * 60 : 0);
+      if (moved) since = 0;
+    }
     ctl.update(dt);
-    renderer.render(scene, camera);
-    updateHUD(t);
-    if (PERF) {
-      const w = performance.now() - w0;
-      pf.work += w; pf.max = Math.max(pf.max, w);
-      if (now - pf.t0 > 5000) {
-        console.log(`[perf] ${canvas.clientWidth}x${canvas.clientHeight}: frame interval ${(pf.gap / pf.n).toFixed(1)} ms, work ${(pf.work / pf.n).toFixed(2)} ms mean, ${pf.max.toFixed(1)} ms max, ${balls.count} balls drawn`);
-        Object.assign(pf, { n: 0, work: 0, gap: 0, max: 0, t0: now });
-      }
+    updateHUD(t);                  // before the drawing: it sets the match timers on the walls
+    if (show && (stale || moved || cameraMoved())) {
+      renderer.render(scene, camera);
+      stale = false; pictures++;
+      drawn.t = t; drawn.pos.copy(camera.position); drawn.quat.copy(camera.quaternion); drawn.fov = camera.fov;
+      if (PERF) { const w = performance.now() - w0; pf.pics++; pf.work += w; pf.max = Math.max(pf.max, w); }
+    }
+    if (PERF && now - pf.t0 > 5000) {
+      console.log(`[perf] ${canvas.clientWidth}x${canvas.clientHeight}: frame interval ${(pf.gap / pf.n).toFixed(1)} ms, ${pf.pics} pictures in ${((now - pf.t0) / 1000).toFixed(1)} s, ` +
+        `work ${(pf.work / Math.max(1, pf.pics)).toFixed(2)} ms mean, ${pf.max.toFixed(1)} ms max, ${balls.count} balls drawn`);
+      Object.assign(pf, { n: 0, work: 0, gap: 0, max: 0, pics: 0, t0: now });
     }
     const pct = ((t - tStart) / Math.max(1, tEnd - tStart)) * 100;
     headpos.style.left = `${pct}%`;
@@ -1488,6 +1619,7 @@ export async function mount(rootEl, opts = {}) {
       if (absent[s] || !p) return [s, { notSeen: null, forS: null, x: null, y: null }];
       return [s, { notSeen: p.ns, forS: p.ns ? +p.nsS.toFixed(3) : 0, x: robots[s].root.position.x, y: robots[s].root.position.y, est: p.est, view: p.view }];
     })),
+    debugDraw: () => ({ pictures, inView: inView(), ballsTo: sim.upTo < 0 ? -Infinity : toSec(sim.upTo) }),
     debugInput: () => ({
       pointers: ctl.pointers.size, gesture: ctl.gesture, touchAction: getComputedStyle(canvas).touchAction,
       touchScroll: touchScroll(), camera: camMode, az: ctl.az, pol: ctl.pol, radius: ctl.radius, fov: camera.fov, aspect: camera.aspect,
