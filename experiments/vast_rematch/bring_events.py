@@ -23,7 +23,7 @@ LIST = r'''
 import json, sys
 from pathlib import Path
 L = Path(sys.argv[1])
-o = {"done": (L / "DONE").exists(), "lanes": {}}
+o = {"done": (L / "DONE").exists() and all((q.parent / "ENDED").exists() for q in L.glob("*/queue.json")), "lanes": {}}      # lanes added later (add_lanes.py) count too
 for q in sorted(L.glob("*/queue.json")):
     r, Q = q.parent, json.loads(q.read_text())
     s = json.loads((r / "state.json").read_text()) if (r / "state.json").exists() else {}
