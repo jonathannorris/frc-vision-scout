@@ -42,7 +42,19 @@ def _lib(lang: str):
         raise FileNotFoundError(f"{ENV}={lang}: {p} is missing; run {SRC / 'build.sh'} {lang}")
     lib = ct.CDLL(str(p))
     lib.solve_batch.restype, lib.fit_arc.restype, lib.follow_arcs.restype = None, ct.c_int32, ct.c_int64
+    if lang == "blood":
+        lib.blood_last_trap_msg.restype = ct.c_char_p
     return lib
+
+
+def _call(lang: str, name: str, args: list):
+    """One kernel call. A Blood function that stops on an error (a bad index, no memory) returns 0 as if all were well and
+    only leaves a mark: look at it every time."""
+    lib = _lib(lang)
+    got = getattr(lib, name)(*args)
+    if lang == "blood" and lib.blood_cdylib_last_trap():
+        raise RuntimeError(f"{name} (blood): {(lib.blood_last_trap_msg() or b'').decode()}")
+    return got
 
 
 def _f(a) -> np.ndarray:
@@ -84,7 +96,7 @@ def solve_batch(lang, d, frames, C, f, fps, fl, xy, priors, hub=None, th_h=None)
     th, res, rms = np.empty((T, R, 6)), np.empty((T, R)), np.empty((T, R))
     a = _Args(lang).long(T, n, R).arr(_f(d), _f(frames), _f(C)).num(f, fps, G, SIG_PX, SIG_HUB).arr(_f(fl), _f(xy), _f(priors))
     a.arr(*((None, None) if hub is None else (_f(hub), _f(th_h)))).arr(th, res, rms)
-    _lib(lang).solve_batch(*a.args)
+    _call(lang, "solve_batch", a.args)
     return th, res, rms
 
 
@@ -126,7 +138,7 @@ def fit_arc(lang, arc, cam, src, prior, leads, only, planes) -> dict:
     a = _Args(lang).long(len(arc)).arr(_f(arc), _f(planes), _constants(), _camera(cam)).int(sum(1 << e for e in cam.ends)).arr(xy).long(len(xy)).num(f0)
     a.arr(loose, fixed, sd).int(homeward).arr(like, every).long(len(every)).arr(leads).long(0 if leads is None else len(leads))
     a.int(-1 if only is None else only).arr(chi, at, rms, A, Ve)
-    if _lib(lang).fit_arc(*a.args):
+    if _call(lang, "fit_arc", a.args):
         raise RuntimeError("fit_arc: more hypotheses than it has room for")
     return dict(chi=chi, f0=at, A=A, V=Ve, rms=rms)
 
@@ -145,7 +157,7 @@ def follow_arcs(lang, f, X, r, p) -> list:
         nd, nx = len(f) + 64, 8 * len(f) + 1024
         while True:
             err, start, k = np.empty(nd), np.empty(nd + 1, np.int64), np.empty(nx, np.int64)
-            n = lib.follow_arcs(*_Args(lang).arr(f, kind=_I).arr(_f(X), _f(r), q, err).arr(start, k, kind=_I).args)
+            n = _call(lang, "follow_arcs", _Args(lang).arr(f, kind=_I).arr(_f(X), _f(r), q, err).arr(start, k, kind=_I).args)
             if n >= 0:
                 break
             nd, nx = 2 * nd, 2 * nx
