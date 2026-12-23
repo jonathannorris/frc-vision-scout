@@ -595,8 +595,9 @@ follows Playback (video, map, map toggles, then the rest; transport docked at th
 the event link out to thebluealliance.com (small ↗; plain links, the page itself never contacts TBA; team numbers
 link to the dashboard's own team page when the team has one). Event pages: match list, scores, ranks and records
 from the event file. Match header: official scores and winner. A small TBA link sits beside the match's name. Playback:
-the official result (`officialResult` in `js/tba.js`): both scores with their ranking points, the points by part of the
-match (they add up to the score), and links to the match on The Blue Alliance and on FIRST's results site (`firstUrl`;
+the official result (`officialResult` in `js/tba.js`): a box score with a row per alliance and a column per part of
+the match (a row adds up to its score; tower, fouls and adjustment only when they gave points), then ranking points,
+surrogates and disqualifications in words, and links to the match on The Blue Alliance and on FIRST's results site (`firstUrl`;
 checked 22 Dec 2026 on a sample from every event on the site: same teams and scores). Robots, under "All numbers": official hub fuel per period
 beside the score bar's count for the same period (bar shift 1 = transition, 2-5 = shifts 1-4, 6 = endgame). Auto: official auto fuel per alliance. Team page: nickname, event rank and record, TBA
 ranking averages, component OPR for fuel vs the pipeline's per-match estimate, and every match the team has at the

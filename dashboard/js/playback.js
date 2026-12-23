@@ -453,6 +453,7 @@ export class Playback {
     const L0 = this.tlLayout(wrap.clientWidth || 800);
     this.tlC.style.height = L0.H + "px";
     const { ctx, w, h, dpr } = fitCanvas(this.tlC);
+    if (!(w > 0 && h > 0)) return;   // no room yet (the page is still being laid out); the next resize draws it
     const L = this.tlLayout(w);
     this.tl = L;
     if (!this.tlStatic || this.tlStatic.w !== w || this.tlStatic.h !== h || this.tlStatic.sel !== this.selected) {

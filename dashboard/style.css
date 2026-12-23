@@ -998,7 +998,7 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .tl-key { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 8px 6px; font-size: 12.5px; color: var(--text-2); }
 .tl-key span { display: inline-flex; align-items: center; gap: 7px; } .tl-key span::before { content: ""; width: 14px; height: 9px; background: #ffd83a; }
 .tl-key .ps::before { background: #aebbd0; } .tl-key .un::before { background: none; box-shadow: inset 0 0 0 1px var(--text-3); }
-.official { background: none; padding: 0; margin-top: 22px; max-width: 620px; } .official h2 { margin: 0 0 6px; font-size: 16px; }
+.official { background: none; padding: 0; margin-top: 22px; max-width: 860px; } .official h2 { margin: 0 0 6px; font-size: 16px; }
 .detail { min-height: 0; } .d-live .kv .k { font-size: 12px; text-transform: none; letter-spacing: 0; } .d-live .kv .v { font-size: 15px; } .d-do { display: flex; gap: 8px; margin: 0; }
 /* Robots: six robots side by side (.rb-cmp), then one of them (js/stats.js) */
 .rb-cmp { margin-top: 12px; }
@@ -1033,17 +1033,23 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
   .rb-cmp .c small { font-size: 11px; } .auto-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rb-two > section + section { margin-top: 22px; }
 }
 @media (max-width: 359px) { .rb-cmp .r { gap: 0 6px; font-size: 13px; } .rb-cmp .ax { font-size: 10.5px; } }
-/* the official result (js/tba.js): two scores, then the points by part of the match, red to the left and blue to the right */
-.or-top { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; } .or-top > div { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0 10px; padding: 8px 14px 10px; background: rgba(225, 40, 40, 0.2); }
-.or-top .blue { grid-template-columns: 1fr auto; text-align: right; background: rgba(25, 105, 225, 0.24); } .or-top .blue b { order: 1; } .or-top .blue small { order: 2; }
-.or-top b { font-size: 34px; line-height: 1.1; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text-2); } .or-top .w b { font-weight: 800; color: #fff; } .or-top .w.red { background: #a32629; } .or-top .w.blue { background: #1f56ad; }
-.or-top span { font-size: 14px; } .or-top small { grid-column: 1 / -1; font-size: 13px; line-height: 1.35; } .or-top small i { font-style: normal; font-weight: 700; }
-.or-rows { margin-top: 10px; font-size: 14px; font-variant-numeric: tabular-nums; } .or-rows .r { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) 5.4rem minmax(0, 1fr) 2.2rem; align-items: center; gap: 8px; min-height: 27px; }
-.or-rows b { font-weight: 400; color: var(--text-2); } .or-rows b:first-child { text-align: right; } .or-rows b.m { font-weight: 750; color: var(--text); } .or-rows em { font-style: normal; text-align: center; font-size: 13px; color: var(--text-2); }
-.or-rows span { display: flex; height: 13px; } .or-rows .red { justify-content: flex-end; } .or-rows .red i { background: #d8393c; } .or-rows .blue i { background: #3d7be8; }
-.or-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; } .or-links a { text-decoration: none; } .or-links a::after { content: "\2197"; margin-left: 5px; font-size: 0.8em; color: var(--text-2); }
+/* the official result (js/tba.js): a box score, one row per alliance; short column names on a phone */
+.or-h { display: flex; align-items: baseline; gap: 14px; margin-bottom: 8px; } .official .or-h h2 { margin: 0; } .or-h a { font-size: 13px; color: var(--text-2); text-decoration: none; } .or-h a:hover { color: var(--text); text-decoration: underline; }
+.or-h a::after { content: "\2197"; margin-left: 2px; font-size: 0.8em; }
+.or-box { background: var(--surface); border-radius: var(--radius); padding: 4px 8px 8px; overflow-x: auto; } .or-box table { width: 100%; border-collapse: separate; border-spacing: 0 3px; font-variant-numeric: tabular-nums; }
+.or-box th, .or-box td { padding: 0 6px; text-align: right; font-weight: 400; white-space: nowrap; } .or-box thead th { height: 26px; font-size: 13px; color: var(--text-2); } .or-box abbr { text-decoration: none; }
+.or-box tbody td { height: 40px; font-size: 16px; } .or-box tbody .z { color: var(--text-3); } .or-box tbody th { text-align: left; padding-left: 12px; font-size: 14px; border-left: 3px solid; }
+.or-box .red > * { background: rgba(225, 40, 40, 0.1); } .or-box .blue > * { background: rgba(25, 105, 225, 0.12); } .or-box .red th { border-color: #e12828; } .or-box .blue th { border-color: #1969e1; } .or-box th span { color: var(--text); } .or-box thead th span { color: inherit; }
+.or-box .t { padding-right: 12px; } .or-box tbody .t { font-size: 20px; line-height: 1; } .or-box .w .t, .or-box .w th { font-weight: 750; } .or-box .s { display: none; } .official .note { margin: 6px 0 0; }
+@media (max-width: 760px) { /* equal columns, centred, so the numbers line up under their names; the first column is only the alliance's edge */
+  .or-box { padding: 2px 4px 4px; } .or-box table { table-layout: fixed; } .or-box th, .or-box td { padding: 0; text-align: center; vertical-align: middle; } .or-box thead th { font-size: 11px; }
+  .or-box thead td { width: 3px; } .or-box thead .t { width: 45px; } .or-box .l { display: none; } .or-box .s { display: inline; } .or-box tbody th { padding: 0; } .or-box tbody th span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .or-box tbody td { font-size: 14px; } .or-box tbody .t { font-size: 17px; }
+  .or-box .n11 thead th { font-size: 10px; } .or-box .n11 tbody td { font-size: 12.5px; } .or-box .n11 tbody .t { font-size: 15px; } .or-box .n11 thead .t { width: 34px; } /* tower, fouls and an adjustment together */
+}
+@media (max-width: 359px) { .or-box .n11 { min-width: 334px; } .or-box thead th { font-size: 9.5px; } .or-box tbody td { font-size: 12.5px; } .or-box tbody .t { font-size: 15px; } .or-box thead .t { width: 36px; } }
 .mh-tba { font-size: 13px; color: var(--text-2); } .acard .eb-bar { margin: 6px 6px 4px; }
-@media (pointer: coarse) { .mh-tba a { padding: 12px 8px; margin: -12px -8px; } .or-links a { display: inline-flex; align-items: center; min-height: 44px; } }
+@media (pointer: coarse) { .mh-tba a, .or-h a { padding: 12px 8px; margin: -12px -8px; } }
 @media (max-width: 760px) { .mh-title .mh-tba { margin-right: auto; } }
 /* ---------------------------------------------------------------- the Teams page (js/teamlist.js) */
 .ico { --s: 40px; flex: none; display: inline-block; width: var(--s); height: var(--s); border-radius: 5px; background: #323842 url(img/teams/avatars.png) calc(var(--x) * var(--s) * -1) calc(var(--y) * var(--s) * -1) / calc(var(--n) * var(--s)) auto no-repeat; }
