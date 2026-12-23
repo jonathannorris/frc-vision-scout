@@ -1053,9 +1053,11 @@ export async function mount(rootEl, opts = {}) {
   const PHONE = "(max-width: 640px), (max-height: 500px) and (pointer: coarse)";
   function openAbout() {
     about.hidden = false; hudKey = ""; app.classList.add("aboutSeen"); cardDirty = true;
-    if (!about.showModal || about.open || !window.matchMedia(PHONE).matches) return;
-    about.classList.add("page");
-    try { about.showModal(); about.querySelector(".panel").focus(); } catch (e) { about.classList.remove("page"); }
+    if (about.showModal && !about.open && window.matchMedia(PHONE).matches) {
+      about.classList.add("page");
+      try { about.showModal(); } catch (e) { about.classList.remove("page"); }
+    }
+    about.querySelector(".panel").focus({ preventScroll: true });      // so that Escape closes it, also with keyboard "none"
   }
   function closeAbout() {
     about.hidden = true;
