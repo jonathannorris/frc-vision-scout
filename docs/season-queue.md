@@ -145,4 +145,7 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
   set in `queue.json`.
 - A layout with detector weights of its own (`detect.LAYOUT_WEIGHTS`, today Houston's and Half Moon Bay's) needs that file in
   `data/work/models/`. The queue sets `FRC_DETECT_LAYOUT_WEIGHTS=require`, so a missing file stops it with an error.
+- `"FRC_READ_AHEAD": 2` under `env`, with `"overlap": true`: the card reads the next matches' main view while a match is in its tracker passes. For one lane
+  alone on a card (the PC): 93 s from match to match instead of about 150, same results (four matches, 23 Dec 2026). Several lanes on one card fill those gaps
+  already. Only the reading runs ahead: decisions and the photo store keep the schedule order (`tests/test_read_ahead.py`).
 - If the matcher's files are missing, the batch would name every match by the reader alone. The queue stops with an error instead.
