@@ -20,8 +20,10 @@ STATS (per team, over the matches where it was named in a slot; per-match values
   n         matches tracked
   fuel, fuel_lo, fuel_hi   mean per match of scouting_summary total_fuel_est / _low / _high (balls, estimate)
   auto, tele               mean per match of auto_fuel_est / teleop_fuel_est
-  hub       mean per match of hub_launches_detected (launches toward its own hub)
-  pass      mean per match of shots_summary launches_pass, summed over the periods (launches classed as passes)
+  hub       mean per match of hub_launches_detected (launches toward its own hub); in a match with tables.robot_launches its
+            count instead (see "Scoring attempts" below)
+  pass      mean per match of shots_summary launches_pass, summed over the periods (launches classed as passes); in a match
+            with tables.robot_launches its passes, null while they are not counted
   shoot_s   mean per match of seconds_shooting
   dist_m    mean per match of robot_summary distance_m (match_start..match_end)
   spd_p95   median over matches of robot_summary p95_speed_mps (a robust top speed: per match the 95th
@@ -64,11 +66,27 @@ Close defence (added keys, worked out from each match's own export by frc_vision
   season / events  defence {qm: [played, counted], playoff: [played, counted], s_match}: robots that played defence of robots
             counted, and seconds of it per match over all six robots (mean per counted robot x 6); only when something was counted
 
+Scoring attempts (added keys, from meta.json tables.robot_launches, fuel_views.py; only matches made with that counter have the table,
+"new matches" here). Null, never 0, where nothing was counted: older matches, and robots whose alliance could not be seen
+(source "none"):
+  STATS     att, att_lo, att_hi   mean per match of the count, its low and its high, over att_n matches; null below MIN_MATCHES
+            att_n           matches counted (<= n), without those of att_few
+            att_few         (only when > 0) matches where far fewer attempts were seen than fuel scored (attempts_low): the count
+                            is known to be too low, so it is in no mean
+  season / events  attempts {robots, n, few}: robots counted (those of few included), their attempts, robots with attempts_low; only when > 0
+
+Passes and dead time in new matches never come from the extras file, which belongs to the tracks before: pass_own is
+tables.robot_launches' passes (null while they are not counted), pass_own_land null, dead_s is worked out from the match's own export by
+frc_vision_scout.dead_time (same rule; kept in its cache). extras_n and "extras" count the file's matches only, so:
+  STATS     pass_n, dead_n  matches behind pass_own and dead_s, old and new (<= n)
+  season / events  passes {matches, robots, n} and dead {matches, robots, s}: old and new together; only when something was counted
+
 Per-match figures (a second, separate file, data/dashboard/season_matches.json, written by write_season() next to
 season.json; season.json itself is unchanged by it). The event and team pages of the site read it to show, per match,
 each robot's tracked numbers without loading any meta.json:
   generated_at, version (hash of the content), slots (R1..B3, the order of each "s" list), fields (the order of each
-  slot's list: fuel, fuel_lo, fuel_hi, auto, pass_own, pass_own_land, dead_s, dist_m, grade, def_s)
+  slot's list: fuel, fuel_lo, fuel_hi, auto, pass_own, pass_own_land, dead_s, dist_m, grade, def_s, att, att_lo,
+  att_hi, att_few; att_few is 1 where far fewer attempts were seen than fuel scored, else 0; the four are null where not counted)
   matches   {match_id: {"bar": [red, blue] score-bar fuel (meta.json final), "s": [[...fields] per slot]}}
             plus "dnp": [slots] (did not play) and "doubt": [slots] (may not have played; all fields null), only when
             the match has one; plus "range_method" / "grade_method" (meta.json "fuel_method"), only for matches whose
@@ -95,11 +113,13 @@ from pathlib import Path
 
 from .config import event_excluded
 from .dashboard_extras import load_extras
+from .dead_time import DeadTimeCache
 from .defence import PLAYED_S, DefenceCache
 
 SEASON_FILE = "season.json"
 MATCHES_FILE = "season_matches.json"   # per-match figures for the event / team pages (see the module docstring)
-MATCH_FIELDS = ("fuel", "fuel_lo", "fuel_hi", "auto", "pass_own", "pass_own_land", "dead_s", "dist_m", "grade", "def_s")
+MATCH_FIELDS = ("fuel", "fuel_lo", "fuel_hi", "auto", "pass_own", "pass_own_land", "dead_s", "dist_m", "grade", "def_s",
+                "att", "att_lo", "att_hi", "att_few")
 MIN_MATCHES = 3          # the page marks per-match averages from fewer matches and ranks them after the rest
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
 HAND_METHODS = ("bumper_read", "override")
@@ -150,6 +170,8 @@ def robot_rows(meta: dict) -> list[dict]:
         v = _num(r.get("launches_pass"))
         if v is not None and r.get("slot"):
             passes[r["slot"]] = passes.get(r["slot"], 0.0) + v
+    new = bool(tables.get("robot_launches"))   # made with the counter of fuel_views.py: the older numbers do not apply
+    shots = {r.get("slot"): r for r in tables.get("robot_launches") or [] if r.get("period") == "total"}
     robots = meta.get("robots") or {}
     check = meta.get("identity_check") or {}
     rows = []
@@ -164,6 +186,8 @@ def robot_rows(meta: dict) -> list[dict]:
                                                         "blue_hub_bump_trench", "blue_alliance_zone", "outside")}
         ztot = sum(zs.values())
         share = (lambda v: v / ztot) if ztot > 0 else (lambda v: None)
+        c = shots.get(s) or {}
+        att = _num(c.get("shots"))
         method = rob.get("identity_method") or ("bumper_read" if team else "unassigned")
         if rob.get("absent"):   # no-show (track_noshow.py): the team did not play; no numbers, not a match played
             rows.append({"slot": s, "team": team, "alliance": al, "absent": True, "hand": False, "flag": False,
@@ -182,8 +206,10 @@ def robot_rows(meta: dict) -> list[dict]:
             "slot": s, "team": team, "alliance": al,
             "fuel": _num(a.get("total_fuel_est")), "fuel_lo": _num(a.get("total_fuel_low")),
             "fuel_hi": _num(a.get("total_fuel_high")), "auto": _num(a.get("auto_fuel_est")),
-            "tele": _num(a.get("teleop_fuel_est")), "hub": _num(a.get("hub_launches_detected")),
-            "pass": passes.get(s) if tables.get("shots_summary") else None,
+            "tele": _num(a.get("teleop_fuel_est")), "hub": att if new else _num(a.get("hub_launches_detected")),
+            "pass": _num(c.get("passes")) if new else passes.get(s) if tables.get("shots_summary") else None,
+            "att": att, "att_lo": _num(c.get("shots_low")), "att_hi": _num(c.get("shots_high")),
+            "att_few": None if att is None else int(bool(c.get("attempts_low"))),
             "shoot_s": _num(a.get("seconds_shooting")),
             "dist_m": _num(b.get("distance_m", a.get("distance_m"))), "spd_p95": _num(b.get("p95_speed_mps")),
             "det": _num(b.get("detected_frac", a.get("detected_frac"))),
@@ -200,6 +226,9 @@ def robot_rows(meta: dict) -> list[dict]:
 def team_stats(rows: list[dict]) -> dict:
     col = lambda k: [r[k] for r in rows]  # noqa: E731
     p95 = [v for v in col("spd_p95") if v is not None]
+    counted = [r for r in rows if r.get("att") is not None and not r["att_few"]]
+    few = sum(1 for r in rows if r.get("att_few"))
+    att = {k: _r(_mean([r[k] for r in counted]), 1) if len(counted) >= MIN_MATCHES else None for k in ("att", "att_lo", "att_hi")}
     grades: dict[str, int] = {}
     for g in col("grade"):
         grades[g] = grades.get(g, 0) + 1
@@ -223,6 +252,9 @@ def team_stats(rows: list[dict]) -> dict:
         "def_s": _r(_mean([r.get("def_s") for r in rows]), 1),
         "def_n": sum(1 for r in rows if r.get("def_s") is not None),
         "def_played": sum(1 for r in rows if (r.get("def_s") or 0) >= PLAYED_S),
+        "pass_n": sum(1 for r in rows if r.get("pass_own") is not None),
+        "dead_n": sum(1 for r in rows if r.get("dead_s") is not None),
+        **att, "att_n": len(counted), **({"att_few": few} if few else {}),
     }
 
 
@@ -268,6 +300,13 @@ def _add_match(group: dict, meta: dict, rows: list[dict]) -> None:
                 v = r.get(src)
                 if v is not None:
                     x[k] += v
+    for name, k in (("attempts", "att"), ("passes", "pass_own"), ("dead", "dead_s")):   # what was counted, old and new matches
+        v = [r[k] for r in rows if r.get(k) is not None]
+        c = group["_counted"][name]
+        c[0] += bool(v)
+        c[1] += len(v)
+        c[2] += sum(v)
+    group["_few"] += sum(1 for r in rows if r.get("att_few"))
     for r in rows:
         if r.get("def_s") is not None:   # close defence, counted robots only
             d = group["_def"]
@@ -293,7 +332,8 @@ def _new_group() -> dict:
     return {"matches": 0, "levels": {}, "robot_slots": 0, "slots_no_team": 0, "matches_with_unknown_slots": 0,
             "totals": _new_totals(), "identity": {"hand": 0, "software": 0, "flagged": 0}, "_teams": set(),
             "extras": {"matches": 0, "robot_slots": 0, "passes_own": 0, "passes_own_land": 0, "dead_s": 0.0},
-            "_def": {"qm": [0, 0], "playoff": [0, 0], "s": 0.0}}
+            "_def": {"qm": [0, 0], "playoff": [0, 0], "s": 0.0}, "_few": 0,
+            "_counted": {k: [0, 0, 0.0] for k in ("attempts", "passes", "dead")}}
 
 
 def _finish_group(g: dict) -> dict:
@@ -302,6 +342,13 @@ def _finish_group(g: dict) -> dict:
     counted = d["qm"][1] + d["playoff"][1]
     if counted:   # added key "defence"
         g["defence"] = {"qm": d["qm"], "playoff": d["playoff"], "s_match": round(6 * d["s"] / counted, 1)}
+    c, few = g.pop("_counted"), g.pop("_few")
+    if c["attempts"][1]:   # added keys "attempts", "passes", "dead"
+        g["attempts"] = {"robots": c["attempts"][1], "n": int(c["attempts"][2]), "few": few}
+    if c["passes"][1]:
+        g["passes"] = {"matches": c["passes"][0], "robots": c["passes"][1], "n": int(round(c["passes"][2]))}
+    if c["dead"][1]:
+        g["dead"] = {"matches": c["dead"][0], "robots": c["dead"][1], "s": round(c["dead"][2], 1)}
     g["totals"] = {k: (int(v) if float(v).is_integer() else round(v, 1)) for k, v in g["totals"].items()}
     g["extras"] = {k: (int(v) if float(v).is_integer() else round(v, 1)) for k, v in g["extras"].items()}
     return g
@@ -367,7 +414,8 @@ def _match_figures(meta: dict, rows: list[dict]) -> dict:
     fin = meta.get("final") or {}
     bar = [_num(fin.get(f"{a}_fuel")) for a in ("red", "blue")]
     by = {r["slot"]: r for r in rows}
-    nd = {"fuel": 0, "fuel_lo": 0, "fuel_hi": 0, "auto": 0, "pass_own": 0, "pass_own_land": 0, "dead_s": 1, "dist_m": 1, "def_s": 1}
+    nd = {"fuel": 0, "fuel_lo": 0, "fuel_hi": 0, "auto": 0, "pass_own": 0, "pass_own_land": 0, "dead_s": 1, "dist_m": 1, "def_s": 1,
+          "att": 0, "att_lo": 0, "att_hi": 0, "att_few": 0}
     out = []
     for s in SLOTS:
         r = by.get(s) or {}
@@ -410,7 +458,7 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
         extras, extras_info = load_extras()
     except Exception:  # noqa: BLE001
         extras, extras_info = {}, None
-    defence = DefenceCache()
+    defence, dead = DefenceCache(), DeadTimeCache()
     for d in sorted(dash_dir.iterdir()) if dash_dir.exists() else []:
         mp = d / "meta.json"
         if d.name.startswith(".") or not mp.exists():
@@ -424,7 +472,14 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
         if mid in exclude or event_excluded(ek):   # offseason events are left out (config.event_excluded)
             continue
         rows = robot_rows(meta)
-        _join_extras(mid, rows, extras)
+        if (meta.get("tables") or {}).get("robot_launches"):   # new tracks and counts: nothing from the extras file
+            still = dead.match(d, meta)
+            for r in rows:
+                gone = r.get("absent") or r.get("doubt")
+                r.update(xtra=False, pass_own=None if gone else r["pass"], pass_own_land=None,
+                         dead_s=None if gone else still.get(r["slot"]))
+        else:
+            _join_extras(mid, rows, extras)
         close = defence.match(d, meta)
         for r in rows:   # close defence (None: not counted); never for a robot that did not play or may not have
             r["def_s"] = None if r.get("absent") or r.get("doubt") else close.get(r["slot"])
@@ -445,6 +500,7 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
             elif r["team"]:
                 team_rows.setdefault(r["team"], {}).setdefault(ek, []).append(r)
     defence.save()
+    dead.save()
     for ek, g in events.items():
         if ek and ek not in tba_events:
             try:

@@ -807,7 +807,9 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   buzzer are listed separately (`after_buzzer_hub_launches`).
 
 Passes and dead time on the site are not computed by these stages: they come from separate analyses over the
-launch and track files (`dashboard_extras.py` joins them; definitions in [architecture.md](architecture.md)).
+launch and track files (`dashboard_extras.py` joins them; definitions in [architecture.md](architecture.md)). A match with
+`tables.robot_launches` takes neither from there: its passes are that table's (null while they are not counted), and the season build
+works its dead time out from the exported match by the same rule (`dead_time.py`).
 
 ### Launches per robot from the alliance views (`FRC_VIEW_LAUNCHES`, off by default)
 
@@ -1706,7 +1708,8 @@ data/work/models/                detector weights (robot_pose.pt is the one dete
 data/tba/                        cached Blue Alliance API answers (teams, schedule, results, videos)
 data/statbotics/                 cached Statbotics answers
 data/youtube/oembed.json         cached YouTube titles for the "Full Field" video choice
-data/analysis/                   per robot-match passes and dead time (robot_match_extras_v1.csv)
+data/analysis/                   per robot-match passes and dead time (robot_match_extras_v1.csv); caches of the season build
+                                 (defence_cache.json, dead_time_cache.json)
 data/dashboard/                  exported site data (meta.json, frames.json per match, index, season files)
 ```
 

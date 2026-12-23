@@ -115,7 +115,8 @@ repeated stretch is cut out (`stalls.py`); a survey of 1,830 matches found this 
 - **Dead time**: a robot counts as still when it stays within 0.5 ft for a second; dead time is still stretches of
   at least 3 s that are not while scoring or passing and not at its tower in the endgame, with the auto-teleop pause and
   frozen-video stretches left out (`dashboard_extras.py`). Mean 10.6 s per robot per match. Passes and dead time exist for
-  727 Ontario matches; other events show a dash.
+  727 Ontario matches; other events show a dash. For matches run with the new count of scoring attempts, the season build works
+  dead time out from the match's own data by the same rule (`dead_time.py`), and passes show a dash until they are counted.
 - **Close defence** (`defence.py`, on the site since Dec 2026): seconds of teleop a robot spends within 5 ft of an opponent on
   that opponent's side of the field, both past the neutral zone. Not counted: blocking in the neutral zone, frozen video, and a
   robot that has stayed within 1 ft for 15 seconds. A robot seen for less than 60 % of teleop has no number (1.0 % of
