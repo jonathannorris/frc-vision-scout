@@ -178,3 +178,14 @@ def test_houstons_field_camera_is_kept_as_finished_balls(match, monkeypatch):
     (root / "videos" / f"{M}.mp4").unlink()
     assert _same(VB.search(M, 10, 39, area=area, raw=True), (D, K)) and len(calls) == 1
     assert (root / "work" / M / "shots" / VB.KEPT_FIELD).exists() and not (root / "work" / M / "shots" / VB.KEPT_FILE).exists()
+
+
+def test_without_keeping_the_field_picture_rides_along_when_asked(drawn, monkeypatch):
+    from frc_vision_scout import view_balls as VB
+
+    _, reads = drawn
+    split, field = (VB.find(((f, _frame(f)) for f in range(700)), 0, 639, a) for a in (VB.SPLIT, VB.FIELD))
+    monkeypatch.delenv("FRC_KEEP_SIGHTINGS")
+    monkeypatch.setattr(VB, "_HELD", {})
+    assert _same(VB.search(M, 0, 639, field_too=True), split) and _same(VB.search(M, 0, 639, area=VB.FIELD), field)
+    assert len(reads) == 1 and (VB.kept_grey(M)[20:60, 410:1490] == 255).all()

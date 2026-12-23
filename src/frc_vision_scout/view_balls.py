@@ -245,14 +245,18 @@ def _open_kept(match_id: str, first: int, last: int, area: Area) -> tuple[dict, 
     return meta, p
 
 
-def _load_kept(match_id: str, first: int, last: int, area: Area = SPLIT) -> tuple[np.ndarray, np.ndarray] | None:
+def _load_kept(match_id: str, first: int, last: int, area: Area = SPLIT, workers: int = 1) -> tuple[np.ndarray, np.ndarray] | None:
     kept = _open_kept(match_id, first, last, area)
     if kept is None:
         return None
     meta, p = kept
     with np.load(p, allow_pickle=False) as z:
         if area == FIELD:
-            return _cut({"meta_first": meta["first"], "yellow": z["yellow"], "ends": z["ends"]}, first, last)
+            from .parallel import fork_map
+
+            y = {"meta_first": meta["first"], "yellow": z["yellow"], "ends": z["ends"]}
+            got = fork_map(lambda ab: _cut(y, *ab), halves(first, last) if workers > 1 else [(first, last)], workers)
+            return np.concatenate([d for d, _ in got]), np.concatenate([m for _, m in got])
         d, m = z["balls"], z["masks"]
     return d[(d[:, 0] >= first) & (d[:, 0] <= last)], m[first - meta["first"]:last - meta["first"] + 1]
 
@@ -270,15 +274,27 @@ def _save_kept(match_id: str, first: int, last: int, area: Area, **arrays) -> No
     tmp.replace(p)
 
 
-def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = SPLIT, raw: bool = False) -> tuple[np.ndarray, np.ndarray]:
+_HELD: dict = {}                  # (match, first, last) -> the field picture's (balls, masks, grey), found with the alliance views
+
+
+def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = SPLIT, raw: bool = False,
+           field_too: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """_search(), all the counter ever needs from the video. With FRC_KEEP_SIGHTINGS=1 the result is kept with the match's work files (docs/vast-rematch.md)
     and used again while settings and video are the same; a match whose video is gone is read from there. In the split layout
-    the field picture's yellow is then kept too, from the same pass over the video: passes are counted from it."""
+    the field picture's yellow is then kept too, from the same pass over the video: passes are counted from it.
+    field_too (area SPLIT, nothing kept): the field picture is searched in the same pass and held for the next call."""
     from .config import video_path
     from .shots_detect import _video_gone, keep_enabled
 
+    if area == FIELD and (match_id, first, last) in _HELD:
+        return _HELD[match_id, first, last][:2]
     keep = keep_enabled()
-    got = _load_kept(match_id, first, last, area) if keep or _video_gone(match_id) else None
+    got = _load_kept(match_id, first, last, area, workers) if keep or _video_gone(match_id) else None
+    if field_too and got is None and not keep and area == SPLIT:
+        (got, other), _, grey = _search(match_id, first, last, workers, [SPLIT, FIELD], grey=True)
+        _HELD.clear()
+        _HELD[match_id, first, last] = (*other, grey)
+        return got
     if got is not None:
         print(f"  balls of the {'alliance views' if area == SPLIT else 'field camera'}: kept ones", flush=True)
     now = [area] if got is None and not (keep and area == FIELD) else []
@@ -292,13 +308,14 @@ def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = 
             if keep:
                 _save_kept(match_id, first, last, area, balls=got[0], masks=got[1])
         elif got is None:
-            got = _load_kept(match_id, first, last, area)
+            got = _load_kept(match_id, first, last, area, workers)
     return got
 
 
-def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw: bool = False, field: bool = False):
+def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw: bool = False, field: bool = False,
+            grey: bool = False):
     """([(detections, masks) of each area], the field picture's yellow of each frame, its banner_grey share) from one pass
-    over a match's video (the last two only with field); with two workers each half of the match in a process of its own.
+    over a match's video (yellow only with field, the share with field or grey); with two workers each half of the match in a process of its own.
     A half reads 5 s into the other one, so it sees the same background; the joined result equals the single search. raw:
     frames as broadcast (rows of the file), not canonical ones."""
     from .parallel import fork_map
@@ -308,20 +325,20 @@ def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw
         a, b = ab
         lo, hi = max(0, a - LONG - SHORT - 1), b + LONG + SHORT + 2
         found = [Finder(a, b, x) for x in areas] + ([Finder(a, b, FIELD, later=True)] if field else [])
-        grey, n = np.zeros((GREY_ROWS, 1920), np.uint16), 0
+        dark, n = np.zeros((GREY_ROWS, 1920), np.uint16), 0
         for i, fr in _iter_raw(match_id, 1, lo, hi) if raw else iter_frames(match_id, start=lo, stop=hi):
             for s in found:
                 s.add(i, fr)
-            if field and a <= i <= b and i % GREY_STEP == 0:
-                grey, n = grey + banner_grey(fr), n + 1
-        return [s.done() for s in found], grey, n
+            if (field or grey) and a <= i <= b and i % GREY_STEP == 0:
+                dark, n = dark + banner_grey(fr), n + 1
+        return [s.done() for s in found], dark, n
 
     got = fork_map(part, halves(first, last) if workers > 1 else [(first, last)], workers)
     found = [tuple(np.concatenate([h[0][k][q] for h in got]) for q in (0, 1)) for k in range(len(areas))]
-    if not field:
+    if not field and not grey:
         return found, [], None
     n = max(sum(h[2] for h in got), 1)
-    return found, [x for h in got for x in h[0][-1]], (sum(h[1].astype(np.int64) for h in got) * 255 // n).astype(np.uint8)
+    return found, [x for h in got for x in h[0][-1]] if field else [], (sum(h[1].astype(np.int64) for h in got) * 255 // n).astype(np.uint8)
 
 
 def _field_kept(match_id: str, first: int, last: int) -> bool:
@@ -347,6 +364,9 @@ def kept_grey(match_id: str) -> np.ndarray | None:
     field sightings: where the banner is, a flight is hidden."""
     from .config import work_dir
 
+    held = [v[2] for k, v in _HELD.items() if k[0] == match_id]
+    if held:
+        return held[0]
     p = work_dir(match_id, "shots") / KEPT_FIELD
     if not p.exists():
         return None

@@ -28,7 +28,8 @@ Method (classical; no training; the constants were chosen on simulated matches, 
      own flights propose more launches between them, and launches the field camera or the other alliance camera saw are
      tried in the shooter's own picture. A flight counts when its evidence score is at least MIN_EVIDENCE.
   6. A field-camera launch with no partner counts alone only where the shooter's own picture could not have shown it.
-A launch from the robot's own side (shots.own_zone_rule's line) is a shot, any other a pass (the owner's rule).
+A launch from the robot's own side (shots.own_zone_rule's line) is a shot, any other a pass (the owner's rule). In the split
+layout the passes come from view_passes.py: the field camera and both views together.
 Two balls fired side by side may never separate in the picture. How much yellow a flight shows against one ball's, and how
 often this robot's flights are that large, give the chance that it stands for one ball more; per robot as many flights
 count twice (maybe_two) as these chances add up to. The low end of the range counts them once.
@@ -57,7 +58,7 @@ from .shots import HP_XY, OWN_SIDE_TOL_M, SLOTS
 
 ENV = "FRC_VIEW_LAUNCHES"
 EVENTS_FILE, ROBOTS_FILE, REPORT_FILE = "view_launches.csv", "view_robot_launches.csv", "view_launches_report.json"
-METHOD = "view_launches_v2 (experiment 94, part 3)"
+METHOD = "view_launches_v3 (experiment 94, part 4)"
 METHOD_FIELD = "view_launches_v2 in the field camera (experiment 102)"
 FPS, G, BALL_R = 30.0, -9.81, 0.075
 EZ, I3 = np.array([0.0, 0.0, 1.0]), np.eye(3)
@@ -1181,8 +1182,9 @@ def tables(c: Counter, start: int, end: int, teams: dict) -> tuple[pd.DataFrame,
     return ev, pd.DataFrame(out)
 
 
-def _end_views(match_id: str, start: int, end: int, n: int) -> tuple[list[Picture], int]:
-    """(pictures, balls) of the split layout: the two alliance views with a camera fit."""
+def _end_views(match_id: str, start: int, end: int, n: int, field_too: bool = False) -> tuple[list[Picture], int]:
+    """(pictures, balls) of the split layout: the two alliance views with a camera fit. field_too: search the field picture
+    in the same pass (view_passes)."""
     from .views import load_cameras
 
     doc = load_cameras(match_id)
@@ -1190,7 +1192,7 @@ def _end_views(match_id: str, start: int, end: int, n: int) -> tuple[list[Pictur
     cams = [(v, ViewCamera(fits[n_])) for v, n_ in enumerate(("red", "blue")) if fits.get(n_, {}).get("ok")]
     if not cams:
         return [], 0
-    d, masks = VB.search(match_id, start, end, n)
+    d, masks = VB.search(match_id, start, end, n, field_too=field_too)
     return [Picture(v, cam, d, masks, start) for v, cam in cams], len(d)
 
 
@@ -1227,7 +1229,10 @@ def run(match_id: str) -> dict | None:
     if field and not (od / "calibration.json").exists():
         print(f"{match_id}: no field calibration: launches not counted", flush=True)
         return None
-    pics, balls = (_field_view if field else _end_views)(match_id, start, end, n)
+    from . import view_passes as PS
+
+    passes = not field and PS.enabled() and (od / "calibration.json").exists()
+    pics, balls = _field_view(match_id, start, end, n) if field else _end_views(match_id, start, end, n, passes)
     if not pics:
         print(f"{match_id}: no fitted alliance view of the split layout: launches not counted", flush=True)
         return None
@@ -1245,11 +1250,9 @@ def run(match_id: str) -> dict | None:
     src, seen_before = Sources(xy, f0, seen), field_launches(pd.read_csv(od / "launches.csv"))
     c = count(pics, src, seen_before, n)
     flights_, robots = tables(c, start, end, teams)
-    from . import view_passes as PS
-
-    passes = not field and PS.enabled() and (od / "calibration.json").exists()
     if passes:
         flights_, robots = PS.into_tables(flights_, robots, *PS.count(match_id, c, src, seen_before, start, end, n), teams)
+        VB._HELD.clear()
     flights_.to_csv(od / EVENTS_FILE, index=False)
     robots.to_csv(od / ROBOTS_FILE, index=False)
     views = {"both": "field camera"} if field else {("red", "blue")[p.ends[0]]: ("left", "right")[p.view] for p in pics}

@@ -762,7 +762,7 @@ split and in the export, set `FRC_FUEL_FROM_VIEWS=1` instead (next section).
 
 It needs `tracks.csv`, `launches.csv`, `overlay_summary.json` and a fitted view in `view_cameras.json`, so the view pass
 must have run, and the split layout (Ontario). It decodes the video once more. In two processes
-(`FRC_VIEW_LAUNCHES_WORKERS`, default 2; 1 = one process, same numbers) it takes about 1 to 1.25 minutes a match on two
+(`FRC_VIEW_LAUNCHES_WORKERS`, default 2; 1 = one process, same numbers) it takes about 1 to 1.25 minutes a match, with the passes about 1.75, on two
 cores of the batch PC.
 
 1. Balls (`view_balls.py`): moving yellow in both views, touching balls split. A pixel that is always yellow is dropped
@@ -782,7 +782,7 @@ cores of the batch PC.
 | File | Content |
 |---|---|
 | `view_launches.csv` | one row per flight: launch frame, robot, `target` (`own_hub`, `pass`, `human_player`), evidence, `seen_by`, `maybe_two` |
-| `view_robot_launches.csv` | per robot: `launches` (= `flights` + `maybe_pairs`), `low`, `high`, `passes` (**not a count**, see below), `view_fitted` |
+| `view_robot_launches.csv` | per robot: `launches` (= `flights` + `maybe_pairs`), `low`, `high`, `passes` with `passes_low`, `passes_high` (see below), `view_fitted` |
 | `view_launches_report.json` | frames, views used, totals, seconds |
 
 How good it is (experiment 94, part 3; version 2, frozen before the tests of 22 Dec 2026):
@@ -800,8 +800,27 @@ How good it is (experiment 94, part 3; version 2, frozen before the tests of 22 
 The simulated ones are new pictures of matches whose movement and launches the method was developed on. The older
 field-camera launch finder finds and names 49% of simulated launches.
 
-**Passes are not counted.** The `passes` column only holds flights the alliance views showed clearly. On the real test the
-AI models saw 219 passes of one robot and this stage 32, for the five others 402 and 28. Do not publish it as a count.
+**Passes** (`view_passes.py`, version 3, `FRC_VIEW_PASSES=0` turns it off; the split layout with a field calibration). A pass
+starts anywhere outside the own side, so no single camera shows them all. The same counter also runs on the field camera's
+picture, searched in the same pass over the video. The event's title banner covers the top of that picture: it is found as a
+steady dark grey box and counts as hidden. What can be a pass follows the owner's rule and physics: launched outside the own side, down
+at least 10 ft (3.05 m) nearer the own wall (5 ft for a flight the field camera saw clearly), on the field, and not at the
+opponents' hub. Then the lists of the field camera and the two views are joined ball by ball. `passes_low` and `passes_high` widen where the
+banner hides much of a robot's flights.
+
+On development matches only, a test on held-back ones is due:
+
+| | | Counted |
+|---|---|---|
+| 12 simulated matches, 1,347 passes | found and given to the right robot (version 2: 60%) | 89% |
+| | total / passes that never happened | -1.7% / 60 |
+| | robots within 25% (or 5 balls under 25) | 92% |
+| Real, counted by an AI model, free view | 5885 in 2026onbar_qm18: 105 passes | 100 |
+| | 7200 in 2026oncmp1_qm72: 176 passes, its track partly wrong | 133 |
+| Real, banner over most of the flight | 610 in 2026oncmp2_qm59: 117 passes | 68 |
+| Two robots amid other robots' passes, 36 clips | 0 passes | 2 |
+
+Until that test, do not publish `passes` as a count.
 
 Other known limits: balls fired side by side stay one lump, seen from the far corner above all; there, balls that cross a
 bright arena screen wash out; where the tracker has a robot in the wrong place its shots go missing or to a partner; human
