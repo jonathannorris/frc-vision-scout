@@ -10,9 +10,15 @@ alliance views (view_launches.py) finds about nine in ten. With this switch
     before from launches.csv.
 Everything else of the model is unchanged: the delay between launch and count is fitted per match, partners share by
 their launches (one hit rate per alliance: a rate per robot, fitted on the bar, was no better in simulation), balls with
-no launch before them stay unattributed, and robots + human player + unattributed = the bar. One rule is new: a robot is
-never given more balls than the high of its launch count (caps()); what is left goes to the others who launched, or stays
-unattributed.
+no launch before them stay unattributed, and robots + human player + unattributed = the bar. New rules:
+  - a ball goes to a robot AND the period of the launches that explain it (fuel._by_period), so fuel and launches of a
+    period mean the same balls, launched in it; both add up to the match;
+  - a robot gets balls up to its counted launches first, then up to their high (caps(), by period and match). Where the bar
+    has more than that, launches were missed: the bar decides, and the robot's launches of that period go up to its fuel,
+    their high with them (fuel.limits, shots_added);
+  - an alliance with fewer than 0.8 counted launches per ball on the bar is split as without a view (too_few());
+  - launches the counter finds less often weigh more (seen_share), and their high is higher.
+The export's "launches" and "shooting" come from the same counter (launch_tables); balls only the bar proves are not in them.
 The passes (view_passes.py, FRC_VIEW_PASSES) play no part in the split; with_passes() puts them into the export's table.
 The stage also writes launches per robot at the own hub (robot_launches()), with a low and a high, for the whole match and
 every period. They go to fuel_report.json "robot_launches" and from there to the export's meta.json tables.robot_launches.
@@ -28,12 +34,18 @@ import os
 import numpy as np
 import pandas as pd
 
+from . import config as cfg
 from .config import out_dir
 
 ENV = "FRC_FUEL_FROM_VIEWS"
-METHOD = "alliance_views_v1"      # fuel_report.json / meta.json: how the robots' launches were counted
+METHOD = "alliance_views_v2"      # fuel_report.json / meta.json: how the robots' launches were counted
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
 ALLIANCES = ("red", "blue")
+FIELD_SOURCE = "field_camera_v3"      # view_launches.SOURCE_FIELD
+SEEN, CLOSE_M = (0.92, 0.79, 0.80), 1.5   # share of launches found: usually, this near the alliance camera, robot not detected
+BAD_HIGH = 0.5        # the high of the launches goes up by this share of those seen badly (either of the last two)
+RAISE = True          # more fuel than counted launches in a period: the count goes up to the fuel (False: only its high)
+LOW_RATIO = 0.8       # simulated matches: 0.86 at least, 32 real provincials and Niagara matches: 2 of 60 alliances below
 DOUBT_FUEL, DOUBT_RATIO = 100, 2.0   # in Ontario at most 1.74 times the bar on real matches, 1.96 in simulation (experiment 102)
 
 
@@ -93,14 +105,33 @@ def read(match_id: str, fm, f0: int, f1: int, unknown=None) -> dict:
     return dict(alliances=als, source=source, events=ev.reset_index(drop=True))
 
 
+def seen_share(match_id: str, slot, frame, tr: pd.DataFrame) -> np.ndarray:
+    """Which share of a robot's launches the counter finds where it stood at these launches (simulated matches with exact
+    truth, experiment 102): less right beside its alliance camera and where the tracker did not find the robot."""
+    out = np.full(len(frame), SEEN[0])
+    p = out_dir(match_id) / "view_cameras.json"
+    cams = json.loads(p.read_text()).get("cameras", {}) if p.exists() else {}
+    at = {("red" if c["camera_xyz_m"][0] > 8.27 else "blue"): c["camera_xyz_m"][:2] for c in cams.values() if c.get("ok")}
+    for s in set(slot):
+        t = tr[tr.slot == s].set_index("frame").sort_index()
+        i = np.flatnonzero(np.asarray(slot, object) == s)
+        f = np.clip(np.asarray(frame)[i], t.index.min(), t.index.max())
+        gone = (t.status != "detected").rolling(31, center=True, min_periods=1).mean().reindex(f).to_numpy()
+        out[i[gone > 0.5]] = SEEN[2]
+        if _al(s) in at:
+            q = t[["x_m", "y_m"]].reindex(f).to_numpy(float)
+            out[i[np.hypot(*(q - at[_al(s)]).T) < CLOSE_M]] = SEEN[1]
+    return out
+
+
 def evidence_rows(hub: pd.DataFrame, views: dict, tr: pd.DataFrame) -> pd.DataFrame:
     """hub (own-hub launches of launches.csv) with the robots' launches of every alliance in views replaced by the
-    counter's. Column balls: how many balls the row stands for."""
+    counter's. Columns balls: how many balls the row stands for; weight: more where the counter misses more of them."""
     als = views["alliances"]
     al = hub.best_slot.fillna("").map(lambda s: "" if not s else s.split("_")[1] if "_" in s else _al(s))
     keep = hub[~al.isin(als) | (hub.unassigned_reason == "human_player")].assign(balls=1.0)
     v = views["events"]
-    v = v[v.target == "own_hub"]
+    v = v[(v.target == "own_hub") & v.alliance.isin(als)]
     where = set()
     if "status" in tr:
         t = tr[tr.status != "detected"]
@@ -108,6 +139,7 @@ def evidence_rows(hub: pd.DataFrame, views: dict, tr: pd.DataFrame) -> pd.DataFr
     new = pd.DataFrame(dict(
         launch_frame=v.launch_frame.astype(int), slot=v.slot, best_slot=v.slot, candidates=v.slot, target="own_hub",
         unassigned_reason="", balls=1.0 + v.maybe_two.astype(float),
+        weight=SEEN[0] / v["seen"].to_numpy(float) if "seen" in v else 1.0,
         launcher_status=["coasted" if (int(f), s) in where else "detected" for f, s in zip(v.launch_frame, v.slot)]))
     if not len(new):
         return keep.reset_index(drop=True)
@@ -122,19 +154,44 @@ def shots_of(views: dict, slot: str, a: int, b: int) -> tuple[int, int, int]:
     e = e[(e.slot == slot) & (e.target == "own_hub") & (e.launch_frame >= a) & (e.launch_frame < b)]
     two = int(e.maybe_two.sum())
     lo, hi = span(len(e), float((1 - e.evidence.astype(float)).sum()), two, views.get("source") == SOURCE_FIELD)
+    if "seen" in e:       # seen badly: perhaps many more
+        hi += int(np.ceil(BAD_HIGH * float((1 + e.maybe_two[e.seen < SEEN[0]]).sum())))
     return len(e) + two, lo, hi
 
 
-def caps(views: dict) -> dict:
-    """slot -> the most balls it can have scored: the high of its launch count. Alliances without a view: no limit."""
-    return {s: shots_of(views, s, -10 ** 9, 10 ** 9)[2] for s in SLOTS if _al(s) in views["alliances"]}
+def caps(views: dict, periods: list) -> dict:
+    """source -> {period or "total": (counted launches, their high)}: what the split may give a robot (or "HP" of an
+    alliance's human throws, set by the fuel stage). Alliances without a view: no entry."""
+    out = {}
+    for s in SLOTS:
+        if _al(s) in views["alliances"]:
+            out[s] = {n: shots_of(views, s, a, b)[::2] for n, a, b in periods}
+            out[s]["total"] = shots_of(views, s, -10 ** 9, 10 ** 9)[::2]
+    return out
+
+
+def throws(n: float) -> tuple[int, int]:
+    """(count, high) of n human throws, with the range rule of the launches."""
+    from .view_launches import span
+
+    n = int(np.ceil(n - 1e-9))
+    return n, span(n, 0.0, 0)[1] if n else 0
+
+
+def too_few(views: dict, periods: list, scored: dict) -> list[str]:
+    """Alliances with fewer than LOW_RATIO counted launches (robots, and human throws) per ball the bar counted. scored:
+    alliance -> (fuel on the bar, human throws). An alliance cannot score more than it sent: there the counter missed so
+    many (pale balls before lamps or a white screen) that its shares say nothing."""
+    _, a, b = _with_sums(periods)[-1]
+    return [al for al in views["alliances"] if scored[al][0] > 0 and
+            sum(shots_of(views, s, a, b)[0] for s in SLOTS if _al(s) == al) + scored[al][1] < LOW_RATIO * scored[al][0]]
 
 
 def _with_sums(periods: list) -> list[tuple[str, int, int]]:
     """auto, shift1.., teleop, total from the fuel model's periods."""
     per = [(n, a, b) for n, a, b in periods if n != "post"]
     end = per[-1][2]
-    return per + [("teleop", per[0][2], end), ("total", per[0][1], end)]
+    return [p for p in per if p[0] != "teleop"] + [("teleop", per[0][2], end), ("total", per[0][1], end)]
 
 
 def doubtful(views: dict, periods: list, scored: dict) -> dict:
@@ -155,23 +212,40 @@ def doubtful(views: dict, periods: list, scored: dict) -> dict:
     return out
 
 
-def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None = None) -> list[dict]:
+def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None = None,
+                   fuel: dict | None = None, more: dict | None = None, bar: dict | None = None) -> list[dict]:
     """One row per robot and period (auto, shift1.., teleop, total): launches at the own hub (shots) with a low and a high.
     source: "alliance_view" (Ontario), "field_camera_v3" (Houston and California: the same counter in the field camera), or
     "none" without numbers for robots of an alliance without a usable view. passes, passes_low,
-    passes_high and passes_open are filled by the export (with_passes), and so is shots_unsure (with_unsure)."""
+    passes_high and passes_open are filled by the export (with_passes), and so is shots_unsure (with_unsure).
+    more: fuel.limits(). Where the bar proves that launches were missed (more fuel in a period than counted launches) the
+    count goes up to the fuel, its high by as much, and shots_added says by how many; teleop and total are the sums.
+    attempts_low: far fewer launches counted than balls scored (too_few()). The fuel is then split by the field camera, the
+    count is uncertain and its high at least the alliance's fuel in that period. bar: (alliance, period) -> that fuel."""
+    # the split's own alliances, and those whose counts were too few to split by (attempts_low): their numbers are shown
+    counted, low = views["alliances"] + views.get("low", []), views.get("low", [])
     per = _with_sums(periods)
     down = doubtful(views, periods, scored or {})
     rows = []
     for s in SLOTS:
-        seen = _al(s) in views["alliances"]
+        seen = _al(s) in counted
         for n, a, b in per:
             k, lo, hi = shots_of(views, s, a, b) if seen else (None, None, None)
+            add = None if k is None else 0
             if seen and _al(s) in down:
                 lo = min(lo, int(k * down[_al(s)]))
+            if seen and more:
+                add = sum(more[s][q][0] for q, _, _ in periods if n in (q, "total") or n == "teleop" and q != "auto")
+                k, hi = (k + add if RAISE else k), hi + add
+                if _al(s) not in low and (n in ("auto", "total") or n.startswith("shift")):
+                    lo = min(max(lo, fuel[s, n]), k)          # what it scored at least, it launched
+            if _al(s) in low and bar:      # it may have launched all the alliance scored
+                hi = max(hi, sum(v for (x, q), v in bar.items()
+                                 if x == _al(s) and (q == n or n == "teleop" and q.startswith("shift"))))
             rows.append(dict(slot=s, team=teams.get(s), alliance=_al(s), period=n,
-                             source=views.get("source", "alliance_view") if seen else "none", shots=k, shots_low=lo, shots_high=hi,
-                             shots_unsure=None, passes=None, passes_low=None, passes_high=None, passes_open=None))
+                             source=views.get("source", "alliance_view") if seen else "none", shots=k, shots_low=lo,
+                             shots_high=hi, shots_added=add, attempts_low=_al(s) in low if seen else None, shots_unsure=None,
+                             passes=None, passes_low=None, passes_high=None, passes_open=None))
     return rows
 
 
@@ -202,6 +276,57 @@ def with_unsure(tables: dict, match_id: str, fm, frames: dict | None, states: di
 
     return dict(tables, robot_launches=[r if r.get("shots") is None or r["period"] not in bounds else
                                         r | {"shots_unsure": n_unsure(r)} for r in rows])
+
+
+FLIGHT_FRAMES = 30       # about 1 s from a robot to its hub: end_frame of a counted launch, whose path is not stored
+
+
+def launch_tables(match_id: str, views: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(launches, shooting) in the form of launches.csv and shooting.csv, video frames, with the robots' launches at the hub
+    taken from the counter for every alliance in views. The export draws its scoring bars, "scoring at 8 to 12 s" and the shot
+    map from them (dashboard_export.launch_tables_of), the fuel stage the seconds of shooting.
+
+    Of the field camera's rows for these alliances the human throws, the hubs' outflow and the passes stay, and "unknown"
+    launches from outside the own side (the site shows those that fly far enough home as passes). A counted launch has no
+    stored path: it is drawn from the robot's tracked place at its launch frame to the middle of its hub. One that stands
+    for two or three balls is there as often."""
+    from . import field_geometry as GEO
+    from . import stalls as ST
+    from .field import load_calibration
+    from .shots import RobotTable, on_own_side, shooting_table
+
+    od = out_dir(match_id)
+    tr = pd.read_csv(od / "tracks.csv")
+    L = pd.read_csv(od / "launches.csv")
+    who = L.slot.fillna("").where(L.slot.notna(), L.best_slot.fillna(""))
+    ours = who.isin([s for s in SLOTS if _al(s) in views["alliances"]]) & (L.unassigned_reason.fillna("") != "human_player")
+    far = [not on_own_side(_al(s), x) if s in SLOTS else False for s, x in zip(who, L.get("launch_x", pd.Series(np.nan, L.index)))]
+    keep = L[~ours | (L.target == "pass") | ((L.target == "unknown") & np.array(far, bool))]
+    v = views["events"]
+    v = v[v.target == "own_hub"]
+    v = v.loc[v.index.repeat(1 + v.maybe_two.astype(int))]
+    at = tr.set_index(["frame", "slot"])[["x_m", "y_m", "status", "team"]].reindex(
+        pd.MultiIndex.from_arrays([v.launch_frame.astype(int), v.slot]))
+    al = v.slot.map(_al).to_numpy()
+    hub = np.array([GEO.HUB_RED if a == "red" else GEO.HUB_BLUE for a in al], float).reshape(-1, 2)
+    xy = at[["x_m", "y_m"]].to_numpy(float)
+    try:
+        cam = load_calibration(match_id)
+        uv0, uv1 = cam.field_to_image(np.c_[xy, np.full(len(xy), 0.6)]), cam.field_to_image(np.c_[hub, np.full(len(hub), GEO.HUB_TOP_H)])
+    except (OSError, KeyError, ValueError):
+        uv0 = uv1 = np.full((len(xy), 2), np.nan)
+    new = pd.DataFrame(dict(
+        launch_frame=v.launch_frame.astype(int).to_numpy(), t=v.launch_frame.to_numpy() / cfg.FPS, slot=v.slot.to_numpy(),
+        team=at.team.to_numpy(), alliance=al, u0=uv0[:, 0], v0=uv0[:, 1], target="own_hub",
+        end_frame=v.launch_frame.astype(int).to_numpy() + FLIGHT_FRAMES, u1=uv1[:, 0], v1=uv1[:, 1],
+        conf=v.evidence.astype(float).to_numpy(), candidates=v.slot.to_numpy(), best_slot=v.slot.to_numpy(),
+        launch_x=xy[:, 0], launch_y=xy[:, 1], land_x=hub[:, 0], land_y=hub[:, 1],
+        launcher_status=np.where(at.status.to_numpy() == "detected", "detected", "coasted")))
+    out = pd.concat([keep, new.reindex(columns=L.columns)], ignore_index=True).sort_values("launch_frame", kind="stable",
+                                                                                          ignore_index=True)
+    text = [c for c in ("slot", "candidates", "best_slot", "unassigned_reason", "land_zone", "target_fit", "target_rule") if c in out]
+    out[text] = out[text].astype(object).where(out[text].notna(), "")
+    return out, shooting_table(out, tr, RobotTable(tr), ST.frame_map(match_id))
 
 
 def with_passes(tables: dict, match_id: str, fm, frames: dict | None) -> dict:

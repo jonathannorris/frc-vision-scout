@@ -982,16 +982,31 @@ in place, `frc-vision-scout fuel <match> --force` with the switch set is enough.
 - The rest of the model is the same: the delay from launch to count is fitted per match and partners share a counted ball by their
   launches in that window. Partners are given the same hit rate. A rate per robot fitted on the score bar was tried: no better in
   simulation (6.0 to 7.4 balls off against 6.0), not even with perfect counts.
-- A robot never gets more balls than the high of its launch count. What is left goes to the others who launched, or stays
-  unattributed. Robots + human player + unattributed = the score bar, as before.
+- **The same fuel in both tables** (`alliance_views_v2`): each counted piece of fuel goes to a robot and the period of the launches that explain
+  it, so a robot's fuel in auto and its scoring attempts in auto are fuel launched in auto. Both add up to the match.
+- A robot gets fuel up to its counted launches first, then up to their high, by period and over the match. Where the bar still has
+  more fuel near its launches, the counter missed some: the robot's launches of that period go up to its fuel, and the high by as
+  many (`shots_added` says how many). Fuel with no launch near it stays unattributed. Robots + human player + unattributed = the
+  score bar, as before.
+- **Far too few attempts counted.** An alliance cannot score more than it sent. With fewer than 0.8 counted attempts (robots and
+  human player) per piece of fuel on the bar over the match, that alliance is split by the field camera, as without a usable view, and no robot
+  of it gets grade A. Its rows in `robot_launches` keep their source and get `attempts_low: true` and a high of at least the
+  alliance's fuel. Over the match only: by period the ratio is noise, and the limit by period above covers it.
+- In Ontario launches weigh more where the counter finds fewer of them: within 1.5 m (5 ft) of the alliance camera (79% found under
+  the right robot) and where the tracker did not see the robot (80%), against 92% elsewhere (13 simulated matches). Their high goes
+  up by half their number.
+- `launches` and `shooting` in `frames.json` come from the same counter for these alliances, in the form they had, so the
+  scoring bars, "scoring at 8 to 12 s", the shot map and the 3D replay show it. A counted launch has no stored path: it is drawn
+  from the robot's place to the middle of its hub. Passes and human throws stay the field camera's; fuel that only the bar proves is not
+  in there.
 - The range (`odds_unseen_v1`) and grade (`range_width_v1`) are made as before, from the new launches, so they get narrower.
 
 | Output | Content |
 |---|---|
 | `robot_fuel.csv` | one more column, `launch_source`: `alliance_view`, `field_camera_v3` or `field_camera`. `hub_launches_detected` and the wasted and after-buzzer launches are the new counts |
 | `fuel_report.json` | `launch_source`, `robot_launches` and `launch_frames` (the periods, for the export) |
-| `meta.json` `launch_source` | `{"method": "alliance_views_v1", "alliances": {"red": "alliance_view", "blue": "field_camera"}}` |
-| `meta.json` `tables.robot_launches` | one row per robot and period (`auto`, `shift1`.., `teleop`, `total`): `slot`, `team`, `alliance`, `period`, `source` (`alliance_view`, in Houston and California `field_camera_v3`, or `none`), `shots`, `shots_low`, `shots_high`, `shots_unsure`, and `passes`, `passes_low`, `passes_high`, `passes_open` |
+| `meta.json` `launch_source` | `{"method": "alliance_views_v2", "alliances": {"red": "alliance_view", "blue": "field_camera"}}` |
+| `meta.json` `tables.robot_launches` | one row per robot and period (`auto`, `shift1`.., `teleop`, `total`): `slot`, `team`, `alliance`, `period`, `source` (`alliance_view`, in Houston and California `field_camera_v3`, or `none`), `shots`, `shots_low`, `shots_high`, `shots_added`, `attempts_low`, `shots_unsure`, and `passes`, `passes_low`, `passes_high`, `passes_open` |
 
 `shots` are launches at the own hub up to the buzzer, misses included. With `source` `none` the numbers are null: not counted,
 not zero. `shots_unsure` are the shots among them that were fired while the robot's name was unknown (`id_state` `U`,
