@@ -31,7 +31,7 @@ code { font: 12px ui-monospace, Menlo, monospace; background: var(--surface-2); 
   font: 700 19px/1 var(--narrow); font-stretch: condensed; }
 .brand img { display: block; width: 28px; height: 28px; }
 .tabs { display: flex; gap: 2px; background: var(--bg); border-radius: 8px; padding: 2px; }
-.tabs a { color: var(--text-2); text-decoration: none; padding: 5px 12px; border-radius: 6px; }
+.tabs a { color: #d5d9e0; font-weight: 700; text-decoration: none; padding: 5px 12px; border-radius: 6px; }
 .tabs a.on { background: var(--surface-2); color: var(--text); }
 .sel { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
 .sel select { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
