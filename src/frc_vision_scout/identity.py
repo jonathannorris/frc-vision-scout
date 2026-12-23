@@ -148,6 +148,7 @@ _ENV = {"adapter": ("FRC_IDENTITY_ADAPTER", str), "endview": ("FRC_IDENTITY_ENDV
 _W45 = [round(x, 2) for x in np.arange(0, 1 - 0.45 + 1e-6, 0.12)]   # 0, .12, .24, .36, .48
 _W65 = [round(x, 2) for x in np.arange(0, 1 - 0.65 + 1e-6, 0.12)]   # 0, .12, .24
 SPLITS = ("all", "own", "either")   # FRC_IDENTITY_SPLITS
+TREE_ROWS = 8             # nodes of the tree of splits whose vocabulary is looked at together (card memory only)
 SPLIT_PIECES = 3          # "all": splits of at most this many pieces
 WINDOW_SETS = {
     "all": [("band", None, 0.0)] + [(f"w0.45_{x:.2f}", 0.45, x) for x in _W45] + [(f"w0.65_{x:.2f}", 0.65, x) for x in _W65],
@@ -447,6 +448,9 @@ class Reader:
         self._tree = (put(t["token"]), put(t["depth"]), mask)
         self._steps = (put(t["step_node"]), put(t["step_token"]), put(t["step_split"]))
         self._split_team, self.candidates, self._dec_cache = put(t["split_team"]), list(teams), {}
+        node, tok = np.array(t["step_node"]), np.array(t["step_token"])
+        self._tree_rows = [(c, put(i), put(node[i] - c), put(tok[i])) for c in range(0, len(t["token"]), TREE_ROWS)
+                           if len(i := np.flatnonzero((node >= c) & (node < c + TREE_ROWS)))]
 
     def _score_splits(self, enc) -> np.ndarray:
         """(n, K) log P of each number = log of the summed probability of its splits, given the encoder states."""
@@ -459,9 +463,14 @@ class Reader:
         for layer in dec.layers:
             h = layer(h, mask, enc, use_cache=False)
             h = h[0] if isinstance(h, tuple) else h
-        lp = self.model.decoder.output_projection(h).float().log_softmax(-1)
-        node, tok, split = self._steps
-        per_split = torch.zeros(n, len(self._split_team), device=self.device).index_add_(1, split, lp[:, node, tok])
+        raw = self.model.decoder.output_projection(h)
+        split = self._steps[2]
+        # log P of the whole vocabulary, a few tree nodes at a time: all at once took 1.4 GB of the card for a few hundred numbers
+        # (experiment 105); every row is its own softmax, so the numbers are the same
+        steps = torch.empty(n, len(split), device=self.device)
+        for c, here, row, tok in self._tree_rows:
+            steps[:, here] = raw[:, c:c + TREE_ROWS].float().log_softmax(-1)[:, row, tok]
+        per_split = torch.zeros(n, len(self._split_team), device=self.device).index_add_(1, split, steps)
         return torch.stack([per_split[:, self._split_team == k].logsumexp(1) for k in range(len(self.candidates))],
                            1).cpu().numpy()
 

@@ -163,6 +163,9 @@ def test_iter_frames_applies_the_match_layout(monkeypatch, tmp_path):
     from frc_vision_scout import video as V
 
     class Cap:
+        def isOpened(self):
+            return True
+
         def __init__(self, *_):
             self.n = 0
 
