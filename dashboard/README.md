@@ -405,7 +405,7 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 - Top-down field map in the camera's orientation (red end left, far side on top), same markers and trails; the
   selected robot's whole path so far is drawn faintly.
 - Score strip (`#liveStrip`, `js/playback.js` `liveAt` / `liveStripHtml`), one line under the video: red score, match
-  clock, period (with the shift and its countdown in teleop, e.g. `TELEOP · Shift 3/6 · 0:18`), blue score, each score
+  clock, period (with the shift and its countdown in teleop, e.g. `TELEOP · Shift 2 · 0:18`), blue score, each score
   on its alliance colour; **HUB** is filled white on the alliance whose hub is counting now, faint when it is not and
   hidden outside the match. All values are the score bar read from the video at the frame shown (`ovAt`), updated
   with the other readouts (at most every 120 ms while playing, at once on a seek). Tabular figures and fixed-width
@@ -414,8 +414,8 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
   shift (`.ss-left`) in the match clock's weight: in its own box on wide screens, plain on phones so the strip stays on
   one line at 375 px.
 - Timeline (click or drag to seek, hover for values; on a touch screen tap to seek and see the values, drag
-  sideways to scrub, swipe up/down to scroll the page, tap a lane's left edge to select that robot): shifts numbered as
-  the broadcast numbers them, hub counting, and a lane per robot (`drawLane`, shared with Auto): a grey band while it is
+  sideways to scrub, swipe up/down to scroll the page, tap a lane's left edge to select that robot): shifts named as in
+  the official results (`shiftName`; the broadcast numbers them 1 to 6), hub counting, and a lane per robot (`drawLane`, shared with Auto): a grey band while it is
   in view, scoring yellow, passing light grey, a gap where it was out of view, and at its end the robot's fuel so far. Below, the two alliances' fuel, and the
   selected robot's estimate with its range in yellow. The time axis is video time.
 - Detail panel for the selected robot, and the official result (see "The Blue Alliance").
@@ -433,7 +433,7 @@ passes, defence, distance; the highest in each column but passes in yellow, a th
 fuel: a sentence with its numbers, its fuel shift by shift with the range of each estimate, where it was (time
 spent, or its path), and its time by zone. Passes and defence come from `season_matches.json`, the rest from `meta.json`.
 The full tables, and our fuel count beside the official one, are in the "All numbers" fold. Shifts have the game
-manual's names here: the broadcast's shift 1 of 6 is the transition, 2 to 5 are shifts 1 to 4, 6 is the end game.
+manual's names on every tab: the broadcast's shift 1 of 6 is the transition, 2 to 5 are shifts 1 to 4, 6 is the end game.
 
 Old and new fuel ranges. A match's `meta.json` has `fuel_method` (`range`, `grade`) only when its fuel files were
 made since 14 Dec 2026; `season_matches.json` then has `range_method` / `grade_method` for that match, and the
