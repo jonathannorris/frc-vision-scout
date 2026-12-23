@@ -800,7 +800,11 @@ How good it is (experiment 94, part 3; version 2, frozen before the tests of 22 
 The simulated ones are new pictures of matches whose movement and launches the method was developed on. The older
 field-camera launch finder finds and names 49% of simulated launches.
 
-**Passes** (`view_passes.py`, version 3, `FRC_VIEW_PASSES=0` turns it off; the split layout with a field calibration). A pass
+**Two switches, chosen apart.** `FRC_VIEW_SHOTS=2` counts the shots of the split layout as version 2 did, `3` (default) as version 3
+does. `FRC_VIEW_PASSES=0` leaves the passes of version 3 out. The passes are the same whichever shots are chosen; with
+`FRC_VIEW_SHOTS=2` the flights in the alliance views are worked out twice, which takes longer.
+
+**Passes** (`view_passes.py`, version 3; the split layout with a field calibration). A pass
 starts anywhere outside the own side, so no single camera shows them all. The same counter also runs on the field camera's
 picture, searched in the same pass over the video. The event's title banner covers the top of that picture: it is found as a
 steady dark grey box and counts as hidden. What can be a pass follows the owner's rule and physics: launched outside the own side, down

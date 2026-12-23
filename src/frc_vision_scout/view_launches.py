@@ -39,11 +39,13 @@ The match is searched in two halves and the two views are fitted side by side, i
 from __future__ import annotations
 
 import argparse
+import copy
 import heapq
 import json
 import os
 import time
 from dataclasses import dataclass
+from functools import partial
 
 import cv2
 import numpy as np
@@ -422,10 +424,12 @@ def link(d: np.ndarray, hub_uv=None, p: dict = LINK) -> list[np.ndarray]:
 class Sources:
     """Where a ball can come from: the six robots (tracked centre at the launch frame), people and hubs."""
 
-    def __init__(self, xy: np.ndarray, f0: int, seen: np.ndarray | None = None):
+    def __init__(self, xy: np.ndarray, f0: int, seen: np.ndarray | None = None, homeward: bool = True):
         """xy: (frames, 6, 2) from frame f0, NaN = unknown. seen: (frames, 6), whether the tracker found the robot in that
-        frame; where it only carried the track on, the launch point may lie further off (None: found everywhere)."""
+        frame; where it only carried the track on, the launch point may lie further off (None: found everywhere).
+        homeward: robots outside their own side are expected to throw toward their own wall."""
         self.xy, self.f0 = xy, f0
+        self.expected = toward_hub if homeward else partial(toward_hub, homeward=False)      # velocity prior
         self.loose = np.full(xy.shape[:2], ROBOT[0])          # m, spread of the launch point across the floor
         if seen is not None:
             n = np.arange(len(seen))[:, None]
@@ -474,13 +478,23 @@ class Sources:
         return bool(x >= OWN_X[0] if k < 3 else x <= OWN_X[1])
 
 
-def toward_hub(P: np.ndarray, which: np.ndarray):
+def shots_version() -> int:
+    """FRC_VIEW_SHOTS: 3 (default), or 2 = the split layout's shots counted as version 2 did, before passers were expected to
+    throw homeward. The passes do not depend on it (FRC_VIEW_PASSES)."""
+    v = os.environ.get("FRC_VIEW_SHOTS", "").strip() or "3"
+    if v not in ("2", "3"):
+        raise ValueError(f"FRC_VIEW_SHOTS={v!r}: use 2 or 3")
+    return int(v)
+
+
+def toward_hub(P: np.ndarray, which: np.ndarray, homeward: bool = True):
     """Velocity prior of a robot on its own side: a flight that reaches its hub in about T_HUB s; of a robot outside it: a
-    pass that comes down in front of its own wall, the faster the farther out it stands. Others: nearly none."""
+    pass that comes down in front of its own wall, the faster the farther out it stands (homeward=False: nothing). Others:
+    nearly none."""
     mean, sd = np.zeros(P.shape), np.full(P.shape, 30.0)
     red = which < 3
     own = (which < HUMAN) & np.where(red, P[:, 0] >= OWN_X[0], P[:, 0] <= OWN_X[1])
-    out = (which < HUMAN) & ~own & (P[:, 0] < 100)             # (1000 = position unknown)
+    out = homeward & (which < HUMAN) & ~own & (P[:, 0] < 100)             # (1000 = position unknown)
     far = np.where(red, GEO.FIELD_LENGTH - P[:, 0], P[:, 0])[out]
     mean[out, 0] = np.where(red, 1, -1)[out] * np.clip((far - PASS_TO) / PASS_S, 0, PASS_MAX)
     mean[out, 2], sd[out] = RISE, PASS_SD
@@ -546,7 +560,7 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
     leads: every third launch frame first, for the pixel weights and to find each source's place, then every frame near
     it for the sources still in question. only: one source, the launch frames given.
     Returns arrays over the ten sources: chi (with the cost of a wrong ball size), f0 (launch frame), A, V, rms."""
-    prior = prior or toward_hub
+    prior = prior or src.expected
     t = (arc[:, 0] - arc[0, 0]) / FPS
     r = arc[:, 3]
     Q = ray_planes(cam, arc[:, 1:3]) if planes is None else planes
@@ -646,6 +660,13 @@ class Picture:
         self.last = self.d[-1, 0] if len(self.d) else 0
         self.yellow = Yellow(masks, shape, self.pane.x0, self.pane.cols)
         self.used = np.zeros(len(self.d), bool)
+
+    def again(self) -> "Picture":
+        """The same picture with nothing explained yet."""
+        p = copy.copy(self)
+        p.used, p.yellow = np.zeros_like(self.used), copy.copy(self.yellow)
+        p.yellow.taken = np.zeros_like(self.yellow.taken)
+        return p
 
     def flies(self, A, V, k: int = 0) -> bool:
         """Can this be a robot's launch by its height? Balls on the floor and in robots never rise over Pane.over."""
@@ -855,7 +876,7 @@ def _of_arc(pic: Picture, src: Sources, arc: np.ndarray, every: np.ndarray) -> l
         if r is None or r["cover"] < WHOLE:
             k = int(L["chi"].argmin())
             if k < HUMAN and pic.d[ix[0], 0] - L["f0"][k] <= 4:
-                r = follow(pic, src, L["A"][k], L["V"][k], float(L["f0"][k]), k, every, toward_hub) or r
+                r = follow(pic, src, L["A"][k], L["V"][k], float(L["f0"][k]), k, every, src.expected) or r
         if len(ix) == len(arc):
             whole = r
         if r is not None:
@@ -1248,15 +1269,18 @@ def run(match_id: str) -> dict | None:
         if len(q) and pd.notna(q.team.iloc[0]):
             teams[s] = int(q.team.iloc[0])
     src, seen_before = Sources(xy, f0, seen), field_launches(pd.read_csv(od / "launches.csv"))
-    c = count(pics, src, seen_before, n)
+    old_shots = not field and shots_version() == 2
+    c = count(pics, Sources(xy, f0, seen, homeward=False) if old_shots else src, seen_before, n)
     flights_, robots = tables(c, start, end, teams)
     if passes:
+        if old_shots:                              # the passes keep the views' flights they were tested with
+            c = count([p.again() for p in pics], src, seen_before, n)
         flights_, robots = PS.into_tables(flights_, robots, *PS.count(match_id, c, src, seen_before, start, end, n), teams)
         VB._HELD.clear()
     flights_.to_csv(od / EVENTS_FILE, index=False)
     robots.to_csv(od / ROBOTS_FILE, index=False)
     views = {"both": "field camera"} if field else {("red", "blue")[p.ends[0]]: ("left", "right")[p.view] for p in pics}
-    rep = {"method": METHOD_FIELD if field else METHOD, "frames": [start, end - 1], "balls": int(balls), "views": views,
+    rep = {"method": METHOD_FIELD if field else METHOD, "shots_version": 2 if old_shots else 3, "frames": [start, end - 1], "balls": int(balls), "views": views,
            "launches": {s: int(n) for s, n in zip(robots.slot, robots.launches)},
            "human_throws": {a: int(((flights_.target == "human_player") & (flights_.alliance == a)).sum()) for a in ("red", "blue")},
            "seconds": {"balls": round(t1 - t0, 1), "flights": round(time.time() - t1, 1)},
