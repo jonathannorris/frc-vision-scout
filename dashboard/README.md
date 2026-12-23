@@ -76,9 +76,9 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 
 - **Event > Matches**: The Blue Alliance's layout: Qualifications, then Playoffs, every official match in the event's
   TBA file plus any tracked match TBA does not list. Each row: match name, red and blue teams, official scores (winner
-  bold) and a link to the replay. A match with no replay is greyed with the reason ("not
+  bold). The match's name opens the replay; on a team page its result stands under (or beside) it. A match with no replay is greyed with the reason ("not
   played", "no video" when TBA lists no video, else "not tracked"). Desktop and tablets (> 760 px): one row per match
-  in a grid, from 1000 px on two columns of them; phones: red over blue, with the match name and replay link on the left;
+  in a grid, from 1000 px on two columns of them; phones: red over blue, with the match name on the left;
   no sideways scrolling. (Until 22 Dec 2026 the rows also had "Fuel, video", the score bar's fuel: removed as unneeded.)
   Above the list: *Every score*, a bar for every match, red up and blue down, the winner bright (touch or point to read a
   match), and *Playoffs*, the double elimination bracket (`BRACKET` in `js/eventcharts.js`: which match feeds which; it scrolls
