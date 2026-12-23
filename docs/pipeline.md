@@ -1045,7 +1045,7 @@ were merged and timed on the batch PC in experiment 37 (14 Dec 2026).
 
 Two more are for rented machines ([vast-rematch.md](vast-rematch.md)), off by default, results unchanged: `FRC_GPU_SHARED=1` (several batches on one card: every GPU step, the
 alliance-view pass included, gives unused memory back and waits when the card is full) and `FRC_KEEP_SIGHTINGS=1` (the shots stage keeps the field camera's ball sightings in
-`data/work/<match>/shots/ball_sightings.npz`; tracker, shots and fuel can then run again when the video is gone).
+`data/work/<match>/shots/ball_sightings.npz`, the shot counter those of the alliance views in `view_ball_sightings.npz`; tracker, shots and fuel can then run again when the video is gone).
 
 The switches only act in the batch runner; `python -m frc_vision_scout.identity`, `run <match>` and direct calls are
 unchanged. The batch log's first line names them. A match stopped between the three identify tasks re-runs identify

@@ -61,8 +61,9 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
 
 `bring` takes everything a match leaves but the pictures: detections of the field view and the alliance views, camera fits, the reader's scores for every crop (`identity/*.npz`), the
 matcher's answers and embeddings (`matcher/`), headings looks, the tracker's colour features, tracks, launches, fuel. With `FRC_KEEP_SIGHTINGS=1`, set by `make_roots.py`, also the
-field camera's ball sightings (`shots/ball_sightings.npz`). About **8 MB a match** compressed without the sightings, 18 GB for 2,300 matches (measured on eleven matches). The ball sightings of
-the alliance views, once the new shot counter is in, add up to 12 MB a match with them (measured on the experiment's own files), so plan **20 MB a match, 46 GB**.
+field camera's ball sightings (`shots/ball_sightings.npz`) and, when the shot counter ran, those of the alliance views (`shots/view_ball_sightings.npz`: the balls and the masks, all the
+counter ever takes from the video). About **8 MB a match** compressed without the sightings, 18 GB for 2,300 matches (measured on eleven matches). The alliance views' file is 9 to 12 MB
+(measured on experiment 94's files), so plan **20 MB a match, 46 GB**.
 
 - **Tracker, shots, fuel and export then run without the video:** `batch run --identity --from track` in a folder with the kept files. The frame rate comes from `status.json`. Tried for the
   tracker; shots and export are to be compared with the video run at the next rental.
