@@ -1,6 +1,8 @@
 {"env": {"FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_empty"},
  "events": [
   {"event": "2026onnob", "keep_folders": true},
-  {"event": "2026oncmp1", "keep_folders": true, "hold": "GO_after_2026onnob", "env": {"FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"}},
-  {"event": "2026oncmp2", "keep_folders": true, "hold": "GO_after_2026onnob", "env": {"FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"}},
-  {"event": "2026oncmp", "keep_folders": true, "hold": "GO_after_2026onnob", "env": {"FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"}}]}
+  {"event": "2026oncmp1", "overlap_group": 4, "keep_folders": true, "hold": "GO_after_2026onnob", "env": {"FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"}},
+  {"event": "2026oncmp2", "overlap_group": 4, "keep_folders": true, "hold": "GO_after_2026onnob", "env": {"FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"}},
+  {"event": "2026oncmp", "overlap_group": 4, "keep_folders": true, "hold": "GO_after_2026onnob", "env": {"FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"}},
+  {"event": "2026cahal", "keep_folders": true, "hold": "GO_after_2026onnob", "env": {"FRC_DETECT_LAYOUT_WEIGHTS": "require"},
+   "note": "empty photo library; held like the provincials only so that it does not start before them"}]}

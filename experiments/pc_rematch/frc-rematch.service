@@ -13,7 +13,7 @@ TimeoutStopSec=20
 Restart=on-failure
 RestartSec=300
 Nice=10
-MemoryHigh=9G
+MemoryHigh=10500M
 MemoryMax=11G
 OOMPolicy=stop
 

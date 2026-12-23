@@ -22,6 +22,9 @@ It runs the check first and starts nothing when a point fails.
 **Stop:** `ctl stop` ends everything of the run within seconds and keeps it off, also after a reboot. Finished matches stay in `staged/`; `ctl start` goes on with the
 stage that was cut off.
 
+**The first matches again:** `push_code.sh <commit> first`, then `ctl first <event>` once the event is finished: its first 12 matches are named again with the event's
+own photos (`first_matches.py`, beside the run). Bring the event home (`whole`) only after that.
+
 **Photos:** the matcher starts with an empty library (`models/base_empty`); each event builds its own store. A folder `models/base_run*` made by
 `make_base.py` from this run's stores may be named in the plan (`FRC_MATCHER_BASE_LIBRARY`); the check accepts no other.
 
