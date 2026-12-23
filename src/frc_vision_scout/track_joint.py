@@ -71,12 +71,15 @@ def relaxed() -> bool:
 
 DOUBT_W = 0.25           # weight of a doubted read (identity.py: hardly any bumper colour and many dark pixels: often a shirt)
 DOUBT_MAX = 0.05         # weight of a label that rests on doubted reads alone, however many: the same shirt is read again and again
+SURE_N, SURE_PX = 3, 80  # this many clear reads of one team at places this far apart in the picture: a number that moves
+#                          along with the robot is its own. A shirt at the rail stays where it is
 LABEL_SHARE = 0.75       # a piece read as several teams takes the one with at least this share of the weight
 
 
 def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_team: dict, source: dict,
-                log: dict, more: list | None = None, free: dict | None = None) -> tuple[dict, dict, dict]:
-    """The labels of the field pieces by weight of evidence, for track_milp.Relax: (read_team, source, weight).
+                log: dict, more: list | None = None, free: dict | None = None) -> tuple[dict, dict, dict, set]:
+    """The labels of the field pieces by weight of evidence, for track_milp.Relax: (read_team, source, weight,
+    sure = the pieces whose number moves along with them, which no other robot may have).
     A doubted read weighs DOUBT_W; a piece read as two teams (no label before) takes the team with LABEL_SHARE of the
     weight. Labels from hand reads, the matcher and view pieces stay (weights 3, 1 and 1).
     more, free: spread_reads' evidence from the alliance views (a frame and team already read on a piece counts once)."""
@@ -85,6 +88,7 @@ def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_te
     W: dict = {}
     clear = set()   # (piece, team) with at least one read that is not doubted
     seen = set()
+    at: dict = {}   # (piece, team) -> picture places of its clear reads
     for r, t in zip(reads, attach_reads(reads, tracks, d, teams)):
         if t is not None:
             seen.add((t, int(r["frame"]), int(r["team"])))
@@ -92,6 +96,8 @@ def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_te
             q[int(r["team"])] = q.get(int(r["team"]), 0.0) + (DOUBT_W if r.get("doubt") else 1.0)
             if not r.get("doubt"):
                 clear.add((t, int(r["team"])))
+                if r.get("u") is not None and r.get("source") != "matcher":
+                    at.setdefault((t, int(r["team"])), []).append((float(r["u"]), float(r["v"])))
     tied: dict = {}
     for t, f, tm, dbt in more or []:
         if (t, f, tm) not in seen:
@@ -128,9 +134,44 @@ def weigh_reads(reads: list, tracks: list, d: pd.DataFrame, teams: dict, read_te
         elif src.get(t) == "auto":
             out.pop(t, None)
             src.pop(t, None)
-    log["relaxed_reads"] = {"pieces_labelled": len(out), "pieces_with_two_teams_settled": new,
+    sure = {t for (t, tm), q in at.items() if out.get(t) == tm and len(q) >= SURE_N
+            and np.hypot(*np.ptp(np.array(q), axis=0)) >= SURE_PX}
+    log["relaxed_reads"] = {"pieces_sure": len(sure), "pieces_labelled": len(out), "pieces_with_two_teams_settled": new,
                             "doubted_only": int(sum(x < 1 for x in w.values()))}
-    return out, src, w
+    return out, src, w, sure
+
+
+WEAK_LO, WEAK_W, WEAK_MAX = 3.0, 2.0, 10   # lowest margin of a weak crop; cost per vote; most votes that count
+
+
+def weak_cost(match_id: str, tracks: list, d: pd.DataFrame, teams: dict, fm) -> dict:
+    """(piece, team) -> cost from the scored bumper crops that were too unclear for a read (margin WEAK_LO up to the
+    reads'): one, two or three votes each, as in the grades (identity_certainty.attach_votes). A soft cost next to the
+    appearance's: of two ways to join pieces that fit the motion about equally well, the one the crops agree with wins."""
+    from .config import out_dir
+    from .identity import reads_from_scores
+    from .track import attach_reads
+
+    p = out_dir(match_id) / "auto_read_scores.csv"
+    if not p.exists() or WEAK_W <= 0:
+        return {}
+    S = pd.read_csv(p)
+    S = S[(S.margin < 10.0) & ((S.doubt != 1) if "doubt" in S else True)]
+    rows = fm.reads_to_match(reads_from_scores(S, WEAK_LO))
+    V: dict = {}
+    for r, t in zip(rows, attach_reads(rows, tracks, d, teams)):
+        if t is not None:
+            q = V.setdefault(int(t), {})
+            q[int(r["team"])] = q.get(int(r["team"]), 0) + (1 if r["margin"] < 5 else 2 if r["margin"] < 7 else 3)
+    out = {}
+    for t, q in V.items():
+        al = next(a for a in teams if next(iter(q)) in [int(x) for x in teams[a]])
+        best = max(q.values())
+        for tm in (int(x) for x in teams[al]):
+            c = min(best - q.get(tm, 0), WEAK_MAX)
+            if c > 0:
+                out[t, tm] = WEAK_W * c
+    return out
 
 
 def remeasure(o: pd.DataFrame, cams: dict, lay: dict) -> pd.DataFrame:

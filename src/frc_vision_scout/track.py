@@ -1258,7 +1258,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
             log["auto_reads"] = alog
             print(f"automatic reads: {len(auto['reads'])} (margin >= {auto['settings']['read_margin_used']:g}) -> "
                   f"{alog['auto_tracklets_used']} tracklets labelled", flush=True)
-    rw: dict = {}
+    rw, rsure = {}, set()
     vreads, vfree = [], {}
     if joint is not None and auto and auto.get("source") != "matcher":   # the alliance views' reads, by view piece
         st = auto.get("settings") or {}
@@ -1268,8 +1268,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
         rlog["evidence_on_field_pieces"], rlog["free_pieces_read"] = len(vreads), len(vfree)
         log["views_tracker"]["view_reads"] = rlog
     if TJ.relaxed() and auto and auto.get("source") != "matcher":
-        read_team, read_source, rw = TJ.weigh_reads(fm.reads_to_match(auto["reads"]), tracks, d, teams, read_team,
-                                                    read_source or {}, log, vreads, vfree)
+        read_team, read_source, rw, rsure = TJ.weigh_reads(fm.reads_to_match(auto["reads"]), tracks, d, teams,
+                                                           read_team, read_source or {}, log, vreads, vfree)
     if not reads and not (auto and auto["reads"]):
         print(f"no bumper reads ({reads_path(match_id)} missing or empty): teams will be left empty", flush=True)
     if use_appearance:
@@ -1296,6 +1296,11 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
                                        IC.picture_weight())
             log["picture_cost"] = {"weight": IC.picture_weight(), "tracklets": len({t for t, _ in pic_cost})}
 
+    if TJ.relaxed() and auto is not None and auto.get("source") != "matcher":
+        weak = TJ.weak_cost(match_id, tracks, d, teams, fm)
+        log["weak_reads_cost"] = {"tracklets": len({t for t, _ in weak})}
+        pic_cost = {k: pic_cost.get(k, 0.0) + weak.get(k, 0.0) for k in {**pic_cost, **weak}}
+
     def with_pictures(cost):
         return {**(cost or {}), **{k: v + (cost or {}).get(k, 0.0) for k, v in pic_cost.items()}} if pic_cost else cost
 
@@ -1306,7 +1311,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     if TJ.relaxed():   # reads as strong evidence, overlapping pieces, a wider jump limit (track_milp)
         from .track_milp import Relax
 
-        relax = Relax(weight=rw)
+        relax = Relax(weight=rw, sure=rsure)
     paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, log, extra_pairs=view_pairs,
                   relax=relax, held=joint.held if joint is not None else None,
                   core=tl_core)

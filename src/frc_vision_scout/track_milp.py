@@ -85,12 +85,14 @@ class Relax:
 
     def __init__(self, overlap: int = 12, overlap_share: float = 0.4, overlap_cost: float = 0.1, slack: float = 0.7,
                  slack_cost: float = 8.0, read_pen: float = 40.0, read_pen_each: float = 8.0,
-                 read_pen_max: float = 120.0, bonus0: float = 60.0, bonus_each: float = 70.0,
-                 jump: float = 0.6, weight: dict | None = None):
+                 read_pen_max: float = 300.0, bonus0: float = 60.0, bonus_each: float = 70.0,
+                 jump: float = 0.6, weight: dict | None = None,
+                 sure: set | None = None):
         self.overlap, self.overlap_share, self.overlap_cost = overlap, overlap_share, overlap_cost
         self.slack, self.slack_cost = slack, slack_cost
         self.read_pen, self.read_pen_each, self.read_pen_max = read_pen, read_pen_each, read_pen_max
         self.bonus0, self.bonus_each, self.jump = bonus0, bonus_each, jump
+        self.sure = sure or set()    # tracklets whose number moves along with the robot: no other robot may have them
         self.near: set = set()       # links among a tracklet's K_LINKS cheapest (candidate_links); see _build
         self.weight = weight or {}   # tracklet -> weight of the reads behind its label (track_joint.weigh_reads)
 
@@ -256,7 +258,7 @@ def _build(groups, pal, elig, seeded, read_team, app_cost, sumc_of, f0_of, f1_of
         p = pal[al]
         for i in sorted(elig[al]):
             other = i in read_team and read_team[i] != team
-            if other and relax is None:
+            if other and (relax is None or i in relax.sure):
                 continue
             reward = sumc_of[i] * p[i] ** 2 - (relax.pen(i) if other else 0.0)
             ac = app_cost.get((i, team), 0.0) if app_cost else 0.0
@@ -538,7 +540,7 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
         p = pal[al]
         for i in sorted(elig[al]):
             other = i in read_team and read_team[i] != team
-            if other and relax is None:
+            if other and (relax is None or i in relax.sure):
                 continue
             reward = sumc_of[i] * p[i] ** 2 - (relax.pen(i) if other else 0.0)
             ac = app_cost.get((i, team), 0.0) if app_cost else 0.0

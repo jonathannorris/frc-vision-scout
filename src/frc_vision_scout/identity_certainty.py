@@ -264,6 +264,27 @@ def segments(T: pd.DataFrame, joins: dict) -> pd.DataFrame:
     return T
 
 
+def read_elsewhere(T: pd.DataFrame, reads: pd.DataFrame) -> set:
+    """Rules 3: (slot, frame) where team T's number was read twice or more on another robot of the alliance: from the
+    last read of T on its own track before that to the first one after. A lone read elsewhere is usually a misread.
+    reads: attach_reads' rows, without those next to a partner."""
+    out = set()
+    for s, g in T.groupby("slot"):
+        t = g.team.iloc[0]
+        if pd.isna(t):
+            continue
+        r = reads[(reads.ev_team == int(t)) & (reads.slot.str[0] == s[0])]
+        mine = np.unique(r.frame[r.slot == s].to_numpy(int))
+        away = np.setdiff1d(r.frame[r.slot != s].to_numpy(int), mine)
+        gap = np.searchsorted(mine, away)
+        fr = g.frame.to_numpy(int)
+        for k in np.unique(gap):
+            if (gap == k).sum() >= 2:
+                a, b = np.searchsorted(fr, [mine[k - 1] + 1 if k > 0 else fr[0], mine[k] if k < len(mine) else fr[-1] + 1])
+                out |= {(s, int(f)) for f in fr[a:b]}
+    return out
+
+
 def attach_reads(T: pd.DataFrame, reads: list) -> pd.DataFrame:
     rows = []
     by = {f: g for f, g in T[T.u_px.notna()].groupby("frame")}
@@ -431,7 +452,9 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
     if r2:
         reads = [r for r in reads or [] if not r.get("doubt")]   # doubted reads are among the votes
     if r2 and rules() == 3:
-        T = local_conflicts(T, attach_reads(T, reads or []).merge(ok, on=["slot", "frame"]))
+        q = attach_reads(T, reads or []).merge(ok, on=["slot", "frame"])
+        doubt = (doubt or set()) | read_elsewhere(T, q)
+        T = local_conflicts(T, q)
         ok = T[~T.near][["slot", "frame", "seg"]]
     R = attach_reads(T, reads or []).merge(ok, on=["slot", "frame"])
     M = attach_matcher(T, D, C, tau).merge(ok, on=["slot", "frame"])
@@ -481,7 +504,7 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
             out[i] = "d"
         elif cls[i] == "":
             out[i] = fills.get(s) or ("e" if first[i] else "f")
-    if doubt:   # rules 3: boxes of the other alliance's colour
+    if doubt:   # rules 3: boxes of the other alliance's colour, the number read on another robot
         out = np.array(["g" if (s, f) in doubt and c != "-" else c for s, f, c in zip(sl, fr, out)], object)
     T["cls"] = out
     return T[["frame", "slot", "team", "alliance", "seg", "near", "join_risky", "status", "cls"]] \

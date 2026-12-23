@@ -103,7 +103,7 @@ def test_doubted_reads_weigh_little():
     d, tr = pieces([(0, 99, 4, 6, 3, 1.0)])
     r = [{"frame": f, "u": d.bx[f], "v": d.by[f], "team": t, **({"doubt": 1} if t == 2 else {})}
          for f, t in ((10, 1), (20, 1), (30, 2), (40, 2))]
-    out, src, w = J.weigh_reads(r, tr, d, {"red": [1, 2, 3], "blue": [4, 5, 6]}, {}, {}, {})
+    out, src, w, sure = J.weigh_reads(r, tr, d, {"red": [1, 2, 3], "blue": [4, 5, 6]}, {}, {}, {})
     assert out == {0: 1} and src[0] == "auto" and w[0] == 2.0
 
 
@@ -147,3 +147,21 @@ def test_box_of_the_other_colour_puts_the_name_in_doubt():
     assert not IC.other_colour(far, D)                                # the unseen blue robot is far away
     T.loc[T.slot == "B3", ["status", "x0"]] = ["detected", 350.0]     # all blue robots in sight elsewhere: only the colour is wrong
     assert not IC.other_colour(T, D)
+
+
+def test_number_read_on_another_robot_puts_the_name_in_doubt():
+    T = pd.concat([pd.DataFrame({"frame": np.arange(100), "slot": s, "team": t}) for s, t in (("R1", 1), ("R2", 2))])
+    R = pd.DataFrame([(10, "R1", 1), (30, "R2", 1), (40, "R2", 1), (60, "R1", 1), (80, "R2", 1)], columns=["frame", "slot", "ev_team"])
+    assert IC.read_elsewhere(T, R) == {("R1", f) for f in range(11, 60)}   # the lone read at 80 does not count
+
+
+def test_a_number_that_moves_with_the_robot_stays_its_own():
+    d, tr = pieces([(0, 99, 4, 6, 3, 1.0)])
+    teams = {"red": [1, 2, 3], "blue": [4, 5, 6]}
+    d = d.assign(bx=300 + 2.0 * d.frame, by=400.0)
+    r = [{"frame": f, "u": d.bx[f], "v": d.by[f], "team": 1} for f in (10, 50, 90)]
+    assert J.weigh_reads(r, tr, d, teams, {}, {}, {})[3] == {0}
+    assert J.weigh_reads(r[:2], tr, d, teams, {}, {}, {})[3] == set()     # two reads are not enough
+    d = d.assign(bx=300 + 0.2 * d.frame)
+    r = [{**q, "u": d.bx[q["frame"]]} for q in r]
+    assert J.weigh_reads(r, tr, d, teams, {}, {}, {})[3] == set()         # stays where it is, as a shirt at the rail does

@@ -291,9 +291,15 @@ Three rules of the stitching threw away robots the detector sees plainly (experi
    Reads count by weight (`track_joint.weigh_reads`): a clear read 1, a doubted one 0.25, a label that rests on doubted
    reads alone 0.05 however often the shirt was read. A read that is overruled stays evidence against the name, so the
    grade falls to unknown there until something else supports the name.
+   One case stays a ban: a team read three or more times on one piece at places over 80 px apart in the picture. That
+   number moves along with the robot, so it is the robot's own; a shirt at the rail stays where it is. Without this,
+   `2026nccab_qm9` swapped two robots with plainly readable numbers for 71 s.
 2. **Pieces of one robot may share up to 12 frames.** While two boxes part, the detector often boxes one robot twice. A
    chain could not hold two pieces with a common frame, so one was dropped (`2026oncmp2_qm9`: 223 frames lost for one).
 3. **The jump limit is 0.7 m (2.3 ft) wider**, at a steep cost.
+4. **Unclear bumper crops count a little** (`track_joint.weak_cost`). Crops too unclear for a read (margin 3 to 10) are a
+   small cost against the teams they do not name. Of two ways to join pieces that fit the motion about equally well, the
+   one the crops agree with wins. This also works at events without a photo store.
 
 ### Position offset correction (`FRC_POSITION_OFFSET_M`)
 
