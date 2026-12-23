@@ -32,6 +32,6 @@ case "$1" in
   first) e=$2; [ -n "$e" ] || { echo "which event?"; exit 1; }
     systemctl --user -q is-active $U-first && { echo "it runs already"; exit 1; }
     systemd-run --user --collect -q --unit=$U-first --nice=10 -p MemoryMax=4G -p KillMode=control-group -E PYTHONPATH=$R/code_first/src -E PYTHONDONTWRITEBYTECODE=1 \
-      bash -c "$PY $R/code_first/experiments/vast_rematch/first_matches.py $R --code $R/code_first/src --events $e --at-once 1 >> $R/logs/first.log 2>&1" && echo "second pass over the first matches of $e started: logs/first.log, first/matches.csv" ;;
+      bash -c "bash $R/tools/first.sh $e >> $R/logs/first.log 2>&1" && echo "second pass over the first matches of $e started: logs/first.log, first/matches.csv" ;;
   *) sed -n 2,3p "$0" ;;
 esac
