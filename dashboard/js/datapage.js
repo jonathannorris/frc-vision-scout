@@ -68,6 +68,7 @@ export const POSITION_COLUMNS = [
   ["heading_deg", "Where its front points: 0 is toward the red wall, 90 toward the main camera. Empty where unknown, and in older matches"],
   ["seen", "yes: a camera saw it in this frame; no: the position is estimated"],
 ];
+export const sizeOf = (bytes) => (bytes >= 1e6 - 5e4 ? `${+(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
 const cell = (v) => (/[",\r\n]/.test(v) ? `"${String(v).replaceAll('"', '""')}"` : String(v ?? ""));
 export const toCsv = (names, rows) => `${[names, ...rows].map((r) => r.map(cell).join(",")).join("\r\n")}\r\n`;
 const table = (cols, rows) => [cols.map((c) => c[0]), rows.map((r) => cols.map((c) => c[2](r)))];
@@ -153,6 +154,7 @@ export class DataView {
     el.innerHTML = `<div class="dt">
       <h1>Data</h1>
       <p class="dt-lead">Everything this site has measured, free to use however you like. ${int(index.matches.length)} matches, ${plural(Object.keys(season.teams).length, "team")} and ${plural(has.size, "event")} so far.</p>
+      <a class="dt-gh" href="${REPO}" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span><b>Code on GitHub</b> <small>Open source: the software that makes this data, and this site</small></span></a>
 
       <h2>Spreadsheets</h2>
       <label class="dt-pick"><span>Event</span><select id="dtEvent"><option value="">All events</option>${options}</select></label>
@@ -187,9 +189,6 @@ export class DataView {
         <li>Passes are left out of the spreadsheets. They are undercounted for now.</li>
         <li>Official scores and team names come from <a href="https://www.thebluealliance.com/" target="_blank" rel="noopener">The Blue Alliance</a>.</li>
       </ul>
-
-      <h2>The code</h2>
-      <p>The software that makes this data, and this site, are open source too: <a href="${REPO}" target="_blank" rel="noopener">frc-vision-scout on GitHub</a>.</p>
     </div>`;
     $("dtEvent").onchange = () => { if ($("dtEvent").value) { $("dtEvent2").value = $("dtEvent").value; this.matches(); } this.sheets(); };
     $("dtEvent2").onchange = () => this.matches();
@@ -202,10 +201,11 @@ export class DataView {
 
   sheets() {
     const ek = $("dtEvent").value, tag = ek || "2026-season", robots = robotRows(this.app.index, this.figs, ek), teams = teamRows(this.season, ek);
-    $("dtSheets").innerHTML = item("Every robot in every match", `${int(robots.length)} rows: fuel with its range, scoring attempts, distance, defence and the score.`, `<button type="button" class="dt-get main" id="dtRobots" aria-label="Download every robot in every match, CSV">${get("CSV")}</button>`)
-      + item("Team averages", `${plural(teams.length, "team")}: the same numbers per match, and where on the field each team spends its time.`, `<button type="button" class="dt-get" id="dtTeams" aria-label="Download team averages, CSV">${get("CSV")}</button>`);
-    $("dtRobots").onclick = () => save(`frc-vision-scout-robots-${tag}.csv`, toCsv(...table(ROBOT_COLUMNS, robots)));
-    $("dtTeams").onclick = () => save(`frc-vision-scout-teams-${tag}.csv`, toCsv(...table(TEAM_COLUMNS, teams)));
+    const csv = [toCsv(...table(ROBOT_COLUMNS, robots)), toCsv(...table(TEAM_COLUMNS, teams))], [a, b] = csv.map((t) => sizeOf(t.length));
+    $("dtSheets").innerHTML = item("Every robot in every match", `${int(robots.length)} rows, ${a}: fuel with its range, scoring attempts, distance, defence and the score.`, `<button type="button" class="dt-get main" id="dtRobots" aria-label="Download every robot in every match, CSV">${get("CSV")}</button>`)
+      + item("Team averages", `${plural(teams.length, "team")}, ${b}: the same numbers per match, and where on the field each team spends its time.`, `<button type="button" class="dt-get" id="dtTeams" aria-label="Download team averages, CSV">${get("CSV")}</button>`);
+    $("dtRobots").onclick = () => save(`frc-vision-scout-robots-${tag}.csv`, csv[0]);
+    $("dtTeams").onclick = () => save(`frc-vision-scout-teams-${tag}.csv`, csv[1]);
     const [head, rows] = table(ROBOT_COLUMNS, robots.slice(0, 6));
     $("dtPeek").innerHTML = `<table><thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((v) => `<td${typeof v === "number" ? ` class="n"` : ""}>${esc(String(v))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }
