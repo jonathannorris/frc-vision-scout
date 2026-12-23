@@ -1,8 +1,9 @@
 #!/bin/bash
 # boundary.sh <event>: on the PC, as a unit of its own (ctl boundary <event>). When the event is finished, the run changes to the code in code_next (push_code.sh <commit> next) before
-# the next event starts, and reads queue.json again. Without a code_next it pauses the run, so that nothing starts with the old code; ctl boundary again, or ctl resume, lets it go on.
+# the next event starts, and reads queue.json again. "boundary.sh <event> same": only the restart, for a changed queue.json. Without a code_next it pauses the run, so that nothing starts with the old code; ctl boundary again, or ctl resume, lets it go on.
 R=$HOME/frc-rematch; E=$1; U=frc-rematch
 while ! python3 -c "import json,sys;sys.exit('$E' not in json.load(open('$R/state.json')).get('events_done',{}))" 2>/dev/null; do sleep 3; done
+if [ "${2:-}" = same ]; then systemctl --user restart $U; echo "$(date '+%F %T') $E is finished: restarted with the queue.json of now, code $(cut -c1-7 $R/code/COMMIT)"; exit 0; fi
 echo "between two events: waiting for the new code" > $R/PAUSE; echo "$(date '+%F %T') $E is finished"
 if [ ! -e $R/code_next/COMMIT ]; then echo "no code_next: the run is paused"; exit 1; fi
 ( cd $R/code_next && sha256sum --quiet -c CODE.sha256 ) || { echo "code_next is not whole: the run is paused"; exit 1; }
