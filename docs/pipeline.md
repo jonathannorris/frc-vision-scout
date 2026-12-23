@@ -842,8 +842,13 @@ cores of the batch PC.
 3. Choice: best flights first, and each must explain yellow that no counted flight explains. Then each robot's own
    flights propose more launches between them, and launches the field camera or the other view saw are tried in the
    shooter's own picture. A field-camera launch counts alone only where that picture could not have shown it.
-4. A launch from the own side is a shot, any other a pass (the own-zone rule). Match time only.
-5. Two balls fired side by side may never separate in the picture. A flight's yellow area against one ball's, and how
+4. Some flights are hidden at the same places every time: high lobs from the wall behind the tower start behind it, and pale fuel
+   cannot be told from a lamp. The match's own well-fitted flights show where such places are (`Picture.learn_blind`), and a missing
+   ball there is no evidence against a flight that is strong otherwise and comes down in the robot's own hub (experiment 102, Dec 2026).
+   On 12 simulated matches this changed nothing (378 launches counted that were none, before 379). On 404 re-matched ones it added 1.4% to
+   the count (Durham 10%), and after an added launch the score bar rises as after the others.
+5. A launch from the own side is a shot, any other a pass (the own-zone rule). Match time only.
+6. Two balls fired side by side may never separate in the picture. A flight's yellow area against one ball's, and how
    often this robot's flights are that large, give the chance that it stands for one ball more. Per robot as many flights
    count twice (`maybe_two`) as these chances add up to.
 

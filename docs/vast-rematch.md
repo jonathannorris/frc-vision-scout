@@ -53,6 +53,8 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
    failing (memory short, card full). `$R bring` still takes a single folder.
    Then `check_event.py <home folder>/<event>/staged/<event> --site data/dashboard --data <home folder>/<event>/data/out`: faults (do not publish) and things to look at.
    When only the fuel stage changed, `refuel.py <queue folder> --code <src>` repeats it and the export for finished matches, without videos or a graphics card.
+   With `--count` it counts the scoring attempts again first, from the kept sightings (about 30 s a match on the Mac). For an event brought home from a rented machine add
+   `--python <this machine's Python> --models <data/work/models>`.
 9. **Destroy:** `$R destroy frc-rematch-1`. It checks that the machine is gone. At the end `vastai show instances` must show none of ours.
 
 `compare.py` compares two runs of the same matches (see its first lines).
