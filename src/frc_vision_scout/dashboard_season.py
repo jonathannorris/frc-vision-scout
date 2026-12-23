@@ -63,8 +63,10 @@ Close defence (added keys, worked out from each match's own export by frc_vision
   STATS     def_s           mean seconds per match, over def_n
             def_n           matches counted (<= n): the robot's position was usable for at least 60 % of teleop
             def_played      of those, matches with 10 s or more ("played defence")
+            defd_s, defd_n  the same seen from the other robot: mean seconds it was defended itself, and the matches counted
   season / events  defence {qm: [played, counted], playoff: [played, counted], s_match}: robots that played defence of robots
             counted, and seconds of it per match over all six robots (mean per counted robot x 6); only when something was counted
+            defended {qm: [n, counted], playoff: [n, counted]}: robots that were defended for 10 s or more, of robots counted
 
 Scoring attempts (added keys, from meta.json tables.robot_launches, fuel_views.py; only matches made with that counter have the table,
 "new matches" here). Null, never 0, where nothing was counted: older matches, and robots whose alliance could not be seen
@@ -86,7 +88,7 @@ season.json; season.json itself is unchanged by it). The event and team pages of
 each robot's tracked numbers without loading any meta.json:
   generated_at, version (hash of the content), slots (R1..B3, the order of each "s" list), fields (the order of each
   slot's list: fuel, fuel_lo, fuel_hi, auto, pass_own, pass_own_land, dead_s, dist_m, grade, def_s, att, att_lo,
-  att_hi, att_few; att_few is 1 where far fewer attempts were seen than fuel scored, else 0; the four are null where not counted)
+  att_hi, att_few, defd_s; att_few is 1 where far fewer attempts were seen than fuel scored, else 0; the four are null where not counted)
   matches   {match_id: {"bar": [red, blue] score-bar fuel (meta.json final), "s": [[...fields] per slot]}}
             plus "dnp": [slots] (did not play) and "doubt": [slots] (may not have played; all fields null), only when
             the match has one; plus "range_method" / "grade_method" (meta.json "fuel_method"), only for matches whose
@@ -119,7 +121,7 @@ from .defence import PLAYED_S, DefenceCache
 SEASON_FILE = "season.json"
 MATCHES_FILE = "season_matches.json"   # per-match figures for the event / team pages (see the module docstring)
 MATCH_FIELDS = ("fuel", "fuel_lo", "fuel_hi", "auto", "pass_own", "pass_own_land", "dead_s", "dist_m", "grade", "def_s",
-                "att", "att_lo", "att_hi", "att_few")
+                "att", "att_lo", "att_hi", "att_few", "defd_s")
 MIN_MATCHES = 3          # the page marks per-match averages from fewer matches and ranks them after the rest
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
 HAND_METHODS = ("bumper_read", "override")
@@ -251,6 +253,8 @@ def team_stats(rows: list[dict]) -> dict:
         "extras_n": sum(1 for r in rows if r.get("xtra")),
         "def_s": _r(_mean([r.get("def_s") for r in rows]), 1),
         "def_n": sum(1 for r in rows if r.get("def_s") is not None),
+        "defd_s": _r(_mean([r.get("defd_s") for r in rows]), 1),
+        "defd_n": sum(1 for r in rows if r.get("defd_s") is not None),
         "def_played": sum(1 for r in rows if (r.get("def_s") or 0) >= PLAYED_S),
         "pass_n": sum(1 for r in rows if r.get("pass_own") is not None),
         "dead_n": sum(1 for r in rows if r.get("dead_s") is not None),
@@ -314,6 +318,10 @@ def _add_match(group: dict, meta: dict, rows: list[dict]) -> None:
             k = d["qm" if _level(meta) == "qm" else "playoff"]
             k[0] += r["def_s"] >= PLAYED_S
             k[1] += 1
+        if r.get("defd_s") is not None:   # it was defended itself
+            k = group["_defd"]["qm" if _level(meta) == "qm" else "playoff"]
+            k[0] += r["defd_s"] >= PLAYED_S
+            k[1] += 1
     if (meta.get("fuel_method") or {}).get("range"):   # added key, only when a group has such a match (docstring)
         t["fuel_range_new_matches"] = t.get("fuel_range_new_matches", 0) + 1
     fin = meta.get("final") or {}
@@ -332,16 +340,18 @@ def _new_group() -> dict:
     return {"matches": 0, "levels": {}, "robot_slots": 0, "slots_no_team": 0, "matches_with_unknown_slots": 0,
             "totals": _new_totals(), "identity": {"hand": 0, "software": 0, "flagged": 0}, "_teams": set(),
             "extras": {"matches": 0, "robot_slots": 0, "passes_own": 0, "passes_own_land": 0, "dead_s": 0.0},
-            "_def": {"qm": [0, 0], "playoff": [0, 0], "s": 0.0}, "_few": 0,
+            "_def": {"qm": [0, 0], "playoff": [0, 0], "s": 0.0}, "_defd": {"qm": [0, 0], "playoff": [0, 0]}, "_few": 0,
             "_counted": {k: [0, 0, 0.0] for k in ("attempts", "passes", "dead")}}
 
 
 def _finish_group(g: dict) -> dict:
     g["teams"] = len(g.pop("_teams"))
-    d = g.pop("_def")
+    d, defd = g.pop("_def"), g.pop("_defd")
     counted = d["qm"][1] + d["playoff"][1]
     if counted:   # added key "defence"
         g["defence"] = {"qm": d["qm"], "playoff": d["playoff"], "s_match": round(6 * d["s"] / counted, 1)}
+    if defd["qm"][1] + defd["playoff"][1]:   # added key "defended"
+        g["defended"] = defd
     c, few = g.pop("_counted"), g.pop("_few")
     if c["attempts"][1]:   # added keys "attempts", "passes", "dead"
         g["attempts"] = {"robots": c["attempts"][1], "n": int(c["attempts"][2]), "few": few}
@@ -415,7 +425,7 @@ def _match_figures(meta: dict, rows: list[dict]) -> dict:
     bar = [_num(fin.get(f"{a}_fuel")) for a in ("red", "blue")]
     by = {r["slot"]: r for r in rows}
     nd = {"fuel": 0, "fuel_lo": 0, "fuel_hi": 0, "auto": 0, "pass_own": 0, "pass_own_land": 0, "dead_s": 1, "dist_m": 1, "def_s": 1,
-          "att": 0, "att_lo": 0, "att_hi": 0, "att_few": 0}
+          "att": 0, "att_lo": 0, "att_hi": 0, "att_few": 0, "defd_s": 1}
     out = []
     for s in SLOTS:
         r = by.get(s) or {}
@@ -480,9 +490,10 @@ def build_season(dash_dir: Path | None = None, exclude: set[str] | None = None, 
                          dead_s=None if gone else still.get(r["slot"]))
         else:
             _join_extras(mid, rows, extras)
-        close = defence.match(d, meta)
+        close = defence.numbers(d, meta)
         for r in rows:   # close defence (None: not counted); never for a robot that did not play or may not have
-            r["def_s"] = None if r.get("absent") or r.get("doubt") else close.get(r["slot"])
+            c = None if r.get("absent") or r.get("doubt") else close.get(r["slot"])
+            r["def_s"], r["defd_s"] = (c["def_s"], c["defd_s"]) if c else (None, None)
         ids.append(mid)
         if figures is not None:
             figures[mid] = _match_figures(meta, rows)

@@ -29,23 +29,23 @@ export function robotNumbers(meta, s, figs) {
   if (isAbsent(meta, s) || isDoubtful(meta, s)) return null;
   const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, f = (figs && figs.get(meta.id, s)) || {}, at = attemptsOf(meta, s);
   const n = (v) => (fin(v) ? v : null), ft = +ftNum(sm.distance_m ?? sc.distance_m);
-  return { fuel: n(sc.total_fuel_est), auto: n(sc.auto_fuel_est), range: { fuel: [sc.total_fuel_low, sc.total_fuel_high], auto: [sc.auto_fuel_low, sc.auto_fuel_high], att: at && !at.few ? [at.lo, at.hi] : null }, att: at && at.n, few: !!(at && at.few), pass: n(f.pass_own), def: n(f.def_s), ft: n(ft) };
+  return { fuel: n(sc.total_fuel_est), auto: n(sc.auto_fuel_est), range: { fuel: [sc.total_fuel_low, sc.total_fuel_high], auto: [sc.auto_fuel_low, sc.auto_fuel_high], att: at && !at.few ? [at.lo, at.hi] : null }, att: at && at.n, few: !!(at && at.few), pass: n(f.pass_own), def: n(f.def_s), defd: n(f.defd_s), ft: n(ft) };
 }
 // attempts and passes are columns only where a robot of the match has them; a dash in them means not counted
-const ALL = [["fuel", "Fuel", ""], ["auto", "In auto", ""], ["att", "Attempts", ""], ["pass", "Passes", ""], ["def", "Defence", " s"], ["ft", "Distance", " ft"]];
+const ALL = [["fuel", "Fuel", ""], ["auto", "In auto", ""], ["att", "Attempts", ""], ["pass", "Passes", ""], ["def", "Defence", " s"], ["defd", "Defended", " s"], ["ft", "Distance", " ft"]];
 // a bar with how low and how high the estimate could be as a thin line through its end
 export function barHtml(v, range, full) {
   const x = (q) => ((q / (full || 1)) * 100).toFixed(1), [lo, hi] = range || [];
   return `<span class="eb-bar"><i style="width:${v && full ? Math.max(1.5, +x(v)) : 0}%"></i>${fin(lo) && hi > lo ? `<u style="left:${x(lo)}%;width:${x(hi - lo)}%" title="could be ${lo} to ${hi}"></u>` : ""}</span>`;
 }
 export function compareHtml(meta, figs, sel) {
-  const rows = SLOTS.map((s) => [s, robotNumbers(meta, s, figs)]), has = (k) => rows.some(([, n]) => n && n[k] !== null), COLS = ALL.filter(([k]) => (k !== "att" && k !== "pass") || has(k));
+  const rows = SLOTS.map((s) => [s, robotNumbers(meta, s, figs)]), has = (k) => rows.some(([, n]) => n && n[k] !== null), COLS = ALL.filter(([k]) => (k !== "att" && k !== "pass" && k !== "defd") || has(k));
   const top = Object.fromEntries(COLS.map(([k]) => [k, Math.max(0, ...rows.map(([, n]) => (n && n[k]) || 0))]));
   // the fuel columns are drawn to the highest any estimate could be, so every range fits
   const full = Object.fromEntries(COLS.map(([k]) => [k, Math.max(top[k], ...rows.map(([, n]) => (n && n.range[k] && n.range[k][1]) || 0))]));
-  return `<div class="rb-cmp" style="--k:${COLS.length}"><div class="r ax"><span>Team</span>${COLS.map(([, name]) => `<span>${name}</span>`).join("")}</div>
+  return `<div class="rb-cmp${COLS.length > 5 ? " many" : ""}" style="--k:${COLS.length}"><div class="r ax"><span>Team</span>${COLS.map(([k, name]) => `<span${k === "ft" ? ` class="k-ft"` : ""}>${name}</span>`).join("")}</div>
     ${rows.map(([s, n]) => `<button type="button" class="r ${meta.robots[s].alliance}${s === sel ? " on" : ""}" data-slot="${s}" aria-pressed="${s === sel}"><b class="tm">${esc(teamShort(meta, s))}</b>${n
-      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${v !== null && v > 0 && v === top[k] && k !== "pass" ? " top" : ""}"><span class="sr">${name} </span>${v === null ? `<span title="not counted">–</span>` : `${k === "att" && n.few ? `<span class="sr">at least </span>` : ""}${Math.round(v)}<small>${k === "att" && n.few ? "+" : u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
+      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${k === "ft" ? " k-ft" : ""}${v !== null && v > 0 && v === top[k] && k !== "pass" ? " top" : ""}"><span class="sr">${name} </span>${v === null ? `<span title="not counted">–</span>` : `${k === "att" && n.few ? `<span class="sr">at least </span>` : ""}${Math.round(v)}<small>${k === "att" && n.few ? "+" : u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
       : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : "May not have played: numbers left out"}</span>`}</button>`).join("")}</div>`;
 }
 // what the reader of the table has to know, only about the columns that are there

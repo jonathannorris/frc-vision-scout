@@ -109,6 +109,8 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   match and the event's place among all, the teams that did it most), *Does it match the ratings?* (our fuel
   estimate against EPA or OPR for fuel, the one place where the two kinds meet), the full table of tracked numbers, folded,
   and the event's totals as text.
+- **Time defended** (23 Dec 2026): the same seconds seen from the other robot, `defd_s` per slot (last of `fields`) and `defd_s`, `defd_n` per team, `defended` per event
+  and season (robots with 10 s or more, of those counted). Made by the season build; no check against video of its own yet.
 - **Defence** (22 Dec 2026, owner's request): *close defence*, seconds of teleop within 5 ft of an opponent on their side of
   the field, both past the neutral zone; blocking in the neutral zone is not counted, nor is a robot that has stopped for 15 seconds. Worked out by
   `src/frc_vision_scout/defence.py` in the season build: `season_matches.json` `def_s` per slot (null = seen for less than 60 %
@@ -143,7 +145,8 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
     open it); *Against other robots*, its average on a line with every other team (from 3 matches) and its place, among all
     robots, at its district's events, at the provincials (or its state or district championship) or at the championship in
     Houston, counting only the matches played there; *Time in each
-    zone*, field zones per event beside the average robot; *How often it plays defence*, a square per match; every number per match, folded.
+    zone*, field zones per event beside the average robot; *How often it plays defence*, a square per match, and *How often it is defended*, the same for `defd_s` (the seconds an opponent is within
+    5 ft of it in its own zone; everything about it stays hidden while the data has no `defd_s`); every number per match, folded.
   - **Autos** (our video): the autos of one event at a time (first the newest with six or more; "All" for the season), grouped by where the
     robot started, then each auto on its own field. All paths are in the own-alliance frame (blue ones turned round), own
     wall left, outpost at the bottom. It and the maps on Scouting load the `meta.json` of the event's matches (about 40 KB each when compressed), kept for both.

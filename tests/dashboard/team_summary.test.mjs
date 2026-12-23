@@ -14,6 +14,11 @@ test("only what the numbers say: no rank for few teams or the lowest, defence in
   assert.match(text(seasonWords("1", { ...S, z_opp: 0.42 }, list({ spd_p95: { rank: 10 }, dead_s: { rank: 260 } }), null, 0.2)), /opponents' zone, 42% of its time\. It is one of the fastest robots here, with a top speed of .* ft\/s\. It stood still for 3 seconds a match, more than most\./);
   assert.equal(seasonWords("1", {}, [], null, null), "");
 });
+test("often defended: said from 4 matches in 10, and only where it was counted", () => {
+  const w = (got) => text(seasonWords("610", S, list(), null, null, got, 0.257));
+  assert.match(w({ d: 23, n: 49 }), /Opponents often defend it, in 23 of 49 matches\. The average robot is defended in 1 in 4\./);
+  for (const got of [{ d: 3, n: 10 }, { d: 3, n: 4 }, { d: 0, n: 0 }, null]) assert.doesNotMatch(w(got), /defend/);
+});
 const field = JSON.parse(fs.readFileSync(new URL("./fixtures/field_zones.json", import.meta.url)));
 const heat = (x, y, matches = 5) => { const nx = 67, ny = 33, cell_m = 0.25, frames = new Float32Array(nx * ny).fill(0.01); frames[Math.floor(y / cell_m) * nx + Math.floor(x / cell_m)] = 100; return { nx, ny, cell_m, frames, matches }; };
 test("the favourite place, for its size", () => {

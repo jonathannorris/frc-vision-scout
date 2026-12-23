@@ -82,7 +82,7 @@ def test_an_unread_clock_still_counts():
 
 def test_a_broadcast_stall_is_not_match_time():
     r = close_defence(*_match(CLOSE, cuts=[[400, 700]]), NEUTRAL)["R1"]
-    assert r == {"def_s": 30.0, "usable": 1.0}
+    assert r == {"def_s": 30.0, "defd_s": 0.0, "usable": 1.0}
 
 
 def test_gaps_up_to_two_seconds_are_bridged_longer_ones_are_not():
@@ -108,6 +108,30 @@ def test_a_defender_that_holds_its_place_is_not_stopped():
 
 def test_seen_in_an_alliance_camera_is_seen():
     assert _def(CLOSE, status={"R1": "c" * N}, pos={"R1": "v" * N})["R1"] == 40.0
+
+
+def _defd(*a, **k):
+    return {s: v["defd_s"] for s, v in close_defence(*_match(*a, **k), NEUTRAL).items()}
+
+
+def test_the_robot_in_its_own_zone_is_the_defended_one():
+    d = _defd(CLOSE)
+    assert d["B1"] == 40.0 and [d[s] for s in ("R1", "R2", "R3", "B2", "B3")] == [0] * 5
+    d = _defd(_mirror(CLOSE))
+    assert d["R1"] == 40.0 and d["B1"] == 0
+
+
+def test_two_defenders_at_once_count_once_and_one_defender_can_hold_two():
+    d = _defd({**CLOSE, "R2": (DEEP, 2 + 6 * FT)})
+    assert d["B1"] == 40.0
+    d = _defd({**CLOSE, "B2": (DEEP, 2 - 4 * FT)})
+    assert d["B1"] == d["B2"] == 40.0
+
+
+def test_a_stopped_opponent_does_not_defend_and_a_stopped_robot_can_be_defended():
+    wide = {"R1": (DEEP, 2), "B1": (DEEP, 2.6)}
+    assert _defd(wide, still=("R1",))["B1"] == 0
+    assert _defd(wide, still=("B1",))["B1"] == 40.0
 
 
 def _export(tmp_path, exported_at="t1", **k):
@@ -164,3 +188,9 @@ def test_season_files(tmp_path, monkeypatch):
     one = s["teams"]["1"]["events"]["2026x"]
     assert (one["n"], one["def_n"], one["def_s"], one["def_played"]) == (2, 1, 40.0, 1)
     assert s["events"]["2026x"]["defence"] == {"qm": [1, 11], "playoff": [0, 5], "s_match": 15.0} == s["season"]["defence"]
+    at = m["fields"].index("defd_s")                         # R1 is unseen in qm2 and withheld in f1m1, B1 is defended by it in the others
+    assert [m["matches"][k]["s"][3][at] for k in ("2026x_qm1", "2026x_qm2", "2026x_f1m1")] == [40.0, 0.0, 40.0]
+    assert m["matches"]["2026x_f1m1"]["s"][0][at] is None
+    four = s["teams"]["4"]["events"]["2026x"]
+    assert (four["defd_n"], four["defd_s"], one["defd_n"], one["defd_s"]) == (3, 26.7, 1, 0.0)
+    assert s["season"]["defended"] == {"qm": [1, 11], "playoff": [1, 5]} == s["events"]["2026x"]["defended"]

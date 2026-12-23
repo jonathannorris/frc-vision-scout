@@ -10,8 +10,9 @@ const jump = (to, html, metric) => `<a class="jump" href="#${to}" data-jump="${t
 const n0 = (v) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : String(Math.round(v)));
 
 // the season in words. s: its season numbers; list: its place among the others (teampage.js standing); typical: the share of
-// robots that play defence in a match; def: { d, n } matches with defence, of those it was counted in
-export function seasonWords(team, s, list, def, typical) {
+// robots that play defence in a match; def: { d, n } matches with defence, of those it was counted in;
+// got, usual: the same for being defended itself
+export function seasonWords(team, s, list, def, typical, got = null, usual = null) {
   const at = (k) => list.find((m) => m.k === k), above = (m) => (m && m.of >= 20 ? (m.of - m.rank) / m.of : null); // the share of teams it is better than
   const out = [], f = above(at("fuel")), T = `<b>${esc(team)}</b>`;
   if (fin(s.fuel)) {
@@ -27,6 +28,7 @@ export function seasonWords(team, s, list, def, typical) {
     out.push(!def.d ? `It ${jump("tpDefence", "played no defence")} in ${def.n} matches.`
       : r >= 0.6 ? `It plays defence most of the time, in ${m}.${avg}` : r >= 0.35 ? `It often plays defence, in ${m}.${avg}` : `It ${r >= 0.15 ? "sometimes" : "rarely"} plays defence, in ${m}.`);
   }
+  if (got && got.n >= 5 && got.d / got.n >= 0.4) out.push(`Opponents often defend it, in ${jump("tpDefended", `${got.d} of ${got.n} matches`)}.${fin(usual) ? ` The average robot is defended in ${oneIn(usual)}.` : ""}`);
   const sp = at("spd_p95"), st = at("dead_s");
   if (above(sp) >= 0.9 && above(sp) !== null) out.push(`It is one of the fastest robots here, with a ${jump("tpAgainst", `top speed of ${n0(toFt(s.spd_p95))} ft/s`)}.`);
   if (above(st) !== null && above(st) <= 0.15) out.push(`It stood still for ${jump("tpMatch", `${n0(s.dead_s)} seconds a match`, "dead_s")}, more than most.`);

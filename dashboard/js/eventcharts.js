@@ -123,6 +123,7 @@ export const METRICS = [
   { id: "att", label: "Attempts", unit: "attempts", note: "Fuel sent at the hub in a match, in or not. Matches in which it was not counted, or too little was seen, are left out." },
   { id: "pass_own", label: "Passes", unit: "passes", plain: true, note: `Fuel sent towards its own zone. ${PASS_NOTE}` },
   { id: "def_s", label: "Defence", unit: "seconds", note: "Close defence: seconds within 5 ft of an opponent on their side of the field. Blocking in the neutral zone is not counted." },
+  { id: "defd_s", label: "Defended", unit: "seconds", note: "Seconds it was defended: in its own zone with an opponent within 5 ft. Blocking in the neutral zone is not counted." },
   { id: "dist_m", label: "Distance", unit: "ft", conv: toFt, note: "Feet driven in a match." },
   { id: "dead_s", label: "Stopped", unit: "seconds", note: "Seconds standing still for no visible reason." },
 ];
@@ -169,7 +170,8 @@ export function stripsHtml(S, metric, shown) {
 // season_matches.json "def_s" (src/frc_vision_scout/defence.py): seconds of teleop within 5 ft of an opponent, both past the
 // neutral zone on that opponent's side; null when the robot was seen too little to say. Of the robots that spend over a minute there, 95 % reach 10 s; of those that stay out of there none do (22 Dec 2026)
 export const DEF_MIN = 10, DEF_EVENT = 20;
-export const defended = (g) => g.def_s !== null && g.def_s >= DEF_MIN;
+export const defended = (g) => g.def_s !== null && g.def_s >= DEF_MIN; // it played defence
+export const wasDefended = (g) => fin(g.defd_s) && g.defd_s >= DEF_MIN; // "defd_s", the same seconds seen from the other robot
 // "1 in 5"; above 3 in 10 the nearest simple fraction, "2 in 5"
 export function oneIn(share) {
   if (!(share > 0)) return "none";
