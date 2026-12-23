@@ -1224,6 +1224,15 @@ def summarise_check(c: dict) -> dict:
 
 
 # ============================================================================ the runner
+def first_stage(kind: str, args: tuple) -> str:
+    """The stage a task starts with, as long as it has not said so itself (stage_note)."""
+    if kind == "trk":
+        return args[1]
+    if kind == "post":
+        return (args[1] or ["track"])[0]
+    return {"pre": "precheck", "autocal": "calibration", "fitrule": "fit_rule", "identify_end": "identify"}.get(kind, kind)
+
+
 class Runner(MatcherFirstMixin):
     def __init__(self, matches: list[str], a):
         self.a = a
@@ -1715,9 +1724,7 @@ class Runner(MatcherFirstMixin):
             kind, m = running[f]
             note = {} if kind == "fitrule" else stage_limit.read(stage_note(m))
             args = queued[f][2] if f in queued else ()
-            stage = note.get("stage") or {"pre": "precheck", "autocal": "calibration", "fitrule": "fit_rule",
-                                          "identify_end": "identify", "trk": args[1:2] and args[1],
-                                          "post": args[1:2] and args[1][:1] and args[1][0]}.get(kind) or kind
+            stage = note.get("stage") or first_stage(kind, args)
             lim = watch.over(f, stage)
             if lim is not None:
                 over[f] = (stage, lim, note.get("done") or {})
