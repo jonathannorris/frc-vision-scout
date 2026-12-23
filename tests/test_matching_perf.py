@@ -3,6 +3,9 @@ Every kept change must give the same output as before, bit for bit: these tests 
 """
 from __future__ import annotations
 
+import contextlib
+import os
+
 import cv2
 import numpy as np
 import pandas as pd
@@ -518,6 +521,16 @@ def _candidate_links_ref(T, d, keep_all=None):
     return [(int(r.a), int(r.b), float(r.c)) for r in df.loc[sorted(keep)].itertuples()]
 
 
+@contextlib.contextmanager
+def _native(value):
+    was = os.environ.get("FRC_NATIVE")
+    os.environ["FRC_NATIVE"] = value
+    try:
+        yield
+    finally:
+        os.environ.pop("FRC_NATIVE") if was is None else os.environ.__setitem__("FRC_NATIVE", was)
+
+
 def test_candidate_links_matches_reference_bit_for_bit():
     rng = np.random.default_rng(5)
     nd, nt = 400, 260
@@ -534,7 +547,12 @@ def test_candidate_links_matches_reference_bit_for_bit():
     for keep_all in (None, set(range(0, nt, 9))):
         ref = _candidate_links_ref(T, d, keep_all)
         assert len(ref) > 100
-        assert TM.candidate_links(T, d, keep_all) == ref   # same links, same order, same cost bits
+        with _native("off"):
+            assert TM.candidate_links(T, d, keep_all) == ref   # same links, same order, same cost bits
+        with _native("blood"):                                 # its sums run in another order: the last bits of a cost may differ
+            got = TM.candidate_links(T, d, keep_all)
+        assert [x[:2] for x in got] == [x[:2] for x in ref]
+        assert np.allclose([x[2] for x in got], [x[2] for x in ref], atol=1e-12, rtol=1e-12)
     assert TM.candidate_links(T.iloc[:1], d) == _candidate_links_ref(T.iloc[:1], d) == []
 
 
