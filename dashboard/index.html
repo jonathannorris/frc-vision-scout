@@ -159,7 +159,7 @@
           <div class="field">
             <input id="teamNo" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" enterkeyhint="go" placeholder="Team number"
               role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="teamList" aria-describedby="teamMsg">
-            <svg class="glyph" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.6 12.6 17 17"/></svg>
+            <button class="seek" id="teamGo" type="button" aria-label="Open this team"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.6 12.6 17 17"/></svg></button>
             <div class="list" id="teamList" role="listbox" aria-label="Teams" hidden></div>
           </div>
           <p class="msg" id="teamMsg" role="status"></p>
@@ -227,7 +227,7 @@
         </svg>
       </figure>
       <figure>
-        <h3>Passes</h3>
+        <h3>Passes <small>many missed</small></h3>
         <svg viewBox="-20 -20 1694 847" role="img" aria-label="Where robot 610 passed from: mostly the blue zone on the right, and a few times the middle of the field, each pass with a line to where it came down, toward the middle of the field.">
           <use href="#field" x="-40" y="-40" width="1734" height="887"/>
 <!--bake:passmap-->
