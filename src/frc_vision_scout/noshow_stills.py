@@ -52,11 +52,11 @@ def pick_frames(count: dict, m_start: int, m_end: int, fps: float, n_spread: int
     def far(f, gap_s):
         return all(abs(f - g) >= gap_s * fps for g, _ in out)
 
-    start = min(m_end, m_start + int(round(START_OFFSET_S * fps)))
+    start = max(0, min(m_end, m_start + int(round(START_OFFSET_S * fps))))      # 0: a video that starts after the match did (2026onosh_qm29)
     end = max(m_start, m_end - int(round(END_OFFSET_S * fps)))
     out.append((start, "start"))
     # peaks: most detections, earliest first among ties, at least min_gap_s apart (and away from start)
-    inside = sorted((f for f in count if m_start <= f <= m_end), key=lambda f: (-c(f), f))
+    inside = sorted((f for f in count if max(0, m_start) <= f <= m_end), key=lambda f: (-c(f), f))
     peaks = 0
     for f in inside:
         if peaks >= n_peak or c(f) == 0:
@@ -67,7 +67,7 @@ def pick_frames(count: dict, m_start: int, m_end: int, fps: float, n_spread: int
     for i in range(n_spread):
         target = m_start + int(round((i + 1) * (m_end - m_start) / (n_spread + 1)))
         w = int(round(SPREAD_WINDOW_S * fps))
-        cand = sorted(range(max(m_start, target - w), min(m_end, target + w) + 1), key=lambda f: (-c(f), abs(f - target)))
+        cand = sorted(range(max(0, m_start, target - w), min(m_end, target + w) + 1), key=lambda f: (-c(f), abs(f - target)))
         f = next((f for f in cand if far(f, 1.0)), None)
         if f is not None:
             out.append((f, "spread"))
