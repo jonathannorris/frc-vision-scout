@@ -105,7 +105,7 @@ function barsHtml(evs, metric) {
   const fuel = metric === "fuel", top = C.niceMax(Math.max(1, ...list.flatMap((e) => e.games.map(val)))), h = (v) => `${Math.min(100, (v / top) * 100).toFixed(1)}%`;
   let i = 0;
   const games = list.flatMap((e) => e.games.map((g) => ({ ...g, ev: e.name })));
-  return { games, html: `${fuel ? `<p class="ec-bars tp-bkey"><span class="au">Auto</span><span>Rest of the match</span></p>` : ""}<div class="tp-box"><span class="tp-top">${num(top)}</span><div class="tp-plot${list.length > 3 ? " many" : ""}">${list.map((e) => `<div class="ev" style="--n:${e.games.length};flex-grow:${Math.max(4, e.games.length)}"><div class="pl">${e.games.map((g) => `<span class="c${g.playoff ? " po" : ""}" data-i="${i++}"><i style="height:${h(val(g))}"></i>${fuel && fin(g.auto) ? `<em style="height:${h(Math.min(g.auto, val(g)))}"></em>` : ""}${fuel && fin(g.lo) && fin(g.hi) ? `<u style="bottom:${h(g.lo)};height:calc(${h(g.hi)} - ${h(g.lo)})"></u>` : ""}</span>`).join("")}<s style="bottom:${h(mean(e.games.map(val)))}"></s></div>
+  return { games, html: `${fuel ? `<p class="ec-bars tp-bkey"><span class="au">Auto</span><span>Rest of the match</span><span class="po">In the playoffs</span></p>` : ""}<div class="tp-box"><span class="tp-top">${num(top)}</span><div class="tp-plot${list.length > 3 ? " many" : ""}">${list.map((e) => `<div class="ev" style="--n:${e.games.length};flex-grow:${Math.max(4, e.games.length)}"><div class="pl">${e.games.map((g) => `<span class="c${g.playoff ? " po" : ""}" data-i="${i++}"><i style="height:${h(val(g))}"></i>${fuel && fin(g.auto) ? `<em style="height:${h(Math.min(g.auto, val(g)))}"></em>` : ""}${fuel && fin(g.lo) && fin(g.hi) ? `<u style="bottom:${h(g.lo)};height:calc(${h(g.hi)} - ${h(g.lo)})"></u>` : ""}</span>`).join("")}<s style="bottom:${h(mean(e.games.map(val)))}"></s></div>
       <p>${esc(e.name)}<b>${num(mean(e.games.map(val)))}</b></p></div>`).join("")}</div></div><p class="ec-read" id="tpRead" aria-live="polite"></p>` };
 }
 function bindBars(root, B, k) {
@@ -135,8 +135,8 @@ function standingHtml(list) {
 function zonesHtml(season, team, evs) {
   const row = (name, s, cls = "") => { const z = { own: s.z_own, mid: (s.z_mid || 0) + (s.z_bump || 0), opp: s.z_opp || 0 }; return `<div class="r ${cls}" title="${C.ZONES.map(([id, n]) => `${n}: ${Math.round(z[id] * 100)}%`).join(", ")}"><span class="nm">${esc(name)}</span><span class="bar">${C.ZONES.map(([id]) => `<i class="z-${id}" style="flex-grow:${(z[id] * 1000).toFixed(0)}">${z[id] >= 0.1 ? `${Math.round(z[id] * 100)}%` : ""}</i>`).join("")}</span></div>`; };
   const t = season.teams[team], all = Object.values(season.teams).map((x) => x.season).filter((s) => fin(s.z_own)), avg = Object.fromEntries(["z_own", "z_mid", "z_bump", "z_opp"].map((k) => [k, mean(all.map((s) => s[k] || 0))]));
-  return `<p class="ec-bars tp-zkey">${C.ZONES.map(([id, n]) => `<span class="z-${id}">${n}</span>`).join("")}</p>
-    <div class="ec-rows ec-zones tp-zones">${evs.filter((e) => t.events[e.ek] && fin(t.events[e.ek].z_own)).map((e) => row(e.name, t.events[e.ek])).join("")}${row("Average robot", avg, "all")}</div>`;
+  return `<div class="by-opp"><p class="ec-bars tp-zkey">${C.ZONES.map(([id, n]) => `<span class="z-${id}">${n}</span>`).join("")}</p>
+    <div class="ec-rows ec-zones tp-zones">${evs.filter((e) => t.events[e.ek] && fin(t.events[e.ek].z_own)).map((e) => row(e.name, t.events[e.ek])).join("")}${row("Average robot", avg, "all")}</div></div>`;
 }
 
 // how often it plays defence: a square per match, filled when it did
@@ -193,7 +193,7 @@ function drawAutos(canvas, field, autos) {
   g.setLineDash([]);
   for (const { a, pts } of paths) {
     g.globalAlpha = one ? 1 : 0.6;
-    if (!a.r.launches_false) for (const b of a.r.bursts || []) { const p = T.px(...ownXY(field, b.x, b.y, a.r.alliance)); drawRays(g, ...p, one ? 3 : 2, one ? 8 : 5, "#f2cf2e", one ? 2 : 1.4); }
+    if (!a.r.launches_false) for (const b of a.r.bursts || []) { const p = T.px(...ownXY(field, b.x, b.y, a.r.alliance)); drawRays(g, ...p, one ? 3 : 2, one ? 8 : 5, "#ffd83a", one ? 2 : 1.4); }
     const s = pts.find((p) => p);
     if (s) { g.globalAlpha = one ? 1 : 0.8; g.fillStyle = "#63c98b"; g.beginPath(); g.arc(...T.px(s.x, s.y), one ? 4.5 : 3, 0, Math.PI * 2); g.fill(); }
   }
@@ -230,7 +230,7 @@ export class TeamView {
       <h2>Match by match</h2>
       <div class="ec-seg" id="ecMetric" role="group" aria-label="What to show">${metrics.map((m) => `<button type="button" data-m="${m.id}">${m.label}</button>`).join("")}</div>
       <div id="tpBars"></div>
-      <p class="note small"><span id="ecNote"></span> A bar is one match, a white bar a playoff match; the line and number are the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be.</span>${left ? ` Left out: ${left}.` : ""}</p>
+      <p class="note small"><span id="ecNote"></span> A bar is one match, a light bar a playoff match; the line and number are the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be.</span>${left ? ` Left out: ${left}.` : ""}</p>
       <div class="ec-grid tp-two">
         ${groups.length ? `<section><h2>Against other robots</h2>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
         <section><h2>Where it spends the match</h2>${zonesHtml(season, team, evs)}${defence ? `<h2>How often it plays defence</h2>${defence}` : ""}</section>

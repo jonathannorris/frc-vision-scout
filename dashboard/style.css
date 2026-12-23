@@ -917,7 +917,7 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 
 /* ================================================================ event page (js/pages.js EventView, js/eventcharts.js)
    yellow = this project's scouting, violet = official ranks and ratings, red and blue = the alliances */
-#view-event, #view-team { max-width: 1240px; margin: 0 auto; --scout: #f2cf2e; --rate: #a996e6; }
+#view-event, #view-team { max-width: 1240px; margin: 0 auto; --scout: #ffd83a; --bar: #6d7b91; --bar-po: #c5cedb; --rate: #a996e6; }
 #view-event h1, #teamHead h1 { font: 600 30px/1.1 var(--narrow); font-stretch: condensed; }
 #view-event h2, #view-team h2 { margin: 26px 0 8px; font: 600 21px/1.2 var(--narrow); font-stretch: condensed; }
 #view-event .ec-src + #eventBody h2:first-child, #eventBody > h2:first-child { margin-top: 14px; }
@@ -982,21 +982,23 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .ec-strips .tr { position: relative; height: 100%; min-height: 18px; background: linear-gradient(var(--grid), var(--grid)) 0 50% / 100% 1px no-repeat; }
 .ec-strips .tr i { position: absolute; font-style: normal; }
 .ec-strips .ax .tr { background: none; } .ec-strips .ax i { transform: translateX(-50%); } .ec-strips .ax i:first-child { transform: none; } .ec-strips .ax i:last-child { transform: translateX(-100%); }
-.ec-strips .bd { top: calc(50% - 6px); height: 12px; min-width: 2px; background: rgba(242, 207, 46, 0.22); }
-.ec-strips .d { top: calc(50% - 3px); width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--scout); opacity: 0.75; }
-.ec-strips .d.po { background: #fff; opacity: 0.9; }
+.ec-strips .bd { top: calc(50% - 6px); height: 12px; min-width: 2px; background: rgba(174, 185, 201, 0.2); }
+.ec-strips .d { top: calc(50% - 3px); width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--scout); box-shadow: 0 0 0 1px var(--bg); }
+.ec-strips .d.po { background: #fff; }
 .ec-strips .av { top: calc(50% - 9px); width: 2px; height: 18px; margin-left: -1px; background: var(--scout); }
 .ec-key { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 10px; }
 .ec-key button { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 8px; border: 0; border-radius: 6px; background: none; color: var(--text-2); font-size: 13px; cursor: pointer; }
 .ec-key button::before { content: ""; width: 11px; height: 11px; background: var(--z); }
 .ec-key button.on { background: var(--surface-2); color: var(--text); font-weight: 600; }
-.z-own { --z: #f2cf2e; } .z-mid { --z: #59606b; } .z-opp { --z: #e07b39; }
+/* the zone the teams are ordered by is the yellow one; on the team page, the opponents' */
+.z-own { --z: #aeb9c9; } .z-mid { --z: #4b5463; } .z-opp { --z: #7e8ca3; }
+.by-own .z-own, .by-mid .z-mid, .by-opp .z-opp { --z: var(--scout); }
 .ec-zones .bar { display: flex; gap: 1px; height: 14px; } .ec-zones .bar i { flex-basis: 0; background: var(--z); }
 .ec-more { margin: 8px 0 0; padding: 7px 14px; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--text); font-size: 13px; cursor: pointer; }
 .ec-more:hover { background: var(--surface); }
 .ec-trends { display: grid; gap: 6px 32px; } .ec-trends h3 { margin: 4px 0; font-size: 13.5px; font-weight: 600; color: var(--text-2); }
 .ec-trends .r { grid-template-columns: 11rem minmax(0, 1fr) 5.4rem; min-height: 32px; } .ec-trends .v { color: var(--text-2); } .ec-trends .v b { color: var(--text); }
-.ec-trends .sp { display: flex; align-items: flex-end; gap: 2px; height: 24px; } .ec-trends .sp i { flex: 1 1 0; max-width: 26px; background: var(--scout); opacity: 0.85; }
+.ec-trends .sp { display: flex; align-items: flex-end; gap: 2px; height: 24px; } .ec-trends .sp i { flex: 1 1 0; max-width: 26px; background: var(--bar); }
 .ec-agree { display: block; width: 100%; max-width: 430px; height: auto; font-size: 11.5px; }
 .ec-agree text { fill: var(--text); } .ec-agree .tk { fill: var(--text-2); } .ec-agree .sc { fill: var(--scout); } .ec-agree .rt { fill: var(--rate); }
 .ec-agree .gr { stroke: var(--grid); fill: none; } .ec-agree .eq { stroke: var(--text-3); stroke-dasharray: 4 4; } .ec-agree circle { fill: var(--scout); stroke: var(--bg); }
@@ -1034,13 +1036,13 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 #teamHead { max-width: 1240px; margin: 0 auto; }
 #teamHead .t-nick { font: inherit; color: var(--text-2); }
 .tp-box { position: relative; padding-top: 16px; }
-.tp-bkey { margin: 0 0 4px; } .tp-bkey span::before { background: #c9ab28; } .tp-bkey .au::before { background: #e8772e; }
-.tp-plot .c em { position: absolute; inset: auto 0 0; background: #e8772e; }
+.tp-bkey { margin: 0 0 4px; } .tp-bkey span::before { background: var(--bar); } .tp-bkey .au::before { background: var(--scout); } .tp-bkey .po::before { background: var(--bar-po); }
+.tp-plot .c em { position: absolute; inset: auto 0 0; background: var(--scout); }
 .tp-plot { display: flex; gap: 14px; cursor: crosshair; touch-action: pan-y; }
 .tp-plot .ev { flex: 1 1 0; min-width: 0; }
 .tp-plot .pl { position: relative; display: flex; gap: 2px; height: 170px; border-bottom: 1px solid var(--text-3); background: linear-gradient(var(--grid), var(--grid)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--grid), var(--grid)) 0 50% / 100% 1px no-repeat; }
-.tp-plot .c { position: relative; flex: 1 1 0; max-width: 26px; } .tp-plot .c i { position: absolute; inset: auto 0 0; min-height: 1px; background: var(--scout); opacity: 0.8; }
-.tp-plot .po i { background: #fff; opacity: 0.88; } .tp-plot .c.on i { opacity: 1; box-shadow: 0 0 0 2px var(--focus); }
+.tp-plot .c { position: relative; flex: 1 1 0; max-width: 26px; } .tp-plot .c i { position: absolute; inset: auto 0 0; min-height: 1px; background: var(--bar); }
+.tp-plot .po i { background: var(--bar-po); } .tp-plot .c.on i { box-shadow: 0 0 0 2px var(--focus); }
 .tp-plot u { position: absolute; left: calc(50% - 0.5px); width: 1px; background: #121316; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.45); }
 .tp-plot s { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px dashed var(--text); opacity: 0.7; pointer-events: none; }
 .tp-plot p { display: flex; justify-content: space-between; gap: 6px; margin: 5px 0 0; font-size: 12.5px; line-height: 1.25; color: var(--text-2); } .tp-plot p b { color: var(--text); }
@@ -1053,7 +1055,7 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .tp-zkey { flex-wrap: wrap; gap: 4px 18px; } .tp-zkey span::before { background: var(--z); }
 .tp-zones .r { grid-template-columns: 9.5rem minmax(0, 1fr); min-height: 34px; } .tp-zones .nm { font-size: 13.5px; line-height: 1.2; } .tp-zones .bar { height: 22px; }
 .tp-zones .bar i { display: grid; place-items: center; overflow: hidden; font-style: normal; font-size: 12px; font-weight: 600; color: #121316; } .tp-zones .bar .z-mid { color: #fff; }
-.tp-zones .all { margin-top: 6px; } .tp-zones .all .nm { color: var(--text-2); } .tp-zones .all .bar { opacity: 0.6; }
+.tp-zones .all { margin-top: 6px; } .tp-zones .all .nm { color: var(--text-2); } .tp-zones .all .bar { opacity: 0.7; } .tp-zones .all .z-opp { --z: #7e8ca3; }
 #view-team .t-event { margin-top: 26px; } #view-team .t-event h2 { margin: 0 0 2px; } .t-facts { line-height: 1.5; } #view-team .t-facts { font-size: 14px; } .tp-dots { margin-top: 14px; }
 .fld { position: relative; overflow: hidden; aspect-ratio: 11.1 / 8.27; background: #202329; } .fld canvas { position: absolute; left: 0; top: 0; width: 150.8%; height: 100%; }
 #tpEv { position: relative; margin-top: 12px; }

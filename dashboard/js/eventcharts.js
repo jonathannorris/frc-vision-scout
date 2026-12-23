@@ -203,8 +203,8 @@ export function zones(season, ek, by) {
   return list.sort((a, b) => b[by] - a[by] || a.team - b.team);
 }
 export function zonesHtml(list, by, shown) {
-  return `<div class="ec-key" role="group" aria-label="Order the teams by">${ZONES.map(([id, name]) => `<button type="button" data-zone="${id}" class="z-${id}${id === by ? " on" : ""}" aria-pressed="${id === by}">${name}</button>`).join("")}</div>
-    <div class="ec-rows ec-zones">${list.slice(0, shown).map((t) => `<a class="r" href="${teamHref(t.team)}" title="${esc(t.team)}: ${ZONES.map(([id, n]) => `${n.toLowerCase()} ${Math.round(t[id] * 100)}%`).join(", ")}">${who(t.team)}<span class="bar">${ZONES.map(([id]) => `<i class="z-${id}" style="flex-grow:${(t[id] * 1000).toFixed(0)}"></i>`).join("")}</span><span class="v">${Math.round(t[by] * 100)}%</span></a>`).join("")}</div>${more(list.length, shown, "zones")}`;
+  return `<div class="by-${by}"><div class="ec-key" role="group" aria-label="Order the teams by">${ZONES.map(([id, name]) => `<button type="button" data-zone="${id}" class="z-${id}${id === by ? " on" : ""}" aria-pressed="${id === by}">${name}</button>`).join("")}</div>
+    <div class="ec-rows ec-zones">${list.slice(0, shown).map((t) => `<a class="r" href="${teamHref(t.team)}" title="${esc(t.team)}: ${ZONES.map(([id, n]) => `${n.toLowerCase()} ${Math.round(t[id] * 100)}%`).join(", ")}">${who(t.team)}<span class="bar">${ZONES.map(([id]) => `<i class="z-${id}" style="flex-grow:${(t[id] * 1000).toFixed(0)}"></i>`).join("")}</span><span class="v">${Math.round(t[by] * 100)}%</span></a>`).join("")}</div></div>${more(list.length, shown, "zones")}`;
 }
 
 // ------------------------------------------------------------------ scouting: who scored more, or less, as the event went on

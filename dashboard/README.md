@@ -87,7 +87,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   Yellow dots at a qualification score (also on team pages) are bonus ranking points: the total less 3 for a win or 1 for a
   tie. The event file does not say which bonuses they were; the match page does.
 - **Event: one source of numbers per tab** (22 Dec 2026, owner's request to tell scouting data from rankings and ratings):
-  Matches = official results; Scouting = this project's video tracking (yellow); Rankings = official ranks and ratings
+  Matches = official results; Scouting = this project's video tracking (yellow marks what to look at, grey-blue is the rest: `--scout`, `--bar`, `--bar-po` in style.css); Rankings = official ranks and ratings
   worked out from official scores (violet). The pictures are in `js/eventcharts.js`, tested in
   `tests/dashboard/event_charts.test.mjs`. No request beyond `season.json` and `season_matches.json`.
 - **Event > Scouting**: *Each robot, match by match* (a dot per match, the average, a band over the middle half; fuel, auto

@@ -21,3 +21,17 @@ The front is steady but not always the right side. Knowing the angle does not im
 | `calm95.py` | waits while the computer is busy |
 
 The folder `E` holds `packs/`, `corners/`, `preds/`, `nets/` and `viewcams.json` of a run. Weights, tables and pictures stay in the experiment's work folder, not in the repository.
+
+## Part 3: real robots in the training, and reading the front
+
+| File | What |
+|---|---|
+| `hl95.py` | looks of a match with, for each, the angle from all OTHER looks at that robot; shared by the files below |
+| `labels95.py` | training labels from those angles (real) and from the truth (simulated), pictures kept as JPEG |
+| `relabel95.py` | labels of an event again, with networks that never saw it |
+| `train_real95.py` | the training itself, self-contained for a rented card |
+| `sheets95.py` | sheets for reading the intake side: one team a row, sides numbered by lot |
+| `blind95.py` | blind sample of marked moments, drawn by lot |
+| `reading_brief95.md` | what a reader looks for |
+
+The scripts expect the folders of the experiment's work directory. Results: [docs/headings.md](../../docs/headings.md).
