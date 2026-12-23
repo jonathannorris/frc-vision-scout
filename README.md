@@ -182,8 +182,8 @@ Honest limits:
   is off by 5.9 balls per robot instead of 15.0. It needs the alliance views of the Ontario broadcasts.
 - **Heading** is not measured on the site: the 3D replay turns robots the way they drive and shoot. An
   optional step, off by default, reads the angle of the chassis from single pictures (two cameras agree within 15 degrees 94%
-  of the time on 12 real matches kept out of its training). Which side is the front is not settled for any team yet
-  ([docs/headings.md](docs/headings.md)).
+  of the time on 12 real matches kept out of its training). Which side is the front is marked as sure for 54
+  teams only, about 8% of robot time ([docs/headings.md](docs/headings.md)).
 - **Coverage**: some official matches are missing. The largest group in Ontario is Durham's, where many videos give almost no
   bumper reads or have no score bar; Houston's are held mostly for camera fits that could not be trusted. Passes and dead
   time cover 727 Ontario matches only.
