@@ -95,19 +95,19 @@ def test_along_a_flight(monkeypatch, kind):
     rows += [(k, 0, *g.uniform((0, 0), (950, 360)), g.uniform(3, 9)) for k in g.integers(0, n, 600)]
     masks = np.packbits(g.random((n, 180 * 960)) < 0.6, axis=1)
     pane = V.Pane(hidden=((100, 100, 160, 140),))
-    new = lambda: V.Picture(0, cam, np.array(sorted(rows)), masks, 0, pane, (180, 960))
-
     def run():
-        p = new()
+        p = V.Picture(0, cam, np.array(sorted(rows)), masks, 0, pane, (180, 960))
+        if hasattr(p, "learn_blind"):                          # places where balls are never found
+            p.blind = np.random.default_rng(3).random((3, 24, 61)) < 0.5
         at, j = p.on_path(A, W, 2.0)
         uv, move, q, lump = p.places(A, W, 2.0, at, j)
-        r = dict(t=at, j=j, uv=uv, move=move, q=q, seen=(j >= 0) | lump, det=j[j >= 0])
+        r = dict(t=at, j=j, uv=uv, move=move, q=q, seen=(j >= 0) | lump, open=np.ones(len(j), bool), det=j[j >= 0])
         p.explain(r)
         c = V.Counter([p], None)
         c.rows = [dict(pic=p, flight=r)]
         return at, j, uv, move, q, lump, p.yellow.taken, p.share(at, uv, q, True), p.share(at, uv, q, False), np.array(list(c._areas(p).values()))
     want, got = both(monkeypatch, run)
-    assert (want[1] >= 0).sum() >= 8 and want[6].any() and len(want[9]) == 1
+    assert (want[1] >= 0).sum() >= 8 and (not hasattr(V, "BLIND") or (want[1] == V.BLIND).any()) and want[6].any() and len(want[9]) == 1
     for a, b in zip(want, got):
         assert np.allclose(a, b, rtol=1e-9, atol=1e-9, equal_nan=True)
 
