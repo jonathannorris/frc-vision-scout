@@ -7,7 +7,8 @@ iter_frames / read_frame, so they all agree; for k = 1 (30 fps files) analysis a
 Frames are CANONICAL frames: for a match whose match.json names another broadcast layout ("broadcast", see layout.py:
 a full-frame camera, a large or top score bar) both functions return layout.normalise(frame), the frame redrawn in the
 standard layout (field window in rows 0-539, score-bar elements where the small bar draws them). Without that key
-they return the decoded frame unchanged.
+they return the decoded frame unchanged. Where a camera's picture is woven from two instants (interlaced: the Curie
+Division of 2026), the stripes are undone first (interlace.py); every other video's frames stay as they are.
 """
 from __future__ import annotations
 
@@ -121,11 +122,14 @@ def iter_frames_selected(
 def _iter_raw(
     match_id: str, step: int, start: int, stop: int | None, want: frozenset[int] | None = None,
 ) -> Iterator[tuple[int, np.ndarray]]:
-    """The decode loop of iter_frames: (analysis frame index, decoded frame as in the file)."""
+    """The decode loop of iter_frames: (analysis frame index, decoded frame as in the file; an interlaced picture in it undone, interlace.py)."""
+    from . import interlace
+
     k = video_frame_step(match_id)
     first = first_frame(start)
     if stop is not None and stop <= first:
         return
+    woven = interlace.parts(match_id)
     cap = open_video(video_path(match_id))
     if first:
         cap.set(cv2.CAP_PROP_POS_FRAMES, first * k)
@@ -141,7 +145,7 @@ def _iter_raw(
             ok, frame = cap.retrieve()
             if not ok:
                 break
-            yield idx, frame
+            yield idx, interlace.undo(frame, woven)
         sub += 1
         if sub == k:
             sub = 0
@@ -158,5 +162,8 @@ def read_frame(match_id: str, frame_index: int) -> np.ndarray:
     cap.release()
     if not ok:
         raise IndexError(f"frame {frame_index} not readable")
+    from . import interlace
+
+    frame = interlace.undo(frame, interlace.parts(match_id))
     spec = match_spec(match_id)
     return frame if spec.standard else normalise(frame, spec)
