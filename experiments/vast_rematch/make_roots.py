@@ -25,6 +25,7 @@ ENV = {"PATH": f"{VENV}/bin:/usr/local/bin:/usr/bin:/bin", "VIRTUAL_ENV": f"{VEN
        "FRC_IDENTITY_ADAPTER": f"{KIT}/models/ft_legible_r8_ckpt_step003200.pt", "FRC_IDENTITY_ENDVIEW": 1,
        "FRC_IDENTITY_MARGIN": 10, "FRC_HEADINGS": 1,      # weights and fronts: the code's own names, in the lane's models folder
        "FRC_GPU_SHARED": 1,       # several lanes on one card (gpu_share.py)
+       "FRC_STAGE_LIMIT": 4,      # a stage that hangs is stopped at four times its usual time, at least ten minutes (stage_limit.py)
        "FRC_KEEP_SIGHTINGS": 1}   # ball sightings stay with the results (shots_detect.KEPT_FILE)
 # nobody else uses the machine: no games, no kernel log in a container, a load average that is the whole host's, no rests
 QUEUE = {"python": f"{VENV}/bin/python", "game_pattern": "[n]o-games-on-this-machine", "kernel_log": False, "min_free_gb": 3.0,

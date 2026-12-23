@@ -605,7 +605,7 @@ def main():
     if args.event:
         import event_look
         rec['event'] = event_look.apply(job,truth,args.event,args.settings,dst/'tags',args.venue_cache,args.dashboard,
-                                        arena=args.venue_detail=='arena')
+                                        arena=args.venue_detail=='arena', stands=(extra or {}).get('stands'))
         if args.venue_detail:
             import arena_detail
             layers = load_json(args.settings)[args.event]['detail']

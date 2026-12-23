@@ -244,3 +244,13 @@ def test_batch_runs_it_only_when_asked_and_survives_its_failure(monkeypatch):
     assert batch.view_launches_extra("2026onxyz_qm1") is False and calls == []
     monkeypatch.setenv(VL.ENV, "1")
     assert batch.view_launches_extra("2026onxyz_qm1") is True and calls == ["2026onxyz_qm1"]
+
+
+def test_forked_work_goes_on_after_the_parent_used_opencvs_threads():
+    from frc_vision_scout import parallel
+
+    im = np.random.default_rng(0).integers(0, 255, (1080, 1920, 3), np.uint8)
+    n = cv2.getNumThreads()
+    cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2HSV), (9, 9), 2)      # wakes the pool a forked child would wait for
+    got = parallel.fork_map(lambda k: cv2.cvtColor(im, cv2.COLOR_BGR2HSV)[:, :, k].sum(), [0, 1], 2)
+    assert got == [cv2.cvtColor(im, cv2.COLOR_BGR2HSV)[:, :, k].sum() for k in (0, 1)] and cv2.getNumThreads() == n

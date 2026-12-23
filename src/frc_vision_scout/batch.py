@@ -71,7 +71,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config as cfg
-from . import gpu_share
+from . import gpu_share, stage_limit
 from .batch_matcher import IDENTIFY_OVER, MatcherFirstMixin, task_match, task_track_pass
 from .config import OUT_DIR, WORK_DIR
 
@@ -85,6 +85,7 @@ MATCHER_STAGES = ("track_noreads", "match", "match_decide", "track_matched")
 STAGES_MF = STAGES[:4] + MATCHER_STAGES + ("identify",) + STAGES[4:]
 PRE_STAGES = ("precheck", "overlay", "calibration")
 POST_STAGES = ("track", "shots", "fuel", "figures", "export", "trim")
+WATCH_S = 10.0   # with FRC_STAGE_LIMIT: seconds between two looks at the stages' times
 GPU_KINDS = ("detect", "identify", "identify_end", "match")   # tasks of the long-lived GPU process(es)
 # speed switches (experiments 29 and 37; off by default = the batch as before, outputs identical either way):
 #   FRC_BATCH_GPU_PROCS=N     N GPU processes sharing the card (default 1); each loads its own detector and reader
@@ -386,14 +387,19 @@ def match_log(m: str, what: str):
     path = match_batch_dir(m) / "log.txt"
     with open(path, "a", buffering=1) as fh:
         fh.write(f"\n===== {now()} {what} (pid {os.getpid()})\n")
-        with contextlib.redirect_stdout(fh), contextlib.redirect_stderr(fh):
+        with contextlib.redirect_stdout(fh), contextlib.redirect_stderr(fh), stage_limit.noting(stage_note(m)):
             yield fh
+
+
+def stage_note(m: str) -> Path:
+    return match_batch_dir(m) / "stage_now.json"      # only with FRC_STAGE_LIMIT
 
 
 def run_stage_fn(name: str, fn, results: dict) -> bool:
     """Run one stage function; record ok / failed (with traceback tail) in results[name]. True if ok."""
     t0 = time.time()
     print(f"--- {name} {now()}", flush=True)
+    stage_limit.started(name, results)
     try:
         r = fn()
         results[name] = stage_rec("ok", t0, **({"result": r} if r is not None else {}))
@@ -952,10 +958,15 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
 
         def fuel():
             from . import fuel as F
+            from . import fuel_views as FV
 
             cli.check_inputs("fuel", m)
-            F.run(m)
-            view_launches_extra(m)
+            if FV.enabled():   # FRC_FUEL_FROM_VIEWS=1: the split rests on the launches the alliance views show
+                FV.count_launches(m)
+                F.run(m)
+            else:
+                F.run(m)
+                view_launches_extra(m)
             return fuel_stats(m)
 
         def figures():
@@ -1695,6 +1706,49 @@ class Runner(MatcherFirstMixin):
             return True
         return False
 
+    def end_overdue(self, pool, gpu: bool, running: dict, queued: dict, watch) -> bool:
+        """FRC_STAGE_LIMIT: tasks whose stage is over its time limit are ended and recorded as failed there. Ending a worker ends its
+        whole pool, so the pool's other CPU tasks go back into the queue. True = the pool is gone."""
+        mine = [f for f, (k, _) in running.items() if (k in GPU_KINDS) == gpu and not f.done()]
+        over = {}
+        for f in mine:
+            kind, m = running[f]
+            note = {} if kind == "fitrule" else stage_limit.read(stage_note(m))
+            args = queued[f][2] if f in queued else ()
+            stage = note.get("stage") or {"pre": "precheck", "autocal": "calibration", "fitrule": "fit_rule",
+                                          "identify_end": "identify", "trk": args[1:2] and args[1],
+                                          "post": args[1:2] and args[1][:1] and args[1][0]}.get(kind) or kind
+            lim = watch.over(f, stage)
+            if lim is not None:
+                over[f] = (stage, lim, note.get("done") or {})
+        if not over:
+            return False
+        stage_limit.end_pool(pool)
+        watch.forget(mine)
+        lost = [(f, *running.pop(f)) for f in mine]
+        for f, kind, m in lost:
+            if f in over:
+                continue
+            if gpu:       # only with FRC_BATCH_GPU_PROCS; not again here: a cut-off reader leaves tracks it would take for its own
+                self.finish(kind, m, {"stages": {("identify" if kind == "identify_end" else kind): dict(
+                    stage_rec("failed", time.time()), error="stopped together with a stage over its time limit; re-run the batch")}})
+                continue
+            self.log(f"{m}: {kind} starts again (it shared the workers with a stage that was stopped)")
+            self.push(*queued[f])
+        for f, kind, m in lost:
+            if f not in over:
+                continue
+            stage, lim, before = over[f]
+            why = f"stopped: over its time limit of {lim:.0f} s"
+            self.log(f"{m}: {stage} {why}")
+            if kind == "fitrule":
+                self.finish(kind, m, {"error": f"the fit rule was {why}"})
+                continue
+            rec = dict(stage_rec("failed", time.time() - lim), error=why)
+            # what the task had finished before counts, except the first look at the video: its notes are lost with the worker
+            self.finish(kind, m, {"stages": {**({} if kind == "pre" else before), stage: rec}})
+        return True
+
     def run(self) -> int:
         import multiprocessing as mp
         import signal
@@ -1748,6 +1802,8 @@ class Runner(MatcherFirstMixin):
         cpu, det = new_cpu(), None
         self.det_q = []
         running: dict = {}          # future -> (kind, match)
+        queued: dict = {}           # future -> its cpu_q entry, to run it again
+        watch = stage_limit.Watch() if stage_limit.factor() else None
         det_deaths = 0
         t_start = time.time()
         for m in self.matches:
@@ -1761,8 +1817,10 @@ class Runner(MatcherFirstMixin):
                     self.mf_decide_ready()
                 n_cpu = sum(1 for k, _ in running.values() if k not in GPU_KINDS)
                 while self.cpu_q and n_cpu < self.a.workers:
-                    _, _, kind, args = self.cpu_q.pop(0)
+                    prio, _, kind, args = self.cpu_q.pop(0)
                     m = args[0]
+                    if watch and kind != "fitrule":
+                        stage_note(m).unlink(missing_ok=True)
                     if kind == "fitrule":
                         self.rule_waiting[m] = list(args[1])
                     fn = {"pre": task_pre, "autocal": task_autocal, "post": task_post, "pretrack": task_pretrack,
@@ -1774,7 +1832,8 @@ class Runner(MatcherFirstMixin):
                         self.st[m]["stages"][s_] = {"status": "running", "at": now()}
                     if kind != "fitrule":
                         save_status(self.st[m])
-                    running[cpu.submit(fn, *args)] = (kind, m)
+                    fut = cpu.submit(fn, *args)
+                    running[fut], queued[fut] = (kind, m), (prio, kind, args)
                     self.log(f"{m}: {kind} started {marks + (['calibration measurement'] if kind == 'pre' and args[2] else [])}")
                     n_cpu += 1
                 while self.det_q and sum(1 for k, _ in running.values() if k in GPU_KINDS) < gpu_procs:
@@ -1783,6 +1842,8 @@ class Runner(MatcherFirstMixin):
                     if gk != "identify_end":
                         self.st[m]["stages"][gk] = {"status": "running", "at": now()}
                     save_status(self.st[m])
+                    if watch:
+                        stage_note(m).unlink(missing_ok=True)
                     fut = (det.submit(task_detect, m, self.a.detect_stop) if gk == "detect" else
                            det.submit(task_identify_end, m) if gk == "identify_end" else
                            det.submit(task_match, m) if gk == "match" else
@@ -1798,7 +1859,7 @@ class Runner(MatcherFirstMixin):
                         self.mf_unstick()
                         continue
                     break
-                done, _ = wait(list(running), timeout=60, return_when=FIRST_COMPLETED)
+                done, _ = wait(list(running), timeout=WATCH_S if watch else 60, return_when=FIRST_COMPLETED)
                 for f in done:
                     if f not in running:
                         continue
@@ -1845,6 +1906,12 @@ class Runner(MatcherFirstMixin):
                     except Exception as e:  # noqa: BLE001
                         result = {"stages": {{"identify_end": "identify"}.get(kind, kind): failure_rec(time.time(), e)}}
                     self.finish(kind, m, result)
+                if watch:
+                    watch.tick()
+                    for gpu in (False, True):
+                        if self.end_overdue(det if gpu else cpu, gpu, running, queued, watch):
+                            cpu, det = (cpu, None) if gpu else (new_cpu(), det)
+                    queued = {f: q for f, q in queued.items() if f in running}
         except (KeyboardInterrupt, Exception) as e:  # noqa: BLE001 - a runner bug must not leave stages "running"
             if isinstance(e, KeyboardInterrupt):
                 self.log("interrupted: stopping; stages in progress are recorded as interrupted (re-run to resume)")

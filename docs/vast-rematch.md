@@ -55,6 +55,9 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
   counts as done. Tried: a run killed in the middle of the reader on one machine was finished on another; the match came out the same as without the break.
 - **The card runs full** ("the card is full" in a match's log): normal with several lanes. `FRC_GPU_SHARED=1`, set by `make_roots.py`, makes a step give its memory back and wait
   for room. Without it, four lanes on 16 GB failed within minutes. A lane that still loses a match to a full card is run again by itself, twice at most.
+- **A stage hangs** (no error, it only never ends): `FRC_STAGE_LIMIT=4`, set by `make_roots.py`, stops a stage at four times its usual time,
+  at least ten minutes (GPU stages eight minutes more, the longest wait for room on the card). It is recorded as failed ("over its time limit"),
+  the lane goes on, and the match is tried once more before it is left out. Limits: `src/frc_vision_scout/stage_limit.py`.
 - **A match is left out:** `run_lanes.py` writes the reason into `run.log` and `DONE`; the rules are the queue's own.
 
 ## What is kept, so that the video is not needed again
@@ -62,8 +65,12 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
 `bring` takes everything a match leaves but the pictures: detections of the field view and the alliance views, camera fits, the reader's scores for every crop (`identity/*.npz`), the
 matcher's answers and embeddings (`matcher/`), headings looks, the tracker's colour features, tracks, launches, fuel. With `FRC_KEEP_SIGHTINGS=1`, set by `make_roots.py`, also the
 field camera's ball sightings (`shots/ball_sightings.npz`) and, when the shot counter ran, those of the alliance views (`shots/view_ball_sightings.npz`: the balls and the masks, all the
-counter ever takes from the video). About **8 MB a match** compressed without the sightings, 18 GB for 2,300 matches (measured on eleven matches). The alliance views' file is 9 to 12 MB
-(measured on experiment 94's files), so plan **20 MB a match, 46 GB**.
+counter ever takes from the video). In the split layout the field picture's own yellow is kept beside them (`shots/field_ball_sightings.npz`, with the place of the title banner),
+from the same pass over the video: passes are counted from it (experiment 94, part 4), so they can be added later without the video. It costs about **30 s of processor time a match** (14 to
+18 s of waiting with two processes, two matches on a crowded PC); cutting the yellow into balls, 2.5 to 3 minutes of processor time, waits until the passes are counted.
+
+About **8 MB a match** compressed without the sightings, 18 GB for 2,300 matches (measured on eleven matches). The alliance views' file is 6 to 12 MB, the field picture's 9 to 13 MB
+(two matches), so plan **32 MB a match, 74 GB** if every match had the split layout.
 
 - **Tracker, shots, fuel and export then run without the video:** `batch run --identity --from track` in a folder with the kept files. The frame rate comes from `status.json`. Tried for the
   tracker; shots and export are to be compared with the video run at the next rental.
@@ -123,7 +130,7 @@ Measured on 22 December 2026, detection to export with alliance views and headin
 - One match alone takes 187 s, as long as on the PC, with the card 40 % busy. The bumper reader is what fills the card, so the price per unit of GPU speed decides and the processor hardly matters.
   Best value now: RTX 5070 Ti or 4070 Ti Super ($0.19 to 0.27); a 4080 Super or 5080 below $0.30 should be as good (not measured).
 - Upload: 97 MB a match, 223 GB in all. Measured 180 Mbit/s with 4 streams, 190 to 500 with 8, to one machine. Several machines share the line at home (820 Mbit/s at best): one to three hours, while the first events run.
-  Results back: 18 to 46 GB. Traffic costs $3 to $20 per TB depending on the host: take one below $10.
+  Results back: 18 to 74 GB. Traffic costs $3 to $20 per TB depending on the host: take one below $10.
 - **An event is one lane, and a lane alone needs 3 to 6.5 minutes a match.** A Houston division of 139 matches takes about 13 to 15 hours beside three other lanes. So five machines need about 13 to 15 hours, and eight
   about 9 to 10 (reckoned, not tried). A division could only be split if its second half took its photos from an earlier run.
 - These are today's stages. The new parts (all views in the tracker, side views, the new shot counter) will add time; the all-together test measures how much.

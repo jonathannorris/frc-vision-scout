@@ -80,7 +80,8 @@ def main() -> int:
 
     stop = threading.Event()
     threading.Thread(target=sample, args=(a.lanes / "usage.csv", stop), daemon=True).start()
-    env = {**os.environ, "PYTHONPATH": f"{BASE}/kit/code/src", "PYTHONDONTWRITEBYTECODE": "1"}
+    # the queue's own program comes from the lane's version of the code, like the steps it starts
+    env = lambda r: {**os.environ, "PYTHONPATH": json.loads((r / "queue.json").read_text())["env"]["PYTHONPATH"], "PYTHONDONTWRITEBYTECODE": "1"}      # noqa: E731
     py = f"{BASE}/venv/bin/python"
     say(f"{len(todo)} lanes, {sum(size.values())} matches, {a.parallel} at once")
     t0 = time.time()
@@ -90,7 +91,7 @@ def main() -> int:
             shutil.rmtree(r / "gpu-lock", ignore_errors=True)      # the lane's own; left over when its machine was lost (only this lane uses it)
             out = open(r / "daemon.out", "a")
             running[subprocess.Popen([py, "-m", "frc_vision_scout.season_queue", "--root", str(r), "run"], stdout=out,
-                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env)] = r
+                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env(r))] = r
             say(f"{r.name}: started")
         time.sleep(1)
         for p in [p for p in running if p.poll() is not None]:

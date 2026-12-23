@@ -132,7 +132,7 @@ def hub_liners(job, spec):
     job['static'].extend(dict(o,role='field') for o in bag.objects('liner'))
 
 
-def apply(job, truth, event, file, tags, cache=None, dashboard=None, *, arena=False):
+def apply(job, truth, event, file, tags, cache=None, dashboard=None, *, arena=False, stands=None):
     import synth_camera as SC
 
     spec = json.loads(file.read_bytes())[event]
@@ -145,6 +145,8 @@ def apply(job, truth, event, file, tags, cache=None, dashboard=None, *, arena=Fa
         raise ValueError(f'{event} is not the event for {job["match"]}')
     if arena:
         spec['seating'].update(spec['detail']['arena']['seating'])
+    if stands:
+        spec['seating']['across'] = stands               # refine_2026.json: this event's cameras look at the other side
     runtime = dict(spec['cameras'], event=event, clear_ids=spec.get('clear_ids',True))
     for k in ('acrylic','finish','tag_gain'):
         if k in spec:

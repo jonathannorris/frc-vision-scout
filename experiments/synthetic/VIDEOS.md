@@ -1,5 +1,7 @@
 # Videos on R2 (running list)
 
+**The NAS copies in `FRC Match Tracker Data/overlay_*` were deleted on 22 December 2026; the public address is the only copy.** Never remove those files from the bucket.
+
 Every finished simulated video, and since 15 December every finished overlay video, is uploaded to the public share
 bucket `frc-share-clips` and listed here, newest first. The owner asked for this on 14 December 2026: "upload all videos to R2 and keep a running list of them".
 
@@ -24,6 +26,26 @@ bucket too. The same list, with links, is on the explainer page, and the overlay
 Overlay videos are 1080p only from 15 December (the owner: "just do 1080p from now on, you can remove the 720p
 ones"). The 720p copies had been made to fit the 30 MB limit on files sent to a phone; they were taken off the bucket
 and the lists that day, and their names stay retired.
+
+## The twelve matches in the new look (22 December)
+
+One match for every Ontario district event, two of the Ontario provincials and two of Houston, drawn again with modelled people, the third realism
+pass and robots steadied in all three cameras. Whole broadcast frame, whole match, exact truth. Qualification 75 in the same look is render 8 below.
+
+| Date | Event | Match | Size | File | MB |
+|---|---|---|---|---|---|
+| 22 Dec | McMaster | Qualification 47 | 1920 x 1080 | [sim_2026onham_qm47_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_dec22_broadcast_1080p.mp4) | 53.5 |
+| 22 Dec | North Bay | Qualification 2 | 1920 x 1080 | [sim_2026onnob_qm2_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onnob_qm2_dec22_broadcast_1080p.mp4) | 42.1 |
+| 22 Dec | Humber | Qualification 48 | 1920 x 1080 | [sim_2026ontor_qm48_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026ontor_qm48_dec22_broadcast_1080p.mp4) | 51.6 |
+| 22 Dec | Durham | Qualification 55 | 1920 x 1080 | [sim_2026onosh_qm55_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onosh_qm55_dec22_broadcast_1080p.mp4) | 40.6 |
+| 22 Dec | Waterloo | Qualification 10 | 1920 x 1080 | [sim_2026onwat_qm10_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_dec22_broadcast_1080p.mp4) | 48.5 |
+| 22 Dec | Windsor | Qualification 61 | 1920 x 1080 | [sim_2026onwin_qm61_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwin_qm61_dec22_broadcast_1080p.mp4) | 44.4 |
+| 22 Dec | Georgian | Qualification 46 | 1920 x 1080 | [sim_2026onbar_qm46_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onbar_qm46_dec22_broadcast_1080p.mp4) | 40.4 |
+| 22 Dec | Niagara | Qualification 7 | 1920 x 1080 | [sim_2026onwel_qm7_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwel_qm7_dec22_broadcast_1080p.mp4) | 42.0 |
+| 22 Dec | Ontario provincials, Science division | Qualification 60 | 1920 x 1080 | [sim_2026oncmp1_qm60_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp1_qm60_dec22_broadcast_1080p.mp4) | 74.2 |
+| 22 Dec | Ontario provincials | Final 1 | 1920 x 1080 | [sim_2026oncmp_f1m1_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp_f1m1_dec22_broadcast_1080p.mp4) | 74.1 |
+| 22 Dec | Houston, Daly division | Qualification 45 | 1920 x 1080 | [sim_2026dal_qm45_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_dec22_broadcast_1080p.mp4) | 90.5 |
+| 22 Dec | Houston, Einstein | Semifinal 5 | 1920 x 1080 | [sim_2026cmptx_sf5m1_dec22_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_dec22_broadcast_1080p.mp4) | 120.8 |
 
 ## Simulated matches: bumper reader against visual matcher (truth known)
 

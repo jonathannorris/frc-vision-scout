@@ -1,5 +1,4 @@
-// Season data and the pieces the list pages share: season.json and season_matches.json loading, the season / event
-// number tiles, and the sortable team rankings table (RankTable: Teams page = all events, event page = one event). Reads only index.json (already loaded), the TBA event files (already loaded),
+// Season data and the pieces the list pages share: season.json and season_matches.json loading, and the sortable team rankings table (RankTable: Teams page = all events, event page = one event). Reads only index.json (already loaded), the TBA event files (already loaded),
 // season.json and season_matches.json (both written by frc_vision_scout.dashboard_season); never a match's meta.json or
 // frames.json.
 import { loadJSON, esc, toFt } from "./data.js";
@@ -100,42 +99,17 @@ const GRP_CLS = { off: " off-col", sb: " sb-col" };
 const SB_SITE = "https://www.statbotics.io";
 function gradeAB(s) { const g = s.grades || {}; return s.n ? ((g.A || 0) + (g.B || 0)) / s.n : null; }
 
-// ------------------------------------------------------------------ season / event numbers (tiles)
-// sub-line of the "Fuel by robots" tile. Old ranges: the robots' lows and highs added up, as before. For a group with
-// matches whose range allows for launches the software did not see (totals.fuel_range_new_matches), no summed range:
-// partners share one counted total, so their highs cannot all happen at once and the sum would exceed what was counted.
-export function robotFuelSub(t) {
-  return t.fuel_range_new_matches ? `of ${int(t.score_bar_fuel)} counted on the score bar` : `range ${int(t.robot_fuel_low)}–${int(t.robot_fuel_high)}`;
-}
-export function seasonTiles(s, nEvents = null) {
-  const t = s.totals || {}, id = s.identity || {};
-  const mi = toFt(t.distance_m) / 5280;
-  const x = s.extras || {}, xPart = x.matches && x.matches < s.matches ? ` · ${int(x.matches)} of ${int(s.matches)} matches` : "";
-  const tile = (lab, num, sub = "") => `<div class="tile"><div class="lab">${lab}</div><div class="num">${num}</div>${sub ? `<div class="sub dim">${sub}</div>` : ""}</div>`;
-  return [
-    nEvents !== null ? tile("Events", int(nEvents)) : "",
-    tile("Matches tracked", int(s.matches), [s.levels && s.levels.qm ? `${s.levels.qm} qual` : "", s.levels && s.levels.playoff ? `${s.levels.playoff} playoff` : ""].filter(Boolean).join(" · ")),
-    tile("Teams seen", int(s.teams), `${int(s.robot_slots)} robot slots`),
-    tile(`Fuel by robots <span class="est-tag">est.</span>`, int(t.robot_fuel_est), robotFuelSub(t)),
-    tile("Fuel on the score bar", int(t.score_bar_fuel), fin(t.official_fuel) && t.official_fuel_matches ? `official ${int(t.official_fuel)} in ${t.official_fuel_matches} matches ${offTag("TBA")}` : ""),
-    tile("Distance driven", `${int(toFt(t.distance_m))}<small> ft</small>`, fin(mi) ? `about ${mi.toFixed(1)} miles, all robots` : ""),
-    tile("Hub shots detected", int(t.hub_launches), `${int(t.shooting_s / 60)} min scoring and passing`),
-    tile("Passes to own zone", x.matches ? int(x.passes_own) : "–", x.matches ? `${int(x.passes_own_land)} seen landing there${xPart}` : "not analysed for these matches yet"),
-    tile("Dead time", x.matches ? `${int(x.dead_s / 60)}<small> min</small>` : "–", x.matches ? `about ${fx(x.dead_s / Math.max(1, x.robot_slots))} s per robot per match${xPart}` : "not analysed for these matches yet"),
-    tile("Team identities", `${int(id.software)}<small> of ${int((id.software || 0) + (id.hand || 0))}</small>`, `named by software · ${int(id.flagged)} in flagged alliances${s.slots_no_team ? ` · ${int(s.slots_no_team)} slots without team` : ""}`),
-  ].join("");
-}
-
 // how many official matches TBA lists for an event (0 when its file is missing)
 export function officialCount(ek) { const ev = TBA.events[ek]; return (ev && ev.matches && ev.matches.length) || 0; }
 
 // ------------------------------------------------------------------ team rankings (one event, or all events)
 // el: the container; ek: event key or null (all events); opts.eventSelect: show the event selector (Teams page; choosing
-// an event opens that event's Rankings tab); opts.filter(team) -> bool: rows to show (the Teams page search)
+// an event opens that event's Rankings tab); opts.filter(team) -> bool: rows to show (the Teams page search);
+// opts.groups: only these groups of columns (the event page keeps the video numbers and the official ones in separate tables)
 export class RankTable {
-  constructor(app, el, { eventSelect = false } = {}) {
-    this.app = app; this.el = el; this.eventSelect = eventSelect;
-    this.sort = { id: "fuel", desc: true }; this.showFew = true; this.filter = null;
+  constructor(app, el, { eventSelect = false, groups = null } = {}) {
+    this.app = app; this.el = el; this.eventSelect = eventSelect; this.groups = groups; this.video = !groups || groups.includes("trk");
+    this.sort = this.video ? { id: "fuel", desc: true } : { id: "orank", desc: false }; this.showFew = true; this.filter = null;
   }
 
   render(season, ek) {
@@ -144,17 +118,17 @@ export class RankTable {
     this.el.innerHTML = `
       <div class="rank-ctl">
         ${this.eventSelect ? `<label class="sel">Event <select data-rank-ev><option value="">All events</option>${Object.entries(season.events).map(([k, e]) => `<option value="${esc(k)}"${k === this.ek ? " selected" : ""}>${esc(e.short_name || e.name || k || "No event")}</option>`).join("")}</select></label>` : ""}
-        <label class="chk"><input type="checkbox" data-rank-few${this.showFew ? " checked" : ""}> Show teams with fewer than ${min} matches</label>
+        <label class="chk${this.video ? "" : " hidden"}"><input type="checkbox" data-rank-few${this.showFew ? " checked" : ""}> Show teams with fewer than ${min} matches</label>
       </div>
       <div class="table-wrap" data-rank-table></div>
-      <p class="note small">Click a column heading to sort (again to reverse). Distances in feet and speeds in ft/s. Fuel per robot is the pipeline's split of the
+      <p class="note small">Click a column heading to sort (again to reverse).${!this.video ? sbNote(season, this.ek) : ` Distances in feet and speeds in ft/s. Fuel per robot is the pipeline's split of the
         score bar's alliance counter by the shots seen (TBA has alliance totals only), so it depends on partners and the shot detector; there is no
         measured shot accuracy. Per-match averages from fewer than ${min} tracked matches are marked <span class="few-tag">few</span> and ranked after the others.
         Robots whose slot has no team number cannot be ranked${s.slots_no_team ? `: ${plural(s.slots_no_team, "robot slot")} in ${plural(s.matches_with_unknown_slots, "match", "matches")} left out` : " (none here)"}.
         Passes and Dead s show what the software saw: passes are fuel sent toward the team's own alliance zone from the
         neutral zone or the opponents' side (the software does not see every pass, so they are a floor), dead time is seconds
         per match standing still for no visible reason. A dash: not analysed for that team's matches yet${xNote(s)}.
-        Identity columns count matches; no identity on this page has been confirmed by a person.${sbNote(season, this.ek)}</p>`;
+        Identity columns count matches; no identity on this page has been confirmed by a person.${this.groups ? "" : sbNote(season, this.ek)}`}</p>`;
     const sel = this.el.querySelector("[data-rank-ev]");
     if (sel) sel.onchange = (e) => { if (e.target.value) go(`/event/${encodeURIComponent(e.target.value)}/rankings`); };
     this.el.querySelector("[data-rank-few]").onchange = (e) => { this.showFew = e.target.checked; this.renderTable(); };
@@ -174,8 +148,8 @@ export class RankTable {
   renderTable() {
     const min = this.season.min_matches || 3, ek = this.ek, wrap = this.el.querySelector("[data-rank-table]");
     if (!wrap) return;
-    const cols = COLS.filter((c) => !(c.evOnly && !ek));
-    const col = cols.find((c) => c.id === this.sort.id) || cols[2];
+    const has = (g) => !this.groups || this.groups.includes(g), cols = COLS.filter((c) => !(c.evOnly && !ek) && has(c.grp) && (this.video || c.id !== "n"));
+    const col = cols.find((c) => c.id === this.sort.id) || cols[Math.min(2, cols.length - 1)];
     const dir = this.sort.desc ? -1 : 1;
     let rows = this.rows();
     if (!this.showFew) rows = rows.filter((r) => r.s.n >= min);
@@ -191,9 +165,9 @@ export class RankTable {
     for (const r of rows) r.pos = r.s.n < min ? null : ++rank;
     const shown = this.filter ? rows.filter((r) => this.filter(r.team)) : rows;
     const span = (g) => cols.filter((c) => c.grp === g).length;
-    const head1 = `<tr class="grp"><th colspan="${span("team") + 1}"></th><th colspan="${span("trk")}" class="g-trk">Tracked from video, per match <span class="est-tag">estimate</span></th>
-      <th colspan="${span("id")}" class="g-id">Team identity</th><th colspan="${span("off")}" class="g-off off-col">${offTag()}</th>
-      <th colspan="${span("sb")}" class="g-sb sb-col"><a class="tba" href="${SB_SITE}${ek ? `/event/${encodeURIComponent(ek)}` : ""}" target="_blank" rel="noopener" title="${ek ? `${esc(ek)} on Statbotics` : "Statbotics"}: ratings from official match scores, not from video">Statbotics EPA</a></th></tr>`;
+    const head1 = `<tr class="grp"><th colspan="${span("team") + 1}"></th>${has("trk") ? `<th colspan="${span("trk")}" class="g-trk">Tracked from video, per match <span class="est-tag">estimate</span></th>` : ""}
+      ${has("id") ? `<th colspan="${span("id")}" class="g-id">Team identity</th>` : ""}${has("off") ? `<th colspan="${span("off")}" class="g-off off-col">${offTag()}</th>` : ""}
+      ${!has("sb") ? "" : `<th colspan="${span("sb")}" class="g-sb sb-col"><a class="tba" href="${SB_SITE}${ek ? `/event/${encodeURIComponent(ek)}` : ""}" target="_blank" rel="noopener" title="${ek ? `${esc(ek)} on Statbotics` : "Statbotics"}: ratings from official match scores, not from video">Statbotics EPA</a></th>`}</tr>`;
     const head2 = `<tr><th class="n" title="position in the current sort among teams with at least ${min} matches">#</th>${cols.map((c) => `<th class="${c.id === "team" ? "" : "n"}${GRP_CLS[c.grp] || ""}" ${c.id === col.id ? `aria-sort="${this.sort.desc ? "descending" : "ascending"}"` : ""}>
       <button type="button" class="sort${c.id === col.id ? " on" : ""}" data-sort="${c.id}" title="${esc(c.title || "")}">${esc(c.label)}${c.id === col.id ? (this.sort.desc ? " ▾" : " ▴") : ""}</button></th>`).join("")}</tr>`;
     const body = shown.map((r) => {

@@ -863,22 +863,23 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--match", required=True, help="match id, or several separated by commas (one detector)")
     a = ap.parse_args()
-    from . import gpu_share
+    from . import gpu_share, stage_limit
     from . import headings as H
     from .detect import YoloRobotDetector, weights_for
 
     looker = H.Looker() if H.enabled() else None      # FRC_HEADINGS=1; missing weights stop here
     dets: dict = {}   # one detector per weights file (the Championship layout has its own)
     for m in [x for x in a.match.split(",") if x]:
-        if match_views(m) is None:
-            print(f"{m}: no alliance views in this layout", flush=True)
-            if looker is not None:
-                _headings(m, lambda H: H.look(m, looker))       # its own decode: there is no other
-            continue
-        w = weights_for(m)
-        if w not in dets:
-            dets[w] = YoloRobotDetector(w)
-        gpu_share.call(lambda m=m, w=w: run(m, dets[w], looker))
+        with stage_limit.alarm("views"):              # FRC_STAGE_LIMIT
+            if match_views(m) is None:
+                print(f"{m}: no alliance views in this layout", flush=True)
+                if looker is not None:
+                    _headings(m, lambda H: H.look(m, looker))       # its own decode: there is no other
+                continue
+            w = weights_for(m)
+            if w not in dets:
+                dets[w] = YoloRobotDetector(w)
+            gpu_share.call(lambda m=m, w=w: run(m, dets[w], looker))
 
 
 if __name__ == "__main__":

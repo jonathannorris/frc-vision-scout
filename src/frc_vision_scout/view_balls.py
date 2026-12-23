@@ -17,7 +17,9 @@ kept, half size, packed bits, one row per frame.
 """
 from __future__ import annotations
 
+import zlib
 from collections import deque
+from dataclasses import asdict, dataclass
 
 import cv2
 import numpy as np
@@ -32,6 +34,31 @@ DIFFERS = 38                                     # grey levels (largest of B, G,
 COLUMNS = ("frame", "view", "u", "v", "radius", "length", "cos", "sin", "area", "width", "height", "cores")
 MASK_SHAPE = (182, 960)
 _K3 = np.ones((3, 3), np.uint8)
+
+
+@dataclass(frozen=True)
+class Area:
+    """A part of the frame that is searched: one camera picture or two side by side."""
+    rows: tuple = ROWS
+    left: tuple = (0, RIGHT_X0)              # first column of the left and of the right picture (one picture: (0,))
+    middle: int = 960                        # a piece whose centre lies right of this belongs to the right picture
+    blank: tuple = ((952, 0, 966, 365),)     # x0, y0, x1, y1 (y from the area's first row): the line between, graphics
+    mask: tuple = MASK_SHAPE                 # the kept yellow, half size
+    biggest: int = 330                       # px: larger pieces are no balls
+
+
+SPLIT = Area()
+GREY_ROWS, GREY_STEP = 150, 60                    # rows searched for a title banner; every so many frames
+FIELD = Area(rows=(0, 540), left=(0,), blank=(), mask=(270, 960))       # the field camera's window in a canonical frame
+
+
+def field_area() -> Area:
+    """The field camera in a raw "cmp2026" frame (Houston, California): its window with the rows above, down to the stone
+    strip, without the score bar."""
+    from .layout import ABOVE_MASKS, SIDE_VIEW_ROWS
+
+    h = SIDE_VIEW_ROWS[0]
+    return Area(rows=(0, h), left=(0,), blank=tuple(ABOVE_MASKS["small_top"]), mask=(h // 2, 960))
 
 
 def split(piece: np.ndarray) -> list[tuple]:
@@ -65,96 +92,120 @@ def split(piece: np.ndarray) -> list[tuple]:
     return out
 
 
-def _frame_balls(f: int, fg: np.ndarray) -> tuple[np.ndarray, list]:
+def _frame_balls(f: int, fg: np.ndarray, area_: Area = SPLIT) -> tuple[np.ndarray, list]:
     """(packed half-size mask, balls) of one frame's moving yellow."""
     out: list = []
     fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, _K3)
-    half = cv2.resize(fg[:364] * 255, (MASK_SHAPE[1], MASK_SHAPE[0]), interpolation=cv2.INTER_AREA)
+    mh, mw = area_.mask
+    half = cv2.resize(fg[:2 * mh] * 255, (mw, mh), interpolation=cv2.INTER_AREA)
     n, lab, st, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
     for k in range(1, n):
         x, y, w, h, area = st[k]
-        if area < PIECE_MIN or w > 330 or h > 330:
+        if area < PIECE_MIN or w > area_.biggest or h > area_.biggest:
             continue
-        right = int(x + w / 2 >= 960)
+        right = int(len(area_.left) > 1 and x + w / 2 >= area_.middle)
         balls = split((lab[y:y + h, x:x + w] == k).astype(np.uint8))
         for u, v, r, length, c, s in balls:
-            out.append((f, right, u + x - RIGHT_X0 * right, v + y, r, length, c, s, area, w, h, len(balls)))
+            out.append((f, right, u + x - area_.left[right], v + y, r, length, c, s, area, w, h, len(balls)))
     return np.packbits(half >= 120), out
 
 
-def find(frames, first: int, last: int) -> tuple[np.ndarray, np.ndarray]:
-    """(detections, masks) for frames first..last (inclusive). frames: iterator of (frame index, BGR canonical frame) in
-    order, starting at max(0, first - LONG) and running to last + LONG or the end of the video."""
-    h = ROWS[1] - ROWS[0]
-    ring: deque = deque()          # (frame, yellow, small picture) of the 15 newest frames
-    samples: deque = deque()       # every LONG_STEP-th frame within +-LONG
-    todo: deque = deque()          # frames whose 5 s to come are not read yet
-    n_short, n_long = np.zeros((h, 1920), np.uint8), np.zeros((h, 1920), np.uint8)
-    total = np.zeros((h // 5, 480, 3), np.float32)
-    rows: list = []
-    masks: dict = {}
-    begun = False
-    newest = -1
+class Finder:
+    """The moving yellow balls of one area, fed with the video's frames in order: from max(0, first - LONG) to last + LONG
+    or the end of the video. done() gives (detections, masks) for frames first..last (inclusive)."""
 
-    def emit(f, m, moving, small):
-        n = len(samples)
-        fg = m
+    def __init__(self, first: int, last: int, area: Area = SPLIT, later: bool = False):
+        """later: only keep each frame's yellow (packed); cut_kept() finds the balls in it another time."""
+        self.first, self.last, self.area, self.later = first, last, area, later
+        self.h = h = area.rows[1] - area.rows[0]
+        self.ring: deque = deque()          # (frame, yellow, small picture) of the 15 newest frames
+        self.samples: deque = deque()       # every LONG_STEP-th frame within +-LONG
+        self.todo: deque = deque()          # frames whose 5 s to come are not read yet
+        self.n_short, self.n_long = np.zeros((h, 1920), np.uint8), np.zeros((h, 1920), np.uint8)
+        self.total = np.zeros((h // 5, 480, 3), np.float32)
+        self.rows: list = []
+        self.masks: dict = {}
+        self.begun = False
+        self.newest = -1
+
+    def _emit(self, f, m, moving, small):
+        n = len(self.samples)
         if n >= LONG_MIN:
-            other = (cv2.absdiff(small, total / n).max(2) > DIFFERS).astype(np.uint8)
-            other = cv2.resize(other, (1920, h), interpolation=cv2.INTER_NEAREST)
+            other = (cv2.absdiff(small.astype(np.float32), self.total / n).max(2) > DIFFERS).astype(np.uint8)
+            other = cv2.resize(other, (1920, self.h), interpolation=cv2.INTER_NEAREST)
             fg = cv2.bitwise_and(m, moving | other)
-            fg = cv2.bitwise_and(fg, (n_long < LONG_SHARE * n).astype(np.uint8) | other)
+            fg = cv2.bitwise_and(fg, (self.n_long < LONG_SHARE * n).astype(np.uint8) | other)
         else:
             fg = cv2.bitwise_and(m, moving)
-        masks[f], balls = _frame_balls(f, fg)
-        rows.extend(balls)
+        if self.later:
+            self.masks[f] = zlib.compress(np.packbits(cv2.morphologyEx(fg, cv2.MORPH_OPEN, _K3)).tobytes(), 6)
+            return
+        self.masks[f], balls = _frame_balls(f, fg, self.area)
+        self.rows.extend(balls)
 
-    def flush(everything: bool):
-        nonlocal n_long, total
-        while todo and (everything or todo[0][0] <= newest - LONG):
-            f, m, moving, small = todo.popleft()
-            while samples and samples[0][0] < f - LONG:
-                _, a, b = samples.popleft()
-                n_long -= a
-                total -= b
-            if f <= last:
-                emit(f, m, moving, small)
+    def _flush(self, everything: bool):
+        while self.todo and (everything or self.todo[0][0] <= self.newest - LONG):
+            f, m, moving, small = self.todo.popleft()
+            m, moving = (np.unpackbits(a).reshape(self.h, 1920) for a in (m, moving))
+            while self.samples and self.samples[0][0] < f - LONG:
+                _, a, b = self.samples.popleft()
+                self.n_long -= np.unpackbits(a).reshape(self.h, 1920)
+                self.total -= b
+            if f <= self.last:
+                self._emit(f, m, moving, small)
 
-    def moving_now():
-        return (n_short < SHORT_MAX).astype(np.uint8)
+    def _moving_now(self):
+        return np.packbits(self.n_short < SHORT_MAX)
 
+    def add(self, i: int, fr: np.ndarray) -> None:
+        if i > self.last + LONG:
+            return
+        band = fr[self.area.rows[0]:self.area.rows[1]]
+        m = cv2.inRange(cv2.cvtColor(band, cv2.COLOR_BGR2HSV), LOW, HIGH) & 1
+        for x0, y0, x1, y1 in self.area.blank:
+            m[y0:y1, x0:x1] = 0
+        small = cv2.resize(band, (480, self.h // 5), interpolation=cv2.INTER_AREA)
+        bits = np.packbits(m)
+        self.ring.append((i, bits, small))
+        self.n_short += m
+        if i % LONG_STEP == 0:
+            self.samples.append((i, bits, small))
+            self.n_long += m
+            self.total += small
+        if len(self.ring) > 2 * SHORT + 1:
+            self.n_short -= np.unpackbits(self.ring.popleft()[1]).reshape(self.h, 1920)
+        if len(self.ring) == 2 * SHORT + 1:
+            mv = self._moving_now()
+            if not self.begun:                   # the first frames of the video share the first full window
+                self.begun = True
+                self.todo.extend((g, k, mv, s) for g, k, s in list(self.ring)[:SHORT] if g >= self.first)
+            g, k, s = self.ring[SHORT]
+            if g >= self.first:
+                self.todo.append((g, k, mv, s))
+        self.newest = i
+        self._flush(False)
+
+    def done(self) -> tuple[np.ndarray, np.ndarray] | list[bytes]:
+        if len(self.ring) == 2 * SHORT + 1:      # and the last ones the last window
+            mv = self._moving_now()
+            self.todo.extend((g, k, mv, s) for g, k, s in list(self.ring)[SHORT + 1:] if g >= self.first)
+        self._flush(True)
+        if self.later:
+            return [self.masks.get(f, b"") for f in range(self.first, self.last + 1)]
+        empty = np.zeros(self.area.mask[0] * self.area.mask[1] // 8, np.uint8)
+        d = np.array(self.rows, np.float32).reshape(-1, len(COLUMNS))
+        return d, np.stack([self.masks.get(f, empty) for f in range(self.first, self.last + 1)])
+
+
+def find(frames, first: int, last: int, area: Area = SPLIT) -> tuple[np.ndarray, np.ndarray]:
+    """(detections, masks) for frames first..last (inclusive). frames: iterator of (frame index, BGR canonical frame) in
+    order, starting at max(0, first - LONG) and running to last + LONG or the end of the video."""
+    s = Finder(first, last, area)
     for i, fr in frames:
         if i > last + LONG:
             break
-        band = fr[ROWS[0]:ROWS[1]]
-        m = cv2.inRange(cv2.cvtColor(band, cv2.COLOR_BGR2HSV), LOW, HIGH) & 1
-        m[:, 952:966] = 0                        # the line between the views
-        small = cv2.resize(band, (480, h // 5), interpolation=cv2.INTER_AREA).astype(np.float32)
-        ring.append((i, m, small))
-        n_short += m
-        if i % LONG_STEP == 0:
-            samples.append((i, m, small))
-            n_long += m
-            total += small
-        if len(ring) > 2 * SHORT + 1:
-            n_short -= ring.popleft()[1]
-        if len(ring) == 2 * SHORT + 1:
-            mv = moving_now()
-            if not begun:                        # the first frames of the video share the first full window
-                begun = True
-                todo.extend((g, k, mv, s) for g, k, s in list(ring)[:SHORT] if g >= first)
-            g, k, s = ring[SHORT]
-            if g >= first:
-                todo.append((g, k, mv, s))
-        newest = i
-        flush(False)
-    if len(ring) == 2 * SHORT + 1:               # and the last ones the last window
-        mv = moving_now()
-        todo.extend((g, k, mv, s) for g, k, s in list(ring)[SHORT + 1:] if g >= first)
-    flush(True)
-    empty = np.zeros(MASK_SHAPE[0] * MASK_SHAPE[1] // 8, np.uint8)
-    d = np.array(rows, np.float32).reshape(-1, len(COLUMNS))
-    return d, np.stack([masks.get(f, empty) for f in range(first, last + 1)])
+        s.add(i, fr)
+    return s.done()
 
 
 def halves(first: int, last: int) -> list[tuple[int, int]]:
@@ -163,73 +214,148 @@ def halves(first: int, last: int) -> list[tuple[int, int]]:
     return [(first, mid), (mid + 1, last)] if last - first > 4 * LONG else [(first, last)]
 
 
-KEPT_FILE = "view_ball_sightings.npz"
+KEPT_FILE, KEPT_FIELD = "view_ball_sightings.npz", "field_ball_sightings.npz"      # the split layout's views; another area
 
 
-def _kept_signature(match_id: str) -> dict:
+def _kept_signature(match_id: str, area: Area = SPLIT) -> dict:
     """The settings the sightings depend on (JSON types, as read back)."""
     from .config import video_frame_step
     from .layout import match_spec
 
     return {"k": int(video_frame_step(match_id)), "layout": match_spec(match_id).as_dict(), "rows": list(ROWS), "right_x0": RIGHT_X0, "colour": [list(LOW), list(HIGH)],
-            "background": [SHORT, SHORT_MAX, LONG, LONG_STEP, LONG_SHARE, LONG_MIN, DIFFERS], "piece_min": PIECE_MIN, "columns": list(COLUMNS), "mask": list(MASK_SHAPE)}
+            "background": [SHORT, SHORT_MAX, LONG, LONG_STEP, LONG_SHARE, LONG_MIN, DIFFERS], "piece_min": PIECE_MIN, "columns": list(COLUMNS), "mask": list(MASK_SHAPE),
+            **({} if area == SPLIT else {"area": asdict(area)})}
 
 
-def _load_kept(match_id: str, first: int, last: int) -> tuple[np.ndarray, np.ndarray] | None:
+def _open_kept(match_id: str, first: int, last: int, area: Area) -> tuple[dict, object] | None:
+    """(settings, file) of kept sightings that hold for these frames, settings and video; None without."""
     import json
 
     from .config import video_path, work_dir
 
-    p = work_dir(match_id, "shots") / KEPT_FILE
+    p = work_dir(match_id, "shots") / (KEPT_FILE if area == SPLIT else KEPT_FIELD)
     if not p.exists():
         return None
     with np.load(p, allow_pickle=False) as z:
-        meta, v = json.loads(str(z["meta"])), video_path(match_id)
-        if (meta["signature"] != json.loads(json.dumps(_kept_signature(match_id))) or meta["first"] > first or meta["last"] < last
-                or v.exists() and v.stat().st_size != meta["video_bytes"]):
-            return None
+        meta = json.loads(str(z["meta"]))
+    v = video_path(match_id)
+    if (meta["signature"] != json.loads(json.dumps(_kept_signature(match_id, area))) or meta["first"] > first or meta["last"] < last
+            or v.exists() and v.stat().st_size != meta["video_bytes"]):
+        return None
+    return meta, p
+
+
+def _load_kept(match_id: str, first: int, last: int, area: Area = SPLIT) -> tuple[np.ndarray, np.ndarray] | None:
+    kept = _open_kept(match_id, first, last, area)
+    if kept is None:
+        return None
+    meta, p = kept
+    with np.load(p, allow_pickle=False) as z:
+        if area == FIELD:
+            return _cut({"meta_first": meta["first"], "yellow": z["yellow"], "ends": z["ends"]}, first, last)
         d, m = z["balls"], z["masks"]
     return d[(d[:, 0] >= first) & (d[:, 0] <= last)], m[first - meta["first"]:last - meta["first"] + 1]
 
 
-def _save_kept(match_id: str, first: int, last: int, d: np.ndarray, masks: np.ndarray) -> None:
+def _save_kept(match_id: str, first: int, last: int, area: Area, **arrays) -> None:
     import json
     import os
 
     from .config import video_path, work_dir
 
-    p = work_dir(match_id, "shots") / KEPT_FILE
+    p = work_dir(match_id, "shots") / (KEPT_FILE if area == SPLIT else KEPT_FIELD)
     tmp = p.with_name(f".{p.stem}.{os.getpid()}.npz")
-    meta = {"signature": _kept_signature(match_id), "first": int(first), "last": int(last), "video_bytes": video_path(match_id).stat().st_size}
-    np.savez_compressed(tmp, meta=np.array(json.dumps(meta)), balls=d, masks=masks)
+    meta = {"signature": _kept_signature(match_id, area), "first": int(first), "last": int(last), "video_bytes": video_path(match_id).stat().st_size}
+    np.savez_compressed(tmp, meta=np.array(json.dumps(meta)), **arrays)
     tmp.replace(p)
 
 
-def search(match_id: str, first: int, last: int, workers: int = 1) -> tuple[np.ndarray, np.ndarray]:
+def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = SPLIT, raw: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """_search(), all the counter ever needs from the video. With FRC_KEEP_SIGHTINGS=1 the result is kept with the match's work files (docs/vast-rematch.md)
-    and used again while settings and video are the same; a match whose video is gone is read from there."""
+    and used again while settings and video are the same; a match whose video is gone is read from there. In the split layout
+    the field picture's yellow is then kept too, from the same pass over the video: passes are counted from it."""
+    from .config import video_path
     from .shots_detect import _video_gone, keep_enabled
 
     keep = keep_enabled()
-    got = _load_kept(match_id, first, last) if keep or _video_gone(match_id) else None
+    got = _load_kept(match_id, first, last, area) if keep or _video_gone(match_id) else None
     if got is not None:
-        print(f"  balls of the alliance views: kept ones ({KEPT_FILE})", flush=True)
-        return got
-    d, masks = _search(match_id, first, last, workers)
-    if keep:
-        _save_kept(match_id, first, last, d, masks)
-    return d, masks
+        print(f"  balls of the {'alliance views' if area == SPLIT else 'field camera'}: kept ones", flush=True)
+    now = [area] if got is None and not (keep and area == FIELD) else []
+    field = keep and (area == FIELD and got is None or area == SPLIT and not _field_kept(match_id, first, last) and video_path(match_id).exists())
+    if now or field:
+        found, yellow, grey = _search(match_id, first, last, workers, now, raw, field)
+        if field:
+            _save_kept(match_id, first, last, FIELD, yellow=np.frombuffer(b"".join(yellow), np.uint8), ends=np.cumsum([len(x) for x in yellow]), grey=grey)
+        if now:
+            got = found[0]
+            if keep:
+                _save_kept(match_id, first, last, area, balls=got[0], masks=got[1])
+        elif got is None:
+            got = _load_kept(match_id, first, last, area)
+    return got
 
 
-def _search(match_id: str, first: int, last: int, workers: int = 1) -> tuple[np.ndarray, np.ndarray]:
-    """find() on a match's video; with two workers each half of the match in a process of its own. A half reads 5 s into
-    the other one, so it sees the same background; the joined result equals the single search."""
+def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw: bool = False, field: bool = False):
+    """([(detections, masks) of each area], the field picture's yellow of each frame, its banner_grey share) from one pass
+    over a match's video (the last two only with field); with two workers each half of the match in a process of its own.
+    A half reads 5 s into the other one, so it sees the same background; the joined result equals the single search. raw:
+    frames as broadcast (rows of the file), not canonical ones."""
     from .parallel import fork_map
-    from .video import iter_frames
+    from .video import _iter_raw, iter_frames
 
     def part(ab):
         a, b = ab
-        return find(iter_frames(match_id, start=max(0, a - LONG - SHORT - 1), stop=b + LONG + SHORT + 2), a, b)
+        lo, hi = max(0, a - LONG - SHORT - 1), b + LONG + SHORT + 2
+        found = [Finder(a, b, x) for x in areas] + ([Finder(a, b, FIELD, later=True)] if field else [])
+        grey, n = np.zeros((GREY_ROWS, 1920), np.uint16), 0
+        for i, fr in _iter_raw(match_id, 1, lo, hi) if raw else iter_frames(match_id, start=lo, stop=hi):
+            for s in found:
+                s.add(i, fr)
+            if field and a <= i <= b and i % GREY_STEP == 0:
+                grey, n = grey + banner_grey(fr), n + 1
+        return [s.done() for s in found], grey, n
 
     got = fork_map(part, halves(first, last) if workers > 1 else [(first, last)], workers)
-    return np.concatenate([d for d, _ in got]), np.concatenate([m for _, m in got])
+    found = [tuple(np.concatenate([h[0][k][q] for h in got]) for q in (0, 1)) for k in range(len(areas))]
+    if not field:
+        return found, [], None
+    n = max(sum(h[2] for h in got), 1)
+    return found, [x for h in got for x in h[0][-1]], (sum(h[1].astype(np.int64) for h in got) * 255 // n).astype(np.uint8)
+
+
+def _field_kept(match_id: str, first: int, last: int) -> bool:
+    return _open_kept(match_id, first, last, FIELD) is not None
+
+
+def _cut(z, first: int, last: int) -> tuple[np.ndarray, np.ndarray]:
+    """(detections, masks) of frames first..last from the field picture's kept yellow, as find() gives them."""
+    h = FIELD.rows[1] - FIELD.rows[0]
+    at, yellow, ends = z["meta_first"], z["yellow"], np.r_[0, z["ends"]]
+    rows, masks = [], np.zeros((last - first + 1, FIELD.mask[0] * FIELD.mask[1] // 8), np.uint8)
+    for f in range(first, last + 1):
+        a, b = ends[f - at], ends[f - at + 1]
+        if b > a:
+            fg = np.unpackbits(np.frombuffer(zlib.decompress(yellow[a:b].tobytes()), np.uint8)).reshape(h, 1920)
+            masks[f - first], balls = _frame_balls(f, fg, FIELD)          # (opening an opened picture changes nothing)
+            rows.extend(balls)
+    return np.array(rows, np.float32).reshape(-1, len(COLUMNS)), masks
+
+
+def kept_grey(match_id: str) -> np.ndarray | None:
+    """How often (0-255 = always) each pixel of the field picture's top rows had a title banner's dark grey, from the kept
+    field sightings: where the banner is, a flight is hidden."""
+    from .config import work_dir
+
+    p = work_dir(match_id, "shots") / KEPT_FIELD
+    if not p.exists():
+        return None
+    with np.load(p, allow_pickle=False) as z:
+        return z["grey"] if "grey" in z.files else None
+
+
+def banner_grey(fr: np.ndarray) -> np.ndarray:
+    """The dark grey pixels of a frame's top rows (0/1)."""
+    top = fr[:GREY_ROWS].astype(np.int16)
+    hi, lo = top.max(2), top.min(2)
+    return ((hi <= 46) & (lo >= 18) & (hi - lo <= 9)).astype(np.uint8)

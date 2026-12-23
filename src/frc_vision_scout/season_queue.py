@@ -776,6 +776,8 @@ class Queue:
                                                if (S.get(s) or {}).get("status") not in DONE))
 
     def views(self, ev: dict) -> None:
+        from . import stage_limit
+
         def todo():
             return [m for m in self.matches(ev) if not self.left_out(m) and m not in self.state["views_done"]]
 
@@ -800,9 +802,12 @@ class Queue:
                 self.credit_views(ms, text)
                 self.close_step()
             self.fallback_check(text)
-            for m in ms:
-                if m not in self.state["views_done"]:
-                    self.failed(m, "views", (text.strip().splitlines() or ["no output"])[-1][:200])
+            left_ = [m for m in ms if m not in self.state["views_done"]]
+            if left_ and stage_limit.ALARM_RE.search(text):      # the pass stopped itself at this match; the others had no turn
+                self.failed(left_[0], "views", "stopped: over its time limit")
+                return
+            for m in left_:
+                self.failed(m, "views", (text.strip().splitlines() or ["no output"])[-1][:200])
 
         while todo():
             try:
