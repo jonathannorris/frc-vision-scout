@@ -347,3 +347,13 @@ def test_an_interlaced_picture_is_found_and_reduced_to_one_instant():
     assert VB.row_comb(before, a) < 0.8 < VB.COMB < 1.3 < VB.row_comb(before, mixed)
     one = VB.one_instant(mixed)
     assert np.array_equal(one[0::2], a[0::2]) and VB.row_comb(before, one) < 0.8
+
+
+def test_forked_work_goes_on_after_the_parent_used_opencvs_threads():
+    from frc_vision_scout import parallel
+
+    im = np.random.default_rng(0).integers(0, 255, (1080, 1920, 3), np.uint8)
+    n = cv2.getNumThreads()
+    cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2HSV), (9, 9), 2)      # wakes the pool a forked child would wait for
+    got = parallel.fork_map(lambda k: cv2.cvtColor(im, cv2.COLOR_BGR2HSV)[:, :, k].sum(), [0, 1], 2)
+    assert got == [cv2.cvtColor(im, cv2.COLOR_BGR2HSV)[:, :, k].sum() for k in (0, 1)] and cv2.getNumThreads() == n
