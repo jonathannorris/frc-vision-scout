@@ -122,12 +122,14 @@ def get(path):
 for match in json.loads(get("index.json"))["matches"]:
     if match["event_key"] != EVENT:
         continue
+    folder = pathlib.Path(EVENT, match["id"])
+    saved = folder / "meta.json"
+    if saved.exists() and json.loads(saved.read_bytes())["exported_at"] == match["exported_at"]:
+        continue
+    folder.mkdir(parents=True, exist_ok=True)
     version = urllib.parse.quote(match["exported_at"])
-    for name in ("meta.json", "frames.json"):
-        file = pathlib.Path(EVENT, match["id"], name)
-        if not file.exists():
-            file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_bytes(get(f"{match['id']}/{name}?v={version}"))
+    for name in ("frames.json", "meta.json"):  # meta.json last: it marks the match as complete
+        (folder / name).write_bytes(get(f"{match['id']}/{name}?v={version}"))
     print(match["id"])
 `;
 function save(name, text) {
@@ -173,7 +175,7 @@ export class DataView {
       </dl></details>
 
       <h2>A whole event</h2>
-      <p>This Python script saves both files of every match of <b id="dtEvName"></b>, chosen above. It needs nothing installed but Python. Run it again and it only fetches what is missing. Please take the events you need, not the whole season at once.</p>
+      <p>This Python script saves both files of every match of <b id="dtEvName"></b>, chosen above. It needs nothing installed but Python. Run it again later and it fetches only the matches that are new or have changed. Please take the events you need, not the whole season at once.</p>
       <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div>
 
       <h2>Before you use it</h2>
