@@ -22,7 +22,7 @@ sys.path[:0] = [str(HERE), str(HERE.parents[1] / "src")]
 
 
 def fuel(meta: dict) -> dict:
-    return {str(r["team"]): r["fuel_est"] or 0 for r in meta["tables"]["robot_fuel"] if r["period"] == "total" and r.get("team")}
+    return {str(r["team"]): r["fuel_est"] or 0 for r in meta["tables"]["robot_fuel"] if r["period"] == "total" and r.get("team") and not r.get("withheld")}
 
 
 def periods(meta: dict) -> tuple[list[str], list[str]]:
@@ -34,13 +34,13 @@ def periods(meta: dict) -> tuple[list[str], list[str]]:
             bad.append(f"{r['alliance']} {r['period']}: {s} balls given out, the bar has {r['counter_balls']}")
         if r["period"] == "total" and (r["counter_balls"] or 0) >= 40 and (r["unattributed"] or 0) > 0.1 * r["counter_balls"]:
             look.append(f"{r['alliance']}: {r['unattributed']} of {r['counter_balls']} balls without a source")
-    shots = {(r["slot"], r["period"]): r for r in T.get("robot_launches") or []}
+    shots = {(r["slot"], r["period"]): r for r in T.get("robot_launches") or [] if not r.get("withheld")}      # withheld: perhaps absent, a row without numbers
     if not shots:
         bad.append("no table of attempts")
     for al in ("red", "blue"):
         if all(r["source"] == "none" for r in shots.values() if r["alliance"] == al):
             look.append(f"{al}: attempts not counted (source none)")
-    for r in T["robot_fuel"]:
+    for r in (r for r in T["robot_fuel"] if not r.get("withheld")):
         c = shots.get((r["slot"], r["period"]))
         if c and c["shots"] is not None and not c.get("attempts_low") and (r["fuel_est"] or 0) > c["shots"] + 1:
             bad.append(f"{r['team']} {r['period']}: {r['fuel_est']} fuel from {c['shots']} attempts")
@@ -104,7 +104,7 @@ def main() -> int:
         d, n = a.new / m, notes[m]
         meta, fr, q = json.loads((d / "meta.json").read_text()), json.loads((d / "frames.json").read_text()), Q.measure(d)
         r = {"match": m, "match_s": q["match_s"], "seen": q["seen"], "confirmed": q.get("confirmed"), "unknown": q.get("unknown"), "balls": q["balls"],
-             "attempts": sum(x["shots"] or 0 for x in meta["tables"].get("robot_launches") or [] if x["period"] == "total")}
+             "attempts": sum(x.get("shots") or 0 for x in meta["tables"].get("robot_launches") or [] if x["period"] == "total")}
         if a.data and (a.data / m / "status.json").exists():
             st = json.loads((a.data / m / "status.json").read_text())["stages"]
             n += [f"FAULT stage {k} {v['status']}: {str(v.get('error'))[:100]}" for k, v in st.items() if v["status"] not in ("ok", "adopted", "skipped")]
