@@ -38,13 +38,19 @@ and index (see the `add-event` skill). `index.json`, `season.json` and `season_m
 
 ```sh
 python3 dashboard/event_zips.py                   # first: the Data page's ZIP of every event that changed (data/dashboard/downloads/)
-python3 hosting/sync.py --dry-run                 # privacy check, list what would go up
+python3 hosting/sync.py --dry-run                 # privacy check, list what would go up, size of the bucket
 python3 hosting/sync.py --verify                  # upload new and changed files, index.json last, then compare every
                                                   # file fetched through the site with data/dashboard
 python3 hosting/sync.py --changed-only --verify   # small correction: only files that differ from the last upload
 ```
 
-Read the dry-run list before the real run: the number of match files should match what you exported. A full run
+Each event's ZIP goes up in the same batch as its matches: the ZIPs after the match files, then their list, then
+`index.json`. `sync.py` stops if a ZIP is missing, older than its matches, or holds anything but the match files,
+`field.json` and the fixed README. It also says how much the bucket will hold: tell the owner when that passes 8 GB
+(10 GB are free).
+
+Read the dry-run list before the real run: the number of match files should match what you exported, plus one ZIP per
+changed event. A full run
 reads all the data (about 1.9 GB per 1,000 matches; it took about 25 minutes at 1.5 GB). After a normal update
 `--changed-only --verify` is enough.
 

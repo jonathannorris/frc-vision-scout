@@ -1,5 +1,6 @@
 // Serves the dashboard's match data, /data/*, from a private R2 bucket on the site's own hostname: JSON files, and
-// the robot photos of the "Training data" page (JPEGs, only under library/<event>/<team>/).
+// the robot photos of the "Training data" page (JPEGs, only under library/<event>/<team>/), and the Data page's ZIP of
+// each event (only downloads/<event>.zip).
 //
 // Everything else on the site is a static asset and never reaches this code (wrangler.jsonc: assets.run_worker_first
 // lists only /data/* and /review/api/*). The bucket has no public address; this binding is the only way in.
@@ -16,8 +17,10 @@
 import { API_PREFIX, reviewApi } from "./review_api.js";
 
 const KEY_RE = /^(?:[A-Za-z0-9][A-Za-z0-9_.-]*\/)*[A-Za-z0-9][A-Za-z0-9_.-]*\.json$/;
-// the only files served that are not JSON: library/<event>/<team>/<name>.jpg (robot photos, #/training)
+// files served that are not JSON: library/<event>/<team>/<name>.jpg (robot photos, #/training)
 const PHOTO_RE = /^library\/[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$/;
+// the Data page's downloads: downloads/<event>.zip, at that depth only (downloads/index.json lists them)
+const ZIP_RE = /^downloads\/\d{4}[a-z0-9]{2,12}\.zip$/;
 const VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9:.+_-]{0,63}$/; // an export time, e.g. 2026-12-04T21:08:51+00:00
 const PREFIX = "/data/";
 
@@ -78,6 +81,21 @@ function finish(request, stored, source, lifetime) {
   return new Response(request.method === "HEAD" ? null : stored.body, { status: stored.status, headers });
 }
 
+// A ZIP goes straight from the bucket to the visitor, without the Cache API: putting a copy in the cache while a slow
+// visitor downloads would hold up to 68 MB in this Worker's memory, which has 128 MB for all requests it is serving.
+async function sendZip(request, env, key, lifetime) {
+  const head = request.method === "HEAD";
+  const object = head ? await env.DATA.head(key) : await env.DATA.get(key);
+  if (!object) return finish(request, plain(404, "Not found"), "r2", lifetime);
+  const headers = new Headers({
+    "Content-Type": "application/zip",
+    "Content-Length": String(object.size),
+    "ETag": object.httpEtag,
+    "Last-Modified": object.uploaded.toUTCString(),
+  });
+  return finish(request, new Response(head ? null : object.body, { status: 200, headers }), "r2", lifetime);
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -91,10 +109,13 @@ export default {
     let key;
     try { key = decodeURIComponent(url.pathname.slice(PREFIX.length)); } catch { return plain(400, "Bad path"); }
     const photo = PHOTO_RE.test(key);
-    if (!(KEY_RE.test(key) || photo) || key.includes("..")) return plain(404, "Not found");
+    const zip = ZIP_RE.test(key);
+    if (!(KEY_RE.test(key) || photo || zip) || key.includes("..")) return plain(404, "Not found");
 
     const version = url.searchParams.get("v");
     if (version !== null && !VERSION_RE.test(version)) return plain(400, "Bad version");
+
+    if (zip) return sendZip(request, env, key, version ? CC_VERSIONED : CC_OTHER);
 
     // one cache entry per file and version; any other query parameter is ignored
     const cacheUrl = `${url.origin}${PREFIX}${key}${version ? `?v=${encodeURIComponent(version)}` : ""}`;
