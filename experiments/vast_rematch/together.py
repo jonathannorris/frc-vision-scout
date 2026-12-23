@@ -84,7 +84,8 @@ def lacking(site: Path, d: Path) -> list[str]:
         a, b = (json.loads((x / f).read_text()) for x in (site, d))
         out += [f"{f}: {k}" for k in a if k not in b]
         if f == "meta.json":
-            out += [f"{f}: tables.{t}.{k}" for t, r in a["tables"].items() if r for k in r[0] if not b["tables"].get(t) or k not in b["tables"][t][0]]
+            keys = lambda x, t: dict.fromkeys(k for r in x["tables"].get(t) or [] for k in r)      # noqa: E731 - of all rows: the first one may be a robot whose numbers are left out
+            out += [f"{f}: tables.{t}.{k}" for t in a["tables"] for k in keys(a, t) if k not in keys(b, t)]
         else:
             ta, tb = next(iter(a["tracks"].values())), next(iter(b["tracks"].values()))
             out += [f"{f}: tracks.{k}" for k in ta if k not in tb] + [f"{f}: launches.{k}" for k in a["launches"]["fields"] if k not in b["launches"]["fields"]]
