@@ -20,6 +20,7 @@ Experiment 103 (docs/pipeline.md, "Fuel from the alliance views").
 """
 from __future__ import annotations
 
+import json
 import os
 
 import numpy as np
@@ -69,7 +70,7 @@ def read(match_id: str, fm, f0: int, f1: int) -> dict:
     from . import view_launches as VL
 
     od = out_dir(match_id)
-    none = dict(alliances=[], events=pd.DataFrame(columns=["launch_frame", "slot", "alliance", "target", "evidence",
+    none = dict(alliances=[], source=VL.SOURCE, events=pd.DataFrame(columns=["launch_frame", "slot", "alliance", "target", "evidence",
                                                            "maybe_two"]))
     if not (od / VL.EVENTS_FILE).exists() or not (od / VL.ROBOTS_FILE).exists():
         return none
@@ -81,7 +82,9 @@ def read(match_id: str, fm, f0: int, f1: int) -> dict:
     if fm is not None and not fm.empty and len(ev):
         ev = fm.to_match_rows(ev, "launch_frame")
     ev = ev[ev.alliance.isin(als) & (ev.slot != "") & (ev.launch_frame >= f0) & (ev.launch_frame <= f1)]
-    return dict(alliances=als, events=ev.reset_index(drop=True))
+    rep = od / VL.REPORT_FILE
+    source = json.loads(rep.read_text()).get("source", VL.SOURCE) if rep.exists() else VL.SOURCE
+    return dict(alliances=als, source=source, events=ev.reset_index(drop=True))
 
 
 def evidence_rows(hub: pd.DataFrame, views: dict, tr: pd.DataFrame) -> pd.DataFrame:
@@ -107,12 +110,12 @@ def evidence_rows(hub: pd.DataFrame, views: dict, tr: pd.DataFrame) -> pd.DataFr
 
 def shots_of(views: dict, slot: str, a: int, b: int) -> tuple[int, int, int]:
     """(count, low, high) of a robot's launches at its own hub in frames a..b-1, by the counter's own range rule."""
-    from .view_launches import span
+    from .view_launches import SOURCE_FIELD, span
 
     e = views["events"]
     e = e[(e.slot == slot) & (e.target == "own_hub") & (e.launch_frame >= a) & (e.launch_frame < b)]
     two = int(e.maybe_two.sum())
-    lo, hi = span(len(e), float((1 - e.evidence.astype(float)).sum()), two)
+    lo, hi = span(len(e), float((1 - e.evidence.astype(float)).sum()), two, views.get("source") == SOURCE_FIELD)
     return len(e) + two, lo, hi
 
 
@@ -123,7 +126,8 @@ def caps(views: dict) -> dict:
 
 def robot_launches(views: dict, periods: list, teams: dict) -> list[dict]:
     """One row per robot and period (auto, shift1.., teleop, total): launches at the own hub (shots) with a low and a high.
-    Robots of an alliance without a usable view have the source "none" and no numbers. passes, passes_low and passes_high
+    source: "alliance_view" (Ontario), "field_camera_v3" (Houston and California: the same counter in the field camera), or
+    "none" without numbers for robots of an alliance without a usable view. passes, passes_low and passes_high
     are always None for now: a launch from outside the own side is mostly seen by the field camera only, and on real
     video the counter found 3 to 32 passes where 119 to 219 were thrown (experiment 94). Passes stay with the field
     camera's detection (launches.csv) until a later version."""
@@ -136,6 +140,6 @@ def robot_launches(views: dict, periods: list, teams: dict) -> list[dict]:
         for n, a, b in per:
             k, lo, hi = shots_of(views, s, a, b) if seen else (None, None, None)
             rows.append(dict(slot=s, team=teams.get(s), alliance=_al(s), period=n,
-                             source="alliance_view" if seen else "none", shots=k, shots_low=lo, shots_high=hi,
+                             source=views.get("source", "alliance_view") if seen else "none", shots=k, shots_low=lo, shots_high=hi,
                              passes=None, passes_low=None, passes_high=None))
     return rows

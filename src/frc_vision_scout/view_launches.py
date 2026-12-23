@@ -65,6 +65,7 @@ ENV = "FRC_VIEW_LAUNCHES"
 EVENTS_FILE, ROBOTS_FILE, REPORT_FILE = "view_launches.csv", "view_robot_launches.csv", "view_launches_report.json"
 METHOD = "view_launches_v2 (experiment 94, part 3)"
 METHOD_FIELD = "view_launches_v2 in the field camera (experiment 102)"
+SOURCE, SOURCE_FIELD = "alliance_view", "field_camera_v3"     # which picture the count comes from (tables.robot_launches)
 FPS, G, BALL_R = 30.0, -9.81, 0.075
 EZ, I3 = np.array([0.0, 0.0, 1.0]), np.eye(3)
 HUBS = np.array([GEO.HUB_RED, GEO.HUB_BLUE], float)
@@ -111,6 +112,7 @@ VOLLEY = (-3.94, 4.50, 0.85, 8.47)
 # a flight never seen clear of others gets this share of the robot's mean, itself drawn to 0 by so many flights
 LUMP, UNSEEN = (1.3, 1.1, 2.0), (0.35, 5)
 LOW, HIGH = (3.0, 0.12), (4.0, 0.20)              # range: launches -/+ (balls, share)
+HIGH_FIELD = (4.0, 0.40)                          # the high in the field camera: very fast shooters come out up to a fifth short
 
 
 def enabled() -> bool:
@@ -1137,10 +1139,11 @@ def count(pics: list[Picture], src: Sources, field: list[dict], workers: int = 1
     return c
 
 
-def span(shots: int, doubts: float, pairs: int) -> tuple[int, int]:
+def span(shots: int, doubts: float, pairs: int, field: bool = False) -> tuple[int, int]:
     """Low and high of a robot's launch count: shots = flights, doubts = their summed 1 - evidence, pairs = maybe two."""
+    high = HIGH_FIELD if field else HIGH                          # field: counted in the field camera (Houston, California)
     return (int(max(0, np.floor(shots - LOW[0] - LOW[1] * shots - doubts))),
-            int(np.ceil(shots + HIGH[0] + HIGH[1] * shots + pairs)))
+            int(np.ceil(shots + high[0] + high[1] * shots + pairs)))
 
 
 def tables(c: Counter, start: int, end: int, teams: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -1164,7 +1167,7 @@ def tables(c: Counter, start: int, end: int, teams: dict) -> tuple[pd.DataFrame,
     for k, s in enumerate(SLOTS):
         e = ev[(ev.slot == s) & (ev.target == "own_hub")]
         two_ = int(e.maybe_two.sum())
-        lo, hi = span(len(e), float((1 - e.evidence).sum()), two_)
+        lo, hi = span(len(e), float((1 - e.evidence).sum()), two_, any(len(p.ends) == 2 for p in c.pics))
         out.append(dict(slot=s, team=teams.get(s, ""), alliance=("red", "blue")[k // 3], launches=len(e) + two_, low=lo,
                         high=hi, flights=len(e), maybe_pairs=two_,
                         from_alliance_view=int((e.seen_by != "field camera alone").sum()),
@@ -1239,7 +1242,7 @@ def run(match_id: str) -> dict | None:
     flights_.to_csv(od / EVENTS_FILE, index=False)
     robots.to_csv(od / ROBOTS_FILE, index=False)
     views = {"both": "field camera"} if field else {("red", "blue")[p.ends[0]]: ("left", "right")[p.view] for p in pics}
-    rep = {"method": METHOD_FIELD if field else METHOD, "frames": [start, end - 1], "balls": int(balls), "views": views,
+    rep = {"method": METHOD_FIELD if field else METHOD, "source": SOURCE_FIELD if field else SOURCE, "frames": [start, end - 1], "balls": int(balls), "views": views,
            "launches": {s: int(n) for s, n in zip(robots.slot, robots.launches)},
            "human_throws": {a: int(((flights_.target == "human_player") & (flights_.alliance == a)).sum()) for a in ("red", "blue")},
            "seconds": {"balls": round(t1 - t0, 1), "flights": round(time.time() - t1, 1)},

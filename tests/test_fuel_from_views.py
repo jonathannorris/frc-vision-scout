@@ -174,3 +174,18 @@ def test_a_failed_counter_leaves_no_old_files(match, monkeypatch):
     monkeypatch.setattr(VL, "run", lambda mid: 1 / 0)
     assert FV.count_launches(m) is False
     assert FV.read(m, None, 0, N - 1)["alliances"] == []
+
+
+def test_counts_from_the_houston_layouts_field_camera_carry_their_own_source_and_a_wider_high(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views()
+    inp, _, rf, _ = split(m)
+    ontario = {r["slot"]: r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams) if r["period"] == "total"}
+    (cfg.out_dir(m) / VL.REPORT_FILE).write_text(json.dumps({"source": VL.SOURCE_FIELD}))
+    inp, _, rf, _ = split(m)
+    houston = {r["slot"]: r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams) if r["period"] == "total"}
+    assert ontario["R1"]["source"] == "alliance_view" and houston["R1"]["source"] == "field_camera_v3"
+    assert rf.loc[("R1", "total")].launch_source == "field_camera_v3"
+    a, b = ontario["R1"], houston["R1"]
+    assert (a["shots"], a["shots_low"]) == (b["shots"], b["shots_low"]) and b["shots_high"] >= a["shots_high"] + 7
