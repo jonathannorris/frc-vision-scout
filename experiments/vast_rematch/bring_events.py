@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,7 +27,9 @@ for q in sorted(L.glob("*/queue.json")):
     r, Q = q.parent, json.loads(q.read_text())
     s = json.loads((r / "state.json").read_text()) if (r / "state.json").exists() else {}
     o["lanes"][r.name] = {"events": {(e.get("run") or e["event"]): {"event": e["event"], "matches": len(e.get("matches") or [])} for e in Q["events"]},
-                          "done": list(s.get("events_done") or {}), "left_out": s.get("left_out") or {}, "halted": (r / "HALTED").exists()}
+                          "done": list(s.get("events_done") or {}), "left_out": s.get("left_out") or {}, "halted": (r / "HALTED").exists(),
+                          "stops": [[y["at"], y["why"]] for y in s.get("yields") or [] if y["why"].startswith("only ")],
+                          "full": sum(f.read_text(errors="replace").count("the card is full") for f in r.glob("data/work/2026*/batch/log.txt"))}
 print(json.dumps(o))
 '''
 
@@ -36,6 +39,20 @@ def state(b, lanes: str) -> dict:
     if r.returncode:
         raise RuntimeError(r.stderr[-300:])
     return json.loads(r.stdout)
+
+
+def warnings(d: dict, seen: dict) -> list[str]:
+    """What goes wrong without a failure: steps stopped for want of memory or disk (their work is lost each time), a full card (the step waits and starts again)."""
+    out, n = [], len(d["stops"])
+    if n > seen.get("stops", 0):
+        t = [datetime.fromisoformat(at) for at, _ in d["stops"]]
+        k = sum((t[-1] - x).total_seconds() < 3600 for x in t)
+        out.append(f"{'WARNING ' if k > 2 else ''}stopped to give way {n} times, {k} in the last hour: {d['stops'][-1][1]}")
+    if d["full"] >= seen.get("full", 0) + 20:
+        out.append(f"WARNING the card was full {d['full']} times")
+        seen["full"] = d["full"]
+    seen["stops"] = n
+    return out
 
 
 def bring(b, lanes: str, lane: str, run: str, ev: str, home: Path) -> int:
@@ -70,7 +87,7 @@ def main() -> int:
     ap.add_argument("--every", type=float, default=120)
     ap.add_argument("--least-gb", type=float, default=20, help="stop when the home disk has less room than this")
     a = ap.parse_args()
-    b, told = remote.Box(a.work, a.label), set()
+    b, told, seen = remote.Box(a.work, a.label), set(), {}
     a.home.mkdir(parents=True, exist_ok=True)
     say = lambda x: print(f"{time.strftime('%H:%M:%S')} {x}", flush=True)      # noqa: E731
     while True:
@@ -84,6 +101,8 @@ def main() -> int:
                 if d["halted"] and lane not in told:
                     told.add(lane)
                     say(f"HALTED {lane}")
+                for x in warnings(d, seen.setdefault(lane, {})):
+                    say(f"{x} ({lane})")
                 for run, e in d["events"].items():
                     if (a.home / run).exists():
                         continue
