@@ -290,8 +290,9 @@ def woven(match_id: str, first: int, last: int, area: Area) -> bool:
     """Are the match's frames interlaced (a whole division of the 2026 Championship is)? A fast ball is then two striped
     ghosts. Decided on COMB_FRAMES frames over the match."""
     from .config import video_frame_step, video_path
+    from .video import open_video
 
-    cap, k, got = cv2.VideoCapture(str(video_path(match_id))), video_frame_step(match_id), []
+    cap, k, got = open_video(video_path(match_id)), video_frame_step(match_id), []
     rows = slice(area.rows[0] + 176, area.rows[1])                # below the score bar
     for f in np.linspace(first, last - 2, COMB_FRAMES).astype(int):
         cap.set(cv2.CAP_PROP_POS_FRAMES, int(f) * k)
