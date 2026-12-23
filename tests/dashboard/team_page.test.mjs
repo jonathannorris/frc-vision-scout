@@ -17,6 +17,8 @@ test("standing: among teams with enough matches; for time stopped less is better
   const t = (n, fuel, dead_s = null) => ({ season: { n, fuel, dead_s }, events: { e: {} } }), season = { min_matches: 3, teams: { 1: t(5, 100, 4), 2: t(5, 150, 9), 3: t(2, 900, 0), 4: t(9, 50) } };
   assert.deepEqual(standing(season, "1").map((m) => [m.k, m.rank, m.of]), [["fuel", 2, 3], ["dead_s", 1, 2]]);
   assert.deepEqual([standing(season, "3"), standing(season, "77")], [[], []]);
+  const d = (def_s, def_n) => ({ season: { n: 9, def_s, def_n }, events: { e: {} } }), D = { min_matches: 3, teams: { 1: d(5, 9), 2: d(9, 2), 3: d(1, 3) } };
+  assert.deepEqual([standing(D, "1").map((m) => [m.k, m.rank, m.of]), standing(D, "2")], [[["def_s", 1, 2]], []]);
 });
 
 test("groups: the team's district, its championship and Houston, where it played", () => {

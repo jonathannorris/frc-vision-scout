@@ -1,0 +1,163 @@
+"""Close defence per robot and match, from the site's exported files: seconds a robot spends within 5 ft of an opponent on
+the opponents' side of the field.
+
+    uv run python -m frc_vision_scout.defence            # work out what the cache lacks and print a summary
+
+The rule (that of data/work/dead_defence_20261206, defence_v3, its zone clause only). A frame of teleop counts for a robot when
+  - an opposing robot's centre is within CLOSE_FT of its own,
+  - both are past the neutral zone on that opponent's side (contact in the neutral zone is not counted),
+  - both positions are usable: detected, seen in an alliance camera, or inside a gap of at most GAP_S,
+  - the video runs: frames where the match clock stands still for more than STALL_S, and the cuts of a broadcast stall
+    (meta broadcast_stalls / match_window), are left out.
+A robot is counted in a match (its number is not None) when its position is usable for at least MIN_USABLE of teleop: with less,
+a small number would say "no defence" where it was only not seen. On 22 Dec 2026 that left out 1.7 % of 12,222 robot-matches (the
+median robot is usable for 95 %). No-shows and withheld robots are left out by dashboard_season.
+
+dashboard_season joins `match_defence` into season_matches.json ("def_s" per slot) and season.json (see its docstring). Results are
+kept in data/analysis/defence_cache.json, keyed by match and by the export they were made from (exported_at, size of frames.json) and
+RULE, so a season build reads the frames.json of new or changed matches only. numpy is imported when a match is worked out.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+RULE = 1                 # raise it when the rule changes: every cached result is then worked out again
+CLOSE_FT, GAP_S, STALL_S = 5.0, 2.0, 1.3
+MIN_USABLE = 0.6         # of teleop
+PLAYED_S = 10.0          # a robot "played defence" in a match with this much of it (the page's word for it)
+SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
+FT_M = 0.3048
+
+
+def _runs(mask):
+    import numpy as np
+    d = np.diff(np.concatenate([[0], np.asarray(mask, np.int8), [0]]))
+    return zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1))
+
+
+def close_defence(meta: dict, frames: dict, neutral: tuple[float, float]) -> dict[str, dict]:
+    """{slot: {"def_s", "usable"}}: seconds of close defence, and the share of teleop its position was usable for. `neutral` is
+    the neutral zone's (low, high) x in metres; the blue alliance's side is below it, the red one's above."""
+    import numpy as np
+    fps, f0, ev = float(meta["fps"]), int(frames["tracks_f0"]), meta["events"]
+    tracks = frames.get("tracks") or {}
+    n = max((len((tracks.get(s) or {}).get("status") or "") for s in SLOTS), default=0)
+    if not n or ev.get("teleop_start") is None or ev.get("match_end") is None:
+        return {}
+    f = np.arange(f0, f0 + n)
+    teleop = (f >= ev["teleop_start"]) & (f < ev["match_end"])
+    for a, b in [c[:2] for c in ((meta.get("broadcast_stalls") or {}).get("cuts") or (meta.get("match_window") or {}).get("cuts") or [])]:
+        teleop[max(0, a - f0):max(0, b - f0)] = False   # not match time at all
+    clock = np.full(n, np.nan)
+    steps = (frames.get("overlay") or {}).get("timer_s") or []
+    for i, (a, v) in enumerate(steps):
+        b = steps[i + 1][0] if i + 1 < len(steps) else f0 + n
+        if v is not None and b > f0:
+            clock[max(0, a - f0):b - f0] = v
+    live = teleop.copy()
+    edge = np.flatnonzero(np.concatenate([[True], ~(clock[1:] == clock[:-1]), [True]]))
+    for a, b in zip(edge[:-1], edge[1:]):
+        if (b - a) / fps > STALL_S:   # a run of one value; an unread clock (nan) never makes a run
+            live[a:b] = False
+    x, y = np.full((6, n), np.nan), np.full((6, n), np.nan)
+    use = np.zeros((6, n), bool)
+    for k, s in enumerate(SLOTS):
+        t = tracks.get(s) or {}
+        st = t.get("status") or ""
+        if len(st) != n:
+            continue
+        x[k], y[k] = np.array(t["x"], float), np.array(t["y"], float)
+        pos = t.get("pos_state")
+        c = np.frombuffer((pos if isinstance(pos, str) and len(pos) == n else st).encode(), "S1")
+        use[k] = (c == b"d") | (c == b"v")
+        for a, b in _runs(c == b"c"):
+            if (b - a) / fps <= GAP_S and a > 0 and b < n:
+                use[k, a:b] = True
+        use[k] &= np.isfinite(x[k]) & np.isfinite(y[k])
+    out, whole = {}, max(1, int(teleop.sum()))
+    with np.errstate(invalid="ignore"):
+        for k, s in enumerate(SLOTS):
+            theirs = (x < neutral[0]) if k < 3 else (x > neutral[1])
+            here = use[k] & live & theirs[k]
+            near = np.zeros(n, bool)
+            for j in (range(3, 6) if k < 3 else range(3)):
+                near |= here & use[j] & theirs[j] & (np.hypot(x[k] - x[j], y[k] - y[j]) <= CLOSE_FT * FT_M)
+            out[s] = {"def_s": round(float(near.sum()) / fps, 1), "usable": round(float((use[k] & live).sum()) / whole, 3)}
+    return out
+
+
+def cache_path() -> Path:
+    """FRC_DEFENCE_CACHE overrides"""
+    if os.environ.get("FRC_DEFENCE_CACHE"):
+        return Path(os.environ["FRC_DEFENCE_CACHE"])
+    from .config import PROJECT_ROOT
+    return PROJECT_ROOT / "data" / "analysis" / "defence_cache.json"
+
+
+class DefenceCache:
+    """close_defence of exported matches, kept between season builds"""
+
+    def __init__(self, path: Path | None = None):
+        self.path, self.new, self.kept = Path(path) if path else cache_path(), 0, 0
+        try:
+            d = json.loads(self.path.read_text())
+            self.d = d["matches"] if d.get("rule") == RULE else {}
+        except (OSError, ValueError, KeyError, AttributeError):
+            self.d = {}
+        self.neutral = None
+
+    def match(self, folder: Path, meta: dict) -> dict[str, float | None]:
+        """{slot: seconds or None (not counted)} for one exported match folder; {} when it cannot be worked out"""
+        fp = Path(folder) / "frames.json"
+        try:
+            key = f"{meta.get('exported_at')}|{fp.stat().st_size}"
+        except OSError:
+            return {}
+        mid = meta.get("id") or Path(folder).name
+        hit = self.d.get(mid)
+        if not hit or hit.get("of") != key:
+            if self.neutral is None:
+                from .field_geometry import zone_bounds
+                self.neutral = tuple(zone_bounds()["neutral_zone"])
+            try:
+                r = close_defence(meta, json.loads(fp.read_bytes()), self.neutral)
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                print(f"defence: {mid} left out ({type(e).__name__}: {e})", file=sys.stderr)
+                return {}
+            hit = self.d[mid] = {"of": key, "s": {s: [v["def_s"], v["usable"]] for s, v in r.items()}}
+            self.new += 1
+        else:
+            self.kept += 1
+        return {s: (v if u >= MIN_USABLE else None) for s, (v, u) in hit["s"].items()}
+
+    def save(self) -> None:
+        if not self.new:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(f".{self.path.name}.tmp-{os.getpid()}")
+        tmp.write_text(json.dumps({"rule": RULE, "matches": self.d}, separators=(",", ":")))
+        tmp.replace(self.path)
+
+
+def main() -> int:
+    from .config import event_excluded
+    from .dashboard_season import default_dash_dir
+    cache, vals, out = DefenceCache(), [], 0
+    for mp in sorted(default_dash_dir().glob("[!.]*/meta.json")):
+        meta = json.loads(mp.read_text())
+        if event_excluded(meta.get("event_key") or ""):
+            continue
+        v = list(cache.match(mp.parent, meta).values())
+        out += sum(x is None for x in v)
+        vals += [x for x in v if x is not None]
+    cache.save()
+    print(f"defence: {cache.new} matches worked out, {cache.kept} from {cache.path}; {len(vals)} robots counted, {out} seen too little; "
+          f"{sum(x >= PLAYED_S for x in vals) / max(1, len(vals)):.1%} played {PLAYED_S:.0f} s or more")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

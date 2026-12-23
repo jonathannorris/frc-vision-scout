@@ -121,7 +121,7 @@ export const METRICS = [
   { id: "fuel", label: "Fuel", unit: "fuel", note: "Fuel scored in a match." },
   { id: "auto", label: "Auto", unit: "fuel", note: "Fuel scored in auto." },
   { id: "pass_own", label: "Passes", unit: "passes", note: "Fuel sent towards its own zone. Some passes are not seen." },
-  { id: "def_s", label: "Defence", unit: "seconds", note: "Seconds within 5 ft of an opponent at the opponents' end of the field." },
+  { id: "def_s", label: "Defence", unit: "seconds", note: "Close defence: seconds within 5 ft of an opponent on their side of the field. Blocking in the neutral zone is not counted." },
   { id: "dist_m", label: "Distance", unit: "ft", conv: toFt, note: "Feet driven in a match." },
   { id: "dead_s", label: "Stopped", unit: "seconds", note: "Seconds standing still for no visible reason." },
 ];
@@ -164,8 +164,8 @@ export function stripsHtml(S, metric, shown) {
 }
 
 // ------------------------------------------------------------------ scouting: defence
-// season_matches.json "def_s": seconds of teleop a robot is within 5 ft of an opponent, both past the middle at the opponents'
-// end. Of the robots that spend over a minute there, 95 % reach 10 s; of those that stay out of there none do (22 Dec 2026)
+// season_matches.json "def_s" (src/frc_vision_scout/defence.py): seconds of teleop within 5 ft of an opponent, both past the
+// neutral zone on that opponent's side; null when the robot was seen too little to say. Of the robots that spend over a minute there, 95 % reach 10 s; of those that stay out of there none do (22 Dec 2026)
 export const DEF_MIN = 10;
 export const defended = (g) => g.def_s !== null && g.def_s >= DEF_MIN;
 // "1 in 5"; above 3 in 10 the nearest simple fraction, "2 in 5"
@@ -175,30 +175,16 @@ export function oneIn(share) {
   const [a, b] = [[1, 1], [9, 10], [4, 5], [3, 4], [2, 3], [3, 5], [1, 2], [2, 5], [1, 3]].reduce((x, y) => (Math.abs(y[0] / y[1] - share) < Math.abs(x[0] / x[1] - share) ? y : x));
   return a === b ? "all" : `${a} in ${b}`;
 }
-// per event: robots that played defence of robots counted, in qualifications and playoffs, and seconds of it per match
-export function defenceByEvent(figs) {
-  const out = new Map(), at = figs && figs.fields ? figs.fields.indexOf("def_s") : -1;
-  if (at < 0) return out;
-  for (const [id, m] of Object.entries(figs.matches)) {
-    const cut = id.lastIndexOf("_"), ek = id.slice(0, cut), skip = new Set([...(m.dnp || []), ...(m.doubt || [])]);
-    const v = (m.s || []).filter((s, i) => s && !skip.has(figs.slots[i]) && fin(s[at])).map((s) => s[at]);
-    if (!v.length) continue;
-    if (!out.has(ek)) out.set(ek, { qm: [0, 0], po: [0, 0], matches: 0, sum: 0 });
-    const e = out.get(ek), k = id.slice(cut + 1).startsWith("qm") ? e.qm : e.po;
-    k[0] += v.filter((x) => x >= DEF_MIN).length; k[1] += v.length; e.matches++; e.sum += v.reduce((a, b) => a + b, 0);
-  }
-  for (const e of out.values()) { e.share = (e.qm[0] + e.po[0]) / (e.qm[1] + e.po[1]); e.secs = e.sum / e.matches; }
-  return out;
-}
-export const DEF_NOTE = `Playing defence means at least ${DEF_MIN} seconds of a match within 5 ft of an opponent, at the opponents' end of the field. Contact in the middle is not counted.`;
-export function defenceHtml(by, ek, games) {
-  const e = by.get(ek);
+export const DEF_NOTE = `Close defence is time within 5 ft of an opponent on their side of the field; a robot played defence in a match with at least ${DEF_MIN} seconds of it. Blocking in the neutral zone is not counted.`;
+// events: season.json events, those with "defence": {qm: [robots that played it, robots counted], playoff: [...], s_match}
+export function defenceHtml(events, ek, games) {
+  const e = (events[ek] || {}).defence;
   if (!e) return "";
-  const all = [...by.values()], share = ([a, n]) => (n ? a / n : null), typical = (k) => { const v = all.map((x) => share(x[k])).filter((x) => x !== null); return v.length ? mean(v) : null; };
-  const rows = [["Qualifications", share(e.qm), typical("qm")], ["Playoffs", share(e.po), typical("po")]].filter((r) => r[1] !== null), top = Math.max(0.4, ...rows.flat().filter((x) => typeof x === "number")), w = (v) => `${((v / top) * 100).toFixed(1)}%`;
-  const place = 1 + all.filter((x) => x.secs > e.secs).length, pc = (v) => `${Math.round(v * 100)}%`;
+  const all = Object.values(events).map((x) => x.defence).filter(Boolean), total = [e.qm[0] + e.playoff[0], e.qm[1] + e.playoff[1]], share = ([a, n]) => (n ? a / n : null), typical = (k) => { const v = all.map((x) => share(x[k])).filter((x) => x !== null); return v.length ? mean(v) : null; };
+  const rows = [["Qualifications", share(e.qm), typical("qm")], ["Playoffs", share(e.playoff), typical("playoff")]].filter((r) => r[1] !== null), top = Math.max(0.4, ...rows.flat().filter((x) => typeof x === "number")), w = (v) => `${((v / top) * 100).toFixed(1)}%`;
+  const place = 1 + all.filter((x) => x.s_match > e.s_match).length, pc = (v) => `${Math.round(v * 100)}%`;
   const teams = [...games].map(([team, l]) => { const g = l.filter((x) => x.def_s !== null); return { team, n: g.length, d: g.filter(defended).length }; }).filter((t) => t.d >= 2).sort((a, b) => b.d / b.n - a.d / a.n || b.d - a.d).slice(0, 5);
-  return `<p class="ec-say"><b>${oneIn(e.share)}</b> robots played defence in a match here.${all.length > 2 ? ` Together they spent ${Math.round(e.secs)} seconds a match on it, ${place === 1 ? "the most" : place === all.length ? "the least" : nth(place)} of ${all.length} events.` : ""}</p>
+  return `<p class="ec-say"><b>${oneIn(share(total))}</b> robots played defence in a match here.${all.length > 2 ? ` Together they spent ${Math.round(e.s_match)} seconds a match on it, ${place === 1 ? "the most" : place === all.length ? "the least" : nth(place)} of ${all.length} events.` : ""}</p>
     <div class="ec-rows ec-def">${rows.map(([n, v, t]) => `<div class="r"><span class="nm">${n}</span><span class="tr"><i style="width:${w(v)}"></i>${t !== null && all.length > 2 ? `<s style="left:${w(t)}" title="average event: ${pc(t)}"></s>` : ""}</span><span class="v">${pc(v)}</span></div>`).join("")}</div>
     ${all.length > 2 ? `<p class="ec-defkey">Share of robots playing defence <span>average event</span></p>` : ""}
     ${teams.length ? `<h3>Most often on defence</h3><div class="ec-rows ec-def">${teams.map((t) => `<a class="r" href="${teamHref(t.team)}">${who(t.team)}<span class="tr"><i style="width:${pc(t.d / t.n)}"></i></span><span class="v">${t.d} of ${t.n}</span></a>`).join("")}</div>` : ""}

@@ -13,7 +13,8 @@ import * as C from "./eventcharts.js";
 
 const $ = (id) => document.getElementById(id);
 const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
-const num = (v) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : String(Math.round(v)));
+// one decimal first, as in season.json, so an average made here and the one stored there read the same
+const num = (x, v = Math.round(x * 10) / 10) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : String(Math.round(v)));
 const TABS = [["scouting", "Scouting", ""], ["auto", "Autos", "/auto"], ["matches", "Matches", "/matches"]];
 const NO_DISTRICT = ["Regionals", "Other events"], isChamps = (ek) => /^\d{4}[a-z]{2}s?cmp\d?$|^\d{4}cancmp$/.test(ek);
 export const tabOf = (t) => (t === "auto" || t === "matches" ? t : "scouting"); // "compare", an old tab, opens Scouting
@@ -55,16 +56,18 @@ export function groupsOf(season, team) {
     { id: "houston", name: "Championship", where: "at the championship in Houston", eks: lines.filter(isHouston).map((l) => l.key) }];
   return out.filter((g) => !g.eks || g.eks.some((k) => mine.has(k)));
 }
+const COUNTED = { pass_own: "extras_n", dead_s: "extras_n", def_s: "def_n" };
 // a team's averages over some events; its season's own numbers when those are all it played
 export function averageAt(t, eks) {
   const all = Object.keys(t.events), at = eks ? all.filter((k) => eks.includes(k)) : all;
   if (at.length === all.length) return t.season;
   if (!at.length) return null;
   const out = { n: at.reduce((a, k) => a + t.events[k].n, 0) };
-  for (const [k] of STAND) { // passes and stopped time are weighed by the matches they were counted in (extras_n)
+  for (const [k] of STAND) { // passes, stopped time and defence are weighed by the matches they were counted in
     let w = 0, v = 0;
-    for (const e of at.map((ek) => t.events[ek])) if (fin(e[k])) { const n = (k === "pass_own" || k === "dead_s") && fin(e.extras_n) ? e.extras_n : e.n; w += n; v += n * e[k]; }
+    for (const e of at.map((ek) => t.events[ek])) if (fin(e[k])) { const n = COUNTED[k] && fin(e[COUNTED[k]]) ? e[COUNTED[k]] : e.n; w += n; v += n * e[k]; }
     out[k] = w ? v / w : null;
+    if (COUNTED[k]) out[COUNTED[k]] = w;
   }
   return out;
 }
@@ -78,8 +81,9 @@ export function standing(season, team, eks = null) {
   const me = averageAt(season.teams[team], eks), others = Object.values(season.teams).map((t) => averageAt(t, eks)).filter((s) => s && s.n >= min);
   if (!me || me.n < min) return out;
   for (const [k, label, unit = "", conv, less] of STAND) {
-    if (!fin(me[k])) continue;
-    const c = conv || ((v) => v), all = others.filter((s) => fin(s[k])).map((s) => c(+s[k])).sort((a, b) => a - b), v = c(+me[k]);
+    const enough = (s) => fin(s[k]) && !(k === "def_s" && s.def_n < min); // defence asks for that many matches where it was counted
+    if (!enough(me)) continue;
+    const c = conv || ((v) => v), all = others.filter(enough).map((s) => c(+s[k])).sort((a, b) => a - b), v = c(+me[k]);
     out.push({ k, label, unit, less: !!less, v, all, of: all.length, rank: 1 + all.filter((x) => (less ? x < v : x > v)).length });
   }
   return out;
@@ -136,10 +140,11 @@ function zonesHtml(season, team, evs) {
 }
 
 // how often it plays defence: a square per match, filled when it did
-function defenceHtml(evs, figs) {
+function defenceHtml(evs, season) {
   const list = evs.map((e) => ({ name: e.name, g: e.games.filter((g) => g.def_s !== null) })).filter((e) => e.g.length), all = list.flatMap((e) => e.g), n = all.filter(C.defended).length;
-  if (!all.length) return "";
-  const by = [...C.defenceByEvent(figs).values()], typical = by.reduce((a, e) => a + e.qm[0] + e.po[0], 0) / by.reduce((a, e) => a + e.qm[1] + e.po[1], 0);
+  const d = season.season.defence;
+  if (!all.length || !d) return "";
+  const typical = (d.qm[0] + d.playoff[0]) / (d.qm[1] + d.playoff[1]);
   return `<p class="ec-say">Played defence in <b>${n} of ${all.length}</b> matches. The average robot does in ${C.oneIn(typical)}.</p>
     <div class="ec-rows tp-def">${list.map((e) => `<div class="r"><span class="nm">${esc(e.name)}</span><span class="sq">${e.g.map((g) => `<i class="${C.defended(g) ? "on" : ""}${g.playoff ? " po" : ""}" title="${esc(g.label)}: ${Math.round(g.def_s)} seconds"></i>`).join("")}</span><span class="v">${e.g.filter(C.defended).length} of ${e.g.length}</span></div>`).join("")}</div>
     <p class="note small">A square is one match, filled when it played defence; playoff matches have a white edge. ${C.DEF_NOTE}</p>`;
@@ -213,13 +218,13 @@ export class TeamView {
     if (!evs.length) { el.innerHTML = `<p class="dim">No matches for team ${esc(team)} on this site. ${tbaTeamLink(team, null, { text: "The Blue Alliance" })}</p>`; return; }
     if (tab === "matches") this.matches(el, team, evs, season, figs);
     else if (tab === "auto") await this.autos(el, team, evs);
-    else this.scouting(el, team, evs, season, figs);
+    else this.scouting(el, team, evs, season);
   }
 
-  scouting(el, team, evs, season, figs) {
+  scouting(el, team, evs, season) {
     const games = evs.flatMap((e) => e.games), st = season && season.teams[team];
     if (!games.length || !st) { el.innerHTML = `<p class="dim">No numbers from video for this team yet. Its results are under <a href="/team/${encodeURIComponent(team)}/matches">Matches</a>.</p>`; return; }
-    const metrics = C.metricsOf(new Map([[team, games]])), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks).length), s = st.season, defence = defenceHtml(evs, figs);
+    const metrics = C.metricsOf(new Map([[team, games]])), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks).length), s = st.season, defence = defenceHtml(evs, season);
     const left = [s.dnp ? `${int(s.dnp)} it did not play` : "", s.doubt ? `${int(s.doubt)} it may not have played` : ""].filter(Boolean).join(" and ");
     el.innerHTML = `<p class="ec-src scout">From our video tracking, ${int(games.length)} matches. Numbers for one robot are estimates.</p>
       <h2>Match by match</h2>

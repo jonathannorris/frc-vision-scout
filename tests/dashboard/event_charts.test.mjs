@@ -75,15 +75,14 @@ test("ratings: EPA where Statbotics has it, else OPR, else none", () => {
   delete TBA.events.x; delete TBA.events.y;
 });
 
-test("defence: robots that did of robots counted, quals and playoffs apart, nobody counted who was not there", () => {
-  const s = (def_s) => [50, def_s], figs = { fields: ["fuel", "def_s"], slots: ["R1", "R2", "B1"], matches: {
-    "2026a_qm1": { s: [s(12), s(3), s(40)], dnp: ["B1"] }, "2026a_f1m1": { s: [s(10), s(9.9), null] }, "2026b_qm1": { s: [s(null), s(0), s(0)] } } };
-  const by = C.defenceByEvent(figs), a = by.get("2026a");
-  assert.deepEqual([a.qm, a.po, a.matches, a.share], [[1, 2], [1, 2], 2, 0.5]);
-  assert.ok(Math.abs(a.secs - 17.45) < 1e-9);
-  assert.deepEqual(by.get("2026b").qm, [0, 2]);
-  assert.equal(C.defenceByEvent({ fields: ["fuel"], slots: [], matches: {} }).size, 0); // an export without the number: nothing shown
-  assert.equal(C.defenceHtml(new Map(), "2026a", new Map()), "");
+test("defence: an event's share beside the average event, its place, and nothing without the numbers", () => {
+  const d = (qm, playoff, s_match) => ({ defence: { qm, playoff, s_match } }), events = { a: d([10, 100], [6, 20], 30), b: d([30, 100], [0, 0], 50), c: d([20, 100], [2, 20], 10), old: {} };
+  const g = (...v) => v.map((def_s) => ({ def_s })), h = C.defenceHtml(events, "a", new Map([["7", g(12, 10, 3, null)], ["8", g(50, 1)]]));
+  assert.match(h, /<b>1 in 8<\/b> robots .* spent 30 seconds a match on it, 2nd of 3 events/);
+  assert.deepEqual([...h.matchAll(/average event: (\d+)%/g)].map((m) => m[1]), ["20", "20"]);
+  assert.match(h, /2 of 3<\/span>/); // the null match is not counted
+  assert.doesNotMatch(h, /team\/8/); // one match is not "often"
+  assert.equal(C.defenceHtml(events, "old", new Map()), "");
 });
 
 test("shares in words", () => assert.deepEqual([0, 0.04, 0.21, 0.42, 0.5, 0.66, 0.92, 1].map(C.oneIn), ["none", "1 in 25", "1 in 5", "2 in 5", "1 in 2", "2 in 3", "9 in 10", "all"]));

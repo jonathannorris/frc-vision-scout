@@ -98,11 +98,11 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   match and the event's place among all, the teams that did it most), *Does it match the ratings?* (our fuel
   estimate against EPA or OPR for fuel, the one place where the two kinds meet), the full table of tracked numbers, folded,
   and the event's totals as text.
-- **Defence** (22 Dec 2026, owner's request): seconds of teleop within 5 ft of an opponent with both past the neutral zone at
-  the opponents' end, from `season_matches.json` `def_s` per slot and `season.json` `def_s` per team; 10 seconds or more is
-  "played defence" (`DEF_MIN` in `js/eventcharts.js`). Contact in the neutral zone is not counted. The rule is that of
-  `data/work/dead_defence_20261206` (zone clause); a spot check of 12 stretches on video, on the tracks of 6 Dec, found 10
-  right and 2 that could not be seen. While an export has no `def_s`, everything about defence is hidden.
+- **Defence** (22 Dec 2026, owner's request): *close defence*, seconds of teleop within 5 ft of an opponent on their side of
+  the field, both past the neutral zone; blocking in the neutral zone is not counted. Worked out by
+  `src/frc_vision_scout/defence.py` in the season build: `season_matches.json` `def_s` per slot (null = seen for less than 60 %
+  of teleop, or no numbers for the robot), `season.json` `def_s`, `def_n`, `def_played` per team and `defence` per event. 10
+  seconds or more is "played defence". Rankings ask for 3 matches where it was counted. An export without these hides it all.
 - **Event > Rankings**: official rank and record beside the rating, as bars with auto lighter, in order of either. The
   rating is Statbotics' EPA, or TBA's OPR for an event Statbotics has no ratings for here (12 of 23 events on 22 Dec 2026);
   a mark shows a rating at least a sixth of the field (5 places or more) away from the rank. The full table is folded.
