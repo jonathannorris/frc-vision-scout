@@ -13,6 +13,7 @@ import time
 import types
 from pathlib import Path
 
+import pytest
 import numpy as np
 import pandas as pd
 
@@ -404,3 +405,33 @@ def test_batch_writes_and_clears_the_marker(tmp_path, monkeypatch):
     r.mf_advance(M)
     assert not IM.matcher_path(M, IC.FALLBACK_FILE).exists()
     assert "combine_fallback" not in r.st[M]["info"]["matcher_first"]
+
+
+class _WentOn(Exception):
+    pass
+
+
+@pytest.mark.parametrize("args, setting, starts, falls_back", [
+    ([], None, False, False), (["--from", "track"], None, False, False), (["--from", "identify", "--until", "identify"], None, False, False),
+    (["--from", "track"], "1", True, True), (["--until", "detect"], None, True, False), (["--from", "fuel"], None, True, False)])
+def test_a_missing_matcher_stops_the_run_unless_allowed(tmp_path, monkeypatch, capsys, args, setting, starts, falls_back):
+    """The names of a finished match were lost without a word when it was repeated from the tracker on where the matcher's
+    files are missing (experiment 101). A run that names nobody does not need them."""
+    _dirs(tmp_path, monkeypatch)
+    monkeypatch.setenv(IC.FALLBACK_ENV, "")
+    for k in ("FRC_IDENTITY_AUTO", "FRC_IDENTITY_MODE"):
+        monkeypatch.setenv(k, "")
+    monkeypatch.setenv(batch.OPTIONAL_ENV, setting or "")
+
+    def went_on():
+        raise _WentOn
+    monkeypatch.setattr("frc_vision_scout.identity.apply_pipeline_defaults", went_on)
+    run = ["run", "--matches", M, "--identity", *args]
+    if starts:
+        with pytest.raises(_WentOn):
+            batch.main(run)
+    else:
+        assert batch.main(run) == 2
+        said = capsys.readouterr().out
+        assert "the matcher cannot run (" in said and "FRC_MATCHER_MODEL" in said and batch.OPTIONAL_ENV in said      # the season queue looks for the first words
+    assert bool(os.environ[IC.FALLBACK_ENV]) == falls_back

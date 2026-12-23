@@ -139,6 +139,23 @@ def matcher_first_enabled() -> bool:
     return identity_enabled() and matcher_chain()
 
 
+OPTIONAL_ENV = "FRC_MATCHER_OPTIONAL"
+
+
+def matcher_optional() -> bool:
+    """May combined naming go on with the bumper reader alone when the matcher cannot run (FRC_MATCHER_OPTIONAL=1)? Not by
+    default since 23 Dec 2026: a repeat "from the tracker on" on a machine without the DINOv2 files dropped the matcher's
+    names of a finished match and ended with "ok" (experiment 101)."""
+    return os.environ.get(OPTIONAL_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def names_robots(from_stage: str | None, until: str | None) -> bool:
+    """Does a run over these stages name robots (the matcher's steps up to the final track)? Detection alone does not, nor do shots,
+    fuel and export of a tracked match."""
+    at = STAGES_MF.index
+    return at(from_stage or STAGES_MF[0]) <= at("track") and at(until or STAGES_MF[-1]) >= at(MATCHER_STAGES[0])
+
+
 def combined_setup_problem() -> str | None:
     """Combined mode: why the matcher cannot run in this batch (None when it can). The model files and DINOv2 cache
     (identity_match.check_setup) and torch being installed; checked in the main process without importing torch.
@@ -2542,8 +2559,8 @@ def build_parser() -> argparse.ArgumentParser:
                         "needs_identity_check from identity.json")
     p.add_argument("--identity-mode", choices=["reader", "matcher_first", "matcher_only", "combined"], default=None,
                    help="with --identity: combined (the default; FRC_IDENTITY_MODE) = reader and matcher on every "
-                        "match, named by identity_combine.py's rule (experiment 71), the reader alone where the "
-                        "matcher cannot run (reason recorded); reader = the bumper-number reader alone, as before; "
+                        "match, named by identity_combine.py's rule (experiment 71); a matcher whose files are missing stops "
+                        "the run (FRC_MATCHER_OPTIONAL=1: the reader alone then, reason recorded); reader = the bumper-number reader alone, as before; "
                         "matcher_first = name robots with the same-robot matcher against the event's photo library "
                         "and call the reader only when a fixed rule says so (identity_match.py); matcher_only")
     p.add_argument("--seed-matches", type=int, default=None,
@@ -2631,12 +2648,17 @@ def main(argv=None) -> int:
         from .identity_combine import FALLBACK_ENV
         from .identity_match import check_setup, combined_mode
 
-        if combined_mode():   # the default: a matcher that cannot run sends every match to the reader, not a failure
+        if combined_mode():
             why = combined_setup_problem()
-            if why:
+            if why and matcher_optional():
                 os.environ[FALLBACK_ENV] = why   # inherited by the workers: the final track's reason (fallback "setup")
                 print(f"combined naming: the matcher cannot run ({why}); every match is named by the bumper reader "
                       f"alone and the reason recorded per match", flush=True)
+            elif why and names_robots(getattr(a, "from_stage", None), getattr(a, "until", None)):
+                print(f"combined naming: the matcher cannot run ({why}). Nothing was started: without it robots would be named by the bumper reader "
+                      f"alone, and names from the matcher that are already there would be lost. Put the files in place, or say what you want: "
+                      f"{OPTIONAL_ENV}=1 goes on without it, --identity-mode reader names by the bumper reader.", flush=True)
+                return 2
         else:
             try:
                 check_setup()   # model, gate, base library and the DINOv2 cache: fail before any work starts

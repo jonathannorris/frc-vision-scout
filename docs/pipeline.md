@@ -1564,7 +1564,11 @@ These are model files outside the repository. `FRC_MATCHER_MODEL`, `FRC_MATCHER_
 `FRC_MATCHER_BASE_LIBRARY` and `FRC_MATCHER_LIBRARY` point elsewhere. The DINOv2 base weights must be in the
 local Hugging Face cache (`HF_HOME`); nothing is downloaded.
 
-**When the matcher cannot be used, the match is named by the reader alone.** The run does not fail and the names are
+**When the matcher's files are missing, the batch stops before any work** and says which one (since 23 Dec 2026). Before, it went on with the bumper
+reader alone and ended with `ok`: a finished match repeated "from the tracker on", on a machine without the DINOv2 files, lost the matcher's names. Two ways to go on on purpose:
+`FRC_MATCHER_OPTIONAL=1` (as before: the reader alone, reason recorded) and `--identity-mode reader`. A run that names nobody (`--until detect`, `--from fuel`) needs no matcher and starts.
+
+**When the matcher cannot be used for a match, it is named by the reader alone.** The run does not fail and the names are
 the reader's, as with `--identity-mode reader`. The reason is written in three places, so a report can count matches
 that fell back and why:
 
@@ -1574,7 +1578,7 @@ that fell back and why:
 
 | Code | When | What happens |
 |---|---|---|
-| `setup` | At the start of a batch: no matcher model or base library set or found in the default places, a missing checkpoint or gate, DINOv2 not in the cache, or torch not installed (a laptop without the identity extras, a machine without the model files) | The batch prints the reason once and runs no matcher step; every match goes to the reader |
+| `setup` | Only with `FRC_MATCHER_OPTIONAL=1`, else the batch does not start. At the start of a batch: no matcher model or base library set or found in the default places, a missing checkpoint or gate, DINOv2 not in the cache, or torch not installed (a laptop without the identity extras, a machine without the model files) | The batch prints the reason once and runs no matcher step; every match goes to the reader |
 | `no_gpu` | The `match` step finds no graphics card | That step fails without loading the model; the match goes to the reader. `FRC_MATCHER_DEVICE=cpu` runs the matcher on the processor instead (slow) |
 | `step_failed` | `track_noreads`, `match` or `match_decide` failed for the match | The match goes to the reader; a note in `data/work/<match>/matcher/combine_fallback.json` keeps an older matcher table from being used. The next run retries the step and removes the note when it succeeds |
 | `not_run` | No matcher table for the match: a single-match run outside the batch (`FRC_IDENTITY_AUTO=1 frc-vision-scout run <match>`), or a batch stopped before the matcher steps | The final track uses the reader's reads |
@@ -1668,6 +1672,7 @@ Settings (environment):
 | Setting | Default | Meaning |
 |---|---|---|
 | `FRC_IDENTITY_MODE` / `--identity-mode` | `combined` | `reader` (the reader alone), `matcher_first`, `matcher_only` |
+| `FRC_MATCHER_OPTIONAL` | off: a missing matcher file stops a run that names robots | `1`: go on with the reader alone, reason recorded |
 | `FRC_MATCHER_MODEL` | `data/work/models/matcher/v2_a` when it exists | folder of a trained matcher run (`config.json` + checkpoint) |
 | `FRC_MATCHER_CKPT` | `config.json` `ckpt`, else the step experiment 28 chose | checkpoint file in that folder |
 | `FRC_MATCHER_GATE` | `<model folder>/gate_model.npz` | the gate |
