@@ -189,3 +189,42 @@ def test_counts_from_the_houston_layouts_field_camera_carry_their_own_source_and
     assert rf.loc[("R1", "total")].launch_source == "field_camera_v3"
     a, b = ontario["R1"], houston["R1"]
     assert (a["shots"], a["shots_low"]) == (b["shots"], b["shots_low"]) and b["shots_high"] >= a["shots_high"] + 7
+
+
+def _unsure(m, inp, tables, states, frames=True):
+    rep = dict(window=[inp.f0, inp.f1], periods=[list(p) for p in inp.periods]) if frames else None
+    return FV.with_unsure(tables, m, ST.IDENTITY, rep, states, 0)
+
+
+def test_shots_under_an_unknown_name_are_counted_apart(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    r1 = [100 + 6 * i for i in range(40)]                                       # frames 100 to 334, the first one two balls
+    views([(f, "R1", "own_hub", int(f == 100)) for f in r1] + [(204, "R1", "pass", 0), (300, "R2", "own_hub", 0)])
+    inp, _, _, _ = split(m)
+    rows = FV.robot_launches(inp.extra["views"], inp.periods, inp.teams)
+    assert all(r["shots_unsure"] is None for r in rows)
+    other = dict(robot_fuel=[dict(slot="R1", period="total", fuel_low=36)])
+    states = {s: "C" * N for s in fuel.SLOTS} | {"R1": "U" * 101 + "C" * 99 + "U" * 50 + "P" * (N - 250)}
+    new = _unsure(m, inp, dict(other, robot_launches=rows), states)
+    late = sum(200 <= f < 250 for f in r1)
+    got = {(r["slot"], r["period"]): r["shots_unsure"] for r in new["robot_launches"]}
+    assert late >= 8 and got["R1", "total"] == 2 + late and got["R1", "auto"] == 2 + late and got["R1", "teleop"] == 0
+    assert got["R2", "total"] == got["B1", "total"] == 0
+    assert [{k: v for k, v in r.items() if k != "shots_unsure"} for r in new["robot_launches"]] == \
+           [{k: v for k, v in r.items() if k != "shots_unsure"} for r in rows]      # counts and ranges stay
+    assert new["robot_fuel"] is other["robot_fuel"]
+
+
+def test_without_grades_the_column_is_null(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views(fitted=("red",))
+    inp, _, _, _ = split(m)
+    tables = dict(robot_launches=FV.robot_launches(inp.extra["views"], inp.periods, inp.teams))
+    assert _unsure(m, inp, tables, None) == tables                                # certainty switched off
+    assert _unsure(m, inp, tables, {}, frames=False) == tables                    # a report from before this
+    assert FV.with_unsure({}, m, ST.IDENTITY, None, {}, 0) == {}                  # without the switch there is no such table
+    got = {(r["slot"], r["period"]): r for r in _unsure(m, inp, tables, {s: "U" * N for s in fuel.SLOTS})["robot_launches"]}
+    assert got["B1", "total"]["shots_unsure"] is None and got["B1", "total"]["shots"] is None      # no view: not counted
+    assert got["R1", "total"]["shots_unsure"] == got["R1", "total"]["shots"] == 40
