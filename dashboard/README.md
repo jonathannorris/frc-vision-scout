@@ -109,6 +109,8 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   match and the event's place among all, the teams that did it most), *Does it match the ratings?* (our fuel
   estimate against EPA or OPR for fuel, the one place where the two kinds meet), the full table of tracked numbers, folded,
   and the event's totals as text.
+- **Time defended** (23 Dec 2026): the same seconds seen from the other robot, `defd_s` per slot (last of `fields`) and `defd_s`, `defd_n` per team, `defended` per event
+  and season (robots with 10 s or more, of those counted). Made by the season build; no check against video of its own yet.
 - **Defence** (22 Dec 2026, owner's request): *close defence*, seconds of teleop within 5 ft of an opponent on their side of
   the field, both past the neutral zone; blocking in the neutral zone is not counted, nor is a robot that has stopped for 15 seconds. Worked out by
   `src/frc_vision_scout/defence.py` in the season build: `season_matches.json` `def_s` per slot (null = seen for less than 60 %

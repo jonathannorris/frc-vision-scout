@@ -150,7 +150,7 @@ def dead_time(meta: dict, frames: dict) -> dict[str, dict]:
 
 class DeadTimeCache(DefenceCache):
     """dead_time of exported matches, kept between season builds"""
-    RULE, NAME, ENV, WHAT, VALUE = RULE, "dead_time_cache.json", "FRC_DEAD_TIME_CACHE", "dead time", "dead_s"
+    RULE, NAME, ENV, WHAT, VALUES = RULE, "dead_time_cache.json", "FRC_DEAD_TIME_CACHE", "dead time", ("dead_s",)
 
     def work_out(self, meta: dict, frames: dict) -> dict[str, dict]:
         return dead_time(meta, frames)
