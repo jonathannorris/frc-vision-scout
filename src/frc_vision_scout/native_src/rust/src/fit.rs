@@ -57,7 +57,7 @@ impl Camera {
                 (r2 <= 1.1).then(|| size * ((1.0 + 3.0 * k1 * r2 + 5.0 * k2 * r2 * r2) * w).min((1.0 + k1 * r2 + k2 * r2 * r2) * w.sqrt()))
             }
             Lens::Field { k, .. } => {
-                let th = p[0].hypot(p[1]).atan2(p[2]);
+                let th = (p[0] * p[0] + p[1] * p[1]).sqrt().atan2(p[2]);
                 let u = th * th;
                 let td = th * (1.0 + u * (k[0] + u * (k[1] + u * k[2])));
                 let along = 1.0 + u * (3.0 * k[0] + u * (5.0 * k[1] + u * 7.0 * k[2]));
