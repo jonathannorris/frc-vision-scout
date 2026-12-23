@@ -2,6 +2,7 @@
 // page, one source of numbers per tab: Scouting and Autos are this project's video tracking, Matches the official results
 // with Statbotics' rating. Matches reads season.json and season_matches.json only; Scouting (its maps, js/heat.js) and Autos also
 // the meta.json of the matches they show, one event at a time. (Until 22 Dec 2026 there were Matches, Compare matches and Auto routines.)
+import { hasCounts, countSeg, countKey } from "./fuelcount.js";
 import { esc, toFt, loadMeta, PASS_NOTE } from "./data.js";
 import { TBA, tbaTeamLink, nickname, teamInfo } from "./tba.js";
 import { loadSeason, loadFigures, official, fin, fx, int } from "./home.js";
@@ -327,14 +328,17 @@ export class TeamView {
   matches(el, team, evs, season, figs) {
     let W = 0, L = 0, T = 0;
     for (const e of evs) for (const r of e.rows) if (r.o && played(r.o)) { const a = ["red", "blue"].find((x) => r.o[x].teams.includes(+team) || r.o[x].surrogates.includes(+team)); if (!a) continue; if (r.o.winner === a) W++; else if (r.o.winner) L++; else T++; }
+    const rows = evs.flatMap((e) => e.rows), can = hasCounts(rows, figs), fuel = can && this.count === "fuel";
     const sb = season && season.teams[team] && season.teams[team].season.sb, yr = Object.keys(TBA.events)[0] || null;
-    el.innerHTML = `<p class="ec-src rate">From official results, not from our video.</p>
+    el.innerHTML = `<p class="ec-src rate">${fuel ? "Official results, with our own fuel count beside them." : "From official results, not from our video."}</p>
       <p class="ec-lead">${W + L + T ? `<b>${W}–${L}${T ? `–${T}` : ""}</b> over the season. ` : ""}${sb && fin(sb.epa) ? `Its <b>EPA</b> is <b>${fx(sb.epa)}</b>: the points <a class="tba" href="${SB_SITE}/team/${encodeURIComponent(team)}" target="_blank" rel="noopener">Statbotics</a> says it adds to its alliance's score.${fin(sb.rank_w) ? ` That is ${C.nth(sb.rank_w)} of ${int(sb.of_w)} in the world${fin(sb.rank_d) ? ` and ${C.nth(sb.rank_d)} of ${sb.of_d} in its district` : ""}.` : ""} ` : ""}See it on ${tbaTeamLink(team, yr, { text: "The Blue Alliance" })}.</p>
+      ${can ? countSeg(fuel ? "fuel" : "score") : ""}${fuel ? countKey(rows, figs) : ""}
       ${evs.map((e) => {
         const ev = TBA.events[e.ek], rk = ev && ev.rankings && ev.rankings.teams && ev.rankings.teams[team], est = season && season.teams[team] && season.teams[team].events[e.ek], opr = official(team, e.ek).opr, h = Math.ceil(e.rows.length / 2);
         const facts = [rk ? `Rank <b>${rk.rank}</b> of ${ev.rankings.count}, ${rk.wins}–${rk.losses}${rk.ties ? `–${rk.ties}` : ""} in qualifications` : "", playoffResult(e, team), est && est.sb && fin(est.sb.epa) ? `EPA <b>${fx(est.sb.epa)}</b>` : fin(opr) ? `OPR for fuel <b>${fx(opr)}</b>` : ""].filter(Boolean);
         return `<section class="t-event"><h2><a href="/event/${encodeURIComponent(e.ek)}">${esc(e.name)}</a></h2><p class="t-facts">${facts.join(". ")}${facts.length ? "." : ""}</p>
-          ${e.rows.length ? `<div class="ec-two">${[e.rows.slice(0, h), e.rows.slice(h)].filter((l) => l.length).map((l) => matchTable(l, { ek: e.ek, figs, team })).join("")}</div>` : `<p class="dim">No matches listed.</p>`}</section>`; }).join("")}
-      <p class="ec-dots tp-dots"><span class="rps"><i class="on"></i></span> A yellow dot is a bonus ranking point. Greyed matches have no replay here.</p>`;
+          ${e.rows.length ? `<div class="ec-two">${[e.rows.slice(0, h), e.rows.slice(h)].filter((l) => l.length).map((l) => matchTable(l, { ek: e.ek, figs, team, fuel })).join("")}</div>` : `<p class="dim">No matches listed.</p>`}</section>`; }).join("")}
+      <p class="ec-dots tp-dots">${fuel ? "" : `<span class="rps"><i class="on"></i></span> A yellow dot is a bonus ranking point. `}Greyed matches have no replay here.</p>`;
+    if (can) el.querySelector("[data-seg=count]").onclick = (x) => { const b = x.target.closest("[data-c]"); if (b) { this.count = b.dataset.c; this.matches(el, team, evs, season, figs); } };
   }
 }

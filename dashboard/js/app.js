@@ -8,6 +8,7 @@
 //   /team/<team>[/<tab>]            team page: scouting (default), auto, matches (js/teampage.js)
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
+import { countsHtml } from "./fuelcount.js";
 import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, teamLabel, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, notSeenAt } from "./data.js";
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow } from "./playback.js";
@@ -251,6 +252,7 @@ class App {
     this.matchId = id; this.robotsMeta = meta; this.robotsFigs = figs;
     $("robotsTables").innerHTML = `<h3>Each robot</h3><div class="table-wrap">${scoutingTable(meta, figs)}</div><h3>Who scored the fuel, shift by shift</h3><div class="table-wrap">${allianceTable(meta)}</div>${meta.tba && meta.tba.periods ? `<h3>Our count beside the official one</h3><div class="table-wrap">${periodComparison(meta)}</div>` : ""}`;
     $("robotsMaps").innerHTML = mapsHtml(meta);
+    $("robotsCount").innerHTML = countsHtml(meta);
     $("robotsCamera").textContent = cameraNote(meta); $("robotsCamera").hidden = !cameraNote(meta);
     this.drawRobots(); this.drawRobotMaps();
   }
