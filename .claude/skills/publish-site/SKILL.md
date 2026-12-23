@@ -58,8 +58,8 @@ wrangler deploy                  # runs build.py: copies the site's files and wr
 The site is two pages: `index.html` (the landing page, at `/`) and `app.html` (the app, at plain addresses such as
 `/events` and `/match/<id>/play`). `build.py` writes the rewrite rules for those into `public/_redirects`; they are
 static, so a page view adds no Worker requests (`hosting/README.md`, "Addresses of the app"). The
-build must publish both, with `style.css`, `landing.css`, `js/**.js` and `img/landing/` (see `hosting/build.py` for
-what it copies today). The homepage's short clip, `img/landing/clip.mp4`, is the only video that may be published.
+build must publish both, with `style.css`, `landing.css`, `js/**.js`, `img/landing/` and the two team icon files
+in `img/teams/` (see `hosting/build.py` for what it copies today). The homepage's short clip, `img/landing/clip.mp4`, is the only video that may be published.
 Never `landing_bake.py`, `landing_clip.py` or any other Python file.
 
 Rollback: `wrangler rollback` (site code); the previous `index.json` is kept in the bucket's history folder (steps in
