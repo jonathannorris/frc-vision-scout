@@ -376,3 +376,77 @@ def test_the_balls_can_be_found_ahead_with_the_counters_own_arguments(tmp_path, 
         VL.find_balls("2026test_qm1")
         assert calls == [(30, 900, 2, area, raw, False)]
         calls.clear()
+
+
+# ---- places of an alliance view where balls are never found (behind the tower, pale before a lamp): experiment 102, Durham
+FAR = (1.3, 1.9)                         # behind the tower, seen from the blue camera
+
+
+def _with_holes(shots, holes):
+    """_scene() without the balls and the yellow inside the boxes (u0, v0, u1, v1) of the picture"""
+    cam = _camera()
+    d, masks = _scene(shots, cam)
+    m = np.unpackbits(masks, axis=1).reshape(FRAMES, *VB.MASK_SHAPE)
+    for a, b, c, e in holes:
+        d = d[~((d[:, 2] > a) & (d[:, 2] < c) & (d[:, 3] > b) & (d[:, 3] < e))]
+        m[:, b // 2:e // 2, (a + 964) // 2:(c + 964) // 2] = 0
+    pic = VL.Picture(1, cam, d, np.stack([np.packbits(x) for x in m]), 0)
+    c = VL.count([pic], VL.Sources(_still(FAR), 0), [])
+    return VL.tables(c, 0, FRAMES, {})[1].set_index("slot").launches, c
+
+
+def _lobs(n=16, rise=7.0):
+    return [_shot(10 + 12 * i, FAR, rise=rise, side=0.04 * (i % 3 - 1)) for i in range(n)]
+
+
+def _boxes(shots, parts):
+    """boxes over these parts (first, last frame after the launch) of the flights"""
+    cam, out = _camera(), []
+    for a, b in parts:
+        uv = np.concatenate([cam.project(VL.path(A, V, f, f + np.arange(a, b + 1.0))) for A, V, f in shots])
+        out.append((*(np.nanmin(uv, 0) - 4).astype(int), *(np.nanmax(uv, 0) + 4).astype(int)))
+    return out
+
+
+def test_a_robot_whose_flights_are_hidden_at_the_same_places_is_counted(monkeypatch):
+    shots = _lobs()
+    holes = _boxes(shots, [(1, 5), (11, 14), (27, 31)])
+    n, c = _with_holes(shots, holes)
+    assert abs(n["B1"] - len(shots)) <= 1 and n.sum() == n["B1"] and c.pics[0].blind.any()
+    monkeypatch.setattr(VL, "LOOKS", 0)                                  # without the knowledge: the flights look half missed
+    assert _with_holes(shots, holes)[0]["B1"] < 0.5 * len(shots)
+
+
+def test_two_processes_know_the_same_blind_places():
+    shots = _lobs()
+    cam = _camera()
+    d, masks = _scene(shots, cam)
+    for u0, v0, u1, v1 in _boxes(shots, [(1, 5), (11, 14), (27, 31)]):
+        d = d[~((d[:, 2] > u0) & (d[:, 2] < u1) & (d[:, 3] > v0) & (d[:, 3] < v1))]
+    left, right = _camera("red"), VL.Picture(1, cam, d, masks * 0, 0)
+    got = []
+    for workers in (1, 2):
+        c = VL.count([VL.Picture(0, left, d[:0], masks * 0, 0), right.again()], VL.Sources(_still(FAR), 0), [], workers)
+        got.append((VL.tables(c, 0, FRAMES, {})[1].launches.tolist(), c.pics[1].blind))
+    assert got[0][0] == got[1][0] and got[0][1].any() and (got[0][1] == got[1][1]).all()
+
+
+def test_flights_seen_whole_teach_no_blind_place():
+    n, c = _with_holes(_lobs(rise=5.8), [])                              # (higher ones leave the top of the picture)
+    assert abs(n["B1"] - 16) <= 1 and not c.pics[0].blind.any()
+
+
+def test_only_a_strong_flight_into_the_own_hub_gets_the_benefit_of_the_doubt():
+    A, V, _ = _shot(10, FAR, rise=7.0)
+    assert VL._strong(12, 1.0, 20, 3, A, V)
+    assert not VL._strong(11, 1.0, 20, 3, A, V) and not VL._strong(12, 2.5, 20, 3, A, V) and not VL._strong(12, 1.0, 5, 3, A, V)
+    assert not VL._strong(12, 1.0, 20, 3, A, V * 0.6)                     # comes down short of it
+    assert not VL._strong(12, 1.0, 20, 0, A, V) and not VL._strong(20, 0.5, 99, VL.HUMAN + 1, A, V)      # the other alliance's; a person
+
+
+def test_a_blind_place_is_neither_for_nor_against():
+    t = np.arange(10)
+    j = np.array([VL.BLIND] * 4 + [3, 4, 5, 6, 7, 8])
+    assert VL.judged(t, j).all()
+    t = np.r_[np.arange(6), np.arange(12, 18)]                           # leaves the picture; nothing to see where it comes back
+    assert list(VL.judged(t, np.r_[np.arange(6), [VL.BLIND] * 6])) == [True] * 6 + [False] * 6
