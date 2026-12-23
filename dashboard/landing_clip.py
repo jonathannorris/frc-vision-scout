@@ -1,11 +1,11 @@
 """The homepage clip: ten seconds of one real match (the broadcast's field camera) with the tracking data for the same frames.
 
-    python3 dashboard/landing_clip.py [--video]     then run landing_bake.py
+    python3 dashboard/landing_clip.py [--video] [--data FOLDER]     then run landing_bake.py
 
 Playoff 7 at North Bay, following team 610 (slot R3): it collects fuel at midfield, drives over the bump and shoots."""
 import json, math, subprocess, sys
 from pathlib import Path
-ROOT = Path(__file__).resolve().parents[1]; K = ROOT / "dashboard/img/landing"; D = ROOT / "data/dashboard"; MID = "2026onnob_sf7m1"
+ROOT = Path(__file__).resolve().parents[1]; K = ROOT / "dashboard/img/landing"; D = Path(sys.argv[sys.argv.index("--data") + 1]) if "--data" in sys.argv else ROOT / "data/dashboard"; MID = "2026onnob_sf7m1"
 SRC = "/Volumes/Backup/FRC 2026 Match Videos/2026onnob - North Bay/2026onnob_sf7m1.mp4"
 # 8884 drives behind the blue hub at frame 134, and its recorded box stays over the empty bump until frame 159: not drawn
 LEAVE_OUT = {"B1": range(134, 160)}
@@ -70,6 +70,9 @@ for row in m["tables"]["scouting_summary"]:
     robots[q]["match_record"] = {"distance_ft": round(row["distance_m"] * FT), "top_speed_ftps": round(rs["p95_speed_mps"] * FT, 1), "fuel_est": row["total_fuel_est"], "fuel_low": row["total_fuel_low"], "fuel_high": row["total_fuel_high"],
         "auto_fuel_est": row["auto_fuel_est"], "auto_fuel_low": row["auto_fuel_low"], "auto_fuel_high": row["auto_fuel_high"], "launches_seen": len(whole[q]), "shooting_s": row["seconds_shooting"],
         "own_zone_s": row[f"s_{A}_alliance_zone"], "neutral_zone_s": row["s_neutral_zone"], "opponent_zone_s": row[f"s_{O}_alliance_zone"], "seen_share": round(row["detected_frac"], 2)}
+# shots counted from the video (matches run since 22 Dec 2026): [estimate, low, high]; the table's own "total" row, as it also has subtotals
+for x in m["tables"].get("robot_launches") or []:
+    if x["period"] == "total" and x["source"] != "none" and x["shots"] is not None: robots[x["slot"]]["match_record"]["shots"] = [x["shots"], x["shots_low"], x["shots_high"]]
 def at(key, k):
     v = None
     for a, b in f["overlay"][key]:
