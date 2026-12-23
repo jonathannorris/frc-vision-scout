@@ -106,17 +106,34 @@ export function fmtDiff(d) {
 export const offTag = (txt = "official · TBA", status = "") => `<span class="off-tag" title="From The Blue Alliance (the official match results)${status ? `. ${esc(status)}` : ""}">${esc(txt)}</span>`;
 
 // The official result of a match (meta.tba), one row per alliance. Empty string when the match has no event key.
+// The match's page on FIRST's own results site. TBA's short division keys have longer codes there. FIRST numbers the playoffs in
+// one run: the bracket's 13 matches, then the finals from 14; an event with finals only (Ontario's provincials) starts at 1.
+const FIRST_CODE = { arc: "ARCHIMEDES", cur: "CURIE", dal: "DALY", gal: "GALILEO", hop: "HOPPER", joh: "JOHNSON", mil: "MILSTEIN", new: "NEWTON" };
+export function firstUrl(mk, bracket = true) {
+  const m = /^(\d{4})([a-z0-9]+)_(?:qm(\d+)|sf(\d+)m1|f1m(\d+))$/.exec(mk || "");
+  if (!m) return null;
+  const at = m[3] ? `qualifications/${m[3]}` : `playoffs/${m[4] || (bracket ? 13 : 0) + +m[5]}`;
+  return `https://frc-events.firstinspires.org/${m[1]}/${FIRST_CODE[m[2]] || m[2].toUpperCase()}/${at}`;
+}
+const PARTS = [["Auto", "autoCount"], ["Transition", "transitionCount"], ["Shift 1", "shift1Count"], ["Shift 2", "shift2Count"], ["Shift 3", "shift3Count"], ["Shift 4", "shift4Count"], ["End game", "endgameCount"]];
+// The official result: both scores, then where the points came from, red growing to the left and blue to the right. A fuel is a
+// point, so the rows add up to the score.
 export function officialResult(meta) {
-  const t = meta.tba;
-  if (!meta.tba_match_key) return "";
-  if (!t || t.red.score === null || t.blue.score === null) return `<div class="official"><p class="dim">No official result yet. ${matchLink(meta, "The Blue Alliance")}</p></div>`;
-  const hub = (a) => t[a].hub || {}, rows = [["Fuel in auto", (a) => hub(a).autoCount], ["Fuel after auto", (a) => hub(a).teleopCount], ["Tower points", (a) => t[a].tower_points], ["Points from fouls", (a) => t[a].foul_points], ["Ranking points", (a) => t[a].rp]];
-  const cell = (a, v, o) => `<td class="${a}${Number.isFinite(v) && v > o ? " w" : ""}">${num(v)}</td>`;
-  const note = (a) => [...(t[a].surrogates || []).map((n) => `${n} played as a surrogate`), ...(t[a].dqs || []).map((n) => `${n} was disqualified`)];
-  const notes = [...note("red"), ...note("blue")];
+  const t = meta.tba, mk = meta.tba_match_key;
+  if (!mk) return "";
+  const ev = TBA.events[meta.event_key], bracket = !ev || !Array.isArray(ev.matches) || ev.matches.some((m) => /_sf\d/.test(m.key)), first = firstUrl(mk, bracket);
+  const links = `<p class="or-links"><a class="ec-more" href="${esc(matchUrl(mk))}" target="_blank" rel="noopener">The Blue Alliance</a>${first ? `<a class="ec-more" href="${esc(first)}" target="_blank" rel="noopener">FIRST results</a>` : ""}</p>`;
+  if (!t || t.red.score === null || t.blue.score === null) return `<div class="official"><h2>Official result</h2><p class="dim">No official result yet.</p>${links}</div>`;
+  const rows = PARTS.map(([name, k]) => [name, (t.red.hub || {})[k], (t.blue.hub || {})[k]]);
+  rows.push(["Tower", t.red.tower_points, t.blue.tower_points], ["Fouls", t.red.foul_points, t.blue.foul_points]);
+  if (t.red.adjust_points || t.blue.adjust_points) rows.push(["Adjustment", t.red.adjust_points, t.blue.adjust_points]);
+  const shown = rows.filter(([, r, b]) => Number.isFinite(r) && Number.isFinite(b)), top = Math.max(1, ...shown.flatMap(([, r, b]) => [r, b])), w = (v) => `${((Math.max(0, v) / top) * 100).toFixed(1)}%`;
+  const side = (a) => { const x = t[a], won = t.winner === a; return `<div class="${a}${won ? " w" : ""}"><b>${num(x.score)}</b><span>${won ? "won" : t.winner ? "" : "tied"}</span>${Number.isFinite(x.rp) ? `<small><i>${x.rp}</i> ranking point${x.rp === 1 ? "" : "s"}${(x.bonus_rp || []).length ? `, with ${esc(x.bonus_rp.join(" and "))}` : ""}</small>` : ""}</div>`; };
+  const notes = ["red", "blue"].flatMap((a) => [...(t[a].surrogates || []).map((n) => `${n} played as a surrogate.`), ...(t[a].dqs || []).map((n) => `${n} was disqualified.`)]);
   return `<div class="official"><h2>Official result</h2>
-    <table class="off-t"><thead><tr><th class="red">Red</th><th></th><th class="blue">Blue</th></tr></thead><tbody>${rows.filter(([, f]) => Number.isFinite(f("red")) && Number.isFinite(f("blue"))).map(([name, f]) => `<tr>${cell("red", f("red"), f("blue"))}<th scope="row">${name}</th>${cell("blue", f("blue"), f("red"))}</tr>`).join("")}</tbody></table>
-    <p class="note small">${notes.length ? `${esc(notes.join(". "))}. ` : ""}From ${matchLink(meta, "The Blue Alliance")}.</p></div>`;
+    <div class="or-top">${side("red")}${side("blue")}</div>
+    <div class="or-rows">${shown.map(([name, r, b]) => `<div class="r"><b class="${r > b ? "m" : ""}">${r}</b><span class="red"><i style="width:${w(r)}"></i></span><em>${name}</em><span class="blue"><i style="width:${w(b)}"></i></span><b class="${b > r ? "m" : ""}">${b}</b></div>`).join("")}</div>
+    <p class="note small">Points, by part of the match. Points from fouls are for the other alliance's fouls.${notes.length ? ` ${esc(notes.join(" "))}` : ""}</p>${links}</div>`;
 }
 
 // Official hub fuel per period (TBA) beside what the pipeline read off the broadcast's score bar

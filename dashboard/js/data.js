@@ -462,6 +462,10 @@ export function fmtFt(m, d = 0) { const v = toFt(m); return Number.isFinite(v) ?
 export function fmtFtps(mps, d = 1) { const v = toFt(mps); return Number.isFinite(v) ? `${v.toFixed(d)} ft/s` : "–"; }
 
 // ---- formatting
+// The broadcast numbers the parts of teleop 1 to 6; the game manual, The Blue Alliance and FIRST call them the transition, shifts
+// 1 to 4 and the end game. The page uses those names everywhere, so that "Shift 2" is one thing.
+const SHIFT_NAME = ["Transition", "Shift 1", "Shift 2", "Shift 3", "Shift 4", "End game"];
+export const shiftName = (n, of = 6) => (of === 6 && SHIFT_NAME[n - 1]) || `Shift ${n}/${of}`;
 export function fmtClock(s) {
   if (s === null || s === undefined || !Number.isFinite(s)) return "-:--";
   s = Math.max(0, Math.floor(s));
@@ -593,6 +597,9 @@ export function fuelRows(meta, s) {
   const rows = (meta.tables && meta.tables.robot_fuel) || [];
   return rows.filter((r) => r.slot === s);
 }
+// Passes are counted much too low for many robots (22 Dec 2026: 0 on the site against about 146 counted from the video). Until
+// the matches are counted again they are never highlighted, sorted or ranked, and this stands where they are shown.
+export const PASS_NOTE = "Passes are undercounted for now; a better counter is coming.";
 // a zone as the pages name it, seen from the robot's own side: "Own zone", "Middle" (the neutral zone and the hub lines), "Opponents' zone"
 export function zoneWord(zone, alliance) {
   if (!zone || zone === "outside") return "";

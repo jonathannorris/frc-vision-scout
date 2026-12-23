@@ -1,7 +1,7 @@
 // Season data and the pieces the list pages share: season.json and season_matches.json loading, and the sortable team rankings table (RankTable: Teams page = all events, event page = one event). Reads only index.json (already loaded), the TBA event files (already loaded),
 // season.json and season_matches.json (both written by frc_vision_scout.dashboard_season); never a match's meta.json or
 // frames.json.
-import { loadJSON, esc, toFt } from "./data.js";
+import { loadJSON, esc, toFt, PASS_NOTE } from "./data.js";
 import { TBA, teamLink, nickSpan, fmtDates, offTag } from "./tba.js";
 import { go } from "./route.js";
 
@@ -68,12 +68,12 @@ const COLS = [
   { id: "fuel", label: "Fuel / match", title: "estimated balls scored per match (mean of the pipeline's per-robot estimate); range = mean of the per-match low and high", get: (r) => r.s.fuel, grp: "trk", est: true },
   { id: "auto", label: "Auto", title: "estimated auto fuel per match", get: (r) => r.s.auto, grp: "trk" },
   { id: "tele", label: "Teleop", title: "estimated teleop fuel per match", get: (r) => r.s.tele, grp: "trk" },
-  { id: "hub", label: "Hub shots", title: "shots at its own hub detected per match (seen, not all of them scored)", get: (r) => r.s.hub, grp: "trk" },
+  { id: "hub", label: "Attempts seen", title: "balls sent at its own hub, per match, as far as the software saw them; not all of them went in", get: (r) => r.s.hub, grp: "trk" },
   // passes and dead time: per robot-match analyses joined by the season build (season.json pass_own / dead_s; null = not
   // analysed). The older shot-detector count "pass" (launches classed as passes, any direction) stays in season.json.
-  { id: "pown", label: "Passes", title: "passes per match: fuel the robot sent toward its own alliance zone from the neutral zone or the opponents' side (not aimed at a hub; it need not be seen landing). Counts what the software saw: the software does not see every pass. On a number: how many were seen landing inside its own zone", get: (r) => r.s.pass_own, grp: "trk" },
+  { id: "pown", label: "Passes", noSort: true, title: "passes per match: fuel the robot sent toward its own alliance zone from the neutral zone or the opponents' side (not aimed at a hub; it need not be seen landing). Counts what the software saw: the software does not see every pass. On a number: how many were seen landing inside its own zone", get: (r) => r.s.pass_own, grp: "trk" },
   { id: "shoot", label: "Scoring s", title: "seconds spent scoring or passing per match", get: (r) => r.s.shoot_s, grp: "trk" },
-  { id: "dead", label: "Dead s", title: "dead time: seconds per match the robot sat still for no visible reason (still 3 s or more while not launching and not at its tower in the endgame, or stopped until the end). The auto-teleop pause and stretches of frozen video are left out. What the software saw, from tracked positions", get: (r) => r.s.dead_s, grp: "trk" },
+  { id: "dead", label: "Dead s", title: "dead time: seconds per match the robot sat still for no visible reason (still 3 s or more while not scoring or passing and not at its tower in the endgame, or stopped until the end). The auto-teleop pause and stretches of frozen video are left out. What the software saw, from tracked positions", get: (r) => r.s.dead_s, grp: "trk" },
   { id: "dist", label: "Distance ft", title: "distance driven per match, match start to end", get: (r) => r.s.dist_m, grp: "trk" },
   { id: "spd", label: "Top speed ft/s", title: "robust top speed: each match's 95th-percentile speed, then the median over the matches (one false spike cannot set it)", get: (r) => r.s.spd_p95, grp: "trk" },
   { id: "zown", label: "Own zone", title: "share of match time in its own alliance zone", get: (r) => r.s.z_own, grp: "trk" },
@@ -122,11 +122,11 @@ export class RankTable {
       </div>
       <div class="table-wrap" data-rank-table></div>
       <p class="note small">Click a column heading to sort (again to reverse).${!this.video ? sbNote(season, this.ek) : ` Distances in feet and speeds in ft/s. Fuel per robot is the pipeline's split of the
-        score bar's alliance counter by the shots seen (TBA has alliance totals only), so it depends on partners and the shot detector; there is no
-        measured shot accuracy. Per-match averages from fewer than ${min} tracked matches are marked <span class="few-tag">few</span> and ranked after the others.
+        score bar's alliance counter by the scoring attempts seen (TBA has alliance totals only), so it depends on partners and on what the camera sees; how
+        many attempts go in is not measured. Per-match averages from fewer than ${min} tracked matches are marked <span class="few-tag">few</span> and ranked after the others.
         Robots whose slot has no team number cannot be ranked${s.slots_no_team ? `: ${plural(s.slots_no_team, "robot slot")} in ${plural(s.matches_with_unknown_slots, "match", "matches")} left out` : " (none here)"}.
-        Passes and Dead s show what the software saw: passes are fuel sent toward the team's own alliance zone from the
-        neutral zone or the opponents' side (the software does not see every pass, so they are a floor), dead time is seconds
+        ${PASS_NOTE} So they cannot be sorted by. A pass is fuel sent toward the team's own alliance zone from the
+        neutral zone or the opponents' side; dead time is seconds
         per match standing still for no visible reason. A dash: not analysed for that team's matches yet${xNote(s)}.
         Identity columns count matches; no identity on this page has been confirmed by a person.${this.groups ? "" : sbNote(season, this.ek)}`}</p>`;
     const sel = this.el.querySelector("[data-rank-ev]");
@@ -169,7 +169,7 @@ export class RankTable {
       ${has("id") ? `<th colspan="${span("id")}" class="g-id">Team identity</th>` : ""}${has("off") ? `<th colspan="${span("off")}" class="g-off off-col">${offTag()}</th>` : ""}
       ${!has("sb") ? "" : `<th colspan="${span("sb")}" class="g-sb sb-col"><a class="tba" href="${SB_SITE}${ek ? `/event/${encodeURIComponent(ek)}` : ""}" target="_blank" rel="noopener" title="${ek ? `${esc(ek)} on Statbotics` : "Statbotics"}: ratings from official match scores, not from video">Statbotics EPA</a></th>`}</tr>`;
     const head2 = `<tr><th class="n" title="position in the current sort among teams with at least ${min} matches">#</th>${cols.map((c) => `<th class="${c.id === "team" ? "" : "n"}${GRP_CLS[c.grp] || ""}" ${c.id === col.id ? `aria-sort="${this.sort.desc ? "descending" : "ascending"}"` : ""}>
-      <button type="button" class="sort${c.id === col.id ? " on" : ""}" data-sort="${c.id}" title="${esc(c.title || "")}">${esc(c.label)}${c.id === col.id ? (this.sort.desc ? " ▾" : " ▴") : ""}</button></th>`).join("")}</tr>`;
+      ${c.noSort ? `<span title="${esc(c.title)}">${esc(c.label)}</span>` : `<button type="button" class="sort${c.id === col.id ? " on" : ""}" data-sort="${c.id}" title="${esc(c.title || "")}">${esc(c.label)}${c.id === col.id ? (this.sort.desc ? " ▾" : " ▴") : ""}</button>`}</th>`).join("")}</tr>`;
     const body = shown.map((r) => {
       const s = r.s, few = s.n < min, o = r.o;
       const g = s.grades || {};

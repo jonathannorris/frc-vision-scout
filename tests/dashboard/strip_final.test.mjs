@@ -1,5 +1,5 @@
 // The match page's score strip and fuel line at the match's last frame (dashboard/js/playback.js liveAt,
-// liveStripHtml, fuelSoFar): from the last frame of the match on they give meta.final, every earlier frame the
+// liveStripHtml): from the last frame of the match on they give meta.final, every earlier frame the
 // score bar's own reading. Pure functions, no page: synthetic matches shaped like the exported ones
 // (js/data.js decode: m.meta, m.n, m.ov per-frame arrays, m.allianceFuel).
 // Run: node --test tests/dashboard      (Node 22 or later; nothing to install)
@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as P from "../../dashboard/js/playback.js";
 
-const { liveAt, liveStripHtml, fuelSoFar } = P;
+const { liveAt, liveStripHtml } = P;
 
 // per-frame array of n values from [frame, value] steps (as frames.json's run-length series)
 function steps(n, st) {
@@ -77,10 +77,7 @@ function v1Match() {
   return { id: meta.id, meta, n, fps: 30, ov, allianceFuel };
 }
 
-const fuelLine = (L, a) => {
-  const m = fuelSoFar(L, a).match(/^Fuel <b>([^<]*)<\/b>(?: of (.*))?$/);
-  return m && `${m[1]}/${m[2] ?? "–"}`;
-};
+const fuelLine = (L, a) => `${L[a].fuel}/${L[a].target}`;
 const stripScores = (L) => [...liveStripHtml(L).matchAll(/<span class="ss-score">([^<]*)<\/span>/g)].map((x) => x[1]);
 
 test("the match's last frame: the closing step's frame, else the window's last frame, else none", () => {
@@ -105,7 +102,7 @@ test("v2 match with a closing record (frozen bar): the last frame shows meta.fin
   // the bar froze 52 s before the buzzer: at the buzzer the clock is out, the last shift, both hubs counting (end game)
   assert.equal(end.clock, "0:00");
   assert.equal(end.phase, "TELEOP");
-  assert.equal(end.shift, "Shift 6/6");
+  assert.equal(end.shift, "End game");
   assert.equal(end.shiftLeft, "0:00");
   assert.equal(end.red.hub, "on");
   assert.equal(end.blue.hub, "on");
@@ -114,7 +111,7 @@ test("v2 match with a closing record (frozen bar): the last frame shows meta.fin
   assert.deepEqual(stripScores(before), ["65", "264"]);
   assert.equal(fuelLine(before, "red"), "65/100");
   assert.equal(fuelLine(before, "blue"), "264/360");
-  assert.deepEqual([before.clock, before.shift, before.shiftLeft, before.red.hub, before.blue.hub], ["0:53", "Shift 5/6", "0:23", "off", "on"]);
+  assert.deepEqual([before.clock, before.shift, before.shiftLeft, before.red.hub, before.blue.hub], ["0:53", "Shift 4", "0:23", "off", "on"]);
   // mid-match: the bar
   assert.deepEqual(stripScores(liveAt(m, 20)), ["60", "250"]);
   // after the buzzer (MATCH OVER, the bar still lagging at frame 101): the final, the clock out
@@ -133,7 +130,7 @@ test("v1 match (no closing record): the window's last frame shows meta.final; ea
   assert.equal(fuelLine(end, "red"), "491/500");
   assert.equal(fuelLine(end, "blue"), "359/360");
   // a live bar: clock, period and hub marks at the last frame are the bar's own
-  assert.deepEqual([end.clock, end.shift, end.shiftLeft, end.red.hub, end.blue.hub], ["0:01", "Shift 6/6", "0:01", "on", "on"]);
+  assert.deepEqual([end.clock, end.shift, end.shiftLeft, end.red.hub, end.blue.hub], ["0:01", "End game", "0:01", "on", "on"]);
   const before = liveAt(m, 98);
   assert.deepEqual(stripScores(before), ["496", "362"]);
   assert.equal(fuelLine(before, "blue"), "357/360");

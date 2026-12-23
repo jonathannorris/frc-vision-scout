@@ -13,17 +13,18 @@ const ease3 = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2)
 
 export class OrbitCam {
   // signal: an AbortSignal that removes every listener this adds (the replay's destroy())
-  constructor(camera, el, { bounds, signal } = {}) {
+  // still: no pointer, wheel or touch handling at all
+  constructor(camera, el, { bounds, signal, still = false } = {}) {
     this.camera = camera; this.el = el; this.bounds = bounds; this.signal = signal;
     this.target = new THREE.Vector3(8, 4, 0);
-    this.radius = 15; this.az = Math.PI / 2; this.pol = 0.9;
+    this.radius = 15; this.az = Math.PI / 2; this.pol = 0.9; this.roll = 0;
     this.minR = 1.2; this.maxR = 45; this.minPol = 0.001; this.maxPol = 1.48;
     this.anim = null; this.follow = null; this.onUser = null;
     this.touchScroll = null;   // () => boolean, set by the replay
     this.pointers = new Map();
     this.gesture = null;       // touch-scroll mode: null (not decided yet) | "orbit" | "page" | "tilt" | "pinch"
     this._two = null;          // touch-scroll mode: two-finger movement summed since the gesture started
-    this._bind();
+    if (!still) this._bind();
     this.update(0);
   }
   _bind() {
@@ -135,14 +136,16 @@ export class OrbitCam {
     this.target.x = THREE.MathUtils.clamp(this.target.x, b[0], b[1]);
     this.target.y = THREE.MathUtils.clamp(this.target.y, b[2], b[3]);
   }
-  // animate to a view {target:[x,y,z], radius, az, pol, fov?}; fov (the vertical lens angle in degrees) animates
-  // with it when given, else the lens stays as it is
+  // animate to a view {target:[x,y,z], radius, az, pol, fov?, roll?}; fov (the vertical lens angle in degrees) animates
+  // with it when given, else the lens stays as it is; roll (radians, see update()) goes to 0 when not given. dur 0: there
+  // at once
   goTo(v, dur = 0.9) {
-    const from = { t: this.target.clone(), r: this.radius, az: this.az, pol: this.pol, fov: this.camera.fov };
+    const from = { t: this.target.clone(), r: this.radius, az: this.az, pol: this.pol, fov: this.camera.fov, roll: this.roll };
     let daz = v.az - this.az;
     daz = Math.atan2(Math.sin(daz), Math.cos(daz));
     const fov = Number.isFinite(v.fov) ? v.fov : this.camera.fov;
-    this.anim = { from, to: { t: new THREE.Vector3(...v.target), r: v.radius, az: this.az + daz, pol: v.pol, fov }, t: 0, dur };
+    this.anim = { from, to: { t: new THREE.Vector3(...v.target), r: v.radius, az: this.az + daz, pol: v.pol, fov, roll: v.roll || 0 }, t: 0, dur };
+    if (!dur) this.update(0);
   }
   setFollow(getPoint) {
     this.follow = getPoint;
@@ -158,13 +161,14 @@ export class OrbitCam {
     if (this.anim) {
       const a = this.anim;
       a.t += dt;
-      const u = Math.min(1, a.t / a.dur), e = ease3(u);
+      const u = a.dur ? Math.min(1, a.t / a.dur) : 1, e = ease3(u);
       const ft = this.follow ? this.follow() : null;
       const tt = ft ? ft.clone() : a.to.t;
       this.target.lerpVectors(a.from.t, tt, e);
       this.radius = a.from.r + (a.to.r - a.from.r) * e;
       this.az = a.from.az + (a.to.az - a.from.az) * e;
       this.pol = a.from.pol + (a.to.pol - a.from.pol) * e;
+      this.roll = a.from.roll + (a.to.roll - a.from.roll) * e;
       if (a.to.fov !== a.from.fov) { this.camera.fov = a.from.fov + (a.to.fov - a.from.fov) * e; this.camera.updateProjectionMatrix(); }
       if (u >= 1) this.anim = null;
     } else if (this.follow) {
@@ -187,5 +191,7 @@ export class OrbitCam {
     if (this.pol < 0.02) this.camera.up.set(-Math.cos(this.az), -Math.sin(this.az), 0);
     else this.camera.up.set(0, 0, 1);
     this.camera.lookAt(this.target);
+    // roll: the camera turned about its own line of sight, anticlockwise seen from behind it (the picture turns clockwise)
+    if (this.roll) this.camera.rotateZ(this.roll);
   }
 }

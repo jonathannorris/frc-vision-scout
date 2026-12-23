@@ -15,8 +15,11 @@ before writing, and match its tone.
   percentage. Never round a result up into a claim.
 - **Say what was not measured.** If a check was skipped, a sample is small, a rule was chosen after looking at the
   test data, or a result rests on one seed, say so in the same paragraph.
-- **Launches and passes.** Write "the software does not see every launch" (or "every pass"). Never write that
-  launches or passes "are missed".
+- **Words for scoring (the owner's rule, 22 Dec 2026).** Where readers see it (README, architecture page and its `RUNS`,
+  the site): "fuel scored", "scoring attempt" (a ball sent at the hub, in or not), "pass", "ball flight" for both together,
+  "high scorer", "scoring counter". Never shot, shoot, fire, launch or shooter. Code, data fields, switches and
+  `docs/pipeline.md` keep their names. Old "launches" were attempts, never balls scored.
+- **What is not seen.** Write "the software does not see every scoring attempt" (or "every pass"), with how many it saw.
 - **Units.** Speeds in ft/s and distances in feet; metres may follow in brackets. Times in seconds.
 - **Identity tests.** Quote the digits-painted-out figures as the headline (that is what the matcher must do on a
   robot it cannot read); give digits-visible figures only beside them. Say whether the test teams were seen in

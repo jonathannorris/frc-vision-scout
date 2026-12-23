@@ -1,7 +1,6 @@
 // The list pages and the headers that tie the site together (laid out like The Blue Alliance: events -> an event's
 // matches -> a match; teams -> a team's matches across the season):
 //   EventView     /event/<event>[/matches|scouting|rankings] (pictures: eventcharts.js)
-//   TeamListView  /teams
 //   matchHeader   the breadcrumb, previous / next and score box above a match's Playback / Robots / Auto tabs
 //   (the team page is teampage.js)
 //   Search        the search box in the top bar (team number or nickname, event name)
@@ -178,7 +177,7 @@ export class EventView {
         ${trend ? `<section><h2>As the event went on</h2>${trend}<p class="note small">Average fuel per match in the first and second half of a robot's qualification matches. A bar is one match.</p></section>` : ""}
         <section><h2>Where they spend the match</h2><div id="ecZones"></div></section>
         ${defence ? `<section><h2>How much defence is played</h2>${defence}</section>` : ""}
-        ${agree ? `<section><h2>Does it match the ratings?</h2>${agree}<p class="note small">Fuel per match, one dot per team. On the line, our estimate and the ${R.kind} agree. Both share out the same alliance scores: ours by the shots seen on video, the ${R.kind} by comparing results across matches.</p></section>` : ""}
+        ${agree ? `<section><h2>Does it match the ratings?</h2>${agree}<p class="note small">Fuel per match, one dot per team. On the line, our estimate and the ${R.kind} agree. Both share out the same alliance scores: ours by the scoring seen on video, the ${R.kind} by comparing results across matches.</p></section>` : ""}
       </div>
       <details class="more" id="ecTable"><summary><h2>All scouting numbers</h2></summary><div></div></details>
       ${seasonFigures(s)}`;
@@ -275,55 +274,11 @@ export function matchHeader(app, id, tab) {
   el.innerHTML = `
     <nav class="crumbs" aria-label="Breadcrumb"><a href="/events">Events</a><span aria-hidden="true">›</span>${ek ? `<a href="/event/${encodeURIComponent(ek)}">${esc(eventName(ek, true))}</a><span aria-hidden="true">›</span>` : ""}<span>${esc(label)}</span></nav>
     <div class="mh-grid">
-      <div class="mh-title"><h1>${esc(label)}</h1>
+      <div class="mh-title"><h1>${esc(label)}</h1>${m.tba_match_key ? `<span class="mh-tba" title="This match on The Blue Alliance">${matchKeyLink(m.tba_match_key, "TBA")}</span>` : ""}
         <div class="mh-nav">${pn(prev, "prev")}${pn(next, "next")}</div></div>
-      <div class="scorebox">${side("red")}${side("blue")}
-        <div class="sb-foot">${[result, m.tba_match_key ? matchKeyLink(m.tba_match_key, "The Blue Alliance") : ""].filter(Boolean).join(" ")}</div></div>
+      <div class="scorebox">${side("red")}${side("blue")}${result ? `<div class="sb-foot">${result}</div>` : ""}</div>
     </div>
     ${subTabs([["play", "Playback", base], ["robots", "Robots", `${base}/robots`], ["auto", "Auto", `${base}/auto`]], tab, "Match views")}`;
-}
-
-// ------------------------------------------------------------------ Teams page (/teams)
-export class TeamListView {
-  constructor(app) { this.app = app; this.q = ""; this.rank = null; }
-
-  async show() {
-    const app = this.app, el = $("view-teamlist");
-    const season = await loadSeason(app.index).catch(() => null);
-    const teams = Object.keys(app.index.teams).sort((a, b) => +a - +b);
-    el.innerHTML = `
-      <div class="page-head"><h1>Teams</h1>
-        <p class="dim">${teams.length} teams with tracked matches. Pick one to see all its matches across the season.</p></div>
-      <label class="filter"><span class="sr">Find a team</span><input type="search" id="teamFilter" placeholder="Team number or name" autocomplete="off" value="${esc(this.q)}"></label>
-      <div class="team-list" id="teamList"></div>
-      <h2>Season rankings <span class="dim small">all events</span></h2>
-      <div id="teamsRank"></div>`;
-    const list = $("teamList");
-    const draw = () => {
-      const f = this.match();
-      const shown = teams.filter(f);
-      list.innerHTML = shown.length ? shown.map((t) => {
-        const n = (app.index.teams[t] || []).length, nk = nickname(t);
-        return `<a class="team-item" href="/team/${encodeURIComponent(t)}"><b>${esc(t)}</b><span class="nk">${esc(nk)}</span><span class="dim small">${n} tracked</span></a>`;
-      }).join("") : `<p class="dim">No team matches "${esc(this.q)}".</p>`;
-      if (this.rank) { this.rank.filter = this.q ? f : null; this.rank.renderTable(); }
-    };
-    if (season) {
-      if (!this.rank) this.rank = new RankTable(app, null, { eventSelect: true });
-      this.rank.el = $("teamsRank");
-      this.rank.filter = this.q ? this.match() : null;
-      this.rank.render(season, null);
-    } else $("teamsRank").innerHTML = `<p class="error">Season numbers not available.</p>`;
-    draw();
-    $("teamFilter").oninput = (e) => { this.q = e.target.value.trim(); draw(); };
-  }
-
-  // the search: digits match the start of the team number, words match the nickname
-  match() {
-    const q = this.q.toLowerCase();
-    if (!q) return () => true;
-    return (t) => (/^\d+$/.test(q) ? t.startsWith(q) : nickname(t).toLowerCase().includes(q) || t.startsWith(q));
-  }
 }
 
 // ------------------------------------------------------------------ search box in the top bar
