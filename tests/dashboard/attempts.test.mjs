@@ -1,0 +1,49 @@
+// Scoring attempts, and season files from before and after the re-match of December 2026 (js/data.js attemptsOf, js/stats.js,
+// js/home.js behind, js/seasonnumbers.js countedIn, js/teampage.js averageAt, js/eventcharts.js teamGames).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { attemptsOf, PASS_NOTE, SLOTS } from "../../dashboard/js/data.js";
+import { behind } from "../../dashboard/js/home.js";
+import { countedIn, seasonFigures } from "../../dashboard/js/seasonnumbers.js";
+import { compareHtml, compareNote } from "../../dashboard/js/stats.js";
+import { averageAt } from "../../dashboard/js/teampage.js";
+import { teamGames, strips } from "../../dashboard/js/eventcharts.js";
+
+const meta = (launches) => ({ id: "2026x_qm1", robots: Object.fromEntries(SLOTS.map((s, i) => [s, { slot: s, team: String(100 + i), alliance: s[0] === "R" ? "red" : "blue" }])),
+  tables: { scouting_summary: SLOTS.map((slot) => ({ slot, total_fuel_est: 50, total_fuel_low: 40, total_fuel_high: 60, auto_fuel_est: 5, auto_fuel_low: 4, auto_fuel_high: 6, distance_m: 100 })), robot_summary: [], ...(launches ? { robot_launches: launches } : {}) } });
+const row = (slot, shots, o = {}) => ({ slot, period: "total", source: "alliance_view", shots, shots_low: shots && shots - 5, shots_high: shots && shots + 9, ...o });
+const figs = (pass) => ({ get: () => ({ pass_own: pass, def_s: 3 }) });
+
+test("attempts of a robot: the total row alone, null where not counted, a floor where too few were seen", () => {
+  const m = meta([row("R1", 60), { ...row("R1", 60), period: "teleop" }, row("R2", null, { source: "none" }), row("R3", 12, { attempts_low: true })]);
+  assert.deepEqual(attemptsOf(m, "R1"), { n: 60, lo: 55, hi: 69, few: false });
+  assert.equal(attemptsOf(m, "R2"), null);
+  assert.equal(attemptsOf(m, "R3").few, true);
+  assert.equal(attemptsOf(meta(), "R1"), null);
+});
+test("the comparison: attempts and passes are columns only where they exist, and the notes say only what is there", () => {
+  const old = compareHtml(meta(), figs(4), "R1"), m = meta([row("R1", 60), row("R3", 12, { attempts_low: true })]), now = compareHtml(m, figs(null), "R1");
+  assert.match(old, /<span>Passes<\/span>/); assert.doesNotMatch(old, /<span>Attempts<\/span>/); assert.match(compareNote(meta(), figs(4)), new RegExp(PASS_NOTE));
+  assert.match(now, /<span>Attempts<\/span>/); assert.doesNotMatch(now, /<span>Passes<\/span>/); assert.doesNotMatch(compareNote(m, figs(null)), /Passes/);
+  assert.match(now, /at least <\/span>12<small>\+/); assert.match(now, /title="not counted"/);
+  assert.match(compareNote(m, figs(null)), /at least that many.*A dash: not counted/);
+});
+test("the matches behind a number, from season files of both ages", () => {
+  assert.equal(behind({ n: 12, pass_n: 9, dead_n: 12, extras_n: 0 }, "dead_s"), 12);
+  assert.equal(behind({ n: 12, pass_n: 9, dead_n: 12, extras_n: 0 }, "pass_own"), 9);
+  assert.equal(behind({ n: 12, extras_n: 7 }, "dead_s"), 7);
+  const t = { season: { n: 9 }, events: { a: { n: 4, dead_s: 2, dead_n: 4, extras_n: 0 }, b: { n: 4, dead_s: 8, dead_n: 1, extras_n: 0 }, c: { n: 1 } } };
+  assert.equal(averageAt(t, ["a", "b"]).dead_s, (2 * 4 + 8) / 5);
+});
+test("the season's text: passes and dead time from the new fields, from the old ones, or left out", () => {
+  const old = { matches: 10, extras: { matches: 8, robot_slots: 48, passes_own: 100, dead_s: 480 } }, now = { matches: 10, extras: { matches: 0 }, attempts: { robots: 6, n: 600, few: 1 }, dead: { matches: 10, robots: 60, s: 600 } };
+  assert.deepEqual(countedIn(old, "passes"), { matches: 8, robots: 48, n: 100 }); assert.equal(countedIn(old, "attempts"), null); assert.equal(countedIn(now, "passes"), null);
+  assert.match(seasonFigures(old), /100 passes.*in the 8 matches checked/); assert.match(seasonFigures(old), /Dead time of about 10/);
+  assert.match(seasonFigures(now), /About 100 scoring attempts per robot/); assert.doesNotMatch(seasonFigures(now), /passes to/); assert.match(seasonFigures(now), /Dead time of about 10/);
+});
+test("an event's charts leave out a match where too few attempts were seen", () => {
+  const rows = [1, 2].map((i) => ({ t: { id: `m${i}`, teams: { R1: "7" } }, label: `Q${i}`, playoff: false })), f = { matches: {}, get: (id) => ({ fuel: 9, att: id === "m1" ? 40 : 3, att_few: id === "m1" ? 0 : 1 }) };
+  const g = teamGames(rows, f);
+  assert.deepEqual(g.get("7").map((x) => [x.att, x.attMin]), [[40, undefined], [null, 3]]);
+  assert.equal(strips(g, "att").list[0].avg, 40);
+});

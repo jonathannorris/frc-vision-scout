@@ -18,6 +18,7 @@ const num = (v, dp) => (dp ? v.toFixed(dp) : v < 10 ? v.toFixed(1).replace(/\.0$
 const MEASURES = [
   { id: "fuel", label: "Fuel", unit: "fuel a match", zero: true },
   { id: "auto", label: "Auto", unit: "fuel in auto", zero: true },
+  { id: "att", label: "Attempts", unit: "scoring attempts a match, in or not", zero: true },
   { id: "def_s", label: "Defence", unit: "seconds of close defence a match", zero: true },
   { id: "dist_m", label: "Distance", unit: "ft a match", conv: toFt },
   { id: "spd_p95", label: "Top speed", unit: "ft/s", conv: toFt, dp: 1 },
@@ -31,12 +32,14 @@ export function places(season) {
   const rank = (k) => (k === "Ontario" ? 0 : k === "Championship" ? 1 : 2);
   return [{ id: "all", name: "All events", eks: null }, ...[...by].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).map(([name, eks]) => ({ id: name, name, eks }))];
 }
+// attempts are offered once enough teams have them to compare
+export const measuresOf = (season) => MEASURES.filter((m) => m.id !== "att" || Object.values(season.teams).filter((t) => fin(t.season.att)).length >= 10);
 // the teams with enough matches there, the highest first: [{team, v, auto (of the fuel), pos}]
 export function ranking(season, measure, eks) {
   const min = season.min_matches || 3, k = MEASURES.find((m) => m.id === measure), c = k.conv || ((v) => v), out = [];
   for (const [team, t] of Object.entries(season.teams)) {
     const s = averageAt(t, eks);
-    if (!s || s.n < min || !fin(s[measure]) || (measure === "def_s" && !(s.def_n >= min))) continue;
+    if (!s || s.n < min || !fin(s[measure]) || ((measure === "def_s" || measure === "att") && !((measure === "att" ? s.att_n : s.def_n) >= min))) continue;
     out.push({ team, v: c(+s[measure]), auto: fin(s.auto) ? +s.auto : 0 });
   }
   out.sort((a, b) => b.v - a.v || a.team - b.team);
@@ -71,7 +74,7 @@ export class TeamListView {
       <p class="ec-src scout">${int(this.teams.length)} teams, from our video tracking. Numbers for one robot are estimates.</p>
       <label class="tl-q"><span class="sr">Find a team</span><input type="search" id="teamFilter" placeholder="Team number or name" autocomplete="off" value="${esc(this.q)}"></label>
       <div class="tl-found" id="tlFound"></div>
-      <div class="tl-seg">${seg("tlMeasure", "What to compare", MEASURES, "label")}${seg("tlPlace", "Where", spots, "name")}</div>
+      <div class="tl-seg">${seg("tlMeasure", "What to compare", measuresOf(season), "label")}${seg("tlPlace", "Where", spots, "name")}</div>
       <p class="ec-read tl-read" id="tlRead" aria-live="polite"></p>
       <div class="tl-hill"><canvas id="tlHill" aria-hidden="true"></canvas><p class="tl-ax" id="tlAx"></p></div>
       <p class="note small">A dot is one team; tap one to see who it is. Teams with fewer than ${season.min_matches || 3} matches there are left out.</p>

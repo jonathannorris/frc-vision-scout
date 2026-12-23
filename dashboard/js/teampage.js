@@ -57,7 +57,9 @@ export function groupsOf(season, team) {
     { id: "houston", name: "Championship", where: "at the championship in Houston", eks: lines.filter(isHouston).map((l) => l.key) }];
   return out.filter((g) => !g.eks || g.eks.some((k) => mine.has(k)));
 }
-const COUNTED = { pass_own: "extras_n", dead_s: "extras_n", def_s: "def_n" };
+// the matches behind a number; the older name is in season files from before 23 Dec 2026
+const COUNTED = { att: ["att_n"], pass_own: ["pass_n", "extras_n"], dead_s: ["dead_n", "extras_n"], def_s: ["def_n"] };
+const countOf = (e, k) => { for (const c of COUNTED[k] || []) if (fin(e[c])) return e[c]; return e.n; };
 // a team's averages over some events; its season's own numbers when those are all it played
 export function averageAt(t, eks) {
   const all = Object.keys(t.events), at = eks ? all.filter((k) => eks.includes(k)) : all;
@@ -66,16 +68,16 @@ export function averageAt(t, eks) {
   const out = { n: at.reduce((a, k) => a + t.events[k].n, 0) };
   for (const [k] of STAND) { // passes, stopped time and defence are weighed by the matches they were counted in
     let w = 0, v = 0;
-    for (const e of at.map((ek) => t.events[ek])) if (fin(e[k])) { const n = COUNTED[k] && fin(e[COUNTED[k]]) ? e[COUNTED[k]] : e.n; w += n; v += n * e[k]; }
+    for (const e of at.map((ek) => t.events[ek])) if (fin(e[k])) { const n = countOf(e, k); w += n; v += n * e[k]; }
     out[k] = w ? v / w : null;
-    if (COUNTED[k]) out[COUNTED[k]] = w;
+    if (COUNTED[k]) out[COUNTED[k][0]] = w;
   }
   return out;
 }
 
 // where the team stands among the teams with enough tracked matches at those events (eks null: all):
 // [{label, value, unit, rank, of, all (sorted values)}]
-const STAND = [["fuel", "Fuel"], ["auto", "Auto fuel"], ["pass_own", "Passes"], ["def_s", "Defence", "s"], ["dist_m", "Distance", "ft", toFt], ["spd_p95", "Top speed", "ft/s", toFt], ["dead_s", "Stopped", "s", null, true]];
+const STAND = [["fuel", "Fuel"], ["auto", "Auto fuel"], ["att", "Attempts"], ["pass_own", "Passes"], ["def_s", "Defence", "s"], ["dist_m", "Distance", "ft", toFt], ["spd_p95", "Top speed", "ft/s", toFt], ["dead_s", "Stopped", "s", null, true]];
 export function standing(season, team, eks = null) {
   const min = season.min_matches || 3, out = [];
   if (!season.teams[team]) return out;
@@ -83,7 +85,7 @@ export function standing(season, team, eks = null) {
   if (!me || me.n < min) return out;
   for (const [k, label, unit = "", conv, less] of STAND) {
     if (k === "pass_own") continue; // no ranking by passes for now (data.js PASS_NOTE)
-    const enough = (s) => fin(s[k]) && !(k === "def_s" && s.def_n < min); // defence asks for that many matches where it was counted
+    const enough = (s) => fin(s[k]) && !((k === "def_s" || k === "att") && countOf(s, k) < min); // defence asks for that many matches where it was counted
     if (!enough(me)) continue;
     const c = conv || ((v) => v), all = others.filter(enough).map((s) => c(+s[k])).sort((a, b) => a - b), v = c(+me[k]);
     out.push({ k, label, unit, less: !!less, v, all, of: all.length, rank: 1 + all.filter((x) => (less ? x < v : x > v)).length });
@@ -154,8 +156,9 @@ function defenceHtml(evs, season) {
 
 function numbersTable(evs) {
   const c = (v, d = 0) => (v === null || v === undefined ? `<span class="dim">–</span>` : fx(v, d));
-  return `<div class="table-wrap"><table class="data"><thead><tr><th>Match</th><th>Result</th><th class="n">Fuel</th><th class="n">Could be</th><th class="n">Auto fuel</th><th class="n">Passes</th><th class="n">Defence s</th><th class="n">Distance ft</th><th class="n">Stopped s</th></tr></thead><tbody>
-    ${evs.filter((e) => e.games.length).map((e) => `<tr><th colspan="9">${esc(e.name)}</th></tr>${e.games.map((g) => `<tr><td><a class="mlink" href="/match/${encodeURIComponent(g.id)}">${esc(g.label)}</a></td><td>${g.res ? `${g.res} ${g.score}` : ""}</td><td class="n">${c(g.fuel)}</td><td class="n dim">${fin(g.lo) ? `${g.lo} to ${g.hi}` : ""}</td><td class="n">${c(g.auto)}</td><td class="n">${c(g.pass_own)}</td><td class="n">${c(g.def_s)}</td><td class="n">${c(g.dist_m)}</td><td class="n">${c(g.dead_s)}</td></tr>`).join("")}`).join("")}</tbody></table></div>`;
+  const att = evs.some((e) => e.games.some((g) => g.att !== null || g.attMin));
+  return `<div class="table-wrap"><table class="data"><thead><tr><th>Match</th><th>Result</th><th class="n">Fuel</th><th class="n">Could be</th><th class="n">Auto fuel</th>${att ? `<th class="n">Attempts</th>` : ""}<th class="n">Passes</th><th class="n">Defence s</th><th class="n">Distance ft</th><th class="n">Stopped s</th></tr></thead><tbody>
+    ${evs.filter((e) => e.games.length).map((e) => `<tr><th colspan="${att ? 10 : 9}">${esc(e.name)}</th></tr>${e.games.map((g) => `<tr><td><a class="mlink" href="/match/${encodeURIComponent(g.id)}">${esc(g.label)}</a></td><td>${g.res ? `${g.res} ${g.score}` : ""}</td><td class="n">${c(g.fuel)}</td><td class="n dim">${fin(g.lo) ? `${g.lo} to ${g.hi}` : ""}</td><td class="n">${c(g.auto)}</td>${att ? `<td class="n">${g.attMin ? `<span title="at least; too little was seen">${Math.round(g.attMin)}+</span>` : c(g.att)}</td>` : ""}<td class="n">${c(g.pass_own)}</td><td class="n">${c(g.def_s)}</td><td class="n">${c(g.dist_m)}</td><td class="n">${c(g.dead_s)}</td></tr>`).join("")}`).join("")}</tbody></table></div>`;
 }
 
 // ------------------------------------------------------------------ autos
@@ -203,7 +206,7 @@ export class TeamView {
         ${groups.length ? `<section><h2>Against other robots</h2>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
         <section><h2>Where it spends the match</h2>${zonesHtml(season, team, evs)}${defence ? `<h2>How often it plays defence</h2>${defence}` : ""}</section>
       </div>
-      <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}<p class="note small">${PASS_NOTE}</p></details>`;
+      <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}${games.some((g) => g.pass_own !== null) ? `<p class="note small">${PASS_NOTE}</p>` : ""}</details>`;
     const draw = (id) => {
       const k = metrics.find((m) => m.id === id) || metrics[0], B = barsHtml(evs, k.id);
       this.metric = k.id;

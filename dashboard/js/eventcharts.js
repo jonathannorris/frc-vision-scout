@@ -120,6 +120,7 @@ export function bindBracket(root) {
 export const METRICS = [
   { id: "fuel", label: "Fuel", unit: "fuel", note: "Fuel scored in a match." },
   { id: "auto", label: "Auto", unit: "fuel", note: "Fuel scored in auto." },
+  { id: "att", label: "Attempts", unit: "attempts", note: "Fuel sent at the hub in a match, in or not. Matches in which it was not counted, or too little was seen, are left out." },
   { id: "pass_own", label: "Passes", unit: "passes", plain: true, note: `Fuel sent towards its own zone. ${PASS_NOTE}` },
   { id: "def_s", label: "Defence", unit: "seconds", note: "Close defence: seconds within 5 ft of an opponent on their side of the field. Blocking in the neutral zone is not counted." },
   { id: "dist_m", label: "Distance", unit: "ft", conv: toFt, note: "Feet driven in a match." },
@@ -137,6 +138,7 @@ export function teamGames(rows, figs) {
       if (!f) continue;
       const g = { id: r.t.id, label: r.label, playoff: r.playoff };
       for (const k of METRICS) g[k.id] = fin(f[k.id]) ? (k.conv ? k.conv(+f[k.id]) : +f[k.id]) : null;
+      if (f.att_few === 1) { g.attMin = g.att; g.att = null; } // only a floor: not in averages and charts
       if (!out.has(String(team))) out.set(String(team), []);
       out.get(String(team)).push(g);
     }
