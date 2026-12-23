@@ -953,7 +953,18 @@ in place, `frc-vision-scout fuel <match> --force` with the switch set is enough.
   scoring bars, "scoring at 8 to 12 s", the shot map and the 3D replay show it. A counted launch has no stored path: it is drawn
   from the robot's place to the middle of its hub. Passes and human throws stay the field camera's; balls only the bar proves are not
   in there.
-- The range (`odds_unseen_v1`) and grade (`range_width_v1`) are made as before, from the new launches, so they get narrower.
+- **Range** (`shared_v1`, `fuel_range.py`): for alliances counted in their own alliance view the low and high are the estimate minus
+  and plus a half width that rests on the balls the robot really shared with a partner, plus a few balls for any robot near the
+  hub. Whole match and teleop: 6 balls + 0.5 + 0.7 x the shared balls, errors of different periods taken as independent. One
+  period: 4 balls + 0.5 + 0.5 x the shared balls + the balls the bar proves beyond the counted attempts. The first part goes to
+  zero for a robot that had no ball to share. A high never goes above what the bar and the other robots' lows leave.
+  `range_method` of `robot_fuel.csv` names the method per robot; `meta.json` names the first one of the match.
+- The numbers were chosen as the narrowest that hold the true value for 92% of robots over the match and 91% in one period, over
+  all and in every size group, on 21 simulated matches with one match left out at a time, 10% of the weight on alliances where
+  one shooter loses half its counted attempts for a minute. The aim is 90%; the rest is a margin, because names on real video
+  are less clean than in simulation. `odds_unseen_v1` was too wide for robots that score much and too narrow for the others. It
+  stays for alliances split from the field camera's launches and for the field-camera counter, where this was not measured.
+- The grade (`range_width_v1`) is made as before, from the new range.
 
 | Output | Content |
 |---|---|
