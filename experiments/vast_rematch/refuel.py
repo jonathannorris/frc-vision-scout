@@ -3,6 +3,7 @@
 Needs no video and no graphics card: the attempts counted before are kept (view_launches.csv), as are tracks and names. Without --all only the matches whose
 fitted delay between launch and score bar was narrower than fuel.MIN_SPREAD_S: the others come out the same (2026onwin_qm9, fixed 23 Dec 2026).
 
+--matches: only these. Which finished matches the wider range for unseen scoring changes says `python -m frc_vision_scout.fuel_range <match> ...`.
 --count: the scoring attempts are counted again first, for every finished match (it includes --all), from the sightings kept beside the match's work files
 (FRC_KEEP_SIGHTINGS=1 when it was made). Still no video. A match without kept sightings keeps what it had. Tracks and names stay byte for byte.
 
@@ -104,6 +105,7 @@ def main() -> int:
     ap.add_argument("root", type=Path)
     ap.add_argument("--code", type=Path, required=True)
     ap.add_argument("--events", default="", help="only these, with commas")
+    ap.add_argument("--matches", default="", help="only these, with commas (done again whatever their delay)")
     ap.add_argument("--all", action="store_true", help="every finished match, not only those below the limit")
     ap.add_argument("--count", action="store_true", help="count the scoring attempts again first (every finished match)")
     ap.add_argument("--models", type=Path, help="folder with headings/team_fronts.json")
@@ -111,7 +113,8 @@ def main() -> int:
     ap.add_argument("--at-once", type=int, default=2)
     ap.add_argument("--dry-run", action="store_true", help="only name the matches")
     a = ap.parse_args()
-    root, a.all = a.root.resolve(), a.all or a.count
+    root, named = a.root.resolve(), set(filter(None, a.matches.split(",")))
+    a.all = a.all or a.count or bool(named)
     sys.path.insert(0, str(a.code.resolve()))
     from frc_vision_scout.fuel import MIN_SPREAD_S
 
@@ -124,7 +127,7 @@ def main() -> int:
             continue
         for d in sorted((root / "staged" / (e.get("run") or e["event"])).glob("2026*")):
             m, out = d.name, root / "data" / "out" / d.name
-            if not (d / "frames.json").exists() or a.all and m in done:
+            if not (d / "frames.json").exists() or (m not in named if named else a.all and m in done):
                 continue
             s, fixed = spread_s(out / "fuel_report.json", float(json.loads((d / "meta.json").read_text())["fps"]))
             if s is None:

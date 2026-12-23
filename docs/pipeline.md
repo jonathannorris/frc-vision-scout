@@ -1024,6 +1024,14 @@ counter's files are missing or older than the tracks.
   that had nothing to share. A high never goes above what the bar and the other robots' lows leave, nor above the high of the
   robot's scoring attempts, in every period, in teleop and in the match; a low of the attempts is never below the low of the fuel.
   `range_method` of `robot_fuel.csv` names the method per robot; `meta.json` names the first one of the match.
+- **Fuel scored while hardly any attempt was counted** (experiment 102, Dec 2026). A robot behind the tower or a graphic over the
+  picture can hide attempts: the bar rises, the counter shows less than a third. The split then gives that fuel to whoever was seen. When
+  such stretches hold 15% or more of an alliance's fuel, all fuel without enough attempts (under 1.05 each) can be any partner's that
+  was within 5.5 m (18 ft) of the hub then: it raises that robot's high, of fuel and of attempts, and lowers the low of the robot the
+  split gave it to. The estimate stays. `confidence_reason` and `fuel_report.json` `range.alliance_views.uncounted` say so. A bar that
+  stood still and then jumps is spread over the standstill first. On nine simulated alliances with a shooter hidden that long the range
+  held the true value for 93% of the robots at a width of 74, before 41% at 24. Of 795 real alliances at six events 10 have it. With less
+  than 15% (118 alliances) a rating from official counts was inside the range as often as with none, so those keep theirs.
 - **How the range was set** (experiment 103): the narrowest that holds the true value for 92% of robots over the match and 91% in one
   period, over all and in every size group, on 21 simulated matches with one match left out at a time, 10% of the weight on
   alliances where one shooter loses half its counted attempts for a minute. The aim is 90%; the rest is a margin, because names on

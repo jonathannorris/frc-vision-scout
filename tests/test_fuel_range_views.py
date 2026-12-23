@@ -65,6 +65,9 @@ def test_only_stretches_with_hardly_any_attempt_are_uncounted():
     inp, est, e = _alliance(hidden, shots + 80)
     u = FR.uncounted(inp, est, "red", e)
     assert 45 <= u[640:1020].sum() <= 60 and u.sum() < 70       # a few more elsewhere: a tenth of the balls has no attempt
+    short = shots[(shots < 600) | (shots > 700)]                # three seconds: a short gap changes nothing
+    inp, est, e = _alliance(short, shots + 80)
+    assert not FR.uncounted(inp, est, "red", e).any()
     late = np.r_[shots[shots < 600] + 80, np.full(50, 980), shots[shots > 900] + 80]      # the bar stood still and caught up at once
     inp, est, e = _alliance(shots, late)
     assert not FR.uncounted(inp, est, "red", e).any()

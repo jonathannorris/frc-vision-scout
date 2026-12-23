@@ -19,7 +19,7 @@ The low and high are the estimate minus and plus that, never outside what the ba
 Stretches the counter did not see (experiment 102). Where the bar rises and hardly any attempt was counted, the split has
 nothing to go by: a robot behind the tower, a graphic over the picture. Such balls can be any partner's that was in reach of the
 hub then, seen or not. They raise its high, and lower the low of the robot the split gave them to (uncounted(), open_balls()).
-Alliances without such stretches keep the range above.
+Only alliances with much of their fuel in such stretches (UNCOUNTED_FROM) get this; the others keep the range above.
 MATCH and PERIOD were chosen as the narrowest range that holds the true value for the target share of robots, over all and
 in every size group, on 21 simulated matches, one match left out at a time, with one-sided misses mixed in (docs/pipeline.md, Range).
 Alliances split from the field camera's launches, and the field-camera counter, keep odds_unseen_v1: this was not measured there.
@@ -38,8 +38,9 @@ PERIOD = (4.0, 0.5, 1.0, 0.0, 1.0)
 # share of them counted; a jump of the bar of JUMP balls or more is spread over the time it stood still before
 STRETCH_S, STRETCH_BALLS, STRETCH_SEEN, JUMP = 3.0, 9, 1 / 3, 4
 PARTLY_S, FULL = 12.0, 1.05  # s; an alliance seen well has 1.2 attempts and more per ball, so with fewer than this some are missing
-PARTLY_FROM = 0.1            # share of the alliance's balls in stretches without attempts
-UNCOUNTED_LEAST = 5.0        # balls: with fewer an alliance keeps its ranges (26 simulated alliances: 3.8 at most)
+# an alliance keeps its ranges unless such stretches hold this share of its balls, and so many: of 795 real alliances (Dec 2026) a rating
+# from official counts was inside the range as often with up to 15 % (118) as with none (667); only above it (10) less often
+UNCOUNTED_FROM, UNCOUNTED_LEAST = 0.15, 5.0
 OPEN_UP, OPEN_DOWN = 1.0, 1.0        # how much of such balls widens the range, up and down
 
 
@@ -61,10 +62,10 @@ def steady(y: np.ndarray) -> np.ndarray:
 
 
 def uncounted(inp, est, al: str, attempts: np.ndarray) -> np.ndarray:
-    """Per counter frame the balls no counted attempt can have scored, for an alliance with stretches in which the bar rises
-    and hardly any attempt was counted (else nothing). A short one may be a graphic over the picture. When they hold a good part
-    of the alliance's balls (PARTLY_FROM), the counter does not see one of its robots well; then elsewhere too the balls with fewer than FULL attempts each around them count, where a partner's misses would hide them.
-    attempts: counted ones per launch frame, human throws included."""
+    """Per counter frame the balls no counted attempt can have scored, for an alliance with much of its fuel in stretches in which
+    the bar rises and hardly any attempt was counted (else nothing: a short gap, a graphic over the picture, does the split no
+    harm). There the counter does not see one of its robots well; so elsewhere too the balls with fewer than FULL attempts each
+    around them count, where a partner's misses would hide them. attempts: counted ones per launch frame, human throws included."""
     from . import config as cfg
 
     h, lag = int(round(STRETCH_S / 2 * cfg.FPS)), est.med_lag
@@ -73,13 +74,11 @@ def uncounted(inp, est, al: str, attempts: np.ndarray) -> np.ndarray:
     scored, seen = _box(Y, h), _box(attempts, h + int(round(cfg.FPS / 3)))
     bare = _box((scored >= STRETCH_BALLS) & (seen < STRETCH_SEEN * scored), h) > 0
     missing = Y * np.clip(1 - seen / np.maximum(scored, 1e-9), 0, 1)
-    u = missing * bare
-    if u.sum() <= UNCOUNTED_LEAST:
+    if (missing * bare).sum() < max(UNCOUNTED_FROM * Y.sum(), UNCOUNTED_LEAST):
         return np.zeros(inp.n)
-    if u.sum() >= PARTLY_FROM * Y.sum():                          # one robot is badly seen: elsewhere too
-        wide = int(round(PARTLY_S / 2 * cfg.FPS))
-        scored, seen = _box(Y, wide), _box(attempts, wide)
-        u = np.where(bare, missing, Y * np.clip(1 - seen / np.maximum(FULL * scored, 1e-9), 0, 1))
+    wide = int(round(PARTLY_S / 2 * cfg.FPS))
+    scored, seen = _box(Y, wide), _box(attempts, wide)
+    u = np.where(bare, missing, Y * np.clip(1 - seen / np.maximum(FULL * scored, 1e-9), 0, 1))
     return np.concatenate([np.zeros(lag), u[:inp.n - lag]])
 
 
@@ -239,3 +238,30 @@ def published(inp, est, rb: dict, limits: dict) -> tuple[dict, dict]:
             tl, th = table[s, "total"]
             run[s] = np.minimum(np.minimum(lo, e), tl), np.maximum(e, np.minimum(np.minimum(hi, th), np.cumsum(inp.inc[al])))
     return table, run
+
+
+def main() -> int:
+    """python -m frc_vision_scout.fuel_range <match> ...: finished matches with an alliance whose ranges are widened for fuel scored
+    while hardly any attempt was counted. Reads the match's own files (FRC_OUT_DIR), writes nothing."""
+    import json
+    import sys
+
+    from . import config as cfg
+    from . import fuel as F
+
+    for m in sys.argv[1:]:
+        rep = cfg.out_dir(m) / "fuel_report.json"
+        if not rep.exists():
+            print(f"{m}: no fuel stage")
+            continue
+        cfg.use_match(m)
+        k = json.loads(rep.read_text())["kernel"]["fit"]
+        inp = F.load_inputs(m)
+        got = bare(inp, F.attribute(inp, F.Config(), (k["shape"], k["scale_frames"], k["loc_frames"])))
+        if got:
+            print(m, " ".join(f"{al} {n}" for al, n in got.items()), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

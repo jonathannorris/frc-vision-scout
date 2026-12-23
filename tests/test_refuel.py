@@ -66,3 +66,17 @@ def test_counting_again_needs_the_kept_sightings(root):
     (p / "data/work" / M / "shots/view_ball_sightings.npz").write_text("x")
     assert ": ok" in _again(p, count=True) and (p / "data/out" / M / "view_launches.csv").read_text() == "new"
     assert ran[0][-2:] == ["--from", "fuel"] and (p / "data/out" / M / "tracks.csv").read_text() == "t"
+
+
+def test_named_matches_only(root, monkeypatch, capsys):
+    p, _ = root
+    (p / "queue.json").write_text(json.dumps({"python": "py", "env": {}, "events": [{"event": "2026onxyz"}]}))
+    _export(p / "staged/2026onxyz/2026onxyz_qm2")
+    for m in (M, "2026onxyz_qm2"):
+        (p / "data/out" / m).mkdir(parents=True, exist_ok=True)
+        (p / "data/out" / m / "fuel_report.json").write_text(json.dumps({"kernel": {"fit": {"shape": 4.0, "scale_frames": 10.0}}}))
+    src = str(Path(__file__).parents[1] / "src")
+    monkeypatch.setattr(sys, "argv", ["refuel.py", str(p), "--code", src, "--matches", M, "--dry-run"])
+    assert R.main() == 0
+    said = capsys.readouterr().out
+    assert M in said and "qm2" not in said and "1 matches to do" in said

@@ -242,7 +242,7 @@ def test_a_robot_hidden_for_a_while_has_a_higher_high_and_its_partner_a_lower_lo
         if (s, p) in a and s[0] == "R":
             assert r.fuel_high <= a[s, p]["shots_high"]
     blue = rf.loc[[("B1", "total"), ("B2", "total")], ["fuel_low", "fuel_high"]]
-    monkeypatch.setattr(FR, "UNCOUNTED_LEAST", 1e9)                                     # without the widening
+    monkeypatch.setattr(FR, "UNCOUNTED_FROM", 9.0)                                     # without the widening
     old = split(m)[2]
     assert blue.equals(old.loc[blue.index, ["fuel_low", "fuel_high"]]) and old.loc[("R1", "total")].fuel_high < rf.loc[("R1", "total")].fuel_high
     assert (old.fuel_est == rf.fuel_est).all()                                          # never the estimate
