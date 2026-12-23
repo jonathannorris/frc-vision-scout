@@ -68,14 +68,6 @@ _SPLIT = dict(views={"red": (0, 540, 956, 1080), "blue": (964, 540, 1920, 1080)}
                      (290, 955, 362, 1022), (1558, 955, 1632, 1022)])
 
 
-def _cmp_masks() -> list[tuple[int, int, int, int]]:
-    # the division banner and a sponsor mark, plus every small-bar element layout.normalise pastes into its
-    # canonical place (rows ~960-1063, which are view rows in this layout)
-    from .layout import CANON
-
-    return [(505, 980, 1415, 1060), (1660, 1010, 1870, 1070)] + [tuple(r) for r in CANON.values()]
-
-
 PRE_FRAMES = 300   # owner's rule (18 Dec): evidence from the match plus about 10 s before autonomous, nothing after
 
 
@@ -102,15 +94,31 @@ def layout_views(spec) -> dict | None:
     if spec == STANDARD:
         return {"name": "split", **_SPLIT}
     if spec == COMPOSITES["cmp2026"]:
-        return {"name": "cmp2026", "views": {"blue": (0, 752, 935, 1080), "red": (990, 752, 1920, 1080)},
-                "band": (704, 1080), "pad": 384, "masks": _cmp_masks()}
+        from . import side_views as SV
+        from .layout import SIDE_VIEW_BANNER, SIDE_VIEW_ROWS
+
+        if not SV.enabled():   # FRC_SIDE_VIEWS=off
+            return None
+        return {"name": "cmp2026", "views": dict(SV.RECTS), "band": SIDE_VIEW_ROWS, "pad": 384,
+                "masks": [SIDE_VIEW_BANNER], "side_views": True}
     return None
 
 
 def match_views(match_id: str) -> dict | None:
+    """layout_views of the match's layout. With side_views.py's cameras (cmp2026) a view that moved during the match has
+    a camera per steady stretch, "blue", "blue2" ...: those names are listed too, with the view's rectangle."""
     from .layout import match_spec
 
-    return layout_views(match_spec(match_id))
+    lay = layout_views(match_spec(match_id))
+    if lay is not None and lay.get("side_views"):
+        from . import side_views as SV
+
+        doc = load_cameras(match_id) or {}
+        names = doc.get("cameras") or {}
+        if doc.get("banner"):
+            lay["masks"] = [tuple(doc["banner"])]
+        lay["views"].update({n: SV.rect(n) for n in names if n not in lay["views"] and SV.base(n) in SV.RECTS})
+    return lay
 
 
 # ------------------------------------------------------------------------------------------------ detection (detect.run)
@@ -125,6 +133,11 @@ class ViewPass:
         self.half = half_enabled(lay["name"])
         self.f0, self.f1 = frames
         self.tag_at = set(np.linspace(tag_frames[0], tag_frames[1], TAG_FRAMES).astype(int).tolist())
+        self.tags = None
+        if lay.get("side_views"):   # cmp2026 (side_views.py): the tags all through the match, a camera per steady stretch
+            from . import config as cfg, side_views as SV
+
+            self.tag_at, self.tags = set(SV.tag_frames(self.f0, self.f1, cfg.FPS)), SV.TagReader()
         self.tag_pics = {v: [] for v in lay["views"]}
         self.rows: list = []
         self.buf_i, self.buf_f = [], []
@@ -133,7 +146,7 @@ class ViewPass:
     def _band(self, fr: np.ndarray) -> np.ndarray:
         b0, b1 = self.lay["band"]
         band = fr[b0:b1].copy()
-        for mx0, my0, mx1, my1 in self.lay["masks"]:
+        for mx0, my0, mx1, my1 in () if self.tags is not None else self.lay["masks"]:
             a, b = max(0, my0 - b0), max(0, min(b1, my1) - b0)
             if a < b:
                 band[a:b, mx0:mx1] = 0
@@ -143,7 +156,7 @@ class ViewPass:
 
     def add(self, i: int, fr: np.ndarray) -> None:
         if i in self.tag_at:
-            self._keep(fr)
+            self._keep(fr, i)
         if i < self.f0 or i > self.f1 or (i - self.f0) % VIEW_STEP:
             return
         self.frames_read += 1
@@ -152,7 +165,10 @@ class ViewPass:
         if len(self.buf_f) == self.batch:
             self.flush()
 
-    def _keep(self, fr):
+    def _keep(self, fr, i=0):
+        if self.tags is not None:
+            self.tags.add(i, fr)
+            return
         for v, (x0, y0, x1, y1) in self.lay["views"].items():
             self.tag_pics[v].append(fr[y0:y1, x0:x1].copy())
 
@@ -183,6 +199,8 @@ class ViewPass:
         for c in ("x0", "y0", "x1", "y1", "bx", "by"):
             df[c] = df[c].round(1)
         df["conf"] = df["conf"].round(4)
+        if self.tags is not None:
+            return self._finish_side_views(df, od)
         df.to_csv(od / DETECTIONS_FILE, index=False)
         cams = {}
         for v, (x0, y0, x1, y1) in self.lay["views"].items():
@@ -195,6 +213,23 @@ class ViewPass:
         (od / CAMERAS_FILE).write_text(json.dumps(doc, indent=1))
         return {"layout": self.lay["name"], "view_detections": int(len(df)), "frames": self.frames_read,
                 "fits_ok": {v: bool(c.get("ok")) for v, c in cams.items()}}
+
+    def _finish_side_views(self, df: pd.DataFrame, od: Path) -> dict:
+        """finish for cmp2026: a camera per steady stretch, and only boxes that can be robots, under their camera's name."""
+        from . import side_views as SV
+
+        cams = self.tags.cameras()
+        keep, name = SV.sift(df, cams)
+        out = df.assign(view=name)[keep]
+        out.to_csv(od / DETECTIONS_FILE, index=False)
+        doc = {"_doc": "side_views.py: a camera for every stretch of the match (f0..f1) in which a side view stands still "
+                       "(view pixels: x - view x0, y - view y0)",
+               "layout": self.lay["name"], "views": self.lay["views"], "tag_frames": sorted(self.tag_at),
+               "boxes_found": int(len(df)), "boxes_placed": int((name != "").sum()), "boxes_kept": int(keep.sum()),
+               "banner": list(self.tags.banner()), "cameras": cams}
+        (od / CAMERAS_FILE).write_text(json.dumps(doc, indent=1))
+        return {"layout": self.lay["name"], "view_detections": int(len(out)), "of_boxes": int(len(df)),
+                "frames": self.frames_read, "fits_ok": {v: bool(c.get("ok")) for v, c in cams.items()}}
 
 
 HALF_ENV = "FRC_VIEWS_HALF"   # experiment 100
@@ -426,6 +461,13 @@ def static_spots(d: pd.DataFrame, f_lo: int, f_hi: int) -> np.ndarray:
 POOL_ENV = "FRC_VIEWS_CAMERA_POOL"   # experiment 76: folder of <match>/view_cameras.json to borrow from (default out dir)
 
 
+def _moves(layout: str) -> bool:
+    """cmp2026's side cameras are moved between matches and during them (side_views.py): no match borrows a camera."""
+    from . import side_views as SV
+
+    return layout == SV.LAYOUT and SV.enabled()
+
+
 def event_camera_pool(match_id: str, layout: str) -> dict:
     """Experiment 76 part 3: per view, every usable fit (ok, passed the lens fold check) of the other matches of the
     same event and layout, as (match, fit), sorted by match id. Read from FRC_VIEWS_CAMERA_POOL, else the out folder."""
@@ -434,6 +476,8 @@ def event_camera_pool(match_id: str, layout: str) -> dict:
     root = Path(os.environ.get(POOL_ENV) or OUT_DIR)
     ek = match_id.split("_", 1)[0]
     fits: dict = {}
+    if _moves(layout):
+        return fits
     for p in sorted(root.glob(f"{ek}_*/{CAMERAS_FILE}")):
         m = p.parent.name
         if m == match_id:
@@ -460,6 +504,8 @@ def event_cameras(match_id: str, layout: str, log: dict | None = None) -> dict:
     root = Path(os.environ.get(POOL_ENV) or OUT_DIR)
     ek = match_id.split("_", 1)[0]
     fits: dict = {}
+    if _moves(layout):
+        return {}
     for p in sorted(root.glob(f"{ek}_*/{CAMERAS_FILE}")):
         m = p.parent.name
         if m == match_id:
@@ -788,7 +834,7 @@ def run(match_id: str, det=None, looker=None) -> dict | None:
     lo, hi = window(a, b)
     vp = ViewPass(det, lay, (lo, hi), (a, b), det.default_batch())
     tap = _headings(match_id, lambda H: H.Tap(match_id, lay, looker)) if looker is not None else None
-    for i, fr in iter_frames(match_id, start=lo, stop=hi + 1):
+    for i, fr in iter_frames(match_id, start=lo, stop=hi + 1, side_views=True):
         vp.add(i, fr)
         if tap is not None and _headings(match_id, lambda H: tap.add(i, fr, vp) or True) is None:
             tap = None      # it failed and said so: the view pass goes on without it

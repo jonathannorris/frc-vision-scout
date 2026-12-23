@@ -52,8 +52,9 @@ flowchart TD
 On the site, every team number named by software carries a small grey "A", flagged or not; its tooltip says how the
 slot was named.
 
-- **Crops** come from the wide field view and from the two end-camera views under it, from detections with
-  confidence at least 0.3. End-view reads are tied to a tracked robot by solving the end camera's position from the
+- **Crops** come from the wide field view and from the two end-camera views under it (in the Houston and California layout
+  since 22 Dec 2026, with [rules of their own](pipeline.md#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default)),
+  from detections with confidence at least 0.3. End-view reads are tied to a tracked robot by solving the end camera's position from the
   hub tags and projecting the tracked positions into it.
 - **The reader** is never asked to read freely. For each crop it only scores how likely each of the match's six
   numbers is. Each number's typical score over the match is subtracted, which removes the model's built-in preference
