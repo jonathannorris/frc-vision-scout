@@ -1,5 +1,5 @@
 #!/bin/bash
-# ctl check | go <event ...>|<plan.json> | status | pause ["why"] | resume | stop | start | page | try <match ...> | trystatus | trystop | trystart | first <event> | boundary <event> [same]      the full re-match on this PC (~/frc-rematch)
+# ctl check | go <event ...>|<plan.json> | status | pause ["why"] | resume | stop | start | page | lane2 <event> [matches] | lane2stop | try <match ...> | trystatus | trystop | trystart | first <event> | boundary <event> [same]      the full re-match on this PC (~/frc-rematch)
 # stop: everything of this run ends within seconds, also after a reboot it stays off; finished matches stay (staged/), start goes on with the stage that was cut off
 R=$HOME/frc-rematch; U=frc-rematch; T=$R/try; PY=$HOME/frc-train/identity/venv/bin/python; export PYTHONPATH=$R/code/src PYTHONDONTWRITEBYTECODE=1
 q() { $PY -m frc_vision_scout.season_queue --root "$@"; }
@@ -23,7 +23,9 @@ case "$1" in
   resume) q $R resume ;;
   page) q $R page ;;
   start) [ -e $R/state.json ] || { echo "nothing begun yet: ctl go <events>"; exit 1; }; on && echo started ;;
-  stop) systemctl --user stop $U-first 2>/dev/null; systemctl --user disable -q --now $U 2>/dev/null; stopped $U $R ;;
+  lane2) systemctl --user -q is-active ${U}2-guard && { echo "the second lane runs already"; exit 1; }; $PY $R/tools/lane2.py queue "$2" $3 && mkdir -p ${R}2/logs && systemd-run --user --collect -q --unit=${U}2-guard bash -c "exec bash $R/tools/lane2.sh >> ${R}2/logs/guard.log 2>&1" && echo "second lane: ${R}2/logs/guard.log, queue.log" ;;
+  lane2stop) systemctl --user stop ${U}2-guard ${U}2 2>/dev/null; echo "second lane stopped; the first goes on" ;;
+  stop) systemctl --user stop ${U}2-guard ${U}2 2>/dev/null; systemctl --user stop $U-first 2>/dev/null; systemctl --user disable -q --now $U 2>/dev/null; stopped $U $R ;;
   try) shift; systemctl --user -q is-active $U-try && { echo "a trial is running"; exit 1; }
     [ ! -e $T ] || mv $T $T.$(date +%m%d_%H%M); mkdir -p $T; $PY $R/tools/make_queue.py $T --matches "$(IFS=,; echo "$*")" && tryunit ;;
   trystatus) q $T status ;;
