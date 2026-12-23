@@ -157,3 +157,23 @@ def test_without_the_switch_nothing_is_kept_and_only_the_alliance_views_are_sear
         want.add(i, _frame(i))
     assert _same(VB.search(M, 0, 639), want.done()) and made == [(VB.SPLIT, {})]
     assert not list((root / "work").rglob("*sightings.npz"))
+
+
+def test_the_field_camera_of_the_houston_layout_is_kept_too(match, monkeypatch):
+    import numpy as np
+
+    from frc_vision_scout import video
+    from frc_vision_scout import view_balls as VB
+
+    root, _ = match
+    reads = []
+    monkeypatch.setattr(video, "_iter_raw", lambda m, step, start, stop: (reads.append(start), ((f, _frame(f)) for f in range(start, min(stop, 400))))[1])
+    monkeypatch.setattr(VB, "woven", lambda *a: False)
+    area = VB.field_area()
+    got = VB.search(M, 0, 339, area=area, raw=True)
+    assert len(got[0]) > 300 and len(reads) == 1
+    (root / "videos" / f"{M}.mp4").unlink()
+    monkeypatch.delenv("FRC_KEEP_SIGHTINGS")
+    again = VB.search(M, 20, 99, area=area, raw=True)
+    assert np.array_equal(again[0], got[0][(got[0][:, 0] >= 20) & (got[0][:, 0] <= 99)]) and np.array_equal(again[1], got[1][20:100])
+    assert len(reads) == 1 and not (root / "work" / M / "shots" / VB.KEPT_FILE).exists()

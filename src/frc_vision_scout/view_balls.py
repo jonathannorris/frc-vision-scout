@@ -28,6 +28,7 @@ ROWS = (540, 905)
 RIGHT_X0 = 964                                   # first column of the right view (views._SPLIT)
 LOW, HIGH = (12, 70, 80), (37, 255, 255)         # OpenCV hue, saturation, value
 SHORT, SHORT_MAX = 7, 14                         # +-frames; yellow this often of 15 = standing still
+COMB, COMB_FRAMES = 1.0, 14                      # row_comb over this: interlaced; frames it is measured on
 LONG, LONG_STEP, LONG_SHARE, LONG_MIN = 150, 5, 0.85, 20
 PIECE_MIN = 20                                   # px: smaller pieces are specks no flight can use
 DIFFERS = 38                                     # grey levels (largest of B, G, R) from the pixel's own average
@@ -208,6 +209,45 @@ def find(frames, first: int, last: int, area: Area = SPLIT) -> tuple[np.ndarray,
     return s.done()
 
 
+def row_comb(a: np.ndarray, b: np.ndarray) -> float:
+    """How striped the moving parts of picture b are (a = the frame before): difference of a row to the next rows over its
+    difference to the rows after them. About 0.5 for a normal picture, over 1.6 for one woven from two instants."""
+    a, b = (cv2.cvtColor(x, cv2.COLOR_BGR2GRAY).astype(np.float32) for x in (a, b))
+    moving = abs(a - b)[2:-2] > 25
+    if moving.sum() < 500:
+        return float("nan")
+    near = abs(b[2:-2] - 0.5 * (b[1:-3] + b[3:-1]))[moving].sum()
+    return float(near / max(abs(b[2:-2] - 0.5 * (b[:-4] + b[4:]))[moving].sum(), 1e-6))
+
+
+def woven(match_id: str, first: int, last: int, area: Area) -> bool:
+    """Are the match's frames interlaced (a whole division of the 2026 Championship is)? A fast ball is then two striped
+    ghosts. Decided on COMB_FRAMES frames over the match."""
+    from .config import video_frame_step, video_path
+
+    cap, k, got = cv2.VideoCapture(str(video_path(match_id))), video_frame_step(match_id), []
+    rows = slice(area.rows[0] + 176, area.rows[1])                # below the score bar
+    for f in np.linspace(first, last - 2, COMB_FRAMES).astype(int):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(f) * k)
+        ok, a = cap.read()
+        for _ in range(k - 1):
+            cap.grab()
+        ok2, b = cap.read()
+        if ok and ok2:
+            got.append(row_comb(a[rows], b[rows]))
+    cap.release()
+    got = [g for g in got if np.isfinite(g)]
+    return bool(got) and float(np.median(got)) > COMB
+
+
+def one_instant(frame: np.ndarray) -> np.ndarray:
+    """An interlaced frame reduced to one of its two instants: the even rows, the rows between filled in from them."""
+    out, even = frame.copy(), frame[0::2]
+    n = len(frame[1::2])
+    out[1::2] = cv2.addWeighted(even[:n], 0.5, np.concatenate([even[1:], even[-1:]])[:n], 0.5, 0)
+    return out
+
+
 def halves(first: int, last: int) -> list[tuple[int, int]]:
     """The match in two parts of about equal length, to be searched at the same time."""
     mid = (first + last) // 2
@@ -300,9 +340,13 @@ def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw
     """([(detections, masks) of each area], the field picture's yellow of each frame, its banner_grey share) from one pass
     over a match's video (the last two only with field); with two workers each half of the match in a process of its own.
     A half reads 5 s into the other one, so it sees the same background; the joined result equals the single search. raw:
-    frames as broadcast (rows of the file), not canonical ones."""
+    frames as broadcast (rows of the file), not canonical ones; of interlaced ones one instant."""
     from .parallel import fork_map
     from .video import _iter_raw, iter_frames
+
+    comb = raw and woven(match_id, first, last, areas[0])
+    if comb:
+        print(f"{match_id}: interlaced video, one instant of every frame is used", flush=True)
 
     def part(ab):
         a, b = ab
@@ -310,6 +354,8 @@ def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw
         found = [Finder(a, b, x) for x in areas] + ([Finder(a, b, FIELD, later=True)] if field else [])
         grey, n = np.zeros((GREY_ROWS, 1920), np.uint16), 0
         for i, fr in _iter_raw(match_id, 1, lo, hi) if raw else iter_frames(match_id, start=lo, stop=hi):
+            if comb:
+                fr = one_instant(fr)
             for s in found:
                 s.add(i, fr)
             if field and a <= i <= b and i % GREY_STEP == 0:

@@ -966,7 +966,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                     coasted_launcher_frac=round(coast, 2),
                     confidence=g, confidence_reason=why, range_method=RANGE_METHOD,
                     grade_method=GRADE_METHOD,
-                    **({"launch_source": "alliance_view" if al in seen_als else "field_camera"} if views else {}),
+                    **({"launch_source": views.get("source", "alliance_view") if al in seen_als else "field_camera"} if views else {}),
                     **{"_range_lo": flo, "_range_hi": fhi}, **{f"sc_{k}": v for k, v in vals.items()}))
             hp = {k: int(v[(v.alliance == al) & (v.src == "HP") & (v.period == pn)].balls.iloc[0]) for k, v in pp.items()}
             un = {k: int(v[(v.alliance == al) & (v.src == "unattributed") & (v.period == pn)].balls.iloc[0])
@@ -1260,8 +1260,11 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
                     "estimate is to be right")
     if views is not None:   # FRC_FUEL_FROM_VIEWS (fuel_views.py)
         rep["launch_source"] = dict(method=FV.METHOD, alliances={
-            al: "alliance_view" if al in views["alliances"] else "field_camera" for al in ALLIANCES})
-        rep["robot_launches"] = FV.robot_launches(views, inp.periods, inp.teams)
+            al: views.get("source", "alliance_view") if al in views["alliances"] else "field_camera" for al in ALLIANCES})
+        total = af[af.period == "total"].set_index("alliance").counter_balls
+        human = inp.launches[(inp.launches.unassigned_reason == "human_player") & (inp.launches.target == "own_hub")].best_slot
+        rep["robot_launches"] = FV.robot_launches(views, inp.periods, inp.teams, scored={
+            al: (int(total[al]), int((human == f"HP_{al}").sum())) for al in ALLIANCES})
         rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
     rep["bursts"] = bursts(inp, results["est"])
     # unattributed balls: how many and when

@@ -176,6 +176,21 @@ def test_a_failed_counter_leaves_no_old_files(match, monkeypatch):
     assert FV.read(m, None, 0, N - 1)["alliances"] == []
 
 
+def test_counts_from_the_houston_layouts_field_camera_carry_their_own_source_and_a_wider_high(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views()
+    inp, _, rf, _ = split(m)
+    ontario = {r["slot"]: r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams) if r["period"] == "total"}
+    (cfg.out_dir(m) / VL.REPORT_FILE).write_text(json.dumps({"source": VL.SOURCE_FIELD}))
+    inp, _, rf, _ = split(m)
+    houston = {r["slot"]: r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams) if r["period"] == "total"}
+    assert ontario["R1"]["source"] == "alliance_view" and houston["R1"]["source"] == "field_camera_v3"
+    assert rf.loc[("R1", "total")].launch_source == "field_camera_v3"
+    a, b = ontario["R1"], houston["R1"]
+    assert (a["shots"], a["shots_low"]) == (b["shots"], b["shots_low"]) and b["shots_high"] >= a["shots_high"] + 7
+
+
 def _unsure(m, inp, tables, states, frames=True):
     rep = dict(window=[inp.f0, inp.f1], periods=[list(p) for p in inp.periods]) if frames else None
     return FV.with_unsure(tables, m, ST.IDENTITY, rep, states, 0)
@@ -213,3 +228,18 @@ def test_without_grades_the_column_is_null(match, monkeypatch):
     got = {(r["slot"], r["period"]): r for r in _unsure(m, inp, tables, {s: "U" * N for s in fuel.SLOTS})["robot_launches"]}
     assert got["B1", "total"]["shots_unsure"] is None and got["B1", "total"]["shots"] is None      # no view: not counted
     assert got["R1", "total"]["shots_unsure"] == got["R1", "total"]["shots"] == 40
+
+
+def test_many_more_launches_than_fuel_take_the_low_down_to_the_bar_only_in_the_houston_layout(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views([(100 + 3 * i, "R1", "own_hub", 0) for i in range(200)] + [(101 + 9 * i, "R2", "own_hub", 0) for i in range(60)])
+    inp, _, _, _ = split(m)
+    v = inp.extra["views"]
+    rows = lambda **k: {r["slot"]: r for r in FV.robot_launches(v, inp.periods, inp.teams, **k) if r["period"] == "total"}      # noqa: E731
+    assert rows() == rows(scored=dict(red=(110, 5)))                            # the alliance views: never
+    v["source"] = VL.SOURCE_FIELD
+    plain, low, fine = rows(), rows(scored=dict(red=(110, 5))), rows(scored=dict(red=(140, 5)))
+    assert fine == plain and rows(scored=dict(red=(99, 5))) == plain            # believable, or too little fuel to say
+    assert low["R1"]["shots"] == 200 and low["R1"]["shots_high"] == plain["R1"]["shots_high"]
+    assert 100 <= low["R1"]["shots_low"] + low["R2"]["shots_low"] <= 110 < plain["R1"]["shots_low"]

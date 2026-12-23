@@ -32,6 +32,12 @@ A launch from the robot's own side (shots.own_zone_rule's line) is a shot, any o
 Two balls fired side by side may never separate in the picture. How much yellow a flight shows against one ball's, and how
 often this robot's flights are that large, give the chance that it stands for one ball more; per robot as many flights
 count twice (maybe_two) as these chances add up to. The low end of the range counts them once.
+Houston and California ("cmp2026", experiment 102): there the side views are cut just above the hub and are of no use to
+the count, but the field camera stands close: a ball is 6-13 px in radius and in the picture for its whole flight. The
+same method then runs on that one picture, with the rows above the field window (field_pane, FieldViewCamera), for both
+alliances. Different there: a launch must rise over OVER m, which removes balls bouncing on the floor and in robots; a
+flight from outside the own side into the own hub is not believed; a lump of balls counts by its yellow, up to three;
+of an interlaced video one instant per frame is used. It needs calibration.json and no view cameras.
 The match is searched in two halves and the two views are fitted side by side, in two processes on Linux
 (FRC_VIEW_LAUNCHES_WORKERS, default 2; 1 = one process); the numbers are the same.
 """
@@ -42,6 +48,7 @@ import heapq
 import json
 import os
 import time
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
@@ -56,6 +63,9 @@ from .shots import HP_XY, OWN_SIDE_TOL_M, SLOTS
 
 ENV = "FRC_VIEW_LAUNCHES"
 EVENTS_FILE, ROBOTS_FILE, REPORT_FILE = "view_launches.csv", "view_robot_launches.csv", "view_launches_report.json"
+METHOD = "view_launches_v2 (experiment 94, part 3)"
+METHOD_FIELD = "view_launches_v2 in the field camera (experiment 102)"
+SOURCE, SOURCE_FIELD = "alliance_view", "field_camera_v3"     # which picture the count comes from (tables.robot_launches)
 FPS, G, BALL_R = 30.0, -9.81, 0.075
 EZ, I3 = np.array([0.0, 0.0, 1.0]), np.eye(3)
 HUBS = np.array([GEO.HUB_RED, GEO.HUB_BLUE], float)
@@ -71,6 +81,8 @@ ROBOT, PERSON, HUB_OUT = (0.38, 0.62, 0.25), (0.6, 1.9, 0.35), (0.7, 1.3, 0.6)
 CARRIED, CARRIED_FREE, CARRIED_MAX = 0.035, 5, 1.5  # m more per frame since the tracker last found the robot, after 5
 T_HUB, RISE, RISE_SD = 1.0, 5.8, 1.1              # a shot reaches its hub after about 1 s, leaving upward at 5.8 m/s
 LEADS = np.arange(-1.0, 26.0)                     # launch at most this many frames before the first point
+LEADS_FIELD = np.arange(-1.0, 38.0)               # field camera: a shooter past the picture's edge is seen late
+OVER, LAUNCH_Z = 1.7, (0.0, 1.8)                   # m, field camera: a launch rises at least this high; heights it starts from
 HUB_NEAR, NOT_THEIRS = 1.0, 30.0                   # m; chi2: robots do not fire at the other alliance's hub
 REACH = 9.5                                       # m from the alliance wall
 SPEEDS = (2.5, 13.5)                              # m/s
@@ -96,7 +108,11 @@ MIN_EVIDENCE, PASS_EVIDENCE = 0.5, 0.97
 EVIDENCE = (-0.483, 2.12, 1.403, -0.635, 0.238, -3.707, 0.13, -1.295)
 # chance of one ball more in a flight: 1, ln(yellow / one ball's), the same above 1.3, the robot's share of large ones
 VOLLEY = (-3.94, 4.50, 0.85, 8.47)
+# the same in the field camera, whose flights are seen whole: balls more = slope x (yellow / one ball's - start), at most;
+# a flight never seen clear of others gets this share of the robot's mean, itself drawn to 0 by so many flights
+LUMP, UNSEEN = (1.3, 1.1, 2.0), (0.35, 5)
 LOW, HIGH = (3.0, 0.12), (4.0, 0.20)              # range: launches -/+ (balls, share)
+HIGH_FIELD = (4.0, 0.40)                          # the high in the field camera: very fast shooters come out up to a fifth short
 
 
 def enabled() -> bool:
@@ -124,6 +140,7 @@ class ViewCamera:
         self.R = cv2.Rodrigues(np.array(fit["rvec"], float))[0]
         self.C = -self.R.T @ np.array(fit["tvec"], float).ravel()
         self.f = float(self.K[0, 0])
+        self.ends = (int(self.C[0] < GEO.FIELD_LENGTH / 2),)      # the alliances whose shots it is there for (0 red)
         ru = np.linspace(0, 1.3, 2600)
         rd = ru * (1 + self.k1 * ru ** 2 + self.k2 * ru ** 4)
         k = int(np.argmax(np.diff(rd) <= 0)) or len(rd) - 1       # up to where the lens model folds
@@ -163,9 +180,119 @@ class ViewCamera:
         return d / np.linalg.norm(d, axis=1, keepdims=True)
 
 
+class FieldViewCamera:
+    """The field camera's calibration (field.Camera, a fisheye) with a ViewCamera's functions; its rows are moved down by
+    `down` px, so that row 0 is the first row of the searched area."""
+
+    def __init__(self, cam, down: float = 0.0):
+        self.cam, self.down = cam, down
+        self.R, self.t, self.C = cam.R, np.asarray(cam.tvec, float), cam.center
+        self.f = float(np.sqrt(cam.fx * cam.fy))
+        self.ends = (0, 1)
+        th = np.linspace(0, 1.45, 2900)
+        k = np.asarray(cam.k, float)
+        td = th * (1 + k[0] * th ** 2 + k[1] * th ** 4 + k[2] * th ** 6)
+        n = int(np.argmax(np.diff(td) <= 0)) or len(td) - 1
+        self._table = td[:n + 1], np.tan(th[:n + 1])
+
+    def _angles(self, X):
+        p = np.atleast_2d(np.asarray(X, float)) @ self.R.T + self.t
+        r = np.hypot(p[:, 0], p[:, 1])
+        th = np.arctan2(r, p[:, 2])
+        k, t2 = self.cam.k, th * th
+        return p, r, th, th * (1 + k[0] * t2 + k[1] * t2 ** 2 + k[2] * t2 ** 3), (p[:, 2] < 0.3) | (th > 1.2)
+
+    def project(self, X) -> np.ndarray:
+        p, r, _, td, bad = self._angles(X)
+        s = td / np.maximum(r, 1e-9)
+        uv = np.c_[self.cam.fx * p[:, 0] * s + self.cam.cx, self.cam.fy * p[:, 1] * s + self.cam.cy + self.down]
+        uv[bad] = np.nan
+        return uv
+
+    def radius(self, X) -> np.ndarray:
+        p, _, th, td, bad = self._angles(X)
+        k, t2 = self.cam.k, th * th
+        along = 1 + 3 * k[0] * t2 + 5 * k[1] * t2 ** 2 + 7 * k[2] * t2 ** 3
+        q = BALL_R * self.f / np.maximum(np.sqrt((p * p).sum(1)), 0.3) * np.minimum(along, td / np.maximum(np.sin(th), 1e-9))
+        q[bad] = np.nan
+        return q
+
+    def rays(self, uv) -> np.ndarray:
+        q = (np.asarray(uv, float).reshape(-1, 2) - [self.cam.cx, self.cam.cy + self.down]) / [self.cam.fx, self.cam.fy]
+        h = np.hypot(q[:, 0], q[:, 1])
+        p = q * (np.interp(h, *self._table) / np.maximum(h, 1e-9))[:, None]
+        d = np.c_[p, np.ones(len(p))] @ self.R
+        return d / np.linalg.norm(d, axis=1, keepdims=True)
+
+
+@dataclass(frozen=True)
+class Pane:
+    """Where a camera's picture lies in the searched area (view_balls.Area) and which part of it can show a ball: px of
+    the picture, except x0 and cols (columns of the half-size yellow mask)."""
+    x0: int = 0
+    cols: int = 478
+    left: float = 3
+    right: float = 948
+    top: float = 2
+    bottom: float = 358                          # of a whole ball; `low` of a new ball's centre
+    low: float = 355
+    hidden: tuple = ()                           # graphics drawn over the picture: (u0, v0, u1, v1)
+    low_row: float = 250                         # balls that roll are lower than this row
+    seen: tuple = ()                             # (first, last frame) the camera's fit holds for; () = all
+    over: float | None = None                    # m: a launch must rise at least this high (None: not asked)
+
+    def shows(self, uv, q) -> np.ndarray:
+        u, v = uv[:, 0], uv[:, 1]
+        ok = np.isfinite(u) & (u > self.left) & (u < self.right) & (v > self.top) & (v <= self.bottom - q)
+        for a, b, c, d in self.hidden:
+            ok &= ~((u > a - q) & (u < c + q) & (v > b - q) & (v < d + q))
+        return ok
+
+
+LEFT, RIGHT = Pane(), Pane(x0=482)               # the split layout's two views
+
+
+class Yellow:
+    """The kept yellow of one picture in every frame, one bit a mask cell, and which of it a counted launch explains."""
+
+    def __init__(self, masks: np.ndarray, shape: tuple, x0: int, cols: int):
+        self.any = masks.reshape(len(masks), shape[0], shape[1] // 8)
+        self.taken = np.zeros_like(self.any)
+        self.x0, self.shape = x0, (len(masks), shape[0], cols)
+
+    def __len__(self):
+        return len(self.any)
+
+    def at(self, k, y, x) -> np.ndarray:
+        """0 nothing, 1 yellow nobody explains, 2 explained yellow."""
+        x = x + self.x0
+        b, s = x >> 3, 7 - (x & 7)
+        return ((self.any[k, y, b] >> s) & 1) * (1 + ((self.taken[k, y, b] >> s) & 1))
+
+    def part(self, k: int, rows: slice, cols: slice) -> np.ndarray:
+        a, b, _ = cols.indices(self.shape[2])
+        r = self.any[k, rows]
+        return np.unpackbits(r, axis=1)[:, self.x0 + a:self.x0 + b] if a < b else np.zeros((len(r), 0), np.uint8)
+
+    def take(self, k: int, r0: int, c0: int, m: np.ndarray) -> None:
+        """Cells [r0:, c0:] with m set are explained."""
+        full = np.zeros((m.shape[0], self.any.shape[2] * 8), np.uint8)
+        full[:, self.x0 + c0:self.x0 + c0 + m.shape[1]] = m
+        self.taken[k, r0:r0 + len(m)] |= np.packbits(full, axis=1)
+
+
 def found_size(q):
     """The ball finder's radius over the true one, by true radius in px."""
     return np.clip(0.93 - 0.009 * (np.asarray(q) - 8), 0.72, 0.95)
+
+
+def smallest(cam, uv) -> np.ndarray:
+    """The ball finder's radius for a ball at each pixel as far away as a ball over the field can be."""
+    ray, lo, hi = cam.rays(uv), np.array([-0.5, -0.5, 0.0]), np.array([GEO.FIELD_LENGTH + 0.5, GEO.FIELD_WIDTH + 0.5, 6.0])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        s = np.where(ray > 0, (hi - cam.C) / ray, np.where(ray < 0, (lo - cam.C) / ray, np.inf)).min(1)
+    q = np.nan_to_num(cam.radius(cam.C + ray * np.maximum(s, 0.3)[:, None]), nan=0.0)
+    return q * found_size(q)
 
 
 def path(A, V, f0, t) -> np.ndarray:
@@ -267,11 +394,16 @@ def link(d: np.ndarray, hub_uv=None, p: dict = LINK) -> list[np.ndarray]:
     done = _follow_arcs(f, X, r, p)
     free = np.ones(len(f), bool)
 
+    if hub_uv is not None:
+        hub_uv = np.reshape(hub_uv, (-1, 2))
+
     def score(ix, q):
         n = free[ix].sum()
         s = n - 0.12 * q * n / len(ix) - 0.5 * (f[ix[-1]] - f[ix[0]] + 1 - len(ix))
-        if hub_uv is not None and not np.hypot(*(X[ix[0]] - hub_uv)) > np.hypot(*(X[ix[-1]] - hub_uv)):
-            s *= 0.8
+        if hub_uv is not None:
+            hub = hub_uv[0] if len(hub_uv) == 1 else hub_uv[np.hypot(*(hub_uv - X[ix].mean(0)).T).argmin()]
+            if not np.hypot(*(X[ix[0]] - hub)) > np.hypot(*(X[ix[-1]] - hub)):
+                s *= 0.8
         return s, n
 
     heap = [(-score(ix, q)[0], k) for k, (ix, q) in enumerate(done)]
@@ -334,7 +466,9 @@ class Sources:
 
     def near(self, cam: ViewCamera, f: float) -> np.ndarray:
         """Sources a ball in this camera's picture may come from: robots and people within REACH of its wall, its hub."""
-        end = int(cam.C[0] < GEO.FIELD_LENGTH / 2)
+        if len(cam.ends) == 2:
+            return np.arange(10)
+        end = cam.ends[0]
         x = self.at(np.array([f]))[0, :, 0]
         d = x if end else GEO.FIELD_LENGTH - x
         rob = np.nonzero(d < REACH)[0]
@@ -436,7 +570,8 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
 
     if only is None:
         cand = src.near(cam, arc[0, 0])
-        coarse = LEADS[::3] if leads is None else leads
+        every = LEADS if len(cam.ends) == 1 else LEADS_FIELD
+        coarse = every[::3] if leads is None else leads
         which, back = np.repeat(cand, len(coarse)), np.tile(coarse, len(cand))
     else:
         which, back = np.full(len(leads), only), np.asarray(leads, float)
@@ -453,14 +588,13 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
         keep = low < low.min() + 90
         off = np.arange(-2.0, 3.0)
         which = np.repeat(cand[keep], len(off))
-        back = np.clip((coarse[k[keep]][:, None] + off).ravel(), LEADS[0], LEADS[-1])
+        back = np.clip((coarse[k[keep]][:, None] + off).ravel(), every[0], every[-1])
     lead = -back / FPS
     chi, th = _solve(S, b, c, src, prior, which, start - back, lead)
     chi = weigh(chi, th, which, lead)
     out = dict(chi=np.full(10, gone), f0=np.full(10, start), A=np.zeros((10, 3)), V=np.zeros((10, 3)), rms=np.full(10, 99.0))
     N = np.block([[S[0], S[1]], [S[1], S[2]]])
     best = chi.min()
-    end = int(cam.C[0] < GEO.FIELD_LENGTH / 2)
     for z in np.unique(which):
         i = np.nonzero(which == z)[0]
         i = i[chi[i].argmin()]
@@ -470,8 +604,11 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
         out["V"][z] = q[3:] + G * l0 * EZ
         out["rms"][z] = np.sqrt(max(c - 2 * q @ b + q @ N @ q, 0) / len(t))
         out["chi"][z] = chi[i]
-        if only is None and z < HUMAN and z // 3 != end and _into_hub(out["A"][z], out["V"][z], HUBS[end]):
+        if only is None and z < HUMAN and (1 - z // 3) in cam.ends and _into_hub(out["A"][z], out["V"][z], HUBS[1 - z // 3]):
             out["chi"][z] += NOT_THEIRS
+        elif (only is None and len(cam.ends) == 2 and z < HUMAN and _into_hub(out["A"][z], out["V"][z], HUBS[z // 3])
+              and not src.own_side(z, out["f0"][z])):
+            out["chi"][z] += NOT_THEIRS                      # scores come from the own side only (owner's rule)
         if only is None and chi[i] < best + 35:
             out["chi"][z] += _size_cost(arc, cam, out["A"][z], out["V"][z], out["f0"][z])
     return out
@@ -493,17 +630,26 @@ _DISC = np.array([(x, y) for x in (-0.8, -0.4, 0, 0.4, 0.8) for y in (-0.8, -0.4
 class Picture:
     """One alliance view of the match: its balls, its yellow, and what the counted launches explain of both."""
 
-    def __init__(self, view: int, cam: ViewCamera, d: np.ndarray, masks: np.ndarray, first: int):
+    def __init__(self, view: int, cam: ViewCamera, d: np.ndarray, masks: np.ndarray, first: int, pane: Pane | None = None,
+                 shape: tuple = VB.MASK_SHAPE):
         self.view, self.cam, self.first = view, cam, first
-        self.end = int(cam.C[0] < GEO.FIELD_LENGTH / 2)       # the alliance whose wall the camera stands at (0 red)
+        self.pane = pane or (RIGHT if view else LEFT)
+        self.ends = cam.ends                                  # whose shots are counted here (0 red)
         self.d = d[d[:, 1] == view][:, [0, 2, 3, 4]].astype(float)
+        if self.pane.seen:
+            self.d = self.d[(self.d[:, 0] >= self.pane.seen[0]) & (self.d[:, 0] <= self.pane.seen[1])]
+        if self.pane.over is not None and len(self.d):
+            self.d = self.d[self.d[:, 3] >= SIZE_LO * smallest(cam, self.d[:, 1:3])]
         self.planes = ray_planes(cam, self.d[:, 1:3]) if len(self.d) else np.zeros((0, 9))
         self.tree = cKDTree(self.d[:, :3] * [1e4, 1, 1]) if len(self.d) else None
         self.last = self.d[-1, 0] if len(self.d) else 0
-        h, w = VB.MASK_SHAPE
-        x0 = 482 if view else 0
-        self.yellow = np.stack([np.unpackbits(m).reshape(h, w)[:, x0:x0 + 478] for m in masks])   # 1 free, 2 explained
+        self.yellow = Yellow(masks, shape, self.pane.x0, self.pane.cols)
         self.used = np.zeros(len(self.d), bool)
+
+    def flies(self, A, V, k: int = 0) -> bool:
+        """Can this be a robot's launch by its height? Balls on the floor and in robots never rise over Pane.over."""
+        return self.pane.over is None or k >= HUMAN or bool(
+            LAUNCH_Z[0] < A[2] < LAUNCH_Z[1] and A[2] - max(V[2], 0) ** 2 / (2 * G) >= self.pane.over)
 
     def fit(self, ix, src, prior=None, leads=None, only=None) -> dict:
         """fit() of the balls ix."""
@@ -515,7 +661,7 @@ class Picture:
         x = np.clip(P[..., 0].astype(int), 0, self.yellow.shape[2] - 1)
         y = np.clip(P[..., 1].astype(int), 0, self.yellow.shape[1] - 1)
         k = np.clip(np.asarray(t).astype(int) - self.first, 0, len(self.yellow) - 1)
-        z = self.yellow[k[:, None], y, x]
+        z = self.yellow.at(k[:, None], y, x)
         return (z > 0).mean(1), (z == 1).mean(1)
 
     def on_path(self, A, V, f0):
@@ -527,7 +673,7 @@ class Picture:
             return t[:0], np.zeros(0, int)
         X = path(A, V, f0, t)
         uv, q = self.cam.project(X), np.nan_to_num(self.cam.radius(X), nan=1.0)
-        ok = np.isfinite(uv[:, 0]) & (uv[:, 0] > 3) & (uv[:, 0] < 948) & (uv[:, 1] > 2) & (uv[:, 1] <= 358 - q)
+        ok = self.pane.shows(uv, q)
         t, uv, q = t[ok], uv[ok], q[ok]
         if not len(t):
             return t, np.zeros(0, int)
@@ -557,9 +703,9 @@ class Picture:
             m = 1.12 * q
             x0, x1, y0, y1 = u - 0.42 * a, u + 0.42 * a, v - 0.42 * b, v + 0.42 * b
             c0, r0 = int(max(min(x0, x1) - m, 0) / 2), int(max(min(y0, y1) - m, 0) / 2)
-            z = self.yellow[k, r0:int((max(y0, y1) + m) / 2) + 2, c0:int((max(x0, x1) + m) / 2) + 2]
+            z = self.yellow.part(k, slice(r0, int((max(y0, y1) + m) / 2) + 2), slice(c0, int((max(x0, x1) + m) / 2) + 2))
             if z.size:
-                z[(_to_segment(z.shape, r0, c0, (x0, y0), (x1, y1)) < m * m) & (z > 0)] = 2
+                self.yellow.take(k, r0, c0, _to_segment(z.shape, r0, c0, (x0, y0), (x1, y1)) < m * m)
 
 
 def _to_segment(shape, r0: int, c0: int, p, q) -> np.ndarray:
@@ -586,9 +732,10 @@ def _flight(pic: Picture, k, f0, A, V, chi, rms, t, j, part=0, gone=False) -> di
     uv, move, q, lump = pic.places(A, V, f0, t, j)
     seen = h | lump
     two = np.sort(chi)[:2]
+    begin = f0 if pic.pane.over is None else max(f0, t[0] - 1)    # a shooter outside the field picture: from its edge on
     return dict(k=int(k), f0=float(f0), A=A, V=V, lead=float(two[1] - two[0]), rms=float(rms), det=j[h], t=t, j=j,
                 n=int(h.sum()), expected=len(t), seen=seen, cover=float(seen.mean()), uv=uv, move=move, q=q,
-                late=float(t[h][0] - f0), missed=int(np.argmax(h)), part=part, gone=gone,
+                late=float(t[h][0] - begin), missed=int(np.argmax(h)), part=part, gone=gone,
                 r=float(np.median(pic.d[j[h], 3])))
 
 
@@ -598,6 +745,8 @@ def refine(pic: Picture, src: Sources, ix: np.ndarray, L: dict | None = None) ->
     k = int(L["chi"].argmin())
     if k >= HUMAN and L["chi"][:HUMAN].min() < L["chi"][k] + 12:
         k = int(L["chi"][:HUMAN].argmin())
+    if pic.pane.over is not None and k < HUMAN and L["A"][k][2] + max(L["V"][k][2], 0) ** 2 / 19.62 < 0.6 * pic.pane.over:
+        return None
     a = pic.d[ix]
     if L["rms"][k] > SEED_RMS and len(a) > 6:                     # one point of another ball must not spoil the arc
         e = np.hypot(*(pic.cam.project(path(L["A"][k], L["V"][k], L["f0"][k], a[:, 0])) - a[:, 1:3]).T)
@@ -623,12 +772,16 @@ def refine(pic: Picture, src: Sources, ix: np.ndarray, L: dict | None = None) ->
     t, j = t[w], j[w]
     if (j >= 0).sum() < 5:
         return None
+    if not pic.flies(A, V, k):
+        return None
     r = _flight(pic, k, f0, A, V, L["chi"], L["rms"][k], t, j, gone=bool(~w.all()))
     return None if r["cover"] < 0.35 or r["rms"] > MAX_RMS + MAX_RMS_R * r["r"] else r
 
 
 def _verdict(pic, src, A, V, f0, k, cap=None) -> dict | None:
     """The flight of robot k along (A, V, f0), or its first `cap` frames; None when the picture does not support it."""
+    if not pic.flies(A, V, k):
+        return None
     t, j = pic.on_path(A, V, f0)
     w = judged(t, j) if cap is None else t <= f0 + cap
     t, j = t[w], j[w]
@@ -671,39 +824,49 @@ def follow(pic: Picture, src: Sources, A, V, f0: float, k: int, free: np.ndarray
     return part if r is None or (part is not None and r["cover"] < WHOLE) else r
 
 
-def _clutter(a: np.ndarray) -> bool:
+def _clutter(a: np.ndarray, low_row: float = LOW_ROW) -> bool:
     """An arc piece no launch leaves behind: specks, balls at rest or in a robot, balls rolling low in the picture."""
     if np.median(a[:, 3]) < SPECK:
         return True
     speed = np.hypot(a[-1, 1] - a[0, 1], a[-1, 2] - a[0, 2]) / (a[-1, 0] - a[0, 0])
-    return bool(speed < STILL or (speed < ROLLING and a[:, 2].min() > LOW_ROW))
+    return bool(speed < STILL or (speed < ROLLING and a[:, 2].min() > low_row))
 
 
-def flights(pic: Picture, src: Sources) -> list[dict]:
+def _of_arc(pic: Picture, src: Sources, arc: np.ndarray, every: np.ndarray) -> list[dict]:
+    """The flights one arc and its pieces suggest."""
+    whole, out = None, []
+    pieces = [arc]
+    if len(arc) >= SEED_LEN + SEED_STEP:
+        pieces += [arc[s:s + SEED_LEN] for s in range(0, len(arc) - SEED_LEN + 1, SEED_STEP)]
+    for ix in pieces:
+        if _clutter(pic.d[ix], pic.pane.low_row):
+            continue
+        if whole is not None and len(ix) < len(arc) and whole["n"] >= 0.8 * len(arc):
+            break
+        L = pic.fit(ix, src)
+        r = refine(pic, src, ix, L)
+        if r is None or r["cover"] < WHOLE:
+            k = int(L["chi"].argmin())
+            if k < HUMAN and pic.d[ix[0], 0] - L["f0"][k] <= 4:
+                r = follow(pic, src, L["A"][k], L["V"][k], float(L["f0"][k]), k, every, toward_hub) or r
+        if len(ix) == len(arc):
+            whole = r
+        if r is not None:
+            out.append(r)
+    return out
+
+
+def flights(pic: Picture, src: Sources, workers: int = 1) -> list[dict]:
     """Every flight the view's arcs suggest (they overlap: choose sorts that out)."""
-    hub = pic.cam.project([[*HUBS[pic.end], HUB_Z]])[0]
-    every, out, have = np.ones(len(pic.d), bool), [], set()
-    for arc in link(pic.d, hub):
-        whole = None
-        pieces = [arc]
-        if len(arc) >= SEED_LEN + SEED_STEP:
-            pieces += [arc[s:s + SEED_LEN] for s in range(0, len(arc) - SEED_LEN + 1, SEED_STEP)]
-        for ix in pieces:
-            if _clutter(pic.d[ix]):
-                continue
-            if whole is not None and len(ix) < len(arc) and whole["n"] >= 0.8 * len(arc):
-                break
-            L = pic.fit(ix, src)
-            r = refine(pic, src, ix, L)
-            if r is None or r["cover"] < WHOLE:
-                k = int(L["chi"].argmin())
-                if k < HUMAN and pic.d[ix[0], 0] - L["f0"][k] <= 4:
-                    r = follow(pic, src, L["A"][k], L["V"][k], float(L["f0"][k]), k, every, toward_hub) or r
-            if len(ix) == len(arc):
-                whole = r
-            if r is not None and (r["k"], tuple(r["det"])) not in have:
-                have.add((r["k"], tuple(r["det"])))
-                out.append(r)
+    hub = pic.cam.project([[*HUBS[e], HUB_Z] for e in pic.ends])
+    arcs, every = link(pic.d, hub), np.ones(len(pic.d), bool)
+    parts = [arcs[q:q + 200] for q in range(0, len(arcs), 200)] if workers > 1 else [arcs]
+    got = fork_map(lambda part: [_of_arc(pic, src, arc, every) for arc in part], parts, workers)
+    out, have = [], set()
+    for r in (r for part in got for rs in part for r in rs):
+        if (r["k"], tuple(r["det"])) not in have:
+            have.add((r["k"], tuple(r["det"])))
+            out.append(r)
     return out
 
 
@@ -755,17 +918,20 @@ class Counter:
                 target = "own_hub" if self.src.own_side(k, r["f0"]) else "pass"
             else:
                 target = "human_player" if k < OUTFLOW else "hub_exit"
-            self.rows.append(dict(f0=r["f0"], i=k if k < HUMAN else -1, al=al, target=target, own=al == pic.end, how=how,
+            self.rows.append(dict(f0=r["f0"], i=k if k < HUMAN else -1, al=al, target=target, own=al in pic.ends, how=how,
                                   view=pic.view, evidence=ev, new=new, n=r["n"], flight=r, pic=pic))
 
     def between(self) -> list:
         """Launches proposed from each robot's own counted ones: at every frame around them, and from an outlet beside."""
+        if len(self.pics) == 1:                               # one picture: robot by robot
+            got, have = [r for rs in fork_map(lambda k: self._between(self.pics[0], [k]), range(6), self.workers) for r in rs], set()
+            return [(self.pics[0], r) for r in got if not (tuple(r["det"]) in have or have.add(tuple(r["det"])))]
         got = fork_map(self._between, self.pics, self.workers)
         return [(p, r) for p, rs in zip(self.pics, got) for r in rs]
 
-    def _between(self, pic) -> list:
+    def _between(self, pic, robots=range(6)) -> list:
         out, have = [], set()
-        for k in range(6):
+        for k in robots:
             own = sorted((x for x in self.rows if x["pic"] is pic and x["i"] == k and x["n"] >= 12), key=lambda x: x["f0"])
             if len(own) < 2:
                 continue
@@ -799,7 +965,8 @@ class Counter:
         X = A[:, None] + (dt / FPS)[None, :, None] * V[:, None] + (0.5 * G * (dt / FPS) ** 2)[None, :, None] * EZ
         uv = pic.cam.project(X.reshape(-1, 3))
         size = np.maximum(np.nan_to_num(pic.cam.radius(X.reshape(-1, 3)), nan=2.0), 2.0)
-        inside = np.isfinite(uv[:, 0]) & (uv[:, 0] > 3) & (uv[:, 0] < 948) & (uv[:, 1] > 2) & (uv[:, 1] < 355)
+        w = pic.pane
+        inside = np.isfinite(uv[:, 0]) & (uv[:, 0] > w.left) & (uv[:, 0] < w.right) & (uv[:, 1] > w.top) & (uv[:, 1] < w.low)
         free = np.where(inside, pic.share((F[:, None] + dt).ravel(), uv, size)[1], np.nan).reshape(len(A), -1)
         ok = np.nonzero(np.isfinite(free).sum(1) >= 3)[0]
         if not len(ok):
@@ -820,7 +987,7 @@ class Counter:
         cand = []
         for x in field + far:
             for pic in self.pics:
-                if pic.end == x["al"]:
+                if x["al"] in pic.ends:
                     for k in x["ks"]:
                         r = follow(pic, self.src, x["A"], x["V"], x["f0"], k, ~pic.used)
                         if r is not None:
@@ -839,7 +1006,7 @@ class Counter:
             z = np.where(dt > SAME_DT, 1e5, dt + 0.3 * other)
             a, b = linear_sum_assignment(z)
             left[a[z[a, b] < 1e4]] = False
-        pic = next((p for p in self.pics if p.end == al), None)
+        pic = next((p for p in self.pics if al in p.ends), None)
         got: list = []
         for x in sorted((x for x, k in zip(field, left) if k and x["sure"] and x["n"] >= 8), key=lambda x: -x["n"]):
             k = x["ks"][0]
@@ -878,12 +1045,33 @@ class Counter:
                 out[n] = float(1 / (1 + np.exp(-np.dot(VOLLEY, (1.0, z, max(z - np.log(1.3), 0), share)))))
         return out
 
-    def pairs(self) -> set:
-        """The launches counted twice: per robot as many as the chances add up to, the likeliest ones."""
-        chance, out = self.volley(), set()
+    def pairs(self) -> dict:
+        """{counted launch: balls more it stands for}: per robot as many as the chances add up to, on the likeliest ones."""
+        if len(self.pics) == 1 and len(self.pics[0].ends) == 2:
+            return self._lumps(self.pics[0])
+        chance, out = self.volley(), {}
         for i in range(6):
             n = sorted((k for k in chance if self.rows[k]["i"] == i), key=lambda k: -chance[k])
-            out |= set(n[:int(round(sum(chance[k] for k in n)))])
+            out.update(dict.fromkeys(n[:int(round(sum(chance[k] for k in n)))], 1))
+        return out
+
+    def _lumps(self, pic: Picture) -> dict:
+        """pairs() in the field camera: a lump of balls fired together counts by its yellow, up to three balls."""
+        area, out = self._areas(pic), {}
+        for al in (0, 1):
+            mine = [n for n, x in enumerate(self.rows) if x["al"] == al and x["i"] >= 0 and x["own"] and x["target"] == "own_hub"]
+            seen = [area[n] for n in mine if n in area]
+            if not seen:
+                continue
+            base = max(float(np.quantile(seen, 0.35)), 0.6)
+            for i in range(3 * al, 3 * al + 3):
+                own = [n for n in mine if self.rows[n]["i"] == i]
+                more = {n: float(np.clip(LUMP[0] * (area[n] / base - LUMP[1]), 0, LUMP[2])) for n in own if n in area}
+                rest = UNSEEN[0] * sum(more.values()) / (len(more) + UNSEEN[1])
+                left = int(round(sum(more.values()) + rest * (len(own) - len(more))))
+                places = [(more.get(n, rest) - q, -n) for n in own for q in (0, 1) if more.get(n, rest) > q]
+                for _, n in sorted(places, reverse=True)[:left]:
+                    out[-n] = out.get(-n, 0) + 1
         return out
 
     def _areas(self, pic: Picture) -> dict:
@@ -907,10 +1095,10 @@ class Counter:
                 c = pic.d[r["j"][a], 1:3] if r["j"][a] >= 0 else u
                 x0, x1, y0, y1 = (int(v) for v in ((c[0] - R - half) / 2, (c[0] + R + half) / 2 + 1,
                                                    (c[1] - R - half) / 2, (c[1] + R + half) / 2 + 1))
-                if x0 < 1 or y0 < 1 or x1 > 476 or y1 > 181:
+                if x0 < 1 or y0 < 1 or x1 > pic.pane.cols - 2 or y1 > pic.yellow.shape[1] - 1:
                     continue
                 e = w / max(np.hypot(*w), 1e-6) * half
-                g = pic.yellow[k, y0:y1, x0:x1] > 0
+                g = pic.yellow.part(k, slice(y0, y1), slice(x0, x1)) > 0
                 inside = _to_segment(g.shape, y0, x0, c - e, c + e) < R * R
                 s = q * float(found_size(q))
                 z.append(4 * (g & inside).sum() / (np.pi * s * s + 3.2 * s * half))
@@ -942,7 +1130,8 @@ def field_launches(d: pd.DataFrame) -> list[dict]:
 def count(pics: list[Picture], src: Sources, field: list[dict], workers: int = 1) -> Counter:
     """The whole method on prepared inputs."""
     c = Counter(pics, src, workers)
-    got = fork_map(lambda p: flights(p, src) if len(p.d) else [], pics, workers)
+    got = ([flights(pics[0], src, workers)] if len(pics) == 1 and len(pics[0].d) else
+           fork_map(lambda p: flights(p, src) if len(p.d) else [], pics, workers))
     c.take([(p, r) for p, rs in zip(pics, got) for r in rs], "arc")
     for _ in range(ROUNDS):
         c.take(c.between(), "between")
@@ -950,10 +1139,11 @@ def count(pics: list[Picture], src: Sources, field: list[dict], workers: int = 1
     return c
 
 
-def span(shots: int, doubts: float, pairs: int) -> tuple[int, int]:
+def span(shots: int, doubts: float, pairs: int, field: bool = False) -> tuple[int, int]:
     """Low and high of a robot's launch count: shots = flights, doubts = their summed 1 - evidence, pairs = maybe two."""
+    high = HIGH_FIELD if field else HIGH                          # field: counted in the field camera (Houston, California)
     return (int(max(0, np.floor(shots - LOW[0] - LOW[1] * shots - doubts))),
-            int(np.ceil(shots + HIGH[0] + HIGH[1] * shots + pairs)))
+            int(np.ceil(shots + high[0] + high[1] * shots + pairs)))
 
 
 def tables(c: Counter, start: int, end: int, teams: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -969,15 +1159,15 @@ def tables(c: Counter, start: int, end: int, teams: dict) -> tuple[pd.DataFrame,
         s = SLOTS[x["i"]] if x["i"] >= 0 else ""
         rows.append(dict(launch_frame=f, t=round(f / FPS, 3), slot=s, team=teams.get(s, ""),
                          alliance=("red", "blue")[x["al"]], target=x["target"], evidence=round(x["evidence"], 3),
-                         seen_by=x["how"], points=x["n"], maybe_two=int(n in two)))
+                         seen_by=x["how"], points=x["n"], maybe_two=two.get(n, 0)))
     ev = pd.DataFrame(rows, columns=["launch_frame", "t", "slot", "team", "alliance", "target", "evidence", "seen_by",
                                      "points", "maybe_two"]).sort_values(["launch_frame", "slot"], ignore_index=True)
     out = []
-    cams = {p.end for p in c.pics}
+    cams = {e for p in c.pics for e in p.ends}
     for k, s in enumerate(SLOTS):
         e = ev[(ev.slot == s) & (ev.target == "own_hub")]
         two_ = int(e.maybe_two.sum())
-        lo, hi = span(len(e), float((1 - e.evidence).sum()), two_)
+        lo, hi = span(len(e), float((1 - e.evidence).sum()), two_, any(len(p.ends) == 2 for p in c.pics))
         out.append(dict(slot=s, team=teams.get(s, ""), alliance=("red", "blue")[k // 3], launches=len(e) + two_, low=lo,
                         high=hi, flights=len(e), maybe_pairs=two_,
                         from_alliance_view=int((e.seen_by != "field camera alone").sum()),
@@ -986,23 +1176,56 @@ def tables(c: Counter, start: int, end: int, teams: dict) -> tuple[pd.DataFrame,
     return ev, pd.DataFrame(out)
 
 
-def run(match_id: str) -> dict | None:
-    """Count and write the three files; None (and nothing written) for a match without a usable alliance view."""
-    from .config import out_dir
-    from .track import load_tracks
+def _end_views(match_id: str, start: int, end: int, n: int) -> tuple[list[Picture], int]:
+    """(pictures, balls) of the split layout: the two alliance views with a camera fit."""
     from .views import load_cameras
 
-    od, t0 = out_dir(match_id), time.time()
     doc = load_cameras(match_id)
     fits = {} if doc is None or doc.get("layout") != "split" else doc["cameras"]
-    cams = [(v, ViewCamera(fits[n])) for v, n in enumerate(("red", "blue")) if fits.get(n, {}).get("ok")]
+    cams = [(v, ViewCamera(fits[n_])) for v, n_ in enumerate(("red", "blue")) if fits.get(n_, {}).get("ok")]
     if not cams:
-        print(f"{match_id}: no fitted alliance view of the split layout: launches not counted", flush=True)
-        return None
+        return [], 0
+    d, masks = VB.search(match_id, start, end, n)
+    return [Picture(v, cam, d, masks, start) for v, cam in cams], len(d)
+
+
+def field_pane() -> Pane:
+    """The field camera of the "cmp2026" layout with the rows above its window (view_balls.field_area)."""
+    from .layout import ABOVE_MASKS, SIDE_VIEW_ROWS
+
+    h = SIDE_VIEW_ROWS[0]
+    return Pane(cols=960, right=1917, bottom=h - 2, low=h - 5, hidden=tuple(ABOVE_MASKS["small_top"]), low_row=np.inf, over=OVER)
+
+
+def _field_view(match_id: str, start: int, end: int, n: int) -> tuple[list[Picture], int]:
+    """(picture, balls) of the "cmp2026" layout: its field camera, which sees whole flights with large balls."""
+    from .field import load_calibration
+    from .layout import match_spec
+
+    spec, area = match_spec(match_id), VB.field_area()
+    d, masks = VB.search(match_id, start, end, n, area, raw=True)
+    cam = FieldViewCamera(load_calibration(match_id).camera, spec.field_y0)
+    return [Picture(0, cam, d, masks, start, field_pane(), area.mask)], len(d)
+
+
+def run(match_id: str) -> dict | None:
+    """Count and write the three files; None (and nothing written) for a match without a picture to count in."""
+    from .config import out_dir
+    from .layout import COMPOSITES, match_spec
+    from .track import load_tracks
+
+    od, t0 = out_dir(match_id), time.time()
     ev = json.loads((od / "overlay_summary.json").read_text())["events"]
     start, end = int(ev["match_start"]), int(ev["match_end"])
     n = workers()
-    d, masks = VB.search(match_id, start, end, n)
+    field = match_spec(match_id) == COMPOSITES["cmp2026"]
+    if field and not (od / "calibration.json").exists():
+        print(f"{match_id}: no field calibration: launches not counted", flush=True)
+        return None
+    pics, balls = (_field_view if field else _end_views)(match_id, start, end, n)
+    if not pics:
+        print(f"{match_id}: no fitted alliance view of the split layout: launches not counted", flush=True)
+        return None
     t1 = time.time()
     tr = load_tracks(match_id)
     f0, f1 = int(tr.frame.min()), int(tr.frame.max())
@@ -1014,13 +1237,12 @@ def run(match_id: str) -> dict | None:
         seen[q.frame.to_numpy(int) - f0, k] = (q.status == "detected").to_numpy()
         if len(q) and pd.notna(q.team.iloc[0]):
             teams[s] = int(q.team.iloc[0])
-    pics = [Picture(v, cam, d, masks, start) for v, cam in cams]
     c = count(pics, Sources(xy, f0, seen), field_launches(pd.read_csv(od / "launches.csv")), n)
     flights_, robots = tables(c, start, end, teams)
     flights_.to_csv(od / EVENTS_FILE, index=False)
     robots.to_csv(od / ROBOTS_FILE, index=False)
-    rep = {"method": "view_launches_v2 (experiment 94, part 3)", "frames": [start, end - 1], "balls": int(len(d)),
-           "views": {("red", "blue")[p.end]: ("left", "right")[p.view] for p in pics},
+    views = {"both": "field camera"} if field else {("red", "blue")[p.ends[0]]: ("left", "right")[p.view] for p in pics}
+    rep = {"method": METHOD_FIELD if field else METHOD, "source": SOURCE_FIELD if field else SOURCE, "frames": [start, end - 1], "balls": int(balls), "views": views,
            "launches": {s: int(n) for s, n in zip(robots.slot, robots.launches)},
            "human_throws": {a: int(((flights_.target == "human_player") & (flights_.alliance == a)).sum()) for a in ("red", "blue")},
            "seconds": {"balls": round(t1 - t0, 1), "flights": round(time.time() - t1, 1)},
