@@ -48,6 +48,12 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   (each with a line to its hub) and its passes (each with a line to where it came down). Scores come only from the alliance zone (the owner's
   rule); from further out, fuel sent at least 10 ft toward the own wall is a pass (`launchKind` in `js/data.js`, `kind` in
   `landing_clip.py`). The rest, which cannot be told, is left out.
+- **The clip in 3D** (`js/homesim.js`): the video and the live 3D replay of the same ten seconds take turns, equally long, and the
+  plan and the table keep step with both. The replay is the match page's own (`js/replay3d/`), as a picture only (`ui: "none"`, the
+  element is `inert`). It looks from where the broadcast camera stood, solved from the match's positions on the field and in the
+  picture (half within 0.4 px; as a plain centred lens within 1.3 px). It loads once the video plays (about 0.5 MB plus three.js)
+  and joins when its balls are worked out. Without WebGL 2, with reduced motion or data saving, or if anything fails, the video
+  repeats alone.
 - **Words (22 Dec 2026, the owner's rule):** what a visitor reads says "scoring", "passing" and "scoring attempts" (balls sent at
   the hub, in or not), never "shots", "shooting", "fired" or "launches"; so do the README and the public architecture page
   (`tests/dashboard/wording.test.mjs` checks them, the pages, the scripts and the 3D replay). Names in code and data keep their
