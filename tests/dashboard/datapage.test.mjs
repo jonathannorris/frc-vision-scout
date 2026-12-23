@@ -37,7 +37,11 @@ test("positions: time from the match start, feet, heading by its step, seen or e
 test("a comma, a quote or a line break in a name stays in its cell", () => {
   assert.equal(toCsv(["a", "b"], [['x, "y"', 1], ["", "p\nq"]]), 'a,b\r\n"x, ""y""",1\r\n,"p\nq"\r\n');
 });
-test("the script is for the event asked for", () => assert.match(script("2026onnob"), /^EVENT = "2026onnob"$/m));
+test("the script is for the event asked for, and takes a match again when it was processed again", () => {
+  const s = script("2026onnob");
+  assert.match(s, /^EVENT = "2026onnob"$/m); assert.match(s, /\["exported_at"\] == match\["exported_at"\]:\n +continue/);
+  assert.match(s, /for name in \("frames\.json", "meta\.json"\)/);   // meta.json last: a stopped run is not taken for complete
+});
 test("/data is a page; the files under it are not", () => {
   assert.ok(isAppPath("/data")); for (const p of ["/data/", "/data/index.json", "/data/x/meta.json", "/database"]) assert.ok(!isAppPath(p), p);
   const server = readFileSync(new URL("../../dashboard/server.py", import.meta.url), "utf8").match(/EXACT_PAGES = \{([^}]*)\}/)[1];
