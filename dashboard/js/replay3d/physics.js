@@ -10,15 +10,18 @@
 // posts and arms, tower uprights and depot barriers, kinematic robots (bumper box up to the robot's height: the robot
 // follows its measured track; a ball takes the bumper's velocity at the contact point, turn rate included, and never
 // moves the robot), and a cheap ball-to-ball separation with an equal-mass bounce.
-// All constants are estimates chosen to look right for a 5.91 in foam ball on carpet; none is measured.
+// The constants are estimates for a 5.91 in foam ball on carpet. E_FLOOR, GRIP_FLOOR and the sideways spread out of a hub
+// (OUT_SPREAD) follow five balls read off one broadcast by eye (2026onnob_sf7m1, behind the red hub), fitted with gravity
+// through that camera: rough numbers, not a calibration. The others were chosen to look right.
 
 export const PHYS = {
   SUB: 4,              // steps per video frame: 30 fps x 4 = 120 Hz
-  E_FLOOR: 0.45,       // bounce on the carpet: share of vertical speed kept (est.)
-  KEEP_FLOOR: 0.5,     // share of horizontal speed kept at each bounce on the carpet (est.)
+  E_FLOOR: 0.7,        // bounce on the carpet: share of vertical speed kept (0.47 to 1.0 in the video, 0.7 where clearest)
+  GRIP_FLOOR: 0.62,    // share of horizontal speed kept at the first bounce on the carpet, which sets the ball spinning
+  KEEP_FLOOR: 0.9,     // and at the ones after it, when it already rolls along (est.)
   MIN_BOUNCE: 0.35,    // m/s: slower vertical impacts do not bounce, the ball just rolls
-  ROLL_DECEL: 1.5,     // m/s^2 rolling resistance of foam on carpet (est.)
-  ROLL_DAMP: 0.8,      // 1/s speed-proportional loss while rolling (est.)
+  ROLL_DECEL: 0.35,    // m/s^2 rolling resistance of foam on carpet (the video: 0.15 to 0.6, the same from 0.3 to 2 m/s)
+  ROLL_DAMP: 0,        // 1/s speed-proportional loss while rolling (none seen in the video)
   E_WALL: 0.5,         // guardrails, alliance walls (est.)
   E_FIELD: 0.4,        // hub body and funnel, trench, tower, depot barrier (est.)
   E_NET: 0.1,          // hub net (est.)
@@ -269,7 +272,7 @@ export function createFloor(geo, { R, robotHalf, fps }) {
           if (b.z < zg - R) { st.clampFloor++; if (st.clampAt.length < 40) st.clampAt.push([f, +b.x.toFixed(2), +b.y.toFixed(2), +b.z.toFixed(3), +zg.toFixed(3)]); }
           b.z = zg;
           if (b.vz < -PHYS.MIN_BOUNCE) {
-            b.vz = -b.vz * PHYS.E_FLOOR; b.vx *= PHYS.KEEP_FLOOR; b.vy *= PHYS.KEEP_FLOOR;
+            b.vz = -b.vz * PHYS.E_FLOOR; const k = b.bounces ? PHYS.KEEP_FLOOR : PHYS.GRIP_FLOOR; b.vx *= k; b.vy *= k;
             b.bounces++; st.bounces++;
             if (b.bounces === 1 && b.launched) st.bounced++;
           } else b.vz = 0;
@@ -372,6 +375,7 @@ export const HUB_IN = {
   LID: [0.2, 1.06], LID_SLOPE: 0.4, GAP: 0.17,                     // the plate over the passage to the exits, the passage's height
   LANES: [-0.4, -0.135, 0.135, 0.4], ROLLER: [0.2, 0.5], ROLLER_V: 1.6,
 };
+const OUT_SPREAD = 1.8;                                             // sideways, as a share of the speed out of the hub: about half of it is common
 const HUB_SUB = 8, E_FUNNEL = 0.35, E_INSIDE = 0.25, HUB_GUIDE_S = 2.5, HUB_MAX_S = 4;
 
 // enter(al, t, x, y, z, vx, vy, vz): a ball reaches the opening at time t (frames, may lie inside a frame) with that
@@ -395,7 +399,7 @@ export function createHubs(geo, { R, fps, random }) {
     lives.push(life);
     st.entered++;
     inside[al].push({ life, u: sg * (x - hx), v: y - hy, z, vu: sg * vx, vv: vy, vz, part: Math.floor(t) + 1 - t,
-      roll: Q.ROLLER_V * (1 + 0.3 * bell()), out: Math.tan(0.6 * bell()), lane: null });
+      roll: Q.ROLLER_V * (1 + 0.3 * bell()), out: OUT_SPREAD * bell(), lane: null });
     return life;
   }
   // bounce off a surface with unit normal (nu, nv, nz): e of the closing speed comes back; a real knock also costs some

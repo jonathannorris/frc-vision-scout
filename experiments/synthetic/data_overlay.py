@@ -792,10 +792,10 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
                 d.text((x + 12, STRIP_Y + 66), f"not seen {m.coasting(key, frame) / m.fps:.0f} s", font=F["fine"],
                        fill=(255, 221, 0, 255))
             elif m.in_view(key, frame):           # seen, but only in an alliance camera (the line shortened to fit)
-                d.text((x + 12, STRIP_Y + 66), f"{n_l} balls at the hub", font=F["fine"], fill=(160, 168, 180, 255))
+                d.text((x + 12, STRIP_Y + 66), f"{n_l} fuel at the hub", font=F["fine"], fill=(160, 168, 180, 255))
                 d.text((x + cw - 12, STRIP_Y + 66), CAM_WORD, font=F["fine"], fill=CAM + (255,), anchor="ra")
             else:
-                d.text((x + 12, STRIP_Y + 66), f"{n_l} balls at the hub seen", font=F["fine"], fill=(160, 168, 180, 255))
+                d.text((x + 12, STRIP_Y + 66), f"{n_l} fuel at the hub seen", font=F["fine"], fill=(160, 168, 180, 255))
     # ---- what this is, top left
     t = (frame - m.ev.get("match_start", 0)) / m.fps
     d.rectangle(key_box, fill=(12, 14, 18, 190))

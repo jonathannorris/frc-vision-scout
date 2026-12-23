@@ -1045,12 +1045,13 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     certainty = None
     if tables.get("robot_launches"):   # which of these shots were fired under an unknown name (fuel_views.with_unsure)
         from . import identity_certainty as IC
-        from .fuel_views import with_unsure
+        from .fuel_views import with_passes, with_unsure
 
         if IC.enabled():
             certainty = IC.export_fields(match_id, SLOTS, tf0, tf1, fps, OUT_DIR / match_id)
         tables = with_unsure(tables, match_id, fm, rep.get("launch_frames"),
                              certainty and {s: certainty[0][s].get("id_state") for s in SLOTS}, tf0)
+        tables = with_passes(tables, match_id, fm, rep.get("launch_frames"))
     ids = src.get("identities.json") or {}
     for s in SLOTS:
         if s in ids:

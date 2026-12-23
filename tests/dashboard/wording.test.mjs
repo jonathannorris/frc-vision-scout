@@ -27,15 +27,19 @@ test("scripts: no shooting words in the texts they show", () => {
   }
   assert.deepEqual(out, []);
 });
-test("3D replay: no shooting words in the texts it shows", () => {
+test("3D replay: no shooting words and no balls in the texts it shows", () => {
   const s = fs.readFileSync(new URL("js/replay3d/replay.js", dir), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
   // the text between tags, and every quoted or template text with a space or capitals in it, outside ${...}
   const said = [...s.matchAll(/>([^<>`]+)</g), ...s.replace(/\$\{[^{}]*\}/g, "#").matchAll(/"([^"\n]*)"|`([^`<\n]*)`/g)].map((m) => m[1] ?? m[2]);
-  const shown = said.filter((t) => /[A-Za-z]\S* \S|^[A-Z ]{4,}$/.test(t) && !/[;=]|&&/.test(t));
+  const shown = said.filter((t) => /[A-Za-z]\S* \S|^[A-Z ]{4,}$/.test(t) && !/[;=]|&&/.test(t) && !/^(replay3d:|\[perf\]|work )/.test(t));   // not what goes to the console
   assert.ok(shown.some((t) => t.includes("Scoring attempts and passes")), "the texts were found");
-  assert.deepEqual(shown.filter((t) => BAD.test(t)).map((t) => t.trim().slice(0, 120)), []);
+  assert.deepEqual(shown.filter((t) => BAD.test(t) || /\bballs?\b/i.test(t)).map((t) => t.trim().slice(0, 120)), []);
 });
 
+for (const f of ["README.md", "docs/architecture.md", "docs/architecture/index.html"]) test(`${f}: says fuel, not balls`, () => {
+  const out = prose(fs.readFileSync(new URL(`../../${f}`, import.meta.url), "utf8")).split(/\n|(?<=[.;])\s/).filter((t) => /\bballs?\b/i.test(t));
+  assert.deepEqual(out.map((t) => t.trim().slice(0, 160)), []);
+});
 test("the site's pages and scripts say fuel, not balls", () => {
   const out = [], BALL = /\bballs?\b/i;
   for (const f of ["index.html", "app.html"]) {
