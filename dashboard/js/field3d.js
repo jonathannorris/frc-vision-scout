@@ -65,7 +65,7 @@ export const TEXT = {
     "offline or blocked here). Showing the 2D map.",
   error: (e) => `3D view unavailable: it failed to start (${(e && e.message) || e}). Showing the 2D map.`,
   status: (st) => `3D view unavailable for this match: ${(st && st.reason) || "the replay could not be built"}. Showing the 2D map.`,
-  partial: (st) => `3D view: ${(st && st.reason) || "not every robot or ball could be shown"}.`,
+  partial: (st) => `3D view: ${(st && st.reason) || "not every robot or all the fuel could be shown"}.`,
 };
 
 // "full" | "partial" | "none" (status.level; worked out from the older fields when a copy predates it)

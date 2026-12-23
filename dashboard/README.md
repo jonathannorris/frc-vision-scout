@@ -55,7 +55,7 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   and joins when its balls are worked out. Without WebGL 2, with reduced motion or data saving, or if anything fails, the video
   repeats alone.
 - **Words (22 Dec 2026, the owner's rule):** what a visitor reads says "scoring", "passing" and "scoring attempts" (balls sent at
-  the hub, in or not), never "shots", "shooting", "fired" or "launches"; so do the README and the public architecture page
+  the hub, in or not) and "fuel" (not "balls"), never "shots", "shooting", "fired" or "launches"; so do the README and the public architecture page
   (`tests/dashboard/wording.test.mjs` checks them, the pages, the scripts and the 3D replay). Names in code and data keep their
   old words. The export's
   `shooting` flag also covers passing (about 17% of that time in a sample of 60 matches), so the match and auto pages

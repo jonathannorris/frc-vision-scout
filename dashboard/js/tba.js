@@ -143,5 +143,5 @@ export function periodComparison(meta) {
   const cells = (x) => `<td class="n off-col">${num((x || {}).official)}</td><td class="n">${num((x || {}).bar)}</td>`, hdr = `<th class="n off-col">Official</th><th class="n">Our count</th>`;
   return `<table class="data periods"><thead><tr><th rowspan="2"></th><th colspan="2" class="al-h red">Red</th><th colspan="2" class="al-h blue">Blue</th></tr><tr>${hdr}${hdr}</tr></thead><tbody>
     ${t.periods.map((r) => `<tr class="${r.period === "total" ? "tot" : ""}"><td>${esc(r.label)}</td>${cells(r.red)}${cells(r.blue)}</tr>`).join("")}</tbody></table>
-    <p class="note small">Our count is read from the score on the broadcast. It stops at the buzzer; the official one also counts balls still falling through the hub.</p>`;
+    <p class="note small">Our count is read from the score on the broadcast. It stops at the buzzer; the official one also counts fuel still falling through the hub.</p>`;
 }
