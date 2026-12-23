@@ -49,6 +49,12 @@ def base_match_only() -> bool:
     return os.environ.get("FRC_MATCHER_BASE_MATCH_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def whole_event() -> bool:
+    """FRC_MATCHER_WHOLE_EVENT=1 (off by default): a match is compared with the photos of every other match of its event, later ones
+    too. For a second pass over the first matches of a finished event, which had few photos to compare with (first_matches.py)."""
+    return os.environ.get("FRC_MATCHER_WHOLE_EVENT", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def store_root() -> Path:
     v = os.environ.get(STORE_ENV, "").strip()
     return Path(v) if v else cfg.WORK_DIR / "library_match"
@@ -138,6 +144,10 @@ class Store:
         k = order_key(m)
         return [x for x in self.matches() if order_key(x) < k]
 
+    def others(self, m: str) -> list[str]:
+        """Every match of the event but m, in schedule order."""
+        return [x for x in self.matches() if x != m]
+
     def seed_index(self, m: str) -> int | None:
         """1 + the number of this event's qualification matches before m that have a record; None for a playoff."""
         if not is_qual(m):
@@ -175,7 +185,7 @@ class Library:
         self.store = store or Store(ev, self.model_id)
         self.used: list[tuple[str, str | None]] = []
         if as_of is not None:
-            for x in self.store.before(as_of):
+            for x in (self.store.others if whole_event() else self.store.before)(as_of):
                 P, e = self.store.load(x)
                 self.add(x, P, e)
                 rec = self.store.record(x) or {}
