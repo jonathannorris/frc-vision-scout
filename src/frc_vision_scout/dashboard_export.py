@@ -106,7 +106,7 @@ CSV_OPTIONAL = ("shooting.csv", "launches.csv", "fuel_timeline.csv", "fuel_allia
                 "robot_fuel.csv", "alliance_fuel.csv", "robot_summary.csv", "scouting_summary.csv",
                 "shots_summary.csv")
 JSON_OPTIONAL = ("overlay_summary.json", "match.json", "identities.json", "fuel_report.json", "identity.json")
-# read only when tracks.csv has the pos_state column (the tracker ran with FRC_VIEWS_TRACKER=1): the view boxes used and
+# read only when tracks.csv has the pos_state column (the tracker ran with FRC_VIEWS_TRACKER on): the view boxes used and
 # the tracker's record of the view camera fits; without it the export is exactly as before
 VIEWS_SOURCES = {"view_positions.csv": lambda p: read_csv_stable(p, ("frame", "slot", "view", "x0", "y0", "x1", "y1")),
                  "track_report.json": lambda p: read_json_stable(p)}
@@ -626,6 +626,24 @@ def signatures_unchanged(match_id: str, sig: dict) -> list[str]:
     return changed
 
 
+def launch_tables_of(match_id: str, src: dict) -> dict:
+    """src with launches.csv and shooting.csv from the counter that gives tables.robot_launches, for the alliances it
+    counted (fuel_views.launch_tables); src itself when the fuel stage ran with FRC_FUEL_FROM_VIEWS=0."""
+    from . import fuel_views as FV
+
+    rows = (src.get("fuel_report.json") or {}).get("robot_launches") or []
+    if "launches.csv" not in src or all(r.get("source") == "none" for r in rows):
+        return src
+    views = FV.read(match_id, None, 0, 10 ** 9)
+    if not views["alliances"]:
+        return src
+    out = dict(src)
+    for name, df in zip(("launches.csv", "shooting.csv"), FV.launch_tables(match_id, views)):
+        df = df.astype(object).where(df.notna(), "")
+        out[name] = Table(name, list(df.columns), [[str(v) for v in r] for r in df.itertuples(index=False)])
+    return out
+
+
 def staleness(match_id: str, sig: dict) -> list[str]:
     out = []
     for f, deps in DEPENDS.items():
@@ -826,7 +844,7 @@ def stall_export(rec: dict, fm, ev: dict, fps: float) -> dict:
 def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
           yt: YouTubeTitles | None = None) -> tuple[dict, dict]:
     warnings: list[str] = staleness(match_id, sig)
-    src, dropped = drop_negative_frames(src)
+    src, dropped = drop_negative_frames(launch_tables_of(match_id, src))
     if dropped:   # the video starts after the match did (overlay match_start < 0): no picture for those frames
         warnings.append(f"the video starts {dropped} analysis frames after the match start: track rows before the "
                         f"first video frame are left out")
@@ -1027,12 +1045,13 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     certainty = None
     if tables.get("robot_launches"):   # which of these shots were fired under an unknown name (fuel_views.with_unsure)
         from . import identity_certainty as IC
-        from .fuel_views import with_unsure
+        from .fuel_views import with_passes, with_unsure
 
         if IC.enabled():
             certainty = IC.export_fields(match_id, SLOTS, tf0, tf1, fps, OUT_DIR / match_id)
         tables = with_unsure(tables, match_id, fm, rep.get("launch_frames"),
                              certainty and {s: certainty[0][s].get("id_state") for s in SLOTS}, tf0)
+        tables = with_passes(tables, match_id, fm, rep.get("launch_frames"))
     ids = src.get("identities.json") or {}
     for s in SLOTS:
         if s in ids:
@@ -1110,7 +1129,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "estimate_config": rep.get("estimate_config"),
         "launches_false_slots": false_slots,
         **({"fuel_method": fuel_method} if fuel_method else {}),
-        # which launches the fuel split and tables.robot_launches rest on (only with FRC_FUEL_FROM_VIEWS)
+        # which launches the fuel split and tables.robot_launches rest on (not with FRC_FUEL_FROM_VIEWS=0)
         **({"launch_source": rep["launch_source"]} if rep.get("launch_source") else {}),
         "auto": auto,
         "tables": tables,
@@ -1146,7 +1165,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         meta["identity_certainty"] = cmeta
     from . import headings as HEAD
 
-    if HEAD.enabled():   # experiment 95, off by default: ADDED key "headings" (docs/headings.md); nothing else changes
+    if HEAD.enabled():   # experiment 95, on unless FRC_HEADINGS=0: ADDED key "headings" (docs/headings.md); nothing else changes
         h = HEAD.export_fields(SLOTS, OUT_DIR / match_id)
         if h is not None:
             frames["headings"] = h
@@ -1159,7 +1178,7 @@ VIEW_CODE = {"red": "r", "blue": "b"}
 
 def views_fields(pos: dict, src: dict, tf0: int, tf1: int, ms: int, me: int, fps: float,
                  warnings: list[str], fm=None) -> tuple[dict, dict]:
-    """The export's alliance-view fields (tracks.csv has pos_state: the tracker ran with FRC_VIEWS_TRACKER=1).
+    """The export's alliance-view fields (tracks.csv has pos_state: the tracker ran with FRC_VIEWS_TRACKER on).
     Per slot, added to frames.json tracks[slot]:
       pos_state  one character per frame f0..f1 (index = frame - tracks_f0, exactly as status): d field detection,
                  v seen in an alliance view only, c estimated, - no row. status is unchanged (a v frame stays "c").

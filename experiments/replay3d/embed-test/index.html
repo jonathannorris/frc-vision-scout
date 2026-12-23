@@ -11,7 +11,7 @@
      in full screen (a page-side camera menu and labels checkbox above the stage, kept in step by onCamera / onLabels), keyboard
      none, a fake video player that calls seek() every animation frame and answers the replay's requests.
      Query: size= (phone | s375 | s345 | s345w | s690w | s320 | p390 | l844 | s900 | wide | hd), match=, t= (start time, s), site=1, hostui=1,
-     fsfb=1, auto=0, touch=, cam= (a camera id), dir= (a folder of per-match site files, used for the matches found in it), run=cycles|two|selftest|sight|notseen|drawing|follow (sight: the driver-station views only; notseen: the not-seen checks only;
+     fsfb=1, auto=0, touch=, cam= (a camera id), dir= (a folder of per-match site files, used for the matches found in it), run=cycles|two|selftest|sight|notseen|drawing|follow|picture (sight: the driver-station views only; notseen: the not-seen checks only;
      drawing: only when the balls come and when a picture is drawn) -->
 <style>
   :root { font-size: 19px; color: #222; }
@@ -547,6 +547,7 @@ async function selftest() {
   await notSeenSuite();
   await drawingSuite();
   await followSuite();
+  await pictureSuite();
   h = await remount();
   check("a match with no did-not-play slot: status.absent is an empty array", Array.isArray(h.status.absent) && h.status.absent.length === 0, JSON.stringify(h.status.absent));
   // per-frame seek cost
@@ -831,6 +832,60 @@ async function followSuite() {
   check("follow: followSelected false leaves the camera alone", h.getSelected() === "B2" && h.getCamera() === cam, h.getCamera());
   $("siteMode").checked = keepSite;
 }
+// a camera placed by the host (setLook) and the picture alone (ui "none")
+async function pictureSuite() {
+  const keepSite = $("siteMode").checked, stage = $("stage");
+  $("siteMode").checked = true;
+  const fresh = async (extra) => { doDestroy(); return (replay = await doMount(stage, { time: 40, ...extra })); };
+  const near = (a, b, e = 1e-6) => Math.abs(a - b) < e, cam = (h) => h.debugInput();
+  const LOOK = { target: [8, 4, 0.5], radius: 14, az: 1.4, pol: 1.1, fov: 23, roll: 0.035 };
+  const at = (d, L) => near(d.radius, L.radius) && near(d.az, L.az) && near(d.pol, L.pol) && near(d.fov, L.fov) && near(d.roll, L.roll);
+  let h = await fresh();
+  C.onCamera = 0;
+  h.setLook(LOOK); const once = cam(h); await frames(3);
+  check("setLook: there at once, lens and roll included, camera \"free\", no onCamera", at(once, LOOK) && at(cam(h), LOOK) && h.getCamera() === "free" && C.onCamera === 0, JSON.stringify(once));
+  const w = stage.style.width; stage.style.width = "300px"; await sleep(250);
+  const small = cam(h); stage.style.width = w; await sleep(250);
+  check("setLook: the lens stays when the box changes size", at(small, LOOK) && small.aspect !== once.aspect && at(cam(h), LOOK), `fov ${small.fov}, aspect ${once.aspect.toFixed(2)} to ${small.aspect.toFixed(2)}`);
+  const p0 = h.debugDraw().pictures;
+  for (let i = 1; i <= 20; i++) { h.setLook({ ...LOOK, az: 1.4 + i * 0.01 }); await frames(1); }
+  await frames(2);
+  check("setLook: on every frame, each gets its picture", h.debugDraw().pictures - p0 >= 18 && near(cam(h).az, 1.6), `${h.debugDraw().pictures - p0} pictures for 20 looks`);
+  const before = JSON.stringify(cam(h));
+  for (const bad of [null, {}, { ...LOOK, radius: NaN }, { ...LOOK, radius: 0 }, { ...LOOK, target: [1, 2] }, { ...LOOK, fov: 200 }, { ...LOOK, roll: "x" }]) h.setLook(bad);
+  await frames(2);
+  check("setLook: a look with a missing or impossible number is ignored", JSON.stringify(cam(h)) === before);
+  h.setLook({ ...LOOK, radius: 9 }, 0.3); await frames(3); const mid = cam(h).radius; await sleep(600);
+  check("setLook: with a duration it glides there", mid > 9 && mid < 14 && near(cam(h).radius, 9), `radius ${mid.toFixed(2)} on the way`);
+  h.setCamera("broadcast"); await sleep(1300);
+  check("setLook: a preset afterwards has its own lens and no roll", near(cam(h).roll, 0) && !near(cam(h).fov, 23, 1), `fov ${cam(h).fov}, roll ${cam(h).roll}`);
+  h = await fresh({ look: LOOK }); await frames(2);
+  check("look as an object at mount", at(cam(h), LOOK) && h.getCamera() === "free", JSON.stringify(cam(h)));
+
+  h = await fresh({ ui: "none", look: LOOK, keyboard: "global", select: "R1" }); await frames(3);
+  const root = shadowOf(h), box = root.host, app = root.querySelector(".r3d");
+  const seen = () => [...app.children].filter((e) => e.getClientRects().length).map((e) => e.className);
+  check("ui none: only the picture is shown, also with a robot selected", seen().join() === "view" && h.getSelected() === "R1", seen().join());
+  check("ui none: nothing can take the focus", box.tabIndex < 0 && [...app.querySelectorAll("button, select, input, [tabindex]")].every((e) => { e.focus(); return !root.activeElement; }) && (box.focus(), document.activeElement !== box));
+  const r = box.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  check("ui none: clicks, swipes and the wheel go to the page", !box.contains(document.elementFromPoint(x, y)) && stage.contains(document.elementFromPoint(x, y)), `${(document.elementFromPoint(x, y) || {}).className}#${(document.elementFromPoint(x, y) || {}).id} at ${x | 0}, ${y | 0}`);
+  const c0 = JSON.stringify(cam(h)), view = app.querySelector(".view"), P = (t, dx) => view.dispatchEvent(new PointerEvent(t, { pointerId: 5, pointerType: "mouse", clientX: x + dx, clientY: y, bubbles: true, cancelable: true }));
+  P("pointerdown", 0); P("pointermove", 60); P("pointerup", 60);
+  const wheel = new WheelEvent("wheel", { deltaY: 200, ctrlKey: true, bubbles: true, cancelable: true }); view.dispatchEvent(wheel);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true })); await frames(2);
+  check("ui none: no pointer, wheel or key does anything", JSON.stringify(cam(h)) === c0 && !wheel.defaultPrevented && h.getSelected() === "R1");
+  h.select("B2"); await frames(2);
+  check("ui none: a robot selected by the host leaves the camera alone", h.getSelected() === "B2" && JSON.stringify(cam(h)) === c0, h.getCamera());
+  h.setLabels(false); const off = h.getLabels(); h.setLabels(true); h.enterFullscreen(); await sleep(200);
+  check("ui none: labels still switch, enterFullscreen does nothing", off === false && h.getLabels() && !h.isFullscreen());
+  const ht = stage.style.height, mh = stage.style.minHeight; stage.style.minHeight = "0"; stage.style.height = "150px"; await sleep(250);
+  check("ui none: no minimum height", box.clientHeight === 150, `${box.clientHeight} px in a box of 150`);
+  stage.style.height = ht; stage.style.minHeight = mh;
+  h = await fresh({ ui: "none", field: "/data/dashboard/no-such-file.json" }); await frames(2);
+  const sh = shadowOf(h);
+  check("ui none: a match that fails to load shows no text, the status says why", h.status.level === "none" && !!h.status.reason && !sh.querySelector(".loading").getClientRects().length, h.status.reason);
+  $("siteMode").checked = keepSite;
+}
 async function drawingSuite() {
   const keepSite = $("siteMode").checked, stage = $("stage");
   $("siteMode").checked = false;                                  // its own clock, all of its own controls
@@ -969,6 +1024,7 @@ if (q.get("run") === "two") $("two").click();
 if (q.get("run") === "selftest") selftest();
 if (q.get("run") === "notseen") { fails = 0; $("siteMode").checked = true; $("touch").value = ""; $("fsfb").checked = true; $("stage").scrollIntoView({ block: "center" }); log("---- not seen / alliance camera"); await notSeenSuite(); log(`---- done: ${fails} failed`); }
 if (q.get("run") === "follow") { fails = 0; $("fsfb").checked = true; $("stage").scrollIntoView({ block: "center" }); log("---- follow a selected robot"); await followSuite(); log(`---- done: ${fails} failed`); }
+if (q.get("run") === "picture") { fails = 0; $("fsfb").checked = true; $("stage").scrollIntoView({ block: "center" }); log("---- a camera placed by the host, the picture alone"); await pictureSuite(); log(`---- done: ${fails} failed`); }
 if (q.get("run") === "drawing") { fails = 0; $("stage").scrollIntoView({ block: "center" }); log("---- balls and pictures"); await drawingSuite(); log(`---- done: ${fails} failed`); }
 if (q.get("run") === "sight") { fails = 0; log("---- driver-station views"); await stationSuite(replay); log(`---- done: ${fails} failed`); }
 </script>

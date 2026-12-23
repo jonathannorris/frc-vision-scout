@@ -2,11 +2,13 @@
 // numbered, the five lines recorded for robot 610, its whole-match record, the links. This file
 //   1. plays the ten-second clip and, in step with the frame actually on screen, moves the boxes and team numbers and the
 //      dots on the field plan, and writes the five lines one by one (img/landing/clip.json; nothing is drawn from a guess),
+//      The video takes turns with the live 3D replay of the same ten seconds, seen from the same spot (js/homesim.js). Without WebGL, with reduced motion or data saving, or if it does not load: the video alone,
 //   2. fills the counts from data/index.json and runs the two search fields, teams and events.
 // If a file does not load, the part of the page that needed it stays as written and every link still works.
 
 import { eventLine, groupLines, whenOf } from "./eventnames.js";
 import { seasonPictures } from "./seasonnumbers.js";
+import { loadIcons, iconHtml } from "./teamicons.js";
 
 const $ = (id) => document.getElementById(id);
 const FPS = 30, STEP = 60, FOLLOW = "R3", STILL = 105; // STILL: a frame in which 610 is shooting
@@ -172,8 +174,44 @@ async function startClip() {
     ro.observe(stage); ro.observe(plan);
   }
 
+  // the other half: the same ten seconds in 3D, as long as the video. `sim` is there once it is loaded and its balls are worked out; until then the video repeats
+  let phase = "clip", sim = null, asked3d = false;
+  const running = () => wanted && inView && !document.hidden;
+  const say = (what) => { for (const e of document.querySelectorAll("#what [data-what]")) { const on = e.dataset.what === what; e.classList.toggle("on", on); e.setAttribute("aria-hidden", String(!on)); } };
+  say("clip");
+  async function load3d() {
+    if (asked3d || calm || !$("sim")) return;
+    asked3d = true;
+    try {
+      const [{ openSim }, index] = await Promise.all([import("./homesim.js"), indexed]), m = (index.matches || []).find((q) => q.id === clip.match), t = index.team_types;
+      const s = await openSim($("sim"), { match: clip.match, version: m && m.version, teamTypes: t && t.file ? `/data/${t.file}${t.version ? `?v=${encodeURIComponent(t.version)}` : ""}` : null,
+        first: clip.start_frame, last: clip.start_frame + N - 1, follow: FOLLOW });
+      s.at(0, view);
+      await s.ready;
+      sim = s; video.loop = false;
+    } catch (e) { console.info("homepage: the video alone:", e.message); }
+  }
+  function play3d() {
+    phase = "sim"; say("sim"); stage.classList.add("in3d");
+    let t = 0, last = performance.now();
+    const step = (now) => {
+      if (phase !== "sim") return;
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      if (running()) t += dt;
+      const f = Math.min(N - 1, t * FPS);
+      sim.at(f, view);
+      draw(Math.floor(f));
+      if (t < N / FPS) { requestAnimationFrame(step); return; }
+      phase = "clip"; video.currentTime = 0; say("clip"); stage.classList.remove("in3d"); apply();
+    };
+    requestAnimationFrame(step); sync();
+  }
+  video.addEventListener("ended", () => { if (sim) play3d(); else { video.currentTime = 0; apply(); } });
+  video.addEventListener("playing", () => setTimeout(load3d, 600), { once: true });
+
   // the frame on screen, straight from the player where it says so
-  const show = (f) => { started = true; setLive(true); draw(between(f % N, 0, N - 1) | 0); };
+  const show = (f) => { if (phase === "sim") return; started = true; setLive(true); draw(between(f % N, 0, N - 1) | 0); };
   if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) {
     const onFrame = (now, meta) => { show(Math.round(meta.mediaTime * FPS)); video.requestVideoFrameCallback(onFrame); };
     video.requestVideoFrameCallback(onFrame);
@@ -183,12 +221,13 @@ async function startClip() {
   }
 
   const sync = () => {
-    const paused = video.paused;
+    const paused = phase === "sim" ? !running() : video.paused;
     btn.classList.toggle("paused", paused);
     btn.setAttribute("aria-label", paused ? "Play the ten seconds" : "Pause");
     btnText.textContent = paused && !started ? "Play" : "";
   };
   const apply = () => {
+    if (phase === "sim") { sync(); return; } // its own clock looks at `wanted` and `inView`
     if (wanted && inView) {
       load();
       if (!video.src) return; // still on its way: load() comes back here
@@ -217,7 +256,7 @@ async function startClip() {
   }
   btn.hidden = false; btn.classList.toggle("paused", !wanted);
   if (calm) sync();
-  btn.addEventListener("click", () => { wanted = video.paused; inView = true; apply(); });
+  btn.addEventListener("click", () => { wanted = phase === "sim" ? !running() : video.paused; inView = true; apply(); });
   if ("IntersectionObserver" in window) {
     new IntersectionObserver((es) => { inView = es[es.length - 1].isIntersecting; apply(); }, { threshold: 0.2 }).observe(stage);
   } else { inView = true; apply(); }
@@ -227,6 +266,7 @@ async function startClip() {
 
 let teamRows = null; // [{ num, name, n }] once data/index.json is here
 let teamNames = {};
+let icons; // the teams' own icons, asked for when the team field is first used; undefined until they are here
 let eventGroups = null; // [[district, events]] of every event, once data/index.json is here
 const matchCount = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
 
@@ -267,6 +307,7 @@ function combo({ door, input, list, msg, find, none, openEmpty, button }) {
       if (r.head) { const e = span("head", r.head); e.setAttribute("role", "presentation"); return e; }
       const a = document.createElement("a");
       a.href = r.href; a.tabIndex = -1; a.id = `${list.id}-${links.length}`; a.setAttribute("role", "option"); a.setAttribute("aria-selected", "false");
+      if (r.icon) a.insertAdjacentHTML("beforeend", iconHtml(icons, r.icon));
       a.append(span("main", r.main)); if (r.name) a.append(span("name", r.name)); a.append(span("side", r.side));
       links.push(a);
       return a;
@@ -307,7 +348,7 @@ function finder() {
   const teams = combo({
     door: $("teamDoor"), button: $("teamGo"), input, list: $("teamList"), msg: $("teamMsg"),
     find(text) {
-      const q = text.toLowerCase(), line = (num, side) => ({ href: `/team/${num}`, main: num, name: teamNames[num] || "", side });
+      const q = text.toLowerCase(), line = (num, side) => ({ href: `/team/${num}`, icon: num, main: num, name: teamNames[num] || "", side });
       if (!teamRows) return /^\d{1,5}$/.test(q) ? [line(String(Number(q)), "")] : []; // the list is not here yet: the number as typed
       const digits = /^\d+$/.test(q), starts = (t) => (teamNames[t.num] || "").toLowerCase().startsWith(q);
       const hits = teamRows.filter((t) => (digits && t.num.startsWith(q)) || (q.length > 1 && (teamNames[t.num] || "").toLowerCase().includes(q)));
@@ -316,6 +357,8 @@ function finder() {
     },
     none: (text) => (!teamRows || (text.length < 2 && !/\d/.test(text)) ? "" : `No matches for \u201c${text}\u201d yet.`),
   });
+  const wantIcons = () => loadIcons().then((I) => { if (icons === undefined) { icons = I; teams.refresh(); } });
+  for (const on of ["focus", "input"]) input.addEventListener(on, wantIcons, { once: true });
   // every event, by district as on the Events page
   const events = combo({
     door: $("eventDoor"), input: eventInput, list: $("eventList"), msg: $("eventMsg"), openEmpty: true,

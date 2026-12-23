@@ -3,7 +3,8 @@
 Runs the batch pipeline over whole events, one at a time, as a background job on the SteamOS PC. Games and other jobs
 always come first. Code: `src/frc_vision_scout/season_queue.py`; tests: `tests/test_season_queue.py`.
 
-The same program runs whole events on rented machines: [vast-rematch.md](vast-rematch.md).
+The same program runs whole events on rented machines: [vast-rematch.md](vast-rematch.md). The full re-match of the site's matches has a folder of
+its own on the PC, `~/frc-rematch`: [experiments/pc_rematch](../experiments/pc_rematch/README.md).
 
 ## For other sessions on the PC
 
@@ -38,7 +39,8 @@ It goes on by itself when the reason is gone. A pause costs at most the stage th
 1. **seed:** match.json, score bar, camera fit and detections are copied from `seed_from` when they exist there. Matches
    without them get `batch prepare` and the batch's stages up to `detect`.
 2. **views:** the alliance-camera pass of every match (GPU). It comes first because a match may borrow a camera fit
-   from any other match of its event.
+   from any other match of its event. Since 23 Dec 2026 matches the queue detects itself have it from the detector's own pass over the video
+   (`"one_pass"`, on by default, [pipeline.md](pipeline.md#one-pass-over-the-video-and-other-time-savers-experiment-105-23-dec-2026)); this step is then only for the others.
 3. **reads:** `identify`, `track_noreads`, `match` (GPU), a few matches per lock hold.
 4. **final:** `match_decide` to `trim` (CPU, 2 workers), in schedule order, while the GPU rests.
 5. **staged:** finished matches appear in `staged/<event>/<match>/`. Nothing is installed or published.
@@ -57,6 +59,9 @@ Do its camera fits beforehand, outside the queue, so somebody can look at them:
 3. `batch approve-calibration <match> --by "who looked"`. Every other match then keeps that camera position and only aims and zooms.
 4. In `queue.json`: `"seed_from": "<that out folder>", "seed_until": "calibration"`. The queue detects the robots itself and leaves
    out a match whose fit puts them where robots cannot be.
+   `"seed_until": "cameras"` takes less: the match entry, the camera fit with its landmarks and what was entered by hand (no-shows, bumper
+   numbers, frames of another camera in `other_camera.json`), and nothing an earlier run computed. The queue then reads the score bars itself, `bars_group` (24) matches at a time, and detects the robots of each group before it reads on. Without
+   `library_from` the event also builds its photo store afresh.
 
 An event set up this way is passed over until each of its fits has been looked at (step 3); the queue does the next one and
 comes back to it by itself.
@@ -114,6 +119,9 @@ Edit `~/frc-season-queue/queue_page.json`, never the page: `download_now` and `l
 `"new"` once it is published), `names`, `notes`. It is read again at each rewrite; no restart needed. The top of `later` moves up
 while events waiting plus events being downloaded are three or fewer; an event leaves both lists when it is in `queue.json`.
 
+For a run that downloads nothing, `"downloads": false` and a `"title"` in `queue_page.json` give a page with the progress only. Give it a
+`path` of its own, never the one the downloading program reads.
+
 To add an event, append it to `events` in `queue.json` and restart the unit. Its videos must be in the NAS video tree and in
 `manifest_all.csv`; its TBA files in `code/data/tba`. The queue downloads nothing.
 
@@ -129,6 +137,10 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
 ## Settings worth knowing
 
 - The view pass needs `FRC_DETECT_DEVICE` set: unset means CPU (about 127 s a match instead of 15). The queue sets it.
+- On by default in the code since 22 Dec 2026, so `env` need not name them: alliance views in the tracker (`FRC_VIEWS_TRACKER`), fuel from
+  the counted scoring attempts (`FRC_FUEL_FROM_VIEWS`) and robot headings (`FRC_HEADINGS`); `0` turns one off. Headings need
+  `headings_r102.pt` and the `team_fronts.json` made for it in the queue's `data/work/models/headings/`; without them each match
+  says so and has no angle.
 - The bumper reader's adapter and end views are opt-in in the code (`FRC_IDENTITY_ADAPTER`, `FRC_IDENTITY_ENDVIEW`); they are
   set in `queue.json`.
 - A layout with detector weights of its own (`detect.LAYOUT_WEIGHTS`, today Houston's and Half Moon Bay's) needs that file in

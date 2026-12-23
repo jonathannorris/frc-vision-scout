@@ -1,0 +1,116 @@
+"""refuel.py <queue folder> --code SRC [--events a,b] [--all] [--at-once 2] [--dry-run]: only the fuel stage and the export once more, for finished matches.
+
+Needs no video and no graphics card: the attempts counted before are kept (view_launches.csv), as are tracks and names. Without --all only the matches whose
+fitted delay between launch and score bar was narrower than fuel.MIN_SPREAD_S: the others come out the same (2026onwin_qm9, fixed 23 Dec 2026).
+
+<queue folder> is a season queue's folder (a lane on a rented machine, or the home PC's); matches whose data/ folders are packed away are named and left alone.
+--code: the src folder of the version to use. It must lie in a full checkout, as the queue's own does (the export reads the cached official data beside it).
+A match is worked on in <queue folder>/refuel/work; its folders are replaced only when all went well, staged/ last. The export before stays in refuel/before.
+Do not run it on an event the queue is still working on. Run again: done matches are skipped (they are no longer below the limit; with --all: refuel/done.txt).
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from first_matches import env_for  # noqa: E402
+
+
+def spread_s(report: Path, fps: float) -> tuple[float | None, bool]:
+    """(standard deviation of the fitted delay in s, fitted at the limit already); None when the report has none."""
+    try:
+        k = json.loads(report.read_text())["kernel"]["fit"]
+        return k["shape"] ** 0.5 * k["scale_frames"] / fps, "refitted_from_spread_s" in k
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, False
+
+
+def again(root: Path, q: dict, entry: dict, m: str) -> str:
+    t0, ev, data, t = time.time(), m.split("_")[0], root / "data", root / "refuel" / "work" / m
+    run = entry.get("run") or entry["event"]
+    old = root / "staged" / run / m
+    shutil.rmtree(t, ignore_errors=True)
+    (t / "tmp").mkdir(parents=True)
+    for d in ("out", "work"):
+        shutil.copytree(data / d / m, t / d / m)
+    env = env_for(q, entry, t, ev, None, False)
+    env.pop("FRC_MATCHER_WHOLE_EVENT")
+    kept = {f: (t / "out" / m / f).read_bytes() for f in ("tracks.csv", "view_launches.csv") if (t / "out" / m / f).exists()}
+    nice = ["nice", "-n", "10", q["python"], "-m"]
+    for step in (["frc_vision_scout.cli", "fuel", m, "--force"],
+                 ["frc_vision_scout.batch", "run", "--identity", "--from", "figures", "--workers", "1", "--threads-per-worker", "2", "--matches", m]):
+        with open(t / "log.txt", "a") as fh:
+            r = subprocess.run([*nice, *step], env=env, cwd=t, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        if r.returncode:
+            return f"{m}: KEPT AS IT WAS, {step[0]} ended with {r.returncode}, see {t / 'log.txt'}"
+    new, st = t / "dash" / m, json.loads((t / "out" / m / "status.json").read_text())["stages"]
+    bad = [f"{k}: {v.get('error') or v['status']}"[:200] for k, v in st.items() if v["status"] not in ("ok", "adopted", "skipped")]
+    if any(not (t / "out" / m / f).exists() or (t / "out" / m / f).read_bytes() != b for f, b in kept.items()):
+        bad.append("the tracks or the counted attempts changed")
+    if bad or not all((new / f).exists() for f in ("meta.json", "frames.json")):
+        return f"{m}: KEPT AS IT WAS, {'; '.join(bad) or 'no export'}, see {t / 'log.txt'}"
+    was = [json.loads((d / "meta.json").read_text())["tables"]["alliance_fuel"] for d in (old, new)]
+    none = [sum(r["unattributed"] or 0 for r in x if r["period"] == "total") for x in was]
+    before = root / "refuel" / "before" / run / m
+    if not before.exists():
+        shutil.copytree(old, before)
+    for src, dst in ((t / "out" / m, data / "out" / m), (t / "work" / m, data / "work" / m), (new, old)):      # each folder is replaced whole, the export last
+        tmp = dst.with_name(f".{m}.new")
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(src, tmp)
+        shutil.rmtree(dst)
+        os.replace(tmp, dst)
+    shutil.rmtree(t)
+    return f"{m}: ok, fuel without a source {none[0]} > {none[1]}, {time.time() - t0:.0f} s"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("root", type=Path)
+    ap.add_argument("--code", type=Path, required=True)
+    ap.add_argument("--events", default="", help="only these, with commas")
+    ap.add_argument("--all", action="store_true", help="every finished match, not only those below the limit")
+    ap.add_argument("--at-once", type=int, default=2)
+    ap.add_argument("--dry-run", action="store_true", help="only name the matches")
+    a = ap.parse_args()
+    root = a.root.resolve()
+    sys.path.insert(0, str(a.code.resolve()))
+    from frc_vision_scout.fuel import MIN_SPREAD_S
+
+    q, only, jobs = json.loads((root / "queue.json").read_text()), set(filter(None, a.events.split(","))), []
+    q["env"]["PYTHONPATH"] = str(a.code.resolve())
+    note = root / "refuel" / "done.txt"
+    done = set(note.read_text().split()) if note.exists() else set()
+    for e in q["events"]:
+        if only and e["event"] not in only:
+            continue
+        for d in sorted((root / "staged" / (e.get("run") or e["event"])).glob("2026*")):
+            m, out = d.name, root / "data" / "out" / d.name
+            if not (d / "frames.json").exists() or a.all and m in done:
+                continue
+            s, fixed = spread_s(out / "fuel_report.json", float(json.loads((d / "meta.json").read_text())["fps"]))
+            if s is None:
+                print(f"{m}: left alone, no {out / 'fuel_report.json'} (packed away?)")
+            elif a.all or s < MIN_SPREAD_S and not fixed:
+                print(f"{m}: spread of the delay {s:.2f} s")
+                jobs.append((e, m))
+    if a.dry_run or not jobs:
+        print(len(jobs), "matches to do")
+        return 0
+    said = []
+    with ThreadPoolExecutor(a.at_once) as ex:
+        for x in ex.map(lambda j: again(root, q, *j), jobs):
+            print(x, flush=True)
+            said.append(x)
+    note.write_text("\n".join(sorted(done | {x.split(":")[0] for x in said if ": ok" in x})) + "\n")
+    return int(any(": ok" not in x for x in said))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

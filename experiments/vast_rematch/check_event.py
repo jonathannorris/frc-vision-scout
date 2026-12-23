@@ -1,0 +1,203 @@
+"""check_event.py <new matches> --site DIR [--data DIR] [--other DIR] [--out DIR]: is a re-matched event fit to publish? One line a match, then what needs a look.
+
+  <new matches>  folders with meta.json and frames.json (staged/<event>)
+  --site         the site's folders of the same matches (data/dashboard; read only)
+  --data         the pipeline's own out folder (data/out): stages and camera checks
+  --other        a second run of some of the same matches, for example the rehearsal
+Checks: every stage ok; nothing the site has is lacking; match length; names against the site; time unseen; every ball of the score bar given to somebody or marked as
+without a source, and no unusual share of a match without one; the delay between launch and score bar not at a limit (--data); attempts not below the fuel in any period (but for alliances marked attempts_low); robot angles there; dead time and defence worked out for the
+robots seen enough; a bumper number read with a high margin sits on a robot of that name; the season files build from the new folders. FAULT = do not publish, look = a person or Claude looks at it. Exit code 1 when there is a FAULT.
+"""
+import argparse
+import csv
+import json
+import os
+import sys
+import tempfile
+from collections import defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "src")]
+
+
+def fuel(meta: dict) -> dict:
+    return {str(r["team"]): r["fuel_est"] or 0 for r in meta["tables"]["robot_fuel"] if r["period"] == "total" and r.get("team") and not r.get("withheld")}
+
+
+def periods(meta: dict) -> tuple[list[str], list[str]]:
+    """(faults, looks) of the balls' bookkeeping, period by period."""
+    bad, look, T = [], [], meta["tables"]
+    for r in T["alliance_fuel"]:
+        s = (r["robots_est"] or 0) + (r["human_player"] or 0) + (r["unattributed"] or 0)
+        if r["counter_balls"] is not None and abs(s - r["counter_balls"]) > 1:
+            bad.append(f"{r['alliance']} {r['period']}: {s} balls given out, the bar has {r['counter_balls']}")
+        if r["period"] == "total" and (r["counter_balls"] or 0) >= 40 and (r["unattributed"] or 0) > 0.1 * r["counter_balls"]:
+            look.append(f"{r['alliance']}: {r['unattributed']} of {r['counter_balls']} balls without a source")
+    shots = {(r["slot"], r["period"]): r for r in T.get("robot_launches") or [] if not r.get("withheld")}      # withheld: perhaps absent, a row without numbers
+    if not shots:
+        bad.append("no table of attempts")
+    for al in ("red", "blue"):
+        if all(r["source"] == "none" for r in shots.values() if r["alliance"] == al):
+            look.append(f"{al}: attempts not counted (source none)")
+    for r in (r for r in T["robot_fuel"] if not r.get("withheld")):
+        c = shots.get((r["slot"], r["period"]))
+        if c and c["shots"] is not None and not c.get("attempts_low") and (r["fuel_est"] or 0) > c["shots"] + 1:
+            bad.append(f"{r['team']} {r['period']}: {r['fuel_est']} fuel from {c['shots']} attempts")
+    return bad, look
+
+
+def without_source(meta: dict, fit: dict | None = None, fps: float = 30) -> tuple[float | None, list[str]]:
+    """(share of the match's fuel without a source, looks). fit: fuel_report.json kernel.fit, the delay between launch and score bar. On real matches with a clear
+    fit it spreads by 0.43 to 2.7 s round a middle of 2.4 to 3.7 s; 2026onwin_qm9 had 0.06 s, a wrong fit, and 19.5 % of its fuel without a source."""
+    T, look = [r for r in meta["tables"]["alliance_fuel"] if r["period"] == "total"], []
+    bar, none = sum(r["counter_balls"] or 0 for r in T), sum(r["unattributed"] or 0 for r in T)
+    share = round(none / bar, 3) if bar else None
+    if bar >= 100 and none > 0.08 * bar:
+        look.append(f"{none} of {bar} fuel without a source")
+    if fit and fit.get("scale_frames"):
+        spread, middle = fit["shape"] ** 0.5 * fit["scale_frames"] / fps, fit["mean_s"]
+        if fit.get("refitted_from_spread_s") is not None:
+            look.append(f"delay to the score bar fitted again, first spread {fit['refitted_from_spread_s']} s, now {spread:.2f} s")
+        elif spread < 0.4 or spread > 2.7:
+            look.append(f"delay to the score bar spreads by {spread:.2f} s")
+        if bar >= 100 and not 2.3 <= middle <= 3.7:
+            look.append(f"delay to the score bar {middle:.1f} s")
+    return share, look
+
+
+def reads_against_names(reads: list[dict], meta: dict, frames: dict, least: float = 12) -> tuple[int, int]:
+    """(right, wrong): bumper numbers read with a margin of at least `least`, against the sure name of the tracked robot they were read on. The names are made with
+    these reads, so this finds contradictions; it proves nothing. Boxes of some layouts are shifted down between the two files: the shift that fits most is used."""
+    def iou(a, b):
+        w = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+        return w / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - w + 1e-9)
+
+    f0, team, R = frames["tracks_f0"], {s: x.get("team") for s, x in meta["robots"].items()}, []
+    for q in reads:
+        if q.get("box") and (q.get("margin") or 0) >= least and q.get("source") == "automatic":
+            i = q["frame"] - f0
+            R.append((q, i, {s: [t[k][i] for k in ("b0", "b1", "b2", "b3")] for s, t in frames["tracks"].items() if 0 <= i < len(t["x"]) and t["b0"][i] is not None}))
+    moved = lambda b, dy: [b[0], b[1] + dy, b[2], b[3] + dy]      # noqa: E731
+    fits = lambda dy: sum(any(iou(moved(q["box"], dy), c) > 0.5 for c in B.values()) for q, _, B in R[:40])      # noqa: E731
+    dy, right, wrong = max(range(-420, 421, 6), key=lambda d: (fits(d), -abs(d))) if R else 0, 0, 0
+    for q, i, B in R:
+        s = max(B, key=lambda s: iou(moved(q["box"], dy), B[s]), default=None)
+        if s is None or iou(moved(q["box"], dy), B[s]) < 0.5 or (frames["tracks"][s].get("id_state") or "")[i:i + 1] != "C":
+            continue
+        right, wrong = (right + 1, wrong) if str(team.get(s)) == str(q["team"]) else (right, wrong + 1)
+    return right, wrong
+
+
+def main() -> int:
+    import quality_check as Q
+    import together as T
+
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("new", type=Path)
+    ap.add_argument("--site", type=Path, required=True)
+    ap.add_argument("--data", type=Path)
+    ap.add_argument("--other", type=Path)
+    ap.add_argument("--out", type=Path)
+    ap.add_argument("--expect", type=int, help="so many matches must be there")
+    a = ap.parse_args()
+    ms = sorted((d.name for d in a.new.iterdir() if (d / "frames.json").exists()), key=lambda m: (len(m), m))
+    with tempfile.TemporaryDirectory() as t:
+        os.environ.update(FRC_DEFENCE_CACHE=f"{t}/defence.json", FRC_DEAD_TIME_CACHE=f"{t}/dead.json", FRC_DASH_EXTRAS="")
+        from frc_vision_scout import dashboard_season as S
+
+        (Path(t) / "dash").mkdir()
+        for m in ms:
+            (Path(t) / "dash" / m).symlink_to((a.new / m).resolve())
+        figures: dict = {}
+        season, extra = S.build_season(Path(t) / "dash", figures=figures), {}
+        for m in ms:
+            meta = json.loads((a.new / m / "meta.json").read_text())
+            extra[m] = (S.DeadTimeCache().match(a.new / m, meta), S.DefenceCache().match(a.new / m, meta))
+    lim, rows, notes = json.loads((HERE / "quality_limits.json").read_text()), [], defaultdict(list)
+    if a.expect and len(ms) != a.expect:
+        notes["event"].append(f"FAULT {len(ms)} matches, {a.expect} expected")
+    if set(figures) != set(ms):
+        notes["event"].append(f"FAULT the season files leave out {sorted(set(ms) - set(figures))}")
+    for m in ms:
+        d, n = a.new / m, notes[m]
+        meta, fr, q = json.loads((d / "meta.json").read_text()), json.loads((d / "frames.json").read_text()), Q.measure(d)
+        r = {"match": m, "match_s": q["match_s"], "seen": q["seen"], "confirmed": q.get("confirmed"), "unknown": q.get("unknown"), "balls": q["balls"],
+             "attempts": sum(x.get("shots") or 0 for x in meta["tables"].get("robot_launches") or [] if x["period"] == "total")}
+        if a.data and (a.data / m / "status.json").exists():
+            st = json.loads((a.data / m / "status.json").read_text())["stages"]
+            n += [f"FAULT stage {k} {v['status']}: {str(v.get('error'))[:100]}" for k, v in st.items() if v["status"] not in ("ok", "adopted", "skipped")]
+            Q.measure_data(q, a.data / m, meta["events"])
+            r["seconds"] = round(sum(v.get("seconds") or 0 for k, v in st.items() if k != "calibration"))
+            if (a.data / m / "auto_reads.json").exists():
+                r["reads_right"], r["reads_wrong"] = reads_against_names(json.loads((a.data / m / "auto_reads.json").read_text())["reads"], meta, fr)
+                if r["reads_wrong"] > 0.05 * (r["reads_right"] + r["reads_wrong"]):
+                    n.append(f"look {r['reads_wrong']} of {r['reads_right'] + r['reads_wrong']} clear bumper reads lie on a robot with another sure name")
+        elif a.data:
+            n.append("FAULT no status.json")
+        n += [f"look {x['why']}" for x in Q.suspicious([dict(q)], lim)]
+        rep = a.data / m / "fuel_report.json" if a.data else None
+        rep = json.loads(rep.read_text()) if rep and rep.exists() else {}
+        r["no_source"], odd = without_source(meta, (rep.get("kernel") or {}).get("fit"), float(meta["fps"]))
+        n += [f"look {x}" for x in odd]
+        bad, look = periods(meta)
+        n += [f"FAULT {x}" for x in bad] + [f"look {x}" for x in look]
+        gone = {s for s, x in meta["robots"].items() if x.get("absent") or x.get("identity_method") == "absent" or x.get("doubtful")}
+        h = (fr.get("headings") or {}).get("robots") or {}
+        r["angle"] = round(sum(c in "fa" for t in h.values() for c in t["sure"]) / max(1, sum(len(t["sure"]) for t in h.values())), 3)
+        if [s for s in fr["tracks"] if s not in gone and s not in h]:
+            n.append("FAULT robot angles missing")
+        for name, v in zip(("dead time", "defence"), extra[m]):
+            none = [s for s in fr["tracks"] if s not in gone and v.get(s) is None]
+            r[name.replace(" ", "_")] = round(sum(x or 0 for s, x in v.items() if s not in gone), 1)
+            if len(none) > 2:
+                n.append(f"look {name} not worked out for {len(none)} robots")
+        for other, p in (("site", a.site), ("other", a.other)):
+            if not p or not (p / m / "frames.json").exists():
+                if other == "site":
+                    n.append("look not on the site")
+                continue
+            om, oq = json.loads((p / m / "meta.json").read_text()), Q.measure(p / m)
+            if {str(x.get("team")) for x in om["robots"].values()} != {str(x.get("team")) for x in meta["robots"].values()}:
+                n.append(f"FAULT other teams than {other}")
+            miss = T.lacking(p / m, d)
+            n += [f"FAULT lacks {x}" for x in miss[:5]]
+            if abs(oq["match_s"] - q["match_s"]) > 1.5:
+                n.append(f"look match length {q['match_s']} s, {other} {oq['match_s']}")
+            away = T.renamed(m, p / m, d)
+            r[f"renamed_s_{other}"] = round(sum(x["seconds"] for x in away), 1)
+            sure = sum(x["seconds"] for x in away if x["grade_a"] == x["grade_b"] == "C")
+            if sure >= 3:
+                n.append(f"look {sure:.0f} s under another sure name than {other}")
+            if q["seen"] < oq["seen"] - 0.05:
+                n.append(f"look seen {100 * q['seen']:.0f} % of the time, {other} {100 * oq['seen']:.0f}")
+            fa, fb = fuel(om), fuel(meta)
+            r[f"fuel_moved_{other}"] = round(sum(abs(fa.get(k, 0) - fb.get(k, 0)) for k in set(fa) | set(fb)) / 2)
+            n += [f"look {k}: fuel {fa.get(k)} > {fb.get(k)} ({other})" for k in sorted(set(fa) & set(fb)) if abs(fa[k] - fb[k]) > 50]
+            r[f"bar_same_{other}"] = om["final"] == meta["final"]
+            if om["final"] != meta["final"]:
+                n.append(f"look the final score bar reads otherwise than {other}")
+        rows.append(r)
+    cols = list(dict.fromkeys(k for r in rows for k in r))
+    print(" ".join(f"{c[:12]:>12}" for c in cols))
+    for r in rows:
+        print(" ".join(f"{str(r.get(c, '')).split('_', 1)[-1] if c == 'match' else r.get(c, '')!s:>12}" for c in cols))
+    mean = lambda c: (lambda v: round(sum(v) / len(v), 3) if v else "")([r[c] for r in rows if isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool)])      # noqa: E731
+    print(" ".join(f"{('mean' if c == 'match' else mean(c))!s:>12}" for c in cols))
+    for m, n in notes.items():
+        for x in n:
+            print(f"{m}: {x}")
+    faults = sum(x.startswith("FAULT") for n in notes.values() for x in n)
+    print(f"{len(ms)} matches, {len(season['teams'])} teams in the season files, {faults} faults, {sum(map(len, notes.values())) - faults} to look at")
+    if a.out:
+        a.out.mkdir(parents=True, exist_ok=True)
+        with open(a.out / "check.csv", "w", newline="") as fh:
+            w = csv.DictWriter(fh, cols)
+            w.writeheader()
+            w.writerows(rows)
+        (a.out / "notes.txt").write_text("".join(f"{m}: {x}\n" for m, n in notes.items() for x in n))
+    return int(faults > 0)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

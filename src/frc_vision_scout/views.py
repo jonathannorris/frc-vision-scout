@@ -1,6 +1,6 @@
 """Alliance views as extra robot observations for tracking (OPT-IN: FRC_ALLIANCE_VIEWS=1; off = nothing changes).
 
-On this branch (experiment 76) the views are used inside the tracker (track_views.py, FRC_VIEWS_TRACKER=1), and the
+On this branch (experiment 76) the views are used inside the tracker (track_views.py, on unless FRC_VIEWS_TRACKER=0), and the
 view pass is its own GPU step, `python -m frc_vision_scout.views --match <m>[,<m>...]` (a second decode of the match,
 about 13-19 s on the home PC's Radeon RX 9070 XT), run before the tracker; detect.run does not do it here and step 4
 (recover, experiment 59) is not called. With FRC_VIEWS_TRACKER on, fit_view also checks that the lens model does not
@@ -13,6 +13,8 @@ field positions that the tracker can use for robots it is coasting.
 
 Layouts (layout_views): the standard Ontario split layout (red view left, blue view right, under the score bar) and the
 2026 Championship composite "cmp2026" (blue view left, red view right, under a stone strip and the division banner).
+The split layout with its large bar along the top (Durham's qm52-qm56 and playoffs, layout.open_end_views) has the same two
+views with nothing drawn over them: it is "split" too, without masks, and shares cameras with the event's other matches.
 Any other layout has no views: nothing is guessed. The view names are only labels; a detection keeps the alliance the
 detector gives it.
 
@@ -88,11 +90,13 @@ def enabled() -> bool:
 
 def layout_views(spec) -> dict | None:
     """The views of a broadcast layout (layout.Spec): {"name", "views", "band", "pad", "masks"}, or None when the
-    layout has none or is not one of the two known ones."""
-    from .layout import COMPOSITES, STANDARD
+    layout has none or is not one of the known ones."""
+    from .layout import COMPOSITES, STANDARD, open_end_views
 
     if spec == STANDARD:
         return {"name": "split", **_SPLIT}
+    if open_end_views(spec):      # nothing is drawn over the views
+        return {"name": "split", **_SPLIT, "masks": []}
     if spec == COMPOSITES["cmp2026"]:
         from . import side_views as SV
         from .layout import SIDE_VIEW_BANNER, SIDE_VIEW_ROWS
@@ -588,7 +592,7 @@ def observations(match_id: str, f_lo: int, f_hi: int, offset_m: float, log: dict
     p = out_dir(match_id) / DETECTIONS_FILE
     cams = json.loads(json.dumps(cams)) if cams is not None else load_cameras(match_id)
     if not p.exists() or cams is None:
-        log["skipped"] = f"{DETECTIONS_FILE} / {CAMERAS_FILE} missing (detect ran without {ENV}=1)"
+        log["skipped"] = f"{DETECTIONS_FILE} / {CAMERAS_FILE} missing: run python -m frc_vision_scout.views --match {match_id} before the tracker"
         return None
     log["fits"] = {v: (c.get("ok"), c.get("rms_px"), c.get("camera_xyz_m"), c.get("why")) for v, c in cams["cameras"].items()}
     if borrow and not all((cams["cameras"].get(v) or {}).get("ok") for v in lay["views"]):
@@ -815,7 +819,7 @@ def fill_status(view_k: np.ndarray, field_k: np.ndarray, n: int) -> np.ndarray:
 def run(match_id: str, det=None, looker=None) -> dict | None:
     """The view pass alone, for a match whose detections.csv already exists (its own decode of the match period; with
     FRC_ALLIANCE_VIEWS=1 detect.run does this in its decode instead). None when the layout has no views.
-    With FRC_HEADINGS=1 (looker: headings.Looker) the robots are also looked at for their headings, in this decode."""
+    With a looker (headings.looker_or_none(), None with FRC_HEADINGS=0 or without the weights file) the robots are also looked at for their headings, in this decode."""
     import time
 
     from .config import out_dir
@@ -867,7 +871,8 @@ def main():
     from . import headings as H
     from .detect import YoloRobotDetector, weights_for
 
-    looker = H.Looker() if H.enabled() else None      # FRC_HEADINGS=1; missing weights stop here
+    gpu_share.prepare()
+    looker = H.looker_or_none()      # None with FRC_HEADINGS=0; missing weights: a message, no angle
     dets: dict = {}   # one detector per weights file (the Championship layout has its own)
     for m in [x for x in a.match.split(",") if x]:
         with stage_limit.alarm("views"):              # FRC_STAGE_LIMIT

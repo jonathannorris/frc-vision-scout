@@ -68,7 +68,7 @@ h2 { font-size: 26px; line-height: 1.12; text-wrap: balance; }
    shows a window on it, set with four numbers in the broadcast frame's pixels. The frame inside is sized from those numbers, and the script reads them too, so the marks never
    drift from the picture. */
 .watch { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 138px; column-gap: 14px; padding: 0 var(--pad);
-  grid-template-areas: "stage stage" "head mini" "log log" "cap cap"; }
+  grid-template-areas: "stage stage" "what what" "head mini" "log log" "cap cap"; }
 .stage { --cx: 416; --cy: 100; --cw: 880; --ch: 440; grid-area: stage; margin: 0 calc(var(--pad) * -1);
   position: relative; overflow: hidden; aspect-ratio: var(--cw) / var(--ch); background: #000; box-sizing: content-box; border-bottom: 3px solid #fff; }
 .frame { position: absolute; width: calc(924 / var(--cw) * 100%); height: calc(440 / var(--ch) * 100%);
@@ -84,6 +84,13 @@ h2 { font-size: 26px; line-height: 1.12; text-wrap: balance; }
 .marks .thread-under { stroke: rgba(10, 12, 16, 0.55); stroke-width: 4px; }
 .marks .thread { stroke: #fff; stroke-width: 1.5px; }
 
+/* the same moment as the live 3D replay (js/homesim.js), over the video; nothing in it takes a pointer or a key */
+.sim { position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.5s ease-in-out, visibility 0s 0.5s; }
+.stage.in3d .sim { opacity: 1; visibility: visible; transition: opacity 0.5s ease-in-out; }
+.frame .marks, .frame > .tag { transition: opacity 0.35s; } .stage.in3d .marks, .stage.in3d .frame > .tag { opacity: 0 !important; }
+/* what the picture is: both texts keep their place, so nothing moves when they change */
+.what { grid-area: what; display: grid; margin-top: 10px; font-size: 14.5px; line-height: 1.4; color: var(--text-2); }
+.what span { grid-area: 1 / 1; opacity: 0; transition: opacity 0.5s; } .what .on { opacity: 1; } .what b { color: var(--text); }
 .toggle { position: absolute; right: 8px; bottom: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; min-width: 44px; padding: 0 14px;
   background: rgba(18, 19, 22, 0.82); border: 1px solid rgba(232, 232, 234, 0.35); border-radius: 22px; font-size: 14.5px; cursor: pointer; }
 .toggle[hidden] { display: none; }
@@ -158,6 +165,10 @@ section.say { margin-top: 0; }
 .list .head { position: sticky; top: 0; display: block; padding: 9px 14px 5px; background: var(--field); font-size: 13.5px; line-height: 20px; color: var(--text-2); }
 .list a { display: flex; align-items: baseline; gap: 12px; min-height: 44px; padding: 10px 14px 8px; text-decoration: none; }
 .list a.on { background: #2b303a; }
+/* a team's icon (js/teamicons.js; the same rule as in style.css) */
+.ico { --s: 32px; flex: none; display: inline-block; width: var(--s); height: var(--s); border-radius: 5px; background: #323842 url(img/teams/avatars.png) calc(var(--x) * var(--s) * -1) calc(var(--y) * var(--s) * -1) / calc(var(--n) * var(--s)) auto no-repeat; }
+.ico.wait { background: #323842; } .ico.lt { background-color: #cdd2da; }
+.list a .ico { align-self: center; margin: -6px 0; }
 .list .main { flex: none; font: 600 20px/1.3 var(--narrow); font-stretch: condensed; font-variant-numeric: tabular-nums; }
 #teamList .main { min-width: 3em; }
 .list .name { flex: 0 1 auto; min-width: 0; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -304,6 +315,7 @@ section.say { margin-top: 0; }
   .log td { height: 32px; }
   /* right under the picture, whatever its height: the padding is the picture's own height (412.5 / 924 of the column) */
   .cap { grid-area: stage; align-self: start; margin: 0; padding-top: calc(44.643% + 8px); font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 32px; }
+  .what { grid-area: stage; align-self: start; margin: 0; padding-top: calc(44.643% + 18px); text-align: right; font-size: 14px; justify-self: end; width: 62%; }
   .find { margin-top: 24px; padding: 26px 0 26px; }
   .doors { margin-top: 14px; gap: 26px 32px; }
   .next { margin-top: 44px; }

@@ -44,6 +44,7 @@ Weights: data/work/models/robot_pose.pt (override with --weights), except for a 
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import os
 import time
@@ -54,7 +55,7 @@ import numpy as np
 import pandas as pd
 
 from .config import WORK_DIR, load_match_info, out_dir, work_dir
-from .video import iter_frames, match_video_info
+from .video import iter_frames, iter_frames_selected, match_video_info
 
 COLUMNS = ["frame", "x0", "y0", "x1", "y1", "alliance", "conf", "bx", "by"]
 CROP_Y0, CROP_Y1 = 176, 496
@@ -345,28 +346,44 @@ class YoloRobotDetector:
 
 def _prefetched(it, depth: int = 64):
     """Run a frame iterator in a background thread (OpenCV decoding releases the GIL), so decoding overlaps the
-    network. Yields the same items in the same order."""
-    import queue
-    import threading
+    network. Yields the same items in the same order. The thread ends with its reader, also when that fails: one left waiting
+    keeps its frames in memory (experiment 105)."""
+    from .shots_fastfit import prefetch
 
-    q: queue.Queue = queue.Queue(maxsize=depth)
-    done = object()
-    err: list[BaseException] = []
+    yield from prefetch(it, depth)
 
-    def reader():
-        try:
-            for item in it:
-                q.put(item)
-        except BaseException as e:  # noqa: BLE001 - re-raised in the consumer
-            err.append(e)
-        finally:
-            q.put(done)
 
-    threading.Thread(target=reader, daemon=True).start()
-    while (item := q.get()) is not done:
-        yield item
-    if err:
-        raise err[0]
+def other_camera_frames(match_id: str) -> set[int]:
+    """Frames in which the broadcast showed another camera in the field picture: data/out/<match>/other_camera.json, entered after
+    looking at the video, {"frames": [[first, last], ...]} (analysis frames, both ends included). run() keeps no box of them."""
+    p = out_dir(match_id) / "other_camera.json"
+    if not p.exists():
+        return set()
+    return {i for a, b in json.loads(p.read_text())["frames"] for i in range(int(a), int(b) + 1)}
+
+
+AROUND = 300              # analysis frames (10 s) kept before the match and after it
+
+
+def frames_to_read(match_id: str, n_total: int, batch: int) -> tuple[int, int]:
+    """[first, stop) of the frames the detector looks at: the match and AROUND frames on either side; nobody uses the others (experiment 105: a
+    fifth of a Houston or California video). In whole batches counted from frame 0, so that every batch, and with it every row, is
+    the one a pass over the whole video gives. The whole video without a score bar or with FRC_DETECT_WHOLE_VIDEO=1."""
+    p = out_dir(match_id) / "overlay_summary.json"
+    ev = (json.loads(p.read_text()).get("events") or {}) if p.exists() and not _env_flag("FRC_DETECT_WHOLE_VIDEO") else {}
+    a, b = ev.get("match_start"), ev.get("match_end")
+    if a is None or b is None:
+        return 0, n_total
+    return max(0, int(a) - AROUND) // batch * batch, min(n_total, -(-(int(b) + AROUND) // batch) * batch)
+
+
+def table(rows: list[dict]) -> pd.DataFrame:
+    """The detector's rows as detections.csv has them."""
+    df = pd.DataFrame(rows, columns=COLUMNS)
+    for c in ("x0", "y0", "x1", "y1", "bx", "by"):
+        df[c] = df[c].round(1)
+    df["conf"] = df["conf"].round(4)
+    return df
 
 
 LAST_RUN: dict = {}   # frames read and timing of the last run() in this process (read by batch.task_detect)
@@ -374,14 +391,16 @@ LAST_RUN: dict = {}   # frames read and timing of the last run() in this process
 
 def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: float = 0.01,
         batch: int | None = None, stop: int | None = None, out_csv: Path | None = None,
-        det: YoloRobotDetector | None = None, prefetch: bool | None = None) -> Path:
+        det: YoloRobotDetector | None = None, prefetch: bool | None = None, taps=None) -> Path:
     """batch: None = FRC_DETECT_BATCH, else 16 on the CUDA/ROCm fast path and 8 otherwise. det: an existing detector
     to reuse (one long-lived process over many matches, model loaded once); its band is set to this match's
     detect_band(). prefetch: None = FRC_DETECT_PREFETCH, else on with the fast path only. weights: None = weights_for()
-    (the layout's own weights when it has them, else robot_pose.pt); ignored when det is given."""
+    (the layout's own weights when it has them, else robot_pose.pt); ignored when det is given. taps: one_pass.Taps, fed
+    with this pass's frames and rows."""
     t0 = time.time()
     n_total = match_video_info(match_id)["frames"]
     rows = []
+    other = other_camera_frames(match_id)
     n_read = 0
     if method == "yolo":
         if det is None:
@@ -395,15 +414,21 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
         buf_i, buf_f = [], []
 
         def flush():
+            n = len(rows)
             for i, ds in zip(buf_i, det.detect_batch(buf_f)):
-                for d in ds:
+                for d in () if i in other else ds:
                     rows.append(dict(frame=i, **d))
+            if taps is not None:
+                taps.flushed(list(buf_i), list(buf_f), rows[n:])
             buf_i.clear()
             buf_f.clear()
 
-        frames = iter_frames(match_id, stop=stop)
+        first, last = frames_to_read(match_id, n_total, batch) if stop is None else (0, stop)
+        frames = iter_frames_selected(match_id, range(first, last), start=0, stop=last, side_views=taps is not None)
         for i, fr in (_prefetched(frames) if prefetch else frames):
             n_read += 1
+            if taps is not None:
+                taps.add(i, fr)
             buf_i.append(i)
             buf_f.append(fr)
             if len(buf_f) == batch:
@@ -427,10 +452,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
                 rows.append(dict(frame=i, **d))
     else:
         raise ValueError(method)
-    df = pd.DataFrame(rows, columns=COLUMNS)
-    for c in ("x0", "y0", "x1", "y1", "bx", "by"):
-        df[c] = df[c].round(1)
-    df["conf"] = df["conf"].round(4)
+    df = table(rows)
     out = out_csv or out_dir(match_id) / "detections.csv"
     df.to_csv(out, index=False)
     sec = time.time() - t0

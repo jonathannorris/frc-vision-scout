@@ -110,6 +110,39 @@ def test_hung_gpu_stage_fails_and_the_next_match_runs(tmp_path, monkeypatch):
     assert _gone(tmp_path)
 
 
+def fake_autocal(m, pin, peers):
+    res = {}
+    with batch.match_log(m, "test"):
+        time.sleep(1.5)
+        batch.run_stage_fn("calibration", (lambda: _wait_for_ever(m)) if m == HANG else (lambda: {"pin": pin}), res)
+    return {"stages": res}
+
+
+def test_an_automatic_camera_fit_is_watched_too(tmp_path, monkeypatch):
+    """Its task has no pin for the first fit of an event: that stopped the whole batch (experiment 101, rehearsal)."""
+    r = _runner(tmp_path, monkeypatch, [HANG, OTHER])
+    monkeypatch.setattr(batch, "task_autocal", fake_autocal)
+    monkeypatch.setattr(r, "after_cal", lambda m: r.phase.__setitem__(m, "done"))
+    monkeypatch.setattr(batch, "set_calibration_from", lambda *a: None)
+
+    def start(m):
+        r.phase[m] = "autocal"
+        r.autocal_pending[batch.event_of(m)].add(m)
+        r.push(1, "autocal", (m, None, []))
+    monkeypatch.setattr(r, "start", start)
+    assert r.run() == 0
+    assert "over its time limit" in r.st[HANG]["stages"]["calibration"]["error"]
+    assert r.st[OTHER]["stages"]["calibration"]["status"] == "ok"
+    assert _gone(tmp_path)
+
+
+def test_first_stage():
+    f = batch.first_stage
+    assert f("autocal", ("m", None, [])) == "calibration" and f("fitrule", ("2026xxtst", [])) == "fit_rule"
+    assert f("pre", ("m", [], True)) == "precheck" and f("pretrack", ("m",)) == "pretrack" and f("identify_end", ()) == "identify"
+    assert f("trk", ("m", "track_matched")) == "track_matched" and f("post", ("m", ["shots", "fuel"])) == "shots"
+
+
 def test_limits(monkeypatch):
     monkeypatch.delenv("FRC_STAGE_LIMIT", raising=False)
     monkeypatch.delenv("FRC_GPU_SHARED", raising=False)

@@ -213,8 +213,10 @@ def show(idx: dict, n: dict[str, Counter], root: Path) -> None:
           f"{t['both']} of them named by reader and matcher together")
     print(f"{t['flagged']} matches flagged for a check; {t['absent']} absent robots in {t['absent_m']} matches; "
           f"{t['doubt']} that may not have played in {t['doubt_m']}")
-    extras = load(root / "season.json")["season"].get("extras") or {}
-    print(f"passes and dead time for {extras.get('matches', 0)} matches")
+    season = load(root / "season.json")["season"]
+    old = (season.get("extras") or {}).get("matches", 0)   # files written before "passes" and "dead" were added
+    print(f"passes for {(season.get('passes') or {}).get('matches', old)} matches, "
+          f"dead time for {(season.get('dead') or {}).get('matches', old)}")
     files = [p for p in root.rglob("*") if p.suffix in (".json", ".jpg") and p.is_file()]
     print(f"{len(files):,} files, {sum(p.stat().st_size for p in files) / 1e6:,.0f} MB\n")
     print(f"{'event':12}{'on site':>10}{'grades':>8}{'C / P / U %':>14}{'both':>6}{'views':>7}{'flagged':>9}{'absent':>8}")

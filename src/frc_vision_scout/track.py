@@ -1144,7 +1144,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     log["tracklets"] = int(len(tl))
     log["tracklets_seeded"] = int((tl.nseed >= SEED_MIN_N).sum())
     print(f"{len(d)} detections -> {len(tl)} tracklets ({time.time() - t_start:.0f}s)", flush=True)
-    # alliance views in the tracker (track_views.py, FRC_VIEWS_TRACKER=1; off: tracks_m/tl_m/d_m are tracks/tl/d and
+    # alliance views in the tracker (track_views.py, on unless FRC_VIEWS_TRACKER=0; off: tracks_m/tl_m/d_m are tracks/tl/d and
     # nothing below differs from before the setting existed)
     from . import track_views as TV
 
@@ -1172,7 +1172,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
                         exclusive_pairs=len(view_pairs))
         log["views_tracker"] = vlog
         print(f"alliance views in the tracker: {vlog.get('unclaimed', 0)} unclaimed observations -> "
-              f"{vlog.get('view_tracklets', 0)} view tracklets", flush=True)
+              f"{vlog.get('view_tracklets', 0)} view tracklets"
+              + (f" (not used: {w})" if (w := (vlog.get("observations") or {}).get("skipped")) else ""), flush=True)
 
     feats = None
     app_cost = None

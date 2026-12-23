@@ -37,7 +37,7 @@ def match(tmp_path, monkeypatch):
     monkeypatch.setattr("frc_vision_scout.shots.out_dir", lambda mid, *a: tmp_path / mid, raising=False)
     monkeypatch.setattr(ST, "frame_map", lambda mid, *a: ST.IDENTITY)
     monkeypatch.setattr(cfg, "FPS", 30.0)
-    monkeypatch.delenv(FV.ENV, raising=False)
+    monkeypatch.setenv(FV.ENV, "0")      # the old split, unless a test asks for the counts
     r1, r2, b1 = [100 + 6 * i for i in range(40)], [103 + 24 * i for i in range(10)], [100 + 20 * i for i in range(12)]
     red, blue = np.zeros(N, int), np.zeros(N, int)
     np.add.at(red, np.array(r1 + r2) + LAG, 1)
@@ -53,7 +53,9 @@ def match(tmp_path, monkeypatch):
     rows = [(f, "R1", "own_hub") for f in r1[::5]] + [(f, "R2", "own_hub") for f in r2] + \
            [(f, "B1", "own_hub") for f in b1] + [(500, "R3", "pass"), (560, "R3", "pass")]
     pd.DataFrame([dict(launch_frame=f, slot=s, best_slot=s, candidates=s, target=t, team=1, unassigned_reason="",
-                       launcher_status="detected", land_zone="", target_rule="") for f, s, t in rows]
+                       launcher_status="detected", land_zone="", target_rule="", conf=0.9, end_frame=f + 25,
+                       launch_x=xy[s][0], launch_y=xy[s][1], land_x=12.0, land_y=4.0, u0=1.0, v0=2.0, u1=3.0, v1=4.0)
+                  for f, s, t in rows]
                  ).to_csv(od / "launches.csv", index=False)
     pd.DataFrame([dict(frame=f, slot=s, team=1, shooting=False) for f in range(N) for s in fuel.SLOTS]
                  ).to_csv(od / "shooting.csv", index=False)
@@ -77,7 +79,7 @@ def split(m):
 
 
 def test_switch(monkeypatch):
-    for v, want in (("", False), ("0", False), ("off", False), ("1", True), ("on", True)):
+    for v, want in (("", True), ("0", False), ("off", False), ("1", True), ("on", True)):
         monkeypatch.setenv(FV.ENV, v)
         assert FV.enabled() is want
     monkeypatch.setenv(FV.ENV, "maybe")
@@ -119,20 +121,156 @@ def test_no_counter_files_is_the_old_split(match, monkeypatch):
     pd.testing.assert_frame_equal(off, on.drop(columns="launch_source"))
 
 
-def test_no_robot_scores_more_than_its_launches_allow(match, monkeypatch):
+def test_the_bar_decides_when_it_has_more_balls_than_launches(match, monkeypatch):
     m, views = match
     monkeypatch.setenv(FV.ENV, "1")
+    monkeypatch.setattr(FV, "LOW_RATIO", 0)                            # without the rule for far too few launches
     views([(200, "R1", "own_hub", 0), (260, "R1", "own_hub", 1)])      # 3 balls launched, 50 counted
     inp, est, rf, af = split(m)
-    high = inp.extra["caps"]["R1"]
-    r = rf.loc[("R1", "total")]
-    assert r.fuel_est <= r.fuel_high <= high < 15
-    assert af.loc[("red", "total")].unattributed == 50 - r.fuel_est and af.check_sum_ok.all()
+    more = fuel.limits(inp, est)
+    n = {(r["slot"], r["period"]): r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=more,
+                                                              fuel={k: r.fuel_low for k, r in rf.iterrows()})}
+    r, a = rf.loc[("R1", "total")], n["R1", "total"]
+    assert r.fuel_est > 15 and a["shots"] == r.fuel_est and a["shots_added"] == r.fuel_est - 3      # launches were missed
+    assert r.fuel_est <= r.fuel_high <= a["shots_high"] and a["shots_low"] <= a["shots"] < a["shots_high"]
+    assert af.loc[("red", "total")].unattributed == 50 - r.fuel_est and af.check_sum_ok.all()       # no launch near: nobody's
     tl, atl = fuel.timelines(inp, {"est": est})
     q = tl[tl.slot == "R1"]
-    assert (q.fuel_low <= q.fuel_est).all() and (q.fuel_est <= q.fuel_high).all() and q.fuel_high.max() <= high
+    assert (q.fuel_low <= q.fuel_est).all() and (q.fuel_est <= q.fuel_high).all() and q.fuel_high.max() <= more["R1"]["total"][1]
     a = atl[atl.alliance == "red"]
     assert (a.robots_est + a.human_player + a.unattributed == a.counter).all()
+
+
+def _both(m, monkeypatch):
+    """fuel and launches per robot and period, as the fuel stage writes them"""
+    inp, est, rf, af = split(m)
+    rows = FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est),
+                             fuel={k: r.fuel_low for k, r in rf.iterrows()})
+    return rf, {(r["slot"], r["period"]): r for r in rows}, inp, af
+
+
+def test_fuel_and_launches_mean_the_same_period_and_add_up(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views()
+    rf, n, inp, af = _both(m, monkeypatch)
+    names = [p[0] for p in inp.periods if p[0] != "post"]
+    for s in fuel.SLOTS:
+        for p in names + ["total"]:
+            f, a = rf.loc[(s, p)], n[s, p]
+            assert f.fuel_est <= a["shots"] and f.fuel_high <= a["shots_high"] and a["shots_low"] <= a["shots"] <= a["shots_high"]
+        assert sum(rf.loc[(s, p)].fuel_est for p in names) == rf.loc[(s, "total")].fuel_est
+        assert sum(n[s, p]["shots"] for p in names) == n[s, "total"]["shots"]
+        assert sum(n[s, p]["shots"] for p in names if p != "auto") == n[s, "teleop"]["shots"]
+    # R1 fires from frame 100 to 334, the bar counts 78 frames later: balls of auto stay in auto (up to frame 299)
+    assert abs(rf.loc[("R1", "auto")].fuel_est - 34) <= 1 and abs(rf.loc[("R1", "shift1")].fuel_est - 6) <= 1
+
+
+def test_teleop_fuel_never_promises_more_than_the_teleop_attempts(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views()
+    inp, est, _, _ = split(m)
+    rf, _, _ = fuel.robot_tables(inp, {"est": est}, est.med_lag, fuel.range_bounds(inp, est))
+    caps = fuel._limits_split(inp, est)
+    at = {s: fuel.teleop_range(inp, rf, s, caps) for s in fuel.SLOTS}
+    low = {(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()} | {(s, "teleop"): v[1] for s, v in at.items()}
+    n = {r["slot"]: r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est), fuel=low)
+         if r["period"] == "teleop"}
+    for s, (e, lo, hi) in at.items():
+        if s in caps:
+            assert lo <= e <= hi <= n[s]["shots_high"] and lo <= n[s]["shots_low"] <= n[s]["shots"]
+            assert n[s]["shots_high"] == FV.teleop_high(inp.extra["views"], s, inp.periods, {k: v[0] for k, v in caps[s].items()})
+    # a range far too wide is cut at the high of the attempts
+    wide = rf.assign(_range_teleop=[(0, 9999)] * len(rf))
+    s = next(iter(caps))
+    assert fuel.teleop_range(inp, wide, s, caps)[2] == max(at[s][0], n[s]["shots_high"])
+
+
+def test_an_alliance_with_far_fewer_launches_than_balls_is_split_as_without_a_view(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    r1 = [(100 + 6 * i, "R1", "own_hub", 0) for i in range(40)]
+    b1 = [(100 + 20 * i, "B1", "own_hub", 0) for i in range(12)]
+    views(r1 + b1)                                                     # 40 launches for 50 balls: exactly 0.8, still used
+    _, n, inp, _ = _both(m, monkeypatch)
+    assert inp.extra["views"]["low"] == [] and inp.extra["views"]["alliances"] == ["red", "blue"]
+    assert n["R1", "total"]["attempts_low"] is False
+    views(r1[:39] + b1)                                                # 39: just below
+    rf, n, inp, af = _both(m, monkeypatch)
+    assert inp.extra["views"]["low"] == ["red"] and inp.extra["views"]["alliances"] == ["blue"]
+    views(fitted=("blue",))
+    want = split(m)[2]
+    cols = ["fuel_est", "fuel_low", "fuel_high", "hub_launches_detected", "launch_source"]
+    red = [s for s in rf.index if s[0][0] == "R"]
+    assert rf.loc[red, cols].equals(want.loc[red, cols])               # the same as with no usable view of red
+    assert not (rf.loc[red].confidence == "A").any()
+    views(r1[:39] + b1)
+    inp, est, rf, af = split(m)
+    rows = {(r["slot"], r["period"]): r for r in FV.robot_launches(
+        inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est), fuel={k: r.fuel_low for k, r in rf.iterrows()},
+        bar={k: r.counter_balls for k, r in af.iterrows()})}
+    for p in ("auto", "shift1", "teleop", "total"):
+        r = rows["R1", p]
+        assert r["attempts_low"] is True and r["source"] == "alliance_view" and r["shots"] is not None
+        assert r["shots_low"] <= r["shots"] <= r["shots_high"]
+    assert all(rows[s, "total"]["shots_high"] >= 50 for s in ("R1", "R2", "R3"))
+    assert rows["B1", "total"]["attempts_low"] is False
+    views(r1[:39] + b1, fitted=("blue",))
+    assert {r["attempts_low"] for r in _both(m, monkeypatch)[1].values() if r["alliance"] == "red"} == {None}
+
+
+def test_a_match_without_shifts_has_all_of_teleop_in_one_period(match, monkeypatch):
+    m, views = match
+    od = cfg.out_dir(m)
+    doc = json.loads((od / "overlay_summary.json").read_text())
+    (od / "overlay_summary.json").write_text(json.dumps(doc | dict(shift_changes=[])))
+    monkeypatch.setenv(FV.ENV, "1")
+    views()
+    rf, n, inp, _ = _both(m, monkeypatch)
+    assert [p[0] for p in inp.periods] == ["auto", "teleop", "post"]
+    assert rf.loc[("R1", "auto")].fuel_est + rf.loc[("R1", "teleop")].fuel_est == rf.loc[("R1", "total")].fuel_est
+    assert n["R1", "auto"]["shots"] + n["R1", "teleop"]["shots"] == n["R1", "total"]["shots"] == 40
+    monkeypatch.setenv(FV.ENV, "0")
+    assert [p[0] for p in fuel.load_inputs(m).periods] == ["auto", "post"]          # off: as before
+
+
+def test_launches_seen_badly_weigh_more_and_have_a_higher_high(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views()
+    well = fuel.load_inputs(m)
+    cam = lambda x, y: dict(ok=True, camera_xyz_m=[x, y, 0.8])                       # noqa: E731
+    (cfg.out_dir(m) / "view_cameras.json").write_text(json.dumps(dict(cameras=dict(red=cam(13.9, 5.0), blue=cam(1.0, 0.0)))))
+    near = fuel.load_inputs(m)                                                     # R1 stands 1.0 m from the red camera
+    e = near.extra["views"]["events"]
+    assert (e[e.slot == "R1"].seen < 0.8).all() and (e[e.slot == "B1"].seen > 0.9).all()
+    L = near.launches.set_index("slot")
+    assert L.loc["R1"].weight.min() > 1.1 and L.loc["B1"].weight.max() == 1 and (L.loc["R1"].balls == 1).all()
+    a, b = (i.extra["caps"]["R1"]["total"] for i in (well, near))
+    assert a[0] == b[0] == 40 and b[1] == a[1] + 20
+
+
+def test_the_exports_launches_and_shooting_come_from_the_counter(match, monkeypatch):
+    m, views = match
+    od = cfg.out_dir(m)
+    monkeypatch.setenv(FV.ENV, "1")
+    views(fitted=("red",))
+    L = pd.read_csv(od / "launches.csv")
+    new, sh = FV.launch_tables(m, FV.read(m, None, 0, N))
+    assert list(new.columns) == list(L.columns)
+    hub = new[new.target == "own_hub"].groupby("slot").size()
+    assert hub["R1"] == 40 and hub["R2"] == 10 and hub["B1"] == 12                  # blue: the field camera's, as before
+    assert (new[new.slot == "R3"].target == "pass").sum() == 2                      # its passes stay, the counter's do not come in
+    r = new[(new.slot == "R1") & (new.target == "own_hub")].iloc[0]
+    assert (r.launch_x, r.launch_y, r.end_frame - r.launch_frame, r.best_slot) == (13.9, 4.0, 30, "R1") and r.land_x > 11
+    on = sh[(sh.slot == "R1") & sh.shooting].frame
+    assert on.min() < 100 and on.max() > 334 and len(on) >= 235                     # one stretch, frames 100 to 334
+    T = D.Table("launches.csv", list(L.columns), [[str(x) for x in r] for r in L.itertuples(index=False)])
+    old = {"launches.csv": T, "shooting.csv": T, "fuel_report.json": {}}
+    assert D.launch_tables_of(m, old) is old                                        # split without the switch: untouched
+    src = D.launch_tables_of(m, old | {"fuel_report.json": dict(robot_launches=[dict(source="alliance_view"), dict(source="none")])})
+    assert src["launches.csv"].col("slot").count("R1") == 40 and set(src["shooting.csv"].col("shooting")) == {"True", "False"}
 
 
 def test_launches_per_robot_by_period_with_ranges(match, monkeypatch):
@@ -146,7 +284,7 @@ def test_launches_per_robot_by_period_with_ranges(match, monkeypatch):
     r = d.loc["R1"]
     assert r.shots["auto"] + r.shots["teleop"] == r.shots["total"] == 40
     assert (d.shots_low <= d.shots).all() and (d.shots <= d.shots_high).all()
-    assert d[["passes", "passes_low", "passes_high"]].isna().all().all()     # never published from this counter
+    assert d[["passes", "passes_low", "passes_high", "passes_open"]].isna().all().all()     # filled by the export (with_passes)
     assert d.loc[("B2", "total")].shots == 0
 
 
@@ -243,3 +381,64 @@ def test_many_more_launches_than_fuel_take_the_low_down_to_the_bar_only_in_the_h
     assert fine == plain and rows(scored=dict(red=(99, 5))) == plain            # believable, or too little fuel to say
     assert low["R1"]["shots"] == 200 and low["R1"]["shots_high"] == plain["R1"]["shots_high"]
     assert 100 <= low["R1"]["shots_low"] + low["R2"]["shots_low"] <= 110 < plain["R1"]["shots_low"]
+
+
+def test_passes_reach_the_export_only_with_the_switch_and_from_the_pass_counter(match, monkeypatch):
+    from frc_vision_scout import view_passes as PS
+
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views(fitted=("red",))                                                     # R3 passes in frames 501 and 620
+    inp, _, _, _ = split(m)
+    tables = dict(robot_launches=FV.robot_launches(inp.extra["views"], inp.periods, inp.teams))
+    rep = dict(window=[inp.f0, inp.f1], periods=[list(p) for p in inp.periods])
+    od = cfg.out_dir(m)
+    robots = pd.read_csv(od / VL.ROBOTS_FILE)
+    robots.assign(passes=0, passes_open=[0.5] * 6).to_csv(od / VL.ROBOTS_FILE, index=False)
+    done, plain = dict(passes=dict(method=PS.METHOD)), dict(source="alliance_view")
+    for switch, report in (("0", done), ("1", plain)):
+        monkeypatch.setenv(PS.ENV, switch)
+        (od / VL.REPORT_FILE).write_text(json.dumps(report))
+        assert FV.with_passes(tables, m, ST.IDENTITY, rep) == tables
+    (od / VL.REPORT_FILE).write_text(json.dumps(done))
+    assert FV.with_passes(tables, m, ST.IDENTITY, None) == tables              # a fuel report from before this
+    new = FV.with_passes(tables, m, ST.IDENTITY, rep)["robot_launches"]
+    got = {(r["slot"], r["period"]): r for r in new}
+    r = got["R3", "total"]
+    assert (r["passes"], r["passes_low"], r["passes_high"], r["passes_open"]) == (2, *PS.span(2, 0.5), 0.5)
+    assert got["R3", "auto"]["passes"] == 0 and got["R3", "teleop"]["passes"] == 2 and got["R1", "total"]["passes"] == 0
+    assert all(got["B1", "total"][k] is None for k in ("shots", "passes", "passes_low", "passes_high", "passes_open"))    # no view
+    keep = lambda rows: [{k: v for k, v in r.items() if not k.startswith("passes")} for r in rows]      # noqa: E731
+    assert keep(new) == keep(tables["robot_launches"])
+    ev = pd.read_csv(od / VL.EVENTS_FILE)                                       # nobody passed: no share to give
+    ev[ev.target != "pass"].to_csv(od / VL.EVENTS_FILE, index=False)
+    robots.assign(passes=0, passes_open=[None] * 6).to_csv(od / VL.ROBOTS_FILE, index=False)
+    assert all(r["passes_open"] is None for r in FV.with_passes(tables, m, ST.IDENTITY, rep)["robot_launches"])
+
+
+def test_the_command_counts_only_when_the_counts_are_missing_or_older_than_the_tracks(match, monkeypatch):
+    import os
+
+    from frc_vision_scout import cli
+    from frc_vision_scout import view_launches as VL
+
+    m, views = match
+    views()
+    od, done = FV.out_dir(m), []
+    monkeypatch.setattr(cli, "check_inputs", lambda *a, **k: None)
+    monkeypatch.setattr(FV, "count_launches", lambda mid: done.append("count"))
+    monkeypatch.setattr(fuel, "run", lambda mid: done.append("fuel"))
+    (od / VL.REPORT_FILE).write_text("{}")
+    t = (od / "tracks.csv").stat().st_mtime
+    go = lambda: (done.clear(), cli.run_stage("fuel", m, force=True), list(done))[2]      # noqa: E731
+    for v in ("", "1"):
+        monkeypatch.setenv(FV.ENV, v)
+        for dt, want in ((10, ["fuel"]), (-10, ["count", "fuel"])):
+            for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE):
+                os.utime(od / f, (t + dt, t + dt))
+            assert go() == want
+    monkeypatch.setenv(FV.ENV, "0")
+    assert go() == ["fuel"]
+    monkeypatch.setenv(FV.ENV, "")
+    (od / VL.EVENTS_FILE).unlink()
+    assert go() == ["count", "fuel"]

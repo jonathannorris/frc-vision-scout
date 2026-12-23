@@ -38,7 +38,7 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 | **A default** | pipeline.md, with the setting that brings the old behaviour back; the switch table in `process-match`; identity.md if it is about names; a `RUNS` entry |
 | **A model** | pipeline.md ("Detector", or identity.md for the reader and matcher); page: `MODELS`, the pipeline diagram ("YOLO pose, v4") and the stage cards; the table in architecture.md; README, "How it works". Say what the site's matches were made with: they stay old until they are run again |
 | **A screen layout** | pipeline.md, "The broadcast frame"; the layout table in architecture.md; `add-event`; the page's score-bar card |
-| **An event published or run again** | the five steps below |
+| **An event published or run again** | the steps below |
 | **The site's look** | the note under the README's pictures (or new pictures); dashboard/README.md |
 | **The site address** | hosting/README.md, README, architecture.md, dashboard/README.md, `publish-site`. Find the rest with `git grep -n frcscout.app`. The public architecture page names no address |
 | **Something the owner marked or judged** | "Who checked what" in identity.md, the README's last paragraph of limits, `report-results` |
@@ -50,7 +50,9 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 3. Add a `RUNS` entry in `architecture/index.html` and set `META.updated`.
 4. The homepage: `python3 dashboard/landing_bake.py`, commit, and have the site code deployed (after a new run of
    `2026onnob_sf7m1` run `dashboard/landing_clip.py` first).
-5. Look for limits the new run has lifted: `git grep -n <event name> -- README.md docs dashboard/README.md`, leaving `RUNS` alone.
+5. After the first event of the re-match: move the parts it was made with out of the README's "Merged, not on the site yet", change
+   the page's "Old numbers on the site" entry, and give the new parts a column in `site_versions.json` if events differ in them.
+6. Look for limits the new run has lifted: `git grep -n <event name> -- README.md docs dashboard/README.md`, leaving `RUNS` alone.
    Known ones: the missing shift readings at Cabarrus (page `GAPS`, architecture.md "Fuel"), 447 low-camera matches in
    Houston, passes and dead time for 727 matches.
 
@@ -68,6 +70,9 @@ file paths or personal names, and an agent's check is never called a person's.
 
 ## Before you commit
 
+- Words: scoring attempts, passes, fuel scored; never shots, shooting or launches, and fuel, not balls ("a piece of fuel", "8 fuel
+  off per robot"), where readers see it (README, `architecture.md`,
+  the architecture page with its older entries, the site). `node --test tests/dashboard/wording.test.mjs` checks it.
 - Every number comes from its source or the script, never from memory.
 - `git grep -n` the old number or name: apart from the counts, a fact can still stand in several places.
 - Links resolve; the architecture page's script parses; look at it at 375 px and at desktop width, light and dark.

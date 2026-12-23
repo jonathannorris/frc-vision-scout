@@ -17,9 +17,11 @@ kept, half size, packed bits, one row per frame.
 """
 from __future__ import annotations
 
+import math
 import zlib
 from collections import deque
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 
 import cv2
 import numpy as np
@@ -62,53 +64,116 @@ def field_area() -> Area:
     return Area(rows=(0, h), left=(0,), blank=tuple(ABOVE_MASKS["small_top"]), mask=(h // 2, 960))
 
 
-def split(piece: np.ndarray) -> list[tuple]:
-    """Balls of one connected piece (0/1 picture): (u, v, radius, core length, cos, sin) in the piece's own pixels."""
-    out: list[tuple] = []
-    m = cv2.copyMakeBorder(piece, 1, 1, 1, 1, cv2.BORDER_CONSTANT)
+@lru_cache(maxsize=None)
+def _ellipse(rad: int) -> tuple[np.ndarray, np.ndarray]:
+    """(the round kernel of this radius, its opposite)"""
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * rad + 1, 2 * rad + 1))
+    return k, 1 - k
+
+
+def _clear_round(m: np.ndarray, x: int, y: int, rad: int) -> None:
+    """Delete from m what the round kernel covers when it stands on pixel (x, y)."""
+    x0, y0 = max(x - rad, 0), max(y - rad, 0)
+    part = m[y0:y + rad + 1, x0:x + rad + 1]
+    c, r = x0 - x + rad, y0 - y + rad
+    part &= _ellipse(rad)[1][r:r + part.shape[0], c:c + part.shape[1]]
+
+
+def _cores(m: np.ndarray, out: list, covs: list) -> int:
+    """The balls of one connected piece m (0/1 with an empty border of one pixel) go to out as (u, v, radius) and to covs as
+    the spread of their core; how many there are."""
+    found = 0
     for depth in range(3):
         dist = cv2.distanceTransform(m, cv2.DIST_L2, 5)
-        top = float(dist.max())
+        top = cv2.minMaxLoc(dist)[1]
         if top < 1.9:
             break
-        n, lab = cv2.connectedComponents((dist > max(0.7 * top, 1.2)).astype(np.uint8), connectivity=8)
-        used = np.zeros_like(m)
-        for k in range(1, n):
-            core = lab == k
-            r = float(dist[core].max())
-            if r < 0.78 * top:
-                continue
-            ys, xs = np.nonzero(core)
-            c = np.cov(np.c_[xs, ys].T) if len(xs) > 2 else np.eye(2) * 0.1
-            w, vec = np.linalg.eigh(np.atleast_2d(c))
-            out.append((xs.mean() - 1, ys.mean() - 1, r, float(np.sqrt(12 * max(w[1], 0))), vec[0, 1], vec[1, 1]))
-            used |= core.astype(np.uint8)
+        n, lab = cv2.connectedComponents((dist > max(0.7 * top, 1.2)).view(np.uint8), connectivity=8)
+        ys, xs = lab.nonzero()
+        cores = []                                             # pixels of each core that counts, in row order
+        if n == 2:
+            cores.append((ys, xs, top))
+        else:
+            of, d = lab[ys, xs], dist[ys, xs]
+            for k in range(1, n):
+                q = of == k
+                r = float(d[q].max())
+                if r >= 0.78 * top:
+                    cores.append((ys[q], xs[q], r))
+        for y, x, r in cores:
+            c = len(x)
+            mx, my = float(x.sum()) / c, float(y.sum()) / c
+            if c > 2:                                          # numpy.cov, without its checks
+                z = np.empty((c, 2))
+                z[:, 0], z[:, 1] = x, y
+                z -= (mx, my)
+                covs.append(np.dot(z.T, z) * (1.0 / (c - 1)))
+            else:
+                covs.append(_POINT)
+            out.append((mx - 1, my - 1, r))
+        found += len(cores)
         if depth == 2:
             break
         rad = int(round(1.45 * top)) + 1
-        used = cv2.dilate(used, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * rad + 1, 2 * rad + 1)))
+        rest = m.copy()                                        # at least what is left; mostly nothing, and then it is done
+        for y, x, _ in cores:
+            for k in {0, len(x) // 2, len(x) - 1}:
+                _clear_round(rest, int(x[k]), int(y[k]), rad)
+        if cv2.countNonZero(rest) < 14:
+            break
+        used = np.zeros_like(m)
+        for y, x, _ in cores:
+            used[y, x] = 1
+        used = cv2.dilate(used, _ellipse(rad)[0])
         m = cv2.morphologyEx(cv2.bitwise_and(m, 1 - used), cv2.MORPH_OPEN, _K3)
         if cv2.countNonZero(m) < 14:
             break
-    return out
+    return found
 
 
-def _frame_balls(f: int, fg: np.ndarray, area_: Area = SPLIT) -> tuple[np.ndarray, list]:
+_POINT = np.eye(2) * 0.1
+
+
+def _shape(covs: list) -> np.ndarray:
+    """(core length, cos, sin) of each core"""
+    w, vec = np.linalg.eigh(np.array(covs).reshape(-1, 2, 2))
+    return np.c_[np.sqrt(12 * np.maximum(w[:, 1], 0)), vec[:, 0, 1], vec[:, 1, 1]]
+
+
+def split(piece: np.ndarray) -> list[tuple]:
+    """Balls of one connected piece (0/1 picture): (u, v, radius, core length, cos, sin) in the piece's own pixels."""
+    out, covs = [], []
+    _cores(cv2.copyMakeBorder(piece, 1, 1, 1, 1, cv2.BORDER_CONSTANT), out, covs)
+    return [(*o, *map(float, s)) for o, s in zip(out, _shape(covs))]
+
+
+def _frame_balls(f: int, fg: np.ndarray, area_: Area = SPLIT) -> tuple[np.ndarray, np.ndarray]:
     """(packed half-size mask, balls) of one frame's moving yellow."""
-    out: list = []
     fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, _K3)
     mh, mw = area_.mask
     half = cv2.resize(fg[:2 * mh] * 255, (mw, mh), interpolation=cv2.INTER_AREA)
-    n, lab, st, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
-    for k in range(1, n):
-        x, y, w, h, area = st[k]
-        if area < PIECE_MIN or w > area_.biggest or h > area_.biggest:
+    mask = np.packbits(half >= 120)
+    # 16 bit is three times as fast; after the opening a piece starts with 3 pixels side by side, so this many cannot overflow
+    kind = cv2.CV_16U if cv2.countNonZero(fg) < 3 * 65000 else cv2.CV_32S
+    _, lab, st, _ = cv2.connectedComponentsWithStats(fg, connectivity=8, ltype=kind)
+    out, covs, pieces = [], [], []
+    for k, (x, y, w, h, area) in enumerate(st.tolist()):
+        if k == 0 or area < PIECE_MIN or w > area_.biggest or h > area_.biggest:
             continue
-        right = int(len(area_.left) > 1 and x + w / 2 >= area_.middle)
-        balls = split((lab[y:y + h, x:x + w] == k).astype(np.uint8))
-        for u, v, r, length, c, s in balls:
-            out.append((f, right, u + x - area_.left[right], v + y, r, length, c, s, area, w, h, len(balls)))
-    return np.packbits(half >= 120), out
+        m = np.zeros((h + 2, w + 2), np.uint8)
+        np.equal(lab[y:y + h, x:x + w], k, out=m[1:-1, 1:-1].view(bool))
+        n = _cores(m, out, covs)
+        if n:
+            right = int(len(area_.left) > 1 and x + w / 2 >= area_.middle)
+            pieces += [(right, x, area_.left[right], y, area, w, h, n)] * n
+    if not out:
+        return mask, np.zeros((0, len(COLUMNS)), np.float32)
+    o, q = np.array(out), np.array(pieces, float)
+    return mask, np.c_[np.full(len(o), float(f)), q[:, 0], o[:, 0] + q[:, 1] - q[:, 2], o[:, 1] + q[:, 3], o[:, 2], _shape(covs), q[:, 4:]].astype(np.float32)
+
+
+def _joined(rows: list) -> np.ndarray:
+    return np.concatenate(rows) if rows else np.zeros((0, len(COLUMNS)), np.float32)
 
 
 class Finder:
@@ -132,17 +197,17 @@ class Finder:
     def _emit(self, f, m, moving, small):
         n = len(self.samples)
         if n >= LONG_MIN:
-            other = (cv2.absdiff(small.astype(np.float32), self.total / n).max(2) > DIFFERS).astype(np.uint8)
-            other = cv2.resize(other, (1920, self.h), interpolation=cv2.INTER_NEAREST)
-            fg = cv2.bitwise_and(m, moving | other)
-            fg = cv2.bitwise_and(fg, (self.n_long < LONG_SHARE * n).astype(np.uint8) | other)
+            alike = cv2.inRange(cv2.absdiff(small.astype(np.float32), self.total / n), (-1, -1, -1), (DIFFERS,) * 3)
+            other = cv2.resize((alike == 0).view(np.uint8), (1920, self.h), interpolation=cv2.INTER_NEAREST)
+            seldom = (self.n_long < math.ceil(LONG_SHARE * n)).view(np.uint8)
+            fg = cv2.bitwise_and(m, cv2.bitwise_and(moving, seldom) | other)
         else:
             fg = cv2.bitwise_and(m, moving)
         if self.later:
             self.masks[f] = zlib.compress(np.packbits(cv2.morphologyEx(fg, cv2.MORPH_OPEN, _K3)).tobytes(), 6)
             return
         self.masks[f], balls = _frame_balls(f, fg, self.area)
-        self.rows.extend(balls)
+        self.rows.append(balls)
 
     def _flush(self, everything: bool):
         while self.todo and (everything or self.todo[0][0] <= self.newest - LONG):
@@ -165,7 +230,9 @@ class Finder:
         m = cv2.inRange(cv2.cvtColor(band, cv2.COLOR_BGR2HSV), LOW, HIGH) & 1
         for x0, y0, x1, y1 in self.area.blank:
             m[y0:y1, x0:x1] = 0
-        small = cv2.resize(band, (480, self.h // 5), interpolation=cv2.INTER_AREA)
+        small = None                             # only needed of the frames wanted and of the samples
+        if i % LONG_STEP == 0 or self.first <= i <= self.last:
+            small = cv2.resize(band, (480, self.h // 5), interpolation=cv2.INTER_AREA)
         bits = np.packbits(m)
         self.ring.append((i, bits, small))
         self.n_short += m
@@ -194,8 +261,7 @@ class Finder:
         if self.later:
             return [self.masks.get(f, b"") for f in range(self.first, self.last + 1)]
         empty = np.zeros(self.area.mask[0] * self.area.mask[1] // 8, np.uint8)
-        d = np.array(self.rows, np.float32).reshape(-1, len(COLUMNS))
-        return d, np.stack([self.masks.get(f, empty) for f in range(self.first, self.last + 1)])
+        return _joined(self.rows), np.stack([self.masks.get(f, empty) for f in range(self.first, self.last + 1)])
 
 
 def find(frames, first: int, last: int, area: Area = SPLIT) -> tuple[np.ndarray, np.ndarray]:
@@ -224,8 +290,9 @@ def woven(match_id: str, first: int, last: int, area: Area) -> bool:
     """Are the match's frames interlaced (a whole division of the 2026 Championship is)? A fast ball is then two striped
     ghosts. Decided on COMB_FRAMES frames over the match."""
     from .config import video_frame_step, video_path
+    from .video import open_video
 
-    cap, k, got = cv2.VideoCapture(str(video_path(match_id))), video_frame_step(match_id), []
+    cap, k, got = open_video(video_path(match_id)), video_frame_step(match_id), []
     rows = slice(area.rows[0] + 176, area.rows[1])                # below the score bar
     for f in np.linspace(first, last - 2, COMB_FRAMES).astype(int):
         cap.set(cv2.CAP_PROP_POS_FRAMES, int(f) * k)
@@ -285,14 +352,18 @@ def _open_kept(match_id: str, first: int, last: int, area: Area) -> tuple[dict, 
     return meta, p
 
 
-def _load_kept(match_id: str, first: int, last: int, area: Area = SPLIT) -> tuple[np.ndarray, np.ndarray] | None:
+def _load_kept(match_id: str, first: int, last: int, area: Area = SPLIT, workers: int = 1) -> tuple[np.ndarray, np.ndarray] | None:
     kept = _open_kept(match_id, first, last, area)
     if kept is None:
         return None
     meta, p = kept
     with np.load(p, allow_pickle=False) as z:
         if area == FIELD:
-            return _cut({"meta_first": meta["first"], "yellow": z["yellow"], "ends": z["ends"]}, first, last)
+            from .parallel import fork_map
+
+            y = {"meta_first": meta["first"], "yellow": z["yellow"], "ends": z["ends"]}
+            got = fork_map(lambda ab: _cut(y, *ab), halves(first, last) if workers > 1 else [(first, last)], workers)
+            return np.concatenate([d for d, _ in got]), np.concatenate([m for _, m in got])
         d, m = z["balls"], z["masks"]
     return d[(d[:, 0] >= first) & (d[:, 0] <= last)], m[first - meta["first"]:last - meta["first"] + 1]
 
@@ -310,15 +381,27 @@ def _save_kept(match_id: str, first: int, last: int, area: Area, **arrays) -> No
     tmp.replace(p)
 
 
-def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = SPLIT, raw: bool = False) -> tuple[np.ndarray, np.ndarray]:
+_HELD: dict = {}                  # (match, first, last) -> the field picture's (balls, masks, grey), found with the alliance views
+
+
+def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = SPLIT, raw: bool = False,
+           field_too: bool = False) -> tuple[np.ndarray, np.ndarray]:
     """_search(), all the counter ever needs from the video. With FRC_KEEP_SIGHTINGS=1 the result is kept with the match's work files (docs/vast-rematch.md)
     and used again while settings and video are the same; a match whose video is gone is read from there. In the split layout
-    the field picture's yellow is then kept too, from the same pass over the video: passes are counted from it."""
+    the field picture's yellow is then kept too, from the same pass over the video: passes are counted from it.
+    field_too (area SPLIT, nothing kept): the field picture is searched in the same pass and held for the next call."""
     from .config import video_path
     from .shots_detect import _video_gone, keep_enabled
 
+    if area == FIELD and (match_id, first, last) in _HELD:
+        return _HELD[match_id, first, last][:2]
     keep = keep_enabled()
-    got = _load_kept(match_id, first, last, area) if keep or _video_gone(match_id) else None
+    got = _load_kept(match_id, first, last, area, workers) if keep or _video_gone(match_id) else None
+    if field_too and got is None and not keep and area == SPLIT:
+        (got, other), _, grey = _search(match_id, first, last, workers, [SPLIT, FIELD], grey=True)
+        _HELD.clear()
+        _HELD[match_id, first, last] = (*other, grey)
+        return got
     if got is not None:
         print(f"  balls of the {'alliance views' if area == SPLIT else 'field camera'}: kept ones", flush=True)
     now = [area] if got is None and not (keep and area == FIELD) else []
@@ -332,13 +415,14 @@ def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = 
             if keep:
                 _save_kept(match_id, first, last, area, balls=got[0], masks=got[1])
         elif got is None:
-            got = _load_kept(match_id, first, last, area)
+            got = _load_kept(match_id, first, last, area, workers)
     return got
 
 
-def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw: bool = False, field: bool = False):
+def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw: bool = False, field: bool = False,
+            grey: bool = False):
     """([(detections, masks) of each area], the field picture's yellow of each frame, its banner_grey share) from one pass
-    over a match's video (the last two only with field); with two workers each half of the match in a process of its own.
+    over a match's video (yellow only with field, the share with field or grey); with two workers each half of the match in a process of its own.
     A half reads 5 s into the other one, so it sees the same background; the joined result equals the single search. raw:
     frames as broadcast (rows of the file), not canonical ones; of interlaced ones one instant."""
     from .parallel import fork_map
@@ -352,22 +436,22 @@ def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw
         a, b = ab
         lo, hi = max(0, a - LONG - SHORT - 1), b + LONG + SHORT + 2
         found = [Finder(a, b, x) for x in areas] + ([Finder(a, b, FIELD, later=True)] if field else [])
-        grey, n = np.zeros((GREY_ROWS, 1920), np.uint16), 0
+        dark, n = np.zeros((GREY_ROWS, 1920), np.uint16), 0
         for i, fr in _iter_raw(match_id, 1, lo, hi) if raw else iter_frames(match_id, start=lo, stop=hi):
             if comb:
                 fr = one_instant(fr)
             for s in found:
                 s.add(i, fr)
-            if field and a <= i <= b and i % GREY_STEP == 0:
-                grey, n = grey + banner_grey(fr), n + 1
-        return [s.done() for s in found], grey, n
+            if (field or grey) and a <= i <= b and i % GREY_STEP == 0:
+                dark, n = dark + banner_grey(fr), n + 1
+        return [s.done() for s in found], dark, n
 
     got = fork_map(part, halves(first, last) if workers > 1 else [(first, last)], workers)
     found = [tuple(np.concatenate([h[0][k][q] for h in got]) for q in (0, 1)) for k in range(len(areas))]
-    if not field:
+    if not field and not grey:
         return found, [], None
     n = max(sum(h[2] for h in got), 1)
-    return found, [x for h in got for x in h[0][-1]], (sum(h[1].astype(np.int64) for h in got) * 255 // n).astype(np.uint8)
+    return found, [x for h in got for x in h[0][-1]] if field else [], (sum(h[1].astype(np.int64) for h in got) * 255 // n).astype(np.uint8)
 
 
 def _field_kept(match_id: str, first: int, last: int) -> bool:
@@ -384,8 +468,8 @@ def _cut(z, first: int, last: int) -> tuple[np.ndarray, np.ndarray]:
         if b > a:
             fg = np.unpackbits(np.frombuffer(zlib.decompress(yellow[a:b].tobytes()), np.uint8)).reshape(h, 1920)
             masks[f - first], balls = _frame_balls(f, fg, FIELD)          # (opening an opened picture changes nothing)
-            rows.extend(balls)
-    return np.array(rows, np.float32).reshape(-1, len(COLUMNS)), masks
+            rows.append(balls)
+    return _joined(rows), masks
 
 
 def kept_grey(match_id: str) -> np.ndarray | None:
@@ -393,6 +477,9 @@ def kept_grey(match_id: str) -> np.ndarray | None:
     field sightings: where the banner is, a flight is hidden."""
     from .config import work_dir
 
+    held = [v[2] for k, v in _HELD.items() if k[0] == match_id]
+    if held:
+        return held[0]
     p = work_dir(match_id, "shots") / KEPT_FIELD
     if not p.exists():
         return None

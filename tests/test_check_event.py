@@ -1,0 +1,59 @@
+"""check_event.periods: the balls' bookkeeping of a re-matched match, period by period."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "experiments" / "vast_rematch"))
+import check_event as C  # noqa: E402
+
+
+def _meta(fuel=30, shots=40, low=False, robots=30, unattributed=5, bar=40, source="alliance_view"):
+    al = [{"alliance": a, "period": "total", "counter_balls": bar, "robots_est": robots, "human_player": 5, "unattributed": unattributed} for a in ("red", "blue")]
+    rl = [{"slot": s, "alliance": a, "period": "total", "source": source, "shots": None if source == "none" else shots, "attempts_low": low} for s, a in (("R1", "red"), ("B1", "blue"))]
+    return {"tables": {"alliance_fuel": al, "robot_launches": rl, "robot_fuel": [{"slot": "R1", "team": 610, "period": "total", "fuel_est": fuel}]}}
+
+
+def test_good_match():
+    bad, look = C.periods(_meta(unattributed=4, robots=31))
+    assert not bad and not look
+
+
+def test_balls_that_do_not_add_up():
+    assert "36 balls given out, the bar has 40" in C.periods(_meta(robots=26))[0][0]
+
+
+def test_more_fuel_than_attempts():
+    assert C.periods(_meta(shots=20))[0] == ["610 total: 30 fuel from 20 attempts"]
+    assert not C.periods(_meta(shots=20, low=True))[0]      # too few counted: split the old way, and marked
+
+
+def test_a_robot_that_may_be_absent_has_rows_without_numbers():
+    m = _meta(unattributed=4, robots=31)
+    for t in ("robot_launches", "robot_fuel"):
+        m["tables"][t].append({"slot": "R2", "team": 9, "alliance": "red", "period": "total", "withheld": True})
+    assert C.periods(m) == ([], []) and C.fuel(m) == {"610": 30}
+
+
+def test_what_only_needs_a_look():
+    bad, look = C.periods(_meta(source="none"))
+    assert not bad and len([x for x in look if "source none" in x]) == 2 and any("without a source" in x for x in look)
+
+
+def test_fuel_without_a_source_and_an_odd_delay_are_named():
+    usual = {"shape": 4.0, "scale_frames": 10.0, "mean_s": 2.8}                      # a spread of 0.67 s
+    m = _meta(unattributed=20, bar=200, robots=175)
+    assert C.without_source(m, usual) == (0.1, ["40 of 400 fuel without a source"])
+    m = _meta(unattributed=5, bar=200, robots=190)
+    assert C.without_source(m, usual) == (0.025, []) and C.without_source(m)[1] == []
+    assert "spreads by 0.06 s" in C.without_source(m, {"shape": 3.021, "scale_frames": 1.001, "mean_s": 2.619})[1][0]      # 2026onwin_qm9 before the limit
+    assert "spreads by 5" in C.without_source(m, usual | {"shape": 1.4, "scale_frames": 136})[1][0]
+    assert "fitted again" in C.without_source(m, usual | {"scale_frames": 6.0, "refitted_from_spread_s": 0.058})[1][0]
+    assert C.without_source(m, usual | {"mean_s": 1.2})[1] == ["delay to the score bar 1.2 s"]
+
+
+def test_reads_against_names():
+    t = lambda x, state: {"x": [0, 0], "b0": [x, x], "b1": [100, 100], "b2": [x + 50, x + 50], "b3": [140, 140], "id_state": state}      # noqa: E731
+    fr = {"tracks_f0": 10, "tracks": {"R1": t(0, "CC"), "R2": t(200, "CU")}}
+    meta = {"robots": {"R1": {"team": "610"}, "R2": {"team": "1241"}}}
+    q = lambda f, x, team, margin=15: {"frame": f, "box": [x, 340, x + 50, 380], "team": team, "margin": margin, "source": "automatic"}      # noqa: E731 - 240 px lower
+    assert C.reads_against_names([q(10, 0, 610), q(11, 0, 610), q(10, 200, 610), q(11, 200, 610), q(10, 200, 4, 5)], meta, fr) == (2, 1)
+    assert C.reads_against_names([], meta, fr) == (0, 0)

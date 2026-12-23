@@ -36,10 +36,10 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   assets) answers a request for part of a file with the whole file, which some versions of Safari refuse to play. With reduced
   motion or data saving nothing is downloaded until Play is pressed. `*.mp4` is git-ignored: `clip.mp4` was added with
   `git add -f`.
-- **No shot counts on this page.** In this clip the software credits 610 with 17 of about 40 shots (an agent's count from
+- **No scoring attempts are counted on this page.** In this clip the software credits 610 with 17 of about 40 (an agent's count from
   the video frames), so the table shows the red alliance's fuel from the score bar.
 - **The season in numbers** ends the page: a pile of balls for the fuel scored (the official total; one ball is a round
-  number of fuel), miles driven against a real distance from Toronto, match and shooting time in days
+  number of fuel), miles driven against a real distance from Toronto, match and scoring time in days
   (`seasonPictures` in `js/seasonnumbers.js`). `season.json` is loaded when the reader is about a screen away; the
   pictures move once, the first time they are on screen, and stand still with reduced motion.
 - **The search fields** are our own list under a text field (the ARIA combobox pattern, `combo()` in `js/landing.js`).
@@ -48,7 +48,16 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   (each with a line to its hub) and its passes (each with a line to where it came down). Scores come only from the alliance zone (the owner's
   rule); from further out, fuel sent at least 10 ft toward the own wall is a pass (`launchKind` in `js/data.js`, `kind` in
   `landing_clip.py`). The rest, which cannot be told, is left out.
-- **Words (22 Dec 2026):** the whole site says "scoring" and "shots", not "shooting" and "launches". The export's
+- **The clip in 3D** (`js/homesim.js`): the video and the live 3D replay of the same ten seconds take turns, equally long, and the
+  plan and the table keep step with both. The replay is the match page's own (`js/replay3d/`), as a picture only (`ui: "none"`, the
+  element is `inert`). It looks from where the broadcast camera stood, solved from the match's positions on the field and in the
+  picture (half within 0.4 px; as a plain centred lens within 1.3 px). It loads once the video plays (about 0.5 MB plus three.js)
+  and joins when its balls are worked out. Without WebGL 2, with reduced motion or data saving, or if anything fails, the video
+  repeats alone.
+- **Words (22 Dec 2026, the owner's rule):** what a visitor reads says "scoring", "passing" and "scoring attempts" (balls sent at
+  the hub, in or not) and "fuel" (not "balls"), never "shots", "shooting", "fired" or "launches"; so do the README and the public architecture page
+  (`tests/dashboard/wording.test.mjs` checks them, the pages, the scripts and the 3D replay). Names in code and data keep their
+  old words. The export's
   `shooting` flag also covers passing (about 17% of that time in a sample of 60 matches), so the match and auto pages
   say "scoring" or "passing" for the moment shown (`fuelActionAt` in `js/data.js`), and totals say "scoring and passing".
 - The landing page's wording keeps to the site's rules: fuel per robot is an estimate with a range, alliance totals
@@ -63,7 +72,7 @@ event files already loaded, no extra request), and `?` (help).
 | Route | Page | Loads (besides `index.json`, `field.json` and the TBA event files, which every page has) |
 | --- | --- | --- |
 | `/events` | Events (`js/events.js`): an index made for a full season (about 215 official events), one short line per event in columns, by district or by week: name, a small chart (a bar for every official match: height = winning score on one scale for all events, colour = winner, brighter = playoffs, grey = not tracked), week, matches tracked; above 40 events the groups start folded on a phone. Below it the season's other figures as text (`seasonFigures` in `js/seasonnumbers.js`) | `season.json` |
-| `/event/<event>[/<tab>]` | Event: tabs **Matches** (default), **Scouting**, **Rankings** (the old `teams` and `numbers` addresses open Rankings and Scouting) | `season.json`, `season_matches.json` |
+| `/event/<event>[/<tab>]` | Event: tabs **Scouting** (default; an event with nothing tracked opens Matches), **Matches**, **Rankings** (the old `teams` and `numbers` addresses open Rankings and Scouting) | `season.json`, `season_matches.json` |
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
 | `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/` |
 | `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `season.json`, `season_matches.json`; Autos also the `meta.json` of the matches it shows |
@@ -432,6 +441,13 @@ events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixe
 > Trails / Names / Shooting chips are hidden in Playback by `#view-play #layerToggles { display: none; }` in `style.css`
 > (layers stay on; keys T, N and S still switch them; the Auto tab keeps its own chips). The robot detail box is hidden until a robot is selected (no "Select a robot" hint).
 
+**Scoring attempts** (matches re-tracked since December 2026; `meta.json` `tables.robot_launches`, `season_matches.json` `att`, `att_few`,
+`season.json` `att`, `att_n`): a column or a choice appears only where a robot has the number (`attemptsOf` in `js/data.js`). Not
+counted is a dash, never 0; where far fewer were seen than scored (`attempts_low`, `att_few`) the match page says "at least" and
+the averages leave the match out. The matches behind passes, dead time and attempts come from `pass_n`, `dead_n` and `att_n`
+(`behind` in `js/home.js`); season files from before have only `extras_n`, and both are read. The older "Attempts seen" column is
+shown until a table has counted attempts.
+
 **Passes are undercounted for now** (22 Dec 2026; counted from the video, some robots made over a hundred passes where the
 site says none). Until the matches are counted again, no page highlights, sorts or ranks by passes, and `PASS_NOTE`
 (`js/data.js`) stands where they are shown: match page, event page, team page and the season tables.
@@ -723,11 +739,25 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   file + rename; 641 kB raw / 140 kB gzipped for 1,967 matches): `{generated_at, version, slots, fields, matches{id:
   {bar: [red, blue] score-bar fuel, s: [R1..B3 rows]}}}` where each slot row follows `fields` = `fuel`, `fuel_lo`,
   `fuel_hi`, `auto` (fuel estimates, whole numbers), `pass_own`, `pass_own_land` (whole numbers), `dead_s`, `dist_m`
-  (one decimal), `grade` (A-D or null); null where the match has no such figure. Slots are the site's own (meta.json),
+  (one decimal), `grade` (A-D or null), `def_s` (one decimal), `att`, `att_lo`, `att_hi` (whole numbers) and `att_few` (1 or 0);
+  null where the match has no such figure. New fields go at the end. Slots are the site's own (meta.json),
   so the event and team pages join it to the TBA match rows through `index.json`'s match id and slot, never through a
   TBA team list. `version` is a hash of the content; `write_index()` adds `"season_matches": {"file", "version"}` to
   `index.json` (an added key; `season.json` and its version are unchanged by this file).
-- Passes and dead time (added keys): `src/frc_vision_scout/dashboard_extras.py` writes `data/analysis/robot_match_extras_v1.csv`
+- Scoring attempts (added keys, `dashboard_season.py`): from `tables.robot_launches` (docs/pipeline.md, "Fuel from the alliance
+  views"), which only matches made with that counter have. Per match and slot `att`, `att_lo`, `att_hi`, all null where nothing was
+  counted (older matches; an alliance that could not be seen), and `att_few` = 1 where far fewer attempts were seen than fuel
+  scored. Each team's stats get the means `att`, `att_lo`, `att_hi` over `att_n` matches, null below `min_matches` (3).
+  Matches with `att_few` are in no mean; the stats key `att_few` counts them (only when there are any). `season` / `events[...]` get
+  `attempts {robots, n, few}` (robots counted, their attempts, robots with too few seen), only when something was counted. In these
+  matches `hub` is the same count, not `hub_launches_detected`. Nothing on the site or in the season build reads `tables.shots_summary`
+  for them; for older matches the season build still takes `pass` from it.
+- Passes and dead time in matches with `tables.robot_launches`: never from the extras file below, which belongs to the tracks before.
+  `pass_own` is that table's `passes`, null while passes are not counted; `pass_own_land` is null; `dead_s` is worked out from the
+  match's own `frames.json` by `src/frc_vision_scout/dead_time.py` (the analysis' rule, kept in `data/analysis/dead_time_cache.json`).
+  `extras_n` and `extras` count the file's matches only. The matches behind a mean are `pass_n` and `dead_n` in the stats, and
+  `passes {matches, robots, n}` and `dead {matches, robots, s}` in `season` / `events[...]`, old and new matches together.
+- Passes and dead time in older matches (added keys): `src/frc_vision_scout/dashboard_extras.py` writes `data/analysis/robot_match_extras_v1.csv`
   (one row per robot-match: `pass_own`, `pass_own_land`, `dead_s`) from the finished analyses in
   `data/work/zone_transfers_20261206/` and `data/work/dead_defence_20261206/`
   (`uv run python -m frc_vision_scout.dashboard_extras build`, `check`). The season build joins it on match id + slot
@@ -754,6 +784,8 @@ dashboard/js/eventnames.js            event names, districts and weeks (Events p
 dashboard/js/home.js                  season.json / season_matches.json loading, team ranking table
 dashboard/js/pages.js                 event page, match header, top-bar search
 dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall of icons
+dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams page, team page, both searches
+dashboard/screenshots.mjs             takes the pictures of the main README; screenshots_pack.py makes the files
 dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teampage.js              the team page: Scouting, Autos, Matches

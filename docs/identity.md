@@ -866,5 +866,6 @@ side, and a track that jumps to a robot of the other alliance.
 | Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits); the reader alone where the matcher cannot be used |
 | Name certainty grades | On by default since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits) |
 | Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); events on the site read this way: [README](../README.md#status-and-limits), "Bumper scoring" |
-| Name certainty rules 2 and doubted reads | On by default since experiment 87 (21 Dec 2026). All graded matches on the site have rules 2; the provincials, North Bay and Waterloo were graded again without the doubted-read marks (experiment 90) |
+| Name certainty rules 3 | The default in the code since experiment 100 (22 Dec 2026); not on the site until names are run again |
+| Name certainty rules 2 and doubted reads | Experiment 87 (21 Dec 2026). All graded matches on the site have rules 2; the provincials, North Bay and Waterloo were graded again without the doubted-read marks (experiment 90) |
 | Pieces cut at risky joins, and pictures in the join (`FRC_MATCHER_RISKY_CUT`, `FRC_IDENTITY_PICTURE_COST`) | The default in the code with combined naming since experiment 99 (22 Dec 2026); not on the site until names are run again |

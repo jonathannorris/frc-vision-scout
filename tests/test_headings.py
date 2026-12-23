@@ -8,9 +8,11 @@ import pytest
 from frc_vision_scout import headings as H
 
 
-def test_off_by_default(monkeypatch):
+def test_on_by_default(monkeypatch):
     monkeypatch.delenv(H.ENV, raising=False)
-    assert not H.enabled()
+    assert H.enabled()
+    monkeypatch.setenv(H.ENV, "0")
+    assert not H.enabled() and H.looker_or_none() is None
     assert H.run_extra("no_such_match") is False
     monkeypatch.setenv(H.ENV, "1")
     assert H.enabled()
@@ -19,11 +21,21 @@ def test_off_by_default(monkeypatch):
         H.enabled()
 
 
-def test_missing_weights_are_an_error(monkeypatch, tmp_path):
-    monkeypatch.setenv(H.ENV, "1")
+def test_missing_weights_give_a_message_and_no_angle(monkeypatch, tmp_path, capsys):
+    from frc_vision_scout import config
+
+    monkeypatch.setattr(config, "OUT_DIR", tmp_path)
     monkeypatch.setenv("FRC_HEADINGS_WEIGHTS", str(tmp_path / "none.pt"))
-    with pytest.raises(FileNotFoundError):
-        H.run_extra("any")
+    monkeypatch.setattr(H, "looks_current", lambda m: False)
+    (tmp_path / "any").mkdir()
+    (tmp_path / "any" / H.CSV_FILE).write_text("of an earlier run")
+    for v in ("", "1"):
+        monkeypatch.setenv(H.ENV, v)
+        assert H.run_extra("any") is True and H.looker_or_none() is None
+        assert "none.pt" in capsys.readouterr().out
+    assert not (tmp_path / "any" / H.CSV_FILE).exists()
+    with pytest.raises(FileNotFoundError):      # the module's own command stops
+        H.require_weights()
 
 
 def test_camera_round_trip():
@@ -107,6 +119,18 @@ def test_fronts_file_default_and_untrusted_team(tmp_path, monkeypatch):
     assert H.load_fronts(H.WEIGHTS) == {} and H.load_fronts(H.FIRST_WEIGHTS) == f     # made for the first network
     p.write_text('{"version": "r2", "weights": "%s", "teams": {}}' % H.WEIGHTS)
     assert H.load_fronts(H.WEIGHTS)["version"] == "r2" and H.team_front(H.load_fronts(H.WEIGHTS), "1114") == (0, False)
+
+
+def test_any_team_at_a_tested_event_but_not_an_unsteady_one(tmp_path, monkeypatch):
+    p = tmp_path / "fronts.json"
+    p.write_text('{"weights": "%s", "events": {"2026arc": {"turn": 0, "settled": true}}, '
+                 '"teams": {"7": {"turn": 0, "settled": true}, "9": {"turn": 0, "settled": false}}}' % H.WEIGHTS)
+    monkeypatch.setenv("FRC_HEADINGS_FRONTS", str(p))
+    f = H.load_fronts(H.WEIGHTS)
+    assert H.team_front(f, "123", "2026arc") == (0, True)                  # tested event: any team
+    assert H.team_front(f, "123", "2026onwin") == (0, False)               # elsewhere: only a team that was read
+    assert H.team_front(f, "7", "2026onwin") == (0, True)
+    assert H.team_front(f, "9", "2026arc") == (0, False)                   # listed as not steady: nowhere
 
 
 def test_link_needs_the_same_colour_and_a_clear_nearest():

@@ -14,7 +14,7 @@ the robots. --launches and --table add the other two.
               from the detections either side of the gap; --raw-boxes draws each box exactly as exported (and a
               fixed-size stand-in where there is none). The dot and the trail are never smoothed here.
   launches    (--launches) when a robot is shooting or passing. A robot gets a second frame round its box and a word
-              beside its label: SHOOTING (yellow) for a launch at its own hub, PASSING (green) for a pass, LAUNCHING
+              beside its label: SCORING (yellow) for a launch at its own hub, PASSING (green) for a pass, SENDING FUEL
               (grey) where the export has no target. It is marked from the first to the last frame of each launch the
               export gave to it plus HOLD frames, and wherever the export's own shooting flag is set (inside a
               detected burst), where the word comes from the nearest of its launches in that burst.
@@ -102,9 +102,9 @@ status, the not-seen rule runs over pos_state in place of status, as render.py's
 the site's stateAt do: only "c" is estimated, so a "v" frame breaks a gap, and "not seen N s" counts from the last "d"
 or "v" frame. A "v" robot is drawn as seen: a solid box in its alliance colour round pos_vbox, in the alliance camera
 picture (scaled from meta.alliance_views.vbox_frame to the drawing), its label (name certainty as for any robot) and
-speed above that box, and a violet "alliance cam" chip after the label; no dot on the field picture. Its SHOOTING or
+speed above that box, and a violet "alliance cam" chip after the label; no dot on the field picture. Its SCORING or
 PASSING frame goes round that box; its launches keep their shooter, the launch line stays where the field picture saw
-the ball. Trails leave out "v" points (no segment to or from one). The --table cell's last line reads "N hub launches"
+the ball. Trails leave out "v" points (no segment to or from one). The --table cell's last line reads "N balls at the hub"
 with "alliance cam" on its right. In comparison mode the same for whichever export's geometry is drawn, and "v" frames
 are field positions like any other for the pairing. A key line is added top left; no label is put on that (taller)
 box, and labels may also go to the side of the spots above and below a box (place_label, as in comparison mode). A
@@ -164,7 +164,7 @@ SMOOTH = 7                      # frames each side a box's size and offset are a
 HOLD = 8                        # frames a robot stays marked after one of its launches was last seen
 KIND = dict(own_hub="hub", **{"pass": "pass"})          # anything else: target unknown
 KCOL = dict(hub=(255, 221, 0), **{"pass": (40, 225, 120)}, unknown=(222, 226, 234))
-KWORD = dict(hub="SHOOTING", **{"pass": "PASSING"}, unknown="LAUNCHING")
+KWORD = dict(hub="SCORING", **{"pass": "PASSING"}, unknown="SENDING FUEL")   # the owner's words: never "shooting" on a picture
 STRIP_Y, STRIP_H = 546, 84      # the table, over the top of the two hub views
 NAME_SMOOTH_S = 0.5             # a name state shorter than this between two others is shown as a neighbour's
 UNSEEN_S = 1.0                  # a gap (run of "c") longer than this: the robot is "not seen" and not drawn all through it
@@ -670,7 +670,7 @@ def draw_launch_lines(d, m: Match, frame: int, F: dict, launches: bool) -> None:
 
 
 def label_tail(d, x: float, by: float, kind, view, F: dict) -> None:
-    """The chips after a robot's label: SHOOTING / PASSING / LAUNCHING while it launches, then "alliance cam" while it
+    """The chips after a robot's label: SCORING / PASSING / SENDING FUEL while it launches, then "alliance cam" while it
     is seen only in an alliance camera."""
     if kind:
         chip(d, (x, by), KWORD[kind], F["small"], KCOL[kind] + (245,), ink=(0, 0, 0), pad=(6, 5))
@@ -792,10 +792,10 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
                 d.text((x + 12, STRIP_Y + 66), f"not seen {m.coasting(key, frame) / m.fps:.0f} s", font=F["fine"],
                        fill=(255, 221, 0, 255))
             elif m.in_view(key, frame):           # seen, but only in an alliance camera (the line shortened to fit)
-                d.text((x + 12, STRIP_Y + 66), f"{n_l} hub launches", font=F["fine"], fill=(160, 168, 180, 255))
+                d.text((x + 12, STRIP_Y + 66), f"{n_l} fuel at the hub", font=F["fine"], fill=(160, 168, 180, 255))
                 d.text((x + cw - 12, STRIP_Y + 66), CAM_WORD, font=F["fine"], fill=CAM + (255,), anchor="ra")
             else:
-                d.text((x + 12, STRIP_Y + 66), f"{n_l} hub launches seen", font=F["fine"], fill=(160, 168, 180, 255))
+                d.text((x + 12, STRIP_Y + 66), f"{n_l} fuel at the hub seen", font=F["fine"], fill=(160, 168, 180, 255))
     # ---- what this is, top left
     t = (frame - m.ev.get("match_start", 0)) / m.fps
     d.rectangle(key_box, fill=(12, 14, 18, 190))
@@ -811,7 +811,7 @@ def draw(img: Image.Image, m: Match, frame: int, F: dict, launches: bool = False
                fill=(160, 168, 180, 255))
     if launches:
         x = 14
-        for word, col in (("shooting at hub", KCOL["hub"]), ("passing", KCOL["pass"]), ("target unknown", KCOL["unknown"])):
+        for word, col in (("scoring at hub", KCOL["hub"]), ("passing", KCOL["pass"]), ("target unknown", KCOL["unknown"])):
             d.rectangle((x, oy + 68 + dy, x + 10, oy + 78 + dy), fill=col + (255,))
             d.text((x + 15, oy + 65 + dy), word, font=F["fine"], fill=(215, 220, 228, 255))
             x += 15 + d.textlength(word, font=F["fine"]) + 14

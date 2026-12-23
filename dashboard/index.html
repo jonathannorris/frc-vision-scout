@@ -73,7 +73,7 @@
     <div class="stage" id="stage">
       <div class="frame" id="frame">
         <video id="clip" muted playsinline loop preload="none" poster="img/landing/clip-first.jpg" width="924" height="440"
-          aria-label="Ten seconds of the broadcast of Playoff 7 at the North Bay event, 2026. The software has drawn a box around each robot, with its team number. Robot 610 comes in from midfield full of yellow balls, drives over the red bump, stops near its wall and scores them in the red hub."></video>
+          aria-label="Ten seconds of the broadcast of Playoff 7 at the North Bay event, 2026. The software has drawn a box around each robot, with its team number. Robot 610 comes in from midfield full of fuel, drives over the red bump, stops near its wall and scores it in the red hub."></video>
         <svg class="marks" viewBox="416 100 924 440" preserveAspectRatio="none" aria-hidden="true" focusable="false">
 <!--bake:marks-->
           <rect class="other red" id="boxR1" x="1255" y="160" width="58" height="57"/>
@@ -94,8 +94,11 @@
         <span class="tag me" id="tagR3" aria-hidden="true" style="left:75.78%;top:52.36%">610</span>
 <!--/bake:tags-->
       </div>
+      <div class="sim" id="sim" aria-hidden="true" inert></div>
       <button class="toggle" id="toggle" type="button" aria-label="Play the ten seconds" hidden><span class="ico" aria-hidden="true"></span><span id="toggleText"></span></button>
     </div>
+
+    <p class="what" id="what"><span class="on" data-what="clip"><b>The broadcast.</b> The software boxes each robot and works out its team.</span><span data-what="sim"><b>The same ten seconds, rebuilt in 3D.</b> The robots drive where the video saw them. The fuel is simulated.</span></p>
 
     <div class="log-head">
       <p id="logTitle">Robot <span class="tag me">610</span>, as the software writes it down</p>
@@ -251,13 +254,14 @@
       <h2>How it works</h2>
       <p><b>Three AI models do the looking.</b> One finds the robots. Two work out each one's team: one reads the number
         on its bumper, the other compares how it looks with photos of that team's robot.</p>
-      <p><b>Code does the rest.</b> It follows each robot across the field, works out which robot scored each ball, and reads
+      <p><b>Code does the rest.</b> It follows each robot across the field, works out which robot scored the fuel, and reads
         clock, score and fuel off the score bar.</p>
+      <p><b>A simulation adds the fuel.</b> Each match is rebuilt in 3D from the data. Nobody can track hundreds of pieces of fuel, so how each one flies and rolls is worked out to fit the score.</p>
     </div>
     <dl class="trust">
       <div><dt>Measured</dt><dd>Where each robot is, typically within about a foot. Each alliance's fuel and score.</dd></div>
       <div><dt>Estimated</dt><dd>Fuel per robot, always with a low and a high. Position while a robot is hidden.</dd></div>
-      <div><dt>Not perfect</dt><dd>Some scoring is missed, some team numbers are wrong. 3D replay balls are simulated.</dd></div>
+      <div><dt>Not perfect</dt><dd>Some scoring is missed, some team numbers are wrong.</dd></div>
     </dl>
   </section>
 

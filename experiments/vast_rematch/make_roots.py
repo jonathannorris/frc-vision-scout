@@ -17,6 +17,8 @@ KIT = BASE / "kit"
 VENV = BASE / "venv"
 
 # the PC's queue.json, with this machine's places
+# FRC_VIEWS_TRACKER and FRC_HEADINGS are the code's defaults since 22 Dec 2026, and so is FRC_FUEL_FROM_VIEWS; the first two stay
+# named here for kits with older code
 ENV = {"PATH": f"{VENV}/bin:/usr/local/bin:/usr/bin:/bin", "VIRTUAL_ENV": f"{VENV}", "PYTHONPATH": f"{KIT}/code/src",
        "OMP_NUM_THREADS": 2, "MKL_NUM_THREADS": 2, "OPENBLAS_NUM_THREADS": 2, "YOLO_OFFLINE": 1, "HF_HOME": f"{BASE}/hf",
        "HF_HUB_OFFLINE": 1, "TRANSFORMERS_OFFLINE": 1, "USE_HUB_KERNELS": "NO", "FRC_NAS_DIR": f"{BASE}/videos",

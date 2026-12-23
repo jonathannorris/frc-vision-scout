@@ -427,13 +427,14 @@ def layout_check(m: str, n: int = 10) -> dict:
 
     from . import layout as LAYOUT
     from .overlay import bar_visible
+    from .video import open_video
 
     vp = cfg.video_path(m)
     if not vp.exists():
         raise FileNotFoundError(f"no video for {m}: {vp} (local video folder, or FRC_NAS_DIR / --nas)")
     given = cfg.load_match_info(m).get("broadcast")
     spec = LAYOUT.spec_from(given) if given else LAYOUT.STANDARD
-    cap = cv2.VideoCapture(str(vp))
+    cap = open_video(vp)
     fps, nfr = cap.get(cv2.CAP_PROP_FPS), int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     seams, bars, raw = [], [], []
@@ -613,6 +614,12 @@ def _worker_init(env: dict) -> None:
     os.environ.update({k: str(v) for k, v in env.items() if v is not None})
 
 
+def _gpu_worker_init(env: dict) -> None:
+    _worker_init(env)
+    if str(env.get("FRC_DETECT_DEVICE") or "").startswith("cuda"):
+        gpu_share.prepare()
+
+
 def task_pre(m: str, todo: list[str], measure: bool) -> dict:
     """precheck / overlay / calibration measurement (the video pass of the reuse check) for one match."""
     res: dict = {}
@@ -790,6 +797,18 @@ def task_fit_rule(ek: str, matches: list[str]) -> dict:
 _DET: dict = {}   # weights path -> detect.YoloRobotDetector (the detection process's detectors)
 
 
+_LOOK: list = []
+
+
+def _looker():
+    """The headings' networks for the detection process, loaded once (None with FRC_HEADINGS=0 or without their file)."""
+    from . import headings as H
+
+    if not _LOOK:
+        _LOOK.append(H.looker_or_none())
+    return _LOOK[0]
+
+
 def task_detect(m: str, stop: int | None) -> dict:
     """In the single detection process: the detector is built at the first task and reused for every match."""
     res: dict = {}
@@ -803,12 +822,21 @@ def task_detect(m: str, stop: int | None) -> dict:
                 print("detector:", _DET[w].settings, flush=True)
             det_ = _DET[w]
             band = detect.detect_band(m)
+            from . import one_pass
+
             t = time.time()
-            detect.run(m, det=det_, stop=stop)
+            taps = one_pass.Taps(m, det_, _looker()) if one_pass.enabled() and stop is None else None
+            try:
+                detect.run(m, det=det_, stop=stop, taps=taps)
+                shared = taps.finish() if taps else {}
+            finally:
+                if taps:
+                    taps.drop()
             n = detection_stats(m)
             lr = detect.LAST_RUN if detect.LAST_RUN.get("match") == m else {}
             return {"band": list(band), "band_source": band_source(m), "settings": det_.settings,
                     **({"partial": f"frames < {stop} only (--detect-stop)"} if stop else {}),
+                    **({"one_pass": shared} if shared else {}),
                     "seconds_network_and_decode": round(time.time() - t, 1),
                     "frames_read": lr.get("frames"), "ms_per_frame": lr.get("ms_per_frame"), **n}
         run_stage_fn("detect", lambda: gpu_share.call(det), res)
@@ -927,6 +955,30 @@ def task_identify_end(m: str) -> dict:
     return {"stages": res}
 
 
+def balls_early(m: str, workers: int) -> bool:
+    """Find the shot counter's balls while the card reads the match (task_balls)? Only in a layout the counter counts in, where they are kept
+    (FRC_KEEP_SIGHTINGS), or the fuel stage would not find them, and with a worker to spare. FRC_BALLS_EARLY=0: never."""
+    from . import fuel_views, layout, shots_detect, views
+    from . import view_launches as VL
+
+    if views.match_views(m) is None and layout.match_spec(m) != layout.COMPOSITES["cmp2026"]:
+        return False
+    return (workers > 1 and os.environ.get("FRC_BALLS_EARLY", "").strip().lower() not in ("0", "off", "false", "no")
+            and shots_detect.keep_enabled() and (fuel_views.enabled() or VL.enabled()))
+
+
+def task_balls(m: str) -> dict:
+    """CPU worker, beside the match's own tasks (so without their stage note): view_launches.find_balls, read again by the fuel stage. A failure
+    only means that the fuel stage looks for the balls itself."""
+    from . import view_launches as VL
+
+    t = time.time()
+    with open(match_batch_dir(m) / "balls.log", "w", buffering=1) as fh, contextlib.redirect_stdout(fh), contextlib.redirect_stderr(fh):
+        cfg.use_match(m)
+        VL.find_balls(m)
+    return {"seconds": round(time.time() - t, 1)}
+
+
 def band_source(m: str) -> str:
     from .detect import band_from_env
 
@@ -961,7 +1013,7 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
             from . import fuel_views as FV
 
             cli.check_inputs("fuel", m)
-            if FV.enabled():   # FRC_FUEL_FROM_VIEWS=1: the split rests on the launches the alliance views show
+            if FV.enabled():   # unless FRC_FUEL_FROM_VIEWS=0: the split rests on the launches the alliance views show
                 FV.count_launches(m)
                 F.run(m)
             else:
@@ -972,7 +1024,7 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
         def figures():
             from . import render
 
-            cli.check_inputs("render", m)
+            cli.check_inputs("render", m, video=False)
             render.run(m, video=False)
 
         def export():
@@ -981,7 +1033,7 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
 
             from . import headings as H
 
-            H.run_extra(m)   # FRC_HEADINGS=1: robot headings (nothing when off)
+            H.run_extra(m)   # robot headings (nothing with FRC_HEADINGS=0)
             client = TBA.Client(key_file=None, offline=True)   # cache only: never reads .tba_key, no requests
             ev = D.fetch_tba([m], client)
             r = D.export_match(m, retries=3, wait=5.0, tba_events=ev, yt=D.YouTubeTitles(offline=True))
@@ -1224,6 +1276,15 @@ def summarise_check(c: dict) -> dict:
 
 
 # ============================================================================ the runner
+def first_stage(kind: str, args: tuple) -> str:
+    """The stage a task starts with, as long as it has not said so itself (stage_note)."""
+    if kind == "trk":
+        return args[1]
+    if kind == "post":
+        return (args[1] or ["track"])[0]
+    return {"pre": "precheck", "autocal": "calibration", "fitrule": "fit_rule", "identify_end": "identify", "balls": "fuel"}.get(kind, kind)
+
+
 class Runner(MatcherFirstMixin):
     def __init__(self, matches: list[str], a):
         self.a = a
@@ -1713,11 +1774,9 @@ class Runner(MatcherFirstMixin):
         over = {}
         for f in mine:
             kind, m = running[f]
-            note = {} if kind == "fitrule" else stage_limit.read(stage_note(m))
+            note = {} if kind in ("fitrule", "balls") else stage_limit.read(stage_note(m))
             args = queued[f][2] if f in queued else ()
-            stage = note.get("stage") or {"pre": "precheck", "autocal": "calibration", "fitrule": "fit_rule",
-                                          "identify_end": "identify", "trk": args[1:2] and args[1],
-                                          "post": args[1:2] and args[1][:1] and args[1][0]}.get(kind) or kind
+            stage = note.get("stage") or first_stage(kind, args)
             lim = watch.over(f, stage)
             if lim is not None:
                 over[f] = (stage, lim, note.get("done") or {})
@@ -1786,7 +1845,7 @@ class Runner(MatcherFirstMixin):
         self.split_main, self.split_pre = {}, {}
 
         def new_det():
-            return ProcessPoolExecutor(gpu_procs, mp_context=ctx, initializer=_worker_init, initargs=(det_env,))
+            return ProcessPoolExecutor(gpu_procs, mp_context=ctx, initializer=_gpu_worker_init, initargs=(det_env,))
 
         self.log(f"batch run: {len(self.matches)} matches ({', '.join(self.events)}), workers {self.a.workers}, "
                  f"until {self.stages[self.until]}, NAS {os.environ.get('FRC_NAS_DIR')}, out {OUT_DIR}, detection "
@@ -1819,14 +1878,14 @@ class Runner(MatcherFirstMixin):
                 while self.cpu_q and n_cpu < self.a.workers:
                     prio, _, kind, args = self.cpu_q.pop(0)
                     m = args[0]
-                    if watch and kind != "fitrule":
+                    if watch and kind not in ("fitrule", "balls"):
                         stage_note(m).unlink(missing_ok=True)
                     if kind == "fitrule":
                         self.rule_waiting[m] = list(args[1])
                     fn = {"pre": task_pre, "autocal": task_autocal, "post": task_post, "pretrack": task_pretrack,
-                          "fitrule": task_fit_rule,
+                          "fitrule": task_fit_rule, "balls": task_balls,
                           "trk": task_track_pass}[kind]
-                    marks = (["calibration"] if kind == "autocal" else [] if kind in ("pretrack", "fitrule") else
+                    marks = (["calibration"] if kind == "autocal" else [] if kind in ("pretrack", "fitrule", "balls") else
                              [args[1]] if kind == "trk" else list(args[1]))
                     for s_ in marks:
                         self.st[m]["stages"][s_] = {"status": "running", "at": now()}

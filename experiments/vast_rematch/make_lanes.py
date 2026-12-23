@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 SEED = ("match.json overlay.csv overlay_summary.json calibration.json status.json calibration_batch.json calibration_reuse_check.json landmarks.json "
-        "landmark_picks.json no_show_checks.json bumper_reads.json").split()      # season_queue.SEED_FILES and the small SEED_OPTIONAL
+        "landmark_picks.json no_show_checks.json bumper_reads.json other_camera.json").split()      # season_queue.SEED_FILES and the small SEED_OPTIONAL
 DROP = {"pack", "seed_from", "note", "hold", "ahead", "overlap_group", "keep_folders"}
 
 

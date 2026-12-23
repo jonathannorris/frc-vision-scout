@@ -939,6 +939,14 @@ def attrib_params(match_id: str | None = None) -> dict:
     return {"dchi2_min": float(d) if d else float(_ATTRIB["dchi2_min"]), "stream": st, "low_camera": True}
 
 
+def stream_window(match_id: str) -> tuple[int, int]:
+    """[first, stop) of the frames whose balls detect_launches looks at, known from the score bar before the match is tracked (its tracks run from the
+    match's first frame to its last). one_pass.py finds the balls of these; if the tracks ask for others, detect_blobs reads the video itself."""
+    first, last, log = track_window(json.loads((out_dir(match_id) / "overlay_summary.json").read_text())["events"], video_frames(match_id))
+    stop, n = last + 1 + int(round(FLIGHT_TAIL_S * cfg.FPS)), video_frames(match_id)
+    return log["first_written_frame"], max(last + 1, min(stop, n)) if n else stop
+
+
 def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | None = None,
                     verbose: bool = True) -> tuple[pd.DataFrame, dict]:
     cal = load_calibration(match_id)

@@ -1,7 +1,7 @@
 // The match page's Robots tab: the six robots side by side, then one of them in detail (where it was, its fuel shift by
 // shift), and the full tables in a fold. Everything here is this project's video tracking; passes and defence come from
 // season_matches.json, the rest from the match's meta.json.
-import { SLOTS, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum, fuelMethod, nameShares } from "./data.js";
+import { SLOTS, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum, fuelMethod, nameShares, attemptsOf, PASS_NOTE } from "./data.js";
 import { fitCanvas, fieldTransform } from "./draw.js";
 import { darkField } from "./autoview.js";
 import { ZONES, niceMax } from "./eventcharts.js";
@@ -26,25 +26,33 @@ function fuelByPeriod(meta, s) {
 // one robot's numbers; null where there is none (no figures, or the robot's numbers are left out)
 export function robotNumbers(meta, s, figs) {
   if (isAbsent(meta, s) || isDoubtful(meta, s)) return null;
-  const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, f = (figs && figs.get(meta.id, s)) || {};
+  const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, f = (figs && figs.get(meta.id, s)) || {}, at = attemptsOf(meta, s);
   const n = (v) => (fin(v) ? v : null), ft = +ftNum(sm.distance_m ?? sc.distance_m);
-  return { fuel: n(sc.total_fuel_est), auto: n(sc.auto_fuel_est), range: { fuel: [sc.total_fuel_low, sc.total_fuel_high], auto: [sc.auto_fuel_low, sc.auto_fuel_high] }, pass: n(f.pass_own), def: n(f.def_s), ft: n(ft) };
+  return { fuel: n(sc.total_fuel_est), auto: n(sc.auto_fuel_est), range: { fuel: [sc.total_fuel_low, sc.total_fuel_high], auto: [sc.auto_fuel_low, sc.auto_fuel_high], att: at && !at.few ? [at.lo, at.hi] : null }, att: at && at.n, few: !!(at && at.few), pass: n(f.pass_own), def: n(f.def_s), ft: n(ft) };
 }
-const COLS = [["fuel", "Fuel", ""], ["auto", "In auto", ""], ["pass", "Passes", ""], ["def", "Defence", " s"], ["ft", "Distance", " ft"]];
+// attempts and passes are columns only where a robot of the match has them; a dash in them means not counted
+const ALL = [["fuel", "Fuel", ""], ["auto", "In auto", ""], ["att", "Attempts", ""], ["pass", "Passes", ""], ["def", "Defence", " s"], ["ft", "Distance", " ft"]];
 // a bar with how low and how high the estimate could be as a thin line through its end
 export function barHtml(v, range, full) {
   const x = (q) => ((q / (full || 1)) * 100).toFixed(1), [lo, hi] = range || [];
   return `<span class="eb-bar"><i style="width:${v && full ? Math.max(1.5, +x(v)) : 0}%"></i>${fin(lo) && hi > lo ? `<u style="left:${x(lo)}%;width:${x(hi - lo)}%" title="could be ${lo} to ${hi}"></u>` : ""}</span>`;
 }
 export function compareHtml(meta, figs, sel) {
-  const rows = SLOTS.map((s) => [s, robotNumbers(meta, s, figs)]);
+  const rows = SLOTS.map((s) => [s, robotNumbers(meta, s, figs)]), has = (k) => rows.some(([, n]) => n && n[k] !== null), COLS = ALL.filter(([k]) => (k !== "att" && k !== "pass") || has(k));
   const top = Object.fromEntries(COLS.map(([k]) => [k, Math.max(0, ...rows.map(([, n]) => (n && n[k]) || 0))]));
   // the fuel columns are drawn to the highest any estimate could be, so every range fits
   const full = Object.fromEntries(COLS.map(([k]) => [k, Math.max(top[k], ...rows.map(([, n]) => (n && n.range[k] && n.range[k][1]) || 0))]));
-  return `<div class="rb-cmp"><div class="r ax"><span>Team</span>${COLS.map(([, name]) => `<span>${name}</span>`).join("")}</div>
+  return `<div class="rb-cmp" style="--k:${COLS.length}"><div class="r ax"><span>Team</span>${COLS.map(([, name]) => `<span>${name}</span>`).join("")}</div>
     ${rows.map(([s, n]) => `<button type="button" class="r ${meta.robots[s].alliance}${s === sel ? " on" : ""}" data-slot="${s}" aria-pressed="${s === sel}"><b class="tm">${esc(teamShort(meta, s))}</b>${n
-      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${v !== null && v > 0 && v === top[k] && k !== "pass" ? " top" : ""}"><span class="sr">${name} </span>${v === null ? "–" : `${Math.round(v)}<small>${u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
+      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${v !== null && v > 0 && v === top[k] && k !== "pass" ? " top" : ""}"><span class="sr">${name} </span>${v === null ? `<span title="not counted">–</span>` : `${k === "att" && n.few ? `<span class="sr">at least </span>` : ""}${Math.round(v)}<small>${k === "att" && n.few ? "+" : u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
       : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : "May not have played: numbers left out"}</span>`}</button>`).join("")}</div>`;
+}
+// what the reader of the table has to know, only about the columns that are there
+export function compareNote(meta, figs) {
+  const N = SLOTS.map((s) => robotNumbers(meta, s, figs)).filter(Boolean), att = N.filter((n) => n.att !== null);
+  return ["Pick a robot to see its match below. The highest in a column is yellow. The thin line on a bar shows how far off the estimate could be.",
+    att.length ? `Attempts are fuel sent at the hub, in or not.${att.some((n) => n.few) ? " A + means at least that many: too few were seen to count them all." : ""}${att.length < N.length ? " A dash: not counted." : ""}` : "",
+    N.some((n) => n.pass !== null) ? PASS_NOTE : ""].filter(Boolean).join(" ");
 }
 // the robot shown first: the one with the most fuel
 export function topRobot(meta) {
@@ -86,7 +94,8 @@ export function robotDetail(meta, s, mode) {
     return `${head}<p class="ec-lead">${isAbsent(meta, s) ? "Did not play this match. " : ""}${esc(shortNote(w.note))}</p>`;
   }
   const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {};
-  const say = [fin(sc.total_fuel_est) ? `About <b>${sc.total_fuel_est} fuel</b>${fin(sc.total_fuel_low) ? `, somewhere between ${sc.total_fuel_low} and ${sc.total_fuel_high}` : ""}${sc.share_of_alliance_fuel > 0 ? `: ${pct(sc.share_of_alliance_fuel)} of its alliance's` : ""}.` : "",
+  const at = attemptsOf(meta, s), tries = !at ? "" : at.few ? `At least <b>${at.n}</b> scoring attempts were seen.` : `It took about <b>${at.n} scoring attempts</b>${fin(at.lo) ? `, between ${at.lo} and ${at.hi}` : ""}.`;
+  const say = [fin(sc.total_fuel_est) ? `About <b>${sc.total_fuel_est} fuel</b>${fin(sc.total_fuel_low) ? `, somewhere between ${sc.total_fuel_low} and ${sc.total_fuel_high}` : ""}${sc.share_of_alliance_fuel > 0 ? `: ${pct(sc.share_of_alliance_fuel)} of its alliance's` : ""}.` : "", tries,
     fin(sm.distance_m) ? `Drove <b>${ftNum(sm.distance_m)} ft</b>, ${ftNum(sm.mean_speed_mps, 1)} ft/s on average.` : "", sureText(meta, s)].filter(Boolean);
   return `${head}<p class="ec-lead">${say.join(" ")}</p>
     <div class="ec-grid rb-two">
@@ -195,12 +204,12 @@ export function allianceTable(meta) {
     ${rows.map((r) => `<tr><td>${esc(r.alliance)}</td><td>${esc(PERIOD_NAME[r.period] || r.period)}</td><td class="n">${fmt(r.counter_balls)}</td><td class="n">${fmt(r.robots_est)}</td>
       <td class="n">${fmt(r.human_player)}${spread ? ` <span class="dim">(${fmt(r.human_player_low)}–${fmt(r.human_player_high)})</span>` : ""}</td>
       <td class="n">${fmt(r.unattributed)}${spread ? ` <span class="dim">(${fmt(r.unattributed_low)}–${fmt(r.unattributed_high)})</span>` : ""}</td></tr>`).join("")}
-    </tbody></table><p class="note small">The count comes from the score on the broadcast; who scored it is our estimate. Each ball is placed in the shift it was sent in.</p>${doubtNote(rows)}`;
+    </tbody></table><p class="note small">The count comes from the score on the broadcast; who scored it is our estimate. Fuel is placed in the shift it was sent in.</p>${doubtNote(rows)}`;
 }
 
 // alliance_fuel "robots_in_doubt" (export, possible no-show): balls the estimate credits to a robot that may not have
 // played; they stay in the robots' column (the counter is exact) but are not shown for any robot
 function doubtNote(rows) {
   const parts = rows.filter((r) => r.period === "total" && r.robots_in_doubt > 0).map((r) => `${r.robots_in_doubt} of the ${esc(r.alliance)} robots' ${fmt(r.robots_est)}`);
-  return parts.length ? `<p class="note small">Robots includes balls credited to a robot that may not have played (${parts.join("; ")}). They are not shown for any robot and not given to the others.</p>` : "";
+  return parts.length ? `<p class="note small">Robots includes fuel credited to a robot that may not have played (${parts.join("; ")}). It is not shown for any robot and not given to the others.</p>` : "";
 }

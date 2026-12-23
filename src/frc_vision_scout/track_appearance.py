@@ -74,6 +74,27 @@ def cache_misnumbered(rng) -> bool:
     return int(rng[0]) < 0
 
 
+def features_of(frames, raw: pd.DataFrame) -> tuple[list, list]:
+    """(keys, features) of the detections raw (rows of detections.csv) on frames (pairs of number and picture), frame by frame."""
+    byf = raw.groupby("frame").indices
+    R = raw[["x0", "y0", "x1", "y1", "bx", "by"]].to_numpy(float)
+    Fr = raw.frame.to_numpy()
+    out_k, out_f = [], []
+    for i, fr in frames:
+        for j in byf.get(i, ()):
+            ft = crop_feature(fr, *R[j, :4])
+            if ft is not None:
+                out_k.append([Fr[j], round(R[j, 4] * 10), round(R[j, 5] * 10)])
+                out_f.append(ft)
+    return out_k, out_f
+
+
+def save_features(match_id: str, keys: list, feats: list, f_lo: int, f_hi: int) -> tuple[np.ndarray, np.ndarray]:
+    K, F = np.array(keys, np.int64), np.array(feats, np.float32)
+    np.savez_compressed(work_dir(match_id, "track") / "appearance.npz", keys=K, feat=F, range=np.array([f_lo, f_hi]), version=FEATURE_VERSION)
+    return K, F
+
+
 def load_or_compute_features(match_id: str, d: pd.DataFrame, f_lo: int, f_hi: int) -> dict[int, np.ndarray]:
     """Features for prepared detections d (keyed by d.det_id). A cache is reused when it covers f_lo..f_hi with the
     current feature version and was not decoded from before frame 0 (cache_misnumbered)."""
@@ -94,23 +115,8 @@ def load_or_compute_features(match_id: str, d: pd.DataFrame, f_lo: int, f_hi: in
         raw = load_detections(match_id)
         raw = raw[(raw.conf >= APP_CONF) & (raw.frame >= f_lo) & (raw.frame <= f_hi)]
         raw = raw[(raw.frame - f_lo) % APP_STEP == 0]
-        byf = raw.groupby("frame").indices
-        R = raw[["x0", "y0", "x1", "y1", "bx", "by"]].to_numpy(float)
-        Fr = raw.frame.to_numpy()
-        out_k, out_f = [], []
         print(f"appearance: decoding frames {f_lo}..{f_hi} for {len(raw)} detections", flush=True)
-        for i, fr in iter_frames(match_id, step=APP_STEP, start=f_lo, stop=f_hi + 1):
-            idx = byf.get(i)
-            if idx is None:
-                continue
-            for j in idx:
-                ft = crop_feature(fr, *R[j, :4])
-                if ft is not None:
-                    out_k.append([Fr[j], round(R[j, 4] * 10), round(R[j, 5] * 10)])
-                    out_f.append(ft)
-        keys = np.array(out_k, np.int64)
-        F = np.array(out_f, np.float32)
-        np.savez_compressed(path, keys=keys, feat=F, range=np.array([f_lo, f_hi]), version=FEATURE_VERSION)
+        keys, F = save_features(match_id, *features_of(iter_frames(match_id, step=APP_STEP, start=f_lo, stop=f_hi + 1), raw), f_lo, f_hi)
     lut = {tuple(k): n for n, k in enumerate(keys.tolist())}
     # the cache is keyed by (frame, bumper point): if detections.csv was regenerated (e.g. new detector
     # weights) most keys no longer match, so recompute instead of silently running without appearance

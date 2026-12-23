@@ -1,6 +1,6 @@
 # Robot headings
 
-Which way each robot's chassis points, about five times a second. Off by default: `FRC_HEADINGS=1` turns it on.
+Which way each robot's chassis points, about five times a second. On by default since 22 Dec 2026: `FRC_HEADINGS=0` turns it off.
 Code: `src/frc_vision_scout/headings.py`; study: `experiments/orientation/`; tests: `tests/test_headings.py`.
 
 ## The key in frames.json
@@ -52,12 +52,12 @@ of it, with its own certainty.
 
 ## Running it
 
-- **In the pipeline** (`FRC_HEADINGS=1`): the alliance-view pass looks at the robots in the frames it decodes anyway; the batch
+- **In the pipeline** (unless `FRC_HEADINGS=0`): the alliance-view pass looks at the robots in the frames it decodes anyway; the batch
   turns the looks into headings just before the export. A match without alliance views is looked at in a decode of its own.
   Cost on the home PC with two cores: 8 to 10 s a match on top of a view pass of 27 to 36 s, plus about 6 s once per process
   (the card builds its kernels); 0.3 s in the batch. A decode of its own takes about 20 s.
-- **In the season queue:** add to `env` in `queue.json`: `FRC_HEADINGS` 1, `FRC_HEADINGS_WEIGHTS` and `FRC_HEADINGS_FRONTS`
-  (full paths). The views and final phases then do the rest.
+- **In the season queue:** put the two files into the queue's own `data/work/models/headings/`, or name them under `env` in `queue.json`:
+  `FRC_HEADINGS_WEIGHTS` and `FRC_HEADINGS_FRONTS` (full paths). The views and final phases then do the rest.
 - **Alone, on a finished match:** `python -m frc_vision_scout.headings --match <id>[,<id>]`, then export again.
 - **Without the video:** `--only cut --crops <folder>` stores a picture of every robot, 10 looks a second (about 45 MB a match);
   `--crops <folder>` later reads them, and so does the batch with `FRC_HEADINGS_CROPS=<folder>` when a match has no looks. They
@@ -67,7 +67,7 @@ of it, with its own certainty.
 ## The model file
 
 `data/work/models/headings/headings_r102.pt` (`FRC_HEADINGS_WEIGHTS` for another place), 4,406,283 bytes, sha256
-`f7f145208fbc336f4ba18fc65a1dca9a6db2c0efd47199078effb0640d0541ba`. Not in the repository. With the option on, a missing file is an error.
+`f7f145208fbc336f4ba18fc65a1dca9a6db2c0efd47199078effb0640d0541ba`. Not in the repository. Where the file is missing, the pipeline says so and the match has no angle; `python -m frc_vision_scout.headings` stops.
 Two networks of 545,512 weights (field picture, alliance views), trained on eight simulated match files and on pictures of 102 real
 teams from 66 matches (Niagara, Cabarrus, Pinnacles, Half Moon Bay). The real pictures were labelled by the other looks at the same
 robot, first with the older network, then again with networks that had not seen that event.
@@ -86,7 +86,7 @@ The older weights still load (the layer widths come from the file). Looks made w
 ## Which side is the front
 
 For most teams the network picks the intake side. For a few it picks another side in part of a match, a quarter turn off, and is sure of
-it. So **no front is `f` unless the team is settled in the fronts file**, `data/work/models/headings/team_fronts.json`
+it. So **no front is `f` unless the fronts file allows it for the team or the event**, `data/work/models/headings/team_fronts.json`
 (`FRC_HEADINGS_FRONTS`), and the moment's certainty is `FRONT_SURE` (0.94) or more. The certainty is that of the course through the
 match times the share of single looks within 20 s that agree with it. Without the file, or for a team not in it, every robot gets `a` or
 `u`. The file names the weights it was made for (`"weights": "headings_r102.pt"`) and is not used with others.
@@ -111,6 +111,28 @@ Tested once on 14 Ontario matches nobody had opened, on pictures drawn by lot (2
   reader could read are right less often (26 of 29). So the test says more about clear moments than about unclear ones.
 - An earlier blind sample on 12 other matches gave 47 of 56 against one reader and 59 of 59 against another; the first reader had
   probably misread two robots.
+
+### Any team, at the eight Houston divisions
+
+The fronts file can also name events (`"events"`) where any team may be `f` at 0.94 or more, except the teams listed as not steady.
+It names the eight divisions of the 2026 championship in Houston, because a second blind test covered them (23 Dec 2026, rules fixed
+before the keys were opened; 44 Ontario and 34 Houston matches nobody had opened; teams not settled before; two readers, both Claude
+agents, no person):
+
+| Both readers sure of the same side | Pictures right | Teams all right | 95 % interval by team | |
+|---|---|---|---|---|
+| Houston, eight divisions | 126 of 126 | 91 of 91 | 96.0 to 100 % | passed |
+| Ontario | 47 of 47 | 38 of 38 | 90.7 to 100 % | not passed: 60 teams were asked for |
+
+- **The counted pictures are the clear ones.** Counting every picture at least one reader could read, Houston is right in 96.2 % of
+  221 pictures and 108 of 117 teams are free of any objection (lower end 85.9 %); Ontario in 87.9 % of 91 pictures. So a wrong `f`
+  does happen, most often when the robot is hard to see. 122 of 434 pictures nobody could read.
+- **Ontario** keeps `f` for the settled teams only.
+- **Not covered, so not switched on:** Einstein, and the California events, whose cameras were not tested.
+- **Not steady** (14 teams): the front was wrong, or a reader was sure it was and nobody contradicted it. Never `f`, at no event.
+- **How much is shown:** `f` in 13 % of robot time in those Houston matches, 2 % in those Ontario matches (few settled teams play in
+  them; 8 % in the first test's matches).
+- Fixed shooters agree: of 11 teams with launches in two or more of these matches none changed its launch side between matches.
 
 To settle more teams: `experiments/orientation/sheets95.py` makes the reading sheets, `reading_brief95.md` tells a reader what to look
 for. The side that leads when a robot drives fast does not help: over 97 robots with a known front it did not tell right fronts from

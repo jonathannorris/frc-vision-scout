@@ -740,10 +740,20 @@ class BlobCollector:
         self.th = threading.Thread(target=work, daemon=True)
         self.th.start()
 
+    def give(self, i: int, fr) -> None:
+        self.q.put((i, fr[:TOP].copy()))
+
     def tee(self, frames):
         for i, fr in frames:
-            self.q.put((i, fr[:TOP].copy()))
+            self.give(i, fr)
             yield i, fr
+
+    def end(self) -> list:
+        """No more frames: the blobs of all frames given (one_pass.py saves them itself)."""
+        self.q.put(self.END)
+        self.th.join()
+        cv2.setNumThreads(self.n_cv)
+        return self.items
 
     def close(self, complete: bool) -> str | None:
         """complete: the caller read the video to its end. Saves the file then; returns its path (or None)."""
@@ -751,9 +761,7 @@ class BlobCollector:
 
         from .config import work_dir
 
-        self.q.put(self.END)
-        self.th.join()
-        cv2.setNumThreads(self.n_cv)
+        self.end()
         if self.err or not complete:
             return None
         p = work_dir(self.match_id, "shots") / SHARED_FILE

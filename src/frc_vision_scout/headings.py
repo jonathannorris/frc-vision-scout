@@ -1,5 +1,5 @@
-"""Robot headings: which way each robot's chassis points, from single pictures of it (OPT-IN: FRC_HEADINGS=1; off =
-nothing is read, run or written, and the export is unchanged).
+"""Robot headings: which way each robot's chassis points, from single pictures of it (on by default since 22 Dec
+2026; FRC_HEADINGS=0 = off: nothing is read, run or written, and the export is unchanged).
 
     python -m frc_vision_scout.headings --match <id>[,<id>...]            # look (video, GPU or CPU) + track (CPU)
     python -m frc_vision_scout.headings --match <id> --only look|track|cut
@@ -24,7 +24,7 @@ view_cameras.json when the match has alliance views); track also needs tracks.cs
    Nothing is invented: a frame farther than GAP_S from the robot's nearest look has no row.
 3. export (dashboard_export): `export_fields`, one added key "headings" in frames.json (docs/headings.md: the format).
 
-In the pipeline (FRC_HEADINGS=1): look rides on the alliance-view pass (`views.run` feeds `Tap` the frames it decodes),
+In the pipeline: look rides on the alliance-view pass (`views.run` feeds `Tap` the frames it decodes),
 track runs in the batch's export stage, just before the export (`run_extra`).
 
 headings.csv: frame, slot, angle (0-90, chassis angle modulo a quarter turn), sure (1: ANGLE_SURE or more of the
@@ -41,7 +41,8 @@ gives each team the quarter turns to add and whether that is settled; a team not
 FRC_HEADINGS_CROPS: a folder of stored pictures (--only cut); the batch looks at those when the view pass made no looks.
 
 Weights: WORK_DIR/models/headings/headings_r102.pt (FRC_HEADINGS_WEIGHTS overrides; not in the repository, sha256 in
-docs/headings.md). A missing file is an error when the option is on.
+docs/headings.md). Without the file the pipeline says so and goes on without
+an angle; this module's own command stops.
 """
 from __future__ import annotations
 
@@ -84,11 +85,11 @@ CROPS_SUFFIX = "_crops.pkl"
 
 
 def enabled() -> bool:
-    """FRC_HEADINGS: 1/on/true/yes = on; unset, empty or 0/off/false/no = off (the default)."""
+    """FRC_HEADINGS: unset, empty or 1/on/true/yes = on (the default since 22 Dec 2026); 0/off/false/no = off."""
     v = os.environ.get(ENV, "").strip().lower()
-    if v in ("", "0", "off", "false", "no"):
+    if v in ("0", "off", "false", "no"):
         return False
-    if v in ("1", "on", "true", "yes"):
+    if v in ("", "1", "on", "true", "yes"):
         return True
     raise ValueError(f"{ENV}={v!r}: use 1/on or 0/off")
 
@@ -108,8 +109,21 @@ def fronts_path() -> Path:
 def require_weights() -> Path:
     p = weights_path()
     if not p.exists():
-        raise FileNotFoundError(f"{ENV} is on but the weights are missing: {p} (docs/headings.md)")
+        raise FileNotFoundError(f"the weights for the robot angle are missing: {p} (docs/headings.md)")
     return p
+
+
+def weights_there() -> bool:
+    """Whether the pipeline can measure headings here; says so when it cannot."""
+    p = weights_path()
+    if not p.exists():
+        print(f"  headings: no robot angle, the weights file is missing: {p} (docs/headings.md; {ENV}=0 turns this off)", flush=True)
+    return p.exists()
+
+
+def looker_or_none(device: str | None = None):
+    """The networks for the view pass; None when the option is off or the weights file is missing."""
+    return Looker(device) if enabled() and weights_there() else None
 
 
 # ------------------------------------------------------------------------------------------------ cameras
@@ -211,11 +225,12 @@ def _no_doubles(T: pd.DataFrame) -> pd.DataFrame:
     return T[keep]
 
 
-def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True) -> tuple[pd.DataFrame, dict]:
+def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True, det: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
     """The robots to look at: one row per detection of every `step`-th frame of the match, field picture and (views)
     alliance views, with the geometry the network and the tracker need; and the match's window. The looked-at frames
     are those with (frame - phase) % step == 0: the alliance-view pass has detections only on every VIEW_STEP-th frame
-    counted from its own start, so the grid has to be a part of that one."""
+    counted from its own start, so the grid has to be a part of that one. det: rows of detections.csv to use while that file is
+    still being made (one_pass.py)."""
     from . import side_views as SV, views as V      # SV.base: "blue2" is the blue view after its camera moved
     from .config import out_dir
     from .overlay import require_events
@@ -234,7 +249,7 @@ def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True) -> tuple[pd.
                 src.append((v, Cam(c, r[:2]), od / V.DETECTIONS_FILE, r, lay["masks"]))
     out = []
     for v, C, path, rect, masks in src:
-        d = pd.read_csv(path)
+        d = det if det is not None and v == "field" else pd.read_csv(path)
         d = d[((d.frame - phase) % step == 0) & (d.frame >= a) & (d.frame < b) & (d.conf >= MIN_CONF)]
         if rect is not None:
             d = d[d["view"] == v]
@@ -260,7 +275,7 @@ def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True) -> tuple[pd.
         out.append(T[ok])
     return (_no_doubles(pd.concat(out, ignore_index=True)).sort_values(["frame", "cam"]).reset_index(drop=True),
             {"match": match_id, "start": a, "end": b, "step": step, "phase": phase,
-             "detections_bytes": (od / "detections.csv").stat().st_size})
+             "detections_bytes": (od / "detections.csv").stat().st_size if det is None else 0})
 
 
 class Cutter:
@@ -516,6 +531,9 @@ class Tap:
             self._keep(vp)
         self.busy += time.time() - t
 
+    def field_tiles(self, T: pd.DataFrame) -> np.ndarray:
+        return self.cutter.tiles
+
     def _keep(self, vp) -> None:
         import cv2
 
@@ -538,7 +556,7 @@ class Tap:
         self._keep(vp) if self.pending else None
         T, info = boxes(self.match_id, self.step)
         c = Cutter(self.match_id, T)
-        c.tiles[(T.cam == 0).to_numpy()] = self.cutter.tiles
+        c.tiles[(T.cam == 0).to_numpy()] = self.field_tiles(T)
         views_only = {f: i[c.cam[i] > 0] for f, i in c.by.items() if (c.cam[i] > 0).any()}
         c.by = views_only
         im = np.zeros((1080, 1920, 3), np.uint8)
@@ -550,6 +568,66 @@ class Tap:
         out["added_s"] = round(self.busy + time.time() - t, 1)
         print(f"{self.match_id}: headings added {out['added_s']} s to the view pass", flush=True)
         return out
+
+
+class LiveTap(Tap):
+    """Tap in the detector's own pass (one_pass.py): the field picture's robots are only known when their frames have been through the
+    detector, so its looked-at frames wait for that. lay None: a layout without alliance views, the field picture alone."""
+
+    GROUP = 24      # frames cut at a time (3 MB each)
+
+    def __init__(self, match_id: str, lay: dict | None, looker: Looker, step: int = LOOK_STEP):
+        self.t0, self.busy = time.time(), 0.0
+        self.match_id, self.looker, self.step = match_id, looker, step
+        self.info = boxes(match_id, step, views=False, det=pd.DataFrame(columns=["frame", "x0", "y0", "x1", "y1", "alliance", "conf", "bx", "by"]).astype(
+            {"alliance": str, **{c: float for c in ("frame", "x0", "y0", "x1", "y1", "conf", "bx", "by")}}))[1]
+        self.y0 = lay["band"][0] if lay else 0
+        self.pending: list = []
+        self.kept: dict[int, np.ndarray] = {}
+        self.wait: list = []          # (frame, picture, its detections)
+        self.done: list = []          # (table, tiles) per group
+
+    def _looked_at(self, i: int) -> bool:
+        return (i - self.info["phase"]) % self.step == 0 and self.info["start"] <= i < self.info["end"]
+
+    def add(self, i: int, fr: np.ndarray, vp) -> None:
+        t = time.time()
+        if vp is not None:
+            if self._looked_at(i):
+                self.pending.append((i, fr[self.y0:].copy()))
+            if self.pending and not vp.buf_i:
+                self._keep(vp)
+        self.busy += time.time() - t
+
+    def flushed(self, idx: list, frames: list, rows: list[dict]) -> None:
+        t = time.time()
+        for i, fr in zip(idx, frames):
+            if self._looked_at(i):
+                self.wait.append((i, fr[:540].copy(), [r for r in rows if r["frame"] == i]))
+        if len(self.wait) >= self.GROUP:
+            self._cut()
+        self.busy += time.time() - t
+
+    def _cut(self) -> None:
+        from .detect import table
+
+        rows = [r for w in self.wait for r in w[2]]
+        if rows:
+            T = boxes(self.match_id, self.step, views=False, det=table(rows))[0]
+            c = Cutter(self.match_id, T)
+            for i, im, _ in self.wait:
+                c.add(i, im)
+            self.done.append((T, c.tiles))
+        self.wait.clear()
+
+    def field_tiles(self, T: pd.DataFrame) -> np.ndarray:
+        self._cut()
+        F = T[T.cam == 0]
+        L = pd.concat([d[0] for d in self.done], ignore_index=True) if self.done else F.iloc[:0]
+        cols = ["frame", "bu", "bv", "ppm"]
+        if len(L) != len(F) or not np.array_equal(L[cols].to_numpy(float), F[cols].to_numpy(float)):
+            raise RuntimeError("the robots cut in the pass are not those of detections.csv")
+        return np.concatenate([d[1] for d in self.done]) if self.done else np.zeros((0, TILE_H, TILE_W, 3), np.uint8)
 
 
 # ------------------------------------------------------------------------------------------------ through time
@@ -684,8 +762,9 @@ def link(frame, al, cam, xy, tracks: pd.DataFrame) -> np.ndarray:
 
 
 def load_fronts(weights: str | None = None) -> dict:
-    """{"version": .., "weights": .., "default": {..}, "teams": {team: {"turn": 0-3, "settled": bool, ...}}}, or {} when
-    there is no file. "default" (optional) is for every team not listed. A turn is counted from the side ONE network calls
+    """{"version": .., "weights": .., "events": {event: {..}}, "default": {..}, "teams": {team: {"turn": 0-3, "settled":
+    bool, ...}}}, or {} when there is no file. For a team not listed: "events" (optional) at the events named there, else
+    "default" (optional). A turn is counted from the side ONE network calls
     the front: with `weights` (the name of the weights the looks were made with), a file made for others gives {}. Files
     without the entry are of the first network."""
     p = fronts_path()
@@ -693,9 +772,9 @@ def load_fronts(weights: str | None = None) -> dict:
     return d if weights is None or d.get("weights", FIRST_WEIGHTS) == weights else {}
 
 
-def team_front(fronts: dict, team: str) -> tuple[int, bool]:
+def team_front(fronts: dict, team: str, event: str = "") -> tuple[int, bool]:
     """(quarter turns to add to the network's side, may this team's front ever be called sure)"""
-    f = (fronts.get("teams") or {}).get(team) or fronts.get("default") or {}
+    f = (fronts.get("teams") or {}).get(team) or (fronts.get("events") or {}).get(event) or fronts.get("default") or {}
     return int(f.get("turn", 0)), bool(f.get("settled"))
 
 
@@ -789,7 +868,7 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
             team = str(int(float(teams.get(name))))
         except (TypeError, ValueError):
             team = ""
-        turn, settled = team_front(fronts, team)
+        turn, settled = team_front(fronts, team, match_id.split("_")[0]) if team else (0, False)
         ok = sure >= ANGLE_SURE
         rows.append(pd.DataFrame(dict(
             frame=grid, slot=name, angle=np.floor(ang * 10) / 10, sure=ok.astype(int),
@@ -845,16 +924,17 @@ def export_fields(slots, od: Path) -> dict | None:
 
 # ------------------------------------------------------------------------------------------------ command line
 def run_extra(match_id: str) -> bool:
-    """FRC_HEADINGS=1, inside the batch: before the export. Uses the looks the view pass made; when there are none (no
+    """Inside the batch, before the export (FRC_HEADINGS=0: not at all). Uses the looks the view pass made; when there are none (no
     alliance views, or older detections) it looks now, on FRC_DETECT_DEVICE or the CPU. False when the option is off.
-    Missing weights are an error; any other failure is printed and the match goes on without headings."""
+    Missing weights or any failure: a message, and the match goes on without headings (none of an earlier run stay)."""
     if not enabled():
         return False
     from .config import out_dir
 
-    require_weights()
     try:
         if not looks_current(match_id):
+            if not weights_there():
+                raise FileNotFoundError(weights_path().name)
             c = os.environ.get("FRC_HEADINGS_CROPS")       # stored pictures, for a match whose video is gone
             look(match_id, crops=Path(c) if c and (Path(c) / f"{match_id}{CROPS_SUFFIX}").exists() else None)
         track(match_id)

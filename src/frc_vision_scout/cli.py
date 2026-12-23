@@ -99,7 +99,8 @@ def stage_inputs(stage: str, match_id: str) -> list[tuple[Path, str]]:
     raise ValueError(stage)
 
 
-def check_inputs(stage: str, match_id: str, tracks: Path | None = None) -> None:
+def check_inputs(stage: str, match_id: str, tracks: Path | None = None, video: bool = True) -> None:
+    """Stops with what is missing. video=False: render writes its pictures only, which need no video."""
     if stage in ("track", "shots") and video_path(match_id).exists():
         from .field import ensure_calibration
 
@@ -112,6 +113,8 @@ def check_inputs(stage: str, match_id: str, tracks: Path | None = None) -> None:
         if kept.exists():
             need = [x for x in need if x[0] != video_path(match_id)]
     if stage == "render":
+        if not video:
+            need = [x for x in need if x[0] != video_path(match_id)]
         need.append((Path(tracks) if tracks else _od(match_id) / "tracks.csv", f"frc-vision-scout track {match_id}"))
     missing = [(p, how) for p, how in need if not Path(p).exists()]
     if missing:
@@ -159,8 +162,10 @@ def run_stage(stage: str, match_id: str, force: bool = False, **kw) -> bool:
 
         shots.run(match_id)
     elif stage == "fuel":
-        from . import fuel
+        from . import fuel, fuel_views
 
+        if fuel_views.enabled() and not fuel_views.counts_current(match_id):   # the batch always counts anew
+            fuel_views.count_launches(match_id)
         fuel.run(match_id)
     elif stage == "render":
         from . import render
@@ -219,7 +224,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("identify", "OPT-IN automatic team reads from bumper numbers -> auto_reads.json, auto_read_scores.csv "
                     "(pretrained text recogniser; needs `transformers`; ~1-3 min per match on a GPU)")
     add("shots", "detect ball flights and attribute them to robots -> launches.csv, shooting.csv (~150 s)")
-    add("fuel", "split each alliance's counted fuel among its robots -> robot_fuel.csv, scouting_summary (~3 s)")
+    add("fuel", "split each alliance's counted fuel among its robots -> robot_fuel.csv, scouting_summary (~3 s; "
+                "1 to 2.5 min more when the scoring attempts are not counted yet)")
     p = add("render", "review.mp4 (with shooting markers and running fuel estimates when available), paths.png, "
                       "heatmaps.png, zones.png")
     p.add_argument("--tracks", type=Path, default=None, help="tracks CSV (default data/out/<match>/tracks.csv)")

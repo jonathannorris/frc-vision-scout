@@ -117,7 +117,17 @@ never overwritten). Keys:
 - `broadcast`: only for a broadcast layout other than the standard one, for example
   `{"field_y0": 250, "bar": "small", "bar_swap": false, "end_views": false}`. `field_y0` is the first row of the
   field camera's 540-row window; `bar` is `small`, `large` or `large_top`. The batch check writes it when it
-  recognises such a layout; every stage then reads frames redrawn into the standard layout (`layout.py`).
+  recognises such a layout; every stage then reads frames redrawn into the standard layout (`layout.py`). With the bar along
+  the top and `end_views` true (`layout.open_end_views`; Durham's qm52 to qm56 and playoffs) the two alliance views lie at
+  the standard place with nothing drawn over them. Every stage that looks at them (view pass, bumper reader, headings, shot
+  counter) reads them as broadcast, and their cameras count as the event's standard ones. On five such matches (experiment 104)
+  all ten cameras were placed; bumper reads rose from 441 to 634 a match, unknown names fell from 12% to 7% of robot time and robots
+  unseen for more than a second from 3.7% to 2.8%. In two of the five the counter found only about half of the blue scoring
+  attempts (pale balls before lamps and a white screen), so fuel per robot is unsure there although its range looks narrow.
+- To add Durham's 22 full-picture matches (qm21 to qm43 without qm35) and qm17, qm53, run them in schedule order after qm2 to qm20 and with
+  `--max-auto-calibrations 99` (the batch stops at six automatic camera fits an event). Their names rest on the visual matcher, which
+  needs the photos of the earlier matches: with none it named nobody, with photos of five Durham matches it was sure for 92%, 36% and
+  66% of robot time in three of them (not checked against the bumpers, which cannot be read there).
 - `slot_teams`: optional, fixes which team is R1..B3. Without it slots follow start positions, which can swap two
   slots when two robots start level.
 - `detect_band`: optional `[y0, y1]`, the image rows the detector scans (see "Detector").
@@ -434,16 +444,18 @@ the crops, 12 s for reading them. Reading only one crop per robot and second los
 `FRC_SIDE_VIEWS=off` ignores the views, as before the experiment. `cmp2026_full`, the same broadcast without side views,
 is not touched.
 
-### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, off by default)
+### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, on by default)
 
 The broadcast's two alliance views (the low corner cameras shown under the field view) often show a robot that the
-field camera cannot: behind its hub, behind people at the near guardrail, under the near trench. With
-`FRC_VIEWS_TRACKER=1` the tracker uses them while it builds and joins track pieces (`track_views.py`; experiment 76,
+field camera cannot: behind its hub, behind people at the near guardrail, under the near trench. The
+tracker uses them while it builds and joins track pieces, by default since 22 Dec 2026 (`FRC_VIEWS_TRACKER=0` = off;
+`track_views.py`; experiment 76,
 `data/work/exp76_alliance_views_tracker_20261219/`):
 
 1. A GPU view pass per match, before the tracker: `python -m frc_vision_scout.views --match <m>[,<m>...]` writes
    `view_detections.csv` and `view_cameras.json` (a camera fit per view from its AprilTags; about 13-19 s a match on
-   the home PC's Radeon RX 9070 XT, a second decode of the video). With the setting on, a lens fit of the normal
+   the home PC's Radeon RX 9070 XT, a second decode of the video). The season queue does this itself; `batch run` does
+   not, and without it the tracker says so and uses the field camera alone. With the setting on, a lens fit of the normal
    picture that folds inside the view is refitted with the layout's lens prior.
 2. View detections that a field detection already explains are dropped; the rest become view track pieces with an
    honest uncertainty (poor along the camera's line of sight). Boxes cut by the bottom of the view or by the score bar
@@ -455,7 +467,7 @@ field camera cannot: behind its hub, behind people at the near guardrail, under 
    explained by the field camera) is dropped.
 3. The stitching program may join field piece -> view piece -> field piece; view pieces never start or end a chain,
    and two pieces on the same spot cannot both be used. The smoother uses the view positions as measurements.
-4. `FRC_VIEWS_TRACKER_READS=1` (also off by default) adds the reader's end-view crops that sit on a view piece as
+4. `FRC_VIEWS_TRACKER_READS=1` (off by default) adds the reader's end-view crops that sit on a view piece as
    automatic reads (after the combined naming rule, as bumper evidence).
 
 Strict mode (experiment 76 part 3; on with the setting, `FRC_VIEWS_TRACKER_STRICT=0` gives part 2's looser rules).
@@ -531,7 +543,7 @@ nor is the Houston and California layout (`track_joint.LAYOUTS`): it was not mea
 
 #### Alliance views in the site data (for the match page, the 3D view and the simulated-video tools)
 
-Written by `dashboard_export` only when `tracks.csv` has `pos_state` (the tracker ran with `FRC_VIEWS_TRACKER=1`).
+Written by `dashboard_export` only when `tracks.csv` has `pos_state` (the tracker ran with `FRC_VIEWS_TRACKER` on).
 Without it nothing below exists and the files are byte for byte as before. Every older field, `status` included, is
 unchanged: a frame placed from a view is still `c` in `status`.
 
@@ -774,7 +786,8 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   or with a partner no longer sets the grade directly, because it already widens the range, but is still named in
   the reason. The reason text ends with the range it was graded on ("range 132-298 is 166 balls wide, 72% of the
   estimate"), and `notes` in `scouting_summary.csv` repeats it where there is nothing else to say. The grade
-  says how wide the range is, not how likely the estimate is to be right; the thresholds are a judgement
+  says how wide the range is, not how likely the estimate is to be right; the thresholds are a judgement (with
+  `FRC_FUEL_FROM_VIEWS` see also what it means there, below)
   (experiment 42, `data/work/exp42_fuel_grade_site_20261214/tables/grades_before_after.csv`): on 209 robots of 35 site matches the
   grades are A 18, B 59, C 57, D 74 and one `-` (with the old rule on the old spread: A 14, B 52, C 112, D 30, one
   `-`); on simulated match 5, whose six robots mostly shoot together, B 1, C 4, D 1. Until 14 Dec 2026 the grade
@@ -790,6 +803,10 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   alternatives are variations of one attribution of the launches that were seen. The best estimate uses one
   efficiency per alliance, treats launches of robots that failed the hand-label precision check as false
   (`LOWPREC`, only when `shots/truth.json` labels exist), splits candidates, and uses the fitted lag.
+- The delay between a launch and the score bar is fitted per match. Its spread (standard deviation) is at least 0.4 s
+  (`MIN_SPREAD_S`): a narrower fit is a spike on noise and is made again with that limit, noted as `refitted_from_spread_s` in
+  `fuel_report.json` `kernel.fit`. Without it 2026onwin_qm9 had 79 of 405 fuel without a source, with it 11. Of 66 real matches
+  with many launches and a clear fit no other had less than 0.43 s; the median is 0.75 s.
 - Periods in `robot_fuel.csv` are by estimated launch time (auto includes the disabled transition, which matches
   the official auto fuel); `fuel_timeline.csv` is cumulative in counter time.
 - "Wasted" hub launches: own-hub launches whose expected counting time falls when the hub cannot count (arrow off
@@ -797,7 +814,9 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   buzzer are listed separately (`after_buzzer_hub_launches`).
 
 Passes and dead time on the site are not computed by these stages: they come from separate analyses over the
-launch and track files (`dashboard_extras.py` joins them; definitions in [architecture.md](architecture.md)).
+launch and track files (`dashboard_extras.py` joins them; definitions in [architecture.md](architecture.md)). A match with
+`tables.robot_launches` takes neither from there: its passes are that table's (null while they are not counted), and the season build
+works its dead time out from the exported match by the same rule (`dead_time.py`).
 
 ### Launches per robot from the alliance views (`FRC_VIEW_LAUNCHES`, off by default)
 
@@ -807,11 +826,11 @@ balls. With `FRC_VIEW_LAUNCHES=1` the batch runs `view_launches.py` after the fu
 `python -m frc_vision_scout.view_launches --match <match>`. It counts **launches** at the robot's own hub, misses
 included. It does not say which balls went in. With this switch alone nothing reads its files: `launches.csv`, the fuel split,
 the export and the site stay as they are, and a failure is printed and the match goes on. To use the counts for the fuel
-split and in the export, set `FRC_FUEL_FROM_VIEWS=1` instead (next section).
+split and in the export is the default, without this switch (next section).
 
 It needs `tracks.csv`, `launches.csv`, `overlay_summary.json` and a fitted view in `view_cameras.json`, so the view pass
 must have run, and the split layout (Ontario). It decodes the video once more. In two processes
-(`FRC_VIEW_LAUNCHES_WORKERS`, default 2; 1 = one process, same numbers) it takes about 1 to 1.25 minutes a match on two
+(`FRC_VIEW_LAUNCHES_WORKERS`, default 2; 1 = one process, same numbers) it takes about 45 to 65 seconds a match, longer with the passes, on two
 cores of the batch PC.
 
 1. Balls (`view_balls.py`): moving yellow in both views, touching balls split. A pixel that is always yellow is dropped
@@ -831,7 +850,7 @@ cores of the batch PC.
 | File | Content |
 |---|---|
 | `view_launches.csv` | one row per flight: launch frame, robot, `target` (`own_hub`, `pass`, `human_player`), evidence, `seen_by`, `maybe_two` |
-| `view_robot_launches.csv` | per robot: `launches` (= `flights` + `maybe_pairs`), `low`, `high`, `passes` (**not a count**, see below), `view_fitted` |
+| `view_robot_launches.csv` | per robot: `launches` (= `flights` + `maybe_pairs`), `low`, `high`, `view_fitted`, and `passes`: a few clear ones from the alliance views, no count; with `FRC_VIEW_PASSES=1` those of `view_passes.py`, with `passes_low`, `passes_high`, `passes_open` |
 | `view_launches_report.json` | frames, views used, totals, seconds |
 
 How good it is (experiment 94, part 3; version 2, frozen before the tests of 22 Dec 2026):
@@ -849,8 +868,40 @@ How good it is (experiment 94, part 3; version 2, frozen before the tests of 22 
 The simulated ones are new pictures of matches whose movement and launches the method was developed on. The older
 field-camera launch finder finds and names 49% of simulated launches.
 
-**Passes are not counted.** The `passes` column only holds flights the alliance views showed clearly. On the real test the
-AI models saw 219 passes of one robot and this stage 32, for the five others 402 and 28. Do not publish it as a count.
+**Shots, version 2 or 3** (`FRC_VIEW_SHOTS`). `2` is the default. `3` expects robots outside their own side to throw toward their own
+wall. On eight held-back simulated renders (6,302 shots) it found and named 89.6% instead of 88.5%, but counted 342 instead of 305
+launches that were none, and 89% instead of 91% of the robots came within 20%. Ontario only; Houston and California never use it.
+
+**Passes** (`view_passes.py`, `FRC_VIEW_PASSES=1`; off by default and to stay off: see the last test below). The split layout with a field
+calibration. A pass starts anywhere outside the own side, so no single camera shows them all. The counter also runs on the field
+camera's picture, searched in the same pass over the video. The event's title banner covers the top of that picture: it is found
+as a steady dark grey box and counts as hidden. What can be a pass follows the owner's rule and physics: launched outside the own
+side, down at least 10 ft (3.05 m) nearer the own wall (5 ft for a flight the field camera saw clearly), on the field, and not at
+the opponents' hub. Then the lists of the field camera and the two views are joined ball by ball.
+
+With the switch off nothing of this runs and the passes in the export are null. With it, the shots stay the same row for row, and
+`tables.robot_launches` gets per robot and period `passes`, `passes_low`, `passes_high`, and per robot `passes_open`: the share of an
+expected pass the field camera could show from where the robot passed. Where the banner hides much (0.4 to 0.8 at provincials
+Technology, 0.85 to 1 elsewhere) many passes are missed, and the count is a lower bound; the site decides what to say. A robot without a
+counted pass has the median of the match, a match without any has null. An alliance whose own view could not be placed has null passes.
+
+**Afterwards, without the video:** `FRC_KEEP_SIGHTINGS=1 python -m frc_vision_scout.view_passes --match <match>` adds the passes to a
+match counted before, from the kept sightings (`view_ball_sightings.npz`, `field_ball_sightings.npz`). Every other row stays as it is.
+Then export the match again with `FRC_VIEW_PASSES=1`. On `2026onnob_sf7m1` this gave the same rows as counting from the video.
+
+**Houston and California: null.** Their one field camera shows whole flights, so the method might work there, but it was never
+tested on passes and there is no second camera to join.
+
+| Test | Reference | Counted |
+|---|---|---|
+| Eight simulated renders held back (new pictures, launches known from development), 1,191 passes | exact | total 0.0%, 92% found and given to the right robot, 53 that never happened |
+| Sealed clips of three robots, all at provincials Technology (banner) | 312 by an AI model | 154, of which 146 match |
+| 5885 in `2026onbar_qm18`, free view, own number written down first | 105 by an AI model | 100 |
+| Every counted pass of `2026onnob_sf7m1` looked at by a Claude agent | none | 95: about a quarter are no passes, 8 stand under the wrong partner |
+
+**Do not show `passes`.** The clips were chosen stretches, mostly of passing robots. In the one real match checked from start to end, balls
+hopping on the floor or in a robot were counted as low, short passes (20 of the 21 flights that rise less than 1.7 m), and one robot
+got its firing partner's passes. A next version has to pass a test on whole matches first.
 
 Other known limits: balls fired side by side stay one lump, seen from the far corner above all; there, balls that cross a
 bright arena screen wash out; where the tracker has a robot in the wrong place its shots go missing or to a partner; human
@@ -887,7 +938,7 @@ repeat matches the method was developed on, so this shows that it survives a new
 | Launches counted that were none | 46 -> 53 | 29 -> 9 |
 | Mean error per robot | 40 -> 8 shots | 145 -> 43 |
 | True shots inside the range | 6 of 6 | 6 of 6 |
-| Fuel per robot with `FRC_FUEL_FROM_VIEWS=1`, mean error | 9.0 -> 3.7 balls | 26.0 -> 7.3 |
+| Fuel per robot, split from these counts, mean error | 9.0 -> 3.7 balls | 26.0 -> 7.3 |
 
 On 51 real matches held back (102 alliances) there is only the score bar. A counter that sees every launch cannot be below the
 balls scored:
@@ -924,13 +975,17 @@ Known limits:
   (`fuel_views.doubtful`); 2 of the 102 alliances.
 - `cmp2026_full`, the same broadcast without side views, is not counted.
 
-It takes 2 to 3 minutes a match in two processes on the busy batch PC (3.5 in one) and at most 1.7 GB of memory for all of them.
+It takes 1 to 1.5 minutes a match in two processes on the batch PC.
 
-### Fuel from the alliance views (`FRC_FUEL_FROM_VIEWS`, off by default)
+`view_launches.find_balls(match)` does the search of the video ahead of time (it needs the score bar's events and the layout, no tracks);
+with `FRC_KEEP_SIGHTINGS=1` the counter later finds its results (10 s on `2026onbar_qm18`). The files are the same either way.
 
-With `FRC_FUEL_FROM_VIEWS=1` the batch runs the launch counter above before the fuel stage (`FRC_VIEW_LAUNCHES` is not
-needed), and the fuel split rests on its counts (`fuel_views.py`, experiment 103). For a single match with the counter's files
-in place, `frc-vision-scout fuel <match> --force` with the switch set is enough.
+### Fuel from the alliance views (`FRC_FUEL_FROM_VIEWS`, on by default)
+
+Since 22 Dec 2026 the batch runs the launch counter above before the fuel stage (`FRC_VIEW_LAUNCHES` is not
+needed), and the fuel split rests on its counts (`fuel_views.py`, experiment 103). `FRC_FUEL_FROM_VIEWS=0` gives the split from the
+field camera's launches. For a single match `frc-vision-scout fuel <match> --force` does the same; it counts only when the
+counter's files are missing or older than the tracks.
 
 - For every alliance whose own alliance camera was placed, its robots' launches come from `view_launches.csv` instead of
   `launches.csv`; a flight marked `maybe_two` counts as two balls. Human throws still come from the field camera, which is the
@@ -940,16 +995,53 @@ in place, `frc-vision-scout fuel <match> --force` with the switch set is enough.
 - The rest of the model is the same: the delay from launch to count is fitted per match and partners share a counted ball by their
   launches in that window. Partners are given the same hit rate. A rate per robot fitted on the score bar was tried: no better in
   simulation (6.0 to 7.4 balls off against 6.0), not even with perfect counts.
-- A robot never gets more balls than the high of its launch count. What is left goes to the others who launched, or stays
-  unattributed. Robots + human player + unattributed = the score bar, as before.
-- The range (`odds_unseen_v1`) and grade (`range_width_v1`) are made as before, from the new launches, so they get narrower.
+- **The same fuel in both tables** (`alliance_views_v2`): each counted piece of fuel goes to a robot and the period of the launches that explain
+  it, so a robot's fuel in auto and its scoring attempts in auto are fuel launched in auto. Both add up to the match.
+- A robot gets fuel up to its counted launches first, then up to their high, by period and over the match. Where the bar still has
+  more fuel near its launches, the counter missed some: the robot's launches of that period go up to its fuel, and the high by as
+  many (`shots_added` says how many). Fuel with no launch near it stays unattributed. Robots + human player + unattributed = the
+  score bar, as before.
+- **Far too few attempts counted.** An alliance cannot score more than it sent. With fewer than 0.8 counted attempts (robots and
+  human player) per piece of fuel on the bar over the match, that alliance is split by the field camera, as without a usable view, and no robot
+  of it gets grade A. Its rows in `robot_launches` keep their source and get `attempts_low: true` and a high of at least the
+  alliance's fuel. Over the match only: by period the ratio is noise, and the limit by period above covers it.
+- In Ontario launches weigh more where the counter finds fewer of them: within 1.5 m (5 ft) of the alliance camera (79% found under
+  the right robot) and where the tracker did not see the robot (80%), against 92% elsewhere (13 simulated matches). Their high goes
+  up by half their number.
+- `launches` and `shooting` in `frames.json` come from the same counter for these alliances, in the form they had, so the
+  scoring bars, "scoring at 8 to 12 s", the shot map and the 3D replay show it. A counted launch has no stored path: it is drawn
+  from the robot's place to the middle of its hub. Passes and human throws stay the field camera's; fuel that only the bar proves is not
+  in there.
+- **Range** (`shared_v1`, `fuel_range.py`): for alliances counted in their own alliance view the low and high are the estimate minus
+  and plus a half width. It rests on the fuel the robot really shared with a partner, and a few pieces for any robot near the hub.
+  Whole match and teleop: 6 + 0.5 + 0.7 x the shared fuel, errors of different periods taken as independent. One period:
+  4 + 0.5 + 0.5 x the shared fuel + the fuel the bar proves beyond the counted attempts. The first part goes to zero for a robot
+  that had nothing to share. A high never goes above what the bar and the other robots' lows leave, nor above the high of the
+  robot's scoring attempts, in every period, in teleop and in the match; a low of the attempts is never below the low of the fuel.
+  `range_method` of `robot_fuel.csv` names the method per robot; `meta.json` names the first one of the match.
+- **How the range was set** (experiment 103): the narrowest that holds the true value for 92% of robots over the match and 91% in one
+  period, over all and in every size group, on 21 simulated matches with one match left out at a time, 10% of the weight on
+  alliances where one shooter loses half its counted attempts for a minute. The aim is 90%; the rest is a margin, because names on
+  real video are less clean than in simulation. Tested once on three simulated matches with new movement (18 robots, real delay of
+  the bar): 94% inside at a mean width of 38, before 94% at 50; one shift 94% at 15, before 88% at 11. Alliances disturbed as above
+  hold only 79% over the match. On 32 real matches the match range went from 48 to 36 wide, for robots over 100 from 79 to 53; auto
+  and a shift got wider (15 to 19, 11 to 14). `odds_unseen_v1` was too wide for robots that score much and too narrow for the
+  others. It stays for alliances split by the field camera and for the field-camera counter, where this was not measured.
+- **What giving fuel to a robot and a period together costs and brings** (`alliance_views_v2` against v1, mean error per robot, real delay
+  of the bar): 6.2 to 6.0 over the match and 2.8 to 2.4 in one shift on the 11 simulated matches it was not tuned on. On the three of
+  them with new movement alone the match got worse, 4.2 to 5.2, mostly McMaster (4.5 to 6.8, two robots of one alliance). It was
+  kept because fuel and attempts then never contradict each other inside a match.
+- **Grade** (`range_width_v1`, rule unchanged, no longer shown on the match page): it says how wide the range is compared with the estimate, nothing
+  else. Read it for the whole match only. In one period a D is normal: a range of 14 around 12 pieces of fuel is a D though the number
+  is as good as it gets (real matches: 64 of 170 autos, 113 of 606 shifts). An A does not say that all attempts were seen: 610 in
+  2026onnob_sf7m1 has an A with a fifth of its attempts missed. `shots_added` and `attempts_low` say that.
 
 | Output | Content |
 |---|---|
 | `robot_fuel.csv` | one more column, `launch_source`: `alliance_view`, `field_camera_v3` or `field_camera`. `hub_launches_detected` and the wasted and after-buzzer launches are the new counts |
 | `fuel_report.json` | `launch_source`, `robot_launches` and `launch_frames` (the periods, for the export) |
-| `meta.json` `launch_source` | `{"method": "alliance_views_v1", "alliances": {"red": "alliance_view", "blue": "field_camera"}}` |
-| `meta.json` `tables.robot_launches` | one row per robot and period (`auto`, `shift1`.., `teleop`, `total`): `slot`, `team`, `alliance`, `period`, `source` (`alliance_view`, in Houston and California `field_camera_v3`, or `none`), `shots`, `shots_low`, `shots_high`, `shots_unsure`, and `passes`, `passes_low`, `passes_high` |
+| `meta.json` `launch_source` | `{"method": "alliance_views_v2", "alliances": {"red": "alliance_view", "blue": "field_camera"}}` |
+| `meta.json` `tables.robot_launches` | one row per robot and period (`auto`, `shift1`.., `teleop`, `total`): `slot`, `team`, `alliance`, `period`, `source` (`alliance_view`, in Houston and California `field_camera_v3`, or `none`), `shots`, `shots_low`, `shots_high`, `shots_added`, `attempts_low`, `shots_unsure`, and `passes`, `passes_low`, `passes_high`, `passes_open` |
 
 `shots` are launches at the own hub up to the buzzer, misses included. With `source` `none` the numbers are null: not counted,
 not zero. `shots_unsure` are the shots among them that were fired while the robot's name was unknown (`id_state` `U`,
@@ -958,9 +1050,9 @@ not zero. `shots_unsure` are the shots among them that were fired while the robo
 it held the truth for 32 of 34 robots; a low end without these shots was 27% wider and held no more, and higher high ends for
 the partners caught the other two at one and a half times the width.
 
-**The three pass fields are always null for now.** A launch from outside the own side is mostly seen by the field camera
-only, and on real video the counter found 32, 3 and 6 passes where a reference count has 219, 140 and 119. Passes stay with
-the field camera's detection in `launches.csv` until a later version, and the fuel split does not use the counter's passes.
+**The four pass fields are null** unless `FRC_VIEW_PASSES=1` is set for the count and for the export; it is off because the passes are
+not good enough to show yet (previous section). The site's passes stay the field camera's detection in `launches.csv`, and the fuel
+split never uses the counter's passes.
 A robot that may not have played has `withheld` and no numbers. With the switch off no file changes by a byte.
 
 How good it is (experiment 103; fuel per robot against exact truth, both methods on the same tracks and score bar):
@@ -991,8 +1083,8 @@ matches rise at 7.3. Over 7.5 m/s are 33 of 2,829 stored robot-matches (1.2%), m
 
 **Where it cannot count** (matches on the site, 22 Dec 2026): 1,310 of 2,037 have no alliance camera the counter can use, so
 their fuel is split as before and their `source` is `none`: all of Houston (1,078) and California (136), until they are run again with
-the count in the field camera (above); all of Cabarrus (71), whose broadcast has none; 18 of 37 at Durham (large score bar) and 7 of 70 at Humber (one full camera
-picture). In about ten more Ontario matches one of the two alliances has no placed camera, six of them Niagara playoffs.
+the count in the field camera (above); all of Cabarrus (71), whose broadcast has none; 18 of 37 at Durham (bar along the top; counted when they are run again, experiment
+104) and 7 of 70 at Humber (one full camera picture). In about ten more Ontario matches one of the two alliances has no placed camera, six of them Niagara playoffs.
 
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
@@ -1338,6 +1430,26 @@ Measured on the batch PC (AMD RX 9070 XT, 16 GB of memory, experiment 37, the 18
   the tracker pass gives the same `tracks.csv` in a plain process and in one that has loaded the card and the
   detector (3 matches). Two GPU processes were not compared (stopped before any match finished).
 
+### One pass over the video, and other time savers (experiment 105, 23 Dec 2026)
+
+Results are unchanged by all of these; proof and timings are in `data/work/exp105_speed_20261222`.
+
+- **One pass over the video** (`one_pass.py`, `FRC_ONE_PASS=1`; the season queue sets it, `"one_pass": false` in `queue.json` switches it off; off in
+  a plain `batch run`). The detector's pass hands its frames on, so the alliance views with the headings, the tracker's colour features and, with
+  `FRC_KEEP_SIGHTINGS=1`, the field camera's moving balls are done in it. `status.json` says so under `detect.result.one_pass`. A part that fails is
+  left to its own stage, which reads the video as before.
+- **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
+  row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
+  (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.
+- **Four threads for the video decoder** (`video.open_video`, `FRC_DECODE_THREADS=N`, 0 = as before). OpenCV used one per processor thread: about
+  40 % more processor time for the same pictures.
+- **The shot counter's balls are looked for early**, on a processor worker while the card reads the match (`batch.task_balls`). Needs
+  `FRC_KEEP_SIGHTINGS=1` and two workers; `FRC_BALLS_EARLY=0` switches it off.
+- **The bumper reader** scores a number and all its token splits side by side, on the same keys and values, and looks at the vocabulary in slices:
+  5 % less card time, 1.8 instead of 3.6 GB of the card.
+- **NVIDIA cards** (`gpu_share.prepare`): the processor sleeps while it waits for the card (`FRC_GPU_WAIT=spin`: as before), and PyTorch's memory
+  grows in segments.
+
 ### Combined naming, the default with `--identity` (since 19 Dec 2026)
 
 With `--identity` (or `FRC_IDENTITY_AUTO=1`) robots are named by the bumper-number reader and the same-robot
@@ -1649,7 +1761,8 @@ data/work/models/                detector weights (robot_pose.pt is the one dete
 data/tba/                        cached Blue Alliance API answers (teams, schedule, results, videos)
 data/statbotics/                 cached Statbotics answers
 data/youtube/oembed.json         cached YouTube titles for the "Full Field" video choice
-data/analysis/                   per robot-match passes and dead time (robot_match_extras_v1.csv)
+data/analysis/                   per robot-match passes and dead time (robot_match_extras_v1.csv); caches of the season build
+                                 (defence_cache.json, dead_time_cache.json)
 data/dashboard/                  exported site data (meta.json, frames.json per match, index, season files)
 ```
 
