@@ -784,7 +784,8 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   or with a partner no longer sets the grade directly, because it already widens the range, but is still named in
   the reason. The reason text ends with the range it was graded on ("range 132-298 is 166 balls wide, 72% of the
   estimate"), and `notes` in `scouting_summary.csv` repeats it where there is nothing else to say. The grade
-  says how wide the range is, not how likely the estimate is to be right; the thresholds are a judgement
+  says how wide the range is, not how likely the estimate is to be right; the thresholds are a judgement (with
+  `FRC_FUEL_FROM_VIEWS` see also what it means there, below)
   (experiment 42, `data/work/exp42_fuel_grade_site_20261214/tables/grades_before_after.csv`): on 209 robots of 35 site matches the
   grades are A 18, B 59, C 57, D 74 and one `-` (with the old rule on the old spread: A 14, B 52, C 112, D 30, one
   `-`); on simulated match 5, whose six robots mostly shoot together, B 1, C 4, D 1. Until 14 Dec 2026 the grade
@@ -1000,17 +1001,28 @@ in place, `frc-vision-scout fuel <match> --force` with the switch set is enough.
   from the robot's place to the middle of its hub. Passes and human throws stay the field camera's; fuel that only the bar proves is not
   in there.
 - **Range** (`shared_v1`, `fuel_range.py`): for alliances counted in their own alliance view the low and high are the estimate minus
-  and plus a half width that rests on the balls the robot really shared with a partner, plus a few balls for any robot near the
-  hub. Whole match and teleop: 6 balls + 0.5 + 0.7 x the shared balls, errors of different periods taken as independent. One
-  period: 4 balls + 0.5 + 0.5 x the shared balls + the balls the bar proves beyond the counted attempts. The first part goes to
-  zero for a robot that had no ball to share. A high never goes above what the bar and the other robots' lows leave.
+  and plus a half width. It rests on the fuel the robot really shared with a partner, and a few pieces for any robot near the hub.
+  Whole match and teleop: 6 + 0.5 + 0.7 x the shared fuel, errors of different periods taken as independent. One period:
+  4 + 0.5 + 0.5 x the shared fuel + the fuel the bar proves beyond the counted attempts. The first part goes to zero for a robot
+  that had nothing to share. A high never goes above what the bar and the other robots' lows leave, nor above the high of the
+  robot's scoring attempts, in every period, in teleop and in the match; a low of the attempts is never below the low of the fuel.
   `range_method` of `robot_fuel.csv` names the method per robot; `meta.json` names the first one of the match.
-- The numbers were chosen as the narrowest that hold the true value for 92% of robots over the match and 91% in one period, over
-  all and in every size group, on 21 simulated matches with one match left out at a time, 10% of the weight on alliances where
-  one shooter loses half its counted attempts for a minute. The aim is 90%; the rest is a margin, because names on real video
-  are less clean than in simulation. `odds_unseen_v1` was too wide for robots that score much and too narrow for the others. It
-  stays for alliances split from the field camera's launches and for the field-camera counter, where this was not measured.
-- The grade (`range_width_v1`) is made as before, from the new range.
+- **How the range was set** (experiment 103): the narrowest that holds the true value for 92% of robots over the match and 91% in one
+  period, over all and in every size group, on 21 simulated matches with one match left out at a time, 10% of the weight on
+  alliances where one shooter loses half its counted attempts for a minute. The aim is 90%; the rest is a margin, because names on
+  real video are less clean than in simulation. Tested once on three simulated matches with new movement (18 robots, real delay of
+  the bar): 94% inside at a mean width of 38, before 94% at 50; one shift 94% at 15, before 88% at 11. Alliances disturbed as above
+  hold only 79% over the match. On 32 real matches the match range went from 48 to 36 wide, for robots over 100 from 79 to 53; auto
+  and a shift got wider (15 to 19, 11 to 14). `odds_unseen_v1` was too wide for robots that score much and too narrow for the
+  others. It stays for alliances split by the field camera and for the field-camera counter, where this was not measured.
+- **What giving fuel to a robot and a period together costs and brings** (`alliance_views_v2` against v1, mean error per robot, real delay
+  of the bar): 6.2 to 6.0 over the match and 2.8 to 2.4 in one shift on the 11 simulated matches it was not tuned on. On the three of
+  them with new movement alone the match got worse, 4.2 to 5.2, mostly McMaster (4.5 to 6.8, two robots of one alliance). It was
+  kept because fuel and attempts then never contradict each other inside a match.
+- **Grade** (`range_width_v1`, rule unchanged, no longer shown on the match page): it says how wide the range is compared with the estimate, nothing
+  else. Read it for the whole match only. In one period a D is normal: a range of 14 around 12 pieces of fuel is a D though the number
+  is as good as it gets (real matches: 64 of 170 autos, 113 of 606 shifts). An A does not say that all attempts were seen: 610 in
+  2026onnob_sf7m1 has an A with a fifth of its attempts missed. `shots_added` and `attempts_low` say that.
 
 | Output | Content |
 |---|---|

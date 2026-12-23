@@ -194,6 +194,12 @@ def _with_sums(periods: list) -> list[tuple[str, int, int]]:
     return [p for p in per if p[0] != "teleop"] + [("teleop", per[0][2], end), ("total", per[0][1], end)]
 
 
+def teleop_high(views: dict, slot: str, periods: list, more: dict) -> int:
+    """High of a robot's scoring attempts in teleop, as robot_launches() gives it. more: period -> fuel beyond its counted ones."""
+    a, b = next((a, b) for n, a, b in _with_sums(periods) if n == "teleop")
+    return shots_of(views, slot, a, b)[2] + sum(more.get(n, 0) for n, _, _ in periods if n != "auto")
+
+
 def doubtful(views: dict, periods: list, scored: dict) -> dict:
     """alliance -> share its low ends are taken down to, where a field-camera count (Houston, California) is hard to believe:
     more launches than DOUBT_RATIO times the fuel on the bar. scored: alliance -> (fuel on the bar, human throws seen).
@@ -237,8 +243,8 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
             if seen and more:
                 add = sum(more[s][q][0] for q, _, _ in periods if n in (q, "total") or n == "teleop" and q != "auto")
                 k, hi = (k + add if RAISE else k), hi + add
-                if _al(s) not in low and (n in ("auto", "total") or n.startswith("shift")):
-                    lo = min(max(lo, fuel[s, n]), k)          # what it scored at least, it launched
+                if _al(s) not in low and (n in ("auto", "teleop", "total") or n.startswith("shift")):
+                    lo = min(max(lo, fuel.get((s, n), 0)), k)          # what it scored at least, it launched
             if _al(s) in low and bar:      # it may have launched all the alliance scored
                 hi = max(hi, sum(v for (x, q), v in bar.items()
                                  if x == _al(s) and (q == n or n == "teleop" and q.startswith("shift"))))

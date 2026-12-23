@@ -16,7 +16,7 @@ near the hub may gain or lose, and a share of the balls it really shared with a 
 
 The low and high are the estimate minus and plus that, never outside what the bar and the other robots' lows leave.
 MATCH and PERIOD were chosen as the narrowest range that holds the true value for the target share of robots, over all and
-in every size group, on 21 simulated matches, with one-sided misses as seen on real video mixed in (docs/pipeline.md, Range).
+in every size group, on 21 simulated matches, one match left out at a time, with one-sided misses mixed in (docs/pipeline.md, Range).
 Alliances split from the field camera's launches, and the field-camera counter, keep odds_unseen_v1: this was not measured there.
 """
 from __future__ import annotations

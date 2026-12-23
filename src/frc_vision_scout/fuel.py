@@ -1138,22 +1138,31 @@ def bursts(inp: Inputs, res: Result, gap: int = 60, top: int = 3) -> dict:
     return out
 
 
+def teleop_range(inp: Inputs, rf: pd.DataFrame, s: str, caps: dict | None = None) -> tuple[int, int, int]:
+    """(estimate, low, high) of a robot's fuel in teleop: the range of the teleop sum, not the sum of per-shift rounded lows and
+    highs. caps (_limits_split()): never above the high of its scoring attempts in teleop."""
+    x = rf[rf.slot == s].set_index("period")
+    names = [p[0] for p in inp.periods if p[0].startswith("shift") or p[0] == "teleop"]
+    te, best = x.loc[names], x.loc["total", "_range_teleop"]
+    e = int(te.fuel_est.sum())
+    lo = max(0, min(e, _floor(te["_range_lo"].sum())))
+    hi = min(int(te.alliance_counted.sum()), max(e, _ceil(te["_range_hi"].sum())))
+    if isinstance(best, tuple):      # fuel_range.py
+        lo, hi = best
+    if caps and s in caps:
+        top = FV.teleop_high(inp.extra["views"], s, inp.periods, {n: c[0] for n, c in caps[s].items()})
+        hi = max(e, min(hi, caps[s]["total"][1], top))
+    return e, lo, hi
+
+
 def scouting_summary(inp: Inputs, rf: pd.DataFrame, caps: dict | None = None) -> pd.DataFrame:
     rs = pd.read_csv(out_dir(inp.match_id) / "robot_summary.csv").set_index("slot")
     rows = []
-    tele = [p[0] for p in inp.periods if p[0].startswith("shift") or p[0] == "teleop"]
     for s in SLOTS:
         r = rs.loc[s]
         x = rf[rf.slot == s].set_index("period")
         t = x.loc["total"]
-        te = x.loc[tele]
-        te_e, te_lo, te_hi = int(te.fuel_est.sum()), int(te.fuel_low.sum()), int(te.fuel_high.sum())
-        # the teleop range is the range of the teleop sum (not the sum of per-shift rounded lows and highs)
-        te_lo = max(0, min(te_e, _floor(te["_range_lo"].sum())))
-        te_hi = min(int(te.alliance_counted.sum()), max(te_e, _ceil(te["_range_hi"].sum())),
-                    caps[s]["total"][1] if caps and s in caps else 10 ** 9)
-        if isinstance(t["_range_teleop"], tuple):      # fuel_range.py
-            te_lo, te_hi = t["_range_teleop"]
+        te_e, te_lo, te_hi = teleop_range(inp, rf, s, caps)
         a = x.loc["auto"]
         notes = note_for(s, x, inp, r)
         rows.append(dict(
@@ -1362,7 +1371,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         human = inp.launches[(inp.launches.unassigned_reason == "human_player") & (inp.launches.target == "own_hub")].best_slot
         rep["robot_launches"] = FV.robot_launches(views, inp.periods, inp.teams, scored={
             al: (int(total[al]), int((human == f"HP_{al}").sum())) for al in ALLIANCES},
-            fuel={(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()}, more=limits(inp, results["est"]),
+            fuel={(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()} | {
+                (s, "teleop"): teleop_range(inp, rf, s, _limits_split(inp, results["est"]))[1] for s in SLOTS}, more=limits(inp, results["est"]),
             bar={(r.alliance, r.period): int(r.counter_balls) for r in af.itertuples()})
         rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
     rep["bursts"] = bursts(inp, results["est"])

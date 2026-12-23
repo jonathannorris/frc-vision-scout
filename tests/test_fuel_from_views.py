@@ -166,6 +166,27 @@ def test_fuel_and_launches_mean_the_same_period_and_add_up(match, monkeypatch):
     assert abs(rf.loc[("R1", "auto")].fuel_est - 34) <= 1 and abs(rf.loc[("R1", "shift1")].fuel_est - 6) <= 1
 
 
+def test_teleop_fuel_never_promises_more_than_the_teleop_attempts(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views()
+    inp, est, _, _ = split(m)
+    rf, _, _ = fuel.robot_tables(inp, {"est": est}, est.med_lag, fuel.range_bounds(inp, est))
+    caps = fuel._limits_split(inp, est)
+    at = {s: fuel.teleop_range(inp, rf, s, caps) for s in fuel.SLOTS}
+    low = {(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()} | {(s, "teleop"): v[1] for s, v in at.items()}
+    n = {r["slot"]: r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est), fuel=low)
+         if r["period"] == "teleop"}
+    for s, (e, lo, hi) in at.items():
+        if s in caps:
+            assert lo <= e <= hi <= n[s]["shots_high"] and lo <= n[s]["shots_low"] <= n[s]["shots"]
+            assert n[s]["shots_high"] == FV.teleop_high(inp.extra["views"], s, inp.periods, {k: v[0] for k, v in caps[s].items()})
+    # a range far too wide is cut at the high of the attempts
+    wide = rf.assign(_range_teleop=[(0, 9999)] * len(rf))
+    s = next(iter(caps))
+    assert fuel.teleop_range(inp, wide, s, caps)[2] == max(at[s][0], n[s]["shots_high"])
+
+
 def test_an_alliance_with_far_fewer_launches_than_balls_is_split_as_without_a_view(match, monkeypatch):
     m, views = match
     monkeypatch.setenv(FV.ENV, "1")
