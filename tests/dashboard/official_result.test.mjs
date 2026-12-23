@@ -14,13 +14,22 @@ test("a match's page on FIRST's site", () => {
 
 const side = (score, hub, o = {}) => ({ score, rp: null, bonus_rp: [], hub, tower_points: 0, foul_points: 0, adjust_points: 0, surrogates: [], dqs: [], ...o });
 const hub = (a, t, s1, s2, s3, s4, e) => ({ autoCount: a, transitionCount: t, shift1Count: s1, shift2Count: s2, shift3Count: s3, shift4Count: s4, endgameCount: e });
-test("the rows add up to the score; links to both sites; no ranking points in the playoffs", () => {
+const rowOf = (h, a) => [...h.match(new RegExp(`<tr class="${a}[ "].*?</tr>`))[0].matchAll(/<td[^>]*>(-?\d+)<\/td>/g)].map((m) => +m[1]);
+const names = (h) => [...h.matchAll(/<th scope="col"[^>]*>(?:<abbr title="([^"]+)">|([^<]+))/g)].map((m) => m[1] || m[2]);
+test("each row adds up to its score; links to both sites; no ranking points in the playoffs", () => {
   const meta = { event_key: "2026onnob", tba_match_key: "2026onnob_sf7m1", tba: { winner: "red", red: side(444, hub(49, 16, 103, 0, 116, 0, 145), { foul_points: 15 }), blue: side(273, hub(87, 28, 0, 52, 0, 57, 44), { foul_points: 5 }) } };
-  const h = officialResult(meta), rows = [...h.matchAll(/<div class="r"><b class="m?">(\d+)<.*?<b class="m?">(\d+)<\/b><\/div>/g)];
-  assert.equal(rows.length, 9);
-  assert.equal(rows.reduce((s, r) => s + +r[1], 0), 444);
-  assert.equal(rows.reduce((s, r) => s + +r[2], 0), 273);
+  const h = officialResult(meta);
+  assert.deepEqual(names(h), ["Auto", "Transition", "Shift 1", "Shift 2", "Shift 3", "Shift 4", "End game", "Fouls", "Score"]);   // no tower points: no Tower column
+  for (const [a, score] of [["red", 444], ["blue", 273]]) { const r = rowOf(h, a); assert.equal(r.pop(), score); assert.equal(r.reduce((s, v) => s + v, 0), score); }
+  assert.match(h, /<tr class="red w">/); assert.match(h, /<tr class="blue">/);
   assert.match(h, /thebluealliance\.com\/match\/2026onnob_sf7m1/); assert.match(h, /ONNOB\/playoffs\/7/);
   assert.doesNotMatch(h, /ranking point/);
   assert.match(officialResult({ ...meta, tba: null }), /No official result yet/);
+});
+test("a disqualified alliance's adjustment, and the notes", () => {
+  const meta = { event_key: "2026oncmp2", tba_match_key: "2026oncmp2_qm1", tba: { winner: "blue", red: side(0, hub(78, 54, 0, 62, 0, 163, 119), { tower_points: 25, foul_points: 5, adjust_points: -506, dqs: [1310, 4946, 1241], rp: 0 }), blue: side(213, hub(52, 0, 72, 0, 46, 0, 23), { foul_points: 20, rp: 4, bonus_rp: ["Energized"], surrogates: [99] }) } };
+  const h = officialResult(meta);
+  assert.deepEqual(names(h).slice(7), ["Tower", "Fouls", "Adjustment", "Score"]);
+  assert.equal(rowOf(h, "red").reduce((s, v) => s + v, 0), 0);
+  assert.match(h, /1310, 4946 and 1241 were disqualified\./); assert.match(h, /99 played as a surrogate\./); assert.match(h, /Blue: 4 ranking points, with Energized\./);
 });

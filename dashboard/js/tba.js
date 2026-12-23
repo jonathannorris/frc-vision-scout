@@ -115,25 +115,27 @@ export function firstUrl(mk, bracket = true) {
   const at = m[3] ? `qualifications/${m[3]}` : `playoffs/${m[4] || (bracket ? 13 : 0) + +m[5]}`;
   return `https://frc-events.firstinspires.org/${m[1]}/${FIRST_CODE[m[2]] || m[2].toUpperCase()}/${at}`;
 }
-const PARTS = [["Auto", "autoCount"], ["Transition", "transitionCount"], ["Shift 1", "shift1Count"], ["Shift 2", "shift2Count"], ["Shift 3", "shift3Count"], ["Shift 4", "shift4Count"], ["End game", "endgameCount"]];
-// The official result: both scores, then where the points came from, red growing to the left and blue to the right. A fuel is a
-// point, so the rows add up to the score.
+const PARTS = [["Auto", "Auto", "autoCount"], ["Transition", "Trans", "transitionCount"], ["Shift 1", "S1", "shift1Count"], ["Shift 2", "S2", "shift2Count"], ["Shift 3", "S3", "shift3Count"], ["Shift 4", "S4", "shift4Count"], ["End game", "End", "endgameCount"]];
+// The official result as a box score: a row per alliance, a column per part of the match, the score last. A fuel is a point, so a
+// row adds up to its score. Tower, fouls and adjustment have a column only in a match where they gave points.
 export function officialResult(meta) {
   const t = meta.tba, mk = meta.tba_match_key;
   if (!mk) return "";
   const ev = TBA.events[meta.event_key], bracket = !ev || !Array.isArray(ev.matches) || ev.matches.some((m) => /_sf\d/.test(m.key)), first = firstUrl(mk, bracket);
-  const links = `<p class="or-links"><a class="ec-more" href="${esc(matchUrl(mk))}" target="_blank" rel="noopener">The Blue Alliance</a>${first ? `<a class="ec-more" href="${esc(first)}" target="_blank" rel="noopener">FIRST results</a>` : ""}</p>`;
-  if (!t || t.red.score === null || t.blue.score === null) return `<div class="official"><h2>Official result</h2><p class="dim">No official result yet.</p>${links}</div>`;
-  const rows = PARTS.map(([name, k]) => [name, (t.red.hub || {})[k], (t.blue.hub || {})[k]]);
-  rows.push(["Tower", t.red.tower_points, t.blue.tower_points], ["Fouls", t.red.foul_points, t.blue.foul_points]);
-  if (t.red.adjust_points || t.blue.adjust_points) rows.push(["Adjustment", t.red.adjust_points, t.blue.adjust_points]);
-  const shown = rows.filter(([, r, b]) => Number.isFinite(r) && Number.isFinite(b)), top = Math.max(1, ...shown.flatMap(([, r, b]) => [r, b])), w = (v) => `${((Math.max(0, v) / top) * 100).toFixed(1)}%`;
-  const side = (a) => { const x = t[a], won = t.winner === a; return `<div class="${a}${won ? " w" : ""}"><b>${num(x.score)}</b><span>${won ? "won" : t.winner ? "" : "tied"}</span>${Number.isFinite(x.rp) ? `<small><i>${x.rp}</i> ranking point${x.rp === 1 ? "" : "s"}${(x.bonus_rp || []).length ? `, with ${esc(x.bonus_rp.join(" and "))}` : ""}</small>` : ""}</div>`; };
-  const notes = ["red", "blue"].flatMap((a) => [...(t[a].surrogates || []).map((n) => `${n} played as a surrogate.`), ...(t[a].dqs || []).map((n) => `${n} was disqualified.`)]);
-  return `<div class="official"><h2>Official result</h2>
-    <div class="or-top">${side("red")}${side("blue")}</div>
-    <div class="or-rows">${shown.map(([name, r, b]) => `<div class="r"><b class="${r > b ? "m" : ""}">${r}</b><span class="red"><i style="width:${w(r)}"></i></span><em>${name}</em><span class="blue"><i style="width:${w(b)}"></i></span><b class="${b > r ? "m" : ""}">${b}</b></div>`).join("")}</div>
-    <p class="note small">Points, by part of the match. Points from fouls are for the other alliance's fouls.${notes.length ? ` ${esc(notes.join(" "))}` : ""}</p>${links}</div>`;
+  const link = (url, text, name) => `<a href="${esc(url)}" target="_blank" rel="noopener" aria-label="This match on ${name}">${text}</a>`;
+  const head = `<div class="or-h"><h2>Official result</h2>${link(matchUrl(mk), "TBA", "The Blue Alliance")}${first ? link(first, "FIRST", "FIRST's results site") : ""}</div>`;
+  if (!t || t.red.score === null || t.blue.score === null) return `<div class="official">${head}<p class="dim">No official result yet.</p></div>`;
+  const cols = PARTS.map(([name, short, k]) => [name, short, (t.red.hub || {})[k], (t.blue.hub || {})[k]]);
+  for (const [name, short, k] of [["Tower", "Tower", "tower_points"], ["Fouls", "Fouls", "foul_points"], ["Adjustment", "Adj", "adjust_points"]]) if (t.red[k] || t.blue[k]) cols.push([name, short, t.red[k] || 0, t.blue[k] || 0]);
+  const shown = cols.filter(([, , r, b]) => Number.isFinite(r) && Number.isFinite(b));
+  const row = (a, i) => `<tr class="${a}${t.winner === a ? " w" : ""}"><th scope="row"><span>${AL[a]}</span></th>${shown.map((c) => `<td${c[i] ? "" : ` class="z"`}>${c[i]}</td>`).join("")}<td class="t">${num(t[a].score)}</td></tr>`;
+  const rp = ["red", "blue"].filter((a) => Number.isFinite(t[a].rp)).map((a) => `${AL[a]}: ${t[a].rp} ranking point${t[a].rp === 1 ? "" : "s"}${(t[a].bonus_rp || []).length ? `, with ${t[a].bonus_rp.join(" and ")}` : ""}.`);
+  const all = (k, one, many) => { const x = ["red", "blue"].flatMap((a) => t[a][k] || []); return x.length ? [`${x.length > 1 ? `${x.slice(0, -1).join(", ")} and ${x[x.length - 1]}` : x[0]} ${x.length > 1 ? many : one}.`] : []; };
+  const notes = [...rp, ...all("surrogates", "played as a surrogate", "played as surrogates"), ...all("dqs", "was disqualified", "were disqualified")];
+  if (shown.some((c) => c[0] === "Fouls")) notes.push("Fouls: points from the other alliance's fouls.");
+  return `<div class="official">${head}
+    <div class="or-box"><table${shown.length > 9 ? ` class="n11"` : ""}><thead><tr><td></td>${shown.map(([name, short]) => `<th scope="col">${name === short ? name : `<abbr title="${name}"><span class="l">${name}</span><span class="s">${short}</span></abbr>`}</th>`).join("")}<th scope="col" class="t">Score</th></tr></thead><tbody>${row("red", 2)}${row("blue", 3)}</tbody></table></div>
+    ${notes.map((n) => `<p class="note small">${esc(n)}</p>`).join("")}</div>`;
 }
 
 // Official hub fuel per period (TBA) beside what the pipeline read off the broadcast's score bar
