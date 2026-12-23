@@ -28,20 +28,22 @@ def woven(i: int, rows=((0, 1080),)) -> np.ndarray:
     return a
 
 
+def undo(i: int, rows=(FIELD, VIEWS), of=((0, 1080),)) -> np.ndarray:
+    return interlace.undo(woven(i - 1, of), woven(i, of), woven(i + 1, of), rows)
+
+
 def test_undo_takes_the_stripes_away_and_keeps_what_stands_still():
-    f = woven(7)
-    u = interlace.undo(f, (FIELD, VIEWS))
+    f, u = woven(7), undo(7)
     assert (u[0::2] == f[0::2]).all()                                  # the even rows are never touched
     assert (u[100:200, 100:300] == f[100:200, 100:300]).all()          # a still board keeps its full height
     true = scene(7)[240:530].astype(int)
-    assert abs(u[240:530].astype(int) - true).mean() < 0.35 * abs(f[240:530].astype(int) - true).mean()
+    assert abs(u[240:530].astype(int) - true).mean() < 0.25 * abs(f[240:530].astype(int) - true).mean()
 
 
 def test_only_the_named_rows_change_and_none_means_the_same_array():
-    f = woven(7)
-    u = interlace.undo(f, (FIELD,))
+    f, u = woven(7), undo(7, (FIELD,))
     assert (u[540:] == f[540:]).all() and (u[:540] != f[:540]).any()
-    assert interlace.undo(f, ()) is f
+    assert interlace.undo(f, f, f, ()) is f
 
 
 @pytest.fixture
@@ -76,6 +78,19 @@ def test_the_woven_parts_are_found_kept_and_undone(match, tmp_path, monkeypatch,
     assert interlace.parts(name) == () and all((a == b).all() == (not want) for a, b in zip(raw, plain))
     monkeypatch.delenv("FRC_DEINTERLACE")
     assert (video.read_frame(name, 4) == raw[4]).all()                 # a seek gives the same picture as reading in passing
+    some = dict(video._iter_raw(name, 1, 0, 6, want=frozenset({1, 4})))
+    assert sorted(some) == [1, 4] and all((some[i] == raw[i]).all() for i in some)
+    assert [i for i, _ in video._iter_raw(name, 3, 0, None)] == list(range(0, 40, 3))
+
+
+def test_every_second_file_frame_is_undone_with_the_files_own_neighbours(match, monkeypatch):
+    name, _ = match([woven(i) for i in range(40)])
+    raw = dict(video._iter_raw(name, 1, 0, None))
+    for m in (config, video):
+        monkeypatch.setattr(m, "video_frame_step", lambda _m: 2)
+    half = dict(video._iter_raw(name, 1, 0, None))
+    assert sorted(half) == list(range(20)) and all((half[i] == raw[2 * i]).all() for i in half)
+    assert (video.read_frame(name, 19) == raw[38]).all()
 
 
 def test_a_kept_answer_of_another_file_is_not_used(match, tmp_path):

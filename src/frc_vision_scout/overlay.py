@@ -624,7 +624,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
             share = shots_detect.BlobCollector(match_id)
     complete = False
     try:
-        frames = iter_frames(match_id, step=step)
+        frames = iter_frames(match_id, step=step, as_broadcast=True)      # the bar is drawn over the picture: no stripes in it
         for i, frame in (share.tee(frames) if share else frames):
             r = read_frame_values(frame, clf)
             r["frame"] = i

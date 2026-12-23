@@ -9,13 +9,16 @@ camera, or the two alliance views below it. Whether a part is woven is measured 
 frames, median over COMB) and kept in work/<match>/interlace.json with the video's name and size. A match without woven parts gets its frames untouched: the
 same array, so every output stays byte for byte the same. FRC_DEINTERLACE=0 switches it off.
 
-undo() keeps the even rows as they are and replaces an odd row's pixels only where the picture is striped, by the rows above and below. What stands still keeps
-its full height. It looks at one frame alone, so a frame is the same whether it is read in passing or by a seek.
+undo() is the method of ffmpeg's bwdif filter (first half picture, one frame out for one in): the even rows stay as they are; an odd row is wanted at their instant
+and lies between the odd rows of the frame before and of this one, so where nothing moves it is their mean, and where something moves it is filled in from the rows
+around it, held within what the movement allows. The frames before and after are needed for that, so whoever reads a frame reads its neighbours too
+(video.py); a frame is the same whether it is read in passing or by a seek. A simpler rule that looked at one frame alone gave a third of the gain in accepted reads.
 """
 from __future__ import annotations
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
 import cv2
@@ -23,8 +26,8 @@ import numpy as np
 
 PAIRS, COMB = 14, 1.0      # pairs of frames looked at; view_balls.COMB, about 0.5 for a normal picture and over 1.6 for a woven one
 LEAST = 4                  # pairs with movement a part needs before it can be called woven
-STRIPE = 8                 # grey levels by which an odd row must lie on one side of both its neighbours to count as striped
-AROUND = (9, 5)            # width, height (in rows of one half picture) replaced around a striped pixel
+THREADS, BANDS = 4, 3      # threads a frame is worked on with; parts of a picture done side by side
+STILL = 8                  # grey levels of change between the frames below which a place counts as standing still
 
 
 def enabled() -> bool:
@@ -107,20 +110,65 @@ def parts(match_id: str) -> tuple[tuple[int, int], ...]:
         return ()
 
 
-def undo(frame: np.ndarray, rows: tuple[tuple[int, int], ...]) -> np.ndarray:
-    """The frame with the striped places of these rows taken from the even rows alone (a copy; the frame itself without rows)."""
+def _odd_rows(e: np.ndarray, e0: np.ndarray, e2: np.ndarray, odd0: np.ndarray, odd1: np.ndarray) -> np.ndarray:
+    """The odd rows at the instant of the even ones. e, e0, e2: the even rows of this frame, the one before and the one after; odd0, odd1: the odd rows
+    of the frame before and of this one."""
+    n, w = e.shape[:2]
+    below = lambda a: np.concatenate([a[1:], a[-1:]])         # noqa: E731 - the next row of the same half picture
+    d0, d2, t0 = cv2.absdiff(e0, e), cv2.absdiff(e2, e), cv2.absdiff(odd0, odd1)
+    still = cv2.addWeighted(odd0, 0.5, odd1, 0.5, 0)
+    diff = cv2.max(cv2.max(cv2.addWeighted(d0, 0.5, below(d0), 0.5, 0), cv2.addWeighted(d2, 0.5, below(d2), 0.5, 0)), cv2.convertScaleAbs(t0, alpha=0.5))
+    e1 = below(e)
+    off = cv2.max(cv2.subtract(still, cv2.max(e, e1)), cv2.subtract(cv2.min(e, e1), still))      # the mean of two instants that fits neither neighbour
+    b, g, r = cv2.split(cv2.max(diff, off))
+    q = np.flatnonzero(cv2.max(cv2.max(b, g), r) > STILL)
+    if len(q):
+        y, x = q // w, q % w
+        row = {k: np.clip(y + k, 0, n - 1) * w + x for k in (-2, -1, 1, 2)}
+        row[0] = q
+        flat = {id(a): a.reshape(-1, 3) if a.flags.c_contiguous else np.ascontiguousarray(a).reshape(-1, 3) for a in (e, odd0, odd1, diff, t0)}
+        at = lambda a, k: flat[id(a)].take(row[k], 0).astype(np.int16)            # noqa: E731
+        c, f, c3, f3 = at(e, 0), at(e, 1), at(e, -1), at(e, 2)                    # the even rows above and below the odd row
+        p2 = {k: at(odd0, k) + at(odd1, k) for k in (-2, -1, 0, 1, 2)}
+        d, dif = p2[0] >> 1, at(diff, 0)
+        up2, dn2, dc, de = (p2[-1] >> 1) - c, (p2[1] >> 1) - f, d - c, d - f
+        most = np.maximum(np.maximum(de, dc), np.minimum(up2, dn2))
+        least = np.minimum(np.minimum(de, dc), np.maximum(up2, dn2))
+        lim = np.maximum(np.maximum(dif, least), -most)
+        v = (c + f).astype(np.float32) * (5077 / 8192) - (c3 + f3).astype(np.float32) * (981 / 8192)
+        edge = np.flatnonzero((np.abs(c - f) > at(t0, 0)).any(1))
+        if len(edge):
+            part = lambda a: a[edge].astype(np.float32)                              # noqa: E731
+            sharp = ((part(p2[0]) * 5570 - (part(p2[-1]) + part(p2[1])) * 3801 + (part(p2[-2]) + part(p2[2])) * 1016) * (0.25 / 8192)
+                     + part(c + f) * (4309 / 8192) - part(c3 + f3) * (213 / 8192))
+            v[edge] = np.where(np.abs(c[edge] - f[edge]) > at(t0, 0)[edge], sharp, v[edge])
+        v = np.minimum(np.maximum(v, d - lim), d + lim)
+        still.reshape(-1, 3)[q] = np.clip(v, 0, 255)
+    return still
+
+
+@lru_cache(maxsize=1)
+def _pool(pid: int) -> ThreadPoolExecutor:      # one per process: a pool does not survive a fork
+    return ThreadPoolExecutor(THREADS, thread_name_prefix="interlace")
+
+
+def undo(before: np.ndarray, frame: np.ndarray, after: np.ndarray, rows: tuple[tuple[int, int], ...]) -> np.ndarray:
+    """The frame with these rows as they were at the instant of its even rows (a copy; the frame itself without rows). before, after: the
+    file's frames next to it, the frame itself where there is none."""
     if not rows:
         return frame
-    out = frame.copy()
+    out, jobs = frame.copy(), []
     for y0, y1 in rows:
-        y0 += y0 % 2                                                  # an even row first, as the weaving counts from the frame's top
-        a = frame[y0:y1]
-        n = len(a[1::2])
-        up, odd = a[0::2][:n], a[1::2]
-        down = np.concatenate([a[2::2], up[-1:]])[:n]
-        lo, hi = cv2.min(up, down), cv2.max(up, down)
-        off = cv2.max(cv2.subtract(odd, hi), cv2.subtract(lo, odd))   # how far outside its two neighbours, 0 when between them
-        b, g, r = cv2.split(cv2.compare(off, STRIPE, cv2.CMP_GT))
-        m = cv2.dilate(cv2.max(cv2.max(b, g), r), np.ones((AROUND[1], AROUND[0]), np.uint8))
-        out[y0 + 1:y1:2] = cv2.copyTo(cv2.addWeighted(up, 0.5, down, 0.5, 0), m, odd.copy())
+        y0 += y0 % 2                                              # an even row first, as the weaving counts from the frame's top
+        n = (y1 - y0) // 2
+        cut = [n * i // BANDS for i in range(BANDS + 1)] if n >= 40 * BANDS else [0, n]
+        jobs += [(y0, n, a, b) for a, b in zip(cut, cut[1:])]
+
+    def band(j):
+        y0, n, a, b = j
+        lo, hi = max(0, a - 3), min(n, b + 3)                     # the method looks two rows of a half picture up and down
+        even, odd = slice(y0 + 2 * lo, y0 + 2 * hi, 2), slice(y0 + 2 * lo + 1, y0 + 2 * hi, 2)
+        out[y0 + 2 * a + 1:y0 + 2 * b:2] = _odd_rows(frame[even], before[even], after[even], before[odd], frame[odd])[a - lo:b - lo]
+
+    list(_pool(os.getpid()).map(band, jobs))
     return out
