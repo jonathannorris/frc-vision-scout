@@ -2,7 +2,7 @@
 // a top-down field map, a timeline (phases/shifts, hub counting, shooting per robot, fuel counters) and live per-robot
 // readouts, all synced to the frame the video shows. In local-file mode an optional canvas overlay can be drawn on the
 // video (off by default, so both modes look alike); nothing is ever drawn over YouTube's player.
-import { SLOTS, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamShort, teamText, isAbsent, isDoubtful, esc, fmtFtps, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, zoneWord } from "./data.js";
+import { SLOTS, trackAt, shootingAt, fuelActionAt, fuelAt, ovAt, fmtClock, fmtVideoTime, teamShort, teamText, isAbsent, isDoubtful, esc, fmtFtps, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, zoneWord, shiftName } from "./data.js";
 import { STYLE, slotColor, slotShape, allianceColor, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawTrail, drawLabel, labelSize, placeLabels, markerPath, withAlpha, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
@@ -492,9 +492,10 @@ export class Playback {
       g.fillStyle = isShift ? (+r.value.slice(1) % 2 ? "#40444c" : "#4b4f58") : shade[r.value] || "#26282d";
       const x0 = X(r.start), x1 = X(r.end);
       g.fillRect(x0, py, Math.max(1, x1 - x0 - 1), ph);
-      const lab = isShift ? r.value.slice(1) : r.value === "auto" ? "Auto" : "";
+      const n = isShift ? +r.value.slice(1) : 0, names = n ? [shiftName(n), n === 1 ? "Trans." : n === 6 ? "End" : String(n - 1)] : r.value === "auto" ? ["Auto"] : [];
       g.font = "600 10px system-ui, sans-serif"; g.textAlign = "center";
-      if (lab && g.measureText(lab).width + 4 < x1 - x0) { g.fillStyle = text; g.fillText(lab, (x0 + x1) / 2, py + ph / 2 + 0.5); }
+      const lab = names.find((t) => g.measureText(t).width + 4 < x1 - x0);
+      if (lab) { g.fillStyle = text; g.fillText(lab, (x0 + x1) / 2, py + ph / 2 + 0.5); }
     });
     label("Shift", py + ph / 2);
     g.fillText(L.narrow ? "Fuel" : "Fuel so far", w - 12, py + ph / 2);
@@ -581,7 +582,7 @@ export class Playback {
   }
   tipHtml(f, row) {
     const m = this.m, o = ovAt(m, f);
-    const ph = o.phase === "teleop" && o.shift_num >= 1 ? `shift ${o.shift_num} of 6` : (o.phase || "-");
+    const ph = o.phase === "teleop" && o.shift_num >= 1 ? shiftName(o.shift_num).toLowerCase() : (o.phase || "-");
     let s = `<b>${fmtVideoTime(f / m.fps)}</b> <br>${fmtClock(o.timer_s)} left, ${esc(ph)}`;
     if (row === "red" || row === "blue") s += `<br>${row} hub ${o[`${row}_arrow`] === 1 ? "counting" : "not counting"}`;
     if (SLOTS.includes(row)) {
@@ -706,7 +707,7 @@ export function liveAt(m, f) {
   // the shift's name and the time left in it are kept apart, so the strip can make the countdown stand out
   const inShift = o.phase === "teleop" && o.shift_num >= 1;
   const shifts = Number.isFinite(o.shift_total) ? o.shift_total : 6;
-  const shift = inShift ? `Shift ${blindEnd ? shifts : o.shift_num}/${shifts}` : "";
+  const shift = inShift ? shiftName(blindEnd ? shifts : o.shift_num, shifts) : "";
   const shiftLeft = inShift ? (blindEnd ? "0:00" : fmtClock(o.shift_timer_s)) : "";
   const al = (a) => {
     const af = m.allianceFuel && m.allianceFuel[a];
