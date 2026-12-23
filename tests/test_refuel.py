@@ -29,7 +29,7 @@ def root(tmp_path, monkeypatch):
     ran = []
 
     def run(cmd, env=None, cwd=None, **k):
-        ran.append(cmd[4:])
+        ran.append(cmd[6:])
         if "fuel" == cmd[-1] and "--from" in cmd:                    # the batch's fuel stage counts anew
             (cwd / "out" / M / "view_launches.csv").write_text("new")
         if "--from" in cmd:
