@@ -91,6 +91,8 @@ GPU_KINDS = ("detect", "identify", "identify_end", "match")   # tasks of the lon
 #   FRC_BATCH_GPU_PROCS=N     N GPU processes sharing the card (default 1); each loads its own detector and reader
 #   FRC_BATCH_PRETRACK_CPU=1  identify's in-stage tracker pass (END_PRETRACK) runs on a CPU worker between the
 #                             main-view reads and the end views, so the GPU process can take other work meanwhile
+#   FRC_READ_AHEAD=N          combined naming with FRC_BATCH_PRETRACK_CPU: the card reads the main view of up to N matches that still wait for
+#                             the matcher's decision (batch_matcher.read_ahead), instead of standing idle in this match's tracker passes
 #   FRC_GPU_SHARED=1          other batches use the card too: give memory back, wait when it is full (gpu_share.py)
 #   FRC_SHARE_BLOBS=1         the score-bar stage's video pass also finds the shots stage's blobs (shots_detect.py)
 # a stage re-runs when one of these ran (or re-ran) in this batch invocation
@@ -1731,6 +1733,10 @@ class Runner(MatcherFirstMixin):
                 self.st[m]["stages"]["identify"] = {"status": "running", "at": now(), "note": "main view read; "
                                                     "tracker pass on a CPU worker, then end views"}
                 save_status(self.st[m])
+                if getattr(self, "ahead", {}).get(m) and self.phase.get(m) == "await_decide":      # read ahead: the tracker pass uses the decision
+                    self.ahead[m] = "read"
+                    self.log(f"{m}: identify main view ok {rec.get('seconds')}s, ahead of the decision")
+                    return True
                 self.phase[m] = "pretrack"
                 self.log(f"{m}: identify main view ok {rec.get('seconds')}s; tracker pass queued (CPU)")
                 self.push(-3, "pretrack", (m,))

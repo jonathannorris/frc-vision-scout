@@ -1,5 +1,5 @@
 #!/bin/bash
-# ctl check | go <event ...>|<plan.json> | status | pause ["why"] | resume | stop | start | page | try <match ...> | trystatus | trystop | trystart | first <event> | boundary <event>      the full re-match on this PC (~/frc-rematch)
+# ctl check | go <event ...>|<plan.json> | status | pause ["why"] | resume | stop | start | page | lane2 <event> [matches] | lane2stop | have <event> | bars <event> | try <match ...> | trystatus | trystop | trystart | first <event> | boundary <event> [same | lane2 <next event>]      the full re-match on this PC (~/frc-rematch)
 # stop: everything of this run ends within seconds, also after a reboot it stays off; finished matches stay (staged/), start goes on with the stage that was cut off
 R=$HOME/frc-rematch; U=frc-rematch; T=$R/try; PY=$HOME/frc-train/identity/venv/bin/python; export PYTHONPATH=$R/code/src PYTHONDONTWRITEBYTECODE=1
 q() { $PY -m frc_vision_scout.season_queue --root "$@"; }
@@ -23,7 +23,21 @@ case "$1" in
   resume) q $R resume ;;
   page) q $R page ;;
   start) [ -e $R/state.json ] || { echo "nothing begun yet: ctl go <events>"; exit 1; }; on && echo started ;;
-  stop) systemctl --user stop $U-first 2>/dev/null; systemctl --user disable -q --now $U 2>/dev/null; stopped $U $R ;;
+  lane2) systemctl --user -q is-active ${U}2-guard && { echo "the second lane runs already"; exit 1; }; $PY $R/tools/lane2.py queue "$2" $3 && mkdir -p ${R}2/logs && systemd-run --user --collect -q --unit=${U}2-guard bash -c "exec bash $R/tools/lane2.sh >> ${R}2/logs/guard.log 2>&1" && echo "second lane: ${R}2/logs/guard.log, queue.log" ;;
+  have) # the videos of a held event are complete: every match of the plan has one; score bars beside the run, then handed over, then the go-ahead
+    $PY - "$2" <<P || exit 1
+import json,os,sys
+sys.path.insert(0,"$R/code/src"); q=json.load(open("$R/queue.json")); os.environ["FRC_NAS_DIR"]=q["env"]["FRC_NAS_DIR"]
+from frc_vision_scout import config
+ms=next(e["matches"] for e in q["events"] if e["event"]==sys.argv[1]); gone=[m for m in ms if not (p:=config.nas_video_path(m)) or p.stat().st_size<1e6]
+print(len(ms)-len(gone),"of",len(ms),"videos",gone[:5]); sys.exit(bool(gone))
+P
+    [ -e ${R}2/queue.json ] || $PY $R/tools/lane2.py queue 2026oncmp2 > /dev/null; mkdir -p ${R}2/logs
+    systemd-run --user --collect -q --unit=${U}-bars --nice=15 -p MemoryMax=2G -p KillMode=control-group -E PYTHONPATH=$PYTHONPATH -E PYTHONDONTWRITEBYTECODE=1 bash -c "{ $PY $R/tools/lane2.py bars $2 && $PY $R/tools/lane2.py take $2; touch $R/GO_$2; echo go-ahead for $2; } >> ${R}2/logs/bars.log 2>&1" && echo "score bars of $2, then it may start: ${R}2/logs/bars.log" ;;
+  bars) mkdir -p ${R}2/logs; [ -e ${R}2/queue.json ] || $PY $R/tools/lane2.py queue 2026oncmp2 > /dev/null
+    systemd-run --user --collect -q --unit=${U}-bars --nice=15 -p MemoryMax=2G -p KillMode=control-group -E PYTHONPATH=$PYTHONPATH -E PYTHONDONTWRITEBYTECODE=1 bash -c "$PY $R/tools/lane2.py bars $2 >> ${R}2/logs/bars.log 2>&1" && echo "score bars of $2: ${R}2/logs/bars.log" ;;
+  lane2stop) systemctl --user stop ${U}2-guard ${U}2 2>/dev/null; echo "second lane stopped; the first goes on" ;;
+  stop) systemctl --user stop ${U}2-guard ${U}2 ${U}-bars 2>/dev/null; systemctl --user stop $U-first 2>/dev/null; systemctl --user disable -q --now $U 2>/dev/null; stopped $U $R ;;
   try) shift; systemctl --user -q is-active $U-try && { echo "a trial is running"; exit 1; }
     [ ! -e $T ] || mv $T $T.$(date +%m%d_%H%M); mkdir -p $T; $PY $R/tools/make_queue.py $T --matches "$(IFS=,; echo "$*")" && tryunit ;;
   trystatus) q $T status ;;
@@ -33,6 +47,6 @@ case "$1" in
     systemctl --user -q is-active $U-first && { echo "it runs already"; exit 1; }
     systemd-run --user --collect -q --unit=$U-first --nice=10 -p MemoryMax=4G -p KillMode=control-group -E PYTHONPATH=$R/code_first/src -E PYTHONDONTWRITEBYTECODE=1 \
       bash -c "bash $R/tools/first.sh $e >> $R/logs/first.log 2>&1" && echo "second pass over the first matches of $e started: logs/first.log, first/matches.csv" ;;
-  boundary) systemd-run --user --collect -q --unit=$U-boundary bash -c "bash $R/tools/boundary.sh $2 >> $R/logs/boundary.log 2>&1" && echo "after $2 the run changes to code_next, or pauses" ;;
+  boundary) systemd-run --user --collect -q --unit=$U-boundary bash -c "bash $R/tools/boundary.sh $2 $3 $4 >> $R/logs/boundary.log 2>&1" && echo "after $2: ${3:-code_next, or a pause} $4" ;;
   *) sed -n 2,3p "$0" ;;
 esac

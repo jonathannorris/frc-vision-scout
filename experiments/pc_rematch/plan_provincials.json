@@ -1,8 +1,74 @@
-{"env": {"FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_empty"},
+{
+ "env": {
+  "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_empty",
+  "FRC_GPU_SHARED": 1,
+  "FRC_READ_AHEAD": 2
+ },
  "events": [
-  {"event": "2026onnob", "keep_folders": true},
-  {"event": "2026oncmp1", "overlap_group": 4, "keep_folders": true, "hold": "GO_after_2026onnob", "env": {"FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"}},
-  {"event": "2026oncmp2", "overlap_group": 4, "keep_folders": true, "hold": "GO_after_2026onnob", "env": {"FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"}},
-  {"event": "2026oncmp", "overlap_group": 4, "keep_folders": true, "hold": "GO_after_2026onnob", "env": {"FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"}},
-  {"event": "2026cahal", "keep_folders": true, "hold": "GO_after_2026onnob", "env": {"FRC_DETECT_LAYOUT_WEIGHTS": "require"},
-   "note": "empty photo library; held like the provincials only so that it does not start before them"}]}
+  {
+   "event": "2026onnob",
+   "keep_folders": true
+  },
+  {
+   "event": "2026oncmp1",
+   "overlap_group": 10,
+   "keep_folders": true,
+   "hold": "GO_after_2026onnob",
+   "env": {
+    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"
+   }
+  },
+  {
+   "event": "2026oncmp2",
+   "overlap_group": 10,
+   "keep_folders": true,
+   "hold": "GO_after_2026onnob",
+   "env": {
+    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"
+   }
+  },
+  {
+   "event": "2026oncmp",
+   "overlap_group": 10,
+   "keep_folders": true,
+   "hold": "GO_after_2026onnob",
+   "env": {
+    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026onnob"
+   }
+  },
+  {
+   "event": "2026cur",
+   "keep_folders": true,
+   "overlap_group": 10,
+   "hold": "GO_2026cur",
+   "env": {
+    "FRC_DETECT_LAYOUT_WEIGHTS": "require"
+   },
+   "note": "held until its videos are complete: ctl have <event>"
+  },
+  {
+   "event": "2026dal",
+   "keep_folders": true,
+   "overlap_group": 10,
+   "hold": "GO_2026dal",
+   "env": {
+    "FRC_DETECT_LAYOUT_WEIGHTS": "require"
+   },
+   "note": "held until its videos are complete: ctl have <event>"
+  },
+  {
+   "event": "2026cmptx",
+   "keep_folders": true,
+   "overlap_group": 10,
+   "hold": "GO_2026cmptx",
+   "env": {
+    "FRC_DETECT_LAYOUT_WEIGHTS": "require"
+   },
+   "note": "held until its videos are complete: ctl have <event>"
+  }
+ ],
+ "queue": {
+  "gpu_pause_s": 2,
+  "hold_max_s": 2400
+ }
+}
