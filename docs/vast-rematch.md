@@ -40,8 +40,10 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
    `$R ssh frc-rematch-1 "bash /root/fvs/kit/setup.sh"`. Read its first line: a power limit far below the card's default means a slow host
    (a 4090 held at 300 of 450 W was only 1.3 times as fast as a 5070 Ti). Destroy it and take another.
 5. **Run:** `$R ssh frc-rematch-1 "cd /root/fvs && venv/bin/python kit/make_roots.py lanes.json lanes && (nohup venv/bin/python kit/run_lanes.py lanes --parallel 4 > lanes.out 2>&1 < /dev/null &)"`.
-   **Four lanes** for a 16 GB card and 32 GB of memory (peak 15.7 GB of memory with four lanes). Five lanes filled both the card and the memory: steps were stopped and begun again for want of memory, and
-   one lane finished nothing in 47 minutes without any failure being reported.
+   **Four lanes** for a 16 GB card and 32 GB of memory (peak 15.7 GB of memory with four lanes). A reader takes up to 2.7 GB of the card, a matcher step 4.2 GB; a lane's card process holds about 4 GB of memory. With the code before
+   23 December five lanes filled both the card and the memory: steps were stopped and begun again for want of memory, and
+   one lane finished nothing in 47 minutes without any failure being reported. With the code of 23 December and the lanes
+   taking turns for the matcher step (tried only, not in the code) five fit, 19.7 GB of memory and 14.4 GB of the card, but were not faster: 10 matches in the time four lanes took for 16.
    When a lane's events are finished, `run_lanes.py` names the first 12 matches of each again with the event's own photos (`first_matches.py`, `--first 0` = not), see [The start of an event](#the-start-of-an-event).
 6. **Videos:** `$R videos frc-rematch-1 $W/season/m1.json --streams 8`, at the same time. A lane starts when all its videos have arrived. The command can be repeated; it sends
    only what is missing.
@@ -61,8 +63,9 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
 - **The run is stopped or the machine restarts:** the same `run_lanes.py` command again. Each lane goes on at the stage it had reached.
 - **The machine is lost:** rent another one, do steps 4 and 6, send back what was brought home (`$R send frc-rematch-2 $W/results/m1:lanes`), then step 5. What is there
   counts as done. Tried: a run killed in the middle of the reader on one machine was finished on another; the match came out the same as without the break.
-- **The card runs full** ("the card is full" in a match's log): normal with several lanes. `FRC_GPU_SHARED=1`, set by `make_roots.py`, makes a step give its memory back and wait
-  for room. Without it, four lanes on 16 GB failed within minutes. A lane that still loses a match to a full card is run again by itself, twice at most.
+- **The card runs full** ("the card is full" in a match's log): should no longer happen with four lanes on 16 GB (none in 40 matches on 23 December 2026; before that 7 to 17 times in
+  eight). It costs time, because the step starts again, and it can change a read: of two runs of one match, the one that was started again had one accepted read more. `FRC_GPU_SHARED=1`,
+  set by `make_roots.py`, makes a step give its memory back and wait for room. A lane that still loses a match to a full card is run again by itself, twice at most.
 - **A stage hangs** (no error, it only never ends): `FRC_STAGE_LIMIT=4`, set by `make_roots.py`, stops a stage at four times its usual time,
   at least ten minutes (GPU stages eight minutes more, the longest wait for room on the card). It is recorded as failed ("over its time limit"),
   the lane goes on, and the match is tried once more before it is left out. Limits: `src/frc_vision_scout/stage_limit.py`.
@@ -151,8 +154,35 @@ Measured on 22 December 2026 with the older code (0c9882a), detection to export 
 - **An event is one lane.** With four lanes a lane needs about 7 minutes a match: an event of 81 matches takes about 9.5 hours. Give the long events lanes of their own, or to the home PC, which works on one event
   at a time with the whole machine.
 - **The code of 23 December 2026** (score bars read afresh, side views, scoring attempts, one pass over the video): 32 mixed matches in 3,421 s with four lanes, 107 s a match, on a 5070 Ti with a Ryzen 7 7700 (experiment 105).
-  The card was 84 % busy and nearly all eight cores: take a processor with 12 or more cores at the same price.
+  The card was 82 % busy and nearly all eight cores: take a processor with 12 or more cores at the same price.
 - Score bars alone: 13 s a match with seven workers (71 matches). 103 of 103 from five events, read afresh, equal the stored ones byte for byte.
+
+### What the speed work changed (experiment 105, 23 December 2026)
+
+The same eight matches (five layouts), four lanes, the same RTX 5070 Ti, from the camera fits only; tracks, exports, counters, accepted reads and names are the same
+([what was done](pipeline.md#one-pass-over-the-video-and-other-time-savers-experiment-105-23-dec-2026)):
+
+| | Before (main 177fe1f) | After, without the faster counter of experiment 94 |
+|---|---|---|
+| Processor time | 9,642 s | 6,263 s |
+| Card full, step started again | 7 times | never |
+
+One match alone, score bar and camera fit given, Ryzen 7 7700, in seconds (before: main f8878fa; after: main d1fd3c2, with the faster counter):
+
+| | Waiting | Processor | Card |
+|---|---|---|---|
+| Ontario split | 307 -> 238 | 771 -> 488 | 103 -> 100 |
+| Houston | 383 -> 257 | 942 -> 596 | 95 -> 89 |
+| California | 320 -> 216 | 824 -> 519 | 79 -> 72 |
+| Durham, large bar | 181 -> 216 | 424 -> 391 | 103 -> 111 |
+| One camera (Cabarrus) | 130 -> 111 | 491 -> 262 | 45 -> 41 |
+
+Durham's matches with the large bar got their alliance views and the count of scoring attempts in between; that is the longer time.
+
+- The card sets the pace: 88 s of card time a match with four lanes, most of it the bumper reader, which already uses it near its limit. A bigger card at twice the price does not pay (a 4090 was 1.3 times as fast), and
+  several lanes on the card at the same moment (NVIDIA's MPS) gained nothing.
+- 959 matches at 107 s are about 29 machine-hours.
+
 
 ## What can go wrong
 

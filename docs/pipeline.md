@@ -1430,6 +1430,26 @@ Measured on the batch PC (AMD RX 9070 XT, 16 GB of memory, experiment 37, the 18
   the tracker pass gives the same `tracks.csv` in a plain process and in one that has loaded the card and the
   detector (3 matches). Two GPU processes were not compared (stopped before any match finished).
 
+### One pass over the video, and other time savers (experiment 105, 23 Dec 2026)
+
+Results are unchanged by all of these; proof and timings are in `data/work/exp105_speed_20261222`.
+
+- **One pass over the video** (`one_pass.py`, `FRC_ONE_PASS=1`; the season queue sets it, `"one_pass": false` in `queue.json` switches it off; off in
+  a plain `batch run`). The detector's pass hands its frames on, so the alliance views with the headings, the tracker's colour features and, with
+  `FRC_KEEP_SIGHTINGS=1`, the field camera's moving balls are done in it. `status.json` says so under `detect.result.one_pass`. A part that fails is
+  left to its own stage, which reads the video as before.
+- **The detector looks at the match and 10 s around it** (`detect.frames_to_read`), in whole batches counted from the start of the video, so every
+  row it keeps is the one a pass over the whole video gives. `detections.csv` is shorter for it; nothing uses the frames left out
+  (Houston and California videos have about a fifth of them). `FRC_DETECT_WHOLE_VIDEO=1`: all frames.
+- **Four threads for the video decoder** (`video.open_video`, `FRC_DECODE_THREADS=N`, 0 = as before). OpenCV used one per processor thread: about
+  40 % more processor time for the same pictures.
+- **The shot counter's balls are looked for early**, on a processor worker while the card reads the match (`batch.task_balls`). Needs
+  `FRC_KEEP_SIGHTINGS=1` and two workers; `FRC_BALLS_EARLY=0` switches it off.
+- **The bumper reader** scores a number and all its token splits side by side, on the same keys and values, and looks at the vocabulary in slices:
+  5 % less card time, 1.8 instead of 3.6 GB of the card.
+- **NVIDIA cards** (`gpu_share.prepare`): the processor sleeps while it waits for the card (`FRC_GPU_WAIT=spin`: as before), and PyTorch's memory
+  grows in segments.
+
 ### Combined naming, the default with `--identity` (since 19 Dec 2026)
 
 With `--identity` (or `FRC_IDENTITY_AUTO=1`) robots are named by the bumper-number reader and the same-robot
