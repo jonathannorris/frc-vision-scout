@@ -8,9 +8,12 @@ and at some events most of a flight with it; the alliance views see those, often
      The banner is found as a steady dark grey box and counts as hidden, not as "no ball there". A flight that does not come
      down at a hub is followed to the floor.
   2. What can be a pass by the owner's rule and by physics: launched outside the own side, down at least 10 ft
-     (shots.PASS_GAIN_M) nearer the own wall, on the field, and not at the opponents' hub.
+     (shots.PASS_GAIN_M) nearer the own wall, on the field, and not at the opponents' hub. A flight the field camera saw
+     clearly needs only 5 ft (SURE_GAIN): some robots pass from beside their hub.
   3. The lists are joined ball by ball: each view's passes are matched one to one with the field picture's, what is left of the
      two views with each other. A pass only one view saw needs more evidence (ONE_VIEW).
+  4. The range (passes_low, passes_high) says how much of such a flight the field camera could show from where the robot
+     passed (open_share): behind the banner balls are missed, not absent.
 Switch: FRC_VIEW_PASSES=0 leaves the passes to the alliance views alone (a few clear ones, no count).
 """
 from __future__ import annotations
@@ -28,11 +31,13 @@ from . import view_launches as VL
 from .shots import PASS_GAIN_M
 
 ENV = "FRC_VIEW_PASSES"
-AREA = VB.Area(rows=(0, 540), left=(0,), blank=(), mask=(270, 960))      # the field camera's window in a canonical frame
+AREA = VB.FIELD                      # the field camera's window in a canonical frame
 OVER = 1.3                           # m: a pass rises at least this high
 FLOOR, LONGEST = 0.3, 2.1            # m, s: a flight that meets no hub is followed down to here, at most this long
+SURE_GAIN, SURE_P, SURE_N = 1.5, 0.97, 18       # m, evidence, sightings: the homeward line for a flight clearly seen
 SPARE, HUB_FAR = 1.5, 4.0            # m: a pass comes down on the field with this to spare, this far from the opponents' hub
 EVIDENCE, ONE_VIEW = 0.5, 0.9        # least evidence; the same for a pass only one alliance view saw
+LOW, HIGH, HIDDEN = (2.0, 0.15), (4.0, 0.15), 2.0   # range: passes -/+ (balls, share), and + share of the hidden part
 SAME = 4.0                           # frames: two cameras' launch frames of one ball
 COLUMNS = ["f", "i", "al", "p", "n", "view", "ax", "ay", "az", "vx", "vy", "vz"]
 
@@ -42,15 +47,10 @@ def enabled() -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ the field picture
-def banner_in(frames) -> tuple:
-    """Boxes (x0, y0, x1, y1) of a title banner over the field picture: dark grey, the same in nearly every frame given."""
-    share, n = np.zeros((150, 1920), np.float32), 0
-    for im in frames:
-        im = im[:150].astype(np.int16)
-        hi, lo = im.max(2), im.min(2)
-        share += (hi <= 46) & (lo >= 18) & (hi - lo <= 9)
-        n += 1
-    k = cv2.morphologyEx((share >= 0.85 * max(n, 1)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 60), np.uint8))
+def banner_in(share: np.ndarray) -> tuple:
+    """Boxes (x0, y0, x1, y1) of a title banner over the field picture: dark grey in nearly every frame. share: how often
+    (0-255) each pixel of the top rows was (view_balls.banner_grey)."""
+    k = cv2.morphologyEx((share >= 0.85 * 255).astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 60), np.uint8))
     k = cv2.morphologyEx(k, cv2.MORPH_CLOSE, np.ones((41, 41), np.uint8))
     _, _, boxes, _ = cv2.connectedComponentsWithStats(k)
     return tuple((int(x), int(y), int(x + w), int(y + h)) for x, y, w, h, a in boxes[1:]
@@ -58,15 +58,19 @@ def banner_in(frames) -> tuple:
 
 
 def banner(match_id: str, start: int, end: int, n: int = 40) -> tuple:
-    from .video import read_frame
+    """From the kept field sightings, else from n frames of the video."""
+    grey = VB.kept_grey(match_id)
+    if grey is None:
+        from .video import read_frame
 
-    def frames():
+        total, got = np.zeros((VB.GREY_ROWS, 1920), np.int64), 0
         for f in np.linspace(start, end - 1, n).astype(int):
             try:
-                yield read_frame(match_id, int(f))
+                total, got = total + VB.banner_grey(read_frame(match_id, int(f))), got + 1
             except IndexError:
                 continue
-    return banner_in(frames())
+        grey = total * 255 // max(got, 1)
+    return banner_in(grey)
 
 
 class FieldPicture(VL.Picture):
@@ -97,8 +101,8 @@ def flights(c: VL.Counter) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
-def can_be(d: pd.DataFrame) -> np.ndarray:
-    """Does this flight go where a pass can go?"""
+def can_be(d: pd.DataFrame, field: bool = False) -> np.ndarray:
+    """Does this flight go where a pass can go? field: seen by the field camera."""
     def down_at(z):
         root = d.vz ** 2 + 2 * VL.G * (z - d.az)
         s = (d.vz + np.sqrt(root.clip(lower=0))) / -VL.G
@@ -111,7 +115,8 @@ def can_be(d: pd.DataFrame) -> np.ndarray:
     hx, hy, over = down_at(VL.HUB_Z)
     theirs = VL.HUBS[np.where(red, 1, 0)]
     far = ~over | (np.hypot(hx - theirs[:, 0], hy - theirs[:, 1]) >= HUB_FAR)
-    return ((d.p >= EVIDENCE) & (gain >= PASS_GAIN_M) & on & far).to_numpy()
+    line = np.where(field & (d.p >= SURE_P) & (d.n >= SURE_N), SURE_GAIN, PASS_GAIN_M)
+    return ((d.p >= EVIDENCE) & (gain >= line) & on & far).to_numpy()
 
 
 ON_FLOOR = 0.05                      # m: a ball on the floor
@@ -145,15 +150,37 @@ def join(field: pd.DataFrame, views: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values(["f", "i"], ignore_index=True).astype({"i": int, "al": int, "n": int})
 
 
-def count(match_id: str, views: VL.Counter, src: VL.Sources, field: list[dict], start: int, end: int, n: int) -> pd.DataFrame:
-    """The passes of a match whose alliance views are counted already."""
-    c = VL.count([field_picture(match_id, start, end, n)], src, field, n)
-    a, b = flights(c), flights(views)
-    out = join(a[can_be(a)].reset_index(drop=True), b[can_be(b)].reset_index(drop=True))
-    return out[(out.f.round() >= start) & (out.f.round() < end)].reset_index(drop=True)
+def open_share(pic: VL.Picture, passes: pd.DataFrame) -> np.ndarray:
+    """Per robot: how much of an expected pass the field camera can show from where this robot passed (1 = all of it)."""
+    out = np.ones(6)
+    for i, g in passes.groupby("i"):
+        P = np.c_[g.ax, g.ay, np.full(len(g), VL.ROBOT[1])]
+        seen = []
+        for p, v in zip(P, VL.toward_hub(P, np.full(len(g), i))[0]):
+            t = np.arange(1, int((v[2] + np.sqrt(v[2] ** 2 - 2 * VL.G * p[2])) / -VL.G * VL.FPS))
+            X = VL.path(p, v, 0, t)
+            seen.append(pic.pane.shows(pic.cam.project(X), np.nan_to_num(pic.cam.radius(X), nan=9.0)).mean())
+        out[int(i)] = float(np.mean(seen))
+    return out
 
 
-def into_tables(ev: pd.DataFrame, robots: pd.DataFrame, passes: pd.DataFrame, teams: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
+def span(n: int, open_: float) -> tuple[int, int]:
+    """Low and high of a robot's passes: n counted, open_ = the share of such a flight the field camera can show."""
+    if n == 0:
+        return 0, int(LOW[0])
+    return max(0, int(np.floor(n * (1 - LOW[1]) - LOW[0]))), int(np.ceil(n * (1 + HIGH[1] + HIDDEN * (1 - open_)) + HIGH[0]))
+
+
+def count(match_id: str, views: VL.Counter, src: VL.Sources, field: list[dict], start: int, end: int, n: int) -> tuple[pd.DataFrame, np.ndarray]:
+    """(the passes of a match whose alliance views are counted already, open_share of each robot)."""
+    pic = field_picture(match_id, start, end, n)
+    a, b = flights(VL.count([pic], src, field, n)), flights(views)
+    out = join(a[can_be(a, field=True)].reset_index(drop=True), b[can_be(b)].reset_index(drop=True))
+    out = out[(out.f.round() >= start) & (out.f.round() < end)].reset_index(drop=True)
+    return out, open_share(pic, out)
+
+
+def into_tables(ev: pd.DataFrame, robots: pd.DataFrame, passes: pd.DataFrame, open_: np.ndarray, teams: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
     """view_launches' tables with these passes in place of the alliance views' own."""
     from .shots import SLOTS
 
@@ -163,4 +190,6 @@ def into_tables(ev: pd.DataFrame, robots: pd.DataFrame, passes: pd.DataFrame, te
                             seen_by=passes.seen_by, points=passes.n, maybe_two=0))
     keep = ev[ev.target != "pass"]
     ev = pd.concat([x for x in (keep, new) if len(x)] or [ev], ignore_index=True).sort_values(["launch_frame", "slot"], ignore_index=True)
-    return ev, robots.assign(passes=[int((new.slot == s).sum()) for s in robots.slot])
+    n = [int((new.slot == s).sum()) for s in robots.slot]
+    r = [span(k, open_[SLOTS.index(s)]) for k, s in zip(n, robots.slot)]
+    return ev, robots.assign(passes=n, passes_low=[lo for lo, _ in r], passes_high=[hi for _, hi in r])

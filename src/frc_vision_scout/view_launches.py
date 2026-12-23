@@ -1249,7 +1249,7 @@ def run(match_id: str) -> dict | None:
 
     passes = not field and PS.enabled() and (od / "calibration.json").exists()
     if passes:
-        flights_, robots = PS.into_tables(flights_, robots, PS.count(match_id, c, src, seen_before, start, end, n), teams)
+        flights_, robots = PS.into_tables(flights_, robots, *PS.count(match_id, c, src, seen_before, start, end, n), teams)
     flights_.to_csv(od / EVENTS_FILE, index=False)
     robots.to_csv(od / ROBOTS_FILE, index=False)
     views = {"both": "field camera"} if field else {("red", "blue")[p.ends[0]]: ("left", "right")[p.view] for p in pics}

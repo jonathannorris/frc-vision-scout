@@ -2,6 +2,7 @@
 import numpy as np
 import pandas as pd
 
+from frc_vision_scout import view_balls as VB
 from frc_vision_scout import view_launches as VL
 from frc_vision_scout import view_passes as PS
 
@@ -23,6 +24,8 @@ def test_only_flights_that_go_where_a_pass_goes():
                  (60, 3, 0.9, 0, (14.5, 4.0), (-2.9, 0.0, 6.0)),       # down at the red hub: the red robot's shot
                  (70, 0, 0.3, 0, (8.0, 4.0), HOME))                    # hardly seen
     assert PS.can_be(d).tolist() == [True, False, True, False, False, False, False]
+    short = _flights(*[(10, 0, p, 0, (10.5, 4.0), (2.0, 0.0, 5.5)) for p in (0.99, 0.9)])         # about 2.4 m of gain
+    assert PS.can_be(short, field=True).tolist() == [True, False] and not PS.can_be(short).any()
 
 
 def test_every_ball_counts_once_whoever_saw_it():
@@ -49,11 +52,12 @@ def test_alliances_never_share_a_ball():
 def test_banner_is_a_steady_dark_grey_box():
     rng = np.random.default_rng(0)
     frames = [rng.integers(60, 200, (1080, 1920, 3)).astype(np.uint8) for _ in range(6)]
-    assert PS.banner_in(frames) == ()
+    share = lambda: sum(VB.banner_grey(im).astype(int) for im in frames) * 255 // len(frames)      # noqa: E731
+    assert PS.banner_in(share()) == ()
     for im in frames:
         im[15:68, 400:1520] = 32
         im[30:50, 700:1200:7] = 230                                     # its lettering
-    (box,) = PS.banner_in(frames)
+    (box,) = PS.banner_in(share())
     assert abs(box[0] - 400) < 12 and abs(box[2] - 1520) < 12 and box[1] <= 15 and abs(box[3] - 68) < 12
 
 
@@ -69,8 +73,8 @@ def test_tables_take_the_joined_passes():
                            evidence=[0.9, 0.99], seen_by="arc", points=[20, 20], maybe_two=[1, 0]))
     robots = pd.DataFrame(dict(slot=["R1", "R2"], launches=[2, 0], passes=[1, 0]))
     out = PS.join(_flights((30, 1, 0.9, 0, (8, 4), HOME), (31, 1, 0.9, 0, (8, 4), HOME)), _flights())
-    e, r = PS.into_tables(ev, robots, out, {"R2": 7})
-    assert r.passes.tolist() == [0, 2] and r.launches.tolist() == [2, 0]
+    e, r = PS.into_tables(ev, robots, out, np.ones(6), {"R2": 7})
+    assert r.passes.tolist() == [0, 2] and r.passes_low.tolist()[1] <= 2 <= r.passes_high.tolist()[1] and r.launches.tolist() == [2, 0]
     assert e.target.tolist() == ["own_hub", "pass", "pass"] and e.team.tolist() == [1, 7, 7]
 
 
@@ -79,3 +83,9 @@ def test_switch(monkeypatch):
     assert PS.enabled()
     monkeypatch.setenv(PS.ENV, "0")
     assert not PS.enabled()
+
+
+def test_a_hidden_flight_widens_the_range_upward():
+    lo, hi = PS.span(100, 1.0)
+    lo2, hi2 = PS.span(100, 0.6)
+    assert lo == lo2 == 83 and hi == 119 and hi2 > 180 and PS.span(0, 1.0) == (0, 2)

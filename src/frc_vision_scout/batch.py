@@ -952,10 +952,15 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
 
         def fuel():
             from . import fuel as F
+            from . import fuel_views as FV
 
             cli.check_inputs("fuel", m)
-            F.run(m)
-            view_launches_extra(m)
+            if FV.enabled():   # FRC_FUEL_FROM_VIEWS=1: the split rests on the launches the alliance views show
+                FV.count_launches(m)
+                F.run(m)
+            else:
+                F.run(m)
+                view_launches_extra(m)
             return fuel_stats(m)
 
         def figures():

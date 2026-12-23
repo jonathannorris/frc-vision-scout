@@ -62,6 +62,8 @@ export const CSS = `
 .r3d .topbtns { grid-column: 3; justify-self: end; display: flex; gap: 6px; }
 /* About ("?") and full screen: square icon buttons of the same size in every layout */
 .r3d .topbtns .fsBtn, .r3d .topbtns .aboutBtn { width: 36px; height: 36px; padding: 0; }
+/* these lie on the picture, which can be bright behind them (Follow is close up) */
+.r3d .topbtns button, .r3d .card.line button { background: rgba(20, 24, 31, 0.85); }
 .r3d .aboutBtn { position: relative; font-weight: 800; }
 .r3d.noscore .score, .r3d.noscore .title { visibility: hidden; }
 .r3d.noscore .hud { background: none; }
@@ -138,7 +140,8 @@ export const CSS = `
 .r3d .labels.on { background: rgba(255, 255, 255, 0.22); }
 
 /* ---------------------------------------------------------------- about */
-.r3d .about { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 10; }
+/* a <dialog>: the browser's own size, border and colours are undone here */
+.r3d .about { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; color: inherit; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 10; }
 .r3d .panel {
   position: relative; max-width: 620px; max-height: 100%; display: flex; flex-direction: column; overflow: hidden; background: #121821;
   border: 1px solid var(--line); border-radius: 12px; font-size: 14px; line-height: 1.45; user-select: text; -webkit-user-select: text;
@@ -152,9 +155,13 @@ export const CSS = `
 .r3d .panel li { margin: 3px 0; display: list-item; }
 .r3d .panel p { margin: 8px 0; }
 .r3d .panel b { font-weight: 700; }
-.r3d .aboutStats, .r3d .aboutTeams, .r3d .aboutMatch, .r3d .panel .fine { color: #c3ccd8; font-size: 13px; }
+.r3d .aboutStats, .r3d .aboutTeams, .r3d .panel .fine { color: #c3ccd8; font-size: 13px; }
 .r3d .aboutClose { width: 36px; padding: 0; flex: none; }
 .r3d .aboutSum { color: #e9edf3; }
+.r3d .panel:focus { outline: none; }
+/* how to move the view: for fingers or for a mouse, whichever this device has */
+@media (pointer: coarse) { .r3d .mouseHelp { display: none; } }
+@media not all and (pointer: coarse) { .r3d .touchHelp { display: none; } }
 
 .r3d .loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 15px; background: var(--bg); padding: 20px; text-align: center; }
 /* the close control of the fill-the-window full screen (browsers without element full screen, e.g. iPhone Safari) */
@@ -266,6 +273,18 @@ export const CSS = `
 .r3d.tiny .panel h2 { font-size: 15px; }
 .r3d.tiny .panel h3 { font-size: 11.5px; margin-top: 9px; }
 .r3d.tiny .aboutClose { width: 32px; min-height: 32px; }
+
+/* the About panel on a phone: the whole page, whatever the size of the replay's box (.page: set in replay.js while the
+   dialog is modal). .r3d.r3d: outranks the tiny rules above */
+.r3d.r3d .about.page { position: fixed; padding: 0; background: #121821; }
+.r3d.r3d .about.page .panel { width: 100%; height: 100%; max-width: none; border: 0; border-radius: 0; font-size: 16px; line-height: 1.5; }
+.r3d.r3d .about.page .phead { touch-action: none; border-bottom: 1px solid var(--line);
+  padding: calc(8px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 8px calc(18px + env(safe-area-inset-left, 0px)); }
+.r3d.r3d .about.page .pbody { padding: 4px calc(18px + env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) calc(18px + env(safe-area-inset-left, 0px)); }
+.r3d.r3d .about.page h2 { font-size: 20px; }
+.r3d.r3d .about.page h3 { font-size: 14px; margin-top: 18px; }
+.r3d.r3d .about.page .aboutStats, .r3d.r3d .about.page .aboutTeams, .r3d.r3d .about.page .fine { font-size: 15px; }
+.r3d.r3d .about.page .aboutClose { width: 44px; min-height: 44px; font-size: 16px; }
 
 /* ui.camera / ui.labels hidden: no camera menu / no labels button */
 .r3d.nocam .cam, .r3d.nolabels .labels { display: none; }

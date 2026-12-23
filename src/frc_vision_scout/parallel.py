@@ -22,9 +22,14 @@ def fork_map(fn, items, workers: int) -> list:
     items = list(items)
     if workers < 2 or len(items) < 2 or not sys.platform.startswith("linux") or mp.current_process().daemon:
         return [fn(x) for x in items]
+    import cv2
+
     _JOB = (fn, items)
+    threads = cv2.getNumThreads()
+    cv2.setNumThreads(1)          # ends the thread pool here: a child that inherits one that has worked hangs (experiment 102)
     try:
         with mp.get_context("fork").Pool(min(workers, len(items))) as pool:
             return pool.map(_call, range(len(items)), chunksize=1)
     finally:
         _JOB = ()
+        cv2.setNumThreads(threads)

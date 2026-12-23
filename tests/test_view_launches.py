@@ -330,3 +330,13 @@ def test_a_layout_without_a_picture_to_count_in_is_left_alone(tmp_path, monkeypa
     monkeypatch.setattr(LY, "match_spec", lambda m: LY.COMPOSITES["cmp2026"])
     assert VL.run("x") is None                                     # no field calibration yet
     assert not (tmp_path / VL.ROBOTS_FILE).exists()
+
+
+def test_forked_work_goes_on_after_the_parent_used_opencvs_threads():
+    from frc_vision_scout import parallel
+
+    im = np.random.default_rng(0).integers(0, 255, (1080, 1920, 3), np.uint8)
+    n = cv2.getNumThreads()
+    cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2HSV), (9, 9), 2)      # wakes the pool a forked child would wait for
+    got = parallel.fork_map(lambda k: cv2.cvtColor(im, cv2.COLOR_BGR2HSV)[:, :, k].sum(), [0, 1], 2)
+    assert got == [cv2.cvtColor(im, cv2.COLOR_BGR2HSV)[:, :, k].sum() for k in (0, 1)] and cv2.getNumThreads() == n
