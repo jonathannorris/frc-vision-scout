@@ -124,6 +124,7 @@ def test_no_counter_files_is_the_old_split(match, monkeypatch):
 def test_the_bar_decides_when_it_has_more_balls_than_launches(match, monkeypatch):
     m, views = match
     monkeypatch.setenv(FV.ENV, "1")
+    monkeypatch.setattr(FV, "LOW_RATIO", 0)                            # without the rule for far too few launches
     views([(200, "R1", "own_hub", 0), (260, "R1", "own_hub", 1)])      # 3 balls launched, 50 counted
     inp, est, rf, af = split(m)
     more = fuel.limits(inp, est)
@@ -163,6 +164,39 @@ def test_fuel_and_launches_mean_the_same_period_and_add_up(match, monkeypatch):
         assert sum(n[s, p]["shots"] for p in names if p != "auto") == n[s, "teleop"]["shots"]
     # R1 fires from frame 100 to 334, the bar counts 78 frames later: balls of auto stay in auto (up to frame 299)
     assert abs(rf.loc[("R1", "auto")].fuel_est - 34) <= 1 and abs(rf.loc[("R1", "shift1")].fuel_est - 6) <= 1
+
+
+def test_an_alliance_with_far_fewer_launches_than_balls_is_split_as_without_a_view(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    r1 = [(100 + 6 * i, "R1", "own_hub", 0) for i in range(40)]
+    b1 = [(100 + 20 * i, "B1", "own_hub", 0) for i in range(12)]
+    views(r1 + b1)                                                     # 40 launches for 50 balls: exactly 0.8, still used
+    _, n, inp, _ = _both(m, monkeypatch)
+    assert inp.extra["views"]["low"] == [] and inp.extra["views"]["alliances"] == ["red", "blue"]
+    assert n["R1", "total"]["attempts_low"] is False
+    views(r1[:39] + b1)                                                # 39: just below
+    rf, n, inp, af = _both(m, monkeypatch)
+    assert inp.extra["views"]["low"] == ["red"] and inp.extra["views"]["alliances"] == ["blue"]
+    views(fitted=("blue",))
+    want = split(m)[2]
+    cols = ["fuel_est", "fuel_low", "fuel_high", "hub_launches_detected", "launch_source"]
+    red = [s for s in rf.index if s[0][0] == "R"]
+    assert rf.loc[red, cols].equals(want.loc[red, cols])               # the same as with no usable view of red
+    assert not (rf.loc[red].confidence == "A").any()
+    views(r1[:39] + b1)
+    inp, est, rf, af = split(m)
+    rows = {(r["slot"], r["period"]): r for r in FV.robot_launches(
+        inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est), fuel={k: r.fuel_low for k, r in rf.iterrows()},
+        bar={k: r.counter_balls for k, r in af.iterrows()})}
+    for p in ("auto", "shift1", "teleop", "total"):
+        r = rows["R1", p]
+        assert r["attempts_low"] is True and r["source"] == "alliance_view" and r["shots"] is not None
+        assert r["shots_low"] <= r["shots"] <= r["shots_high"]
+    assert all(rows[s, "total"]["shots_high"] >= 50 for s in ("R1", "R2", "R3"))
+    assert rows["B1", "total"]["attempts_low"] is False
+    views(r1[:39] + b1, fitted=("blue",))
+    assert {r["attempts_low"] for r in _both(m, monkeypatch)[1].values() if r["alliance"] == "red"} == {None}
 
 
 def test_a_match_without_shifts_has_all_of_teleop_in_one_period(match, monkeypatch):
@@ -214,7 +248,7 @@ def test_the_exports_launches_and_shooting_come_from_the_counter(match, monkeypa
     T = D.Table("launches.csv", list(L.columns), [[str(x) for x in r] for r in L.itertuples(index=False)])
     old = {"launches.csv": T, "shooting.csv": T, "fuel_report.json": {}}
     assert D.launch_tables_of(m, old) is old                                        # split without the switch: untouched
-    src = D.launch_tables_of(m, old | {"fuel_report.json": dict(launch_source=dict(alliances=dict(red="alliance_view", blue="field_camera")))})
+    src = D.launch_tables_of(m, old | {"fuel_report.json": dict(robot_launches=[dict(source="alliance_view"), dict(source="none")])})
     assert src["launches.csv"].col("slot").count("R1") == 40 and set(src["shooting.csv"].col("shooting")) == {"True", "False"}
 
 

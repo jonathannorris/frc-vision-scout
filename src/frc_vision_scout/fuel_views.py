@@ -16,6 +16,7 @@ no launch before them stay unattributed, and robots + human player + unattribute
   - a robot gets balls up to its counted launches first, then up to their high (caps(), by period and match). Where the bar
     has more than that, launches were missed: the bar decides, and the robot's launches of that period go up to its fuel,
     their high with them (fuel.limits, shots_added);
+  - an alliance with fewer than 0.8 counted launches per ball on the bar is split as without a view (too_few());
   - launches the counter finds less often weigh more (seen_share), and their high is higher.
 The export's "launches" and "shooting" come from the same counter (launch_tables); balls only the bar proves are not in them.
 The counter's passes are used nowhere: they are far too few on real video.
@@ -44,6 +45,7 @@ FIELD_SOURCE = "field_camera_v3"      # view_launches.SOURCE_FIELD
 SEEN, CLOSE_M = (0.92, 0.79, 0.80), 1.5   # share of launches found: usually, this near the alliance camera, robot not detected
 BAD_HIGH = 0.5        # the high of the launches goes up by this share of those seen badly (either of the last two)
 RAISE = True          # more fuel than counted launches in a period: the count goes up to the fuel (False: only its high)
+LOW_RATIO = 0.8       # simulated matches: 0.86 at least, 32 real provincials and Niagara matches: 2 of 60 alliances below
 DOUBT_FUEL, DOUBT_RATIO = 100, 2.0   # in Ontario at most 1.74 times the bar on real matches, 1.96 in simulation (experiment 102)
 
 
@@ -129,7 +131,7 @@ def evidence_rows(hub: pd.DataFrame, views: dict, tr: pd.DataFrame) -> pd.DataFr
     al = hub.best_slot.fillna("").map(lambda s: "" if not s else s.split("_")[1] if "_" in s else _al(s))
     keep = hub[~al.isin(als) | (hub.unassigned_reason == "human_player")].assign(balls=1.0)
     v = views["events"]
-    v = v[v.target == "own_hub"]
+    v = v[(v.target == "own_hub") & v.alliance.isin(als)]
     where = set()
     if "status" in tr:
         t = tr[tr.status != "detected"]
@@ -176,6 +178,15 @@ def throws(n: float) -> tuple[int, int]:
     return n, span(n, 0.0, 0)[1] if n else 0
 
 
+def too_few(views: dict, periods: list, scored: dict) -> list[str]:
+    """Alliances with fewer than LOW_RATIO counted launches (robots, and human throws) per ball the bar counted. scored:
+    alliance -> (fuel on the bar, human throws). An alliance cannot score more than it sent: there the counter missed so
+    many (pale balls before lamps or a white screen) that its shares say nothing."""
+    _, a, b = _with_sums(periods)[-1]
+    return [al for al in views["alliances"] if scored[al][0] > 0 and
+            sum(shots_of(views, s, a, b)[0] for s in SLOTS if _al(s) == al) + scored[al][1] < LOW_RATIO * scored[al][0]]
+
+
 def _with_sums(periods: list) -> list[tuple[str, int, int]]:
     """auto, shift1.., teleop, total from the fuel model's periods."""
     per = [(n, a, b) for n, a, b in periods if n != "post"]
@@ -202,7 +213,7 @@ def doubtful(views: dict, periods: list, scored: dict) -> dict:
 
 
 def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None = None,
-                   fuel: dict | None = None, more: dict | None = None) -> list[dict]:
+                   fuel: dict | None = None, more: dict | None = None, bar: dict | None = None) -> list[dict]:
     """One row per robot and period (auto, shift1.., teleop, total): launches at the own hub (shots) with a low and a high.
     source: "alliance_view" (Ontario), "field_camera_v3" (Houston and California: the same counter in the field camera), or
     "none" without numbers for robots of an alliance without a usable view. passes, passes_low and passes_high
@@ -210,12 +221,16 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
     video the counter found 3 to 32 passes where 119 to 219 were thrown (experiment 94). Passes stay with the field
     camera's detection (launches.csv) until a later version. shots_unsure is filled by the export (with_unsure).
     more: fuel.limits(). Where the bar proves that launches were missed (more fuel in a period than counted launches) the
-    count goes up to the fuel, its high by as much, and shots_added says by how many; teleop and total are the sums."""
+    count goes up to the fuel, its high by as much, and shots_added says by how many; teleop and total are the sums.
+    attempts_low: far fewer launches counted than balls scored (too_few()). The fuel is then split by the field camera, the
+    count is uncertain and its high at least the alliance's fuel in that period. bar: (alliance, period) -> that fuel."""
+    # the split's own alliances, and those whose counts were too few to split by (attempts_low): their numbers are shown
+    counted, low = views["alliances"] + views.get("low", []), views.get("low", [])
     per = _with_sums(periods)
     down = doubtful(views, periods, scored or {})
     rows = []
     for s in SLOTS:
-        seen = _al(s) in views["alliances"]
+        seen = _al(s) in counted
         for n, a, b in per:
             k, lo, hi = shots_of(views, s, a, b) if seen else (None, None, None)
             add = None if k is None else 0
@@ -224,11 +239,14 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
             if seen and more:
                 add = sum(more[s][q][0] for q, _, _ in periods if n in (q, "total") or n == "teleop" and q != "auto")
                 k, hi = (k + add if RAISE else k), hi + add
-                if n in ("auto", "total") or n.startswith("shift"):
+                if _al(s) not in low and (n in ("auto", "total") or n.startswith("shift")):
                     lo = min(max(lo, fuel[s, n]), k)          # what it scored at least, it launched
+            if _al(s) in low and bar:      # it may have launched all the alliance scored
+                hi = max(hi, sum(v for (x, q), v in bar.items()
+                                 if x == _al(s) and (q == n or n == "teleop" and q.startswith("shift"))))
             rows.append(dict(slot=s, team=teams.get(s), alliance=_al(s), period=n,
-                             source=views.get("source", "alliance_view") if seen else "none", shots=k, shots_low=lo, shots_high=hi, shots_added=add,
-                             shots_unsure=None, passes=None, passes_low=None, passes_high=None))
+                             source=views.get("source", "alliance_view") if seen else "none", shots=k, shots_low=lo,
+                             shots_high=hi, shots_added=add, attempts_low=_al(s) in low if seen else None, shots_unsure=None, passes=None, passes_low=None, passes_high=None))
     return rows
 
 

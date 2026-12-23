@@ -290,12 +290,15 @@ def load_inputs(match_id: str) -> Inputs:
     views = FV.read(match_id, fm, f0, f1) if use_views else None
     caps = {}          # the most balls a robot can have scored: the high of its launch count (fuel_views.py)
     if use_views and views["alliances"]:
+        human = {al: int(((hub.unassigned_reason == "human_player") & (hub.best_slot == f"HP_{al}")).sum()) for al in ALLIANCES}
+        views["low"] = FV.too_few(views, _periods(ev, summ, True), {al: (int(inc[al].sum()), human[al]) for al in ALLIANCES})
+        views["alliances"] = [al for al in views["alliances"] if al not in views["low"]]
         if views["source"] != FV.FIELD_SOURCE:      # measured for the alliance cameras only
             e = views["events"]
             views["events"] = e.assign(seen=FV.seen_share(match_id, e.slot.tolist(), e.launch_frame.to_numpy(), tr))
         hub, caps = FV.evidence_rows(hub, views, tr), FV.caps(views, _periods(ev, summ, True))
     sh = load_shooting(match_id)
-    if use_views and views["alliances"]:
+    if use_views and (views["alliances"] or views.get("low")):
         sh = FV.launch_tables(match_id, FV.read(match_id, None, 0, 10 ** 9))[1]
     if not fm.empty:
         sh = fm.to_match_rows(sh, keep_unseen=True).reset_index(drop=True)
@@ -682,7 +685,8 @@ def attribute(inp: Inputs, cfg: Config, kparams: tuple, C: pd.DataFrame | None =
 def limits(inp: Inputs, est: Result) -> dict:
     """slot -> {period or "total": (balls more than its counted launches, the most it can have scored)} for robots whose
     launches were counted. More fuel than launches: the bar proves that some were missed, and the high goes up with them."""
-    caps, out = inp.extra.get("caps", {}), {}
+    views, out = inp.extra.get("views"), {}
+    caps = FV.caps(views | dict(alliances=views["alliances"] + views.get("low", [])), inp.periods) if views else {}
     for s, c in caps.items():
         B = est.balls[alliance_of(s)]
         per = pd.Series(period_of_frame(inp, B[B.src == s].launch_est.to_numpy())).value_counts()
@@ -690,6 +694,11 @@ def limits(inp: Inputs, est: Result) -> dict:
         more["total"] = sum(more.values())
         out[s] = {n: (more[n], c[n][1] + more[n]) for n in c}
     return out
+
+
+def _limits_split(inp: Inputs, est: Result) -> dict:
+    """limits() of the robots whose fuel is split by their counted launches."""
+    return {s: c for s, c in limits(inp, est).items() if alliance_of(s) in inp.extra["views"]["alliances"]}
 
 
 def _by_period(inp: Inputs, al: str, E: np.ndarray, K: np.ndarray, Kt: np.ndarray, P: np.ndarray, caps: dict, med_lag: int):
@@ -987,7 +996,8 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
     W = wasted_flags(inp, med_lag)
     Cest = contributions(inp, est.cfg)
     views = inp.extra.get("views")
-    seen_als, caps = views["alliances"] if views else [], limits(inp, est)
+    seen_als, caps = views["alliances"] if views else [], _limits_split(inp, est)
+    low_als = views.get("low", []) if views else []
     n_balls = lambda x: int(round(x.balls.sum())) if "balls" in x else len(x)   # a flight may stand for two balls
     rows, arows = [], []
     for al in ALLIANCES:
@@ -1023,6 +1033,9 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                 # named alternative assumptions) only say whether any assumption credits this robot at all
                 g, why = confidence(src, e, rlo, rhi, solo, inp.teams.get(partner, partner) if partner != "-" else "-",
                                     coast, split, src in inp.lowprec, counted=tot_al, seen=e + hi > 0)
+                if al in low_als:
+                    g = "B" if g == "A" else g
+                    why += "; fewer scoring attempts were seen than balls scored, so split by the field camera"
                 rows.append(dict(
                     slot=src, team=inp.teams[src], alliance=al, period=pn,
                     start_frame=a if pn != "total" else inp.periods[0][1],
@@ -1057,7 +1070,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
 def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     est = results["est"]
     rb = rb if rb is not None else range_bounds(inp, est)
-    caps = limits(inp, est)
+    caps = _limits_split(inp, est)
     meta = inp.tracks_meta.copy()
     meta["fuel_est"] = 0
     meta["fuel_low"] = 0
@@ -1338,7 +1351,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         human = inp.launches[(inp.launches.unassigned_reason == "human_player") & (inp.launches.target == "own_hub")].best_slot
         rep["robot_launches"] = FV.robot_launches(views, inp.periods, inp.teams, scored={
             al: (int(total[al]), int((human == f"HP_{al}").sum())) for al in ALLIANCES},
-            fuel={(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()}, more=limits(inp, results["est"]))
+            fuel={(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()}, more=limits(inp, results["est"]),
+            bar={(r.alliance, r.period): int(r.counter_balls) for r in af.itertuples()})
         rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
     rep["bursts"] = bursts(inp, results["est"])
     # unattributed balls: how many and when
@@ -1391,7 +1405,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         for s, txt in rep["validation"].get("notes", {}).items():
             NOTES[s] = txt
     rf_out = rf.drop(columns=[c for c in rf.columns if c.startswith(("sc_", "_range"))])
-    ss = scouting_summary(inp, rf, limits(inp, results["est"]))
+    ss = scouting_summary(inp, rf, _limits_split(inp, results["est"]))
     from .fuel_plot import plot_fuel
 
     plot_fuel(inp, tl, atl, rf, od / "fuel.png")   # in match time (a stall's cut frames are left out)
