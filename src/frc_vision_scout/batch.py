@@ -972,7 +972,7 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
         def figures():
             from . import render
 
-            cli.check_inputs("render", m)
+            cli.check_inputs("render", m, video=False)
             render.run(m, video=False)
 
         def export():

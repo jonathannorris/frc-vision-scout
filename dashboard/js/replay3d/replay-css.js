@@ -26,6 +26,10 @@ export const CSS = `
 .r3d .view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 /* embedded and not full screen (touch: "auto"), or touch: "scroll-y": the browser scrolls the page on vertical swipes */
 .r3d.tscroll .view { touch-action: pan-y; }
+/* the picture alone (ui "none") */
+.r3d.r3d.bare { pointer-events: none; }
+.r3d.r3d.bare > :not(.view) { display: none !important; }
+.r3d.r3d.bare .view { touch-action: auto; }
 .r3d button, .r3d select {
   font: inherit; font-size: 14px; line-height: 1.2; letter-spacing: normal; text-transform: none; margin: 0; color: var(--text);
   background: rgba(255, 255, 255, 0.08); border: 1px solid var(--line); box-shadow: none;
@@ -85,7 +89,7 @@ export const CSS = `
 .r3d.notime .card { bottom: calc(96px + var(--sab)); }
 .r3d .card.red { border-left-color: var(--red); }
 .r3d .card.blue { border-left-color: var(--blue); }
-/* .cinfo wraps the team, the figures and the LAUNCHING badge (one box in the one-line card); here it is transparent */
+/* .cinfo wraps the team, the figures and the SCORING / PASSING badge (one box in the one-line card); here it is transparent */
 .r3d .cinfo { display: contents; }
 .r3d .cId { grid-column: 1; grid-row: 1; min-width: 0; }
 .r3d .cbtns { grid-column: 2; grid-row: 1; }
@@ -187,7 +191,7 @@ export const CSS = `
 .r3d.narrow .card dt { font-size: 9px; }
 .r3d.narrow .card dd { font-size: 13px; }
 .r3d.narrow .cTeam { font-size: 18px; }
-.r3d.narrow .cShoot { position: absolute; right: 118px; top: 9px; margin: 0; }
+.r3d.narrow .cShoot { position: absolute; grid-area: auto; right: 118px; top: 9px; margin: 0; }
 .r3d.narrow .bar { gap: 6px; padding-top: 12px; }
 .r3d.narrow .row2 { flex-wrap: wrap; }
 .r3d.narrow .chips { order: 3; flex-basis: 100%; }

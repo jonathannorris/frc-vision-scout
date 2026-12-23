@@ -112,8 +112,8 @@ export function seasonPictures(el, s) {
   const driven = t.distance_m / MILE_M, trip = journey(driven), pct = Math.min(100, trip.share * 100);
   const play = s.matches * MATCH_S, shoot = t.shooting_s, blocks = Math.max(1, Math.ceil(Math.max(play, shoot) / 86400));
   const strip = (seconds, cls) => `<div class="sn-days ${cls}" aria-hidden="true">${Array.from({ length: blocks }, (_, i) => `<i><b style="width:${(Math.max(0, Math.min(1, seconds / 86400 - i)) * 100).toFixed(1)}%"></b></i>`).join("")}</div>`;
-  el.innerHTML = `<div class="sn-fuel"><p><b>${int(fuel)}</b> fuel scored<span>One ball here is ${int(unit)}</span></p>
-      <canvas role="img" aria-label="A pile of ${int(balls)} yellow balls, one for every ${int(unit)} fuel scored"></canvas></div>
+  el.innerHTML = `<div class="sn-fuel"><p><b>${int(fuel)}</b> fuel scored<span>One dot here is ${int(unit)}</span></p>
+      <canvas role="img" aria-label="A pile of ${int(balls)} yellow dots, one for every ${int(unit)} fuel scored"></canvas></div>
     <div class="sn-two">
       <div class="sn-trip"><p><b>${int(driven)}</b> miles driven, all robots together</p>
         <div class="sn-road" aria-hidden="true"><span class="sn-done" style="--to:${pct.toFixed(1)}%"></span>${trip.passed.map((c) => `<i style="left:${((c.miles / trip.miles) * 100).toFixed(1)}%"></i>`).join("")}<span class="sn-bot" style="--to:${pct.toFixed(1)}%"></span></div>
@@ -133,7 +133,7 @@ export function seasonFigures(s) {
   return `<ul class="sn-small">
       <li>${int((s.levels || {}).qm || 0)} qualification and ${int((s.levels || {}).playoff || 0)} playoff matches.</li>
       <li>About ${int(t.robot_fuel_est)} of the fuel was scored by robots, an estimate. The score bars, as read from the video, add up to ${int(t.score_bar_fuel)}.</li>
-      <li>${int(t.hub_launches)} shots at the hub were seen. Many are missed.</li>
+      <li>${int(t.hub_launches)} scoring attempts were seen. Many more were not.</li>
       ${x.matches ? `<li>${int(x.passes_own)} passes to a robot's own zone (undercounted for now), and dead time of about ${int(x.dead_s / Math.max(1, x.robot_slots))}\u00a0s per robot per match${x.matches < s.matches ? `, in the ${int(x.matches)} matches checked for them` : ""}.</li>` : ""}
       <li>${int(id.software)} of ${int((id.software || 0) + (id.hand || 0))} team names were worked out by software; ${int(id.flagged)} of them are on alliances flagged for a check.</li>
     </ul>`;

@@ -36,10 +36,10 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   assets) answers a request for part of a file with the whole file, which some versions of Safari refuse to play. With reduced
   motion or data saving nothing is downloaded until Play is pressed. `*.mp4` is git-ignored: `clip.mp4` was added with
   `git add -f`.
-- **No shot counts on this page.** In this clip the software credits 610 with 17 of about 40 shots (an agent's count from
+- **No scoring attempts are counted on this page.** In this clip the software credits 610 with 17 of about 40 (an agent's count from
   the video frames), so the table shows the red alliance's fuel from the score bar.
 - **The season in numbers** ends the page: a pile of balls for the fuel scored (the official total; one ball is a round
-  number of fuel), miles driven against a real distance from Toronto, match and shooting time in days
+  number of fuel), miles driven against a real distance from Toronto, match and scoring time in days
   (`seasonPictures` in `js/seasonnumbers.js`). `season.json` is loaded when the reader is about a screen away; the
   pictures move once, the first time they are on screen, and stand still with reduced motion.
 - **The search fields** are our own list under a text field (the ARIA combobox pattern, `combo()` in `js/landing.js`).
@@ -48,7 +48,16 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   (each with a line to its hub) and its passes (each with a line to where it came down). Scores come only from the alliance zone (the owner's
   rule); from further out, fuel sent at least 10 ft toward the own wall is a pass (`launchKind` in `js/data.js`, `kind` in
   `landing_clip.py`). The rest, which cannot be told, is left out.
-- **Words (22 Dec 2026):** the whole site says "scoring" and "shots", not "shooting" and "launches". The export's
+- **The clip in 3D** (`js/homesim.js`): the video and the live 3D replay of the same ten seconds take turns, equally long, and the
+  plan and the table keep step with both. The replay is the match page's own (`js/replay3d/`), as a picture only (`ui: "none"`, the
+  element is `inert`). It looks from where the broadcast camera stood, solved from the match's positions on the field and in the
+  picture (half within 0.4 px; as a plain centred lens within 1.3 px). It loads once the video plays (about 0.5 MB plus three.js)
+  and joins when its balls are worked out. Without WebGL 2, with reduced motion or data saving, or if anything fails, the video
+  repeats alone.
+- **Words (22 Dec 2026, the owner's rule):** what a visitor reads says "scoring", "passing" and "scoring attempts" (balls sent at
+  the hub, in or not) and "fuel" (not "balls"), never "shots", "shooting", "fired" or "launches"; so do the README and the public architecture page
+  (`tests/dashboard/wording.test.mjs` checks them, the pages, the scripts and the 3D replay). Names in code and data keep their
+  old words. The export's
   `shooting` flag also covers passing (about 17% of that time in a sample of 60 matches), so the match and auto pages
   say "scoring" or "passing" for the moment shown (`fuelActionAt` in `js/data.js`), and totals say "scoring and passing".
 - The landing page's wording keeps to the site's rules: fuel per robot is an estimate with a range, alliance totals

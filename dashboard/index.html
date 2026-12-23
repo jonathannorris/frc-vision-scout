@@ -73,7 +73,7 @@
     <div class="stage" id="stage">
       <div class="frame" id="frame">
         <video id="clip" muted playsinline loop preload="none" poster="img/landing/clip-first.jpg" width="924" height="440"
-          aria-label="Ten seconds of the broadcast of Playoff 7 at the North Bay event, 2026. The software has drawn a box around each robot, with its team number. Robot 610 comes in from midfield full of yellow balls, drives over the red bump, stops near its wall and shoots them at the red hub."></video>
+          aria-label="Ten seconds of the broadcast of Playoff 7 at the North Bay event, 2026. The software has drawn a box around each robot, with its team number. Robot 610 comes in from midfield full of fuel, drives over the red bump, stops near its wall and scores it in the red hub."></video>
         <svg class="marks" viewBox="416 100 924 440" preserveAspectRatio="none" aria-hidden="true" focusable="false">
 <!--bake:marks-->
           <rect class="other red" id="boxR1" x="1248" y="158" width="58" height="64"/>
@@ -94,8 +94,11 @@
         <span class="tag me" id="tagR3" aria-hidden="true" style="left:76.24%;top:55.32%">610</span>
 <!--/bake:tags-->
       </div>
+      <div class="sim" id="sim" aria-hidden="true" inert></div>
       <button class="toggle" id="toggle" type="button" aria-label="Play the ten seconds" hidden><span class="ico" aria-hidden="true"></span><span id="toggleText"></span></button>
     </div>
+
+    <p class="what" id="what"><span class="on" data-what="clip"><b>The broadcast.</b> The software boxes each robot and works out its team.</span><span data-what="sim"><b>The same ten seconds, rebuilt in 3D.</b> The robots drive where the video saw them. The fuel is simulated.</span></p>
 
     <div class="log-head">
       <p id="logTitle">Robot <span class="tag me">610</span>, as the software writes it down</p>
@@ -218,8 +221,8 @@
         <figcaption class="key"><span><i class="k-auto"></i>Autonomous</span><span><i class="k-tele"></i>Rest of the match</span><span><i class="k-est"></i>Estimated</span></figcaption>
       </figure>
       <figure>
-        <h3>Shots</h3>
-        <svg viewBox="-20 -20 1694 847" role="img" aria-label="Where robot 610 shot from: almost all from one arc in the red zone, near the wall on the near side, each with a line to the red hub.">
+        <h3>Scoring</h3>
+        <svg viewBox="-20 -20 1694 847" role="img" aria-label="Where robot 610 scored from: almost all from one arc in the red zone, near the wall on the near side, each with a line to the red hub.">
           <use href="#field" x="-40" y="-40" width="1734" height="887"/>
 <!--bake:shotmap-->
         <path class="fly" d="M333 709L463 404M352 724L463 404M345 716L463 404M344 713L463 404M335 699L463 404M342 712L463 404M326 713L463 404M417 727L463 404M403 696L463 404M353 713L463 404M353 715L463 404M351 710L463 404M363 722L463 404M339 710L463 404M282 623L463 404M284 652L463 404M198 624L463 404M207 626L463 404M273 666L463 404M262 658L463 404M329 621L463 404M292 610L463 404M307 624L463 404M337 663L463 404M256 631L463 404M280 645L463 404M276 633L463 404M244 633L463 404M465 688L463 404M230 547L463 404M323 626L463 404M228 554L463 404M234 653L463 404M434 502L463 404M358 566L463 404M371 533L463 404M350 564L463 404M293 520L463 404M273 494L463 404M291 522L463 404M293 524L463 404M261 507L463 404M267 498L463 404M251 491L463 404M229 406L463 404M243 421L463 404M213 386L463 404M191 451L463 404M274 680L463 404M205 619L463 404M219 646L463 404M209 633L463 404M211 630L463 404M190 610L463 404M237 646L463 404M216 627L463 404M281 655L463 404M202 612L463 404M177 600L463 404"/><path class="from" d="M333 709h.01M352 724h.01M345 716h.01M344 713h.01M335 699h.01M342 712h.01M326 713h.01M417 727h.01M403 696h.01M353 713h.01M353 715h.01M351 710h.01M363 722h.01M339 710h.01M282 623h.01M284 652h.01M198 624h.01M207 626h.01M273 666h.01M262 658h.01M329 621h.01M292 610h.01M307 624h.01M337 663h.01M256 631h.01M280 645h.01M276 633h.01M244 633h.01M465 688h.01M230 547h.01M323 626h.01M228 554h.01M234 653h.01M434 502h.01M358 566h.01M371 533h.01M350 564h.01M293 520h.01M273 494h.01M291 522h.01M293 524h.01M261 507h.01M267 498h.01M251 491h.01M229 406h.01M243 421h.01M213 386h.01M191 451h.01M274 680h.01M205 619h.01M219 646h.01M209 633h.01M211 630h.01M190 610h.01M237 646h.01M216 627h.01M281 655h.01M202 612h.01M177 600h.01"/>
@@ -227,7 +230,7 @@
         </svg>
       </figure>
       <figure>
-        <h3>Passes <small>many missed</small></h3>
+        <h3>Passing <small>many missed</small></h3>
         <svg viewBox="-20 -20 1694 847" role="img" aria-label="Where robot 610 passed from: mostly the blue zone on the right, and a few times the middle of the field, each pass with a line to where it came down, toward the middle of the field.">
           <use href="#field" x="-40" y="-40" width="1734" height="887"/>
 <!--bake:passmap-->
@@ -239,7 +242,7 @@
 
     <div class="facts">
 <!--bake:facts-->
-      <dl class="group"><div class="fact fuel"><dt>Fuel scored, an estimate</dt><dd>211 <span class="u">134 to 301</span></dd></div><div class="fact wide bar"><dd><svg class="range" viewBox="0 0 401 12" preserveAspectRatio="none" role="img" aria-label="The estimate of 211 fuel and its range, 134 to 301, drawn against the red alliance total of 401."><path class="r-track" d="M0 6H401"/><path class="r-span" d="M134 6H301"/><path class="r-est" d="M211 0V12"/></svg><span class="ends"><span>0</span><span>401: the red alliance, from the score bar</span></span></dd></div><div class="fact fuel"><dt>Of it, in autonomous</dt><dd>35 <span class="u">24 to 45</span></dd></div><div class="fact"><dt>Distance, and top speed</dt><dd>644 <span class="u">ft</span>&ensp;11.0 <span class="u">ft/s</span></dd></div><div class="fact wide"><dt>Time in each part of the field</dt><dd><span class="zbar" aria-hidden="true"><span class="z z-own" style="flex-grow:86.2"></span><span class="z z-mid" style="flex-grow:30.3"></span><span class="z z-opp" style="flex-grow:38.9"></span></span><ul class="zkey"><li><span class="z z-own"></span>Own zone <b>86 s</b></li><li><span class="z z-mid"></span>Neutral <b>30 s</b></li><li><span class="z z-opp"></span>Opponent's <b>39 s</b></li></ul></dd></div></dl>
+      <dl class="group"><div class="fact fuel"><dt>Fuel scored, an estimate</dt><dd>211 <span class="u">134 to 301</span></dd></div><div class="fact wide bar"><dd><svg class="range" viewBox="0 0 401 12" preserveAspectRatio="none" role="img" aria-label="The estimate of 211 fuel and its range, 134 to 301, drawn against the 401 scored by the whole red alliance."><path class="r-track" d="M0 6H401"/><path class="r-span" d="M134 6H301"/><path class="r-est" d="M211 0V12"/></svg><span class="ends"><span>0</span><span>401 scored by the whole red alliance</span></span></dd></div><div class="fact fuel"><dt>Of it, in autonomous</dt><dd>35 <span class="u">24 to 45</span></dd></div><div class="fact"><dt>Distance, and top speed</dt><dd>644 <span class="u">ft</span>&ensp;11.0 <span class="u">ft/s</span></dd></div><div class="fact wide"><dt>Time in each part of the field</dt><dd><span class="zbar" aria-hidden="true"><span class="z z-own" style="flex-grow:86.2"></span><span class="z z-mid" style="flex-grow:30.3"></span><span class="z z-opp" style="flex-grow:38.9"></span></span><ul class="zkey"><li><span class="z z-own"></span>Own zone <b>86 s</b></li><li><span class="z z-mid"></span>Neutral <b>30 s</b></li><li><span class="z z-opp"></span>Opponent's <b>39 s</b></li></ul></dd></div></dl>
 <!--/bake:facts-->
       <a class="go" href="/team/610">See all of 610's matches</a>
     </div>
@@ -251,13 +254,14 @@
       <h2>How it works</h2>
       <p><b>Three AI models do the looking.</b> One finds the robots. Two work out each one's team: one reads the number
         on its bumper, the other compares how it looks with photos of that team's robot.</p>
-      <p><b>Code does the rest.</b> It follows each robot across the field, traces each shot back to its robot, and reads
+      <p><b>Code does the rest.</b> It follows each robot across the field, works out which robot scored the fuel, and reads
         clock, score and fuel off the score bar.</p>
+      <p><b>A simulation adds the fuel.</b> Each match is rebuilt in 3D from the data. Nobody can track hundreds of pieces of fuel, so how each one flies and rolls is worked out to fit the score.</p>
     </div>
     <dl class="trust">
       <div><dt>Measured</dt><dd>Where each robot is, typically within about a foot. Each alliance's fuel and score.</dd></div>
       <div><dt>Estimated</dt><dd>Fuel per robot, always with a low and a high. Position while a robot is hidden.</dd></div>
-      <div><dt>Not perfect</dt><dd>Some shots are missed, some team numbers are wrong. 3D replay balls are simulated.</dd></div>
+      <div><dt>Not perfect</dt><dd>Some scoring is missed, some team numbers are wrong.</dd></div>
     </dl>
   </section>
 

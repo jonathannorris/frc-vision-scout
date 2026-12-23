@@ -88,7 +88,7 @@ const TEMPLATE = `
       <div class="cdFuel" title="Fuel scored: the pipeline's estimate"><dt>Fuel scored (est.)</dt><dd class="cFuel"><span class="cFuelA">≈</span><span class="cFuelN">–</span><span class="cFuelR"></span><span class="cFuelU"> fuel</span></dd></div>
       <div class="cdTrack"><dt>Position</dt><dd class="cTrack">–</dd></div>
     </dl>
-    <div class="cShoot" hidden>LAUNCHING</div>
+    <div class="cShoot" hidden></div>
   </div>
   <div class="cbtns"><button type="button" class="cardFollow">Follow</button><button type="button" class="cardClose" aria-label="Close">✕</button></div>
 </section>
@@ -125,28 +125,28 @@ const TEMPLATE = `
   <div class="panel" role="dialog" aria-label="About this view" tabindex="-1">
     <div class="phead"><h2>About this view</h2><button type="button" class="aboutClose" aria-label="Close">✕</button></div>
     <div class="pbody">
-    <p class="aboutSum"><b>Measured:</b> where robots drive and when they shoot<span class="aboutHead" hidden>, and which way they face where seen well</span>. <b>Inferred:</b> <span class="aboutNoHead">which way they face and </span>what kind of robot they are. <b>Simulated:</b> the balls.</p>
+    <p class="aboutSum"><b>Measured:</b> where robots drive and when they score or pass<span class="aboutHead" hidden>, and which way they face where seen well</span>. <b>Inferred:</b> <span class="aboutNoHead">which way they face and </span>what kind of robot they are. <b>Simulated:</b> the balls.</p>
     <h3>Measured from the video</h3>
     <ul>
       <li><b>Robots.</b> Faded: position estimated. Ghost in a dashed outline: not seen for over a second, waiting where it was last seen.</li>
-      <li><b>Shots and passes.</b> Who, when, and where they came down. The software does not see every one.</li>
+      <li><b>Scoring attempts and passes.</b> Who, when, and where the fuel came down. The software does not see every one.</li>
       <li><b>Score bar.</b> Clock, scores and fuel counts.</li>
       <li><b>White rings.</b> Two robots bumping into each other.</li>
     </ul>
     <h3>Inferred</h3>
     <ul>
-      <li class="aboutNoHead"><b>Facing.</b> Robots face the way they drive, or their target while shooting.</li>
+      <li class="aboutNoHead"><b>Facing.</b> Robots face the way they drive, or their target while scoring or passing.</li>
       <li class="aboutHead" hidden><b>Facing.</b> Even where it is measured, front and back may be mixed up. Elsewhere robots face the way they drive, or their target.</li>
       <li><b>Robot models.</b> Each team's kind of robot, not an exact model.</li>
-      <li><b>Passes.</b> Anything shot from outside the robot's own alliance zone (rule G407).</li>
-      <li><b>Misses.</b> A hub shot the score bar did not count comes off the rim.</li>
-      <li><b>Added shots.</b> Fuel that was counted with no shot seen comes from a robot of that alliance.</li>
+      <li><b>Passes.</b> Any fuel sent from outside the robot's own alliance zone (rule G407).</li>
+      <li><b>Misses.</b> A scoring attempt the score bar did not count comes off the rim.</li>
+      <li><b>Added fuel.</b> Fuel that was counted with no attempt seen comes from a robot of that alliance.</li>
       <li class="aboutNames" hidden><b>Names.</b> Filled label: confirmed by evidence. Outlined: probable. Grey, such as B3: unknown right now. Judged by the software, not checked by a person.</li>
     </ul>
     <h3>Simulated</h3>
     <ul>
-      <li><b>All 504 balls.</b> Pick-ups, bounces, arcs and how many balls a robot holds are worked out to fit the shots, not measured.</li>
-      <li><b>Faint balls.</b> The robot shot, but had no simulated ball left.</li>
+      <li><b>All 504 balls.</b> Pick-ups, bounces, arcs and how many balls a robot holds are worked out to fit what was seen, not measured.</li>
+      <li><b>Faint balls.</b> The robot sent a ball, but had no simulated one left.</li>
     </ul>
     <h3>This match</h3>
     <p class="aboutStats"></p>
@@ -184,18 +184,24 @@ const TEMPLATE = `
  *                 The driver-station views use a wide, human-like lens (105 degrees across, at most 110 degrees
  *                 tall); every other preset the usual one. A drag, pinch or wheel from a station view keeps its lens
  *                 until another preset is chosen
- *   look          [tx, ty, tz, radius, az, pol]: a free camera (field metres, radians) with the usual lens; overrides
- *                 camera
+ *   look          a free camera; overrides camera. [tx, ty, tz, radius, az, pol] (field metres, radians) with the usual
+ *                 lens, or an object as for handle.setLook()
  *   select        "R1".."B3": robot selected at start (ignored for a slot with no robot shown)
  *   followSelected  true (default): selecting a robot after the start (chips, keys, handle.select) also switches to the
  *                 Follow camera, and deselecting it goes back to the preset there was before. false: the camera stays
+ *                 (the default with ui "none")
  *   ui            { scoreBar, timeline, chips, camera, labels }: each true (default) | false | "fullscreen" (hidden
  *                 while embedded, shown in full screen, real or fallback). Hides our score bar / our play-scrub-speed
  *                 row / our team chips / our camera menu / our labels (#) button, e.g. when the host drives time and
  *                 has its own robot picker and camera menu. The About and full-screen buttons always stay. With the
  *                 timeline and the chips hidden, a shown camera menu and labels button sit as small overlay controls at
  *                 the bottom left of the view; with all four hidden nothing is at the bottom. With the score bar hidden
- *                 the robot card is one line in the top bar, left of the About and full-screen buttons
+ *                 the robot card is one line in the top bar, left of the About and full-screen buttons.
+ *                 "none": the picture alone, for a host page that shows the replay as a moving picture. No buttons, card,
+ *                 notes or loading text (also not when it fails: read handle.status), no pointer, wheel or key handling,
+ *                 nothing that takes the focus; clicks and swipes go to what is behind or around it; no minimum height,
+ *                 and enterFullscreen() does nothing. The handle works as always: select() marks the robot on the field,
+ *                 setLabels(), seek(), setLook()
  *   clock         "own" (default): the replay keeps time itself, as before. "host": it never advances time by itself;
  *                 the host sets the time with seek(sec) (cheap enough for every frame) and the transport state with
  *                 play() / pause() / setRate(x), which only change what our controls show. Our own controls (play
@@ -264,6 +270,14 @@ const TEMPLATE = `
  *   setCamera(id) / getCamera()   getCamera() returns the id, "follow", or "free" after a drag / pinch / wheel or
  *                 opts.look. setCamera() never calls onCamera; setCamera("follow") with nothing selected selects the
  *                 first robot shown, like the menu, and calls onSelect for it
+ *   setLook(look, dur = 0)   a free camera placed by the host. look: { target: [x, y, z], radius, az, pol, fov, roll }: it
+ *                 looks at target from radius away; az is the direction from the target to the camera over the floor (0:
+ *                 +x, pi/2: +y), pol its angle from straight up (0: from above); field metres and radians. fov, the
+ *                 vertical lens angle in degrees, stays when the box changes size (not given: the usual lens for the
+ *                 shape). roll, radians, turns the camera about its line of sight, anticlockwise seen from behind it, so
+ *                 the picture turns clockwise (not given: 0). dur: seconds to glide there, 0 at once; it may be called
+ *                 for every picture. getCamera() is then "free"; onCamera is not called. A look with a missing or
+ *                 impossible number is ignored. setCamera() leaves it, lens and roll included
  *   select(slot | null) / getSelected()   the selected robot (does not call onSelect); a slot with no robot shown
  *                 (no measured track, or did not play) selects nothing
  *   setLabels(on) / getLabels()   team labels above the robots (does not call onLabels). With name states
@@ -285,14 +299,14 @@ const TEMPLATE = `
  *   debugDraw()   for tests: { pictures: how many were drawn so far, inView: false while none is drawn because the
  *                 replay is out of view, ballsTo: the seconds from match start up to which there are balls (-Infinity:
  *                 none yet, Infinity: the whole match) }
- *   debugInput()  { pointers, gesture, touchAction, touchScroll, camera, az, pol, radius, fov, aspect }: for tests
+ *   debugInput()  { pointers, gesture, touchAction, touchScroll, camera, az, pol, radius, roll, fov, aspect }: for tests
  *   debugSight(id, points, rays)   for tests: for the preset `id` at the current size, whether each [x, y, z] is in
  *                 the frame and (rays true) reachable from the eye past the field's opaque pieces
  *   enterFullscreen() / exitFullscreen() / isFullscreen()   element full screen of the replay where the browser has
  *                 it (call from a user gesture), else the fill-the-window mode with a close button
  *                 (also used when the browser refuses the request or has not answered it within 1.5 s)
  *
- * Host page: give rootEl a size (a height or an aspect-ratio; it is filled, min-height 200 px) and keep it empty. Full
+ * Host page: give rootEl a size (a height or an aspect-ratio; it is filled, min-height 200 px unless ui is "none") and keep it empty. Full
  * screen needs nothing inline; inside an iframe the iframe needs allow="fullscreen", or the fill-the-window mode is
  * used. The fill-the-window mode is position: fixed, so no ancestor of rootEl may have a transform, filter or contain.
  */
@@ -304,13 +318,14 @@ export async function mount(rootEl, opts = {}) {
   const throwIfAborted = () => { if (userSignal && userSignal.aborted) { const e = new Error("mount aborted"); e.name = "AbortError"; throw e; } };
 
   // ------------------------------------------------------------------ DOM: a child host element with a shadow root
+  const bare = opts.ui === "none";             // the picture alone: nothing over it, and it takes no input
   const host = document.createElement("div");
   host.className = "r3d-host";
   const HOST_CSS = "display:block!important;position:relative!important;width:100%!important;height:100%!important;" +
-    "min-height:200px!important;margin:0!important;padding:0!important;border:0!important;box-sizing:border-box!important;" +
+    (bare ? "pointer-events:none!important;" : "min-height:200px!important;") + "margin:0!important;padding:0!important;border:0!important;box-sizing:border-box!important;" +
     "overflow:hidden!important;background:#0b0e13!important;outline:none!important;";
   host.style.cssText = HOST_CSS;
-  host.tabIndex = 0;
+  if (!bare) host.tabIndex = 0;
   rootEl.appendChild(host);
   const shadow = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
@@ -321,7 +336,11 @@ export async function mount(rootEl, opts = {}) {
   shadow.append(style, app);
   const $ = (cls) => app.querySelector("." + cls);
   if (opts.standalone) app.classList.add("sa");
-  const ui = Object.assign({ scoreBar: true, timeline: true, chips: true, camera: true, labels: true }, opts.ui || {});
+  if (bare) $("view").removeAttribute("tabindex");
+  app.classList.toggle("bare", bare);
+  const ui = bare ? { scoreBar: false, timeline: false, chips: false, camera: false, labels: false }
+    : Object.assign({ scoreBar: true, timeline: true, chips: true, camera: true, labels: true }, opts.ui || {});
+  const followSelected = opts.followSelected === undefined ? !bare : opts.followSelected !== false;
   const hostClock = opts.clock === "host";
   const touchOpt = opts.touch === "orbit" || opts.touch === "scroll-y" ? opts.touch : "auto";
   // a host callback (missing ones are skipped; errors in them are logged, never thrown into our handlers)
@@ -398,7 +417,7 @@ export async function mount(rootEl, opts = {}) {
     fsChanged();
   }
   function enterFullscreen() {
-    if (dead || isFullscreen()) return;
+    if (dead || bare || isFullscreen()) return;
     if (!nativeFs) { enterFallback(); return; }
     // Refused (no user gesture, an iframe without allow="fullscreen") or never answered (some embedded browser views
     // leave the request pending): use the fill-the-window mode instead
@@ -487,7 +506,7 @@ export async function mount(rootEl, opts = {}) {
   const handle = {
     status, destroy, ballsReady, whenBalls: () => null,
     play: () => {}, pause: () => {}, isPlaying: () => false, seek: () => {}, getTime: () => 0, range: { start: 0, end: 0 },
-    setRate: () => {}, getRate: () => 1, setCamera: () => {}, getCamera: () => null, cameras: [], select: () => {}, getSelected: () => null,
+    setRate: () => {}, getRate: () => 1, setCamera: () => {}, getCamera: () => null, setLook: () => {}, cameras: [], select: () => {}, getSelected: () => null,
     setLabels: () => {}, getLabels: () => true, debugInput: () => null, debugSight: () => null, debugNames: () => null, debugSeen: () => null, debugDraw: () => null,
     enterFullscreen, exitFullscreen, isFullscreen,
     get destroyed() { return dead; },
@@ -614,7 +633,7 @@ export async function mount(rootEl, opts = {}) {
   status.level = status.ok ? "full" : tracked > 0 ? "partial" : "none";
   status.reason = tracked === 0 ? "no robot positions were measured for this match"
     : tracked < expected ? `robot positions were measured for ${tracked} of ${expected} robots`
-    : shown === 0 ? "no launches were detected in this match" : null;
+    : shown === 0 ? "no scoring or passing was seen in this match" : null;
   // the long text normally; in tiny boxes only the first sentence (CSS), so the middle of the field stays clear
   function showProblem(first, rest) {
     const el = $("msg"), a = document.createElement("span"), b = document.createElement("span");
@@ -625,7 +644,7 @@ export async function mount(rootEl, opts = {}) {
   if (!status.ok) {
     const [first, rest] = tracked === 0 ? ["No robot positions were measured for this match.", "Shown: the field, the score bar and human player throws."]
       : tracked < expected ? [`Robot positions were measured for ${tracked} of ${expected} robots.`, "The others are not shown."]
-      : ["No launches were detected in this match.", "Robots drive; the score bar's counted fuel is drawn as shots."];
+      : ["No scoring or passing was seen in this match.", "Robots drive; fuel counted on the score bar is drawn going into the hub."];
     showProblem(first, rest);
   }
 
@@ -767,7 +786,7 @@ export async function mount(rootEl, opts = {}) {
   document.addEventListener("visibilitychange", redraw, sig);
 
   // ------------------------------------------------------------------ camera
-  ctl = new OrbitCam(camera, canvas, { bounds: [-3, L + 3, -3, W + 3], signal: ac.signal });
+  ctl = new OrbitCam(camera, canvas, { bounds: [-3, L + 3, -3, W + 3], signal: ac.signal, still: bare });
   let camMode = "broadcast";
   let selected = null;
   const hud = $("hud"), bar = $("bar"), camSel = $("cam");
@@ -782,9 +801,10 @@ export async function mount(rootEl, opts = {}) {
   const dsFov = (asp) => Math.min(DS_VCAP, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(DS_HFOV / 2)) / asp)));
   const isDs = (name) => /^ds_[RB][123]$/.test(name);
   // lensWide: the station lens is on (a station view, or the free camera reached from one by a drag, pinch or wheel)
-  let lensWide = false;
+  // lensOwn: the lens of a look placed by the host (setLook), until a preset is chosen
+  let lensWide = false, lensOwn = null;
   const boxAsp = () => (canvas.clientWidth || 1) / (canvas.clientHeight || 1);
-  const lensFov = () => (lensWide ? dsFov(boxAsp()) : baseFov(boxAsp()));
+  const lensFov = () => (lensOwn !== null ? lensOwn : lensWide ? dsFov(boxAsp()) : baseFov(boxAsp()));
   // a preset as { target, radius, az, pol, fov }; no side effects (also used by debugSight)
   function view(name) {
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1, asp = w / h;
@@ -890,7 +910,7 @@ export async function mount(rootEl, opts = {}) {
     redraw();
     camSel.value = name;
     $("cardFollow").hidden = name === "follow"; cardDirty = true;   // nothing to offer while it follows
-    lensWide = isDs(name);   // every preset sets the lens it needs: the station lens, or back to the usual one
+    lensWide = isDs(name); lensOwn = null;   // every preset sets the lens it needs: the station lens, or back to the usual one
     if (name === "follow") {
       if (!selected) select(present[0], "side");
       const s = selected;
@@ -903,6 +923,18 @@ export async function mount(rootEl, opts = {}) {
       if (v) ctl.goTo(v, dur);
     }
     if (ready && src !== "host" && name !== prev) call("onCamera", name);
+  }
+  // a free camera placed by the host (handle.setLook, opts.look); cheap enough for every picture
+  function setLook(look, dur = 0) {
+    const { target, radius, az, pol, fov = null, roll = 0 } = look || {};
+    if (!Array.isArray(target) || target.length !== 3 || ![...target, radius, az, pol, roll].every(Number.isFinite) || radius <= 0) return;
+    if (fov !== null && !(fov > 0 && fov < 180)) return;
+    if (camMode !== "free") {
+      camMode = "free"; camSel.value = "free"; ctl.follow = null; camBefore = null;
+      $("cardFollow").hidden = false; cardDirty = true;
+    }
+    camAuto = false; lensWide = false; lensOwn = fov;
+    ctl.goTo({ target, radius, az, pol, roll, fov: lensFov() }, dur > 0 ? dur : 0);
   }
   // the wheel zooms on the stand-alone page and in full screen; embedded in a page it needs ctrl / cmd (opts.wheel)
   ctl.wheelNeedsModifier = () => !(opts.standalone || opts.wheel === "always" || isFullscreen());
@@ -1001,7 +1033,7 @@ export async function mount(rootEl, opts = {}) {
     card.hidden = !selected;
     if (!selected && camMode === "follow") setCam(camBefore || "broadcast", 0.9, "side");
     else if (selected && camMode === "follow") setCam("follow", 0.6, "side");
-    else if (selected && selected !== before && ready && opts.followSelected !== false) {
+    else if (selected && selected !== before && ready && followSelected) {
       const back = camAuto ? shapeCam() : camMode === "free" ? null : camMode;
       setCam("follow", 0.9, "side");
       camBefore = back;
@@ -1076,7 +1108,7 @@ export async function mount(rootEl, opts = {}) {
   $("aboutClose").addEventListener("click", closeAbout, sig);
   about.addEventListener("click", (e) => { if (e.target === about) closeAbout(); }, sig);
   // a click on the view gives the replay the keyboard focus (keyboard: "focus")
-  const kb = opts.keyboard || "focus";
+  const kb = bare ? "none" : opts.keyboard || "focus";
   canvas.addEventListener("pointerdown", () => { if (kb === "focus" && document.activeElement !== host) host.focus({ preventScroll: true }); }, sig);
   function onKey(e) {
     const tgt = (e.composedPath && e.composedPath()[0]) || e.target;
@@ -1108,7 +1140,7 @@ export async function mount(rootEl, opts = {}) {
   for (const e of app.querySelectorAll(".aboutNoHead")) e.hidden = D.hasHeadings;
   function aboutStats() {
     const st = sim.S.stats;        // null until the whole match is simulated
-    $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") + `${shown} shots and passes seen. ` +
+    $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") + `${shown} scoring attempts and passes seen. ` +
       (st ? `${st.misses} drawn as misses, ${st.unseen} added from the score bar, ${st.ghost + st.ghostHP} drawn faint.`
       : status.balls === "failed" ? "" : "The balls are still being simulated.");
   }
@@ -1497,9 +1529,11 @@ export async function mount(rootEl, opts = {}) {
     const ra = live && (blind || (ov.red_arrow || [])[fi] === 1), ba = live && (blind || (ov.blue_arrow || [])[fi] === 1);
     let cardKey = "";
     const p = selected && poseAt(D, selected, tt), shooting = !!selected && isShooting(selected, tt);
+    // fuel sent from outside the robot's own zone is a pass (G407); a robot not seen may be in either place
+    const badge = !shooting ? "" : p.ns ? "SENDING FUEL" : geo.inOwnZone(D.robots[selected].alliance, p.x) ? "SCORING" : "PASSING";
     if (selected) {
       const fu = D.fuel[selected][fi];
-      cardKey = `${selected}|${(p.sp * FT).toFixed(1)}|${fu ? fu.join(",") : ""}|${p.est}|${p.ns ? nsText(p.nsS) : "-"}|${shooting}|${nameAt(D, selected, p.i)}`;
+      cardKey = `${selected}|${(p.sp * FT).toFixed(1)}|${fu ? fu.join(",") : ""}|${p.est}|${p.ns ? nsText(p.nsS) : "-"}|${badge}|${nameAt(D, selected, p.i)}`;
     }
     const key = [phase, timer, stt, rs, bs, rf, bf, ra, ba, cardKey, Math.floor(tt / 3)].join("|");
     if (key === hudKey && !cardDirty) return;
@@ -1534,6 +1568,7 @@ export async function mount(rootEl, opts = {}) {
       E.cType.textContent = r.type === "low" ? "low (fits under trench)" : "tall";
       E.cTrack.className = p.ns ? "cTrack ns" : p.est ? "cTrack est" : "cTrack";
       E.cShoot.hidden = !shooting;
+      E.cShoot.textContent = badge;
     } else if (cardDirty) layoutCard();
   }
 
@@ -1543,11 +1578,10 @@ export async function mount(rootEl, opts = {}) {
   setPlaying(hostClock ? opts.autoplay === true : opts.autoplay !== false);
   if (opts.select && SLOTS.includes(opts.select)) select(opts.select, "host");
   if (opts.camera && CAMS.includes(opts.camera)) setCam(opts.camera, 0.01, "host");
-  if (Array.isArray(opts.look) && opts.look.length === 6 && opts.look.every((v) => Number.isFinite(+v))) {
-    const [tx, ty, tz, r, az, pol] = opts.look.map(Number);
-    camMode = "free"; camSel.value = "free"; ctl.follow = null; camAuto = false; lensWide = false;
-    ctl.goTo({ target: [tx, ty, tz], radius: r, az, pol, fov: lensFov() }, 0.01);
-  }
+  if (Array.isArray(opts.look)) {
+    const [tx, ty, tz, radius, az, pol] = opts.look.map(Number);
+    setLook({ target: [tx, ty, tz], radius, az, pol });
+  } else if (opts.look) setLook(opts.look);
 
   // ------------------------------------------------------------------ loop
   let last = performance.now(), lastPct = -1;
@@ -1627,6 +1661,7 @@ export async function mount(rootEl, opts = {}) {
     cameras,
     setCamera: (name) => { if (CAMS.includes(name)) setCam(name, 0.9, "host"); },
     getCamera: () => camMode,
+    setLook,
     select: (s) => select(s || null, "host"),
     getSelected: () => selected,
     setLabels: (on) => setLabelsOn(on, "host"),
@@ -1641,7 +1676,7 @@ export async function mount(rootEl, opts = {}) {
     debugDraw: () => ({ pictures, inView: inView(), ballsTo: sim.upTo < 0 ? -Infinity : toSec(sim.upTo) }),
     debugInput: () => ({
       pointers: ctl.pointers.size, gesture: ctl.gesture, touchAction: getComputedStyle(canvas).touchAction,
-      touchScroll: touchScroll(), camera: camMode, az: ctl.az, pol: ctl.pol, radius: ctl.radius, fov: camera.fov, aspect: camera.aspect,
+      touchScroll: touchScroll(), camera: camMode, az: ctl.az, pol: ctl.pol, radius: ctl.radius, roll: ctl.roll, fov: camera.fov, aspect: camera.aspect,
     }),
   });
   ready = true;
