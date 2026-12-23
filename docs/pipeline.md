@@ -803,6 +803,10 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   alternatives are variations of one attribution of the launches that were seen. The best estimate uses one
   efficiency per alliance, treats launches of robots that failed the hand-label precision check as false
   (`LOWPREC`, only when `shots/truth.json` labels exist), splits candidates, and uses the fitted lag.
+- The delay between a launch and the score bar is fitted per match. Its spread (standard deviation) is at least 0.4 s
+  (`MIN_SPREAD_S`): a narrower fit is a spike on noise and is made again with that limit, noted as `refitted_from_spread_s` in
+  `fuel_report.json` `kernel.fit`. Without it 2026onwin_qm9 had 79 of 405 fuel without a source, with it 11. Of 66 real matches
+  with many launches and a clear fit no other had less than 0.43 s; the median is 0.75 s.
 - Periods in `robot_fuel.csv` are by estimated launch time (auto includes the disabled transition, which matches
   the official auto fuel); `fuel_timeline.csv` is cumulative in counter time.
 - "Wasted" hub launches: own-hub launches whose expected counting time falls when the hub cannot count (arrow off

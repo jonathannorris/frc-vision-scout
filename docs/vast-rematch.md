@@ -50,6 +50,7 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
    its lane has ended, compared by sha256; until then a safety copy of the unfinished lanes is renewed every 30 minutes. It reports matches left out, halted lanes, and lanes that lose work without
    failing (memory short, card full). `$R bring` still takes a single folder.
    Then `check_event.py <home folder>/<event>/staged/<event> --site data/dashboard --data <home folder>/<event>/data/out`: faults (do not publish) and things to look at.
+   When only the fuel stage changed, `refuel.py <queue folder> --code <src>` repeats it and the export for finished matches, without videos or a graphics card.
 9. **Destroy:** `$R destroy frc-rematch-1`. It checks that the machine is gone. At the end `vastai show instances` must show none of ours.
 
 `compare.py` compares two runs of the same matches (see its first lines).
