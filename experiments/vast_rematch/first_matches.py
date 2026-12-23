@@ -6,7 +6,8 @@ no graphics card. The match is compared with the photos of every other match of 
 earlier events; --any-event takes later events' photos too. The first version of a match's export stays in <queue folder>/first/before. A match that fails keeps what
 it had. Run again: done matches are skipped.
 
-<queue folder> is a season queue's folder (a lane on a rented machine, or the home PC's). Do not run it while the queue works on the same event.
+<queue folder> is a season queue's folder (a lane on a rented machine, or the home PC's). It may run beside the queue, but only for events that are finished and whose
+data/ folders are still there. --code: the src folder to run with, when the queue itself works with an older version that lacks FRC_MATCHER_WHOLE_EVENT.
 """
 import argparse
 import csv
@@ -84,9 +85,14 @@ def main() -> None:
     ap.add_argument("--any-event", action="store_true")
     ap.add_argument("--events", default="", help="only these, with commas")
     ap.add_argument("--at-once", type=int, default=5)
+    ap.add_argument("--code", type=Path, help="src folder of the version to use (default: the queue's own)")
     a = ap.parse_args()
     root = a.root.resolve()
     q, state, table = json.loads((root / "queue.json").read_text()), json.loads((root / "state.json").read_text()), root / "first" / "matches.csv"
+    if a.code:
+        q["env"]["PYTHONPATH"] = str(a.code.resolve())
+    if "FRC_MATCHER_WHOLE_EVENT" not in (Path(q["env"]["PYTHONPATH"]) / "frc_vision_scout" / "identity_library.py").read_text():
+        raise SystemExit(f"{q['env']['PYTHONPATH']} is older than this pass: give --code")
     rows = list(csv.DictReader(open(table))) if table.exists() else []
     done, only, jobs = {r["match"] for r in rows if r["result"] == "ok"}, set(filter(None, a.events.split(","))), []
     for e in q["events"]:

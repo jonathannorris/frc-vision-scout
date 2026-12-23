@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "experiments" / "vast_rematch"))
 import first_matches as FM  # noqa: E402
@@ -33,6 +34,7 @@ def _root(tmp_path):
     pkg.mkdir(parents=True)
     (pkg / "__init__.py").write_text("")
     (pkg / "batch.py").write_text(STANDIN)
+    (pkg / "identity_library.py").write_text("# FRC_MATCHER_WHOLE_EVENT")
     (root / "data" / "work" / "models").mkdir(parents=True)
     (root / "data" / "work" / "library_match" / EV).mkdir(parents=True)
     for i in range(1, 5):
@@ -67,6 +69,16 @@ def test_first_matches_are_replaced_and_failures_stay(tmp_path, monkeypatch, cap
     capsys.readouterr()
     FM.main()                                                   # again: only what failed
     assert "1 matches, 1 kept as they were" in capsys.readouterr().out
+
+
+def test_a_version_without_the_switch_is_refused(tmp_path, monkeypatch):
+    root = _root(tmp_path)
+    old = tmp_path / "old" / "frc_vision_scout"
+    old.mkdir(parents=True)
+    (old / "identity_library.py").write_text("")
+    monkeypatch.setattr(sys, "argv", ["first_matches.py", str(root), "--code", str(tmp_path / "old")])
+    with pytest.raises(SystemExit, match="older than this pass"):
+        FM.main()
 
 
 def test_whole_event_switch(tmp_path, monkeypatch):
