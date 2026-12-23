@@ -67,7 +67,8 @@ export function syncVideoControls(p, view) {
   const id = (s) => $(p ? p + s[0].toUpperCase() + s.slice(1) : s);
   const pl = view.player, mode = pl.mode, local = mode === "local", ov = local && view.overlayOn;
   const pb = id("playBtn");
-  pb.textContent = pl.paused ? "▶" : "❚❚"; pb.setAttribute("aria-label", pl.paused ? "Play" : "Pause");
+  // "…": starts as soon as the 3D view has its balls (Player.startWait)
+  pb.textContent = pl.waiting ? "…" : pl.paused ? "▶" : "❚❚"; pb.setAttribute("aria-label", pl.waiting ? "Getting the 3D view ready" : pl.paused ? "Play" : "Pause");
   const sel = id("speedSel"), rates = pl.rates();
   const want = rates.map(String).join(",");
   if (sel.dataset.rates !== want) { sel.dataset.rates = want; sel.innerHTML = rates.map((r) => `<option value="${r}">${r}×</option>`).join(""); }
@@ -114,7 +115,8 @@ export class Playback {
     this.overlayOn = loadPref("overlayOn", false); // the video overlay (local file only) starts off: both modes look alike
     this.lastDom = 0; this.tlStatic = null; this.mapStatic = null;
     this.player = new Player({ wrap: $("videoWrap"), video: $("video"), ytBox: $("ytBox"), msg: $("videoMsg"),
-      onFrame: (f) => this.onFrame(f), onState: () => this.onState() });
+      onFrame: (f) => this.onFrame(f), onState: () => this.onState(),
+      startWait: () => (this.app.field3d ? this.app.field3d.waitForBalls() : null) });
     this.buildControls();
     this.initSplit();
     const ro = new ResizeObserver(() => this.layout());

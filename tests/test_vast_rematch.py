@@ -129,3 +129,8 @@ def test_both_arms_run_the_same_matches(tmp_path, monkeypatch):
     arm = {k: sorted(m for x in L if x["name"].startswith(k) for e in x["events"] for m in e["matches"]) for k in ("main", "new")}
     assert arm["main"] == arm["new"] and len(arm["main"]) == len(set(arm["main"])) == 32
     assert all((x["code"] == "code_new") == (x["env"] == {"FRC_X": 1}) for x in L)
+    assert all(x["env"] == {"FRC_HEADINGS": 0} for x in L if x["code"] == "code")
+    R = load("make_roots", monkeypatch, tmp_path)
+    R.main(str(tmp_path / "l.json"), str(tmp_path / "lanes"))
+    path = {k: json.loads((tmp_path / "lanes" / k / "queue.json").read_text())["env"]["PYTHONPATH"] for k in ("main1", "new1")}
+    assert path == {"main1": f"{tmp_path}/kit/code/src", "new1": f"{tmp_path}/kit/code_new/src"}

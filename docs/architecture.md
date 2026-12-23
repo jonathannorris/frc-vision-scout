@@ -93,8 +93,8 @@ truth labels behind several of them were made by Claude agents from video frames
 | Visual matcher | crops and photo library, `matcher/decision.json` | DINOv2 fine-tuned here on 83,038 images of 497 teams: which of the alliance's three robots does this one look like? | Bumper digits painted out, teams never seen in training: 97.9% per tracked robot in Ontario, 98.1% on a small Houston set. |
 | Combined naming and grades | both, `identity.json`, `id_state` in the export | Rules: a confident read wins; else a clear matcher answer over the whole piece; else elimination or a vote. Every moment is graded confirmed, probable or unknown. | On 49 stretches the owner judged: 43 right, against 25 for the reader alone. On ten simulated matches the name shown is right 92.9% of the time. Shares per event: [README](../README.md#status-and-limits). |
 | Tracking | detections and names, `tracks.csv` | Hand-built: short tracklets stitched into six chains by one integer program, fewer for an absent team; names are constraints; Kalman smoothing; gaps marked as estimated. Every position is moved 0.49 ft (0.15 m) away from the camera, because the detector marks the near side of a robot. | Position on twelve simulated matches: median 0.56 ft (0.17 m) off. Robots unseen for more than a second: per event in the [README](../README.md#status-and-limits). Distance travelled read about 10% low in the one test made (14 Dec). |
-| Shots | video and tracks, `launches.csv` | Physics fit: moving yellow pixels linked into tracks, each fitted as a ballistic flight from a robot, a human player or a hub exit. | Sees 31 of 49 labelled launches (63%) on ten truth-set matches; 84 of 99 reported hub launches (85%) are real. The software does not see every launch. Against the score bar's exact counter over 727 matches (14 Dec 2026), detected hub launches are 76% of counted balls overall, and 53% where one robot shoots alone (29% at 5 or more balls a second): dense streams are undercounted most. On five simulated matches 49% of launches are found and given to the right robot. A second counter in the alliance views reaches 81% there, but fast shooters come out about a fifth short on real video, so it is switched off (`FRC_VIEW_LAUNCHES`). |
-| Fuel | counter and launches, `robot_fuel.csv` | Statistical split fitted per match: each counter increase shared by launch evidence in a fitted lag window. The low-high range allows for launches that were not seen and for one robot's launches being seen less often than a partner's (experiment 40, 14 Dec 2026); the grade A to D says how wide that range is beside the estimate. | Alliance totals equal the score bar. Team fuel per match agrees with Statbotics fuel ratings at 0.94 over 334 team-events (0.61 at the far-camera event). It squeezes teams together: weak teams get about 5 to 11 balls too many, strong teams 7 to 12 too few. |
+| Shots | video and tracks, `launches.csv` | Physics fit: moving yellow pixels linked into tracks, each fitted as a ballistic flight from a robot, a human player or a hub exit. | Sees 31 of 49 labelled launches (63%) on ten truth-set matches; 84 of 99 reported hub launches (85%) are real. The software does not see every launch. Against the score bar's exact counter over 727 matches (14 Dec 2026), detected hub launches are 76% of counted balls overall, and 53% where one robot shoots alone (29% at 5 or more balls a second): dense streams are undercounted most. On five simulated matches 49% of launches are found and given to the right robot. A second counter in the alliance views reaches 81% there, but fast shooters come out about a fifth short on real video, so it is switched off (`FRC_VIEW_LAUNCHES`; its second version, better, is what `FRC_FUEL_FROM_VIEWS` uses). |
+| Fuel | counter and launches, `robot_fuel.csv` | Statistical split fitted per match: each counter increase shared by launch evidence in a fitted lag window. The low-high range allows for launches that were not seen and for one robot's launches being seen less often than a partner's (experiment 40, 14 Dec 2026); the grade A to D says how wide that range is beside the estimate. | Alliance totals equal the score bar. Team fuel per match agrees with Statbotics fuel ratings at 0.94 over 334 team-events (0.61 at the far-camera event). It squeezes teams together: weak teams get about 5 to 11 balls too many, strong teams 7 to 12 too few. Optional, off by default: `FRC_FUEL_FROM_VIEWS=1` splits by the launches counted in the alliance views. On seven simulated matches held back the error per robot falls from 15.0 to 5.9 balls and the true value is inside the range for 88% of robots, before 60%. |
 | Passes, dead time | tracks and launches | Fixed rules with thresholds set by eye checks (below). | Pass rule: 35 of 40 right in a Claude eye check. Dead time: 21 of 28 reported stretches real on the ten labelled matches (7 Dec, a Claude agent's look). |
 
 Three learned models are in the pipeline: the robot detector, the bumper reader and the visual matcher. Everything else
@@ -114,9 +114,14 @@ repeated stretch is cut out (`stalls.py`); a survey of 1,830 matches found this 
   at least 3 s that are not while launching and not at its tower in the endgame, with the auto-teleop pause and
   frozen-video stretches left out (`dashboard_extras.py`). Mean 10.6 s per robot per match. Passes and dead time exist for
   727 Ontario matches; other events show a dash.
-- **Close defence** (computed, not on the site's table): within 5 ft of an opponent on the opponent's side. In the
-  same match and while the hub is active, alliances scored no differently when defended (-0.5%, range -3.6% to
-  +2.7%); the defended robot launched about 6% less often.
+- **Close defence** (`defence.py`, on the site since Dec 2026): seconds of teleop a robot spends within 5 ft of an opponent on
+  that opponent's side of the field, both past the neutral zone. Not counted: blocking in the neutral zone, frozen video, and a
+  robot that has stayed within 1 ft for 15 seconds. A robot seen for less than 60 % of teleop has no number (1.0 % of
+  robots). 10 seconds or more is "played defence". Checked blind against video by a Claude agent, no person, on 24 random
+  stretches: 22 were defence (7 with doubt), 1 collecting balls, 1 a stopped robot (such robots are left out since, by a rule set on 11 cases); of 6 robots without any,
+  5 rightly, and one had blocked opponents in the neutral zone. An earlier study (6 Dec 2026, Ontario) found that in the same
+  match and while the hub is active, alliances scored no differently when defended (-0.5%, range -3.6% to +2.7%); the defended
+  robot launched about 6% less often.
 
 ## Machines and data flow
 
@@ -171,7 +176,8 @@ match); its table and the speed switches are in [pipeline.md](pipeline.md#runnin
 
 The dashboard ([dashboard/README.md](../dashboard/README.md)) is static HTML, CSS and JavaScript with no build step,
 reading the exported JSON. It is laid out the way scouting sites usually are: a list of events; an event page with
-every official match, alliances, scores and a replay link (untracked matches greyed); a match page with playback;
+three tabs, one source of numbers each (every official match with its score and a replay link, untracked matches greyed;
+what the video tracking saw of each robot; official ranks beside Statbotics or OPR ratings); a match page with playback;
 team pages with each team's matches across the season; and a season ranking table that puts the tracker's
 per-match averages (fuel with range, auto and teleop fuel, hub launches, passes, dead time, distance, top speed,
 zone time) beside official ranks and Statbotics EPA ratings. A team needs at least three tracked matches to be

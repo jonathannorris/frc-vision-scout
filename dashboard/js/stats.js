@@ -281,34 +281,3 @@ function doubtNote(rows) {
   const parts = rows.filter((r) => r.period === "total" && r.robots_in_doubt > 0).map((r) => `${r.robots_in_doubt} of the ${esc(r.alliance)} robots' ${fmt(r.robots_est)}`);
   return parts.length ? `<p class="note small">Robots (est.) includes balls credited to a robot that may not have played (${parts.join("; ")}). They are not shown for any robot and not given to the others.</p>` : "";
 }
-
-export function teamTable(entries) {
-  // entries: [{meta, slot}]
-  const rows = [
-    ["Slot / alliance", (m, s) => `${s} · ${m.robots[s].alliance}`],
-    ["Result (official, TBA)", (m, s) => resultCell(m, s)],
-    ["Alliance fuel (official, TBA)", (m, s) => { const t = m.tba, a = m.robots[s].alliance; const h = t && t[a] && t[a].hub; return h && Number.isFinite(h.totalCount) ? `${h.totalCount} <span class="dim">(${h.autoCount} + ${h.teleopCount})</span>` : "–"; }],
-    ["Total fuel (est.)", (m, s) => { const r = scoutRow(m, s); return r ? `~${fmt(r.total_fuel_est)} <span class="dim">(${fmt(r.total_fuel_low)}–${fmt(r.total_fuel_high)})</span>` : "–"; }],
-    ["Auto fuel (est.)", (m, s) => { const r = scoutRow(m, s); return r ? `~${fmt(r.auto_fuel_est)} <span class="dim">(${fmt(r.auto_fuel_low)}–${fmt(r.auto_fuel_high)})</span>` : "–"; }],
-    ["Teleop fuel (est.)", (m, s) => { const r = scoutRow(m, s); return r ? `~${fmt(r.teleop_fuel_est)} <span class="dim">(${fmt(r.teleop_fuel_low)}–${fmt(r.teleop_fuel_high)})</span>` : "–"; }],
-    ["Share of alliance fuel", (m, s) => { const r = scoutRow(m, s); return r ? `${pct(r.share_of_alliance_fuel)} <span class="dim">(${pct(r.share_low)}–${pct(r.share_high)})</span>` : "–"; }],
-    ["Confidence grade", (m, s) => { const r = scoutRow(m, s); return r && r.confidence ? `<span class="grade g${esc(r.confidence)}">${esc(r.confidence)}</span>` : "–"; }],
-    ["Seconds scoring and passing", (m, s) => fmt((scoutRow(m, s) || {}).seconds_shooting, 1)],
-    ["Hub shots detected", (m, s) => fmt((scoutRow(m, s) || {}).hub_launches_detected)],
-    ["Distance (ft)", (m, s) => ftNum((summaryRow(m, s) || {}).distance_m)],
-    ["Mean speed (ft/s)", (m, s) => ftNum((summaryRow(m, s) || {}).mean_speed_mps, 1)],
-    ["Detected", (m, s) => pct((summaryRow(m, s) || {}).detected_frac)],
-    ...STYLE.zones.filter((z) => z !== "outside").map((z) => [`${STYLE.zone_short[z] || z} (s)`, (m, s) => fmt((summaryRow(m, s) || {})["s_" + z], 1)]),
-  ];
-  return `<table class="data"><thead><tr><th></th>${entries.map((e) => `<th class="n">${matchLink(e.meta)}</th>`).join("")}</tr></thead><tbody>
-    ${rows.map(([lab, fn], k) => `<tr><td>${esc(lab)}</td>${entries.map((e) => `<td class="n">${k < 3 || !(isAbsent(e.meta, e.slot) || isDoubtful(e.meta, e.slot)) ? fn(e.meta, e.slot) : k === 3 ? (isAbsent(e.meta, e.slot) ? `<span class="dnp">did not play</span>` : `<span class="maybe">may not have played</span>`) : `<span class="dim">–</span>`}</td>`).join("")}</tr>`).join("")}
-    </tbody></table>`;
-}
-
-// the team's alliance result in a match, from TBA: "W 373–356" (own score first)
-function resultCell(m, s) {
-  const t = m.tba, a = m.robots[s].alliance, o = a === "red" ? "blue" : "red";
-  if (!t || t[a].score === null || t[o].score === null) return "–";
-  const r = t.winner === a ? "W" : t.winner === o ? "L" : "T";
-  return `<span class="res ${r}">${r}</span> ${t[a].score}–${t[o].score}${t[a].rp !== null && t[a].rp !== undefined ? ` <span class="dim">· ${t[a].rp} RP</span>` : ""}`;
-}
