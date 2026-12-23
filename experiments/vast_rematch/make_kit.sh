@@ -11,7 +11,7 @@ if [ ! -e "$K/models/.complete" ]; then
 # the robot angle: the newest weights and the fronts made for them (docs/headings.md), from the main project folder
 rm -rf "$K/models/headings"; mkdir "$K/models/headings"; cp "$H"/headings_r102.pt "$H"/team_fronts.json "$K/models/headings/"
 ssh -n -o BatchMode=yes steammachine 'cd ~/frc-season-queue/code/data && nice -n 19 tar cf - tba' | tar xf - -C "$K/code/data"      # event files only: the TBA key is not in there
-cp "$HERE"/{setup.sh,requirements.txt,make_roots.py,run_lanes.py} "$K/"
+cp "$HERE"/{setup.sh,requirements.txt,make_roots.py,run_lanes.py,first_matches.py} "$K/"
 if grep -rlIE 'X-TBA-Auth-Key|BEGIN [A-Z ]*PRIVATE KEY' "$K/code/data" "$K/models" 2>/dev/null || find "$K" \( -name '.tba_key' -o -name '*_key' -o -name '.env' \) | grep -q .; then echo "a key in the kit: stop"; exit 1; fi
-find "$K" -name '._*' -delete; ( cd "$K" && find code* models setup.sh requirements.txt make_roots.py run_lanes.py -type f ! -name .complete | sort | xargs shasum -a 256 > MANIFEST.sha256 )
+find "$K" -name '._*' -delete; ( cd "$K" && find code* models setup.sh requirements.txt make_roots.py run_lanes.py first_matches.py -type f ! -name .complete | sort | xargs shasum -a 256 > MANIFEST.sha256 )
 du -sh "$K"/*
