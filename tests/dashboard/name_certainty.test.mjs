@@ -1,10 +1,10 @@
-// Name certainty on the match page (js/data.js smoothStates, nameAt, moveLabel, nameShares, nameBarHtml;
+// Name certainty on the match page (js/data.js smoothStates, nameAt, moveLabel, nameShares;
 // js/playback.js nameKeyHtml): the export's per-frame id_state (experiment 71) shown as confirmed / probable /
 // unknown, smoothed for display only, and matches without the fields left exactly as before.
 // Run: node --test tests/dashboard      (Node 22 or later; nothing to install)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { smoothStates, nameAt, moveLabel, nameShares, nameBarHtml, teamShort } from "../../dashboard/js/data.js";
+import { smoothStates, nameAt, moveLabel, nameShares, teamShort } from "../../dashboard/js/data.js";
 import { nameKeyHtml } from "../../dashboard/js/playback.js";
 
 test("short runs between equal neighbours take the neighbours' state", () => {
@@ -63,18 +63,13 @@ test("nameAt and moveLabel: unknown shows the slot, never the number; no fields:
   assert.equal(moveLabel(old, "R3", 11).text, "R3");
 });
 
-test("per-robot shares and the bar; low confirmed share is marked; nothing without the fields", () => {
+test("per-robot shares; nothing without the fields", () => {
   const m = match();
   const q = nameShares(m.meta, "R1");
   assert.equal(q.C, 6); assert.equal(q.P, 2); assert.equal(q.U, 2);
   assert.ok(Math.abs(q.pc - 0.6) < 1e-9);
-  assert.match(nameBarHtml(m.meta, "R1"), /<b>60%<\/b> confirmed/);
-  assert.doesNotMatch(nameBarHtml(m.meta, "R1"), /name-cert low/);
-  assert.match(nameBarHtml(m.meta, "R2"), /name-cert low/);
-  assert.match(nameBarHtml(m.meta, "R2", { long: true }), /20%<\/b> confirmed · 30% probable · 50% unknown/);
-  assert.equal(nameBarHtml(m.meta, "R3"), "");
-  assert.equal(nameBarHtml(match({ named: false }).meta, "R1"), "");
-  for (const s of ["R1", "R2"]) assert.doesNotMatch(nameBarHtml(m.meta, s), /\?/);
+  assert.equal(nameShares(m.meta, "R3"), null);
+  assert.equal(nameShares(match({ named: false }).meta, "R1"), null);
 });
 
 test("an export that names the grade of every class is summed by its own list", () => {
@@ -92,7 +87,7 @@ test("an export that names the grade of every class is summed by its own list", 
 test("the key exists only with the fields and never says the owner confirmed anything", () => {
   assert.equal(nameKeyHtml(match({ named: false })), "");
   const k = nameKeyHtml(match());
-  assert.match(k, /Confirmed by evidence/);
+  assert.match(k, /<b>Sure:<\/b>/);
   assert.match(k, /not checked by a person/);
   assert.doesNotMatch(k, />[^<]*\?[^<]*</);
 });

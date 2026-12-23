@@ -1,12 +1,12 @@
 // The "not seen" display rule on the match page (js/data.js NOT_SEEN_S, notSeenFrames, coastRunLength,
-// notSeenMask, notSeenAt, notSeenText, seenShare, seenBarHtml; trackAt(...).notSeen; js/playback.js
+// notSeenMask, notSeenAt, notSeenText, seenShare; trackAt(...).notSeen; js/playback.js
 // drawVideoOverlay): a robot is not seen for the whole of any unbroken run of status "c" longer than
 // round(1.0 * fps) frames; shorter runs stay "estimated" exactly as before.
 // Run: node --test tests/dashboard      (Node 22 or later; nothing to install)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NOT_SEEN_S, notSeenFrames, coastDepth, coastRunLength, notSeenMask, notSeenAt, notSeenText, seenShare,
-  seenBarHtml, trackAt, SLOTS } from "../../dashboard/js/data.js";
+  trackAt, SLOTS } from "../../dashboard/js/data.js";
 import { setStyle } from "../../dashboard/js/draw.js";
 import { drawVideoOverlay } from "../../dashboard/js/playback.js";
 
@@ -71,17 +71,12 @@ test("notSeenAt: seconds since the last detection and the last seen position; tr
   assert.equal(notSeenAt(m, "R1", 40), null);                 // after it
 });
 
-test("seen share over the match; under half is marked low", () => {
+test("seen share over the match", () => {
   const m = match({ R1: "ddccccccdd", R2: "dddcccdddd", R3: "cccccccccc", B1: "ddddd-----" });
   assert.ok(Math.abs(seenShare(m, "R1") - 0.4) < 1e-9);
   assert.equal(seenShare(m, "R2"), 1);
   assert.equal(seenShare(m, "R3"), 0);
   assert.equal(seenShare(m, "B1"), 0.5);                       // no track counts as not seen
-  assert.match(seenBarHtml(m, "R1"), /seen-share low/);
-  assert.match(seenBarHtml(m, "R1"), /seen <b>40%<\/b> of the match/);
-  assert.doesNotMatch(seenBarHtml(m, "R2"), /low/);
-  assert.doesNotMatch(seenBarHtml(m, "B1"), /seen-share low/);  // exactly half: not low
-  assert.equal(seenBarHtml(m, "B2"), "");                        // no track at all: no bar
 });
 
 // a canvas context that records what is drawn

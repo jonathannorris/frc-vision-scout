@@ -1,5 +1,5 @@
 // The match page's score strip and fuel line at the match's last frame (dashboard/js/playback.js liveAt,
-// liveStripHtml, fuelDetailHtml): from the last frame of the match on they give meta.final, every earlier frame the
+// liveStripHtml, fuelSoFar): from the last frame of the match on they give meta.final, every earlier frame the
 // score bar's own reading. Pure functions, no page: synthetic matches shaped like the exported ones
 // (js/data.js decode: m.meta, m.n, m.ov per-frame arrays, m.allianceFuel).
 // Run: node --test tests/dashboard      (Node 22 or later; nothing to install)
@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as P from "../../dashboard/js/playback.js";
 
-const { liveAt, liveStripHtml, fuelDetailHtml } = P;
+const { liveAt, liveStripHtml, fuelSoFar } = P;
 
 // per-frame array of n values from [frame, value] steps (as frames.json's run-length series)
 function steps(n, st) {
@@ -78,8 +78,8 @@ function v1Match() {
 }
 
 const fuelLine = (L, a) => {
-  const h = fuelDetailHtml(L), m = h.match(new RegExp(`<div class="fd ${a}">.*?<b>([^<]*)</b><span class="dim">/([^<]*)</span>`));
-  return m && `${m[1]}/${m[2]}`;
+  const m = fuelSoFar(L, a).match(/^Fuel <b>([^<]*)<\/b>(?: of (.*))?$/);
+  return m && `${m[1]}/${m[2] ?? "–"}`;
 };
 const stripScores = (L) => [...liveStripHtml(L).matchAll(/<span class="ss-score">([^<]*)<\/span>/g)].map((x) => x[1]);
 

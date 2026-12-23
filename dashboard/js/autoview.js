@@ -7,13 +7,11 @@
 // key, "frcdash.autoFieldView").
 // The facts (zones in order, scoring bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime, gradeTip, fuelCaveat, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, seenWord, VIEW_TEXT } from "./data.js";
-import { STYLE, slotColor, slotShape, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize,
-  placeLabels, markerPath, withAlpha, OWN_COLORS, drawViewMark, VIEW_MARK_SVG } from "./draw.js";
-import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, NOT_SEEN_KEY, VIEW_KEY } from "./playback.js";
+import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, esc, fmtVideoTime, moveLabel, notSeenAt, notSeenText, zoneWord } from "./data.js";
+import { STYLE, slotColor, slotShape, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize, placeLabels, markerPath, drawViewMark } from "./draw.js";
+import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, drawLane } from "./playback.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
-import { teamLink, tbaTeamLink, nickSpan, matchLink, offTag } from "./tba.js";
 import { FieldView, AUTO_STORE_KEY } from "./field3d.js";
 
 const $ = (id) => document.getElementById(id);
@@ -29,27 +27,7 @@ export function ownXY(field, x, y, alliance) {
   return alliance === "blue" ? [field.length - x, field.width - y] : [x, y];
 }
 
-const LANE = {
-  outpost_trench: { at: "at the outpost-side trench", side: "on the outpost side", short: "outpost trench" },
-  outpost_bump: { at: "at the outpost-side bump", side: "on the outpost side", short: "outpost bump" },
-  hub: { at: "in front of the hub", side: "in the middle", short: "hub" },
-  depot_bump: { at: "at the depot-side bump", side: "on the depot side", short: "depot bump" },
-  depot_trench: { at: "at the depot-side trench", side: "on the depot side", short: "depot trench" },
-};
-const ZONE_WORD = {
-  own_az: "own alliance zone", own_band: "own hub/bump/trench line", neutral: "neutral zone",
-  opp_band: "opponent's hub/bump/trench line", opp_az: "opponent alliance zone", outside: "outside the field",
-};
-const ZONE_SHORT = { own_az: "own AZ", own_band: "own line", neutral: "neutral", opp_band: "opp. line", opp_az: "opp. AZ", outside: "outside" };
-// own-relative zone -> the colour of the real zone it maps to (red frame), as in the Robots view
-const ZONE_REAL = { own_az: "red_alliance_zone", own_band: "red_hub_bump_trench", neutral: "neutral_zone",
-  opp_band: "blue_hub_bump_trench", opp_az: "blue_alliance_zone", outside: "outside" };
-const zoneColor = (z) => (STYLE.zone_color && STYLE.zone_color[ZONE_REAL[z]]) || "#777";
-
 const fmtS = (t) => (Number.isFinite(t) ? t.toFixed(1) : "–");
-const fmtRange = (a, b) => `${fmtS(a)}–${fmtS(b)} s`;
-const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-
 // path quality from the share of auto frames with a matched detection and the longest estimated gap
 export function quality(r) {
   if (!r || !r.has_track) return "uncertain";
@@ -57,86 +35,6 @@ export function quality(r) {
   if (r.detected_frac >= 0.5) return "partial";
   return "uncertain";
 }
-const QUAL_LABEL = { good: "path well tracked", partial: "path partly estimated", uncertain: "path uncertain" };
-
-function startPhrase(r, lanes) {
-  const s = r.start, ln = LANE[s.lane] || LANE.hub;
-  const lineDepth = (lanes && lanes.starting_line_depth) || 4.03;
-  if (s.depth_m < lineDepth - 1.4) return `starts back near the alliance wall ${ln.side}`;
-  if (s.depth_m <= lineDepth + 1.2) return `starts on the starting line ${ln.at}`;
-  return `starts ${ln.side} in the ${ZONE_WORD[s.zone] || "field"}`;
-}
-
-function shotWhere(b) {
-  const where = b.zone === "own_az" ? `from the own alliance zone (${(LANE[b.lane] || LANE.hub).short} side)` : `from the ${ZONE_WORD[b.zone] || b.zone}`;
-  return `${where}, ~${fmtFt(b.hub_dist_m)} from the hub`;
-}
-
-// Moves between the main zones; band (hub/bump/trench line) visits become "via ..." on the move that crosses them.
-function moves(r) {
-  const out = [];
-  let via = null;
-  // a band visit is a place of its own when the robot stays there (>= 2 s), otherwise a crossing ("via")
-  const main = (z) => z.zone === "own_az" || z.zone === "neutral" || z.zone === "opp_az" || z.zone === "outside" || z.t1 - z.t0 >= 2;
-  let cur = r.zones.length ? r.zones[0].zone : null;
-  if (cur && !main(r.zones[0])) { via = r.zones[0]; cur = cur.startsWith("own") ? "own_az" : "opp_az"; } // started on the line
-  for (let i = 1; i < r.zones.length; i++) {
-    const z = r.zones[i];
-    if (!main(z)) { via = z; continue; }
-    if (z.zone !== cur) out.push({ to: z.zone, lane: z.lane, t: z.t0, via, det: z.det, viaDet: via ? via.det : 1 });
-    cur = z.zone; via = null;
-  }
-  return out;
-}
-
-function viaWord(v) {
-  if (!v) return "";
-  const ln = v.lane || "";
-  if (ln.endsWith("trench")) return ` through the ${ln.startsWith("outpost") ? "outpost" : "depot"}-side trench`;
-  if (ln.endsWith("bump")) return ` over the ${ln.startsWith("outpost") ? "outpost" : "depot"}-side bump`;
-  return "";
-}
-
-// One plain-language line, generated only from the data. When the robot was not detected for most of auto, it says
-// the path is uncertain and lists only the stretches where it was seen, instead of narrating the estimated path.
-export function describeAuto(r, auto, falseLaunches) {
-  if (!r || !r.has_track) return { text: "No track in auto.", q: "uncertain" };
-  const q = quality(r), parts = [];
-  const shots = r.bursts || [];
-  const shotTxt = () => {
-    if (!shots.length) return r.launches && r.launches.length ? `${r.launches.length} shot${r.launches.length > 1 ? "s" : ""} detected but no sustained scoring` : "no scoring detected";
-    if (falseLaunches) return `shots detected at ${shots.map((b) => fmtRange(b.t0, b.t1)).join(" and ")} are treated as false by the fuel estimate (balls off a hub nearby)`;
-    return shots.map((b, i) => `${i ? "again " : "shoots "}${shotWhere(b)} at ${fmtRange(b.t0, b.t1)}${b.det < 0.5 ? " (position estimated)" : ""}`).join("; ");
-  };
-  if (q === "uncertain") {
-    const seen = r.zones.filter((z) => z.det >= 0.6 && z.t1 - z.t0 >= 0.8);
-    parts.push(`Path uncertain: detected for only ${Math.round(r.detected_frac * 100)}% of auto (longest gap ${fmtS(r.longest_gap_s)} s)`);
-    parts.push(seen.length ? `seen in the ${seen.map((z) => `${ZONE_WORD[z.zone]} ${fmtRange(z.t0, z.t1)}`).join(", ")}` : "not seen long enough to say where it went");
-    parts.push(shotTxt());
-    return { text: parts.join("; ") + ".", q };
-  }
-  // start
-  const startSeen = r.start.status === "d" || (r.first_detected_s !== null && r.first_detected_s <= 0.6);
-  parts.push(startSeen ? startPhrase(r, auto.lanes_m) : `start not seen (first detected at ${fmtS(r.first_detected_s)} s)`);
-  // route
-  const mv = moves(r);
-  if (!mv.length) {
-    parts.push(r.distance_m < 0.5 ? "stays where it starts" : `stays in the ${ZONE_WORD[r.zones[0].zone]} (moves ${fmtFt(r.distance_m)})`);
-  } else {
-    const words = mv.map((m, i) => {
-      const est = m.det < 0.5 || m.viaDet < 0.5 ? " (estimated)" : "";
-      const band = m.to === "own_band" || m.to === "opp_band" ? ` (${(LANE[m.lane] || {}).short || ""})` : "";
-      const verb = m.to === "own_az" ? (i ? "returns to the own alliance zone" : "drives into the own alliance zone") : `drives to the ${ZONE_WORD[m.to]}${band}`;
-      return `${verb}${viaWord(m.via)} at ${fmtS(m.t)} s${est}`;
-    });
-    parts.push(words.join(", "));
-  }
-  parts.push(shotTxt());
-  let text = parts.join("; ");
-  if (q === "partial") text += `. Partly estimated: detected ${Math.round(r.detected_frac * 100)}% of auto`;
-  return { text: cap(text) + ".", q };
-}
-
 // auto path samples: [{x, y, d (detected), t (s from auto start), f (frame)}] or null for gaps
 export function autoPoints(r, auto, field, own = false) {
   const p = r.path, out = [];
@@ -148,6 +46,46 @@ export function autoPoints(r, auto, field, own = false) {
   }
   return out;
 }
+
+export const LANES = { depot_trench: "Depot trench", depot_bump: "Depot bump", hub: "In front of the hub", outpost_bump: "Outpost bump", outpost_trench: "Outpost trench" };
+// a dark field: both ends in their alliance's shade (both), or only the own end, in grey (red frame: own wall on the left)
+export function darkField(g, field, T, both = false) {
+  const zb = field.zone_bounds, box = (x0, y0, x1, y1, c) => { const [a, b] = T.px(x1, y0), [d, e] = T.px(x0, y1); g.fillStyle = c; g.fillRect(a, b, d - a, e - b); };
+  g.fillStyle = "#121316"; g.fillRect(0, 0, T.w, T.h);
+  box(0, 0, field.length, field.width, "#202329");
+  box(zb.red_alliance_zone[0], 0, field.length, field.width, both ? "#38262b" : "#2b2f37");
+  if (both) box(0, 0, zb.blue_alliance_zone[1], field.width, "#232f45");
+  for (const e of field.elements) {
+    if (e.alliance === "blue" && !both) continue;
+    g.beginPath(); e.poly.forEach(([x, y], i) => { const p = T.px(x, y); if (i) g.lineTo(...p); else g.moveTo(...p); }); g.closePath();
+    g.fillStyle = e.kind === "hub" ? "#6b7280" : e.kind === "bump" ? "#3a3f49" : e.kind === "trench" ? "#2a2d34" : "#444a55"; g.fill();
+    if (e.kind === "trench") { g.strokeStyle = "#4a505c"; g.lineWidth = 1; g.stroke(); }
+  }
+  { const [x, y0] = T.px(field.center_x, 0), [, y1] = T.px(field.center_x, field.width); g.strokeStyle = "#4a505c"; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }
+}
+// a dark field, own wall on the left, with the paths of one or more autos in the own-alliance frame (blue ones turned round)
+export function drawAutos(canvas, field, autos) {
+  const { ctx: g, w, h } = fitCanvas(canvas), T = fieldTransform(field, w, h, 0.1, 0), one = autos.length === 1;
+  darkField(g, field, T);
+  g.lineCap = g.lineJoin = "round";
+  const paths = autos.map((a) => ({ a, pts: autoPoints(a.r, a.A, field, true) }));
+  for (const { pts } of paths) for (let i = 1; i < pts.length; i++) {
+    const p = pts[i - 1], q = pts[i];
+    if (!p || !q) continue;
+    const seen = p.d && q.d;
+    g.strokeStyle = "#fff"; g.globalAlpha = one ? (seen ? 1 : 0.45) : seen ? 0.32 : 0.12; g.lineWidth = one ? 2 : 1.6; g.setLineDash(one && !seen ? [2, 4] : []);
+    g.beginPath(); g.moveTo(...T.px(p.x, p.y)); g.lineTo(...T.px(q.x, q.y)); g.stroke();
+  }
+  g.setLineDash([]);
+  for (const { a, pts } of paths) {
+    g.globalAlpha = one ? 1 : 0.6;
+    if (!a.r.launches_false) for (const b of a.r.bursts || []) { const p = T.px(...ownXY(field, b.x, b.y, a.r.alliance)); drawRays(g, ...p, one ? 3 : 2, one ? 8 : 5, "#ffd83a", one ? 2 : 1.4); }
+    const s = pts.find((p) => p);
+    if (s) { g.globalAlpha = one ? 1 : 0.8; g.fillStyle = "#63c98b"; g.beginPath(); g.arc(...T.px(s.x, s.y), one ? 4.5 : 3, 0, Math.PI * 2); g.fill(); }
+  }
+  g.globalAlpha = 1;
+}
+
 
 // path: detected segments solid, estimated (coasted) segments dashed and thinner; chevrons show the direction
 function strokePath(g, T, pts, color, { lw = 2.4, alpha = 1, chevrons = false, upto = Infinity, skip = null } = {}) {
@@ -238,34 +176,12 @@ function burstMarks(g, T, r, color, { labels = false, fs = 10, falseL = false } 
   }
 }
 
-function fuelText(r, meta, withGrade = true) {
-  const fu = r && r.fuel;
-  if (!fu || fu.fuel_est === null || fu.fuel_est === undefined) return `<span class="dim">no fuel estimate</span>`;
-  return `<span class="big">~${fu.fuel_est}</span> <span class="dim">range ${fu.fuel_low}–${fu.fuel_high}</span>` +
-    (withGrade && fu.confidence && fu.confidence !== "-" ? ` <span class="grade g${esc(fu.confidence)}" title="${esc(gradeTip(meta, "confidence grade of the auto estimate"))}">${esc(fu.confidence)}</span>` : "") +
-    ` <span class="est-tag">estimate</span>`;
+// where a robot started and when it scored in auto, in words: "Starts at the depot bump. Scoring at 3 to 6 s and 12 to 18 s."
+export function autoWords(r) {
+  const lane = (r.start && LANES[r.start.lane]) || LANES.hub, start = `Starts ${lane === LANES.hub ? "" : "at the "}${lane.toLowerCase()}.`;
+  const b = r.launches_false ? [] : r.bursts || [], t = (v) => Math.round(v), at = b.map((x) => (t(x.t0) === t(x.t1) ? `${t(x.t0)} s` : `${t(x.t0)} to ${t(x.t1)} s`));
+  return `${start}${at.length ? ` Scoring at ${at.length > 1 ? `${at.slice(0, -1).join(", ")} and ${at[at.length - 1]}` : at[0]}.` : ""}${quality(r) === "uncertain" ? " The camera lost it for much of auto." : ""}`;
 }
-
-function zoneChips(r) {
-  return `<div class="zchips">${r.zones.map((z) => {
-    const est = z.det < 0.5;
-    const ln = (z.zone === "own_band" || z.zone === "opp_band") ? ` (${(LANE[z.lane] || {}).short || ""})` : "";
-    return `<span class="zchip ${est ? "est" : ""}" style="--zc:${zoneColor(z.zone)}" title="${esc(ZONE_WORD[z.zone])}${esc(ln)}: ${fmtRange(z.t0, z.t1)}, detected ${Math.round(z.det * 100)}% of that time${est ? " (mostly estimated)" : ""}">${esc(ZONE_SHORT[z.zone])}${esc(ln)} <span class="dim">${fmtS(z.t0)}</span></span>`;
-  }).join("")}</div>`;
-}
-function shotsList(r, falseL) {
-  if (!(r.bursts || []).length) return `<span class="dim">none detected${r.launches && r.launches.length ? ` (${r.launches.length} isolated shot${r.launches.length > 1 ? "s" : ""})` : ""}</span>`;
-  return r.bursts.map((b) => `<div>${fmtRange(b.t0, b.t1)} · ${esc(shotWhere(b))} · ${b.hub_launches} hub shot${b.hub_launches === 1 ? "" : "s"} detected${b.det < 0.5 ? ` <span class="est">position estimated</span>` : ""}${falseL ? ` <span class="dim">(treated as false)</span>` : ""}</div>`).join("");
-}
-
-// official auto fuel per alliance (TBA) beside the score bar's count at the end of auto
-function officialAuto(meta) {
-  const row = meta.tba && meta.tba.periods && meta.tba.periods.find((r) => r.period === "auto");
-  if (!row) return "";
-  const part = (a) => `${a} <b>${row[a].official ?? "–"}</b>${Number.isFinite(row[a].bar) ? ` <span class="dim">(score bar ${row[a].bar})</span>` : ""}`;
-  return ` <br>Official auto fuel, alliance totals: ${part("red")} · ${part("blue")} ${offTag()} <span class="dim">— TBA has no per-robot split.</span>`;
-}
-
 // ================================================================== the view
 export class AutoView {
   constructor(app) {
@@ -307,14 +223,7 @@ export class AutoView {
     this.overlay.addEventListener("click", (e) => this.pick(e, this.vMarks, this.overlay, 30));
     this.mapC.addEventListener("click", (e) => this.pick(e, this.mMarks, this.mapC, 28));
     $("aRobotPick").addEventListener("click", (e) => { const b = e.target.closest("[data-pick]"); if (b) this.app.select(b.dataset.pick === "" || b.dataset.pick === this.selected ? null : b.dataset.pick); });
-    $("aCards").addEventListener("click", (e) => {
-      if (e.target.closest("button, a, summary")) return;
-      const c = e.target.closest(".acard"); if (c) this.app.select(c.dataset.slot === this.selected ? null : c.dataset.slot);
-    });
-    $("aCards").addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" || e.target.closest("button, a, summary")) return;
-      const c = e.target.closest(".acard"); if (c) this.app.select(c.dataset.slot === this.selected ? null : c.dataset.slot);
-    });
+    $("aCards").addEventListener("click", (e) => { const c = e.target.closest(".acard"); if (c) this.app.select(c.dataset.slot === this.selected ? null : c.dataset.slot); });
     document.addEventListener("click", (e) => {
       const b = e.target.closest("[data-auto]"); if (!b) return;
       this.app.selected = b.dataset.slot || null; this.app.go("auto", b.dataset.auto);
@@ -350,13 +259,12 @@ export class AutoView {
     const same = this.m === m;
     this.m = m;
     const A = m.meta.auto;
-    $("autoTitle").textContent = "Autonomous period"; // the match header above names the match
     if (!A) {
-      $("autoNote").textContent = "This match has no auto data in its export (no auto phase found). Re-run the exporter.";
+      $("autoNote").textContent = "No auto numbers for this match.";
       $("aCards").innerHTML = ""; this.fv.leave(); return;
     }
-    $("autoNote").innerHTML = `Auto period = frames ${A.a0}–${A.a1 - 1} (${fmtS(A.duration_s)} s), the score bar's AUTO phase. Solid path = robot detected, dashed = position
-      <b>estimated</b> between detections (tracking is weakest in auto: trust a path in proportion to its detected share). Auto fuel per robot is an <b>estimate</b> with a range.${officialAuto(m.meta)}`;
+    const off = m.meta.tba && m.meta.tba.periods && m.meta.tba.periods.find((r) => r.period === "auto");
+    $("autoNote").innerHTML = off && Number.isFinite(off.red.official) ? `Official fuel in auto: red <b>${off.red.official}</b>, blue <b>${off.blue.official}</b>.` : "";
     $("aTEnd").textContent = `${fmtS(A.duration_s)} s`;
     const f0 = startFrame !== null ? Math.max(A.a0, Math.min(A.a1 - 1, startFrame)) : A.a0;
     if (!same) {
@@ -429,7 +337,7 @@ export class AutoView {
   // ------------------------------------------------------------------ render (match)
   layout() {
     this.mapStatic = null; this.scStatic = null;
-    if (this.app.view === "auto") this.render(true);
+    if (this.app.view === "auto") { this.render(true); this.drawCards(); }
   }
   render(force = false) {
     if (!this.active()) return;
@@ -448,7 +356,7 @@ export class AutoView {
     if (force || this.lastSel !== this.selected) {
       this.lastSel = this.selected;
       this.renderPickState();
-      for (const c of document.querySelectorAll("#aCards .acard")) c.classList.toggle("is-sel", c.dataset.slot === this.selected);
+      for (const c of document.querySelectorAll("#aCards .acard")) { const on = c.dataset.slot === this.selected; c.classList.toggle("is-sel", on); c.setAttribute("aria-pressed", String(on)); }
     }
   }
 
@@ -515,17 +423,10 @@ export class AutoView {
     this.mMarks = marks;
   }
   renderMapKey() {
-    const m = this.m;
-    $("aMapKey").innerHTML = `<span class="k"><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#bbb" stroke-width="2.5"/></svg>detected</span>
-      <span class="k"><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#bbb" stroke-width="1.5" stroke-dasharray="4 4"/></svg>estimated (not detected)</span>
-      <span class="k" title="${esc(NOT_SEEN_KEY)}"><svg width="18" height="18" opacity="${NOT_SEEN_ALPHA}"><circle cx="9" cy="9" r="4.5" fill="none" stroke="#bbb" stroke-width="2"/><circle cx="9" cy="9" r="8" fill="none" stroke="#bbb" stroke-width="1.3" stroke-dasharray="3 3"/></svg>faint: not seen (a gap over ${NOT_SEEN_S} s), shown where last seen</span>${m.hasViews ? `
-      <span class="k" title="${esc(VIEW_KEY)}">${VIEW_MARK_SVG}${VIEW_TEXT} (under the field view)</span>` : ""}
-      <span class="k"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="#111" stroke-width="1.3"/><circle cx="10" cy="10" r="4" fill="#bbb"/></svg>start (hollow = start estimated)</span>
-      <span class="k"><svg width="12" height="12"><path d="M2 2L10 10M10 2L2 10" stroke="#bbb" stroke-width="2"/></svg>end of auto</span>
+    $("aMapKey").innerHTML = `<span class="k"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="#111" stroke-width="1.3"/><circle cx="10" cy="10" r="4" fill="#bbb"/></svg>start</span>
+      <span class="k"><svg width="12" height="12"><path d="M2 2L10 10M10 2L2 10" stroke="#bbb" stroke-width="2"/></svg>end</span>
       <span class="k"><svg width="12" height="12"><circle cx="6" cy="6" r="3.6" fill="#fff" stroke="#bbb" stroke-width="1.8"/></svg>every ${TICK_S} s</span>
-      <span class="k"><svg width="14" height="12"><path d="M2 2L12 6L2 10Z" fill="#bbb"/></svg>direction</span>
-      <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>scoring or passing${m.falseSlots.size ? `; grey = treated as false (${[...m.falseSlots].sort().join(", ")})` : ""}</span>
-      <span class="k dim">bold = driven so far · red end left, far side on top (as the camera)</span>`;
+      <span class="k"><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#bbb" stroke-width="1.5" stroke-dasharray="4 4"/></svg>position estimated</span>`;
   }
 
   // ------------------------------------------------------------------ scrubber (auto period only, seconds from auto start)
@@ -573,39 +474,16 @@ export class AutoView {
       if (major || (w > 900 && t % 1 === 0)) { g.fillStyle = major ? text : text2; g.fillText(`${t}`, x, ay + 4); }
       if (major) { g.fillStyle = "rgba(255,255,255,0.06)"; g.fillRect(Math.round(x), ay + 16, 1, h - ay - 16); }
     }
-    g.textAlign = "right"; g.fillStyle = text2; g.fillText(L.narrow ? "s of auto" : "seconds of auto", L.G - 8, ay + 4);
+    g.textAlign = "right"; g.fillStyle = text2; g.fillText("Seconds", L.G - 8, ay + 4);
     for (const s of SLOTS) {
       const [y, hh] = L.rows[s], vis = this.visible(s), dim = (sel && sel !== s) || !vis;
       g.globalAlpha = 1;
-      g.fillStyle = sel === s ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.035)";
-      g.fillRect(L.G, y, w - L.G - L.R, hh);
+      if (sel === s) { g.fillStyle = "rgba(255,255,255,0.10)"; g.fillRect(0, y - 1, w, hh + 2); }
       g.globalAlpha = dim ? 0.35 : 1;
       g.save(); markerPath(g, 12, y + hh / 2, slotShape(s), 5); g.fillStyle = slotColor(s); g.fill(); g.lineWidth = 1; g.strokeStyle = "#fff"; g.stroke(); g.restore();
       g.fillStyle = sel === s ? text : text2; g.font = `${sel === s ? 700 : 500} 11px system-ui, sans-serif`; g.textAlign = "left";
       g.fillText(teamShort(m.meta, s), 22, y + hh / 2 + 0.5);
-      // zone strip (real zone colours, as the Robots view), then detected / estimated baseline, shooting bars, launches
-      const t = m.tracks[s], f0 = m.f0;
-      let run = null;
-      const flush = (end) => { if (run && run.z !== "-") { g.fillStyle = STYLE.zone_color[STYLE.zones[+run.z]] || "#666"; g.fillRect(X(run.a), y + 1, Math.max(1, X(end) - X(run.a)), 4); } };
-      for (let f = A.a0; f < A.a1; f++) {
-        const z = t.zone[f - f0] || "-";
-        if (!run || run.z !== z) { flush(f); run = { a: f, z }; }
-      }
-      flush(A.a1 - 1);
-      const by = y + hh - 2;
-      g.lineWidth = 2.5; g.strokeStyle = withAlpha(slotColor(s), 0.85); g.setLineDash([]);
-      g.beginPath(); for (const [a, b] of m.detRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.moveTo(X(Math.max(a, A.a0)), by); g.lineTo(X(Math.min(b, A.a1 - 1)), by); } g.stroke();
-      g.strokeStyle = "rgba(220,220,220,0.6)"; g.lineWidth = 1.5; g.setLineDash([2, 3]);
-      g.beginPath(); for (const [a, b] of m.estRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.moveTo(X(Math.max(a, A.a0)), by); g.lineTo(X(Math.min(b, A.a1 - 1)), by); } g.stroke();
-      if (m.viewRuns[s].length) {   // seen in an alliance camera: a thinner solid line
-        g.setLineDash([]); g.strokeStyle = withAlpha(slotColor(s), 0.85); g.lineWidth = 1.25;
-        g.beginPath(); for (const [a, b] of m.viewRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.moveTo(X(Math.max(a, A.a0)), by); g.lineTo(X(Math.min(b, A.a1 - 1)), by); } g.stroke();
-      }
-      g.setLineDash([]);
-      g.fillStyle = m.falseSlots.has(s) ? STYLE.shoot_false_color : STYLE.shoot_color;
-      for (const [a, b] of m.shootRuns[s]) { if (b <= A.a0 || a >= A.a1) continue; g.fillRect(X(Math.max(a, A.a0)), y + 7, Math.max(1.5, X(Math.min(b, A.a1 - 1)) - X(Math.max(a, A.a0))), hh - 12); }
-      g.fillStyle = "#141414";
-      for (const l of m.launches) if (l.slot === s && l.launch_frame >= A.a0 && l.launch_frame < A.a1) g.fillRect(Math.round(X(l.launch_frame)), y + 8, 1, hh - 14);
+      drawLane(g, m, s, X, y, hh, A.a0, A.a1 - 1);
       g.globalAlpha = 1;
     }
   }
@@ -617,10 +495,10 @@ export class AutoView {
       seek: (f, scrub) => { if (scrub && !this.paused) this.pause(); this.seekFrame(f, { scrub }); },
       tipHtml: (x, y, row) => {
         const A = this.auto, f = Math.max(A.a0, Math.min(A.a1 - 1, Math.round(this.sc.f(x))));
-        let s = `<b>${fmtS((f - A.a0) / A.fps)} s</b> of auto · frame ${f}`;
+        let s = `<b>${fmtS((f - A.a0) / A.fps)} s</b> into auto`;
         if (SLOTS.includes(row)) {
           const t = trackAt(this.m, row, f), ns = t && t.notSeen ? notSeenAt(this.m, row, f) : null;
-          s += `<br><b>${esc(teamText(this.m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} (position not drawn)` : t ? `${t.inView ? seenWord(t, true) : t.coasted ? "position estimated" : "detected"}, ${esc(STYLE.zone_label[t.zone] || t.zone)}` : "no track"}`;
+          s += `<br><b>${esc(teamText(this.m.meta, row))}</b>: ${ns ? `${notSeenText(ns)} ` : t ? zoneWord(t.zone, this.m.meta.robots[row].alliance).toLowerCase() : "no track"}`;
           if (shootingAt(this.m, row, f)) s += `, ${fuelActionAt(this.m, row, f)}`;
         }
         return s;
@@ -632,27 +510,19 @@ export class AutoView {
     const m = this.m, A = this.auto;
     if (!A) return;
     $("aCards").innerHTML = SLOTS.map((s) => {
-      const r = A.robots[s] || { has_track: false }, al = m.meta.robots[s].alliance;
-      const d = describeAuto(r, A, r.launches_false), q = d.q;
-      if (!r.has_track) return `<article class="acard ${al}${isAbsent(m.meta, s) ? " absent" : isDoubtful(m.meta, s) ? " doubt" : ""}" data-slot="${s}"><header><svg width="18" height="18">${shapeSvg(s, 9, 9, 7)}</svg><h3>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h3></header><p class="desc dim">${isAbsent(m.meta, s) ? "Did not play this match (not on the field)." : isDoubtful(m.meta, s) ? "May not have played this match: its auto numbers are left out until the video is checked." : "No track in auto."}</p></article>`;
-      const st = r.start, startEst = st.status !== "d";
-      return `<article class="acard ${al}" data-slot="${s}" tabindex="0">
-        <header><svg width="18" height="18">${shapeSvg(s, 9, 9, 7)}</svg><h3>${teamHtml(m.meta, s, (t) => teamLink(t, m.meta.event_key))}</h3>${m.meta.robots[s].team ? nickSpan(teamLabel(m.meta, s), m.meta.event_key) : ""}
-          <span class="dim">${al}</span><span class="qual ${q}" title="detected ${Math.round(r.detected_frac * 100)}% of auto; longest estimated gap ${fmtS(r.longest_gap_s)} s">${QUAL_LABEL[q]}</span>
-          <button type="button" class="link" data-play="${esc(m.id)}" data-slot="${s}" title="Open in Playback">Replay ▸</button></header>
-        <p class="desc ${q === "uncertain" ? "uncertain" : ""}">${esc(d.text)}</p>
-        <dl class="facts">
-          <dt>Auto fuel</dt><dd class="fuel-line">${fuelText(r, m.meta)}</dd>
-          <dt>Tracking</dt><dd>detected ${Math.round(r.detected_frac * 100)}% · longest estimated gap ${fmtS(r.longest_gap_s)} s${r.coasted_s.length ? ` <span class="dim">(estimated ${r.coasted_s.filter(([a, b]) => b - a >= 0.5).map(([a, b]) => fmtRange(a, b)).join(", ") || "only in short gaps"})</span>` : ""}</dd>
-          <dt>Start</dt><dd>${esc(cap(startPhrase(r, A.lanes_m).replace(/^starts /, "")))}${startEst ? ` <span class="est">estimated — first detected at ${fmtS(r.first_detected_s)} s</span>` : ""}</dd>
-          <dt>Route</dt><dd>${zoneChips(r)}</dd>
-          <dt>Distance</dt><dd>${fmtFt(r.distance_m)} driven <span class="dim">· furthest ${fmtFt(r.furthest.depth_m)} from own wall at ${fmtS(r.furthest.t)} s${r.furthest.status !== "d" ? " (estimated)" : ""}</span></dd>
-          <dt>Scoring</dt><dd>${shotsList(r, r.launches_false)}</dd>
-        </dl>
-        ${r.fuel && fuelCaveat(m.meta, r.fuel.confidence_reason) ? `<details class="notes"><summary>Fuel estimate caveats</summary><p>${esc(fuelCaveat(m.meta, r.fuel.confidence_reason))}</p></details>` : ""}
-      </article>`;
+      const r = A.robots[s] || { has_track: false }, al = m.meta.robots[s].alliance, absent = isAbsent(m.meta, s), doubt = isDoubtful(m.meta, s), fu = r.fuel || {};
+      const why = absent ? "Did not play this match" : doubt ? "May not have played: numbers left out" : r.has_track ? "" : "Not seen in auto";
+      return `<button type="button" class="acard ${al}" data-slot="${s}" aria-pressed="false"><span class="fld"><canvas data-s="${why ? "" : s}"></canvas></span>
+        <span class="cp"><b>${esc(teamShort(m.meta, s))}</b>${!why && Number.isFinite(fu.fuel_est) ? `<span><b>${fu.fuel_est}</b> fuel</span>` : ""}</span>
+        <small>${why || autoWords(r)}</small></button>`;
     }).join("");
-    for (const c of document.querySelectorAll("#aCards .acard")) c.classList.toggle("is-sel", c.dataset.slot === this.selected);
+    this.drawCards();
+    for (const c of document.querySelectorAll("#aCards .acard")) { const on = c.dataset.slot === this.selected; c.classList.toggle("is-sel", on); c.setAttribute("aria-pressed", String(on)); }
+  }
+  drawCards() {
+    const A = this.auto;
+    if (!A || !this.active()) return;
+    for (const c of $("aCards").querySelectorAll("canvas")) { const r = A.robots[c.dataset.s]; if (c.clientWidth) drawAutos(c, this.app.field, r ? [{ r, A }] : []); }
   }
 
   // ------------------------------------------------------------------ keyboard (same conventions as Playback)

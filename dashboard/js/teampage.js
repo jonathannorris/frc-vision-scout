@@ -3,11 +3,10 @@
 // with Statbotics' rating. Scouting and Matches read season.json and season_matches.json only; Autos also the meta.json of
 // the matches it shows, one event at a time. (Until 22 Dec 2026 there were Matches, Compare matches and Auto routines.)
 import { esc, toFt, loadMeta } from "./data.js";
-import { TBA, teamLink, tbaTeamLink, nickname, teamInfo } from "./tba.js";
+import { TBA, tbaTeamLink, nickname, teamInfo } from "./tba.js";
 import { loadSeason, loadFigures, official, fin, fx, int } from "./home.js";
 import { eventLine, isHouston } from "./eventnames.js";
-import { fitCanvas, fieldTransform, drawRays } from "./draw.js";
-import { autoPoints, ownXY, quality } from "./autoview.js";
+import { drawAutos, LANES, quality } from "./autoview.js";
 import { eventRows, matchTable, subTabs, eventInfo, played, SB_SITE } from "./pages.js";
 import * as C from "./eventcharts.js";
 
@@ -159,7 +158,6 @@ function numbersTable(evs) {
 // ------------------------------------------------------------------ autos
 // the event shown first: the newest with a fair number of matches, else the one with the most
 export function firstEvent(evs, enough = 6) { return ([...evs].reverse().find((e) => e.games.length >= enough) || [...evs].sort((a, b) => b.games.length - a.games.length)[0]).ek; }
-const LANES = { depot_trench: "Depot trench", depot_bump: "Depot bump", hub: "In front of the hub", outpost_bump: "Outpost bump", outpost_trench: "Outpost trench" };
 const DEEP = 11; // metres of field shown from the own wall: autos seldom go further
 // the autos of the shown matches by where the robot started, the most used first
 export function byStart(autos) {
@@ -167,39 +165,6 @@ export function byStart(autos) {
   for (const a of autos) { const k = LANES[a.r.start && a.r.start.lane] ? a.r.start.lane : "hub"; if (!m.has(k)) m.set(k, []); m.get(k).push(a); }
   return [...m].map(([lane, list]) => { const f = list.map((a) => a.fuel).filter((v) => v !== null); return { lane, name: LANES[lane], list, fuel: f.length ? mean(f) : null }; }).sort((a, b) => b.list.length - a.list.length);
 }
-// a dark field, own wall on the left, with the paths of one or more autos in the own-alliance frame (blue ones turned round)
-function drawAutos(canvas, field, autos) {
-  const { ctx: g, w, h } = fitCanvas(canvas), T = fieldTransform(field, w, h, 0.1, 0), one = autos.length === 1, zb = field.zone_bounds;
-  const box = (x0, y0, x1, y1, c) => { const [a, b] = T.px(x1, y0), [d, e] = T.px(x0, y1); g.fillStyle = c; g.fillRect(a, b, d - a, e - b); };
-  g.fillStyle = "#121316"; g.fillRect(0, 0, w, h);
-  box(0, 0, field.length, field.width, "#202329");
-  box(zb.red_alliance_zone[0], 0, field.length, field.width, "#2b2f37");
-  for (const e of field.elements) {
-    if (e.alliance === "blue") continue;
-    g.beginPath(); e.poly.forEach(([x, y], i) => { const p = T.px(x, y); if (i) g.lineTo(...p); else g.moveTo(...p); }); g.closePath();
-    g.fillStyle = e.kind === "hub" ? "#6b7280" : e.kind === "bump" ? "#3a3f49" : e.kind === "trench" ? "#2a2d34" : "#444a55"; g.fill();
-    if (e.kind === "trench") { g.strokeStyle = "#4a505c"; g.lineWidth = 1; g.stroke(); }
-  }
-  { const [x, y0] = T.px(field.center_x, 0), [, y1] = T.px(field.center_x, field.width); g.strokeStyle = "#4a505c"; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }
-  g.lineCap = g.lineJoin = "round";
-  const paths = autos.map((a) => ({ a, pts: autoPoints(a.r, a.A, field, true) }));
-  for (const { pts } of paths) for (let i = 1; i < pts.length; i++) {
-    const p = pts[i - 1], q = pts[i];
-    if (!p || !q) continue;
-    const seen = p.d && q.d;
-    g.strokeStyle = "#fff"; g.globalAlpha = one ? (seen ? 1 : 0.45) : seen ? 0.32 : 0.12; g.lineWidth = one ? 2 : 1.6; g.setLineDash(one && !seen ? [2, 4] : []);
-    g.beginPath(); g.moveTo(...T.px(p.x, p.y)); g.lineTo(...T.px(q.x, q.y)); g.stroke();
-  }
-  g.setLineDash([]);
-  for (const { a, pts } of paths) {
-    g.globalAlpha = one ? 1 : 0.6;
-    if (!a.r.launches_false) for (const b of a.r.bursts || []) { const p = T.px(...ownXY(field, b.x, b.y, a.r.alliance)); drawRays(g, ...p, one ? 3 : 2, one ? 8 : 5, "#ffd83a", one ? 2 : 1.4); }
-    const s = pts.find((p) => p);
-    if (s) { g.globalAlpha = one ? 1 : 0.8; g.fillStyle = "#63c98b"; g.beginPath(); g.arc(...T.px(s.x, s.y), one ? 4.5 : 3, 0, Math.PI * 2); g.fill(); }
-  }
-  g.globalAlpha = 1;
-}
-
 // ------------------------------------------------------------------ the page
 export class TeamView {
   constructor(app) {

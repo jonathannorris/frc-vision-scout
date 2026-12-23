@@ -1,8 +1,6 @@
 // Loading and decoding of the exported match data (data/dashboard/, written by frc_vision_scout.dashboard_export).
 export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 export const PERIODS = ["auto", "shift1", "shift2", "shift3", "shift4", "shift5", "shift6", "post"];
-export const PERIOD_LABEL = { auto: "Auto", shift1: "S1", shift2: "S2", shift3: "S3", shift4: "S4", shift5: "S5",
-  shift6: "S6", post: "Post", total: "Total", teleop: "Teleop" };
 // The periods a match's fuel tables have. Matches limited to the match window (export meta.match_window, records from
 // the start of autonomous to the buzzer) have no "post" rows (balls by launch time after the buzzer), so they get no
 // Post column or bar; older exports keep it, so their totals still add up on the page.
@@ -358,17 +356,6 @@ export function seenShare(m, s) {
   }
   return (cache[s] = seen / (b - a - cut));
 }
-export const SEEN_LOW_SHARE = 0.5;   // a robot seen for under half the match is marked "low" (amber)
-// a thin bar with the share of the match the robot was seen, as HTML ("" without a track)
-export function seenBarHtml(m, s) {
-  const q = seenShare(m, s);
-  if (q === null || isAbsent(m.meta, s) || !/[dc]/.test(m.tracks[s].status)) return "";   // did not play / no track
-  const p = `${Math.round(q * 100)}%`, low = q < SEEN_LOW_SHARE;
-  const tip = `${teamText(m.meta, s)} was seen for ${p} of the match: detected${m.tracks[s].pos ? ", seen in an alliance camera" : ""}, or estimated across a gap of at most ${NOT_SEEN_S} s. For the rest the camera did not see it and its position is not drawn as known.`;
-  return `<div class="seen-share${low ? " low" : ""}" title="${esc(tip)}"><span class="ss-bar" aria-hidden="true"><i style="width:${(q * 100).toFixed(1)}%"></i></span>`
-    + `<span class="ss-t">seen <b>${p}</b> of the match</span></div>`;
-}
-
 // ---- how sure the name is, frame by frame (experiment 71, identity_certainty.py; export fields frames.json
 // tracks[slot].id_state / id_cert / id_ok and meta.identity_certainty). Graded by software from the evidence it has:
 // bumper numbers it read and the visual matcher's answers. Nobody checked these grades by hand.
@@ -384,7 +371,6 @@ export function seenBarHtml(m, s) {
 // The page shows the team number for C and P (P drawn lighter) and the slot label (R1 ... B3) for U. Matches exported
 // without these fields have m.tracks[s].name === null and are drawn exactly as before.
 export const NAME_CLASS_STATE = { a: "C", b: "C", c: "C", h: "P", d: "P", w: "P", v: "P", e: "P", f: "U", g: "U", z: "U" };
-export const NAME_STATE_TEXT = { C: "confirmed by evidence", P: "probable", U: "unknown" };
 export const NAME_SMOOTH_S = 0.5;   // a state shorter than this between two others is shown as its neighbour's
 // Display smoothing only (the data are never changed): a run of one state shorter than minRun frames with another
 // state on both sides takes a neighbour's state, so labels do not flicker. Equal neighbours: theirs. Different
@@ -436,20 +422,6 @@ export function nameShares(meta, s) {
   if (!(tot > 0)) return null;
   return { named: r.named_s, C: sec.C, P: sec.P, U: sec.U, pc: sec.C / tot, pp: sec.P / tot, pu: sec.U / tot };
 }
-export const NAME_LOW_SHARE = 0.5;   // a robot with under half of its named time confirmed is marked "low"
-// a thin three-part bar (confirmed | probable | unknown) and the confirmed share, as HTML; "" without the fields
-export function nameBarHtml(meta, s, { long = false } = {}) {
-  const q = nameShares(meta, s);
-  if (!q) return "";
-  const p = (x) => `${Math.round(x * 100)}%`, w = (x) => `${(x * 100).toFixed(1)}%`;
-  const low = q.pc < NAME_LOW_SHARE;
-  const tip = `How sure the name ${teamText(meta, s)} is over its ${Math.round(q.named)} s on the field, graded by the software from its evidence (bumper numbers it read, the visual match): `
-    + `${p(q.pc)} confirmed by evidence (${Math.round(q.C)} s), ${p(q.pp)} probable (${Math.round(q.P)} s), ${p(q.pu)} unknown (${Math.round(q.U)} s; the map shows ${s} there, not the number). Not checked by a person.`;
-  return `<div class="name-cert${low ? " low" : ""}" title="${esc(tip)}"><span class="nc-bar" aria-hidden="true">`
-    + `<i class="nc-c" style="width:${w(q.pc)}"></i><i class="nc-p" style="width:${w(q.pp)}"></i><i class="nc-u" style="width:${w(q.pu)}"></i></span>`
-    + `<span class="nc-t">${long ? "Name " : ""}<b>${p(q.pc)}</b> confirmed${long ? ` · ${p(q.pp)} probable · ${p(q.pu)} unknown` : ""}</span></div>`;
-}
-
 export function shootingAt(m, s, f) {
   return !!(m.shooting && m.shooting[s] && m.shooting[s].charCodeAt(f) === 49);
 }
@@ -613,24 +585,6 @@ export function fuelMethod(meta) {
   const m = (meta && meta.fuel_method) || {};
   return { range: !!m.range, grade: !!m.grade };
 }
-export const RANGE_NOTE_OLD = "Ranges are the min–max over the pipeline's named alternative assumptions; grades A–D are the pipeline's confidence.";
-export const RANGE_NOTE_NEW = "Ranges show how far the split could move given the shots the software saw; it does not see every shot.";
-export const GRADE_NOTE_NEW = "Grades A–D say how wide the range is beside the estimate: A narrow, D wider than the estimate itself.";
-export const GRADE_NOTE_MID = "Grades A–D are an older check and do not follow these ranges.";
-export const GRADE_TIP_NEW = "grade A to D: how wide the fuel range is beside the estimate (A narrow, D wider than the estimate itself)";
-// the sentence about ranges and grades for one match
-export function rangeNote(meta) {
-  const f = fuelMethod(meta);
-  return f.range ? `${RANGE_NOTE_NEW} ${f.grade ? GRADE_NOTE_NEW : GRADE_NOTE_MID}` : RANGE_NOTE_OLD;
-}
-// tooltip of a grade letter: the caller's old wording unless the match's grade follows the new range
-export function gradeTip(meta, old) { return fuelMethod(meta).grade ? GRADE_TIP_NEW : old; }
-// the pipeline's caveat text. Text made with the old grade ends with the old spread as "range a-b"; beside a new
-// range that would read as a second, different range, so it is left off there (new grade text quotes the new range)
-export function fuelCaveat(meta, text) {
-  const f = fuelMethod(meta);
-  return f.range && !f.grade ? String(text || "").replace(/(^|;\s*)range \d+-\d+\s*$/, "") : text || "";
-}
 export function summaryRow(meta, s) {
   const rows = (meta.tables && meta.tables.robot_summary) || [];
   return rows.find((r) => r.slot === s) || null;
@@ -638,6 +592,12 @@ export function summaryRow(meta, s) {
 export function fuelRows(meta, s) {
   const rows = (meta.tables && meta.tables.robot_fuel) || [];
   return rows.filter((r) => r.slot === s);
+}
+// a zone as the pages name it, seen from the robot's own side: "Own zone", "Middle" (the neutral zone and the hub lines), "Opponents' zone"
+export function zoneWord(zone, alliance) {
+  if (!zone || zone === "outside") return "";
+  const m = /^(red|blue)_alliance_zone$/.exec(zone);
+  return !m ? "Middle" : m[1] === alliance ? "Own zone" : "Opponents\u2019 zone";
 }
 export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
