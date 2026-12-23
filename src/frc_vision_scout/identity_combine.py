@@ -41,7 +41,8 @@ identities.json "combined" (fallback, fallback_code), and the batch's status.jso
 identity_fallback. fallback_reason() decides, in this order (codes):
   setup         the batch found the matcher unusable before starting (no model folder or base library configured or
                 found, a missing checkpoint or gate, the DINOv2 weights not in the local cache, torch not installed);
-                batch.py sets FALLBACK_ENV for the whole run and runs no matcher step
+                only with FRC_MATCHER_OPTIONAL=1, else the batch does not start: batch.py sets FALLBACK_ENV for the whole run and
+                runs no matcher step
   step_failed   a matcher step (track_noreads, match, match_decide) failed for this match; the batch writes
                 FALLBACK_FILE in the match's matcher folder (removed again once the steps succeed)
   no_gpu        as step_failed, the match step finding no GPU (FRC_MATCHER_DEVICE auto in combined mode does not
