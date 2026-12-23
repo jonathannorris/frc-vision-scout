@@ -81,7 +81,7 @@ DEFAULTS = {
     "load_max": 18.0, "load_resume": 15.0, "min_mem_gb": 2.5, "max_temp_c": 90.0,
     "hold_max_s": 540, "gpu_pause_s": 60,
     "overlap": False, "overlap_group": 7,      # both(): the CPU half of a match runs while the GPU reads the next one
-    "detect_group": 12, "views_group": 30, "reads_group": 5, "final_group": 5,
+    "bars_group": 24, "detect_group": 12, "views_group": 30, "reads_group": 5, "final_group": 5,
     "workers": 2, "threads_per_worker": 2,
     "step_timeout_s": 3600,   # CPU steps; GPU steps are bounded by hold_max_s
     "max_tries": 2,           # a match failing this often in one phase is left out and listed
@@ -638,14 +638,16 @@ class Queue:
     def seed(self, ev: dict) -> None:
         """Existing inputs copied in, with a status.json that holds only their stages, so everything after detect runs.
         "seed_until": "calibration" takes everything but the detections (a new event whose camera fits were made and
-        looked at beforehand); fresh() then detects."""
+        looked at beforehand); fresh() then detects. "seed_until": "cameras" takes no result of an earlier run at all: only the match
+        entry, the camera fit with its landmarks and what was entered by hand; fresh() then reads the score bar too."""
         src = ev.get("seed_from")
         if not src:
             return
-        whole = ev.get("seed_until", "detect") == "detect"
-        files = [f for f in SEED_FILES if whole or f != "detections.csv"]
+        until = ev.get("seed_until", "detect")
+        whole, cameras = until == "detect", until == "cameras"
+        files = ["match.json", "calibration.json"] if cameras else [f for f in SEED_FILES if whole or f != "detections.csv"]
         extra = [f for f in SEED_OPTIONAL if whole or f != "calibration_robot_check.json"]
-        stages = [x for x in SEED_STAGES if whole or x != "detect"]
+        stages = ["calibration"] if cameras else [x for x in SEED_STAGES if whole or x != "detect"]
         for m in self.matches(ev):
             if self.left_out(m) or self.staged(m):
                 continue
@@ -671,7 +673,8 @@ class Queue:
             keep = {k: st["stages"][k] for k in stages if k in st.get("stages", {})}
             info = {k: v for k, v in (st.get("info") or {}).items()
                     if k in ("calibration_measure", "video", "teams_schedule", "overlay", "calibration", "detect_band",
-                             "detector", "detection", "calibration_robot_check")}
+                             "detector", "detection", "calibration_robot_check")
+                    and (not cameras or k in ("teams_schedule", "calibration"))}
             write_json(d / "status.json", {"match": m, "event_key": ev["event"], "stages": keep, "info": info,
                                            "seeded_from": str(s), "seeded_at": now()})   # last: marks the copy complete
 
@@ -711,8 +714,10 @@ class Queue:
             for m in todo():
                 if not (self.out / m / "match.json").exists():
                     self.leave_out(m, "no video on the NAS")
-        while todo("calibration"):
-            ms = todo("calibration")
+        while todo("overlay", "calibration"):
+            ms = todo("overlay", "calibration")
+            if all((self.out / m / "calibration.json").exists() for m in ms):      # score bars only: no match waits for another's fit
+                ms = ms[:self.cfg["bars_group"]]
             self.wait_clear()
             try:
                 self.step("score bar and camera fit", self.batch(
@@ -721,7 +726,7 @@ class Queue:
             except Yield:
                 continue
             for m in ms:
-                if not self.ok(m, "calibration"):
+                if not self.ok(m, "overlay", "calibration"):
                     v = (read_json(self.out / m / "status.json") or {}).get("verdict")
                     if v in ("layout_unsupported", "no_bar", "needs_calibration"):
                         self.leave_out(m, v)
@@ -1031,7 +1036,7 @@ class Queue:
     def fits_open(self, ev: dict) -> list[str]:
         """Matches of a new venue ("seed_until": "calibration") whose camera fit is missing or not looked at yet. The batch
         itself would track on an unchecked fit and only mark the match for review."""
-        if ev.get("seed_until") != "calibration" or not ev.get("seed_from"):
+        if ev.get("seed_until") not in ("calibration", "cameras") or not ev.get("seed_from"):
             return []
         out = []
         for m in self.matches(ev):

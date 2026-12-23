@@ -57,6 +57,9 @@ Do its camera fits beforehand, outside the queue, so somebody can look at them:
 3. `batch approve-calibration <match> --by "who looked"`. Every other match then keeps that camera position and only aims and zooms.
 4. In `queue.json`: `"seed_from": "<that out folder>", "seed_until": "calibration"`. The queue detects the robots itself and leaves
    out a match whose fit puts them where robots cannot be.
+   `"seed_until": "cameras"` takes less: the match entry, the camera fit with its landmarks and what was entered by hand (no-shows, bumper
+   numbers), and nothing an earlier run computed. The queue then reads the score bars itself, `bars_group` (24) matches at a time. Without
+   `library_from` the event also builds its photo store afresh.
 
 An event set up this way is passed over until each of its fits has been looked at (step 3); the queue does the next one and
 comes back to it by itself.
