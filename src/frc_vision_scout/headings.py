@@ -698,8 +698,9 @@ def link(frame, al, cam, xy, tracks: pd.DataFrame) -> np.ndarray:
 
 
 def load_fronts(weights: str | None = None) -> dict:
-    """{"version": .., "weights": .., "default": {..}, "teams": {team: {"turn": 0-3, "settled": bool, ...}}}, or {} when
-    there is no file. "default" (optional) is for every team not listed. A turn is counted from the side ONE network calls
+    """{"version": .., "weights": .., "events": {event: {..}}, "default": {..}, "teams": {team: {"turn": 0-3, "settled":
+    bool, ...}}}, or {} when there is no file. For a team not listed: "events" (optional) at the events named there, else
+    "default" (optional). A turn is counted from the side ONE network calls
     the front: with `weights` (the name of the weights the looks were made with), a file made for others gives {}. Files
     without the entry are of the first network."""
     p = fronts_path()
@@ -707,9 +708,9 @@ def load_fronts(weights: str | None = None) -> dict:
     return d if weights is None or d.get("weights", FIRST_WEIGHTS) == weights else {}
 
 
-def team_front(fronts: dict, team: str) -> tuple[int, bool]:
+def team_front(fronts: dict, team: str, event: str = "") -> tuple[int, bool]:
     """(quarter turns to add to the network's side, may this team's front ever be called sure)"""
-    f = (fronts.get("teams") or {}).get(team) or fronts.get("default") or {}
+    f = (fronts.get("teams") or {}).get(team) or (fronts.get("events") or {}).get(event) or fronts.get("default") or {}
     return int(f.get("turn", 0)), bool(f.get("settled"))
 
 
@@ -803,7 +804,7 @@ def track(match_id: str, write: bool = True) -> tuple[pd.DataFrame, dict]:
             team = str(int(float(teams.get(name))))
         except (TypeError, ValueError):
             team = ""
-        turn, settled = team_front(fronts, team)
+        turn, settled = team_front(fronts, team, match_id.split("_")[0]) if team else (0, False)
         ok = sure >= ANGLE_SURE
         rows.append(pd.DataFrame(dict(
             frame=grid, slot=name, angle=np.floor(ang * 10) / 10, sure=ok.astype(int),

@@ -121,6 +121,18 @@ def test_fronts_file_default_and_untrusted_team(tmp_path, monkeypatch):
     assert H.load_fronts(H.WEIGHTS)["version"] == "r2" and H.team_front(H.load_fronts(H.WEIGHTS), "1114") == (0, False)
 
 
+def test_any_team_at_a_tested_event_but_not_an_unsteady_one(tmp_path, monkeypatch):
+    p = tmp_path / "fronts.json"
+    p.write_text('{"weights": "%s", "events": {"2026arc": {"turn": 0, "settled": true}}, '
+                 '"teams": {"7": {"turn": 0, "settled": true}, "9": {"turn": 0, "settled": false}}}' % H.WEIGHTS)
+    monkeypatch.setenv("FRC_HEADINGS_FRONTS", str(p))
+    f = H.load_fronts(H.WEIGHTS)
+    assert H.team_front(f, "123", "2026arc") == (0, True)                  # tested event: any team
+    assert H.team_front(f, "123", "2026onwin") == (0, False)               # elsewhere: only a team that was read
+    assert H.team_front(f, "7", "2026onwin") == (0, True)
+    assert H.team_front(f, "9", "2026arc") == (0, False)                   # listed as not steady: nowhere
+
+
 def test_link_needs_the_same_colour_and_a_clear_nearest():
     tr = pd.DataFrame([(6, "R1", "red", 3.0, 3.0), (6, "R2", "red", 3.4, 3.0), (6, "R3", "red", 9.0, 3.0),
                        (6, "B1", "blue", 9.1, 3.0)], columns=["frame", "slot", "alliance", "x_m", "y_m"])

@@ -33,5 +33,8 @@ The folder `E` holds `packs/`, `corners/`, `preds/`, `nets/` and `viewcams.json`
 | `sheets95.py` | sheets for reading the intake side: one team a row, sides numbered by lot |
 | `blind95.py` | blind sample of marked moments, drawn by lot |
 | `reading_brief95.md` | what a reader looks for |
+| `blind_teams95.py` | the second blind test: teams by lot, two moments each, in rounds |
+| `score_teams95.py` | its verdict, by picture and by team (Clopper-Pearson) |
+| `launch_check95.py` | does a team's launch side stay the same between matches? |
 
 The scripts expect the folders of the experiment's work directory. Results: [docs/headings.md](../../docs/headings.md).
