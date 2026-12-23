@@ -1,5 +1,6 @@
 // The words a visitor reads: robots score and pass; they do not shoot, fire or launch (the owner's rule, 22 Dec 2026). Names in the
-// code and in the data keep their old words. js/replay3d/ is not covered.
+// code and in the data keep their old words. The 3D replay
+// (js/replay3d/) has its own test at the end.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -18,4 +19,12 @@ test("scripts: no shooting words in the texts they show", () => {
     for (const m of s.replace(/\$\{[^{}]*\}/g, "#").matchAll(/(["'`>])((?:(?!\1)[^<>\n"`{}=;()])*\s(?:(?!\1)[^<>\n"`{}=;()])*)/g)) if (BAD.test(m[2]) && !/\.\w+ |&&|\?\?/.test(m[2])) out.push(`${f}: ${m[2].trim().slice(0, 120)}`);
   }
   assert.deepEqual(out, []);
+});
+test("3D replay: no shooting words in the texts it shows", () => {
+  const s = fs.readFileSync(new URL("js/replay3d/replay.js", dir), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
+  // the text between tags, and every quoted or template text with a space or capitals in it, outside ${...}
+  const said = [...s.matchAll(/>([^<>`]+)</g), ...s.replace(/\$\{[^{}]*\}/g, "#").matchAll(/"([^"\n]*)"|`([^`<\n]*)`/g)].map((m) => m[1] ?? m[2]);
+  const shown = said.filter((t) => /[A-Za-z]\S* \S|^[A-Z ]{4,}$/.test(t) && !/[;=]|&&/.test(t));
+  assert.ok(shown.some((t) => t.includes("Scoring attempts and passes")), "the texts were found");
+  assert.deepEqual(shown.filter((t) => BAD.test(t)).map((t) => t.trim().slice(0, 120)), []);
 });
