@@ -4,7 +4,7 @@
 //   /events                         every event (js/events.js EventsView)
 //   /event/<event>[/<tab>]          event page: matches (default), scouting, rankings (js/pages.js EventView)
 //   /match/<match>[/<tab>][/<frame>]  match page: play (default), robots, auto; a frame opens Playback or Auto there
-//   /teams                          all teams and the season rankings (js/pages.js TeamListView)
+//   /teams                          all teams and the season rankings (js/teamlist.js TeamListView)
 //   /team/<team>[/<tab>]            team page: scouting (default), auto, matches (js/teampage.js)
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
@@ -17,7 +17,8 @@ import { loadFigures } from "./home.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./events.js";
 import { go, startRouting, fromHash, partsOf } from "./route.js";
-import { EventView, TeamListView, Search, matchHeader, matchHeaderBonus } from "./pages.js";
+import { EventView, Search, matchHeader, matchHeaderBonus } from "./pages.js";
+import { TeamListView } from "./teamlist.js";
 import { TeamView, teamHeader, tabOf } from "./teampage.js";
 import { loadTba, nickSpan, officialResult, periodComparison } from "./tba.js";
 import { TrainingView } from "./training.js";
