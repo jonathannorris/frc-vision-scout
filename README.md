@@ -116,9 +116,9 @@ flowchart TD
   agents and on simulated matches (version 4, 22 Dec 2026). It finds each robot, its alliance colour and the centre of
   its bumper. Broadcasts with the Houston championship's layout use weights of their own.
 - **Alliance views**: the two low corner cameras under the field view in Ontario broadcasts. They give bumper close-ups
-  and, since 22 Dec 2026, count as measurements of place beside the field camera. The season queue uses them for positions;
-  in the plain batch that part is an option. The smaller side views of the Houston and California broadcasts are read for
-  names and lost robots.
+  and, since 22 Dec 2026, count as measurements of place beside the field camera. The season queue runs the pass over
+  them itself; before a plain batch run it has to be started by hand. The smaller side views of the Houston and
+  California broadcasts are read for names and lost robots.
 - **Bumper reader**: a published text-recognition model (TrOCR) with a small adapter trained here. It only chooses
   among the six teams the schedule lists for the match.
 - **Visual matcher**: an image model fine-tuned here that names a robot by its looks, from photos of it in other matches.
@@ -126,7 +126,8 @@ flowchart TD
 - **Tracker**: joins detections into six tracks, or fewer when a team did not show up, with the names as constraints on
   which track is which team.
 - **Flight finder**: fits moving yellow blobs as fuel in flight, sent by a robot, thrown by a human player or leaving a hub. A
-  newer scoring counter does the same in the alliance views (an option).
+  scoring counter does the same in a closer picture: the alliance views in Ontario, the field camera in Houston and
+  California. Its counts are what the fuel split uses.
 - **Fuel split**: shares each counter increase among the alliance's robots by their scoring attempts in the window before
   it.
 
@@ -139,48 +140,48 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 22 Dec 2026 the site has 2,037 matches, 761 teams and 23 official in-season events:
+As of 23 Dec 2026 the site has 2,037 matches, 761 teams and 23 official in-season events:
 
-| Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Names confirmed / probable / unknown | Robots not seen |
-|---|---|---|---|---|---|---|---|
-| Pinnacles (California) | 70 of 71 | Houston weights | two-way | 65 | none | 77 / 17 / 6% | 10.8% |
-| Half Moon Bay (California) | 66 of 67 | Houston weights | old | 41 | none | 69 / 19 / 12% | 14.2% |
-| Cabarrus (North Carolina) | 71 of 71 | Version 3 | old | 41 | none | 58 / 20 / 22% | 7.7% |
-| Niagara | 69 of 69 | Version 3 | old | 66 | 68 | 79 / 14 / 7% | 9.4% |
-| Ontario provincials | 222 of 231 | Version 3 | old | 222 | 199 | 71 / 20 / 9% | 11.3% |
-| North Bay | 61 of 65 | Version 3 | old | 48 | 59 | 55 / 27 / 18% | 18.4% |
-| Waterloo | 78 of 78 | Version 3 | old | 49 | 72 | 71 / 15 / 14% (72 matches) | 5.4% |
-| Durham | 37 of 71 | Version 3 | old | none | none | not graded | 6.6% |
-| Georgian | 77 of 79 | Version 3 | old | none | none | not graded | 6.9% |
-| Humber | 70 of 74 | Version 3 | old | none | none | not graded | 8.9% |
-| McMaster | 57 of 75 | Version 3 | old | none | none | not graded | 6.0% |
-| Windsor | 81 of 85 | Version 3 | old | none | none | not graded | 9.4% |
-| Houston championship | 1,078 of 1,135 | Houston weights | old | none | none | not graded | 13.4% |
+| Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
+|---|---|---|---|---|---|---|---|---|
+| Pinnacles (California) | 70 of 71 | Houston weights | two-way | 65 | none | none | 77 / 17 / 6% | 10.8% |
+| Half Moon Bay (California) | 66 of 67 | Houston weights | old | 41 | none | none | 69 / 19 / 12% | 14.2% |
+| Cabarrus (North Carolina) | 71 of 71 | Version 3 | old | 41 | none | none | 58 / 20 / 22% | 7.7% |
+| Niagara | 69 of 69 | Version 3 | old | 66 | 68 | none | 79 / 14 / 7% | 9.4% |
+| Ontario provincials | 222 of 231 | Version 3 | old | 222 | 199 | none | 71 / 20 / 9% | 11.3% |
+| North Bay | 61 of 65 | Version 4 | two-way | 61 | 60 | 61 | 70 / 12 / 18% | 13.9% |
+| Waterloo | 78 of 78 | Version 3 | old | 49 | 72 | none | 71 / 15 / 14% (72 matches) | 5.4% |
+| Durham | 37 of 71 | Version 3 | old | none | none | none | not graded | 6.6% |
+| Georgian | 77 of 79 | Version 3 | old | none | none | none | not graded | 6.9% |
+| Humber | 70 of 74 | Version 3 | old | none | none | none | not graded | 8.9% |
+| McMaster | 57 of 75 | Version 3 | old | none | none | none | not graded | 6.0% |
+| Windsor | 81 of 85 | Version 3 | old | none | none | none | not graded | 9.4% |
+| Houston championship | 1,078 of 1,135 | Houston weights | old | none | none | none | not graded | 13.4% |
 
-- **Newest versions:** made with detector version 4: none yet. Read with the two-way bumper scoring: Pinnacles.
-- **Names:** over the 631 matches with grades 69 / 19 / 11% of named time is confirmed, probable and unknown.
-  723 matches are flagged for a check of the names.
-- **Robots that did not play:** 80 in 77 matches have no track or stats (found by the software 44, by a Claude
-  agent on the video 35, by the owner 1). 33 more in 31 matches "may not have played" and are left out of averages.
+- **Newest versions:** made with detector version 4: North Bay. Read with the two-way bumper scoring: Pinnacles and North Bay.
+  Fuel split by counted scoring attempts: North Bay.
+- **Names:** over the 631 matches with grades 71 / 18 / 11% of named time is confirmed, probable and unknown.
+  719 matches are flagged for a check of the names.
+- **Robots that did not play:** 80 in 77 matches have no track or stats (found by the software 43, by a Claude
+  agent on the video 36, by the owner 1). 33 more in 31 matches "may not have played" and are left out of averages.
 - **Not on the site:** 134 of 2,171 official matches (75 in Ontario, 57 in Houston, 2 in California).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
   reader alone: they were made before the matcher, or a team had no photo yet. "Not seen" is the share of robot time in gaps
-  longer than a second. Houston's screen layout has detector weights of its own; its side views were not used yet. A match
-  keeps its versions until it is run again.
+  longer than a second. Houston's screen layout has detector weights of its own; its side views are used only in
+  matches run since 23 Dec 2026. A match keeps its versions until it is run again.
 - Every robot has a team number, given by software; no person has confirmed them.
-- **The scoring, passing and fuel numbers on the site are the old ones,** and so are its tracks and names. What is in the
-  second table below comes with one new run of all events (the re-match).
-- New on the site itself since 22 Dec 2026: close defence per robot, team and event, worked out from the tracks already
-  there, and new team, event, match and Teams pages.
-- One match takes about 2.5 minutes in the background queue on a Linux PC with an AMD Radeon RX 9070 XT (Niagara,
-  22 Dec 2026). The target is about one match length, roughly 160 s. On rented graphics cards, several
-  matches at once, it was 71 to 99 s and under one US cent a match, before the parts below were added
+- **The whole season is being run again** (the re-match, since 23 Dec 2026): everything automatic is computed afresh
+  with one version of the code. Only what was entered by hand and the checked camera fits are kept. Events go live one
+  by one. North Bay is the first, and Houston takes longest, because many of its videos have to be fetched again. Every
+  event without "fuel split by counted attempts" still shows the older tracks, names, scoring and fuel.
+- Since 22 Dec 2026 the site also has close defence per robot, team and event, and new team, event, match and Teams pages.
+- **Time:** with four matches side by side on a rented graphics card a match takes 107 s, for about one US cent. One match alone
+  takes 216 to 257 s, and 111 s where there is only one camera. The target is about one match length, roughly 160 s
   ([docs/vast-rematch.md](docs/vast-rematch.md)).
 
-**Merged, not on the site yet** (22 Dec 2026). A test of 32 matches of every kind of broadcast, older code beside new, is running;
-its result is open.
+**What the re-match brings.** Each part was tested on its own first:
 
 | Part | What it measured | What did not work |
 |---|---|---|
@@ -190,6 +191,24 @@ its result is open.
 | Scoring counter, version 2, and the fuel split from it (on by default) | Each robot 6.9 fuel off, before 14.0, on eight simulated matches | Worse than the old split on one of the eight; very high lobs are missed |
 | The same counter for Houston and California (on by default) | 77 and 90% of attempts to the right robot, before 32 and 60% | Failed its rules narrowly; used all the same |
 | Robot heading (on by default) | Two cameras within 15 degrees 94% of the time | The front is sure for 13% of robot time in Houston and less elsewhere (8% at best in the Ontario tests) |
+
+**All of it together** (23 Dec 2026):
+
+| Test | Before | Now |
+|---|---|---|
+| 32 matches of every kind of broadcast, older code beside new: names confirmed | 72.4% | 75.1% |
+| the same: names unknown | 11.4% | 14.3% |
+| the same: robots not seen for over a second (on the site: 15.7%) | 13.5% | 12.0% |
+| Whole North Bay event, 61 matches, site before and after: names confirmed | 54.5% | 69.9% |
+| the same: names unknown | 18.1% | 18.0% |
+| the same: robots not seen for over a second | 18.4% | 13.9% |
+| the same: fuel shares against ratings made from the score bars alone, correlation | 0.78 | 0.89 |
+
+- **Unknown names did not fall.** A robot that no camera sees for over a second now counts as unknown, which the older version did
+  not do, so part of the gain is hidden there. Still, almost a fifth of named time at North Bay has no sure name.
+- **The ratings are not a count by hand.** They come from the final fuel numbers of all matches, with no video, and are averages over
+  an event, so a single match rightly differs from them. The robot that scored most in its alliance is the same in 78% of
+  cases, before 71%; ranges are a third as wide, 24 instead of 69 fuel.
 
 Honest limits:
 
@@ -202,15 +221,19 @@ Honest limits:
 - **Scoring attempts and passes**: the software does not see every one. On ten labelled matches it saw 31 of 49 pieces
   of fuel sent; 84 of 99 scoring attempts it reported were real. Passes are undercounted most: on 41 clips of the
   hardest event it counts 13 where an AI count has 312. A new pass counter finds about half of those, but in one whole
-  match about a quarter of what it counted were no passes, so it stays out for now.
-- **Per-robot fuel** is an estimate with a range; alliance totals come from the score bar. It agrees with Statbotics fuel
-  ratings at 0.94 over 334 team-events, but squeezes teams together (weak teams credited a little too much, strong teams a little
-  too little). No real match has a true count per robot to check it against; the range was set on one simulated match.
-- **Heading** is not measured on the site: the 3D replay turns robots the way they drive and score. The heading step is in the
-  table above ([docs/headings.md](docs/headings.md)).
+  match about a quarter of what it counted were no passes. So matches run again show no passes at all for now.
+- **Where attempts are not or badly counted**: not at all at Cabarrus, whose broadcast has no alliance views; there the
+  fuel split is the older one. At Half Moon Bay the counter misses some: in a first try with eight matches it found far
+  too few for 4 of 16 alliances.
+- **Per-robot fuel** is an estimate with a range; alliance totals come from the score bar. It agrees with Statbotics
+  fuel ratings at 0.94 over 334 team-events, but squeezes teams together (weak teams credited a little too much, strong
+  teams a little too little; measured with the older split). No real match has a true count per robot to check it
+  against. The range was set on simulated matches.
+- **Heading**: in matches run again the 3D replay turns robots by their measured angle where it is known; which side is the front
+  is sure only for a small part of the time ([docs/headings.md](docs/headings.md)). In older matches robots face the way they drive.
 - **Coverage**: some official matches are missing. The largest group in Ontario is Durham's, where many videos give almost no
-  bumper reads or have no score bar; Houston's are held mostly for camera fits that could not be trusted. Passes and dead
-  time cover 727 Ontario matches only.
+  bumper reads or have no score bar; Houston's are held mostly for camera fits that could not be trusted. Passes cover
+  666 Ontario matches, dead time 727.
 - **Game-specific parts**: the detector, the field model and camera fit, the score-bar reader, and the flight
   and fuel logic are all built for REBUILT. These are the parts that would need redoing for another season's game.
 
