@@ -9,16 +9,49 @@ cd "$(dirname "$0")"
 mkdir -p lib
 lib="$PWD/lib"
 cd blood
+# The language still changes from release to release: exactly this compiler, from an archive with one of these checksums (macOS
+# arm64, Linux x86-64, Linux arm64; github.com/anomalyco/blood/releases v0.0.20). Another one: change this, run tests/test_native.py.
+version='blood 0.0.20 (#9858feae,'
+archives='37dc883a2d77a5331526331da3afc10ed796ebaae739c5d676e05614f3cd4d92
+84c56ebaf9043debfb346ecb1e1463bfe58f95ad533884f2b26b890d7d7d91c7
+0a743a752bc9577bb88f3b4a73ca159025f5397d893754c868adaec1799b280c'
+case "$(blood --version)" in "$version"*) ;; *) echo "build.sh wants $version ...), not $(blood --version)" >&2; exit 3 ;; esac
+home=$(dirname "$(command -v blood)")
+from=$(cat "$home/.archive-sha256" "$home/../default/.archive-sha256" 2>/dev/null | head -n 1)
+[ -n "$from" ] && echo "$archives" | grep -qx "$from" || { echo "build.sh: this Blood is not from a known archive ($from)" >&2; exit 3; }
+if command -v sha256sum >/dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
+mark() { LC_ALL=C; export LC_ALL; cat ./*.blood | $sum > "$lib/$1.sources"; }      # native.py refuses a library of other sources
 if [ "${1:-}" != linux ]; then
   case "$(uname -s)" in Darwin) ext=dylib ;; *) ext=so ;; esac
-  exec blood build kern --emit cdylib --opt 3 -o "$lib/libkern_blood.$ext"
+  blood build kern --emit cdylib --opt 3 -o "$lib/libkern_blood.$ext"
+  mark "libkern_blood.$ext"
+  exit
 fi
 bin="${LLVM_BIN:?the folder of llvm-ar and ld.lld}"
 tmp=$(mktemp -d "$lib/tmp.XXXXXX")
 trap 'rm -rf "${tmp:?}"' EXIT
 BLOOD_LLVM_BIN="$bin" blood build kern --emit staticlib --opt 3 --target x86_64-unknown-linux-gnu -o "$tmp/libkern.a"
-# empty stand-ins for the C library: they only put its name into the file, the real one is found when it is loaded
+# Two functions that glibc keeps out of its shared library, as its own static part has them, and empty stand-ins for the
+# library: they only put its name into the file; the real one is found when it is loaded.
+cat > "$tmp/glibc.s" <<'ASM'
+.text
+.globl atexit, pthread_atfork
+.hidden atexit, pthread_atfork
+atexit:
+    xorl %esi, %esi
+    leaq dso(%rip), %rdx
+    jmp __cxa_atexit@PLT
+pthread_atfork:
+    leaq dso(%rip), %rcx
+    jmp __register_atfork@PLT
+.data
+.balign 8
+dso: .quad dso
+.section .note.GNU-stack,"",@progbits
+ASM
+"${CC:-clang}" --target=x86_64-linux-gnu -c -x assembler "$tmp/glibc.s" -o "$tmp/glibc.o"
 printf '' | "${CC:-clang}" --target=x86_64-linux-gnu -c -x assembler - -o "$tmp/empty.o"
 for so in libm.so.6 libc.so.6; do "$bin/ld.lld" -shared -soname "$so" "$tmp/empty.o" -o "$tmp/$so"; done
 "$bin/ld.lld" -shared --gc-sections -z relro -z now -soname libkern_blood.so --no-as-needed --whole-archive "$tmp/libkern.a" --no-whole-archive \
-  "$tmp/libm.so.6" "$tmp/libc.so.6" -o "$lib/libkern_blood.so"
+  "$tmp/glibc.o" "$tmp/libm.so.6" "$tmp/libc.so.6" -o "$lib/libkern_blood.so"
+mark libkern_blood.so

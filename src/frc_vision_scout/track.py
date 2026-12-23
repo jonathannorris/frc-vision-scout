@@ -651,8 +651,8 @@ def smooth_slot(frames: np.ndarray, meas: dict[int, tuple[np.ndarray, np.ndarray
     Q_gap = Q * GAP_Q
     Q_stop = Q * STOP_Q
     pseudo = pseudo or {}
-    if native.enabled():
-        return native.smooth_slot(frames, meas, pseudo, stop_k, (Fm, Fs), (Q, Q_gap, Q_stop))
+    if (got := native.use("smooth_slot", frames, meas, pseudo, stop_k, (Fm, Fs), (Q, Q_gap, Q_stop))) is not None:
+        return got
     first = min(meas)
     z0 = meas[first][0]
     x = np.array([z0[0], z0[1], 0.0, 0.0], float)

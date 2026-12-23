@@ -2,11 +2,16 @@
 import types
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from frc_vision_scout import native, shots_detect as D, shots_fastfit as F, shots_fit as SF, track, view_launches as V
+from frc_vision_scout import native, shots_detect as D, shots_fastfit as F, shots_fit as SF, track, track_milp as M, view_launches as V
 
 built = pytest.mark.skipif(not native.LIB.exists(), reason="native_src/build.sh has not been run")
+
+
+def gave_up(text):
+    raise AssertionError(text)
 
 
 def both(monkeypatch, fn):
@@ -14,6 +19,8 @@ def both(monkeypatch, fn):
     monkeypatch.delenv(native.ENV, raising=False)
     want = fn()
     monkeypatch.setenv(native.ENV, "blood")
+    assert native.enabled()                                    # else both are Python
+    monkeypatch.setattr(native, "_warn", gave_up)          # nor may a kernel give up
     return want, fn()
 
 
@@ -54,7 +61,7 @@ def test_arcs(monkeypatch):
 @built
 def test_an_error_inside_a_kernel_is_not_silent():
     d = np.zeros((1, 5, 3))
-    with pytest.raises(RuntimeError, match="blood"):              # fewer frames than points
+    with pytest.raises(native.KernelError, match="blood"):              # fewer frames than points
         native.solve_batch(d, np.zeros((1, 2)), np.zeros(3), 1000.0, 30.0, np.zeros((1, 4)), np.zeros((1, 4, 2)), np.ones((1, 4, 3)))
 
 
@@ -150,9 +157,70 @@ def test_smoother(monkeypatch):
             assert np.array_equal(used, u2) and not used[350] and np.allclose(x, y, atol=1e-9)
 
 
+@built
+@pytest.mark.parametrize("relaxed", [False, True])
+def test_pieces_of_track(monkeypatch, relaxed):
+    g, tracks, rows = np.random.default_rng(12), [], []
+    for i in range(60):
+        f0, n = int(g.integers(0, 2500)), int(g.integers(4, 200))
+        frames = [f0 + k for k in range(n) if k in (0, n - 1) or g.random() < 0.8]
+        x, v = g.uniform((1, 1), (15, 7)), g.normal(0, 1.0, 2) / 30
+        if i % 5 == 4:                                         # the piece before once more, a little beside it
+            frames, x, v = tracks[-1]["frames"][1:], x0 + g.uniform(0, 0.5), v0
+        x0, v0 = x, v
+        at = x + np.outer(np.array(frames) - frames[0], v) + g.normal(0, 0.05, (len(frames), 2))
+        tracks.append(dict(frames=frames, dets=list(range(len(rows), len(rows) + len(frames)))))
+        rows += [(a, b, 100 * a, 60 * b, 80.0, 0.02, 0.004, 0.03) for a, b in at]
+    d = pd.DataFrame(rows, columns=["fx", "fy", "bx", "by", "w", "cxx", "cxy", "cyy"])
+    T = pd.DataFrame([dict(tid=100 + i, f0=t["frames"][0], f1=t["frames"][-1], d0=t["dets"][0], d1=t["dets"][-1],
+                           x0=d.fx[t["dets"][0]], y0=d.fy[t["dets"][0]], x1=d.fx[t["dets"][-1]], y1=d.fy[t["dets"][-1]]) for i, t in enumerate(tracks)])
+
+    def run():
+        relax = M.Relax() if relaxed else None
+        return M.candidate_links(T, d, {103, 110}, relax), relax and relax.near, M.coincident_pairs(tracks, T, d)
+    (links, near, pairs), (links2, near2, pairs2) = both(monkeypatch, run)
+    assert len(links) > 100 and 3 <= len(pairs) < 40
+    assert [x[:2] for x in links] == [x[:2] for x in links2] and near == near2 and pairs == pairs2
+    assert np.allclose([x[2] for x in links], [x[2] for x in links2], rtol=1e-12)
+
+
+def flight(monkeypatch):
+    """A field camera's sight of a few points: goes through a kernel when it can."""
+    cam, X = cameras()[1], np.random.default_rng(2).uniform((-3, -6, 0), (12, 9, 6), (40, 3))
+    said = []
+    monkeypatch.setenv(native.ENV, "off")
+    want = cam.both(X)
+    monkeypatch.setenv(native.ENV, "blood")
+    monkeypatch.setattr(native, "_warn", said.append)
+    got = cam.both(X)
+    assert all(np.array_equal(a, b, equal_nan=True) for a, b in zip(want, got))
+    return said
+
+
+@built
+def test_an_error_inside_a_kernel_goes_on_in_python(monkeypatch):
+    monkeypatch.setattr(native, "_camera", lambda cam: np.ones(16))          # too short: a bad index
+    said = flight(monkeypatch)
+    assert len(said) == 1 and "look (blood)" in said[0]
+
+
+@pytest.mark.parametrize("why", ["missing", "other sources", "no library"])
+def test_without_a_library_it_goes_on_in_python(monkeypatch, tmp_path, why):
+    monkeypatch.setattr(native, "LIB", tmp_path / native.LIB.name)
+    if why != "missing":
+        native.LIB.write_bytes(b"not a library")
+        (tmp_path / (native.LIB.name + ".sources")).write_text((native.sources() if why == "no library" else "0" * 64) + "  -")
+    native._lib.cache_clear()
+    try:
+        said = flight(monkeypatch)
+        assert not native.enabled() and len(said) == 1 and dict([("missing", "missing"), ("other sources", "other sources"), ("no library", "does not load")])[why] in said[0]
+    finally:
+        native._lib.cache_clear()
+
+
 def test_the_switch(monkeypatch):
     monkeypatch.delenv(native.ENV, raising=False)
-    assert not native.enabled()
+    assert not native.enabled() and native.use("look", None, None) is None
     monkeypatch.setenv(native.ENV, "rust")
     with pytest.raises(ValueError):
         native.enabled()

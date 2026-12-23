@@ -12,15 +12,18 @@
     found_at, places, share, explain    view_launches.Picture: balls and yellow along a flight
     areas         view_launches.Counter._areas, the yellow around each counted flight
     smooth_slot   track.smooth_slot, a robot's path
+    piece_links, piece_pairs    track_milp.candidate_links and coincident_pairs, pieces of track two by two
 
-The Python code stays the reference: same model and same choices; the numbers differ in the last digits, because sums run in
-another order. A missing library is an error, never a silent fall back to Python. ctypes lets go of Python's lock during a
-call, so "fitpool" threads still help.
+The Python code stays the reference and the fall back: same model and same choices; the numbers differ in the last digits,
+because sums run in another order. Each spot asks use(kernel, ...) first and goes on in Python when that gives None: switched
+off, no library (or one built from other sources), or an error inside the kernel. The last two are said once on stderr.
+ctypes lets go of Python's lock during a call, so "fitpool" threads still help.
 """
 from __future__ import annotations
 
 import ctypes as ct
 import functools
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -35,7 +38,8 @@ _TYPES = {"a": (ct.c_void_p, ct.c_size_t), "l": (ct.c_int64,), "i": (ct.c_int32,
 _KERNELS = {"solve_batch": ("lllaaadddddaaaaaaaa", None), "fit_arc": ("laaaaialdaaaiaalaliaaaaa", "i"), "follow_arcs": ("aaaaaaa", "l"),
             "found_at": ("aaaaaaalaaa", "l"), "places": ("aaaaaaaaaaaa", "i"), "share": ("aaaaaaaa", "i"), "explain": ("aaaaaa", "i"),
             "look": ("aaaaa", "i"), "areas": ("aaaaaaaaaa", "i"),
-            "link_blobs": ("aaaaaaa", "l"), "free_fits": ("aaadaaa", "i"), "smooth_slot": ("aaaaaallaa", "i")}
+            "link_blobs": ("aaaaaaa", "l"), "free_fits": ("aaadaaa", "i"),
+            "piece_links": ("aaaaaaaaaa", "l"), "piece_pairs": ("aaaaaaaaaddaa", "l"), "smooth_slot": ("aaaaaallaa", "i")}
 
 
 @functools.lru_cache(None)
@@ -48,16 +52,47 @@ def _language(v: str) -> str | None:
     return v
 
 
+class KernelError(RuntimeError):
+    """An error inside a kernel; its results are worthless."""
+
+
+@functools.lru_cache(None)
+def _warn(text: str) -> None:
+    print(f"{ENV}: {text}; going on in Python", file=sys.stderr, flush=True)
+
+
 def enabled() -> bool:
-    """Read at call time."""
-    return _language(os.environ.get(ENV, "")) is not None
+    """Switched on (read at call time) and usable."""
+    return _language(os.environ.get(ENV, "")) is not None and _lib() is not None
+
+
+def use(name: str, *args):
+    """What the kernel `name` below gives, or None: the caller goes on in Python."""
+    if not enabled():
+        return None
+    try:
+        return globals()[name](*args)
+    except KernelError as e:
+        _warn(f"{e}")
+        return None
+
+
+def sources() -> str:
+    """What build.sh writes beside a library: the checksum of the sources it was built from."""
+    return hashlib.sha256(b"".join(p.read_bytes() for p in sorted((SRC / "blood").glob("[a-z]*.blood")))).hexdigest()
 
 
 @functools.lru_cache(None)
 def _lib():
-    if not LIB.exists():
-        raise FileNotFoundError(f"{ENV}=blood: {LIB} is missing; run {SRC / 'build.sh'}")
-    lib = ct.CDLL(str(LIB))
+    mark = LIB.with_name(LIB.name + ".sources")
+    if not LIB.exists() or not mark.exists() or mark.read_text().split()[0] != sources():
+        _warn(f"{LIB} is {'built from other sources' if LIB.exists() else 'missing'}, run {SRC / 'build.sh'}")
+        return None
+    try:
+        lib = ct.CDLL(str(LIB))
+    except OSError as e:
+        _warn(f"{LIB} does not load ({e})")
+        return None
     for name, (args, back) in _KERNELS.items():
         fn = getattr(lib, name)
         fn.argtypes = [t for a in args for t in _TYPES[a]]
@@ -79,7 +114,7 @@ def _call(name: str, *args):
             flat.append(a)
     got = getattr(lib, name)(*flat)
     if lib.blood_cdylib_last_trap():
-        raise RuntimeError(f"{name} (blood): {(lib.blood_last_trap_msg() or b'').decode()}")
+        raise KernelError(f"{name} (blood): {(lib.blood_last_trap_msg() or b'').decode()}")
     return got
 
 
@@ -119,7 +154,7 @@ def link_blobs(frames: list, blobs: list) -> list[dict]:
     cs, pf, pb = np.empty(chains + 1, np.int64), np.empty(points, np.int64), np.empty(points, np.int64)
     n = _call("link_blobs", np.array(frames, np.int64), start, b[:, :2].copy(), k, cs, pf, pb)
     if n < 0:
-        raise RuntimeError("link_blobs: more chains than there is room for")
+        raise KernelError("link_blobs: more chains than there is room for")
     s, u, v, a = cs[:n + 1].tolist(), *(b[pb[:cs[n]], c] for c in range(3))
     return [dict(f=pf[p:q], u=u[p:q], v=v[p:q], a=a[p:q]) for p, q in zip(s, s[1:])]
 
@@ -178,7 +213,7 @@ def fit_arc(arc, cam, src, prior, leads, only, planes) -> dict:
     if _call("fit_arc", len(arc), _f(arc), _f(planes), _constants(), _camera(cam), sum(1 << e for e in cam.ends), xy, len(xy), f0,
              loose, fixed, sd, homeward, like, every, len(every), leads, 0 if leads is None else len(leads),
              -1 if only is None else int(only), chi, at, rms, A, Ve):
-        raise RuntimeError("fit_arc: more hypotheses than it has room for")
+        raise KernelError("fit_arc: more hypotheses than it has room for")
     return dict(chi=chi, f0=at, A=A, V=Ve, rms=rms)
 
 
@@ -202,7 +237,7 @@ def _balls(pic) -> tuple:
         d, w = _f(pic.d), pic.pane
         f = d[:, 0].astype(np.int64)
         if (np.diff(f) < 0).any():
-            raise ValueError("found_at: the balls are not in the order of their frames")
+            raise KernelError("found_at: the balls are not in the order of their frames")
         start = np.searchsorted(f, np.arange(f[0], f[-1] + 2)).astype(np.int64)
         pane = np.array([w.left, w.right, w.top, w.bottom, *(x for box in w.hidden for x in box)], float)
         got = pic._native = d, start, int(f[0]), pane
@@ -212,7 +247,7 @@ def _balls(pic) -> tuple:
 def _yellow(y, first: int) -> tuple:
     """(yellow, taken, shape) of a view_launches.Yellow; `taken` is written to, so it must be the array itself."""
     if not (y.any.flags.c_contiguous and y.taken.flags.c_contiguous and y.any.dtype == y.taken.dtype == np.uint8):
-        raise ValueError("the yellow masks are not one block of bytes")
+        raise KernelError("the yellow masks are not one block of bytes")
     return y.any, y.taken, np.array([*y.any.shape, y.x0, y.shape[2], first], np.int64)
 
 
@@ -251,10 +286,11 @@ def share(pic, t, uv, q, free: bool) -> np.ndarray:
     return out
 
 
-def explain(pic, r: dict) -> None:
+def explain(pic, r: dict) -> bool:
     """Picture.explain: the yellow part."""
     _, taken, ys = _yellow(pic.yellow, pic.first)
     _call("explain", _f(r["t"]), _f(r["uv"]), _f(r["move"]), _f(r["q"]), ys, taken)
+    return True
 
 
 def areas(pic, flights: list[dict]) -> np.ndarray:
@@ -288,3 +324,40 @@ def smooth_slot(frames, meas: dict, pseudo: dict, stop: int, steps, noise):
     x, used = np.empty((n, 4)), np.empty(n, np.uint8)
     _call("smooth_slot", seen, np.r_[z, z0], forced, zf, _f(steps), _f(noise), stop, n, x, used)
     return x, used.astype(bool)
+
+
+def _i(a) -> np.ndarray:
+    return np.ascontiguousarray(a, dtype=np.int64)
+
+
+def piece_links(f0, f1, ends, cov0, cov1, order, relax):
+    """The loop of track_milp.candidate_links: cost, first and second piece of every link."""
+    from . import config as cfg, track_milp as M
+    k = [cfg.FPS, M.MAXGAP_S * cfg.FPS, M.VMAX, *((0, 0, 0, 0, 0, 0, 0.6) if relax is None else (
+        1, relax.overlap, relax.overlap_share, relax.slack, relax.slack_cost, relax.overlap_cost, relax.jump))]
+    room = 64 * len(f0) + 1024
+    while True:
+        c, a, b = np.empty(room), np.empty(room, np.int64), np.empty(room, np.int64)
+        n = _call("piece_links", _i(f0), _i(f1), _f(ends), *(_f(x.reshape(-1, 4)[:, [0, 1, 3]]) for x in (cov0, cov1)), _i(order), np.array(k, float), c, a, b)
+        if n <= room:
+            return c[:n], a[:n], b[:n]
+        room = n
+
+
+def piece_pairs(tracks, tl, F, P, W) -> list[tuple[int, int]]:
+    """track_milp.coincident_pairs."""
+    from . import track_milp as M
+    f0, tid = _i(tl.f0), tl.tid.tolist()
+    at = np.cumsum([0] + [len(t["frames"]) for t in tracks], dtype=np.int64)
+    fr, det = (np.array([x for t in tracks for x in t[k]], np.int64) for k in ("frames", "dets"))
+    up = np.diff(fr) > 0
+    up[at[1:-1][(at[1:-1] > 0) & (at[1:-1] < len(fr))] - 1] = True
+    if not up.all():
+        raise KernelError("piece_pairs: the frames of a piece do not rise")
+    room = 16 * len(tracks) + 1024
+    while True:
+        a, b = np.empty(room, np.int64), np.empty(room, np.int64)
+        n = _call("piece_pairs", f0, _i(tl.f1), _i(np.argsort(tl.f0.to_numpy())), at, fr, det, _f(F), _f(P), _f(W), M.SAME_M, M.SAME_BOX, a, b)
+        if n <= room:
+            return [(int(tid[x]), int(tid[y])) for x, y in zip(a[:n].tolist(), b[:n].tolist())]
+        room = n

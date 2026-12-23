@@ -214,8 +214,8 @@ def fit_points(fr: np.ndarray, uv: np.ndarray, rm: RayModel, rob: RobotTable, ra
     """anchored (optional): precomputed fit_anchored results, one per rob.sources (FRC_SHOTS_FAST=batch)."""
     rays = rm.rays(uv) if rays is None else rays
     tau = (fr - fr[0]) / cfg.FPS
-    if native.enabled():
-        rms_free, rms_floor, Xfl = native.free_fits(rays, tau, rm.C, rm.f)
+    if (got := native.use("free_fits", rays, tau, rm.C, rm.f)) is not None:
+        rms_free, rms_floor, Xfl = got
     else:
         A, V, rms_free, _ = fit_free(rays, tau, rm.C, rm.f)
         rms_floor, Xfl = fit_floor(rays, tau, rm.C, rm.f)
@@ -299,15 +299,16 @@ def extract(match_id: str, f_start: int, f_stop: int, rm: RayModel, rob: RobotTa
                     continue
                 stats["fitted"] += 1
                 pend.append((fr, np.c_[t["u"], t["v"]].astype(float), float(np.median(t["a"]))))
-    seen = []                                     # Blood links the whole range at once, after the last frame
+    seen = [] if native.enabled() else None       # Blood links the whole range at once, after the last frame
     for f, blobs in detect_blobs(match_id, f_start, f_stop, progress=500 if verbose else 0):
         stats["frames"] += 1
         stats["blobs"] += len(blobs)
-        if native.enabled():
+        if seen is not None:
             seen.append((f, blobs))
         else:
             take(link.step(f, blobs))
-    take(native.link_blobs([f for f, _ in seen], [b for _, b in seen]) if native.enabled() else link.flush())
+    done = None if seen is None else native.use("link_blobs", [f for f, _ in seen], [b for _, b in seen])
+    take([c for f, blobs in seen or () for c in link.step(f, blobs)] + link.flush() if done is None else done)
     if FAST.enabled("batch"):
         t_fit = time.time()
         # one camera call for all points (elementwise per point, so the same rays as per tracklet)

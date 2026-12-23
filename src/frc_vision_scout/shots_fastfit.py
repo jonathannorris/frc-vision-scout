@@ -184,8 +184,8 @@ def _solve_batch(d, frames, C, f, fl, xy, priors, hub=None, th_h=None):
     point and th_h (T,R) flight time of the hub-pass constraint.
     Returns th (T,R,6), A (T,R,3), X (T,R,n,3) (None with FRC_NATIVE), res = chi2 (T,R), rms_px (T,R).
     """
-    if native.enabled():
-        th, res, rms = native.solve_batch(d, frames, C, f, cfg.FPS, fl, xy, priors, hub, th_h)
+    if (got := native.use("solve_batch", d, frames, C, f, cfg.FPS, fl, xy, priors, hub, th_h)) is not None:
+        th, res, rms = got
         A = th[..., :3].copy()
         A[..., :2] += xy
         return th, A, None, res, rms

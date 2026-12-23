@@ -162,8 +162,8 @@ class ViewCamera:
         return p, a, b, r2, bad | (r2 > 1.1)
 
     def project(self, X) -> np.ndarray:
-        if native.enabled():
-            return native.look(self, X)[0]
+        if (got := native.use("look", self, X)) is not None:
+            return got[0]
         _, a, b, r2, bad = self._normal(X)
         return self._pixels(a, b, r2, bad)
 
@@ -175,15 +175,15 @@ class ViewCamera:
 
     def both(self, X) -> tuple[np.ndarray, np.ndarray]:
         """(project(X), radius(X))"""
-        if native.enabled():
-            return native.look(self, X)
+        if (got := native.use("look", self, X)) is not None:
+            return got
         p, a, b, r2, bad = self._normal(X)
         return self._pixels(a, b, r2, bad), self._size(p, r2, bad)
 
     def radius(self, X) -> np.ndarray:
         """Radius in px of a ball at X along the narrower axis of its image (what view_balls measures)."""
-        if native.enabled():
-            return native.look(self, X)[1]
+        if (got := native.use("look", self, X)) is not None:
+            return got[1]
         p, _, _, r2, bad = self._normal(X)
         return self._size(p, r2, bad)
 
@@ -227,19 +227,19 @@ class FieldViewCamera:
 
     def both(self, X) -> tuple[np.ndarray, np.ndarray]:
         """(project(X), radius(X))"""
-        if native.enabled():
-            return native.look(self, X)
+        if (got := native.use("look", self, X)) is not None:
+            return got
         got = self._angles(X)
         return self._pixels(got), self._size(got)
 
     def project(self, X) -> np.ndarray:
-        if native.enabled():
-            return native.look(self, X)[0]
+        if (got := native.use("look", self, X)) is not None:
+            return got[0]
         return self._pixels(self._angles(X))
 
     def radius(self, X) -> np.ndarray:
-        if native.enabled():
-            return native.look(self, X)[1]
+        if (got := native.use("look", self, X)) is not None:
+            return got[1]
         return self._size(self._angles(X))
 
     def _pixels(self, got) -> np.ndarray:
@@ -468,7 +468,8 @@ def link(d: np.ndarray, hub_uv=None, p: dict = LINK) -> list[np.ndarray]:
     order = np.argsort(d[:, 0].astype(int), kind="stable")
     f = d[order, 0].astype(int)
     X, r = d[order, 1:3].astype(float), d[order, 3].astype(float)
-    done = native.follow_arcs(f, X, r, p) if native.enabled() else _follow_arcs(f, X, r, p)
+    if (done := native.use("follow_arcs", f, X, r, p)) is None:
+        done = _follow_arcs(f, X, r, p)
     free = np.ones(len(f), bool)
 
     if hub_uv is not None:
@@ -642,8 +643,8 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
     leads: every third launch frame first, for the pixel weights and to find each source's place, then every frame near
     it for the sources still in question. only: one source, the launch frames given.
     Returns arrays over the ten sources: chi (with the cost of a wrong ball size), f0 (launch frame), A, V, rms."""
-    if native.enabled():
-        return native.fit_arc(arc, cam, src, prior, leads, only, planes)
+    if (got := native.use("fit_arc", arc, cam, src, prior, leads, only, planes)) is not None:
+        return got
     prior = prior or src.expected
     t = (arc[:, 0] - arc[0, 0]) / FPS
     r = arc[:, 3]
@@ -767,8 +768,8 @@ class Picture:
 
     def share(self, t, uv, q, free: bool):
         """How much of a ball's disc lies on yellow (free: on yellow no counted launch explains)."""
-        if native.enabled():
-            return native.share(self, t, uv, q, free)
+        if (got := native.use("share", self, t, uv, q, free)) is not None:
+            return got
         P = (np.where(np.isnan(uv), -1e3, uv)[:, None] + _DISC * np.asarray(q)[:, None, None]) / 2
         x = np.minimum(np.maximum(P[..., 0].astype(int), 0), self.yellow.shape[2] - 1)
         y = np.minimum(np.maximum(P[..., 1].astype(int), 0), self.yellow.shape[1] - 1)
@@ -788,8 +789,8 @@ class Picture:
         """on_path for the frames t."""
         if not len(t) or self.tree is None:
             return t[:0], np.zeros(0, int)
-        if native.enabled():
-            return native.found_at(self, A, V, f0, t)
+        if (got := native.use("found_at", self, A, V, f0, t)) is not None:
+            return got
         uv, q = self.cam.both(path(A, V, f0, t))
         q = np.where(np.isnan(q), 1.0, q)
         ok = self.pane.shows(uv, q)
@@ -807,15 +808,15 @@ class Picture:
     def places(self, A, V, f0, t, j):
         """Per frame: pixel, motion, ball radius, and whether the ball is hidden in a lump of yellow (no ball of its own
         there, but its disc is on yellow: no evidence against the flight)."""
-        if native.enabled():
-            return native.places(self, A, V, f0, t, j, True)
+        if (got := native.use("places", self, A, V, f0, t, j, True)) is not None:
+            return got
         uv, q, hidden = self.hidden(A, V, f0, t, j)
         return uv, self.cam.project(path(A, V, f0, t + 0.5)) - self.cam.project(path(A, V, f0, t - 0.5)), q, hidden
 
     def hidden(self, A, V, f0, t, j):
         """places() without the motion."""
-        if native.enabled():
-            return native.places(self, A, V, f0, t, j, False)
+        if (got := native.use("places", self, A, V, f0, t, j, False)) is not None:
+            return got
         uv, q = self.cam.both(path(A, V, f0, t))
         q = np.where(np.isnan(q), 1.0, q)
         lump = (j < 0) & (q >= 5)
@@ -826,8 +827,8 @@ class Picture:
     def explain(self, r: dict) -> None:
         """Mark a counted launch's balls and pixels (each ball stretched along its motion)."""
         self.used[r["det"]] = True
-        if native.enabled():
-            return native.explain(self, r)
+        if native.use("explain", self, r):
+            return
         for t, (u, v), (a, b), q in zip(r["t"], r["uv"], r["move"], r["q"]):
             k = int(t) - self.first
             if not 0 <= k < len(self.yellow) or not np.isfinite([u, v, q]).all():
@@ -1211,9 +1212,8 @@ class Counter:
     def _areas(self, pic: Picture) -> dict:
         """Median yellow area along each counted flight over one ball's area, where no other counted ball is near."""
         mine = [(n, x["flight"]) for n, x in enumerate(self.rows) if x["pic"] is pic]
-        if native.enabled():
-            got = native.areas(pic, [r for _, r in mine]).tolist() if mine else []
-            return {n: a for (n, _), a in zip(mine, got) if a == a}
+        if mine and (got := native.use("areas", pic, [r for _, r in mine])) is not None:
+            return {n: a for (n, _), a in zip(mine, got.tolist()) if a == a}
         at: dict = {}
         for n, r in mine:
             for a, t in enumerate(r["t"]):
