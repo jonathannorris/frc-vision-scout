@@ -34,7 +34,9 @@ Method (classical image processing, no learning; the video is streamed once):
      miss, never a pass: a fit-based 'pass'
      there becomes own_hub. Unattributed robot launches are relabelled only when every candidate robot is on its
      own side. The fit's label stays in target_fit and target_rule says 'own_zone' for every changed launch;
-     'unknown' launches are not touched. land_zone is cleared like any own_hub row (land_x/land_y keep the fitted
+     'unknown' launches from there are not touched. From outside its own side a launch is never a shot (owner's rule of
+     2026-12-22, experiment 94): own_hub becomes a pass, and unknown too when it comes down 10 ft or more nearer the own
+     wall (target_rule 'outside_zone'); only for a named launcher detected in that frame. land_zone is cleared like any own_hub row (land_x/land_y keep the fitted
      landing point); conf and extrap_s keep the fit's values. It is applied to the final launch table, so
      `python -m frc_vision_scout.shots_relabel` gives an already processed match the same result without video.
   5. Attribution: the best robot hypothesis must beat every other robot by DCHI2_MIN (chi^2 units);
@@ -689,25 +691,54 @@ def on_own_side(alliance: str, x: float) -> bool:
     return False
 
 
+PASS_GAIN_M = 3.048      # an 'unknown' launch from outside is a pass when it comes down 10 ft nearer the own wall
+
+
+def _outside_target(r, alliance: str, x: float) -> bool:
+    """Is this launch, from a launcher outside its own side at x (m), a pass by the owner's rule?"""
+    if r.target_fit == "own_hub":
+        return True
+    if r.target_fit != "unknown" or not np.isfinite(r.land_x):
+        return False
+    gain = x - r.land_x if alliance == "blue" else r.land_x - x
+    return bool(gain >= PASS_GAIN_M)
+
+
 def own_zone_rule(L: pd.DataFrame, rob: RobotTable) -> pd.DataFrame:
     """Apply the own-zone rule to a launch table (returns a copy with target, land_zone, target_fit, target_rule).
 
-    The fit's label is target_fit (kept from an earlier application, so the rule can be re-applied). A launch whose
-    target_fit is 'pass' becomes own_hub (target_rule 'own_zone', land_zone '') when its launcher is on its own side
-    at the launch frame: the attributed slot, or, for an unattributed robot launch (ambiguous, coasted, robots
-    disabled), every candidate, which must all be robots. Human-player and hub-exit launches are never changed."""
+    The fit's label is target_fit (kept from an earlier application, so the rule can be re-applied).
+    From the own side: a launch whose target_fit is 'pass' becomes own_hub (target_rule 'own_zone', land_zone '') when
+    its launcher is on its own side at the launch frame: the attributed slot, or, for an unattributed robot launch
+    (ambiguous, coasted, robots disabled), every candidate, which must all be robots.
+    From outside it (owner's rule of 2026-12-22: passes also come from the middle zone, scores only from the alliance
+    zone): 'own_hub' becomes a pass, and so does 'unknown' when it comes down at least PASS_GAIN_M nearer the own wall
+    (target_rule 'outside_zone', land_zone from the landing point). Only for an attributed launcher the tracker found in
+    that very frame: a position that is only estimated, or several possible launchers, change nothing.
+    Human-player and hub-exit launches are never changed."""
     L = L.copy()
     if "target_fit" in L.columns and L["target_fit"].notna().all() and len(L):
         L["target_fit"] = L["target_fit"].astype(str)
     else:
         L["target_fit"] = L["target"].astype(str)
+    if "target_rule" in L.columns and len(L):                   # a pass made by an earlier application: not a landing seen
+        L.loc[L["target_rule"].fillna("") == "outside_zone", "land_zone"] = ""
     L["target"] = L["target_fit"]
     L["target_rule"] = ""
     for i, r in L.iterrows():
-        if r.target_fit != "pass":
-            continue
         slot = "" if pd.isna(r.slot) else str(r.slot)
         why = "" if pd.isna(r.unassigned_reason) else str(r.unassigned_reason)
+        k = rob.idx(int(r.launch_frame))
+        if slot and rob.det[slot][k]:
+            x = float(rob.xy[slot][k][0])
+            if np.isfinite(x) and not on_own_side(rob.alliance[slot], x):
+                if _outside_target(r, rob.alliance[slot], x):
+                    L.at[i, "target"], L.at[i, "target_rule"] = "pass", "outside_zone"
+                    land = np.array([r.land_x, r.land_y], float)
+                    L.at[i, "land_zone"] = zone_of(land) if np.isfinite(land).all() else ""
+                continue
+        if r.target_fit != "pass":
+            continue
         if slot:
             launchers = [slot]
         elif why in ("human_player", "hub_exit"):
@@ -716,7 +747,6 @@ def own_zone_rule(L: pd.DataFrame, rob: RobotTable) -> pd.DataFrame:
             launchers = [c for c in ("" if pd.isna(r.candidates) else str(r.candidates)).split(";") if c]
             if not launchers or any(c not in SLOTS for c in launchers):
                 continue
-        k = rob.idx(int(r.launch_frame))
         if all(on_own_side(rob.alliance[s], float(rob.xy[s][k][0])) for s in launchers):
             L.at[i, "target"] = "own_hub"
             L.at[i, "target_rule"] = "own_zone"

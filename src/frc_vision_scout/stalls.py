@@ -36,12 +36,15 @@ MIN_RUN_F frames are misreads. Two kinds of stall are cut:
      longer and is followed by V - 1 (no rewind): the clock's delay D = (tick of V - 1) - (tick of V) - 1 s. Only
      with a frozen picture: the longest unmoved stretch [s, r) inside the held reading must be at least D - HOLD_SLACK_S
      long. When r - s is within HOLD_SLACK_S of D the picture resumed where it stopped and o = r - s; else o = D.
+     A freeze that is shorter still counts when the picture went back less than a second after it (small_replay): the clock then never
+     rises, and the replayed frames must match the frames shown before (2026onwin sf1m1, sf3m1, sf4m1, qm46).
      Without detections a held clock is not cut (listed in notes).
 The cut is [s, s + o): frame s - 1 and frame s + o show consecutive moments of the match. The frames cut are the
 frozen stretch plus any replay of footage already shown. When the picture resumed later than it stopped (s + o < r:
 match moments never shown) only [s, s + o) is cut and the frozen frames [s + o, r) stay match time without a picture
 ("unseen": no detections are used there). A held clock followed by a jump down (V to less than V - 1) with a frozen
 picture is a freeze that resumed live (kind freeze_skip): nothing is cut, its frozen frames are unseen match time.
+The same holds for a picture that froze before the buzzer and never came back (kind freeze_end; 29 matches of 2026onwin).
 It does not fire on: a misread (shorter than MIN_RUN_F frames, or no matching countdown after it); a real field stop
 or a paused clock (the clock holds but the picture moves); the pause from auto to teleop (another period); robots
 standing still while the clock runs. clock_check() checks a result against the clock: per period, the match frames
@@ -86,6 +89,8 @@ SPLIT_PX = 8.0           # px: the picture before a stall stops matching its rep
 SPLIT_RUN = 5            # frames: ... as the median over this many frames (single noisy frames ignored)
 HOLD_MIN_S = 1.0         # s: a held clock (a pause without a rewind) holds its value at least this much longer than 1 s
 HOLD_SLACK_S = 0.5       # s: the frozen picture of a held clock is at most this much shorter than the clock's delay
+REPLAY_MAX_S = 1.2       # s: ... unless the picture then went back by at most this much (small_replay): the clock's delay holds that replay too
+REPLAY_SIDE_F = 6        # frames: ... its replayed frames match at the clock's offset at least 1.8 times better than this much beside it
 FREEZE_MIN_S = 1.5       # s: survey only, a freeze without a rewind: boxes unmoved this long with the clock standing
 FREEZE_MIN_BOXES = 3     # ... and at least this many boxes in the picture
 BAR_FIELDS = ("timer_s", "red_score", "blue_score", "red_fuel", "blue_fuel", "shift_num", "shift_timer_s")
@@ -484,6 +489,47 @@ def longest_freeze(boxes: Boxes, a: int, b: int) -> tuple[int, int] | None:
     return best
 
 
+def small_replay(boxes: Boxes, fz: tuple[int, int] | None, D: int, fps: float, jump: bool = False) -> dict | None:
+    """A freeze after which the picture went back by less than a second: the clock holds V for the freeze and the replay together and never shows a higher
+    value (2026onwin_sf1m1: 1:55 held 9.8 s, the picture frozen 7.9 s of it, then 28 frames shown again). fz: the freeze; D: the clock's delay. The
+    replayed frames must match the frames D earlier, and clearly worse the frames REPLAY_SIDE_F more or fewer earlier: a sharp minimum at the offset the
+    clock gives on its own. A paused clock with robots that stand has no such minimum.
+    jump: the clock came back at a lower value than V - 1, because the score bar stood still while the match went on: a replay of any length up to MAX_REWIND_S can
+    hide behind it, and D is up to a second too long (the new value was already running; 2026onham_qm33: 0:57 stood 40 s). {"offset", "frames", "cost_px", "side_px"} or None."""
+    if fz is None:
+        return None
+    s, r = fz
+    left = D - (r - s)
+    if r - s < HOLD_MIN_S * fps or not HOLD_SLACK_S * fps < left <= (MAX_REWIND_S if jump else REPLAY_MAX_S) * fps:
+        return None
+    def cost(o: int) -> float:
+        fs = [f for f in range(r, min(r + 60, s + o)) if len(boxes.get(f)) and len(boxes.get(f - o))]
+        return float(np.mean([boxes.setdist(f, f - o) for f in fs])) if len(fs) >= 5 else math.inf
+
+    o = min(range(max(r - s + 1, D - int(fps) - 3) if jump else D - 3, D + 4), key=lambda x: (cost(x), abs(x - D)))
+    here, side = cost(o), min(cost(o - REPLAY_SIDE_F), cost(o + REPLAY_SIDE_F))
+    if not here <= SPLIT_PX or side == math.inf or side < 1.8 * here:
+        return None
+    return {"offset": int(o), "frames": int(s + o - r), "cost_px": round(here, 2), "side_px": round(side, 2)}
+
+
+def freeze_to_end(frames, timer, boxes: Boxes | None, lo: int, hi: int, fps: float) -> dict | None:
+    """A picture that froze in the last seconds and never came back before the buzzer (the recording jumps to a moment after the match): the clock's last
+    steady reading stands until hi (match_end; overlay.clock_runs_out puts it where that reading runs out) and the boxes do not move. Nothing is cut;
+    the frozen frames are match time without a picture."""
+    f = np.asarray(frames, np.int64)
+    m = (f >= lo) & (f < hi)
+    rs = steady_runs(f[m], np.asarray(timer, float)[m])
+    if boxes is None or not boxes.by or not rs or hi - rs[-1][1] < (1 + HOLD_MIN_S) * fps:
+        return None
+    s = freeze_start(boxes, rs[-1][1], hi)
+    if hi - s < HOLD_MIN_S * fps or not len(boxes.get(hi - 1)):
+        return None
+    return {"kind": "freeze_end", "period": "teleop", "applied": True, "first_frame": int(s), "end_frame": int(s), "frames": 0, "seconds": 0.0, "frozen": [int(s), int(hi)],
+            "unseen": [int(s), int(hi)], "clock": {"held_value": rs[-1][0], "held_from": int(rs[-1][1])},
+            "how": "the picture froze before the buzzer and did not come back: match time without a picture (unseen: no detections used), nothing cut"}
+
+
 def replay_split(boxes: Boxes, a: int, b: int, o: int, base_from: int) -> int | None:
     """the first frame f in [a, b] from which the picture no longer shows what the replay shows o frames later: the
     median box distance between f .. f + SPLIT_RUN - 1 and the frames o later is over max(SPLIT_PX, 3 x the distance
@@ -640,7 +686,8 @@ def detect(ov, events: dict, fps: float, det=None) -> dict:
                 out["stalls"].append({**base, "applied": False, "note": "no detections"})
                 continue
             fz = longest_freeze(boxes, hd["tick"], hd["next_tick"] + 1)
-            if fz is None or fz[1] - fz[0] < D - HOLD_SLACK_S * fps:
+            back = small_replay(boxes, fz, D, fps, hd["next"] != hd["V"] - 1)      # the picture went back less than a second: the clock never rose
+            if fz is None or (fz[1] - fz[0] < D - HOLD_SLACK_S * fps and back is None):
                 out["notes"].append(f"clock held at {hd['V']:g} from frame {hd['tick']} ({D} frames late) with a "
                                     f"moving picture (frozen {0 if fz is None else fz[1] - fz[0]} frames): a paused "
                                     "clock or a field stop, not cut")
@@ -648,22 +695,28 @@ def detect(ov, events: dict, fps: float, det=None) -> dict:
                                       "note": "picture not frozen for the clock's delay"})
                 continue
             s, r = fz
-            pure = abs((r - s) - D) <= HOLD_SLACK_S * fps
-            o = (r - s) if pure else D
+            pure = back is None and abs((r - s) - D) <= HOLD_SLACK_S * fps
+            o = back["offset"] if back else (r - s) if pure else D
             e = s + o
             st = {**base, "first_frame": int(s), "end_frame": int(e), "frames": int(e - s),
                   "seconds": round((e - s) / fps, 2), "frozen": [int(s), int(r)], "rewind_frame": int(r),
                   "offset_frames": int(o), "replay": [int(r), int(max(r, e))],
                   "how": ("held clock; frozen picture from the field camera's detections, which resumes where it "
                           "stopped (cut = the frozen frames)" if pure else
+                          "held clock; the frozen picture resumed earlier than it stopped without a higher reading (under a second, or behind a score bar that "
+                          "stood still): the replayed frames match the frames shown before" if back else
                           "held clock; frozen picture from the detections; cut length from the clock's delay"),
-                  "picture": {"source": "detections.csv", "frozen_from": int(s), "frozen_frames": int(r - s)}}
+                  "picture": {"source": "detections.csv", "frozen_from": int(s), "frozen_frames": int(r - s), **({"replay": back} if back else {})}}
             if e < r:
                 st["unseen"] = [int(e), int(r)]
                 out["unseen"].append([int(e), int(r)])
             st["applied"] = True
             out["stalls"].append(st)
             out["cuts"].append([int(s), int(e)])
+        end = freeze_to_end(fr, tm, boxes, max(0, lo), hi, fps) if name == "teleop" else None
+        if end is not None:
+            out["unseen"].append([end["first_frame"], hi])
+            out["stalls"].append(end)
     out["stalls"].sort(key=lambda x: x.get("first_frame") or x["clock"].get("held_from") or 0)
     cs = sorted(out["cuts"])
     for (a0, b0), (a1, b1) in zip(cs, cs[1:]):

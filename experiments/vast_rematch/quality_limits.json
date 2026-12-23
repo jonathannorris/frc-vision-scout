@@ -1,0 +1,73 @@
+{
+ "length": {
+  "2026arc": 166.1,
+  "2026cahal": 165.83,
+  "2026capin": 165.63,
+  "2026cmptx": 166.2,
+  "2026cur": 165.93,
+  "2026dal": 165.79,
+  "2026gal": 166.13,
+  "2026hop": 165.66,
+  "2026joh": 166.1,
+  "2026mil": 165.93,
+  "2026nccab": 164.4,
+  "2026new": 166.67,
+  "2026onbar": 164.1,
+  "2026oncmp1": 164.13,
+  "2026oncmp2": 164.43,
+  "2026oncmp": 165.7,
+  "2026onham": 165.53,
+  "2026onnob": 164.33,
+  "2026onosh": 164.43,
+  "2026ontor": 164.1,
+  "2026onwat": 164.4,
+  "2026onwel": 164.5,
+  "2026onwin": 156.1,
+  "*": 165.7
+ },
+ "limits": {
+  "seen": {
+   "championship": 0.7203,
+   "one camera, tall bar": 0.8055,
+   "split": 0.7082,
+   "*": 0.7082
+  },
+  "seen_worst": {
+   "championship": 0.3477,
+   "one camera, tall bar": 0.4585,
+   "split": 0.1592,
+   "*": 0.1592
+  },
+  "unknown": {
+   "championship": 0.2494,
+   "one camera, tall bar": 0.6564,
+   "split": 0.3941,
+   "*": 0.6564
+  },
+  "confirmed": {
+   "championship": 0.4669,
+   "one camera, tall bar": 0.1789,
+   "split": 0.275,
+   "*": 0.1789
+  },
+  "on_top": {
+   "championship": 0.8,
+   "one camera, tall bar": 2.4,
+   "split": 0.0,
+   "*": 2.4
+  },
+  "launches_per_ball": {
+   "championship": 0.118,
+   "one camera, tall bar": 1.047,
+   "split": 0.273,
+   "*": 0.118
+  },
+  "no_source": {
+   "championship": 0.209,
+   "one camera, tall bar": 0.1512,
+   "split": 0.1832,
+   "*": 0.209
+  }
+ },
+ "from": 2037
+}

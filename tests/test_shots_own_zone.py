@@ -13,6 +13,7 @@ from frc_vision_scout import config as cfg
 from frc_vision_scout import field_geometry as GEO
 from frc_vision_scout import shots as S
 from frc_vision_scout import shots_relabel as R
+from frc_vision_scout.field import zone_of
 
 XB, XR = S.OWN_SIDE_X_BLUE, S.OWN_SIDE_X_RED
 TOL = S.OWN_SIDE_TOL_M
@@ -52,14 +53,14 @@ def _tracks(pos=POS):
     return df
 
 
-def _row(i, target, slot="", best="", cands="", why="", land_zone=""):
+def _row(i, target, slot="", best="", cands="", why="", land_zone="", land_x=8.0):
     best = best or slot
     return dict(launch_frame=F0 + 2 + i, t=(F0 + 2 + i) / 30.0, slot=slot, team=None, alliance="", u0=1.0 + i, v0=2.0,
                 target=target, end_frame=F0 + 20 + i, u1=3.0, v1=4.0, n_points=8, conf=0.5,
                 land_zone=land_zone if target == "pass" else "", candidates=cands or best, best_slot=best,
                 unassigned_reason=why, dchi2=9.0, hub_margin=20.0, rms_px=1.0, first_frame=F0 + 2 + i, parts=1,
                 launch_x=0.0, launch_y=0.0, launch_z=0.5, vx=1.0, vy=0.0, vz=5.0, speed_mps=5.1, apex_m=2.0,
-                hub_dist_m=np.nan, land_x=8.0, land_y=4.0, extrap_s=0.0, launcher_status="detected",
+                hub_dist_m=np.nan, land_x=land_x, land_y=4.0, extrap_s=0.0, launcher_status="detected",
                 launcher_coast_frames=0, stream_px=np.nan, dupes=0)
 
 
@@ -77,7 +78,17 @@ CASES = [  # (row kwargs, expected target, expected rule)
     (dict(target="pass", best="HP_blue", why="human_player"), "pass", ""),                  # human player
     (dict(target="unknown", slot="B1"), "unknown", ""),                                     # unknown untouched
     (dict(target="unknown", best="R1", cands="R1;R2", why="ambiguous"), "unknown", ""),
-    (dict(target="own_hub", slot="B3"), "own_hub", ""),                                     # hub shots untouched
+    (dict(target="own_hub", slot="B1"), "own_hub", ""),                                     # a shot from the own side stays
+    (dict(target="own_hub", slot="B3"), "pass", "outside_zone"),                            # from the middle: never a shot
+    (dict(target="own_hub", slot="R3", land_x=12.0), "pass", "outside_zone"),
+    (dict(target="own_hub", best="B3", cands="B3;B1", why="ambiguous"), "own_hub", ""),     # who fired is open: as it was
+    (dict(target="own_hub", best="B3", why="coasted"), "own_hub", ""),
+    (dict(target="own_hub", best="HP_blue", why="human_player"), "own_hub", ""),
+    (dict(target="unknown", slot="B3", land_x=XB + TOL + 0.01 - 3.05), "pass", "outside_zone"),   # 10 ft nearer its wall
+    (dict(target="unknown", slot="B3", land_x=XB + TOL + 0.01 - 3.04), "unknown", ""),
+    (dict(target="unknown", slot="B3", land_x=14.0), "unknown", ""),                        # the other way
+    (dict(target="unknown", slot="B3", land_x=float("nan")), "unknown", ""),
+    (dict(target="unknown", slot="R3", land_x=XR - TOL - 0.01 + 3.05), "pass", "outside_zone"),
     (dict(target="pass", slot="B1", best="R3", cands="R3;B1", why="stream"), "own_hub", "own_zone"),  # slot decides
 ]
 
@@ -109,7 +120,9 @@ def test_rule_cases():
         assert out.target[i] == tgt, (i, kw, out.target[i])
         assert out.target_rule[i] == rule, (i, kw, out.target_rule[i])
         assert out.target_fit[i] == kw["target"], i
-        if rule:
+        if rule == "outside_zone":
+            assert out.land_zone[i] == zone_of(np.array([L.land_x[i], L.land_y[i]])), i
+        elif rule:
             assert out.land_zone[i] == "", i
         else:
             assert out.land_zone[i] == L.land_zone[i], i
@@ -150,6 +163,15 @@ def test_rule_uses_position_at_launch_frame():
     L = pd.DataFrame([_row(0, "pass", slot="B1"), _row(10, "pass", slot="B1")], columns=S.LAUNCH_COLS[:-2])
     out = S.own_zone_rule(L, rob)
     assert list(out.target) == ["own_hub", "pass"]
+
+
+def test_an_estimated_launcher_position_keeps_the_label():
+    """From outside, only a launcher the tracker found in that very frame turns a shot into a pass."""
+    tr = _tracks()
+    tr.loc[tr.frame == F0 + 12, "status"] = "coasted"
+    L = pd.DataFrame([_row(10, "own_hub", slot="B3"), _row(11, "own_hub", slot="B3")], columns=S.LAUNCH_COLS[:-2])
+    out = S.own_zone_rule(L, S.RobotTable(tr))
+    assert list(out.target) == ["own_hub", "pass"] and list(out.target_fit) == ["own_hub", "own_hub"]
 
 
 def _write_match(od: Path, L: pd.DataFrame, tracks: pd.DataFrame):
@@ -199,13 +221,14 @@ def test_relabel_equals_full_run_tail():
             # downstream counts follow the new labels
             sm = pd.read_csv(td / "relabel" / m / "shots_summary.csv")
             by = sm.groupby("slot")[["launches_own_hub", "launches_pass"]].sum()
-            assert by.loc["B1", "launches_own_hub"] == 2 and by.loc["B1", "launches_pass"] == 0   # incl. the stream row
-            assert by.loc["B3", "launches_pass"] == 1 and by.loc["R3", "launches_pass"] == 1
+            assert by.loc["B1", "launches_own_hub"] == 3 and by.loc["B1", "launches_pass"] == 0   # incl. the stream row
+            assert by.loc["B3", "launches_pass"] == 3 and by.loc["R3", "launches_pass"] == 3
+            assert by.loc["B3", "launches_own_hub"] == by.loc["R3", "launches_own_hub"] == 0
             assert by.loc["R2", "launches_own_hub"] == 1
             sh = pd.read_csv(td / "relabel" / m / "shooting.csv")
             assert sh[sh.slot == "B1"].pass_rate_bps.max() == 0 and sh[sh.slot == "B1"].hub_rate_bps.max() > 0
             Ln = S.load_launches(m)
-            assert set(Ln.target_rule) == {"", "own_zone"}
+            assert set(Ln.target_rule) == {"", "own_zone", "outside_zone"}
             assert (Ln.target_fit[Ln.target_rule == "own_zone"] == "pass").all()
     finally:
         p.close()

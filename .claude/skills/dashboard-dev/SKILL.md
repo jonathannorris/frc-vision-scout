@@ -41,7 +41,7 @@ never edit them; change `experiments/replay3d/js/` and copy:
 
 ```sh
 python3 dashboard/copy_replay3d.py --dry-run   # what would change
-python3 dashboard/copy_replay3d.py             # copy the twelve modules into dashboard/js/replay3d/
+python3 dashboard/copy_replay3d.py             # copy the thirteen modules into dashboard/js/replay3d/
 ```
 
 The copy refuses (copies nothing) if a source file is missing or a module imports an outside address that

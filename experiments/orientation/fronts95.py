@@ -80,10 +80,12 @@ def decide(drive, launch, matches: int, written, owner=None) -> dict:
     return {**out, "says": says, "why": f"{next(iter(says))} against the network"}
 
 
-def collect(folders) -> dict:
+def collect(folders, leave_out=()) -> dict:
     T = defaultdict(lambda: {"drive": np.zeros(4), "launch": np.zeros(4), "m": set(), "other": set()})
     for f in folders:
         for p in sorted(Path(f).glob("*/headings.json")):
+            if p.parent.name in leave_out:
+                continue
             for r in json.loads(p.read_text())["robots"].values():
                 e = r.get("evidence")
                 if r["team"] and e:
@@ -94,11 +96,12 @@ def collect(folders) -> dict:
     return T
 
 
-def add_launch_angles(T: dict, path: str) -> None:
+def add_launch_angles(T: dict, path: str, leave_out=()) -> None:
     """experiment 96's launches, one vote per burst (1.5 s), counted as headings.evidence counts them"""
     import pandas as pd
 
     a = pd.read_csv(path, dtype={"team": str})
+    a = a[~a.match.isin(leave_out)]
     a = a[(a.share_mod90 >= .6) & (a.quarter_share_d12 >= .8) & (a.speed_mps.fillna(0) < 1.6) & (a.hub_m > 1)]
     rel = (a.bearing_to_hub_deg - a.heading_d12_deg + 180) % 360 - 180
     a = a.assign(side=((rel + 45) // 90 % 4).astype(int))[((rel + 45) % 90 - 45).abs() <= 20]
@@ -118,10 +121,11 @@ def main():
     ap.add_argument("--tap", default=None)
     ap.add_argument("--owner", default=None)
     ap.add_argument("--launch-angles", default=None)
+    ap.add_argument("--leave-out", nargs="*", default=[], help="matches kept for a final test")
     a = ap.parse_args()
-    T, W = collect(a.folders), written_sides()
+    T, W = collect(a.folders, a.leave_out), written_sides()
     if a.launch_angles:
-        add_launch_angles(T, a.launch_angles)
+        add_launch_angles(T, a.launch_angles, a.leave_out)
     own = json.loads(Path(a.owner).read_text()) if a.owner else {}
     teams = {t: decide(v["drive"], v["launch"], len(v["m"]), W.get(t), own.get(t)) for t, v in T.items()}
     teams = dict(sorted(teams.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0))
