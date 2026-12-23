@@ -28,6 +28,19 @@ pixel aspect up to |log| 0.06 (`field.COMPOSITE_LIMITS`) and a refused first fit
 may not fold back inside the field (`batch.NOFOLD_TRY`, `field.AUTO_PRIOR_RECT_NOFOLD`). Quals use a wide view and
 playoffs a zoomed view of the same mount, so each is its own calibration root.
 
+### Interlaced pictures (`FRC_DEINTERLACE`, on by default since 23 Dec 2026)
+
+Some broadcasts weave a camera's two half pictures into one frame of a normal video: the even rows show one instant, the odd rows the next. Everything that moves is then
+striped, and a number on a moving bumper cannot be read. `interlace.py` finds this per match and per picture part (field camera, alliance views) and undoes it in every frame, before any
+stage sees it (`video._iter_raw`, `video.read_frame`). It keeps the even rows as they are and replaces an odd row only where the picture is striped, so still things keep their full height.
+Other matches get their frames untouched, the same array. `FRC_DEINTERLACE=0` switches it off.
+
+- **How it is found:** the comb of the moving places (`view_balls.row_comb`) on 14 pairs of frames, once per match (3 s), kept in `data/work/<match>/interlace.json`. Over 1.0 is woven.
+- **Who has it** (one match of each of 21 events, experiment 101): Curie 1.5 to 2.1 in both parts; all others 0.54 or less, but for the field cameras of McMaster, Waterloo and Niagara,
+  0.65 to 0.75. Those were woven and then scaled, so the rows no longer separate. ffmpeg's `idet` calls them interlaced too, but undoing it there (bwdif) changed nothing for the better:
+  accepted reads 650 to 631 and 925 to 914, confirmed names 84.8 to 87.6 % and 88.9 to 89.3 %. They are left as they are.
+- **Cost:** about 13 ms a frame and pass on four threads of an M-series Mac, only where it is undone. The pass for the score bar reads the frames as broadcast.
+
 ## Setup
 
 - Python 3.12 with [uv](https://docs.astral.sh/uv/): `uv sync` installs the `frc-vision-scout` command.
@@ -945,7 +958,7 @@ picture (experiment 102), with the same switches, files and columns. It needs `c
   the simulated Daly match fell from 597 to 19.
 - A flight from outside the own side into the own hub is not believed (scores come from the alliance zone).
 - Balls fired side by side count by the yellow they show, up to three to a lump (`LUMP`).
-- **Interlaced videos** (`view_balls.woven`): in the Curie Division of the 2026 Championship (all 14 videos looked at, none of 53
+- **Interlaced videos** (`view_balls.woven`; since 23 Dec 2026 the frames arrive with the stripes undone, [see above](#interlaced-pictures-frc_deinterlace-on-by-default-since-23-dec-2026), and the even rows used here are the same): in the Curie Division of the 2026 Championship (all 14 videos looked at, none of 53
   others) every frame is woven from two instants and a fast ball is two striped ghosts. There one instant of every frame is used. Without it the counter found
   56 launches in `2026cur_qm101` for 586 fuel, with it 634.
 - `view_launches_report.json` and `tables.robot_launches` have the `source` `field_camera_v3`; the high of the range is wider.
