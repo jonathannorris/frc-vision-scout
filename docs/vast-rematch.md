@@ -55,6 +55,9 @@ Renting rules (budget first, verified on-demand hosts, a guard, destroy and neve
   counts as done. Tried: a run killed in the middle of the reader on one machine was finished on another; the match came out the same as without the break.
 - **The card runs full** ("the card is full" in a match's log): normal with several lanes. `FRC_GPU_SHARED=1`, set by `make_roots.py`, makes a step give its memory back and wait
   for room. Without it, four lanes on 16 GB failed within minutes. A lane that still loses a match to a full card is run again by itself, twice at most.
+- **A stage hangs** (no error, it only never ends): `FRC_STAGE_LIMIT=4`, set by `make_roots.py`, stops a stage at four times its usual time,
+  at least ten minutes (GPU stages eight minutes more, the longest wait for room on the card). It is recorded as failed ("over its time limit"),
+  the lane goes on, and the match is tried once more before it is left out. Limits: `src/frc_vision_scout/stage_limit.py`.
 - **A match is left out:** `run_lanes.py` writes the reason into `run.log` and `DONE`; the rules are the queue's own.
 
 ## What is kept, so that the video is not needed again
