@@ -7,6 +7,7 @@ events are home. --snap: until then a safety copy of every lane, renewed every s
 another machine (copy it into the lane's folder there). It goes when the lane's events are home. On the Mac. State and keys as remote.py; nothing is sent to the machine.
 """
 import argparse
+import hashlib
 import json
 import shlex
 import shutil
@@ -56,33 +57,45 @@ def warnings(d: dict, seen: dict) -> list[str]:
     return out
 
 
-def bring(b, lanes: str, lane: str, run: str, ev: str, home: Path) -> int:
-    """One event; returns the number of files. Raises when a file is not the same."""
+def bring(b, lanes: str, lane: str, run: str, ev: str, home: Path, copy: Path | None = None) -> int:
+    """One event; returns the number of files. What the safety copy already has with the same hash is taken from there, only the rest crosses the line.
+    Raises when a file is not the same."""
     part = home / f".{run}.part"
     shutil.rmtree(part, ignore_errors=True)
     part.mkdir(parents=True)
     root, e, r = f"{lanes}/{lane}", shlex.quote(ev), shlex.quote(run)
     find = (f"cd {shlex.quote(root)} && {{ find staged/{r} -type f; find data/out/{e}_* data/work/{e}_* -type f ! -name '*.png' ! -name '*.jpg' ! -path '*/tmp/*'; "
             f"find data/work/library_match/{e} -type f; echo queue.json; echo state.json; echo daemon.out; }}")
-    p = subprocess.Popen([*b.ssh(), f"{find} | tar -czf - -T -"], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
-    t = subprocess.run(["tar", "-xzf", "-", "-C", str(part)], stdin=p.stdout)
-    if p.wait() or t.returncode:
+    s = b.run(f"{find} | xargs -d '\\n' sha256sum")
+    want = {x[66:]: x[:64] for x in s.stdout.splitlines()}
+    if s.returncode or len(want) < 10:
+        raise RuntimeError(f"no list of files: {s.stderr[-300:]}")
+    for f, h in want.items():
+        c = copy / f if copy else None
+        if c and c.is_file() and hashlib.sha256(c.read_bytes()).hexdigest() == h:
+            (part / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(c, part / f)
+    rest = [f for f in want if not (part / f).exists()]
+    p = subprocess.Popen([*b.ssh(), f"cd {shlex.quote(root)} && tar -czf - -T -"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    t = subprocess.Popen(["tar", "-xzf", "-", "-C", str(part)], stdin=p.stdout)
+    p.stdin.write(("\n".join(rest) + "\n").encode())
+    p.stdin.close()
+    if t.wait() or p.wait():
         raise RuntimeError("the transfer broke off")
-    s = b.run(f"{find} | grep -vxE 'state.json|daemon.out' | xargs -d '\\n' sha256sum")      # these two go on changing
-    (part / "SHA256").write_text(s.stdout)
+    keep = {f: h for f, h in want.items() if f not in ("state.json", "daemon.out")}      # these two go on changing
+    (part / "SHA256").write_text("".join(f"{h}  {f}\n" for f, h in keep.items()))
     c = subprocess.run(["shasum", "-a", "256", "-c", "--quiet", "SHA256"], cwd=part, capture_output=True, text=True)
-    n = len(s.stdout.splitlines())
-    if s.returncode or c.returncode or n < 10:
+    if c.returncode:
         raise RuntimeError(f"not the same: {(c.stdout + c.stderr)[:400]}")
     part.rename(home / run)
-    return n
+    return len(keep)
 
 
 def snap(b, lanes: str, lane: str, to: Path) -> None:
     """What the lane has so far, only what is new since the last copy. Not compared; bring() does that for finished events."""
     to.mkdir(parents=True, exist_ok=True)
     *ssh, host = b.ssh()
-    r = subprocess.run(["rsync", "-a", "--exclude=*.png", "--exclude=*.jpg", "--exclude=tmp/", "--exclude=models/", "--exclude=.*", "-e", shlex.join(ssh),
+    r = subprocess.run(["rsync", "-az", "--timeout=120", "--exclude=*.png", "--exclude=*.jpg", "--exclude=tmp/", "--exclude=models/", "--exclude=.*", "-e", shlex.join(ssh),
                         f"{host}:{lanes}/{lane}/", f"{to}/"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if r.returncode not in (0, 23, 24):      # files that vanish or change while the lane works are normal
         raise RuntimeError(f"safety copy of {lane}: {r.stderr[-200:]}")
@@ -126,7 +139,7 @@ def main() -> int:
                         say(f"STOP: less than {a.least_gb:.0f} GB free at home")
                         return 1
                     t = time.time()
-                    n = bring(b, a.lanes, lane, run, e["event"], a.home)
+                    n = bring(b, a.lanes, lane, run, e["event"], a.home, kept / lane)
                     k = len(list((a.home / run / "staged" / run).glob("*/frames.json")))
                     say(f"HOME {run}: {k} of {e['matches']} matches, {n} files compared, {time.time() - t:.0f} s")
                 if all((a.home / run).exists() for run in d["events"]):

@@ -177,3 +177,25 @@ def test_files_are_read_when_asked_for(tmp_path):
     p.write_bytes(b"three")
     assert files["x.json"] == b"three" and files.size("x.json") == 5 and files.size("y") == 9
     assert list(files.only({"y"})) == ["y"] and "z" not in files
+
+
+@pytest.mark.parametrize("raw", ['{"a": "x someone@example.org y"}', '{"a": "someone\\u0040example.org"}', '{"someone@example.org": 1}',
+                                 '{"a": [{"b": ["' + "A9" * 500 + '", "someone\\u0040example.org"]}]}'])
+def test_an_email_address_is_found_wherever_it_is(raw):
+    """also written as an escape, which only the decoded text shows, and in a key"""
+    assert sync.privacy_hits(raw, json.loads(raw), [], []) == {"email address": ["someone@example.org"]}
+
+
+def test_each_pattern_finds_what_a_plain_search_finds():
+    texts = ["", "@", "a@b", "a@b.c", "x@y.z, q.r@s-t.u.v", "A9" * 500, "A9" * 50 + "@example.org", "10.1.2.3 aa:bb:cc:dd:ee:ff",
+             "/Users/someone", "192.168.1.4 me@home.local"]
+    for kind, pattern in sync.PATTERNS.items():
+        assert [sync.matches(kind, t) for t in texts] == [pattern.findall(t) for t in texts]
+    assert "@" in sync.PATTERNS["email address"].pattern   # what the short cut rests on
+
+
+def test_an_email_address_stops_the_upload(site):
+    data, bucket, order = site
+    (data / "2026aa_qm1" / "frames.json").write_text('{"id": "2026aa_qm1", "note": "someone\\u0040example.org"}')
+    assert ez.main(["--data", str(data)]) == 0
+    assert sync.main(["--changed-only"]) == 2 and order == []
