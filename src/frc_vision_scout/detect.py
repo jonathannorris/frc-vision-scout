@@ -346,28 +346,11 @@ class YoloRobotDetector:
 
 def _prefetched(it, depth: int = 64):
     """Run a frame iterator in a background thread (OpenCV decoding releases the GIL), so decoding overlaps the
-    network. Yields the same items in the same order."""
-    import queue
-    import threading
+    network. Yields the same items in the same order. The thread ends with its reader, also when that fails: one left waiting
+    keeps its frames in memory (experiment 105)."""
+    from .shots_fastfit import prefetch
 
-    q: queue.Queue = queue.Queue(maxsize=depth)
-    done = object()
-    err: list[BaseException] = []
-
-    def reader():
-        try:
-            for item in it:
-                q.put(item)
-        except BaseException as e:  # noqa: BLE001 - re-raised in the consumer
-            err.append(e)
-        finally:
-            q.put(done)
-
-    threading.Thread(target=reader, daemon=True).start()
-    while (item := q.get()) is not done:
-        yield item
-    if err:
-        raise err[0]
+    yield from prefetch(it, depth)
 
 
 def other_camera_frames(match_id: str) -> set[int]:

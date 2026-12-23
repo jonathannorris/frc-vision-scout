@@ -178,3 +178,39 @@ def test_end_tied_reads_only_tied_crops_and_matches_replay(monkeypatch, tmp_path
             for r in sc.itertuples()]
     assert reads_t == want and len(want) > 0
     assert "tied" not in pd.read_csv(tmp_path / "end_crops.csv").columns   # switch off: file as before
+
+
+def test_a_failed_try_leaves_no_thread_and_no_crops_behind():
+    """The card ran full in the middle of a match: the step is tried again, so what the failed try held has to go (experiment 105)."""
+    import gc
+    import threading
+    import time
+    import weakref
+
+    class Crop(np.ndarray):
+        pass
+
+    class Full:
+        device, candidates = "cpu", [1]
+
+        def pixels(self, ims):
+            return np.zeros((len(ims), 3, 8, 8), np.float32)
+
+        def score(self, pv):
+            raise RuntimeError("CUDA out of memory")
+
+    def attempt():
+        crops = [np.zeros((90, 90, 3), np.uint8).view(Crop) for _ in range(300)]
+        d = pd.DataFrame(dict(x0=[10.0] * 300, y0=10.0, x1=80.0, y1=80.0, cx0=0, cy0=0))
+        try:
+            I.score_windows(Full(), d, crops, I.WINDOW_SETS["few4"], 48)
+        except RuntimeError:
+            return weakref.ref(crops[0])
+
+    before = threading.active_count()
+    held = [attempt() for _ in range(3)]
+    end = time.time() + 10
+    while threading.active_count() > before and time.time() < end:
+        time.sleep(0.05)
+    gc.collect()
+    assert threading.active_count() == before and [w() for w in held] == [None] * 3
