@@ -1,0 +1,221 @@
+namespace kern
+
+// 3. view_launches._follow_arcs: every chain of detections that moves smoothly (Kalman filter over many chains at once).
+
+const P_BIG: u64 = 0
+const P_SBIG: u64 = 1
+const P_SEEDBIG: u64 = 2
+const P_VMIN: u64 = 3
+const P_VMAX: u64 = 4
+const P_SEEDA: u64 = 5
+const P_SEEDAV: u64 = 6
+const P_GRAV: u64 = 7
+const P_S0: u64 = 8
+const P_SR: u64 = 9
+const P_SV: u64 = 10
+const P_DRIFT: u64 = 11
+const P_GATE: u64 = 12
+const P_MISS: u64 = 13
+const P_RLO: u64 = 14
+const P_RHI: u64 = 15
+const P_NMIN: u64 = 16
+
+const NO: u64 = 0xffffffffffff
+
+/// s: position, velocity, acceleration (x, y); l0, l1: its last two balls; tail: its last node; size 0 = dropped.
+@derive(Copy)
+struct Chain { s: [[f64; 2]; 3], c: [[f64; 3]; 3], r: f64, err: f64, l0: u64, l1: u64, tail: u64, missed: u64, size: u64 }
+
+@derive(Copy)
+struct Rank { lab: u64, key: f64, i: u64 }
+
+/// A ball of a chain and the node before it.
+@derive(Copy)
+struct Node { ball: u64, prev: u64 }
+
+@inline
+fn before(a: Rank, b: Rank) -> bool {
+    if a.lab != b.lab { a.lab < b.lab } else if a.key != b.key { a.key < b.key } else { a.i < b.i }
+}
+
+@overflow(wrap)
+fn write_out(h: Chain, nodes: Vec<Node>, nd: u64, nx: u64, mut err: [f64], mut start: [i64], mut det: [i64]) -> bool {
+    if nd + 1 >= start.len() || nd >= err.len() || nx + h.size > det.len() { return false }
+    err[nd] = h.err
+    start[nd] = nx.to_i64()
+    let k = h.tail
+    for i in 0..h.size {
+        det[nx + h.size - 1 - i] = nodes[k].ball.to_i64()
+        k = nodes[k].prev
+    }
+    true
+}
+
+/// f sorted. Fills err (one a chain), start (one more) and det (their balls); returns the number of chains, or -1 when
+/// the space given does not hold them.
+@export("follow_arcs") @overflow(wrap)
+pub fn follow_arcs(f: [i64], x: [f64], r: [f64], p: [f64], mut err: [f64], mut start: [i64], mut det: [i64]) -> i64 {
+    let n = f.len()
+    let f0 = f[0]
+    let nf = (f[n - 1] - f0 + 1).to_u64()
+    let st: Vec<u64> = Vec.with_capacity<u64>(nf + 1)
+    let q: u64 = 0
+    for t in 0..nf + 1 {
+        while q < n && f[q] < f0 + t.to_i64() { q += 1 }
+        st.push(q)
+    }
+    let big = p[P_BIG]
+    let rlo = p[P_RLO]
+    let rhi = p[P_RHI]
+    let vmin = p[P_VMIN] * 0.5
+    let vmax = p[P_VMAX]
+    let gate2 = p[P_GATE] * p[P_GATE]
+    let miss = p[P_MISS].to_u64()
+    let nmin = p[P_NMIN].to_u64()
+    let q0: [f64; 3] = [1.0 / 6.0 * p[P_DRIFT], 0.5 * p[P_DRIFT], p[P_DRIFT]]
+    let ch: Vec<Chain> = Vec.new()
+    let rank: Vec<Rank> = Vec.new()
+    let nodes: Vec<Node> = Vec.with_capacity<Node>(4 * n)
+    let nd: u64 = 0
+    let nx: u64 = 0
+    for t in 2..nf {
+        let a0 = st[t - 2]
+        let b0 = st[t - 1]
+        let c0 = st[t]
+        let c1 = st[t + 1]
+        for k in 0..ch.len() {
+            let h = ch[k]
+            for j in 0..2u64 {
+                h.s[0][j] += h.s[1][j] + 0.5 * h.s[2][j]
+                h.s[1][j] += h.s[2][j]
+            }
+            for j in 0..3u64 {
+                h.c[0][j] += h.c[1][j] + 0.5 * h.c[2][j]
+                h.c[1][j] += h.c[2][j]
+            }
+            for i in 0..3u64 {
+                h.c[i][0] += h.c[i][1] + 0.5 * h.c[i][2]
+                h.c[i][1] += h.c[i][2]
+                for j in 0..3u64 { h.c[i][j] += q0[i] * q0[j] }
+            }
+            let sg = p[P_S0] + p[P_SR] * h.r + p[P_SBIG] * std.f64.max(h.r - big, 0.0) + p[P_SV] * (h.s[1][0] * h.s[1][0] + h.s[1][1] * h.s[1][1]).sqrt()
+            let var = h.c[0][0] + sg * sg
+            let best = 1e9
+            let pick = NO
+            for c in c0..c1 {
+                let dx = x[2 * c] - h.s[0][0]
+                let dy = x[2 * c + 1] - h.s[0][1]
+                let e = (dx * dx + dy * dy) / var
+                if !(e < gate2) { continue }
+                let rr = r[c] / h.r
+                if !(rr > rlo && rr < rhi) { continue }
+                let lg = std.f64.ln(clip(rr, 0.2, 5.0))
+                let cost = e + 2.0 * lg * lg * 4.0
+                if cost < best {
+                    best = cost
+                    pick = c
+                }
+            }
+            if best < gate2 {
+                let c00: [f64; 3] = h.c[0]
+                let ex = x[2 * pick] - h.s[0][0]
+                let ey = x[2 * pick + 1] - h.s[0][1]
+                for i in 0..3u64 {
+                    let kg = h.c[i][0] / var
+                    h.s[i][0] += kg * ex
+                    h.s[i][1] += kg * ey
+                    for j in 0..3u64 { h.c[i][j] -= kg * c00[j] }
+                }
+                h.r = 0.75 * h.r + 0.25 * r[pick]
+                h.err += best
+                h.size += 1
+                nodes.push(Node { ball: pick, prev: h.tail })
+                h.tail = nodes.len() - 1
+                h.l0 = h.l1
+                h.l1 = pick
+                h.missed = 0
+            } else {
+                h.missed += 1
+            }
+            ch[k] = h
+        }
+        if ch.len() > 0 {
+            rank.clear()
+            for k in 0..ch.len() {
+                rank.push(Rank { lab: ch[k].l0 * (n + 1) + ch[k].l1, key: ch[k].err * 0.05 - ch[k].size.to_f64(), i: k })
+            }
+            std.slice.sort_unstable_by(mut rank.view_of_mut()) { (a: Rank, b: Rank) -> Ordering =>
+                if before(a, b) { Ordering.Less } else { Ordering.Greater }
+            }
+            for k in 1..rank.len() { if rank[k].lab == rank[k - 1].lab { ch[rank[k].i].size = 0 } }
+            let m: u64 = 0
+            for k in 0..ch.len() {
+                let h = ch[k]
+                if h.size == 0 { continue }
+                if h.missed <= miss {
+                    ch[m] = h
+                    m += 1
+                } else if h.size >= nmin {
+                    if !write_out(h, nodes, nd, nx, mut err, mut start, mut det) { return -1 }
+                    nd += 1
+                    nx += h.size
+                }
+            }
+            ch.truncate(m)
+        }
+        let old = ch.len()
+        for a in a0..b0 {
+            for b in b0..c0 {
+                let vx = x[2 * b] - x[2 * a]
+                let vy = x[2 * b + 1] - x[2 * a + 1]
+                let n1 = (vx * vx + vy * vy).sqrt()
+                let ratio = r[a] / r[b]
+                if !(n1 > vmin && n1 < vmax && ratio > rlo && ratio < rhi) { continue }
+                let rm = 0.5 * (r[a] + r[b])
+                let g = p[P_GRAV] * rm
+                let tx = x[2 * b] + vx
+                let ty = x[2 * b + 1] + vy + g
+                let wide = std.f64.max(rm - big, 0.0)
+                let tol = p[P_SEEDA] + p[P_SEEDAV] * n1 + 0.06 * rm + p[P_SEEDBIG] * wide
+                for c in c0..c1 {
+                    let ex = x[2 * c] - tx
+                    let ey = x[2 * c + 1] - ty
+                    if !(ex * ex + ey * ey < tol * tol) { continue }
+                    let rc = r[c] / rm
+                    if !(rc > rlo && rc < rhi) { continue }
+                    let known = false
+                    for k in 0..old { if ch[k].l1 == c && ch[k].l0 == b { known = true } }
+                    if known { continue }
+                    let s: [[f64; 2]; 3] = [[0.0; 2]; 3]
+                    for j in 0..2u64 {
+                        let xb = x[2 * b + j]
+                        let xc = x[2 * c + j]
+                        s[0][j] = xc
+                        s[2][j] = 0.25 * (xc - 2.0 * xb + x[2 * a + j]) + (if j == 1 { 0.75 * g } else { 0.0 })
+                        s[1][j] = xc - xb + 0.5 * s[2][j]
+                    }
+                    let sg = p[P_S0] + p[P_SR] * rm + p[P_SBIG] * wide + p[P_SV] * (s[1][0] * s[1][0] + s[1][1] * s[1][1]).sqrt()
+                    let v = sg * sg
+                    let at = nodes.len()
+                    nodes.push(Node { ball: a, prev: NO })
+                    nodes.push(Node { ball: b, prev: at })
+                    nodes.push(Node { ball: c, prev: at + 1 })
+                    ch.push(Chain {
+                        s, c: [[v, v, 0.0], [v, 1.6 * v, 0.0], [0.0, 0.0, 0.5 + 0.05 * g * (0.05 * g)]],
+                        r: rm, err: 0.0, l0: b, l1: c, tail: at + 2, missed: 0, size: 3,
+                    })
+                }
+            }
+        }
+    }
+    for k in 0..ch.len() {
+        if ch[k].size >= nmin {
+            if !write_out(ch[k], nodes, nd, nx, mut err, mut start, mut det) { return -1 }
+            nd += 1
+            nx += ch[k].size
+        }
+    }
+    if nd >= start.len() { return -1 }
+    start[nd] = nx.to_i64()
+    nd.to_i64()
+}

@@ -60,6 +60,7 @@ from scipy.optimize import linear_sum_assignment
 from scipy.spatial import cKDTree
 
 from . import field_geometry as GEO
+from . import native
 from . import view_balls as VB
 from .parallel import fork_map
 from .shots import HP_XY, OWN_SIDE_TOL_M, SLOTS
@@ -455,7 +456,8 @@ def link(d: np.ndarray, hub_uv=None, p: dict = LINK) -> list[np.ndarray]:
     order = np.argsort(d[:, 0].astype(int), kind="stable")
     f = d[order, 0].astype(int)
     X, r = d[order, 1:3].astype(float), d[order, 3].astype(float)
-    done = _follow_arcs(f, X, r, p)
+    lang = native.language()
+    done = _follow_arcs(f, X, r, p) if lang is None else native.follow_arcs(lang, f, X, r, p)
     free = np.ones(len(f), bool)
 
     if hub_uv is not None:
@@ -578,6 +580,7 @@ def like(k: int, V, spread=(0.45, 0.45, 0.55)):
         mean, sd = np.zeros(P.shape), np.full(P.shape, 30.0)
         mean[which == k], sd[which == k] = V, spread
         return mean, sd
+    prior.like = k, V, spread
     return prior
 
 
@@ -628,6 +631,8 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
     leads: every third launch frame first, for the pixel weights and to find each source's place, then every frame near
     it for the sources still in question. only: one source, the launch frames given.
     Returns arrays over the ten sources: chi (with the cost of a wrong ball size), f0 (launch frame), A, V, rms."""
+    if (lang := native.language()) is not None:
+        return native.fit_arc(lang, arc, cam, src, prior, leads, only, planes)
     prior = prior or src.expected
     t = (arc[:, 0] - arc[0, 0]) / FPS
     r = arc[:, 3]

@@ -1,0 +1,399 @@
+namespace kern
+
+// 2. view_launches.fit: the best flight per source through one arc. Constants (`c`) and layouts: see native.py.
+
+const C_G: u64 = 0
+const C_BALL: u64 = 1
+const C_FPS: u64 = 2
+const C_HUBS: u64 = 3
+const C_HUBZ: u64 = 7
+const C_OWN0: u64 = 8
+const C_OWN1: u64 = 9
+const C_THUB: u64 = 10
+const C_RISE: u64 = 11
+const C_RISESD: u64 = 12
+const C_PTO: u64 = 13
+const C_PS: u64 = 14
+const C_PMAX: u64 = 15
+const C_PSD: u64 = 16
+const C_NEAR: u64 = 19
+const C_NOT: u64 = 20
+const C_REACH: u64 = 21
+const C_SP0: u64 = 22
+const C_SP1: u64 = 23
+const C_SSD: u64 = 24
+const C_SMAX: u64 = 25
+const C_LEN: u64 = 26
+const C_ROB0: u64 = 27
+const C_ROB1: u64 = 28
+
+/// Entry of a packed symmetric 3x3 block (xx xy xz yy yz zz), and where its entries lie in a full one.
+const A3: [[u64; 3]; 3] = [[0, 1, 2], [1, 3, 4], [2, 4, 5]]
+const U6: [u64; 6] = [0, 1, 2, 4, 5, 8]
+
+@derive(Copy)
+struct Sums { s: [[f64; 6]; 3], b: [f64; 6], c: f64 }
+
+@derive(Copy)
+struct Try { z: u64, back: f64, chi: f64, th: [f64; 6] }
+
+@derive(Copy)
+struct Obs { t: f64, noise: f64, rqr: f64, depth: f64, qr: [f64; 3], q: [f64; 6] }
+
+@inline
+fn clip(x: f64, a: f64, b: f64) -> f64 { if x < a { a } else if x > b { b } else { x } }
+
+@inline @overflow(wrap)
+fn row(frames: u64, src_f0: f64, f: f64) -> u64 {
+    let k = std.f64.round_ties_even(f) - src_f0
+    if k <= 0.0 { 0 } else if k >= frames.to_f64() { frames - 1 } else { k.to_u64() }
+}
+
+@overflow(wrap)
+fn median(mut x: [f64], n: u64) -> f64 {
+    for i in 1..n {
+        let v = x[i]
+        let j = i
+        while j > 0 && x[j - 1] > v {
+            x[j] = x[j - 1]
+            j -= 1
+        }
+        x[j] = v
+    }
+    if n % 2 == 1 { x[n / 2] } else { (x[n / 2 - 1] + x[n / 2]) / 2.0 }
+}
+
+@overflow(wrap)
+fn sums(obs: Vec<Obs>, f: f64) -> Sums {
+    let o = Sums { s: [[0.0; 6]; 3], b: [0.0; 6], c: 0.0 }
+    for i in 0..obs.len() {
+        let e = obs[i]
+        let r = f / e.depth / e.noise
+        let w = r * r
+        let w1 = w * e.t
+        let w2 = w1 * e.t
+        for p in 0..6u64 {
+            o.s[0][p] += w * e.q[p]
+            o.s[1][p] += w1 * e.q[p]
+            o.s[2][p] += w2 * e.q[p]
+        }
+        for a in 0..3u64 {
+            o.b[a] += w * e.qr[a]
+            o.b[3 + a] += w1 * e.qr[a]
+        }
+        o.c += w * e.rqr
+    }
+    o
+}
+
+/// One hypothesis: source h.z, launched h.back frames before the arc's start.
+@overflow(wrap)
+fn solve1(s: Sums, c: [f64], xy: [f64], frames: u64, src_f0: f64, loose: [f64], fixed: [f64], sd_all: [f64], homeward: bool,
+          like: [f64], start: f64, mut h: Try) {
+    let z = h.z
+    let g = c[C_G]
+    let lead = -h.back / c[C_FPS]
+    let at: [f64; 3] = [0.0; 3]
+    let sd: [f64; 3] = [sd_all[3 * z], sd_all[3 * z + 1], sd_all[3 * z + 2]]
+    let m: [f64; 3] = [0.0; 3]
+    let v: [f64; 3] = [30.0; 3]
+    let chi = s.c
+    if z < 6 {
+        let k = row(frames, src_f0, start - h.back)
+        at = [xy[12 * k + 2 * z], xy[12 * k + 2 * z + 1], c[C_ROB1]]
+        sd[0] = loose[6 * k + z]
+        sd[1] = sd[0]
+        chi += 4.0 * std.f64.ln(sd[0] / c[C_ROB0])
+    } else {
+        at = [fixed[3 * (z - 6)], fixed[3 * (z - 6) + 1], fixed[3 * (z - 6) + 2]]
+    }
+    for a in 0..3u64 { if !std.f64.is_finite(at[a]) { at[a] = 1000.0 } }
+    if like.len() > 0 {
+        if z.to_f64() == like[0] {
+            for a in 0..3u64 {
+                m[a] = like[1 + a]
+                v[a] = like[4 + a]
+            }
+        }
+    } else if z < 6 {
+        let red = z < 3
+        if (if red { at[0] >= c[C_OWN0] } else { at[0] <= c[C_OWN1] }) {
+            let hub = if red { C_HUBS } else { C_HUBS + 2 }
+            let dx = c[hub] - at[0]
+            let dy = c[hub + 1] - at[1]
+            m = [dx / c[C_THUB], dy / c[C_THUB], c[C_RISE]]
+            v[0] = 0.45 + 0.22 * (dx * dx + dy * dy).sqrt()
+            v[1] = v[0]
+            v[2] = c[C_RISESD]
+        } else if homeward && at[0] < 100.0 {
+            let far = if red { c[C_LEN] - at[0] } else { at[0] }
+            let speed = clip((far - c[C_PTO]) / c[C_PS], 0.0, c[C_PMAX])
+            m = [if red { speed } else { -speed }, 0.0, c[C_RISE]]
+            v = [c[C_PSD], c[C_PSD + 1], c[C_PSD + 2]]
+        }
+    }
+    let n: [f64; 21] = [0.0; 21]
+    for a in 0..3u64 {
+        for b in 0..3u64 {
+            if b <= a {
+                n[t2(a, b)] = s.s[0][A3[a][b]]
+                n[t2(3 + a, 3 + b)] = s.s[2][A3[a][b]]
+            }
+            n[t2(3 + a, b)] = s.s[1][A3[a][b]]
+        }
+    }
+    let r: [f64; 6] = [0.0; 6]
+    for a in 0..3u64 {
+        let w = 1.0 / (sd[a] * sd[a])
+        let wv = 1.0 / (v[a] * v[a])
+        let y = at[a]
+        let yv = m[a]
+        if a == 2 {
+            y -= 0.5 * g * lead * lead
+            yv -= g * lead
+        }
+        n[t2(a, a)] += w + 1e-6
+        n[t2(3 + a, a)] += lead * w
+        n[t2(3 + a, 3 + a)] += lead * lead * w + wv + 1e-6
+        r[a] = s.b[a] + w * y
+        r[3 + a] = s.b[3 + a] + lead * w * y + wv * yv
+        chi += w * y * y + wv * yv * yv
+    }
+    let th = r
+    for j in 0..6u64 {
+        for k in 0..j { n[t2(j, j)] -= n[t2(j, k)] * n[t2(j, k)] }
+        n[t2(j, j)] = n[t2(j, j)].sqrt()
+        let inv = 1.0 / n[t2(j, j)]
+        for i in j + 1..6u64 {
+            for k in 0..j { n[t2(i, j)] -= n[t2(i, k)] * n[t2(j, k)] }
+            n[t2(i, j)] *= inv
+        }
+    }
+    for i in 0..6u64 {
+        for k in 0..i { th[i] -= n[t2(i, k)] * th[k] }
+        th[i] /= n[t2(i, i)]
+    }
+    for q in 0..6u64 {
+        let i = 5 - q
+        for k in i + 1..6u64 { th[i] -= n[t2(k, i)] * th[k] }
+        th[i] /= n[t2(i, i)]
+    }
+    for j in 0..6u64 { chi -= r[j] * th[j] }
+    h.chi = chi
+    h.th = th
+}
+
+/// chi2 with what no launch does added: too slow, too fast, falling at the start.
+fn weigh(c: [f64], h: Try) -> f64 {
+    let vz = h.th[5] - c[C_G] * h.back / c[C_FPS]
+    let speed = (h.th[3] * h.th[3] + h.th[4] * h.th[4] + vz * vz).sqrt()
+    let wrong = if h.z < 8 { vz < 1.2 } else { vz > 2.5 }
+    if speed < c[C_SP0] || speed > c[C_SP1] || wrong { h.chi + 1e4 } else { h.chi }
+}
+
+fn into_hub(c: [f64], a: [f64; 3], v: [f64; 3], hub: u64) -> bool {
+    let root = v[2] * v[2] + 2.0 * c[C_G] * (c[C_HUBZ] - a[2])
+    if root < 0.0 { return false }
+    let t = (v[2] + root.sqrt()) / -c[C_G]
+    std.f64.hypot(a[0] + v[0] * t - c[C_HUBS + 2 * hub], a[1] + v[1] * t - c[C_HUBS + 2 * hub + 1]) < c[C_NEAR]
+}
+
+/// Radius in px of a ball at x; NaN where the camera does not see it. cam: kind, f, C, R, then lens (see native.py).
+fn radius(c: [f64], cam: [f64], x: [f64; 3]) -> f64 {
+    let field = cam[0] != 0.0
+    let q = x
+    let e: u64 = 14
+    if !field { for a in 0..3u64 { q[a] -= cam[2 + a] } }
+    let p: [f64; 3] = [0.0; 3]
+    for a in 0..3u64 {
+        p[a] = cam[5 + 3 * a] * q[0] + cam[6 + 3 * a] * q[1] + cam[7 + 3 * a] * q[2]
+        if field { p[a] += cam[e + a] }
+    }
+    if p[2] < 0.3 { return std.f64.NAN }
+    let size = c[C_BALL] * cam[1] / std.f64.max((p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt(), 0.3)
+    if !field {
+        let a = p[0] / p[2]
+        let b = p[1] / p[2]
+        let r2 = a * a + b * b
+        if r2 > 1.1 { return std.f64.NAN }
+        let w = 1.0 + r2
+        return size * std.f64.min((1.0 + 3.0 * cam[e] * r2 + 5.0 * cam[e + 1] * r2 * r2) * w, (1.0 + cam[e] * r2 + cam[e + 1] * r2 * r2) * w.sqrt())
+    }
+    let k0 = cam[e + 3]
+    let k1 = cam[e + 4]
+    let k2 = cam[e + 5]
+    let th = std.f64.atan2((p[0] * p[0] + p[1] * p[1]).sqrt(), p[2])
+    if th > 1.2 { return std.f64.NAN }
+    let u = th * th
+    let td = th * (1.0 + u * (k0 + u * (k1 + u * k2)))
+    let along = 1.0 + u * (3.0 * k0 + u * (5.0 * k1 + u * 7.0 * k2))
+    size * std.f64.min(along, td / std.f64.max(std.f64.sin(th), 1e-9))
+}
+
+@overflow(wrap)
+fn size_cost(c: [f64], cam: [f64], arc: [f64], n: u64, a: [f64; 3], v: [f64; 3], f0: f64, mut buf: Vec<f64>) -> f64 {
+    buf.clear()
+    for i in 0..n {
+        let s = (arc[4 * i] - f0) / c[C_FPS]
+        let q = radius(c, cam, [a[0] + s * v[0], a[1] + s * v[1], a[2] + s * v[2] + 0.5 * c[C_G] * s * s])
+        if std.f64.is_finite(q) && q > 1.5 { buf.push(arc[4 * i + 3] / (q * clip(0.93 - 0.009 * (q - 8.0), 0.72, 0.95))) }
+    }
+    let ok = buf.len()
+    if ok < 3 { return 0.0 }
+    let z = std.f64.ln(median(mut buf.view_of_mut(), ok)) / c[C_SSD]
+    std.f64.min(z * z * std.f64.min(1.0, ok.to_f64() / 8.0), c[C_SMAX])
+}
+
+/// ends: 1 = red, 2 = blue, 3 = both. leads empty: search `every`. only < 0: every source near. Returns 0.
+@export("fit_arc") @overflow(wrap)
+pub fn fit_arc(n_n: i64, arc: [f64], qs: [f64], c: [f64], cam: [f64], ends: i32, xy: [f64], frames_n: i64, src_f0: f64,
+               loose: [f64], fixed: [f64], sd: [f64], home: i32, like: [f64], every: [f64], every_n: i64, leads: [f64], leads_n: i64,
+               only: i32, mut chi_o: [f64], mut f0_o: [f64], mut rms_o: [f64], mut a_o: [f64], mut v_o: [f64]) -> i32 {
+    let n = n_n.to_u64()
+    let frames = frames_n.to_u64()
+    let start = arc[0]
+    let g = c[C_G]
+    let f = cam[1]
+    let homeward = home != 0
+    let free = only < 0
+    let given = leads_n > 0
+    let obs: Vec<Obs> = Vec.with_capacity<Obs>(n)
+    let buf: Vec<f64> = Vec.with_capacity<f64>(n)
+    for i in 0..n {
+        let r = arc[4 * i + 3]
+        let t = (arc[4 * i] - start) / c[C_FPS]
+        let h: [f64; 3] = [cam[2], cam[3], cam[4] - 0.5 * g * t * t]
+        let e = Obs { t, noise: 1.2 + 0.06 * r + 0.12 * std.f64.max(r - 13.0, 0.0), rqr: 0.0, depth: 0.0, qr: [0.0; 3], q: [0.0; 6] }
+        for a in 0..3u64 {
+            let o = 9 * i + 3 * a
+            e.qr[a] = qs[o] * h[0] + qs[o + 1] * h[1] + qs[o + 2] * h[2]
+            e.rqr += h[a] * e.qr[a]
+        }
+        for p in 0..6u64 { e.q[p] = qs[9 * i + U6[p]] }
+        obs.push(e)
+        buf.push(r)
+    }
+    let cand: [u64; 10] = [0; 10]
+    let nc: u64 = 0
+    if !free {
+        cand[0] = only.to_u64()
+        nc = 1
+    } else if ends == 3 {
+        for z in 0..10u64 { cand[z] = z }
+        nc = 10
+    } else {
+        let end: u64 = if ends == 2 { 1 } else { 0 }
+        let k = row(frames, src_f0, start)
+        for z in 0..6u64 {
+            let x = xy[12 * k + 2 * z]
+            if (if end == 1 { x } else { c[C_LEN] - x }) < c[C_REACH] {
+                cand[nc] = z
+                nc += 1
+            }
+        }
+        if nc == 0 {
+            for z in 0..3u64 { cand[z] = z + 3 * end }
+            nc = 3
+        }
+        cand[nc] = 6 + end
+        cand[nc + 1] = 8 + end
+        nc += 2
+    }
+    let ne = every_n.to_u64()
+    let nl = if given { leads_n.to_u64() } else { (ne + 2) / 3 }
+    let tries: Vec<Try> = Vec.with_capacity<Try>(nc * nl)
+    for z in 0..nc {
+        for q in 0..nl { tries.push(Try { z: cand[z], back: if given { leads[q] } else { every[3 * q] }, chi: 0.0, th: [0.0; 6] }) }
+    }
+    let d0 = clip(f * c[C_BALL] / median(mut buf.view_of_mut(), n), 1.0, 16.0)
+    for i in 0..n { obs[i].depth = d0 }
+    let s = sums(obs, f)
+    let b: u64 = 0
+    for h in 0..tries.len() {
+        solve1(s, c, xy, frames, src_f0, loose, fixed, sd, homeward, like, start, mut tries[h])
+        if tries[h].chi < tries[b].chi { b = h }
+    }
+    let q = tries[b].th
+    for i in 0..n {
+        let t = obs[i].t
+        let x = q[0] + t * q[3] - cam[2]
+        let y = q[1] + t * q[4] - cam[3]
+        let z = q[2] + t * q[5] + 0.5 * g * t * t - cam[4]
+        obs[i].depth = std.f64.max((x * x + y * y + z * z).sqrt(), 0.8)
+    }
+    s = sums(obs, f)
+    if free && !given {
+        let low: [f64; 10] = [std.f64.INFINITY; 10]
+        let at: [u64; 10] = [0; 10]
+        let best = std.f64.INFINITY
+        for z in 0..nc {
+            for k in 0..nl {
+                let x = weigh(c, tries[z * nl + k])
+                if x < low[z] {
+                    low[z] = x
+                    at[z] = k
+                }
+            }
+            best = std.f64.min(best, low[z])
+        }
+        tries.clear()
+        for z in 0..nc {
+            if low[z] < best + 90.0 {
+                for o in 0..5u64 {
+                    tries.push(Try { z: cand[z], back: clip(every[3 * at[z]] + o.to_f64() - 2.0, every[0], every[ne - 1]), chi: 0.0, th: [0.0; 6] })
+                }
+            }
+        }
+    }
+    let none: u64 = 1000000
+    let at: [u64; 10] = [none; 10]
+    let best = std.f64.INFINITY
+    for h in 0..tries.len() {
+        solve1(s, c, xy, frames, src_f0, loose, fixed, sd, homeward, like, start, mut tries[h])
+        tries[h].chi = weigh(c, tries[h])
+        let z = tries[h].z
+        if at[z] == none || tries[h].chi < tries[at[z]].chi { at[z] = h }
+        best = std.f64.min(best, tries[h].chi)
+    }
+    for z in 0..10u64 {
+        chi_o[z] = 1e6
+        f0_o[z] = start
+        rms_o[z] = 99.0
+        for k in 0..3u64 {
+            a_o[3 * z + k] = 0.0
+            v_o[3 * z + k] = 0.0
+        }
+        if at[z] == none { continue }
+        let h = tries[at[z]]
+        let l0 = -h.back / c[C_FPS]
+        let a: [f64; 3] = [h.th[0] + h.th[3] * l0, h.th[1] + h.th[4] * l0, h.th[2] + h.th[5] * l0 + 0.5 * g * l0 * l0]
+        let v: [f64; 3] = [h.th[3], h.th[4], h.th[5] + g * l0]
+        let e = s.c
+        for i in 0..6u64 {
+            let nq = 0.0
+            for j in 0..6u64 { nq += s.s[i / 3 + j / 3][A3[i % 3][j % 3]] * h.th[j] }
+            e += h.th[i] * (nq - 2.0 * s.b[i])
+        }
+        let f0 = start - h.back
+        f0_o[z] = f0
+        rms_o[z] = (std.f64.max(e, 0.0) / n.to_f64()).sqrt()
+        for k in 0..3u64 {
+            a_o[3 * z + k] = a[k]
+            v_o[3 * z + k] = v[k]
+        }
+        let chi = h.chi
+        if free && z < 6 {
+            let al = z / 3
+            let theirs = if al == 1 { ends != 2 } else { ends != 1 }
+            if theirs && into_hub(c, a, v, 1 - al) {
+                chi += c[C_NOT]
+            } else if ends == 3 && into_hub(c, a, v, al) {
+                let x = xy[12 * row(frames, src_f0, f0) + 2 * z]
+                if !(if z < 3 { x >= c[C_OWN0] } else { x <= c[C_OWN1] }) { chi += c[C_NOT] }
+            }
+        }
+        if free && h.chi < best + 35.0 { chi += size_cost(c, cam, arc, n, a, v, f0, mut buf) }
+        chi_o[z] = chi
+    }
+    0
+}
