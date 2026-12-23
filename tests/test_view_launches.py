@@ -181,7 +181,7 @@ def test_range():
 def test_a_maybe_pair_counts_twice_but_not_in_the_low_end():
     class Two(VL.Counter):
         def pairs(self):
-            return {0}
+            return {0: 1}
     row = dict(f0=50.0, i=3, al=1, target="own_hub", own=True, how="arc", evidence=1.0, n=20)
     c = Two([], None)
     c.rows = [dict(row), dict(row, f0=60.0)]
@@ -244,3 +244,89 @@ def test_batch_runs_it_only_when_asked_and_survives_its_failure(monkeypatch):
     assert batch.view_launches_extra("2026onxyz_qm1") is False and calls == []
     monkeypatch.setenv(VL.ENV, "1")
     assert batch.view_launches_extra("2026onxyz_qm1") is True and calls == ["2026onxyz_qm1"]
+
+
+# ---------------------------------------------------------------- the field camera (Houston and California layout)
+def _field_camera():
+    """like Houston's: at the scoring-table side, 5 m behind the rail, 3.8 m up"""
+    from frc_vision_scout.field import Camera
+
+    k = dict(rvec=[1.953665, -0.003406, 0.028166], tvec=[-8.282179, 1.480662, 6.043604], fx=1133.3, fy=1160.0, cx=959.5,
+             cy=312.9, k=[-0.15, 0.14, -0.09])
+    return VL.FieldViewCamera(Camera.from_dict(k), 160)
+
+
+def _field_scene(shots, floor=()):
+    cam, pane, area = _field_camera(), VL.field_pane(), VB.field_area()
+    rows, masks = [], np.zeros((FRAMES, *area.mask), np.uint8)
+    paths = [(np.arange(f0 + 1, min(f0 + 33, FRAMES)), A, V, f0) for A, V, f0 in shots]
+    pts = [(t, VL.path(A, V, f0, t)) for t, A, V, f0 in paths] + list(floor)
+    for t, P in pts:
+        uv, q = cam.project(P), cam.radius(P)
+        for f, (u, v), r, ok in zip(t.astype(int), uv, q, pane.shows(uv, q)):
+            if ok:
+                rows.append((f, 0, u, v, r * VL.found_size(r), r, 1, 0, 3 * r * r, 2 * r, 2 * r, 1))
+                cv2.circle(masks[f], (int(u / 2), int(v / 2)), int(round(r / 2)), 1, -1)
+    d = np.array(sorted(rows), np.float32).reshape(-1, len(VB.COLUMNS))
+    return VL.Picture(0, cam, d, np.stack([np.packbits(m) for m in masks]), 0, pane, area.mask)
+
+
+def _field_count(shots, tracks, floor=()):
+    c = VL.count([_field_scene(shots, floor)], VL.Sources(tracks, 0), [])
+    return c, VL.tables(c, 0, FRAMES, {})[1].set_index("slot").launches
+
+
+def test_field_camera_projects_and_looks_back():
+    cam = _field_camera()
+    X = np.array([[3.0, 3.0, 0.6], [12.0, 4.0, 2.5], [8.0, 7.5, 1.0]])
+    uv = cam.project(X)
+    assert np.allclose(uv - [0, 160], cam.cam.project(X))
+    assert np.allclose(np.cross(cam.rays(uv), X - cam.C), 0, atol=1e-2)
+    e = np.array([0.0, 0.0, VL.BALL_R])
+    assert np.allclose(np.linalg.norm(cam.project(X + e) - uv, axis=1), cam.radius(X), rtol=0.12)
+    assert (VL.smallest(cam, uv) <= cam.radius(X)).all()
+
+
+def test_the_field_camera_counts_both_alliances():
+    tr = _still((3.0, 2.6))
+    tr[:, 0], tr[:, 1:3] = (13.4, 5.4), (8.0, 1.0)
+    shots = [_shot(f, (3.0, 2.6)) for f in range(30, 150, 6)] + [_shot(f + 3, (13.4, 5.4), hub=VL.HUBS[0]) for f in range(30, 150, 12)]
+    _, n = _field_count(shots, tr)
+    assert abs(n["B1"] - 20) <= 1 and abs(n["R1"] - 10) <= 1 and n.sum() == n["B1"] + n["R1"]
+
+
+def test_balls_bouncing_on_the_floor_are_no_launches():
+    t = np.arange(40, 90)
+    hop = 0.3 * abs(np.sin((t - 40) / 6))
+    floor = [(t, np.c_[3.0 + 0.04 * (t - 40), np.full(len(t), 2.6 + 0.3 * k), 0.08 + hop]) for k in range(4)]
+    _, n = _field_count([], _still((3.0, 2.6)), floor)
+    assert n.sum() == 0
+
+
+def test_two_and_three_balls_in_one_lump_count_by_their_yellow():
+    shots = []
+    for f in range(20, 200, 12):                                   # singles, then every third time a pair side by side
+        shots += [_shot(f, (3.0, 2.6))] + ([_shot(f, (3.0, 2.6), side=0.1)] if f % 36 == 20 else [])
+    pic = _field_scene(shots)
+    c = VL.Counter([pic], VL.Sources(_still((3.0, 2.6)), 0))
+    c.rows = [dict(i=3, al=1, own=True, target="own_hub", pic=pic) for _ in range(12)]
+    c._areas = lambda p: {n: 0.8 * (1.0 if n < 8 else 1.9 if n < 11 else 2.9) for n in range(12)}
+    more = c.pairs()
+    assert set(more) == {8, 9, 10, 11} and more[11] == 2 and more[8] == 1
+
+
+def test_a_layout_without_a_picture_to_count_in_is_left_alone(tmp_path, monkeypatch):
+    import json
+
+    from frc_vision_scout import config
+    from frc_vision_scout import layout as LY
+    from frc_vision_scout import views as VW
+
+    monkeypatch.setattr(config, "out_dir", lambda m: tmp_path)
+    (tmp_path / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": 0, "match_end": 100}}))
+    monkeypatch.setattr(LY, "match_spec", lambda m: LY.COMPOSITES["large_full_top"])
+    monkeypatch.setattr(VW, "load_cameras", lambda m: None)
+    assert VL.run("x") is None                                     # another composite: no views
+    monkeypatch.setattr(LY, "match_spec", lambda m: LY.COMPOSITES["cmp2026"])
+    assert VL.run("x") is None                                     # no field calibration yet
+    assert not (tmp_path / VL.ROBOTS_FILE).exists()
