@@ -40,9 +40,12 @@ def main() -> int:
                 bad.append(f"{m}: no camera fit found"); continue
             st = json.loads((s / "status.json").read_text()); cal = st["stages"].get("calibration") or {}
             d = R / "seeds" / ev / m; shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
+            full = N / "rerun_20261215/out" / m                      # seed_v4 left some side files out; the same fit has them there
+            same = (full / "calibration.json").exists() and (full / "calibration.json").read_bytes() == (s / "calibration.json").read_bytes()
             for f in CAMERA:
-                if (s / f).exists() and NOT_ASKED.get(m) != f:
-                    shutil.copyfile(s / f, d / f)
+                p = next((x / f for x in (s, *([full] if same else [])) if (x / f).exists()), None)
+                if p and NOT_ASKED.get(m) != f:
+                    shutil.copyfile(p, d / f)
             for k, f in (("no_show_checks", "no_show_checks.json"), ("bumper_reads", "bumper_reads.json")):
                 if m in hand[k]:
                     (d / f).write_text(json.dumps(hand[k][m], indent=1))
@@ -56,7 +59,7 @@ def main() -> int:
             b = json.loads((d / "calibration_batch.json").read_text()) if (d / "calibration_batch.json").exists() else {}
             if cal.get("status") not in ("ok", "adopted", "skipped"): bad.append(f"{m}: camera fit stage is {cal.get('status')}")
             if b.get("needs_review") and not b.get("approved"): bad.append(f"{m}: its camera fit is not approved")
-            if info.get("calibration", {}).get("root_needs_review"): info["calibration"]["root_needs_review"] and rows.append([m, "note: root was marked needs_review", ""])
+            if (info.get("calibration") or {}).get("root_needs_review"): bad.append(f"{m}: the fit it uses is marked needs_review")
             t = json.loads((d / "match.json").read_text())["teams"]; absent = [x["team"] for x in (hand["no_show_checks"].get(m) or {"absent": []})["absent"]]
             if any(a not in t["red"] + t["blue"] for a in absent): bad.append(f"{m}: absent team {absent} is not in the match")
             rows.append([m, str(s), " ".join(sorted(p.name for p in d.iterdir()))])
