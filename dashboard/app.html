@@ -196,8 +196,8 @@
   <a href="/training">training data: robot photos</a>
 </footer>
 
-<dialog id="help">
-  <h2>Help</h2>
+<dialog id="help" aria-labelledby="helpTitle">
+  <h2 id="helpTitle" tabindex="-1" autofocus>Help</h2> <!-- takes the focus, so the panel opens at its top and not at the Close button -->
   <p class="note">Find an event (Events) or a team (Teams, or the search box), then tap a match to replay it. The video is
     the match's full-field view on YouTube (on the analysis computer, the local file when YouTube has none). Everything else follows the frame the video shows. On a touch screen: tap a robot on the
     map, its button or the left edge of its timeline lane to select it; tap the timeline to jump there and see
