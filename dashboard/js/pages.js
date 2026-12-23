@@ -91,9 +91,10 @@ function matchRow(r, opts) {
   const href = t ? `/match/${encodeURIComponent(t.id)}` : null;
   const why = t ? "" : whyUntracked(o);
   const res = !isPlayed || !mine ? "" : win === mine ? "W" : win ? "L" : "T";
-  const name = `<div class="mc a-nm"><span class="nm1">${href ? `<a class="mlink" href="${href}">${esc(r.label)}</a>` : `<span class="mname">${esc(r.label)}</span>`}${res ? ` <span class="res ${res}" title="${{ W: "won", L: "lost", T: "tied" }[res]}">${res}</span>` : ""}</span>
-    <span class="mr-sub">${href ? `<a href="${href}" class="mplay" aria-hidden="true" tabindex="-1">▶ replay</a>` : esc(why)}</span></div>`;
-  return `<div class="mrow${t ? "" : " untracked"}${mine ? ` mine-${mine}` : ""}">${name}${cells("red")}${cells("blue")}${score("red")}${score("blue")}</div>`;
+  // the whole cell opens the replay; under the name (beside it on a wide screen) the team's result, or why there is no replay
+  const RES = { W: ["W", "on"], L: ["L", "ost"], T: ["T", "ied"] }[res], sub = RES ? `<span class="sub res ${res}">${RES[0]}<span>${RES[1]}</span></span>` : why ? `<span class="sub why">${esc(why)}</span>` : "";
+  const name = href ? `<a class="mc a-nm" href="${href}" title="Open the replay"><span class="lb">${esc(r.label)}</span>${sub}</a>` : `<div class="mc a-nm"${why ? ` title="${esc(why)}"` : ""}><span class="lb">${esc(r.label)}</span>${sub}</div>`;
+  return `<div class="mrow${t ? "" : " untracked"}">${name}${cells("red")}${cells("blue")}${score("red")}${score("blue")}</div>`;
 }
 
 export function matchTable(rows, opts) {
