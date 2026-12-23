@@ -44,6 +44,7 @@ Weights: data/work/models/robot_pose.pt (override with --weights), except for a 
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import os
 import time
@@ -369,6 +370,15 @@ def _prefetched(it, depth: int = 64):
         raise err[0]
 
 
+def other_camera_frames(match_id: str) -> set[int]:
+    """Frames in which the broadcast showed another camera in the field picture: data/out/<match>/other_camera.json, entered after
+    looking at the video, {"frames": [[first, last], ...]} (analysis frames, both ends included). run() keeps no box of them."""
+    p = out_dir(match_id) / "other_camera.json"
+    if not p.exists():
+        return set()
+    return {i for a, b in json.loads(p.read_text())["frames"] for i in range(int(a), int(b) + 1)}
+
+
 LAST_RUN: dict = {}   # frames read and timing of the last run() in this process (read by batch.task_detect)
 
 
@@ -382,6 +392,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
     t0 = time.time()
     n_total = match_video_info(match_id)["frames"]
     rows = []
+    other = other_camera_frames(match_id)
     n_read = 0
     if method == "yolo":
         if det is None:
@@ -396,7 +407,7 @@ def run(match_id: str, method: str = "yolo", weights: Path | None = None, conf: 
 
         def flush():
             for i, ds in zip(buf_i, det.detect_batch(buf_f)):
-                for d in ds:
+                for d in () if i in other else ds:
                     rows.append(dict(frame=i, **d))
             buf_i.clear()
             buf_f.clear()

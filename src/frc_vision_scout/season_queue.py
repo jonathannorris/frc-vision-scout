@@ -65,8 +65,8 @@ SEED_FILES = ("match.json", "overlay.csv", "overlay_summary.json", "detections.c
 SEED_OPTIONAL = ("calibration_batch.json", "calibration_robot_check.json", "calibration_reuse_check.json",
                  "calibration_overlay.png", "calibration_topdown.png", "landmarks.json", "reference_field.png",
                  "reference_prematch.png", "field_diagram.png", "landmark_picks.json",
-                 # what someone entered after looking at the video: no-shows, bumper numbers read by hand
-                 "no_show_checks.json", "bumper_reads.json")
+                 # what someone entered after looking at the video: no-shows, bumper numbers read by hand, frames of another camera
+                 "no_show_checks.json", "bumper_reads.json", "other_camera.json")
 FINAL_STAGES = ("match_decide", "track", "shots", "fuel", "figures", "export", "trim")
 DONE = ("ok", "adopted", "skipped")
 DEFAULTS = {
