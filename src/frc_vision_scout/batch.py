@@ -955,13 +955,15 @@ def task_identify_end(m: str) -> dict:
     return {"stages": res}
 
 
-def balls_early(workers: int) -> bool:
-    """Find the shot counter's balls while the card reads the match (task_balls)? Only where they are kept (FRC_KEEP_SIGHTINGS), or the fuel stage would
-    not find them, and with a worker to spare. FRC_BALLS_EARLY=0: never."""
-    from . import fuel_views, shots_detect
+def balls_early(m: str, workers: int) -> bool:
+    """Find the shot counter's balls while the card reads the match (task_balls)? Only in a layout the counter counts in, where they are kept
+    (FRC_KEEP_SIGHTINGS), or the fuel stage would not find them, and with a worker to spare. FRC_BALLS_EARLY=0: never."""
+    from . import fuel_views, layout, shots_detect, views
     from . import view_launches as VL
 
-    return (workers > 1 and os.environ.get("FRC_BALLS_EARLY", "").strip().lower() not in ("0", "off", "false", "no") and hasattr(VL, "find_balls")
+    if views.match_views(m) is None and layout.match_spec(m) != layout.COMPOSITES["cmp2026"]:
+        return False
+    return (workers > 1 and os.environ.get("FRC_BALLS_EARLY", "").strip().lower() not in ("0", "off", "false", "no")
             and shots_detect.keep_enabled() and (fuel_views.enabled() or VL.enabled()))
 
 

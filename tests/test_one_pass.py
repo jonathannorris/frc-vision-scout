@@ -158,7 +158,7 @@ def test_one_pass_is_the_queues_switch(monkeypatch):
 
 
 def _runner(monkeypatch, early=True):
-    monkeypatch.setattr(batch, "balls_early", lambda w: early)
+    monkeypatch.setattr(batch, "balls_early", lambda m, w: early)
     r = types.SimpleNamespace(balls={}, cpu_q=[], phase={}, logs=[], a=types.SimpleNamespace(workers=2, trim="light", no_export=False), wanted=lambda s: True)
     r.push = lambda prio, kind, args: r.cpu_q.append((prio, len(r.cpu_q), kind, args))
     r.needs = lambda m, s, planned=(): s in ("shots", "fuel")
@@ -195,17 +195,22 @@ def test_balls_early_never_beside_the_fuel_stage(monkeypatch):
 
 
 def test_balls_early_only_where_they_are_kept(monkeypatch):
-    from frc_vision_scout import view_launches as VL
+    from frc_vision_scout import layout, views
 
-    monkeypatch.setattr(VL, "find_balls", lambda m: None, raising=False)
+    has = [True]
+    monkeypatch.setattr(views, "match_views", lambda m: {} if has[0] else None)
+    monkeypatch.setattr(layout, "match_spec", lambda m: layout.STANDARD)
     monkeypatch.setenv("FRC_FUEL_FROM_VIEWS", "1")
     monkeypatch.delenv("FRC_BALLS_EARLY", raising=False)
     monkeypatch.delenv("FRC_KEEP_SIGHTINGS", raising=False)
-    assert not batch.balls_early(2)
+    assert not batch.balls_early("m", 2)
     monkeypatch.setenv("FRC_KEEP_SIGHTINGS", "1")
-    assert batch.balls_early(2) and not batch.balls_early(1)
+    assert batch.balls_early("m", 2) and not batch.balls_early("m", 1)
+    has[0] = False                                  # one camera, nothing to count in
+    assert not batch.balls_early("m", 2)
+    has[0] = True
     monkeypatch.setenv("FRC_BALLS_EARLY", "0")
-    assert not batch.balls_early(2)
+    assert not batch.balls_early("m", 2)
 
 
 def test_kept_blobs_from_the_pass_equal_the_stages_own(tmp_path, monkeypatch):

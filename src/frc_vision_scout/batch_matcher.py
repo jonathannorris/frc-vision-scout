@@ -375,7 +375,7 @@ class MatcherFirstMixin:
         """The balls of the shot counter, while the card reads this match (batch.task_balls); behind every other task in the queue."""
         from .batch import balls_early
 
-        if m not in self.balls and self.wanted("fuel") and balls_early(getattr(self.a, "workers", 1)):
+        if m not in self.balls and self.wanted("fuel") and balls_early(m, getattr(self.a, "workers", 1)):
             self.balls[m] = ()
             self.push(5, "balls", (m,))
 
