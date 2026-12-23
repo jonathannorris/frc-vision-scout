@@ -142,7 +142,7 @@ function zonesHtml(season, team, evs) {
 // how often it plays defence: a square per match, filled when it did
 function defenceHtml(evs, season) {
   const list = evs.map((e) => ({ name: e.name, g: e.games.filter((g) => g.def_s !== null) })).filter((e) => e.g.length), all = list.flatMap((e) => e.g), n = all.filter(C.defended).length;
-  const d = season.season.defence;
+  const d = (season.season || {}).defence;
   if (!all.length || !d) return "";
   const typical = (d.qm[0] + d.playoff[0]) / (d.qm[1] + d.playoff[1]);
   return `<p class="ec-say">Played defence in <b>${n} of ${all.length}</b> matches. The average robot does in ${C.oneIn(typical)}.</p>
