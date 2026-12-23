@@ -826,7 +826,7 @@ split and in the export is the default, without this switch (next section).
 
 It needs `tracks.csv`, `launches.csv`, `overlay_summary.json` and a fitted view in `view_cameras.json`, so the view pass
 must have run, and the split layout (Ontario). It decodes the video once more. In two processes
-(`FRC_VIEW_LAUNCHES_WORKERS`, default 2; 1 = one process, same numbers) it takes about 1 to 1.25 minutes a match, with the passes 2 to 2.5, on two
+(`FRC_VIEW_LAUNCHES_WORKERS`, default 2; 1 = one process, same numbers) it takes about 45 to 65 seconds a match, longer with the passes, on two
 cores of the batch PC.
 
 1. Balls (`view_balls.py`): moving yellow in both views, touching balls split. A pixel that is always yellow is dropped
@@ -971,7 +971,10 @@ Known limits:
   (`fuel_views.doubtful`); 2 of the 102 alliances.
 - `cmp2026_full`, the same broadcast without side views, is not counted.
 
-It takes 2 to 3 minutes a match in two processes on the busy batch PC (3.5 in one) and at most 1.7 GB of memory for all of them.
+It takes 1 to 1.5 minutes a match in two processes on the batch PC.
+
+`view_launches.find_balls(match)` does the search of the video ahead of time (it needs the score bar's events and the layout, no tracks);
+with `FRC_KEEP_SIGHTINGS=1` the counter later finds its results (10 s on `2026onbar_qm18`). The files are the same either way.
 
 ### Fuel from the alliance views (`FRC_FUEL_FROM_VIEWS`, on by default)
 

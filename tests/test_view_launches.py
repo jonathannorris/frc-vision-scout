@@ -357,3 +357,22 @@ def test_forked_work_goes_on_after_the_parent_used_opencvs_threads():
     cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2HSV), (9, 9), 2)      # wakes the pool a forked child would wait for
     got = parallel.fork_map(lambda k: cv2.cvtColor(im, cv2.COLOR_BGR2HSV)[:, :, k].sum(), [0, 1], 2)
     assert got == [cv2.cvtColor(im, cv2.COLOR_BGR2HSV)[:, :, k].sum() for k in (0, 1)] and cv2.getNumThreads() == n
+
+
+def test_the_balls_can_be_found_ahead_with_the_counters_own_arguments(tmp_path, monkeypatch):
+    from frc_vision_scout import config, layout, shots_detect
+
+    (tmp_path / "overlay_summary.json").write_text('{"events": {"match_start": 30, "match_end": 900}}')
+    monkeypatch.setattr(config, "out_dir", lambda m, *a: tmp_path)
+    monkeypatch.setenv("FRC_VIEW_LAUNCHES_WORKERS", "2")
+    calls = []
+    monkeypatch.setattr(VB, "search", lambda m, first, last, workers=1, area=VB.SPLIT, raw=False, field_too=False: calls.append((first, last, workers, area, raw, field_too)) or (np.zeros((0, 12)), None))
+    for spec, area, raw in ((layout.COMPOSITES["cmp2026"], VB.field_area(), True), ("split", VB.SPLIT, False)):
+        monkeypatch.setattr(layout, "match_spec", lambda m, s=spec: s)
+        monkeypatch.setattr(shots_detect, "keep_enabled", lambda: False)
+        VL.find_balls("2026test_qm1")
+        assert not calls                                               # nothing would be kept
+        monkeypatch.setattr(shots_detect, "keep_enabled", lambda: True)
+        VL.find_balls("2026test_qm1")
+        assert calls == [(30, 900, 2, area, raw, False)]
+        calls.clear()

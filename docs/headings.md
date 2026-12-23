@@ -86,7 +86,7 @@ The older weights still load (the layer widths come from the file). Looks made w
 ## Which side is the front
 
 For most teams the network picks the intake side. For a few it picks another side in part of a match, a quarter turn off, and is sure of
-it. So **no front is `f` unless the team is settled in the fronts file**, `data/work/models/headings/team_fronts.json`
+it. So **no front is `f` unless the fronts file allows it for the team or the event**, `data/work/models/headings/team_fronts.json`
 (`FRC_HEADINGS_FRONTS`), and the moment's certainty is `FRONT_SURE` (0.94) or more. The certainty is that of the course through the
 match times the share of single looks within 20 s that agree with it. Without the file, or for a team not in it, every robot gets `a` or
 `u`. The file names the weights it was made for (`"weights": "headings_r102.pt"`) and is not used with others.
@@ -111,6 +111,28 @@ Tested once on 14 Ontario matches nobody had opened, on pictures drawn by lot (2
   reader could read are right less often (26 of 29). So the test says more about clear moments than about unclear ones.
 - An earlier blind sample on 12 other matches gave 47 of 56 against one reader and 59 of 59 against another; the first reader had
   probably misread two robots.
+
+### Any team, at the eight Houston divisions
+
+The fronts file can also name events (`"events"`) where any team may be `f` at 0.94 or more, except the teams listed as not steady.
+It names the eight divisions of the 2026 championship in Houston, because a second blind test covered them (23 Dec 2026, rules fixed
+before the keys were opened; 44 Ontario and 34 Houston matches nobody had opened; teams not settled before; two readers, both Claude
+agents, no person):
+
+| Both readers sure of the same side | Pictures right | Teams all right | 95 % interval by team | |
+|---|---|---|---|---|
+| Houston, eight divisions | 126 of 126 | 91 of 91 | 96.0 to 100 % | passed |
+| Ontario | 47 of 47 | 38 of 38 | 90.7 to 100 % | not passed: 60 teams were asked for |
+
+- **The counted pictures are the clear ones.** Counting every picture at least one reader could read, Houston is right in 96.2 % of
+  221 pictures and 108 of 117 teams are free of any objection (lower end 85.9 %); Ontario in 87.9 % of 91 pictures. So a wrong `f`
+  does happen, most often when the robot is hard to see. 122 of 434 pictures nobody could read.
+- **Ontario** keeps `f` for the settled teams only.
+- **Not covered, so not switched on:** Einstein, and the California events, whose cameras were not tested.
+- **Not steady** (14 teams): the front was wrong, or a reader was sure it was and nobody contradicted it. Never `f`, at no event.
+- **How much is shown:** `f` in 13 % of robot time in those Houston matches, 2 % in those Ontario matches (few settled teams play in
+  them; 8 % in the first test's matches).
+- Fixed shooters agree: of 11 teams with launches in two or more of these matches none changed its launch side between matches.
 
 To settle more teams: `experiments/orientation/sheets95.py` makes the reading sheets, `reading_brief95.md` tells a reader what to look
 for. The side that leads when a robot drives fast does not help: over 97 robots with a known front it did not tell right fronts from
