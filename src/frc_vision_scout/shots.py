@@ -63,6 +63,7 @@ from . import field_geometry as GEO
 from .config import DEFAULT_MATCH_ID, out_dir, work_dir
 from . import config as cfg
 from .field import load_calibration, zone_of
+from . import native
 from . import shots_fastfit as FAST
 from .shots_detect import Linker, above_window_rows, area_max, detect_blobs
 from .shots_fit import BALL_R, FL_MAX, RayModel, crossing_time, fit_anchored, fit_floor, fit_free, trajectory
@@ -213,8 +214,11 @@ def fit_points(fr: np.ndarray, uv: np.ndarray, rm: RayModel, rob: RobotTable, ra
     """anchored (optional): precomputed fit_anchored results, one per rob.sources (FRC_SHOTS_FAST=batch)."""
     rays = rm.rays(uv) if rays is None else rays
     tau = (fr - fr[0]) / cfg.FPS
-    A, V, rms_free, _ = fit_free(rays, tau, rm.C, rm.f)
-    rms_floor, Xfl = fit_floor(rays, tau, rm.C, rm.f)
+    if native.enabled():
+        rms_free, rms_floor, Xfl = native.free_fits(rays, tau, rm.C, rm.f)
+    else:
+        A, V, rms_free, _ = fit_free(rays, tau, rm.C, rm.f)
+        rms_floor, Xfl = fit_floor(rays, tau, rm.C, rm.f)
     grid = np.arange(fr[0] - FL_MAX, fr[0] + 1)
     if anchored is None and FAST.enabled("fit"):
         anchored = FAST.fit_anchored_multi(rays, fr, rm.C, rm.f, [rob.xy_fn(s) for s in rob.sources], grid,
@@ -231,6 +235,7 @@ def fit_points(fr: np.ndarray, uv: np.ndarray, rm: RayModel, rob: RobotTable, ra
             fits[s] = r
     order = sorted(fits, key=lambda s: (fits[s]["chi2"], s))
     b = fits[order[0]]
+    X = b["X"] if b["X"] is not None else FAST._X_row(b["A"], b["V"], fr, b["fL"])
     zmax = b["A"][2] + max(0.0, b["V"][2]) ** 2 / (2 * 9.81)
     floor_in = bool(((Xfl[:, 0] > -0.2) & (Xfl[:, 0] < GEO.FIELD_LENGTH + 0.2) &
                      (Xfl[:, 1] > -0.2) & (Xfl[:, 1] < GEO.FIELD_WIDTH + 0.2)).all())
@@ -238,7 +243,7 @@ def fit_points(fr: np.ndarray, uv: np.ndarray, rm: RayModel, rob: RobotTable, ra
                 order=order, chi2={s: float(fits[s]["chi2"]) for s in order}, best=order[0],
                 fit={k: b[k] for k in ("chi2", "rms_px", "fL", "A", "V")},
                 fits={s: {k: fits[s][k] for k in ("fL", "A", "V", "rms_px")} for s in order},
-                zmax=float(zmax), zobs=float(b["X"][:, 2].max()))
+                zmax=float(zmax), zobs=float(X[:, 2].max()))
 
 
 def accept(r: dict) -> tuple[bool, str]:
@@ -294,11 +299,15 @@ def extract(match_id: str, f_start: int, f_stop: int, rm: RayModel, rob: RobotTa
                     continue
                 stats["fitted"] += 1
                 pend.append((fr, np.c_[t["u"], t["v"]].astype(float), float(np.median(t["a"]))))
+    seen = []                                     # Blood links the whole range at once, after the last frame
     for f, blobs in detect_blobs(match_id, f_start, f_stop, progress=500 if verbose else 0):
         stats["frames"] += 1
         stats["blobs"] += len(blobs)
-        take(link.step(f, blobs))
-    take(link.flush())
+        if native.enabled():
+            seen.append((f, blobs))
+        else:
+            take(link.step(f, blobs))
+    take(native.link_blobs([f for f, _ in seen], [b for _, b in seen]) if native.enabled() else link.flush())
     if FAST.enabled("batch"):
         t_fit = time.time()
         # one camera call for all points (elementwise per point, so the same rays as per tracklet)

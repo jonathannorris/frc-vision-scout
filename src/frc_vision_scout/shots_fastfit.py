@@ -182,10 +182,10 @@ def _solve_batch(d, frames, C, f, fl, xy, priors, hub=None, th_h=None):
     d (T,n,3) unit rays and frames (T,n) of T tracklets of equal length n; per tracklet R hypothesis rows:
     fl (T,R) launch frame, xy (T,R,2) robot centre, priors (T,R,3) (sig_xy, z0_mu, sig_z0); optional hub (T,R,3)
     point and th_h (T,R) flight time of the hub-pass constraint.
-    Returns th (T,R,6), A (T,R,3), X (T,R,n,3) (None with FRC_NATIVE: see _X_row), res = chi2 (T,R), rms_px (T,R).
+    Returns th (T,R,6), A (T,R,3), X (T,R,n,3) (None with FRC_NATIVE), res = chi2 (T,R), rms_px (T,R).
     """
-    if (lang := native.language()) is not None:
-        th, res, rms = native.solve_batch(lang, d, frames, C, f, cfg.FPS, fl, xy, priors, hub, th_h)
+    if native.enabled():
+        th, res, rms = native.solve_batch(d, frames, C, f, cfg.FPS, fl, xy, priors, hub, th_h)
         A = th[..., :3].copy()
         A[..., :2] += xy
         return th, A, None, res, rms
@@ -385,7 +385,7 @@ def _rows(fl_grid, xy_fns, priors, hubs=None, tau_h=None):
     return segs, np.concatenate(fls), np.concatenate(xys), np.concatenate(prs), cat(hbs), cat(ths)
 
 
-def _pick(segs, fl, th, A, X, res, rms, th_h=None, frames=None):
+def _pick(segs, fl, th, A, X, res, rms, th_h=None):
     out = []
     for a, b in segs:
         if a == b:
@@ -393,7 +393,7 @@ def _pick(segs, fl, th, A, X, res, rms, th_h=None, frames=None):
             continue
         k = a + int(np.argmin(res[a:b]))
         r = dict(chi2=float(res[k]), rms_px=float(rms[k]), fL=int(fl[k]), theta=th[k].copy(), A=A[k].copy(),
-                 V=th[k, 3:].copy(), X=X[k].copy() if X is not None else _X_row(A[k], th[k, 3:], frames, fl[k]))
+                 V=th[k, 3:].copy(), X=None if X is None else X[k].copy())
         if th_h is not None:
             r["tau_h"] = float(th_h[k])
         out.append(r)
@@ -414,7 +414,7 @@ def fit_anchored_multi(d, frames, C, f, xy_fns, fl_grid, priors, hubs=None, tau_
     th, A, X, res, rms = _solve_batch(d[None], np.asarray(frames)[None], np.asarray(C, float), f, fl[None],
                                       xy[None], pr[None], None if hb is None else hb[None],
                                       None if th_h is None else th_h[None])
-    return _pick(segs, fl, th[0], A[0], None if X is None else X[0], res[0], rms[0], th_h, frames)
+    return _pick(segs, fl, th[0], A[0], None if X is None else X[0], res[0], rms[0], th_h)
 
 
 def fit_anchored_fast(d, frames, C, f, robot_xy_at, fl_grid, hub=None, tau_h=None, prior=None):
@@ -479,8 +479,7 @@ def fit_anchored_many(tracklets, rays_list, C, f, xy_fns, priors, fl_max):
                 k = a + int(np.argmin(res[j, a:b]))
                 lst.append(dict(chi2=float(res[j, k]), rms_px=float(rms[j, k]), fL=int(fl[j, k]),
                                 theta=th[j, k].copy(), A=A[j, k].copy(), V=th[j, k, 3:].copy(),
-                                X=X[j, k].copy() if X is not None else _X_row(A[j, k], th[j, k, 3:], fr[j],
-                                                                                fl[j, k])))
+                                X=None if X is None else X[j, k].copy()))
             out[i] = lst
     return out
 

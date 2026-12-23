@@ -1,0 +1,178 @@
+namespace kern
+
+// 5. shots_detect.Linker over a whole range of frames: triplets of blobs that move smoothly, joined to chains.
+// k: SPD_MIN, SPD_MAX, ACC_V, TOL0, TOL_V, SPD_PREF, PENDING_GAP, GAP_R0, GAP_RV
+
+@derive(Copy)
+struct Trip { cost: f64, a: u64, b: u64, c: u64 }
+
+/// A blob of a chain and the one before it.
+@derive(Copy)
+struct Spot { f: i64, blob: u64, prev: u64 }
+
+/// tail: its last point; last2: the blob index of the point before the last one; size: its points.
+@derive(Copy)
+struct Run { tail: u64, last2: u64, size: u64 }
+
+@inline
+fn earlier(p: Trip, q: Trip) -> bool {
+    if p.cost != q.cost { p.cost < q.cost } else if p.a != q.a { p.a < q.a } else if p.b != q.b { p.b < q.b } else { p.c < q.c }
+}
+
+/// Chains in the order the Linker finishes them. frame: one a frame; start: the first blob of each, and one more;
+/// b: u, v a blob. Fills cs (first point of each chain, one more), pf (frame) and pb (blob) a point. Returns the number of
+/// chains, or -1 when the space given does not hold them.
+@export("link_blobs") @overflow(wrap)
+pub fn link_blobs(frame: [i64], start: [i64], b: [f64], k: [f64], mut cs: [i64], mut pf: [i64], mut pb: [i64]) -> i64 {
+    let pts: Vec<Spot> = Vec.new()
+    let runs: Vec<Run> = Vec.new()
+    let active: Vec<u64> = Vec.new()                  // runs, in the order they were made or grown
+    let at: Vec<u64> = Vec.new()                      // blob of frame i-1 -> its active run
+    let next_at: Vec<u64> = Vec.new()
+    let pending: Vec<u64> = Vec.new()
+    let keep: Vec<u64> = Vec.new()
+    let done: Vec<u64> = Vec.new()
+    let trips: Vec<Trip> = Vec.new()
+    let near_a: Vec<u64> = Vec.new()
+    let near_c: Vec<u64> = Vec.new()
+    let ua: Vec<bool> = Vec.new()
+    let uc: Vec<bool> = Vec.new()
+    let gap_max = k[6].to_i64() + 1
+    for i in 0..frame.len() {
+        let f = frame[i]
+        if i >= 2 && frame[i - 1] == f - 1 && frame[i - 2] == f - 2 {
+            let a0 = start[i - 2].to_u64()
+            let b0 = start[i - 1].to_u64()
+            let c0 = start[i].to_u64()
+            let c1 = start[i + 1].to_u64()
+            trips.clear()
+            for j in b0..c0 {
+                let bx = b[2 * j]
+                let by = b[2 * j + 1]
+                near_a.clear()
+                near_c.clear()
+                for a in a0..b0 { if std.f64.hypot(b[2 * a] - bx, b[2 * a + 1] - by) <= k[1] { near_a.push(a) } }
+                if near_a.len() == 0 { continue }
+                for c in c0..c1 { if std.f64.hypot(b[2 * c] - bx, b[2 * c + 1] - by) <= k[1] { near_c.push(c) } }
+                let best = Trip { cost: std.f64.INFINITY, a: 0, b: 0, c: 0 }
+                for p in 0..near_a.len() {
+                    let a = near_a[p]
+                    for q in 0..near_c.len() {
+                        let c = near_c[q]
+                        let res = std.f64.hypot(b[2 * c] - 2.0 * bx + b[2 * a], b[2 * c + 1] - 2.0 * by + b[2 * a + 1] - k[2])
+                        let spd = std.f64.hypot(b[2 * c] - b[2 * a], b[2 * c + 1] - b[2 * a + 1]) / 2.0
+                        let tol = k[3] + k[4] * spd
+                        if spd < k[0] || res > tol { continue }
+                        let cost = res / tol + k[5] * spd
+                        if cost < best.cost { best = Trip { cost, a: a - a0, b: j - b0, c: c - c0 } }
+                    }
+                }
+                if best.cost < std.f64.INFINITY {
+                    let p = trips.len()
+                    trips.push(best)
+                    while p > 0 && earlier(best, trips[p - 1]) {
+                        trips[p] = trips[p - 1]
+                        p -= 1
+                    }
+                    trips[p] = best
+                }
+            }
+            ua.clear()
+            uc.clear()
+            next_at.clear()
+            keep.clear()
+            for q in a0..b0 { ua.push(false) }
+            for q in c0..c1 {
+                uc.push(false)
+                next_at.push(NO)
+            }
+            for q in 0..trips.len() {
+                let h = trips[q]
+                if ua[h.a] || uc[h.c] { continue }
+                ua[h.a] = true
+                uc[h.c] = true
+                let run = if h.b < at.len() { at[h.b] } else { NO }
+                if !(run != NO && runs[run].last2 == h.a) {
+                    run = take_up(mut pts, mut runs, mut pending, b, k, gap_max, f, a0 + h.a, b0 + h.b)
+                }
+                pts.push(Spot { f, blob: c0 + h.c, prev: runs[run].tail })
+                runs[run] = Run { tail: pts.len() - 1, last2: h.b, size: runs[run].size + 1 }
+                next_at[h.c] = run
+                keep.push(run)
+            }
+            for q in 0..active.len() { if pts[runs[active[q]].tail].f < f { pending.push(active[q]) } }       // not grown
+            active.clear()
+            for q in 0..keep.len() { active.push(keep[q]) }
+            at.clear()
+            for q in 0..next_at.len() { at.push(next_at[q]) }
+        } else {
+            for q in 0..active.len() { pending.push(active[q]) }
+            active.clear()
+            at.clear()
+        }
+        keep.clear()
+        for q in 0..pending.len() {
+            if f - pts[runs[pending[q]].tail].f > gap_max { done.push(pending[q]) } else { keep.push(pending[q]) }
+        }
+        pending.clear()
+        for q in 0..keep.len() { pending.push(keep[q]) }
+    }
+    for q in 0..pending.len() { done.push(pending[q]) }
+    for q in 0..active.len() { done.push(active[q]) }
+    let nx: u64 = 0
+    if done.len() + 1 > cs.len() { return -1 }
+    for q in 0..done.len() {
+        let h = runs[done[q]]
+        if nx + h.size > pf.len() { return -1 }
+        cs[q] = nx.to_i64()
+        let p = h.tail
+        for i in 0..h.size {
+            let o = nx + h.size - 1 - i
+            pf[o] = pts[p].f
+            pb[o] = pts[p].blob.to_i64()
+            p = pts[p].prev
+        }
+        nx += h.size
+    }
+    cs[done.len()] = nx.to_i64()
+    done.len().to_i64()
+}
+
+/// The run that blobs p (frame f-2) and q (f-1) start: a pending one that they continue, or a new one.
+@overflow(wrap)
+fn take_up(mut pts: Vec<Spot>, mut runs: Vec<Run>, mut pending: Vec<u64>, b: [f64], k: [f64], gap_max: i64, f: i64, p: u64, q: u64) -> u64 {
+    let ax = b[2 * p]
+    let ay = b[2 * p + 1]
+    let nu = b[2 * q] - ax
+    let nv = b[2 * q + 1] - ay
+    let best = std.f64.INFINITY
+    let pick = NO
+    for i in 0..pending.len() {
+        let e = pts[runs[pending[i]].tail]
+        let gap = (f - 2 - e.f).to_f64()
+        if f - 2 - e.f < 1 || f - 2 - e.f > gap_max { continue }
+        let o = pts[e.prev]
+        let vu = b[2 * e.blob] - b[2 * o.blob]
+        let vv = b[2 * e.blob + 1] - b[2 * o.blob + 1]
+        let spd = std.f64.hypot(vu, vv)
+        let d = std.f64.hypot(ax - (b[2 * e.blob] + vu * gap), ay - (b[2 * e.blob + 1] + vv * gap + 0.5 * k[2] * gap * gap))
+        let dv = std.f64.hypot(nu - vu, nv - (vv + k[2] * gap))
+        if d <= k[7] + k[8] * spd * gap && dv <= 4.0 + 0.3 * spd && d < best {
+            best = d
+            pick = i
+        }
+    }
+    let run = runs.len()
+    if pick != NO {
+        run = pending[pick]
+        for i in pick + 1..pending.len() { pending[i - 1] = pending[i] }
+        let _ = pending.pop() catch { NotFound => 0 }
+    } else {
+        runs.push(Run { tail: NO, last2: 0, size: 0 })
+    }
+    pts.push(Spot { f: f - 2, blob: p, prev: runs[run].tail })
+    pts.push(Spot { f: f - 1, blob: q, prev: pts.len() - 1 })
+    runs[run].tail = pts.len() - 1
+    runs[run].size += 2
+    run
+}

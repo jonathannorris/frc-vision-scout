@@ -99,6 +99,7 @@ import pandas as pd
 
 from .config import out_dir, work_dir
 from . import config as cfg
+from . import native
 from .detect import load_detections
 from .field import FIELD_LENGTH, FIELD_WIDTH, load_calibration, zone_of
 from .overlay import load_summary
@@ -650,6 +651,8 @@ def smooth_slot(frames: np.ndarray, meas: dict[int, tuple[np.ndarray, np.ndarray
     Q_gap = Q * GAP_Q
     Q_stop = Q * STOP_Q
     pseudo = pseudo or {}
+    if native.enabled():
+        return native.smooth_slot(frames, meas, pseudo, stop_k, (Fm, Fs), (Q, Q_gap, Q_stop))
     first = min(meas)
     z0 = meas[first][0]
     x = np.array([z0[0], z0[1], 0.0, 0.0], float)
