@@ -39,7 +39,7 @@ counts evidence anywhere in the segment (the track is unbroken in between, so a 
 too); "forward" counts only evidence at or before the frame. Confirmed for id_ok = class in the bar
 (FRC_IDENTITY_CERTAINTY_BAR, default the confirmed classes).
 
-RULES 2 (experiment 87, 21 Dec 2026; on by default, FRC_IDENTITY_CERTAINTY_RULES=1 = everything above, unchanged).
+RULES 2 (experiment 87, 21 Dec 2026; the default until 22 Dec 2026, FRC_IDENTITY_CERTAINTY_RULES=1 = everything above, unchanged).
 Fitted on simulated matches with exact truth and thinned bumper reads: a name that no bumper on the stretch supports was
 wrong 10-20% of the time (vote fill, carried), and many "unknown" stretches had weaker crops that all named the robot.
 So the reader's weaker crops (margin 4 to 10; never reads for the tracker) now count as votes on each segment: a crop's
@@ -53,6 +53,16 @@ counted as reads here, whatever their margin: each is a vote of weight 1. The tr
   v, e: a vote-fill or carried name with no support on the segment is now unknown (was probable).
 Elimination (d) also takes n and k partners, but never names a robot whose own crops contest its name (z): on real video
 that was a robot of the other alliance. a b c h w g f z keep their meaning and state.
+
+RULES 3 (experiment 100, 22 Dec 2026; the default, FRC_IDENTITY_CERTAINTY_RULES=2 = without it): rules 2, and a read of another team puts only the
+time around it in doubt. One wrong number (a shirt behind the robot, a partner's bumper inside the crop) against 38
+right ones used to make a minute and a half unknown. Now the stretch from the last read of T before it to the first
+read of T after it is g, and the parts on either side are graded on their own evidence. Were the robot really swapped
+there, all that follows has no read of T and stays g.
+Joins that an alliance view kept in sight (track_joint.held) or that are smooth (smooth_joins) are not risky.
+Boxes of the other alliance's colour (other_colour) put the name in doubt (g) while they last, and so does T's number
+read twice or more on another robot (read_elsewhere). Where no camera saw the robot for over a second the place is a
+guess, so the name there is e (long_gaps).
 """
 from __future__ import annotations
 
@@ -81,10 +91,10 @@ DEFAULT_BAR2 = "abcn"
 
 
 def rules() -> int:
-    """FRC_IDENTITY_CERTAINTY_RULES: 2 (default, experiment 87) or 1 (experiment 71's)."""
-    v = os.environ.get("FRC_IDENTITY_CERTAINTY_RULES", "").strip() or "2"
-    if v not in ("1", "2"):
-        raise ValueError(f"FRC_IDENTITY_CERTAINTY_RULES must be 1 or 2, not {v!r}")
+    """FRC_IDENTITY_CERTAINTY_RULES: 3 (default, experiment 100), 2 (experiment 87's) or 1 (experiment 71's)."""
+    v = os.environ.get("FRC_IDENTITY_CERTAINTY_RULES", "").strip() or "3"
+    if v not in ("1", "2", "3"):
+        raise ValueError(f"FRC_IDENTITY_CERTAINTY_RULES must be 1, 2 or 3, not {v!r}")
     return int(v)
 
 
@@ -100,7 +110,7 @@ def enabled() -> bool:
 
 
 def bar() -> str:
-    return os.environ.get("FRC_IDENTITY_CERTAINTY_BAR", "").strip() or (DEFAULT_BAR2 if rules() == 2 else DEFAULT_BAR)
+    return os.environ.get("FRC_IDENTITY_CERTAINTY_BAR", "").strip() or (DEFAULT_BAR2 if rules() >= 2 else DEFAULT_BAR)
 
 
 def variant() -> str:
@@ -111,7 +121,8 @@ def variant() -> str:
 
 
 # ------------------------------------------------------------------ joins
-def write_joins(path: Path, slot_paths: dict, tracks: list, to_video=None) -> None:
+def write_joins(path: Path, slot_paths: dict, tracks: list, to_video=None, held: set | None = None,
+                reads: dict | None = None, smooth: dict | None = None) -> None:
     """identity_joins.json: per slot, [frame, gap_frames] at each join of its chain (sorted by piece start).
     to_video: the tracker worked on match frames (broadcast stalls, stalls.py): the frame written is the video frame,
     the gap stays in match frames (cut frames are not a gap)."""
@@ -120,8 +131,81 @@ def write_joins(path: Path, slot_paths: dict, tracks: list, to_video=None) -> No
     for s, p in slot_paths.items():
         pcs = sorted((tracks[t]["frames"][0], tracks[t]["frames"][-1]) for t in p)
         out[s] = [[int(tv(int(b0))), int(b0 - a1 - 1)] for (_, a1), (b0, _) in zip(pcs, pcs[1:])]
-    path.write_text(json.dumps({"_doc": "experiment 71 identity_certainty: per slot [frame, gap_frames] of every join "
-                                        "of its track pieces", "slots": out}))
+    doc = {"_doc": "experiment 71 identity_certainty: per slot [frame, gap_frames] of every join of its track pieces",
+           "slots": out}
+    if held is not None or smooth is not None:   # experiment 100, used by rules 3: joins that are not risky
+        doc["held"], doc["smooth"] = {}, {s: [int(tv(int(f))) for f in v] for s, v in (smooth or {}).items()}
+        for s, p in slot_paths.items():   # held: an alliance view kept the robot in sight; smooth: smooth_joins
+            q = sorted(p, key=lambda t: (tracks[t]["frames"][0], tracks[t]["frames"][-1]))
+            doc["held"][s] = [int(tv(int(tracks[b]["frames"][0]))) for a, b in zip(q, q[1:]) if (a, b) in (held or ())]
+    if reads is not None:   # experiment 100: alliance-view reads by view piece [frame, team, doubted]
+        doc["view_reads"] = {s: [[int(tv(int(f))), int(t), int(x)] for f, t, x in r] for s, r in reads.items()}
+    path.write_text(json.dumps(doc))
+
+
+SMOOTH_F, SMOOTH_M, SMOOTH_PARTNER_M = 3, 0.4, 0.8
+
+
+def smooth_joins(slot_paths: dict, tracks: list, slot_dets: dict, F: np.ndarray, n_field: int) -> dict:
+    """slot -> frames of joins that are no more than a new number for the same box: at most SMOOTH_F frames apart, the
+    place within SMOOTH_M, every partner seen by the field camera at that moment and at least SMOOTH_PARTNER_M away.
+    On simulated matches with exact truth 26 of 28 wrong joins jumped over 0.6 m (2 ft); of 575 joins like these two
+    were wrong, both beside a jump. F: field position by detection row; field pieces only (tid < n_field)."""
+    out = {}
+    for s, p in slot_paths.items():
+        q = sorted((t for t in p if t < n_field), key=lambda t: (tracks[t]["frames"][0], tracks[t]["frames"][-1]))
+        out[s] = []
+        for a, b in zip(q, q[1:]):
+            f0, f1 = tracks[a]["frames"][-1], tracks[b]["frames"][0]
+            z = F[tracks[b]["dets"][0]]
+            if not -SMOOTH_F <= f1 - f0 <= SMOOTH_F or np.hypot(*(F[tracks[a]["dets"][-1]] - z)) > SMOOTH_M:
+                continue
+            ok = True
+            for o, dets in slot_dets.items():
+                if o != s and o[0] == s[0] and dets:
+                    i = [[dets[g] for g in (f, f - 1, f + 1) if g in dets][:1] for f in (f0, f1)]
+                    ok &= all(i) and all(np.hypot(*(F[k[0]] - z)) >= SMOOTH_PARTNER_M for k in i)
+            if ok:
+                out[s].append(int(f1))
+    return out
+
+
+COLOUR_WIN, COLOUR_RUN, COLOUR_FREE_M, COLOUR_LOST_M, COLOUR_SHARE = 11, 5, 0.8, 2.0, 0.3
+
+
+def other_colour(T: pd.DataFrame, det: pd.DataFrame | None) -> set:
+    """{(slot, frame)} where a robot's boxes have the other alliance's colour for a while and one of that alliance's
+    robots could be the one in the box: not seen elsewhere at that moment and last known within COLOUR_LOST_M of it,
+    or seen right there. The detector often
+    gets the colour of a half-hidden robot wrong (47 of 51 such runs on simulated matches), and then all three robots
+    of the other alliance are usually in sight elsewhere: the name stays. det: detections.csv (frame, box, alliance)."""
+    if det is None or not len(det) or "x0" not in T:
+        return set()
+    D = {(int(f), round(float(a), 1), round(float(b), 1)): c for f, a, b, c in
+         zip(det.frame, det.x0, det.y0, det.alliance)}
+    seen = (T.status == "detected") | (T.pos_state == "v" if "pos_state" in T else False)
+    reach = np.where(seen, COLOUR_FREE_M, COLOUR_LOST_M)
+    at = {k: g[["x_m", "y_m", "reach"]].to_numpy(float) for k, g in
+          T.assign(reach=reach)[T.x_m.notna()].groupby(["alliance", "frame"])}
+    out = set()
+    for s, g in T[(T.status == "detected") & T.x0.notna()].sort_values("frame").groupby("slot"):
+        al = g.alliance.iloc[0]
+        foe = "blue" if al == "red" else "red"
+        fr = g.frame.to_numpy(int)
+        c = np.array([D.get((f, round(float(a), 1), round(float(b), 1)), al) != al
+                      for f, a, b in zip(fr, g.x0, g.y0)], float)
+        w = pd.Series(c).rolling(COLOUR_WIN, center=True, min_periods=1).mean().to_numpy() > 0.5
+        xy = g[["x_m", "y_m"]].to_numpy(float)
+        for run in np.split(np.arange(len(fr)), np.flatnonzero(np.diff(w.astype(int))) + 1):
+            if not w[run[0]] or len(run) < COLOUR_RUN:
+                continue
+            bad = 0
+            for i in run:
+                q = at.get((foe, fr[i]), np.zeros((0, 3)))
+                bad += bool((np.hypot(*(q[:, :2] - xy[i]).T) < q[:, 2]).any())
+            if bad >= COLOUR_SHARE * len(run):
+                out |= {(s, f) for f in range(int(fr[run[0]]) - 5, int(fr[run[-1]]) + 6)}
+    return out
 
 
 def fallback_joins(T: pd.DataFrame) -> dict:
@@ -182,10 +266,52 @@ def segments(T: pd.DataFrame, joins: dict) -> pd.DataFrame:
     return T
 
 
+UNSEEN_F = 30   # frames
+
+
+def long_gaps(T: pd.DataFrame) -> set:
+    """Rules 3: (slot, frame) in stretches of over UNSEEN_F frames in which no camera saw the robot (tracks.csv rows)."""
+    out = set()
+    if "status" not in T:
+        return out
+    seen = (T.status == "detected") | (T.pos_state == "v" if "pos_state" in T else False)
+    for s, g in T.assign(seen=seen).sort_values("frame").groupby("slot"):
+        z, fr = (~g.seen).to_numpy(int), g.frame.to_numpy(int)
+        e = np.flatnonzero(np.diff(np.r_[0, z, 0]))
+        for a, b in zip(e[::2], e[1::2]):
+            if b - a > UNSEEN_F:
+                out |= {(s, int(f)) for f in fr[a:b]}
+    return out
+
+
+def read_elsewhere(T: pd.DataFrame, reads: pd.DataFrame) -> set:
+    """Rules 3: (slot, frame) where team T's number was read twice or more on another robot of the alliance: from the
+    last read of T on its own track before that to the first one after. A lone read elsewhere is usually a misread.
+    reads: attach_reads' rows, without those next to a partner."""
+    out = set()
+    for s, g in T.groupby("slot"):
+        t = g.team.iloc[0]
+        if pd.isna(t):
+            continue
+        r = reads[(reads.ev_team == int(t)) & (reads.slot.str[0] == s[0])]
+        mine = np.unique(r.frame[r.slot == s].to_numpy(int))
+        away = np.setdiff1d(r.frame[r.slot != s].to_numpy(int), mine)
+        gap = np.searchsorted(mine, away)
+        fr = g.frame.to_numpy(int)
+        for k in np.unique(gap):
+            if (gap == k).sum() >= 2:
+                a, b = np.searchsorted(fr, [mine[k - 1] + 1 if k > 0 else fr[0], mine[k] if k < len(mine) else fr[-1] + 1])
+                out |= {(s, int(f)) for f in fr[a:b]}
+    return out
+
+
 def attach_reads(T: pd.DataFrame, reads: list) -> pd.DataFrame:
     rows = []
     by = {f: g for f, g in T[T.u_px.notna()].groupby("frame")}
     for r in reads:
+        if "slot" in r:   # an alliance-view read that already sits on a robot's track (track_joint)
+            rows.append((int(r["frame"]), r["slot"], int(r["team"])))
+            continue
         if r.get("margin", 99) < 10 or "frame" not in r or r.get("u") is None:
             continue
         g = by.get(int(r["frame"]))
@@ -200,7 +326,8 @@ def attach_reads(T: pd.DataFrame, reads: list) -> pd.DataFrame:
         if d[o[0]] > READ_PX or (len(o) > 1 and d[o[1]] < 2 * d[o[0]] + 15):
             continue
         rows.append((int(r["frame"]), g.slot.iloc[o[0]], int(r["team"])))
-    return pd.DataFrame(rows, columns=["frame", "slot", "ev_team"])
+    R = pd.DataFrame(rows, columns=["frame", "slot", "ev_team"])
+    return R.drop_duplicates(ignore_index=True) if any("slot" in r for r in reads) else R
 
 
 def attach_matcher(T: pd.DataFrame, D: pd.DataFrame | None, C: pd.DataFrame | None, tau: float = TAU) -> pd.DataFrame:
@@ -304,18 +431,52 @@ def _cls(rt, rf, mt, mf, ms, t):
     return ""
 
 
+def local_conflicts(T: pd.DataFrame, reads: pd.DataFrame) -> pd.DataFrame:
+    """Rules 3: a segment holding reads of its team T and of another is cut at the last read of T before and the first
+    after each run of the others; seg is numbered anew. T: segments' rows (sorted by slot, frame); reads: attach_reads'
+    rows on them, without those next to a partner."""
+    T = T.copy()
+    seg = T.seg.to_numpy().astype(np.int64) * 1000
+    fr, team = T.frame.to_numpy(), T.team.to_numpy()
+    by = {k: g for k, g in reads.groupby(["slot", "seg"])}
+    for k, idx in T.groupby(["slot", "seg"]).indices.items():
+        r = by.get(k)
+        if r is None or pd.isna(team[idx[0]]):
+            continue
+        mine = np.sort(r.frame[r.ev_team == int(team[idx[0]])].to_numpy(int))
+        other = np.unique(r.frame[r.ev_team != int(team[idx[0]])].to_numpy(int))
+        if not len(mine) or not len(other):
+            continue
+        cuts = set()
+        for f in other:
+            a, b = np.searchsorted(mine, f), np.searchsorted(mine, f, side="right")
+            if a > 0:
+                cuts.add(int(mine[a - 1]) + 1)
+            if b < len(mine):
+                cuts.add(int(mine[b]))
+        seg[idx] += np.searchsorted(sorted(cuts), fr[idx], side="right")
+    T["seg"] = seg
+    return T
+
+
 def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.DataFrame | None = None,
           joins: dict | None = None, fills: dict | None = None, mode: str = "segment",
-          tau: float = TAU, votes: pd.DataFrame | None = None) -> pd.DataFrame:
+          tau: float = TAU, votes: pd.DataFrame | None = None, doubt: set | None = None) -> pd.DataFrame:
     """votes: attach_votes' rows = grade by rules 2 (an empty frame when there are none); None = rules 1.
     Per tracks row: frame, slot, team, seg, cls. reads None / D None leave that kind of evidence out (one method
     graded alone). fills: slot -> "v" or "z" for slots named by the vote fill."""
+    unseen = long_gaps(T[T.x_m.notna()]) if votes is not None and rules() == 3 else set()
     T = T[T.x_m.notna()][["frame", "slot", "team", "alliance", "x_m", "y_m", "u_px", "v_px", "status"]].copy()
     T = segments(T, joins if joins is not None else fallback_joins(T))
     ok = T[~T.near][["slot", "frame", "seg"]]
     r2 = votes is not None
     if r2:
         reads = [r for r in reads or [] if not r.get("doubt")]   # doubted reads are among the votes
+    if r2 and rules() == 3:
+        q = attach_reads(T, reads or []).merge(ok, on=["slot", "frame"])
+        doubt = (doubt or set()) | read_elsewhere(T, q)
+        T = local_conflicts(T, q)
+        ok = T[~T.near][["slot", "frame", "seg"]]
     R = attach_reads(T, reads or []).merge(ok, on=["slot", "frame"])
     M = attach_matcher(T, D, C, tau).merge(ok, on=["slot", "frame"])
     V = votes.merge(ok, on=["slot", "frame"]) if r2 else None
@@ -353,7 +514,7 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
                 cls[i] = _with_votes(c, vt[q], vw[q], t, need) if r2 else c
     T["cls"] = cls
     P = T.pivot_table(index="frame", columns="slot", values="cls", aggfunc="first")
-    sl, first = T.slot.to_numpy(), (T.seg.to_numpy() == 0)
+    sl, first = T.slot.to_numpy(), (T.seg.to_numpy() < (1000 if r2 and rules() == 3 else 1))
     out = cls.copy()
     sure = ("a", "b", "h", "c") + (("n", "k") if r2 else ())
     for i in np.where((cls == "") | (cls == "w"))[0]:
@@ -364,6 +525,10 @@ def grade(T: pd.DataFrame, reads: list | None, D: pd.DataFrame | None, C: pd.Dat
             out[i] = "d"
         elif cls[i] == "":
             out[i] = fills.get(s) or ("e" if first[i] else "f")
+    if doubt:   # rules 3: boxes of the other alliance's colour, the number read on another robot
+        out = np.array(["g" if (s, f) in doubt and c != "-" else c for s, f, c in zip(sl, fr, out)], object)
+    if unseen:   # rules 3: nobody saw it, so its place is a guess and the name on that place cannot be sure
+        out = np.array(["e" if (s, f) in unseen and c not in "fgz-" else c for s, f, c in zip(sl, fr, out)], object)
     T["cls"] = out
     return T[["frame", "slot", "team", "alliance", "seg", "near", "join_risky", "status", "cls"]] \
         .sort_values(["frame", "slot"]).reset_index(drop=True)
@@ -380,6 +545,11 @@ def fills_of(identity_json: dict | None) -> dict:
         tie = any(n >= mine for k, n in votes.items() if k != v.get("team"))
         out[s] = "z" if mine == 0 or tie else "v"
     return out
+
+
+def _detections(od: Path) -> pd.DataFrame | None:
+    p = od / "detections.csv"
+    return pd.read_csv(p, usecols=["frame", "x0", "y0", "alliance"]) if p.exists() else None
 
 
 def load_inputs(match_id: str, od: Path | None = None) -> dict:
@@ -408,13 +578,20 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
     C = pd.read_csv(md / "crops.csv.gz", usecols=["slot", "frame", "gate_pass"]) if (md / "crops.csv.gz").exists() \
         else None
     V = None
-    if rules() == 2:
+    if rules() >= 2:
         sp, wi = od / "auto_read_scores.csv", Path(cfg.WORK_DIR) / match_id / "identity"
         ep, pp = wi / "end_scored.csv.gz", wi / "end_pose.json"
         V = attach_votes(T, pd.read_csv(sp) if sp.exists() else None, pd.read_csv(ep) if ep.exists() else None,
                          json.loads(pp.read_text()) if pp.exists() else None)
     jp = od / "identity_joins.json"
-    joins = json.loads(jp.read_text())["slots"] if jp.exists() else None
+    jd = json.loads(jp.read_text()) if jp.exists() else {}
+    joins, extra = jd.get("slots"), jd.get("view_reads")
+    if joins and rules() == 3:
+        joins = {s: [x for x in js if x[0] not in {*jd.get("held", {}).get(s, ()), *jd.get("smooth", {}).get(s, ())}]
+                 for s, js in joins.items()}
+    if extra:
+        reads += [{"frame": f, "slot": s, "team": t, "margin": 99.0, **({"doubt": 1} if x else {})}
+                  for s, r in extra.items() for f, t, x in r]
     ij = json.loads((od / "identity.json").read_text()) if (od / "identity.json").exists() else None
     if ((ij or {}).get("combined") or {}).get("fallback"):   # the names came from the reader alone
         D = C = None
@@ -427,7 +604,8 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
         D = fm.drop_rows(D) if D is not None else None
         C = fm.drop_rows(C) if C is not None else None
         V = fm.drop_rows(V) if V is not None else None
-    return {"T": T, "reads": reads, "D": D, "C": C, "joins": joins, "fills": fills_of(ij), "fm": fm, "votes": V}
+    return {"T": T, "reads": reads, "D": D, "C": C, "joins": joins, "fills": fills_of(ij), "fm": fm, "votes": V,
+            "doubt": other_colour(T, _detections(od)) if rules() == 3 else None}
 
 
 def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
@@ -436,7 +614,8 @@ def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
     frame, indexed as "status"): class letter or '-'; C / P / U or '-'; '1' confirmed, '0' not, '-' no track or no
     name. And the meta summary per robot."""
     I = load_inputs(match_id, od)
-    G = grade(I["T"], I["reads"], I["D"], I["C"], I["joins"], I["fills"], variant(), votes=I["votes"])
+    G = grade(I["T"], I["reads"], I["D"], I["C"], I["joins"], I["fills"], variant(), votes=I["votes"],
+              doubt=I["doubt"])
     b = set(bar())
     state = STATE2 if I["votes"] is not None else STATE
     tracks, summ = {}, {}
@@ -456,7 +635,7 @@ def export_fields(match_id: str, slots: list, tf0: int, tf1: int, fps: float,
         if not I["fm"].empty:   # shown during a cut: the class of the frame before it (the frozen picture's)
             tracks[s] = {k: I["fm"].hold_string(v, tf0) for k, v in tracks[s].items()}
     meta = {"rule": "identity_certainty.py (experiment 71)" if I["votes"] is None else
-            "identity_certainty.py rules 2 (experiments 71 and 87)", "bar": "".join(sorted(b)), "variant": variant(),
+            f"identity_certainty.py rules {rules()} (experiments 71, 87{' and 100' if rules() == 3 else ''})", "bar": "".join(sorted(b)), "variant": variant(),
             "joins": "identity_joins.json" if I["joins"] is not None else "fallback (first detected frame after a coast)",
             "matcher_decision": I["D"] is not None,
             "classes": {k: DESCRIPTION[k] for k in CLASSES + "-" if k in state},

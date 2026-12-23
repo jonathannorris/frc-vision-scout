@@ -279,6 +279,28 @@ or `legacy`) and the certificate under `pipeline_log.milp_fast`.
 Team numbers enter only through reads: `bumper_reads.json` (manual reads) and, with automatic identity on,
 `auto_reads.json`. Without either, slots have no team (labels show `R1`..`B3`). See [identity.md](identity.md).
 
+### Reads as evidence, overlapping pieces, a softer jump limit (`FRC_TRACK_RELAX`, on by default since 22 Dec 2026)
+
+Three rules of the stitching threw away robots the detector sees plainly (experiment 100,
+`data/work/exp100_all_views_20261222/`). They are replaced in every layout; `FRC_TRACK_RELAX=0` brings the old ones back
+(byte for byte).
+
+1. **A bumper read is strong evidence, not a ban.** A piece with a read of team T could only be used by T's robot. A
+   number on a shirt at the rail, read on the robot in front of it, made that robot's whole piece unusable, because T was
+   seen elsewhere at that moment. Now another robot of the alliance may take the piece at a cost (`track_milp.Relax`).
+   Reads count by weight (`track_joint.weigh_reads`): a clear read 1, a doubted one 0.25, a label that rests on doubted
+   reads alone 0.05 however often the shirt was read. A read that is overruled stays evidence against the name, so the
+   grade falls to unknown there until something else supports the name.
+   One case stays a ban: a team read three or more times on one piece at places over 80 px apart in the picture. That
+   number moves along with the robot, so it is the robot's own; a shirt at the rail stays where it is. Without this,
+   `2026nccab_qm9` swapped two robots with plainly readable numbers for 71 s.
+2. **Pieces of one robot may share up to 12 frames.** While two boxes part, the detector often boxes one robot twice. A
+   chain could not hold two pieces with a common frame, so one was dropped (`2026oncmp2_qm9`: 223 frames lost for one).
+3. **The jump limit is 0.7 m (2.3 ft) wider**, at a steep cost.
+4. **Unclear bumper crops count a little** (`track_joint.weak_cost`). Crops too unclear for a read (margin 3 to 10) are a
+   small cost against the teams they do not name. Of two ways to join pieces that fit the motion about equally well, the
+   one the crops agree with wins. This also works at events without a photo store.
+
 ### Position offset correction (`FRC_POSITION_OFFSET_M`)
 
 The detector's bumper point sits on the side of the robot that faces the camera, not at the robot's centre, so an
@@ -479,6 +501,33 @@ Readers that need to know `pos_state`: anything that treats coasted frames as "n
 seen. The review video (`render.py`: `pos_coasted`, `not_seen_mask`), the site's match page, its 3D view and the overlay
 videos all do; the last three read the exported fields below, and `status` alone where a match does not have them. The
 statistics (distance, zones, season totals) still go by the tracked position, seen or not.
+
+### All views as equal witnesses (`FRC_VIEWS_JOINT`, on with `FRC_VIEWS_TRACKER` since 22 Dec 2026)
+
+`track_joint.py`, experiment 100. Before, a view box that a field detection explained was thrown away, and so was every
+box cut at the bottom, which means every robot close to an alliance camera. Now every view box is a measurement:
+
+1. **Real error.** Against exact truth a view box is good to about 0.1 m (0.3 ft) across the camera's line of sight and
+   0.3 to 0.5 m (1 to 1.6 ft) along it; the tracker assumed 0.4 m across. The bumper point of a box cut at the bottom is
+   almost as good as a whole one's. Where the box's width says the robot is much nearer, the ground point is trusted less.
+2. **Ties.** A view piece (one robot followed in one view) and a field piece are one robot when they stay together over
+   at least three looks and no other piece fits nearly as well. On simulated matches 11 of 1,529 ties were wrong; on eight
+   real ones the bumper reads on both sides named the same team 253 times and another twice.
+3. **Held joins.** Field pieces that follow each other along one view piece were kept in sight by that view. The stitching
+   gets a bonus for joining them, and the grades do not count the join as risky. Not where a partner is about and the view
+   does not show both robots side by side.
+4. **Places.** Tied view boxes give the place where the field camera has none, and sharpen it where the two agree.
+5. **Reads.** The reader's alliance-view crops count for the view piece they were cut from. That works for a robot the
+   field camera cannot see and beside a partner, where the old tie by projection gave up. The identify stage also reads up
+   to 250 such crops a match that it could not tie to a robot.
+6. **Second look at half size** (`FRC_VIEWS_HALF`, on with this setting). The detector learnt robots 60 to 150 px wide; one
+   beside an alliance camera is 200 to 400 px wide there and was found in 17% of the looks, 45% with the second look.
+   Boxes found only there have `half` = 1 in `view_detections.csv`.
+
+View pieces that no field detection explains go to the stitching as described above, with the same strict checks. The
+match is tracked without views, for comparison, only when a robot got faster than a robot can be (18 ft/s).
+`FRC_VIEWS_JOINT=0` is the behaviour of the section above. A match without alliance views is not touched by any of this,
+nor is the Houston and California layout (`track_joint.LAYOUTS`): it was not measured there.
 
 #### Alliance views in the site data (for the match page, the 3D view and the simulated-video tools)
 
@@ -1355,7 +1404,7 @@ that fell back to the reader is graded on bumper reads alone.
 | Setting | Default | Meaning |
 |---|---|---|
 | `FRC_IDENTITY_CERTAINTY` | on | `0`, `off`, `false` or `no` turn it off: no joins file and no added export fields |
-| `FRC_IDENTITY_CERTAINTY_RULES` | `2` | `1` grades as before experiment 87 (21 Dec 2026): weaker bumper crops do not count, and unsupported vote-fill and carried names are probable |
+| `FRC_IDENTITY_CERTAINTY_RULES` | `3` | `2` grades as before experiment 100 (22 Dec 2026; [identity.md](identity.md), "Rules 3"). `1` grades as before experiment 87 (21 Dec 2026): weaker bumper crops do not count, and unsupported vote-fill and carried names are probable |
 | `FRC_IDENTITY_CERTAINTY_BAR` | `abcn` (`abc` with rules 1) | the classes that count as confirmed |
 | `FRC_IDENTITY_CERTAINTY_VARIANT` | `segment` | `forward` is the experiment's other variant |
 

@@ -441,6 +441,36 @@ def end_reads(A: pd.DataFrame, tr: pd.DataFrame, margin: float) -> list[dict]:
     return out
 
 
+MORE_MAX = 250            # untied crops read a match (about 8 s of card time on the home PC)
+MORE_W, MORE_CONF = 70.0, 0.5
+
+
+def more_crops(d: pd.DataFrame, tied: np.ndarray, pose: dict) -> np.ndarray:
+    """With FRC_VIEWS_JOINT: crops that no robot could be tied to but that are worth reading: a confident box at least
+    MORE_W px wide in a view with a camera, not partly under another box. A robot hidden from the field camera, or one
+    beside a partner, is exactly where a name is missing. At most MORE_MAX, evenly over the match."""
+    from .track_joint import TOUCH, enabled
+
+    out = np.zeros(len(d), bool)
+    if not enabled() or not len(d) or any((p or {}).get("rect") for p in pose.values()):
+        return out
+    ok = ~tied & (d.conf.to_numpy() >= MORE_CONF) & ((d.x1 - d.x0).to_numpy() >= MORE_W) & \
+        d["view"].map(lambda v: bool((pose.get(v) or {}).get("ok"))).to_numpy(bool)
+    B = d[["x0", "y0", "x1", "y1"]].to_numpy(float)
+    for idx in d.groupby(["frame", "view"]).indices.values():
+        for i in idx:
+            if ok[i]:
+                o = idx[idx != i]
+                w = np.clip(np.minimum(B[o, 2], B[i, 2]) - np.maximum(B[o, 0], B[i, 0]), 0, None)
+                h = np.clip(np.minimum(B[o, 3], B[i, 3]) - np.maximum(B[o, 1], B[i, 1]), 0, None)
+                ok[i] = not (w * h >= TOUCH * (B[i, 2] - B[i, 0]) * (B[i, 3] - B[i, 1])).any()
+    k = np.flatnonzero(ok)
+    if len(k) > MORE_MAX:
+        k = k[np.linspace(0, len(k) - 1, MORE_MAX).astype(int)]
+    out[k] = True
+    return out
+
+
 SETTLE_MIN = 60   # robots to compare before the field camera may refuse a new fit (every 10th frame is looked at)
 
 
@@ -502,6 +532,10 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
             # track_views.team_check needs their numbers to refuse a view piece that a wrong robot was given
             meta["crops_tied"] = int(tied.sum())
             tied = d["view"].isin([v for v, p in pose.items() if p.get("ok")]).to_numpy()
+        more = more_crops(d, tied, pose)   # split layout only: the side views' crops are all read
+        if more.any():   # experiment 100: also crops no robot could be tied to; track_joint ties them by view piece
+            meta["crops_read_for_view_pieces"] = int(more.sum())
+            tied = tied | more
         tm["tie_before_reading"] = round(time.time() - t1, 1)
         d.assign(tied=tied).to_csv(wd / "end_crops.csv", index=False)
     else:
@@ -515,7 +549,7 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
         return [], meta
     if tied is not None:   # read only the tied crops; items keep the indices of d (end_crops.csv)
         ik = np.where(tied)[0]
-        if len(ik):
+        if len(ik):   # tied: the crops to read
             S, items, timing = I.score_windows(reader, d.iloc[ik], [crops[i] for i in ik], wset, int(s["batch"]))
             items = [(int(ik[j]), w) for j, w in items]
         else:
