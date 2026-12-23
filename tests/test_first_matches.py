@@ -23,7 +23,7 @@ s = json.loads((o / "status.json").read_text())
 if a[a.index("--from") + 1] == "track":
     if m.endswith("qm2"): s["stages"]["shots"] = {"status": "failed", "error": "no luck"}
     else:
-        d.mkdir(parents=True); (d / "meta.json").write_text("{}"); (d / "frames.json").write_text(json.dumps({"tracks": {"R1": {"id_state": "CCCU"}}, "lib": os.environ.get("FRC_MATCHER_EARLIER_EVENTS")}))
+        d.mkdir(parents=True); (d / "meta.json").write_text("{}"); (d / "frames.json").write_text(json.dumps({"tracks": {"R1": {"id_state": "CCCU"}}, "lib": os.environ.get("FRC_MATCHER_EARLIER_EVENTS"), "own": os.environ.get("FRC_OF_EVENT")}))
         (o / "tracks.csv").write_text("new")
 (o / "status.json").write_text(json.dumps(s))
 '''
@@ -45,7 +45,7 @@ def _root(tmp_path):
         (root / "data" / "out" / m / "tracks.csv").write_text("old")
         (root / "staged" / EV / m / "meta.json").write_text("{}")
         (root / "staged" / EV / m / "frames.json").write_text(json.dumps({"tracks": {"R1": {"id_state": "CUUU"}}}))
-    (root / "queue.json").write_text(json.dumps({"python": sys.executable, "env": {"PYTHONPATH": str(tmp_path / "pkg")}, "events": [{"event": EV}, {"event": "2026bbb"}]}))
+    (root / "queue.json").write_text(json.dumps({"python": sys.executable, "env": {"PYTHONPATH": str(tmp_path / "pkg")}, "events": [{"event": EV, "env": {"FRC_OF_EVENT": 7}}, {"event": "2026bbb"}]}))
     (root / "state.json").write_text(json.dumps({"events_done": {EV: {}}}))
     return root
 
@@ -61,6 +61,7 @@ def test_first_matches_are_replaced_and_failures_stay(tmp_path, monkeypatch, cap
     assert set(rows) == {f"{EV}_qm{i}" for i in (1, 2, 3)}      # the first three in playing order, of the finished event only
     f = json.loads((root / "staged" / EV / f"{EV}_qm1" / "frames.json").read_text())
     assert f["tracks"]["R1"]["id_state"] == "CCCU" and f["lib"] == "2026bbb,2026zzz"
+    assert f["own"] == "7"                                      # the event's own settings count, as in the queue
     assert rows[f"{EV}_qm1"]["C_before"] == "25.0" and rows[f"{EV}_qm1"]["C_after"] == "75.0"
     assert (root / "data" / "out" / f"{EV}_qm1" / "tracks.csv").read_text() == "new"
     assert "CUUU" in (root / "first" / "before" / EV / f"{EV}_qm1" / "frames.json").read_text()

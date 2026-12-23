@@ -26,9 +26,10 @@ def grades(frames: Path) -> dict:
     return {c: round(100 * s.count(c) / len(s), 1) if s else None for c in "CPU"}
 
 
-def env_for(q: dict, t: Path, ev: str, base: Path | None, any_event: bool) -> dict:
+def env_for(q: dict, entry: dict, t: Path, ev: str, base: Path | None, any_event: bool) -> dict:
     e = {k: v for k, v in os.environ.items() if not k.startswith("FRC_")}
-    e.update({k: str(v) for k, v in q["env"].items()})
+    e.update({k: str(v) for k, v in {**q["env"], **(entry.get("env") or {})}.items()})      # as the queue does: an event's own settings last
+    e["PYTHONPATH"] = str(q["env"]["PYTHONPATH"])
     e.update(FRC_NAS_DIR=str(t / "no_videos"), FRC_OUT_DIR=str(t / "out"), FRC_WORK_DIR=str(t / "work"), FRC_DASH_DIR=str(t / "dash"), FRC_MATCHER_LIBRARY=str(t / "library"),
              FRC_MATCHER_WHOLE_EVENT="1", FRC_DETECT_LAYOUT_WEIGHTS="require", CUDA_VISIBLE_DEVICES="", HIP_VISIBLE_DEVICES="", TMPDIR=str(t / "tmp"), MPLCONFIGDIR=str(t / "tmp"),
              PYTHONDONTWRITEBYTECODE="1")
@@ -40,8 +41,9 @@ def env_for(q: dict, t: Path, ev: str, base: Path | None, any_event: bool) -> di
     return e
 
 
-def again(root: Path, q: dict, run: str, m: str, base: Path | None = None, any_event: bool = False) -> dict:
+def again(root: Path, q: dict, entry: dict, m: str, base: Path | None = None, any_event: bool = False) -> dict:
     t0, ev, data, t = time.time(), m.split("_")[0], root / "data", root / "first" / "work" / m
+    run = entry.get("run") or entry["event"]
     old = root / "staged" / run / m
     shutil.rmtree(t, ignore_errors=True)
     (t / "tmp").mkdir(parents=True)
@@ -50,7 +52,7 @@ def again(root: Path, q: dict, run: str, m: str, base: Path | None = None, any_e
     (t / "work" / "models").symlink_to((data / "work" / "models").resolve())
     shutil.copytree(data / "work" / "library_match" / ev, t / "library" / ev)
     row = {"match": m, **{f"{k}_before": v for k, v in grades(old / "frames.json").items()}}
-    env = env_for(q, t, ev, base, any_event)
+    env = env_for(q, entry, t, ev, base, any_event)
     for step in (["--from", "match_decide", "--until", "match_decide"], ["--from", "track"]):
         with open(t / "log.txt", "a") as fh:
             r = subprocess.run(["nice", "-n", "10", q["python"], "-m", "frc_vision_scout.batch", "run", "--identity", *step, "--workers", "1", "--threads-per-worker", "2",
@@ -100,7 +102,7 @@ def main() -> None:
         if run not in state.get("events_done", {}) or only and e["event"] not in only:
             continue
         ms = sorted((p.name for p in (root / "staged" / run).glob("2026*") if (p / "frames.json").exists()), key=match_order_key)[:a.first]
-        jobs += [(run, m) for m in ms if m not in done and (root / "data" / "out" / m / "status.json").exists()]
+        jobs += [(e, m) for m in ms if m not in done and (root / "data" / "out" / m / "status.json").exists()]
     with ThreadPoolExecutor(a.at_once) as ex:
         new = list(ex.map(lambda j: again(root, q, *j, a.base and a.base.resolve(), a.any_event), jobs))
     rows = [r for r in rows if r["match"] not in {n["match"] for n in new}] + new
