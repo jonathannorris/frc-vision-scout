@@ -212,7 +212,7 @@ def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True) -> tuple[pd.
     alliance views, with the geometry the network and the tracker need; and the match's window. The looked-at frames
     are those with (frame - phase) % step == 0: the alliance-view pass has detections only on every VIEW_STEP-th frame
     counted from its own start, so the grid has to be a part of that one."""
-    from . import views as V
+    from . import side_views as SV, views as V      # SV.base: "blue2" is the blue view after its camera moved
     from .config import out_dir
     from .overlay import require_events
 
@@ -241,7 +241,7 @@ def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True) -> tuple[pd.
         rng = np.linalg.norm(e, axis=1)
         side = np.c_[-e[:, 1], e[:, 0]] / np.maximum(rng, 1e-6)[:, None]
         p = [C.project(np.c_[xy + s * .5 * side, np.full(len(xy), Z_POINT)]) for s in (1, -1)]
-        T = pd.DataFrame(dict(frame=d.frame.to_numpy(int), cam=CAM_CODE[v], al=(d.alliance == "blue").to_numpy(int),
+        T = pd.DataFrame(dict(frame=d.frame.to_numpy(int), cam=CAM_CODE[SV.base(v)], al=(d.alliance == "blue").to_numpy(int),
                               conf=d.conf.to_numpy(float), x0=d.x0.to_numpy(float), y0=d.y0.to_numpy(float),
                               x1=d.x1.to_numpy(float), y1=d.y1.to_numpy(float), bu=d.bx.to_numpy(float),
                               bv=d.by.to_numpy(float), x=xy[:, 0], y=xy[:, 1],
@@ -263,13 +263,13 @@ class Cutter:
     """Cuts the robots of `boxes` out of the canonical frames, all at PX_PER_M, bumper point at (TILE_CX, TILE_CY)."""
 
     def __init__(self, match_id: str, T: pd.DataFrame):
-        from . import views as V
+        from . import side_views as SV, views as V
 
         lay = V.match_views(match_id)
         self.rect = {0: (0, 0, 1920, 540)}
         self.masks = list(lay["masks"]) if lay else []
         for v, (x0, y0, x1, y1) in (lay["views"] if lay else {}).items():
-            self.rect[CAM_CODE[v]] = (x0, y0 + 2, x1, y1)       # the views' coloured border line
+            self.rect[CAM_CODE[SV.base(v)]] = (x0, y0 + 2, x1, y1)       # the views' coloured border line
         self.t, self.cam = T[["bu", "bv", "ppm"]].to_numpy(float), T.cam.to_numpy()
         self.by = T.groupby("frame").indices
         self.tiles = np.full((len(T), TILE_H, TILE_W, 3), 90, np.uint8)
@@ -307,7 +307,7 @@ def cut(match_id: str, step: int = LOOK_STEP) -> tuple[pd.DataFrame, np.ndarray,
 
     T, info = boxes(match_id, step)
     c = Cutter(match_id, T)
-    for i, im in iter_frames_selected(match_id, set(c.by)):
+    for i, im in iter_frames_selected(match_id, set(c.by), side_views=True):
         c.add(i, im)
     return T, c.tiles, info
 

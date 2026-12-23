@@ -405,7 +405,10 @@ def load_end_reads(match_id: str, m_start: int, m_end: int) -> pd.DataFrame | No
     p = work_dir(match_id, "identity") / "end_scored.csv.gz"
     if not p.exists():
         return None
-    sc = pd.read_csv(p, usecols=lambda c: c in ("frame", "view", "bx", "by", "x0", "x1", "alliance", "pred", "margin"))
+    sc = pd.read_csv(p, usecols=lambda c: c in ("frame", "view", "bx", "by", "x0", "x1", "alliance", "pred", "margin",
+                                                "left_out"))
+    if "left_out" in sc:   # identity_endview.side_checks: the number may not be this robot's
+        sc = sc[~sc.left_out.isin(["partner", "graphic"])].drop(columns="left_out")
     return sc[(sc.frame >= m_start) & (sc.frame <= m_end) & (sc.margin >= TEAM_MARGIN)].reset_index(drop=True)
 
 
@@ -419,7 +422,9 @@ def team_check(sc: pd.DataFrame | None, pieces: dict, dv: pd.DataFrame, slot_tea
     rep = {"no_reads_file": sc is None, "pieces": 0, "with_reads": 0, "contradicted": [], "unchecked_dropped": 0}
     team_al = {int(t): al for al in teams for t in teams[al]}
     if sc is not None:
-        S = {v: g for v, g in sc.groupby("view")}
+        from .side_views import base   # "blue2" (a second camera stretch) is the blue view; stages count their own stretches
+
+        S = {v: g for v, g in sc.groupby(sc["view"].astype(str).map(base))}
     OB = dv[["bx", "by"]].to_numpy(float)
     W = (dv.x1 - dv.x0).to_numpy(float)
     VW = dv.view.to_numpy()
@@ -435,7 +440,7 @@ def team_check(sc: pd.DataFrame | None, pieces: dict, dv: pd.DataFrame, slot_tea
             votes: dict = {}
             fr = np.array([f for f, _ in obs], int)
             js = np.array([j for _, j in obs], int)
-            g = S.get(VW[js[0]])
+            g = S.get(base(str(VW[js[0]])))
             if g is None:
                 continue
             g = g[(g.frame >= fr.min() - TEAM_FRAMES) & (g.frame <= fr.max() + TEAM_FRAMES)]
@@ -716,6 +721,8 @@ def end_view_reads(match_id: str, o: pd.DataFrame, vtracks: list[dict], n_field:
         log["skipped"] = f"{p.name} missing (identify stage's end views not run or not kept)"
         return {}
     sc = pd.read_csv(p)
+    if "left_out" in sc:
+        sc = sc[sc.left_out.isna() | (sc.left_out == "")]
     sc = sc[sc.margin >= margin]
     if fmap is not None and not fmap.empty:   # broadcast stalls: no crops of cut frames; frames as the tracklets' (match)
         sc = fmap.to_match_rows(sc)
