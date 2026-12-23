@@ -18,28 +18,33 @@ player, a field view synced to the video, a 3D replay and season-wide team ranki
 Markdown in [`docs/`](docs/) is the in-repo summary.
 
 <p align="center">
-  <img src="docs/images/replay.gif" width="640" alt="Animation: six seconds of teleop in the 3D replay, broadcast view, with robots driving and fuel flying into the blue hub while the score bar counts up">
-</p>
-<p align="center">
-  <img src="docs/images/site-match-phone.jpg" width="240" alt="The match page on a phone: header, final score, the broadcast video paused mid-match and the 3D field view under it">
-  <img src="docs/images/site-auto-phone.jpg" width="240" alt="The Auto tab on a phone: each robot's autonomous path on the 2D field map, with start points, scoring marks and a key">
-  <img src="docs/images/site-robot-610-phone.jpg" width="240" alt="The Robots tab of a match: six robots compared by fuel, fuel in auto, passes, defence and distance, and team 610 in detail with its estimated fuel shift by shift">
-</p>
-<p align="center">
-  <img src="docs/images/3d-red2-station-teleop.jpg" width="32%" alt="3D replay from the Red 2 driver station during teleop, fuel arcing into the red hub">
-  <img src="docs/images/3d-broadcast-robot-selected.jpg" width="32%" alt="3D replay from the broadcast angle with one blue robot selected and its card showing model, speed and estimated fuel scored">
-  <img src="docs/images/3d-topdown-auto.jpg" width="32%" alt="3D replay seen top-down during autonomous, robots collecting fuel from the neutral zone">
+  <img src="docs/images/clip-and-replay.webp" width="640" alt="Animation, eight seconds of one match. Above: the broadcast, with a box and a team number around each robot. Below: the same moment as the live 3D replay, seen from where the broadcast camera stood, with the robots in the same places and simulated fuel">
 </p>
 
-*Qualification 75, Ontario provincials (Technology division): the 3D replay during teleop; the match page, the Auto tab
-and one robot's card (team 610) on a phone; the 3D view from a driver station, from the broadcast angle with a robot
-selected, and top-down during autonomous. Robot positions, fuel flights and the score bar are measured from the video;
-headings and robot types are inferred; the fuel is simulated. Team numbers here were read by the software and not
-checked by hand.*
+*Above, the broadcast with what the software finds in it. Below, the same eight seconds as the site's live 3D replay, seen from the
+spot of the broadcast camera: the robots drive where the video saw them, the fuel is simulated.*
 
-*All seven pictures are from 12 Dec 2026 and show an older look. Since then the 3D field and robots were redrawn (22 Dec),
-names carry a certainty mark and a robot the cameras have lost is no longer drawn as if it were known (both 19 Dec). This
-match was processed again too, so the numbers on the card differ from the site's.*
+<p align="center">
+  <img src="docs/images/site-home-phone.jpg" width="240" alt="The homepage on a phone: the headline, the broadcast clip with a box around each robot, and the lines the software writes down for robot 610">
+  <img src="docs/images/site-event-phone.jpg" width="240" alt="An event's Scouting tab on a phone: a row per robot with a dot for the fuel it scored in each match and its average">
+  <img src="docs/images/site-teams-phone.jpg" width="240" alt="The Teams page on a phone: a hill with a dot for each of 761 teams, team 610 marked in yellow, and the top teams with their icons">
+</p>
+<p align="center">
+  <img src="docs/images/site-match-phone.jpg" width="240" alt="A match's Playback tab on a phone: final score, the broadcast video, the score at that moment, the 3D field view and the timeline">
+  <img src="docs/images/site-robots-phone.jpg" width="240" alt="A match's Robots tab on a phone: six robots compared by fuel, fuel in auto, passes, defence and distance, and team 610 in detail with its estimated fuel shift by shift">
+  <img src="docs/images/site-team-phone.jpg" width="240" alt="Team 610's page on a phone: its fuel match by match at three events, with the part scored in autonomous in yellow">
+</p>
+<p align="center">
+  <img src="docs/images/3d-red2-station-teleop.jpg" width="32%" alt="The 3D replay from the Red 2 driver station during teleop, fuel flying into the red hub">
+  <img src="docs/images/3d-robot-selected.jpg" width="32%" alt="The 3D replay following one red robot, with the score bar and a card with its speed and estimated fuel">
+  <img src="docs/images/3d-topdown-auto.jpg" width="32%" alt="The 3D replay seen from above during autonomous, with the fuel spread over the middle of the field">
+</p>
+
+*The homepage, an event, the Teams page; one match (Playoff 7 at North Bay) as replay and robot by robot, and a team's season; the 3D
+replay of Qualification 75 at the Ontario provincials from a driver station, following a robot, and from above. Taken on 22 Dec 2026
+from the site with the data of that day; the matches are being processed again, so numbers on the site can differ. Fuel per robot is
+an estimate, and team numbers were read by the software, not checked by hand. In the Playback picture the video comes from a file;
+on the site it is YouTube's player. To take them again: `dashboard/screenshots.mjs`.*
 
 ## Why
 
@@ -72,7 +77,7 @@ Statbotics EPA ratings.
 
 - **Live site:** [frcscout.app](https://frcscout.app) (the older address `frc.jonathannorris.ca` redirects there).
   Events, match tables, team pages, rankings, and a match page that plays the broadcast's YouTube video beside a 3D or
-  2D field view of the tracked robots. Team numbers named by software carry a small grey "A".
+  2D field view of the tracked robots.
 - **[Architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW):** how each stage works, the run-by-run
   history and lessons learned. Its source is [`docs/architecture/index.html`](docs/architecture/index.html).
 - **[3D replay explainer](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w):** what the 3D view measures, infers and

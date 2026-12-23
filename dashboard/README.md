@@ -778,6 +778,7 @@ dashboard/js/home.js                  season.json / season_matches.json loading,
 dashboard/js/pages.js                 event page, match header, top-bar search
 dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall of icons
 dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams page, team page, both searches
+dashboard/screenshots.mjs             takes the pictures of the main README; screenshots_pack.py makes the files
 dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teampage.js              the team page: Scouting, Autos, Matches
