@@ -37,26 +37,6 @@
    }
   },
   {
-   "event": "2026cur",
-   "keep_folders": true,
-   "overlap_group": 10,
-   "hold": "GO_2026cur",
-   "env": {
-    "FRC_DETECT_LAYOUT_WEIGHTS": "require"
-   },
-   "note": "held until its videos are complete: ctl have <event>"
-  },
-  {
-   "event": "2026dal",
-   "keep_folders": true,
-   "overlap_group": 10,
-   "hold": "GO_2026dal",
-   "env": {
-    "FRC_DETECT_LAYOUT_WEIGHTS": "require"
-   },
-   "note": "held until its videos are complete: ctl have <event>"
-  },
-  {
    "event": "2026cmptx",
    "keep_folders": true,
    "overlap_group": 10,
@@ -65,6 +45,28 @@
     "FRC_DETECT_LAYOUT_WEIGHTS": "require"
    },
    "note": "held until its videos are complete: ctl have <event>"
+  },
+  {
+   "event": "2026caclv",
+   "keep_folders": true,
+   "overlap_group": 10,
+   "hold": "GO_photos",
+   "env": {
+    "FRC_DETECT_LAYOUT_WEIGHTS": "require",
+    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_season"
+   },
+   "note": "new event, not on the site; waits for base_run_season (this run's photos of Half Moon Bay, Cabarrus and other earlier events)"
+  },
+  {
+   "event": "2026casac",
+   "keep_folders": true,
+   "overlap_group": 10,
+   "hold": "GO_photos",
+   "env": {
+    "FRC_DETECT_LAYOUT_WEIGHTS": "require",
+    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_season"
+   },
+   "note": "new event, not on the site; waits for base_run_season (this run's photos of Half Moon Bay, Cabarrus and other earlier events)"
   }
  ],
  "queue": {
