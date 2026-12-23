@@ -233,7 +233,9 @@ after frame), and cuts `[s, e)`: frame `s - 1` and frame `e` show consecutive mo
 still moves a little after the clock has stopped (it stutters before it stands still), the cut starts where the
 replayed clock shows the live clock would have ticked on, not where the picture stood still. When the picture
 goes back less than a second before a tick, the higher clock reading shows for only a few frames; that counts as
-a rewind only after a long hold, with a frozen picture and replayed boxes that clearly match (2026oncmp2_qm46). In every stage
+a rewind only after a long hold, with a frozen picture and replayed boxes that clearly match (2026oncmp2_qm46). When it goes back
+less than a second and stays inside the same clock second, the clock never rises at all: the held clock then counts as a stall when the
+replayed boxes match at the clock's own delay and clearly worse a few frames beside it (2026onwin sf1m1, sf3m1, sf4m1, sf12m1, qm46). The same test finds a replay behind a score bar that stood still (2026onham_qm32, qm33). In every stage
 the cut frames are left out of match time: the tracker links, stitches and smooths on match frames (the frames on
 either side of a cut are consecutive), launches in a cut are dropped, fuel runs on match frames, and robot distance,
 speeds, zone seconds, seen shares, identity seconds, shooting seconds, period lengths and hub-active shares count only
@@ -244,6 +246,18 @@ and field holds the frame before the cut inside it (`tracks.csv` keeps six rows 
 `FRC_STALL_CUT=0` turns the rule off (every stage as before). One known gap, left as is: the batch's per-match
 detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
 match window, cut frames included; its tracking statistics leave the cuts out. These are run diagnostics, not records.
+
+**The end of the match.** The window ends at the first 0:00 of teleop, but never more than a second after the clock's last reading has run out: a
+picture that freezes in the last seconds stands there until the recording jumps to a moment after the match, and 0:00 shows only then (29 matches of
+Windsor ran 3 to 6 s too long). The frozen frames before the buzzer are match time without a picture ("unseen": no detections are used). The same
+clock rule keeps auto from ending after teleop has begun (2026onham_qm37). Score bars stored before 23 Dec 2026 need no new reading: a batch run brings
+`overlay.csv` and `overlay_summary.json` to these rules before it tracks a match (`overlay.recheck_end`); finished matches stay as they are.
+
+**Records that stay short or long, rightly.** Where the recording skips the last seconds (0:13, then the field after the match; 52 matches of Windsor, 8 to
+13 s) they are not on the video and the record is that much shorter. The first 63 or so
+Newton matches of Houston 2026 last up to 174 s instead of 166 s, because the field's own clock ran unevenly there: single seconds of it took up to 1.5 s, others 0.7 s.
+The picture is right (experiment 101, five matches): balls fall as fast per frame in a long clock second as in an ordinary one, no stretch is shown twice, the robots move until
+the clock shows 0:00, and in the two matches where the end buzzer could be told apart in the sound, it comes as late. Never stretch or squeeze frame times to fit the clock: it would make speeds wrong.
 
 ### Stitching solve (`FRC_MILP_FAST`)
 
@@ -708,26 +722,30 @@ cores of the batch PC.
 | File | Content |
 |---|---|
 | `view_launches.csv` | one row per flight: launch frame, robot, `target` (`own_hub`, `pass`, `human_player`), evidence, `seen_by`, `maybe_two` |
-| `view_robot_launches.csv` | per robot: `launches` (= `flights` + `maybe_pairs`), `low`, `high`, passes, `view_fitted` |
+| `view_robot_launches.csv` | per robot: `launches` (= `flights` + `maybe_pairs`), `low`, `high`, `passes` (**not a count**, see below), `view_fitted` |
 | `view_launches_report.json` | frames, views used, totals, seconds |
 
-How good it is (experiment 94; five simulated matches held back, 28 robots, 4,146 shots; every method on the same input):
+How good it is (experiment 94, part 3; version 2, frozen before the tests of 22 Dec 2026):
 
-| | Field camera (today) | Experiment 82, combined | This stage |
+| Held-back test | | Version 1 | Version 2 |
 |---|---|---|---|
-| Total against truth | -39% | -0.5% | -8.5% |
-| Found and given to the right robot | 49% | 74% | 81% |
-| Launches counted that were none | 233 | 648 | 213 |
-| Median / mean error per robot | 28 / 62 balls | 21 / 28 | 8.5 / 20 |
-| Robots within 20% (or 5 balls under 25) | 39% | 52% | 86% |
+| Eight real matches, one fast shooter each, 2,725 shots counted by AI models (themselves 2 to 5% low) | total | -10.1% | -3.9% |
+| | robots within 20% / 10% | 4 / 3 of 8 | 8 / 6 of 8 |
+| Four simulated matches in the realistic look, 2,682 shots, exact truth | total | -10.3% | -5.4% |
+| | found and given to the right robot | 83% | 89% |
+| | launches counted that were none | 128 | 121 |
+| | mean / median error per robot | 16.8 / 4.5 balls | 10.8 / 5.5 |
+| | robots within 20% (or 5 balls under 25) | 75% | 96% |
 
-On real provincials video there is only an AI's reading to compare with: 82% of its balls above 5 per second in one set of
-windows and 78% in another, and 18% and 20% short on two whole matches of fast shooters. **So it is not good enough to
-show scouts** (the proposed bar is 90% of robots within 20%, and real fast shooters within 15%). The range held the truth
-for 23 of 28 held-back simulated robots and missed the best reading on both real whole matches. Known limits: two or three
-balls fired at once and seen from behind look like one; partners shooting side by side can swap balls; passes are counted
-only with strong evidence (44% of them on the held-back matches, 94% of those counted being right); human throws are
-unreliable. The constants were chosen on five simulated matches.
+The simulated ones are new pictures of matches whose movement and launches the method was developed on. The older
+field-camera launch finder finds and names 49% of simulated launches.
+
+**Passes are not counted.** The `passes` column only holds flights the alliance views showed clearly. On the real test the
+AI models saw 219 passes of one robot and this stage 32, for the five others 402 and 28. Do not publish it as a count.
+
+Other known limits: balls fired side by side stay one lump, seen from the far corner above all; there, balls that cross a
+bright arena screen wash out; where the tracker has a robot in the wrong place its shots go missing or to a partner; human
+throws are unreliable. The range held the truth for 91% of the simulated development robots.
 
 ### Fuel from the alliance views (`FRC_FUEL_FROM_VIEWS`, off by default)
 
@@ -1082,7 +1100,7 @@ were merged and timed on the batch PC in experiment 37 (14 Dec 2026).
 
 Two more are for rented machines ([vast-rematch.md](vast-rematch.md)), off by default, results unchanged: `FRC_GPU_SHARED=1` (several batches on one card: every GPU step, the
 alliance-view pass included, gives unused memory back and waits when the card is full) and `FRC_KEEP_SIGHTINGS=1` (the shots stage keeps the field camera's ball sightings in
-`data/work/<match>/shots/ball_sightings.npz`; tracker, shots and fuel can then run again when the video is gone).
+`data/work/<match>/shots/ball_sightings.npz`, the shot counter those of the alliance views in `view_ball_sightings.npz`; tracker, shots and fuel can then run again when the video is gone).
 
 The switches only act in the batch runner; `python -m frc_vision_scout.identity`, `run <match>` and direct calls are
 unchanged. The batch log's first line names them. A match stopped between the three identify tasks re-runs identify

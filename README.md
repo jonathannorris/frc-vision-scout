@@ -181,8 +181,9 @@ Honest limits:
   An optional setting, off by default, splits fuel by the shots counted in the alliance views: on simulated matches kept aside it
   is off by 5.5 balls per robot instead of 13.5.
 - **Heading** is not measured on the site: the 3D replay turns robots the way they drive and shoot. An
-  optional step, off by default, reads the angle of the chassis from single pictures (two cameras agree within 15 degrees 89%
-  of the time on 16 real matches). Which side is the front is settled for few teams ([docs/headings.md](docs/headings.md)).
+  optional step, off by default, reads the angle of the chassis from single pictures (two cameras agree within 15 degrees 94%
+  of the time on 12 real matches kept out of its training). Which side is the front is not settled for any team yet
+  ([docs/headings.md](docs/headings.md)).
 - **Coverage**: some official matches are missing. The largest group in Ontario is Durham's, where many videos give almost no
   bumper reads or have no score bar; Houston's are held mostly for camera fits that could not be trusted. Passes and dead
   time cover 727 Ontario matches only.
