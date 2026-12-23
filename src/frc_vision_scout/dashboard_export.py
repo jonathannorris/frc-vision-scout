@@ -1024,6 +1024,15 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     rep = src.get("fuel_report.json") or {}
     if rep.get("robot_launches"):   # FRC_FUEL_FROM_VIEWS (fuel_views.py): launches per robot and period, with ranges
         tables["robot_launches"] = rep["robot_launches"]
+    certainty = None
+    if tables.get("robot_launches"):   # which of these shots were fired under an unknown name (fuel_views.with_unsure)
+        from . import identity_certainty as IC
+        from .fuel_views import with_unsure
+
+        if IC.enabled():
+            certainty = IC.export_fields(match_id, SLOTS, tf0, tf1, fps, OUT_DIR / match_id)
+        tables = with_unsure(tables, match_id, fm, rep.get("launch_frames"),
+                             certainty and {s: certainty[0][s].get("id_state") for s in SLOTS}, tf0)
     ids = src.get("identities.json") or {}
     for s in SLOTS:
         if s in ids:
@@ -1131,7 +1140,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     if certainty_enabled():   # experiment 71, on by default: ADDED per-frame identity certainty (identity_certainty.py)
         from .identity_certainty import export_fields
 
-        add, cmeta = export_fields(match_id, SLOTS, tf0, tf1, fps, OUT_DIR / match_id)
+        add, cmeta = certainty or export_fields(match_id, SLOTS, tf0, tf1, fps, OUT_DIR / match_id)
         for s in SLOTS:
             frames["tracks"][s].update(add[s])
         meta["identity_certainty"] = cmeta
