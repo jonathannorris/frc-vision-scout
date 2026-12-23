@@ -1048,7 +1048,9 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .ec-agree .gr { stroke: var(--grid); fill: none; } .ec-agree .eq { stroke: var(--text-3); stroke-dasharray: 4 4; } .ec-agree circle { fill: var(--scout); stroke: var(--bg); }
 
 .ec-rate .r { grid-template-columns: 2.6rem 14rem 3.6rem 6.4rem minmax(0, 1fr) 2.4rem 4.4rem; min-height: 30px; border-top: 1px solid var(--grid); }
-.ec-rate .ax { border: 0; }
+.ec-rate .ax { border: 0; align-items: end; padding-bottom: 4px; line-height: 1.25; } .ec-rate .ebh { grid-column: span 2; } .ec-rate .ax .pos { white-space: normal; }
+.ec-bars { display: flex; gap: 18px; margin: 4px 0 6px; font-size: 13px; color: var(--text-2); } .ec-bars span { display: inline-flex; align-items: center; gap: 7px; }
+.ec-bars span::before { content: ""; width: 11px; height: 11px; background: var(--rate); } .ec-bars .au::before { background: #d9cffb; }
 .ec-rate .rk { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; } .ec-rate .ax .rk { font-weight: 400; }
 .ec-rate .rec, .ec-rate .rp, .ec-rate .pos { font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
 .ec-rate .rp { text-align: right; }
