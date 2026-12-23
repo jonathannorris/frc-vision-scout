@@ -773,8 +773,13 @@ The simulated bar counts a ball about a second after its launch, the real one af
 real video the results are the same (mean error 14.7 against 6.0 on the held-back matches, true value inside for 87%). The
 held-back matches are new pictures of movement and launches the counter had seen in older pictures. Known limits: the true
 values outside the range are mostly small scorers (under 25 balls), who come out a few balls too high; a robot whose track is
-wrong gets the wrong robot's launches; a launch count can lie below the fuel estimate for a small scorer (their ranges
-overlap).
+wrong gets the wrong robot's launches; a launch count can lie below the fuel estimate, mostly for small scorers (their
+ranges overlap).
+
+On 32 real matches (26 provincials, 6 Niagara; no true counts) every alliance adds up to the bar, team averages rank as before
+(agreement 0.93 over 68 teams), and grade D falls from 91 to 5 of 180 robots. Large moves go to the partner with more counted
+shots. In 7 of 60 alliances the counted shots are fewer than the balls scored, so shots are still missed there; with the field
+camera it was 59 of 60. In one match the counter saw 9 shots of a robot where the field camera saw 38 (`2026onwel_qm17`, 9263).
 
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
