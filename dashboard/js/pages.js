@@ -61,6 +61,14 @@ function whyUntracked(o) {
   return "not tracked";
 }
 
+// the bonus ranking points an alliance earned in a qualification match: its ranking points less the 3 for a win or 1 for a tie
+// (the event file has the total only, not which bonuses they were); null in the playoffs
+export function bonusRp(o, a) {
+  const rp = o && o[a].rp;
+  return rp === null || rp === undefined ? null : Math.max(0, rp - (o.winner === a ? 3 : o.winner ? 0 : 1));
+}
+const rpDots = (n, rp) => (n === null ? "" : `<span class="rps" role="img" aria-label="${n} bonus, ${rp} ranking points" title="${n} bonus ranking point${n === 1 ? "" : "s"}, ${rp} in total">${[0, 1, 2].map((i) => `<i${i < n ? ` class="on"` : ""}></i>`).join("")}</span>`);
+
 // ------------------------------------------------------------------ one match row (event page and team page)
 // opts: {ek, figs (season_matches.json or null), team (the team page's team: highlighted, its own numbers shown),
 //        slot (the team's slot in this match, from index.json)}
@@ -81,7 +89,7 @@ function matchRow(r, opts) {
       : `<span class="team-unknown" title="no team number for this robot">${esc(x.slot || "?")}</span>`;
     return `<div class="mc a-${a[0]}${i + 1} ${a}${win === a ? " w" : ""}${me ? " me" : ""}${dnp ? " dnp" : ""}${maybe ? " maybe" : ""}"${maybe ? ` title="${esc(x.team)} may not have played this match: its numbers are left out until the video is checked"` : ""}>${html}</div>`;
   }).join("");
-  const score = (a) => `<div class="mc a-${a[0]}s sc ${a}${win === a ? " w" : ""}">${isPlayed ? o[a].score : `<span class="dim">–</span>`}</div>`;
+  const score = (a) => `<div class="mc a-${a[0]}s sc ${a}${win === a ? " w" : ""}">${isPlayed ? `${rpDots(bonusRp(o, a), o[a].rp)}${o[a].score}` : `<span class="dim">–</span>`}</div>`;
   const fm = t && figs && figs.matches ? figs.matches[t.id] : null;
   const href = t ? `/match/${encodeURIComponent(t.id)}` : null;
   const why = t ? "" : whyUntracked(o);
@@ -166,17 +174,17 @@ export class EventView {
 
   matches(body, ek, rows, figs) {
     if (!rows.length) { body.innerHTML = `<p class="dim">No matches for this event.</p>`; return; }
-    const ev = TBA.events[ek], opts = { ek, figs }, sky = C.skyline(rows), runs = C.playoffRuns(rows, { seeds: !ek.endsWith("cmptx") });
+    const ev = TBA.events[ek], opts = { ek, figs }, sky = C.skyline(rows), B = C.bracket(rows, { seeds: !ek.endsWith("cmptx") });
     const q = rows.filter((r) => !r.playoff), p = rows.filter((r) => r.playoff);
     // two columns side by side on a wide screen, each reading downwards
     const table = (list) => { const h = Math.ceil(list.length / 2); return `<div class="ec-two">${[list.slice(0, h), list.slice(h)].filter((l) => l.length).map((l) => matchTable(l, opts)).join("")}</div>`; };
     body.innerHTML = `${!ev || !ev.matches ? `<p class="note">No official match list for this event here (${esc((TBA.index.events[ek] || {}).status || "no TBA file")}); only the tracked matches are listed.</p>` : ""}
       ${sky.length >= C.SKY_MIN ? `<h2>Every score</h2>${C.skylineHtml(sky)}` : ""}
-      ${runs.length > 1 ? `<h2>How the playoffs went</h2>${C.playoffHtml(runs)}` : ""}
-      ${q.length ? `<h2>Qualification matches</h2>${table(q)}` : ""}
-      ${p.length ? `<h2>Playoff matches</h2>${table(p)}` : ""}
+      ${p.length ? `<h2>Playoffs</h2>${C.championHtml(B)}${C.bracketHtml(B) || table(p)}` : ""}
+      ${q.length ? `<h2>Qualification matches</h2>${q.some((r) => bonusRp(r.o, "red") !== null) ? `<p class="ec-dots"><span class="rps"><i class="on"></i></span> A yellow dot is a bonus ranking point. A win is worth 3 more.</p>` : ""}${table(q)}` : ""}
       <p class="note small">Results from <a class="tba" href="${esc(eventUrl(ek))}" target="_blank" rel="noopener">The Blue Alliance</a>. Greyed matches have no replay here.</p>`;
     C.bindSkyline(body, sky);
+    C.bindBracket(body);
   }
 
   scouting(body, ek, rows, figs, season) {

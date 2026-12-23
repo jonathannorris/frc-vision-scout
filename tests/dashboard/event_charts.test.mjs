@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as C from "../../dashboard/js/eventcharts.js";
 import { TBA } from "../../dashboard/js/tba.js";
+import { bonusRp } from "../../dashboard/js/pages.js";
 
 const row = (id, red, blue, rs, bs, tracked = true) => {
   const [, comp_level, set, n] = /^(qm|sf|f)(\d+)(?:m(\d+))?$/.exec(id), qm = comp_level === "qm";
@@ -16,20 +17,31 @@ test("skyline: played matches only, untracked ones without a link", () => {
   assert.deepEqual(s.map((m) => [m.label, m.winner, m.href]), [["Qual 1", "blue", "/match/2026x_qm1"], ["Qual 2", "", null]]);
 });
 
-test("playoffs: a full double elimination bracket, with seeds and places", () => {
+test("playoffs: a full double elimination bracket, with seeds and the winner", () => {
   const g = (id, r, b, redWins) => row(id, A[r], A[b], redWins ? 200 : 100, redWins ? 100 : 200);
   const rows = [g("sf1m1", 1, 8, true), g("sf2m1", 4, 5, false), g("sf3m1", 2, 7, true), g("sf4m1", 3, 6, true), g("sf5m1", 8, 4, false), g("sf6m1", 7, 6, true), g("sf7m1", 1, 5, true), g("sf8m1", 2, 3, true),
     g("sf9m1", 5, 7, true), g("sf10m1", 3, 4, true), g("sf11m1", 1, 2, true), g("sf12m1", 3, 5, true), g("sf13m1", 2, 3, true), g("f1m1", 1, 2, false), g("f1m2", 1, 2, true), g("f1m3", 1, 2, false)];
   rows[13].o.blue.teams = [201, 202, 999]; // a backup robot
-  const runs = C.playoffRuns(rows);
-  assert.deepEqual(runs.map((a) => [a.seed, a.place]), [[2, "Winner"], [1, "Finalist"], [3, "Third"], [5, "Fourth"], [4, "Out in round 3"], [7, "Out in round 3"], [6, "Out in round 2"], [8, "Out in round 2"]]);
-  assert.deepEqual(runs[0].teams, [201, 202, 203, 999]);
-  assert.deepEqual(runs[0].games.map((x) => x.short + (x.won ? "+" : "-")), ["P3+", "P8+", "P11-", "P13+", "F1+", "F2-", "F3+"]);
-  assert.equal(C.playoffRuns(rows, { seeds: false })[0].seed, null);
+  const B = C.bracket(rows), at = (n) => B.games.find((x) => x.n === n).sides.map((x) => `${x.seed}${x.won ? "+" : "-"}`);
+  assert.equal(B.complete, true);
+  assert.deepEqual([at(1), at(5), at(10), at(13)], [["1+", "8-"], ["8-", "4+"], ["3+", "4-"], ["2+", "3-"]]);
+  assert.deepEqual(B.final.sides.map((x) => [x.seed, x.wins, x.won]), [[1, 1, false], [2, 2, true]]);
+  assert.match(C.championHtml(B), /won the event as alliance 2, beating alliance 1 by 2 matches to 1/);
+  assert.equal(C.bracketHtml(B).split('class="gm').length - 1, 14);
+  assert.equal(C.bracket(rows, { seeds: false }).games[0].sides[0].seed, null);
+  // every match is where its alliances come from
+  for (const g of B.games) for (const f of g.from) { const s = B.games.find((x) => x.n === +f.slice(1)).sides.find((x) => x.won === (f[0] === "W")); assert.ok(g.sides.some((x) => x.id === s.id), `${g.n} ${f}`); }
 });
 
-test("playoffs: a final that is not over has no winner", () => {
-  assert.deepEqual(C.playoffRuns([row("f1m1", A[1], A[2], 200, 100)]).map((a) => a.place), ["In the final", "In the final"]);
+test("playoffs: finals only have no bracket, and a final that is not over has no winner", () => {
+  const one = C.bracket([row("f1m1", A[1], A[2], 200, 100)]), two = C.bracket([row("f1m1", A[1], A[2], 200, 100), row("f1m2", A[2], A[1], 100, 200)]);
+  assert.deepEqual([one.complete, C.championHtml(one), C.bracketHtml(two)], [false, "", ""]);
+  assert.match(C.championHtml(two), /101<\/a>, .*102<\/a> and .*103<\/a><\/b> won the event, beating .* by 2 matches to 0/);
+});
+
+test("bonus ranking points: the total less the win or tie", () => {
+  const o = (winner, red, blue) => ({ winner, red: { rp: red }, blue: { rp: blue } });
+  assert.deepEqual([bonusRp(o("red", 5, 1), "red"), bonusRp(o("red", 5, 1), "blue"), bonusRp(o("", 1, 2), "blue"), bonusRp(o("red", null, null), "red")], [2, 1, 1, null]);
 });
 
 const figs = (values) => ({ matches: { "2026x_qm2": { dnp: ["B1"] } }, get: (id, slot) => (slot === "R1" ? values[id] : { fuel: 7, auto: 1, pass_own: null, dist_m: 30, dead_s: null }) });

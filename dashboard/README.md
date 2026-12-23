@@ -82,8 +82,11 @@ are its Compare matches tab). A frame link: `/match/qm31/play/2034`, `/match/qm3
   in a grid, from 1000 px on two columns of them; phones: red over blue, with the match name and replay link on the left;
   no sideways scrolling. (Until 22 Dec 2026 the rows also had "Fuel, video", the score bar's fuel: removed as unneeded.)
   Above the list: *Every score*, a bar for every match, red up and blue down, the winner bright (touch or point to read a
-  match), and *How the playoffs went*, one line per alliance with its matches in order. The alliance number comes from the
-  double elimination bracket's first round (`ROUND1` in `js/eventcharts.js`), because the TBA file here has no alliance list.
+  match), and *Playoffs*, the double elimination bracket (`BRACKET` in `js/eventcharts.js`: which match feeds which; it scrolls
+  sideways on a phone). The alliance numbers come from round 1's fixed pairings, because the TBA file here has no alliance
+  list. An event with finals only lists its matches instead.
+  Yellow dots at a qualification score (also on team pages) are bonus ranking points: the total less 3 for a win or 1 for a
+  tie. The event file does not say which bonuses they were; the match page does.
 - **Event: one source of numbers per tab** (22 Dec 2026, owner's request to tell scouting data from rankings and ratings):
   Matches = official results; Scouting = this project's video tracking (yellow); Rankings = official ranks and ratings
   worked out from official scores (violet). The pictures are in `js/eventcharts.js`, tested in

@@ -1,5 +1,5 @@
 // The pictures on an event's page (pages.js EventView), in three groups that never share a chart, except the last one:
-//   official results (The Blue Alliance): skyline, playoffRuns
+//   official results (The Blue Alliance): skyline, bracket
 //   scouting (this project's video tracking): strips, zones, trends
 //   ratings (Statbotics' EPA, or The Blue Alliance's OPR when Statbotics has none): ratings
 //   both, to check one against the other: agreement
@@ -54,39 +54,65 @@ export function bindSkyline(root, list) {
   show(best, true);
 }
 
-// ------------------------------------------------------------------ official: each playoff alliance's way through
-// who meets whom in round 1 of the eight-alliance double elimination bracket: match -> [red alliance, blue alliance]
-const ROUND1 = { 1: [1, 8], 2: [4, 5], 3: [2, 7], 4: [3, 6] };
-const OUT = { 13: "Third", 12: "Fourth", 10: "Out in round 3", 9: "Out in round 3", 6: "Out in round 2", 5: "Out in round 2" };
-export function playoffRuns(rows, { seeds = true } = {}) {
-  const po = rows.filter((r) => r.playoff && isPlayed(r.o)), all = [];
-  const find = (teams) => all.find((a) => teams.filter((t) => a.teams.includes(t)).length >= 2); // a backup robot may stand in for one
-  const wins = new Map();
-  po.forEach((r, i) => {
-    for (const [side, c] of ["red", "blue"].entries()) {
-      const o = r.o[c], first = r.o.comp_level === "sf" && ROUND1[r.o.set];
-      let a = find(o.teams);
-      if (!a) all.push(a = { teams: [...o.teams], seed: seeds && first ? first[side] : null, games: [], last: 0 });
-      for (const t of o.teams) if (!a.teams.includes(t)) a.teams.push(t);
-      const won = r.o.winner === c;
-      a.games.push({ label: r.label, short: r.label.replace(/^Playoff /, "P").replace(/^Final /, "F"), own: o.score, opp: r.o[c === "red" ? "blue" : "red"].score, won, color: c, href: matchHref(r) });
-      a.last = i;
-      if (r.o.comp_level === "f") { a.final = true; if (won) wins.set(a, (wins.get(a) || 0) + 1); }
-      else if (!won) a.outAt = r.o.set;
-    }
-  });
-  const decided = [...wins.values()].some((n) => n >= 2);
-  for (const a of all) a.place = a.final ? (decided ? (wins.get(a) >= 2 ? "Winner" : "Finalist") : "In the final") : OUT[a.outAt] || "";
-  const rank = (a) => (a.place === "Winner" ? 1e6 : a.final ? 1e5 : 0) + a.last;
-  return all.sort((a, b) => rank(b) - rank(a) || (a.seed || 9) - (b.seed || 9));
+// ------------------------------------------------------------------ official: the playoff bracket
+// The eight-alliance double elimination bracket every 2026 event played: for each playoff match its column (the round), its
+// height in the column (in matches), and the two matches its alliances come from (W = the winner, L = the loser). A loss in the
+// upper half leads to the lower half, a loss there ends the event. All 22 events with playoffs here follow it (22 Dec 2026).
+const BRACKET = {
+  1: [0, 0], 2: [0, 1], 3: [0, 2], 4: [0, 3], 7: [1, 0.5, "W1", "W2"], 8: [1, 2.5, "W3", "W4"], 11: [3, 1.5, "W7", "W8"],
+  5: [1, 4, "L1", "L2"], 6: [1, 5, "L3", "L4"], 10: [2, 4, "W5", "L8"], 9: [2, 5, "W6", "L7"], 12: [3, 4.5, "W10", "W9"], 13: [4, 4.5, "W12", "L11"],
+};
+const ROUND1 = { 1: [1, 8], 2: [4, 5], 3: [2, 7], 4: [3, 6] }; // the alliances of round 1: match -> [red, blue]
+const same = (a, b) => a.filter((t) => b.includes(t)).length >= 2; // one alliance, a backup robot standing in or not
+export function bracket(rows, { seeds = true } = {}) {
+  const po = rows.filter((r) => r.playoff && isPlayed(r.o)), sf = new Map(), alliances = [];
+  for (const r of po) if (r.o.comp_level === "sf") sf.set(r.o.set, r); // a match played again: the last one counts
+  const finals = po.filter((r) => r.o.comp_level === "f");
+  const find = (teams) => alliances.find((a) => same(a.teams, teams)) || null;
+  for (const n of [1, 2, 3, 4]) if (sf.has(n)) ["red", "blue"].forEach((c, i) => alliances.push({ id: alliances.length, seed: seeds ? ROUND1[n][i] : null, teams: sf.get(n).o[c].teams }));
+  const side = (r, c) => { const a = find(r.o[c].teams); return { color: c, id: a ? a.id : null, seed: a ? a.seed : null, teams: r.o[c].teams, score: r.o[c].score, won: r.o.winner === c }; };
+  const games = Object.keys(BRACKET).filter((n) => sf.has(+n)).map((n) => ({ n: +n, col: BRACKET[n][0], y: BRACKET[n][1], from: BRACKET[n].slice(2), href: matchHref(sf.get(+n)), sides: ["red", "blue"].map((c) => side(sf.get(+n), c)) }));
+  let final = null;
+  if (finals.length) {
+    const first = finals[0], sides = ["red", "blue"].map((c) => ({ ...side(first, c), scores: finals.map((r) => { const o = same(r.o.red.teams, first.o[c].teams) ? "red" : "blue"; return { score: r.o[o].score, won: r.o.winner === o }; }) }));
+    for (const x of sides) { x.wins = x.scores.filter((g) => g.won).length; x.won = x.wins >= 2; }
+    final = { sides, games: finals.map((r, i) => ({ label: `F${i + 1}`, name: r.label, href: matchHref(r) })) };
+  }
+  return { complete: games.length === 13 && !!final, games, final };
 }
-export function playoffHtml(runs) {
-  if (runs.length < 2) return "";
-  return `<ol class="ec-runs">${runs.map((a) => `<li class="${a.place === "Winner" ? "first" : ""}">
-    <span class="who"><b>${esc(a.place)}</b>${a.seed ? `<span class="dim">Alliance ${a.seed}</span>` : ""}</span>
-    <span class="tms">${a.teams.map((t) => `<a class="teamlink" href="${teamHref(t)}">${esc(t)}</a>`).join(" ")}</span>
-    <span class="gms">${a.games.map((g) => { const tip = `${g.label}: ${g.won ? "won" : g.own === g.opp ? "tied" : "lost"} ${g.own}–${g.opp}`, inner = `<small>${esc(g.short)}</small>${g.own}`, cls = `g ${g.color}${g.won ? " w" : ""}`;
-    return g.href ? `<a class="${cls}" href="${g.href}" title="${esc(tip)}" aria-label="${esc(tip)}">${inner}</a>` : `<span class="${cls} off" title="${esc(tip)}, not tracked">${inner}</span>`; }).join("")}</span></li>`).join("")}</ol>`;
+const listOf = (t) => t.map((x) => `<a class="teamlink" href="${teamHref(x)}">${esc(x)}</a>`).join(", ").replace(/, ([^,]*)$/, " and $1");
+export function championHtml(B) {
+  const w = B.final && B.final.sides.find((x) => x.won), l = B.final && B.final.sides.find((x) => x !== w);
+  if (!w) return "";
+  return `<p class="ec-champ"><b>${listOf(w.teams)}</b> won the event${w.seed ? ` as alliance ${w.seed}` : ""}, beating ${l.seed ? `alliance ${l.seed}` : listOf(l.teams)} by ${w.wins} matches to ${l.wins} in the final.</p>`;
+}
+const CW = 184, CG = 16, CH = 66, PITCH = 78, TOP = 24, GAP = 26, FW = 240; // card width and gap, card height and pitch, room for the headings, final's width
+export function bracketHtml(B) {
+  if (!B.complete) return "";
+  const X = (c) => c * (CW + CG), Y = (y) => TOP + y * PITCH + (y >= 4 ? GAP : 0), mid = (g) => Y(g.y) + CH / 2, by = new Map(B.games.map((g) => [g.n, g]));
+  const fin = { x: X(5), y: (mid(by.get(11)) + mid(by.get(13))) / 2 - CH / 2 }, W = X(5) + FW, H = Y(5) + CH;
+  const line = (x0, y0, x1, y1) => `M${x0} ${y0}H${x1 - CG / 2}V${y1}H${x1}`;
+  const lines = B.games.flatMap((g) => g.from.filter((f) => f[0] === "W").map((f) => { const p = by.get(+f.slice(1)); return line(X(p.col) + CW, mid(p), X(g.col), mid(g)); }))
+    .concat([11, 13].map((n) => line(X(by.get(n).col) + CW, mid(by.get(n)), fin.x, fin.y + CH / 2))).join("");
+  const sd = (x, scores) => `<span class="s ${x.color}${x.won ? " w" : ""}"${x.id === null ? "" : ` data-a="${x.id}"`}>${x.seed ? `<i>${x.seed}</i>` : ""}<span class="tm">${x.teams.map((t) => `<span>${esc(t)}</span>`).join("")}</span>${scores}</span>`;
+  const cards = B.games.map((g) => {
+    const lost = g.from.filter((f) => f[0] === "L").map((f) => f.slice(1)), sub = lost.length === 2 ? `losers of ${lost.join(" and ")}` : lost.length ? `with the loser of ${lost[0]}` : "";
+    const inner = `<span class="h">Match ${g.n}${sub ? `<small>${sub}</small>` : ""}</span>${g.sides.map((x) => sd(x, `<b>${x.score}</b>`)).join("")}`, at = `class="gm" style="left:${X(g.col)}px;top:${Y(g.y)}px"`;
+    return g.href ? `<a ${at} href="${g.href}">${inner}</a>` : `<div ${at} title="not tracked">${inner}</div>`;
+  }).join("");
+  const F = B.final;
+  return `<div class="ec-br" tabindex="0" role="group" aria-label="Playoff bracket, scrolls sideways"><div class="in" style="width:${W}px;height:${H}px">
+    <svg width="${W}" height="${H}" aria-hidden="true"><path d="${lines}"/></svg>
+    <p class="hd" style="top:0">Upper bracket</p><p class="hd" style="top:${Y(4)}px;width:${CW}px">Lower bracket<small>Teams with one loss. Another one and they are out.</small></p>
+    ${cards}<div class="gm fin" style="left:${fin.x}px;top:${fin.y}px"><span class="h">Final<span class="gs">${F.games.map((g) => (g.href ? `<a href="${g.href}" aria-label="${esc(g.name)}">${g.label}</a>` : `<span title="${esc(g.name)}, not tracked">${g.label}</span>`)).join("")}</span></span>${F.sides.map((x) => sd(x, x.scores.map((k) => `<b class="${k.won ? "k" : ""}">${k.score}</b>`).join(""))).join("")}</div></div></div>`;
+}
+// pointing at an alliance marks it in every match it played
+export function bindBracket(root) {
+  const el = root.querySelector(".ec-br");
+  if (!el) return;
+  const mark = (id) => { for (const s of el.querySelectorAll(".s")) s.classList.toggle("me", id !== null && s.dataset.a === id); };
+  el.addEventListener("pointerover", (e) => { const s = e.target.closest(".s[data-a]"); mark(s && e.pointerType === "mouse" ? s.dataset.a : null); });
+  el.addEventListener("pointerleave", () => mark(null));
 }
 
 // ------------------------------------------------------------------ scouting: each robot's matches
