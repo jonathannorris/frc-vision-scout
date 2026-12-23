@@ -196,7 +196,8 @@ Honest limits:
   at the near rail, a hub or another robot. In checked real frames most undetected robots could not be seen at all.
 - **Scoring attempts and passes**: the software does not see every one. On ten labelled matches it saw 31 of 49 balls sent; 84
   of 99 scoring attempts it reported were real. Passes are undercounted most: on 41 clips of the hardest event it counts 13
-  where an AI count has 312. A new pass counter finds about half of those and is being tested; it is not merged.
+  where an AI count has 312. A new pass counter finds about half of those, but in one
+  whole match about a quarter of what it counted were no passes, so it stays out for now.
 - **Per-robot fuel** is an estimate with a range; alliance totals come from the score bar. It agrees with Statbotics fuel
   ratings at 0.94 over 334 team-events, but squeezes teams together (weak teams credited a few balls too many, strong teams
   a few too few). No real match has a true count per robot to check it against; the range was set on one simulated match.

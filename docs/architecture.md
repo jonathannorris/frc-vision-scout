@@ -345,4 +345,4 @@ As of 22 Dec 2026:
   10 balls below the official total per alliance, and 447 low-camera matches still have the older setting for finding balls because
   their videos have to be fetched again. At Cabarrus fuel by period is missing in 55 matches.
 - **Built, not in use:** a pass counter (tested, not merged: right on simulated matches, finds about half of the passes at the
-  hardest real event) and matcher-first naming (an option).
+  hardest real event, and about a quarter of what it counts in a whole real match are no passes) and matcher-first naming (an option).
