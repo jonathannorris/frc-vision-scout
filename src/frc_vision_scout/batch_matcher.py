@@ -115,6 +115,7 @@ class MatcherFirstMixin:
         self.lib_settled: dict[str, bool] = {}
         self.mf_track: dict[str, str] = {}
         self.mf_rule_new: dict[str, bool] = {}
+        self.ahead: dict[str, str] = {}           # match -> "reading" | "read": its main view, before its decision (read_ahead)
         self.balls: dict[str, tuple] = {}         # match -> () while its balls are looked for early, or the post task that waits for them
         self.mf_failed_now: dict[str, set] = {}   # matcher steps that failed in THIS invocation (an earlier failure
         #                                           is retried, as any failed stage of the batch)
@@ -208,7 +209,7 @@ class MatcherFirstMixin:
                 self.phase[m] = "await_decide"
                 S["match_decide"] = {"status": "waiting", "at": _now(),
                                      "note": "waits for every earlier match of the event (photo library order)"}
-                return
+                return self.read_ahead()
             decision = _read_json(IM.matcher_path(m, "decision.json"))
             pre = ((decision or {}).get("pre_rule") or {}).get("fire")
             rec = S.get("track_matched") or {}
@@ -259,6 +260,15 @@ class MatcherFirstMixin:
         """The reader path: identify (when not already done for this chain), then the final track."""
         S = self.st[m]["stages"]
         rec = S.get("identify") or {}
+        early = self.ahead.pop(m, None)
+        self.phase[m] = "identify"                # decided: no longer one of those read_ahead() looks for
+        if early == "reading":                    # still on the card, or next: goes on as if it had been started now (batch._finish_split)
+            return self.read_ahead()
+        if early == "read" and m in self.split_main:
+            self.phase[m] = "pretrack"
+            self.log(f"{m}: main view was read ahead; tracker pass queued (CPU)")
+            self.push(-3, "pretrack", (m,))
+            return self.read_ahead()
         if (rec.get("status") not in ("ok", "adopted") or self.forced(m, "identify")
                 or (not self.cb and not (rec.get("result") or {}).get("matcher_first"))
                 or any(d in self.ran[m] for d in ("overlay", "detect"))):
@@ -317,7 +327,35 @@ class MatcherFirstMixin:
         self.mf_library(m, reader_ran=False)
         self.mf_post(m)
 
+    def read_ahead(self) -> None:
+        """FRC_READ_AHEAD=N: the reader's main view of the next matches (schedule order) that wait for their decision, N at most. It uses nothing of the
+        decision; the tracker pass behind it does, and waits. Same inputs for every step as without the switch, only the card's idle time is used.
+        Not begun while a match is in its tracker pass: the end reads of that match need the card right after it. The time from a match's end reads to the
+        next match's end reads (final track, photo store, decision, tracker pass) is long enough; for that two matches have to be ahead (N=2)."""
+        import os
+
+        from .identity import split_enabled
+
+        try:
+            n = int(os.environ.get("FRC_READ_AHEAD") or 0)
+        except ValueError:
+            n = 0
+        if n < 1 or not self.cb or not split_enabled() or not self.wanted("identify") or "pretrack" in self.phase.values():
+            return
+        for m in self.matches:
+            if len(self.ahead) >= n:
+                return
+            if self.phase.get(m) != "await_decide" or m in self.ahead or not self.needs(m, "identify"):
+                continue
+            self.ahead[m] = "reading"
+            self.balls_start(m)
+            self.st[m]["stages"]["identify"] = {"status": "queued", "at": _now(), "note": "main view, ahead of the decision"}
+            self.det_q.append(("identify", m))    # behind everything that is waiting
+
     def mf_after_identify(self, m: str) -> None:
+        if self.phase.get(m) == "await_decide":   # read ahead, but it ended without the tracker pass to come: failed (read again after the decision)
+            self.ahead.pop(m, None)
+            return
         S = self.st[m]["stages"]
         rec = S.get("identify") or {}
         if rec.get("status") not in ("ok", "adopted"):
@@ -332,7 +370,7 @@ class MatcherFirstMixin:
             self.phase[m] = "final_track"
             S["track"] = {"status": "queued", "at": _now()}
             self.push(FINAL_TRACK_PRIO, "post", (m, ["track"], self.a.trim, not self.a.no_export, True))
-            return
+            return self.read_ahead()
         return self.mf_after_final_track(m)
 
     def mf_after_final_track(self, m: str) -> None:
