@@ -73,6 +73,8 @@ LINK = dict(big=10.0, sbig=0.20, seed_big=0.30, vmin=1.2, vmax=85.0, seed_a=3.0,
 ROBOT, PERSON, HUB_OUT = (0.38, 0.62, 0.25), (0.6, 1.9, 0.35), (0.7, 1.3, 0.6)
 CARRIED, CARRIED_FREE, CARRIED_MAX = 0.035, 5, 1.5  # m more per frame since the tracker last found the robot, after 5
 T_HUB, RISE, RISE_SD = 1.0, 5.8, 1.1              # a shot reaches its hub after about 1 s, leaving upward at 5.8 m/s
+PASS_TO, PASS_S, PASS_MAX = 2.5, 1.15, 9.0         # a pass comes down this far from the own wall (m), after s, m/s at most
+PASS_SD = (2.5, 2.0, 1.3)                          # m/s: along the field, across, up
 LEADS = np.arange(-1.0, 26.0)                     # launch at most this many frames before the first point
 LEADS_FIELD = np.arange(-1.0, 38.0)               # field camera: a shooter past the picture's edge is seen late
 OVER, LAUNCH_Z = 1.7, (0.0, 1.8)                   # m, field camera: a launch rises at least this high; heights it starts from
@@ -472,9 +474,15 @@ class Sources:
 
 
 def toward_hub(P: np.ndarray, which: np.ndarray):
-    """Velocity prior of a robot on its own side: a flight that reaches its hub in about T_HUB s. Others: nearly none."""
+    """Velocity prior of a robot on its own side: a flight that reaches its hub in about T_HUB s; of a robot outside it: a
+    pass that comes down in front of its own wall, the faster the farther out it stands. Others: nearly none."""
     mean, sd = np.zeros(P.shape), np.full(P.shape, 30.0)
-    own = (which < HUMAN) & np.where(which < 3, P[:, 0] >= OWN_X[0], P[:, 0] <= OWN_X[1])
+    red = which < 3
+    own = (which < HUMAN) & np.where(red, P[:, 0] >= OWN_X[0], P[:, 0] <= OWN_X[1])
+    out = (which < HUMAN) & ~own & (P[:, 0] < 100)             # (1000 = position unknown)
+    far = np.where(red, GEO.FIELD_LENGTH - P[:, 0], P[:, 0])[out]
+    mean[out, 0] = np.where(red, 1, -1)[out] * np.clip((far - PASS_TO) / PASS_S, 0, PASS_MAX)
+    mean[out, 2], sd[out] = RISE, PASS_SD
     d = HUBS[(which[own] >= 3).astype(int)] - P[own, :2]
     mean[own, :2], mean[own, 2] = d / T_HUB, RISE
     sd[own, :2], sd[own, 2] = (0.45 + 0.22 * np.hypot(d[:, 0], d[:, 1]))[:, None], RISE_SD
@@ -661,6 +669,12 @@ class Picture:
         root = V[2] ** 2 + 2 * G * (HUB_Z - A[2])
         dur = (V[2] + np.sqrt(root)) / -G if root > 0 else 2 * max(V[2], 0) / -G
         t = np.arange(np.ceil(f0) + 1, min(np.floor(f0 + min(dur, FLIGHT_MAX) * FPS), self.last) + 1)
+        if not len(t) or self.tree is None:
+            return t[:0], np.zeros(0, int)
+        return self.found_at(A, V, f0, t)
+
+    def found_at(self, A, V, f0, t):
+        """on_path for the frames t."""
         if not len(t) or self.tree is None:
             return t[:0], np.zeros(0, int)
         X = path(A, V, f0, t)
@@ -1228,8 +1242,14 @@ def run(match_id: str) -> dict | None:
         seen[q.frame.to_numpy(int) - f0, k] = (q.status == "detected").to_numpy()
         if len(q) and pd.notna(q.team.iloc[0]):
             teams[s] = int(q.team.iloc[0])
-    c = count(pics, Sources(xy, f0, seen), field_launches(pd.read_csv(od / "launches.csv")), n)
+    src, seen_before = Sources(xy, f0, seen), field_launches(pd.read_csv(od / "launches.csv"))
+    c = count(pics, src, seen_before, n)
     flights_, robots = tables(c, start, end, teams)
+    from . import view_passes as PS
+
+    passes = not field and PS.enabled() and (od / "calibration.json").exists()
+    if passes:
+        flights_, robots = PS.into_tables(flights_, robots, PS.count(match_id, c, src, seen_before, start, end, n), teams)
     flights_.to_csv(od / EVENTS_FILE, index=False)
     robots.to_csv(od / ROBOTS_FILE, index=False)
     views = {"both": "field camera"} if field else {("red", "blue")[p.ends[0]]: ("left", "right")[p.view] for p in pics}
@@ -1237,6 +1257,7 @@ def run(match_id: str) -> dict | None:
            "launches": {s: int(n) for s, n in zip(robots.slot, robots.launches)},
            "human_throws": {a: int(((flights_.target == "human_player") & (flights_.alliance == a)).sum()) for a in ("red", "blue")},
            "seconds": {"balls": round(t1 - t0, 1), "flights": round(time.time() - t1, 1)},
+           "passes": {s: int(n) for s, n in zip(robots.slot, robots.passes)} if passes else None,
            "note": "Launches at the own hub, misses included. A count with a range, not a score; nothing else reads it."}
     (od / REPORT_FILE).write_text(json.dumps(rep, indent=1))
     print(f"{match_id}: launches {rep['launches']} in {rep['seconds']}", flush=True)
