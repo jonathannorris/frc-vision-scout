@@ -72,8 +72,9 @@ from the same pass over the video: passes are counted from it (experiment 94, pa
 About **8 MB a match** compressed without the sightings, 18 GB for 2,300 matches (measured on eleven matches). The alliance views' file is 6 to 12 MB, the field picture's 9 to 13 MB
 (two matches), so plan **32 MB a match, 74 GB** if every match had the split layout.
 
-- **Tracker, shots, fuel and export then run without the video:** `batch run --identity --from track` in a folder with the kept files. The frame rate comes from `status.json`. Tried for the
-  tracker; shots and export are to be compared with the video run at the next rental.
+- **Tracker, shots, fuel and export then run without the video:** `batch run --identity --from track` in a folder with the kept files, no graphics card
+  needed. The frame rate comes from `status.json`. A North Bay match (split layout, shot counter on) gave the same `frames.json`
+  in 70 s instead of 5 minutes.
 - **Not possible without the video:** another detector, another reader or matcher network, new camera fits. Robot pictures for a new network would cost 45 MB a match
   (`python -m frc_vision_scout.headings --only cut --crops <folder>`).
 
