@@ -31,7 +31,7 @@
 // seekFrame / layout as Playback), its own stored choice (AUTO_STORE_KEY, "frcdash.autoFieldView") and 2D as the
 // default (deps.defaultView). Its seekFrame keeps every frame inside the auto period, so the seeks the replay asks
 // for (its full-screen timeline spans the whole match) land in auto. It is destroyed when the visitor switches to
-// 2D, changes match, goes to By team or leaves the Auto page.
+// 2D, changes match or leaves the Auto page.
 import { SLOTS, framesFor } from "./data.js";
 
 export const STORE_KEY = "frcdash.fieldView"; // same prefix and JSON form as js/player.js loadPref / savePref

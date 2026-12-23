@@ -5,7 +5,7 @@
 //   /event/<event>[/<tab>]          event page: matches (default), scouting, rankings (js/pages.js EventView)
 //   /match/<match>[/<tab>][/<frame>]  match page: play (default), robots, auto; a frame opens Playback or Auto there
 //   /teams                          all teams and the season rankings (js/pages.js TeamListView)
-//   /team/<team>[/<tab>]            team page: matches (default), compare, auto
+//   /team/<team>[/<tab>]            team page: scouting (default), auto, matches (js/teampage.js)
 //   /training[/<event>]             "Training data: robot photos" (js/training.js; linked from the footer only)
 // Old "#/..." links are turned into these by js/route.js.
 import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, fuelActionAt, teamLabel, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, scoutRow, summaryRow, esc, ftNum, fmtFt, rangeNote, gradeTip, fuelCaveat,
@@ -13,21 +13,22 @@ import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, fuel
 import { setStyle, STYLE } from "./draw.js";
 import { Playback, shapeSvg } from "./playback.js";
 import { AutoView } from "./autoview.js";
-import { robotCard, fuelScale, zoneScale, zoneLegend, drawMiniFields, fieldKey, scoutingTable, allianceTable, teamTable } from "./stats.js";
+import { robotCard, fuelScale, zoneScale, zoneLegend, drawMiniFields, fieldKey, scoutingTable, allianceTable } from "./stats.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./events.js";
 import { go, startRouting, fromHash, partsOf } from "./route.js";
-import { EventView, TeamView, TeamListView, Search, matchHeader, matchHeaderBonus, teamHeader } from "./pages.js";
-import { loadTba, teamLink, tbaMark, nickSpan, officialResult, periodComparison, teamEventSummary } from "./tba.js";
+import { EventView, TeamListView, Search, matchHeader, matchHeaderBonus } from "./pages.js";
+import { TeamView, teamHeader, tabOf } from "./teampage.js";
+import { loadTba, teamLink, tbaMark, nickSpan, officialResult, periodComparison } from "./tba.js";
 import { TrainingView } from "./training.js";
 import { FieldView } from "./field3d.js";
 
 const $ = (id) => document.getElementById(id);
 // view -> the section that shows it; the header shown above it; the top-bar tab that is lit
 // (training = "Training data: robot photos", /training[/<event>], linked only from the footer; no top-bar tab)
-const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", compare: "compare", play: "play", robots: "robots", auto: "auto", autoteam: "auto", training: "training" };
-const HEAD = { play: "matchHead", robots: "matchHead", auto: "matchHead", team: "teamHead", compare: "teamHead", autoteam: "teamHead" };
-const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams", compare: "teams", autoteam: "teams" };
+const SECTION = { events: "events", event: "event", teamlist: "teamlist", team: "team", play: "play", robots: "robots", auto: "auto", training: "training" };
+const HEAD = { play: "matchHead", robots: "matchHead", auto: "matchHead", team: "teamHead" };
+const NAV = { events: "events", event: "events", play: "events", robots: "events", auto: "events", teamlist: "teams", team: "teams" };
 
 class App {
   constructor() {
@@ -48,7 +49,7 @@ class App {
     await loadTba(this.index, []); // TBA data written by the exporter (our own server): none yet, route() loads what each page needs
     for (const h of document.querySelectorAll("[data-help]")) h.onclick = () => $("help").showModal();
     $("warnBtn").onclick = () => { const p = $("warnPanel"); p.classList.toggle("hidden"); $("warnBtn").setAttribute("aria-expanded", String(!p.classList.contains("hidden"))); };
-    for (const id of ["mapModeSeg", "mapModeSeg2"]) $(id).onclick = (e) => { const b = e.target.closest("[data-mode]"); if (b) this.setMapMode(b.dataset.mode); };
+    $("mapModeSeg").onclick = (e) => { const b = e.target.closest("[data-mode]"); if (b) this.setMapMode(b.dataset.mode); };
     document.addEventListener("click", (e) => { const b = e.target.closest("[data-play]"); if (b) { this.selected = b.dataset.slot; this.go("play", b.dataset.play); } });
     this.pb = new Playback(this);
     this.field3d = new FieldView(this); // Playback's field: 3D replay (default) or the 2D map (js/field3d.js)
@@ -63,18 +64,17 @@ class App {
     document.addEventListener("keydown", (e) => this.onKey(e));
     startRouting(() => this.route());
     let rt = 0;
-    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (this.view === "robots" || this.view === "compare") this.redrawMiniFields(); else if (this.view === "autoteam") this.av.drawTeamAll(); }, 150); });
+    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (this.view === "robots") this.redrawMiniFields(); }, 150); });
     await this.route();
   }
 
   fail(msg) { $("loading").classList.add("hidden"); const el = $("error"); el.textContent = msg; el.classList.remove("hidden"); }
-  defaultTeam() { return Object.keys(this.index.teams)[0]; }
 
-  // used by the views: go("play" | "robots" | "auto", matchId), go("teams" | "autoteam", team), go("home", event or "")
+  // used by the views: go("play" | "robots" | "auto", matchId), go("teams", team), go("home", event or "")
   go(view, arg) {
     const e = encodeURIComponent(arg ?? "");
     go(view === "play" ? `/match/${e}` : view === "robots" || view === "auto" ? `/match/${e}/${view}`
-      : view === "teams" ? `/team/${e}` : view === "autoteam" ? `/team/${e}/auto` : view === "home" ? (arg ? `/event/${e}` : "/events") : `/${view}/${e}`);
+      : view === "teams" ? `/team/${e}` : view === "home" ? (arg ? `/event/${e}` : "/events") : `/${view}/${e}`);
   }
 
   async route() {
@@ -90,8 +90,7 @@ class App {
       else if (page === "event") await this.page("event", arg, () => this.showEvent(arg, tab));
       else if (page === "teams") await this.page("teamlist", "", () => this.showTeamList());
       else if (page === "team") {
-        const t = ["compare", "auto"].includes(tab) ? tab : "matches";
-        await this.page(t === "compare" ? "compare" : t === "auto" ? "autoteam" : "team", arg, () => this.showTeamPage(arg, t));
+        await this.page(`team-${tabOf(tab)}`, arg, () => this.showTeamPage(arg, tabOf(tab)));
       } else if (page === "match") {
         // /match/<id>, /match/<id>/<tab>, /match/<id>/<tab>/<frame>, /match/<id>/<frame> (= Playback at that frame)
         if (/^\d{1,6}$/.test(tab || "")) { at = tab; tab = "play"; }
@@ -122,8 +121,7 @@ class App {
     for (const h of ["matchHead", "teamHead"]) $(h).classList.toggle("hidden", HEAD[v] !== h);
     for (const a of document.querySelectorAll(".tabs a[data-nav]")) { const on = a.dataset.nav === NAV[v]; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
     if (v !== "play") { this.pb.pause(); this.field3d.leave(); }
-    if (v !== "auto") { this.av.pause(); this.av.fv.leave(); } // the Auto page's 3D view too (By team is "autoteam")
-    if (section === "auto") this.autoMode = v === "autoteam" ? "team" : "match";
+    if (v !== "auto") { this.av.pause(); this.av.fv.leave(); } // the Auto page's 3D view too
     if (!HEAD[v] || HEAD[v] !== "matchHead") this.showWarnings([]);
   }
 
@@ -139,9 +137,9 @@ class App {
     this.team = team;
     document.title = `Team ${team} · FRC Vision Scout`;
     if (tab !== "matches" && !has) tab = "matches";
-    if (tab === "matches") { this.setView("team"); teamHeader(this, team, "matches"); await this.teamView.show(team); }
-    else if (tab === "compare") { this.setView("compare"); teamHeader(this, team, "compare"); await this.showTeams(); }
-    else { this.setView("autoteam"); teamHeader(this, team, "auto"); await this.showAutoTeam(); }
+    this.setView("team");
+    teamHeader(this, team, tab);
+    await this.teamView.show(team, tab);
   }
 
   async showMatchPage(id, tab, frame) {
@@ -273,30 +271,7 @@ class App {
     if (this.selected) { const c = document.querySelector(`.scard[data-slot="${this.selected}"]`); if (c) c.classList.add("is-sel"); }
   }
 
-  // ---------------------------------------------------------------- team across matches
-  async showTeams() {
-    this.setView("compare");
-    const team = this.team, list = this.index.teams[team] || [];
-    $("teamTitle").innerHTML = `Compare matches <span class="dim small">loading ${list.length} match${list.length === 1 ? "" : "es"}…</span>`;
-    $("teamTba").innerHTML = ""; $("teamGrid").innerHTML = ""; $("teamTable").innerHTML = "";
-    // every tracked match's meta.json (about 0.2 MB each): only on this tab, never on the team's Matches tab
-    const metas = await Promise.all(list.map((e) => loadMeta(e.match)));
-    if (this.view !== "compare" || this.team !== team) return; // the visitor moved on while loading
-    const entries = list.map((e, i) => ({ meta: metas[i], slot: e.slot }));
-    $("teamTitle").innerHTML = `Compare matches <span class="dim small">${entries.length} tracked match${entries.length === 1 ? "" : "es"}, side by side</span>`;
-    $("teamTba").innerHTML = teamEventSummary(team, entries);
-    const pairs = entries.map((e) => [e.meta, e.slot]);
-    const ymax = fuelScale(pairs), smax = zoneScale(pairs);
-    $("teamGrid").style.setProperty("--cols", Math.min(entries.length, 3));
-    $("teamGrid").innerHTML = `<div class="grid-key">${zoneLegend()}<div id="fieldKey2">${fieldKey(this.mapMode)}</div></div>` +
-      entries.map((e) => robotCard(e.meta, e.slot, { ymax, smax, heading: e.meta.id })).join("");
-    $("teamTable").innerHTML = teamTable(entries);
-    this.showWarnings(entries.map((e) => e.meta));
-    this.miniMetas = Object.fromEntries(entries.map((e) => [e.meta.id, e.meta]));
-    this.redrawMiniFields();
-  }
-
-  // ---------------------------------------------------------------- auto (one match / one team across matches)
+  // ---------------------------------------------------------------- auto (one match)
   async showAuto(id, frame = null) {
     $("loading").classList.remove("hidden");
     const m = await loadMatch(id);
@@ -307,25 +282,14 @@ class App {
     this.showWarnings([m.meta]);
   }
 
-  async showAutoTeam() {
-    this.setView("autoteam");
-    const team = this.team;
-    const list = (this.index.teams[team] || []).slice().sort((a, b) => a.match.localeCompare(b.match, undefined, { numeric: true }));
-    const metas = await Promise.all(list.map((e) => loadMeta(e.match)));
-    const entries = list.map((e, i) => ({ meta: metas[i], slot: e.slot }));
-    if (this.view !== "autoteam" || this.team !== team) return;
-    await this.av.showTeam(team, entries);
-    this.showWarnings(metas);
-  }
-
   setMapMode(mode) {
     this.mapMode = mode;
-    for (const id of ["mapModeSeg", "mapModeSeg2"]) for (const b of $(id).querySelectorAll("[data-mode]")) b.classList.toggle("on", b.dataset.mode === mode);
-    for (const id of ["fieldKey1", "fieldKey2"]) { const k = $(id); if (k) k.innerHTML = fieldKey(mode); }
+    for (const b of $("mapModeSeg").querySelectorAll("[data-mode]")) b.classList.toggle("on", b.dataset.mode === mode);
+    const k = $("fieldKey1"); if (k) k.innerHTML = fieldKey(mode);
     this.redrawMiniFields();
   }
   redrawMiniFields() {
-    const root = $(this.view === "compare" ? "view-compare" : "view-robots");
+    const root = $("view-robots");
     if (this.miniMetas) drawMiniFields(root, this.field, this.miniMetas, this.mapMode);
   }
 
