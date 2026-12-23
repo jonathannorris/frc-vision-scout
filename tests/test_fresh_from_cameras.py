@@ -41,10 +41,14 @@ def test_the_older_ways_are_unchanged(tmp_path, monkeypatch):
     assert list(q.status_of(MS[0])) == ["precheck", "overlay", "calibration"]
 
 
-def test_score_bars_are_read_in_groups_before_the_detector(tmp_path, monkeypatch):
+def _run_fresh(tmp_path, monkeypatch, fitted=True):
     q, ev = _queue(tmp_path, monkeypatch)
     ev["seed_until"] = "cameras"
     q.seed(ev)
+    if not fitted:
+        for m in MS:
+            (q.out / m / "calibration.json").unlink()
+            (q.out / m / "status.json").write_text(json.dumps({"stages": {}}))
     steps, bad = [], MS[3]
 
     def write(m, stage, status="ok", verdict=None):
@@ -55,17 +59,32 @@ def test_score_bars_are_read_in_groups_before_the_detector(tmp_path, monkeypatch
 
     def step(name, args, gpu, timeout):
         ms = args[args.index("--matches") + 1:]
-        steps.append(len(ms))
+        steps.append(("bars", ms))
         for m in ms:
+            write(m, "calibration")
             write(m, "overlay", *(("failed", "no_bar") if m == bad else ()))
         return 0, ""
     monkeypatch.setattr(q, "step", step)
 
     def detect(name, ms, *a):
-        steps.append("detect")
+        assert all(q.ok(m, "overlay", "calibration") for m in ms)
+        steps.append(("detect", ms))
         for m in ms:
             write(m, "detect")
     monkeypatch.setattr(q, "gpu_batch", detect)
     q.fresh(ev)
-    assert steps == [24, 6] + ["detect"] * -(-(len(MS) - 1) // q.cfg["detect_group"])
     assert q.state["left_out"] == {bad: "no_bar"}
+    good = [m for m in MS if m != bad]
+    assert [m for k, ms in steps if k == "detect" for m in ms] == good and all(len(ms) <= q.cfg["detect_group"] for k, ms in steps if k == "detect")
+    return steps
+
+
+def test_the_card_gets_work_after_each_group_of_score_bars(tmp_path, monkeypatch):
+    steps = _run_fresh(tmp_path, monkeypatch)
+    assert [k for k, _ in steps] == ["bars", "detect", "detect", "detect", "bars", "detect"]
+    assert [m for k, ms in steps if k == "bars" for m in ms] == MS and len(steps[0][1]) == 24
+
+
+def test_an_event_that_fits_its_cameras_does_so_as_a_whole(tmp_path, monkeypatch):
+    steps = _run_fresh(tmp_path, monkeypatch, fitted=False)      # a fit may come from any other match of the event
+    assert steps[0] == ("bars", MS) and [k for k, _ in steps[1:]] == ["detect"] * 4
