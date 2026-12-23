@@ -972,6 +972,11 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 #view-team .t-event { margin-top: 26px; } #view-team .t-event h2 { margin: 0 0 2px; } .t-facts { line-height: 1.5; } #view-team .t-facts { font-size: 14px; } .tp-dots { margin-top: 14px; }
 .fld { position: relative; overflow: hidden; aspect-ratio: 11.1 / 8.27; background: #202329; } .fld canvas { position: absolute; left: 0; top: 0; width: 150.8%; height: 100%; }
 #tpEv { position: relative; margin-top: 12px; }
+/* the team in a few sentences; what is underlined goes to its numbers */
+.tp-sum { max-width: 74ch; margin: 14px 0 0; font-size: 17px; line-height: 1.6; color: var(--text-2); } .tp-sum p { margin: 0; } .tp-sum p + p:not(:empty) { margin-top: 8px; } .tp-sum b { color: var(--text); }
+#tpSumEv { min-height: 1.6em; }
+.jump { font-weight: 600; color: var(--text); text-decoration: underline; text-decoration-color: var(--scout); text-decoration-thickness: 2px; text-underline-offset: 4px; } .jump:hover { color: var(--scout); }
+#tpMaps, #tpMatch, #tpAgainst, #tpZones, #tpDefence { scroll-margin-top: 80px; } @media (max-width: 700px) { .tp-sum { font-size: 16px; } #tpMaps, #tpMatch, #tpAgainst, #tpZones, #tpDefence { scroll-margin-top: 124px; } }
 /* where it plays: teleop and auto, the whole field */
 .tp-maps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; } .tp-maps figure { margin: 0; } .tp-maps canvas { display: block; width: 100%; aspect-ratio: 16.741 / 8.269; background: #202329; }
 .tp-maps figcaption { margin-top: 7px; font-size: 14px; line-height: 1.45; color: var(--text-2); } .tp-maps figcaption b { margin-right: 8px; color: var(--text); } .tp-maps figcaption a { color: var(--focus); }

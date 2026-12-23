@@ -134,7 +134,9 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   data requests instead of 16, which matters because every data request runs the hosting Worker.
 - **Team page** (`js/teampage.js`, 22 Dec 2026): three tabs, one source of numbers each, as on the event page. It replaced
   Matches, Compare matches and Auto routines; `/team/<n>/compare` opens Scouting.
-  - **Scouting** (default, our video): *Where it plays* (23 Dec 2026, `js/heat.js`), for one event or the season: teleop as a heat
+  - **Scouting** (default, our video): the team in a few sentences (`js/teamsummary.js`, 23 Dec 2026), written by fixed rules from the
+    numbers below, each linked to its place on the page: the season first, then the chosen event's usual auto start and favourite
+    place in teleop (the most time for its size). Never what is not measured: loading, climbing, how well it defends. Then *Where it plays* (23 Dec 2026, `js/heat.js`), for one event or the season: teleop as a heat
     map, added up in the browser from the paths in `meta.json` (own wall left; out of sight for over 2 seconds is left out),
     beside all its autos as paths; *Match by match*, a bar per tracked match in groups by event with each event's average
     (fuel with its auto part and its range, auto fuel, passes, distance, stopped time; touch or point to read a match and
@@ -813,6 +815,7 @@ dashboard/screenshots.mjs             takes the pictures of the main README; scr
 dashboard/event_zips.py               makes data/dashboard/downloads/: one ZIP per event, and the list of them
 dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
+dashboard/js/teamsummary.js           the team page's opening sentences
 dashboard/js/teampage.js              the team page: Scouting, Autos, Matches
 dashboard/js/player.js                the clock: YouTube player / local file / virtual clock, automatic source choice
 dashboard/js/touch.js                 timeline pointer handling (mouse and touch), tap-to-show tooltips
