@@ -12,6 +12,7 @@ import { STYLE, slotColor, slotShape, fitCanvas, fieldTransform, drawField, draw
 import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, drawLane } from "./playback.js";
 import { Player, loadPref, savePref } from "./player.js";
 import { bindTimelinePointer } from "./touch.js";
+import { barHtml } from "./stats.js";
 import { FieldView, AUTO_STORE_KEY } from "./field3d.js";
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +28,7 @@ export function ownXY(field, x, y, alliance) {
   return alliance === "blue" ? [field.length - x, field.width - y] : [x, y];
 }
 
+const fmtRange = (a, b) => `${fmtS(a)}–${fmtS(b)} s`;
 const fmtS = (t) => (Number.isFinite(t) ? t.toFixed(1) : "–");
 // path quality from the share of auto frames with a matched detection and the longest estimated gap
 export function quality(r) {
@@ -168,7 +170,7 @@ function burstMarks(g, T, r, color, { labels = false, fs = 10, falseL = false } 
     const [x, y] = T.px(b.x, b.y);
     drawRays(g, x, y, 5, 10, falseL ? STYLE.shoot_false_color : STYLE.shoot_color, 2);
     if (labels) {
-      const t = `shoot ${fmtRange(b.t0, b.t1)}`;
+      const t = `scoring ${fmtRange(b.t0, b.t1)}`;
       g.save(); g.font = `600 ${fs}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "top";
       g.lineWidth = 3; g.strokeStyle = "rgba(255,255,255,0.9)"; g.strokeText(t, x, y + 11);
       g.fillStyle = "#1a1a1a"; g.fillText(t, x, y + 11); g.restore();
@@ -509,11 +511,12 @@ export class AutoView {
   renderCards() {
     const m = this.m, A = this.auto;
     if (!A) return;
+    const ok = (s) => A.robots[s] && A.robots[s].has_track && !isAbsent(m.meta, s) && !isDoubtful(m.meta, s), full = Math.max(1, ...SLOTS.filter(ok).map((s) => (A.robots[s].fuel || {}).fuel_high || 0));
     $("aCards").innerHTML = SLOTS.map((s) => {
       const r = A.robots[s] || { has_track: false }, al = m.meta.robots[s].alliance, absent = isAbsent(m.meta, s), doubt = isDoubtful(m.meta, s), fu = r.fuel || {};
       const why = absent ? "Did not play this match" : doubt ? "May not have played: numbers left out" : r.has_track ? "" : "Not seen in auto";
       return `<button type="button" class="acard ${al}" data-slot="${s}" aria-pressed="false"><span class="fld"><canvas data-s="${why ? "" : s}"></canvas></span>
-        <span class="cp"><b>${esc(teamShort(m.meta, s))}</b>${!why && Number.isFinite(fu.fuel_est) ? `<span><b>${fu.fuel_est}</b> fuel</span>` : ""}</span>
+        <span class="cp"><b>${esc(teamShort(m.meta, s))}</b>${!why && Number.isFinite(fu.fuel_est) ? `<span><b>${fu.fuel_est}</b> fuel</span>` : ""}</span>${!why && Number.isFinite(fu.fuel_est) ? barHtml(fu.fuel_est, [fu.fuel_low, fu.fuel_high], full) : ""}
         <small>${why || autoWords(r)}</small></button>`;
     }).join("");
     this.drawCards();

@@ -289,7 +289,7 @@ of the page is ignored):
    and so is refused with error 150 on networks YouTube distrusts). Nothing is drawn over the YouTube player and nothing is cropped: the robots are shown
    on the field map, timeline and cards, all following YouTube's clock;
 2. else the **local file** when the server has it (only `server.py`, never the hosted site);
-3. else a **virtual clock**, with the message "No video for this match (...). The map, timeline and cards play on a
+3. else a **virtual clock**, with the message "No video for this match (...). The field and timeline play on a
    virtual clock."
 
 If YouTube fails to play, the page switches to the local file (or the virtual clock), says why and links to the
@@ -378,13 +378,13 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 - Order of the blocks, phones and tablets (<= 1100 px, one column): match header; the video (pinned at the top while
   the page scrolls) with the **score strip** directly under it (pinned with it); the local-file controls (only while
   the local file plays); the Field 3D | 2D switch and the **field (3D view, or the 2D map and its key)**; the robot
-  buttons (then, on matches with name certainty, the closed key to the name labels); the selected robot's detail; the live table; the timeline; the
+  buttons (then, on matches with name certainty, the closed key to the name labels); the timeline; the selected robot's detail; the
   official result.
   The transport (step buttons, play, time, speed, Loop, sound) is docked at the bottom of the screen as one compact
   block (when the window is at least 521 px tall; on shorter, landscape phones it follows the map). On a 375 x 812
   phone the match header, the video and the whole map fit on the first screen with the transport below them.
 - Wide screens (> 1100 px): two columns, the video on the left with the score strip and transport under it, the field on the right next to the video with the switch, the robot buttons and the selected
-  robot's detail under it; then the live table, the timeline and the official result across the full width. The match header is one
+  robot's detail under it; then the timeline and the official result across the full width. The match header is one
   compact row there (breadcrumb, title, previous/next, both alliances and scores). The video is sized from the window
   height as well as the column width, so the video, the score strip and the transport are all on screen without
   scrolling, and the field view (3D or 2D) is exactly as tall as the video; the 3D/2D switch sits under the view.
@@ -410,28 +410,24 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
   hidden outside the match. All values are the score bar read from the video at the frame shown (`ovAt`), updated
   with the other readouts (at most every 120 ms while playing, at once on a seek). Tabular figures and fixed-width
   numbers, so it does not jitter; worst case about 342 px wide by a character-width estimate, so one line on a 375 px phone (below 360 px the phase
-  name is dropped while a shift is shown). Each alliance's fuel so far is in the live
-  table's headings (`fuelSoFar`). During teleop the strip shows the shift's name and, beside it, the time left in the
+  name is dropped while a shift is shown). During teleop the strip shows the shift's name and, beside it, the time left in the
   shift (`.ss-left`) in the match clock's weight: in its own box on wide screens, plain on phones so the strip stays on
   one line at 375 px.
-- Live table (`#robotCards`, `liveTableHtml` / `liveRow`): a row per robot, red then blue: what it is doing at this frame
-  (Scoring, Passing, the zone it is in, or "Out of view"), its speed, and its fuel so far as a bar inside its total for
-  the match (all bars on one scale). Tap a row to select the robot; "Hide on the field" is in the detail panel.
 - Timeline (click or drag to seek, hover for values; on a touch screen tap to seek and see the values, drag
   sideways to scrub, swipe up/down to scroll the page, tap a lane's left edge to select that robot): shifts numbered as
   the broadcast numbers them, hub counting, and a lane per robot (`drawLane`, shared with Auto): a grey band while it is
-  in view, scoring yellow, passing light grey, a gap where it was out of view. Below, the two alliances' fuel, and the
+  in view, scoring yellow, passing light grey, a gap where it was out of view, and at its end the robot's fuel so far. Below, the two alliances' fuel, and the
   selected robot's estimate with its range in yellow. The time axis is video time.
-- Detail panel for the selected robot, and the official result as one small table (`officialResult` in `js/tba.js`).
+- Detail panel for the selected robot, and the official result (see "The Blue Alliance").
 
 > 2026-12-07, Playback trims: under the field map only the key is shown (detected, estimated, shooting). The
 > Trails / Names / Shooting chips are hidden in Playback by `#view-play #layerToggles { display: none; }` in `style.css`
 > (layers stay on; keys T, N and S still switch them; the Auto tab keeps its own chips). The robot detail box is hidden until a robot is selected (no "Select a robot" hint).
 
 **Robots** (`/match/<match>/robots`, `js/stats.js`; rebuilt 22 Dec 2026): the six robots side by side (fuel, fuel in auto,
-passes, defence, distance; the highest in each column in yellow), then the picked one, at first the one with the most
-fuel: a sentence with its numbers, where it was (time spent, or its path), its time by zone, and its fuel shift by
-shift with the range of each estimate. Passes and defence come from `season_matches.json`, the rest from `meta.json`.
+passes, defence, distance; the highest in each column in yellow, a thin line for the range of each fuel estimate), then the picked one, at first the one with the most
+fuel: a sentence with its numbers, its fuel shift by shift with the range of each estimate, where it was (time
+spent, or its path), and its time by zone. Passes and defence come from `season_matches.json`, the rest from `meta.json`.
 The full tables, and our fuel count beside the official one, are in the "All numbers" fold. Shifts have the game
 manual's names here: the broadcast's shift 1 of 6 is the transition, 2 to 5 are shifts 1 to 4, 6 is the end game.
 
@@ -496,7 +492,7 @@ the exports and every statistic are unchanged (they still count the estimated po
   robot is seen again the marker jumps to it: no line is drawn across the gap (clearer on a phone than a dashed
   link). The Auto map's bold "driven so far" path also leaves not-seen stretches out; its faint whole-auto path (the
   exported `meta.auto` summary, estimated parts dashed) is unchanged.
-- Live table and detail panel: "Out of view" in place of zone and speed; the tooltips say "not seen N s".
+- Detail panel: "out of view" in place of zone and speed; the tooltips say "not seen N s".
 - Timeline and Auto scrubber: a gap in the robot's lane.
 - Key: one line under the 2D maps ("faint: out of view, shown where last seen") and a "Not seen" paragraph
   in Help. Tests: `tests/dashboard/not_seen.test.mjs`, `tests/test_render_not_seen.py`.
@@ -560,7 +556,7 @@ follows Playback (video, map, map toggles, then the rest; transport docked at th
   start = marker in a white/black ring (hollow when the start position was estimated), end = cross, yellow rays where
   shooting bursts were detected). A scrubber in seconds of auto has
   the same lanes as Playback's timeline. Below, a small picture per robot, drawn as on the team pages (`drawAutos`: own
-  wall on the left), with its fuel, where it started and when it scored (`autoWords`).
+  wall on the left), with its fuel and that estimate's range (`barHtml`), where it started and when it scored (`autoWords`).
 - A team's autos are drawn in one "own-alliance" frame. The REBUILT field is point-symmetric: the red and
   blue towers (y 4.32 / 3.75 m), depots (2.11 / 5.96 m) and outposts (7.40 / 0.67 m) and the AprilTags map onto each
   other under a 180-degree rotation about the field centre, (x, y) -> (L - x, W - y), not under a mirror (which would
@@ -570,8 +566,10 @@ follows Playback (video, map, map toggles, then the rest; transport docked at th
 **The Blue Alliance** (official data, fetched by the exporter, never by the page): team numbers, match names and
 the event link out to thebluealliance.com (small ↗; plain links, the page itself never contacts TBA; team numbers
 link to the dashboard's own team page when the team has one). Event pages: match list, scores, ranks and records
-from the event file. Match header: official scores and winner. Playback: the official result (fuel in and after auto, tower
-points, points from fouls, ranking points). Robots, under "All numbers": official hub fuel per period
+from the event file. Match header: official scores and winner. A small TBA link sits beside the match's name. Playback:
+the official result (`officialResult` in `js/tba.js`): both scores with their ranking points, the points by part of the
+match (they add up to the score), and links to the match on The Blue Alliance and on FIRST's results site (`firstUrl`;
+checked 22 Dec 2026 on a sample from every event on the site: same teams and scores). Robots, under "All numbers": official hub fuel per period
 beside the score bar's count for the same period (bar shift 1 = transition, 2-5 = shifts 1-4, 6 = endgame). Auto: official auto fuel per alliance. Team page: nickname, event rank and record, TBA
 ranking averages, component OPR for fuel vs the pipeline's per-match estimate, and every match the team has at the
 event (partners, opponents, score, result, RP) with the analysed ones marked and a Replay button. Nicknames appear

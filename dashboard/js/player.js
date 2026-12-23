@@ -145,7 +145,7 @@ export class Player {
     if (mode !== "local" && this.video.getAttribute("src")) { this.video.pause(); this.video.removeAttribute("src"); this.video.load(); }
     if (mode === "virtual") {
       const why = [this.problem.youtube, this.problem.local && this.problem.local !== "checking…" && `local file: ${this.problem.local}`].filter(Boolean);
-      this.message(quiet ? "" : `No video for this match (${why.join("; ") || "none available"}). The map, timeline and cards play on a virtual clock.`);
+      this.message(quiet ? "" : `No video for this match (${why.join("; ") || "none available"}). The field and timeline play on a virtual clock.`);
     } else this.message("");
     if (!quiet) this.onState();
   }
@@ -430,7 +430,7 @@ export class Player {
     this.problem.youtube = why;
     if (this.mode === "youtube") {
       this.setMode(this.avail.local ? "local" : "virtual", { auto: true }).then(() => {
-        this.message(`${this.problem.youtube}. ${this.mode === "local" ? "Playing the local file instead." : "The map, timeline and cards still play, without the video."}`,
+        this.message(`${this.problem.youtube}. ${this.mode === "local" ? "Playing the local file instead." : "The field and timeline still play, without the video."}`,
           { href: `https://www.youtube.com/watch?v=${encodeURIComponent(this.m.meta.youtube.id)}`, text: "Watch it on YouTube" });
       });
     } else this.onState();

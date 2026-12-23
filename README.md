@@ -23,7 +23,7 @@ Markdown in [`docs/`](docs/) is the in-repo summary.
 <p align="center">
   <img src="docs/images/site-match-phone.jpg" width="240" alt="The match page on a phone: header, final score, the broadcast video paused mid-match and the 3D field view under it">
   <img src="docs/images/site-auto-phone.jpg" width="240" alt="The Auto tab on a phone: each robot's autonomous path on the 2D field map, with start points, shooting marks and a key">
-  <img src="docs/images/site-robot-610-phone.jpg" width="240" alt="The Robots tab of a match: six robots compared by fuel, fuel in auto, passes, defence and distance, and team 610 in detail with a heat map of where it spent the match">
+  <img src="docs/images/site-robot-610-phone.jpg" width="240" alt="The Robots tab of a match: six robots compared by fuel, fuel in auto, passes, defence and distance, and team 610 in detail with its estimated fuel shift by shift">
 </p>
 <p align="center">
   <img src="docs/images/3d-red2-station-teleop.jpg" width="32%" alt="3D replay from the Red 2 driver station during teleop, balls arcing into the red hub">

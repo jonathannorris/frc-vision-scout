@@ -1,0 +1,26 @@
+// The official result on the match page (js/tba.js): FIRST's address of a match, and the points by part of the match.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { firstUrl, officialResult } from "../../dashboard/js/tba.js";
+
+const at = (p) => `https://frc-events.firstinspires.org/2026/${p}`;
+test("a match's page on FIRST's site", () => {
+  assert.equal(firstUrl("2026onnob_qm14"), at("ONNOB/qualifications/14"));
+  assert.equal(firstUrl("2026onnob_sf7m1"), at("ONNOB/playoffs/7"));
+  assert.equal(firstUrl("2026arc_f1m3"), at("ARCHIMEDES/playoffs/16"));      // the finals follow the bracket's 13 matches
+  assert.equal(firstUrl("2026oncmp_f1m2", false), at("ONCMP/playoffs/2"));   // an event with finals only
+  for (const k of ["", null, "2026onnob", "2026onnob_qf1m2"]) assert.equal(firstUrl(k), null);
+});
+
+const side = (score, hub, o = {}) => ({ score, rp: null, bonus_rp: [], hub, tower_points: 0, foul_points: 0, adjust_points: 0, surrogates: [], dqs: [], ...o });
+const hub = (a, t, s1, s2, s3, s4, e) => ({ autoCount: a, transitionCount: t, shift1Count: s1, shift2Count: s2, shift3Count: s3, shift4Count: s4, endgameCount: e });
+test("the rows add up to the score; links to both sites; no ranking points in the playoffs", () => {
+  const meta = { event_key: "2026onnob", tba_match_key: "2026onnob_sf7m1", tba: { winner: "red", red: side(444, hub(49, 16, 103, 0, 116, 0, 145), { foul_points: 15 }), blue: side(273, hub(87, 28, 0, 52, 0, 57, 44), { foul_points: 5 }) } };
+  const h = officialResult(meta), rows = [...h.matchAll(/<div class="r"><b class="m?">(\d+)<.*?<b class="m?">(\d+)<\/b><\/div>/g)];
+  assert.equal(rows.length, 9);
+  assert.equal(rows.reduce((s, r) => s + +r[1], 0), 444);
+  assert.equal(rows.reduce((s, r) => s + +r[2], 0), 273);
+  assert.match(h, /thebluealliance\.com\/match\/2026onnob_sf7m1/); assert.match(h, /ONNOB\/playoffs\/7/);
+  assert.doesNotMatch(h, /ranking point/);
+  assert.match(officialResult({ ...meta, tba: null }), /No official result yet/);
+});

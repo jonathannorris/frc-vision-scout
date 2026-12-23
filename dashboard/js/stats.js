@@ -28,15 +28,22 @@ export function robotNumbers(meta, s, figs) {
   if (isAbsent(meta, s) || isDoubtful(meta, s)) return null;
   const sc = scoutRow(meta, s) || {}, sm = summaryRow(meta, s) || {}, f = (figs && figs.get(meta.id, s)) || {};
   const n = (v) => (fin(v) ? v : null), ft = +ftNum(sm.distance_m ?? sc.distance_m);
-  return { fuel: n(sc.total_fuel_est), auto: n(sc.auto_fuel_est), pass: n(f.pass_own), def: n(f.def_s), ft: n(ft) };
+  return { fuel: n(sc.total_fuel_est), auto: n(sc.auto_fuel_est), range: { fuel: [sc.total_fuel_low, sc.total_fuel_high], auto: [sc.auto_fuel_low, sc.auto_fuel_high] }, pass: n(f.pass_own), def: n(f.def_s), ft: n(ft) };
 }
 const COLS = [["fuel", "Fuel", ""], ["auto", "In auto", ""], ["pass", "Passes", ""], ["def", "Defence", " s"], ["ft", "Distance", " ft"]];
+// a bar with how low and how high the estimate could be as a thin line through its end
+export function barHtml(v, range, full) {
+  const x = (q) => ((q / (full || 1)) * 100).toFixed(1), [lo, hi] = range || [];
+  return `<span class="eb-bar"><i style="width:${v && full ? Math.max(1.5, +x(v)) : 0}%"></i>${fin(lo) && hi > lo ? `<u style="left:${x(lo)}%;width:${x(hi - lo)}%" title="could be ${lo} to ${hi}"></u>` : ""}</span>`;
+}
 export function compareHtml(meta, figs, sel) {
   const rows = SLOTS.map((s) => [s, robotNumbers(meta, s, figs)]);
   const top = Object.fromEntries(COLS.map(([k]) => [k, Math.max(0, ...rows.map(([, n]) => (n && n[k]) || 0))]));
+  // the fuel columns are drawn to the highest any estimate could be, so every range fits
+  const full = Object.fromEntries(COLS.map(([k]) => [k, Math.max(top[k], ...rows.map(([, n]) => (n && n.range[k] && n.range[k][1]) || 0))]));
   return `<div class="rb-cmp"><div class="r ax"><span>Team</span>${COLS.map(([, name]) => `<span>${name}</span>`).join("")}</div>
     ${rows.map(([s, n]) => `<button type="button" class="r ${meta.robots[s].alliance}${s === sel ? " on" : ""}" data-slot="${s}" aria-pressed="${s === sel}"><b class="tm">${esc(teamShort(meta, s))}</b>${n
-      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${v !== null && v > 0 && v === top[k] ? " top" : ""}"><span class="sr">${name} </span>${v === null ? "–" : `${Math.round(v)}<small>${u}</small>`}<i style="width:${v && top[k] ? Math.max(2, (v / top[k]) * 100).toFixed(1) : 0}%"></i></span>`; }).join("")
+      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${v !== null && v > 0 && v === top[k] ? " top" : ""}"><span class="sr">${name} </span>${v === null ? "–" : `${Math.round(v)}<small>${u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
       : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : "May not have played: numbers left out"}</span>`}</button>`).join("")}</div>`;
 }
 // the robot shown first: the one with the most fuel
@@ -83,12 +90,12 @@ export function robotDetail(meta, s, mode) {
     fin(sm.distance_m) ? `Drove <b>${ftNum(sm.distance_m)} ft</b>, ${ftNum(sm.mean_speed_mps, 1)} ft/s on average.` : "", sureText(meta, s)].filter(Boolean);
   return `${head}<p class="ec-lead">${say.join(" ")}</p>
     <div class="ec-grid rb-two">
+      <section><h3>Fuel through the match</h3>${periodBars(meta, s)}
+        <p class="note small">The thin line shows how far off an estimate could be. A greyed shift is one in which its hub was not counting.</p></section>
       <section><div class="rb-t"><h3>Where it was</h3><div class="ec-seg" id="mapModeSeg" role="group" aria-label="Field view"><button type="button" data-mode="heat" class="${mode === "heat" ? "on" : ""}">Time spent</button><button type="button" data-mode="path" class="${mode === "path" ? "on" : ""}">Path</button></div></div>
         <canvas class="rb-map" id="rbMap" aria-label="${mode === "heat" ? "Where the robot spent the match" : "The robot's path"} on the field, red end on the left"></canvas>
         <p class="note small">${mapNote(mode)}</p>
-        ${zoneBar(meta, s)}</section>
-      <section><h3>Fuel through the match</h3>${periodBars(meta, s)}
-        <p class="note small">The thin line shows how far off an estimate could be. A greyed shift is one in which its hub was not counting.</p>
+        ${zoneBar(meta, s)}
         <button type="button" class="ec-more" data-play="${esc(meta.id)}" data-slot="${s}">Watch it in the replay</button></section>
     </div>`;
 }
@@ -99,29 +106,28 @@ export function drawRobotMap(canvas, field, meta, s, mode) {
   if (!(w > 0 && h > 0)) return;
   const T = fieldTransform(field, w, h, 0.1, 0), rob = meta.robots[s];
   darkField(g, field, T, true);
-  if (mode === "heat") drawHeat(g, T, rob, "#ffd83a"); else drawPath(g, T, rob);
+  if (mode === "heat") drawHeat(g, T, rob); else drawPath(g, T, rob);
 }
-function drawHeat(g, T, rob, color) {
-  const { nx, ny, frames, cell_m } = rob.heat;
-  let a = Float32Array.from(frames);
-  for (let pass = 0; pass < 2; pass++) a = blur(a, nx, ny);
-  let mx = 0; for (const v of a) if (v > mx) mx = v;
-  if (mx <= 0) return;
-  // one pixel per cell, alpha = sqrt(time share), then scaled onto the field with smoothing (x mirrored: red left)
+// time spent: fades in from nothing, light grey where the robot passed, yellow where it stayed
+function drawHeat(g, T, rob) {
+  const { nx, ny, frames, cell_m } = rob.heat, K = 4, W = nx * K, H = ny * K;
+  let a = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) a[y * W + x] = frames[Math.floor(y / K) * nx + Math.floor(x / K)];
+  for (let pass = 0; pass < 14; pass++) a = blur(a, W, H);
+  const seen = [...a].filter((v) => v > 0.01).sort((p, q) => p - q), top = seen[Math.floor(seen.length * 0.985)]; // one long stop must not hide the rest
+  if (!top) return;
   const img = document.createElement("canvas");
-  img.width = nx; img.height = ny;
-  const ic = img.getContext("2d"), id = ic.createImageData(nx, ny);
-  const n = parseInt(color.slice(1), 16), cr = (n >> 16) & 255, cg = (n >> 8) & 255, cb = n & 255;
-  for (let i = 0; i < nx * ny; i++) {
-    const v = a[i];
-    id.data[4 * i] = cr; id.data[4 * i + 1] = cg; id.data[4 * i + 2] = cb;
-    id.data[4 * i + 3] = v <= mx * 0.01 ? 0 : Math.round(255 * Math.min(0.95, 0.12 + 0.83 * Math.sqrt(v / mx)));
+  img.width = W; img.height = H;
+  const ic = img.getContext("2d"), id = ic.createImageData(W, H), lo = [150, 166, 194], hi = [255, 216, 58];
+  for (let i = 0; i < a.length; i++) {
+    const t = Math.min(1, Math.sqrt(a[i] / top)), k = Math.min(1, Math.max(0, (t - 0.45) / 0.35));
+    for (let c = 0; c < 3; c++) id.data[4 * i + c] = lo[c] + (hi[c] - lo[c]) * k;
+    id.data[4 * i + 3] = 255 * Math.min(0.92, t * t * (3 - 2 * t) * 1.05);
   }
   ic.putImageData(id, 0, 0);
   g.save();
   const [x0, y0] = T.px(0, 0);
-  g.translate(x0, y0);
-  g.scale(-T.s * cell_m, T.s * cell_m);
+  g.translate(x0, y0); g.scale(-T.s * cell_m / K, T.s * cell_m / K); // x mirrored: red end on the left
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
   g.drawImage(img, 0, 0);
   g.restore();
@@ -147,7 +153,7 @@ function drawPath(g, T, rob) {
   for (const [at, c] of [[first, "#63c98b"], [last, "#ffd83a"]]) if (at) { g.fillStyle = c; g.beginPath(); g.arc(...at, 5, 0, Math.PI * 2); g.fill(); }
   g.restore();
 }
-const mapNote = (mode) => (mode === "heat" ? "Brighter means more time there." : "It starts at the green dot and ends at the yellow one. Dotted where the camera lost it.");
+const mapNote = (mode) => (mode === "heat" ? "Yellow is where it spent the most time." : "It starts at the green dot and ends at the yellow one. Dotted where the camera lost it.");
 
 // ---------------------------------------------------------------- tables
 export function scoutingTable(meta) {
