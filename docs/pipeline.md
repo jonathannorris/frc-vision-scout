@@ -233,7 +233,9 @@ after frame), and cuts `[s, e)`: frame `s - 1` and frame `e` show consecutive mo
 still moves a little after the clock has stopped (it stutters before it stands still), the cut starts where the
 replayed clock shows the live clock would have ticked on, not where the picture stood still. When the picture
 goes back less than a second before a tick, the higher clock reading shows for only a few frames; that counts as
-a rewind only after a long hold, with a frozen picture and replayed boxes that clearly match (2026oncmp2_qm46). In every stage
+a rewind only after a long hold, with a frozen picture and replayed boxes that clearly match (2026oncmp2_qm46). When it goes back
+less than a second and stays inside the same clock second, the clock never rises at all: the held clock then counts as a stall when the
+replayed boxes match at the clock's own delay and clearly worse a few frames beside it (2026onwin sf1m1, sf3m1, sf4m1, sf12m1, qm46). The same test finds a replay behind a score bar that stood still (2026onham_qm32, qm33). In every stage
 the cut frames are left out of match time: the tracker links, stitches and smooths on match frames (the frames on
 either side of a cut are consecutive), launches in a cut are dropped, fuel runs on match frames, and robot distance,
 speeds, zone seconds, seen shares, identity seconds, shooting seconds, period lengths and hub-active shares count only
@@ -244,6 +246,16 @@ and field holds the frame before the cut inside it (`tracks.csv` keeps six rows 
 `FRC_STALL_CUT=0` turns the rule off (every stage as before). One known gap, left as is: the batch's per-match
 detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
 match window, cut frames included; its tracking statistics leave the cuts out. These are run diagnostics, not records.
+
+**The end of the match.** The window ends at the first 0:00 of teleop, but never more than a second after the clock's last reading has run out: a
+picture that freezes in the last seconds stands there until the recording jumps to a moment after the match, and 0:00 shows only then (29 matches of
+Windsor ran 3 to 6 s too long). The frozen frames before the buzzer are match time without a picture ("unseen": no detections are used). The same
+clock rule keeps auto from ending after teleop has begun (2026onham_qm37). Score bars stored before 23 Dec 2026 need no new reading: a batch run brings
+`overlay.csv` and `overlay_summary.json` to these rules before it tracks a match (`overlay.recheck_end`); finished matches stay as they are.
+
+**Records that stay short or long, rightly.** Where the recording skips the last seconds (0:13, then the field after the match; 52 matches of Windsor, 8 to
+13 s) they are not on the video and the record is that much shorter. Many Newton matches of Houston 2026 run up to 8 s longer than the clock: the picture
+itself plays unevenly, a few frames too many in many single seconds while the robots move, so there is nothing to cut.
 
 ### Stitching solve (`FRC_MILP_FAST`)
 

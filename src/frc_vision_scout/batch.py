@@ -1359,6 +1359,14 @@ class Runner(MatcherFirstMixin):
             self.phase[m] = "stopped"   # layout_unsupported / no_bar found earlier
             self.refresh(m)
             return
+        if not self.needs(m, "overlay") and (self.needs(m, "track") or not stage_done(st, "track")):
+            # a score bar stored before the rule: the match's end is brought to it before anything is tracked. A finished match stays as it is
+            from .overlay import recheck_end
+
+            c = recheck_end(OUT_DIR / m)
+            if c:
+                self.log(f"{m}: match end {c['from']} -> {c['to']}: {c['note']}")
+                collect_info(m, st)
         ov = (st.get("info") or {}).get("overlay") or {}
         ev = ov.get("events") or {}
         if ov and not self.needs(m, "overlay") and (ev.get("match_start") is None or ev.get("match_end") is None):

@@ -1,0 +1,128 @@
+"""The record ends at the buzzer (experiment 101): a picture that freezes before the end and never comes back, a freeze that goes back less than a second,
+and score bars stored before the rule. Synthetic clocks and boxes as in test_broadcast_stalls.py, numbers after 2026onwin qm46, qm30 and sf1m1."""
+import importlib.util
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from frc_vision_scout import config as cfg
+from frc_vision_scout import overlay as OV
+from frc_vision_scout import stalls as ST
+
+_s = importlib.util.spec_from_file_location("stall_cases", Path(__file__).with_name("test_broadcast_stalls.py"))
+B = importlib.util.module_from_spec(_s)
+_s.loader.exec_module(B)
+FPS, TS = B.FPS, B.TS
+
+
+@pytest.fixture(autouse=True)
+def fps(monkeypatch):
+    monkeypatch.setattr(cfg, "FPS", FPS)
+
+
+def tail(ov, det, at, stands, after=200):
+    """The picture of frame at - 1 stands for `stands` frames, then the recording shows a moment after the match (0:00, other boxes)."""
+    ov, det = ov[ov.frame < at], det[det.frame < at]
+    v, last = ov.timer_s.iloc[-1], det[det.frame == at - 1]
+    more = pd.DataFrame({"frame": range(at, at + stands + after), "timer_s": [v] * stands + [0.0] * after, "red_score": 0, "blue_score": 0})
+    d = pd.concat([last.assign(frame=f) if f < at + stands else last.assign(frame=f, x0=last.x0 + 300, x1=last.x1 + 300) for f in more.frame])
+    return pd.concat([ov, more], ignore_index=True), pd.concat([det, d], ignore_index=True)
+
+
+def end_of(ov, zero_at):
+    ev = {"match_end": zero_at}
+    OV._limit_end(ev, ov.timer_s.to_numpy(float), ov.frame.to_numpy(), TS, zero_at)
+    return ev
+
+
+def test_frozen_to_the_end_ends_when_the_clock_runs_out():
+    ov, det, ev, _ = B.build()
+    at = TS + 30 * 136 + 14                                   # 0:04 has shown for 14 frames when the picture stops
+    ov, det = tail(ov, det, at, 234)
+    e = end_of(ov, at + 234)
+    assert e["match_end"] == TS + 30 * 140 and "0:04" in e["match_end_note"]      # not at 0:00, 4.3 s later
+    r = ST.detect(ov, {**ev, "match_end": e["match_end"]}, FPS, det)
+    assert r["cuts"] == [] and r["unseen"] == [[at, e["match_end"]]] and [s["kind"] for s in r["stalls"]] == ["freeze_end"]
+
+
+def test_an_ordinary_end_and_a_skipped_end_stay():
+    ov, _, _, _ = B.build()
+    zero = int(ov.frame[(ov.frame > TS) & (ov.timer_s == 0)].iloc[0])
+    assert end_of(ov, zero) == {"match_end": zero}
+    ov2 = ov.copy()                                           # 0:13 and then the scene after the match: those seconds are not on the video
+    cut = TS + 30 * 127 + 20
+    ov2.loc[ov2.frame >= cut, "timer_s"] = 0.0
+    assert end_of(ov2, cut) == {"match_end": cut}
+    ov3 = ov.copy()                                           # a wrong 7 for five frames near the end is no reading
+    ov3.loc[zero - 40:zero - 36, "timer_s"] = 7.0
+    assert end_of(ov3, zero) == {"match_end": zero}
+
+
+def test_a_stall_that_goes_back_near_the_end_keeps_its_end():
+    at = TS + 30 * 137 + 10                                   # 0:03, frozen 8 s, then 2 s shown again: the clock's last run counts
+    ov, _, _, _ = B.build([(at, "rewind", 240, 70)])
+    zero = int(ov.frame[(ov.frame > at) & (ov.timer_s == 0)].iloc[0])
+    assert end_of(ov, zero) == {"match_end": zero}
+
+
+def test_a_freeze_that_goes_back_less_than_a_second_is_cut():
+    at = TS + 30 * 25 + 27                                    # the last frames of a second: 24 frames back stay inside it, the clock never rises
+    ov, det, ev, truth = B.build([(at, "rewind", 236, 24)])
+    assert not ST.find_rewinds(ov.frame, ov.timer_s, TS, ev["match_end"], FPS)
+    r = ST.detect(ov, ev, FPS, det)
+    assert r["cuts"] == [list(truth[0])], (r["cuts"], truth)
+    assert abs(ST.clock_check(ov, ev, FPS, r["cuts"])["teleop"]) <= 2
+
+
+def test_a_paused_clock_with_standing_robots_is_not_cut():
+    at = TS + 30 * 25 + 27                                    # clock held 8.5 s, the robots stand for 7.8 s of it and then drive on: a field stop
+    ov, det, ev, _ = B.build([(at, "stop", 256, 0)], still=[(at, at + 235)])
+    r = ST.detect(ov, ev, FPS, det)
+    assert r["cuts"] == [], r["stalls"]
+
+
+def test_stored_score_bars_are_brought_to_the_rule(tmp_path):
+    ov, _, ev, _ = B.build()
+    at = TS + 30 * 138 + 5
+    ov, _ = tail(ov, pd.DataFrame({"frame": [at - 1], "x0": 0.0, "y0": 0.0, "x1": 9.0, "y1": 9.0}), at, 240)
+    zero = at + 240
+    ov["phase"] = np.where(ov.frame < TS, "auto", np.where(ov.frame < zero, "teleop", "post"))
+    ov.to_csv(tmp_path / "overlay.csv", index=False)
+    s = {"events": {**ev, "match_end": zero}, "events_t": {"match_end": round(zero / FPS, 3)}, "frames_in_match": 1000}
+    (tmp_path / "overlay_summary.json").write_text(json.dumps(s))
+    c = OV.recheck_end(tmp_path)
+    want = TS + 30 * 140
+    assert (c["from"], c["to"]) == (zero, want)
+    n, t = json.loads((tmp_path / "overlay_summary.json").read_text()), pd.read_csv(tmp_path / "overlay.csv")
+    assert n["events"]["match_end"] == want and n["events_t"]["match_end"] == round(want / FPS, 3) and n["frames_in_match"] == 1000 - (zero - want)
+    assert (t.phase[t.frame >= want] == "post").all() and (t.phase[(t.frame >= TS) & (t.frame < want)] == "teleop").all()
+    assert OV.recheck_end(tmp_path) is None                   # a second time changes nothing
+
+
+def test_auto_ends_before_teleop_starts(tmp_path):
+    """2026onham_qm37: the bar is unreadable from 0:04 of auto until teleop's 2:19, so auto seemed to end after teleop had begun."""
+    ov, _, ev, _ = B.build()
+    ov.loc[(ov.frame > 490) & (ov.frame < TS + 30), "timer_s"] = np.nan        # 0:04 came up at frame 480
+    d, e = OV.derive_phases(ov.assign(shift_num=np.nan))
+    assert (e["auto_end"], e["teleop_start"]) == (600, TS) and (d.phase[(d.frame >= 600) & (d.frame < TS)] == "transition").all()
+    zero = e["match_end"]
+    ov["phase"] = np.where(ov.frame < TS + 30, "auto", np.where(ov.frame < zero, "teleop", "post"))
+    ov.to_csv(tmp_path / "overlay.csv", index=False)
+    s = {"events": {"match_start": 0, "auto_end": TS + 30, "teleop_start": TS, "match_end": zero}, "events_t": {"match_end": round(zero / FPS, 3)}}
+    (tmp_path / "overlay_summary.json").write_text(json.dumps(s))
+    OV.recheck_end(tmp_path)
+    n, t = json.loads((tmp_path / "overlay_summary.json").read_text()), pd.read_csv(tmp_path / "overlay.csv")
+    assert n["events"]["auto_end"] == 600 and n["events"]["match_end"] == zero and list(t.phase) == list(d.phase)
+
+
+def test_a_replay_behind_a_frozen_score_bar_is_cut():
+    """2026onham_qm33: the score bar stands at 0:57 for 40 s while the match goes on; the picture's freeze and replay lie behind it, so the clock shows neither."""
+    at = TS + 30 * 100 + 10
+    ov, det, ev, truth = B.build([(at, "rewind", 240, 66)])
+    a, b = TS + 30 * 83, at + 306 + 200                       # the bar stands from 0:57 until well after the replay
+    ov.loc[(ov.frame >= a) & (ov.frame < b), "timer_s"] = 57.0
+    r = ST.detect(ov, ev, FPS, det)
+    assert r["cuts"] == [list(truth[0])], (r["cuts"], truth)
