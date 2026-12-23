@@ -1169,6 +1169,42 @@ merging, classifying and writing about 1 s. The image work grows with the number
 number of blobs, the fits with the number of tracklets of five or more points. Before, the original code spent
 about 46% of its time on the flight fits, 30% on linking and 12% on classifying.
 
+### Hot spots in Blood (`FRC_NATIVE`, off by default)
+
+Since 23 Dec 2026 the slowest loops of the tracker, the shots stage and the scoring counter also exist in
+[Blood](https://blood-lang.org) (`src/frc_vision_scout/native_src/blood/`, called through `native.py`). The Python code
+stays the default and the reference (experiment 106).
+
+| `FRC_NATIVE` | What runs |
+|---|---|
+| unset or `off` | the Python code |
+| `blood` | the Blood kernels; any that fails goes on in Python and says so once on stderr |
+
+```sh
+src/frc_vision_scout/native_src/build.sh                                  # for this machine
+LLVM_BIN=<folder of llvm-ar and ld.lld> .../native_src/build.sh linux     # the x86-64 Linux library, also from a Mac
+```
+
+- The library is not in git. A missing one, one built from other sources, or one that does not load means Python. A Linux
+  machine needs only the file `native_src/lib/libkern_blood.so` with its `.sources` note, glibc 2.34 or newer and a processor
+  with AVX2; no Blood and no compiler.
+- `build.sh` accepts exactly Blood 0.0.20, from an archive with a known checksum: the language still changes with every
+  release.
+- **Who changes the Python code of a hot spot changes the kernel too.** The spots are the calls of `native.use(...)`;
+  `tests/test_native.py` runs both and compares them.
+- The sums run in another order, so numbers differ from about the ninth digit on. The choices are the same: every
+  compared output file was byte-identical on four matches on macOS (split layout, California, Houston) and on three on Linux.
+
+Tracker (one run), shots, scoring counter and fuel split together, seconds, median of two runs on the home PC beside another job:
+
+| Match | Python | Blood |
+|---|---|---|
+| `2026onnob_sf7m1` | 41.0 | 14.9 |
+| `2026oncmp1_f1m1` | 86.3 | 49.6 |
+| `2026capin_f1m1` | 60.4 | 20.0 |
+
+What is left is mostly the stitching solve, which is compiled already, and reading and writing files.
+
 ### Faster overlay
 
 Since 13 Dec 2026 the score-bar stage (`overlay.py`) runs two speed settings by default, in the batch and in the
