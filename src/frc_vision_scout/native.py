@@ -1,7 +1,7 @@
-"""Hot spots of the shots, fuel and tracker stages written in Blood (experiment 106), behind a switch, off by default.
+"""Hot spots of the shots, fuel and tracker stages written in Blood (experiment 106), used by default.
 
-    FRC_NATIVE unset / off    the Python code
-    FRC_NATIVE=blood          the kernels of native_src/; build them first: native_src/build.sh
+    FRC_NATIVE unset / blood    the kernels, from the libraries in native_src/lib (after a change of the sources: native_src/build.sh)
+    FRC_NATIVE=off              the Python code
 
     solve_batch   shots_fastfit._solve_batch, the stacked robot-anchored flight fits
     free_fits     shots_fit.fit_free and fit_floor, a chain without a robot
@@ -25,6 +25,7 @@ import ctypes as ct
 import functools
 import hashlib
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -45,11 +46,11 @@ _KERNELS = {"solve_batch": ("lllaaadddddaaaaaaaa", None), "fit_arc": ("laaaaiald
 @functools.lru_cache(None)
 def _language(v: str) -> str | None:
     v = v.strip().lower()
-    if v in ("", "0", "off", "no", "false"):
+    if v in ("0", "off", "no", "false"):
         return None
-    if v != "blood":
+    if v not in ("", "blood"):
         raise ValueError(f"{ENV}={v!r}: use blood or off")
-    return v
+    return "blood"
 
 
 class KernelError(RuntimeError):
@@ -62,7 +63,7 @@ def _warn(text: str) -> None:
 
 
 def enabled() -> bool:
-    """Switched on (read at call time) and usable."""
+    """Not switched off (read at call time) and usable."""
     return _language(os.environ.get(ENV, "")) is not None and _lib() is not None
 
 
@@ -82,11 +83,22 @@ def sources() -> str:
     return hashlib.sha256(b"".join(p.read_bytes() for p in sorted((SRC / "blood").glob("[a-z]*.blood")))).hexdigest()
 
 
+def _avx2(info: Path = Path("/proc/cpuinfo")) -> bool:
+    """The Linux library needs it; other systems have no such file and a library for their own processor."""
+    try:
+        return re.search(r"\bavx2\b", info.read_text()) is not None
+    except OSError:
+        return sys.platform != "linux"
+
+
 @functools.lru_cache(None)
 def _lib():
     mark = LIB.with_name(LIB.name + ".sources")
     if not LIB.exists() or not mark.exists() or mark.read_text().split()[0] != sources():
         _warn(f"{LIB} is {'built from other sources' if LIB.exists() else 'missing'}, run {SRC / 'build.sh'}")
+        return None
+    if not _avx2():                                            # it would load, and then end the whole process
+        _warn("this processor has no AVX2")
         return None
     try:
         lib = ct.CDLL(str(LIB))

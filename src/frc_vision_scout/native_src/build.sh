@@ -3,6 +3,7 @@
 #   build.sh          for this machine; needs Blood 0.0.20 (blood-lang.org) on PATH, on Linux also Clang 16 or newer
 #   build.sh linux    the x86-64 Linux library, also from a Mac; needs besides Blood llvm-ar and ld.lld (LLVM_BIN: their
 #                     folder). It runs with glibc 2.34 or newer on processors since 2013 (AVX2), without Blood or Clang there.
+# Both libraries are in git, so that every copy of the code has them: after a change of the sources build both and commit them.
 # Everything it writes stays below this folder.
 set -eu
 cd "$(dirname "$0")"

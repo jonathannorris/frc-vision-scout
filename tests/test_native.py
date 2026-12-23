@@ -1,4 +1,4 @@
-"""FRC_NATIVE: the Blood kernels choose what the Python code chooses (experiment 106). Skipped while the library is not built."""
+"""The Blood kernels (the default) choose what the Python code (FRC_NATIVE=off) chooses, experiment 106. Skipped where there is no library."""
 import types
 
 import numpy as np
@@ -16,7 +16,7 @@ def gave_up(text):
 
 def both(monkeypatch, fn):
     """fn() with the Python code, then with Blood."""
-    monkeypatch.delenv(native.ENV, raising=False)
+    monkeypatch.setenv(native.ENV, "off")
     want = fn()
     monkeypatch.setenv(native.ENV, "blood")
     assert native.enabled()                                    # else both are Python
@@ -34,7 +34,7 @@ def test_stacked_fits(monkeypatch, hub):
     fl = 100.0 - np.tile(np.arange(R), (T, 1))
     a = (d, 100.0 + np.arange(n) + np.zeros((T, 1)), C, 1100.0, fl, g.uniform((4, 1), (12, 7), (T, R, 2)), np.full((T, R, 3), (0.4, 0.65, 0.3)))
     more = (g.uniform((4, 3, 1.8), (12, 5, 1.9), (T, R, 3)), g.uniform(0.6, 1.4, (T, R))) if hub else ()
-    monkeypatch.delenv(native.ENV, raising=False)
+    monkeypatch.setenv(native.ENV, "off")
     th, A, _, res, rms = F._solve_batch(*a, *(x.copy() for x in more))
     monkeypatch.setenv(native.ENV, "blood")
     th2, A2, X2, res2, rms2 = F._solve_batch(*a, *more)
@@ -89,7 +89,7 @@ def test_along_a_flight(monkeypatch, kind):
     g, cam = np.random.default_rng(4), cameras()[kind]
     A, W, n = np.array([3.0, 1.0, 0.6]), np.array([0.6, 1.6, 6.5]), 60
     t = np.arange(n, dtype=float)
-    monkeypatch.delenv(native.ENV, raising=False)
+    monkeypatch.setenv(native.ENV, "off")
     uv, q = cam.both(V.path(A, W, 2.0, t))
     rows = [(k, 0, u, v, r * V.found_size(r) * g.uniform(0.9, 1.1)) for k, (u, v), r in zip(t, uv, q) if np.isfinite(u) and k % 7]
     rows += [(k, 0, *g.uniform((0, 0), (950, 360)), g.uniform(3, 9)) for k in g.integers(0, n, 600)]
@@ -218,9 +218,24 @@ def test_without_a_library_it_goes_on_in_python(monkeypatch, tmp_path, why):
         native._lib.cache_clear()
 
 
+def test_the_libraries_belong_to_these_sources():
+    """Both go into git: who changes a kernel builds both again (native_src/build.sh, build.sh linux)."""
+    for name in ("libkern_blood.dylib", "libkern_blood.so"):
+        assert (native.LIB.with_name(name + ".sources")).read_text().split()[0] == native.sources(), name
+
+
+def test_a_processor_without_avx2(tmp_path):
+    for flags, ok in (("fma avx avx2 bmi1", True), ("fma avx bmi1", False)):
+        (tmp_path / "cpuinfo").write_text(f"flags : {flags}\n")
+        assert native._avx2(tmp_path / "cpuinfo") is ok
+
+
 def test_the_switch(monkeypatch):
-    monkeypatch.delenv(native.ENV, raising=False)
-    assert not native.enabled() and native.use("look", None, None) is None
+    monkeypatch.setattr(native, "_lib", lambda: object())
+    for value, on in ((None, True), ("", True), ("blood", True), ("off", False), ("0", False)):
+        monkeypatch.delenv(native.ENV, raising=False) if value is None else monkeypatch.setenv(native.ENV, value)
+        assert native.enabled() is on
+    assert native.use("look", None, None) is None              # the last one: off
     monkeypatch.setenv(native.ENV, "rust")
     with pytest.raises(ValueError):
         native.enabled()

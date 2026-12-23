@@ -182,7 +182,7 @@ def _solve_batch(d, frames, C, f, fl, xy, priors, hub=None, th_h=None):
     d (T,n,3) unit rays and frames (T,n) of T tracklets of equal length n; per tracklet R hypothesis rows:
     fl (T,R) launch frame, xy (T,R,2) robot centre, priors (T,R,3) (sig_xy, z0_mu, sig_z0); optional hub (T,R,3)
     point and th_h (T,R) flight time of the hub-pass constraint.
-    Returns th (T,R,6), A (T,R,3), X (T,R,n,3) (None with FRC_NATIVE), res = chi2 (T,R), rms_px (T,R).
+    Returns th (T,R,6), A (T,R,3), X (T,R,n,3) (None from Blood), res = chi2 (T,R), rms_px (T,R).
     """
     if (got := native.use("solve_batch", d, frames, C, f, cfg.FPS, fl, xy, priors, hub, th_h)) is not None:
         th, res, rms = got
