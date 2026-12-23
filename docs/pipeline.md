@@ -807,6 +807,27 @@ Other known limits: balls fired side by side stay one lump, seen from the far co
 bright arena screen wash out; where the tracker has a robot in the wrong place its shots go missing or to a partner; human
 throws are unreliable. The range held the truth for 91% of the simulated development robots.
 
+#### Houston and California: the same counter in the field camera
+
+In that layout (`cmp2026`) the two [side views](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default)
+end just above the hub: the top of every flight and nearly every fall into the hub are cut off. Counting there finds no more than
+the old launch finder (54% against 60% on the simulated Daly match, 11% on Einstein). But the field camera stands much closer
+than in Ontario: a ball is 6 to 13 px in radius and in the picture for its whole flight. So the same method runs on that one
+picture (experiment 102), with the same switches, files and columns. It needs `calibration.json`, `tracks.csv`,
+`launches.csv` and `overlay_summary.json`, and no side views. Differences:
+
+- The search covers rows 0-703 of the frame as broadcast (`view_balls.field_area`), without the score bar.
+- A launch must rise over 1.7 m (5.6 ft, `OVER`). This removes balls bouncing on the floor and in robots: false launches on
+  the simulated Daly match fell from 597 to 19.
+- A flight from outside the own side into the own hub is not believed (scores come from the alliance zone).
+- Balls fired side by side count by the yellow they show, up to three to a lump (`LUMP`).
+- **Interlaced videos** (`view_balls.woven`): in the whole Curie Division of the 2026 Championship every frame is woven from
+  two instants and a fast ball is two striped ghosts. There one instant of every frame is used. Without it the counter found
+  56 launches in `2026cur_qm101` for 586 fuel, with it 634.
+- `view_launches_report.json` and `tables.robot_launches` have the `source` `field_camera_v3`; the high of the range is wider.
+
+RESULTS_HERE
+
 ### Fuel from the alliance views (`FRC_FUEL_FROM_VIEWS`, off by default)
 
 With `FRC_FUEL_FROM_VIEWS=1` the batch runs the launch counter above before the fuel stage (`FRC_VIEW_LAUNCHES` is not
