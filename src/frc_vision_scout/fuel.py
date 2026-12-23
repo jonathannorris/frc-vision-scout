@@ -118,6 +118,7 @@ from scipy.stats import gamma as gamma_dist
 
 from .config import DEFAULT_MATCH_ID, out_dir
 from . import config as cfg
+from . import fuel_range as FR
 from . import fuel_views as FV
 from .units import ft
 
@@ -136,7 +137,8 @@ CV_FOLDS = 5
 TAIL_MAX = 180           # frames: search window for counter increases after an arrow turns off
 BAR_SLACK = 6            # frames after match end the bar still updates
 PERIODS_EXTRA = ("post", "total")
-# range (fuel_low / fuel_high): see "Range" in the module docstring and range_bounds()
+# range (fuel_low / fuel_high): see "Range" in the module docstring and range_bounds(); alliances whose attempts were counted
+# in their own view have fuel_range.py's instead (not said in the docstring: fuel_report.json quotes it)
 RANGE_METHOD = "odds_unseen_v1"
 RANGE_ODDS = 2.0         # a robot's seen launches may stand for up to this many times more, or fewer, counted balls
                          # than a partner's (calibrated on the one simulated match with truth, experiment 40)
@@ -988,7 +990,8 @@ def confidence(slot: str, est: int, low: int, high: int, solo: float, partner: s
 def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = None
                  ) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     est = results["est"]
-    rper = range_periods(inp, rb if rb is not None else range_bounds(inp, est), est)
+    rb = rb if rb is not None else range_bounds(inp, est)
+    rper = range_periods(inp, rb, est)
     pp = {k: per_period(inp, r) for k, r in results.items()}
     names = [p[0] for p in inp.periods] + ["total"]
     bounds = {p[0]: (p[1], p[2]) for p in inp.periods}
@@ -998,6 +1001,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
     views = inp.extra.get("views")
     seen_als, caps = views["alliances"] if views else [], _limits_split(inp, est)
     low_als = views.get("low", []) if views else []
+    shared = FR.published(inp, est, rb, caps)[0]      # fuel_range.py: robots whose attempts were counted in their view
     n_balls = lambda x: int(round(x.balls.sum())) if "balls" in x else len(x)   # a flight may stand for two balls
     rows, arows = [], []
     for al in ALLIANCES:
@@ -1029,6 +1033,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                 # published range (RANGE_METHOD): never narrower than the estimate, never above the alliance's balls
                 flo, fhi = rper[(src, pn)]
                 rlo, rhi = max(0, min(e, _floor(flo))), min(tot_al, max(e, _ceil(fhi)), caps[src][pn][1] if src in caps else tot_al)
+                rlo, rhi = shared.get((src, pn), (rlo, rhi))
                 # the grade and its reason follow the published range (GRADE_METHOD); lo, hi (the spread over the
                 # named alternative assumptions) only say whether any assumption credits this robot at all
                 g, why = confidence(src, e, rlo, rhi, solo, inp.teams.get(partner, partner) if partner != "-" else "-",
@@ -1051,10 +1056,10 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                     seconds_shooting=seconds_shooting(inp, src, a, b),
                     shot_alone_frac=round(solo, 2),
                     coasted_launcher_frac=round(coast, 2),
-                    confidence=g, confidence_reason=why, range_method=RANGE_METHOD,
+                    confidence=g, confidence_reason=why, range_method=FR.METHOD if (src, pn) in shared else RANGE_METHOD,
                     grade_method=GRADE_METHOD,
                     **({"launch_source": views.get("source", "alliance_view") if al in seen_als else "field_camera"} if views else {}),
-                    **{"_range_lo": flo, "_range_hi": fhi}, **{f"sc_{k}": v for k, v in vals.items()}))
+                    **{"_range_lo": flo, "_range_hi": fhi, "_range_teleop": shared.get((src, "teleop"))}, **{f"sc_{k}": v for k, v in vals.items()}))
             hp = {k: int(v[(v.alliance == al) & (v.src == "HP") & (v.period == pn)].balls.iloc[0]) for k, v in pp.items()}
             un = {k: int(v[(v.alliance == al) & (v.src == "unattributed") & (v.period == pn)].balls.iloc[0])
                   for k, v in pp.items()}
@@ -1071,6 +1076,7 @@ def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.Da
     est = results["est"]
     rb = rb if rb is not None else range_bounds(inp, est)
     caps = _limits_split(inp, est)
+    running = FR.published(inp, est, rb, caps)[1]
     meta = inp.tracks_meta.copy()
     meta["fuel_est"] = 0
     meta["fuel_low"] = 0
@@ -1091,6 +1097,7 @@ def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.Da
             hi = np.minimum(hi, np.cumsum(inp.inc[al]))
             if s in caps:
                 hi = np.minimum(hi, caps[s]["total"][1])
+            lo, hi = running.get(s, (lo, hi))
             out.append(pd.DataFrame(dict(frame=inp.frames, slot=s, fuel_est=e, fuel_low=lo, fuel_high=hi)))
         un = est.cum[al][len(S)]
         rob = est.cum[al][:3].sum(0)
@@ -1131,20 +1138,31 @@ def bursts(inp: Inputs, res: Result, gap: int = 60, top: int = 3) -> dict:
     return out
 
 
+def teleop_range(inp: Inputs, rf: pd.DataFrame, s: str, caps: dict | None = None) -> tuple[int, int, int]:
+    """(estimate, low, high) of a robot's fuel in teleop: the range of the teleop sum, not the sum of per-shift rounded lows and
+    highs. caps (_limits_split()): never above the high of its scoring attempts in teleop."""
+    x = rf[rf.slot == s].set_index("period")
+    names = [p[0] for p in inp.periods if p[0].startswith("shift") or p[0] == "teleop"]
+    te, best = x.loc[names], x.loc["total", "_range_teleop"]
+    e = int(te.fuel_est.sum())
+    lo = max(0, min(e, _floor(te["_range_lo"].sum())))
+    hi = min(int(te.alliance_counted.sum()), max(e, _ceil(te["_range_hi"].sum())))
+    if isinstance(best, tuple):      # fuel_range.py
+        lo, hi = best
+    if caps and s in caps:
+        top = FV.teleop_high(inp.extra["views"], s, inp.periods, {n: c[0] for n, c in caps[s].items()})
+        hi = max(e, min(hi, caps[s]["total"][1], top))
+    return e, lo, hi
+
+
 def scouting_summary(inp: Inputs, rf: pd.DataFrame, caps: dict | None = None) -> pd.DataFrame:
     rs = pd.read_csv(out_dir(inp.match_id) / "robot_summary.csv").set_index("slot")
     rows = []
-    tele = [p[0] for p in inp.periods if p[0].startswith("shift") or p[0] == "teleop"]
     for s in SLOTS:
         r = rs.loc[s]
         x = rf[rf.slot == s].set_index("period")
         t = x.loc["total"]
-        te = x.loc[tele]
-        te_e, te_lo, te_hi = int(te.fuel_est.sum()), int(te.fuel_low.sum()), int(te.fuel_high.sum())
-        # the teleop range is the range of the teleop sum (not the sum of per-shift rounded lows and highs)
-        te_lo = max(0, min(te_e, _floor(te["_range_lo"].sum())))
-        te_hi = min(int(te.alliance_counted.sum()), max(te_e, _ceil(te["_range_hi"].sum())),
-                    caps[s]["total"][1] if caps and s in caps else 10 ** 9)
+        te_e, te_lo, te_hi = teleop_range(inp, rf, s, caps)
         a = x.loc["auto"]
         notes = note_for(s, x, inp, r)
         rows.append(dict(
@@ -1171,7 +1189,7 @@ def scouting_summary(inp: Inputs, rf: pd.DataFrame, caps: dict | None = None) ->
                 rows[-1]["notes"] = ("may not have played (possible no-show: alliance seen with two robots nearly all "
                                      "match, no bumper read of this team); estimate kept for review, not published. "
                                      + rows[-1]["notes"])
-        rows[-1]["fuel_range_method"] = RANGE_METHOD   # last two columns: how the low and high, and the grade,
+        rows[-1]["fuel_range_method"] = t.range_method   # last two columns: how the low and high, and the grade,
         rows[-1]["fuel_grade_method"] = GRADE_METHOD   # were made
     return pd.DataFrame(rows)
 
@@ -1332,6 +1350,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
                     "(experiment 40: truth inside the range for 6 of 6 robots, 22 of 27 robot-periods); an "
                     "allowance, not a confidence interval",
         alliances=range_diagnostics(inp, results["est"], rb))
+    if any(FR.used(inp, results["est"], al) for al in ALLIANCES):
+        rep["range"]["alliance_views"] = FR.about(inp, results["est"])
     rep["grade"] = dict(
         method=GRADE_METHOD,
         parameters=dict(GRADE_WIDTH=list(GRADE_WIDTH), GRADE_SMALL=GRADE_SMALL, GRADE_MIN_BALLS=GRADE_MIN_BALLS,
@@ -1351,7 +1371,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
         human = inp.launches[(inp.launches.unassigned_reason == "human_player") & (inp.launches.target == "own_hub")].best_slot
         rep["robot_launches"] = FV.robot_launches(views, inp.periods, inp.teams, scored={
             al: (int(total[al]), int((human == f"HP_{al}").sum())) for al in ALLIANCES},
-            fuel={(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()}, more=limits(inp, results["est"]),
+            fuel={(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()} | {
+                (s, "teleop"): teleop_range(inp, rf, s, _limits_split(inp, results["est"]))[1] for s in SLOTS}, more=limits(inp, results["est"]),
             bar={(r.alliance, r.period): int(r.counter_balls) for r in af.itertuples()})
         rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
     rep["bursts"] = bursts(inp, results["est"])
