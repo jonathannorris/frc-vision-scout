@@ -9,7 +9,7 @@ while :; do
     left=1; e=${g#GO_after_}; b=$R/models/base_run_$e
     $PY -c "import json,sys;sys.exit('$e' not in json.load(open('$R/state.json')).get('events_done',{}))" 2>/dev/null || continue
     rm -rf "$b.tmp"
-    if $PY $C/tools/make_base.py $R/data/work/library_match "$b.tmp" --events "$e" && [ "$(wc -l < "$b.tmp/library.csv")" -gt 100 ]; then
+    if $PY $C/tools/make_base.py $R/data/work/library_match "$b.tmp" --events "$e" && [ "$(wc -l < "$b.tmp/library.csv")" -gt "${LEAST:-100}" ]; then
       rm -rf "$b"; mv "$b.tmp" "$b"; touch "$R/$g"; echo "$(date '+%F %T') $b made, $g given"
     else echo "$(date '+%F %T') no library from $e: its entries go on waiting"; sleep 600; fi
   done

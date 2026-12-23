@@ -11,7 +11,7 @@ else
   LIST="for m in \$(cd staged/$E && ls -d 2026*); do find staged/$E/\$m data/out/\$m/status.json -type f; done"
 fi
 ssh -n -o BatchMode=yes steammachine "cd ~/$RR && { $LIST; } | sort > tmp_bring_$E.txt && nice -n 19 xargs -d '\\n' sha256sum < tmp_bring_$E.txt" > "$T/SHA256"
-( cd "$TO" && shasum -a 256 -c "$T/SHA256" 2>/dev/null | sed -n 's/: OK$//p' ) | sort > "$T/have"; cut -c67- "$T/SHA256" | sort > "$T/all"; comm -13 "$T/have" "$T/all" > "$T/want"
+( cd "$TO" && { shasum -a 256 -c "$T/SHA256" 2>/dev/null || true; } | sed -n 's/: OK$//p' ) | sort > "$T/have"; cut -c67- "$T/SHA256" | sort > "$T/all"; comm -13 "$T/have" "$T/all" > "$T/want"
 if [ -s "$T/want" ]; then mkdir "$T/f"; ssh -o BatchMode=yes steammachine "cd ~/$RR && nice -n 19 tar cf - -T -" < "$T/want" | tar xf - -C "$T/f"
   ( cd "$T/f" && grep -Ff "$T/want" "$T/SHA256" | shasum -a 256 --quiet -c - ); ( cd "$T/f" && find . -type d -exec mkdir -p "$TO/{}" \; && find . -type f -exec mv {} "$TO/{}" \; ); fi
 mv "$T/SHA256" "$TO/SHA256"; ( cd "$TO" && shasum -a 256 --quiet -c SHA256 )
