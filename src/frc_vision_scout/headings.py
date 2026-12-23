@@ -225,11 +225,12 @@ def _no_doubles(T: pd.DataFrame) -> pd.DataFrame:
     return T[keep]
 
 
-def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True) -> tuple[pd.DataFrame, dict]:
+def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True, det: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
     """The robots to look at: one row per detection of every `step`-th frame of the match, field picture and (views)
     alliance views, with the geometry the network and the tracker need; and the match's window. The looked-at frames
     are those with (frame - phase) % step == 0: the alliance-view pass has detections only on every VIEW_STEP-th frame
-    counted from its own start, so the grid has to be a part of that one."""
+    counted from its own start, so the grid has to be a part of that one. det: rows of detections.csv to use while that file is
+    still being made (one_pass.py)."""
     from . import side_views as SV, views as V      # SV.base: "blue2" is the blue view after its camera moved
     from .config import out_dir
     from .overlay import require_events
@@ -248,7 +249,7 @@ def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True) -> tuple[pd.
                 src.append((v, Cam(c, r[:2]), od / V.DETECTIONS_FILE, r, lay["masks"]))
     out = []
     for v, C, path, rect, masks in src:
-        d = pd.read_csv(path)
+        d = det if det is not None and v == "field" else pd.read_csv(path)
         d = d[((d.frame - phase) % step == 0) & (d.frame >= a) & (d.frame < b) & (d.conf >= MIN_CONF)]
         if rect is not None:
             d = d[d["view"] == v]
@@ -274,7 +275,7 @@ def boxes(match_id: str, step: int = LOOK_STEP, views: bool = True) -> tuple[pd.
         out.append(T[ok])
     return (_no_doubles(pd.concat(out, ignore_index=True)).sort_values(["frame", "cam"]).reset_index(drop=True),
             {"match": match_id, "start": a, "end": b, "step": step, "phase": phase,
-             "detections_bytes": (od / "detections.csv").stat().st_size})
+             "detections_bytes": (od / "detections.csv").stat().st_size if det is None else 0})
 
 
 class Cutter:
@@ -530,6 +531,9 @@ class Tap:
             self._keep(vp)
         self.busy += time.time() - t
 
+    def field_tiles(self, T: pd.DataFrame) -> np.ndarray:
+        return self.cutter.tiles
+
     def _keep(self, vp) -> None:
         import cv2
 
@@ -552,7 +556,7 @@ class Tap:
         self._keep(vp) if self.pending else None
         T, info = boxes(self.match_id, self.step)
         c = Cutter(self.match_id, T)
-        c.tiles[(T.cam == 0).to_numpy()] = self.cutter.tiles
+        c.tiles[(T.cam == 0).to_numpy()] = self.field_tiles(T)
         views_only = {f: i[c.cam[i] > 0] for f, i in c.by.items() if (c.cam[i] > 0).any()}
         c.by = views_only
         im = np.zeros((1080, 1920, 3), np.uint8)
@@ -564,6 +568,66 @@ class Tap:
         out["added_s"] = round(self.busy + time.time() - t, 1)
         print(f"{self.match_id}: headings added {out['added_s']} s to the view pass", flush=True)
         return out
+
+
+class LiveTap(Tap):
+    """Tap in the detector's own pass (one_pass.py): the field picture's robots are only known when their frames have been through the
+    detector, so its looked-at frames wait for that. lay None: a layout without alliance views, the field picture alone."""
+
+    GROUP = 24      # frames cut at a time (3 MB each)
+
+    def __init__(self, match_id: str, lay: dict | None, looker: Looker, step: int = LOOK_STEP):
+        self.t0, self.busy = time.time(), 0.0
+        self.match_id, self.looker, self.step = match_id, looker, step
+        self.info = boxes(match_id, step, views=False, det=pd.DataFrame(columns=["frame", "x0", "y0", "x1", "y1", "alliance", "conf", "bx", "by"]).astype(
+            {"alliance": str, **{c: float for c in ("frame", "x0", "y0", "x1", "y1", "conf", "bx", "by")}}))[1]
+        self.y0 = lay["band"][0] if lay else 0
+        self.pending: list = []
+        self.kept: dict[int, np.ndarray] = {}
+        self.wait: list = []          # (frame, picture, its detections)
+        self.done: list = []          # (table, tiles) per group
+
+    def _looked_at(self, i: int) -> bool:
+        return (i - self.info["phase"]) % self.step == 0 and self.info["start"] <= i < self.info["end"]
+
+    def add(self, i: int, fr: np.ndarray, vp) -> None:
+        t = time.time()
+        if vp is not None:
+            if self._looked_at(i):
+                self.pending.append((i, fr[self.y0:].copy()))
+            if self.pending and not vp.buf_i:
+                self._keep(vp)
+        self.busy += time.time() - t
+
+    def flushed(self, idx: list, frames: list, rows: list[dict]) -> None:
+        t = time.time()
+        for i, fr in zip(idx, frames):
+            if self._looked_at(i):
+                self.wait.append((i, fr[:540].copy(), [r for r in rows if r["frame"] == i]))
+        if len(self.wait) >= self.GROUP:
+            self._cut()
+        self.busy += time.time() - t
+
+    def _cut(self) -> None:
+        from .detect import table
+
+        rows = [r for w in self.wait for r in w[2]]
+        if rows:
+            T = boxes(self.match_id, self.step, views=False, det=table(rows))[0]
+            c = Cutter(self.match_id, T)
+            for i, im, _ in self.wait:
+                c.add(i, im)
+            self.done.append((T, c.tiles))
+        self.wait.clear()
+
+    def field_tiles(self, T: pd.DataFrame) -> np.ndarray:
+        self._cut()
+        F = T[T.cam == 0]
+        L = pd.concat([d[0] for d in self.done], ignore_index=True) if self.done else F.iloc[:0]
+        cols = ["frame", "bu", "bv", "ppm"]
+        if len(L) != len(F) or not np.array_equal(L[cols].to_numpy(float), F[cols].to_numpy(float)):
+            raise RuntimeError("the robots cut in the pass are not those of detections.csv")
+        return np.concatenate([d[1] for d in self.done]) if self.done else np.zeros((0, TILE_H, TILE_W, 3), np.uint8)
 
 
 # ------------------------------------------------------------------------------------------------ through time

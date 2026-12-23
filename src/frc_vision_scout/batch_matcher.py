@@ -115,6 +115,7 @@ class MatcherFirstMixin:
         self.lib_settled: dict[str, bool] = {}
         self.mf_track: dict[str, str] = {}
         self.mf_rule_new: dict[str, bool] = {}
+        self.balls: dict[str, tuple] = {}         # match -> () while its balls are looked for early, or the post task that waits for them
         self.mf_failed_now: dict[str, set] = {}   # matcher steps that failed in THIS invocation (an earlier failure
         #                                           is retried, as any failed stage of the batch)
 
@@ -261,6 +262,7 @@ class MatcherFirstMixin:
         if (rec.get("status") not in ("ok", "adopted") or self.forced(m, "identify")
                 or (not self.cb and not (rec.get("result") or {}).get("matcher_first"))
                 or any(d in self.ran[m] for d in ("overlay", "detect"))):
+            self.balls_start(m)
             return self.mf_gpu("identify", m)
         return self.mf_after_identify(m)
 
@@ -369,6 +371,20 @@ class MatcherFirstMixin:
         finally:
             self.mf_settle(m)
 
+    def balls_start(self, m: str) -> None:
+        """The balls of the shot counter, while the card reads this match (batch.task_balls); behind every other task in the queue."""
+        from .batch import balls_early
+
+        if m not in self.balls and self.wanted("fuel") and balls_early(self.a.workers):
+            self.balls[m] = ()
+            self.push(5, "balls", (m,))
+
+    def balls_done(self, m: str, result: dict) -> None:
+        held = self.balls.pop(m, ())
+        self.log(f"{m}: balls looked for early {result.get('seconds', 'without success: the fuel stage does it')} s")
+        if held:
+            self.push(*held)
+
     def mf_post(self, m: str) -> None:
         from .batch import POST_STAGES
 
@@ -378,7 +394,15 @@ class MatcherFirstMixin:
                 todo.append(s)
         if todo:
             self.phase[m] = "post"
-            self.push(0, "post", (m, todo, self.a.trim, not self.a.no_export, True))
+            task = (0, "post", (m, todo, self.a.trim, not self.a.no_export, True))
+            if m in self.balls:
+                late = [q for q in self.cpu_q if q[2] == "balls" and q[3][0] == m]
+                if not late:      # being looked for right now: the post task waits for them
+                    self.balls[m] = task
+                    return
+                self.cpu_q.remove(late[0])      # not begun: the fuel stage does it
+                self.balls.pop(m)
+            self.push(*task)
         else:
             self.phase[m] = "done"
 
@@ -449,6 +473,9 @@ class MatcherFirstMixin:
     # ----------------------------------------------------------------- task results
     def mf_finish(self, kind: str, m: str, result: dict) -> bool:
         """Results of the matcher-first tasks; True when handled here."""
+        if kind == "balls":
+            self.balls_done(m, result)
+            return True
         if kind == "trk":
             stage = self.mf_track.pop(m, None) or next(iter(result.get("stages") or {}), "track_noreads")
             self.update(m, result)

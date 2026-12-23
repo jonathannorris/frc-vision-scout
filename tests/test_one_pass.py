@@ -1,0 +1,222 @@
+"""Tests for experiment 105: the decoder's thread cap, the detector's frame window, one pass over the video for several stages
+(one_pass.py) and the balls looked for early in the batch. Synthetic frames only.
+
+    PYTHONPATH=src .venv/bin/python data/work/exp70_low_camera_rerun_20261219/scripts/run_tests_nopytest.py tests/test_one_pass.py
+"""
+import json
+import types
+
+import numpy as np
+import pandas as pd
+
+from frc_vision_scout import batch, batch_matcher, detect, headings, one_pass, shots_detect, track_appearance, video
+
+
+def _summary(tmp_path, monkeypatch, start=500, end=5000, total=6430):
+    monkeypatch.setattr(detect, "out_dir", lambda m: tmp_path)
+    (tmp_path / "overlay_summary.json").write_text(json.dumps({"events": {"match_start": start, "match_end": end}, "frames_total": total}))
+
+
+def test_same_pictures_with_any_number_of_threads(tmp_path, monkeypatch):
+    import cv2
+
+    p = tmp_path / "v.mp4"
+    w = cv2.VideoWriter(str(p), cv2.VideoWriter_fourcc(*"mp4v"), 30, (320, 180))
+    rng = np.random.default_rng(1)
+    for i in range(40):
+        w.write(cv2.resize(rng.integers(0, 255, (18, 32, 3), np.uint8), (320, 180)))
+    w.release()
+    got = {}
+    for n in ("0", "1", "4"):
+        monkeypatch.setenv("FRC_DECODE_THREADS", n)
+        cap, fr = video.open_video(p), []
+        while (x := cap.read())[0]:
+            fr.append(x[1])
+        got[n] = np.array(fr)
+    assert len(got["0"]) == 40 and np.array_equal(got["0"], got["1"]) and np.array_equal(got["0"], got["4"])
+
+
+def test_detector_window_is_whole_batches_around_the_match(tmp_path, monkeypatch):
+    _summary(tmp_path, monkeypatch)
+    monkeypatch.delenv("FRC_DETECT_WHOLE_VIDEO", raising=False)
+    a, b = detect.frames_to_read("m", 6430, 16)
+    assert a % 16 == 0 and b % 16 == 0 and 500 - 300 - 16 < a <= 200 and 5300 <= b < 5316
+    assert detect.frames_to_read("m", 5100, 16)[1] == 5100                  # the video ends first: its last batch is as short as before
+    _summary(tmp_path, monkeypatch, start=100)
+    assert detect.frames_to_read("m", 6430, 16)[0] == 0
+    monkeypatch.setenv("FRC_DETECT_WHOLE_VIDEO", "1")
+    assert detect.frames_to_read("m", 6430, 16) == (0, 6430)
+    monkeypatch.delenv("FRC_DETECT_WHOLE_VIDEO")
+    (tmp_path / "overlay_summary.json").unlink()
+    assert detect.frames_to_read("m", 6430, 16) == (0, 6430)
+
+
+class _Det:
+    """One box per frame, from the frame's own first pixel."""
+    fast = False
+
+    def default_batch(self):
+        return 16
+
+    def detect_batch(self, frames):
+        return [[dict(x0=100.04 + f[0, 0, 0], y0=200.0, x1=190.06 + f[0, 0, 0], y1=290.0, alliance="red", conf=0.91239, bx=140.0, by=280.0)] for f in frames]
+
+
+def _frames(n):
+    rng = np.random.default_rng(0)
+    for i in range(n):
+        f = np.zeros((1080, 1920, 3), np.uint8)
+        f[180:300, 90:460] = np.repeat(np.repeat(rng.integers(0, 255, (6, 37, 3), np.uint8), 20, 0), 10, 1)
+        f[0, 0, 0] = i
+        yield i, f
+
+
+def test_detect_run_hands_on_every_frame_and_row(tmp_path, monkeypatch):
+    _summary(tmp_path, monkeypatch, start=0, end=20)
+    monkeypatch.setattr(detect, "AROUND", 10)
+    monkeypatch.setattr(detect, "match_video_info", lambda m: {"frames": 60})
+    monkeypatch.setattr(detect, "detect_band", lambda m: (0, 540))
+    monkeypatch.setattr(detect, "iter_frames_selected", lambda m, want, start, stop, side_views=False: ((i, f) for i, f in _frames(60) if i in set(want)))
+    seen, rows = [], []
+    taps = types.SimpleNamespace(add=lambda i, fr: seen.append(i), flushed=lambda idx, fr, r: rows.append((idx, len(fr), r)))
+    p = detect.run("m", det=_Det(), taps=taps)
+    d = pd.read_csv(p)
+    assert seen == list(range(32)) == d.frame.tolist()                      # 20 + 10, up to a whole batch
+    assert [len(x[0]) for x in rows] == [16, 16] == [x[1] for x in rows]
+    pd.testing.assert_frame_equal(detect.table([r for x in rows for r in x[2]]), d)
+
+
+def test_colours_batch_by_batch_equal_one_pass_over_the_file():
+    fr = list(_frames(40))
+    det = _Det().detect_batch([f for _, f in fr])
+    raw = detect.table([dict(frame=i, **d) for (i, _), ds in zip(fr, det) for d in ds])
+    k, f = track_appearance.features_of(iter(fr), raw)
+    parts = [track_appearance.features_of(fr[a:a + 16], raw[(raw.frame >= a) & (raw.frame < a + 16)]) for a in (0, 16, 32)]
+    assert len(k) == 40 and k == [x for p in parts for x in p[0]] and np.array_equal(np.array(f), np.array([x for p in parts for x in p[1]]))
+
+
+def test_headings_cut_live_equal_cut_from_the_file(tmp_path, monkeypatch):
+    def boxes(m, step=6, views=True, det=None):
+        d = det if det is not None else whole
+        d = d[(d.frame % step == 0) & (d.conf >= .3)]
+        return (pd.DataFrame(dict(frame=d.frame.to_numpy(int), cam=0, bu=d.bx.to_numpy(float), bv=d.by.to_numpy(float), ppm=70.0)),
+                {"phase": 0, "start": 0, "end": 60, "step": step})
+    monkeypatch.setattr(headings, "boxes", boxes)
+    monkeypatch.setattr("frc_vision_scout.views.match_views", lambda m: None)
+    monkeypatch.setattr(headings.LiveTap, "GROUP", 4)
+    fr = list(_frames(60))
+    rows = [dict(frame=i, **d) for (i, _), ds in zip(fr, _Det().detect_batch([f for _, f in fr])) for d in ds]
+    whole = detect.table(rows)
+    T = boxes("m")[0]
+    c = headings.Cutter("m", T)
+    for i, f in fr:
+        c.add(i, f)
+    tap = headings.LiveTap("m", None, None)
+    for a in range(0, 60, 16):
+        tap.flushed([i for i, _ in fr[a:a + 16]], [f for _, f in fr[a:a + 16]], rows[a:a + 16])
+    assert len(T) == 10 and np.array_equal(tap.field_tiles(T), c.tiles) and c.tiles.std() > 10
+
+
+def test_a_part_that_fails_is_left_out_and_a_full_card_is_not(monkeypatch):
+    class Part:
+        def __init__(self, name, err=None):
+            self.name, self.err, self.n, self.dropped = name, err, 0, False
+
+        def add(self, i, fr):
+            self.n += 1
+            if self.err and i == 2:
+                raise self.err
+
+        def finish(self):
+            return "ok"
+
+        def drop(self):
+            self.dropped = True
+    t = one_pass.Taps.__new__(one_pass.Taps)
+    good, bad = Part("views"), Part("colours", ValueError("no"))
+    t.m, t.parts, t.out = "m", [good, bad], {}
+    for i in range(5):
+        t.add(i, None)
+    assert good.n == 5 and bad.n == 3 and bad.dropped
+    out = t.finish()
+    assert out["views"] == "ok" and out["colours"].startswith("left to its own stage: ValueError")
+    full = Part("views", RuntimeError("CUDA out of memory"))
+    t.parts, t.out = [good, full], {}
+    try:
+        for i in range(5):
+            t.add(i, None)
+        raise AssertionError("a full card has to stop the pass")
+    except RuntimeError as e:
+        assert "out of memory" in str(e) and good.dropped and full.dropped and not t.parts
+
+
+def test_one_pass_is_the_queues_switch(monkeypatch):
+    from frc_vision_scout import season_queue
+
+    monkeypatch.delenv(one_pass.ENV, raising=False)
+    assert not one_pass.enabled() and season_queue.DEFAULTS["one_pass"] is True
+
+
+def _runner(monkeypatch, early=True):
+    monkeypatch.setattr(batch, "balls_early", lambda w: early)
+    r = types.SimpleNamespace(balls={}, cpu_q=[], phase={}, logs=[], a=types.SimpleNamespace(workers=2, trim="light", no_export=False), wanted=lambda s: True)
+    r.push = lambda prio, kind, args: r.cpu_q.append((prio, len(r.cpu_q), kind, args))
+    r.needs = lambda m, s, planned=(): s in ("shots", "fuel")
+    r.log = r.logs.append
+    M = batch_matcher.MatcherFirstMixin
+    for f in ("balls_start", "balls_done", "mf_post"):
+        setattr(r, f, types.MethodType(getattr(M, f), r))
+    return r
+
+
+def test_balls_early_never_beside_the_fuel_stage(monkeypatch):
+    r = _runner(monkeypatch)
+    r.balls_start("m")
+    r.balls_start("m")
+    assert [q[2] for q in r.cpu_q] == ["balls"]
+    r.cpu_q.clear()                                # it runs
+    r.mf_post("m")
+    assert not r.cpu_q and r.phase["m"] == "post"      # the post task waits
+    r.balls_done("m", {"seconds": 20.0})
+    assert [q[2] for q in r.cpu_q] == ["post"] and not r.balls
+    r = _runner(monkeypatch)                       # not begun when the match gets there: taken out again
+    r.balls_start("m")
+    r.mf_post("m")
+    assert [q[2] for q in r.cpu_q] == ["post"] and not r.balls
+    r = _runner(monkeypatch)                       # failed or finished before: nothing waits
+    r.balls_start("m")
+    r.cpu_q.clear()
+    r.balls_done("m", {"stages": {}})
+    r.mf_post("m")
+    assert [q[2] for q in r.cpu_q] == ["post"]
+    r = _runner(monkeypatch, early=False)
+    r.balls_start("m")
+    assert not r.cpu_q and not r.balls
+
+
+def test_balls_early_only_where_they_are_kept(monkeypatch):
+    from frc_vision_scout import view_launches as VL
+
+    monkeypatch.setattr(VL, "find_balls", lambda m: None, raising=False)
+    monkeypatch.setenv("FRC_FUEL_FROM_VIEWS", "1")
+    monkeypatch.delenv("FRC_BALLS_EARLY", raising=False)
+    monkeypatch.delenv("FRC_KEEP_SIGHTINGS", raising=False)
+    assert not batch.balls_early(2)
+    monkeypatch.setenv("FRC_KEEP_SIGHTINGS", "1")
+    assert batch.balls_early(2) and not batch.balls_early(1)
+    monkeypatch.setenv("FRC_BALLS_EARLY", "0")
+    assert not batch.balls_early(2)
+
+
+def test_kept_blobs_from_the_pass_equal_the_stages_own(tmp_path, monkeypatch):
+    H = shots_detect.H
+    fr = [(i, f[:540]) for i, f in _frames(60)]
+    for i, f in fr:
+        f[200:207, 200 + 9 * i:207 + 9 * i] = (0, 220, 230)
+    own = [(i, b) for i, b in shots_detect._blobs_from_frames(((i, f) for i, f in fr if 12 - H <= i < 40 + H), 12, amax=360) if i < 40]
+    monkeypatch.setattr(shots_detect, "area_max", lambda m=None: 360)
+    col = shots_detect.BlobCollector("m", threads=2)
+    for i, f in fr:
+        if max(0, 12 - H) <= i < 40 + H:
+            col.give(i, f)
+    assert [(i, b) for i, b in col.end() if 12 <= i < 40] == own and any(b for _, b in own)
