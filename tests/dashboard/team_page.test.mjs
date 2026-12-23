@@ -1,7 +1,7 @@
 // The team page (dashboard/js/teampage.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tabOf, nth, firstEvent, standing, byStart, teamEvents, playoffResult } from "../../dashboard/js/teampage.js";
+import { tabOf, nth, firstEvent, standing, groupsOf, averageAt, byStart, teamEvents, playoffResult } from "../../dashboard/js/teampage.js";
 import { TBA } from "../../dashboard/js/tba.js";
 
 test("tabs: Scouting unless named, also for the old Compare tab", () => assert.deepEqual([undefined, "compare", "auto", "matches", "x"].map(tabOf), ["scouting", "scouting", "auto", "matches", "scouting"]));
@@ -13,9 +13,27 @@ test("autos open on the newest event with a fair number of them", () => {
 });
 
 test("standing: among teams with enough matches; for time stopped less is better", () => {
-  const t = (n, fuel, dead_s = null) => ({ season: { n, fuel, dead_s } }), season = { min_matches: 3, teams: { 1: t(5, 100, 4), 2: t(5, 150, 9), 3: t(2, 900, 0), 4: t(9, 50) } };
+  const t = (n, fuel, dead_s = null) => ({ season: { n, fuel, dead_s }, events: { e: {} } }), season = { min_matches: 3, teams: { 1: t(5, 100, 4), 2: t(5, 150, 9), 3: t(2, 900, 0), 4: t(9, 50) } };
   assert.deepEqual(standing(season, "1").map((m) => [m.k, m.rank, m.of]), [["fuel", 2, 3], ["dead_s", 1, 2]]);
   assert.deepEqual([standing(season, "3"), standing(season, "77")], [[], []]);
+});
+
+test("groups: the team's district, its championship and Houston, where it played", () => {
+  const ev = (name) => ({ name }), t = (...eks) => ({ season: { n: 9 }, events: Object.fromEntries(eks.map((k) => [k, { n: 3 }])) });
+  const season = { events: { "2026onwat": ev("ONT District Waterloo Event"), "2026oncmp1": ev("FIRST Ontario Provincial Championship - Science Division"), "2026cahal": ev("CA District Half Moon Bay Event"), "2026cancmp": ev("FIRST California Northern State Championship"), "2026gal": ev("Galileo Division"), "2026ausc": { name: "Southern Cross Regional", type: "Regional" } },
+    teams: { 1: t("2026onwat", "2026oncmp1", "2026gal"), 2: t("2026cahal", "2026cancmp"), 3: t("2026gal"), 4: t("2026ausc") } };
+  const g = (n) => groupsOf(season, n).map((x) => [x.name, x.eks]);
+  assert.deepEqual(g("1"), [["All", null], ["Ontario", ["2026onwat", "2026oncmp1"]], ["Provincials", ["2026oncmp1"]], ["Championship", ["2026gal"]]]);
+  assert.deepEqual(g("2").map((x) => x[0]), ["All", "California", "State championship"]);
+  assert.deepEqual([g("3").map((x) => x[0]), g("4").map((x) => x[0])], [["All", "Championship"], ["All"]]);
+});
+
+test("averages at some events: weighed by matches, passes by the matches they were counted in", () => {
+  const t = { season: { n: 40, fuel: 1 }, events: { a: { n: 10, fuel: 100, pass_own: 4, extras_n: 10 }, b: { n: 20, fuel: 40, pass_own: 10, extras_n: 2 }, c: { n: 10, fuel: 0 } } };
+  const x = averageAt(t, ["a", "b"]);
+  assert.deepEqual([x.n, x.fuel, x.pass_own, x.dead_s], [30, 60, 5, null]);
+  assert.equal(averageAt(t, ["a", "b", "c", "d"]), t.season);
+  assert.equal(averageAt(t, ["d"]), null);
 });
 
 test("autos by start: most used first, an unknown lane counted at the hub, no estimate left out of the average", () => {

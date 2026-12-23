@@ -115,8 +115,10 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 - **Team page** (`js/teampage.js`, 22 Dec 2026): three tabs, one source of numbers each, as on the event page. It replaced
   Matches, Compare matches and Auto routines; `/team/<n>/compare` opens Scouting.
   - **Scouting** (default, our video): *Match by match*, a bar per tracked match in groups by event with each event's average
-    (fuel with its range, auto fuel, passes, distance, stopped time; touch or point to read a match and open it); *Against
-    every robot we track*, its season average on a line with every other team (from 3 matches) and its place; *Where it
+    (fuel with its auto part and its range, auto fuel, passes, distance, stopped time; touch or point to read a match and
+    open it); *Against other robots*, its average on a line with every other team (from 3 matches) and its place, among all
+    robots, at its district's events, at the provincials (or its state or district championship) or at the championship in
+    Houston, counting only the matches played there; *Where it
     spends the match*, field zones per event beside the average robot; every number per match, folded.
   - **Autos** (our video): the autos of one event at a time (first the newest with six or more; "All" for the season), grouped by where the
     robot started, then each auto on its own field. All paths are in the own-alliance frame (blue ones turned round), own

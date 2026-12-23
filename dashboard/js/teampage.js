@@ -5,7 +5,7 @@
 import { esc, toFt, loadMeta } from "./data.js";
 import { TBA, teamLink, tbaTeamLink, nickname, teamInfo } from "./tba.js";
 import { loadSeason, loadFigures, official, fin, fx, int } from "./home.js";
-import { eventLine } from "./eventnames.js";
+import { eventLine, isHouston } from "./eventnames.js";
 import { fitCanvas, fieldTransform, drawRays } from "./draw.js";
 import { autoPoints, ownXY, quality } from "./autoview.js";
 import { eventRows, matchTable, subTabs, eventInfo, played, SB_SITE } from "./pages.js";
@@ -16,6 +16,7 @@ const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
 const num = (v) => (v < 10 ? v.toFixed(1).replace(/\.0$/, "") : String(Math.round(v)));
 export const nth = (n) => `${int(n)}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
 const TABS = [["scouting", "Scouting", ""], ["auto", "Autos", "/auto"], ["matches", "Matches", "/matches"]];
+const NO_DISTRICT = ["Regionals", "Other events"], isChamps = (ek) => /^\d{4}[a-z]{2}s?cmp\d?$|^\d{4}cancmp$/.test(ek);
 export const tabOf = (t) => (t === "auto" || t === "matches" ? t : "scouting"); // "compare", an old tab, opens Scouting
 
 export function teamHeader(app, team, tab) {
@@ -44,14 +45,42 @@ export function teamEvents(app, team, figs) {
   });
 }
 
-// where the team stands among every team with enough tracked matches: [{label, value, unit, rank, of, all (sorted values)}]
+// the groups a team can be compared in, each a set of events: every event, its district's, its district's championship
+// (Ontario's provincials, a state championship) and the championship in Houston; only those it played in
+export function groupsOf(season, team) {
+  const mine = new Set(Object.keys((season.teams[team] || { events: {} }).events)), lines = Object.keys(season.events).filter(Boolean).map((ek) => eventLine(ek, { ...season.events[ek], ...eventInfo(ek) }));
+  const home = (lines.find((l) => mine.has(l.key) && !isHouston(l) && !NO_DISTRICT.includes(l.district)) || {}).district, champs = lines.filter((l) => l.district === home && isChamps(l.key));
+  const out = [{ id: "all", name: "All", where: "over the season", eks: null },
+    { id: "district", name: home, where: `at ${home} events`, eks: lines.filter((l) => home && l.district === home).map((l) => l.key) },
+    { id: "champs", name: home === "Ontario" ? "Provincials" : champs.some((l) => /State/.test(season.events[l.key].name || "")) ? "State championship" : "District championship", where: `at the ${home === "Ontario" ? "provincials" : `${home} championship`}`, eks: champs.map((l) => l.key) },
+    { id: "houston", name: "Championship", where: "at the championship in Houston", eks: lines.filter(isHouston).map((l) => l.key) }];
+  return out.filter((g) => !g.eks || g.eks.some((k) => mine.has(k)));
+}
+// a team's averages over some events; its season's own numbers when those are all it played
+export function averageAt(t, eks) {
+  const all = Object.keys(t.events), at = eks ? all.filter((k) => eks.includes(k)) : all;
+  if (at.length === all.length) return t.season;
+  if (!at.length) return null;
+  const out = { n: at.reduce((a, k) => a + t.events[k].n, 0) };
+  for (const [k] of STAND) { // passes and stopped time are weighed by the matches they were counted in (extras_n)
+    let w = 0, v = 0;
+    for (const e of at.map((ek) => t.events[ek])) if (fin(e[k])) { const n = (k === "pass_own" || k === "dead_s") && fin(e.extras_n) ? e.extras_n : e.n; w += n; v += n * e[k]; }
+    out[k] = w ? v / w : null;
+  }
+  return out;
+}
+
+// where the team stands among the teams with enough tracked matches at those events (eks null: all):
+// [{label, value, unit, rank, of, all (sorted values)}]
 const STAND = [["fuel", "Fuel"], ["auto", "Auto fuel"], ["pass_own", "Passes"], ["dist_m", "Distance", "ft", toFt], ["spd_p95", "Top speed", "ft/s", toFt], ["dead_s", "Stopped", "s", null, true]];
-export function standing(season, team) {
-  const min = season.min_matches || 3, me = (season.teams[team] || {}).season, out = [];
+export function standing(season, team, eks = null) {
+  const min = season.min_matches || 3, out = [];
+  if (!season.teams[team]) return out;
+  const me = averageAt(season.teams[team], eks), others = Object.values(season.teams).map((t) => averageAt(t, eks)).filter((s) => s && s.n >= min);
   if (!me || me.n < min) return out;
   for (const [k, label, unit = "", conv, less] of STAND) {
     if (!fin(me[k])) continue;
-    const c = conv || ((v) => v), all = Object.values(season.teams).map((t) => t.season).filter((s) => s && s.n >= min && fin(s[k])).map((s) => c(+s[k])).sort((a, b) => a - b), v = c(+me[k]);
+    const c = conv || ((v) => v), all = others.filter((s) => fin(s[k])).map((s) => c(+s[k])).sort((a, b) => a - b), v = c(+me[k]);
     out.push({ k, label, unit, less: !!less, v, all, of: all.length, rank: 1 + all.filter((x) => (less ? x < v : x > v)).length });
   }
   return out;
@@ -73,8 +102,8 @@ function barsHtml(evs, metric) {
   const fuel = metric === "fuel", top = C.niceMax(Math.max(1, ...list.flatMap((e) => e.games.map(val)))), h = (v) => `${Math.min(100, (v / top) * 100).toFixed(1)}%`;
   let i = 0;
   const games = list.flatMap((e) => e.games.map((g) => ({ ...g, ev: e.name })));
-  return { games, html: `<span class="tp-top">${num(top)}</span><div class="tp-plot${list.length > 3 ? " many" : ""}">${list.map((e) => `<div class="ev" style="--n:${e.games.length};flex-grow:${Math.max(4, e.games.length)}"><div class="pl">${e.games.map((g) => `<span class="c${g.playoff ? " po" : ""}" data-i="${i++}"><i style="height:${h(val(g))}"></i>${fuel && fin(g.lo) && fin(g.hi) ? `<u style="bottom:${h(g.lo)};height:calc(${h(g.hi)} - ${h(g.lo)})"></u>` : ""}</span>`).join("")}<s style="bottom:${h(mean(e.games.map(val)))}"></s></div>
-      <p>${esc(e.name)}<b>${num(mean(e.games.map(val)))}</b></p></div>`).join("")}</div><p class="ec-read" id="tpRead" aria-live="polite"></p>` };
+  return { games, html: `${fuel ? `<p class="ec-bars tp-bkey"><span class="au">Auto</span><span>Rest of the match</span></p>` : ""}<div class="tp-box"><span class="tp-top">${num(top)}</span><div class="tp-plot${list.length > 3 ? " many" : ""}">${list.map((e) => `<div class="ev" style="--n:${e.games.length};flex-grow:${Math.max(4, e.games.length)}"><div class="pl">${e.games.map((g) => `<span class="c${g.playoff ? " po" : ""}" data-i="${i++}"><i style="height:${h(val(g))}"></i>${fuel && fin(g.auto) ? `<em style="height:${h(Math.min(g.auto, val(g)))}"></em>` : ""}${fuel && fin(g.lo) && fin(g.hi) ? `<u style="bottom:${h(g.lo)};height:calc(${h(g.hi)} - ${h(g.lo)})"></u>` : ""}</span>`).join("")}<s style="bottom:${h(mean(e.games.map(val)))}"></s></div>
+      <p>${esc(e.name)}<b>${num(mean(e.games.map(val)))}</b></p></div>`).join("")}</div></div><p class="ec-read" id="tpRead" aria-live="polite"></p>` };
 }
 function bindBars(root, B, k) {
   const plot = root.querySelector(".tp-plot"), read = root.querySelector("#tpRead"), cols = [...plot.querySelectorAll(".c")];
@@ -85,7 +114,7 @@ function bindBars(root, B, k) {
     if (!best || best.classList.contains("on")) return;
     for (const c of cols) c.classList.toggle("on", c === best);
     const g = B.games[+best.dataset.i];
-    read.innerHTML = `<a href="/match/${encodeURIComponent(g.id)}">${esc(g.ev)}, ${esc(g.label)}</a>: <b>${num(g[k.id])}</b> ${k.unit}${k.id === "fuel" && fin(g.lo) ? ` <span class="dim">(${g.lo} to ${g.hi})</span>` : ""}${g.res ? `, ${g.res} ${g.score}` : ""}`;
+    read.innerHTML = `<a href="/match/${encodeURIComponent(g.id)}">${esc(g.ev)}, ${esc(g.label)}</a>: <b>${num(g[k.id])}</b> ${k.unit}${k.id === "fuel" && fin(g.lo) ? ` <span class="dim">(${g.lo} to ${g.hi})</span>${fin(g.auto) ? `, ${num(g.auto)} in auto` : ""}` : ""}${g.res ? `, ${g.res} ${g.score}` : ""}`;
   };
   // many events scroll sideways on a phone: there a touch picks by a tap, as dragging scrolls; the newest event is in view first
   plot.scrollLeft = plot.scrollWidth;
@@ -160,7 +189,7 @@ function drawAutos(canvas, field, autos) {
 // ------------------------------------------------------------------ the page
 export class TeamView {
   constructor(app) {
-    this.app = app; this.metric = "fuel"; this.open = false; this.draw = null;
+    this.app = app; this.metric = "fuel"; this.group = "all"; this.open = false; this.draw = null;
     let t = null;
     window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { if (this.draw && this.app.view === "team") this.draw(); }, 150); });
   }
@@ -181,7 +210,7 @@ export class TeamView {
   scouting(el, team, evs, season) {
     const games = evs.flatMap((e) => e.games), st = season && season.teams[team];
     if (!games.length || !st) { el.innerHTML = `<p class="dim">No numbers from video for this team yet. Its results are under <a href="/team/${encodeURIComponent(team)}/matches">Matches</a>.</p>`; return; }
-    const metrics = C.metricsOf(new Map([[team, games]])), stand = standing(season, team), s = st.season;
+    const metrics = C.metricsOf(new Map([[team, games]])), groups = groupsOf(season, team).filter((g) => standing(season, team, g.eks).length), s = st.season;
     const left = [s.dnp ? `${int(s.dnp)} it did not play` : "", s.doubt ? `${int(s.doubt)} it may not have played` : ""].filter(Boolean).join(" and ");
     el.innerHTML = `<p class="ec-src scout">From our video tracking, ${int(games.length)} matches. Numbers for one robot are estimates.</p>
       <h2>Match by match</h2>
@@ -189,7 +218,7 @@ export class TeamView {
       <div id="tpBars"></div>
       <p class="note small"><span id="ecNote"></span> A bar is one match, a white bar a playoff match; the line and number are the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be.</span>${left ? ` Left out: ${left}.` : ""}</p>
       <div class="ec-grid tp-two">
-        ${stand.length ? `<section><h2>Against every robot we track</h2>${standingHtml(stand)}<p class="note small">Average per match over the season. Each line is a team, the yellow one is ${esc(team)}. For time stopped, less is better. Some numbers are not counted at every event yet, so they compare fewer teams.</p></section>` : ""}
+        ${groups.length ? `<section><h2>Against other robots</h2>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
         <section><h2>Where it spends the match</h2>${zonesHtml(season, team, evs)}</section>
       </div>
       <details class="more"><summary><h2>All numbers, match by match</h2></summary>${numbersTable(evs)}</details>`;
@@ -202,6 +231,13 @@ export class TeamView {
     };
     $("ecMetric").onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
     draw(this.metric);
+    const compare = (id) => {
+      const g = groups.find((x) => x.id === id) || groups[0], list = standing(season, team, g.eks), few = new Set(list.map((m) => m.of)).size > 1;
+      if ($("tpGroup")) for (const b of $("tpGroup").children) { b.classList.toggle("on", b.dataset.g === g.id); b.setAttribute("aria-pressed", String(b.dataset.g === g.id)); }
+      $("tpStand").innerHTML = `${standingHtml(list)}<p class="note small">Average per match ${esc(g.where)}, for robots with at least ${season.min_matches || 3} matches${g.eks ? " there" : ""}. Each line is a team, the yellow one is ${esc(team)}.${list.some((m) => m.less) ? " For time stopped, less is better." : ""}${few ? " Some numbers are not counted at every event yet, so they compare fewer teams." : ""}</p>`;
+    };
+    if ($("tpGroup")) $("tpGroup").onclick = (e) => { const b = e.target.closest("[data-g]"); if (b) compare((this.group = b.dataset.g)); };
+    if (groups.length) compare(this.group);
   }
 
   async autos(el, team, evs) {
