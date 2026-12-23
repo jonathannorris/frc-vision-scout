@@ -8,6 +8,7 @@
 
 import { eventLine, groupLines, whenOf } from "./eventnames.js";
 import { seasonPictures } from "./seasonnumbers.js";
+import { loadIcons, iconHtml } from "./teamicons.js";
 
 const $ = (id) => document.getElementById(id);
 const FPS = 30, STEP = 60, FOLLOW = "R3", STILL = 105; // STILL: a frame in which 610 is shooting
@@ -265,6 +266,7 @@ async function startClip() {
 
 let teamRows = null; // [{ num, name, n }] once data/index.json is here
 let teamNames = {};
+let icons; // the teams' own icons, asked for when the team field is first used; undefined until they are here
 let eventGroups = null; // [[district, events]] of every event, once data/index.json is here
 const matchCount = (n) => `${n} ${n === 1 ? "match" : "matches"}`;
 
@@ -305,6 +307,7 @@ function combo({ door, input, list, msg, find, none, openEmpty, button }) {
       if (r.head) { const e = span("head", r.head); e.setAttribute("role", "presentation"); return e; }
       const a = document.createElement("a");
       a.href = r.href; a.tabIndex = -1; a.id = `${list.id}-${links.length}`; a.setAttribute("role", "option"); a.setAttribute("aria-selected", "false");
+      if (r.icon) a.insertAdjacentHTML("beforeend", iconHtml(icons, r.icon));
       a.append(span("main", r.main)); if (r.name) a.append(span("name", r.name)); a.append(span("side", r.side));
       links.push(a);
       return a;
@@ -345,7 +348,7 @@ function finder() {
   const teams = combo({
     door: $("teamDoor"), button: $("teamGo"), input, list: $("teamList"), msg: $("teamMsg"),
     find(text) {
-      const q = text.toLowerCase(), line = (num, side) => ({ href: `/team/${num}`, main: num, name: teamNames[num] || "", side });
+      const q = text.toLowerCase(), line = (num, side) => ({ href: `/team/${num}`, icon: num, main: num, name: teamNames[num] || "", side });
       if (!teamRows) return /^\d{1,5}$/.test(q) ? [line(String(Number(q)), "")] : []; // the list is not here yet: the number as typed
       const digits = /^\d+$/.test(q), starts = (t) => (teamNames[t.num] || "").toLowerCase().startsWith(q);
       const hits = teamRows.filter((t) => (digits && t.num.startsWith(q)) || (q.length > 1 && (teamNames[t.num] || "").toLowerCase().includes(q)));
@@ -354,6 +357,8 @@ function finder() {
     },
     none: (text) => (!teamRows || (text.length < 2 && !/\d/.test(text)) ? "" : `No matches for \u201c${text}\u201d yet.`),
   });
+  const wantIcons = () => loadIcons().then((I) => { if (icons === undefined) { icons = I; teams.refresh(); } });
+  for (const on of ["focus", "input"]) input.addEventListener(on, wantIcons, { once: true });
   // every event, by district as on the Events page
   const events = combo({
     door: $("eventDoor"), input: eventInput, list: $("eventList"), msg: $("eventMsg"), openEmpty: true,

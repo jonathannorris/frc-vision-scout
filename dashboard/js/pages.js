@@ -10,6 +10,7 @@ import { esc, toFt } from "./data.js";
 import { TBA, loadTba, teamLink, tbaTeamLink, nickname, teamInfo, eventUrl, fmtDates, matchKeyLink } from "./tba.js";
 import { go } from "./route.js";
 import { loadSeason, loadFigures, RankTable, official, fin, fx, int, officialCount } from "./home.js";
+import { loadIcons, iconHtml } from "./teamicons.js";
 import { seasonFigures } from "./seasonnumbers.js";
 import { seasonWeek } from "./eventnames.js";
 import * as C from "./eventcharts.js";
@@ -323,9 +324,10 @@ export class Search {
   }
 
   update() {
+    if (!this.asked) { this.asked = true; loadIcons().then((I) => { this.icons = I; if (document.activeElement === this.input) this.update(); }); }
     if (!this.full) this.full = loadTba(this.app.index).then(() => { this.all = null; if (document.activeElement === this.input) this.update(); });
     const r = this.items = this.results(this.input.value);
-    this.list.innerHTML = r.map((x, i) => `<li><a href="${x.href}" data-i="${i}" aria-label="${esc(`${x.kind} ${x.label}${x.sub ? `, ${x.sub}` : ""}`)}"><span class="q-kind">${x.kind}</span> <b>${esc(x.label)}</b> <span class="dim">${esc(x.sub || "")}</span></a></li>`).join("")
+    this.list.innerHTML = r.map((x, i) => `<li><a href="${x.href}" data-i="${i}" aria-label="${esc(`${x.kind} ${x.label}${x.sub ? `, ${x.sub}` : ""}`)}">${x.kind === "team" ? iconHtml(this.icons, x.num) : `<span class="q-kind">${x.kind}</span>`} <b>${esc(x.label)}</b> <span class="dim">${esc(x.sub || "")}</span></a></li>`).join("")
       + (this.input.value.trim() && !r.length ? `<li class="q-none dim">Nothing found</li>` : "");
     this.list.classList.toggle("hidden", !this.input.value.trim());
     this.input.setAttribute("aria-expanded", String(!this.list.classList.contains("hidden")));
