@@ -1,6 +1,7 @@
 #!/bin/bash
 # push_code.sh <commit>: on the Mac. Code of that commit, the TBA files and the tools of this folder to ~/frc-rematch on the PC.
 set -euo pipefail
+[ "${1:-HEAD}" != HEAD ] || { echo "name the commit or branch (HEAD would be main's)"; exit 1; }
 G=${FVS_GIT_DIR:-$HOME/.local/share/git-dirs/frc-match-tracker.git}; P=${FVS_PROJECT:-/Volumes/2TB/frc-match-tracker-data/frc-match-tracker}
 H=$(cd "$(dirname "$0")" && pwd); C=$(git --git-dir="$G" rev-parse "$1^{commit}"); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/code/data/tba" "$T/tools"
