@@ -21,6 +21,10 @@ say(*[hashes(R / "code/CODE.sha256", R / "code")[0], "code", f"{(R / 'code/COMMI
 ok, t = hashes(R / "MODELS.sha256", R); say(ok, "models", t)
 f = json.loads((R / "data/work/models/headings/team_fronts.json").read_text()); say(f.get("weights") == "headings_r102.pt", "headings", f"fronts {f.get('version')} made for {f.get('weights')}")
 ok, t = hashes(R / "SEEDS.sha256", R); say(ok, "starting files", t)
+import csv  # noqa: E402
+for b in sorted({e.get("env", {}).get("FRC_MATCHER_BASE_LIBRARY") or env["FRC_MATCHER_BASE_LIBRARY"] for e in ev}):      # photos of earlier events: none, or this run's own
+    b = Path(b); n = sum(1 for _ in csv.DictReader(open(b / "library.csv"))) if (b / "library.csv").exists() else -1; own = b.name.startswith("base_run") and (b / "made_from.json").exists()
+    say(n == 0 or (n > 0 and own), "photo library", f"{b.name}, " + ("empty" if n == 0 else f"{n} photos of this run" if own else "MISSING" if n < 0 else f"{n} photos of earlier runs"))
 allowed = {"match.json", "calibration.json", "calibration_batch.json", "calibration_reuse_check.json", "landmarks.json", "landmark_picks.json", "no_show_checks.json", "bumper_reads.json", "other_camera.json", "status.json"}
 extra = {p.name for e in ev for m in e["matches"] for p in (Path(e["seed_from"]) / m).iterdir()} - allowed
 stages = {s for e in ev for m in e["matches"] for s in json.loads((Path(e["seed_from"]) / m / "status.json").read_text())["stages"]}

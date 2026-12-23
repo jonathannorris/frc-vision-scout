@@ -10,7 +10,7 @@ NAMES = {"2026ontor": "Humber (Toronto)", "2026onosh": "Durham (Oshawa)", "2026o
 ENV = {"PATH": f"{T}/identity/venv/bin:/usr/local/bin:/usr/bin:/bin", "VIRTUAL_ENV": f"{T}/identity/venv", "PYTHONPATH": f"{R}/code/src",
        "OMP_NUM_THREADS": 2, "MKL_NUM_THREADS": 2, "OPENBLAS_NUM_THREADS": 2, "YOLO_OFFLINE": 1, "HF_HOME": f"{T}/identity/hf", "HF_HUB_OFFLINE": 1,
        "TRANSFORMERS_OFFLINE": 1, "USE_HUB_KERNELS": "NO", "FRC_NAS_DIR": f"{V}", "FRC_MATCHER_MODEL": f"{R}/models/v2_a", "FRC_MATCHER_CKPT": "ckpt_step001000_raw.pt",
-       "FRC_MATCHER_GATE": f"{R}/models/gate_model.npz", "FRC_MATCHER_BASE_LIBRARY": f"{R}/models/base_library",
+       "FRC_MATCHER_GATE": f"{R}/models/gate_model.npz", "FRC_MATCHER_BASE_LIBRARY": f"{R}/models/base_empty",
        "FRC_IDENTITY_ADAPTER": f"{R}/models/ft_legible_r8_ckpt_step003200.pt", "FRC_IDENTITY_ENDVIEW": 1, "FRC_IDENTITY_MARGIN": 10,
        # the fuel split, all cameras and the headings are the code's defaults since 177fe1f
        "FRC_KEEP_SIGHTINGS": 1, "FRC_STAGE_LIMIT": 4}
