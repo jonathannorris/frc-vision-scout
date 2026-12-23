@@ -119,25 +119,32 @@ def close_defence(meta: dict, frames: dict, neutral: tuple[float, float]) -> dic
     return out
 
 
-def cache_path() -> Path:
-    """FRC_DEFENCE_CACHE overrides"""
-    if os.environ.get("FRC_DEFENCE_CACHE"):
-        return Path(os.environ["FRC_DEFENCE_CACHE"])
+def cache_path(env: str = "FRC_DEFENCE_CACHE", name: str = "defence_cache.json") -> Path:
+    """the environment variable overrides"""
+    if os.environ.get(env):
+        return Path(os.environ[env])
     from .config import PROJECT_ROOT
-    return PROJECT_ROOT / "data" / "analysis" / "defence_cache.json"
+    return PROJECT_ROOT / "data" / "analysis" / name
 
 
 class DefenceCache:
-    """close_defence of exported matches, kept between season builds"""
+    """close_defence of exported matches, kept between season builds (dead_time.py does the same with its own rule)"""
+    RULE, NAME, ENV, WHAT, VALUE = RULE, "defence_cache.json", "FRC_DEFENCE_CACHE", "defence", "def_s"
 
     def __init__(self, path: Path | None = None):
-        self.path, self.new, self.kept = Path(path) if path else cache_path(), 0, 0
+        self.path, self.new, self.kept = Path(path) if path else cache_path(self.ENV, self.NAME), 0, 0
         try:
             d = json.loads(self.path.read_text())
-            self.d = d["matches"] if d.get("rule") == RULE else {}
+            self.d = d["matches"] if d.get("rule") == self.RULE else {}
         except (OSError, ValueError, KeyError, AttributeError):
             self.d = {}
         self.neutral = None
+
+    def work_out(self, meta: dict, frames: dict) -> dict[str, dict]:
+        if self.neutral is None:
+            from .field_geometry import zone_bounds
+            self.neutral = tuple(zone_bounds()["neutral_zone"])
+        return close_defence(meta, frames, self.neutral)
 
     def match(self, folder: Path, meta: dict) -> dict[str, float | None]:
         """{slot: seconds or None (not counted)} for one exported match folder; {} when it cannot be worked out"""
@@ -149,15 +156,12 @@ class DefenceCache:
         mid = meta.get("id") or Path(folder).name
         hit = self.d.get(mid)
         if not hit or hit.get("of") != key:
-            if self.neutral is None:
-                from .field_geometry import zone_bounds
-                self.neutral = tuple(zone_bounds()["neutral_zone"])
             try:
-                r = close_defence(meta, json.loads(fp.read_bytes()), self.neutral)
+                r = self.work_out(meta, json.loads(fp.read_bytes()))
             except (OSError, ValueError, KeyError, TypeError) as e:
-                print(f"defence: {mid} left out ({type(e).__name__}: {e})", file=sys.stderr)
+                print(f"{self.WHAT}: {mid} left out ({type(e).__name__}: {e})", file=sys.stderr)
                 return {}
-            hit = self.d[mid] = {"of": key, "s": {s: [v["def_s"], v["usable"]] for s, v in r.items()}}
+            hit = self.d[mid] = {"of": key, "s": {s: [v[self.VALUE], v["usable"]] for s, v in r.items()}}
             self.new += 1
         else:
             self.kept += 1
@@ -168,7 +172,7 @@ class DefenceCache:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(f".{self.path.name}.tmp-{os.getpid()}")
-        tmp.write_text(json.dumps({"rule": RULE, "matches": self.d}, separators=(",", ":")))
+        tmp.write_text(json.dumps({"rule": self.RULE, "matches": self.d}, separators=(",", ":")))
         tmp.replace(self.path)
 
 
