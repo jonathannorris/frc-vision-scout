@@ -1,9 +1,14 @@
-"""first_matches.py <queue folder> [--first 12] [--base DIR [--any-event]] [--at-once 5]: the first matches of every finished event named once more, with this run's own photos.
+"""first_matches.py <queue folder> [--first 12] [--only-first] [--matches a,b] [--base DIR [--any-event]] [--at-once 5]: matches of finished events that were named with too few photos, named once
+more with this run's own photos.
 
 An event starts without photos to compare its robots with, so its first matches have fewer sure names. When the event is finished, its photo store is full. This
 runs the naming decision, the tracker, shots, fuel and export again for the first matches in playing order (batch --from track), from the kept results: no video,
 no graphics card. The match is compared with the photos of every other match of the event (FRC_MATCHER_WHOLE_EVENT=1) and, with --base (make_base.py), with those of
-earlier events; --any-event takes later events' photos too. The first version of a match's export stays in <queue folder>/first/before. A match that fails keeps what
+earlier events; --any-event takes later events' photos too.
+
+Besides the first N, every match whose robots were named WITHOUT any photo gets this pass: when one team of a match has no photo yet, the photo matcher is dropped for the whole
+match (identity.json: "fallback_code": "no_reference"), mostly in the matches after the twelfth. --only-first leaves them out, --matches takes only the ones named.
+A team that has no photo in the whole event leaves its match as it was. The first version of a match's export stays in <queue folder>/first/before. A match that fails keeps what
 it had. Run again: done matches are skipped.
 
 <queue folder> is a season queue's folder (a lane on a rented machine, or the home PC's). It may run beside the queue, but only for events that are finished and whose
@@ -24,6 +29,12 @@ def grades(frames: Path) -> dict:
     """Share of robot time with a confirmed, probable and unknown name, percent."""
     s = "".join(t.get("id_state") or "" for t in json.loads(frames.read_text())["tracks"].values())
     return {c: round(100 * s.count(c) / len(s), 1) if s else None for c in "CPU"}
+
+
+def without_photos(out: Path) -> bool:
+    """Was the photo matcher dropped for this match (out/<match>) because a team had no photo to compare with?"""
+    f = out / "identity.json"
+    return f.exists() and (json.loads(f.read_text()).get("combined") or {}).get("fallback_code") == "no_reference"
 
 
 def env_for(q: dict, entry: dict, t: Path, ev: str, base: Path | None, any_event: bool) -> dict:
@@ -53,6 +64,7 @@ def again(root: Path, q: dict, entry: dict, m: str, base: Path | None = None, an
     shutil.copytree(data / "work" / "library_match" / ev, t / "library" / ev)
     row = {"match": m, **{f"{k}_before": v for k, v in grades(old / "frames.json").items()}}
     env = env_for(q, entry, t, ev, base, any_event)
+    env.setdefault("FRC_VIEWS_CAMERA_POOL", str(data / "out"))      # an alliance view without a camera fit of its own borrows one from the event's other matches: they are not in t
     for step in (["--from", "match_decide", "--until", "match_decide"], ["--from", "track"]):
         with open(t / "log.txt", "a") as fh:
             r = subprocess.run(["nice", "-n", "10", q["python"], "-m", "frc_vision_scout.batch", "run", "--identity", *step, "--workers", "1", "--threads-per-worker", "2",
@@ -64,6 +76,7 @@ def again(root: Path, q: dict, entry: dict, m: str, base: Path | None = None, an
     if r.returncode or bad or not all((new / f).exists() for f in ("meta.json", "frames.json")):
         return {**row, "result": "kept as it was: " + ("; ".join(bad) or f"exit {r.returncode}, see {t / 'log.txt'}"), "seconds": round(time.time() - t0)}
     row.update({f"{k}_after": v for k, v in grades(new / "frames.json").items()})
+    row["no_photos"] = {True: "still", False: ""}[without_photos(t / "out" / m)]
     before = root / "first" / "before" / run / m
     if not before.exists():
         shutil.copytree(old, before)
@@ -83,6 +96,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("root", type=Path)
     ap.add_argument("--first", type=int, default=12)
+    ap.add_argument("--only-first", action="store_true", help="not the other matches that were named without photos")
+    ap.add_argument("--matches", default="", help="only these, with commas")
     ap.add_argument("--base", type=Path)
     ap.add_argument("--any-event", action="store_true")
     ap.add_argument("--events", default="", help="only these, with commas")
@@ -96,12 +111,13 @@ def main() -> None:
     if "FRC_MATCHER_WHOLE_EVENT" not in (Path(q["env"]["PYTHONPATH"]) / "frc_vision_scout" / "identity_library.py").read_text():
         raise SystemExit(f"{q['env']['PYTHONPATH']} is older than this pass: give --code")
     rows = list(csv.DictReader(open(table))) if table.exists() else []
-    done, only, jobs = {r["match"] for r in rows if r["result"] == "ok"}, set(filter(None, a.events.split(","))), []
+    done, only, named, jobs = {r["match"] for r in rows if r["result"] == "ok"}, set(filter(None, a.events.split(","))), set(filter(None, a.matches.split(","))), []
     for e in q["events"]:
         run = e.get("run") or e["event"]
         if run not in state.get("events_done", {}) or only and e["event"] not in only:
             continue
-        ms = sorted((p.name for p in (root / "staged" / run).glob("2026*") if (p / "frames.json").exists()), key=match_order_key)[:a.first]
+        ms = sorted((p.name for p in (root / "staged" / run).glob("2026*") if (p / "frames.json").exists()), key=match_order_key)
+        ms = [m for i, m in enumerate(ms) if (m in named if named else i < a.first or not a.only_first and without_photos(root / "data" / "out" / m))]
         jobs += [(e, m) for m in ms if m not in done and (root / "data" / "out" / m / "status.json").exists()]
     with ThreadPoolExecutor(a.at_once) as ex:
         new = list(ex.map(lambda j: again(root, q, *j, a.base and a.base.resolve(), a.any_event), jobs))
@@ -109,11 +125,11 @@ def main() -> None:
     if new:
         table.parent.mkdir(exist_ok=True)
         with open(table, "w", newline="") as fh:
-            w = csv.DictWriter(fh, ["match", *(f"{g}_{x}" for x in ("before", "after") for g in "CPU"), "seconds", "result"])
+            w = csv.DictWriter(fh, ["match", *(f"{g}_{x}" for x in ("before", "after") for g in "CPU"), "seconds", "no_photos", "result"])
             w.writeheader()
             w.writerows(rows)
     for r in new:
-        print(r["match"], "confirmed", r["C_before"], ">", r.get("C_after"), "unknown", r["U_before"], ">", r.get("U_after"), f"{r['seconds']} s", r["result"])
+        print(r["match"], "confirmed", r["C_before"], ">", r.get("C_after"), "unknown", r["U_before"], ">", r.get("U_after"), f"{r['seconds']} s", r["result"], "(still a team without any photo)" if r.get("no_photos") else "")
     print(len(new), "matches,", sum(r["result"] != "ok" for r in new), "kept as they were")
 
 

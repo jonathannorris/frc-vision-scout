@@ -23,7 +23,7 @@ s = json.loads((o / "status.json").read_text())
 if a[a.index("--from") + 1] == "track":
     if m.endswith("qm2"): s["stages"]["shots"] = {"status": "failed", "error": "no luck"}
     else:
-        d.mkdir(parents=True); (d / "meta.json").write_text("{}"); (d / "frames.json").write_text(json.dumps({"tracks": {"R1": {"id_state": "CCCU"}}, "lib": os.environ.get("FRC_MATCHER_EARLIER_EVENTS"), "own": os.environ.get("FRC_OF_EVENT")}))
+        d.mkdir(parents=True); (d / "meta.json").write_text("{}"); (d / "frames.json").write_text(json.dumps({"tracks": {"R1": {"id_state": "CCCU"}}, "pool": os.environ.get("FRC_VIEWS_CAMERA_POOL"), "lib": os.environ.get("FRC_MATCHER_EARLIER_EVENTS"), "own": os.environ.get("FRC_OF_EVENT")}))
         (o / "tracks.csv").write_text("new")
 (o / "status.json").write_text(json.dumps(s))
 '''
@@ -70,6 +70,23 @@ def test_first_matches_are_replaced_and_failures_stay(tmp_path, monkeypatch, cap
     capsys.readouterr()
     FM.main()                                                   # again: only what failed
     assert "1 matches, 1 kept as they were" in capsys.readouterr().out
+
+
+def test_matches_named_without_photos_are_included(tmp_path, monkeypatch, capsys):
+    root = _root(tmp_path)
+    for q, code in (("qm3", None), ("qm4", "no_reference")):
+        (root / "data" / "out" / f"{EV}_{q}" / "identity.json").write_text(json.dumps({"combined": {"fallback_code": code} if code else {}}))
+    done = lambda *a: (monkeypatch.setattr(sys, "argv", ["first_matches.py", str(root), "--first", "1", *a]), FM.main(),      # noqa: E731
+                       {r["match"][-3:]: r for r in csv.DictReader(open(root / "first" / "matches.csv"))})[2]
+    assert set(done("--only-first")) == {"qm1"}
+    assert set(done("--matches", f"{EV}_qm3")) == {"qm1", "qm3"}                 # only the one named, whatever its place and its photos
+    rows = done()
+    assert set(rows) == {"qm1", "qm3", "qm4"}                                    # by default the one without photos too
+    assert rows["qm4"]["result"] == "ok" and rows["qm4"]["no_photos"] == "still"      # the stand-in names nothing: the reason is still there
+    f = json.loads((root / "staged" / EV / f"{EV}_qm4" / "frames.json").read_text())
+    assert f["pool"] == str(root.resolve() / "data" / "out")                               # borrowed cameras come from the whole event
+    capsys.readouterr()
+    assert set(done()) == {"qm1", "qm3", "qm4"} and "0 matches" in capsys.readouterr().out
 
 
 def test_a_version_without_the_switch_is_refused(tmp_path, monkeypatch):
