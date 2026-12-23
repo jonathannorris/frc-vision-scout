@@ -98,6 +98,12 @@ def json_strings(value):
             stack.extend(v)
 
 
+def matches(kind: str, text: str) -> list[str]:
+    """every match of one pattern. An email address has an "@" in it, so text without one is not searched for it: that
+    pattern tries every long run of letters and digits, and took nine tenths of the whole check on the packed tracks"""
+    return [] if kind == "email address" and "@" not in text else PATTERNS[kind].findall(text)
+
+
 def privacy_hits(text: str, decoded, secrets: list[str], extra_paths: list[str]) -> dict[str, list[str]]:
     """kind -> matched texts ([] for the key: it is never kept or printed)"""
     hits: dict[str, list[str]] = {}
@@ -105,10 +111,10 @@ def privacy_hits(text: str, decoded, secrets: list[str], extra_paths: list[str])
     for secret in secrets:
         if secret in text or any(secret in s for s in strings):
             hits["The Blue Alliance key"] = []
-    for kind, pat in PATTERNS.items():
-        found = set(pat.findall(text))
+    for kind in PATTERNS:
+        found = set(matches(kind, text))
         for s in strings:
-            found.update(pat.findall(s))
+            found.update(matches(kind, s))
         if found:
             hits[kind] = sorted(found)
     for p in extra_paths:
