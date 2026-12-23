@@ -29,3 +29,12 @@ def test_more_fuel_than_attempts():
 def test_what_only_needs_a_look():
     bad, look = C.periods(_meta(source="none"))
     assert not bad and len([x for x in look if "source none" in x]) == 2 and any("without a source" in x for x in look)
+
+
+def test_reads_against_names():
+    t = lambda x, state: {"x": [0, 0], "b0": [x, x], "b1": [100, 100], "b2": [x + 50, x + 50], "b3": [140, 140], "id_state": state}      # noqa: E731
+    fr = {"tracks_f0": 10, "tracks": {"R1": t(0, "CC"), "R2": t(200, "CU")}}
+    meta = {"robots": {"R1": {"team": "610"}, "R2": {"team": "1241"}}}
+    q = lambda f, x, team, margin=15: {"frame": f, "box": [x, 340, x + 50, 380], "team": team, "margin": margin, "source": "automatic"}      # noqa: E731 - 240 px lower
+    assert C.reads_against_names([q(10, 0, 610), q(11, 0, 610), q(10, 200, 610), q(11, 200, 610), q(10, 200, 4, 5)], meta, fr) == (2, 1)
+    assert C.reads_against_names([], meta, fr) == (0, 0)
