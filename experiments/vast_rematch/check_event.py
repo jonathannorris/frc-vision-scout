@@ -5,7 +5,7 @@
   --data         the pipeline's own out folder (data/out): stages and camera checks
   --other        a second run of some of the same matches, for example the rehearsal
 Checks: every stage ok; nothing the site has is lacking; match length; names against the site; time unseen; every ball of the score bar given to somebody or marked as
-without a source; attempts not below the fuel in any period (but for alliances marked attempts_low); robot angles there; dead time and defence worked out for the
+without a source, and no unusual share of a match without one; the delay between launch and score bar not at a limit (--data); attempts not below the fuel in any period (but for alliances marked attempts_low); robot angles there; dead time and defence worked out for the
 robots seen enough; a bumper number read with a high margin sits on a robot of that name; the season files build from the new folders. FAULT = do not publish, look = a person or Claude looks at it. Exit code 1 when there is a FAULT.
 """
 import argparse
@@ -45,6 +45,25 @@ def periods(meta: dict) -> tuple[list[str], list[str]]:
         if c and c["shots"] is not None and not c.get("attempts_low") and (r["fuel_est"] or 0) > c["shots"] + 1:
             bad.append(f"{r['team']} {r['period']}: {r['fuel_est']} fuel from {c['shots']} attempts")
     return bad, look
+
+
+def without_source(meta: dict, fit: dict | None = None, fps: float = 30) -> tuple[float | None, list[str]]:
+    """(share of the match's fuel without a source, looks). fit: fuel_report.json kernel.fit, the delay between launch and score bar. On real matches with a clear
+    fit it spreads by 0.43 to 2.7 s round a middle of 2.4 to 3.7 s; 2026onwin_qm9 had 0.06 s, a wrong fit, and 19.5 % of its fuel without a source."""
+    T, look = [r for r in meta["tables"]["alliance_fuel"] if r["period"] == "total"], []
+    bar, none = sum(r["counter_balls"] or 0 for r in T), sum(r["unattributed"] or 0 for r in T)
+    share = round(none / bar, 3) if bar else None
+    if bar >= 100 and none > 0.08 * bar:
+        look.append(f"{none} of {bar} fuel without a source")
+    if fit and fit.get("scale_frames"):
+        spread, middle = fit["shape"] ** 0.5 * fit["scale_frames"] / fps, fit["mean_s"]
+        if fit.get("refitted_from_spread_s") is not None:
+            look.append(f"delay to the score bar fitted again, first spread {fit['refitted_from_spread_s']} s, now {spread:.2f} s")
+        elif spread < 0.4 or spread > 2.7:
+            look.append(f"delay to the score bar spreads by {spread:.2f} s")
+        if bar >= 100 and not 2.3 <= middle <= 3.7:
+            look.append(f"delay to the score bar {middle:.1f} s")
+    return share, look
 
 
 def reads_against_names(reads: list[dict], meta: dict, frames: dict, least: float = 12) -> tuple[int, int]:
@@ -117,6 +136,10 @@ def main() -> int:
         elif a.data:
             n.append("FAULT no status.json")
         n += [f"look {x['why']}" for x in Q.suspicious([dict(q)], lim)]
+        rep = a.data / m / "fuel_report.json" if a.data else None
+        rep = json.loads(rep.read_text()) if rep and rep.exists() else {}
+        r["no_source"], odd = without_source(meta, (rep.get("kernel") or {}).get("fit"), float(meta["fps"]))
+        n += [f"look {x}" for x in odd]
         bad, look = periods(meta)
         n += [f"FAULT {x}" for x in bad] + [f"look {x}" for x in look]
         gone = {s for s, x in meta["robots"].items() if x.get("absent") or x.get("identity_method") == "absent" or x.get("doubtful")}
