@@ -99,7 +99,8 @@ def stage_inputs(stage: str, match_id: str) -> list[tuple[Path, str]]:
     raise ValueError(stage)
 
 
-def check_inputs(stage: str, match_id: str, tracks: Path | None = None) -> None:
+def check_inputs(stage: str, match_id: str, tracks: Path | None = None, video: bool = True) -> None:
+    """Stops with what is missing. video=False: render writes its pictures only, which need no video."""
     if stage in ("track", "shots") and video_path(match_id).exists():
         from .field import ensure_calibration
 
@@ -112,6 +113,8 @@ def check_inputs(stage: str, match_id: str, tracks: Path | None = None) -> None:
         if kept.exists():
             need = [x for x in need if x[0] != video_path(match_id)]
     if stage == "render":
+        if not video:
+            need = [x for x in need if x[0] != video_path(match_id)]
         need.append((Path(tracks) if tracks else _od(match_id) / "tracks.csv", f"frc-vision-scout track {match_id}"))
     missing = [(p, how) for p, how in need if not Path(p).exists()]
     if missing:
