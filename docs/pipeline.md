@@ -839,16 +839,16 @@ A robot that may not have played has `withheld` and no numbers. With the switch 
 
 How good it is (experiment 103; fuel per robot against exact truth, both methods on the same tracks and score bar):
 
-| | Before, 13 development matches | Now | Before, 5 matches held back | Now |
+| | Before, 13 development matches | Now | Before, 7 matches held back | Now |
 |---|---|---|---|---|
-| Mean error per robot | 16.8 balls | 6.0 | 13.5 | 5.5 |
-| Robots within 20% (or 5 balls under 25) | 63% | 92% | 70% | 90% |
-| Robots over 5 shots a second, total | -7.6% | -1.9% | -6.7% | -3.6% |
-| True value inside the range | 68% | 90% | 60% | 83% |
-| Mean width of the range | 55 balls | 33 | 43 | 26 |
+| Mean error per robot | 16.8 balls | 6.0 | 15.0 | 5.9 |
+| Robots within 20% (or 5 balls under 25) | 63% | 92% | 64% | 88% |
+| Robots over 5 shots a second, total | -7.6% | -1.9% | -7.4% | -3.4% |
+| True value inside the range | 68% | 90% | 60% | 88% |
+| Mean width of the range | 55 balls | 33 | 45 | 29 |
 
 The simulated bar counts a ball about a second after its launch, the real one after 1.5 to 4.6 s. With the counts delayed as on
-real video the results are the same (mean error 14.7 against 6.0 on the held-back matches, true value inside for 87%). The
+real video the results are the same (mean error 15.8 against 6.2 on the held-back matches, true value inside for 90%). The
 held-back matches are new pictures of movement and launches the counter had seen in older pictures. Known limits: the true
 values outside the range are mostly small scorers (under 25 balls), who come out a few balls too high; a robot whose track is
 wrong gets the wrong robot's launches; a launch count can lie below the fuel estimate, mostly for small scorers (their
@@ -857,7 +857,16 @@ ranges overlap).
 On 32 real matches (26 provincials, 6 Niagara; no true counts) every alliance adds up to the bar, team averages rank as before
 (agreement 0.93 over 68 teams), and grade D falls from 91 to 5 of 180 robots. Large moves go to the partner with more counted
 shots. In 7 of 60 alliances the counted shots are fewer than the balls scored, so shots are still missed there; with the field
-camera it was 59 of 60. In one match the counter saw 9 shots of a robot where the field camera saw 38 (`2026onwel_qm17`, 9263).
+camera it was 59 of 60. 
+**Very high lobs are missed.** In `2026onwel_qm17` the counter saw 9 shots of 9263 where the field camera saw 38, and its fuel
+fell from 41 to 13. A Claude agent looked at the video: the shots are real and the name is right, but the balls go almost straight up
+and leave the top of the picture. They rise at 8 m/s (26 ft/s); the counter expects about 5.8, and the fastest in the simulated
+matches rise at 7.3. Over 7.5 m/s are 33 of 2,829 stored robot-matches (1.2%), mostly 9263, 9562 and 9569.
+
+**Where it cannot count** (matches on the site, 22 Dec 2026): 1,310 of 2,037 have no alliance camera the counter can use, so
+their fuel is split as before and their `source` is `none`: all of Houston (1,078) and California (136), whose side views it does not know
+yet; all of Cabarrus (71), whose broadcast has none; 18 of 37 at Durham (large score bar) and 7 of 70 at Humber (one full camera
+picture). In about ten more Ontario matches one of the two alliances has no placed camera, six of them Niagara playoffs.
 
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
