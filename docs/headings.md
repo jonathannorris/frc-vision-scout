@@ -85,15 +85,33 @@ The older weights still load (the layer widths come from the file). Looks made w
 
 ## Which side is the front
 
-For most teams the network picks the intake side, but for some it picks another side, the same one every time, and is sure of it. In a
-blind check on the same 12 matches it was right in 47 of 56 readable pictures where it was sure (84 %); the mistakes were whole robots.
-So **no front is `f` unless the team is settled in the fronts file**, `data/work/models/headings/team_fronts.json`
-(`FRC_HEADINGS_FRONTS`): per team, how many quarter turns to add and whether it is settled. Without the file, or for a team not in it,
-every robot gets `a` or `u`. A turn counts from the side one network calls the front, so the file names its weights
-(`"weights": "headings_r102.pt"`); a file made for other weights is not used.
+For most teams the network picks the intake side. For a few it picks another side in part of a match, a quarter turn off, and is sure of
+it. So **no front is `f` unless the team is settled in the fronts file**, `data/work/models/headings/team_fronts.json`
+(`FRC_HEADINGS_FRONTS`), and the moment's certainty is `FRONT_SURE` (0.94) or more. The certainty is that of the course through the
+match times the share of single looks within 20 s that agree with it. Without the file, or for a team not in it, every robot gets `a` or
+`u`. The file names the weights it was made for (`"weights": "headings_r102.pt"`) and is not used with others.
 
-With the weights above no team is settled yet. The plan: a team is settled once two independent readings of its intake side on close
-pictures agree, recorded as an agent's reading. The side that leads when a robot drives fast is not
-enough: over 97 robots with a known front it did not tell right fronts from wrong ones, and in a check of two Humber matches choosing
-the front from driving and shooting was worse than the network's own.
-`experiments/orientation/fronts95.py` collects that evidence over all matches.
+**Settled** means: Claude agents have read the intake side on close pictures, with the network's answer hidden, and either two readers
+name the same side (each on two or more pictures, 75 % or more of them), or one reader is clear on three or more pictures from two
+matches or with the other agreeing, and nothing speaks against it. No person has confirmed any of them. As of 22 Dec 2026 54 teams are
+settled, all on the network's own side.
+
+Tested once on 14 Ontario matches nobody had opened, on pictures drawn by lot (22 Dec 2026):
+
+| Pictures | Right |
+|---|---|
+| Settled teams, 0.94 or more, two readers agree and are sure | 52 of 52 (26 robots, 22 teams) |
+| The same, every picture at least one reader could read | 86 of 90 (24 teams) |
+| Settled teams, 0.90 to 0.94, two readers agree and are sure | 18 of 20: too many wrong, so the limit stays at 0.94 |
+| Teams not settled, 0.94 or more, two readers agree and are sure | 24 of 24 (12 teams): promising, too few to switch on |
+
+- 9785 was settled before this test and is not any more: its front was a quarter turn off in three of eight readable pictures.
+- **Little is shown.** With this file 8 % of robot time in those matches has an `f` (12 % of the time of settled teams).
+- The two readers name the same side in 124 of 126 pictures. About half of the drawn pictures could not be read, and pictures only one
+  reader could read are right less often (26 of 29). So the test says more about clear moments than about unclear ones.
+- An earlier blind sample on 12 other matches gave 47 of 56 against one reader and 59 of 59 against another; the first reader had
+  probably misread two robots.
+
+To settle more teams: `experiments/orientation/sheets95.py` makes the reading sheets, `reading_brief95.md` tells a reader what to look
+for. The side that leads when a robot drives fast does not help: over 97 robots with a known front it did not tell right fronts from
+wrong ones.
