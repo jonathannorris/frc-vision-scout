@@ -6,13 +6,13 @@ G=${FVS_GIT_DIR:-$HOME/.local/share/git-dirs/frc-match-tracker.git}; P=${FVS_PRO
 H=$(cd "$(dirname "$0")" && pwd); C=$(git --git-dir="$G" rev-parse "$1^{commit}"); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/code/data/tba" "$T/tools"
 git --git-dir="$G" archive "$C" src pyproject.toml docs tests | tar xf - -C "$T/code"; echo "$C" > "$T/code/COMMIT"
-cp "$P"/data/tba/*.json "$T/code/data/tba/"; git --git-dir="$G" show "$C:experiments/vast_rematch/make_base.py" > "$T/tools/make_base.py"; cp "$H"/{make_seeds.py,make_queue.py,check.py,ctl,frc-rematch.service} "$T/tools/"
+cp "$P"/data/tba/*.json "$T/code/data/tba/"; git --git-dir="$G" show "$C:experiments/vast_rematch/make_base.py" > "$T/tools/make_base.py"; cp "$H"/{make_seeds.py,make_queue.py,check.py,ctl,photos.sh,frc-rematch.service} "$T/tools/"
 if grep -rlIE 'X-TBA-Auth-Key|BEGIN [A-Z ]*PRIVATE KEY' "$T/code/data" >/dev/null || find "$T" \( -name '*_key' -o -name '.env' \) | grep -q .; then echo "a key among the files: stop"; exit 1; fi
 ( cd "$T/code" && find . -type f ! -name CODE.sha256 | sort | xargs shasum -a 256 > CODE.sha256 )
 COPYFILE_DISABLE=1 tar czf - --no-xattrs -C "$T" code tools | ssh -o BatchMode=yes steammachine 'set -e; R=$HOME/frc-rematch; mkdir -p $R; cd $R
   if systemctl --user -q is-active frc-rematch frc-rematch-try; then echo "the run is going: ctl stop first"; exit 1; fi
   rm -rf .new; mkdir .new; tar xzf - -C .new; ( cd .new/code && sha256sum --quiet -c CODE.sha256 )
-  rm -rf .old; [ ! -e code ] || mv code .old; mv .new/code code; rm -rf tools; mv .new/tools tools; rm -rf .new .old; cp tools/ctl ctl; chmod +x ctl
+  rm -rf .old; [ ! -e code ] || mv code .old; mv .new/code code; rm -rf tools; mv .new/tools tools; rm -rf .new .old; cp tools/ctl ctl; chmod +x ctl tools/photos.sh
   # the photo library of the run: empty, no photo of an earlier run
   rm -rf models/base_empty; PYTHONPATH=code/src PYTHONDONTWRITEBYTECODE=1 ~/frc-train/identity/venv/bin/python tools/make_base.py none models/base_empty
   echo "code $(cat code/COMMIT), $(wc -l < code/CODE.sha256) files, all hashes right"'

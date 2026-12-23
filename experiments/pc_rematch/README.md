@@ -12,7 +12,9 @@ was entered by hand. The program is the [season queue](../../docs/season-queue.m
 | PC | `tools/make_queue.py` | `queue.json` and `queue_page.json` from the events to run |
 | PC | `tools/check.py` | everything that has to be right before the start |
 | PC | `ctl` | `check`, `go <events>`, `status`, `pause`, `resume`, `stop`, `start`, `try` |
-| Mac | `bring.sh <event>` | the matches finished so far, compared by sha256, to `work/rematch_20261223/<event>` |
+| Mac | `bring.sh <event>` | the matches finished so far (`whole`: a finished event with all its files), compared by sha256, to `work/rematch_20261223/<event>` |
+
+`plan_provincials.json` is the plan of 23 December 2026: North Bay, then the provincials with North Bay's photos of this run (`photos.sh` makes that library and lets them start).
 
 **Start:** `ssh steammachine '~/frc-rematch/ctl go 2026onosh 2026onham'` (events in this order; or `go plan.json`, a list of queue entries).
 It runs the check first and starts nothing when a point fails.

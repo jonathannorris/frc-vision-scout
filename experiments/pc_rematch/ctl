@@ -5,7 +5,7 @@ R=$HOME/frc-rematch; U=frc-rematch; T=$R/try; PY=$HOME/frc-train/identity/venv/b
 q() { $PY -m frc_vision_scout.season_queue --root "$@"; }
 tryunit() { systemd-run --user --collect -q --unit=$U-try --nice=10 -p MemoryHigh=9G -p MemoryMax=11G -p OOMPolicy=stop -p KillMode=control-group -p TimeoutStopSec=20 -E PYTHONPATH=$PYTHONPATH -E PYTHONDONTWRITEBYTECODE=1 \
     -p "ExecStopPost=$PY -m frc_vision_scout.season_queue --root $T unlock" $PY -m frc_vision_scout.season_queue --root $T run && echo "started: ctl trystatus"; }
-on() { cp $R/tools/frc-rematch.service $HOME/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable -q --now $U; }
+on() { mkdir -p $R/logs; cp $R/tools/frc-rematch.service $HOME/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable -q --now $U; }
 stopped() { # unit, root: nothing of it may be left
   for i in $(seq 25); do pgrep -f "$2/(data|code)|--root $2( |$)" > /dev/null || break; sleep 1; done
   if pgrep -af -- "--root $2( |$)"; then echo "STILL RUNNING"; else echo "stopped; finished matches kept: $(ls -d $2/staged/*/2026* 2>/dev/null | wc -l)"; fi; }
@@ -23,7 +23,7 @@ case "$1" in
   resume) q $R resume ;;
   page) q $R page ;;
   start) [ -e $R/state.json ] || { echo "nothing begun yet: ctl go <events>"; exit 1; }; on && echo started ;;
-  stop) systemctl --user disable -q --now $U; stopped $U $R ;;
+  stop) systemctl --user disable -q --now $U 2>/dev/null; stopped $U $R ;;
   try) shift; systemctl --user -q is-active $U-try && { echo "a trial is running"; exit 1; }
     [ ! -e $T ] || mv $T $T.$(date +%m%d_%H%M); mkdir -p $T; $PY $R/tools/make_queue.py $T --matches "$(IFS=,; echo "$*")" && tryunit ;;
   trystatus) q $T status ;;
