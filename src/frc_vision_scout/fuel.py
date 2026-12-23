@@ -1261,7 +1261,10 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
     if views is not None:   # FRC_FUEL_FROM_VIEWS (fuel_views.py)
         rep["launch_source"] = dict(method=FV.METHOD, alliances={
             al: views.get("source", "alliance_view") if al in views["alliances"] else "field_camera" for al in ALLIANCES})
-        rep["robot_launches"] = FV.robot_launches(views, inp.periods, inp.teams)
+        total = af[af.period == "total"].set_index("alliance").counter_balls
+        human = inp.launches[(inp.launches.unassigned_reason == "human_player") & (inp.launches.target == "own_hub")].best_slot
+        rep["robot_launches"] = FV.robot_launches(views, inp.periods, inp.teams, scored={
+            al: (int(total[al]), int((human == f"HP_{al}").sum())) for al in ALLIANCES})
         rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
     rep["bursts"] = bursts(inp, results["est"])
     # unattributed balls: how many and when

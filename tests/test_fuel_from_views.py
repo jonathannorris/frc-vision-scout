@@ -228,3 +228,18 @@ def test_without_grades_the_column_is_null(match, monkeypatch):
     got = {(r["slot"], r["period"]): r for r in _unsure(m, inp, tables, {s: "U" * N for s in fuel.SLOTS})["robot_launches"]}
     assert got["B1", "total"]["shots_unsure"] is None and got["B1", "total"]["shots"] is None      # no view: not counted
     assert got["R1", "total"]["shots_unsure"] == got["R1", "total"]["shots"] == 40
+
+
+def test_many_more_launches_than_fuel_take_the_low_down_to_the_bar_only_in_the_houston_layout(match, monkeypatch):
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views([(100 + 3 * i, "R1", "own_hub", 0) for i in range(200)] + [(101 + 9 * i, "R2", "own_hub", 0) for i in range(60)])
+    inp, _, _, _ = split(m)
+    v = inp.extra["views"]
+    rows = lambda **k: {r["slot"]: r for r in FV.robot_launches(v, inp.periods, inp.teams, **k) if r["period"] == "total"}      # noqa: E731
+    assert rows() == rows(scored=dict(red=(110, 5)))                            # the alliance views: never
+    v["source"] = VL.SOURCE_FIELD
+    plain, low, fine = rows(), rows(scored=dict(red=(110, 5))), rows(scored=dict(red=(140, 5)))
+    assert fine == plain and rows(scored=dict(red=(99, 5))) == plain            # believable, or too little fuel to say
+    assert low["R1"]["shots"] == 200 and low["R1"]["shots_high"] == plain["R1"]["shots_high"]
+    assert 100 <= low["R1"]["shots_low"] + low["R2"]["shots_low"] <= 110 < plain["R1"]["shots_low"]

@@ -34,6 +34,7 @@ ENV = "FRC_FUEL_FROM_VIEWS"
 METHOD = "alliance_views_v1"      # fuel_report.json / meta.json: how the robots' launches were counted
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
 ALLIANCES = ("red", "blue")
+DOUBT_FUEL, DOUBT_RATIO = 100, 2.0   # in Ontario at most 1.74 times the bar on real matches, 1.96 in simulation (experiment 102)
 
 
 def enabled() -> bool:
@@ -136,7 +137,25 @@ def _with_sums(periods: list) -> list[tuple[str, int, int]]:
     return per + [("teleop", per[0][2], end), ("total", per[0][1], end)]
 
 
-def robot_launches(views: dict, periods: list, teams: dict) -> list[dict]:
+def doubtful(views: dict, periods: list, scored: dict) -> dict:
+    """alliance -> share its low ends are taken down to, where a field-camera count (Houston, California) is hard to believe:
+    more launches than DOUBT_RATIO times the fuel on the bar. scored: alliance -> (fuel on the bar, human throws seen).
+    The low ends of its robots then add up to no more than the bar. The counts stay."""
+    from .view_launches import SOURCE_FIELD
+
+    out = {}
+    if views.get("source") != SOURCE_FIELD:
+        return out
+    _, a, b = _with_sums(periods)[-1]
+    for al in views["alliances"]:
+        fuel, human = scored.get(al, (0, 0))
+        n = sum(shots_of(views, s, a, b)[0] for s in SLOTS if _al(s) == al) + human
+        if fuel >= DOUBT_FUEL and n > DOUBT_RATIO * fuel:
+            out[al] = fuel / n
+    return out
+
+
+def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None = None) -> list[dict]:
     """One row per robot and period (auto, shift1.., teleop, total): launches at the own hub (shots) with a low and a high.
     source: "alliance_view" (Ontario), "field_camera_v3" (Houston and California: the same counter in the field camera), or
     "none" without numbers for robots of an alliance without a usable view. passes, passes_low and passes_high
@@ -144,11 +163,14 @@ def robot_launches(views: dict, periods: list, teams: dict) -> list[dict]:
     video the counter found 3 to 32 passes where 119 to 219 were thrown (experiment 94). Passes stay with the field
     camera's detection (launches.csv) until a later version. shots_unsure is filled by the export (with_unsure)."""
     per = _with_sums(periods)
+    down = doubtful(views, periods, scored or {})
     rows = []
     for s in SLOTS:
         seen = _al(s) in views["alliances"]
         for n, a, b in per:
             k, lo, hi = shots_of(views, s, a, b) if seen else (None, None, None)
+            if seen and _al(s) in down:
+                lo = min(lo, int(k * down[_al(s)]))
             rows.append(dict(slot=s, team=teams.get(s), alliance=_al(s), period=n,
                              source=views.get("source", "alliance_view") if seen else "none", shots=k, shots_low=lo, shots_high=hi,
                              shots_unsure=None, passes=None, passes_low=None, passes_high=None))
