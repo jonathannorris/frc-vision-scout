@@ -1,0 +1,58 @@
+"""refuel.py: the fuel stage once more for finished matches. The stages themselves are replaced by a small stand-in."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "experiments" / "vast_rematch"))
+import refuel as R  # noqa: E402
+
+M = "2026onxyz_qm1"
+
+
+def _export(folder: Path, front: str = "f", none: int = 5) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "meta.json").write_text(json.dumps({"fps": 30, "tables": {"alliance_fuel": [{"period": "total", "unattributed": none}]}}))
+    (folder / "frames.json").write_text(json.dumps({"headings": {"robots": {"R1": {"sure": "a" + front}}}}))
+
+
+@pytest.fixture
+def root(tmp_path, monkeypatch):
+    """a finished match; its stages: export with known fronts only when the models are there"""
+    for d in (f"data/out/{M}", f"data/work/{M}/shots", "data/work/models/headings"):
+        (tmp_path / d).mkdir(parents=True)
+    (tmp_path / "data/out" / M / "tracks.csv").write_text("t")
+    (tmp_path / "data/out" / M / "view_launches.csv").write_text("old")
+    (tmp_path / "data/work/models/headings/team_fronts.json").write_text("{}")
+    _export(tmp_path / "staged/2026onxyz" / M)
+    ran = []
+
+    def run(cmd, env=None, cwd=None, **k):
+        ran.append(cmd[6:])
+        if "--from" in cmd:
+            _export(cwd / "dash" / M, "f" if (cwd / "work/models/headings/team_fronts.json").exists() else "a", 2)
+        (cwd / "out" / M / "status.json").write_text(json.dumps({"stages": {"fuel": {"status": "ok"}}}))
+        return type("P", (), {"returncode": 0})
+
+    monkeypatch.setattr(R.subprocess, "run", run)
+    monkeypatch.setattr(R, "env_for", lambda *a: {"FRC_MATCHER_WHOLE_EVENT": "1"})
+    return tmp_path, ran
+
+
+def _again(root, models=True):
+    return R.again(root, {"python": "py"}, {"event": "2026onxyz"}, M, R.models_of(root, root / "x/src", None) if models else None)
+
+
+def test_the_known_fronts_stay(root):
+    p, ran = root
+    assert ": ok, fuel without a source 5 > 2" in _again(p)
+    assert R.fronts(p / "staged/2026onxyz" / M) == 1 and R.fronts(p / "refuel/before/2026onxyz" / M) == 1
+    assert not (p / "data/work" / M / "models").exists() and (p / "data/out" / M / "view_launches.csv").read_text() == "old"
+    assert [c[0] for c in ran] == ["fuel", "run"]
+
+
+def test_a_match_that_would_lose_its_fronts_is_kept(root):
+    p, _ = root
+    assert "KEPT AS IT WAS, the known fronts" in _again(p, models=False)
+    assert R.fronts(p / "staged/2026onxyz" / M) == 1 and "5" in (p / "staged/2026onxyz" / M / "meta.json").read_text()
