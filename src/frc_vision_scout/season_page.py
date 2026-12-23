@@ -8,6 +8,8 @@
   later         events to fetch when few are left, ranked, same fields
   notes         extra lines under the table
   skip          {event key: [match key, ...]}: videos of an event to download that are already on the NAS elsewhere
+  downloads     false: a page about progress only, for a run whose videos are all here (no download lists, nothing about folders)
+  title         the page's heading, default "Match video queue"
 An event leaves both lists once it is in queue.json, and only then.
 
 render() is a pure function. put() copies the finished text with a child process and a short limit: a NAS that is away or
@@ -110,15 +112,17 @@ def render(events: list[dict], page: dict, now: list, later: list, stopped: str 
     at = at or datetime.now()
     names, site = page.get("names") or {}, page.get("site") or {}
     next_ = next((e for e in events if not (e["finished"] or e["now"] or e["cameras"])), None)
-    out = ["# Match video queue", "", f"Last updated: {at.day} {at:%B %Y}, {at.hour % 12 or 12}:{at:%M %p}", "",
-           "## Download now", "",
+    fetch = page.get("downloads", True)
+    out = [f"# {page.get('title') or 'Match video queue'}", "", f"Last updated: {at.day} {at:%B %Y}, {at.hour % 12 or 12}:{at:%M %p}", ""]
+    out += ["## Download now", "",
            'Download every event in this list, top to bottom. If the list says "None", there is nothing to download.', "",
            *([line(d) for d in now] or ["None"]), "",
            "## Later (don't download yet)", "",
            'These move up to "Download now" when they are needed.', "",
            *([line(d) for d in later] or ["None"]), "",
            *skip_lines(page, now),
-           "## Progress", ""]
+           "## Progress", ""] if fetch else [
+        f"**{sum(e['done'] for e in events):,} of {sum(e['total'] for e in events):,} matches done.**", ""]
     if stopped:
         out += [f"**{stopped}**", ""]
     out += ["| Event | Key | Matches done | Status | On the site |", "|---|---|---|---|---|"]
@@ -145,7 +149,7 @@ def render(events: list[dict], page: dict, now: list, later: list, stopped: str 
                        f"{'is' if len(n) == 1 else 'are'} set aside.")
     out += [f"- {x}" for x in page.get("notes") or []]
     out.append("- The queue pauses for games and other jobs on the PC, so times are rough.")
-    return "\n".join(out) + "\n" + END
+    return "\n".join(out) + "\n" + (END if fetch else "")
 
 
 def put(src: Path, dst: str, wait_s: float = WAIT_S) -> str | None:

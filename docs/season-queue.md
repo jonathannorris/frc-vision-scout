@@ -117,6 +117,9 @@ Edit `~/frc-season-queue/queue_page.json`, never the page: `download_now` and `l
 `"new"` once it is published), `names`, `notes`. It is read again at each rewrite; no restart needed. The top of `later` moves up
 while events waiting plus events being downloaded are three or fewer; an event leaves both lists when it is in `queue.json`.
 
+For a run that downloads nothing, `"downloads": false` and a `"title"` in `queue_page.json` give a page with the progress only. Give it a
+`path` of its own, never the one the downloading program reads.
+
 To add an event, append it to `events` in `queue.json` and restart the unit. Its videos must be in the NAS video tree and in
 `manifest_all.csv`; its TBA files in `code/data/tba`. The queue downloads nothing.
 
