@@ -184,18 +184,24 @@ const TEMPLATE = `
  *                 The driver-station views use a wide, human-like lens (105 degrees across, at most 110 degrees
  *                 tall); every other preset the usual one. A drag, pinch or wheel from a station view keeps its lens
  *                 until another preset is chosen
- *   look          [tx, ty, tz, radius, az, pol]: a free camera (field metres, radians) with the usual lens; overrides
- *                 camera
+ *   look          a free camera; overrides camera. [tx, ty, tz, radius, az, pol] (field metres, radians) with the usual
+ *                 lens, or an object as for handle.setLook()
  *   select        "R1".."B3": robot selected at start (ignored for a slot with no robot shown)
  *   followSelected  true (default): selecting a robot after the start (chips, keys, handle.select) also switches to the
  *                 Follow camera, and deselecting it goes back to the preset there was before. false: the camera stays
+ *                 (the default with ui "none")
  *   ui            { scoreBar, timeline, chips, camera, labels }: each true (default) | false | "fullscreen" (hidden
  *                 while embedded, shown in full screen, real or fallback). Hides our score bar / our play-scrub-speed
  *                 row / our team chips / our camera menu / our labels (#) button, e.g. when the host drives time and
  *                 has its own robot picker and camera menu. The About and full-screen buttons always stay. With the
  *                 timeline and the chips hidden, a shown camera menu and labels button sit as small overlay controls at
  *                 the bottom left of the view; with all four hidden nothing is at the bottom. With the score bar hidden
- *                 the robot card is one line in the top bar, left of the About and full-screen buttons
+ *                 the robot card is one line in the top bar, left of the About and full-screen buttons.
+ *                 "none": the picture alone, for a host page that shows the replay as a moving picture. No buttons, card,
+ *                 notes or loading text (also not when it fails: read handle.status), no pointer, wheel or key handling,
+ *                 nothing that takes the focus; clicks and swipes go to what is behind or around it; no minimum height,
+ *                 and enterFullscreen() does nothing. The handle works as always: select() marks the robot on the field,
+ *                 setLabels(), seek(), setLook()
  *   clock         "own" (default): the replay keeps time itself, as before. "host": it never advances time by itself;
  *                 the host sets the time with seek(sec) (cheap enough for every frame) and the transport state with
  *                 play() / pause() / setRate(x), which only change what our controls show. Our own controls (play
@@ -264,6 +270,14 @@ const TEMPLATE = `
  *   setCamera(id) / getCamera()   getCamera() returns the id, "follow", or "free" after a drag / pinch / wheel or
  *                 opts.look. setCamera() never calls onCamera; setCamera("follow") with nothing selected selects the
  *                 first robot shown, like the menu, and calls onSelect for it
+ *   setLook(look, dur = 0)   a free camera placed by the host. look: { target: [x, y, z], radius, az, pol, fov, roll }: it
+ *                 looks at target from radius away; az is the direction from the target to the camera over the floor (0:
+ *                 +x, pi/2: +y), pol its angle from straight up (0: from above); field metres and radians. fov, the
+ *                 vertical lens angle in degrees, stays when the box changes size (not given: the usual lens for the
+ *                 shape). roll, radians, turns the camera about its line of sight, anticlockwise seen from behind it, so
+ *                 the picture turns clockwise (not given: 0). dur: seconds to glide there, 0 at once; it may be called
+ *                 for every picture. getCamera() is then "free"; onCamera is not called. A look with a missing or
+ *                 impossible number is ignored. setCamera() leaves it, lens and roll included
  *   select(slot | null) / getSelected()   the selected robot (does not call onSelect); a slot with no robot shown
  *                 (no measured track, or did not play) selects nothing
  *   setLabels(on) / getLabels()   team labels above the robots (does not call onLabels). With name states
@@ -285,14 +299,14 @@ const TEMPLATE = `
  *   debugDraw()   for tests: { pictures: how many were drawn so far, inView: false while none is drawn because the
  *                 replay is out of view, ballsTo: the seconds from match start up to which there are balls (-Infinity:
  *                 none yet, Infinity: the whole match) }
- *   debugInput()  { pointers, gesture, touchAction, touchScroll, camera, az, pol, radius, fov, aspect }: for tests
+ *   debugInput()  { pointers, gesture, touchAction, touchScroll, camera, az, pol, radius, roll, fov, aspect }: for tests
  *   debugSight(id, points, rays)   for tests: for the preset `id` at the current size, whether each [x, y, z] is in
  *                 the frame and (rays true) reachable from the eye past the field's opaque pieces
  *   enterFullscreen() / exitFullscreen() / isFullscreen()   element full screen of the replay where the browser has
  *                 it (call from a user gesture), else the fill-the-window mode with a close button
  *                 (also used when the browser refuses the request or has not answered it within 1.5 s)
  *
- * Host page: give rootEl a size (a height or an aspect-ratio; it is filled, min-height 200 px) and keep it empty. Full
+ * Host page: give rootEl a size (a height or an aspect-ratio; it is filled, min-height 200 px unless ui is "none") and keep it empty. Full
  * screen needs nothing inline; inside an iframe the iframe needs allow="fullscreen", or the fill-the-window mode is
  * used. The fill-the-window mode is position: fixed, so no ancestor of rootEl may have a transform, filter or contain.
  */
@@ -304,13 +318,14 @@ export async function mount(rootEl, opts = {}) {
   const throwIfAborted = () => { if (userSignal && userSignal.aborted) { const e = new Error("mount aborted"); e.name = "AbortError"; throw e; } };
 
   // ------------------------------------------------------------------ DOM: a child host element with a shadow root
+  const bare = opts.ui === "none";             // the picture alone: nothing over it, and it takes no input
   const host = document.createElement("div");
   host.className = "r3d-host";
   const HOST_CSS = "display:block!important;position:relative!important;width:100%!important;height:100%!important;" +
-    "min-height:200px!important;margin:0!important;padding:0!important;border:0!important;box-sizing:border-box!important;" +
+    (bare ? "pointer-events:none!important;" : "min-height:200px!important;") + "margin:0!important;padding:0!important;border:0!important;box-sizing:border-box!important;" +
     "overflow:hidden!important;background:#0b0e13!important;outline:none!important;";
   host.style.cssText = HOST_CSS;
-  host.tabIndex = 0;
+  if (!bare) host.tabIndex = 0;
   rootEl.appendChild(host);
   const shadow = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
@@ -321,7 +336,11 @@ export async function mount(rootEl, opts = {}) {
   shadow.append(style, app);
   const $ = (cls) => app.querySelector("." + cls);
   if (opts.standalone) app.classList.add("sa");
-  const ui = Object.assign({ scoreBar: true, timeline: true, chips: true, camera: true, labels: true }, opts.ui || {});
+  if (bare) $("view").removeAttribute("tabindex");
+  app.classList.toggle("bare", bare);
+  const ui = bare ? { scoreBar: false, timeline: false, chips: false, camera: false, labels: false }
+    : Object.assign({ scoreBar: true, timeline: true, chips: true, camera: true, labels: true }, opts.ui || {});
+  const followSelected = opts.followSelected === undefined ? !bare : opts.followSelected !== false;
   const hostClock = opts.clock === "host";
   const touchOpt = opts.touch === "orbit" || opts.touch === "scroll-y" ? opts.touch : "auto";
   // a host callback (missing ones are skipped; errors in them are logged, never thrown into our handlers)
@@ -398,7 +417,7 @@ export async function mount(rootEl, opts = {}) {
     fsChanged();
   }
   function enterFullscreen() {
-    if (dead || isFullscreen()) return;
+    if (dead || bare || isFullscreen()) return;
     if (!nativeFs) { enterFallback(); return; }
     // Refused (no user gesture, an iframe without allow="fullscreen") or never answered (some embedded browser views
     // leave the request pending): use the fill-the-window mode instead
@@ -487,7 +506,7 @@ export async function mount(rootEl, opts = {}) {
   const handle = {
     status, destroy, ballsReady, whenBalls: () => null,
     play: () => {}, pause: () => {}, isPlaying: () => false, seek: () => {}, getTime: () => 0, range: { start: 0, end: 0 },
-    setRate: () => {}, getRate: () => 1, setCamera: () => {}, getCamera: () => null, cameras: [], select: () => {}, getSelected: () => null,
+    setRate: () => {}, getRate: () => 1, setCamera: () => {}, getCamera: () => null, setLook: () => {}, cameras: [], select: () => {}, getSelected: () => null,
     setLabels: () => {}, getLabels: () => true, debugInput: () => null, debugSight: () => null, debugNames: () => null, debugSeen: () => null, debugDraw: () => null,
     enterFullscreen, exitFullscreen, isFullscreen,
     get destroyed() { return dead; },
@@ -767,7 +786,7 @@ export async function mount(rootEl, opts = {}) {
   document.addEventListener("visibilitychange", redraw, sig);
 
   // ------------------------------------------------------------------ camera
-  ctl = new OrbitCam(camera, canvas, { bounds: [-3, L + 3, -3, W + 3], signal: ac.signal });
+  ctl = new OrbitCam(camera, canvas, { bounds: [-3, L + 3, -3, W + 3], signal: ac.signal, still: bare });
   let camMode = "broadcast";
   let selected = null;
   const hud = $("hud"), bar = $("bar"), camSel = $("cam");
@@ -782,9 +801,10 @@ export async function mount(rootEl, opts = {}) {
   const dsFov = (asp) => Math.min(DS_VCAP, 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(DS_HFOV / 2)) / asp)));
   const isDs = (name) => /^ds_[RB][123]$/.test(name);
   // lensWide: the station lens is on (a station view, or the free camera reached from one by a drag, pinch or wheel)
-  let lensWide = false;
+  // lensOwn: the lens of a look placed by the host (setLook), until a preset is chosen
+  let lensWide = false, lensOwn = null;
   const boxAsp = () => (canvas.clientWidth || 1) / (canvas.clientHeight || 1);
-  const lensFov = () => (lensWide ? dsFov(boxAsp()) : baseFov(boxAsp()));
+  const lensFov = () => (lensOwn !== null ? lensOwn : lensWide ? dsFov(boxAsp()) : baseFov(boxAsp()));
   // a preset as { target, radius, az, pol, fov }; no side effects (also used by debugSight)
   function view(name) {
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1, asp = w / h;
@@ -890,7 +910,7 @@ export async function mount(rootEl, opts = {}) {
     redraw();
     camSel.value = name;
     $("cardFollow").hidden = name === "follow"; cardDirty = true;   // nothing to offer while it follows
-    lensWide = isDs(name);   // every preset sets the lens it needs: the station lens, or back to the usual one
+    lensWide = isDs(name); lensOwn = null;   // every preset sets the lens it needs: the station lens, or back to the usual one
     if (name === "follow") {
       if (!selected) select(present[0], "side");
       const s = selected;
@@ -903,6 +923,18 @@ export async function mount(rootEl, opts = {}) {
       if (v) ctl.goTo(v, dur);
     }
     if (ready && src !== "host" && name !== prev) call("onCamera", name);
+  }
+  // a free camera placed by the host (handle.setLook, opts.look); cheap enough for every picture
+  function setLook(look, dur = 0) {
+    const { target, radius, az, pol, fov = null, roll = 0 } = look || {};
+    if (!Array.isArray(target) || target.length !== 3 || ![...target, radius, az, pol, roll].every(Number.isFinite) || radius <= 0) return;
+    if (fov !== null && !(fov > 0 && fov < 180)) return;
+    if (camMode !== "free") {
+      camMode = "free"; camSel.value = "free"; ctl.follow = null; camBefore = null;
+      $("cardFollow").hidden = false; cardDirty = true;
+    }
+    camAuto = false; lensWide = false; lensOwn = fov;
+    ctl.goTo({ target, radius, az, pol, roll, fov: lensFov() }, dur > 0 ? dur : 0);
   }
   // the wheel zooms on the stand-alone page and in full screen; embedded in a page it needs ctrl / cmd (opts.wheel)
   ctl.wheelNeedsModifier = () => !(opts.standalone || opts.wheel === "always" || isFullscreen());
@@ -1001,7 +1033,7 @@ export async function mount(rootEl, opts = {}) {
     card.hidden = !selected;
     if (!selected && camMode === "follow") setCam(camBefore || "broadcast", 0.9, "side");
     else if (selected && camMode === "follow") setCam("follow", 0.6, "side");
-    else if (selected && selected !== before && ready && opts.followSelected !== false) {
+    else if (selected && selected !== before && ready && followSelected) {
       const back = camAuto ? shapeCam() : camMode === "free" ? null : camMode;
       setCam("follow", 0.9, "side");
       camBefore = back;
@@ -1076,7 +1108,7 @@ export async function mount(rootEl, opts = {}) {
   $("aboutClose").addEventListener("click", closeAbout, sig);
   about.addEventListener("click", (e) => { if (e.target === about) closeAbout(); }, sig);
   // a click on the view gives the replay the keyboard focus (keyboard: "focus")
-  const kb = opts.keyboard || "focus";
+  const kb = bare ? "none" : opts.keyboard || "focus";
   canvas.addEventListener("pointerdown", () => { if (kb === "focus" && document.activeElement !== host) host.focus({ preventScroll: true }); }, sig);
   function onKey(e) {
     const tgt = (e.composedPath && e.composedPath()[0]) || e.target;
@@ -1546,11 +1578,10 @@ export async function mount(rootEl, opts = {}) {
   setPlaying(hostClock ? opts.autoplay === true : opts.autoplay !== false);
   if (opts.select && SLOTS.includes(opts.select)) select(opts.select, "host");
   if (opts.camera && CAMS.includes(opts.camera)) setCam(opts.camera, 0.01, "host");
-  if (Array.isArray(opts.look) && opts.look.length === 6 && opts.look.every((v) => Number.isFinite(+v))) {
-    const [tx, ty, tz, r, az, pol] = opts.look.map(Number);
-    camMode = "free"; camSel.value = "free"; ctl.follow = null; camAuto = false; lensWide = false;
-    ctl.goTo({ target: [tx, ty, tz], radius: r, az, pol, fov: lensFov() }, 0.01);
-  }
+  if (Array.isArray(opts.look)) {
+    const [tx, ty, tz, radius, az, pol] = opts.look.map(Number);
+    setLook({ target: [tx, ty, tz], radius, az, pol });
+  } else if (opts.look) setLook(opts.look);
 
   // ------------------------------------------------------------------ loop
   let last = performance.now(), lastPct = -1;
@@ -1630,6 +1661,7 @@ export async function mount(rootEl, opts = {}) {
     cameras,
     setCamera: (name) => { if (CAMS.includes(name)) setCam(name, 0.9, "host"); },
     getCamera: () => camMode,
+    setLook,
     select: (s) => select(s || null, "host"),
     getSelected: () => selected,
     setLabels: (on) => setLabelsOn(on, "host"),
@@ -1644,7 +1676,7 @@ export async function mount(rootEl, opts = {}) {
     debugDraw: () => ({ pictures, inView: inView(), ballsTo: sim.upTo < 0 ? -Infinity : toSec(sim.upTo) }),
     debugInput: () => ({
       pointers: ctl.pointers.size, gesture: ctl.gesture, touchAction: getComputedStyle(canvas).touchAction,
-      touchScroll: touchScroll(), camera: camMode, az: ctl.az, pol: ctl.pol, radius: ctl.radius, fov: camera.fov, aspect: camera.aspect,
+      touchScroll: touchScroll(), camera: camMode, az: ctl.az, pol: ctl.pol, radius: ctl.radius, roll: ctl.roll, fov: camera.fov, aspect: camera.aspect,
     }),
   });
   ready = true;
