@@ -49,7 +49,6 @@ class App {
     if (!this.index.matches.length) return this.fail("No exported matches. Run: uv run python -m frc_vision_scout.dashboard_export");
     this.matchById = new Map(this.index.matches.map((m) => [m.id, m]));
     await loadTba(this.index, []); // TBA data written by the exporter (our own server): none yet, route() loads what each page needs
-    for (const h of document.querySelectorAll("[data-help]")) h.onclick = () => $("help").showModal();
 
     $("view-robots").addEventListener("click", (e) => {
       const m = e.target.closest("[data-mode]"), r = e.target.closest(".rb-cmp [data-slot]");
@@ -281,9 +280,7 @@ class App {
     const tgt = (e.composedPath && e.composedPath()[0]) || e.target;
     if (tgt.closest && tgt.closest("input, select, textarea")) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const k = e.key === "/" && e.shiftKey ? "?" : e.key, pb = this.pb;
-    if ($("help").open && k !== "?") return;
-    if (k === "?") { e.preventDefault(); $("help").open ? $("help").close() : $("help").showModal(); return; }
+    const k = e.key, pb = this.pb;
     if (this.view === "auto") { if (!this.av.onKey(e, k) && k === "Escape") this.select(null); return; }
     if (this.view !== "play" || !pb.m) { if (k === "Escape") this.select(null); return; }
     const slotKeys = { 1: "R1", 2: "R2", 3: "R3", 4: "B1", 5: "B2", 6: "B3" };

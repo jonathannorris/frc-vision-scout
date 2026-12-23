@@ -19,7 +19,7 @@
     <input type="search" id="q" placeholder="Team or event" aria-label="Search for a team number or name, or an event" autocomplete="off" spellcheck="false" aria-expanded="false" aria-controls="qList">
     <ul class="q-list hidden" id="qList"></ul>
   </div>
-  <button class="icon-btn" id="helpBtn" type="button" title="Help and keyboard shortcuts (?)" aria-label="Help" data-help>?</button>
+  <a class="icon-btn" id="ghBtn" href="/data" title="Get the data and the code" aria-label="Get the data and the code"><img src="/img/landing/github.svg" alt="" width="20" height="20"></a>
 </header>
 
 <main>
@@ -191,72 +191,11 @@
 </main>
 
 <footer class="site-foot">
-  <a href="/data">Download the data</a>
-  <span aria-hidden="true">·</span>
-  <a href="https://github.com/jonathannorris/frc-vision-scout" target="_blank" rel="noopener">Code on GitHub</a>
-  <span class="foot-sep" aria-hidden="true">|</span>
-  <span>How this is built:</span>
-  <a href="https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW" target="_blank" rel="noopener">pipeline architecture</a>
-  <span aria-hidden="true">·</span>
-  <a href="https://claude.ai/artifact/TPzEteeAtt1SKd1cu3NsSt" target="_blank" rel="noopener">hosting plan</a>
-  <span class="foot-sep" aria-hidden="true">|</span>
-  <span>Settings / training:</span>
-  <a href="/training">training data: robot photos</a>
+  <a href="/data">Data and code</a>
+  <a href="/training">Robot photos</a>
+  <span>Official results: <a href="https://www.thebluealliance.com/" target="_blank" rel="noopener">The Blue Alliance</a></span>
+  <span>Not affiliated with FIRST</span>
 </footer>
-
-<dialog id="help" aria-labelledby="helpTitle">
-  <h2 id="helpTitle" tabindex="-1" autofocus>Help</h2> <!-- takes the focus, so the panel opens at its top and not at the Close button -->
-  <p class="note">Find an event (Events) or a team (Teams, or the search box), then tap a match to replay it. The video is
-    the match's full-field view on YouTube (on the analysis computer, the local file when YouTube has none). Everything else follows the frame the video shows. On a touch screen: tap a robot on the
-    map, its button or the left edge of its timeline lane to select it; tap the timeline to jump there and see
-    its values, drag sideways on it to scrub.</p>
-  <p class="note">The line under the video is the score bar read from the video at this moment: red score, match clock,
-    period (and shift), blue score. HUB is filled on the alliance whose hub is counting now. The timeline
-    shows when each robot scored and passed, with its fuel so far at the end of its row.</p>
-  <h3>Keyboard shortcuts</h3>
-  <table class="keys">
-    <tr><td><kbd>Space</kbd> <kbd>K</kbd></td><td>Play / pause</td></tr>
-    <tr><td><kbd>←</kbd> <kbd>→</kbd> or <kbd>,</kbd> <kbd>.</kbd></td><td>One frame back / forward (on YouTube: pause and seek one frame's duration)</td></tr>
-    <tr><td><kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd></td><td>1 second back / forward</td></tr>
-    <tr><td><kbd>J</kbd> <kbd>L</kbd></td><td>5 seconds back / forward</td></tr>
-    <tr><td><kbd>PgUp</kbd> <kbd>PgDn</kbd></td><td>Previous / next phase or shift start</td></tr>
-    <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>Match start / match end</td></tr>
-    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Slower / faster</td></tr>
-    <tr><td><kbd>1</kbd>–<kbd>6</kbd></td><td>Select the robots in button order: red 1–3, then blue 1–3 (again to clear)</td></tr>
-    <tr><td><kbd>Esc</kbd> <kbd>0</kbd></td><td>Clear selection</td></tr>
-    <tr><td><kbd>T</kbd> <kbd>N</kbd> <kbd>S</kbd></td><td>Layers: trails, names, scoring (map; and video overlay)</td></tr>
-    <tr><td><kbd>O</kbd> <kbd>B</kbd> <kbd>F</kbd> <kbd>V</kbd></td><td>Local file only: overlay on the video, its boxes, the fuel's flight; field camera only / full frame</td></tr>
-    <tr><td><kbd>M</kbd></td><td>Sound on / off</td></tr>
-    <tr><td><kbd>?</kbd></td><td>This help</td></tr>
-  </table>
-  <p class="note">Keys work while the page has focus; after clicking inside the YouTube player, YouTube's own keys apply until you click the page.
-    The same keys work in the Auto view (Home / End = auto start / end; PgUp / PgDn = previous / next 5 s mark).</p>
-  <h3>Field: 3D or 2D</h3>
-  <p class="note">Playback shows the field in 3D unless you pick 2D with the Field switch above it (this browser remembers
-    the choice). The 3D view follows the video and the timeline: drag to turn it (on a touch screen sideways; a swipe up
-    or down scrolls the page), pinch or ctrl + scroll to zoom; the team buttons under it (red, then blue) select a robot
-    in the 3D view and on the page. ⛶ shows it full screen with its own play button, timeline, speed, score and team
-    buttons; they control the video and the page too, and the keys above keep working there. Its About button says what is measured
-    from the video and what is simulated: the fuel is simulated, and the software does not see everything that is scored. Where
-    the 3D view cannot run (no 3D graphics in the browser, no network, or no tracked robots in the match) the 2D map
-    is shown with a note.</p>
-  <h3>Not seen</h3>
-  <p class="note">When the camera loses a robot for more than 1 second, the page does not draw the software's guess of
-    where it went: nothing on the video, a faint hollow marker where it was last seen on the map, a gap in its timeline
-    lane. Select the robot to see how much of the match the cameras saw it.</p>
-  <h3>Seen in alliance camera</h3>
-  <p class="note">On some matches the software also looks at the two alliance cameras under the field view. A robot the
-    field camera cannot see but one of those cameras can is still counted as seen: it is drawn at full strength with a
-    small camera mark beside it on the map, and on the video its box is drawn
-    in that alliance camera's picture (hidden when the video shows the field camera only).</p>
-  <h3>Names: how sure</h3>
-  <p class="note">On matches graded for it, the software says moment by moment how sure it is of each robot's team
-    number, from its own evidence (bumper numbers it read, how the robot looks); nobody checked these grades by hand. On
-    the 2D map and the video overlay a filled label is <b>sure</b>, an outlined one <b>probable</b>, and where the number
-    is <b>not known</b> the label shows the place in the alliance (R1 … B3) in grey instead. A dashed label means the
-    position is estimated. "What the labels on the field mean", under the robot buttons, has the same key.</p>
-  <form method="dialog"><button type="submit">Close</button></form>
-</dialog>
 
 <script type="module" src="/js/app.js"></script>
 </body>

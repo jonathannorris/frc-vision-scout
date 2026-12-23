@@ -67,7 +67,8 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
 
 All of this is the app, `app.html`. Top bar on every page: the site title (links to the landing page), **Events**, **Teams**, a search box (team number or nickname,
 event name; Enter opens the first result, arrow keys move through the list; it searches `index.json` and the TBA
-event files already loaded, no extra request), and `?` (help).
+event files already loaded, no extra request), and a GitHub icon that opens `/data`, on every width. (The `?` help panel was removed on
+23 Dec 2026; the keyboard keys still work and are listed below.)
 
 | Route | Page | Loads (besides `index.json`, `field.json` and the TBA event files, which every page has) |
 | --- | --- | --- |
@@ -76,8 +77,8 @@ event files already loaded, no extra request), and `?` (help).
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
 | `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/` |
 | `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `season.json`, `season_matches.json`; Autos also the `meta.json` of the matches it shows |
-| `/data[?match=<id>]` | Data: everything the site measured, to download. The link is in the top bar (wide screens), in every footer, on the homepage and under a match | `season.json`, `season_matches.json`, `downloads/index.json`; one match's files or an event's ZIP on demand |
-| `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Settings / training"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
+| `/data[?match=<id>]` | Data: everything the site measured, to download. Also the GitHub link and the public pages about the project (`PAGES_ABOUT` in `js/datapage.js`). Linked from the top bar (the GitHub icon, and a tab on wide screens), every footer, the homepage and under a match | `season.json`, `season_matches.json`, `downloads/index.json`; one match's files or an event's ZIP on demand |
+| `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Robot photos"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
 
 Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 `/event/<event>`, `#/play/<id>[/<frame>]` -> `/match/<id>[/play/<frame>]`, `#/robots/<id>` ->
@@ -147,7 +148,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
 
 ## Training data: robot photos (`/training`)
 
-A low-key page (footer link "Settings / training: training data: robot photos"; `js/training.js`) showing the robot
+A low-key page (footer link "Robot photos"; `js/training.js`) showing the robot
 photo library: up to 12 clear field-view crops of each team at each event, the reference a vision model compares
 against when the tracker may have swapped two robots. Photos were chosen by the software's bumper reads; a Claude
 agent may approve one (bumper number clearly visible, or very clearly matches an approved photo of the same robot).
@@ -510,7 +511,7 @@ matcher); nobody checked them by hand, and the page says "confirmed by evidence"
   neighbour's (equal neighbours: theirs; else the nearer in certainty, on a tie the less certain). Display only; the
   data and the per-robot shares are unchanged. `render.smooth_states` uses the same rule.
 - The detail panel and the Robots tab say for how much of its time on the field the software was sure of the number.
-- Key: a closed fold "What the labels on the field mean" under the robot buttons, and a paragraph in Help.
+- Key: a closed fold "What the labels on the field mean" under the robot buttons.
 - Not changed: the 3D view (it shows every number, see "Field: 3D or 2D"), the robot buttons, headings and tables,
   and every statistic (a team's numbers still count its whole track under its one name).
 - Matches without the fields: `m.tracks[s].name` is null, `m.hasNames` false, and every page draws exactly as before
@@ -536,8 +537,7 @@ the exports and every statistic are unchanged (they still count the estimated po
   exported `meta.auto` summary, estimated parts dashed) is unchanged.
 - Detail panel: "out of view" in place of zone and speed; the tooltips say "not seen N s".
 - Timeline and Auto scrubber: a gap in the robot's lane.
-- Key: one line under the 2D maps ("faint: out of view, shown where last seen") and a "Not seen" paragraph
-  in Help. Tests: `tests/dashboard/not_seen.test.mjs`, `tests/test_render_not_seen.py`.
+- Key: one line under the 2D maps ("faint: out of view, shown where last seen"). Tests: `tests/dashboard/not_seen.test.mjs`, `tests/test_render_not_seen.py`.
 - Review video (`render.py`): the same rule (`NOT_SEEN_S`, `not_seen_frames`, `coast_depth`, `coast_run_length`,
   `not_seen_mask`; `SlotArrays` works it out over each slot's whole track and adds `not_seen`, `ns_depth`,
   `last_x_m`, `last_y_m`); nothing on the camera view, a faint marker and label at the last seen spot on the minimap
@@ -562,7 +562,7 @@ key, against main on 2026onwat_qm22).
   `m.hasViews` and `m.viewRuns`. Wording: `VIEW_TEXT` ("seen in alliance camera"), `seenWord(t, long)`.
 - 2D map and Auto map: a `v` robot is drawn at its tracked (x, y) as a filled marker at full strength, with a small
   light-grey camera mark (`drawViewMark`, `js/draw.js`) at its lower right. Key line only when `m.hasViews`
-  (`VIEW_MARK_SVG`, "seen in alliance camera (under the field view)"); Help paragraph "Seen in alliance camera".
+  (`VIEW_MARK_SVG`, "seen in alliance camera (under the field view)").
 - Readouts: card "seen in alliance camera", detail panel and tooltips "seen in alliance camera (red|blue)".
 - Timeline and Auto scrubber: a thin solid line in the robot's colour along `v` stretches.
 - Video overlay (local file): nothing at the projected spot (u, v); the box from `pos_vbox` in that alliance camera's
@@ -660,7 +660,7 @@ Units: speeds are shown in ft/s and distances in feet everywhere in the page; th
 
 Space/K play-pause · ←/→ or ,/. one frame · Shift+←/→ 1 s · J/L 5 s · PgUp/PgDn previous/next phase or shift
 start · Home/End match start/end (Auto view: auto start/end; PgUp/PgDn: previous/next 5 s mark) · [ ] speed · 1-6 select the robots in button order (red 1-3, blue 1-3) · Esc/0 clear · T N S layers
-(trails, names, shooting) · M sound · ? help. Local file only: O overlay on the video, B F its boxes and flights
+(trails, names, shooting) · M sound. Local file only: O overlay on the video, B F its boxes and flights
 layers, V field camera / full frame.
 
 Everything has a touch path: the transport buttons (⏮ −5 s ⟨ ▶ ⟩ +5 s ⏭ = previous phase, 5 s, one frame,
