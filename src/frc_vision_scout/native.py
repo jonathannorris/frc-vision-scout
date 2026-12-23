@@ -8,7 +8,9 @@
     link_blobs    shots_detect.Linker over a whole range of frames
     fit_arc       view_launches.fit, the best flight per source through one arc
     follow_arcs   view_launches._follow_arcs, the chains of balls that move smoothly
+    look          the project and radius of view_launches' cameras
     found_at, places, share, explain    view_launches.Picture: balls and yellow along a flight
+    areas         view_launches.Counter._areas, the yellow around each counted flight
     smooth_slot   track.smooth_slot, a robot's path
 
 The Python code stays the reference: same model and same choices; the numbers differ in the last digits, because sums run in
@@ -32,6 +34,7 @@ _LINK = ("big", "sbig", "seed_big", "vmin", "vmax", "seed_a", "seed_av", "gravit
 _TYPES = {"a": (ct.c_void_p, ct.c_size_t), "l": (ct.c_int64,), "i": (ct.c_int32,), "d": (ct.c_double,)}
 _KERNELS = {"solve_batch": ("lllaaadddddaaaaaaaa", None), "fit_arc": ("laaaaialdaaaiaalaliaaaaa", "i"), "follow_arcs": ("aaaaaaa", "l"),
             "found_at": ("aaaaaaalaaa", "l"), "places": ("aaaaaaaaaaaa", "i"), "share": ("aaaaaaaa", "i"), "explain": ("aaaaaa", "i"),
+            "look": ("aaaaa", "i"), "areas": ("aaaaaaaaaa", "i"),
             "link_blobs": ("aaaaaaa", "l"), "free_fits": ("aaadaaa", "i"), "smooth_slot": ("aaaaaallaa", "i")}
 
 
@@ -217,6 +220,14 @@ def _flight(A, V, f0) -> np.ndarray:
     return np.array([*A, *V, f0], float)
 
 
+def look(cam, X) -> tuple[np.ndarray, np.ndarray]:
+    """(project(X), radius(X)) of a view_launches camera."""
+    X = np.ascontiguousarray(np.atleast_2d(X), np.float64)
+    uv, q = np.empty((len(X), 2)), np.empty(len(X))
+    _call("look", X, _constants(), _camera(cam), uv, q)
+    return uv, q
+
+
 def found_at(pic, A, V, f0, t):
     """Picture.found_at."""
     (d, start, first, pane), t = _balls(pic), _f(t)
@@ -244,6 +255,16 @@ def explain(pic, r: dict) -> None:
     """Picture.explain: the yellow part."""
     _, taken, ys = _yellow(pic.yellow, pic.first)
     _call("explain", _f(r["t"]), _f(r["uv"]), _f(r["move"]), _f(r["q"]), ys, taken)
+
+
+def areas(pic, flights: list[dict]) -> np.ndarray:
+    """Counter._areas of these flights (NaN: too few frames clear of the others)."""
+    any_, _, ys = _yellow(pic.yellow, pic.first)
+    at, out = np.cumsum([0] + [len(r["t"]) for r in flights], dtype=np.int64), np.empty(len(flights))
+    t, uv, move, q, seen, j = (np.concatenate([r[k] for r in flights]) for k in ("t", "uv", "move", "q", "seen", "j"))
+    mid = np.where((j >= 0)[:, None], pic.d[j, 1:3], uv)
+    _call("areas", at, _f(t), _f(uv), _f(move), _f(q), np.ascontiguousarray(seen, np.uint8), _f(mid), any_, ys, out)
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ tracker

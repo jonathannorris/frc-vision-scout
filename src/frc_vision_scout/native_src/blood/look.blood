@@ -155,3 +155,98 @@ pub fn explain(t: [f64], uv: [f64], move_i: [f64], q_i: [f64], ys: [i64], mut ta
     }
     0
 }
+
+/// Pixel (uv) and radius (q) of balls at x.
+@export("look") @overflow(wrap)
+pub fn look(x: [f64], c: [f64], cam: [f64], mut uv: [f64], mut q: [f64]) -> i32 {
+    for i in 0..q.len() {
+        let s = see(c, cam, [x[3 * i], x[3 * i + 1], x[3 * i + 2]])
+        uv[2 * i] = s[0]
+        uv[2 * i + 1] = s[1]
+        q[i] = s[2]
+    }
+    0
+}
+
+/// Yellow along each flight over one ball's area, where no other flight's ball is near: the median over its frames, or NaN
+/// with fewer than four. at: first frame of each flight, and one more. A frame: t, pixel uv, motion, radius q, seen, and
+/// the middle mid of the ball found there.
+@export("areas") @overflow(wrap)
+pub fn areas(at: [i64], t: [f64], uv: [f64], motion: [f64], q: [f64], seen: [u8], mid: [f64], yellow: [u8], ys: [i64], mut out: [f64]) -> i32 {
+    let m = mask_of(ys)
+    let n = t.len()
+    // the entries of every frame, one after another: head, then next
+    let head: Vec<u64> = Vec.new()
+    let next: Vec<u64> = Vec.with_capacity<u64>(n)
+    let whose: Vec<u64> = Vec.with_capacity<u64>(n)
+    for k in 0..m.frames { head.push(NO) }
+    for h in 0..at.len() - 1 {
+        for i in at[h]..at[h + 1] {
+            let k = t[i.to_u64()].to_i64() - m.first
+            whose.push(h)
+            if k >= 0 && k < m.frames {
+                next.push(head[k.to_u64()])
+                head[k.to_u64()] = i.to_u64()
+            } else {
+                next.push(NO)
+            }
+        }
+    }
+    let z: Vec<f64> = Vec.new()
+    for h in 0..at.len() - 1 {
+        z.clear()
+        for ii in at[h]..at[h + 1] {
+            let i = ii.to_u64()
+            let k = t[i].to_i64() - m.first
+            let u = uv[2 * i]
+            let v = uv[2 * i + 1]
+            let qi = q[i]
+            if seen[i] == 0 || qi < 4.0 || !std.f64.is_finite(u + v) || k < 0 || k >= m.frames { continue }
+            let wx = if std.f64.is_finite(motion[2 * i]) { motion[2 * i] } else { 0.0 }
+            let wy = if std.f64.is_finite(motion[2 * i + 1]) { motion[2 * i + 1] } else { 0.0 }
+            let len = std.f64.hypot(wx, wy)
+            let half = 0.45 * len
+            let r = 2.3 * qi
+            let near = false
+            let o = head[k.to_u64()]
+            while o != NO {
+                if whose[o] != h && std.f64.hypot(uv[2 * o] - u, uv[2 * o + 1] - v) < r + half + 1.3 * q[o] { near = true }
+                o = next[o]
+            }
+            if near { continue }
+            let cx = mid[2 * i]
+            let cy = mid[2 * i + 1]
+            let x0 = ((cx - r - half) / 2.0).to_i64()
+            let x1 = ((cx + r + half) / 2.0 + 1.0).to_i64()
+            let y0 = ((cy - r - half) / 2.0).to_i64()
+            let y1 = ((cy + r + half) / 2.0 + 1.0).to_i64()
+            if x0 < 1 || y0 < 1 || x1 > m.cols - 2 || y1 > m.rows - 1 { continue }
+            let ex = wx / std.f64.max(len, 1e-6) * half
+            let ey = wy / std.f64.max(len, 1e-6) * half
+            let px = cx - ex
+            let py = cy - ey
+            let dx = 2.0 * ex
+            let dy = 2.0 * ey
+            let l2 = dx * dx + dy * dy + 1e-9
+            let on: u64 = 0
+            for y in y0..y1 {
+                let b = y.to_f64() * 2.0 + 1.0 - py
+                for x in x0..x1 {
+                    let xx = x + m.x0
+                    let cell = yellow[((k * m.rows + y) * m.bytes + xx / 8).to_u64()]
+                    if cell & (128u64 >> (xx % 8).to_u64()).to_u8() == 0 { continue }
+                    let a = x.to_f64() * 2.0 + 1.0 - px
+                    let s = clip((a * dx + b * dy) / l2, 0.0, 1.0)
+                    let fx = a - s * dx
+                    let fy = b - s * dy
+                    if fx * fx + fy * fy < r * r { on += 1 }
+                }
+            }
+            let s = qi * found_size(qi)
+            z.push(4.0 * on.to_f64() / (3.141592653589793 * s * s + 3.2 * s * half))
+        }
+        let cnt = z.len()
+        out[h] = if cnt >= 4 { median(mut z.view_of_mut(), cnt) } else { std.f64.NAN }
+    }
+    0
+}

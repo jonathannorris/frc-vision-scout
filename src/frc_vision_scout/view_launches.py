@@ -162,6 +162,8 @@ class ViewCamera:
         return p, a, b, r2, bad | (r2 > 1.1)
 
     def project(self, X) -> np.ndarray:
+        if native.enabled():
+            return native.look(self, X)[0]
         _, a, b, r2, bad = self._normal(X)
         return self._pixels(a, b, r2, bad)
 
@@ -173,11 +175,15 @@ class ViewCamera:
 
     def both(self, X) -> tuple[np.ndarray, np.ndarray]:
         """(project(X), radius(X))"""
+        if native.enabled():
+            return native.look(self, X)
         p, a, b, r2, bad = self._normal(X)
         return self._pixels(a, b, r2, bad), self._size(p, r2, bad)
 
     def radius(self, X) -> np.ndarray:
         """Radius in px of a ball at X along the narrower axis of its image (what view_balls measures)."""
+        if native.enabled():
+            return native.look(self, X)[1]
         p, _, _, r2, bad = self._normal(X)
         return self._size(p, r2, bad)
 
@@ -221,13 +227,19 @@ class FieldViewCamera:
 
     def both(self, X) -> tuple[np.ndarray, np.ndarray]:
         """(project(X), radius(X))"""
+        if native.enabled():
+            return native.look(self, X)
         got = self._angles(X)
         return self._pixels(got), self._size(got)
 
     def project(self, X) -> np.ndarray:
+        if native.enabled():
+            return native.look(self, X)[0]
         return self._pixels(self._angles(X))
 
     def radius(self, X) -> np.ndarray:
+        if native.enabled():
+            return native.look(self, X)[1]
         return self._size(self._angles(X))
 
     def _pixels(self, got) -> np.ndarray:
@@ -1199,6 +1211,9 @@ class Counter:
     def _areas(self, pic: Picture) -> dict:
         """Median yellow area along each counted flight over one ball's area, where no other counted ball is near."""
         mine = [(n, x["flight"]) for n, x in enumerate(self.rows) if x["pic"] is pic]
+        if native.enabled():
+            got = native.areas(pic, [r for _, r in mine]).tolist() if mine else []
+            return {n: a for (n, _), a in zip(mine, got) if a == a}
         at: dict = {}
         for n, r in mine:
             for a, t in enumerate(r["t"]):
