@@ -47,17 +47,6 @@
    "note": "held until its videos are complete: ctl have <event>"
   },
   {
-   "event": "2026caclv",
-   "keep_folders": true,
-   "overlap_group": 10,
-   "hold": "GO_photos",
-   "env": {
-    "FRC_DETECT_LAYOUT_WEIGHTS": "require",
-    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_season"
-   },
-   "note": "new event, not on the site; waits for base_run_season (this run's photos of Half Moon Bay, Cabarrus and other earlier events)"
-  },
-  {
    "event": "2026casac",
    "keep_folders": true,
    "overlap_group": 10,
@@ -66,7 +55,29 @@
     "FRC_DETECT_LAYOUT_WEIGHTS": "require",
     "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_season"
    },
-   "note": "new event, not on the site; waits for base_run_season (this run's photos of Half Moon Bay, Cabarrus and other earlier events)"
+   "note": "new event, not on the site; waits for base_run_season (this run's photos of the earlier events run on the rented machines: Half Moon Bay, Cabarrus)"
+  },
+  {
+   "event": "2026ncash",
+   "keep_folders": true,
+   "overlap_group": 10,
+   "hold": "GO_photos",
+   "env": {
+    "FRC_DETECT_LAYOUT_WEIGHTS": "require",
+    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_season"
+   },
+   "note": "new event, not on the site; waits for base_run_season (this run's photos of the earlier events run on the rented machines: Half Moon Bay, Cabarrus)"
+  },
+  {
+   "event": "2026caclv",
+   "keep_folders": true,
+   "overlap_group": 10,
+   "hold": "GO_after_2026casac",
+   "env": {
+    "FRC_DETECT_LAYOUT_WEIGHTS": "require",
+    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026casac"
+   },
+   "note": "new event, not on the site; a week after Sacramento: waits for its photos (photos.sh adds those in stores/)"
   }
  ],
  "queue": {
