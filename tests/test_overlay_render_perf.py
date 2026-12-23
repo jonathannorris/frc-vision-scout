@@ -491,7 +491,7 @@ def test_render_video_threaded_same_frames(tmp_path, monkeypatch):
     vb = _views(sa, tr)
     ref = [hashlib.md5(R.compose_frame(fr, f, sa, R.slot_teams(tr), mm, {}, _fuel(f0, sa.n), ns, vb).tobytes()).hexdigest()
            for f, fr in frames]
-    monkeypatch.setattr(R, "iter_frames", lambda m, start, stop: iter(frames))
+    monkeypatch.setattr(R, "iter_frames", lambda m, start, stop, side_views=False: iter(frames))
     monkeypatch.setattr(R, "minimap_background", lambda: mm)
     monkeypatch.setattr(R, "overlay_rows", lambda m: {})
     fa = _fuel(f0, sa.n)

@@ -55,12 +55,12 @@ def first_frame(start: int) -> int:
 
 
 def iter_frames(
-    match_id: str = DEFAULT_MATCH_ID, step: int = 1, start: int = 0, stop: int | None = None
+    match_id: str = DEFAULT_MATCH_ID, step: int = 1, start: int = 0, stop: int | None = None, side_views: bool = False
 ) -> Iterator[tuple[int, np.ndarray]]:
     """Yield (frame_index, BGR frame) decoding sequentially (never seeks per frame).
 
     frame_index is the 0-based analysis frame index (see module docstring); time in seconds = frame_index / FPS.
-    start / stop / step are in analysis frames.
+    start / stop / step are in analysis frames. side_views: layout.normalise's (cmp2026's side views as broadcast).
 
     A negative start is clamped to frame 0: frames before the video do not exist, so the first frame yielded is
     frame 0, numbered 0 (the step keeps its phase from the requested start). Before 18 Dec 2026 a negative start
@@ -69,7 +69,7 @@ def iter_frames(
     """
     spec = match_spec(match_id)
     for idx, frame in _iter_raw(match_id, step, start, stop):
-        yield idx, (frame if spec.standard else normalise(frame, spec))
+        yield idx, (frame if spec.standard else normalise(frame, spec, side_views))
 
 
 def iter_frames_above(match_id: str, rows: int, start: int = 0, stop: int | None = None
@@ -86,12 +86,12 @@ def iter_frames_above(match_id: str, rows: int, start: int = 0, stop: int | None
 
 def iter_frames_selected(
     match_id: str, frames: set[int] | frozenset[int] | list[int],
-    start: int | None = None, stop: int | None = None,
+    start: int | None = None, stop: int | None = None, side_views: bool = False,
 ) -> Iterator[tuple[int, np.ndarray]]:
     """Yield (frame_index, canonical BGR frame) only for analysis frames in `frames`, decoding sequentially.
 
     Calls cap.grab() on every file frame (no per-frame seeking, so decoded pixels are bit-for-bit identical to
-    iter_frames), and only calls cap.retrieve() and layout.normalise() on frames in `frames`.
+    iter_frames), and only calls cap.retrieve() and layout.normalise() on frames in `frames` (side_views: as there).
     """
     want = frozenset(int(f) for f in frames)
     if not want:
@@ -100,7 +100,7 @@ def iter_frames_selected(
     hi = (max(want) + 1) if stop is None else int(stop)
     spec = match_spec(match_id)
     for idx, frame in _iter_raw(match_id, 1, lo, hi, want=want):
-        yield idx, (frame if spec.standard else normalise(frame, spec))
+        yield idx, (frame if spec.standard else normalise(frame, spec, side_views))
 
 
 def _iter_raw(
