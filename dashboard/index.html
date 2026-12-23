@@ -94,8 +94,11 @@
         <span class="tag me" id="tagR3" aria-hidden="true" style="left:76.24%;top:55.32%">610</span>
 <!--/bake:tags-->
       </div>
+      <div class="sim" id="sim" aria-hidden="true" inert></div>
       <button class="toggle" id="toggle" type="button" aria-label="Play the ten seconds" hidden><span class="ico" aria-hidden="true"></span><span id="toggleText"></span></button>
     </div>
+
+    <p class="what" id="what"><span class="on" data-what="clip"><b>The broadcast.</b> The software boxes each robot and works out its team.</span><span data-what="sim"><b>The same ten seconds, rebuilt in 3D.</b> The robots drive where the video saw them. The balls are simulated.</span></p>
 
     <div class="log-head">
       <p id="logTitle">Robot <span class="tag me">610</span>, as the software writes it down</p>
@@ -253,11 +256,12 @@
         on its bumper, the other compares how it looks with photos of that team's robot.</p>
       <p><b>Code does the rest.</b> It follows each robot across the field, works out which robot scored each ball, and reads
         clock, score and fuel off the score bar.</p>
+      <p><b>A simulation adds the balls.</b> Each match is rebuilt in 3D from the data. Nobody can track hundreds of balls, so how each one flies and rolls is worked out to fit the score.</p>
     </div>
     <dl class="trust">
       <div><dt>Measured</dt><dd>Where each robot is, typically within about a foot. Each alliance's fuel and score.</dd></div>
       <div><dt>Estimated</dt><dd>Fuel per robot, always with a low and a high. Position while a robot is hidden.</dd></div>
-      <div><dt>Not perfect</dt><dd>Some scoring is missed, some team numbers are wrong. 3D replay balls are simulated.</dd></div>
+      <div><dt>Not perfect</dt><dd>Some scoring is missed, some team numbers are wrong.</dd></div>
     </dl>
   </section>
 
