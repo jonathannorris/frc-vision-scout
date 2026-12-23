@@ -1,7 +1,7 @@
 // The Data page (/data[?match=<id>]): the site's files, for anyone to use. Spreadsheets of the season or one event (made here, in the
-// browser, from season.json and season_matches.json, so they are never older than the site), one match in full (its positions as
-// a spreadsheet, and the two JSON files behind its pages), and a short script for a whole event. The files are in metres; the
-// spreadsheets are in feet, like the pages. Passes are not in the spreadsheets on purpose (data.js PASS_NOTE).
+// browser, from season.json and season_matches.json, so they are never older than the site), a whole event or one match in full
+// (the two JSON files behind each match's pages, and a match's positions as a spreadsheet), and a short script. The files are in metres; the
+// spreadsheets are in feet, like the pages. A whole event is one ZIP, made with every export (dashboard/event_zips.py). Passes are not in the spreadsheets on purpose (data.js PASS_NOTE).
 import { esc, loadJSON, toFt, SLOTS } from "./data.js";
 import { TBA, nickname } from "./tba.js";
 import { loadSeason, loadFigures, fin, int, plural } from "./home.js";
@@ -110,28 +110,27 @@ export function positionRows(meta, fr) {
 
 // ------------------------------------------------------------------ the page
 // Cloudflare turns away Python's own name for itself, so the script gives another
-export const script = (ek, site = "https://frcscout.app") => `import json, pathlib, urllib.parse, urllib.request
+export const script = (ek, site = "https://frcscout.app") => `import io, json, urllib.request, zipfile
 
-EVENT = "${ek}"
+EVENTS = ["${ek}"]
 
 def get(path):
-    url = "${site}/data/" + path
+    url = "${site}/data/downloads/" + path
     ask = urllib.request.Request(url, headers={"User-Agent": "my-scouting-script"})
     return urllib.request.urlopen(ask).read()
 
-for match in json.loads(get("index.json"))["matches"]:
-    if match["event_key"] != EVENT:
-        continue
-    folder = pathlib.Path(EVENT, match["id"])
-    saved = folder / "meta.json"
-    if saved.exists() and json.loads(saved.read_bytes())["exported_at"] == match["exported_at"]:
-        continue
-    folder.mkdir(parents=True, exist_ok=True)
-    version = urllib.parse.quote(match["exported_at"])
-    for name in ("frames.json", "meta.json"):  # meta.json last: it marks the match as complete
-        (folder / name).write_bytes(get(f"{match['id']}/{name}?v={version}"))
-    print(match["id"])
+zips = json.loads(get("index.json"))["events"]
+for event in EVENTS:  # or "in zips" for every event
+    data = get(f"{zips[event]['file']}?v={zips[event]['version']}")
+    zipfile.ZipFile(io.BytesIO(data)).extractall()
+    print(event, zips[event]["matches"], "matches")
 `;
+// what the list says of an event's ZIP (data/downloads/index.json, dashboard/event_zips.py), beside the site's own matches of it
+export function zipState(zip, matches) {
+  if (!zip) return null;
+  const newest = matches.reduce((a, m) => (m.exported_at > a ? m.exported_at : a), "");
+  return { url: `/data/downloads/${encodeURIComponent(zip.file)}?v=${encodeURIComponent(zip.version)}`, mb: Math.max(1, Math.round(zip.bytes / 1e6)), matches: zip.matches, old: zip.matches !== matches.length || zip.newest !== newest };
+}
 function save(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })), a = document.createElement("a");
   a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
@@ -145,9 +144,9 @@ export class DataView {
   constructor(app) { this.app = app; }
 
   async show() {
-    const el = $("view-data"), index = this.app.index, [season, figs] = await Promise.all([loadSeason(index), loadFigures(index)]);
+    const el = $("view-data"), index = this.app.index, [season, figs, zips] = await Promise.all([loadSeason(index), loadFigures(index), loadJSON("/data/downloads/index.json").catch(() => null)]);
     if (!figs) throw new Error("season_matches.json did not load");
-    Object.assign(this, { season, figs });
+    Object.assign(this, { season, figs, zips: (zips && zips.events) || {} });
     const has = new Set(index.matches.map((m) => m.event_key).filter(Boolean)), groups = groupLines([...has].map((ek) => eventLine(ek, eventInfo(ek))), "district");
     const asked = index.matches.find((m) => m.id === new URLSearchParams(location.search).get("match"));
     const options = groups.map(([name, lines]) => `<optgroup label="${esc(name)}">${lines.map((l) => `<option value="${esc(l.key)}">${esc(l.name)}</option>`).join("")}</optgroup>`).join("");
@@ -162,8 +161,10 @@ export class DataView {
       ${columns("What the columns are: every robot in every match", ROBOT_COLUMNS)}
       ${columns("What the columns are: team averages", TEAM_COLUMNS)}
 
-      <h2>One match, frame by frame</h2>
-      <div class="dt-picks"><label class="dt-pick"><span>Event</span><select id="dtEvent2">${options}</select></label><label class="dt-pick"><span>Match</span><select id="dtMatch"></select></label></div>
+      <h2 id="dtRaw">Raw match data</h2>
+      <label class="dt-pick"><span>Event</span><select id="dtEvent2">${options}</select></label>
+      <ul class="dt-list" id="dtZip"></ul>
+      <label class="dt-pick"><span>Or one match</span><select id="dtMatch"></select></label>
       <ul class="dt-list" id="dtFiles"></ul>
       <p class="dt-err" id="dtErr" role="status"></p>
       ${columns("What the columns are: positions", POSITION_COLUMNS)}
@@ -174,9 +175,9 @@ export class DataView {
         <div><dt>field.json</dt><dd>The field's size, zones and structures, in the same metres. <a href="/data/field.json" download>Download</a></dd></div>
       </dl></details>
 
-      <h2>A whole event</h2>
-      <p>This Python script saves both files of every match of <b id="dtEvName"></b>, chosen above. It needs nothing installed but Python. Run it again later and it fetches only the matches that are new or have changed. Please take the events you need, not the whole season at once.</p>
-      <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div>
+      <div id="dtPy"><h2>With a script</h2>
+      <p>This Python script downloads and unpacks the ZIP of <b id="dtEvName"></b>, chosen above. It needs nothing installed but Python.</p>
+      <div class="dt-code"><button type="button" class="tbtn" id="dtCopy">Copy</button><pre tabindex="0"><code id="dtScript"></code></pre></div></div>
 
       <h2>Before you use it</h2>
       <ul class="dt-notes">
@@ -196,7 +197,7 @@ export class DataView {
     $("dtCopy").onclick = async () => { let ok = true; try { await navigator.clipboard.writeText($("dtScript").textContent); } catch { ok = false; } $("dtCopy").textContent = ok ? "Copied" : "Select it by hand"; setTimeout(() => { if ($("dtCopy")) $("dtCopy").textContent = "Copy"; }, 2000); };
     if (asked) $("dtEvent2").value = asked.event_key;
     this.sheets(); this.matches(asked && asked.id);
-    if (asked) $("dtEvent2").closest(".dt-picks").previousElementSibling.scrollIntoView();
+    if (asked) $("dtRaw").scrollIntoView();
   }
 
   sheets() {
@@ -215,6 +216,9 @@ export class DataView {
     if (id) $("dtMatch").value = id;
     $("dtEvName").textContent = $("dtEvent2").selectedOptions[0].textContent;
     $("dtScript").textContent = script(ek);
+    const z = zipState(this.zips[ek], rows.map((x) => x.t));
+    $("dtZip").innerHTML = z ? item("The whole event", `${plural(z.matches, "match", "matches")}, two files each: ${z.mb} MB.${z.old ? " Some matches on the site are newer than this ZIP." : ""}`, `<a class="dt-get main" href="${esc(z.url)}" download="${esc(ek)}.zip" aria-label="Download the whole event, ZIP">${get("ZIP")}</a>`) : "";
+    $("dtPy").hidden = !z;   // the script takes the same ZIP
     this.files();
   }
 

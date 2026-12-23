@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, TEAM_COLUMNS, teamRows, toCsv } from "../../dashboard/js/datapage.js";
+import { positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
 import { EXACT_PAGES, isAppPath } from "../../dashboard/js/route.js";
 
 const row = (cols, r) => Object.fromEntries(cols.map((c) => [c[0], c[2](r)]));
@@ -37,10 +37,13 @@ test("positions: time from the match start, feet, heading by its step, seen or e
 test("a comma, a quote or a line break in a name stays in its cell", () => {
   assert.equal(toCsv(["a", "b"], [['x, "y"', 1], ["", "p\nq"]]), 'a,b\r\n"x, ""y""",1\r\n,"p\nq"\r\n');
 });
-test("the script is for the event asked for, and takes a match again when it was processed again", () => {
-  const s = script("2026onnob");
-  assert.match(s, /^EVENT = "2026onnob"$/m); assert.match(s, /\["exported_at"\] == match\["exported_at"\]:\n +continue/);
-  assert.match(s, /for name in \("frames\.json", "meta\.json"\)/);   // meta.json last: a stopped run is not taken for complete
+test("the script is for the event asked for", () => assert.match(script("2026onnob"), /^EVENTS = \["2026onnob"\]$/m));
+test("an event's ZIP: its address with its version, and whether the site has newer matches", () => {
+  const ms = [{ exported_at: "2026-12-23T01:00:00+00:00" }, { exported_at: "2026-12-23T09:00:00+00:00" }], zip = { file: "2026a.zip", version: "abc", bytes: 25.4e6, matches: 2, newest: "2026-12-23T09:00:00+00:00" };
+  assert.deepEqual(zipState(zip, ms), { url: "/data/downloads/2026a.zip?v=abc", mb: 25, matches: 2, old: false });
+  assert.equal(zipState(zip, [...ms, ms[0]]).old, true);
+  assert.equal(zipState(zip, [ms[0], { exported_at: "2026-12-24T00:00:00+00:00" }]).old, true);
+  assert.equal(zipState(undefined, ms), null);
 });
 test("/data is a page; the files under it are not", () => {
   assert.ok(isAppPath("/data")); for (const p of ["/data/", "/data/index.json", "/data/x/meta.json", "/database"]) assert.ok(!isAppPath(p), p);

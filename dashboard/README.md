@@ -76,7 +76,7 @@ event files already loaded, no extra request), and `?` (help).
 | `/match/<id>[/play\|robots\|auto][/<frame>]` | Match: header + sub-tabs **Playback** (default; its field is the 3D replay by default, or the 2D map, see "Field: 3D or 2D"), **Robots**, **Auto** | that match's `meta.json` (+ `frames.json` for Playback; with the 3D field also `replay3d/team_types.json` and the replay's modules) |
 | `/teams` | Teams: a hill with a dot per team, the top teams by the same measure, a wall of team icons, and the season ranking table in a fold | `season.json`, `img/teams/` |
 | `/team/<n>[/auto\|matches]` | Team: tabs **Scouting** (default), **Autos**, **Matches** | `season.json`, `season_matches.json`; Autos also the `meta.json` of the matches it shows |
-| `/data[?match=<id>]` | Data: everything the site measured, to download. The link is in the top bar (wide screens), in every footer, on the homepage and under a match | `season.json`, `season_matches.json`; one match's files on demand |
+| `/data[?match=<id>]` | Data: everything the site measured, to download. The link is in the top bar (wide screens), in every footer, on the homepage and under a match | `season.json`, `season_matches.json`, `downloads/index.json`; one match's files or an event's ZIP on demand |
 | `/training[/<event>]` | Training data: robot photos (linked only from the footer, "Settings / training"; no top-bar tab). See "Training data" below | `library/index.json`, `library/<event>.json`, the event's JPEGs |
 
 Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
@@ -356,12 +356,17 @@ fold is opened. Team icons (here and on the team page) are the teams' own FIRST 
 events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixel robot drawn from their number (`robotIcon`).
 
 **Data** (`/data`, `js/datapage.js`; 23 Dec 2026): spreadsheets (CSV) of every robot in every match and of the team averages, for the
-season or one event; one match's positions as a CSV and its `meta.json` and `frames.json`; and a short Python script that saves a
-whole event. The spreadsheets are made in the browser from the files the pages already use, so nothing new is stored or published.
-Files are in metres, spreadsheets in feet. Passes are left out (`PASS_NOTE` in `js/data.js`). `/data` is the page and `/data/...` are
-the data files, so it is in `EXACT_PAGES` (`server.py`, `js/route.js`) and not in `APP_PAGES`. The script names itself, because
-Cloudflare refuses Python's default name. A whole event is about 120 requests; the page asks people not to take the season at once,
-because on Cloudflare's free plan the site's data stops after 100,000 requests in a day (`hosting/README.md`).
+season or one event; one ZIP per event with every match's `meta.json` and `frames.json`; one match's files and its positions as a CSV;
+and a short Python script that takes the ZIPs. The spreadsheets are made in the browser from the files the pages already use.
+Files are in metres, spreadsheets in feet. Passes are left out of the spreadsheets (`PASS_NOTE` in `js/data.js`). `/data` is the page
+and `/data/...` are the data files, so it is in `EXACT_PAGES` (`server.py`, `js/route.js`) and not in `APP_PAGES`. The script names
+itself, because Cloudflare refuses Python's default name.
+
+**The ZIPs** are made by `python3 dashboard/event_zips.py`, after an export and before `hosting/sync.py`: `data/dashboard/downloads/<event>.zip`
+and the list of them, `downloads/index.json` (version = hash of the file, asked for with `?v=`). A rerun makes only the events that
+changed; `--check` compares every ZIP with the match files, byte for byte. Where the site has newer matches than a ZIP, the page says so;
+an event without a ZIP shows neither the ZIP nor the script. One ZIP is one request, where an event's files one by one are about
+120: on Cloudflare's free plan the site's data stops after 100,000 requests in a day (`hosting/README.md`).
 
 **Events, event totals and rankings** (`/events`, `/event/<event>/scouting`, `/event/<event>/rankings`, `/teams`;
 `js/home.js`, pages in `js/pages.js`)
@@ -793,10 +798,11 @@ dashboard/js/seasonnumbers.js         the season in numbers: pictures on the lan
 dashboard/js/eventnames.js            event names, districts and weeks (Events page and the landing page's event search)
 dashboard/js/home.js                  season.json / season_matches.json loading, team ranking table
 dashboard/js/pages.js                 event page, match header, top-bar search
-dashboard/js/datapage.js              Data page: spreadsheets, one match's files, the script for an event
+dashboard/js/datapage.js              Data page: spreadsheets, an event's ZIP, one match's files, the script
 dashboard/js/teamlist.js              Teams page: hill of dots, top teams, wall of icons
 dashboard/js/teamicons.js             a team's icon or its drawn robot: Teams page, team page, both searches
 dashboard/screenshots.mjs             takes the pictures of the main README; screenshots_pack.py makes the files
+dashboard/event_zips.py               makes data/dashboard/downloads/: one ZIP per event, and the list of them
 dashboard/team_avatars.py             makes img/teams/ (the team icons)
 dashboard/js/eventcharts.js           the pictures on an event's page (scores, playoffs, scouting, ratings)
 dashboard/js/teampage.js              the team page: Scouting, Autos, Matches

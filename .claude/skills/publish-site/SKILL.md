@@ -15,7 +15,7 @@ checked against `hosting/sync.py`, `hosting/build.py`, `hosting/wrangler.jsonc` 
 - Never prune or delete in the bucket: no `sync.py --prune`, no `wrangler r2 object delete`, no `wrangler delete`.
   If something must come off the site, ask the owner first.
 - Files under `data/dashboard/` change only through the project's commands (`dashboard_export`,
-  `dashboard_library`, `dashboard_replay3d`, `dashboard_season`, `add_event.py`). Never hand-edit them.
+  `dashboard_library`, `dashboard_replay3d`, `dashboard_season`, `add_event.py`, `event_zips.py`). Never hand-edit them.
 - The security headers must stay as they are. The Content-Security-Policy comes from `dashboard/server.py` (`CSP`)
   and allows only the site's own files, YouTube's player, and one pinned outside script:
   `https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js`. Add no new outside script hosts.
@@ -37,6 +37,7 @@ and index (see the `add-event` skill). `index.json`, `season.json` and `season_m
 ## 2. Publish data
 
 ```sh
+python3 dashboard/event_zips.py                   # first: the Data page's ZIP of every event that changed (data/dashboard/downloads/)
 python3 hosting/sync.py --dry-run                 # privacy check, list what would go up
 python3 hosting/sync.py --verify                  # upload new and changed files, index.json last, then compare every
                                                   # file fetched through the site with data/dashboard
