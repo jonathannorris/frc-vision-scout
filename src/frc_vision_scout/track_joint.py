@@ -1,4 +1,4 @@
-"""All camera views as equal witnesses of one robot (experiment 100; on with FRC_VIEWS_TRACKER=1, FRC_VIEWS_JOINT=0 off).
+"""All camera views as equal witnesses of one robot (experiment 100; on with FRC_VIEWS_TRACKER, the default; FRC_VIEWS_JOINT=0 off).
 
 track_views.py uses the alliance views only where the field camera sees nothing: a view box that a field detection
 explains is thrown away, a box cut at the bottom (a robot close to the camera) too. Here every view box is a

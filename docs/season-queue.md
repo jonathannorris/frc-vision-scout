@@ -132,6 +132,10 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
 ## Settings worth knowing
 
 - The view pass needs `FRC_DETECT_DEVICE` set: unset means CPU (about 127 s a match instead of 15). The queue sets it.
+- On by default in the code since 22 Dec 2026, so `env` need not name them: alliance views in the tracker (`FRC_VIEWS_TRACKER`), fuel from
+  the counted scoring attempts (`FRC_FUEL_FROM_VIEWS`) and robot headings (`FRC_HEADINGS`); `0` turns one off. Headings need
+  `headings_r102.pt` and the `team_fronts.json` made for it in the queue's `data/work/models/headings/`; without them each match
+  says so and has no angle.
 - The bumper reader's adapter and end views are opt-in in the code (`FRC_IDENTITY_ADAPTER`, `FRC_IDENTITY_ENDVIEW`); they are
   set in `queue.json`.
 - A layout with detector weights of its own (`detect.LAYOUT_WEIGHTS`, today Houston's and Half Moon Bay's) needs that file in

@@ -37,7 +37,7 @@ def match(tmp_path, monkeypatch):
     monkeypatch.setattr("frc_vision_scout.shots.out_dir", lambda mid, *a: tmp_path / mid, raising=False)
     monkeypatch.setattr(ST, "frame_map", lambda mid, *a: ST.IDENTITY)
     monkeypatch.setattr(cfg, "FPS", 30.0)
-    monkeypatch.delenv(FV.ENV, raising=False)
+    monkeypatch.setenv(FV.ENV, "0")      # the old split, unless a test asks for the counts
     r1, r2, b1 = [100 + 6 * i for i in range(40)], [103 + 24 * i for i in range(10)], [100 + 20 * i for i in range(12)]
     red, blue = np.zeros(N, int), np.zeros(N, int)
     np.add.at(red, np.array(r1 + r2) + LAG, 1)
@@ -79,7 +79,7 @@ def split(m):
 
 
 def test_switch(monkeypatch):
-    for v, want in (("", False), ("0", False), ("off", False), ("1", True), ("on", True)):
+    for v, want in (("", True), ("0", False), ("off", False), ("1", True), ("on", True)):
         monkeypatch.setenv(FV.ENV, v)
         assert FV.enabled() is want
     monkeypatch.setenv(FV.ENV, "maybe")
@@ -231,7 +231,7 @@ def test_a_match_without_shifts_has_all_of_teleop_in_one_period(match, monkeypat
     assert [p[0] for p in inp.periods] == ["auto", "teleop", "post"]
     assert rf.loc[("R1", "auto")].fuel_est + rf.loc[("R1", "teleop")].fuel_est == rf.loc[("R1", "total")].fuel_est
     assert n["R1", "auto"]["shots"] + n["R1", "teleop"]["shots"] == n["R1", "total"]["shots"] == 40
-    monkeypatch.delenv(FV.ENV)
+    monkeypatch.setenv(FV.ENV, "0")
     assert [p[0] for p in fuel.load_inputs(m).periods] == ["auto", "post"]          # off: as before
 
 
@@ -414,3 +414,31 @@ def test_passes_reach_the_export_only_with_the_switch_and_from_the_pass_counter(
     ev[ev.target != "pass"].to_csv(od / VL.EVENTS_FILE, index=False)
     robots.assign(passes=0, passes_open=[None] * 6).to_csv(od / VL.ROBOTS_FILE, index=False)
     assert all(r["passes_open"] is None for r in FV.with_passes(tables, m, ST.IDENTITY, rep)["robot_launches"])
+
+
+def test_the_command_counts_only_when_the_counts_are_missing_or_older_than_the_tracks(match, monkeypatch):
+    import os
+
+    from frc_vision_scout import cli
+    from frc_vision_scout import view_launches as VL
+
+    m, views = match
+    views()
+    od, done = FV.out_dir(m), []
+    monkeypatch.setattr(cli, "check_inputs", lambda *a, **k: None)
+    monkeypatch.setattr(FV, "count_launches", lambda mid: done.append("count"))
+    monkeypatch.setattr(fuel, "run", lambda mid: done.append("fuel"))
+    (od / VL.REPORT_FILE).write_text("{}")
+    t = (od / "tracks.csv").stat().st_mtime
+    go = lambda: (done.clear(), cli.run_stage("fuel", m, force=True), list(done))[2]      # noqa: E731
+    for v in ("", "1"):
+        monkeypatch.setenv(FV.ENV, v)
+        for dt, want in ((10, ["fuel"]), (-10, ["count", "fuel"])):
+            for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE):
+                os.utime(od / f, (t + dt, t + dt))
+            assert go() == want
+    monkeypatch.setenv(FV.ENV, "0")
+    assert go() == ["fuel"]
+    monkeypatch.setenv(FV.ENV, "")
+    (od / VL.EVENTS_FILE).unlink()
+    assert go() == ["count", "fuel"]

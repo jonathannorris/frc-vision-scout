@@ -961,7 +961,7 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
             from . import fuel_views as FV
 
             cli.check_inputs("fuel", m)
-            if FV.enabled():   # FRC_FUEL_FROM_VIEWS=1: the split rests on the launches the alliance views show
+            if FV.enabled():   # unless FRC_FUEL_FROM_VIEWS=0: the split rests on the launches the alliance views show
                 FV.count_launches(m)
                 F.run(m)
             else:
@@ -981,7 +981,7 @@ def task_post(m: str, todo: list[str], trim: str, export_ok: bool, track_by_batc
 
             from . import headings as H
 
-            H.run_extra(m)   # FRC_HEADINGS=1: robot headings (nothing when off)
+            H.run_extra(m)   # robot headings (nothing with FRC_HEADINGS=0)
             client = TBA.Client(key_file=None, offline=True)   # cache only: never reads .tba_key, no requests
             ev = D.fetch_tba([m], client)
             r = D.export_match(m, retries=3, wait=5.0, tba_events=ev, yt=D.YouTubeTitles(offline=True))

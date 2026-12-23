@@ -28,7 +28,7 @@ Outputs (data/out/<match>/):
                 its trail frozen there; its panel row says "not seen N s" (seconds since the last detection) in
                 place of zone and speed. Trails of the other frames leave not-seen points out. Shorter gaps are
                 drawn as estimated, as before. Display only: the tracks and statistics are unchanged.
-                Alliance views (only when tracks.csv has pos_state: the tracker ran with FRC_VIEWS_TRACKER=1): a
+                Alliance views (only when tracks.csv has pos_state: the tracker ran with FRC_VIEWS_TRACKER on): a
                 "v" frame (seen in an alliance view only) counts as seen: it breaks a run of estimated frames and
                 "not seen N s" counts from the last "d" or "v" frame. Such a robot is drawn on the minimap as seen
                 (filled, solid trail) with a small "V" badge; on the camera view nothing is drawn at its projected

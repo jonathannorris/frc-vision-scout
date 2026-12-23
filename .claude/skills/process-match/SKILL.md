@@ -73,14 +73,14 @@ uv run python -m frc_vision_scout.batch run <event> --dry-run                # w
 | `FRC_IDENTITY_SPLITS` | Unset: `either`, a bumper number is scored two ways and a read counts when either is sure (default since 22 Dec 2026). `own` is the old scoring |
 | `FRC_IDENTITY_CERTAINTY_RULES`, `FRC_IDENTITY_DOUBT` | Grading rules `3` (default since 22 Dec 2026; `2` and `1` are the earlier ones) and doubted reads (on by default since 21 Dec 2026, `0` = off) |
 | `FRC_MATCHER_RISKY_CUT`, `FRC_IDENTITY_PICTURE_COST` | Fewer swapped names when partners cross: on by default with combined naming since 22 Dec 2026 (`3` for the cost); `0` turns each off |
-| `FRC_TRACK_RELAX`, `FRC_VIEWS_JOINT`, `FRC_VIEWS_HALF` | All cameras as equal witnesses, on by default since 22 Dec 2026; the last two act only with `FRC_VIEWS_TRACKER=1` in the Ontario layout. `0` = the earlier tracker |
+| `FRC_TRACK_RELAX`, `FRC_VIEWS_JOINT`, `FRC_VIEWS_HALF` | All cameras as equal witnesses, on by default since 22 Dec 2026; the last two act only with `FRC_VIEWS_TRACKER` on, in the Ontario layout. `0` = the earlier tracker |
 | `FRC_SIDE_VIEWS` | The side views of the Houston and California layout are read by default since 22 Dec 2026 (about 30 s a match); `off` = as before |
-| `FRC_HEADINGS=1` | Robot headings (off by default, `docs/headings.md`) |
+| `FRC_HEADINGS` | Robot headings, on by default since 22 Dec 2026 (`docs/headings.md`); without the weights file a message and no angle. `0` = off |
 | `FRC_KEEP_SIGHTINGS=1` | Keep the ball sightings, so that scoring can be counted again without the video |
-| `FRC_VIEWS_TRACKER=1` | Place robots from the two alliance views as well (off by default; the queue's events and the provincials on the site have it). Run `python -m frc_vision_scout.views` for the whole event first, with `FRC_DETECT_DEVICE` set, or it runs on the CPU |
+| `FRC_VIEWS_TRACKER` | Robots are placed from the two alliance views as well, on by default since 22 Dec 2026; `0` = off. The batch does not make the view pass itself (the season queue does), and without it the tracker says so and uses the field camera alone. Run `python -m frc_vision_scout.views` for the whole event first, with `FRC_DETECT_DEVICE` set, or it runs on the CPU |
 | `FRC_VIEWS_TAGS` | Unset: `auto`, alliance cameras are placed from few readable tags too (22 Dec 2026). `normal` is the old fit |
 | `FRC_VIEW_LAUNCHES=1` | Count launches per robot in the alliance views (off by default; with this switch alone nothing reads its files) |
-| `FRC_FUEL_FROM_VIEWS=1` | Run that counter before the fuel stage, split fuel by its launches and export launches per robot with a range (`tables.robot_launches`). Off by default. In Houston and California it counts in the field camera; without a usable camera the old split stays |
+| `FRC_FUEL_FROM_VIEWS` | That counter runs before the fuel stage, the fuel is split by its counts, and the export has the scoring attempts per robot with a range (`tables.robot_launches`). On by default since 22 Dec 2026; `0` = the split from the field camera's launches. In Houston and California it counts in the field camera; without a usable camera the old split stays |
 | `FRC_STALL_CUT` | Broadcast freezes and replays are cut out of match time, on by default since 21 Dec 2026; `0` turns it off |
 | `FRC_DETECT_LAYOUT_WEIGHTS` | Unset: weights per broadcast layout, with a printed note if the file is missing. `require` makes that an error |
 | `FRC_IDENTITY_ADAPTER=<checkpoint>` | Fine-tuned reader adapter (the site's reader; a model file outside the repo) |

@@ -8,9 +8,11 @@ import pytest
 from frc_vision_scout import headings as H
 
 
-def test_off_by_default(monkeypatch):
+def test_on_by_default(monkeypatch):
     monkeypatch.delenv(H.ENV, raising=False)
-    assert not H.enabled()
+    assert H.enabled()
+    monkeypatch.setenv(H.ENV, "0")
+    assert not H.enabled() and H.looker_or_none() is None
     assert H.run_extra("no_such_match") is False
     monkeypatch.setenv(H.ENV, "1")
     assert H.enabled()
@@ -19,11 +21,21 @@ def test_off_by_default(monkeypatch):
         H.enabled()
 
 
-def test_missing_weights_are_an_error(monkeypatch, tmp_path):
-    monkeypatch.setenv(H.ENV, "1")
+def test_missing_weights_give_a_message_and_no_angle(monkeypatch, tmp_path, capsys):
+    from frc_vision_scout import config
+
+    monkeypatch.setattr(config, "OUT_DIR", tmp_path)
     monkeypatch.setenv("FRC_HEADINGS_WEIGHTS", str(tmp_path / "none.pt"))
-    with pytest.raises(FileNotFoundError):
-        H.run_extra("any")
+    monkeypatch.setattr(H, "looks_current", lambda m: False)
+    (tmp_path / "any").mkdir()
+    (tmp_path / "any" / H.CSV_FILE).write_text("of an earlier run")
+    for v in ("", "1"):
+        monkeypatch.setenv(H.ENV, v)
+        assert H.run_extra("any") is True and H.looker_or_none() is None
+        assert "none.pt" in capsys.readouterr().out
+    assert not (tmp_path / "any" / H.CSV_FILE).exists()
+    with pytest.raises(FileNotFoundError):      # the module's own command stops
+        H.require_weights()
 
 
 def test_camera_round_trip():

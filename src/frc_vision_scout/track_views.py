@@ -1,4 +1,5 @@
-"""Alliance views inside the tracker (OPT-IN: FRC_VIEWS_TRACKER=1; off = nothing changes; experiment 76).
+"""Alliance views inside the tracker (on by default since 22 Dec 2026, FRC_VIEWS_TRACKER=0 = off;
+experiment 76). They need the view pass (python -m frc_vision_scout.views) before the tracker.
 
 The broadcast's two alliance views (views.py: low corner cameras looking at each alliance's hub) often show a robot
 that the field camera cannot see: behind its own hub, behind a referee, under the near trench. Experiment 59 used
@@ -44,7 +45,7 @@ go into the tracker itself, before robots are joined into chains:
    observation used (frame, slot, view, box in canonical pixels, field position, conf). The no-show rule and the
    identity sheet count field tracklets only.
 
-Names (FRC_VIEWS_TRACKER_READS=1, needs FRC_VIEWS_TRACKER=1): the reader's end-view crops (identity_endview's
+Names (FRC_VIEWS_TRACKER_READS=1, off by default; needs FRC_VIEWS_TRACKER on): the reader's end-view crops (identity_endview's
 end_scored.csv.gz in work/<match>/identity, scored in the identify stage) with margin >= the run's end margin that
 sit on an observation of a view tracklet (same frame, within READ_PX px, same alliance) become automatic reads of that
 view tracklet. Today such reads are dropped when the field camera does not see the robot at that moment (end_reads
@@ -53,7 +54,7 @@ bumper evidence; a view tracklet's read is dropped when a tracklet already label
 time (hand reads, automatic reads and matcher labels win). Experiment 76: few view tracklets get one (the views' end
 crops are mostly of robots the field camera also sees, whose observations are claimed).
 
-Strict mode (experiment 76 part 3; on with FRC_VIEWS_TRACKER=1, FRC_VIEWS_TRACKER_STRICT=0 = the looser part-2 rules
+Strict mode (experiment 76 part 3; on with FRC_VIEWS_TRACKER, FRC_VIEWS_TRACKER_STRICT=0 = the looser part-2 rules
 above). When view evidence is doubtful the robot stays "not seen":
 - borrowed fits: pick_borrowed takes the event fit that agrees best with this match's field detections, and
   fit_agreement refuses it unless it passes (BORROW_*); a refused view gives nothing in the match;
@@ -139,8 +140,8 @@ def _flag(name: str) -> bool:
 
 
 def enabled() -> bool:
-    """FRC_VIEWS_TRACKER: 1/on = alliance views in the tracker; unset, empty, 0/off = off (the default)."""
-    return _flag(ENV)
+    """FRC_VIEWS_TRACKER: unset, empty or 1/on = alliance views in the tracker (the default since 22 Dec 2026); 0/off = off."""
+    return os.environ.get(ENV, "").strip() == "" or _flag(ENV)
 
 
 def strict() -> bool:
