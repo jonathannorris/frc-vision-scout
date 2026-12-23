@@ -28,7 +28,8 @@ Method (classical; no training; the constants were chosen on simulated matches, 
      own flights propose more launches between them, and launches the field camera or the other alliance camera saw are
      tried in the shooter's own picture. A flight counts when its evidence score is at least MIN_EVIDENCE.
   6. A field-camera launch with no partner counts alone only where the shooter's own picture could not have shown it.
-A launch from the robot's own side (shots.own_zone_rule's line) is a shot, any other a pass (the owner's rule).
+A launch from the robot's own side (shots.own_zone_rule's line) is a shot, any other a pass (the owner's rule). In the split
+layout the passes come from view_passes.py: the field camera and both views together.
 Two balls fired side by side may never separate in the picture. How much yellow a flight shows against one ball's, and how
 often this robot's flights are that large, give the chance that it stands for one ball more; per robot as many flights
 count twice (maybe_two) as these chances add up to. The low end of the range counts them once.
@@ -44,11 +45,13 @@ The match is searched in two halves and the two views are fitted side by side, i
 from __future__ import annotations
 
 import argparse
+import copy
 import heapq
 import json
 import os
 import time
 from dataclasses import dataclass
+from functools import partial
 
 import cv2
 import numpy as np
@@ -63,7 +66,7 @@ from .shots import HP_XY, OWN_SIDE_TOL_M, SLOTS
 
 ENV = "FRC_VIEW_LAUNCHES"
 EVENTS_FILE, ROBOTS_FILE, REPORT_FILE = "view_launches.csv", "view_robot_launches.csv", "view_launches_report.json"
-METHOD = "view_launches_v2 (experiment 94, part 3)"
+METHOD = {2: "view_launches_v2 (experiment 94, part 3)", 3: "view_launches_v3 (experiment 94, part 4)"}      # by shots_version
 METHOD_FIELD = "view_launches_v2 in the field camera (experiment 102)"
 SOURCE, SOURCE_FIELD = "alliance_view", "field_camera_v3"     # which picture the count comes from (tables.robot_launches)
 FPS, G, BALL_R = 30.0, -9.81, 0.075
@@ -80,6 +83,8 @@ LINK = dict(big=10.0, sbig=0.20, seed_big=0.30, vmin=1.2, vmax=85.0, seed_a=3.0,
 ROBOT, PERSON, HUB_OUT = (0.38, 0.62, 0.25), (0.6, 1.9, 0.35), (0.7, 1.3, 0.6)
 CARRIED, CARRIED_FREE, CARRIED_MAX = 0.035, 5, 1.5  # m more per frame since the tracker last found the robot, after 5
 T_HUB, RISE, RISE_SD = 1.0, 5.8, 1.1              # a shot reaches its hub after about 1 s, leaving upward at 5.8 m/s
+PASS_TO, PASS_S, PASS_MAX = 2.5, 1.15, 9.0         # a pass comes down this far from the own wall (m), after s, m/s at most
+PASS_SD = (2.5, 2.0, 1.3)                          # m/s: along the field, across, up
 LEADS = np.arange(-1.0, 26.0)                     # launch at most this many frames before the first point
 LEADS_FIELD = np.arange(-1.0, 38.0)               # field camera: a shooter past the picture's edge is seen late
 OVER, LAUNCH_Z = 1.7, (0.0, 1.8)                   # m, field camera: a launch rises at least this high; heights it starts from
@@ -427,10 +432,12 @@ def link(d: np.ndarray, hub_uv=None, p: dict = LINK) -> list[np.ndarray]:
 class Sources:
     """Where a ball can come from: the six robots (tracked centre at the launch frame), people and hubs."""
 
-    def __init__(self, xy: np.ndarray, f0: int, seen: np.ndarray | None = None):
+    def __init__(self, xy: np.ndarray, f0: int, seen: np.ndarray | None = None, homeward: bool = True):
         """xy: (frames, 6, 2) from frame f0, NaN = unknown. seen: (frames, 6), whether the tracker found the robot in that
-        frame; where it only carried the track on, the launch point may lie further off (None: found everywhere)."""
+        frame; where it only carried the track on, the launch point may lie further off (None: found everywhere).
+        homeward: robots outside their own side are expected to throw toward their own wall."""
         self.xy, self.f0 = xy, f0
+        self.expected = toward_hub if homeward else partial(toward_hub, homeward=False)      # velocity prior
         self.loose = np.full(xy.shape[:2], ROBOT[0])          # m, spread of the launch point across the floor
         if seen is not None:
             n = np.arange(len(seen))[:, None]
@@ -479,10 +486,27 @@ class Sources:
         return bool(x >= OWN_X[0] if k < 3 else x <= OWN_X[1])
 
 
-def toward_hub(P: np.ndarray, which: np.ndarray):
-    """Velocity prior of a robot on its own side: a flight that reaches its hub in about T_HUB s. Others: nearly none."""
+def shots_version() -> int:
+    """FRC_VIEW_SHOTS: 2 (default), or 3 = robots outside their own side are expected to throw homeward (split layout only):
+    a few more shots found and a few more false ones (experiment 94, part 4). The passes do not depend on it
+    (FRC_VIEW_PASSES)."""
+    v = os.environ.get("FRC_VIEW_SHOTS", "").strip() or "2"
+    if v not in ("2", "3"):
+        raise ValueError(f"FRC_VIEW_SHOTS={v!r}: use 2 or 3")
+    return int(v)
+
+
+def toward_hub(P: np.ndarray, which: np.ndarray, homeward: bool = True):
+    """Velocity prior of a robot on its own side: a flight that reaches its hub in about T_HUB s; of a robot outside it: a
+    pass that comes down in front of its own wall, the faster the farther out it stands (homeward=False: nothing). Others:
+    nearly none."""
     mean, sd = np.zeros(P.shape), np.full(P.shape, 30.0)
-    own = (which < HUMAN) & np.where(which < 3, P[:, 0] >= OWN_X[0], P[:, 0] <= OWN_X[1])
+    red = which < 3
+    own = (which < HUMAN) & np.where(red, P[:, 0] >= OWN_X[0], P[:, 0] <= OWN_X[1])
+    out = homeward & (which < HUMAN) & ~own & (P[:, 0] < 100)             # (1000 = position unknown)
+    far = np.where(red, GEO.FIELD_LENGTH - P[:, 0], P[:, 0])[out]
+    mean[out, 0] = np.where(red, 1, -1)[out] * np.clip((far - PASS_TO) / PASS_S, 0, PASS_MAX)
+    mean[out, 2], sd[out] = RISE, PASS_SD
     d = HUBS[(which[own] >= 3).astype(int)] - P[own, :2]
     mean[own, :2], mean[own, 2] = d / T_HUB, RISE
     sd[own, :2], sd[own, 2] = (0.45 + 0.22 * np.hypot(d[:, 0], d[:, 1]))[:, None], RISE_SD
@@ -545,7 +569,7 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
     leads: every third launch frame first, for the pixel weights and to find each source's place, then every frame near
     it for the sources still in question. only: one source, the launch frames given.
     Returns arrays over the ten sources: chi (with the cost of a wrong ball size), f0 (launch frame), A, V, rms."""
-    prior = prior or toward_hub
+    prior = prior or src.expected
     t = (arc[:, 0] - arc[0, 0]) / FPS
     r = arc[:, 3]
     Q = ray_planes(cam, arc[:, 1:3]) if planes is None else planes
@@ -646,6 +670,13 @@ class Picture:
         self.yellow = Yellow(masks, shape, self.pane.x0, self.pane.cols)
         self.used = np.zeros(len(self.d), bool)
 
+    def again(self) -> "Picture":
+        """The same picture with nothing explained yet."""
+        p = copy.copy(self)
+        p.used, p.yellow = np.zeros_like(self.used), copy.copy(self.yellow)
+        p.yellow.taken = np.zeros_like(self.yellow.taken)
+        return p
+
     def flies(self, A, V, k: int = 0) -> bool:
         """Can this be a robot's launch by its height? Balls on the floor and in robots never rise over Pane.over."""
         return self.pane.over is None or k >= HUMAN or bool(
@@ -669,6 +700,12 @@ class Picture:
         root = V[2] ** 2 + 2 * G * (HUB_Z - A[2])
         dur = (V[2] + np.sqrt(root)) / -G if root > 0 else 2 * max(V[2], 0) / -G
         t = np.arange(np.ceil(f0) + 1, min(np.floor(f0 + min(dur, FLIGHT_MAX) * FPS), self.last) + 1)
+        if not len(t) or self.tree is None:
+            return t[:0], np.zeros(0, int)
+        return self.found_at(A, V, f0, t)
+
+    def found_at(self, A, V, f0, t):
+        """on_path for the frames t."""
         if not len(t) or self.tree is None:
             return t[:0], np.zeros(0, int)
         X = path(A, V, f0, t)
@@ -848,7 +885,7 @@ def _of_arc(pic: Picture, src: Sources, arc: np.ndarray, every: np.ndarray) -> l
         if r is None or r["cover"] < WHOLE:
             k = int(L["chi"].argmin())
             if k < HUMAN and pic.d[ix[0], 0] - L["f0"][k] <= 4:
-                r = follow(pic, src, L["A"][k], L["V"][k], float(L["f0"][k]), k, every, toward_hub) or r
+                r = follow(pic, src, L["A"][k], L["V"][k], float(L["f0"][k]), k, every, src.expected) or r
         if len(ix) == len(arc):
             whole = r
         if r is not None:
@@ -1176,8 +1213,9 @@ def tables(c: Counter, start: int, end: int, teams: dict) -> tuple[pd.DataFrame,
     return ev, pd.DataFrame(out)
 
 
-def _end_views(match_id: str, start: int, end: int, n: int) -> tuple[list[Picture], int]:
-    """(pictures, balls) of the split layout: the two alliance views with a camera fit."""
+def _end_views(match_id: str, start: int, end: int, n: int, field_too: bool = False) -> tuple[list[Picture], int]:
+    """(pictures, balls) of the split layout: the two alliance views with a camera fit. field_too: search the field picture
+    in the same pass (view_passes)."""
     from .views import load_cameras
 
     doc = load_cameras(match_id)
@@ -1185,7 +1223,7 @@ def _end_views(match_id: str, start: int, end: int, n: int) -> tuple[list[Pictur
     cams = [(v, ViewCamera(fits[n_])) for v, n_ in enumerate(("red", "blue")) if fits.get(n_, {}).get("ok")]
     if not cams:
         return [], 0
-    d, masks = VB.search(match_id, start, end, n)
+    d, masks = VB.search(match_id, start, end, n, field_too=field_too)
     return [Picture(v, cam, d, masks, start) for v, cam in cams], len(d)
 
 
@@ -1208,13 +1246,32 @@ def _field_view(match_id: str, start: int, end: int, n: int) -> tuple[list[Pictu
     return [Picture(0, cam, d, masks, start, field_pane(), area.mask)], len(d)
 
 
-def run(match_id: str) -> dict | None:
-    """Count and write the three files; None (and nothing written) for a match without a picture to count in."""
+@dataclass
+class Scene:
+    """What a match is counted from: its pictures, tracks and the field camera's own launches."""
+    start: int
+    end: int                                     # match frames start..end-1
+    n: int                                       # processes
+    field: bool                                  # the "cmp2026" layout: its field camera instead of the alliance views
+    pics: list
+    balls: int
+    xy: np.ndarray
+    f0: int
+    seen: np.ndarray
+    teams: dict
+    seen_before: list
+
+    def sources(self, homeward: bool) -> Sources:
+        return Sources(self.xy, self.f0, self.seen, homeward)
+
+
+def scene(match_id: str, passes: bool = False) -> Scene | None:
+    """None for a match without a picture to count in. passes: the field picture is searched too (view_passes)."""
     from .config import out_dir
     from .layout import COMPOSITES, match_spec
     from .track import load_tracks
 
-    od, t0 = out_dir(match_id), time.time()
+    od = out_dir(match_id)
     ev = json.loads((od / "overlay_summary.json").read_text())["events"]
     start, end = int(ev["match_start"]), int(ev["match_end"])
     n = workers()
@@ -1222,11 +1279,10 @@ def run(match_id: str) -> dict | None:
     if field and not (od / "calibration.json").exists():
         print(f"{match_id}: no field calibration: launches not counted", flush=True)
         return None
-    pics, balls = (_field_view if field else _end_views)(match_id, start, end, n)
+    pics, balls = _field_view(match_id, start, end, n) if field else _end_views(match_id, start, end, n, passes)
     if not pics:
         print(f"{match_id}: no fitted alliance view of the split layout: launches not counted", flush=True)
         return None
-    t1 = time.time()
     tr = load_tracks(match_id)
     f0, f1 = int(tr.frame.min()), int(tr.frame.max())
     xy, seen = np.full((f1 - f0 + 1, 6, 2), np.nan), np.zeros((f1 - f0 + 1, 6), bool)
@@ -1237,16 +1293,36 @@ def run(match_id: str) -> dict | None:
         seen[q.frame.to_numpy(int) - f0, k] = (q.status == "detected").to_numpy()
         if len(q) and pd.notna(q.team.iloc[0]):
             teams[s] = int(q.team.iloc[0])
-    c = count(pics, Sources(xy, f0, seen), field_launches(pd.read_csv(od / "launches.csv")), n)
-    flights_, robots = tables(c, start, end, teams)
+    return Scene(start, end, n, field, pics, balls, xy, f0, seen, teams, field_launches(pd.read_csv(od / "launches.csv")))
+
+
+def run(match_id: str) -> dict | None:
+    """Count and write the three files; None (and nothing written) for a match without a picture to count in."""
+    from . import view_passes as PS
+    from .config import out_dir
+
+    od, t0 = out_dir(match_id), time.time()
+    passes = PS.enabled() and PS.possible(match_id)
+    m = scene(match_id, passes)
+    if m is None:
+        return None
+    t1 = time.time()
+    version = 2 if m.field else shots_version()
+    c = count(m.pics, m.sources(homeward=version == 3), m.seen_before, m.n)
+    flights_, robots = tables(c, m.start, m.end, m.teams)
+    if passes:
+        flights_, robots = PS.add(match_id, m, flights_, robots, c if version == 3 else None)
     flights_.to_csv(od / EVENTS_FILE, index=False)
     robots.to_csv(od / ROBOTS_FILE, index=False)
-    views = {"both": "field camera"} if field else {("red", "blue")[p.ends[0]]: ("left", "right")[p.view] for p in pics}
-    rep = {"method": METHOD_FIELD if field else METHOD, "source": SOURCE_FIELD if field else SOURCE, "frames": [start, end - 1], "balls": int(balls), "views": views,
+    views = {"both": "field camera"} if m.field else {("red", "blue")[p.ends[0]]: ("left", "right")[p.view] for p in m.pics}
+    rep = {"method": METHOD_FIELD if m.field else METHOD[version], "source": SOURCE_FIELD if m.field else SOURCE,
+           "frames": [m.start, m.end - 1], "balls": int(m.balls), "views": views,
            "launches": {s: int(n) for s, n in zip(robots.slot, robots.launches)},
            "human_throws": {a: int(((flights_.target == "human_player") & (flights_.alliance == a)).sum()) for a in ("red", "blue")},
            "seconds": {"balls": round(t1 - t0, 1), "flights": round(time.time() - t1, 1)},
            "note": "Launches at the own hub, misses included. A count with a range, not a score; nothing else reads it."}
+    if passes:
+        rep["passes"] = PS.report(robots)
     (od / REPORT_FILE).write_text(json.dumps(rep, indent=1))
     print(f"{match_id}: launches {rep['launches']} in {rep['seconds']}", flush=True)
     return rep

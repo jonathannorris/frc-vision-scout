@@ -16,8 +16,9 @@ before writing, and match its tone.
 - **Say what was not measured.** If a check was skipped, a sample is small, a rule was chosen after looking at the
   test data, or a result rests on one seed, say so in the same paragraph.
 - **Words for scoring (the owner's rule, 22 Dec 2026).** Where readers see it (README, architecture page and its `RUNS`,
-  the site): "fuel scored", "scoring attempt" (a ball sent at the hub, in or not), "pass", "ball flight" for both together,
-  "high scorer", "scoring counter". Never shot, shoot, fire, launch or shooter. Code, data fields, switches and
+  the site): "fuel scored", "scoring attempt" (a piece of fuel sent at the hub, in or not), "pass", "fuel flight" for both together,
+  "high scorer", "scoring counter". Never shot, shoot, fire, launch or shooter, and fuel instead of balls
+  ("a piece of fuel" for one; "8 fuel off per robot"). Code, data fields, switches and
   `docs/pipeline.md` keep their names. Old "launches" were attempts, never balls scored.
 - **What is not seen.** Write "the software does not see every scoring attempt" (or "every pass"), with how many it saw.
 - **Units.** Speeds in ft/s and distances in feet; metres may follow in brackets. Times in seconds.

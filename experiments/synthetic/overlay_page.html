@@ -276,7 +276,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 <section>
   <h2>How to read one</h2>
   <figure class="card">
-    <svg viewBox="0 0 360 310" role="img" aria-label="A drawing of the marks: a blue robot in a solid box with a yellow frame and the word SHOOTING, a blue robot with a green frame and the word PASSING, a red robot in a dashed box, each with a team number and speed label, a trail behind one robot, lines where balls went, a yellow line at the top left listing a robot that is not seen, and below the field a red robot in a solid box inside an alliance camera picture, with a violet alliance cam label.">
+    <svg viewBox="0 0 360 310" role="img" aria-label="A drawing of the marks: a blue robot in a solid box with a yellow frame and the word SHOOTING, a blue robot with a green frame and the word PASSING, a red robot in a dashed box, each with a team number and speed label, a trail behind one robot, lines where fuel went, a yellow line at the top left listing a robot that is not seen, and below the field a red robot in a solid box inside an alliance camera picture, with a violet alliance cam label.">
       <rect width="360" height="310" rx="8" fill="#1b2420"/>
       <g font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="10" font-weight="500">
         <!-- trail, then launch lines, then boxes and labels, as the video draws them -->
@@ -340,8 +340,8 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
       <li><b>Trail.</b> Where the tracked point was over the last 1.5 seconds.</li>
       <li><b>Yellow frame, SHOOTING.</b> The tracker has this robot sending fuel at its own hub, to score. These videos were drawn with the word SHOOTING; it means scoring.</li>
       <li><b>Green frame, PASSING.</b> The tracker has it passing. Grey and LAUNCHING means it saw fuel leave the robot but found no target.</li>
-      <li><b>Solid line.</b> One ball the tracker saw leave a robot, from where it was first seen to where it was last seen, with the team it was given to.</li>
-      <li><b>Dashed line.</b> A ball the tracker gave to no robot: two robots were as likely, or it was a human-player throw.</li>
+      <li><b>Solid line.</b> One piece of fuel the tracker saw leave a robot, from where it was first seen to where it was last seen, with the team it was given to.</li>
+      <li><b>Dashed line.</b> A piece of fuel the tracker gave to no robot: two robots were as likely, or it was a human-player throw.</li>
       <li><b>Violet "alliance cam".</b> The field picture did not see the robot here, but one of the two alliance cameras did (the pictures under the field). Its box is drawn round the robot in that camera picture, not on the field, with no dot and no trail for those frames. It counts as seen. Since 20 December.</li>
     </ol>
   </figure>
@@ -358,7 +358,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>A speed no robot drives</b>: the position is jumping, not the robot.</li>
     <li><b>A word that does not match the robot</b>: SHOOTING while it is only driving, or PASSING while it is sending fuel at its hub.</li>
   </ul>
-  <p class="found"><b>Found this way.</b> Watching these, the owner saw robots scoring from their own zone marked as passes. That was 288 balls across the 14 matches. The tracker's rule was fixed and the videos below were drawn again from the corrected data.</p>
+  <p class="found"><b>Found this way.</b> Watching these, the owner saw robots scoring from their own zone marked as passes. That was 288 pieces of fuel across the 14 matches. The tracker's rule was fixed and the videos below were drawn again from the corrected data.</p>
 </section>
 
 <section hidden>
@@ -413,7 +413,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     </ol>
   </figure>
   <p class="note"><b>"Claude check" is not a person's check.</b> A Claude agent looked at three stills of each listed stretch and judged which side named the robot right. Of the 218 stretches it judged: visual right 23, bumper right 6, could not tell 189. Most could not be told because the bumper digits are too small or blurred in the stills.</p>
-  <p>A stretch is at least half a second of one robot named differently. A shorter difference still shows a magenta label, but with no number. Box sizes, speeds, scoring and pass marks and ball lines all follow the bumper side.</p>
+  <p>A stretch is at least half a second of one robot named differently. A shorter difference still shows a magenta label, but with no number. Box sizes, speeds, scoring and pass marks and fuel lines all follow the bumper side.</p>
 <!-- compare:start -->
     <h3>Ontario provincials, Technology division</h3>
     <div class="card scroll">
@@ -501,7 +501,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li>Box sizes are averaged over about half a second so they do not jump from frame to frame. The dot and the trail are not smoothed.</li>
     <li>All 14 videos from provincials were redrawn on 20 December from the data installed that day, which adds the robots seen only in an alliance camera. Names combine the bumper reader and the visual matcher. A team number is hidden while the name is unknown: between 2.5% (qualification 8) and 15.6% (qualification 96) of the robot-frames in a match. Another 18% to 32% are drawn as probable.</li>
     <li>Five of them (qualification 29, 41, 46, 85 and 96) were redrawn on 21 December with broadcast stalls cut out of match time, as at Waterloo: during a stall the boxes hold and the line under the title says "broadcast stall, not match time". Qualification 46 was drawn twice: its first stall was missed the first time. Their comparison videos were redrawn the same day with the same cuts on both sides, and their totals leave the stalled frames out.</li>
-    <li>A robot is left out during every gap longer than one second without a detection in the field or an alliance camera. That is between 7.6% (qualification 8) and 15.8% (qualification 96) of the robot-frames in a match, 12.3% over the 14 (14.0% without the alliance cameras). Team 610 is not seen for 13.6% of its time over the 14 matches, and 32% of qualification 96. Robots seen only in an alliance camera are 1.4% of the robot-frames (6.0% in qualification 96). A ball from a robot that is not seen at that moment is drawn without a robot, as a dashed line: 483 of the 3,662 balls the tracker gave to a robot in the 14 matches.</li>
+    <li>A robot is left out during every gap longer than one second without a detection in the field or an alliance camera. That is between 7.6% (qualification 8) and 15.8% (qualification 96) of the robot-frames in a match, 12.3% over the 14 (14.0% without the alliance cameras). Team 610 is not seen for 13.6% of its time over the 14 matches, and 32% of qualification 96. Robots seen only in an alliance camera are 1.4% of the robot-frames (6.0% in qualification 96). A piece of fuel from a robot that is not seen at that moment is drawn without a robot, as a dashed line: 483 of the 3,662 pieces of fuel the tracker gave to a robot in the 14 matches.</li>
     <li>An alliance camera box can sit on the wrong robot. In qualification 96, from frame 2670 to 2697 (about 89 s into the video), the box labelled 610 is on team 854's robot.</li>
     <li>The grade says how sure the tracker is, not whether it is right. A confirmed label can still be on the wrong robot.</li>
     <li>Climbing is not tracked.</li>

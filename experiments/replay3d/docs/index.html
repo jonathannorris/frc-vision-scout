@@ -565,13 +565,13 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
   <p>A robot that is not seen takes part in nothing that needs its position: no pick-ups, no chute feed, never the human player's feeder or the robot given counted fuel with no detected launch, no bumper box in the ball physics and no contact rings. Its detected launches stay, as above, and take their ball from its hopper count; with the hopper empty, the floor ball is looked for around the flight's start. When it is seen again its bumper box appears where it is detected; balls under it are pushed out to its edge, given none of its speed in that first step.</p>
 
   <h3>Hub exits <span class="tag s">simulated</span></h3>
-  <p>A ball in a hub is simulated the whole way: over the rim, down the clear funnel, through the throat, down the ramp, under the roller, along one of four lanes and out over the lip on the neutral-zone face, bumping into the other balls on the way. It takes about 1 s from the rim to the carpet side (at most 2.9 s in the 74 matches checked). The inside sizes are the ones the project's Blender work uses; the roller's speed and the bounces are estimates.</p>
+  <p>A ball in a hub is simulated the whole way: over the rim, down the clear funnel, through the throat, down the ramp, under the roller, along one of four lanes and out over the lip on the neutral-zone face, bumping into the other balls on the way. It takes about 1 s from the rim to the carpet side (at most 2.4 s in the ten matches checked on 22 December 2026). The inside sizes are the ones the project's Blender work uses; the roller's speed and the bounces are estimates. Balls leave at about 2 m/s (6.6 ft/s) and spread sideways, as in a real broadcast (see below).</p>
 </section>
 
 <!-- ================================================================== 6 -->
 <section id="physics">
   <h2>Ball physics <span class="tag s">simulated</span></h2>
-  <p><code>physics.js</code> moves every loose ball. It runs inside <code>simulate()</code>, once for the whole match, never again when a moment is played or looked at. All of its constants are estimates chosen to look right for a 5.91 in foam ball on carpet; none is measured.</p>
+  <p><code>physics.js</code> moves every loose ball. It runs inside <code>simulate()</code>, once for the whole match, never again when a moment is played or looked at. Its constants are estimates for a 5.91 in foam ball on carpet. The carpet bounce, the rolling and the sideways spread out of a hub follow the balls behind one hub in one real broadcast, five bounces read off by eye and the rolling tracked by software: rough numbers, not a calibration. The others were chosen to look right.</p>
   <div class="grid2">
     <div class="panel">
       <h3 style="margin:0">Fixed step, stored once</h3>
@@ -601,11 +601,12 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
       <tbody>
         <tr><td class="code">SUB</td><td class="num">4</td><td>steps per video frame (30 fps x 4 = 120 Hz)</td></tr>
         <tr><td class="code">BALL_R</td><td class="num">2.955 in</td><td>ball radius (5.91 in ball, game manual 5.10.1)</td></tr>
-        <tr><td class="code">E_FLOOR</td><td class="num">0.45</td><td>share of vertical speed kept in a bounce on the carpet</td></tr>
-        <tr><td class="code">KEEP_FLOOR</td><td class="num">0.5</td><td>share of horizontal speed kept at each carpet bounce</td></tr>
+        <tr><td class="code">E_FLOOR</td><td class="num">0.7</td><td>share of vertical speed kept in a bounce on the carpet (from video)</td></tr>
+        <tr><td class="code">GRIP_FLOOR</td><td class="num">0.62</td><td>share of horizontal speed kept at the first carpet bounce, which sets the ball spinning (from video)</td></tr>
+        <tr><td class="code">KEEP_FLOOR</td><td class="num">0.9</td><td>the same at every later bounce</td></tr>
         <tr><td class="code">MIN_BOUNCE</td><td class="num">0.35 m/s</td><td>slower vertical impacts (1.1 ft/s) roll instead of bouncing</td></tr>
-        <tr><td class="code">ROLL_DECEL</td><td class="num">1.5 m/s²</td><td>rolling resistance of foam on carpet</td></tr>
-        <tr><td class="code">ROLL_DAMP</td><td class="num">0.8 /s</td><td>speed-proportional loss while rolling</td></tr>
+        <tr><td class="code">ROLL_DECEL</td><td class="num">0.35 m/s²</td><td>rolling resistance of foam on carpet (from video)</td></tr>
+        <tr><td class="code">ROLL_DAMP</td><td class="num">0</td><td>speed-proportional loss while rolling (none seen in the video)</td></tr>
         <tr><td class="code">E_WALL</td><td class="num">0.5</td><td>restitution, guardrails and alliance walls</td></tr>
         <tr><td class="code">E_FIELD</td><td class="num">0.4</td><td>restitution, hub body and funnel, trench, tower, depot barrier</td></tr>
         <tr><td class="code">E_NET</td><td class="num">0.1</td><td>restitution, hub net</td></tr>
@@ -619,7 +620,7 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
       </tbody>
     </table>
   </div>
-  <p class="small muted">Balls are found through a 0.2 m grid. Only balls that are awake are stepped; in qm27 at most 260 were awake at once.</p>
+  <p class="small muted">Balls are found through a 0.2 m grid. Only balls that are awake are stepped; in qm27 at most 309 were awake at once.</p>
 </section>
 
 <!-- ================================================================== 7 -->
@@ -929,18 +930,18 @@ player.on("pause", () =&gt; replay.pause());</pre>
         <tr><td>&nbsp;&nbsp;drawn as misses (21 of them human-player throws)</td><td class="num">24</td><td><span class="tag i">inferred</span></td></tr>
         <tr><td>&nbsp;&nbsp;arriving while their hub did not count</td><td class="num">2</td><td><span class="tag i">inferred</span></td></tr>
         <tr><td>Counted fuel with no detected launch</td><td class="num">121</td><td><span class="tag i">inferred</span></td></tr>
-        <tr><td>Empty-hopper launches filled by a floor ball rolling in</td><td class="num">61</td><td><span class="tag s">simulated</span></td></tr>
-        <tr><td>Launches drawn faint</td><td class="num">10</td><td><span class="tag s">simulated</span></td></tr>
-        <tr><td>Pick-ups</td><td class="num">591</td><td><span class="tag s">simulated</span></td></tr>
-        <tr><td>Bumper shoves</td><td class="num">2,741</td><td><span class="tag s">simulated</span></td></tr>
-        <tr><td>Launched balls that bounced</td><td class="num">256</td><td><span class="tag s">simulated</span></td></tr>
-        <tr><td>Balls accounted for, lowest / highest / at the end</td><td class="num">504 / 504 / 504, in qm27 and 30 other matches</td><td><span class="tag s">simulated</span></td></tr>
-        <tr><td>Wall clamps</td><td class="num">15 in qm27; 357 over 30 other matches</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Empty-hopper launches filled by a floor ball rolling in</td><td class="num">55</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Launches drawn faint</td><td class="num">0</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Pick-ups</td><td class="num">605</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Bumper shoves</td><td class="num">1,848</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Launched balls that bounced</td><td class="num">257</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Balls accounted for, lowest / highest / at the end</td><td class="num">504 / 504 / 504, in qm27 and 9 other matches</td><td><span class="tag s">simulated</span></td></tr>
+        <tr><td>Wall clamps</td><td class="num">6 in qm27; 250 over 9 other matches</td><td><span class="tag s">simulated</span></td></tr>
         <tr><td>Scrub check: state reached by playing vs by jumping (browser)</td><td class="num">240 comparisons, 0 mismatches</td><td>test</td></tr>
-        <tr><td>Simulation in the worker (browser, development Mac)</td><td class="num">about 0.9 to 1.5 s</td><td>timing</td></tr>
+        <tr><td>Simulation in the worker (browser, development Mac)</td><td class="num">about 1 to 2 s</td><td>timing</td></tr>
         <tr><td>Field shown / first balls shown, from when code and data have arrived (same Mac, phone size, first visit, from the start of the match)</td><td class="num">0.2 s / 0.3 s; 0.9 s / 1.1 s with the page slowed 6 times</td><td>timing</td></tr>
         <tr><td>Work per rendered frame (browser)</td><td class="num">about 1 ms</td><td>timing</td></tr>
-        <tr><td>Ball keyframe memory</td><td class="num">5.1 to 5.3 MB</td><td>timing</td></tr>
+        <tr><td>Ball keyframe memory</td><td class="num">6.5 MB in qm27; 6.1 to 7.9 MB in 9 other matches</td><td>timing</td></tr>
         <tr><td>Site files converted in the browser, first mount</td><td class="num">27 to 36 ms (2 to 3 ms once warm)</td><td>timing</td></tr>
         <tr><td>Browser conversion vs build_data.py output</td><td class="num">same values for 727 of 727 matches, and for 31 of 31 on today's data</td><td>test</td></tr>
         <tr><td>Mount and destroy cycles (browser)</td><td class="num">10 cycles x 3: no WebGL context warnings, no heap growth</td><td>test</td></tr>
@@ -970,7 +971,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
   <h2>Known limits</h2>
   <div class="limits">
     <div class="limit"><h3>Heading is a guess <span class="tag i">inferred</span></h3><p>Robots face the way they drive. A robot that strafes or drives backwards looks as if it spins, and its intake points the wrong way, which also changes what it picks up. Measured headings, once a match has them, replace the guess where the robot is seen well enough.</p></div>
-    <div class="limit"><h3>Balls roll in for empty-hopper launches <span class="tag s">simulated</span></h3><p>When the simulated hopper is empty at a detected launch, a floor ball from up to 16.4 ft (5 m) away slides into the intake. In qm27 this happened 61 times.</p></div>
+    <div class="limit"><h3>Balls roll in for empty-hopper launches <span class="tag s">simulated</span></h3><p>When the simulated hopper is empty at a detected launch, a floor ball from up to 16.4 ft (5 m) away slides into the intake. In qm27 this happened 55 times.</p></div>
     <div class="limit"><h3>Faint human-player throws <span class="tag s">simulated</span></h3><p>When an outpost is empty and no ball or robot is near it, a measured throw is drawn faint and vanishes. None in qm27; it happens in other matches.</p></div>
     <div class="limit"><h3>Robots move while not seen <span class="tag m">measured</span></h3><p>A robot not seen waits where it was last seen. When the tracker finds it again it fades out there and fades in at the detected position, typically 5 ft (1.5 m) away and 13.5 ft (4.1 m) for one gap in ten, over 65 sampled matches. In that sample 8% of robot launches were not seen. In a sample of 30 of today's matches, robots are not seen for 11.6% of their time.</p></div>
     <div class="limit"><h3>Balls jitter when pinned <span class="tag s">simulated</span></h3><p>A ball caught between a robot and a wall is pushed both ways every step and shakes.</p></div>
@@ -983,7 +984,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
     <div class="limit"><h3>Phone performance</h3><p>Only reported informally by the owner ("loads pretty quickly"). There is no timing from a real phone: the timings above were taken on the development Mac.</p></div>
     <div class="limit"><h3>Touch tested with synthetic events only</h3><p>The embedded touch gestures (page scroll, sideways turn, pinch, two-finger tilt) were tested with synthetic pointer events in the embed test, not with real fingers on a phone.</p></div>
     <div class="limit"><h3>Real full screen untested</h3><p>The fill-the-window fallback has been tested. The path through the browser's own Fullscreen API has not yet been tested in a real browser window.</p></div>
-    <div class="limit"><h3>Launches the software does not see</h3><p>The software does not see every launch. Counted fuel with no detected launch is drawn from a likely robot (118 in qm27; for 3 more no robot had a ball, so only the hub flashes), and launches that were neither seen nor counted do not appear at all.</p></div>
+    <div class="limit"><h3>Launches the software does not see</h3><p>The software does not see every launch. Counted fuel with no detected launch is drawn from a likely robot (121 in qm27; where no robot has a ball, only the hub flashes), and launches that were neither seen nor counted do not appear at all.</p></div>
   </div>
 </section>
 

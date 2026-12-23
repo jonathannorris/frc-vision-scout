@@ -36,6 +36,10 @@ test("3D replay: no shooting words in the texts it shows", () => {
   assert.deepEqual(shown.filter((t) => BAD.test(t)).map((t) => t.trim().slice(0, 120)), []);
 });
 
+for (const f of ["README.md", "docs/architecture.md", "docs/architecture/index.html"]) test(`${f}: says fuel, not balls`, () => {
+  const out = prose(fs.readFileSync(new URL(`../../${f}`, import.meta.url), "utf8")).split(/\n|(?<=[.;])\s/).filter((t) => /\bballs?\b/i.test(t));
+  assert.deepEqual(out.map((t) => t.trim().slice(0, 160)), []);
+});
 test("the site's pages and scripts say fuel, not balls", () => {
   const out = [], BALL = /\bballs?\b/i;
   for (const f of ["index.html", "app.html"]) {
