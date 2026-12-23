@@ -133,7 +133,7 @@ export function seasonFigures(s) {
   return `<ul class="sn-small">
       <li>${int((s.levels || {}).qm || 0)} qualification and ${int((s.levels || {}).playoff || 0)} playoff matches.</li>
       <li>About ${int(t.robot_fuel_est)} of the fuel was scored by robots, an estimate. The score bars, as read from the video, add up to ${int(t.score_bar_fuel)}.</li>
-      <li>${int(t.hub_launches)} shots at the hub were seen. Many are missed.</li>
+      <li>${int(t.hub_launches)} scoring attempts were seen. Many more were not.</li>
       ${x.matches ? `<li>${int(x.passes_own)} passes to a robot's own zone (undercounted for now), and dead time of about ${int(x.dead_s / Math.max(1, x.robot_slots))}\u00a0s per robot per match${x.matches < s.matches ? `, in the ${int(x.matches)} matches checked for them` : ""}.</li>` : ""}
       <li>${int(id.software)} of ${int((id.software || 0) + (id.hand || 0))} team names were worked out by software; ${int(id.flagged)} of them are on alliances flagged for a check.</li>
     </ul>`;

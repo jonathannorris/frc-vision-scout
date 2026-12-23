@@ -244,9 +244,9 @@ def main() -> None:
     row = lambda name, value, unit="", cls="": f'<div class="fact{cls}"><dt>{name}</dt><dd>{value}{f" <span class=\"u\">{unit}</span>" if unit else ""}</dd></div>'  # noqa: E731
     kept = [
         row("Fuel scored, an estimate", m["fuel_est"], f'{m["fuel_low"]} to {m["fuel_high"]}', cls=" fuel"),
-        f'<div class="fact wide bar"><dd><svg class="range" viewBox="0 0 {total} 12" preserveAspectRatio="none" role="img" aria-label="The estimate of {m["fuel_est"]} fuel and its range, {m["fuel_low"]} to {m["fuel_high"]}, drawn against the {me["alliance"]} alliance total of {total}.">'
+        f'<div class="fact wide bar"><dd><svg class="range" viewBox="0 0 {total} 12" preserveAspectRatio="none" role="img" aria-label="The estimate of {m["fuel_est"]} fuel and its range, {m["fuel_low"]} to {m["fuel_high"]}, drawn against the {total} scored by the whole {me["alliance"]} alliance.">'
         f'<path class="r-track" d="M0 6H{total}"/><path class="r-span" d="M{m["fuel_low"]} 6H{m["fuel_high"]}"/><path class="r-est" d="M{m["fuel_est"]} 0V12"/></svg>'
-        f'<span class="ends"><span>0</span><span>{total}: the {me["alliance"]} alliance, from the score bar</span></span></dd></div>',
+        f'<span class="ends"><span>0</span><span>{total} scored by the whole {me["alliance"]} alliance</span></span></dd></div>',
         row("Of it, in autonomous", m["auto_fuel_est"], f'{m["auto_fuel_low"]} to {m["auto_fuel_high"]}', cls=" fuel"),
         f'<div class="fact"><dt>Distance, and top speed</dt><dd>{m["distance_ft"]:,} <span class="u">ft</span>&ensp;{m["top_speed_ftps"]} <span class="u">ft/s</span></dd></div>',
         f'<div class="fact wide"><dt>Time in each part of the field</dt><dd><span class="zbar" aria-hidden="true">{zbar}</span><ul class="zkey">{zkey}</ul></dd></div>',
