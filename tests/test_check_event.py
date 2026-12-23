@@ -26,9 +26,28 @@ def test_more_fuel_than_attempts():
     assert not C.periods(_meta(shots=20, low=True))[0]      # too few counted: split the old way, and marked
 
 
+def test_a_robot_that_may_be_absent_has_rows_without_numbers():
+    m = _meta(unattributed=4, robots=31)
+    for t in ("robot_launches", "robot_fuel"):
+        m["tables"][t].append({"slot": "R2", "team": 9, "alliance": "red", "period": "total", "withheld": True})
+    assert C.periods(m) == ([], []) and C.fuel(m) == {"610": 30}
+
+
 def test_what_only_needs_a_look():
     bad, look = C.periods(_meta(source="none"))
     assert not bad and len([x for x in look if "source none" in x]) == 2 and any("without a source" in x for x in look)
+
+
+def test_fuel_without_a_source_and_an_odd_delay_are_named():
+    usual = {"shape": 4.0, "scale_frames": 10.0, "mean_s": 2.8}                      # a spread of 0.67 s
+    m = _meta(unattributed=20, bar=200, robots=175)
+    assert C.without_source(m, usual) == (0.1, ["40 of 400 fuel without a source"])
+    m = _meta(unattributed=5, bar=200, robots=190)
+    assert C.without_source(m, usual) == (0.025, []) and C.without_source(m)[1] == []
+    assert "spreads by 0.06 s" in C.without_source(m, {"shape": 3.021, "scale_frames": 1.001, "mean_s": 2.619})[1][0]      # 2026onwin_qm9 before the limit
+    assert "spreads by 5" in C.without_source(m, usual | {"shape": 1.4, "scale_frames": 136})[1][0]
+    assert "fitted again" in C.without_source(m, usual | {"scale_frames": 6.0, "refitted_from_spread_s": 0.058})[1][0]
+    assert C.without_source(m, usual | {"mean_s": 1.2})[1] == ["delay to the score bar 1.2 s"]
 
 
 def test_reads_against_names():

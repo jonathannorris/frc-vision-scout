@@ -127,6 +127,8 @@ AL_SLOTS = {"red": ["R1", "R2", "R3"], "blue": ["B1", "B2", "B3"]}
 ALLIANCES = ("red", "blue")
 NL = 240                 # frames: longest lag considered (8 s)
 KQ_LO, KQ_HI = 0.01, 0.99  # kernel quantiles bounding the plausible launch window
+MIN_SPREAD_S = 0.4         # s: least standard deviation of the fitted lag. Of 66 real matches with 200 launches or more and a
+#                            clear fit one had less than 0.43 s (0.06 s, a spike on noise); the median is 0.75 s
 BIN = 3                  # frames per bin for the least-squares kernel fit
 LAG_SHIFT = 0.5          # s: assumption (e) shifts the kernel by +- this
 BETA_PRIOR = 15.0        # launches: weight of the prior in the MAP efficiency fit
@@ -474,22 +476,38 @@ def kernel_loss(params, inp: Inputs, E_by_al: dict, groups=None, offsets=None) -
 
 def fit_kernel(inp: Inputs, C: pd.DataFrame, med_lag_guess: int = 80) -> tuple[tuple, dict]:
     """Gamma lag kernel from the whole match (both alliances), evidence = all own_hub launches whose balls could
-    be counted; betas per source by NNLS inside the loss."""
+    be counted; betas per source by NNLS inside the loss.
+
+    In a few matches the search settles on a spike that fits noise in the 0.1 s bins (2026onwin_qm9: a window of 0.27 s,
+    which left 79 of 405 balls without a launch, for 2 % less loss than a usual lag). Such a match is fitted again with a
+    spread of at least MIN_SPREAD_S; every other match keeps its fit."""
     E_by_al = {}
     for al in ALLIANCES:
         keep = (C.alliance == al).to_numpy() & launch_countable(inp, C.frame.to_numpy(), al, med_lag_guess)
         E_by_al[al] = evidence(inp, C, al, keep)
-    best = None
-    for x0 in ((4.0, 15.0, 15.0), (8.0, 10.0, 0.0), (2.5, 25.0, 30.0)):
-        r = minimize(kernel_loss, np.array(x0), args=(inp, E_by_al), method="Nelder-Mead",
-                     options=dict(maxiter=600, xatol=0.05, fatol=0.05))
-        if best is None or r.fun < best.fun:
-            best = r
+    least, narrow = MIN_SPREAD_S * cfg.FPS, None
+
+    def search(loss):
+        best = None
+        for x0 in ((4.0, 15.0, 15.0), (8.0, 10.0, 0.0), (2.5, 25.0, 30.0)):
+            r = minimize(loss, np.array(x0), args=(inp, E_by_al), method="Nelder-Mead",
+                         options=dict(maxiter=600, xatol=0.05, fatol=0.05))
+            if best is None or r.fun < best.fun:
+                best = r
+        return best
+
+    best = search(kernel_loss)
+    spread = float(best.x[0] ** 0.5 * best.x[1])
+    if best.fun < 1e12 and spread < least:
+        narrow = round(spread / cfg.FPS, 3)
+        best = search(lambda q, *a: kernel_loss(q, *a) if q[0] > 0 and q[0] ** 0.5 * q[1] >= least else 1e12)
     params = tuple(float(v) for v in best.x)
     yy = sum(float((_binned(inp.inc[al] * inp.counting[al]) ** 2).sum()) for al in ALLIANCES)
     info = dict(shape=round(params[0], 3), scale_frames=round(params[1], 3), loc_frames=round(params[2], 3),
                 loss=round(best.fun, 2), r2_binned=round(1 - best.fun / yy, 4),
                 **kernel_stats(gamma_kernel(*params)))
+    if narrow is not None:   # only then: the spread of the first fit, a spike
+        info["refitted_from_spread_s"] = narrow
     return params, dict(fit=info, E_by_al=E_by_al)
 
 
