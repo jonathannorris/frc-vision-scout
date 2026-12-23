@@ -9,7 +9,7 @@
 // Reads only index.json, the TBA event files, season.json and season_matches.json; never a match's meta.json or
 // frames.json (those load on the match page only).
 import { esc, toFt } from "./data.js";
-import { TBA, loadTba, teamLink, tbaTeamLink, nickname, teamInfo, eventUrl, fmtDates, offTag } from "./tba.js";
+import { TBA, loadTba, teamLink, tbaTeamLink, nickname, teamInfo, eventUrl, fmtDates, offTag, matchKeyLink } from "./tba.js";
 import { go } from "./route.js";
 import { loadSeason, loadFigures, RankTable, official, fin, fx, int, officialCount } from "./home.js";
 import { seasonFigures } from "./seasonnumbers.js";
