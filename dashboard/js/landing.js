@@ -247,7 +247,7 @@ function fillSite(index) {
 
 // A text field with our own list under it (the ARIA combobox pattern): arrows move, Enter opens the marked line, Escape
 // closes. `find(text)` gives the lines, [{ head }] or [{ href, main, name, side }]; `none(text)` what to say when there are none.
-function combo({ door, input, list, msg, find, none, openEmpty }) {
+function combo({ door, input, list, msg, find, none, openEmpty, button }) {
   let links = [], at = -1;
   const mark = (i) => {
     if (links[at]) { links[at].classList.remove("on"); links[at].setAttribute("aria-selected", "false"); }
@@ -291,6 +291,11 @@ function combo({ door, input, list, msg, find, none, openEmpty }) {
       if (links[at]) links[at].click(); else fill();
     } else if (e.key === "Escape" && !list.hidden) { e.preventDefault(); show(false); }
   });
+  // the button beside the field: opens the first match, as Enter does; with nothing typed or found it goes to the field
+  if (button) {
+    button.addEventListener("mousedown", (e) => e.preventDefault()); // the field keeps the focus, so its list stays
+    button.addEventListener("click", () => { if (!links[at]) fill(); if (input.value.trim() && links[at]) links[at].click(); else input.focus(); });
+  }
   return { refresh: () => { if (document.activeElement === input && (input.value.trim() || !list.hidden)) fill(); } };
 }
 
@@ -300,7 +305,7 @@ function finder() {
   // digits match the start of a number, words any part of a name; a phone shows its number pad, so there it is the number
   if (!touch) { input.inputMode = "text"; input.placeholder = "Team number or name"; } else eventInput.readOnly = true;
   const teams = combo({
-    door: $("teamDoor"), input, list: $("teamList"), msg: $("teamMsg"),
+    door: $("teamDoor"), button: $("teamGo"), input, list: $("teamList"), msg: $("teamMsg"),
     find(text) {
       const q = text.toLowerCase(), line = (num, side) => ({ href: `/team/${num}`, main: num, name: teamNames[num] || "", side });
       if (!teamRows) return /^\d{1,5}$/.test(q) ? [line(String(Number(q)), "")] : []; // the list is not here yet: the number as typed
