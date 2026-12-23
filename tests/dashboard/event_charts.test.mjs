@@ -90,3 +90,12 @@ test("defence: an event's share beside the average event, its place, and nothing
 test("shares in words", () => assert.deepEqual([0, 0.04, 0.21, 0.42, 0.5, 0.66, 0.92, 1].map(C.oneIn), ["none", "1 in 25", "1 in 5", "2 in 5", "1 in 2", "2 in 3", "9 in 10", "all"]));
 
 test("axis ends are round numbers", () => { for (const [v, m] of [[247, 250], [9, 10], [250, 250], [0, 1], [612, 800]]) assert.equal(C.niceMax(v), m); });
+
+test("passes, undercounted for now: listed by team number, not by the most, and never as a highlight", () => {
+  const g = (v) => [{ id: "a", label: "Q1", playoff: false, pass_own: v, fuel: v }], games = new Map([["900", g(50)], ["12", g(1)], ["340", g(9)]]);
+  const S = C.strips(games, "pass_own");
+  assert.deepEqual(S.list.map((t) => t.team), ["12", "340", "900"]);
+  assert.deepEqual(C.strips(games, "fuel").list.map((t) => t.team), ["900", "340", "12"]);
+  assert.match(C.stripsHtml(S, "pass_own", 5), /ec-strips plain/);
+  assert.doesNotMatch(C.stripsHtml(C.strips(games, "fuel"), "fuel", 5), /plain/);
+});

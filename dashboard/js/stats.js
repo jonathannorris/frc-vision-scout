@@ -43,7 +43,7 @@ export function compareHtml(meta, figs, sel) {
   const full = Object.fromEntries(COLS.map(([k]) => [k, Math.max(top[k], ...rows.map(([, n]) => (n && n.range[k] && n.range[k][1]) || 0))]));
   return `<div class="rb-cmp"><div class="r ax"><span>Team</span>${COLS.map(([, name]) => `<span>${name}</span>`).join("")}</div>
     ${rows.map(([s, n]) => `<button type="button" class="r ${meta.robots[s].alliance}${s === sel ? " on" : ""}" data-slot="${s}" aria-pressed="${s === sel}"><b class="tm">${esc(teamShort(meta, s))}</b>${n
-      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${v !== null && v > 0 && v === top[k] ? " top" : ""}"><span class="sr">${name} </span>${v === null ? "–" : `${Math.round(v)}<small>${u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
+      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${v !== null && v > 0 && v === top[k] && k !== "pass" ? " top" : ""}"><span class="sr">${name} </span>${v === null ? "–" : `${Math.round(v)}<small>${u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
       : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : "May not have played: numbers left out"}</span>`}</button>`).join("")}</div>`;
 }
 // the robot shown first: the one with the most fuel

@@ -424,8 +424,12 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 > Trails / Names / Shooting chips are hidden in Playback by `#view-play #layerToggles { display: none; }` in `style.css`
 > (layers stay on; keys T, N and S still switch them; the Auto tab keeps its own chips). The robot detail box is hidden until a robot is selected (no "Select a robot" hint).
 
+**Passes are undercounted for now** (22 Dec 2026; counted from the video, some robots made over a hundred passes where the
+site says none). Until the matches are counted again, no page highlights, sorts or ranks by passes, and `PASS_NOTE`
+(`js/data.js`) stands where they are shown: match page, event page, team page and the season tables.
+
 **Robots** (`/match/<match>/robots`, `js/stats.js`; rebuilt 22 Dec 2026): the six robots side by side (fuel, fuel in auto,
-passes, defence, distance; the highest in each column in yellow, a thin line for the range of each fuel estimate), then the picked one, at first the one with the most
+passes, defence, distance; the highest in each column but passes in yellow, a thin line for the range of each fuel estimate), then the picked one, at first the one with the most
 fuel: a sentence with its numbers, its fuel shift by shift with the range of each estimate, where it was (time
 spent, or its path), and its time by zone. Passes and defence come from `season_matches.json`, the rest from `meta.json`.
 The full tables, and our fuel count beside the official one, are in the "All numbers" fold. Shifts have the game

@@ -593,6 +593,9 @@ export function fuelRows(meta, s) {
   const rows = (meta.tables && meta.tables.robot_fuel) || [];
   return rows.filter((r) => r.slot === s);
 }
+// Passes are counted much too low for many robots (22 Dec 2026: 0 on the site against about 146 counted from the video). Until
+// the matches are counted again they are never highlighted, sorted or ranked, and this stands where they are shown.
+export const PASS_NOTE = "Passes are undercounted for now; a better counter is coming.";
 // a zone as the pages name it, seen from the robot's own side: "Own zone", "Middle" (the neutral zone and the hub lines), "Opponents' zone"
 export function zoneWord(zone, alliance) {
   if (!zone || zone === "outside") return "";
