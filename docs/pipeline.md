@@ -269,6 +269,25 @@ Newton matches of Houston 2026 last up to 174 s instead of 166 s, because the fi
 The picture is right (experiment 101, five matches): balls fall as fast per frame in a long clock second as in an ordinary one, no stretch is shown twice, the robots move until
 the clock shows 0:00, and in the two matches where the end buzzer could be told apart in the sound, it comes as late. Never stretch or squeeze frame times to fit the clock: it would make speeds wrong.
 
+### A score bar that stands still (`FRC_BAR_STANDSTILL`, on by default since Dec 2026)
+
+Sometimes only the broadcast's graphic hangs: the clock, fuel, score and shift hold while the robots drive and score on, for 5 to 50 s,
+then the bar catches up at once (up to 175 fuel in one frame). Seen on the pictures of McMaster 2026 (experiment 102). Taken as shown, all
+that fuel went to whoever had fired in the last seconds, and a shift that began meanwhile seemed to begin at the thaw or was missing.
+
+`standstill.py` finds it by the clock alone: it holds one value for over 2 s and has lost that time afterwards (after a frozen *video* it goes on
+where it stopped). The fuel stage then works with a mended bar: the clock runs on, shifts begin where it has them, arrows are the shift's, and
+the fuel of the catch-up goes to the attempts of the stretch by the usual delay, only while the hub counted. The bar's total never changes.
+`overlay.csv` stays as read. The stage writes `bar_mended.json`, and the export takes the same bar from it (clock, fuel, shifts, the comparison
+with the official count by period); `meta.json` `bar_standstills` and `fuel_report.json` `bar_standstill` name the stretches. A match where nothing was
+caught up and no shift is affected stays byte for byte the same.
+
+Against the official fuel by shift (The Blue Alliance) 40 matches at four events were off by 4,216 in all as shown and by 2,224 mended. On 21
+simulated matches with the bar frozen twice, the error per robot (5.8 with a steady bar) went from 12.4 to 6.5 at 14 s and from 24.5 to 6.8 at 30 s,
+the true value inside the range from 80% to 97% and from 58% to 95%. It happened in 19 of 56 matches at McMaster, 11 of 66 at Niagara, 6 of 77 at
+Waterloo and 4 of 37 at Durham, and at none of nine other events, Half Moon Bay, Pinnacles and the Galileo division of Houston among them. `python -m frc_vision_scout.standstill <match> ...`
+names the matches.
+
 ### Stitching solve (`FRC_MILP_FAST`)
 
 Step 3 first solves the integer program's LP relaxation, with robots of one alliance that have no read and the same
@@ -1030,7 +1049,7 @@ counter's files are missing or older than the tracks.
   was within 5.5 m (18 ft) of the hub then: it raises that robot's high, of fuel and of attempts, and lowers the low of the robot the
   split gave it to. The estimate stays. `confidence_reason` and `fuel_report.json` `range.alliance_views.uncounted` say so. A bar that
   stood still and then jumps is spread over the standstill first. On nine simulated alliances with a shooter hidden that long the range
-  held the true value for 93% of the robots at a width of 74, before 41% at 24. Of 795 real alliances at six events 10 have it. With less
+  held the true value for 93% of the robots at a width of 74, before 41% at 24. At the nine events with this layout 9 of 1,236 real alliances have it. With less
   than 15% (118 alliances) a rating from official counts was inside the range as often as with none, so those keep theirs.
 - **How the range was set** (experiment 103): the narrowest that holds the true value for 92% of robots over the match and 91% in one
   period, over all and in every size group, on 21 simulated matches with one match left out at a time, 10% of the weight on

@@ -242,3 +242,26 @@ def apply(ovd: dict, osum: dict, doc: dict) -> tuple[dict, dict]:
                 for f in range(a, min(b + 1, len(out[c]))):
                     out[c][f] = v
     return out, {**osum, "shift_changes": doc.get("shift_changes") or osum.get("shift_changes")}
+
+
+def main() -> int:
+    """python -m frc_vision_scout.standstill <match> ...: matches whose score bar is mended. Reads the match's own files (FRC_OUT_DIR)."""
+    import sys
+
+    from . import config as cfg
+    from . import fuel as F
+
+    for m in sys.argv[1:]:
+        if not (cfg.out_dir(m) / "overlay_summary.json").exists():
+            print(f"{m}: no score bar")
+            continue
+        cfg.use_match(m)
+        bar = F.load_inputs(m).extra.get("bar")
+        if bar:
+            held = ", ".join(f"{(s['to'] - s['from']) / cfg.FPS:.0f} s" for s in bar["stretches"])
+            print(f"{m} held {held}; moved red {bar['moved']['red']} blue {bar['moved']['blue']}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
