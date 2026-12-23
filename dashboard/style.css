@@ -1042,11 +1042,12 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .or-box .red > * { background: rgba(225, 40, 40, 0.1); } .or-box .blue > * { background: rgba(25, 105, 225, 0.12); } .or-box .red th { border-color: #e12828; } .or-box .blue th { border-color: #1969e1; } .or-box th span { color: var(--text); } .or-box thead th span { color: inherit; }
 .or-box .t { padding-right: 12px; } .or-box tbody .t { font-size: 20px; line-height: 1; } .or-box .w .t, .or-box .w th { font-weight: 750; } .or-box .s { display: none; } .official .note { margin: 6px 0 0; }
 @media (max-width: 760px) { /* equal columns, centred, so the numbers line up under their names; the first column is only the alliance's edge */
-  .or-box { padding: 2px 4px 4px; } .or-box table { table-layout: fixed; } .or-box .n11 { min-width: 366px; } .or-box th, .or-box td { padding: 0; text-align: center; vertical-align: middle; } .or-box thead th { font-size: 11px; }
+  .or-box { padding: 2px 4px 4px; } .or-box table { table-layout: fixed; } .or-box th, .or-box td { padding: 0; text-align: center; vertical-align: middle; } .or-box thead th { font-size: 11px; }
   .or-box thead td { width: 3px; } .or-box thead .t { width: 45px; } .or-box .l { display: none; } .or-box .s { display: inline; } .or-box tbody th { padding: 0; } .or-box tbody th span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .or-box tbody td { font-size: 14px; } .or-box tbody .t { font-size: 17px; }
+  .or-box .n11 thead th { font-size: 10px; } .or-box .n11 tbody td { font-size: 12.5px; } .or-box .n11 tbody .t { font-size: 15px; } .or-box .n11 thead .t { width: 34px; } /* tower, fouls and an adjustment together */
 }
-@media (max-width: 359px) { .or-box thead th { font-size: 9.5px; } .or-box tbody td { font-size: 12.5px; } .or-box tbody .t { font-size: 15px; } .or-box thead .t { width: 36px; } }
+@media (max-width: 359px) { .or-box .n11 { min-width: 334px; } .or-box thead th { font-size: 9.5px; } .or-box tbody td { font-size: 12.5px; } .or-box tbody .t { font-size: 15px; } .or-box thead .t { width: 36px; } }
 .mh-tba { font-size: 13px; color: var(--text-2); } .acard .eb-bar { margin: 6px 6px 4px; }
 @media (pointer: coarse) { .mh-tba a, .or-h a { padding: 12px 8px; margin: -12px -8px; } }
 @media (max-width: 760px) { .mh-title .mh-tba { margin-right: auto; } }
