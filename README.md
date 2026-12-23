@@ -178,6 +178,8 @@ Honest limits:
 - **Per-robot fuel** is an estimate with a range; alliance totals come from the score bar. It agrees with Statbotics fuel
   ratings at 0.94 over 334 team-events, but squeezes teams together (weak teams credited a few balls too many, strong teams
   a few too few). No real match has a true count per robot to check it against; the range was set on one simulated match.
+  An optional setting, off by default, splits fuel by the shots counted in the alliance views: on simulated matches kept aside it
+  is off by 5.9 balls per robot instead of 15.0. It needs the alliance views of the Ontario broadcasts.
 - **Heading** is not measured on the site: the 3D replay turns robots the way they drive and shoot. An
   optional step, off by default, reads the angle of the chassis from single pictures (two cameras agree within 15 degrees 94%
   of the time on 12 real matches kept out of its training). Which side is the front is not settled for any team yet

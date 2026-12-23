@@ -1,4 +1,4 @@
-"""together.py: the all-together test. The same matches with today's main and with every new part switched on, both on a rented machine, beside the site.
+"""together.py: the all-together test. The same matches with an older main (without the new parts) and with every new part, both on a rented machine, beside the site.
 
   together.py lanes matches.json --to lanes.json [--new-env '{"FRC_X": 1}'] [--library DIR]    two arms, "main" (kit/code) and "new" (kit/code_new)
   together.py report matches.json --site DIR --results DIR --out DIR                           tables and the list of stretches to look at
@@ -32,7 +32,7 @@ def lanes(a) -> None:
             if a.library and (a.library / e).is_dir():
                 entry["library_from"] = "{base}/part2/library"
             min(box, key=lambda b: sum(len(x["matches"]) for x in b)).append(entry)
-        out += [{"name": f"{arm}{i}", "code": code, "detector": "robot_pose_v4_20261222.pt", "env": json.loads(a.new_env) if arm == "new" else {}, "events": b}
+        out += [{"name": f"{arm}{i}", "code": code, "detector": "robot_pose_v4_20261222.pt", "env": json.loads(a.new_env if arm == "new" else a.main_env), "events": b}
                 for i, b in enumerate(box, 1)]
     a.to.write_text(json.dumps({"lanes": out}, indent=1))
     print({x["name"]: sum(len(e["matches"]) for e in x["events"]) for x in out})
@@ -152,6 +152,7 @@ def main() -> None:
     p.add_argument("matches", type=Path)
     p.add_argument("--to", type=Path, required=True)
     p.add_argument("--new-env", default="{}")
+    p.add_argument("--main-env", default='{"FRC_HEADINGS": 0}', help="the older version: no robot angle, because the kit holds the newest version's weights only")
     p.add_argument("--library", type=Path)
     p = sub.add_parser("report")
     p.add_argument("matches", type=Path)

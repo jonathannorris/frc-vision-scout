@@ -74,7 +74,8 @@ uv run python -m frc_vision_scout.batch run <event> --dry-run                # w
 | `FRC_IDENTITY_CERTAINTY_RULES`, `FRC_IDENTITY_DOUBT` | Grading rules `2` and doubted reads, both on by default since 21 Dec 2026; `1` and `0` are the earlier behaviour |
 | `FRC_VIEWS_TRACKER=1` | Place robots from the two alliance views as well (off by default; the queue's events and the provincials on the site have it). Run `python -m frc_vision_scout.views` for the whole event first, with `FRC_DETECT_DEVICE` set, or it runs on the CPU |
 | `FRC_VIEWS_TAGS` | Unset: `auto`, alliance cameras are placed from few readable tags too (22 Dec 2026). `normal` is the old fit |
-| `FRC_VIEW_LAUNCHES=1` | Count launches per robot in the alliance views (off by default, not good enough to show; nothing reads its files) |
+| `FRC_VIEW_LAUNCHES=1` | Count launches per robot in the alliance views (off by default; with this switch alone nothing reads its files) |
+| `FRC_FUEL_FROM_VIEWS=1` | Run that counter before the fuel stage, split fuel by its launches and export launches per robot with a range (`tables.robot_launches`). Off by default; needs the alliance views, else the old split |
 | `FRC_STALL_CUT` | Broadcast freezes and replays are cut out of match time, on by default since 21 Dec 2026; `0` turns it off |
 | `FRC_DETECT_LAYOUT_WEIGHTS` | Unset: weights per broadcast layout, with a printed note if the file is missing. `require` makes that an error |
 | `FRC_IDENTITY_ADAPTER=<checkpoint>` | Fine-tuned reader adapter (the site's reader; a model file outside the repo) |
