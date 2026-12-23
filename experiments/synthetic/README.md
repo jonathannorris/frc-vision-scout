@@ -1898,6 +1898,10 @@ the real video. Its model is open and about 22 in high, the height that fits und
 a trench in their simulated matches either, so they may be too low too; none has been compared with the real video yet: 188, 865, 1334, 2609, 3683, 4678,
 4940, 4951, 5409, 7757, 9580, 9589, 10015, 11227. Check each against its real video, then show stills before rendering anything again.
 
+**To add later: balls lost on the bump.** On real video balls hop or spill out of a robot that drives over a bump, and the pass counter takes them for
+passes. Simulated robots keep their whole load there, so these matches say nothing about that error. (The only spilled balls are the 8 that roll off
+8349's roof rack at the start of provincials Final 1, kind `spill` in the truth.)
+
 Work folder with the scripts of this night (private): `data/work/synth_20261212/realism4_20261222/`.
 
 ### The recorded data drawn on a real match video (14 December)
