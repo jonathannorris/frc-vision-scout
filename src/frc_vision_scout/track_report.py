@@ -75,6 +75,11 @@ def _feat_mean(feats, ids):
     return m / m.sum()
 
 
+def _with_looks(slot_mean: dict, slots: list[str]) -> list[str]:
+    """The slots that have a mean appearance to compare with. A robot hardly ever in sight has none (2026onosh_qm25)."""
+    return [o for o in slots if slot_mean.get(o) is not None]
+
+
 def _hell(a, b):
     return float(np.sqrt(max(0.0, 1 - np.sum(np.sqrt(a * b)))))
 
@@ -249,7 +254,7 @@ def _physical_and_rest(rep, match_id, tr, ev, feats, slot_dets):
         for s in live:
             sd = slot_dets[s]
             al = s[0]
-            others = [o for o in live if o[0] == al and o != s]
+            others = _with_looks(slot_mean, [o for o in live if o[0] == al and o != s])
             res = []
             for w0 in range(int(frames[0]), int(frames[-1]) + 1, W):
                 ids = [i for f, i in sd.items() if w0 <= f < w0 + W]
