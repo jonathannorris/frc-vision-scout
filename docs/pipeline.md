@@ -826,7 +826,43 @@ picture (experiment 102), with the same switches, files and columns. It needs `c
   56 launches in `2026cur_qm101` for 586 fuel, with it 634.
 - `view_launches_report.json` and `tables.robot_launches` have the `source` `field_camera_v3`; the high of the range is wider.
 
-RESULTS_HERE
+How good it is (experiment 102). Simulated Houston matches with exact truth, today's launch finder against this count on the
+same tracks; both were used while building, so they show what the method can do, not how it does on new play:
+
+| | Daly (high camera) | Daly, new pictures of the same match | Einstein (low camera, 13 shots a second) |
+|---|---|---|---|
+| Found and given to the right robot | 60% -> 91% | 60% -> 90% | 32% -> 78% |
+| Total | -30% -> 0% | -30% -> +1% | -64% -> -17% |
+| Robots within 20% | 2 -> 6 of 6 | 2 -> 6 of 6 | 2 -> 4 of 6 |
+| Launches counted that were none | 46 -> 35 | 46 -> 53 | 29 -> 16 |
+| Fuel per robot, mean error | 9.0 -> 3.8 balls | | 26.0 -> 8.8 |
+
+On 51 real matches held back (102 alliances) there is only the score bar. A counter that sees every launch cannot be below the
+balls scored:
+
+| Launches (robots and human throws) below the fuel on the bar | Before | Now |
+|---|---|---|
+| Curie (interlaced) | 13 of 14 alliances | 2 |
+| Houston, other divisions | 26 of 38 | 5 |
+| Half Moon Bay | 21 of 22 | 4 |
+| Central Valley | 1 of 14 | 0 |
+| Pinnacles | 6 of 14 | 0 |
+
+That is 11% against 66% before; the limit set beforehand was 10%, **so the test is narrowly failed**. In Ontario the count from the
+alliance views falls below the bar in 7 of 60 alliances (12%). Five alliances are more than 10% below.
+
+Known limits:
+
+- **A shooter right behind its hub**, seen from the field camera, is undercounted, sometimes by most of a burst: the hub or its own
+  first small balls hide the rise and the score bar the top. This is behind the worst cases found (`2026joh_qm33` red: 381
+  launches for 582 fuel).
+- Very fast shooters under the low camera come out up to a fifth short. The high of the range allows for it: 40% above the
+  flights, 20% in Ontario. With it the range held the truth for 12 of 12 simulated robots (it was chosen on them).
+- At Central Valley the robots' launches are 1.5 times the fuel, elsewhere 1.0 to 1.2. In the pictures looked at every counted
+  flight has a ball, so shooters there probably missed more.
+- `cmp2026_full`, the same broadcast without side views, is not counted.
+
+It takes 2 to 3 minutes a match on two busy cores of the batch PC, about 0.6 GB of memory for each process.
 
 ### Fuel from the alliance views (`FRC_FUEL_FROM_VIEWS`, off by default)
 
@@ -837,6 +873,7 @@ in place, `frc-vision-scout fuel <match> --force` with the switch set is enough.
 - For every alliance whose own alliance camera was placed, its robots' launches come from `view_launches.csv` instead of
   `launches.csv`; a flight marked `maybe_two` counts as two balls. Human throws still come from the field camera, which is the
   better of the two there (2.3 against 4.1 balls off per alliance in simulation).
+- In Houston and California the counts come from the field camera (above).
 - An alliance without a usable view, another screen layout, or a match where the counter failed is split as before.
 - The rest of the model is the same: the delay from launch to count is fitted per match and partners share a counted ball by their
   launches in that window. Partners are given the same hit rate. A rate per robot fitted on the score bar was tried: no better in
@@ -847,10 +884,10 @@ in place, `frc-vision-scout fuel <match> --force` with the switch set is enough.
 
 | Output | Content |
 |---|---|
-| `robot_fuel.csv` | one more column, `launch_source`: `alliance_view` or `field_camera`. `hub_launches_detected` and the wasted and after-buzzer launches are the new counts |
+| `robot_fuel.csv` | one more column, `launch_source`: `alliance_view`, `field_camera_v3` or `field_camera`. `hub_launches_detected` and the wasted and after-buzzer launches are the new counts |
 | `fuel_report.json` | `launch_source`, `robot_launches` and `launch_frames` (the periods, for the export) |
 | `meta.json` `launch_source` | `{"method": "alliance_views_v1", "alliances": {"red": "alliance_view", "blue": "field_camera"}}` |
-| `meta.json` `tables.robot_launches` | one row per robot and period (`auto`, `shift1`.., `teleop`, `total`): `slot`, `team`, `alliance`, `period`, `source` (`alliance_view` or `none`), `shots`, `shots_low`, `shots_high`, `shots_unsure`, and `passes`, `passes_low`, `passes_high` |
+| `meta.json` `tables.robot_launches` | one row per robot and period (`auto`, `shift1`.., `teleop`, `total`): `slot`, `team`, `alliance`, `period`, `source` (`alliance_view`, in Houston and California `field_camera_v3`, or `none`), `shots`, `shots_low`, `shots_high`, `shots_unsure`, and `passes`, `passes_low`, `passes_high` |
 
 `shots` are launches at the own hub up to the buzzer, misses included. With `source` `none` the numbers are null: not counted,
 not zero. `shots_unsure` are the shots among them that were fired while the robot's name was unknown (`id_state` `U`,
@@ -891,8 +928,8 @@ and leave the top of the picture. They rise at 8 m/s (26 ft/s); the counter expe
 matches rise at 7.3. Over 7.5 m/s are 33 of 2,829 stored robot-matches (1.2%), mostly 9263, 9562 and 9569.
 
 **Where it cannot count** (matches on the site, 22 Dec 2026): 1,310 of 2,037 have no alliance camera the counter can use, so
-their fuel is split as before and their `source` is `none`: all of Houston (1,078) and California (136), whose side views it does not know
-yet; all of Cabarrus (71), whose broadcast has none; 18 of 37 at Durham (large score bar) and 7 of 70 at Humber (one full camera
+their fuel is split as before and their `source` is `none`: all of Houston (1,078) and California (136), until they are run again with
+the count in the field camera (above); all of Cabarrus (71), whose broadcast has none; 18 of 37 at Durham (large score bar) and 7 of 70 at Humber (one full camera
 picture). In about ten more Ontario matches one of the two alliances has no placed camera, six of them Niagara playoffs.
 
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
