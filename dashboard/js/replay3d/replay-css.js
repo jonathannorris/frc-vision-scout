@@ -26,6 +26,10 @@ export const CSS = `
 .r3d .view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 /* embedded and not full screen (touch: "auto"), or touch: "scroll-y": the browser scrolls the page on vertical swipes */
 .r3d.tscroll .view { touch-action: pan-y; }
+/* the picture alone (ui "none") */
+.r3d.r3d.bare { pointer-events: none; }
+.r3d.r3d.bare > :not(.view) { display: none !important; }
+.r3d.r3d.bare .view { touch-action: auto; }
 .r3d button, .r3d select {
   font: inherit; font-size: 14px; line-height: 1.2; letter-spacing: normal; text-transform: none; margin: 0; color: var(--text);
   background: rgba(255, 255, 255, 0.08); border: 1px solid var(--line); box-shadow: none;
