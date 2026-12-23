@@ -1014,6 +1014,9 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .ec-rate .pos em { margin-left: 5px; font-style: normal; font-size: 11px; } .ec-rate .up { color: #63c98b; } .ec-rate .dn { color: #e58a5a; }
 :is(#view-event, #view-team) details.more { margin-top: 28px; } :is(#view-event, #view-team) details.more > summary h2 { margin: 0; }
 
+/* the match list is cut in two for two columns; where they stand under each other it reads as one list */
+@media (max-width: 999px) { .ec-two .mtable + .mtable .mhead { display: none; } .ec-two .mtable:not(:last-child) { margin-bottom: 2px; } }
+@media (min-width: 1000px) and (max-width: 1239px) { .ec-two .mc .dnp-sup { display: none; } } /* no room beside a struck-out number */
 @media (min-width: 1000px) {
   #view-event h1, #teamHead h1 { font-size: 38px; }
   .ec-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
