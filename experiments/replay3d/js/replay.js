@@ -26,7 +26,7 @@
 // none while the replay is out of view. Anything new that changes the scene by itself must call redraw().
 import * as THREE from "./three.js";
 import { ballAt } from "./physics.js";
-import { SLOTS, BALL_R, TOTAL_FUEL, makeGeo, decode, simulateInParts, joinParts, poseAt, nameAt, modelOf } from "./sim.js";
+import { SLOTS, BALL_R, makeGeo, decode, simulateInParts, joinParts, poseAt, nameAt, modelOf } from "./sim.js";
 import { buildField, COLORS } from "./field.js";
 import { HALL, makeEnvironment, contactMaterial, netTexture } from "./look.js";
 import { buildRobot, hopperSlots } from "./robots.js";
@@ -121,48 +121,45 @@ const TEMPLATE = `
     <button type="button" class="labels" title="Team labels above robots">#</button>
   </div>
 </footer>
-<div class="about" hidden>
-  <div class="panel" role="dialog" aria-label="About this view">
+<dialog class="about" hidden>
+  <div class="panel" role="dialog" aria-label="About this view" tabindex="-1">
     <div class="phead"><h2>About this view</h2><button type="button" class="aboutClose" aria-label="Close">✕</button></div>
     <div class="pbody">
-    <p class="aboutSum"><b>Measured:</b> <span class="aboutNoHead">positions and launches</span><span class="aboutHead" hidden>positions, launches, and headings where seen well</span>. <b>Inferred:</b> <span class="aboutNoHead">heading, </span>robot type. <b>Simulated:</b> the balls.</p>
-    <p>A prototype 3D replay of one match, rebuilt from what the match tracker measures in the broadcast video. The robots are drawn to resemble each team's kind of robot, from the project's own descriptions; they are not exact models. Robots without a description of their own are one of a few generic types.</p>
+    <p class="aboutSum"><b>Measured:</b> where robots drive and when they shoot<span class="aboutHead" hidden>, and which way they face where seen well</span>. <b>Inferred:</b> <span class="aboutNoHead">which way they face and </span>what kind of robot they are. <b>Simulated:</b> the balls.</p>
     <h3>Measured from the video</h3>
     <ul>
-      <li>Each robot's position, frame by frame. A faded robot is at an estimated position. A robot not seen for over a second is a faint ghost in a dashed outline, waiting where it was last seen.</li>
-      <li>Each detected launch: who launched, when, and where it came down. The software does not see every launch.</li>
-      <li>The score bar: clock, shifts, scores and fuel counts. Each counted fuel flashes its hub.</li>
-      <li>Bumper contacts (white rings) and each robot's fuel estimate.</li>
+      <li><b>Robots.</b> Faded: position estimated. Ghost in a dashed outline: not seen for over a second, waiting where it was last seen.</li>
+      <li><b>Shots and passes.</b> Who, when, and where they came down. The software does not see every one.</li>
+      <li><b>Score bar.</b> Clock, scores and fuel counts.</li>
+      <li><b>White rings.</b> Two robots bumping into each other.</li>
     </ul>
-    <h3>Inferred from the measurements</h3>
+    <h3>Inferred</h3>
     <ul>
-      <li class="aboutNoHead"><b>Heading.</b> Robots face the way they drive, and turn the side they fire from to the target while launching. Turrets turn by themselves: to their hub, or to the target of a launch.</li>
-      <li class="aboutHead" hidden><b>Heading.</b> Which way a robot points is measured where it is seen well enough. Often only the angle is sure, and which side is its front may be wrong. Elsewhere robots face the way they drive, or their target. Turrets are always a guess.</li>
-      <li><b>Shooters.</b> Which balls leave together, and from where on the robot, follows each team's kind of shooter; it is not measured.</li>
-      <li><b>Shot or pass.</b> A launch from outside the robot's own alliance zone is drawn as a pass, because hub shots are only allowed from inside it (rule G407).</li>
-      <li><b>Miss.</b> A hub shot with no matching score-bar count comes off the rim.</li>
-      <li><b>Unseen shots.</b> Counted fuel with no detected launch is drawn from a robot of that alliance in its own zone.</li>
-      <li><b>Tall or low.</b> A team is low (fits under the trench) when its track passes under a trench in at least 2 matches and 10% of its matches.</li>
-      <li class="aboutNames" hidden><b>Names.</b> Filled label: name confirmed by evidence. Outlined: probable. A grey slot label such as B3, also on the bumper: unknown at that moment (the model stays the scheduled team's). Graded by the software, not checked by a person.</li>
+      <li class="aboutNoHead"><b>Facing.</b> Robots face the way they drive, or their target while shooting.</li>
+      <li class="aboutHead" hidden><b>Facing.</b> Even where it is measured, front and back may be mixed up. Elsewhere robots face the way they drive, or their target.</li>
+      <li><b>Robot models.</b> Each team's kind of robot, not an exact model.</li>
+      <li><b>Passes.</b> Anything shot from outside the robot's own alliance zone (rule G407).</li>
+      <li><b>Misses.</b> A hub shot the score bar did not count comes off the rim.</li>
+      <li><b>Added shots.</b> Fuel that was counted with no shot seen comes from a robot of that alliance.</li>
+      <li class="aboutNames" hidden><b>Names.</b> Filled label: confirmed by evidence. Outlined: probable. Grey, such as B3: unknown right now. Judged by the software, not checked by a person.</li>
     </ul>
-    <h3>Simulated (the balls are not tracked)</h3>
+    <h3>Simulated</h3>
     <ul>
-      <li><b>All 504 balls.</b> They start in the official layout and are always on the carpet, in a robot, in the air, in a hub or in an outpost.</li>
-      <li><b>Pick-ups.</b> A collecting robot takes in the balls its intake drives over. Hopper size and intake speed are assumed.</li>
-      <li><b>Physics.</b> Bumpers shove balls; launched balls bounce, roll and settle against the field pieces. A scoring ball drops down the hub's funnel and ramp and leaves through one of its four exits. Arc heights and where a shot enters the hub are made up.</li>
-      <li><b>Gaps.</b> A robot launching with an empty hopper pulls in a nearby floor ball. With none nearby, the launch is drawn faint and vanishes.</li>
+      <li><b>All 504 balls.</b> Pick-ups, bounces, arcs and how many balls a robot holds are worked out to fit the shots, not measured.</li>
+      <li><b>Faint balls.</b> The robot shot, but had no simulated ball left.</li>
     </ul>
-    <p class="aboutCount"></p>
+    <h3>This match</h3>
     <p class="aboutStats"></p>
     <p class="aboutTeams"></p>
-    <p class="aboutMatch"></p>
-    <p class="fine">Climbing is not shown. The field follows the official 2026 drawings; some shapes are approximate. Teams are put in driver stations in score-bar order (assumed).</p>
+    <p class="fine">Climbing is not shown. Driver station places are assumed, and some field shapes are approximate.</p>
     <h3>Controls</h3>
-    <p>Drag to orbit, pinch or scroll to zoom (ctrl + scroll when embedded in a page), two fingers or right-drag to pan. Tap a team to select it. Keys (after clicking the view): space, ← →, 1–6, Esc.</p>
-    <p class="touchHelp">On a touch screen in a page, swiping up or down scrolls the page: drag sideways to turn, pinch to zoom, and move two fingers up or down together to tilt. In full screen one finger orbits.</p>
+    <p>Tap a team number to follow that robot, and again to stop.</p>
+    <p class="touchHelp">Drag sideways to turn, pinch to zoom, two fingers to move or tilt. In full screen, drag any way to turn.</p>
+    <p class="mouseHelp">Drag to turn, scroll or ctrl + scroll to zoom, right-drag to move.</p>
+    <p class="keyHelp">Keys, after clicking the view: space, ← →, 1–6, Esc.</p>
     </div>
   </div>
-</div>
+</dialog>
 <button type="button" class="fsClose" hidden>✕ Close full screen</button>
 <div class="loading">Loading match…</div>
 `;
@@ -190,6 +187,8 @@ const TEMPLATE = `
  *   look          [tx, ty, tz, radius, az, pol]: a free camera (field metres, radians) with the usual lens; overrides
  *                 camera
  *   select        "R1".."B3": robot selected at start (ignored for a slot with no robot shown)
+ *   followSelected  true (default): selecting a robot after the start (chips, keys, handle.select) also switches to the
+ *                 Follow camera, and deselecting it goes back to the preset there was before. false: the camera stays
  *   ui            { scoreBar, timeline, chips, camera, labels }: each true (default) | false | "fullscreen" (hidden
  *                 while embedded, shown in full screen, real or fallback). Hides our score bar / our play-scrub-speed
  *                 row / our team chips / our camera menu / our labels (#) button, e.g. when the host drives time and
@@ -221,8 +220,8 @@ const TEMPLATE = `
  *                 called for handle.select()
  *   onCamera(id)        the camera changed from inside the replay: the menu, the card's Follow, a drag / pinch / wheel
  *                 that leaves a preset ("free"), the automatic re-pick of the default on a change of shape, and the
- *                 switch back to "broadcast" when the followed robot is deselected (also by handle.select(null)). Once
- *                 per change. Not called for handle.setCamera()
+ *                 switch to "follow" when a robot is selected (opts.followSelected) and back when it is deselected, to
+ *                 the preset before or "broadcast" (both also by handle.select()). Once per change. Not called for handle.setCamera()
  *   onLabels(on)        the labels (#) button was toggled inside the replay (true | false); not called for setLabels()
  *   onRequestPlay(), onRequestPause(), onRequestSeek(sec), onRequestRate(x)   "host" clock only, see clock
  *   fullscreenFallback  true forces the fill-the-window full screen even where element full screen exists (testing)
@@ -871,6 +870,7 @@ export async function mount(rootEl, opts = {}) {
   // camAuto: no camera chosen yet by the visitor or the host, so a change of shape (e.g. entering full screen on a
   // phone) picks the default for the new shape: overview when portrait, else broadcast
   let camAuto = true, ready = false;
+  let camBefore = null;            // the preset to go back to when a robot followed because it was selected is deselected
   const shapeCam = () => (host.clientWidth / Math.max(1, host.clientHeight) < 0.9 ? "overview" : "broadcast");
   // src: "user" (the visitor, inside the replay), "host" (a handle call or an option: no onCamera), "side" (a side
   // effect of something else, e.g. the followed robot deselected), "auto" (the default re-picked for a new shape).
@@ -880,8 +880,10 @@ export async function mount(rootEl, opts = {}) {
     if (name === "follow" && !present.length) name = "broadcast";
     const prev = camMode;
     camMode = name;
+    if (name !== "follow") camBefore = null;
     redraw();
     camSel.value = name;
+    $("cardFollow").hidden = name === "follow"; cardDirty = true;   // nothing to offer while it follows
     lensWide = isDs(name);   // every preset sets the lens it needs: the station lens, or back to the usual one
     if (name === "follow") {
       if (!selected) select(present[0], "side");
@@ -991,8 +993,13 @@ export async function mount(rootEl, opts = {}) {
     for (const b of chips.children) b.classList.toggle("on", b.dataset.slot === selected);
     for (const k of SLOTS) robots[k].ring.visible = k === selected;
     card.hidden = !selected;
-    if (!selected && camMode === "follow") setCam("broadcast", 0.9, "side");
+    if (!selected && camMode === "follow") setCam(camBefore || "broadcast", 0.9, "side");
     else if (selected && camMode === "follow") setCam("follow", 0.6, "side");
+    else if (selected && selected !== before && ready && opts.followSelected !== false) {
+      const back = camAuto ? shapeCam() : camMode === "free" ? null : camMode;
+      setCam("follow", 0.9, "side");
+      camBefore = back;
+    }
     hudKey = ""; cardDirty = true;
     redraw();
     if (src !== "host" && selected !== before) call("onSelect", selected);
@@ -1041,10 +1048,25 @@ export async function mount(rootEl, opts = {}) {
   }
   labelsBtn.addEventListener("click", () => setLabelsOn(!labelsOn, "user"), sig);
   labelsBtn.classList.add("on");
-  const openAbout = () => { about.hidden = false; hudKey = ""; app.classList.add("aboutSeen"); cardDirty = true; };
+  // on a phone the About panel fills the whole page, above everything of the host page: a modal dialog is in the
+  // browser's top layer, so no stacking or clipping of the page can cover it. Elsewhere it lies over the view
+  const PHONE = "(max-width: 640px), (max-height: 500px) and (pointer: coarse)";
+  function openAbout() {
+    about.hidden = false; hudKey = ""; app.classList.add("aboutSeen"); cardDirty = true;
+    if (!about.showModal || about.open || !window.matchMedia(PHONE).matches) return;
+    about.classList.add("page");
+    try { about.showModal(); about.querySelector(".panel").focus(); } catch (e) { about.classList.remove("page"); }
+  }
+  function closeAbout() {
+    about.hidden = true;
+    if (about.open) about.close();
+    about.classList.remove("page");
+  }
+  about.addEventListener("close", closeAbout, sig);      // closed by the browser, e.g. the back gesture
+  about.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeAbout(); } }, sig);
   $("aboutBtn").addEventListener("click", openAbout, sig);
-  $("aboutClose").addEventListener("click", () => { about.hidden = true; }, sig);
-  about.addEventListener("click", (e) => { if (e.target === about) about.hidden = true; }, sig);
+  $("aboutClose").addEventListener("click", closeAbout, sig);
+  about.addEventListener("click", (e) => { if (e.target === about) closeAbout(); }, sig);
   // a click on the view gives the replay the keyboard focus (keyboard: "focus")
   const kb = opts.keyboard || "focus";
   canvas.addEventListener("pointerdown", () => { if (kb === "focus" && document.activeElement !== host) host.focus({ preventScroll: true }); }, sig);
@@ -1056,45 +1078,37 @@ export async function mount(rootEl, opts = {}) {
     else if (e.key === "ArrowRight") { userSeek(t + fps * (e.shiftKey ? 1 : 5)); e.preventDefault(); }
     else if (e.key === "ArrowLeft") { userSeek(t - fps * (e.shiftKey ? 1 : 5)); e.preventDefault(); }
     else if (e.key >= "1" && e.key <= "6") { const s = SLOTS[+e.key - 1]; if (!dnp[s]) select(s, "user"); }   // did not play: nothing
-    else if (e.key === "Escape" || e.key === "0") { if (!about.hidden) about.hidden = true; else select(null, "user"); }
+    else if (e.key === "Escape" || e.key === "0") { if (!about.hidden) closeAbout(); else select(null, "user"); }
   }
   if (kb === "global") window.addEventListener("keydown", onKey, sig);
   else if (kb === "focus") host.addEventListener("keydown", onKey, sig);
 
   // about panel: match facts
   const off = m.official || {};
-  $("aboutMatch").textContent = `${D.label}, ${D.event || ""}. Official result: red ${off.red?.score ?? "–"}, blue ${off.blue?.score ?? "–"}; hub fuel red ${off.red?.fuel ?? "–"}, blue ${off.blue?.fuel ?? "–"}.`;
-  // the "entered by hand" count is over the robots that played (a did-not-play slot has no bumper to read)
+  // read by the software alone, unless some were entered with the match (robots[slot].id "bumper_read" or "override")
   const played = SLOTS.filter((s) => !dnp[s]);
-  const hand = played.map((s) => D.robots[s].id).filter((v) => v === "bumper_read" || v === "override").length;
+  const entered = played.some((s) => ["bumper_read", "override"].includes(D.robots[s].id));
   const teamsEl = $("aboutTeams");
-  teamsEl.textContent = hand === played.length && hand > 0 ? "Team numbers: read from the bumpers and entered by hand."
-    : hand === 0 ? "Team numbers: read from the bumpers by the software, not checked by hand."
-    : `Team numbers: read from the bumpers, ${hand} of ${played.length} entered by hand, the rest by the software (not checked by hand).`;
+  teamsEl.textContent = `Team numbers are read from the bumpers ${entered ? "and can be wrong" : "by the software, not checked by a person"}.`;
   if (dnpSlots.length) {
     const names = dnpSlots.map((s) => String(D.robots[s].team || s));
     const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
     teamsEl.textContent += ` ${names.length === 1 ? "Team" : "Teams"} ${list} did not play this match.`;
   }
   if (SLOTS.some((s) => D.robots[s].check)) teamsEl.textContent += " An alliance here is flagged for an identity check.";
-  $("aboutNames").hidden = !D.hasNames;   // what the label styles mean, only on a match with name states
   for (const e of app.querySelectorAll(".aboutHead")) e.hidden = !D.hasHeadings;   // measured headings, only on a match that has them
   for (const e of app.querySelectorAll(".aboutNoHead")) e.hidden = D.hasHeadings;
   function aboutStats() {
     const st = sim.S.stats;        // null until the whole match is simulated
-    $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") + `This match: ${shown} detected launches. ` +
-      (st ? `${st.converted} hub shots drawn as passes, ${st.misses} as misses. ` +
-        `${st.unseen} counted fuel with no detected launch. ${st.far} launches pulled in a floor ball, ${st.ghost + st.ghostHP} are drawn faint.`
+    $("aboutStats").textContent = (status.reason ? `Not a full replay: ${status.reason}. ` : "") + `${shown} shots and passes seen. ` +
+      (st ? `${st.misses} drawn as misses, ${st.unseen} added from the score bar, ${st.ghost + st.ghostHP} drawn faint.`
       : status.balls === "failed" ? "" : "The balls are still being simulated.");
   }
   aboutStats();
-  const typeText = (s) => {
-    const r = D.robots[s], [k, n] = r.type_ev || [0, 0];
-    return `${D.robots[s].team || s} ${r.type === "low" ? "low" : "tall"} (${k}/${n})`;
-  };
   const generic = played.filter((s) => models[s] !== "described");
-  if (generic.length) teamsEl.textContent += ` Generic models here: ${generic.map((s) => D.robots[s].team || s).join(", ")}.`;
-  if (played.length) teamsEl.textContent += " Robot type (trench passes / matches): " + played.map(typeText).join(", ") + ".";
+  if (generic.length) teamsEl.textContent += ` Drawn as a general type of robot: ${generic.map((s) => D.robots[s].team || s).join(", ")}.`;
+  $("aboutNames").hidden = !D.hasNames;   // what the label styles mean, only on a match with name states
+  app.querySelector(".keyHelp").hidden = opts.keyboard === "none";
 
   // ------------------------------------------------------------------ scrub bar
   const scrub = $("scrub"), sc = $("scrubc"), headpos = $("headpos");
@@ -1398,7 +1412,7 @@ export async function mount(rootEl, opts = {}) {
     : Number.isFinite(MW.last_frame) ? MW.last_frame : null;
   const BAR_BLIND_S = 1.5;                       // as the page: the bar not seen live for longer than this
   const blindEnd = endFrame !== null && MW.match_end === endFrame + 1 && !!MW.bar && MW.bar.blind_s > BAR_BLIND_S;
-  const E = Object.fromEntries(["phase", "time", "shift", "rs", "bs", "rf", "bf", "rh", "bh", "vt", "aboutCount", "cTeam", "cSlot",
+  const E = Object.fromEntries(["phase", "time", "shift", "rs", "bs", "rf", "bf", "rh", "bh", "vt", "cTeam", "cSlot",
     "cSpeed", "cFuelN", "cFuelR", "cTrack", "cType", "cGen", "cShoot"].map((k) => [k, $(k)]));
   // the robot card as one line in the top bar (score bar hidden): its place from the About / full-screen buttons, and
   // how far to compress it from the width left of them. Measured with the widest values this robot can show, so the
@@ -1479,7 +1493,7 @@ export async function mount(rootEl, opts = {}) {
       const fu = D.fuel[selected][fi];
       cardKey = `${selected}|${(p.sp * FT).toFixed(1)}|${fu ? fu.join(",") : ""}|${p.est}|${p.ns ? nsText(p.nsS) : "-"}|${shooting}|${nameAt(D, selected, p.i)}`;
     }
-    const key = [phase, timer, stt, rs, bs, rf, bf, ra, ba, cardKey, Math.floor(tt / 3), about.hidden].join("|");
+    const key = [phase, timer, stt, rs, bs, rf, bf, ra, ba, cardKey, Math.floor(tt / 3)].join("|");
     if (key === hudKey && !cardDirty) return;
     hudKey = key;
     E.phase.textContent = phase;
@@ -1491,11 +1505,6 @@ export async function mount(rootEl, opts = {}) {
     E.rh.classList.toggle("on", ra); E.bh.classList.toggle("on", ba);
     E.rh.textContent = ra ? "HUB ACTIVE" : "HUB OFF"; E.bh.textContent = ba ? "HUB ACTIVE" : "HUB OFF";
     E.vt.textContent = fmtClock(toSec(tt));
-    if (!about.hidden) {
-      const c = sim.S.count;
-      E.aboutCount.textContent = tt > sim.upTo ? (status.balls === "failed" ? "" : "Fuel now: still being simulated.") : `Fuel now: ${c.floor[fi]} on the field, ${c.robots[fi]} in robots, ${c.air[fi]} in the air, ` +
-        `${c.hub[fi]} in hubs, ${c.outposts[fi]} in outposts = ${c.total[fi]} of ${TOTAL_FUEL}.`;
-    }
     if (selected) {
       const r = D.robots[selected];
       const fu = D.fuel[selected][fi];

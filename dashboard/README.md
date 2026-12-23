@@ -205,6 +205,7 @@ and behave exactly as before). The choice is kept in this browser (`localStorage
   - Robot selection both ways: the page's selection (robot buttons, map, cards, keys 1-6) calls `handle.select(slot)`,
     which fires no callback; a team chosen in the replay (its chips in full screen, Follow, the card's close) arrives
     through `onSelect` and goes through the page's own select, so the detail panel, timeline and cards follow it.
+    Selecting a team also switches the 3D view to Follow robot; deselecting it goes back to the view before.
   - One team picker: the page's robot buttons under the field (`#robotPick`, `js/playback.js` `pickHtml`) are the only
     ones shown while the replay is embedded: red 1-3 then blue 1-3, each outlined in its alliance colour (the replay's
     chip look: radius 8, weight 800, tabular figures), the team number in bold, the selected one white (outline kept), a

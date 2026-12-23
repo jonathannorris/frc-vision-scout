@@ -11,7 +11,7 @@
      in full screen (a page-side camera menu and labels checkbox above the stage, kept in step by onCamera / onLabels), keyboard
      none, a fake video player that calls seek() every animation frame and answers the replay's requests.
      Query: size= (phone | s375 | s345 | s345w | s690w | s320 | p390 | l844 | s900 | wide | hd), match=, t= (start time, s), site=1, hostui=1,
-     fsfb=1, auto=0, touch=, cam= (a camera id), dir= (a folder of per-match site files, used for the matches found in it), run=cycles|two|selftest|sight|notseen|drawing (sight: the driver-station views only; notseen: the not-seen checks only;
+     fsfb=1, auto=0, touch=, cam= (a camera id), dir= (a folder of per-match site files, used for the matches found in it), run=cycles|two|selftest|sight|notseen|drawing|follow (sight: the driver-station views only; notseen: the not-seen checks only;
      drawing: only when the balls come and when a picture is drawn) -->
 <style>
   :root { font-size: 19px; color: #222; }
@@ -155,6 +155,7 @@ function options(extra = {}) {
   const o = {
     matchId: id, field: "/data/dashboard/field.json", teamTypes: "../data/team_types.json", autoplay: false, time: player.t,
     ...(q.get("cam") ? { camera: q.get("cam") } : {}),
+    followSelected: !q.get("run"),            // the tests choose their cameras themselves, but for followSuite()
     ui: { scoreBar: !hide, timeline: !hide }, fullscreenFallback: $("fsfb").checked,
     onTime: (s) => { C.onTime++; $("out").dataset.t = s.toFixed(2); render(); },
     onState: (st) => { C.onState++; $("out").dataset.state = JSON.stringify(st); render(); },
@@ -545,6 +546,7 @@ async function selftest() {
   await namesSuite();
   await notSeenSuite();
   await drawingSuite();
+  await followSuite();
   h = await remount();
   check("a match with no did-not-play slot: status.absent is an empty array", Array.isArray(h.status.absent) && h.status.absent.length === 0, JSON.stringify(h.status.absent));
   // per-frame seek cost
@@ -606,8 +608,8 @@ async function dnpSuite() {
   h.select(null);
   const camL = (h.cameras.find((c) => c.id === `ds_${S}`) || {}).label;
   check("did not play: the camera menu keeps its station, marked DNP", camL === `Blue 2 station · ${team} DNP`, `"${camL}"`);
-  const teamsTxt = R.querySelector(".aboutTeams").textContent, types = (teamsTxt.split("Robot type (trench passes / matches): ")[1] || "").replace(/\.$/, "").split(", ").filter(Boolean);
-  check("did not play: the About panel says so and leaves it out of the robot types", teamsTxt.includes(`Team ${team} did not play this match.`) && types.length === 5 && !types.some((x) => x.startsWith(`${team} `)),
+  const teamsTxt = R.querySelector(".aboutTeams").textContent, general = (teamsTxt.split("Drawn as a general type of robot: ")[1] || "").replace(/\.$/, "").split(", ");
+  check("did not play: the About panel says so and leaves it out of the robots shown", teamsTxt.includes(`Team ${team} did not play this match.`) && !general.includes(String(team)),
     teamsTxt);
 }
 // Name states (frames.json tracks[slot].id_state; the Ontario championship matches have them): the floating labels
@@ -795,6 +797,40 @@ async function notSeenSuite() {
 }
 // When the balls come and when a picture is drawn: mount() does not wait for the balls, they come by themselves (also
 // while paused, also without the worker); a new picture is drawn only when something in it has changed, none out of view.
+// Selecting a robot (the page's team buttons call handle.select) starts the Follow camera, deselecting goes back to the
+// view there was before.
+async function followSuite() {
+  const keepSite = $("siteMode").checked, stage = $("stage");
+  $("siteMode").checked = true;
+  const fresh = async (extra) => { doDestroy(); return (replay = await doMount(stage, { time: 40, followSelected: true, ...extra })); };
+  let h = await fresh({ select: "R1" });
+  check("follow: a robot selected at the start leaves the camera alone", h.getSelected() === "R1" && h.getCamera() !== "follow", h.getCamera());
+  h.setCamera("top"); C.onCamera = C.onSelect = 0;
+  h.select("B2"); await frames(2);
+  check("follow: selecting a robot starts the Follow camera, onCamera once, no onSelect; the page's camera menu shows it", h.getCamera() === "follow" && C.onCamera === 1 && lastCam === "follow" && C.onSelect === 0 && $("pcam").value === "follow");
+  const fb = shadowOf(h).querySelector(".cardFollow"), hid = fb.hidden;
+  h.select("R3"); await frames(2);
+  h.select(null); await frames(2);
+  check("follow: from robot to robot and then none: back to the view before the first", h.getCamera() === "top" && lastCam === "top", h.getCamera());
+  h.select("R3"); h.setCamera("ds_B1");
+  check("follow: the card offers Follow only while the camera does not follow", hid && !fb.hidden);
+  h.select(null); await frames(2);
+  check("follow: another view chosen meanwhile stays when the robot is deselected", h.getCamera() === "ds_B1", h.getCamera());
+  h.setCamera("follow"); h.select(null); await frames(2);
+  check("follow: chosen from the menu, deselecting goes to broadcast as before", h.getCamera() === "broadcast", h.getCamera());
+  // the replay's own team chips, in full screen
+  h.enterFullscreen(); await sleep(400);
+  const chip = shadowOf(h).querySelector('[data-slot="B1"]');
+  chip.click(); await frames(2);
+  const on = [h.getSelected(), h.getCamera()];
+  chip.click(); await frames(2);
+  check("follow: the same with the replay's own team chips, a second tap goes back", on[0] === "B1" && on[1] === "follow" && h.getSelected() === null && h.getCamera() === "broadcast", `${on}, then ${h.getCamera()}`);
+  h.exitFullscreen(); await sleep(300);
+  h = await fresh({ followSelected: false });
+  const cam = h.getCamera(); h.select("B2"); await frames(2);
+  check("follow: followSelected false leaves the camera alone", h.getSelected() === "B2" && h.getCamera() === cam, h.getCamera());
+  $("siteMode").checked = keepSite;
+}
 async function drawingSuite() {
   const keepSite = $("siteMode").checked, stage = $("stage");
   $("siteMode").checked = false;                                  // its own clock, all of its own controls
@@ -808,7 +844,7 @@ async function drawingSuite() {
   check("balls: mount() does not wait for them", s0[0] === "pending" && s0[1] === null && s0[2] === -Infinity, JSON.stringify(s0));
   const end = await h.ballsReady;
   check("balls: ballsReady resolves with \"done\", for the whole match", end === "done" && h.status.balls === "done" && h.status.simulateMs > 0 && h.debugDraw().ballsTo === Infinity, `status.balls ${h.status.balls}, simulateMs ${h.status.simulateMs}`);
-  check("balls: the About panel's figures are there then", /launches pulled in a floor ball/.test(shadowOf(h).querySelector(".aboutStats").textContent));
+  check("balls: the About panel's figures are there then", /added from the score bar/.test(shadowOf(h).querySelector(".aboutStats").textContent));
   // paused: nothing is drawn, until something changes
   await still(h);
   const idle = await drawnBy(h, () => {}, 800);
@@ -932,6 +968,7 @@ if (q.get("run") === "cycles") $("cycles").click();
 if (q.get("run") === "two") $("two").click();
 if (q.get("run") === "selftest") selftest();
 if (q.get("run") === "notseen") { fails = 0; $("siteMode").checked = true; $("touch").value = ""; $("fsfb").checked = true; $("stage").scrollIntoView({ block: "center" }); log("---- not seen / alliance camera"); await notSeenSuite(); log(`---- done: ${fails} failed`); }
+if (q.get("run") === "follow") { fails = 0; $("fsfb").checked = true; $("stage").scrollIntoView({ block: "center" }); log("---- follow a selected robot"); await followSuite(); log(`---- done: ${fails} failed`); }
 if (q.get("run") === "drawing") { fails = 0; $("stage").scrollIntoView({ block: "center" }); log("---- balls and pictures"); await drawingSuite(); log(`---- done: ${fails} failed`); }
 if (q.get("run") === "sight") { fails = 0; log("---- driver-station views"); await stationSuite(replay); log(`---- done: ${fails} failed`); }
 </script>
