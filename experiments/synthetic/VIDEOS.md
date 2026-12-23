@@ -689,7 +689,7 @@ once a second (counts down evenly).
 
 - The first set of overlay videos with scoring and passing marks (`shots_<match>_*.mp4` for 610's 14 provincials
   matches, on the NAS under `synthetic_20261212/overlay_610_cmp2/` and `overlay_qm75/`): drawn before the own-zone
-  pass rule, so 288 pieces of their fuel carry the old "pass" label. The redrawn set above replaces them.
+  pass rule, so 288 pieces of their fuel carry the old "pass" label. The redrawn set above replaces them. The files in `overlay_610_cmp2/` were deleted on 23 December.
 - Two earlier drafts of the tracks-only overlay of qualification 75 (`overlay_2026oncmp2_qm75_*.mp4` and
   `tracks_2026oncmp2_qm75_*.mp4` in `overlay_qm75/` on the NAS), replaced by the tracks-only video above.
 - Test snippets of 3 and 12 frames (`bview1/render_t4`, `bview2/render_s1`): under half a second each.
