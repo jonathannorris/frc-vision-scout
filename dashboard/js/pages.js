@@ -1,6 +1,6 @@
 // The list pages and the headers that tie the site together (laid out like The Blue Alliance: events -> an event's
 // matches -> a match; teams -> a team's matches across the season):
-//   EventView     /event/<event>[/matches|scouting|rankings] (pictures: eventcharts.js)
+//   EventView     /event/<event>[/scouting|matches|rankings] (pictures: eventcharts.js)
 //   matchHeader   the breadcrumb, previous / next and score box above a match's Playback / Robots / Auto tabs
 //   (the team page is teampage.js)
 //   Search        the search box in the top bar (team number or nickname, event name)
@@ -102,9 +102,10 @@ export function matchTable(rows, opts) {
 }
 
 // ------------------------------------------------------------------ sub-tabs (real links, so Back and new tabs work)
+// the Scouting tab, this project's own numbers, carries the yellow of its source line (class "own")
 export function subTabs(items, on, label) {
   return `<nav class="subtabs" aria-label="${esc(label)}">${items.map(([id, text, href, off]) => off ? `<span class="st off" title="${esc(off)}">${esc(text)}</span>`
-    : `<a class="st${id === on ? " on" : ""}" href="${href}"${id === on ? ` aria-current="page"` : ""}>${text}</a>`).join("")}</nav>`;
+    : `<a class="st${id === "scouting" ? " own" : ""}${id === on ? " on" : ""}" href="${href}"${id === on ? ` aria-current="page"` : ""}>${text}</a>`).join("")}</nav>`;
 }
 
 function eventName(ek, short = false) {
@@ -114,7 +115,7 @@ function eventName(ek, short = false) {
 export function eventInfo(ek) { return (TBA.events[ek] && TBA.events[ek].event) || (TBA.index && TBA.index.events && TBA.index.events[ek]) || {}; }
 
 // ------------------------------------------------------------------ event page
-// Three tabs, one source of numbers each: Matches (official results), Scouting (this project's video tracking) and Rankings
+// Three tabs, one source of numbers each: Scouting (this project's video tracking; the first and default), Matches (official results) and Rankings
 // (official ranking, and ratings worked out from official scores). Until Dec 2026 there were Teams and Numbers tabs too.
 const OLD_TABS = { teams: "rankings", numbers: "scouting" };
 const SOURCE = { scouting: ["scout", "From our video tracking. Numbers for one robot are estimates."], rankings: ["rate", "From official results, not from our video."] };
@@ -130,7 +131,8 @@ export class EventView {
     const nT = rows.filter((r) => r.t).length, nOff = officialCount(ek);
     const where = [e.city, e.state_prov].filter(Boolean).join(", ");
     const base = `/event/${encodeURIComponent(ek)}`;
-    tab = OLD_TABS[tab] || (["matches", "scouting", "rankings"].includes(tab) ? tab : "matches");
+    const scouted = !!(nT && season && season.events[ek]); // an event with nothing tracked opens with its matches
+    tab = OLD_TABS[tab] || (["matches", "scouting", "rankings"].includes(tab) ? tab : scouted ? "scouting" : "matches");
     if (ek !== this.ek) { this.ek = ek; this.open = new Set(); }
     el.innerHTML = `
       <nav class="crumbs" aria-label="Breadcrumb"><a href="/events">Events</a><span aria-hidden="true">›</span><span>${esc(eventName(ek, true))}</span></nav>
@@ -138,7 +140,7 @@ export class EventView {
         <h1>${esc(eventName(ek))}</h1>
         <p class="dim">${esc([week ? `Week ${week}` : "", fmtDates(e), where].filter(Boolean).join(", "))}. <span class="nb">${int(nT)}${nOff ? ` of ${int(nOff)}` : ""} matches tracked.</span></p>
       </div>
-      ${subTabs([["matches", "Matches", base], ["scouting", "Scouting", `${base}/scouting`], ["rankings", "Rankings", `${base}/rankings`]], tab, "Event pages")}
+      ${subTabs([["scouting", "Scouting", scouted ? base : `${base}/scouting`], ["matches", "Matches", `${base}/matches`], ["rankings", "Rankings", `${base}/rankings`]], tab, "Event pages")}
       ${SOURCE[tab] ? `<p class="ec-src ${SOURCE[tab][0]}">${SOURCE[tab][1]}</p>` : ""}
       <div id="eventBody"></div>`;
     const body = $("eventBody");
