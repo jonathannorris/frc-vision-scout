@@ -73,7 +73,8 @@ wrangler deploy
 
 `wrangler deploy` runs `build.py` first, which copies the landing page (`index.html`, `landing.css`), the app
 (`app.html`, `style.css`), every script under `js/` (sub-folders included, such as `js/replay3d/`) and the landing
-page's files in `img/landing/` (`.json`, `.svg`, `.jpg`, `.mp4` only) into `public/`, and writes `public/_redirects`
+page's files in `img/landing/` (`.json`, `.svg`, `.jpg`, `.mp4` only) and the Teams page's icons
+(`img/teams/avatars.png` and `avatars.json`, only those two and only together) into `public/`, and writes `public/_redirects`
 (the app's addresses, below) and `public/_headers` (the Content-Security-Policy is taken from `dashboard/server.py`,
 so local and hosted match; to change the policy, change it there). Nothing else in `dashboard/` is published: no Python files (`server.py`, `landing_bake.py`,
 `landing_clip.py`), no README. The homepage's short broadcast clip, `img/landing/clip.mp4`, is the only video published.
