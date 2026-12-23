@@ -9,8 +9,10 @@ if [ -n "${REFUEL:-}" ]; then      # off: refuel.py as of 23 Dec 2026 exports wi
   $PY $X/refuel.py $R --code $C/src --events "$E" --dry-run || exit 1
   $PY $X/refuel.py $R --code $C/src --events "$E" --at-once 1 || { echo "STOPPED: refuel"; exit 1; }
 fi
-for k in $(seq "${2:-12}"); do
-  room; o=$($PY $X/first_matches.py $R --code $C/src --events "$E" --at-once 1 --first "$k" 2>&1); echo "$(date +%T) $o"
+for k in $(seq "${2:-12}") 0; do      # one by one; 0: then every other match that was named without photos (no_reference)
+  if [ "$k" = 0 ]; then w=; else w=--only-first; fi
+  grep -q only-first $X/first_matches.py || { [ "$k" != 0 ] || break; w=; }
+  room; o=$($PY $X/first_matches.py $R --code $C/src --events "$E" --at-once 1 --first "$k" $w 2>&1); echo "$(date +%T) $o"
   echo "$o" | tail -1 | grep -q ", 0 kept as they were" || { echo "STOPPED at number $k"; exit 1; }
 done
 echo "$(date '+%F %T') $E: all done"
