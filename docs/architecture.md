@@ -12,8 +12,8 @@ identity has its own page, [identity.md](identity.md); whole events in the backg
 
 ## The game, briefly
 
-FRC 2026 "REBUILT" is played by two alliances (red and blue) of three robots each. Robots collect foam balls
-("fuel") and send them into their alliance's hub; the hub counts each ball a moment after it goes in. A match
+FRC 2026 "REBUILT" is played by two alliances (red and blue) of three robots each. Robots collect yellow foam pieces
+("fuel") and send them into their alliance's hub; the hub counts each piece a moment after it goes in. A match
 starts with a short autonomous period (robots run pre-written routines, no drivers), then a transition and a
 driver-controlled teleop period split into shifts, in some of which only one alliance's hub is counting, and an
 endgame. Human players can also throw fuel from the outpost at each end. The broadcast's score bar shows each
@@ -37,7 +37,7 @@ flowchart TB
   bottom --- bar
 ```
 
-The wide camera gives robot positions and ball flights. The two end cameras, called the alliance views, show bumpers
+The wide camera gives robot positions and fuel flights. The two end cameras, called the alliance views, show bumpers
 closer. They are used for team names and, when switched on, to place robots the field camera has lost.
 
 Other layouts are recognised and redrawn into this one before any stage reads a frame (`layout.py`):
@@ -94,10 +94,10 @@ truth labels behind several of them were made by Claude agents from video frames
 | Visual matcher | crops and photo library, `matcher/decision.json` | DINOv2 fine-tuned here on 83,038 images of 497 teams: which of the alliance's three robots does this one look like? | Bumper digits painted out, teams never seen in training: 97.9% per tracked robot in Ontario, 98.1% on a small Houston set. |
 | Combined naming and grades | both, `identity.json`, `id_state` in the export | Rules: a confident read wins; else a clear matcher answer over the whole piece; else elimination or a vote. Every moment is graded confirmed, probable or unknown. | On 49 stretches the owner judged: 43 right, against 25 for the reader alone. On ten simulated matches the name shown is right 92.9% of the time. Shares per event: [README](../README.md#status-and-limits). |
 | Tracking | detections and names, `tracks.csv` | Hand-built: short tracklets stitched into six chains by one integer program, fewer for an absent team; bumper reads weigh as evidence, and a number that moves with its robot is binding; the alliance views count as equal witnesses of place and name (`track_joint.py`); Kalman smoothing; gaps marked as estimated. Every position is moved 0.49 ft (0.15 m) away from the camera, because the detector marks the near side of a robot. | Position on twelve simulated matches: median 0.56 ft (0.17 m) off. Robots unseen for more than a second: per event in the [README](../README.md#status-and-limits). Distance travelled read about 10% low in the one test made (14 Dec). With the alliance views as witnesses (22 Dec, 12 Ontario matches not used for tuning) robots go unseen for 23% less time; on a simulated match with new movement 0.5% of the robot time is lost and no name is wrong. |
-| Scoring and passes | video and tracks, `launches.csv` | Physics fit: moving yellow pixels linked into tracks, each fitted as the flight of a ball sent by a robot, thrown by a human player or leaving a hub. A scoring attempt is a ball sent at the own hub, in or not. | Sees 31 of 49 labelled balls (63%) on ten truth-set matches; 84 of 99 reported scoring attempts (85%) are real. Against the score bar's exact counter over 727 matches (14 Dec 2026), detected attempts are 76% of counted balls overall, and 53% where one robot scores alone (29% at 5 or more balls a second): dense streams are undercounted most. |
-| Scoring counter (`FRC_FUEL_FROM_VIEWS`, off by default) | alliance views, or the field picture in Houston and California; `view_launches.csv` | The same fit in a closer picture, where every ball may be explained only once. Version 2. | On eight real matches, one high scorer each: 3.9% below an AI count of 2,725 attempts, 8 of 8 robots within 20%. On four simulated ones 89% of attempts go to the right robot (older finder on simulated matches: 49%). In Houston and California 77 and 90% on two simulated matches; on the last 19 real ones 13% of alliances have fewer attempts than balls scored, 10% were allowed. It missed one of its own rules in each layout. Its passes are not used. |
-| Fuel | counter and scoring attempts, `robot_fuel.csv` | Statistical split fitted per match: each counter increase shared by the attempts seen in a fitted lag window. The low-high range allows for attempts that were not seen and for one robot's being seen less often than a partner's (experiment 40, 14 Dec 2026); the grade A to D says how wide that range is beside the estimate. | Alliance totals equal the score bar. Team fuel per match agrees with Statbotics fuel ratings at 0.94 over 334 team-events (0.61 at the far-camera event). It squeezes teams together: weak teams get about 5 to 11 balls too many, strong teams 7 to 12 too few. With the scoring counter's attempts, on eight simulated matches held back: 6.9 balls off per robot, before 14.0, and the truth inside the range for 88% of robots, before 65%; on one of the eight it was worse (14.2 against 6.7). |
-| Passes, dead time | tracks and balls sent | Fixed rules with thresholds set by eye checks (below). | Pass rule: 35 of 40 right in a Claude eye check. Dead time: 21 of 28 reported stretches real on the ten labelled matches (7 Dec, a Claude agent's look). |
+| Scoring and passes | video and tracks, `launches.csv` | Physics fit: moving yellow pixels linked into tracks, each fitted as the flight of a piece of fuel sent by a robot, thrown by a human player or leaving a hub. A scoring attempt is a piece of fuel sent at the own hub, in or not. | Sees 31 of 49 labelled pieces of fuel (63%) on ten truth-set matches; 84 of 99 reported scoring attempts (85%) are real. Against the score bar's exact counter over 727 matches (14 Dec 2026), detected attempts are 76% of counted fuel overall, and 53% where one robot scores alone (29% at 5 or more fuel a second): dense streams are undercounted most. |
+| Scoring counter (`FRC_FUEL_FROM_VIEWS`, off by default) | alliance views, or the field picture in Houston and California; `view_launches.csv` | The same fit in a closer picture, where every piece may be explained only once. Version 2. | On eight real matches, one high scorer each: 3.9% below an AI count of 2,725 attempts, 8 of 8 robots within 20%. On four simulated ones 89% of attempts go to the right robot (older finder on simulated matches: 49%). In Houston and California 77 and 90% on two simulated matches; on the last 19 real ones 13% of alliances have fewer attempts than fuel scored, 10% were allowed. It missed one of its own rules in each layout. Its passes are not used. |
+| Fuel | counter and scoring attempts, `robot_fuel.csv` | Statistical split fitted per match: each counter increase shared by the attempts seen in a fitted lag window. The low-high range allows for attempts that were not seen and for one robot's being seen less often than a partner's (experiment 40, 14 Dec 2026); the grade A to D says how wide that range is beside the estimate. | Alliance totals equal the score bar. Team fuel per match agrees with Statbotics fuel ratings at 0.94 over 334 team-events (0.61 at the far-camera event). It squeezes teams together: weak teams get about 5 to 11 fuel too much, strong teams 7 to 12 too little. With the scoring counter's attempts, on eight simulated matches held back: 6.9 fuel off per robot, before 14.0, and the truth inside the range for 88% of robots, before 65%; on one of the eight it was worse (14.2 against 6.7). |
+| Passes, dead time | tracks and fuel flights | Fixed rules with thresholds set by eye checks (below). | Pass rule: 35 of 40 right in a Claude eye check. Dead time: 21 of 28 reported stretches real on the ten labelled matches (7 Dec, a Claude agent's look). |
 
 Three learned models are in the pipeline: the robot detector, the bumper reader and the visual matcher. Everything else
 is geometry, physics or rules, so most of what the tracker gets right or wrong comes from those three and from how well
@@ -108,8 +108,8 @@ repeated stretch is cut out (`stalls.py`); a survey of 1,830 matches found this 
 
 ### Derived measures on the site
 
-- **Pass**: a ball not going to a hub, sent by a robot outside its own alliance zone (from its own side it is always a scoring
-  attempt), starting within 4.1 ft of the robot and travelling at least 10 ft toward its own alliance wall. 13,321 such balls
+- **Pass**: a piece of fuel not going to a hub, sent by a robot outside its own alliance zone (from its own side it is
+  always a scoring attempt), starting within 4.1 ft of the robot and travelling at least 10 ft toward its own alliance wall. 13,321 such passes
   across 711 matches (as of 6 Dec 2026). The 10 ft cut-off is a judgement. The software misses most passes on real video: on 41
   clips of the provincials' Technology division the site's data has 13 where an AI count has 312.
 - **Dead time**: a robot counts as still when it stays within 0.5 ft for a second; dead time is still stretches of
@@ -120,10 +120,10 @@ repeated stretch is cut out (`stalls.py`); a survey of 1,830 matches found this 
   that opponent's side of the field, both past the neutral zone. Not counted: blocking in the neutral zone, frozen video, and a
   robot that has stayed within 1 ft for 15 seconds. A robot seen for less than 60 % of teleop has no number (1.0 % of
   robots). 10 seconds or more is "played defence". Checked blind against video by a Claude agent, no person, on 24 random
-  stretches: 22 were defence (7 with doubt), 1 collecting balls, 1 a stopped robot (such robots are left out since, by a rule set on 11 cases); of 6 robots without any,
+  stretches: 22 were defence (7 with doubt), 1 collecting fuel, 1 a stopped robot (such robots are left out since, by a rule set on 11 cases); of 6 robots without any,
   5 rightly, and one had blocked opponents in the neutral zone. An earlier study (6 Dec 2026, Ontario) found that in the same
   match and while the hub is active, alliances scored no differently when defended (-0.5%, range -3.6% to +2.7%); the defended
-  robot sent about 6% fewer balls.
+  robot sent about 6% less fuel.
 
 ## Machines and data flow
 
@@ -247,28 +247,28 @@ those readings, and uncertain robots stay plain. The look was redrawn the same d
 
 ![The 3D replay seen from a red driver station, Waterloo qualification 27](../experiments/replay3d/screenshots/52_station_red2_1280x720_qm27.png)
 
-*The replay from a red driver station in a Waterloo qualification match. Robot positions and ball flights are measured;
-headings and robot types are inferred; every ball is simulated. Older look, before 22 Dec 2026. Team numbers in this match were read by the software
+*The replay from a red driver station in a Waterloo qualification match. Robot positions and fuel flights are measured;
+headings and robot types are inferred; all fuel is simulated. Older look, before 22 Dec 2026. Team numbers in this match were read by the software
 and not checked by hand.*
 
 It keeps three kinds of fact apart, and its About panel says so:
 
-- **Measured** from the video: robot positions, detected ball flights with their fitted start and landing points, the
+- **Measured** from the video: robot positions, detected fuel flights with their fitted start and landing points, the
   score bar, the per-robot fuel estimate.
 - **Inferred** by rules: heading (robots face the way they drive), scoring attempt or pass, misses (a detected scoring attempt with no
   matching count), tall or low robot.
-  The heading drawn is a guess, not a measurement: at 74,537 ball flights made while moving, the travel direction was within
-  45 degrees of the direction the balls left in only 22% of the time, which is chance (experiment 27).
+  The heading drawn is a guess, not a measurement: at 74,537 fuel flights made while moving, the travel direction was within
+  45 degrees of the direction the fuel left in only 22% of the time, which is chance (experiment 27).
   A third study (22 Dec 2026, experiment 95, [`experiments/orientation/`](../experiments/orientation/)) can measure the
   angle of the chassis from single pictures. A small network trained only on simulated matches was tested on 16 real ones:
   the field camera and an alliance camera, measured separately, are 5.3 degrees apart at the median and within 15 degrees
   89% of the time (mixed-up pairs: 37%). A square robot looks the same every quarter turn, and the front it names is not
-  reliable: 57% of balls leave on the described side, where chance is 25%. It has since been trained
+  reliable: 57% of the fuel leaves on the described side, where chance is 25%. It has since been trained
   on pictures of 102 real teams too: 94% within 15 degrees on 12 real matches kept out. A front is shown only for 54 teams
   whose intake side Claude agents have read; in a blind test it was right in 52 of 52 pictures on which two readers agreed. That is
   about 8% of robot time. The step is off by default ([headings.md](headings.md)); the site has no measured headings yet.
-- **Simulated**: all 504 balls from the official starting layout, pick-ups, hoppers, bounces and rolls. The balls
-  are not tracked, so ball motion is an illustration. The software does not see every ball sent; counted fuel with no
+- **Simulated**: all 504 pieces from the official starting layout, pick-ups, hoppers, bounces and rolls. The fuel
+  is not tracked, so its motion is an illustration. The software does not see all fuel sent; counted fuel with no
   detected flight is drawn from a likely robot.
 
 How the page and the replay stay in step: the page's player is the only clock, and the replay's own controls only
@@ -305,7 +305,7 @@ The architecture page keeps the full list. The ones that shaped the design:
 - **A broadcast that opens on the stands looked like a moved camera.** The reuse check now compares match-time
   frames.
 - **The GPU is not where the remaining time is.** Detection gained most (81 s to 15.3 s per match after tuning).
-  Ball tracking was slow because of one-at-a-time trajectory fits, fixed on the CPU (about three times faster with
+  Fuel tracking was slow because of one-at-a-time trajectory fits, fixed on the CPU (about three times faster with
   byte-identical output).
 - **Most robots without a detection cannot be seen at all.** A better detector reaches about a fifth of them; the rest
   needs another camera, or has to be shown as not seen.
@@ -317,7 +317,7 @@ The architecture page keeps the full list. The ones that shaped the design:
   robot's track. Identity is the project's main open problem ([identity.md](identity.md)).
 - **The close end-camera views read bumpers better than the field view** (about 24% of crops against under 10%),
   and at a far-camera venue they are the only source of reads.
-- **Without the score bar, fuel can be estimated only roughly.** Balls seen going into a hub track the official
+- **Without the score bar, fuel can be estimated only roughly.** Fuel seen going into a hub tracks the official
   count, but the ratio changes from 0.9 to 2.7 between events, so the score bar stays the source of alliance totals.
 - **Frozen video looks like stopped robots.** In 230 matches the broadcast clock stops for more than 1.3 s at some
   point; those stretches are left out of dead time.
@@ -343,7 +343,7 @@ As of 22 Dec 2026:
 - **Why matches are missing:** at Durham a layout that gives almost no bumper reads, or no score bar; in Houston mostly camera
   fits that could not be trusted; in California two semifinals whose camera turns away.
 - **Fuel:** no real match has a true count per robot to check the split against. In Houston the score bar reads a median of
-  10 balls below the official total per alliance, and 447 low-camera matches still have the older setting for finding balls because
+  10 fuel below the official total per alliance, and 447 low-camera matches still have the older setting for finding fuel because
   their videos have to be fetched again. At Cabarrus fuel by period is missing in 55 matches.
 - **Built, not in use:** a pass counter (tested, not merged: right on simulated matches, finds about half of the passes at the
   hardest real event, and about a quarter of what it counts in a whole real match are no passes) and matcher-first naming (an option).

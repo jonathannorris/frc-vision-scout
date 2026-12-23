@@ -70,7 +70,8 @@ file paths or personal names, and an agent's check is never called a person's.
 
 ## Before you commit
 
-- Words: scoring attempts, passes, fuel scored; never shots, shooting or launches where readers see it (README, `architecture.md`,
+- Words: scoring attempts, passes, fuel scored; never shots, shooting or launches, and fuel, not balls ("a piece of fuel", "8 fuel
+  off per robot"), where readers see it (README, `architecture.md`,
   the architecture page with its older entries, the site). `node --test tests/dashboard/wording.test.mjs` checks it.
 - Every number comes from its source or the script, never from memory.
 - `git grep -n` the old number or name: apart from the counts, a fact can still stand in several places.
