@@ -42,9 +42,9 @@
   <!-- ===================================================== Training data: robot photos /training[/<event>] (js/training.js; footer link only) -->
   <section id="view-training" class="view hidden"></section>
 
-  <!-- ===================================================== team page header: name, links, tabs (js/pages.js teamHeader) -->
+  <!-- ===================================================== team page header: name, links, tabs (js/teampage.js teamHeader) -->
   <div id="teamHead" class="hidden"></div>
-  <!-- team page, Matches tab /team/<team> (js/pages.js TeamView) -->
+  <!-- team page /team/<team>[/auto|matches] (js/teampage.js) -->
   <section id="view-team" class="view hidden"></section>
 
   <!-- ===================================================== match page header: breadcrumb, previous / next, score, tabs -->
@@ -135,30 +135,11 @@
     <div class="table-wrap" id="allianceTable"></div>
   </section>
 
-  <!-- ===================================================== team page, Compare matches tab /team/<team>/compare -->
-  <section id="view-compare" class="view hidden">
-    <div class="view-head">
-      <h2 id="teamTitle" class="view-title">Compare matches</h2>
-      <p class="note">Each column is one match. Fuel numbers are estimates with ranges and confidence grades;
-        they depend on the partners and the shot detector in that match, so compare them with care.</p>
-      <div class="seg" id="mapModeSeg2" role="group" aria-label="Field view">
-        <button type="button" data-mode="path" class="on">Path</button><button type="button" data-mode="heat">Heatmap</button>
-      </div>
-    </div>
-    <div class="tba-panels" id="teamTba"></div>
-    <div class="cards-grid team" id="teamGrid"></div>
-    <h2>Side by side</h2>
-    <div class="table-wrap" id="teamTable"></div>
-  </section>
-
   <!-- ===================================================== autonomous routines -->
   <section id="view-auto" class="view hidden">
     <div class="view-head">
       <h2 id="autoTitle" class="view-title">Auto</h2>
       <p class="note" id="autoNote"></p>
-      <div class="seg hidden" id="autoModeSeg" role="group" aria-label="Auto view">
-        <button type="button" data-amode="match" class="on">By match</button><button type="button" data-amode="team">By team</button>
-      </div>
     </div>
 
     <div id="autoMatch">
@@ -216,21 +197,6 @@
         <div class="tip hidden" id="aTip"></div>
       </div>
       <div class="auto-cards" id="aCards"></div>
-    </div>
-
-    <div id="autoTeam" class="hidden">
-      <div class="auto-team-top">
-        <div class="at-map-col">
-          <div class="map-wrap"><canvas id="atMap" aria-label="This team's auto paths from every match, own-alliance frame"></canvas></div>
-          <div class="toggles at-legend" id="atLegend" aria-label="Matches shown"></div>
-          <div class="map-key" id="atKey"></div>
-        </div>
-        <div class="at-summary" id="atSummary"></div>
-      </div>
-      <h2>Each match</h2>
-      <div class="at-grid" id="atGrid"></div>
-      <h2>Table</h2>
-      <div class="table-wrap" id="atTable"></div>
     </div>
   </section>
 </main>

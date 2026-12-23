@@ -1,11 +1,10 @@
 // Auto view: the autonomous period only.
-//  - By match (/auto/<match>): the auto video with the live overlay (shared with Playback) synced to a scrubber over the
+//  - /match/<match>/auto: the auto video with the live overlay (shared with Playback) synced to a scrubber over the
 //    auto period, all six auto paths on the field (camera orientation), and one card per robot with its routine.
-//  - By team (/autoteam/<team>): that team's auto paths from every match it played, rotated into a common
-//    "own alliance" frame, overlaid on one field and as small multiples, with per-match auto fuel.
-// By match, the field beside the video is the 2D map (default) or the 3D replay, switched by the "Field: 3D | 2D"
+// (A team's autos over its matches are on its own page, teampage.js, which uses autoPoints, ownXY and quality from here.)
+// The field beside the video is the 2D map (default) or the 3D replay, switched by the "Field: 3D | 2D"
 // row as on the match page (js/field3d.js FieldView with this view as its clock; the choice is kept under its own
-// key, "frcdash.autoFieldView"). By team stays 2D only.
+// key, "frcdash.autoFieldView").
 // The facts (zones in order, scoring bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
 import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamLabel, teamShort, teamText, teamHtml, idMark, isAbsent, isDoubtful, esc, fmtFt, fmtVideoTime, gradeTip, fuelCaveat, moveLabel, notSeenAt, notSeenText, NOT_SEEN_S, seenWord, VIEW_TEXT } from "./data.js";
@@ -20,10 +19,6 @@ import { FieldView, AUTO_STORE_KEY } from "./field3d.js";
 const $ = (id) => document.getElementById(id);
 const SRC_W = 1920;
 const TICK_S = 5; // time ticks along the paths
-// categorical colours for matches in the team view (distinct on the light field; not red/blue so they do not read as
-// alliances); cycles after ten matches
-export const MATCH_COLORS = ["#e8590c", "#1971c2", "#2b8a3e", "#862e9c", "#c2255c", "#0b7285", "#8d5524", "#5c940d", "#364fc7", "#e67700"];
-
 
 // ------------------------------------------------------------------ geometry and wording
 // The REBUILT field is point-symmetric between the alliances (towers, depots, outposts and AprilTags of one alliance
@@ -275,13 +270,11 @@ function officialAuto(meta) {
 export class AutoView {
   constructor(app) {
     this.app = app;
-    this.overlay = $("aOverlay"); this.mapC = $("aMap"); this.scC = $("aScrub"); this.atMapC = $("atMap");
+    this.overlay = $("aOverlay"); this.mapC = $("aMap"); this.scC = $("aScrub");
     this.m = null; this.frame = 0;
     this.mapStatic = null; this.scStatic = null;
     this.loopOn = loadPref("autoLoop", false); this.crop = loadPref("autoCrop", true);
     this.overlayOn = loadPref("overlayOn", false);
-    this.team = null; this.entries = []; this.atHidden = new Set(); this.atHi = null; this.atPinned = null;
-    this.mode = "match";
     this.player = new Player({ wrap: $("aVideoWrap"), video: $("aVideo"), ytBox: $("aYtBox"), msg: $("aVideoMsg"),
       onFrame: (f) => this.onFrame(f), onState: () => this.onState() });
     this.bind();
@@ -291,7 +284,7 @@ export class AutoView {
         loading: $("aField3dLoading"), map2d: [$("aMapWrap"), $("aMapTools")], pick: null,
         cam: $("aFieldCam"), labels: $("aFieldLabels") } });
     const ro = new ResizeObserver(() => this.layout());
-    for (const el of [$("aVideoWrap"), this.mapC, $("aScrubWrap"), this.atMapC]) ro.observe(el);
+    for (const el of [$("aVideoWrap"), this.mapC, $("aScrubWrap")]) ro.observe(el);
   }
 
   get pb() { return this.app.pb; }
@@ -299,7 +292,7 @@ export class AutoView {
   get auto() { return this.m && this.m.meta.auto; }
   get selected() { return this.app.selected; }
   visible(s) { return this.pb.visible(s); }
-  active() { return this.app.view === "auto" && this.mode === "match" && this.m && this.auto; }
+  active() { return this.app.view === "auto" && this.m && this.auto; }
 
   // ------------------------------------------------------------------ controls
   bind() {
@@ -321,34 +314,6 @@ export class AutoView {
     $("aCards").addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.target.closest("button, a, summary")) return;
       const c = e.target.closest(".acard"); if (c) this.app.select(c.dataset.slot === this.selected ? null : c.dataset.slot);
-    });
-    $("autoModeSeg").onclick = (e) => {
-      const b = e.target.closest("[data-amode]"); if (!b) return;
-      if (b.dataset.amode === "team") this.app.go("autoteam", this.app.team && this.app.index.teams[this.app.team] ? this.app.team : this.app.defaultTeam());
-      else this.app.go("auto", this.app.matchId || this.app.index.matches[0].id);
-    };
-    $("atLegend").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-k]"); if (!b) return;
-      if (b.dataset.k === "all") { this.atHidden = new Set(); }
-      else if (b.dataset.k === "only") { if (this.atPinned !== null) this.atHidden = new Set(this.entries.map((_, i) => i).filter((i) => i !== this.atPinned)); }
-      else {
-        const k = +b.dataset.k;
-        if (e.altKey || e.shiftKey) { this.atHidden = new Set(this.entries.map((_, i) => i).filter((i) => i !== k)); }
-        else this.atHidden.has(k) ? this.atHidden.delete(k) : this.atHidden.add(k);
-      }
-      this.renderLegend(); this.drawTeamMap();
-    });
-    for (const el of [$("atLegend"), $("atGrid")]) {
-      el.addEventListener("mouseover", (e) => { if (this.atPinned !== null) return; const b = e.target.closest("[data-k]"); const k = b && /^\d+$/.test(b.dataset.k) ? +b.dataset.k : null; if (k !== this.atHi) { this.atHi = k; this.drawTeamMap(); this.markHi(); } });
-      el.addEventListener("mouseleave", () => { if (this.atPinned !== null) return; this.atHi = null; this.drawTeamMap(); this.markHi(); });
-    }
-    // tap (or click) a match card: highlight that match on the overlay map until tapped again (touch path for hover)
-    $("atGrid").addEventListener("click", (e) => {
-      if (e.target.closest("button, a, summary")) return;
-      const c = e.target.closest(".at-card"); if (!c) return;
-      const k = +c.dataset.k;
-      this.atPinned = this.atPinned === k ? null : k; this.atHi = this.atPinned;
-      this.renderLegend(); this.drawTeamMap(); this.markHi();
     });
     document.addEventListener("click", (e) => {
       const b = e.target.closest("[data-auto]"); if (!b) return;
@@ -381,12 +346,9 @@ export class AutoView {
 
   // ------------------------------------------------------------------ match
   async showMatch(id, startFrame = null) {
-    this.mode = "match";
     const m = await loadMatch(id);
     const same = this.m === m;
     this.m = m;
-    $("autoMatch").classList.remove("hidden"); $("autoTeam").classList.add("hidden");
-    this.setModeButtons();
     const A = m.meta.auto;
     $("autoTitle").textContent = "Autonomous period"; // the match header above names the match
     if (!A) {
@@ -411,7 +373,6 @@ export class AutoView {
     this.layout();
     if (this.active()) this.fv.showMatch(m); // mounts the 3D view (or keeps it) only when the visitor chose 3D
   }
-  setModeButtons() { for (const b of $("autoModeSeg").querySelectorAll("[data-amode]")) b.classList.toggle("on", b.dataset.amode === this.mode); }
   renderPick() {
     const m = this.m;
     $("aRobotPick").innerHTML = SLOTS.map((s) => `<button type="button" class="pick${isAbsent(m.meta, s) ? " dnp" : isDoubtful(m.meta, s) ? " maybe" : ""}" data-pick="${s}" title="${isAbsent(m.meta, s) ? `${esc(teamText(m.meta, s))}: not on the field this match` : `Select ${esc(teamText(m.meta, s))}`} (key ${SLOTS.indexOf(s) + 1})"><svg width="14" height="14" aria-hidden="true">${shapeSvg(s, 7, 7, 5.5)}</svg>${esc(teamShort(m.meta, s))}${isAbsent(m.meta, s) ? ` <span class="pk-dnp">DNP</span>` : ""}</button>`).join("") +
@@ -468,7 +429,7 @@ export class AutoView {
   // ------------------------------------------------------------------ render (match)
   layout() {
     this.mapStatic = null; this.scStatic = null;
-    if (this.app.view === "autoteam") this.drawTeamAll(); else if (this.app.view === "auto") this.render(true);
+    if (this.app.view === "auto") this.render(true);
   }
   render(force = false) {
     if (!this.active()) return;
@@ -696,7 +657,7 @@ export class AutoView {
 
   // ------------------------------------------------------------------ keyboard (same conventions as Playback)
   onKey(e, k) {
-    if (this.mode !== "match" || !this.active()) return false;
+    if (!this.active()) return false;
     const slotKeys = { 1: "R1", 2: "R2", 3: "R3", 4: "B1", 5: "B2", 6: "B3" };
     const A = this.auto, handled = () => { e.preventDefault(); return true; };
     if (k === " " || k === "k" || k === "K") { this.togglePlay(); return handled(); }
@@ -719,167 +680,5 @@ export class AutoView {
     if (k === "o" || k === "O") { this.toggleOverlay(); return handled(); }
     if (k === "m" || k === "M") { this.toggleMute(); return handled(); }
     return false;
-  }
-
-  // ================================================================== team across matches
-  async showTeam(team, entries) {
-    // entries: [{meta, slot}] in match order
-    this.mode = "team";
-    this.pause();
-    this.fv.leave(); // By team is 2D only: free the 3D view
-    if (this.team !== team) { this.atHidden = new Set(); this.atHi = null; this.atPinned = null; }
-    this.team = team; this.entries = entries;
-    $("autoMatch").classList.add("hidden"); $("autoTeam").classList.remove("hidden");
-    this.setModeButtons();
-    const ek = (entries.find((e) => e.meta.event_key) || { meta: {} }).meta.event_key;
-    $("autoTitle").innerHTML = `Auto routines <span class="dim small">${entries.length} tracked match${entries.length === 1 ? "" : "es"}</span>`; // the team header above names the team
-    $("autoNote").innerHTML = `Every auto this team played, in one <b>own-alliance frame</b>: blue runs are rotated 180° about the field centre
-      (the REBUILT field is point-symmetric, so a red-side and a blue-side run of the same routine land on the same spot), own wall on the left,
-      outpost at the bottom, depot at the top. Dashed = position <b>estimated</b>; fuel numbers are <b>estimates</b> with ranges.`;
-    this.renderLegend();
-    $("atGrid").innerHTML = entries.map((e, i) => this.teamCard(e, i)).join("");
-    $("atSummary").innerHTML = this.teamSummary();
-    $("atTable").innerHTML = this.teamTable();
-    $("atKey").innerHTML = `<span class="k"><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#bbb" stroke-width="2.5"/></svg>detected</span>
-      <span class="k"><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#bbb" stroke-width="1.5" stroke-dasharray="4 4"/></svg>estimated</span>
-      <span class="k"><svg width="20" height="20"><circle cx="10" cy="10" r="8" fill="none" stroke="#fff" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="#111" stroke-width="1.3"/><circle cx="10" cy="10" r="4" fill="#bbb"/></svg>start (hollow = estimated)</span>
-      <span class="k"><svg width="12" height="12"><path d="M2 2L10 10M10 2L2 10" stroke="#bbb" stroke-width="2"/></svg>end</span>
-      <span class="k"><svg width="12" height="12"><circle cx="6" cy="6" r="3.6" fill="#fff" stroke="#bbb" stroke-width="1.8"/></svg>every ${TICK_S} s</span>
-      <span class="k"><svg width="18" height="18">${[...Array(8)].map((_, k) => { const a = Math.PI / 8 + k * Math.PI / 4; return `<line x1="${9 + 4 * Math.cos(a)}" y1="${9 + 4 * Math.sin(a)}" x2="${9 + 8 * Math.cos(a)}" y2="${9 + 8 * Math.sin(a)}" stroke="${STYLE.shoot_color}" stroke-width="1.6"/>`; }).join("")}</svg>scoring burst</span>
-      <span class="k dim">click a match to hide/show it, Shift+click to show only that match; hover or tap a match card below to highlight it</span>`;
-    this.drawTeamAll();
-  }
-  entryColor(i) { return MATCH_COLORS[i % MATCH_COLORS.length]; }
-  entryAuto(e) { const A = e.meta.auto; return A ? { A, r: A.robots[e.slot] } : { A: null, r: null }; }
-  renderLegend() {
-    $("atLegend").innerHTML = this.entries.map((e, i) => `<button type="button" class="chip ${this.atHidden.has(i) ? "" : "on"}" data-k="${i}" aria-pressed="${!this.atHidden.has(i)}" title="${esc(e.meta.id)}: ${esc(teamText(e.meta, e.slot))}, ${esc(e.meta.robots[e.slot].alliance)} alliance — show / hide (Shift+click: only this one)"><i style="background:${this.entryColor(i)}"></i>${esc(e.meta.id)}${idMark(e.meta, e.slot)}</button>`).join("") +
-      (this.entries.length > 1 ? `<button type="button" class="chip" data-k="all" title="Show every match">All</button>` : "") +
-      (this.atPinned !== null && this.entries.length > 1 ? `<button type="button" class="chip" data-k="only" title="Show only the highlighted match">Only ${esc(this.entries[this.atPinned].meta.id)}</button>` : "");
-  }
-  markHi() { for (const c of document.querySelectorAll("#atGrid .at-card")) c.classList.toggle("hi", +c.dataset.k === this.atHi); }
-  teamCard(e, i) {
-    const { A, r } = this.entryAuto(e), al = e.meta.robots[e.slot].alliance;
-    const head = `<header><i class="sw-bar" style="background:${this.entryColor(i)}"></i><h3>${matchLink(e.meta)}</h3>${idMark(e.meta, e.slot)}<span class="dim">${esc(al)}</span>
-      ${r && r.has_track ? `<span class="qual ${quality(r)}">${QUAL_LABEL[quality(r)]}</span>` : ""}
-      <button type="button" class="link" data-auto="${esc(e.meta.id)}" data-slot="${esc(e.slot)}">Auto ▸</button></header>`;
-    if (!A || !r || !r.has_track) return `<article class="at-card" data-k="${i}" style="--mc:${this.entryColor(i)}">${head}<p class="dim">No auto data for this match (re-run the exporter).</p></article>`;
-    const d = describeAuto(r, A, r.launches_false);
-    return `<article class="at-card" data-k="${i}" style="--mc:${this.entryColor(i)}">${head}
-      <canvas class="at-mini" data-k="${i}"></canvas>
-      <p class="desc small ${d.q === "uncertain" ? "est" : ""}">${esc(d.text)}</p>
-      <dl class="facts"><dt>Auto fuel</dt><dd class="fuel-line">${fuelText(r, e.meta)}</dd>
-        <dt>Detected</dt><dd>${Math.round(r.detected_frac * 100)}% · longest gap ${fmtS(r.longest_gap_s)} s</dd>
-        <dt>Distance</dt><dd>${fmtFt(r.distance_m)}</dd></dl>
-    </article>`;
-  }
-  teamSummary() {
-    const rows = this.entries.map((e, i) => ({ e, i, ...this.entryAuto(e) })).filter((x) => x.r && x.r.has_track);
-    if (!rows.length) return `<p class="dim">No auto data.</p>`;
-    // start lanes (only starts that were seen count as evidence)
-    const lanes = {};
-    for (const x of rows) {
-      const seen = x.r.start.status === "d" || (x.r.first_detected_s !== null && x.r.first_detected_s <= 0.6);
-      const k = x.r.start.lane;
-      lanes[k] = lanes[k] || { seen: 0, est: 0 };
-      lanes[k][seen ? "seen" : "est"] += 1;
-    }
-    const laneTxt = Object.entries(lanes).sort((a, b) => (b[1].seen + b[1].est) - (a[1].seen + a[1].est))
-      .map(([k, v]) => `${esc((LANE[k] || {}).short || k)}: ${v.seen + v.est} of ${rows.length}${v.est ? ` <span class="est">(${v.est} start${v.est > 1 ? "s" : ""} estimated)</span>` : ""}`).join(" · ");
-    const left = rows.filter((x) => x.r.zones.some((z) => z.zone === "neutral" || z.zone.startsWith("opp"))).length;
-    const shot = rows.filter((x) => (x.r.bursts || []).length && !x.r.launches_false);
-    const firstShot = shot.map((x) => x.r.bursts[0].t0).sort((a, b) => a - b);
-    const med = (a) => (a.length ? a[Math.floor((a.length - 1) / 2)] : null);
-    // auto fuel per match: dot = estimate, whisker = low-high, shared scale
-    const fu = rows.map((x) => ({ x, f: x.r.fuel })).filter((o) => o.f && o.f.fuel_est !== null && o.f.fuel_est !== undefined);
-    const mx = Math.max(10, ...fu.map((o) => o.f.fuel_high || 0));
-    const W = 360, rowH = 20, l = 92, rr = 40, pw = W - l - rr, H = fu.length * rowH + 22;
-    const X = (v) => l + (v / mx) * pw;
-    const step = mx > 60 ? 20 : mx > 25 ? 10 : 5;
-    let svg = "";
-    for (let v = 0; v <= mx; v += step) svg += `<line x1="${X(v)}" x2="${X(v)}" y1="2" y2="${H - 18}" class="grid"/><text x="${X(v)}" y="${H - 6}" class="tick" text-anchor="middle">${v}</text>`;
-    fu.forEach((o, k) => {
-      const y = 10 + k * rowH, f = o.f, c = this.entryColor(o.x.i);
-      svg += `<g><title>${esc(o.x.e.meta.id)}: auto fuel estimate ${f.fuel_est} (range ${f.fuel_low}–${f.fuel_high}), grade ${esc(f.confidence || "–")}</title>
-        <text x="0" y="${y + 4}" class="tick">${esc(o.x.e.meta.id)}</text>
-        <line x1="${X(f.fuel_low)}" x2="${X(f.fuel_high)}" y1="${y}" y2="${y}" class="whisk"/>
-        <circle cx="${X(f.fuel_est)}" cy="${y}" r="5" fill="${c}" stroke="#111"/>
-        <text x="${W - rr + 6}" y="${y + 4}" class="val">~${f.fuel_est}${f.confidence && f.confidence !== "-" ? ` ${esc(f.confidence)}` : ""}</text></g>`;
-    });
-    return `<h3>Auto fuel by match <span class="est-tag">estimate</span></h3>
-      ${fu.length ? `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Auto fuel estimate per match with range">${svg}</svg>
-      <div class="chart-key"><span><i class="sw-bar" style="background:#bbb;border-radius:50%"></i>estimate</span><span><i class="sw-line"></i>range (low–high)</span><span class="dim">letter = confidence grade</span></div>` : `<p class="dim">No auto fuel estimates.</p>`}
-      <h3>Routine</h3>
-      <p><b>Start</b>: ${laneTxt}</p>
-      <p><b>Leaves the alliance zone</b> in ${left} of ${rows.length} match${rows.length > 1 ? "es" : ""}.</p>
-      <p><b>Shoots in auto</b> in ${shot.length} of ${rows.length}${firstShot.length ? `; first burst at ${firstShot.map(fmtS).join(", ")} s (median ${fmtS(med(firstShot))} s)` : ""}.</p>
-      <p><b>Tracking</b>: detected ${rows.map((x) => `${Math.round(x.r.detected_frac * 100)}%`).join(", ")} of auto; read uncertain paths with care.</p>`;
-  }
-  teamTable() {
-    const rows = this.entries.map((e, i) => ({ e, i, ...this.entryAuto(e) }));
-    return `<table class="data"><thead><tr><th>Match</th><th>Alliance</th><th>Start</th><th class="n">Detected</th><th class="n">Distance</th><th>Zones in order</th><th>Scoring</th><th class="n">Auto fuel (est.)</th><th>Grade</th></tr></thead><tbody>
-      ${rows.map((x) => {
-        const r = x.r;
-        if (!r || !r.has_track) return `<tr><td><b>${matchLink(x.e.meta)}</b>${idMark(x.e.meta, x.e.slot)}</td><td></td><td colspan="7" class="dim">${isAbsent(x.e.meta, x.e.slot) ? "did not play" : isDoubtful(x.e.meta, x.e.slot) ? "may not have played: numbers left out" : "no auto data"}</td></tr>`;
-        const f = r.fuel || {};
-        return `<tr><td><i class="sw-bar" style="background:${this.entryColor(x.i)}"></i> <b>${matchLink(x.e.meta)}</b>${idMark(x.e.meta, x.e.slot)}</td><td>${esc(r.alliance)}</td>
-          <td>${esc((LANE[r.start.lane] || {}).short || r.start.lane)}${r.start.status !== "d" ? ` <span class="est">est.</span>` : ""}</td>
-          <td class="n">${Math.round(r.detected_frac * 100)}%</td><td class="n">${fmtFt(r.distance_m)}</td>
-          <td>${r.zones.map((z) => esc(ZONE_SHORT[z.zone])).join(" → ")}</td>
-          <td>${(r.bursts || []).map((b) => fmtRange(b.t0, b.t1)).join(", ") || "–"}${r.launches_false ? ` <span class="dim">(treated as false)</span>` : ""}</td>
-          <td class="n">~${f.fuel_est ?? "–"} <span class="dim">(${f.fuel_low ?? "–"}–${f.fuel_high ?? "–"})</span></td>
-          <td>${f.confidence && f.confidence !== "-" ? `<span class="grade g${esc(f.confidence)}">${esc(f.confidence)}</span>` : "–"}</td></tr>`;
-      }).join("")}</tbody></table>
-      <p class="note small">Zones are relative to the team's own alliance (own AZ = own alliance zone; own line = the hub/bump/trench band in front of it). Auto fuel = balls shot in auto (or the disabled transition) as estimated by the fuel stage.</p>`;
-  }
-  drawTeamAll() {
-    if (this.app.view !== "autoteam") return;
-    this.drawTeamMap();
-    for (const c of document.querySelectorAll("#atGrid canvas.at-mini")) this.drawTeamPaths(c, [+c.dataset.k], { mini: true });
-  }
-  drawTeamMap() {
-    if (this.app.view !== "autoteam") return;
-    const ks = this.entries.map((_, i) => i).filter((i) => !this.atHidden.has(i));
-    this.drawTeamPaths(this.atMapC, ks, { mini: false });
-  }
-  drawTeamPaths(canvas, ks, { mini }) {
-    const { ctx: g, w, h } = fitCanvas(canvas);
-    const field = this.app.field, T = fieldTransform(field, w, h);
-    drawField(g, field, T, { labels: !mini, own: true });
-    g.fillStyle = "rgba(255,255,255,0.22)"; g.fillRect(0, 0, w, h);
-    const hi = mini ? null : this.atHi, fs = Math.max(9, Math.min(12, T.s * 0.3));
-    const order = ks.filter((k) => k !== hi).concat(hi !== null && ks.includes(hi) ? [hi] : []);
-    for (const k of order) {
-      const e = this.entries[k], { A, r } = this.entryAuto(e);
-      if (!A || !r || !r.has_track) continue;
-      const c = this.entryColor(k), pts = autoPoints(r, A, field, true), dim = hi !== null && hi !== k;
-      strokePath(g, T, pts, c, { lw: mini ? 2.4 : 2.6, alpha: dim ? 0.22 : 1, chevrons: !dim });
-      g.globalAlpha = dim ? 0.3 : 1;
-      tickDots(g, T, pts, c, { labels: mini || hi === k, fs: fs - 1, dur: A.duration_s });
-      // bursts in the own frame
-      for (const b of r.bursts || []) {
-        const [bx, by] = ownXY(field, b.x, b.y, r.alliance), [x, y] = T.px(bx, by);
-        drawRays(g, x, y, 5, 10, r.launches_false ? STYLE.shoot_false_color : STYLE.shoot_color, 2);
-        if (mini || hi === k) {
-          const t = fmtRange(b.t0, b.t1);
-          g.save(); g.font = `600 ${fs - 1}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "top";
-          g.lineWidth = 3; g.strokeStyle = "rgba(255,255,255,0.9)"; g.strokeText(t, x, y + 11); g.fillStyle = "#1a1a1a"; g.fillText(t, x, y + 11); g.restore();
-        }
-      }
-      const p0 = pts.find((p) => p), p1 = [...pts].reverse().find((p) => p);
-      if (p1) endMarker(g, ...T.px(p1.x, p1.y), c);
-      if (p0) {
-        const [x, y] = T.px(p0.x, p0.y);
-        startMarker(g, x, y, c, p0.d, Math.max(4, T.s * 0.2));
-        if (!mini) {
-          g.save(); g.font = `700 ${fs}px system-ui, sans-serif`; g.textAlign = "left"; g.textBaseline = "middle";
-          g.lineWidth = 3; g.strokeStyle = "rgba(255,255,255,0.92)"; g.strokeText(e.meta.id, x + 10, y - 9); g.fillStyle = c; g.fillText(e.meta.id, x + 10, y - 9); g.restore();
-        }
-      }
-      g.globalAlpha = 1;
-    }
-    if (!mini) {
-      g.save(); g.font = `600 ${fs}px system-ui, sans-serif`; g.fillStyle = OWN_COLORS.own; g.textAlign = "left"; g.textBaseline = "top";
-      g.fillText("own-alliance frame (blue runs rotated 180°)", 6, 4); g.restore();
-    }
   }
 }

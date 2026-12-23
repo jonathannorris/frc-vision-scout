@@ -2,9 +2,8 @@
 // matches -> a match; teams -> a team's matches across the season):
 //   EventView     /event/<event>[/matches|scouting|rankings] (pictures: eventcharts.js)
 //   TeamListView  /teams
-//   TeamView      /team/<team>  (the Matches tab; Compare matches and Auto are app.js views under the same header)
 //   matchHeader   the breadcrumb, previous / next and score box above a match's Playback / Robots / Auto tabs
-//   teamHeader    the team's name, links and tabs above its Matches / Compare matches / Auto tabs
+//   (the team page is teampage.js)
 //   Search        the search box in the top bar (team number or nickname, event name)
 // Reads only index.json, the TBA event files, season.json and season_matches.json; never a match's meta.json or
 // frames.json (those load on the match page only).
@@ -17,7 +16,7 @@ import { seasonWeek } from "./eventnames.js";
 import * as C from "./eventcharts.js";
 
 const $ = (id) => document.getElementById(id);
-const SB_SITE = "https://www.statbotics.io";
+export const SB_SITE = "https://www.statbotics.io";
 const LEVEL = { qm: 0, ef: 1, qf: 2, sf: 3, f: 4 };
 const SLOT_ORDER = { red: ["R1", "R2", "R3"], blue: ["B1", "B2", "B3"] };
 
@@ -54,7 +53,7 @@ function allianceOf(r, a) {
   }
   return SLOT_ORDER[a].map((s) => ({ team: (r.t.teams || {})[s] || null, slot: s }));
 }
-const played = (o) => !!o && o.red.score !== null && o.blue.score !== null && o.red.score !== undefined && o.blue.score !== undefined;
+export const played = (o) => !!o && o.red.score !== null && o.blue.score !== null && o.red.score !== undefined && o.blue.score !== undefined;
 function whyUntracked(o) {
   if (o && !played(o)) return "not played";
   if (o && Array.isArray(o.videos) && !o.videos.length) return "no video";
@@ -70,13 +69,11 @@ export function bonusRp(o, a) {
 const rpDots = (n, rp) => (n === null ? "" : `<span class="rps" role="img" aria-label="${n} bonus, ${rp} ranking points" title="${n} bonus ranking point${n === 1 ? "" : "s"}, ${rp} in total">${[0, 1, 2].map((i) => `<i${i < n ? ` class="on"` : ""}></i>`).join("")}</span>`);
 
 // ------------------------------------------------------------------ one match row (event page and team page)
-// opts: {ek, figs (season_matches.json or null), team (the team page's team: highlighted, its own numbers shown),
-//        slot (the team's slot in this match, from index.json)}
+// opts: {ek, figs (season_matches.json or null), team (the team page's team: outlined, with its result)}
 function matchRow(r, opts) {
   const { ek, figs, team } = opts, o = r.o, t = r.t;
   const isPlayed = played(o), win = o && isPlayed ? o.winner || "" : "";
-  const mine = team ? (o ? (["red", "blue"].find((a) => o[a].teams.includes(+team) || o[a].surrogates.includes(+team)) || null)
-    : opts.slot ? (opts.slot[0] === "R" ? "red" : "blue") : null) : null;
+  const mine = team && o ? ["red", "blue"].find((a) => o[a].teams.includes(+team) || o[a].surrogates.includes(+team)) || null : null;
   // teams that did not play (season_matches.json "dnp": slots the tracker's no-show rule emptied; team via index.json)
   const fmDnp = t && figs && figs.matches && figs.matches[t.id] ? figs.matches[t.id].dnp || [] : [];
   const dnpTeams = new Set(fmDnp.map((sl) => String((t.teams || {})[sl] || "")).filter(Boolean));
@@ -93,40 +90,19 @@ function matchRow(r, opts) {
   const fm = t && figs && figs.matches ? figs.matches[t.id] : null;
   const href = t ? `/match/${encodeURIComponent(t.id)}` : null;
   const why = t ? "" : whyUntracked(o);
-  const name = `<div class="mc a-nm">${href ? `<a class="mlink" href="${href}">${esc(r.label)}</a>` : `<span class="mname">${esc(r.label)}</span>`}
+  const res = !isPlayed || !mine ? "" : win === mine ? "W" : win ? "L" : "T";
+  const name = `<div class="mc a-nm"><span class="nm1">${href ? `<a class="mlink" href="${href}">${esc(r.label)}</a>` : `<span class="mname">${esc(r.label)}</span>`}${res ? ` <span class="res ${res}" title="${{ W: "won", L: "lost", T: "tied" }[res]}">${res}</span>` : ""}</span>
     <span class="mr-sub">${href ? `<a href="${href}" class="mplay" aria-hidden="true" tabindex="-1">▶ replay</a>` : esc(why)}</span></div>`;
-  let tail;
-  if (team) {
-    const res = !isPlayed || !mine ? "" : win === mine ? "W" : win ? "L" : "T";
-    const f = t && figs && figs.get && opts.slot ? figs.get(t.id, opts.slot) : null;
-    const v = (k, d = 0) => (f && fin(f[k]) ? fx(f[k], d) : "–");
-    const meDnp = t && opts.slot && fmDnp.includes(opts.slot);
-    const meDoubt = t && opts.slot && fmDoubt.includes(opts.slot);
-    if (meDnp) tail = `<div class="mc a-x mr-x"><span class="xr res ${res}">${res}</span><span class="xn dnp" title="the team was scheduled but not on the field; not counted as a tracked match">did not play</span></div>`;
-    else if (meDoubt) tail = `<div class="mc a-x mr-x"><span class="xr res ${res}">${res}</span><span class="xn dnp" title="the software saw two robots of this colour nearly all match and never read this team's number; its numbers are left out and not counted in its averages until the video is checked">may not have played</span></div>`;
-    else tail = `<div class="mc a-x mr-x">
-      <span class="xr res ${res}" title="${res ? { W: "won", L: "lost", T: "tie" }[res] : isPlayed ? "" : "not played"}">${res || (o && !isPlayed ? "–" : "")}</span>
-      ${t ? `<span class="xf" title="${f && fin(f.fuel) ? (fm && fm.range_method ? `fuel this robot scored, estimate (could be ${v("fuel_lo")}–${v("fuel_hi")} given the shots the software saw; auto ${v("auto")}); ${fm.grade_method ? `grade ${f.grade || "–"}: how wide that range is beside the estimate` : `confidence grade ${f.grade || "–"} (an older check; it does not follow that range)`}` : `fuel this robot scored, estimate (range ${v("fuel_lo")}–${v("fuel_hi")}; auto ${v("auto")}); confidence grade ${f.grade || "–"}`) : "no estimate"}"><span class="xl">fuel </span>~${v("fuel")}${f && f.grade ? ` <span class="grade g${esc(f.grade)}">${esc(f.grade)}</span>` : ""}</span>
-      <span class="xp" title="${f && fin(f.pass_own) ? `passes toward its own alliance zone (${v("pass_own_land")} seen landing there); the software does not see every pass` : "passes not analysed for this match"}"><span class="xl">passes </span>${v("pass_own")}</span>
-      <span class="xd" title="seconds it sat still for no visible reason (what the software saw)"><span class="xl">dead </span>${v("dead_s", 1)}<span class="xl"> s</span></span>
-      <span class="xm" title="distance driven, match start to end"><span class="xl">dist </span>${f && fin(f.dist_m) ? fx(toFt(f.dist_m)) : "–"}<span class="xl"> ft</span></span>`
-      : `<span class="xn dim">${esc(why)}</span>`}</div>`;
-  } else {
-    tail = "";
-  }
-  return `<div class="mrow${t ? "" : " untracked"}${mine ? ` mine-${mine}` : ""}">${name}${cells("red")}${cells("blue")}${score("red")}${score("blue")}${tail}</div>`;
+  return `<div class="mrow${t ? "" : " untracked"}${mine ? ` mine-${mine}` : ""}">${name}${cells("red")}${cells("blue")}${score("red")}${score("blue")}</div>`;
 }
 
-function matchTable(rows, opts) {
-  const head = `<div class="mrow mhead" aria-hidden="true"><div class="mc a-nm">Match</div><div class="mc h-red">Red alliance</div><div class="mc h-blue">Blue alliance</div>
-    <div class="mc h-sc">Score${opts.team ? ` ${offTag("TBA")}` : ""}</div>
-    ${opts.team ? `<div class="mc a-x mr-x"><span class="xr"></span><span class="xf" title="this team's fuel, estimate from video">Fuel <span class="est-tag">est.</span></span><span class="xp" title="passes toward its own alliance zone; the software does not see every pass">Passes</span><span class="xd" title="dead time: seconds sitting still for no visible reason">Dead s</span><span class="xm">Dist ft</span></div>`
-      : ""}</div>`;
-  return `<div class="mtable ${opts.team ? "tm" : "ev"}" role="list">${head}${rows.map((r) => matchRow(r, { ...opts, slot: opts.slotOf ? opts.slotOf.get(r.t && r.t.id) : null })).join("")}</div>`;
+export function matchTable(rows, opts) {
+  const head = `<div class="mrow mhead" aria-hidden="true"><div class="mc a-nm">Match</div><div class="mc h-red">Red alliance</div><div class="mc h-blue">Blue alliance</div><div class="mc h-sc">Score</div></div>`;
+  return `<div class="mtable ev" role="list">${head}${rows.map((r) => matchRow(r, opts)).join("")}</div>`;
 }
 
 // ------------------------------------------------------------------ sub-tabs (real links, so Back and new tabs work)
-function subTabs(items, on, label) {
+export function subTabs(items, on, label) {
   return `<nav class="subtabs" aria-label="${esc(label)}">${items.map(([id, text, href, off]) => off ? `<span class="st off" title="${esc(off)}">${esc(text)}</span>`
     : `<a class="st${id === on ? " on" : ""}" href="${href}"${id === on ? ` aria-current="page"` : ""}>${text}</a>`).join("")}</nav>`;
 }
@@ -135,7 +111,7 @@ function eventName(ek, short = false) {
   const e = (TBA.events[ek] && TBA.events[ek].event) || (TBA.index && TBA.index.events && TBA.index.events[ek]) || {};
   return (short ? e.short_name || e.name : e.name || e.short_name) || ek || "No event";
 }
-function eventInfo(ek) { return (TBA.events[ek] && TBA.events[ek].event) || (TBA.index && TBA.index.events && TBA.index.events[ek]) || {}; }
+export function eventInfo(ek) { return (TBA.events[ek] && TBA.events[ek].event) || (TBA.index && TBA.index.events && TBA.index.events[ek]) || {}; }
 
 // ------------------------------------------------------------------ event page
 // Three tabs, one source of numbers each: Matches (official results), Scouting (this project's video tracking) and Rankings
@@ -304,89 +280,6 @@ export function matchHeader(app, id, tab) {
         <div class="sb-foot">${result} ${o ? offTag("TBA") : ""}${m.tba_match_key ? ` · ${matchKeyLink(m.tba_match_key, "The Blue Alliance")}` : ""}</div></div>
     </div>
     ${subTabs([["play", "Playback", base], ["robots", "Robots", `${base}/robots`], ["auto", "Auto", `${base}/auto`]], tab, "Match views")}`;
-}
-
-// ------------------------------------------------------------------ team header (above Matches / Compare / Auto)
-export function teamHeader(app, team, tab) {
-  const el = $("teamHead"), has = !!app.index.teams[team];
-  const info = teamInfo(team) || {}, nick = nickname(team);
-  const where = [info.city, info.state_prov, info.country].filter(Boolean).join(", ");
-  const base = `/team/${encodeURIComponent(team)}`;
-  const noData = has ? null : "no tracked matches for this team";
-  el.innerHTML = `
-    <nav class="crumbs" aria-label="Breadcrumb"><a href="/teams">Teams</a><span aria-hidden="true">›</span><span>${esc(team)}</span></nav>
-    <div class="page-head">
-      <h1>Team ${esc(team)}${nick ? ` <span class="t-nick">${esc(nick)}</span>` : ""}</h1>
-      <p class="dim">${where ? `${esc(where)} · ` : ""}${tbaTeamLink(team, Object.keys(TBA.events)[0] || null, { text: "The Blue Alliance" })}
-        · <a class="tba" href="${SB_SITE}/team/${encodeURIComponent(team)}" target="_blank" rel="noopener">Statbotics</a></p>
-    </div>
-    ${subTabs([["matches", "Matches", base], ["compare", "Compare matches", `${base}/compare`, noData], ["auto", "Auto routines", `${base}/auto`, noData]], tab, "Team pages")}`;
-}
-
-// ------------------------------------------------------------------ team page: Matches tab
-export class TeamView {
-  constructor(app) { this.app = app; }
-
-  async show(team) {
-    const app = this.app, el = $("view-team"), index = app.index;
-    const [season, figs] = await Promise.all([loadSeason(index).catch(() => null), loadFigures(index)]);
-    const entries = index.teams[team] || [];
-    const slotOf = new Map(entries.map((e) => [e.match, e.slot]));
-    // events: where it has a tracked match, plus every event whose official team list has it
-    const eks = new Set(entries.map((e) => (app.matchById.get(e.match) || {}).event_key).filter((k) => k !== undefined && k !== null));
-    for (const [ek, ev] of Object.entries(TBA.events)) if (ev.teams && ev.teams[team]) eks.add(ek);
-    const order = [...eks].sort((a, b) => (eventInfo(a).start_date || "9999").localeCompare(eventInfo(b).start_date || "9999") || a.localeCompare(b));
-    if (!order.length) { el.innerHTML = `<p class="dim">No matches for team ${esc(team)} on this site. ${tbaTeamLink(team, null, { text: "The Blue Alliance" })}</p>`; return; }
-    const st = season && season.teams[team];
-    let W = 0, L = 0, T = 0, nOff = 0;
-    const sections = order.map((ek) => {
-      const rows = eventRows(this.app, ek).filter((r) => (r.t && slotOf.has(r.t.id)) || (r.o && ["red", "blue"].some((a) => r.o[a].teams.includes(+team) || r.o[a].surrogates.includes(+team))));
-      for (const r of rows) {
-        if (!r.o || !played(r.o)) continue;
-        nOff++;
-        const a = ["red", "blue"].find((x) => r.o[x].teams.includes(+team) || r.o[x].surrogates.includes(+team));
-        if (!a) continue;
-        if (r.o.winner === a) W++; else if (r.o.winner) L++; else T++;
-      }
-      return this.eventSection(ek, team, rows, st && st.events[ek], figs, slotOf);
-    });
-    const s = st ? st.season : null, o = official(team, null);
-    const tile = (lab, num, sub = "") => `<div class="tile"><div class="lab">${lab}</div><div class="num">${num}</div>${sub ? `<div class="sub dim">${sub}</div>` : ""}</div>`;
-    const part = (k) => (s && fin(s[k]) && fin(s.extras_n) && s.extras_n < s.n ? `from ${s.extras_n} of ${s.n} tracked matches` : "");
-    const sb = s && s.sb;
-    el.innerHTML = `
-      <div class="home-tiles team-tiles">
-        ${tile("Matches tracked", s ? int(s.n) : "0", [nOff ? `of ${int(nOff)} official matches played` : "", s && s.dnp ? `did not play in ${int(s.dnp)} (not counted)` : "", s && s.doubt ? `may not have played in ${int(s.doubt)} (not counted)` : ""].filter(Boolean).join(" · "))}
-        ${tile(`Record ${offTag("TBA")}`, nOff ? `${W}–${L}–${T}` : "–", o.events ? `qualifications ${o.w}–${o.l}–${o.t}; best rank ${o.best.rank}/${o.best.count}` : "W–L–T, all official matches")}
-        ${tile(`Fuel / match <span class="est-tag">est.</span>`, s ? `~${fx(s.fuel)}` : "–", s ? `range ${fx(s.fuel_lo)}–${fx(s.fuel_hi)} · auto ${fx(s.auto, 1)}` : "")}
-        ${tile("Passes / match", s && fin(s.pass_own) ? `${fx(s.pass_own, 1)}${part("pass_own") ? "*" : ""}` : "–", s && fin(s.pass_own) ? [`${fx(s.pass_own_land, 1)} seen landing in its zone`, part("pass_own")].filter(Boolean).join(" · ") : "not analysed yet")}
-        ${tile("Dead time / match", s && fin(s.dead_s) ? `${fx(s.dead_s, 1)}<small> s</small>${part("dead_s") ? "*" : ""}` : "–", s && fin(s.dead_s) ? part("dead_s") || "sitting still for no visible reason" : "not analysed yet")}
-        ${tile("Distance / match", s && fin(s.dist_m) ? `${fx(toFt(s.dist_m))}<small> ft</small>` : "–", s && fin(s.spd_p95) ? `top speed ${fx(toFt(s.spd_p95), 1)} ft/s` : "")}
-        ${tile(`EPA <a class="tba" href="${SB_SITE}/team/${encodeURIComponent(team)}" target="_blank" rel="noopener">Statbotics</a>`, sb && fin(sb.epa) ? fx(sb.epa, 1) : "–", sb && fin(sb.rank_w) ? `world rank ${sb.rank_w} of ${sb.of_w}${fin(sb.rank_d) ? ` · district ${sb.rank_d}` : ""}` : "no season rating")}
-      </div>
-      <p class="note small">One section per event, by date. Every official match is listed; greyed rows were not tracked. The team's own number is
-        outlined; W / L is its result. Fuel, passes, dead time and distance are this robot's numbers from the video (estimates; the software does not see every pass).
-        * = from only some of its tracked matches. Team numbers in tracked matches were mostly read by software, not confirmed by a person.</p>
-      ${sections.join("")}`;
-  }
-
-  eventSection(ek, team, rows, est, figs, slotOf) {
-    const ev = TBA.events[ek], rk = ev && ev.rankings && ev.rankings.teams && ev.rankings.teams[team];
-    const nT = rows.filter((r) => r.t).length;
-    const facts = [
-      rk ? `Rank <b>${rk.rank}</b> of ${ev.rankings.count}` : "",
-      rk ? `record <b>${rk.wins}–${rk.losses}–${rk.ties}</b> <span class="dim">(quals)</span>` : "",
-      `${nT - (est && est.dnp ? est.dnp : 0) - (est && est.doubt ? est.doubt : 0)} of ${rows.length} matches tracked`,
-      est && est.dnp ? `did not play in ${est.dnp}` : "",
-      est && est.doubt ? `may not have played in ${est.doubt} (not counted)` : "",
-      est && fin(est.fuel) ? `fuel ~${fx(est.fuel)} / match <span class="est-tag">est.</span>` : "",
-      est && est.sb && fin(est.sb.epa) ? `EPA ${fx(est.sb.epa, 1)}` : "",
-    ].filter(Boolean).join(" · ");
-    return `<section class="t-event">
-      <h2><a href="/event/${encodeURIComponent(ek)}">${esc(eventName(ek))}</a> <span class="dim small">${esc(fmtDates(eventInfo(ek)))}</span></h2>
-      <p class="t-facts">${facts}</p>
-      ${rows.length ? matchTable(rows, { ek, figs, team, slotOf }) : `<p class="dim small">No matches listed.</p>`}</section>`;
-  }
 }
 
 // ------------------------------------------------------------------ Teams page (/teams)
