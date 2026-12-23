@@ -1,5 +1,5 @@
-"""Robot headings: which way each robot's chassis points, from single pictures of it (OPT-IN: FRC_HEADINGS=1; off =
-nothing is read, run or written, and the export is unchanged).
+"""Robot headings: which way each robot's chassis points, from single pictures of it (on by default since 22 Dec
+2026; FRC_HEADINGS=0 = off: nothing is read, run or written, and the export is unchanged).
 
     python -m frc_vision_scout.headings --match <id>[,<id>...]            # look (video, GPU or CPU) + track (CPU)
     python -m frc_vision_scout.headings --match <id> --only look|track|cut
@@ -24,7 +24,7 @@ view_cameras.json when the match has alliance views); track also needs tracks.cs
    Nothing is invented: a frame farther than GAP_S from the robot's nearest look has no row.
 3. export (dashboard_export): `export_fields`, one added key "headings" in frames.json (docs/headings.md: the format).
 
-In the pipeline (FRC_HEADINGS=1): look rides on the alliance-view pass (`views.run` feeds `Tap` the frames it decodes),
+In the pipeline: look rides on the alliance-view pass (`views.run` feeds `Tap` the frames it decodes),
 track runs in the batch's export stage, just before the export (`run_extra`).
 
 headings.csv: frame, slot, angle (0-90, chassis angle modulo a quarter turn), sure (1: ANGLE_SURE or more of the
@@ -41,7 +41,8 @@ gives each team the quarter turns to add and whether that is settled; a team not
 FRC_HEADINGS_CROPS: a folder of stored pictures (--only cut); the batch looks at those when the view pass made no looks.
 
 Weights: WORK_DIR/models/headings/headings_r102.pt (FRC_HEADINGS_WEIGHTS overrides; not in the repository, sha256 in
-docs/headings.md). A missing file is an error when the option is on.
+docs/headings.md). Without the file the pipeline says so and goes on without
+an angle; this module's own command stops.
 """
 from __future__ import annotations
 
@@ -84,11 +85,11 @@ CROPS_SUFFIX = "_crops.pkl"
 
 
 def enabled() -> bool:
-    """FRC_HEADINGS: 1/on/true/yes = on; unset, empty or 0/off/false/no = off (the default)."""
+    """FRC_HEADINGS: unset, empty or 1/on/true/yes = on (the default since 22 Dec 2026); 0/off/false/no = off."""
     v = os.environ.get(ENV, "").strip().lower()
-    if v in ("", "0", "off", "false", "no"):
+    if v in ("0", "off", "false", "no"):
         return False
-    if v in ("1", "on", "true", "yes"):
+    if v in ("", "1", "on", "true", "yes"):
         return True
     raise ValueError(f"{ENV}={v!r}: use 1/on or 0/off")
 
@@ -108,8 +109,21 @@ def fronts_path() -> Path:
 def require_weights() -> Path:
     p = weights_path()
     if not p.exists():
-        raise FileNotFoundError(f"{ENV} is on but the weights are missing: {p} (docs/headings.md)")
+        raise FileNotFoundError(f"the weights for the robot angle are missing: {p} (docs/headings.md)")
     return p
+
+
+def weights_there() -> bool:
+    """Whether the pipeline can measure headings here; says so when it cannot."""
+    p = weights_path()
+    if not p.exists():
+        print(f"  headings: no robot angle, the weights file is missing: {p} (docs/headings.md; {ENV}=0 turns this off)", flush=True)
+    return p.exists()
+
+
+def looker_or_none(device: str | None = None):
+    """The networks for the view pass; None when the option is off or the weights file is missing."""
+    return Looker(device) if enabled() and weights_there() else None
 
 
 # ------------------------------------------------------------------------------------------------ cameras
@@ -845,16 +859,17 @@ def export_fields(slots, od: Path) -> dict | None:
 
 # ------------------------------------------------------------------------------------------------ command line
 def run_extra(match_id: str) -> bool:
-    """FRC_HEADINGS=1, inside the batch: before the export. Uses the looks the view pass made; when there are none (no
+    """Inside the batch, before the export (FRC_HEADINGS=0: not at all). Uses the looks the view pass made; when there are none (no
     alliance views, or older detections) it looks now, on FRC_DETECT_DEVICE or the CPU. False when the option is off.
-    Missing weights are an error; any other failure is printed and the match goes on without headings."""
+    Missing weights or any failure: a message, and the match goes on without headings (none of an earlier run stay)."""
     if not enabled():
         return False
     from .config import out_dir
 
-    require_weights()
     try:
         if not looks_current(match_id):
+            if not weights_there():
+                raise FileNotFoundError(weights_path().name)
             c = os.environ.get("FRC_HEADINGS_CROPS")       # stored pictures, for a match whose video is gone
             look(match_id, crops=Path(c) if c and (Path(c) / f"{match_id}{CROPS_SUFFIX}").exists() else None)
         track(match_id)

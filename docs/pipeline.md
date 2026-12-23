@@ -444,16 +444,18 @@ the crops, 12 s for reading them. Reading only one crop per robot and second los
 `FRC_SIDE_VIEWS=off` ignores the views, as before the experiment. `cmp2026_full`, the same broadcast without side views,
 is not touched.
 
-### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, off by default)
+### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, on by default)
 
 The broadcast's two alliance views (the low corner cameras shown under the field view) often show a robot that the
-field camera cannot: behind its hub, behind people at the near guardrail, under the near trench. With
-`FRC_VIEWS_TRACKER=1` the tracker uses them while it builds and joins track pieces (`track_views.py`; experiment 76,
+field camera cannot: behind its hub, behind people at the near guardrail, under the near trench. The
+tracker uses them while it builds and joins track pieces, by default since 22 Dec 2026 (`FRC_VIEWS_TRACKER=0` = off;
+`track_views.py`; experiment 76,
 `data/work/exp76_alliance_views_tracker_20261219/`):
 
 1. A GPU view pass per match, before the tracker: `python -m frc_vision_scout.views --match <m>[,<m>...]` writes
    `view_detections.csv` and `view_cameras.json` (a camera fit per view from its AprilTags; about 13-19 s a match on
-   the home PC's Radeon RX 9070 XT, a second decode of the video). With the setting on, a lens fit of the normal
+   the home PC's Radeon RX 9070 XT, a second decode of the video). The season queue does this itself; `batch run` does
+   not, and without it the tracker says so and uses the field camera alone. With the setting on, a lens fit of the normal
    picture that folds inside the view is refitted with the layout's lens prior.
 2. View detections that a field detection already explains are dropped; the rest become view track pieces with an
    honest uncertainty (poor along the camera's line of sight). Boxes cut by the bottom of the view or by the score bar
@@ -465,7 +467,7 @@ field camera cannot: behind its hub, behind people at the near guardrail, under 
    explained by the field camera) is dropped.
 3. The stitching program may join field piece -> view piece -> field piece; view pieces never start or end a chain,
    and two pieces on the same spot cannot both be used. The smoother uses the view positions as measurements.
-4. `FRC_VIEWS_TRACKER_READS=1` (also off by default) adds the reader's end-view crops that sit on a view piece as
+4. `FRC_VIEWS_TRACKER_READS=1` (off by default) adds the reader's end-view crops that sit on a view piece as
    automatic reads (after the combined naming rule, as bumper evidence).
 
 Strict mode (experiment 76 part 3; on with the setting, `FRC_VIEWS_TRACKER_STRICT=0` gives part 2's looser rules).
@@ -541,7 +543,7 @@ nor is the Houston and California layout (`track_joint.LAYOUTS`): it was not mea
 
 #### Alliance views in the site data (for the match page, the 3D view and the simulated-video tools)
 
-Written by `dashboard_export` only when `tracks.csv` has `pos_state` (the tracker ran with `FRC_VIEWS_TRACKER=1`).
+Written by `dashboard_export` only when `tracks.csv` has `pos_state` (the tracker ran with `FRC_VIEWS_TRACKER` on).
 Without it nothing below exists and the files are byte for byte as before. Every older field, `status` included, is
 unchanged: a frame placed from a view is still `c` in `status`.
 
@@ -820,7 +822,7 @@ balls. With `FRC_VIEW_LAUNCHES=1` the batch runs `view_launches.py` after the fu
 `python -m frc_vision_scout.view_launches --match <match>`. It counts **launches** at the robot's own hub, misses
 included. It does not say which balls went in. With this switch alone nothing reads its files: `launches.csv`, the fuel split,
 the export and the site stay as they are, and a failure is printed and the match goes on. To use the counts for the fuel
-split and in the export, set `FRC_FUEL_FROM_VIEWS=1` instead (next section).
+split and in the export is the default, without this switch (next section).
 
 It needs `tracks.csv`, `launches.csv`, `overlay_summary.json` and a fitted view in `view_cameras.json`, so the view pass
 must have run, and the split layout (Ontario). It decodes the video once more. In two processes
@@ -932,7 +934,7 @@ repeat matches the method was developed on, so this shows that it survives a new
 | Launches counted that were none | 46 -> 53 | 29 -> 9 |
 | Mean error per robot | 40 -> 8 shots | 145 -> 43 |
 | True shots inside the range | 6 of 6 | 6 of 6 |
-| Fuel per robot with `FRC_FUEL_FROM_VIEWS=1`, mean error | 9.0 -> 3.7 balls | 26.0 -> 7.3 |
+| Fuel per robot, split from these counts, mean error | 9.0 -> 3.7 balls | 26.0 -> 7.3 |
 
 On 51 real matches held back (102 alliances) there is only the score bar. A counter that sees every launch cannot be below the
 balls scored:
@@ -971,11 +973,12 @@ Known limits:
 
 It takes 2 to 3 minutes a match in two processes on the busy batch PC (3.5 in one) and at most 1.7 GB of memory for all of them.
 
-### Fuel from the alliance views (`FRC_FUEL_FROM_VIEWS`, off by default)
+### Fuel from the alliance views (`FRC_FUEL_FROM_VIEWS`, on by default)
 
-With `FRC_FUEL_FROM_VIEWS=1` the batch runs the launch counter above before the fuel stage (`FRC_VIEW_LAUNCHES` is not
-needed), and the fuel split rests on its counts (`fuel_views.py`, experiment 103). For a single match with the counter's files
-in place, `frc-vision-scout fuel <match> --force` with the switch set is enough.
+Since 22 Dec 2026 the batch runs the launch counter above before the fuel stage (`FRC_VIEW_LAUNCHES` is not
+needed), and the fuel split rests on its counts (`fuel_views.py`, experiment 103). `FRC_FUEL_FROM_VIEWS=0` gives the split from the
+field camera's launches. For a single match `frc-vision-scout fuel <match> --force` does the same; it counts only when the
+counter's files are missing or older than the tracks.
 
 - For every alliance whose own alliance camera was placed, its robots' launches come from `view_launches.csv` instead of
   `launches.csv`; a flight marked `maybe_two` counts as two balls. Human throws still come from the field camera, which is the

@@ -19,7 +19,7 @@ def _det(rows):
 def test_switches(monkeypatch):
     monkeypatch.delenv(TV.ENV, raising=False)
     monkeypatch.delenv(TV.READS_ENV, raising=False)
-    assert not TV.enabled() and not TV.reads_enabled()
+    assert TV.enabled() and not TV.reads_enabled()      # on by default since 22 Dec 2026
     monkeypatch.setenv(TV.ENV, "1")
     assert TV.enabled()
     monkeypatch.setenv(TV.ENV, "off")

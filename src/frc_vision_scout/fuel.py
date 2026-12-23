@@ -97,7 +97,7 @@ Model (per alliance a; frames f; all launches are rows of launches.csv with targ
 Wasted hub launches: own_hub launches whose expected counting time (launch + median lag) falls when the hub
   cannot count (arrow off for longer than the measured post-arrow counting tail). Launches whose expected
   counting time is after the buzzer (the bar stops counting there) are reported separately ('after_buzzer').
-Launches from the alliance views (FRC_FUEL_FROM_VIEWS=1, off by default; fuel_views.py, experiment 103): for an
+Launches from the alliance views (on by default, FRC_FUEL_FROM_VIEWS=0 = off; fuel_views.py, experiment 103): for an
   alliance whose own alliance camera was placed, e_j comes from the launch counter's view_launches.csv instead of
   launches.csv (human throws still from launches.csv), and no robot gets more balls than the high of its launch count.
   The rest of the model is the same. Rows gain launch_source, fuel_report.json gains launch_source and robot_launches.

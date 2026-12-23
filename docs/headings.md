@@ -1,6 +1,6 @@
 # Robot headings
 
-Which way each robot's chassis points, about five times a second. Off by default: `FRC_HEADINGS=1` turns it on.
+Which way each robot's chassis points, about five times a second. On by default since 22 Dec 2026: `FRC_HEADINGS=0` turns it off.
 Code: `src/frc_vision_scout/headings.py`; study: `experiments/orientation/`; tests: `tests/test_headings.py`.
 
 ## The key in frames.json
@@ -52,12 +52,12 @@ of it, with its own certainty.
 
 ## Running it
 
-- **In the pipeline** (`FRC_HEADINGS=1`): the alliance-view pass looks at the robots in the frames it decodes anyway; the batch
+- **In the pipeline** (unless `FRC_HEADINGS=0`): the alliance-view pass looks at the robots in the frames it decodes anyway; the batch
   turns the looks into headings just before the export. A match without alliance views is looked at in a decode of its own.
   Cost on the home PC with two cores: 8 to 10 s a match on top of a view pass of 27 to 36 s, plus about 6 s once per process
   (the card builds its kernels); 0.3 s in the batch. A decode of its own takes about 20 s.
-- **In the season queue:** add to `env` in `queue.json`: `FRC_HEADINGS` 1, `FRC_HEADINGS_WEIGHTS` and `FRC_HEADINGS_FRONTS`
-  (full paths). The views and final phases then do the rest.
+- **In the season queue:** put the two files into the queue's own `data/work/models/headings/`, or name them under `env` in `queue.json`:
+  `FRC_HEADINGS_WEIGHTS` and `FRC_HEADINGS_FRONTS` (full paths). The views and final phases then do the rest.
 - **Alone, on a finished match:** `python -m frc_vision_scout.headings --match <id>[,<id>]`, then export again.
 - **Without the video:** `--only cut --crops <folder>` stores a picture of every robot, 10 looks a second (about 45 MB a match);
   `--crops <folder>` later reads them, and so does the batch with `FRC_HEADINGS_CROPS=<folder>` when a match has no looks. They
@@ -67,7 +67,7 @@ of it, with its own certainty.
 ## The model file
 
 `data/work/models/headings/headings_r102.pt` (`FRC_HEADINGS_WEIGHTS` for another place), 4,406,283 bytes, sha256
-`f7f145208fbc336f4ba18fc65a1dca9a6db2c0efd47199078effb0640d0541ba`. Not in the repository. With the option on, a missing file is an error.
+`f7f145208fbc336f4ba18fc65a1dca9a6db2c0efd47199078effb0640d0541ba`. Not in the repository. Where the file is missing, the pipeline says so and the match has no angle; `python -m frc_vision_scout.headings` stops.
 Two networks of 545,512 weights (field picture, alliance views), trained on eight simulated match files and on pictures of 102 real
 teams from 66 matches (Niagara, Cabarrus, Pinnacles, Half Moon Bay). The real pictures were labelled by the other looks at the same
 robot, first with the older network, then again with networks that had not seen that event.

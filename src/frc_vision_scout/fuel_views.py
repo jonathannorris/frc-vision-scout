@@ -1,4 +1,5 @@
-"""Fuel per robot from the launches counted in the alliance views (OPT-IN: FRC_FUEL_FROM_VIEWS=1; off = nothing changes).
+"""Fuel per robot from the launches counted in the alliance views (on by default since 22 Dec 2026;
+FRC_FUEL_FROM_VIEWS=0 = the split from the field camera's launches alone, as before).
 
 The fuel stage shares each ball the score bar counts among the alliance's robots by the launches seen a moment before
 (fuel.py). The field camera's launch finder (shots.py) misses most balls of a fast shooter. The launch counter of the
@@ -50,11 +51,11 @@ DOUBT_FUEL, DOUBT_RATIO = 100, 2.0   # in Ontario at most 1.74 times the bar on 
 
 
 def enabled() -> bool:
-    """FRC_FUEL_FROM_VIEWS: 1/on/true/yes = on; unset, empty or 0/off/false/no = off (the default)."""
+    """FRC_FUEL_FROM_VIEWS: unset, empty or 1/on/true/yes = on (the default since 22 Dec 2026); 0/off/false/no = off."""
     v = os.environ.get(ENV, "").strip().lower()
-    if v in ("", "0", "off", "false", "no"):
+    if v in ("0", "off", "false", "no"):
         return False
-    if v in ("1", "on", "true", "yes"):
+    if v in ("", "1", "on", "true", "yes"):
         return True
     raise ValueError(f"{ENV}={v!r}: use 1/on or 0/off")
 
@@ -73,6 +74,15 @@ def count_launches(match_id: str) -> bool:
         for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE):
             (out_dir(match_id) / f).unlink(missing_ok=True)
         return False
+
+
+def counts_current(match_id: str) -> bool:
+    """The counter's files are there and not older than the tracks they were counted with."""
+    from . import view_launches as VL
+
+    od = out_dir(match_id)
+    ps = [od / f for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE)]
+    return all(p.exists() for p in ps) and min(p.stat().st_mtime for p in ps) >= (od / "tracks.csv").stat().st_mtime
 
 
 def _al(slot: str) -> str:

@@ -4,6 +4,7 @@ from the match start. And video.iter_frames numbers frames truthfully when asked
 Run: python data/work/exp23_reader_fast_20261213/scripts/run_tests_nopytest.py tests/test_tracker_window.py"""
 import json
 import tempfile
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -374,6 +375,7 @@ def test_robot_table_tail_only_widens_where_ball_tracklets_may_start():
     assert rob.xy_fn("R1")(np.array([19, 23]))[:, 0].tolist() == [20.0, 20.0]
 
 
+@mock.patch.dict("os.environ", {"FRC_FUEL_FROM_VIEWS": "0"})      # tracks without the columns the counted attempts need
 def test_fuel_reads_the_counter_past_the_tracks_and_robots_hold_their_place():
     """the tracks now end on the last frame before the buzzer; the score bar still counts balls after it (2026oncmp2
     sf6m1: blue +14 on the buzzer frame; 2026ontor qm15 blue: its final reading 5.0 s after it), so
