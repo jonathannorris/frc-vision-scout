@@ -1020,6 +1020,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
     seen_als, caps = views["alliances"] if views else [], _limits_split(inp, est)
     low_als = views.get("low", []) if views else []
     shared = FR.published(inp, est, rb, caps)[0]      # fuel_range.py: robots whose attempts were counted in their view
+    bare = FR.bare(inp, est)
     n_balls = lambda x: int(round(x.balls.sum())) if "balls" in x else len(x)   # a flight may stand for two balls
     rows, arows = [], []
     for al in ALLIANCES:
@@ -1059,6 +1060,8 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                 if al in low_als:
                     g = "B" if g == "A" else g
                     why += "; fewer scoring attempts were seen than balls scored, so split by the field camera"
+                if al in bare:
+                    why += f"; the score bar rose by {bare[al]} while hardly any scoring attempt was seen, so the range is wider"
                 rows.append(dict(
                     slot=src, team=inp.teams[src], alliance=al, period=pn,
                     start_frame=a if pn != "total" else inp.periods[0][1],
@@ -1391,7 +1394,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
             al: (int(total[al]), int((human == f"HP_{al}").sum())) for al in ALLIANCES},
             fuel={(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()} | {
                 (s, "teleop"): teleop_range(inp, rf, s, _limits_split(inp, results["est"]))[1] for s in SLOTS}, more=limits(inp, results["est"]),
-            bar={(r.alliance, r.period): int(r.counter_balls) for r in af.itertuples()})
+            bar={(r.alliance, r.period): int(r.counter_balls) for r in af.itertuples()}, unseen=FR.beyond(inp, results["est"], rb))
         rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
     rep["bursts"] = bursts(inp, results["est"])
     # unattributed balls: how many and when

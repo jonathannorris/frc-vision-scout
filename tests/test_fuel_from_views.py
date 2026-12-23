@@ -129,6 +129,7 @@ def test_the_bar_decides_when_it_has_more_balls_than_launches(match, monkeypatch
     inp, est, rf, af = split(m)
     more = fuel.limits(inp, est)
     n = {(r["slot"], r["period"]): r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=more,
+                                                              unseen=fuel.FR.beyond(inp, est, fuel.range_bounds(inp, est)),
                                                               fuel={k: r.fuel_low for k, r in rf.iterrows()})}
     r, a = rf.loc[("R1", "total")], n["R1", "total"]
     assert r.fuel_est > 15 and a["shots"] == r.fuel_est and a["shots_added"] == r.fuel_est - 3      # launches were missed
@@ -136,7 +137,7 @@ def test_the_bar_decides_when_it_has_more_balls_than_launches(match, monkeypatch
     assert af.loc[("red", "total")].unattributed == 50 - r.fuel_est and af.check_sum_ok.all()       # no launch near: nobody's
     tl, atl = fuel.timelines(inp, {"est": est})
     q = tl[tl.slot == "R1"]
-    assert (q.fuel_low <= q.fuel_est).all() and (q.fuel_est <= q.fuel_high).all() and q.fuel_high.max() <= more["R1"]["total"][1]
+    assert (q.fuel_low <= q.fuel_est).all() and (q.fuel_est <= q.fuel_high).all() and q.fuel_high.max() <= n["R1", "total"]["shots_high"]
     a = atl[atl.alliance == "red"]
     assert (a.robots_est + a.human_player + a.unattributed == a.counter).all()
 
@@ -218,6 +219,33 @@ def test_an_alliance_with_far_fewer_launches_than_balls_is_split_as_without_a_vi
     assert rows["B1", "total"]["attempts_low"] is False
     views(r1[:39] + b1, fitted=("blue",))
     assert {r["attempts_low"] for r in _both(m, monkeypatch)[1].values() if r["alliance"] == "red"} == {None}
+
+
+def test_a_robot_hidden_for_a_while_has_a_higher_high_and_its_partner_a_lower_low(match, monkeypatch):
+    from frc_vision_scout import fuel_range as FR
+
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    seen = [(100 + 6 * i, "R1", "own_hub", 0) for i in range(40)] + [(103 + 24 * i, "R2", "own_hub", 0) for i in range(10)] + \
+           [(100 + 20 * i, "B1", "own_hub", 0) for i in range(12)]
+    monkeypatch.setattr(FV, "LOW_RATIO", 0)
+    views([r for r in seen if r[1] != "R1" or not 130 < r[0] < 300])                   # R1 behind the tower, R2 seen as before
+    _, est, rf, _ = split(m)
+    inp = fuel.load_inputs(m)
+    rb = fuel.range_bounds(inp, est)
+    assert set(FR.bare(inp, est)) == {"red"} and rf.loc[("R1", "total")].fuel_high >= 40 and rf.loc[("R2", "total")].fuel_low <= 10
+    more = FR.beyond(inp, est, rb)
+    a = {(r["slot"], r["period"]): r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, more=fuel.limits(inp, est),
+                                                              fuel={k: r.fuel_low for k, r in rf.iterrows()}, unseen=more)}
+    for (s, p), r in rf.iterrows():
+        assert r.fuel_low <= r.fuel_est <= r.fuel_high
+        if (s, p) in a and s[0] == "R":
+            assert r.fuel_high <= a[s, p]["shots_high"]
+    blue = rf.loc[[("B1", "total"), ("B2", "total")], ["fuel_low", "fuel_high"]]
+    monkeypatch.setattr(FR, "UNCOUNTED_LEAST", 1e9)                                     # without the widening
+    old = split(m)[2]
+    assert blue.equals(old.loc[blue.index, ["fuel_low", "fuel_high"]]) and old.loc[("R1", "total")].fuel_high < rf.loc[("R1", "total")].fuel_high
+    assert (old.fuel_est == rf.fuel_est).all()                                          # never the estimate
 
 
 def test_a_match_without_shifts_has_all_of_teleop_in_one_period(match, monkeypatch):
