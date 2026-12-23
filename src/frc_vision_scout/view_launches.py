@@ -1219,7 +1219,9 @@ class Counter:
             for al in (0, 1):
                 g = {n: a for n, a in area.items() if self.rows[n]["own"] and self.rows[n]["i"] >= 0 and self.rows[n]["al"] == al}
                 if g:
-                    base = max(float(np.quantile(list(g.values()), 0.35)), 0.6)
+                    # flights with hidden places are often pale: they would make every other look large
+                    clear = [a for n, a in g.items() if self.rows[n]["flight"]["open"].all()]
+                    base = max(float(np.quantile(clear or list(g.values()), 0.35)), 0.6)
                     rel.update({n: float(np.log(np.clip(a / base, 0.4, 4.0))) for n, a in g.items()})
         out = {}
         for i in range(6):

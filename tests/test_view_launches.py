@@ -450,3 +450,18 @@ def test_a_blind_place_is_neither_for_nor_against():
     assert VL.judged(t, j).all()
     t = np.r_[np.arange(6), np.arange(12, 18)]                           # leaves the picture; nothing to see where it comes back
     assert list(VL.judged(t, np.r_[np.arange(6), [VL.BLIND] * 6])) == [True] * 6 + [False] * 6
+
+
+def test_pale_flights_do_not_make_the_others_look_like_two_balls():
+    def row(area, hidden, i):
+        r = dict(i=i, own=True, al=1, target="own_hub", pic="view", flight=dict(open=np.array([True] * 9 + [not hidden])))
+        return r, area
+
+    rows = [row(1.0, False, 3) for _ in range(20)] + [row(0.5, True, 4) for _ in range(20)]
+    c = VL.Counter([], None)
+    c.pics, c.rows, areas = ["view"], [r for r, _ in rows], {n: a for n, (_, a) in enumerate(rows)}
+    c._areas = lambda pic: areas
+    with_pale = c.volley()
+    c.rows, areas = c.rows[:20], {n: 1.0 for n in range(20)}
+    alone = c.volley()
+    assert all(with_pale[n] == pytest.approx(alone[n]) for n in range(20)) and max(alone.values()) < 0.2
