@@ -25,6 +25,11 @@ stage that was cut off.
 **The first matches again:** `push_code.sh <commit> first`, then `ctl first <event>` once the event is finished: its first 12 matches are named again with the event's
 own photos (`first_matches.py`, beside the run). Bring the event home (`whole`) only after that.
 
+**Robots that were never on the field:** once an event is finished, look at every slot seen in less than 35 % of the match whose number was not read from
+the bumper (`method` in `identities.json` other than `auto_read`): stills of both colours with `noshow_stills`, two agents who do not know each other's answer
+([the rule](../../docs/pipeline.md)). Where both are certain, `tools/absent.py ~/frc-rematch entries.json` enters it and runs the match again from the tracker on
+(no video, no card; `--try` works it out and replaces nothing); the version before stays in `absent/before`. Bring those matches home again.
+
 **Photos:** the matcher starts with an empty library (`models/base_empty`); each event builds its own store. A folder `models/base_run*` made by
 `make_base.py` from this run's stores may be named in the plan (`FRC_MATCHER_BASE_LIBRARY`); the check accepts no other.
 
