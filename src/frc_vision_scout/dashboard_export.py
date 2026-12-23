@@ -626,6 +626,24 @@ def signatures_unchanged(match_id: str, sig: dict) -> list[str]:
     return changed
 
 
+def launch_tables_of(match_id: str, src: dict) -> dict:
+    """src with launches.csv and shooting.csv from the counter that gives tables.robot_launches, for the alliances it
+    counted (fuel_views.launch_tables); src itself when the fuel stage ran without FRC_FUEL_FROM_VIEWS."""
+    from . import fuel_views as FV
+
+    used = ((src.get("fuel_report.json") or {}).get("launch_source") or {}).get("alliances") or {}
+    if "launches.csv" not in src or all(v == "field_camera" for v in used.values()):
+        return src
+    views = FV.read(match_id, None, 0, 10 ** 9)
+    if not views["alliances"]:
+        return src
+    out = dict(src)
+    for name, df in zip(("launches.csv", "shooting.csv"), FV.launch_tables(match_id, views)):
+        df = df.astype(object).where(df.notna(), "")
+        out[name] = Table(name, list(df.columns), [[str(v) for v in r] for r in df.itertuples(index=False)])
+    return out
+
+
 def staleness(match_id: str, sig: dict) -> list[str]:
     out = []
     for f, deps in DEPENDS.items():
@@ -826,7 +844,7 @@ def stall_export(rec: dict, fm, ev: dict, fps: float) -> dict:
 def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
           yt: YouTubeTitles | None = None) -> tuple[dict, dict]:
     warnings: list[str] = staleness(match_id, sig)
-    src, dropped = drop_negative_frames(src)
+    src, dropped = drop_negative_frames(launch_tables_of(match_id, src))
     if dropped:   # the video starts after the match did (overlay match_start < 0): no picture for those frames
         warnings.append(f"the video starts {dropped} analysis frames after the match start: track rows before the "
                         f"first video frame are left out")
