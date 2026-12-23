@@ -75,3 +75,31 @@ def test_frame_rate_without_the_video(match, noted, want):
     (root / "videos" / f"{M}.mp4").unlink()
     (root / "out" / M / "status.json").write_text(json.dumps({"info": {"video": {"native_fps": noted}}}))
     assert cfg.native_fps_fraction(M) == want
+
+
+def test_alliance_view_sightings_are_kept_whole(match, monkeypatch):
+    import numpy as np
+
+    from frc_vision_scout import view_balls as VB
+
+    root, _ = match
+    rng, calls = np.random.default_rng(1), []
+    D = np.c_[np.repeat(np.arange(10, 40), 3), rng.random((90, 11))].astype(np.float32)
+    K = rng.integers(0, 256, (30, VB.MASK_SHAPE[0] * VB.MASK_SHAPE[1] // 8), dtype=np.uint8)
+
+    def finder(m, a, b, workers=1):
+        calls.append((a, b))
+        return D[(D[:, 0] >= a) & (D[:, 0] <= b)], K[a - 10:b - 9]
+    monkeypatch.setattr(VB, "_search", finder)
+    same = lambda got, a, b: np.array_equal(got[0], finder(M, a, b)[0]) and np.array_equal(got[1], K[a - 10:b - 9])      # noqa: E731
+    assert same(VB.search(M, 10, 39), 10, 39)
+    calls.clear()
+    assert same(VB.search(M, 10, 39), 10, 39) and same(VB.search(M, 15, 30), 15, 30) and len(calls) == 2      # both calls are same()'s own
+    (root / "videos" / f"{M}.mp4").unlink()
+    monkeypatch.delenv("FRC_KEEP_SIGHTINGS")
+    calls.clear()
+    d, k = VB.search(M, 10, 39)
+    assert np.array_equal(d, D) and np.array_equal(k, K) and not calls
+    monkeypatch.setattr(VB, "PIECE_MIN", 21)              # other settings: searched again
+    VB.search(M, 10, 39)
+    assert calls == [(10, 39)]

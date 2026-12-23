@@ -254,8 +254,10 @@ clock rule keeps auto from ending after teleop has begun (2026onham_qm37). Score
 `overlay.csv` and `overlay_summary.json` to these rules before it tracks a match (`overlay.recheck_end`); finished matches stay as they are.
 
 **Records that stay short or long, rightly.** Where the recording skips the last seconds (0:13, then the field after the match; 52 matches of Windsor, 8 to
-13 s) they are not on the video and the record is that much shorter. Many Newton matches of Houston 2026 run up to 8 s longer than the clock: the picture
-itself plays unevenly, a few frames too many in many single seconds while the robots move, so there is nothing to cut.
+13 s) they are not on the video and the record is that much shorter. The first 63 or so
+Newton matches of Houston 2026 last up to 174 s instead of 166 s, because the field's own clock ran unevenly there: single seconds of it took up to 1.5 s, others 0.7 s.
+The picture is right (experiment 101, five matches): balls fall as fast per frame in a long clock second as in an ordinary one, no stretch is shown twice, the robots move until
+the clock shows 0:00, and in the two matches where the end buzzer could be told apart in the sound, it comes as late. Never stretch or squeeze frame times to fit the clock: it would make speeds wrong.
 
 ### Stitching solve (`FRC_MILP_FAST`)
 
@@ -1045,7 +1047,7 @@ were merged and timed on the batch PC in experiment 37 (14 Dec 2026).
 
 Two more are for rented machines ([vast-rematch.md](vast-rematch.md)), off by default, results unchanged: `FRC_GPU_SHARED=1` (several batches on one card: every GPU step, the
 alliance-view pass included, gives unused memory back and waits when the card is full) and `FRC_KEEP_SIGHTINGS=1` (the shots stage keeps the field camera's ball sightings in
-`data/work/<match>/shots/ball_sightings.npz`; tracker, shots and fuel can then run again when the video is gone).
+`data/work/<match>/shots/ball_sightings.npz`, the shot counter those of the alliance views in `view_ball_sightings.npz`; tracker, shots and fuel can then run again when the video is gone).
 
 The switches only act in the batch runner; `python -m frc_vision_scout.identity`, `run <match>` and direct calls are
 unchanged. The batch log's first line names them. A match stopped between the three identify tasks re-runs identify

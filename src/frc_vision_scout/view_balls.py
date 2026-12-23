@@ -163,7 +163,65 @@ def halves(first: int, last: int) -> list[tuple[int, int]]:
     return [(first, mid), (mid + 1, last)] if last - first > 4 * LONG else [(first, last)]
 
 
+KEPT_FILE = "view_ball_sightings.npz"
+
+
+def _kept_signature(match_id: str) -> dict:
+    """The settings the sightings depend on (JSON types, as read back)."""
+    from .config import video_frame_step
+    from .layout import match_spec
+
+    return {"k": int(video_frame_step(match_id)), "layout": match_spec(match_id).as_dict(), "rows": list(ROWS), "right_x0": RIGHT_X0, "colour": [list(LOW), list(HIGH)],
+            "background": [SHORT, SHORT_MAX, LONG, LONG_STEP, LONG_SHARE, LONG_MIN, DIFFERS], "piece_min": PIECE_MIN, "columns": list(COLUMNS), "mask": list(MASK_SHAPE)}
+
+
+def _load_kept(match_id: str, first: int, last: int) -> tuple[np.ndarray, np.ndarray] | None:
+    import json
+
+    from .config import video_path, work_dir
+
+    p = work_dir(match_id, "shots") / KEPT_FILE
+    if not p.exists():
+        return None
+    with np.load(p, allow_pickle=False) as z:
+        meta, v = json.loads(str(z["meta"])), video_path(match_id)
+        if (meta["signature"] != json.loads(json.dumps(_kept_signature(match_id))) or meta["first"] > first or meta["last"] < last
+                or v.exists() and v.stat().st_size != meta["video_bytes"]):
+            return None
+        d, m = z["balls"], z["masks"]
+    return d[(d[:, 0] >= first) & (d[:, 0] <= last)], m[first - meta["first"]:last - meta["first"] + 1]
+
+
+def _save_kept(match_id: str, first: int, last: int, d: np.ndarray, masks: np.ndarray) -> None:
+    import json
+    import os
+
+    from .config import video_path, work_dir
+
+    p = work_dir(match_id, "shots") / KEPT_FILE
+    tmp = p.with_name(f".{p.stem}.{os.getpid()}.npz")
+    meta = {"signature": _kept_signature(match_id), "first": int(first), "last": int(last), "video_bytes": video_path(match_id).stat().st_size}
+    np.savez_compressed(tmp, meta=np.array(json.dumps(meta)), balls=d, masks=masks)
+    tmp.replace(p)
+
+
 def search(match_id: str, first: int, last: int, workers: int = 1) -> tuple[np.ndarray, np.ndarray]:
+    """_search(), all the counter ever needs from the video. With FRC_KEEP_SIGHTINGS=1 the result is kept with the match's work files (docs/vast-rematch.md)
+    and used again while settings and video are the same; a match whose video is gone is read from there."""
+    from .shots_detect import _video_gone, keep_enabled
+
+    keep = keep_enabled()
+    got = _load_kept(match_id, first, last) if keep or _video_gone(match_id) else None
+    if got is not None:
+        print(f"  balls of the alliance views: kept ones ({KEPT_FILE})", flush=True)
+        return got
+    d, masks = _search(match_id, first, last, workers)
+    if keep:
+        _save_kept(match_id, first, last, d, masks)
+    return d, masks
+
+
+def _search(match_id: str, first: int, last: int, workers: int = 1) -> tuple[np.ndarray, np.ndarray]:
     """find() on a match's video; with two workers each half of the match in a process of its own. A half reads 5 s into
     the other one, so it sees the same background; the joined result equals the single search."""
     from .parallel import fork_map
