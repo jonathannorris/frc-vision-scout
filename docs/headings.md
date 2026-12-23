@@ -54,7 +54,7 @@ of it, with its own certainty.
 
 - **In the pipeline** (`FRC_HEADINGS=1`): the alliance-view pass looks at the robots in the frames it decodes anyway; the batch
   turns the looks into headings just before the export. A match without alliance views is looked at in a decode of its own.
-  Cost on the home PC with two cores: 6 to 7 s a match on top of a view pass of 27 to 36 s, plus about 6 s once per process
+  Cost on the home PC with two cores: 8 to 10 s a match on top of a view pass of 27 to 36 s, plus about 6 s once per process
   (the card builds its kernels); 0.3 s in the batch. A decode of its own takes about 20 s.
 - **In the season queue:** add to `env` in `queue.json`: `FRC_HEADINGS` 1, `FRC_HEADINGS_WEIGHTS` and `FRC_HEADINGS_FRONTS`
   (full paths). The views and final phases then do the rest.
@@ -66,20 +66,34 @@ of it, with its own certainty.
 
 ## The model file
 
-`data/work/models/headings/headings_d12.pt` (`FRC_HEADINGS_WEIGHTS` for another place), 2,258,575 bytes, sha256
-`ee1201676e68f0440ac10afbbae6ad4ce1374257e525dfcd8a3e024b28d919cc`. Not in the repository. With the option on, a missing file is an error.
-Two networks of 277,520 weights (field picture, alliance views), trained on the twelve simulated matches of December 2026 only.
+`data/work/models/headings/headings_r102.pt` (`FRC_HEADINGS_WEIGHTS` for another place), 4,406,283 bytes, sha256
+`f7f145208fbc336f4ba18fc65a1dca9a6db2c0efd47199078effb0640d0541ba`. Not in the repository. With the option on, a missing file is an error.
+Two networks of 545,512 weights (field picture, alliance views), trained on eight simulated match files and on pictures of 102 real
+teams from 66 matches (Niagara, Cabarrus, Pinnacles, Half Moon Bay). The real pictures were labelled by the other looks at the same
+robot, first with the older network, then again with networks that had not seen that event.
+
+How good, on 12 real Ontario matches kept out of training and scored once (22 Dec 2026):
+
+| | First network (`headings_d12.pt`) | This one |
+|---|---|---|
+| Field and alliance camera within 15 degrees, both sure | 86.8 % | 94.2 % |
+| Median difference | 5.5 degrees | 4.1 degrees |
+| Robot time with a sure angle | 66 % | 71 % |
+| Jumps of over 75 degrees between sure neighbours | 289 | 3 |
+
+The older weights still load (the layer widths come from the file). Looks made with one weights file are made again for another.
 
 ## Which side is the front
 
-The network was taught the front on simulated robots. On real ones it usually picks the intake side, but for some teams it
-picks another side, the same one every time. `data/work/models/headings/team_fronts.json` (`FRC_HEADINGS_FRONTS`) says, per team,
-how many quarter turns to add and whether that is settled. Only a settled team ever gets `f`. Without the file every robot gets `a` or `u`.
+For most teams the network picks the intake side, but for some it picks another side, the same one every time, and is sure of it. In a
+blind check on the same 12 matches it was right in 47 of 56 readable pictures where it was sure (84 %); the mistakes were whole robots.
+So **no front is `f` unless the team is settled in the fronts file**, `data/work/models/headings/team_fronts.json`
+(`FRC_HEADINGS_FRONTS`): per team, how many quarter turns to add and whether it is settled. Without the file, or for a team not in it,
+every robot gets `a` or `u`. A turn counts from the side one network calls the front, so the file names its weights
+(`"weights": "headings_r102.pt"`); a file made for other weights is not used.
 
-`experiments/orientation/fronts95.py` makes the file from all matches that have headings, from which side leads when the robot
-drives fast, and which side its launches leave from. Run it again as events are processed, then `--only track` and export.
-
-As of 22 Dec 2026: 576 teams seen (78 with headings, the others only at launches), 38 settled, all on the network's own side. For 179
-teams the network keeps to one side but nothing says whether that is the intake or the back: one look by a person settles
-them (`--tap` writes the list, `tap95.py` adds a picture of each). For 29 teams with headings the network jumps between sides;
-no fixed turn can repair those.
+With the weights above no team is settled yet. The plan: a team is settled once two independent readings of its intake side on close
+pictures agree, recorded as an agent's reading. The side that leads when a robot drives fast is not
+enough: over 97 robots with a known front it did not tell right fronts from wrong ones, and in a check of two Humber matches choosing
+the front from driving and shooting was worse than the network's own.
+`experiments/orientation/fronts95.py` collects that evidence over all matches.

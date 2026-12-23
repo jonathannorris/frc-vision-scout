@@ -23,8 +23,7 @@ ENV = {"PATH": f"{VENV}/bin:/usr/local/bin:/usr/bin:/bin", "VIRTUAL_ENV": f"{VEN
        "FRC_VIEWS_TRACKER": 1, "FRC_MATCHER_MODEL": f"{KIT}/models/v2_a", "FRC_MATCHER_CKPT": "ckpt_step001000_raw.pt",
        "FRC_MATCHER_GATE": f"{KIT}/models/gate_model.npz", "FRC_MATCHER_BASE_LIBRARY": f"{KIT}/models/base_library",
        "FRC_IDENTITY_ADAPTER": f"{KIT}/models/ft_legible_r8_ckpt_step003200.pt", "FRC_IDENTITY_ENDVIEW": 1,
-       "FRC_IDENTITY_MARGIN": 10, "FRC_HEADINGS": 1, "FRC_HEADINGS_WEIGHTS": f"{KIT}/models/headings/headings_d12.pt",
-       "FRC_HEADINGS_FRONTS": f"{KIT}/models/headings/team_fronts.json",
+       "FRC_IDENTITY_MARGIN": 10, "FRC_HEADINGS": 1,      # weights and fronts: the code's own names, in the lane's models folder
        "FRC_GPU_SHARED": 1,       # several lanes on one card (gpu_share.py)
        "FRC_KEEP_SIGHTINGS": 1}   # ball sightings stay with the results (shots_detect.KEPT_FILE)
 # nobody else uses the machine: no games, no kernel log in a container, a load average that is the whole host's, no rests
@@ -47,7 +46,7 @@ def main(spec: str, to: str) -> None:
         root = Path(to) / lane["name"]
         (root / "data" / "work" / "models").mkdir(parents=True, exist_ok=True)
         # the pipeline reads robot_pose.pt and, for its layouts, robot_pose_cmp2026.pt from the lane's own models folder
-        for name, src in (("robot_pose.pt", lane["detector"]), ("robot_pose_cmp2026.pt", "robot_pose_cmp2026.pt")):
+        for name, src in (("robot_pose.pt", lane["detector"]), ("robot_pose_cmp2026.pt", "robot_pose_cmp2026.pt"), ("headings", "headings")):
             p = root / "data" / "work" / "models" / name
             p.unlink(missing_ok=True)
             p.symlink_to(KIT / "models" / src)

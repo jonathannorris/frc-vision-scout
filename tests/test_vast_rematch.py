@@ -56,7 +56,7 @@ def test_lane_folder_is_a_season_queue(tmp_path, monkeypatch):
     q = json.loads((root / "queue.json").read_text())
     assert set(q) <= set(DEFAULTS) | {"wait_poll_s"} and not q["kernel_log"]
     assert q["events"][0]["seed_from"] == f"{tmp_path}/seeds/2026aaa"
-    assert q["env"]["FRC_VIEWS_TAGS"] == "normal" and q["env"]["FRC_GPU_SHARED"] == 1 and q["env"]["FRC_HEADINGS"] == 1
+    assert q["env"]["FRC_VIEWS_TAGS"] == "normal" and q["env"]["FRC_GPU_SHARED"] == 1 and q["env"]["FRC_HEADINGS"] == 1 and (root / "data/work/models/headings").is_symlink()
     assert "/home/deck" not in json.dumps(q) and Queue(root).lock.path == root / "gpu-lock"
     assert (root / "data/work/models/robot_pose.pt").readlink().name == "robot_pose_v4_20261222.pt"
 

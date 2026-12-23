@@ -101,6 +101,9 @@ MIN_EVIDENCE, PASS_EVIDENCE = 0.5, 0.97
 EVIDENCE = (-0.483, 2.12, 1.403, -0.635, 0.238, -3.707, 0.13, -1.295)
 # chance of one ball more in a flight: 1, ln(yellow / one ball's), the same above 1.3, the robot's share of large ones
 VOLLEY = (-3.94, 4.50, 0.85, 8.47)
+# the same in the field camera, whose flights are seen whole: balls more = slope x (yellow / one ball's - start), at most;
+# a flight never seen clear of others gets this share of the robot's mean, itself drawn to 0 by so many flights
+LUMP, UNSEEN = (1.3, 1.1, 2.0), (0.35, 5)
 LOW, HIGH = (3.0, 0.12), (4.0, 0.20)              # range: launches -/+ (balls, share)
 
 
@@ -1034,12 +1037,33 @@ class Counter:
                 out[n] = float(1 / (1 + np.exp(-np.dot(VOLLEY, (1.0, z, max(z - np.log(1.3), 0), share)))))
         return out
 
-    def pairs(self) -> set:
-        """The launches counted twice: per robot as many as the chances add up to, the likeliest ones."""
-        chance, out = self.volley(), set()
+    def pairs(self) -> dict:
+        """{counted launch: balls more it stands for}: per robot as many as the chances add up to, on the likeliest ones."""
+        if len(self.pics) == 1 and len(self.pics[0].ends) == 2:
+            return self._lumps(self.pics[0])
+        chance, out = self.volley(), {}
         for i in range(6):
             n = sorted((k for k in chance if self.rows[k]["i"] == i), key=lambda k: -chance[k])
-            out |= set(n[:int(round(sum(chance[k] for k in n)))])
+            out.update(dict.fromkeys(n[:int(round(sum(chance[k] for k in n)))], 1))
+        return out
+
+    def _lumps(self, pic: Picture) -> dict:
+        """pairs() in the field camera: a lump of balls fired together counts by its yellow, up to three balls."""
+        area, out = self._areas(pic), {}
+        for al in (0, 1):
+            mine = [n for n, x in enumerate(self.rows) if x["al"] == al and x["i"] >= 0 and x["own"] and x["target"] == "own_hub"]
+            seen = [area[n] for n in mine if n in area]
+            if not seen:
+                continue
+            base = max(float(np.quantile(seen, 0.35)), 0.6)
+            for i in range(3 * al, 3 * al + 3):
+                own = [n for n in mine if self.rows[n]["i"] == i]
+                more = {n: float(np.clip(LUMP[0] * (area[n] / base - LUMP[1]), 0, LUMP[2])) for n in own if n in area}
+                rest = UNSEEN[0] * sum(more.values()) / (len(more) + UNSEEN[1])
+                left = int(round(sum(more.values()) + rest * (len(own) - len(more))))
+                places = [(more.get(n, rest) - q, -n) for n in own for q in (0, 1) if more.get(n, rest) > q]
+                for _, n in sorted(places, reverse=True)[:left]:
+                    out[-n] = out.get(-n, 0) + 1
         return out
 
     def _areas(self, pic: Picture) -> dict:
@@ -1126,7 +1150,7 @@ def tables(c: Counter, start: int, end: int, teams: dict) -> tuple[pd.DataFrame,
         s = SLOTS[x["i"]] if x["i"] >= 0 else ""
         rows.append(dict(launch_frame=f, t=round(f / FPS, 3), slot=s, team=teams.get(s, ""),
                          alliance=("red", "blue")[x["al"]], target=x["target"], evidence=round(x["evidence"], 3),
-                         seen_by=x["how"], points=x["n"], maybe_two=int(n in two)))
+                         seen_by=x["how"], points=x["n"], maybe_two=two.get(n, 0)))
     ev = pd.DataFrame(rows, columns=["launch_frame", "t", "slot", "team", "alliance", "target", "evidence", "seen_by",
                                      "points", "maybe_two"]).sort_values(["launch_frame", "slot"], ignore_index=True)
     out = []
