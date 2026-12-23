@@ -67,5 +67,5 @@ def test_score_bars_are_read_in_groups_before_the_detector(tmp_path, monkeypatch
             write(m, "detect")
     monkeypatch.setattr(q, "gpu_batch", detect)
     q.fresh(ev)
-    assert steps == [24, 6, "detect", "detect", "detect"]
+    assert steps == [24, 6] + ["detect"] * -(-(len(MS) - 1) // q.cfg["detect_group"])
     assert q.state["left_out"] == {bad: "no_bar"}
