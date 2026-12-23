@@ -177,3 +177,14 @@ def test_the_field_camera_of_the_houston_layout_is_kept_too(match, monkeypatch):
     again = VB.search(M, 20, 99, area=area, raw=True)
     assert np.array_equal(again[0], got[0][(got[0][:, 0] >= 20) & (got[0][:, 0] <= 99)]) and np.array_equal(again[1], got[1][20:100])
     assert len(reads) == 1 and not (root / "work" / M / "shots" / VB.KEPT_FILE).exists()
+
+
+def test_without_keeping_the_field_picture_rides_along_when_asked(drawn, monkeypatch):
+    from frc_vision_scout import view_balls as VB
+
+    _, reads = drawn
+    split, field = (VB.find(((f, _frame(f)) for f in range(700)), 0, 639, a) for a in (VB.SPLIT, VB.FIELD))
+    monkeypatch.delenv("FRC_KEEP_SIGHTINGS")
+    monkeypatch.setattr(VB, "_HELD", {})
+    assert _same(VB.search(M, 0, 639, field_too=True), split) and _same(VB.search(M, 0, 639, area=VB.FIELD), field)
+    assert len(reads) == 1 and (VB.kept_grey(M)[20:60, 410:1490] == 255).all()
