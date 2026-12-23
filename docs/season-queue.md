@@ -3,7 +3,8 @@
 Runs the batch pipeline over whole events, one at a time, as a background job on the SteamOS PC. Games and other jobs
 always come first. Code: `src/frc_vision_scout/season_queue.py`; tests: `tests/test_season_queue.py`.
 
-The same program runs whole events on rented machines: [vast-rematch.md](vast-rematch.md).
+The same program runs whole events on rented machines: [vast-rematch.md](vast-rematch.md). The full re-match of the site's matches has a folder of
+its own on the PC, `~/frc-rematch`: [experiments/pc_rematch](../experiments/pc_rematch/README.md).
 
 ## For other sessions on the PC
 
@@ -58,7 +59,7 @@ Do its camera fits beforehand, outside the queue, so somebody can look at them:
 4. In `queue.json`: `"seed_from": "<that out folder>", "seed_until": "calibration"`. The queue detects the robots itself and leaves
    out a match whose fit puts them where robots cannot be.
    `"seed_until": "cameras"` takes less: the match entry, the camera fit with its landmarks and what was entered by hand (no-shows, bumper
-   numbers), and nothing an earlier run computed. The queue then reads the score bars itself, `bars_group` (24) matches at a time. Without
+   numbers, frames of another camera in `other_camera.json`), and nothing an earlier run computed. The queue then reads the score bars itself, `bars_group` (24) matches at a time. Without
    `library_from` the event also builds its photo store afresh.
 
 An event set up this way is passed over until each of its fits has been looked at (step 3); the queue does the next one and
@@ -116,6 +117,9 @@ first two sections and downloads what "Download now" lists**, so their line form
 Edit `~/frc-season-queue/queue_page.json`, never the page: `download_now` and `later` (ranked events), `site` (set an event to
 `"new"` once it is published), `names`, `notes`. It is read again at each rewrite; no restart needed. The top of `later` moves up
 while events waiting plus events being downloaded are three or fewer; an event leaves both lists when it is in `queue.json`.
+
+For a run that downloads nothing, `"downloads": false` and a `"title"` in `queue_page.json` give a page with the progress only. Give it a
+`path` of its own, never the one the downloading program reads.
 
 To add an event, append it to `events` in `queue.json` and restart the unit. Its videos must be in the NAS video tree and in
 `manifest_all.csv`; its TBA files in `code/data/tba`. The queue downloads nothing.

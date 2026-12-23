@@ -1,0 +1,21 @@
+[Unit]
+Description=FRC re-match of whole events, gives way to games and other jobs
+StartLimitIntervalSec=1h
+StartLimitBurst=4
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=%h/frc-rematch/code/src PYTHONDONTWRITEBYTECODE=1
+ExecStart=%h/frc-train/identity/venv/bin/python -m frc_vision_scout.season_queue --root %h/frc-rematch run
+ExecStopPost=%h/frc-train/identity/venv/bin/python -m frc_vision_scout.season_queue --root %h/frc-rematch unlock
+KillMode=control-group
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=300
+Nice=10
+MemoryHigh=9G
+MemoryMax=11G
+OOMPolicy=stop
+
+[Install]
+WantedBy=default.target
