@@ -99,6 +99,13 @@ def test_a_stopped_robot_does_not_defend_a_moving_one_beside_a_stopped_opponent_
     assert _def(wide, still=("B1",))["R1"] == 40.0
 
 
+def test_a_defender_that_holds_its_place_is_not_stopped():
+    meta, frames = _match({"R1": (DEEP, 2), "B1": (DEEP, 2.6)}, still=("R1",))
+    y = frames["tracks"]["R1"]["y"]
+    frames["tracks"]["R1"]["y"] = [v + (1.1 * FT if (i // (12 * FPS)) % 2 else 0) for i, v in enumerate(y)]   # a foot aside every 12 s
+    assert close_defence(meta, frames, NEUTRAL)["R1"]["def_s"] == 40.0
+
+
 def test_seen_in_an_alliance_camera_is_seen():
     assert _def(CLOSE, status={"R1": "c" * N}, pos={"R1": "v" * N})["R1"] == 40.0
 

@@ -9,11 +9,15 @@ The rule (that of data/work/dead_defence_20261206, defence_v3, its zone clause o
   - both positions are usable: detected, seen in an alliance camera, or inside a gap of at most GAP_S,
   - the video runs: frames where the match clock stands still for more than STALL_S, and the cuts of a broadcast stall
     (meta broadcast_stalls / match_window), are left out,
-  - the robot has not stopped: not inside STOPPED_S seconds spent within STOPPED_FT (a dead robot beside an opponent is not
-    defending; added after the check below, it takes out 3 % of the seconds).
-Checked against video on 22 Dec 2026, before the last point was added (24 random stretches, half from Houston, judged blind from
-pictures by a Claude agent, no person): 22 defence (7 of them with doubt), 1 collecting balls beside an opponent, 1 a stopped robot;
-no wrong team number among the 16 that could be read. Of 6 robots with none, 5 rightly; the sixth blocked opponents in the neutral zone.
+  - the robot has not stopped: not inside STOPPED_S seconds spent within STOPPED_FT (a dead or stuck robot beside an opponent is
+    not defending).
+Checked against video on 22 Dec 2026, judged blind from pictures by a Claude agent, no person, before the last point was added: of 24
+random stretches, half from Houston, 22 were defence (7 of them with doubt), 1 was collecting balls beside an opponent, 1 a stopped
+robot; no wrong team number among the 16 that could be read. Of 6 robots with none, 5 rightly; the sixth blocked opponents in the
+neutral zone. The last point was first 1.5 ft in 10 s. Of 10 stretches that took out, 5 were defence by a robot holding its place, so
+it is 1 ft in 15 s now: chosen on those cases, it leaves out all 6 stopped or stuck robots seen (78 to 100 % of their time) and keeps
+3 of the 5 defenders whole; the other 2, both doubtful (perhaps hooked on an opponent, perhaps hung up on a bump), it still takes out.
+It takes out 1.6 % of the seconds and has had no check on other cases.
 A robot is counted in a match (its number is not None) when its position is usable for at least MIN_USABLE of teleop: with less,
 a small number would say "no defence" where it was only not seen. On 22 Dec 2026 that left out 119 of 12,109 robots that played (1.0 %;
 the median robot is usable for 95 %). No-shows and withheld robots are left out by dashboard_season.
@@ -29,9 +33,9 @@ import os
 import sys
 from pathlib import Path
 
-RULE = 2                 # raise it when the rule changes: every cached result is then worked out again
+RULE = 3                 # raise it when the rule changes: every cached result is then worked out again
 CLOSE_FT, GAP_S, STALL_S = 5.0, 2.0, 1.3
-STOPPED_S, STOPPED_FT = 10.0, 1.5
+STOPPED_S, STOPPED_FT = 15.0, 1.0
 MIN_USABLE = 0.6         # of teleop
 PLAYED_S = 10.0          # a robot "played defence" in a match with this much of it (the page's word for it)
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
