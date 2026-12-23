@@ -59,7 +59,7 @@ def test_an_older_match_keeps_its_numbers_and_has_no_attempts(build):
     r = fig("2026x_qm1", "R1")
     assert (r["pass_own"], r["pass_own_land"], r["dead_s"]) == (3, 1, 99.0)
     assert [r[k] for k in ("att", "att_lo", "att_hi", "att_few")] == [None] * 4
-    assert f["fields"][-5:] == ["def_s", "att", "att_lo", "att_hi", "att_few"]            # added at the end
+    assert f["fields"][-6:] == ["def_s", "att", "att_lo", "att_hi", "att_few", "defd_s"]            # added at the end
     t = s["teams"]["1"]["season"]
     assert (t["hub"], t["pass"], t["extras_n"], t["dead_n"], t["pass_n"], t["att"], t["att_n"]) == (7, 4, 1, 1, 1, None, 0)
     assert "attempts" not in s["season"] and s["season"]["extras"]["dead_s"] == 594
@@ -107,4 +107,4 @@ def test_counts_known_to_be_too_low_are_marked_and_in_no_mean(build):
 def test_a_robot_that_did_not_or_may_not_have_played_has_none(build, mark):
     s, fig, _ = build(_meta("2026x_qm1", True, passes=5, robot={mark: True}))
     r = fig("2026x_qm1", "R1")
-    assert all(r[k] is None for k in ("att", "att_few", "dead_s", "pass_own", "def_s")) and s["season"]["attempts"]["robots"] == 5
+    assert all(r[k] is None for k in ("att", "att_few", "dead_s", "pass_own", "def_s", "defd_s")) and s["season"]["attempts"]["robots"] == 5

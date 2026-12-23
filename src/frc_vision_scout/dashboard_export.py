@@ -105,7 +105,7 @@ DEPENDS = {
 CSV_OPTIONAL = ("shooting.csv", "launches.csv", "fuel_timeline.csv", "fuel_alliance_timeline.csv",
                 "robot_fuel.csv", "alliance_fuel.csv", "robot_summary.csv", "scouting_summary.csv",
                 "shots_summary.csv")
-JSON_OPTIONAL = ("overlay_summary.json", "match.json", "identities.json", "fuel_report.json", "identity.json")
+JSON_OPTIONAL = ("overlay_summary.json", "match.json", "identities.json", "fuel_report.json", "identity.json", "bar_mended.json")
 # read only when tracks.csv has the pos_state column (the tracker ran with FRC_VIEWS_TRACKER on): the view boxes used and
 # the tracker's record of the view camera fits; without it the export is exactly as before
 VIEWS_SOURCES = {"view_positions.csv": lambda p: read_csv_stable(p, ("frame", "slot", "view", "x0", "y0", "x1", "y1")),
@@ -891,6 +891,11 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
                 ovd[k][f] = ival(v)
     if not fm.empty:   # in a cut the score bar shows what it showed on the frame before (the frozen picture)
         ovd = {k: fm.hold_list(v) for k, v in ovd.items()}
+    if src.get("bar_mended.json"):   # the broadcast's score bar stood still for a while: the bar the fuel stage worked with
+        from . import standstill as SS
+
+        ovd, osum = SS.apply(ovd, src.get("overlay_summary.json") or {}, src["bar_mended.json"])
+        src = {**src, "overlay_summary.json": osum}
     overlay_steps = {k: steps(v) for k, v in ovd.items() if k in cols}
 
     # ---------------- tracks per slot
@@ -1117,6 +1122,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         **({"broadcast": bspec.as_dict()} if not bspec.standard else {}),
         "events": ev, "events_t": osum.get("events_t"), "final": osum.get("final"),
         "shift_changes": osum.get("shift_changes"),
+        # stretches in which the broadcast's score bar stood still (standstill.py), only in matches with one
+        **({"bar_standstills": src["bar_mended.json"]["stretches"]} if src.get("bar_mended.json") else {}),
         **({"broadcast_stalls": stall_export(stall_rec, fm, ev, fps)} if stall_rec.get("applied") else {}),
         "hub_active_by_period": hub_active,  # share of the period's frames with that alliance's hub arrow on
         "teams_schedule": minfo.get("teams"), "official": minfo.get("official"),

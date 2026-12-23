@@ -66,8 +66,10 @@ from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 from scipy.sparse import coo_matrix, vstack
 
 from . import config as cfg
+from . import native
 
 VMAX = 5.0
+SAME_M, SAME_BOX = 0.45, 0.35       # one robot seen twice: median distance on the field (m) and in the picture (box widths)
 MAXGAP_S = 60.0
 K_LINKS = 20
 SEED_MIN_N = 2       # a chain may only start/end on a tracklet with >= 2 detections of conf >= 0.30
@@ -122,7 +124,9 @@ def candidate_links(T: pd.DataFrame, d: pd.DataFrame, keep_all: set | None = Non
     order = np.argsort(f0)
     f0s = f0[order]
     cs, as_, bs_ = [], [], []
-    for a in range(len(T)):
+    if (got := native.use("piece_links", f0, f1, np.c_[x0, y0, x1, y1], C[d0], C[d1], order, relax)) is not None:
+        cs, as_, bs_ = [got[0]], [tid[got[1]].astype(np.int64)], [tid[got[2]].astype(np.int64)]
+    for a in range(len(T)) if got is None else ():
         lo = np.searchsorted(f0s, f1[a] + 1 if relax is None else max(f0[a] + 1, f1[a] + 1 - relax.overlap))
         hi = np.searchsorted(f0s, f1[a] + MAXGAP_S * cfg.FPS, side="right")
         if hi <= lo:
@@ -159,20 +163,19 @@ def candidate_links(T: pd.DataFrame, d: pd.DataFrame, keep_all: set | None = Non
         as_.append(np.full(len(dist), int(tid[a]), np.int64))
         bs_.append(tid[b[ok]].astype(np.int64))
     # keep, for every tracklet, its K cheapest outgoing AND its K cheapest incoming links
-    keep = set()
-    if cs:
-        df = pd.DataFrame({"c": np.concatenate(cs), "a": np.concatenate(as_), "b": np.concatenate(bs_)})
-    else:
-        df = pd.DataFrame([], columns=["c", "a", "b"])
-    if len(df):
-        keep |= set(df.sort_values("c").groupby("a").head(K_LINKS).index)
-        keep |= set(df.sort_values("c").groupby("b").head(K_LINKS).index)
-        if relax is not None:
-            k = df.loc[sorted(keep)]
-            relax.near |= set(zip(k.a.astype(int), k.b.astype(int)))
-        if keep_all:  # read-labelled tracklets keep every feasible link (so their robot can reach them)
-            keep |= set(df.index[df.a.isin(keep_all) | df.b.isin(keep_all)])
-    return [(int(r.a), int(r.b), float(r.c)) for r in df.loc[sorted(keep)].itertuples()]
+    if not sum(map(len, cs)):
+        return []
+    c, a, b = np.concatenate(cs), np.concatenate(as_), np.concatenate(bs_)
+    cheap = pd.DataFrame({"c": c, "a": a, "b": b}).sort_values("c")
+    keep = np.zeros(len(c), bool)
+    keep[cheap.groupby("a").head(K_LINKS).index] = True
+    keep[cheap.groupby("b").head(K_LINKS).index] = True
+    if relax is not None:
+        relax.near |= set(zip(a[keep].tolist(), b[keep].tolist()))
+    if keep_all:  # read-labelled tracklets keep every feasible link (so their robot can reach them)
+        some = np.fromiter(keep_all, np.int64, len(keep_all))
+        keep |= np.isin(a, some) | np.isin(b, some)
+    return list(zip(a[keep].tolist(), b[keep].tolist(), c[keep].tolist()))
 
 
 def coincident_pairs(tracks, tl: pd.DataFrame, d: pd.DataFrame) -> list[tuple[int, int]]:
@@ -180,6 +183,8 @@ def coincident_pairs(tracks, tl: pd.DataFrame, d: pd.DataFrame) -> list[tuple[in
     F = d[["fx", "fy"]].to_numpy(float)
     P = d[["bx", "by"]].to_numpy(float)
     W = d.w.to_numpy(float)
+    if (got := native.use("piece_pairs", tracks, tl, F, P, W)) is not None:
+        return got
     fmap = [dict(zip(t["frames"], t["dets"])) for t in tracks]
     f0, f1 = tl.f0.to_numpy(), tl.f1.to_numpy()
     order = np.argsort(f0)
@@ -195,7 +200,7 @@ def coincident_pairs(tracks, tl: pd.DataFrame, d: pd.DataFrame) -> list[tuple[in
             ib = np.array([fmap[b][f] for f in common])
             dm = np.median(np.hypot(*(F[ia] - F[ib]).T))
             dp = np.median(np.hypot(*(P[ia] - P[ib]).T) / np.minimum(W[ia], W[ib]))
-            if dm < 0.45 and dp < 0.35:
+            if dm < SAME_M and dp < SAME_BOX:
                 pairs.append((int(tl.tid[a]), int(tl.tid[b])))
     return pairs
 

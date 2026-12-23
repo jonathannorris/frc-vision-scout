@@ -1,0 +1,268 @@
+namespace kern
+
+// 1. shots_fastfit._solve_batch: robot-anchored flight fits, four hypothesis rows side by side.
+
+const PI: [u64; 6] = [0, 0, 0, 1, 1, 2]
+const PJ: [u64; 6] = [0, 1, 2, 1, 2, 2]
+
+/// Index of (i, j), i >= j, in a packed lower triangle.
+@inline(always) @overflow(wrap)
+fn t2(i: u64, j: u64) -> u64 { i * (i + 1) / 2 + j }
+
+@inline(always)
+fn s4(x: f64) -> simd<f64, 4> { std.simd.f64x4.splat(x) }
+
+@inline(always)
+fn sqrt4(x: simd<f64, 4>) -> simd<f64, 4> { std.simd.f64x4.sqrt(x) }
+
+/// a * b + c in one rounding, as clang makes it from the C version.
+@inline(always)
+fn mad(a: simd<f64, 4>, b: simd<f64, 4>, c: simd<f64, 4>) -> simd<f64, 4> { std.simd.f64x4.fma(a, b, c) }
+
+/// c - a * b
+@inline(always)
+fn msb(c: simd<f64, 4>, a: simd<f64, 4>, b: simd<f64, 4>) -> simd<f64, 4> { std.simd.f64x4.fma(std.simd.f64x4.neg(a), b, c) }
+
+@inline @overflow(wrap)
+fn chol6(mut m: [simd<f64, 4>; 21], mut b: [simd<f64, 4>; 6]) {
+    let one = s4(1.0)
+    for j in 0..6u64 {
+        for k in 0..j { m[t2(j, j)] = msb(m[t2(j, j)], m[t2(j, k)], m[t2(j, k)]) }
+        m[t2(j, j)] = sqrt4(m[t2(j, j)])
+        let inv = one / m[t2(j, j)]
+        for i in j + 1..6u64 {
+            for k in 0..j { m[t2(i, j)] = msb(m[t2(i, j)], m[t2(i, k)], m[t2(j, k)]) }
+            m[t2(i, j)] = m[t2(i, j)] * inv
+        }
+    }
+    for i in 0..6u64 {
+        for k in 0..i { b[i] = msb(b[i], m[t2(i, k)], b[k]) }
+        b[i] = b[i] / m[t2(i, i)]
+    }
+    for q in 0..6u64 {
+        let i = 5 - q
+        for k in i + 1..6u64 { b[i] = msb(b[i], m[t2(k, i)], b[k]) }
+        b[i] = b[i] / m[t2(i, i)]
+    }
+}
+
+@derive(Copy)
+struct Point { d: [f64; 3], s: f64, dc: f64, frame: f64, sd: [f64; 6] }
+
+@derive(Copy)
+struct Lane { tau: simd<f64, 4>, hz: simd<f64, 4>, w: simd<f64, 4> }
+
+@derive(Copy)
+struct Acc { sw: [simd<f64, 4>; 3], p: [[simd<f64, 4>; 6]; 3], hs: [simd<f64, 4>; 2], q: [[simd<f64, 4>; 3]; 2] }
+
+/// The weighted sums over a tracklet's points that make the normal equations.
+@inline(never) @overflow(wrap)
+fn gather(pts: [Point], lanes: [Lane], x: simd<f64, 4>, y: simd<f64, 4>) -> Acc {
+    let zero = s4(0.0)
+    let sw: [simd<f64, 4>; 3] = [zero; 3]
+    let p: [[simd<f64, 4>; 6]; 3] = [[zero; 6]; 3]
+    let hs: [simd<f64, 4>; 2] = [zero; 2]
+    let q: [[simd<f64, 4>; 3]; 2] = [[zero; 3]; 2]
+    // three passes: each keeps its sums in registers
+    for i in 0..pts.len() {
+        let w = lanes[i].w * lanes[i].w
+        let wt = w * lanes[i].tau
+        let hz = lanes[i].hz
+        let e = s4(pts[i].s) * msb(msb(msb(s4(pts[i].dc), x, s4(pts[i].d[0])), y, s4(pts[i].d[1])), hz, s4(pts[i].d[2]))
+        sw[0] = sw[0] + w
+        sw[1] = sw[1] + wt
+        hs[0] = mad(w, hz, hs[0])
+        hs[1] = mad(wt, hz, hs[1])
+        let we = w * e
+        let wte = wt * e
+        for k in 0..3u64 {
+            let d = s4(pts[i].d[k])
+            q[0][k] = mad(we, d, q[0][k])
+            q[1][k] = mad(wte, d, q[1][k])
+        }
+    }
+    for i in 0..pts.len() {
+        let w = lanes[i].w * lanes[i].w
+        let wt = w * lanes[i].tau
+        for k in 0..6u64 {
+            let e = s4(pts[i].sd[k])
+            p[0][k] = mad(w, e, p[0][k])
+            p[1][k] = mad(wt, e, p[1][k])
+        }
+    }
+    for i in 0..pts.len() {
+        let wtt = lanes[i].w * lanes[i].w * lanes[i].tau * lanes[i].tau
+        sw[2] = sw[2] + wtt
+        for k in 0..6u64 { p[2][k] = mad(wtt, s4(pts[i].sd[k]), p[2][k]) }
+    }
+    Acc { sw, p, hs, q }
+}
+
+@export("solve_batch") @overflow(wrap)
+pub fn solve_batch(t_n: i64, n_n: i64, r_n: i64, d: [f64], fr: [f64], c: [f64], f: f64, fps: f64, g: f64, sig_px: f64, sig_hub: f64,
+                   fl: [f64], xy: [f64], pri: [f64], hub: [f64], th_h: [f64],
+                   mut out_th: [f64], mut res: [f64], mut rms: [f64]) {
+    let tn = t_n.to_u64()
+    let n = n_n.to_u64()
+    let rn = r_n.to_u64()
+    let has_hub = hub.len() > 0
+    let zero = s4(0.0)
+    let one = s4(1.0)
+    let c0 = c[0]
+    let c1 = c[1]
+    let c2 = c[2]
+    let half_g = s4(0.5 * g)
+    let fps4 = s4(fps)
+    let fp = s4(f)
+    let px = s4(sig_px)
+    let pts: Vec<Point> = Vec.filled(n, Point { d: [0.0; 3], s: 0.0, dc: 0.0, frame: 0.0, sd: [0.0; 6] })
+    let lanes: Vec<Lane> = Vec.filled(n, Lane { tau: zero, hz: zero, w: zero })
+    for t in 0..tn {
+        for i in 0..n {
+            let o = 3 * (t * n + i)
+            let q: [f64; 3] = [d[o], d[o + 1], d[o + 2]]
+            let s = 2.0 - (q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
+            let sd: [f64; 6] = [0.0; 6]
+            for p in 0..6u64 { sd[p] = s * q[PI[p]] * q[PJ[p]] }
+            pts[i] = Point { d: q, s, dc: q[0] * c0 + q[1] * c1 + q[2] * c2, frame: fr[t * n + i], sd }
+        }
+        let r0: u64 = 0
+        while r0 < rn {
+            let ax: [f64; 4] = [0.0; 4]
+            let ay: [f64; 4] = [0.0; 4]
+            let af: [f64; 4] = [0.0; 4]
+            let p0: [f64; 4] = [0.0; 4]
+            let p1: [f64; 4] = [0.0; 4]
+            let p2: [f64; 4] = [0.0; 4]
+            let ah: [[f64; 4]; 3] = [[0.0; 4]; 3]
+            let at: [f64; 4] = [0.0; 4]
+            for l in 0..4u64 {
+                let r = t * rn + (if r0 + l < rn { r0 + l } else { rn - 1 })
+                ax[l] = xy[2 * r]
+                ay[l] = xy[2 * r + 1]
+                af[l] = fl[r]
+                p0[l] = pri[3 * r]
+                p1[l] = pri[3 * r + 1]
+                p2[l] = pri[3 * r + 2]
+                if has_hub {
+                    at[l] = th_h[r]
+                    ah[0][l] = hub[3 * r]
+                    ah[1][l] = hub[3 * r + 1]
+                    ah[2][l] = hub[3 * r + 2]
+                }
+            }
+            let x = std.simd.f64x4.from_array(ax)
+            let y = std.simd.f64x4.from_array(ay)
+            let fl4 = std.simd.f64x4.from_array(af)
+            let sx = one / std.simd.f64x4.from_array(p0)
+            let z0 = std.simd.f64x4.from_array(p1)
+            let sz = one / std.simd.f64x4.from_array(p2)
+            let th4 = std.simd.f64x4.from_array(at)
+            let h: [simd<f64, 4>; 3] = [
+                std.simd.f64x4.from_array(ah[0]) - x,
+                std.simd.f64x4.from_array(ah[1]) - y,
+                std.simd.f64x4.from_array(ah[2]) - half_g * th4 * th4,
+            ]
+            let mp: [simd<f64, 4>; 21] = [zero; 21]
+            let bp: [simd<f64, 4>; 6] = [zero; 6]
+            mp[0] = sx * sx
+            mp[2] = sx * sx
+            mp[5] = sz * sz
+            bp[2] = z0 * sz * sz
+            if has_hub {
+                let k = s4(1.0 / (sig_hub * sig_hub))
+                for j in 0..3u64 {
+                    mp[t2(j, j)] = mp[t2(j, j)] + k
+                    mp[t2(3 + j, j)] = k * th4
+                    mp[t2(3 + j, 3 + j)] = k * th4 * th4
+                    bp[j] = bp[j] + k * h[j]
+                    bp[3 + j] = k * th4 * h[j]
+                }
+            }
+            for j in 0..6u64 { mp[t2(j, j)] = mp[t2(j, j)] + s4(1e-9) }
+            let cx = s4(c0) - x
+            let cy = s4(c1) - y
+            let cz = s4(c2)
+            let dz = 1.5 - c2
+            let w0 = fp / sqrt4(cx * cx + cy * cy + s4(dz * dz)) / px
+            for i in 0..n {
+                let tau = (s4(pts[i].frame) - fl4) / fps4
+                lanes[i] = Lane { tau, hz: half_g * tau * tau, w: w0 }
+            }
+            let th: [simd<f64, 4>; 6] = [zero; 6]
+            let chi = zero
+            for it in 0..2u64 {
+                let a = gather(pts.view_of()[0..n], lanes.view_of()[0..n], x, y)
+                let sw = a.sw
+                let p = a.p
+                let hs = a.hs
+                let q = a.q
+                let m = mp
+                th = bp
+                for k in 0..6u64 {
+                    let a = PI[k]
+                    let b = PJ[k]
+                    m[t2(b, a)] = m[t2(b, a)] - p[0][k]
+                    m[t2(3 + b, 3 + a)] = m[t2(3 + b, 3 + a)] - p[2][k]
+                    m[t2(3 + a, b)] = m[t2(3 + a, b)] - p[1][k]
+                    if a != b { m[t2(3 + b, a)] = m[t2(3 + b, a)] - p[1][k] }
+                }
+                let cmr: [simd<f64, 4>; 3] = [cx, cy, cz]
+                for a in 0..3u64 {
+                    m[t2(a, a)] = m[t2(a, a)] + sw[0]
+                    m[t2(3 + a, a)] = m[t2(3 + a, a)] + sw[1]
+                    m[t2(3 + a, 3 + a)] = m[t2(3 + a, 3 + a)] + sw[2]
+                    th[a] = th[a] + sw[0] * cmr[a] - q[0][a]
+                    th[3 + a] = th[3 + a] + sw[1] * cmr[a] - q[1][a]
+                }
+                th[2] = th[2] - hs[0]
+                th[5] = th[5] - hs[1]
+                chol6(mut m, mut th)
+                let vx = th[0] - cx
+                let vy = th[1] - cy
+                let vz = th[2] - cz
+                let u3 = th[3]
+                let u4 = th[4]
+                let u5 = th[5]
+                chi = zero
+                for i in 0..n {
+                    let a = pts[i]
+                    let b = lanes[i]
+                    let e0 = mad(u3, b.tau, vx)
+                    let e1 = mad(u4, b.tau, vy)
+                    let e2 = mad(u5, b.tau, vz) + b.hz
+                    let v2 = mad(e2, e2, mad(e1, e1, e0 * e0))
+                    let dv = mad(e2, s4(a.d[2]), mad(e1, s4(a.d[1]), e0 * s4(a.d[0])))
+                    chi = mad(b.w * b.w, msb(v2, s4(a.s) * dv, dv), chi)
+                    if it == 0 { lanes[i].w = fp / std.simd.f64x4.max(sqrt4(v2), one) / px }
+                }
+            }
+            let rr = sqrt4(chi * s4(sig_px * sig_px / n.to_f64()))
+            let a = th[0] * sx
+            let b = th[1] * sx
+            let e = (th[2] - z0) * sz
+            chi = chi + a * a + b * b + e * e
+            if has_hub {
+                for j in 0..3u64 {
+                    let v = (th[j] + th[3 + j] * th4 - h[j]) / s4(sig_hub)
+                    chi = chi + v * v
+                }
+            }
+            let ac = chi.to_array()
+            let ar = rr.to_array()
+            for j in 0..6u64 {
+                let v = th[j].to_array()
+                for l in 0..4u64 {
+                    if r0 + l < rn { out_th[6 * (t * rn + r0 + l) + j] = v[l] }
+                }
+            }
+            for l in 0..4u64 {
+                if r0 + l < rn {
+                    res[t * rn + r0 + l] = ac[l]
+                    rms[t * rn + r0 + l] = ar[l]
+                }
+            }
+            r0 += 4
+        }
+    }
+}

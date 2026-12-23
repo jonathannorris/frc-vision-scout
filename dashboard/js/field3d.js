@@ -21,7 +21,8 @@
 // selection made in the replay -> onSelect -> the page's select.
 //
 // Falls back to the 2D map, with a short note saying why, when: WebGL 2 is not available; the replay's code or its
-// three.js file cannot be loaded (offline, blocked, or not published); mount() fails; or the replay reports
+// three.js file cannot be loaded (offline, blocked, or not published); mount() fails; the browser's
+// graphics fail while it runs and do not come back (watchGraphics); or the replay reports
 // status.level "none" (no robot can be shown, e.g. the Toronto matches with no tracked robot positions, or its data
 // failed to load). "partial" keeps the 3D view and puts the reason in the note line. The replay is destroyed when the
 // visitor switches to 2D or leaves Playback, and a mount still loading is aborted.
@@ -64,6 +65,7 @@ export const TEXT = {
   import: "3D view unavailable: its code could not be loaded (the 3D library comes from cdn.jsdelivr.net, which may be " +
     "offline or blocked here). Showing the 2D map.",
   error: (e) => `3D view unavailable: it failed to start (${(e && e.message) || e}). Showing the 2D map.`,
+  lost: "3D view stopped: the graphics of this browser failed. Showing the 2D map. Press 3D to try again.",
   status: (st) => `3D view unavailable for this match: ${(st && st.reason) || "the replay could not be built"}. Showing the 2D map.`,
   partial: (st) => `3D view: ${(st && st.reason) || "not every robot or all the fuel could be shown"}.`,
 };
@@ -94,7 +96,7 @@ export const SEEK_SETTLE_MS = 200; // after the last requested seek: one full se
 
 let glOk = null;
 export function webglAvailable() {
-  if (glOk !== null) return glOk;
+  if (glOk) return glOk;                    // a "no" is asked again: a browser gets its graphics back after a crash
   try {
     const c = document.createElement("canvas"), gl = c.getContext("webgl2");
     glOk = !!gl;
@@ -102,6 +104,13 @@ export function webglAvailable() {
   } catch { glOk = false; }
   return glOk;
 }
+
+// the canvas a mounted replay draws on (inside its own shadow tree, which the context events do not leave)
+export function replayCanvas(root) {
+  for (const el of (root && root.children) || []) { const c = el.shadowRoot && el.shadowRoot.querySelector("canvas.view"); if (c) return c; }
+  return null;
+}
+export const LOST_WAIT_MS = 2500; // the graphics failed: this long for the browser to bring them back, else the 2D map
 
 // ------------------------------------------------------------------ the switch and the replay's life cycle
 // deps (all optional; the defaults are the match page's): importReplay, hasWebGL, storage, els, page (() => the page
@@ -157,7 +166,7 @@ export class FieldView {
     this.want = v;
     saveChoice(this.storage, v, this.storeKey);
     if (v === "2d") { this.show2d(""); return; }
-    this.fail = null;                          // asked again: try again
+    this.fail = null; this.lostMatch = null;   // asked again: try again
     if (this.m) this.showMatch(this.m); else { this.shown = "3d"; this.note = ""; this.applyUi(); }
   }
 
@@ -202,12 +211,29 @@ export class FieldView {
     const level = levelOf(h.status);
     if (level === "none") { h.destroy(); return this.fallback({ matchId: m.id }, TEXT.status(h.status)); }
     this.h = h; this.hMatch = m.id; this.lastSec = NaN;
+    this.watchGraphics(h, m);
     this.mirrored = { playing: null, rate: null };
     this.note = level === "partial" ? TEXT.partial(h.status) : "";
     this.applyUi();
     this.onPageSelect(this.app.selected);      // the selection may have changed while it loaded
     this.onFrame(this.pb.frame, true);
     this.syncCamera(); this.syncLabels();
+  }
+
+  // the browser's graphics failed under the 3D view: a black box, for good if they stay away, and with its painted parts gone if
+  // they return. So the replay is built again once they are back; the second time for the same match, or without them, the 2D map
+  watchGraphics(h, m) {
+    const c = replayCanvas(this.els.root);
+    if (!c) return;
+    const mine = () => this.h === h && this.m === m, stop = () => this.fallback({ all: true }, TEXT.lost);
+    let timer = null;
+    c.addEventListener("webglcontextlost", () => {
+      if (!mine()) return;                     // freed by destroy(), not failed
+      if (this.lostMatch === m.id) return stop();
+      this.lostMatch = m.id;
+      timer = setTimeout(() => { if (mine()) stop(); }, LOST_WAIT_MS);
+    });
+    c.addEventListener("webglcontextrestored", () => { clearTimeout(timer); if (mine()) this.starting = this.start(m); });
   }
 
   // the Field row's camera menu mirrors the replay: its presets, plus "Free" only while the view has been dragged

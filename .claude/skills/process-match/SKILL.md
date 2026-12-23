@@ -88,6 +88,7 @@ uv run python -m frc_vision_scout.batch run <event> --dry-run                # w
 | `FRC_IDENTITY_FAST` | Batch default 1; the site rerun used 0 |
 | `FRC_SHOTS_FAST` | Fast shots paths, on by default since 13 Dec 2026 (byte-identical outputs); `0` runs the original code |
 | `FRC_SHOTS_AREA_MAX` | Largest blob area for the launch finder: unset / `auto` (default since 19 Dec 2026) lets the camera fit pick (900 px on Houston's low camera, else 360 px); `0` / `off` is 360 px everywhere (before); a number is used as given. See `docs/pipeline.md#largest-blob-area-frc_shots_area_max` |
+| `FRC_NATIVE` | unset = the hot spots of tracker, shots and scoring counter run in Blood (byte-identical outputs so far; docs/pipeline.md, "Hot spots in Blood"); `off` = Python |
 | `FRC_OVERLAY_FAST` | Fast score-bar reading, on by default since 13 Dec 2026 (identical outputs); `0` runs the original code |
 | `FRC_OUT_DIR`, `FRC_WORK_DIR`, `FRC_DASH_DIR` | Stage a trial without touching `data/out` or `data/dashboard` |
 
