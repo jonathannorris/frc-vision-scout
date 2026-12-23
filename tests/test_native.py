@@ -6,7 +6,7 @@ import pytest
 
 from frc_vision_scout import native, shots_fastfit as F, view_launches as V
 
-BUILT = [x for x in ("blood", "c") if (native.SRC / "lib" / f"libkern_{x}.{'dylib' if sys.platform == 'darwin' else 'so'}").exists()]
+BUILT = [x for x in ("rust", "blood") if (native.SRC / "lib" / f"libkern_{x}.{'dylib' if sys.platform == 'darwin' else 'so'}").exists()]
 
 
 @pytest.mark.parametrize("lang", BUILT)
@@ -43,16 +43,16 @@ def test_arcs(monkeypatch, lang):
         assert i.tolist() == j.tolist() and abs(e - q) < 1e-6
 
 
-@pytest.mark.skipif("blood" not in BUILT, reason="not built")
-def test_an_error_inside_blood_is_not_silent():
+@pytest.mark.parametrize("lang", BUILT)
+def test_an_error_inside_a_kernel_is_not_silent(lang):
     d = np.zeros((1, 5, 3))
-    with pytest.raises(RuntimeError, match="bounds_check"):    # fewer frames than points
-        native.solve_batch("blood", d, np.zeros((1, 2)), np.zeros(3), 1000.0, 30.0, np.zeros((1, 4)), np.zeros((1, 4, 2)), np.ones((1, 4, 3)))
+    with pytest.raises(RuntimeError, match=lang):              # fewer frames than points
+        native.solve_batch(lang, d, np.zeros((1, 2)), np.zeros(3), 1000.0, 30.0, np.zeros((1, 4)), np.zeros((1, 4, 2)), np.ones((1, 4, 3)))
 
 
 def test_the_switch(monkeypatch):
     monkeypatch.delenv(native.ENV, raising=False)
     assert native.language() is None
-    monkeypatch.setenv(native.ENV, "rust")
+    monkeypatch.setenv(native.ENV, "c")
     with pytest.raises(ValueError):
         native.language()

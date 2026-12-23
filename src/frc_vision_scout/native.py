@@ -1,7 +1,7 @@
 """Compiled versions of three hot spots of the shots and fuel stages (experiment 106), behind a switch, off by default.
 
     FRC_NATIVE unset / off    the Python code
-    FRC_NATIVE=blood | c      the kernels of native_src/ in that language; build them first: native_src/build.sh blood|c
+    FRC_NATIVE=rust | blood   the kernels of native_src/ in that language; build them first: native_src/build.sh rust|blood
 
     solve_batch   shots_fastfit._solve_batch, the stacked robot-anchored flight fits
     fit_arc       view_launches.fit, the best flight per source through one arc
@@ -21,17 +21,18 @@ from pathlib import Path
 import numpy as np
 
 ENV, SRC = "FRC_NATIVE", Path(__file__).parent / "native_src"
+FAILED = -99                                      # native_src/rust/src/lib.rs
 _D, _I = ct.POINTER(ct.c_double), ct.POINTER(ct.c_int64)
 _LINK = ("big", "sbig", "seed_big", "vmin", "vmax", "seed_a", "seed_av", "gravity", "s0", "sr", "sv", "drift", "gate", "miss", "rlo", "rhi", "nmin")
 
 
 def language() -> str | None:
-    """"blood", "c" or None (read at call time)."""
+    """"rust", "blood" or None (read at call time)."""
     v = os.environ.get(ENV, "").strip().lower()
     if v in ("", "0", "off", "no", "false"):
         return None
-    if v not in ("blood", "c"):
-        raise ValueError(f"{ENV}={v!r}: use blood, c or off")
+    if v not in ("rust", "blood"):
+        raise ValueError(f"{ENV}={v!r}: use rust, blood or off")
     return v
 
 
@@ -41,17 +42,21 @@ def _lib(lang: str):
     if not p.exists():
         raise FileNotFoundError(f"{ENV}={lang}: {p} is missing; run {SRC / 'build.sh'} {lang}")
     lib = ct.CDLL(str(p))
-    lib.solve_batch.restype, lib.fit_arc.restype, lib.follow_arcs.restype = None, ct.c_int32, ct.c_int64
-    if lang == "blood":
+    if lang == "rust":
+        lib.solve_batch.restype = lib.fit_arc.restype = lib.follow_arcs.restype = ct.c_int64
+    else:
+        lib.solve_batch.restype, lib.fit_arc.restype, lib.follow_arcs.restype = None, ct.c_int32, ct.c_int64
         lib.blood_last_trap_msg.restype = ct.c_char_p
     return lib
 
 
 def _call(lang: str, name: str, args: list):
-    """One kernel call. A Blood function that stops on an error (a bad index, no memory) returns 0 as if all were well and
+    """One kernel call. After an error (a bad index) Rust returns FAILED; a Blood function returns 0 as if all were well and
     only leaves a mark: look at it every time."""
     lib = _lib(lang)
     got = getattr(lib, name)(*args)
+    if lang == "rust" and got == FAILED:
+        raise RuntimeError(f"{name} (rust) failed; its message is on stderr")
     if lang == "blood" and lib.blood_cdylib_last_trap():
         raise RuntimeError(f"{name} (blood): {(lib.blood_last_trap_msg() or b'').decode()}")
     return got
@@ -62,17 +67,15 @@ def _f(a) -> np.ndarray:
 
 
 class _Args:
-    """One call's arguments: C takes pointers, Blood (pointer, length) for every array."""
+    """One call's arguments; every array goes as (pointer, length)."""
 
-    def __init__(self, lang: str):
-        self.sized, self.args, self.keep = lang == "blood", [], []
+    def __init__(self):
+        self.args, self.keep = [], []
 
     def arr(self, *arrays, kind=_D):
         for x in arrays:
             self.keep.append(x)
-            self.args.append(None if x is None else x.ctypes.data_as(kind))
-            if self.sized:
-                self.args.append(ct.c_size_t(0 if x is None else x.size))
+            self.args += [None, ct.c_size_t(0)] if x is None else [x.ctypes.data_as(kind), ct.c_size_t(x.size)]
         return self
 
     def long(self, *v):
@@ -94,7 +97,7 @@ def solve_batch(lang, d, frames, C, f, fps, fl, xy, priors, hub=None, th_h=None)
     T, n, _ = d.shape
     R = fl.shape[1]
     th, res, rms = np.empty((T, R, 6)), np.empty((T, R)), np.empty((T, R))
-    a = _Args(lang).long(T, n, R).arr(_f(d), _f(frames), _f(C)).num(f, fps, G, SIG_PX, SIG_HUB).arr(_f(fl), _f(xy), _f(priors))
+    a = _Args().long(T, n, R).arr(_f(d), _f(frames), _f(C)).num(f, fps, G, SIG_PX, SIG_HUB).arr(_f(fl), _f(xy), _f(priors))
     a.arr(*((None, None) if hub is None else (_f(hub), _f(th_h)))).arr(th, res, rms)
     _call(lang, "solve_batch", a.args)
     return th, res, rms
@@ -135,7 +138,7 @@ def fit_arc(lang, arc, cam, src, prior, leads, only, planes) -> dict:
     planes = V.ray_planes(cam, arc[:, 1:3]) if planes is None else planes
     leads = None if leads is None else _f(leads)
     chi, at, rms, A, Ve = np.empty(10), np.empty(10), np.empty(10), np.empty((10, 3)), np.empty((10, 3))
-    a = _Args(lang).long(len(arc)).arr(_f(arc), _f(planes), _constants(), _camera(cam)).int(sum(1 << e for e in cam.ends)).arr(xy).long(len(xy)).num(f0)
+    a = _Args().long(len(arc)).arr(_f(arc), _f(planes), _constants(), _camera(cam)).int(sum(1 << e for e in cam.ends)).arr(xy).long(len(xy)).num(f0)
     a.arr(loose, fixed, sd).int(homeward).arr(like, every).long(len(every)).arr(leads).long(0 if leads is None else len(leads))
     a.int(-1 if only is None else only).arr(chi, at, rms, A, Ve)
     if _call(lang, "fit_arc", a.args):
@@ -145,21 +148,13 @@ def fit_arc(lang, arc, cam, src, prior, leads, only, planes) -> dict:
 
 def follow_arcs(lang, f, X, r, p) -> list:
     """view_launches._follow_arcs."""
-    lib, q, f = _lib(lang), np.array([p[k] for k in _LINK], float), np.ascontiguousarray(f, np.int64)
-    if lang == "c":
-        total, err, start, det = ct.c_int64(), _D(), _I(), _I()
-        n = lib.follow_arcs(*_Args(lang).long(len(f)).arr(f, kind=_I).arr(_f(X), _f(r), q).args, *(ct.byref(x) for x in (total, err, start, det)))
-        e, s, k = err[:n], start[:n + 1], np.ctypeslib.as_array(det, (max(total.value, 1),)).copy() if n else np.zeros(0, np.int64)
-        lib.free_buf.argtypes = [ct.c_void_p]
-        for x in (err, start, det):
-            lib.free_buf(ct.cast(x, ct.c_void_p))
-    else:
-        nd, nx = len(f) + 64, 8 * len(f) + 1024
-        while True:
-            err, start, k = np.empty(nd), np.empty(nd + 1, np.int64), np.empty(nx, np.int64)
-            n = _call(lang, "follow_arcs", _Args(lang).arr(f, kind=_I).arr(_f(X), _f(r), q, err).arr(start, k, kind=_I).args)
-            if n >= 0:
-                break
-            nd, nx = 2 * nd, 2 * nx
-        e, s = err[:n].tolist(), start[:n + 1].tolist()
-    return [(k[a:b], x) for a, b, x in zip(s, s[1:], e)]
+    q, f, X, r = np.array([p[k] for k in _LINK], float), np.ascontiguousarray(f, np.int64), _f(X), _f(r)
+    chains, balls = len(f) + 64, 8 * len(f) + 1024
+    while True:                                   # -1: more chains than there is room for
+        err, start, det = np.empty(chains), np.empty(chains + 1, np.int64), np.empty(balls, np.int64)
+        n = _call(lang, "follow_arcs", _Args().arr(f, kind=_I).arr(X, r, q, err).arr(start, det, kind=_I).args)
+        if n >= 0:
+            break
+        chains, balls = 2 * chains, 2 * balls
+    s = start[:n + 1].tolist()
+    return [(det[a:b], x) for a, b, x in zip(s, s[1:], err[:n].tolist())]
