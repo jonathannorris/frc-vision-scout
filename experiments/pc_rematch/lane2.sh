@@ -1,8 +1,8 @@
 #!/bin/bash
 # lane2.sh: the guard of the second lane, a unit of its own (ctl lane2 ...). Starts ~/frc-rematch2 and stops it at once when the PC's memory gets short, another job takes the card, or either lane
-# has noted a fault. The first lane is never touched. Starts it again when there is room; three stops for memory within an hour: it stays off.
+# has noted a fault. The first lane is never touched. Starts it again when there is room; five stops for memory within an hour: it stays off.
 A=$HOME/frc-rematch; B=$HOME/frc-rematch2; U=frc-rematch2; PY=$HOME/frc-train/identity/venv/bin/python; L=$HOME/frc-cmp-lock
-MIN=${MIN_MB:-2700}; ROOM=${ROOM_MB:-7000}; low=(); mkdir -p $B/logs
+MIN=${MIN_MB:-2550}; ROOM=${ROOM_MB:-7000}; low=(); mkdir -p $B/logs
 avail() { awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo; }
 say() { echo "$(date '+%F %T') $*"; }
 foreign() { [ -e $L ] && ! grep -q "$A pid" $L/owner 2>/dev/null; }
@@ -23,6 +23,6 @@ while :; do
   done
   off; say "second lane stopped (${why:-it ended by itself})"
   [ -n "$why" ] || { tail -3 $B/logs/queue.log; exit 1; }
-  case "$why" in memory*) t=$(date +%s); low+=($t); n=0; for x in "${low[@]}"; do [ $((t-x)) -lt 3600 ] && n=$((n+1)); done; [ $n -lt 3 ] || { say "three stops for memory within an hour: it stays off"; exit 1; } ;; esac
+  case "$why" in memory*) t=$(date +%s); low+=($t); n=0; for x in "${low[@]}"; do [ $((t-x)) -lt 3600 ] && n=$((n+1)); done; [ $n -lt 5 ] || { say "five stops for memory within an hour: it stays off"; exit 1; } ;; esac
   sleep 20
 done
