@@ -26,6 +26,13 @@ def test_more_fuel_than_attempts():
     assert not C.periods(_meta(shots=20, low=True))[0]      # too few counted: split the old way, and marked
 
 
+def test_a_robot_that_may_be_absent_has_rows_without_numbers():
+    m = _meta(unattributed=4, robots=31)
+    for t in ("robot_launches", "robot_fuel"):
+        m["tables"][t].append({"slot": "R2", "team": 9, "alliance": "red", "period": "total", "withheld": True})
+    assert C.periods(m) == ([], []) and C.fuel(m) == {"610": 30}
+
+
 def test_what_only_needs_a_look():
     bad, look = C.periods(_meta(source="none"))
     assert not bad and len([x for x in look if "source none" in x]) == 2 and any("without a source" in x for x in look)
