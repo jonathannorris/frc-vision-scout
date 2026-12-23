@@ -52,12 +52,9 @@ h2 { font-size: 26px; line-height: 1.12; text-wrap: balance; }
 .brand { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: none; font: 700 19px/1 var(--narrow); font-stretch: condensed; letter-spacing: 0.01em; white-space: nowrap; }
 .brand img { display: block; }
 .bar-nav { display: flex; align-items: center; gap: 8px; }
-/* Events and Teams are buttons; the jump link on this page stays a plain link */
 .bar-nav a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 8px; text-decoration: none; background: #2b3038; color: #fff; font-size: 15px; font-weight: 700; white-space: nowrap; }
 .bar-nav a:hover { background: #3a414c; }
-.bar-nav .here, .bar-nav .here:hover { background: none; font-weight: 600; }
 @media (max-width: 359px) { .bar .brand { font-size: 17px; gap: 6px; } .bar-nav { gap: 4px; } .bar-nav a { padding: 0 8px; font-size: 14px; } }
-@media (max-width: 599px) { .bar-nav .here { display: none; } } /* no room beside the name; the field is one swipe down */
 
 /* ---------------------------------------------------------------- 1. what this is */
 .say { padding-top: 6px; padding-bottom: 16px; }

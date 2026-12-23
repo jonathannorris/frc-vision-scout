@@ -325,12 +325,6 @@ function finder() {
     },
     none: (text) => `No event matches \u201c${text}\u201d.`,
   });
-  $("jumpLink").addEventListener("click", (e) => {
-    e.preventDefault();
-    input.focus({ preventScroll: true }); // inside the tap, so a phone opens its keypad
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    $("find").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
-  });
   return { refresh() { teams.refresh(); events.refresh(); } };
 }
 
