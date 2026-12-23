@@ -69,7 +69,7 @@ def compare(p) -> dict:
         x = np.array([[v if v is not None else np.nan for v in q[c][:k]] for q in (A, B) for c in ("x", "y")], float)
         d = np.hypot(x[0] - x[2], x[1] - x[3])
         ia, ib = np.array(list(A.get("id_state", "-" * k)[:k])), np.array(list(B.get("id_state", "-" * k)[:k]))
-        pa, pb = np.array(list(A["pos_state"][:k])), np.array(list(B["pos_state"][:k]))
+        pa, pb = (np.array(list((q.get("pos_state") or q["status"])[:k])) for q in (A, B))      # exports from before the field: status
         n += k
         far3 += int((d > 0.3).sum())
         far1 += int((d > 1).sum())
