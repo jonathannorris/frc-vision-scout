@@ -6,7 +6,7 @@ StartLimitBurst=4
 [Service]
 Type=simple
 Environment=PYTHONPATH=%h/frc-rematch/code/src PYTHONDONTWRITEBYTECODE=1
-ExecStart=%h/frc-train/identity/venv/bin/python -m frc_vision_scout.season_queue --root %h/frc-rematch run
+ExecStart=/bin/bash -c '"$HOME/frc-rematch/tools/photos.sh" >> "$HOME/frc-rematch/logs/photos.log" 2>&1 & exec "$HOME/frc-train/identity/venv/bin/python" -m frc_vision_scout.season_queue --root "$HOME/frc-rematch" run'
 ExecStopPost=%h/frc-train/identity/venv/bin/python -m frc_vision_scout.season_queue --root %h/frc-rematch unlock
 KillMode=control-group
 TimeoutStopSec=20

@@ -11,9 +11,18 @@ was entered by hand. The program is the [season queue](../../docs/season-queue.m
 | PC | `tools/make_seeds.py` | `seeds/<event>/<match>/`: match entry, camera fit, landmarks, hand entries |
 | PC | `tools/make_queue.py` | `queue.json` and `queue_page.json` from the events to run |
 | PC | `tools/check.py` | everything that has to be right before the start |
-| PC | `ctl` | `check`, `go <events>`, `status`, `pause`, `resume`, `stop`, `try` |
+| PC | `ctl` | `check`, `go <events>`, `status`, `pause`, `resume`, `stop`, `start`, `try` |
+| Mac | `bring.sh <event>` | the matches finished so far (`whole`: a finished event with all its files), compared by sha256, to `work/rematch_20261223/<event>` |
+
+`plan_provincials.json` is the plan of 23 December 2026: North Bay, then the provincials with North Bay's photos of this run (`photos.sh` makes that library and lets them start).
 
 **Start:** `ssh steammachine '~/frc-rematch/ctl go 2026onosh 2026onham'` (events in this order; or `go plan.json`, a list of queue entries).
 It runs the check first and starts nothing when a point fails.
+
+**Stop:** `ctl stop` ends everything of the run within seconds and keeps it off, also after a reboot. Finished matches stay in `staged/`; `ctl start` goes on with the
+stage that was cut off.
+
+**Photos:** the matcher starts with an empty library (`models/base_empty`); each event builds its own store. A folder `models/base_run*` made by
+`make_base.py` from this run's stores may be named in the plan (`FRC_MATCHER_BASE_LIBRARY`); the check accepts no other.
 
 `ctl try <match> ...` runs single matches in `~/frc-rematch/try`, with the same code, models and seeds, away from the run's own results.

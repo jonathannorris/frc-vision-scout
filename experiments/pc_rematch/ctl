@@ -1,26 +1,33 @@
 #!/bin/bash
-# ctl check | go <event ...>|<plan.json> | status | pause ["why"] | resume | stop | start | page | try <match ...> | trystatus      the full re-match on this PC (~/frc-rematch)
-R=$HOME/frc-rematch; U=frc-rematch; PY=$HOME/frc-train/identity/venv/bin/python; export PYTHONPATH=$R/code/src PYTHONDONTWRITEBYTECODE=1
+# ctl check | go <event ...>|<plan.json> | status | pause ["why"] | resume | stop | start | page | try <match ...> | trystatus | trystop | trystart      the full re-match on this PC (~/frc-rematch)
+# stop: everything of this run ends within seconds, also after a reboot it stays off; finished matches stay (staged/), start goes on with the stage that was cut off
+R=$HOME/frc-rematch; U=frc-rematch; T=$R/try; PY=$HOME/frc-train/identity/venv/bin/python; export PYTHONPATH=$R/code/src PYTHONDONTWRITEBYTECODE=1
 q() { $PY -m frc_vision_scout.season_queue --root "$@"; }
-unit() { # name, root
-  systemd-run --user --collect -q --unit=$1 --nice=10 -p MemoryHigh=9G -p MemoryMax=11G -p OOMPolicy=stop -p KillMode=control-group -p TimeoutStopSec=20 -E PYTHONPATH=$PYTHONPATH -E PYTHONDONTWRITEBYTECODE=1 \
-    -p "ExecStopPost=$PY -m frc_vision_scout.season_queue --root $2 unlock" $PY -m frc_vision_scout.season_queue --root $2 run; }
+tryunit() { systemd-run --user --collect -q --unit=$U-try --nice=10 -p MemoryHigh=9G -p MemoryMax=11G -p OOMPolicy=stop -p KillMode=control-group -p TimeoutStopSec=20 -E PYTHONPATH=$PYTHONPATH -E PYTHONDONTWRITEBYTECODE=1 \
+    -p "ExecStopPost=$PY -m frc_vision_scout.season_queue --root $T unlock" $PY -m frc_vision_scout.season_queue --root $T run && echo "started: ctl trystatus"; }
+on() { mkdir -p $R/logs; cp $R/tools/frc-rematch.service $HOME/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable -q --now $U; }
+stopped() { # unit, root: nothing of it may be left
+  for i in $(seq 25); do pgrep -f "$2/(data|code)|--root $2( |$)" > /dev/null || break; sleep 1; done
+  if pgrep -af -- "--root $2( |$)"; then echo "STILL RUNNING"; else echo "stopped; finished matches kept: $(ls -d $2/staged/*/2026* 2>/dev/null | wc -l)"; fi; }
 case "$1" in
   check) $PY $R/tools/check.py $R ;;
   go) shift
     if systemctl --user -q is-active $U; then echo "it runs already: ctl status"; exit 1; fi
-    if [ $# -gt 0 ]; then $PY $R/tools/make_queue.py $R "$@" || exit 1; fi
-    [ -e $R/queue.json ] || { echo "which events? ctl go 2026onosh 2026onham ..., or a plan.json"; exit 1; }
+    if [ $# -eq 0 ]; then echo "which events? ctl go 2026onosh 2026onham ..., or ctl go plan.json (go on after a stop: ctl start)"; exit 1; fi
+    $PY $R/tools/make_queue.py $R "$@" || exit 1
     $PY $R/tools/check.py $R || { echo "NOT STARTED"; exit 1; }
     mkdir -p "$($PY -c "import json;print(json.load(open('$R/queue.json'))['packs_to'])")"; rm -f $R/PAUSE
-    cp $R/tools/frc-rematch.service $HOME/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable -q --now $U && sleep 5 && q $R status ;;
+    on && sleep 5 && q $R status ;;
   status|"") q $R status ;;
   pause) q $R pause "${*:2}" ;;
   resume) q $R resume ;;
   page) q $R page ;;
-  start) systemctl --user start $U && echo started ;;
-  stop) systemctl --user disable -q --now $U; echo stopped ;;
-  try) shift; T=$R/try; mkdir -p $T; $PY $R/tools/make_queue.py $T --matches "$(IFS=,; echo "$*")" && unit $U-try $T && echo "started: ctl trystatus" ;;
-  trystatus) q $R/try status ;;
-  *) sed -n 2p "$0" ;;
+  start) [ -e $R/state.json ] || { echo "nothing begun yet: ctl go <events>"; exit 1; }; on && echo started ;;
+  stop) systemctl --user disable -q --now $U 2>/dev/null; stopped $U $R ;;
+  try) shift; systemctl --user -q is-active $U-try && { echo "a trial is running"; exit 1; }
+    [ ! -e $T ] || mv $T $T.$(date +%m%d_%H%M); mkdir -p $T; $PY $R/tools/make_queue.py $T --matches "$(IFS=,; echo "$*")" && tryunit ;;
+  trystatus) q $T status ;;
+  trystop) systemctl --user stop $U-try; stopped $U-try $T ;;
+  trystart) tryunit ;;
+  *) sed -n 2,3p "$0" ;;
 esac
