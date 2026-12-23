@@ -45,6 +45,7 @@ MAX_PLACE_M, MAX_FOCAL_SHARE = 1.0, 0.12         # ... and its camera against th
 AGREE_RANGE_M, AGREE_PAIR_M = 12.0, 2.0          # agreement with the field camera, as track_views' check of borrowed fits
 AGREE_MED_M, AGREE_PAIRED = 0.65, 0.60
 KEEP_MED_M, KEEP_PAIRED = 0.05, 0.05
+ACROSS_MAX_M = 0.35                              # known_lens cameras (side_views.py): median error across the line of sight
 FOLDS = "lens folds inside the view"
 CORNERS = ("tl", "tr", "br", "bl")
 LIBRARY = Path(__file__).with_name("view_camera_library.json")
@@ -389,6 +390,30 @@ def agreement(fit: dict, frames: np.ndarray, uv: np.ndarray, field: dict[int, np
             "med_m": round(float(np.median(pe)), 3) if len(pe) else None}
 
 
+def across(fit: dict, frames: np.ndarray, uv: np.ndarray, field: dict[int, np.ndarray], offset_m: float = 0.0) -> tuple:
+    """(n, median error in metres ACROSS the view camera's line of sight) of the view's robots within AGREE_PAIR_M of one
+    the field camera sees. Along the line of sight a low camera is a metre off for a few pixels, and a robot that only the
+    view sees has no partner; neither says anything against the camera."""
+    from . import views
+    from .track import shift_from_camera
+
+    if not len(uv):
+        return 0, None
+    xy, cam = views.to_field(fit, uv, 0.10), views.camera_xy(fit)
+    if offset_m:
+        xy = shift_from_camera(xy, cam, offset_m)
+    out = []
+    for f, p in zip(frames, xy):
+        q = field.get(int(f))
+        if q is None or not len(q) or not np.isfinite(p).all():
+            continue
+        e = q[int(np.argmin(np.hypot(*(q - p).T)))] - p
+        if np.hypot(*e) <= AGREE_PAIR_M:
+            u = (p - cam) / max(float(np.hypot(*(p - cam))), 1e-6)
+            out.append(abs(float(e[1] * u[0] - e[0] * u[1])))
+    return len(out), (round(float(np.median(out)), 3) if out else None)
+
+
 def settle(fits: dict, points: dict, field: dict, n_min: int, offset_m: float = 0.0) -> dict:
     """The fits a match uses, decided with its own robots. points: view -> (frames, bumper points in view pixels) of
     whole boxes. A fit of the normal picture alone (method "normal", or made before experiment 92) is never touched.
@@ -404,6 +429,13 @@ def settle(fits: dict, points: dict, field: dict, n_min: int, offset_m: float = 
         fr, uv = points.get(v, (np.zeros(0, int), np.zeros((0, 2))))
         a = agreement(c, fr, uv, field, offset_m)
         c = {**c, "agreement": a}
+        if c["method"] == "known_lens":   # cmp2026's side views, placed from three tags or more (side_views.solve)
+            n, x = across(c, fr, uv, field, offset_m)
+            c["agreement"] = {**a, "n_across": n, "across_m": x}
+            if n >= n_min and x > ACROSS_MAX_M:
+                c = {**c, "ok": False, "why": "known_lens fit disagrees with the field camera sideways"}
+            out[v] = c
+            continue
         old = c.pop("normal_fit", None)
         if old is not None:
             b = agreement(old, fr, uv, field, offset_m)
@@ -416,8 +448,8 @@ def settle(fits: dict, points: dict, field: dict, n_min: int, offset_m: float = 
         elif a["n"] >= n_min and (a["med_m"] is None or a["med_m"] > AGREE_MED_M or a["paired"] < AGREE_PAIRED):
             out[v] = {**c, "ok": False, "why": f"{c['method']} fit disagrees with the field camera"}
             continue
-        elif a["n"] < n_min and c["method"] == "location":
-            out[v] = {**c, "ok": False, "why": f"location fit with only {a['n']} robots to compare"}
+        elif a["n"] < n_min and c["method"] in ("location", "two_tags", "tolerant"):
+            out[v] = {**c, "ok": False, "why": f"{c['method'].replace('_', ' ')} fit with only {a['n']} robots to compare"}
             continue
         out[v] = c
     return out

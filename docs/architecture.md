@@ -45,7 +45,7 @@ Other layouts are recognised and redrawn into this one before any stage reads a 
 | Layout | Where | What is different |
 |---|---|---|
 | Large score bar, bar along the top, full-frame field camera | Some Durham and Humber matches | Few or no bumper reads on the full-frame ones |
-| Houston championship composite | Houston, and the California events | Field camera on the other side of the field, blue on the left, detector weights of its own; its side views are not used |
+| Houston championship composite | Houston, and the California events | Field camera on the other side of the field, blue on the left, detector weights of its own; its two side views are Ontario's alliance cameras, but cut lower down and moved during matches, so each steady stretch gets a camera of its own |
 | One camera under a tall score bar | Cabarrus | No alliance views |
 
 Videos with none of these layouts or without a score bar are set aside.
