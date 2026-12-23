@@ -37,26 +37,6 @@
    }
   },
   {
-   "event": "2026cur",
-   "keep_folders": true,
-   "overlap_group": 10,
-   "hold": "GO_2026cur",
-   "env": {
-    "FRC_DETECT_LAYOUT_WEIGHTS": "require"
-   },
-   "note": "held until its videos are complete: ctl have <event>"
-  },
-  {
-   "event": "2026dal",
-   "keep_folders": true,
-   "overlap_group": 10,
-   "hold": "GO_2026dal",
-   "env": {
-    "FRC_DETECT_LAYOUT_WEIGHTS": "require"
-   },
-   "note": "held until its videos are complete: ctl have <event>"
-  },
-  {
    "event": "2026cmptx",
    "keep_folders": true,
    "overlap_group": 10,
