@@ -48,9 +48,10 @@ is shown, one pinned three.js file from cdn.jsdelivr.net. A small Python server 
   (each with a line to its hub) and its passes (each with a line to where it came down). Scores come only from the alliance zone (the owner's
   rule); from further out, fuel sent at least 10 ft toward the own wall is a pass (`launchKind` in `js/data.js`, `kind` in
   `landing_clip.py`). The rest, which cannot be told, is left out.
-- **Words (22 Dec 2026, the owner's rule):** the whole site says "scoring", "attempts" and "passes", never "shots", "shooting" or
-  "launches"; so do the README and the public architecture page (`tests/dashboard/wording.test.mjs` checks all three). Names in
-  code and data keep their old words. The export's
+- **Words (22 Dec 2026, the owner's rule):** what a visitor reads says "scoring", "passing" and "scoring attempts" (balls sent at
+  the hub, in or not), never "shots", "shooting", "fired" or "launches"; so do the README and the public architecture page
+  (`tests/dashboard/wording.test.mjs` checks them, the pages, the scripts and the 3D replay). Names in code and data keep their
+  old words. The export's
   `shooting` flag also covers passing (about 17% of that time in a sample of 60 matches), so the match and auto pages
   say "scoring" or "passing" for the moment shown (`fuelActionAt` in `js/data.js`), and totals say "scoring and passing".
 - The landing page's wording keeps to the site's rules: fuel per robot is an estimate with a range, alliance totals
