@@ -171,7 +171,8 @@ match); its table and the speed switches are in [pipeline.md](pipeline.md#runnin
 
 The dashboard ([dashboard/README.md](../dashboard/README.md)) is static HTML, CSS and JavaScript with no build step,
 reading the exported JSON. It is laid out the way scouting sites usually are: a list of events; an event page with
-every official match, alliances, scores and a replay link (untracked matches greyed); a match page with playback;
+three tabs, one source of numbers each (every official match with its score and a replay link, untracked matches greyed;
+what the video tracking saw of each robot; official ranks beside Statbotics or OPR ratings); a match page with playback;
 team pages with each team's matches across the season; and a season ranking table that puts the tracker's
 per-match averages (fuel with range, auto and teleop fuel, hub launches, passes, dead time, distance, top speed,
 zone time) beside official ranks and Statbotics EPA ratings. A team needs at least three tracked matches to be
