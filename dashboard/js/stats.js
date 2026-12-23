@@ -43,9 +43,9 @@ export function compareHtml(meta, figs, sel) {
   const top = Object.fromEntries(COLS.map(([k]) => [k, Math.max(0, ...rows.map(([, n]) => (n && n[k]) || 0))]));
   // the fuel columns are drawn to the highest any estimate could be, so every range fits
   const full = Object.fromEntries(COLS.map(([k]) => [k, Math.max(top[k], ...rows.map(([, n]) => (n && n.range[k] && n.range[k][1]) || 0))]));
-  return `<div class="rb-cmp${COLS.length > 5 ? " many" : ""}" style="--k:${COLS.length}"><div class="r ax"><span>Team</span>${COLS.map(([k, name]) => `<span${k === "ft" ? ` class="k-ft"` : ""}>${name}</span>`).join("")}</div>
+  return `<div class="rb-cmp${COLS.length > 5 ? " many" : ""}${COLS.length > 6 ? " most" : ""}" style="--k:${COLS.length}"><div class="r ax"><span>Team</span>${COLS.map(([k, name]) => `<span${k === "ft" || k === "pass" ? ` class="k-${k}"` : ""}>${name}</span>`).join("")}</div>
     ${rows.map(([s, n]) => `<button type="button" class="r ${meta.robots[s].alliance}${s === sel ? " on" : ""}" data-slot="${s}" aria-pressed="${s === sel}"><b class="tm">${esc(teamShort(meta, s))}</b>${n
-      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${k === "ft" ? " k-ft" : ""}${v !== null && v > 0 && v === top[k] && k !== "pass" ? " top" : ""}"><span class="sr">${name} </span>${v === null ? `<span title="not counted">–</span>` : `${k === "att" && n.few ? `<span class="sr">at least </span>` : ""}${Math.round(v)}<small>${k === "att" && n.few ? "+" : u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
+      ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${k === "ft" || k === "pass" ? ` k-${k}` : ""}${v !== null && v > 0 && v === top[k] && k !== "pass" ? " top" : ""}"><span class="sr">${name} </span>${v === null ? `<span title="not counted">–</span>` : `${k === "att" && n.few ? `<span class="sr">at least </span>` : ""}${Math.round(v)}<small>${k === "att" && n.few ? "+" : u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
       : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : "May not have played: numbers left out"}</span>`}</button>`).join("")}</div>`;
 }
 // what the reader of the table has to know, only about the columns that are there
@@ -141,17 +141,19 @@ function drawPath(g, T, rob) {
 const mapNote = (mode) => (mode === "heat" ? "Yellow is where it spent the most time." : "It starts at the green dot and ends at the yellow one. Dotted where the camera lost it.");
 
 // ---------------------------------------------------------------- tables
-export function scoutingTable(meta) {
+export function scoutingTable(meta, figs = null) {
   const rows = (meta.tables.scouting_summary || []).slice().sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot));
   if (!rows.length) return `<p class="dim">No numbers for this match.</p>`;
   const rng = (e, l, h) => `${fmt(e)} <span class="dim">(${fmt(l)}–${fmt(h)})</span>`;
+  // the season file's columns, so nothing the comparison leaves out on a phone is lost
+  const nums = Object.fromEntries(rows.map((r) => [r.slot, robotNumbers(meta, r.slot, figs)])), more = [["pass", "Passes"], ["def", "Defence s"], ["defd", "Defended s"]].filter(([k]) => Object.values(nums).some((n) => n && n[k] !== null)), span = 7 + more.length;
   return `<table class="data"><thead><tr><th>Team</th><th class="n">Distance ft</th><th class="n">Seen</th><th class="n">Scoring or passing s</th>
-    <th class="n">Auto fuel</th><th class="n">Teleop fuel</th><th class="n">Total fuel</th><th class="n">Share of alliance</th>
+    <th class="n">Auto fuel</th><th class="n">Teleop fuel</th><th class="n">Total fuel</th><th class="n">Share of alliance</th>${more.map(([, name]) => `<th class="n">${name}</th>`).join("")}
     </tr></thead><tbody>
-    ${rows.map((r) => isAbsent(meta, r.slot) ? `<tr class="absent"><td><b>${teamOf(meta, r.slot)}</b></td><td colspan="7" class="dim">did not play</td></tr>` : isDoubtful(meta, r.slot) ? `<tr class="doubt"><td><b>${teamOf(meta, r.slot)}</b></td><td colspan="7" class="dim">numbers left out</td></tr>` : `<tr><td><b>${teamOf(meta, r.slot)}</b></td><td class="n">${ftNum(r.distance_m)}</td><td class="n">${pct(r.detected_frac)}</td>
+    ${rows.map((r) => isAbsent(meta, r.slot) ? `<tr class="absent"><td><b>${teamOf(meta, r.slot)}</b></td><td colspan="${span}" class="dim">did not play</td></tr>` : isDoubtful(meta, r.slot) ? `<tr class="doubt"><td><b>${teamOf(meta, r.slot)}</b></td><td colspan="${span}" class="dim">numbers left out</td></tr>` : `<tr><td><b>${teamOf(meta, r.slot)}</b></td><td class="n">${ftNum(r.distance_m)}</td><td class="n">${pct(r.detected_frac)}</td>
       <td class="n">${fmt(r.seconds_shooting, 1)}</td><td class="n">${rng(r.auto_fuel_est, r.auto_fuel_low, r.auto_fuel_high)}</td>
       <td class="n">${rng(r.teleop_fuel_est, r.teleop_fuel_low, r.teleop_fuel_high)}</td><td class="n">${rng(r.total_fuel_est, r.total_fuel_low, r.total_fuel_high)}</td>
-      <td class="n">${pct(r.share_of_alliance_fuel)} <span class="dim">(${pct(r.share_low)}–${pct(r.share_high)})</span></td></tr>`).join("")}
+      <td class="n">${pct(r.share_of_alliance_fuel)} <span class="dim">(${pct(r.share_low)}–${pct(r.share_high)})</span></td>${more.map(([k]) => `<td class="n">${fmt(nums[r.slot] ? nums[r.slot][k] : null)}</td>`).join("")}</tr>`).join("")}
     </tbody></table>
     ${periodTable(meta)}`;
 }

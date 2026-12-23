@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { attemptsOf, PASS_NOTE, SLOTS } from "../../dashboard/js/data.js";
 import { behind } from "../../dashboard/js/home.js";
 import { countedIn, seasonFigures } from "../../dashboard/js/seasonnumbers.js";
-import { compareHtml, compareNote } from "../../dashboard/js/stats.js";
+import { compareHtml, compareNote, scoutingTable } from "../../dashboard/js/stats.js";
 import { averageAt } from "../../dashboard/js/teampage.js";
 import { teamGames, strips } from "../../dashboard/js/eventcharts.js";
 
@@ -23,8 +23,8 @@ test("attempts of a robot: the total row alone, null where not counted, a floor 
 });
 test("the comparison: attempts and passes are columns only where they exist, and the notes say only what is there", () => {
   const old = compareHtml(meta(), figs(4), "R1"), m = meta([row("R1", 60), row("R3", 12, { attempts_low: true })]), now = compareHtml(m, figs(null), "R1");
-  assert.match(old, /<span>Passes<\/span>/); assert.doesNotMatch(old, /<span>Attempts<\/span>/); assert.match(compareNote(meta(), figs(4)), new RegExp(PASS_NOTE));
-  assert.match(now, /<span>Attempts<\/span>/); assert.doesNotMatch(now, /<span>Passes<\/span>/); assert.doesNotMatch(compareNote(m, figs(null)), /Passes/);
+  assert.match(old, /<span[^>]*>Passes<\/span>/); assert.doesNotMatch(old, /<span>Attempts<\/span>/); assert.match(compareNote(meta(), figs(4)), new RegExp(PASS_NOTE));
+  assert.match(now, /<span>Attempts<\/span>/); assert.doesNotMatch(now, /<span[^>]*>Passes<\/span>/); assert.doesNotMatch(compareNote(m, figs(null)), /Passes/);
   assert.match(now, /at least <\/span>12<small>\+/); assert.match(now, /title="not counted"/);
   assert.match(compareNote(m, figs(null)), /at least that many.*A dash: not counted/);
 });
@@ -46,4 +46,12 @@ test("an event's charts leave out a match where too few attempts were seen", () 
   const g = teamGames(rows, f);
   assert.deepEqual(g.get("7").map((x) => [x.att, x.attMin]), [[40, undefined], [null, 3]]);
   assert.equal(strips(g, "att").list[0].avg, 40);
+});
+test("the comparison on a phone: the distance goes first, the passes only when all seven columns are there", () => {
+  const cls = ([f, launches]) => compareHtml(meta(launches), { get: () => ({ def_s: 2, ...f }) }, "R1").match(/class="(rb-cmp[^"]*)"/)[1];
+  assert.deepEqual([[{}], [{ defd_s: 1, pass_own: 3 }], [{ defd_s: 1, pass_own: 3 }, [row("R1", 60)]]].map(cls), ["rb-cmp", "rb-cmp many", "rb-cmp many most"]);
+});
+test("the match's full table has what a phone leaves out of the comparison", () => {
+  const heads = (figs) => [...scoutingTable(meta(), figs).split("</table>")[0].matchAll(/<th(?: [^>]*)?>([^<]*)/g)].map((m) => m[1]).slice(8);
+  assert.deepEqual([heads({ get: () => ({ pass_own: 3, def_s: 2, defd_s: 1 }) }), heads({ get: () => ({ def_s: 2 }) }), heads(null)], [["Passes", "Defence s", "Defended s"], ["Defence s"], []]);
 });

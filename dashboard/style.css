@@ -1047,7 +1047,8 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
   .rb-cmp .r { grid-template-columns: 3.7rem repeat(var(--k, 5), minmax(0, 1fr)); gap: 0 9px; padding-right: 4px; font-size: 14px; } .rb-cmp .ax { font-size: 12px; } .rb-cmp .ax span:first-child { padding-left: 8px; } .rb-cmp .tm { padding-left: 6px; }
   .rb-cmp .c small { font-size: 11px; } .auto-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rb-two > section + section { margin-top: 22px; }
 }
-@media (max-width: 700px) { .rb-cmp.many .r { grid-template-columns: 3.7rem repeat(calc(var(--k) - 1), minmax(0, 1fr)); } .rb-cmp.many .k-ft { display: none; } .rb-cmp.many .ax { font-size: 11px; } } /* no room for the distance: it is under "All numbers" */
+@media (max-width: 700px) { .rb-cmp.many .r { grid-template-columns: 3.7rem repeat(calc(var(--k) - 1), minmax(0, 1fr)); } .rb-cmp.many .k-ft { display: none; } .rb-cmp.many .ax { font-size: 11px; }
+  .rb-cmp.most .r { grid-template-columns: 3.7rem repeat(calc(var(--k) - 2), minmax(0, 1fr)); } .rb-cmp.most .k-pass { display: none; } } /* no room for the distance, nor for the passes when all seven are there: both are under "All numbers" */
 @media (max-width: 359px) { .rb-cmp .r { gap: 0 6px; font-size: 13px; } .rb-cmp .ax { font-size: 10.5px; } }
 /* the official result (js/tba.js): a box score, one row per alliance; short column names on a phone */
 .or-h { display: flex; align-items: baseline; gap: 14px; margin-bottom: 8px; } .official .or-h h2 { margin: 0; } .or-h a { font-size: 13px; color: var(--text-2); text-decoration: none; } .or-h a:hover { color: var(--text); text-decoration: underline; }
