@@ -6,7 +6,7 @@ from pathlib import Path
 H = Path.home(); R = H / "frc-rematch"; T = H / "frc-train"; N = H / "nas/Backup"; V = N / "FRC 2026 Match Videos"; TO = N / "FRC Match Tracker Data/rematch_20261223"
 NAMES = {"2026ontor": "Humber (Toronto)", "2026onosh": "Durham (Oshawa)", "2026onham": "McMaster (Hamilton)", "2026onnob": "North Bay", "2026onwat": "Waterloo", "2026onbar": "Georgian (Barrie)",
          "2026onwin": "Windsor", "2026onwel": "Niagara", "2026oncmp1": "Ontario provincials, Science division", "2026oncmp2": "Ontario provincials, Technology division",
-         "2026oncmp": "Ontario provincials, finals", "2026cahal": "Half Moon Bay", "2026nccab": "Cabarrus", "2026capin": "Pinnacles",
+         "2026oncmp": "Ontario provincials, finals", "2026cahal": "Half Moon Bay", "2026nccab": "Cabarrus", "2026capin": "Pinnacles", "2026caclv": "Central Valley", "2026casac": "Sacramento", "2026ncash": "UNC Asheville",
          **{f"2026{k}": f"{v} Division (Houston)" for k, v in dict(arc="Archimedes", mil="Milstein", gal="Galileo", hop="Hopper", joh="Johnson", new="Newton", dal="Daly", cur="Curie").items()}, "2026cmptx": "Einstein (Houston)"}
 ENV = {"PATH": f"{T}/identity/venv/bin:/usr/local/bin:/usr/bin:/bin", "VIRTUAL_ENV": f"{T}/identity/venv", "PYTHONPATH": f"{R}/code/src",
        "OMP_NUM_THREADS": 2, "MKL_NUM_THREADS": 2, "OPENBLAS_NUM_THREADS": 2, "YOLO_OFFLINE": 1, "HF_HOME": f"{T}/identity/hf", "HF_HUB_OFFLINE": 1,
@@ -40,7 +40,7 @@ def main(root: str, *what: str) -> None:
     if not trial:
         was = json.loads((r / "queue_page.json").read_text()).get("site", {}) if (r / "queue_page.json").exists() else {}      # events published since stay so
         (r / "queue_page.json").write_text(json.dumps({"path": f"{V}/REMATCH.md", "downloads": False, "title": "Final run of all matches: the home PC's share", "names": NAMES,
-            "site": {**{e["event"]: "older" for e in out}, **{k: v for k, v in was.items() if v == "new"}}, "paused": "The run is paused. It goes on where it stopped.",
+            "site": {**{e["event"]: "older" for e in out if e["event"] not in ("2026caclv", "2026casac", "2026ncash")}, **{k: v for k, v in was.items() if v == "new"}}, "paused": "The run is paused. It goes on where it stopped.",
             "notes": ["Everything is computed again from the videos. Only the camera setups and the corrections entered by hand are kept."]}, indent=1))
     print("queue.json:", ", ".join(f"{e.get('run') or e['event']} {len(e['matches'])}" for e in out), "=", sum(len(e["matches"]) for e in out), "matches")
 
