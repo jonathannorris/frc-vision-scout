@@ -10,13 +10,13 @@ The rule (that of data/work/dead_defence_20261206, defence_v3, its zone clause o
   - the video runs: frames where the match clock stands still for more than STALL_S, and the cuts of a broadcast stall
     (meta broadcast_stalls / match_window), are left out,
   - the robot has not stopped: not inside STOPPED_S seconds spent within STOPPED_FT (a dead robot beside an opponent is not
-    defending; added after the check below, it takes out 4 % of the seconds).
+    defending; added after the check below, it takes out 3 % of the seconds).
 Checked against video on 22 Dec 2026, before the last point was added (24 random stretches, half from Houston, judged blind from
 pictures by a Claude agent, no person): 22 defence (7 of them with doubt), 1 collecting balls beside an opponent, 1 a stopped robot;
 no wrong team number among the 16 that could be read. Of 6 robots with none, 5 rightly; the sixth blocked opponents in the neutral zone.
 A robot is counted in a match (its number is not None) when its position is usable for at least MIN_USABLE of teleop: with less,
-a small number would say "no defence" where it was only not seen. On 22 Dec 2026 that left out 1.7 % of 12,222 robot-matches (the
-median robot is usable for 95 %). No-shows and withheld robots are left out by dashboard_season.
+a small number would say "no defence" where it was only not seen. On 22 Dec 2026 that left out 119 of 12,109 robots that played (1.0 %;
+the median robot is usable for 95 %). No-shows and withheld robots are left out by dashboard_season.
 
 dashboard_season joins `match_defence` into season_matches.json ("def_s" per slot) and season.json (see its docstring). Results are
 kept in data/analysis/defence_cache.json, keyed by match and by the export they were made from (exported_at, size of frames.json) and

@@ -1069,9 +1069,9 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 
 /* defence (event page and team page) */
 .ec-say { max-width: 60ch; margin: 0 0 10px; font-size: 15px; line-height: 1.5; color: var(--text-2); } .ec-say b { color: var(--text); }
-.ec-def .tr { position: relative; height: 14px; background: var(--surface); } .ec-def .tr i { display: block; height: 100%; background: #e07b39; } .ec-def .tr s { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #fff; box-shadow: 0 0 0 2px var(--bg); }
+.ec-def .tr { position: relative; height: 14px; background: var(--surface); } .ec-def .tr i { display: block; height: 100%; background: var(--scout); } .ec-def .tr s { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #fff; box-shadow: 0 0 0 2px var(--bg); }
 .ec-def .nm { font-size: 13.5px; } #view-event .ec-def + h3, #view-event .ec-defkey + h3 { margin: 14px 0 4px; font-size: 13.5px; font-weight: 600; color: var(--text-2); }
 .ec-defkey { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 0; font-size: 12.5px; color: var(--text-2); } .ec-defkey span { display: inline-flex; align-items: center; gap: 7px; } .ec-defkey span::before { content: ""; width: 2px; height: 14px; background: #fff; }
 .tp-def .r { grid-template-columns: 9.5rem minmax(0, 1fr) 4rem; min-height: 34px; } .tp-def .nm { font-size: 13.5px; line-height: 1.2; }
-.tp-def .sq { display: flex; flex-wrap: wrap; gap: 3px; } .tp-def .sq i { width: 11px; height: 11px; background: #30343b; } .tp-def .sq .on { background: #e07b39; } .tp-def .sq .po { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55); }
+.tp-def .sq { display: flex; flex-wrap: wrap; gap: 3px; } .tp-def .sq i { width: 11px; height: 11px; background: #3a414d; } .tp-def .sq .on { background: var(--scout); } .tp-def .sq .po { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55); }
 @media (max-width: 760px) { .ec-def .r { grid-template-columns: 6.2rem minmax(0, 1fr) 3.6rem; } .tp-def .r { grid-template-columns: 6.6rem minmax(0, 1fr) 3.7rem; } }

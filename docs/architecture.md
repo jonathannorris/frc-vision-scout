@@ -116,7 +116,7 @@ repeated stretch is cut out (`stalls.py`); a survey of 1,830 matches found this 
   727 Ontario matches; other events show a dash.
 - **Close defence** (`defence.py`, on the site since Dec 2026): seconds of teleop a robot spends within 5 ft of an opponent on
   that opponent's side of the field, both past the neutral zone. Not counted: blocking in the neutral zone, frozen video, and a
-  robot that has stayed within 1.5 ft for 10 seconds. A robot seen for less than 60 % of teleop has no number (1.9 % of
+  robot that has stayed within 1.5 ft for 10 seconds. A robot seen for less than 60 % of teleop has no number (1.0 % of
   robots). 10 seconds or more is "played defence". Checked blind against video by a Claude agent, no person, on 24 random
   stretches: 22 were defence (7 with doubt), 1 collecting balls, 1 a stopped robot (left out since); of 6 robots without any,
   5 rightly, and one had blocked opponents in the neutral zone. An earlier study (6 Dec 2026, Ontario) found that in the same
