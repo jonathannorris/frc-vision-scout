@@ -36,7 +36,7 @@ _LINK = ("big", "sbig", "seed_big", "vmin", "vmax", "seed_a", "seed_av", "gravit
 # a: array (address, length), l / i: 64 / 32 bit integer, d: number; then what it returns
 _TYPES = {"a": (ct.c_void_p, ct.c_size_t), "l": (ct.c_int64,), "i": (ct.c_int32,), "d": (ct.c_double,)}
 _KERNELS = {"solve_batch": ("lllaaadddddaaaaaaaa", None), "fit_arc": ("laaaaialdaaaiaalaliaaaaa", "i"), "follow_arcs": ("aaaaaaa", "l"),
-            "found_at": ("aaaaaaalaaa", "l"), "places": ("aaaaaaaaaaaa", "i"), "share": ("aaaaaaaa", "i"), "explain": ("aaaaaa", "i"),
+            "found_at": ("aaaaaaalaaaaa", "l"), "places": ("aaaaaaaaaaaa", "i"), "share": ("aaaaaaaa", "i"), "explain": ("aaaaaa", "i"),
             "look": ("aaaaa", "i"), "areas": ("aaaaaaaaaa", "i"),
             "link_blobs": ("aaaaaaa", "l"), "free_fits": ("aaadaaa", "i"),
             "piece_links": ("aaaaaaaaaa", "l"), "piece_pairs": ("aaaaaaaaaddaa", "l"), "smooth_slot": ("aaaaaallaa", "i")}
@@ -244,6 +244,17 @@ def _balls(pic) -> tuple:
     return got
 
 
+def _blind(pic) -> tuple:
+    """(the places where balls are never found, px a cell, limits of the depths, rows, columns) of a picture that has learned
+    them (Picture.learn_blind)."""
+    if (b := getattr(pic, "blind", None)) is None:
+        return None, None
+    from . import view_launches as V
+    if V.BLIND != -2 or len(V.BLIND_DEPTH) != 2 or b.dtype != bool:
+        raise KernelError("found_at: another kind of blind places")
+    return np.ascontiguousarray(b).view(np.uint8), np.array([V.BLIND_CELL, *V.BLIND_DEPTH, *b.shape[1:]], float)
+
+
 def _yellow(y, first: int) -> tuple:
     """(yellow, taken, shape) of a view_launches.Yellow; `taken` is written to, so it must be the array itself."""
     if not (y.any.flags.c_contiguous and y.taken.flags.c_contiguous and y.any.dtype == y.taken.dtype == np.uint8):
@@ -267,7 +278,7 @@ def found_at(pic, A, V, f0, t):
     """Picture.found_at."""
     (d, start, first, pane), t = _balls(pic), _f(t)
     to, jo = np.empty(len(t)), np.empty(len(t), np.int64)
-    n = _call("found_at", t, _flight(A, V, f0), _constants(), _camera(pic.cam), pane, _gates()[0], start, first, d, to, jo)
+    n = _call("found_at", t, _flight(A, V, f0), _constants(), _camera(pic.cam), pane, _gates()[0], start, first, d, *_blind(pic), to, jo)
     return to[:n], jo[:n]
 
 

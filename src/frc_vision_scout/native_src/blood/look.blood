@@ -30,11 +30,23 @@ fn share1(m: Mask, yellow: [u8], taken: [u8], disc: [f64], t: f64, u: f64, v: f6
     on.to_f64() / n.to_f64()
 }
 
-/// Frames t at which the flight av is in the picture (t_o) and the ball found there (j_o, or -1); returns how many.
+/// Is this one of the places where balls are never found (Picture.blind: depth, row, column)? bk: px a cell, the two limits
+/// between the depths, rows, columns.
+fn is_blind(blind: [u8], bk: [f64], u: f64, v: f64, q: f64) -> bool {
+    let depth: i64 = if q >= bk[2] { 2 } else if q >= bk[1] { 1 } else { 0 }
+    let rows = bk[3].to_i64()
+    let cols = bk[4].to_i64()
+    let r = within(std.f64.floor(v / bk[0]).to_i64(), rows - 1)
+    let c = within(std.f64.floor(u / bk[0]).to_i64(), cols - 1)
+    blind[((depth * rows + r) * cols + c).to_u64()] != 0
+}
+
+/// Frames t at which the flight av is in the picture (t_o) and the ball found there (j_o; -1 none, -2 none at a place where
+/// balls are never found, with blind); returns how many.
 /// g: GATE, GATE_NEAR, GATE_PX, SIZE_LO, SIZE_HI. pane: left, right, top, bottom, then boxes of graphics. start: the first
 /// ball of every frame from `first` on, and one more.
 @export("found_at") @overflow(wrap)
-pub fn found_at(t: [f64], av: [f64], c: [f64], cam: [f64], pane: [f64], g: [f64], start: [i64], first: i64, d: [f64],
+pub fn found_at(t: [f64], av: [f64], c: [f64], cam: [f64], pane: [f64], g: [f64], start: [i64], first: i64, d: [f64], blind: [u8], bk: [f64],
                 mut t_o: [f64], mut j_o: [i64]) -> i64 {
     let n: u64 = 0
     let last = start.len().to_i64() - 1
@@ -70,6 +82,7 @@ pub fn found_at(t: [f64], av: [f64], c: [f64], cam: [f64], pane: [f64], g: [f64]
             let near = best.sqrt() < g[0] * (1.0 + g[1] * clip((q - 14.0) / 12.0, 0.0, 1.0)) * q + g[2]
             if !(near && size > g[3] && size < g[4]) { pick = -1 }
         }
+        if pick < 0 && blind.len() > 0 && is_blind(blind, bk, u, v, q) { pick = -2 }
         t_o[n] = t[i]
         j_o[n] = pick
         n += 1
