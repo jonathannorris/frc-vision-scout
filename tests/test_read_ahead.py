@@ -104,6 +104,8 @@ def test_it_is_faster_and_off_by_default(tmp_path, monkeypatch):
 
 def test_a_failed_read_ahead_is_read_again_after_the_decision(tmp_path, monkeypatch):
     b = _run(tmp_path, monkeypatch, 2, fail=(("identify", MS[3]),))
+    second = [t for t, w, k, x in b.log if (w, k, x) == ("start", "identify", MS[3])][1]
+    assert second >= _at(b.log, "end", "decide", MS[3]) and not b.r.ahead           # one early try, the next after its decision
     assert b.seen == {m: MS[:i] for i, m in enumerate(MS)} and b.store == MS
     assert [w for _, w, k, x in b.log if (k, x) == ("identify", MS[3])] == ["start", "end", "start", "end"]
     assert b.r.st[MS[3]]["stages"]["track"]["status"] == "ok"

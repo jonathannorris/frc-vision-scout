@@ -116,6 +116,7 @@ class MatcherFirstMixin:
         self.mf_track: dict[str, str] = {}
         self.mf_rule_new: dict[str, bool] = {}
         self.ahead: dict[str, str] = {}           # match -> "reading" | "read": its main view, before its decision (read_ahead)
+        self.ahead_tried: set = set()             # one early try a match; a failed one is read again after the decision, as usual
         self.balls: dict[str, tuple] = {}         # match -> () while its balls are looked for early, or the post task that waits for them
         self.mf_failed_now: dict[str, set] = {}   # matcher steps that failed in THIS invocation (an earlier failure
         #                                           is retried, as any failed stage of the batch)
@@ -331,7 +332,8 @@ class MatcherFirstMixin:
         """FRC_READ_AHEAD=N: the reader's main view of the next matches (schedule order) that wait for their decision, N at most. It uses nothing of the
         decision; the tracker pass behind it does, and waits. Same inputs for every step as without the switch, only the card's idle time is used.
         Not begun while a match is in its tracker pass: the end reads of that match need the card right after it. The time from a match's end reads to the
-        next match's end reads (final track, photo store, decision, tracker pass) is long enough; for that two matches have to be ahead (N=2)."""
+        next match's end reads (final track, photo store, decision, tracker pass) is long enough; for that two matches have to be ahead (N=2).
+        A match leaves self.ahead at its decision (mf_reader_path, the only way on in combined naming) or when its early read fails: empty at the end."""
         import os
 
         from .identity import split_enabled
@@ -345,9 +347,10 @@ class MatcherFirstMixin:
         for m in self.matches:
             if len(self.ahead) >= n:
                 return
-            if self.phase.get(m) != "await_decide" or m in self.ahead or not self.needs(m, "identify"):
+            if self.phase.get(m) != "await_decide" or m in self.ahead_tried or not self.needs(m, "identify"):
                 continue
             self.ahead[m] = "reading"
+            self.ahead_tried.add(m)
             self.balls_start(m)
             self.st[m]["stages"]["identify"] = {"status": "queued", "at": _now(), "note": "main view, ahead of the decision"}
             self.det_q.append(("identify", m))    # behind everything that is waiting
