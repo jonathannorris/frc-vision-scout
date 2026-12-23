@@ -70,7 +70,7 @@ swapped for half the match (193.3 s wrong); that did not repeat on the re-render
 differ visibly, so that result is sensitive to small picture differences. Frame count and rate of every video were
 checked against its broadcast, four frames of each looked at (one early, the two frames either side of the half-time splice, one at a
 difference or late) and the final tally compared with the scoring tables, all by a Claude agent, not a person.
-Speeds in ft/s; box sizes, speeds and ball marks are the reader side's. 30 fps, with the broadcast's sound.
+Speeds in ft/s; box sizes, speeds and fuel marks are the reader side's. 30 fps, with the broadcast's sound.
 
 | Date | Simulated match | What | B wrong | V wrong | Named differently | Listed stretches | Size | File | MB |
 |---|---|---|---|---|---|---|---|---|---|
@@ -103,7 +103,7 @@ ring and a label `B 4414 | V 8393 #3` (#3 is the listed stretch). A robot with n
 0.75 m (about 2.5 ft) gets a grey "B only" tag, and the visual side's robot is drawn light. A panel under the field
 view keeps the running robot-seconds named differently and each active stretch with its "Claude check": a Claude
 agent's judgement from three stills, not a person's (of the 218 stretches: visual right 23, bumper right 6, could not
-tell 189). Box sizes, speeds, scoring and pass marks and ball lines are the bumper side's. 14 are team 610's matches at
+tell 189). Box sizes, speeds, scoring and pass marks and fuel lines are the bumper side's. 14 are team 610's matches at
 Ontario provincials, Technology division (30 fps); 12 are Daly-division matches of the world Championship that were flagged for an
 identity check, so harder than average (60 fps videos, drawn at the 30 per second the pipeline read). Each is the
 whole match video (3 min 10 s to 3 min 38 s), with sound. "Named differently" is robot-seconds of all paired
@@ -246,7 +246,7 @@ it. On the NAS under `FRC Match Tracker Data/overlay_views_compare_district_stal
 
 The pipeline's recorded data for a match, drawn on that match's own broadcast video by `data_overlay.py`. These show
 the real broadcast picture. Every video has each robot's box, team number, speed in ft/s and the last 1.5 seconds of
-its track, and a robot scoring at its hub (yellow) or passing (green), with each ball the tracker saw leave a robot drawn as a line.
+its track, and a robot scoring at its hub (yellow) or passing (green), with each piece of fuel the tracker saw leave a robot drawn as a line.
 Each is the whole match video (3 min 10 s to 3 min 38 s, 5,719 to 6,535 frames).
 Since 19 December each label also shows how sure the robot's name is at that frame: filled with the team number when
 confirmed, outlined when probable, and the slot (R1 ... B3) in grey with no number while the name is unknown. The
@@ -355,63 +355,61 @@ of each video in its run log against the export. On the NAS under `FRC Match Tra
 
 From the batch of 18 December. The real match's tracks driven through McMaster's stored camera (fitted on
 qualification 22), side-on and high, with scripted scoring and the gym surroundings, as McMaster's earlier match.
-Render 3 (job `ham_qm47_v5`, 19 December) is the first whole render with the new ball physics (commit a70d31a): balls
-roll over the bumps instead of being drawn sunk into them, and stop against the trench bases, depots, towers and
-outpost instead of passing into them. By the exact check against FIRST's field model render 2 had 71,787 ball-frames
+Render 3 (job `ham_qm47_v5`, 19 December) is the first whole render with the new fuel physics (commit a70d31a): fuel rolls over the bumps instead of being drawn sunk into them, and stops against the trench bases, depots, towers and
+outpost instead of passing into them. By the exact check against FIRST's field model render 2 had 71,787 fuel-frames
 cut into a bump (median 3.0 in deep), plus 11,123 into the trench bases, 29,474 into the depots' tubes and 43,120 into
 the towers (mostly the 0.2 in base plate); render 3's build has none. The robots drive exactly as in render 2; the
-balls differ, and with them which robot collects which ball and every later scoring attempt, by about as much as another chance
-draw moves them. Render 2 (hubs dark and lit in turn, no black balls, but the old ball physics) stays listed below as
+fuel differs, and with it which robot collects which piece and every later scoring attempt, by about as much as another chance
+draw moves them. Render 2 (hubs dark and lit in turn, no black fuel, but the old fuel physics) stays listed below as
 the earlier version, with render 1b, and render 1 on the line under the table. The real
 match's export has four stretches without a clock reading (14.2 s between the autonomous period and the rest of the
 match, 12.8 s from 1:02, 12.3 s from 0:48, and the last 3 s); there the bar's clock is filled by rule, counting down
 at the normal pace to meet the readings on both sides, and not read from the real match; the truth files list the
 filled stretches. Known limits: the two hub views use the Ontario provincials' hub-camera fit, because McMaster has
 none of its own; the bar has no shift counter, because the real match's export had none. In the frames looked at,
-neither fuel counter ran past its target. Balls do not stack: the piles at a bump's foot, against a trench base or the
-tower wall are one layer deep, and balls that roll off a bump line up in neat rows along its foot. Checked by Claude,
+neither fuel counter ran past its target. Fuel does not stack: the piles at a bump's foot, against a trench base or the
+tower wall are one layer deep, and fuel that rolls off a bump lines up in neat rows along its foot. Checked by Claude,
 not by a person, on render 3: frame count, size, length and frame rate of all four videos; the score bar on every 10th
 frame (`bar_check.py`: 500 of 500 frames with every score, clock and fuel value right, team numbers 3,000 of 3,000,
-the clock never more than 1 s off the match's events, its longest hold 1.3 s); the black-ball scan (1 hit in 5,000
-frames, a ball inside a robot's hopper seen through its dark side, not a black ball); five moments with zoomed crops of
-the near bumps, trench bases, depots and towers (frames 86, 330, 1160, 2833 and 4950: whole balls on the bump faces at
-the start where render 2 shows flat yellow caps, the bumps clear later with balls at their feet); and the two hubs in
+the clock never more than 1 s off the match's events, its longest hold 1.3 s); the black-fuel scan (1 hit in 5,000
+frames, a piece of fuel inside a robot's hopper seen through its dark side, not black fuel); five moments with zoomed crops of
+the near bumps, trench bases, depots and towers (frames 86, 330, 1160, 2833 and 4950: whole pieces of fuel on the bump faces at
+the start where render 2 shows flat yellow caps, the bumps clear later with fuel at their feet); and the two hubs in
 the field video at frames 1500 and 3000 (red lit, blue dark), 3664 (red dark, blue lit) and 4990 (both lit).
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
-| 19 Dec | Render 3, new ball physics (balls ride the bumps and stop against the trench bases, depots, towers and outpost), whole broadcast frame through McMaster's own camera (side-on, high), gym surroundings, clock filled in: 670 robot scoring attempts, 451 scored, 219 missed, 184 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onham_qm47_r3_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r3_broadcast_1080p.mp4) | 53.1 |
+| 19 Dec | Render 3, new fuel physics (fuel rides the bumps and stops against the trench bases, depots, towers and outpost), whole broadcast frame through McMaster's own camera (side-on, high), gym surroundings, clock filled in: 670 robot scoring attempts, 451 scored, 219 missed, 184 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onham_qm47_r3_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r3_broadcast_1080p.mp4) | 53.1 |
 | 19 Dec | Render 3, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onham_qm47_r3_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r3_broadcast_720p.mp4) | 28.5 |
 | 19 Dec | Render 3, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onham_qm47_r3_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r3_field.mp4) | 22.0 |
 | 19 Dec | Render 3, field view alone, smaller copy | 1280 x 360 | [sim_2026onham_qm47_r3_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r3_field_1280w.mp4) | 17.0 |
-| 18 Dec | Render 2 (earlier version: balls cut into the bumps (old ball physics); hubs dark and lit in turn, no black balls), whole broadcast frame through McMaster's own camera (side-on, high), gym surroundings, clock filled in: 648 robot scoring attempts, 426 scored, 222 missed, 170 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onham_qm47_r2_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_broadcast_1080p.mp4) | 52.4 |
-| 18 Dec | Render 2 (earlier version: balls cut into the bumps (old ball physics)), whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onham_qm47_r2_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_broadcast_720p.mp4) | 28.2 |
-| 18 Dec | Render 2 (earlier version: balls cut into the bumps (old ball physics)), field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onham_qm47_r2_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_field.mp4) | 21.6 |
-| 18 Dec | Render 2 (earlier version: balls cut into the bumps (old ball physics)), field view alone, smaller copy | 1280 x 360 | [sim_2026onham_qm47_r2_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_field_1280w.mp4) | 16.7 |
-| 18 Dec | Render 1b (earlier version: hubs never dark, black balls), whole broadcast frame through McMaster's own camera (side-on, high), gym surroundings, clock filled in: 692 robot scoring attempts, 406 scored, 286 missed, 163 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onham_qm47_r1b_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_broadcast_1080p.mp4) | 53.6 |
+| 18 Dec | Render 2 (earlier version: fuel cut into the bumps (old fuel physics); hubs dark and lit in turn, no black fuel), whole broadcast frame through McMaster's own camera (side-on, high), gym surroundings, clock filled in: 648 robot scoring attempts, 426 scored, 222 missed, 170 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onham_qm47_r2_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_broadcast_1080p.mp4) | 52.4 |
+| 18 Dec | Render 2 (earlier version: fuel cut into the bumps (old fuel physics)), whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onham_qm47_r2_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_broadcast_720p.mp4) | 28.2 |
+| 18 Dec | Render 2 (earlier version: fuel cut into the bumps (old fuel physics)), field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onham_qm47_r2_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_field.mp4) | 21.6 |
+| 18 Dec | Render 2 (earlier version: fuel cut into the bumps (old fuel physics)), field view alone, smaller copy | 1280 x 360 | [sim_2026onham_qm47_r2_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r2_field_1280w.mp4) | 16.7 |
+| 18 Dec | Render 1b (earlier version: hubs never dark, black fuel), whole broadcast frame through McMaster's own camera (side-on, high), gym surroundings, clock filled in: 692 robot scoring attempts, 406 scored, 286 missed, 163 passes, 30 human-player throws | 1920 x 1080 | [sim_2026onham_qm47_r1b_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_broadcast_1080p.mp4) | 53.6 |
 | 18 Dec | Render 1b (earlier version), whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onham_qm47_r1b_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_broadcast_720p.mp4) | 28.8 |
 | 18 Dec | Render 1b (earlier version), field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onham_qm47_r1b_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_field.mp4) | 22.1 |
 | 18 Dec | Render 1b (earlier version), field view alone, smaller copy | 1280 x 360 | [sim_2026onham_qm47_r1b_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1b_field_1280w.mp4) | 17.2 |
 
-Earlier version (render 1, 18 Dec), with the clock gaps (0:02 held for 14 s, then 2:12; 1:02 held 13 s, then 0:50; 0:48 held 12 s, then 0:36; 0:03 for the last 3 s), hubs never dark and black balls, kept so its links keep working: [broadcast 1080p](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_broadcast_1080p.mp4) 53.6 MB, [broadcast 720p](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_broadcast_720p.mp4) 28.8 MB, [field](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_field.mp4) 22.1 MB, [field 1280 wide](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_field_1280w.mp4) 17.2 MB.
+Earlier version (render 1, 18 Dec), with the clock gaps (0:02 held for 14 s, then 2:12; 1:02 held 13 s, then 0:50; 0:48 held 12 s, then 0:36; 0:03 for the last 3 s), hubs never dark and black fuel, kept so its links keep working: [broadcast 1080p](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_broadcast_1080p.mp4) 53.6 MB, [broadcast 720p](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_broadcast_720p.mp4) 28.8 MB, [field](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_field.mp4) 22.1 MB, [field 1280 wide](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onham_qm47_r1_field_1280w.mp4) 17.2 MB.
 
 ## Whole matches: 2026 Championship, Daly qualification 45 and Einstein semifinal 5, in the championship's screen layout
 
 Two matches of the 2026 Championship, the first simulated matches drawn with the screen layout of their own event's
 real broadcast (the owner's rule: a simulated match copies the layout of the real broadcast of its event). Daly
 division qualification 45 (`dal_qm45_v4`, 2 min 46 s, 4,984 frames) and Einstein semifinal 5 match 1 (`ein_sf5m1_v2`,
-2 min 46 s, 4,989 frames), 30 frames a second. Daly render 2 (job `dal_qm45_v6`, 19 December) has the new ball
-physics (commit a70d31a): balls roll over the bumps and stop against the trench bases, depots, towers and outpost,
-where render 1 drew 68,090 ball-frames cut into a bump (median 3.9 in deep) and more into the trench bases (5,545),
+2 min 46 s, 4,989 frames), 30 frames a second. Daly render 2 (job `dal_qm45_v6`, 19 December) has the new fuel physics (commit a70d31a): fuel rolls over the bumps and stops against the trench bases, depots, towers and outpost,
+where render 1 drew 68,090 fuel-frames cut into a bump (median 3.9 in deep) and more into the trench bases (5,545),
 depots (21,373) and towers (115,099, mostly the 0.2 in base plate); render 2's build has none. Robots, layout,
-cameras and surroundings are the same as render 1; the balls, and so the scoring attempts, differ by chance (785 robot scoring attempts
-against 775). Balls do not stack: piles at a bump's foot, against a depot tube or the far wall are one layer deep.
+cameras and surroundings are the same as render 1; the fuel, and so the scoring attempts, differ by chance (785 robot scoring attempts
+against 775). Fuel does not stack: piles at a bump's foot, against a depot tube or the far wall are one layer deep.
 Checked by Claude, not by a person, on Daly render 2: frame count, size, length and frame rate of all four videos; the
 bar every 10th frame (499 of 499 frames with every value right, shift counter 424 of 424, team numbers 2,994 of 2,994,
-the clock never more than 1 s off); the black-ball scan (no hit in 4,984 frames); five moments with zoomed crops of the
+the clock never more than 1 s off); the black-fuel scan (no hit in 4,984 frames); five moments with zoomed crops of the
 near bumps, trench bases, depots and towers (frames 151, 1030, 2147, 3493 and 4950), the hubs lit and dark as the
 bar's arrows say in each. Render 1 stays listed as the earlier version. Einstein has not been rendered again: it still
-has the old ball physics. About render 1 and Einstein: The layout was measured on 8 real frames of each match: a taller field
+has the old fuel physics. About render 1 and Einstein: The layout was measured on 8 real frames of each match: a taller field
 picture (rows 0 to 702 of the frame), the two bottom views swapped and smaller (blue on the left, 935 x 334; red on
 the right, 930 x 334), a stone strip and a pillar between the views, a banner with the division's name, and the small
 score bar at the top with blue on the left. Einstein has the playoff bar: alliance names, the three team numbers in a
@@ -422,9 +420,9 @@ among the divisions; the others are assumed to match it. The position truth, the
 the usual 540-row window (rows 160 to 699 of the frame). The robots are simulated: the simulated scores run well below
 the real ones (blue first: Einstein's endgame 244 to 214 against the real 573 to 658; Daly 331 to 258 at 0:04 against
 the real 290 to 383), which is the scoring simulation, not the layout. Rendered with `vis_tick`, so without the
-black-ball fault. Checked by the render agent: the bar every 10th frame, every value right (Daly team numbers 2,994 of
-2,994; Einstein's team numbers not read on the playoff bar), the clock never off by more than 1 s; the black-ball
-scan's hits (6 frames in Daly, 128 in Einstein) looked at, all 6 and 8 of the 128, none a real black ball. Checked by
+black-fuel fault. Checked by the render agent: the bar every 10th frame, every value right (Daly team numbers 2,994 of
+2,994; Einstein's team numbers not read on the playoff bar), the clock never off by more than 1 s; the black-fuel
+scan's hits (6 frames in Daly, 128 in Einstein) looked at, all 6 and 8 of the 128, none really black fuel. Checked by
 Claude, not by a person: frame count, size, length and frame rate of all eight videos; the clock once a second over
 both matches (counts down evenly, no hold and no jump; the two readings seen twice at one a second last 1.0 s when
 read ten times a second); broadcast frames 0, 300, 1500, 2500, 3600 and 4900 of each (the championship layout in every
@@ -432,14 +430,14 @@ one, six robots, nothing black or torn).
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
-| 19 Dec | Daly qualification 45, render 2, new ball physics (balls ride the bumps and stop against the trench bases, depots, towers and outpost), whole broadcast frame in the championship division layout, arena with the hall: 785 robot scoring attempts, 552 scored, 233 missed, 74 passes, 59 human-player throws | 1920 x 1080 | [sim_2026dal_qm45_r2_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r2_broadcast_1080p.mp4) | 58.4 |
+| 19 Dec | Daly qualification 45, render 2, new fuel physics (fuel rides the bumps and stops against the trench bases, depots, towers and outpost), whole broadcast frame in the championship division layout, arena with the hall: 785 robot scoring attempts, 552 scored, 233 missed, 74 passes, 59 human-player throws | 1920 x 1080 | [sim_2026dal_qm45_r2_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r2_broadcast_1080p.mp4) | 58.4 |
 | 19 Dec | Daly, render 2, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026dal_qm45_r2_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r2_broadcast_720p.mp4) | 30.9 |
 | 19 Dec | Daly, render 2, field view alone (the 540-row window the position truth describes) | 1920 x 540 | [sim_2026dal_qm45_r2_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r2_field.mp4) | 27.3 |
 | 19 Dec | Daly, render 2, field view alone, smaller copy | 1280 x 360 | [sim_2026dal_qm45_r2_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r2_field_1280w.mp4) | 21.0 |
-| 19 Dec | Daly qualification 45, render 1 (earlier version: balls cut into the bumps (old ball physics)), whole broadcast frame in the championship division layout, arena with the hall: 775 robot scoring attempts, 544 scored, 231 missed, 73 passes, 59 human-player throws | 1920 x 1080 | [sim_2026dal_qm45_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_broadcast_1080p.mp4) | 58.5 |
-| 19 Dec | Daly, render 1 (earlier version: balls cut into the bumps (old ball physics)), whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026dal_qm45_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_broadcast_720p.mp4) | 30.9 |
-| 19 Dec | Daly, render 1 (earlier version: balls cut into the bumps (old ball physics)), field view alone (the 540-row window the position truth describes) | 1920 x 540 | [sim_2026dal_qm45_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_field.mp4) | 27.1 |
-| 19 Dec | Daly, render 1 (earlier version: balls cut into the bumps (old ball physics)), field view alone, smaller copy | 1280 x 360 | [sim_2026dal_qm45_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_field_1280w.mp4) | 20.9 |
+| 19 Dec | Daly qualification 45, render 1 (earlier version: fuel cut into the bumps (old fuel physics)), whole broadcast frame in the championship division layout, arena with the hall: 775 robot scoring attempts, 544 scored, 231 missed, 73 passes, 59 human-player throws | 1920 x 1080 | [sim_2026dal_qm45_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_broadcast_1080p.mp4) | 58.5 |
+| 19 Dec | Daly, render 1 (earlier version: fuel cut into the bumps (old fuel physics)), whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026dal_qm45_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_broadcast_720p.mp4) | 30.9 |
+| 19 Dec | Daly, render 1 (earlier version: fuel cut into the bumps (old fuel physics)), field view alone (the 540-row window the position truth describes) | 1920 x 540 | [sim_2026dal_qm45_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_field.mp4) | 27.1 |
+| 19 Dec | Daly, render 1 (earlier version: fuel cut into the bumps (old fuel physics)), field view alone, smaller copy | 1280 x 360 | [sim_2026dal_qm45_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_r1_field_1280w.mp4) | 20.9 |
 | 19 Dec | Einstein semifinal 5 match 1, render 1, whole broadcast frame in the Einstein layout (playoff bar), arena with the hall: 638 robot scoring attempts, 464 scored, 174 missed, 190 passes, 1 human-player throw | 1920 x 1080 | [sim_2026cmptx_sf5m1_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_broadcast_1080p.mp4) | 60.5 |
 | 19 Dec | Einstein, render 1, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026cmptx_sf5m1_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_broadcast_720p.mp4) | 32.3 |
 | 19 Dec | Einstein, render 1, field view alone (the 540-row window the position truth describes) | 1920 x 540 | [sim_2026cmptx_sf5m1_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_r1_field.mp4) | 30.4 |
@@ -451,7 +449,7 @@ From the batch of 18 December. The real match's tracks driven through Waterloo's
 qualification 22), high and side-on, with scripted scoring and the gym surroundings. Render 2 (job `wat_qm10_v2`) is
 the corrected one: the hubs now change at every shift to the end of the match (in render 1 the red hub stayed dark
 from the last shift change to the end, so the red robots stopped scoring; red robot scoring attempts are now 347, were 286), it
-has the bump-start fix, and the black-ball fault is gone (render 1 shows black balls in 896 of its 4,933 frames,
+has the bump-start fix, and the black-fuel fault is gone (render 1 shows black fuel in 896 of its 4,933 frames,
 render 2 in none by the same scan). Render 1 stays listed below as the earlier version. The real match's export has no
 clock reading for its last 53 s (0:53 to the end, video frames 3,372 to 4,932), so there the bar's clock, shift
 counter and arrows are filled by rule, counting on at the normal pace from the last reading, and not read from the
@@ -465,11 +463,11 @@ field video at frames 1500 and 3000 (red lit, blue dark) and 4500 and 4920, afte
 
 | Date | What | Size | File | MB |
 |---|---|---|---|---|
-| 18 Dec | Render 2, corrected (hubs change to the end, no black balls), whole broadcast frame through Waterloo's own camera (high, side-on), gym surroundings, clock filled for the last 53 s: 746 robot scoring attempts, 496 scored, 250 missed, 0 passes, 80 human-player throws | 1920 x 1080 | [sim_2026onwat_qm10_r2_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_broadcast_1080p.mp4) | 50.0 |
+| 18 Dec | Render 2, corrected (hubs change to the end, no black fuel), whole broadcast frame through Waterloo's own camera (high, side-on), gym surroundings, clock filled for the last 53 s: 746 robot scoring attempts, 496 scored, 250 missed, 0 passes, 80 human-player throws | 1920 x 1080 | [sim_2026onwat_qm10_r2_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_broadcast_1080p.mp4) | 50.0 |
 | 18 Dec | Render 2, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onwat_qm10_r2_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_broadcast_720p.mp4) | 26.9 |
 | 18 Dec | Render 2, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onwat_qm10_r2_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_field.mp4) | 20.4 |
 | 18 Dec | Render 2, field view alone, smaller copy | 1280 x 360 | [sim_2026onwat_qm10_r2_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r2_field_1280w.mp4) | 15.9 |
-| 18 Dec | Render 1 (earlier version: red hub dark from the last shift to the end, black balls), whole broadcast frame through Waterloo's own camera (high, side-on), gym surroundings, clock filled for the last 53 s: 685 robot scoring attempts, 471 scored, 214 missed, 0 passes, 80 human-player throws | 1920 x 1080 | [sim_2026onwat_qm10_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_broadcast_1080p.mp4) | 49.6 |
+| 18 Dec | Render 1 (earlier version: red hub dark from the last shift to the end, black fuel), whole broadcast frame through Waterloo's own camera (high, side-on), gym surroundings, clock filled for the last 53 s: 685 robot scoring attempts, 471 scored, 214 missed, 0 passes, 80 human-player throws | 1920 x 1080 | [sim_2026onwat_qm10_r1_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_broadcast_1080p.mp4) | 49.6 |
 | 18 Dec | Render 1 (earlier version), whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026onwat_qm10_r1_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_broadcast_720p.mp4) | 26.6 |
 | 18 Dec | Render 1 (earlier version), field view alone (what the position truth describes) | 1920 x 540 | [sim_2026onwat_qm10_r1_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_field.mp4) | 20.3 |
 | 18 Dec | Render 1 (earlier version), field view alone, smaller copy | 1280 x 360 | [sim_2026onwat_qm10_r1_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026onwat_qm10_r1_field_1280w.mp4) | 15.8 |
@@ -504,7 +502,7 @@ the video upside down in the air above the red bump, tumbles for about 0.9 s whi
 middle of the field, passing beside the red hub and not through it (its centre stays at least 3.7 ft from the hub's
 side), lands on its wheels on open floor and is settled from frame 39 (1.3 s); its truth records that motion as
 rendered. Other limits, in both renders: the hub views use the Ontario provincials' hub-camera fit; the plan has
-only 11 passes; like every published simulated match, about one picture in seven shows black balls (rendered without
+only 11 passes; like every published simulated match, about one picture in seven shows black fuel (rendered without
 the fix for that, `vis_tick`). The person in a yellow jacket filming with a phone, and the camera operator with a
 tripod camera beside her, are two of the scene's people standing outside the field rail at the field edge, not on the
 carpet. In the frames looked at, neither fuel counter ran past its target. Checked by Claude, not by a person: frame
@@ -595,7 +593,7 @@ From the batch of 18 December (one simulated match per event camera). The real m
 stored camera (fitted on qualification 23), side-on, with scripted scoring. Known limits: the surroundings are the
 arena backdrop, though Barrie's real venue looks different; the two hub views use the Ontario provincials' hub-camera
 fit, because Barrie has none of its own; the plan gave no passes (the planner passes only from more than 21 ft from
-its hub with at least six balls on board). The blue fuel counter runs past its target: it reads 103 / 100 at 1:45 and
+its hub with at least six pieces of fuel on board). The blue fuel counter runs past its target: it reads 103 / 100 at 1:45 and
 194 / 100 at 0:25, and turns to 360 only at about 0:10, when the real match's target did. Checked by Claude, not by a
 person: frame count, size, length and frame rate of all four videos, eight frames of the broadcast video and its clock
 once a second (counts down evenly).
@@ -633,7 +631,7 @@ once a second (counts down evenly).
 | 14 Dec | Render 6, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026oncmp2_qm75_r6_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r6_broadcast_720p.mp4) | 29.6 |
 | 14 Dec | Render 6, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026oncmp2_qm75_r6_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r6_field.mp4) | 22.5 |
 | 14 Dec | Render 6, field view alone, smaller copy | 1280 x 360 | [sim_2026oncmp2_qm75_r6_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r6_field_1280w.mp4) | 17.8 |
-| 14 Dec | Render 5, whole broadcast frame, scripted scoring: every ball sent has a known robot and outcome (771 scoring attempts, 555 scored, 216 missed), and the bar counts the simulated balls | 1920 x 1080 | [sim_2026oncmp2_qm75_r5_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_broadcast_1080p.mp4) | 55.4 |
+| 14 Dec | Render 5, whole broadcast frame, scripted scoring: every piece of fuel sent has a known robot and outcome (771 scoring attempts, 555 scored, 216 missed), and the bar counts the simulated fuel | 1920 x 1080 | [sim_2026oncmp2_qm75_r5_broadcast_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_broadcast_1080p.mp4) | 55.4 |
 | 14 Dec | Render 5, whole broadcast frame, smaller copy | 1280 x 720 | [sim_2026oncmp2_qm75_r5_broadcast_720p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_broadcast_720p.mp4) | 29.9 |
 | 14 Dec | Render 5, field view alone (what the position truth describes) | 1920 x 540 | [sim_2026oncmp2_qm75_r5_field.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_field.mp4) | 22.7 |
 | 14 Dec | Render 5, field view alone, smaller copy | 1280 x 360 | [sim_2026oncmp2_qm75_r5_field_1280w.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_r5_field_1280w.mp4) | 18.0 |
@@ -691,7 +689,7 @@ once a second (counts down evenly).
 
 - The first set of overlay videos with scoring and passing marks (`shots_<match>_*.mp4` for 610's 14 provincials
   matches, on the NAS under `synthetic_20261212/overlay_610_cmp2/` and `overlay_qm75/`): drawn before the own-zone
-  pass rule, so 288 of their balls carry the old "pass" label. The redrawn set above replaces them.
+  pass rule, so 288 pieces of their fuel carry the old "pass" label. The redrawn set above replaces them.
 - Two earlier drafts of the tracks-only overlay of qualification 75 (`overlay_2026oncmp2_qm75_*.mp4` and
   `tracks_2026oncmp2_qm75_*.mp4` in `overlay_qm75/` on the NAS), replaced by the tracks-only video above.
 - Test snippets of 3 and 12 frames (`bview1/render_t4`, `bview2/render_s1`): under half a second each.
@@ -704,7 +702,7 @@ keeps working, and is left off the explainer page and the overlay page (`videos_
 
 | Date | Match | What | Size | File | MB |
 |---|---|---|---|---|---|
-| 14 Dec | Qualification 75 | Tracks only, no ball marks, boxes not smoothed | 1920 x 1080 | [overlay_2026oncmp2_qm75_tracks_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_tracks_1080p.mp4) | 121.8 |
+| 14 Dec | Qualification 75 | Tracks only, no fuel marks, boxes not smoothed | 1920 x 1080 | [overlay_2026oncmp2_qm75_tracks_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_tracks_1080p.mp4) | 121.8 |
 
 Taken off both pages on 20 December, when the owner asked for the overlay page to show only the latest overlays
 ("just include the latest overlays and hide the rest"). These are the `_v5` H.264 files of the same pictures as the
@@ -797,10 +795,10 @@ match; the score bar carries small marks and six team icons cut from one real br
 | Date | Match | What | Size | File | MB |
 |---|---|---|---|---|---|
 | 20 Dec | Qualification 75 | Simulated, 20 s: fuel mechanisms per robot (610's two turret heads, 2852's single stream, 8089 in groups) | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_01_shooters_20s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_01_shooters_20s.mp4) | 7.6 |
-| 20 Dec | Qualification 75 | Simulated, 20 s: carpet matched to each camera's light, seams, scuffs, ball shadows | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_02_carpet_20s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_02_carpet_20s.mp4) | 8.7 |
-| 20 Dec | Qualification 75 | Simulated, 20 s: human players at the outposts lift and throw two balls together; 610's heads start a tenth of a second apart | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_03_outposts_20s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_03_outposts_20s.mp4) | 7.9 |
+| 20 Dec | Qualification 75 | Simulated, 20 s: carpet matched to each camera's light, seams, scuffs, fuel shadows | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_02_carpet_20s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_02_carpet_20s.mp4) | 8.7 |
+| 20 Dec | Qualification 75 | Simulated, 20 s: human players at the outposts lift and throw two pieces of fuel together; 610's heads start a tenth of a second apart | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_03_outposts_20s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_03_outposts_20s.mp4) | 7.9 |
 | 20 Dec | Qualification 75 | Simulated, 20 s: field details (glass reflections, light streaks on the metal wall, scuffed tower plate, hub braces and light), 2935 sending pairs | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_04_field_20s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_04_field_20s.mp4) | 8.4 |
-| 20 Dec | Qualification 75 | Simulated, 24 s: sideline and stands (camera people at the rail, fans in groups, aisles, lights); 2852 turns its fuel outlet and sends balls in bursts | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_05_sideline_24s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_05_sideline_24s.mp4) | 10.1 |
+| 20 Dec | Qualification 75 | Simulated, 24 s: sideline and stands (camera people at the rail, fans in groups, aisles, lights); 2852 turns its fuel outlet and sends fuel in bursts | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_05_sideline_24s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_05_sideline_24s.mp4) | 10.1 |
 | 20 Dec | Qualification 75 | Simulated, 30 s near the end of the match: fuel mechanisms, carpet, glass, lamps and people together | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_06_final_30s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_06_final_30s.mp4) | 13.1 |
 | 20 Dec | Qualification 75 | Simulated, whole match (2 min 45 s) with the 20 December look: per-robot fuel mechanisms, carpet, field details and people | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_whole_165s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_whole_165s.mp4) | 69.2 |
 
@@ -832,16 +830,16 @@ district events, the Science division and the finals of Ontario provincials, and
 Championship. Made by three Codex agents on rented RTX 4090 machines (every whole render recorded as run on the
 graphics card), with the realism look of 20 December, robots built separately for each event from the real
 match's video, each event's own screen layout and score bar, and scoring rates counted from the real video
-(fast streams of 15 to 24 balls a second where the real robot does that). Each file is the `broadcast.mp4` of
+(fast streams of 15 to 24 pieces of fuel a second where the real robot does that). Each file is the `broadcast.mp4` of
 that match's truth package, byte for byte (H.264, 30 frames a second, no sound); the packages with per-frame
-robot positions, masks, every ball sent and robot crops are listed in
+robot positions, masks, every piece of fuel sent and robot crops are listed in
 `data/work/synth_20261212/events13_20261220/PACKAGES.md`. Kept off both pages because the screens copy each
 event's real layout and score graphic. Scores are red then blue as each agent reported them (fuel counts for
 Einstein), simulated against the real match. Checked by Claude,
 not by a person: frame count of each video against its truth file, checksums against each package's own list,
 one stills sheet and one frame of a 20 s clip per match looked at. Known weak points: sparse or repeating crowds,
 plain backgrounds in some alliance camera pictures, several robot pairs that look alike, the provincials final's
-winner reversed, no climbs at Einstein. A render fault found after upload: every ball on the floor
+winner reversed, no climbs at Einstein. A render fault found after upload: every piece of fuel on the floor
 was drawn black in the field picture of Georgian qualification 46 for frames 3564 to 3575, of McMaster
 qualification 47 for frames 3990 to 3994 and 4882 to 4894, and of Windsor qualification 61 for frames 4458 and 4459
 (32 frames in three matches; none in the other nine by a scan of every frame). Those three were corrected on
@@ -857,20 +855,20 @@ The ten Ontario matches were rendered again on the afternoon of 21 December to c
 alliance-camera pictures and all truth files were kept: in each new `broadcast.mp4` the alliance-camera windows are
 taken from the earlier video (encoded a second time; the agent measured 43.4 to 46.6 dB against the earlier
 windows), the rest is composed fresh. Made by a Codex agent on two rented RTX 4090 machines, every worker recorded
-as `CYCLES:OPTIX`. The black-ball fault came back in five of the ten renders (Waterloo 37 frames, Windsor 38,
+as `CYCLES:OPTIX`. The black-fuel fault came back in five of the ten renders (Waterloo 37 frames, Windsor 38,
 Humber 59, provincials Science 18 and Final 1 five); the guard caught each and the agent rendered those stretches
 again before finishing. Checked by Claude on all ten new packages: zip test, same member names and order as the
 package each replaces with only `broadcast.mp4`, `frames.mp4`, the matcher crops, `README.txt` and `SHA256SUMS`
 changed, both videos' frame counts against truth, the full truth check clean (294,870 robot-frames, 0 mismatches,
 0 bad checksums), every frame of each new field video scanned for a sudden loss of yellow (largest drop 17%, two
-robots driving onto the ball block at the start of Final 1; 4% to 8% in the others), one old/new frame with a robot
+robots driving onto the block of fuel at the start of Final 1; 4% to 8% in the others), one old/new frame with a robot
 enlarged looked at for each match, and the frame-to-frame change inside robots moving under 0.1 ft/s (five 3 s
 windows a match, mean luma step out of 255): 0.96 to 1.69 before, 0.50 to 1.17 after, 26% to 51% lower in every
 match. Einstein followed that evening, rendered in two parts on the two machines (frames 0 to 1299 and 1300 to 4988) with
-no black balls found by the guard; the same checks by Claude are clean (29,934 robot-frames, 0 mismatches, 0 bad
+no black fuel found by the guard; the same checks by Claude are clean (29,934 robot-frames, 0 mismatches, 0 bad
 checksums; largest yellow drop 16% at the start of the match; still-robot change 1.70 before, 1.06 after), and the
 four frames across the join show no jump. Daly was the last (delivered 18:47): 29,904 robot-frames, 0
-mismatches, 0 bad checksums, no black balls, largest yellow drop 7%. Its still-robot change fell least, 3.91 to 3.32,
+mismatches, 0 bad checksums, no black fuel, largest yellow drop 7%. Its still-robot change fell least, 3.91 to 3.32,
 because its camera grain moves every pixel, bare carpet included. The earlier videos stay on the bucket (second table
 after this one).
 
@@ -889,7 +887,7 @@ after this one).
 | 21 Dec | FRC Championship, Daly division | Qualification 45 | 4,984 | 382–290 | 387–280 | 1920 x 1080 | [sim_2026dal_qm45_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026dal_qm45_events13_broadcast_s16_1080p.mp4) | 228.4 | [YouTube](https://www.youtube.com/watch?v=ql98G-RPj8U) |
 | 21 Dec | FRC Championship, Einstein | Semifinal 5 | 4,989 | 643–607 | 672–589 (last live display) | 1920 x 1080 | [sim_2026cmptx_sf5m1_events13_broadcast_s16_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026cmptx_sf5m1_events13_broadcast_s16_1080p.mp4) | 286.5 | [YouTube](https://www.youtube.com/watch?v=69eTAwJfLGY) |
 
-First versions of three events13 matches, replaced on 21 December by the corrected `_r2` videos (floor balls black for
+First versions of three events13 matches, replaced on 21 December by the corrected `_r2` videos (floor fuel black for
 32 frames in all; kept so links already shared keep working):
 
 | Date | Event | Match | Frames | Simulated score | Real score | Size | File | MB | Real match |
