@@ -1,0 +1,179 @@
+"""hosting/sync.py: the Data page's ZIPs (what may be in one, the order they go up in) and files read one at a time."""
+import importlib.util
+import io
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+sync = load("hosting_sync", ROOT / "hosting" / "sync.py")
+ez = load("event_zips", ROOT / "dashboard" / "event_zips.py")
+SECRET = "0123456789abcdefSECRET"
+INSIDE = [("a/README.txt", b"hello " * 50), ("a/a_qm1/meta.json", b'{"x": 1}' * 50)]
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    """a small data/dashboard with ZIPs, and a bucket that is a dictionary"""
+    data = tmp_path / "dashboard"
+    rows = []
+    for mid in ("2026aa_qm1", "2026aa_qm2", "2026bb_qm1"):
+        (data / mid).mkdir(parents=True)
+        when, ek = "2026-12-01T00:00:00+00:00", mid.split("_")[0]
+        (data / mid / "meta.json").write_text(json.dumps({"id": mid, "exported_at": when, "robots": {}}))
+        (data / mid / "frames.json").write_text(json.dumps({"id": mid}))
+        rows.append({"id": mid, "event_key": ek, "exported_at": when})
+    (data / "field.json").write_text("{}")
+    (data / "index.json").write_text(json.dumps({"matches": rows}))
+    assert ez.main(["--data", str(data)]) == 0
+    (tmp_path / "key").write_text(SECRET)
+    monkeypatch.setattr(sync, "DATA_DIR", data)
+    monkeypatch.setattr(sync, "KEY_FILE", tmp_path / "key")
+    bucket, order = {}, []
+    monkeypatch.setattr(sync, "r2_get", lambda b, k: bucket.get(k))
+    monkeypatch.setattr(sync, "r2_put", lambda b, k, v: (bucket.__setitem__(k, v), order.append(k)))
+    return data, bucket, order
+
+
+def uploads(order):
+    return [k for k in order if not k.startswith("_")]
+
+
+def test_zips_go_up_after_the_matches_and_before_their_list(site):
+    data, bucket, order = site
+    assert sync.main([]) == 0
+    assert uploads(order)[-4:] == ["downloads/2026aa.zip", "downloads/2026bb.zip", "downloads/index.json", "index.json"]
+    assert bucket["downloads/2026aa.zip"] == (data / "downloads" / "2026aa.zip").read_bytes()
+    assert sync.content_type("downloads/2026aa.zip") == "application/zip"
+    order.clear()
+    assert sync.main(["--changed-only"]) == 0 and uploads(order) == []
+
+
+def test_only_the_changed_events_zip_goes_up(site):
+    data, bucket, order = site
+    assert sync.main([]) == 0
+    index = json.loads((data / "index.json").read_text())
+    index["matches"][2]["exported_at"] = "2026-12-09T00:00:00+00:00"
+    (data / "2026bb_qm1" / "meta.json").write_text(json.dumps({"id": "2026bb_qm1", "exported_at": "2026-12-09T00:00:00+00:00"}))
+    (data / "index.json").write_text(json.dumps(index))
+    order.clear()
+    assert sync.main(["--changed-only"]) == 2 and order == []          # the ZIP was not made again: nothing goes up
+    assert ez.main(["--data", str(data)]) == 0
+    assert sync.main(["--changed-only"]) == 0
+    assert uploads(order) == ["2026bb_qm1/meta.json", "downloads/2026bb.zip", "downloads/index.json", "index.json"]
+
+
+@pytest.mark.parametrize("args", [[], ["--changed-only"]])
+def test_a_match_file_changed_under_the_same_export_time_stops_it(site, args):
+    data, bucket, order = site
+    assert sync.main([]) == 0
+    (data / "2026aa_qm1" / "frames.json").write_text('{"other": 1}')
+    order.clear()
+    assert sync.main(args) == 2 and order == []
+
+
+def test_missing_and_unlisted_zips_stop_it(site):
+    data, bucket, order = site
+    one = data / "downloads" / "2026aa.zip"
+    body = one.read_bytes()
+    one.unlink()
+    assert sync.main([]) == 2
+    one.write_bytes(body)
+    (data / "downloads" / "2026zz.zip").write_bytes(body)
+    assert sync.main([]) == 2
+    (data / "downloads" / "2026zz.zip").rename(data / "downloads" / "all-of-it.zip")
+    with pytest.raises(SystemExit):
+        sync.main([])
+    assert order == []
+
+
+def test_without_zips_it_works_until_the_site_offers_them(site):
+    data, bucket, order = site
+    (data / "downloads").rename(data.parent / "aside")
+    assert sync.main([]) == 0 and not any(k.startswith("downloads/") for k in bucket)
+    (data.parent / "aside").rename(data / "downloads")
+    assert sync.main([]) == 0
+    (data / "downloads").rename(data.parent / "aside")
+    with pytest.raises(SystemExit):
+        sync.main([])
+
+
+def test_held_matches_keep_the_zips_back(site):
+    data, bucket, order = site
+    (data / "2026aa_qm1" / "meta.json").write_text(json.dumps(
+        {"id": "2026aa_qm1", "exported_at": "2026-12-01T00:00:00+00:00", "robots": {"R1": {"team": 1, "identity_method": "auto"}}}))
+    assert sync.main(["--hold-unchecked"]) == 0
+    assert not any(k.startswith(("downloads/", "2026aa_qm1/")) for k in bucket) and "2026aa_qm2/meta.json" in bucket
+
+
+def test_a_file_that_changes_during_the_run_is_not_uploaded(site, monkeypatch):
+    data, bucket, order = site
+    check = sync.check_zips
+
+    def meanwhile(*a):
+        found = check(*a)
+        (data / "field.json").write_text('{"later": 1}')
+        return found
+    monkeypatch.setattr(sync, "check_zips", meanwhile)
+    with pytest.raises(SystemExit):
+        sync.main([])
+    assert "field.json" not in bucket and "index.json" not in bucket
+
+
+def build(entries, comment=b"", extra=b"", note=b""):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, body in entries:
+            info = zipfile.ZipInfo(name)
+            info.compress_type, info.extra, info.comment = zipfile.ZIP_DEFLATED, extra, note
+            z.writestr(info, body)
+        z.comment = comment
+    return out.getvalue()
+
+
+def test_a_plain_zip_passes():
+    assert sync.zip_problem(build(INSIDE), INSIDE) is None
+
+
+@pytest.mark.filterwarnings("ignore:Duplicate name")
+def test_nothing_can_hide_in_a_zip():
+    good = build(INSIDE)
+    second = good.index(b"PK\x03\x04", 4)
+    faults = {
+        "another file": build(INSIDE + [("a/notes.txt", b"x")]),
+        "a file twice": build([("a/README.txt", b"hidden")] + INSIDE),
+        "a file missing": build(INSIDE[:1]),
+        "other content": build([INSIDE[0], (INSIDE[1][0], b"y")]),
+        "longer content": build([INSIDE[0], (INSIDE[1][0], INSIDE[1][1] + b"y")]),
+        "a comment": build(INSIDE, comment=b"hidden"),
+        "a comment of a file": build(INSIDE, note=b"hidden"),
+        "an extra field": build(INSIDE, extra=b"\x99\x99\x04\x00hide"),
+        "bytes in front": b"hidden" + good,
+        "bytes at the end": good + b"hidden",
+        "bytes in between": good[:second] + b"hidden" + good[second:],
+        "not a ZIP": b"hidden",
+        "cut off": good[:-30],
+    }
+    for what, data in faults.items():
+        assert sync.zip_problem(data, INSIDE), what
+
+
+def test_files_are_read_when_asked_for(tmp_path):
+    p = tmp_path / "x.json"
+    p.write_bytes(b"one")
+    files = sync.Files({"x.json": p})
+    files["y"] = b"held here"
+    p.write_bytes(b"three")
+    assert files["x.json"] == b"three" and files.size("x.json") == 5 and files.size("y") == 9
+    assert list(files.only({"y"})) == ["y"] and "z" not in files

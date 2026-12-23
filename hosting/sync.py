@@ -9,16 +9,20 @@
     python3 hosting/sync.py --verify        # afterwards, fetch every file through the site and compare
 
 What it does, in order:
-  1. Lists data/dashboard/**/*.json and the robot photos data/dashboard/library/<event>/<team>/*.jpg (nothing else
-     is ever uploaded) and checks that index.json, every match's meta.json and frames.json, every event file and
+  1. Lists data/dashboard/**/*.json, the robot photos data/dashboard/library/<event>/<team>/*.jpg and the Data page's
+     ZIPs data/dashboard/downloads/<event>.zip (nothing else is ever uploaded) and checks that index.json, every match's meta.json and frames.json, every event file and
      every photo the library lists are present and parse.
   2. Privacy check on every file to be uploaded. Any hit stops the run before anything is uploaded:
      The Blue Alliance key (.tba_key), an email address, a private IP address, a MAC address, a home or local path.
      A photo must be a plain JPEG with no metadata in it (no EXIF, comment or other text block).
+     A ZIP (made by dashboard/event_zips.py) must hold exactly its event's match files as they are here, field.json
+     and the fixed README, and not one byte more; every event must have one and downloads/index.json must name it.
   3. Compares with the bucket's manifest (_sync/manifest.json, written by this script) and uploads what is new or
-     changed: photos first (in batches), then match and library files, index.json last, so the site never lists a
-     file that is not there yet. The index being replaced is kept as _history/index.<time>.json.
+     changed: photos first (in batches), then match and library files, then the ZIPs, their list
+     downloads/index.json, and index.json last, so the site never lists a file that is not there yet. The index being replaced is kept as _history/index.<time>.json.
   4. Deletes nothing unless --prune is given.
+
+Files are read one at a time (4.7 GB in all), never all together.
 
 Uploads go through `wrangler r2 object put` (photos: `wrangler r2 bulk put`) with the login wrangler already has
 (`wrangler login`); this script holds no token. Standard library only (Python >= 3.9). Names starting with "_" are never served by the Worker.
@@ -27,6 +31,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
+import io
 import json
 import re
 import shutil
@@ -36,6 +42,10 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+import zipfile
+import zlib
+from collections.abc import MutableMapping
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -52,6 +62,10 @@ LIBRARY = "library/"                    # the robot photo library (#/training): 
 HISTORY_PREFIX = "_history/"
 KEY_RE = re.compile(r"^(?:[A-Za-z0-9][A-Za-z0-9_.-]*/)*[A-Za-z0-9][A-Za-z0-9_.-]*\.json$")  # as in src/worker.js
 PHOTO_RE = re.compile(r"^library/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$")  # as in src/worker.js
+DOWNLOADS = "downloads/"                # the Data page's ZIPs and the list of them (dashboard/event_zips.py)
+ZIP_LIST = DOWNLOADS + "index.json"
+ZIP_RE = re.compile(r"^downloads/\d{4}[a-z0-9]{2,12}\.zip$")  # as in src/worker.js
+FREE_GB, WARN_GB = 10, 8                # what R2 stores for free, and when to say that it is getting full
 PHOTO_BATCH = 250        # photos per `wrangler r2 bulk put`
 PHOTO_BATCH_SECONDS = 75  # at least this long per full batch: about 200 uploads a minute, under Cloudflare's API limit
 HAND_METHODS = {"bumper_read", "hand_read", "override"}  # a team entered by hand rather than read by software
@@ -144,19 +158,52 @@ def unchecked(meta: dict) -> bool:
     return any((v or {}).get("needs_check") for v in (meta.get("identity_check") or {}).values())
 
 
-def collect(hold_unchecked: bool) -> tuple[dict[str, bytes], list[str]]:
+class Files(MutableMapping):
+    """key -> bytes, read from disk each time it is asked for: all files together do not fit in memory"""
+
+    def __init__(self, source: dict[str, Path | bytes] | None = None):
+        self.source = dict(source or {})     # a Path, or the bytes themselves (an index.json made here)
+
+    def __getitem__(self, key: str) -> bytes:
+        v = self.source[key]
+        return v if isinstance(v, bytes) else v.read_bytes()
+
+    def __setitem__(self, key: str, value: Path | bytes) -> None:
+        self.source[key] = value
+
+    def __delitem__(self, key: str) -> None:
+        del self.source[key]
+
+    def __iter__(self):
+        return iter(self.source)
+
+    def __len__(self) -> int:
+        return len(self.source)
+
+    def __contains__(self, key) -> bool:     # Mapping's own would read the file
+        return key in self.source
+
+    def size(self, key: str) -> int:
+        v = self.source[key]
+        return len(v) if isinstance(v, bytes) else v.stat().st_size
+
+    def only(self, keys) -> "Files":
+        return Files({k: v for k, v in self.source.items() if k in keys})
+
+
+def collect(hold_unchecked: bool) -> tuple[Files, list[str]]:
     """key -> bytes for everything to publish, and the ids of matches held back"""
     index_path = DATA_DIR / "index.json"
     if not index_path.is_file():
         sys.exit(f"error: {index_path} missing; run the exporter first")
-    files: dict[str, bytes] = {}
+    files = Files()
     for p in sorted(DATA_DIR.rglob("*.json")):
         rel = p.relative_to(DATA_DIR).as_posix()
         if p.is_symlink() or not p.is_file() or any(part.startswith((".", "_")) for part in rel.split("/")):
             continue
         if not KEY_RE.match(rel):
             sys.exit(f"error: {rel}: the hosted site cannot serve this file name (letters, digits, _ . - only)")
-        files[rel] = p.read_bytes()
+        files[rel] = p
     # the robot photos: the only files that are not JSON, and only where the Worker serves them
     for p in sorted((DATA_DIR / "library").rglob("*.jpg")) if (DATA_DIR / "library").is_dir() else []:
         rel = p.relative_to(DATA_DIR).as_posix()
@@ -164,7 +211,13 @@ def collect(hold_unchecked: bool) -> tuple[dict[str, bytes], list[str]]:
             continue
         if not PHOTO_RE.match(rel):
             sys.exit(f"error: {rel}: the hosted site serves photos only as library/<event>/<team>/<name>.jpg")
-        files[rel] = p.read_bytes()
+        files[rel] = p
+    # the Data page's ZIPs, only where the Worker serves them (a ".part" of event_zips.py is one still being made)
+    for p in sorted((DATA_DIR / "downloads").glob("*.zip")):
+        rel = p.relative_to(DATA_DIR).as_posix()
+        if p.is_symlink() or not p.is_file() or not ZIP_RE.match(rel):
+            sys.exit(f"error: {rel}: the hosted site serves ZIPs only as downloads/<event>.zip")
+        files[rel] = p
 
     index = json.loads(files["index.json"])
     held: list[str] = []
@@ -213,12 +266,19 @@ def collect(hold_unchecked: bool) -> tuple[dict[str, bytes], list[str]]:
         # the library's photos come from every match, the held ones included: publish none of it
         for key in [k for k in files if k.startswith(LIBRARY)]:
             del files[key]
+        # so do the ZIPs
+        if zips := [k for k in files if k.startswith(DOWNLOADS)]:
+            for key in zips:
+                del files[key]
+            print("--hold-unchecked: the Data page's ZIPs left out (they include the held matches); ZIPs already in the "
+                  "bucket stay there")
         gone = set(held)
         for name in HASHED:
             entry = index.get(name) or {}
             if entry.get("file"):
                 # built from every match, the held ones included: do not publish it at all
-                files.pop(entry["file"], None)
+                if entry["file"] in files:
+                    del files[entry["file"]]
                 del index[name]
                 print(f"--hold-unchecked: {entry['file']} left out (it includes the held matches); the pages will "
                       "say those numbers are not available")
@@ -229,6 +289,97 @@ def collect(hold_unchecked: bool) -> tuple[dict[str, bytes], list[str]]:
         for key in [k for k in files if k.split("/")[0] in gone]:
             del files[key]
     return files, held
+
+
+# ---------------------------------------------------------------------------------------------- the Data page's ZIPs
+def event_zips():
+    """dashboard/event_zips.py, which makes the ZIPs: what belongs in one is written there, once"""
+    spec = importlib.util.spec_from_file_location("event_zips", ROOT / "dashboard" / "event_zips.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def zip_problem(data: bytes, expected) -> str | None:
+    """why this ZIP must not be published, or None. expected: (name, content) of everything that belongs in it. Nothing
+    else may be there, also where an unzip program would not show it: no other or second entry, no comment or extra
+    field, no byte before, between or after the entries or behind the end of an entry's content."""
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except (zipfile.BadZipFile, ValueError) as e:
+        return f"not a ZIP file ({e})"
+    infos = {}
+    for i in z.infolist():
+        if i.orig_filename in infos:
+            return f"has {i.orig_filename} twice"
+        if i.comment or i.extra or i.flag_bits or i.compress_type != zipfile.ZIP_DEFLATED:
+            return f"{i.orig_filename} has a comment, an extra field or an unexpected setting"
+        infos[i.orig_filename] = i
+    if z.comment:
+        return "has a comment"
+    at = 0
+    for i in infos.values():                    # one entry right after the other, from the first byte
+        name = i.orig_filename.encode()
+        start = i.header_offset + 30 + len(name)
+        if (i.header_offset != at or data[at:at + 4] != b"PK\x03\x04" or data[at + 30:start] != name
+                or data[at + 26:at + 30] != len(name).to_bytes(2, "little") + b"\0\0"):
+            return f"has something unexpected before {i.orig_filename}"
+        at = start + i.compress_size
+    # then the table of contents and the 22-byte end record, and that is all
+    if z.start_dir != at or len(data) != at + sum(46 + len(n.encode()) for n in infos) + 22:
+        return "has something unexpected around its table of contents"
+    left = set(infos)
+    for name, body in expected:
+        if name not in left:
+            return f"lacks {name}"
+        left.discard(name)
+        i = infos[name]
+        start = i.header_offset + 30 + len(name.encode())
+        d = zlib.decompressobj(-15)
+        try:
+            content = d.decompress(data[start:start + i.compress_size], len(body) + 1)
+        except zlib.error:
+            return f"{name} cannot be unpacked"
+        if content != body or not d.eof or d.unused_data:
+            return f"{name} is not the file in data/dashboard"
+    return f"has {sorted(left)[0]}, which does not belong there" if left else None
+
+
+def check_zips(files: Files, changed: set[str] | None, secrets: list[str], extra_paths: list[str]) -> list[tuple[str, str]]:
+    """(key, problem) for the ZIPs and their list; [] when all is well or there are none. With `changed` (--changed-only) a
+    ZIP is opened only when it or a file in it differs from the last upload; the rest is checked for every event."""
+    if not any(k.startswith(DOWNLOADS) for k in files):
+        return []
+    if ZIP_LIST not in files:
+        return [(ZIP_LIST, "missing; run dashboard/event_zips.py")]
+    ez = event_zips()
+    events = ez.by_event(json.loads(files["index.json"]))
+    listed = json.loads(files[ZIP_LIST])["events"]
+    bad = [(k, "not the ZIP of an event of index.json that the list names") for k in files
+           if ZIP_RE.match(k) and (k[len(DOWNLOADS):-4] not in events or k[len(DOWNLOADS):-4] not in listed)]
+    bad += [(ZIP_LIST, f"names {ek}, which is not in index.json") for ek in listed if ek not in events]
+
+    def one(ek: str) -> str | None:
+        key, entry, matches = f"{DOWNLOADS}{ek}.zip", listed.get(ek), events[ek]
+        if not entry or key not in files:
+            return "missing; run dashboard/event_zips.py"
+        if entry["made_of"] != ez.made_of(ek, matches):
+            return "older than its match files; run dashboard/event_zips.py"
+        data = files[key]
+        if (entry["file"], entry["version"], entry["bytes"], entry["matches"]) != (
+                f"{ek}.zip", hashlib.sha1(data).hexdigest()[:12], len(data), len(matches)):
+            return "not the file the list names; run dashboard/event_zips.py"
+        inside = {key, "field.json"} | {f"{m['id']}/{name}" for m in matches for name in ez.FILES}
+        if changed is not None and not inside & changed:
+            return None
+        readme = ez.README.format(event=ek)
+        if kinds := privacy_hits(readme, readme, secrets, extra_paths):
+            return f"its README contains {', '.join(kinds)}"
+        return zip_problem(data, ez.members(DATA_DIR, ek, matches))
+
+    with ThreadPoolExecutor(3) as pool:          # three at a time: quick, and light on memory
+        bad += [(f"{DOWNLOADS}{ek}.zip", p) for ek, p in zip(events, pool.map(one, events)) if p]
+    return bad
 
 
 # ---------------------------------------------------------------------------------------------- wrangler
@@ -265,7 +416,7 @@ def r2_get(bucket: str, key: str) -> bytes | None:
 
 
 def content_type(key: str) -> str:
-    return "image/jpeg" if key.endswith(".jpg") else "application/json"
+    return "image/jpeg" if key.endswith(".jpg") else "application/zip" if key.endswith(".zip") else "application/json"
 
 
 def r2_put(bucket: str, key: str, data: bytes) -> None:
@@ -323,7 +474,7 @@ def same_but_time(a: bytes, b: bytes) -> bool:
     return da == db
 
 
-def verify(origin: str, files: dict[str, bytes]) -> bool:
+def verify(origin: str, files: Files) -> bool:
     """Fetch what the page would fetch, through the public address, and compare it with data/dashboard.
 
     The page asks for match files as ?v=<exported_at>, event files as ?v=<generated_at> and the two season files
@@ -352,7 +503,10 @@ def verify(origin: str, files: dict[str, bytes]) -> bool:
     index = json.loads(local_index)
     version = {m["id"]: m.get("exported_at") for m in index.get("matches", [])}
     # the photo library: event files ?v=<version in library/index.json>, photos ?v=<start of the file's SHA-1>
-    lib_version = {k: hashlib.sha1(b).hexdigest()[:10] for k, b in files.items() if k.endswith(".jpg")}
+    lib_version = {k: hashlib.sha1(files[k]).hexdigest()[:10] for k in files if k.endswith(".jpg")}
+    if ZIP_LIST in files:                      # the ZIPs: ?v=<version in downloads/index.json>
+        for e in json.loads(files[ZIP_LIST])["events"].values():
+            lib_version[DOWNLOADS + e["file"]] = e["version"]
     lib_file = (index.get("library") or {}).get("file")
     if lib_file in files:
         for e in (json.loads(files[lib_file]).get("events") or {}).values():
@@ -375,13 +529,14 @@ def verify(origin: str, files: dict[str, bytes]) -> bool:
             print(f"  FAIL  {key}: fetch failed ({e})")
             good = False
             continue
-        if body == files[key]:
+        local = files[key]
+        if body == local:
             print(f"  ok    {key} (from {src})")
-        elif hashed and same_but_time(body, files[key]):
+        elif hashed and same_but_time(body, local):
             # a rebuild with nothing changed keeps the version, so the page keeps the copy it already has
             print(f"  ok    {key} (from {src}; same content and version, written at another time)")
         elif v:
-            print(f"  FAIL  {key}?v={v}: the site serves a different file ({len(body)} bytes, local {len(files[key])})")
+            print(f"  FAIL  {key}?v={v}: the site serves a different file ({len(body)} bytes, local {len(local)})")
             good = False
         else:
             print(f"  older {key}: asked for without ?v=, so an older copy can be served for up to 5 minutes")
@@ -411,12 +566,20 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     files, held = collect(a.hold_unchecked)
-    total = sum(len(b) for b in files.values())
+    total = sum(files.size(k) for k in files)
     print(f"{len(files)} files, {total / 1e6:.2f} MB to publish from {DATA_DIR}")
     if held:
         print(f"held back (teams not checked): {', '.join(held)}")
 
-    digest = {k: hashlib.sha256(b).hexdigest() for k, b in files.items()}
+    digest = {k: hashlib.sha256(files[k]).hexdigest() for k in files}
+
+    def read(key: str) -> bytes:
+        """a file to upload, still the one that was checked"""
+        data = files[key]
+        if hashlib.sha256(data).hexdigest() != digest[key]:
+            sys.exit(f"error: {key} changed while this was running; run it again")
+        return data
+
     changed = None  # --changed-only: the keys whose bytes differ from the manifest of the last upload
     if a.changed_only and not a.check_only:
         raw = r2_get(bucket_name(), MANIFEST_KEY)
@@ -429,9 +592,10 @@ def main(argv=None) -> int:
     secrets = load_secrets()
     extra_paths = [str(Path.home()), str(ROOT)]
     bad = 0
-    for key, data in files.items():
-        if changed is not None and key not in changed:
+    for key in files:
+        if (changed is not None and key not in changed) or key.endswith(".zip"):  # the ZIPs: check_zips()
             continue
+        data = files[key]
         if key.endswith(".jpg"):
             problem = jpeg_problem(data, secrets)
             if problem:
@@ -449,13 +613,17 @@ def main(argv=None) -> int:
             bad += 1
             detail = f": {', '.join(found[:5])}" if a.show_matches and found else ""
             print(f"  FAIL {key}: contains {kind}" + (f" ({len(found)} different)" if found else "") + detail)
+    for key, problem in check_zips(files, changed, secrets, extra_paths):
+        print(f"  FAIL {key}: {problem}")
+        bad += 1
     if bad:
         print(f"privacy check FAILED ({bad} problem{'s' if bad != 1 else ''}); nothing was uploaded."
               + ("" if a.show_matches else " --show-matches prints what matched."))
         return 2
     print("privacy check passed" + (f" on the {len(changed)} changed files" if changed is not None else "")
           + ": no Blue Alliance key, email address, private IP, MAC address or local path"
-          + ("; photos are plain JPEGs with no metadata" if any(k.endswith(".jpg") for k in files) else ""))
+          + ("; photos are plain JPEGs with no metadata" if any(k.endswith(".jpg") for k in files) else "")
+          + ("; ZIPs hold their event's match files and nothing else" if ZIP_LIST in files else ""))
     if a.check_only:
         return 0
 
@@ -465,18 +633,26 @@ def main(argv=None) -> int:
     manifest = json.loads(raw) if raw else {"files": {}}
     known: dict[str, dict] = manifest.get("files", {})
     todo = [k for k in files if a.force or known.get(k, {}).get("sha256") != digest[k]]
-    todo.sort(key=lambda k: (0 if k.endswith(".jpg") else 2 if k == "index.json" else 1, k))  # photos first, index.json last
+    # photos first, then the rest, the ZIPs, the list of the ZIPs, and index.json last
+    todo.sort(key=lambda k: (0 if k.endswith(".jpg") else 4 if k == "index.json" else 3 if k == ZIP_LIST
+                             else 2 if k.endswith(".zip") else 1, k))
     stale = sorted(k for k in known if k not in files)
 
     print(f"bucket {bucket}: {len(known)} files recorded; {len(todo)} to upload"
           + (f"; {len(stale)} no longer in data/dashboard" if stale else ""))
+    stored = (sum(files.size(k) for k in files) + sum(known[k].get("bytes", 0) for k in stale)) / 1e9
+    print(f"the bucket will hold {stored:.2f} GB of the {FREE_GB} GB that are free, old index copies not counted"
+          + (f"  <-- MORE THAN {WARN_GB} GB: tell the owner" if stored > WARN_GB else ""))
+    if ZIP_LIST in known and ZIP_LIST not in files and not held:
+        sys.exit("error: the site offers a ZIP per event but data/dashboard/downloads/ has none, so they would go out of "
+                 "date; run dashboard/event_zips.py first")
     if changed is not None and not set(todo) <= changed:
         sys.exit("error: the bucket's record changed while this was running; run it again")
     photos = [k for k in todo if k.endswith(".jpg")]
     if photos:
-        print(f"  upload {len(photos)} photos under {LIBRARY} ({sum(len(files[k]) for k in photos) / 1e6:.2f} MB)")
+        print(f"  upload {len(photos)} photos under {LIBRARY} ({sum(files.size(k) for k in photos) / 1e6:.2f} MB)")
     for k in todo[len(photos):]:
-        print(f"  upload {k} ({len(files[k]) / 1e6:.2f} MB)")
+        print(f"  upload {k} ({files.size(k) / 1e6:.2f} MB)")
     for k in stale:
         print(f"  {'delete' if a.prune else 'keep (not in data/dashboard; --prune deletes)'} {k}")
     if a.dry_run:
@@ -491,23 +667,26 @@ def main(argv=None) -> int:
     for start in range(0, len(photos), PHOTO_BATCH):
         batch = photos[start:start + PHOTO_BATCH]
         began = time.monotonic()
-        r2_put_photos(bucket, {k: files[k] for k in batch})
+        r2_put_photos(bucket, {k: read(k) for k in batch})
         for k in batch:
-            known[k] = {"sha256": digest[k], "bytes": len(files[k])}
+            known[k] = {"sha256": digest[k], "bytes": files.size(k)}
         save_manifest()  # after every batch, so a run that stops later does not upload these again
         print(f"  [{start + len(batch)}/{len(todo)}] uploaded {len(batch)} photos")
         if start + PHOTO_BATCH < len(photos):
             time.sleep(max(0.0, PHOTO_BATCH_SECONDS - (time.monotonic() - began)))
 
     for i, k in enumerate(todo[len(photos):], len(photos) + 1):
+        data = read(k)
         if k == "index.json" and "index.json" in known:
             previous = r2_get(bucket, "index.json")
-            if previous and previous != files[k]:
+            if previous and previous != data:
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                 r2_put(bucket, f"{HISTORY_PREFIX}index.{stamp}.json", previous)
                 print(f"  kept the previous index as {HISTORY_PREFIX}index.{stamp}.json")
-        r2_put(bucket, k, files[k])
-        known[k] = {"sha256": digest[k], "bytes": len(files[k])}
+        r2_put(bucket, k, data)
+        known[k] = {"sha256": digest[k], "bytes": len(data)}
+        if k.endswith(".zip"):
+            save_manifest()  # they are large: a run that stops later does not upload this one again
         print(f"  [{i}/{len(todo)}] uploaded {k}")
     if todo:
         save_manifest()
@@ -528,7 +707,7 @@ def main(argv=None) -> int:
     print("done" if todo else "bucket already up to date")
     if a.verify:
         origin = site_origin()
-        subset = files if changed is None else {k: b for k, b in files.items() if k in changed or k == "index.json"}
+        subset = files if changed is None else files.only(changed | {"index.json"})
         if changed is not None:
             print(f"--changed-only: verifying index.json and the {len(changed - {'index.json'})} other changed files")
         if origin and not verify(origin, subset):

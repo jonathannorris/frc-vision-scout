@@ -6,7 +6,7 @@
     .venv/bin/python hosting/add_event.py 2026onham --skip 2026onham_qm15   # leave one match folder uncopied
     .venv/bin/python hosting/add_event.py 2026onosh --from-dir "/Volumes/Backup/.../runs/durham/dashboard" \
         --only 2026onosh_qm54 2026onosh_sf1m1                      # named matches from a folder on this Mac or the NAS
-    python3 hosting/sync.py --verify                               # then publish (separate step)
+    python3 dashboard/event_zips.py && python3 hosting/sync.py --verify    # then publish (separate step)
 
 For each event key it:
   1. copies that event's match folders (<event>_<match>/frames.json and meta.json, nothing else) from the PC's
@@ -227,7 +227,7 @@ def main(argv=None) -> int:
         per[m.get("event_key")] = per.get(m.get("event_key"), 0) + 1
     print(f"index: {len(idx['matches'])} matches, {len(idx['teams'])} teams, events: "
           + ", ".join(f"{k} {v}" for k, v in sorted(per.items(), key=lambda kv: str(kv[0]))))
-    print("next: python3 hosting/sync.py --dry-run, then python3 hosting/sync.py --verify")
+    print("next: python3 dashboard/event_zips.py, python3 hosting/sync.py --dry-run, then python3 hosting/sync.py --verify")
     return 0
 
 

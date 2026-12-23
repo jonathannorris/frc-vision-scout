@@ -21,7 +21,8 @@ cached copies of the data files. The owner's account also holds the zone `frcvis
 | --- | --- | --- |
 | Page, styles, scripts | Worker `frc-vision-scout`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. Since 2026-12-14 `/` is the landing page (`index.html`) and the app is `app.html`, served as `/app` (see below). |
 | Match data (`/data/*`) | R2 bucket `frc-match-tracker-data` (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
-| Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). The only files served that are not JSON. Published 2026-12-11. |
+| Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). Published 2026-12-11. |
+| The Data page's ZIPs (`/data/downloads/<event>.zip`) | Same private bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 23 files, 0.93 GB, the largest 68 MB (23 Dec 2026). |
 | Match video | YouTube's embedded player | Never stored on Cloudflare. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
@@ -58,7 +59,8 @@ does not have the file. The answer header `X-Data-Source` says `cache` or `r2`.
 | `/data/library/<event>.json?v=<content hash>` | 1 year, immutable | One event's photos and their review status; the hash comes from `library/index.json`. |
 | `/data/library/<event>/<team>/<name>.jpg?v=<hash of the photo>` | 1 year, immutable | A robot photo; `v` (the start of the file's SHA-1) comes from the event's library file. Always answered as `image/jpeg`. |
 | `/data/replay3d/team_types.json?v=<content hash>` | 1 year, immutable | Robot types (low or tall) for the 3D field view; the hash comes from `index.json` (`team_types.version`). |
-| any other `/data/` file | 5 min | `field.json`, or a match file asked for without a version. |
+| `/data/downloads/<event>.zip?v=<hash of the ZIP>` | 1 year, immutable (browser only) | An event's ZIP; `v` comes from `downloads/index.json`. Always `application/zip`. It goes straight from R2 to the visitor and is **not** put in Cloudflare's cache: a copy for the cache beside a slow download would hold up to 68 MB of the Worker's 128 MB of memory. |
+| any other `/data/` file | 5 min | `downloads/index.json`, `field.json`, or a match file asked for without a version. |
 | a file that does not exist | 60 s | |
 
 Page, styles and scripts are re-checked by the browser on every load (Cloudflare's default for static assets), so a
@@ -109,6 +111,7 @@ Wrangler uses the login from `wrangler login` (a browser sign-in; no token is ke
 ## Publish data (after an export)
 
 ```sh
+python3 dashboard/event_zips.py       # first: make the ZIP of every event that changed, and the list of ZIPs
 python3 hosting/sync.py --dry-run     # check, and list what would be uploaded
 python3 hosting/sync.py               # check, then upload new and changed files; index.json last
 python3 hosting/sync.py --verify      # same, then fetch every file through the site and compare with data/dashboard
@@ -118,13 +121,20 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
   `/Volumes/2TB/frc-match-tracker-data/`. Before any sync, check the disk is mounted (`mount | grep /Volumes/2TB`).
   With it unplugged the folder looks missing, not empty, and `sync.py` stops with "index.json missing"; never re-run
   the exporter or `add_event.py` to "fix" that.
-- Only `data/dashboard/**/*.json` and the robot photos `data/dashboard/library/<event>/<team>/*.jpg` are uploaded.
+- Only `data/dashboard/**/*.json`, the robot photos `data/dashboard/library/<event>/<team>/*.jpg` and the ZIPs
+  `data/dashboard/downloads/<event>.zip` are uploaded.
   The Worker serves a `.jpg` only at that depth under `library/`; a `.jpg` anywhere else is refused (404).
 - **Photos.** Each one must be a plain JPEG with no metadata block (no EXIF, comment or other text); one that is not
   stops the run like any other privacy hit. Photos go up first, 250 at a time through `wrangler r2 bulk put` (about
   200 a minute: 2,449 photos in 12 minutes), and the bucket's record is saved after every batch, so a run that stops
   can simply be started again. The sync also stops if a library file lists a photo that is missing or whose `?v=`
   does not match the file.
+- **ZIPs.** An event's ZIP goes up in the same run as its matches: after them, then `downloads/index.json`, then
+  `index.json`, so the page never offers a file that is not there. The sync stops before anything is uploaded if an
+  event has no ZIP, if a ZIP is older than its match files or is not the one the list names (run
+  `dashboard/event_zips.py`), or if a ZIP holds anything but its event's match files as they are here, `field.json`
+  and the fixed README: no second or hidden entry, no comment, no extra field, not one byte before, between or after
+  the entries. With `--changed-only` a ZIP is opened when it or a file in it differs from the last upload.
 - After a review pass on the photos (only library JSON changes, perhaps a few new photos):
   `python3 hosting/sync.py --changed-only --verify`.
 - **Privacy check first.** Every file is scanned for The Blue Alliance key (compared with `.tba_key`, never
@@ -139,7 +149,8 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
   fill) or an alliance is flagged for a check, and uploads an index without them. Off by default: such matches are
   published; the dashboard gives those teams a small grey "A" mark in headings and tables.
   With matches held back, `season.json` is left out too (it was built from every match), and the home page says
-  the season numbers are not available. The photo library is left out as well, for the same reason.
+  the season numbers are not available. The photo library and the ZIPs are left out as well, for the same reason (ZIPs
+  already in the bucket stay there).
 - `season.json`, `season_matches.json` and `index.json` must be written together (`write_index()` does all three);
   the sync stops if either season file, `library/index.json` or `replay3d/team_types.json` is not the version the
   index names. A rebuild that changes nothing keeps the
@@ -149,6 +160,8 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
   record, `_sync/manifest.json`), plus `index.json`. A one-match correction takes about half a minute this way; a
   full run reads and re-fetches everything (3.8 GB on 22 Dec 2026; about 25 minutes when it was 1.5 GB). Every file already in the bucket passed the
   check when it went up. Use the full run after a change to the check itself, or when in doubt.
+- Every run says how much the bucket will hold, and warns above 8 GB: 10 GB are free. `--dry-run` says it too.
+- Files are read one at a time, so a run needs little memory although the data is 4.7 GB.
 - The bucket's `_sync/manifest.json` records what was uploaded (hashes); the Worker never serves names starting
   with `_`.
 - Each JSON file is one `wrangler r2 object put` (2-3 s). Fine for tens of files; for an event of hundreds, an
@@ -162,6 +175,7 @@ to this Mac and publish it (only after the batch session says the event is finis
 
 ```sh
 .venv/bin/python hosting/add_event.py 2026onwel 2026oncmp   # copy from the PC, event files, index
+python3 dashboard/event_zips.py                             # the events' ZIPs for the Data page
 python3 hosting/sync.py --dry-run                           # privacy check, list
 python3 hosting/sync.py --verify                            # upload, then compare every file through the site
 ```
@@ -228,10 +242,11 @@ team played (21 for a team with 21 matches).
   The limit is for the whole account, all Workers together, and starts again at midnight UTC. Which plan the account is
   on was not readable with the tools at hand on 23 Dec 2026 (Billing, Subscriptions shows it).
 - **Room for downloads** (Data page): 14 to 23 Dec 2026 had at most 4,634 requests a day on this Worker and 759 on the
-  account's other one. A whole event by the page's script is about 60 to 280 requests (two files a match), the season
-  about 4,100. So about 23 whole seasons a day would use up a free day.
+  account's other one. An event's ZIP is one request, and the page's script makes one more for the list, so a free
+  day has room for tens of thousands of events. One file at a time an event is about 60 to 280 requests, the season
+  about 4,100. ZIPs are not cached (see Caching), so each one is also one R2 read; 10 million a month are free.
 - **Caching at the edge does not lower the count.** Cloudflare counts a request answered from a Worker's cache like one
-  that runs the Worker. Fewer requests need fewer files (such as one archive per event), or a way around the Worker.
+  that runs the Worker. Fewer requests need fewer files (which is what the ZIPs do), or a way around the Worker.
 
 ## Later: serve data straight from R2 behind the edge cache
 
@@ -314,12 +329,12 @@ existing one still works). Every save and delete is also appended to the `histor
 
 ```
 hosting/wrangler.jsonc   Worker name, address, assets folder, bucket binding
-hosting/src/worker.js    serves /data/* from the bucket: other-site refusal, cache, lifetimes
+hosting/src/worker.js    serves /data/* from the bucket: other-site refusal, cache, lifetimes, ZIPs (tests/hosting/)
 hosting/src/review_api.js  the review page's comments API (/review/api/*): key check, record checks, D1
 hosting/migrations/      D1 schema of the review comments (frc-review-notes)
 hosting/review_comments.py  read the review comments back (reads ../.review_key, never prints it)
 hosting/build.py         dashboard/ -> public/ (allowlist) and public/_headers
-hosting/sync.py          privacy check and upload of data/dashboard/
+hosting/sync.py          privacy check and upload of data/dashboard/ (tests/test_hosting_sync.py)
 hosting/add_event.py     copy a finished event from the batch PC (or named matches from a folder), write its event file, rebuild the index
 hosting/public/          build output (generated; do not edit)
 ```
