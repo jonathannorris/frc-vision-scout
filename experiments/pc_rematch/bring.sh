@@ -1,12 +1,12 @@
 #!/bin/bash
-# bring.sh <event> [whole]: on the Mac. From the PC into work/rematch_20261223/<event>/, in the layout of the rented machines' results; every file compared by sha256.
+# bring.sh <event or run> [whole]: on the Mac (a run of its own, such as 2026onosh-more, brings its matches and the event's photos). From the PC into work/rematch_20261223/<event>/, in the layout of the rented machines' results; every file compared by sha256.
 #   without "whole": staged/<event>/<match>/ and data/out/<match>/status.json of the matches finished so far (any time; a match is in staged/ only when complete)
 #   whole:           a finished event with everything a later step needs: data/out, data/work without pictures, its photos, queue.json, state.json. Needs "keep_folders" in the plan.
 set -euo pipefail
 RR=${FVS_REMOTE:-frc-rematch}; E=$1; TO=${FVS_TO:-/Volumes/2TB/frc-match-tracker-data/work/rematch_20261223}/$E; mkdir -p "$TO"; T="$TO/.new"; rm -rf "$T"; mkdir "$T"; trap 'rm -rf "$T"' EXIT
 if [ "${2:-}" = whole ]; then
   ssh -n -o BatchMode=yes steammachine "python3 -c \"import json,sys,os;sys.exit('$E' not in json.load(open(os.path.expanduser('~/$RR/state.json')))['events_done'])\"" || { echo "$E is not finished"; exit 1; }
-  LIST="find staged/$E data/out/${E}_* data/work/${E}_* data/work/library_match/$E -type f ! -name '*.png' ! -name '*.jpg' ! -path '*/.*'"
+  LIST="find staged/$E \$(cd staged/$E && ls -d 2026* | sed 's#.*#data/out/& data/work/&#') data/work/library_match/${E%%-*} -type f ! -name '*.png' ! -name '*.jpg' ! -path '*/.*'"
 else
   LIST="for m in \$(cd staged/$E && ls -d 2026*); do find staged/$E/\$m data/out/\$m/status.json -type f; done"
 fi

@@ -56,6 +56,7 @@ export class EventsView {
     const scale = Math.max(1, ...this.lines.flatMap((l) => l.bars.map((b) => b.top)));
     // a full season is a long scroll on a phone: there the groups start folded, and open at a tap
     const open = this.lines.length <= 40 || !window.matchMedia("(max-width: 700px)").matches ? " open" : "";
+    $("evsList").className = this.by; // the district's name needs a wider column than the week's number
     $("evsList").innerHTML = groupLines(this.lines, this.by).map(([head, lines]) => `<details${open}><summary><h2>${esc(head)}</h2><span class="c">${plural(lines.length, "event")}</span><span class="m">Matches</span></summary>
       <ul>${lines.map((l) => this.line(l, scale)).join("")}</ul></details>`).join("");
   }

@@ -9,7 +9,7 @@ fitted delay between launch and score bar was narrower than fuel.MIN_SPREAD_S: t
 <queue folder> is a season queue's folder (a lane on a rented machine, or the home PC's); matches whose data/ folders are packed away are named and left alone.
 --python: the interpreter, when the queue's own is that of another machine (an event brought home from a rented one).
 --models: the folder of the models (default: the queue's data/work/models, else data/work/models beside the code). It holds which side of a team's robot is the
-front (headings/team_fronts.json); a match that would lose a known front keeps what it had.
+front (headings/team_fronts.json); a match that would lose all its known fronts keeps what it had.
 --code: the src folder of the version to use. It must lie in a full checkout, as the queue's own does (the export reads the cached official data beside it).
 A match is worked on in <queue folder>/refuel/work; its folders are replaced only when all went well, staged/ last. The export before stays in refuel/before.
 Do not run it on an event the queue is still working on. Run again: done matches are skipped (they are no longer below the limit; with --all: refuel/done.txt).

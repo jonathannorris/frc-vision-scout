@@ -47,15 +47,15 @@
    "note": "held until its videos are complete: ctl have <event>"
   },
   {
-   "event": "2026caclv",
+   "event": "2026onosh",
+   "run": "2026onosh-more",
    "keep_folders": true,
    "overlap_group": 10,
-   "hold": "GO_photos",
+   "library_from": "/home/deck/frc-rematch/durham/library_match",
    "env": {
-    "FRC_DETECT_LAYOUT_WEIGHTS": "require",
-    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_season"
+    "FRC_VIEWS_CAMERA_POOL": "/home/deck/frc-rematch/durham/pool"
    },
-   "note": "new event, not on the site; waits for base_run_season (this run's photos of Half Moon Bay, Cabarrus and other earlier events)"
+   "note": "the 24 Durham matches that were not on the site; with the photos and alliance cameras of this run's other 37"
   },
   {
    "event": "2026casac",
@@ -66,7 +66,29 @@
     "FRC_DETECT_LAYOUT_WEIGHTS": "require",
     "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_season"
    },
-   "note": "new event, not on the site; waits for base_run_season (this run's photos of Half Moon Bay, Cabarrus and other earlier events)"
+   "note": "new event, not on the site; waits for base_run_season (this run's photos of the earlier events run on the rented machines: Half Moon Bay, Cabarrus)"
+  },
+  {
+   "event": "2026ncash",
+   "keep_folders": true,
+   "overlap_group": 10,
+   "hold": "GO_photos",
+   "env": {
+    "FRC_DETECT_LAYOUT_WEIGHTS": "require",
+    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_season"
+   },
+   "note": "new event, not on the site; waits for base_run_season (this run's photos of the earlier events run on the rented machines: Half Moon Bay, Cabarrus)"
+  },
+  {
+   "event": "2026caclv",
+   "keep_folders": true,
+   "overlap_group": 10,
+   "hold": "GO_after_2026casac",
+   "env": {
+    "FRC_DETECT_LAYOUT_WEIGHTS": "require",
+    "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026casac"
+   },
+   "note": "new event, not on the site; a week after Sacramento: waits for its photos (photos.sh adds those in stores/)"
   }
  ],
  "queue": {
