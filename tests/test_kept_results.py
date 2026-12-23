@@ -77,29 +77,83 @@ def test_frame_rate_without_the_video(match, noted, want):
     assert cfg.native_fps_fraction(M) == want
 
 
-def test_alliance_view_sightings_are_kept_whole(match, monkeypatch):
+def _frame(f):
+    """Balls flying over the field picture and the alliance views, under a title banner."""
+    import cv2
+    import numpy as np
+
+    im = np.full((1080, 1920, 3), 90, np.uint8)
+    im[15:68, 400:1500] = 32
+    for x, y in ((200 + 9 * (f % 150), 300), (300 + 7 * (f % 90), 700), (1100 + 6 * (f % 120), 650)):
+        cv2.circle(im, (x, y), 9, (40, 210, 230), -1)
+    return im
+
+
+@pytest.fixture
+def drawn(match, monkeypatch):
+    """The match with a drawn video of 700 frames; counts how often it is read."""
+    from frc_vision_scout import video
+
+    root, _ = match
+    reads = []
+    monkeypatch.setattr(video, "iter_frames",
+                        lambda m, start=0, stop=None: (reads.append(start), ((f, _frame(f)) for f in range(start, min(stop, 700))))[1])
+    return root, reads
+
+
+def _same(a, b):
+    import numpy as np
+
+    return all(np.array_equal(x, y) for x, y in zip(a, b))
+
+
+def test_alliance_views_and_field_picture_are_kept_from_one_pass(drawn, monkeypatch):
+    from frc_vision_scout import view_balls as VB
+
+    root, reads = drawn
+    split, field = (VB.find(((f, _frame(f)) for f in range(700)), 0, 639, a) for a in (VB.SPLIT, VB.FIELD))
+    assert len(split[0]) > 600 and len(field[0]) > 300
+    assert _same(VB.search(M, 0, 639), split) and len(reads) == 1           # one pass for both pictures
+    (root / "videos" / f"{M}.mp4").unlink()                                 # now everything comes from the files
+    monkeypatch.delenv("FRC_KEEP_SIGHTINGS")
+    assert _same(VB.search(M, 0, 639), split) and _same(VB.search(M, 0, 639, area=VB.FIELD), field)
+    part = VB.search(M, 100, 199, area=VB.FIELD)
+    assert _same(part, (field[0][(field[0][:, 0] >= 100) & (field[0][:, 0] <= 199)], field[1][100:200])) and len(reads) == 1
+    grey = VB.kept_grey(M)
+    assert (grey[20:60, 410:1490] == 255).all() and (grey[90:] == 0).all()
+
+
+def test_two_halves_keep_the_same_field_picture(drawn):
     import numpy as np
 
     from frc_vision_scout import view_balls as VB
 
-    root, _ = match
-    rng, calls = np.random.default_rng(1), []
-    D = np.c_[np.repeat(np.arange(10, 40), 3), rng.random((90, 11))].astype(np.float32)
-    K = rng.integers(0, 256, (30, VB.MASK_SHAPE[0] * VB.MASK_SHAPE[1] // 8), dtype=np.uint8)
+    whole, half = (VB._search(M, 0, 639, w, [VB.SPLIT], field=True) for w in (1, 2))
+    assert _same(whole[0][0], half[0][0]) and whole[1] == half[1] and np.array_equal(whole[2], half[2])
 
-    def finder(m, a, b, workers=1):
-        calls.append((a, b))
-        return D[(D[:, 0] >= a) & (D[:, 0] <= b)], K[a - 10:b - 9]
-    monkeypatch.setattr(VB, "_search", finder)
-    same = lambda got, a, b: np.array_equal(got[0], finder(M, a, b)[0]) and np.array_equal(got[1], K[a - 10:b - 9])      # noqa: E731
-    assert same(VB.search(M, 10, 39), 10, 39)
-    calls.clear()
-    assert same(VB.search(M, 10, 39), 10, 39) and same(VB.search(M, 15, 30), 15, 30) and len(calls) == 2      # both calls are same()'s own
-    (root / "videos" / f"{M}.mp4").unlink()
+
+def test_the_field_picture_is_added_to_older_kept_results(drawn):
+    from frc_vision_scout import view_balls as VB
+
+    root, reads = drawn
+    want = VB.search(M, 0, 639)
+    f = root / "work" / M / "shots" / VB.KEPT_FIELD
+    f.unlink()
+    assert _same(VB.search(M, 0, 639), want) and f.exists() and len(reads) == 2
+    assert _same(VB.search(M, 0, 639), want) and len(reads) == 2
+    assert VB._field_kept(M, 0, 639) and not VB._field_kept(M, 0, 700)
+
+
+def test_without_the_switch_nothing_is_kept_and_only_the_alliance_views_are_searched(drawn, monkeypatch):
+    from frc_vision_scout import view_balls as VB
+
+    root, reads = drawn
     monkeypatch.delenv("FRC_KEEP_SIGHTINGS")
-    calls.clear()
-    d, k = VB.search(M, 10, 39)
-    assert np.array_equal(d, D) and np.array_equal(k, K) and not calls
-    monkeypatch.setattr(VB, "PIECE_MIN", 21)              # other settings: searched again
-    VB.search(M, 10, 39)
-    assert calls == [(10, 39)]
+    made = []
+    plain = VB.Finder
+    monkeypatch.setattr(VB, "Finder", lambda *a, **k: (made.append((a[2], k)), plain(*a, **k))[1])
+    want = plain(0, 639)
+    for i in range(700):
+        want.add(i, _frame(i))
+    assert _same(VB.search(M, 0, 639), want.done()) and made == [(VB.SPLIT, {})]
+    assert not list((root / "work").rglob("*sightings.npz"))
