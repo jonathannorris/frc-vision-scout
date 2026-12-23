@@ -583,7 +583,7 @@ Measured (experiment 76, 42 Ontario provincials matches): robot time not seen by
 (12.4% -> 10.6% of robot time; 17.8% on the 14 development matches, 13.2% on 28 others), time more than 1 s into a
 gap 18.3%; the hub/bump/trench zones' not-seen time 15.4%. Names and certainty grades barely change (confirmed +
 probable -0.03 points), no owner-judged stretch gets worse, the tracker takes no longer, the view pass adds about
-15 s a match. Off by default: on the simulated matches the gain on view-seen frames was 20% (with the right
+15 s a match. It was off by default then: on the simulated matches the gain on view-seen frames was 20% (with the right
 cameras), short of the bar set beforehand. See the experiment's RESULTS.md.
 
 Whole event with the setting on (experiment 76 part 2, 222 matches, not installed): not-seen robot time falls 13.1%
@@ -592,7 +592,7 @@ re-sample of 64 moments where the new and installed positions differ by more tha
 Claude agent, the new position was right in 3 and the installed one in 2 (52 undecidable); with a borrowed camera
 fit the new position was never the one shown right, and 2 moments put a robot at another robot's spot (one bottom-cut
 view box, one borrowed fit on a differently framed view), the most the second bar allowed. The first bar set
-beforehand (new right at least twice as often as installed) was not met, so the setting stays off by default. See
+beforehand (new right at least twice as often as installed) was not met, so the setting stayed off by default until 22 Dec 2026. See
 RESULTS.md part 2.
 
 ### When a robot does not show up (no-show rule)

@@ -6,7 +6,7 @@ and its hosting, the 3D replay, and what was learned along the way.
 The living, illustrated version of this page is the
 [architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW), updated after every run; its source is
 [`docs/architecture/index.html`](architecture/index.html). This Markdown page is the in-repo summary, written from
-that page and the code as of 22 Dec 2026. Commands and file formats are in [pipeline.md](pipeline.md); robot
+that page and the code as of 23 Dec 2026. Commands and file formats are in [pipeline.md](pipeline.md); robot
 identity has its own page, [identity.md](identity.md); whole events in the background are in
 [season-queue.md](season-queue.md).
 
@@ -72,7 +72,7 @@ flowchart TD
   mt --> cmb
   det --> trk["Tracking: track.py"]
   cmb -- "names as constraints" --> trk
-  vw -- "positions, optional" --> trk
+  vw -- "positions" --> trk
   cal -- "pixel to field map" --> trk
   ov -- "match start and end, stalls" --> trk
   trk -- "six tracks" --> sh["Scoring and passes: shots.py, or view_launches.py"]
@@ -96,7 +96,7 @@ truth labels behind several of them were made by Claude agents from video frames
 | Tracking | detections and names, `tracks.csv` | Hand-built: short tracklets stitched into six chains by one integer program, fewer for an absent team; bumper reads weigh as evidence, and a number that moves with its robot is binding; the alliance views count as equal witnesses of place and name (`track_joint.py`); Kalman smoothing; gaps marked as estimated. Every position is moved 0.49 ft (0.15 m) away from the camera, because the detector marks the near side of a robot. | Position on twelve simulated matches: median 0.56 ft (0.17 m) off. Robots unseen for more than a second: per event in the [README](../README.md#status-and-limits). Distance travelled read about 10% low in the one test made (14 Dec). With the alliance views as witnesses (22 Dec, 12 Ontario matches not used for tuning) robots go unseen for 23% less time; on a simulated match with new movement 0.5% of the robot time is lost and no name is wrong. |
 | Scoring and passes | video and tracks, `launches.csv` | Physics fit: moving yellow pixels linked into tracks, each fitted as the flight of a piece of fuel sent by a robot, thrown by a human player or leaving a hub. A scoring attempt is a piece of fuel sent at the own hub, in or not. | Sees 31 of 49 labelled pieces of fuel (63%) on ten truth-set matches; 84 of 99 reported scoring attempts (85%) are real. Against the score bar's exact counter over 727 matches (14 Dec 2026), detected attempts are 76% of counted fuel overall, and 53% where one robot scores alone (29% at 5 or more fuel a second): dense streams are undercounted most. |
 | Scoring counter (on by default, `FRC_FUEL_FROM_VIEWS=0` = off) | alliance views, or the field picture in Houston and California; `view_launches.csv` | The same fit in a closer picture, where every piece may be explained only once. Version 2. | On eight real matches, one high scorer each: 3.9% below an AI count of 2,725 attempts, 8 of 8 robots within 20%. On four simulated ones 89% of attempts go to the right robot (older finder on simulated matches: 49%). In Houston and California 77 and 90% on two simulated matches; on the last 19 real ones 13% of alliances have fewer attempts than fuel scored, 10% were allowed. It missed one of its own rules in each layout. The fuel range that rests on its counts holds the true value for 94% of robots on three simulated matches kept for testing, a quarter narrower than before (docs/pipeline.md, Range). Its passes are not used. |
-| Fuel | counter and scoring attempts, `robot_fuel.csv` | Statistical split fitted per match: each counter increase shared by the attempts seen in a fitted lag window. The low-high range allows for attempts that were not seen and for one robot's being seen less often than a partner's (experiment 40, 14 Dec 2026); the grade A to D says how wide that range is beside the estimate. | Alliance totals equal the score bar. Team fuel per match agrees with Statbotics fuel ratings at 0.94 over 334 team-events (0.61 at the far-camera event). It squeezes teams together: weak teams get about 5 to 11 fuel too much, strong teams 7 to 12 too little. With the scoring counter's attempts, on eight simulated matches held back: 6.9 fuel off per robot, before 14.0, and the truth inside the range for 88% of robots, before 65%; on one of the eight it was worse (14.2 against 6.7). |
+| Fuel | counter and scoring attempts, `robot_fuel.csv` | Statistical split fitted per match: each counter increase shared by the attempts seen in a fitted lag window. The low-high range allows for attempts that were not seen and for one robot's being seen less often than a partner's (experiment 40, 14 Dec 2026); the grade A to D says how wide that range is beside the estimate. The delay from attempt to count is fitted per match, with a spread of at least 0.4 s. | Alliance totals equal the score bar. Team fuel per match agrees with Statbotics fuel ratings at 0.94 over 334 team-events (0.61 at the far-camera event). It squeezes teams together: weak teams get about 5 to 11 fuel too much, strong teams 7 to 12 too little. With the scoring counter's attempts, on eight simulated matches held back: 6.9 fuel off per robot, before 14.0, and the truth inside the range for 88% of robots, before 65%; on one of the eight it was worse (14.2 against 6.7). |
 | Passes, dead time | tracks and fuel flights | Fixed rules with thresholds set by eye checks (below). | Pass rule: 35 of 40 right in a Claude eye check. Dead time: 21 of 28 reported stretches real on the ten labelled matches (7 Dec, a Claude agent's look). |
 
 Three learned models are in the pipeline: the robot detector, the bumper reader and the visual matcher. Everything else
@@ -169,11 +169,22 @@ flowchart TD
 Development is done with Claude Code: a main session plans and checks, and sub-agents build, run and deploy. That is
 why many checks in these docs are described as made by a Claude agent.
 
-Processing time: Niagara's 69 matches took about 2.5 minutes each in the background queue (22 Dec 2026), with the alliance
-views and combined naming on. A single match took 152 to 162 s from video on 19 Dec, before two rounds of speed work
-worth about 30 s and 21 s a match (sums of stage timings, not a timed batch). The target is about one match length,
-roughly 160 s. The last batch timed stage by stage is from 13 Dec, before the matcher and the view pass (about 111 s a
-match); its table and the speed switches are in [pipeline.md](pipeline.md#running-a-whole-event).
+Processing time (23 Dec 2026, everything read afresh: score bar, side views, scoring attempts, robot angles):
+
+| | Time a match |
+|---|---|
+| 32 mixed matches, four side by side on a rented RTX 5070 Ti | 107 s, about $0.008 |
+| One match alone on that machine, Ontario | 238 s, before the speed work 307 s |
+| Houston | 257 s, before 383 s |
+| California | 216 s, before 320 s |
+| Durham with the large bar | 216 s, before 181 s without its alliance views and scoring attempts |
+| One camera (Cabarrus) | 111 s, before 130 s |
+
+The target is about one match length, roughly 160 s: met with several matches side by side, not by one match alone. The largest
+saving is that one pass over the video now serves the detector, the side cameras, the robots' colours and the fuel in flight; it
+used to be read again for each. Tracks, names, counts and exports came out the same. The bumper reader takes most of the graphics
+card's time and sets the pace. What was changed, and older timings by stage: [pipeline.md](pipeline.md#one-pass-over-the-video-and-other-time-savers-experiment-105-23-dec-2026)
+and [vast-rematch.md](vast-rematch.md#time-and-cost).
 
 ## The website
 
@@ -267,7 +278,8 @@ It keeps three kinds of fact apart, and its About panel says so:
   reliable: 57% of the fuel leaves on the described side, where chance is 25%. It has since been trained
   on pictures of 102 real teams too: 94% within 15 degrees on 12 real matches kept out. A front is shown only for 54 teams
   whose intake side Claude agents have read; in a blind test it was right in 52 of 52 pictures on which two readers agreed. That is
-  about 8% of robot time. The step is on by default since 22 Dec 2026 ([headings.md](headings.md)); the site has no measured headings yet.
+  about 8% of robot time. The step is on by default since 22 Dec 2026 ([headings.md](headings.md)); on the site, matches run again since 23 Dec
+  2026 have measured angles, the others not.
 - **Simulated**: all 504 pieces from the official starting layout, pick-ups, hoppers, bounces and rolls. The fuel
   is not tracked, so its motion is an illustration. The software does not see all fuel sent; counted fuel with no
   detected flight is drawn from a likely robot.
@@ -332,10 +344,12 @@ As of 22 Dec 2026:
 - **What is on the site,** which version made each event, the shares of confirmed names and unseen time, flagged matches,
   absent robots and missing matches: the generated table in the [README](../README.md#status-and-limits). It is the only
   place that keeps them.
-- **Old and new:** the scoring, passing and fuel numbers, tracks and names on the site come from older versions. All cameras
-  together, the side views, fewer swapped names, the scoring counter, the fuel split from it and the headings are merged and
-  come with one new run of all events. The queue is paused until then. A test of 32 matches, older code beside new, is running
-  on a rented machine; its result is open.
+- **The re-match is running** (since 23 Dec 2026): every match of the season is computed again with one version of the code, on the
+  PC and on rented machines. Only hand entries and checked camera fits are kept. North Bay is live; other events follow one by
+  one, and until then keep their older tracks, names, scoring and fuel. The first 12 matches of an event are named a second time
+  when the event is finished, with its own photos ([vast-rematch.md](vast-rematch.md#the-start-of-an-event)).
+- **What it brings:** the table "All of it together" in the [README](../README.md#status-and-limits). Unknown names did not fall at
+  North Bay, passes are not counted, attempts are not counted at Cabarrus, and at Half Moon Bay some are missed.
 - **Names:** every robot has a team number given by software, and none is confirmed by a person. In the 386 flagged Houston
   matches, a check by AI models found 251 of 2,315 robots likely misnamed for at least part of the match (18 Dec
   2026); nothing was changed from it.
@@ -343,8 +357,10 @@ As of 22 Dec 2026:
   ([pipeline.md](pipeline.md#when-a-robot-does-not-show-up-no-show-rule)).
 - **Why matches are missing:** at Durham a layout that gives almost no bumper reads, or no score bar; in Houston mostly camera
   fits that could not be trusted; in California two semifinals whose camera turns away.
-- **Fuel:** no real match has a true count per robot to check the split against. In Houston the score bar reads a median of
-  10 fuel below the official total per alliance, and 447 low-camera matches still have the older setting for finding fuel because
-  their videos have to be fetched again. At Cabarrus fuel by period is missing in 55 matches.
-- **Built, not in use:** a pass counter (tested, not merged: right on simulated matches, finds about half of the passes at the
+- **Fuel:** no real match has a true count per robot to check the split against. Against ratings made from the score
+  bars alone the new split agrees better at North Bay (correlation 0.89, before 0.78); that is a check, not a count. In
+  Houston the score bar reads a median of 10 fuel below the official total per alliance, and 447 low-camera matches
+  still have the older setting for finding fuel because their videos have to be fetched again. At Cabarrus fuel by
+  period is missing in 55 matches.
+- **Built, not in use:** a pass counter (off by default: right on simulated matches, finds about half of the passes at the
   hardest real event, and about a quarter of what it counts in a whole real match are no passes) and matcher-first naming (an option).
