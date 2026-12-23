@@ -139,7 +139,7 @@ export function seasonFigures(s) {
   return `<ul class="sn-small">
       <li>${int((s.levels || {}).qm || 0)} qualification and ${int((s.levels || {}).playoff || 0)} playoff matches.</li>
       <li>About ${int(t.robot_fuel_est)} of the fuel was scored by robots, an estimate. The score bars, as read from the video, add up to ${int(t.score_bar_fuel)}.</li>
-      ${a && a.robots ? `<li>About ${int(a.n / a.robots)} scoring attempts per robot per match, in or not, where they were counted${a.few ? `; for ${int(a.few)} of ${int(a.robots)} robots too little was seen, so it is more` : ""}.</li>` : `<li>${int(t.hub_launches)} scoring attempts were seen. Many more were not.</li>`}
+      ${a && a.robots ? `<li>About ${int(a.n / a.robots)} scoring attempts per robot per match, in or not, where they were counted${a.few ? `; for ${int(a.few)} of ${int(a.robots)} robots too little was seen, so it is more` : ""}.</li>` : t.hub_launches ? `<li>${int(t.hub_launches)} scoring attempts were seen. Many more were not.</li>` : ""}
       ${p ? `<li>${int(p.n)} passes to a robot's own zone, undercounted for now${some(p)}.</li>` : ""}
       ${d ? `<li>Dead time of about ${int(d.s / Math.max(1, d.robots))}\u00a0s per robot per match${some(d)}.</li>` : ""}
       <li>${int(id.software)} of ${int((id.software || 0) + (id.hand || 0))} team names were worked out by software; ${int(id.flagged)} of them are on alliances flagged for a check.</li>

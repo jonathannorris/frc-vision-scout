@@ -17,7 +17,7 @@ def load(name, path):
 
 build = load("hosting_build", ROOT / "hosting" / "build.py")
 server = load("dashboard_server", ROOT / "dashboard" / "server.py")
-RULES = [line.split() for line in build.redirects(server.APP_PAGES).splitlines()]
+RULES = [line.split() for line in build.redirects(server.APP_PAGES, server.EXACT_PAGES).splitlines()]
 
 
 def target(path):
@@ -30,11 +30,21 @@ def target(path):
 
 def test_every_page_of_the_app_is_rewritten():
     js = (ROOT / "dashboard" / "js" / "route.js").read_text(encoding="utf-8")
-    pages = re.findall(r'"([a-z]+)"', re.search(r"PAGES = \[([^\]]*)\]", js).group(1))
+    pages = re.findall(r'"([a-z]+)"', re.search(r"const PAGES = \[([^\]]*)\]", js).group(1))
     assert len(pages) >= 6
     for p in pages:
         for path in (f"/{p}", f"/{p}/", f"/{p}/2026oncmp_f1m2/auto"):
             assert target(path) == ("/app", "200"), path  # 200: same address, no redirect
+
+
+def test_exact_pages_have_one_address_and_nothing_under_it():
+    js = (ROOT / "dashboard" / "js" / "route.js").read_text(encoding="utf-8")
+    pages = re.findall(r'"([a-z]+)"', re.search(r"EXACT_PAGES = \[([^\]]*)\]", js).group(1))
+    assert set(pages) == server.EXACT_PAGES and "data" in pages
+    for p in pages:
+        assert target(f"/{p}") == ("/app", "200"), p
+        for path in (f"/{p}/", f"/{p}/index.json", f"/{p}/2026oncmp_f1m2/meta.json", f"/{p}x"):  # the Worker's
+            assert target(path) is None, path
 
 
 def test_other_addresses_are_left_alone():

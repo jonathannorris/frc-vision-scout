@@ -18,7 +18,7 @@ for (const f of files) test(`${f}: calls only what it has`, () => {
 
 // The same for a script's own helpers: a name it calls must be declared somewhere in it, or be the browser's (22 Dec 2026: a
 // removed helper broke the Auto page only when a robot was selected).
-const BROWSER = new Set("if for while switch catch function return typeof await async new of in super import get set constructor var calc rgba rgb repeat minmax url clamp translate rotate scale min max fetch setTimeout clearTimeout setInterval clearInterval requestAnimationFrame cancelAnimationFrame matchMedia getComputedStyle addEventListener removeEventListener structuredClone queueMicrotask encodeURIComponent decodeURIComponent parseInt parseFloat isNaN isFinite scrollTo".split(" "));
+const BROWSER = new Set("if for while switch catch function return typeof await async new of in super import get set constructor var calc rgba rgb repeat minmax url clamp translate rotate scale min max fetch setTimeout clearTimeout setInterval clearInterval requestAnimationFrame cancelAnimationFrame matchMedia getComputedStyle addEventListener removeEventListener structuredClone queueMicrotask encodeURIComponent decodeURIComponent print parseInt parseFloat isNaN isFinite scrollTo".split(" "));
 for (const f of files) test(`${f}: calls only helpers it declares`, () => {
   const s = code(text[f]).replace(/\/\^[^\n]*?\$\//g, "0"), known = (n) => n === "$" || BROWSER.has(n) || n in globalThis || /^[A-Z]\w*(?:Observer|Event)$/.test(n)
     || new RegExp(`(?:function\\*?|class|const|let|var) ${n}\\b|[{,(\\[]\\s*(?:\\w+ as |\\w+: )?${n}\\s*(?=[,})\\]=])|[,;]\\s*${n} = |^\\s*(?:async |static |get |set )*${n}\\([^\\n]*\\) \\{|\\{ ${n}\\(\\) \\{|(?<![\\w.])${n}\\s*=>`, "m").test(s);

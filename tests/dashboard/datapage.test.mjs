@@ -1,0 +1,53 @@
+// The Data page's spreadsheets (js/datapage.js), and /data beside the files under /data/.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { positionRows, POSITION_COLUMNS, robotRows, ROBOT_COLUMNS, script, sizeOf, TEAM_COLUMNS, teamRows, toCsv, zipState } from "../../dashboard/js/datapage.js";
+import { EXACT_PAGES, isAppPath } from "../../dashboard/js/route.js";
+
+const row = (cols, r) => Object.fromEntries(cols.map((c) => [c[0], c[2](r)]));
+const F = { fuel: 100, fuel_lo: 80, fuel_hi: 130, auto: 12, dist_m: 100, grade: "B", def_s: 3.4, att: 120, att_lo: 90, att_hi: 150, att_few: 0 };
+const slots = { R1: F, R2: { ...F, att_few: 1 }, R3: { ...F, att: null, att_lo: null, att_hi: null, fuel: null }, B1: F, B2: F, B3: F };
+const figs = { matches: { m1: { bar: [300, 200], dnp: ["B3"] }, m2: { bar: [1, 2] } }, get: (id, s) => slots[s] };
+const index = { matches: [{ id: "m1", event_key: "2026a", tba_match_key: "2026a_qm1", tba_label: "Qual 1", teams: { R1: "610", B1: "1114" } }, { id: "m2", event_key: "2026b", teams: {} }] };
+const events = { "2026a": { matches: [{ key: "2026a_qm1", red: { score: 310 }, blue: { score: 215 } }] } };
+
+test("a row per robot per match: the right alliance's scores, feet, and blanks for what is not counted", () => {
+  const rows = robotRows(index, figs, "2026a", events).map((r) => row(ROBOT_COLUMNS, r));
+  assert.equal(rows.length, 5);                                          // B3 did not play
+  assert.equal(robotRows(index, figs, "", events).length, 11);
+  assert.deepEqual([rows[0].team, rows[0].alliance_fuel, rows[0].alliance_score, rows[0].opponent_score, rows[0].distance_ft], ["610", 300, 310, 215, 328]);
+  assert.deepEqual([rows[3].team, rows[3].alliance, rows[3].alliance_fuel, rows[3].alliance_score, rows[3].opponent_score], ["1114", "blue", 200, 215, 310]);
+  assert.deepEqual([rows[0].attempts, rows[1].attempts, rows[2].attempts, rows[2].fuel], [120, "", "", ""]);   // too few seen; not counted
+});
+test("team averages of an event, in team order", () => {
+  const s = { n: 9, fuel: 50.25, dist_m: 10, spd_p95: 3, z_own: 0.5, z_mid: 0.3, z_bump: 0.06, z_opp: 0.14, det: 0.8 };
+  const rows = teamRows({ teams: { 1114: { season: s, events: {} }, 610: { season: s, events: { "2026a": { ...s, n: 4 } } } } }, "", () => "").map((r) => row(TEAM_COLUMNS, r));
+  assert.deepEqual(rows.map((r) => r.team), ["610", "1114"]);
+  assert.deepEqual([rows[0].middle, rows[0].top_speed_ft_s, rows[0].attempts], [0.36, 9.8, ""]);
+  assert.deepEqual(teamRows({ teams: { 1114: { season: s, events: {} }, 610: { season: s, events: { "2026a": { ...s, n: 4 } } } } }, "2026a", () => "").map((r) => [r.team, r.s.n]), [["610", 4]]);
+});
+test("positions: time from the match start, feet, heading by its step, seen or estimated", () => {
+  const t = { x: [1, 1, null], y: [2, 2, 2], sp: [0, 1, 1], status: "dcd" };
+  const fr = { tracks_f0: 10, tracks_f1: 13, tracks: { R1: t }, overlay: { phase: [[0, null], [11, "auto"]] }, headings: { f0: 10, step: 2, robots: { R1: { deg: [90, null] } } } };
+  const rows = positionRows({ fps: 10, events: { match_start: 10 }, robots: { R1: { team: "610" } } }, fr);
+  assert.equal(rows[0].length, POSITION_COLUMNS.length);
+  assert.deepEqual(rows, [[10, 0, "", "610", "red", "R1", 3.28, 6.56, 0, 90, "yes"], [11, 0.1, "auto", "610", "red", "R1", 3.28, 6.56, 3.3, 90, "no"]]);
+});
+test("a comma, a quote or a line break in a name stays in its cell", () => {
+  assert.equal(toCsv(["a", "b"], [['x, "y"', 1], ["", "p\nq"]]), 'a,b\r\n"x, ""y""",1\r\n,"p\nq"\r\n');
+});
+test("file sizes", () => assert.deepEqual([990685, 1616401, 62891, 200].map(sizeOf), ["1 MB", "1.6 MB", "63 KB", "1 KB"]));
+test("the script is for the event asked for", () => assert.match(script("2026onnob"), /^EVENTS = \["2026onnob"\]$/m));
+test("an event's ZIP: its address with its version, and whether the site has newer matches", () => {
+  const ms = [{ exported_at: "2026-12-23T01:00:00+00:00" }, { exported_at: "2026-12-23T09:00:00+00:00" }], zip = { file: "2026a.zip", version: "abc", bytes: 25.4e6, matches: 2, newest: "2026-12-23T09:00:00+00:00" };
+  assert.deepEqual(zipState(zip, ms), { url: "/data/downloads/2026a.zip?v=abc", mb: 25, matches: 2, old: false });
+  assert.equal(zipState(zip, [...ms, ms[0]]).old, true);
+  assert.equal(zipState(zip, [ms[0], { exported_at: "2026-12-24T00:00:00+00:00" }]).old, true);
+  assert.equal(zipState(undefined, ms), null);
+});
+test("/data is a page; the files under it are not", () => {
+  assert.ok(isAppPath("/data")); for (const p of ["/data/", "/data/index.json", "/data/x/meta.json", "/database"]) assert.ok(!isAppPath(p), p);
+  const server = readFileSync(new URL("../../dashboard/server.py", import.meta.url), "utf8").match(/EXACT_PAGES = \{([^}]*)\}/)[1];
+  assert.deepEqual([...server.matchAll(/"([a-z]+)"/g)].map((m) => m[1]), EXACT_PAGES);
+});

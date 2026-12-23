@@ -1,7 +1,7 @@
 // The comparisons under the Events page (dashboard/js/seasonnumbers.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ballUnit, daysHours, heap, journey } from "../../dashboard/js/seasonnumbers.js";
+import { ballUnit, daysHours, heap, journey, seasonFigures } from "../../dashboard/js/seasonnumbers.js";
 
 test("the distance is set against the next place further away", () => {
   const a = journey(1219);
@@ -18,4 +18,11 @@ test("the pile keeps a drawable number of balls as the season fills", () => {
 
 test("time in days and hours", () => {
   assert.equal(daysHours(2037 * 166), "3 days 22 hours"); assert.equal(daysHours(86400), "1 day"); assert.equal(daysHours(3600), "1 hour");
+});
+
+test("attempts: per robot where they were counted, else those seen, and nothing where there are none", () => {
+  const says = (s) => (/<li>([^<]*scoring attempts[^<]*)<\/li>/.exec(seasonFigures({ matches: 2, ...s })) || [])[1] || null;
+  assert.match(says({ totals: { hub_launches: 900 }, attempts: { robots: 10, n: 900, few: 0 } }), /^About 90 scoring attempts per robot per match/);
+  assert.match(says({ totals: { hub_launches: 900 } }), /^900 scoring attempts were seen/);
+  assert.equal(says({ totals: { hub_launches: 0 } }), null); assert.equal(says({ totals: {} }), null);
 });
