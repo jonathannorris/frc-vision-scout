@@ -1306,7 +1306,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     if TJ.relaxed():   # reads as strong evidence, overlapping pieces, a wider jump limit (track_milp)
         from .track_milp import Relax
 
-        relax = Relax(weight=rw, **{k: float(v) for k, v in (x.split(":") for x in os.environ.get("FRC_X100_RELAX", "").split(",") if x)})
+        relax = Relax(weight=rw)
     paths = solve(tracks_m, tl_m, d_m, f_lo, f_end, commodities, read_team, app_cost, log, extra_pairs=view_pairs,
                   relax=relax, held=joint.held if joint is not None else None,
                   core=tl_core)

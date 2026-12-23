@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 ENV = "FRC_VIEWS_JOINT"
-BIAS_M = float(os.environ.get("FRC_X100_BIAS", "0"))              # the ground point sits this much too near the view camera (detector version 4: 0.0; version 3: 0.27)
+BIAS_M = 0.0              # m the ground point sits too near the view camera: none with detector version 4 (0.17-0.27 with 3)
 ACROSS_SD = 0.13          # m across the view camera's line of sight
 SIDE_CUT_SD = 0.10        # ... more for a box cut by a side of the view
 ALONG_SD0, ALONG_SD_R = 0.22, 0.035   # m along it: ALONG_SD0 + ALONG_SD_R x range
@@ -501,20 +501,16 @@ READ_SPAN = 10            # frames: a view piece's read counts for a field piece
 
 
 def view_reads(match_id: str, joint: Joint, teams: dict, margin: float, log: dict, fmap=None) -> dict:
-    """{view piece: [(frame, team, doubted)]}: the reader's alliance-view crops (end_scored.csv.gz, with end_rest's where
-    the crops tied to no robot were read too) on the view boxes they were cut from. The identify stage ties a crop to a
+    """{view piece: [(frame, team, doubted)]}: the reader's alliance-view crops (end_scored.csv.gz) on the view boxes
+    they were cut from. The identify stage ties a crop to a
     robot by the interim tracks, only where one robot is near and the field camera sees it; the view piece needs
     neither. Crops partly under another robot's box are left out."""
     from .config import work_dir
 
-    sc = None
-    for f in ("end_scored_all.csv.gz", "end_scored.csv.gz"):
-        if (work_dir(match_id, "identity") / f).exists():
-            sc = pd.read_csv(work_dir(match_id, "identity") / f)
-            log["file"] = f
-            break
-    if sc is None or not len(sc):
+    p = work_dir(match_id, "identity") / "end_scored.csv.gz"
+    if not p.exists():
         return {}
+    sc = pd.read_csv(p)
     sc = sc[sc.margin >= margin]
     if fmap is not None and not fmap.empty:
         sc = fmap.to_match_rows(sc)
