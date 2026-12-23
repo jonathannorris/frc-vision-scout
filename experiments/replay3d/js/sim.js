@@ -721,8 +721,12 @@ export const TAKE_R = 5.0;
 export const INTAKE_REACH = 0.35;                 // how far ahead of the bumper the intake grabs (assumed)
 export const HP_BACK_R = 4.0;                     // a ball this close to an empty outpost is taken back in (assumed)
 export const OUTPOST_FEED_RATE = 6;               // balls per second through the chute door (assumed)
+const TURN_S = 0.5;                               // a robot turns to a launch it was not foreseen for this long before and after it (faceFor)
 
-export function simulate(D) {
+// onFrame(f, S, lives), optional: called when frame f has been worked out, with everything so far: S (the same object that
+// is returned at the end; its lives, stats and mem are filled only then) and lives, two lists: the balls on the floor, the
+// balls in the hubs. It must change nothing (simulateInParts below)
+export function simulate(D, onFrame = null) {
   const g = D.geo, fps = D.fps, f0 = D.f0, n = D.n, N = D.N;
   const rng = mulberry32(2026);
   // did not play: no ball source at all (no preload, no pick-ups, no outpost feed, no unseen shot). The older no-track
@@ -886,7 +890,7 @@ export function simulate(D) {
   // a launch that falls to another robot than foreseen (the first had no ball left): a robot with a fixed shooter turns
   // to it in the half second before (from its last launch, if that is nearer) and back to its way after, the short way
   const faceFor = (src, f, p) => {
-    const T = D.tracks[src], S = D.robots[src].shooter, i = f - f0, H = Math.round(fps / 2);
+    const T = D.tracks[src], S = D.robots[src].shooter, i = f - f0, H = Math.round(TURN_S * fps);
     const free = (k) => !T.ns[k] && !(T.hm && T.hm[k]);              // a measured heading is never turned
     if (S.turret || i < 0 || i >= n || !free(i)) return;
     let last = f - 1;
@@ -930,7 +934,24 @@ export function simulate(D) {
   const LOOK = Math.round(LOOKAHEAD_S * fps);
   const demand = (s, f) => needCum[s][Math.min(N, f + LOOK)] - needCum[s][Math.min(N, f)];
 
-  // ---- 3. the floor (ball physics, physics.js) and the frame-by-frame simulation
+  // ---- 3. contacts between robots (from the measured positions only): bumpers touching and closing in
+  const lastContact = new Map();
+  for (let i = 1; i < n; i++) {
+    for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) {
+      const A = D.tracks[SLOTS[a]], B = D.tracks[SLOTS[b]];
+      if (A.ns[i] || A.ns[i - 1] || B.ns[i] || B.ns[i - 1]) continue;   // not seen: no contact with it
+      const d = Math.hypot(A.x[i] - B.x[i], A.y[i] - B.y[i]);
+      const dp = Math.hypot(A.x[i - 1] - B.x[i - 1], A.y[i - 1] - B.y[i - 1]);
+      if (d < 2 * ROBOT_HALF + 0.03 && dp >= 2 * ROBOT_HALF + 0.03 && (dp - d) * fps > 0.3) {
+        const key = a * 6 + b;
+        if (i - (lastContact.get(key) ?? -1e9) < fps) continue;
+        lastContact.set(key, i);
+        S.contacts.push({ f: i + f0, x: (A.x[i] + B.x[i]) / 2, y: (A.y[i] + B.y[i]) / 2, a: SLOTS[a], b: SLOTS[b] });
+      }
+    }
+  }
+
+  // ---- 4. the floor (ball physics, physics.js) and the frame-by-frame simulation
   const floor = createFloor(g, { R: BALL_R, robotHalf: ROBOT_HALF, fps });
   let floorN = 0, airN = 0;
   const hubs = createHubs(g, { R: BALL_R, fps, random: mulberry32(735) });
@@ -993,6 +1014,7 @@ export function simulate(D) {
   const spec = Object.fromEntries(SLOTS.map((s) => [s, D.robots[s].spec]));
   const hop = {}, tokens = {}, hopArr = {}, feedT = {};
   SLOTS.forEach((s) => { hop[s] = dnp[s] ? 0 : PRELOAD; tokens[s] = 0; feedT[s] = 0; hopArr[s] = new Int16Array(n); });
+  S.hop = hopArr;
   const st = { ghost: 0, ghostHP: 0, far: 0, unseenFromRobot: 0, unseenFlashOnly: 0, pickups: 0,
     outpostFeeds: 0, robotToHP: 0, hpFromFloor: 0, corralIn: 0, missOff: 0, converted: launches.filter((F) => F.conv).length,
     convertedFitLand: launches.filter((F) => F.conv && F.L.fitLand).length, misses: launches.filter((F) => F.miss).length,
@@ -1158,8 +1180,8 @@ export function simulate(D) {
     for (const s of SLOTS) hs += hop[s];
     cnt.floor[f] = floorN; cnt.air[f] = airN; cnt.hub[f] = hubN.red + hubN.blue; cnt.robots[f] = hs;
     cnt.outposts[f] = stock.red + stock.blue;
+    if (onFrame) onFrame(f, S, [floor.lives, hubs.lives]);
   }
-  S.hop = hopArr;
   st.corralIn = corralIn;
   // conservation check over the whole match
   let lo = 1e9, hi = -1e9;
@@ -1176,22 +1198,6 @@ export function simulate(D) {
     unseenByAlliance: { red: unseen.filter((u) => u.al === "red").length, blue: unseen.filter((u) => u.al === "blue").length } };
   if (dnpN) S.stats.dnpNeutral = dnpN;           // preload balls of did-not-play robots staged in the neutral zone
 
-  // ---- 4. contacts between robots (from the measured positions): bumpers touching and closing in
-  const lastContact = new Map();
-  for (let i = 1; i < n; i++) {
-    for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) {
-      const A = D.tracks[SLOTS[a]], B = D.tracks[SLOTS[b]];
-      if (A.ns[i] || A.ns[i - 1] || B.ns[i] || B.ns[i - 1]) continue;   // not seen: no contact with it
-      const d = Math.hypot(A.x[i] - B.x[i], A.y[i] - B.y[i]);
-      const dp = Math.hypot(A.x[i - 1] - B.x[i - 1], A.y[i - 1] - B.y[i - 1]);
-      if (d < 2 * ROBOT_HALF + 0.03 && dp >= 2 * ROBOT_HALF + 0.03 && (dp - d) * fps > 0.3) {
-        const key = a * 6 + b;
-        if (i - (lastContact.get(key) ?? -1e9) < fps) continue;
-        lastContact.set(key, i);
-        S.contacts.push({ f: i + f0, x: (A.x[i] + B.x[i]) / 2, y: (A.y[i] + B.y[i]) / 2, a: SLOTS[a], b: SLOTS[b] });
-      }
-    }
-  }
   S.flights.sort((a, b) => a.lf - b.lf);
   S.mem = floor.finish();
   const hubKf = hubs.finish();
@@ -1205,4 +1211,115 @@ export function simulate(D) {
   S.stats.hub = { entered: hubs.stats.entered, medianS: ht.length ? +ht[ht.length >> 1].toFixed(2) : 0, maxS: ht.length ? +ht[ht.length - 1].toFixed(2) : 0,
     guided: hubs.stats.guided, forced: hubs.stats.forced, most: hubs.stats.most };
   return S;
+}
+
+// ---------------------------------------------------------------------------------------------- the simulation in parts
+// The simulation takes a second or more, so the replay runs it in a worker (sim-worker.js) and shows the balls as they
+// come: simulateInParts() runs it and hands over what is new since the last part, joinParts() puts the parts together
+// again. When the last part has come, the result has the same values as simulate()'s in everything the replay reads.
+// The first part comes PART_AHEAD_S of match after the start time, the next ones every PART_EVERY_S of match.
+//
+// One part:
+//   from, to   the video frames worked out since the last part (to is exclusive)
+//   upTo       everything is final up to this frame (Infinity in the last part). A little before `to`, because a robot
+//              can still be turned to a launch that comes up (faceFor)
+//   lives      the balls that are new, moved or have ended: [{ ...LIFE_KEYS, at, n }]; their new keyframes are the n
+//              values from `at` in kf, all balls in one array, so that it can be handed over without copying
+//   flights    the flights that started, without what only the simulation needs (next, L)
+//   chute, count   the values of the frames from .. to - 1 only
+//   hop        per robot, the same frames, from track index hopAt on
+//   head       per robot, its heading from track index headAt on: only as far as it can have changed
+//   first      only in the first part: { tur, hm, contacts, hubFlash }, known for the whole match before the first frame
+//   last       only in the last part: { stats, mem, ms }, ms: how long the simulation took
+export const PART_AHEAD_S = 2, PART_EVERY_S = 20;
+const LIFE_KEYS = ["id", "t0", "t1", "end", "by", "x", "y", "far", "tox", "toy", "ox", "oy"];
+const COUNT_KEYS = ["floor", "air", "hub", "robots", "outposts"];
+
+// start: the video frame the view starts at. send(part) is called while the simulation runs. Returns simulate()'s result
+export function simulateInParts(D, start, send) {
+  const { fps, f0, n, N } = D, turn = Math.max(4, Math.round(TURN_S * fps)), t0 = performance.now();
+  const sent = new Map();                         // ball -> { n: keyframe values handed over, t1: its end then }
+  let from = 0, flights = 0, next = Math.max(f0, start) + PART_AHEAD_S * fps + turn;
+
+  function give(to, S, lives, last = null) {
+    const part = { from, to, upTo: last ? Infinity : to - 1 - turn, lives: [], flights: [], hop: {}, chute: {}, count: {}, head: {} };
+    let size = 0;
+    const changed = [];
+    for (const l of lives) {
+      const had = sent.get(l);
+      if (had && had.n === l.kf.length && had.t1 === l.t1) continue;
+      changed.push([l, had ? had.n : 0]);
+      size += l.kf.length - (had ? had.n : 0);
+      sent.set(l, { n: l.kf.length, t1: l.t1 });
+    }
+    changed.sort(([p], [q]) => p.t0 - q.t0 || p.id - q.id);
+    part.kf = new Float32Array(size);
+    let at = 0;
+    for (const [l, had] of changed) {
+      const o = { at, n: l.kf.length - had };
+      for (const k of LIFE_KEYS) if (l[k] !== undefined) o[k] = l[k];
+      part.kf.set(l.kf.slice(had), at);
+      at += o.n;
+      part.lives.push(o);
+    }
+    part.flights = S.flights.slice(flights).map(({ next, L, ...F }) => F).sort((a, b) => a.lf - b.lf);
+    flights = S.flights.length;
+    for (const al of ["red", "blue"]) part.chute[al] = S.chute[al].slice(from, to);
+    for (const k of COUNT_KEYS) part.count[k] = S.count[k].slice(from, to);
+    // per track index i = frame - f0; the headings also a turn's length to both sides, all of them the first time
+    const idx = (i) => Math.max(0, Math.min(n, i)), i0 = idx(from - f0), i1 = idx(to - f0);
+    part.hopAt = i0; part.headAt = from === 0 ? 0 : idx(i0 - turn);
+    for (const s of SLOTS) {
+      part.hop[s] = S.hop[s].slice(i0, i1);
+      part.head[s] = D.tracks[s].head.slice(part.headAt, from === 0 ? n : i1 + turn);
+    }
+    if (from === 0) {
+      const per = (k) => Object.fromEntries(SLOTS.map((s) => [s, D.tracks[s][k]]));
+      part.first = { tur: per("tur"), hm: per("hm"), contacts: S.contacts, hubFlash: S.hubFlash };
+    }
+    if (last) part.last = last;
+    from = to;
+    send(part);
+  }
+
+  const S = simulate(D, (f, S, [onFloor, inHubs]) => {
+    if (f < next || f >= N - 1) return;
+    next = f + PART_EVERY_S * fps;
+    give(f + 1, S, onFloor.concat(inHubs));
+  });
+  give(N, S, S.lives, { stats: S.stats, mem: S.mem, ms: performance.now() - t0 });
+  return S;
+}
+
+// Puts the parts together again. S has the shape of simulate()'s result and grows with every add(part); it may be read
+// up to frame upTo (-1 before the first part). The headings and turrets the simulation worked out go into D, as
+// simulate(D) itself would leave them
+export function joinParts(D) {
+  const { n, N } = D, frames = () => new Int16Array(N), byId = new Map();
+  const S = { lives: [], flights: [], contacts: [], hop: Object.fromEntries(SLOTS.map((s) => [s, new Int16Array(n)])),
+    chute: { red: frames(), blue: frames() }, hubFlash: { red: [], blue: [] }, stats: null, mem: null,
+    count: Object.fromEntries([...COUNT_KEYS, "total"].map((k) => [k, frames()])) };
+  const J = { S, upTo: -1, add };
+  function add(part) {
+    for (const { at, n: size, ...l } of part.lives) {
+      const kf = part.kf.subarray(at, at + size), had = byId.get(l.id);
+      if (!had) { l.kf = kf; byId.set(l.id, l); S.lives.push(l); continue; }      // (new balls start later than all before)
+      const all = new Float32Array(had.kf.length + size);
+      all.set(had.kf); all.set(kf, had.kf.length);
+      Object.assign(had, l, { kf: all });
+    }
+    S.flights.push(...part.flights);
+    for (const al of ["red", "blue"]) S.chute[al].set(part.chute[al], part.from);
+    for (const k of COUNT_KEYS) S.count[k].set(part.count[k], part.from);
+    for (let f = part.from; f < part.to; f++) S.count.total[f] = COUNT_KEYS.reduce((a, k) => a + S.count[k][f], 0);
+    for (const s of SLOTS) {
+      S.hop[s].set(part.hop[s], part.hopAt);
+      D.tracks[s].head.set(part.head[s], part.headAt);
+      if (part.first) { D.tracks[s].tur = part.first.tur[s]; D.tracks[s].hm = part.first.hm[s]; }
+    }
+    if (part.first) { S.contacts = part.first.contacts; S.hubFlash = part.first.hubFlash; }
+    if (part.last) { S.stats = part.last.stats; S.mem = part.last.mem; }
+    J.upTo = part.upTo;
+  }
+  return J;
 }

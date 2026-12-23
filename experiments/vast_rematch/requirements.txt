@@ -1,0 +1,34 @@
+# The home PC's environment (venv identity + frc-train, 22 Dec 2026), without torch/torchvision (setup.sh picks the CUDA build)
+# and with the headless OpenCV of the same version. Python 3.13, as on the PC.
+contourpy==1.4.0
+cycler==0.12.1
+filelock==4.2.4
+fonttools==4.69.1
+fsspec==2026.9.0
+hf-xet==1.8.0
+huggingface_hub==2.6.0
+Jinja2==3.1.6
+kernels==0.19.1
+kiwisolver==1.5.1
+matplotlib==3.11.2
+networkx==3.7
+numpy==2.5.4
+opencv-python-headless==5.1.0.95
+packaging==26.4
+pandas==3.1.2
+pillow==13.0.0
+polars==2.2.0
+psutil==7.2.2
+pyparsing==3.3.3
+python-dateutil==4.0.0
+PyYAML==6.0.4
+regex==2026.12.2
+requests==2.34.2
+safetensors==0.8.0
+scipy==1.18.1
+sentencepiece==0.2.3
+sympy==1.14.0
+tokenizers==0.23.3
+tqdm==4.70.1
+transformers==5.26.0
+typing_extensions==4.16.0

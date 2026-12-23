@@ -20,7 +20,7 @@ this split layout or a score bar (verdicts `layout_unsupported`, `no_bar`).
 **Composite layouts** (`layout.COMPOSITES`; experiment 48). The 2026 Championship (Houston) broadcasts are one
 composite: the field camera fills rows 0-~702, a stone strip, two side views and a division banner sit below, and
 the score bar is the small bar moved 900 rows up with blue on the left. `precheck` recognises it from the bar alone
-when no split field view is found (layout `cmp2026`, end views off) and every stage reads frames through
+when no split field view is found (layout `cmp2026`; its side views have a [section of their own](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default)) and every stage reads frames through
 `layout.normalise`. Its field camera sits on the scoring-table side (y < 0 in the field frame, the other side from
 every Ontario camera): the automatic fit's line set, camera search grid, detection band, robots check and hub
 constraint follow the camera's side (`field_landmarks.camera_side`). For these matches only, `check_camera` takes a
@@ -233,7 +233,9 @@ after frame), and cuts `[s, e)`: frame `s - 1` and frame `e` show consecutive mo
 still moves a little after the clock has stopped (it stutters before it stands still), the cut starts where the
 replayed clock shows the live clock would have ticked on, not where the picture stood still. When the picture
 goes back less than a second before a tick, the higher clock reading shows for only a few frames; that counts as
-a rewind only after a long hold, with a frozen picture and replayed boxes that clearly match (2026oncmp2_qm46). In every stage
+a rewind only after a long hold, with a frozen picture and replayed boxes that clearly match (2026oncmp2_qm46). When it goes back
+less than a second and stays inside the same clock second, the clock never rises at all: the held clock then counts as a stall when the
+replayed boxes match at the clock's own delay and clearly worse a few frames beside it (2026onwin sf1m1, sf3m1, sf4m1, sf12m1, qm46). The same test finds a replay behind a score bar that stood still (2026onham_qm32, qm33). In every stage
 the cut frames are left out of match time: the tracker links, stitches and smooths on match frames (the frames on
 either side of a cut are consecutive), launches in a cut are dropped, fuel runs on match frames, and robot distance,
 speeds, zone seconds, seen shares, identity seconds, shooting seconds, period lengths and hub-active shares count only
@@ -244,6 +246,18 @@ and field holds the frame before the cut inside it (`tracks.csv` keeps six rows 
 `FRC_STALL_CUT=0` turns the rule off (every stage as before). One known gap, left as is: the batch's per-match
 detection statistics in `status.json` (`detections`, `per_match_frame_conf_ge_0.3`, ...) still count the whole
 match window, cut frames included; its tracking statistics leave the cuts out. These are run diagnostics, not records.
+
+**The end of the match.** The window ends at the first 0:00 of teleop, but never more than a second after the clock's last reading has run out: a
+picture that freezes in the last seconds stands there until the recording jumps to a moment after the match, and 0:00 shows only then (29 matches of
+Windsor ran 3 to 6 s too long). The frozen frames before the buzzer are match time without a picture ("unseen": no detections are used). The same
+clock rule keeps auto from ending after teleop has begun (2026onham_qm37). Score bars stored before 23 Dec 2026 need no new reading: a batch run brings
+`overlay.csv` and `overlay_summary.json` to these rules before it tracks a match (`overlay.recheck_end`); finished matches stay as they are.
+
+**Records that stay short or long, rightly.** Where the recording skips the last seconds (0:13, then the field after the match; 52 matches of Windsor, 8 to
+13 s) they are not on the video and the record is that much shorter. The first 63 or so
+Newton matches of Houston 2026 last up to 174 s instead of 166 s, because the field's own clock ran unevenly there: single seconds of it took up to 1.5 s, others 0.7 s.
+The picture is right (experiment 101, five matches): balls fall as fast per frame in a long clock second as in an ordinary one, no stretch is shown twice, the robots move until
+the clock shows 0:00, and in the two matches where the end buzzer could be told apart in the sound, it comes as late. Never stretch or squeeze frame times to fit the clock: it would make speeds wrong.
 
 ### Stitching solve (`FRC_MILP_FAST`)
 
@@ -328,7 +342,8 @@ is kept when the new one agrees worse by more than 5 cm or 5 points. `end_pose.j
 `method` (`normal`, `tags`, `darkened`, `location`), `tags_normal`, `tags_darkened`, `tags_located`, `agreement` and,
 for what was refused, `tried` or `why`.
 
-Other layouts have no library: there the darkened copy is used only when the old fit fails, with the old solver.
+This section is about the split layout. The Houston and California layout has its own rules, see
+[below](#side-views-of-the-houston-and-california-layout-frc_side_views-on-by-default).
 `FRC_VIEWS_TAGS=normal` gives the old fit everywhere (the same numbers as the stored ones on 16 real views).
 
 Measured on 312 views of 156 real matches: 61 of the 72 views the old rule could not place are placed, all in line
@@ -337,6 +352,65 @@ to 0.02 m (0.4 ft to 0.05 ft) and 38 views more than 0.5 m (1.6 ft) off become 2
 floor error against the true camera is 0.08 m (0.3 ft), worst 0.17 m (0.6 ft). Views aimed away from the hub stay
 without a fit. On eight real matches run both ways, unknown names fall from 2,442 to 2,189 robot-seconds and no confirmed
 name moves to another robot; on ten simulated ones right names rise from 80.5% to 92.2% of shown time.
+
+### Side views of the Houston and California layout (`FRC_SIDE_VIEWS`, on by default)
+
+Layout `cmp2026` shows two side views under the field camera (`side_views.py`, experiment 97,
+`data/work/exp97_side_views_20261222/`). They are the same cameras, with the same lens, as Ontario's alliance cameras, cut
+to 328 of the picture's 540 rows, so a robot close to the camera has its bumper below the edge. The bumper reader and the
+view pass use them with these rules:
+
+1. **Picture.** `layout.normalise(..., side_views=True)` leaves rows 704-1079 as broadcast: the canonical frame pastes
+   score-bar pieces over them. The box with the event's name is measured in each match (`layout.side_views_banner`),
+   because every event draws it in another size.
+2. **Cameras.** The side cameras are moved between matches and often during one. Tags are read every 1.5 s through the
+   match, and every stretch in which they stand still (2.5 px) gets a camera of its own, named `blue`, `blue2`, ... in
+   `end_pose.json` and `view_cameras.json` with its first and last frame. The lens is held near the known one. No match
+   borrows another match's camera.
+3. **Nothing without a camera.** Outside a placed stretch, for example while the camera is being moved, the view gives no
+   reads and no positions.
+4. **No crowd.** The stands are right behind the wall and the detector boxes them. A box counts only when its bumper
+   point is on the field and its width is 0.55 to 1.75 times that of a robot at that distance.
+5. **Check against the field camera** (`view_tags.settle`). A camera from three tags or more is refused only when the
+   robots both cameras see are more than 0.35 m (1.1 ft) apart sideways in the median. Along its line of sight a low
+   camera is a metre off for a few pixels, and robots only this view sees are no argument against it. Cameras from two
+   tags or from the tolerant reading below must pass the stricter check for borrowed cameras.
+6. **Reads that do not count** (`identity_endview.side_checks`, column `left_out` in `end_scored.csv.gz`): `partner`, a
+   quarter or more of the window that read the number lies under another robot of the alliance; `graphic`, 30% or more
+   lies under the sponsor's mark; `lone`, it contradicts the name the field camera gave and no second read of that number
+   follows on the robot within 2 s.
+7. A view that would have no camera at all is read again more tolerantly (blurred tags, `read_tags_tolerant`).
+
+8. **Distance.** A crop ties to a tracked robot only when that robot is 0.75 to 1.3 times as far from the side camera as the
+   crop's bumper point (`identity_endview.assign`). A robot hidden from the field camera beside a hub otherwise gives its
+   number to one on the hub's far side, which lies on almost the same line of sight.
+9. **Every box kept is read**, also the ones that tie to no tracked robot. Only tied ones can become reads; the others tell
+   the tracker's team check whose robot a view shows.
+
+Everything else is as in the split layout, the tracker's strict checks included. The detector is the layout's own
+(`robot_pose_cmp2026.pt`).
+
+Measured on 17 matches not used while building it, the run without the side views against the run with them:
+
+| | Matches | Name confirmed | Name unknown | Not seen |
+|---|---|---|---|---|
+| Half Moon Bay | 4 | 2,832 to 2,934 s | 390 to 327 s | 583 to 519 s |
+| Pinnacles | 4 | 2,539 to 2,640 s | 227 to 212 s | 384 to 374 s |
+| Central Valley | 4 | 2,034 to 2,264 s | 820 to 567 s | 345 to 335 s |
+| Houston (reader alone) | 5 | 2,117 to 2,867 s | 1,723 to 1,040 s | 611 to 506 s |
+| All | 17 | +12.4% | -32.1% | -9.8% |
+
+Bumper reads rise from 4,691 to 7,631; those on a track of another number stay at 10. Every robot whose name changed for more
+than 5 s was looked at by a Claude agent, and the new name was right each time. In one match used while building it, a robot
+the old run showed under a wrong confirmed name for 25 s lost that name. Where the views look at the player stations
+(Central Valley, qualifications 1 to 13; two tested) they changed no name. On the two simulated Houston matches only one of four side views
+passes the camera check, so they say little: right names 94.5 to 94.9%, none wrong in either run.
+
+It costs about 30 s a match in the identify stage (47 to 78 s on one match, same hour): 17 s for the tracker pass that ties
+the crops, 12 s for reading them. Reading only one crop per robot and second loses the whole gain in names.
+
+`FRC_SIDE_VIEWS=off` ignores the views, as before the experiment. `cmp2026_full`, the same broadcast without side views,
+is not touched.
 
 ### Alliance views in the tracker (`FRC_VIEWS_TRACKER`, off by default)
 
@@ -596,8 +670,12 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
   auto), while from 0.5 m out they look like passes from far out in the neutral zone (more than half land in the own
   alliance zone, about a tenth in auto); 0.4-0.5 m is mixed. A fit-based `pass` there becomes `own_hub`; an
   unattributed robot launch changes
-  only when every candidate robot is on its own side; human-player and hub-exit launches and `unknown` launches never
-  change. `launches.csv` keeps the fit's label in `target_fit`, and `target_rule` is `own_zone` on every changed row;
+  only when every candidate robot is on its own side; human-player and hub-exit launches never change.
+  **From outside** (owner's rule of 22 Dec 2026: passes also come from the middle zone, scores only from the alliance
+  zone) a launch is never a shot: `own_hub` becomes a pass, and an `unknown` launch too when it comes down at least
+  10 ft (`shots.PASS_GAIN_M` = 3.048 m) nearer the robot's own wall, the site's line. Those rows say `outside_zone` in
+  `target_rule`. This half acts only for a named launcher that the tracker found in that very frame; where its position
+  is carried on, or several robots could have launched, the label stays as it was. `launches.csv` keeps the fit's label in `target_fit`, and `target_rule` is `own_zone` on every changed row;
   `land_zone` is cleared like any `own_hub` row (`land_x`/`land_y` keep the fitted landing point), `conf` and
   `extrap_s` keep the fit's values. The rule comes from the project owner, watching `2026oncmp2_qm75`: a robot
   launching in its own zone is shooting at its own goal. The shots stage keeps no fits on disk, so already processed
@@ -682,43 +760,51 @@ included. It does not say which balls went in, and nothing reads its files: `lau
 the site stay as they are. A failure is printed and the match goes on.
 
 It needs `tracks.csv`, `launches.csv`, `overlay_summary.json` and a fitted view in `view_cameras.json`, so the view pass
-must have run, and the split layout (Ontario). It decodes the video once more: about 1 minute for the balls and 1.5 to
-2.5 minutes for the flights on one core of the batch PC. **That is over the time target** and has not been tuned.
+must have run, and the split layout (Ontario). It decodes the video once more. In two processes
+(`FRC_VIEW_LAUNCHES_WORKERS`, default 2; 1 = one process, same numbers) it takes about 1 to 1.25 minutes a match on two
+cores of the batch PC.
 
 1. Balls (`view_balls.py`): moving yellow in both views, touching balls split. A pixel that is always yellow is dropped
    unless it differs from its own average colour, because the lit wall at provincials is yellowish.
 2. Arcs, then flights: each arc is fitted as a flight under gravity from one of the six robots, a human player or the
    hub's outflow, with a soft prior toward the own hub. The ball's size through the lens helps to tell near from far.
+   Where the tracker only carried a robot on, its launch point may lie further off, the more so the longer ago the robot
+   was seen (up to 1.5 m, 5 ft). A flight that comes down in this end's hub never goes to the other alliance.
 3. Choice: best flights first, and each must explain yellow that no counted flight explains. Then each robot's own
    flights propose more launches between them, and launches the field camera or the other view saw are tried in the
    shooter's own picture. A field-camera launch counts alone only where that picture could not have shown it.
 4. A launch from the own side is a shot, any other a pass (the own-zone rule). Match time only.
-5. Two balls fired side by side may never separate in the picture. A flight whose yellow area is about two balls', from
-   a robot that does this often, counts as two (`maybe_two`).
+5. Two balls fired side by side may never separate in the picture. A flight's yellow area against one ball's, and how
+   often this robot's flights are that large, give the chance that it stands for one ball more. Per robot as many flights
+   count twice (`maybe_two`) as these chances add up to.
 
 | File | Content |
 |---|---|
 | `view_launches.csv` | one row per flight: launch frame, robot, `target` (`own_hub`, `pass`, `human_player`), evidence, `seen_by`, `maybe_two` |
-| `view_robot_launches.csv` | per robot: `launches` (= `flights` + `maybe_pairs`), `low`, `high`, passes, `view_fitted` |
+| `view_robot_launches.csv` | per robot: `launches` (= `flights` + `maybe_pairs`), `low`, `high`, `passes` (**not a count**, see below), `view_fitted` |
 | `view_launches_report.json` | frames, views used, totals, seconds |
 
-How good it is (experiment 94; five simulated matches held back, 28 robots, 4,146 shots; every method on the same input):
+How good it is (experiment 94, part 3; version 2, frozen before the tests of 22 Dec 2026):
 
-| | Field camera (today) | Experiment 82, combined | This stage |
+| Held-back test | | Version 1 | Version 2 |
 |---|---|---|---|
-| Total against truth | -39% | -0.5% | -8.5% |
-| Found and given to the right robot | 49% | 74% | 81% |
-| Launches counted that were none | 233 | 648 | 213 |
-| Median / mean error per robot | 28 / 62 balls | 21 / 28 | 8.5 / 20 |
-| Robots within 20% (or 5 balls under 25) | 39% | 52% | 86% |
+| Eight real matches, one fast shooter each, 2,725 shots counted by AI models (themselves 2 to 5% low) | total | -10.1% | -3.9% |
+| | robots within 20% / 10% | 4 / 3 of 8 | 8 / 6 of 8 |
+| Four simulated matches in the realistic look, 2,682 shots, exact truth | total | -10.3% | -5.4% |
+| | found and given to the right robot | 83% | 89% |
+| | launches counted that were none | 128 | 121 |
+| | mean / median error per robot | 16.8 / 4.5 balls | 10.8 / 5.5 |
+| | robots within 20% (or 5 balls under 25) | 75% | 96% |
 
-On real provincials video there is only an AI's reading to compare with: 82% of its balls above 5 per second in one set of
-windows and 78% in another, and 18% and 20% short on two whole matches of fast shooters. **So it is not good enough to
-show scouts** (the proposed bar is 90% of robots within 20%, and real fast shooters within 15%). The range held the truth
-for 23 of 28 held-back simulated robots and missed the best reading on both real whole matches. Known limits: two or three
-balls fired at once and seen from behind look like one; partners shooting side by side can swap balls; passes are counted
-only with strong evidence (44% of them on the held-back matches, 94% of those counted being right); human throws are
-unreliable. The constants were chosen on five simulated matches.
+The simulated ones are new pictures of matches whose movement and launches the method was developed on. The older
+field-camera launch finder finds and names 49% of simulated launches.
+
+**Passes are not counted.** The `passes` column only holds flights the alliance views showed clearly. On the real test the
+AI models saw 219 passes of one robot and this stage 32, for the five others 402 and 28. Do not publish it as a count.
+
+Other known limits: balls fired side by side stay one lump, seen from the far corner above all; there, balls that cross a
+bright arena screen wash out; where the tracker has a robot in the wrong place its shots go missing or to a partner; human
+throws are unreliable. The range held the truth for 91% of the simulated development robots.
 
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
@@ -1018,6 +1104,10 @@ were merged and timed on the batch PC in experiment 37 (14 Dec 2026).
 | `FRC_BATCH_PRETRACK_CPU=1` | Identify runs as three tasks: main-view reads in the GPU process, the tracker pre-pass (`FRC_IDENTITY_END_PRETRACK`) on a CPU worker, then the end views in the GPU process. The card reads another match while the tracker runs. | One more CPU task per match (about 23 s). `status.json` records `identify.split` (`main_s`, `pretrack_s`, `end_s`); the stage's `seconds` is the GPU time, main plus end. |
 | `FRC_BATCH_GPU_PROCS=N` | N long-lived GPU processes instead of one (default 1). | Each process loads its own detector and reader: about 3.5 GB more system memory and 2 GB more card memory for the second. |
 | `FRC_SHARE_BLOBS=1` | The score-bar stage hands every frame it decodes to the launch finder's blob step and stores the result in `data/work/<match>/shots/shared_blobs.npz` (about 13 MB, kept); the shots stage then skips its own video pass. The file is used only when the video, the broadcast layout and the blob settings match. | The score-bar stage does both jobs at once: slower, and it holds up to 64 field views in memory per worker (about 200 MB, not measured on its own). |
+
+Two more are for rented machines ([vast-rematch.md](vast-rematch.md)), off by default, results unchanged: `FRC_GPU_SHARED=1` (several batches on one card: every GPU step, the
+alliance-view pass included, gives unused memory back and waits when the card is full) and `FRC_KEEP_SIGHTINGS=1` (the shots stage keeps the field camera's ball sightings in
+`data/work/<match>/shots/ball_sightings.npz`, the shot counter those of the alliance views in `view_ball_sightings.npz`; tracker, shots and fuel can then run again when the video is gone).
 
 The switches only act in the batch runner; `python -m frc_vision_scout.identity`, `run <match>` and direct calls are
 unchanged. The batch log's first line names them. A match stopped between the three identify tasks re-runs identify

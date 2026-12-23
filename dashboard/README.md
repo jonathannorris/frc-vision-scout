@@ -180,7 +180,7 @@ and behave exactly as before). The choice is kept in this browser (`localStorage
 `"2d"`, every access in try/catch; without storage the page starts in 3D each time). `js/field3d.js` holds the glue.
 
 - The replay is the component developed in `experiments/replay3d/` (not part of the dashboard; see its
-  `docs/index.html`). Its twelve modules are copied unchanged into `dashboard/js/replay3d/` by
+  `docs/index.html`). Its thirteen modules are copied unchanged into `dashboard/js/replay3d/` by
   `python3 dashboard/copy_replay3d.py` (below). The page imports `js/replay3d/replay.js` with a dynamic `import()` only
   when the 3D field is shown, so the 2D view never loads it or three.js.
 - Data: the match's `frames.json` and `meta.json` the page has already loaded (passed as objects; the replay copies
@@ -220,7 +220,9 @@ and behave exactly as before). The choice is kept in this browser (`localStorage
   `isolation: isolate` (keeps the replay's About layer under the pinned video and the docked transport while the page
   scrolls), lifted while the replay reports full screen (`.fs`).
 - Size: 4:3, at least 240 px high; one column (<= 1100 px) at most 62% of the screen height. While it loads the box
-  says "Loading the 3D view…" (then the replay's own "Loading match…"; its simulation takes about a second).
+  says "Loading the 3D view…" (then the replay's own "Loading match…"). The field and the robots show first;
+  the balls follow a moment later, simulated in a worker (`js/replay3d/sim-worker.js`, a plain file of this site, so
+  `script-src 'self'` covers it).
 - Falls back to the 2D map with a short note above it when WebGL 2 is not available, when the replay's code or its
   three.js file cannot be loaded (offline, blocked, or not published), when mounting fails, or when the replay reports
   `status.level` `"none"` with its reason (no robot can be shown, or its data or WebGL failed; no match on the site is
@@ -233,7 +235,7 @@ Copy step (re-run after the replay changes; never edit the copies by hand):
 
 ```sh
 python3 dashboard/copy_replay3d.py --dry-run   # what would change
-python3 dashboard/copy_replay3d.py             # copy replay.js, replay-css.js, sitedata.js, sim.js, physics.js,
+python3 dashboard/copy_replay3d.py             # copy replay.js, replay-css.js, sitedata.js, sim.js, sim-worker.js, physics.js,
                                                # field.js, look.js, people.js, robots.js, teamlooks.js, controls.js, three.js -> dashboard/js/replay3d/
 ```
 
@@ -771,7 +773,7 @@ dashboard/js/tba.js                   TBA links, official result / per-period ta
 dashboard/js/training.js              Training data: robot photos (/training), review marks kept in the browser
 dashboard/js/field3d.js               Playback's field switch (3D | 2D) and the 3D replay's mount, clock sync, fall back
 dashboard/js/replay3d/*.js            the 3D replay: copies of experiments/replay3d/js/ (never edit; copy_replay3d.py)
-dashboard/copy_replay3d.py            copies the replay's twelve modules into dashboard/js/replay3d/
+dashboard/copy_replay3d.py            copies the replay's thirteen modules into dashboard/js/replay3d/
 src/frc_vision_scout/dashboard_replay3d.py season robot types -> data/dashboard/replay3d/team_types.json (3D view)
 src/frc_vision_scout/dashboard_library.py  robot photo library -> data/dashboard/library/ (JSON + JPEG)
 src/frc_vision_scout/tba.py                TBA API client (key, cache, refresh), reduction to data/dashboard/tba/<event>.json,

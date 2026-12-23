@@ -1,0 +1,130 @@
+[
+ {
+  "match": "2026arc_qm33",
+  "why": "drawn"
+ },
+ {
+  "match": "2026caclv_qm39",
+  "why": "drawn"
+ },
+ {
+  "match": "2026cahal_qm13",
+  "why": "drawn"
+ },
+ {
+  "match": "2026cahal_qm14",
+  "why": "two robots absent"
+ },
+ {
+  "match": "2026capin_qm37",
+  "why": "camera turned twice"
+ },
+ {
+  "match": "2026capin_sf11m1",
+  "why": "drawn"
+ },
+ {
+  "match": "2026cmptx_sf5m1",
+  "why": "drawn"
+ },
+ {
+  "match": "2026cur_qm83",
+  "why": "drawn"
+ },
+ {
+  "match": "2026gal_qm116",
+  "why": "drawn"
+ },
+ {
+  "match": "2026joh_qm33",
+  "why": "drawn"
+ },
+ {
+  "match": "2026nccab_qm12",
+  "why": "one robot absent, early in the event"
+ },
+ {
+  "match": "2026nccab_qm49",
+  "why": "drawn"
+ },
+ {
+  "match": "2026new_qm2",
+  "why": "drawn"
+ },
+ {
+  "match": "2026onbar_qm35",
+  "why": "drawn"
+ },
+ {
+  "match": "2026oncmp1_qm34",
+  "why": "drawn"
+ },
+ {
+  "match": "2026oncmp1_qm90",
+  "why": "drawn"
+ },
+ {
+  "match": "2026oncmp2_qm88",
+  "why": "broadcast stalls (20 s)"
+ },
+ {
+  "match": "2026oncmp2_sf1m1",
+  "why": "drawn"
+ },
+ {
+  "match": "2026oncmp_f1m1",
+  "why": "provincial final"
+ },
+ {
+  "match": "2026onham_qm41",
+  "why": "drawn"
+ },
+ {
+  "match": "2026onnob_qm11",
+  "why": "drawn"
+ },
+ {
+  "match": "2026onnob_qm37",
+  "why": "drawn"
+ },
+ {
+  "match": "2026onosh_qm16",
+  "why": "drawn"
+ },
+ {
+  "match": "2026onosh_sf5m1",
+  "why": "large bar at the top"
+ },
+ {
+  "match": "2026ontor_qm25",
+  "why": "drawn"
+ },
+ {
+  "match": "2026ontor_qm6",
+  "why": "full-frame picture, no alliance views"
+ },
+ {
+  "match": "2026onwat_sf10m1",
+  "why": "drawn"
+ },
+ {
+  "match": "2026onwat_sf13m1",
+  "why": "two stalls (25 s)"
+ },
+ {
+  "match": "2026onwel_qm29",
+  "why": "drawn"
+ },
+ {
+  "match": "2026onwel_sf8m1",
+  "why": "drawn"
+ },
+ {
+  "match": "2026onwin_qm29",
+  "why": "short record: 153.8 s"
+ },
+ {
+  "match": "2026onwin_qm46",
+  "why": "drawn"
+ }
+]

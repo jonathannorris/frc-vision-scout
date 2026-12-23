@@ -27,6 +27,7 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 | Which version made which events, and every count of the site | `site_versions.json` and the exported data | README and architecture page, by the script |
 | How well each stage measures | table in [architecture.md](architecture.md) | page `MODELS`; README, "Honest limits" |
 | Background queue, new venues | [season-queue.md](season-queue.md) | skills `add-event`, `process-match` |
+| Runs on rented machines, quality check | [vast-rematch.md](vast-rematch.md) | nowhere |
 | The website's pages and data files | [dashboard/README.md](../dashboard/README.md) | skill `dashboard-dev` |
 | Address, deploy, sync, cost | [hosting/README.md](../hosting/README.md) | README; skill `publish-site` |
 

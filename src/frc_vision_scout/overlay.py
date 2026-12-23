@@ -496,6 +496,46 @@ def _clock_only_teleop(t: np.ndarray, fr: np.ndarray, i19: int, i_auto0: int) ->
     return out
 
 
+END_LATE_S = 1.0      # s: 0:00 may show at most this much after the moment the clock's last reading runs out
+END_RUN_F = 9         # frames: a reading held for fewer is a misread (stalls.MIN_RUN_F)
+
+
+def clock_runs_out(t: np.ndarray, fr: np.ndarray, start: int, i_end: int) -> tuple[int, int, int] | None:
+    """The latest moment the match can have ended by its own clock: the last steady reading v before 0:00 came up at frame a, so v s later the
+    clock is at zero, whatever the picture shows. (frame, v, a), or None without a steady reading. Only readings after the last rise of the clock
+    count (a stall that goes back shows a value twice)."""
+    v0 = a = None
+    n, last = 0, None
+    for i in range(start, i_end):
+        v = t[i]
+        if np.isnan(v) or v <= 0:
+            continue
+        if v == last:
+            n += 1
+        else:
+            last, n, first = v, 1, i
+        if n == END_RUN_F and v != v0:
+            v0, a = v, first
+    return None if v0 is None else (int(fr[a] + v0 * cfg.FPS), int(v0), int(fr[a]))
+
+
+def _limit_end(ev: dict, t: np.ndarray, fr: np.ndarray, start: int, i_end: int) -> None:
+    """match_end where the clock ran out, when 0:00 shows more than END_LATE_S later: a picture that froze in the last seconds stands until the
+    recording jumps to a moment after the match (29 matches of 2026onwin: 3 to 6 s too long)."""
+    z = clock_runs_out(t, fr, start, i_end)
+    if z is not None and ev["match_end"] - z[0] > END_LATE_S * cfg.FPS:
+        ev["match_end_note"] = (f"0:00 shows at frame {ev['match_end']}, {(ev['match_end'] - z[0]) / cfg.FPS:.1f} s after the clock's last reading (0:{z[1]:02d} from "
+                                f"frame {z[2]}) ran out; match_end set there")
+        ev["match_end"] = z[0]
+
+
+def _limit_auto(ev: dict, t: np.ndarray, fr: np.ndarray, start: int, i_end: int) -> None:
+    """auto_end where auto's clock ran out, when the bar was unreadable until teleop had begun (2026onham_qm37: 0:04, then 2:19; auto 5 s too long)."""
+    if ev["auto_end"] > ev["teleop_start"]:
+        z = clock_runs_out(t, fr, start, i_end)
+        ev["auto_end"] = min(ev["teleop_start"], z[0] if z is not None else ev["auto_end"])
+
+
 def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     """Timer semantics (observed): it shows 0:20 before the match, counts down 0:20->0:00 in
     auto, then shows 2:20 (static) until teleop counts down 2:20->0:00, then stays at 0:00.
@@ -524,6 +564,8 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     ev["auto_end"] = int(fr[i_auto0]) if i_auto0 is not None else None
     i219 = _first_run(t == 139, start=i_auto0) if i_auto0 is not None else None
     ev["teleop_start"] = int(max(0, fr[i219] - cfg.FPS)) if i219 is not None else None
+    if i219 is not None and i_auto0 is not None:
+        _limit_auto(ev, t, fr, i19, i_auto0)
     if i219 is None and i_auto0 is not None and t[i_auto0] > 20:
         # no transition graphic read: the timer went from the auto countdown straight to the teleop countdown
         ck = _clock_only_teleop(t, fr, i19, i_auto0)
@@ -546,6 +588,8 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
             ev["match_end"] = int(fr[j] + t[j] * cfg.FPS)
             ev["match_end_note"] = (f"score bar leaves the video at timer 0:{int(t[j]):02d}; match_end extrapolated "
                                     f"from the last timer change")
+    elif i_end is not None:
+        _limit_end(ev, t, fr, i219, i_end)
 
     phase = np.array(["pre"] * n, dtype=object)
     f = fr
@@ -632,6 +676,65 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
         print(f"read {len(df)} frames in {elapsed:.1f}s -> {od}")
         print(json.dumps({k: summary[k] for k in ("events", "final")}, indent=2))
     return out
+
+
+def recheck_end(folder) -> dict | None:
+    """The clock's rules for the end of auto and of the match (_limit_auto, _limit_end) on a score bar read before they existed: stored overlay.csv and
+    overlay_summary.json are brought to them, without the video. {"from", "to", "note"} (match_end) or None when nothing changed. Doing it again
+    changes nothing."""
+    from pathlib import Path
+
+    d = Path(folder)
+    ps, pc = d / "overlay_summary.json", d / "overlay.csv"
+    if not ps.exists() or not pc.exists():
+        return None
+    summ = json.loads(ps.read_text())
+    ev, et = summ.get("events") or {}, summ.get("events_t") or {}
+    if any(ev.get(k) is None for k in ("auto_end", "teleop_start", "match_end")) or not et.get("match_end"):
+        return None
+    df = pd.read_csv(pc, usecols=["frame", "timer_s"])
+    fr, t = df["frame"].to_numpy(), df["timer_s"].to_numpy(float)
+    fps, keep = ev["match_end"] / et["match_end"], cfg.FPS
+    usual = min((30.0, 30000 / 1001, 25.0, 24.0), key=lambda x: abs(x - fps))      # events_t has three decimals
+    new = {k: int(ev[k]) for k in ("auto_end", "teleop_start", "match_end")}
+    at = lambda f: int(np.searchsorted(fr, f))      # noqa: E731
+    cfg.FPS = usual if abs(usual - fps) < 0.01 else fps
+    try:
+        _limit_auto(new, t, fr, at(max(0, ev.get("match_start") or 0)), at(ev["auto_end"]))
+        if not summ.get("match_end_note"):      # else it was reckoned from the last tick already
+            _limit_end(new, t, fr, at(ev["teleop_start"]), at(ev["match_end"]))
+        moved = [k for k in ("auto_end", "match_end") if new[k] != ev[k]]
+        sec = {k: round(new[k] / cfg.FPS, 3) for k in moved}
+    finally:
+        cfg.FPS = keep
+    if not moved:
+        return None
+    old = int(ev["match_end"])
+    with open(pc, newline="") as fh:
+        lines = fh.readlines()
+    head = lines[0].rstrip("\r\n").split(",")
+    i_f, i_p = head.index("frame"), head.index("phase")
+    for k in range(1, len(lines)):
+        body = lines[k].rstrip("\r\n")
+        x = body.split(",")
+        f = int(float(x[i_f]))
+        ph = ("post" if f >= new["match_end"] else "teleop" if f >= new["teleop_start"] else "transition" if f >= new["auto_end"] else x[i_p])
+        if ph != x[i_p]:
+            x[i_p] = ph
+            lines[k] = ",".join(x) + lines[k][len(body):]
+    summ["events"].update({k: new[k] for k in moved})
+    summ["events_t"].update(sec)
+    note = new.get("match_end_note") or f"auto_end {ev['auto_end']} -> {new['auto_end']}: where auto's clock ran out"
+    if "match_end" in moved:
+        summ["match_end_note"] = note
+        if isinstance(summ.get("frames_in_match"), int):
+            summ["frames_in_match"] -= old - new["match_end"]
+    for p, text in ((pc, "".join(lines)), (ps, json.dumps(summ, indent=2))):      # the summary last: it marks the pair as done
+        tmp = p.with_name(f".{p.name}.tmp")
+        with open(tmp, "w", newline="") as fh:
+            fh.write(text)
+        tmp.replace(p)
+    return {"from": old, "to": new["match_end"], "note": note}
 
 
 def video_gaps(df: pd.DataFrame, ev: dict) -> list[dict]:
