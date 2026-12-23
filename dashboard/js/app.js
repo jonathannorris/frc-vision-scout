@@ -96,6 +96,7 @@ class App {
       if (turn !== this.turn) return;
       if (page === "events") await this.page("events", "", () => this.showEventsHome());
       else if (page === "event") await this.page("event", arg, () => this.showEvent(arg, tab));
+      else if (page === "teams" && /^\d{1,5}$/.test(arg || "")) { go(`/team/${arg}${tab ? `/${tab}` : ""}`, { replace: true }); return; } // easily typed instead of /team/610
       else if (page === "teams") await this.page("teamlist", "", () => this.showTeamList());
       else if (page === "team") {
         await this.page(`team-${tabOf(tab)}`, arg, () => this.showTeamPage(arg, tabOf(tab)));

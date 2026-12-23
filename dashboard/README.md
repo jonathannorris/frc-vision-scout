@@ -341,9 +341,9 @@ python3 dashboard/server.py                      # then open http://127.0.0.1:87
 events, one district's or Houston's (`places`, `ranking`: teams with fewer than three matches there are left out) drives
 two pictures: the hill, a dot per team stacked over its number (`stack`; tap a dot or search for a team to see it in
 yellow with its place), and the top teams with bars. The wall lists every team by number; the full table is made when its
-fold is opened. Team icons are the teams' own FIRST avatars, as The Blue Alliance shows them: `team_avatars.py` puts the
-newest one of each team since 2018 into one picture (`img/teams/avatars.png`, `avatars.json`), run by hand when teams are
-added. On 22 Dec 2026 446 of 761 teams had one; the others get a square with their number. The team page shows the icon too.
+fold is opened. Team icons (here and on the team page) are the teams' own FIRST avatars, from The Blue Alliance's API:
+`team_avatars.py` puts them into one picture (`img/teams/avatars.png`, `avatars.json`; both or neither), run by hand when
+events are added. On 22 Dec 2026 713 of 761 teams had one; the others get a pixel robot drawn from their number (`robotIcon`).
 
 **Events, event totals and rankings** (`/events`, `/event/<event>/scouting`, `/event/<event>/rankings`, `/teams`;
 `js/home.js`, pages in `js/pages.js`)

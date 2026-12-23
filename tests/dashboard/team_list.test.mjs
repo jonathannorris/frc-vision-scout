@@ -25,8 +25,11 @@ test("the hill: every dot inside the picture, in order of the number, none on to
   assert.ok(rows.every((a) => rows.every((b) => a.v <= b.v || a.x >= b.x)));
   assert.equal(S.lo, 0);
 });
-test("a team without an icon gets a square with its number, also when the icons did not load", () => {
+test("a team without an icon gets a drawn robot, the same every time, also when the icons did not load", () => {
   const I = { cols: 2, at: new Map([["610", 3]]) };
   assert.match(iconHtml(I, 610), /--x:1;--y:1;--n:2/);
-  assert.match(iconHtml(I, 1), /ico none" data-t="1"/); assert.match(iconHtml(null, 610), /ico none/);
+  assert.match(iconHtml(I, 1), /ico gen/); assert.match(iconHtml(null, 610), /ico gen/);
+  assert.equal(iconHtml(I, 1), iconHtml(null, 1));
+  const many = new Set(Array.from({ length: 200 }, (_, i) => iconHtml(null, i + 1)));
+  assert.ok(many.size > 180, `${many.size} different robots of 200`);
 });

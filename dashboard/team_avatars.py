@@ -1,56 +1,27 @@
-"""The team icons of the Teams page: every team's FIRST avatar in one picture, img/teams/avatars.png, and avatars.json
-({"size", "cols", "teams": [numbers in the order of the picture], "light": [those too dark for a dark ground]}).
+"""The team icons of the site: every team's FIRST avatar in one picture, img/teams/avatars.png, and avatars.json ({"size", "cols",
+"teams": [numbers in the order of the picture], "light": [those too dark for a dark ground]}).
 
-Run by hand when teams are added: python3 dashboard/team_avatars.py [--cache DIR]. Needs Pillow. The avatars are the teams' own
-40 x 40 pictures, as The Blue Alliance shows them (www.thebluealliance.com/avatar/<year>/frc<team>.png, no key needed); the page
-itself never asks another site for them. Teams send one in some years only, so the newest since 2018 is taken. Each is asked for
-once and kept in the cache; a team without one is left out."""
-import argparse, concurrent.futures, io, json, math, time, urllib.error, urllib.request  # noqa: E401
+Run by hand when events are added:
+
+    PYTHONPATH=src uv run python dashboard/team_avatars.py [--tba-key PATH]     (needs Pillow)
+
+The avatars are the teams' own 40 x 40 pictures. They come from The Blue Alliance's API with the project's read key, one request
+per event (/event/<event>/team_media), then /team/<team>/media/<last year> for teams that sent none this season, as far as the
+client's own limit of requests goes; answers are cached as all of the project's TBA data. Teams still without one get a drawn robot on the page (js/teamlist.js).
+The pictures under thebluealliance.com/avatar/ are not for scripts: they refuse most requests, which looks like "no avatar"."""
+import argparse, base64, io, json, math  # noqa: E401
 from pathlib import Path
 
 from PIL import Image
 
+from frc_vision_scout import tba
+
 APP = Path(__file__).resolve().parent
-SIZE, YEARS = 40, range(2026, 2017, -1)
-
-
-def get(team: str, year: int) -> bytes | None:
-    for wait in (2, 8, None):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(f"https://www.thebluealliance.com/avatar/{year}/frc{team}.png", headers={"User-Agent": "Mozilla/5.0"}), timeout=20) as r:
-                data, kind = r.read(), r.headers.get("Content-Type", "")
-            return data if kind.startswith("image/") else None
-        except (urllib.error.URLError, TimeoutError) as e:
-            if getattr(e, "code", 0) in (403, 404):  # none that year
-                return None
-            if wait is None:
-                raise
-            time.sleep(wait)
-    return None
-
-
-def fetch(team: str, cache: Path) -> bytes | None:
-    f, none = cache / f"{team}.png", cache / f"{team}.none"
-    if f.exists():
-        return f.read_bytes()
-    if none.exists():
-        return None
-    for year in YEARS:
-        time.sleep(0.05)
-        if data := get(team, year):
-            f.write_bytes(data)
-            return data
-    none.touch()
-    return None
+SIZE = 40
 
 
 def pixels(im: Image.Image) -> list[tuple[int, ...]]:
     return list(zip(*[iter(im.tobytes())] * 4))
-
-
-def blank(d: bytes) -> bool:
-    """One flat colour (a few teams sent that): as good as none."""
-    return len(set(pixels(Image.open(io.BytesIO(d)).convert("RGBA")))) < 3
 
 
 def dark(im: Image.Image) -> bool:
@@ -60,28 +31,52 @@ def dark(im: Image.Image) -> bool:
     return bool(seen) and len(seen) < 0.8 * len(px) and sum(y < 70 for y in seen) > 0.75 * len(seen)
 
 
+def avatars(media: list | None) -> dict[str, Image.Image]:
+    """{team: picture} of the avatars in a list of TBA media; a picture of one flat colour (a few teams sent that) is left out."""
+    out = {}
+    for m in media or []:
+        code = (m.get("details") or {}).get("base64Image")
+        if m.get("type") != "avatar" or not code:
+            continue
+        im = Image.open(io.BytesIO(base64.b64decode(code))).convert("RGBA")
+        if len(set(pixels(im))) >= 3:
+            out.update({k.removeprefix("frc"): im for k in m.get("team_keys") or []})
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cache", type=Path, required=True)
     ap.add_argument("--index", type=Path, default=APP.parent / "data/dashboard/index.json")
+    ap.add_argument("--tba-key", type=Path, default=tba.KEY_FILE)
+    ap.add_argument("--cache", type=Path, default=tba.CACHE_DIR)
     a = ap.parse_args()
-    a.cache.mkdir(parents=True, exist_ok=True)
-    teams = sorted((t for t in json.loads(a.index.read_text())["teams"] if t.isdigit()), key=int)
-    with concurrent.futures.ThreadPoolExecutor(6) as pool:
-        got = [(t, d) for t, d in zip(teams, pool.map(lambda t: fetch(t, a.cache), teams)) if d and not blank(d)]
-    cols = math.ceil(math.sqrt(len(got)))
+    client = tba.Client(key_file=a.tba_key, cache_dir=a.cache)
+    index = json.loads(a.index.read_text())
+    teams, have = sorted((t for t in index["teams"] if t.isdigit()), key=int), {}
+    events = sorted({m["event_key"] for m in index["matches"] if m.get("event_key")})
+    for ek in events:
+        have.update(avatars(client.get(f"/event/{ek}/team_media")))
+    now, last = sum(t in have for t in teams), int(events[0][:4]) - 1
+    for t in [t for t in teams if t not in have]:
+        if client.requests >= tba.MAX_REQUESTS:
+            break
+        have.update(avatars(client.get(f"/team/frc{t}/media/{last}")))
+    failed = [e["path"] for e in client.log if e["error"]]
+    if failed:
+        raise SystemExit(f"nothing written: {len(failed)} requests failed, first {failed[0]}: {client.log[-1]['error']}")
+    got = [t for t in teams if t in have]
+    cols, light = math.ceil(math.sqrt(len(got))), []
     sheet = Image.new("RGBA", (cols * SIZE, math.ceil(len(got) / cols) * SIZE))
-    light = []
-    for i, (t, d) in enumerate(got):
-        im = Image.open(io.BytesIO(d)).convert("RGBA")
+    for i, t in enumerate(got):
+        im = have[t]
         if dark(im):
             light.append(int(t))
         sheet.paste(im if im.size == (SIZE, SIZE) else im.resize((SIZE, SIZE)), (i % cols * SIZE, i // cols * SIZE))
     out = APP / "img/teams"
     out.mkdir(parents=True, exist_ok=True)
     sheet.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).save(out / "avatars.png", optimize=True)
-    (out / "avatars.json").write_text(json.dumps({"size": SIZE, "cols": cols, "teams": [int(t) for t, _ in got], "light": light}, separators=(",", ":")))
-    print(f"{len(got)} of {len(teams)} teams have an avatar; {(out / 'avatars.png').stat().st_size // 1024} kB")
+    (out / "avatars.json").write_text(json.dumps({"size": SIZE, "cols": cols, "teams": [int(t) for t in got], "light": light}, separators=(",", ":")))
+    print(f"{len(got)} of {len(teams)} teams have an avatar ({now} of this season); {(out / 'avatars.png').stat().st_size // 1024} kB; {client.requests} requests")
 
 
 if __name__ == "__main__":
