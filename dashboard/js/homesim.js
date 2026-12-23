@@ -18,11 +18,13 @@ export async function openSim(root, { match, version, teamTypes, first, last, fo
   const v = version ? `?v=${encodeURIComponent(version)}` : "", get = (u) => fetch(u, { credentials: "same-origin" }).then((r) => { if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); });
   const dir = `/data/${encodeURIComponent(match)}`, [frames, meta, field, replay] = await Promise.all([get(`${dir}/frames.json${v}`), get(`${dir}/meta.json${v}`), get("/data/field.json"), import("./replay3d/replay.js")]);
   const start = meta.events.match_start, sec = (f) => (f - start + 1e-3) / meta.fps;
-  const h = await replay.mount(root, { matchId: match, siteData: { frames, meta }, field, teamTypes, time: sec(last), autoplay: false, clock: "host", ui: "none", keyboard: "none", select: follow });
+  const h = await replay.mount(root, { matchId: match, siteData: { frames, meta }, field, teamTypes, time: sec(first), autoplay: false, clock: "host", ui: "none", keyboard: "none", select: follow });
   if (!h.setLook || (h.status && h.status.level === "none")) { h.destroy(); throw new Error("this replay cannot be shown here"); }
-  const wait = h.whenBalls ? h.whenBalls(sec(last)) : null;
+  // the balls of the whole clip, then two pictures drawn: only then may the page fade to it
+  const ready = Promise.resolve(h.whenBalls ? h.whenBalls(sec(last)) : null).then(() => { if (h.status && h.status.balls === "failed") throw new Error("the balls could not be worked out"); })
+    .then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   return {
-    ready: Promise.resolve(wait),
+    ready,
     at(f, win) { h.seek(sec(first + f)); h.setLook(realLook(win), 0); },
     close() { h.destroy(); },
   };
