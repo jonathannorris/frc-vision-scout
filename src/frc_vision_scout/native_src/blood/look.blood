@@ -1,0 +1,265 @@
+namespace kern
+
+// 4. view_launches.Picture: the balls and the yellow along a flight (found_at, places, share, explain).
+// yellow, taken: one bit a mask cell; ys: frames, rows, bytes a row, x0, columns, first frame.
+
+@derive(Copy)
+struct Mask { frames: i64, rows: i64, bytes: i64, x0: i64, cols: i64, first: i64 }
+
+@inline
+fn mask_of(ys: [i64]) -> Mask { Mask { frames: ys[0], rows: ys[1], bytes: ys[2], x0: ys[3], cols: ys[4], first: ys[5] } }
+
+@inline
+fn within(x: i64, hi: i64) -> i64 { if x < 0 { 0 } else if x > hi { hi } else { x } }
+
+/// Share of a ball's disc on yellow (and, with taken, on yellow that no counted launch explains).
+@overflow(wrap)
+fn share1(m: Mask, yellow: [u8], taken: [u8], disc: [f64], t: f64, u: f64, v: f64, q: f64) -> f64 {
+    let n = disc.len() / 2
+    let k = within(t.to_i64() - m.first, m.frames - 1)
+    let on: u64 = 0
+    let uu = if std.f64.is_finite(u) { u } else { -1000.0 }
+    let vv = if std.f64.is_finite(v) { v } else { -1000.0 }
+    for i in 0..n {
+        let x = within(((uu + disc[2 * i] * q) / 2.0).to_i64(), m.cols - 1) + m.x0
+        let y = within(((vv + disc[2 * i + 1] * q) / 2.0).to_i64(), m.rows - 1)
+        let at = ((k * m.rows + y) * m.bytes + x / 8).to_u64()
+        let bit = (128u64 >> (x % 8).to_u64()).to_u8()
+        if yellow[at] & bit != 0 && (taken.len() == 0 || taken[at] & bit == 0) { on += 1 }
+    }
+    on.to_f64() / n.to_f64()
+}
+
+/// Is this one of the places where balls are never found (Picture.blind: depth, row, column)? bk: px a cell, the two limits
+/// between the depths, rows, columns.
+fn is_blind(blind: [u8], bk: [f64], u: f64, v: f64, q: f64) -> bool {
+    let depth: i64 = if q >= bk[2] { 2 } else if q >= bk[1] { 1 } else { 0 }
+    let rows = bk[3].to_i64()
+    let cols = bk[4].to_i64()
+    let r = within(std.f64.floor(v / bk[0]).to_i64(), rows - 1)
+    let c = within(std.f64.floor(u / bk[0]).to_i64(), cols - 1)
+    blind[((depth * rows + r) * cols + c).to_u64()] != 0
+}
+
+/// Frames t at which the flight av is in the picture (t_o) and the ball found there (j_o; -1 none, -2 none at a place where
+/// balls are never found, with blind); returns how many.
+/// g: GATE, GATE_NEAR, GATE_PX, SIZE_LO, SIZE_HI. pane: left, right, top, bottom, then boxes of graphics. start: the first
+/// ball of every frame from `first` on, and one more.
+@export("found_at") @overflow(wrap)
+pub fn found_at(t: [f64], av: [f64], c: [f64], cam: [f64], pane: [f64], g: [f64], start: [i64], first: i64, d: [f64], blind: [u8], bk: [f64],
+                mut t_o: [f64], mut j_o: [i64]) -> i64 {
+    let n: u64 = 0
+    let last = start.len().to_i64() - 1
+    for i in 0..t.len() {
+        let s = see(c, cam, along(c, av, t[i]))
+        let u = s[0]
+        let v = s[1]
+        let q = if std.f64.is_finite(s[2]) { s[2] } else { 1.0 }
+        if !(std.f64.is_finite(u) && u > pane[0] && u < pane[1] && v > pane[2] && v <= pane[3] - q) { continue }
+        let hidden = false
+        let b: u64 = 4
+        while b + 3 < pane.len() {
+            if u > pane[b] - q && u < pane[b + 2] + q && v > pane[b + 1] - q && v < pane[b + 3] + q { hidden = true }
+            b += 4
+        }
+        if hidden { continue }
+        let pick: i64 = -1
+        let best = 40000.0
+        let k = t[i].to_i64() - first
+        if k >= 0 && k < last {
+            for j in start[k.to_u64()]..start[k.to_u64() + 1] {
+                let x = d[4 * j.to_u64() + 1] - u
+                let y = d[4 * j.to_u64() + 2] - v
+                let e = x * x + y * y
+                if e < best {
+                    best = e
+                    pick = j
+                }
+            }
+        }
+        if pick >= 0 {
+            let size = d[4 * pick.to_u64() + 3] / (q * found_size(q))
+            let near = best.sqrt() < g[0] * (1.0 + g[1] * clip((q - 14.0) / 12.0, 0.0, 1.0)) * q + g[2]
+            if !(near && size > g[3] && size < g[4]) { pick = -1 }
+        }
+        if pick < 0 && blind.len() > 0 && is_blind(blind, bk, u, v, q) { pick = -2 }
+        t_o[n] = t[i]
+        j_o[n] = pick
+        n += 1
+    }
+    n.to_i64()
+}
+
+/// Per frame of a flight: pixel, radius, hidden in a lump of yellow, and (when there is room) the motion.
+@export("places") @overflow(wrap)
+pub fn places(t: [f64], j: [i64], av: [f64], c: [f64], cam: [f64], disc: [f64], yellow: [u8], ys: [i64],
+              mut uv: [f64], mut q_o: [f64], mut lump: [u8], mut move_o: [f64]) -> i32 {
+    let m = mask_of(ys)
+    let none: [u8; 0] = []
+    for i in 0..t.len() {
+        let s = see(c, cam, along(c, av, t[i]))
+        let q = if std.f64.is_finite(s[2]) { s[2] } else { 1.0 }
+        uv[2 * i] = s[0]
+        uv[2 * i + 1] = s[1]
+        q_o[i] = q
+        lump[i] = 0
+        if j[i] < 0 && q >= 5.0 && share1(m, yellow, none, disc, t[i], s[0], s[1], q) >= 0.8 { lump[i] = 1 }
+        if move_o.len() > 0 {
+            let a = see(c, cam, along(c, av, t[i] + 0.5))
+            let b = see(c, cam, along(c, av, t[i] - 0.5))
+            move_o[2 * i] = a[0] - b[0]
+            move_o[2 * i + 1] = a[1] - b[1]
+        }
+    }
+    0
+}
+
+/// share1 for many balls; taken empty: any yellow.
+@export("share") @overflow(wrap)
+pub fn share(t: [f64], uv: [f64], q: [f64], disc: [f64], yellow: [u8], taken: [u8], ys: [i64], mut out: [f64]) -> i32 {
+    let m = mask_of(ys)
+    for i in 0..t.len() { out[i] = share1(m, yellow, taken, disc, t[i], uv[2 * i], uv[2 * i + 1], q[i]) }
+    0
+}
+
+/// Mark the cells a counted flight explains: at every frame its ball, stretched along its motion.
+@export("explain") @overflow(wrap)
+pub fn explain(t: [f64], uv: [f64], move_i: [f64], q_i: [f64], ys: [i64], mut taken: [u8]) -> i32 {
+    let m = mask_of(ys)
+    for i in 0..t.len() {
+        let k = t[i].to_i64() - m.first
+        let u = uv[2 * i]
+        let v = uv[2 * i + 1]
+        if k < 0 || k >= m.frames || !std.f64.is_finite(u + v + q_i[i]) { continue }
+        let a = move_i[2 * i]
+        let b = move_i[2 * i + 1]
+        if !std.f64.is_finite(a + b) {
+            a = 0.0
+            b = 0.0
+        }
+        let r = 1.12 * q_i[i]
+        let x0 = u - 0.42 * a
+        let x1 = u + 0.42 * a
+        let y0 = v - 0.42 * b
+        let y1 = v + 0.42 * b
+        let c0 = (std.f64.max(std.f64.min(x0, x1) - r, 0.0) / 2.0).to_i64()
+        let r0 = (std.f64.max(std.f64.min(y0, y1) - r, 0.0) / 2.0).to_i64()
+        let c1 = ((std.f64.max(x0, x1) + r) / 2.0).to_i64() + 2
+        let r1 = ((std.f64.max(y0, y1) + r) / 2.0).to_i64() + 2
+        if c1 > m.cols { c1 = m.cols }
+        if r1 > m.rows { r1 = m.rows }
+        let dx = x1 - x0
+        let dy = y1 - y0
+        let l2 = dx * dx + dy * dy + 1e-9
+        for y in r0..r1 {
+            let py = y.to_f64() * 2.0 + 1.0 - y0
+            for x in c0..c1 {
+                let px = x.to_f64() * 2.0 + 1.0 - x0
+                let s = clip((px * dx + py * dy) / l2, 0.0, 1.0)
+                let ex = px - s * dx
+                let ey = py - s * dy
+                if ex * ex + ey * ey < r * r {
+                    let xx = x + m.x0
+                    let at = ((k * m.rows + y) * m.bytes + xx / 8).to_u64()
+                    taken[at] = taken[at] | (128u64 >> (xx % 8).to_u64()).to_u8()
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Pixel (uv) and radius (q) of balls at x.
+@export("look") @overflow(wrap)
+pub fn look(x: [f64], c: [f64], cam: [f64], mut uv: [f64], mut q: [f64]) -> i32 {
+    for i in 0..q.len() {
+        let s = see(c, cam, [x[3 * i], x[3 * i + 1], x[3 * i + 2]])
+        uv[2 * i] = s[0]
+        uv[2 * i + 1] = s[1]
+        q[i] = s[2]
+    }
+    0
+}
+
+/// Yellow along each flight over one ball's area, where no other flight's ball is near: the median over its frames, or NaN
+/// with fewer than four. at: first frame of each flight, and one more. A frame: t, pixel uv, motion, radius q, seen, and
+/// the middle mid of the ball found there.
+@export("areas") @overflow(wrap)
+pub fn areas(at: [i64], t: [f64], uv: [f64], motion: [f64], q: [f64], seen: [u8], mid: [f64], yellow: [u8], ys: [i64], mut out: [f64]) -> i32 {
+    let m = mask_of(ys)
+    let n = t.len()
+    // the entries of every frame, one after another: head, then next
+    let head: Vec<u64> = Vec.new()
+    let next: Vec<u64> = Vec.with_capacity<u64>(n)
+    let whose: Vec<u64> = Vec.with_capacity<u64>(n)
+    for k in 0..m.frames { head.push(NO) }
+    for h in 0..at.len() - 1 {
+        for i in at[h]..at[h + 1] {
+            let k = t[i.to_u64()].to_i64() - m.first
+            whose.push(h)
+            if k >= 0 && k < m.frames {
+                next.push(head[k.to_u64()])
+                head[k.to_u64()] = i.to_u64()
+            } else {
+                next.push(NO)
+            }
+        }
+    }
+    let z: Vec<f64> = Vec.new()
+    for h in 0..at.len() - 1 {
+        z.clear()
+        for ii in at[h]..at[h + 1] {
+            let i = ii.to_u64()
+            let k = t[i].to_i64() - m.first
+            let u = uv[2 * i]
+            let v = uv[2 * i + 1]
+            let qi = q[i]
+            if seen[i] == 0 || qi < 4.0 || !std.f64.is_finite(u + v) || k < 0 || k >= m.frames { continue }
+            let wx = if std.f64.is_finite(motion[2 * i]) { motion[2 * i] } else { 0.0 }
+            let wy = if std.f64.is_finite(motion[2 * i + 1]) { motion[2 * i + 1] } else { 0.0 }
+            let len = std.f64.hypot(wx, wy)
+            let half = 0.45 * len
+            let r = 2.3 * qi
+            let near = false
+            let o = head[k.to_u64()]
+            while o != NO {
+                if whose[o] != h && std.f64.hypot(uv[2 * o] - u, uv[2 * o + 1] - v) < r + half + 1.3 * q[o] { near = true }
+                o = next[o]
+            }
+            if near { continue }
+            let cx = mid[2 * i]
+            let cy = mid[2 * i + 1]
+            let x0 = ((cx - r - half) / 2.0).to_i64()
+            let x1 = ((cx + r + half) / 2.0 + 1.0).to_i64()
+            let y0 = ((cy - r - half) / 2.0).to_i64()
+            let y1 = ((cy + r + half) / 2.0 + 1.0).to_i64()
+            if x0 < 1 || y0 < 1 || x1 > m.cols - 2 || y1 > m.rows - 1 { continue }
+            let ex = wx / std.f64.max(len, 1e-6) * half
+            let ey = wy / std.f64.max(len, 1e-6) * half
+            let px = cx - ex
+            let py = cy - ey
+            let dx = 2.0 * ex
+            let dy = 2.0 * ey
+            let l2 = dx * dx + dy * dy + 1e-9
+            let on: u64 = 0
+            for y in y0..y1 {
+                let b = y.to_f64() * 2.0 + 1.0 - py
+                for x in x0..x1 {
+                    let xx = x + m.x0
+                    let cell = yellow[((k * m.rows + y) * m.bytes + xx / 8).to_u64()]
+                    if cell & (128u64 >> (xx % 8).to_u64()).to_u8() == 0 { continue }
+                    let a = x.to_f64() * 2.0 + 1.0 - px
+                    let s = clip((a * dx + b * dy) / l2, 0.0, 1.0)
+                    let fx = a - s * dx
+                    let fy = b - s * dy
+                    if fx * fx + fy * fy < r * r { on += 1 }
+                }
+            }
+            let s = qi * found_size(qi)
+            z.push(4.0 * on.to_f64() / (3.141592653589793 * s * s + 3.2 * s * half))
+        }
+        let cnt = z.len()
+        out[h] = if cnt >= 4 { median(mut z.view_of_mut(), cnt) } else { std.f64.NAN }
+    }
+    0
+}

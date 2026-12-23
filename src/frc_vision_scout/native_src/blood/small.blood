@@ -1,0 +1,259 @@
+namespace kern
+
+// 6. shots_fit.fit_free and fit_floor: a flight without a robot, and a ball rolling on the floor, through one chain's rays.
+// 7. track.smooth_slot: a robot's path (Kalman filter and smoother).
+
+/// Least squares of m rows by orthogonal columns; a: n columns and the right side, column after column. Returns the solution.
+@overflow(wrap)
+fn least(mut a: Vec<f64>, m: u64, n: u64) -> [f64; 6] {
+    let r: [[f64; 7]; 6] = [[0.0; 7]; 6]
+    for j in 0..n {
+        let s = 0.0
+        for i in 0..m { s += a[j * m + i] * a[j * m + i] }
+        let len = s.sqrt()
+        r[j][j] = len
+        let inv = if len > 0.0 { 1.0 / len } else { 0.0 }
+        for i in 0..m { a[j * m + i] *= inv }
+        for k in j + 1..n + 1 {
+            let d = 0.0
+            for i in 0..m { d += a[j * m + i] * a[k * m + i] }
+            r[j][k] = d
+            for i in 0..m { a[k * m + i] -= d * a[j * m + i] }
+        }
+    }
+    let x: [f64; 6] = [0.0; 6]
+    for q in 0..n {
+        let j = n - 1 - q
+        let s = r[j][n]
+        for k in j + 1..n { s -= r[j][k] * x[k] }
+        x[j] = if r[j][j] > 0.0 { s / r[j][j] } else { 0.0 }
+    }
+    x
+}
+
+/// Two directions square to a unit ray: |e1.x|^2 + |e2.x|^2 is x's squared distance from the ray.
+fn square_to(d: [f64; 3]) -> [[f64; 3]; 2] {
+    let k: u64 = 0
+    for a in 1..3u64 { if std.f64.abs(d[a]) < std.f64.abs(d[k]) { k = a } }
+    let e: [f64; 3] = [0.0; 3]
+    e[k] = 1.0
+    for a in 0..3u64 { e[a] -= d[k] * d[a] }
+    let s = 1.0 / (e[0] * e[0] + e[1] * e[1] + e[2] * e[2]).sqrt()
+    for a in 0..3u64 { e[a] *= s }
+    [e, [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]]]
+}
+
+/// ray: x, y, z a point; c: camera centre; k: gravity, ball radius. Fills out: rms of the free flight, rms of the rolling
+/// ball (px), and the rolling ball's place a point (x, y).
+@export("free_fits") @overflow(wrap)
+pub fn free_fits(ray: [f64], tau: [f64], c: [f64], f: f64, k: [f64], mut out: [f64], mut floor_o: [f64]) -> i32 {
+    let n = tau.len()
+    let m = 2 * n
+    let es: Vec<[[f64; 3]; 2]> = Vec.with_capacity<[[f64; 3]; 2]>(n)
+    let w: Vec<f64> = Vec.with_capacity<f64>(n)
+    let a: Vec<f64> = Vec.with_capacity<f64>(7 * m)
+    for i in 0..n {
+        es.push(square_to([ray[3 * i], ray[3 * i + 1], ray[3 * i + 2]]))
+        w.push(1.0)
+    }
+    for i in 0..7 * m { a.push(0.0) }
+    let th: [f64; 6] = [0.0; 6]
+    for round in 0..2u64 {
+        for i in 0..n {
+            for p in 0..2u64 {
+                let e = es[i][p]
+                let o = 2 * i + p
+                let b = 0.0
+                for q in 0..3u64 {
+                    a[q * m + o] = w[i] * e[q]
+                    a[(3 + q) * m + o] = w[i] * e[q] * tau[i]
+                    b += e[q] * (if q == 2 { c[2] - 0.5 * k[0] * tau[i] * tau[i] } else { c[q] })
+                }
+                a[6 * m + o] = w[i] * b
+            }
+        }
+        th = least(mut a, m, 6)
+        for i in 0..n {
+            let s = 0.0
+            for q in 0..3u64 {
+                let x = th[q] + tau[i] * th[3 + q] - c[q]
+                if q == 2 { x += 0.5 * k[0] * tau[i] * tau[i] }
+                s += x * x
+            }
+            w[i] = f / std.f64.max(s.sqrt(), 1.0)
+        }
+    }
+    let sum = 0.0
+    for i in 0..n {
+        for p in 0..2u64 {
+            let r = 0.0
+            for q in 0..3u64 {
+                let x = th[q] + tau[i] * th[3 + q] - c[q]
+                if q == 2 { x += 0.5 * k[0] * tau[i] * tau[i] }
+                r += es[i][p][q] * x
+            }
+            sum += r * r * w[i] * w[i]
+        }
+    }
+    out[0] = (sum / n.to_f64()).sqrt()
+    for i in 0..n {
+        let dz = ray[3 * i + 2]
+        let t = (k[1] - c[2]) / (if std.f64.abs(dz) > 1e-6 { dz } else { -1e-6 })
+        w[i] = f / (if t > 0.0 { clip(t, 1.0, 60.0) } else { 60.0 })
+        for p in 0..2u64 {
+            let e = es[i][p]
+            let o = 2 * i + p
+            a[o] = w[i] * e[0]
+            a[m + o] = w[i] * e[1]
+            a[2 * m + o] = w[i] * e[0] * tau[i]
+            a[3 * m + o] = w[i] * e[1] * tau[i]
+            a[4 * m + o] = w[i] * (e[0] * c[0] + e[1] * c[1] + e[2] * (c[2] - k[1]))
+        }
+    }
+    let g = least(mut a, m, 4)
+    sum = 0.0
+    for i in 0..n {
+        let x = g[0] + g[2] * tau[i]
+        let y = g[1] + g[3] * tau[i]
+        floor_o[2 * i] = x
+        floor_o[2 * i + 1] = y
+        for p in 0..2u64 {
+            let e = es[i][p]
+            let r = (e[0] * (x - c[0]) + e[1] * (y - c[1]) + e[2] * (k[1] - c[2])) * w[i]
+            sum += r * r
+        }
+    }
+    out[1] = (sum / n.to_f64()).sqrt()
+    0
+}
+
+fn mul(a: [[f64; 4]; 4], b: [[f64; 4]; 4]) -> [[f64; 4]; 4] {
+    let o: [[f64; 4]; 4] = [[0.0; 4]; 4]
+    for i in 0..4u64 { for j in 0..4u64 { for k in 0..4u64 { o[i][j] += a[i][k] * b[k][j] } } }
+    o
+}
+
+fn turned(a: [[f64; 4]; 4]) -> [[f64; 4]; 4] {
+    let o: [[f64; 4]; 4] = [[0.0; 4]; 4]
+    for i in 0..4u64 { for j in 0..4u64 { o[i][j] = a[j][i] } }
+    o
+}
+
+/// One measurement (z, R) taken in, without a gate.
+fn take_in(mut x: [f64; 4], mut p: [[f64; 4]; 4], y0: f64, y1: f64, si: [f64; 4]) {
+    let was = p
+    for i in 0..4u64 {
+        let g0 = was[i][0] * si[0] + was[i][1] * si[2]
+        let g1 = was[i][0] * si[1] + was[i][1] * si[3]
+        x[i] = x[i] + g0 * y0 + g1 * y1
+        for j in 0..4u64 { p[i][j] -= g0 * was[0][j] + g1 * was[1][j] }
+    }
+}
+
+/// Inverse of P[:2, :2] + R.
+fn inverse(p: [[f64; 4]; 4], m: [f64], o: u64) -> [f64; 4] {
+    let s00 = p[0][0] + m[o + 2]
+    let s01 = p[0][1] + m[o + 3]
+    let s10 = p[1][0] + m[o + 4]
+    let s11 = p[1][1] + m[o + 5]
+    let inv = 1.0 / (s00 * s11 - s01 * s10)
+    [s11 * inv, -s01 * inv, -s10 * inv, s00 * inv]
+}
+
+/// Solve a x = b (4x4, partial pivoting).
+fn solve4(mut a: [[f64; 4]; 4], mut b: [f64; 4]) {
+    for j in 0..4u64 {
+        let k = j
+        for i in j + 1..4u64 { if std.f64.abs(a[i][j]) > std.f64.abs(a[k][j]) { k = i } }
+        if k != j {
+            let r = a[j]
+            a[j] = a[k]
+            a[k] = r
+            let s = b[j]
+            b[j] = b[k]
+            b[k] = s
+        }
+        for i in j + 1..4u64 {
+            let l = a[i][j] / a[j][j]
+            for q in j + 1..4u64 { a[i][q] -= l * a[j][q] }
+            b[i] -= l * b[j]
+        }
+    }
+    for q in 0..4u64 {
+        let i = 3 - q
+        for k in i + 1..4u64 { b[i] -= a[i][k] * b[k] }
+        b[i] /= a[i][i]
+    }
+}
+
+/// seen, forced: 1 where the frame has a detection / a constraint; z, zf: x, y, R (4) a frame. step: F while the robots run
+/// and after the buzzer (stop on), q: process noise in the match, while coasting, stopped. x_o: x, y, vx, vy a frame.
+@export("smooth_slot") @overflow(wrap)
+pub fn smooth_slot(seen: [u8], z: [f64], forced: [u8], zf: [f64], step: [f64], q: [f64], stop: i64, first: i64, mut x_o: [f64], mut used: [u8]) -> i32 {
+    let n = seen.len()
+    let fs: [[[f64; 4]; 4]; 2] = [[[0.0; 4]; 4]; 2]
+    let ft = fs
+    let qs: [[[f64; 4]; 4]; 3] = [[[0.0; 4]; 4]; 3]
+    for i in 0..4u64 {
+        for j in 0..4u64 {
+            for k in 0..2u64 {
+                fs[k][i][j] = step[16 * k + 4 * i + j]
+                ft[k][j][i] = step[16 * k + 4 * i + j]
+            }
+            for k in 0..3u64 { qs[k][i][j] = q[16 * k + 4 * i + j] }
+        }
+    }
+    let o = 6 * first.to_u64()
+    let x: [f64; 4] = [z[o], z[o + 1], 0.0, 0.0]
+    let p: [[f64; 4]; 4] = [[0.0; 4]; 4]
+    for i in 0..4u64 { p[i][i] = 1.0 }
+    let xp: Vec<[f64; 4]> = Vec.with_capacity<[f64; 4]>(n)
+    let pp: Vec<[[f64; 4]; 4]> = Vec.with_capacity<[[f64; 4]; 4]>(n)
+    let xf: Vec<[f64; 4]> = Vec.with_capacity<[f64; 4]>(n)
+    let pf: Vec<[[f64; 4]; 4]> = Vec.with_capacity<[[f64; 4]; 4]>(n)
+    for k in 0..n {
+        let late: u64 = if k.to_i64() < stop { 0 } else { 1 }
+        if k > 0 {
+            let y: [f64; 4] = [0.0; 4]
+            for i in 0..4u64 { for j in 0..4u64 { y[i] += fs[late][i][j] * x[j] } }
+            x = y
+            p = mul(mul(fs[late], p), ft[late])
+            let noise: u64 = if late == 1 { 2 } else if used[k - 1] != 0 { 0 } else { 1 }
+            for i in 0..4u64 { for j in 0..4u64 { p[i][j] += qs[noise][i][j] } }
+        }
+        xp.push(x)
+        pp.push(p)
+        used[k] = 0
+        if seen[k] != 0 {
+            let y0 = z[6 * k] - x[0]
+            let y1 = z[6 * k + 1] - x[1]
+            let si = inverse(p, z, 6 * k)
+            let m2 = y0 * (si[0] * y0 + si[1] * y1) + y1 * (si[2] * y0 + si[3] * y1)
+            if m2 < 16.0 || k == 0 || p[0][0] > 4.0 {
+                take_in(mut x, mut p, y0, y1, si)
+                used[k] = 1
+            }
+        }
+        if used[k] == 0 && forced.len() > 0 {
+            if forced[k] != 0 { take_in(mut x, mut p, zf[6 * k] - x[0], zf[6 * k + 1] - x[1], inverse(p, zf, 6 * k)) }
+        }
+        xf.push(x)
+        pf.push(p)
+    }
+    for i in 0..4u64 { x_o[4 * (n - 1) + i] = xf[n - 1][i] }
+    // smoother: gain G = Pf F' inv(Pp), so G y = Pf F' (inv(Pp) y)
+    for b in 1..n {
+        let k = n - 1 - b
+        let y: [f64; 4] = [0.0; 4]
+        for i in 0..4u64 { y[i] = x_o[4 * (k + 1) + i] - xp[k + 1][i] }
+        let a = pp[k + 1]
+        solve4(mut a, mut y)
+        let g = mul(pf[k], ft[if (k + 1).to_i64() < stop { 0u64 } else { 1u64 }])
+        for i in 0..4u64 {
+            let s = xf[k][i]
+            for j in 0..4u64 { s += g[i][j] * y[j] }
+            x_o[4 * k + i] = s
+        }
+    }
+    0
+}

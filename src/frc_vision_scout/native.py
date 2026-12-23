@@ -1,0 +1,386 @@
+"""Hot spots of the shots, fuel and tracker stages written in Blood (experiment 106), used by default.
+
+    FRC_NATIVE unset / blood    the kernels, from the libraries in native_src/lib (after a change of the sources: native_src/build.sh)
+    FRC_NATIVE=off              the Python code
+
+    solve_batch   shots_fastfit._solve_batch, the stacked robot-anchored flight fits
+    free_fits     shots_fit.fit_free and fit_floor, a chain without a robot
+    link_blobs    shots_detect.Linker over a whole range of frames
+    fit_arc       view_launches.fit, the best flight per source through one arc
+    follow_arcs   view_launches._follow_arcs, the chains of balls that move smoothly
+    look          the project and radius of view_launches' cameras
+    found_at, places, share, explain    view_launches.Picture: balls and yellow along a flight
+    areas         view_launches.Counter._areas, the yellow around each counted flight
+    smooth_slot   track.smooth_slot, a robot's path
+    piece_links, piece_pairs    track_milp.candidate_links and coincident_pairs, pieces of track two by two
+
+The Python code stays the reference and the fall back: same model and same choices; the numbers differ in the last digits,
+because sums run in another order. Each spot asks use(kernel, ...) first and goes on in Python when that gives None: switched
+off, no library (or one built from other sources), or an error inside the kernel. The last two are said once on stderr.
+ctypes lets go of Python's lock during a call, so "fitpool" threads still help.
+"""
+from __future__ import annotations
+
+import ctypes as ct
+import functools
+import hashlib
+import os
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ENV, SRC = "FRC_NATIVE", Path(__file__).parent / "native_src"
+LIB = SRC / "lib" / f"libkern_blood.{'dylib' if sys.platform == 'darwin' else 'so'}"
+_LINK = ("big", "sbig", "seed_big", "vmin", "vmax", "seed_a", "seed_av", "gravity", "s0", "sr", "sv", "drift", "gate", "miss", "rlo", "rhi", "nmin")
+# a: array (address, length), l / i: 64 / 32 bit integer, d: number; then what it returns
+_TYPES = {"a": (ct.c_void_p, ct.c_size_t), "l": (ct.c_int64,), "i": (ct.c_int32,), "d": (ct.c_double,)}
+_KERNELS = {"solve_batch": ("lllaaadddddaaaaaaaa", None), "fit_arc": ("laaaaialdaaaiaalaliaaaaa", "i"), "follow_arcs": ("aaaaaaa", "l"),
+            "found_at": ("aaaaaaalaaaaa", "l"), "places": ("aaaaaaaaaaaa", "i"), "share": ("aaaaaaaa", "i"), "explain": ("aaaaaa", "i"),
+            "look": ("aaaaa", "i"), "areas": ("aaaaaaaaaa", "i"),
+            "link_blobs": ("aaaaaaa", "l"), "free_fits": ("aaadaaa", "i"),
+            "piece_links": ("aaaaaaaaaa", "l"), "piece_pairs": ("aaaaaaaaaddaa", "l"), "smooth_slot": ("aaaaaallaa", "i")}
+
+
+@functools.lru_cache(None)
+def _language(v: str) -> str | None:
+    v = v.strip().lower()
+    if v in ("0", "off", "no", "false"):
+        return None
+    if v not in ("", "blood"):
+        raise ValueError(f"{ENV}={v!r}: use blood or off")
+    return "blood"
+
+
+class KernelError(RuntimeError):
+    """An error inside a kernel; its results are worthless."""
+
+
+@functools.lru_cache(None)
+def _warn(text: str) -> None:
+    print(f"{ENV}: {text}; going on in Python", file=sys.stderr, flush=True)
+
+
+def enabled() -> bool:
+    """Not switched off (read at call time) and usable."""
+    return _language(os.environ.get(ENV, "")) is not None and _lib() is not None
+
+
+def use(name: str, *args):
+    """What the kernel `name` below gives, or None: the caller goes on in Python."""
+    if not enabled():
+        return None
+    try:
+        return globals()[name](*args)
+    except KernelError as e:
+        _warn(f"{e}")
+        return None
+
+
+def sources() -> str:
+    """What build.sh writes beside a library: the checksum of the sources it was built from."""
+    return hashlib.sha256(b"".join(p.read_bytes() for p in sorted((SRC / "blood").glob("[a-z]*.blood")))).hexdigest()
+
+
+def _avx2(info: Path = Path("/proc/cpuinfo")) -> bool:
+    """The Linux library needs it; other systems have no such file and a library for their own processor."""
+    try:
+        return re.search(r"\bavx2\b", info.read_text()) is not None
+    except OSError:
+        return sys.platform != "linux"
+
+
+@functools.lru_cache(None)
+def _lib():
+    mark = LIB.with_name(LIB.name + ".sources")
+    if not LIB.exists() or not mark.exists() or mark.read_text().split()[0] != sources():
+        _warn(f"{LIB} is {'built from other sources' if LIB.exists() else 'missing'}, run {SRC / 'build.sh'}")
+        return None
+    if not _avx2():                                            # it would load, and then end the whole process
+        _warn("this processor has no AVX2")
+        return None
+    try:
+        lib = ct.CDLL(str(LIB))
+    except OSError as e:
+        _warn(f"{LIB} does not load ({e})")
+        return None
+    for name, (args, back) in _KERNELS.items():
+        fn = getattr(lib, name)
+        fn.argtypes = [t for a in args for t in _TYPES[a]]
+        fn.restype = None if back is None else _TYPES[back][0]
+    lib.blood_last_trap_msg.restype = ct.c_char_p
+    return lib
+
+
+def _call(name: str, *args):
+    """One kernel call. After an error (a bad index) a Blood function returns 0 as if all were well and only leaves a mark:
+    look at it every time."""
+    lib, flat = _lib(), []
+    for a in args:
+        if type(a) is np.ndarray:
+            flat += (a.__array_interface__["data"][0], a.size)
+        elif a is None:
+            flat += (None, 0)
+        else:
+            flat.append(a)
+    got = getattr(lib, name)(*flat)
+    if lib.blood_cdylib_last_trap():
+        raise KernelError(f"{name} (blood): {(lib.blood_last_trap_msg() or b'').decode()}")
+    return got
+
+
+def _f(a) -> np.ndarray:
+    return np.ascontiguousarray(a, dtype=np.float64)
+
+
+# ------------------------------------------------------------------------------------------------ shots
+def solve_batch(d, frames, C, f, fps, fl, xy, priors, hub=None, th_h=None):
+    """shots_fastfit._solve_batch without its trajectory points: th (T,R,6), res (T,R), rms (T,R)."""
+    from .shots_fit import G, SIG_HUB, SIG_PX
+    T, n, _ = d.shape
+    R = fl.shape[1]
+    th, res, rms = np.empty((T, R, 6)), np.empty((T, R)), np.empty((T, R))
+    _call("solve_batch", T, n, R, _f(d), _f(frames), _f(C), f, fps, G, SIG_PX, SIG_HUB, _f(fl), _f(xy), _f(priors),
+          *((None, None) if hub is None else (_f(hub), _f(th_h))), th, res, rms)
+    return th, res, rms
+
+
+def free_fits(rays, tau, C, f) -> tuple[float, float, np.ndarray]:
+    """shots_fit: (fit_free's rms, fit_floor's rms, the rolling ball's x, y a point)."""
+    from .shots_fit import BALL_R, G
+    out, floor = np.empty(2), np.empty((len(tau), 2))
+    _call("free_fits", _f(rays), _f(tau), _f(C), f, np.array([G, BALL_R]), out, floor)
+    return float(out[0]), float(out[1]), floor
+
+
+def link_blobs(frames: list, blobs: list) -> list[dict]:
+    """The chains that shots_detect.Linker gives for these frames (step after step, then flush), in its order."""
+    from . import shots_detect as S
+    if not frames:
+        return []
+    b = np.array([x for rows in blobs for x in rows], float).reshape(-1, 5)
+    start = np.cumsum([0] + [len(rows) for rows in blobs], dtype=np.int64)
+    k = np.array([S.SPD_MIN, S.SPD_MAX, S.ACC_V, S.TOL0, S.TOL_V, S.SPD_PREF, S.PENDING_GAP, S.GAP_R0, S.GAP_RV], float)
+    chains, points = len(b) + 1, 3 * len(b) + 3               # a blob is the middle of one triplet at most
+    cs, pf, pb = np.empty(chains + 1, np.int64), np.empty(points, np.int64), np.empty(points, np.int64)
+    n = _call("link_blobs", np.array(frames, np.int64), start, b[:, :2].copy(), k, cs, pf, pb)
+    if n < 0:
+        raise KernelError("link_blobs: more chains than there is room for")
+    s, u, v, a = cs[:n + 1].tolist(), *(b[pb[:cs[n]], c] for c in range(3))
+    return [dict(f=pf[p:q], u=u[p:q], v=v[p:q], a=a[p:q]) for p, q in zip(s, s[1:])]
+
+
+# ------------------------------------------------------------------------------------------------ fuel from the views
+@functools.lru_cache(None)
+def _constants() -> np.ndarray:
+    from . import view_launches as V
+    return np.array([V.G, V.BALL_R, V.FPS, *V.HUBS[0], *V.HUBS[1], V.HUB_Z, *V.OWN_X, V.T_HUB, V.RISE, V.RISE_SD, V.PASS_TO, V.PASS_S, V.PASS_MAX,
+                     *V.PASS_SD, V.HUB_NEAR, V.NOT_THEIRS, V.REACH, *V.SPEEDS, V.SIZE_SD, V.SIZE_MAX, V.GEO.FIELD_LENGTH, *V.ROBOT[:2]], float)
+
+
+@functools.lru_cache(None)
+def _gates() -> tuple:
+    from . import view_launches as V
+    return np.array([V.GATE, V.GATE_NEAR, V.GATE_PX, V.SIZE_LO, V.SIZE_HI], float), _f(V._DISC)
+
+
+def _camera(cam) -> np.ndarray:
+    """kind (0 alliance view, 1 field camera), f, C, R, then k1, k2 or t, k, then fx, fy, cx, cy; kept on the camera."""
+    if (got := getattr(cam, "_native", None)) is None:
+        if field := hasattr(cam, "cam"):
+            lens = (*cam.t, *cam.cam.k[:3], cam.cam.fx, cam.cam.fy, cam.cam.cx, cam.cam.cy + cam.down)
+        else:
+            lens = (cam.k1, cam.k2, cam.K[0, 0], cam.K[1, 1], cam.K[0, 2], cam.K[1, 2])
+        got = cam._native = np.array([float(field), cam.f, *cam.C, *cam.R.ravel(), *lens], float)
+    return got
+
+
+def _sources(src):
+    """(arrays, first frame, homeward) of a view_launches.Sources, kept on it."""
+    if (got := getattr(src, "_native", None)) is None:
+        got = src._native = (tuple(_f(x) for x in (src.xy, src.loose, src.fixed, src.sd)), float(src.f0),
+                             int(not isinstance(src.expected, functools.partial)))
+    return got
+
+
+@functools.lru_cache(None)
+def _leads(field: bool) -> np.ndarray:
+    from . import view_launches as V
+    return _f(V.LEADS_FIELD if field else V.LEADS)
+
+
+def fit_arc(arc, cam, src, prior, leads, only, planes) -> dict:
+    """view_launches.fit. prior: None or src.expected (toward the hub), or a view_launches.like."""
+    from . import view_launches as V
+    like = None
+    if prior is not None and prior is not src.expected:
+        k, vel, spread = prior.like
+        like = np.array([k, *vel, *spread], float)
+    every = _leads(len(cam.ends) > 1)
+    (xy, loose, fixed, sd), f0, homeward = _sources(src)
+    planes = V.ray_planes(cam, arc[:, 1:3]) if planes is None else planes
+    leads = None if leads is None else _f(leads)
+    chi, at, rms, A, Ve = np.empty(10), np.empty(10), np.empty(10), np.empty((10, 3)), np.empty((10, 3))
+    if _call("fit_arc", len(arc), _f(arc), _f(planes), _constants(), _camera(cam), sum(1 << e for e in cam.ends), xy, len(xy), f0,
+             loose, fixed, sd, homeward, like, every, len(every), leads, 0 if leads is None else len(leads),
+             -1 if only is None else int(only), chi, at, rms, A, Ve):
+        raise KernelError("fit_arc: more hypotheses than it has room for")
+    return dict(chi=chi, f0=at, A=A, V=Ve, rms=rms)
+
+
+def follow_arcs(f, X, r, p) -> list:
+    """view_launches._follow_arcs."""
+    q, f, X, r = np.array([p[k] for k in _LINK], float), np.ascontiguousarray(f, np.int64), _f(X), _f(r)
+    chains, balls = len(f) + 64, 8 * len(f) + 1024
+    while True:                                   # -1: more chains than there is room for
+        err, start, det = np.empty(chains), np.empty(chains + 1, np.int64), np.empty(balls, np.int64)
+        n = _call("follow_arcs", f, X, r, q, err, start, det)
+        if n >= 0:
+            break
+        chains, balls = 2 * chains, 2 * balls
+    s = start[:n + 1].tolist()
+    return [(det[a:b], x) for a, b, x in zip(s, s[1:], err[:n].tolist())]
+
+
+def _balls(pic) -> tuple:
+    """(balls, first ball of every frame, first frame, pane) of a view_launches.Picture, kept on it."""
+    if (got := getattr(pic, "_native", None)) is None:
+        d, w = _f(pic.d), pic.pane
+        f = d[:, 0].astype(np.int64)
+        if (np.diff(f) < 0).any():
+            raise KernelError("found_at: the balls are not in the order of their frames")
+        start = np.searchsorted(f, np.arange(f[0], f[-1] + 2)).astype(np.int64)
+        pane = np.array([w.left, w.right, w.top, w.bottom, *(x for box in w.hidden for x in box)], float)
+        got = pic._native = d, start, int(f[0]), pane
+    return got
+
+
+def _blind(pic) -> tuple:
+    """(the places where balls are never found, px a cell, limits of the depths, rows, columns) of a picture that has learned
+    them (Picture.learn_blind)."""
+    if (b := getattr(pic, "blind", None)) is None:
+        return None, None
+    from . import view_launches as V
+    if V.BLIND != -2 or len(V.BLIND_DEPTH) != 2 or b.dtype != bool:
+        raise KernelError("found_at: another kind of blind places")
+    return np.ascontiguousarray(b).view(np.uint8), np.array([V.BLIND_CELL, *V.BLIND_DEPTH, *b.shape[1:]], float)
+
+
+def _yellow(y, first: int) -> tuple:
+    """(yellow, taken, shape) of a view_launches.Yellow; `taken` is written to, so it must be the array itself."""
+    if not (y.any.flags.c_contiguous and y.taken.flags.c_contiguous and y.any.dtype == y.taken.dtype == np.uint8):
+        raise KernelError("the yellow masks are not one block of bytes")
+    return y.any, y.taken, np.array([*y.any.shape, y.x0, y.shape[2], first], np.int64)
+
+
+def _flight(A, V, f0) -> np.ndarray:
+    return np.array([*A, *V, f0], float)
+
+
+def look(cam, X) -> tuple[np.ndarray, np.ndarray]:
+    """(project(X), radius(X)) of a view_launches camera."""
+    X = np.ascontiguousarray(np.atleast_2d(X), np.float64)
+    uv, q = np.empty((len(X), 2)), np.empty(len(X))
+    _call("look", X, _constants(), _camera(cam), uv, q)
+    return uv, q
+
+
+def found_at(pic, A, V, f0, t):
+    """Picture.found_at."""
+    (d, start, first, pane), t = _balls(pic), _f(t)
+    to, jo = np.empty(len(t)), np.empty(len(t), np.int64)
+    n = _call("found_at", t, _flight(A, V, f0), _constants(), _camera(pic.cam), pane, _gates()[0], start, first, d, *_blind(pic), to, jo)
+    return to[:n], jo[:n]
+
+
+def places(pic, A, V, f0, t, j, motion: bool):
+    """Picture.places, or Picture.hidden without the motion."""
+    n, (any_, _, ys) = len(t), _yellow(pic.yellow, pic.first)
+    uv, q, lump, move = np.empty((n, 2)), np.empty(n), np.empty(n, np.uint8), np.empty((n, 2)) if motion else None
+    _call("places", _f(t), np.ascontiguousarray(j, np.int64), _flight(A, V, f0), _constants(), _camera(pic.cam), _gates()[1], any_, ys, uv, q, lump, move)
+    return (uv, move, q, lump.astype(bool)) if motion else (uv, q, lump.astype(bool))
+
+
+def share(pic, t, uv, q, free: bool) -> np.ndarray:
+    """Picture.share."""
+    (any_, taken, ys), out = _yellow(pic.yellow, pic.first), np.empty(len(q))
+    _call("share", _f(t), _f(uv), _f(q), _gates()[1], any_, taken if free else None, ys, out)
+    return out
+
+
+def explain(pic, r: dict) -> bool:
+    """Picture.explain: the yellow part."""
+    _, taken, ys = _yellow(pic.yellow, pic.first)
+    _call("explain", _f(r["t"]), _f(r["uv"]), _f(r["move"]), _f(r["q"]), ys, taken)
+    return True
+
+
+def areas(pic, flights: list[dict]) -> np.ndarray:
+    """Counter._areas of these flights (NaN: too few frames clear of the others)."""
+    any_, _, ys = _yellow(pic.yellow, pic.first)
+    at, out = np.cumsum([0] + [len(r["t"]) for r in flights], dtype=np.int64), np.empty(len(flights))
+    t, uv, move, q, seen, j = (np.concatenate([r[k] for r in flights]) for k in ("t", "uv", "move", "q", "seen", "j"))
+    mid = np.where((j >= 0)[:, None], pic.d[j, 1:3], uv)
+    _call("areas", at, _f(t), _f(uv), _f(move), _f(q), np.ascontiguousarray(seen, np.uint8), _f(mid), any_, ys, out)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ tracker
+def smooth_slot(frames, meas: dict, pseudo: dict, stop: int, steps, noise):
+    """track.smooth_slot. steps: F in the match and after `stop`; noise: Q in the match, while coasting, after `stop`."""
+    n, at = len(frames), {f: k for k, f in enumerate(frames.tolist())}
+
+    def rows(m: dict):
+        flag, z = np.zeros(n, np.uint8), np.zeros((n, 6))
+        got = [(at[f], zR) for f, zR in m.items() if f in at]
+        if got:
+            i = [k for k, _ in got]
+            flag[i] = 1
+            z[i, :2], z[i, 2:] = np.array([zR[0] for _, zR in got]), np.array([zR[1] for _, zR in got]).reshape(-1, 4)
+        return flag, z
+
+    seen, z = rows(meas)
+    forced, zf = rows(pseudo) if pseudo else (None, None)
+    z0 = np.zeros((1, 6))
+    z0[0, :2] = meas[min(meas)][0]                            # it may lie outside `frames`
+    x, used = np.empty((n, 4)), np.empty(n, np.uint8)
+    _call("smooth_slot", seen, np.r_[z, z0], forced, zf, _f(steps), _f(noise), stop, n, x, used)
+    return x, used.astype(bool)
+
+
+def _i(a) -> np.ndarray:
+    return np.ascontiguousarray(a, dtype=np.int64)
+
+
+def piece_links(f0, f1, ends, cov0, cov1, order, relax):
+    """The loop of track_milp.candidate_links: cost, first and second piece of every link."""
+    from . import config as cfg, track_milp as M
+    k = [cfg.FPS, M.MAXGAP_S * cfg.FPS, M.VMAX, *((0, 0, 0, 0, 0, 0, 0.6) if relax is None else (
+        1, relax.overlap, relax.overlap_share, relax.slack, relax.slack_cost, relax.overlap_cost, relax.jump))]
+    room = 64 * len(f0) + 1024
+    while True:
+        c, a, b = np.empty(room), np.empty(room, np.int64), np.empty(room, np.int64)
+        n = _call("piece_links", _i(f0), _i(f1), _f(ends), *(_f(x.reshape(-1, 4)[:, [0, 1, 3]]) for x in (cov0, cov1)), _i(order), np.array(k, float), c, a, b)
+        if n <= room:
+            return c[:n], a[:n], b[:n]
+        room = n
+
+
+def piece_pairs(tracks, tl, F, P, W) -> list[tuple[int, int]]:
+    """track_milp.coincident_pairs."""
+    from . import track_milp as M
+    f0, tid = _i(tl.f0), tl.tid.tolist()
+    at = np.cumsum([0] + [len(t["frames"]) for t in tracks], dtype=np.int64)
+    fr, det = (np.array([x for t in tracks for x in t[k]], np.int64) for k in ("frames", "dets"))
+    up = np.diff(fr) > 0
+    up[at[1:-1][(at[1:-1] > 0) & (at[1:-1] < len(fr))] - 1] = True
+    if not up.all():
+        raise KernelError("piece_pairs: the frames of a piece do not rise")
+    room = 16 * len(tracks) + 1024
+    while True:
+        a, b = np.empty(room, np.int64), np.empty(room, np.int64)
+        n = _call("piece_pairs", f0, _i(tl.f1), _i(np.argsort(tl.f0.to_numpy())), at, fr, det, _f(F), _f(P), _f(W), M.SAME_M, M.SAME_BOX, a, b)
+        if n <= room:
+            return [(int(tid[x]), int(tid[y])) for x, y in zip(a[:n].tolist(), b[:n].tolist())]
+        room = n
