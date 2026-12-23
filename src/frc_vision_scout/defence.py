@@ -8,7 +8,12 @@ The rule (that of data/work/dead_defence_20261206, defence_v3, its zone clause o
   - both are past the neutral zone on that opponent's side (contact in the neutral zone is not counted),
   - both positions are usable: detected, seen in an alliance camera, or inside a gap of at most GAP_S,
   - the video runs: frames where the match clock stands still for more than STALL_S, and the cuts of a broadcast stall
-    (meta broadcast_stalls / match_window), are left out.
+    (meta broadcast_stalls / match_window), are left out,
+  - the robot has not stopped: not inside STOPPED_S seconds spent within STOPPED_FT (a dead robot beside an opponent is not
+    defending; added after the check below, it takes out 4 % of the seconds).
+Checked against video on 22 Dec 2026, before the last point was added (24 random stretches, half from Houston, judged blind from
+pictures by a Claude agent, no person): 22 defence (7 of them with doubt), 1 collecting balls beside an opponent, 1 a stopped robot;
+no wrong team number among the 16 that could be read. Of 6 robots with none, 5 rightly; the sixth blocked opponents in the neutral zone.
 A robot is counted in a match (its number is not None) when its position is usable for at least MIN_USABLE of teleop: with less,
 a small number would say "no defence" where it was only not seen. On 22 Dec 2026 that left out 1.7 % of 12,222 robot-matches (the
 median robot is usable for 95 %). No-shows and withheld robots are left out by dashboard_season.
@@ -24,8 +29,9 @@ import os
 import sys
 from pathlib import Path
 
-RULE = 1                 # raise it when the rule changes: every cached result is then worked out again
+RULE = 2                 # raise it when the rule changes: every cached result is then worked out again
 CLOSE_FT, GAP_S, STALL_S = 5.0, 2.0, 1.3
+STOPPED_S, STOPPED_FT = 10.0, 1.5
 MIN_USABLE = 0.6         # of teleop
 PLAYED_S = 10.0          # a robot "played defence" in a match with this much of it (the page's word for it)
 SLOTS = ("R1", "R2", "R3", "B1", "B2", "B3")
@@ -36,6 +42,24 @@ def _runs(mask):
     import numpy as np
     d = np.diff(np.concatenate([[0], np.asarray(mask, np.int8), [0]]))
     return zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1))
+
+
+def _stopped(x, y, use, fps):
+    """frames inside STOPPED_S seconds in which the robot stays within STOPPED_FT (looked at five times a second or more)"""
+    import numpy as np
+    step = max(1, int(fps // 6))
+    xs, ys = np.where(use, x, np.nan)[::step], np.where(use, y, np.nan)[::step]
+    k = int(round(STOPPED_S * fps / step))
+    out = np.zeros(len(xs), bool)
+    if len(xs) < k:
+        return np.zeros(len(x), bool)
+    a, b = np.lib.stride_tricks.sliding_window_view(xs, k), np.lib.stride_tricks.sliding_window_view(ys, k)
+    seen = np.isfinite(a).mean(1) >= MIN_USABLE
+    size = np.full(len(a), np.inf)
+    size[seen] = np.hypot(np.nanmax(a[seen], 1) - np.nanmin(a[seen], 1), np.nanmax(b[seen], 1) - np.nanmin(b[seen], 1))
+    for i in np.flatnonzero(size <= STOPPED_FT * FT_M):
+        out[i:i + k] = True
+    return np.repeat(out, step)[:len(x)]
 
 
 def close_defence(meta: dict, frames: dict, neutral: tuple[float, float]) -> dict[str, dict]:
@@ -85,6 +109,8 @@ def close_defence(meta: dict, frames: dict, neutral: tuple[float, float]) -> dic
             near = np.zeros(n, bool)
             for j in (range(3, 6) if k < 3 else range(3)):
                 near |= here & use[j] & theirs[j] & (np.hypot(x[k] - x[j], y[k] - y[j]) <= CLOSE_FT * FT_M)
+            if near.any():
+                near &= ~_stopped(x[k], y[k], use[k], fps)
             out[s] = {"def_s": round(float(near.sum()) / fps, 1), "usable": round(float((use[k] & live).sum()) / whole, 3)}
     return out
 

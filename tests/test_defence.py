@@ -1,5 +1,6 @@
 """Close defence (frc_vision_scout.defence) on small made-up tracks, and how the season build uses it."""
 import json
+import math
 
 import pytest
 
@@ -12,13 +13,15 @@ FT = 0.3048
 DEEP = NEUTRAL[0] - 2.0                 # on the blue alliance's side
 
 
-def _match(robots, *, clock=None, cuts=None, status=None, pos=None):
-    """robots: {slot: (x, y)}; everyone else stands apart on their own side. status: {slot: string}"""
+def _match(robots, *, clock=None, cuts=None, status=None, pos=None, still=()):
+    """robots: {slot: (x, y)}; everyone else stands apart on their own side. status: {slot: string}; everyone sways
+    together (the distances stay) but for the robots in `still`"""
     home = {"R1": (15, 1), "R2": (15, 4), "R3": (15, 7), "B1": (1, 1), "B2": (1, 4), "B3": (1, 7)}
     tracks = {}
     for s in home:
         x, y = {**home, **robots}[s]
-        tracks[s] = {"x": [x] * N, "y": [y] * N, "status": (status or {}).get(s, "d" * N)}
+        sway = [0.0] * N if s in still else [0.5 * math.sin(i / 20) for i in range(N)]
+        tracks[s] = {"x": [x] * N, "y": [y + d for d in sway], "status": (status or {}).get(s, "d" * N)}
         if pos and s in pos:
             tracks[s]["pos_state"] = pos[s]
     if clock is None:                   # one step a second
@@ -87,6 +90,13 @@ def test_gaps_up_to_two_seconds_are_bridged_longer_ones_are_not():
     assert _def(CLOSE, status={"R1": gap(60)})["R1"] == 40.0
     assert _def(CLOSE, status={"R1": gap(90)})["R1"] == 37.0
     assert _def(CLOSE, status={"B1": gap(90)})["R1"] == 37.0      # the opponent must be seen too
+
+
+def test_a_stopped_robot_does_not_defend_a_moving_one_beside_a_stopped_opponent_does():
+    assert _def(CLOSE, still=("R1", "B1"))["R1"] == 0
+    wide = {"R1": (DEEP, 2), "B1": (DEEP, 2.6)}
+    assert _def(wide, still=("R1",))["R1"] == 0
+    assert _def(wide, still=("B1",))["R1"] == 40.0
 
 
 def test_seen_in_an_alliance_camera_is_seen():

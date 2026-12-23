@@ -175,7 +175,7 @@ export function oneIn(share) {
   const [a, b] = [[1, 1], [9, 10], [4, 5], [3, 4], [2, 3], [3, 5], [1, 2], [2, 5], [1, 3]].reduce((x, y) => (Math.abs(y[0] / y[1] - share) < Math.abs(x[0] / x[1] - share) ? y : x));
   return a === b ? "all" : `${a} in ${b}`;
 }
-export const DEF_NOTE = `Close defence is time within 5 ft of an opponent on their side of the field; a robot played defence in a match with at least ${DEF_MIN} seconds of it. Blocking in the neutral zone is not counted.`;
+export const DEF_NOTE = `Close defence is time within 5 ft of an opponent on their side of the field; a robot played defence in a match with at least ${DEF_MIN} seconds of it. Blocking in the neutral zone is not counted, nor is standing still.`;
 // events: season.json events, those with "defence": {qm: [robots that played it, robots counted], playoff: [...], s_match}
 export function defenceHtml(events, ek, games) {
   const e = (events[ek] || {}).defence;
