@@ -37,8 +37,9 @@ def main(root: str, *what: str) -> None:
     if trial and not m.exists(): m.parent.mkdir(parents=True, exist_ok=True); m.symlink_to(R / "data/work/models")
     (r / "queue.json").write_text(json.dumps(q, indent=1))
     if not trial:
+        was = json.loads((r / "queue_page.json").read_text()).get("site", {}) if (r / "queue_page.json").exists() else {}      # events published since stay so
         (r / "queue_page.json").write_text(json.dumps({"path": f"{V}/REMATCH.md", "downloads": False, "title": "Final run of all matches: the home PC's share", "names": NAMES,
-            "site": {e["event"]: "older" for e in out}, "paused": "The run is paused. It goes on where it stopped.",
+            "site": {**{e["event"]: "older" for e in out}, **{k: v for k, v in was.items() if v == "new"}}, "paused": "The run is paused. It goes on where it stopped.",
             "notes": ["Everything is computed again from the videos. Only the camera setups and the corrections entered by hand are kept."]}, indent=1))
     print("queue.json:", ", ".join(f"{e.get('run') or e['event']} {len(e['matches'])}" for e in out), "=", sum(len(e["matches"]) for e in out), "matches")
 
