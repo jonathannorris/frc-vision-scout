@@ -146,7 +146,7 @@ def test_launches_per_robot_by_period_with_ranges(match, monkeypatch):
     r = d.loc["R1"]
     assert r.shots["auto"] + r.shots["teleop"] == r.shots["total"] == 40
     assert (d.shots_low <= d.shots).all() and (d.shots <= d.shots_high).all()
-    assert d[["passes", "passes_low", "passes_high"]].isna().all().all()     # never published from this counter
+    assert d[["passes", "passes_low", "passes_high", "passes_open"]].isna().all().all()     # filled by the export (with_passes)
     assert d.loc[("B2", "total")].shots == 0
 
 
@@ -243,3 +243,36 @@ def test_many_more_launches_than_fuel_take_the_low_down_to_the_bar_only_in_the_h
     assert fine == plain and rows(scored=dict(red=(99, 5))) == plain            # believable, or too little fuel to say
     assert low["R1"]["shots"] == 200 and low["R1"]["shots_high"] == plain["R1"]["shots_high"]
     assert 100 <= low["R1"]["shots_low"] + low["R2"]["shots_low"] <= 110 < plain["R1"]["shots_low"]
+
+
+def test_passes_reach_the_export_only_with_the_switch_and_from_the_pass_counter(match, monkeypatch):
+    from frc_vision_scout import view_passes as PS
+
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views(fitted=("red",))                                                     # R3 passes in frames 501 and 620
+    inp, _, _, _ = split(m)
+    tables = dict(robot_launches=FV.robot_launches(inp.extra["views"], inp.periods, inp.teams))
+    rep = dict(window=[inp.f0, inp.f1], periods=[list(p) for p in inp.periods])
+    od = cfg.out_dir(m)
+    robots = pd.read_csv(od / VL.ROBOTS_FILE)
+    robots.assign(passes=0, passes_open=[0.5] * 6).to_csv(od / VL.ROBOTS_FILE, index=False)
+    done, plain = dict(passes=dict(method=PS.METHOD)), dict(source="alliance_view")
+    for switch, report in (("0", done), ("1", plain)):
+        monkeypatch.setenv(PS.ENV, switch)
+        (od / VL.REPORT_FILE).write_text(json.dumps(report))
+        assert FV.with_passes(tables, m, ST.IDENTITY, rep) == tables
+    (od / VL.REPORT_FILE).write_text(json.dumps(done))
+    assert FV.with_passes(tables, m, ST.IDENTITY, None) == tables              # a fuel report from before this
+    new = FV.with_passes(tables, m, ST.IDENTITY, rep)["robot_launches"]
+    got = {(r["slot"], r["period"]): r for r in new}
+    r = got["R3", "total"]
+    assert (r["passes"], r["passes_low"], r["passes_high"], r["passes_open"]) == (2, *PS.span(2, 0.5), 0.5)
+    assert got["R3", "auto"]["passes"] == 0 and got["R3", "teleop"]["passes"] == 2 and got["R1", "total"]["passes"] == 0
+    assert all(got["B1", "total"][k] is None for k in ("shots", "passes", "passes_low", "passes_high", "passes_open"))    # no view
+    keep = lambda rows: [{k: v for k, v in r.items() if not k.startswith("passes")} for r in rows]      # noqa: E731
+    assert keep(new) == keep(tables["robot_launches"])
+    ev = pd.read_csv(od / VL.EVENTS_FILE)                                       # nobody passed: no share to give
+    ev[ev.target != "pass"].to_csv(od / VL.EVENTS_FILE, index=False)
+    robots.assign(passes=0, passes_open=[None] * 6).to_csv(od / VL.ROBOTS_FILE, index=False)
+    assert all(r["passes_open"] is None for r in FV.with_passes(tables, m, ST.IDENTITY, rep)["robot_launches"])

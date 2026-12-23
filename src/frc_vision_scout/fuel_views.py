@@ -13,7 +13,7 @@ their launches (one hit rate per alliance: a rate per robot, fitted on the bar, 
 no launch before them stay unattributed, and robots + human player + unattributed = the bar. One rule is new: a robot is
 never given more balls than the high of its launch count (caps()); what is left goes to the others who launched, or stays
 unattributed.
-The counter's passes are used nowhere: they are far too few on real video.
+The passes (view_passes.py, FRC_VIEW_PASSES) play no part in the split; with_passes() puts them into the export's table.
 The stage also writes launches per robot at the own hub (robot_launches()), with a low and a high, for the whole match and
 every period. They go to fuel_report.json "robot_launches" and from there to the export's meta.json tables.robot_launches.
 There, where the names' certainty is known (identity_certainty.py), with_unsure() fills shots_unsure: how many of the shots were
@@ -158,10 +158,8 @@ def doubtful(views: dict, periods: list, scored: dict) -> dict:
 def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None = None) -> list[dict]:
     """One row per robot and period (auto, shift1.., teleop, total): launches at the own hub (shots) with a low and a high.
     source: "alliance_view" (Ontario), "field_camera_v3" (Houston and California: the same counter in the field camera), or
-    "none" without numbers for robots of an alliance without a usable view. passes, passes_low and passes_high
-    are always None for now: a launch from outside the own side is mostly seen by the field camera only, and on real
-    video the counter found 3 to 32 passes where 119 to 219 were thrown (experiment 94). Passes stay with the field
-    camera's detection (launches.csv) until a later version. shots_unsure is filled by the export (with_unsure)."""
+    "none" without numbers for robots of an alliance without a usable view. passes, passes_low,
+    passes_high and passes_open are filled by the export (with_passes), and so is shots_unsure (with_unsure)."""
     per = _with_sums(periods)
     down = doubtful(views, periods, scored or {})
     rows = []
@@ -173,7 +171,7 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
                 lo = min(lo, int(k * down[_al(s)]))
             rows.append(dict(slot=s, team=teams.get(s), alliance=_al(s), period=n,
                              source=views.get("source", "alliance_view") if seen else "none", shots=k, shots_low=lo, shots_high=hi,
-                             shots_unsure=None, passes=None, passes_low=None, passes_high=None))
+                             shots_unsure=None, passes=None, passes_low=None, passes_high=None, passes_open=None))
     return rows
 
 
@@ -204,3 +202,31 @@ def with_unsure(tables: dict, match_id: str, fm, frames: dict | None, states: di
 
     return dict(tables, robot_launches=[r if r.get("shots") is None or r["period"] not in bounds else
                                         r | {"shots_unsure": n_unsure(r)} for r in rows])
+
+
+def with_passes(tables: dict, match_id: str, fm, frames: dict | None) -> dict:
+    """tables with the passes in robot_launches, for the export: per robot and period the count with its range, and per robot
+    passes_open, the share of an expected pass the field camera could show from where it passed (view_passes.open_share; a
+    robot without a pass has the match's median). Low shares mean many missed passes: the count is then a lower bound.
+
+    They stay None with FRC_VIEW_PASSES off, for a match whose files hold no passes of view_passes.py (Houston, California,
+    no field calibration, counted without them) and for an alliance whose own view could not be placed: never tested."""
+    from . import view_launches as VL
+    from . import view_passes as PS
+
+    rows, rep = tables.get("robot_launches"), out_dir(match_id) / VL.REPORT_FILE
+    if not rows or not frames or not PS.enabled() or not rep.exists() or not json.loads(rep.read_text()).get("passes"):
+        return tables
+    ev = read(match_id, fm, *frames["window"])["events"]
+    ev = ev[ev.target == "pass"]
+    share = pd.read_csv(out_dir(match_id) / VL.ROBOTS_FILE).set_index("slot").passes_open
+    bounds = {n: (a, b) for n, a, b in _with_sums(frames["periods"])}
+
+    def filled(r):
+        a, b = bounds[r["period"]]
+        n = int(((ev.slot == r["slot"]) & (ev.launch_frame >= a) & (ev.launch_frame < b)).sum())
+        k = float(share[r["slot"]])
+        lo, hi = PS.span(n, k)
+        return r | {"passes": n, "passes_low": lo, "passes_high": hi, "passes_open": round(k, 3) if np.isfinite(k) else None}
+
+    return dict(tables, robot_launches=[r if r.get("shots") is None or r["period"] not in bounds else filled(r) for r in rows])
