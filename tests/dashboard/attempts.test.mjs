@@ -2,10 +2,10 @@
 // js/home.js behind, js/seasonnumbers.js countedIn, js/teampage.js averageAt, js/eventcharts.js teamGames).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attemptsOf, PASS_NOTE, SLOTS } from "../../dashboard/js/data.js";
+import { attemptsOf, doubtShort, PASS_NOTE, SLOTS } from "../../dashboard/js/data.js";
 import { behind } from "../../dashboard/js/home.js";
 import { countedIn, seasonFigures } from "../../dashboard/js/seasonnumbers.js";
-import { compareHtml, compareNote, scoutingTable } from "../../dashboard/js/stats.js";
+import { compareHtml, compareNote, scoutingTable, cameraNote } from "../../dashboard/js/stats.js";
 import { averageAt } from "../../dashboard/js/teampage.js";
 import { teamGames, strips } from "../../dashboard/js/eventcharts.js";
 
@@ -54,4 +54,17 @@ test("the comparison on a phone: the distance goes first, the passes only when a
 test("the match's full table has what a phone leaves out of the comparison", () => {
   const heads = (figs) => [...scoutingTable(meta(), figs).split("</table>")[0].matchAll(/<th(?: [^>]*)?>([^<]*)/g)].map((m) => m[1]).slice(8);
   assert.deepEqual([heads({ get: () => ({ pass_own: 3, def_s: 2, defd_s: 1 }) }), heads({ get: () => ({ def_s: 2 }) }), heads(null)], [["Passes", "Defence s", "Defended s"], ["Defence s"], []]);
+});
+test("one camera only: said from the match's own data, about the attempts only where there are none", () => {
+  const cam = (broadcast, note, launches) => cameraNote({ ...meta(launches), broadcast, alliance_views: { note } }), without = "layout without alliance views", full = { bar: "small", end_views: false, field_y0: 250 };
+  assert.equal(cam(full, without), "One camera only: scoring attempts could not be counted, and robots behind the hub can be out of sight.");
+  assert.equal(cam({ ...full, bar: "large_full_top" }, without, [row("R1", 60)]), "One camera only: robots behind the hub can be out of sight.");
+  assert.deepEqual([cam(null, undefined), cam({ bar: "small_top", end_views: false }, undefined), cam({ bar: "large", end_views: true }, without), cameraNote(meta())], ["", "", "", ""]);
+});
+test("a possible no-show: one robot by itself, or an alliance in which it cannot be told which", () => {
+  const m = (...d) => ({ robots: Object.fromEntries(SLOTS.map((s) => [s, { doubtful: d.includes(s) }])) });
+  assert.deepEqual([doubtShort(m("R2"), "R2"), doubtShort(m("R1", "B1", "B2"), "B1")], Array(2).fill("May not have played: numbers left out"));
+  const all = m("B1", "B2", "B3", "R1");
+  assert.deepEqual(["B1", "B2", "B3", "R1"].map((s) => doubtShort(all, s)), ["One of these three may not have played", "Numbers left out", "Numbers left out", "May not have played: numbers left out"]);
+  assert.equal(doubtShort(all, "B3", true), "One of these three may not have played");
 });

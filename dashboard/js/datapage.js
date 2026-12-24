@@ -197,7 +197,7 @@ export class DataView {
         <li>Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high with it.</li>
         <li>Some team numbers are wrong. Most were read by software, not by a person.</li>
         <li>The numbers change: matches are being processed again with better software, event by event.</li>
-        <li>Passes are left out of the spreadsheets. They are undercounted for now.</li>
+        <li>Passes are not counted for each robot at present, so the spreadsheets have none.</li>
         <li>Official scores and team names come from <a href="https://www.thebluealliance.com/" target="_blank" rel="noopener">The Blue Alliance</a>.</li>
       </ul>
     </div>`;

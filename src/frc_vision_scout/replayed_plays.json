@@ -1,0 +1,55 @@
+{
+ "note": "Matches whose video shows a play that was replayed; the official result is the other play's. Looked at by Claude on 23 Dec 2026 (experiment 108): score bar and results screen of the video fit each other and not the official result. 2026cur_sf4m1 shows no results screen; there it follows from the counts alone.",
+ "matches": {
+  "2026cur_sf4m1": {
+   "video": "hNmKTNU4XpI",
+   "other_on_tba": "_NjaFJ9gKyE",
+   "other_state": "unavailable on YouTube"
+  },
+  "2026hop_qm72": {
+   "video": "BifEecz6EMU",
+   "other_on_tba": "sFYdUAM3e8M",
+   "other_state": "unavailable on YouTube"
+  },
+  "2026hop_qm110": {
+   "video": "N0321n8GIKI",
+   "other_on_tba": "B4IJZi9o6hA",
+   "other_state": "unavailable on YouTube"
+  },
+  "2026joh_sf6m1": {
+   "video": "bmlS59RSHxU",
+   "other_on_tba": "IqqJLubgOYY",
+   "other_state": "unavailable on YouTube"
+  },
+  "2026mil_qm52": {
+   "video": "-BoHheHSLLE",
+   "other_on_tba": "H66HKvPdRX0",
+   "other_state": "unavailable on YouTube"
+  },
+  "2026mil_qm71": {
+   "video": "6gHXY6-psd4",
+   "other_on_tba": "tgW3Vb1YNkk",
+   "other_state": "unavailable on YouTube"
+  },
+  "2026mil_sf3m1": {
+   "video": "JrSTDIYsjbs",
+   "other_on_tba": "HzERxP2Bw5M",
+   "other_state": "unavailable on YouTube"
+  },
+  "2026new_qm35": {
+   "video": "Txv09Tdb74c",
+   "other_on_tba": "oFpudu-SB1c",
+   "other_state": "unavailable on YouTube"
+  },
+  "2026oncmp1_sf2m1": {
+   "video": "8m7ZjUh14qc",
+   "other_on_tba": "k47g6EPNPVk",
+   "other_state": "available"
+  },
+  "2026onwel_sf13m1": {
+   "video": "EMzMkE9ab6s",
+   "other_on_tba": "eEcLZMa3Khw",
+   "other_state": "available"
+  }
+ }
+}

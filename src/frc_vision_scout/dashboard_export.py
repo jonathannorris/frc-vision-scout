@@ -78,6 +78,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from . import field_geometry as G
+from . import right_play
 from . import tba as TBA
 from .config import OUT_DIR, PROJECT_ROOT, VIDEO_DIR, event_excluded, load_match_info, match_excluded
 
@@ -1124,6 +1125,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         "shift_changes": osum.get("shift_changes"),
         # stretches in which the broadcast's score bar stood still (standstill.py), only in matches with one
         **({"bar_standstills": src["bar_mended.json"]["stretches"]} if src.get("bar_mended.json") else {}),
+        # the video shows a play that was replayed: the robots' numbers are this play's, the official result is the other's (right_play.py)
+        **({"video_of_replayed_play": True} if right_play.known(match_id, (youtube or {}).get("id")) else {}),
         **({"broadcast_stalls": stall_export(stall_rec, fm, ev, fps)} if stall_rec.get("applied") else {}),
         "hub_active_by_period": hub_active,  # share of the period's frames with that alliance's hub arrow on
         "teams_schedule": minfo.get("teams"), "official": minfo.get("official"),
