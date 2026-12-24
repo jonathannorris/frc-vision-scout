@@ -13,7 +13,7 @@ export const isReplayed = (x) => !!x && x.video_of_replayed_play === true;
 // {n, screen} of an alliance: our count, and whether it is the result screen's. A screen the pipeline did not use ("why") is not used here
 export function ourCount(meta, a) {
   const x = (meta.results_screen || {})[a], bar = (meta.final || {})[`${a}_fuel`];
-  if (x && !x.why && fin(x.auto) && fin(x.teleop) && fin(bar)) return { n: x.auto + x.teleop, screen: true };
+  if (x && !x.why && fin(x.auto) && fin(x.teleop)) return { n: x.auto + x.teleop, screen: true };
   return { n: fin(bar) ? Math.round(bar) : null, screen: false };
 }
 // [{a, name, off, ours, screen}] of a match page's meta.json; empty where the official count is missing

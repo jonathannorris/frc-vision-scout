@@ -81,7 +81,7 @@ export function topRobot(meta) {
 function periodBars(meta, s) {
   const by = fuelByPeriod(meta, s), list = periodsOf(meta);
   if (!Object.keys(by).length) return `<p class="dim">No fuel estimate for this match.</p>`;
-  const hub = (meta.hub_active_by_period || {})[meta.robots[s].alliance] || {}, est = (p) => (by[p] && by[p].fuel_est) || 0, gone = Object.values(by).some((r) => r.fuel_not_known === true), lost = (p) => gone && (!by[p] || by[p].fuel_not_known === true); // no row: nothing was counted there either
+  const hub = (meta.hub_active_by_period || {})[meta.robots[s].alliance] || {}, est = (p) => (by[p] && by[p].fuel_est) || 0, gone = Object.values(by).some((r) => r.fuel_not_known === true), lost = (p) => gone && (!by[p] || by[p].fuel_not_known === true) || !(meta.tables.robot_fuel || []).some((r) => r.period === p); // no robot has a row: that shift was not told apart
   const top = niceMax(Math.max(5, ...list.map((p) => (by[p] && by[p].fuel_high) || 0))), h = (v) => `${((v / top) * 100).toFixed(1)}%`;
   const off = (p) => hub[p] !== undefined && hub[p] <= 0;
   if (list.every(lost)) return `<p class="dim">Not known: the scoreboard in the video broke.</p>`;

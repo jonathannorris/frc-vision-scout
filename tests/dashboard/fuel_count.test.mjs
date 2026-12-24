@@ -35,5 +35,6 @@ test("the result screen in the video: used where the pipeline used it, and said"
   assert.deepEqual(ourCount(S(ok(219), { ...ok(400), why: "too many" }), "blue"), { n: 240, screen: false });
   assert.match(countsHtml(S(ok(219), { ...ok(400), why: "too many" })), /stops at the buzzer/);
   assert.deepEqual(ourCount({ ...meta(210, 240), results_screen: { why: "no results screen in the video" } }, "red"), { n: 210, screen: false });
+  assert.deepEqual(ourCount({ ...S(ok(219), ok(249)), final: { red_fuel: 210, blue_fuel: null } }, "blue"), { n: 249, screen: true }, "the bar unread at the end, the screen read");
   const lost = countsHtml(meta(null, null)); assert.match(lost, /could not be read to the end/); assert.doesNotMatch(lost, /null|NaN|>0</);
 });

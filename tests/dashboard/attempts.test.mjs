@@ -76,3 +76,11 @@ test("a match whose scoreboard broke: dashes from then on, no zeros, and the aut
   assert.match(html, /Its fuel is not known: the scoreboard in the video broke\. In auto it scored about <b>7<\/b>\./); assert.doesNotMatch(html, /null|NaN|undefined/);
   assert.equal(n[0], "7"); assert.ok(n.length > 1 && n.slice(1).every((x) => x === "–"), n.join());
 });
+test("fuel by shift where the shifts were not all read: no made-up zeros", () => {
+  const per = (period, n) => ({ slot: "R1", period, fuel_est: n, fuel_low: n, fuel_high: n });
+  const show = (rows) => { const m = meta(); Object.assign(m, { events: {}, hub_active_by_period: {}, tables: { ...m.tables, robot_fuel: rows } });
+    return [...robotDetail(m, "R1", "heat").matchAll(/<b>([^<]*)<\/b><span class="pl">.*?<em>([^<]*)<\/em>/g)].map((x) => `${x[2]} ${x[1]}`); };
+  assert.deepEqual(show([per("auto", 17), per("teleop", 134), per("total", 151)]), ["Auto 17", "Teleop 134"]);
+  const l = show([per("auto", 12), per("shift1", 0), per("shift2", 3), per("shift4", 1), per("shift5", 0), per("shift6", 0), per("total", 16)]);
+  assert.equal(l.length, 7); assert.equal(l[2], "Shift 1 3"); assert.equal(l[3], "Shift 2 –"); assert.equal(l[5], "Shift 4 0");
+});

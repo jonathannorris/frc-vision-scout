@@ -3,10 +3,13 @@ export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
 export const PERIODS = ["auto", "shift1", "shift2", "shift3", "shift4", "shift5", "shift6", "post"];
 // The periods a match's fuel tables have. Matches limited to the match window (export meta.match_window, records from
 // the start of autonomous to the buzzer) have no "post" rows (balls by launch time after the buzzer), so they get no
-// Post column or bar; older exports keep it, so their totals still add up on the page.
+// Post column or bar; older exports keep it, so their totals still add up on the page. Where the shifts could not be read from
+// the video there is one "teleop" row in their place.
 export function periodsOf(meta) {
   const rf = (meta && meta.tables && meta.tables.robot_fuel) || [];
-  return rf.some((r) => r.period === "post") ? PERIODS : PERIODS.filter((p) => p !== "post");
+  const has = (p) => rf.some((r) => r.period === p);
+  if (has("teleop") && !PERIODS.some((p) => p.startsWith("shift") && has(p))) return ["auto", "teleop"];
+  return has("post") ? PERIODS : PERIODS.filter((p) => p !== "post");
 }
 
 // `version` (an export time from index.json) names one export of a file: the URL gets ?v=<version>, so the hosted
