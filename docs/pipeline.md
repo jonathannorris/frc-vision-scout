@@ -315,7 +315,10 @@ split between robots treats it like any other fuel. Nothing after the buzzer ent
 step. When the bar was lost earlier (it hung to the end, or the number could not be read) the time from there on is filled the same way. More than 60 fuel
 without such a loss is not taken. When the bar stood still across the end of auto, the screen's auto fuel says how much of the catch-up was auto.
 
-@@NUMBERS@@
+On 2,025 matches of 23 events 1,898 show the screen (Windsor's videos end too early: 8 of 81). Of the 3,778 sums read from matches that were not replayed
+3,777 are exactly the official count. Bar and official count were 8.6 fuel apart per alliance and are 0.5 now; more than 30 apart were 139 alliances, now 6
+without a screen. No total got worse. On 21 simulated matches that end early, the error in how a robot's tail was given out is 0.16 fuel, against 0.74 when it is
+shared by each robot's total.
 
 When the scoreboard itself falls back and stays there (2026oncmp1_qm1: 68 and 80 fuel, then 0 to the end) and no results screen helps, the match has no
 final fuel: `meta.final` is null for the alliance, and its robots' fuel is left out of the tables (`"fuel_not_known": true`), but for auto when that was over
