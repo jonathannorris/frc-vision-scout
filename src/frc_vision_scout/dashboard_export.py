@@ -1676,7 +1676,14 @@ def fetch_tba(match_ids: list[str], client) -> dict:
     return out
 
 
+def not_shown(match_id: str, table: dict) -> list[str]:
+    """Alliances of a match whose human player's throws no camera shows, from throws_not_shown.json: for matches exported before meta.json said so itself."""
+    ev, _, m = match_id.partition("_")
+    return [al for al in ("red", "blue") if (x := table.get(ev, {}).get(al)) and (x["matches"] == "all" or m in x["matches"])]
+
+
 def write_index() -> dict:
+    dark = json.loads((Path(__file__).parent / "throws_not_shown.json").read_text())["events"]
     matches, team_index, eks = [], {}, set()
     for d in sorted(DASH_DIR.iterdir()) if DASH_DIR.exists() else []:
         mp = d / "meta.json"
@@ -1696,7 +1703,9 @@ def write_index() -> dict:
                         "warnings": len(m.get("warnings", [])),
                         "teams": {s: r.get("team") for s, r in robots.items()},
                         "event_key": m.get("event_key"), "tba_match_key": m.get("tba_match_key"),
-                        "tba_label": tba.get("label")})
+                        "tba_label": tba.get("label"),
+                        # the match's own word, else the table's; the sentence stands once, in "notes"
+                        **({"human_throws_not_shown": t} if (t := list(m.get("human_throws_not_shown") or not_shown(m["id"], dark))) else {})})
         if m.get("event_key"):
             eks.add(m["event_key"])
         for s, r in robots.items():
@@ -1715,6 +1724,8 @@ def write_index() -> dict:
     idx = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "matches": matches,
            "teams": dict(sorted(team_index.items(), key=lambda kv: (-len(kv[1]), int(kv[0]) if kv[0].isdigit() else 0))),
            "events": events}
+    if any("human_throws_not_shown" in x for x in matches):
+        idx["notes"] = {"human_throws_not_shown": throws_note(["{alliance}"])["{alliance}"]}
     try:  # home page aggregate (dashboard_season.py), written before the index that names its version; optional
         from .dashboard_season import write_season
         s = write_season(DASH_DIR)

@@ -1,0 +1,131 @@
+{
+ "_doc": "Alliances whose human player's throws at the hub neither the field camera nor an alliance view shows: fewer than 12 frames in a row of a typical throw (view_launches.throw_shown, FIELD_ENOUGH), from every match's own camera fit. frames: the median of what the field camera shows of it there. For matches exported before meta.json said it itself (human_throws_not_shown, 24 Dec 2026); write_index() puts it into index.json. Experiment 109.",
+ "events": {
+  "2026arc": {
+   "blue": {
+    "frames": 7.0,
+    "matches": ["f1m1", "f1m2", "f1m3", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm120", "qm121", "qm122", "qm123", "qm125", "qm38", "qm63", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm87", "qm88", "qm89", "qm90", "qm91", "qm92", "qm93", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   },
+   "red": {
+    "frames": 8.3,
+    "matches": "all"
+   }
+  },
+  "2026cahal": {
+   "blue": {
+    "frames": 3.5,
+    "matches": ["qm1", "qm10", "qm11", "qm12", "qm13", "qm14", "qm15", "qm16", "qm17", "qm18", "qm19", "qm2", "qm20", "qm21", "qm22", "qm23", "qm24", "qm25", "qm26", "qm27", "qm28", "qm29", "qm3", "qm30", "qm31", "qm32", "qm33", "qm34", "qm35", "qm36", "qm37", "qm38", "qm39", "qm4", "qm40", "qm41", "qm42", "qm43", "qm44", "qm45", "qm46", "qm47", "qm48", "qm49", "qm5", "qm50", "qm51", "qm52", "qm6", "qm7", "qm8", "qm9", "sf1m1", "sf2m1", "sf3m1", "sf4m1"]
+   },
+   "red": {
+    "frames": 7.3,
+    "matches": ["qm1", "qm10", "qm11", "qm12", "qm13", "qm14", "qm15", "qm16", "qm17", "qm18", "qm19", "qm2", "qm20", "qm21", "qm22", "qm23", "qm24", "qm25", "qm26", "qm27", "qm28", "qm29", "qm3", "qm30", "qm31", "qm32", "qm33", "qm34", "qm35", "qm36", "qm37", "qm38", "qm39", "qm4", "qm40", "qm41", "qm42", "qm43", "qm44", "qm45", "qm46", "qm47", "qm48", "qm49", "qm5", "qm50", "qm51", "qm52", "qm6", "qm7", "qm8", "qm9", "sf1m1", "sf2m1", "sf3m1", "sf4m1"]
+   }
+  },
+  "2026capin": {
+   "blue": {
+    "frames": 11.3,
+    "matches": ["qm47", "qm48", "qm49", "qm50", "qm51", "qm52", "qm53", "qm54", "qm56", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1"]
+   },
+   "red": {
+    "frames": 11.0,
+    "matches": ["qm49", "qm50", "qm51", "qm52", "qm54", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1"]
+   }
+  },
+  "2026cmptx": {
+   "blue": {
+    "frames": 5.0,
+    "matches": "all"
+   },
+   "red": {
+    "frames": 7.3,
+    "matches": "all"
+   }
+  },
+  "2026cur": {
+   "blue": {
+    "frames": 4.0,
+    "matches": ["f1m1", "f1m2", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm119", "qm120", "qm121", "qm122", "qm123", "qm124", "qm13", "qm16", "qm20", "qm23", "qm24", "qm3", "qm30", "qm31", "qm33", "qm34", "qm35", "qm36", "qm37", "qm38", "qm39", "qm4", "qm40", "qm41", "qm42", "qm43", "qm45", "qm46", "qm47", "qm48", "qm49", "qm5", "qm50", "qm51", "qm52", "qm53", "qm54", "qm55", "qm56", "qm57", "qm58", "qm59", "qm6", "qm60", "qm61", "qm62", "qm63", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm70", "qm71", "qm73", "qm74", "qm75", "qm77", "qm78", "qm79", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm87", "qm88", "qm89", "qm90", "qm91", "qm92", "qm93", "qm94", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   },
+   "red": {
+    "frames": 6.3,
+    "matches": ["f1m1", "f1m2", "qm1", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm119", "qm120", "qm121", "qm122", "qm123", "qm124", "qm13", "qm16", "qm2", "qm20", "qm23", "qm24", "qm3", "qm30", "qm31", "qm33", "qm34", "qm35", "qm36", "qm37", "qm38", "qm39", "qm4", "qm40", "qm43", "qm5", "qm6", "qm63", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm70", "qm71", "qm73", "qm74", "qm75", "qm77", "qm78", "qm79", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm87", "qm88", "qm89", "qm90", "qm91", "qm92", "qm93", "qm94", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   }
+  },
+  "2026dal": {
+   "blue": {
+    "frames": 6.7,
+    "matches": ["f1m1", "f1m2", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm120", "qm121", "qm122", "qm123", "qm124", "qm125", "qm66", "qm67", "qm68", "qm69", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm87", "qm88", "qm89", "qm90", "qm91", "qm92", "qm93", "qm94", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   },
+   "red": {
+    "frames": 8.3,
+    "matches": ["f1m1", "f1m2", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm120", "qm121", "qm122", "qm123", "qm124", "qm125", "qm32", "qm33", "qm34", "qm35", "qm36", "qm37", "qm38", "qm66", "qm67", "qm68", "qm69", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm87", "qm88", "qm89", "qm90", "qm91", "qm92", "qm93", "qm94", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   }
+  },
+  "2026gal": {
+   "blue": {
+    "frames": 5.0,
+    "matches": "all"
+   },
+   "red": {
+    "frames": 7.3,
+    "matches": ["f1m1", "f1m2", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm119", "qm120", "qm121", "qm122", "qm123", "qm124", "qm125", "qm21", "qm27", "qm28", "qm29", "qm30", "qm31", "qm32", "qm33", "qm34", "qm35", "qm36", "qm37", "qm38", "qm53", "qm54", "qm55", "qm56", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm80", "qm81", "qm82", "qm83", "qm85", "qm86", "qm87", "qm88", "qm89", "qm90", "qm91", "qm92", "qm93", "qm94", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   }
+  },
+  "2026hop": {
+   "blue": {
+    "frames": 2.8,
+    "matches": ["f1m1", "f1m2", "f1m3", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm119", "qm120", "qm121", "qm122", "qm123", "qm124", "qm36", "qm53", "qm63", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm87", "qm88", "qm89", "qm90", "qm91", "qm92", "qm93", "qm94", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   },
+   "red": {
+    "frames": 3.0,
+    "matches": ["f1m1", "f1m2", "f1m3", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm119", "qm120", "qm121", "qm122", "qm123", "qm124", "qm38", "qm53", "qm63", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm87", "qm88", "qm89", "qm90", "qm91", "qm92", "qm93", "qm94", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   }
+  },
+  "2026joh": {
+   "blue": {
+    "frames": 7.3,
+    "matches": ["f1m1", "f1m2", "qm1", "qm10", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm108", "qm109", "qm11", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm119", "qm12", "qm120", "qm121", "qm122", "qm123", "qm124", "qm125", "qm13", "qm14", "qm15", "qm16", "qm17", "qm18", "qm19", "qm2", "qm20", "qm21", "qm22", "qm23", "qm25", "qm26", "qm27", "qm28", "qm29", "qm3", "qm30", "qm31", "qm36", "qm37", "qm38", "qm39", "qm4", "qm40", "qm43", "qm46", "qm47", "qm48", "qm49", "qm5", "qm55", "qm56", "qm57", "qm58", "qm59", "qm6", "qm60", "qm61", "qm62", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm7", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm8", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm87", "qm88", "qm89", "qm9", "qm90", "qm91", "qm93", "qm94", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   },
+   "red": {
+    "frames": 7.7,
+    "matches": ["f1m1", "f1m2", "qm1", "qm10", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm108", "qm109", "qm11", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm119", "qm12", "qm120", "qm121", "qm122", "qm123", "qm124", "qm125", "qm13", "qm14", "qm15", "qm16", "qm17", "qm18", "qm19", "qm2", "qm20", "qm22", "qm23", "qm25", "qm26", "qm27", "qm28", "qm29", "qm3", "qm30", "qm31", "qm32", "qm33", "qm34", "qm35", "qm36", "qm37", "qm38", "qm39", "qm4", "qm5", "qm50", "qm51", "qm52", "qm53", "qm54", "qm56", "qm57", "qm58", "qm6", "qm60", "qm61", "qm62", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm7", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm8", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm87", "qm88", "qm89", "qm9", "qm90", "qm91", "qm93", "qm94", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   }
+  },
+  "2026mil": {
+   "blue": {
+    "frames": 3.3,
+    "matches": ["f1m1", "f1m2", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm119", "qm120", "qm121", "qm122", "qm123", "qm124", "qm63", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm88", "qm89", "qm90", "qm91", "qm92", "qm93", "qm94", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   },
+   "red": {
+    "frames": 7.7,
+    "matches": ["f1m1", "f1m2", "qm100", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm119", "qm120", "qm121", "qm122", "qm123", "qm124", "qm63", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm88", "qm89", "qm90", "qm91", "qm92", "qm93", "qm94", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   }
+  },
+  "2026new": {
+   "blue": {
+    "frames": 4.3,
+    "matches": ["f1m1", "f1m2", "qm1", "qm10", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm11", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm119", "qm12", "qm120", "qm121", "qm122", "qm123", "qm125", "qm13", "qm14", "qm15", "qm16", "qm17", "qm18", "qm2", "qm21", "qm22", "qm23", "qm24", "qm25", "qm3", "qm36", "qm37", "qm38", "qm39", "qm4", "qm40", "qm41", "qm42", "qm43", "qm44", "qm45", "qm46", "qm47", "qm48", "qm49", "qm5", "qm50", "qm51", "qm52", "qm53", "qm54", "qm55", "qm56", "qm57", "qm58", "qm6", "qm61", "qm62", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm7", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm8", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm87", "qm88", "qm89", "qm9", "qm90", "qm91", "qm92", "qm93", "qm94", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   },
+   "red": {
+    "frames": 7.0,
+    "matches": ["f1m1", "f1m2", "qm101", "qm102", "qm103", "qm104", "qm105", "qm106", "qm107", "qm108", "qm109", "qm110", "qm111", "qm112", "qm113", "qm114", "qm115", "qm116", "qm117", "qm118", "qm119", "qm120", "qm121", "qm122", "qm123", "qm125", "qm20", "qm26", "qm27", "qm28", "qm29", "qm30", "qm31", "qm32", "qm33", "qm34", "qm35", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm80", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm87", "qm88", "qm89", "qm90", "qm91", "qm92", "qm93", "qm94", "qm95", "qm96", "qm97", "qm98", "qm99", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf1m1", "sf2m1", "sf3m1", "sf4m1", "sf5m1", "sf6m1", "sf7m1", "sf8m1", "sf9m1"]
+   }
+  },
+  "2026oncmp2": {
+   "blue": {
+    "frames": 6.0,
+    "matches": ["qm90"]
+   },
+   "red": {
+    "frames": 9.3,
+    "matches": ["f1m1", "f1m2", "qm1", "qm10", "qm11", "qm12", "qm13", "qm14", "qm15", "qm16", "qm17", "qm18", "qm2", "qm20", "qm21", "qm22", "qm23", "qm24", "qm25", "qm26", "qm27", "qm28", "qm29", "qm3", "qm30", "qm31", "qm32", "qm33", "qm34", "qm35", "qm36", "qm37", "qm38", "qm39", "qm4", "qm40", "qm41", "qm42", "qm43", "qm44", "qm45", "qm46", "qm47", "qm48", "qm49", "qm5", "qm50", "qm51", "qm52", "qm53", "qm54", "qm55", "qm56", "qm57", "qm58", "qm59", "qm6", "qm60", "qm61", "qm63", "qm64", "qm65", "qm66", "qm67", "qm68", "qm69", "qm7", "qm70", "qm71", "qm72", "qm73", "qm74", "qm75", "qm76", "qm77", "qm78", "qm79", "qm8", "qm81", "qm82", "qm83", "qm84", "qm85", "qm86", "qm87", "qm88", "qm89", "qm9", "qm90", "qm91", "qm92", "qm93", "qm94", "qm95", "qm96", "qm97", "sf10m1", "sf11m1", "sf12m1", "sf13m1", "sf8m1", "sf9m1"]
+   }
+  },
+  "2026utwv": {
+   "red": {
+    "frames": 8.7,
+    "matches": "all"
+   }
+  }
+ }
+}
