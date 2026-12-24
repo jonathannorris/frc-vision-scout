@@ -880,6 +880,52 @@ qm30, 65 % of the slices read): 12.3 seconds cutting out the crops and 29.5 scor
 itself and 47 beside a second job. The full reading took 45 to 50 and 66 seconds at `2026micmp3`: another event with another
 picture, so no exact before and after. A group of ten matches takes 700 seconds instead of 940, about 51 matches named an hour instead of 38.
 
+## A team without a photo (24 Dec 2026)
+
+The same-robot matcher compares a robot with photos of the alliance's three teams. Photos come from bumper numbers the reader has accepted. A team whose number is
+never read has none, and until 24 Dec 2026 one such team cost the whole match its photo matcher, both alliances. Three rules now, all on by default:
+
+- **Partners keep their names** (`FRC_MATCHER_MISSING=partners`). The other alliance is named as usual. In the team's own alliance an answer counts only for a partner that
+  has photos, and only when the robot looks like it by itself: mean similarity 0.60 or more over the piece. The team without a photo is never named by the matcher, only by
+  its number or by the tracker. `alliance` leaves out the team's whole alliance, `0` is the old rule. The match records which rule was used, and its grades keep to it.
+- **Photos of every other event of the season** (`FRC_MATCHER_EARLIER_EVENTS=season`), before or after this one, the nearest in time first, 24 a team at most. Until then only
+  events that had ended before counted. Never the event itself, another year or a simulated event. `experiments/vast_rematch/make_base.py` builds the folder from the stores.
+- **Own photos end the others** (`FRC_MATCHER_OWN_FIRST`). A robot may have been rebuilt, so a team's photos of other events stop counting with its first photo of this one. Until
+  then the match's own accepted numbers decide: if they agree with the photos and none is against them, the photos count like own ones. If more are against them than for them, the
+  team counts as one without a photo. If there is no number, or it is not clear, every answer in its alliance needs the 0.60. The match records these teams, where their photos came
+  from and both counts (`identity.json` `combined.other_events`); `experiments/pc_rematch/other_events.py` sums them up for an event.
+
+Measured on Hemlock (one camera), named again on copies with nothing else changed:
+
+| Matches | `0` | `alliance` | `partners` |
+|---|---|---|---|
+| The 15 matches of team 33, which had no photo in the whole event | 53.7 % | 66.4 % | 72.7 % |
+| The event's first 14, each with the photos of the matches before it | 64.7 % | 70.1 % | 71.8 % |
+| The same 14, with photos of the season's other events as well | 71.8 % | 73.1 % | 73.3 % |
+
+Share of robot time with a confirmed name. Confirmed under another name than the present version's: 0.001 % at most in every row.
+
+**Looked at by a second Claude agent (not a person), without knowing the names:** 40 stretches that only `partners` confirms, drawn at random from 15 matches, and 15 that both rules
+confirm, each beside clear pictures of the alliance's three robots from other matches. All 55 answers agreed with the names.
+
+**Do photos of another event still fit?** Mostly, not always. Every robot in the photo stores of 24 events (4,594 times a team in a match, 370 teams at an event with three matches
+or more) was compared with its photos from other events. 85 of the 370 stay below 0.40 there, a few near 0: rebuilt, or seen by a very different camera. That is why the match's own
+numbers decide first. At Hemlock over 600 numbers of these teams agreed with their foreign photos and none was against them.
+
+Without a number the floor decides. Share of robots named by it, and named as a partner instead, together with the matcher's margin of 0.10:
+
+| Floor | Right | A partner's name |
+|---|---|---|
+| 0.45 | 74.3 % | 0.24 % |
+| 0.50 | 66.9 % | 0.15 % |
+| **0.60** | 44.8 % | 0.00 % |
+
+Without any floor for these teams the first 14 matches reached 76.1 %, also without a wrong name found. But team 33 reaches only 0.24 to 0.39 against its Houston photos: it was
+named because the other two were taken. That is not good enough evidence, so the floor stays.
+
+**Limits:** in 53 of the 55 a number could be read somewhere, so this says little about stretches without any. 40 without an error still allow a true error rate of about 7 %. The
+percentages compare with the present names, not with a truth. All of it is one event with one camera.
+
 ## Summary: live against experiment
 
 | Piece | Status |
@@ -895,6 +941,7 @@ picture, so no exact before and after. A group of ten matches takes 700 seconds 
 | Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits); the reader alone where the matcher cannot be used |
 | Name certainty grades | On by default since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits) |
 | Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); events on the site read this way: [README](../README.md#status-and-limits), "Bumper scoring" |
+| A team without a photo (`FRC_MATCHER_MISSING`, `FRC_MATCHER_EARLIER_EVENTS=season`) | The default since 24 Dec 2026; matches made before that used the old rule |
 | Short reading (`FRC_IDENTITY_SHORT`) | The default of new runs since 24 Dec 2026 (experiment 106); matches made before that were read whole |
 | Name certainty rules 3 | The default in the code since experiment 100 (22 Dec 2026); every match on the site since the re-match of 23 Dec 2026 |
 | Name certainty rules 2 and doubted reads | Experiment 87 (21 Dec 2026). Replaced by rules 3; no match on the site has rules 2 since 23 Dec 2026 |

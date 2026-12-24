@@ -85,9 +85,11 @@ def _event_dates(ek: str) -> tuple[str | None, str | None]:
 
 def earlier_events(ev: str, candidates) -> set:
     """Events among `candidates` that ended before `ev` began (TBA cache dates). FRC_MATCHER_EARLIER_EVENTS (comma
-    list) overrides. An event without cached dates is never counted as earlier."""
+    list) overrides; "season" = every other real event of the same year. An event without cached dates is never counted: simulated ones have none."""
     v = os.environ.get("FRC_MATCHER_EARLIER_EVENTS", "").strip()
-    if v:
+    if season_mode():
+        return {e for e in set(candidates) if e != ev and str(e)[:4] == ev[:4] and _event_dates(e)[0]}
+    if v and v.lower() != "earlier":
         return {x.strip() for x in v.split(",") if x.strip()}
     start, _ = _event_dates(ev)
     out = set()
@@ -164,6 +166,22 @@ def _sha(p: Path, content: bool = False) -> str:
     return hashlib.sha256(b).hexdigest()[:16]
 
 
+SEASON = "season"      # every other event of the same season in the base library, before or after this one
+SEASON_MAX = 24        # photos a team then brings at most, from the events nearest in time first
+
+
+def season_mode() -> bool:
+    """FRC_MATCHER_EARLIER_EVENTS: "season" (the default), "earlier" (only events that ended before this one began, of any year: the rule until 24 Dec 2026) or a list of events."""
+    return os.environ.get("FRC_MATCHER_EARLIER_EVENTS", "").strip().lower() in ("", SEASON)
+
+
+def own_first() -> bool:
+    """A team's photos of other events stop counting once it has one of this event: a robot may have been rebuilt in between. Always with "season"; FRC_MATCHER_OWN_FIRST=1 / 0
+    sets it for the rest (off: photos of earlier events are added to the own ones, as ever)."""
+    v = os.environ.get("FRC_MATCHER_OWN_FIRST", "").strip().lower()
+    return season_mode() if v == "" else v not in ("0", "off", "no", "false")
+
+
 class Library:
     """Base photos (earlier events) + own photos as of match `as_of` (store matches before it)."""
 
@@ -181,6 +199,8 @@ class Library:
             self.G = self.G[self.G["match"].astype(str) == str(as_of)]
         self.allowed = earlier_events(ev, self.G.event.unique())
         self.base_sha = files.get("base_library_sha")
+        self.season = season_mode()
+        self.sources: dict[int, dict] = {}      # team -> {event: photos} of the other events' photos used
         self.own: dict[int, list] = {}   # team -> [(match, source, embedding)] in schedule order
         self.store = store or Store(ev, self.model_id)
         self.used: list[tuple[str, str | None]] = []
@@ -191,17 +211,28 @@ class Library:
                 rec = self.store.record(x) or {}
                 self.used.append((x, f"{rec.get('csv_sha')}/{rec.get('emb_sha')}"))
 
+    def days(self, e: str) -> int:
+        """Days between another event and this one (TBA cache dates); unknown = far."""
+        from datetime import date
+
+        a, b = _event_dates(self.ev)[0], _event_dates(e)[0]
+        return abs((date.fromisoformat(a) - date.fromisoformat(b)).days) if a and b else 9999
+
     def base(self, team, alliance):
         g = self.G[(self.G.team == team) & self.G.event.isin(self.allowed)]
         if not len(g):
             return None, 0
         sc = g[g.alliance == alliance]
         g = sc if len(sc) else g
+        if self.season and len(g) > SEASON_MAX:
+            g = g.iloc[np.argsort([self.days(e) for e in g.event], kind="stable")[:SEASON_MAX]]
+        self.sources[int(team)] = g.event.value_counts().to_dict()
         return self.e[g.index.to_numpy()].sum(0), len(g)
 
     def proto(self, team, alliance):
-        v, n = self.base(team, alliance)
+        """(sum of the photos' embeddings, base photos, own photos). FRC_MATCHER_OWN_FIRST=1: other events' photos only for a team without any of this event."""
         own = self.own.get(team, [])[-self.self_max:]
+        v, n = (None, 0) if own and own_first() else self.base(team, alliance)
         if own:
             sv = np.sum([e for _, _, e in own], 0)
             v = sv if v is None else v + sv
