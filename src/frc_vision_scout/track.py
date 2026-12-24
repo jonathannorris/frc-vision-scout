@@ -740,10 +740,9 @@ def camera_ground_xy(cal) -> np.ndarray:
 
 def hub_boxes(margin: float = HUB_MARGIN) -> list[tuple[float, float, float, float, float, float]]:
     """(x0, x1, y0, y1, cx, cy) of each hub footprint grown by margin."""
-    from .field_geometry import HUB_BLUE, HUB_RED, HUB_SIZE
+    from .field_geometry import SOLIDS
 
-    h = HUB_SIZE / 2 + margin
-    return [(cx - h, cx + h, cy - h, cy + h, cx, cy) for cx, cy in (HUB_BLUE, HUB_RED)]
+    return [(cx - (half + margin), cx + (half + margin), cy - (half + margin), cy + (half + margin), cx, cy) for cx, cy, half in SOLIDS]
 
 
 def constraint_pseudo(frames, XS: dict, USED: dict, cam_xy) -> dict:

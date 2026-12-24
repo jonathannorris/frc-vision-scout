@@ -317,6 +317,7 @@ existing TBA cache, but schedules and results cannot be fetched.
 - [docs/pipeline.md](docs/pipeline.md): running reference.
 - [docs/identity.md](docs/identity.md): robot identity, what is live and what is experiment.
 - [docs/season-queue.md](docs/season-queue.md): whole events as a background job.
+- [docs/seasons.md](docs/seasons.md): what belongs to one year's game, and how to add the next.
 
 Related work: Team 2102's Parallax is an open-source vision scouting project in the same space.
 
