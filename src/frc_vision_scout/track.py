@@ -1323,8 +1323,8 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
     # two, and whose only unread team has a weak chain, played with two robots; that team's chain is dropped and the
     # alliance stitched again with two chains. Decision "none" for both alliances leaves everything as before.
     # Also: a team the official record disqualified, and a team listed in no_show_checks.json (checked on video).
-    from .track_noshow import (LIST_FILE, absent_teams, alliance_presence, chain_share, checked_list, checked_played, decide,
-                               disqualified)
+    from .track_noshow import (LIST_FILE, absent_teams, alliance_presence, chain_share, checked_doubtful, checked_list, checked_played,
+                               decide, disqualified)
 
     chain_frames = {team: {f for tid in paths[k] if tid < n_field for f in tracks[tid]["frames"]}
                     for k, (_, team) in enumerate(commodities)}   # field tracklets only (view tracklets: track_views)
@@ -1335,7 +1335,7 @@ def _run(match_id: str, use_appearance: bool = True, sheet: bool = True, split: 
                     read_teams, {t: chain_share(dict.fromkeys(fr), m_start, f_end) for t, fr in chain_frames.items()},
                     dq=disqualified(cfg.load_match_info(match_id), cfg.DATA_DIR / "tba"),
                     listed=checked_list(out_dir(match_id) / LIST_FILE),
-                    played=checked_played(out_dir(match_id) / LIST_FILE))
+                    played=checked_played(out_dir(match_id) / LIST_FILE), unsure=checked_doubtful(out_dir(match_id) / LIST_FILE))
     log["no_show"] = noshow
     # flagged alliances (possible_no_show): the teams that may not have played keep their tracks, but are marked
     # "doubtful" in identities.json / identity.json so their numbers stay off the site (dashboard_export.py)

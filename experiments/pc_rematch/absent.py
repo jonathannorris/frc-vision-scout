@@ -1,12 +1,23 @@
 """absent.py <lane folder> <entries.json>: enters robots that did not play and runs those matches again from the tracker on, with the queue's own settings (docs/pipeline.md, "Checking a possible no-show on stills", steps 5 and 6).
-entries.json: {match: one entry of "absent", or a list of them}. Works in <lane>/absent/work/<match>; the version before stays whole in <lane>/absent/before/<match>. No video, no graphics card. A match that fails keeps what it had."""
+entries.json: {match: one entry, or a list of them}; "list" in an entry says which list of no_show_checks.json it goes to: "absent" (when left out), "doubtful" or "played" (track_noshow.py). Works in <lane>/absent/work/<match>; the version before stays whole in <lane>/absent/before/<match>. No video, no graphics card. A match that fails keeps what it had."""
 import csv, json, os, shutil, subprocess, sys, time
 from pathlib import Path
-CODE = Path.home() / "frc-rematch/code_first"      # the code of the second pass (first.sh)
+CODE = Path.home() / "frc-rematch" / os.environ.get("FVS_CODE", "code_first")      # the code of the second pass (first.sh)
 sys.path.insert(0, str(CODE / "experiments/vast_rematch")); import first_matches as F  # noqa: E401,E402,E702
 TRY = "--try" in sys.argv; sys.argv = [a for a in sys.argv if a != "--try"]
 root = Path(sys.argv[1]).resolve(); E = json.loads(Path(sys.argv[2]).read_text()); q = json.loads((root / "queue.json").read_text())
 q["env"]["PYTHONPATH"] = str(CODE / "src")
+
+
+def enter(c: dict, x: list) -> dict:
+    """The entries x put into their lists; a team stands in one list only, "played" holds one entry an alliance."""
+    for e in x:
+        e = dict(e); k = e.pop("list", "absent"); assert k in ("absent", "doubtful", "played"), k
+        for z in ("absent", "doubtful"):
+            if z in c: c[z] = [a for a in c[z] if a.get("team") != e.get("team")]
+        if k == "played": c[k] = [a for a in c.get(k, []) if a["alliance"] != e["alliance"]]
+        c.setdefault(k, []).append(e)
+    return {k: v for k, v in c.items() if v or k == "absent"}
 
 
 def room():
@@ -20,7 +31,7 @@ for m, x in E.items():
     shutil.rmtree(t, ignore_errors=True); (t / "tmp").mkdir(parents=True)
     for d in ("out", "work"): shutil.copytree(data / d / m, t / d / m, symlinks=True)
     (t / "work/models").symlink_to((data / "work/models").resolve()); shutil.copytree(data / "work/library_match" / ev, t / "library" / ev)
-    f = t / "out" / m / "no_show_checks.json"; c = json.loads(f.read_text()) if f.exists() else {"_doc": DOC}; x = x if isinstance(x, list) else [x]; c["absent"] = [a for a in c.get("absent", []) if a["team"] not in [y["team"] for y in x]] + x; f.write_text(json.dumps(c, indent=1) + "\n")
+    f = t / "out" / m / "no_show_checks.json"; c = json.loads(f.read_text()) if f.exists() else {"_doc": DOC}; x = x if isinstance(x, list) else [x]; c = enter(c, x); f.write_text(json.dumps(c, indent=1) + "\n")
     env = F.env_for(q, entry, t, ev, None, False); env.pop("FRC_MATCHER_WHOLE_EVENT")
     room()
     with open(t / "log.txt", "w") as fh: r = subprocess.run([q["python"], "-m", "frc_vision_scout.batch", "run", "--identity", "--from", "track", "--workers", "1", "--threads-per-worker", "2", "--matches", m], env=env, cwd=t, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
