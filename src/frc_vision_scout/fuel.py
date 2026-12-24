@@ -792,6 +792,11 @@ def _by_period(inp: Inputs, al: str, E: np.ndarray, K: np.ndarray, Kt: np.ndarra
     full = np.array([[caps[s][n] for n in names] for s in S if s != "HP"] + [human])      # (S, periods, 2): count, high
     whole = np.array([caps[s]["total"] for s in S if s != "HP"] + [np.sum(human, 0)])
     cf, ci = np.zeros(W.shape[:2]), np.zeros(W.shape[:2], int)
+    # throws seen one by one in the alliance view: a throw is one ball, so people get no more than were seen and, at that rate, missed. Without this
+    # one throw took a whole robot's stream that the counter had called passes (2026onnob_qm48)
+    one_each = S.index("HP") if al in inp.extra.get("people", {}) else None
+    if one_each is not None:
+        most = [int(np.ceil(E[one_each, at == q].sum() / FV.THROWS_FOUND - 1e-9)) for q in range(len(names))]
     rows, inc = [], np.zeros((len(S) + 1, inp.n), int)
     for i in np.flatnonzero(y > 0):
         if Ws[i] <= 1e-12:
@@ -805,8 +810,14 @@ def _by_period(inp: Inputs, al: str, E: np.ndarray, K: np.ndarray, Kt: np.ndarra
                 room = p > 0
                 if level < 2:
                     room = room & (ci < full[:, :, level]) & (ci.sum(1) < whole[:, level])[:, None]
+                if one_each is not None:
+                    room[one_each] &= ci[one_each] < most
                 if room.any():
                     break
+            else:                                                 # no throw is left to explain it, and no robot fired
+                inc[len(S), i] += 1
+                rows.append((int(f[i]), "unattributed", int(f[i] - med_lag), 1.0, 1.0))
+                continue
             j, q = np.unravel_index(int(np.argmax(np.where(room, cf - ci, -np.inf))), p.shape)
             ci[j, q] += 1
             inc[j, i] += 1

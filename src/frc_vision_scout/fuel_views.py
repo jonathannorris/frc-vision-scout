@@ -156,6 +156,9 @@ def evidence_rows(hub: pd.DataFrame, views: dict, tr: pd.DataFrame) -> pd.DataFr
     return pd.concat([keep, new], ignore_index=True).sort_values("launch_frame", kind="stable", ignore_index=True)
 
 
+THROWS_FOUND = 0.77      # share of the throws of autonomous that the search in an alliance view finds (Science, blue; view_launches.human_throws)
+
+
 def human_rows(match_id: str, hub: pd.DataFrame, fm, f0: int, f1: int) -> tuple[pd.DataFrame, dict]:
     """hub (own-hub launches of launches.csv) with the human players' throws of an alliance replaced by those its alliance view saw, where the field
     camera cannot show them (view_launches.throws_from). -> (hub, {alliance: (the field camera's, the view's)}), empty when nothing was replaced."""
