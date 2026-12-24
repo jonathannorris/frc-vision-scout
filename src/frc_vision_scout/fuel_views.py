@@ -156,6 +156,30 @@ def evidence_rows(hub: pd.DataFrame, views: dict, tr: pd.DataFrame) -> pd.DataFr
     return pd.concat([keep, new], ignore_index=True).sort_values("launch_frame", kind="stable", ignore_index=True)
 
 
+def human_rows(match_id: str, hub: pd.DataFrame, fm, f0: int, f1: int) -> tuple[pd.DataFrame, dict]:
+    """hub (own-hub launches of launches.csv) with the human players' throws of an alliance replaced by those its alliance view saw, where the field
+    camera cannot show them (view_launches.throws_from). -> (hub, {alliance: (the field camera's, the view's)}), empty when nothing was replaced."""
+    from . import view_launches as VL
+
+    od = out_dir(match_id)
+    if not (od / VL.THROWS_FILE).exists() or not (od / VL.REPORT_FILE).exists():
+        return hub, {}
+    says = json.loads((od / VL.REPORT_FILE).read_text()).get("throws") or {}
+    T, out = pd.read_csv(od / VL.THROWS_FILE), {}
+    if fm is not None and not fm.empty and len(T):
+        T = fm.to_match_rows(T, "launch_frame")
+    for al in ALLIANCES:
+        if says.get(al, {}).get("counts") != "alliance_view":
+            continue
+        t = T[(T.alliance == al) & (T.launch_frame >= f0) & (T.launch_frame <= f1)]
+        old = (hub.unassigned_reason == "human_player") & (hub.best_slot == f"HP_{al}")
+        new = pd.DataFrame(dict(launch_frame=t.launch_frame.astype(int), slot="", best_slot=f"HP_{al}", candidates=f"HP_{al}", target="own_hub",
+                                unassigned_reason="human_player", launcher_status="detected"))
+        out[al] = (int(old.sum()), len(new))
+        hub = pd.concat([hub[~old], new], ignore_index=True).sort_values("launch_frame", kind="stable", ignore_index=True)
+    return hub, out
+
+
 def shots_of(views: dict, slot: str, a: int, b: int) -> tuple[int, int, int]:
     """(count, low, high) of a robot's launches at its own hub in frames a..b-1, by the counter's own range rule."""
     from .view_launches import SOURCE_FIELD, span

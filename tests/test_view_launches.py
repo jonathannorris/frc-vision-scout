@@ -513,3 +513,58 @@ def test_pale_flights_do_not_make_the_others_look_like_two_balls():
     c.rows, areas = c.rows[:20], {n: 1.0 for n in range(20)}
     alone = c.volley()
     assert all(with_pale[n] == pytest.approx(alone[n]) for n in range(20)) and max(alone.values()) < 0.2
+
+
+# ---- human players' throws at the hub in an alliance view (experiment 109)
+def test_which_camera_counts_the_throws():
+    assert VL.throws_from(23, 24) == "field_camera"                  # both show them: the field camera, as before
+    assert VL.throws_from(6, 22) == "alliance_view"
+    assert VL.throws_from(9, 6) == VL.throws_from(6, None) == "field_camera"
+
+
+def test_a_throw_that_broke_in_two_is_one():
+    r = lambda f, a, b, n, al="blue": dict(launch_frame=f, alliance=al, points=n, first=a, last=b, rms=1.0, better_by=50.0)      # noqa: E731
+    got = VL._one_throw([r(100, 110, 122, 12), r(102, 126, 136, 9), r(101, 112, 130, 15), r(100, 126, 136, 9, "red")])
+    assert sorted((x["alliance"], x["points"]) for x in got) == [("blue", 15), ("blue", 21), ("red", 9)]
+
+
+def _throw(f0, up=5.1):
+    A = np.array([*VL.HP_XY["HP_blue"], VL.PERSON[1]])
+    s = (up + np.sqrt(up ** 2 - 2 * 9.81 * (VL.HUB_Z - A[2]))) / 9.81
+    return A, np.r_[(VL.HUBS[1] - A[:2]) / s, up], float(f0)
+
+
+def test_throws_from_the_outpost_are_found_and_robots_launches_are_none():
+    cam = _camera()
+    d, masks = _scene([_throw(20), _throw(60, 5.6), _throw(100, 4.7)] + [_shot(f, (3.0, 2.6)) for f in (30, 75, 130, 160)], cam)
+    pic = VL.Picture(1, cam, d, masks, 0)
+    got = VL.human_throws(pic, VL.Sources(_still(), 0))
+    assert [abs(r["launch_frame"] - f) <= 4 for r, f in zip(got, (20, 60, 100))] == [True] * 3 and len(got) == 3
+    assert VL.throw_shown(cam, VL.RIGHT, 1) >= VL.VIEW_ENOUGH > VL.throw_shown(_camera("red"), VL.LEFT, 0)
+
+
+def test_the_views_throws_replace_the_field_cameras(tmp_path, monkeypatch):
+    import json
+
+    import pandas as pd
+
+    from frc_vision_scout import fuel_views as FV
+
+    monkeypatch.setattr(FV, "out_dir", lambda m: tmp_path)
+    hub = pd.DataFrame(dict(launch_frame=[10, 20, 30], slot=["", "", "R1"], best_slot=["HP_blue", "HP_red", "R1"], candidates=["HP_blue", "HP_red", "R1"],
+                            target="own_hub", unassigned_reason=["human_player", "human_player", ""], launcher_status="detected"))
+    same, none = FV.human_rows("m", hub, None, 0, 100)
+    assert same is hub and none == {}                                 # a match counted before: nothing changes
+    pd.DataFrame(dict(launch_frame=[12, 15, 500], alliance="blue")).to_csv(tmp_path / VL.THROWS_FILE, index=False)
+    (tmp_path / VL.REPORT_FILE).write_text(json.dumps({"throws": {"red": {"counts": "field_camera"}, "blue": {"counts": "alliance_view"}}}))
+    got, told = FV.human_rows("m", hub, None, 0, 100)
+    assert told == {"blue": (1, 2)} and got.launch_frame.tolist() == [12, 15, 20, 30] and got.best_slot.tolist() == ["HP_blue", "HP_blue", "HP_red", "R1"]
+
+
+def test_after_autonomous_only_throws_beside_no_robots_stream():
+    import pandas as pd
+
+    fires = pd.DataFrame(dict(launch_frame=[100, 1000, 2000], alliance=["blue", "blue", "red"], target=["own_hub", "own_hub", "own_hub"]))
+    r = lambda f, al="blue": dict(launch_frame=f, alliance=al)      # noqa: E731
+    got = VL.alone([r(105), r(970), r(1010), r(1100), r(1990), r(1990, "red")], fires, teleop=700)
+    assert [(x["launch_frame"], x["alliance"]) for x in got] == [(105, "blue"), (1100, "blue"), (1990, "blue")]

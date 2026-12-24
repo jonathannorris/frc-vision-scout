@@ -2013,9 +2013,25 @@ Medians over the matches; the camera was re-aimed during some events (Half Moon 
   assumption, not a measurement: nobody has seen or counted the throws at Technology's hubs. The side cameras' counter is no evidence for it, although it names about 20 human throws a match at both
   (experiment 109): at Science only 24 % of its throws lie within 0.2 s of a human throw at the hub in the field camera, it finds about 2 a match in autonomous and the pause after it against the field camera's 25,
   and it does not say whether a throw goes at the hub. Never add its `human_throws` to the fuel of human players. On stills of a Science match (2026oncmp1_qm12) the side cameras do show some fuel near the hub in
-  autonomous, small and dark. The framing is the likely cause, not a proven one. For red it does not explain everything: Sacramento's red also has only
+  autonomous, small and dark. **Since 24 Dec 2026 blue's throws there come from
+  its side camera** (next point); red's are shown by no camera. The framing is the likely cause, not a proven one. For red it does not explain everything: Sacramento's red also has only
   about 11 unbroken frames and still finds 34 throws a match (its fuel is larger in the picture; whether that is the reason was not tested). North Bay's blue has 6 frames as well and gets 16 throws a match, but on weak evidence
   (median margin over a robot 1.4, against 23 at Science), so some of those may be robots' fuel.
+- **Throws from an alliance view** (`view_launches.human_throws`, experiment 109): arcs of the view's kept sightings that fit a throw from the human player's place into the own hub, and better than a launch by any
+  robot. After autonomous only with no launch of the alliance's robots around it: a robot that fires from beside the outpost looks the same. They count only for an alliance whose typical throw the field camera shows for fewer
+  than 12 frames in a row and the view for 15 or more (`throws_from`), and then replace the field camera's, never added. In Ontario 2026 that is blue at Technology (6 against 22 frames) and at North Bay (6 against 21); red's
+  views show 5 to 10 frames, Georgian's 28. At Science, where the field camera knows the throws, 77 % of blue's in autonomous are found. Looked at by a Claude agent, partly blind: 37 of 40 finds of autonomous there were throws
+  by a person, 1 was not, 2 could not be told; 19 of 20 at Technology and North Bay; later in the match all 14.
+
+  | Fuel a match, autonomous | Robots | Human players | Nobody |
+  |---|---|---|---|
+  | Technology blue, before > after | 50.6 > 46.2 | 0.1 > 7.4 | 3.6 > 0.7 |
+  | Technology red (not shown) | 53.6 | 1.8 | 2.5 |
+  | North Bay blue, before > after | 34.2 > 28.4 | 2.8 > 10.5 | 2.5 > 0.7 |
+  | Science blue / red (unchanged) | 47.6 / 53.4 | 10.1 / 7.4 | 0.3 / 0.6 |
+
+  So robots of a red alliance at Technology probably keep about 3 fuel too many in autonomous, 1 a robot, if people threw there as much as at Science. Files: `view_human_throws.csv`, `throws` in `view_launches_report.json`,
+  `human_throws_from_view` in `fuel_report.json`.
 - **Look at the last column of the tool, too:** a camera can show much of a flight and still miss its middle (`human_throws.py` prints the middle third).
 
 ## Known limits
