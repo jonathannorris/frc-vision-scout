@@ -7,7 +7,8 @@ import numpy as np
 import pandas as pd
 
 from frc_vision_scout.track_noshow import (EMPTY_GE3, EMPTY_MAX_SHARE, FLAG_GE3, MAX_SHARE, absent_teams, alliance_presence,
-                                           chain_share, checked_list, checked_played, decide, disqualified,
+                                           chain_share, checked_doubtful, checked_list, checked_played, decide,
+                                           disqualified,
                                            doubt_note, doubtful_teams)
 
 TEAMS = {"red": [111, 222, 333], "blue": [444, 555, 666]}
@@ -185,6 +186,33 @@ def test_reading_the_played_list():
         f.write_text(json.dumps({"absent": [{"team": 1}], "played": [{"alliance": "blue", "checked_by": "x"},
                                                                      {"alliance": "green"}, "junk"]}))
         assert list(checked_played(f)) == ["blue"] and list(checked_list(f)) == [1]
+
+
+def test_a_robot_listed_as_doubtful_is_flagged_alone():
+    shares = {111: 0.8, 222: 0.7, 333: 0.1, 444: 0.9, 555: 0.9, 666: 0.9}
+    e = {"red": [{"team": 333, "alliance": "red", "checked_by": "two Claude agents", "note": "may stand behind the hub"}]}
+    # the rule alone would empty the slot, or would doubt the unread partner as well: only the named team is doubtful
+    for ge3, read, rule in ((0.0, {111, 222, 444, 555, 666}, "empty"), (0.0, {111, 444, 555, 666}, "flag"),
+                            (0.5, {111, 222, 444, 555, 666}, "none")):
+        r = decide(_presence(ge3), TEAMS, read, shares, unsure=e)["red"]
+        assert r["decision"] == "flag" and r["doubtful_teams"] == [333] and r["absent_team"] is None, rule
+        assert r["reason"].startswith("possible_no_show") and f"gives '{rule}'" in r["reason"] and "not confirmed by a person" in r["reason"]
+    # it wins over "played", an absence wins over it, another alliance's and a foreign team's entries change nothing
+    r = decide(_presence(0.0), TEAMS, {111, 444, 555, 666}, shares, played={"red": {}}, unsure=e)["red"]
+    assert r["decision"] == "flag" and r["doubtful_teams"] == [333]
+    r = decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares, listed={333: {"team": 333}}, unsure=e)["red"]
+    assert r["decision"] == "empty" and r["absent_team"] == 333 and "doubtful_teams" not in r
+    plain = decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares)
+    assert decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares, unsure={"red": [{"team": 999}]}) == plain
+    assert decide(_presence(0.0), TEAMS, {111, 222, 444, 555, 666}, shares, unsure=e)["blue"] == plain["blue"]
+
+
+def test_reading_the_doubtful_list():
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "no_show_checks.json"
+        assert checked_doubtful(f) == {}
+        f.write_text(json.dumps({"absent": [{"team": 1}], "doubtful": [{"team": 2, "alliance": "blue"}, {"team": 3}, "junk"]}))
+        assert list(checked_doubtful(f)) == ["blue"] and checked_doubtful(f)["blue"][0]["team"] == 2 and list(checked_list(f)) == [1]
 
 
 if __name__ == "__main__":
