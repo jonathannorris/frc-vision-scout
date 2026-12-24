@@ -155,6 +155,9 @@ def match_fps_fraction(match_id: str) -> Fraction:
 def use_match(match_id: str) -> float:
     """Set FPS to this match's video frame rate (see FPS above) and return it."""
     global FPS
+    from .seasons import check_match
+
+    check_match(match_id)
     FPS = float(match_fps_fraction(match_id))
     return FPS
 

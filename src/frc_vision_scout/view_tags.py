@@ -31,6 +31,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .seasons import game
+
 ENV = "FRC_VIEWS_TAGS"
 GAMMA = 2.0
 SCALES = (2, 3)
@@ -48,7 +50,7 @@ KEEP_MED_M, KEEP_PAIRED = 0.05, 0.05
 ACROSS_MAX_M = 0.35                              # known_lens cameras (side_views.py): median error across the line of sight
 FOLDS = "lens folds inside the view"
 CORNERS = ("tl", "tr", "br", "bl")
-LIBRARY = Path(__file__).with_name("view_camera_library.json")
+LIBRARY = Path(__file__).with_name(game.VIEW_CAMERAS or "none")
 SIGMA_PX = 1.0                                   # corner noise of a tag's median corners
 SIGMA_F, SIGMA_K1, SIGMA_K2 = 20.0, 0.02, 0.02   # spread allowed around the other events' focal and lens
 
@@ -223,7 +225,7 @@ def expected(p: np.ndarray, size) -> dict[int, np.ndarray]:
     R, _ = cv2.Rodrigues(p[3:6])
     cam = (-R.T @ p[6:9]).ravel()
     out = {}
-    for t, (x, y, z, yaw) in G.TAGS.items():
+    for t, (x, y, z, yaw, *_) in G.TAGS.items():
         if z < 0.7:      # outpost and tower tags on the alliance walls: behind or beside these cameras
             continue
         d = cam - [x, y, z]
@@ -342,7 +344,7 @@ def decide(normal: dict, reads: list, squares: list, match_id: str, solve, layou
     quads = usable(tags)
     how = {k: [t for t in quads if tags[t]["how"] == k] for k in ("normal", "darkened")}
     info = {"tags_normal": how["normal"], "tags_darkened": how["darkened"], "tags_located": []}
-    if layout != "split" or tuple(size) != (956, 540):   # no library for other layouts: the caller's solver, more tags
+    if layout != "split" or tuple(size) != (956, 540) or game.VIEW_CAMERAS is None:   # no library for other layouts: the caller's solver, more tags
         if not normal.get("ok") and how["darkened"] and len(quads) >= MIN_TAGS:
             fit = solve({t: tags[t] for t in quads})
             if fit.get("ok") and fit.get("dist_ok", True):

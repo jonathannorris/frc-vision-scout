@@ -2690,6 +2690,11 @@ def main(argv=None) -> int:
             prepare(ek, root, a.quals_only, a.matches)
         return 0
     # run
+    from .seasons import game
+
+    if not game.SCORING and a.until in (None, *POST_STAGES[1:]):
+        print(f"{game.NAME}: no stages after the tracker in this season's folder (seasons/), so the run ends with it", flush=True)
+        a.until = "track"
     if a.matches:
         matches = list(a.matches)
         if a.event_key:
