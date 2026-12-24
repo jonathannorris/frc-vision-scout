@@ -141,13 +141,14 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 24 Dec 2026 the site has 2,296 matches, 815 teams and 26 official in-season events:
+As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
 | Pinnacles (California) | 70 of 71 | Houston weights | two-way | 70 | 69 | 70 | 77 / 10 / 13% | 10.0% |
 | Half Moon Bay (California) | 66 of 67 | Houston weights | two-way | 66 | 65 | 65 | 78 / 8 / 14% | 11.6% |
 | Central Valley (California) | 66 of 67 | Houston weights | two-way | 66 | 49 | 66 | 84 / 6 / 9% | 7.4% |
+| San Francisco (California) | 90 of 91 | Houston weights | two-way | 90 | 82 | 90 | 67 / 15 / 18% | 12.6% |
 | Sacramento (California) | 91 of 91 | Houston weights | two-way | 91 | 89 | 91 | 80 / 9 / 11% | 8.5% |
 | UNC Asheville (North Carolina) | 75 of 75 | Version 4 | two-way | 75 | none | none | 83 / 7 / 10% | 7.9% |
 | Cabarrus (North Carolina) | 71 of 71 | Version 4 | two-way | 71 | none | none | 80 / 11 / 10% | 6.3% |
@@ -162,18 +163,21 @@ As of 24 Dec 2026 the site has 2,296 matches, 815 teams and 26 official in-seaso
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1063 | 1067 | 1078 | 77 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: every event but UNC Asheville and Cabarrus.
-- **Names:** over the 2,296 matches with grades 80 / 8 / 11% of named time is confirmed, probable and unknown.
-  362 matches are flagged for a check of the names.
-- **Robots that did not play:** 135 in 127 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 132, by the owner 1). 34 more in 28 matches "may not have played" and are left out of averages.
-- **Not on the site:** 108 of 2,404 official matches (57 in Houston, 48 in Ontario, 3 in California).
+- **Names:** over the 2,386 matches with grades 80 / 8 / 12% of named time is confirmed, probable and unknown.
+  372 matches are flagged for a check of the names.
+- **Robots that did not play:** 156 in 143 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 153, by the owner 1). 35 more in 29 matches "may not have played" and are left out of averages.
+- **Not on the site:** 109 of 2,495 official matches (57 in Houston, 48 in Ontario, 4 in California).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
   reader alone, because a team had no photo yet. "Not seen" is the share of robot time in gaps longer than a second. Houston's
   screen layout has detector weights of its own.
+- **San Francisco has the weakest names of all events so far**: 67% of named time is confirmed, 15% probable and 18% unknown. Its
+  broadcast cuts off the near corners of the field, and people and monitors stand in front of the near side. For the same reason its
+  robots are often out of sight: 12.6% of the time in gaps longer than a second, about 19% with the short gaps counted too.
 - Every robot has a team number, given by software; no person has confirmed them.
 - **One version for the whole site** (the re-match, live since 23 Dec 2026): all 2,037 matches that were on the site, of 23 events, were
   computed afresh with the same methods, and 24 more from Durham were added the same evening. Only what was entered by hand and the checked camera fits were kept. It ran in one day on the home PC and
