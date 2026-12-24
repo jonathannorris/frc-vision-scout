@@ -1985,7 +1985,7 @@ Medians over the matches; the camera was re-aimed during some events (Half Moon 
 - **Hardly shown:** Half Moon Bay's qualifications, Einstein, and most matches of the Houston divisions. The same counter ran everywhere, so newer code does not change this.
 - **What it does to the figures (an estimate, not measured):** at Half Moon Bay some 5 to 15 fuel a match may be credited to robots although human players threw it, mostly in autonomous; the rest is with nobody. The Houston
   divisions have the same gap in kind. No figure has been changed for it.
-- **Not explained:** at the provincials' Technology division the camera shows the throws, but human players get 3 fuel a match, against 26 at Science.
+- **Not explained:** at the provincials' Technology division the camera shows the throws, but human players get 2.5 fuel a match, against 26 at Science.
 
 ## Known limits
 
