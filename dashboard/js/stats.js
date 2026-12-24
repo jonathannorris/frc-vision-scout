@@ -55,6 +55,17 @@ export function compareNote(meta, figs) {
     att.length ? `Attempts are fuel sent at the hub, in or not.${att.some((n) => n.few) ? " A + means at least that many: too few were seen to count them all." : ""}${att.length < N.length ? " A dash: not counted." : ""}` : "",
     N.some((n) => n.pass !== null) ? PASS_NOTE : ""].filter(Boolean).join(" ");
 }
+// a broadcast that showed one camera's picture over the whole frame, without the two close views of the hubs (meta.broadcast and
+// meta.alliance_views, written by the pipeline for every match): what that means for the numbers, else ""
+export function oneCamera(meta) {
+  const b = meta.broadcast, v = meta.alliance_views;
+  return !!b && b.end_views === false && !!v && v.note === "layout without alliance views";
+}
+export function cameraNote(meta) {
+  if (!oneCamera(meta)) return "";
+  const counted = SLOTS.some((s) => attemptsOf(meta, s));
+  return `One camera only: ${counted ? "" : "scoring attempts could not be counted, and "}robots behind the hub can be out of sight.`;
+}
 // where each of the six was, as small heat maps: the quick look, and another way to pick a robot
 export function mapsHtml(meta) {
   const on = SLOTS.filter((s) => meta.robots[s].heat && !isAbsent(meta, s) && !isDoubtful(meta, s));

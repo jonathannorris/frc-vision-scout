@@ -12,7 +12,7 @@ import { SLOTS, loadIndex, loadField, loadMeta, loadMatch, trackAt, fuelAt, team
 import { setStyle } from "./draw.js";
 import { Playback, shapeSvg, liveRow } from "./playback.js";
 import { AutoView } from "./autoview.js";
-import { mapsHtml, compareHtml, compareNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
+import { mapsHtml, compareHtml, compareNote, cameraNote, robotDetail, drawRobotMap, topRobot, sureText, shortNote, teamOf, scoutingTable, allianceTable } from "./stats.js";
 import { loadFigures } from "./home.js";
 import { installTapTips } from "./touch.js";
 import { EventsView } from "./events.js";
@@ -251,6 +251,7 @@ class App {
     this.matchId = id; this.robotsMeta = meta; this.robotsFigs = figs;
     $("robotsTables").innerHTML = `<h3>Each robot</h3><div class="table-wrap">${scoutingTable(meta, figs)}</div><h3>Who scored the fuel, shift by shift</h3><div class="table-wrap">${allianceTable(meta)}</div>${meta.tba && meta.tba.periods ? `<h3>Our count beside the official one</h3><div class="table-wrap">${periodComparison(meta)}</div>` : ""}`;
     $("robotsMaps").innerHTML = mapsHtml(meta);
+    $("robotsCamera").textContent = cameraNote(meta); $("robotsCamera").hidden = !cameraNote(meta);
     this.drawRobots(); this.drawRobotMaps();
   }
   drawRobots() {
