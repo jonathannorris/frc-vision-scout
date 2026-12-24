@@ -89,6 +89,17 @@
     "FRC_MATCHER_BASE_LIBRARY": "/home/deck/frc-rematch/models/base_run_2026casac"
    },
    "note": "new event, not on the site; a week after Sacramento: waits for its photos (photos.sh adds those in stores/)"
+  },
+  {
+   "event": "2026ontor",
+   "run": "2026ontor-more",
+   "keep_folders": true,
+   "overlap_group": 3,
+   "library_from": "/home/deck/frc-rematch/ontor3/library_match",
+   "env": {
+    "FRC_MATCHER_WHOLE_EVENT": 1
+   },
+   "note": "qm7, qm9 and qm11 of Humber (one camera), never on the site; named with the photos of the re-match's other 70 matches, as Humber's first matches were"
   }
  ],
  "queue": {

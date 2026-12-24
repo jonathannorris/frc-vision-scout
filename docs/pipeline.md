@@ -1591,6 +1591,23 @@ On the 222 Ontario provincials matches of experiment 71 only `no_reference` woul
 `matcher_first` and `matcher_only` are unchanged: they still stop at the start when the matcher's files are
 missing.
 
+#### Open question: more photos can lower the confirmed share (23 Dec 2026)
+
+Durham's 24 further matches (22 with one camera all match, all after the event's twelfth match) were named a second time with the photos of the whole event
+(`FRC_MATCHER_WHOLE_EVENT=1`). The confirmed share of the 22 fell from 80.1 to 77.0 %; qm26 from 88 to 62 %, qm42 from 77 to 51 %. In the ten matches compared
+robot by robot, every robot whose alliance was not in doubt kept its name and its places: only "confirmed" turned into "probable". Over the 24, 1,240 s of robot
+time lost "confirmed" and 440 s won it, by team: 781, 188, 7480, 9569 and 2708 lost, 7603 won. The first version was put back.
+
+**Were the lost ones wrong names, or right names no longer confirmed?** Right ones, as far as looked at: a Claude agent (not a person) looked at enlarged pictures
+from the lost stretches of the 15 robots that lost 15 s or more. In 6 of them the number can be read there, and it is the name given (781 in qm26, qm29 and qm42,
+7480 in qm26 and qm42, 2708 in qm27). In the other 9 it cannot be read; none shows another team's number, and 188 has the same slanted light bar in all four
+matches. Not shown: that every second of these stretches is right, or that nothing wrong was among the names lost for less than 15 s.
+
+**Still open: why.** Small pictures alone do not explain it, since the same pictures were confirmed with fewer photos. The photos added are nearly all of other
+matches of the event that came later. One guess, not tested: with more photos of every team, the best photo of a wrong team comes closer, and the margin shrinks.
+Until this is settled there is no second pass over one-camera matches. For the first twelve matches of an event with alliance views it stays: it helped there.
+The pass keeps only the export before (`first/before`), not `data/out` and `data/work`.
+
 ### Name certainty grades (on by default since 19 Dec 2026)
 
 The tracker writes `data/out/<match>/identity_joins.json` (where each robot's track joins two pieces), and the
