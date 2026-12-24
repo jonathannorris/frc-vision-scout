@@ -44,6 +44,10 @@ optimum where one is found cheaply, else exactly as before.
      no fixed variable can change in an optimal solution and UB is the optimum ("rc_core_exact").
   4. Anything not proven this way (LP fractional without the core, LP or core not solved, the check failing) falls
      back to the original model, solved exactly as before with the full time limit ("legacy").
+  With Blood (native.stitch), 2 begins with prices for the pieces that several robots want: each robot's cheapest path at
+  these prices, together less the prices, is the lower bound of 2. Paths that share no piece are the optimum ("lp_exact")
+  without HiGHS; else 3 starts from the prices, and a column is fixed when the cheapest path through it costs more than tau above the
+  robot's cheapest. Named robots only (groups of one).
 Relaxed rules (Relax, experiment 100; used by track.run only where asked, None = everything above unchanged):
   - reads are strong evidence, not a ban: a robot of the same alliance may take a tracklet read as another team, at
     read_pen (+ read_pen_each x the weight of its reads, at most read_pen_max) and without the bonus; the bonus too
@@ -250,14 +254,25 @@ def commodity_groups(commodities: list[tuple[str, object]], elig: dict, read_tea
 def _build(groups, pal, elig, seeded, read_team, app_cost, sumc_of, f0_of, f1_of, f_first, f_last, links, pairs,
            relax: Relax | None = None):
     """The model with one commodity per group carrying len(ks) units (singleton groups: the original model's
-    variables, costs and rows, in the same order). Returns (c, is_u, A_eq, b_eq, A_ub, b_ub, U, S, E, L)."""
-    cost, is_u = [], []
+    variables, costs and rows, in the same order). Returns (c, is_u, A_eq, b_eq, A_ub, b_ub, U, S, E, L); L holds only
+    the links of groups of several robots (_paths)."""
+    cost, is_u = [], []            # numbers for a group's pieces, then an array for its links, then the next group's
     U, S, E, L = {}, {}, {}, {}
+    n = 0
+    size = max((max(a, b) for a, b, _ in links), default=-1) + 1
+    size = max([size, *(max(e, default=-1) + 1 for e in elig.values())])
+    la, lb = (np.fromiter((x[k] for x in links), np.int64, len(links)) for k in (0, 1))
+    lc = np.fromiter((x[2] for x in links), float, len(links))
+    if relax is not None:
+        near = np.fromiter(((a, b) in relax.near for a, b, _ in links), bool, len(links))
+    flows = []                     # (columns, their pieces' u, 0 into / 1 out of the piece) of the links
 
     def add(c, ui):
+        nonlocal n
         cost.append(c)
         is_u.append(ui)
-        return len(cost) - 1
+        n += 1
+        return n - 1
 
     for g, (al, ks, team) in enumerate(groups):
         p = pal[al]
@@ -272,30 +287,32 @@ def _build(groups, pal, elig, seeded, read_team, app_cost, sumc_of, f0_of, f1_of
             if i in seeded and p[i] >= 0.5:
                 S[i, g] = add(LATE_COST * max(0, f0_of[i] - f_first) / cfg.FPS, 0)
                 E[i, g] = add(LATE_COST * max(0, f_last - f1_of[i]) / cfg.FPS, 0)
-        for a, b, c in links:
-            if (a, g) in U and (b, g) in U:
-                # the far links kept for a read tracklet are for the robot of its read, not for one that overrules it
-                if relax is not None and (a, b) not in relax.near and team not in (read_team.get(a), read_team.get(b)):
-                    continue
-                L[a, b, g] = add(c, 0)
-    n = len(cost)
-    er, ec, ev, eb = [], [], [], []
-    inl, outl = {}, {}
-    for (a, b, g), j in L.items():
-        outl.setdefault((a, g), []).append(j)
-        inl.setdefault((b, g), []).append(j)
-    for (i, g), j in U.items():
-        r = len(eb)
-        cols = [j] + ([S[i, g]] if (i, g) in S else []) + inl.get((i, g), [])
-        er += [r] * len(cols)
-        ec += cols
-        ev += [1.0] + [-1.0] * (len(cols) - 1)
-        eb.append(0.0)
-        cols = [j] + ([E[i, g]] if (i, g) in E else []) + outl.get((i, g), [])
-        er += [r + 1] * len(cols)
-        ec += cols
-        ev += [1.0] + [-1.0] * (len(cols) - 1)
-        eb.append(0.0)
+        nth = np.full(size, -1)    # a piece's place among the u variables of all groups, -1: not for this group
+        mine = [i for i, g2 in U if g2 == g]
+        nth[mine] = np.arange(len(U) - len(mine), len(U))
+        take = (nth[la] >= 0) & (nth[lb] >= 0)
+        if relax is not None:   # the far links kept for a read tracklet are for the robot of its read, not for one that overrules it
+            read = np.zeros(size, bool)
+            read[[i for i in mine if read_team.get(i) == team]] = True
+            take &= near | read[la] | read[lb]
+        take = np.flatnonzero(take)
+        cols = np.arange(n, n + len(take))
+        flows.append((cols, nth[la[take]], nth[lb[take]]))
+        if len(ks) > 1:
+            L.update(((a, b, g), j) for a, b, j in zip(la[take].tolist(), lb[take].tolist(), cols.tolist()))
+        cost.append(lc[take])
+        is_u.append(np.zeros(len(take)))
+        n += len(take)
+    er, ec, ev, eb = [], [], [], [0.0] * (2 * len(U))      # rows 2k: into the k-th u, 2k + 1: out of it
+    for k, (key, j) in enumerate(U.items()):
+        er += (2 * k, 2 * k + 1)
+        ec += (j, j)
+        ev += (1.0, 1.0)
+        for side, extra in enumerate((S, E)):
+            if key in extra:
+                er.append(2 * k + side)
+                ec.append(extra[key])
+                ev.append(-1.0)
     s_of = {g: [] for g in range(len(groups))}
     e_of = {g: [] for g in range(len(groups))}
     for (i, g), j in S.items():
@@ -323,9 +340,12 @@ def _build(groups, pal, elig, seeded, read_team, app_cost, sumc_of, f0_of, f1_of
             ur += [len(ub)] * len(js)
             uc += js
             ub.append(1.0)
-    A_eq = coo_matrix((ev, (er, ec)), shape=(len(eb), n)).tocsr()
+    cols, out, into = (np.concatenate([f[k] for f in flows]) if flows else np.zeros(0, np.int64) for k in range(3))
+    A_eq = coo_matrix((np.concatenate([ev, np.full(2 * len(cols), -1.0)]),
+                       (np.concatenate([er, 2 * into, 2 * out + 1]).astype(np.int64), np.concatenate([ec, cols, cols]).astype(np.int64))),
+                      shape=(len(eb), n)).tocsr()
     A_ub = coo_matrix((np.ones(len(uc)), (ur, uc)), shape=(len(ub), n)).tocsr()
-    return (np.array(cost, float), np.array(is_u, bool), A_eq, np.array(eb, float), A_ub, np.array(ub, float),
+    return (np.hstack([[], *cost]), np.hstack([[], *is_u]).astype(bool), A_eq, np.array(eb, float), A_ub, np.array(ub, float),
             U, S, E, L)
 
 
@@ -344,26 +364,32 @@ def _exact_01(x, A_eq, b_eq, A_ub, b_ub):
     return xr
 
 
-def _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, budget: float, info: dict, core: bool = True):
+def _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, budget: float, info: dict, core: bool = True, group=None):
     """The fast exact steps (module doc, 2, and 3 when core). Returns the proven-optimal 0/1 vector, or None
-    (info["why"])."""
+    (info["why"]). group: the group of every u variable, for the paths' prices (native.stitch); None = the solver only."""
     t0 = time.time()
 
     def left():
         return budget - (time.time() - t0)
 
-    lp = linprog(c, A_ub=A_ub if len(b_ub) else None, b_ub=b_ub if len(b_ub) else None, A_eq=A_eq, b_eq=b_eq,
-                 bounds=(0, 1), method="highs-ds", options={"time_limit": max(1.0, left())})
+    got = None if group is None else native.use("stitch", c, is_u, A_eq, b_eq, A_ub, group, core, info)
+    dearer = None
+    if got is not None:
+        x_lp, y_eq, y_ub, dearer = got
+        fun = None if x_lp is None else float(c @ x_lp)
+    else:
+        lp = linprog(c, A_ub=A_ub if len(b_ub) else None, b_ub=b_ub if len(b_ub) else None, A_eq=A_eq, b_eq=b_eq,
+                     bounds=(0, 1), method="highs-ds", options={"time_limit": max(1.0, left())})
+        if lp.status != 0 or lp.x is None:
+            info["lp_s"], info["why"] = round(time.time() - t0, 2), f"LP not solved: {lp.message}"
+            return None
+        x_lp, fun, y_eq = lp.x, float(lp.fun), np.asarray(lp.eqlin.marginals, float)
+        y_ub = np.minimum(np.asarray(lp.ineqlin.marginals, float), 0.0) if len(b_ub) else np.zeros(0)
     info["lp_s"] = round(time.time() - t0, 2)
-    if lp.status != 0 or lp.x is None:
-        info["why"] = f"LP not solved: {lp.message}"
-        return None
-    y_eq = np.asarray(lp.eqlin.marginals, float)
-    y_ub = np.minimum(np.asarray(lp.ineqlin.marginals, float), 0.0) if len(b_ub) else np.zeros(0)
     d = c - A_eq.T @ y_eq - (A_ub.T @ y_ub if len(b_ub) else 0.0)
     lb = float(y_eq @ b_eq + y_ub @ b_ub + np.minimum(d, 0.0).sum())
-    info.update(lb=lb, lp=float(lp.fun))
-    xr = _exact_01(lp.x, A_eq, b_eq, A_ub, b_ub)
+    info.update(lb=lb, **({} if fun is None else {"lp": fun}))
+    xr = _exact_01(x_lp, A_eq, b_eq, A_ub, b_ub)
     if xr is not None:
         ubv = float(c @ xr)
         info.update(ub=ubv, gap_cert=ubv - lb)
@@ -377,6 +403,8 @@ def _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, budget: float, info: dict, core: bool
     A_all = (vstack([A_eq, A_ub]) if len(b_ub) else A_eq).tocsc()
     lo_all = np.concatenate([b_eq, np.full(len(b_ub), -np.inf)])
     hi_all = np.concatenate([b_eq, b_ub])
+    if dearer is not None:   # a stronger bound than one column's reduced cost: the whole path through it
+        d = np.where(d < 0, d, np.maximum(d, dearer))
     for tau in RC_TAUS:
         if left() < 1.0:
             info["why"] = "fast time share used up"
@@ -494,9 +522,8 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
         from .track_joint import HELD_BONUS
 
         ok = {(a, b) for a, b in held if any(a in elig[al] and b in elig[al] for al in elig)}
-        links = sorted({**{(a, b): c for a, b, c in links},
-                        **{(a, b): dict(((x, y), c) for x, y, c in links if (x, y) in ok).get((a, b), 1.0) - HELD_BONUS
-                           for a, b in ok}}.items())
+        cost_of = {(a, b): c for a, b, c in links}
+        links = sorted({**cost_of, **{ab: cost_of.get(ab, 1.0) - HELD_BONUS for ab in ok}}.items())
         links = [(a, b, c) for (a, b), c in links]
         if relax is not None:
             relax.near |= ok
@@ -518,7 +545,7 @@ def solve(tracks, tl: pd.DataFrame, d: pd.DataFrame, f_first: int, f_last: int,
         c, is_u, A_eq, b_eq, A_ub, b_ub, Uf, Sf, Ef, Lf = _build(groups, pal, elig, seeded, read_team, app_cost,
                                                               sumc_of, f0_of, f1_of, f_first, f_last, links, pairs, relax)
         info: dict = {}
-        x = _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, FAST_SHARE * time_limit, info, core=mode == "core")
+        x = _fast(c, is_u, A_eq, b_eq, A_ub, b_ub, FAST_SHARE * time_limit, info, core=mode == "core", group=[g for _, g in Uf])
         log["milp_fast"] = {"mode": mode, "groups": [len(ks) for _, ks, _ in groups], "vars": int(len(c)),
                             "int_vars": int(is_u.sum()), **{k: (round(v, 6) if isinstance(v, float) else v)
                                                             for k, v in info.items()}}

@@ -1,0 +1,189 @@
+namespace kern
+
+// 9. track_milp._fast: prices for the pieces that more than one robot wants, so that the solver needs only the links that
+// can matter. For given prices every robot (group) takes its cheapest path on its own; the pieces are nodes in time order.
+
+/// Order of n nodes in which every link a -> b goes forward: place[node]. Returns how many got one (fewer than n: a circle).
+@export("path_order") @overflow(wrap)
+pub fn path_order(a: [i64], b: [i64], mut place: [i64], mut open: [i64], mut at: [i64], mut to: [i64]) -> i64 {
+    let n = place.len()
+    for i in 0..n { open[i] = 0 }
+    for i in 0..n + 1 { at[i] = 0 }
+    for i in 0..a.len() {
+        at[a[i].to_u64() + 1] += 1
+        open[b[i].to_u64()] += 1
+    }
+    for i in 0..n { at[i + 1] += at[i] }
+    // place holds, until the end, where the next link out of a node goes
+    for i in 0..n { place[i] = at[i] }
+    for i in 0..a.len() {
+        let x = a[i].to_u64()
+        to[place[x].to_u64()] = b[i]
+        place[x] += 1
+    }
+    let m = a.len()
+    // the queue lies behind the links in `to`
+    let head: u64 = 0
+    let tail: u64 = 0
+    for i in 0..n {
+        if open[i] == 0 {
+            to[m + tail] = i.to_i64()
+            tail += 1
+        }
+    }
+    while head < tail {
+        let x = to[m + head].to_u64()
+        place[x] = head.to_i64()
+        head += 1
+        for k in at[x].to_u64()..at[x + 1].to_u64() {
+            let y = to[k].to_u64()
+            open[y] -= 1
+            if open[y] == 0 {
+                to[m + tail] = y.to_i64()
+                tail += 1
+            }
+        }
+    }
+    head.to_i64()
+}
+
+/// Every group's cheapest path at the prices z: come (cost of reaching a node), w (its own cost with the prices), before (the
+/// link it is reached by, -1: none), last (a group's last node). Returns the bound.
+@overflow(wrap)
+fn sweep(gp: [i64], cap: [f64], ptr: [i64], from: [i64], cost: [f64], cu: [f64], cs: [f64], ce: [f64], rp: [i64], rn: [i64], z: [f64], far: f64,
+         mut w: [f64], mut come: [f64], mut upto: [f64], mut before: [i64], mut last: [i64], mut best: [f64]) -> f64 {
+    let bound = 0.0
+    for i in 0..cu.len() { w[i] = cu[i] }
+    for r in 0..z.len() {
+        if z[r] > 0.0 {
+            bound = bound - z[r]
+            for k in rp[r].to_u64()..rp[r + 1].to_u64() { w[rn[k].to_u64()] += z[r] }
+        }
+    }
+    for g in 0..cap.len() {
+        let low = far
+        let end = -1i64
+        for i in gp[g].to_u64()..gp[g + 1].to_u64() {
+            let c = far
+            let p = -1i64
+            if cs[i] < c { c = cs[i] }
+            for k in ptr[i].to_u64()..ptr[i + 1].to_u64() {
+                let t = upto[from[k].to_u64()] + cost[k]
+                if t < c {
+                    c = t
+                    p = k.to_i64()
+                }
+            }
+            come[i] = c
+            before[i] = p
+            upto[i] = c + w[i]
+            if upto[i] + ce[i] < low {
+                low = upto[i] + ce[i]
+                end = i.to_i64()
+            }
+        }
+        best[g] = low
+        last[g] = end
+        bound = bound + cap[g] * low
+    }
+    bound
+}
+
+/// Prices z (one for every row "at most one of these nodes", rp and rn) that push up the bound: `rounds` steps of the volume
+/// algorithm from the z given. Paths that break no row are a solution; `on` and `by` keep the cheapest one seen (its nodes and
+/// the link each is reached by). A solution as cheap as the bound is the best there is: then the search ends.
+/// At the z it ends with: come, upto (with the node), onward (cost from a node to the end) and best a group.
+/// Nodes lie group after group (gp) and in an order in which links go forward; ptr, from, cost: the links into a node.
+/// k: far (stands for "no way"), share of a new path in the mean, first step, first target above the bound, gap that counts as none.
+/// out: the bound, the cheapest solution (far: none), rounds taken.
+@export("path_prices") @overflow(wrap)
+pub fn path_prices(gp: [i64], cap: [f64], ptr: [i64], from: [i64], cost: [f64], cu: [f64], cs: [f64], ce: [f64], rp: [i64], rn: [i64], rounds: i64, k: [f64],
+                   mut z: [f64], mut come: [f64], mut upto: [f64], mut onward: [f64], mut best: [f64], mut last: [i64], mut before: [i64], mut w: [f64],
+                   mut mean: [f64], mut path: [f64], mut trial: [f64], mut on: [i64], mut by: [i64], mut out: [f64]) {
+    let far = k[0]
+    let top = sweep(gp, cap, ptr, from, cost, cu, cs, ce, rp, rn, z, far, mut w, mut come, mut upto, mut before, mut last, mut best)
+    let now = top
+    let share = k[1]
+    let step = k[2]
+    let above = k[3]
+    let target = top + above
+    let cheapest = far
+    let idle: u64 = 0
+    let taken: u64 = 0
+    for r in 0..z.len() { trial[r] = z[r] }
+    for t in 0..rounds.to_u64() {
+        taken = t
+        // the paths of the last sweep: do they break a row, and what do they cost?
+        for i in 0..cu.len() { path[i] = 0.0 }
+        let whole = true
+        for g in 0..cap.len() {
+            if cap[g] != 1.0 || best[g] >= 0.5 * far { whole = false }
+            let i = last[g]
+            while i >= 0 {
+                path[i.to_u64()] = cap[g]
+                let q = before[i.to_u64()]
+                i = if q < 0 { q } else { from[q.to_u64()] }
+            }
+        }
+        let price = now
+        for r in 0..z.len() {
+            let v = -1.0
+            for q in rp[r].to_u64()..rp[r + 1].to_u64() { v = v + path[rn[q].to_u64()] }
+            if v > 0.0 { whole = false }
+            price = price - trial[r] * v
+        }
+        if whole && price < cheapest {
+            cheapest = price
+            for i in 0..cu.len() {
+                on[i] = if path[i] > 0.0 { 1i64 } else { 0i64 }
+                by[i] = before[i]
+            }
+        }
+        if cheapest - top <= k[4] || above < 1e-4 { break }
+        if cheapest < target { target = cheapest }
+        // the mean of the paths so far, the new one with weight `share`
+        let new = if t == 0 { 1.0 } else { share }
+        for i in 0..cu.len() { mean[i] = (if t == 0 { 0.0 } else { mean[i] * (1.0 - new) }) + new * path[i] }
+        let size = 0.0
+        for r in 0..z.len() {
+            let v = -1.0
+            for q in rp[r].to_u64()..rp[r + 1].to_u64() { v = v + mean[rn[q].to_u64()] }
+            if v < 0.0 && z[r] <= 0.0 { v = 0.0 }
+            trial[r] = v
+            size = size + v * v
+        }
+        if size < 1e-12 { break }
+        let s = step * (target - top) / size
+        for r in 0..z.len() {
+            let v = z[r] + s * trial[r]
+            trial[r] = if v > 0.0 { v } else { 0.0 }
+        }
+        now = sweep(gp, cap, ptr, from, cost, cu, cs, ce, rp, rn, trial, far, mut w, mut come, mut upto, mut before, mut last, mut best)
+        if now > top {
+            if now - top > 0.02 * (target - top) { idle = 0 } else { idle += 1 }
+            top = now
+            for r in 0..z.len() { z[r] = trial[r] }
+            if step < 1.8 { step = step * 1.05 }
+        } else { idle += 1 }
+        if target - top < 0.2 * above { target = top + above }
+        if idle >= 12 {
+            // the target is too high, or the steps too long
+            above = above * 0.6
+            target = top + above
+            idle = 0
+        }
+    }
+    out[0] = sweep(gp, cap, ptr, from, cost, cu, cs, ce, rp, rn, z, far, mut w, mut come, mut upto, mut before, mut last, mut best)
+    out[1] = cheapest
+    out[2] = taken.to_f64()
+    for i in 0..cu.len() { onward[i] = ce[i] }
+    let i = cu.len()
+    while i > 0 {
+        i -= 1
+        for q in ptr[i].to_u64()..ptr[i + 1].to_u64() {
+            let a = from[q].to_u64()
+            let c = cost[q] + w[i] + onward[i]
+            if c < onward[a] { onward[a] = c }
+        }
+    }
+}
