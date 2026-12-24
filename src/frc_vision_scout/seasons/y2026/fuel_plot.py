@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import config as cfg
+from ... import config as cfg
 
 SHADE_HEX = {"R1": "#e12828", "R2": "#ff9100", "R3": "#ff46af", "B1": "#1969e1", "B2": "#00b5be", "B3": "#7d3cbe"}
 HP_HEX, UN_HEX = "#8a8a8a", "#d0d0d0"

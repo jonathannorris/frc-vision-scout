@@ -110,8 +110,8 @@ class Balls:
     name = "balls"
 
     def __init__(self, m: str):
-        from . import shots_detect as SD
-        from .shots import stream_window
+        from .seasons.y2026 import shots_detect as SD
+        from .seasons.y2026.shots import stream_window
 
         self.m = m
         self.first, self.stop = stream_window(m)
@@ -126,7 +126,7 @@ class Balls:
         pass
 
     def finish(self):
-        from . import shots_detect as SD
+        from .seasons.y2026 import shots_detect as SD
 
         items = self.col.end()
         if self.col.err:
@@ -143,7 +143,7 @@ class Taps:
     """What detect.run feeds: every part, each on its own feet."""
 
     def __init__(self, m: str, det, looker=None):
-        from . import shots_detect as SD
+        from .seasons.y2026 import shots_detect as SD
 
         cfg.use_match(m)
         self.m, self.parts, self.out = m, [], {}

@@ -16,9 +16,9 @@ import json
 import numpy as np
 import pandas as pd
 
-from .config import out_dir, work_dir
-from . import config as cfg
-from .overlay import load_overlay, load_summary
+from ...config import out_dir, work_dir
+from ... import config as cfg
+from ...overlay import load_overlay, load_summary
 
 SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
 LOOKBACK = 20        # frames: a ball launched this long before a clip is still seen in the air during it

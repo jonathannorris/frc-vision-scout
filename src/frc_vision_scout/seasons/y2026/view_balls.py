@@ -26,6 +26,8 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
+from ...interlace import row_comb
+
 ROWS = (540, 905)
 RIGHT_X0 = 964                                   # first column of the right view (views._SPLIT)
 LOW, HIGH = (12, 70, 80), (37, 255, 255)         # OpenCV hue, saturation, value
@@ -58,7 +60,7 @@ FIELD = Area(rows=(0, 540), left=(0,), blank=(), mask=(270, 960))       # the fi
 def field_area(spec=None) -> Area:
     """The one field camera in a raw frame: all rows that show it (layout.camera_rows), without the score bar. spec: the match's layout; None =
     Houston's and California's, whose camera ends at the stone strip."""
-    from .layout import COMPOSITES, bar_boxes, camera_rows
+    from ...layout import COMPOSITES, bar_boxes, camera_rows
 
     spec = COMPOSITES["cmp2026"] if spec is None else spec
     a, b = camera_rows(spec)
@@ -277,22 +279,11 @@ def find(frames, first: int, last: int, area: Area = SPLIT) -> tuple[np.ndarray,
     return s.done()
 
 
-def row_comb(a: np.ndarray, b: np.ndarray) -> float:
-    """How striped the moving parts of picture b are (a = the frame before): difference of a row to the next rows over its
-    difference to the rows after them. About 0.5 for a normal picture, over 1.6 for one woven from two instants."""
-    a, b = (cv2.cvtColor(x, cv2.COLOR_BGR2GRAY).astype(np.float32) for x in (a, b))
-    moving = abs(a - b)[2:-2] > 25
-    if moving.sum() < 500:
-        return float("nan")
-    near = abs(b[2:-2] - 0.5 * (b[1:-3] + b[3:-1]))[moving].sum()
-    return float(near / max(abs(b[2:-2] - 0.5 * (b[:-4] + b[4:]))[moving].sum(), 1e-6))
-
-
 def woven(match_id: str, first: int, last: int, area: Area) -> bool:
     """Are the match's frames interlaced (a whole division of the 2026 Championship is)? A fast ball is then two striped
     ghosts. Decided on COMB_FRAMES frames over the match."""
-    from .config import video_frame_step, video_path
-    from .video import open_video
+    from ...config import video_frame_step, video_path
+    from ...video import open_video
 
     cap, k, got = open_video(video_path(match_id)), video_frame_step(match_id), []
     rows = slice(area.rows[0] + 176, area.rows[1])                # below the score bar
@@ -328,8 +319,8 @@ KEPT_FILE, KEPT_FIELD = "view_ball_sightings.npz", "field_ball_sightings.npz"   
 
 def _kept_signature(match_id: str, area: Area = SPLIT) -> dict:
     """The settings the sightings depend on (JSON types, as read back)."""
-    from .config import video_frame_step
-    from .layout import match_spec
+    from ...config import video_frame_step
+    from ...layout import match_spec
 
     return {"k": int(video_frame_step(match_id)), "layout": match_spec(match_id).as_dict(), "rows": list(ROWS), "right_x0": RIGHT_X0, "colour": [list(LOW), list(HIGH)],
             "background": [SHORT, SHORT_MAX, LONG, LONG_STEP, LONG_SHARE, LONG_MIN, DIFFERS], "piece_min": PIECE_MIN, "columns": list(COLUMNS), "mask": list(MASK_SHAPE),
@@ -340,7 +331,7 @@ def _open_kept(match_id: str, first: int, last: int, area: Area) -> tuple[dict, 
     """(settings, file) of kept sightings that hold for these frames, settings and video; None without."""
     import json
 
-    from .config import video_path, work_dir
+    from ...config import video_path, work_dir
 
     p = work_dir(match_id, "shots") / (KEPT_FILE if area == SPLIT else KEPT_FIELD)
     if not p.exists():
@@ -361,7 +352,7 @@ def _load_kept(match_id: str, first: int, last: int, area: Area = SPLIT, workers
     meta, p = kept
     with np.load(p, allow_pickle=False) as z:
         if area == FIELD:
-            from .parallel import fork_map
+            from ...parallel import fork_map
 
             y = {"meta_first": meta["first"], "yellow": z["yellow"], "ends": z["ends"]}
             got = fork_map(lambda ab: _cut(y, *ab), halves(first, last) if workers > 1 else [(first, last)], workers)
@@ -374,7 +365,7 @@ def _save_kept(match_id: str, first: int, last: int, area: Area, **arrays) -> No
     import json
     import os
 
-    from .config import video_path, work_dir
+    from ...config import video_path, work_dir
 
     p = work_dir(match_id, "shots") / (KEPT_FILE if area == SPLIT else KEPT_FIELD)
     tmp = p.with_name(f".{p.stem}.{os.getpid()}.npz")
@@ -392,7 +383,7 @@ def search(match_id: str, first: int, last: int, workers: int = 1, area: Area = 
     and used again while settings and video are the same; a match whose video is gone is read from there. In the split layout
     the field picture's yellow is then kept too, from the same pass over the video: passes are counted from it.
     field_too (area SPLIT, nothing kept): the field picture is searched in the same pass and held for the next call."""
-    from .config import video_path
+    from ...config import video_path
     from .shots_detect import _video_gone, keep_enabled
 
     if area == FIELD and (match_id, first, last) in _HELD:
@@ -427,8 +418,8 @@ def _search(match_id: str, first: int, last: int, workers: int, areas: list, raw
     over a match's video (yellow only with field, the share with field or grey); with two workers each half of the match in a process of its own.
     A half reads 5 s into the other one, so it sees the same background; the joined result equals the single search. raw:
     frames as broadcast (rows of the file), not canonical ones; of interlaced ones one instant."""
-    from .parallel import fork_map
-    from .video import _iter_raw, iter_frames
+    from ...parallel import fork_map
+    from ...video import _iter_raw, iter_frames
 
     comb = raw and woven(match_id, first, last, areas[0])
     if comb:
@@ -477,7 +468,7 @@ def _cut(z, first: int, last: int) -> tuple[np.ndarray, np.ndarray]:
 def kept_grey(match_id: str) -> np.ndarray | None:
     """How often (0-255 = always) each pixel of the field picture's top rows had a title banner's dark grey, from the kept
     field sightings: where the banner is, a flight is hidden."""
-    from .config import work_dir
+    from ...config import work_dir
 
     held = [v[2] for k, v in _HELD.items() if k[0] == match_id]
     if held:

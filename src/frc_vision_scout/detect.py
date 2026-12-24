@@ -348,7 +348,7 @@ def _prefetched(it, depth: int = 64):
     """Run a frame iterator in a background thread (OpenCV decoding releases the GIL), so decoding overlaps the
     network. Yields the same items in the same order. The thread ends with its reader, also when that fails: one left waiting
     keeps its frames in memory (experiment 105)."""
-    from .shots_fastfit import prefetch
+    from .parallel import prefetch
 
     yield from prefetch(it, depth)
 

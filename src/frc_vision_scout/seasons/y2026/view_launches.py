@@ -63,10 +63,10 @@ import pandas as pd
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial import cKDTree
 
-from . import field_geometry as GEO
-from . import native
+from ... import field_geometry as GEO
+from ... import native
 from . import view_balls as VB
-from .parallel import fork_map
+from ...parallel import fork_map
 from .shots import HP_XY, OWN_SIDE_TOL_M, SLOTS
 
 ENV = "FRC_VIEW_LAUNCHES"
@@ -1520,7 +1520,7 @@ def tables(c: Counter, start: int, end: int, teams: dict, stalls=None) -> tuple[
 def _end_views(match_id: str, start: int, end: int, n: int, field_too: bool = False) -> tuple[list[Picture], int]:
     """(pictures, balls) of the split layout: the two alliance views with a camera fit. field_too: search the field picture
     in the same pass (view_passes)."""
-    from .views import load_cameras
+    from ...views import load_cameras
 
     doc = load_cameras(match_id)
     fits = {} if doc is None or doc.get("layout") != "split" else doc["cameras"]
@@ -1540,8 +1540,8 @@ def field_pane(spec=None) -> Pane:
 
 def field_camera(match_id: str) -> FieldViewCamera:
     """The match's field camera in the rows of the searched area. The calibration is in the field window's rows (layout.normalise)."""
-    from .field import load_calibration
-    from .layout import match_spec
+    from ...field import load_calibration
+    from ...layout import match_spec
 
     spec = match_spec(match_id)
     return FieldViewCamera(load_calibration(match_id).camera, spec.field_y0 - VB.field_area(spec).rows[0])
@@ -1549,7 +1549,7 @@ def field_camera(match_id: str) -> FieldViewCamera:
 
 def _field_view(match_id: str, start: int, end: int, n: int) -> tuple[list[Picture], int]:
     """(picture, balls) of a layout whose field camera sees whole flights with large balls."""
-    from .layout import match_spec
+    from ...layout import match_spec
 
     spec = match_spec(match_id)
     area = VB.field_area(spec)
@@ -1579,7 +1579,7 @@ class Scene:
 
 
 def _match_frames(match_id: str) -> tuple[int, int]:
-    from .config import out_dir
+    from ...config import out_dir
 
     ev = json.loads((out_dir(match_id) / "overlay_summary.json").read_text())["events"]
     return int(ev["match_start"]), int(ev["match_end"])
@@ -1589,9 +1589,9 @@ def find_balls(match_id: str) -> None:
     """The counter's search of the video, ahead of time: it needs the score bar's events and the layout, no tracks. With
     FRC_KEEP_SIGHTINGS=1 the counter later finds its results; without it the work is lost, so nothing is done. In a layout the counter does not
     count in yet its one camera is searched all the same: a later counter then needs no video (docs/vast-rematch.md)."""
-    from .layout import match_spec
+    from ...layout import match_spec
     from .shots_detect import keep_enabled
-    from .views import match_views
+    from ...views import match_views
 
     if not keep_enabled():
         return
@@ -1604,17 +1604,17 @@ def find_balls(match_id: str) -> None:
 
 def one_camera(spec) -> bool:
     """A layout counted in its field camera (Houston, California)."""
-    from .layout import COMPOSITES
+    from ...layout import COMPOSITES
 
     return spec == COMPOSITES["cmp2026"]
 
 
 def scene(match_id: str, passes: bool = False) -> Scene | None:
     """None for a match without a picture to count in. passes: the field picture is searched too (view_passes)."""
-    from .config import out_dir
-    from .layout import match_spec
-    from .stalls import frame_map
-    from .track import load_tracks
+    from ...config import out_dir
+    from ...layout import match_spec
+    from ...stalls import frame_map
+    from ...track import load_tracks
 
     od = out_dir(match_id)
     start, end = _match_frames(match_id)
@@ -1642,7 +1642,7 @@ def scene(match_id: str, passes: bool = False) -> Scene | None:
 
 def keep_sightings(match_id: str) -> None:
     """For a match that was not counted: its sightings for a later counter (FRC_KEEP_SIGHTINGS=1). A failure is only said."""
-    from .config import video_path
+    from ...config import video_path
 
     try:
         if video_path(match_id).exists():
@@ -1666,7 +1666,7 @@ def field_throws(pic: Picture) -> dict:
 
 def _write_throws(od, match_id: str, m: Scene, launches: pd.DataFrame) -> dict:
     """THROWS_FILE, and for the report how many frames of a typical throw each camera shows and whose throws count."""
-    from .field import load_calibration
+    from ...field import load_calibration
 
     teleop = json.loads((od / "overlay_summary.json").read_text())["events"].get("teleop_start") or np.inf
     src, rows, out = m.sources(homeward=False), [], {}
@@ -1686,7 +1686,7 @@ def _write_throws(od, match_id: str, m: Scene, launches: pd.DataFrame) -> dict:
 def run(match_id: str) -> dict | None:
     """Count and write the three files; None (and nothing written) for a match without a picture to count in."""
     from . import view_passes as PS
-    from .config import out_dir
+    from ...config import out_dir
 
     od, t0 = out_dir(match_id), time.time()
     passes = PS.enabled() and PS.possible(match_id)
