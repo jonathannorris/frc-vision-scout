@@ -7,6 +7,8 @@ launch finder's moving balls. With it the detector's pass hands its frames on (d
   Colours   track_appearance: track/appearance.npz, which the first tracker run then finds
   Balls     shots_detect: shots/ball_sightings.npz, which the shots stage then finds (only with FRC_KEEP_SIGHTINGS=1)
 
+  Crops     kept_crops: identity/kept_crops.pkl, the bumper reader's crops of both views (only with FRC_KEEP_CROPS=1)
+
 Same functions on the same pictures, so the same results. A part that fails says so and is left out; its own stage then does the work from the
 video as before. Only a full card (gpu_share) stops the pass: the whole stage is run again.
 """
@@ -150,6 +152,10 @@ class Taps:
         make = [("views", lambda: Views(m, det, looker)), ("colours", lambda: Colours(m))]
         if SD.keep_enabled() and not SD.above_window_rows(m):
             make.append(("balls", lambda: Balls(m)))
+        from . import kept_crops
+
+        if kept_crops.enabled():
+            make.append(("crops", lambda: kept_crops.Crops(m, det)))
         for name, f in make:
             self._try(name, lambda f=f: self.parts.append(f()))
 

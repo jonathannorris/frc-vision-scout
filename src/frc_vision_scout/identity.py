@@ -908,11 +908,18 @@ def run(match_id: str, force: bool = False, split: bool = False, **over) -> dict
 
         has_tracks = (s["end_pretrack"] in ("auto", "always")
                       or identity_endview.tracks_path(match_id, s) is not None)
-        if has_tracks:
-            d_ev, crops_ev, pose_ev, tm_ev, crops = identity_endview.detect_and_pose(
-                match_id, int(sel["match_start"]), int(sel["match_end"]), main_d=d)
-            end_data = (d_ev, crops_ev, pose_ev, tm_ev)
-    if end_data is None:
+    else:
+        has_tracks = False
+    from . import kept_crops
+
+    kept = kept_crops.take(match_id, d, s, sel, has_tracks)   # left by the detector's pass (FRC_KEEP_CROPS)
+    if kept:
+        crops, end_data = kept
+    elif has_tracks:
+        d_ev, crops_ev, pose_ev, tm_ev, crops = identity_endview.detect_and_pose(
+            match_id, int(sel["match_start"]), int(sel["match_end"]), main_d=d)
+        end_data = (d_ev, crops_ev, pose_ev, tm_ev)
+    else:
         crops = cut_crops(match_id, d)
     t_crop = time.time() - t
     reader.set_candidates(teams["red"] + teams["blue"], s.get("splits", "own"))
