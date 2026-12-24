@@ -1110,3 +1110,12 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .dt-code { position: relative; } .dt-code pre { margin: 0; padding: 14px; overflow-x: auto; border-radius: var(--radius); background: var(--surface); font-size: 13px; line-height: 1.5; } .dt-code code { padding: 0; background: none; font-size: inherit; } .dt-code .tbtn { position: absolute; top: 8px; right: 8px; padding: 0 12px; }
 .dt-notes { margin: 0; padding-left: 20px; line-height: 1.5; } .dt-notes li { margin-bottom: 6px; } .dt-err:empty { display: none; } .dt .dt-err { color: #ff8a8a; }
 @media (max-width: 520px) { .dt-get { min-width: 76px; } .dt-get span { display: none; } .dt-cols dl > div { grid-template-columns: 1fr; } .dt-code pre { padding-top: 58px; } }
+
+/* fuel, the official count beside ours (js/fuelcount.js) */
+.fc { border-collapse: separate; border-spacing: 0 3px; font-variant-numeric: tabular-nums; }
+.fc th, .fc td { padding: 0 14px; text-align: right; font-weight: 400; } .fc thead th { font-size: 13px; color: var(--text-2); }
+.fc tbody td { height: 38px; font-size: 20px; font-weight: 700; } .fc tbody th { text-align: left; font-size: 14px; border-left: 3px solid; } .fc tbody .d { font-size: 13.5px; font-weight: 400; color: var(--text-2); text-align: left; }
+.fc .red > * { background: rgba(225, 40, 40, 0.1); } .fc .blue > * { background: rgba(25, 105, 225, 0.12); } .fc .red th { border-color: #e12828; } .fc .blue th { border-color: #1969e1; }
+.fu { display: flex; flex-direction: column; align-items: center; line-height: 1.15; } .fu b { font-weight: inherit; } .fu small { font-size: 12px; font-weight: 400; color: var(--text-2); }
+#robotsCount .note { margin-bottom: 20px; } #robotsCount .ec-say { margin: 14px 0; }
+@media (max-width: 700px) { .fc { width: 100%; } .fc th, .fc td { padding: 0 10px; } }

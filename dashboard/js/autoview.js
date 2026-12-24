@@ -7,7 +7,7 @@
 // key, "frcdash.autoFieldView").
 // The facts (zones in order, scoring bursts, start lane, ...) come from the exporter (meta.auto, metres and seconds);
 // this file only words them and converts units (data.js).
-import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, esc, fmtVideoTime, moveLabel, notSeenAt, notSeenText, zoneWord } from "./data.js";
+import { SLOTS, loadMatch, trackAt, shootingAt, fuelActionAt, teamShort, teamText, isAbsent, isDoubtful, doubtShort, esc, fmtVideoTime, moveLabel, notSeenAt, notSeenText, zoneWord } from "./data.js";
 import { STYLE, slotColor, slotShape, context2d, fitCanvas, fieldTransform, drawField, drawMarker, drawRays, drawLabel, labelSize, placeLabels, markerPath, drawViewMark } from "./draw.js";
 import { drawVideoOverlay, shapeSvg, buildVideoControls, syncVideoControls, LAYERS, snapToVideo, NOT_SEEN_ALPHA, NOT_SEEN_LABEL_ALPHA, drawLane } from "./playback.js";
 import { Player, loadPref, savePref } from "./player.js";
@@ -515,7 +515,7 @@ export class AutoView {
     const ok = (s) => A.robots[s] && A.robots[s].has_track && !isAbsent(m.meta, s) && !isDoubtful(m.meta, s), full = Math.max(1, ...SLOTS.filter(ok).map((s) => (A.robots[s].fuel || {}).fuel_high || 0));
     $("aCards").innerHTML = SLOTS.map((s) => {
       const r = A.robots[s] || { has_track: false }, al = m.meta.robots[s].alliance, absent = isAbsent(m.meta, s), doubt = isDoubtful(m.meta, s), fu = r.fuel || {};
-      const why = absent ? "Did not play this match" : doubt ? "May not have played: numbers left out" : r.has_track ? "" : "Not seen in auto";
+      const why = absent ? "Did not play this match" : doubt ? doubtShort(m.meta, s, true) : r.has_track ? "" : "Not seen in auto";
       return `<button type="button" class="acard ${al}" data-slot="${s}" aria-pressed="false"><span class="fld"><canvas data-s="${why ? "" : s}"></canvas></span>
         <span class="cp"><b>${esc(teamShort(m.meta, s))}</b>${!why && Number.isFinite(fu.fuel_est) ? `<span><b>${fu.fuel_est}</b> fuel</span>` : ""}</span>${!why && Number.isFinite(fu.fuel_est) ? barHtml(fu.fuel_est, [fu.fuel_low, fu.fuel_high], full) : ""}
         <small>${why || autoWords(r)}</small></button>`;

@@ -40,7 +40,7 @@ Units are metres and metres per second. x runs from the blue wall to the red wal
 main camera.
 
 Software makes these numbers from the match broadcasts. Fuel per robot is an estimate, so use the low and high
-with it. Some team numbers are wrong. Passes are undercounted for now. The numbers change when matches are processed
+with it. Some team numbers are wrong. Passes are not counted for each robot at present. The numbers change when matches are processed
 again: exported_at in meta.json says which version you have.
 
 Free to use however you like. Official results come from The Blue Alliance, https://www.thebluealliance.com

@@ -826,6 +826,8 @@ dashboard/js/playback.js              Playback view: video controls (shared with
                                       shared with Auto), field map, timeline, live cards
 dashboard/js/autoview.js              Auto view (one match; one team across matches, own-alliance frame)
 dashboard/js/heat.js                  heat maps: one match, or a team's teleop over many
+dashboard/js/fuelcount.js             the official fuel count beside ours: a match's Robots tab, and the Fuel view of the match
+                                      lists (offered once season_matches.json has "off", the official [red, blue])
 dashboard/js/stats.js                 Robots tab: six robots compared, one in detail, tables
 dashboard/js/draw.js                  field drawing, markers, trails, labels
 dashboard/js/data.js                  loading and decoding of the exported JSON; display units (m -> ft)
