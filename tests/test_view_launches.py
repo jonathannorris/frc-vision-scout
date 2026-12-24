@@ -205,6 +205,74 @@ def test_a_robot_the_tracker_lost_still_gets_its_shots():
     assert rob.set_index("slot").loc["B1"].flights == 6
 
 
+def _lost_beyond_the_line(where, x, seen_until=5):
+    """tracks and seen: B1 stands at `where`, the tracker lost it and has it at x, outside its own side (5.62 m)"""
+    seen = np.ones((FRAMES, 6), bool)
+    seen[seen_until:, 3] = False
+    return _still((x, where[1])), seen
+
+
+def test_where_the_tracker_lost_a_robot_near_its_line_the_flight_says_whether_it_scored():
+    """2026onnob_qm48: 610 carried on at 6.25 m, 0.6 m outside, while it scored from inside."""
+    where = (4.9, 6.2)
+    tracks, seen = _lost_beyond_the_line(where, 6.25)
+    src = VL.Sources(tracks, 0, seen)
+    A, V, f0 = _shot(60, where)
+    pass_ = V * (1.9, 0.2, 1.0)                                                                      # over the wall's corner, not into the hub
+    assert not src.own_side(3, f0) and src.maybe_home(3, f0) and src.scoring(3, f0, A, V) and not src.scoring(3, f0, A, pass_)
+    known = VL.Sources(tracks, 0, np.ones_like(seen))                                                # the tracker sees it out there: the owner's rule
+    assert not known.maybe_home(3, f0) and not known.scoring(3, f0, A, V)
+    far = VL.Sources(_still((9.5, 6.2)), 0, seen)                                                    # too far outside to have been at home
+    assert not far.maybe_home(3, f0) and not far.scoring(3, f0, A, V)
+    beside = tracks.copy()
+    beside[:, 4] = (4.0, 5.4)                                                                        # a partner the tracker sees stands 1.2 m from that launch
+    assert not VL.Sources(beside, 0, seen).scoring(3, f0, A, V)
+    seen_too = seen.copy()
+    seen_too[5:, 4] = False                                                                          # lost as well: nothing speaks for one of them
+    assert VL.Sources(beside, 0, seen_too).scoring(3, f0, A, V)
+    home = VL.Sources(_still(where), 0, seen)
+    assert not home.maybe_home(3, f0) and home.scoring(3, f0, A, pass_)                              # from the own side never a pass
+
+
+def test_a_lost_robots_stream_counts_as_scoring():
+    where, cam = (4.4, 2.4), _camera()
+    tracks, seen = _lost_beyond_the_line(where, 6.0)
+    d, masks = _scene([_shot(40 + 12 * n, where) for n in range(6)], cam)
+    count = lambda s: VL.tables(VL.count([VL.Picture(1, cam, d, masks, 0)], VL.Sources(tracks, 0, s), []), 0, FRAMES, {})[0].target.tolist()      # noqa: E731
+    assert count(seen).count("own_hub") >= 5
+    assert "own_hub" not in count(np.ones_like(seen))
+
+
+@pytest.mark.parametrize("native_", ["off", ""])
+def test_the_field_camera_believes_a_lost_robots_launches(monkeypatch, native_):
+    monkeypatch.setenv("FRC_NATIVE", native_)
+    where = (4.9, 2.4)
+    tracks, seen = _lost_beyond_the_line(where, 6.1)
+    pic = _field_scene([_shot(f, where) for f in range(40, 130, 9)])
+    n = {k: VL.tables(VL.count([pic.again()], VL.Sources(tracks, 0, s), []), 0, FRAMES, {})[1].set_index("slot").launches["B1"] for k, s in (("lost", seen), ("seen", np.ones_like(seen)))}
+    assert n["lost"] >= 8 and n["seen"] == 0
+
+
+def test_a_broadcast_stall_is_no_match_time():
+    """2026onwin_qm32: 10 s frozen and replayed. Nobody is lost during it, and what is launched in it counts nowhere."""
+    from frc_vision_scout.stalls import FrameMap
+
+    stall, seen = FrameMap([(50, 90)]), np.ones((FRAMES, 6), bool)
+    seen[48:92, 3] = False                                           # found up to the cut and 2 frames after it
+    cut = stall.in_cut(np.arange(FRAMES))
+    away = VL.Sources(_still(), 0, seen)
+    src = VL.Sources(_still(), 0, seen, cut=cut)
+    assert away.carried[70, 3] and not src.carried[:, 3].any() and (src.loose == VL.ROBOT[0]).all()
+    seen[90:110, 3] = False
+    assert VL.Sources(_still(), 0, seen, cut=cut).carried[100, 3]     # lost after it all the same
+    cam = _camera()
+    d, masks = _scene([_shot(f, (3.0, 2.6)) for f in (20, 60, 75, 100)], cam)
+    c = VL.count([VL.Picture(1, cam, d, masks, 0)], VL.Sources(_still(), 0), [])
+    ev, rob = VL.tables(c, 0, FRAMES, {}, stall)
+    assert len(ev) == 2 and not stall.in_cut(ev.launch_frame.to_numpy()).any() and rob.set_index("slot").launches["B1"] == 2
+    assert len(VL.tables(c, 0, FRAMES, {})[0]) == 4
+
+
 def test_a_ball_into_this_hub_is_never_the_other_alliances_pass():
     tracks = _still()
     tracks[:, 0] = (3.0, 2.6)                                      # a red robot stands where the blue shooter is
@@ -554,9 +622,11 @@ def test_the_views_throws_replace_the_field_cameras(tmp_path, monkeypatch):
     hub = pd.DataFrame(dict(launch_frame=[10, 20, 30], slot=["", "", "R1"], best_slot=["HP_blue", "HP_red", "R1"], candidates=["HP_blue", "HP_red", "R1"],
                             target="own_hub", unassigned_reason=["human_player", "human_player", ""], launcher_status="detected"))
     same, none = FV.human_rows("m", hub, None, 0, 100)
+    assert FV.throws_not_shown("m") == []
     assert same is hub and none == {}                                 # a match counted before: nothing changes
     pd.DataFrame(dict(launch_frame=[12, 15, 500], alliance="blue")).to_csv(tmp_path / VL.THROWS_FILE, index=False)
-    (tmp_path / VL.REPORT_FILE).write_text(json.dumps({"throws": {"red": {"counts": "field_camera"}, "blue": {"counts": "alliance_view"}}}))
+    (tmp_path / VL.REPORT_FILE).write_text(json.dumps({"throws": {"red": {"counts": "field_camera", "field_shows": 9.3}, "blue": {"counts": "alliance_view", "field_shows": 6.0}}}))
+    assert FV.throws_not_shown("m") == ["red"]                         # neither camera shows red's
     got, told = FV.human_rows("m", hub, None, 0, 100)
     assert told == {"blue": (1, 2)} and got.launch_frame.tolist() == [12, 15, 20, 30] and got.best_slot.tolist() == ["HP_blue", "HP_blue", "HP_red", "R1"]
 

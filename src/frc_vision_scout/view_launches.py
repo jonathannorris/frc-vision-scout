@@ -31,7 +31,8 @@ Method (classical; no training; the constants were chosen on simulated matches, 
      places are learned from the match's own well-fitted flights (Picture.learn_blind), and a ball missing there is no
      evidence against a flight that is strong otherwise and comes down in the robot's own hub (experiment 102).
   6. A field-camera launch with no partner counts alone only where the shooter's own picture could not have shown it.
-A launch from the robot's own side (shots.own_zone_rule's line) is a shot, any other a pass (the owner's rule). In the split
+A launch from the robot's own side (shots.own_zone_rule's line) is a shot, any other a pass (the owner's rule). Where the
+tracker had lost the robot and its carried position lies near that line, the flight decides: into the own hub or not. In the split
 layout the passes come from view_passes.py: the field camera and both views together.
 Two balls fired side by side may never separate in the picture. How much yellow a flight shows against one ball's, and how
 often this robot's flights are that large, give the chance that it stands for one ball more; per robot as many flights
@@ -87,6 +88,8 @@ LINK = dict(big=10.0, sbig=0.20, seed_big=0.30, vmin=1.2, vmax=85.0, seed_a=3.0,
 # launch point (m): spread across the floor, height, its spread; and the same for people and for balls leaving a hub
 ROBOT, PERSON, HUB_OUT = (0.38, 0.62, 0.25), (0.6, 1.9, 0.35), (0.7, 1.3, 0.6)
 CARRIED, CARRIED_FREE, CARRIED_MAX = 0.035, 5, 1.5  # m more per frame since the tracker last found the robot, after 5
+HOME_SD = 2.0                                     # a carried position this many spreads outside the own side may still be inside
+PARTNER = 1.8                                     # m, two robots' widths: a launch this close to a partner the tracker sees is not a lost robot's
 T_HUB, RISE, RISE_SD = 1.0, 5.8, 1.1              # a shot reaches its hub after about 1 s, leaving upward at 5.8 m/s
 PASS_TO, PASS_S, PASS_MAX = 2.5, 1.15, 9.0         # a pass comes down this far from the own wall (m), after s, m/s at most
 PASS_SD = (2.5, 2.0, 1.3)                          # m/s: along the field, across, up
@@ -520,19 +523,22 @@ def link(d: np.ndarray, hub_uv=None, p: dict = LINK) -> list[np.ndarray]:
 class Sources:
     """Where a ball can come from: the six robots (tracked centre at the launch frame), people and hubs."""
 
-    def __init__(self, xy: np.ndarray, f0: int, seen: np.ndarray | None = None, homeward: bool = True):
+    def __init__(self, xy: np.ndarray, f0: int, seen: np.ndarray | None = None, homeward: bool = True, cut: np.ndarray | None = None):
         """xy: (frames, 6, 2) from frame f0, NaN = unknown. seen: (frames, 6), whether the tracker found the robot in that
         frame; where it only carried the track on, the launch point may lie further off (None: found everywhere).
-        homeward: robots outside their own side are expected to throw toward their own wall."""
+        homeward: robots outside their own side are expected to throw toward their own wall.
+        cut: (frames,), a broadcast stall is no match time (stalls.py): nobody is lost during it."""
         self.xy, self.f0 = xy, f0
         self.expected = toward_hub if homeward else partial(toward_hub, homeward=False)      # velocity prior
         self.loose = np.full(xy.shape[:2], ROBOT[0])          # m, spread of the launch point across the floor
+        self.carried = np.zeros(xy.shape[:2], bool)           # the tracker had lost the robot and only carried its position on
         if seen is not None:
-            n = np.arange(len(seen))[:, None]
+            n = (np.arange(len(seen)) if cut is None else np.cumsum(~cut) - 1)[:, None]
             last = np.maximum.accumulate(np.where(seen, n, -9999), 0)
             following = np.minimum.accumulate(np.where(seen, n, 9999 + len(seen))[::-1], 0)[::-1]
             unseen = np.minimum(n - last, following - n)       # frames to the nearest detection
             self.loose = np.minimum(np.hypot(ROBOT[0], CARRIED * np.maximum(unseen - CARRIED_FREE, 0)), CARRIED_MAX)
+            self.carried = unseen > CARRIED_FREE
         self.fixed = np.array([[*HP_XY["HP_red"], PERSON[1]], [*HP_XY["HP_blue"], PERSON[1]],
                                [*GEO.HUB_RED, HUB_OUT[1]], [*GEO.HUB_BLUE, HUB_OUT[1]]])
         self.sd = np.array([[s[0], s[0], s[2]] for s in [ROBOT] * 6 + [PERSON] * 2 + [HUB_OUT] * 2])
@@ -565,6 +571,24 @@ class Sources:
     def own_side(self, k: int, f: float) -> bool:
         x = self.at(np.array([f]))[0, k, 0]
         return bool(x >= OWN_X[0] if k < 3 else x <= OWN_X[1])
+
+    def maybe_home(self, k: int, f: float) -> bool:
+        """Outside its own side by a position that was only carried on, and near enough that it may well have stood inside."""
+        q = min(max(int(np.round(f)) - self.f0, 0), len(self.xy) - 1)
+        if not self.carried[q, k] or self.own_side(k, f):
+            return False
+        x = self.xy[q, k, 0]
+        return bool((OWN_X[0] - x if k < 3 else x - OWN_X[1]) <= HOME_SD * self.loose[q, k])
+
+    def scoring(self, k: int, f: float, A, V) -> bool:
+        """Is this launch of robot k one at its own hub? From its own side always, from outside never (the owner's rule). Where the tracker does not
+        know which side of the line it stood on, the flight says it: down in the own hub, or not (experiment 109). Not when it starts where a partner
+        stands that the tracker does see: a lost robot fits nearly every flight around it, and took the partner's."""
+        return self.own_side(k, f) or (self.maybe_home(k, f) and _into_hub(A, V, HUBS[k // 3]) and not self._partner_there(k, f, A))
+
+    def _partner_there(self, k: int, f: float, A) -> bool:
+        q = min(max(int(np.round(f)) - self.f0, 0), len(self.xy) - 1)
+        return any(j != k and not self.carried[q, j] and self.own_side(j, f) and np.hypot(*(self.xy[q, j] - A[:2])) < PARTNER for j in range(k // 3 * 3, k // 3 * 3 + 3))
 
 
 def shots_version() -> int:
@@ -720,7 +744,7 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
         if only is None and z < HUMAN and (1 - z // 3) in cam.ends and _into_hub(out["A"][z], out["V"][z], HUBS[1 - z // 3]):
             out["chi"][z] += NOT_THEIRS
         elif (only is None and len(cam.ends) == 2 and z < HUMAN and _into_hub(out["A"][z], out["V"][z], HUBS[z // 3])
-              and not src.own_side(z, out["f0"][z])):
+              and not src.scoring(z, out["f0"][z], out["A"][z], out["V"][z])):
             out["chi"][z] += NOT_THEIRS                      # scores come from the own side only (owner's rule)
         if only is None and chi[i] < best + 35:
             out["chi"][z] += _size_cost(arc, cam, out["A"][z], out["V"][z], out["f0"][z])
@@ -1128,7 +1152,7 @@ class Counter:
             k = r["k"]
             al = k // 3 if k < HUMAN else (k - HUMAN) % 2
             if k < HUMAN:
-                target = "own_hub" if self.src.own_side(k, r["f0"]) else "pass"
+                target = "own_hub" if self.src.scoring(k, r["f0"], r["A"], r["V"]) else "pass"
             else:
                 target = "human_player" if k < OUTFLOW else "hub_exit"
             self.rows.append(dict(f0=r["f0"], i=k if k < HUMAN else -1, al=al, target=target, own=al in pic.ends, how=how,
@@ -1230,7 +1254,7 @@ class Counter:
                     continue
             if any(q["i"] == k and abs(q["f0"] - x["f0"]) <= SAME_DT for q in got):
                 continue
-            target = "own_hub" if self.src.own_side(k, x["f0"]) else "pass"
+            target = "own_hub" if self.src.scoring(k, x["f0"], x["A"], x["V"]) else "pass"
             got.append(dict(f0=x["f0"], i=k, al=al, target=target, own=True, how="field camera alone", view=-1,
                             evidence=0.8, new=0, n=x["n"], flight=None, pic=None))
         self.rows += got
@@ -1438,13 +1462,13 @@ def span(shots: int, doubts: float, pairs: int, field: bool = False) -> tuple[in
             int(np.ceil(shots + high[0] + high[1] * shots + pairs)))
 
 
-def tables(c: Counter, start: int, end: int, teams: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(flights, robots). Match time only: launch frames start..end - 1."""
+def tables(c: Counter, start: int, end: int, teams: dict, stalls=None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(flights, robots). Match time only: launch frames start..end - 1, none in a broadcast stall (stalls.FrameMap): its replayed part would count twice."""
     two = c.pairs()
     rows = []
     for n, x in enumerate(c.rows):
         f = int(round(x["f0"]))
-        if not start <= f < end or x["target"] == "hub_exit" or not (x["own"] or x["i"] < 0):
+        if not start <= f < end or x["target"] == "hub_exit" or not (x["own"] or x["i"] < 0) or (stalls is not None and stalls.dropped(f)):
             continue
         if x["target"] == "pass" and x["evidence"] < PASS_EVIDENCE:
             continue
@@ -1522,9 +1546,11 @@ class Scene:
     seen: np.ndarray
     teams: dict
     seen_before: list
+    stalls: "object" = None                      # stalls.FrameMap: frames that are no match time, or show a frozen picture
 
     def sources(self, homeward: bool) -> Sources:
-        return Sources(self.xy, self.f0, self.seen, homeward)
+        cut = None if self.stalls is None or not self.stalls.cuts else self.stalls.in_cut(np.arange(self.f0, self.f0 + len(self.xy)))
+        return Sources(self.xy, self.f0, self.seen, homeward, cut)
 
 
 def _match_frames(match_id: str) -> tuple[int, int]:
@@ -1562,6 +1588,7 @@ def scene(match_id: str, passes: bool = False) -> Scene | None:
     """None for a match without a picture to count in. passes: the field picture is searched too (view_passes)."""
     from .config import out_dir
     from .layout import match_spec
+    from .stalls import frame_map
     from .track import load_tracks
 
     od = out_dir(match_id)
@@ -1585,7 +1612,7 @@ def scene(match_id: str, passes: bool = False) -> Scene | None:
         seen[q.frame.to_numpy(int) - f0, k] = (q.status == "detected").to_numpy()
         if len(q) and pd.notna(q.team.iloc[0]):
             teams[s] = int(q.team.iloc[0])
-    return Scene(start, end, n, field, pics, balls, xy, f0, seen, teams, field_launches(pd.read_csv(od / "launches.csv")))
+    return Scene(start, end, n, field, pics, balls, xy, f0, seen, teams, field_launches(pd.read_csv(od / "launches.csv")), frame_map(match_id))
 
 
 def keep_sightings(match_id: str) -> None:
@@ -1607,6 +1634,11 @@ def alone(throws: list[dict], launches: pd.DataFrame, teleop: float) -> list[dic
     return [r for r in throws if r["launch_frame"] < teleop or not near(r)]
 
 
+def field_throws(pic: Picture) -> dict:
+    """The report's throws of a match counted in its field camera: no other camera could show them."""
+    return {a: dict(field_shows=round(throw_shown(pic.cam, pic.pane, al), 1), view_shows=None, found=0, counts="field_camera") for al, a in enumerate(("red", "blue"))}
+
+
 def _write_throws(od, match_id: str, m: Scene, launches: pd.DataFrame) -> dict:
     """THROWS_FILE, and for the report how many frames of a typical throw each camera shows and whose throws count."""
     from .field import load_calibration
@@ -1619,6 +1651,7 @@ def _write_throws(od, match_id: str, m: Scene, launches: pd.DataFrame) -> dict:
         pic = next((p for p in m.pics if p.ends[0] == al), None)
         f, v = 99.0 if field is None else throw_shown(field, window, al), None if pic is None else throw_shown(pic.cam, pic.pane, al)
         got = alone(human_throws(pic, src, teleop), launches, teleop) if pic is not None and v >= VIEW_ENOUGH else []
+        got = [t for t in got if m.stalls is None or not m.stalls.dropped(int(round(t["launch_frame"])))]
         rows += got
         out[("red", "blue")[al]] = dict(field_shows=round(f, 1), view_shows=None if v is None else round(v, 1), found=len(got), counts=throws_from(f, v))
     pd.DataFrame(rows, columns=["launch_frame", "alliance", "points", "first", "last", "rms", "better_by"]).to_csv(od / THROWS_FILE, index=False)
@@ -1639,7 +1672,7 @@ def run(match_id: str) -> dict | None:
     t1 = time.time()
     version = 2 if m.field else shots_version()
     c = count(m.pics, m.sources(homeward=version == 3), m.seen_before, m.n)
-    flights_, robots = tables(c, m.start, m.end, m.teams)
+    flights_, robots = tables(c, m.start, m.end, m.teams, m.stalls)
     if passes:
         flights_, robots = PS.add(match_id, m, flights_, robots, c if version == 3 else None)
     flights_.to_csv(od / EVENTS_FILE, index=False)
@@ -1652,8 +1685,7 @@ def run(match_id: str) -> dict | None:
            "seconds": {"balls": round(t1 - t0, 1), "flights": round(time.time() - t1, 1)},
            "note": "Launches at the own hub, misses included. A count with a range, not a score; nothing else reads it."}
     (od / THROWS_FILE).unlink(missing_ok=True)
-    if not m.field:
-        rep["throws"] = _write_throws(od, match_id, m, flights_)
+    rep["throws"] = field_throws(m.pics[0]) if m.field else _write_throws(od, match_id, m, flights_)
     if passes:
         rep["passes"] = PS.report(robots)
     (od / REPORT_FILE).write_text(json.dumps(rep, indent=1))

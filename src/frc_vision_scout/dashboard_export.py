@@ -28,7 +28,9 @@ Writes data/dashboard/:
                           A robot that may not have played (possible no-show, see doubt_slots) has
                           robots[s].doubtful, doubt_note and doubt_reason; its track and path stay, but its rows in
                           "tables" keep only slot/team/alliance(/period) plus "withheld", its Auto facts and its
-                          per-frame fuel are left out, and alliance_fuel gets "robots_in_doubt"
+                          per-frame fuel are left out, and alliance_fuel gets "robots_in_doubt"; robots[s].hidden: true
+                          when someone saw that it stood on the field, hidden all match (no_show_checks.json "hidden")
+                          "human_throws_not_shown": {alliance: sentence} where no camera shows a human player's throws
   <match>/frames.json     per-frame data indexed by video frame: positions, boxes, status, zone, shooting,
                           fuel estimates, score-bar values, launches
 
@@ -631,6 +633,7 @@ def launch_tables_of(match_id: str, src: dict) -> dict:
     """src with launches.csv and shooting.csv from the counter that gives tables.robot_launches, for the alliances it
     counted (fuel_views.launch_tables); src itself when the fuel stage ran with FRC_FUEL_FROM_VIEWS=0."""
     from . import fuel_views as FV
+    from . import stalls as ST
 
     rows = (src.get("fuel_report.json") or {}).get("robot_launches") or []
     if "launches.csv" not in src or all(r.get("source") == "none" for r in rows):
@@ -638,6 +641,7 @@ def launch_tables_of(match_id: str, src: dict) -> dict:
     views = FV.read(match_id, None, 0, 10 ** 9)
     if not views["alliances"]:
         return src
+    views["events"] = ST.frame_map(match_id, OUT_DIR / match_id).drop_rows(views["events"], "launch_frame").reset_index(drop=True)      # counted before the counter knew of stalls
     out = dict(src)
     for name, df in zip(("launches.csv", "shooting.csv"), FV.launch_tables(match_id, views)):
         df = df.astype(object).where(df.notna(), "")
@@ -706,6 +710,11 @@ def screen_note(x: dict) -> dict:
         return {"why": x.get("why")}
     return {al: {"auto": x[al]["auto_fuel"], "teleop": x[al]["teleop_fuel"], "bar": x[al]["bar"], "added": x[al]["added"],
                  **({"why": x[al]["why"]} if x[al].get("why") else {})} for al in ("red", "blue")}
+
+
+def throws_note(alliances: list[str]) -> dict:
+    """fuel_report.json's human_throws_not_shown for meta.json: {alliance: one sentence for the page}"""
+    return {al: f"No camera shows the {al} human player's throws here, so {al} robots' auto fuel may be a little too high." for al in alliances}
 
 
 def tba_section(match_id: str, minfo: dict, tba_events: dict, ovd: dict, ev: dict, osum: dict, fps: float,
@@ -1097,6 +1106,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     if doubt:
         for s, dd in doubt.items():
             robots[s].update(doubtful=True, doubt_note=dd["note"], doubt_reason=dd["reason"])
+        for s in hidden_slots(doubt, robots, OUT_DIR / match_id):      # on the field, but never seen: the page has other words for it
+            robots[s]["hidden"] = True
         tables = withhold_doubtful(tables, doubt)
         if fuel is not None:
             fuel = {s: (steps([None] * n) if s in doubt else v) for s, v in fuel.items()}
@@ -1148,6 +1159,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         **({"bar_standstills": src["bar_mended.json"]["stretches"]} if src.get("bar_mended.json") else {}),
         # the results screen after the match (results_screen.py): per alliance its fuel, what the bar showed and how much was added; or why it was not used
         **({"results_screen": screen_note(rep["results_screen"])} if rep.get("results_screen") else {}),
+        # alliances whose human player's throws neither the field camera nor a side view shows (fuel_views.throws_not_shown), each with the page's sentence
+        **({"human_throws_not_shown": throws_note(rep["human_throws_not_shown"])} if rep.get("human_throws_not_shown") else {}),
         # the video shows a play that was replayed: the robots' numbers are this play's, the official result is the other's (right_play.py)
         **({"video_of_replayed_play": True} if right_play.known(match_id, (youtube or {}).get("id")) else {}),
         **({"broadcast_stalls": stall_export(stall_rec, fm, ev, fps)} if stall_rec.get("applied") else {}),
@@ -1327,6 +1340,14 @@ def doubt_slots(ids: dict, idj: dict) -> dict:
             if t is None or (num(str(t)) is not None and int(float(t)) in set(teams)):
                 out[s] = {"note": ns.get("note") or doubt_note(al, len(teams)), "reason": reason}
     return out
+
+
+def hidden_slots(doubt: dict, robots: dict, od: Path) -> list[str]:
+    """Doubtful slots whose entry in no_show_checks.json says "hidden": true: the robot stood on the field unseen all match."""
+    from .track_noshow import LIST_FILE, checked_doubtful
+
+    teams = {str(e["team"]) for es in checked_doubtful(od / LIST_FILE).values() for e in es if e.get("hidden") is True}
+    return [s for s in doubt if str(robots[s].get("team")) in teams]
 
 
 def withhold_doubtful(tables: dict, doubt: dict) -> dict:

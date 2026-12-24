@@ -468,6 +468,8 @@ def trim_tables(meta: dict, frames: dict, win: dict, nr: list, cl: dict | None =
             end_period.setdefault(r.get("alliance") or _alliance_of(str(r.get("slot"))), r.get("period"))
         for t in rf:
             s = t.get("slot")
+            if t.get("fuel_not_known") and isinstance(t.get("end_frame"), int) and t["end_frame"] > me:
+                t["end_frame"] = me                # no fuel to cut, but its period ends with the match all the same
             if t.get("period") != "total" or t.get("withheld") or t.get("absent") or t.get("fuel_est") is None:
                 continue
             al = t.get("alliance") or _alliance_of(str(s))

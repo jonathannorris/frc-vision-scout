@@ -203,6 +203,13 @@ def count(match_id: str, views: VL.Counter, src: VL.Sources, field: list[dict], 
     return out, open_share(pic, out)
 
 
+def without_scoring(passes: pd.DataFrame, ev: pd.DataFrame, src: VL.Sources) -> pd.DataFrame:
+    """Where only the flight says whether a lost robot scored or passed (Sources.scoring), two cameras may say both of one ball: it scored."""
+    shots = {s: g.launch_frame.to_numpy(float) for s, g in ev[ev.target == "own_hub"].groupby("slot")}
+    twice = [src.maybe_home(i, f) and (abs(shots.get(VL.SLOTS[i], np.array([np.inf])) - f) <= SAME).any() for i, f in zip(passes.i, passes.f)]
+    return passes[~np.array(twice, bool)].reset_index(drop=True)
+
+
 def into_tables(ev: pd.DataFrame, robots: pd.DataFrame, passes: pd.DataFrame, open_: np.ndarray, teams: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
     """view_launches' tables with these passes in place of the alliance views' own."""
     from .shots import SLOTS
@@ -226,7 +233,8 @@ def add(match_id: str, m: "VL.Scene", ev: pd.DataFrame, robots: pd.DataFrame, vi
     src = m.sources(homeward=True)
     if views is None:
         views = VL.count([p.again() for p in m.pics], src, m.seen_before, m.n)
-    out = into_tables(ev, robots, *count(match_id, views, src, m.seen_before, m.start, m.end, m.n), m.teams)
+    passes, open_ = count(match_id, views, src, m.seen_before, m.start, m.end, m.n)
+    out = into_tables(ev, robots, without_scoring(passes, ev, src), open_, m.teams)
     VB._HELD.clear()
     return out
 

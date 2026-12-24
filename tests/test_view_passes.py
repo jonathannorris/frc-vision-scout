@@ -79,6 +79,16 @@ def test_tables_take_the_joined_passes():
     assert e.target.tolist() == ["own_hub", "pass", "pass"] and e.team.tolist() == [1, 7, 7]
 
 
+def test_a_lost_robots_ball_that_scored_is_no_pass_as_well():
+    seen = np.ones((100, 6), bool)
+    seen[5:, 0] = False
+    xy = np.full((100, 6, 2), (10.5, 4.0))                              # red's line is at 10.92 m
+    src = VL.Sources(xy, 0, seen)
+    ev = pd.DataFrame(dict(launch_frame=[30, 60], slot=["R1", "R2"], target="own_hub"))
+    out = PS.join(_flights((31, 0, 0.99, 0, (8, 4), HOME), (45, 0, 0.99, 0, (8, 4), HOME), (61, 1, 0.99, 0, (8, 4), HOME)), _flights())
+    assert PS.without_scoring(out, ev, src).f.tolist() == [45, 61]      # R2 was seen outside: nothing changes for it
+
+
 def test_the_open_share_of_a_robot_without_a_pass_is_the_matchs_median():
     ev = pd.DataFrame(columns=["launch_frame", "t", "slot", "team", "alliance", "target", "evidence", "seen_by", "points", "maybe_two"])
     robots = pd.DataFrame(dict(slot=list(VL.SLOTS), launches=0, passes=0))
