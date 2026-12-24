@@ -9,7 +9,8 @@ a full-frame camera, a large or top score bar) both functions return layout.norm
 standard layout (field window in rows 0-539, score-bar elements where the small bar draws them). Without that key
 they return the decoded frame unchanged. A 16:9 video of another size (720p) is enlarged to 1920x1080 as it is opened
 (open_video), so every stage and every output knows one size only. Where a camera's picture is woven from two instants (interlaced: the Curie
-Division of 2026), the stripes are undone first (interlace.py); every other video's frames stay as they are.
+Division of 2026), the stripes are undone first (interlace.py); every other video's frames stay as they are. Where the broadcast changes its
+layout during the match ("later" in "broadcast"), the later frames are put back as the first ones were (layout.as_before).
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ import cv2
 import numpy as np
 
 from .config import DEFAULT_MATCH_ID, video_frame_step, video_path
-from .layout import match_spec, normalise
+from .layout import as_before, match_spec, normalise
 
 
 DECODE_THREADS = 4      # FRC_DECODE_THREADS=N; 0 = the decoder's own choice, a thread per processor thread, as before 23 Dec 2026
@@ -163,9 +164,9 @@ def _iter_raw(
     first = first_frame(start)
     if stop is not None and stop <= first:
         return
-    woven = () if as_broadcast else interlace.parts(match_id)
+    woven, spec = () if as_broadcast else interlace.parts(match_id), match_spec(match_id)
     if woven:
-        yield from _iter_woven(match_id, step, start, stop, want, woven)
+        yield from ((i, as_before(x, i, spec)) for i, x in _iter_woven(match_id, step, start, stop, want, woven))
         return
     cap = open_video(video_path(match_id))
     if first:
@@ -182,7 +183,7 @@ def _iter_raw(
             ok, frame = cap.retrieve()
             if not ok:
                 break
-            yield idx, frame
+            yield idx, frame if as_broadcast else as_before(frame, idx, spec)
         sub += 1
         if sub == k:
             sub = 0
@@ -231,4 +232,5 @@ def read_frame(match_id: str, frame_index: int) -> np.ndarray:
     if frame is None:
         raise IndexError(f"frame {frame_index} not readable")
     spec = match_spec(match_id)
+    frame = as_before(frame, int(frame_index), spec)
     return frame if spec.standard else normalise(frame, spec)
