@@ -151,6 +151,7 @@ class Spec:
     field_rows: tuple[int, int] | None = None     # frame rows of the field picture when they do not fill the window
     views_y0: int = 0            # split layout: first row of the alliance views' picture, when the field picture covers rows below 540 (2025)
     views_swap: bool = False     # ... the blue alliance's view is the left one
+    later: tuple[int, int, bool] | None = None     # the broadcast changes during the match: (first analysis frame, rows the field picture has to go down again, alliance views still shown)
 
     @property
     def standard(self) -> bool:
@@ -159,7 +160,8 @@ class Spec:
     def as_dict(self) -> dict:
         return {"field_y0": self.field_y0, "bar": self.bar, "bar_swap": self.bar_swap, "end_views": self.end_views,
                 **({} if self.side_views else {"side_views": False}), **({"field_rows": list(self.field_rows)} if self.field_rows else {}),
-                **({"views_y0": self.views_y0} if self.views_y0 else {}), **({"views_swap": True} if self.views_swap else {})}
+                **({"views_y0": self.views_y0} if self.views_y0 else {}), **({"views_swap": True} if self.views_swap else {}),
+                **({"later": dict(zip(("from_frame", "field_dy", "views"), self.later))} if self.later else {})}
 
 
 STANDARD = Spec()
@@ -176,14 +178,15 @@ def spec_from(d: dict | None) -> Spec:
         raise ValueError(f"broadcast.bar {bar!r}: expected one of {BAR_STYLES}")
     if not 0 <= y0 <= 1080 - FIELD_ROWS:
         raise ValueError(f"broadcast.field_y0 {y0}: expected 0..{1080 - FIELD_ROWS}")
-    ev, fr = d.get("end_views"), d.get("field_rows")
+    ev, fr, la = d.get("end_views"), d.get("field_rows"), d.get("later")
     if fr is not None:
         fr = (int(fr[0]), int(fr[1]))
         if not y0 <= fr[0] < fr[1] <= y0 + FIELD_ROWS:
             raise ValueError(f"broadcast.field_rows {fr}: expected rows inside the field window {y0}..{y0 + FIELD_ROWS}")
     return Spec(field_y0=y0, bar=bar, bar_swap=bool(d.get("bar_swap", False)),
                 end_views=(y0 == 0) if ev is None else bool(ev), side_views=bool(d.get("side_views", True)), field_rows=fr,
-                views_y0=int(d.get("views_y0", 0) or 0), views_swap=bool(d.get("views_swap", False)))
+                views_y0=int(d.get("views_y0", 0) or 0), views_swap=bool(d.get("views_swap", False)),
+                later=(int(la["from_frame"]), int(la.get("field_dy", 0)), bool(la.get("views", True))) if la else None)
 
 
 def match_spec(match_id: str) -> Spec:
@@ -197,6 +200,23 @@ def match_spec(match_id: str) -> Spec:
 
 
 END_VIEW_ROWS = (540, 1080)     # the rows of the split layout that hold its two alliance views
+
+
+def as_before(frame: np.ndarray, idx: int, spec: Spec) -> np.ndarray:
+    """A frame of a broadcast that changes during the match (spec.later), as it was before: the field picture back in its rows, and black where
+    the alliance views were when other cameras are shown there. In 2025 every match looked at shows the cages there for its last 20 seconds, and
+    half of the Technology Division's have the field picture 90 rows higher. Without the field moved back every position is wrong from then on."""
+    if spec.later is None or idx < spec.later[0]:
+        return frame
+    _, dy, views = spec.later
+    out, y0, y1 = frame.copy(), spec.field_y0, spec.field_y0 + FIELD_ROWS
+    if dy:
+        a, b = max(0, y0 - dy), min(len(frame), y1 - dy)
+        out[y0:y1] = 0
+        out[a + dy:b + dy] = frame[a:b]
+    if not views:
+        out[spec.views_y0 or END_VIEW_ROWS[0]:] = 0
+    return out
 
 
 def open_end_views(spec: Spec) -> bool:

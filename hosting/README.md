@@ -256,8 +256,7 @@ team played (21 for a team with 21 matches).
 
 ## Later: serve data straight from R2 behind the edge cache
 
-A plan the owner asked to keep for later (2026-12-12: "Keep the worker and cut the requests. Save the plan for
-static files on r2 for later"). **Not done.** It makes the bucket publicly readable, which is the owner's decision
+A plan the owner asked to keep for later (2026-12-12). **Not done.** It makes the bucket publicly readable, which is the owner's decision
 at that time.
 
 - **What:** connect a hostname to the bucket (an R2 custom domain) and have the page fetch data from it. Cloudflare's
@@ -324,8 +323,6 @@ existing one still works). Every save and delete is also appended to the `histor
 
 ## Not done / to know
 
-- The dashboard footer links to two Claude artifacts (pipeline architecture, hosting plan) that are private;
-  visitors cannot open them until they are shared.
 - YouTube's embedded-player rules and The Blue Alliance's terms for republishing results have not been checked
   (see the hosting plan).
 - To put a login in front of the site later: Cloudflare Zero Trust, Access, add an application for

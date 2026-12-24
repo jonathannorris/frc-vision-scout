@@ -11,9 +11,6 @@
 | [keeping-docs-current.md](keeping-docs-current.md) | Which fact lives where, what to update when something changes, and the script that writes the site's counts into the docs |
 | [architecture/index.html](architecture/index.html) | Source of the public [architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW), the living version with the run-by-run history |
 
-[reviews/](reviews/) and [experiments/](experiments/) hold dated reports of single reviews and experiments. They are not
-updated.
-
 Elsewhere in the repository: [dashboard/README.md](../dashboard/README.md) (the website), [hosting/README.md](../hosting/README.md)
 (Cloudflare hosting and publishing), and [experiments/replay3d/docs/index.html](../experiments/replay3d/docs/index.html)
 (source of the [3D replay explainer](https://claude.ai/artifact/AghFgbcMYTcJBcuiqyyt3w)).

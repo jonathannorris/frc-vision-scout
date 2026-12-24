@@ -311,6 +311,8 @@ def load_inputs(match_id: str) -> Inputs:
     caps = {}          # the most balls a robot can have scored: the high of its launch count (fuel_views.py)
     if use_views and views["alliances"]:
         human = {al: int(((hub.unassigned_reason == "human_player") & (hub.best_slot == f"HP_{al}")).sum()) for al in ALLIANCES}
+        views["many"] = FV.too_many(views, _periods(ev, summ, True), {al: (int(inc[al].sum()), human[al]) for al in ALLIANCES})
+        views["alliances"] = [al for al in views["alliances"] if al not in views["many"]]
         views["low"] = FV.too_few(views, _periods(ev, summ, True), {al: (int(inc[al].sum()), human[al]) for al in ALLIANCES})
         views["alliances"] = [al for al in views["alliances"] if al not in views["low"]]
         if views["source"] != FV.FIELD_SOURCE:      # measured for the alliance cameras only
@@ -319,7 +321,7 @@ def load_inputs(match_id: str) -> Inputs:
         hub, caps = FV.evidence_rows(hub, views, tr), FV.caps(views, _periods(ev, summ, True))
     sh = load_shooting(match_id)
     if use_views and (views["alliances"] or views.get("low")):
-        sh = FV.launch_tables(match_id, FV.read(match_id, None, 0, 10 ** 9))[1]
+        sh = FV.launch_tables(match_id, FV.read(match_id, None, 0, 10 ** 9, without=views["many"]))[1]
     if not fm.empty:
         sh = fm.to_match_rows(sh, keep_unseen=True).reset_index(drop=True)
     rep = json.loads((od / "shots_report.json").read_text()) if (od / "shots_report.json").exists() else {}
@@ -1085,7 +1087,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
     Cest = contributions(inp, est.cfg)
     views = inp.extra.get("views")
     seen_als, caps = views["alliances"] if views else [], _limits_split(inp, est)
-    low_als = views.get("low", []) if views else []
+    low_als, many = views.get("low", []) if views else [], (views.get("many") or {}) if views else {}
     shared = FR.published(inp, est, rb, caps)[0]      # fuel_range.py: robots whose attempts were counted in their view
     bare, lost = FR.bare(inp, est), LOST.ranges(inp, est, rb)
     n_balls = lambda x: int(round(x.balls.sum())) if "balls" in x else len(x)   # a flight may stand for two balls
@@ -1128,6 +1130,9 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                 if (n := int(round(lost.get((src, pn), (0, 0))[0]))) >= LOST_SAID:
                     g = "B" if g == "A" else g
                     why += f"; {n} of its balls were scored while the tracker had lost it and may be a partner's"
+                if al in many:
+                    g = "B" if g == "A" else g
+                    why += f"; {many[al][0]} scoring attempts were counted for {many[al][1]} fuel, which cannot be, so split by the field camera"
                 if al in low_als:
                     g = "B" if g == "A" else g
                     why += "; fewer scoring attempts were seen than balls scored, so split by the field camera"
@@ -1461,6 +1466,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
                     "simulated match (experiment 42); the grade says how wide the range is, not how likely the "
                     "estimate is to be right")
     if views is not None:   # FRC_FUEL_FROM_VIEWS (fuel_views.py)
+        if views.get("many"):
+            rep["attempts_impossible"] = views["many"]
         rep["launch_source"] = dict(method=FV.METHOD, alliances={
             al: views.get("source", "alliance_view") if al in views["alliances"] else "field_camera" for al in ALLIANCES})
         total = af[af.period == "total"].set_index("alliance").counter_balls

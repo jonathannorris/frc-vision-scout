@@ -361,7 +361,7 @@ LONE_FRAMES = 60          # a read against the robot's name needs a second one o
 
 
 def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarray, items: list, teams: dict,
-                pose: dict, tr: pd.DataFrame) -> np.ndarray:
+                pose: dict, tr: pd.DataFrame, short: str = "") -> np.ndarray:
     """Why a tied crop of cmp2026's side views does not count as a read ("" = it counts), experiment 97:
     partner  at least PARTNER_COVER of the width of the window that read it best lies under another robot of the same
              alliance, so the number may be the neighbour's. The other robot is a box of the view (d), or a tracked robot
@@ -371,11 +371,12 @@ def side_checks(sc: pd.DataFrame, crop: np.ndarray, d: pd.DataFrame, S: np.ndarr
              LONE_FRAMES reads the same number on it.
     crop: each row's index in d."""
     from . import identity as I, side_views as SV, views
+    from .identity_short import medians
     from .layout import SIDE_VIEW_MARK as MK
 
     out = np.full(len(sc), "", object)
     six = [int(t) for t in teams["red"] + teams["blue"]]
-    A = S - np.median(S, axis=0)
+    A = S - medians(S, items, short)
     at: dict = {}
     for k, (i, _) in enumerate(items):
         at.setdefault(int(i), []).append(k)
@@ -531,7 +532,8 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     tied = None
     if s.get("end_tied") and len(d) and any(p.get("ok") for p in pose.values()):   # FRC_IDENTITY_END_TIED
         t1 = time.time()
-        tied = (assign(d, pose, tr)["assign"] == "ok").to_numpy()
+        tie = assign(d, pose, tr)
+        tied = (tie["assign"] == "ok").to_numpy()
         if any(p.get("rect") for p in pose.values()):
             # cmp2026's side views: the crops of robots the field camera does not see tie to no track. They are few, and
             # track_views.team_check needs their numbers to refuse a view piece that a wrong robot was given
@@ -554,7 +556,13 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
         return [], meta
     if tied is not None:   # read only the tied crops; items keep the indices of d (end_crops.csv)
         ik = np.where(tied)[0]
-        if len(ik):   # tied: the crops to read
+        if len(ik) and s.get("short"):   # FRC_IDENTITY_SHORT
+            from . import identity_short as SH
+
+            gr = SH.tie_groups(tie, cfg.FPS, float(s["short"].split(":")[2]))
+            S, items, timing = SH.score(reader, d.iloc[ik], [crops[i] for i in ik], wset, int(s["batch"]), gr[ik], s["short"])
+            items = [(int(ik[j]), w) for j, w in items]
+        elif len(ik):   # tied: the crops to read
             S, items, timing = I.score_windows(reader, d.iloc[ik], [crops[i] for i in ik], wset, int(s["batch"]))
             items = [(int(ik[j]), w) for j, w in items]
         else:
@@ -569,11 +577,11 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
     reads: list = []
     n_ok = 0
     if items:
-        sc = I.mark_contradicted(I.read_scores(d, S, items, teams, float(s["end_margin"])))
+        sc = I.mark_contradicted(I.read_scores(d, S, items, teams, float(s["end_margin"]), s.get("short", "")))
         crop, sc = sc.index.to_numpy(), sc.reset_index(drop=True)
         sc = assign(sc, pose, tr)
         if any(p.get("rect") for p in pose.values()):   # cmp2026's side views
-            sc["left_out"] = side_checks(sc, crop, d, S, items, teams, pose, tr)
+            sc["left_out"] = side_checks(sc, crop, d, S, items, teams, pose, tr, s.get("short", ""))
             gone = sc.left_out[sc.margin >= float(s["end_margin"])]
             meta["left_out"] = {k: int((gone == k).sum()) for k in ("partner", "graphic", "lone")}
         sc["match"] = match_id
@@ -587,6 +595,6 @@ def run(match_id: str, reader, teams: dict, s: dict, sel: dict,
                  "pose": {v: {k: p.get(k) for k in POSE_META if k in p or k in POSE_META[:4]} for v, p in pose.items()},
                  "timing_s": {"total": round(time.time() - t0, 1), **tm,
                               "model_calls_s": timing.get("model_calls_s"),
-                              **({k: timing[k] for k in ("score_wall_s", "preprocess_cpu_s") if k in timing}
+                              **({k: timing[k] for k in ("score_wall_s", "preprocess_cpu_s", "short") if k in timing}
                                  if s.get("end_tied") else {})}})
     return reads, meta

@@ -101,6 +101,11 @@ In January, after kickoff (first Saturday of the month):
 2. **The clock.** `AUTO_S` and `TELEOP_S` from the manual.
 3. **The first broadcast** (week 1, end of February; some teams stream practice events earlier). Take one still of every screen layout. Measure in the picture: the clock, a strip of white beside it, a strip of
    each alliance's colour, the rows of the field camera, the rows of the alliance views and every graphic over them. Write them into `BARS` and `LAYOUTS`.
+   **Then look at one frame every 10 seconds of one match per division for a change of layout.** In 2025 all 16 matches looked at show other cameras in the two lower
+   pictures for the last 20 seconds, and in 5 of the 8 of the Technology Division the field picture sits 90 rows higher then. Such a change goes into the match's `match.json`:
+   `"broadcast": {..., "later": {"from_frame": 4289, "field_dy": 90, "views": false}}` (first analysis frame of the new layout; rows the field picture has to go down again; whether
+   the alliance views are still shown). `layout_change.py` compares the first minutes with the last seconds of every match whose camera is fitted anew, and the match list then says
+   "the broadcast changes during the match". By hand: `python -m frc_vision_scout.layout_change <match>`. It looks only at matches with their own fit: a match that reuses a camera is not looked at.
 4. **The digits.** Read one whole match. When the clock jumps, cut the ten digits from that match into `overlay_templates.npz`. 2024 and 2025 both needed this, and ten seconds of one match gave all of them.
 5. **The camera.** One fit per event: read the centres of 8 to 12 tags in the median picture, run `field_landmarks --auto` and `field`, look at the overlay (walls, floor edges, tags at both ends).
 6. **A trial** of three matches with `FRC_SEASON=2027 ... batch run --until track`. Look at the tracks before any scoring is written.

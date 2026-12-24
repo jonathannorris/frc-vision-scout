@@ -30,8 +30,7 @@ it is. It needs numpy, Pillow and ffmpeg only. Background and results are in `ex
 
 - **HEVC by default** (`--encoder auto`, the owner's choice): `libx265` superfast CRF 26 on the PC, Apple's hardware
   `hevc_videotoolbox` `-q:v 46` on a Mac; tagged `hvc1` (Safari plays HEVC in mp4 only with that tag) and
-  `+faststart`. Aimed at about the broadcast's own bit rate (owner, 20 December: "mimic closer to the quality we get
-  from YouTube"): qualification 96 is 75 MB from the PC (2.8 Mbit/s; the source is 2.66 Mbit/s), 94 MB from the Mac,
+  `+faststart`. Aimed at about the broadcast's own bit rate (the owner's choice, 20 December): qualification 96 is 75 MB from the PC (2.8 Mbit/s; the source is 2.66 Mbit/s), 94 MB from the Mac,
   where the H.264 files of before were 123-125 MB. Labels checked readable on the worst frames by a Claude agent.
   Played in Safari 27.2 and Chrome 156 on the Mac; phones, Firefox and Windows not checked.
 - `--encoder libx264` writes the H.264 file of before, byte for byte. `--quality` (CRF, or `-q:v` on the Mac),
@@ -115,8 +114,7 @@ also uses the two alliance camera pictures (`staged_looks/<match>/`, side A), `-
 - Labels read `A 610 | F 854`, `A only`, a light `F 854`, `A unknown | F 854`. The pairing is unchanged (per frame
   and alliance on field position, 0.75 m), so "A only" also covers one robot that the two trackers put more than
   0.75 m apart.
-- Panel (every comparison mode, since the evening of 20 December, after the owner asked for "just one or two
-  lines"): a slim dark strip of two lines in the lowest 62 rows of the field picture (rows 478 to 540 on the
+- Panel (every comparison mode, since the evening of 20 December, after the owner asked for less text): a slim dark strip of two lines in the lowest 62 rows of the field picture (rows 478 to 540 on the
   provincials layout: near barrier and audience, never over the alliance camera pictures; on the Championship
   layout, score bar on top, just under the field picture instead). Line 1: match, "A = with alliance cameras · F =
   field view only" (or B / V), frame, period, time. Line 2: robot-seconds so far and, in brackets, of the whole
@@ -240,8 +238,7 @@ A `.webm` match video works the same way (the batch script falls back to it).
    not-seen rule), `_v3` (name certainty), `_v2` (15 December). A redraw takes the next number; the old ones stay on
    the bucket and move to VIDEOS.md's last section. Check each new name answers 404 before uploading.
 2. Add the rows to `experiments/synthetic/VIDEOS.md`, then run `uv run python experiments/synthetic/videos_html.py`.
-   The overlay page shows only the latest set, with the list first on the page (the owner, 20 December: "just
-   include the latest overlays and hide the rest, put the list of them at the top"). The two comparison sections stay
+   The overlay page shows only the latest set, with the list first on the page (the owner's choice, 20 December). The two comparison sections stay
    in `overlay_page.html` as `<section hidden>` so their tables keep regenerating; remove `hidden` to show them again.
    It rewrites the table on the overlay page (`experiments/synthetic/overlay_page.html`, the artifact "Tracker
    overlay videos") and the list on the explainer page (`explainer.html`). Republish both artifacts, each from its

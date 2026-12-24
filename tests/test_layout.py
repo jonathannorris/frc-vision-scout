@@ -266,3 +266,16 @@ def test_live_captions_over_the_strip_do_not_matter():
     assert order.index(name) < order.index("large_full_top") and L.COMPOSITES[name].bar == L.COMPOSITES["large_full_top"].bar
     c = L.normalise(f + 1, L.COMPOSITES[name])
     assert c[:445].any() and not c[445:540].any()              # the strip, the captions below it and the side views are gone
+
+
+def test_a_broadcast_that_changes_during_the_match():
+    """The field picture 90 rows higher and other cameras in the lower half from frame 100 on (2025, Technology Division)."""
+    d = {"field_y0": 90, "bar": "large_top", "end_views": True, "views_y0": 646, "later": {"from_frame": 100, "field_dy": 90, "views": False}}
+    spec = L.spec_from(d)
+    assert spec.as_dict()["later"] == d["later"] and "later" not in L.STANDARD.as_dict()
+    before = np.random.default_rng(1).integers(1, 255, (1080, 1920, 3), np.uint8)
+    after = before.copy()
+    after[:540] = before[90:630]
+    assert L.as_before(after, 99, spec) is after and L.as_before(before, 5000, L.STANDARD) is before
+    got = L.as_before(after, 100, spec)
+    assert (got[90:630] == before[90:630]).all() and not got[646:].any() and (after[:540] == before[90:630]).all()      # the frame given stays as it is

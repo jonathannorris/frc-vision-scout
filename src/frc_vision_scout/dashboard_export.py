@@ -638,7 +638,7 @@ def launch_tables_of(match_id: str, src: dict) -> dict:
     rows = (src.get("fuel_report.json") or {}).get("robot_launches") or []
     if "launches.csv" not in src or all(r.get("source") == "none" for r in rows):
         return src
-    views = FV.read(match_id, None, 0, 10 ** 9)
+    views = FV.read(match_id, None, 0, 10 ** 9, without=(src.get("fuel_report.json") or {}).get("attempts_impossible") or ())
     if not views["alliances"]:
         return src
     views["events"] = ST.frame_map(match_id, OUT_DIR / match_id).drop_rows(views["events"], "launch_frame").reset_index(drop=True)      # counted before the counter knew of stalls
@@ -1163,6 +1163,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         **({"bar_standstills": src["bar_mended.json"]["stretches"]} if src.get("bar_mended.json") else {}),
         # the results screen after the match (results_screen.py): per alliance its fuel, what the bar showed and how much was added; or why it was not used
         **({"results_screen": screen_note(rep["results_screen"])} if rep.get("results_screen") else {}),
+        # {alliance: [attempts, fuel]}: more attempts counted than there can have been, so none are shown (fuel_views.too_many)
+        **({"attempts_impossible": rep["attempts_impossible"]} if rep.get("attempts_impossible") else {}),
         # alliances whose human player's throws neither the field camera nor a side view shows (fuel_views.throws_not_shown), each with the page's sentence
         **({"human_throws_not_shown": throws_note(rep["human_throws_not_shown"])} if rep.get("human_throws_not_shown") else {}),
         # the video shows a play that was replayed: the robots' numbers are this play's, the official result is the other's (right_play.py)

@@ -1063,6 +1063,16 @@ Known limits:
   other events up to 60%): shots that miss. Where an alliance with 100 or more fuel has more than twice as many launches (robots
   and human throws), the low ends of its robots are taken down until they add up to no more than the bar
   (`fuel_views.doubtful`); 2 of the 102 alliances.
+- **Fuel on the floor** (24 Dec 2026, experiment 109). Utah's camera is high and near: robots push hundreds of balls over the floor there, and
+  short straight pieces of 8 or 9 frames passed as flights. The event had 3.4 attempts a fuel, elsewhere 1.1 to 1.6; the worst robot had
+  775 for 8 fuel (`2026utwv_qm40`, 4175). Two rules, for the field camera only: `ROLL`, a ball rolling straight over the floor at up to 5 m/s
+  (16 ft/s) explains the sightings as well as the flight does; `TUMBLE`, the piece is as slow, fits badly and hardly moves (fuel tumbling
+  in a hopper or a heap). On five Utah matches the attempts a fuel
+  fell from between 3.3 and 8.8 to between 1.3 and 2.5; at Sacramento, San Francisco and Daly 0 to 2% of the flights went. A Claude agent
+  looked at 24 rejected pieces of Utah, Daly and Sacramento in the video: none was a launch.
+- **A count that cannot be** is not used: more than twice the fuel on the bar plus 100 attempts (`fuel_views.MANY`, `too_many`). The alliance is split
+  from the field camera's launches as before the counter, shows no attempts and gets grade B at best; `fuel_report.json` and `meta.json` hold
+  `attempts_impossible`: `{alliance: [attempts, fuel]}`. Not for Ontario's alliance views.
 - `cmp2026_full`, the same broadcast without side views, is not counted.
 
 It takes 1 to 1.5 minutes a match in two processes on the batch PC.
@@ -1397,6 +1407,10 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   - `FRC_IDENTITY_END_TIED=1`: end views decide the tie to a tracked robot before reading, from geometry alone, and
     read only the crops that tie. The per-number medians are then taken over the tied crops only.
     `end_crops.csv` gains a column `tied`.
+  - `FRC_IDENTITY_SHORT=1`: reads a little over half of the bumper slices (the wide slice first, the others only where a
+    number may be legible, and no more crops of a robot that was just read clearly). Off by default and not in
+    `PIPELINE_DEFAULTS`; needs windows `few4`. Results differ slightly from the full reading: see
+    [identity.md](identity.md#the-short-reading-experiment-106-24-dec-2026).
   - `FRC_IDENTITY_END_PRETRACK`: what end views do on a match without earlier tracks. `auto` runs the tracker inside
     the stage on this run's main-view reads and ties the end-view crops to those tracks; `always` does that even
     when earlier tracks exist; empty or `0` skips end views without tracks, as before. Off in the code; `auto` is a
