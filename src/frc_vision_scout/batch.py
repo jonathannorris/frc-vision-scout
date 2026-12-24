@@ -511,6 +511,10 @@ def recognise_layout(m: str, raw: list, split_ok: bool):
     composites are recognised by their score bar alone, so the first match of such an event needs no calibrated
     match to place its field window."""
     spec, ev = recognise_window_layout(m, raw, split_ok)
+    if spec is not None and not split_ok:      # the window search knows no "field_rows": a fixed layout with the same bar that shows its strip wins
+        comp, cev = recognise_composite(raw)
+        if comp is not None and comp.field_rows and (comp.bar, comp.bar_swap) == (spec.bar, spec.bar_swap):
+            return comp, {**ev, "composites": cev, "chosen": comp.as_dict()}
     if split_ok or (spec is not None and spec.bar != "large_top"):
         return spec, ev
     comp, cev = recognise_composite(raw)
@@ -542,6 +546,9 @@ def recognise_composite(raw: list):
             continue
         sh = float(np.mean([bar_visible(LAYOUT.normalise(f, spec)) for f in raw]))
         ev[name] = round(sh, 2)
+        if sh >= BAR_SHARE_MIN and np.mean([LAYOUT.strip_shown(f, name) for f in raw]) < BAR_SHARE_MIN:
+            ev[f"{name}_strip"] = False       # its bar, but beside another picture
+            continue
         if sh >= BAR_SHARE_MIN:
             if name == "cmp2026":
                 shown = float(np.mean([LAYOUT.side_views_shown(f) for f in raw]))

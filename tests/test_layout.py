@@ -221,3 +221,33 @@ def test_export_drops_frames_before_the_video_start():
     assert out["overlay_summary.json"] is src["overlay_summary.json"]
     same, d0 = D.drop_negative_frames({"tracks.csv": D.Table("t", ["frame"], [["0"], ["5"]]), "overlay.csv": ov})
     assert d0 == 0 and same["overlay.csv"] is ov
+
+
+def test_field_rows_black_out_what_is_beside_the_picture():
+    s = L.COMPOSITES["large_low_strip"]
+    f = np.full((1080, 1920, 3), 90, np.uint8)
+    c = L.normalise(f, s)
+    assert not c[:412 - 285].any() and (c[412 - 285:540] == 90).all()      # the strip and the side views above are gone, the field stays
+    t = L.COMPOSITES["large_top_short"]
+    d = L.normalise(f, t)
+    assert (d[:736 - 256] == 90).all() and not d[736 - 256:540].any()
+    assert L.spec_from(s.as_dict()) == s and L.spec_from(t.as_dict()) == t
+    assert "field_rows" not in L.COMPOSITES["cmp2026"].as_dict() and L.spec_from({"field_y0": 256, "bar": "large_full_top"}).field_rows is None
+    for bad in ([200, 700], [500, 400], [300, 900]):
+        try:
+            L.spec_from({"field_y0": 285, "bar": "large", "field_rows": bad})
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
+def test_a_strip_tells_two_layouts_with_one_bar():
+    import cv2
+
+    for name, hsv in (("large_low_strip", (18, 120, 150)), ("large_top_short", (99, 200, 160))):
+        (a, b), *_ = L.STRIPS[name]
+        f = np.full((1080, 1920, 3), 90, np.uint8)
+        assert not L.strip_shown(f, name)
+        f[a:b] = cv2.cvtColor(np.uint8([[hsv]]), cv2.COLOR_HSV2BGR)[0, 0]
+        assert L.strip_shown(f, name) and L.strip_shown(f, "large_full_top")
+    assert set(L.STRIPS) == {n for n, s in L.COMPOSITES.items() if s.field_rows}
