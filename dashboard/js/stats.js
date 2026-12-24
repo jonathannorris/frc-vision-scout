@@ -1,7 +1,7 @@
 // The match page's Robots tab: the six robots side by side, then one of them in detail (where it was, its fuel shift by
 // shift), and the full tables in a fold. Everything here is this project's video tracking; passes and defence come from
 // season_matches.json, the rest from the match's meta.json.
-import { SLOTS, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, esc, ftNum, fuelMethod, nameShares, attemptsOf, PASS_NOTE } from "./data.js";
+import { SLOTS, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, doubtShort, esc, ftNum, fuelMethod, nameShares, attemptsOf, PASS_NOTE } from "./data.js";
 import { fitCanvas, fieldTransform } from "./draw.js";
 import { darkField } from "./autoview.js";
 import { drawHeat } from "./heat.js";
@@ -46,7 +46,7 @@ export function compareHtml(meta, figs, sel) {
   return `<div class="rb-cmp${COLS.length > 5 ? " many" : ""}${COLS.length > 6 ? " most" : ""}" style="--k:${COLS.length}"><div class="r ax"><span>Team</span>${COLS.map(([k, name]) => `<span${k === "ft" || k === "pass" ? ` class="k-${k}"` : ""}>${name}</span>`).join("")}</div>
     ${rows.map(([s, n]) => `<button type="button" class="r ${meta.robots[s].alliance}${s === sel ? " on" : ""}" data-slot="${s}" aria-pressed="${s === sel}"><b class="tm">${esc(teamShort(meta, s))}</b>${n
       ? COLS.map(([k, name, u]) => { const v = n[k]; return `<span class="c${k === "ft" || k === "pass" ? ` k-${k}` : ""}${v !== null && v > 0 && v === top[k] && k !== "pass" ? " top" : ""}"><span class="sr">${name} </span>${v === null ? `<span title="not counted">–</span>` : `${k === "att" && n.few ? `<span class="sr">at least </span>` : ""}${Math.round(v)}<small>${k === "att" && n.few ? "+" : u}</small>`}${barHtml(v, n.range[k], full[k])}</span>`; }).join("")
-      : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : "May not have played: numbers left out"}</span>`}</button>`).join("")}</div>`;
+      : `<span class="no">${isAbsent(meta, s) ? "Did not play this match" : doubtShort(meta, s)}</span>`}</button>`).join("")}</div>`;
 }
 // what the reader of the table has to know, only about the columns that are there
 export function compareNote(meta, figs) {

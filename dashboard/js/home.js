@@ -153,7 +153,8 @@ export class RankTable {
     if (!wrap) return;
     // the counted attempts, once a team here has them; until then what the older detector saw
     const counted = Object.values(this.season.teams).some((t) => fin(((ek ? t.events[ek] : t.season) || {}).att));
-    const has = (g) => !this.groups || this.groups.includes(g), cols = COLS.filter((c) => !(c.evOnly && !ek) && has(c.grp) && (this.video || c.id !== "n") && c.id !== (counted ? "hub" : "att"));
+    const passes = Object.values(this.season.teams).some((t) => fin(((ek ? t.events[ek] : t.season) || {}).pass_own));
+    const has = (g) => !this.groups || this.groups.includes(g), cols = COLS.filter((c) => !(c.evOnly && !ek) && has(c.grp) && (this.video || c.id !== "n") && c.id !== (counted ? "hub" : "att") && (c.id !== "pown" || passes));
     const col = cols.find((c) => c.id === this.sort.id) || cols[Math.min(2, cols.length - 1)];
     const dir = this.sort.desc ? -1 : 1;
     let rows = this.rows();

@@ -522,6 +522,13 @@ export function isDoubtful(meta, s) {
   return !!(r && r.doubtful && !r.absent);
 }
 export const DOUBT_TEXT = "may not have played";
+// The same in a few words, for a table or a card. Where a whole alliance is marked, one robot was missing and the software cannot
+// tell which: said once, on the first of the three (alone: a card on its own, said on each)
+export function doubtShort(meta, s, alone = false) {
+  const three = SLOTS.filter((x) => x[0] === s[0] && isDoubtful(meta, x));
+  if (three.length < 3) return "May not have played: numbers left out";
+  return alone || s === three[0] ? "One of these three may not have played" : "Numbers left out";
+}
 export function doubtWhy(meta, s) {
   const r = (meta && meta.robots && meta.robots[s]) || {};
   return {
