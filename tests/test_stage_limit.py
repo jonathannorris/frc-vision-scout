@@ -81,7 +81,11 @@ def _runner(tmp_path, monkeypatch, ms, gpu=False):
 def _gone(tmp_path):
     pid = int((tmp_path / "work" / HANG / "child").read_text())
     for _ in range(50):
-        if not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE:
+        try:
+            gone = psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            gone = True
+        if gone:
             return True
         time.sleep(0.1)
     return False
