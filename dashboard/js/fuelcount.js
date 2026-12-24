@@ -31,11 +31,13 @@ export const listCounts = (fm, i) => [fm && fm.off, fm && !isReplayed(fm) && fm.
 export const hasCounts = (rows, figs) => rows.some((r) => r.t && figs && figs.matches && listCounts(figs.matches[r.t.id], 0)[0] !== null);
 export function countCell(fm, i) {
   const [off, ours] = listCounts(fm, i);
-  return off === null ? `<span class="dim">–</span>` : `<span class="fu"><b>${off}</b><small title="${isReplayed(fm) ? "the video shows a play that was later replayed" : "our count"}">${ours ?? "–"}</small></span>`;
+  return off === null ? `<span class="dim">–</span>` : `<span class="fu"><b>${off}</b><small title="${isReplayed(fm) ? "the video shows a play that was later replayed" : ours === null ? "the score could not be read" : "our count"}">${ours ?? "–"}</small></span>`;
 }
 export const countSeg = (on) => `<div class="ec-seg" data-seg="count" role="group" aria-label="Show the score or the fuel">${[["score", "Score"], ["fuel", "Fuel"]].map(([id, name]) => `<button type="button" data-c="${id}" class="${on === id ? "on" : ""}" aria-pressed="${on === id}">${name}</button>`).join("")}</div>`;
 export function countKey(rows, figs) {
   const d = rows.filter((r) => r.t).flatMap((r) => [0, 1].map((i) => listCounts(figs.matches[r.t.id], i))).filter(([o, b]) => o !== null && b !== null).map(([o, b]) => b - o);
   const m = d.length ? Math.round(d.reduce((a, b) => a + b, 0) / d.length) : 0;
-  return `<p class="ec-say"><b>Large:</b> the official fuel count. <b>Small:</b> ours, read from the score on the broadcast.${d.length ? ` Ours is ${m ? `${Math.abs(m)} ${m < 0 ? "lower" : "higher"}` : "the same"} on average${m < 0 ? ", mostly because it stops at the buzzer" : ""}.` : ""}${rows.some((r) => r.t && isReplayed(figs.matches[r.t.id])) ? " A dash: the video shows a play that was later replayed." : ""}</p>`;
+  const own = rows.filter((r) => r.t).map((r) => figs.matches[r.t.id]).filter((m) => listCounts(m, 0)[0] !== null);
+  const why = [own.some(isReplayed) ? "the video shows a play that was later replayed" : "", own.some((m) => !isReplayed(m) && [0, 1].some((i) => listCounts(m, i)[1] === null)) ? "the score could not be read" : ""].filter(Boolean);
+  return `<p class="ec-say"><b>Large:</b> the official fuel count. <b>Small:</b> ours, read from the score on the broadcast.${d.length ? ` Ours is ${m ? `${Math.abs(m)} ${m < 0 ? "lower" : "higher"}` : "the same"} on average${m < 0 ? ", mostly because it stops at the buzzer" : ""}.` : ""}${why.length ? ` A dash: ${why.join(", or ")}.` : ""}</p>`;
 }

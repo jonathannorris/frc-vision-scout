@@ -24,5 +24,7 @@ test("a video of a play that was replayed: said, not compared", () => {
   assert.match(html, /played twice.*official score is from the replay/); assert.doesNotMatch(html, /300|219|more/);
   const f = { matches: { a: figs.matches.a, b: { off: [197, 401], bar: [300, 333], video_of_replayed_play: true } } };
   assert.match(countCell(f.matches.b, 0), /<b>197<\/b><small title="the video shows[^"]*">–</);
-  assert.match(countKey(rows, f), /Ours is 3 lower on average.*A dash: the video/); assert.doesNotMatch(countKey(rows, figs), /A dash/);
+  assert.match(countKey(rows, f), /Ours is 3 lower on average.*A dash: the video/); assert.match(countKey(rows, figs), /A dash: the score could not be read\./);
+  const both = { matches: { a: { off: [10, 20], bar: [9, null] }, b: f.matches.b } }; assert.match(countKey(rows, both), /A dash: the video shows a play that was later replayed, or the score could not be read\./);
+  assert.doesNotMatch(countKey([rows[0]], figs), /A dash/);
 });
