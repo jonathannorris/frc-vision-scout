@@ -201,7 +201,7 @@ three tabs, one source of numbers each (every official match with its score and 
 what the video tracking saw of each robot; official ranks beside Statbotics or OPR ratings); a match page with playback;
 team pages with each team's matches across the season; and a season ranking table that puts the tracker's
 per-match averages (fuel with range, auto and teleop fuel, scoring attempts, passes, dead time, distance, top speed,
-zone time) beside official ranks and Statbotics EPA ratings. A team needs at least three tracked matches to be
+zone time) beside official ranks and EPA ratings (Statbotics' method, worked out here from the official results by `frc_vision_scout.epa`; on 11 Ontario events within about 0.01 points of Statbotics' own). A team needs at least three tracked matches to be
 ranked. Team numbers named by software carry a small grey "A".
 
 On matches with name grades a confirmed name is a filled label, a probable one an outlined label, and an unknown one shows
