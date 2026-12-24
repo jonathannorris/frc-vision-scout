@@ -50,7 +50,7 @@ def test_memo_same_as_original(monkeypatch):
 
 
 def test_threads_put_back(monkeypatch):
-    def boom(match_id, step=1):
+    def boom(match_id, step=1, **kw):
         raise RuntimeError("no video")
         yield  # pragma: no cover
 
