@@ -8,6 +8,8 @@
   later         events to fetch when few are left, ranked, same fields
   notes         extra lines under the table
   skip          {event key: [match key, ...]}: videos of an event to download that are already on the NAS elsewhere
+  singles       {"folder": name, "why": one line, "files": [{"file": name without extension, "id": YouTube id, "name": what it is}, ...]}: single videos to fetch into
+                a folder of their own, such as a second video of a match that was replayed; a list of its own under the events
   downloads     false: a page about progress only, for a run whose videos are all here (no download lists, nothing about folders)
   title         the page's heading, default "Match video queue"
 An event leaves both lists once it is in queue.json, and only then.
@@ -103,6 +105,17 @@ def skip_lines(page: dict, now: list) -> list[str]:
     return out + [""]
 
 
+def single_lines(page: dict) -> list[str]:
+    """Single videos to download, in a section of its own (see skip_lines for why)."""
+    g = page.get("singles") or {}
+    if not g.get("files"):
+        return []
+    return ["## Single videos to download", "", *([g["why"], ""] if g.get("why") else []),
+            f"Put them in a new folder named `{g['folder']}`, with exactly these names. Never replace, rename or delete the present video of the match. "
+            "Write `verification.txt` in that folder last, as the sign that all are there; name in it any video that could not be downloaded.", "",
+            *(f"- `{f['file']}` | {f['name']} | https://www.youtube.com/watch?v={f['id']}" for f in g["files"]), ""]
+
+
 def render(events: list[dict], page: dict, now: list, later: list, stopped: str | None = None,
            at: datetime | None = None) -> str:
     """events, in queue order: {"key", "total", "done", "set_aside": [match, ...], "finished": bool, "now": bool (being
@@ -120,7 +133,7 @@ def render(events: list[dict], page: dict, now: list, later: list, stopped: str 
            "## Later (don't download yet)", "",
            'These move up to "Download now" when they are needed.', "",
            *([line(d) for d in later] or ["None"]), "",
-           *skip_lines(page, now),
+           *skip_lines(page, now), *single_lines(page),
            "## Progress", ""] if fetch else [
         f"**{sum(e['done'] for e in events):,} of {sum(e['total'] for e in events):,} matches done.**", ""]
     if fetch and page.get("progress") is False:       # the table is on another page: only the notes here

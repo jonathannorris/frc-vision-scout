@@ -36,5 +36,5 @@ the bumper (`method` in `identities.json` other than `auto_read`): stills of bot
 `ctl try <match> ...` runs single matches in `~/frc-rematch/try`, with the same code, models and seeds, away from the run's own results.
 
 **No second pass over one-camera matches** (Durham qm21-34 and qm36-43, all of Asheville): it lowered the confirmed names there, see docs/pipeline.md, "Open question: more photos can
-lower the confirmed share". `undo_second.py <run> [match ...]` takes such a pass back: it works the first version out again and puts it in place only when the export equals the saved one.
+lower the confirmed share". Exception (coordinator, 23 Dec 2026): matches named without any photo get it (`first.sh <event> 0`), and keep the first version wherever the second is not better. `undo_second.py <run> [match ...]` takes such a pass back: it works the first version out again and puts it in place only when the export equals the saved one.
 `lost_look.py` makes the enlarged pictures of the stretches that lost "confirmed" (written for Durham's run).
