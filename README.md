@@ -252,6 +252,7 @@ review videos.
 | [`experiments/replay3d/`](experiments/replay3d/) | The three.js 3D replay, developed here and copied into `dashboard/js/replay3d/` |
 | [`experiments/synthetic/`](experiments/synthetic/) | Simulated matches with exact truth, and the overlay videos |
 | [`experiments/sim_truth_eval/`](experiments/sim_truth_eval/) | Scores each stage against the simulated matches |
+| [`experiments/split_check/`](experiments/split_check/) | Judges the fuel split between partners against official fuel counts, with the rating's noise taken out |
 | [`experiments/orientation/`](experiments/orientation/) | The robot heading study |
 | [`experiments/robot_types/`](experiments/robot_types/) | What kind of scoring mechanism each robot has, read from match video, for the 3D replay |
 | [`experiments/review/`](experiments/review/) | A page on which a person marks blind picture cases |
