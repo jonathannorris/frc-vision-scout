@@ -686,7 +686,7 @@ flowchart TD
   B -- no --> Q{Exactly one team disqualified in the official record,<br/>without a read, three seen in under 4.5%,<br/>two in at least 30%, and a chain without a read<br/>detected under 35% of frames?}
   Q -- yes --> C
   Q -- no --> D{Three seen together in under 4.5%<br/>and a chain without a read detected under 35%?}
-  D -- yes --> E[Keep six chains as before,<br/>flag the alliance: possible_no_show;<br/>teams without a read: may not have played,<br/>unless the list says all three played]
+  D -- yes --> E[Keep six chains as before,<br/>flag the alliance: possible_no_show;<br/>teams without a read: may not have played,<br/>unless the list says all three played;<br/>robots the list calls doubtful are flagged too]
   D -- no --> F[Nothing changes]
 ```
 
@@ -717,6 +717,11 @@ flowchart TD
 - The checked list can also clear a flag: `"played": [{"alliance", "checked_by", "date", "method", "confirmation",
   "note"}]` says that someone looked at the video and saw all three robots of that colour. The alliance then gets
   no flag and no doubtful robot (it also overrides an emptying by the rule alone; a team listed as absent wins).
+- And it can keep a case open: `"doubtful": [{"team", "alliance", ...}]` (same fields as `"absent"`, since 24 Dec 2026) is
+  for a look that could not settle whether a robot played, or that found it standing hidden all match. Exactly the
+  named robots are doubtful, whatever the rule says: their numbers stay out, those of their partners stay in. An
+  absence wins over it, and it wins over `"played"`. First used at Asheville (2026ncash), where a robot can stand
+  unseen on the far side of its own hub (qm21: a bumper corner in the same place all match).
 - Each emptied slot carries a basis: `rule` (detector only), `rule_dq` (detector plus the official record) or
   `checked_list`, a short note for the page and the long reason with the shares and percentages.
 - An absent slot keeps its team number and six rows per frame in `tracks.csv`, with status `absent` and no
@@ -766,7 +771,11 @@ A routine for a Claude agent (or a person) to settle a flagged alliance. Agents 
      colour, with nothing big enough to hide a third (people, the hub, the edge of the picture), and the two that
      played are identified (numbers read on the stills, or software reads on boxes the stills show on those
      robots), so the missing team is the third.
-   - **unclear** otherwise: write nothing. The alliance stays flagged and its doubtful robots stay withheld.
+   - **unclear** otherwise: write nothing if the alliance is only flagged; its doubtful robots stay withheld. If the
+     rule alone emptied the slot, or doubts a partner whose number was read, list the robot under `"doubtful"`. A robot
+     standing on the far side of its own hub can be completely hidden, so two robots followed all match do not prove
+     that the third is missing: look for a drive through that place, or a bumper corner that never moves
+     (`experiments/pc_rematch/hub_look.py` makes the pictures).
 5. Record it in `data/out/<match>/no_show_checks.json` (create the file if needed; keep other entries):
    `{"absent": [{"team", "alliance", "checked_by": "a Claude agent (<which run>)", "date", "method": "<n>
    full-size video stills with the tracked boxes drawn (noshow_stills.py)", "confirmation": "not confirmed by a
