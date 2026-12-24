@@ -8,7 +8,8 @@ NAMES = {"2026ontor": "Humber (Toronto)", "2026onosh": "Durham (Oshawa)", "2026o
          "2026onwin": "Windsor", "2026onwel": "Niagara", "2026oncmp1": "Ontario provincials, Science division", "2026oncmp2": "Ontario provincials, Technology division",
          "2026oncmp": "Ontario provincials, finals", "2026cahal": "Half Moon Bay", "2026nccab": "Cabarrus", "2026capin": "Pinnacles", "2026caclv": "Central Valley", "2026casac": "Sacramento", "2026ncash": "UNC Asheville",
          **{f"2026{k}": f"{v} Division (Houston)" for k, v in dict(arc="Archimedes", mil="Milstein", gal="Galileo", hop="Hopper", joh="Johnson", new="Newton", dal="Daly", cur="Curie").items()}, "2026cmptx": "Einstein (Houston)"}
-NEW = ("2026caclv", "2026casac", "2026ncash", "2026casnf", "2026casnv", "2026iscmp", "2026incmp", "2026wicmp")      # never on the site before this run; add each further new event
+NEW = ("2026caclv", "2026casac", "2026ncash", "2026casnf", "2026casnv", "2026iscmp", "2026incmp", "2026wicmp",
+       "2026utwv", "2026micmp1", "2026micmp2", "2026micmp3", "2026micmp4")      # never on the site before this run; add each further new event
 ENV = {"PATH": f"{T}/identity/venv/bin:/usr/local/bin:/usr/bin:/bin", "VIRTUAL_ENV": f"{T}/identity/venv", "PYTHONPATH": f"{R}/code/src",
        "OMP_NUM_THREADS": 2, "MKL_NUM_THREADS": 2, "OPENBLAS_NUM_THREADS": 2, "YOLO_OFFLINE": 1, "HF_HOME": f"{T}/identity/hf", "HF_HUB_OFFLINE": 1,
        "TRANSFORMERS_OFFLINE": 1, "USE_HUB_KERNELS": "NO", "FRC_NAS_DIR": f"{V}", "FRC_MATCHER_MODEL": f"{R}/models/v2_a", "FRC_MATCHER_CKPT": "ckpt_step001000_raw.pt",
