@@ -70,6 +70,7 @@ from .shots import HP_XY, OWN_SIDE_TOL_M, SLOTS
 
 ENV = "FRC_VIEW_LAUNCHES"
 EVENTS_FILE, ROBOTS_FILE, REPORT_FILE = "view_launches.csv", "view_robot_launches.csv", "view_launches_report.json"
+THROWS_FILE = "view_human_throws.csv"             # human players' throws at the own hub, seen by the alliance views
 METHOD = {2: "view_launches_v2 (experiment 94, part 3)", 3: "view_launches_v3 (experiment 94, part 4)"}      # by shots_version
 METHOD_FIELD = "view_launches_v2 in the field camera (experiment 102)"
 SOURCE, SOURCE_FIELD = "alliance_view", "field_camera_v3"     # which picture the count comes from (tables.robot_launches)
@@ -1323,6 +1324,72 @@ class Counter:
         return out
 
 
+# ------------------------------------------------------------------------------------------------ human players' throws at the hub
+# The field camera finds them (shots.py) where its picture holds their whole arc. Where it ends just above the hubs (the provincials' Technology
+# division) it finds none, but an alliance view shows them. Checked at Science, where the field camera knows them (experiment 109, 11 matches): 78 % of
+# blue's in autonomous are found; of 20 finds the field camera did not know, looked at blind (a Claude agent), 18 were throws by a person, 1 was not.
+# Red's view hardly shows them there.
+THROW_LEADS = np.arange(-1.0, 46.0)               # frames before the first ball: a hand past the picture's edge, a ball small at first
+THROW_MIN, THROW_LONG, THROW_RMS = 8, 60.0, 3.5   # balls of the arc, px between its ends, fit
+THROW_BETTER = 10.0                               # chi2 by which it must fit better than a launch by any robot
+THROW_UP = (4.4, 5.1, 5.9)                        # m/s: typical throws leave the hand so fast upward (1,889 of six events: 10, 50 and 90 %)
+FIELD_ENOUGH, VIEW_ENOUGH = 12.0, 15.0            # frames of the longest unbroken piece of a typical throw in the picture. Ontario 2026: the field camera
+# shows 16 to 32, but 6 of blue's at Technology and North Bay and 9 of red's at Technology; blue's view 20 to 32, red's 5 to 10, Georgian's 28
+
+
+def throw_shown(cam, pane: Pane, al: int) -> float:
+    """Frames of the longest unbroken piece of a typical throw of this alliance's human player in the picture: in smaller pieces no arc is found."""
+    A = np.array([*HP_XY[("HP_red", "HP_blue")[al]], PERSON[1]])
+    out = []
+    for up in THROW_UP:
+        s = (up + np.sqrt(up * up - 2 * G * (A[2] - HUB_Z))) / -G
+        V = np.array([*(HUBS[al] - A[:2]) / s, up])
+        uv, q = cam.both(path(A, V, 0.0, np.arange(s * FPS)))
+        best = run = 0
+        for ok in pane.shows(uv, np.nan_to_num(q)):
+            run = run + 1 if ok else 0
+            best = max(best, run)
+        out.append(best)
+    return float(np.mean(out))
+
+
+def throws_from(field: float, view: float | None) -> str:
+    """Which camera's throws count for an alliance, from throw_shown() of both: never both added. The field camera, unless it cannot show them and
+    the alliance view can."""
+    return "alliance_view" if view is not None and field < FIELD_ENOUGH and view >= VIEW_ENOUGH else "field_camera"
+
+
+def human_throws(pic: Picture, src: Sources) -> list[dict]:
+    """Arcs of an alliance view that fit a throw from the human player's place into the own hub, and better than a launch by any robot."""
+    al = pic.ends[0]
+    k, out = HUMAN + al, []
+    for ix in _arcs(pic)[0] if len(pic.d) else []:
+        a = pic.d[ix]
+        if len(a) < THROW_MIN or np.hypot(*(a[-1, 1:3] - a[0, 1:3])) < THROW_LONG:
+            continue
+        H = fit(a, pic.cam, src, only=k, leads=THROW_LEADS, planes=pic.planes[ix])
+        if H["rms"][k] > THROW_RMS or not _into_hub(H["A"][k], H["V"][k], HUBS[al]):
+            continue
+        better = float(pic.fit(ix, src)["chi"][:HUMAN].min() - H["chi"][k])
+        if better >= THROW_BETTER:
+            out.append(dict(launch_frame=int(round(H["f0"][k])), alliance=("red", "blue")[al], points=len(a), first=int(a[0, 0]), last=int(a[-1, 0]),
+                            rms=round(float(H["rms"][k]), 2), better_by=round(min(better, 999.0), 1)))
+    return _one_throw(out)
+
+
+def _one_throw(rows: list[dict]) -> list[dict]:
+    """Two arcs with the same release and no time in common are one throw that broke in two."""
+    out: list[dict] = []
+    for r in sorted(rows, key=lambda r: (r["alliance"], r["launch_frame"], -r["points"])):
+        old = next((o for o in out if o["alliance"] == r["alliance"] and abs(o["launch_frame"] - r["launch_frame"]) <= 3
+                    and (o["last"] < r["first"] or r["last"] < o["first"])), None)
+        if old is None:
+            out.append(dict(r))
+        else:
+            old.update(points=old["points"] + r["points"], first=min(old["first"], r["first"]), last=max(old["last"], r["last"]))
+    return out
+
+
 # ------------------------------------------------------------------------------------------------ in and out
 def field_launches(d: pd.DataFrame) -> list[dict]:
     """launches.csv as proposals: every flight fitted by the field camera, named or not (people and hub outflow left out)."""
@@ -1528,6 +1595,23 @@ def keep_sightings(match_id: str) -> None:
         print(f"  sightings for a later count: not kept ({type(e).__name__}: {e})", flush=True)
 
 
+def _write_throws(od, match_id: str, m: Scene) -> dict:
+    """THROWS_FILE, and for the report how many frames of a typical throw each camera shows and whose throws count."""
+    from .field import load_calibration
+
+    src, rows, out = m.sources(homeward=False), [], {}
+    window = Pane(left=3, right=1917, bottom=538, low=535)
+    field = FieldViewCamera(load_calibration(match_id).camera) if (od / "calibration.json").exists() else None
+    for al in (0, 1):
+        pic = next((p for p in m.pics if p.ends[0] == al), None)
+        f, v = 99.0 if field is None else throw_shown(field, window, al), None if pic is None else throw_shown(pic.cam, pic.pane, al)
+        got = human_throws(pic, src) if pic is not None and v >= VIEW_ENOUGH else []
+        rows += got
+        out[("red", "blue")[al]] = dict(field_shows=round(f, 1), view_shows=None if v is None else round(v, 1), found=len(got), counts=throws_from(f, v))
+    pd.DataFrame(rows, columns=["launch_frame", "alliance", "points", "first", "last", "rms", "better_by"]).to_csv(od / THROWS_FILE, index=False)
+    return out
+
+
 def run(match_id: str) -> dict | None:
     """Count and write the three files; None (and nothing written) for a match without a picture to count in."""
     from . import view_passes as PS
@@ -1554,6 +1638,9 @@ def run(match_id: str) -> dict | None:
            "human_throws": {a: int(((flights_.target == "human_player") & (flights_.alliance == a)).sum()) for a in ("red", "blue")},
            "seconds": {"balls": round(t1 - t0, 1), "flights": round(time.time() - t1, 1)},
            "note": "Launches at the own hub, misses included. A count with a range, not a score; nothing else reads it."}
+    (od / THROWS_FILE).unlink(missing_ok=True)
+    if not m.field:
+        rep["throws"] = _write_throws(od, match_id, m)
     if passes:
         rep["passes"] = PS.report(robots)
     (od / REPORT_FILE).write_text(json.dumps(rep, indent=1))

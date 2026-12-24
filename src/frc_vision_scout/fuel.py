@@ -304,6 +304,7 @@ def load_inputs(match_id: str) -> Inputs:
         L = L.reset_index(drop=True)
     hub = L[(L.target == "own_hub") & (L.unassigned_reason != "robots_disabled") &
             (L.launch_frame >= f0) & (L.launch_frame <= f1)].copy().reset_index(drop=True)
+    hub, people = FV.human_rows(match_id, hub, fm, f0, f1) if use_views else (hub, {})
     views = FV.read(match_id, fm, f0, f1) if use_views else None
     caps = {}          # the most balls a robot can have scored: the high of its launch count (fuel_views.py)
     if use_views and views["alliances"]:
@@ -343,6 +344,8 @@ def load_inputs(match_id: str) -> Inputs:
     screen = RS.load(od)          # the match's results shown after it: the fuel that still counted after the bar stopped at 0:00
     end, tele = int(ev["match_end"]) - f0, int(ev["teleop_start"]) if ev.get("teleop_start") is not None else None
     tried = None
+    if people:
+        inp.extra["people"] = people
     if stood or screen:
         C = contributions(inp, Config())
         tried = {al: np.where(np.arange(len(frames)) < end, evidence(inp, C, al).sum(0), 0.0) for al in ALLIANCES}
@@ -1463,6 +1466,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
     if "bar_fell" in inp.extra:
         to_v = (lambda f: f) if inp.extra["fm"].empty else inp.extra["fm"].to_v
         rep["bar_fell_back"] = {al: {**x, "frame": int(to_v(x["frame"]))} for al, x in inp.extra["bar_fell"].items()}
+    if "people" in inp.extra:                     # human players' throws from the alliance view: {alliance: [the field camera's, the view's]}
+        rep["human_throws_from_view"] = {al: list(v) for al, v in inp.extra["people"].items()}
     if "screen" in inp.extra:
         rep["results_screen"] = inp.extra["screen"]
     rep["bursts"] = bursts(inp, results["est"])
