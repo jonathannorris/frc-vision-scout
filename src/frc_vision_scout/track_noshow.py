@@ -41,6 +41,10 @@ candidate alliances made by Claude agents, not a person), first match wins:
   none     everything else (the tracker output is unchanged byte for byte).
   played   no_show_checks.json "played" names the alliance: someone looked at the video and saw all three robots.
            A flag (and an emptying by the rule alone) is cleared; a team listed as absent still wins.
+  doubtful no_show_checks.json "doubtful" names a team: someone looked at the video and could not settle whether it
+           played, or it stood hidden all match. Flagged with exactly the named teams as doubtful, whatever the rule
+           says (basis "checked_doubtful"): their numbers stay out, those of the alliance's other robots stay in.
+           Wins over "played"; a team listed as absent still wins.
 An absent team's chain is dropped and its alliance stitched again with two chains.
 Otherwise, two teams without reads never empty a slot: the rule does not guess which of them is missing.
 A robot that is on the field but rarely detected (dark bumpers, hidden behind a hub) can look like a
@@ -144,6 +148,20 @@ def checked_played(path: Path) -> dict:
             and str(e.get("alliance")) in ("red", "blue")}
 
 
+def checked_doubtful(path: Path) -> dict:
+    """{alliance: [entry, ...]} from the "doubtful" part of no_show_checks.json: teams a look at the video could not settle.
+    Entries as in "absent" (team, alliance, checked_by, date, method, confirmation, page_note, note)."""
+    try:
+        d = json.loads(Path(path).read_text())
+    except FileNotFoundError:
+        return {}
+    out: dict = {}
+    for e in d.get("doubtful", []):
+        if isinstance(e, dict) and e.get("team") is not None and str(e.get("alliance")) in ("red", "blue"):
+            out.setdefault(str(e["alliance"]), []).append(e)
+    return out
+
+
 def doubtful_teams(unread: list) -> list[int]:
     """the teams of a flagged alliance that may not have played: every team without a bumper read. One: that team.
     Two or more: all of them, because the rule cannot tell which is missing and the chain that is a real robot may
@@ -184,15 +202,16 @@ def absent_teams(r: dict) -> dict:
 
 
 def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict | None = None,
-           listed: dict | None = None, played: dict | None = None) -> dict:
+           listed: dict | None = None, played: dict | None = None, unsure: dict | None = None) -> dict:
     """presence: alliance_presence(); teams: {alliance: [team, ...]}; read_teams: teams whose chain carries a
     read; shares: {team: chain_share}; dq: {alliance: {team, ...}} disqualified (official record); listed:
-    {team: entry} from no_show_checks.json "absent"; played: {alliance: entry} from its "played" part. Returns
+    {team: entry} from no_show_checks.json "absent"; played: {alliance: entry} from its "played" part; unsure:
+    {alliance: [entry, ...]} from its "doubtful" part. Returns
     {alliance: {"decision": "empty"|"flag"|"none", "absent_team", "basis", "evidence", "reason", "note"}}; a flag also
     carries "doubtful_teams" (the teams that may not have played) and "note"; an alliance cleared by "played" carries
     "cleared" (the entry and what the rule alone gave). With two listed teams of an alliance there is also "absent_teams":
     {team: {"reason", "note"}}; "absent_team", "reason" and "note" are then the first one's."""
-    dq, listed, played = dq or {}, listed or {}, played or {}
+    dq, listed, played, unsure = dq or {}, listed or {}, played or {}, unsure or {}
     out = {}
     for al in ("red", "blue"):
         p = presence[al]
@@ -242,6 +261,16 @@ def decide(presence: dict, teams: dict, read_teams: set, shares: dict, dq: dict 
                             f"{e.get('checked_by') or '?'} on {e.get('method') or 'video stills'}, "
                             f"{e.get('date') or 'no date'}; {e.get('confirmation') or 'not confirmed by a person'}"
                             f"{'; ' + e['note'] if e.get('note') else ''}); the rule alone gives '{r['decision']}'")}
+        al_unsure = [e for e in unsure.get(al, []) if int(e["team"]) in {int(t) for t in teams[al]}]
+        if al_unsure and not al_listed:
+            dt, e, rule = sorted({int(e["team"]) for e in al_unsure}), al_unsure[0], r["cleared"]["rule_alone"] if "cleared" in r else r["decision"]
+            r = {"decision": "flag", "absent_team": None, "basis": "checked_doubtful", "evidence": ev, "doubtful_teams": dt,
+                 "note": e.get("page_note") or (f"May not have played: a look at the video could not settle it (checked by "
+                                                f"{e.get('checked_by') or 'a Claude agent'}). Its numbers are left out."),
+                 "reason": (f"possible_no_show: {', '.join(map(str, dt))} listed as doubtful in {LIST_FILE} (checked by "
+                            f"{e.get('checked_by') or '?'} on {e.get('method') or 'video stills'}, {e.get('date') or 'no date'}; "
+                            f"{e.get('confirmation') or 'not confirmed by a person'}{'; ' + e['note'] if e.get('note') else ''}); "
+                            f"the rule alone gives '{rule}'")}
         if al_listed:   # the list wins; the rule's own outcome is kept in the reason for the record
             rule, rule_team = r["decision"], r["absent_team"]
 
