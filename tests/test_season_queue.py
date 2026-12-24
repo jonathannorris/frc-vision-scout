@@ -642,6 +642,8 @@ def test_event_waits_until_its_camera_fits_are_looked_at(tmp_path):
 
 
 def test_packs_are_copied_and_compared(tmp_path):
+    if not sys.platform.startswith("linux"):                   # GNU tar's compare
+        return
     to = tmp_path / "nas" / "packs"
     root = setup(tmp_path, pack=True, packs_to=str(to))
     c = json.loads((root / "queue.json").read_text())

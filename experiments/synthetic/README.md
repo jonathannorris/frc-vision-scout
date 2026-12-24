@@ -69,7 +69,7 @@ the live detector found.*
 | `explainer.html` | The short illustrated explainer of all this, published as a Claude artifact with two pictures from `images/` |
 | `render_diff.py` | Measures how far two renders of the same frames are apart, pictures and ID masks, to check a speed-up has not changed them |
 | `pdf_read.swift` | Reads a PDF on the Mac with macOS's own PDF engine (text search, page to PNG); nothing to install |
-| `baku_hip.diff` | The change to Baku's own build scripts that turns on Cycles for AMD cards (section 8) |
+| `baku_hip.diff` | The change to Baku's own build scripts that turns on Cycles for AMD cards (section 8). GPL-3.0-or-later like Baku, not MIT |
 | `render_on_pc.sh`, `render_clip_on_pc.sh` | Send a job to the PC, render it there with Baku (stills, or a whole clip as a background service), bring the frames back and finish them |
 | `sprite_test.py` | Control: real robot crops pasted at known positions on the real empty-field picture |
 
@@ -422,7 +422,8 @@ rebuild.*
 Asked for by the owner, ahead of raising it with Baku's authors. Baku's 0.5.1 release source was rebuilt on the PC
 with one setting changed (`-DWITH_CYCLES_DEVICE_HIP=OFF` to `ON` in its `tools/build-blender.sh`), and the 19 AMD
 kernel files (21 MB) were copied in from the official Blender 5.3.0 package, the way Baku's script already copies the
-NVIDIA ones. The whole change is `baku_hip.diff` in this folder (written against Baku's `dev` branch).
+NVIDIA ones. The whole change is `baku_hip.diff` in this folder (written against Baku's `dev` branch; it changes
+Baku's files, so it is under Baku's licence, GPL-3.0-or-later).
 
 - **How it was built:** in the Rocky Linux 8 container Baku's own release workflow uses (SteamOS has no compiler),
   run with podman as the ordinary user, everything under `~/frc-synth/baku-build`. 19 minutes in all on the PC: 6
@@ -699,7 +700,7 @@ renders are untouched. Warping the frames, writing the truth and encoding the vi
 the 4,943 frames and at least five in every frame. Checked by Claude on an eight-frame contact sheet; `score.py`
 has not been run on it, and no detector has been scored on these robots or with people in the frame.
 
-**The hub's glow.** The owner's note on the first clips: the hub's glow "doesn't match real life". Measured by Claude
+**The hub's glow.** The owner saw on the first clips that the hub's glow did not look like the real one. Measured by Claude
 against a Waterloo broadcast frame (7 s into qualification 22), on four patches: each hub's front diffuser band and
 its top. The real band is close to white with a tint (red hub 249, 218, 216; blue hub 190, 232, 241) and the top is a
 saturated alliance colour all the way down the funnel. The render had a saturated band (197, 79, 71) and a dark
@@ -938,9 +939,8 @@ provincials' bottom cameras and hall are laid out; a whole match has not been re
 
 ### Scoring truth: scripted shooting (14 December)
 
-The owner's aim for these videos: "a series of videos that we can train our models against that have exact known
-positions for the robots and exactly known how many balls each robot scores and misses (we probably need more
-misses)", to be handed to the main session to test its analysis against.
+The aim of these videos: a series to train and test the models on, with exactly known robot positions and exactly known
+fuel scored and missed by each robot, with more misses than before.
 
 The first four whole-match renders were not that. They replayed the launches the pipeline had detected in the real
 match, so the truth carried the pipeline's own gaps: of 445 launches, 236 had no robot attached, only 12 missed, and
@@ -1337,8 +1337,8 @@ earlier Waterloo and McMaster renders. Matches published before wave 4 still hav
 
 ### Copying the real broadcast's layout (19 December)
 
-The owner's rule: a simulated match copies the screen layout of the real broadcast of its event ("Copy the real layout
-always"), starting with two matches of the 2026 Championship. `broadcast.py` holds named layout records (`ontario`,
+The owner's rule: a simulated match copies the screen layout of the real broadcast of its event,
+always, starting with two matches of the 2026 Championship. `broadcast.py` holds named layout records (`ontario`,
 `cmp2026`, `cmp2026_einstein`), picked by event key in `build_job.py` (`--layout auto|<name>`). A job without a
 `layout` key is drawn by the old Ontario code, byte for byte as before: proved on re-finishes of two jobs and light
 re-builds of two more (records: `data/work/synth_20261212/champs_layout_20261218/NOTES.md`; code in commit 76128d3).
@@ -1506,9 +1506,9 @@ Not checked, or not done:
 
 ### A second realism pass: how each robot shoots, the carpet, the field and the people (20 December)
 
-The owner asked for the same kind of Codex run to keep going on `2026oncmp2_qm75`: "Some robots shoot multiple balls
-at once from a wide shooter. And others shoot from a single (or in 610 case multiple) turreted shooters", plus the
-carpet and "anything in and around the field". It ran 6 h 4 min on one rented RTX 4090 and ended by itself. Its report
+The owner asked for the same kind of Codex run to keep going on `2026oncmp2_qm75`: some robots send several pieces of
+fuel at once from a wide mechanism, others from one or more turrets. The carpet and everything in and around the field
+were part of it too. It ran 6 h 4 min on one rented RTX 4090 and ended by itself. Its report
 and sheets are in `data/work/synth_20261212/codex_realism2_20261220/` (`REPORT.md`, `RUN.md`, `SHOOTERS.md`,
 `TRIALS.md`); jobs, movies and the training package are on the work disk under `frc-synth-work/codex_realism2/`.
 Six short review clips went to the owner as each piece was finished, then one whole-match render (`VIDEOS.md`, last
@@ -1561,10 +1561,9 @@ Not checked, or still wrong by Codex's own account:
 
 ### The render made cheaper: section 4 of the performance review, implemented (20 December)
 
-A second Codex run the same day implemented and measured the six changes proposed in section 4 of
-`docs/reviews/2026-12-19-blender-pipeline-performance.md`, on `2026oncmp2_qm75` and the Championship job
+A second Codex run the same day implemented and measured six proposed changes, on `2026oncmp2_qm75` and the Championship job
 `2026dal_qm45`, on its own rented RTX 4090. Report: `data/work/synth_20261212/codex_perf_20261220/REPORT.md`
-(`RUN.md` has the commands); plain summary: `docs/reviews/2026-12-20-blender-performance-results-round2.md`.
+(`RUN.md` has the commands).
 
 | Per match (Codex's measurement) | Before | After |
 |---|---|---|
@@ -1842,8 +1841,8 @@ measured, so use those when a new job is built.
 
 ### All twelve matches again in the new look, and three new ones (22 December, evening)
 
-The owner: "ok I added more credit, re-render them", then "Yes, rent them, up to $5" for three matches with movement never simulated before (the
-tracking session's final test). Run by Claude on three rented RTX 4090s, five workers each (four for Houston), Baku 0.7.5.
+The twelve matches were rendered again, and three with movement never simulated before were added (the final test of the
+tracker). Run by Claude on three rented RTX 4090s, five workers each (four for Houston), Baku 0.7.5.
 
 - **The twelve:** the movement of 21 December rebuilt (same fuel totals and launch counts), with the third realism pass, the modelled people, 16
   samples and robots steadied in all cameras. Truth check passed on every frame of every match.
@@ -1920,21 +1919,21 @@ provincials' qualification 75, and settled on plain 2D drawing instead of a Blen
 it from the dashboard export of a match (`frames.json`, `meta.json`) and the broadcast video. It measures nothing:
 every mark is a number the export holds, drawn where the export says it is.
 
-After the first version the owner cut it down: "I don't need that middle row of data", "just useful overlays to check
-if we are tracking the robots correctly". So the default draws the robots only:
+After the first version the owner cut it down to what shows whether the robots are tracked correctly. So the default
+draws the robots only:
 
 - Robots: the tracked box in the alliance's colour, solid where the detector saw the robot in that frame. Where the
   tracker carried the position over a gap the export has a point but no box, so a dashed stand-in box of a fixed size
   is drawn around the point. A dot at the tracked point, team number and speed in ft/s above the box (a crowded label
   goes below, or further up with a line back to its box), and the last 1.5 s of the track behind it.
-- `--launches` (reworked 15 December, when the owner asked to see "when the robots are shooting and passing") marks
+- `--launches` (reworked 15 December to show when robots are scoring and passing) marks
   a robot while the export has it launching: a second frame round its box and a word beside its label, SHOOTING
   (yellow) for a launch at its own hub, PASSING (green) for a pass, LAUNCHING (grey) where the export has no target.
   A robot is marked from the first to the last frame of each launch the export gave to it plus 8 frames, and wherever
   the export's own shooting flag is set (inside a detected burst), where the word is that of its nearest launch in the
   burst. Each detected launch is also a line from where it was first seen to where it was last seen, in the same
   three colours: solid with the team number when the export gave it to a robot, dashed when it gave it to none.
-- Smoothed boxes (15 December, the owner: "smooth out the box changes a bit so its less jumpy"): by default a box's
+- Smoothed boxes (15 December, asked for by the owner): by default a box's
   size and its place round the tracked point are averaged over 7 frames each side (triangle weights), and a dashed
   box takes its size from the detections either side of the gap instead of a fixed stand-in. On qualification 75 the
   frame-to-frame change in box size falls from 5.0-6.8 px to 1.2-1.6 px (mean, per robot); a smoothed edge sits a
@@ -1985,8 +1984,8 @@ The main session's agents take turns on the PC through a lock folder (`/home/dec
 for it, held it with its own marker file for the 15 minutes and released it (`lock_batch.sh`, `overlay_batch.sh` in
 the PC's `~/frc-synth/overlay/`).
 
-**What the owner saw in it: shots recorded as passes.** "I see some shots being marked as passes for a blue bot
-shooting against the blue goal... if a blue bot is shooting in their zone that is against their goal." The drawing
+**What the owner saw in it: shots recorded as passes.** Some scoring attempts of blue robots at the blue hub were
+marked as passes, although a robot in its own zone is sending fuel at its own hub. The drawing
 is right; the label is the export's. Launches joined to the launcher's zone at the launch frame (launcher = `slot`,
 else `best_slot`; human-player rows left out):
 
@@ -1997,7 +1996,7 @@ else `best_slot`; human-player rows left out):
 
 In qualification 75, 84 of the 172 "unknown" launches also start there. The pipeline's target rule has no zone term
 (`shots.py` `classify`). The fix is the main session's (started 15 December on its own branch); the videos above
-were drawn before it, at the owner's word ("Keep making the overlays").
+were drawn before it.
 
 **Redrawn with the rule in (15 December, evening).** The main session merged the rule (a launch whose fit says
 "pass" becomes a shot at the robot's own hub when the launcher's tracked centre is in its own alliance zone, its own
@@ -2006,7 +2005,7 @@ the first videos used, 288 launch labels change across the 14 matches (232 of th
 in qualification 46 with 40, 75 with 37, 96 with 30, 59 with 29 and 13 with 25), the fuel tables change, and nothing
 else does: tracks, boxes and every other launch field are the same, so the eight matches exported on 9 and 10 December
 still have no position correction. Passes over all launches go from 1,107 to 819, and over launches given to a robot
-from 612 to 380. The owner said "Yes, redraw", so all 14 were drawn again from the refreshed exports on the PC's
+from 612 to 380. All 14 were drawn again from the refreshed exports on the PC's
 processor in 15 minutes (the batch waited 34 minutes for the lock folder, then held and released it): every video has
 as many frames as its export, and the files are on the NAS under `synthetic_20261212/overlay_610_cmp2_passfix/` as
 `passfix_<match>_1080p.mp4` (105 to 132 MB) and `..._720p.mp4` (23 to 26 MB), copied with matching md5. The first set
@@ -2023,8 +2022,7 @@ launcher carries the yellow frame and SHOOTING in 13 (in qualification 8 the fra
 where a second launch with no target has taken over, as the export has it). Not checked: whether those launches are
 hub shots in the picture, and anything else in the videos.
 
-**Uploaded and listed (15 December).** The owner asked: "upload the overlay videos to R2 and add all to the artifact",
-then "uploading all the videos". Until then anything showing the real broadcast picture had been kept off the public
+**Uploaded and listed (15 December).** The owner asked for all overlay videos to be uploaded and listed. Until then anything showing the real broadcast picture had been kept off the public
 bucket (this session's rule, not the owner's). Uploaded to `frc-share-clips`: the 14 redrawn overlays in both sizes
 (`overlay_<match>_v2_*.mp4`), the tracks-only overlay of qualification 75 in both sizes, and the three clips of the
 simulated autonomous period next to the real broadcast: 33 files, 2.16 GB. Every one of the 67 links in `VIDEOS.md`
@@ -2032,15 +2030,14 @@ answers with its listed size (checked by Claude with a header request each). Not
 whose pass labels the redraw replaced, and two earlier tracks-only drafts. The explainer page now carries the whole
 list; `videos_html.py` writes it from `VIDEOS.md`, so a new video is added in one place.
 
-**A page of their own (15 December).** The owner asked for "a new artifact just for these overlay videos" with most of
+**A page of their own (15 December).** The overlay videos got a page of their own, with most of
 the short explanation on it. Source: `overlay_page.html` (one file, no pictures of the broadcast): what the videos are,
 a drawn legend of the marks, what to look for, the 14 matches with links, and the limits. Artifact "Tracker overlay
-videos", https://claude.ai/artifact/Fa1xqieDjpE6CW8d6sepD9, private to the owner until they share it. Its table is
+videos", https://claude.ai/artifact/Fa1xqieDjpE6CW8d6sepD9, public. Its table is
 written by `videos_html.py` from `VIDEOS.md`, like the explainer's list. Looked at once by Claude in the app's
 browser at desktop width before publishing; not looked at on a phone.
 
-**1080p only (15 December).** The owner: "just do 1080p from now on, you can remove the 720p ones, also hide the old
-qm 75 one". The 720p copies had existed only because a file over 30 MB cannot be sent to a phone. All 15 720p
+**1080p only (15 December, the owner's choice).** The 720p copies had existed only because a file over 30 MB cannot be sent to a phone. All 15 720p
 overlay files were deleted from the bucket (each link then answered "not found"); the last, the 720p copy of
 qualification 75 with marks, was held back at first because its link was in a message drafted for sharing, and
 deleted once the owner said to. The tracks-only video of
@@ -2263,8 +2260,8 @@ were looked at, and the names in 11 of them could not be read), how often a came
 track, any video watched from start to finish, and the site and 3D view.
 
 **The same 14 as HEVC files (20 December, `_v6`).** The owner asked for the 14 to be drawn again with the faster
-overlay code once it was merged (`b035147`), which writes HEVC by default (the owner: "I want hevc", "We don't need
-super high quality renders as these should mimic closer to the quality we get from YouTube"). The site data for the
+overlay code once it was merged (`b035147`), which writes HEVC by default (the
+owner's choice: about the quality of YouTube is enough). The site data for the
 14 had not changed since `_v5` (the PC's `frames.json` and `meta.json` matched `data/dashboard/` by md5 for all 14), so
 the pictures are the same and only the file differs. One batch on the home PC (`pc/overlay_batch.sh`, called directly,
 pinned to four cores at low priority, `--launches`, default encoder `libx265` superfast CRF 26, tag `hvc1`,
@@ -2279,8 +2276,7 @@ the HEVC picture is slightly softer in the crowd, text stays sharp; mean differe
 qualification 46 played and seeked from the bucket in the Claude app's browser (Chromium 156, on the Mac). Not
 checked: phones, Firefox, Windows, and any video watched from start to finish.
 
-**The overlay page shows only the latest set (20 December).** The owner: "Can you cleanup that tracker overlay
-artifact to just include the latest overlays and hide the rest, put the list of them at the top". The page now opens
+**The overlay page shows only the latest set (20 December).** The page now opens
 with the list of the 14 `_v6` videos, then the explanation. The `_v5` rows moved to `VIDEOS.md`'s last section (off
 both pages, still on the bucket). The two comparison sections (bumper reader against visual matcher on 26 real
 matches, and on the simulated matches) are hidden on that page with `<section hidden>`; their videos are still listed
@@ -2288,8 +2284,7 @@ on the simulated-video page and nothing was removed from the bucket or the NAS.
 
 ### Bumper reader against visual matcher, drawn on the match video (18 December)
 
-The owner: "Basically I want video overlay comparisons between the bumper method and visual method". The main
-session's experiment 56 named the robots of 26 matches two ways from the same detections, camera fit and video:
+These videos compare naming by bumper number with naming by looks. Experiment 56 named the robots of 26 matches two ways from the same detections, camera fit and video:
 by the bumper-number reader, and by the new appearance ("visual") matcher. The 26 matches are team 610's 14 at the
 Ontario provincials and 12 Daly-division matches of the world Championship that had been flagged for an
 identity check. It kept both dashboard exports
@@ -2497,8 +2492,8 @@ viewscompare_<match>_1080p.mp4`), md5 compared, then removed from the PC. On the
 
 #### The two-line strip, redrawn as `_v2` (20 December evening)
 
-The owner, on the first set: "why is there so much text on the overlay's. and why does this one say 2056 when that
-robot isn't playing" ("2056" was the legend's sample label) and "cut it down to just one or two lines".
+The owner found too much text on the first set, and a sample label in the legend ("2056") that looked like a robot of the
+match. The panel was cut to two lines.
 
 - **Default panel, every comparison mode** (with or without `--side-a` / `--side-b`): a dark strip of two lines in
   the lowest 62 rows of the field picture (`meta.field_view`), rows 478 to 540 on the provincials layout, over the
@@ -2668,8 +2663,8 @@ reader 0.0, matcher 2.7 s (red 9470 named 5940, frames 2,327 to 2,408).
 ### Baku 0.6.1: the released build on both kinds of card (14 December)
 
 Baku 0.6.0 (13 December) ships Cycles HIP for AMD cards on Linux, which closes the issue raised from this project
-(https://github.com/anomalyco/baku/issues/146). The owner asked to "get the latest version of baku working so we
-don't need our custom render". Release 0.6.1 (336 MB, checksum matching the release's own list) is kept on the NAS
+(https://github.com/anomalyco/baku/issues/146). So our own build is no longer needed.
+Release 0.6.1 (336 MB, checksum matching the release's own list) is kept on the NAS
 beside the 0.5.1 kit.
 
 - **0.6.1 refuses Blender's own render operator** ("Use ba.render.frame or ba.render.sequence for isolated
@@ -2715,7 +2710,7 @@ once; why 0.6.1's sequence call costs more per run.
 
 ### Baku 0.7.2 on the home PC (16 December)
 
-The owner: "Update to the latest version of Baku". The latest release is 0.7.2, published 16 December (0.7.0 and 0.7.1
+The latest release is 0.7.2, published 16 December (0.7.0 and 0.7.1
 came out the same day; nothing between 0.6.1 and 0.7.0).
 
 - **Downloaded** from the release page (https://github.com/anomalyco/baku/releases/tag/v0.7.2):
@@ -2743,8 +2738,7 @@ Baku), drops the embedded Python (the render script is JavaScript), and stops co
 script's time budget; 0.7.2 says a local `render.sequence` "reads active-scene samples directly". Nothing in the
 notes mentions AMD or OptiX speed.
 
-**Trial on a rented NVIDIA card (16 December).** The owner agreed to a trial ("Yes, run the trial"; about 45 minutes
-and $0.40 were quoted). One RTX 4090 with an EPYC 9474F at $0.456 an hour, the same kind of machine as the 14 December
+**Trial on a rented NVIDIA card (16 December).** One RTX 4090 with an EPYC 9474F at $0.456 an hour, the same kind of machine as the 14 December
 trials; the same 60 frames (160 to 219) of the fifth job, production settings (8 samples, two-thirds size, Workbench
 mask), one session at a time, each run alone. Seconds per frame:
 
@@ -2817,8 +2811,7 @@ motion preview, binary job data, the render farm).
 
 ### The Mac's work folders are on the NAS (16 December)
 
-The Mac's disk was down to 1.9 GB free. Under the owner's standing rule ("you don't need to ask me to move data to the
-NAS") everything under `data/work/synth_20261212/` and `data/work/synth_tools/` except `field_research/` and
+The Mac's disk was down to 1.9 GB free. Everything under `data/work/synth_20261212/` and `data/work/synth_tools/` except `field_research/` and
 `baku_hip_issue.md` went to the NAS: 34 folders, 5.6 GB, one tar archive each in
 `FRC Match Tracker Data/synthetic_20261212/mac_work_20261216/` (`synth_20261212__<folder>.tar`,
 `synth_tools__<folder>.tar`, each with a `.md5list`). Each archive was read back and compared file by file (count,

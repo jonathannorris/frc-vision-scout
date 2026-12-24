@@ -361,7 +361,7 @@ As of 23 Dec 2026:
   the whole event ([vast-rematch.md](vast-rematch.md#the-start-of-an-event)). For 54 matches whose photo matcher had been dropped because
   one team had no photo, confirmed names rose from 56% to 74% on average; 53 got better, one stayed the same.
   Fourteen such matches at Curie were named with both methods in its second version (24 Dec 2026).
-- **What it brought:** the table "What the re-match brought" in the [README](../README.md#status-and-limits). Unknown names did not fall,
+- **What it brought:** [the table below](#what-the-re-match-brought). Unknown names did not fall,
   robot passes are not counted at present, and attempts are not counted at Cabarrus.
 - **Names:** every robot has a team number given by software, and none is confirmed by a person.
 - **Curie** was recorded with every frame woven from two moments (interlaced). That blurs the numbers. Since 23 Dec 2026 the pipeline
@@ -389,3 +389,43 @@ As of 23 Dec 2026:
 - **Fuel that no robot gets:** 5.4% of the official count: human players 3.6%, no source 1.6%, not read 0.1%. At Cabarrus 25%.
 - **Built, not in use:** a pass counter (off by default: right on simulated matches, finds about half of the passes at the
   hardest real event, and about a quarter of what it counts in a whole real match are no passes) and matcher-first naming (an option).
+
+### What the re-match brought
+
+The same 2,037 matches, before and after the re-match of 23 Dec 2026:
+
+| | Before | Now |
+|---|---|---|
+| Names confirmed / probable / unknown, the 631 matches that had grades | 69 / 19 / 11% | 81 / 9 / 11% |
+| Robots not seen for over a second, all matches | 11.7% | 8.3% |
+| Fuel shares against a rating, correlation: the eight Houston divisions | 0.49 to 0.65 | 0.61 to 0.75 |
+| the same: ten Ontario events | 0.75 to 0.92 | 0.83 to 0.93 |
+| Width of a robot's fuel range, average per event: the eight Houston divisions | 100 to 173 | 63 to 83 |
+| the same: ten Ontario events | 26 to 113 | 23 to 33 |
+| Spread of the fuel between partners, 1 is right: Houston | 0.89 | 1.19 (1.08 to 1.29) |
+| the same: Ontario, where a perfect split would show about 1.1 | 0.88 | 1.11 (1.07 to 1.15) |
+| the same: California | 0.77 | 1.01 (0.92 to 1.11) |
+
+- **Unknown names did not fall.** A robot that no camera sees for over a second now counts as unknown, which the older version did
+  not do, so part of the gain is hidden there.
+- **The ratings are not a count by hand.** They are worked out from the official fuel counts of an event's qualification matches, with
+  no video. They are averages, so a single match rightly differs from them, and they carry chance errors, which make a plain comparison like
+  the correlations look worse, and a right split too even. The average distance of a share from the rating hardly changed: clearly better at North
+  Bay, Hopper and Daly, **clearly worse at Durham (10.7, now 12.4 points) and Niagara (9.9, now 11.1)**, within chance elsewhere.
+- **The spread** is measured with those chance errors taken out ([`experiments/split_check/`](../experiments/split_check/)). The older split was too
+  even. The new one is about right in Ontario and California and somewhat too spread in Houston, where only 355 of 2,156 alliances
+  could be measured. On simulated matches it is 0.98.
+- **Robots that score little** often come out lower than their ratings: the weakest quarter shows 34 fuel a match, the ratings from official
+  scores say 49. A Claude agent looked at stills of three of the largest cases: two really scored little, one had attempts that were
+  not seen. So it is a difference, not always an error. The strongest quarter is about 3% low (1 to 5%).
+
+### What each part measured in its own test
+
+| Part | What it measured | What did not work |
+|---|---|---|
+| All cameras together (on by default, Ontario layout) | Robots unseen 23% less on 12 real matches; 46 name changes repaired, 11 broken, none of those to a wrong confirmed name | One rule of nine failed, three held only in part |
+| Side views of the Houston and California broadcasts (on by default) | Confirmed names +12%, unknown -32% on 17 matches | About 30 s a match, over the limit set |
+| Fewer swapped names when partners cross (on by default) | 18 repaired, 1 broken on 43 matches | Wrong bumper reads still win |
+| Scoring counter, version 2, and the fuel split from it (on by default) | Each robot 6.9 fuel off, before 14.0, on eight simulated matches | Worse than the old split on one of the eight; very high lobs are missed |
+| The same counter for Houston and California (on by default) | 77 and 90% of attempts to the right robot, before 32 and 60% | Failed its rules narrowly; used all the same |
+| Robot heading (on by default) | Two cameras within 15 degrees 94% of the time | The front is sure for 13% of robot time in Houston and less elsewhere (8% at best in the Ontario tests) |

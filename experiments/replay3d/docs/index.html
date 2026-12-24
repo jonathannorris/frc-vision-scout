@@ -951,7 +951,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
       </tbody>
     </table>
   </div>
-  <p class="small muted">The most wall clamps in one of those matches is 108; they happen where a measured track sits against a wall and keeps pushing fuel into it. On phones the owner reports informally that it "loads pretty quickly"; there is no measured phone timing.</p>
+  <p class="small muted">The most wall clamps in one of those matches is 108; they happen where a measured track sits against a wall and keeps pushing fuel into it. On phones the owner finds that it loads quickly; there is no measured phone timing.</p>
 </section>
 
 <!-- ================================================================== 10 -->
@@ -981,7 +981,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
     <div class="limit"><h3>Which team stands in which station</h3><p>Teams are placed in driver stations in score-bar order. Nothing in the manual ties the two, so a station view or sign may show the wrong team.</p></div>
     <div class="limit"><h3>Driver-station views chosen by eye</h3><p>The eye 2 ft 2 in (0.65 m) behind the wall and 5 ft 5 in (1.65 m) up, the aim and the 105-degree lens are choices, not measurements of a real driver. The sight check only shows that both far corners of the zone are partly visible; it does not test the robots or fuel in between.</p></div>
     <div class="limit"><h3>Scaled-by-eye details</h3><p>Several hub and trench details have no dimension in the drawings and are scaled from them; see <a href="#field">the list above</a>.</p></div>
-    <div class="limit"><h3>Phone performance</h3><p>Only reported informally by the owner ("loads pretty quickly"). There is no timing from a real phone: the timings above were taken on the development Mac.</p></div>
+    <div class="limit"><h3>Phone performance</h3><p>Only reported informally by the owner: it loads quickly. There is no timing from a real phone: the timings above were taken on the development Mac.</p></div>
     <div class="limit"><h3>Touch tested with synthetic events only</h3><p>The embedded touch gestures (page scroll, sideways turn, pinch, two-finger tilt) were tested with synthetic pointer events in the embed test, not with real fingers on a phone.</p></div>
     <div class="limit"><h3>Real full screen untested</h3><p>The fill-the-window fallback has been tested. The path through the browser's own Fullscreen API has not yet been tested in a real browser window.</p></div>
     <div class="limit"><h3>Scoring the software does not see</h3><p>The software does not see every scoring attempt or pass. Counted fuel that was not seen leaving a robot is drawn from a likely one (121 in qm27; where no robot holds fuel, only the hub flashes), and releases that were neither seen nor counted do not appear at all.</p></div>
