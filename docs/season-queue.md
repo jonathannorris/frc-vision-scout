@@ -107,6 +107,13 @@ page at once, also after an edit of its lists. `ctl resume` goes on where it sto
 `"overlap": true` runs reading and tracking overlapped in one GPU step (`both()`): the tracks, balls and export of one match while the reader is on the next. Same
 results, about a third faster.
 
+`"beside": true` puts a second process on the card while a group is named: the detector's pass of the matches that come next (with `"overlap"` only). An entry with
+`"one_camera": true` (no alliance views, so no match waits for another's view fit) then goes group by group, each detected while the one before is named; behind any
+entry the next one is detected in advance. It starts with `beside_start_mb` of memory available, is stopped first when less than `beside_min_mb` are left (after four
+times in an hour it stays off) or the card's hottest spot is over `beside_max_card_c`, and goes with everything else for a game, a pause or another job's lock. Its output is in `logs/steps_beside.log`.
+
+`<root>/tune.json` changes settings between two groups without a restart, for example `{"workers": 3, "threads_per_worker": 4, "beside": true}`; `"env"` is merged.
+
 ### One detector per event
 
 The queue notes the detector files an entry starts with. If one of them changes before the entry is detected, it pauses and says so: put the file back, or

@@ -710,6 +710,78 @@ def test_lock_owner(tmp_path):
     assert a.foreign() and not a.take() and not a.give() and (tmp_path / "L").exists()
 
 
+def beside(tmp_path, one_camera=True, **kw):
+    """Two events without detections, two matches a group, with the second process on."""
+    root = setup(tmp_path, overlap=True, overlap_group=2, detect_group=2, beside=True, beside_group=2, **{"beside_start_mb": 0, "beside_min_mb": 0, **kw})
+    q = json.loads((root / "queue.json").read_text())
+    more, src = [m.replace("2026test", "2026next") for m in MS[:2]], tmp_path / "seed"
+    for m in MS + more:
+        if not (src / m).exists():
+            shutil.copytree(src / m.replace("2026next", "2026test"), src / m)
+        (src / m / "calibration_batch.json").write_text(json.dumps({"approved": True}))
+        (src / m / "detections.csv").unlink(missing_ok=True)
+    e = {"seed_from": str(src), "seed_until": "calibration", "one_camera": one_camera}
+    q["events"] = [{"event": "2026test", "matches": MS, **e}, {"event": "2026next", "matches": more, **e}]
+    (root / "queue.json").write_text(json.dumps(q))
+    return root, more
+
+
+def check_beside(root, tmp_path, more):
+    check_whole(root, tmp_path)
+    L = [x.rsplit(" ", 1)[0] for x in did(root)]
+    for m in MS + more:
+        assert L.count(f"{m} detect") == 1, "detected twice, or not at all"
+    assert all((root / "staged/2026next" / m / "frames.json").exists() for m in more)
+    return L, (root / "logs/queue.log").read_text()
+
+
+def test_beside_the_next_group_is_detected_while_one_is_named(tmp_path):
+    root, more = beside(tmp_path, env={"FAKE_S": 0.12})
+    assert start(root).wait(60) == 0
+    L, log = check_beside(root, tmp_path, more)
+    assert L.index(f"{MS[2]} detect") < L.index(f"{MS[1]} trim"), "the second group waited for the first"
+    assert L.index(f"{more[0]} detect") < L.index(f"{MS[3]} trim"), "the next event waited for this one"
+    assert "beside: 2 of 2 detected" in log
+
+
+def test_beside_an_event_with_alliance_views_is_detected_whole_first(tmp_path):
+    root, more = beside(tmp_path, one_camera=False, env={"FAKE_S": 0.12})
+    assert start(root).wait(60) == 0
+    L, _ = check_beside(root, tmp_path, more)
+    assert max(L.index(f"{m} detect") for m in MS) < min(L.index(f"{m} track_noreads") for m in MS)      # a match may need another's view fit
+    assert L.index(f"{more[0]} detect") < L.index(f"{MS[3]} trim")
+
+
+def test_beside_stops_first_when_memory_gets_short(tmp_path):
+    root, more = beside(tmp_path, env={"FAKE_S": 0.12}, beside_min_mb=10 ** 15)
+    assert start(root).wait(60) == 0
+    _, log = check_beside(root, tmp_path, more)
+    assert "beside: stopped after" in log and "stopped to give way" not in log      # the names went on
+
+
+def test_beside_gives_way_with_everything_else(tmp_path):
+    root, more = beside(tmp_path, env={"FAKE_S": 0.15})
+    p = start(root)
+    log = root / "logs/queue.log"
+    until(lambda: log.exists() and "beside: detect" in log.read_text())
+    (root / "PAUSE").write_text("test")
+    time.sleep(0.5)
+    n = len(did(root))
+    time.sleep(0.6)
+    assert len(did(root)) == n and "beside: stopped" in log.read_text()
+    (root / "PAUSE").unlink()
+    assert p.wait(60) == 0
+    check_beside(root, tmp_path, more)
+
+
+def test_tune_changes_settings_between_groups(tmp_path):
+    root = setup(tmp_path, overlap=True, overlap_group=2)
+    (root / "tune.json").write_text(json.dumps({"workers": 3, "env": {"MARK": "x"}, "python": "/no/such"}))
+    assert start(root).wait(60) == 0
+    assert json.loads((root / "staged/2026test" / MS[0] / "meta.json").read_text()) == [MS[0], "meta.json", "x"]
+    assert "--workers 3" in (root / "logs/steps.log").read_text()
+
+
 if __name__ == "__main__":
     import tempfile
 
