@@ -528,9 +528,12 @@ export function isDoubtful(meta, s) {
   return !!(r && r.doubtful && !r.absent);
 }
 export const DOUBT_TEXT = "may not have played";
-// Left out like these, but known to have been there: a check of the video found it hidden all match (the export's note says so)
-export const isHidden = (r) => !!r && r.doubtful === true && /^On the field\b/.test(r.doubt_note || "");
+// Left out like these, but known to have been there: a check of the video found it hidden all match. The export says so in a
+// field of its own (robots[s].hidden); files from before 24 December 2026 say it only in the note's first words
+export const isHidden = (r) => !!r && r.doubtful === true && (r.hidden === true || /^On the field\b/.test(r.doubt_note || ""));
 export const HIDDEN_TEXT = "on the field, but out of sight";
+// Where no camera shows an alliance's human player's throws: the export's sentence for each such alliance (human_throws_not_shown), else ""
+export const throwsNote = (meta) => ["red", "blue"].map((a) => (meta.human_throws_not_shown || {})[a]).filter((t) => t && typeof t === "string").join(" ");
 export const doubtText = (r) => (isHidden(r) ? HIDDEN_TEXT : DOUBT_TEXT);
 // The same in a few words, for a table or a card. Where a whole alliance is marked, one robot was missing and the software cannot
 // tell which: said once, on the first of the three (alone: a card on its own, said on each)

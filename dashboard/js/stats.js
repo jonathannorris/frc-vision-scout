@@ -1,7 +1,7 @@
 // The match page's Robots tab: the six robots side by side, then one of them in detail (where it was, its fuel shift by
 // shift), and the full tables in a fold. Everything here is this project's video tracking; passes and defence come from
 // season_matches.json, the rest from the match's meta.json.
-import { SLOTS, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, doubtShort, esc, ftNum, fuelMethod, nameShares, attemptsOf, PASS_NOTE } from "./data.js";
+import { SLOTS, periodsOf, scoutRow, summaryRow, fuelRows, teamLabel, teamShort, teamHtml, isAbsent, absentWhy, isDoubtful, doubtWhy, doubtShort, esc, ftNum, fuelMethod, nameShares, attemptsOf, PASS_NOTE, throwsNote } from "./data.js";
 import { fitCanvas, fieldTransform } from "./draw.js";
 import { darkField } from "./autoview.js";
 import { drawHeat } from "./heat.js";
@@ -53,7 +53,7 @@ export function compareNote(meta, figs) {
   const N = SLOTS.map((s) => robotNumbers(meta, s, figs)).filter(Boolean), att = N.filter((n) => n.att !== null);
   return ["Pick a robot to see its match below. The highest in a column is yellow. The thin line on a bar shows how far off the estimate could be.",
     att.length ? `Attempts are fuel sent at the hub, in or not.${att.some((n) => n.few) ? " A + means at least that many: too few were seen to count them all." : ""}${att.length < N.length ? " A dash: not counted." : ""}` : "",
-    N.some((n) => n.pass !== null) ? PASS_NOTE : ""].filter(Boolean).join(" ");
+    N.some((n) => n.pass !== null) ? PASS_NOTE : "", throwsNote(meta)].filter(Boolean).join(" ");
 }
 // a broadcast that showed one camera's picture over the whole frame, without the two close views of the hubs (meta.broadcast and
 // meta.alliance_views, written by the pipeline for every match): what that means for the numbers, else ""
