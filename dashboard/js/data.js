@@ -156,7 +156,7 @@ export function decode(meta, fr) {
     else m.ov[k] = expand(ov[k], n);
   }
   // ---- shooting
-  m.shooting = fr.shooting || null;
+  m.shooting = shootingKept(fr.shooting, meta);
   m.falseSlots = new Set(meta.launches_false_slots || []);
   // ---- fuel estimates (counter time)
   m.fuel = null;
@@ -425,6 +425,9 @@ export function nameShares(meta, s) {
   if (!(tot > 0)) return null;
   return { named: r.named_s, C: sec.C, P: sec.P, U: sec.U, pc: sec.C / tot, pp: sec.P / tot, pu: sec.U / tot };
 }
+// Scoring and passing by frame, without the robots whose numbers are left out (may not have played, or stood hidden all
+// match): what such a track picked up belongs to other robots, so no view shows it.
+export const shootingKept = (shooting, meta) => (shooting ? Object.fromEntries(Object.entries(shooting).filter(([s]) => !isDoubtful(meta, s))) : null);
 export function shootingAt(m, s, f) {
   return !!(m.shooting && m.shooting[s] && m.shooting[s].charCodeAt(f) === 49);
 }

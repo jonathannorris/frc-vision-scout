@@ -2,7 +2,7 @@
 // js/home.js behind, js/seasonnumbers.js countedIn, js/teampage.js averageAt, js/eventcharts.js teamGames).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attemptsOf, doubtShort, doubtWhy, idMark, teamText, PASS_NOTE, SLOTS } from "../../dashboard/js/data.js";
+import { attemptsOf, doubtShort, doubtWhy, idMark, teamText, PASS_NOTE, SLOTS, shootingAt, shootingKept } from "../../dashboard/js/data.js";
 import { behind } from "../../dashboard/js/home.js";
 import { countedIn, seasonFigures } from "../../dashboard/js/seasonnumbers.js";
 import { compareHtml, compareNote, scoutingTable, cameraNote, robotDetail } from "../../dashboard/js/stats.js";
@@ -90,4 +90,9 @@ test("a robot known to have been on the field, but hidden, is not said to have m
   m.robots.B1.doubt_note = "May not have played: it is never seen, but a robot standing hidden behind the hub can't be ruled out. Its numbers are left out.";
   for (const t of [doubtShort(m, "R3"), doubtShort(m, "R3", true), doubtWhy(m, "R3").note, idMark(m, "R3"), teamText(m, "R3")]) { assert.match(t, /on the field/i); assert.doesNotMatch(t, /may not have played/i); }
   for (const t of [doubtShort(m, "B1"), doubtWhy(m, "B1").note, idMark(m, "B1"), teamText(m, "B1")]) assert.match(t, /may not have played/i);
+});
+test("no scoring or passing is shown for a robot whose numbers are left out", () => {
+  const fr = { R1: "011", R2: "110" }, m = meta(); assert.deepEqual(shootingKept(fr, m), fr); assert.equal(shootingKept(undefined, m), null);
+  m.robots.R1.doubtful = true; const shooting = shootingKept(fr, m); assert.deepEqual(shooting, { R2: "110" });
+  assert.equal(shootingAt({ shooting }, "R1", 1), false); assert.equal(shootingAt({ shooting }, "R2", 1), true);
 });
