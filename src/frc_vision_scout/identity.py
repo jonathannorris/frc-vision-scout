@@ -87,7 +87,8 @@ pieces, on the same encoder states, and a crop is a read when either margin reac
 scoring is bit for bit the old one, so in the field view no old read disappears. "own" = only the old scoring, as before
 (byte-identical outputs); "all" = only the summed one (tested first, failed its pass rule). About 16 % more model time.
 auto_read_scores.csv gets the column by_splits, window_scores.npz and end_scores.npz the array scores_splits.
-Fewer slices (experiment 106, 24 Dec 2026; FRC_IDENTITY_SHORT, off): see identity_short.py. About half the model time; the
+Fewer slices (experiment 106, 24 Dec 2026; FRC_IDENTITY_SHORT): see identity_short.py. Off in the code, a default of the batch
+runner and the single-match command since 24 Dec 2026 (0 = every slice, as before). About half the model time; the
 scores of the slices that are read are the same, a few crops fewer are reads. Timing key "short", settings key "short".
 PIPELINE_DEFAULTS below are what the batch runner (`batch run` with identity on) and the single-match command
 (`frc-vision-scout run|identify` with identity on) put in the environment when a variable is not set at all
@@ -123,7 +124,7 @@ DEFAULTS = {"step": 10, "windows": "all", "min_conf": 0.3, "min_box_w": 0.0, "ma
 # (end views on a brand-new match; nothing changes on a match that already has tracks).
 PIPELINE_DEFAULTS = {"FRC_IDENTITY_WINDOWS": "few4", "FRC_IDENTITY_FAST": "1", "FRC_IDENTITY_THREADS": "4",
                      "FRC_IDENTITY_MERGE_ADAPTER": "1", "FRC_IDENTITY_STEP": "20", "FRC_IDENTITY_END_TIED": "1",
-                     "FRC_IDENTITY_END_PRETRACK": "auto"}
+                     "FRC_IDENTITY_END_PRETRACK": "auto", "FRC_IDENTITY_SHORT": "1"}
 
 
 def _flag(v: str) -> int:
@@ -171,6 +172,8 @@ def apply_pipeline_defaults() -> dict:
     and means the code default). Returns what was added. Called by batch.main and cli.main when identity is on."""
     added = {}
     for k, v in PIPELINE_DEFAULTS.items():
+        if k == "FRC_IDENTITY_SHORT" and (os.environ.get("FRC_IDENTITY_WINDOWS") != "few4" or os.environ.get("FRC_IDENTITY_CASCADE")):
+            continue        # the short reading is a rule for the four slices of few4; other window sets are read whole
         if k not in os.environ:
             os.environ[k] = v
             added[k] = v
