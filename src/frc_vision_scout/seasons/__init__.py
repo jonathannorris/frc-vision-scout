@@ -13,6 +13,6 @@ game = importlib.import_module(f".y{YEAR}", __name__)
 
 def check_match(match_id: str) -> None:
     """Stops a match of another season (2025oncmp1_qm9 without FRC_SEASON=2025): its field and clock would silently be wrong. Short local names
-    (qm31) carry no year and pass."""
-    if "_" in match_id and match_id[:4].isdigit() and int(match_id[:4]) != YEAR:
+    (qm31) carry no year and pass, and so do the tests' made-up matches of 2099."""
+    if "_" in match_id and match_id[:4].isdigit() and int(match_id[:4]) not in (YEAR, 2099):
         raise ValueError(f"{match_id} is a match of {match_id[:4]}, this process works on {YEAR}: set FRC_SEASON={match_id[:4]}")

@@ -227,7 +227,7 @@ def auto_lines(cam) -> dict:
     from . import field_geometry as G
 
     lines = AUTO_LINES if camera_side(cam) > 0 else AUTO_LINES_OTHER_SIDE
-    return {k: v for k, v in lines.items() if k not in G.NO_LINE}
+    return {k: v for k, v in lines.items() if k not in G.NO_LINE} if G.NO_LINE else lines
 
 
 def load_picks(match_id: str) -> list[tuple]:
