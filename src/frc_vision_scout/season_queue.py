@@ -91,7 +91,7 @@ DEFAULTS = {
     "kernel_log": True,
     # a second process on the card while a group is named: the detector's pass of the matches that come next (beside_next()). It is stopped first when
     # memory gets short, and with everything else for a game, a PAUSE file or another job's lock
-    "beside": False, "beside_start_mb": 5000, "beside_min_mb": 1800, "beside_group": 10, "beside_max_card_c": 105, "beside_read": 0,
+    "beside": False, "beside_start_mb": 5000, "beside_min_mb": 1800, "beside_group": 10, "beside_max_card_c": 105, "beside_read": 1,
     "hold": None,             # {"after": <entry>, "hours": h, "go": <file in root>}: the entries behind it wait (see gate())
 }
 
@@ -646,22 +646,26 @@ class Queue:
             self.ev = was
 
     def beside_next(self) -> tuple[dict, list[str], str] | None:
-        """(entry, matches, "detect") the second process may detect now: the rest of the entry being run when it goes group by group ("one_camera"), else the
-        first entry behind it that may start and whose camera fits are looked at. None: nothing to do.
-        "beside_read": N and N matches or more behind the group being named are detected but not read: (entry, the next group of them, "identify"), the bumper
-        numbers. The reading takes nothing but the detections, so only the matcher, the names and the tracks are left when their turn comes. Only for
-        "one_camera" entries: with alliance views it needs a tracker pass in the middle."""
+        """(entry, matches, stage) for the second process: detections first, which share the card best with the names; with nothing left to detect, the reading."""
+        if (d := self.beside_detect()) or not self.cfg["beside_read"]:
+            return d
+        # the bumper numbers of the next group ("beside_read": when N matches or more behind the group being named are detected but not read). The reading takes
+        # nothing but the detections; matcher, names and tracks are left for their turn. With alliance views it needs a tracker pass in the middle: "one_camera" only.
+        if not self.ev.get("one_camera") or not self.naming:
+            return None
+        ms = self.matches(self.ev)
+        ms = [m for m in ms[max((ms.index(m) for m in self.naming if m in ms), default=-1) + 1:]
+              if self.ok(m, "detect") and not self.ok(m, "identify") and m not in self.two_tried and not self.left_out(m) and not self.staged(m)]
+        return (self.ev, ms[:self.cfg["beside_group"]], "identify") if len(ms) >= self.cfg["beside_read"] else None
+
+    def beside_detect(self) -> tuple[dict, list[str], str] | None:
+        """(entry, matches, "detect"): the rest of the entry being run when it goes group by group ("one_camera"), else the
+        first entry behind it that may start and whose camera fits are looked at. None: nothing to do."""
         def todo(ev):
             return self.as_entry(ev, lambda: [m for m in self.matches(ev) if m not in self.two_tried and not self.left_out(m) and not self.staged(m)
                                               and (self.out / m / "match.json").exists() and self.ok(m, "calibration") and not self.ok(m, "detect")])
 
         n = self.cfg["beside_group"]
-        if self.ev.get("one_camera") and self.cfg["beside_read"] and self.naming:
-            ms = self.matches(self.ev)
-            ms = [m for m in ms[max((ms.index(m) for m in self.naming if m in ms), default=-1) + 1:]
-                  if self.ok(m, "detect") and not self.ok(m, "identify") and m not in self.two_tried and not self.left_out(m) and not self.staged(m)]
-            if len(ms) >= self.cfg["beside_read"]:
-                return self.ev, ms[:n], "identify"
         if self.ev.get("one_camera") and (ms := todo(self.ev)):
             return self.ev, ms[:n], "detect"
         names = [self.rid(e) for e in self.cfg["events"]]
