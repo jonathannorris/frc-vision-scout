@@ -143,49 +143,29 @@ def project(po: dict, xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 # ------------------------------------------------------------------------------------------------ decode: pose + detect
-def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None = None):
-    """Single sequential decode for end-view detection + pose; when `main_d` (identity.select_crops DataFrame) is
-    also passed, cuts the main-view crops in the same decode pass (saving a full second video decode) and returns
-    (end_df, end_crops, pose, timing, main_crops)."""
-    from concurrent.futures import ThreadPoolExecutor
+class EndViews:
+    """Boxes, crops and cameras of the end views from the match's frames, given in order with add(); finish() returns
+    (end_df, end_crops, pose, timing). Fed by detect_and_pose, or by the robot detector's own pass (kept_crops.py)."""
 
-    from .detect import NAMES, _prefetched
-    from .video import iter_frames_selected
-    from .view_tags import place
+    def __init__(self, match_id: str, s0: int, e0: int, det=None):
+        self.match_id, self.s0, self.e0 = match_id, s0, e0
+        self.geo = geo = geometry(match_id)
+        self.det = det if det is not None else detector(match_id) if geo["side"] else detector()
+        self.want, self.tags = set(np.linspace(s0, e0, POSE_FRAMES).astype(int).tolist()), None
+        if geo["side"]:
+            from . import side_views as SV
 
-    geo = geometry(match_id)
-    G_VIEWS, SPLIT_, HIDDEN, (row0, row1) = geo["views"], geo["split"], geo["hidden"], geo["rows"]
-    det = detector(match_id) if geo["side"] else detector()
-    want = set(np.linspace(s0, e0, POSE_FRAMES).astype(int).tolist())
-    if geo["side"]:
-        from . import side_views as SV
+            self.want, self.tags = set(SV.tag_frames(s0, e0, cfg.FPS)), SV.TagReader()
+        self.needed = self.want | set(range(s0, e0 + 1, STEP))
+        self.frames = {v: [] for v in geo["views"]}
+        self.rows, self.crops, self.buf_i, self.buf_f = [], [], [], []
 
-        want, tags = set(SV.tag_frames(s0, e0, cfg.FPS)), SV.TagReader()
-    needed = want | set(range(s0, e0 + 1, STEP))
-    lo, hi = s0, e0 + 1
+    def _flush(self):
+        from .detect import NAMES
 
-    main_crops: list | None = None
-    byf = None
-    if main_d is not None:
-        main_crops = [None] * len(main_d)
-        cx0 = np.zeros(len(main_d), int)
-        cy0 = np.zeros(len(main_d), int)
-        if len(main_d):
-            byf = main_d.groupby("frame").indices
-            X0, Y0, X1, Y1 = (main_d[c].to_numpy(float) for c in ("x0", "y0", "x1", "y1"))
-            FW, FH = cfg.FIELD_VIEW[2], cfg.FIELD_VIEW[3]
-            mf = [int(f) for f in byf]
-            needed |= set(mf)
-            lo = min(lo, min(mf))
-            hi = max(hi, max(mf) + 1)
-
-    frames = {v: [] for v in G_VIEWS}
-    rows, crops, buf_i, buf_f = [], [], [], []
-    t0 = time.time()
-
-    def flush():
-        res = det._detect_batch_fast(buf_f)
-        for (fi, full), arr in zip(buf_i, res):
+        geo, SPLIT_, HIDDEN, row0 = self.geo, self.geo["split"], self.geo["hidden"], self.geo["rows"][0]
+        res = self.det._detect_batch_fast(self.buf_f)
+        for (fi, full), arr in zip(self.buf_i, res):
             for r in arr:
                 x0, y0, x1, y1, cf, cl, kx, ky = [float(x) for x in r]
                 if cf < MIN_CONF:
@@ -202,13 +182,90 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
                 w, h = x1 - x0, y1 - y0
                 xa, ya = int(max(0, x0 - .15 * w)), int(max(0, y0 - .15 * h))
                 xb, yb = int(min(1920, x1 + .15 * w)), int(min(1080, y1 + .15 * h))
-                rows.append({"frame": fi, "view": view, "x0": x0, "y0": y0, "x1": x1, "y1": y1, "conf": cf,
-                             "alliance": NAMES[int(cl)], "bx": bx, "by": by, "cx0": xa, "cy0": ya, "overlap": 0.0})
-                crops.append(full[ya:yb, xa:xb].copy())
-        buf_i.clear()
-        buf_f.clear()
+                self.rows.append({"frame": fi, "view": view, "x0": x0, "y0": y0, "x1": x1, "y1": y1, "conf": cf,
+                                  "alliance": NAMES[int(cl)], "bx": bx, "by": by, "cx0": xa, "cy0": ya, "overlap": 0.0})
+                self.crops.append(full[ya:yb, xa:xb].copy())
+        self.buf_i.clear()
+        self.buf_f.clear()
 
-    for fi, fr in _prefetched(iter_frames_selected(match_id, needed, start=lo, stop=hi, **({"side_views": True} if geo["side"] or geo["open"] else {}))):
+    def add(self, fi: int, fr: np.ndarray) -> None:
+        geo = self.geo
+        if fi in self.want and geo["side"]:
+            self.tags.add(fi, fr)
+        elif fi in self.want:
+            for v, (x0, y0, x1, y1) in geo["views"].items():
+                self.frames[v].append(fr[y0:y1, x0:x1].copy())
+        if fi < self.s0 or fi > self.e0 or (fi - self.s0) % STEP:
+            return
+        row0, row1 = geo["rows"]
+        self.buf_i.append((fi, fr))
+        self.buf_f.append(np.vstack([fr[row0:row1], np.zeros((geo["pad"], 1920, 3), np.uint8)]))
+        if len(self.buf_f) == 16:
+            self._flush()
+
+    def finish(self, t0: float | None = None):
+        """t0: when the frames began (timing only)."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        from .view_tags import place
+
+        if self.buf_f:
+            self._flush()
+        crops, t1 = self.crops, time.time()
+        pose = {}
+        cols = ["frame", "view", "x0", "y0", "x1", "y1", "conf", "alliance", "bx", "by", "cx0", "cy0", "overlap"]
+        df_ev = pd.DataFrame(self.rows, columns=cols)
+        if self.geo["side"]:   # a camera per steady stretch; only boxes that can be robots, under their camera's name
+            from . import side_views as SV
+
+            pose = self.tags.cameras()
+            keep, name = SV.sift(df_ev, pose)
+            HIDDEN = self.tags.banner()
+            cx = (df_ev.x0 + df_ev.x1) / 2
+            keep &= ~((cx >= HIDDEN[0]) & (cx <= HIDDEN[2]) & ((df_ev.y0 + df_ev.y1) / 2 >= HIDDEN[1])).to_numpy()
+            for p in pose.values():
+                p["banner"] = list(HIDDEN)
+            df_ev = df_ev.assign(view=name)[keep].reset_index(drop=True)
+            crops = [c for c, k in zip(crops, keep) if k]
+        else:
+            views_list = list(VIEWS)
+            with ThreadPoolExecutor(max_workers=len(views_list)) as ex:
+                futs = {v: ex.submit(place, self.frames[v], self.match_id, solve_view) for v in views_list}
+                for v in views_list:
+                    pose[v], tags_ = futs[v].result()
+                    pose[v]["tags_seen"] = {str(k): t["n_detections"] for k, t in tags_.items()}
+        return df_ev, crops, pose, {"decode_and_detect": round(t1 - (t0 or t1), 1), "pose": round(time.time() - t1, 1)}
+
+    def drop(self) -> None:
+        if self.tags is not None:
+            self.tags.pool.shutdown(wait=False, cancel_futures=True)
+
+
+def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None = None):
+    """Single sequential decode for end-view detection + pose; when `main_d` (identity.select_crops DataFrame) is
+    also passed, cuts the main-view crops in the same decode pass (saving a full second video decode) and returns
+    (end_df, end_crops, pose, timing, main_crops)."""
+    from .detect import _prefetched
+    from .video import iter_frames_selected
+
+    ev = EndViews(match_id, s0, e0)
+    needed, lo, hi = set(ev.needed), s0, e0 + 1
+    main_crops: list | None = None
+    byf = None
+    if main_d is not None:
+        main_crops = [None] * len(main_d)
+        cx0 = np.zeros(len(main_d), int)
+        cy0 = np.zeros(len(main_d), int)
+        if len(main_d):
+            byf = main_d.groupby("frame").indices
+            X0, Y0, X1, Y1 = (main_d[c].to_numpy(float) for c in ("x0", "y0", "x1", "y1"))
+            FW, FH = cfg.FIELD_VIEW[2], cfg.FIELD_VIEW[3]
+            mf = [int(f) for f in byf]
+            needed |= set(mf)
+            lo = min(lo, min(mf))
+            hi = max(hi, max(mf) + 1)
+    t0 = time.time()
+    for fi, fr in _prefetched(iter_frames_selected(match_id, needed, start=lo, stop=hi, **({"side_views": True} if ev.geo["side"] or ev.geo["open"] else {}))):
         if byf is not None and fi in byf:
             for j in byf[fi]:
                 w, h = X1[j] - X0[j], Y1[j] - Y0[j]
@@ -216,47 +273,11 @@ def detect_and_pose(match_id: str, s0: int, e0: int, main_d: pd.DataFrame | None
                 ya, yb = int(max(0, Y0[j] - .15 * h)), int(min(FH, Y1[j] + .15 * h))
                 main_crops[j] = fr[ya:yb, xa:xb].copy()
                 cx0[j], cy0[j] = xa, ya
-        if fi in want and geo["side"]:
-            tags.add(fi, fr)
-        elif fi in want:
-            for v, (x0, y0, x1, y1) in G_VIEWS.items():
-                frames[v].append(fr[y0:y1, x0:x1])
-        if fi < s0 or fi > e0 or (fi - s0) % STEP:
-            continue
-        buf_i.append((fi, fr))
-        buf_f.append(np.vstack([fr[row0:row1], np.zeros((geo["pad"], 1920, 3), np.uint8)]))
-        if len(buf_f) == 16:
-            flush()
-    if buf_f:
-        flush()
+        ev.add(fi, fr)
     if main_d is not None:
         main_d["cx0"], main_d["cy0"] = cx0, cy0
-    t_det = time.time() - t0
-    t1 = time.time()
-    pose = {}
-    cols = ["frame", "view", "x0", "y0", "x1", "y1", "conf", "alliance", "bx", "by", "cx0", "cy0", "overlap"]
-    df_ev = pd.DataFrame(rows, columns=cols)
-    if geo["side"]:   # a camera per steady stretch; only boxes that can be robots, under their camera's name
-        pose = tags.cameras()
-        keep, name = SV.sift(df_ev, pose)
-        HIDDEN = tags.banner()
-        cx = (df_ev.x0 + df_ev.x1) / 2
-        keep &= ~((cx >= HIDDEN[0]) & (cx <= HIDDEN[2]) & ((df_ev.y0 + df_ev.y1) / 2 >= HIDDEN[1])).to_numpy()
-        for p in pose.values():
-            p["banner"] = list(HIDDEN)
-        df_ev = df_ev.assign(view=name)[keep].reset_index(drop=True)
-        crops = [c for c, k in zip(crops, keep) if k]
-    else:
-        views_list = list(VIEWS)
-        with ThreadPoolExecutor(max_workers=len(views_list)) as ex:
-            futs = {v: ex.submit(place, frames[v], match_id, solve_view) for v in views_list}
-            for v in views_list:
-                pose[v], tags_ = futs[v].result()
-                pose[v]["tags_seen"] = {str(k): t["n_detections"] for k, t in tags_.items()}
-    tm = {"decode_and_detect": round(t_det, 1), "pose": round(time.time() - t1, 1)}
-    if main_d is not None:
-        return df_ev, crops, pose, tm, main_crops
-    return df_ev, crops, pose, tm
+    out = ev.finish(t0)
+    return (*out, main_crops) if main_d is not None else out
 
 
 # ------------------------------------------------------------------------------------------------ assignment and reads
