@@ -2,7 +2,8 @@
 
     python3 dashboard/landing_bake.py [--data path/or/url/of/the/data/folder]
 
-Run it after an event is published or re-run, and commit what changed. Reads the site's data (data/dashboard, or
+Run it after an event is published or re-run, and commit what changed. When 2026onnob_sf7m1 itself has new data, run
+landing_clip.py first: the figures of that match come from clip.json, not from the data folder. Reads the site's data (data/dashboard, or
 --data), img/landing/clip.json (made by landing_clip.py: ten seconds of 2026onnob_sf7m1, robot 610 in slot R3) and field.json,
 and replaces what sits between the `<!--bake:NAME-->` and `<!--/bake:NAME-->` marks in index.html:
 
@@ -238,7 +239,7 @@ def main() -> None:
 
     # ---- the record
     m = me["match_record"]
-    total = clip["final"][f'{me["alliance"]}_fuel']
+    total = clip["counted"][me["alliance"]]
     zones = [("own", "Own zone", m["own_zone_s"]), ("mid", "Middle", m["middle_s"]), ("opp", "Opponent's", m["opponent_zone_s"])]
     zbar = "".join(f'<span class="z z-{k}" style="flex-grow:{s}"></span>' for k, _, s in zones if s > 0)
     zkey = "".join(f'<li><span class="z z-{k}"></span>{name} <b>{int(s + 0.5)} s</b></li>' for k, name, s in zones)
