@@ -15,7 +15,7 @@ Videos are read in place from the NAS archive (--nas, FRC_NAS_DIR, or the first 
 official fuel come from the TBA cache in data/tba/ (event__<event>__matches.json); no network, no TBA key.
 
 Stages per match (status in data/out/<match>/status.json, one record per stage):
-  precheck     layout check on ~10 frames: 1920x1080, split view (field camera on top, seam at row ~540) and the
+  precheck     layout check on ~10 frames: 1920x1080 (another 16:9 size from 700 rows on is enlarged to it, video.py), split view (field camera on top, seam at row ~540) and the
                score bar -> verdict layout_unsupported / no_bar instead of garbage
   overlay      score bar (overlay.py); no match start/end -> verdict no_bar
   calibration  reuse a calibrated match of the same event (nearest in match order whose check passes: hub AprilTags
@@ -470,7 +470,7 @@ def layout_check(m: str, n: int = 10) -> dict:
             raw.append(f)
     cap.release()
     info = {"video": str(vp), "bytes": vp.stat().st_size, "native_fps": round(fps, 4), "native_frames": nfr,
-            "width": w, "height": h, "frame_step": cfg.video_frame_step(m),
+            "width": w, "height": h, **({"native_size": list(cap.native)} if hasattr(cap, "native") else {}), "frame_step": cfg.video_frame_step(m),
             "seam_ratio_median": round(float(np.median(seams)), 2) if seams else None,
             "bar_share": round(float(np.mean(bars)), 2) if bars else None, "frames_sampled": len(seams)}
     if given:
