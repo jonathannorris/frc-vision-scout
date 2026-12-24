@@ -89,6 +89,7 @@ LINK = dict(big=10.0, sbig=0.20, seed_big=0.30, vmin=1.2, vmax=85.0, seed_a=3.0,
 ROBOT, PERSON, HUB_OUT = (0.38, 0.62, 0.25), (0.6, 1.9, 0.35), (0.7, 1.3, 0.6)
 CARRIED, CARRIED_FREE, CARRIED_MAX = 0.035, 5, 1.5  # m more per frame since the tracker last found the robot, after 5
 HOME_SD = 2.0                                     # a carried position this many spreads outside the own side may still be inside
+PARTNER = 1.8                                     # m, two robots' widths: a launch this close to a partner the tracker sees is not a lost robot's
 T_HUB, RISE, RISE_SD = 1.0, 5.8, 1.1              # a shot reaches its hub after about 1 s, leaving upward at 5.8 m/s
 PASS_TO, PASS_S, PASS_MAX = 2.5, 1.15, 9.0         # a pass comes down this far from the own wall (m), after s, m/s at most
 PASS_SD = (2.5, 2.0, 1.3)                          # m/s: along the field, across, up
@@ -580,8 +581,13 @@ class Sources:
 
     def scoring(self, k: int, f: float, A, V) -> bool:
         """Is this launch of robot k one at its own hub? From its own side always, from outside never (the owner's rule). Where the tracker does not
-        know which side of the line it stood on, the flight says it: down in the own hub, or not (experiment 109)."""
-        return self.own_side(k, f) or (self.maybe_home(k, f) and _into_hub(A, V, HUBS[k // 3]))
+        know which side of the line it stood on, the flight says it: down in the own hub, or not (experiment 109). Not when it starts where a partner
+        stands that the tracker does see: a lost robot fits nearly every flight around it, and took the partner's."""
+        return self.own_side(k, f) or (self.maybe_home(k, f) and _into_hub(A, V, HUBS[k // 3]) and not self._partner_there(k, f, A))
+
+    def _partner_there(self, k: int, f: float, A) -> bool:
+        q = min(max(int(np.round(f)) - self.f0, 0), len(self.xy) - 1)
+        return any(j != k and not self.carried[q, j] and self.own_side(j, f) and np.hypot(*(self.xy[q, j] - A[:2])) < PARTNER for j in range(k // 3 * 3, k // 3 * 3 + 3))
 
 
 def shots_version() -> int:
@@ -737,7 +743,7 @@ def fit(arc: np.ndarray, cam: ViewCamera, src: Sources, prior=None, leads=None, 
         if only is None and z < HUMAN and (1 - z // 3) in cam.ends and _into_hub(out["A"][z], out["V"][z], HUBS[1 - z // 3]):
             out["chi"][z] += NOT_THEIRS
         elif (only is None and len(cam.ends) == 2 and z < HUMAN and _into_hub(out["A"][z], out["V"][z], HUBS[z // 3])
-              and not src.own_side(z, out["f0"][z]) and not src.maybe_home(z, out["f0"][z])):
+              and not src.scoring(z, out["f0"][z], out["A"][z], out["V"][z])):
             out["chi"][z] += NOT_THEIRS                      # scores come from the own side only (owner's rule)
         if only is None and chi[i] < best + 35:
             out["chi"][z] += _size_cost(arc, cam, out["A"][z], out["V"][z], out["f0"][z])

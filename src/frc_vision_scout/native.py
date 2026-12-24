@@ -230,7 +230,7 @@ def fit_arc(arc, cam, src, prior, leads, only, planes) -> dict:
         raise KernelError("fit_arc: more hypotheses than it has room for")
     if only is None and len(cam.ends) == 2:       # the kernel knows the line of the own side, not which positions were only carried on
         for z in range(6):
-            if chi[z] < 1e6 and src.maybe_home(z, at[z]) and V._into_hub(A[z], Ve[z], V.HUBS[z // 3]):
+            if chi[z] < 1e6 and src.maybe_home(z, at[z]) and src.scoring(z, at[z], A[z], Ve[z]):
                 chi[z] -= V.NOT_THEIRS
     return dict(chi=chi, f0=at, A=A, V=Ve, rms=rms)
 

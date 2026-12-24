@@ -224,6 +224,12 @@ def test_where_the_tracker_lost_a_robot_near_its_line_the_flight_says_whether_it
     assert not known.maybe_home(3, f0) and not known.scoring(3, f0, A, V)
     far = VL.Sources(_still((9.5, 6.2)), 0, seen)                                                    # too far outside to have been at home
     assert not far.maybe_home(3, f0) and not far.scoring(3, f0, A, V)
+    beside = tracks.copy()
+    beside[:, 4] = (4.0, 5.4)                                                                        # a partner the tracker sees stands 1.2 m from that launch
+    assert not VL.Sources(beside, 0, seen).scoring(3, f0, A, V)
+    seen_too = seen.copy()
+    seen_too[5:, 4] = False                                                                          # lost as well: nothing speaks for one of them
+    assert VL.Sources(beside, 0, seen_too).scoring(3, f0, A, V)
     home = VL.Sources(_still(where), 0, seen)
     assert not home.maybe_home(3, f0) and home.scoring(3, f0, A, pass_)                              # from the own side never a pass
 
