@@ -162,7 +162,8 @@ The tracker uses the matcher's names only when every team of the match has a pho
 matches the photos suffice: 16 later matches named again with the photos of the whole event stayed the same within a point, but for two.
 
 So the first 12 matches of every event are named again when the event is finished, with the photos of all its other matches (`FRC_MATCHER_WHOLE_EVENT=1`). It needs no video and no graphics card, half a minute to two minutes
-a match. Confirmed names, first eight matches: Cabarrus 42 to 61 %, Niagara 74 to 85 %. Photos of other events on top changed nothing at Cabarrus. **So events do not have to wait for each other**, and one event stays
+a match. Confirmed names, first eight matches: Cabarrus 42 to 61 %, Niagara 74 to 85 %. Since the evening of 23 December 2026 the same pass also takes every later match whose photo matcher was dropped because a team had
+no photo: 54 such matches of the season went from 56 to 74 % confirmed on average, 53 better and one the same. Photos of other events on top changed nothing at Cabarrus. **So events do not have to wait for each other**, and one event stays
 one lane, in playing order.
 
 ## Time and cost
@@ -185,6 +186,9 @@ Measured on 22 December 2026 with the older code (0c9882a), detection to export 
   at a time with the whole machine.
 - **The code of 23 December 2026** (score bars read afresh, side views, scoring attempts, one pass over the video): 32 mixed matches in 3,421 s with four lanes, 107 s a match, on a 5070 Ti with a Ryzen 7 7700 (experiment 105).
   The card was 82 % busy and nearly all eight cores: take a processor with 12 or more cores at the same price.
+- **The season of 23 December 2026:** 1,738 matches on up to ten machines at once, 02:35 to 17:20; the home PC did the other 299 beside them. About $22 for the machines, counted by the watcher
+  ($4.9 of credit until 09:55, $17.6 from then to 17:20), with traffic, tests and a repeated division: 1.3 cents a match, more than the 0.8 of a machine with four lanes, because one division per
+  machine buys time with money.
 - Score bars alone: 13 s a match with seven workers (71 matches). 103 of 103 from five events, read afresh, equal the stored ones byte for byte.
 
 ### What the speed work changed (experiment 105, 23 December 2026)

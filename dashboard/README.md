@@ -476,8 +476,8 @@ the averages leave the match out. The matches behind passes, dead time and attem
 (`behind` in `js/home.js`); season files from before have only `extras_n`, and both are read. The older "Attempts seen" column is
 shown until a table has counted attempts.
 
-**Passes are undercounted for now** (22 Dec 2026; counted from the video, some robots made over a hundred passes where the
-site says none). Until the matches are counted again, no page highlights, sorts or ranks by passes, and `PASS_NOTE`
+**Robot passes are not counted at present** (since the re-match of 23 Dec 2026 no match has them: `pass_own` is null and pages show a dash;
+before, most were missed). Until a counter is good enough, no page highlights, sorts or ranks by passes, and `PASS_NOTE`
 (`js/data.js`) stands where they are shown: match page, event page, team page and the season tables.
 
 **Robots** (`/match/<match>/robots`, `js/stats.js`; rebuilt 22 Dec 2026): the six robots side by side (fuel, fuel in auto,

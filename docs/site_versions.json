@@ -2,17 +2,17 @@
   "about": "What made the matches that are on the site: one row per line of the README's table. Change the row when an event is published or run again, then run: python3 hosting/site_counts.py --write. Counts are not kept here; the script takes them from the exported data. detector: v3, v4 or houston (the weights for Houston's screen layout). scoring: old, or two-way (the bumper scoring of 22 Dec 2026).",
   "rows": [
     {"name": "Pinnacles", "region": "California", "events": ["2026capin"], "detector": "houston", "scoring": "two-way"},
-    {"name": "Half Moon Bay", "region": "California", "events": ["2026cahal"], "detector": "houston", "scoring": "old"},
-    {"name": "Cabarrus", "region": "North Carolina", "events": ["2026nccab"], "detector": "v3", "scoring": "old"},
-    {"name": "Niagara", "region": "Ontario", "events": ["2026onwel"], "detector": "v3", "scoring": "old"},
-    {"name": "Ontario provincials", "region": "Ontario", "events": ["2026oncmp", "2026oncmp1", "2026oncmp2"], "detector": "v3", "scoring": "old"},
+    {"name": "Half Moon Bay", "region": "California", "events": ["2026cahal"], "detector": "houston", "scoring": "two-way"},
+    {"name": "Cabarrus", "region": "North Carolina", "events": ["2026nccab"], "detector": "v4", "scoring": "two-way"},
+    {"name": "Niagara", "region": "Ontario", "events": ["2026onwel"], "detector": "v4", "scoring": "two-way"},
+    {"name": "Ontario provincials", "region": "Ontario", "events": ["2026oncmp", "2026oncmp1", "2026oncmp2"], "detector": "v4", "scoring": "two-way"},
     {"name": "North Bay", "region": "Ontario", "events": ["2026onnob"], "detector": "v4", "scoring": "two-way"},
-    {"name": "Waterloo", "region": "Ontario", "events": ["2026onwat"], "detector": "v3", "scoring": "old"},
-    {"name": "Durham", "region": "Ontario", "events": ["2026onosh"], "detector": "v3", "scoring": "old"},
-    {"name": "Georgian", "region": "Ontario", "events": ["2026onbar"], "detector": "v3", "scoring": "old"},
-    {"name": "Humber", "region": "Ontario", "events": ["2026ontor"], "detector": "v3", "scoring": "old"},
-    {"name": "McMaster", "region": "Ontario", "events": ["2026onham"], "detector": "v3", "scoring": "old"},
-    {"name": "Windsor", "region": "Ontario", "events": ["2026onwin"], "detector": "v3", "scoring": "old"},
-    {"name": "Houston championship", "region": "Houston", "events": ["2026arc", "2026cmptx", "2026cur", "2026dal", "2026gal", "2026hop", "2026joh", "2026mil", "2026new"], "detector": "houston", "scoring": "old"}
+    {"name": "Waterloo", "region": "Ontario", "events": ["2026onwat"], "detector": "v4", "scoring": "two-way"},
+    {"name": "Durham", "region": "Ontario", "events": ["2026onosh"], "detector": "v4", "scoring": "two-way"},
+    {"name": "Georgian", "region": "Ontario", "events": ["2026onbar"], "detector": "v4", "scoring": "two-way"},
+    {"name": "Humber", "region": "Ontario", "events": ["2026ontor"], "detector": "v4", "scoring": "two-way"},
+    {"name": "McMaster", "region": "Ontario", "events": ["2026onham"], "detector": "v4", "scoring": "two-way"},
+    {"name": "Windsor", "region": "Ontario", "events": ["2026onwin"], "detector": "v4", "scoring": "two-way"},
+    {"name": "Houston championship", "region": "Houston", "events": ["2026arc", "2026cmptx", "2026cur", "2026dal", "2026gal", "2026hop", "2026joh", "2026mil", "2026new"], "detector": "houston", "scoring": "two-way"}
   ]
 }

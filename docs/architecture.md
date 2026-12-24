@@ -96,8 +96,8 @@ truth labels behind several of them were made by Claude agents from video frames
 | Tracking | detections and names, `tracks.csv` | Hand-built: short tracklets stitched into six chains by one integer program, fewer for an absent team; bumper reads weigh as evidence, and a number that moves with its robot is binding; the alliance views count as equal witnesses of place and name (`track_joint.py`); Kalman smoothing; gaps marked as estimated. Every position is moved 0.49 ft (0.15 m) away from the camera, because the detector marks the near side of a robot. | Position on twelve simulated matches: median 0.56 ft (0.17 m) off. Robots unseen for more than a second: per event in the [README](../README.md#status-and-limits). Distance travelled read about 10% low in the one test made (14 Dec). With the alliance views as witnesses (22 Dec, 12 Ontario matches not used for tuning) robots go unseen for 23% less time; on a simulated match with new movement 0.5% of the robot time is lost and no name is wrong. |
 | Scoring and passes | video and tracks, `launches.csv` | Physics fit: moving yellow pixels linked into tracks, each fitted as the flight of a piece of fuel sent by a robot, thrown by a human player or leaving a hub. A scoring attempt is a piece of fuel sent at the own hub, in or not. | Sees 31 of 49 labelled pieces of fuel (63%) on ten truth-set matches; 84 of 99 reported scoring attempts (85%) are real. Against the score bar's exact counter over 727 matches (14 Dec 2026), detected attempts are 76% of counted fuel overall, and 53% where one robot scores alone (29% at 5 or more fuel a second): dense streams are undercounted most. |
 | Scoring counter (on by default, `FRC_FUEL_FROM_VIEWS=0` = off) | alliance views, or the field picture in Houston and California; `view_launches.csv` | The same fit in a closer picture, where every piece may be explained only once. Version 2. | On eight real matches, one high scorer each: 3.9% below an AI count of 2,725 attempts, 8 of 8 robots within 20%. On four simulated ones 89% of attempts go to the right robot (older finder on simulated matches: 49%). In Houston and California 77 and 90% on two simulated matches; on the last 19 real ones 13% of alliances have fewer attempts than fuel scored, 10% were allowed. It missed one of its own rules in each layout. The fuel range that rests on its counts holds the true value for 94% of robots on three simulated matches kept for testing, a quarter narrower than before (docs/pipeline.md, Range). Its passes are not used. |
-| Fuel | counter and scoring attempts, `robot_fuel.csv` | Statistical split fitted per match: each counter increase shared by the attempts seen in a fitted lag window. The low-high range allows for attempts that were not seen and for one robot's being seen less often than a partner's (experiment 40, 14 Dec 2026); the grade A to D says how wide that range is beside the estimate. The delay from attempt to count is fitted per match, with a spread of at least 0.4 s. | Alliance totals equal the score bar. Team fuel per match agrees with Statbotics fuel ratings at 0.94 over 334 team-events (0.61 at the far-camera event). It squeezes teams together: weak teams get about 5 to 11 fuel too much, strong teams 7 to 12 too little. With the scoring counter's attempts, on eight simulated matches held back: 6.9 fuel off per robot, before 14.0, and the truth inside the range for 88% of robots, before 65%; on one of the eight it was worse (14.2 against 6.7). |
-| Passes, dead time | tracks and fuel flights | Fixed rules with thresholds set by eye checks (below). | Pass rule: 35 of 40 right in a Claude eye check. Dead time: 21 of 28 reported stretches real on the ten labelled matches (7 Dec, a Claude agent's look). |
+| Fuel | counter and scoring attempts, `robot_fuel.csv` | Statistical split fitted per match: each counter increase shared by the attempts seen in a fitted lag window. The low-high range allows for attempts that were not seen and for one robot's being seen less often than a partner's (experiment 40, 14 Dec 2026); the grade A to D says how wide that range is beside the estimate. The delay from attempt to count is fitted per match, with a spread of at least 0.4 s. | Alliance totals equal the score bar. Team fuel per match in Ontario agrees with Statbotics fuel ratings at 0.98 over 336 team-events (23 Dec 2026; the site before it 0.97). How even or spread the split is: "Where things stand". With the scoring counter's attempts, on eight simulated matches held back: 6.9 fuel off per robot, before 14.0, and the truth inside the range for 88% of robots, before 65%; on one of the eight it was worse (14.2 against 6.7). A score bar that stands still and then jumps is mended first: on 21 simulated matches with two such stops of 14 s the error per robot falls from 12.4 to 6.5 (5.8 without a stop). |
+| Passes, dead time | tracks and fuel flights | Fixed rules with thresholds set by eye checks (below). | Pass rule: 35 of 40 right in a Claude eye check; robot passes are not counted at present. Dead time: 21 of 28 reported stretches real on the ten labelled matches (7 Dec, a Claude agent's look). |
 
 Three learned models are in the pipeline: the robot detector, the bumper reader and the visual matcher. Everything else
 is geometry, physics or rules, so most of what the tracker gets right or wrong comes from those three and from how well
@@ -109,14 +109,13 @@ repeated stretch is cut out (`stalls.py`); a survey of 1,830 matches found this 
 ### Derived measures on the site
 
 - **Pass**: a piece of fuel not going to a hub, sent by a robot outside its own alliance zone (from its own side it is
-  always a scoring attempt), starting within 4.1 ft of the robot and travelling at least 10 ft toward its own alliance wall. 13,321 such passes
-  across 711 matches (as of 6 Dec 2026). The 10 ft cut-off is a judgement. The software misses most passes on real video: on 41
-  clips of the provincials' Technology division the site's data has 13 where an AI count has 312.
+  always a scoring attempt), starting within 4.1 ft of the robot and travelling at least 10 ft toward its own alliance wall. The 10 ft
+  cut-off is a judgement. **The site shows no passes since the re-match:** the old way missed most of them (on 41 clips of the
+  provincials' Technology division 13 where an AI count has 312), and the new counter is not good enough yet.
 - **Dead time**: a robot counts as still when it stays within 0.5 ft for a second; dead time is still stretches of
   at least 3 s that are not while scoring or passing and not at its tower in the endgame, with the auto-teleop pause and
-  frozen-video stretches left out (`dashboard_extras.py`). Mean 10.6 s per robot per match. Passes and dead time exist for
-  727 Ontario matches; other events show a dash. For matches run with the new count of scoring attempts, the season build works
-  dead time out from the match's own data by the same rule (`dead_time.py`), and passes show a dash until they are counted.
+  frozen-video stretches left out. The season build works it out from each match's own data (`dead_time.py`), since the re-match for
+  every match on the site: mean 9.5 s per robot per match (23 Dec 2026, 2,037 matches).
 - **Close defence** (`defence.py`, on the site since Dec 2026): seconds of teleop a robot spends within 5 ft of an opponent on
   that opponent's side of the field, both past the neutral zone. Not counted: blocking in the neutral zone, frozen video, and a
   robot that has stayed within 1 ft for 15 seconds. A robot seen for less than 60 % of teleop has no number (1.0 % of
@@ -125,12 +124,14 @@ repeated stretch is cut out (`stalls.py`); a survey of 1,830 matches found this 
   5 rightly, and one had blocked opponents in the neutral zone. An earlier study (6 Dec 2026, Ontario) found that in the same
   match and while the hub is active, alliances scored no differently when defended (-0.5%, range -3.6% to +2.7%); the defended
   robot sent about 6% less fuel.
+- **Time defended** (`defd_s` in the season data, since 23 Dec 2026): the same seconds seen from the other robot. Two defenders at once count
+  once. It has had no check against video of its own.
 
 ## Machines and data flow
 
 Four places share the work. The Mac directs it, a Linux PC with an AMD Radeon RX 9070 XT does the heavy computing and the
-GPU training, a NAS holds the videos and bulky files, and Cloudflare serves the public site. Season-wide reruns (15 and
-16 Dec 2026) also used rented graphics cards.
+GPU training, a NAS holds the videos and bulky files, and Cloudflare serves the public site. Season-wide reruns (15, 16 and
+23 Dec 2026) also used rented graphics cards.
 
 ```mermaid
 flowchart TD
@@ -179,6 +180,12 @@ Processing time (23 Dec 2026, everything read afresh: score bar, side views, sco
 | California | 216 s, before 320 s |
 | Durham with the large bar | 216 s, before 181 s without its alliance views and scoring attempts |
 | One camera (Cabarrus) | 111 s, before 130 s |
+
+These times are from before the slowest loops of the tracker, the flight finder and the scoring counter were rewritten in Blood (23 Dec 2026,
+`FRC_NATIVE`, on by default; every compared output file is the same to the byte). Those stages with the fuel split took on the home PC 41.0,
+86.3 and 60.4 s on three matches and now take 14.9, 49.6 and 20.0 s. For a whole match alone that is an estimate, not a measurement: Ontario
+238 to about 205 s, Houston 257 to 200 to 215 s. With four side by side the graphics card sets the pace, so it saves a few seconds at most.
+Most of the re-match ran before it ([pipeline.md](pipeline.md#hot-spots-in-blood-frc_native-on-by-default)).
 
 The target is about one match length, roughly 160 s: met with several matches side by side, not by one match alone. The largest
 saving is that one pass over the video now serves the detector, the side cameras, the robots' colours and the fuel in flight; it
@@ -244,7 +251,7 @@ flowchart TD
   network addresses, local paths; one hit stops the run), uploads photos and match files before `index.json`, keeps
   the replaced index in a history folder, and deletes nothing unless asked. `--verify` fetches every file back
   through the site and compares.
-- Size: about 1.9 GB of site data per 1,000 matches. R2's free allowance is 10 GB.
+- Size: about 2.6 GB per 1,000 matches with the downloads for each event; 5.3 GB in all on 23 Dec 2026. R2's free allowance is 10 GB.
 
 ## The 3D replay
 
@@ -267,9 +274,9 @@ It keeps three kinds of fact apart, and its About panel says so:
 
 - **Measured** from the video: robot positions, detected fuel flights with their fitted start and landing points, the
   score bar, the per-robot fuel estimate.
-- **Inferred** by rules: heading (robots face the way they drive), scoring attempt or pass, misses (a detected scoring attempt with no
+- **Inferred** by rules: heading where no angle was measured (robots face the way they drive), scoring attempt or pass, misses (a detected scoring attempt with no
   matching count), tall or low robot.
-  The heading drawn is a guess, not a measurement: at 74,537 fuel flights made while moving, the travel direction was within
+  The direction of travel is a poor guess: at 74,537 fuel flights made while moving, the travel direction was within
   45 degrees of the direction the fuel left in only 22% of the time, which is chance (experiment 27).
   A third study (22 Dec 2026, experiment 95, [`experiments/orientation/`](../experiments/orientation/)) can measure the
   angle of the chassis from single pictures. A small network trained only on simulated matches was tested on 16 real ones:
@@ -278,8 +285,8 @@ It keeps three kinds of fact apart, and its About panel says so:
   reliable: 57% of the fuel leaves on the described side, where chance is 25%. It has since been trained
   on pictures of 102 real teams too: 94% within 15 degrees on 12 real matches kept out. A front is shown only for 54 teams
   whose intake side Claude agents have read; in a blind test it was right in 52 of 52 pictures on which two readers agreed. That is
-  about 8% of robot time. The step is on by default since 22 Dec 2026 ([headings.md](headings.md)); on the site, matches run again since 23 Dec
-  2026 have measured angles, the others not.
+  about 8% of robot time. The step is on by default since 22 Dec 2026 ([headings.md](headings.md)); since 23 Dec
+  2026 every match on the site has measured angles: known for 92% of tracked time, sure for 74%, with a sure front for 15% in Houston and 8 to 11% elsewhere.
 - **Simulated**: all 504 pieces from the official starting layout, pick-ups, hoppers, bounces and rolls. The fuel
   is not tracked, so its motion is an illustration. The software does not see all fuel sent; counted fuel with no
   detected flight is drawn from a likely robot.
@@ -339,28 +346,45 @@ The architecture page keeps the full list. The ones that shaped the design:
 
 ## Where things stand
 
-As of 22 Dec 2026:
+As of 23 Dec 2026:
 
 - **What is on the site,** which version made each event, the shares of confirmed names and unseen time, flagged matches,
   absent robots and missing matches: the generated table in the [README](../README.md#status-and-limits). It is the only
   place that keeps them.
-- **The re-match is running** (since 23 Dec 2026): every match of the season is computed again with one version of the code, on the
-  PC and on rented machines. Only hand entries and checked camera fits are kept. North Bay is live; other events follow one by
-  one, and until then keep their older tracks, names, scoring and fuel. The first 12 matches of an event are named a second time
-  when the event is finished, with its own photos ([vast-rematch.md](vast-rematch.md#the-start-of-an-event)).
-- **What it brings:** the table "All of it together" in the [README](../README.md#status-and-limits). Unknown names did not fall at
-  North Bay, passes are not counted, attempts are not counted at Cabarrus, and at Half Moon Bay some are missed.
-- **Names:** every robot has a team number given by software, and none is confirmed by a person. In the 386 flagged Houston
-  matches, a check by AI models found 251 of 2,315 robots likely misnamed for at least part of the match (18 Dec
-  2026); nothing was changed from it.
+- **The re-match is live:** all 2,037 matches of 23 events were computed again with one set of methods and went live on 23 Dec 2026. Only
+  hand entries and checked camera fits were kept. The home PC did 299 matches (North Bay, the provincials, Einstein), rented
+  machines 1,738, the eight Houston divisions one to a machine. The rented machines cost about 22 US dollars between 02:20 and
+  17:20, tests and transfers included ([vast-rematch.md](vast-rematch.md#fast-or-cheap-one-division-per-machine)). The code moved on during the day, so matches differ in small things: the slowest
+  loops ran in Python for most of them, with the same results.
+- **Added since:** 24 more matches from Durham, live the same evening, so the site has 2,061. 23 of them have no counted scoring attempts.
+- **Named twice:** the first 12 matches of an event, and nearly every match in which a team had no photo yet, were named again with the photos of
+  the whole event ([vast-rematch.md](vast-rematch.md#the-start-of-an-event)). For 54 matches whose photo matcher had been dropped because
+  one team had no photo, confirmed names rose from 56% to 74% on average; 53 got better, one stayed the same.
+  Fourteen such matches at Curie are left for its second version.
+- **What it brought:** the table "What the re-match brought" in the [README](../README.md#status-and-limits). Unknown names did not fall,
+  robot passes are not counted at present, and attempts are not counted at Cabarrus.
+- **Names:** every robot has a team number given by software, and none is confirmed by a person.
+- **Curie** was recorded with every frame woven from two moments (interlaced). That blurs the numbers: it has the lowest share of confirmed names in
+  Houston. Since 23 Dec 2026 the pipeline finds and undoes this by itself; the Curie matches on the site were made before.
 - **Absent robots** have no track or stats; those that "may not have played" are left out of averages
-  ([pipeline.md](pipeline.md#when-a-robot-does-not-show-up-no-show-rule)).
-- **Why matches are missing:** at Durham a layout that gives almost no bumper reads, or no score bar; in Houston mostly camera
+  ([pipeline.md](pipeline.md#when-a-robot-does-not-show-up-no-show-rule)). Since 23 Dec 2026 a robot is entered as absent only when two
+  agents who do not know each other's answer both say so from stills. Ten entries of that day whose second look was not
+  independent were checked again by fresh agents, on clean pictures with control matches among them: all ten stood. About 70 older
+  entries rest on one agent's look. No person has checked them.
+- **Why matches are missing:** 18 at McMaster, 15 of them playoffs (the reason is not recorded here); 10 at Durham, mostly without a readable
+  score bar; in Houston mostly camera
   fits that could not be trusted; in California two semifinals whose camera turns away.
-- **Fuel:** no real match has a true count per robot to check the split against. Against ratings made from the score
-  bars alone the new split agrees better at North Bay (correlation 0.89, before 0.78); that is a check, not a count. In
-  Houston the score bar reads a median of 10 fuel below the official total per alliance, and 447 low-camera matches
-  still have the older setting for finding fuel because their videos have to be fetched again. At Cabarrus fuel by
-  period is missing in 55 matches.
+- **Fuel:** no real match has a true count per robot to check the split against. Three checks stand in for it, all from official counts and none a
+  count by hand. (1) Correlation of the shares with an event's own rating: higher than before at 20 of 21 events and level at
+  Niagara (Houston divisions 0.49 to 0.65 before, 0.61 to 0.75 now). The average distance hardly moved: better at North Bay, Hopper and Daly, worse at
+  Durham (10.7, now 12.4 points) and Niagara (9.9, now 11.1). This plain comparison has a bias of its own: chance errors in the rating
+  make even a perfect split look too even. (2) The spread between partners with that chance taken out
+  ([`experiments/split_check/`](../experiments/split_check/), 1 is right): Houston 1.19 (1.08 to 1.29; 355 of 2,156 alliances), Ontario 1.11 (1.07 to 1.15;
+  a perfect split would show about 1.1 there), California 1.01, simulated matches 0.98; the older site 0.89, 0.88 and 0.77.
+  (3) Team averages against ratings from the teams' other events: the strongest quarter 3% low, the weakest 34 fuel against 49. Of three
+  of the largest cases two really scored little and one had attempts that were not seen (a Claude agent's look at stills).
+- **Fuel that no robot gets:** 7.1% of the official count: the bar stops 2.7% below it, human players 2.8%, no source 1.6%. At Cabarrus 24%.
+  The bar reads a median of 10 fuel below the official total per alliance in Houston, 3 in Ontario, 2 in California; 158
+  of 4,122 alliances are off by more than 30.
 - **Built, not in use:** a pass counter (off by default: right on simulated matches, finds about half of the passes at the
   hardest real event, and about a quarter of what it counts in a whole real match are no passes) and matcher-first naming (an option).

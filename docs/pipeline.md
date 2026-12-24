@@ -1126,10 +1126,9 @@ fell from 41 to 13. A Claude agent looked at the video: the shots are real and t
 and leave the top of the picture. They rise at 8 m/s (26 ft/s); the counter expects about 5.8, and the fastest in the simulated
 matches rise at 7.3. Over 7.5 m/s are 33 of 2,829 stored robot-matches (1.2%), mostly 9263, 9562 and 9569.
 
-**Where it cannot count** (matches on the site, 22 Dec 2026): 1,310 of 2,037 have no alliance camera the counter can use, so
-their fuel is split as before and their `source` is `none`: all of Houston (1,078) and California (136), until they are run again with
-the count in the field camera (above); all of Cabarrus (71), whose broadcast has none; 18 of 37 at Durham (bar along the top; counted when they are run again, experiment
-104) and 7 of 70 at Humber (one full camera picture). In about ten more Ontario matches one of the two alliances has no placed camera, six of them Niagara playoffs.
+**Where it cannot count** (matches on the site, 23 Dec 2026): 102 of 2,061 have no count for either alliance, so
+their fuel is split as before and their `source` is `none`: all of Cabarrus (71), whose broadcast has no alliance views, 23 of 61 at Durham (added after the re-match), 7 of 70 at Humber (qm5, qm6, qm8,
+qm10 and the three finals) and `2026cahal_qm40`. In ten more one of the two alliances has no count: seven at Niagara, two at Technology, one at Windsor.
 
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
