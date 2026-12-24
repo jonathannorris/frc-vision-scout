@@ -250,7 +250,7 @@ class App {
     if (this.selected && !SLOTS.includes(this.selected)) this.selected = null;
     this.setView("robots");
     this.matchId = id; this.robotsMeta = meta; this.robotsFigs = figs;
-    $("robotsTables").innerHTML = `<h3>Each robot</h3><div class="table-wrap">${scoutingTable(meta, figs)}</div><h3>Who scored the fuel, shift by shift</h3><div class="table-wrap">${allianceTable(meta)}</div>${meta.tba && meta.tba.periods && !isReplayed(meta) ? `<h3>Our count beside the official one</h3><div class="table-wrap">${periodComparison(meta)}</div>` : ""}`;
+    $("robotsTables").innerHTML = `<h3>Each robot</h3><div class="table-wrap">${scoutingTable(meta, figs)}</div><h3>Who scored the fuel, shift by shift</h3><div class="table-wrap">${allianceTable(meta)}</div>${meta.tba && meta.tba.periods && !isReplayed(meta) ? `<h3>Shift by shift, official and the score bar</h3><div class="table-wrap">${periodComparison(meta)}</div>` : ""}`;
     $("robotsMaps").innerHTML = mapsHtml(meta);
     $("robotsCount").innerHTML = countsHtml(meta);
     $("robotsCamera").textContent = cameraNote(meta); $("robotsCamera").hidden = !cameraNote(meta);

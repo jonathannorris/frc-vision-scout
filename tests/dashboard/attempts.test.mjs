@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { attemptsOf, doubtShort, PASS_NOTE, SLOTS } from "../../dashboard/js/data.js";
 import { behind } from "../../dashboard/js/home.js";
 import { countedIn, seasonFigures } from "../../dashboard/js/seasonnumbers.js";
-import { compareHtml, compareNote, scoutingTable, cameraNote } from "../../dashboard/js/stats.js";
+import { compareHtml, compareNote, scoutingTable, cameraNote, robotDetail } from "../../dashboard/js/stats.js";
 import { averageAt } from "../../dashboard/js/teampage.js";
 import { teamGames, strips } from "../../dashboard/js/eventcharts.js";
 
@@ -67,4 +67,12 @@ test("a possible no-show: one robot by itself, or an alliance in which it cannot
   const all = m("B1", "B2", "B3", "R1");
   assert.deepEqual(["B1", "B2", "B3", "R1"].map((s) => doubtShort(all, s)), ["One of these three may not have played", "Numbers left out", "Numbers left out", "May not have played: numbers left out"]);
   assert.equal(doubtShort(all, "B3", true), "One of these three may not have played");
+});
+test("a match whose scoreboard broke: dashes from then on, no zeros, and the auto kept", () => {
+  const m = meta(), per = (period, o) => ({ slot: "R1", period, ...o }), gone = { fuel_est: null, fuel_low: null, fuel_high: null, fuel_not_known: true };
+  Object.assign(m, { events: {}, hub_active_by_period: {}, tables: { ...m.tables, robot_fuel: [per("auto", { fuel_est: 7, fuel_low: 5, fuel_high: 9 }), per("shift1", gone), per("total", gone)] } });
+  Object.assign(m.tables.scouting_summary[0], { total_fuel_est: null, total_fuel_low: null, total_fuel_high: null, auto_fuel_est: 7, share_of_alliance_fuel: null, fuel_not_known: true });
+  const html = robotDetail(m, "R1", "heat"), n = [...html.matchAll(/<b>([^<]*)<\/b><span class="pl">/g)].map((x) => x[1]);
+  assert.match(html, /Its fuel is not known: the scoreboard in the video broke\. In auto it scored about <b>7<\/b>\./); assert.doesNotMatch(html, /null|NaN|undefined/);
+  assert.equal(n[0], "7"); assert.ok(n.length > 1 && n.slice(1).every((x) => x === "–"), n.join());
 });
