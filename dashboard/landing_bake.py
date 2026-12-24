@@ -19,6 +19,7 @@ and replaces what sits between the `<!--bake:NAME-->` and `<!--/bake:NAME-->` ma
   facts     its whole-match record
   events    the ten latest events: a bar for each match (index.json and tba/<event>.json), and who won it;
             teams.json: team number to name, for the search field
+  counts    the matches and teams so far, in the opening lines
 
 Coordinates: clip.json is already turned to the picture (x = metres from the left, red, wall; y = metres from the
 far side). field.json has x from the blue wall, so its geometry becomes length - x, y.
@@ -272,6 +273,11 @@ def main() -> None:
         if not pat.search(html):
             raise SystemExit(f"no mark for {name} in {PAGE.name}")
         html = pat.sub(lambda mo: f"{mo.group(1)}\n{body}\n{mo.group(2)}", html)
+    # how much there is so far, in the opening lines (landing.js puts the same two numbers there once index.json is in)
+    for mark, n in (("nMatches", len(index["matches"])), ("nTeams", len(index["teams"]))):
+        html, k = re.subn(rf'(<b id="{mark}">)[\d,]*(</b>)', rf"\g<1>{n:,}\g<2>", html)
+        if k != 1:
+            raise SystemExit(f"no {mark} in {PAGE.name}")
     PAGE.write_text(html)
     print("wrote", ", ".join(out), "into", PAGE.name)
 
