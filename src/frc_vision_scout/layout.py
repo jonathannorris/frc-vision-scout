@@ -38,6 +38,10 @@ rows that hold it, the rest of the window is blacked out. Their bars are known o
   * "large_top_stone" (2026micmp and its divisions, Michigan): the large bar at full size at the top with red on the left, the field in rows 256-700, a stone strip, two low cameras below; live captions
     lie over the middle of the strip (columns 499-1440), in the Hemlock division also over the lowest 19 rows of the field.
 
+  * "large_low_views" (2026chcmp Chesapeake): as Wisconsin's, but its two views are the split layout's alliance views, the same cameras with the same lens, cut to their upper 335 rows and drawn at the
+    top of the frame ("views_rows"; measured on 23 sets of AprilTags: focal length 662-675 with a free lens, best with the picture's centre at row 270). normalise() puts them where the split layout has
+    them, so everything that reads alliance views works as in Ontario; below them the view is black, and the event's name lies over them (VIEWS_BANNER).
+
 Such a layout is told by its bar AND by the coloured strip that borders the field picture (STRIPS), so another event with the same bar over a whole picture is not taken for it. A new
 one of this kind is one line in COMPOSITES and one in STRIPS. Its side views are not used (side_views false).
 
@@ -151,6 +155,7 @@ class Spec:
     field_rows: tuple[int, int] | None = None     # frame rows of the field picture when they do not fill the window
     views_y0: int = 0            # split layout: first row of the alliance views' picture, when the field picture covers rows below 540 (2025)
     views_swap: bool = False     # ... the blue alliance's view is the left one
+    views_rows: tuple[int, int] | None = None      # the split layout's alliance views, their upper part, drawn in these frame rows instead of below the field
     later: tuple[int, int, bool] | None = None     # the broadcast changes during the match: (first analysis frame, rows the field picture has to go down again, alliance views still shown)
 
     @property
@@ -161,6 +166,7 @@ class Spec:
         return {"field_y0": self.field_y0, "bar": self.bar, "bar_swap": self.bar_swap, "end_views": self.end_views,
                 **({} if self.side_views else {"side_views": False}), **({"field_rows": list(self.field_rows)} if self.field_rows else {}),
                 **({"views_y0": self.views_y0} if self.views_y0 else {}), **({"views_swap": True} if self.views_swap else {}),
+                **({"views_rows": list(self.views_rows)} if self.views_rows else {}),
                 **({"later": dict(zip(("from_frame", "field_dy", "views"), self.later))} if self.later else {})}
 
 
@@ -183,9 +189,14 @@ def spec_from(d: dict | None) -> Spec:
         fr = (int(fr[0]), int(fr[1]))
         if not y0 <= fr[0] < fr[1] <= y0 + FIELD_ROWS:
             raise ValueError(f"broadcast.field_rows {fr}: expected rows inside the field window {y0}..{y0 + FIELD_ROWS}")
+    vr = d.get("views_rows")
+    if vr is not None:
+        vr = (int(vr[0]), int(vr[1]))
+        if not 0 <= vr[0] < vr[1] <= 1080 or vr[1] - vr[0] > 1080 - FIELD_ROWS:
+            raise ValueError(f"broadcast.views_rows {vr}: expected at most {1080 - FIELD_ROWS} rows of the frame")
     return Spec(field_y0=y0, bar=bar, bar_swap=bool(d.get("bar_swap", False)),
                 end_views=(y0 == 0) if ev is None else bool(ev), side_views=bool(d.get("side_views", True)), field_rows=fr,
-                views_y0=int(d.get("views_y0", 0) or 0), views_swap=bool(d.get("views_swap", False)),
+                views_y0=int(d.get("views_y0", 0) or 0), views_swap=bool(d.get("views_swap", False)), views_rows=vr,
                 later=(int(la["from_frame"]), int(la.get("field_dy", 0)), bool(la.get("views", True))) if la else None)
 
 
@@ -219,14 +230,28 @@ def as_before(frame: np.ndarray, idx: int, spec: Spec) -> np.ndarray:
     return out
 
 
+VIEWS_COVERED = [(206, 12, 1714, 69), (934, 0, 1000, 336)]     # 2026chcmp, frame pixels: the box with the event's name over both views, the stone between them
+
+
+def _views_in_place(out: np.ndarray, frame: np.ndarray, spec: Spec) -> None:
+    """The alliance views of frame rows views_rows into the split layout's rows, black below them and under what covers them."""
+    a, b = spec.views_rows
+    out[FIELD_ROWS:] = 0
+    out[FIELD_ROWS:FIELD_ROWS + b - a] = frame[a:b]
+    for x0, y0, x1, y1 in over_views(spec):
+        out[y0:y1, x0:x1] = 0
+
+
 def open_end_views(spec: Spec) -> bool:
     """The split layout with its bar along the top of the frame ("large_top": 2026onosh qm52-qm56 and playoffs). Its two
-    alliance views are at the split layout's place and nothing is drawn over them."""
-    return spec.bar == "large_top" and spec.end_views and spec.field_y0 == 0 or spec.bar in game.BARS and spec.end_views
+    alliance views are at the split layout's place and nothing is drawn over them. Or views_rows: normalise() puts them there, clear of the bar."""
+    return bool(spec.views_rows) or spec.bar == "large_top" and spec.end_views and spec.field_y0 == 0 or spec.bar in game.BARS and spec.end_views
 
 
 def over_views(spec: Spec) -> list[tuple[int, int, int, int]]:
-    """Graphics drawn over the views of open_end_views: nothing in 2026, in another season what its bar says."""
+    """Graphics drawn over the views of open_end_views, in canonical pixels: nothing in 2026, in another season what its bar says; with views_rows the event's name and the stone between the views."""
+    if spec.views_rows:
+        return [(x0, y0 - spec.views_rows[0] + FIELD_ROWS, x1, y1 - spec.views_rows[0] + FIELD_ROWS) for x0, y0, x1, y1 in VIEWS_COVERED]
     boxes = game.BARS[spec.bar]["over_views"] if spec.bar in game.BARS else []
     if spec.views_swap:          # the halves change places, a box across the middle falls in two
         boxes = [(max(x0, a) - a + b, y0, min(x1, a + 960) - a + b, y1) for x0, y0, x1, y1 in boxes for a, b in ((0, 960), (960, 0)) if max(x0, a) < min(x1, a + 960)]
@@ -319,6 +344,10 @@ def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.nda
         out[spec.field_rows[1] - y0:FIELD_ROWS] = 0
     if spec.views_y0:
         out[FIELD_ROWS:spec.views_y0] = 0
+    if spec.views_rows:
+        _views_in_place(out, frame, spec)
+        if side_views:
+            return out
     if spec.views_swap:
         out[FIELD_ROWS:] = np.hstack([out[FIELD_ROWS:, 960:], out[FIELD_ROWS:, :960]])
     if spec.bar in game.BARS and side_views:
@@ -445,12 +474,13 @@ COMPOSITES = {
     "cmp2026_full": Spec(field_y0=160, bar="small_top", bar_swap=True, end_views=False, side_views=False),
     "large_top_stone": Spec(field_y0=256, bar="large_full_top", bar_swap=False, end_views=False, side_views=False, field_rows=(256, 701)),   # before large_full_top, whose bar it has
     "large_full_top": Spec(field_y0=256, bar="large_full_top", bar_swap=False, end_views=False),
+    "large_low_views": Spec(field_y0=285, bar="large", end_views=True, field_rows=(388, 825), views_rows=(0, 335)),      # before large_low_strip: its strip covers most of that one's rows too
     "large_low_strip": Spec(field_y0=285, bar="large", end_views=False, side_views=False, field_rows=(412, 825)),
     "large_top_short": Spec(field_y0=256, bar="large_full_top", bar_swap=True, end_views=False, side_views=False, field_rows=(256, 736)),
 }
 # name -> (frame rows, lowest and highest hue 0-179, least saturation, least value) of the strip that borders the field picture, measured on qm10 of each event
 COMPOSITES.update({k: Spec(**v) for k, v in game.LAYOUTS.items()})
-STRIPS = {"large_low_strip": ((368, 398), 8, 30, 40, 60), "large_top_short": ((739, 747), 92, 106, 120, 80), "large_top_stone": ((710, 738), 8, 30, 40, 60)}
+STRIPS = {"large_low_views": ((342, 364), 8, 30, 40, 60), "large_low_strip": ((368, 398), 8, 30, 40, 60), "large_top_short": ((739, 747), 92, 106, 120, 80), "large_top_stone": ((710, 738), 8, 30, 40, 60)}
 STRIP_HIDDEN = {"large_top_stone": (480, 1460)}   # name -> columns the live captions may cover: not looked at
 STRIP_ROWS = (708, 742)      # inside cmp2026's stone strip (rows 703-751)
 STRIP_SHARE_MIN = 0.5        # share of sandstone-coloured pixels there: 0.91-0.99 with the side views, 0.00-0.01 without

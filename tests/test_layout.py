@@ -244,13 +244,37 @@ def test_field_rows_black_out_what_is_beside_the_picture():
 def test_a_strip_tells_two_layouts_with_one_bar():
     import cv2
 
-    for name, hsv in (("large_low_strip", (18, 120, 150)), ("large_top_short", (99, 200, 160)), ("large_top_stone", (18, 120, 150))):
+    for name, hsv in (("large_low_views", (18, 120, 150)), ("large_low_strip", (18, 120, 150)), ("large_top_short", (99, 200, 160)), ("large_top_stone", (18, 120, 150))):
         (a, b), *_ = L.STRIPS[name]
         f = np.full((1080, 1920, 3), 90, np.uint8)
         assert not L.strip_shown(f, name)
         f[a:b] = cv2.cvtColor(np.uint8([[hsv]]), cv2.COLOR_HSV2BGR)[0, 0]
         assert L.strip_shown(f, name) and L.strip_shown(f, "large_full_top")
     assert set(L.STRIPS) == {n for n, s in L.COMPOSITES.items() if s.field_rows}
+
+
+def test_alliance_views_drawn_above_the_field():
+    """2026chcmp: the upper part of the split layout's alliance views at the top of the frame. normalise() puts them where the split layout has them, clear of the score bar's pieces."""
+    s = L.COMPOSITES["large_low_views"]
+    f = np.full((1080, 1920, 3), 90, np.uint8)
+    f[:335, :934], f[:335, 1000:] = 40, 60
+    c, v = L.normalise(f, s), L.normalise(f, s, side_views=True)
+    assert (c[388 - 285:540] == 90).all() and not c[:388 - 285].any()                        # the field's rows only
+    assert (c[620:875, :934] == 40).all() and (c[620:875, 1000:] == 60).all()                  # red left, blue right
+    assert not c[555:605, 300:900].any() and not c[540:875, 936:998].any()                     # under the event's name and the stone
+    assert not c[875:955].any() and c[962:1024, 781:897].any() and not v[875:].any()           # the bar's pieces below them, none for the stages that look at the views
+    assert L.spec_from(s.as_dict()) == s and L.open_end_views(s) and "views_rows" not in L.STANDARD.as_dict() and L.camera_rows(s) == (388, 824)
+    order = list(L.COMPOSITES)
+    assert order.index("large_low_views") < order.index("large_low_strip")
+    from frc_vision_scout import views
+    lay = views.layout_views(s)
+    assert lay["name"] == "split" and lay["masks"] == L.over_views(s) and lay["views"]["red"][0] == 0
+    for bad in ([-1, 300], [300, 200], [0, 700]):
+        try:
+            L.spec_from({**s.as_dict(), "views_rows": bad})
+        except ValueError:
+            continue
+        raise AssertionError(bad)
 
 
 def test_live_captions_over_the_strip_do_not_matter():
