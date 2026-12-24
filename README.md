@@ -75,7 +75,7 @@ Per match:
 Records cover the match only, from the start of autonomous to the final buzzer.
 
 Per event and season: team rankings from per-match averages, shown beside official ranks from The Blue Alliance and
-Statbotics EPA ratings.
+EPA ratings, worked out from the official results with Statbotics' method.
 
 ## Where to see it
 

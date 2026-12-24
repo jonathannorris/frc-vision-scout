@@ -202,15 +202,13 @@ python3 hosting/sync.py --verify                            # upload, then compa
 - It then writes `data/dashboard/tba/<event>.json` on the Mac with the project's own Blue Alliance client (the key
   stays in `.tba_key` here; the PC has none, so its copy of that file has no teams, rankings or ratings) and rebuilds
   `index.json` with the project's `write_index()`, which lists every match folder in `data/dashboard`.
-- It also fetches the events' public Statbotics ratings into `data/dashboard/statbotics/` (no key; `--no-statbotics`
-  skips it; a failed fetch is reported and does not stop the run). The season file is built from those files, and
-  they are published with everything else.
-  A failed fetch keeps the good ratings file that is already there (since commit aa034c4, 2026-12-14). Before that
-  fix it replaced `statbotics/<event>.json` and `statbotics/season_<year>.json` with empty files ("ok": false, no
-  teams). That happened once, on 2026-12-14, when every request got HTTP 500: nothing was published, the three
-  files were put back (the two event files from a copy taken before the run, the season file from the site's own
-  published copy) and the index was rebuilt with `--no-copy --no-statbotics`. The following dry run listed no
-  `statbotics/` file, which shows they matched what the bucket already had.
+- It also works out the EPA ratings of every event on the site (`frc_vision_scout.epa`): it asks The Blue Alliance for
+  the season's official results that `data/epa_results/` does not hold yet, then writes `data/dashboard/epa/`.
+  `--no-epa` skips this; a failure is reported and does not stop the run. An event fetched while it was still being
+  played keeps those results until `python -m frc_vision_scout.epa fetch --year 2026 --refresh`.
+  `season.json` is built from `epa/`. The pages never ask for that folder, so `sync.py` passes over it.
+- `data/dashboard/statbotics/` holds the last answers from statbotics.io (it has failed since 14 Dec 2026). Used only
+  for a season without a file in `epa/`.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
   At about 2.1 MB a match that is 5.1 GB for 2,470 matches (24 Dec 2026), and 1.1 GB of ZIPs beside them.
 - Match files go up in batches, about 130 a minute: a 69-match event (138 files) in a minute or two.

@@ -273,6 +273,17 @@ def test_a_file_the_site_does_not_serve_stops_it(site):
     assert order == []
 
 
+def test_our_own_ratings_stay_on_the_mac(site):
+    data, bucket, order = site
+    (data / "epa").mkdir()
+    for name in ("2026aa.json", "season_2026.json"):
+        (data / "epa" / name).write_text("{}")
+    assert not [k for k in sync.collect(False)[0] if k.startswith("epa/")]
+    (data / "epa" / "notes.json").write_text("{}")   # only those two kinds of file are passed over
+    with pytest.raises(SystemExit):
+        sync.collect(False)
+
+
 def test_the_worker_serves_the_same_names():
     js = (ROOT / "hosting" / "src" / "worker.js").read_text()
     line = next(ln for ln in js.splitlines() if ln.startswith("const KEY_RE = /"))

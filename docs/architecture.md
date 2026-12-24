@@ -158,7 +158,7 @@ flowchart TD
 ```
 
 - **Mac**: the source of truth for the code; holds The Blue Alliance key (in the git-ignored `.tba_key`), the TBA
-  and Statbotics caches, the published copy of every match's site data, and the deploy tools. Detector version 3
+  cache and the official results behind the EPA ratings, the published copy of every match's site data, and the deploy tools. Detector version 3
   was trained here, version 4 on the PC.
 - **Linux PC with an AMD Radeon RX 9070 XT (16 GB)**: runs the batch (`frc_vision_scout.batch`): the models in one GPU
   process, the CPU stages in a pool of workers. It never needs the TBA key: it works from a copy of the cache. The
@@ -198,7 +198,7 @@ and [vast-rematch.md](vast-rematch.md#time-and-cost).
 The dashboard ([dashboard/README.md](../dashboard/README.md)) is static HTML, CSS and JavaScript with no build step,
 reading the exported JSON. It is laid out the way scouting sites usually are: a list of events; an event page with
 three tabs, one source of numbers each (every official match with its score and a replay link, untracked matches greyed;
-what the video tracking saw of each robot; official ranks beside Statbotics or OPR ratings); a match page with playback;
+what the video tracking saw of each robot; official ranks beside EPA ratings); a match page with playback;
 team pages with each team's matches across the season; and a season ranking table that puts the tracker's
 per-match averages (fuel with range, auto and teleop fuel, scoring attempts, passes, dead time, distance, top speed,
 zone time) beside official ranks and EPA ratings (Statbotics' method, worked out here from the official results by `frc_vision_scout.epa`; on 11 Ontario events within about 0.01 points of Statbotics' own). A team needs at least three tracked matches to be

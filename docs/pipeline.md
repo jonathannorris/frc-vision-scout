@@ -1958,7 +1958,8 @@ data/work/<match>/fuel/          eye checks of two-shooter windows (eye_checks.j
 data/work/batch/events/<event>/  batch status, cameras.json, logs
 data/work/models/                detector weights (robot_pose.pt is the one detect.py loads)
 data/tba/                        cached Blue Alliance API answers (teams, schedule, results, videos)
-data/statbotics/                 cached Statbotics answers
+data/epa_results/<year>/         official results of the season and the four before, for the EPA ratings (`epa fetch`)
+data/statbotics/                 cached Statbotics answers (used only for a season without our own ratings)
 data/youtube/oembed.json         cached YouTube titles for the "Full Field" video choice
 data/analysis/                   per robot-match passes and dead time (robot_match_extras_v1.csv); caches of the season build
                                  (defence_cache.json, dead_time_cache.json)
