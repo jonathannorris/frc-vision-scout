@@ -705,7 +705,8 @@ def composite_camera_limits(match_id: str) -> dict | None:
     from . import layout as LAYOUT
 
     spec = LAYOUT.match_spec(match_id)
-    return dict(COMPOSITE_LIMITS) if spec in LAYOUT.COMPOSITES.values() else None
+    # "field_rows": the field picture is one of several drawn into the frame, also when the layout is written by hand into match.json (2026txcmp2)
+    return dict(COMPOSITE_LIMITS) if spec in LAYOUT.COMPOSITES.values() or spec is not None and spec.field_rows else None
 
 
 class CalibrationRefused(RuntimeError):
