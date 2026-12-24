@@ -49,6 +49,13 @@ export function teamEvents(app, team, figs) {
   });
 }
 
+// how many of a team's matches have no camera on its own human player's throws (index.json human_throws_not_shown), in words, else "".
+// The camera can change during an event, so a rise from one day to the next is partly this
+export function throwsWords(games, matchById) {
+  const n = games.filter((g) => ((matchById.get(g.id) || {}).human_throws_not_shown || []).includes(String(g.slot)[0] === "R" ? "red" : "blue")).length;
+  return n ? `In ${n === games.length ? (n === 1 ? "this match" : "these matches") : `${n} of ${games.length} matches`} no camera shows its human player's throws, so its auto fuel there is probably 1 to 3 too high.` : "";
+}
+
 // the groups a team can be compared in, each a set of events: every event, its district's, its district's championship
 // (Ontario's provincials, a state championship) and the championship in Houston; only those it played in
 export function groupsOf(season, team) {
@@ -231,7 +238,7 @@ export class TeamView {
       <h2 id="tpMatch">Match by match</h2>
       <div class="ec-seg" id="ecMetric" role="group" aria-label="What to show">${metrics.map((m) => `<button type="button" data-m="${m.id}">${m.label}</button>`).join("")}</div>
       <div id="tpBars"></div>
-      <p class="note small"><span id="ecNote"></span> A bar is one match, a light bar a playoff match; the line and number are the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be.</span>${left ? ` Left out: ${left}.` : ""}</p>
+      <p class="note small"><span id="ecNote"></span> A bar is one match, a light bar a playoff match; the line and number are the event's average.<span id="tpRange"> The thin line on a bar shows how far off the estimate could be.</span><span id="tpThrows"> ${throwsWords(games, this.app.matchById)}</span>${left ? ` Left out: ${left}.` : ""}</p>
       <div class="ec-grid tp-two">
         ${groups.length ? `<section id="tpAgainst"><h2>Against other robots</h2>${groups.length > 1 ? `<div class="ec-seg" id="tpGroup" role="group" aria-label="Compare with">${groups.map((g) => `<button type="button" data-g="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : ""}<div id="tpStand"></div></section>` : ""}
         <section><h2 id="tpZones">Time in each zone</h2>${zonesHtml(season, team, evs)}${defence ? `<h2 id="tpDefence">How often it plays defence</h2>${defence}` : ""}${defended ? `<h2 id="tpDefended">How often it is defended</h2>${defended}` : ""}</section>
@@ -241,7 +248,7 @@ export class TeamView {
       const k = metrics.find((m) => m.id === id) || metrics[0], B = barsHtml(evs, k.id);
       this.metric = k.id;
       for (const b of $("ecMetric").children) { b.classList.toggle("on", b.dataset.m === k.id); b.setAttribute("aria-pressed", String(b.dataset.m === k.id)); }
-      $("tpBars").innerHTML = B.html; $("ecNote").textContent = k.note; $("tpRange").classList.toggle("hidden", k.id !== "fuel");
+      $("tpBars").innerHTML = B.html; $("ecNote").textContent = k.note; $("tpRange").classList.toggle("hidden", k.id !== "fuel"); $("tpThrows").classList.toggle("hidden", k.id !== "fuel" && k.id !== "auto");
       bindBars($("tpBars"), B, k);
     };
     $("ecMetric").onclick = (e) => { const b = e.target.closest("[data-m]"); if (b) draw(b.dataset.m); };
@@ -317,7 +324,7 @@ export class TeamView {
         <h2>Every auto</h2>
         <div class="tp-grid">${list.map((a, i) => `<a href="/match/${encodeURIComponent(a.id)}/auto"><div class="fld"><canvas data-a="${i}"></canvas></div><span class="cp"><b>${esc(a.label)}</b><span>${a.fuel === null ? "" : `${a.fuel} fuel`}</span></span>${ek === "all" ? `<small>${esc(a.ev)}</small>` : ""}${quality(a.r) === "uncertain" ? `<small>mostly hidden from the camera</small>` : ""}</a>`).join("")}</div>
         ${list.length < autos.length ? `<button type="button" class="ec-more" id="tpMore">Show all ${autos.length} autos</button>` : ""}
-        <p class="note small">The robot's own wall is on the left and the outpost at the bottom, whichever alliance it was on.</p>`;
+        <p class="note small">The robot's own wall is on the left and the outpost at the bottom, whichever alliance it was on. ${throwsWords(autos, this.app.matchById)}</p>`;
       if ($("tpMore")) $("tpMore").onclick = () => { this.open = true; paint(); };
       this.draw = () => { for (const c of $("tpAutos").querySelectorAll("canvas")) drawAutos(c, field, c.dataset.s ? starts[+c.dataset.s].list : [list[+c.dataset.a]]); };
       this.draw();
