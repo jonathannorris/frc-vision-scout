@@ -351,6 +351,17 @@ checked this on every solve it measured.
 Any other value stops the tracker with an error. `track_report.json` records the method (`lp_exact`, `rc_core_exact`
 or `legacy`) and the certificate under `pipeline_log.milp_fast`.
 
+**Prices instead of the solver (Blood, since 23 Dec 2026).** Nearly all of the up to one million columns are links that never
+win. `native.stitch` puts a price on every piece that more than one robot wants; then each robot's cheapest path through the
+pieces is quick to find on its own, and those paths' cost less the prices is a lower bound on any solution (Lagrange). The
+prices go up until the paths no longer take the same pieces. Then they are the optimum, and HiGHS does not run. Where some conflict
+stays (about one match in 15), the bound leaves only a few thousand columns for the core solve. The certificate is the same as before: the bound is computed
+again from all columns, and the answer must meet it. Not used for robots without any name (`track_noreads`: 0.25 s a match),
+with `FRC_NATIVE=off`, or after an error; then HiGHS solves the whole LP.
+
+On 21 matches of 17 events (72 solves) every answer was the same as with HiGHS alone: 390 s of processor time became 11.5 s,
+and no solve took longer. The largest took 23 s and now takes 0.5 s.
+
 Team numbers enter only through reads: `bumper_reads.json` (manual reads) and, with automatic identity on,
 `auto_reads.json`. Without either, slots have no team (labels show `R1`..`B3`). See [identity.md](identity.md).
 
@@ -1281,7 +1292,9 @@ Tracker (one run), shots, scoring counter and fuel split together, seconds, medi
 | `2026oncmp1_f1m1` | 86.3 | 49.6 |
 | `2026capin_f1m1` | 60.4 | 20.0 |
 
-What is left is mostly the stitching solve, which is compiled already, and reading and writing files.
+These times are from before the prices of the [stitching solve](#stitching-solve-frc_milp_fast), which took most of what was
+left. With them, the same stages on a busy Mac (one run each, wall clock, 33 of 33 files identical): `2026onnob_sf7m1` 65.9 s to
+29.7 s, `2026oncmp1_f1m1` 141.1 s to 35.6 s, `2026capin_f1m1` 101.4 s to 25.3 s.
 
 ### Faster overlay
 

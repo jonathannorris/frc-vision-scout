@@ -199,3 +199,40 @@ def test_an_email_address_stops_the_upload(site):
     (data / "2026aa_qm1" / "frames.json").write_text('{"id": "2026aa_qm1", "note": "someone\\u0040example.org"}')
     assert ez.main(["--data", str(data)]) == 0
     assert sync.main(["--changed-only"]) == 2 and order == []
+
+
+def test_nothing_of_the_downloaders_is_ever_deleted(site, monkeypatch):
+    """--prune deletes what the manifest knows and data/dashboard lacks: never under frc-2026/, even if it were in there"""
+    data, bucket, order = site
+    assert sync.main([]) == 0
+    manifest = json.loads(bucket[sync.MANIFEST_KEY])
+    for key in ("frc-2026/season/jobs.json", "frc-2026/2026aa/x.mp4", "2026zz_qm1/meta.json"):
+        manifest["files"][key] = {"sha256": "0", "bytes": 1}
+        bucket[key] = b"{}"
+    bucket[sync.MANIFEST_KEY] = json.dumps(manifest).encode()
+    calls = []
+    monkeypatch.setattr(sync, "wrangler", lambda *a, **k: calls.append(a) or sync.subprocess.CompletedProcess(a, 0, b"", b""))
+    assert sync.main(["--prune", "--yes"]) == 0
+    assert [a[3] for a in calls if a[2] == "delete"] == [f"{sync.bucket_name()}/2026zz_qm1/meta.json"]
+
+
+def test_nothing_is_written_or_deleted_under_the_downloaders_prefix(monkeypatch):
+    monkeypatch.setattr(sync, "wrangler", lambda *a, **k: pytest.fail("reached the bucket"))
+    for call in (lambda: sync.r2_put("b", "frc-2026/season/jobs.json", b"{}"), lambda: sync.r2_delete("b", "frc-2026/2026aa/x.mp4")):
+        with pytest.raises(SystemExit):
+            call()
+
+
+def test_a_file_the_site_does_not_serve_stops_it(site):
+    data, bucket, order = site
+    (data / "frc-2026" / "season").mkdir(parents=True)
+    (data / "frc-2026" / "season" / "jobs.json").write_text("{}")
+    with pytest.raises(SystemExit):
+        sync.main([])
+    assert order == []
+
+
+def test_the_worker_serves_the_same_names():
+    js = (ROOT / "hosting" / "src" / "worker.js").read_text()
+    line = next(ln for ln in js.splitlines() if ln.startswith("const KEY_RE = /"))
+    assert line[len("const KEY_RE = /"):-2].replace("\\/", "/") == sync.KEY_RE.pattern

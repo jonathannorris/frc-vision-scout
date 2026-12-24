@@ -7,7 +7,8 @@ iter_frames / read_frame, so they all agree; for k = 1 (30 fps files) analysis a
 Frames are CANONICAL frames: for a match whose match.json names another broadcast layout ("broadcast", see layout.py:
 a full-frame camera, a large or top score bar) both functions return layout.normalise(frame), the frame redrawn in the
 standard layout (field window in rows 0-539, score-bar elements where the small bar draws them). Without that key
-they return the decoded frame unchanged. Where a camera's picture is woven from two instants (interlaced: the Curie
+they return the decoded frame unchanged. A 16:9 video of another size (720p) is enlarged to 1920x1080 as it is opened
+(open_video), so every stage and every output knows one size only. Where a camera's picture is woven from two instants (interlaced: the Curie
 Division of 2026), the stripes are undone first (interlace.py); every other video's frames stay as they are.
 """
 from __future__ import annotations
@@ -26,15 +27,43 @@ from .layout import match_spec, normalise
 DECODE_THREADS = 4      # FRC_DECODE_THREADS=N; 0 = the decoder's own choice, a thread per processor thread, as before 23 Dec 2026
 
 
-def open_video(path: Path) -> cv2.VideoCapture:
+FULL = (1920, 1080)     # the picture size every stage works in
+LEAST_ROWS = 700        # 16:9 videos with fewer rows are not enlarged: too coarse to read numbers from
+
+
+class Enlarged:
+    """A cv2.VideoCapture of a 16:9 video of another size (1280x720), whose frames come out in 1920x1080. Everything that opens a video sees the size it
+    knows; `native` is the file's own. Enlarging adds no detail: a robot's number has two thirds of the usual pixels."""
+
+    def __init__(self, cap: cv2.VideoCapture, native: tuple[int, int]):
+        self.cap, self.native = cap, native
+
+    def get(self, prop: int) -> float:
+        return float({cv2.CAP_PROP_FRAME_WIDTH: FULL[0], cv2.CAP_PROP_FRAME_HEIGHT: FULL[1]}.get(prop) or self.cap.get(prop))
+
+    def _out(self, ok: bool, frame):
+        return ok, cv2.resize(frame, FULL, interpolation=cv2.INTER_CUBIC) if ok and frame is not None else frame
+
+    def retrieve(self, *a):
+        return self._out(*self.cap.retrieve(*a))
+
+    def read(self, *a):
+        return self._out(*self.cap.read(*a))
+
+    def __getattr__(self, name: str):      # grab, set, isOpened, release
+        return getattr(self.cap, name)
+
+
+def open_video(path: Path) -> cv2.VideoCapture | Enlarged:
     """The video opened for reading, its decoder held to DECODE_THREADS threads. The pictures are the same with any number
-    of threads; one per processor thread costs 40 % more processor time for one pass over a match (experiment 105)."""
+    of threads; one per processor thread costs 40 % more processor time for one pass over a match (experiment 105).
+    A 1920x1080 video comes as cv2 gives it; another 16:9 size of LEAST_ROWS rows or more is enlarged to it."""
     n = int(os.environ.get("FRC_DECODE_THREADS") or DECODE_THREADS)
-    if n > 0:
-        cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, n])
-        if cap.isOpened():
-            return cap
-    return cv2.VideoCapture(str(path))
+    cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, n]) if n > 0 else None
+    if cap is None or not cap.isOpened():
+        cap = cv2.VideoCapture(str(path))
+    w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    return Enlarged(cap, (w, h)) if (w, h) != FULL and h >= LEAST_ROWS and w * 9 == h * 16 else cap
 
 
 def crop(frame: np.ndarray, rect: tuple[int, int, int, int]) -> np.ndarray:
@@ -51,6 +80,8 @@ def video_info(path: Path) -> dict:
         "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
         "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
     }
+    if isinstance(cap, Enlarged):
+        info["native_size"] = list(cap.native)
     cap.release()
     return info
 

@@ -184,6 +184,67 @@ def test_pieces_of_track(monkeypatch, relaxed):
     assert np.allclose([x[2] for x in links], [x[2] for x in links2], rtol=1e-12)
 
 
+def puzzle(seed, several=False):
+    """A small stitching model with random costs: 26 pieces, six robots (or two groups of three), pieces that exclude each other."""
+    g, n = np.random.default_rng(seed), 26
+    f0 = np.sort(g.integers(0, 900, n))
+    f1 = f0 + g.integers(5, 120, n)
+    links = [(a, b, float(g.uniform(0, 9))) for a in range(n) for b in range(n) if f0[b] > f1[a] and g.random() < 0.5]
+    pairs = [(a, b) for a in range(n) for b in range(a + 1, n) if f0[b] < f1[a] and g.random() < 0.25]
+    teams = [("red", 1), ("red", 2), ("red", 3), ("blue", 4), ("blue", 5), ("blue", 6)]
+    p, everyone = np.full(n, 0.6), set(range(n))
+    app = None if several else {(i, t): float(g.uniform(0, 6)) for i in range(n) for _, t in teams}
+    groups = M.commodity_groups(teams, dict(red=everyone, blue=everyone), {}, app)
+    return M._build(groups, dict(red=p, blue=p), dict(red=everyone, blue=everyone), everyone, {}, app, dict(enumerate(g.uniform(1, 30, n))),
+                    dict(enumerate(f0.tolist())), dict(enumerate(f1.tolist())), 0, 1000, links, pairs)
+
+
+@built
+@pytest.mark.parametrize("core", [False, True])
+def test_stitching_with_prices(monkeypatch, core):
+    def run():
+        out = []
+        for seed in range(25):
+            c, is_u, A_eq, b_eq, A_ub, b_ub, U, *_ = puzzle(seed, seed % 5 == 4)
+            info = {}
+            out.append((M._fast(c, is_u, A_eq, b_eq, A_ub, b_ub, 20, info, core=core, group=[g for _, g in U]), info))
+        return out
+    want, got = both(monkeypatch, run)
+    for (x, i), (y, j) in zip(want, got):
+        assert (x is None) == (y is None) and (x is None or np.array_equal(x, y)) and i.get("method") == j.get("method")
+    ways = [j.get("method") for _, j in got if "price_rounds" in j]
+    assert ways.count("lp_exact") >= 5 and (not core or "rc_core_exact" in ways)      # both ends are met
+
+
+@built
+def test_a_path_through_a_column_costs_as_much_more_as_the_prices_say():
+    from scipy.optimize import Bounds, LinearConstraint, milp
+    c, is_u, A_eq, b_eq, A_ub, b_ub, U, *_ = puzzle(1)
+    _, y, z, dearer = native.stitch(c, is_u, A_eq, b_eq, A_ub, [g for _, g in U], True, {})
+    bound = y @ b_eq + z @ b_ub + np.minimum(c - A_eq.T @ y - A_ub.T @ z, 0).sum()
+    rows = [LinearConstraint(A_eq, b_eq, b_eq), LinearConstraint(A_ub, -np.inf, b_ub)]
+    best = milp(c, constraints=rows, integrality=np.ones(len(c)), bounds=Bounds(0, 1)).fun
+    assert best - 5 < bound <= best + 1e-9 and dearer.min() > -1e-9
+    for j in np.random.default_rng(0).choice(len(c), 60, replace=False):
+        r = milp(c, constraints=rows, integrality=np.ones(len(c)), bounds=Bounds((np.arange(len(c)) == j).astype(float), 1))
+        assert r.x is None or r.fun >= bound + dearer[j] - 1e-6
+
+
+@built
+def test_links_in_a_circle_go_to_the_solver(monkeypatch):
+    said, (c, is_u, A_eq, b_eq, A_ub, b_ub, U, *_) = [], puzzle(1)
+    A = A_eq.tolil()                                           # two links between the first two pieces, there and back
+    links = [j for j in np.flatnonzero(~is_u) if (A_eq[:, j].nonzero()[0] < 2 * len(U)).all()][:2]
+    for j, (into, out) in zip(links, ((2, 1), (0, 3))):
+        A[:, j] = 0
+        A[into, j] = A[out, j] = -1
+    monkeypatch.setenv(native.ENV, "blood")
+    monkeypatch.setattr(native, "_warn", said.append)
+    info = {}
+    M._fast(c, is_u, A.tocsr(), b_eq, A_ub, b_ub, 20, info, group=[g for _, g in U])
+    assert len(said) == 1 and "circle" in said[0] and "lp" in info
+
+
 def flight(monkeypatch):
     """A field camera's sight of a few points: goes through a kernel when it can."""
     cam, X = cameras()[1], np.random.default_rng(2).uniform((-3, -6, 0), (12, 9, 6), (40, 3))

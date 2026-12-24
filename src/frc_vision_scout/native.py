@@ -12,6 +12,7 @@
     found_at, places, share, explain    view_launches.Picture: balls and yellow along a flight
     areas         view_launches.Counter._areas, the yellow around each counted flight
     smooth_slot   track.smooth_slot, a robot's path
+    PathNet       prices for track_milp._fast, so that the solver gets few links or none (path_order, path_prices)
     piece_links, piece_pairs    track_milp.candidate_links and coincident_pairs, pieces of track two by two
 
 The Python code stays the reference and the fall back: same model and same choices; the numbers differ in the last digits,
@@ -40,7 +41,8 @@ _KERNELS = {"solve_batch": ("lllaaadddddaaaaaaaa", None), "fit_arc": ("laaaaiald
             "found_at": ("aaaaaaalaaaaa", "l"), "places": ("aaaaaaaaaaaa", "i"), "share": ("aaaaaaaa", "i"), "explain": ("aaaaaa", "i"),
             "look": ("aaaaa", "i"), "areas": ("aaaaaaaaaa", "i"),
             "link_blobs": ("aaaaaaa", "l"), "free_fits": ("aaadaaa", "i"),
-            "piece_links": ("aaaaaaaaaa", "l"), "piece_pairs": ("aaaaaaaaaddaa", "l"), "smooth_slot": ("aaaaaallaa", "i")}
+            "piece_links": ("aaaaaaaaaa", "l"), "piece_pairs": ("aaaaaaaaaddaa", "l"), "smooth_slot": ("aaaaaallaa", "i"),
+            "path_order": ("aaaaaa", "l"), "path_prices": ("aaaaaaaaaalaaaaaaaaaaaaaaa", None)}
 
 
 @functools.lru_cache(None)
@@ -384,3 +386,101 @@ def piece_pairs(tracks, tl, F, P, W) -> list[tuple[int, int]]:
         if n <= room:
             return [(int(tid[x]), int(tid[y])) for x, y in zip(a[:n].tolist(), b[:n].tolist())]
         room = n
+
+
+ROUNDS = 2000                                                  # steps for the prices at most; 300 to 600 do
+
+
+class PathNet:
+    """The stitching model (track_milp._build) as what it is, robots' paths through pieces that exclude each other.
+
+    Give every row "at most one of these" a price; then each robot takes its cheapest path on its own, and the paths' cost less
+    the prices is a lower bound on the model's cost (Lagrange). search() looks for the prices with the highest bound. Often the
+    paths themselves break no row at the end: a solution as cheap as the bound is the best one, without a solver."""
+    FAR = 1e6                                                  # cost of "no way"; costs are far below it
+
+    def __init__(self, c, is_u, A_eq, b_eq, A_ub, group):
+        A, u, n = A_eq.tocsc(), np.flatnonzero(is_u), int(is_u.sum())
+        g, self.group = len(b_eq) // 2 - n, np.asarray(group)
+        # every other column has two rows: 2k (into piece k) and 2k' + 1 (out of k'), or one of these and a group's source or sink
+        rest = np.flatnonzero(~is_u)
+        rows = np.sort(A[:, rest].indices.reshape(-1, 2), axis=1)
+        inner = rows[:, 1] < 2 * n
+        ends, link = rows[~inner, 0], rows[inner]
+        first = ends % 2 == 0
+        self.u, self.link, self.s, self.e = u, rest[inner], *(np.full(n, -1) for _ in range(2))
+        self.s[ends[first] // 2], self.e[ends[~first] // 2] = rest[~inner][first], rest[~inner][~first]
+        odd = link[:, 0] % 2
+        a, b = np.where(odd, link[:, 0], link[:, 1]) // 2, np.where(odd, link[:, 1], link[:, 0]) // 2
+        place = np.empty(n, np.int64)
+        if _call("path_order", _i(a), _i(b), place, np.empty(n, np.int64), np.empty(n + 1, np.int64), np.empty(len(a) + n, np.int64)) != n:
+            raise KernelError("path_order: links go round in a circle")
+        self.order = np.lexsort((place, self.group))           # group after group, links forward
+        self.pos = np.empty(n, np.int64)
+        self.pos[self.order] = np.arange(n)
+        a, b = self.pos[a], self.pos[b]
+        self.sorted = np.argsort(b, kind="stable")             # the links into the first node, the second, ...
+        self.frm, self.cost = _i(a[self.sorted]), _f(c[self.link[self.sorted]])
+        self.ptr = np.concatenate([[0], np.cumsum(np.bincount(b, minlength=n))]).astype(np.int64)
+        self.gp = _i(np.searchsorted(self.group[self.order], np.arange(g + 1)))
+        self.cap = _f(b_eq[2 * n::2])
+        self.costs = [_f(np.where(j >= 0, c[j], self.FAR)[self.order]) for j in (u, self.s, self.e)]
+        rows = A_ub[:, u]
+        self.rn, self.rp = _i(self.pos[rows.indices]), _i(rows.indptr)
+        self.n, self.cols = n, len(c)
+
+    def search(self, z, rounds: int):
+        """From prices z (None: all 0), `rounds` steps at most. Returns (bound, cost of a solution or None, prices, the solution)."""
+        n, g = self.n, len(self.cap)
+        z = np.zeros(len(self.rp) - 1) if z is None else np.maximum(_f(z), 0.0)
+        f, i = (lambda k=n: np.empty(k)), (lambda k=n: np.empty(k, np.int64))
+        self.come, self.upto, self.onward, self.best, on, by, out = f(), f(), f(), f(g), i(), i(), f(3)
+        _call("path_prices", self.gp, self.cap, self.ptr, self.frm, self.cost, *self.costs, self.rp, self.rn, rounds, np.array([self.FAR, 0.1, 0.5, 2000.0, 1e-8]),
+              z := z.copy(), self.come, self.upto, self.onward, self.best, i(g), i(), f(), f(), f(), f(len(z)), on, by, out)
+        self.rounds = int(out[2])
+        if out[1] >= self.FAR:
+            return out[0], None, z, None
+        x, used = np.zeros(self.cols), np.flatnonzero(on)
+        x[self.u[self.order[used]]] = 1
+        x[self.link[self.sorted[by[used[by[used] >= 0]]]]] = 1
+        x[self.s[self.order[used[by[used] < 0]]]] = 1
+        more = np.zeros(n, bool)                               # goes on to another piece
+        more[self.frm[by[used[by[used] >= 0]]]] = True
+        x[self.e[self.order[used[~more[used]]]]] = 1
+        return out[0], float(out[1]), z, x
+
+    def duals(self, z) -> tuple[np.ndarray, np.ndarray]:
+        """The solver's prices of the model's rows (A_eq, A_ub) that belong to z after search()."""
+        y = np.zeros(2 * self.n + 2 * len(self.cap))
+        y[0:2 * self.n:2], y[1:2 * self.n:2] = -self.come[self.pos], self.upto[self.pos]
+        y[2 * self.n + 1::2] = self.best
+        return y, -z
+
+    def dearer(self) -> np.ndarray:
+        """For every column, by how much the best path through it costs more than its group's best path. A solution that uses it
+        costs at least the bound and this much."""
+        gain, node = np.zeros(self.cols), (self.upto - self.come)  # node: a piece's own cost with its prices
+        best = self.best[self.group[self.order]]
+        b = np.repeat(np.arange(self.n), np.diff(self.ptr))
+        gain[self.link[self.sorted]] = self.upto[self.frm] + self.cost + node[b] + self.onward[b] - best[b]
+        for cols, way in ((self.u, self.upto + self.onward), (self.s, self.costs[1] + node + self.onward), (self.e, self.upto + self.costs[2])):
+            j = cols[self.order]
+            gain[j[j >= 0]] = (way - best)[j >= 0]
+        return gain
+
+
+def stitch(c, is_u, A_eq, b_eq, A_ub, group, core: bool, info: dict):
+    """Prices for track_milp._fast: (x, prices of the rows of A_eq, of A_ub, dearer), or None: not found this way.
+    x: the optimum of the LP relaxation, or None: the paths go on breaking rows, as far as the prices go (then mostly there is no
+    0/1 optimum of the LP; only with core). The caller checks bound and x against every column, as it checks the solver's.
+    Not for groups of several robots: their cheapest paths are all the same one."""
+    if len(c) == 0 or (b_eq[2 * int(is_u.sum())::2] != 1).any():
+        return None
+    net = PathNet(c, is_u, A_eq, b_eq, A_ub, group)
+    bound, cost, z, x = net.search(None, ROUNDS)
+    info["price_rounds"] = net.rounds
+    if x is None or cost - bound > 1e-7:
+        if not core:
+            return None
+        x = None
+    return x, *net.duals(z), net.dearer()
