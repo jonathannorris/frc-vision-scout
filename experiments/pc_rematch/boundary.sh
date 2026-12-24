@@ -1,6 +1,6 @@
 #!/bin/bash
 # boundary.sh <event>: on the PC, as a unit of its own (ctl boundary <event>). When the event is finished, the run changes to the code in code_next (push_code.sh <commit> next) before
-# the next event starts, and reads queue.json again. "boundary.sh <event> same": only the restart, for a changed queue.json. Without a code_next it pauses the run, so that nothing starts with the old code; ctl boundary again, or ctl resume, lets it go on.
+# the next event starts, and reads queue.json again. "boundary.sh <event> same": only the restart, for a changed queue.json. "boundary.sh <event> hold": the new code goes in, but nothing starts until ctl resume. Without a code_next it pauses the run, so that nothing starts with the old code; ctl boundary again, or ctl resume, lets it go on.
 R=$HOME/frc-rematch; E=$1; U=frc-rematch
 while ! python3 -c "import json,sys;sys.exit('$E' not in json.load(open('$R/state.json')).get('events_done',{}))" 2>/dev/null; do sleep 3; done
 # lane2 <next event>: what the second lane has prepared of the next event goes to the first lane; the first lane does the rest
@@ -12,4 +12,4 @@ echo "between two events: waiting for the new code" > $R/PAUSE; echo "$(date '+%
 if [ ! -e $R/code_next/COMMIT ]; then echo "no code_next: the run is paused"; exit 1; fi
 ( cd $R/code_next && sha256sum --quiet -c CODE.sha256 ) || { echo "code_next is not whole: the run is paused"; exit 1; }
 systemctl --user stop $U; o=$(cut -c1-7 $R/code/COMMIT); mv $R/code $R/code_$o && mv $R/code_next $R/code || { echo "could not change the folders"; exit 1; }
-rm -f $R/PAUSE; systemctl --user start $U; echo "$(date '+%F %T') $o -> $(cut -c1-7 $R/code/COMMIT), the run goes on"
+if [ "${2:-}" = hold ]; then echo "between two events: the card is promised to another job; go on with ctl resume" > $R/PAUSE; else rm -f $R/PAUSE; fi; systemctl --user start $U; echo "$(date '+%F %T') $o -> $(cut -c1-7 $R/code/COMMIT), the run goes on"
