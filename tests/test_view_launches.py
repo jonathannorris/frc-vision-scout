@@ -371,6 +371,53 @@ def test_balls_bouncing_on_the_floor_are_no_launches():
     assert n.sum() == 0
 
 
+def _high_camera():
+    """Utah's (2026utwv): 9 m up and near, so that it looks down on the floor"""
+    from frc_vision_scout.field import Camera
+
+    k = dict(rvec=[2.405392, 0.018101, 0.015093], tvec=[-8.222069, 1.51334, 10.822245], fx=1358.987, fy=1381.947, cx=951.377, cy=358.872,
+             k=[-0.15527, 1.168149, -0.743018])
+    return VL.FieldViewCamera(Camera.from_dict(k), 160)
+
+
+def _rolling(n, seed=3):
+    """fuel that robots push over the floor: straight, 0.5 to 3 m/s, from places all over the middle"""
+    rng, out = np.random.default_rng(seed), []
+    for _ in range(n):
+        t, a, v = np.arange(12) + rng.integers(20, 150), rng.uniform(0, 2 * np.pi), rng.uniform(0.5, 3) / 30
+        out.append((t, np.c_[rng.uniform(3, 9) + np.cos(a) * v * (t - t[0]), rng.uniform(1.5, 6.5) + np.sin(a) * v * (t - t[0]), np.full(len(t), VL.BALL_R)]))
+    return out
+
+
+# 2026utwv_qm40, sightings (frame, u, v, radius): two pieces of rolling fuel that were counted as launches of 4175, and a real flight
+ROLLED = ([[1357, 1609.3, 473.3, 7.2], [1358, 1614.3, 474.1, 7.2], [1359, 1617.4, 473.4, 7.6], [1360, 1622.3, 474.0, 7.6], [1361, 1625.8, 473.6, 7.6],
+           [1362, 1630.0, 473.8, 7.6], [1363, 1634.3, 473.8, 7.6], [1364, 1638.2, 474.4, 7.4], [1365, 1642.7, 475.5, 7.6]],
+          [[1557, 1103.0, 402.3, 6.0], [1558, 1105.4, 401.2, 6.0], [1559, 1107.2, 399.5, 6.0], [1560, 1109.8, 397.5, 6.0], [1561, 1111.0, 395.8, 6.6],
+           [1562, 1112.6, 394.0, 7.0], [1563, 1114.0, 392.2, 7.0], [1564, 1115.7, 390.3, 7.0], [1565, 1116.9, 389.0, 7.0]])
+FLEW = [[5019, 1606.0, 393.8, 9.0], [5020, 1603.5, 373.3, 8.0], [5021, 1602.4, 355.1, 8.6], [5022, 1599.9, 328.9, 8.0], [5024, 1594.0, 296.2, 8.4],
+        [5026, 1587.1, 264.8, 8.6], [5028, 1577.7, 234.8, 8.4], [5030, 1566.3, 209.2, 8.0], [5032, 1551.8, 183.7, 8.4], [5034, 1536.4, 165.6, 8.0]]
+
+
+def test_fuel_rolling_over_the_floor_is_no_launch(monkeypatch):
+    """2026utwv_qm40: 4175, lost by the tracker, was given 540 such pieces."""
+    cam = _high_camera()
+    assert all(VL.rolls(cam, np.array(a)) for a in ROLLED) and not VL.rolls(cam, np.array(FLEW), 1.3)
+    monkeypatch.setitem(globals(), "_field_camera", _high_camera)
+    shots, floor, seen = [_shot(f, (3.6, 2.6)) for f in range(30, 150, 10)], _rolling(40), np.ones((FRAMES, 6), bool)
+    seen[5:, 3] = False
+    n = lambda q: VL.tables(VL.count([_field_scene(q, floor)], VL.Sources(_still((4.4, 2.6)), 0, seen), []), 0, FRAMES, {})[1].launches.sum()      # noqa: E731
+    assert n([]) == 0 and abs(n(shots) - 12) <= 1                                # the launches between them stay
+
+
+def test_a_flight_does_not_roll():
+    for cam in (_field_camera(), _high_camera()):
+        for f, where in ((20, (3.0, 2.6)), (20, (1.5, 6.0))):
+            t, (A, V, f0) = np.arange(22.0, 46), _shot(f, where)
+            assert not VL.rolls(cam, np.c_[t, cam.project(VL.path(A, V, f0, t))], 1.5)
+        t, P = _rolling(1)[0]
+        assert VL.rolls(cam, np.c_[t, cam.project(P)]) and VL.rolls(cam, np.c_[t, cam.project(P)] + np.r_[0, 1, -1] * np.sin(t)[:, None], 1.0)
+
+
 def test_two_and_three_balls_in_one_lump_count_by_their_yellow():
     shots = []
     for f in range(20, 200, 12):                                   # singles, then every third time a pair side by side
