@@ -858,19 +858,23 @@ read first, and the other three only when the wide one gave a hint that was not 
 group, best crops first; the group ends after three clear reads that agree, or once five crops gave no hint (they are read two at a time, so six). The setting can also be
 written out as `lo:hi:block seconds:clear reads:tries`; `1` means `1:12:5:3:5`.
 
-Replayed on the saved scores of 66 matches that were not used to choose the rules (full reading: 93.69 % of robot time confirmed):
+A read that rests on the wide slice alone and that no other read of the same group agrees with gets the other three slices after all. In
+`2026oncmp2_qm81` the video shows why: 5408, half hidden behind a person, read clearly as 4039 in the wide slice of an end view, while all
+four slices together are not sure. That one read swapped the two robots for about 6 seconds.
+
+Replayed on the saved scores of 66 matches (full reading: 93.71 % of robot time confirmed). The rules were chosen on other matches; the
+check of lone reads came out of `2026oncmp2_qm81`, one of the 66, and most of what it gains here is that match:
 
 | Setting | Slices read | Time under another name | Confirmed time | Matches with over 1 s under another name |
 |---|---|---|---|---|
-| `1:12:5:3:5` (= `1`) | 59 % | 0.028 % | 93.32 % | 4 |
-| `1:12:8:3:4` | 47 % | 0.044 % | 92.83 % | 5 |
+| `1:12:5:3:5` (= `1`) | 60 % | 0.011 % | 93.44 % | 3 |
+| the same without the check of lone reads | 59 % | 0.028 % | 93.32 % | 4 |
+| `1:12:8:3:4` | 48 % | 0.027 % | 92.94 % | 5 |
 
-The faster `1:12:8:3:4` also ran in the real pipeline on the home PC's graphics card, on six matches of three events (Ontario
+`1:12:8:3:4` without that check also ran in the real pipeline on the home PC's graphics card, on six matches of three events (Ontario
 provincials qm81 and qm82, Utah qm20 and qm21, San Francisco qm20 and qm21): the model's time fell from 56 to 26 seconds a match, and
-the whole reading stage from 70 to 41 seconds. Five matches kept every name. In `2026oncmp2_qm81` 10.3 of 847 robot-seconds got another
-name (0.2 s of them confirmed both times) and confirmed time fell from 76.2 % to 68.6 %. Replayed on that match, `1:12:5:3:5` changes
-9.4 seconds and loses about half as much confirmed time. Which of the two names is right there was not checked, and the card time of
-`1:12:5:3:5` was not measured: from the slices it reads, expect somewhat less saved than above.
+the whole reading stage from 70 to 41 seconds; every name stayed the same except in qm81. The card time of `1:12:5:3:5` was not
+measured: from the slices it reads, expect somewhat less saved.
 
 ## Summary: live against experiment
 

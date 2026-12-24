@@ -70,6 +70,17 @@ def test_no_hint_ends_a_group_and_a_hint_gets_the_other_slices(monkeypatch):
     assert sorted(i for i, _ in items if 10 <= i < 20) == sorted(list(range(10, 20)) * 4)
 
 
+def test_a_lone_clear_read_gets_the_other_slices(monkeypatch):
+    d = crops_of(30)
+    gaps = np.zeros((30, 4))
+    gaps[0, NAMES.index(SH.WIDE)] = 20.0               # one clear read in group 1, two that agree in group 2, one of no robot
+    gaps[10:12, NAMES.index(SH.WIDE)] = 20.0
+    gaps[25, NAMES.index(SH.WIDE)] = 20.0
+    _, items, tm = play(monkeypatch, d, gaps, [1] * 10 + [2] * 10 + [-1] * 10)
+    n = pd.Series([i for i, _ in items]).value_counts()
+    assert n[0] == 4 and n[25] == 4 and n[10] == n[11] == 1 and tm["short"]["checked"] == 2
+
+
 def test_reads_that_disagree_do_not_end_a_group():
     S = np.zeros((2, 12))
     S[0, [0, 6]], S[1, [1, 7]] = 20, 20

@@ -7,7 +7,9 @@ times within some seconds needs no fourth read. With the switch on:
   2. Crops of the same robot within block_s seconds are one group, best crops first (wide, free of other robots, sure
      detection), two at a time. A group ends when `clear` of its crops are reads (margin 10) and all name the same team, or
      after `tries` crops when none of them had a hint (margin 3).
-  3. The per-team medians that the scores are compared with come from the wide slices alone: the others are now read only
+  3. A read that rests on the wide slice alone and that no other read of the same group agrees with gets the other three slices
+     after all: one slice can be clear and wrong (2026oncmp2_qm81: 5408 behind a person, read as 4039).
+  4. The per-team medians that the scores are compared with come from the wide slices alone: the others are now read only
      where a number is likely, so they are no fair sample of the match.
 Which robot a crop belongs to: main view, the tracker's pass without names (matcher/track_noreads, made before the reader runs
 with combined naming); end views, the tie to a tracked robot. Crops of no known robot get step 1 only.
@@ -83,6 +85,18 @@ def tie_groups(a: pd.DataFrame, fps: float, block_s: float) -> np.ndarray:
     return np.where(ok, code * 10000 + (a.frame.to_numpy() / (block_s * fps)).astype(int), -1)
 
 
+def unconfirmed(S: np.ndarray, at: np.ndarray, wides: np.ndarray, red: np.ndarray, group: np.ndarray) -> np.ndarray:
+    """Crops that are a read by their wide slice alone while no other read of the same group names the same team."""
+    g, p = margins(S, at, np.median(wides, axis=0), red)
+    ok = np.flatnonzero(g >= CLEAR)
+    n: dict = {}
+    for i in ok:
+        k = (int(group[i]), int(p[i]))
+        n[k] = n.get(k, 0) + 1
+    one = np.bincount(at, minlength=len(red)) == 1
+    return np.array([i for i in ok if one[i] and (group[i] < 0 or n[int(group[i]), int(p[i])] < 2)], int)
+
+
 def score(reader, d: pd.DataFrame, crops: list, wset: list, batch: int, group: np.ndarray, rule: str):
     """As identity.score_windows (same scores for the slices that are read, items in reading order), by the rule."""
     from . import identity as I
@@ -141,10 +155,13 @@ def score(reader, d: pd.DataFrame, crops: list, wset: list, batch: int, group: n
             todo[k] = todo[k][AT_A_TIME:]
             if not todo[k] or (len(c) >= clear_n and len(set(c)) == 1) or (tries_n and tries.get(k, 0) >= tries_n and not hints.get(k)):
                 todo.pop(k)
+    lone = unconfirmed(np.concatenate(S), np.concatenate(at), np.concatenate(wides), red, group) if rest and wides else []
+    if len(lone):
+        read(lone, rest)
     out = np.concatenate(S) if S else I.score_windows(reader, d.iloc[:0], [], wset, batch)[0]
     read_n = len(np.unique(np.concatenate(at))) if at else 0
     return out, items, {"score_wall_s": round(time.time() - t0, 1), **{k: round(v, 1) for k, v in tm.items()},
-                        "short": {"crops": int(n), "crops_read": int(read_n), "slices": len(items), "rounds": rounds,
+                        "short": {"crops": int(n), "crops_read": int(read_n), "slices": len(items), "rounds": rounds, "checked": len(lone),
                                   "crops_of_a_robot": int((group >= 0).sum())}}
 
 
