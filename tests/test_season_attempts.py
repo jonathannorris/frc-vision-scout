@@ -108,3 +108,14 @@ def test_a_robot_that_did_not_or_may_not_have_played_has_none(build, mark):
     s, fig, _ = build(_meta("2026x_qm1", True, passes=5, robot={mark: True}))
     r = fig("2026x_qm1", "R1")
     assert all(r[k] is None for k in ("att", "att_few", "dead_s", "pass_own", "def_s", "defd_s")) and s["season"]["attempts"]["robots"] == 5
+
+
+def test_the_official_count_stands_beside_ours_and_a_replayed_play_is_marked(build):
+    a, b, c = _meta("2026x_qm1", True), _meta("2026x_qm2", True), _meta("2026x_qm3", True)
+    a["tba"] = {"red": {"hub": {"totalCount": 101}}, "blue": {"hub": {}}}
+    b.update(tba={al: {"hub": {"totalCount": n}} for al, n in (("red", 7), ("blue", 8))}, video_of_replayed_play=True)
+    _, _, f = build(a, b, c)
+    m = f["matches"]
+    assert m["2026x_qm1"]["off"] == [101, None] and "video_of_replayed_play" not in m["2026x_qm1"]
+    assert m["2026x_qm2"]["off"] == [7, 8] and m["2026x_qm2"]["video_of_replayed_play"] is True
+    assert "off" not in m["2026x_qm3"]                     # no official count, no key: the page then hides its switch

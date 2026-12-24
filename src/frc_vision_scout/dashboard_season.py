@@ -90,6 +90,8 @@ each robot's tracked numbers without loading any meta.json:
   slot's list: fuel, fuel_lo, fuel_hi, auto, pass_own, pass_own_land, dead_s, dist_m, grade, def_s, att, att_lo,
   att_hi, att_few, defd_s; att_few is 1 where far fewer attempts were seen than fuel scored, else 0; the four are null where not counted)
   matches   {match_id: {"bar": [red, blue] score-bar fuel (meta.json final), "s": [[...fields] per slot]}}
+            plus "off": [red, blue], the official fuel count (The Blue Alliance's, meta.json tba), only when there is one; and
+            "video_of_replayed_play": true where "off" is another play's than the video's (right_play.py)
             plus "dnp": [slots] (did not play) and "doubt": [slots] (may not have played; all fields null), only when
             the match has one; plus "range_method" / "grade_method" (meta.json "fuel_method"), only for matches whose
             fuel files name them (made since 2026-12-14); older matches have neither key
@@ -439,6 +441,11 @@ def _match_figures(meta: dict, rows: list[dict]) -> dict:
                 vals.append(None if v is None else (int(round(v)) if nd[k] == 0 else round(v, nd[k])))
         out.append(vals)
     res = {"bar": [None if v is None else int(round(v)) for v in bar], "s": out}
+    off = [_num((((meta.get("tba") or {}).get(a) or {}).get("hub") or {}).get("totalCount")) for a in ("red", "blue")]
+    if any(v is not None for v in off):
+        res["off"] = [None if v is None else int(round(v)) for v in off]
+    if meta.get("video_of_replayed_play"):
+        res["video_of_replayed_play"] = True
     dnp = [s for s in SLOTS if (by.get(s) or {}).get("absent")]
     if dnp:   # added key (only in matches with a no-show): slots whose team did not play
         res["dnp"] = dnp
