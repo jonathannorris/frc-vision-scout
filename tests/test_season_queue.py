@@ -532,6 +532,64 @@ def test_pack_straight_to_the_other_disk(tmp_path):
     assert (nas / "2026test.tar.gz").read_bytes() == old and list((root / "data/out").glob("2026test_*"))
 
 
+def test_the_pack_does_not_hold_up_the_next_event(tmp_path):
+    """An entry that keeps its folders is packed beside the next entry's work; a stop in the middle leaves no half pack, and the next start makes it again."""
+    if not sys.platform.startswith("linux"):                   # GNU tar's compare
+        return
+    b = tmp_path / "bin"
+    b.mkdir()
+    (b / "tar").write_text(f"#!/bin/sh\nsleep 1.5\nexec {shutil.which('tar')} \"$@\"\n")      # a slow disk
+    (b / "tar").chmod(0o755)
+    root = setup(tmp_path, pack=True, packs_to=str(tmp_path / "nas"), pack_direct=True, env={"FAKE_S": 0.2, "PATH": f"{b}:{os.environ['PATH']}"})
+    c = json.loads((root / "queue.json").read_text())
+    c["events"] = [{**c["events"][0], "keep_folders": True, "matches": MS[:2]}, {**c["events"][0], "run": "second", "pack": False, "event": "2026next", "matches": []}]
+    src2 = tmp_path / "seed2"
+    for m in MS[:2]:
+        shutil.copytree(tmp_path / "seed" / m, src2 / m.replace("2026test", "2026next"))
+    c["events"][1].update(seed_from=str(src2), matches=[m.replace("2026test", "2026next") for m in MS[:2]])
+    (root / "queue.json").write_text(json.dumps(c))
+    p, log, nas = start(root), lambda: (root / "logs/queue.log").read_text() if (root / "logs/queue.log").exists() else "", tmp_path / "nas"      # noqa: E731
+    until(lambda: "2026test: pack begun" in log())
+    assert "second: start or go on" in log() and "2026test" not in json.loads((root / "state.json").read_text())["packed"]
+    p.send_signal(signal.SIGTERM)
+    p.wait(20)
+    assert "pack stopped, the queue ends" in log() and not list(nas.glob("*")) and not list(nas.glob(".*"))
+    assert start(root).wait(60) == 0
+    s = json.loads((root / "state.json").read_text())
+    assert (nas / "2026test.tar.gz").exists() and "2026test" in s["packed"] and "2026test" in s["packs_sent"] and not s["to_pack"]
+    assert list((root / "data/out").glob("2026test_*")) and "second: finished, 2 of 2 matches" in log()
+
+
+def test_kept_crops_are_limited(tmp_path):
+    q = SQ.Queue.__new__(SQ.Queue)
+    q.cfg, q.work = {**SQ.DEFAULTS, "crops_max": 3, "env": {"FRC_KEEP_CROPS": 1}}, tmp_path
+    for m in "ab":
+        (tmp_path / m / "identity").mkdir(parents=True)
+        (tmp_path / m / "identity" / "kept_crops.pkl").write_text("x")
+    assert q.crops_env(1) == {} and q.crops_env(2) == {"FRC_KEEP_CROPS": "0"}
+    q.cfg["env"] = {}
+    assert q.crops_env(99) == {}
+
+
+def test_ready_matches_go_to_the_card_before_more_score_bars():
+    """fresh(): what already has its score bar and camera fit is detected before the queue reads the next bars."""
+    q = SQ.Queue.__new__(SQ.Queue)
+    done, seen = {"a": {"overlay", "calibration"}, "b": {"calibration"}, "c": {"calibration"}}, []
+    q.cfg, q.ev, q.out = {**SQ.DEFAULTS, "bars_group": 1, "env": {}}, {}, Path("/nowhere")
+    q.matches, q.left_out, q.ok = lambda ev: list(done), lambda m: False, lambda m, *st: set(st) <= done[m]
+    q.wait_clear = q.same_detector = lambda: None
+    q.cpu_args, q.batch = lambda: [], lambda *a: list(a)
+    q.step = lambda name, args, *a, **k: (seen.append(("bar", args[-1])), done[args[-1]].add("overlay"))
+    q.gpu_batch = lambda name, ms, *a, **k: [(seen.append(("card", m)), done[m].add("detect")) for m in ms]
+    real = Path.exists
+    Path.exists = lambda self: str(self).startswith("/nowhere") or real(self)
+    try:
+        q.fresh({"event": "x"})
+    finally:
+        Path.exists = real
+    assert seen == [("card", "a"), ("bar", "b"), ("card", "b"), ("bar", "c"), ("card", "c")]
+
+
 def test_new_detection_ahead_and_one_detector_per_event(tmp_path):
     """Seeded without detections: a held entry is detected and gets its views ahead. A detector file that changes in the middle of an event
     pauses the queue; a full second run puts the first run's photo store aside."""
