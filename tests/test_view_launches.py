@@ -415,6 +415,8 @@ def test_a_flight_does_not_roll():
             t, (A, V, f0) = np.arange(22.0, 46), _shot(f, where)
             assert not VL.rolls(cam, np.c_[t, cam.project(VL.path(A, V, f0, t))], 1.5)
         t, P = _rolling(1)[0]
+        heap = np.c_[t, cam.project(np.array([[4.0 + 0.3 * np.sin(k), 3.0 + 0.3 * np.cos(2 * k), 0.4] for k in t]))]      # fuel tumbling in a hopper
+        assert VL.rolls(cam, heap, 3.2) and not VL.rolls(cam, heap, 1.5)
         assert VL.rolls(cam, np.c_[t, cam.project(P)]) and VL.rolls(cam, np.c_[t, cam.project(P)] + np.r_[0, 1, -1] * np.sin(t)[:, None], 1.0)
 
 
