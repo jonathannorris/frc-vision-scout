@@ -201,24 +201,29 @@ def test_an_email_address_stops_the_upload(site):
     assert sync.main(["--changed-only"]) == 2 and order == []
 
 
-def test_nothing_of_the_downloaders_is_ever_deleted(site, monkeypatch):
-    """--prune deletes what the manifest knows and data/dashboard lacks: never under frc-2026/, even if it were in there"""
+def test_nothing_of_the_downloaders_is_ever_deleted(site, monkeypatch, capsys):
+    """--prune deletes what the manifest knows and data/dashboard lacks: never under any season's frc-<year>/, even if it were in there"""
     data, bucket, order = site
     assert sync.main([]) == 0
     manifest = json.loads(bucket[sync.MANIFEST_KEY])
-    for key in ("frc-2026/season/jobs.json", "frc-2026/2026aa/x.mp4", "2026zz_qm1/meta.json"):
-        manifest["files"][key] = {"sha256": "0", "bytes": 1}
+    theirs = [f"frc-{year}/{name}" for year in (2024, 2025, 2026, 2027) for name in ("season/jobs.json", f"{year}aa/x.mp4")]
+    for key in (*theirs, "2026zz_qm1/meta.json"):
+        manifest["files"][key] = {"sha256": "0", "bytes": 1 if key[0] == "2" else 50_000_000_000}
         bucket[key] = b"{}"
     bucket[sync.MANIFEST_KEY] = json.dumps(manifest).encode()
     calls = []
     monkeypatch.setattr(sync, "wrangler", lambda *a, **k: calls.append(a) or sync.subprocess.CompletedProcess(a, 0, b"", b""))
+    capsys.readouterr()
     assert sync.main(["--prune", "--yes"]) == 0
+    out = capsys.readouterr().out
+    assert "will take 0.00 GB" in out and "1 no longer in data/dashboard" in out   # theirs are in neither figure
     assert [a[3] for a in calls if a[2] == "delete"] == [f"{sync.bucket_name()}/2026zz_qm1/meta.json"]
 
 
-def test_nothing_is_written_or_deleted_under_the_downloaders_prefix(monkeypatch):
+@pytest.mark.parametrize("year", [2024, 2025, 2026, 2027])
+def test_nothing_is_written_or_deleted_under_the_downloaders_prefix(monkeypatch, year):
     monkeypatch.setattr(sync, "wrangler", lambda *a, **k: pytest.fail("reached the bucket"))
-    for call in (lambda: sync.r2_put("b", "frc-2026/season/jobs.json", b"{}"), lambda: sync.r2_delete("b", "frc-2026/2026aa/x.mp4")):
+    for call in (lambda: sync.r2_put("b", f"frc-{year}/season/jobs.json", b"{}"), lambda: sync.r2_delete("b", f"frc-{year}/{year}aa/x.mp4")):
         with pytest.raises(SystemExit):
             call()
 

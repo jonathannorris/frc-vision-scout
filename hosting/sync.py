@@ -63,7 +63,7 @@ HISTORY_PREFIX = "_history/"
 KEY_RE = re.compile(r"^(?:(?:index|field|season|season_matches)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json"
                     r"|(?:tba|statbotics|library)/\d{4}[a-z0-9]{2,12}\.json|statbotics/season_\d{4}\.json|library/index\.json"
                     r"|replay3d/team_types\.json|downloads/index\.json)$")  # the site's own files, as in src/worker.js
-NOT_OURS = ("frc-2026/",)               # in the same bucket but not the site's (the video downloader's): never written, never deleted
+NOT_OURS_RE = re.compile(r"^frc-\d{4}/")  # in the same bucket but not the site's (the video downloader's, a folder per season): never written, never deleted
 PHOTO_RE = re.compile(r"^library/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$")  # as in src/worker.js
 DOWNLOADS = "downloads/"                # the Data page's ZIPs and the list of them (dashboard/event_zips.py)
 ZIP_LIST = DOWNLOADS + "index.json"
@@ -430,7 +430,7 @@ def content_type(key: str) -> str:
 
 def ours_only(key: str) -> None:
     """stops before anything of somebody else's in the bucket is written or deleted"""
-    if key.startswith(NOT_OURS):
+    if NOT_OURS_RE.match(key):
         sys.exit(f"error: {key} is not the site's own file; nothing here may change it")
 
 
@@ -653,12 +653,12 @@ def main(argv=None) -> int:
     # photos first, then the rest, the ZIPs, the list of the ZIPs, and index.json last
     todo.sort(key=lambda k: (0 if k.endswith(".jpg") else 4 if k == "index.json" else 3 if k == ZIP_LIST
                              else 2 if k.endswith(".zip") else 1, k))
-    stale = sorted(k for k in known if k not in files and not k.startswith(NOT_OURS))
+    stale = sorted(k for k in known if k not in files and not NOT_OURS_RE.match(k))
 
     print(f"bucket {bucket}: {len(known)} files recorded; {len(todo)} to upload"
           + (f"; {len(stale)} no longer in data/dashboard" if stale else ""))
     stored = (sum(files.size(k) for k in files) + sum(known[k].get("bytes", 0) for k in stale)) / 1e9
-    print(f"the site's own files will take {stored:.2f} GB of the {FREE_GB} GB that are free, old index copies and {NOT_OURS[0]} not counted"
+    print(f"the site's own files will take {stored:.2f} GB of the {FREE_GB} GB that are free, old index copies and the downloader's frc-<year>/ folders not counted"
           + (f"  <-- MORE THAN {WARN_GB} GB: tell the owner" if stored > WARN_GB else ""))
     if ZIP_LIST in known and ZIP_LIST not in files and not held:
         sys.exit("error: the site offers a ZIP per event but data/dashboard/downloads/ has none, so they would go out of "
