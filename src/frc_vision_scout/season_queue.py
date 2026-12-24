@@ -89,6 +89,9 @@ DEFAULTS = {
     "step_timeout_s": 3600,   # CPU steps; GPU steps are bounded by hold_max_s
     "max_tries": 2,           # a match failing this often in one phase is left out and listed
     "kernel_log": True,
+    # a second process on the card while a group is named: the detector's pass of the matches that come next (beside_next()). It is stopped first when
+    # memory gets short, and with everything else for a game, a PAUSE file or another job's lock
+    "beside": False, "beside_start_mb": 5000, "beside_min_mb": 1800, "beside_group": 10, "beside_max_card_c": 105, "beside_read": 1,
     "hold": None,             # {"after": <entry>, "hours": h, "go": <file in root>}: the entries behind it wait (see gate())
 }
 
@@ -238,6 +241,18 @@ def mem_available_gb() -> float:
     return int(m[1]) / 2 ** 20 if m else 1e9
 
 
+def card_temp_c() -> float:
+    """The hottest spot of the AMD card (junction); 0 where it cannot be read."""
+    best = 0.0
+    for p in Path("/sys/class/drm").glob("card*/device/hwmon/hwmon*/temp*_label"):
+        try:
+            if p.read_text().strip() == "junction":
+                best = max(best, int(p.with_name(p.name.replace("_label", "_input")).read_text()) / 1000)
+        except (OSError, ValueError):
+            pass
+    return best
+
+
 def cpu_temp_c() -> float:
     """The processor's own sensor (k10temp / coretemp), 0 when there is none."""
     for d in Path("/sys/class/hwmon").glob("hwmon*"):
@@ -275,6 +290,11 @@ class Queue:
             self.state.setdefault(k, v)
         self.ev: dict = {}                            # the entry being run
         self.child: subprocess.Popen | None = None
+        self.two: dict | None = None                  # the second process: {"p", "ev", "ms", "at", "t0", "fh"}
+        self.two_on = False                           # both() allows it while its own steps run
+        self.two_tried: set = set()                   # matches it did not finish are left to the usual detect step
+        self.naming: list = []                        # the group both() is at
+        self.two_wait, self.two_short = 0.0, []       # not before; when memory stopped it
         self.stopping = False
         self.last_give = 0.0
 
@@ -387,6 +407,7 @@ class Queue:
                     self.log(f"resumed (was: {said})")
                 self.save(running=True, paused_why=None)
                 return
+            self.beside_end(b[1])
             if b[0] != (said or "").split(":")[0]:
                 said, said_at = f"{b[0]}: {b[1]}", 0.0
                 self.log(f"paused, {said}")
@@ -425,6 +446,14 @@ class Queue:
         """At start: the daemon was killed in the middle of a step. After a kill the files are as the step left them, so
         what it had recorded counts. After a reboot (power cut) a file can be missing although its stage was recorded:
         that step's stages are done again."""
+        b = self.state.get("open_beside")
+        if b and b["boot"] != boot_id():              # the second process, cut off by a reboot: as below
+            for m, had in b["done"].items():
+                st = read_json(self.out / m / "status.json")
+                if st is not None:
+                    st["stages"] = {s: r for s, r in st["stages"].items() if s in had}
+                    write_json(self.out / m / "status.json", st)
+        self.save(open_beside=None)
         o = self.state.get("open_step")
         if not o:
             return
@@ -479,9 +508,11 @@ class Queue:
 
     def kill_child(self) -> None:
         """End the running step: SIGTERM to its group, SIGKILL to whatever is left after GRACE_S."""
-        c = self.child
-        if c is None:
-            return
+        if self.child is not None:
+            self.end_group(self.child)
+        self.child = None
+
+    def end_group(self, c: subprocess.Popen) -> None:
         for sig in (signal.SIGCONT, signal.SIGTERM):
             self._killpg(c.pid, sig)
         end = time.time() + GRACE_S
@@ -491,7 +522,6 @@ class Queue:
         c.wait()
         while self._group_alive(c):
             time.sleep(0.1)
-        self.child = None
 
     @staticmethod
     def _killpg(pid: int, sig: int) -> None:
@@ -531,16 +561,18 @@ class Queue:
         try:
             while True:
                 try:
-                    code = self.child.wait(POLL_S)
+                    code = self.child.wait(POLL_S if self.two is None else POLL_S / 3)
                     break
                 except subprocess.TimeoutExpired:
                     pass
                 self.check_stop()
                 why = self.blocked()
                 if why:
+                    self.beside_end(why[1], quick=True)
                     self.kill_child()
                     break
-                hot = hot + 1 if busy and self.strained() else 0
+                self.beside_poll()
+                hot = hot + 1 if busy and self.two is None and self.strained() else 0
                 if hot > 5:                           # about ten seconds in a row
                     why = ("strain", self.strained() or "strain")
                     self.kill_child()
@@ -604,6 +636,142 @@ class Queue:
         if why:
             raise Halt(why)
 
+    # ----------------------------------------------------------------- a second process beside the names
+    def as_entry(self, ev: dict, fn):
+        """fn() as if ev were the entry being run (its settings, its folders in staged/)."""
+        was, self.ev = self.ev, ev
+        try:
+            return fn()
+        finally:
+            self.ev = was
+
+    def beside_next(self) -> tuple[dict, list[str], str] | None:
+        """(entry, matches, stage) for the second process: detections first, which share the card best with the names; with nothing left to detect, the reading."""
+        if (d := self.beside_detect()) or not self.cfg["beside_read"]:
+            return d
+        # the bumper numbers of the next group ("beside_read": when N matches or more behind the group being named are detected but not read). The reading takes
+        # nothing but the detections; matcher, names and tracks are left for their turn. With alliance views it needs a tracker pass in the middle: "one_camera" only.
+        if not self.ev.get("one_camera") or not self.naming:
+            return None
+        ms = self.matches(self.ev)
+        ms = [m for m in ms[max((ms.index(m) for m in self.naming if m in ms), default=-1) + 1:]
+              if self.ok(m, "detect") and not self.ok(m, "identify") and m not in self.two_tried and not self.left_out(m) and not self.staged(m)]
+        return (self.ev, ms[:self.cfg["beside_group"]], "identify") if len(ms) >= self.cfg["beside_read"] else None
+
+    def beside_detect(self) -> tuple[dict, list[str], str] | None:
+        """(entry, matches, "detect"): the rest of the entry being run when it goes group by group ("one_camera"), else the
+        first entry behind it that may start and whose camera fits are looked at. None: nothing to do."""
+        def todo(ev):
+            return self.as_entry(ev, lambda: [m for m in self.matches(ev) if m not in self.two_tried and not self.left_out(m) and not self.staged(m)
+                                              and (self.out / m / "match.json").exists() and self.ok(m, "calibration") and not self.ok(m, "detect")])
+
+        n = self.cfg["beside_group"]
+        if self.ev.get("one_camera") and (ms := todo(self.ev)):
+            return self.ev, ms[:n], "detect"
+        names = [self.rid(e) for e in self.cfg["events"]]
+        for e in self.cfg["events"][names.index(self.rid(self.ev)) + 1:] if self.rid(self.ev) in names else []:
+            if self.rid(e) in self.state["events_done"]:
+                continue
+            if self.gate(e) or self.fits_open(e) or e["event"] == self.ev["event"] or free_gb(self.root) < self.cfg["min_free_gb"] + 3.0:
+                return None                           # never past an entry that has to wait: the order of the list stays
+            if self.rid(e) not in self.state["begun"]:
+                self.as_entry(e, lambda: (self.begin(e), self.seed(e)))
+            if ms := todo(e):
+                return e, ms[:n], "detect"
+        return None
+
+    def beside_poll(self) -> None:
+        """Called every second or so while a group is named."""
+        if self.two is None:
+            if (self.two_on and self.cfg["beside"] and time.time() > self.two_wait and len(self.two_short) < 4
+                    and mem_available_gb() * 1024 > self.cfg["beside_start_mb"]):
+                self.beside_start()
+            return
+        if self.two["p"].poll() is not None:
+            return self.beside_done()
+        mb = mem_available_gb() * 1024
+        if mb < self.cfg["beside_min_mb"]:
+            self.two_short = [t for t in self.two_short if time.time() - t < 3600] + [time.time()]
+            self.two_wait = time.time() + 240
+            self.beside_end(f"{mb:.0f} MB of memory available")
+        elif (c := card_temp_c()) > self.cfg["beside_max_card_c"]:
+            self.two_wait = time.time() + 300
+            self.beside_end(f"the card at {c:.0f} C")
+
+    def beside_start(self) -> None:
+        nxt = self.beside_next()
+        if nxt is None:
+            self.two_wait = time.time() + 60
+            return
+        ev, ms, kind = nxt
+        self.as_entry(ev, self.same_detector)
+        path = self.root / "logs" / "steps_beside.log"
+        fh = open(path, "ab")
+        fh.write(f"\n===== {now()} {kind} beside {ms[0]}..{len(ms)}\n".encode())
+        fh.flush()
+        extra = {"FRC_IDENTITY_END_PRETRACK": "always"} if kind == "identify" else {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0"}     # the reader's settings as in both()
+        env, mode = self.as_entry(ev, lambda: self.env(True, extra)), ["--identity-mode", "reader"] if kind == "identify" else []
+        self.save(open_beside={"boot": boot_id(), "done": {m: [s for s, r in self.status_of(m).items() if r.get("status") in DONE] for m in ms}})
+        p = subprocess.Popen(["nice", "-n", "12", *self.batch("run", "--identity", *mode, "--until", kind, "--workers", "1", "--detect-device", "cuda:0", "--matches", *ms)],
+                             stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env, cwd=self.root, start_new_session=True)
+        self.two = {"p": p, "ev": ev, "ms": ms, "kind": kind, "at": path.stat().st_size, "t0": time.time(), "fh": fh}
+        self.log(f"beside: {'read' if kind == 'identify' else kind} {ms[0]}..{len(ms)}")
+
+    def beside_done(self) -> None:
+        """It has ended by itself: what it finished counts, the rest is left to the usual detect step."""
+        t, self.two = self.two, None
+        t["fh"].close()
+        os.sync()
+        self.save(open_beside=None)
+        with open(self.root / "logs" / "steps_beside.log", "rb") as fh:
+            fh.seek(t["at"])
+            text = fh.read().decode(errors="replace")
+        self.check_gpu(t["t0"], text)
+        self.fallback_check(text)
+        good = [m for m in t["ms"] if self.ok(m, t["kind"])]
+        self.two_tried |= set(t["ms"]) - set(good)
+        s = self.state["seconds"]
+        s["beside"] = round(s.get("beside", 0) + time.time() - t["t0"], 1)
+        self.save()
+        self.log(f"beside: {len(good)} of {len(t['ms'])} {'read' if t['kind'] == 'identify' else 'detected'} in {time.time() - t['t0']:.0f} s")
+
+    def beside_end(self, why: str, quick: bool = False) -> None:
+        """Stop it: a stage that was cut off is not done, whatever files it left."""
+        if self.two is None:
+            return
+        t, self.two = self.two, None
+        self.end_group(t["p"])
+        t["fh"].close()
+        os.sync()
+        self.save(open_beside=None)
+        self.log(f"beside: stopped after {time.time() - t['t0']:.0f} s, {sum(self.ok(m, t['kind']) for m in t['ms'])} of {len(t['ms'])} {'read' if t['kind'] == 'identify' else 'detected'} ({why})")
+
+    def beside_wait(self, ms: list[str]) -> None:
+        """Let it finish the matches that are needed now: two processes never work on the same match."""
+        if self.two is not None and self.two["kind"] == "identify" and set(ms) & set(self.two["ms"]):
+            return self.beside_end("their turn has come")                 # what is read stays; the names step reads the rest
+        while self.two is not None and set(ms) & set(self.two["ms"]):
+            self.check_stop()
+            b = self.blocked()
+            if b:
+                self.beside_end(b[1])
+                raise Yield(b[1])
+            if not [m for m in ms if m in self.two["ms"] and not self.ok(m, "detect")]:
+                return                                # it is busy with later ones
+            self.save(step="the detector finishes beside")
+            time.sleep(POLL_S / 3)
+            self.beside_poll()
+
+    def tune(self) -> None:
+        """<root>/tune.json: settings changed between two groups, without a restart (workers, threads_per_worker, beside, ...; "env" is merged)."""
+        t = read_json(self.root / "tune.json")
+        if not isinstance(t, dict) or t == self.state.get("tuned"):
+            return
+        env = {**self.cfg["env"], **(t.get("env") or {})}
+        self.cfg.update({k: v for k, v in t.items() if k in DEFAULTS and k not in ("events", "env", "python", "lock")}, env=env)
+        self.save(tuned=t)
+        self.log(f"tune.json: {json.dumps(t)}")
+
     # ----------------------------------------------------------------- GPU holds
     def hold(self, fn) -> None:
         """fn(seconds_left) under the GPU lock; the lock is ours on entry and gone on every way out."""
@@ -624,7 +792,7 @@ class Queue:
             if self.child is not None:
                 self.kill_child()
             self.lock.give()
-            self.last_give = time.time()
+            self.last_give = time.time()              # a second process stays on the card for the pause; wait_clear() ends it when something else wants the card
             self.log(f"GPU lock released after {time.time() - end + self.cfg['hold_max_s']:.0f} s")
 
     def batch(self, *args: str) -> list[str]:
@@ -681,10 +849,11 @@ class Queue:
             write_json(d / "status.json", {"match": m, "event_key": ev["event"], "stages": keep, "info": info,
                                            "seeded_from": str(s), "seeded_at": now()})   # last: marks the copy complete
 
-    def detected(self, ev: dict) -> None:
+    def detected(self, ev: dict, only: list[str] | None = None) -> None:
         while True:
             try:
-                return self.fresh(ev)
+                self.beside_wait(only if only is not None else self.matches(ev))
+                return self.fresh(ev, only)
             except Yield:
                 self.wait_clear()
 
@@ -701,10 +870,10 @@ class Queue:
         if bad:
             raise Yield("another detector")
 
-    def fresh(self, ev: dict) -> None:
-        """Matches without seeded inputs: the batch's own prepare, score bar, camera fit and detection."""
+    def fresh(self, ev: dict, only: list[str] | None = None) -> None:
+        """Matches without seeded inputs: the batch's own prepare, score bar, camera fit and detection. only: just these."""
         def todo(*st):
-            return [m for m in self.matches(ev) if not self.left_out(m) and not (st and self.ok(m, *st))]
+            return [m for m in (self.matches(ev) if only is None else only) if not self.left_out(m) and not (st and self.ok(m, *st))]
 
         if not self.matches(ev) or [m for m in todo() if not (self.out / m / "match.json").exists()]:
             self.wait_clear()
@@ -789,11 +958,11 @@ class Queue:
                                                f"{str((S.get(s) or {}).get('error'))[:160]}" for s in stages
                                                if (S.get(s) or {}).get("status") not in DONE))
 
-    def views(self, ev: dict) -> None:
+    def views(self, ev: dict, only: list[str] | None = None) -> None:
         from . import stage_limit
 
         def todo():
-            return [m for m in self.matches(ev) if not self.left_out(m) and m not in self.state["views_done"]]
+            return [m for m in (self.matches(ev) if only is None else only) if not self.left_out(m) and m not in self.state["views_done"]]
 
         for m in todo():                              # done in the detector's pass
             r = (((self.status_of(m).get("detect") or {}).get("result") or {}).get("one_pass") or {}).get("views")
@@ -893,11 +1062,15 @@ class Queue:
                     if r and not str(r.get("device", "")).startswith("cuda"):
                         raise Halt(f"{m}: identify ran on {r.get('device')}, not on the GPU")
 
-        while todo():
-            try:
-                self.hold(go)
-            except Yield:
-                self.wait_clear()
+        self.two_on, self.naming = True, list(ms)
+        try:
+            while todo():
+                try:
+                    self.hold(go)
+                except Yield:
+                    self.wait_clear()
+        finally:
+            self.two_on = False
 
     def crowded(self) -> bool:
         """Other jobs pass the lock on so fast that the CPU half, which gives way to it, was cut off twice in the last six hours:
@@ -1173,10 +1346,18 @@ class Queue:
         self.page()
         self.wait_clear()
         self.seed(ev)
-        self.detected(ev)
-        self.views(ev)
+        self.tune()
+        # one field camera: no match waits for another's alliance-view fit, so the event can go group by group, each detected while the one before is named
+        grouped = self.cfg["overlap"] and ev.get("one_camera") and ev.get("seed_from")
+        if not grouped:
+            self.detected(ev)
+            self.views(ev)
         ms, n = self.matches(ev), (ev.get("overlap_group") or self.cfg["overlap_group"]) if self.cfg["overlap"] else self.cfg["reads_group"]
         for i in range(0, len(ms), n):                # the CPU half of a group fills the pause after its GPU hold
+            self.tune()
+            if grouped:
+                self.detected(ev, ms[i:i + n])
+                self.views(ev, ms[i:i + n])
             if self.cfg["overlap"]:
                 self.both(ms[i:i + n])
                 self.page()
@@ -1236,6 +1417,7 @@ class Queue:
             bad = "The queue has stopped with an error. Claude needs to look at it."
             raise
         finally:
+            self.beside_end("the queue ends")
             if self.child is not None:
                 self.kill_child()
             self.lock.give()

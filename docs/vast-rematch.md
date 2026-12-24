@@ -65,12 +65,34 @@ Four lanes a machine is the cheapest way. For the earliest end, one event gets a
 
 1. **Prepare while the videos arrive:** `prep.py <lane> --procs 4 --stream 4` makes score bars and detections with several processes. They depend on their match alone, so the result is the queue's own, byte for
    byte. 25 to 60 s a match with three or four processes. Then `prep.py <lane>` again without `--stream`, and `run_lanes.py`.
-2. **Naming is one lane, in playing order,** whatever the machine: 55 to 165 s a match, with `FRC_READ_AHEAD=2` in the lane's `env`. A match can only be named when the photos of the one before are in the store, and
+2. **Naming is one lane, in playing order,** whatever the machine: 55 to 165 s a match, with `FRC_READ_AHEAD=2` (set by `make_roots.py`). A match can only be named when the photos of the one before are in the store, and
    in between the tracker calculates on **one processor core**. So the speed of a single core decides (Ryzen 7000 and 9000), then the card; more cores do nothing. Matches with few readable numbers take longest.
    (Before the tracker's slowest loops ran in Blood; with them the tracker step is about half as long.)
 3. **Measure the line before you rent** for good: the videos of a division are 16 GB, its results 4 to 8 GB. One host sent 2.6 to 5 MB/s, half an hour for a division. With `--snap`, `bring_events.py` takes from the safety copy
    what is already there, and only the rest crosses the line.
 4. **Prices:** always with the disk (`vastai search offers --storage 70`). On two cheap offers the disk alone cost more than the machine.
+
+### What the home PC's trials of 24 December 2026 carry over
+
+On the PC (one card, 16 threads, 16 GB) the queue got a second process on the card. A match needs about 97 s of that card alone: 42 detecting, 45 reading the bumper numbers, 10 matching; every finished step is counted
+with its share. All one-camera matches of one event (2026micmp3), groups of ten:
+
+| on the card | detected / read / matched in the group's time | matches' worth of card work an hour |
+|---|---|---|
+| one stream | 10 / 10 / 10 in 20 min | 30 |
+| detection of later matches beside naming | 16 / 10 / 10 and 15 / 10 / 10 in 16 min | 48 and 45 |
+| reading of later matches beside naming | see [season-queue.md](season-queue.md) | 42 while both were reading |
+
+Side by side both are slower (reading 66 s instead of 45, detecting 60 instead of 42), together they do 1.2 to 1.3 times the work of one. Two readings at once gain almost nothing.
+
+- **In `make_roots.py` for every lane:** the allocator settings and `FRC_READ_AHEAD=2` (45 s instead of 56 from match to match in the naming of one-camera events, same files byte for byte). The load and the heat never
+  stopped a lane there (`load_max`, `max_temp_c`).
+- **Not switched on for lanes:** `"beside": true`. Four lanes on a card already do what it does on the PC: while one names, another detects; with four lanes the card was busy 82 % of the time and 88 of the 107 s a match were
+  its own work. It takes about 3 GB of memory and 1.5 to 3 GB of the card for each lane that has it. Use it where **one lane** has a machine to itself (one division per machine) and more than 5 GB of memory stay free: there
+  expect the PC's gain, not more.
+- **Try it on the first machine before renting others:** the same lanes for 15 minutes each with 4, 5 and 6 lanes, then 4 lanes of which one has `"beside": true` in its `queue`. Compare seconds per match and cost per match
+  (`usage.csv`, the finished steps in each lane's `logs/steps.log`), and the lowest free memory. Five lanes were tried on 23 December without the allocator settings and were not faster; with them more memory stays free, the
+  card stays the limit.
 
 **Acceptances of the robots check** do not come with `"seed_until": "cameras"`: a camera fit that someone accepted although the check refuses it is refused again, and its matches are left out (73 at Houston). Put the
 accepted `calibration_robot_check.json` beside the fit in the seeds first.

@@ -107,6 +107,19 @@ page at once, also after an edit of its lists. `ctl resume` goes on where it sto
 `"overlap": true` runs reading and tracking overlapped in one GPU step (`both()`): the tracks, balls and export of one match while the reader is on the next. Same
 results, about a third faster.
 
+`"beside": true` puts a second process on the card while a group is named: the detector's pass of the matches that come next (with `"overlap"` only). An entry with
+`"one_camera": true` (no alliance views, so no match waits for another's view fit) then goes group by group, each detected while the one before is named; behind any
+entry the next one is detected in advance. It starts with `beside_start_mb` of memory available, is stopped first when less than `beside_min_mb` are left (after four
+times in an hour it stays off) or the card's hottest spot is over `beside_max_card_c`, and goes with everything else for a game, a pause or another job's lock. A busy processor is no reason: side jobs are what stands still then
+(`experiments/pc_rematch/side_keeper.py`), and every stop throws away the match being detected. Its output is in `logs/steps_beside.log`.
+
+With nothing left to detect, the second process reads the bumper numbers of the next group (`"beside_read"`: from so many waiting matches on, 0 switches it off). The reading takes
+nothing but the detections; matcher, names and tracks follow in playing order as before. Only for `"one_camera": true`: with alliance views the reading needs a tracker pass in the
+middle. When the group's own turn comes, the reading stops and the names step reads the rest. Detections come first because they share the card better: on 24 Dec 2026 detection beside
+naming did 45 to 48 matches' worth of card work an hour, one stream alone 30.
+
+`<root>/tune.json` changes settings between two groups without a restart, for example `{"workers": 3, "threads_per_worker": 4, "beside": true}`; `"env"` is merged.
+
 ### One detector per event
 
 The queue notes the detector files an entry starts with. If one of them changes before the entry is detected, it pauses and says so: put the file back, or
@@ -152,4 +165,5 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
 - `"FRC_READ_AHEAD": 2` under `env`, with `"overlap": true`: the card reads the next matches' main view while a match is in its tracker passes. For one lane
   alone on a card (the PC): 100 s from match to match instead of 143 (2026oncmp1, 23 Dec 2026), same results (two matches with and without). Several lanes on one card fill those gaps
   already. Only the reading runs ahead: decisions and the photo store keep the schedule order (`tests/test_read_ahead.py`).
+  In layouts without alliance views (one camera: Hemlock, Mid-Atlantic) the early read is the whole reading, and the final track follows the decision at once.
 - If the matcher's files are missing, the batch would name every match by the reader alone. The queue stops with an error instead.

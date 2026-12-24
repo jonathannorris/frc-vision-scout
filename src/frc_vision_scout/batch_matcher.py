@@ -115,7 +115,7 @@ class MatcherFirstMixin:
         self.lib_settled: dict[str, bool] = {}
         self.mf_track: dict[str, str] = {}
         self.mf_rule_new: dict[str, bool] = {}
-        self.ahead: dict[str, str] = {}           # match -> "reading" | "read": its main view, before its decision (read_ahead)
+        self.ahead: dict[str, str] = {}           # match -> "reading" | "read" (main view) | "whole" (a layout without alliance views: everything), before its decision (read_ahead)
         self.ahead_tried: set = set()             # one early try a match; a failed one is read again after the decision, as usual
         self.balls: dict[str, tuple] = {}         # match -> () while its balls are looked for early, or the post task that waits for them
         self.mf_failed_now: dict[str, set] = {}   # matcher steps that failed in THIS invocation (an earlier failure
@@ -265,6 +265,9 @@ class MatcherFirstMixin:
         self.phase[m] = "identify"                # decided: no longer one of those read_ahead() looks for
         if early == "reading":                    # still on the card, or next: goes on as if it had been started now (batch._finish_split)
             return self.read_ahead()
+        if early == "whole":
+            self.log(f"{m}: was read ahead")
+            return self.mf_after_identify(m)
         if early == "read" and m in self.split_main:
             self.phase[m] = "pretrack"
             self.log(f"{m}: main view was read ahead; tracker pass queued (CPU)")
@@ -333,21 +336,26 @@ class MatcherFirstMixin:
         decision; the tracker pass behind it does, and waits. Same inputs for every step as without the switch, only the card's idle time is used.
         Not begun while a match is in its tracker pass: the end reads of that match need the card right after it. The time from a match's end reads to the
         next match's end reads (final track, photo store, decision, tracker pass) is long enough; for that two matches have to be ahead (N=2).
+        A layout without alliance views (Hemlock, Mid-Atlantic) has no tracker pass inside the reading: there the early read is the whole of it, and the
+        final track follows the decision at once.
         A match leaves self.ahead at its decision (mf_reader_path, the only way on in combined naming) or when its early read fails: empty at the end."""
         import os
 
         from .identity import split_enabled
+        from .layout import has_end_views
 
         try:
             n = int(os.environ.get("FRC_READ_AHEAD") or 0)
         except ValueError:
             n = 0
-        if n < 1 or not self.cb or not split_enabled() or not self.wanted("identify") or "pretrack" in self.phase.values():
+        if n < 1 or not self.cb or not self.wanted("identify") or "pretrack" in self.phase.values():
             return
         for m in self.matches:
             if len(self.ahead) >= n:
                 return
             if self.phase.get(m) != "await_decide" or m in self.ahead_tried or not self.needs(m, "identify"):
+                continue
+            if not split_enabled() and has_end_views(m):      # its tracker pass runs inside the reading and uses the decision
                 continue
             self.ahead[m] = "reading"
             self.ahead_tried.add(m)
@@ -356,11 +364,12 @@ class MatcherFirstMixin:
             self.det_q.append(("identify", m))    # behind everything that is waiting
 
     def mf_after_identify(self, m: str) -> None:
-        if self.phase.get(m) == "await_decide":   # read ahead, but it ended without the tracker pass to come: failed (read again after the decision)
-            self.ahead.pop(m, None)
-            return
         S = self.st[m]["stages"]
         rec = S.get("identify") or {}
+        if self.phase.get(m) == "await_decide":   # read ahead and through: nothing but the decision is missing; or failed (read again after the decision)
+            if self.ahead.pop(m, None) and rec.get("status") == "ok":
+                self.ahead[m] = "whole"
+            return
         if rec.get("status") not in ("ok", "adopted"):
             self.mf_library(m, reader_ran=False)   # as experiment 28: the matcher's own photos when the reader failed
             return self.mf_stop(m)
