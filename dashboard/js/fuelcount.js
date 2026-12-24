@@ -6,7 +6,7 @@ const AL = [["red", "Red"], ["blue", "Blue"]];
 
 // A match whose video shows a play that was stopped and played again: ours is of the first play, the official result of the second
 // ("video_of_replayed_play", in meta.json and in season_matches.json's entry of the match)
-export const REPLAYED = "This video shows a play that was later replayed. The official score is from the replay, so the two cannot be compared.";
+export const REPLAYED = "This match was played twice. The video and the robots' numbers are from the first play, the official score is from the replay.";
 export const isReplayed = (x) => !!x && x.video_of_replayed_play === true;
 
 // [{a, name, off, ours}] of a match page's meta.json; empty where the official count is missing

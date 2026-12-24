@@ -21,7 +21,7 @@ test("the lists: only with the official count in the data", () => {
 });
 test("a video of a play that was replayed: said, not compared", () => {
   const html = countsHtml({ ...meta(300, 333), video_of_replayed_play: true });
-  assert.match(html, /later replayed/); assert.doesNotMatch(html, /300|219|more/);
+  assert.match(html, /played twice.*official score is from the replay/); assert.doesNotMatch(html, /300|219|more/);
   const f = { matches: { a: figs.matches.a, b: { off: [197, 401], bar: [300, 333], video_of_replayed_play: true } } };
   assert.match(countCell(f.matches.b, 0), /<b>197<\/b><small title="the video shows[^"]*">–</);
   assert.match(countKey(rows, f), /Ours is 3 lower on average.*A dash: the video/); assert.doesNotMatch(countKey(rows, figs), /A dash/);
