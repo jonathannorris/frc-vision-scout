@@ -32,9 +32,10 @@ def grades(frames: Path) -> dict:
 
 
 def without_photos(out: Path) -> bool:
-    """Was the photo matcher dropped for this match (out/<match>) because a team had no photo to compare with?"""
+    """Did a team of this match (out/<match>) have no photo to compare with, or only photos of other events?"""
     f = out / "identity.json"
-    return f.exists() and (json.loads(f.read_text()).get("combined") or {}).get("fallback_code") == "no_reference"
+    c = (json.loads(f.read_text()).get("combined") or {}) if f.exists() else {}
+    return c.get("fallback_code") == "no_reference" or "missing" in c or "other_events" in c
 
 
 def env_for(q: dict, entry: dict, t: Path, ev: str, base: Path | None, any_event: bool) -> dict:

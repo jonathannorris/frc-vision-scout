@@ -34,8 +34,8 @@ Settings (environment; defaults = experiment 28):
   FRC_MATCHER_GATE           gate_model.npz (default <model folder>/gate_model.npz)
   FRC_MATCHER_BASE_LIBRARY   folder with library.csv + library.npz: photos of earlier events embedded with THIS model
                              (default data/work/models/matcher/base_library when that folder exists)
-  FRC_MATCHER_EARLIER_EVENTS comma list of events whose base photos may be used (default: events that ended before
-                             this one began, from the TBA cache dates in data/tba)
+  FRC_MATCHER_EARLIER_EVENTS which events' base photos may be used: "season" (default: every other event of the same year with
+                             dates in the TBA cache, data/tba), "earlier" (events that ended before this one began), or a comma list
   FRC_MATCHER_LIBRARY        store root (default data/work/library_match)
   FRC_MATCHER_DEVICE         auto (default) | cuda | cpu
   FRC_MATCHER_SEED 10, FRC_MATCHER_TAU 0.10, FRC_MATCHER_COVER_MIN 0.50, FRC_MATCHER_DISAGREE_S 5,
@@ -565,6 +565,7 @@ def decide(m: str, lib, seed_index: int | None, failed: list | None = None) -> d
         pre.append("short")
     out = {"match": m, "matcher_reads": len(pr), "robot_seconds": int(len(R)), "confident_seconds": int(len(conf)),
            "gallery": {str(t): list(v) for t, v in ngal.items()}, "seed_index": seed_index,
+           **({"other_events": {str(t): v for t, v in lib.sources.items() if ngal.get(t, (0, 0))[0]}, "season": bool(getattr(lib, "season", False))} if getattr(lib, "sources", None) else {}),      # where the photos came from
            "library": lib.version(), "pre_rule": {"fire": bool(pre), "reasons": pre, "short_by_detector": short},
            "settings": asdict(s)}
     if cut is not None:

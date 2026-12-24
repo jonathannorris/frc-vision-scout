@@ -171,15 +171,21 @@ PARTNER_FLOOR = 0.60       # mean score (cosine) of a piece's crops: from here o
 
 
 def missing_mode(v: str | None = None) -> str:
-    """FRC_MATCHER_MISSING, for a match in which a team has no reference photo. Empty or 0 (the default): none of the matcher's answers are used. "alliance": those of
-    the other alliance are (red and blue are decided separately, so a missing photo in one says nothing about the other). "partners": also those that name a partner of
+    """FRC_MATCHER_MISSING, for a match in which a team has no reference photo. 0: none of the matcher's answers are used (the rule until 24 Dec 2026). "alliance": those of
+    the other alliance are (red and blue are decided separately, so a missing photo in one says nothing about the other). "partners" (the default): also those that name a partner of
     that team, when the piece looks like the partner by itself (PARTNER_FLOOR). v: a mode recorded with a match instead of the environment's. The team without a photo is never named by the matcher; the tracker's elimination is as it was."""
-    v = (os.environ.get(MISSING_ENV, "") if v is None else v).strip().lower()
+    v = (os.environ.get(MISSING_ENV, "") or "partners" if v is None else v).strip().lower()
     if v in ("", "0", "off", "no", "false"):
         return ""
     if v not in ("alliance", "partners"):
         raise ValueError(f"{MISSING_ENV} must be alliance, partners or empty, not {v!r}")
     return v
+
+
+def teams_seen_elsewhere(decision: dict) -> list[int]:
+    """Teams that only had photos of OTHER events of the season when the match was decided, later ones too (FRC_MATCHER_EARLIER_EVENTS=season). The robot may have been rebuilt, and no number
+    of this event has backed the photos yet (then it would have photos of its own, and the others stop counting: identity_library.own_first)."""
+    return sorted(int(t) for t, v in (decision.get("gallery") or {}).items() if decision.get("season") and int(v[0] or 0) and not int(v[1] or 0))
 
 
 def alliances_left(decision: dict, teams: dict) -> list[str]:
@@ -190,16 +196,20 @@ def alliances_left(decision: dict, teams: dict) -> list[str]:
 
 def usable_answers(D: pd.DataFrame, C: pd.DataFrame, decision: dict, teams: dict, mode: str | None = None) -> pd.DataFrame:
     """D (decide.csv) without the answers a team without photos may have spoiled: team empty, margin 0. D itself when every team has a photo. mode: the one recorded
-    with the match's names (identity.json combined.missing.mode); None = missing_mode()."""
+    with the match's names (identity.json combined.missing.mode); None = missing_mode(). In an alliance with a team known from other events only, every answer has to
+    look like the team it names by itself (PARTNER_FLOOR), as with "partners": if that robot was rebuilt, its photos are no better than none."""
     mode = missing_mode(mode)
-    miss = set(teams_without_reference(decision))
-    bad = {al for al in ("red", "blue") if miss & {int(t) for t in teams[al]}}
-    if not bad:
+    miss, far = set(teams_without_reference(decision)), set(teams_seen_elsewhere(decision))
+    has = lambda which: {al for al in ("red", "blue") if which & {int(t) for t in teams[al]}}
+    out = set() if mode == "partners" else has(miss)          # nothing of these alliances counts
+    floor = (has(miss) | has(far)) - out
+    if not out and not floor:
         return D
-    drop = D.slot.str[0].map({"R": "red", "B": "blue"}).isin(bad)
-    if mode == "partners" and "score0" in C:
+    side = D.slot.str[0].map({"R": "red", "B": "blue"})
+    drop = side.isin(out | floor)
+    if floor and "score0" in C:
         sc = C[C.gate_pass & (C.stretch >= 0)].groupby(["slot", "stretch"])[["score0", "score1", "score2"]].mean()
-        for i, r in D[drop & D.team.notna() & (D.stretch >= 0)].iterrows():
+        for i, r in D[side.isin(floor) & D.team.notna() & (D.stretch >= 0)].iterrows():
             tm = [int(t) for t in teams["red" if r.slot[0] == "R" else "blue"]]
             if int(r.team) not in miss and int(r.team) in tm and (r.slot, r.stretch) in sc.index and sc.loc[(r.slot, r.stretch)].iloc[tm.index(int(r.team))] >= PARTNER_FLOOR:
                 drop[i] = False
@@ -279,7 +289,8 @@ def load_matcher_reads(match_id: str, tau: float = TAU) -> dict:
     reads = matcher_reads(C, labels, det, D)
     return {"reads": reads, "tau": tau, "pieces_labelled": len(labels),
             "pieces": int(D[D.stretch >= 0].groupby(["slot", "stretch"]).ngroups), "file": str(p),
-            **({"missing": {"teams": miss, "mode": missing_mode(), "alliances_used": alliances_left(decision, teams)}} if miss else {})}
+            **({"missing": {"teams": miss, "mode": missing_mode(), "alliances_used": alliances_left(decision, teams)}} if miss else {}),
+            **({"other_events": {str(t): (decision.get("other_events") or {}).get(str(t)) for t in far}} if (far := teams_seen_elsewhere(decision)) else {})}
 
 
 # ------------------------------------------------------------------ pictures as a cost (experiment 99)

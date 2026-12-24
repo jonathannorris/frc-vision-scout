@@ -228,6 +228,8 @@ def test_earlier_events_by_dates_and_override(tmp_path, monkeypatch):
     _tba(EV, "2099-03-27", "2099-03-29")
     _tba("2099old", "2099-03-01", "2099-03-03")
     _tba("2099new", "2099-03-27", "2099-03-29")
+    assert IL.earlier_events(EV, ["2099old", "2099new", "2099nodates", EV]) == {"2099old", "2099new"}      # the season
+    monkeypatch.setenv("FRC_MATCHER_EARLIER_EVENTS", "earlier")
     assert IL.earlier_events(EV, ["2099old", "2099new", "2099nodates", EV]) == {"2099old"}
     monkeypatch.setenv("FRC_MATCHER_EARLIER_EVENTS", "2099new, 2099old")
     assert IL.earlier_events(EV, []) == {"2099new", "2099old"}
@@ -235,6 +237,7 @@ def test_earlier_events_by_dates_and_override(tmp_path, monkeypatch):
 
 def test_store_seed_index_and_library_as_of(tmp_path, monkeypatch):
     _dirs(tmp_path, monkeypatch)
+    monkeypatch.setenv("FRC_MATCHER_EARLIER_EVENTS", "earlier")
     _tba(EV, "2099-03-27", "2099-03-29")
     _tba("2099old", "2099-03-01", "2099-03-03")
     files = _files(tmp_path)

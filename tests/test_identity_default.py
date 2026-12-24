@@ -298,6 +298,7 @@ def test_fallback_stale_detections(tmp_path, monkeypatch):
 
 
 def test_fallback_no_reference_photos(tmp_path, monkeypatch):
+    monkeypatch.setenv(IC.MISSING_ENV, "0")      # the rule until 24 Dec 2026
     """An event's early match where a team has no reference photo yet: the matcher could only name it by
     elimination, so the match is named by the reader."""
     _dirs(tmp_path, monkeypatch)
@@ -465,9 +466,11 @@ def test_partners_count_only_when_they_look_like_themselves(monkeypatch):
     assert IC.alliances_left(dec(11, 12, 13), teams) == ["blue"] and IC.alliances_left(dec(13), teams) == ["red", "blue"]
 
 
-def test_missing_mode_is_off_unless_asked_for(tmp_path, monkeypatch):
+def test_missing_mode_can_be_switched_off(tmp_path, monkeypatch):
     _dirs(tmp_path, monkeypatch)
     _inputs(monkeypatch, gallery_missing=(13,))
+    assert IC.missing_mode() == "partners" and IC.fallback_reason(M) is None
+    monkeypatch.setenv(IC.MISSING_ENV, "0")
     assert IC.missing_mode() == "" and IC.fallback_reason(M)[0] == "no_reference"
     monkeypatch.setenv(IC.MISSING_ENV, "alliance")
     assert IC.fallback_reason(M) is None
@@ -483,10 +486,50 @@ def test_other_events_photos_give_way_to_the_events_own(monkeypatch):
     from frc_vision_scout.identity_library import Library
 
     lib = SimpleNamespace(own={11: [("m", "read", np.ones(2))]}, self_max=40, base=lambda t, al: (np.full(2, 5.0), 3))
+    monkeypatch.setenv("FRC_MATCHER_OWN_FIRST", "0")
     assert Library.proto(lib, 11, "red")[1:] == (3, 1) and Library.proto(lib, 11, "red")[0][0] == 6.0
     monkeypatch.setenv("FRC_MATCHER_OWN_FIRST", "1")
     assert Library.proto(lib, 11, "red")[1:] == (0, 1) and Library.proto(lib, 11, "red")[0][0] == 1.0
     assert Library.proto(lib, 12, "red")[1:] == (3, 0)
+
+
+def _season_library(tmp_path, monkeypatch):
+    """A base library of six events (one simulated: no dates, one of last year) and the TBA dates around 2026xxa."""
+    import pandas as pd
+
+    from frc_vision_scout import identity_library as IL
+
+    dates = {"2026xxa": "2026-04-10", "2026xxb": "2026-03-01", "2026xxc": "2026-04-20", "2026xxd": "2026-05-20", "2025xxe": "2025-04-01"}
+    monkeypatch.setattr(IL, "_event_dates", lambda e: (dates.get(e), dates.get(e)))
+    monkeypatch.setattr(IL, "SEASON_MAX", 3)
+    rows = [("2026xxa", 11)] * 2 + [("2026xxb", 11)] * 2 + [("2026xxd", 11)] * 2 + [("2026xxc", 11)] * 2 + [("2025xxe", 11)] * 2 + [("2026sim", 11)] * 2 + [("2025xxe", 12)] * 2
+    bp = tmp_path / "base"
+    bp.mkdir()
+    pd.DataFrame(rows, columns=["event", "team"]).assign(alliance="red", match="").to_csv(bp / "library.csv", index=False)
+    np.savez(bp / "library.npz", e=np.eye(len(rows), dtype=np.float32))
+    return lambda: IL.Library("2026xxa", {"model_id": "m", "base_library": str(bp)}, store=IL.Store("2026xxa", "m", tmp_path))
+
+
+def test_every_other_event_of_the_season_gives_photos_nearest_first(tmp_path, monkeypatch):
+    lib = _season_library(tmp_path, monkeypatch)
+    monkeypatch.setenv("FRC_MATCHER_EARLIER_EVENTS", "earlier")
+    assert lib().allowed == {"2026xxb", "2025xxe"} and not lib().season
+    monkeypatch.setenv("FRC_MATCHER_EARLIER_EVENTS", "season")
+    x = lib()
+    assert x.season and x.allowed == {"2026xxb", "2026xxc", "2026xxd"}      # not itself, not last year, not a simulated event (it has no dates)
+    assert x.proto(11, "red")[1:] == (3, 0) and x.sources[11] == {"2026xxc": 2, "2026xxb": 1}      # 10 days off before 40 (and 40 before 50)
+    assert x.proto(12, "red")[1:] == (0, 0)
+    x.own[11] = [("m", "read", np.ones(14, np.float32))]
+    assert x.proto(11, "red")[1:] == (0, 1)      # its own first photo ends the others
+
+
+def test_photos_of_another_event_alone_have_to_look_right_by_themselves():
+    D, C, teams, dec = _answers()
+    d = {**dec(), "season": True}
+    d["gallery"]["11"] = [6, 0]      # 11 is known from another event only
+    assert IC.teams_seen_elsewhere(d) == [11]
+    assert {k for k in _named(IC.usable_answers(D, C, d, teams)) if k[0][0] == "R"} == {("R1", 0), ("R2", 0)}      # 13 at .1 (no score) and 11 at .4 do not count
+    assert len(_named(IC.usable_answers(D, C, d, teams))) == 5 and IC.usable_answers(D, C, {**d, "season": False}, teams) is D
 
 
 def test_a_match_is_graded_by_the_rule_it_was_named_with(tmp_path, monkeypatch):
