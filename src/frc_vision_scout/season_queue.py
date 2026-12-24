@@ -84,7 +84,8 @@ DEFAULTS = {
     "hold_max_s": 540, "gpu_pause_s": 60,
     "one_pass": True,         # the detector's pass over the video also serves the alliance views, the colours and the balls (one_pass.py)
     "overlap": False, "overlap_group": 7,      # both(): the CPU half of a match runs while the GPU reads the next one
-    "bars_group": 24, "detect_group": 8, "views_group": 30, "reads_group": 5, "final_group": 5,
+    "bars_group": 2, "detect_group": 8,      # score bars: few at a time, one per worker, so that the card gets each match as soon as it is ready
+    "views_group": 30, "reads_group": 5, "final_group": 5,
     "workers": 2, "threads_per_worker": 2,
     "step_timeout_s": 3600,   # CPU steps; GPU steps are bounded by hold_max_s
     "max_tries": 2,           # a match failing this often in one phase is left out and listed
@@ -92,6 +93,8 @@ DEFAULTS = {
     # a second process on the card while a group is named: the detector's pass of the matches that come next (beside_next()). It is stopped first when
     # memory gets short, and with everything else for a game, a PAUSE file or another job's lock
     "beside": False, "beside_start_mb": 5000, "beside_min_mb": 1800, "beside_group": 10, "beside_max_card_c": 105, "beside_read": 1,
+    "crops_max": 60,          # with FRC_KEEP_CROPS=1 under "env": matches whose crops (80 to 130 MB) may lie between detection and reading; past that a group is detected without keeping them
+    "pack_beside": True,      # the pack of a finished entry with "keep_folders" is made beside the next entry (pack_poll()) instead of before it
     "hold": None,             # {"after": <entry>, "hours": h, "go": <file in root>}: the entries behind it wait (see gate())
 }
 
@@ -286,11 +289,13 @@ class Queue:
         self.lock = GpuLock(Path(self.cfg["lock"]), self.root)
         self.state = read_json(self.root / "state.json") or {}
         for k, v in (("tries", {}), ("left_out", {}), ("views_done", {}), ("seconds", {}), ("events_done", {}), ("packed", {}), ("packs_sent", {}), ("begun", {}), ("ahead_done", {}), ("detector", {}),
-                     ("yields", [])):
+                     ("to_pack", []), ("yields", [])):
             self.state.setdefault(k, v)
         self.ev: dict = {}                            # the entry being run
         self.child: subprocess.Popen | None = None
         self.two: dict | None = None                  # the second process: {"p", "ev", "ms", "at", "t0", "fh"}
+        self.packing: dict | None = None              # the pack being made beside the work: {"p", "ev", "t0"}
+        self.pack_wait = 0.0
         self.two_on = False                           # both() allows it while its own steps run
         self.two_tried: set = set()                   # matches it did not finish are left to the usual detect step
         self.naming: list = []                        # the group both() is at
@@ -408,6 +413,7 @@ class Queue:
                 self.save(running=True, paused_why=None)
                 return
             self.beside_end(b[1])
+            self.pack_end(b[1])
             if b[0] != (said or "").split(":")[0]:
                 said, said_at = f"{b[0]}: {b[1]}", 0.0
                 self.log(f"paused, {said}")
@@ -569,9 +575,11 @@ class Queue:
                 why = self.blocked()
                 if why:
                     self.beside_end(why[1], quick=True)
+                    self.pack_end(why[1])
                     self.kill_child()
                     break
                 self.beside_poll()
+                self.pack_poll()
                 hot = hot + 1 if busy and self.two is None and self.strained() else 0
                 if hot > 5:                           # about ten seconds in a row
                     why = ("strain", self.strained() or "strain")
@@ -709,7 +717,7 @@ class Queue:
         fh = open(path, "ab")
         fh.write(f"\n===== {now()} {kind} beside {ms[0]}..{len(ms)}\n".encode())
         fh.flush()
-        extra = {"FRC_IDENTITY_END_PRETRACK": "always"} if kind == "identify" else {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0"}     # the reader's settings as in both()
+        extra = {"FRC_IDENTITY_END_PRETRACK": "always"} if kind == "identify" else {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0", **self.crops_env(len(ms))}     # the reader's settings as in both()
         env, mode = self.as_entry(ev, lambda: self.env(True, extra)), ["--identity-mode", "reader"] if kind == "identify" else []
         self.save(open_beside={"boot": boot_id(), "done": {m: [s for s, r in self.status_of(m).items() if r.get("status") in DONE] for m in ms}})
         p = subprocess.Popen(["nice", "-n", "12", *self.batch("run", "--identity", *mode, "--until", kind, "--workers", "1", "--detect-device", "cuda:0", "--matches", *ms)],
@@ -890,8 +898,9 @@ class Queue:
             while [m for m in todo("detect") if self.ok(m, "overlay", "calibration")]:
                 self.same_detector()
                 ms = [m for m in todo("detect") if self.ok(m, "overlay", "calibration")][:self.cfg["detect_group"]]
-                self.gpu_batch("detect", ms, ["--until", "detect"], {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0"}, ("detect",))
+                self.gpu_batch("detect", ms, ["--until", "detect"], {"FRC_ONE_PASS": "1" if self.cfg["one_pass"] else "0", **self.crops_env(len(ms))}, ("detect",))
 
+        detect()                                      # what bars_ahead or an earlier run has left ready goes to the card first
         while todo("overlay", "calibration"):
             ms = todo("overlay", "calibration")
             fitted = all((self.out / m / "calibration.json").exists() for m in ms)
@@ -1167,6 +1176,59 @@ class Queue:
             except Yield:
                 continue
 
+    def crops_env(self, n: int) -> dict:
+        """For a group of n matches about to be detected: FRC_KEEP_CROPS=0 when their crops would be too many on the disk. The reader then takes them from the video, as without the switch."""
+        if str(self.cfg["env"].get("FRC_KEEP_CROPS", "")).strip().lower() not in ("1", "true", "yes", "on"):
+            return {}
+        return {"FRC_KEEP_CROPS": "0"} if len(list(self.work.glob("*/identity/kept_crops.pkl"))) + n > self.cfg["crops_max"] else {}
+
+    def pack_poll(self) -> None:
+        """Called while other work runs: the packs of finished entries whose folders stay ("to_pack"), one at a time, at the lowest priority. Straight to packs_to with pack_direct, compared
+        there, and only then under its own name. Until then the entry is not in "packed": nothing may change its folders (a second pass waits for it), or the comparison fails."""
+        if self.packing is None:
+            if not self.state["to_pack"] or time.time() < self.pack_wait:
+                return
+            e = self.state["to_pack"][0]
+            ek = next((x["event"] for x in self.cfg["events"] if self.rid(x) == e), e)
+            direct = bool(self.cfg.get("pack_direct") and self.cfg.get("packs_to"))
+            home = Path(self.cfg["packs_to"]) if direct else self.root / "packs"
+            p, tmp = home / f"{e}.tar.gz", home / f".{e}.tmp"
+            dirs = [str(d.relative_to(self.data)) for b in (self.out, self.work) for d in sorted(b.glob(f"{ek}_*"))]
+            if p.exists() or not dirs:
+                self.log(f"{e}: not packed, " + (f"{p} is there already" if p.exists() else "no folders") + "; the folders stay")
+                return self.save(to_pack=self.state["to_pack"][1:])
+            home.mkdir(parents=True, exist_ok=True)
+            cmd = 'd=$1; t=$2; shift 2; tar -C "$d" -czf "$t" "$@" && tar -C "$d" -dzf "$t"'
+            with open(self.root / "logs" / "pack.log", "ab") as fh:
+                q = subprocess.Popen(["nice", "-n", "19", "sh", "-c", cmd, "sh", str(self.data), str(tmp), *dirs], stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                     env=self.env(False), start_new_session=True)
+            self.packing = {"p": q, "e": e, "to": p, "tmp": tmp, "direct": direct, "t0": time.time()}
+            return self.log(f"{e}: pack begun beside the work")
+        k = self.packing
+        if (code := k["p"].poll()) is None:
+            return
+        self.packing = None
+        if code:
+            k["tmp"].unlink(missing_ok=True)
+            self.log(f"{k['e']}: pack failed ({code}, logs/pack.log); the folders stay")
+        else:
+            os.replace(k["tmp"], k["to"])
+            self.state["packed"][k["e"]] = now()
+            if k["direct"]:
+                self.state["packs_sent"][k["e"]] = now()
+            self.log(f"{k['e']}: pack written to {k['to'].parent} and compared, {time.time() - k['t0']:.0f} s beside the work")
+        self.save(to_pack=[x for x in self.state["to_pack"] if x != k["e"]])
+
+    def pack_end(self, why: str) -> None:
+        """Stop the pack beside the work; it stays in "to_pack" and is begun anew."""
+        if self.packing is None:
+            return
+        k, self.packing = self.packing, None
+        self.end_group(k["p"])
+        k["tmp"].unlink(missing_ok=True)
+        self.pack_wait = time.time() + 60
+        self.log(f"{k['e']}: pack stopped, {why}")
+
     def send_packs(self) -> None:
         """Copies of the packs in cfg packs_to (the NAS): a new file there is compared byte for byte before it gets its name.
         Never overwrites one. What fails is tried again after the next event and at the next start."""
@@ -1366,7 +1428,9 @@ class Queue:
             if not self.crowded() or i + n >= len(ms):   # else what is left goes into the next group's hold
                 self.final(ms[:i + n])
             self.page()
-        if ev.get("pack"):
+        if ev.get("pack") and ev.get("keep_folders") and self.cfg["pack_beside"]:
+            self.save(to_pack=[x for x in self.state["to_pack"] if x != e] + [e])
+        elif ev.get("pack"):
             self.pack(ev)
         d = [m for m in ms if self.staged(m)]
         self.state["events_done"][e] = {"at": now(), "done": len(d),
@@ -1405,6 +1469,11 @@ class Queue:
             self.send_packs()
             while (ev := self.next_event()) is not None:
                 self.run_event(ev)
+            while self.state["to_pack"]:              # nothing else left to do beside it
+                self.wait_clear()
+                self.pack_poll()
+                self.sleep(POLL_S)
+            self.send_packs()
             why = "all events finished"
         except Stop:
             why = "stopped on request"
@@ -1418,6 +1487,7 @@ class Queue:
             raise
         finally:
             self.beside_end("the queue ends")
+            self.pack_end("the queue ends")
             if self.child is not None:
                 self.kill_child()
             self.lock.give()

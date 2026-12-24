@@ -187,6 +187,12 @@ To add an event, append it to `events` in `queue.json` and restart the unit. Its
 
 ## Settings worth knowing
 
+- **At a change of event the card does not wait.** Matches whose score bar and camera fit are ready are detected before the queue reads more bars, and it reads them two at a time (`bars_group`). The pack of
+  a finished entry with `"keep_folders": true` is made beside the next entry (`pack_beside`, log `logs/pack.log`). The entry counts as finished before that. **Change nothing in its folders until
+  it is listed under `packed` in `state.json`**, or the pack fails the comparison and is thrown away; a second pass has to wait for it.
+- **`"FRC_KEEP_CROPS": 1`** under `env`: the reader's crops come from the detector's pass (about 5 of 92 seconds a match saved, 24 Dec 2026). They lie on the disk until the match is read, 80 to 130 MB each.
+  `crops_max` (60) limits how many: past that a group is detected without keeping them, and the reader takes them from the video as before.
+
 - The view pass needs `FRC_DETECT_DEVICE` set: unset means CPU (about 127 s a match instead of 15). The queue sets it.
 - On by default in the code since 22 Dec 2026, so `env` need not name them: alliance views in the tracker (`FRC_VIEWS_TRACKER`), fuel from
   the counted scoring attempts (`FRC_FUEL_FROM_VIEWS`) and robot headings (`FRC_HEADINGS`); `0` turns one off. Headings need
