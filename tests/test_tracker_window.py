@@ -59,7 +59,7 @@ def _with_video(fn):
             vp = _video(Path(td) / "v.avi")
             p.setattr(video, "video_path", lambda m: vp)
             p.setattr(video, "video_frame_step", lambda m: 1)
-            p.setattr(video, "match_spec", lambda m: SimpleNamespace(standard=True))
+            p.setattr(video, "match_spec", lambda m: SimpleNamespace(standard=True, later=None))
             return fn()
     finally:
         p.close()
