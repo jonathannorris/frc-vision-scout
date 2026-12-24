@@ -2073,8 +2073,9 @@ position was only carried on, whole streams from inside were taken for passes, a
 - Robots defending or pushing next to a hub get false launches (balls bouncing off or falling out of the hub).
 - Human-player launches are inferred from where a flight starts; near the outpost some human-player balls may be
   robot fuel and the reverse.
-- The score bar stops counting at the buzzer, so official totals are higher than the bar. Those balls are not
-  attributed to anyone.
+- The score bar stops counting at the buzzer, so official totals are higher than the bar. Where the video shows the
+  [results screen](#the-results-screen-frc_results_screen-on-by-default-since-dec-2026) that fuel is shared out too; without the screen it
+  is not attributed to anyone.
 - Score-bar points other than fuel are not split per robot.
 - Frozen or repeated video (the broadcast clock stops) looks like stopped robots; dead time leaves those stretches
   out, other per-robot numbers do not.
