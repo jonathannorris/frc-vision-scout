@@ -688,7 +688,7 @@ What it measured on the Ontario provincials (222 matches; judged by a Claude age
 | Simulated matches, robot-seconds wrong of 11,822 | 25.1 | 20.7 (within noise) |
 
 It named no team twice and left no line-up team out. It costs about 36 s of process time per match at low load and
-about 48 s when the PC is shared. Those 222 matches are on the site with combined names; for the other events see the
+about 48 s when the PC is shared. Since 23 Dec 2026 every event on the site has combined names, except in the few matches where a team has no photo:
 [README](../README.md#status-and-limits).
 
 **The default.** `batch run --identity` uses combined naming with nothing set. `--identity-mode reader` (or
@@ -857,7 +857,7 @@ side, and a track that jumps to a robot of the other alliance.
 |---|---|
 | Closed-set bumper reader (TrOCR large plus adapter), field and end views | Live on every site match since the 10 Dec 2026 rerun |
 | Tracker with reads as constraints, elimination, vote fill, check flags | Live |
-| Manual reads (`bumper_reads.json`) | Used on the development matches and two corrected site matches |
+| Manual reads (`bumper_reads.json`) | Used on the development matches; hand entries are kept in every re-run |
 | Vision-model line-ups at match start | Experiment |
 | Risky-join rule | Experiment |
 | Robot photo library | Built and shown on the site's training page; the matcher compares robots with it |
@@ -866,6 +866,6 @@ side, and a track that jumps to a robot of the other alliance.
 | Combined naming (reader and matcher together) | The default with `--identity` since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits); the reader alone where the matcher cannot be used |
 | Name certainty grades | On by default since 19 Dec 2026; matches on the site per event in the [README](../README.md#status-and-limits) |
 | Numbers scored by their own split and by all splits (`FRC_IDENTITY_SPLITS=either`) | The default in the code since experiment 93 (22 Dec 2026); events on the site read this way: [README](../README.md#status-and-limits), "Bumper scoring" |
-| Name certainty rules 3 | The default in the code since experiment 100 (22 Dec 2026); on the site in the events run again since 23 Dec 2026, first North Bay |
-| Name certainty rules 2 and doubted reads | Experiment 87 (21 Dec 2026). All other graded matches on the site have rules 2; the provincials, North Bay and Waterloo were graded again without the doubted-read marks (experiment 90) |
-| Pieces cut at risky joins, and pictures in the join (`FRC_MATCHER_RISKY_CUT`, `FRC_IDENTITY_PICTURE_COST`) | The default in the code with combined naming since experiment 99 (22 Dec 2026); on the site in the events run again since 23 Dec 2026 |
+| Name certainty rules 3 | The default in the code since experiment 100 (22 Dec 2026); every match on the site since the re-match of 23 Dec 2026 |
+| Name certainty rules 2 and doubted reads | Experiment 87 (21 Dec 2026). Replaced by rules 3; no match on the site has rules 2 since 23 Dec 2026 |
+| Pieces cut at risky joins, and pictures in the join (`FRC_MATCHER_RISKY_CUT`, `FRC_IDENTITY_PICTURE_COST`) | The default in the code with combined naming since experiment 99 (22 Dec 2026); every match on the site since 23 Dec 2026 |

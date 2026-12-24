@@ -1126,10 +1126,9 @@ fell from 41 to 13. A Claude agent looked at the video: the shots are real and t
 and leave the top of the picture. They rise at 8 m/s (26 ft/s); the counter expects about 5.8, and the fastest in the simulated
 matches rise at 7.3. Over 7.5 m/s are 33 of 2,829 stored robot-matches (1.2%), mostly 9263, 9562 and 9569.
 
-**Where it cannot count** (matches on the site, 22 Dec 2026): 1,310 of 2,037 have no alliance camera the counter can use, so
-their fuel is split as before and their `source` is `none`: all of Houston (1,078) and California (136), until they are run again with
-the count in the field camera (above); all of Cabarrus (71), whose broadcast has none; 18 of 37 at Durham (bar along the top; counted when they are run again, experiment
-104) and 7 of 70 at Humber (one full camera picture). In about ten more Ontario matches one of the two alliances has no placed camera, six of them Niagara playoffs.
+**Where it cannot count** (matches on the site, 23 Dec 2026): 102 of 2,061 have no count for either alliance, so
+their fuel is split as before and their `source` is `none`: all of Cabarrus (71), whose broadcast has no alliance views, 23 of 61 at Durham (added after the re-match), 7 of 70 at Humber (qm5, qm6, qm8,
+qm10 and the three finals) and `2026cahal_qm40`. In ten more one of the two alliances has no count: seven at Niagara, two at Technology, one at Windsor.
 
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
@@ -1590,6 +1589,23 @@ On the 222 Ontario provincials matches of experiment 71 only `no_reference` woul
 
 `matcher_first` and `matcher_only` are unchanged: they still stop at the start when the matcher's files are
 missing.
+
+#### Open question: more photos can lower the confirmed share (23 Dec 2026)
+
+Durham's 24 further matches (22 with one camera all match, all after the event's twelfth match) were named a second time with the photos of the whole event
+(`FRC_MATCHER_WHOLE_EVENT=1`). The confirmed share of the 22 fell from 80.1 to 77.0 %; qm26 from 88 to 62 %, qm42 from 77 to 51 %. In the ten matches compared
+robot by robot, every robot whose alliance was not in doubt kept its name and its places: only "confirmed" turned into "probable". Over the 24, 1,240 s of robot
+time lost "confirmed" and 440 s won it, by team: 781, 188, 7480, 9569 and 2708 lost, 7603 won. The first version was put back.
+
+**Were the lost ones wrong names, or right names no longer confirmed?** Right ones, as far as looked at: a Claude agent (not a person) looked at enlarged pictures
+from the lost stretches of the 15 robots that lost 15 s or more. In 6 of them the number can be read there, and it is the name given (781 in qm26, qm29 and qm42,
+7480 in qm26 and qm42, 2708 in qm27). In the other 9 it cannot be read; none shows another team's number, and 188 has the same slanted light bar in all four
+matches. Not shown: that every second of these stretches is right, or that nothing wrong was among the names lost for less than 15 s.
+
+**Still open: why.** Small pictures alone do not explain it, since the same pictures were confirmed with fewer photos. The photos added are nearly all of other
+matches of the event that came later. One guess, not tested: with more photos of every team, the best photo of a wrong team comes closer, and the margin shrinks.
+Until this is settled there is no second pass over one-camera matches. For the first twelve matches of an event with alliance views it stays: it helped there.
+The pass keeps only the export before (`first/before`), not `data/out` and `data/work`.
 
 ### Name certainty grades (on by default since 19 Dec 2026)
 
