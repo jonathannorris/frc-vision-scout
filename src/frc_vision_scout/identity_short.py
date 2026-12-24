@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 WIDE = "w0.65_0.12"
-RULE = "1:12:8:3:4"
+RULE = "1:12:5:3:5"         # 1:12:8:3:4 reads fewer slices still, for more lost confirmed time (docs/identity.md, "The short reading")
 CLEAR, HINT = 10.0, 3.0     # margin of a read; margin under which a crop says nothing
 AT_A_TIME = 2               # crops of one group per round
 

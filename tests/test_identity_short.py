@@ -66,7 +66,7 @@ def test_no_hint_ends_a_group_and_a_hint_gets_the_other_slices(monkeypatch):
     gaps = np.zeros((30, 4))
     gaps[10:20, NAMES.index(SH.WIDE)] = 5.0            # a hint in every crop: all of them are read, with all slices
     S, items, _ = play(monkeypatch, d, gaps, [1] * 10 + [2] * 10 + [-1] * 10)
-    assert sorted(i for i, _ in items if i < 10) == [0, 1, 2, 3]
+    assert sorted(i for i, _ in items if i < 10) == [0, 1, 2, 3, 4, 5]     # five tries, two at a time
     assert sorted(i for i, _ in items if 10 <= i < 20) == sorted(list(range(10, 20)) * 4)
 
 
