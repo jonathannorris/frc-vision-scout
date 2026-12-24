@@ -470,3 +470,28 @@ def test_the_command_counts_only_when_the_counts_are_missing_or_older_than_the_t
     monkeypatch.setenv(FV.ENV, "")
     (od / VL.EVENTS_FILE).unlink()
     assert go() == ["count", "fuel"]
+
+
+def test_fuel_of_a_robot_the_tracker_had_lost_may_be_a_partners(match, monkeypatch, tmp_path):
+    """R2's 10 balls come from a tracked position outside its own side: only their flight says that it scored (view_launches.Sources.scoring)."""
+    m, views = match
+    monkeypatch.setenv(FV.ENV, "1")
+    views()
+    _, _, seen, _ = split(m)
+    p = tmp_path / m / "tracks.csv"
+    t = pd.read_csv(p)
+    t.loc[t.slot == "R2", "x_m"] = 10.5                              # red's own side begins at 10.92 m
+    t.to_csv(p, index=False)
+    inp, est, lost, _ = split(m)
+    a, b, r1 = seen.loc[("R2", "total")], lost.loc[("R2", "total")], lost.loc[("R1", "total")]
+    assert b.fuel_est == a.fuel_est and b.fuel_low <= 1 < b.fuel_est and r1.fuel_high >= r1.fuel_est + 8
+    assert "lost it" in b.confidence_reason and b.confidence != "A" and "lost it" not in a.confidence_reason
+    _, lo, hi = fuel.teleop_range(inp, lost.reset_index(), "R2")
+    assert lo <= 1 and hi >= lost.loc[("R2", "shift1")].fuel_est
+    tl = fuel.timelines(inp, {"est": est})[0]
+    x = tl[tl.slot == "R2"]
+    assert (x.fuel_low.diff().fillna(0) >= 0).all() and (x.fuel_low <= x.fuel_est).all() and x.fuel_low.iloc[-1] <= 1
+    n = {(r["slot"], r["period"]): r for r in FV.robot_launches(inp.extra["views"], inp.periods, inp.teams, lost=fuel.LOST.attempts(inp))}
+    assert n["R2", "total"]["shots"] == 10 and n["R2", "total"]["shots_low"] == 0 and n["R1", "total"]["shots_high"] >= 50
+    blue = [k for k in lost.index if k[0][0] == "B"]
+    pd.testing.assert_frame_equal(lost.loc[blue], seen.loc[blue], check_dtype=False)
