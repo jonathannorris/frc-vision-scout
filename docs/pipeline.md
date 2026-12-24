@@ -1397,6 +1397,10 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   - `FRC_IDENTITY_END_TIED=1`: end views decide the tie to a tracked robot before reading, from geometry alone, and
     read only the crops that tie. The per-number medians are then taken over the tied crops only.
     `end_crops.csv` gains a column `tied`.
+  - `FRC_IDENTITY_SHORT=1`: reads a little over half of the bumper slices (the wide slice first, the others only where a
+    number may be legible, and no more crops of a robot that was just read clearly). Off by default and not in
+    `PIPELINE_DEFAULTS`; needs windows `few4`. Results differ slightly from the full reading: see
+    [identity.md](identity.md#the-short-reading-experiment-106-24-dec-2026).
   - `FRC_IDENTITY_END_PRETRACK`: what end views do on a match without earlier tracks. `auto` runs the tracker inside
     the stage on this run's main-view reads and ties the end-view crops to those tracks; `always` does that even
     when earlier tracks exist; empty or `0` skips end views without tracks, as before. Off in the code; `auto` is a
