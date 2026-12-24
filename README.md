@@ -145,7 +145,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-season events:
+As of 24 Dec 2026 the site has 2,470 matches, 872 teams and 28 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -153,6 +153,7 @@ As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-seaso
 | Half Moon Bay (California) | 66 of 67 | Houston weights | two-way | 66 | 65 | 65 | 78 / 8 / 14% | 11.6% |
 | Central Valley (California) | 66 of 67 | Houston weights | two-way | 66 | 49 | 66 | 84 / 6 / 9% | 7.4% |
 | San Francisco (California) | 90 of 91 | Houston weights | two-way | 90 | 82 | 90 | 67 / 15 / 18% | 12.6% |
+| Utah (Utah) | 84 of 86 | Houston weights | two-way | 84 | 82 | 84 | 92 / 4 / 4% | 3.3% |
 | Sacramento (California) | 91 of 91 | Houston weights | two-way | 91 | 89 | 91 | 80 / 9 / 11% | 8.5% |
 | UNC Asheville (North Carolina) | 75 of 75 | Version 4 | two-way | 75 | none | none | 83 / 7 / 10% | 7.9% |
 | Cabarrus (North Carolina) | 71 of 71 | Version 4 | two-way | 71 | none | none | 80 / 11 / 10% | 6.3% |
@@ -167,13 +168,13 @@ As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-seaso
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
 | Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: every event but UNC Asheville and Cabarrus.
-- **Names:** over the 2,386 matches with grades 80 / 8 / 11% of named time is confirmed, probable and unknown.
-  367 matches are flagged for a check of the names.
-- **Robots that did not play:** 158 in 145 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 155, by the owner 1). 30 more in 28 matches "may not have played" and are left out of averages.
-- **Not on the site:** 109 of 2,495 official matches (57 in Houston, 48 in Ontario, 4 in California).
+- **Names:** over the 2,470 matches with grades 81 / 8 / 11% of named time is confirmed, probable and unknown.
+  376 matches are flagged for a check of the names.
+- **Robots that did not play:** 167 in 154 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 164, by the owner 1). 30 more in 28 matches "may not have played" and are left out of averages.
+- **Not on the site:** 111 of 2,581 official matches (57 in Houston, 48 in Ontario, 4 in California, 2 in Utah).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
@@ -182,6 +183,9 @@ As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-seaso
 - **San Francisco has the weakest names of all events so far**: 67% of named time is confirmed, 15% probable and 18% unknown. Its
   broadcast cuts off the near corners of the field, and people and monitors stand in front of the near side. For the same reason its
   robots are often out of sight: 12.6% of the time in gaps longer than a second, about 19% with the short gaps counted too.
+- **Utah:** the best names of the rows above with Houston's weights, 92% confirmed. 4.1% of its fuel has no source, against 1.6% over the
+  whole site. Its human players get too little fuel, 1.6%: the camera hardly shows red's throws, and blue's are missed. So its robots'
+  autonomous fuel is probably too high.
 - Every robot has a team number, given by software; no person has confirmed them.
 - **One version for the whole site** (the re-match, live since 23 Dec 2026): all 2,037 matches that were on the site, of 23 events, were
   computed afresh with the same methods, and 24 more from Durham were added the same evening. Only what was entered by hand and the checked camera fits were kept. It ran in one day on the home PC and
@@ -215,7 +219,7 @@ Honest limits:
   it against. Alliance totals come from the results screen after the match, which shows the official count, or from the score bar where the
   video has no such screen. Since 24 Dec 2026 95% of the alliance totals are exactly the official count, before 30%. 5.4% of the official
   count goes to no robot: human players get 3.6%, 1.6% has no source, and 0.1% is not read. At Cabarrus it is 25%, mostly given to human players.
-  In 1,090 matches, most of them in Houston, no camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high
+  In 1,174 matches, most of them in Houston, no camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high
   there, often by 2 to 3 each; the match and team pages say so.
   One match, Qualification 1 of the provincials' Science division, has no fuel per robot: its scoreboard broke.
 - **Time defended** (new) comes from the same rule as close defence, which was checked on 24 stretches of video; the time

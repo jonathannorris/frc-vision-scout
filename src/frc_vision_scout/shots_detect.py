@@ -90,14 +90,15 @@ AREA_ENV = "FRC_SHOTS_AREA_MAX"
 # FRC_SHOTS_AREA_MAX=auto (experiment 69): the match's own camera fit picks the cap. The fit gives the area in px a
 # ball covers anywhere in the picture; the rule takes the median of that area over the field's floor plan at 2 m
 # (6.6 ft) above the floor, on every 0.25 m grid point whose image falls inside the 1920 x 540 field window. Above
-# threshold_px it is the championship's low, close camera and the cap is low_camera_cap; otherwise AREA_MAX. Measured
+# threshold_px it is the championship's low, close camera and the cap is low_camera_cap; below, the cap follows the ball's area (auto_area_cap, since
+# 24 Dec 2026, experiment 109: 2026utwv's 257 px kept 360 px and lost most human throws beside its camera). Measured
 # over every stored fit (experiment 69): Ontario cameras 132-219 px, championship day-1 camera 183-318 px, low camera
 # 361-678 px (matches with tracks; 354 px counting fits refused later). low_camera_cap 900: on the simulated Einstein
 # match caps of 500 / 700 / 900 / 1,200 / 1,600 px found 457 / 595 / 635 / 640 / 640 of 828 launches; 900 is where the
 # gain stops. A match with no camera fit keeps AREA_MAX. A dict (not upper-case numbers) so that shots_report.json's
 # parameter list stays as it was.
 # Default since 19 Dec 2026 (experiment 70): unset is "auto", so every run (site runs included) gets the camera's own
-# cap: 360 px on every Ontario camera and the championship's day-1 camera, as before, and 900 px on the low camera.
+# cap.
 # FRC_SHOTS_AREA_MAX=0 / off is the fixed AREA_MAX of before (no rule, no record); a number of px is used as given.
 _AUTO = {"height_m": 2.0, "grid_m": 0.25, "threshold_px": 335.0, "low_camera_cap": 900, "default": "auto",
          "off": ("0", "off", "fixed", "none")}
@@ -131,9 +132,17 @@ def ball_area_median(cam) -> float:
 
 
 def auto_area_cap(cam) -> int:
-    """The cap FRC_SHOTS_AREA_MAX=auto gives a camera: low_camera_cap above the threshold, else AREA_MAX."""
+    """The cap FRC_SHOTS_AREA_MAX=auto gives a camera. It grows with the ball's size, low_camera_cap / threshold_px times its area (a ball that moves 3 of
+    its radii during the exposure covers that much), from AREA_MAX up to low_camera_cap, which it reaches where the low camera begins: no jump."""
     a = ball_area_median(cam)
-    return int(_AUTO["low_camera_cap"]) if np.isfinite(a) and a > _AUTO["threshold_px"] else AREA_MAX
+    top = int(_AUTO["low_camera_cap"])
+    return AREA_MAX if not np.isfinite(a) else int(min(top, max(AREA_MAX, round(a * top / _AUTO["threshold_px"]))))
+
+
+def low_camera(info: dict) -> bool:
+    """Is this the championship's low, close camera, by auto_area_info()?"""
+    a = info.get("ball_area_px")
+    return info["cap"] == int(_AUTO["low_camera_cap"]) if a is None else a > _AUTO["threshold_px"]
 
 
 def _area_setting() -> str:

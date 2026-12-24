@@ -1195,25 +1195,39 @@ qm10 and the three finals) and `2026cahal_qm40`. In ten more one of the two alli
 
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
-The launch finder ignores yellow blobs larger than a cap. Since 19 Dec 2026 each match's own camera fit picks the
-cap by default, in the batch and in the single-match commands alike. The fit gives the median area a ball covers
-2 m (6.6 ft) above the floor across the field seen in the 540-row window. Above 335 px the match is on the
-championship's low, close camera and the cap is 900 px; otherwise it is 360 px, the cap used everywhere before.
-A match with no camera fit gets 360 px. Over every stored fit (experiment 69), every Ontario camera and the
-championship's day-1 camera get 360 px and every low-camera match gets 900 px. On the simulated Einstein match,
-launches found went from 209 to 635 of 828 (experiments 68-69).
+The launch finder ignores yellow blobs larger than a cap. By default each match's own camera fit picks the cap, in the batch and in the single-match
+commands alike. The fit gives the median area a ball covers 2 m (6.6 ft) above the floor across the field seen in the 540-row window. The cap is
+2.69 (900 / 335) times that area, never below 360 px and never above 900 px. So balls up to 134 px keep 360 px (Oshawa, Cabarrus, Hemlock, Israel,
+Apollo), and from 335 px on it is the championship's low, close camera with 900 px (on the simulated Einstein match launches found went from 209 to
+635 of 828, experiments 68-69). A match with no camera fit gets 360 px.
+
+Until 24 Dec 2026 every camera below 335 px had 360 px (experiment 109 changed it). At Utah (257 px) that lost most human throws beside the camera. What the
+growing cap does:
+
+- **Twelve simulated matches:** the error of the fuel per robot falls from 11.0 to 9.6, nearly all of it at North Bay (22.2 to 8.7); no match gets worse by
+  more than 1.4. Where the ball is as large but few blobs were lost (Daly) it finds nothing new.
+- **Twenty real matches** (five each at Utah, Sacramento, San Francisco, North Bay): the human players' fuel rises where the cap cut throws off (Utah blue
+  from 4 to 11% of the fuel, Sacramento blue 10 to 14%, North Bay red 2 to 5%) and stays elsewhere; a robot's fuel moves by 8 at most, because there the
+  attempts come from their own counter (`view_launches.py`). The distance to the ratings from official counts does not change.
+- **Looked at blind:** of 20 launches only the growing cap finds, 16 were real flights, 2 wrong, 2 unclear.
 
 | `FRC_SHOTS_AREA_MAX` | Cap |
 |---|---|
-| unset, or `auto` | the camera fit picks: 900 px on the low camera, else 360 px (the default since 19 Dec 2026) |
+| unset, or `auto` | the camera fit picks: 2.69 times the ball's area, 360 to 900 px (the default; until 24 Dec 2026 only 360 or 900 px) |
 | `0` / `off` | 360 px for every match, the behaviour before 19 Dec 2026 |
 | a number, e.g. `700` | that many px for every match |
 
-On a high-camera match (every Ontario event, championship day 1) the default changes nothing but one record:
-`shots_report.json` gains `detection_stats.blob_area_auto` (the cap, the ball area in px and the threshold). Every
-other output is the same (experiment 69: eleven simulated high-camera matches, compared without run times and file
-timestamps), and the cached blob lists' signature is unchanged. When the cap is not 360 px,
-`detection_stats.blob_area_max` also records it.
+`shots_report.json` has `detection_stats.blob_area_auto` (the cap, the ball area in px and the threshold); when the cap is not 360 px,
+`detection_stats.blob_area_max` also records it. The attribution of the low camera (`FRC_SHOTS_ATTRIB=auto`) still starts at 335 px. The
+kept blobs are found again only for the cap they were searched with, so a match whose cap changed needs its video once more.
+
+### Mac and PC do not give quite the same launches
+
+The Mac and the home PC find slightly different yellow blobs in the same video: 0.24% more on the Mac in `2026utwv_qm1` (whether the decoder or the
+blob finder makes the difference is not known). That gives 402 rows
+in `launches.csv` on the Mac and 421 on the PC, with the same code (24 Dec 2026, experiment 109; one match). So repeat a step that reads the video on the
+machine that made the event, or the whole event on one machine, and compare two versions only when one machine made both. Counting again from
+kept sightings does not read the video and gave the same numbers on both (five Utah matches).
 
 ### Shots speed settings
 
