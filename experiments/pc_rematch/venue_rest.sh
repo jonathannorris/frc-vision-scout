@@ -1,6 +1,6 @@
 #!/bin/bash
 # venue_rest.sh <event> <anchor match> <venue folder> <videos expected> <video root: r2|nas> [unit to wait for ...]: all camera fits of an event whose anchor is approved. Waits for the named units and for the videos, then: match entries,
-# score bars, camera measurements, the anchor's hand-read points carried to the others, fits tied to its camera, tables, sheet. One process, no card. Approves nothing.
+# score bars, camera measurements, the anchor's hand-read points carried to the others, fits tied to its camera (these wait for the anchor's approval), tables, sheet. One process, no card. Approves nothing.
 e=$1; a=$2; vf=$3; want=$4; root=$5; shift 5
 for u in "$@"; do while [ "$(systemctl --user is-active $u)" = active ]; do sleep 60; done; done
 . $HOME/frc-rematch/tools/isr_env.sh; V=$R/$vf; mkdir -p $V/out $V/work $V/dash $V/tmp/mpl; [ -e $V/work/models ] || ln -s $R/data/work/models $V/work/models
@@ -13,6 +13,8 @@ until [ "$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)" -ge 4 ]; 
 $PY -m frc_vision_scout.batch prepare $e > prepare_$e.log 2>&1; tail -1 prepare_$e.log
 L=$(ls "$FRC_NAS_DIR/$e - "*/ | sed -nE "s/^(${e}_[a-z0-9]+)\.(mp4|webm|mkv)$/\1/p" | sort -V); echo "$e: $(echo "$L" | wc -l) with a video"
 $PY -m frc_vision_scout.batch run --identity --until calibration --workers 1 --threads-per-worker 1 --max-auto-calibrations 0 --matches $L 2>&1 | grep -E "finished ->|failed|batch finished" | cut -c1-200
+# the fits wait until somebody has approved the anchor (batch approve-calibration)
+until $PY -c "import json,sys;sys.exit(not json.load(open('out/$a/calibration_batch.json')).get('approved'))" 2>/dev/null; do sleep 60; done
 $PY $N/carry.py $V/out $e $a > carry_$e.log 2>&1
 for i in 1 2; do L=; for d in out/${e}_*; do [ -e $d/overlay_summary.json ] && [ ! -e $d/calibration.json ] && L="$L $(basename $d)"; done; [ -z "$L" ] && break
   $PY -m frc_vision_scout.batch run --identity --from calibration --until calibration --workers 1 --threads-per-worker 1 --max-auto-calibrations 200 --matches $L 2>&1 | grep -E "finished ->|failed|batch finished|no reusable" | cut -c1-200; done > fit_$e.log
