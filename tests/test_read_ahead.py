@@ -1,6 +1,7 @@
 """FRC_READ_AHEAD: the reader's main view of the next matches runs while the card would stand idle; decisions, photo store and everything behind them keep
 their order. The batch's real scheduler (Runner, batch_matcher) with simulated tasks and a simulated clock: no models, no video."""
 import heapq
+import sys
 import types
 
 from frc_vision_scout import batch, identity_combine, identity_library as IL, identity_match as IM, layout
@@ -120,6 +121,8 @@ def test_a_layout_without_alliance_views_is_read_ahead_whole(tmp_path, monkeypat
         assert sum((w, k, x) == ("start", "identify", m) for _, w, k, x in b.log) == 1          # read once
         t = [_at(b.log, "end", "decide", m)] + [_at(b.log, "start", k, m) for k in ("track", "post")]
         assert t == sorted(t) and _at(b.log, "end", "identify", m) <= t[1] and b.r.phase[m] == "done"
+    # a read that fails before the decision is made again after it; after the decision a failure stops the match, as without reading ahead
+    monkeypatch.setattr(sys.modules[__name__], "SEC", {**SEC, "track": 90})
     c = _run(tmp_path / "c", monkeypatch, 2, fail=(("identify", MS[3]),), one_camera=())
     assert [w for _, w, k, x in c.log if (k, x) == ("identify", MS[3])] == ["start", "end", "start", "end"] and c.store == MS
 
