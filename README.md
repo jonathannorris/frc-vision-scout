@@ -215,6 +215,8 @@ Honest limits:
   it against. Alliance totals come from the results screen after the match, which shows the official count, or from the score bar where the
   video has no such screen. Since 24 Dec 2026 95% of the alliance totals are exactly the official count, before 30%. 5.4% of the official
   count goes to no robot: human players get 3.6%, 1.6% has no source, and 0.1% is not read. At Cabarrus it is 25%, mostly given to human players.
+  In 1,090 matches, most of them in Houston, no camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high
+  there, often by 2 to 3 each; the match and team pages say so.
   One match, Qualification 1 of the provincials' Science division, has no fuel per robot: its scoreboard broke.
 - **Time defended** (new) comes from the same rule as close defence, which was checked on 24 stretches of video; the time
   defended itself has had no check against video.

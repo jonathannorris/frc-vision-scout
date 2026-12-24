@@ -387,6 +387,9 @@ As of 23 Dec 2026:
   1,821 matches changed. Of 4,750 alliances 95% now have exactly the official count, before 30% (Houston 99%, California 99%, North Carolina 97%, Ontario 87%:
   most of Windsor's videos end before the screen). 6 are off by more than 30, before 138. The checks of the split below and above were made before this change.
 - **Fuel that no robot gets:** 5.4% of the official count: human players 3.6%, no source 1.6%, not read 0.1%. At Cabarrus 25%.
+- **Human players' throws** (24 Dec 2026): 450 matches of 24 events were counted again with the throws an alliance view shows, where the field camera
+  misses them ([pipeline.md](pipeline.md)). The totals above hardly moved; 610's average at North Bay rose from 161 to 168. In 1,090 matches, most of them in Houston, no
+  camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high there, often by 2 to 3 each; the site says so on those matches.
 - **Built, not in use:** a pass counter (off by default: right on simulated matches, finds about half of the passes at the
   hardest real event, and about a quarter of what it counts in a whole real match are no passes) and matcher-first naming (an option).
 
