@@ -508,6 +508,30 @@ def position_search(imgs, fit_pts, x0: float, side: int = 1) -> list[dict]:
     return sorted(out, key=lambda g: (-g["score"], g["tag_rms"]))
 
 
+MIN_PICKS_START = 10     # points read by hand that make a start of their own (first fit of an event)
+
+
+def start_from_points(fit_pts, side: int = 1):
+    """A camera from the point landmarks alone, lens free (a fisheye to begin with), for a first fit with many points read by hand: hub, walls and
+    towers together fix distance, height and lens, which hub tags do not. The position search below holds the lens rectilinear and finds no
+    good cell for a wide-angle camera close to the field (2026txcmp2: fits of 1.4 px or refused, from this start 0.6-1.1 px)."""
+    from . import field as F
+
+    best = None
+    for d in (4.0, 7.0, 10.0, 14.0, 20.0):
+        y = F.G.FIELD_WIDTH + d if side > 0 else -d
+        for h in (3.0, 6.0, 9.0, 13.0):
+            for f in (700.0, 1000.0, 1400.0, 2000.0):
+                c0 = F._look_at_camera([F.G.CENTER_X, y, h], [F.G.CENTER_X, F.G.CENTER_Y, 0.0], f)
+                try:
+                    c, _, sol = F._Problem(fit_pts, [], F.AUTO_PRIOR).solve(c0)
+                except Exception:  # noqa: BLE001
+                    continue
+                if (best is None or sol.cost < best[0]) and c.center[2] > 1.0:
+                    best = (sol.cost, c)
+    return None if best is None else best[1]
+
+
 def _pinned_start(fit_pts, trusted, pin):
     """Rotation + focal length of the trusted camera adjusted to this match's point landmarks (hub tags), with the
     trusted camera centre, distortion, aspect and principal point held."""
@@ -640,6 +664,12 @@ def build_auto(match_id: str, reuse_reference: bool = True, verbose: bool = True
                 continue
             log += plog
             starts.append((name, ca))
+        if len(picks) >= MIN_PICKS_START:
+            cp = start_from_points(fit_pts, side)
+            if cp is not None:
+                starts.append(("points read by hand, lens free", cp))
+                log.append(dict(step=f"start from {len(fit_pts)} points alone, lens free", f=round(cp.fx, 1), camera_m=np.round(cp.center, 2).tolist(),
+                                k=np.round(cp.k, 3).tolist()))
         if not starts:
             starts = [("pnp", cam)]
     hyps = []
