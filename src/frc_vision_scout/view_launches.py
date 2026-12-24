@@ -1411,23 +1411,30 @@ def _end_views(match_id: str, start: int, end: int, n: int, field_too: bool = Fa
     return [Picture(v, cam, d, masks, start) for v, cam in cams], len(d)
 
 
-def field_pane() -> Pane:
-    """The field camera of the "cmp2026" layout with the rows above its window (view_balls.field_area)."""
-    from .layout import ABOVE_MASKS, SIDE_VIEW_ROWS
+def field_pane(spec=None) -> Pane:
+    """The one field camera of a layout with all rows that show it (view_balls.field_area). spec None: Houston's and California's."""
+    area = VB.field_area(spec)
+    h = area.rows[1] - area.rows[0]
+    return Pane(cols=960, right=1917, bottom=h - 2, low=h - 5, hidden=area.blank, low_row=np.inf, over=OVER)
 
-    h = SIDE_VIEW_ROWS[0]
-    return Pane(cols=960, right=1917, bottom=h - 2, low=h - 5, hidden=tuple(ABOVE_MASKS["small_top"]), low_row=np.inf, over=OVER)
 
-
-def _field_view(match_id: str, start: int, end: int, n: int) -> tuple[list[Picture], int]:
-    """(picture, balls) of the "cmp2026" layout: its field camera, which sees whole flights with large balls."""
+def field_camera(match_id: str) -> FieldViewCamera:
+    """The match's field camera in the rows of the searched area. The calibration is in the field window's rows (layout.normalise)."""
     from .field import load_calibration
     from .layout import match_spec
 
-    spec, area = match_spec(match_id), VB.field_area()
+    spec = match_spec(match_id)
+    return FieldViewCamera(load_calibration(match_id).camera, spec.field_y0 - VB.field_area(spec).rows[0])
+
+
+def _field_view(match_id: str, start: int, end: int, n: int) -> tuple[list[Picture], int]:
+    """(picture, balls) of a layout whose field camera sees whole flights with large balls."""
+    from .layout import match_spec
+
+    spec = match_spec(match_id)
+    area = VB.field_area(spec)
     d, masks = VB.search(match_id, start, end, n, area, raw=True)
-    cam = FieldViewCamera(load_calibration(match_id).camera, spec.field_y0)
-    return [Picture(0, cam, d, masks, start, field_pane(), area.mask)], len(d)
+    return [Picture(0, field_camera(match_id), d, masks, start, field_pane(spec), area.mask)], len(d)
 
 
 @dataclass
@@ -1436,7 +1443,7 @@ class Scene:
     start: int
     end: int                                     # match frames start..end-1
     n: int                                       # processes
-    field: bool                                  # the "cmp2026" layout: its field camera instead of the alliance views
+    field: bool                                  # counted in the field camera instead of the alliance views
     pics: list
     balls: int
     xy: np.ndarray
@@ -1483,13 +1490,13 @@ def one_camera(spec) -> bool:
 def scene(match_id: str, passes: bool = False) -> Scene | None:
     """None for a match without a picture to count in. passes: the field picture is searched too (view_passes)."""
     from .config import out_dir
-    from .layout import COMPOSITES, match_spec
+    from .layout import match_spec
     from .track import load_tracks
 
     od = out_dir(match_id)
     start, end = _match_frames(match_id)
     n = workers()
-    field = match_spec(match_id) == COMPOSITES["cmp2026"]
+    field = one_camera(match_spec(match_id))
     if field and not (od / "calibration.json").exists():
         print(f"{match_id}: no field calibration: launches not counted", flush=True)
         return None
