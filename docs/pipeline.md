@@ -1985,7 +1985,13 @@ Medians over the matches; the camera was re-aimed during some events (Half Moon 
 - **Hardly shown:** Half Moon Bay's qualifications, Einstein, and most matches of the Houston divisions. The same counter ran everywhere, so newer code does not change this.
 - **What it does to the figures (an estimate, not measured):** at Half Moon Bay some 5 to 15 fuel a match may be credited to robots although human players threw it, mostly in autonomous; the rest is with nobody. The Houston
   divisions have the same gap in kind. No figure has been changed for it.
-- **Not explained:** at the provincials' Technology division the camera shows the throws, but human players get 2.5 fuel a match, against 26 at Science.
+- **Technology (provincials), although 60 / 34 % of the flight is shown:** the picture ends just above the hubs, so the middle of the arc is missing (17 / 0 % of the middle third) and the flight falls apart. The longest
+  unbroken piece is about 10 frames for red and 6 for blue, against 29 at Science. The field camera finds 2.7 throws a match there, against 35 at Science; it finds only half of the robots' flights too. The side cameras' counter
+  sees almost as many human throws at both (20 and 23 a match), so people did throw. Human players and nobody together get 15 fuel a match less than at Science; that fuel is probably with robots (inferred from the totals, not seen flight by flight), about 10 of it in autonomous
+  (3 % of the match's fuel, 9 % of autonomous). The framing is the likely cause, not a proven one. For red it does not explain everything: Sacramento's red also has only
+  about 11 unbroken frames and still finds 34 throws a match (its fuel is larger in the picture; whether that is the reason was not tested). North Bay's blue has 6 frames as well and gets 16 throws a match, but on weak evidence
+  (median margin over a robot 1.4, against 23 at Science), so some of those may be robots' fuel.
+- **Look at the last column of the tool, too:** a camera can show much of a flight and still miss its middle (`human_throws.py` prints the middle third).
 
 ## Known limits
 
