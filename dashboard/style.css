@@ -1117,5 +1117,5 @@ table.lib-evt tfoot td { color: var(--text-2); border-bottom: none; }
 .fc tbody td { height: 38px; font-size: 20px; font-weight: 700; } .fc tbody th { text-align: left; font-size: 14px; border-left: 3px solid; } .fc tbody .d { font-size: 13.5px; font-weight: 400; color: var(--text-2); text-align: left; }
 .fc .red > * { background: rgba(225, 40, 40, 0.1); } .fc .blue > * { background: rgba(25, 105, 225, 0.12); } .fc .red th { border-color: #e12828; } .fc .blue th { border-color: #1969e1; }
 .fu { display: flex; flex-direction: column; align-items: center; line-height: 1.15; } .fu b { font-weight: inherit; } .fu small { font-size: 12px; font-weight: 400; color: var(--text-2); }
-#robotsCount .note { margin-bottom: 20px; }
+#robotsCount .note { margin-bottom: 20px; } #robotsCount .ec-say { margin: 14px 0; }
 @media (max-width: 700px) { .fc { width: 100%; } .fc th, .fc td { padding: 0 10px; } }
