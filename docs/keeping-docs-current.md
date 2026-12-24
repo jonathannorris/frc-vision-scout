@@ -48,7 +48,7 @@ Which detector and bumper scoring made an event cannot be counted. That is one r
 1. Change or add its row in `site_versions.json`.
 2. `python3 hosting/site_counts.py --write`, and read what it changed with `git diff`.
 3. Add a `RUNS` entry in `architecture/index.html` and set `META.updated`.
-4. The homepage: `python3 dashboard/landing_bake.py` (when 2026onnob_sf7m1 has new data, `landing_clip.py` first: its figures come from clip.json), commit, and have the site code deployed (after a new run of
+4. The homepage: `python3 dashboard/landing_bake.py`, commit, and have the site code deployed (after a new run of
    `2026onnob_sf7m1` run `dashboard/landing_clip.py` first).
 5. The comparison "What the re-match brought" in the README and "Where things stand" in architecture.md stand for the re-match of
    23 Dec 2026 (2,037 matches). They are measured, not generated: leave them dated, or measure again
