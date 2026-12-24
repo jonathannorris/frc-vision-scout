@@ -1193,6 +1193,42 @@ matches rise at 7.3. Over 7.5 m/s are 33 of 2,829 stored robot-matches (1.2%), m
 their fuel is split as before and their `source` is `none`: all of Cabarrus (71), whose broadcast has no alliance views, 23 of 61 at Durham (added after the re-match), 7 of 70 at Humber (qm5, qm6, qm8,
 qm10 and the three finals) and `2026cahal_qm40`. In ten more one of the two alliances has no count: seven at Niagara, two at Technology, one at Windsor.
 
+### The same counter for every layout with one field camera (tried, off)
+
+Asheville, Cabarrus and most events outside Ontario show one field camera and no alliance views. `view_launches.py` can count in such a picture (it takes camera
+and window from the match's own fit and layout since 24 Dec 2026), but `one_camera()` lets only the layout of Houston, California and Utah through.
+Experiment 109 tried to open it for the others. **It stays off: the test on the real event missed the condition set beforehand.**
+
+**Ten simulated Ontario matches, counted in the field camera only** (error of the fuel per robot, names left free):
+
+| | Without the counter | With it |
+|---|---|---|
+| Mean of the ten matches | 14.6 | 9.7 |
+| Alliances better / a little worse (5 fuel at most) / bad | | 15 / 4 / 1 |
+
+The bad one is blue in `2026simcmp_f1m1` (16.3 without, 44.7 with): 107 launches of one robot were missed.
+
+**Cabarrus, all 71 matches** (54 qualification matches in the measure, 28 teams; the measure and the limits were written down first):
+
+| | Today's split | With the counter |
+|---|---|---|
+| Error of a team's mean fuel against its rating from official counts | 7.43 | 8.03 (difference +0.60, 95% -0.44 to +1.31) |
+| Correlation with the rating | 0.937 | 0.936 |
+| Off from what is seen in the video, ten alliances with the largest difference (points of share) | 10.9 | 7.2, nearer in 7 of 10 |
+
+The condition was that the error against the rating falls; it did not. The last row was a blind look: agents that knew neither split said who launches in 200 pictures
+taken when the bar went up. In those ten alliances the rating itself is 11.0 points off, as far as today's split. So the rating, a team's usual share, is a weak
+judge of single matches in which one robot scores nearly everything, and the counter is probably better there than the first two rows say. That is a reading after
+the fact, from ten alliances chosen for their difference, and no reason to turn it on. Where the counter was wrong it missed a robot that launches slowly
+and steeply right beside or behind the hub (`2026nccab_qm35` red, `2026nccab_qm21` blue: about a quarter of the fuel seen, 1 and 4% in the count).
+A rule that asks for at least as many attempts as fuel does not sort the good alliances from the bad ones (10.7 to 12.3 points off the rating where it holds).
+
+**To try it again:**
+
+- another event, not Cabarrus (Mid-Atlantic: 147 matches, the whole field from above, 1080p60, sightings kept), and no limit chosen on it;
+- the video as the judge, written down first: a blind look at 20 or more alliances drawn at random, not at the ones that differ most;
+- something against the misses beside and behind the hub, for example a detector for small fuel; below about 130 px a ball the simulated matches say nothing.
+
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
 The launch finder ignores yellow blobs larger than a cap. By default each match's own camera fit picks the cap, in the batch and in the single-match
@@ -1228,6 +1264,22 @@ blob finder makes the difference is not known). That gives 402 rows
 in `launches.csv` on the Mac and 421 on the PC, with the same code (24 Dec 2026, experiment 109; one match). So repeat a step that reads the video on the
 machine that made the event, or the whole event on one machine, and compare two versions only when one machine made both. Counting again from
 kept sightings does not read the video and gave the same numbers on both (five Utah matches).
+
+### Joining the pieces of one flight (tried, not merged)
+
+A ball that is hidden for a moment gives two pieces, and each can become a launch. Experiment 109 joined two pieces also when they share one or two frames anywhere in the
+picture (`FRC_SHOTS_SEAM_MERGE=any`), and when the second goes on as the first one's fit predicts with 2 px more room for every frame between them. On twelve simulated matches,
+compared with the true paths:
+
+| | Before | Joined |
+|---|---|---|
+| Balls counted a second time | 938 | 581 |
+| Different balls found | 7,081 | 7,124 |
+| Wrong launches a match | 139 | 114 |
+| Error of the fuel per robot | 11.0 | 11.5 |
+
+The counts get cleaner, the split does not get better (most of the loss is one match, `cmp_f1m1`, 17.3 to 21.2). On twenty real matches no robot's fuel moved by more than 2 beyond
+what the larger blob area does. The code is on branch `fix/join-pieces` (654f419), for the day the launches themselves are published from this stage.
 
 ### Shots speed settings
 
@@ -1422,8 +1474,9 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
     read only the crops that tie. The per-number medians are then taken over the tied crops only.
     `end_crops.csv` gains a column `tied`.
   - `FRC_IDENTITY_SHORT=1`: reads a little over half of the bumper slices (the wide slice first, the others only where a
-    number may be legible, and no more crops of a robot that was just read clearly). Off by default and not in
-    `PIPELINE_DEFAULTS`; needs windows `few4`. Results differ slightly from the full reading: see
+    number may be legible, and no more crops of a robot that was just read clearly). Off in the code; a default of the
+    batch runner and the single-match command since 24 Dec 2026, where `FRC_IDENTITY_SHORT=0` reads every slice as before. Needs
+    windows `few4` (with another window set or a cascade the default stays off). Results differ slightly from the full reading: see
     [identity.md](identity.md#the-short-reading-experiment-106-24-dec-2026).
   - `FRC_IDENTITY_END_PRETRACK`: what end views do on a match without earlier tracks. `auto` runs the tracker inside
     the stage on this run's main-view reads and ties the end-view crops to those tracks; `always` does that even
@@ -1435,7 +1488,7 @@ uv run frc-vision-scout track <match> --force --auto-identity   # same as FRC_ID
   environment only when the variable is not set at all. `batch.main` calls it for `batch run` with identity on;
   `cli.main` calls it for `frc-vision-scout identify` and for `run` with identity on. The values: windows `few4`,
   `FRC_IDENTITY_FAST=1`, `FRC_IDENTITY_THREADS=4`, `FRC_IDENTITY_MERGE_ADAPTER=1`, `FRC_IDENTITY_STEP=20`,
-  `FRC_IDENTITY_END_TIED=1`, `FRC_IDENTITY_END_PRETRACK=auto`. To keep an old value, set the variable explicitly
+  `FRC_IDENTITY_END_TIED=1`, `FRC_IDENTITY_END_PRETRACK=auto`, `FRC_IDENTITY_SHORT=1`. To keep an old value, set the variable explicitly
   (for example `FRC_IDENTITY_STEP=10`); an empty value means the code default (so `FRC_IDENTITY_END_PRETRACK=`
   skips end views on a match without tracks, as before). `python -m frc_vision_scout.identity` and direct calls of
   `identity.run` use the code defaults. The adapter (`FRC_IDENTITY_ADAPTER`) and end views (`FRC_IDENTITY_ENDVIEW`)

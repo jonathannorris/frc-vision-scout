@@ -92,11 +92,11 @@ def joined(names: list[str]) -> str:
 
 
 def which(names: list[str], every: list[str]) -> str:
-    """The names, or "every event" (but the one or two that are missing) where that is shorter."""
+    """The names, or "every event" (but the few that are missing) where that is shorter."""
     rest = [x for x in every if x not in names]
     if len(every) > 1 and not rest:
         return "every event"
-    return f"every event but {joined(rest)}" if len(rest) <= 2 < len(names) else joined(names)
+    return f"every event but {joined(rest)}" if len(rest) <= 4 and len(names) > 2 and len(names) > len(rest) else joined(names)
 
 
 def merge(rows: list[dict], n: dict[str, Counter]) -> list[tuple[dict, Counter]]:
@@ -234,7 +234,7 @@ def show(idx: dict, n: dict[str, Counter], root: Path) -> None:
     old = (season.get("extras") or {}).get("matches", 0)   # files written before "passes" and "dead" were added
     print(f"passes for {(season.get('passes') or {}).get('matches', old)} matches, "
           f"dead time for {(season.get('dead') or {}).get('matches', old)}")
-    files = [p for p in root.rglob("*") if p.suffix in (".json", ".jpg") and p.is_file()]
+    files = [p for p in root.rglob("*") if p.suffix in (".json", ".jpg") and p.is_file() and p.parent != root / "epa"]  # epa/ is not published
     print(f"{len(files):,} files, {sum(p.stat().st_size for p in files) / 1e6:,.0f} MB\n")
     print(f"{'event':12}{'on site':>10}{'grades':>8}{'C / P / U %':>14}{'both':>6}{'views':>7}{'flagged':>9}{'absent':>8}")
     for ev in sorted(n):

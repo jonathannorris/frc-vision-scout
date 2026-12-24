@@ -7,6 +7,7 @@
     {"name": "San Francisco", "region": "California", "events": ["2026casnf"], "detector": "houston", "scoring": "two-way"},
     {"name": "Utah", "region": "Utah", "events": ["2026utwv"], "detector": "houston", "scoring": "two-way"},
     {"name": "Sacramento", "region": "California", "events": ["2026casac"], "detector": "houston", "scoring": "two-way"},
+    {"name": "Hemlock", "region": "Michigan", "events": ["2026micmp3"], "detector": "v4", "scoring": "two-way"},
     {"name": "UNC Asheville", "region": "North Carolina", "events": ["2026ncash"], "detector": "v4", "scoring": "two-way"},
     {"name": "Cabarrus", "region": "North Carolina", "events": ["2026nccab"], "detector": "v4", "scoring": "two-way"},
     {"name": "Niagara", "region": "Ontario", "events": ["2026onwel"], "detector": "v4", "scoring": "two-way"},
