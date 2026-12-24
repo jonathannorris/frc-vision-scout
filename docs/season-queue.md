@@ -86,6 +86,9 @@ camera are reused:
 
 ### Videos that are here already
 
+`"singles": {"folder": ..., "why": ..., "files": [{"file": "2026onwel_sf13m1__replay", "id": <YouTube id>, "name": ...}]}` in `queue_page.json` adds a list of single videos to fetch into a folder of their own,
+for example the second video of a match.
+
 `"skip": {"2026arc": ["2026arc_qm2", ...]}` in `queue_page.json` adds a section behind the download lists that names the videos of an event to download
 that are on the NAS elsewhere. The two lists above it keep their form, so the downloading program may ignore it and fetch whole events.
 

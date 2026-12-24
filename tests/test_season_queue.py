@@ -718,3 +718,14 @@ if __name__ == "__main__":
             fn(Path(tempfile.mkdtemp()))
             print(name, "passed", flush=True)
     print("ok")
+
+
+def test_page_lists_single_videos():
+    one = {"file": "2026onwel_sf13m1__replay", "id": "eEcLZMa3Khw", "name": "Niagara playoff 13, second video"}
+    page = {"progress": False, "singles": {"folder": "Replays", "why": "Played again.", "files": [one]}}
+    now = [{"key": "2026ncelo", "name": "Elon University", "matches": 73, "with_video": 73}]
+    text, plain = (SP.render([], p, now, []) for p in (page, {"progress": False}))
+    assert "- `2026onwel_sf13m1__replay` | Niagara playoff 13, second video | https://www.youtube.com/watch?v=eEcLZMa3Khw\n" in text and "folder named `Replays`" in text
+    i = text.index("## Single videos to download")
+    assert text[:i].splitlines()[4:] == plain[:plain.index("## Progress")].splitlines()[4:]      # the two lists another program reads stay as they are
+    assert "Single videos" not in plain and SP.render([], {**page, "singles": {}}, now, []).count("Single videos") == 0
