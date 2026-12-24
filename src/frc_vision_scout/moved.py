@@ -5,6 +5,7 @@ imports from the new place. Installed once, by the package's __init__; it is ask
 import importlib
 import importlib.abc
 import importlib.machinery
+import os
 import sys
 
 PACKAGE = __name__.rpartition(".")[0]
@@ -35,6 +36,15 @@ class OldNames(importlib.abc.MetaPathFinder, importlib.abc.InspectLoader):
         return False
 
 
+def check(folder: str) -> None:
+    """A copy of the code that was updated without deleting may still hold the old files. They would win over the table above, and scripts would run old code
+    without a word."""
+    left = sorted(f for f in os.listdir(folder) if f.endswith(".py") and f[:-3] in MOVED)
+    if left:
+        raise ImportError(f"old files in {folder}: {', '.join(left)}: delete them, they live in seasons/y2026 now")
+
+
 def install() -> None:
+    check(os.path.dirname(os.path.abspath(__file__)))
     if not any(type(f).__name__ == "OldNames" for f in sys.meta_path):
         sys.meta_path.append(OldNames())

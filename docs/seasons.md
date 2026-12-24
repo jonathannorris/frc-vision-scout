@@ -78,7 +78,8 @@ Each step is one commit, tested on finished 2026 matches with byte-for-byte equa
 2. **Done (24 Dec 2026): stages after the tracker as a list of the season.** `game.STAGES` names them; the batch, the command line and the queue build their
    lists from it. How each stage is run still stands in `batch.task_post` and `cli.run_stage`; that moves with the modules in step 3.
 3. **Done (24 Dec 2026): the scoring modules moved into `seasons/y2026/`:** 19 modules of `shots*`, `view_*`, `fuel*`, `standstill`, `results_screen`, `right_play` and their two data files. Only imports changed.
-   Old names go on working (`moved.py`), also `python -m frc_vision_scout.fuel`; code of the package imports from the new place. **`native` stayed:** the tracker's solver is one of its kernels. `prefetch` went to
+   Old names go on working (`moved.py`), also `python -m frc_vision_scout.fuel`; code of the package imports from the new place. A copy of the code updated without deleting
+   (rsync without `--delete`) would keep the old files, and those would win: the package then refuses to be imported and names them. **`native` stayed:** the tracker's solver is one of its kernels. `prefetch` went to
    `parallel` and `row_comb` to `interlace`, because the detector and every video use them. `batch.task_post`, `cli.run_stage`, `one_pass`, `overlay`, `dashboard_export` and `native` still name 2026's modules
    themselves; a second game with scoring needs a place there for its own, and what that has to look like shows only with the game.
 4. **The export in two halves:** tracks, names, distances, headings (shared) and the game's tables (season). The biggest step, since `dashboard_export` and

@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 import frc_vision_scout
-from frc_vision_scout.moved import MOVED
+from frc_vision_scout.moved import MOVED, check
 
 
 def test_an_old_name_is_the_same_module():
@@ -36,3 +36,17 @@ def test_an_unknown_name_is_still_an_error():
 def test_python_m_with_the_old_name():
     out = subprocess.run([sys.executable, "-m", "frc_vision_scout.fuel", "--help"], capture_output=True, text=True)
     assert out.returncode == 0 and "usage" in out.stdout.lower(), out.stderr[-500:]
+
+
+def test_a_file_left_in_the_old_place_stops_the_import(tmp_path):
+    (tmp_path / "track.py").touch()
+    (tmp_path / "shots.pyc").touch()
+    check(str(tmp_path))
+    for f in ("shots.py", "fuel.py"):
+        (tmp_path / f).touch()
+    try:
+        check(str(tmp_path))
+    except ImportError as e:
+        assert "fuel.py, shots.py: delete them, they live in seasons/y2026 now" in str(e) and "track" not in str(e)
+    else:
+        raise AssertionError("not noticed")
