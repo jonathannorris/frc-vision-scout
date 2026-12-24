@@ -253,6 +253,26 @@ def test_the_field_camera_believes_a_lost_robots_launches(monkeypatch, native_):
     assert n["lost"] >= 8 and n["seen"] == 0
 
 
+def test_a_broadcast_stall_is_no_match_time():
+    """2026onwin_qm32: 10 s frozen and replayed. Nobody is lost during it, and what is launched in it counts nowhere."""
+    from frc_vision_scout.stalls import FrameMap
+
+    stall, seen = FrameMap([(50, 90)]), np.ones((FRAMES, 6), bool)
+    seen[48:92, 3] = False                                           # found up to the cut and 2 frames after it
+    cut = stall.in_cut(np.arange(FRAMES))
+    away = VL.Sources(_still(), 0, seen)
+    src = VL.Sources(_still(), 0, seen, cut=cut)
+    assert away.carried[70, 3] and not src.carried[:, 3].any() and (src.loose == VL.ROBOT[0]).all()
+    seen[90:110, 3] = False
+    assert VL.Sources(_still(), 0, seen, cut=cut).carried[100, 3]     # lost after it all the same
+    cam = _camera()
+    d, masks = _scene([_shot(f, (3.0, 2.6)) for f in (20, 60, 75, 100)], cam)
+    c = VL.count([VL.Picture(1, cam, d, masks, 0)], VL.Sources(_still(), 0), [])
+    ev, rob = VL.tables(c, 0, FRAMES, {}, stall)
+    assert len(ev) == 2 and not stall.in_cut(ev.launch_frame.to_numpy()).any() and rob.set_index("slot").launches["B1"] == 2
+    assert len(VL.tables(c, 0, FRAMES, {})[0]) == 4
+
+
 def test_a_ball_into_this_hub_is_never_the_other_alliances_pass():
     tracks = _still()
     tracks[:, 0] = (3.0, 2.6)                                      # a red robot stands where the blue shooter is

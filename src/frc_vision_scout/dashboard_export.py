@@ -633,6 +633,7 @@ def launch_tables_of(match_id: str, src: dict) -> dict:
     """src with launches.csv and shooting.csv from the counter that gives tables.robot_launches, for the alliances it
     counted (fuel_views.launch_tables); src itself when the fuel stage ran with FRC_FUEL_FROM_VIEWS=0."""
     from . import fuel_views as FV
+    from . import stalls as ST
 
     rows = (src.get("fuel_report.json") or {}).get("robot_launches") or []
     if "launches.csv" not in src or all(r.get("source") == "none" for r in rows):
@@ -640,6 +641,7 @@ def launch_tables_of(match_id: str, src: dict) -> dict:
     views = FV.read(match_id, None, 0, 10 ** 9)
     if not views["alliances"]:
         return src
+    views["events"] = ST.frame_map(match_id, OUT_DIR / match_id).drop_rows(views["events"], "launch_frame").reset_index(drop=True)      # counted before the counter knew of stalls
     out = dict(src)
     for name, df in zip(("launches.csv", "shooting.csv"), FV.launch_tables(match_id, views)):
         df = df.astype(object).where(df.notna(), "")

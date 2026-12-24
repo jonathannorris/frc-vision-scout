@@ -523,16 +523,17 @@ def link(d: np.ndarray, hub_uv=None, p: dict = LINK) -> list[np.ndarray]:
 class Sources:
     """Where a ball can come from: the six robots (tracked centre at the launch frame), people and hubs."""
 
-    def __init__(self, xy: np.ndarray, f0: int, seen: np.ndarray | None = None, homeward: bool = True):
+    def __init__(self, xy: np.ndarray, f0: int, seen: np.ndarray | None = None, homeward: bool = True, cut: np.ndarray | None = None):
         """xy: (frames, 6, 2) from frame f0, NaN = unknown. seen: (frames, 6), whether the tracker found the robot in that
         frame; where it only carried the track on, the launch point may lie further off (None: found everywhere).
-        homeward: robots outside their own side are expected to throw toward their own wall."""
+        homeward: robots outside their own side are expected to throw toward their own wall.
+        cut: (frames,), a broadcast stall is no match time (stalls.py): nobody is lost during it."""
         self.xy, self.f0 = xy, f0
         self.expected = toward_hub if homeward else partial(toward_hub, homeward=False)      # velocity prior
         self.loose = np.full(xy.shape[:2], ROBOT[0])          # m, spread of the launch point across the floor
         self.carried = np.zeros(xy.shape[:2], bool)           # the tracker had lost the robot and only carried its position on
         if seen is not None:
-            n = np.arange(len(seen))[:, None]
+            n = (np.arange(len(seen)) if cut is None else np.cumsum(~cut) - 1)[:, None]
             last = np.maximum.accumulate(np.where(seen, n, -9999), 0)
             following = np.minimum.accumulate(np.where(seen, n, 9999 + len(seen))[::-1], 0)[::-1]
             unseen = np.minimum(n - last, following - n)       # frames to the nearest detection
@@ -1461,13 +1462,13 @@ def span(shots: int, doubts: float, pairs: int, field: bool = False) -> tuple[in
             int(np.ceil(shots + high[0] + high[1] * shots + pairs)))
 
 
-def tables(c: Counter, start: int, end: int, teams: dict) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(flights, robots). Match time only: launch frames start..end - 1."""
+def tables(c: Counter, start: int, end: int, teams: dict, stalls=None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(flights, robots). Match time only: launch frames start..end - 1, none in a broadcast stall (stalls.FrameMap): its replayed part would count twice."""
     two = c.pairs()
     rows = []
     for n, x in enumerate(c.rows):
         f = int(round(x["f0"]))
-        if not start <= f < end or x["target"] == "hub_exit" or not (x["own"] or x["i"] < 0):
+        if not start <= f < end or x["target"] == "hub_exit" or not (x["own"] or x["i"] < 0) or (stalls is not None and stalls.dropped(f)):
             continue
         if x["target"] == "pass" and x["evidence"] < PASS_EVIDENCE:
             continue
@@ -1545,9 +1546,11 @@ class Scene:
     seen: np.ndarray
     teams: dict
     seen_before: list
+    stalls: "object" = None                      # stalls.FrameMap: frames that are no match time, or show a frozen picture
 
     def sources(self, homeward: bool) -> Sources:
-        return Sources(self.xy, self.f0, self.seen, homeward)
+        cut = None if self.stalls is None or not self.stalls.cuts else self.stalls.in_cut(np.arange(self.f0, self.f0 + len(self.xy)))
+        return Sources(self.xy, self.f0, self.seen, homeward, cut)
 
 
 def _match_frames(match_id: str) -> tuple[int, int]:
@@ -1585,6 +1588,7 @@ def scene(match_id: str, passes: bool = False) -> Scene | None:
     """None for a match without a picture to count in. passes: the field picture is searched too (view_passes)."""
     from .config import out_dir
     from .layout import match_spec
+    from .stalls import frame_map
     from .track import load_tracks
 
     od = out_dir(match_id)
@@ -1608,7 +1612,7 @@ def scene(match_id: str, passes: bool = False) -> Scene | None:
         seen[q.frame.to_numpy(int) - f0, k] = (q.status == "detected").to_numpy()
         if len(q) and pd.notna(q.team.iloc[0]):
             teams[s] = int(q.team.iloc[0])
-    return Scene(start, end, n, field, pics, balls, xy, f0, seen, teams, field_launches(pd.read_csv(od / "launches.csv")))
+    return Scene(start, end, n, field, pics, balls, xy, f0, seen, teams, field_launches(pd.read_csv(od / "launches.csv")), frame_map(match_id))
 
 
 def keep_sightings(match_id: str) -> None:
@@ -1647,6 +1651,7 @@ def _write_throws(od, match_id: str, m: Scene, launches: pd.DataFrame) -> dict:
         pic = next((p for p in m.pics if p.ends[0] == al), None)
         f, v = 99.0 if field is None else throw_shown(field, window, al), None if pic is None else throw_shown(pic.cam, pic.pane, al)
         got = alone(human_throws(pic, src, teleop), launches, teleop) if pic is not None and v >= VIEW_ENOUGH else []
+        got = [t for t in got if m.stalls is None or not m.stalls.dropped(int(round(t["launch_frame"])))]
         rows += got
         out[("red", "blue")[al]] = dict(field_shows=round(f, 1), view_shows=None if v is None else round(v, 1), found=len(got), counts=throws_from(f, v))
     pd.DataFrame(rows, columns=["launch_frame", "alliance", "points", "first", "last", "rms", "better_by"]).to_csv(od / THROWS_FILE, index=False)
@@ -1667,7 +1672,7 @@ def run(match_id: str) -> dict | None:
     t1 = time.time()
     version = 2 if m.field else shots_version()
     c = count(m.pics, m.sources(homeward=version == 3), m.seen_before, m.n)
-    flights_, robots = tables(c, m.start, m.end, m.teams)
+    flights_, robots = tables(c, m.start, m.end, m.teams, m.stalls)
     if passes:
         flights_, robots = PS.add(match_id, m, flights_, robots, c if version == 3 else None)
     flights_.to_csv(od / EVENTS_FILE, index=False)
