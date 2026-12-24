@@ -395,7 +395,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
 
 <section>
   <h2>Scoring truth: who sent each piece of fuel, and what became of it</h2>
-  <p>The owner wants videos with "exact known positions for the robots and exactly known how many balls each robot scores and misses". The first four renders could not give that: they replayed the fuel the pipeline had seen leave robots in the real match, so 236 of 445 pieces had no robot attached and only 12 missed.</p>
+  <p>The videos should come with exactly known robot positions, and exactly how much fuel each robot scores and misses. The first four renders could not give that: they replayed the fuel the pipeline had seen leave robots in the real match, so 236 of 445 pieces had no robot attached and only 12 missed.</p>
   <p>From the fifth render the robots still drive the real match's tracks, but their scoring is planned. Each robot has its own fuel mechanism (how far its fuel scatters, a steady error in range, a rate, a longest range). It tries to score when its hub is lit, it is in range, nearly still, and has fuel, which is its preload of 8 plus what it has collected from the floor. Robots far from their hub sometimes lob passes toward their own end. Nobody decides the outcome: each piece of fuel is flown by the physics, and a piece of fuel that drops through the hub has scored. A miss is sorted by where it came down.</p>
   <div class="card scroll">
     <table>
@@ -517,7 +517,8 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
     <li><b>Lighting came first.</b> Proper lighting took the detector from almost nothing to about half. The rest of the gap to real crops is the robots' shape and detail, which is what the photo-library robots are for.</li>
     <li><b>Camera-fit testing works now.</b> On Blender frames the automatic fit landed 1.3 ft from the true camera, with floor positions off by at most 0.15 ft.</li>
     <li><b>A low residual does not prove a good fit.</b> On flat test frames the same fit reported a good 0.32 px residual while sitting 5.3 ft from the true camera. Real video cannot show this, because the true camera is never known.</li>
-    <li><b>Not measured:</b> the detector on the current robots, bumper-number reading, the finder of fuel leaving robots on rendered fuel, and whether training on simulated frames helps on real ones.</li>
+    <li><b>Not measured:</b> in this first round: the detector on the current robots, bumper-number reading, and the finder of fuel leaving robots on rendered fuel.</li>
+    <li><b>Training on simulated frames helps on real ones.</b> Tested on 21 December on 372 real frames that no training used, labelled by Claude agents. The robot detector found 65% of the hard-to-see robots before, 78% after training on more real pictures, and 83% when frames from six simulated matches were added too. The cost: boxes on something that is no labelled robot rose from 27 to 66 with the real pictures alone, and to 59 with both.</li>
   </ul>
 </section>
 

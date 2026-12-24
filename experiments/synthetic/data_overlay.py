@@ -32,7 +32,7 @@ video, once with the robots named by the bumper-number reader (--data) and once 
 and a label "B <team> | V <team>" in magenta (no team on one side counts as different); robots are paired across the
 two exports per frame on field position (see Compare). Geometry and launch marks are the bumper export's.
 
-The panel (20 December evening, after the owner's "cut it down to just one or two lines"): by default a slim dark
+The panel (20 December evening, the owner wanted less text): by default a slim dark
 strip of two lines in the lowest rows of the field picture (meta.field_view; the near barrier and the audience), so
 nothing is drawn over the alliance-camera pictures (on the Championship layout, score bar on top, whose field picture
 ends at the near field edge: just under the field picture, slim_strip_box), with no key and no sample labels (draw_slim_strip). Line 1: the
@@ -128,7 +128,7 @@ Needs only numpy and Pillow, and ffmpeg for video, so it runs on a rented machin
 
 Whole videos are not for the Mac (it must not decode whole matches): stills there, the video elsewhere.
 
-Speed (experiment 77, 20 December 2026; docs/reviews/2026-12-19-video-overlay-performance.md): decoding, painting and
+Speed (experiment 77, 20 December 2026): decoding, painting and
 encoding run at the same time (run_frames: a reading thread, the painting in the main thread, a writing thread), the
 pictures travel as rgb0 so each is painted where it was read (rgb24 as before with --small, or if Pillow fails the
 start-up check rgb0_inplace_ok), and the painting keeps memos of text widths and bitmaps (Draw), the trail's points
@@ -1658,7 +1658,7 @@ def main():
 # owner's target of 20 December 2026: YouTube-like quality, about 2.5-3.5 Mbit/s), fastest first, with every label
 # still readable on the worst frames (judged by a Claude agent): libx265 superfast CRF 26 (75 MB for qualification
 # 96, 2.8 Mbit/s; ultrafast smeared changing digits), hevc_videotoolbox -q:v 46 (94 MB, 3.5 Mbit/s with the sound).
-# Measurements: docs/reviews/2026-12-19-video-overlay-performance.md, section "Encoders".
+# Measured in experiment 77, 20 December 2026.
 # hevc_vaapi is left out: on the home PC's GPU its files decode to broken pictures (SSIM 0.25 against the painted
 # frames on qualification 96, at QP 18 to 24; ffmpeg's decoder reports CABAC errors).
 ENCODERS = ("auto", "hevc_videotoolbox", "libx265", "libx264", "h264_videotoolbox", "h264_vaapi")
