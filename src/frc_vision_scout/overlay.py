@@ -620,7 +620,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     t0 = time.time()
     share = None
     if step == 1:
-        from . import shots_detect
+        from .seasons.y2026 import shots_detect
 
         if shots_detect.shared_enabled():   # FRC_SHARE_BLOBS: shots blobs from this video pass
             share = shots_detect.BlobCollector(match_id)
@@ -675,7 +675,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     with open(od / "overlay_summary.json", "w") as fh:
         json.dump(summary, fh, indent=2)
     if step == 1:
-        from . import results_screen
+        from .seasons.y2026 import results_screen
 
         if "fuel" in game.STAGES and results_screen.enabled():      # the fuel that still counts after the bar has stopped
             screen = results_screen.run(match_id, ev.get("match_end"))

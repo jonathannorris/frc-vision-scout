@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
-from . import field_geometry as GEO
+from ... import field_geometry as GEO
 from . import view_balls as VB
 from . import view_launches as VL
 from .shots import PASS_GAIN_M
@@ -62,8 +62,8 @@ def enabled() -> bool:
 
 def possible(match_id: str) -> bool:
     """The split layout with a field calibration."""
-    from .config import out_dir
-    from .layout import COMPOSITES, match_spec
+    from ...config import out_dir
+    from ...layout import COMPOSITES, match_spec
 
     return match_spec(match_id) != COMPOSITES["cmp2026"] and (out_dir(match_id) / "calibration.json").exists()
 
@@ -83,7 +83,7 @@ def banner(match_id: str, start: int, end: int, n: int = 40) -> tuple:
     """From the kept field sightings, else from n frames of the video."""
     grey = VB.kept_grey(match_id)
     if grey is None:
-        from .video import read_frame
+        from ...video import read_frame
 
         total, got = np.zeros((VB.GREY_ROWS, 1920), np.int64), 0
         for f in np.linspace(start, end - 1, n).astype(int):
@@ -108,7 +108,7 @@ class FieldPicture(VL.Picture):
 
 
 def field_picture(match_id: str, start: int, end: int, n: int) -> FieldPicture:
-    from .field import load_calibration
+    from ...field import load_calibration
 
     d, masks = VB.search(match_id, start, end, n, AREA)
     pane = VL.Pane(cols=960, right=1917, bottom=538, low=535, hidden=banner(match_id, start, end), low_row=np.inf, over=OVER)
@@ -246,7 +246,7 @@ def report(robots: pd.DataFrame) -> dict:
 def run(match_id: str) -> dict | None:
     """The passes of a match counted before (view_launches.csv), added to its files; every other row stays as it is. None for
     a match they cannot be counted in."""
-    from .config import out_dir
+    from ...config import out_dir
 
     od = out_dir(match_id)
     files = [od / f for f in (VL.EVENTS_FILE, VL.ROBOTS_FILE, VL.REPORT_FILE)]

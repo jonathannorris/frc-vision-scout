@@ -46,12 +46,22 @@ def layout_parts(spec) -> dict[str, tuple[tuple[int, int], tuple[int, int]]]:
     return {"field": ((0, 1080), (176, 800))}
 
 
+def row_comb(a: np.ndarray, b: np.ndarray) -> float:
+    """How striped the moving parts of picture b are (a = the frame before): difference of a row to the next rows over its
+    difference to the rows after them. About 0.5 for a normal picture, over 1.6 for one woven from two instants."""
+    a, b = (cv2.cvtColor(x, cv2.COLOR_BGR2GRAY).astype(np.float32) for x in (a, b))
+    moving = abs(a - b)[2:-2] > 25
+    if moving.sum() < 500:
+        return float("nan")
+    near = abs(b[2:-2] - 0.5 * (b[1:-3] + b[3:-1]))[moving].sum()
+    return float(near / max(abs(b[2:-2] - 0.5 * (b[:-4] + b[4:]))[moving].sum(), 1e-6))
+
+
 def measure(match_id: str) -> dict[str, float | None]:
     """The comb of each part, None without enough movement."""
     from .config import video_frame_step, video_path
     from .layout import match_spec
     from .video import open_video
-    from .view_balls import row_comb
 
     cap, k = open_video(video_path(match_id)), video_frame_step(match_id)
     n, parts_, got = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), layout_parts(match_spec(match_id)), {}

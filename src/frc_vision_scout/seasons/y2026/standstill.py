@@ -263,7 +263,7 @@ def main() -> int:
     """python -m frc_vision_scout.standstill <match> ...: matches whose score bar is mended. Reads the match's own files (FRC_OUT_DIR)."""
     import sys
 
-    from . import config as cfg
+    from ... import config as cfg
     from . import fuel as F
 
     for m in sys.argv[1:]:

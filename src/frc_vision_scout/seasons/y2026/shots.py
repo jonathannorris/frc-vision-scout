@@ -59,15 +59,15 @@ import time
 import numpy as np
 import pandas as pd
 
-from . import field_geometry as GEO
-from .config import DEFAULT_MATCH_ID, out_dir, work_dir
-from . import config as cfg
-from .field import load_calibration, zone_of
-from . import native
+from ... import field_geometry as GEO
+from ...config import DEFAULT_MATCH_ID, out_dir, work_dir
+from ... import config as cfg
+from ...field import load_calibration, zone_of
+from ... import native
 from . import shots_fastfit as FAST
 from .shots_detect import Linker, above_window_rows, area_max, detect_blobs
 from .shots_fit import BALL_R, FL_MAX, RayModel, crossing_time, fit_anchored, fit_floor, fit_free, trajectory
-from .track import load_tracks, track_window, video_frames
+from ...track import load_tracks, track_window, video_frames
 
 SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
 # Human players throw fuel too (seen in qm31: in auto, arcs into each hub start at the outpost corner,
@@ -883,7 +883,7 @@ def _mean_conf(L: pd.DataFrame, n: int, f0: int, at=None) -> np.ndarray:
 def periods(match_id: str) -> list[tuple[str, int, int]]:
     """(name, first frame, end frame) of auto and each shift (video frames). Shift changes read in a broadcast
     stall's cut (stalls.py: the replay shows the score bar of moments already shown) are left out."""
-    from . import stalls as ST
+    from ... import stalls as ST
 
     summ = json.loads((out_dir(match_id) / "overlay_summary.json").read_text())
     ev = summ["events"]
@@ -1031,7 +1031,7 @@ def detect_launches(match_id: str, f_start: int | None = None, f_stop: int | Non
 def drop_stall_launches(match_id: str, L: pd.DataFrame, stats: dict) -> pd.DataFrame:
     """Launches whose launch frame lies in a broadcast stall's cut (stalls.py) are dropped: the frozen picture shows
     no flight and the replay shows flights already counted before the freeze. Recorded in stats["broadcast_stalls"]."""
-    from . import stalls as ST
+    from ... import stalls as ST
 
     fm = ST.frame_map(match_id)
     if fm.empty or not len(L):
@@ -1074,7 +1074,7 @@ def dedupe_rows(rows: list[dict]) -> tuple[list[dict], int]:
 def run(match_id: str = DEFAULT_MATCH_ID, f_start: int | None = None, f_stop: int | None = None,
         verify: bool = True) -> dict:
     cfg.use_match(match_id)
-    from .overlay import require_events
+    from ...overlay import require_events
 
     require_events(match_id)   # clear error when the score bar gave no match period
     t0 = time.time()
@@ -1104,7 +1104,7 @@ def write_outputs(match_id: str, L: pd.DataFrame, stats: dict, tracks: pd.DataFr
     suffix = "_partial" if partial else ""
     wd = work_dir(match_id, "shots")
     L.to_csv((wd if partial else od) / f"launches{suffix}.csv", index=False)
-    from . import stalls as ST
+    from ... import stalls as ST
 
     S = shooting_table(L, tracks, rob, ST.frame_map(match_id))
     S.to_csv((wd if partial else od) / f"shooting{suffix}.csv", index=False)

@@ -80,7 +80,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from . import field_geometry as G
-from . import right_play
+from .seasons.y2026 import right_play
 from . import tba as TBA
 from .config import OUT_DIR, PROJECT_ROOT, VIDEO_DIR, event_excluded, load_match_info, match_excluded
 
@@ -632,7 +632,7 @@ def signatures_unchanged(match_id: str, sig: dict) -> list[str]:
 def launch_tables_of(match_id: str, src: dict) -> dict:
     """src with launches.csv and shooting.csv from the counter that gives tables.robot_launches, for the alliances it
     counted (fuel_views.launch_tables); src itself when the fuel stage ran with FRC_FUEL_FROM_VIEWS=0."""
-    from . import fuel_views as FV
+    from .seasons.y2026 import fuel_views as FV
     from . import stalls as ST
 
     rows = (src.get("fuel_report.json") or {}).get("robot_launches") or []
@@ -918,7 +918,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     if not fm.empty:   # in a cut the score bar shows what it showed on the frame before (the frozen picture)
         ovd = {k: fm.hold_list(v) for k, v in ovd.items()}
     if src.get("bar_mended.json"):   # the broadcast's score bar stood still for a while: the bar the fuel stage worked with
-        from . import standstill as SS
+        from .seasons.y2026 import standstill as SS
 
         ovd, osum = SS.apply(ovd, src.get("overlay_summary.json") or {}, src["bar_mended.json"])
         src = {**src, "overlay_summary.json": osum}
@@ -1076,7 +1076,7 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
     certainty = None
     if tables.get("robot_launches"):   # which of these shots were fired under an unknown name (fuel_views.with_unsure)
         from . import identity_certainty as IC
-        from .fuel_views import with_passes, with_unsure
+        from .seasons.y2026.fuel_views import with_passes, with_unsure
 
         if IC.enabled():
             certainty = IC.export_fields(match_id, SLOTS, tf0, tf1, fps, OUT_DIR / match_id)

@@ -139,7 +139,7 @@ def _f(a) -> np.ndarray:
 # ------------------------------------------------------------------------------------------------ shots
 def solve_batch(d, frames, C, f, fps, fl, xy, priors, hub=None, th_h=None):
     """shots_fastfit._solve_batch without its trajectory points: th (T,R,6), res (T,R), rms (T,R)."""
-    from .shots_fit import G, SIG_HUB, SIG_PX
+    from .seasons.y2026.shots_fit import G, SIG_HUB, SIG_PX
     T, n, _ = d.shape
     R = fl.shape[1]
     th, res, rms = np.empty((T, R, 6)), np.empty((T, R)), np.empty((T, R))
@@ -150,7 +150,7 @@ def solve_batch(d, frames, C, f, fps, fl, xy, priors, hub=None, th_h=None):
 
 def free_fits(rays, tau, C, f) -> tuple[float, float, np.ndarray]:
     """shots_fit: (fit_free's rms, fit_floor's rms, the rolling ball's x, y a point)."""
-    from .shots_fit import BALL_R, G
+    from .seasons.y2026.shots_fit import BALL_R, G
     out, floor = np.empty(2), np.empty((len(tau), 2))
     _call("free_fits", _f(rays), _f(tau), _f(C), f, np.array([G, BALL_R]), out, floor)
     return float(out[0]), float(out[1]), floor
@@ -158,7 +158,7 @@ def free_fits(rays, tau, C, f) -> tuple[float, float, np.ndarray]:
 
 def link_blobs(frames: list, blobs: list) -> list[dict]:
     """The chains that shots_detect.Linker gives for these frames (step after step, then flush), in its order."""
-    from . import shots_detect as S
+    from .seasons.y2026 import shots_detect as S
     if not frames:
         return []
     b = np.array([x for rows in blobs for x in rows], float).reshape(-1, 5)
@@ -176,14 +176,14 @@ def link_blobs(frames: list, blobs: list) -> list[dict]:
 # ------------------------------------------------------------------------------------------------ fuel from the views
 @functools.lru_cache(None)
 def _constants() -> np.ndarray:
-    from . import view_launches as V
+    from .seasons.y2026 import view_launches as V
     return np.array([V.G, V.BALL_R, V.FPS, *V.HUBS[0], *V.HUBS[1], V.HUB_Z, *V.OWN_X, V.T_HUB, V.RISE, V.RISE_SD, V.PASS_TO, V.PASS_S, V.PASS_MAX,
                      *V.PASS_SD, V.HUB_NEAR, V.NOT_THEIRS, V.REACH, *V.SPEEDS, V.SIZE_SD, V.SIZE_MAX, V.GEO.FIELD_LENGTH, *V.ROBOT[:2]], float)
 
 
 @functools.lru_cache(None)
 def _gates() -> tuple:
-    from . import view_launches as V
+    from .seasons.y2026 import view_launches as V
     return np.array([V.GATE, V.GATE_NEAR, V.GATE_PX, V.SIZE_LO, V.SIZE_HI], float), _f(V._DISC)
 
 
@@ -208,13 +208,13 @@ def _sources(src):
 
 @functools.lru_cache(None)
 def _leads(field: bool) -> np.ndarray:
-    from . import view_launches as V
+    from .seasons.y2026 import view_launches as V
     return _f(V.LEADS_FIELD if field else V.LEADS)
 
 
 def fit_arc(arc, cam, src, prior, leads, only, planes) -> dict:
     """view_launches.fit. prior: None or src.expected (toward the hub), or a view_launches.like."""
-    from . import view_launches as V
+    from .seasons.y2026 import view_launches as V
     like = None
     if prior is not None and prior is not src.expected:
         k, vel, spread = prior.like
@@ -267,7 +267,7 @@ def _blind(pic) -> tuple:
     them (Picture.learn_blind)."""
     if (b := getattr(pic, "blind", None)) is None:
         return None, None
-    from . import view_launches as V
+    from .seasons.y2026 import view_launches as V
     if V.BLIND != -2 or len(V.BLIND_DEPTH) != 2 or b.dtype != bool:
         raise KernelError("found_at: another kind of blind places")
     return np.ascontiguousarray(b).view(np.uint8), np.array([V.BLIND_CELL, *V.BLIND_DEPTH, *b.shape[1:]], float)

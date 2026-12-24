@@ -116,14 +116,14 @@ import pandas as pd
 from scipy.optimize import minimize, nnls
 from scipy.stats import gamma as gamma_dist
 
-from .config import DEFAULT_MATCH_ID, out_dir
-from . import config as cfg
+from ...config import DEFAULT_MATCH_ID, out_dir
+from ... import config as cfg
 from . import fuel_lost as LOST
 from . import fuel_range as FR
 from . import results_screen as RS
 from . import standstill as SS
 from . import fuel_views as FV
-from .units import ft
+from ...units import ft
 
 SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
 AL_SLOTS = {"red": ["R1", "R2", "R3"], "blue": ["B1", "B2", "B3"]}
@@ -216,11 +216,11 @@ def load_inputs(match_id: str) -> Inputs:
     """The model's inputs. Broadcast stalls (stalls.py; FRC_STALL_CUT=0 off): the model works on MATCH frames, the
     cut frames left out (the score bar held at its reading before each cut, so the increase across a cut is counted
     once, on the first match frame after it); extra["fm"] is the FrameMap and run() writes video frames."""
-    from .overlay import load_overlay, load_summary
+    from ...overlay import load_overlay, load_summary
     from .shots import load_launches, load_shooting
-    from . import stalls as ST
+    from ... import stalls as ST
 
-    from .match_window import FINAL_MAX_S
+    from ...match_window import FINAL_MAX_S
 
     od = out_dir(match_id)
     fm = ST.frame_map(match_id)
@@ -571,7 +571,7 @@ def fit_kernel(inp: Inputs, C: pd.DataFrame, med_lag_guess: int = 80) -> tuple[t
 
 def kernel_checks(inp: Inputs, params: tuple, C: pd.DataFrame, E_by_al: dict) -> dict:
     """Does the lag differ by robot or by shooting distance / flight time? Offsets with the pooled kernel."""
-    from . import field_geometry as GEO
+    from ... import field_geometry as GEO
     from .shots import HUB_Z
 
     base = kernel_loss(params, inp, E_by_al)
@@ -867,7 +867,7 @@ def range_bounds(inp: Inputs, est: Result, odds: float = RANGE_ODDS, unseen: flo
     Returns al -> dict(lo, hi: (3, n) fractional balls per robot at counter frame; lag: (3, n) expected lag in
     frames (launch frame = counter frame - lag); seen: (n,) seen launches per counted ball around each frame, at
     most 1; reach: (3, n) bool, robot within RANGE_REACH_M of its own hub at the launch time)."""
-    from . import field_geometry as GEO
+    from ... import field_geometry as GEO
 
     h = int(round(RANGE_WIN_S * cfg.FPS))
     out = {}
@@ -1375,7 +1375,7 @@ def official_fuel(match_id: str) -> dict | None:
 
 def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: bool = True) -> dict:
     cfg.use_match(match_id)
-    from .overlay import require_events
+    from ...overlay import require_events
 
     require_events(match_id)   # clear error when the score bar gave no match period
     t0 = time.time()
@@ -1581,7 +1581,7 @@ def to_video_frames(fm, rf: pd.DataFrame, tl: pd.DataFrame, atl: pd.DataFrame, r
     """The model ran on match frames (broadcast stalls, load_inputs): robot_fuel start/end frames, the timelines
     (cut frames added back, each holding the row of the last frame before its cut) and the report's frames back in
     video frames. Totals do not change."""
-    from . import stalls as ST
+    from ... import stalls as ST
 
     rf = rf.copy()
     for c in ("start_frame", "end_frame"):

@@ -24,7 +24,7 @@ import cv2
 import numpy as np
 
 from .shots_fastfit import enabled as _fast_enabled
-from .video import iter_frames, iter_frames_above
+from ...video import iter_frames, iter_frames_above
 
 H_LO, H_HI = 19, 34
 S_MIN, V_MIN = 70, 90
@@ -110,7 +110,7 @@ def ball_area_median(cam) -> float:
     Area = pi * a * b of the ellipse the ball's outline projects to: a, b = image lengths of two ball radii across the
     line of sight (one level, one tilted), projected with the fit's own fisheye model. No blur. NaN if no grid point
     falls inside the window."""
-    from .field import FIELD_LENGTH, FIELD_WIDTH
+    from ...field import FIELD_LENGTH, FIELD_WIDTH
     from .shots_fit import BALL_R
 
     g, z = _AUTO["grid_m"], _AUTO["height_m"]
@@ -159,7 +159,7 @@ def area_auto() -> bool:
 
 def auto_area_info(match_id: str) -> dict:
     """What FRC_SHOTS_AREA_MAX=auto decides for a match: {"cap", "ball_area_px", "threshold_px"} (and "note")."""
-    from .field import calibration_path, load_calibration
+    from ...field import calibration_path, load_calibration
 
     if not calibration_path(match_id).exists():
         return {"cap": AREA_MAX, "ball_area_px": None, "threshold_px": _AUTO["threshold_px"], "note": "no camera fit"}
@@ -207,7 +207,7 @@ def above_window_rows(match_id: str) -> int:
             return 0
     elif v not in ("1", "true", "yes", "on"):
         return 0
-    from .layout import above_rows, match_spec
+    from ...layout import above_rows, match_spec
 
     return above_rows(match_spec(match_id))
 
@@ -614,15 +614,15 @@ def keep_enabled() -> bool:
 
 
 def _video_gone(match_id: str) -> bool:
-    from .config import video_path
+    from ...config import video_path
 
     return not video_path(match_id).exists()
 
 
 def _kept_signature(match_id: str) -> dict:
     """_signature without what only a video file can tell, plus the rows read above the window."""
-    from .config import video_frame_step
-    from .layout import match_spec
+    from ...config import video_frame_step
+    from ...layout import match_spec
 
     return {"k": int(video_frame_step(match_id)), "layout": match_spec(match_id).as_dict(), "H": H, "TOP": TOP, "BG_MIN": BG_MIN,
             "mask_rects": [list(r) for r in MASK_RECTS], "hsv": [H_LO, H_HI, S_MIN, V_MIN], "area": [AREA_MIN, area_max(match_id)],
@@ -633,7 +633,7 @@ def save_kept(match_id: str, f_start: int, f_stop: int, items: list) -> None:
     import json
     import os
 
-    from .config import video_path, work_dir
+    from ...config import video_path, work_dir
 
     p = work_dir(match_id, "shots") / KEPT_FILE
     tmp = p.with_name(f".{p.stem}.{os.getpid()}.npz")
@@ -646,7 +646,7 @@ def load_kept(match_id: str, f_start: int, f_stop: int):
     """The kept sightings of f_start..f_stop-1, or None when there are none that fit."""
     import json
 
-    from .config import video_path, work_dir
+    from ...config import video_path, work_dir
 
     p = work_dir(match_id, "shots") / KEPT_FILE
     if not p.exists():
@@ -662,8 +662,8 @@ def load_kept(match_id: str, f_start: int, f_stop: int):
 def _signature(match_id: str) -> dict:
     import os
 
-    from .config import video_frame_step, video_path
-    from .layout import match_spec
+    from ...config import video_frame_step, video_path
+    from ...layout import match_spec
 
     p = video_path(match_id)
     st = os.stat(p)
@@ -697,7 +697,7 @@ def load_shared(match_id: str, f_start: int, f_stop: int):
     """An iterator over the stored blobs for f_start..f_stop-1, or None when there is no usable file."""
     import json
 
-    from .config import work_dir
+    from ...config import work_dir
 
     p = work_dir(match_id, "shots") / SHARED_FILE
     if not p.exists():
@@ -768,7 +768,7 @@ class BlobCollector:
         """complete: the caller read the video to its end. Saves the file then; returns its path (or None)."""
         import json
 
-        from .config import work_dir
+        from ...config import work_dir
 
         self.end()
         if self.err or not complete:

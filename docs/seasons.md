@@ -12,10 +12,11 @@ src/frc_vision_scout/
   seasons/
     __init__.py     FRC_SEASON=2025 picks seasons/y2025; unset = 2026. `game` is that folder; a match of another year is refused
     parts.py        what every field.py builds from (inch, rectangle)
-    y2026/          REBUILT:    __init__.py (clock, layouts, stages), field.py
+    y2026/          REBUILT:    __init__.py (clock, layouts, stages), field.py, and its scoring: shots*, view_launches, view_balls, view_passes, fuel*, standstill, results_screen, right_play
     y2025/          REEFSCAPE:  the same, plus overlay_templates.npz (its bar's digits)
     y2024/          CRESCENDO:  the same
   field_geometry.py the picked season's field.py, and what is the same for every field (tag corners, guardrail and floor lines)
+  moved.py          old names of the modules that moved: frc_vision_scout.fuel is seasons.y2026.fuel, the same module
   everything else   asks `game` or field_geometry
 ```
 
@@ -60,8 +61,8 @@ Line counts are those of 24 Dec 2026; the column "tied by" names the constants t
 | Freezes and rewinds | `stalls` | yes | also compares the fuel counters and the shift; without them it has the clock and the picture |
 | Match length, seconds after the buzzer | `match_window` | trimming yes | `FINAL_MAX_S`; knows every fuel and shift file by name |
 | Headings | `headings` | nearly | which side is the front is learnt from scoring at the hub |
-| Fuel in flight, attempts, passes | `shots*`, `view_launches`, `view_balls`, `view_passes`, `native` | no | yellow, ball radius, hub place and height, human players' places |
-| Fuel per robot | `fuel*`, `standstill`, `results_screen`, `right_play` | no | counters, shifts at 0, 10, 35, 60, 85, 110 s, hub arrows |
+| Fuel in flight, attempts, passes | in `seasons/y2026/`: `shots*`, `view_launches`, `view_balls`, `view_passes`; kernels in `native` | no | yellow, ball radius, hub place and height, human players' places |
+| Fuel per robot | in `seasons/y2026/`: `fuel*`, `standstill`, `results_screen`, `right_play` | no | counters, shifts at 0, 10, 35, 60, 85, 110 s, hub arrows |
 | Defence, dead time | `defence`, `dead_time` | rules yes, zones no | the opponents' side comes from 2026's zones |
 | Site data | `dashboard_export`, `dashboard_season`, `dashboard_extras`, `render` | half | tracks, names and distances are generic; periods, fuel, lanes past the hub and `field.json` are not |
 | Blue Alliance, ratings | `tba`, `statbotics`, `epa` (`PARTS`, `slim_side`) | yes | `hubScore` in the score breakdown |
@@ -76,14 +77,16 @@ Each step is one commit, tested on finished 2026 matches with byte-for-byte equa
    tracks where the season has no scoring. This was enough to run 2024 and 2025.
 2. **Done (24 Dec 2026): stages after the tracker as a list of the season.** `game.STAGES` names them; the batch, the command line and the queue build their
    lists from it. How each stage is run still stands in `batch.task_post` and `cli.run_stage`; that moves with the modules in step 3.
-3. **The scoring modules move into `seasons/y2026/`:** `shots*`, `view_launches`, `view_balls`, `view_passes`, `fuel*`, `standstill`, `results_screen`,
-   `right_play` and the kernels (`native`, `native_src`). Only imports change. About 9,000 lines leave the shared folder, so it is plain what a new game does not have.
+3. **Done (24 Dec 2026): the scoring modules moved into `seasons/y2026/`:** 19 modules of `shots*`, `view_*`, `fuel*`, `standstill`, `results_screen`, `right_play` and their two data files. Only imports changed.
+   Old names go on working (`moved.py`), also `python -m frc_vision_scout.fuel`; code of the package imports from the new place. **`native` stayed:** the tracker's solver is one of its kernels. `prefetch` went to
+   `parallel` and `row_comb` to `interlace`, because the detector and every video use them. `batch.task_post`, `cli.run_stage`, `one_pass`, `overlay`, `dashboard_export` and `native` still name 2026's modules
+   themselves; a second game with scoring needs a place there for its own, and what that has to look like shows only with the game.
 4. **The export in two halves:** tracks, names, distances, headings (shared) and the game's tables (season). The biggest step, since `dashboard_export` and
    `match_window` mix both in one file.
 5. **The score bar:** `overlay` keeps clock and team numbers; the counters, shift and arrows become fields of the season's bar.
 6. **The site:** `field.json` comes from the season already; the pages get the season from the index and show only the tables a season has.
 
-Step 3 is worth doing before kickoff. Steps 4 to 6 are better done with the 2027 game known, because only then is it clear what the second game needs.
+Steps 4 to 6 are better done with the 2027 game known, because only then is it clear what the second game needs.
 
 ### What stays where it is
 

@@ -22,7 +22,7 @@ import numpy as np
 
 from . import shots_detect as SD
 from .shots_fastfit import prefetch as _prefetch
-from .video import iter_frames
+from ...video import iter_frames
 
 _LUT = None
 BATCH = int(os.environ.get("FRC_SHOTS_GPU_BATCH", 32))

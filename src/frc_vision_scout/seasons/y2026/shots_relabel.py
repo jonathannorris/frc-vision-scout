@@ -22,10 +22,10 @@ from fractions import Fraction
 
 import pandas as pd
 
-from . import config as cfg
+from ... import config as cfg
 from . import shots as S
-from .config import DEFAULT_MATCH_ID, out_dir
-from .track import load_tracks
+from ...config import DEFAULT_MATCH_ID, out_dir
+from ...track import load_tracks
 
 
 def fps_from_report(match_id: str) -> Fraction:
