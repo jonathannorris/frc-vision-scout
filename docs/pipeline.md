@@ -1215,6 +1215,14 @@ other output is the same (experiment 69: eleven simulated high-camera matches, c
 timestamps), and the cached blob lists' signature is unchanged. When the cap is not 360 px,
 `detection_stats.blob_area_max` also records it.
 
+### Mac and PC do not give quite the same launches
+
+The Mac and the home PC find slightly different yellow blobs in the same video: 0.24% more on the Mac in `2026utwv_qm1` (whether the decoder or the
+blob finder makes the difference is not known). That gives 402 rows
+in `launches.csv` on the Mac and 421 on the PC, with the same code (24 Dec 2026, experiment 109; one match). So repeat a step that reads the video on the
+machine that made the event, or the whole event on one machine, and compare two versions only when one machine made both. Counting again from
+kept sightings does not read the video and gave the same numbers on both (five Utah matches).
+
 ### Shots speed settings
 
 Since 13 Dec 2026 the shots stage runs its fast paths by default, in the batch and in the single-match commands
