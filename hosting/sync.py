@@ -65,6 +65,7 @@ KEY_RE = re.compile(r"^(?:(?:index|field|season|season_matches)\.json|\d{4}[a-z0
                     r"|replay3d/team_types\.json|downloads/index\.json)$")  # the site's own files, as in src/worker.js
 MATCH_FILE_RE = re.compile(r"^\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json$")  # go up in batches, like the photos
 NOT_OURS_RE = re.compile(r"^frc-\d{4}/")  # in the same bucket but not the site's (the video downloader's, a folder per season): never written, never deleted
+LOCAL_RE = re.compile(r"^epa/(?:\d{4}[a-z0-9]{2,12}|season_\d{4})\.json$")  # our own EPA ratings: read on this Mac when season.json is built, never published
 PHOTO_RE = re.compile(r"^library/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$")  # as in src/worker.js
 DOWNLOADS = "downloads/"                # the Data page's ZIPs and the list of them (dashboard/event_zips.py)
 ZIP_LIST = DOWNLOADS + "index.json"
@@ -210,6 +211,8 @@ def collect(hold_unchecked: bool) -> tuple[Files, list[str]]:
     for p in sorted(DATA_DIR.rglob("*.json")):
         rel = p.relative_to(DATA_DIR).as_posix()
         if p.is_symlink() or not p.is_file() or any(part.startswith((".", "_")) for part in rel.split("/")):
+            continue
+        if LOCAL_RE.match(rel):
             continue
         if not KEY_RE.match(rel):
             sys.exit(f"error: {rel}: not a file the hosted site serves (KEY_RE here and in src/worker.js)")

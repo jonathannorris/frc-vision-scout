@@ -17,7 +17,8 @@ For each event key it:
   2. writes data/dashboard/tba/<event>.json from The Blue Alliance with the project's own client
      (frc_vision_scout.tba.Client: the key stays in .tba_key on this Mac and is sent only to TBA, never printed).
      The PC has no key, so its copy of that file lacks teams, rankings and component ratings.
-  3. fetches the events' public Statbotics ratings (frc_vision_scout.statbotics fetch) into data/dashboard/statbotics/.
+  3. works out every event's EPA ratings (frc_vision_scout.epa) into data/dashboard/epa/, after asking The Blue
+     Alliance for the season's official results not held yet in data/epa_results/.
   4. rebuilds data/dashboard/index.json (and season.json) with the project's write_index().
 
 Nothing is uploaded here. An event key matches only its own folders: 2026oncmp does not pick up 2026oncmp1_*.
@@ -168,6 +169,25 @@ def write_event_files(eks: list[str], offline: bool) -> None:
         print(f"TBA {ek}: {view['status']}; has {', '.join(have) or 'nothing'}")
 
 
+def write_ratings(eks: list[str], dash: Path, offline: bool) -> None:
+    """data/dashboard/epa/ for the events in the index and for `eks`, which are not in it yet on their first run"""
+    from frc_vision_scout import epa
+
+    index = dash / "index.json"
+    have = set(json.loads(index.read_text()).get("events") or {}) if index.is_file() else set()
+    for year in sorted({int(ek[:4]) for ek in eks}):
+        if not offline and (rc := epa.fetch([year])):
+            print(f"official results of {year}: the fetch reported problems (exit {rc}); rating with the ones held")
+        season, events = epa.rate(year)
+        keys = sorted(k for k in have | set(eks) if k.startswith(str(year)))
+        per_event, whole = epa.views(year, season, events, keys)
+        for name, view in [*per_event.items(), (f"season_{year}", whole)]:
+            epa.write_json(dash / epa.DASH_SUBDIR / f"{name}.json", view)
+        none = [k for k, v in per_event.items() if not v["ok"]]
+        print(f"EPA ratings {year}: {len(per_event)} events, {len(whole['teams'])} teams"
+              + (f"; no official results held for {', '.join(none)}" if none else ""))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Copy finished events from the batch PC and rebuild the dashboard index")
     ap.add_argument("events", nargs="+", help="TBA event keys, e.g. 2026onwel")
@@ -176,7 +196,8 @@ def main(argv=None) -> int:
     ap.add_argument("--skip", nargs="+", default=[], metavar="MATCH_ID",
                     help="match folders not to copy from the PC (e.g. 2026onham_qm15). A folder already here is "
                          "kept as it is and stays in the index; one that is not here stays out")
-    ap.add_argument("--no-statbotics", action="store_true", help="do not fetch Statbotics ratings for these events")
+    ap.add_argument("--no-epa", "--no-statbotics", dest="no_epa", action="store_true",
+                    help="leave the EPA ratings in data/dashboard/epa/ as they are")
     ap.add_argument("--from-dir", nargs="+", default=[], metavar="DIR",
                     help="take the match folders from these folders on this Mac (for example an export folder on "
                          "the NAS) instead of the PC. Read only there")
@@ -211,16 +232,12 @@ def main(argv=None) -> int:
     if not all(counts.values()):
         sys.exit("error: an event has no match folders here; index not rebuilt")
     write_event_files(a.events, a.tba_offline)
-    if not a.no_statbotics:
-        # public ratings for the home page (no key; cached a day in data/statbotics/). A failure is not fatal: the
-        # season build reads whatever files exist and the page shows a dash for teams without ratings.
+    if not a.no_epa:
+        # a failure is not fatal: the season build reads whatever files exist and the pages show a dash without ratings
         try:
-            from frc_vision_scout import statbotics
-            rc = statbotics.fetch(list(a.events))
-            if rc:
-                print(f"Statbotics fetch reported problems (exit {rc}); carrying on without the missing ratings")
-        except Exception as e:  # noqa: BLE001
-            print(f"Statbotics fetch failed ({type(e).__name__}: {e}); carrying on without it")
+            write_ratings(a.events, DASH_DIR, a.tba_offline)
+        except (Exception, SystemExit) as e:  # noqa: BLE001
+            print(f"EPA ratings failed ({type(e).__name__}: {e}); carrying on with the ones already here")
     idx = write_index()
     per = {}
     for m in idx["matches"]:
