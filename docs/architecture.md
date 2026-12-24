@@ -158,7 +158,7 @@ flowchart TD
 ```
 
 - **Mac**: the source of truth for the code; holds The Blue Alliance key (in the git-ignored `.tba_key`), the TBA
-  and Statbotics caches, the published copy of every match's site data, and the deploy tools. Detector version 3
+  cache and the official results behind the EPA ratings, the published copy of every match's site data, and the deploy tools. Detector version 3
   was trained here, version 4 on the PC.
 - **Linux PC with an AMD Radeon RX 9070 XT (16 GB)**: runs the batch (`frc_vision_scout.batch`): the models in one GPU
   process, the CPU stages in a pool of workers. It never needs the TBA key: it works from a copy of the cache. The
@@ -198,10 +198,10 @@ and [vast-rematch.md](vast-rematch.md#time-and-cost).
 The dashboard ([dashboard/README.md](../dashboard/README.md)) is static HTML, CSS and JavaScript with no build step,
 reading the exported JSON. It is laid out the way scouting sites usually are: a list of events; an event page with
 three tabs, one source of numbers each (every official match with its score and a replay link, untracked matches greyed;
-what the video tracking saw of each robot; official ranks beside Statbotics or OPR ratings); a match page with playback;
+what the video tracking saw of each robot; official ranks beside EPA ratings); a match page with playback;
 team pages with each team's matches across the season; and a season ranking table that puts the tracker's
 per-match averages (fuel with range, auto and teleop fuel, scoring attempts, passes, dead time, distance, top speed,
-zone time) beside official ranks and Statbotics EPA ratings. A team needs at least three tracked matches to be
+zone time) beside official ranks and EPA ratings (Statbotics' method, worked out here from the official results by `frc_vision_scout.epa`; on 11 Ontario events within about 0.01 points of Statbotics' own). A team needs at least three tracked matches to be
 ranked. Team numbers named by software carry a small grey "A".
 
 On matches with name grades a confirmed name is a filled label, a probable one an outlined label, and an unknown one shows
@@ -338,7 +338,7 @@ The architecture page keeps the full list. The ones that shaped the design:
 - **The close end-camera views read bumpers better than the field view** (about 24% of crops against under 10%),
   and at a far-camera venue they are the only source of reads.
 - **Without the score bar, fuel can be estimated only roughly.** Fuel seen going into a hub tracks the official
-  count, but the ratio changes from 0.9 to 2.7 between events, so the score bar stays the source of alliance totals.
+  count, but the ratio changes from 0.9 to 2.7 between events, so alliance totals come from the results screen and the score bar.
 - **Frozen video looks like stopped robots.** In 230 matches the broadcast clock stops for more than 1.3 s at some
   point; those stretches are left out of dead time.
 - **Two runs on the GPU are not identical to the last digit**, so run-to-run comparisons start from the same
@@ -356,16 +356,16 @@ As of 23 Dec 2026:
   machines 1,738, the eight Houston divisions one to a machine. The rented machines cost about 22 US dollars between 02:20 and
   17:20, tests and transfers included ([vast-rematch.md](vast-rematch.md#fast-or-cheap-one-division-per-machine)). The code moved on during the day, so matches differ in small things: the slowest
   loops ran in Python for most of them, with the same results.
-- **Added since:** 24 more matches from Durham, live the same evening (23 of them have no counted scoring attempts), and Humber's qualifications 7, 9 and 11 (24 Dec, also without). Four new events: Sacramento (California, 91 matches), UNC Asheville (North Carolina, 75 matches, 24 Dec; like Cabarrus without counted scoring attempts), Central Valley (California, 66 matches, 24 Dec) and San Francisco (California, 90 matches, 24 Dec; the lowest share of confirmed names so far, 67%, because the broadcast cuts off the near corners and people and monitors stand in front of the near side). The site has 2,386 matches of 27 events.
+- **Added since:** 24 more matches from Durham, live the same evening (23 of them have no counted scoring attempts), and Humber's qualifications 7, 9 and 11 (24 Dec, also without). Four new events: Sacramento (California, 91 matches), UNC Asheville (North Carolina, 75 matches, 24 Dec; like Cabarrus without counted scoring attempts), Central Valley (California, 66 matches, 24 Dec) and San Francisco (California, 90 matches, 24 Dec; the lowest share of confirmed names so far, 67%, because the broadcast cuts off the near corners and people and monitors stand in front of the near side). A fifth: Utah (84 matches, 24 Dec; its scoring attempts were counted again before it went live, because the counter had taken fuel rolling over the floor for attempts). The site has 2,470 matches of 28 events.
 - **Named twice:** the first 12 matches of an event, and nearly every match in which a team had no photo yet, were named again with the photos of
   the whole event ([vast-rematch.md](vast-rematch.md#the-start-of-an-event)). For 54 matches whose photo matcher had been dropped because
   one team had no photo, confirmed names rose from 56% to 74% on average; 53 got better, one stayed the same.
-  Fourteen such matches at Curie are left for its second version.
-- **What it brought:** the table "What the re-match brought" in the [README](../README.md#status-and-limits). Unknown names did not fall,
+  Fourteen such matches at Curie were named with both methods in its second version (24 Dec 2026).
+- **What it brought:** [the table below](#what-the-re-match-brought). Unknown names did not fall,
   robot passes are not counted at present, and attempts are not counted at Cabarrus.
 - **Names:** every robot has a team number given by software, and none is confirmed by a person.
-- **Curie** was recorded with every frame woven from two moments (interlaced). That blurs the numbers: it has the lowest share of confirmed names in
-  Houston. Since 23 Dec 2026 the pipeline finds and undoes this by itself; the Curie matches on the site were made before.
+- **Curie** was recorded with every frame woven from two moments (interlaced). That blurs the numbers. Since 23 Dec 2026 the pipeline
+  finds and undoes this by itself, and since 24 Dec 2026 the site has all 117 Curie matches made that way: confirmed names rose from 71% to 76% of named time.
 - **Absent robots** have no track or stats; those that "may not have played" are left out of averages
   ([pipeline.md](pipeline.md#when-a-robot-does-not-show-up-no-show-rule)). Since 23 Dec 2026 a robot is entered as absent only when two
   agents who do not know each other's answer both say so from stills. Ten entries of that day whose second look was not
@@ -383,8 +383,52 @@ As of 23 Dec 2026:
   a perfect split would show about 1.1 there), California 1.01, simulated matches 0.98; the older site 0.89, 0.88 and 0.77.
   (3) Team averages against ratings from the teams' other events: the strongest quarter 3% low, the weakest 34 fuel against 49. Of three
   of the largest cases two really scored little and one had attempts that were not seen (a Claude agent's look at stills).
-- **Fuel that no robot gets:** 7.1% of the official count: the bar stops 2.7% below it, human players 2.8%, no source 1.6%. At Cabarrus 24%.
-  The bar reads a median of 10 fuel below the official total per alliance in Houston, 3 in Ontario, 2 in California; 158
-  of 4,122 alliances are off by more than 30.
+- **The fuel count** comes from the results screen since 24 Dec 2026 ([pipeline.md](pipeline.md#the-results-screen-frc_results_screen-on-by-default-since-dec-2026));
+  1,821 matches changed. Of 4,750 alliances 95% now have exactly the official count, before 30% (Houston 99%, California 99%, North Carolina 97%, Ontario 87%:
+  most of Windsor's videos end before the screen). 6 are off by more than 30, before 138. The checks of the split below and above were made before this change.
+- **Fuel that no robot gets:** 5.4% of the official count: human players 3.6%, no source 1.6%, not read 0.1%. At Cabarrus 25%.
+- **Human players' throws** (24 Dec 2026): 450 matches of 24 events were counted again with the throws an alliance view shows, where the field camera
+  misses them ([pipeline.md](pipeline.md)). The totals above hardly moved; 610's average at North Bay rose from 161 to 168. In 1,174 matches, most of them in Houston, no
+  camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high there, often by 2 to 3 each; the site says so on those matches.
 - **Built, not in use:** a pass counter (off by default: right on simulated matches, finds about half of the passes at the
   hardest real event, and about a quarter of what it counts in a whole real match are no passes) and matcher-first naming (an option).
+
+### What the re-match brought
+
+The same 2,037 matches, before and after the re-match of 23 Dec 2026:
+
+| | Before | Now |
+|---|---|---|
+| Names confirmed / probable / unknown, the 631 matches that had grades | 69 / 19 / 11% | 81 / 9 / 11% |
+| Robots not seen for over a second, all matches | 11.7% | 8.3% |
+| Fuel shares against a rating, correlation: the eight Houston divisions | 0.49 to 0.65 | 0.61 to 0.75 |
+| the same: ten Ontario events | 0.75 to 0.92 | 0.83 to 0.93 |
+| Width of a robot's fuel range, average per event: the eight Houston divisions | 100 to 173 | 63 to 83 |
+| the same: ten Ontario events | 26 to 113 | 23 to 33 |
+| Spread of the fuel between partners, 1 is right: Houston | 0.89 | 1.19 (1.08 to 1.29) |
+| the same: Ontario, where a perfect split would show about 1.1 | 0.88 | 1.11 (1.07 to 1.15) |
+| the same: California | 0.77 | 1.01 (0.92 to 1.11) |
+
+- **Unknown names did not fall.** A robot that no camera sees for over a second now counts as unknown, which the older version did
+  not do, so part of the gain is hidden there.
+- **The ratings are not a count by hand.** They are worked out from the official fuel counts of an event's qualification matches, with
+  no video. They are averages, so a single match rightly differs from them, and they carry chance errors, which make a plain comparison like
+  the correlations look worse, and a right split too even. The average distance of a share from the rating hardly changed: clearly better at North
+  Bay, Hopper and Daly, **clearly worse at Durham (10.7, now 12.4 points) and Niagara (9.9, now 11.1)**, within chance elsewhere.
+- **The spread** is measured with those chance errors taken out ([`experiments/split_check/`](../experiments/split_check/)). The older split was too
+  even. The new one is about right in Ontario and California and somewhat too spread in Houston, where only 355 of 2,156 alliances
+  could be measured. On simulated matches it is 0.98.
+- **Robots that score little** often come out lower than their ratings: the weakest quarter shows 34 fuel a match, the ratings from official
+  scores say 49. A Claude agent looked at stills of three of the largest cases: two really scored little, one had attempts that were
+  not seen. So it is a difference, not always an error. The strongest quarter is about 3% low (1 to 5%).
+
+### What each part measured in its own test
+
+| Part | What it measured | What did not work |
+|---|---|---|
+| All cameras together (on by default, Ontario layout) | Robots unseen 23% less on 12 real matches; 46 name changes repaired, 11 broken, none of those to a wrong confirmed name | One rule of nine failed, three held only in part |
+| Side views of the Houston and California broadcasts (on by default) | Confirmed names +12%, unknown -32% on 17 matches | About 30 s a match, over the limit set |
+| Fewer swapped names when partners cross (on by default) | 18 repaired, 1 broken on 43 matches | Wrong bumper reads still win |
+| Scoring counter, version 2, and the fuel split from it (on by default) | Each robot 6.9 fuel off, before 14.0, on eight simulated matches | Worse than the old split on one of the eight; very high lobs are missed |
+| The same counter for Houston and California (on by default) | 77 and 90% of attempts to the right robot, before 32 and 60% | Failed its rules narrowly; used all the same |
+| Robot heading (on by default) | Two cameras within 15 degrees 94% of the time | The front is sure for 13% of robot time in Houston and less elsewhere (8% at best in the Ontario tests) |

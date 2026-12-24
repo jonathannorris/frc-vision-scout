@@ -1063,6 +1063,16 @@ Known limits:
   other events up to 60%): shots that miss. Where an alliance with 100 or more fuel has more than twice as many launches (robots
   and human throws), the low ends of its robots are taken down until they add up to no more than the bar
   (`fuel_views.doubtful`); 2 of the 102 alliances.
+- **Fuel on the floor** (24 Dec 2026, experiment 109). Utah's camera is high and near: robots push hundreds of balls over the floor there, and
+  short straight pieces of 8 or 9 frames passed as flights. The event had 3.4 attempts a fuel, elsewhere 1.1 to 1.6; the worst robot had
+  775 for 8 fuel (`2026utwv_qm40`, 4175). Two rules, for the field camera only: `ROLL`, a ball rolling straight over the floor at up to 5 m/s
+  (16 ft/s) explains the sightings as well as the flight does; `TUMBLE`, the piece is as slow, fits badly and hardly moves (fuel tumbling
+  in a hopper or a heap). On five Utah matches the attempts a fuel
+  fell from between 3.3 and 8.8 to between 1.3 and 2.5; at Sacramento, San Francisco and Daly 0 to 2% of the flights went. A Claude agent
+  looked at 24 rejected pieces of Utah, Daly and Sacramento in the video: none was a launch.
+- **A count that cannot be** is not used: more than twice the fuel on the bar plus 100 attempts (`fuel_views.MANY`, `too_many`). The alliance is split
+  from the field camera's launches as before the counter, shows no attempts and gets grade B at best; `fuel_report.json` and `meta.json` hold
+  `attempts_impossible`: `{alliance: [attempts, fuel]}`. Not for Ontario's alliance views.
 - `cmp2026_full`, the same broadcast without side views, is not counted.
 
 It takes 1 to 1.5 minutes a match in two processes on the batch PC.
@@ -1185,25 +1195,39 @@ qm10 and the three finals) and `2026cahal_qm40`. In ten more one of the two alli
 
 ### Largest blob area (`FRC_SHOTS_AREA_MAX`)
 
-The launch finder ignores yellow blobs larger than a cap. Since 19 Dec 2026 each match's own camera fit picks the
-cap by default, in the batch and in the single-match commands alike. The fit gives the median area a ball covers
-2 m (6.6 ft) above the floor across the field seen in the 540-row window. Above 335 px the match is on the
-championship's low, close camera and the cap is 900 px; otherwise it is 360 px, the cap used everywhere before.
-A match with no camera fit gets 360 px. Over every stored fit (experiment 69), every Ontario camera and the
-championship's day-1 camera get 360 px and every low-camera match gets 900 px. On the simulated Einstein match,
-launches found went from 209 to 635 of 828 (experiments 68-69).
+The launch finder ignores yellow blobs larger than a cap. By default each match's own camera fit picks the cap, in the batch and in the single-match
+commands alike. The fit gives the median area a ball covers 2 m (6.6 ft) above the floor across the field seen in the 540-row window. The cap is
+2.69 (900 / 335) times that area, never below 360 px and never above 900 px. So balls up to 134 px keep 360 px (Oshawa, Cabarrus, Hemlock, Israel,
+Apollo), and from 335 px on it is the championship's low, close camera with 900 px (on the simulated Einstein match launches found went from 209 to
+635 of 828, experiments 68-69). A match with no camera fit gets 360 px.
+
+Until 24 Dec 2026 every camera below 335 px had 360 px (experiment 109 changed it). At Utah (257 px) that lost most human throws beside the camera. What the
+growing cap does:
+
+- **Twelve simulated matches:** the error of the fuel per robot falls from 11.0 to 9.6, nearly all of it at North Bay (22.2 to 8.7); no match gets worse by
+  more than 1.4. Where the ball is as large but few blobs were lost (Daly) it finds nothing new.
+- **Twenty real matches** (five each at Utah, Sacramento, San Francisco, North Bay): the human players' fuel rises where the cap cut throws off (Utah blue
+  from 4 to 11% of the fuel, Sacramento blue 10 to 14%, North Bay red 2 to 5%) and stays elsewhere; a robot's fuel moves by 8 at most, because there the
+  attempts come from their own counter (`view_launches.py`). The distance to the ratings from official counts does not change.
+- **Looked at blind:** of 20 launches only the growing cap finds, 16 were real flights, 2 wrong, 2 unclear.
 
 | `FRC_SHOTS_AREA_MAX` | Cap |
 |---|---|
-| unset, or `auto` | the camera fit picks: 900 px on the low camera, else 360 px (the default since 19 Dec 2026) |
+| unset, or `auto` | the camera fit picks: 2.69 times the ball's area, 360 to 900 px (the default; until 24 Dec 2026 only 360 or 900 px) |
 | `0` / `off` | 360 px for every match, the behaviour before 19 Dec 2026 |
 | a number, e.g. `700` | that many px for every match |
 
-On a high-camera match (every Ontario event, championship day 1) the default changes nothing but one record:
-`shots_report.json` gains `detection_stats.blob_area_auto` (the cap, the ball area in px and the threshold). Every
-other output is the same (experiment 69: eleven simulated high-camera matches, compared without run times and file
-timestamps), and the cached blob lists' signature is unchanged. When the cap is not 360 px,
-`detection_stats.blob_area_max` also records it.
+`shots_report.json` has `detection_stats.blob_area_auto` (the cap, the ball area in px and the threshold); when the cap is not 360 px,
+`detection_stats.blob_area_max` also records it. The attribution of the low camera (`FRC_SHOTS_ATTRIB=auto`) still starts at 335 px. The
+kept blobs are found again only for the cap they were searched with, so a match whose cap changed needs its video once more.
+
+### Mac and PC do not give quite the same launches
+
+The Mac and the home PC find slightly different yellow blobs in the same video: 0.24% more on the Mac in `2026utwv_qm1` (whether the decoder or the
+blob finder makes the difference is not known). That gives 402 rows
+in `launches.csv` on the Mac and 421 on the PC, with the same code (24 Dec 2026, experiment 109; one match). So repeat a step that reads the video on the
+machine that made the event, or the whole event on one machine, and compare two versions only when one machine made both. Counting again from
+kept sightings does not read the video and gave the same numbers on both (five Utah matches).
 
 ### Shots speed settings
 
@@ -1934,7 +1958,8 @@ data/work/<match>/fuel/          eye checks of two-shooter windows (eye_checks.j
 data/work/batch/events/<event>/  batch status, cameras.json, logs
 data/work/models/                detector weights (robot_pose.pt is the one detect.py loads)
 data/tba/                        cached Blue Alliance API answers (teams, schedule, results, videos)
-data/statbotics/                 cached Statbotics answers
+data/epa_results/<year>/         official results of the season and the four before, for the EPA ratings (`epa fetch`)
+data/statbotics/                 cached Statbotics answers (used only for a season without our own ratings)
 data/youtube/oembed.json         cached YouTube titles for the "Full Field" video choice
 data/analysis/                   per robot-match passes and dead time (robot_match_extras_v1.csv); caches of the season build
                                  (defence_cache.json, dead_time_cache.json)
@@ -2038,7 +2063,11 @@ Medians over the matches; the camera was re-aimed during some events (Half Moon 
   `human_throws_from_view` in `fuel_report.json`.
 
   A throw is one ball: people get no more fuel than throws were seen, plus the share the search misses (`fuel_views.THROWS_FOUND`); what nobody explains goes to nobody. Where neither camera shows an alliance's throws,
-  `meta.json` says so with a sentence for the page: `human_throws_not_shown` (Ontario 2026: red at Technology). When the split is held against ratings from official counts, remember that these contain the people's fuel: with
+  `meta.json` says so with a sentence for the page: `human_throws_not_shown` (Ontario 2026: red at Technology). Matches exported before that have it from a table, `throws_not_shown.json` (each match's own camera fit; most of Houston, 2026cahal, red at 2026utwv): `index.json` lists the
+  alliances per match and the sentence once, under `notes`. **What it costs**, from Houston's eight divisions, whose camera is framed differently from match to match (auto, per alliance and match): where 16 frames or more of a throw are
+  shown (355 alliances) people get 11.2 fuel and nobody 0.5; where 8 or fewer are (1,132), 1.0 and 4.2, and much the same among alliances with 70 to 110 fuel on the bar. So the three robots together keep about 7 fuel too many there, 2 to 3 each. The same teams
+  say it, too: the framing changed after the first day (up to about qm62), and of 893 alliances whose teams played under both, the later ones score 4.9 more on the bar, but their robots get 12.3 more, people 10.9 less and nobody 3.5
+  more: 7.4 too many for the robots (95 % range of the people's part: 10.0 to 11.5). It takes for granted that people threw as well on the later days.
   it added to the three robots, blue's share error at Technology falls from 11.8 to 11.2 points; left out, it seems to rise from 11.8 to 12.0.
 - **Look at the last column of the tool, too:** a camera can show much of a flight and still miss its middle (`human_throws.py` prints the middle third).
 
@@ -2049,11 +2078,15 @@ position was only carried on, whole streams from inside were taken for passes, a
 
 - **Rule** (`view_launches.Sources.scoring`): not seen for more than 5 frames, and the carried position no farther outside the line than twice its spread: then the flight decides. Down in the own hub it is an attempt, else a pass. Not
   if it starts within 1.8 m (6 ft, two robots) of a partner the tracker does see at home (`PARTNER`): a lost robot fits nearly every flight around it. The bar has no part in the choice.
-- **What it changes:** 169 robots in 124 of the 1,947 matches with attempts, 55 of them by 3 attempts or more, 7 by 10 or more.
-- **Bar as the check** (unexplained fuel per attempt, hub active; the bar's rise after a stream less what the counted attempts explain): 41 changed streams with 277 attempts 1.34 > 0.77, so part of the fuel around a lost robot stays
+- **What it changes:** 195 robots in 138 of the 2,194 matches with attempts, 60 of them by 3 attempts or more, 7 by 10 or more.
+- **Bar as the check** (unexplained fuel per attempt, hub active; the bar's rise after a stream less what the counted attempts explain): 43 changed streams with 292 attempts 1.28 > 0.73, so part of the fuel around a lost robot stays
   unseen. Streams the rule leaves alone, 33,027 attempts: -0.04, give or take 0.02: where the tracker sees the robots, the counter explains the bar.
-- **Looked at blind:** the first version, 19 streams: all into the hub, 3 at the wrong robot of 10 that could be named; that led to the 1.8 m. Then 19 new streams, read by an agent that knew nothing of the rule: 17 into the hub, one looked
-  like a pass, one could not be told; 13 of the 14 robots that could be named were right (2026hop_qm35: 3015 fired, 1287 got it).
+- **Looked at blind:** the first version, 19 streams: all into the hub, 3 at the wrong robot of 10 that could be named; that led to the 1.8 m. Then 18 new streams, read by an agent that knew nothing of the rule: 16 into the hub, one looked
+  like a pass, one could not be told; 12 of the 13 robots that could be named were right (2026hop_qm35: 3015 fired, 1287 got it).
+- **Range and grade** (`fuel_lost.py`): a lost robot's stream may be a partner's, all of it at once. So the robot's low is at most its estimate less the balls that rest on such attempts, from 3 such balls on the grade is at most B and
+  the reason says it, and a partner's high goes up by them if it may have been the one: it stood within 3 m (10 ft) of the lost robot's carried position (then their names may have been swapped) or was lost itself. The estimates stay.
+- **Known cases, not corrected by hand:** 2026hop_qm35, 3015 fired and 1287 got the credit (93 > 110; before the rule 2486 had most of it); 2026dal_qm5, 3 attempts of 999 that it did not make. In both the tracker had the robot
+  seen elsewhere under a partner's name. 2026mil_qm38, 7890 (12 > 24): it could not be settled in the video whether that stream went at the hub.
 - **Broadcast stalls** (`stalls.py`): nobody is lost during a cut, and launches in a cut do not enter the counter's tables. The fuel had left them out before, too; only the export's list of launches held them.
 
 ## Known limits
@@ -2077,8 +2110,9 @@ position was only carried on, whole streams from inside were taken for passes, a
 - Robots defending or pushing next to a hub get false launches (balls bouncing off or falling out of the hub).
 - Human-player launches are inferred from where a flight starts; near the outpost some human-player balls may be
   robot fuel and the reverse.
-- The score bar stops counting at the buzzer, so official totals are higher than the bar. Those balls are not
-  attributed to anyone.
+- The score bar stops counting at the buzzer, so official totals are higher than the bar. Where the video shows the
+  [results screen](#the-results-screen-frc_results_screen-on-by-default-since-dec-2026) that fuel is shared out too; without the screen it
+  is not attributed to anyone.
 - Score-bar points other than fuel are not split per robot.
 - Frozen or repeated video (the broadcast clock stops) looks like stopped robots; dead time leaves those stretches
   out, other per-robot numbers do not.

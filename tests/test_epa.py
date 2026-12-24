@@ -1,0 +1,89 @@
+"""EPA ratings worked out here (frc_vision_scout.epa): the update by hand, the starting values, what is left out, the files."""
+import json
+
+import pytest
+
+from frc_vision_scout import epa
+from frc_vision_scout.dashboard_season import load_statbotics
+
+
+def side(teams, score, auto=0, tele=0, foul=0, dq=0):
+    return {"teams": teams, "dq": dq, "score": score, "foul": foul, "auto_fuel": auto, "teleop_fuel": tele}
+
+
+def event(key="2026aaa", week=1, district="ont", matches=()):
+    return {"key": key, "name": key, "week": week, "district": district, "fetched_at": "2026-12-24T00:00:00+00:00", "matches": list(matches)}
+
+
+def match(t, red, blue, elim=False, key="2026aaa"):
+    return {"key": f"{key}_m{t}", "time": t, "elim": elim, "red": red, "blue": blue}
+
+
+A, B = [1, 2, 3], [4, 5, 6]
+
+
+def test_step_falls_from_a_third_to_a_fifth():
+    assert [round(epa.step(n), 4) for n in (0, 6, 9, 12, 60)] == [0.3333, 0.3333, 0.2667, 0.2, 0.2]
+
+
+def test_one_match_by_hand():
+    ev = [event(matches=[match(1, side(A, 100, 20, 80), side(B, 40, 10, 20, foul=10))])]
+    mean, sd = epa.week_one(ev, 2026)
+    assert mean == [65, 15, 50] and sd == 42.43
+    start = epa.start_values([], mean, sd)
+    S = epa.rate_season(2026, ev, {})
+    assert S["teams"][1][0] == pytest.approx(start[0] + (100 - 3 * start[0]) / 3 / 3)
+    assert S["teams"][4][0] == pytest.approx(start[0] + (30 - 3 * start[0]) / 3 / 3)
+    assert S["teams"][4][1] == pytest.approx(start[1] + (10 - 3 * start[1]) / 3 / 3)
+
+
+def test_a_playoff_match_counts_a_third_and_does_not_shorten_the_step():
+    q = match(1, side(A, 90), side(B, 30))
+    one = epa.rate_season(2026, [event(matches=[q])], {})["teams"][1][0]
+    ev = [event(matches=[q]), event("2026bbb", 2, matches=[match(9, side(A, 300), side(B, 30), elim=True, key="2026bbb")])]
+    S = epa.rate_season(2026, ev, {})
+    assert S["teams"][1][0] == pytest.approx(one + (300 - 3 * one) / 3 / 3 / 3)
+    assert S["events"]["2026aaa"][1][0] == pytest.approx(one)   # the event keeps what the rating was at its end
+
+
+def test_left_out_all_fouls_disqualified_and_placeholder_teams():
+    q = match(1, side(A, 90), side(B, 30))
+    base = epa.rate_season(2026, [event(matches=[q])], {})["teams"]
+    for m in (match(2, side(A, 5, foul=5), side(B, 7, foul=7)), match(2, side(A, 0, dq=3), side(B, 200), elim=True),
+              match(2, side([1, 2, 9990], 300), side(B, 200))):
+        S = epa.rate_season(2026, [event(matches=[q]), event("2026bbb", 2, matches=[m])], {})
+        assert S["teams"][1] == base[1] and S["teams"][4] == base[4]
+
+
+def test_a_start_leans_on_the_last_two_seasons_and_is_never_below_zero():
+    strong, new = epa.start_values([1900, 1800], [60, 15, 45], 40), epa.start_values([], [60, 15, 45], 40)
+    assert strong[0] > new[0] and new[0] == pytest.approx(20 - 40 * 0.2)
+    assert epa.start_values([500, 500], [60, 15, 45], 40)[0] == pytest.approx(0)
+
+
+def test_which_events_count():
+    e = lambda t, w=0, k="2026aaa": {"key": k, "event_type": t, "week": w}  # noqa: E731
+    assert [epa.rated_event(x) for x in (e(0), e(5), e(4, None), e(99), e(0, None), e(99, 3, "2026isrtp"))] == [True, True, True, False, False, True]
+    assert (epa.week_of(e(1, 0)), epa.week_of(e(3, None))) == (1, 8)
+
+
+def test_matches_are_reduced():
+    al = lambda ts, s: {"team_keys": [f"frc{t}" for t in ts], "score": s, "dq_team_keys": []}  # noqa: E731
+    m = {"key": "2026aaa_qm1", "comp_level": "qm", "time": 5, "match_number": 1, "set_number": 1, "alliances": {"red": al(A, 50), "blue": al(B, 9)},
+         "score_breakdown": {"red": {"foulPoints": 5, "hubScore": {"autoPoints": 10, "shift1Points": 20, "endgamePoints": 15}}, "blue": {}}}
+    ev = {"key": "2026aaa", "start_date": "2026-03-01"}
+    r = epa.slim_matches([m, {**m, "alliances": {"red": al(A, -1), "blue": al(B, -1)}}, {**m, "alliances": {"red": al([1, 2], 3), "blue": al(B, 3)}}], ev)
+    assert len(r) == 1 and (r[0]["red"]["auto_fuel"], r[0]["red"]["teleop_fuel"], r[0]["red"]["foul"]) == (10, 35, 5)
+
+
+def test_the_site_takes_our_files_first_and_statbotics_only_without_them(tmp_path):
+    def put(d, v):
+        (tmp_path / d).mkdir(exist_ok=True)
+        for n in ("2026aaa", "season_2026"):
+            (tmp_path / d / f"{n}.json").write_text(json.dumps({"ok": True, "status": "", "fetched_at": "2026-12-24", "teams": {"1": {"epa": v}}}))
+    put("statbotics", 7)
+    s, season, per = load_statbotics(tmp_path, ["2026aaa"])
+    assert (s["source"], season["1"]["epa"], per["2026aaa"]["1"]["epa"]) == ("statbotics.io", 7, 7)
+    put("epa", 8)
+    s, season, per = load_statbotics(tmp_path, ["2026aaa"])
+    assert (s["source"], season["1"]["epa"], per["2026aaa"]["1"]["epa"]) == ("computed", 8, 8)

@@ -22,7 +22,7 @@ cached copies of the data files. The owner's account also holds the zone `frcvis
 | Page, styles, scripts | Worker `frc-vision-scout`, static assets | Copied from `dashboard/` by `build.py`. Served without running Worker code. Since 2026-12-14 `/` is the landing page (`index.html`) and the app is `app.html`, served as `/app` (see below). |
 | Match data (`/data/*`) | R2 bucket `frc-match-tracker-data` (Eastern North America), **private** | No `r2.dev` address, no custom domain. Read only by the Worker (`src/worker.js`) through its binding. |
 | Robot photos (`/data/library/<event>/<team>/*.jpg`) | Same private bucket | Small stills of one robot each (about 160 px, 7 KB), cut from match video for the "Training data: robot photos" page (`#/training`). Published 2026-12-11. |
-| The Data page's ZIPs (`/data/downloads/<event>.zip`) | Same private bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 27 files, 1.1 GB, the largest 70 MB (24 Dec 2026). |
+| The Data page's ZIPs (`/data/downloads/<event>.zip`) | Same private bucket | One per event: every match's two files, `field.json` and a README, made by `dashboard/event_zips.py`. With the photos, the only files served that are not JSON. 28 files, 1.1 GB, the largest 70 MB (24 Dec 2026). |
 | Match video | YouTube's embedded player | Never stored on Cloudflare. The one exception is the homepage's short clip, `img/landing/clip.mp4`, a static asset of the Worker (owner's choice, 22 Dec 2026). |
 | 3D library (three.js 0.170.0) | `cdn.jsdelivr.net`, one pinned file | Loaded by the match page's 3D field view (`js/replay3d/three.js`). The security policy's `script-src` allows exactly that file, not the host. The owner chose the CDN over hosting the file (2026-12-11). |
 
@@ -168,9 +168,11 @@ python3 hosting/sync.py --verify      # same, then fetch every file through the 
 - Files are read one at a time, so a run needs little memory although the data is 4.7 GB.
 - The bucket's `_sync/manifest.json` records what was uploaded (hashes); the Worker never serves names starting
   with `_`.
-- Each JSON file is one `wrangler r2 object put` (2-3 s). Fine for tens of files; for an event of hundreds, an
-  S3-compatible tool with a token limited to this bucket would be faster (not set up). Photos use
-  `wrangler r2 bulk put` instead, with the same `wrangler login` and no token.
+- The matches' files go up like the photos, 250 at a time through one `wrangler r2 bulk put`, with the same `wrangler login`
+  and no token; the record is saved after every batch. At most about 200 files a minute, to stay under Cloudflare's API limit;
+  measured on 24 Dec 2026 on a busy Mac: 3,500 files in 27 minutes, about 130 a minute, so 400 matches take six to seven minutes, their ZIPs not counted.
+  When Cloudflare answers with an internal error (10001, or 500), start the same command again after a few minutes: finished batches are skipped.
+  `--changed-only --verify` then compares only what was left, so compare the earlier batches with the site too. Before 24 Dec 2026 every file was a wrangler of its own, 1.5 to 3 s each. The other files (lists, event files, ZIPs) still go up one by one, `index.json` last.
 
 ## Add a finished event from the batch PC
 
@@ -200,18 +202,16 @@ python3 hosting/sync.py --verify                            # upload, then compa
 - It then writes `data/dashboard/tba/<event>.json` on the Mac with the project's own Blue Alliance client (the key
   stays in `.tba_key` here; the PC has none, so its copy of that file has no teams, rankings or ratings) and rebuilds
   `index.json` with the project's `write_index()`, which lists every match folder in `data/dashboard`.
-- It also fetches the events' public Statbotics ratings into `data/dashboard/statbotics/` (no key; `--no-statbotics`
-  skips it; a failed fetch is reported and does not stop the run). The season file is built from those files, and
-  they are published with everything else.
-  A failed fetch keeps the good ratings file that is already there (since commit aa034c4, 2026-12-14). Before that
-  fix it replaced `statbotics/<event>.json` and `statbotics/season_<year>.json` with empty files ("ok": false, no
-  teams). That happened once, on 2026-12-14, when every request got HTTP 500: nothing was published, the three
-  files were put back (the two event files from a copy taken before the run, the season file from the site's own
-  published copy) and the index was rebuilt with `--no-copy --no-statbotics`. The following dry run listed no
-  `statbotics/` file, which shows they matched what the bucket already had.
+- It also works out the EPA ratings of every event on the site (`frc_vision_scout.epa`): it asks The Blue Alliance for
+  the season's official results that `data/epa_results/` does not hold yet, then writes `data/dashboard/epa/`.
+  `--no-epa` skips this; a failure is reported and does not stop the run. An event fetched while it was still being
+  played keeps those results until `python -m frc_vision_scout.epa fetch --year 2026 --refresh`.
+  `season.json` is built from `epa/`. The pages never ask for that folder, so `sync.py` passes over it.
+- `data/dashboard/statbotics/` holds the last answers from statbotics.io (it has failed since 14 Dec 2026). Used only
+  for a season without a file in `epa/`.
 - The Mac's `data/dashboard` therefore has to keep every published match: `index.json` is built from the folders.
-  At about 2.1 MB a match that is 4.9 GB for 2,386 matches (24 Dec 2026), and 1.1 GB of ZIPs beside them.
-- Uploads take 2-3 s a file: Niagara (69 matches, 138 files) took about 6 minutes.
+  At about 2.1 MB a match that is 5.1 GB for 2,470 matches (24 Dec 2026), and 1.1 GB of ZIPs beside them.
+- Match files go up in batches, about 130 a minute: a 69-match event (138 files) in a minute or two.
 
 ## Roll back
 
@@ -227,7 +227,7 @@ python3 hosting/sync.py --verify                            # upload, then compa
 
 ## Cost, alerts and the spend cap
 
-The site's data was 2,386 matches in 7,853 files, 4,917 MB, on 2026-12-24, and 6.01 GB with the events' ZIPs (the bucket also keeps
+The site's data was 2,470 matches in 8,023 files, 5,085 MB, on 2026-12-24, and 6.28 GB with the events' ZIPs (the bucket also keeps
 old index copies and 64 unlisted offseason files).
 `python3 hosting/site_counts.py` prints today's. That is inside Cloudflare's free allowances: R2 gives 10 GB stored, which at 2.6 MB a match, ZIPs included, is reached at roughly
 3,900 matches, 1 million writes and 10 million reads a month; static assets are free. Every `/data/` request runs the Worker.
@@ -254,8 +254,7 @@ team played (21 for a team with 21 matches).
 
 ## Later: serve data straight from R2 behind the edge cache
 
-A plan the owner asked to keep for later (2026-12-12: "Keep the worker and cut the requests. Save the plan for
-static files on r2 for later"). **Not done.** It makes the bucket publicly readable, which is the owner's decision
+A plan the owner asked to keep for later (2026-12-12). **Not done.** It makes the bucket publicly readable, which is the owner's decision
 at that time.
 
 - **What:** connect a hostname to the bucket (an R2 custom domain) and have the page fetch data from it. Cloudflare's
@@ -322,8 +321,6 @@ existing one still works). Every save and delete is also appended to the `histor
 
 ## Not done / to know
 
-- The dashboard footer links to two Claude artifacts (pipeline architecture, hosting plan) that are private;
-  visitors cannot open them until they are shared.
 - YouTube's embedded-player rules and The Blue Alliance's terms for republishing results have not been checked
   (see the hosting plan).
 - To put a login in front of the site later: Cloudflare Zero Trust, Access, add an application for

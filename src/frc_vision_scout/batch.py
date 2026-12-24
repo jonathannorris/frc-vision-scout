@@ -74,9 +74,10 @@ from . import config as cfg
 from . import gpu_share, stage_limit
 from .batch_matcher import IDENTIFY_OVER, MatcherFirstMixin, task_match, task_track_pass
 from .config import OUT_DIR, WORK_DIR
+from .seasons import AFTER_TRACK, YEAR
 
-NAS_CANDIDATES = (Path("/home/deck/nas/Backup/FRC 2026 Match Videos"), Path("/Volumes/Backup/FRC 2026 Match Videos"))
-STAGES = ("precheck", "overlay", "calibration", "detect", "track", "shots", "fuel", "figures", "export", "trim")
+NAS_CANDIDATES = (Path(f"/home/deck/nas/Backup/FRC {YEAR} Match Videos"), Path(f"/Volumes/Backup/FRC {YEAR} Match Videos"))
+STAGES = ("precheck", "overlay", "calibration", "detect", "track", *AFTER_TRACK)      # after the tracker: the season's own (seasons/)
 # with automatic team identification on (--identity / FRC_IDENTITY_AUTO=1): "identify" between detect and track
 STAGES_ID = STAGES[:4] + ("identify",) + STAGES[4:]
 # matcher first (FRC_IDENTITY_MODE=matcher_first with identity on; identity_match.py, batch_matcher.py): the matcher's
@@ -84,7 +85,7 @@ STAGES_ID = STAGES[:4] + ("identify",) + STAGES[4:]
 MATCHER_STAGES = ("track_noreads", "match", "match_decide", "track_matched")
 STAGES_MF = STAGES[:4] + MATCHER_STAGES + ("identify",) + STAGES[4:]
 PRE_STAGES = ("precheck", "overlay", "calibration")
-POST_STAGES = ("track", "shots", "fuel", "figures", "export", "trim")
+POST_STAGES = ("track", *AFTER_TRACK)
 WATCH_S = 10.0   # with FRC_STAGE_LIMIT: seconds between two looks at the stages' times
 GPU_KINDS = ("detect", "identify", "identify_end", "match")   # tasks of the long-lived GPU process(es)
 # speed switches (experiments 29 and 37; off by default = the batch as before, outputs identical either way):
@@ -784,6 +785,12 @@ def task_autocal(m: str, pin: str | None = None, peers: list[str] | None = None)
                 import numpy as np
                 pc = field.load_calibration(pin).camera.center
                 rec["moved_from_pinned_m"] = round(float(np.linalg.norm(np.asarray(c["camera"]["camera_position_m"]) - pc)), 3)
+            try:            # a fit holds for the match only while the broadcast keeps its layout: looked at once per fit
+                from . import layout_change
+
+                rec["layout_change"] = layout_change.look(m)
+            except Exception as e:  # noqa: BLE001 - a warning less, never a failed stage
+                print(f"layout change not looked at: {e!r}", flush=True)
             write_json_atomic(od / "calibration_batch.json", rec)
             res["calibration"] = stage_rec("ok", t0, result={
                 "source": "auto_fit", "root": m, "pinned_to": rec["pinned_to"],
@@ -2115,6 +2122,8 @@ def collect_info(m: str, st: dict) -> None:
         if meta["auto"]:
             cb = read_json(OUT_DIR / meta["root"] / "calibration_batch.json", {}) or {}
             cal["auto_fit"] = {k: cb.get(k) for k in ("camera_position_m", "residual_px", "heldout_px")}
+            if (cb.get("layout_change") or {}).get("warning"):
+                cal["layout_change"] = cb["layout_change"]["warning"]
         info["calibration"] = cal
     else:
         rc = read_json(od / "calibration_reuse_check.json")
@@ -2240,6 +2249,8 @@ def verdict(st: dict, until: str | None) -> tuple[str, list[str]]:
         flags.append(f"a robot detected in only {tr['min_detected_share']:.0%} of match frames")
     if (info.get("overlay") or {}).get("video_gaps"):
         flags.append("the video skips match time")
+    if cal.get("layout_change"):
+        flags.append(f"the broadcast changes during the match ({cal.get('root')}): {cal['layout_change']}; see docs/seasons.md, \"later\"")
     idn = info.get("identity") or {} if "identify" in s else {}
     id_reasons = [f"{al}: {r}" for al, a in (idn.get("alliances") or {}).items() for r in a.get("reasons") or []]
     if cal.get("root_needs_review"):

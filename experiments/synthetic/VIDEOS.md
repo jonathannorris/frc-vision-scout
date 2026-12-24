@@ -3,7 +3,7 @@
 **The NAS copies in `FRC Match Tracker Data/overlay_*` were deleted on 22 December 2026; the public address is the only copy.** Never remove those files from the bucket.
 
 Every finished simulated video, and since 15 December every finished overlay video, is uploaded to the public share
-bucket `frc-share-clips` and listed here, newest first. The owner asked for this on 14 December 2026: "upload all videos to R2 and keep a running list of them".
+bucket `frc-share-clips` and listed here, newest first.
 
 Base address: `https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/` + the file name. The bucket is public: anyone
 with a link can watch that file. It does not list its contents, so this file is the list.
@@ -19,12 +19,10 @@ recorded data drawn on a real match video. Never reuse a name (a link someone al
 video).
 
 Until 15 December only purely simulated video went here, and anything showing the real broadcast picture stayed on
-the NAS. That day the owner asked for the overlay videos to go up as well ("upload the overlay videos to R2 and add
-all to the artifact", then "uploading all the videos"), so videos with the real broadcast picture are now on the
+the NAS. That day the owner asked for the overlay videos to go up as well, so videos with the real broadcast picture are now on the
 bucket too. The same list, with links, is on the explainer page, and the overlay videos have a page of their own.
 
-Overlay videos are 1080p only from 15 December (the owner: "just do 1080p from now on, you can remove the 720p
-ones"). The 720p copies had been made to fit the 30 MB limit on files sent to a phone; they were taken off the bucket
+Overlay videos are 1080p only from 15 December (the owner's choice). The 720p copies had been made to fit the 30 MB limit on files sent to a phone; they were taken off the bucket
 and the lists that day, and their names stay retired.
 
 ## The twelve matches in the new look (22 December)
@@ -696,7 +694,7 @@ once a second (counts down evenly).
 
 ## On the bucket, not shown on the pages
 
-The owner asked on 15 December to "hide the old qm 75 one". It stays on the bucket so a link someone already has
+One older video of qualification 75 was hidden on 15 December. It stays on the bucket so a link someone already has
 keeps working, and is left off the explainer page and the overlay page (`videos_html.py` reads nothing below
 "Not uploaded").
 
@@ -704,8 +702,8 @@ keeps working, and is left off the explainer page and the overlay page (`videos_
 |---|---|---|---|---|---|
 | 14 Dec | Qualification 75 | Tracks only, no fuel marks, boxes not smoothed | 1920 x 1080 | [overlay_2026oncmp2_qm75_tracks_1080p.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/overlay_2026oncmp2_qm75_tracks_1080p.mp4) | 121.8 |
 
-Taken off both pages on 20 December, when the owner asked for the overlay page to show only the latest overlays
-("just include the latest overlays and hide the rest"). These are the `_v5` H.264 files of the same pictures as the
+Taken off both pages on 20 December, when the owner asked for the overlay page to show only the latest overlays.
+These are the `_v5` H.264 files of the same pictures as the
 `_v6` HEVC files above; they stay on the bucket so links already shared keep working.
 
 | Date | Match | What | Size | File | MB |
@@ -802,8 +800,8 @@ match; the score bar carries small marks and six team icons cut from one real br
 | 20 Dec | Qualification 75 | Simulated, 30 s near the end of the match: fuel mechanisms, carpet, glass, lamps and people together | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_06_final_30s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_06_final_30s.mp4) | 13.1 |
 | 20 Dec | Qualification 75 | Simulated, whole match (2 min 45 s) with the 20 December look: per-robot fuel mechanisms, carpet, field details and people | 1920 x 1080 | [sim_2026oncmp2_qm75_realism2_whole_165s.mp4](https://pub-5a2d113b61cf4af8a34edaa1f81f73a3.r2.dev/sim_2026oncmp2_qm75_realism2_whole_165s.mp4) | 69.2 |
 
-Taken off the pages on the evening of 20 December, when the owner asked for less text on the comparison videos
-("cut it down to just one or two lines"). These are the first drawing of the field-view-only against alliance-camera
+Taken off the pages on the evening of 20 December, when the owner asked for less text on the comparison videos.
+These are the first drawing of the field-view-only against alliance-camera
 comparison at Ontario provincials, with the full legend under the field picture; the `_v2` files above replace them.
 They stay on the bucket so links already shared keep working.
 

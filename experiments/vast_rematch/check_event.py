@@ -47,6 +47,27 @@ def periods(meta: dict) -> tuple[list[str], list[str]]:
     return bad, look
 
 
+def per_fuel(meta: dict) -> dict:
+    """{alliance: attempts per fuel its robots scored}, where the attempts of all three were counted and they scored more than 30."""
+    f, T = fuel(meta), [r for r in meta["tables"].get("robot_launches") or [] if r["period"] == "total"]
+    out = {}
+    for al in ("red", "blue"):
+        rows = [r for r in T if r["alliance"] == al]
+        got = sum(f.get(str(r["team"]), 0) for r in rows)
+        if len(rows) == 3 and all(r.get("shots") is not None for r in rows) and got > 30:
+            out[al] = sum(r["shots"] for r in rows) / got
+    return out
+
+
+def attempts_odd(ratios: list[dict]) -> str | None:
+    """A counter that counts something else shows in the event's middle: 25 events lie between 1.07 and 1.63 attempts per fuel, Utah had 3.4 (24 Dec 2026: caught only
+    before the upload; one robot with 775 attempts for 8 fuel)."""
+    v = sorted(x for r in ratios for x in r.values())
+    if len(v) >= 6 and not 0.95 <= (mid := v[len(v) // 2]) <= 2.0:
+        return f"{mid:.2f} attempts per fuel in the middle of {len(v)} alliances, other events have 1.07 to 1.63: the counter is wrong here"
+    return None
+
+
 def without_source(meta: dict, fit: dict | None = None, fps: float = 30) -> tuple[float | None, list[str]]:
     """(share of the match's fuel without a source, looks). fit: fuel_report.json kernel.fit, the delay between launch and score bar. On real matches with a clear
     fit it spreads by 0.43 to 2.7 s round a middle of 2.4 to 3.7 s; 2026onwin_qm9 had 0.06 s, a wrong fit, and 19.5 % of its fuel without a source."""
@@ -131,7 +152,7 @@ def main() -> int:
         for m in ms:
             meta = json.loads((a.new / m / "meta.json").read_text())
             extra[m] = (S.DeadTimeCache().match(a.new / m, meta), S.DefenceCache().match(a.new / m, meta))
-    lim, rows, notes = json.loads((HERE / "quality_limits.json").read_text()), [], defaultdict(list)
+    lim, rows, ratios, notes = json.loads((HERE / "quality_limits.json").read_text()), [], [], defaultdict(list)
     if a.expect and len(ms) != a.expect:
         notes["event"].append(f"FAULT {len(ms)} matches, {a.expect} expected")
     if set(figures) != set(ms):
@@ -155,6 +176,8 @@ def main() -> int:
         n += [f"look {x['why']}" for x in Q.suspicious([dict(q)], lim)]
         rep = a.data / m / "fuel_report.json" if a.data else None
         rep = json.loads(rep.read_text()) if rep and rep.exists() else {}
+        ratios.append(per_fuel(meta))
+        n += [f"look {al}: {x:.1f} attempts per fuel" for al, x in ratios[-1].items() if x > 3]
         r["no_source"], odd = without_source(meta, (rep.get("kernel") or {}).get("fit"), float(meta["fps"]))
         n += [f"look {x}" for x in odd]
         bad, look = periods(meta)
@@ -195,6 +218,8 @@ def main() -> int:
             if om["final"] != meta["final"]:
                 n.append(f"look the final score bar reads otherwise than {other}")
         rows.append(r)
+    if odd := attempts_odd(ratios):
+        notes["event"].append(f"FAULT {odd}")
     cols = list(dict.fromkeys(k for r in rows for k in r))
     print(" ".join(f"{c[:12]:>12}" for c in cols))
     for r in rows:

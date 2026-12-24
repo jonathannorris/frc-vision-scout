@@ -43,6 +43,8 @@ def site(tmp_path, monkeypatch):
     bucket, order = {}, []
     monkeypatch.setattr(sync, "r2_get", lambda b, k: bucket.get(k))
     monkeypatch.setattr(sync, "r2_put", lambda b, k, v: (bucket.__setitem__(k, v), order.append(k)))
+    monkeypatch.setattr(sync, "r2_put_many", lambda b, ks, read: [(bucket.__setitem__(k, read(k)), order.append(k)) for k in ks])
+    monkeypatch.setattr(sync, "BATCH_SECONDS", 0)
     return data, bucket, order
 
 
@@ -223,9 +225,43 @@ def test_nothing_of_the_downloaders_is_ever_deleted(site, monkeypatch, capsys):
 @pytest.mark.parametrize("year", [2024, 2025, 2026, 2027])
 def test_nothing_is_written_or_deleted_under_the_downloaders_prefix(monkeypatch, year):
     monkeypatch.setattr(sync, "wrangler", lambda *a, **k: pytest.fail("reached the bucket"))
-    for call in (lambda: sync.r2_put("b", f"frc-{year}/season/jobs.json", b"{}"), lambda: sync.r2_delete("b", f"frc-{year}/{year}aa/x.mp4")):
+    for call in (lambda: sync.r2_put("b", f"frc-{year}/season/jobs.json", b"{}"), lambda: sync.r2_delete("b", f"frc-{year}/{year}aa/x.mp4"),
+                 lambda: sync.r2_put_many("b", ["2026aa_qm1/meta.json", f"frc-{year}/season/jobs.json"], lambda k: b"{}")):
         with pytest.raises(SystemExit):
             call()
+
+
+def test_match_files_go_up_in_batches_that_are_recorded_one_by_one(site, monkeypatch):
+    """a batch that fails stops the run before the lists go up; the next run leaves out what was recorded"""
+    data, bucket, order = site
+    put, sizes = sync.r2_put_many, []
+
+    def fails_second(b, ks, read):
+        sizes.append(len(ks))
+        if len(sizes) == 2:
+            raise SystemExit("failed")
+        put(b, ks, read)
+    monkeypatch.setattr(sync, "BATCH", 4)
+    monkeypatch.setattr(sync, "r2_put_many", fails_second)
+    with pytest.raises(SystemExit):
+        sync.main([])
+    assert sizes == [4, 2] and len(uploads(order)) == 4 and "index.json" not in bucket
+    order.clear()
+    assert sync.main([]) == 0
+    assert sizes == [4, 2, 2] and len([k for k in uploads(order) if "_qm" in k]) == 2 and uploads(order)[-1] == "index.json"
+
+
+def test_a_batch_is_one_call_with_every_file(monkeypatch):
+    seen = []
+
+    def wrangler(*a, **k):
+        pairs = json.loads(Path(a[a.index("--filename") + 1]).read_text())
+        seen.append((a[:4], a[a.index("--content-type") + 1], {p["key"]: Path(p["file"]).read_bytes() for p in pairs}))
+        return sync.subprocess.CompletedProcess(a, 0, b"", b"")
+    monkeypatch.setattr(sync, "wrangler", wrangler)
+    files = {"2026aa_qm1/meta.json": b"1", "2026aa_qm1/frames.json": b"2"}
+    sync.r2_put_many("b", list(files), files.__getitem__)
+    assert seen == [(("r2", "bulk", "put", "b"), "application/json", files)]
 
 
 def test_a_file_the_site_does_not_serve_stops_it(site):
@@ -235,6 +271,17 @@ def test_a_file_the_site_does_not_serve_stops_it(site):
     with pytest.raises(SystemExit):
         sync.main([])
     assert order == []
+
+
+def test_our_own_ratings_stay_on_the_mac(site):
+    data, bucket, order = site
+    (data / "epa").mkdir()
+    for name in ("2026aa.json", "season_2026.json"):
+        (data / "epa" / name).write_text("{}")
+    assert not [k for k in sync.collect(False)[0] if k.startswith("epa/")]
+    (data / "epa" / "notes.json").write_text("{}")   # only those two kinds of file are passed over
+    with pytest.raises(SystemExit):
+        sync.collect(False)
 
 
 def test_the_worker_serves_the_same_names():

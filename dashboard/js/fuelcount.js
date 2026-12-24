@@ -1,6 +1,7 @@
 // Each alliance's fuel, the official count beside ours. Official: The Blue Alliance's hub count (meta.tba, or "off" in
-// season_matches.json). Ours: the last number read from the score on the broadcast (meta.final, or "bar"). Ours stops at the
-// buzzer, so it is usually a little lower. The two agree on an alliance's total; that says nothing of how it is shared between robots.
+// season_matches.json). Ours, read from the video: the result screen after the match (meta.results_screen), or, where the video has none
+// that fits, the last number of the score bar (meta.final), which stops at the buzzer and is usually a little lower; "bar" in
+// season_matches.json is the same number. Both check an alliance's total; that says nothing of how it is shared between robots.
 const fin = Number.isFinite;
 const AL = [["red", "Red"], ["blue", "Blue"]];
 
@@ -9,10 +10,16 @@ const AL = [["red", "Red"], ["blue", "Blue"]];
 export const REPLAYED = "This match was played twice. The video and the robots' numbers are from the first play, the official score is from the replay.";
 export const isReplayed = (x) => !!x && x.video_of_replayed_play === true;
 
-// [{a, name, off, ours}] of a match page's meta.json; empty where the official count is missing
+// {n, screen} of an alliance: our count, and whether it is the result screen's. A screen the pipeline did not use ("why") is not used here
+export function ourCount(meta, a) {
+  const x = (meta.results_screen || {})[a], bar = (meta.final || {})[`${a}_fuel`];
+  if (x && !x.why && fin(x.auto) && fin(x.teleop)) return { n: x.auto + x.teleop, screen: true };
+  return { n: fin(bar) ? Math.round(bar) : null, screen: false };
+}
+// [{a, name, off, ours, screen}] of a match page's meta.json; empty where the official count is missing
 export function matchCounts(meta) {
-  const t = meta.tba || {}, f = meta.final || {};
-  const l = AL.map(([a, name]) => ({ a, name, off: ((t[a] || {}).hub || {}).totalCount, ours: f[`${a}_fuel`] })).map((x) => ({ ...x, ours: fin(x.ours) ? Math.round(x.ours) : null }));
+  const t = meta.tba || {};
+  const l = AL.map(([a, name]) => { const o = ourCount(meta, a); return { a, name, off: ((t[a] || {}).hub || {}).totalCount, ours: o.n, screen: o.screen }; });
   return l.every((x) => fin(x.off)) ? l : [];
 }
 export const diffWords = (off, ours) => (!fin(off) || !fin(ours) ? "" : ours === off ? "the same" : `${Math.abs(ours - off)} ${ours < off ? "fewer" : "more"}`);
@@ -20,9 +27,12 @@ export function countsHtml(meta) {
   if (isReplayed(meta)) return `<p class="ec-say">${REPLAYED}</p>`;
   const l = matchCounts(meta);
   if (!l.length) return "";
+  const read = l.filter((x) => x.ours !== null), from = !read.length ? "The score in this video could not be read to the end."
+    : read.every((x) => x.screen) ? "Our count is read from the result screen in the video, which shows the official result."
+    : "Our count is read from the score on the broadcast. It stops at the buzzer, so it is usually a little lower.";
   return `<h2 class="rb-h">Fuel, official and our count</h2>
     <table class="fc"><thead><tr><td></td><th scope="col">Official</th><th scope="col">Our count</th><td></td></tr></thead><tbody>${l.map((x) => `<tr class="${x.a}"><th scope="row">${x.name}</th><td>${x.off}</td><td>${x.ours ?? "–"}</td><td class="d">${x.ours === null ? "not read" : diffWords(x.off, x.ours)}</td></tr>`).join("")}</tbody></table>
-    <p class="note small">Our count is read from the score on the broadcast. It stops at the buzzer, so it is usually a little lower. It checks an alliance's total, not how we share it between the robots.</p>`;
+    <p class="note small">${from}${read.length ? " This checks how well we read an alliance's total, not how we share it between the robots." : ""}</p>`;
 }
 
 // ------------------------------------------------------------------ the match lists: score or fuel
@@ -31,11 +41,13 @@ export const listCounts = (fm, i) => [fm && fm.off, fm && !isReplayed(fm) && fm.
 export const hasCounts = (rows, figs) => rows.some((r) => r.t && figs && figs.matches && listCounts(figs.matches[r.t.id], 0)[0] !== null);
 export function countCell(fm, i) {
   const [off, ours] = listCounts(fm, i);
-  return off === null ? `<span class="dim">–</span>` : `<span class="fu"><b>${off}</b><small title="${isReplayed(fm) ? "the video shows a play that was later replayed" : "our count"}">${ours ?? "–"}</small></span>`;
+  return off === null ? `<span class="dim">–</span>` : `<span class="fu"><b>${off}</b><small title="${isReplayed(fm) ? "the video shows a play that was later replayed" : ours === null ? "the score could not be read" : "our count"}">${ours ?? "–"}</small></span>`;
 }
 export const countSeg = (on) => `<div class="ec-seg" data-seg="count" role="group" aria-label="Show the score or the fuel">${[["score", "Score"], ["fuel", "Fuel"]].map(([id, name]) => `<button type="button" data-c="${id}" class="${on === id ? "on" : ""}" aria-pressed="${on === id}">${name}</button>`).join("")}</div>`;
 export function countKey(rows, figs) {
   const d = rows.filter((r) => r.t).flatMap((r) => [0, 1].map((i) => listCounts(figs.matches[r.t.id], i))).filter(([o, b]) => o !== null && b !== null).map(([o, b]) => b - o);
   const m = d.length ? Math.round(d.reduce((a, b) => a + b, 0) / d.length) : 0;
-  return `<p class="ec-say"><b>Large:</b> the official fuel count. <b>Small:</b> ours, read from the score on the broadcast.${d.length ? ` Ours is ${m ? `${Math.abs(m)} ${m < 0 ? "lower" : "higher"}` : "the same"} on average${m < 0 ? ", mostly because it stops at the buzzer" : ""}.` : ""}${rows.some((r) => r.t && isReplayed(figs.matches[r.t.id])) ? " A dash: the video shows a play that was later replayed." : ""}</p>`;
+  const own = rows.filter((r) => r.t).map((r) => figs.matches[r.t.id]).filter((m) => listCounts(m, 0)[0] !== null);
+  const why = [own.some(isReplayed) ? "the video shows a play that was later replayed" : "", own.some((m) => !isReplayed(m) && [0, 1].some((i) => listCounts(m, i)[1] === null)) ? "the score could not be read" : ""].filter(Boolean);
+  return `<p class="ec-say"><b>Large:</b> the official fuel count. <b>Small:</b> ours, read from the result screen in the video, or from the score at the buzzer where there is none.${d.length ? ` Ours is ${m ? `${Math.abs(m)} ${m < 0 ? "lower" : "higher"}` : "the same"} on average.` : ""}${why.length ? ` A dash: ${why.join(", or ")}.` : ""}</p>`;
 }

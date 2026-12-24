@@ -38,7 +38,8 @@ STATS (per team, over the matches where it was named in a slot; per-match values
   dnp       (only when > 0) matches it was scheduled in but did not play (no-show rule); not in n
   doubt     (only when > 0) matches where it may not have played (possible no-show, meta robots[slot].doubtful):
             its numbers there are withheld, so they are not in n or any average
-  sb        (only when the cached Statbotics files have the team; added keys, older pages ignore them)
+  sb        (only when the rating files have the team; added keys, older pages ignore them): epa/ (worked out here with
+            Statbotics' method, frc_vision_scout.epa), or statbotics/ (Statbotics' own, same shape) where epa/ is missing
             per event: {epa, auto, tele, fuel, rank, of, n} from data/dashboard/statbotics/<event>.json
             season:    {epa, auto, tele, fuel, rank_w, of_w, rank_d, of_d, district, n} from statbotics/season_<year>.json
             (see frc_vision_scout.statbotics for the definitions; EPA = Statbotics rating from official scores)
@@ -394,12 +395,14 @@ def _read_json(p: Path):
 
 
 def load_statbotics(dash_dir: Path, event_keys: list[str]) -> tuple[dict, dict, dict]:
-    """the cached Statbotics files (frc_vision_scout.statbotics fetch; never fetched here): (summary for season.json
+    """the EPA ratings worked out here (epa/, frc_vision_scout.epa rate) or, where a season has none, the cached Statbotics files
+    (statbotics/, frc_vision_scout.statbotics fetch); never both, never fetched here: (summary for season.json
     "statbotics", {team: season sb}, {event_key: {team: event sb}}). Missing or unreadable files: no figures."""
-    sdir = dash_dir / "statbotics"
-    summary: dict = {"source": "statbotics.io", "events": {}, "season": None}
-    per_event: dict[str, dict] = {}
     years = sorted({k[:4] for k in event_keys if k[:4].isdigit()})
+    own = bool(years) and bool((_read_json(dash_dir / "epa" / f"season_{years[-1]}.json") or {}).get("ok"))
+    sdir = dash_dir / ("epa" if own else "statbotics")
+    summary: dict = {"source": "computed" if own else "statbotics.io", "events": {}, "season": None}
+    per_event: dict[str, dict] = {}
     for ek in event_keys:
         v = _read_json(sdir / f"{ek}.json") if ek else None
         if not isinstance(v, dict):

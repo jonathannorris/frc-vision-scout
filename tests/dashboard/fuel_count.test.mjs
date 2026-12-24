@@ -1,7 +1,7 @@
 // The official fuel count beside ours (dashboard/js/fuelcount.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchCounts, countsHtml, diffWords, countCell, hasCounts, countKey } from "../../dashboard/js/fuelcount.js";
+import { matchCounts, countsHtml, diffWords, ourCount, countCell, hasCounts, countKey } from "../../dashboard/js/fuelcount.js";
 
 const meta = (r, b) => ({ tba: { red: { hub: { totalCount: 219 } }, blue: { hub: { totalCount: 249 } } }, final: { red_fuel: r, blue_fuel: b } });
 const rows = [{ t: { id: "a" } }, { t: { id: "b" } }, { t: null }], figs = { matches: { a: { off: [219, 249], bar: [218, 244] }, b: { off: [30, 40], bar: [30, null] } } };
@@ -17,12 +17,24 @@ test("the lists: only with the official count in the data", () => {
   assert.match(countCell(figs.matches.a, 1), /<b>249<\/b><small[^>]*>244</);
   assert.match(countCell(figs.matches.b, 1), /<b>40<\/b><small[^>]*>–</);
   assert.match(countCell(null, 0), /–/);
-  assert.match(countKey(rows, figs), /Ours is 2 lower on average, mostly because it stops at the buzzer/);
+  assert.match(countKey(rows, figs), /Ours is 2 lower on average\./);
 });
 test("a video of a play that was replayed: said, not compared", () => {
   const html = countsHtml({ ...meta(300, 333), video_of_replayed_play: true });
   assert.match(html, /played twice.*official score is from the replay/); assert.doesNotMatch(html, /300|219|more/);
   const f = { matches: { a: figs.matches.a, b: { off: [197, 401], bar: [300, 333], video_of_replayed_play: true } } };
   assert.match(countCell(f.matches.b, 0), /<b>197<\/b><small title="the video shows[^"]*">–</);
-  assert.match(countKey(rows, f), /Ours is 3 lower on average.*A dash: the video/); assert.doesNotMatch(countKey(rows, figs), /A dash/);
+  assert.match(countKey(rows, f), /Ours is 3 lower on average.*A dash: the video/); assert.match(countKey(rows, figs), /A dash: the score could not be read\./);
+  const both = { matches: { a: { off: [10, 20], bar: [9, null] }, b: f.matches.b } }; assert.match(countKey(rows, both), /A dash: the video shows a play that was later replayed, or the score could not be read\./);
+  assert.doesNotMatch(countKey([rows[0]], figs), /A dash/);
+});
+test("the result screen in the video: used where the pipeline used it, and said", () => {
+  const S = (red, blue) => ({ ...meta(210, 240), results_screen: { red, blue } }), ok = (n) => ({ auto: 20, teleop: n - 20, bar: n - 9, added: 9 });
+  assert.deepEqual(matchCounts(S(ok(219), ok(249))).map((x) => [x.ours, x.screen]), [[219, true], [249, true]]);
+  assert.match(countsHtml(S(ok(219), ok(249))), /read from the result screen/); assert.doesNotMatch(countsHtml(S(ok(219), ok(249))), /buzzer/);
+  assert.deepEqual(ourCount(S(ok(219), { ...ok(400), why: "too many" }), "blue"), { n: 240, screen: false });
+  assert.match(countsHtml(S(ok(219), { ...ok(400), why: "too many" })), /stops at the buzzer/);
+  assert.deepEqual(ourCount({ ...meta(210, 240), results_screen: { why: "no results screen in the video" } }, "red"), { n: 210, screen: false });
+  assert.deepEqual(ourCount({ ...S(ok(219), ok(249)), final: { red_fuel: 210, blue_fuel: null } }, "blue"), { n: 249, screen: true }, "the bar unread at the end, the screen read");
+  const lost = countsHtml(meta(null, null)); assert.match(lost, /could not be read to the end/); assert.doesNotMatch(lost, /null|NaN|>0</);
 });

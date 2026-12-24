@@ -269,12 +269,26 @@ def test_fractional_lp_without_proof_returns_none(monkeypatch):
     from scipy.sparse import csr_matrix
 
     monkeypatch.setattr(TM, "RC_TAUS", (0.1,))   # gap 0.5 > tau: the core cannot prove the answer
+    monkeypatch.setattr(TM, "RC_TAU_MOST", 0.4)  # and the gap itself is too wide to be tried
     c = np.array([-1.0, -1.0, -1.0, 5.0, 5.0])
     A_ub = csr_matrix(np.array([[1, 1, 0, 0, 0], [0, 1, 1, 0, 0], [1, 0, 1, 0, 0]], float))
     info = {}
     assert TM._fast(c, np.ones(5, bool), csr_matrix(np.zeros((0, 5))), np.zeros(0), A_ub, np.ones(3), 30.0,
                     info) is None
     assert info["why"] == "no core proved"
+
+
+def test_a_wide_gap_is_proven_with_the_gap_as_threshold(monkeypatch):
+    """No threshold of the list proves the answer, but its distance to the bound does (2024oncmp1_qm6: 81)."""
+    from scipy.sparse import csr_matrix
+
+    monkeypatch.setattr(TM, "RC_TAUS", (0.1,))
+    c = np.array([-1.0, -1.0, -1.0, 5.0, 5.0])
+    A_ub = csr_matrix(np.array([[1, 1, 0, 0, 0], [0, 1, 1, 0, 0], [1, 0, 1, 0, 0]], float))
+    info = {}
+    x = TM._fast(c, np.ones(5, bool), csr_matrix(np.zeros((0, 5))), np.zeros(0), A_ub, np.ones(3), 30.0, info)
+    assert [round(k["tau"], 3) for k in info["cores"]] == [0.1, 0.501] and info["method"] == "rc_core_exact"
+    assert abs(info["ub"] + 1.0) < 1e-9 and x[:3].sum() == 1 and x[3:].sum() == 0
 
 
 def test_solve_falls_back_to_original_when_not_proven(monkeypatch):

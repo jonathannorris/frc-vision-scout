@@ -118,6 +118,7 @@ from scipy.stats import gamma as gamma_dist
 
 from .config import DEFAULT_MATCH_ID, out_dir
 from . import config as cfg
+from . import fuel_lost as LOST
 from . import fuel_range as FR
 from . import results_screen as RS
 from . import standstill as SS
@@ -146,6 +147,7 @@ PERIODS_EXTRA = ("post", "total")
 RANGE_METHOD = "odds_unseen_v1"
 RANGE_ODDS = 2.0         # a robot's seen launches may stand for up to this many times more, or fewer, counted balls
                          # than a partner's (calibrated on the one simulated match with truth, experiment 40)
+LOST_SAID = 3            # balls: from so many that rest on a robot the tracker had lost, the grade says so and is at most B
 RANGE_UNSEEN = 1.0       # launches: what a robot in reach of its hub may have launched unseen in a window where
                          # seen launches explain none of the counted balls (less in proportion where they explain some)
 RANGE_WIN_S = 1.5        # s: half-width of the window in which seen launches are counted
@@ -309,6 +311,8 @@ def load_inputs(match_id: str) -> Inputs:
     caps = {}          # the most balls a robot can have scored: the high of its launch count (fuel_views.py)
     if use_views and views["alliances"]:
         human = {al: int(((hub.unassigned_reason == "human_player") & (hub.best_slot == f"HP_{al}")).sum()) for al in ALLIANCES}
+        views["many"] = FV.too_many(views, _periods(ev, summ, True), {al: (int(inc[al].sum()), human[al]) for al in ALLIANCES})
+        views["alliances"] = [al for al in views["alliances"] if al not in views["many"]]
         views["low"] = FV.too_few(views, _periods(ev, summ, True), {al: (int(inc[al].sum()), human[al]) for al in ALLIANCES})
         views["alliances"] = [al for al in views["alliances"] if al not in views["low"]]
         if views["source"] != FV.FIELD_SOURCE:      # measured for the alliance cameras only
@@ -317,7 +321,7 @@ def load_inputs(match_id: str) -> Inputs:
         hub, caps = FV.evidence_rows(hub, views, tr), FV.caps(views, _periods(ev, summ, True))
     sh = load_shooting(match_id)
     if use_views and (views["alliances"] or views.get("low")):
-        sh = FV.launch_tables(match_id, FV.read(match_id, None, 0, 10 ** 9))[1]
+        sh = FV.launch_tables(match_id, FV.read(match_id, None, 0, 10 ** 9, without=views["many"]))[1]
     if not fm.empty:
         sh = fm.to_match_rows(sh, keep_unseen=True).reset_index(drop=True)
     rep = json.loads((od / "shots_report.json").read_text()) if (od / "shots_report.json").exists() else {}
@@ -327,6 +331,7 @@ def load_inputs(match_id: str) -> Inputs:
         if d.get("tp", 0) + d.get("fp", 0) >= 3 and d.get("precision", 1.0) < LOWPREC:
             lowprec.append(s)
     xy = {s: held(tr[tr.slot == s].sort_values("frame")[["x_m", "y_m"]].to_numpy(float), len(frames)) for s in SLOTS}
+    found = {s: held((tr[tr.slot == s].sort_values("frame")[["status"]] == "detected").to_numpy(float), len(frames))[:, 0] > 0.5 for s in SLOTS} if "status" in tr else None
     meta = tr[["frame", "t", "slot", "team", "alliance"]].copy()
     if f1 > f_tr:   # the frames past the tracks: each slot as on its last tracked frame
         last = meta[meta.frame == f_tr]
@@ -340,7 +345,7 @@ def load_inputs(match_id: str) -> Inputs:
         t = meta.loc[meta.slot == s, "team"].dropna()
         teams[s] = int(t.mode().iloc[0]) if len(t) else None
     inp = Inputs(match_id, f0, f1, frames, inc, counter, arrow, counting, tail, ev, _periods(ev, summ, use_views), hub, L,
-                 sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps))
+                 sh, meta, teams, sorted(lowprec), rep, extra=dict(xy=xy, tracks_last=f_tr, fm=fm, views=views, caps=caps, found=found))
     screen = RS.load(od)          # the match's results shown after it: the fuel that still counted after the bar stopped at 0:00
     end, tele = int(ev["match_end"]) - f0, int(ev["teleop_start"]) if ev.get("teleop_start") is not None else None
     tried = None
@@ -1082,9 +1087,9 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
     Cest = contributions(inp, est.cfg)
     views = inp.extra.get("views")
     seen_als, caps = views["alliances"] if views else [], _limits_split(inp, est)
-    low_als = views.get("low", []) if views else []
+    low_als, many = views.get("low", []) if views else [], (views.get("many") or {}) if views else {}
     shared = FR.published(inp, est, rb, caps)[0]      # fuel_range.py: robots whose attempts were counted in their view
-    bare = FR.bare(inp, est)
+    bare, lost = FR.bare(inp, est), LOST.ranges(inp, est, rb)
     n_balls = lambda x: int(round(x.balls.sum())) if "balls" in x else len(x)   # a flight may stand for two balls
     rows, arows = [], []
     for al in ALLIANCES:
@@ -1117,10 +1122,17 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                 flo, fhi = rper[(src, pn)]
                 rlo, rhi = max(0, min(e, _floor(flo))), min(tot_al, max(e, _ceil(fhi)), caps[src][pn][1] if src in caps else tot_al)
                 rlo, rhi = shared.get((src, pn), (rlo, rhi))
+                rlo, rhi = LOST.widen(e, rlo, rhi, lost.get((src, pn)), tot_al)      # attempts while the tracker had lost it: maybe a partner's
                 # the grade and its reason follow the published range (GRADE_METHOD); lo, hi (the spread over the
                 # named alternative assumptions) only say whether any assumption credits this robot at all
                 g, why = confidence(src, e, rlo, rhi, solo, inp.teams.get(partner, partner) if partner != "-" else "-",
                                     coast, split, src in inp.lowprec, counted=tot_al, seen=e + hi > 0)
+                if (n := int(round(lost.get((src, pn), (0, 0))[0]))) >= LOST_SAID:
+                    g = "B" if g == "A" else g
+                    why += f"; {n} of its balls were scored while the tracker had lost it and may be a partner's"
+                if al in many:
+                    g = "B" if g == "A" else g
+                    why += f"; {many[al][0]} scoring attempts were counted for {many[al][1]} fuel, which cannot be, so split by the field camera"
                 if al in low_als:
                     g = "B" if g == "A" else g
                     why += "; fewer scoring attempts were seen than balls scored, so split by the field camera"
@@ -1144,7 +1156,7 @@ def robot_tables(inp: Inputs, results: dict, med_lag: int, rb: dict | None = Non
                     confidence=g, confidence_reason=why, range_method=FR.METHOD if (src, pn) in shared else RANGE_METHOD,
                     grade_method=GRADE_METHOD,
                     **({"launch_source": views.get("source", "alliance_view") if al in seen_als else "field_camera"} if views else {}),
-                    **{"_range_lo": flo, "_range_hi": fhi, "_range_teleop": shared.get((src, "teleop"))}, **{f"sc_{k}": v for k, v in vals.items()}))
+                    **{"_range_lo": flo, "_range_hi": fhi, "_range_teleop": shared.get((src, "teleop")), "_lost_teleop": lost.get((src, "teleop"))}, **{f"sc_{k}": v for k, v in vals.items()}))
             hp = {k: int(v[(v.alliance == al) & (v.src == "HP") & (v.period == pn)].balls.iloc[0]) for k, v in pp.items()}
             un = {k: int(v[(v.alliance == al) & (v.src == "unattributed") & (v.period == pn)].balls.iloc[0])
                   for k, v in pp.items()}
@@ -1162,6 +1174,7 @@ def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.Da
     rb = rb if rb is not None else range_bounds(inp, est)
     caps = _limits_split(inp, est)
     running = FR.published(inp, est, rb, caps)[1]
+    lost = LOST.balls(inp, est, rb)
     meta = inp.tracks_meta.copy()
     meta["fuel_est"] = 0
     meta["fuel_low"] = 0
@@ -1183,6 +1196,8 @@ def timelines(inp: Inputs, results: dict, rb: dict | None = None) -> tuple[pd.Da
             if s in caps:
                 hi = np.minimum(hi, caps[s]["total"][1])
             lo, hi = running.get(s, (lo, hi))
+            if al in lost:
+                lo, hi = LOST.widen(e, lo, hi, tuple(np.cumsum(x[j]) for x in lost[al]), np.cumsum(inp.inc[al]))
             out.append(pd.DataFrame(dict(frame=inp.frames, slot=s, fuel_est=e, fuel_low=lo, fuel_high=hi)))
         un = est.cum[al][len(S)]
         rob = est.cum[al][:3].sum(0)
@@ -1237,6 +1252,7 @@ def teleop_range(inp: Inputs, rf: pd.DataFrame, s: str, caps: dict | None = None
     if caps and s in caps:
         top = FV.teleop_high(inp.extra["views"], s, inp.periods, {n: c[0] for n, c in caps[s].items()})
         hi = max(e, min(hi, caps[s]["total"][1], top))
+    lo, hi = LOST.widen(e, lo, hi, x.loc["total", "_lost_teleop"], int(te.alliance_counted.sum()))
     return e, lo, hi
 
 
@@ -1450,6 +1466,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
                     "simulated match (experiment 42); the grade says how wide the range is, not how likely the "
                     "estimate is to be right")
     if views is not None:   # FRC_FUEL_FROM_VIEWS (fuel_views.py)
+        if views.get("many"):
+            rep["attempts_impossible"] = views["many"]
         rep["launch_source"] = dict(method=FV.METHOD, alliances={
             al: views.get("source", "alliance_view") if al in views["alliances"] else "field_camera" for al in ALLIANCES})
         total = af[af.period == "total"].set_index("alliance").counter_balls
@@ -1458,7 +1476,8 @@ def run(match_id: str = DEFAULT_MATCH_ID, est: Config | None = None, validate: b
             al: (int(total[al]), int((human == f"HP_{al}").sum())) for al in ALLIANCES},
             fuel={(r.slot, r.period): int(r.fuel_low) for r in rf.itertuples()} | {
                 (s, "teleop"): teleop_range(inp, rf, s, _limits_split(inp, results["est"]))[1] for s in SLOTS}, more=limits(inp, results["est"]),
-            bar={(r.alliance, r.period): int(r.counter_balls) for r in af.itertuples()}, unseen=FR.beyond(inp, results["est"], rb))
+            bar={(r.alliance, r.period): int(r.counter_balls) for r in af.itertuples()}, unseen=FR.beyond(inp, results["est"], rb),
+            lost=LOST.attempts(inp))
         rep["launch_frames"] = dict(window=[int(inp.f0), int(inp.f1)], periods=[[n, int(a), int(b)] for n, a, b in inp.periods])
     (od / SS.FILE).unlink(missing_ok=True)      # never the bar of an earlier run
     if bar := inp.extra.get("bar"):

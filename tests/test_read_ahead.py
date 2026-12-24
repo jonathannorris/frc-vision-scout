@@ -1,22 +1,24 @@
 """FRC_READ_AHEAD: the reader's main view of the next matches runs while the card would stand idle; decisions, photo store and everything behind them keep
 their order. The batch's real scheduler (Runner, batch_matcher) with simulated tasks and a simulated clock: no models, no video."""
 import heapq
+import sys
 import types
 
-from frc_vision_scout import batch, identity_combine, identity_library as IL, identity_match as IM
+from frc_vision_scout import batch, identity_combine, identity_library as IL, identity_match as IM, layout
 
 EV = "2099tst"
 MS = [f"{EV}_qm{i}" for i in range(1, 9)]
 SEC = {"trk": 3, "match": 8, "identify": 52, "pretrack": 35, "identify_end": 35, "balls": 33, "track": 30, "post": 45}
 
 
-def _run(tmp_path, monkeypatch, ahead, workers=2, fail=()):
+def _run(tmp_path, monkeypatch, ahead, workers=2, fail=(), one_camera=False):
     """(what happened: [(time, "start" | "end", kind, match)], photos seen by each decision, photos in the store at the end)"""
     from test_identity_match import _args, _dirs
 
     _dirs(tmp_path, monkeypatch)
-    for k, v in (("FRC_IDENTITY_AUTO", "1"), ("FRC_IDENTITY_MODE", "combined"), ("FRC_BATCH_PRETRACK_CPU", "1"), ("FRC_IDENTITY_END_PRETRACK", "always"), ("FRC_READ_AHEAD", str(ahead))):
+    for k, v in (("FRC_IDENTITY_AUTO", "1"), ("FRC_IDENTITY_MODE", "combined"), ("FRC_BATCH_PRETRACK_CPU", "1" if one_camera is False else "0"), ("FRC_IDENTITY_END_PRETRACK", "always"), ("FRC_READ_AHEAD", str(ahead))):
         monkeypatch.setenv(k, v)
+    monkeypatch.setattr(layout, "has_end_views", lambda m: one_camera is False or m in one_camera)
     r = batch.Runner(MS, _args(workers=workers))
     assert r.mf and r.cb
     r.det_q, r.split_main, r.split_pre, log, seen, store = [], {}, {}, [], {}, []
@@ -64,7 +66,7 @@ def _run(tmp_path, monkeypatch, ahead, workers=2, fail=()):
             fail = tuple(x for x in fail if x != (kind, m))
             ok = {"status": "failed", "error": "boom"}
         stage = {"trk": lambda: args[1], "post": lambda: args[1], "identify_end": lambda: "identify", "balls": lambda: []}.get(kind, lambda: kind)()
-        if kind == "identify" and ok["status"] == "ok":
+        if kind == "identify" and ok["status"] == "ok" and one_camera is False:
             ok = {**ok, "result": {"pending_end_view": True}}
         log.append((now[0], "end", "track" if kind == "post" and list(args[1]) == ["track"] else kind, m))
         r.finish(kind, m, {"seconds": 1} if kind == "balls" else {"stages": {s: dict(ok) for s in ([stage] if isinstance(stage, str) else stage)}})
@@ -109,3 +111,22 @@ def test_a_failed_read_ahead_is_read_again_after_the_decision(tmp_path, monkeypa
     assert b.seen == {m: MS[:i] for i, m in enumerate(MS)} and b.store == MS
     assert [w for _, w, k, x in b.log if (k, x) == ("identify", MS[3])] == ["start", "end", "start", "end"]
     assert b.r.st[MS[3]]["stages"]["track"]["status"] == "ok"
+
+
+def test_a_layout_without_alliance_views_is_read_ahead_whole(tmp_path, monkeypatch):
+    a, b = _run(tmp_path / "a", monkeypatch, 0, one_camera=()), _run(tmp_path / "b", monkeypatch, 2, one_camera=())
+    assert a.seen == b.seen == {m: MS[:i] for i, m in enumerate(MS)} and a.store == b.store == MS and not b.r.ahead
+    assert b.t < 0.8 * a.t                       # the card reads while the match before is in its final track
+    for m in MS:
+        assert sum((w, k, x) == ("start", "identify", m) for _, w, k, x in b.log) == 1          # read once
+        t = [_at(b.log, "end", "decide", m)] + [_at(b.log, "start", k, m) for k in ("track", "post")]
+        assert t == sorted(t) and _at(b.log, "end", "identify", m) <= t[1] and b.r.phase[m] == "done"
+    # a read that fails before the decision is made again after it; after the decision a failure stops the match, as without reading ahead
+    monkeypatch.setattr(sys.modules[__name__], "SEC", {**SEC, "track": 90})
+    c = _run(tmp_path / "c", monkeypatch, 2, fail=(("identify", MS[3]),), one_camera=())
+    assert [w for _, w, k, x in c.log if (k, x) == ("identify", MS[3])] == ["start", "end", "start", "end"] and c.store == MS
+
+
+def test_alliance_views_read_in_one_go_are_not_read_ahead(tmp_path, monkeypatch):
+    b = _run(tmp_path, monkeypatch, 2, one_camera=tuple(MS))      # not split, but with alliance views: the pass inside uses the decision
+    assert all(_at(b.log, "start", "identify", m) >= _at(b.log, "end", "decide", m) for m in MS)

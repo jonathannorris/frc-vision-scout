@@ -638,7 +638,7 @@ def launch_tables_of(match_id: str, src: dict) -> dict:
     rows = (src.get("fuel_report.json") or {}).get("robot_launches") or []
     if "launches.csv" not in src or all(r.get("source") == "none" for r in rows):
         return src
-    views = FV.read(match_id, None, 0, 10 ** 9)
+    views = FV.read(match_id, None, 0, 10 ** 9, without=(src.get("fuel_report.json") or {}).get("attempts_impossible") or ())
     if not views["alliances"]:
         return src
     views["events"] = ST.frame_map(match_id, OUT_DIR / match_id).drop_rows(views["events"], "launch_frame").reset_index(drop=True)      # counted before the counter knew of stalls
@@ -710,6 +710,10 @@ def screen_note(x: dict) -> dict:
         return {"why": x.get("why")}
     return {al: {"auto": x[al]["auto_fuel"], "teleop": x[al]["teleop_fuel"], "bar": x[al]["bar"], "added": x[al]["added"],
                  **({"why": x[al]["why"]} if x[al].get("why") else {})} for al in ("red", "blue")}
+
+
+# for the matches of throws_not_shown.json (most of Houston), where the size is measured: the same teams in both framings (docs/pipeline.md)
+THROWS_NOTE_INDEX = ("No camera shows the {alliance} human player's throws here, so each {alliance} robot's auto fuel is probably too high, often by 2 to 3.")
 
 
 def throws_note(alliances: list[str]) -> dict:
@@ -1159,6 +1163,8 @@ def build(match_id: str, src: dict, sig: dict, tba_events: dict | None = None,
         **({"bar_standstills": src["bar_mended.json"]["stretches"]} if src.get("bar_mended.json") else {}),
         # the results screen after the match (results_screen.py): per alliance its fuel, what the bar showed and how much was added; or why it was not used
         **({"results_screen": screen_note(rep["results_screen"])} if rep.get("results_screen") else {}),
+        # {alliance: [attempts, fuel]}: more attempts counted than there can have been, so none are shown (fuel_views.too_many)
+        **({"attempts_impossible": rep["attempts_impossible"]} if rep.get("attempts_impossible") else {}),
         # alliances whose human player's throws neither the field camera nor a side view shows (fuel_views.throws_not_shown), each with the page's sentence
         **({"human_throws_not_shown": throws_note(rep["human_throws_not_shown"])} if rep.get("human_throws_not_shown") else {}),
         # the video shows a play that was replayed: the robots' numbers are this play's, the official result is the other's (right_play.py)
@@ -1676,7 +1682,14 @@ def fetch_tba(match_ids: list[str], client) -> dict:
     return out
 
 
+def not_shown(match_id: str, table: dict) -> list[str]:
+    """Alliances of a match whose human player's throws no camera shows, from throws_not_shown.json: for matches exported before meta.json said so itself."""
+    ev, _, m = match_id.partition("_")
+    return [al for al in ("red", "blue") if (x := table.get(ev, {}).get(al)) and (x["matches"] == "all" or m in x["matches"])]
+
+
 def write_index() -> dict:
+    dark = json.loads((Path(__file__).parent / "throws_not_shown.json").read_text())["events"]
     matches, team_index, eks = [], {}, set()
     for d in sorted(DASH_DIR.iterdir()) if DASH_DIR.exists() else []:
         mp = d / "meta.json"
@@ -1696,7 +1709,9 @@ def write_index() -> dict:
                         "warnings": len(m.get("warnings", [])),
                         "teams": {s: r.get("team") for s, r in robots.items()},
                         "event_key": m.get("event_key"), "tba_match_key": m.get("tba_match_key"),
-                        "tba_label": tba.get("label")})
+                        "tba_label": tba.get("label"),
+                        # the match's own word, else the table's; the sentence stands once, in "notes"
+                        **({"human_throws_not_shown": t} if (t := list(m.get("human_throws_not_shown") or not_shown(m["id"], dark))) else {})})
         if m.get("event_key"):
             eks.add(m["event_key"])
         for s, r in robots.items():
@@ -1715,6 +1730,8 @@ def write_index() -> dict:
     idx = {"generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "matches": matches,
            "teams": dict(sorted(team_index.items(), key=lambda kv: (-len(kv[1]), int(kv[0]) if kv[0].isdigit() else 0))),
            "events": events}
+    if any("human_throws_not_shown" in x for x in matches):
+        idx["notes"] = {"human_throws_not_shown": THROWS_NOTE_INDEX}
     try:  # home page aggregate (dashboard_season.py), written before the index that names its version; optional
         from .dashboard_season import write_season
         s = write_season(DASH_DIR)

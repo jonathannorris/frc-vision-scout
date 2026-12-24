@@ -7,10 +7,10 @@
 // Reads only index.json, the TBA event files, season.json and season_matches.json; never a match's meta.json or
 // frames.json (those load on the match page only).
 import { hasCounts, countCell, countSeg, countKey } from "./fuelcount.js";
-import { esc, toFt } from "./data.js";
+import { esc, isHidden, toFt } from "./data.js";
 import { TBA, loadTba, teamLink, tbaTeamLink, nickname, teamInfo, eventUrl, fmtDates, matchKeyLink } from "./tba.js";
 import { go } from "./route.js";
-import { loadSeason, loadFigures, RankTable, official, fin, fx, int, officialCount } from "./home.js";
+import { loadSeason, loadFigures, RankTable, official, fin, fx, int, officialCount, ownEpa } from "./home.js";
 import { loadIcons, iconHtml } from "./teamicons.js";
 import { seasonFigures } from "./seasonnumbers.js";
 import { seasonWeek } from "./eventnames.js";
@@ -85,7 +85,7 @@ function matchRow(r, opts) {
     const me = team && x.team === String(team), dnp = x.team && dnpTeams.has(x.team), maybe = x.team && !dnp && doubtTeams.has(x.team);
     const html = x.team ? `${teamLink(x.team, ek)}${x.sur ? `<sup title="surrogate">S</sup>` : ""}${x.dq ? `<sup title="disqualified">DQ</sup>` : ""}${dnp ? `<sup class="dnp-sup" title="did not play this match (not on the field)">DNP</sup>` : ""}`
       : `<span class="team-unknown" title="no team number for this robot">${esc(x.slot || "?")}</span>`;
-    return `<div class="mc a-${a[0]}${i + 1} ${a}${win === a ? " w" : ""}${me ? " me" : ""}${dnp ? " dnp" : ""}${maybe ? " maybe" : ""}"${maybe ? ` title="${esc(x.team)} may not have played this match: its numbers are left out until the video is checked"` : ""}>${html}</div>`;
+    return `<div class="mc a-${a[0]}${i + 1} ${a}${win === a ? " w" : ""}${me ? " me" : ""}${dnp ? " dnp" : ""}${maybe ? " maybe" : ""}"${maybe ? ` title="${esc(x.team)} may not have played this match, or was out of sight: its numbers are left out"` : ""}>${html}</div>`;
   }).join("");
   const score = (a) => opts.fuel ? `<div class="mc a-${a[0]}s sc ${a}${win === a ? " w" : ""}">${countCell(fm, a === "red" ? 0 : 1)}</div>` : `<div class="mc a-${a[0]}s sc ${a}${win === a ? " w" : ""}">${isPlayed ? `${rpDots(bonusRp(o, a), o[a].rp)}${o[a].score}` : `<span class="dim">–</span>`}</div>`;
   const fm = t && figs && figs.matches ? figs.matches[t.id] : null;
@@ -201,7 +201,7 @@ export class EventView {
     const R = C.ratings(season, ek), sb = `<a class="tba" href="${SB_SITE}/event/${encodeURIComponent(ek)}" target="_blank" rel="noopener">Statbotics</a>`, tba = `<a class="tba" href="${esc(eventUrl(ek))}" target="_blank" rel="noopener">The Blue Alliance</a>`;
     if (!R.ranked && !R.kind) { body.innerHTML = `<p class="dim">This event has no qualification ranking and no ratings: only playoff matches were played.</p>`; return; }
     const both = R.ranked && R.kind, by = !R.ranked ? "rating" : !R.kind ? "rank" : this.order;
-    body.innerHTML = `<p class="ec-lead">${R.ranked ? `<b>Rank</b> is the official qualification ranking. ` : ""}${R.kind === "EPA" ? `<b>EPA</b> is the rating from ${sb}, its version of Elo: the points a robot adds to its alliance's score.` : R.kind ? `<b>OPR</b> is the rating of ${tba}: the points a robot adds to its alliance's score. ${sb} has no ratings for this event here.` : ""}</p>
+    body.innerHTML = `<p class="ec-lead">${R.ranked ? `<b>Rank</b> is the official qualification ranking. ` : ""}${R.kind === "EPA" ? `<b>EPA</b> is the points a robot adds to its alliance's score: a version of Elo from ${sb}${ownEpa(season) ? ", worked out here the same way from official results" : ""}.` : R.kind ? `<b>OPR</b> is the rating of ${tba}: the points a robot adds to its alliance's score. ${sb} has no ratings for this event here.` : ""}</p>
       ${both ? `<div class="ec-seg" id="ecOrder" role="group" aria-label="Order by"><button type="button" data-o="rank">By rank</button><button type="button" data-o="rating">By ${R.kind}</button></div>` : ""}
       <div id="ecRate"></div>
       <p class="note small">${both ? `▲ or ▼: rated at least ${C.farOf(R)} places above or below its rank, often down to its schedule and partners. ` : ""}Ranks from ${tba}.</p>
@@ -234,7 +234,7 @@ export function matchHeaderBonus(meta) {
     for (const el of document.querySelectorAll("#matchHead .sb-teams a")) {
       if (el.textContent.trim() !== String(r.team) || el.classList.contains("maybe-team")) continue;
       el.classList.add("maybe-team");
-      el.title = `${r.team} may not have played this match. ${r.doubt_note || ""}`.trim();
+      el.title = `${r.team} ${isHidden(r) ? "was hidden from the camera." : "may not have played this match."} ${r.doubt_note || ""}`.trim();
     }
   }
   // teams that did not play (tracker no-show rule, meta.robots[slot].absent): number crossed out plus "DNP"

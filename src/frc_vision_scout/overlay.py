@@ -33,6 +33,7 @@ import pandas as pd
 
 from .config import DEFAULT_MATCH_ID, out_dir
 from . import config as cfg
+from .seasons import game
 from .video import iter_frames
 
 # ----------------------------------------------------------------------------- geometry
@@ -175,12 +176,13 @@ def feature_distance(feats: np.ndarray, tmpl: np.ndarray) -> np.ndarray:
 
 class GlyphClassifier:
     def __init__(self, path: Path = TEMPLATE_PATH):
-        z = np.load(path, allow_pickle=False)
         self.kinds: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-        for k in z.files:
-            if k.endswith("_X"):
-                kind = k[:-2]
-                self.kinds[kind] = (z[k], z[kind + "_y"])
+        own = Path(game.__file__).with_name("overlay_templates.npz")      # a season whose bar has other letters: its kinds replace these
+        for z in (np.load(p, allow_pickle=False) for p in (path, own) if p == path or p.exists()):
+            for k in z.files:
+                if k.endswith("_X"):
+                    kind = k[:-2]
+                    self.kinds[kind] = (z[k], z[kind + "_y"])
         self.memo_on = fast_enabled()
         self.memo: dict = {}
 
@@ -438,7 +440,7 @@ def _late_auto_start(t: np.ndarray, fr: np.ndarray, i_teleop: int) -> int | None
         v = t[i]
         if np.isnan(v):
             continue
-        if prev is not None and v == prev - 1 and 0 <= v <= 18 and i + 5 <= len(t) and np.all(t[i:i + 5] == v):
+        if prev is not None and v == prev - 1 and 0 <= v <= game.AUTO_S - 2 and i + 5 <= len(t) and np.all(t[i:i + 5] == v):
             return i
         prev = v
     return None
@@ -482,14 +484,14 @@ def _clock_only_teleop(t: np.ndarray, fr: np.ndarray, i19: int, i_auto0: int) ->
     normal path, where 2:19 first appears 1 s after teleop starts), so teleop_start = f - (140 - v) s, taken as the
     median over the first CLOCK_FIT_CHANGES countdown changes, which must agree within CLOCK_FIT_MAX_SPREAD s.
     Auto ends v s after the last auto countdown change to v. Returns the events or None (no fallback)."""
-    ch = _clock_changes(t, i_auto0, len(t), 1, 138)[:CLOCK_FIT_CHANGES]
+    ch = _clock_changes(t, i_auto0, len(t), 1, game.TELEOP_S - 2)[:CLOCK_FIT_CHANGES]
     if len(ch) < 3:
         return None
-    est = np.array([fr[j] - (140 - t[j]) * cfg.FPS for j in ch])
+    est = np.array([fr[j] - (game.TELEOP_S - t[j]) * cfg.FPS for j in ch])
     if est.max() - est.min() > CLOCK_FIT_MAX_SPREAD * cfg.FPS:
         return None
     out = {"teleop_start": int(round(float(np.median(est)))), "i_first": ch[0], "n": len(ch)}
-    auto = _clock_changes(t, i19, i_auto0, 1, 18, min_len=1)
+    auto = _clock_changes(t, i19, i_auto0, 1, game.AUTO_S - 2, min_len=1)
     if auto:
         j = auto[-1]
         out["auto_end"] = min(int(fr[j] + t[j] * cfg.FPS), out["teleop_start"])
@@ -537,7 +539,7 @@ def _limit_auto(ev: dict, t: np.ndarray, fr: np.ndarray, start: int, i_end: int)
 
 
 def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    """Timer semantics (observed): it shows 0:20 before the match, counts down 0:20->0:00 in
+    """Timer semantics (observed; 0:20 and 2:20 are those of 2026, see game.AUTO_S and TELEOP_S): it shows 0:20 before the match, counts down 0:20->0:00 in
     auto, then shows 2:20 (static) until teleop counts down 2:20->0:00, then stays at 0:00.
     The display changes once per second; we take a period start as the first frame of the
     first decremented value minus one second (cfg.FPS frames)."""
@@ -546,8 +548,8 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     n = len(df)
     ev: dict = {}
     # auto: first frame showing 0:19
-    i19 = _first_run(t == 19)
-    i219_any = _first_run(t == 139)
+    i19 = _first_run(t == game.AUTO_S - 1)
+    i219_any = _first_run(t == game.TELEOP_S - 1)
     if i19 is not None and i219_any is not None and i19 > i219_any:
         # the only 0:19 is teleop's: the video starts after 0:19 of auto (a recording that begins mid-auto)
         i19 = _late_auto_start(t, fr, i219_any)
@@ -555,18 +557,18 @@ def derive_phases(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
             ev["match_start_note"] = "video starts during auto; match_start extrapolated from the first auto timer change"
     if i19 is not None and "match_start_note" in ev:
         v = int(t[i19])
-        ev["match_start"] = int(fr[i19] - (20 - v) * cfg.FPS)   # may be < 0 (before the first video frame)
+        ev["match_start"] = int(fr[i19] - (game.AUTO_S - v) * cfg.FPS)   # may be < 0 (before the first video frame)
     else:
         ev["match_start"] = int(max(0, fr[i19] - cfg.FPS)) if i19 is not None else None
     # auto ends when the auto countdown reaches 0:00 (shown for only ~2 frames before the
     # display jumps to 2:20), i.e. the first frame after 0:19 that is 0 or above 20 s
-    i_auto0 = _first_run((t == 0) | (t > 20), start=i19, min_len=1) if i19 is not None else None
+    i_auto0 = _first_run((t == 0) | (t > game.AUTO_S), start=i19, min_len=1) if i19 is not None else None
     ev["auto_end"] = int(fr[i_auto0]) if i_auto0 is not None else None
-    i219 = _first_run(t == 139, start=i_auto0) if i_auto0 is not None else None
+    i219 = _first_run(t == game.TELEOP_S - 1, start=i_auto0) if i_auto0 is not None else None
     ev["teleop_start"] = int(max(0, fr[i219] - cfg.FPS)) if i219 is not None else None
     if i219 is not None and i_auto0 is not None:
         _limit_auto(ev, t, fr, i19, i_auto0)
-    if i219 is None and i_auto0 is not None and t[i_auto0] > 20:
+    if i219 is None and i_auto0 is not None and t[i_auto0] > game.AUTO_S:
         # no transition graphic read: the timer went from the auto countdown straight to the teleop countdown
         ck = _clock_only_teleop(t, fr, i19, i_auto0)
         if ck is not None:
@@ -675,7 +677,7 @@ def run(match_id: str = DEFAULT_MATCH_ID, step: int = 1, verbose: bool = True) -
     if step == 1:
         from . import results_screen
 
-        if results_screen.enabled():      # the fuel that still counts after the bar has stopped
+        if "fuel" in game.STAGES and results_screen.enabled():      # the fuel that still counts after the bar has stopped
             screen = results_screen.run(match_id, ev.get("match_end"))
             if verbose:
                 print("results screen:", screen.get("why") or {al: screen[al]["auto_fuel"] + screen[al]["teleop_fuel"] for al in ("red", "blue")}, flush=True)

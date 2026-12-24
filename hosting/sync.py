@@ -63,14 +63,16 @@ HISTORY_PREFIX = "_history/"
 KEY_RE = re.compile(r"^(?:(?:index|field|season|season_matches)\.json|\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json"
                     r"|(?:tba|statbotics|library)/\d{4}[a-z0-9]{2,12}\.json|statbotics/season_\d{4}\.json|library/index\.json"
                     r"|replay3d/team_types\.json|downloads/index\.json)$")  # the site's own files, as in src/worker.js
+MATCH_FILE_RE = re.compile(r"^\d{4}[a-z0-9]{2,12}_[a-z0-9]+/(?:meta|frames)\.json$")  # go up in batches, like the photos
 NOT_OURS_RE = re.compile(r"^frc-\d{4}/")  # in the same bucket but not the site's (the video downloader's, a folder per season): never written, never deleted
+LOCAL_RE = re.compile(r"^epa/(?:\d{4}[a-z0-9]{2,12}|season_\d{4})\.json$")  # our own EPA ratings: read on this Mac when season.json is built, never published
 PHOTO_RE = re.compile(r"^library/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\.jpg$")  # as in src/worker.js
 DOWNLOADS = "downloads/"                # the Data page's ZIPs and the list of them (dashboard/event_zips.py)
 ZIP_LIST = DOWNLOADS + "index.json"
 ZIP_RE = re.compile(r"^downloads/\d{4}[a-z0-9]{2,12}\.zip$")  # as in src/worker.js
 FREE_GB, WARN_GB = 10, 8                # what R2 stores for free, and when to say that it is getting full
-PHOTO_BATCH = 250        # photos per `wrangler r2 bulk put`
-PHOTO_BATCH_SECONDS = 75  # at least this long per full batch: about 200 uploads a minute, under Cloudflare's API limit
+BATCH = 250              # photos, or match files, per `wrangler r2 bulk put`
+BATCH_SECONDS = 75  # at least this long per full batch: about 200 uploads a minute, under Cloudflare's API limit
 HAND_METHODS = {"bumper_read", "hand_read", "override"}  # a team entered by hand rather than read by software
 
 # ---------------------------------------------------------------------------------------------- privacy check
@@ -209,6 +211,8 @@ def collect(hold_unchecked: bool) -> tuple[Files, list[str]]:
     for p in sorted(DATA_DIR.rglob("*.json")):
         rel = p.relative_to(DATA_DIR).as_posix()
         if p.is_symlink() or not p.is_file() or any(part.startswith((".", "_")) for part in rel.split("/")):
+            continue
+        if LOCAL_RE.match(rel):
             continue
         if not KEY_RE.match(rel):
             sys.exit(f"error: {rel}: not a file the hosted site serves (KEY_RE here and in src/worker.js)")
@@ -445,23 +449,25 @@ def r2_put(bucket: str, key: str, data: bytes) -> None:
         sys.exit(f"error: upload of {key} failed:\n{r.stderr.decode(errors='replace').strip()[-600:]}")
 
 
-def r2_put_photos(bucket: str, photos: dict[str, bytes]) -> None:
-    """one batch of photos in a single wrangler call (one at a time, thousands of small files would take hours)"""
+def r2_put_many(bucket: str, keys: list[str], read) -> None:
+    """a batch of files of one type in a single wrangler call (one call each, thousands of small files take hours)"""
+    for key in keys:
+        ours_only(key)
+    kind, = {content_type(key) for key in keys}
     with tempfile.TemporaryDirectory() as tmp:
         pairs = []
-        for n, (key, data) in enumerate(photos.items()):
-            src = Path(tmp) / f"{n}.jpg"
-            src.write_bytes(data)
+        for n, key in enumerate(keys):
+            src = Path(tmp) / str(n)
+            src.write_bytes(read(key))
             pairs.append({"key": key, "file": str(src)})
-        listing = Path(tmp) / "photos.json"
+        listing = Path(tmp) / "list.json"
         listing.write_text(json.dumps(pairs), encoding="utf-8")
-        r = wrangler("r2", "bulk", "put", bucket, "--filename", str(listing), "--content-type", "image/jpeg",
+        r = wrangler("r2", "bulk", "put", bucket, "--filename", str(listing), "--content-type", kind,
                      "--concurrency", "8", "--remote", capture=True)
     if r.returncode != 0:
         out = [ln for ln in r.stdout.decode(errors="replace").splitlines() if ln.strip() and not ln.startswith("Uploaded ")]
         msg = "\n".join(out[-8:] + [r.stderr.decode(errors="replace").strip()[-1200:]])
-        sys.exit(f"error: upload of {len(photos)} photos failed (run this again; photos already recorded are "
-                 f"skipped):\n{msg}")
+        sys.exit(f"error: upload of {len(keys)} files failed (run this again; files already recorded are skipped):\n{msg}")
 
 
 def r2_delete(bucket: str, key: str) -> None:
@@ -650,9 +656,9 @@ def main(argv=None) -> int:
     manifest = json.loads(raw) if raw else {"files": {}}
     known: dict[str, dict] = manifest.get("files", {})
     todo = [k for k in files if a.force or known.get(k, {}).get("sha256") != digest[k]]
-    # photos first, then the rest, the ZIPs, the list of the ZIPs, and index.json last
-    todo.sort(key=lambda k: (0 if k.endswith(".jpg") else 4 if k == "index.json" else 3 if k == ZIP_LIST
-                             else 2 if k.endswith(".zip") else 1, k))
+    # photos first, then the matches' files, the rest, the ZIPs, the list of the ZIPs, and index.json last
+    todo.sort(key=lambda k: (0 if k.endswith(".jpg") else 5 if k == "index.json" else 4 if k == ZIP_LIST
+                             else 3 if k.endswith(".zip") else 1 if MATCH_FILE_RE.match(k) else 2, k))
     stale = sorted(k for k in known if k not in files and not NOT_OURS_RE.match(k))
 
     print(f"bucket {bucket}: {len(known)} files recorded; {len(todo)} to upload"
@@ -681,18 +687,21 @@ def main(argv=None) -> int:
         manifest["synced_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         r2_put(bucket, MANIFEST_KEY, json.dumps(manifest, indent=1, sort_keys=True).encode())
 
-    for start in range(0, len(photos), PHOTO_BATCH):
-        batch = photos[start:start + PHOTO_BATCH]
+    match_files = [k for k in todo if MATCH_FILE_RE.match(k)]
+    batches = [(kind, ks[n:n + BATCH]) for kind, ks in (("photos", photos), ("match files", match_files)) for n in range(0, len(ks), BATCH)]
+    up = 0
+    for n, (kind, batch) in enumerate(batches, 1):
         began = time.monotonic()
-        r2_put_photos(bucket, {k: read(k) for k in batch})
+        r2_put_many(bucket, batch, read)
         for k in batch:
             known[k] = {"sha256": digest[k], "bytes": files.size(k)}
         save_manifest()  # after every batch, so a run that stops later does not upload these again
-        print(f"  [{start + len(batch)}/{len(todo)}] uploaded {len(batch)} photos")
-        if start + PHOTO_BATCH < len(photos):
-            time.sleep(max(0.0, PHOTO_BATCH_SECONDS - (time.monotonic() - began)))
+        up += len(batch)
+        print(f"  [{up}/{len(todo)}] uploaded {len(batch)} {kind}")
+        if n < len(batches):
+            time.sleep(max(0.0, BATCH_SECONDS * len(batch) / BATCH - (time.monotonic() - began)))
 
-    for i, k in enumerate(todo[len(photos):], len(photos) + 1):
+    for i, k in enumerate(todo[up:], up + 1):
         data = read(k)
         if k == "index.json" and "index.json" in known:
             previous = r2_get(bucket, "index.json")

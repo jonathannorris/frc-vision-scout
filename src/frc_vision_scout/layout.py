@@ -60,8 +60,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .seasons import game
+
 FIELD_ROWS = 540
-BAR_STYLES = ("small", "large", "large_top", "small_top", "large_full_top")
+BAR_STYLES = ("small", "large", "large_top", "small_top", "large_full_top", *game.BARS)      # another season's bars are in seasons/y<year>
 PRECHECK_BAR_STYLES = ("small", "large", "large_top")   # tried by bar_candidates (the reference-window search)
 
 # ---------------------------------------------------------------------------- canonical (small bar) rectangles
@@ -123,7 +125,7 @@ SOURCE = {"large": LARGE, "large_top": {k: _top(v) for k, v in LARGE.items()},
                                 for k, (x0, y0, x1, y1) in LARGE.items()}, "shift": LARGE_FULL_TOP_SHIFT},
           "small_top": {k: (x0, y0 + SMALL_TOP_DY, x1, y1 + SMALL_TOP_DY) for k, (x0, y0, x1, y1) in CANON.items()}}
 BAR_ROWS = {"small": None, "large": LARGE_ROWS, "large_top": TOP_ROWS, "small_top": SMALL_TOP_ROWS,
-            "large_full_top": LARGE_FULL_TOP_ROWS}
+            "large_full_top": LARGE_FULL_TOP_ROWS, **{k: b["rows"] for k, b in game.BARS.items()}}
 
 
 def _swapped(geo: dict) -> dict:
@@ -147,6 +149,9 @@ class Spec:
     end_views: bool = True
     side_views: bool = True      # False: a composite whose side views are switched off (written out only then)
     field_rows: tuple[int, int] | None = None     # frame rows of the field picture when they do not fill the window
+    views_y0: int = 0            # split layout: first row of the alliance views' picture, when the field picture covers rows below 540 (2025)
+    views_swap: bool = False     # ... the blue alliance's view is the left one
+    later: tuple[int, int, bool] | None = None     # the broadcast changes during the match: (first analysis frame, rows the field picture has to go down again, alliance views still shown)
 
     @property
     def standard(self) -> bool:
@@ -154,7 +159,9 @@ class Spec:
 
     def as_dict(self) -> dict:
         return {"field_y0": self.field_y0, "bar": self.bar, "bar_swap": self.bar_swap, "end_views": self.end_views,
-                **({} if self.side_views else {"side_views": False}), **({"field_rows": list(self.field_rows)} if self.field_rows else {})}
+                **({} if self.side_views else {"side_views": False}), **({"field_rows": list(self.field_rows)} if self.field_rows else {}),
+                **({"views_y0": self.views_y0} if self.views_y0 else {}), **({"views_swap": True} if self.views_swap else {}),
+                **({"later": dict(zip(("from_frame", "field_dy", "views"), self.later))} if self.later else {})}
 
 
 STANDARD = Spec()
@@ -171,13 +178,15 @@ def spec_from(d: dict | None) -> Spec:
         raise ValueError(f"broadcast.bar {bar!r}: expected one of {BAR_STYLES}")
     if not 0 <= y0 <= 1080 - FIELD_ROWS:
         raise ValueError(f"broadcast.field_y0 {y0}: expected 0..{1080 - FIELD_ROWS}")
-    ev, fr = d.get("end_views"), d.get("field_rows")
+    ev, fr, la = d.get("end_views"), d.get("field_rows"), d.get("later")
     if fr is not None:
         fr = (int(fr[0]), int(fr[1]))
         if not y0 <= fr[0] < fr[1] <= y0 + FIELD_ROWS:
             raise ValueError(f"broadcast.field_rows {fr}: expected rows inside the field window {y0}..{y0 + FIELD_ROWS}")
     return Spec(field_y0=y0, bar=bar, bar_swap=bool(d.get("bar_swap", False)),
-                end_views=(y0 == 0) if ev is None else bool(ev), side_views=bool(d.get("side_views", True)), field_rows=fr)
+                end_views=(y0 == 0) if ev is None else bool(ev), side_views=bool(d.get("side_views", True)), field_rows=fr,
+                views_y0=int(d.get("views_y0", 0) or 0), views_swap=bool(d.get("views_swap", False)),
+                later=(int(la["from_frame"]), int(la.get("field_dy", 0)), bool(la.get("views", True))) if la else None)
 
 
 def match_spec(match_id: str) -> Spec:
@@ -193,10 +202,35 @@ def match_spec(match_id: str) -> Spec:
 END_VIEW_ROWS = (540, 1080)     # the rows of the split layout that hold its two alliance views
 
 
+def as_before(frame: np.ndarray, idx: int, spec: Spec) -> np.ndarray:
+    """A frame of a broadcast that changes during the match (spec.later), as it was before: the field picture back in its rows, and black where
+    the alliance views were when other cameras are shown there. In 2025 every match looked at shows the cages there for its last 20 seconds, and
+    half of the Technology Division's have the field picture 90 rows higher. Without the field moved back every position is wrong from then on."""
+    if spec.later is None or idx < spec.later[0]:
+        return frame
+    _, dy, views = spec.later
+    out, y0, y1 = frame.copy(), spec.field_y0, spec.field_y0 + FIELD_ROWS
+    if dy:
+        a, b = max(0, y0 - dy), min(len(frame), y1 - dy)
+        out[y0:y1] = 0
+        out[a + dy:b + dy] = frame[a:b]
+    if not views:
+        out[spec.views_y0 or END_VIEW_ROWS[0]:] = 0
+    return out
+
+
 def open_end_views(spec: Spec) -> bool:
     """The split layout with its bar along the top of the frame ("large_top": 2026onosh qm52-qm56 and playoffs). Its two
     alliance views are at the split layout's place and nothing is drawn over them."""
-    return spec.bar == "large_top" and spec.end_views and spec.field_y0 == 0
+    return spec.bar == "large_top" and spec.end_views and spec.field_y0 == 0 or spec.bar in game.BARS and spec.end_views
+
+
+def over_views(spec: Spec) -> list[tuple[int, int, int, int]]:
+    """Graphics drawn over the views of open_end_views: nothing in 2026, in another season what its bar says."""
+    boxes = game.BARS[spec.bar]["over_views"] if spec.bar in game.BARS else []
+    if spec.views_swap:          # the halves change places, a box across the middle falls in two
+        boxes = [(max(x0, a) - a + b, y0, min(x1, a + 960) - a + b, y1) for x0, y0, x1, y1 in boxes for a, b in ((0, 960), (960, 0)) if max(x0, a) < min(x1, a + 960)]
+    return boxes
 
 
 def has_end_views(match_id: str) -> bool:
@@ -212,7 +246,7 @@ def source_geometry(spec: Spec) -> dict | None:
     """Source rectangle of every canonical bar element for this layout's bar; None for the small bar (drawn in place)."""
     if spec.bar == "small":
         return _swapped(CANON) if spec.bar_swap else None
-    geo = SOURCE[spec.bar]
+    geo = game.BARS[spec.bar]["at"] if spec.bar in game.BARS else SOURCE[spec.bar]
     return _swapped(geo) if spec.bar_swap else geo
 
 
@@ -283,9 +317,15 @@ def normalise(frame: np.ndarray, spec: Spec, side_views: bool = False) -> np.nda
     if spec.field_rows:    # other pictures inside the window
         out[:spec.field_rows[0] - y0] = 0
         out[spec.field_rows[1] - y0:FIELD_ROWS] = 0
+    if spec.views_y0:
+        out[FIELD_ROWS:spec.views_y0] = 0
+    if spec.views_swap:
+        out[FIELD_ROWS:] = np.hstack([out[FIELD_ROWS:, 960:], out[FIELD_ROWS:, :960]])
+    if spec.bar in game.BARS and side_views:
+        return out
     geo = source_geometry(spec)
     if geo is not None:
-        for k in PASTE_ORDER:
+        for k in (x for x in PASTE_ORDER if x in geo):
             cx0, cy0, cx1, cy1 = CANON[k]
             sx0, sy0, sx1, sy1 = geo[k]
             out[cy0:cy1, cx0:cx1] = _resize(frame[sy0:sy1, sx0:sx1], cx1 - cx0, cy1 - cy0)
@@ -409,6 +449,7 @@ COMPOSITES = {
     "large_top_short": Spec(field_y0=256, bar="large_full_top", bar_swap=True, end_views=False, side_views=False, field_rows=(256, 736)),
 }
 # name -> (frame rows, lowest and highest hue 0-179, least saturation, least value) of the strip that borders the field picture, measured on qm10 of each event
+COMPOSITES.update({k: Spec(**v) for k, v in game.LAYOUTS.items()})
 STRIPS = {"large_low_strip": ((368, 398), 8, 30, 40, 60), "large_top_short": ((739, 747), 92, 106, 120, 80), "large_top_stone": ((710, 738), 8, 30, 40, 60)}
 STRIP_HIDDEN = {"large_top_stone": (480, 1460)}   # name -> columns the live captions may cover: not looked at
 STRIP_ROWS = (708, 742)      # inside cmp2026's stone strip (rows 703-751)

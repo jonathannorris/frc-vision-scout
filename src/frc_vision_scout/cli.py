@@ -34,8 +34,9 @@ import time
 from pathlib import Path
 
 from .config import DEFAULT_MATCH_ID, OUT_DIR, WORK_DIR, video_path
+from .seasons import game
 
-STAGES = ["overlay", "detect", "track", "shots", "fuel", "render"]
+STAGES = ["overlay", "detect", "track", *("render" if s == "figures" else s for s in game.STAGES if s != "export")]
 
 
 def _od(match_id: str) -> Path:

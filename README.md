@@ -12,6 +12,10 @@ the 2026 game, REBUILT, and works out where each of the six robots went, which t
 score or passed, and roughly how much fuel each robot scored. It publishes the results to a static website with a match
 player, a field view synced to the video, a 3D replay and season-wide team rankings.
 
+**What you can do with this repository:** read how it works, run the tests, and reuse the code. To run it on
+a video you also need the trained models, which are [not in the repository](#what-is-not-in-the-repository). If you only want
+the data, it is ready to download at [frcscout.app/data](https://frcscout.app/data).
+
 **See it:** the live site, [frcscout.app](https://frcscout.app), then the
 [architecture explainer](https://claude.ai/artifact/UjrL9TJNk6RH7gGhd6r3hW) and the other pages under
 [Where to see it](#where-to-see-it). The explainer is the living, illustrated version, updated after each run; the
@@ -65,13 +69,13 @@ Per match:
   with a flag where the match needs a check;
 - the fuel it saw robots send: scoring attempts at the own hub, in or not, and passes, each with the robot, start and
   landing point;
-- per-robot fuel scored, as an estimate with a low-high range; alliance totals match the score bar;
+- per-robot fuel scored, as an estimate with a low-high range; alliance totals match the results screen, or the score bar where there is none;
 - distance, speed in ft/s, zone time, dead time, close defence and time defended. Robot passes are not counted at present.
 
 Records cover the match only, from the start of autonomous to the final buzzer.
 
 Per event and season: team rankings from per-match averages, shown beside official ranks from The Blue Alliance and
-Statbotics EPA ratings.
+EPA ratings, worked out from the official results with Statbotics' method.
 
 ## Where to see it
 
@@ -141,7 +145,7 @@ This table is the one place that says which version made which event. The part b
 `python3 hosting/site_counts.py --write`; what each column means is below it.
 
 <!-- site-counts:events (generated, do not edit by hand) -->
-As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-season events:
+As of 24 Dec 2026 the site has 2,470 matches, 872 teams and 28 official in-season events:
 
 | Event | Matches on the site | Detector | Bumper scoring | Named by reader and matcher together | Matches with positions from alliance views | Fuel split by counted attempts | Names confirmed / probable / unknown | Robots not seen |
 |---|---|---|---|---|---|---|---|---|
@@ -149,6 +153,7 @@ As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-seaso
 | Half Moon Bay (California) | 66 of 67 | Houston weights | two-way | 66 | 65 | 65 | 78 / 8 / 14% | 11.6% |
 | Central Valley (California) | 66 of 67 | Houston weights | two-way | 66 | 49 | 66 | 84 / 6 / 9% | 7.4% |
 | San Francisco (California) | 90 of 91 | Houston weights | two-way | 90 | 82 | 90 | 67 / 15 / 18% | 12.6% |
+| Utah (Utah) | 84 of 86 | Houston weights | two-way | 84 | 82 | 84 | 92 / 4 / 4% | 3.3% |
 | Sacramento (California) | 91 of 91 | Houston weights | two-way | 91 | 89 | 91 | 80 / 9 / 11% | 8.5% |
 | UNC Asheville (North Carolina) | 75 of 75 | Version 4 | two-way | 75 | none | none | 83 / 7 / 10% | 7.9% |
 | Cabarrus (North Carolina) | 71 of 71 | Version 4 | two-way | 71 | none | none | 80 / 11 / 10% | 6.3% |
@@ -156,20 +161,20 @@ As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-seaso
 | Ontario provincials | 222 of 231 | Version 4 | two-way | 222 | 211 | 222 | 80 / 10 / 10% | 5.3% |
 | North Bay | 61 of 65 | Version 4 | two-way | 61 | 60 | 61 | 70 / 12 / 18% | 13.7% |
 | Waterloo | 78 of 78 | Version 4 | two-way | 78 | 78 | 78 | 92 / 3 / 5% | 2.9% |
-| Durham | 61 of 71 | Version 4 | two-way | 61 | 37 | 38 | 86 / 7 / 8% | 5.4% |
+| Durham | 61 of 71 | Version 4 | two-way | 61 | 37 | 38 | 86 / 7 / 7% | 4.9% |
 | Georgian | 77 of 79 | Version 4 | two-way | 77 | 77 | 77 | 89 / 4 / 7% | 4.5% |
 | Humber | 73 of 74 | Version 4 | two-way | 73 | 63 | 63 | 89 / 4 / 7% | 4.8% |
 | McMaster | 57 of 75 | Version 4 | two-way | 57 | 56 | 57 | 94 / 2 / 4% | 2.6% |
 | Windsor | 81 of 85 | Version 4 | two-way | 81 | 80 | 81 | 87 / 6 / 7% | 4.0% |
-| Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1063 | 1067 | 1078 | 77 / 9 / 13% | 10.3% |
+| Houston championship | 1,078 of 1,135 | Houston weights | two-way | 1077 | 1066 | 1078 | 78 / 9 / 13% | 10.3% |
 
-- **Newest versions:** made with detector version 4: UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
+- **Newest versions:** made with detector version 4: UNC Asheville, Cabarrus, Niagara, Ontario provincials, North Bay, Waterloo, Durham, Georgian, Humber, McMaster and Windsor; the weights for Houston's screen layout: Pinnacles, Half Moon Bay, Central Valley, San Francisco, Utah, Sacramento and Houston championship. Read with the two-way bumper scoring: every event.
   Fuel split by counted scoring attempts: every event but UNC Asheville and Cabarrus.
-- **Names:** over the 2,386 matches with grades 80 / 8 / 12% of named time is confirmed, probable and unknown.
-  372 matches are flagged for a check of the names.
-- **Robots that did not play:** 156 in 143 matches have no track or stats (found by the software 2, by Claude
-  agents on the video 153, by the owner 1). 35 more in 29 matches "may not have played" and are left out of averages.
-- **Not on the site:** 109 of 2,495 official matches (57 in Houston, 48 in Ontario, 4 in California).
+- **Names:** over the 2,470 matches with grades 81 / 8 / 11% of named time is confirmed, probable and unknown.
+  376 matches are flagged for a check of the names.
+- **Robots that did not play:** 167 in 154 matches have no track or stats (found by the software 2, by Claude
+  agents on the video 164, by the owner 1). 30 more in 28 matches "may not have played" and are left out of averages.
+- **Not on the site:** 111 of 2,581 official matches (57 in Houston, 48 in Ontario, 4 in California, 2 in Utah).
 <!-- /site-counts:events -->
 
 - **Reading the table:** matches that are not counted under "named by reader and matcher together" were named by the bumper
@@ -178,6 +183,9 @@ As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-seaso
 - **San Francisco has the weakest names of all events so far**: 67% of named time is confirmed, 15% probable and 18% unknown. Its
   broadcast cuts off the near corners of the field, and people and monitors stand in front of the near side. For the same reason its
   robots are often out of sight: 12.6% of the time in gaps longer than a second, about 19% with the short gaps counted too.
+- **Utah:** the best names of the rows above with Houston's weights, 92% confirmed. 4.1% of its fuel has no source, against 1.6% over the
+  whole site. Its human players get too little fuel, 1.6%: the camera hardly shows red's throws, and blue's are missed. So its robots'
+  autonomous fuel is probably too high.
 - Every robot has a team number, given by software; no person has confirmed them.
 - **One version for the whole site** (the re-match, live since 23 Dec 2026): all 2,037 matches that were on the site, of 23 events, were
   computed afresh with the same methods, and 24 more from Durham were added the same evening. Only what was entered by hand and the checked camera fits were kept. It ran in one day on the home PC and
@@ -188,43 +196,8 @@ As of 24 Dec 2026 the site has 2,386 matches, 840 teams and 27 official in-seaso
   together take 15 to 50 s where they took 41 to 86 s. For a match alone that is an estimated 205 s in Ontario and 200 to 215 s in
   Houston; side by side it saves only a few seconds. The target is about one match length, roughly 160 s.
 
-**What the re-match brought.** The same 2,037 matches, before and after:
-
-| | Before | Now |
-|---|---|---|
-| Names confirmed / probable / unknown, the 631 matches that had grades | 69 / 19 / 11% | 81 / 9 / 11% |
-| Robots not seen for over a second, all matches | 11.7% | 8.3% |
-| Fuel shares against a rating, correlation: the eight Houston divisions | 0.49 to 0.65 | 0.61 to 0.75 |
-| the same: ten Ontario events | 0.75 to 0.92 | 0.83 to 0.93 |
-| Width of a robot's fuel range, average per event: the eight Houston divisions | 100 to 173 | 63 to 83 |
-| the same: ten Ontario events | 26 to 113 | 23 to 33 |
-| Spread of the fuel between partners, 1 is right: Houston | 0.89 | 1.19 (1.08 to 1.29) |
-| the same: Ontario, where a perfect split would show about 1.1 | 0.88 | 1.11 (1.07 to 1.15) |
-| the same: California | 0.77 | 1.01 (0.92 to 1.11) |
-
-- **Unknown names did not fall.** A robot that no camera sees for over a second now counts as unknown, which the older version did
-  not do, so part of the gain is hidden there.
-- **The ratings are not a count by hand.** They are worked out from the official fuel counts of an event's qualification matches, with
-  no video. They are averages, so a single match rightly differs from them, and they carry chance errors, which make a plain comparison like
-  the correlations look worse, and a right split too even. The average distance of a share from the rating hardly changed: clearly better at North
-  Bay, Hopper and Daly, **clearly worse at Durham (10.7, now 12.4 points) and Niagara (9.9, now 11.1)**, within chance elsewhere.
-- **The spread** is measured with those chance errors taken out ([`experiments/split_check/`](experiments/split_check/)). The older split was too
-  even. The new one is about right in Ontario and California and somewhat too spread in Houston, where only 355 of 2,156 alliances
-  could be measured. On simulated matches it is 0.98.
-- **Robots that score little** often come out lower than their ratings: the weakest quarter shows 34 fuel a match, the ratings from official
-  scores say 49. A Claude agent looked at stills of three of the largest cases: two really scored little, one had attempts that were
-  not seen. So it is a difference, not always an error. The strongest quarter is about 3% low (1 to 5%).
-
-What each part measured in its own test beforehand:
-
-| Part | What it measured | What did not work |
-|---|---|---|
-| All cameras together (on by default, Ontario layout) | Robots unseen 23% less on 12 real matches; 46 name changes repaired, 11 broken, none of those to a wrong confirmed name | One rule of nine failed, three held only in part |
-| Side views of the Houston and California broadcasts (on by default) | Confirmed names +12%, unknown -32% on 17 matches | About 30 s a match, over the limit set |
-| Fewer swapped names when partners cross (on by default) | 18 repaired, 1 broken on 43 matches | Wrong bumper reads still win |
-| Scoring counter, version 2, and the fuel split from it (on by default) | Each robot 6.9 fuel off, before 14.0, on eight simulated matches | Worse than the old split on one of the eight; very high lobs are missed |
-| The same counter for Houston and California (on by default) | 77 and 90% of attempts to the right robot, before 32 and 60% | Failed its rules narrowly; used all the same |
-| Robot heading (on by default) | Two cameras within 15 degrees 94% of the time | The front is sure for 13% of robot time in Houston and less elsewhere (8% at best in the Ontario tests) |
+What the re-match changed, in numbers, and what each part measured in its own test:
+[docs/architecture.md](docs/architecture.md#what-the-re-match-brought).
 
 Honest limits:
 
@@ -243,12 +216,16 @@ Honest limits:
   matches at Durham, ten at Humber and one at Half Moon Bay; there the fuel split is the older one. Where 15% or more of an alliance's fuel was
   scored while hardly any attempt was counted, the ranges are wider: 9 of 1,236 alliances at nine Ontario events.
 - **Per-robot fuel** is an estimate with a range that was set on simulated matches. No real match has a true count per robot to check
-  it against. Alliance totals come from the score bar. 7.1% of the official count goes to no robot: the bar stops 2.7% below it,
-  human players get 2.8%, and 1.6% has no source. At Cabarrus it is 24%, mostly given to human players.
+  it against. Alliance totals come from the results screen after the match, which shows the official count, or from the score bar where the
+  video has no such screen. Since 24 Dec 2026 95% of the alliance totals are exactly the official count, before 30%. 5.4% of the official
+  count goes to no robot: human players get 3.6%, 1.6% has no source, and 0.1% is not read. At Cabarrus it is 25%, mostly given to human players.
+  In 1,174 matches, most of them in Houston, no camera shows the throws of one or both human players. Robots' autonomous fuel is probably too high
+  there, often by 2 to 3 each; the match and team pages say so.
+  One match, Qualification 1 of the provincials' Science division, has no fuel per robot: its scoreboard broke.
 - **Time defended** (new) comes from the same rule as close defence, which was checked on 24 stretches of video; the time
   defended itself has had no check against video.
-- **Curie** has the lowest share of confirmed names in Houston, 71%. Its recording weaves every frame from two moments. The code now undoes
-  that, but the Curie matches on the site were made before.
+- **Curie**'s recording weaves every frame from two moments. The code undoes that, and since 24 Dec 2026 the site has Curie's matches made that
+  way: 76% of named time is confirmed, before 71%. Galileo now has the lowest share in Houston, 74%.
 - **Heading**: the 3D replay turns robots by their measured angle where it is known; which side is the front
   is sure for 15% of the time in Houston and 8 to 11% elsewhere ([docs/headings.md](docs/headings.md)).
 - **Coverage**: some official matches are missing. In Ontario the largest groups are McMaster's (18, of which 15 playoffs)
@@ -289,6 +266,16 @@ uv run python -m frc_vision_scout.dashboard_export               # export site d
 python3 dashboard/server.py                                      # site at http://127.0.0.1:8765/
 ```
 
+The tests need no videos, models or keys:
+
+```sh
+uv run python -m pytest tests                                    # the pipeline, about 10 minutes on a laptop
+node --test tests/dashboard/*.mjs tests/hosting/*.mjs            # the website, a second
+```
+
+The scripts in `experiments/pc_rematch/`, `experiments/vast_rematch/` and parts of `experiments/synthetic/` are made for the author's own
+computers (`steammachine` is the home PC) and rented machines. They are here as a record, not as tools for others.
+
 Each step needs inputs that are not in the repository (next section). The full reference (per-match inputs, the
 calibration steps, environment switches, output files, batch verdicts) is [docs/pipeline.md](docs/pipeline.md).
 The site is described in [dashboard/README.md](dashboard/README.md), hosting in [hosting/README.md](hosting/README.md).
@@ -315,10 +302,30 @@ existing TBA cache, but schedules and results cannot be fetched.
 - [docs/pipeline.md](docs/pipeline.md): running reference.
 - [docs/identity.md](docs/identity.md): robot identity, what is live and what is experiment.
 - [docs/season-queue.md](docs/season-queue.md): whole events as a background job.
-
-Related work: Team 2102's Parallax is an open-source vision scouting project in the same space.
+- [docs/seasons.md](docs/seasons.md): what belongs to one year's game, and how to add the next.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). The robot detector depends on the Ultralytics library, which is licensed under
-AGPL-3.0, so running or redistributing the pipeline with it carries that library's terms.
+The code written for this project is MIT: see [LICENSE](LICENSE). You may reuse any of our own files under it.
+
+**The program as a whole is under AGPL-3.0.** It finds robots with [Ultralytics](https://github.com/ultralytics/ultralytics) YOLO, which is
+AGPL-3.0, and so are the robot detectors trained with it. If you share the whole program, or something built on it with
+the detector in it, or let people use a changed version over a network, AGPL-3.0 applies: offer the complete source under
+that licence. Ultralytics' [licence page](https://www.ultralytics.com/license) goes further and asks for your entire project under AGPL-3.0, or its
+paid Enterprise licence. Read it before you use the detector in your own project.
+
+Only `src/frc_vision_scout/detect.py`, `src/frc_vision_scout/detect_train.py` and `experiments/orientation/detcpu95.py`
+use Ultralytics. The website does not run it.
+
+Not ours, so not covered by the MIT licence:
+
+- **Pictures and clips from broadcasts** (`docs/images/`, `dashboard/img/landing/`, `experiments/synthetic/images/`) belong to the
+  event broadcasters.
+- **Team icons** (`dashboard/img/teams/avatars.png`) belong to the teams. They come from The Blue Alliance.
+- **`src/frc_vision_scout/epa.py`** follows the code of [Statbotics](https://github.com/avgupta456/statbotics) (MIT, Copyright (c) 2020 Abhijit Gupta): its licence is in [THIRD_PARTY.md](THIRD_PARTY.md).
+- **`experiments/synthetic/baku_hip.diff`** changes files of [Baku](https://github.com/anomalyco/baku) and is under its licence, GPL-3.0-or-later.
+
+The trained models are not in this repository and have licences of their own. The scouting data is not covered by the
+code's licence.
+
+This is not an official FIRST project.

@@ -1,7 +1,7 @@
 // The team page (dashboard/js/teampage.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tabOf, firstEvent, standing, groupsOf, averageAt, byStart, teamEvents, playoffResult } from "../../dashboard/js/teampage.js";
+import { tabOf, firstEvent, standing, groupsOf, averageAt, byStart, teamEvents, playoffResult, throwsWords } from "../../dashboard/js/teampage.js";
 import { nth } from "../../dashboard/js/eventcharts.js";
 import { TBA } from "../../dashboard/js/tba.js";
 
@@ -56,4 +56,11 @@ test("a team's events: its matches in order, tracked ones with numbers and resul
   assert.deepEqual([playoffResult(evs[0], "9"), playoffResult(evs[1], "9")], ["Won the event", ""]);
   assert.equal(playoffResult(teamEvents(app, "1", null)[0], "1"), "Finalist");
   TBA.events = {};
+});
+
+test("human player's throws no camera shows: counted for the team's own alliance only, no words without any", () => {
+  const by = new Map([["a", { human_throws_not_shown: ["red"] }], ["b", { human_throws_not_shown: ["red", "blue"] }], ["c", {}]]), g = (id, slot) => ({ id, slot });
+  assert.match(throwsWords([g("a", "R1"), g("b", "B2"), g("c", "R1")], by), /^In 2 of 3 matches no camera shows its human player's throws/);
+  assert.match(throwsWords([g("a", "R1"), g("b", "B2")], by), /^In these matches /); assert.match(throwsWords([g("a", "R1")], by), /^In this match /);
+  assert.deepEqual([throwsWords([g("a", "B1"), g("c", "R1"), g("z", "R1")], by), throwsWords([], by)], ["", ""]);
 });

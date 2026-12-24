@@ -108,6 +108,8 @@ MIN_COVER, WHOLE, PART_COVER = 0.70, 0.70, 0.85
 MAX_MISSED = 7                                    # visible frames after the launch without the ball
 MAX_RMS, MAX_RMS_R, SEED_RMS = 3.0, 0.07, 2.5
 SEED_LEN, SEED_STEP = 9, 5
+ROLL = (5.0, 3.0, 4.0)                            # m/s at most, px, times the flight's own error: a ball rolling on the floor explains the piece as well
+TUMBLE = (2.8, 40.0)                              # px, a flight that fits worse than this over no more than so many times its error
 SPECK, STILL, ROLLING, LOW_ROW = 3.2, 1.5, 4.0, 250   # px radius, px a frame, px a frame, row: not worth a fit
 GROW, GROW_FOLLOW = (3, 8, 20, 60, 60), (9, 15, 24, 60, 60)
 TEMPLATES, OUTLETS = 6, (0.0, 0.09, -0.09, 0.17, -0.17, 0.33, -0.33)      # copies of a robot's nearest launches, m to the side
@@ -1035,6 +1037,25 @@ def follow(pic: Picture, src: Sources, A, V, f0: float, k: int, free: np.ndarray
     return part if r is None or (part is not None and r["cover"] < WHOLE) else r
 
 
+def rolls(cam, a: np.ndarray, rms: float = 0.0) -> bool:
+    """Does a ball that rolls straight over the floor at constant speed explain these sightings (rows frame, u, v, ...) too? A camera high above the
+    field sees hundreds of them a minute, pushed by the robots, in short pieces that a flight can be fitted to (2026utwv, experiment 109). Seen from
+    there a real flight runs over the floor much faster, or bends. rms: the error of the flight fitted to them."""
+    ray = cam.rays(a[:, 1:3])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        s = (BALL_R - cam.C[2]) / ray[:, 2]
+    if not (np.isfinite(s) & (s > 0)).all():
+        return False
+    P, t = cam.C[None, :2] + s[:, None] * ray[:, :2], (a[:, 0] - a[:, 0].mean()) / FPS
+    v = (t[:, None] * (P - P.mean(0))).sum(0) / max((t * t).sum(), 1e-9)
+    if np.hypot(*v) > ROLL[0]:
+        return False
+    if rms > TUMBLE[0] and np.hypot(*np.ptp(a[:, 1:3], 0)) <= TUMBLE[1] * rms:       # balls that push each other about or tumble in a robot
+        return True
+    e = cam.project(np.c_[P.mean(0) + t[:, None] * v, np.full(len(t), BALL_R)]) - a[:, 1:3]
+    return bool(np.sqrt((e * e).sum(1).mean()) <= max(ROLL[1], ROLL[2] * rms))
+
+
 def _clutter(a: np.ndarray, low_row: float = LOW_ROW) -> bool:
     """An arc piece no launch leaves behind: specks, balls at rest or in a robot, balls rolling low in the picture."""
     if _median(a[:, 3]) < SPECK:
@@ -1045,6 +1066,8 @@ def _clutter(a: np.ndarray, low_row: float = LOW_ROW) -> bool:
 
 def _of_arc(pic: Picture, src: Sources, arc: np.ndarray, every: np.ndarray) -> list[dict]:
     """The flights one arc and its pieces suggest."""
+    if pic.pane.over is not None and rolls(pic.cam, pic.d[arc]):
+        return []
     whole, out = None, []
     pieces = [arc]
     if len(arc) >= SEED_LEN + SEED_STEP:
@@ -1144,6 +1167,8 @@ class Counter:
                 heapq.heappush(heap, (-s2, q))
                 continue
             if r["cover"] < cover or r["missed"] > MAX_MISSED:
+                continue
+            if pic.pane.over is not None and r["k"] < OUTFLOW and rolls(pic.cam, pic.d[r["det"]], r["rms"]):
                 continue
             ev = evidence(new, r["expected"], r["rms"], r["cover"], r["late"], r["lead"], r["r"])
             if ev < MIN_EVIDENCE:

@@ -372,8 +372,8 @@ and 34 with none. No photo has been approved by a person; the site's training pa
 
 With the bumper numbers painted out of every photo, line-up answers fell from 69% to 49% of robots and the checked
 robot went from 89 right and 0 wrong to 56 right and 8 wrong: most of the line-up's reliability came from the vision
-model reading numbers. That led to a trained matcher. (The line-up idea came from reading the source of Team 2102's
-Parallax, an open-source project in the same space; nothing from it was copied or run.)
+model reading numbers. That led to a trained matcher. (The line-up idea came from another team's
+open-source project; nothing from it was copied or run.)
 
 ### The same-robot matcher (experiment, four rounds, 11 to 12 Dec 2026, finished)
 

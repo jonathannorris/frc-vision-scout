@@ -9,7 +9,7 @@ cd ~/frc-synth/overlay || exit 1
 VID="$HOME/nas/Backup/FRC 2026 Match Videos/$1"
 DST="$HOME/nas/Backup/FRC Match Tracker Data/synthetic_20261212/$2"
 TAG="$3"; shift 3
-# Encoder and matches at once (experiment 77, docs/reviews/2026-12-19-video-overlay-performance.md), all optional:
+# Encoder and matches at once (experiment 77), all optional:
 #   ENCODER=   data_overlay.py --encoder; default its own: auto, HEVC (libx265, hvc1) on the PC. ENCODER=libx264 gives
 #              the H.264 file of before. h264_vaapi uses the GPU: only while holding the GPU lock.
 #   QUALITY=, PRESET=   --quality (CRF / QP / -q:v) and --preset; default data_overlay.py's own

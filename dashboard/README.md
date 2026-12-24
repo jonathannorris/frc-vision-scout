@@ -119,7 +119,7 @@ Older route names are translated too: `#/home` -> `/events`, `#/home/<event>` ->
   events are ranked and averaged from 20 matches on (not the finals events of 2 and 16). An export without these hides it all.
   Checked blind against video by a Claude agent (24 stretches, 6 robots without any): see `defence.py`.
 - **Event > Rankings**: official rank and record beside the rating, as bars with auto lighter, in order of either. The
-  rating is Statbotics' EPA, or TBA's OPR for an event Statbotics has no ratings for here (12 of 23 events on 22 Dec 2026);
+  rating is EPA (see "EPA ratings" below), or TBA's OPR for an event without one (none on 24 Dec 2026);
   a mark shows a rating at least a sixth of the field (5 places or more) away from the rank. The full table is folded.
 - **Match header**: breadcrumb (Events › event › match), the match's long name, ‹ › previous / next match of the same
   event (tracked matches only), a compact score box (teams with links, official scores, WIN) and the official result
@@ -391,7 +391,7 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
   how many team names were worked out by software or are flagged for a check.
 - Team rankings, season-wide on the Teams page (an event selector there opens that event's Rankings tab) or per
   event, folded under "All scouting numbers" (tracked and identity columns) on its Scouting tab and "All ranking numbers"
-  (official and Statbotics columns) on its Rankings tab, sorted by any column (click the
+  (official and EPA columns) on its Rankings tab, sorted by any column (click the
   heading, again to reverse; team column pinned while the table scrolls sideways). Tracked columns (per match, all
   estimates from the video): fuel scored with low-high range, auto, teleop, hub launches, passes, seconds shooting,
   dead time (s), distance (ft), top speed (ft/s: each match's 95th-percentile speed, then the median over the team's matches),
@@ -399,10 +399,10 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
   grade is A or B. Identity columns: matches where the team was named by software (grey "A") and matches where its
   alliance is flagged for an identity check. Official columns (TBA, shaded): qualification rank (all events: best
   rank) and W-L-T (all events: summed), and per event the fuel component OPR. No climb / tower figures.
-  Statbotics columns (shaded violet, heading links to statbotics.io; see "Statbotics" below): EPA, EPA rank, Fuel EPA,
+  EPA columns (shaded violet, heading links to statbotics.io; see "EPA ratings" below): EPA, EPA rank, Fuel EPA,
   Auto fuel, Teleop fuel. One event: the team's EPA at the end of that event and its rank among that event's teams;
   all events: its season EPA (after its last match of the year) and world rank (tooltip: district rank). A dash where
-  Statbotics has no record (e.g. `2026onham2`: Statbotics answers HTTP 500 for it).
+  a team has no rating.
   **Passes** = fuel the robot launched toward its own alliance zone from the neutral zone or the opponents' side, per
   match (not aimed at a hub, need not be seen landing; tooltip on a number: how many were seen landing inside the
   zone). **Dead s** = seconds per match it sat still for no visible reason (not while launching, not at its tower in
@@ -414,7 +414,7 @@ an event without a ZIP shows neither the ZIP nor the script. One ZIP is one requ
   position number and is listed after every team with 3 or more, whatever the sort; a checkbox hides them. Slots
   without a team number (R1-B3 "team unknown") cannot be ranked; they are counted in the event numbers and the note
   under the table says how many were left out.
-- These list pages load only `index.json`, the TBA event files, `season.json` (which carries the Statbotics figures)
+- These list pages load only `index.json`, the TBA event files, `season.json` (which carries the EPA ratings)
   and, on the event and team pages, `season_matches.json`: never a match's `meta.json` or `frames.json`. If the season
   file and the index list different matches (one rebuilt before the other, or matches left out of a publish), a line
   under the title says so.
@@ -639,32 +639,30 @@ uv run python -m frc_vision_scout.dashboard_export --tba-offline   # TBA cache o
 uv run python -m frc_vision_scout.tba fetch 2026onham2             # just fill / refresh the cache (data/tba/)
 ```
 
-**Statbotics** (EPA ratings, fetched on this Mac by an explicit command, never by the exporter or the page): EPA is
-Statbotics' rating of a team's contribution to its alliance's official score, computed from official match results,
-not from this project's video. `src/frc_vision_scout/statbotics.py` asks the public API (`https://api.statbotics.io/v3`,
-no key; generic User-Agent, 1 s between requests, 20 s timeout, about 2 requests per event plus 1-3 for the season)
-and caches the raw answers in `data/statbotics/` (not published) for a day.
+**EPA ratings** (worked out on this Mac by an explicit command, never by the exporter or the page): EPA is
+Statbotics' rating of a team's contribution to its alliance's official score. `src/frc_vision_scout/epa.py` works it out
+from the official results with Statbotics' method (statbotics.io has failed for most events since 14 Dec 2026), not from
+this project's video. Where we hold Statbotics' own ratings of an event, ours are within 0.02 points on average.
 
 ```sh
-uv run python -m frc_vision_scout.statbotics fetch              # every event in index.json (cached answers < 1 day reused)
-uv run python -m frc_vision_scout.statbotics fetch 2026onxyz    # one new event (the season file keeps every fetched event's teams)
-uv run python -m frc_vision_scout.statbotics fetch --force      # ask again now
-uv run python -m frc_vision_scout.statbotics show 2026onwel     # print a stored event file, no network
+uv run python -m frc_vision_scout.epa fetch --year 2026   # official results not held yet (The Blue Alliance) -> data/epa_results/
+uv run python -m frc_vision_scout.epa rate                # rate every event in index.json, no network -> data/dashboard/epa/
+uv run python -m frc_vision_scout.epa compare             # against the Statbotics files we hold, no network
 ```
 
-- **When to run it:** after adding a new event's matches (or once a day while events are running), *before* the
-  index is rebuilt: fetch, then run the exporter (or `write_index()`), which folds the files into `season.json` and
-  gives it a new version. `write_index()` / `build_season()` only read these files; without them the columns show dashes.
-- Written (published with the site; rating data only): `data/dashboard/statbotics/<event>.json` (`ok`, `status`,
-  `fetched_at`, `teams{team: {epa, auto, tele, fuel, rank, of, n}}`; `ok: false` with the reason when Statbotics has no
-  such event, e.g. off-season `2026onham2` answered HTTP 500) and `statbotics/season_<year>.json` (`teams{team: {epa,
-  auto, tele, fuel, rank_w, of_w, rank_d, of_d, district, n}}`, from `team_years?district=ont` plus `team_year/<team>`
-  for visiting teams). About 0.2-3 kB per event and 10 kB for the season.
-- Fields: `epa` = `epa.total_points` (includes tower points; no tower column on purpose); `auto` / `tele` / `fuel` =
-  `epa.breakdown.auto_fuel` / `teleop_fuel` (transition, shifts and the endgame period) / `total_fuel`; per event
-  `rank` / `of` = position by `epa` among the event's teams (computed here, not a Statbotics field); season `rank_w` /
-  `rank_d` = Statbotics' world / district rank (`epa.ranks`); `n` = matches Statbotics counted.
-- `2026oncmp` in Statbotics holds only the 6 teams of the provincial finals (the divisions are `2026oncmp1` / `2026oncmp2`).
+- **When to run it:** `hosting/add_event.py` does it for a new event. By hand: fetch, rate, then `write_index()`, which
+  folds the files into `season.json` and gives it a new version. `rate` knows only the events already in `index.json`.
+- Written, for the season build only (not published): `data/dashboard/epa/<event>.json` (`ok`, `status`, `fetched_at`,
+  `teams{team: {epa, auto, tele, fuel, rank, of, n}}`) and `epa/season_<year>.json` (`teams{team: {epa, auto, tele, fuel,
+  rank_w, of_w, rank_d, of_d, district, n}}`).
+- Fields: `epa` = all points without the opponents' fouls (includes tower points; no tower column on purpose); `auto` /
+  `tele` / `fuel` = fuel points in auto, in the rest of the match (transition, shifts and the endgame period), and both;
+  `rank` / `of` = place by `epa` among the event's teams; `rank_w` / `rank_d` = place in the world / the district; `n` =
+  matches counted.
+- `2026oncmp` holds only the 6 teams of the provincial finals (the divisions are `2026oncmp1` / `2026oncmp2`), rated as
+  they stood right after it. Statbotics' file for it holds their ratings after Houston, so `compare` shows 29 points there.
+- `statbotics.py` and `data/dashboard/statbotics/` (Statbotics' own answers, same shape) are used only for a season
+  without a file in `epa/`; the pages tell the two apart by `statbotics.source` in `season.json` (`computed` or `statbotics.io`).
 
 Units: speeds are shown in ft/s and distances in feet everywhere in the page; the exported data stay in metres
 (conversion only in `js/data.js`).
@@ -759,8 +757,8 @@ column like phones. YouTube's player needs at least 200x200 px, so on phones it 
   `detected_frac`, zone shares from `s_<zone>` (own / opponent by the team's alliance), the median of
   `p95_speed_mps`, the count of fuel grades, and identity counts (`id_hand`, `id_soft`, `id_flag`, as the grey "A"
   in `js/data.js` `identityOf`). Metres and m/s, like every exported file; the page converts. `build_season(exclude=...)`
-  leaves matches out (e.g. ones not published). When `data/dashboard/statbotics/` has files, each team's `season` and
-  `events[event_key]` entry also gets `sb` (the Statbotics figures above) and the file a top-level `statbotics`
+  leaves matches out (e.g. ones not published). When `data/dashboard/epa/` (or `statbotics/`) has files, each team's `season` and
+  `events[event_key]` entry also gets `sb` (the EPA figures above) and the file a top-level `statbotics`
   summary (per event `ok`, `status`, fetch date); these are added keys only, so an older page ignores them, and they
   are part of the content hash, so new ratings give a new `?v=`.
 - Per-match figures for the list pages: the same build also writes `data/dashboard/season_matches.json` (temporary
@@ -844,7 +842,8 @@ dashboard/server.py                   local server
 src/frc_vision_scout/dashboard_export.py   exporter
 src/frc_vision_scout/dashboard_season.py   season aggregate and per-match figures for the list pages
                                       (data/dashboard/season.json, data/dashboard/season_matches.json)
-src/frc_vision_scout/statbotics.py         Statbotics EPA fetch (explicit command) -> data/dashboard/statbotics/*.json
+src/frc_vision_scout/epa.py                EPA ratings (explicit command) -> data/dashboard/epa/*.json
+src/frc_vision_scout/statbotics.py         Statbotics' own EPA (fallback; explicit command) -> data/dashboard/statbotics/*.json
 data/dashboard/                       exported data (re-generated by the exporter)
 data/youtube/oembed.json              cached YouTube titles (oEmbed) used for the "Full Field" rule
 ```

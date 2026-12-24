@@ -47,6 +47,7 @@ SEEN, CLOSE_M = (0.92, 0.79, 0.80), 1.5   # share of launches found: usually, th
 BAD_HIGH = 0.5        # the high of the launches goes up by this share of those seen badly (either of the last two)
 RAISE = True          # more fuel than counted launches in a period: the count goes up to the fuel (False: only its high)
 LOW_RATIO = 0.8       # simulated matches: 0.86 at least, 32 real provincials and Niagara matches: 2 of 60 alliances below
+MANY = (2.0, 100)     # times the bar's fuel, and so many more: 137 of 168 alliances at 2026utwv before rolls(), 1 of 2,700 elsewhere in the field camera
 DOUBT_FUEL, DOUBT_RATIO = 100, 2.0   # in Ontario at most 1.74 times the bar on real matches, 1.96 in simulation (experiment 102)
 
 
@@ -89,10 +90,11 @@ def _al(slot: str) -> str:
     return "red" if slot[0] == "R" else "blue"
 
 
-def read(match_id: str, fm, f0: int, f1: int, unknown=None) -> dict:
+def read(match_id: str, fm, f0: int, f1: int, unknown=None, without=()) -> dict:
     """The counter's rows of the alliances it can be used for, in the frames the fuel model works on (broadcast stalls
     cut). {"alliances": [], "events": empty} when the counter did not run or no alliance camera was placed.
-    unknown(slot, video frame): adds the column unsure, whether the robot's name was unknown when it launched."""
+    unknown(slot, video frame): adds the column unsure, whether the robot's name was unknown when it launched.
+    without: alliances whose count is not believed (too_many)."""
     from . import view_launches as VL
 
     od = out_dir(match_id)
@@ -101,7 +103,7 @@ def read(match_id: str, fm, f0: int, f1: int, unknown=None) -> dict:
     if not (od / VL.EVENTS_FILE).exists() or not (od / VL.ROBOTS_FILE).exists():
         return none
     rob = pd.read_csv(od / VL.ROBOTS_FILE)
-    als = [a for a in ALLIANCES if (rob.alliance == a).any() and (rob[rob.alliance == a].view_fitted == 1).all()]
+    als = [a for a in ALLIANCES if (rob.alliance == a).any() and (rob[rob.alliance == a].view_fitted == 1).all() and a not in without]
     if not als:
         return none
     ev = pd.read_csv(od / VL.EVENTS_FILE, keep_default_na=False)
@@ -234,6 +236,18 @@ def too_few(views: dict, periods: list, scored: dict) -> list[str]:
             sum(shots_of(views, s, a, b)[0] for s in SLOTS if _al(s) == al) + scored[al][1] < LOW_RATIO * scored[al][0]]
 
 
+def too_many(views: dict, periods: list, scored: dict) -> dict:
+    """{alliance: [attempts, fuel on the bar]} where the field-camera counter found more attempts than there can have been: it took something else for launches
+    (2026utwv: fuel rolling over the floor). Such a count says nothing; the fuel is then split without it and no attempts are shown."""
+    from .view_launches import SOURCE_FIELD
+
+    if views.get("source") != SOURCE_FIELD:
+        return {}
+    _, a, b = _with_sums(periods)[-1]
+    n = {al: sum(shots_of(views, s, a, b)[0] for s in SLOTS if _al(s) == al) for al in views["alliances"]}
+    return {al: [int(k), int(scored[al][0])] for al, k in n.items() if scored[al][0] > 0 and k > MANY[0] * scored[al][0] + MANY[1]}
+
+
 def _with_sums(periods: list) -> list[tuple[str, int, int]]:
     """auto, shift1.., teleop, total from the fuel model's periods."""
     per = [(n, a, b) for n, a, b in periods if n != "post"]
@@ -267,7 +281,7 @@ def doubtful(views: dict, periods: list, scored: dict) -> dict:
 
 def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None = None,
                    fuel: dict | None = None, more: dict | None = None, bar: dict | None = None,
-                   unseen: dict | None = None) -> list[dict]:
+                   unseen: dict | None = None, lost: dict | None = None) -> list[dict]:
     """One row per robot and period (auto, shift1.., teleop, total): launches at the own hub (shots) with a low and a high.
     source: "alliance_view" (Ontario), "field_camera_v3" (Houston and California: the same counter in the field camera), or
     "none" without numbers for robots of an alliance without a usable view. passes, passes_low,
@@ -277,7 +291,8 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
     attempts_low: far fewer launches counted than balls scored (too_few()). The fuel is then split by the field camera, the
     count is uncertain and its high at least the alliance's fuel in that period. bar: (alliance, period) -> that fuel.
     unseen: fuel_range.beyond(): (slot, period) -> attempts it may have made in stretches where hardly any were counted while
-    the bar rose; they raise the high."""
+    the bar rose; they raise the high. lost: fuel_lost.attempts(): (slot, period) -> (its attempts made while the tracker had lost it, its
+    partners'): the first may be a partner's, the second its own."""
     # the split's own alliances, and those whose counts were too few to split by (attempts_low): their numbers are shown
     counted, low = views["alliances"] + views.get("low", []), views.get("low", [])
     per = _with_sums(periods)
@@ -290,12 +305,16 @@ def robot_launches(views: dict, periods: list, teams: dict, scored: dict | None 
             add = None if k is None else 0
             if seen and _al(s) in down:
                 lo = min(lo, int(k * down[_al(s)]))
+            mine, theirs = (lost or {}).get((s, n), (0, 0))
+            if seen:
+                lo = max(0, min(lo, k - mine))
             if seen and more:
                 add = sum(more[s][q][0] for q, _, _ in periods if n in (q, "total") or n == "teleop" and q != "auto")
                 k, hi = (k + add if RAISE else k), hi + add
                 if _al(s) not in low and (n in ("auto", "teleop", "total") or n.startswith("shift")):
                     lo = min(max(lo, fuel.get((s, n), 0)), k)          # what it scored at least, it launched
             hi = hi + unseen.get((s, n), 0) if seen and unseen else hi
+            hi = hi + theirs if seen else hi
             if _al(s) in low and bar:      # it may have launched all the alliance scored
                 hi = max(hi, sum(v for (x, q), v in bar.items()
                                  if x == _al(s) and (q == n or n == "teleop" and q.startswith("shift"))))
