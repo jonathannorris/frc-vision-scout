@@ -2,7 +2,7 @@
 // js/home.js behind, js/seasonnumbers.js countedIn, js/teampage.js averageAt, js/eventcharts.js teamGames).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attemptsOf, doubtShort, PASS_NOTE, SLOTS } from "../../dashboard/js/data.js";
+import { attemptsOf, doubtShort, doubtWhy, idMark, teamText, PASS_NOTE, SLOTS } from "../../dashboard/js/data.js";
 import { behind } from "../../dashboard/js/home.js";
 import { countedIn, seasonFigures } from "../../dashboard/js/seasonnumbers.js";
 import { compareHtml, compareNote, scoutingTable, cameraNote, robotDetail } from "../../dashboard/js/stats.js";
@@ -83,4 +83,11 @@ test("fuel by shift where the shifts were not all read: no made-up zeros", () =>
   assert.deepEqual(show([per("auto", 17), per("teleop", 134), per("total", 151)]), ["Auto 17", "Teleop 134"]);
   const l = show([per("auto", 12), per("shift1", 0), per("shift2", 3), per("shift4", 1), per("shift5", 0), per("shift6", 0), per("total", 16)]);
   assert.equal(l.length, 7); assert.equal(l[2], "Shift 1 3"); assert.equal(l[3], "Shift 2 –"); assert.equal(l[5], "Shift 4 0");
+});
+test("a robot known to have been on the field, but hidden, is not said to have maybe not played", () => {
+  const m = { robots: Object.fromEntries(SLOTS.map((s, i) => [s, { team: String(100 + i), alliance: s[0] === "R" ? "red" : "blue", doubtful: s === "R3" || s === "B1" }])) };
+  m.robots.R3.doubt_note = "On the field, but it stood hidden behind the hub all match, as far as the video shows. Its numbers are left out.";
+  m.robots.B1.doubt_note = "May not have played: it is never seen, but a robot standing hidden behind the hub can't be ruled out. Its numbers are left out.";
+  for (const t of [doubtShort(m, "R3"), doubtShort(m, "R3", true), doubtWhy(m, "R3").note, idMark(m, "R3"), teamText(m, "R3")]) { assert.match(t, /on the field/i); assert.doesNotMatch(t, /may not have played/i); }
+  for (const t of [doubtShort(m, "B1"), doubtWhy(m, "B1").note, idMark(m, "B1"), teamText(m, "B1")]) assert.match(t, /may not have played/i);
 });

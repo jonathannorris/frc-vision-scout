@@ -202,5 +202,5 @@ export function allianceTable(meta) {
 // played; they stay in the robots' column (the counter is exact) but are not shown for any robot
 function doubtNote(rows) {
   const parts = rows.filter((r) => r.period === "total" && r.robots_in_doubt > 0).map((r) => `${r.robots_in_doubt} of the ${esc(r.alliance)} robots' ${fmt(r.robots_est)}`);
-  return parts.length ? `<p class="note small">Robots includes fuel credited to a robot that may not have played (${parts.join("; ")}). It is not shown for any robot and not given to the others.</p>` : "";
+  return parts.length ? `<p class="note small">Robots includes fuel credited to a robot whose numbers are left out (${parts.join("; ")}). It is not shown for any robot and not given to the others.</p>` : "";
 }

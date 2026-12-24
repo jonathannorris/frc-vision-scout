@@ -525,9 +525,14 @@ export function isDoubtful(meta, s) {
   return !!(r && r.doubtful && !r.absent);
 }
 export const DOUBT_TEXT = "may not have played";
+// Left out like these, but known to have been there: a check of the video found it hidden all match (the export's note says so)
+export const isHidden = (r) => !!r && r.doubtful === true && /^On the field\b/.test(r.doubt_note || "");
+export const HIDDEN_TEXT = "on the field, but out of sight";
+export const doubtText = (r) => (isHidden(r) ? HIDDEN_TEXT : DOUBT_TEXT);
 // The same in a few words, for a table or a card. Where a whole alliance is marked, one robot was missing and the software cannot
 // tell which: said once, on the first of the three (alone: a card on its own, said on each)
 export function doubtShort(meta, s, alone = false) {
+  if (isHidden(meta.robots[s])) return "On the field, but out of sight: numbers left out";
   const three = SLOTS.filter((x) => x[0] === s[0] && isDoubtful(meta, x));
   if (three.length < 3) return "May not have played: numbers left out";
   return alone || s === three[0] ? "One of these three may not have played" : "Numbers left out";
@@ -548,8 +553,8 @@ export function identityOf(meta, s) {
   }
   if (r.doubtful) {
     const w = doubtWhy(meta, s);
-    return { team: r.team || null, level: "doubt", text: `${r.team ? `Team ${r.team}` : s} may not have played this match. ${w.note}`,
-             detail: w.detail, flagged: true, doubt: true };
+    return { team: r.team || null, level: "doubt", text: `${r.team ? `Team ${r.team}` : s} ${isHidden(r) ? "was hidden from the camera." : "may not have played this match."} ${w.note}`,
+             detail: w.detail, flagged: true, doubt: doubtText(r) };
   }
   if (!r.team) return { team: null, level: "unknown", text: "team unknown: no bumper read attributable to this robot" };
   const chk = meta.identity_check && al && meta.identity_check[al];
@@ -570,14 +575,14 @@ export function teamShort(meta, s) {
 export function teamText(meta, s) {
   const i = identityOf(meta, s);
   if (i.absent) return `${i.team || s} (did not play)`;
-  if (i.doubt) return `${i.team || s} (may not have played)`;
+  if (i.doubt) return `${i.team || s} (${i.doubt})`;
   return i.team ? `${i.team}` : `${s} (team unknown)`;
 }
 // small HTML mark after a team number that was not entered by hand: a grey "A"; its tooltip says how it was named
 export function idMark(meta, s) {
   const i = identityOf(meta, s);
   if (i.absent) return ` <span class="dnp" title="${esc(i.text + (i.detail ? `\n\nDetail: ${i.detail}` : ""))}">did not play</span>`;
-  if (i.doubt) return ` <span class="maybe" title="${esc(i.text + (i.detail ? `\n\nDetail: ${i.detail}` : ""))}">may not have played</span>`;
+  if (i.doubt) return ` <span class="maybe" title="${esc(i.text + (i.detail ? `\n\nDetail: ${i.detail}` : ""))}">${i.doubt}</span>`;
   if (i.level === "auto" || i.level === "unconfirmed") return `<span class="idmark auto" title="${esc(i.text)}">A</span>`;
   return "";
 }
