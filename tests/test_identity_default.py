@@ -487,3 +487,18 @@ def test_other_events_photos_give_way_to_the_events_own(monkeypatch):
     monkeypatch.setenv("FRC_MATCHER_OWN_FIRST", "1")
     assert Library.proto(lib, 11, "red")[1:] == (0, 1) and Library.proto(lib, 11, "red")[0][0] == 1.0
     assert Library.proto(lib, 12, "red")[1:] == (3, 0)
+
+
+def test_a_match_is_graded_by_the_rule_it_was_named_with(tmp_path, monkeypatch):
+    """The grades use the matcher's answers the names used: the mode recorded in identity.json, whatever the environment says when the match is graded again."""
+    from frc_vision_scout import identity_certainty as ICERT
+
+    _dirs(tmp_path, monkeypatch)
+    _inputs(monkeypatch, gallery_missing=(13,))
+    _track(monkeypatch, **{IC.MISSING_ENV: "alliance"})
+    side = "R" if 13 in TEAMS["red"] else "B"
+    assert json.loads((cfg.out_dir(M) / "identity.json").read_text())["combined"]["missing"]["mode"] == "alliance"
+    for now in ("alliance", "0", "partners"):
+        monkeypatch.setenv(IC.MISSING_ENV, now)
+        D = ICERT.load_inputs(M)["D"]
+        assert set(D[D.team.notna()].slot.str[0]) == {"R", "B"} - {side}, now

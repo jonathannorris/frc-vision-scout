@@ -170,11 +170,11 @@ PARTNER_FLOOR = 0.60       # mean score (cosine) of a piece's crops: from here o
 #                            pass for a partner at 0.60, with the margin alone 5 %; 75 % of a partner's own pieces pass
 
 
-def missing_mode() -> str:
+def missing_mode(v: str | None = None) -> str:
     """FRC_MATCHER_MISSING, for a match in which a team has no reference photo. Empty or 0 (the default): none of the matcher's answers are used. "alliance": those of
     the other alliance are (red and blue are decided separately, so a missing photo in one says nothing about the other). "partners": also those that name a partner of
-    that team, when the piece looks like the partner by itself (PARTNER_FLOOR). The team without a photo is never named by the matcher; the tracker's elimination is as it was."""
-    v = os.environ.get(MISSING_ENV, "").strip().lower()
+    that team, when the piece looks like the partner by itself (PARTNER_FLOOR). v: a mode recorded with a match instead of the environment's. The team without a photo is never named by the matcher; the tracker's elimination is as it was."""
+    v = (os.environ.get(MISSING_ENV, "") if v is None else v).strip().lower()
     if v in ("", "0", "off", "no", "false"):
         return ""
     if v not in ("alliance", "partners"):
@@ -188,14 +188,16 @@ def alliances_left(decision: dict, teams: dict) -> list[str]:
     return [al for al in ("red", "blue") if not (n := len(miss & {int(t) for t in teams[al]})) or missing_mode() == "partners" and n < len(teams[al])]
 
 
-def usable_answers(D: pd.DataFrame, C: pd.DataFrame, decision: dict, teams: dict) -> pd.DataFrame:
-    """D (decide.csv) without the answers a team without photos may have spoiled: team empty, margin 0. D itself when every team has a photo."""
+def usable_answers(D: pd.DataFrame, C: pd.DataFrame, decision: dict, teams: dict, mode: str | None = None) -> pd.DataFrame:
+    """D (decide.csv) without the answers a team without photos may have spoiled: team empty, margin 0. D itself when every team has a photo. mode: the one recorded
+    with the match's names (identity.json combined.missing.mode); None = missing_mode()."""
+    mode = missing_mode(mode)
     miss = set(teams_without_reference(decision))
     bad = {al for al in ("red", "blue") if miss & {int(t) for t in teams[al]}}
     if not bad:
         return D
     drop = D.slot.str[0].map({"R": "red", "B": "blue"}).isin(bad)
-    if missing_mode() == "partners" and "score0" in C:
+    if mode == "partners" and "score0" in C:
         sc = C[C.gate_pass & (C.stretch >= 0)].groupby(["slot", "stretch"])[["score0", "score1", "score2"]].mean()
         for i, r in D[drop & D.team.notna() & (D.stretch >= 0)].iterrows():
             tm = [int(t) for t in teams["red" if r.slot[0] == "R" else "blue"]]

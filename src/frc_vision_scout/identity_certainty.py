@@ -595,10 +595,11 @@ def load_inputs(match_id: str, od: Path | None = None) -> dict:
     ij = json.loads((od / "identity.json").read_text()) if (od / "identity.json").exists() else None
     if ((ij or {}).get("combined") or {}).get("fallback"):   # the names came from the reader alone
         D = C = None
-    elif ((ij or {}).get("combined") or {}).get("missing") and D is not None and (md / "decision.json").exists():      # a team without a photo: grade on the answers that were used
+    elif (missing := ((ij or {}).get("combined") or {}).get("missing")) and D is not None and (md / "decision.json").exists():      # a team without a photo: grade on the answers
+        # that were used, by the rule recorded with the names, whatever the environment says today
         from .identity_combine import usable_answers
 
-        D = usable_answers(D, pd.read_csv(md / "crops.csv.gz"), json.loads((md / "decision.json").read_text()), cfg.load_match_info(match_id)["teams"])
+        D = usable_answers(D, pd.read_csv(md / "crops.csv.gz"), json.loads((md / "decision.json").read_text()), cfg.load_match_info(match_id)["teams"], missing.get("mode") or "")
     from . import stalls as ST
 
     fm = ST.frame_map(match_id, od)
