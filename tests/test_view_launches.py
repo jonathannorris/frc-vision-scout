@@ -367,7 +367,10 @@ def test_the_balls_can_be_found_ahead_with_the_counters_own_arguments(tmp_path, 
     monkeypatch.setenv("FRC_VIEW_LAUNCHES_WORKERS", "2")
     calls = []
     monkeypatch.setattr(VB, "search", lambda m, first, last, workers=1, area=VB.SPLIT, raw=False, field_too=False: calls.append((first, last, workers, area, raw, field_too)) or (np.zeros((0, 12)), None))
-    for spec, area, raw in ((layout.COMPOSITES["cmp2026"], VB.field_area(), True), ("split", VB.SPLIT, False)):
+    top = layout.COMPOSITES["large_full_top"]                       # one camera under a bar: not counted yet, searched all the same
+    from frc_vision_scout import views
+    monkeypatch.setattr(views, "match_views", lambda m: None if layout.match_spec(m) == top else {"name": "x"})
+    for spec, area, raw in ((layout.COMPOSITES["cmp2026"], VB.field_area(), True), (top, VB.field_area(top), True), (layout.STANDARD, VB.SPLIT, False)):
         monkeypatch.setattr(layout, "match_spec", lambda m, s=spec: s)
         monkeypatch.setattr(shots_detect, "keep_enabled", lambda: False)
         VL.find_balls("2026test_qm1")
@@ -376,6 +379,51 @@ def test_the_balls_can_be_found_ahead_with_the_counters_own_arguments(tmp_path, 
         VL.find_balls("2026test_qm1")
         assert calls == [(30, 900, 2, area, raw, False)]
         calls.clear()
+
+
+def test_the_rows_of_the_field_camera_in_every_layout():
+    from frc_vision_scout import layout as L
+
+    C = L.COMPOSITES
+    assert VB.field_area() == VB.field_area(C["cmp2026"]) == VB.Area(rows=(0, 704), left=(0,), blank=tuple(L.ABOVE_MASKS["small_top"]), mask=(352, 960))
+    assert L.camera_rows(C["cmp2026_full"]) == (0, 1080) and L.camera_rows(C["large_full_top"]) == (256, 1080) and L.camera_rows(C["large_low_strip"]) == (412, 824)
+    assert L.camera_rows(L.Spec(field_y0=250, bar="large", end_views=False)) == (0, 824) and L.camera_rows(L.STANDARD) == (0, 540)
+    small = VB.field_area(L.Spec(field_y0=250, bar="small", end_views=False))
+    assert small.rows == (0, 1080) and small.blank == (L.SMALL_BAR,)
+    for s in C.values():
+        a = VB.field_area(s)
+        assert (a.rows[1] - a.rows[0]) % 2 == 0 and a.mask == ((a.rows[1] - a.rows[0]) // 2, 960) and all(0 <= y0 < y1 <= a.rows[1] - a.rows[0] for _, y0, _, y1 in a.blank)
+
+
+def test_balls_are_found_in_a_camera_under_a_bar():
+    from frc_vision_scout import layout as L
+
+    area = VB.field_area(L.COMPOSITES["large_full_top"])
+    rng = np.random.default_rng(2)
+    floor = rng.integers(60, 75, (1080, 1920, 3)).astype(np.uint8)
+    frames = []
+    for i in range(200):
+        f = floor.copy()
+        cv2.circle(f, (400 + 9 * (i % 100), 700 - 5 * (i % 100)), 7, (30, 220, 240), -1)
+        cv2.circle(f, (900, 200 - i % 9), 7, (30, 220, 240), -1)                      # moves on the bar: not seen
+        frames.append((i, f))
+    d, _ = VB.find(frames, 60, 160, area)
+    ok = [abs(u - (400 + 9 * (int(n) % 100))) < 2 and abs(v + area.rows[0] - (700 - 5 * (int(n) % 100))) < 2 for n, _, u, v in d[:, :4]]
+    assert len(d) >= 88 and np.mean(ok) > 0.95
+
+
+def test_an_uncounted_match_keeps_its_sightings(monkeypatch, tmp_path):
+    from frc_vision_scout import config
+
+    calls, there = [], tmp_path / "v.mp4"
+    monkeypatch.setattr(config, "video_path", lambda m: there)
+    monkeypatch.setattr(VL, "find_balls", lambda m: calls.append(m))
+    VL.keep_sightings("m")
+    there.write_text("x")
+    VL.keep_sightings("m")
+    monkeypatch.setattr(VL, "find_balls", lambda m: 1 / 0)
+    VL.keep_sightings("m")                                                               # only said
+    assert calls == ["m"]
 
 
 # ---- places of an alliance view where balls are never found (behind the tower, pale before a lamp): experiment 102, Durham
